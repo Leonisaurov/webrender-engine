@@ -1,4 +1,4 @@
-import { CanvasRegistry, bindPageCanvas } from '../graphics/canvas2d';
+import { CanvasRegistry, bindPageCanvas, installCanvasGlobals } from '../graphics/canvas2d';
 import { supportsCondition, supportsDeclaration } from '../css/supports';
 import { hasPreserved3DContext } from '../css/preserve-3d';
 import { establishesFixedContainingBlock } from '../css/containing-block';
@@ -336,7 +336,11 @@ export class ScriptRuntime {
     this.nodeWrappers.set(node, obj);
     this.nodeByUid.set(node.uid, node);
     this.defineNodeProperties(node, obj);
-    if (node.tagName === 'canvas') bindPageCanvas(ctx, obj, node, this.engine, this.graphics);
+    if (node.tagName === 'canvas') bindPageCanvas(ctx, obj, node, this.engine, this.graphics, id => this.nodeByUid.get(id));
+    if (node.tagName === 'img') {
+      for (const key of ['naturalWidth', 'naturalHeight']) ctx.defineProp(obj, key, { get: () => ctx.newNumber(node._loadedImage?.[key] ?? 0), enumerable: true });
+      ctx.defineProp(obj, 'complete', { get: () => node._loadedImage?.complete || node._imageFailed || !node.getAttribute('src') ? ctx.true : ctx.false, enumerable: true });
+    }
     return obj.dup();
   }
 
@@ -1637,6 +1641,7 @@ export class ScriptRuntime {
     const global = ctx.global;
     this.taskStartTime = performance.now();
     this.listenerEquals = ctx.unwrapResult(ctx.evalCode('(function(a, b) { return a === b; })', '<listener-identity>'));
+    installCanvasGlobals(ctx);
 
     const setProp = (obj: QuickJSHandle, name: string, value: QuickJSHandle) => {
       ctx.setProp(obj, name, value);

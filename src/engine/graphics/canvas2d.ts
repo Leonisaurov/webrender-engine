@@ -2,14 +2,14 @@
 // RPC method/property vocabulary follows Android's canvas.call/get/set bridge.
 import type { QuickJSContext, QuickJSHandle } from 'quickjs-emscripten-core';
 
-const METHODS = new Set('save restore beginPath closePath moveTo lineTo rect roundRect arc ellipse arcTo quadraticCurveTo bezierCurveTo clip fill stroke isPointInPath isPointInStroke fillRect clearRect strokeRect fillText strokeText translate scale rotate transform setTransform resetTransform getTransform setLineDash getLineDash measureText createLinearGradient createRadialGradient createConicGradient drawImage getImageData putImageData'.split(' '));
+const METHODS = new Set('save restore beginPath closePath moveTo lineTo rect roundRect arc ellipse arcTo quadraticCurveTo bezierCurveTo clip fill stroke isPointInPath isPointInStroke fillRect clearRect strokeRect fillText strokeText translate scale rotate transform setTransform resetTransform getTransform setLineDash getLineDash measureText createLinearGradient createRadialGradient createConicGradient createPattern drawImage getImageData putImageData'.split(' '));
 const PROPS = new Set('fillStyle strokeStyle font textAlign textBaseline direction lineWidth lineCap lineJoin miterLimit lineDashOffset globalAlpha globalCompositeOperation imageSmoothingEnabled imageSmoothingQuality shadowBlur shadowColor shadowOffsetX shadowOffsetY'.split(' '));
 const DRAW = new Set('fill stroke fillRect clearRect strokeRect fillText strokeText drawImage putImageData'.split(' '));
 const PATH = new Set('closePath moveTo lineTo rect roundRect arc ellipse arcTo quadraticCurveTo bezierCurveTo'.split(' '));
 const MAX_DIM = 2048, MAX_PIXELS = 2_097_152, TOTAL_PIXELS = 8_388_608;
 const MAX_CONTEXTS = 16, MAX_READ = 131072, MAX_RPC = 2_500_000;
 type Node = { uid: number; tagName: string; ownerDocument: any; getAttribute(n: string): string | null; setAttribute(n: string, v: string): void; _loadedImage?: HTMLImageElement | null };
-type Surface = { node: Node; canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D; gradients: Map<number, CanvasGradient>; next: number; depth: number; path: number; clips: number; stops: number; ops: number; second: number };
+type Surface = { node: Node; canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D; gradients: Map<number, CanvasGradient | CanvasPattern>; patterns: Set<number>; next: number; depth: number; path: number; clips: number; stops: number; ops: number; second: number };
 const surfaces = new WeakMap<object, Surface>();
 function dimension(node: Node, key: 'width' | 'height'): number {
   const raw = node.getAttribute(key);
@@ -29,9 +29,10 @@ export function pageCanvasSurface(node: object): HTMLCanvasElement | undefined {
 
 export class CanvasRegistry {
   private entries = new Map<number, Surface>();
+  private patternPixels = 0;
   get stats() { return { contexts: this.entries.size, pixels: [...this.entries.values()].reduce((n, s) => n + s.canvas.width * s.canvas.height, 0) }; }
-  clear() { for (const s of this.entries.values()) { surfaces.delete(s.node); s.canvas.width = s.canvas.height = 0; s.gradients.clear(); } this.entries.clear(); }
-  private check(w: number, h: number, old = 0) { bounds(w, h); if (this.stats.pixels - old + w * h > TOTAL_PIXELS) throw new RangeError('Canvas document pixel budget exceeded'); }
+  clear() { for (const s of this.entries.values()) { surfaces.delete(s.node); s.canvas.width = s.canvas.height = 0; s.gradients.clear(); } this.entries.clear(); this.patternPixels = 0; }
+  private check(w: number, h: number, old = 0) { bounds(w, h); if (this.stats.pixels + this.patternPixels - old + w * h > TOTAL_PIXELS) throw new RangeError('Canvas document pixel budget exceeded'); }
   private resize(s: Surface, w: number, h: number, force = false) {
     if (!force && s.canvas.width === w && s.canvas.height === h) return;
     this.check(w, h, s.canvas.width * s.canvas.height);
@@ -52,18 +53,46 @@ export class CanvasRegistry {
     this.check(w, h);
     const canvas = document.createElement('canvas'); canvas.width = w; canvas.height = h;
     const ctx = canvas.getContext('2d'); if (!ctx) throw new Error('Canvas 2D backend unavailable');
-    s = { node, canvas, ctx, gradients: new Map(), next: 1, depth: 0, path: 0, clips: 0, stops: 0, ops: 0, second: 0 };
+    s = { node, canvas, ctx, gradients: new Map(), patterns: new Set(), next: 1, depth: 0, path: 0, clips: 0, stops: 0, ops: 0, second: 0 };
     this.entries.set(node.uid, s); surfaces.set(node, s); return s;
   }
-  rpc(node: Node, engine: any, request: string): string {
+  private source(id: unknown, engine: any, lookup?: (id: number) => Node | undefined): CanvasImageSource {
+    if (!Number.isSafeInteger(id)) throw new TypeError('Invalid image source');
+    let source = this.entries.get(id as number);
+    if (source && source.node.ownerDocument === engine.document) {
+      this.resize(source, dimension(source.node, 'width'), dimension(source.node, 'height'));
+      return source.canvas;
+    }
+    const node = lookup?.(id as number);
+    if (!node || node.ownerDocument !== engine.document) throw new TypeError('Unsupported or inactive image source');
+    if (node.tagName === 'canvas') return this.open(node).canvas;
+    if (node.tagName !== 'img') throw new TypeError('Unsupported image type');
+    const img = node._loadedImage;
+    if (!img?.complete || !img.naturalWidth || !img.naturalHeight) throw new DOMException('Image not loaded', 'InvalidStateError');
+    // Conservative virtual-origin policy: only actual same-origin raster images or inline raster data.
+    // Never import a potentially tainted bitmap into the shared document compositor.
+    const raw = node.getAttribute('src') ?? '';
+    const base = new URL(engine.baseUrl || engine.currentUrl, location.href);
+    const url = new URL(raw, base);
+    const inline = /^data:image\/(?:png|jpeg|webp|gif|bmp|avif);/i.test(raw);
+    const local = url.protocol === 'https:' || url.protocol === 'http:';
+    if (img.src !== url.href || (!inline && !(local && url.origin === base.origin && url.origin === location.origin))) throw new DOMException('Image origin not permitted', 'SecurityError');
+    // Redirects and external references can still taint. Probe a dedicated temporary pixel surface before accepting.
+    if (img.naturalWidth * img.naturalHeight > MAX_PIXELS) throw new RangeError('Image exceeds canvas budget');
+    const probe = document.createElement('canvas'); probe.width = probe.height = 1;
+    try { const c = probe.getContext('2d')!; c.drawImage(img, 0, 0, 1, 1); c.getImageData(0, 0, 1, 1); }
+    finally { probe.width = probe.height = 0; }
+    return img;
+  }
+  rpc(node: Node, engine: any, request: string, lookup?: (id: number) => Node | undefined): string {
     try {
       if (node.ownerDocument !== engine.document) throw new Error('Canvas belongs to an inactive document');
       if (request.length > MAX_RPC) throw new RangeError('Canvas RPC exceeds transfer budget');
-      const q = JSON.parse(request); const result = this.dispatch(node, engine, q);
+      const q = JSON.parse(request); const result = this.dispatch(node, engine, q, lookup);
       return JSON.stringify({ value: result });
     } catch (e: any) { return JSON.stringify({ error: String(e?.name ?? 'Error'), message: String(e?.message ?? e) }); }
   }
-  private dispatch(node: Node, engine: any, q: any): any {
+  private dispatch(node: Node, engine: any, q: any, lookup?: (id: number) => Node | undefined): any {
     if (q.op === 'size') return dimension(node, q.key === 'width' ? 'width' : 'height');
     if (q.op === 'resize') {
       if (q.key !== 'width' && q.key !== 'height') throw new TypeError('Invalid dimension');
@@ -71,6 +100,7 @@ export class CanvasRegistry {
       const s = this.entries.get(node.uid); this.check(w, h, s ? s.canvas.width * s.canvas.height : 0);
       node.setAttribute(q.key, String(n)); if (s) this.resize(s, w, h, true); engine.invalidate('layout'); return;
     }
+    if (q.op === 'release') { const s = this.entries.get(node.uid); if (s) { surfaces.delete(node); s.canvas.width = s.canvas.height = 0; s.gradients.clear(); this.entries.delete(node.uid); engine.requestPaint(); } return; }
     if (q.op === 'open') { this.open(node); engine.requestPaint(); return true; }
     const s = this.entries.get(node.uid); if (!s) throw new Error('Canvas context is not active');
     this.resize(s, dimension(node, 'width'), dimension(node, 'height'));
@@ -79,7 +109,7 @@ export class CanvasRegistry {
     const c = s.ctx as any;
     if (q.op === 'get' && PROPS.has(q.key)) {
       const v = c[q.key]; if (typeof v !== 'object') return v;
-      for (const [id, gradient] of s.gradients) if (v === gradient) return { gradient: id };
+      for (const [id, gradient] of s.gradients) if (v === gradient) return { gradient: id, pattern: s.patterns.has(id) };
       return null;
     }
     if (q.op === 'set' && PROPS.has(q.key)) {
@@ -88,9 +118,10 @@ export class CanvasRegistry {
       } else { if (!scalar(v)) throw new TypeError('Invalid Canvas property'); if (q.key === 'shadowBlur' && Number(v) > 128) throw new RangeError('Canvas shadow blur budget exceeded'); c[q.key] = v; } return;
     }
     if (q.op === 'stop') {
-      const g = s.gradients.get(q.id); if (!g || !scalar(q.offset) || typeof q.color !== 'string' || q.color.length > 256) throw new TypeError('Invalid color stop');
+      const g = s.gradients.get(q.id); if (!g || !('addColorStop' in g) || !scalar(q.offset) || typeof q.color !== 'string' || q.color.length > 256) throw new TypeError('Invalid color stop');
       if (++s.stops > 4096) throw new RangeError('Canvas gradient stop budget exceeded'); g.addColorStop(q.offset, q.color); return;
     }
+    if (q.op === 'patternTransform') { const p = s.gradients.get(q.id); if (!p || !('setTransform' in p) || !Array.isArray(q.matrix) || q.matrix.length !== 6 || !q.matrix.every((v: unknown) => typeof v === 'number' && scalar(v))) throw new TypeError('Invalid pattern transform'); const [a,b,c,d,e,f] = q.matrix; p.setTransform({a,b,c,d,e,f}); return; }
     if (q.op === 'export') { if (s.canvas.width * s.canvas.height > MAX_READ) throw new RangeError('Canvas export budget exceeded'); return s.canvas.toDataURL('image/png'); }
     if (q.op !== 'call' || !METHODS.has(q.method) || !Array.isArray(q.args)) throw new TypeError('Unsupported Canvas command');
     const m = q.method, a = q.args;
@@ -102,12 +133,29 @@ export class CanvasRegistry {
       const [p, ...rest] = a; if (!p || !Number.isInteger(p.width) || !Number.isInteger(p.height) || p.width < 1 || p.height < 1 || p.width * p.height > MAX_READ || !Array.isArray(p.data) || p.data.length !== p.width * p.height * 4 || !p.data.every((n: unknown) => typeof n === 'number' && Number.isFinite(n)) || !argsSafe(rest) || ![2, 6].includes(rest.length)) throw new TypeError('Invalid ImageData transfer');
       c.putImageData(new ImageData(Uint8ClampedArray.from(p.data), p.width, p.height), ...rest); engine.requestPaint(); return;
     }
-    if (m === 'drawImage') {
-      const [id, ...rest] = a; if (!argsSafe(rest) || ![2, 4, 8].includes(rest.length)) throw new TypeError('Invalid drawImage arguments');
-      // Only owned, origin-clean page canvases in this initial backend. No host image or URL handle crosses the bridge.
-      const source = this.entries.get(id); if (!source || source.node.ownerDocument !== engine.document) throw new TypeError('Unsupported or inactive image source');
-      this.resize(source, dimension(source.node, 'width'), dimension(source.node, 'height'));
-      c.drawImage(source.canvas, ...rest); engine.requestPaint(); return;
+    if (m === 'drawImage' || m === 'createPattern') {
+      const [id, ...rest] = a;
+      if (!argsSafe(rest)) throw new TypeError('Invalid image arguments');
+      const source = this.source(id, engine, lookup);
+      if (m === 'drawImage') {
+        if (![2, 4, 8].includes(rest.length)) throw new TypeError('Invalid drawImage arguments');
+        c.drawImage(source, ...rest); engine.requestPaint(); return;
+      }
+      if (rest.length !== 1 || ![null, '', 'repeat', 'repeat-x', 'repeat-y', 'no-repeat'].includes(rest[0])) throw new TypeError('Invalid pattern repetition');
+      if (s.gradients.size >= 128) throw new RangeError('Canvas paint object budget exceeded');
+      const image = source as HTMLCanvasElement | HTMLImageElement;
+      const area = ('naturalWidth' in image ? image.naturalWidth * image.naturalHeight : image.width * image.height);
+      if (area + this.patternPixels + this.stats.pixels > TOTAL_PIXELS || s.patterns.size >= 16) throw new RangeError('Canvas pattern pixel budget exceeded');
+      const pattern = c.createPattern(source, rest[0]); if (!pattern) return null;
+      this.patternPixels += area;
+      const key = s.next++; s.gradients.set(key, pattern); s.patterns.add(key); return { gradient: key, pattern: true };
+    }
+    if (['fill','stroke','clip','isPointInPath','isPointInStroke'].includes(m) && a[0] && typeof a[0] === 'object' && !Array.isArray(a[0])) {
+      const descriptor = a.shift(); const rest = a;
+      if (!argsSafe(rest)) throw new TypeError('Invalid path arguments');
+      const path = decodePath(descriptor);
+      if (m === 'clip' && ++s.clips > 4096) throw new RangeError('Canvas clip budget exceeded');
+      const result = c[m](path, ...rest); if (DRAW.has(m)) engine.requestPaint(); return result;
     }
     if (!argsSafe(a)) throw new TypeError('Invalid Canvas arguments');
     if (m.startsWith('create') && m.endsWith('Gradient')) {
@@ -126,25 +174,74 @@ export class CanvasRegistry {
   }
 }
 
-// The guest factory captures a per-node RPC capability. Native objects stay in the registry.
-const GUEST = `(function(canvas, send, methods, props) {
-  const rpc = q => { const r = JSON.parse(send(JSON.stringify(q))); if (r.error) { const E = r.error === 'RangeError' ? RangeError : r.error === 'TypeError' ? TypeError : Error; const e = new E(r.message); e.name = r.error; throw e; } return r.value; };
-  const gradients = new Map(), gradientIds = new WeakMap();
-  function gradient(id) { if (!gradients.has(id)) { const g = { addColorStop(offset,color) { rpc({op:'stop',id,offset:Number(offset),color:String(color)}); } }; gradients.set(id,g); gradientIds.set(g,id); } return gradients.get(id); }
-  const pixels = (width,height,data) => ({width,height,data:new Uint8ClampedArray(data === undefined ? width*height*4 : data)});
-  let context;
-  for (const key of ['width','height']) Object.defineProperty(canvas,key,{enumerable:true,get(){return rpc({op:'size',key});},set(value){rpc({op:'resize',key,value:Number(value) >>> 0});}});
-  canvas.getContext = function(type) { if (String(type) !== '2d') return null; rpc({op:'open'}); if(context) return context; context = {}; Object.defineProperty(context,'canvas',{value:canvas});
-    for(const key of props.split(' ')) Object.defineProperty(context,key,{enumerable:true,get(){const v=rpc({op:'get',key});return v && v.gradient ? gradient(v.gradient) : v;},set(value){rpc({op:'set',key,value:gradientIds.has(value)?{gradient:gradientIds.get(value)}:value});}});
-    for(const method of methods.split(' ')) context[method]=function(...args){if(method==='drawImage') args[0]=args[0] && args[0].__uid__; if(method==='putImageData'){const p=args[0]; if(!p || !p.data || p.data.length>524288) throw new TypeError('Invalid ImageData'); args[0]={width:p.width,height:p.height,data:Array.from(p.data)};} const v=rpc({op:'call',method,args}); if(method==='getImageData') return pixels(v.width,v.height,v.data); return v && v.gradient ? gradient(v.gradient) : v;};
-    context.createImageData=function(w,h){if(typeof w==='object'){h=w.height;w=w.width;} w=Math.abs(Math.trunc(Number(w)));h=Math.abs(Math.trunc(Number(h)));if(!w||!h||w*h>131072) throw new RangeError('ImageData dimensions');return pixels(w,h);}; return context;
+// Path descriptors contain only bounded, validated commands; no native Path2D crosses the VM.
+function decodePath(d: any, budget = {remaining: 1024, depth: 0}): Path2D {
+  if (!d || !Array.isArray(d.commands) || d.commands.length > 1024 || typeof d.svg !== 'string' || d.svg.length > 8192) throw new TypeError('Invalid Path2D descriptor');
+  if (budget.depth > 8) throw new RangeError('Path2D nesting budget');
+  const p = new Path2D(d.svg);
+  for (const item of d.commands) {
+    if (--budget.remaining < 0 || !Array.isArray(item)) throw new RangeError('Path2D command budget');
+    if (item[0] === 'addPath') {
+      const matrix = item[2]; if (!Array.isArray(matrix) || matrix.length !== 6 || !matrix.every(v => typeof v === 'number' && scalar(v))) throw new TypeError('Invalid Path2D matrix');
+      const [a,b,c,d,e,f] = matrix; budget.depth++; const source = decodePath(item[1],budget); budget.depth--; p.addPath(source,{a,b,c,d,e,f}); continue;
+    }
+    if (!PATH.has(item[0]) || !argsSafe(item.slice(1))) throw new TypeError('Invalid Path2D command');
+    (p as any)[item[0]](...item.slice(1));
+  }
+  return p;
+}
+// Guest-only classes share private identity maps. The installer receives per-node capabilities, never native objects.
+const GUEST = `(function() {
+  const paths = new WeakMap(), bitmaps = new WeakMap(), offscreens = new WeakMap(), release = new WeakMap(), owners = new WeakMap();
+  class Path2D {
+    constructor(source) { const old=paths.get(source); if(source!==undefined&&!old&&typeof source!=='string')throw new TypeError('Path2D source'); const svg=old?old.svg:String(source??''); if(svg.length>8192)throw new RangeError('Path2D SVG budget');paths.set(this,{svg,commands:old?JSON.parse(JSON.stringify(old.commands)):[]}); }
+  }
+  for(const method of 'closePath moveTo lineTo rect roundRect arc ellipse arcTo quadraticCurveTo bezierCurveTo'.split(' ')) Path2D.prototype[method]=function(...args){const p=paths.get(this);if(!p)throw new TypeError('Invalid Path2D');if(p.commands.length>=1024)throw new RangeError('Path2D command budget');p.commands.push([method,...args.map(v=>Array.isArray(v)?v.map(Number):Number(v))]);};
+  Path2D.prototype.addPath=function(other,m={}){const p=paths.get(this),source=paths.get(other);if(!p||!source)throw new TypeError('Invalid Path2D');if(p.commands.length>=1024)throw new RangeError('Path2D command budget');const clone=JSON.stringify(source);if(clone.length>131072)throw new RangeError('Path2D copy budget');p.commands.push(['addPath',JSON.parse(clone),[m.a??m.m11??1,m.b??m.m12??0,m.c??m.m21??0,m.d??m.m22??1,m.e??m.m41??0,m.f??m.m42??0].map(Number)]);};
+  class ImageData {
+    constructor(a,b,c){let w,h,data;if(a instanceof Uint8ClampedArray){w=Number(b);h=c===undefined?a.length/(4*w):Number(c);data=a;}else{w=Number(a);h=Number(b);}if(!Number.isInteger(w)||!Number.isInteger(h)||w<1||h<1||w*h>131072)throw new RangeError('ImageData dimensions');if(data&&data.length!==w*h*4)throw new RangeError('ImageData length');Object.defineProperties(this,{width:{value:w,enumerable:true},height:{value:h,enumerable:true},data:{value:data??new Uint8ClampedArray(w*h*4),enumerable:true},colorSpace:{value:'srgb'}});}
+  }
+  const sourceCanvas = source=>{if(bitmaps.has(source)){const b=bitmaps.get(source);if(!b.canvas){const e=new Error('ImageBitmap closed');e.name='InvalidStateError';throw e;}return b.canvas;}return offscreens.get(source)??source;};
+  const makeCanvas=(w,h)=>{const c=document.createElement('canvas');c.width=w;c.height=h;return c;};
+  class OffscreenCanvas {
+    constructor(w,h){const c=makeCanvas(w,h);offscreens.set(this,c);owners.set(c,this);}
+    get width(){return offscreens.get(this).width;}set width(v){offscreens.get(this).width=v;}
+    get height(){return offscreens.get(this).height;}set height(v){offscreens.get(this).height=v;}
+    getContext(type,options){return offscreens.get(this).getContext(type,options);}
+    transferToImageBitmap(){const c=offscreens.get(this);const result=snapshot(this,[]);c.width=c.width;return result;}
+  }
+  const token={}; class ImageBitmap {
+    constructor(secret,c){if(secret!==token)throw new TypeError('Illegal constructor');bitmaps.set(this,{canvas:c});}
+    get width(){return bitmaps.get(this).canvas?.width??0;}get height(){return bitmaps.get(this).canvas?.height??0;}
+    close(){const b=bitmaps.get(this);if(b.canvas){release.get(b.canvas)?.();b.canvas=null;}}
+  }
+  function snapshot(source,args){if(args.length!==0&&args.length!==4)throw new TypeError('Unsupported createImageBitmap overload');const s=sourceCanvas(source);if(!s)throw new TypeError('Invalid bitmap source');let [x,y,w,h]=args.length?args.map(Number):[0,0,s.naturalWidth??s.width,s.naturalHeight??s.height];if(![x,y,w,h].every(Number.isFinite)||!w||!h)throw new RangeError('Invalid bitmap rectangle');if(w<0){x+=w;w=-w;}if(h<0){y+=h;h=-h;}const c=makeCanvas(Math.trunc(w),Math.trunc(h));try{c.getContext('2d').drawImage(s,x,y,w,h,0,0,w,h);return new ImageBitmap(token,c);}catch(e){release.get(c)?.();throw e;}}
+  Object.assign(globalThis,{Path2D,ImageData,OffscreenCanvas,ImageBitmap,createImageBitmap:(source,...args)=>Promise.resolve().then(()=>snapshot(source,args))});
+  return function(canvas, send, methods, props) {
+    const rpc = q => { const r = JSON.parse(send(JSON.stringify(q))); if (r.error) { const E = r.error === 'RangeError' ? RangeError : r.error === 'TypeError' ? TypeError : Error; const e = new E(r.message); e.name = r.error; throw e; } return r.value; };
+    const gradients = new Map(), gradientIds = new WeakMap();
+    function gradient(id,pattern) { if (!gradients.has(id)) { const g = pattern?{setTransform(m={}){rpc({op:'patternTransform',id,matrix:[m.a??m.m11??1,m.b??m.m12??0,m.c??m.m21??0,m.d??m.m22??1,m.e??m.m41??0,m.f??m.m42??0].map(Number)});}}:{ addColorStop(offset,color) { rpc({op:'stop',id,offset:Number(offset),color:String(color)}); } }; gradients.set(id,g); gradientIds.set(g,id); } return gradients.get(id); }
+    let context;
+    release.set(canvas,()=>rpc({op:'release'}));
+    for (const key of ['width','height']) Object.defineProperty(canvas,key,{enumerable:true,get(){return rpc({op:'size',key});},set(value){rpc({op:'resize',key,value:Number(value) >>> 0});}});
+    canvas.getContext = function(type) { if (String(type) !== '2d') return null; rpc({op:'open'}); if(context) return context; context = {}; Object.defineProperty(context,'canvas',{get(){return owners.get(canvas)??canvas;}});
+      for(const key of props.split(' ')) Object.defineProperty(context,key,{enumerable:true,get(){const v=rpc({op:'get',key});return v && v.gradient ? gradient(v.gradient,v.pattern) : v;},set(value){rpc({op:'set',key,value:gradientIds.has(value)?{gradient:gradientIds.get(value)}:value});}});
+      for(const method of methods.split(' ')) context[method]=function(...args){if(method==='drawImage'||method==='createPattern') args[0]=sourceCanvas(args[0])?.__uid__; if(paths.has(args[0]))args[0]=paths.get(args[0]); if(method==='putImageData'){const p=args[0]; if(!(p instanceof ImageData)||p.data.length>524288) throw new TypeError('Invalid ImageData'); args[0]={width:p.width,height:p.height,data:Array.from(p.data)};} const v=rpc({op:'call',method,args}); if(method==='getImageData') return new ImageData(new Uint8ClampedArray(v.data),v.width,v.height); return v && v.gradient ? gradient(v.gradient,v.pattern) : v;};
+      context.createImageData=function(w,h){if(w instanceof ImageData){h=w.height;w=w.width;}return new ImageData(Math.abs(Math.trunc(Number(w))),Math.abs(Math.trunc(Number(h))));}; return context;
+    };
+    canvas.toDataURL=function(){rpc({op:'open'});return rpc({op:'export'});};
   };
-  canvas.toDataURL=function(){return context ? rpc({op:'export'}) : 'data:,';};
-})`;
+})()`;
 
-export function bindPageCanvas(ctx: QuickJSContext, obj: QuickJSHandle, node: Node, engine: any, registry: CanvasRegistry) {
-  const factory = ctx.unwrapResult(ctx.evalCode(GUEST, '<canvas-bindings>'));
-  const send = ctx.newFunction('canvasRPC', arg => ctx.newString(registry.rpc(node, engine, ctx.getString(arg))));
+export function installCanvasGlobals(ctx: QuickJSContext) {
+  const factory = ctx.unwrapResult(ctx.evalCode(GUEST, '<canvas-globals>'));
+  // Non-writable factory is guest-only and cannot access any capability not explicitly supplied.
+  ctx.defineProp(ctx.global, '__auroraCanvasFactory', { value: factory, configurable: false, enumerable: false }); factory.dispose();
+}
+export function bindPageCanvas(ctx: QuickJSContext, obj: QuickJSHandle, node: Node, engine: any, registry: CanvasRegistry, lookup?: (id: number) => Node | undefined) {
+  let factory = ctx.getProp(ctx.global, '__auroraCanvasFactory');
+  if (ctx.typeof(factory) !== 'function') { factory.dispose(); installCanvasGlobals(ctx); factory = ctx.getProp(ctx.global, '__auroraCanvasFactory'); }
+  const send = ctx.newFunction('canvasRPC', arg => ctx.newString(registry.rpc(node, engine, ctx.getString(arg), lookup)));
   const methods = ctx.newString([...METHODS].join(' ')), props = ctx.newString([...PROPS].join(' '));
   try { ctx.unwrapResult(ctx.callFunction(factory, ctx.undefined, [obj, send, methods, props])).dispose(); }
   finally { factory.dispose(); send.dispose(); methods.dispose(); props.dispose(); }

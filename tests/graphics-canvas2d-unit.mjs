@@ -43,3 +43,15 @@ test('registry rejects oversized surfaces, unknown commands, foreign sources and
  n.setAttribute('width','999999');r.attributesChanged(n,'width');assert.equal(pageCanvasSurface(n),undefined);n.setAttribute('width','16');r.attributesChanged(n,'width');assert.equal(pageCanvasSurface(n).width,16);
  r.clear();assert.deepEqual(r.stats,{contexts:0,pixels:0});
 });
+
+test('guest graphics classes retain private state; bitmap close releases the backing surface',async()=>{
+ const qjs=await getQuickJS(),ctx=qjs.newContext(),r=new CanvasRegistry(),e=makeEngine();let uid=0;
+ const doc=ctx.newObject(),nodes=new Map(),wrappers=[];
+ const create=ctx.newFunction('createElement',()=>{const n=makeNode(++uid,e.document);nodes.set(uid,n);const obj=ctx.newObject();ctx.setProp(obj,'__uid__',ctx.newNumber(uid));bindPageCanvas(ctx,obj,n,e,r,id=>nodes.get(id));return obj;});
+ ctx.setProp(doc,'createElement',create);create.dispose();ctx.setProp(ctx.global,'document',doc);doc.dispose();
+ try{
+  const h=ctx.unwrapResult(ctx.evalCode(`var c=document.createElement('canvas');var off=new OffscreenCanvas(16,16);var g=off.getContext('2d');var b=off.transferToImageBitmap();var p=new Path2D('M0 0L1 1');var q=new Path2D(p);q.addPath(p,{e:1});var data=new ImageData(1,2);JSON.stringify({off:g.canvas===off,b:b instanceof ImageBitmap,w:b.width,h:b.height,data:data.data.length,path:q instanceof Path2D})`));
+  assert.deepEqual(JSON.parse(ctx.getString(h)),{off:true,b:true,w:16,h:16,data:8,path:true});h.dispose();assert.equal(r.stats.contexts,2);
+  const closed=ctx.unwrapResult(ctx.evalCode(`b.close();b.close();b.width===0&&b.height===0`));assert.equal(ctx.dump(closed),true);closed.dispose();assert.equal(r.stats.contexts,1);
+ }finally{r.clear();ctx.dispose();}
+});
