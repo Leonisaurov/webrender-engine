@@ -1986,7 +1986,17 @@ export class ScriptRuntime {
       def('form', () => node.form ? this.wrapNode(node.form) : ctx.null);
       def('validity', () => {
         const vo = ctx.newObject();
-        this.setPropD(vo, 'valid', node.checkValidity() ? ctx.true.dup() : ctx.false.dup());
+        const snapshot = node.validity;
+        for (const name of [
+          'valueMissing', 'typeMismatch', 'patternMismatch', 'tooLong',
+          'rangeUnderflow', 'rangeOverflow', 'badInput', 'valid',
+        ] as const) {
+          ctx.defineProp(vo, name, {
+            get: () => snapshot[name] ? ctx.true : ctx.false,
+            enumerable: true,
+            configurable: true,
+          });
+        }
         return vo;
       });
       this.setPropD(obj, 'checkValidity', ctx.newFunction('checkValidity', () => node.checkValidity() ? ctx.true : ctx.false));

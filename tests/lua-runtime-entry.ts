@@ -183,8 +183,9 @@ const source = `
   local formWriteOk = pcall(function() formControl.form = nil end)
   assert(not formWriteOk, "Element.form is read-only")
   local requiredControl = document:createElement("input")
-  assert(not requiredControl.required and requiredControl:checkValidity(),
-    "Element.required defaults to false for an empty control")
+  assert(not requiredControl.required and requiredControl:checkValidity()
+    and requiredControl.validity.valid and not requiredControl.validity.valueMissing,
+    "an empty optional control has no active validation flags")
   requiredControl.required = true
   assert(requiredControl.required and requiredControl:hasAttribute("required")
     and not requiredControl:checkValidity(),
@@ -198,15 +199,53 @@ const source = `
   requiredControl.value = ""
   requiredControl.required = true
   local invalidValidity = requiredControl.validity
-  assert(not invalidValidity.valid, "Element.validity.valid reflects failed required validation")
+  assert(not invalidValidity.valid and invalidValidity.valueMissing and not invalidValidity.typeMismatch
+    and not invalidValidity.patternMismatch and not invalidValidity.tooLong and not invalidValidity.rangeUnderflow
+    and not invalidValidity.rangeOverflow and not invalidValidity.badInput,
+    "ValidityState reports valueMissing for an empty required control and keeps other flags false")
   requiredControl.readOnly = true
   assert(requiredControl.readOnly and requiredControl:hasAttribute("readonly")
-    and requiredControl:checkValidity() and requiredControl.validity.valid and not invalidValidity.valid,
+    and requiredControl:checkValidity() and requiredControl.validity.valid
+    and not requiredControl.validity.valueMissing and not invalidValidity.valid and invalidValidity.valueMissing,
     "Element.readOnly adds the readonly attribute and exempts an empty required control from validation")
+  local validityWriteOk = pcall(function() invalidValidity.valueMissing = false end)
+  assert(not validityWriteOk and invalidValidity.valueMissing,
+    "ValidityState snapshot flags are read-only in Lua")
+  local disabledRequired = document:createElement("input")
+  disabledRequired.required = true
+  disabledRequired.disabled = true
+  assert(disabledRequired.validity.valid and not disabledRequired.validity.valueMissing,
+    "disabled controls expose no active validation flags")
   requiredControl.readOnly = false
   assert(not requiredControl.readOnly and not requiredControl:hasAttribute("readonly")
     and not requiredControl:checkValidity(),
     "clearing Element.readOnly restores required validation")
+  local emailValidity = document:createElement("input")
+  emailValidity.type = "email"
+  emailValidity.value = "not-an-email"
+  assert(emailValidity.validity.typeMismatch and not emailValidity.validity.valid,
+    "ValidityState reports invalid email input as typeMismatch")
+  local patternValidity = document:createElement("input")
+  patternValidity:setAttribute("pattern", "[0-9]+")
+  patternValidity.value = "abc"
+  assert(patternValidity.validity.patternMismatch and not patternValidity.validity.valid,
+    "ValidityState reports a failed pattern")
+  local numberValidity = document:createElement("input")
+  numberValidity.type = "number"
+  numberValidity.value = "abc"
+  assert(numberValidity.validity.badInput, "ValidityState reports unparsable number input as badInput")
+  numberValidity:setAttribute("min", "5")
+  numberValidity.value = "3"
+  assert(numberValidity.validity.rangeUnderflow and not numberValidity.validity.rangeOverflow,
+    "ValidityState reports values below min as rangeUnderflow")
+  numberValidity:setAttribute("max", "4")
+  numberValidity.value = "6"
+  assert(numberValidity.validity.rangeOverflow and not numberValidity.validity.rangeUnderflow,
+    "ValidityState reports values above max as rangeOverflow")
+  local tooLongValidity = document:createElement("input")
+  tooLongValidity:setAttribute("maxlength", "2")
+  tooLongValidity.value = "long"
+  assert(tooLongValidity.validity.tooLong, "ValidityState reports overlong values as tooLong")
   local namedForm = document:createElement("form")
   local namedControl = document:createElement("input")
   namedControl.name = "lua-name"

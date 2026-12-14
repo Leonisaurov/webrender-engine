@@ -1,6 +1,6 @@
 import {
   ClassList, Document, DocumentFragment, DomNode, Element, MAX_DOM_TRAVERSAL_NODES,
-  prepareElementChildNodes,
+  prepareElementChildNodes, type ValidityStateSnapshot,
 } from '../dom/nodes';
 import {
   createSelectorMatchBudget, MAX_DOM_SELECTOR_LENGTH, MAX_DOM_SELECTOR_MATCH_WORK,
@@ -253,7 +253,7 @@ export class LuaMutationRecord {
 }
 
 export class LuaValidityStateFacade {
-  constructor(readonly valid: boolean) {}
+  constructor(readonly snapshot: ValidityStateSnapshot) {}
 }
 
 export class LuaDOMRectReadOnlyFacade {
@@ -485,8 +485,15 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
   'Element.form': (target) => ['input', 'textarea', 'select', 'option', 'button'].includes(target.tagName)
     ? target.form
     : null,
-  'Element.validity': (target) => new LuaValidityStateFacade(!!target.validity?.valid),
-  'ValidityState.valid': (target) => target.valid,
+  'Element.validity': (target) => new LuaValidityStateFacade(target.validity),
+  'ValidityState.valueMissing': (target) => (target as LuaValidityStateFacade).snapshot.valueMissing,
+  'ValidityState.typeMismatch': (target) => (target as LuaValidityStateFacade).snapshot.typeMismatch,
+  'ValidityState.patternMismatch': (target) => (target as LuaValidityStateFacade).snapshot.patternMismatch,
+  'ValidityState.tooLong': (target) => (target as LuaValidityStateFacade).snapshot.tooLong,
+  'ValidityState.rangeUnderflow': (target) => (target as LuaValidityStateFacade).snapshot.rangeUnderflow,
+  'ValidityState.rangeOverflow': (target) => (target as LuaValidityStateFacade).snapshot.rangeOverflow,
+  'ValidityState.badInput': (target) => (target as LuaValidityStateFacade).snapshot.badInput,
+  'ValidityState.valid': (target) => (target as LuaValidityStateFacade).snapshot.valid,
   'Performance.now': (target) => (target as LuaPerformanceFacade).now(),
   'Element.value': (target, args) => {
     if (args.length) target.value = String(args[0] ?? '');

@@ -442,12 +442,19 @@ try {
       assertGuest(externalAssociatedControl.form === null,
         'Element.form reflects form id changes without a stale association cache');
       const requiredControl = document.createElement('input');
-      const startsOptional = !requiredControl.required && requiredControl.checkValidity();
+      const startsOptional = !requiredControl.required && requiredControl.checkValidity() &&
+        requiredControl.validity.valid && !requiredControl.validity.valueMissing;
       requiredControl.required = true;
       const rejectsEmptyRequired = requiredControl.required && requiredControl.hasAttribute('required') &&
         !requiredControl.checkValidity();
       const invalidValidity = requiredControl.validity;
-      const exposesInvalidValidity = invalidValidity.valid === false;
+      const invalidValidityDescriptor = Object.getOwnPropertyDescriptor(invalidValidity, 'valueMissing');
+      invalidValidity.valueMissing = false;
+      const exposesInvalidValidity = invalidValidity.valid === false && invalidValidity.valueMissing === true &&
+        invalidValidity.typeMismatch === false && invalidValidity.patternMismatch === false &&
+        invalidValidity.tooLong === false && invalidValidity.rangeUnderflow === false &&
+        invalidValidity.rangeOverflow === false && invalidValidity.badInput === false &&
+        invalidValidityDescriptor?.set === undefined;
       requiredControl.value = 'ready';
       const acceptsFilledRequired = requiredControl.checkValidity();
       requiredControl.required = false;
@@ -458,11 +465,41 @@ try {
       requiredControl.required = true;
       requiredControl.readOnly = true;
       const readonlyExemptsRequired = requiredControl.readOnly && requiredControl.hasAttribute('readonly') &&
-        requiredControl.checkValidity() && requiredControl.validity.valid && !invalidValidity.valid;
+        requiredControl.checkValidity() && requiredControl.validity.valid &&
+        !requiredControl.validity.valueMissing && !invalidValidity.valid && invalidValidity.valueMissing;
       requiredControl.readOnly = false;
       assertGuest(exposesInvalidValidity && readonlyExemptsRequired && !requiredControl.readOnly &&
         !requiredControl.hasAttribute('readonly') && !requiredControl.checkValidity(),
-      'Element.readOnly reflects its attribute and exempts an empty required control from validation');
+      'ValidityState exposes readonly snapshots and readonly controls are valid');
+      const disabledRequired = document.createElement('input');
+      disabledRequired.required = true;
+      disabledRequired.disabled = true;
+      assertGuest(disabledRequired.validity.valid && !disabledRequired.validity.valueMissing,
+        'disabled controls expose no active validation flags');
+      const emailValidity = document.createElement('input');
+      emailValidity.type = 'email';
+      emailValidity.value = 'not-an-email';
+      const reportsTypeMismatch = emailValidity.validity.typeMismatch && !emailValidity.validity.valid;
+      const patternValidity = document.createElement('input');
+      patternValidity.setAttribute('pattern', '[0-9]+');
+      patternValidity.value = 'abc';
+      const reportsPatternMismatch = patternValidity.validity.patternMismatch && !patternValidity.validity.valid;
+      const numberValidity = document.createElement('input');
+      numberValidity.type = 'number';
+      numberValidity.value = 'abc';
+      const reportsBadInput = numberValidity.validity.badInput;
+      numberValidity.setAttribute('min', '5');
+      numberValidity.value = '3';
+      const reportsRangeUnderflow = numberValidity.validity.rangeUnderflow && !numberValidity.validity.rangeOverflow;
+      numberValidity.setAttribute('max', '4');
+      numberValidity.value = '6';
+      const reportsRangeOverflow = numberValidity.validity.rangeOverflow && !numberValidity.validity.rangeUnderflow;
+      const tooLongValidity = document.createElement('input');
+      tooLongValidity.setAttribute('maxlength', '2');
+      tooLongValidity.value = 'long';
+      assertGuest(reportsTypeMismatch && reportsPatternMismatch && reportsBadInput && reportsRangeUnderflow &&
+        reportsRangeOverflow && tooLongValidity.validity.tooLong,
+      'ValidityState reports all supported validation failure flags');
       const replaceWithParent = document.createElement('div');
       const replaceWithTarget = document.createElement('i');
       const replaceWithTail = document.createElement('u');

@@ -571,6 +571,13 @@ function FormDataObject:entries() end
 function FormDataObject:set(name, value) end
 
 ---@class ValidityState
+---@field valueMissing boolean (read-only)
+---@field typeMismatch boolean (read-only)
+---@field patternMismatch boolean (read-only)
+---@field tooLong boolean (read-only)
+---@field rangeUnderflow boolean (read-only)
+---@field rangeOverflow boolean (read-only)
+---@field badInput boolean (read-only)
 ---@field valid boolean (read-only)
 local ValidityState = {}
 

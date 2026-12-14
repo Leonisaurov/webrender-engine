@@ -331,7 +331,16 @@ export const AURORA_WEB_IDL: readonly WebIDLInterface[] = [
     ],
   },
   {
-    name: 'ValidityState', attributes: [attr('valid', 'boolean', 'ValidityState.valid')], operations: [],
+    name: 'ValidityState', attributes: [
+      attr('valueMissing', 'boolean', 'ValidityState.valueMissing'),
+      attr('typeMismatch', 'boolean', 'ValidityState.typeMismatch'),
+      attr('patternMismatch', 'boolean', 'ValidityState.patternMismatch'),
+      attr('tooLong', 'boolean', 'ValidityState.tooLong'),
+      attr('rangeUnderflow', 'boolean', 'ValidityState.rangeUnderflow'),
+      attr('rangeOverflow', 'boolean', 'ValidityState.rangeOverflow'),
+      attr('badInput', 'boolean', 'ValidityState.badInput'),
+      attr('valid', 'boolean', 'ValidityState.valid'),
+    ], operations: [],
   },
   {
     name: 'Performance', attributes: [], operations: [

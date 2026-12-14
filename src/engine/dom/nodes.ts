@@ -1056,6 +1056,17 @@ export class ClassList {
 // ---------------------------------------------------------------------------
 // Element
 // ---------------------------------------------------------------------------
+export interface ValidityStateSnapshot {
+  valid: boolean;
+  valueMissing: boolean;
+  typeMismatch: boolean;
+  patternMismatch: boolean;
+  tooLong: boolean;
+  rangeUnderflow: boolean;
+  rangeOverflow: boolean;
+  badInput: boolean;
+}
+
 export class Element extends DomNode {
   namespace: 'html' | 'svg' | 'math' = 'html';
   private _namespaceURIOverride: string | null | undefined;
@@ -1431,6 +1442,41 @@ export class Element extends DomNode {
   set placeholder(v: string) { this.setAttribute('placeholder', v); }
   get maxLength(): number { return parseInt(this.getAttribute('maxlength') ?? '-1', 10); }
 
+  get validity(): ValidityStateSnapshot {
+    const flags = {
+      valueMissing: false,
+      typeMismatch: false,
+      patternMismatch: false,
+      tooLong: false,
+      rangeUnderflow: false,
+      rangeOverflow: false,
+      badInput: false,
+    };
+    if (this.disabled || this.readOnly) return { valid: true, ...flags };
+
+    const type = this.tagName === 'textarea' ? 'text' : this.type;
+    const v = this.value ?? '';
+    if (this.required && v.trim() === '') flags.valueMissing = true;
+    if (v !== '') {
+      if (this.hasAttribute('pattern')) {
+        const re = new RegExp('^(?:' + this.getAttribute('pattern') + ')$');
+        if (!re.test(v)) flags.patternMismatch = true;
+      }
+      if (type === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) flags.typeMismatch = true;
+      if (type === 'url' && !/^https?:\/\/\S+\.\S+/.test(v)) flags.typeMismatch = true;
+      if (type === 'number') {
+        const n = parseFloat(v);
+        if (isNaN(n)) flags.badInput = true;
+        const min = this.getAttribute('min'), max = this.getAttribute('max');
+        if (!isNaN(n) && min !== null && n < parseFloat(min)) flags.rangeUnderflow = true;
+        if (!isNaN(n) && max !== null && n > parseFloat(max)) flags.rangeOverflow = true;
+      }
+      const ml = this.maxLength;
+      if (ml >= 0 && v.length > ml) flags.tooLong = true;
+    }
+    return { valid: !Object.values(flags).some(Boolean), ...flags };
+  }
+
   show(): void {
     if (this.tagName !== 'dialog' || this.hasAttribute('open')) return;
     this.setAttribute('open', '');
@@ -1438,30 +1484,8 @@ export class Element extends DomNode {
 
   /** Validación básica de formularios (required, pattern, type=email/url/number, min/max/maxlength). */
   checkValidity(): boolean {
-    const type = this.tagName === 'textarea' ? 'text' : this.type;
-    const v = this.value ?? '';
-    if (this.disabled || this.readOnly) return true;
-    if (this.required && v.trim() === '') return false;
-    if (v !== '') {
-      if (this.hasAttribute('pattern')) {
-        const re = new RegExp('^(?:' + this.getAttribute('pattern') + ')$');
-        if (!re.test(v)) return false;
-      }
-      if (type === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) return false;
-      if (type === 'url' && !/^https?:\/\/\S+\.\S+/.test(v)) return false;
-      if (type === 'number') {
-        const n = parseFloat(v);
-        if (isNaN(n)) return false;
-        const min = this.getAttribute('min'), max = this.getAttribute('max');
-        if (min !== null && n < parseFloat(min)) return false;
-        if (max !== null && n > parseFloat(max)) return false;
-      }
-      const ml = this.maxLength;
-      if (ml >= 0 && v.length > ml) return false;
-    }
-    return true;
+    return this.validity.valid;
   }
-  get validity(): { valid: boolean } { return { valid: this.checkValidity() }; }
 
   get form(): Element | null {
     if (this.tagName === 'option') {
