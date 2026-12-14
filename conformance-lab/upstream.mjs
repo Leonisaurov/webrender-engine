@@ -63,3 +63,11 @@ export const harnessResources={
  'testharnessreport.js':source('wpt','resources/testharnessreport.js').text+'\n;setup({output:false}); add_completion_callback(function(tests,status){globalThis.__labWptResult=JSON.stringify({status:status.status,message:status.message,tests:tests.map(function(t){return {name:t.name,status:t.status,message:t.message};})});});\n'
 };
 upstreamCases.push({id:'wpt-dom-duplicate-id',spec:'WPT',module:'dom/nodes',suite:'wpt',kind:'testharness',html:domTest.text,fixture:'upstream/wpt/'+domPath,source:domTest.entry,expectedSubtests:2});
+
+for(const [id,path,count,module] of [
+ ['wpt-selector-nth-last-of-type','dom/nodes/Element-matches-complex-nth-last-of-type.html',1,'css/matcher'],
+ ['wpt-document-getelementbyid','dom/nodes/Document-getElementById.html',18,'dom/nodes']
+]){
+ const s=source('wpt',path);
+ upstreamCases.push({id,spec:'WPT',module,suite:'wpt',kind:'testharness',html:s.text,fixture:'upstream/wpt/'+path,source:s.entry,expectedSubtests:count});
+}

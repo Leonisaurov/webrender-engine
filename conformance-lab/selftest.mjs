@@ -15,8 +15,8 @@ test('regressions, improvements, blocks, changed fixtures and performance',()=>{
 test('unique ids and pinned upstream variants',()=>{
  assert.equal(new Set(cases.map(c=>c.id)).size,cases.length);
  assert.equal(cases.filter(c=>c.suite==='test262').length,17);
- assert.equal(cases.filter(c=>c.suite==='wpt').length,5);
- assert.equal(manifest.files.length,25);
+ assert.equal(cases.filter(c=>c.suite==='wpt').length,7);
+ assert.equal(manifest.files.length,27);
  assert.equal(cases.filter(c=>c.negative?.phase==='parse').length,3);
  assert.equal(cases.filter(c=>c.negative?.phase==='runtime').length,2);
  assert.equal(cases.filter(c=>c.kind==='test262'&&c.async).length,4);

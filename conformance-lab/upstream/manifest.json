@@ -179,6 +179,20 @@
       "revision": "8012f0149b10b811e6b1b881361cdeeefffb1a5e",
       "path": "resources/testharnessreport.js",
       "blob": "405a2d8b06f00fe8292e0e9d5b917e193cfd416c"
+    },
+    {
+      "suite": "wpt",
+      "repository": "web-platform-tests/wpt",
+      "revision": "8012f0149b10b811e6b1b881361cdeeefffb1a5e",
+      "path": "dom/nodes/Element-matches-complex-nth-last-of-type.html",
+      "blob": "f874f96d7e8d89de00c2efdb84d86a0a6ad64bbd"
+    },
+    {
+      "suite": "wpt",
+      "repository": "web-platform-tests/wpt",
+      "revision": "8012f0149b10b811e6b1b881361cdeeefffb1a5e",
+      "path": "dom/nodes/Document-getElementById.html",
+      "blob": "1dec4c085bcaa0e50394685464c31efac8e6308d"
     }
   ]
 }
