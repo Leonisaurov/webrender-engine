@@ -1,0 +1,92 @@
+{
+  "schema": 1,
+  "provenance": {
+    "commit": "9a6ed87c92510b709370ee0428ddd4ba48ac16b5",
+    "ci": "49289187016",
+    "node": "v22.23.5",
+    "chrome": "Chrome/158.0.8127.88",
+    "externalRevisions": {
+      "test262": "e4a5a93b463b02653ce963c58c9fabbfaec528d3",
+      "wpt": "8012f0149b10b811e6b1b881361cdeeefffb1a5e"
+    },
+    "artifacts": [
+      {
+        "id": 16753546472,
+        "sha256": "efb3cde1d20d5ae1bff5a71290279d6d0ec80fd6c9f804d7b975efc690c83ca3",
+        "reportSha256": "fa7e3a093ef39b6f9744b5625ae74dfd2053bdc8e7765a759b1abf07cb84eb24"
+      },
+      {
+        "id": 16751601912,
+        "sha256": "3cd4cf5fa64d08b2cc670b382d1225fa45999cb32582702114de484f7e6ffeff",
+        "reportSha256": "c47903fc5f799b838b5b1e117187a8f89a2cdf941beef3271082fe062eef4811"
+      }
+    ]
+  },
+  "rows": [
+    {
+      "id": "input-click-bubble",
+      "fingerprint": "992a8a76f8c1ffa403692c8e7c3bef393af5e2b61502779676d3b6cf62a56423",
+      "status": "passed"
+    },
+    {
+      "id": "input-stacking-pointer-events",
+      "fingerprint": "80100cb4a3337cebfe0e5d1e30e82338917a0a030f2cbaf6cf983d2535f3779c",
+      "status": "passed"
+    },
+    {
+      "id": "input-checkbox-default",
+      "fingerprint": "150e3b6dadb14b120598ddf22c346d75d67b225f12622fdf91b0c27572e2282a",
+      "status": "passed"
+    },
+    {
+      "id": "input-text-edit",
+      "fingerprint": "099436fbfaadc00c73a78d14c6ef1cd1b73af98003cb626c53ccc5c0b85f2af0",
+      "status": "passed"
+    },
+    {
+      "id": "input-cancel-keydown",
+      "fingerprint": "c2559e24aa8103558adf5bac1126479327eda79732af5296de917a2d9356b5b4",
+      "status": "failed"
+    },
+    {
+      "id": "input-checkbox-cancel-click",
+      "fingerprint": "68aa7eb37c427fca927a017429f68861273af96878938d2719445c9a5ee199b6",
+      "status": "passed"
+    },
+    {
+      "id": "input-label-activation",
+      "fingerprint": "310c642b416f542c5eb8f8940c1adf39acfd86a95b8c6f0495b4063153a72bf1",
+      "status": "passed"
+    },
+    {
+      "id": "input-keyboard-button-space",
+      "fingerprint": "7e9d9d5bd85937a52147d4b6b26a790036f8fdfd18eac88755df92dec05ae5d7",
+      "status": "failed"
+    },
+    {
+      "id": "input-wheel-root-hit",
+      "fingerprint": "afd696bd45734b22fb283647e96db43831583ffc8a16cb73ceffae982c3c5ec6",
+      "status": "passed"
+    },
+    {
+      "id": "input-wheel-nested-hit",
+      "fingerprint": "65bf025504d95dad9b5b9703778242d5f8ea7e626d90ea5a832e6423f2286dde",
+      "status": "passed"
+    },
+    {
+      "id": "input-wheel-cancel",
+      "fingerprint": "3bb73183f7247bd6c8ffdbc991ff5a8e240aeff4341d755e5eaedc87231f243a",
+      "status": "failed"
+    },
+    {
+      "id": "input-submit-cancel",
+      "fingerprint": "02a615aded572313c945af78e440af3404b8ca4d3acdf1ec03cbf0fe033d4f92",
+      "status": "failed"
+    },
+    {
+      "id": "input-submit-invalid",
+      "fingerprint": "7fe489e1b91c6fc120d6a26338889a6d5ae077a26142ec2d0ec033a8ff31c22f",
+      "status": "failed"
+    }
+  ]
+}

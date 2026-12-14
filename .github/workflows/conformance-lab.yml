@@ -25,7 +25,7 @@ jobs:
           bun-version: '1.2.22'
       - run: bun install --frozen-lockfile
       - run: npm run build
-      - run: node --test conformance-lab/selftest.mjs conformance-lab/visual-parity.test.mjs conformance-lab/subtest-gate.test.mjs
+      - run: node --test conformance-lab/selftest.mjs conformance-lab/visual-parity.test.mjs conformance-lab/subtest-gate.test.mjs conformance-lab/interaction-audit.test.mjs
       - name: Run isolated lab
         shell: bash
         run: |
@@ -196,4 +196,32 @@ jobs:
         with:
           name: conformance-app-audit
           path: app-audit.json
+          if-no-files-found: error
+
+  interaction-audit:
+    needs: lab
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          name: conformance-authored
+          path: interaction-audit-input/full
+      - uses: actions/download-artifact@v4
+        with:
+          name: conformance-interaction
+          path: interaction-audit-input/selected
+      - run: node conformance-lab/interaction-audit.mjs conformance-lab/baselines/D15c-interaction.json interaction-audit-input/full/lab-results/report.json interaction-audit-input/selected/lab-results/report.json interaction-audit.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: conformance-interaction-audit
+          path: interaction-audit.json
           if-no-files-found: error
