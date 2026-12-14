@@ -11,6 +11,8 @@ const base='http://127.0.0.1:3000';
 const legacy=process.argv.includes('--legacy');
 const smoke=process.argv.includes('--smoke');
 const perf=process.argv.includes('--perf');
+const graph=process.argv.includes('--graph');
+const graphIds=new Set(['control-wrong-oracle','wpt-list-grid-fuzzy','wpt-list-position-match-mismatch']);
 const perfIds=new Set(['es-map','css-selector','layout-grid','control-wrong-oracle']);
 const smokeIds=new Set(['html-entities','dom-reorder','es-map','css-selector','layout-box','sticky-horizontal-reference','paint-block','paint-svg','event-bubble','async-promise','control-wrong-oracle','test262-0-sloppy','test262-0-strict','wpt-body-background-propagation','wpt-selector-nth-last-of-type','test262-module-eval-this','wpt-timer-cross-clear','wpt-grid-fractional-fr','wpt-list-grid-fuzzy','wpt-list-position-match-mismatch']);
 const out=resolve(process.env.LAB_OUT||(legacy?'lab-baseline':'lab-results'));
@@ -24,7 +26,7 @@ const suites=legacy?[
 const results=suites.map(t=>({id:t.id,spec:t.spec,module:t.module,control:!!t.control,suite:t.suite||'local',source:t.source,status:t.skip||'not-executed',reason:t.reason,executed:false,fingerprint:createHash('sha256').update(JSON.stringify(t)).digest('hex')}));
 const interfaces=process.platform==='linux'?readFileSync('/proc/net/dev','utf8').split('\n').slice(2).filter(l=>l.includes(':')).map(l=>l.split(':')[0].trim()).sort():[];
 const isolated=interfaces.length===1&&interfaces[0]==='lo';
-const meta={schema:1,engineBase:'6dc6e7b3fbba09c33bf209d0a08e4ec596c0d1fc',environment:{arch:arch(),kernel:release(),cpu:cpus()[0]?.model,cores:cpus().length},network:{interfaces,loopbackOnly:isolated},commit:git('rev-parse','HEAD'),dirty:git('status','--porcelain','--untracked-files=no'),node:process.version,generated:new Date().toISOString(),suite:legacy?'legacy assertion reports':perf?'D3 performance selection':smoke?'D3.2 smoke selection':'D3.2 full selection',externalRevisions:legacy?{}:manifest.revisions,platform:process.platform,ci:process.env.GITHUB_RUN_ID||null};
+const meta={schema:1,engineBase:'6dc6e7b3fbba09c33bf209d0a08e4ec596c0d1fc',environment:{arch:arch(),kernel:release(),cpu:cpus()[0]?.model,cores:cpus().length},network:{interfaces,loopbackOnly:isolated},commit:git('rev-parse','HEAD'),dirty:git('status','--porcelain','--untracked-files=no'),node:process.version,generated:new Date().toISOString(),suite:legacy?'legacy assertion reports':graph?'D3.3 graph repeat selection':perf?'D3 performance selection':smoke?'D3.3 smoke selection':'D3.3 full selection',externalRevisions:legacy?{}:manifest.revisions,platform:process.platform,ci:process.env.GITHUB_RUN_ID||null};
 function save(){
  const regular=results.filter(r=>!r.control&&r.spec!=='LAB'&&!['WPT','Test262'].includes(r.spec));
  const counts=Object.fromEntries(['passed','failed','unsupported','omitted','blocked','not-executed'].map(s=>[s,regular.filter(r=>r.status===s).length]));
@@ -96,6 +98,7 @@ for(const [i,t] of suites.entries()){
  if(t.skip)continue;
  if(smoke&&!smokeIds.has(t.id))continue;
  if(perf&&!perfIds.has(t.id))continue;
+ if(graph&&!graphIds.has(t.id))continue;
  if(t.suite&&!isolated){results[i]={...results[i],status:'blocked',reason:'Upstream execution requires a verified loopback-only network namespace'};save();continue;}
  const path=join(out,t.id+'.json');
  // stale reports must never become evidence of this run.
@@ -127,4 +130,5 @@ if(!legacy){
  const control=results.find(r=>r.control);
  const genuine=control?.status==='failed'&&control.actual?.value===2&&control.reference?.value===2&&control.expected===3;
  if(!genuine||!results.some(r=>!r.control&&r.status==='passed')||results.some(r=>r.executed&&!r.process?.profileRootRemoved))process.exitCode=1;
+ if(graph&&results.filter(r=>graphIds.has(r.id)).some(r=>!r.executed||r.status==='blocked'))process.exitCode=1;
 }

@@ -31,7 +31,7 @@ async function runProbe(evalFn){
  throw Error('async completion missing after polling');
 }
 try{
- browser=await pw.chromium.launch({args:['--disable-background-networking','--disable-component-update','--no-first-run']});
+ browser=await pw.chromium.launch({args:['--disable-background-networking','--disable-component-update','--no-first-run',...(t.kind==='reftest-graph'?['--disable-renderer-backgrounding','--disable-backgrounding-occluded-windows','--disable-background-timer-throttling']:[])]});
  const chrome=await browser.connection.send('Browser.getVersion');
  ref=await browser.newPage({viewport,deviceScaleFactor:1});
  aur=await browser.newPage({viewport:{width:Math.max(1000,viewport.width+500),height:Math.max(700,viewport.height+180)},deviceScaleFactor:1});
@@ -159,7 +159,13 @@ try{
    finally{clearTimeout(timer)}
   }
   const at=await step('capture Aurora test',()=>captureAur(aur));
-  const ct=await step('capture Chromium test',async()=>PNG.sync.read(await ref.screenshot()));
+  async function captureNative(label){
+   await step(label+' bring to front',()=>ref.send('Page.bringToFront'));
+   // Wait two frames in the foreground before requesting the compositor image.
+   await step(label+' foreground frames',()=>ref.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))),5000);
+   return step(label+' capture',async()=>PNG.sync.read(await ref.screenshot()),18000);
+  }
+  const ct=await captureNative('Chromium test');
   const paths={auroraTest:savePNG('aurora-test',at),chromiumTest:savePNG('chromium-test',ct)};
   const edges=[];
   for(const [i,link] of t.refs.entries()){
@@ -170,7 +176,7 @@ try{
    const identity=await step('reference '+i+' Aurora identity',()=>aur.evaluate(()=>({url:window.__ENGINE__.currentUrl,viewport:window.__ENGINE__.viewport,dpr:window.__ENGINE__.dpr})));
    if(identity.url!==refUrl||identity.viewport.width!==viewport.width||identity.viewport.height!==viewport.height||identity.dpr!==1)throw Error('graph reference engine identity mismatch');
    const ab=await step('reference '+i+' Aurora capture',()=>captureAur(aur));
-   const cb=await step('reference '+i+' Chromium capture',async()=>PNG.sync.read(await ref.screenshot()));
+   const cb=await captureNative('reference '+i+' Chromium');
    const {diff:ad,...am}=pixelMetrics(at,ab),{diff:cd,...cm}=pixelMetrics(ct,cb);
    const png=d=>{const p=new PNG({width:viewport.width,height:viewport.height});p.data=Buffer.from(d);return p};
    paths['auroraRef'+i]=savePNG('aurora-reference-'+i,ab);

@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [smoke, authored, legacy, performance]
+        mode: [smoke, authored, legacy, performance, graph-repeat]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -50,5 +50,6 @@ jobs:
             lab-results/
             lab-baseline/
             lab-performance/
+            lab-graph-repeat/
             lab-server.log
           if-no-files-found: warn
