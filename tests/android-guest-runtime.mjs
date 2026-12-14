@@ -994,7 +994,7 @@ runtime.evalScript(`card.classList.replace('active', 'ready'); card.classList.va
 assert.equal(card.classList.contains('ready'), true);
 assert.equal(card.classList.contains('selected'), true);
 assert.equal(card.style.getPropertyPriority('--aurora-test'), 'important');
-assert.equal(vm.runInContext(`['document', 'Node', 'NodeList', 'HTMLCollection', 'CSS', 'URL', 'URLSearchParams', 'TextEncoder', 'TextDecoder', 'TextEncoderStream', 'TextDecoderStream', 'FormData', 'Headers', 'Request', 'Response', 'Blob', 'File', 'FileReader', 'ReadableStream', 'ReadableStreamDefaultReader', 'ReadableStreamDefaultController', 'DOMParser', 'fetch', 'XMLHttpRequest', 'AbortSignal', 'AbortController', 'EventTarget', 'Event', 'ProgressEvent', 'UIEvent', 'MouseEvent', 'PointerEvent', 'KeyboardEvent', 'WheelEvent', 'CustomEvent', 'InputEvent', 'FocusEvent', 'SubmitEvent', 'FormDataEvent', 'ResizeEvent', 'MediaQueryListEvent', 'MutationObserver', 'DOMMatrix', 'DOMPoint', 'Range', 'Selection', 'NodeFilter', 'NodeIterator', 'TreeWalker', 'CanvasRenderingContext2D', 'CanvasGradient', 'CanvasPattern', 'OffscreenCanvas', 'ImageBitmap', 'createImageBitmap', 'history', 'localStorage', 'sessionStorage', 'matchMedia', 'requestAnimationFrame'].every(name => typeof globalThis[name] !== 'undefined')`, context), true,
+assert.equal(vm.runInContext(`['document', 'Node', 'NodeList', 'HTMLCollection', 'CSS', 'URL', 'URLSearchParams', 'TextEncoder', 'TextDecoder', 'TextEncoderStream', 'TextDecoderStream', 'FormData', 'Headers', 'Request', 'Response', 'Blob', 'File', 'FileReader', 'ReadableStream', 'ReadableStreamDefaultReader', 'ReadableStreamDefaultController', 'DOMParser', 'fetch', 'XMLHttpRequest', 'AbortSignal', 'AbortController', 'EventTarget', 'Event', 'ProgressEvent', 'UIEvent', 'MouseEvent', 'PointerEvent', 'KeyboardEvent', 'WheelEvent', 'CustomEvent', 'InputEvent', 'FocusEvent', 'SubmitEvent', 'FormDataEvent', 'ResizeEvent', 'MediaQueryListEvent', 'MutationObserver', 'DOMMatrix', 'DOMPoint', 'Range', 'Selection', 'NodeFilter', 'NodeIterator', 'TreeWalker', 'CanvasRenderingContext2D', 'OffscreenCanvasRenderingContext2D', 'CanvasGradient', 'CanvasPattern', 'OffscreenCanvas', 'ImageBitmap', 'createImageBitmap', 'history', 'localStorage', 'sessionStorage', 'matchMedia', 'requestAnimationFrame'].every(name => typeof globalThis[name] !== 'undefined')`, context), true,
   'the Aurora page runtime exposes the complete current core global API set');
 runtime.evalScript(`localStorage.setItem('theme', 'aurora'); sessionStorage.setItem('temp', 'yes');`);
 assert.equal(vm.runInContext("localStorage.getItem('theme')", context), 'aurora');
@@ -1513,7 +1513,8 @@ runtime.evalScript(`
     offscreenContext.fillStyle = '#ff0000';
     offscreenContext.fillRect(0, 0, 8, 6);
     const dimensions = [offscreen instanceof OffscreenCanvas,
-      Object.prototype.toString.call(offscreen), offscreenContext.canvas === offscreen,
+      Object.prototype.toString.call(offscreen), offscreenContext instanceof OffscreenCanvasRenderingContext2D,
+      Object.prototype.toString.call(offscreenContext), offscreenContext.canvas === offscreen,
       offscreen.width, offscreen.height, offscreen.getContext('webgl') === null, !('_canvas' in offscreen)];
     offscreen.width = 10;
     offscreenContext.fillRect(1, 1, 2, 2);
@@ -1534,7 +1535,7 @@ runtime.evalScript(`
     return dimensions.concat(bitmapValues, closeReturn === undefined, closedDrawError).join('|');
   })();
 `);
-assert.equal(vm.runInContext('offscreenCanvasResult', context), 'true|[object OffscreenCanvas]|true|8|6|true|true|true|[object ImageBitmap]|10|6|true|true|InvalidStateError',
+assert.equal(vm.runInContext('offscreenCanvasResult', context), 'true|[object OffscreenCanvas]|true|[object OffscreenCanvasRenderingContext2D]|true|8|6|true|true|true|[object ImageBitmap]|10|6|true|true|InvalidStateError',
   'OffscreenCanvas transfers a bounded snapshot into a closeable ImageBitmap');
 await new Promise(resolve => setImmediate(resolve));
 assert.equal(vm.runInContext('offscreenImageBitmapResult', context), 'true|10|6',
