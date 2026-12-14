@@ -954,7 +954,7 @@ static void prepare_runtime_evaluation(JSRuntime *runtime) {
     if (usage.malloc_limit <= 0) return;
 
     const size_t limit = (size_t)usage.malloc_limit;
-    const size_t threshold = limit - limit / 5; /* collect at 80% of the cap */
+    const size_t threshold = (limit * 3) / 5; /* keep a 40% allocator reserve for native rendering */
     if ((size_t)usage.malloc_size >= threshold) {
         JS_RunGC(runtime);
         JS_ComputeMemoryUsage(runtime, &usage);
