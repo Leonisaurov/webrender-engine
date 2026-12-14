@@ -5,6 +5,7 @@ export interface MediaPlayback {
   paused: boolean; ended: boolean; seeking: boolean; readyState: number; networkState: number;
   muted: boolean; loop: boolean; autoplay: boolean;
   buffered: TimeRanges; seekable: TimeRanges; played: TimeRanges;
+  readonly error?: { code: number; message: string } | null;
   play(): Promise<void>; pause(): void; canPlayType(type: string): string;
   addEventListener(name: string, listener: EventListener): void;
   removeEventListener(name: string, listener: EventListener): void;
@@ -56,12 +57,41 @@ export class BrowserMediaBackend implements MediaBackend {
       }
     } finally { await reader.cancel().catch(() => {}); }
     if (signal.aborted || this.disposed) throw new DOMException('Aborted', 'AbortError');
+    this.releaseSource();
     this.objectUrl = URL.createObjectURL(new Blob(chunks, { type: res.headers.get('content-type') || '' }));
-    this.media.src = this.objectUrl;
-    this.media.load();
+    // A successful HTTP transfer is not a successful media load. Wait for
+    // the decoder to accept the container, so unsupported/corrupt sources
+    // can fall through to the next <source>.
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const m = this.media;
+        const cleanup = () => {
+          clearTimeout(timer);
+          m.removeEventListener('loadedmetadata', ready);
+          m.removeEventListener('error', error);
+          signal.removeEventListener('abort', abort);
+        };
+        const ready = () => { cleanup(); resolve(); };
+        const error = () => { cleanup(); reject(new DOMException(m.error?.message || 'Invalid media', 'NotSupportedError')); };
+        const abort = () => { cleanup(); reject(new DOMException('Aborted', 'AbortError')); };
+        const timer = setTimeout(() => { cleanup(); reject(new DOMException('Metadata timeout', 'TimeoutError')); }, 15000);
+        m.addEventListener('loadedmetadata', ready);
+        m.addEventListener('error', error);
+        signal.addEventListener('abort', abort, { once: true });
+        if (signal.aborted) { abort(); return; }
+        m.src = this.objectUrl;
+        m.load();
+      });
+    } catch (error) {
+      this.releaseSource();
+      throw error;
+    }
   }
   dispose() {
     this.disposed = true;
+    this.releaseSource();
+  }
+  private releaseSource() {
     this.media.pause();
     this.media.removeAttribute('src');
     this.media.load();

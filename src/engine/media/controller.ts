@@ -13,14 +13,17 @@ export class MediaSession {
   private playEpoch = 0;
   currentSrc = '';
   failed = false;
+  loading = false;
+  error: { code: number; message: string } | null = null;
   constructor(readonly node: Element, readonly engine: RenderEngine, factory: MediaBackendFactory, readonly signature: string) {
     this.backend = factory(node.tagName as 'audio' | 'video');
     for (const name of events) {
       const listener = () => {
-        if (this.dead) return;
+        if (this.dead || !node.isConnected || node.ownerDocument !== this.engine.document) return;
+        if (name === 'error' && this.loading) return; // selection handles candidate failures
         if (name === 'loadedmetadata') this.engine.invalidate('layout');
         else this.engine.requestPaint();
-        if (name === 'error') this.failed = true;
+        if (name === 'error') { this.failed = true; this.error = { code: this.media.error?.code ?? 3, message: this.media.error?.message || 'Media decode failed' }; }
         dispatchEvent(node, new EngineEvent(name, { bubbles: false, cancelable: false }));
       };
       this.backend.media.addEventListener(name, listener);
@@ -35,31 +38,38 @@ export class MediaSession {
   get frame() { return this.backend.frame; }
   get width() { return this.backend.width; }
   get height() { return this.backend.height; }
+  get networkState() { return this.failed ? 3 : this.loading ? 2 : this.media.networkState; }
   load() {
     if (this.pending) return this.pending;
     const src = this.node.getAttribute('src');
-    const choices = src !== null ? [{ src, type: '' }] : this.node.children.filter(n => n.tagName === 'source').map(n => ({ src: n.getAttribute('src') || '', type: n.getAttribute('type') || '' }));
+    const choices = src !== null ? [{ src, type: '', node: null }] : this.node.children.filter(n => n.tagName === 'source').map(n => ({ src: n.getAttribute('src') || '', type: n.getAttribute('type') || '', node: n }));
+    this.loading = true;
     this.pending = (async () => {
       for (const choice of choices) {
-        if (!choice.src || (choice.type && !this.media.canPlayType(choice.type))) continue;
+        if (this.dead) throw new DOMException('Disposed', 'AbortError');
+        if (!choice.src || (choice.type && !this.media.canPlayType(choice.type))) {
+          if (choice.node) dispatchEvent(choice.node, new EngineEvent('error', { bubbles: false, cancelable: false }));
+          continue;
+        }
         try {
           this.currentSrc = this.engine.resources.resolveUrl(choice.src, this.engine.baseUrl);
           if (new URL(this.currentSrc).origin !== new URL(this.engine.baseUrl, location.href).origin) throw new Error("Cross-origin media disabled in M1");
           await this.backend.load(this.currentSrc, this.abort.signal);
           return;
-        } catch (e) { if (this.dead) throw e; }
+        } catch (e) { if (this.dead) throw e; if (choice.node && choice.node.isConnected) dispatchEvent(choice.node, new EngineEvent('error', { bubbles: false, cancelable: false })); }
       }
       if (!this.dead && choices.length) {
         this.failed = true;
+        this.error = { code: 4, message: 'No supported media source' };
         dispatchEvent(this.node, new EngineEvent('error', { bubbles: false, cancelable: false }));
       }
       throw new DOMException('No supported media source', 'NotSupportedError');
-    })();
+    })().finally(() => { this.loading = false; this.engine.requestPaint(); });
     return this.pending;
   }
   play(): Promise<void> {
     if (this.dead) return Promise.reject(new DOMException('Disposed', 'AbortError'));
-    if (this.media.src) return this.media.play();
+    if (!this.loading && this.media.readyState >= 1 && !this.failed) return this.media.play();
     const epoch = this.playEpoch;
     return this.load().then(() => { if (this.dead || epoch !== this.playEpoch) throw new DOMException('Interrupted', 'AbortError'); return this.media.play(); });
   }
@@ -84,9 +94,14 @@ export class MediaController {
     if (!node.isConnected || node.ownerDocument !== this.engine.document || !['audio','video'].includes(node.tagName)) return null;
     const signature = JSON.stringify([node.getAttribute('src'), ...node.children.filter(n => n.tagName === 'source').map(n => [n.getAttribute('src'), n.getAttribute('type')])]);
     let session = this.sessions.get(node);
-    if (session && (reset || session.signature !== signature)) { this.remove(node); session = undefined; }
+    let settings: { volume: number; muted: boolean; playbackRate: number } | undefined;
+    if (session && (reset || session.signature !== signature)) {
+      settings = { volume: session.media.volume, muted: session.media.muted, playbackRate: session.media.playbackRate };
+      this.remove(node); session = undefined;
+    }
     if (!session && this.sessions.size < 8) {
       session = new MediaSession(node, this.engine, this.factory, signature);
+      if (settings) Object.assign(session.media, settings);
       this.sessions.set(node, session);
       (node as any)._mediaSession = session;
     }
