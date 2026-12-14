@@ -327,6 +327,15 @@ try {
       assertGuest(startsOptional && rejectsEmptyRequired && acceptsFilledRequired &&
         !requiredControl.required && !requiredControl.hasAttribute('required') && requiredControl.checkValidity(),
       'Element.required reflects its attribute and basic constraint validation');
+      requiredControl.value = '';
+      requiredControl.required = true;
+      requiredControl.readOnly = true;
+      const readonlyExemptsRequired = requiredControl.readOnly && requiredControl.hasAttribute('readonly') &&
+        requiredControl.checkValidity();
+      requiredControl.readOnly = false;
+      assertGuest(readonlyExemptsRequired && !requiredControl.readOnly &&
+        !requiredControl.hasAttribute('readonly') && !requiredControl.checkValidity(),
+      'Element.readOnly reflects its attribute and exempts an empty required control from validation');
       const hiddenControl = document.createElement('div');
       const hiddenStartsFalse = !hiddenControl.hidden && !hiddenControl.hasAttribute('hidden');
       hiddenControl.hidden = true;

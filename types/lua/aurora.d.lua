@@ -163,6 +163,7 @@ local DocumentFragment = {}
 ---@field value string
 ---@field checked boolean
 ---@field disabled boolean
+---@field readOnly boolean
 ---@field hidden boolean
 ---@field scrollTop number
 ---@field scrollLeft number

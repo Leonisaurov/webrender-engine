@@ -172,6 +172,16 @@ const source = `
   assert(not requiredControl.required and not requiredControl:hasAttribute("required")
     and requiredControl:checkValidity(),
     "clearing Element.required removes the attribute")
+  requiredControl.value = ""
+  requiredControl.required = true
+  requiredControl.readOnly = true
+  assert(requiredControl.readOnly and requiredControl:hasAttribute("readonly")
+    and requiredControl:checkValidity(),
+    "Element.readOnly adds the readonly attribute and exempts an empty required control from validation")
+  requiredControl.readOnly = false
+  assert(not requiredControl.readOnly and not requiredControl:hasAttribute("readonly")
+    and not requiredControl:checkValidity(),
+    "clearing Element.readOnly restores required validation")
   local hiddenControl = document:createElement("div")
   assert(not hiddenControl.hidden and not hiddenControl:hasAttribute("hidden"),
     "Element.hidden defaults to false when the attribute is absent")

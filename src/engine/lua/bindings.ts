@@ -440,6 +440,10 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
     if (args.length) target.disabled = !!args[0];
     else return target.disabled;
   },
+  'Element.readOnly': (target, args) => {
+    if (args.length) target.readOnly = !!args[0];
+    else return target.readOnly;
+  },
   'Element.hidden': (target, args, context) => {
     if (args.length) {
       target.hidden = !!args[0];
