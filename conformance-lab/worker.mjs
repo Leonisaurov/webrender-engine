@@ -7,7 +7,8 @@ import pixelmatch from 'pixelmatch';
 const [id,out,base]=process.argv.slice(2);
 const t=cases.find(c=>c.id===id);
 const viewport=t.viewport??{width:320,height:200};
-let browser, result={id,status:'blocked'}, phase='browser startup';
+let browser, aur, ref, result={id,status:'blocked'}, phase='browser startup';
+const diagnostics=[];const start=performance.now();
 const normalize=v=>t.normalize==='color'&&typeof v==='string'?v.replace(/\s/g,'').toLowerCase():v;
 function equal(a,b){
  if(Array.isArray(a)||Array.isArray(b))return Array.isArray(a)&&Array.isArray(b)&&a.length===b.length&&a.every((v,i)=>equal(v,b[i]));
@@ -29,30 +30,31 @@ async function runProbe(evalFn){
  throw Error('async completion missing after polling');
 }
 try{
- browser=await pw.chromium.launch({args:['--disable-background-networking','--disable-component-update','--no-first-run','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost']});
+ browser=await pw.chromium.launch({args:['--disable-background-networking','--disable-component-update','--no-first-run']});
  const chrome=await browser.connection.send('Browser.getVersion');
- const ref=await browser.newPage({viewport,deviceScaleFactor:1});
- const aur=await browser.newPage({viewport:{width:Math.max(1000,viewport.width+500),height:Math.max(700,viewport.height+180)},deviceScaleFactor:1});
- // Authored, static fixtures only. Block all page requests except the local origin.
- let blockedProbe=0;
+ ref=await browser.newPage({viewport,deviceScaleFactor:1});
+ aur=await browser.newPage({viewport:{width:Math.max(1000,viewport.width+500),height:Math.max(700,viewport.height+180)},deviceScaleFactor:1});
+ // Reviewed local fixtures only. CI uses a verified loopback-only network namespace.
  const configure=async page=>{
-  page.on('Fetch.requestPaused',p=>{const u=new URL(p.request.url);const allowed=u.origin===base||u.protocol==='data:';if(!allowed&&u.pathname==='/lab-egress-probe')blockedProbe++;page.send(allowed?'Fetch.continueRequest':'Fetch.failRequest',allowed?{requestId:p.requestId}:{requestId:p.requestId,errorReason:'BlockedByClient'}).catch(()=>{});});
-  await page.send('Fetch.enable',{patterns:[{urlPattern:'*'}]});
+  page.on('console',e=>{if(diagnostics.length<80)diagnostics.push({type:e.type,text:e.text.slice(0,1000)})});
+  page.on('pageerror',e=>{if(diagnostics.length<80)diagnostics.push({type:'pageerror',text:e.message.slice(0,1000)})});
+ };
+ const navigate=async(page,url)=>{
+  const n=await page.send('Page.navigate',{url});
+  if(n.errorText)throw Error('Navigation '+url+': '+n.errorText);
+  await page.waitForFunction(u=>location.href===u&&document.readyState==='complete',url,{timeout:8000});
  };
  await configure(ref);await configure(aur);
  const url=base+'/lab-fixtures/'+(t.fixture||id+'.html');
  phase='reference navigation';
- await ref.goto(url); if(await ref.evaluate(()=>document.readyState)!=='complete')throw Error('reference not ready');
- phase='egress check';
- const egress=await ref.evaluate(async()=>{try{await fetch('http://127.0.0.1:1/lab-egress-probe');return false}catch{return true}});
- if(!egress||blockedProbe!==1)throw Error('CDP denied-request control failed');
+ await navigate(ref,url);
  phase='Aurora navigation';
  const aurUrl=u=>base+'/?vw='+viewport.width+'&vh='+viewport.height+'&doc='+encodeURIComponent(u);
- await aur.goto(aurUrl(url));
+ await navigate(aur,aurUrl(url));
  await aur.waitForFunction(()=>window.__ENGINE__?.ready===true,null,{timeout:12000});
  const identity=await aur.evaluate(()=>({url:window.__ENGINE__.currentUrl,viewport:window.__ENGINE__.viewport,dpr:window.__ENGINE__.dpr,quickjs:!!window.__ENGINE__.scriptRuntime}));
  if(identity.url!==url||identity.viewport.width!==viewport.width||identity.viewport.height!==viewport.height||identity.dpr!==1||!identity.quickjs)throw Error('unexpected engine identity: '+JSON.stringify(identity));
- result={id,chrome:chrome.product,identity,egressControl:'blocked non-allowlisted loopback request',source:t.source,referenceSource:t.referenceSource,status:'blocked'};
+ result={id,chrome:chrome.product,identity,networkIsolation:process.env.LAB_ISOLATED==='1',source:t.source,referenceSource:t.referenceSource,status:'blocked'};
  phase='probe';
  const aurEval=(page,code)=>page.evaluate(code=>window.__ENGINE__.scriptRuntime.evalScript(code,'conformance-lab.js'),code);
  const captureAur=async page=>{await page.waitForTimeout(100);const data=await page.evaluate(()=>{const e=window.__ENGINE__;e.flushLayout();e.paint();return e.canvas.toDataURL('image/png')});return PNG.sync.read(Buffer.from(data.split(',')[1],'base64'))};
@@ -82,7 +84,7 @@ try{
   const nr=await browser.newPage({viewport,deviceScaleFactor:1});
   const ar=await browser.newPage({viewport:{width:Math.max(1000,viewport.width+500),height:Math.max(700,viewport.height+180)},deviceScaleFactor:1});
   await configure(nr);await configure(ar);
-  await nr.goto(refUrl);await ar.goto(aurUrl(refUrl));
+  await navigate(nr,refUrl);await navigate(ar,aurUrl(refUrl));
   await ar.waitForFunction(()=>window.__ENGINE__?.ready===true,null,{timeout:12000});
   const refIdentity=await ar.evaluate(()=>({url:window.__ENGINE__.currentUrl,viewport:window.__ENGINE__.viewport,dpr:window.__ENGINE__.dpr}));
   if(refIdentity.url!==refUrl||refIdentity.viewport.width!==viewport.width||refIdentity.viewport.height!==viewport.height||refIdentity.dpr!==1)throw Error('reference engine identity mismatch');
@@ -113,8 +115,12 @@ try{
   const expected=t.control?t.wrongExpected:t.expected;
   Object.assign(result,{reference,actual,expected,status:!referenceValid?'blocked':!actual.error&&equal(actual.value,expected)&&(!t.control?equal(actual.value,reference.value):true)?'passed':'failed'});
  }
-}catch(e){Object.assign(result,{status:'blocked',phase,error:String(e)})}
-finally{
- writeFileSync(join(out,id+'.json'),JSON.stringify(result,null,2));
- if(browser)await browser.close();
-}
+ }catch(e){
+ Object.assign(result,{status:'blocked',phase,error:String(e)});
+ if(aur){try{const state=await Promise.race([aur.evaluate(()=>({href:location.href,ready:document.readyState,engine:window.__ENGINE__?{status:window.__ENGINE__.status,ready:window.__ENGINE__.ready,loadError:window.__ENGINE__.loadError}:null,body:document.body?.innerText?.slice(0,500)})),new Promise(resolve=>setTimeout(()=>resolve({timeout:true}),1000))]);result.bootState=state}catch(err){result.diagnosticError=String(err)}}
+ }finally{
+ result.diagnostics=diagnostics;result.probeDurationMs=Math.round(performance.now()-start);
+ const path=join(out,id+'.json');
+ writeFileSync(path,JSON.stringify(result,null,2));
+ if(browser)try{await browser.close()}catch(e){result.cleanupError=String(e);writeFileSync(path,JSON.stringify(result,null,2));}
+ }

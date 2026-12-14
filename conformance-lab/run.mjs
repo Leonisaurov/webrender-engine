@@ -4,9 +4,12 @@ import {spawn,execFileSync} from 'node:child_process';
 import {mkdirSync,writeFileSync,readFileSync,existsSync,readdirSync,openSync,closeSync,renameSync,unlinkSync} from 'node:fs';
 import {resolve,join,dirname} from 'node:path';
 import {performance} from 'node:perf_hooks';
+import {createHash} from 'node:crypto';
 import {reportHTML} from './report.mjs';
 const base='http://127.0.0.1:3000';
 const legacy=process.argv.includes('--legacy');
+const smoke=process.argv.includes('--smoke');
+const smokeIds=new Set(['html-entities','dom-reorder','es-map','css-selector','layout-box','paint-block','paint-svg','event-bubble','async-promise','control-wrong-oracle','test262-0-sloppy','test262-0-strict','wpt-body-background-propagation']);
 const out=resolve(process.env.LAB_OUT||(legacy?'lab-baseline':'lab-results'));
 mkdirSync(out,{recursive:true});
 const git=(...args)=>{try{return execFileSync('git',args,{encoding:'utf8'}).trim()}catch{return null}};
@@ -15,8 +18,10 @@ const suites=legacy?[
  {id:'legacy-features',spec:'Mixed',module:'tests/features.mjs',command:'test:features',report:'tests/feature-results.json'},
  {id:'legacy-interactions',spec:'Mixed',module:'tests/interactions.mjs',command:'test:interactions',report:'tests/interaction-results.json'}
 ]:cases;
-const results=suites.map(({id,spec,module,control,skip,reason,suite,source})=>({id,spec,module,control:!!control,suite:suite||'local',source,status:skip||'not-executed',reason,executed:false}));
-const meta={schema:1,commit:git('rev-parse','HEAD'),dirty:git('status','--porcelain','--untracked-files=no'),node:process.version,generated:new Date().toISOString(),suite:legacy?'legacy process exit only':'authored D1',externalRevisions:legacy?{}:manifest.revisions,platform:process.platform,ci:process.env.GITHUB_RUN_ID||null};
+const results=suites.map(t=>({id:t.id,spec:t.spec,module:t.module,control:!!t.control,suite:t.suite||'local',source:t.source,status:t.skip||'not-executed',reason:t.reason,executed:false,fingerprint:createHash('sha256').update(JSON.stringify(t)).digest('hex')}));
+const interfaces=process.platform==='linux'?readFileSync('/proc/net/dev','utf8').split('\n').slice(2).filter(l=>l.includes(':')).map(l=>l.split(':')[0].trim()).sort():[];
+const isolated=interfaces.length===1&&interfaces[0]==='lo';
+const meta={schema:1,network:{interfaces,loopbackOnly:isolated},commit:git('rev-parse','HEAD'),dirty:git('status','--porcelain','--untracked-files=no'),node:process.version,generated:new Date().toISOString(),suite:legacy?'legacy assertion reports':smoke?'D1.2 smoke selection':'D1.2 full selection',externalRevisions:legacy?{}:manifest.revisions,platform:process.platform,ci:process.env.GITHUB_RUN_ID||null};
 function save(){
  const regular=results.filter(r=>!r.control&&r.spec!=='LAB'&&!['WPT','Test262'].includes(r.spec));
  const counts=Object.fromEntries(['passed','failed','unsupported','omitted','blocked','not-executed'].map(s=>[s,regular.filter(r=>r.status===s).length]));
@@ -34,17 +39,27 @@ function killTree(root){
  const ids=[root];for(let i=0;i<ids.length;i++)for(const [pid,p] of parents)if(p.parent===ids[i]&&!ids.includes(pid))ids.push(pid);
  for(const pid of ids.reverse()){try{if(parents.get(pid)?.group===pid)process.kill(-pid,'SIGKILL');else process.kill(pid,'SIGKILL')}catch{}}
 }
+const realChrome=process.env.CHROMIUM_PATH||['/usr/bin/chromium-headless-shell','/usr/bin/chromium','/usr/bin/chromium-browser','/usr/bin/google-chrome'].find(p=>existsSync(p));
+function killRecorded(path){
+ const killed=[];if(!existsSync(path))return killed;
+ for(const pid of new Set(readFileSync(path,'utf8').split(/\s+/).map(Number).filter(n=>Number.isInteger(n)&&n>1))){
+  try{process.kill(-pid,'SIGKILL');killed.push(pid)}catch(e){if(e.code!=='ESRCH')console.error('group cleanup',pid,e.message)}
+ }return killed;
+}
 function run(cmd,args,id,ms){
  return new Promise(resolve=>{
   const fd=openSync(join(out,id+'.log'),'w');const start=performance.now();
-  const proc=spawn(cmd,args,{stdio:['ignore',fd,fd],env:{...process.env,BASE_URL:base},detached:true});closeSync(fd);
-  let timedOut=false; const timer=setTimeout(()=>{timedOut=true;try{killTree(proc.pid)}catch{proc.kill('SIGKILL')}},ms);
+  const pidfile=join(out,id+'.chrome-pids');writeFileSync(pidfile,'');
+  const proc=spawn(cmd,args,{stdio:['ignore',fd,fd],env:{...process.env,BASE_URL:base,LAB_ISOLATED:isolated?'1':'0',CHROMIUM_PATH:resolve('conformance-lab/chrome-wrapper.sh'),LAB_REAL_CHROMIUM:realChrome,LAB_CHROME_PIDS:pidfile},detached:true});closeSync(fd);
+  let timedOut=false; const timer=setTimeout(()=>{timedOut=true;killRecorded(pidfile);try{killTree(proc.pid)}catch{proc.kill('SIGKILL')}},ms);
   proc.on('error',e=>{clearTimeout(timer);resolve({error:String(e),durationMs:performance.now()-start})});
-  proc.on('close',(code,signal)=>{clearTimeout(timer);resolve({code,signal,timedOut,durationMs:Math.round(performance.now()-start)})});
+  proc.on('close',(code,signal)=>{clearTimeout(timer);resolve({code,signal,timedOut,remainingGroupsKilled:killRecorded(pidfile),durationMs:Math.round(performance.now()-start)})});
  });
 }
 save();
 if(process.platform!=='linux')throw Error('D1 process-tree supervisor is Linux only');
+if(process.env.LAB_REQUIRE_ISOLATION==='1'&&!isolated)throw Error('Expected loopback-only network namespace; found '+interfaces.join(','));
+if(!realChrome)throw Error('Chromium executable missing');
 if(!existsSync('dist/index.html'))throw Error('Run npm run build first');
 if(!(await fetch(base+'/').then(r=>r.ok).catch(()=>false)))throw Error('Start npm run serve on port 3000');
 if(!legacy){
@@ -53,6 +68,8 @@ if(!legacy){
 }
 for(const [i,t] of suites.entries()){
  if(t.skip)continue;
+ if(smoke&&!smokeIds.has(t.id))continue;
+ if(t.suite&&!isolated){results[i]={...results[i],status:'blocked',reason:'Upstream execution requires a verified loopback-only network namespace'};save();continue;}
  const path=join(out,t.id+'.json');
  // stale reports must never become evidence of this run.
  if(existsSync(path))throw Error('Use a fresh LAB_OUT directory: '+path);
@@ -66,14 +83,15 @@ for(const [i,t] of suites.entries()){
    const raw=readFileSync(t.report,'utf8');writeFileSync(path,raw);
    try{const d=JSON.parse(raw);const list=d.cases??d.casos??d.results;
     if(!Array.isArray(list)||d.total!==list.length||!Number.isInteger(d.passed)||d.passed!==list.filter(x=>!!x.ok).length)throw Error('invalid legacy assertion report');
-    observed={status:d.passed===d.total&&r.code===0?'passed':'failed',assertions:{passed:d.passed,total:d.total,failed:d.total-d.passed},reason:'fresh assertion report',rawReport:t.id+'.json'};
+    observed={status:d.passed!==d.total?'failed':r.code===0?'passed':'blocked',assertionStatus:d.passed===d.total?'passed':'failed',infrastructure:r.code!==0&&d.passed===d.total?'nonzero exit after all assertions passed':undefined,assertions:{passed:d.passed,total:d.total,failed:d.total-d.passed},reason:'fresh assertion report',rawReport:t.id+'.json'};
    }catch(e){observed={status:'blocked',reason:String(e),rawReport:t.id+'.json'}}
   }
  }
  if(r.timedOut||r.error||(!legacy&&r.code!==0))observed={...observed,status:'blocked',reason:r.timedOut?'wall-clock timeout':r.error||'worker nonzero exit'};
  results[i]={...results[i],...observed,executed:true,process:r,log:t.id+'.log'};
- console.log(t.id,results[i].status,r.durationMs+'ms');
+ console.log(t.id,results[i].status,r.durationMs+'ms',observed.error??observed.reason??'');
  save();
+ if(!legacy&&i===0&&observed.status==='blocked'&&observed.phase&&observed.phase!=='probe'){console.error('Boot preflight failed; remaining cases not executed');break;}
 }
 if(!legacy){
  const control=results.find(r=>r.control);
