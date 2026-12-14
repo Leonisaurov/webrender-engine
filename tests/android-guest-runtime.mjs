@@ -966,6 +966,9 @@ runtime.evalScript(`
   const query = new URLSearchParams('a=1&a=2');
   query.set('b', 'three');
   globalThis.queryResult = query.toString();
+  const tolerantQuery = new URLSearchParams('bad=%ZZ&utf8=%FF&space=one+two');
+  globalThis.queryParsingResult = [tolerantQuery.size, tolerantQuery.get('bad'), tolerantQuery.get('utf8'),
+    tolerantQuery.get('space'), Object.prototype.toString.call(tolerantQuery)].join('|');
   const form = document.createElement('form'); form.id = 'guest-form-owner';
   const field = document.createElement('input');
   field.name = 'q'; field.value = 'hello'; form.appendChild(field); document.body.appendChild(form);
@@ -999,6 +1002,8 @@ runtime.evalScript(`
 assert.deepEqual(runtimeErrors, [], `guest page script setup reports no errors: ${JSON.stringify(runtimeErrors)}`);
 assert.equal(vm.runInContext('urlResult', context), 'https://aurora.test/search|one,two');
 assert.equal(vm.runInContext('queryResult', context), 'a=1&a=2&b=three');
+assert.equal(vm.runInContext('queryParsingResult', context), '3|%ZZ|�|one two|[object URLSearchParams]',
+  'URLSearchParams.size counts duplicate pairs and forgivingly decodes malformed percent and UTF-8 input');
 assert.equal(vm.runInContext('formDataResult', context), 'hello');
 assert.deepEqual(JSON.parse(JSON.stringify(vm.runInContext('formDataApiResult', context))), [false, 'send', 'yes', 3, true, 'TypeError', 'external', 'yes'],
   'FormData includes externally associated controls and submitters and dispatches mutable formdata events');

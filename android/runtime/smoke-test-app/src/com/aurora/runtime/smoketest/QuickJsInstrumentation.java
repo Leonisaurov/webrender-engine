@@ -243,11 +243,14 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     + "const combined=AbortSignal.any([left.signal,right.signal]);let combinedEvents=0;"
                     + "combined.addEventListener('abort',()=>combinedEvents++);right.abort(reason);left.abort();"
                     + "const timeout=AbortSignal.timeout(5);let readDone=false,readOk=false,timeoutDone=false,timeoutOk=false;const complete=()=>{if(!readDone||!timeoutDone)return;"
+                    + "const query=new URLSearchParams('bad=%ZZ&utf8=%FF&space=one+two');"
+                    + "const queryOk=query.size===3&&query.get('bad')==='%ZZ'&&query.get('utf8')==='�'&&query.get('space')==='one two';"
                     + "const abortOk=controller.signal instanceof EventTarget&&controller.signal.reason===reason&&abortEvents===1&&abortTarget"
                     + "&&combined.aborted&&combined.reason===reason&&combinedEvents===1;"
                     + "const readerMarker=readOk?'AURORA_FILE_READER_OK':'AURORA_FILE_READER_FAIL:read';"
                     + "const signalMarker=abortOk&&timeoutOk?'AURORA_ABORT_SIGNAL_OK':'AURORA_ABORT_SIGNAL_FAIL';"
-                    + "document.getElementById('reader-result').textContent=readerMarker+'|'+signalMarker};"
+                    + "const queryMarker=queryOk?'AURORA_URLSEARCHPARAMS_OK':'AURORA_URLSEARCHPARAMS_FAIL';"
+                    + "document.getElementById('reader-result').textContent=readerMarker+'|'+signalMarker+'|'+queryMarker};"
                     + "timeout.addEventListener('abort',event=>{timeoutDone=true;timeoutOk=event.target===timeout&&timeout.reason.name==='TimeoutError';complete()});"
                     + "reader.addEventListener('loadstart',event=>events.push(event instanceof ProgressEvent&&event.target===reader&&reader.readyState===FileReader.LOADING?'start':'bad-start'));"
                     + "reader.addEventListener('progress',event=>events.push(event.loaded===11&&event.total===11?'progress':'bad-progress'));"
@@ -270,8 +273,13 @@ public final class QuickJsInstrumentation extends Instrumentation {
                 throw new AssertionError("AbortSignal event, reason or timeout checks failed in Android QuickJS: "
                         + lastScheduledPageText);
             }
+            if (!lastScheduledPageText.contains("AURORA_URLSEARCHPARAMS_OK")) {
+                throw new AssertionError("URLSearchParams size and forgiving decoding checks failed in Android QuickJS: "
+                        + lastScheduledPageText);
+            }
             result.putString("fileReader", "AURORA_FILE_READER_OK UTF-8 text and ProgressEvent lifecycle");
             result.putString("abortSignal", "AURORA_ABORT_SIGNAL_OK EventTarget, any(), timeout() and reasons");
+            result.putString("urlSearchParams", "AURORA_URLSEARCHPARAMS_OK size and forgiving percent/UTF-8 decoding");
             phase("file-reader-complete");
 
             boolean textEncodingPassed = false;
