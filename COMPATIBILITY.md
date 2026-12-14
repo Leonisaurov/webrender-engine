@@ -180,7 +180,8 @@ align-content, gap, order; `safe center/end` vuelve a `start` si el item se
 desborda, mientras `unsafe` conserva el centrado o extremo solicitado en los
 ejes principal y cruzado. En `writing-mode:vertical-rl/lr`, row/column se
 proyectan sobre los ejes inline/bloque físicos correctos; reverse, RTL, márgenes
-de inicio, wrapping, alineación y gaps porcentuales comparan con Chromium. Las
+de inicio, wrapping, alineación de líneas (`center`, `space-between` y overflow
+`safe`/`unsafe`) y gaps porcentuales comparan con Chromium. Las
 líneas multilínea manejan
 `align-content:safe/unsafe center/end`; `self-start/end`
 respeta el borde de inicio propio en el eje cruzado, incluso en columna RTL. El

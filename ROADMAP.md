@@ -10,10 +10,11 @@ de una columna vertical ahora suma las contribuciones max-content de ancho y
 los `row-gap`, y una fila vertical sin alto definido ajusta su altura a sus
 items. La prueba
 `test:css-flex-vertical-writing` compara los rectángulos de los contenedores y
-de cada item en dieciocho layouts contra Chromium, incluidos anchos y altos
-automáticos, auto-márgenes y los dos sentidos de escritura vertical. También
-pasan `min-content` de ancho y las regresiones de alineación segura, tamaño
-mínimo automático y `aspect-ratio` de Flexbox.
+de cada item en veintidós layouts contra Chromium, incluidos anchos y altos
+automáticos, auto-márgenes, distribución `align-content`, overflow cruzado
+`safe`/`unsafe` y los dos sentidos de escritura vertical. También pasan
+`min-content` de ancho y las regresiones de alineación segura, tamaño mínimo
+automático y `aspect-ratio` de Flexbox.
 
 Siguen parciales el min/max-content en el otro eje, el shrink-to-fit de
 `inline-flex`, los grupos de baseline vertical y los items con escrituras

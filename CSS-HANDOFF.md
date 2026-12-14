@@ -39,10 +39,11 @@ Flexbox ya mapea `row` y `column` a los ejes físicos de `vertical-rl/lr`, con
 `direction`, reversa, wrapping, alineación, auto-márgenes y porcentaje de gaps.
 El max-content de ancho para columnas verticales suma items y row-gaps; las
 filas verticales sin altura especificada crecen con sus items.
-`tests/css-flex-vertical-writing.mjs` compara dieciocho configuraciones y
-todas las cajas de items contra Chromium. El min/max-content en el otro eje,
-`inline-flex` shrink-to-fit, los grupos de baseline vertical y los items de
-escritura mixta aún necesitan implementación y comparación.
+`tests/css-flex-vertical-writing.mjs` compara veintidós configuraciones y
+todas las cajas de items contra Chromium, con distribución y overflow seguro de
+líneas. El min/max-content en el otro eje, `inline-flex` shrink-to-fit, los
+grupos de baseline vertical y los items de escritura mixta aún necesitan
+implementación y comparación.
 
 ## Trabajo publicado en esta ronda
 
@@ -51,13 +52,13 @@ escritura mixta aún necesitan implementación y comparación.
 - `7963826` — Flexbox: overflow `safe/unsafe` en alineación principal, cruzada y multilínea; reverse, RTL y bordes propios del item.
 - `0ea85ae` — bloques normales: `justify-self`/`justify-items`, ancho automático ajustado al contenido, LTR/RTL, márgenes y overflow.
 - `b4c8355` — colapso de márgenes de bloque a través de cajas vacías y cadenas anidadas; `absolute`/`fixed` ahora actúan como barreras de colapso.
-- Flexbox en escritura vertical: mapeo lógico a ejes físicos, tamaños automáticos, `min-content`, gaps porcentuales, auto-márgenes, reversa y wrapping; dieciocho layouts comparados con Chromium.
+- Flexbox en escritura vertical: mapeo lógico a ejes físicos, tamaños automáticos, `min-content`, gaps porcentuales, auto-márgenes, reversa, wrapping, distribución y overflow de líneas; veintidós layouts comparados con Chromium.
 
 Los commits anteriores de esta línea incluyen correcciones de sticky en Grid, Flexbox y tablas, inset duplicado de hijos posicionados y tracks RTL implícitos; ver `git log --oneline`.
 
 ## Verificación
 
-Pasaron `typecheck`, build, `test:css-flex-vertical-writing` (dieciocho layouts),
+Pasaron `typecheck`, build, `test:css-flex-vertical-writing` (veintidós layouts),
 `test:css-flex-safe-alignment`, `test:flex-auto-min-size`,
 `test:css-flex-aspect-ratio`, la comparación de margen de bloque (diez casos)
 y las comparaciones focalizadas de escritura vertical de bloques, Grid

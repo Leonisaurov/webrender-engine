@@ -95,6 +95,28 @@ const cases = [
     parent: 'writing-mode:vertical-rl;direction:ltr;flex-direction:column;align-items:flex-start;justify-content:flex-start;row-gap:7px;column-gap:0',
     children: ['width:25px;height:20px', 'width:30px;height:20px'],
   },
+  {
+    id: 'vertical-row-wrap-align-content-center',
+    parent: 'writing-mode:vertical-rl;direction:ltr;flex-direction:row;flex-wrap:wrap;align-items:flex-start;align-content:center;justify-content:flex-start;column-gap:6px;row-gap:9px',
+    children: ['width:25px;height:45px', 'width:25px;height:45px', 'width:25px;height:45px'],
+  },
+  {
+    id: 'vertical-row-wrap-align-content-space-between',
+    parent: 'writing-mode:vertical-lr;direction:ltr;flex-direction:row;flex-wrap:wrap;align-items:flex-start;align-content:space-between;justify-content:flex-start;column-gap:6px;row-gap:9px',
+    children: ['width:25px;height:45px', 'width:25px;height:45px', 'width:25px;height:45px'],
+  },
+  {
+    id: 'vertical-row-wrap-safe-center-overflow',
+    parentSize: 'width:40px;height:130px',
+    parent: 'writing-mode:vertical-rl;direction:ltr;flex-direction:row;flex-wrap:wrap;align-items:flex-start;align-content:safe center;justify-content:flex-start;column-gap:6px;row-gap:9px',
+    children: ['width:25px;height:45px', 'width:25px;height:45px', 'width:25px;height:45px'],
+  },
+  {
+    id: 'vertical-row-wrap-unsafe-center-overflow',
+    parentSize: 'width:40px;height:130px',
+    parent: 'writing-mode:vertical-rl;direction:ltr;flex-direction:row;flex-wrap:wrap;align-items:flex-start;align-content:unsafe center;justify-content:flex-start;column-gap:6px;row-gap:9px',
+    children: ['width:25px;height:45px', 'width:25px;height:45px', 'width:25px;height:45px'],
+  },
 ];
 
 const browser = await pw.chromium.launch({ args: ['--no-sandbox'] });
