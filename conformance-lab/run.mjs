@@ -1,4 +1,5 @@
 import {cases} from './cases.mjs';
+import {lifecycleCases,lifecycleHTML} from './lifecycle-policy.mjs';
 import {selectCases} from './selection.mjs';
 import {reusable,sealEvidence,restoreEvidence,buildIdentity} from './resume-policy.mjs';
 import {manifest,harnessResources} from './upstream.mjs';
@@ -17,10 +18,11 @@ const perf=process.argv.includes('--perf');
 const graph=process.argv.includes('--graph');
 const infra=process.argv.includes('--infra');
 const endurance=process.argv.includes('--endurance');
+const lifecycle=process.argv.includes('--lifecycle');
 const stress=process.argv.includes('--stress');
-const selectionArgs=process.argv.slice(2).filter(a=>!['--legacy','--smoke','--perf','--graph','--infra','--endurance','--stress'].includes(a));
+const selectionArgs=process.argv.slice(2).filter(a=>!['--legacy','--smoke','--perf','--graph','--infra','--endurance','--stress','--lifecycle'].includes(a));
 const selection=selectCases(cases,selectionArgs);
-if(selection&&(legacy||smoke||perf||graph||infra||endurance||stress))throw Error('Selection cannot be combined with legacy/special modes');
+if(selection&&(legacy||smoke||perf||graph||infra||endurance||stress||lifecycle))throw Error('Selection cannot be combined with legacy/special modes');
 const selectionIds=selection?new Set(selection.ids):null;
 const resumeFrom=process.env.LAB_RESUME_FROM;
 const maxNew=process.env.LAB_MAX_NEW===undefined?null:Number(process.env.LAB_MAX_NEW);
@@ -39,11 +41,11 @@ const suites=legacy?[
  {id:'legacy-unit',spec:'Mixed',module:'tests/unit-tests.mjs',command:'test',report:'tests/unit-results.json'},
  {id:'legacy-features',spec:'Mixed',module:'tests/features.mjs',command:'test:features',report:'tests/feature-results.json'},
  {id:'legacy-interactions',spec:'Mixed',module:'tests/interactions.mjs',command:'test:interactions',report:'tests/interaction-results.json'}
-]:endurance?[cases.find(c=>c.control),...['grid','flex'].flatMap(layout=>['aurora','chromium'].map(side=>({id:'endurance-'+layout+'-'+side,spec:'LAB',module:'stability/'+layout,kind:'endurance',layout,side})))]:cases;
+]:lifecycle?[cases.find(c=>c.control),...lifecycleCases]:endurance?[cases.find(c=>c.control),...['grid','flex'].flatMap(layout=>['aurora','chromium'].map(side=>({id:'endurance-'+layout+'-'+side,spec:'LAB',module:'stability/'+layout,kind:'endurance',layout,side})))]:cases;
 const results=suites.map(t=>({id:t.id,spec:t.spec,module:t.module,control:!!t.control,suite:t.suite||'local',source:t.source,status:t.skip||'not-executed',reason:t.reason,executed:false,fingerprint:createHash('sha256').update(JSON.stringify(t)).digest('hex')}));
 const interfaces=process.platform==='linux'?readFileSync('/proc/net/dev','utf8').split('\n').slice(2).filter(l=>l.includes(':')).map(l=>l.split(':')[0].trim()).sort():[];
 const isolated=interfaces.length===1&&interfaces[0]==='lo';
-const meta={schema:1,...(selection?{selection}:{}),engineBase:'a08db2cf246e96a9b46f7dce81d098df64317be2',environment:{arch:arch(),kernel:release(),cpu:cpus()[0]?.model,cores:cpus().length},network:{interfaces,loopbackOnly:isolated},filesystem:{landlock:!!process.env.LAB_FS_GUARD,privateTmp:process.env.LAB_PRIVATE_TMP==='1'},commit:git('rev-parse','HEAD'),dirty:git('status','--porcelain','--untracked-files=no'),node:process.version,generated:new Date().toISOString(),suite:legacy?'legacy assertion reports':infra?'D6 WPT infrastructure controls':endurance?'D5 single-engine endurance':stress?'D4 stress selection':graph?'D3.3 graph repeat selection':perf?'D3 performance selection':smoke?'D6 smoke selection':'D8 full selection',externalRevisions:legacy?{}:manifest.revisions,platform:process.platform,ci:process.env.GITHUB_RUN_ID||null};
+const meta={schema:1,...(selection?{selection}:{}),engineBase:'a08db2cf246e96a9b46f7dce81d098df64317be2',environment:{arch:arch(),kernel:release(),cpu:cpus()[0]?.model,cores:cpus().length},network:{interfaces,loopbackOnly:isolated},filesystem:{landlock:!!process.env.LAB_FS_GUARD,privateTmp:process.env.LAB_PRIVATE_TMP==='1'},commit:git('rev-parse','HEAD'),dirty:git('status','--porcelain','--untracked-files=no'),node:process.version,generated:new Date().toISOString(),suite:legacy?'legacy assertion reports':infra?'D6 WPT infrastructure controls':lifecycle?'D9 in-instance navigation lifecycle':endurance?'D5 single-engine endurance':stress?'D4 stress selection':graph?'D3.3 graph repeat selection':perf?'D3 performance selection':smoke?'D6 smoke selection':'D8 full selection',externalRevisions:legacy?{}:manifest.revisions,platform:process.platform,ci:process.env.GITHUB_RUN_ID||null};
 function save(){
  const regular=results.filter(r=>!r.control&&r.spec!=='LAB'&&!['WPT','Test262'].includes(r.spec));
  const counts=Object.fromEntries(['passed','failed','unsupported','omitted','blocked','not-executed'].map(s=>[s,regular.filter(r=>r.status===s).length]));
@@ -86,7 +88,7 @@ function run(cmd,args,id,ms){
   const launchArgs=guard&&!legacy?[resolve('.'),out,profileRoot,cmd,...args]:args;
   const proc=spawn(launch,launchArgs,{stdio:['ignore',fd,fd],env:{PATH:process.env.PATH,LANG:'C.UTF-8',HOME:profileRoot,XDG_CONFIG_HOME:join(profileRoot,'config'),XDG_CACHE_HOME:join(profileRoot,'cache'),XDG_DATA_HOME:join(profileRoot,'data'),LAB_MEASURE:perf?'1':'0',BASE_URL:base,LAB_ISOLATED:isolated?'1':'0',CHROMIUM_PATH:resolve('conformance-lab/chrome-wrapper.sh'),LAB_REAL_CHROMIUM:realChrome,LAB_CHROME_PIDS:pidfile,TMPDIR:profileRoot},detached:true});closeSync(fd);
   const memorySamples=[];
-  const track=id.startsWith('stress-relayout-')||id.startsWith('endurance-');
+  const track=id.startsWith('stress-relayout-')||id.startsWith('endurance-')||id.startsWith('lifecycle-');
   const takeSample=()=>{try{if(proc.pid)memorySamples.push({atMs:Math.round(performance.now()-start),...sampleTree(proc.pid)})}catch(e){console.error('memory sample',String(e))}};
   const sampler=track?setInterval(takeSample,250):null;
   if(track)takeSample();
@@ -116,6 +118,7 @@ if(!legacy){
  mkdirSync('dist/resources',{recursive:true});
  for(const [name,code] of Object.entries(harnessResources))writeFileSync(join('dist/resources',name),code);
  mkdirSync('dist/lab-fixtures',{recursive:true});
+ if(lifecycle)for(const n of [0,100,1000,3000])writeFileSync(join('dist/lab-fixtures','lifecycle-'+n+'.html'),lifecycleHTML(n));
  const staged=new Map();
  for(const t of cases)for(const [name,content] of Object.entries(t.resources??{})){
   if(!name.startsWith('upstream/')||name.split('/').some(p=>p==='..'||p===''))throw Error('Unsafe fixture path '+name);
@@ -144,7 +147,7 @@ for(const [i,t] of suites.entries()){
  // stale reports must never become evidence of this run.
  if(existsSync(path))throw Error('Use a fresh LAB_OUT directory: '+path);
  if(legacy&&existsSync(t.report))unlinkSync(t.report);
- const r=await run(legacy?'npm':process.execPath,legacy?['run',t.command]:[t.kind==='endurance'?'conformance-lab/endurance-worker.mjs':'conformance-lab/worker.mjs',t.id,out,base],t.id,legacy?150000:['reftest-graph','reftest-recursive','mutation-stress','endurance','wpt-infra'].includes(t.kind)?90000:45000);
+ const r=await run(legacy?'npm':process.execPath,legacy?['run',t.command]:[t.kind==='lifecycle'?'conformance-lab/lifecycle-worker.mjs':t.kind==='endurance'?'conformance-lab/endurance-worker.mjs':'conformance-lab/worker.mjs',t.id,out,base],t.id,legacy?150000:t.kind==='lifecycle'?180000:['reftest-graph','reftest-recursive','mutation-stress','endurance','wpt-infra'].includes(t.kind)?90000:45000);
  if(!r||typeof r!=='object'||!Number.isFinite(r.durationMs))throw Error('Invalid subprocess supervisor result for '+t.id);
  let observed={status:'blocked'};
  const progress=join(out,t.id+'-progress.json');
@@ -176,6 +179,8 @@ if(!legacy){
  if(selection&&results.filter(r=>selectionIds.has(r.id)).some(r=>r.executed&&(r.status==='blocked'&&r.blockKind!=='capability')))process.exitCode=1;
  if(selection&&results.filter(r=>selectionIds.has(r.id)).some(r=>!r.executed))process.exitCode=budgetStopped&&genuine&&!process.exitCode?75:1;
  if(infra&&results.filter(r=>r.suite==='wpt-infra').some(r=>!r.executed||r.status==='blocked'))process.exitCode=1;
+ if(lifecycle&&results.filter(r=>r.id.startsWith('lifecycle-')).some(r=>!r.executed||r.status==='blocked'||r.cycles?.length!==12||!r.process?.memory?.completePssSamples))process.exitCode=1;
+ if(lifecycle&&results.find(r=>r.id==='lifecycle-chromium')?.status!=='passed')process.exitCode=1;
  if(endurance&&results.filter(r=>r.id.startsWith('endurance-')).some(r=>!r.executed||r.status==='blocked'||!r.process?.memory?.completePssSamples))process.exitCode=1;
  if(stress&&results.filter(r=>stressIds.has(r.id)).some(r=>!r.executed||r.status==='blocked'||(r.id.startsWith('stress-')&&!r.process?.memory?.completeRssSamples)))process.exitCode=1;
  if(graph&&results.filter(r=>graphIds.has(r.id)).some(r=>!r.executed||r.status==='blocked'))process.exitCode=1;

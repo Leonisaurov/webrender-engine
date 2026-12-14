@@ -301,3 +301,14 @@ test('WPT reference disagreement is separated from guest and infrastructure fail
  const invalid=wrap([0,0]);invalid.value.tests[1].name='t0';
  assert.equal(harnessVerdict(wrap([0,0]),invalid,2).blockKind,'infrastructure');
 });
+
+import {lifecycleHTML,lifecycleSizes,distribution,trend} from './lifecycle-policy.mjs';
+test('lifecycle fixtures and descriptive statistics',()=>{
+ assert.equal(lifecycleSizes.length,12);
+ for(const n of [0,100,1000,3000])assert.equal((lifecycleHTML(n).match(/data-index=/g)??[]).length,n);
+ assert.throws(()=>lifecycleHTML(4),/unexpected/);
+ assert.deepEqual(distribution([1,2,3,4]).p50,2.5);
+ assert.deepEqual(distribution([]).p95,null);
+ assert.deepEqual(trend([100,null,105,102]).delta,2);
+ assert.equal(trend([100,null,105,102]).nondecreasing,false);
+});

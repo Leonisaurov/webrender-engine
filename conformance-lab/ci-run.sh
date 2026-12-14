@@ -21,6 +21,12 @@ case "$mode" in
    node -e 'const a=require("./lab-resume/partial/report.json"),b=require("./lab-resume/complete/report.json");if(a.meta.execution.freshCases!==2||!a.meta.execution.budgetStopped||b.meta.execution.freshCases!==2||b.meta.execution.recovered!==2||b.meta.execution.budgetStopped||b.results.filter(r=>r.recovered).length!==2||!b.results.find(r=>r.control)?.executed)process.exit(1)'
    ;;
  infra) LAB_OUT=lab-infra node conformance-lab/run.mjs --infra ;;
+ lifecycle)
+   result=0
+   for i in 1 2 3; do LAB_OUT="lab-lifecycle/round-$i" node conformance-lab/run.mjs --lifecycle || result=1; done
+   node conformance-lab/lifecycle-summary.mjs lab-lifecycle || result=1
+   exit "$result"
+   ;;
  endurance)
    result=0
    for i in 1 2 3; do LAB_OUT="lab-endurance/round-$i" node conformance-lab/run.mjs --endurance || result=1; done

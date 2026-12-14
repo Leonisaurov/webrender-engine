@@ -1,0 +1,7 @@
+import {readFileSync,writeFileSync} from 'node:fs';
+import {join} from 'node:path';
+const dir=process.argv[2]??'lab-lifecycle',reports=[1,2,3].map(i=>JSON.parse(readFileSync(join(dir,'round-'+i,'report.json'))));
+const rows=reports.flatMap((d,i)=>d.results.filter(r=>r.id.startsWith('lifecycle-')).map(r=>({round:i+1,id:r.id,status:r.status,cycles:r.cycles?.length??0,summary:r.summary,peakPssKiB:r.process?.memory?.peakSampledPssKiB,completePssSamples:r.process?.memory?.completePssSamples,error:r.error,failedCycles:r.cycles?.filter(c=>!c.correct||c.visual&&!c.visual.correct).map(c=>({index:c.index,n:c.n,before:c.before,after:c.after,mutated:c.mutated,visual:c.visual}))})));
+const complete=rows.length===6&&rows.every(r=>r.cycles===12&&r.completePssSamples>0&&r.status!=='blocked')&&rows.filter(r=>r.id==='lifecycle-chromium').every(r=>r.status==='passed');
+const d={commit:reports[0].meta.commit,ci:reports[0].meta.ci,method:'Three separate single-browser sessions per engine. Aurora navigates via loadUrl within the same engine instance; native uses top-level page navigation. Query and mutation via real engine. PSS includes worker/browser descendants; host JS heap and internal counters are not total engine bytes. Only three empty checkpoints per session: trend is descriptive, not a leak diagnosis. Load timings include distinct host overhead; no engine-only speedup claim.',complete,rows};
+writeFileSync(join(dir,'lifecycle.json'),JSON.stringify(d,null,2));console.log(JSON.stringify({complete,rows}));if(!complete)process.exitCode=1;
