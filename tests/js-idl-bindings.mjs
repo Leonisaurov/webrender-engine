@@ -580,6 +580,28 @@ try {
       assertGuest(namedSnapshot.length === 2 && namedSnapshot[0] === firstNamed && namedSnapshot[1] === secondNamed &&
         currentNamed.length === 1 && currentNamed[0] === secondNamed,
       'Document.getElementsByName matches exact values in tree order and returns a stable snapshot');
+      const formElementsHost = document.createElement('div');
+      const formElementsForm = document.createElement('form');
+      const formElementsInput = document.createElement('input');
+      const formElementsButton = document.createElement('button');
+      const formElementsOption = document.createElement('option');
+      const externalFormControl = document.createElement('textarea');
+      formElementsForm.id = 'js-form-elements';
+      externalFormControl.setAttribute('form', 'js-form-elements');
+      formElementsForm.appendChild(formElementsInput);
+      formElementsForm.appendChild(formElementsOption);
+      formElementsForm.appendChild(formElementsButton);
+      formElementsHost.appendChild(formElementsForm);
+      formElementsHost.appendChild(externalFormControl);
+      document.body.appendChild(formElementsHost);
+      const formElementsSnapshot = formElementsForm.elements;
+      externalFormControl.setAttribute('form', 'other-form');
+      const currentFormElements = formElementsForm.elements;
+      assertGuest(formElementsSnapshot.length === 3 && formElementsSnapshot[0] === formElementsInput &&
+        formElementsSnapshot[1] === formElementsButton && formElementsSnapshot[2] === externalFormControl &&
+        currentFormElements.length === 2 && currentFormElements[0] === formElementsInput &&
+        currentFormElements[1] === formElementsButton && formElementsHost.elements.length === 0,
+      'form.elements snapshots supported controls in tree order and includes associated external controls');
       const typedControl = document.createElement('input');
       const inputTypeDefaultsToText = typedControl.type === 'text';
       typedControl.type = 'email';

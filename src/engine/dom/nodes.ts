@@ -13,7 +13,7 @@ import { InlineStyleDeclaration } from '../css/styledecl';
 import { hasMutationObservers, queueMutationRecord } from './mutation';
 import { EngineEvent, dispatchEvent } from '../events/events';
 import { notifyCspMetaAttributeChanged, notifyCspMetaSubtreeInserted } from '../scripting/content-security-policy';
-import { MAX_DOM_TRAVERSAL_NODES } from './limits';
+import { MAX_DOM_NODE_SEQUENCE_LENGTH, MAX_DOM_TRAVERSAL_NODES } from './limits';
 export { MAX_DOM_NODE_SEQUENCE_LENGTH, MAX_DOM_TRAVERSAL_NODES } from './limits';
 
 export const ELEMENT_NODE = 1;
@@ -1545,6 +1545,20 @@ export class Element extends DomNode {
     let p = this.parentElement;
     while (p && p.tagName !== 'form') p = p.parentElement;
     return p;
+  }
+
+  getFormElements(
+    maxResults = MAX_DOM_NODE_SEQUENCE_LENGTH,
+    maxVisitedNodes = MAX_DOM_TRAVERSAL_NODES,
+  ): Element[] {
+    if (this.tagName !== 'form') return [];
+    const result: Element[] = [];
+    for (const control of getAssociatedFormControls(this, maxVisitedNodes)) {
+      if (control.tagName === 'option') continue;
+      assertSequenceCapacity(result, maxResults);
+      result.push(control);
+    }
+    return result;
   }
 
   /** reset() — restaura los campos del formulario a sus valores iniciales.

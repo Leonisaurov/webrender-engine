@@ -485,6 +485,9 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
   'Element.classList': (target) => target.classList,
   'Element.style': (target) => target.style,
   'Element.children': (target) => boundedElementChildren(target),
+  'Element.elements': (target) => target.getFormElements(
+    MAX_LUA_HOST_SEQUENCE_LENGTH, MAX_LUA_DOM_TRAVERSAL_NODES,
+  ),
   'Element.form': (target) => ['input', 'textarea', 'select', 'option', 'button'].includes(target.tagName)
     ? target.form
     : null,

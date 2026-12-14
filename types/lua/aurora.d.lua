@@ -241,6 +241,7 @@ function DOMRectReadOnly:toJSON() end
 ---@field open boolean
 ---@field returnValue string
 ---@field form Element|nil (read-only)
+---@field elements Element[] (read-only)
 local Element = {}
 
 ---@param name string

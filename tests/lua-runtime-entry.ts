@@ -156,6 +156,27 @@ const source = `
   assert(#formsSnapshot == 2 and formsSnapshot[1] == firstForm
     and #currentForms == 1 and currentForms[1] == secondForm,
     "Document.forms returns a stable snapshot after later DOM changes")
+  local formElementsHost = document:createElement("div")
+  local formElementsForm = document:createElement("form")
+  local formElementsInput = document:createElement("input")
+  local formElementsButton = document:createElement("button")
+  local formElementsOption = document:createElement("option")
+  local externalFormControl = document:createElement("textarea")
+  formElementsForm.id = "lua-form-elements"
+  externalFormControl:setAttribute("form", "lua-form-elements")
+  formElementsForm:append(formElementsInput, formElementsOption, formElementsButton)
+  formElementsHost:append(formElementsForm, externalFormControl)
+  document.body:appendChild(formElementsHost)
+  local formElementsSnapshot = formElementsForm.elements
+  assert(#formElementsSnapshot == 3 and formElementsSnapshot[1] == formElementsInput
+    and formElementsSnapshot[2] == formElementsButton and formElementsSnapshot[3] == externalFormControl,
+    "form.elements snapshots supported controls in tree order, including external controls but excluding options")
+  externalFormControl:setAttribute("form", "another-form")
+  local currentFormElements = formElementsForm.elements
+  assert(#formElementsSnapshot == 3 and formElementsSnapshot[3] == externalFormControl
+    and #currentFormElements == 2 and currentFormElements[1] == formElementsInput
+    and currentFormElements[2] == formElementsButton and #formElementsHost.elements == 0,
+    "form.elements snapshots stay stable and non-form elements return an empty sequence")
   local namesHost = document:createElement("div")
   local firstNamed = document:createElement("input")
   local wrongCaseNamed = document:createElement("input")

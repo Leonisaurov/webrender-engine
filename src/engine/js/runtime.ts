@@ -2002,6 +2002,9 @@ export class ScriptRuntime {
       });
     };
     if (node.nodeType === 1) {
+      def('elements', () => this.wrapNodeList(node.getFormElements(
+        MAX_DOM_SELECTOR_RESULTS, MAX_DOM_TRAVERSAL_NODES,
+      )));
       def('innerHTML', boundedStringGetter(() => node.innerHTMLBounded(MAX_DOM_TRAVERSAL_NODES, MAX_JS_DOM_STRING_BYTES)), (v) => {
         node.innerHTML = domString(v, 'Element.innerHTML');
       });
