@@ -20,6 +20,8 @@ export interface MediaBackend {
   readonly width: number;
   readonly height: number;
   load(url: string, signal: AbortSignal): Promise<void>;
+  /** Trusted host URL resolved only from a document-owned MediaSource registry. */
+  attachStream?(url:string):void;
   dispose(): void;
 }
 export type MediaBackendFactory = (kind: 'video' | 'audio') => MediaBackend;
@@ -37,6 +39,12 @@ export class BrowserMediaBackend implements MediaBackend {
     const video = this.media;
     if (!(video instanceof HTMLVideoElement) || video.readyState < 2) return null;
     return { width: video.videoWidth, height: video.videoHeight, paint: (ctx,x,y,w,h) => ctx.drawImage(video,x,y,w,h) };
+  }
+  attachStream(url:string) {
+    if(this.disposed)throw new DOMException('Disposed','AbortError');
+    this.releaseSource();
+    this.media.src=url;
+    this.media.load();
   }
   async load(url: string, signal: AbortSignal) {
     // M1 is a bounded, credential-free, same-origin file backend, not streaming.

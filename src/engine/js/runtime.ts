@@ -24,6 +24,7 @@ import {
 import { SELECTION_API_SOURCE } from './selection';
 import { NODE_TRAVERSAL_API_SOURCE } from './traversal';
 import { DOM_MATRIX_API_SOURCE } from './geometry';
+import { installStreamBindings } from '../media/stream-bindings';
 import RELEASE_SYNC from '@jitl/quickjs-wasmfile-release-sync';
 
 type MediaQueryListRecord = {
@@ -69,6 +70,7 @@ export class ScriptRuntime {
   private mutationRecordFactory: QuickJSHandle | null = null;
   private mutationObserverHandles = new Map<number, { callback: QuickJSHandle; observer: QuickJSHandle }>();
   private domProxyFactories: QuickJSHandle | null = null;
+  private disposeStreamBindings: (()=>void) | null = null;
   private timerSeq = 1;
   private listenerSeq = 1;
   private taskStartTime = 0;
@@ -106,6 +108,7 @@ export class ScriptRuntime {
   }
 
   dispose() {
+    this.disposeStreamBindings?.();this.disposeStreamBindings=null;
     for (const id of [...this.listenerHandles.keys()]) this.releaseListener(id);
     for (const [id, handles] of this.mutationObserverHandles) {
       destroyMutationObserver(id);
@@ -2598,6 +2601,9 @@ export class ScriptRuntime {
       this.evalScript(guestSource, '<aurora-formdata>');
     });
 
+    step('media-source', () => {
+      if(this.engine.media?.streams)this.disposeStreamBindings=installStreamBindings(ctx,this.engine.media.streams,(fn,args)=>this.callFunction(fn,null,args));
+    });
     step('alert-confirm-prompt-consola', () => {
     // alert/confirm/prompt → consola
     setProp(global, 'alert', ctx.newFunction('alert', (...args) => {
