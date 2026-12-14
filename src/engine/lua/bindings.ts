@@ -572,6 +572,14 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
     ? target.toggleAttribute(String(args[0] ?? ''), !!args[1]) : target.toggleAttribute(String(args[0] ?? '')),
   'Element.remove': (target) => target.remove(),
   'Element.show': (target) => target.show(),
+  'Element.close': (target, args, context) => {
+    if (target.tagName !== 'dialog' || !target.hasAttribute('open')) return;
+    if (args[0] !== undefined) target._state.returnValue = String(args[0]);
+    target.removeAttribute('open');
+    target._state.modal = false;
+    context.engine.invalidate('style');
+    context.dispatchEvent(target, new EngineEvent('close', { bubbles: false, cancelable: false }));
+  },
   'Element.focus': (target, _args, context) => context.engine.requestFocus(target),
   'Element.blur': (target, _args, context) => {
     if (context.engine.focusedElement === target) context.engine.requestFocus(null);

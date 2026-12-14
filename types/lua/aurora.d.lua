@@ -253,6 +253,10 @@ function Element:remove() end
 ---@return nil
 function Element:show() end
 
+---@param returnValue? string
+---@return nil
+function Element:close(returnValue) end
+
 ---@return nil
 function Element:focus() end
 

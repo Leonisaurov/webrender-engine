@@ -40,6 +40,16 @@ try {
         dialog:show()
         assert(dialog.open and dialog:hasAttribute("open") and not dialog:matches(":modal"),
           "Element.show opens a dialog without making it modal")
+        local closeEvents = 0
+        dialog:addEventListener("close", function(event)
+          assert(not event.bubbles and not event.cancelable, "close event is non-bubbling and non-cancelable")
+          closeEvents = closeEvents + 1
+        end)
+        dialog:close("accepted")
+        assert(not dialog.open and not dialog:hasAttribute("open") and closeEvents == 1,
+          "Element.close closes an open dialog and dispatches one close event")
+        dialog:close("ignored")
+        assert(closeEvents == 1, "Element.close does nothing when a dialog is already closed")
         dialog:show()
         assert(dialog.open and dialog:hasAttribute("open") and not dialog:matches(":modal"),
           "Element.show leaves an already-open dialog non-modal")
@@ -113,6 +123,7 @@ try {
       clickEvent: result?.getAttribute('data-click-event') === 'yes',
       checked: engine.document.getElementById('choice')?.checked === true,
       scriptRuntime: engine.scriptRuntime,
+      dialogReturnValue: engine.document.getElementById('lua-dialog')?._state.returnValue,
       luaRuntime: engine.luaRuntime !== null,
       errors: engine.consoleEntries.filter((entry) => entry.level === 'error')
         .map((entry) => entry.parts.map(String).join(' ')),
@@ -124,6 +135,7 @@ try {
   assert.equal(result.valid, true, JSON.stringify(result));
   assert.equal(result.clickEvent, true, JSON.stringify(result));
   assert.equal(result.checked, true, JSON.stringify(result));
+  assert.equal(result.dialogReturnValue, 'accepted', JSON.stringify(result));
   assert.equal(result.scriptRuntime, null, 'the test runs without QuickJS');
   assert.equal(result.luaRuntime, true);
   assert.deepEqual(result.errors, []);
