@@ -1,4 +1,6 @@
 #include <jni.h>
+#include <dlfcn.h>
+#include <malloc.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <stdint.h>
@@ -82,6 +84,20 @@ static int interrupt_at_deadline(JSContext *context, void *opaque) {
     (void)context;
     const AuroraRuntime *state = (const AuroraRuntime *)opaque;
     return state->interrupt_enabled && monotonic_now_ns() >= state->deadline_ns;
+}
+
+/* Ask Android's allocator to return freed pages after a large QuickJS collection. */
+static void purge_released_heap_pages(void) {
+    typedef int (*AuroraMallopt)(int, int);
+    typedef int (*AuroraGetApiLevel)(void);
+    AuroraMallopt mallopt_function = (AuroraMallopt)dlsym(RTLD_DEFAULT, "mallopt");
+    AuroraGetApiLevel api_level_function = (AuroraGetApiLevel)dlsym(RTLD_DEFAULT, "android_get_device_api_level");
+    if (mallopt_function == NULL || api_level_function == NULL || api_level_function() < 28) return;
+#ifdef M_PURGE
+    (void)mallopt_function(M_PURGE, 0);
+#else
+    (void)mallopt_function(-101, 0);
+#endif
 }
 
 static int guest_interrupt_at_deadline(JSContext *context, void *opaque) {
@@ -1060,6 +1076,7 @@ static void prepare_runtime_evaluation(JSRuntime *runtime) {
     const size_t threshold = (limit * 3) / 5; /* keep a 40% allocator reserve for native rendering */
     if ((size_t)usage.malloc_size >= threshold) {
         JS_RunGC(runtime);
+        purge_released_heap_pages();
         JS_ComputeMemoryUsage(runtime, &usage);
     }
     JS_SetGCThreshold(runtime, threshold);
