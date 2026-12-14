@@ -123,6 +123,62 @@
       "revision": "e4a5a93b463b02653ce963c58c9fabbfaec528d3",
       "path": "test/language/expressions/delete/identifier-strict.js",
       "blob": "5faa5b7d3cfa4081b15978e1a57e410f5775d22a"
+    },
+    {
+      "suite": "wpt",
+      "repository": "web-platform-tests/wpt",
+      "revision": "8012f0149b10b811e6b1b881361cdeeefffb1a5e",
+      "path": "css/css-backgrounds/background-color-body-propagation-002.html",
+      "blob": "1c42637e505b56851025423ce7365138373fb0c4"
+    },
+    {
+      "suite": "wpt",
+      "repository": "web-platform-tests/wpt",
+      "revision": "8012f0149b10b811e6b1b881361cdeeefffb1a5e",
+      "path": "css/reference/blank.html",
+      "blob": "f2fab5a3b178970297c50cd3655dba0ff7cc11bc"
+    },
+    {
+      "suite": "wpt",
+      "repository": "web-platform-tests/wpt",
+      "revision": "8012f0149b10b811e6b1b881361cdeeefffb1a5e",
+      "path": "css/css-backgrounds/background-color-root-propagation-001.html",
+      "blob": "0fa84ef2f02767663ab371e95f94050715429484"
+    },
+    {
+      "suite": "wpt",
+      "repository": "web-platform-tests/wpt",
+      "revision": "8012f0149b10b811e6b1b881361cdeeefffb1a5e",
+      "path": "css/css-backgrounds/background-clip-content-box-002.html",
+      "blob": "7dfa732643f84dac998eb5f2e05f63993bf6e9d3"
+    },
+    {
+      "suite": "wpt",
+      "repository": "web-platform-tests/wpt",
+      "revision": "8012f0149b10b811e6b1b881361cdeeefffb1a5e",
+      "path": "css/reference/ref-filled-green-100px-square-only.html",
+      "blob": "82fcaa3b2aa4a271db14feb00256d0aedbce2d85"
+    },
+    {
+      "suite": "wpt",
+      "repository": "web-platform-tests/wpt",
+      "revision": "8012f0149b10b811e6b1b881361cdeeefffb1a5e",
+      "path": "dom/nodes/ParentNode-querySelector-dupe-id.html",
+      "blob": "22f0d585ecf1e8907df26396d17bd81fdbe547d9"
+    },
+    {
+      "suite": "wpt",
+      "repository": "web-platform-tests/wpt",
+      "revision": "8012f0149b10b811e6b1b881361cdeeefffb1a5e",
+      "path": "resources/testharness.js",
+      "blob": "dd841a084662637b32b7f064b1816ab0b35f89d1"
+    },
+    {
+      "suite": "wpt",
+      "repository": "web-platform-tests/wpt",
+      "revision": "8012f0149b10b811e6b1b881361cdeeefffb1a5e",
+      "path": "resources/testharnessreport.js",
+      "blob": "405a2d8b06f00fe8292e0e9d5b917e193cfd416c"
     }
   ]
 }
