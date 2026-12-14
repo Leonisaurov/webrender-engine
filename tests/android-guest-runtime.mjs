@@ -2275,6 +2275,82 @@ flushRuntimeTimers();
 assert.equal(vm.runInContext('outsideRootResult', context), 'false|0|155',
   'IntersectionObserver rejects a geometrically overlapping target outside the root subtree');
 runtime.evalScript('outsideRootObserver.disconnect();');
+const clippedAncestorNative = engine.document.createElement('div');
+engine.document.body.appendChild(clippedAncestorNative);
+clippedAncestorNative._primaryBox = { display: 'block', x: 100, y: 100, width: 20, height: 20,
+  paddingBoxW: 20, paddingBoxH: 20, scroll: null, children: [], fragments: [] };
+const clippedAncestorStyle = new Map([
+  ['overflow-x', 'hidden'], ['overflow-y', 'visible'],
+  ['border-left-width', '0px'], ['border-right-width', '0px'],
+  ['border-top-width', '0px'], ['border-bottom-width', '0px'],
+]);
+const overflowStyleOverrides = new Map([[clippedAncestorNative, clippedAncestorStyle]]);
+const originalGetComputedStyleInfo = engine.getComputedStyleInfo.bind(engine);
+engine.getComputedStyleInfo = element => {
+  const info = originalGetComputedStyleInfo(element);
+  const style = overflowStyleOverrides.get(element);
+  return style ? { ...info, computed: { ...info?.computed, ...Object.fromEntries(style) } } : info;
+};
+const clippedTargetNative = engine.document.createElement('div');
+clippedTargetNative.id = 'overflow-clipped-target';
+clippedAncestorNative.appendChild(clippedTargetNative);
+clippedTargetNative._primaryBox = { display: 'block', x: 115, y: 104, width: 10, height: 10,
+  paddingBoxW: 10, paddingBoxH: 10, scroll: null, children: [], fragments: [] };
+runtime.evalScript(`
+  globalThis.ancestorClipResults = [];
+  globalThis.ancestorClipObserver = new IntersectionObserver(entries => {
+    const entry = entries[0]; ancestorClipResults.push([entry.isIntersecting, entry.intersectionRatio,
+      entry.intersectionRect.width].join('|'));
+  }, { rootMargin: '50px' });
+  const clippedTarget = document.getElementById('overflow-clipped-target'), clippedAncestor = clippedTarget.parentElement;
+  globalThis.ancestorClipDiagnostics = [getComputedStyle(clippedAncestor).overflowX, getComputedStyle(clippedAncestor).overflowY,
+    clippedAncestor.clientWidth, clippedAncestor.clientHeight, clippedAncestor.getBoundingClientRect().left,
+    clippedAncestor.getBoundingClientRect().right, clippedTarget.getBoundingClientRect().left,
+    clippedTarget.getBoundingClientRect().right].join('|');
+  ancestorClipObserver.observe(clippedTarget);
+`);
+engine.emit('painted', { time: 112 });
+flushRuntimeTimers();
+assert.equal(vm.runInContext('ancestorClipResults.join(";")', context), 'true|0.5|5',
+  `IntersectionObserver clips a partially visible target at its overflow ancestor despite rootMargin (${vm.runInContext('ancestorClipDiagnostics', context)})`);
+clippedTargetNative._primaryBox.x = 125;
+engine.emit('painted', { time: 113 });
+flushRuntimeTimers();
+assert.equal(vm.runInContext('ancestorClipResults.join(";")', context), 'true|0.5|5;false|0|0',
+  'IntersectionObserver reports leaving an overflow scrollport');
+clippedAncestorStyle.set('overflow-x', 'visible');
+engine.emit('painted', { time: 114 });
+flushRuntimeTimers();
+assert.equal(vm.runInContext('ancestorClipResults.join(";")', context), 'true|0.5|5;false|0|0;true|1|10',
+  'IntersectionObserver reports when an ancestor overflow clip is removed');
+runtime.evalScript('ancestorClipObserver.disconnect();');
+const clippedRootNative = engine.document.createElement('div');
+clippedRootNative.id = 'overflow-clipped-root';
+engine.document.body.appendChild(clippedRootNative);
+clippedRootNative._primaryBox = { display: 'block', x: 100, y: 100, width: 20, height: 20,
+  paddingBoxW: 20, paddingBoxH: 20, scroll: null, children: [], fragments: [] };
+overflowStyleOverrides.set(clippedRootNative, new Map([
+  ['overflow-x', 'hidden'], ['overflow-y', 'hidden'],
+  ['border-left-width', '0px'], ['border-right-width', '0px'],
+  ['border-top-width', '0px'], ['border-bottom-width', '0px'],
+]));
+const clippedRootTargetNative = engine.document.createElement('div');
+clippedRootTargetNative.id = 'overflow-clipped-root-target';
+clippedRootNative.appendChild(clippedRootTargetNative);
+clippedRootTargetNative._primaryBox = { display: 'block', x: 140, y: 105, width: 10, height: 10,
+  paddingBoxW: 10, paddingBoxH: 10, scroll: null, children: [], fragments: [] };
+runtime.evalScript(`
+  globalThis.rootClipResult = '';
+  const clippedRootObserver = new IntersectionObserver(entries => {
+    const entry = entries[0]; rootClipResult = [entry.isIntersecting, entry.intersectionRatio].join('|');
+  }, { root: document.getElementById('overflow-clipped-root'), rootMargin: '50px' });
+  clippedRootObserver.observe(document.getElementById('overflow-clipped-root-target'));
+`);
+engine.emit('painted', { time: 115 });
+flushRuntimeTimers();
+assert.equal(vm.runInContext('rootClipResult', context), 'true|1',
+  'IntersectionObserver rootMargin expands the root without reapplying the root overflow clip');
+runtime.evalScript('clippedRootObserver.disconnect();');
 runtime.evalScript(`
   const observerPool = [];
   for (let index = 0; index < 64; index++) { const observer = new IntersectionObserver(() => {}); observer.observe(intersectionTarget); observerPool.push(observer); }

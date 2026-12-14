@@ -171,6 +171,28 @@ const INTERSECTION_OBSERVER_SOURCE = String.raw`
     for (let current = target.parentElement; current; current = current.parentElement) if (current === root) return true;
     return false;
   };
+  const clipsOverflow = value => ["hidden", "clip", "scroll", "auto", "overlay"].includes(String(value).trim().toLowerCase());
+  const clipByOverflowAncestors = (target, root, bounds) => {
+    let clipped = bounds;
+    for (let ancestor = target.parentElement; ancestor; ancestor = ancestor.parentElement) {
+      if (ancestor === root) break;
+      const style = getComputedStyle(ancestor);
+      const clipX = clipsOverflow(style.overflowX), clipY = clipsOverflow(style.overflowY);
+      if (clipX || clipY) {
+        const box = elementRect(ancestor);
+        const clipLeft = box.left + (parseFloat(style.borderLeftWidth) || 0);
+        const clipTop = box.top + (parseFloat(style.borderTopWidth) || 0);
+        const clipRight = clipLeft + Math.max(0, Number(ancestor.clientWidth) || 0);
+        const clipBottom = clipTop + Math.max(0, Number(ancestor.clientHeight) || 0);
+        const left = clipX ? Math.max(clipped.left, clipLeft) : clipped.left;
+        const top = clipY ? Math.max(clipped.top, clipTop) : clipped.top;
+        const right = clipX ? Math.min(clipped.right, clipRight) : clipped.right;
+        const bottom = clipY ? Math.min(clipped.bottom, clipBottom) : clipped.bottom;
+        clipped = { left, top, right, bottom };
+      }
+    }
+    return clipped;
+  };
   const thresholdIndex = (thresholds, ratio) => { let index = 0; while (index < thresholds.length && ratio >= thresholds[index]) index++; return index; };
   class IntersectionObserverEntry {
     constructor(token, target, time, rootBounds, boundingClientRect, intersectionRect, isIntersecting, intersectionRatio) {
@@ -226,8 +248,10 @@ const INTERSECTION_OBSERVER_SOURCE = String.raw`
       const entries = [];
       for (const [target, record] of observer._targets) {
         const bounds = elementRect(target);
-        const left = Math.max(bounds.left, rootBounds.left), top = Math.max(bounds.top, rootBounds.top);
-        const right = Math.min(bounds.right, rootBounds.right), bottom = Math.min(bounds.bottom, rootBounds.bottom);
+        const rootLeft = Math.max(bounds.left, rootBounds.left), rootTop = Math.max(bounds.top, rootBounds.top);
+        const rootRight = Math.min(bounds.right, rootBounds.right), rootBottom = Math.min(bounds.bottom, rootBounds.bottom);
+        const clipped = clipByOverflowAncestors(target, observer.root, { left: rootLeft, top: rootTop, right: rootRight, bottom: rootBottom });
+        const { left, top, right, bottom } = clipped;
         const isIntersecting = (!observer.root || isWithinRoot(observer.root, target)) && target.isConnected !== false && right >= left && bottom >= top;
         const intersectionRect = isIntersecting ? makeRect(left, top, right, bottom) : makeRect(0, 0, 0, 0);
         const area = bounds.width * bounds.height, intersectionArea = intersectionRect.width * intersectionRect.height;
