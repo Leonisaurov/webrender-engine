@@ -15,8 +15,8 @@ test('regressions, improvements, blocks, changed fixtures and performance',()=>{
 test('unique ids and pinned upstream variants',()=>{
  assert.equal(new Set(cases.map(c=>c.id)).size,cases.length);
  assert.equal(cases.filter(c=>c.suite==='test262').length,24);
- assert.equal(cases.filter(c=>c.suite==='wpt').length,15);
- assert.equal(manifest.files.length,49);
+ assert.equal(cases.filter(c=>c.suite==='wpt').length,18);
+ assert.equal(manifest.files.length,54);
  assert.equal(cases.filter(c=>c.negative?.phase==='parse').length,6);
  assert.equal(cases.filter(c=>c.negative?.phase==='runtime').length,2);
  assert.equal(cases.filter(c=>c.kind==='test262'&&c.async).length,4);
@@ -115,4 +115,23 @@ test('module negatives reject generic unsupported syntax and require correspondi
  assert.equal(new Set(negativeCases.map(c=>c.controlFixture)).size,3);
  assert.ok(negativeCases.some(c=>c.controlSource.includes('export default')));
  assert.ok(negativeCases.some(c=>c.controlSource.includes('export {labNamed}')));
+});
+
+test('D4.1 permanent status projection matches every retained fixture',async()=>{
+ const {readFileSync}=await import('node:fs');const {createHash}=await import('node:crypto');
+ const b=JSON.parse(readFileSync(new URL('./baselines/D4.1.json',import.meta.url)));
+ assert.equal(b.results.length,65);assert.equal(b.results.filter(x=>x.status==='passed').length,43);
+ for(const row of b.results){const c=cases.find(c=>c.id===row.id);assert.ok(c,row.id);assert.equal(createHash('sha256').update(JSON.stringify(c)).digest('hex'),row.fingerprint,row.id)}
+});
+test('recursive references require a complete passing path and negative constraints',async()=>{
+ const {graphOrder,evaluateGraph}=await import('./recursive-policy.mjs');
+ const t=cases.find(c=>c.id==='lab-recursive-reference');
+ const rows=Object.entries(t.nodes).flatMap(([from,node])=>node.links.map(e=>({from,...e,equal:t.nodes[from].color===t.nodes[e.to].color})));
+ assert.equal(graphOrder(t.root,t.nodes).length,5);
+ assert.equal(evaluateGraph(t.root,t.nodes,rows).passed,true);
+ const bad=rows.map(e=>e.to==='leaf'?{...e,equal:false}:e);
+ assert.equal(evaluateGraph(t.root,t.nodes,bad).passed,false);
+ assert.equal(evaluateGraph(t.root,t.nodes,rows.map(e=>e.to==='red'?{...e,equal:true}:e)).passed,false);
+ assert.throws(()=>evaluateGraph(t.root,t.nodes,rows.slice(1)),/missing comparison/);
+ assert.throws(()=>graphOrder('a',{a:{links:[{rel:'match',to:'b'}]},b:{links:[{rel:'match',to:'a'}]}}),/cyclic/);
 });

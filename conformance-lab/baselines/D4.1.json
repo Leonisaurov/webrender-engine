@@ -1,0 +1,480 @@
+{
+  "provenance": {
+    "artifact": 16720486453,
+    "archiveSha256": "0e41afdb407bce681305d0a61966d4eb04871f183e9eac76ba60bd4a7b197139",
+    "rawReportSha256": "3b6ba0736a0548129b7de0563ae7e9ae67533fc4c6123bc02d71378e60d4470d",
+    "description": "Status/fingerprint projection of D4.1; timing omitted intentionally."
+  },
+  "meta": {
+    "engineBase": "6dc6e7b3fbba09c33bf209d0a08e4ec596c0d1fc",
+    "commit": "3848cfa48b51c302fb50279060a3962f51c27cae",
+    "ci": "49219706476",
+    "node": "v22.23.5",
+    "suite": "D4.1 full selection",
+    "network": {
+      "loopbackOnly": true
+    },
+    "environment": {
+      "arch": "x64",
+      "kernel": "7.0.0-1018-aws",
+      "cpu": "Intel(R) Xeon(R) 6975P-C",
+      "cores": 4
+    }
+  },
+  "results": [
+    {
+      "id": "html-entities",
+      "status": "passed",
+      "control": false,
+      "fingerprint": "d6c3deadb0547d89241a31872dfe62ad6e27949d9b919582e17b4c3d8caeeaab",
+      "chrome": "Chrome/158.0.8127.88"
+    },
+    {
+      "id": "html-implied-li",
+      "status": "passed",
+      "control": false,
+      "fingerprint": "1f1736cc9740012844db77bb636874510494eab9d4f23cd0e45895cc932acb32",
+      "chrome": "Chrome/158.0.8127.88"
+    },
+    {
+      "id": "html-template-content",
+      "status": "failed",
+      "control": false,
+      "fingerprint": "7d551f5fc801f3ef6fa861e9ef000cb783a6fce11edced1f8c8d267662151525",
+      "chrome": "Chrome/158.0.8127.88"
+    },
+    {
+      "id": "dom-reorder",
+      "status": "passed",
+      "control": false,
+      "fingerprint": "4c06968241d6b9ca1f228cca27fc4afee41a6c9a18f1a0294720ae2c3c94c368",
+      "chrome": "Chrome/158.0.8127.88"
+    },
+    {
+      "id": "dom-class-toggle",
+      "status": "passed",
+      "control": false,
+      "fingerprint": "9b0bac1bd80d541a224e5b432f0d95680c27766e8d9cf702c69d14fe0bf00ca2",
+      "chrome": "Chrome/158.0.8127.88"
+    },
+    {
+      "id": "es-map",
+      "status": "passed",
+      "control": false,
+      "fingerprint": "723e4297288e38b229da8e7f4c25f0f7dec2a35850c4d70f93d31fb3172b85a0",
+      "chrome": "Chrome/158.0.8127.88"
+    },
+    {
+      "id": "es-bigint",
+      "status": "passed",
+      "control": false,
+      "fingerprint": "6770cb01d383250041ab11bfca88ec32e4457115b4f9321f0d272a1144c7f39b",
+      "chrome": "Chrome/158.0.8127.88"
+    },
+    {
+      "id": "es-optional",
+      "status": "passed",
+      "control": false,
+      "fingerprint": "055b3f4052bf1eb8d3fcce3350ed5c9cab4c1b0abc553e4c7574216d06277cde",
+      "chrome": "Chrome/158.0.8127.88"
+    },
+    {
+      "id": "css-selector",
+      "status": "passed",
+      "control": false,
+      "fingerprint": "6fd9b2d7d05af9767884aec7e9a02af10f517e3bfd4340e772d0dc5f848b0d99",
+      "chrome": "Chrome/158.0.8127.88"
+    },
+    {
+      "id": "css-specificity",
+      "status": "passed",
+      "control": false,
+      "fingerprint": "9ca3083f5622da2874765689317ea28680a19212aa538daef276bbdd27264d5b",
+      "chrome": "Chrome/158.0.8127.88"
+    },
+    {
+      "id": "css-important",
+      "status": "passed",
+      "control": false,
+      "fingerprint": "765898c4811b57037d9dd4d8fe80f29ad16bb95796a06b84fe8f34d247f3f2e8",
+      "chrome": "Chrome/158.0.8127.88"
+    },
+    {
+      "id": "layout-box",
+      "status": "failed",
+      "control": false,
+      "fingerprint": "43a36a1f1422685157db00c7470297f53df84593d65cc9fe740c99402d07bd7f",
+      "chrome": "Chrome/158.0.8127.88"
+    },
+    {
+      "id": "layout-flex",
+      "status": "passed",
+      "control": false,
+      "fingerprint": "9115849fde7b42f30e1ae73d45c95df5bdd0dc98aafc78aeb98c46580e008dc2",
+      "chrome": "Chrome/158.0.8127.88"
+    },
+    {
+      "id": "layout-grid",
+      "status": "passed",
+      "control": false,
+      "fingerprint": "33d1c27c0645fda49fc0c9f18153f9135ea96d5bb8d6312dd79a2074fc39d241",
+      "chrome": "Chrome/158.0.8127.88"
+    },
+    {
+      "id": "sticky-horizontal-reference",
+      "status": "failed",
+      "control": false,
+      "fingerprint": "d341a1f878db8e883e2b037e70bae5459b5e1064c9f5f7e0d452d2c9a4686e0e",
+      "chrome": "Chrome/158.0.8127.88"
+    },
+    {
+      "id": "paint-block",
+      "status": "failed",
+      "control": false,
+      "fingerprint": "8fe4ba860f764a3674978ac4cc45402c1157d1ae5fb239792d52254bba1d0771",
+      "chrome": "Chrome/158.0.8127.88"
+    },
+    {
+      "id": "paint-svg",
+      "status": "passed",
+      "control": false,
+      "fingerprint": "5434ab6b2e1af49d96358cb6290d7ac1b5aad2089ab5a16b794de27b2c85a48b",
+      "chrome": "Chrome/158.0.8127.88"
+    },
+    {
+      "id": "event-bubble",
+      "status": "passed",
+      "control": false,
+      "fingerprint": "8335635834abe8971ae10c6949355d3e99ec548e57905b903833b98f6cfa9890",
+      "chrome": "Chrome/158.0.8127.88"
+    },
+    {
+      "id": "async-promise",
+      "status": "passed",
+      "control": false,
+      "fingerprint": "db43a8a4cf5c8afc2ce1432e4eb1fab6f69a76c4770908af17661a84477f5f3b",
+      "chrome": "Chrome/158.0.8127.88"
+    },
+    {
+      "id": "async-timer",
+      "status": "passed",
+      "control": false,
+      "fingerprint": "4effc04c833030affb869e219bc3cb53aa9f3522437f91e6e43053df70d16ea6",
+      "chrome": "Chrome/158.0.8127.88"
+    },
+    {
+      "id": "control-wrong-oracle",
+      "status": "failed",
+      "control": true,
+      "fingerprint": "7937a27a2e98e8552f326d7069f21a9a75fed4258e9f32ea4ec5cf60614d6ae0",
+      "chrome": "Chrome/158.0.8127.88"
+    },
+    {
+      "id": "test262-0-sloppy",
+      "status": "passed",
+      "control": false,
+      "fingerprint": "2fc99717646f9feeb71a751bc05cfb5053c685022f75cabc7e21d978a043f8d7",
+      "chrome": "Chrome/158.0.8127.88"
+    },
+    {
+      "id": "test262-0-strict",
+      "status": "passed",
+      "control": false,
+      "fingerprint": "64251b8bc155801d802eddc36e55e5ff5fcbf74bd75538fe85f62424b2381048",
+      "chrome": "Chrome/158.0.8127.88"
+    },
+    {
+      "id": "test262-1-sloppy",
+      "status": "passed",
+      "control": false,
+      "fingerprint": "84f031f3cb7ad7bd50abe8340f94f34a52c6690afb3cdda65f5f87826519adb3",
+      "chrome": "Chrome/158.0.8127.88"
+    },
+    {
+      "id": "test262-1-strict",
+      "status": "passed",
+      "control": false,
+      "fingerprint": "e6561fd4c845b7e5fd09b11fa5e38884910e0027c92c03b4ea0308e71317ff95",
+      "chrome": "Chrome/158.0.8127.88"
+    },
+    {
+      "id": "wpt-body-background-propagation",
+      "status": "failed",
+      "control": false,
+      "fingerprint": "e72b7d83624288fa6b24ec54e677c56b4f3d13e02b5c3d1adf51ad626a15a95d",
+      "chrome": "Chrome/158.0.8127.88"
+    },
+    {
+      "id": "test262-2-sloppy",
+      "status": "passed",
+      "control": false,
+      "fingerprint": "1c09a47fd1e5df281d169581292e7db73ceb02e67730828ab5869b21cf1cc6e6",
+      "chrome": "Chrome/158.0.8127.88"
+    },
+    {
+      "id": "test262-2-strict",
+      "status": "passed",
+      "control": false,
+      "fingerprint": "398ee6bd068d4db531cbed95e6f875290753dba782fd7dedb8142e83e72c6f3e",
+      "chrome": "Chrome/158.0.8127.88"
+    },
+    {
+      "id": "test262-3-sloppy",
+      "status": "passed",
+      "control": false,
+      "fingerprint": "0eb61cf07f0f4c3cdae6683407b0c3bff5242b6d2f33d480090fd951f662c088",
+      "chrome": "Chrome/158.0.8127.88"
+    },
+    {
+      "id": "test262-3-strict",
+      "status": "passed",
+      "control": false,
+      "fingerprint": "63168724d2ece89e73825f1dad9f4bf2f8a8dae2f49b7a74affdb5b1d91fa14b",
+      "chrome": "Chrome/158.0.8127.88"
+    },
+    {
+      "id": "test262-4-sloppy",
+      "status": "passed",
+      "control": false,
+      "fingerprint": "8475c2ea3b439436d78efe47a4690d11bd6bbef03bd3b81faa0fad3573e8733e",
+      "chrome": "Chrome/158.0.8127.88"
+    },
+    {
+      "id": "test262-4-strict",
+      "status": "passed",
+      "control": false,
+      "fingerprint": "82c72222a1a4182fee286ef96848f92c361b2f42e308e243efa024d28f2183ba",
+      "chrome": "Chrome/158.0.8127.88"
+    },
+    {
+      "id": "test262-5-sloppy",
+      "status": "passed",
+      "control": false,
+      "fingerprint": "6b9cd59d59145a38cc52efafaa0b3e1d74aa0836b757a1502778ca08db0a9d4b",
+      "chrome": "Chrome/158.0.8127.88"
+    },
+    {
+      "id": "test262-5-strict",
+      "status": "passed",
+      "control": false,
+      "fingerprint": "8f1ecb0fc76a788eb6c20756a0359ddf8a1bd246a46aa906c4e58e5d8a50cbf5",
+      "chrome": "Chrome/158.0.8127.88"
+    },
+    {
+      "id": "test262-6-sloppy",
+      "status": "passed",
+      "control": false,
+      "fingerprint": "2a0d35222c7bfb750e357ccb8da1d299fead6f6bde8bce945de595df416ce6c9",
+      "chrome": "Chrome/158.0.8127.88"
+    },
+    {
+      "id": "test262-6-strict",
+      "status": "passed",
+      "control": false,
+      "fingerprint": "8edf804b005349effb62b24a9fc730f848e70f49ecda6783d56c8cdbf912943f",
+      "chrome": "Chrome/158.0.8127.88"
+    },
+    {
+      "id": "test262-7-sloppy",
+      "status": "passed",
+      "control": false,
+      "fingerprint": "8549cafb68dba8c5528aeb2fa425e3d1a78fdbef57fe8fbc2da0badb23a370ac",
+      "chrome": "Chrome/158.0.8127.88"
+    },
+    {
+      "id": "test262-7-strict",
+      "status": "passed",
+      "control": false,
+      "fingerprint": "b8519f08235a7c5adcb4ddce8ccf6f7c2bf39dbc58e2c481b982ea08a3993724",
+      "chrome": "Chrome/158.0.8127.88"
+    },
+    {
+      "id": "test262-8-strict",
+      "status": "passed",
+      "control": false,
+      "fingerprint": "4e59514caafdff08d0cddc72fc2b411670a18c9a60137660fe8d2265735b377d",
+      "chrome": "Chrome/158.0.8127.88"
+    },
+    {
+      "id": "wpt-body-nonpropagation",
+      "status": "failed",
+      "control": false,
+      "fingerprint": "186a574b72815f9ae4eaa1b2e2bbf4de4f4662be47fe2a2d04a3b607fec7ec07",
+      "chrome": "Chrome/158.0.8127.88"
+    },
+    {
+      "id": "wpt-root-display-none",
+      "status": "failed",
+      "control": false,
+      "fingerprint": "2e1937cc2aed705899fb57be70b45c6ffab758c156496cbf1f8bd0f47235595e",
+      "chrome": "Chrome/158.0.8127.88"
+    },
+    {
+      "id": "wpt-background-clip-content",
+      "status": "failed",
+      "control": false,
+      "fingerprint": "894540906c20cadf3445b7e59dc5ccce910d8fbc883416c7e68e2b0a0ee066e4",
+      "chrome": "Chrome/158.0.8127.88"
+    },
+    {
+      "id": "wpt-dom-duplicate-id",
+      "status": "failed",
+      "control": false,
+      "fingerprint": "01b4d3a41d3f25b7d19ace5db9aff4ab4d4c17583c2bfdf75a3e5d9f03fdac0c",
+      "chrome": "Chrome/158.0.8127.88"
+    },
+    {
+      "id": "wpt-selector-nth-last-of-type",
+      "status": "passed",
+      "control": false,
+      "fingerprint": "afaf6b634b52763474ed00fe840dc74e165983df00dbccfcdac75727e1fcfc3b",
+      "chrome": "Chrome/158.0.8127.88"
+    },
+    {
+      "id": "wpt-document-getelementbyid",
+      "status": "failed",
+      "control": false,
+      "fingerprint": "9ce6d3a27032f5184a2db9695621e6c0c78ae6c8dafc42e53fc9581f8a52ee9c",
+      "chrome": "Chrome/158.0.8127.88"
+    },
+    {
+      "id": "test262-unreviewed",
+      "status": "omitted",
+      "control": false,
+      "fingerprint": "4714e8a5eaefdec1a375278556f0b69e266ad86b8aa83c0b0e36af97e67c747f"
+    },
+    {
+      "id": "wpt-multi-origin",
+      "status": "omitted",
+      "control": false,
+      "fingerprint": "322fffd61ea6070cf1da0bd46eab0c8ef6367e885611966a200f38e6ef348c56"
+    },
+    {
+      "id": "es-module-graph",
+      "status": "unsupported",
+      "control": false,
+      "fingerprint": "418600bc1c69f522e44d35afec5e9e614a54f9a99dda35a7dacad7084729f41e"
+    },
+    {
+      "id": "stress-relayout-grid",
+      "fingerprint": "c00b1cf9396877d62112d97c7d0708dc08f02cf298c319a5c8406257ff7e5ceb",
+      "status": "passed",
+      "control": false,
+      "chrome": "Chrome/158.0.8127.88"
+    },
+    {
+      "id": "stress-relayout-flex",
+      "fingerprint": "f671bb59ffc3ee657d45c3f5c893ac7b7d7068bc8998441916dc43320337e408",
+      "status": "passed",
+      "control": false,
+      "chrome": "Chrome/158.0.8127.88"
+    },
+    {
+      "id": "test262-module-eval-this",
+      "fingerprint": "bd7b49b013d68cccb0d4f589ba2fccba75888d6c1079216fea263cce35626594",
+      "status": "failed",
+      "control": false,
+      "chrome": "Chrome/158.0.8127.88"
+    },
+    {
+      "id": "test262-module-eval-gtbndng-indirect-update",
+      "fingerprint": "9414394a218d160473bbb5a11c0e5af06cf001112a688a30edd704f41863b909",
+      "status": "failed",
+      "control": false,
+      "chrome": "Chrome/158.0.8127.88"
+    },
+    {
+      "id": "test262-module-eval-rqstd-once",
+      "fingerprint": "224a91e61c60990a01f278827e5165cd83279fab3ac6a7b20ad70c35fa94f652",
+      "status": "failed",
+      "control": false,
+      "chrome": "Chrome/158.0.8127.88"
+    },
+    {
+      "id": "wpt-timer-arguments",
+      "fingerprint": "cbd7a67a1244a5cb5e9715f6baf4f9cffd7be2f57c537f9b85071b2418c608a0",
+      "status": "passed",
+      "control": false,
+      "chrome": "Chrome/158.0.8127.88"
+    },
+    {
+      "id": "wpt-timer-cross-clear",
+      "fingerprint": "cf930da27975f31b5c8a55c3e5e004e99eb5ea10871e0bdc4d0f4c1b8834a793",
+      "status": "passed",
+      "control": false,
+      "chrome": "Chrome/158.0.8127.88"
+    },
+    {
+      "id": "wpt-event-defaultprevented",
+      "fingerprint": "acf71b780f0c15b66ed57fd867fa199e3e4fa0d46bf2bbaf5ac148ba73f792f6",
+      "status": "failed",
+      "control": false,
+      "chrome": "Chrome/158.0.8127.88"
+    },
+    {
+      "id": "wpt-grid-fractional-fr",
+      "fingerprint": "ea9335724a625a02574a2cfcf31dcd5f676f125027a42cf61fb4fdf403fffebb",
+      "status": "passed",
+      "control": false,
+      "chrome": "Chrome/158.0.8127.88"
+    },
+    {
+      "id": "wpt-list-grid-fuzzy",
+      "fingerprint": "42b0cad25f800d497cbb70fceda4a15ba81dab0f4e5707826259d97c1b4cb52d",
+      "status": "failed",
+      "control": false,
+      "chrome": "Chrome/158.0.8127.88"
+    },
+    {
+      "id": "wpt-list-position-match-mismatch",
+      "fingerprint": "f186c05bcdb9b4b9a2c872fe62ad7722ded8862a2ebd5deb50aca34518ed629b",
+      "status": "passed",
+      "control": false,
+      "chrome": "Chrome/158.0.8127.88"
+    },
+    {
+      "id": "test262-module-local-let",
+      "fingerprint": "a9b1c367bf9ff831f1bd425865bce5f6abf199b7ef67fa8288cbe751d1c191a3",
+      "status": "passed",
+      "control": false,
+      "chrome": "Chrome/158.0.8127.88"
+    },
+    {
+      "id": "test262-module-early-strict-mode",
+      "fingerprint": "7582e8c73622899b14db1d1869c061b1adcaedc3f01e80c77a5c8cbda2f37de5",
+      "status": "failed",
+      "control": false,
+      "chrome": "Chrome/158.0.8127.88"
+    },
+    {
+      "id": "test262-module-early-dup-export-dflt",
+      "fingerprint": "f0e72baabbd47cde6fb586ab2ed69a498b3580995c372ae105dd6b9819e86daf",
+      "status": "blocked",
+      "control": false,
+      "chrome": "Chrome/158.0.8127.88",
+      "blockKind": "capability"
+    },
+    {
+      "id": "test262-module-early-export-unresolvable",
+      "fingerprint": "e52b5f6513d0ee67c91b1f2bf8e61e3c5c98a7c5f55a360cf0c0b7a44a8b97b9",
+      "status": "blocked",
+      "control": false,
+      "chrome": "Chrome/158.0.8127.88",
+      "blockKind": "capability"
+    },
+    {
+      "id": "wpt-grid-dynamic-display-001",
+      "fingerprint": "bb1a066a8d3fff8a516e42cbeb1e561235ae8e116d5d6394d2533122f4167b46",
+      "status": "passed",
+      "control": false,
+      "chrome": "Chrome/158.0.8127.88"
+    },
+    {
+      "id": "wpt-grid-dynamic-display-002",
+      "fingerprint": "a08ad14b7cfa2e1abbcdcbd6ee6ca5b1a6f54efedfb4cb32208e9f78fb23e012",
+      "status": "passed",
+      "control": false,
+      "chrome": "Chrome/158.0.8127.88"
+    }
+  ]
+}

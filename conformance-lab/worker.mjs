@@ -6,6 +6,7 @@ import {PNG} from 'pngjs';
 import pixelmatch from 'pixelmatch';
 import {pixelMetrics,within,graphSatisfied} from './reftest-policy.mjs';
 import {moduleNegativeVerdict} from './module-negative-policy.mjs';
+import {graphOrder,evaluateGraph} from './recursive-policy.mjs';
 const [id,out,base]=process.argv.slice(2);
 const t=cases.find(c=>c.id===id);
 const viewport=t.viewport??{width:320,height:200};
@@ -32,7 +33,7 @@ async function runProbe(evalFn){
  throw Error('async completion missing after polling');
 }
 try{
- browser=await pw.chromium.launch({args:['--disable-background-networking','--disable-component-update','--no-first-run',...((t.kind==='reftest-graph'||t.kind==='mutation-stress'||t.foreground)?['--disable-renderer-backgrounding','--disable-backgrounding-occluded-windows','--disable-background-timer-throttling']:[])]});
+ browser=await pw.chromium.launch({args:['--disable-background-networking','--disable-component-update','--no-first-run',...((t.kind==='reftest-graph'||t.kind==='reftest-recursive'||t.kind==='mutation-stress'||t.foreground)?['--disable-renderer-backgrounding','--disable-backgrounding-occluded-windows','--disable-background-timer-throttling']:[])]});
  const chrome=await browser.connection.send('Browser.getVersion');
  ref=await browser.newPage({viewport,deviceScaleFactor:1});
  aur=await browser.newPage({viewport:{width:Math.max(1000,viewport.width+500),height:Math.max(700,viewport.height+180)},deviceScaleFactor:1});
@@ -197,6 +198,36 @@ try{
   const referenceValid=frames.every(f=>f.geometryReference&&(!f.visual||f.visual.referenceValid));
   const actualValid=frames.every(f=>f.geometryActual&&(!f.visual||f.visual.actualValid));
   Object.assign(result,{frames,paths,status:!referenceValid?'blocked':actualValid?'passed':'failed',stress:{steps:t.steps,captures:t.captureSteps.length,actualTimes,referenceTimes,scope:'Aurora mutation + synchronous layout + paint; Chromium mutation + forced geometry only; timings NOT equivalent compositor benchmarks'}});
+ }else if(t.kind==='reftest-recursive'){
+  const order=graphOrder(t.root,t.nodes),images={},paths={},edges=[];
+  for(const key of order){
+   const u=base+'/lab-fixtures/'+t.prefix+key+'.html';
+   phase='recursive '+key+' native navigation';await navigate(ref,u);
+   await ref.send('Page.bringToFront');
+   await ref.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+   const native=PNG.sync.read(await ref.screenshot());
+   phase='recursive '+key+' Aurora navigation';await navigate(aur,aurUrl(u));
+   await aur.waitForFunction(()=>window.__ENGINE__?.ready===true,null,{timeout:12000});
+   const ident=await aur.evaluate(()=>({url:window.__ENGINE__.currentUrl,viewport:window.__ENGINE__.viewport,dpr:window.__ENGINE__.dpr}));
+   if(ident.url!==u||ident.viewport.width!==viewport.width||ident.viewport.height!==viewport.height||ident.dpr!==1)throw Error('recursive identity mismatch '+key);
+   const actual=await captureAur(aur);
+   const color=t.nodes[key].color.slice(1).match(/../g).map(x=>parseInt(x,16)).concat(255);
+   const sample=p=>[...p.data.subarray((50*p.width+50)*4,(50*p.width+50)*4+4)];
+   images[key]={actual,native,actualValid:equal(sample(actual),color),nativeValid:equal(sample(native),color)};
+   paths['aurora-'+key]=savePNG('aurora-'+key,actual);paths['chromium-'+key]=savePNG('chromium-'+key,native);
+   Object.assign(result,{paths,visited:Object.keys(images),phase});writeFileSync(join(out,id+'.json'),JSON.stringify(result,null,2));
+  }
+  for(const key of order)for(const link of t.nodes[key].links){
+   const a=exactDiff(images[key].actual,images[link.to].actual),b=exactDiff(images[key].native,images[link.to].native);
+   edges.push({from:key,to:link.to,rel:link.rel,actualChanged:a.changed,referenceChanged:b.changed});
+   paths['aurora-diff-'+key+'-'+link.to]=savePNG('aurora-diff-'+key+'-'+link.to,a.diff);
+   paths['chromium-diff-'+key+'-'+link.to]=savePNG('chromium-diff-'+key+'-'+link.to,b.diff);
+  }
+  const evaluate=side=>evaluateGraph(t.root,t.nodes,edges.map(e=>({...e,equal:e[side+'Changed']===0})));
+  const actual=evaluate('actual'),reference=evaluate('reference');
+  const referenceValid=reference.passed&&Object.values(images).every(x=>x.nativeValid);
+  const actualValid=actual.passed&&Object.values(images).every(x=>x.actualValid);
+  Object.assign(result,{paths,edges,actual,reference,referenceValid,actualValid,status:!referenceValid?'blocked':actualValid?'passed':'failed',visited:order});
  }else if(t.kind==='reftest-graph'){
   // Reuse the two independent targets after complete top-level navigation:
   // each reviewed fixture is static, has no storage/script state, and every

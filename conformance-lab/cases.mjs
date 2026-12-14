@@ -2,6 +2,16 @@ import {upstreamCases} from './upstream.mjs';
 // Authored fixtures; not imported WPT/Test262. Guest expression is identical in both engines.
 const doc=(body='',css='')=>'<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;padding:0;background:white}'+css+'</style></head><body>'+body+'</body></html>';
 const c=(id,spec,module,html,expression,expected,extra={})=>({id,spec,module,html,expression,expected,...extra});
+const graphNodes={
+ root:{color:'#00aa00',links:[{rel:'match',to:'branch'},{rel:'match',to:'fallback'}]},
+ branch:{color:'#00aa00',links:[{rel:'match',to:'leaf'},{rel:'mismatch',to:'red'}]},
+ fallback:{color:'#0000ff',links:[]},
+ leaf:{color:'#00aa00',links:[]},
+ red:{color:'#ff0000',links:[]}
+};
+const graphDoc=(node)=>'<!doctype html><meta charset="utf-8">'+node.links.map(e=>'<link rel="'+e.rel+'" href="'+e.to+'.html">').join('')+'<style>html,body{margin:0;background:white}div{width:100px;height:100px;background:'+node.color+'}</style><div></div>';
+const graphPrefix='upstream/lab-recursive/';
+const graphFixture={id:'lab-recursive-reference',spec:'LAB',module:'reftest/recursive',kind:'reftest-recursive',html:graphDoc(graphNodes.root),fixture:graphPrefix+'root.html',nodes:graphNodes,root:'root',resources:Object.fromEntries(Object.entries(graphNodes).map(([key,node])=>[graphPrefix+key+'.html',graphDoc(node)])),prefix:graphPrefix,viewport:{width:320,height:200}};
 export const cases=[
  c('html-entities','HTML','html/tokenizer',doc('<p id="x" title="a&amp;b">&lt;hola&gt; &copy;</p>'),'[document.getElementById("x").textContent,document.getElementById("x").getAttribute("title")]',['<hola> ©','a&b']),
  c('html-implied-li','HTML','html/parser',doc('<ul id="x"><li>A<li>B</ul>'),'Array.from(document.querySelectorAll("#x > li"),e=>e.textContent)',['A','B']),
@@ -29,6 +39,7 @@ export const cases=[
   html:doc('<div id="stage"><div id="a"></div><div id="target"></div></div>','#stage{display:'+layout+';width:120px;height:40px;'+(layout==='grid'?'grid-template-columns:1fr 1fr;grid-template-rows:40px;':'')+'}#stage>div{height:40px;'+(layout==='flex'?'flex:1;':'')+'}#a{background:#00aa00}#target{background:#0000ff}'),
   steps:24,captureSteps:[0,1,11,23]
  })),
+ graphFixture,
  ...upstreamCases,
  {id:'test262-unreviewed',spec:'Test262',module:'external',skip:'omitted',reason:'Remaining upstream tests require broader metadata, host hooks and security review; not in selected denominator'},
  {id:'wpt-multi-origin',spec:'WPT',module:'external',skip:'omitted',reason:'Multi-origin infrastructure deliberately out of scope for D1'},
