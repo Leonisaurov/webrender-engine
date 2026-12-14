@@ -1453,6 +1453,40 @@ try {
   else engine.enqueuePlatformMicrotask = originalMicrotaskEnqueue;
 }
 
+const queuedMicrotaskReentry: Array<{ callback: () => void; onDiscard?: () => void }> = [];
+const functionTokensBeforeMicrotaskReentry = runtimeInternals.functionTokens.size;
+const errorCountBeforeMicrotaskReentry = errors.length;
+engine.enqueuePlatformMicrotask = (callback: () => void, _owner: object, onDiscard?: () => void) => {
+  queuedMicrotaskReentry.push({ callback, onDiscard });
+  return true;
+};
+try {
+  assert.equal(await runtime.execute(`
+    local reentered = false
+    local callback = function()
+      if not reentered then
+        reentered = true
+        queueMicrotask(function() end)
+      end
+    end
+    for index = 1, 1024 do queueMicrotask(callback) end
+  `, 'queue-microtask-reentry-at-quota.lua'), true);
+  assert.equal(runtimeInternals.pendingMicrotasks.size, 1024);
+  queuedMicrotaskReentry[0]!.callback();
+  assert.equal(queuedMicrotaskReentry.length, 1025,
+    'a running callback can enqueue a replacement at the pending callback limit');
+  assert.equal(runtimeInternals.pendingMicrotasks.size, 1024,
+    'the running callback leaves exactly 1024 queued callbacks after re-enqueue');
+  assert.equal(errors.length, errorCountBeforeMicrotaskReentry, 're-enqueue at the limit does not report an overflow');
+  for (const queued of queuedMicrotaskReentry) queued.onDiscard?.();
+  assert.equal(runtimeInternals.pendingMicrotasks.size, 0);
+  assert.equal(runtimeInternals.functionTokens.size, functionTokensBeforeMicrotaskReentry,
+    'discarding the re-entry queue releases all retained callback references');
+} finally {
+  if (originalMicrotaskEnqueue === undefined) delete engine.enqueuePlatformMicrotask;
+  else engine.enqueuePlatformMicrotask = originalMicrotaskEnqueue;
+}
+
 const originalCollisionScheduleTimeout = engine.scheduleTimeout;
 const originalCollisionScheduleRaf = engine.scheduleRaf;
 const originalCollisionClearTimer = engine.clearTimer;

@@ -596,6 +596,7 @@ export class LuaScriptRuntime implements LuaBindingContext {
       this.pendingMicrotasks.add(record);
       const accepted = this.enqueuePlatformMicrotask(() => {
         if (!record.retained) return;
+        this.pendingMicrotasks.delete(record);
         try {
           if (!this.disposed) this.invokeCallback(fn, [], 'queuemicrotask');
         } finally {
