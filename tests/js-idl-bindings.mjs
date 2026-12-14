@@ -319,6 +319,17 @@ try {
       hiddenControl.hidden = false;
       assertGuest(hiddenStartsFalse && hiddenSetsAttribute && !hiddenControl.hidden && !hiddenControl.hasAttribute('hidden'),
         'Element.hidden reflects and mutates its boolean attribute');
+      const focusA = document.createElement('button');
+      const focusB = document.createElement('button');
+      document.body.append(focusA, focusB);
+      focusA.focus();
+      const focusesFirst = document.activeElement === focusA;
+      focusB.focus();
+      focusA.blur();
+      const unrelatedBlurPreservesFocus = document.activeElement === focusB;
+      focusB.blur();
+      assertGuest(focusesFirst && unrelatedBlurPreservesFocus && document.activeElement === document.body,
+        'Element.focus and blur update the active element without clearing another target');
       svgRoot.appendChild(svgCircle);
       const fragment = document.createDocumentFragment();
       const fragmentWidget = document.createElementNS(null, 'custom-widget');

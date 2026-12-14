@@ -226,6 +226,12 @@ function Element:replaceChildren(...) end
 function Element:remove() end
 
 ---@return nil
+function Element:focus() end
+
+---@return nil
+function Element:blur() end
+
+---@return nil
 function Element:click() end
 
 ---@return boolean

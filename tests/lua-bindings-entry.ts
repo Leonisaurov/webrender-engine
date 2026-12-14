@@ -158,8 +158,10 @@ const engine: any = {
   get localStorageArea() { return engineStorage.localStorageArea; },
   get sessionStorageArea() { return engineStorage.sessionStorageArea; },
   invalidateGuard: 0,
+  focusedElement: null as any,
   layoutInvalidations: 0,
   invalidate(kind: string) { if (kind === 'layout') this.layoutInvalidations++; },
+  requestFocus(target: any) { this.focusedElement = target; },
   invalidateScopedDom() {},
   requestPaint() {},
   reportError(error: unknown) { errors.push(error); },
@@ -814,6 +816,17 @@ const source = `
   assert(hiddenControl.hidden and hiddenControl:hasAttribute("hidden") and hiddenControl:getAttribute("hidden") == "")
   hiddenControl.hidden = false
   assert(not hiddenControl.hidden and not hiddenControl:hasAttribute("hidden"))
+  local focusA = document:createElement("button")
+  local focusB = document:createElement("button")
+  document.body:appendChild(focusA)
+  document.body:appendChild(focusB)
+  focusA:focus()
+  assert(document.activeElement == focusA, "Element.focus updates Document.activeElement")
+  focusB:focus()
+  focusA:blur()
+  assert(document.activeElement == focusB, "blurring another element preserves the current focus")
+  focusB:blur()
+  assert(document.activeElement == document.body, "Element.blur clears focus and restores the body as activeElement")
 `;
 
 assert.equal(await runtime.execute(source, 'lua-bindings.lua'), true, errors.map(String).join('\n'));

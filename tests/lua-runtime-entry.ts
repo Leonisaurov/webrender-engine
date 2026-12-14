@@ -37,6 +37,8 @@ const engine: any = {
   currentUrl: 'https://aurora.test/app/index.html',
   viewport: { width: 800, height: 600 },
   invalidateGuard: 0,
+  focusedElement: null as any,
+  requestFocus(target: any) { this.focusedElement = target; },
   invalidateScopedDom() {},
   invalidate() {},
   requestPaint() {},
@@ -179,6 +181,17 @@ const source = `
   hiddenControl.hidden = false
   assert(not hiddenControl.hidden and not hiddenControl:hasAttribute("hidden"),
     "clearing Element.hidden removes the boolean attribute")
+  local focusA = document:createElement("button")
+  local focusB = document:createElement("button")
+  document.body:appendChild(focusA)
+  document.body:appendChild(focusB)
+  focusA:focus()
+  assert(document.activeElement == focusA, "Element.focus updates Document.activeElement")
+  focusB:focus()
+  focusA:blur()
+  assert(document.activeElement == focusB, "blurring another element preserves the current focus")
+  focusB:blur()
+  assert(document.activeElement == document.body, "Element.blur clears focus and restores the body as activeElement")
   local commentParent = document:createElement("div")
   local comment = document:createComment("oculto")
   commentParent:appendChild(comment)
