@@ -541,7 +541,7 @@ test('D16a reviewed baselines preserve previous protections and all historical f
  for(const row of input.rows){assert.equal(rows.find(x=>x.id===row.id)?.fingerprint,row.fingerprint);assert.ok(b.groups[row.status].includes(row.id));}
 });
 
-import {compositionCases,imePlan,imeVerdict} from './composition-policy.mjs';
+import {compositionCases,imePlan,imeVerdict,validImeTrace} from './composition-policy.mjs';
 test('IME oracle separates a missing host editable bridge from arbitrary protocol errors',()=>{
  const t=compositionCases[0],p=imePlan(t),trace=deliveryExpected(t.actions).map(([type,key])=>({type,key,trusted:true,targetOK:true,pointOK:true}));
  const initial={transportComplete:true,trace,value:['field','',[]]};
@@ -553,4 +553,14 @@ test('IME oracle separates a missing host editable bridge from arbitrary protoco
  assert.equal(imeVerdict(t,{...canvas,steps:[{cmd:p[0],error:'CDP closed'}]},native).blockKind,'infrastructure');
  assert.equal(imeVerdict(t,canvas,{...native,trace:[]}).blockKind,'infrastructure');
  assert.equal(imePlan(compositionCases[1]).length,3);
+});
+
+test('CDP commit exception is only the final matching compositionend, never other untrusted events',()=>{
+ const t=compositionCases[1];
+ const trace=[{trusted:true,event:['compositionstart','']},{trusted:true,event:['compositionupdate','に']},{trusted:true,event:['input','日本']},{trusted:false,event:['compositionend','日本']}];
+ assert.equal(validImeTrace(t,trace),true);
+ assert.equal(validImeTrace(t,trace.map((e,i)=>i===1?{...e,trusted:false}:e)),false);
+ assert.equal(validImeTrace(t,[...trace,{trusted:true,event:['input','日本']}]),false);
+ assert.equal(validImeTrace(t,[...trace.slice(0,-1),{trusted:false,event:['compositionend','wrong']}]),false);
+ assert.equal(validImeTrace(compositionCases[0],trace),false);
 });
