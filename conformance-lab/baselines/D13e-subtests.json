@@ -1,0 +1,254 @@
+{
+  "schema": 1,
+  "provenance": {
+    "commit": "ebe9f58194a23eb57f0dca7f862ffbc5310b2215",
+    "ci": "49284067724",
+    "artifact": 16749788178,
+    "archiveSha256": "acece6bbd84305ed962d66a9a60dee8730398e6581a3f6c7b937cee26d546f63",
+    "rawReportSha256": "a900e808ab9dfc68c41eafc19c1fad7499340e508826d3167ae041ccce60df0c",
+    "node": "v22.23.5",
+    "chrome": "Chrome/158.0.8127.88",
+    "externalRevisions": {
+      "test262": "e4a5a93b463b02653ce963c58c9fabbfaec528d3",
+      "wpt": "8012f0149b10b811e6b1b881361cdeeefffb1a5e"
+    }
+  },
+  "rows": [
+    {
+      "id": "wpt-dom-duplicate-id",
+      "fingerprint": "01b4d3a41d3f25b7d19ace5db9aff4ab4d4c17583c2bfdf75a3e5d9f03fdac0c",
+      "count": 2,
+      "oracleSha256": "1fd2a1bbbb907270f04ecd2c577d95ef2e391c77dc07d27d0ef90e4559076e56",
+      "passingIndices": []
+    },
+    {
+      "id": "wpt-selector-nth-last-of-type",
+      "fingerprint": "afaf6b634b52763474ed00fe840dc74e165983df00dbccfcdac75727e1fcfc3b",
+      "count": 1,
+      "oracleSha256": "1935e6f34231e03f2899d3ed1d44b78cbbcef1b207cf7b7c1525f02a0f927d64",
+      "passingIndices": [
+        0
+      ]
+    },
+    {
+      "id": "wpt-document-getelementbyid",
+      "fingerprint": "9ce6d3a27032f5184a2db9695621e6c0c78ae6c8dafc42e53fc9581f8a52ee9c",
+      "count": 18,
+      "oracleSha256": "feac32656d8aa4df4507e3564017f1ccc295091d1a567fd8e5ae22a0a6676c43",
+      "passingIndices": [
+        0,
+        2,
+        3,
+        5,
+        6,
+        7,
+        11,
+        13,
+        15,
+        16,
+        17
+      ]
+    },
+    {
+      "id": "wpt-timer-arguments",
+      "fingerprint": "cbd7a67a1244a5cb5e9715f6baf4f9cffd7be2f57c537f9b85071b2418c608a0",
+      "count": 2,
+      "oracleSha256": "307353a34867f47e350777f62fd95a7531a785edfea7a1f0fbf17e13cd898c49",
+      "passingIndices": [
+        0,
+        1
+      ]
+    },
+    {
+      "id": "wpt-timer-cross-clear",
+      "fingerprint": "cf930da27975f31b5c8a55c3e5e004e99eb5ea10871e0bdc4d0f4c1b8834a793",
+      "count": 2,
+      "oracleSha256": "b81681264fc6c265fafc3e727adf231b19d3531621570b774f462c120e2614a4",
+      "passingIndices": [
+        0,
+        1
+      ]
+    },
+    {
+      "id": "wpt-event-defaultprevented",
+      "fingerprint": "acf71b780f0c15b66ed57fd867fa199e3e4fa0d46bf2bbaf5ac148ba73f792f6",
+      "count": 8,
+      "oracleSha256": "acaff0070c54b1bae2d4de16d8eac2f26dd458ea3eb51024ba60eac517b4ce72",
+      "passingIndices": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        7
+      ]
+    },
+    {
+      "id": "wpt-grid-safe-overflow",
+      "fingerprint": "00d1a21ac9200d33fe972b4cd1f5ba58f0b982c44c1af552cb4a7799fe463066",
+      "count": 6,
+      "oracleSha256": "380e59068ed86e6f3e19dfa8e8834999077ab3e6fd52c9a574ef8888a1167d20",
+      "passingIndices": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    {
+      "id": "wpt-event-type",
+      "fingerprint": "e45c42c400dbf98685441232aeca061a51c7a32197192557ece0c2d938c54031",
+      "count": 3,
+      "oracleSha256": "a0f1b83a1bad9f875d7921aa06c9f55f4568aec4fd4fce85ff16f91275d33dbe",
+      "passingIndices": [
+        0,
+        1,
+        2
+      ]
+    },
+    {
+      "id": "wpt-event-type-empty",
+      "fingerprint": "f208c8162325069dae4aa0cf5d54182044a8db2bf97c6a04c74a0e5aea87e3b3",
+      "count": 2,
+      "oracleSha256": "2c2cbbbcddb83151f02666c9172c6ef82e7a771277b9ae83ce147992733fbd73",
+      "passingIndices": [
+        0,
+        1
+      ]
+    },
+    {
+      "id": "wpt-closest-null",
+      "fingerprint": "ba99c6771d1bef1a7613570081c24ba3f95707a15d94fb4860d215fa76fc9611",
+      "count": 2,
+      "oracleSha256": "65b7a75ff5da79cd8010258d135409a9140a03b8a0be160249c255ca598210a9",
+      "passingIndices": [
+        0,
+        1
+      ]
+    },
+    {
+      "id": "wpt-node-same",
+      "fingerprint": "6578a06562916864ad7bf046a0b3156757c06a73f5b7246f7d6fc3dd51de25b6",
+      "count": 9,
+      "oracleSha256": "053301e64311e36b536f92e750535c08f84fcd52627b21a57595885b3709816c",
+      "passingIndices": []
+    },
+    {
+      "id": "wpt-mutation-sanity",
+      "fingerprint": "e512246399b9d0f2b0e2c5593dcc60a9e7681c85cd0a87b43146246235ca9a34",
+      "count": 16,
+      "oracleSha256": "327eb148b29f5e84cdb80c766eab6c2fb3ad57abd3eb385e5fff61bc167fb2dd",
+      "passingIndices": [
+        0,
+        1,
+        2,
+        4,
+        5,
+        6,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
+      ]
+    },
+    {
+      "id": "wpt-mutation-callback-args",
+      "fingerprint": "d2d380377ca2e44807eb2f2b50a42b737f1a7fc0f229508eeb516b46bca8ae12",
+      "count": 1,
+      "oracleSha256": "c19143cd7b16915486e3239dca20a2c7f1197b716fa13f68266b57292e6bb1f0",
+      "passingIndices": []
+    },
+    {
+      "id": "wpt-mutation-callback-order",
+      "fingerprint": "a969ae3f948c881527176d19561fdb1942da52c45d3ce472d1b6abd9ba867e1d",
+      "count": 3,
+      "oracleSha256": "b7b14fb3fdd96f85be87f020936c45a9b5f9cfd1525756592176660eb441b168",
+      "passingIndices": [
+        0,
+        2
+      ]
+    },
+    {
+      "id": "wpt-event-order-target",
+      "fingerprint": "5c99eba800c885d3fb3ec1606bea0af4639147444559133a394a126e653b31e5",
+      "count": 5,
+      "oracleSha256": "53bfb40083bad335ac80296c37cabd089b4dfc69acf4be3fdd15b9ae632eccb4",
+      "passingIndices": []
+    },
+    {
+      "id": "wpt-storage-clear",
+      "fingerprint": "23f8218269c29aecc0cd657af6de9dc73676b77c77526ac97ef61ad84aa521e3",
+      "count": 2,
+      "oracleSha256": "475fc053068d45c59e93b652fb11187919e5fe856fb7b9d1172d7b78ab991f73",
+      "passingIndices": []
+    },
+    {
+      "id": "wpt-cssom-delimiter",
+      "fingerprint": "305abdd8ad8141421d4774122abab8cf3f37fa9aa5e60ec7ed1a2e1ef65d96b7",
+      "count": 3,
+      "oracleSha256": "5995a470fc4759e8991d315fd4fa5735722e472b0b8156ec510867dd94b6582a",
+      "passingIndices": [
+        0,
+        1,
+        2
+      ]
+    },
+    {
+      "id": "wpt-timer-handles",
+      "fingerprint": "6dd205fde46534ab64a3313ec75a7e64cf6e8f123fff600d460fa06ab9985e8a",
+      "count": 2,
+      "oracleSha256": "81ee4778724aaf2886a569b4e2415b0d586692c3dd14ec4b8ee56921925782b6",
+      "passingIndices": [
+        0,
+        1
+      ]
+    },
+    {
+      "id": "wpt-storage-length",
+      "fingerprint": "a4cfddb2748180fc0ecfd124a4e62e755405957ddb34bde0ff7b95adc8b0e3f5",
+      "count": 4,
+      "oracleSha256": "443f040d80de6ec71a3fecfcc0cb38862c7a68792bbf4b2e3f628ec1be23a0af",
+      "passingIndices": []
+    },
+    {
+      "id": "wpt-storage-removeitem",
+      "fingerprint": "a4e83ee8eec071e9f263700ea849eb091553865c9d5ecae4845e9382e674d684",
+      "count": 8,
+      "oracleSha256": "d206f1b724a6fbf2705f2393a67870bf9666b111b5eb43c948ecb3c187595223",
+      "passingIndices": [
+        2,
+        5
+      ]
+    },
+    {
+      "id": "wpt-storage-getitem",
+      "fingerprint": "2be0d6236d2003e75f6f7bb7a5ad760fd6fe82fa090b6a7ea9938146c8333884",
+      "count": 8,
+      "oracleSha256": "a83b569d89be0b839289229ba6f83d81c8fd6787a81b33c8b331ba9fa24f8938",
+      "passingIndices": [
+        2,
+        3,
+        6,
+        7
+      ]
+    },
+    {
+      "id": "wpt-storage-key",
+      "fingerprint": "50b146edf0931e2888004085e6868d96953fdb8ab829b0ef3148575492d567dc",
+      "count": 22,
+      "oracleSha256": "3ef72bd2423a37ffac9e3972b7e80ffb5d3b836d85abdd3a5f6bda0ce1d3ca2b",
+      "passingIndices": [
+        0,
+        1,
+        11,
+        12
+      ]
+    }
+  ]
+}

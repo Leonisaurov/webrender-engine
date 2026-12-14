@@ -25,7 +25,7 @@ jobs:
           bun-version: '1.2.22'
       - run: bun install --frozen-lockfile
       - run: npm run build
-      - run: node --test conformance-lab/selftest.mjs conformance-lab/visual-parity.test.mjs
+      - run: node --test conformance-lab/selftest.mjs conformance-lab/visual-parity.test.mjs conformance-lab/subtest-gate.test.mjs
       - name: Run isolated lab
         shell: bash
         run: |
@@ -43,6 +43,9 @@ jobs:
       - name: Enforce expanded D13c conformance baseline
         if: ${{ always() && matrix.mode == 'authored' }}
         run: node conformance-lab/gate.mjs conformance-lab/baselines/D13c-gate.json lab-results/report.json lab-results/gate-D13c.json
+      - name: Preserve individual WPT assertions
+        if: ${{ always() && matrix.mode == 'authored' }}
+        run: node conformance-lab/subtest-gate.mjs conformance-lab/baselines/D13e-subtests.json lab-results/report.json lab-results/gate-subtests.json
       - name: Cross-engine visual parity diagnostics
         if: ${{ always() && matrix.mode == 'authored' }}
         run: node conformance-lab/visual-parity.mjs lab-results lab-visual-parity
