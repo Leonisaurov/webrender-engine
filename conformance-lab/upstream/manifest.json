@@ -305,6 +305,48 @@
       "revision": "8012f0149b10b811e6b1b881361cdeeefffb1a5e",
       "path": "css/css-lists/list-style-position-001-ref.html",
       "blob": "ef2a03da18d97929e3cdb8165f32744c1412aa00"
+    },
+    {
+      "suite": "test262",
+      "repository": "tc39/test262",
+      "revision": "e4a5a93b463b02653ce963c58c9fabbfaec528d3",
+      "path": "test/language/module-code/early-strict-mode.js",
+      "blob": "3d38d08f0556cbb9393ac543b1148aa82a7df292"
+    },
+    {
+      "suite": "test262",
+      "repository": "tc39/test262",
+      "revision": "e4a5a93b463b02653ce963c58c9fabbfaec528d3",
+      "path": "test/language/module-code/early-dup-export-dflt.js",
+      "blob": "ce8853ef9aae43636f4f8c0232f4658b069197b9"
+    },
+    {
+      "suite": "test262",
+      "repository": "tc39/test262",
+      "revision": "e4a5a93b463b02653ce963c58c9fabbfaec528d3",
+      "path": "test/language/module-code/early-export-unresolvable.js",
+      "blob": "c829390b4bf15698b32a4ad64c59d6b3ce6a497c"
+    },
+    {
+      "suite": "wpt",
+      "repository": "web-platform-tests/wpt",
+      "revision": "8012f0149b10b811e6b1b881361cdeeefffb1a5e",
+      "path": "css/css-grid/grid-with-content-dynamic-display-001.html",
+      "blob": "e9f121b000202f00e81aff0debd3d4b799d616b9"
+    },
+    {
+      "suite": "test262",
+      "repository": "tc39/test262",
+      "revision": "e4a5a93b463b02653ce963c58c9fabbfaec528d3",
+      "path": "test/language/module-code/eval-gtbndng-local-bndng-let.js",
+      "blob": "0ded885490547617507a9c756e74f9c792da2784"
+    },
+    {
+      "suite": "wpt",
+      "repository": "web-platform-tests/wpt",
+      "revision": "8012f0149b10b811e6b1b881361cdeeefffb1a5e",
+      "path": "css/css-grid/grid-with-content-dynamic-display-002.html",
+      "blob": "02f536344d86f9572bcf2a095dcdcc4cb56181fa"
     }
   ]
 }
