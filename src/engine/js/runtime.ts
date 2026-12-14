@@ -2002,6 +2002,7 @@ export class ScriptRuntime {
       });
     };
     if (node.nodeType === 1) {
+      def('willValidate', () => node.willValidate ? ctx.true : ctx.false);
       def('elements', () => this.wrapNodeList(node.getFormElements(
         MAX_DOM_SELECTOR_RESULTS, MAX_DOM_TRAVERSAL_NODES,
       )));

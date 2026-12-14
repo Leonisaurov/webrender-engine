@@ -526,6 +526,7 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
     } else return target.hidden;
   },
   'Element.maxLength': (target) => target.maxLength,
+  'Element.willValidate': (target) => target.willValidate,
   'Element.scrollTop': (target, args, context) => {
     const engine = context.engine;
     const isRoot = target === engine.document?.documentElement || target === engine.document?.body;

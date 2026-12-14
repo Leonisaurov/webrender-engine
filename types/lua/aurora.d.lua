@@ -225,6 +225,7 @@ function DOMRectReadOnly:toJSON() end
 ---@field readOnly boolean
 ---@field hidden boolean
 ---@field maxLength integer (read-only)
+---@field willValidate boolean (read-only)
 ---@field scrollTop number
 ---@field scrollLeft number
 ---@field scrollHeight number (read-only)

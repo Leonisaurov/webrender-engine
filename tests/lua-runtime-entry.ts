@@ -250,7 +250,7 @@ const source = `
   assert(not formWriteOk, "Element.form is read-only")
   local requiredControl = document:createElement("input")
   assert(not requiredControl.required and requiredControl:checkValidity()
-    and requiredControl.validity.valid and not requiredControl.validity.valueMissing,
+    and requiredControl.validity.valid and not requiredControl.validity.valueMissing and requiredControl.willValidate,
     "an empty optional control has no active validation flags")
   requiredControl.required = true
   assert(requiredControl.required and requiredControl:hasAttribute("required")
@@ -271,7 +271,7 @@ const source = `
     "ValidityState reports valueMissing for an empty required control and keeps other flags false")
   requiredControl.readOnly = true
   assert(requiredControl.readOnly and requiredControl:hasAttribute("readonly")
-    and requiredControl:checkValidity() and requiredControl.validity.valid
+    and not requiredControl.willValidate and requiredControl:checkValidity() and requiredControl.validity.valid
     and not requiredControl.validity.valueMissing and not invalidValidity.valid and invalidValidity.valueMissing,
     "Element.readOnly adds the readonly attribute and exempts an empty required control from validation")
   local validityWriteOk = pcall(function() invalidValidity.valueMissing = false end)
@@ -280,8 +280,19 @@ const source = `
   local disabledRequired = document:createElement("input")
   disabledRequired.required = true
   disabledRequired.disabled = true
-  assert(disabledRequired.validity.valid and not disabledRequired.validity.valueMissing,
+  assert(not disabledRequired.willValidate and disabledRequired.validity.valid and not disabledRequired.validity.valueMissing,
     "disabled controls expose no active validation flags")
+  for _, inputType in ipairs({ "hidden", "button", "reset", "image" }) do
+    local barredInput = document:createElement("input")
+    barredInput.type = inputType
+    barredInput.required = true
+    assert(not barredInput.willValidate and barredInput:checkValidity() and not barredInput.validity.valueMissing,
+      "barred input types do not participate in constraint validation")
+  end
+  local submitInput = document:createElement("input")
+  submitInput.type = "submit"
+  assert(submitInput.willValidate and document:createElement("button").willValidate,
+    "submit inputs and buttons remain validation candidates")
   local customValidityControl = document:createElement("input")
   customValidityControl:setCustomValidity("manual validation error")
   local customValiditySnapshot = customValidityControl.validity
@@ -298,6 +309,13 @@ const source = `
   assert(customValidityControl.validity.customError and not customValidityControl.validity.valid
     and customValidityControl:checkValidity() and customValidityControl.validationMessage == "",
     "disabled controls retain customError but bypass checkValidity and hide validationMessage")
+  local hiddenCustomError = document:createElement("input")
+  hiddenCustomError.type = "hidden"
+  hiddenCustomError:setCustomValidity("hidden error")
+  assert(not hiddenCustomError.willValidate and hiddenCustomError.validity.customError
+    and not hiddenCustomError.validity.valid and hiddenCustomError:checkValidity()
+    and hiddenCustomError.validationMessage == "",
+    "barred controls retain customError while checkValidity bypasses them")
   requiredControl.readOnly = false
   assert(not requiredControl.readOnly and not requiredControl:hasAttribute("readonly")
     and not requiredControl:checkValidity(),

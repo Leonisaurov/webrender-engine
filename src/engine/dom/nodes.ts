@@ -1464,8 +1464,16 @@ export class Element extends DomNode {
   get placeholder(): string { return this.getAttribute('placeholder') ?? ''; }
   set placeholder(v: string) { this.setAttribute('placeholder', v); }
   get maxLength(): number { return parseInt(this.getAttribute('maxlength') ?? '-1', 10); }
+  get willValidate(): boolean {
+    if (!['input', 'select', 'textarea', 'button'].includes(this.tagName) || this.disabled) return false;
+    if ((this.tagName === 'input' || this.tagName === 'textarea') && this.readOnly) return false;
+    if (this.tagName === 'input' && ['hidden', 'button', 'reset', 'image'].includes(this.type.toLowerCase())) {
+      return false;
+    }
+    return true;
+  }
   get validationMessage(): string {
-    return this.disabled || this.readOnly ? '' : this._customValidityMessage;
+    return this.willValidate ? this._customValidityMessage : '';
   }
 
   setCustomValidity(message: string): void {
@@ -1486,7 +1494,7 @@ export class Element extends DomNode {
       badInput: false,
       customError: this._customValidityMessage !== '',
     };
-    if (this.disabled || this.readOnly) return { valid: !flags.customError, ...flags };
+    if (!this.willValidate) return { valid: !flags.customError, ...flags };
 
     const type = this.tagName === 'textarea' ? 'text' : this.type;
     const v = this.value ?? '';
@@ -1518,7 +1526,7 @@ export class Element extends DomNode {
 
   /** Validación básica de formularios (required, pattern, type=email/url/number, min/max/maxlength). */
   checkValidity(): boolean {
-    if (this.disabled || this.readOnly) return true;
+    if (!this.willValidate) return true;
     return this.validity.valid;
   }
 

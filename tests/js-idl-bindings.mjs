@@ -443,7 +443,7 @@ try {
         'Element.form reflects form id changes without a stale association cache');
       const requiredControl = document.createElement('input');
       const startsOptional = !requiredControl.required && requiredControl.checkValidity() &&
-        requiredControl.validity.valid && !requiredControl.validity.valueMissing;
+        requiredControl.validity.valid && !requiredControl.validity.valueMissing && requiredControl.willValidate;
       requiredControl.required = true;
       const rejectsEmptyRequired = requiredControl.required && requiredControl.hasAttribute('required') &&
         !requiredControl.checkValidity();
@@ -466,6 +466,7 @@ try {
       requiredControl.required = true;
       requiredControl.readOnly = true;
       const readonlyExemptsRequired = requiredControl.readOnly && requiredControl.hasAttribute('readonly') &&
+        !requiredControl.willValidate &&
         requiredControl.checkValidity() && requiredControl.validity.valid &&
         !requiredControl.validity.valueMissing && !invalidValidity.valid && invalidValidity.valueMissing;
       requiredControl.readOnly = false;
@@ -475,8 +476,20 @@ try {
       const disabledRequired = document.createElement('input');
       disabledRequired.required = true;
       disabledRequired.disabled = true;
-      assertGuest(disabledRequired.validity.valid && !disabledRequired.validity.valueMissing,
+      assertGuest(!disabledRequired.willValidate && disabledRequired.validity.valid && !disabledRequired.validity.valueMissing,
         'disabled controls expose no active validation flags');
+      const barredInputTypes = ['hidden', 'button', 'reset', 'image'].map((type) => {
+        const input = document.createElement('input');
+        input.type = type;
+        input.required = true;
+        return input;
+      });
+      const submitInput = document.createElement('input');
+      submitInput.type = 'submit';
+      const submitButton = document.createElement('button');
+      assertGuest(barredInputTypes.every((input) => !input.willValidate && input.checkValidity() &&
+        !input.validity.valueMissing) && submitInput.willValidate && submitButton.willValidate,
+      'willValidate excludes barred input types while submit and button controls remain candidates');
       const customValidityControl = document.createElement('input');
       customValidityControl.setCustomValidity('manual validation error');
       const customValiditySnapshot = customValidityControl.validity;
@@ -491,6 +504,13 @@ try {
         customValidityControl.checkValidity() && customValidityControl.validationMessage === '';
       assertGuest(reportsCustomError && clearsCustomError && disabledCustomError,
         'setCustomValidity reports and clears customError, preserves snapshots, and honors disabled validation');
+      const hiddenCustomError = document.createElement('input');
+      hiddenCustomError.type = 'hidden';
+      hiddenCustomError.setCustomValidity('hidden error');
+      assertGuest(!hiddenCustomError.willValidate && hiddenCustomError.validity.customError &&
+        !hiddenCustomError.validity.valid && hiddenCustomError.checkValidity() &&
+        hiddenCustomError.validationMessage === '',
+      'barred controls retain customError while checkValidity bypasses them');
       const namespacedAttributes = document.createElementNS('http://www.w3.org/2000/svg', 'svg:use');
       const xlinkNamespace = 'http://www.w3.org/1999/xlink';
       const otherNamespace = 'urn:other-attributes';
