@@ -235,7 +235,7 @@ public final class QuickJsInstrumentation extends Instrumentation {
             result.putString("network", "AURORA_HTTP_NAVIGATION_OK document and linked stylesheet");
 
             phase("web-font-start");
-            String fontHtml = "<!doctype html><html><head><style>"
+            String fontHtml = "<!doctype html><html><head><style title='Aurora CSSOM source'>"
                     + "@font-face{font-family:'Aurora CSS Font';src:url('/test-font.ttf');font-weight:400}"
                     + "#css-font{font:400 20px 'Aurora CSS Font'}#guest-font{font:400 20px 'Aurora Guest Font'}"
                     + "</style></head><body><p id=css-font>AURORA_CSS_FONT_OK</p>"
@@ -263,7 +263,9 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     + "const sheet=document.styleSheets.item(0);const cssomIndex=sheet.insertRule('#guest-font-status { color: purple; }',0);"
                     + "const cssomRule=sheet.cssRules.item(cssomIndex);cssomRule.style.setProperty('background-color','red','important');"
                     + "const removedColor=cssomRule.style.removeProperty('color');cssomRule.style.borderTopWidth='2px';"
-                    + "const cssomOk=cssomRule.selectorText==='#guest-font-status'&&removedColor==='purple'"
+                    + "const cssomOwnerOk=sheet.ownerNode===document.querySelector('style')"
+                    + "&&sheet.ownerNode.sheet===sheet&&'sheet' in sheet.ownerNode&&sheet.title==='Aurora CSSOM source';"
+                    + "const cssomOk=cssomOwnerOk&&cssomRule.selectorText==='#guest-font-status'&&removedColor==='purple'"
                     + "&&cssomRule.style.getPropertyValue('background-color')==='red'"
                     + "&&cssomRule.style.getPropertyPriority('background-color')==='important'"
                     + "&&cssomRule.style.borderTopWidth==='2px'&&cssomRule.style.length===2;"
@@ -289,12 +291,23 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     + "&&keyframe.style.opacity==='0.5'&&keyframe.parentRule===keyframes;keyframe.keyText='50%';"
                     + "keyframes.deleteRule('50%');const cssKeyframesRemoved=keyframes.cssRules.length===2"
                     + "&&keyframes.findRule('50%')===null;sheet.deleteRule(keyframesIndex);"
+                    + "const replaceProbe=document.createElement('p');replaceProbe.id='cssom-replace-probe';document.body.appendChild(replaceProbe);"
+                    + "sheet.replaceSync('#cssom-replace-probe { color: rgb(12, 34, 56); }');"
+                    + "const replaceSyncOk=getComputedStyle(replaceProbe).color==='rgb(12, 34, 56)';"
+                    + "sheet.replace('#cssom-replace-probe { color: rgb(56, 34, 12); }').then(replacedSheet=>{"
+                    + "const replaceAsyncOk=replacedSheet===sheet&&sheet.cssRules.length===1"
+                    + "&&sheet.cssRules.item(0).selectorText==='#cssom-replace-probe'"
+                    + "&&getComputedStyle(replaceProbe).color==='rgb(56, 34, 12)';replaceProbe.remove();"
                     + "document.getElementById('guest-font-status').textContent=loaded.status==='loaded'"
                     + "&&local.status==='loaded'&&document.fonts.has(loaded)&&document.fonts.has(local)"
                     + "&&document.fonts.check(\"20px 'Aurora Guest Font'\")"
                     + "&&document.fonts.status==='loaded'&&readySettled"
                     + "&&fontEvents.join('|')==='loading:true:0|loadingdone:true:2'"
-                    + "&&cssomOk&&cssomTextOk&&cssSheetDisabledOk&&cssSelectorOk&&cssKeyframesOk&&cssKeyframesRemoved&&cryptoOk&&cryptoDigestOk?'AURORA_GUEST_FONT_OK|AURORA_LOCAL_FONT_OK|AURORA_FONT_EVENTS_OK|AURORA_CSSOM_MUTATION_OK|AURORA_CSSOM_SHEET_DISABLED_OK|AURORA_CSSOM_RULE_SET_OK|AURORA_CSS_KEYFRAMES_OK|AURORA_CRYPTO_OK|AURORA_CRYPTO_DIGEST_OK':'GUEST_FONT_API_FAIL:events='+fontEvents.join('|')+':ready='+readySettled+':status='+document.fonts.status+':crypto='+cryptoOk+':digest='+cryptoDigestOk}).catch(error=>{"
+                    + "&&cssomOk&&cssomTextOk&&cssSheetDisabledOk&&cssSelectorOk&&cssKeyframesOk&&cssKeyframesRemoved"
+                    + "&&replaceSyncOk&&replaceAsyncOk&&cryptoOk&&cryptoDigestOk?"
+                    + "'AURORA_GUEST_FONT_OK|AURORA_LOCAL_FONT_OK|AURORA_FONT_EVENTS_OK|AURORA_CSSOM_MUTATION_OK|AURORA_CSSOM_SHEET_DISABLED_OK|AURORA_CSSOM_RULE_SET_OK|AURORA_CSS_KEYFRAMES_OK|AURORA_CSSOM_SHEET_REPLACE_OK|AURORA_CRYPTO_OK|AURORA_CRYPTO_DIGEST_OK'"
+                    + ":'GUEST_FONT_API_FAIL:events='+fontEvents.join('|')+':ready='+readySettled+':status='+document.fonts.status+':replace='+replaceSyncOk+':crypto='+cryptoOk+':digest='+cryptoDigestOk"
+                    + "}).catch(error=>{document.getElementById('guest-font-status').textContent='CSSOM_REPLACE_ERROR:'+error.message})}).catch(error=>{"
                     + "document.getElementById('guest-font-status').textContent='GUEST_FONT_ERROR:'+error.message})"
                     + "</script></body></html>";
             String fontPage = runtime.evaluateAwaitingPromise("AuroraAndroid.load(" + JSONObject.quote(fontHtml)
@@ -331,12 +344,16 @@ public final class QuickJsInstrumentation extends Instrumentation {
                 throw new AssertionError("CSSStyleSheet.disabled did not remove and restore its rules in Android QuickJS: "
                         + lastScheduledPageText);
             }
+            if (!lastScheduledPageText.contains("AURORA_CSSOM_SHEET_REPLACE_OK")) {
+                throw new AssertionError("CSSStyleSheet.replace/replaceSync did not replace rendered Aurora styles in Android QuickJS: "
+                        + lastScheduledPageText);
+            }
             if (!lastScheduledPageText.contains("AURORA_CRYPTO_OK")
                     || !lastScheduledPageText.contains("AURORA_CRYPTO_DIGEST_OK")) {
                 throw new AssertionError("Web Crypto random, UUID or SHA-256 checks failed in Android QuickJS: "
                         + lastScheduledPageText);
             }
-            result.putString("webFont", "CSS/guest/local fonts, FontFaceSet events and CSSOM keyframe mutation");
+            result.putString("webFont", "CSS/guest/local fonts, FontFaceSet events and CSSOM sheet/rule mutation");
             result.putString("crypto", "AURORA_CRYPTO_OK SecureRandom, getRandomValues, randomUUID and subtle.digest");
             phase("web-font-complete");
 

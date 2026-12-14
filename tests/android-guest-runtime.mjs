@@ -13,6 +13,7 @@ const bundle = await build({
       export { CanvasRecorder } from './android/engine/canvas-recorder.ts';
       export { InputController } from './src/engine/events/input.ts';
       export { HTMLParser } from './src/engine/html/parser.ts';
+      export { parseStylesheet } from './src/engine/css/parser.ts';
     `,
     resolveDir: process.cwd(),
     sourcefile: 'android-guest-runtime-test.ts',
@@ -25,7 +26,7 @@ const bundle = await build({
   logLevel: 'silent',
 });
 const moduleUrl = `data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].contents).toString('base64')}`;
-const { AndroidGuestScriptRuntime, Document, domHooks, EngineEvent, dispatchEvent, CanvasRecorder, InputController } = await import(moduleUrl);
+const { AndroidGuestScriptRuntime, Document, domHooks, EngineEvent, dispatchEvent, CanvasRecorder, InputController, parseStylesheet } = await import(moduleUrl);
 globalThis.window = { devicePixelRatio: 1 };
 assert.equal(typeof domHooks.parseFragment, 'function', 'HTML parser fragment hook is installed for DOM API tests');
 
@@ -89,6 +90,15 @@ const engine = {
     this.invalidate('style');
     return true;
   },
+  replaceStyleSheetRules(sheet, cssText) {
+    const parsed = parseStylesheet(cssText, sheet.url);
+    sheet.rules.splice(0, sheet.rules.length,
+      ...parsed.rules.filter(rule => !('type' in rule && rule.type === 'import')));
+    sheet.layerOrder = parsed.layerOrder;
+    this.lastReplacedStyleSheet = sheet;
+    this.invalidate('style');
+    return true;
+  },
   flushLayout() {},
   setRootScroll(x, y) { this.rootScroll = { x, y }; },
   setElementScroll(element, x, y) { element._primaryBox.scroll.x = x; element._primaryBox.scroll.y = y; },
@@ -110,6 +120,10 @@ const engine = {
   },
   setSelectionPaintRange(start, end) { this.selectionPaintRange = start == null || end == null ? null : { start, end }; },
 };
+const stylesheetOwner = document.createElement('style');
+stylesheetOwner.setAttribute('title', 'Aurora fixture stylesheet');
+head.appendChild(stylesheetOwner);
+engine.styleSheets[0].ownerNode = stylesheetOwner;
 engine.input = {
   requestSubmit(form, submitter) {
     if (submitter && submitter.tagName !== 'button') {
@@ -345,7 +359,9 @@ runtime.evalScript(`
   const keyframe = keyframes.cssRules.item(0);
   globalThis.cssomResult = [sheets instanceof CSSStyleSheetList, sheets.length, sheets[0] === sheet,
     sheets.item(99), Object.prototype.toString.call(sheets), sheet instanceof CSSStyleSheet,
-    sheet.href, sheet.cssRules === rules, rules instanceof CSSRuleList, rules.length,
+    sheet.href, sheet.ownerNode === document.querySelector('style'), sheet.title,
+    sheet.ownerNode.sheet === sheet, 'sheet' in sheet.ownerNode,
+    sheet.cssRules === rules, rules instanceof CSSRuleList, rules.length,
     styleRule instanceof CSSStyleRule, styleRule.type === CSSRule.STYLE_RULE, styleRule.selectorText,
     styleRule.style.length, styleRule.style.item(0), styleRule.style.getPropertyValue('color'),
     styleRule.style.getPropertyPriority('color'), styleRule.parentStyleSheet === sheet,
@@ -353,7 +369,7 @@ runtime.evalScript(`
     keyframe.keyText, keyframe.style.getPropertyValue('opacity'), styleRule.cssText].join('|');
 `);
 assert.equal(vm.runInContext('cssomResult', context),
-  'true|1|true||[object StyleSheetList]|true|https://aurora.test/styles.css|true|true|2|true|true|.card|2|color|teal|important|true|true|fade|true|0%|0|.card { color: teal !important; font-size: 18px; }',
+  'true|1|true||[object StyleSheetList]|true|https://aurora.test/styles.css|true|Aurora fixture stylesheet|true|true|true|true|2|true|true|.card|2|color|teal|important|true|true|fade|true|0%|0|.card { color: teal !important; font-size: 18px; }',
   'document.styleSheets exposes live CSSStyleSheet/CSSRuleList wrappers, nested keyframes, CSSRule identity and declarations');
 runtime.evalScript(`
   {
@@ -1620,6 +1636,38 @@ runtime.evalScript(`location.href = '/next?x=1';`);
 assert.equal(engine.lastNavigation, 'https://aurora.test/next?x=1');
 assert.equal(vm.runInContext('typeof AuroraAndroid', context), 'undefined', 'guest cannot see the privileged browser bridge');
 assert.equal(vm.runInContext('typeof __auroraNativeGuestEval', context), 'undefined', 'guest cannot see the host native evaluator');
+
+runtime.evalScript(`(() => {
+  const sheet = document.styleSheets.item(0);
+  let missingArgument = '';
+  try { sheet.replaceSync(); } catch (error) { missingArgument = error.name; }
+  const syncReturn = sheet.replaceSync('@import url("https://aurora.test/ignored.css"); .sync-replacement { color: purple; }');
+  const syncResult = [syncReturn, missingArgument, sheet.cssRules.length,
+    sheet.cssRules.item(0).selectorText, sheet.cssRules.item(0).style.color,
+    sheet.cssRules.item(0).parentStyleSheet === sheet].join('|');
+  const pending = sheet.replace('.async-replacement { color: green; }');
+  const beforeAsync = sheet.cssRules.item(0).selectorText;
+  globalThis.cssomReplaceSyncResult = syncResult;
+  globalThis.cssomReplacePendingResult = [pending instanceof Promise, beforeAsync].join('|');
+  pending.then(replacedSheet => {
+    globalThis.cssomReplaceAsyncResult = [replacedSheet === sheet, sheet.cssRules.length,
+      sheet.cssRules.item(0).selectorText, sheet.cssRules.item(0).style.color,
+      sheet.cssRules.item(0).parentStyleSheet === sheet].join('|');
+  });
+})()`);
+assert.equal(vm.runInContext('cssomReplaceSyncResult', context),
+  '|TypeError|1|.sync-replacement|purple|true',
+  'CSSStyleSheet.replaceSync replaces the live rule list and drops unsupported imported rules');
+assert.equal(vm.runInContext('cssomReplacePendingResult', context), 'true|.sync-replacement',
+  'CSSStyleSheet.replace returns a promise and applies the replacement asynchronously');
+await new Promise(resolve => setImmediate(resolve));
+assert.equal(vm.runInContext('cssomReplaceAsyncResult', context),
+  'true|1|.async-replacement|green|true',
+  'CSSStyleSheet.replace resolves with the same sheet after replacing its rules');
+assert.equal(engine.lastReplacedStyleSheet, engine.styleSheets[0],
+  'CSSStyleSheet replacement routes to the Aurora engine stylesheet');
+assert.equal(engine.lastInvalidation, 'style',
+  'CSSStyleSheet replacement invalidates Aurora styles and layout');
 
 const rejectedPrivateRead = JSON.parse(runtime.dispatchGuestRpc(JSON.stringify({ op: 'node.get', id: card.uid, key: '_engine' })));
 assert.match(rejectedPrivateRead.__auroraError, /Unsupported Aurora node property/);

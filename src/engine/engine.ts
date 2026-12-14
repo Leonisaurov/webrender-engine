@@ -813,6 +813,20 @@ export class RenderEngine {
     return true;
   }
 
+  replaceStyleSheetRules(sheet: StyleSheet, cssText: string): boolean {
+    if (!this.styleSheets.includes(sheet)) return false;
+    const parsed = parseStylesheet(cssText, sheet.url);
+    const rules = parsed.rules.filter(rule => !('type' in rule && rule.type === 'import'));
+    sheet.rules.splice(0, sheet.rules.length, ...rules);
+    sheet.layerOrder = parsed.layerOrder;
+    this.containerQueryRulesCache = null;
+    this.invalidate('style');
+    void this.loadApplicableFontFaces()
+      .then(() => this.invalidate('layout'))
+      .catch(error => this.log(`Unable to refresh fonts after stylesheet replacement: ${String(error)}`, 'warn', 'engine'));
+    return true;
+  }
+
   async loadDocument(
     html: string,
     url: string = 'about:blank',
@@ -880,6 +894,7 @@ export class RenderEngine {
         sheet = parseStylesheet(text, resolved);
       }
       sheet.disabled = Boolean((source as any).disabled);
+      sheet.ownerNode = source;
       const importStack = new Set<string>();
       if (sheet.url) importStack.add(sheet.url);
       await this.expandStylesheetImports(sheet, importStack, 0, options.signal);

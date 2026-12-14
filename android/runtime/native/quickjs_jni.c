@@ -81,6 +81,18 @@ static int64_t monotonic_now_ns(void) {
     return ((int64_t)now.tv_sec * 1000000000LL) + now.tv_nsec;
 }
 
+/* Prefer prompt page release on Android versions that expose Bionic decay tuning. */
+static void configure_android_allocator(void) {
+    typedef int (*AuroraMallopt)(int, int);
+    typedef int (*AuroraGetApiLevel)(void);
+    AuroraMallopt mallopt_function = (AuroraMallopt)dlsym(RTLD_DEFAULT, "mallopt");
+    AuroraGetApiLevel api_level_function = (AuroraGetApiLevel)dlsym(RTLD_DEFAULT, "android_get_device_api_level");
+    if (mallopt_function == NULL || api_level_function == NULL) return;
+#ifdef M_DECAY_TIME
+    if (api_level_function() >= 27) (void)mallopt_function(M_DECAY_TIME, 0);
+#endif
+}
+
 static int interrupt_at_deadline(JSContext *context, void *opaque) {
     (void)context;
     const AuroraRuntime *state = (const AuroraRuntime *)opaque;
@@ -1195,6 +1207,7 @@ Java_com_aurora_runtime_NativeQuickJsRuntime_nativeCreate(JNIEnv *env, jclass ty
     state->guest_time_budget_ms = guest_time_budget_ms > 0 &&
             guest_time_budget_ms < AURORA_MAX_GUEST_EVALUATION_MS
         ? guest_time_budget_ms : AURORA_MAX_GUEST_EVALUATION_MS;
+    configure_android_allocator();
     state->runtime = JS_NewRuntime();
     if (state->runtime == NULL) {
         (*env)->DeleteGlobalRef(env, state->runtime_class);
