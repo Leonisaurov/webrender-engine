@@ -409,3 +409,26 @@ for(const [id,path,refPath,module] of [
  const fixture='upstream/wpt/'+refPath;
  upstreamCases.push({id,spec:'WPT',module,suite:'wpt',kind:'reftest-graph',html:s.text,fixture:'upstream/wpt/'+path,source:s.entry,refs:[{...refs[0],fixture,source:b.entry,html:b.text}],resources:{[fixture]:b.text},tolerance:parseFuzzy(s.text),minInk:20,viewport:{width:800,height:600}});
 }
+
+
+// D13a: original window storage tests, independently checked native count.
+for(const row of [
+ ['wpt-storage-length','webstorage/storage_length.window.js',4,'web/storage'],
+ ['wpt-storage-removeitem','webstorage/storage_removeitem.window.js',8,'web/storage'],
+ ['wpt-storage-getitem','webstorage/storage_getitem.window.js',8,'web/storage'],
+ ['wpt-storage-key','webstorage/storage_key.window.js',22,'web/storage']
+])upstreamCases.push(reviewedWindowCase(row,source('wpt',row[1])));
+
+// Original dynamic reftest and its exact pinned dependencies. No guest mutation
+// from the runner; the official page is responsible for signalling readiness.
+{
+ const path='svg/painting/svg-percent-stroke-width-viewbox-update.html';
+ const refPath='svg/painting/svg-percent-stroke-width-viewbox-update-ref.html';
+ const a=source('wpt',path),b=source('wpt',refPath);
+ const dependencies=['common/rendering-utils.js','common/reftest-wait.js'];
+ const scripts=[...a.text.matchAll(/<script\b[^>]*\bsrc\s*=\s*["']([^"']+)["']/gi)].map(m=>m[1]);
+ if(JSON.stringify(scripts)!==JSON.stringify(dependencies.map(p=>'/'+p))||JSON.stringify(links(a.text))!==JSON.stringify([{rel:'match',href:refPath.split('/').pop()}]))throw Error('Unreviewed dynamic dependencies');
+ const deps=dependencies.map(p=>source('wpt',p));
+ const rootResources=Object.fromEntries(deps.map(d=>[d.entry.path,d.text]));
+ upstreamCases.push({id:'wpt-svg-viewbox-dynamic-stroke',spec:'WPT',module:'svg/dynamic',suite:'wpt',kind:'reftest-wait-reviewed',html:a.text,fixture:'upstream/wpt/'+path,source:a.entry,referenceHTML:b.text,referenceFixture:'upstream/wpt/'+refPath,referenceSource:b.entry,rootResources,dependencySources:deps.map(d=>d.entry),waitState:{ids:['svgPolyRoot','svgPolyWithCalcStrokeWidthRoot','svgCircleRoot','svgRectRoot'],viewBox:'40 40 20 20'},viewport:{width:800,height:600},foreground:true});
+}

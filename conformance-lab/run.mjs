@@ -119,6 +119,15 @@ if(!legacy){
  for(const [name,code] of Object.entries(harnessResources))writeFileSync(join('dist/resources',name),code);
  mkdirSync('dist/lab-fixtures',{recursive:true});
  if(lifecycle)for(const n of [0,100,1000,3000])writeFileSync(join('dist/lab-fixtures','lifecycle-'+n+'.html'),lifecycleHTML(n));
+ // Only the explicitly reviewed official reftest helper paths may be staged
+ // at the HTTP root; never copy arbitrary fixture-controlled root paths.
+ const roots=new Map(),allowedRoots=new Set(['common/rendering-utils.js','common/reftest-wait.js']);
+ for(const t of cases)for(const [name,content] of Object.entries(t.rootResources??{})){
+  if(!allowedRoots.has(name)||typeof content!=='string')throw Error('Unreviewed root resource '+name);
+  if(roots.has(name)&&roots.get(name)!==content)throw Error('Conflicting root resource '+name);
+  roots.set(name,content);
+ }
+ for(const [name,content] of roots){const p=join('dist',name);mkdirSync(dirname(p),{recursive:true});if(existsSync(p)&&readFileSync(p,'utf8')!==content)throw Error('Root resource collides with build '+name);writeFileSync(p,content)}
  const staged=new Map();
  for(const t of cases)for(const [name,content] of Object.entries(t.resources??{})){
   if(!name.startsWith('upstream/')||name.split('/').some(p=>p==='..'||p===''))throw Error('Unsafe fixture path '+name);
@@ -147,7 +156,7 @@ for(const [i,t] of suites.entries()){
  // stale reports must never become evidence of this run.
  if(existsSync(path))throw Error('Use a fresh LAB_OUT directory: '+path);
  if(legacy&&existsSync(t.report))unlinkSync(t.report);
- const r=await run(legacy?'npm':process.execPath,legacy?['run',t.command]:[t.kind==='lifecycle'?'conformance-lab/lifecycle-worker.mjs':t.kind==='endurance'?'conformance-lab/endurance-worker.mjs':'conformance-lab/worker.mjs',t.id,out,base],t.id,legacy?150000:t.kind==='lifecycle'?180000:['reftest-graph','reftest-recursive','mutation-stress','endurance','wpt-infra'].includes(t.kind)?90000:45000);
+ const r=await run(legacy?'npm':process.execPath,legacy?['run',t.command]:[t.kind==='lifecycle'?'conformance-lab/lifecycle-worker.mjs':t.kind==='endurance'?'conformance-lab/endurance-worker.mjs':'conformance-lab/worker.mjs',t.id,out,base],t.id,legacy?150000:t.kind==='lifecycle'?180000:['reftest-graph','reftest-recursive','mutation-stress','endurance','wpt-infra','reftest-wait-reviewed'].includes(t.kind)?90000:45000);
  if(!r||typeof r!=='object'||!Number.isFinite(r.durationMs))throw Error('Invalid subprocess supervisor result for '+t.id);
  let observed={status:'blocked'};
  const progress=join(out,t.id+'-progress.json');

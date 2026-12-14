@@ -15,8 +15,8 @@ test('regressions, improvements, blocks, changed fixtures and performance',()=>{
 test('unique ids and pinned upstream variants',()=>{
  assert.equal(new Set(cases.map(c=>c.id)).size,cases.length);
  assert.equal(cases.filter(c=>c.suite==='test262').length,63);
- assert.equal(cases.filter(c=>c.suite==='wpt').length,32);
- assert.equal(manifest.files.length,114);
+ assert.equal(cases.filter(c=>c.suite==='wpt').length,37);
+ assert.equal(manifest.files.length,122);
  assert.equal(cases.filter(c=>c.negative?.phase==='parse').length,6);
  assert.equal(cases.filter(c=>c.negative?.phase==='runtime').length,4);
  assert.equal(cases.filter(c=>c.kind==='test262'&&c.async).length,12);
@@ -402,4 +402,12 @@ test('app audit detects guard drift, missing canaries and guest result disagreem
  assert.ok(run(altered).issues.some(i=>i.category==='disagreement'));
  altered.guarded.meta.filesystem.landlock=false;
  assert.ok(run(altered).issues.some(i=>i.category==='isolation'));
+});
+
+test('D13 reviewed dynamic reftest retains original helpers, reference and readiness contract',()=>{
+ const c=cases.find(t=>t.id==='wpt-svg-viewbox-dynamic-stroke');
+ assert.equal(c.kind,'reftest-wait-reviewed');assert.equal(c.dependencySources.length,2);
+ assert.deepEqual(Object.keys(c.rootResources),['common/rendering-utils.js','common/reftest-wait.js']);
+ assert.equal(c.waitState.ids.length,4);assert.ok(c.html.includes('waitForAtLeastOneFrame().then(takeScreenshot)'));
+ assert.equal(c.referenceSource.path,'svg/painting/svg-percent-stroke-width-viewbox-update-ref.html');
 });

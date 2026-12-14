@@ -802,6 +802,62 @@
       "revision": "8012f0149b10b811e6b1b881361cdeeefffb1a5e",
       "path": "css/css-grid/grid-container-auto-fill-max-width-stretch-orthogonal-002-ref.html",
       "blob": "e30ce14600af5274005fa1fb1456afe9b483aefb"
+    },
+    {
+      "suite": "wpt",
+      "repository": "web-platform-tests/wpt",
+      "revision": "8012f0149b10b811e6b1b881361cdeeefffb1a5e",
+      "path": "svg/painting/svg-percent-stroke-width-viewbox-update.html",
+      "blob": "485cba7ef5891b6c4725b15310617ddceacb468c"
+    },
+    {
+      "suite": "wpt",
+      "repository": "web-platform-tests/wpt",
+      "revision": "8012f0149b10b811e6b1b881361cdeeefffb1a5e",
+      "path": "svg/painting/svg-percent-stroke-width-viewbox-update-ref.html",
+      "blob": "6e7c2b23af64a07229297eb728b489cbf467c943"
+    },
+    {
+      "suite": "wpt",
+      "repository": "web-platform-tests/wpt",
+      "revision": "8012f0149b10b811e6b1b881361cdeeefffb1a5e",
+      "path": "common/rendering-utils.js",
+      "blob": "46283bd5d078a14922e24160053017b6e8cb072c"
+    },
+    {
+      "suite": "wpt",
+      "repository": "web-platform-tests/wpt",
+      "revision": "8012f0149b10b811e6b1b881361cdeeefffb1a5e",
+      "path": "common/reftest-wait.js",
+      "blob": "66106d5bdcf1e77cf3e3ec65fab7bdc2f8e6b393"
+    },
+    {
+      "suite": "wpt",
+      "repository": "web-platform-tests/wpt",
+      "revision": "8012f0149b10b811e6b1b881361cdeeefffb1a5e",
+      "path": "webstorage/storage_length.window.js",
+      "blob": "9648e48c8d881b40cfcc25dd7ba6ff845336d8ca"
+    },
+    {
+      "suite": "wpt",
+      "repository": "web-platform-tests/wpt",
+      "revision": "8012f0149b10b811e6b1b881361cdeeefffb1a5e",
+      "path": "webstorage/storage_removeitem.window.js",
+      "blob": "be3174a89b3e424cc96f78a96a81d7b8f1a2a7e5"
+    },
+    {
+      "suite": "wpt",
+      "repository": "web-platform-tests/wpt",
+      "revision": "8012f0149b10b811e6b1b881361cdeeefffb1a5e",
+      "path": "webstorage/storage_getitem.window.js",
+      "blob": "8a5896836d2aeb5d01b3a0465bb08e0065b8b8cc"
+    },
+    {
+      "suite": "wpt",
+      "repository": "web-platform-tests/wpt",
+      "revision": "8012f0149b10b811e6b1b881361cdeeefffb1a5e",
+      "path": "webstorage/storage_key.window.js",
+      "blob": "723f6563d783f000cab0174c36d4f89274286495"
     }
   ]
 }

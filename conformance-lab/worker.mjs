@@ -316,6 +316,40 @@ try{
   const referenceValid=reference.passed&&Object.values(images).every(x=>x.nativeValid);
   const actualValid=actual.passed&&Object.values(images).every(x=>x.actualValid);
   Object.assign(result,{paths,edges,actual,reference,referenceValid,actualValid,status:!referenceValid?'blocked':actualValid?'passed':'failed',visited:order});
+ }else if(t.kind==='reftest-wait-reviewed'){
+  const paths={},states={};
+  const inspect='JSON.stringify({waiting:document.documentElement.classList.contains("reftest-wait"),viewBoxes:'+JSON.stringify(t.waitState.ids)+'.map(id=>document.getElementById(id)?.getAttribute("viewBox")??null)})';
+  async function waitOfficial(side){
+   const page=side==='actual'?aur:ref;
+   await page.send('Page.bringToFront');
+   const evalFn=code=>side==='actual'?aurEval(page,code):page.evaluate(code);
+   let state=null,error=null;
+   for(let i=0;i<120;i++){
+    try{state=JSON.parse(await evalFn(inspect));if(state?.waiting===false&&state.viewBoxes?.length===t.waitState.ids.length&&state.viewBoxes.every(v=>v===t.waitState.viewBox))return {ready:true,state,polls:i+1};}
+    catch(e){error=String(e);}
+    await new Promise(r=>setTimeout(r,50));
+   }
+   return {ready:false,state,error,polls:120};
+  }
+  const nativeCapture=async()=>{await ref.send('Page.bringToFront');await ref.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));return PNG.sync.read(await ref.screenshot())};
+  phase='official native readiness';states.reference=await waitOfficial('reference');
+  const nt=await nativeCapture();
+  phase='official Aurora readiness';states.actual=await waitOfficial('actual');
+  const at=await captureAur(aur);
+  paths.chromiumTest=savePNG('chromium-test',nt);paths.auroraTest=savePNG('aurora-test',at);
+  // Fresh full navigation for the static reference, avoiding stale guest realm.
+  const u=base+'/lab-fixtures/'+t.referenceFixture;
+  phase='official native reference';await navigate(ref,u);const nr=await nativeCapture();
+  phase='official Aurora reference';await navigate(aur,aurUrl(u));await aur.waitForFunction(()=>window.__ENGINE__?.ready===true,null,{timeout:12000});
+  const ident=await aur.evaluate(()=>({url:window.__ENGINE__.currentUrl,viewport:window.__ENGINE__.viewport,dpr:window.__ENGINE__.dpr}));
+  if(ident.url!==u||ident.viewport.width!==viewport.width||ident.viewport.height!==viewport.height||ident.dpr!==1)throw Error('reference identity mismatch');
+  const ar=await captureAur(aur),nd=exactDiff(nt,nr),ad=exactDiff(at,ar);
+  paths.chromiumReference=savePNG('chromium-reference',nr);paths.auroraReference=savePNG('aurora-reference',ar);paths.chromiumDiff=savePNG('chromium-diff',nd.diff);paths.auroraDiff=savePNG('aurora-diff',ad.diff);
+  const ink=p=>{let n=0;for(let i=0;i<p.data.length;i+=4)if(p.data[i]!==255||p.data[i+1]!==255||p.data[i+2]!==255)n++;return n};
+  const reference={ready:states.reference,changed:nd.changed,ink:[ink(nt),ink(nr)]},actual={ready:states.actual,changed:ad.changed,ink:[ink(at),ink(ar)]};
+  const valid=r=>r.ready.ready&&r.changed===0&&r.ink.every(n=>n>20);
+  const referenceValid=valid(reference),actualValid=valid(actual);
+  Object.assign(result,{reference,actual,paths,referenceValid,actualValid,status:!referenceValid?'blocked':actualValid?'passed':'failed',blockKind:!referenceValid?'reference':undefined,reason:!referenceValid?'native official readiness or exact visual oracle failed':!actual.ready.ready?'guest did not signal official readiness or update all viewBoxes':undefined});
  }else if(t.kind==='reftest-graph'){
   // Reuse the two independent targets after complete top-level navigation:
   // each reviewed fixture is static, has no storage/script state, and every
