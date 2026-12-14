@@ -376,4 +376,7 @@ for(const row of [
 
 import {reviewedRegistryCases} from './reviewed-registry.mjs';
 const reviewedRegistry=JSON.parse(readFileSync(new URL('./upstream/reviewed-extra.json',import.meta.url),'utf8'));
-upstreamCases.push(...reviewedRegistryCases(reviewedRegistry,source,manifest.revisions));
+const registryCases=reviewedRegistryCases(reviewedRegistry,source,manifest.revisions);
+const existingSources=new Set(upstreamCases.map(c=>c.source?.suite+'/'+c.source?.path));
+for(const c of registryCases)if(existingSources.has(c.source.suite+'/'+c.source.path))throw Error('Registry duplicates earlier upstream test '+c.source.path);
+upstreamCases.push(...registryCases);

@@ -246,3 +246,45 @@ test('reviewed registry classic metadata and harness dependency checks',()=>{
  assert.throws(()=>reviewedRegistryCases({schema:1,cases:[{...row,dependencies:[]}]},source,{test262:rev}),/dependencies mismatch/);
  assert.throws(()=>reviewedRegistryCases({schema:1,cases:[{...row,blob:'b'.repeat(40)}]},source,{test262:rev}),/differs from review/);
 });
+
+import {discoverCandidates,stageReviewed} from './inventory.mjs';
+test('offline discovery and staging use pinned Git bytes, explicit review and dependencies',async()=>{
+ const {execFileSync}=await import('node:child_process');
+ const {mkdtempSync,mkdirSync,writeFileSync,readFileSync,existsSync,rmSync}=await import('node:fs');
+ const {tmpdir}=await import('node:os');const {join,dirname}=await import('node:path');
+ const {createHash}=await import('node:crypto');
+ const dir=mkdtempSync(join(tmpdir(),'aurora-inventory-'));
+ try{
+  const repo=join(dir,'repo'),base=join(dir,'upstream'),dest=join(dir,'staged');mkdirSync(repo);mkdirSync(base);
+  const git=(...args)=>execFileSync('git',['-C',repo,...args],{encoding:'utf8'}).trim();
+  git('init','-q');git('config','user.name','Lab test');git('config','user.email','lab@example.invalid');
+  const input={'test/example/a.js':'/*---\nincludes: [helper.js]\n---*/\nassert(true);\n','test/example/b.js':'/*---\nflags: [module]\n---*/\nexport {};\n','test/example/a_FIXTURE.js':'// dependency not an entry\n','harness/helper.js':'// reviewed helper\n','harness/sta.js':'// sta\n','harness/assert.js':'// assert\n'};
+  for(const [p,s] of Object.entries(input)){const dest=join(repo,p);mkdirSync(dirname(dest),{recursive:true});writeFileSync(dest,s)}
+  git('add','.');git('commit','-qm','pinned fixture');
+  const rev=git('rev-parse','HEAD');
+  const manifest={schema:1,revisions:{test262:rev},files:[]};
+  for(const p of ['harness/sta.js','harness/assert.js']){
+   const data=Buffer.from(input[p]),blob=createHash('sha1').update('blob '+data.length+'\0').update(data).digest('hex');
+   manifest.files.push({suite:'test262',repository:'tc39/test262',revision:rev,path:p,blob});
+   const dest=join(base,'test262',p);mkdirSync(dirname(dest),{recursive:true});writeFileSync(dest,data);
+  }
+  writeFileSync(join(base,'manifest.json'),JSON.stringify(manifest));writeFileSync(join(base,'reviewed-extra.json'),JSON.stringify({schema:1,cases:[]}));
+  const found=discoverCandidates(repo,'test262',manifest,'test/example',20);
+  assert.equal(found.treeTestPaths,2);assert.equal(found.cases.length,2);
+  assert.equal(found.cases[0].classification,'classic-positive-candidate');
+  assert.equal(found.cases[1].classification,'manual-review');
+  assert.equal(found.cases[0].approved,false);
+  assert.equal(discoverCandidates(repo,'test262',manifest,'test/example',1).truncated,true);
+  const plan={...found,cases:[{...found.cases[0],approved:true}]};
+  assert.throws(()=>stageReviewed(repo,'test262',base,{...plan,cases:[found.cases[0]]},dest),/explicit approval/);
+  assert.throws(()=>stageReviewed(repo,'test262',base,{...plan,cases:[{...plan.cases[0],blob:'a'.repeat(40)}]},dest),/approved blob differs/);
+  assert.equal(existsSync(dest),false);
+  // Changing the worktree must not change bytes imported from the pinned commit.
+  writeFileSync(join(repo,'test/example/a.js'),'modified worktree');
+  const result=stageReviewed(repo,'test262',base,plan,dest);
+  assert.equal(result.execution,'not-executed');assert.equal(result.newCases.length,2);assert.equal(result.newFiles.length,2);
+  assert.equal(readFileSync(join(dest,'test262/test/example/a.js'),'utf8'),input['test/example/a.js']);
+  assert.equal(readFileSync(join(dest,'test262/harness/helper.js'),'utf8'),input['harness/helper.js']);
+  assert.throws(()=>stageReviewed(repo,'test262',base,plan,dest),/staging output must not exist/);
+ }finally{rmSync(dir,{recursive:true,force:true})}
+});
