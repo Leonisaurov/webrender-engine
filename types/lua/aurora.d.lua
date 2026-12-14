@@ -28,6 +28,10 @@
 ---@field metaKey? boolean
 ---@field detail? integer
 ---@field relatedTarget? EventTarget
+---@class WheelEventInit: MouseEventInit
+---@field deltaX? number
+---@field deltaY? number
+---@field deltaMode? integer
 ---@class MutationObserverOptions
 ---@field childList? boolean
 ---@field attributes? boolean
@@ -667,6 +671,9 @@ function Performance:now() end
 ---@field pageY number (read-only)
 ---@field button integer (read-only)
 ---@field buttons integer (read-only)
+---@field deltaX number (read-only)
+---@field deltaY number (read-only)
+---@field deltaMode integer (read-only)
 ---@field detail any (read-only)
 ---@field relatedTarget EventTarget|nil (read-only)
 local Event = {}
@@ -839,6 +846,9 @@ KeyboardEvent = nil
 
 ---@type fun(type: string, mouseEventInitDict?: MouseEventInit): Event
 MouseEvent = nil
+
+---@type fun(type: string, wheelEventInitDict?: WheelEventInit): Event
+WheelEvent = nil
 
 ---@type AuroraTask
 task = nil

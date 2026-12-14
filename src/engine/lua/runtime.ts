@@ -198,6 +198,7 @@ const OP_GLOBAL_EVENT_CONSTRUCTOR = -1017;
 const OP_GLOBAL_QUEUE_MICROTASK = -1018;
 const OP_GLOBAL_KEYBOARD_EVENT_CONSTRUCTOR = -1019;
 const OP_GLOBAL_MOUSE_EVENT_CONSTRUCTOR = -1020;
+const OP_GLOBAL_WHEEL_EVENT_CONSTRUCTOR = -1021;
 
 const INSTRUCTION_GUARD_SOURCE = `
 do
@@ -788,6 +789,7 @@ export class LuaScriptRuntime implements LuaBindingContext {
     this.registerGlobal('Event', OP_GLOBAL_EVENT_CONSTRUCTOR);
     this.registerGlobal('KeyboardEvent', OP_GLOBAL_KEYBOARD_EVENT_CONSTRUCTOR);
     this.registerGlobal('MouseEvent', OP_GLOBAL_MOUSE_EVENT_CONSTRUCTOR);
+    this.registerGlobal('WheelEvent', OP_GLOBAL_WHEEL_EVENT_CONSTRUCTOR);
 
     const module = this.module!;
     const state = this.state;
@@ -872,6 +874,7 @@ export class LuaScriptRuntime implements LuaBindingContext {
         if (operationId === OP_GLOBAL_EVENT_CONSTRUCTOR) return this.dispatchCreateEvent(state);
         if (operationId === OP_GLOBAL_KEYBOARD_EVENT_CONSTRUCTOR) return this.dispatchCreateKeyboardEvent(state);
         if (operationId === OP_GLOBAL_MOUSE_EVENT_CONSTRUCTOR) return this.dispatchCreateMouseEvent(state);
+        if (operationId === OP_GLOBAL_WHEEL_EVENT_CONSTRUCTOR) return this.dispatchCreateWheelEvent(state);
 
         const operation = this.operationsById.get(operationId);
         if (!operation) throw new Error(`unknown Aurora Lua operation ${operationId}`);
@@ -1206,12 +1209,34 @@ export class LuaScriptRuntime implements LuaBindingContext {
     ]);
   }
 
+  private dispatchCreateWheelEvent(state: number): number {
+    return this.dispatchCreateMouseOrKeyboardEvent(state, 'WheelEvent', [
+      { name: 'bubbles', type: 'boolean', fallback: false },
+      { name: 'cancelable', type: 'boolean', fallback: false },
+      { name: 'clientX', type: 'double', fallback: 0 },
+      { name: 'clientY', type: 'double', fallback: 0 },
+      { name: 'pageX', type: 'double', fallback: undefined },
+      { name: 'pageY', type: 'double', fallback: undefined },
+      { name: 'button', type: 'long', fallback: 0 },
+      { name: 'buttons', type: 'unsigned short', fallback: 0 },
+      { name: 'altKey', type: 'boolean', fallback: false },
+      { name: 'ctrlKey', type: 'boolean', fallback: false },
+      { name: 'shiftKey', type: 'boolean', fallback: false },
+      { name: 'metaKey', type: 'boolean', fallback: false },
+      { name: 'detail', type: 'long', fallback: 0 },
+      { name: 'relatedTarget', type: 'EventTarget?', fallback: null },
+      { name: 'deltaX', type: 'double', fallback: 0 },
+      { name: 'deltaY', type: 'double', fallback: 0 },
+      { name: 'deltaMode', type: 'unsigned long', fallback: 0 },
+    ]);
+  }
+
   private dispatchCreateMouseOrKeyboardEvent(
     state: number,
-    constructorName: 'MouseEvent' | 'KeyboardEvent',
+    constructorName: 'MouseEvent' | 'KeyboardEvent' | 'WheelEvent',
     fields: ReadonlyArray<{
       name: string;
-      type: 'DOMString' | 'boolean' | 'double' | 'long' | 'unsigned short' | 'EventTarget?';
+      type: 'DOMString' | 'boolean' | 'double' | 'long' | 'unsigned short' | 'unsigned long' | 'EventTarget?';
       fallback: unknown;
     }>,
   ): number {

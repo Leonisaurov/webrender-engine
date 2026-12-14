@@ -279,6 +279,123 @@ const clickAt = async (docX, docY) => {
   check('navegación: ancla desplaza a la sección', y > 1000, 'scrollY=' + Math.round(y));
 }
 
+// ------------------------------------------------------------------
+// 11. WheelEvent: despacho compartido y scroll por defecto cancelable
+// ------------------------------------------------------------------
+{
+  const wheel = await page.evaluate(async () => {
+    const e = window.__ENGINE__;
+    e.setRootScroll(0, 0);
+    const probe = e.document.createElement('div');
+    probe.id = 'wheel-event-probe';
+    probe.setAttribute('style', 'position:fixed;left:120px;top:120px;width:160px;height:100px;overflow:auto;z-index:2147483647;background:#fff');
+    const content = e.document.createElement('div');
+    content.setAttribute('style', 'height:700px;width:400px');
+    probe.appendChild(content);
+    content.id = 'wheel-event-content';
+    e.document.body.appendChild(probe);
+    e.invalidate('style');
+    e.flushLayout();
+    const box = probe._primaryBox;
+    const clientX = box.x + 24;
+    const clientY = box.y + 24;
+    const scroll = e.rootScroll;
+    const hit = e.input.hit({ clientX, clientY, docX: clientX + scroll.x, docY: clientY + scroll.y });
+
+    e.scriptRuntime.evalScript(`
+      globalThis.__wheelTargetEvents = [];
+      globalThis.__wheelWindowEvents = [];
+      const target = document.getElementById('wheel-event-content');
+      target.addEventListener('wheel', event => {
+        globalThis.__wheelTargetEvents.push([
+          event.deltaX, event.deltaY, event.deltaMode,
+          event.target === target, event.currentTarget === target, event.eventPhase,
+        ]);
+        if (event.deltaY === 19) event.preventDefault();
+        if (event.deltaY === 30) event.stopPropagation();
+      });
+      window.addEventListener('wheel', event => {
+        globalThis.__wheelWindowEvents.push([
+          event.deltaX, event.deltaY, event.deltaMode,
+          event.target === window, event.currentTarget === window, event.eventPhase,
+        ]);
+      });
+    `);
+    const luaReady = await e.runLuaScript(`
+      local probe = document:getElementById('wheel-event-probe')
+      local target = document:getElementById('wheel-event-content')
+      local targetCount, windowCount = 0, 0
+      target:addEventListener('wheel', function(event)
+        targetCount = targetCount + 1
+        probe:setAttribute('data-lua-wheel-target', tostring(targetCount) .. '|'
+          .. tostring(event.target == target) .. '|' .. tostring(event.currentTarget == target) .. '|'
+          .. tostring(event.deltaX) .. '|' .. tostring(event.deltaY) .. '|' .. tostring(event.deltaMode))
+        if event.deltaY == 20 then event:preventDefault() end
+      end)
+      window:addEventListener('wheel', function(event)
+        windowCount = windowCount + 1
+        probe:setAttribute('data-lua-wheel-window', tostring(windowCount) .. '|'
+          .. tostring(event.target == target) .. '|' .. tostring(event.currentTarget == window) .. '|'
+          .. tostring(event.deltaX) .. '|' .. tostring(event.deltaY) .. '|' .. tostring(event.deltaMode))
+      end)
+    `, 'wheel-events.lua');
+
+    const canvasRect = e.canvas.getBoundingClientRect();
+    const dispatch = (deltaX, deltaY, deltaMode) => {
+      const event = new WheelEvent('wheel', {
+        bubbles: true, cancelable: true,
+        clientX: canvasRect.left + clientX, clientY: canvasRect.top + clientY,
+        deltaX, deltaY, deltaMode,
+      });
+      e.canvas.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    const hostPrevented = [];
+    hostPrevented.push(dispatch(1.5, 20, 0));
+    const afterLuaCanceled = probe._scrollY ?? 0;
+    hostPrevented.push(dispatch(0, 19, 0));
+    const afterQuickJsCanceled = probe._scrollY ?? 0;
+    hostPrevented.push(dispatch(0, 7, 0));
+    const afterPixels = probe._scrollY ?? 0;
+    e.setElementScroll(probe, 0, 0);
+    hostPrevented.push(dispatch(0, 2, 1));
+    const afterLines = probe._scrollY ?? 0;
+    e.setElementScroll(probe, 0, 0);
+    hostPrevented.push(dispatch(0, 1, 2));
+    const afterPages = probe._scrollY ?? 0;
+    e.setElementScroll(probe, 0, 0);
+    hostPrevented.push(dispatch(0, 30, 0));
+    const afterStoppedPropagation = probe._scrollY ?? 0;
+    const targetEvents = JSON.parse(e.scriptRuntime.evalScript('JSON.stringify(globalThis.__wheelTargetEvents)'));
+    const windowEvents = JSON.parse(e.scriptRuntime.evalScript('JSON.stringify(globalThis.__wheelWindowEvents)'));
+    const luaTarget = probe.getAttribute('data-lua-wheel-target');
+    const luaWindow = probe.getAttribute('data-lua-wheel-window');
+    const hitProbe = hit?.element === content;
+    probe.remove();
+    e.invalidate('dom');
+    e.setRootScroll(0, 0);
+    return {
+      luaReady, hitProbe, hostPrevented,
+      afterLuaCanceled, afterQuickJsCanceled, afterPixels, afterLines, afterPages, afterStoppedPropagation,
+      targetEvents, windowEvents, luaTarget, luaWindow,
+    };
+  });
+  const targetEventsOkay = wheel.targetEvents?.length === 6 &&
+    wheel.targetEvents[0].join('|') === '1.5|20|0|true|true|2' &&
+    wheel.targetEvents[1].join('|') === '0|19|0|true|true|2' &&
+    wheel.targetEvents[5].join('|') === '0|30|0|true|true|2';
+  const windowEventsOkay = wheel.windowEvents?.length === 5 &&
+    wheel.windowEvents[0].join('|') === '1.5|20|0|true|true|2' &&
+    wheel.windowEvents[4].join('|') === '0|1|2|true|true|2';
+  check('wheel: evento compartido y scroll cancelable', wheel.luaReady && wheel.hitProbe &&
+    wheel.hostPrevented.length === 6 && wheel.hostPrevented.every(Boolean) &&
+    wheel.afterLuaCanceled === 0 && wheel.afterQuickJsCanceled === 0 &&
+    wheel.afterPixels === 7 && wheel.afterLines === 66 && wheel.afterPages === 100 && wheel.afterStoppedPropagation === 30 &&
+    targetEventsOkay && windowEventsOkay &&
+    wheel.luaTarget?.startsWith('6|true|true|0|30|0') &&
+    wheel.luaWindow?.startsWith('5|true|true|0|1|2'), JSON.stringify(wheel));
+}
+
 import { writeFileSync } from 'node:fs';
 const passed = results.filter(r => r.ok).length;
 writeFileSync('tests/interaction-results.json', JSON.stringify({

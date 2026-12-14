@@ -684,6 +684,9 @@ assert.equal(await runtime.execute(`
     and defaultMouse.clientY == 0 and defaultMouse.pageX == 0 and defaultMouse.pageY == 0
     and defaultMouse.button == 0 and defaultMouse.buttons == 0 and defaultMouse.detail == 0
     and defaultMouse.relatedTarget == nil)
+  local defaultWheel = WheelEvent("wheel")
+  assert(not defaultWheel.bubbles and not defaultWheel.cancelable and defaultWheel.deltaX == 0
+    and defaultWheel.deltaY == 0 and defaultWheel.deltaMode == 0)
   local keyboard = KeyboardEvent("lua-keyboard", {
     bubbles = true, cancelable = true, key = "A", code = "KeyA", ["repeat"] = true,
     altKey = true, ctrlKey = true, shiftKey = true, metaKey = true,
@@ -720,6 +723,21 @@ assert.equal(await runtime.execute(`
     event:preventDefault()
   end, { once = true })
   assert(mouseTarget:dispatchEvent(mouse) == false and mouseSeen and mouse.defaultPrevented)
+  local wheel = WheelEvent("lua-wheel", {
+    bubbles = true, cancelable = true, clientX = 10, clientY = 20, pageX = 110, pageY = 220,
+    deltaX = -1.5, deltaY = 4.25, deltaMode = 2,
+  })
+  assert(wheel.bubbles and wheel.cancelable and wheel.clientX == 10 and wheel.clientY == 20
+    and wheel.pageX == 110 and wheel.pageY == 220 and wheel.deltaX == -1.5 and wheel.deltaY == 4.25
+    and wheel.deltaMode == 2)
+  local wheelTarget = document:createElement("div")
+  local wheelSeen = false
+  wheelTarget:addEventListener("lua-wheel", function(event)
+    wheelSeen = event.deltaX == -1.5 and event.deltaY == 4.25 and event.deltaMode == 2
+      and event.target == wheelTarget and event.currentTarget == wheelTarget
+    event:preventDefault()
+  end, { once = true })
+  assert(wheelTarget:dispatchEvent(wheel) == false and wheelSeen and wheel.defaultPrevented)
   local parent = document:createElement("div")
   local target = document:createElement("button")
   parent:appendChild(target)

@@ -391,6 +391,8 @@ export const AURORA_WEB_IDL: readonly WebIDLInterface[] = [
       attr('clientX', 'double', 'Event.clientX'), attr('clientY', 'double', 'Event.clientY'),
       attr('pageX', 'double', 'Event.pageX'), attr('pageY', 'double', 'Event.pageY'),
       attr('button', 'long', 'Event.button'), attr('buttons', 'unsigned short', 'Event.buttons'),
+      attr('deltaX', 'double', 'Event.deltaX'), attr('deltaY', 'double', 'Event.deltaY'),
+      attr('deltaMode', 'unsigned long', 'Event.deltaMode'),
       attr('detail', 'any', 'Event.detail'), attr('relatedTarget', 'EventTarget?', 'Event.relatedTarget'),
     ],
     operations: [

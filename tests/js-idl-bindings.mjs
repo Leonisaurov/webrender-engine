@@ -213,6 +213,7 @@ try {
       const event = new Event('idl-check');
       const keyboardEvent = new KeyboardEvent('keydown', { key: 'x' });
       const mouseEvent = new MouseEvent('click', { clientX: 1, clientY: 2 });
+      const wheelEvent = new WheelEvent('wheel', { deltaX: -2.5, deltaY: 4, deltaMode: 1 });
       const surfaces = {
         EventTarget: [window],
         Node: [element],
@@ -230,7 +231,7 @@ try {
         FormData: [new FormData()],
         ValidityState: [input.validity],
         Performance: [window.performance],
-        Event: [event, keyboardEvent, mouseEvent],
+        Event: [event, keyboardEvent, mouseEvent, wheelEvent],
         MutationObserver: [observer],
         MutationRecord: [record],
         Window: [window],

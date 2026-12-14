@@ -2075,7 +2075,7 @@ const results = await page.evaluate(async () => {
       ? true
       : { ok: false, info: `dispatch result=${allowed}; Lua observed=${seen}` };
   });
-  test('eventos: KeyboardEvent y MouseEvent de Lua conservan sus campos en QuickJS y Lua', async () => {
+  test('eventos: KeyboardEvent, MouseEvent y WheelEvent de Lua conservan sus campos en QuickJS y Lua', async () => {
     E.scriptRuntime.evalScript(`
       globalThis.__luaConstructedEventFields = [];
       document.body.addEventListener('lua-keyboard-constructor', event => {
@@ -2092,6 +2092,13 @@ const results = await page.evaluate(async () => {
           event.pageX, event.pageY, event.button, event.buttons, event.detail,
           event.relatedTarget === document.getElementById('lua-mouse-related-target'),
           event.altKey, event.ctrlKey, event.shiftKey, event.metaKey,
+          event.target === document.body, event.currentTarget === document.body, event.eventPhase,
+        ]);
+        event.preventDefault();
+      }, { once: true });
+      document.body.addEventListener('lua-wheel-constructor', event => {
+        globalThis.__luaConstructedEventFields.push([
+          'wheel', event.type, event.bubbles, event.cancelable, event.deltaX, event.deltaY, event.deltaMode,
           event.target === document.body, event.currentTarget === document.body, event.eventPhase,
         ]);
         event.preventDefault();
@@ -2131,11 +2138,24 @@ const results = await page.evaluate(async () => {
       local mouseAllowed = body:dispatchEvent(mouse)
       body:setAttribute('data-lua-mouse-check', tostring(luaSawMouseFields) .. '|'
         .. tostring(mouse.defaultPrevented) .. '|' .. tostring(not mouseAllowed))
-    `, 'lua-mouse-and-keyboard-event-constructors.lua');
+
+      local luaSawWheelFields = false
+      body:addEventListener('lua-wheel-constructor', function(event)
+        luaSawWheelFields = event.deltaX == -1.5 and event.deltaY == 4.25 and event.deltaMode == 2
+          and event.defaultPrevented
+      end, { once = true })
+      local wheel = WheelEvent('lua-wheel-constructor', {
+        bubbles = true, cancelable = true, deltaX = -1.5, deltaY = 4.25, deltaMode = 2,
+      })
+      local wheelAllowed = body:dispatchEvent(wheel)
+      body:setAttribute('data-lua-wheel-check', tostring(luaSawWheelFields) .. '|'
+        .. tostring(wheel.defaultPrevented) .. '|' .. tostring(not wheelAllowed))
+    `, 'lua-input-event-constructors.lua');
     if (!runtimeReady) return { ok: false, info: 'Lua runtime did not initialize' };
     const quickJsObserved = E.scriptRuntime.evalScript('JSON.stringify(globalThis.__luaConstructedEventFields)');
     const luaKeyboardObserved = E.document.body.getAttribute('data-lua-keyboard-check');
     const luaMouseObserved = E.document.body.getAttribute('data-lua-mouse-check');
+    const luaWheelObserved = E.document.body.getAttribute('data-lua-wheel-check');
     const expected = JSON.stringify([
       [
         'keyboard', 'lua-keyboard-constructor', true, true, 'A', 'KeyA', true, true, true, true, true,
@@ -2145,12 +2165,16 @@ const results = await page.evaluate(async () => {
         'mouse', 'lua-mouse-constructor', true, true, 10, 20, 110, 220, 1, 3, 2,
         true, true, true, true, true, true, true, 2,
       ],
+      [
+        'wheel', 'lua-wheel-constructor', true, true, -1.5, 4.25, 2, true, true, 2,
+      ],
     ]);
     return quickJsObserved === expected
       && luaKeyboardObserved === 'true|true|true'
       && luaMouseObserved === 'true|true|true'
+      && luaWheelObserved === 'true|true|true'
       ? true
-      : { ok: false, info: `QuickJS=${quickJsObserved}; Lua keyboard=${luaKeyboardObserved}; Lua mouse=${luaMouseObserved}` };
+      : { ok: false, info: `QuickJS=${quickJsObserved}; Lua keyboard=${luaKeyboardObserved}; Lua mouse=${luaMouseObserved}; Lua wheel=${luaWheelObserved}` };
   });
   test('eventos: hover cambia estilos', () => {
     const link = E.document.querySelector('.nav-link');

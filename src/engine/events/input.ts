@@ -1,5 +1,5 @@
 // InputController — conecta los eventos reales del canvas anfitrión con el
-// motor: hover, click, teclado, foco, edición de texto, rueda para scroll y
+// motor: hover, click, teclado, foco, edición de texto, eventos wheel y scroll, y
 // acciones por defecto (labels, checkboxes, enlaces, submit).
 
 import { Element, ELEMENT_NODE, getAssociatedFormControls, MAX_DOM_TRAVERSAL_NODES } from '../dom/nodes';
@@ -177,12 +177,33 @@ export class InputController {
 
     this.on(canvas, 'wheel', (e: WheelEvent) => {
       const p = toDoc(e);
-      const deltaMode = e.deltaMode;
-      let dy = e.deltaY;
-      let dx = e.deltaX;
-      if (deltaMode === 1) { dy *= 33; dx *= 33; } // líneas → px aprox
-      else if (deltaMode === 2) { dy *= 100; dx *= 100; }
-      this.engine.scrollAt(p.clientX, p.clientY, dx, dy);
+      const ownerDocument = this.engine.document;
+      const scriptRuntime = this.engine.scriptRuntime;
+      const luaRuntime = this.engine.luaRuntime;
+      const target = this.hit(p)?.element ?? ownerDocument?.documentElement ?? null;
+      const event = new EngineEvent('wheel', {
+        clientX: p.clientX, clientY: p.clientY,
+        pageX: p.docX, pageY: p.docY,
+        deltaX: e.deltaX, deltaY: e.deltaY, deltaMode: e.deltaMode,
+        bubbles: true, cancelable: true,
+      });
+      let notPrevented = target ? dispatchEvent(target, event) : !event.defaultPrevented;
+      if (event.bubbles && !event.propagationStopped) {
+        const quickJsAllowed = scriptRuntime?.fireWindowEvent(event) ?? true;
+        const luaAllowed = !event.immediateStopped
+          ? luaRuntime?.dispatchWindowEvent(event) ?? true
+          : true;
+        notPrevented = notPrevented && quickJsAllowed && luaAllowed && !event.defaultPrevented;
+      }
+      // Listener callbacks may navigate synchronously; never apply an old page's
+      // default scroll to its replacement document.
+      if (notPrevented && this.engine.document === ownerDocument) {
+        let dx = e.deltaX;
+        let dy = e.deltaY;
+        if (e.deltaMode === 1) { dy *= 33; dx *= 33; } // líneas → px aprox
+        else if (e.deltaMode === 2) { dy *= 100; dx *= 100; }
+        this.engine.scrollAt(p.clientX, p.clientY, dx, dy);
+      }
       e.preventDefault();
     }, { passive: false });
 
