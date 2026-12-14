@@ -462,7 +462,7 @@ test('D14 Test262 promises, fromEntries and flatMap preserve strict variants and
 import {interactionCases} from './interaction-cases.mjs';
 import {commands,deliveryExpected,inputVerdict} from './interaction-policy.mjs';
 test('device input plans are bounded, genuine CDP commands and use no guest dispatch',()=>{
- assert.equal(interactionCases.length,13);
+ assert.equal(interactionCases.length,19);
  for(const c of interactionCases){
   assert.equal(c.kind,'device-input');
   assert.ok(c.actions.every(a=>a.type==='key'||a.x>=0&&a.x<320&&a.y>=0&&a.y<200));
@@ -500,4 +500,16 @@ test('trusted wheel delivery retains delta, order and explicit pixel mode',()=>{
  assert.equal(inputVerdict(r,r,[120,1],actions).status,'passed');
  const altered={...r,trace:[{...trace[0],deltaY:121},...trace.slice(1)]};
  assert.equal(inputVerdict(altered,r,[120,1],actions).blockKind,'infrastructure');
+});
+
+test('keyboard navigation modifiers cannot silently become character input',()=>{
+ const a=commands({type:'key',key:'a',modifiers:2})[0];
+ assert.equal(a.params.type,'rawKeyDown');assert.equal(a.params.modifiers,2);assert.equal(a.params.text,undefined);
+ const b=commands({type:'key',key:'Tab',modifiers:8})[0];
+ assert.equal(b.params.modifiers,8);assert.equal(b.params.key,'Tab');
+ assert.throws(()=>commands({type:'key',key:'a',modifiers:4}),/unreviewed/);
+ const actions=[{type:'key',key:'Tab',modifiers:8}],trace=deliveryExpected(actions).map(([type,key])=>({type,key,modifiers:8,trusted:true,targetOK:true,pointOK:true}));
+ const r={transportComplete:true,trace,value:['one']};
+ assert.equal(inputVerdict(r,r,['one'],actions).status,'passed');
+ assert.equal(inputVerdict({...r,trace:trace.map(e=>({...e,modifiers:0}))},r,['one'],actions).blockKind,'infrastructure');
 });

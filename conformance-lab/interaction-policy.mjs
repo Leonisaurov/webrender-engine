@@ -1,5 +1,5 @@
 // Trusted CDP transport evidence is distinct from guest event semantics.
-const keySpec={a:{key:'a',code:'KeyA',virtual:65,text:'a'},b:{key:'b',code:'KeyB',virtual:66,text:'b'},x:{key:'x',code:'KeyX',virtual:88,text:'x'},y:{key:'y',code:'KeyY',virtual:89,text:'y'},Backspace:{key:'Backspace',code:'Backspace',virtual:8},' ':{key:' ',code:'Space',virtual:32,text:' '}};
+const keySpec={a:{key:'a',code:'KeyA',virtual:65,text:'a'},b:{key:'b',code:'KeyB',virtual:66,text:'b'},x:{key:'x',code:'KeyX',virtual:88,text:'x'},y:{key:'y',code:'KeyY',virtual:89,text:'y'},Backspace:{key:'Backspace',code:'Backspace',virtual:8},' ':{key:' ',code:'Space',virtual:32,text:' '},Tab:{key:'Tab',code:'Tab',virtual:9},ArrowLeft:{key:'ArrowLeft',code:'ArrowLeft',virtual:37}};
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 export function commands(action,point){
  if(action.type==='wheel'){
@@ -13,8 +13,11 @@ export function commands(action,point){
   return [{method:'Input.dispatchMouseEvent',params:{type:'mouseMoved',x,y,button:'none',buttons:0}},{method:'Input.dispatchMouseEvent',params:{type:'mousePressed',x,y,button:'left',buttons:1,clickCount:1}},{method:'Input.dispatchMouseEvent',params:{type:'mouseReleased',x,y,button:'left',buttons:0,clickCount:1}}];
  }
  if(action.type!=='key'||!Object.hasOwn(keySpec,action.key))throw Error('unreviewed input action');
- const k=keySpec[action.key],common={key:k.key,code:k.code,windowsVirtualKeyCode:k.virtual,nativeVirtualKeyCode:k.virtual};
- return [{method:'Input.dispatchKeyEvent',params:{type:k.text?'keyDown':'rawKeyDown',...common,...(k.text?{text:k.text,unmodifiedText:k.text}:{})}},{method:'Input.dispatchKeyEvent',params:{type:'keyUp',...common}}];
+ const k=keySpec[action.key],modifiers=action.modifiers??0;
+ if(![0,2,8].includes(modifiers)||modifiers===2&&action.key!=='a'||modifiers===8&&action.key!=='Tab')throw Error('unreviewed keyboard modifier');
+ const common={key:k.key,code:k.code,windowsVirtualKeyCode:k.virtual,nativeVirtualKeyCode:k.virtual,...(modifiers?{modifiers}:{})};
+ const text=k.text&&!modifiers?k.text:null;
+ return [{method:'Input.dispatchKeyEvent',params:{type:text?'keyDown':'rawKeyDown',...common,...(text?{text,unmodifiedText:text}:{})}},{method:'Input.dispatchKeyEvent',params:{type:'keyUp',...common}}];
 }
 export function deliveryExpected(actions){return actions.flatMap(a=>a.type==='click'?[['mousedown',null],['mouseup',null]]:a.type==='wheel'?[['wheel',null]]:[['keydown',a.key],['keyup',a.key]]);}
 // CDP receives floating coordinates but trusted host MouseEvent may expose
@@ -29,7 +32,9 @@ export function inputVerdict(actual,reference,expected,actions,coordinatePolicy)
 
  const expectedWheel=actions.filter(a=>a.type==='wheel').map(a=>[0,a.dy,0]);
  const valid=r=>r?.transportComplete===true&&Array.isArray(r.trace)&&same(r.trace.map(e=>[e.type,e.key]),deliveryExpected(actions))&&r.trace.every(e=>e.trusted===true&&e.pointOK===true)&&same(r.trace.filter(e=>e.type==='wheel').map(e=>[e.deltaX,e.deltaY,e.deltaMode]),expectedWheel);
- const native=valid(reference)&&same(reference.value,expected),transport=valid(actual);
+ const expectedModifiers=actions.filter(a=>a.type==='key').flatMap(a=>Array.from({length:2},()=>a.modifiers??0));
+ const modsValid=r=>!actions.some(a=>a.modifiers)||same(r.trace.filter(e=>e.type==='keydown'||e.type==='keyup').map(e=>e.modifiers),expectedModifiers);
+ const native=valid(reference)&&modsValid(reference)&&same(reference.value,expected),transport=valid(actual)&&modsValid(actual);
  let mappedExpected=expected,coordinateEvidence=null,valuesMatch=same(actual?.value,expected);
  if(coordinatePolicy!==undefined){
   if(coordinatePolicy!=='single-click-bubble')throw Error('unreviewed coordinate policy');
@@ -57,7 +62,7 @@ export async function driveInput(page,t,side,evalGuest){
  if(mapping.dpr!==1||mapping.canvasWidth!==w||mapping.canvasHeight!==h||mapping.width<=0||mapping.height<=0)throw Error('unexpected device input mapping '+JSON.stringify(mapping));
  await page.evaluate(side=>{
   const log=[];globalThis.__labHostInputTrace=log;
-  for(const type of ['mousedown','mouseup','keydown','keyup','wheel'])document.addEventListener(type,e=>log.push({type:e.type,key:e.key??null,trusted:e.isTrusted,targetOK:side==='actual'?e.target===window.__ENGINE__.canvas:true,x:e.clientX??null,y:e.clientY??null,...(type==='wheel'?{deltaX:e.deltaX,deltaY:e.deltaY,deltaMode:e.deltaMode}:{})}),{capture:true,passive:true});
+  for(const type of ['mousedown','mouseup','keydown','keyup','wheel'])document.addEventListener(type,e=>log.push({type:e.type,key:e.key??null,trusted:e.isTrusted,modifiers:(e.altKey?1:0)|(e.ctrlKey?2:0)|(e.metaKey?4:0)|(e.shiftKey?8:0),targetOK:side==='actual'?e.target===window.__ENGINE__.canvas:true,x:e.clientX??null,y:e.clientY??null,...(type==='wheel'?{deltaX:e.deltaX,deltaY:e.deltaY,deltaMode:e.deltaMode}:{})}),{capture:true,passive:true});
  },side);
  let error=null;
  try{
