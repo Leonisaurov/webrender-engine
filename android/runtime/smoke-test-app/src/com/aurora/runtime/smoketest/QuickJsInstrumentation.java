@@ -266,8 +266,18 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     "load-storage-write-fixture.js", 20_000);
             String storageWritePage = runtime.evaluate("AuroraAndroid.setViewport(320,600)",
                     "paint-storage-write-fixture.js", 20_000);
-            if (!displayListContainsText(storageWritePage, "local=OK|session=OK")) {
-                throw new AssertionError("Android storage write failed: " + displayListText(storageWritePage));
+            String storageWriteText = displayListText(storageWritePage);
+            String storageWriteDiagnostics = runtime.evaluate("JSON.stringify(AuroraAndroid.getModuleDiagnostics())",
+                    "read-storage-write-diagnostics.js", 2_000);
+            String storageWriteErrors = runtime.evaluate("JSON.stringify(AuroraAndroid.getPageErrors())",
+                    "read-storage-write-errors.js", 2_000);
+            if (!storageWriteText.contains("local=OK|session=OK")) {
+                String failure = "Android storage write failed: " + storageWriteText
+                        + "; diagnostics=" + storageWriteDiagnostics + "; page errors=" + storageWriteErrors;
+                deferredFailures.add(failure);
+                result.putString("storageWrite", "AURORA_STORAGE_WRITE_FAIL " + failure);
+            } else {
+                result.putString("storageWrite", "AURORA_STORAGE_WRITE_OK localStorage and sessionStorage");
             }
             String storageReadHtml = "<!doctype html><html><body><p id=storage-result>pending</p><script>"
                     + "let localRead='',sessionRead='';"
@@ -283,11 +293,19 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     "load-storage-read-fixture.js", 20_000);
             String storageReadPage = runtime.evaluate("AuroraAndroid.setViewport(320,600)",
                     "paint-storage-read-fixture.js", 20_000);
-            if (!displayListContainsText(storageReadPage, "AURORA_LOCAL_STORAGE_PERSISTENCE_OK")) {
-                throw new AssertionError("Origin localStorage did not survive an Android page recreation: "
-                        + displayListText(storageReadPage));
+            String storageReadText = displayListText(storageReadPage);
+            if (!storageReadText.contains("AURORA_LOCAL_STORAGE_PERSISTENCE_OK")) {
+                String storageReadDiagnostics = runtime.evaluate("JSON.stringify(AuroraAndroid.getModuleDiagnostics())",
+                        "read-storage-persistence-diagnostics.js", 2_000);
+                String storageReadErrors = runtime.evaluate("JSON.stringify(AuroraAndroid.getPageErrors())",
+                        "read-storage-persistence-errors.js", 2_000);
+                String failure = "Origin localStorage persistence failed: " + storageReadText
+                        + "; diagnostics=" + storageReadDiagnostics + "; page errors=" + storageReadErrors;
+                deferredFailures.add(failure);
+                result.putString("storage", "AURORA_LOCAL_STORAGE_PERSISTENCE_FAIL " + failure);
+            } else {
+                result.putString("storage", "AURORA_LOCAL_STORAGE_PERSISTENCE_OK and sessionStorage retained across page recreation");
             }
-            result.putString("storage", "AURORA_LOCAL_STORAGE_PERSISTENCE_OK and sessionStorage retained across page recreation");
             phase("local-storage-complete");
 
             phase("file-reader-start");
