@@ -254,13 +254,15 @@ public final class QuickJsInstrumentation extends Instrumentation {
 
             phase("local-storage-start");
             String storageWriteHtml = "<!doctype html><html><body><p id=storage-write-result>pending</p><script>"
-                    + "let localWrite='',sessionWrite='';"
+                    + "let storageProbeStage='local-storage';try{let localWrite='',sessionWrite='';"
                     + "try{localStorage.setItem('aurora-api35-storage-probe','persisted');localWrite='OK'}"
                     + "catch(error){localWrite=error.name+':'+error.message}"
+                    + "storageProbeStage='session-storage';"
                     + "try{sessionStorage.setItem('aurora-api35-session-probe','same-tab');sessionWrite='OK'}"
                     + "catch(error){sessionWrite=error.name+':'+error.message}"
+                    + "storageProbeStage='dom-update';"
                     + "document.getElementById('storage-write-result').textContent='local='+localWrite+'|session='+sessionWrite;"
-                    + "</script></body></html>";
+                    + "}catch(error){console.error('AURORA_STORAGE_PROBE_EXCEPTION stage='+storageProbeStage+' name='+(error&&error.name||'Error'))}</script></body></html>";
             runtime.evaluateAwaitingPromise("AuroraAndroid.load(" + JSONObject.quote(storageWriteHtml)
                             + ",320,600,'http://127.0.0.1:4174/storage-write.html')",
                     "load-storage-write-fixture.js", 20_000);
@@ -280,14 +282,16 @@ public final class QuickJsInstrumentation extends Instrumentation {
                 result.putString("storageWrite", "AURORA_STORAGE_WRITE_OK localStorage and sessionStorage");
             }
             String storageReadHtml = "<!doctype html><html><body><p id=storage-result>pending</p><script>"
-                    + "let localRead='',sessionRead='';"
+                    + "let storageProbeStage='local-storage';try{let localRead='',sessionRead='';"
                     + "try{localRead=localStorage.getItem('aurora-api35-storage-probe')==='persisted'?'OK':'missing';localStorage.removeItem('aurora-api35-storage-probe')}"
                     + "catch(error){localRead=error.name+':'+error.message}"
+                    + "storageProbeStage='session-storage';"
                     + "try{sessionRead=sessionStorage.getItem('aurora-api35-session-probe')==='same-tab'?'OK':'missing';sessionStorage.removeItem('aurora-api35-session-probe')}"
                     + "catch(error){sessionRead=error.name+':'+error.message}"
+                    + "storageProbeStage='dom-update';"
                     + "document.getElementById('storage-result').textContent=localRead==='OK'&&sessionRead==='OK'?"
                     + "'AURORA_LOCAL_STORAGE_PERSISTENCE_OK':'AURORA_LOCAL_STORAGE_PERSISTENCE_FAIL local='+localRead+'|session='+sessionRead;"
-                    + "</script></body></html>";
+                    + "}catch(error){console.error('AURORA_STORAGE_PROBE_EXCEPTION stage='+storageProbeStage+' name='+(error&&error.name||'Error'))}</script></body></html>";
             runtime.evaluateAwaitingPromise("AuroraAndroid.load(" + JSONObject.quote(storageReadHtml)
                             + ",320,600,'http://127.0.0.1:4174/storage-read.html')",
                     "load-storage-read-fixture.js", 20_000);
@@ -310,8 +314,8 @@ public final class QuickJsInstrumentation extends Instrumentation {
 
             phase("file-reader-start");
             String fileReaderHtml = "<!doctype html><html><body><p id=reader-result>pending</p><script>"
-                    + "const reader=new FileReader(),encodedReader=new FileReader(),fallbackReader=new FileReader(),events=[],file=new File(['Aurora 🚀'],'aurora.txt',{type:'text/plain'});"
-                    + "let intersectionDone=false,intersectionOk=false,rootIntersectionDone=false,rootIntersectionOk=false,clipIntersectionDone=false,clipIntersectionOk=false,complete=()=>{};const intersectionTarget=document.createElement('div');"
+                    + "let apiProbeStage='constructors';try{const reader=new FileReader(),encodedReader=new FileReader(),fallbackReader=new FileReader(),events=[],file=new File(['Aurora 🚀'],'aurora.txt',{type:'text/plain'});"
+                    + "apiProbeStage='intersection-observer';let intersectionDone=false,intersectionOk=false,rootIntersectionDone=false,rootIntersectionOk=false,clipIntersectionDone=false,clipIntersectionOk=false,complete=()=>{};const intersectionTarget=document.createElement('div');"
                     + "intersectionTarget.style.cssText='position:absolute;left:0;top:0;width:10px;height:10px';document.body.appendChild(intersectionTarget);"
                     + "const intersectionObserver=new IntersectionObserver(entries=>{const entry=entries[0];intersectionDone=true;"
                     + "intersectionOk=entry instanceof IntersectionObserverEntry&&entry.target===intersectionTarget&&entry.isIntersecting"
@@ -328,10 +332,11 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     + "clipTarget.style.cssText='position:absolute;left:15px;top:0;width:10px;height:10px';clipContainer.appendChild(clipTarget);document.body.appendChild(clipContainer);"
                     + "const clipObserver=new IntersectionObserver(entries=>{const entry=entries[0];clipIntersectionDone=true;"
                     + "clipIntersectionOk=entry.isIntersecting&&entry.intersectionRatio===0.5&&entry.intersectionRect.width===5;clipObserver.disconnect();complete()},{rootMargin:'50px'});clipObserver.observe(clipTarget);"
+                    + "apiProbeStage='dom-parser';"
                     + "let domParserOk=false;try{const parsed=new DOMParser().parseFromString('<!doctype html><title>Detached</title><p id=parsed-node>DOMParser</p>','text/html');"
                     + "domParserOk=parsed instanceof Document&&parsed instanceof HTMLDocument&&parsed.contentType==='text/html'"
                     + "&&parsed.title==='Detached'&&parsed.getElementById('parsed-node').textContent==='DOMParser'}catch(error){}"
-                    + "const controller=new AbortController(),reason=new DOMException('cancelled','AbortError');let abortEvents=0,abortTarget=false;"
+                    + "apiProbeStage='abort-and-timeout';const controller=new AbortController(),reason=new DOMException('cancelled','AbortError');let abortEvents=0,abortTarget=false;"
                     + "controller.signal.addEventListener('abort',event=>{abortEvents++;abortTarget=event instanceof Event&&event.target===controller.signal});"
                     + "controller.abort(reason);controller.abort();const left=new AbortController(),right=new AbortController();"
                     + "const combined=AbortSignal.any([left.signal,right.signal]);let combinedEvents=0;"
@@ -425,95 +430,57 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     + "fetch('/pixel.png').then(response=>response.blob()).then(async blob=>{const imageUrl=URL.createObjectURL(blob),image=new Image();const propertyImageOk=await new Promise((resolve,reject)=>{image.onload=()=>{try{const imageCanvas=document.createElement('canvas');imageCanvas.getContext('2d').drawImage(image,0,0);resolve(image instanceof HTMLImageElement&&image.complete&&image.naturalWidth>0&&image.currentSrc===imageUrl)}catch(error){reject(error)}};image.onerror=()=>reject(new Error('Blob image property source failed'));image.src=imageUrl;URL.revokeObjectURL(imageUrl)});const markupUrl=URL.createObjectURL(blob),container=document.createElement('div');container.innerHTML='<img src=\"'+markupUrl+'\">';const markupImage=container.querySelector('img');const markupImageOk=await new Promise((resolve,reject)=>{markupImage.onload=()=>{try{const imageCanvas=document.createElement('canvas');imageCanvas.getContext('2d').drawImage(markupImage,0,0);resolve(markupImage.complete&&markupImage.naturalWidth>0&&markupImage.currentSrc===markupUrl)}catch(error){reject(error)}};markupImage.onerror=()=>reject(new Error('Blob image markup source failed'));URL.revokeObjectURL(markupUrl)});blobImageOk=propertyImageOk&&markupImageOk}).then(()=>complete(),()=>{blobImageOk=false;complete()});"
                     + "encodedReader.readAsText(new Blob([new Uint8Array([128])]),'iso-8859-1');"
                     + "fallbackReader.readAsText(new Blob([new Uint8Array([226,130,172])]),'no-such-encoding');"
-                    + "reader.readAsText(file);</script></body></html>";
+                    + "reader.readAsText(file);"
+                    + "}catch(error){console.error('AURORA_FILE_PROBE_EXCEPTION stage='+apiProbeStage+' name='+(error&&error.name||'Error'))}</script></body></html>";
             String fileReaderInitialPage = runtime.evaluateAwaitingPromise("AuroraAndroid.load(" + JSONObject.quote(fileReaderHtml)
                             + ",320,600,'http://127.0.0.1:4174/file-reader.html')",
                     "load-file-reader-fixture.js", 20_000);
-            if (!driveScheduledCallbacksUntilText(runtime, scheduledFrames, scheduledTimers, "AURORA_IMAGE_BITMAP_OK",
-                    fileReaderInitialPage)) {
-                throw new AssertionError("FileReader or createImageBitmap did not finish through the Android page scheduler"
-                        + " (pending timers=" + scheduledTimers.size() + ", frames=" + scheduledFrames.size() + "): "
-                        + lastScheduledPageText);
+            boolean fileProbeScheduled = driveScheduledCallbacksUntilText(runtime, scheduledFrames, scheduledTimers,
+                    "AURORA_IMAGE_BITMAP_OK", fileReaderInitialPage);
+            String[] fileApiMarkers = {
+                "AURORA_FILE_READER_OK", "AURORA_TEXT_DECODER_OK", "AURORA_ABORT_SIGNAL_OK",
+                "AURORA_URLSEARCHPARAMS_OK", "AURORA_DOM_PARSER_OK", "AURORA_READABLE_STREAM_OK",
+                "AURORA_OFFSCREEN_CANVAS_OK", "AURORA_OFFSCREEN_CANVAS_BLOB_OK",
+                "AURORA_HTML_CANVAS_EXPORT_OK", "AURORA_IMAGE_DECODE_OK", "AURORA_IMAGE_BITMAP_OK",
+                "AURORA_INTERSECTION_OBSERVER_OK", "AURORA_INTERSECTION_CLIP_OK",
+                "AURORA_BLOB_URL_OK", "AURORA_IDLE_CALLBACK_OK", "AURORA_SEND_BEACON_OK",
+            };
+            List<String> missingFileApiMarkers = new ArrayList<>();
+            for (String marker : fileApiMarkers) {
+                if (!lastScheduledPageText.contains(marker)) missingFileApiMarkers.add(marker);
             }
-            if (!lastScheduledPageText.contains("AURORA_FILE_READER_OK")) {
-                throw new AssertionError("FileReader text and ProgressEvent checks failed in Android QuickJS: "
-                        + lastScheduledPageText);
+            if (!fileProbeScheduled) {
+                missingFileApiMarkers.add("scheduler completion (timers=" + scheduledTimers.size()
+                        + ", frames=" + scheduledFrames.size() + ")");
             }
-            if (!lastScheduledPageText.contains("AURORA_TEXT_DECODER_OK")) {
-                throw new AssertionError("TextDecoder encoding label checks failed in Android QuickJS: "
-                        + lastScheduledPageText);
+            if (!missingFileApiMarkers.isEmpty()) {
+                String fileProbeErrors = runtime.evaluate("JSON.stringify(AuroraAndroid.getPageErrors())",
+                        "read-file-api-probe-errors.js", 2_000);
+                String fileProbeDiagnostics = runtime.evaluate("JSON.stringify(AuroraAndroid.getModuleDiagnostics())",
+                        "read-file-api-probe-diagnostics.js", 2_000);
+                String failure = "Android page API probe missing " + String.join(", ", missingFileApiMarkers)
+                        + "; output=" + lastScheduledPageText + "; diagnostics=" + fileProbeDiagnostics
+                        + "; page errors=" + fileProbeErrors;
+                deferredFailures.add(failure);
+                result.putString("fileApiProbes", "AURORA_FILE_API_PROBE_FAIL " + failure);
+            } else {
+                result.putString("fileApiProbes", "AURORA_FILE_API_PROBES_OK FileReader, streams, image, canvas, observer and URL APIs");
             }
-            if (!lastScheduledPageText.contains("AURORA_ABORT_SIGNAL_OK")) {
-                throw new AssertionError("AbortSignal event, reason or timeout checks failed in Android QuickJS: "
-                        + lastScheduledPageText);
-            }
-            if (!lastScheduledPageText.contains("AURORA_URLSEARCHPARAMS_OK")) {
-                throw new AssertionError("URLSearchParams size and forgiving decoding checks failed in Android QuickJS: "
-                        + lastScheduledPageText);
-            }
-            if (!lastScheduledPageText.contains("AURORA_DOM_PARSER_OK")) {
-                throw new AssertionError("DOMParser did not construct a detached HTMLDocument through Android QuickJS: "
-                        + lastScheduledPageText);
-            }
-            if (!lastScheduledPageText.contains("AURORA_READABLE_STREAM_OK")) {
-                throw new AssertionError("Request/Blob/Response body checks failed in Android QuickJS: "
-                        + lastScheduledPageText);
-            }
-            if (!lastScheduledPageText.contains("AURORA_OFFSCREEN_CANVAS_OK")) {
-                throw new AssertionError("OffscreenCanvas bridge checks failed in Android QuickJS: "
-                        + lastScheduledPageText);
-            }
-            if (!lastScheduledPageText.contains("AURORA_OFFSCREEN_CANVAS_BLOB_OK")) {
-                throw new AssertionError("OffscreenCanvas.convertToBlob PNG output failed in Android QuickJS: "
-                        + lastScheduledPageText);
-            }
-            if (!lastScheduledPageText.contains("AURORA_HTML_CANVAS_EXPORT_OK")) {
-                throw new AssertionError("HTMLCanvasElement.toBlob/toDataURL PNG output failed in Android QuickJS: "
-                        + lastScheduledPageText);
-            }
-            if (!lastScheduledPageText.contains("AURORA_IMAGE_DECODE_OK")) {
-                throw new AssertionError("HTMLImageElement.decode checks failed in Android QuickJS: "
-                        + lastScheduledPageText);
-            }
-            if (!lastScheduledPageText.contains("AURORA_IMAGE_BITMAP_OK")) {
-                throw new AssertionError("createImageBitmap checks failed in Android QuickJS: "
-                        + lastScheduledPageText);
-            }
-            if (!lastScheduledPageText.contains("AURORA_INTERSECTION_OBSERVER_OK")) {
-                throw new AssertionError("IntersectionObserver viewport geometry checks failed in Android QuickJS: "
-                        + lastScheduledPageText);
-            }
-            if (!lastScheduledPageText.contains("AURORA_INTERSECTION_CLIP_OK")) {
-                throw new AssertionError("IntersectionObserver overflow ancestor clipping failed in Android QuickJS: "
-                        + lastScheduledPageText);
-            }
-            if (!lastScheduledPageText.contains("AURORA_BLOB_URL_OK")) {
-                throw new AssertionError("Blob object URL checks failed in Android QuickJS: "
-                        + lastScheduledPageText);
-            }
-            if (!lastScheduledPageText.contains("AURORA_IDLE_CALLBACK_OK")) {
-                throw new AssertionError("requestIdleCallback checks failed in Android QuickJS: "
-                        + lastScheduledPageText);
-            }
-            if (!lastScheduledPageText.contains("AURORA_SEND_BEACON_OK")) {
-                throw new AssertionError("navigator.sendBeacon checks failed in Android QuickJS: "
-                        + lastScheduledPageText);
-            }
-            result.putString("fileReader", "AURORA_FILE_READER_OK UTF-8 text and unknown-label fallback");
-            result.putString("textDecoder", "AURORA_TEXT_DECODER_OK windows-1252 and UTF-16 encoding labels");
-            result.putString("abortSignal", "AURORA_ABORT_SIGNAL_OK EventTarget, any(), timeout() and reasons");
-            result.putString("urlSearchParams", "AURORA_URLSEARCHPARAMS_OK size and forgiving percent/UTF-8 decoding");
-            result.putString("domParser", "AURORA_DOM_PARSER_OK detached HTMLDocument and node queries");
-            result.putString("readableStream", "AURORA_READABLE_STREAM_OK Request/Blob/Response body streams and bytes()");
-            result.putString("offscreenCanvas", "AURORA_OFFSCREEN_CANVAS_OK detached 2D context and drawImage transfer");
-            result.putString("htmlCanvasExport", "AURORA_HTML_CANVAS_EXPORT_OK bounded toBlob and toDataURL PNG output");
-            result.putString("imageDecode", "AURORA_IMAGE_DECODE_OK asynchronous image completion and natural dimensions");
-            result.putString("imageBitmap", "AURORA_IMAGE_BITMAP_OK image snapshots, drawImage and close");
-            result.putString("intersectionObserver", "AURORA_INTERSECTION_OBSERVER_OK viewport ratio and branded entry");
-            result.putString("intersectionObserverClip", "AURORA_INTERSECTION_CLIP_OK overflow ancestor scrollport clipping");
-            result.putString("blobUrl", "AURORA_BLOB_URL_OK bounded object URLs, Fetch, HEAD and revoke");
-            result.putString("idleCallback", "AURORA_IDLE_CALLBACK_OK frame deadline and timeRemaining");
-            result.putString("sendBeacon", "AURORA_SEND_BEACON_OK bounded POST queuing");
+            result.putString("fileReader", markerStatus(lastScheduledPageText, "AURORA_FILE_READER_OK", "UTF-8 text and unknown-label fallback"));
+            result.putString("textDecoder", markerStatus(lastScheduledPageText, "AURORA_TEXT_DECODER_OK", "windows-1252 and UTF-16 encoding labels"));
+            result.putString("abortSignal", markerStatus(lastScheduledPageText, "AURORA_ABORT_SIGNAL_OK", "EventTarget, any(), timeout() and reasons"));
+            result.putString("urlSearchParams", markerStatus(lastScheduledPageText, "AURORA_URLSEARCHPARAMS_OK", "size and forgiving percent/UTF-8 decoding"));
+            result.putString("domParser", markerStatus(lastScheduledPageText, "AURORA_DOM_PARSER_OK", "detached HTMLDocument and node queries"));
+            result.putString("readableStream", markerStatus(lastScheduledPageText, "AURORA_READABLE_STREAM_OK", "Request/Blob/Response body streams and bytes()"));
+            result.putString("offscreenCanvas", markerStatus(lastScheduledPageText, "AURORA_OFFSCREEN_CANVAS_OK", "detached 2D context and drawImage transfer"));
+            result.putString("htmlCanvasExport", markerStatus(lastScheduledPageText, "AURORA_HTML_CANVAS_EXPORT_OK", "bounded toBlob and toDataURL PNG output"));
+            result.putString("imageDecode", markerStatus(lastScheduledPageText, "AURORA_IMAGE_DECODE_OK", "asynchronous image completion and natural dimensions"));
+            result.putString("imageBitmap", markerStatus(lastScheduledPageText, "AURORA_IMAGE_BITMAP_OK", "image snapshots, drawImage and close"));
+            result.putString("intersectionObserver", markerStatus(lastScheduledPageText, "AURORA_INTERSECTION_OBSERVER_OK", "viewport ratio and branded entry"));
+            result.putString("intersectionObserverClip", markerStatus(lastScheduledPageText, "AURORA_INTERSECTION_CLIP_OK", "overflow ancestor scrollport clipping"));
+            result.putString("blobUrl", markerStatus(lastScheduledPageText, "AURORA_BLOB_URL_OK", "bounded object URLs, Fetch, HEAD and revoke"));
+            result.putString("idleCallback", markerStatus(lastScheduledPageText, "AURORA_IDLE_CALLBACK_OK", "frame deadline and timeRemaining"));
+            result.putString("sendBeacon", markerStatus(lastScheduledPageText, "AURORA_SEND_BEACON_OK", "bounded POST queuing"));
             phase("file-reader-complete");
 
             boolean textEncodingPassed = false;
@@ -1151,6 +1118,10 @@ public final class QuickJsInstrumentation extends Instrumentation {
         if (!expected.equals(actual)) {
             throw new AssertionError("expected <" + expected + "> but was <" + actual + ">");
         }
+    }
+
+    private static String markerStatus(String pageText, String marker, String description) {
+        return marker.replace("_OK", pageText.contains(marker) ? "_OK" : "_FAIL") + " " + description;
     }
 
     private static boolean driveScheduledCallbacksUntilText(NativeQuickJsRuntime runtime,
