@@ -141,6 +141,7 @@ jobs:
           curl --fail --silent http://127.0.0.1:3000/ >/dev/null
           npm test 2>&1 | tee -a "$RUNNER_TEMP/aurora-runtime-smoke/engine-runtime-test.log"
           npm run test:features 2>&1 | tee -a "$RUNNER_TEMP/aurora-runtime-smoke/engine-runtime-test.log"
+          npm run test:media-features 2>&1 | tee -a "$RUNNER_TEMP/aurora-runtime-smoke/engine-runtime-test.log"
           npm run test:interactions 2>&1 | tee -a "$RUNNER_TEMP/aurora-runtime-smoke/engine-runtime-test.log"
           npm run test:form-submission 2>&1 | tee -a "$RUNNER_TEMP/aurora-runtime-smoke/engine-runtime-test.log"
           npm run test:svg-clip-path 2>&1 | tee -a "$RUNNER_TEMP/aurora-runtime-smoke/engine-runtime-test.log"

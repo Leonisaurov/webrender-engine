@@ -1877,7 +1877,7 @@ export class StyleEngine {
         `${rule.name}:${rule.syntax}:${rule.inherits}:${rule.initialValue ?? ''}`).join(',');
       const namespaceRules = s.rules
         .filter((rule): rule is StyleRule => 'selectorText' in rule)
-        .map(rule => `${rule.selectorText}:${rule.startingStyle ? 'starting' : ''}:${rule.namespaces.defaultNamespace ?? ''}:${Object.entries(rule.namespaces.prefixes).join(',')}`)
+        .map(rule => `${rule.selectorText}:${rule.startingStyle ? 'starting' : ''}:${rule.namespaces.defaultNamespace ?? ''}:${Object.entries(rule.namespaces.prefixes).join(',')}:${rule.declarations.map(declaration => `${declaration.prop}:${declaration.value}:${declaration.important ? 1 : 0}`).join(',')}`)
         .join(';');
       return `${this.sheetId(s)}#${s.disabled ? 1 : 0}#${s.mediaText ?? ''}#${s.url ?? ''}#${s.rules.length}#${(s.rules[0] as StyleRule)?.selectorText ?? ''}#${s.layerOrder.join(',')}#${namespaceRules}#${registrations}`;
     };
