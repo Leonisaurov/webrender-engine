@@ -140,6 +140,7 @@ export const AURORA_WEB_IDL: readonly WebIDLInterface[] = [
       attr('tagName', 'DOMString', 'Element.tagName'),
       attr('namespaceURI', 'DOMString?', 'Element.namespaceURI'),
       attr('id', 'DOMString', 'Element.id', 'Element.id'),
+      attr('type', 'DOMString', 'Element.type', 'Element.type'),
       attr('name', 'DOMString', 'Element.name', 'Element.name'),
       attr('placeholder', 'DOMString', 'Element.placeholder', 'Element.placeholder'),
       attr('className', 'DOMString', 'Element.className', 'Element.className'),

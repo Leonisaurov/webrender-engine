@@ -191,6 +191,11 @@ const source = `
   assert(namedControl.name == "lua-name" and namedControl:hasAttribute("name")
     and namedData:get("lua-name") == "Ada",
     "Element.name reflects the name attribute and supplies the FormData key")
+  local typedControl = document:createElement("input")
+  assert(typedControl.type == "text", "input type defaults to text")
+  typedControl.type = "email"
+  assert(typedControl.type == "email" and typedControl:getAttribute("type") == "email",
+    "Element.type reflects the type attribute")
   local placeholderInput = document:createElement("input")
   local placeholderTextarea = document:createElement("textarea")
   assert(placeholderInput.placeholder == "" and placeholderTextarea.placeholder == "",

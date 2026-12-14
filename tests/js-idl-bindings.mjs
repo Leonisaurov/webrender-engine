@@ -345,6 +345,12 @@ try {
       assertGuest(namedControl.name === 'js-name' && namedControl.hasAttribute('name') &&
         namedData.get('js-name') === 'Ada',
       'Element.name reflects the name attribute and supplies the FormData key');
+      const typedControl = document.createElement('input');
+      const inputTypeDefaultsToText = typedControl.type === 'text';
+      typedControl.type = 'email';
+      assertGuest(inputTypeDefaultsToText && typedControl.type === 'email' &&
+        typedControl.getAttribute('type') === 'email',
+      'Element.type reflects the type attribute and its input default');
       const placeholderInput = document.createElement('input');
       const placeholderTextarea = document.createElement('textarea');
       const emptyPlaceholders = placeholderInput.placeholder === '' && placeholderTextarea.placeholder === '';
