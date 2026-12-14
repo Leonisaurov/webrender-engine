@@ -14,9 +14,9 @@ test('regressions, improvements, blocks, changed fixtures and performance',()=>{
 });
 test('unique ids and pinned upstream variants',()=>{
  assert.equal(new Set(cases.map(c=>c.id)).size,cases.length);
- assert.equal(cases.filter(c=>c.suite==='test262').length,57);
+ assert.equal(cases.filter(c=>c.suite==='test262').length,63);
  assert.equal(cases.filter(c=>c.suite==='wpt').length,29);
- assert.equal(manifest.files.length,104);
+ assert.equal(manifest.files.length,108);
  assert.equal(cases.filter(c=>c.negative?.phase==='parse').length,6);
  assert.equal(cases.filter(c=>c.negative?.phase==='runtime').length,4);
  assert.equal(cases.filter(c=>c.kind==='test262'&&c.async).length,12);
@@ -155,8 +155,8 @@ test('D7 shards partition selected cases, retain control, and do not modify fixt
  const all=selectCases(cases,['--category=test262']);
  const shards=[0,1,2].map(i=>selectCases(cases,['--category=test262','--shard='+i+'/3']));
  const ids=shards.flatMap(s=>s.ids.slice(1));
- assert.equal(ids.length,57);
- assert.equal(new Set(ids).size,57);
+ assert.equal(ids.length,63);
+ assert.equal(new Set(ids).size,63);
  assert.deepEqual(ids.sort(),all.ids.slice(1).sort());
  assert.ok(shards.every(s=>s.ids[0]==='control-wrong-oracle'));
  assert.equal(selectCases(cases,['--category=test262','--limit=2']).ids.length,3);
@@ -226,4 +226,23 @@ test('reviewed WPT HTML and window adapters preserve originals and reject new de
  assert.throws(()=>reviewedWindowCase(['wpt-fixture','a/t.html',1,'dom/test'],{text:'<script src="external.js"></script>',entry}),/Unreviewed WPT script/);
  const html='<script src=/resources/testharness.js></script><script src="/resources/testharnessreport.js"></script>';
  assert.equal(reviewedWindowCase(['wpt-fixture','a/t.html',1,'dom/test'],{text:html,entry}).html,html);
+});
+
+import {classicMetadata,reviewedRegistryCases,validPath} from './reviewed-registry.mjs';
+test('reviewed registry classic metadata and harness dependency checks',()=>{
+ const text='/*---\nflags: [onlyStrict]\nincludes:\n  - helper.js\nfeatures: [Symbol]\n---*/\nassert(true);';
+ const meta=classicMetadata(text);
+ assert.deepEqual(meta,{flags:['onlyStrict'],includes:['helper.js'],features:['Symbol']});
+ assert.throws(()=>classicMetadata(text.replace('onlyStrict','module')),/unsupported Test262 flags/);
+ assert.throws(()=>classicMetadata(text.replace('flags: [onlyStrict]','negative:\n  phase: parse\n  type: SyntaxError')),/unsupported Test262 metadata negative/);
+ assert.throws(()=>classicMetadata(text+'\n$262.createRealm()'),/host hooks/);
+ assert.equal(validPath('a/../b'),false);
+ const rev='rev',blob='a'.repeat(40);
+ const row={suite:'test262',path:'test/example.js',blob,module:'js/QuickJS',approved:true,...meta,dependencies:[{path:'harness/helper.js',blob}]};
+ const source=(suite,path)=>({text:path===row.path?text:'// harness',entry:{blob,revision:rev,path}});
+ const c=reviewedRegistryCases({schema:1,cases:[row]},source,{test262:rev});
+ assert.equal(c.length,1);assert.equal(c[0].strict,true);assert.equal(c[0].harness.length,3);
+ assert.throws(()=>reviewedRegistryCases({schema:1,cases:[{...row,approved:false}]},source,{test262:rev}),/invalid registry approval/);
+ assert.throws(()=>reviewedRegistryCases({schema:1,cases:[{...row,dependencies:[]}]},source,{test262:rev}),/dependencies mismatch/);
+ assert.throws(()=>reviewedRegistryCases({schema:1,cases:[{...row,blob:'b'.repeat(40)}]},source,{test262:rev}),/differs from review/);
 });

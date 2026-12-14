@@ -373,3 +373,7 @@ for(const row of [
     "js/timers"
   ]
 ])upstreamCases.push(reviewedWindowCase(row,source('wpt',row[1])));
+
+import {reviewedRegistryCases} from './reviewed-registry.mjs';
+const reviewedRegistry=JSON.parse(readFileSync(new URL('./upstream/reviewed-extra.json',import.meta.url),'utf8'));
+upstreamCases.push(...reviewedRegistryCases(reviewedRegistry,source,manifest.revisions));

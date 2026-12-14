@@ -1,0 +1,59 @@
+{
+  "schema": 1,
+  "cases": [
+    {
+      "suite": "test262",
+      "path": "test/built-ins/Map/prototype/get/get.js",
+      "blob": "2244beb7931a3f535c8b78fccff772b8c65268c6",
+      "approved": true,
+      "module": "js/QuickJS",
+      "flags": [],
+      "features": [],
+      "includes": [
+        "propertyHelper.js"
+      ],
+      "dependencies": [
+        {
+          "path": "harness/propertyHelper.js",
+          "blob": "d4fe1204e95fc96e759aa3cc6876d6fabef846d0"
+        }
+      ]
+    },
+    {
+      "suite": "test262",
+      "path": "test/built-ins/Map/prototype/get/length.js",
+      "blob": "2f51096ed438786d5ddd4c3dfa88d077a861c518",
+      "approved": true,
+      "module": "js/QuickJS",
+      "flags": [],
+      "features": [],
+      "includes": [
+        "propertyHelper.js"
+      ],
+      "dependencies": [
+        {
+          "path": "harness/propertyHelper.js",
+          "blob": "d4fe1204e95fc96e759aa3cc6876d6fabef846d0"
+        }
+      ]
+    },
+    {
+      "suite": "test262",
+      "path": "test/built-ins/Map/prototype/get/name.js",
+      "blob": "9afe88b1086169bb3b0e0aa4402bd5b5faf39688",
+      "approved": true,
+      "module": "js/QuickJS",
+      "flags": [],
+      "features": [],
+      "includes": [
+        "propertyHelper.js"
+      ],
+      "dependencies": [
+        {
+          "path": "harness/propertyHelper.js",
+          "blob": "d4fe1204e95fc96e759aa3cc6876d6fabef846d0"
+        }
+      ]
+    }
+  ]
+}
