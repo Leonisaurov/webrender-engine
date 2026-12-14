@@ -288,6 +288,32 @@ try {
       assertGuest(document.ownerDocument === null, 'Document.ownerDocument is null');
       assertGuest(element.ownerDocument === document && textNode.ownerDocument === document,
         'detached Element and Text ownerDocument point to the creating Document');
+      const nodeValueComment = document.createComment('comment before');
+      assertGuest(textNode.nodeValue === 'text' && nodeValueComment.nodeValue === 'comment before' &&
+        element.nodeValue === null && document.nodeValue === null && surfaceFragment.nodeValue === null,
+        'Node.nodeValue reads CharacterData and returns null for other Node types');
+      textNode.nodeValue = 42;
+      nodeValueComment.nodeValue = null;
+      const nodeValueTextAfterNumber = textNode.nodeValue;
+      const nodeValueCommentAfterNull = nodeValueComment.nodeValue;
+      assertGuest(nodeValueTextAfterNumber === '42' && nodeValueCommentAfterNull === '',
+        'Node.nodeValue converts values to CharacterData data (' + String(nodeValueTextAfterNumber) + ', ' +
+        String(nodeValueCommentAfterNull) + ')');
+      nodeValueComment.nodeValue = undefined;
+      assertGuest(nodeValueComment.nodeValue === '', 'undefined Node.nodeValue converts to empty CharacterData data');
+      const nodeValueElement = document.createElement('div');
+      const retainedNodeValueChild = document.createTextNode('retained');
+      nodeValueElement.appendChild(retainedNodeValueChild);
+      const nodeValueFragment = document.createDocumentFragment();
+      const retainedFragmentNode = document.createTextNode('fragment child');
+      nodeValueFragment.appendChild(retainedFragmentNode);
+      nodeValueElement.nodeValue = 'ignored';
+      nodeValueFragment.nodeValue = 'ignored';
+      document.nodeValue = 'ignored';
+      assertGuest(nodeValueElement.nodeValue === null && nodeValueElement.firstChild === retainedNodeValueChild &&
+        nodeValueFragment.nodeValue === null && nodeValueFragment.firstChild === retainedFragmentNode &&
+        document.nodeValue === null,
+        'Node.nodeValue writes do not change Element, Document, or DocumentFragment');
       assertGuest(element.localName === 'div', 'Element.localName is available on HTML elements');
       assertGuest(leftSibling.previousElementSibling === null && leftSibling.nextElementSibling === middleSibling &&
         textGap.previousElementSibling === leftSibling && textGap.nextElementSibling === middleSibling &&

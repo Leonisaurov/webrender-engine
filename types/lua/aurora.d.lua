@@ -57,6 +57,7 @@ function EventTarget:removeEventListener(type, callback, options) end
 function EventTarget:dispatchEvent(event) end
 
 ---@class Node: EventTarget
+---@field nodeValue string|nil
 ---@field nodeType integer (read-only)
 ---@field nodeName string (read-only)
 ---@field isConnected boolean (read-only)

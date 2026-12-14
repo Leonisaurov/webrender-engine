@@ -484,6 +484,31 @@ const source = `
 
   local first = document:createTextNode("before")
   local marker = document:createComment("marker")
+  local nodeValueText = document:createTextNode("text before")
+  local nodeValueComment = document:createComment("comment before")
+  assert(nodeValueText.nodeValue == "text before" and nodeValueComment.nodeValue == "comment before",
+    "Node.nodeValue reads Text and Comment data")
+  nodeValueText.nodeValue = 42
+  nodeValueComment.nodeValue = "comment after"
+  assert(nodeValueText.nodeValue == "42" and nodeValueComment.nodeValue == "comment after",
+    "Node.nodeValue converts assigned values and updates CharacterData")
+  nodeValueText.nodeValue = nil
+  nodeValueComment.nodeValue = nil
+  assert(nodeValueText.nodeValue == "" and nodeValueComment.nodeValue == "",
+    "a nil Node.nodeValue assignment clears Text and Comment data")
+  local nodeValueElement = document:createElement("div")
+  local retainedNodeValueChild = document:createTextNode("retained")
+  nodeValueElement:appendChild(retainedNodeValueChild)
+  local nodeValueFragment = document:createDocumentFragment()
+  local retainedFragmentNode = document:createTextNode("fragment child")
+  nodeValueFragment:appendChild(retainedFragmentNode)
+  nodeValueElement.nodeValue = "ignored"
+  nodeValueFragment.nodeValue = "ignored"
+  document.nodeValue = "ignored"
+  assert(nodeValueElement.nodeValue == nil and nodeValueElement.firstChild == retainedNodeValueChild
+    and nodeValueFragment.nodeValue == nil and nodeValueFragment.firstChild == retainedFragmentNode
+    and document.nodeValue == nil,
+    "Node.nodeValue is null and writing it does not affect Element, Document, or DocumentFragment")
   section:appendChild(first)
   section:appendChild(marker)
   assert(not section.isConnected, "a detached subtree is not connected to its document")
@@ -703,6 +728,11 @@ const source = `
     assert(not propertyOk and string.find(propertyError, "conversion limit", 1, true),
       "a DOMString property setter applies the same conversion limit")
     assert(quotaTarget.textContent == "before", "an oversized property value leaves the DOM unchanged")
+    local nodeValueText = document:createTextNode("stable")
+    local nodeValueOk, nodeValueError = pcall(function() nodeValueText.nodeValue = oversized end)
+    assert(not nodeValueOk and string.find(nodeValueError, "conversion limit", 1, true)
+      and nodeValueText.nodeValue == "stable",
+      "an oversized nullable Node.nodeValue fails before changing CharacterData")
     local styleOk, styleError = pcall(function() quotaTarget.style.color = oversized end)
     assert(not styleOk and string.find(styleError, "conversion limit", 1, true),
       "a direct CSSStyleDeclaration string property is bounded")

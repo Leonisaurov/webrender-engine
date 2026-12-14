@@ -167,6 +167,7 @@ export class ScriptRuntime {
   private inlineEventHandlerHandles = new Map<any, Map<string, InlineEventHandlerRecord>>();
   private inlineEventHandlerBytes = 0;
   private listenerEquals: QuickJSHandle | null = null;
+  private nullableDomStringCheck: QuickJSHandle | null = null;
   private legacyEventFactory: QuickJSHandle | null = null;
   private mediaQueryEventFactory: QuickJSHandle | null = null;
   private mutationRecordFactory: QuickJSHandle | null = null;
@@ -348,6 +349,8 @@ export class ScriptRuntime {
     this.activeListenerCount = 0;
     this.listenerEquals?.dispose();
     this.listenerEquals = null;
+    this.nullableDomStringCheck?.dispose();
+    this.nullableDomStringCheck = null;
     this.legacyEventFactory?.dispose();
     this.legacyEventFactory = null;
     this.mediaQueryEventFactory?.dispose();
@@ -721,6 +724,18 @@ export class ScriptRuntime {
 
   dumpBool(handle: QuickJSHandle): boolean {
     return this.ctx!.dump(handle) === true;
+  }
+
+  private isNullishQuickJSValue(handle: QuickJSHandle): boolean {
+    const ctx = this.ctx!;
+    if (!this.nullableDomStringCheck) {
+      this.nullableDomStringCheck = ctx.unwrapResult(
+        ctx.evalCode('(function(value) { return value === null || value === undefined; })', '<nullable-dom-string>'),
+      );
+    }
+    const result = ctx.unwrapResult(ctx.callFunction(this.nullableDomStringCheck, ctx.undefined, [handle]));
+    try { return ctx.dump(result) === true; }
+    finally { result.dispose(); }
   }
 
   /** JavaScript ToBoolean for values received by host-backed DOM setters. */
@@ -1336,6 +1351,16 @@ export class ScriptRuntime {
     refProp('childNodes', () => node.childNodes);
     refProp('isConnected', () => (typeof node.isConnected === 'boolean' ? node.isConnected : undefined));
     refProp('ownerDocument', () => isDocument ? null : node.ownerDocument);
+    ctx.defineProp(obj, 'nodeValue', {
+      get: () => {
+        const value = node.nodeValue;
+        return value === null ? ctx.null : ctx.newString(value);
+      },
+      set: (value) => {
+        node.nodeValue = this.isNullishQuickJSValue(value) ? null : domString(value, 'Node.nodeValue');
+        return undefined;
+      }, enumerable: true, configurable: true,
+    });
     if (isElement || isDocumentFragment) {
       refProp('firstElementChild', () => this.boundedElementChild(node));
       refProp('lastElementChild', () => this.boundedElementChild(node, true));

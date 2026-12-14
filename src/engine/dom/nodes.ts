@@ -110,6 +110,17 @@ export class DomNode {
       default: return '';
     }
   }
+  get nodeValue(): string | null {
+    if (this.nodeType === TEXT_NODE || this.nodeType === COMMENT_NODE) {
+      return (this as unknown as Text | Comment).data;
+    }
+    return null;
+  }
+  set nodeValue(value: string | null) {
+    if (this.nodeType === TEXT_NODE || this.nodeType === COMMENT_NODE) {
+      (this as unknown as Text | Comment).data = value ?? '';
+    }
+  }
   get firstChild(): DomNode | null { return this.childNodes[0] ?? null; }
   get lastChild(): DomNode | null { return this.childNodes[this.childNodes.length - 1] ?? null; }
   get parentElement(): Element | null {

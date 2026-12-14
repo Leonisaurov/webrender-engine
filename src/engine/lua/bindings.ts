@@ -399,6 +399,10 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
     throw new Error('dispatchEvent receiver is not an EventTarget');
   },
 
+  'Node.nodeValue': (target, args) => {
+    if (args.length) target.nodeValue = args[0] as string | null;
+    else return target.nodeValue;
+  },
   'Node.nodeType': (target) => target.nodeType,
   'Node.nodeName': (target) => target.nodeName ?? formatNodeName(target),
   'Node.isConnected': (target) => target.isConnected,
