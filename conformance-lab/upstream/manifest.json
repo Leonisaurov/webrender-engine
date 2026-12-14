@@ -382,6 +382,90 @@
       "revision": "8012f0149b10b811e6b1b881361cdeeefffb1a5e",
       "path": "css/css-flexbox/flexbox-writing-mode-003-ref.html",
       "blob": "2d89eea66bb9ffb85e596031d7d2f0a44d9883b8"
+    },
+    {
+      "suite": "wpt",
+      "repository": "web-platform-tests/wpt",
+      "revision": "8012f0149b10b811e6b1b881361cdeeefffb1a5e",
+      "path": "infrastructure/reftest/green.html",
+      "blob": "0c9676a7fdc64644e965a657cd5329dee74de6b1"
+    },
+    {
+      "suite": "wpt",
+      "repository": "web-platform-tests/wpt",
+      "revision": "8012f0149b10b811e6b1b881361cdeeefffb1a5e",
+      "path": "infrastructure/reftest/reftest_match_and_mismatch-2.html",
+      "blob": "60141aedf80719fefd7540369815ba0da19fcdfd"
+    },
+    {
+      "suite": "wpt",
+      "repository": "web-platform-tests/wpt",
+      "revision": "8012f0149b10b811e6b1b881361cdeeefffb1a5e",
+      "path": "infrastructure/reftest/reftest_match_and_mismatch-0.html",
+      "blob": "9f52615a64a3818bddbefaf032b9d1679224a113"
+    },
+    {
+      "suite": "wpt",
+      "repository": "web-platform-tests/wpt",
+      "revision": "8012f0149b10b811e6b1b881361cdeeefffb1a5e",
+      "path": "infrastructure/reftest/green-ref.html",
+      "blob": "0e145d60b55b3502639d15f10d4d63a6b0f79b7d"
+    },
+    {
+      "suite": "wpt",
+      "repository": "web-platform-tests/wpt",
+      "revision": "8012f0149b10b811e6b1b881361cdeeefffb1a5e",
+      "path": "infrastructure/reftest/red.html",
+      "blob": "2b677e00634bcd16c32ba8d029ccab040f016780"
+    },
+    {
+      "suite": "wpt",
+      "repository": "web-platform-tests/wpt",
+      "revision": "8012f0149b10b811e6b1b881361cdeeefffb1a5e",
+      "path": "infrastructure/reftest/reftest_match_and_mismatch-1.html",
+      "blob": "1bba49ea0d21ab6092091e566aabd4c40ff60854"
+    },
+    {
+      "suite": "wpt",
+      "repository": "web-platform-tests/wpt",
+      "revision": "8012f0149b10b811e6b1b881361cdeeefffb1a5e",
+      "path": "infrastructure/reftest/reftest_match_and_mismatch-3.html",
+      "blob": "f707c1b13fe8ebb68a1efb7fd711bd8cb0894289"
+    },
+    {
+      "suite": "wpt",
+      "repository": "web-platform-tests/wpt",
+      "revision": "8012f0149b10b811e6b1b881361cdeeefffb1a5e",
+      "path": "infrastructure/reftest/reftest_match_and_mismatch-4.html",
+      "blob": "ac08cb70b63691b3924a135cc66e444f1dc10e7e"
+    },
+    {
+      "suite": "wpt",
+      "repository": "web-platform-tests/wpt",
+      "revision": "8012f0149b10b811e6b1b881361cdeeefffb1a5e",
+      "path": "infrastructure/reftest/reftest_match_and_mismatch-5.html",
+      "blob": "b30d84a2dd4286bd1ccc1621ff0cf5e2c0ca93ae"
+    },
+    {
+      "suite": "wpt",
+      "repository": "web-platform-tests/wpt",
+      "revision": "8012f0149b10b811e6b1b881361cdeeefffb1a5e",
+      "path": "infrastructure/reftest/reftest_match_and_mismatch-6.html",
+      "blob": "1a2dcc204ae4666c0a4d60152334fe8faf1a4f54"
+    },
+    {
+      "suite": "wpt",
+      "repository": "web-platform-tests/wpt",
+      "revision": "8012f0149b10b811e6b1b881361cdeeefffb1a5e",
+      "path": "infrastructure/reftest/reftest_match_and_mismatch-7.html",
+      "blob": "073e2206111586df4ff2c62e28e25aff2fddd72d"
+    },
+    {
+      "suite": "wpt",
+      "repository": "web-platform-tests/wpt",
+      "revision": "8012f0149b10b811e6b1b881361cdeeefffb1a5e",
+      "path": "infrastructure/reftest/reftest_fuzzy_1.html",
+      "blob": "1930fe0ae8fb1aee30e91e691fe6a73ccfc87d0e"
     }
   ]
 }
