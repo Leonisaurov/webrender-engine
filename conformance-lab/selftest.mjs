@@ -312,3 +312,25 @@ test('lifecycle fixtures and descriptive statistics',()=>{
  assert.deepEqual(trend([100,null,105,102]).delta,2);
  assert.equal(trend([100,null,105,102]).nondecreasing,false);
 });
+
+import {fixtureServer} from './fixture-server.mjs';
+import {localAppCases} from './local-app-cases.mjs';
+test('D10 fixture server only serves reviewed routes and validates bounded requests',async()=>{
+ const server=fixtureServer();
+ await new Promise(r=>server.listen(0,'127.0.0.1',r));
+ const base='http://127.0.0.1:'+server.address().port;
+ try{
+  const catalog=await fetch(base+'/catalog');assert.equal(catalog.status,200);assert.equal((await catalog.json()).length,3);
+  assert.equal(catalog.headers.get('access-control-allow-origin'),'http://127.0.0.1:3000');
+  assert.equal((await fetch(base+'/deny')).headers.get('access-control-allow-origin'),null);
+  assert.equal((await fetch(base+'/unknown')).status,404);
+  assert.equal((await fetch(base+'/catalog?url=external')).status,400);
+  assert.equal((await fetch(base+'/catalog',{headers:{origin:'http://invalid.example'}})).status,403);
+  const echo=await fetch(base+'/echo',{method:'POST',headers:{'content-type':'application/json','x-lab-token':'fixture'},body:'{"qty":2}'});
+  assert.equal(echo.status,201);assert.deepEqual(await echo.json(),{qty:2,accepted:true});
+  assert.equal((await fetch(base+'/echo',{method:'POST',body:'x'.repeat(4097)})).status,413);
+  assert.equal((await fetch(base+'/echo',{method:'GET'})).status,405);
+  const redirect=await fetch(base+'/redirect');assert.equal(redirect.redirected,true);assert.equal(redirect.status,200);
+  assert.equal(localAppCases.length,8);assert.equal(new Set(localAppCases.map(c=>c.id)).size,8);
+ }finally{await new Promise(r=>server.close(r))}
+});

@@ -3,13 +3,20 @@ set -euo pipefail
 mode="${1:-authored}"
 node scripts/serve.mjs --port 3000 --dir dist > lab-server.log 2>&1 &
 server=$!
-trap 'kill "$server" 2>/dev/null || true' EXIT
+fixture=0
+if [[ "$mode" = authored || "$mode" = apps ]]; then
+ node conformance-lab/fixture-server.mjs > lab-fixture-server.log 2>&1 & fixture=$!
+ for i in {1..30}; do curl -fsS http://127.0.0.1:3001/ready >/dev/null && break; sleep 1; done
+ curl -fsS http://127.0.0.1:3001/ready >/dev/null
+fi
+trap 'kill "$server" 2>/dev/null || true; if [[ "$fixture" != 0 ]]; then kill "$fixture" 2>/dev/null || true; fi' EXIT
 for i in {1..30}; do curl -fsS http://127.0.0.1:3000/ >/dev/null && break; sleep 1; done
 curl -fsS http://127.0.0.1:3000/ >/dev/null
 case "$mode" in
  legacy) node conformance-lab/run.mjs --legacy ;;
  smoke) node conformance-lab/run.mjs --smoke ;;
  authored) node conformance-lab/run.mjs ;;
+ apps) LAB_OUT=lab-results node conformance-lab/run.mjs --category=local-app ;;
  scale-0|scale-1|scale-2) LAB_OUT=lab-results node conformance-lab/run.mjs --category=test262 --shard="${mode#scale-}/3" ;;
  resume)
    set +e
