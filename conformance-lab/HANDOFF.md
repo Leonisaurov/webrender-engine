@@ -116,3 +116,6 @@ D12d CI 49241399944 complete 20/20, including app-audit. Add four original singl
 
 ## D13b candidate — exact case reproductions
 D13a root helper staging must not mutate dist before the second Test262 resume run. Stage root helpers only if their owning case is selected (full suite still stages all reviewed helpers). Exact --id=caseA,caseB selector rejects unknown, inactive, duplicate, control and mixed selectors; retains wrong-oracle control and deterministic sorting. New dynamic-wpt job runs all five D13a originals in isolation, independent of full suite. Other fixture staging unchanged. CI required.
+
+## D13c — update window variant inventory assertion
+D13a CI 49282208776 stopped before browser execution at a stale selftest counting 3 window variants; D13 imports four additional authentic window variants, so the intended inventory is 7. Correct only that count, retain all fingerprint and source validation. No conformance result from D13a yet. D13b addresses resume-safe staging and exact-ID repro. D13c CI required.

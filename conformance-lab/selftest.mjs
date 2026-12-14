@@ -55,7 +55,7 @@ test('module variants have exact dependencies and never use classic probe',()=>{
   assert.match(c.html,/<script type="module"/);
   assert.equal(Object.values(c.resources).filter(v=>v.includes('globalThis.__labModuleResult="complete"')).length,1);
  }
- assert.equal(cases.filter(c=>c.variant==='window').length,3);
+ assert.equal(cases.filter(c=>c.variant==='window').length,7);
 });
 
 test('permanent baseline records all original fingerprints',async()=>{
