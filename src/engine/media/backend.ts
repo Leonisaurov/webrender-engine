@@ -1,7 +1,23 @@
 // Host-only decoding/audio. The native element is never attached to the UI.
+export interface MediaPlayback {
+  src: string;
+  currentTime: number; duration: number; playbackRate: number; volume: number;
+  paused: boolean; ended: boolean; seeking: boolean; readyState: number; networkState: number;
+  muted: boolean; loop: boolean; autoplay: boolean;
+  buffered: TimeRanges; seekable: TimeRanges; played: TimeRanges;
+  play(): Promise<void>; pause(): void; canPlayType(type: string): string;
+  addEventListener(name: string, listener: EventListener): void;
+  removeEventListener(name: string, listener: EventListener): void;
+}
+export interface MediaFrame {
+  width: number; height: number;
+  paint(ctx: CanvasRenderingContext2D, x: number, y: number, width: number, height: number): void;
+}
 export interface MediaBackend {
-  readonly media: HTMLMediaElement;
-  readonly frame: HTMLVideoElement | null;
+  readonly media: MediaPlayback;
+  readonly frame: MediaFrame | null;
+  readonly width: number;
+  readonly height: number;
   load(url: string, signal: AbortSignal): Promise<void>;
   dispose(): void;
 }
@@ -14,7 +30,13 @@ export class BrowserMediaBackend implements MediaBackend {
     this.media = document.createElement(kind);
     this.media.preload = 'auto';
   }
-  get frame() { return this.media instanceof HTMLVideoElement && this.media.readyState >= 2 ? this.media : null; }
+  get width() { return this.media instanceof HTMLVideoElement ? this.media.videoWidth : 0; }
+  get height() { return this.media instanceof HTMLVideoElement ? this.media.videoHeight : 0; }
+  get frame(): MediaFrame | null {
+    const video = this.media;
+    if (!(video instanceof HTMLVideoElement) || video.readyState < 2) return null;
+    return { width: video.videoWidth, height: video.videoHeight, paint: (ctx,x,y,w,h) => ctx.drawImage(video,x,y,w,h) };
+  }
   async load(url: string, signal: AbortSignal) {
     // M1 is a bounded, credential-free, same-origin file backend, not streaming.
     if (new URL(url).origin !== location.origin || !/^https?:/.test(url)) throw new Error('Media origin not allowed');

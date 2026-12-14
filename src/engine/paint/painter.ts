@@ -3955,8 +3955,8 @@ export class PaintEngine {
     const frame = session?.frame;
     if (frame) {
       ctx.fillStyle = '#000'; ctx.fillRect(x, y, w, h);
-      const target = objectFitRect(box, frame.videoWidth, frame.videoHeight, pctx.opts);
-      ctx.drawImage(frame, target.x, target.y, target.width, target.height);
+      const target = objectFitRect(box, frame.width, frame.height, pctx.opts);
+      frame.paint(ctx, target.x, target.y, target.width, target.height);
     } else if (poster?.complete && poster.naturalWidth > 0) {
       const target = objectFitRect(box, poster.naturalWidth, poster.naturalHeight, pctx.opts);
       ctx.drawImage(poster, target.x, target.y, target.width, target.height);
@@ -3986,8 +3986,10 @@ export class PaintEngine {
       ctx.fillStyle = 'rgba(0,0,0,.82)'; ctx.fillRect(x, y+h-row, w, row);
       ctx.fillStyle = '#fff'; ctx.font = '14px Arial'; ctx.textBaseline = 'middle';
       ctx.fillText(m.paused ? '▶' : 'Ⅱ', x+8, y+h-row/2);
-      ctx.fillText(m.muted ? 'Mute' : 'Vol', x+w-36, y+h-row/2);
-      const tx=x+35, tw=Math.max(0,w-82);
+      ctx.fillText(m.muted ? 'Mute' : 'Vol', x+w-38, y+h-row/2);
+      const tx=x+35, tw=Math.max(0,w-136);
+      const vx=x+w-96, vw=50;
+      if(w>=150){ ctx.fillStyle='#777'; ctx.fillRect(vx,y+h-14,vw,4); ctx.fillStyle='#eee'; ctx.fillRect(vx,y+h-14,vw*(m.muted?0:m.volume),4); }
       ctx.fillStyle = '#777'; ctx.fillRect(tx,y+h-14,tw,4);
       ctx.fillStyle = '#eee'; ctx.fillRect(tx,y+h-14,tw*(Number.isFinite(m.duration) && m.duration>0 ? m.currentTime/m.duration : 0),4);
       ctx.fillText(m.currentTime.toFixed(1)+'s', tx,y+h-row+10);

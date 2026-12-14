@@ -338,7 +338,8 @@ export class InputController {
         const x = p.docX-b.contentX, w=b.contentW;
         if (x < 35) { if (m.media.paused) void m.play().catch(() => {}); else m.pause(); }
         else if (x >= w-45) m.media.muted = !m.media.muted;
-        else if (Number.isFinite(m.media.duration) && w>82) m.media.currentTime = Math.max(0,Math.min(1,(x-35)/(w-82)))*m.media.duration;
+        else if (w>=150 && x>=w-96) { m.media.volume=Math.max(0,Math.min(1,(x-(w-96))/50)); m.media.muted=false; }
+        else if (Number.isFinite(m.media.duration) && w>136) m.media.currentTime = Math.max(0,Math.min(1,(x-35)/(w-136)))*m.media.duration;
       }
       return;
     }

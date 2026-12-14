@@ -24,6 +24,7 @@ import { ScriptRuntime } from './js/runtime';
 import { isFocusable } from './events/events';
 import { measureText } from './text/metrics';
 import { MediaController } from './media/controller';
+import type { MediaBackendFactory } from './media/backend';
 
 function cssUrlArgument(value: string): string | null {
   const match = value.trim().match(/^url\(\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|([^)]*))\s*\)$/i);
@@ -381,6 +382,7 @@ function reverseContainerOperator(operator: string): string {
 }
 
 export interface EngineOptions {
+  mediaBackendFactory?: MediaBackendFactory;
   canvas: HTMLCanvasElement;
   viewport: { width: number; height: number };
   dpr?: number;
@@ -443,7 +445,7 @@ export interface ConsoleEntry {
 }
 
 export class RenderEngine {
-  readonly media = new MediaController(this);
+  readonly media: MediaController;
   canvas: HTMLCanvasElement;
   ctx2d: CanvasRenderingContext2D;
   dpr: number;
@@ -527,6 +529,7 @@ export class RenderEngine {
   ]);
 
   constructor(opts: EngineOptions) {
+    this.media = new MediaController(this, opts.mediaBackendFactory);
     this.canvas = opts.canvas;
     this.viewport = { ...opts.viewport };
     for (const [name, value] of Object.entries(opts.environmentVariables ?? {})) {

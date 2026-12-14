@@ -33,8 +33,8 @@ export class MediaSession {
   }
   get media() { return this.backend.media; }
   get frame() { return this.backend.frame; }
-  get width() { return this.node.tagName === 'video' ? (this.media as HTMLVideoElement).videoWidth || 0 : 0; }
-  get height() { return this.node.tagName === 'video' ? (this.media as HTMLVideoElement).videoHeight || 0 : 0; }
+  get width() { return this.backend.width; }
+  get height() { return this.backend.height; }
   load() {
     if (this.pending) return this.pending;
     const src = this.node.getAttribute('src');
@@ -60,7 +60,7 @@ export class MediaSession {
   play(): Promise<void> {
     if (this.dead) return Promise.reject(new DOMException('Disposed', 'AbortError'));
     if (this.media.src) return this.media.play();
-    const epoch = ++this.playEpoch;
+    const epoch = this.playEpoch;
     return this.load().then(() => { if (this.dead || epoch !== this.playEpoch) throw new DOMException('Interrupted', 'AbortError'); return this.media.play(); });
   }
   pause() { this.playEpoch++; this.media.pause(); }
