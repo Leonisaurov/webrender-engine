@@ -1513,20 +1513,32 @@ runtime.evalScript(`
     offscreenContext.fillRect(0, 0, 8, 6);
     const dimensions = [offscreen instanceof OffscreenCanvas,
       Object.prototype.toString.call(offscreen), offscreenContext.canvas === offscreen,
-      offscreen.width, offscreen.height, offscreen.getContext('webgl') === null];
+      offscreen.width, offscreen.height, offscreen.getContext('webgl') === null, !('_canvas' in offscreen)];
     offscreen.width = 10;
     offscreenContext.fillRect(1, 1, 2, 2);
     const destination = document.querySelector('canvas').getContext('2d');
     destination.drawImage(offscreen, 4, 5);
-    return dimensions.join('|');
+    const bitmap = offscreen.transferToImageBitmap();
+    const bitmapValues = [bitmap instanceof ImageBitmap, Object.prototype.toString.call(bitmap),
+      bitmap.width, bitmap.height, typeof bitmap.close === 'function'];
+    offscreenContext.fillRect(3, 3, 1, 1);
+    destination.drawImage(bitmap, 10, 11);
+    let closedDrawError = '';
+    const closeReturn = bitmap.close();
+    try { destination.drawImage(bitmap, 12, 13); } catch (error) { closedDrawError = error.name; }
+    return dimensions.concat(bitmapValues, closeReturn === undefined, closedDrawError).join('|');
   })();
 `);
-assert.equal(vm.runInContext('offscreenCanvasResult', context), 'true|[object OffscreenCanvas]|true|8|6|true',
-  'OffscreenCanvas provides a bounded detached 2D canvas and returns its own context.canvas');
-const offscreenDraw = JSON.parse(pageCanvas._androidCanvasRecorder.toJSON()).find(command => command.op === 'image' && command.commands);
-assert.ok(offscreenDraw, 'OffscreenCanvas display lists can be drawn into a page canvas');
-assert.ok(offscreenDraw.commands.some(command => command.op === 'rect'),
-  'drawImage snapshots the offscreen display list');
+assert.equal(vm.runInContext('offscreenCanvasResult', context), 'true|[object OffscreenCanvas]|true|8|6|true|true|true|[object ImageBitmap]|10|6|true|true|InvalidStateError',
+  'OffscreenCanvas transfers a bounded snapshot into a closeable ImageBitmap');
+const offscreenDraws = JSON.parse(pageCanvas._androidCanvasRecorder.toJSON()).filter(command => command.op === 'image' && command.commands);
+assert.equal(offscreenDraws.length, 2, 'OffscreenCanvas and ImageBitmap display lists can be drawn into a page canvas');
+assert.ok(offscreenDraws[0].commands.some(command => command.op === 'rect'),
+  'drawImage snapshots a live offscreen display list');
+assert.equal(offscreenDraws[1].commands[0].op, 'image',
+  'ImageBitmap drawing retains the transfer-time canvas snapshot');
+assert.ok(offscreenDraws[1].commands[0].commands.some(command => command.op === 'rect'),
+  'ImageBitmap snapshot preserves the offscreen display list after the source resets');
 runtime.evalScript(`
   globalThis.offscreenBoundsResult = (() => {
     let dimensionError = '';
