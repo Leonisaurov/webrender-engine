@@ -193,6 +193,83 @@
       "revision": "8012f0149b10b811e6b1b881361cdeeefffb1a5e",
       "path": "dom/nodes/Document-getElementById.html",
       "blob": "1dec4c085bcaa0e50394685464c31efac8e6308d"
+    },
+    {
+      "suite": "test262",
+      "repository": "tc39/test262",
+      "revision": "e4a5a93b463b02653ce963c58c9fabbfaec528d3",
+      "path": "test/language/module-code/eval-this.js",
+      "blob": "ce2af4000a80233d38089be9c84ceb5beca3b087"
+    },
+    {
+      "suite": "test262",
+      "repository": "tc39/test262",
+      "revision": "e4a5a93b463b02653ce963c58c9fabbfaec528d3",
+      "path": "test/language/module-code/eval-rqstd-once_FIXTURE.js",
+      "blob": "8af3363daf3d8842324f8e50d9427ef2d941362c"
+    },
+    {
+      "suite": "test262",
+      "repository": "tc39/test262",
+      "revision": "e4a5a93b463b02653ce963c58c9fabbfaec528d3",
+      "path": "test/language/module-code/eval-gtbndng-indirect-update_FIXTURE.js",
+      "blob": "bd505a021010f838de6fbc2236f3ec8b0a3e657e"
+    },
+    {
+      "suite": "test262",
+      "repository": "tc39/test262",
+      "revision": "e4a5a93b463b02653ce963c58c9fabbfaec528d3",
+      "path": "test/language/module-code/eval-gtbndng-indirect-update.js",
+      "blob": "14cdab31600ad94de8efb839f1d34028e3377df8"
+    },
+    {
+      "suite": "test262",
+      "repository": "tc39/test262",
+      "revision": "e4a5a93b463b02653ce963c58c9fabbfaec528d3",
+      "path": "harness/fnGlobalObject.js",
+      "blob": "231897c86a9b93bf80b645bdfdd18680472be630"
+    },
+    {
+      "suite": "test262",
+      "repository": "tc39/test262",
+      "revision": "e4a5a93b463b02653ce963c58c9fabbfaec528d3",
+      "path": "test/language/module-code/eval-rqstd-once.js",
+      "blob": "2937f44df63bd9506bb26ff9074a6f8f064b9d76"
+    },
+    {
+      "suite": "wpt",
+      "repository": "web-platform-tests/wpt",
+      "revision": "8012f0149b10b811e6b1b881361cdeeefffb1a5e",
+      "path": "html/webappapis/timers/arguments.html",
+      "blob": "8f71abfc55b108e16c9c74a9905f60607452a449"
+    },
+    {
+      "suite": "wpt",
+      "repository": "web-platform-tests/wpt",
+      "revision": "8012f0149b10b811e6b1b881361cdeeefffb1a5e",
+      "path": "html/webappapis/timers/cleartimeout-clearinterval.any.js",
+      "blob": "44551aa8a1bb802e65cd48a0dd7586e0e564e2e8"
+    },
+    {
+      "suite": "wpt",
+      "repository": "web-platform-tests/wpt",
+      "revision": "8012f0149b10b811e6b1b881361cdeeefffb1a5e",
+      "path": "dom/events/Event-defaultPrevented.html",
+      "blob": "2548fa3e064bb1911b52025273975f02614ffefc"
+    },
+    {
+      "suite": "wpt",
+      "repository": "web-platform-tests/wpt",
+      "revision": "8012f0149b10b811e6b1b881361cdeeefffb1a5e",
+      "path": "css/css-grid/grid-flexible-track-fractional-flex-factor-ref.html",
+      "blob": "745d091b75b84569b21dc54d57776cd5aaa28669"
+    },
+    {
+      "suite": "wpt",
+      "repository": "web-platform-tests/wpt",
+      "revision": "8012f0149b10b811e6b1b881361cdeeefffb1a5e",
+      "path": "css/css-grid/grid-flexible-track-fractional-flex-factor.html",
+      "blob": "2ae15553340760eaa6dc91053bc750cd05238f9a"
     }
   ]
 }
