@@ -38,6 +38,7 @@ jobs:
           node tests/media-mse.mjs || failed=1
           node tests/media-audio.mjs || failed=1
           node tests/media-adaptive.mjs || failed=1
+          node tests/media-captions.mjs || failed=1
           exit "$failed"
       - uses: actions/upload-artifact@v4
         if: always()

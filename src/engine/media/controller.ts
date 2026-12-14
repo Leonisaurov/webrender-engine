@@ -3,6 +3,7 @@ import { dispatchEvent, EngineEvent } from '../events/events';
 import type { RenderEngine } from '../engine';
 import { MediaStreamRegistry } from './streams';
 import { AudioRegistry } from './audio';
+import { TextTrackRegistry } from './text-tracks';
 import { BrowserMediaBackend, type MediaBackend, type MediaBackendFactory } from './backend';
 const events = ['loadstart','loadedmetadata','resize','loadeddata','durationchange','canplay','canplaythrough','play','playing','pause','waiting','seeking','seeked','timeupdate','ended','volumechange','ratechange','progress','stalled','suspend','abort','emptied','error'];
 export class MediaSession {
@@ -89,6 +90,7 @@ export class MediaSession {
     if(this.media.defaultMuted!==attrMuted)this.media.defaultMuted=attrMuted;
     if(!this.pending && (this.node.getAttribute('preload')!=='none'||this.media.autoplay))void this.load().catch(()=>{});
     const time = this.media.currentTime;
+    this.engine.media.tracks.tick(this.node,time);
     if (this.frame && time !== this.lastTime) { this.lastTime = time; this.engine.requestPaint(); }
   }
   dispose() {
@@ -101,9 +103,10 @@ export class MediaSession {
 export class MediaController {
   readonly streams=new MediaStreamRegistry();
   readonly audio=new AudioRegistry();
+  readonly tracks:TextTrackRegistry;
   private sessions = new Map<Element, MediaSession>();
   private nextScan = 0;
-  constructor(private engine: RenderEngine, private factory: MediaBackendFactory = kind => new BrowserMediaBackend(kind)) {}
+  constructor(private engine: RenderEngine, private factory: MediaBackendFactory = kind => new BrowserMediaBackend(kind)) {this.tracks=new TextTrackRegistry(engine);}
   get size() { return this.sessions.size; }
   get(node: Element, reset = false): MediaSession | null {
     if (!node.isConnected || node.ownerDocument !== this.engine.document || !['audio','video'].includes(node.tagName)) return null;
@@ -125,6 +128,7 @@ export class MediaController {
   tick(t: number) {
     if (t >= this.nextScan) {
       this.nextScan = t + 100;
+      this.tracks.prune();
       for (const node of this.sessions.keys()) if (!node.isConnected || node.ownerDocument !== this.engine.document) this.remove(node);
       for (const tag of ['video','audio']) for (const node of this.engine.document?.getElementsByTagName(tag) ?? []) this.get(node);
     }
@@ -135,5 +139,5 @@ export class MediaController {
     }
   }
   private remove(node: Element) { this.sessions.get(node)?.dispose(); this.sessions.delete(node); delete (node as any)._mediaSession; }
-  clear() { for (const node of this.sessions.keys()) this.remove(node); this.streams.clear(); this.audio.clear(); this.nextScan = 0; }
+  clear() { for (const node of this.sessions.keys()) this.remove(node); this.streams.clear(); this.audio.clear(); this.tracks.clear(); this.nextScan = 0; }
 }

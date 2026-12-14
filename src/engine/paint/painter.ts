@@ -3980,6 +3980,21 @@ export class PaintEngine {
       ctx.fillStyle = '#000';
       ctx.fillRect(x, y, w, h);
     }
+    if (session && el.tagName==='video') {
+      const captions:string[]=session.engine.media.tracks.captions(el);
+      if(captions.length){
+        const size=Math.max(12,Math.min(24,h*.085));
+        ctx.font=size+'px Arial';ctx.textAlign='center';ctx.textBaseline='middle';
+        const lines=captions.join('\n').split('\n').slice(-4);
+        let bottom=y+h-(el.hasAttribute('controls')?Math.min(40,h):0)-6;
+        for(const line of lines.reverse()){
+          const width=Math.min(w,ctx.measureText(line).width+12),height=size*1.4;
+          ctx.fillStyle='rgba(0,0,0,.85)';ctx.fillRect(x+(w-width)/2,bottom-height,width,height);
+          ctx.fillStyle='#fff';ctx.fillText(line,x+w/2,bottom-height/2,Math.max(1,w-12));bottom-=height;
+        }
+        ctx.textAlign='start';
+      }
+    }
     if (el.hasAttribute('controls') && session) {
       const m = session.media;
       const row = Math.min(40, h);

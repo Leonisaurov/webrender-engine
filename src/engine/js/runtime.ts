@@ -26,6 +26,7 @@ import { NODE_TRAVERSAL_API_SOURCE } from './traversal';
 import { DOM_MATRIX_API_SOURCE } from './geometry';
 import { installStreamBindings } from '../media/stream-bindings';
 import { installAudioBindings } from '../media/audio-bindings';
+import { installTrackBindings } from '../media/track-bindings';
 import { readBoundedBody } from '../media/transport';
 import RELEASE_SYNC from '@jitl/quickjs-wasmfile-release-sync';
 
@@ -74,6 +75,7 @@ export class ScriptRuntime {
   private domProxyFactories: QuickJSHandle | null = null;
   private disposeStreamBindings: (()=>void) | null = null;
   private disposeAudioBindings: (()=>void) | null = null;
+  private trackBindings: ReturnType<typeof installTrackBindings>|null=null;
   private timerSeq = 1;
   private listenerSeq = 1;
   private taskStartTime = 0;
@@ -113,6 +115,7 @@ export class ScriptRuntime {
   dispose() {
     this.disposeStreamBindings?.();this.disposeStreamBindings=null;
     this.disposeAudioBindings?.();this.disposeAudioBindings=null;
+    this.trackBindings?.dispose();this.trackBindings=null;
     for (const id of [...this.listenerHandles.keys()]) this.releaseListener(id);
     for (const [id, handles] of this.mutationObserverHandles) {
       destroyMutationObserver(id);
@@ -949,7 +952,16 @@ export class ScriptRuntime {
         node.textContent = ctx.getString(v);
       });
     }
+    if(node.nodeType===1&&node.tagName==='track'){
+      def('track',()=>this.trackBindings?.wrap(this.engine.media.tracks.track(node),'track')??ctx.null);
+      def('readyState',()=>ctx.newNumber(this.engine.media.tracks.ready(node)));
+      for(const [key,value] of Object.entries({NONE:0,LOADING:1,LOADED:2,ERROR:3}))this.setPropD(obj,key,ctx.newNumber(value));
+    }
     if (node.nodeType === 1 && ['video','audio'].includes(node.tagName)) {
+      def('textTracks',()=>this.trackBindings?.wrap(this.engine.media.tracks.list(node),'list')??ctx.null);
+      this.setPropD(obj,'addTextTrack',ctx.newFunction('addTextTrack',(kind,label,language)=>{
+        try{const id=this.engine.media.tracks.list(node),t=this.engine.media.tracks.invoke(id,'add',[ctx.getString(kind),label?ctx.getString(label):'',language?ctx.getString(language):'']);return this.trackBindings?.wrap(t,'track')??ctx.null}catch(e:any){return {error:ctx.newError(e.message)}}
+      }));
       const session = () => this.engine.media.get(node);
       const media = () => session()?.media;
       for (const name of ['currentTime','volume','playbackRate','defaultPlaybackRate'] as const) def(name, () => ctx.newNumber(media()?.[name] ?? (name === 'currentTime' ? 0 : 1)), v => { const m=media(); if(m) m[name]=ctx.getNumber(v); });
@@ -2615,6 +2627,7 @@ export class ScriptRuntime {
     step('media-source', () => {
       if(this.engine.media?.streams)this.disposeStreamBindings=installStreamBindings(ctx,this.engine.media.streams,(fn,args)=>this.callFunction(fn,null,args));
     });
+    step('text-tracks',()=>{if(this.engine.media?.tracks)this.trackBindings=installTrackBindings(ctx,this.engine.media.tracks,(fn,args)=>this.callFunction(fn,null,args));});
     step('web-audio', () => {
       if(this.engine.media?.audio)this.disposeAudioBindings=installAudioBindings(ctx,this.engine.media.audio,(fn,args)=>this.callFunction(fn,null,args),()=>this.pumpJobs());
     });
