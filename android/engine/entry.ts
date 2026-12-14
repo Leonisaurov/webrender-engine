@@ -74,6 +74,32 @@ const androidImageDecodeBridge = {
   poll(id: number) { return nativeResourcePoll.call(host, id); },
   cancel(id: number) { nativeResourceCancel.call(host, id); },
 };
+function androidStorageOperation(operation: string, origin: string, key?: string, value?: string, offset?: number): any {
+  if (origin === 'null' || !/^https?:\/\//i.test(origin)) {
+    const error = new Error('localStorage is unavailable for this opaque origin');
+    error.name = 'SecurityError';
+    throw error;
+  }
+  const request = JSON.stringify({ operation, origin, key, value, offset });
+  const response = nativeResourceRequest(request, 'storage', 'GET') as NetworkResponse;
+  if (!response || !networkResponseOk(response)) throw new Error('Android localStorage request failed');
+  return JSON.parse(networkResponseText(response));
+}
+const androidStorageBridge = {
+  load(origin: string, offset: number): { entries: Array<[string, string]>; nextOffset: number; done: boolean } {
+    const page = androidStorageOperation('load', origin, undefined, undefined, offset);
+    return page && Array.isArray(page.entries) ? page : { entries: [], nextOffset: offset, done: true };
+  },
+  set(origin: string, key: string, value: string): void {
+    androidStorageOperation('set', origin, key, value);
+  },
+  remove(origin: string, key: string): void {
+    androidStorageOperation('remove', origin, key);
+  },
+  clear(origin: string): void {
+    androidStorageOperation('clear', origin);
+  },
+};
 delete host.__auroraNativeRequestFrame;
 delete host.__auroraNativeCancelFrame;
 delete host.__auroraNativeScheduleTimer;
@@ -498,6 +524,7 @@ const androidPageRuntime = async (engine: RenderEngine): Promise<EngineScriptRun
     nativeTextDecoderBridge,
     androidImageDecodeBridge,
     loadStylesheetTextAsync,
+    androidStorageBridge,
   );
   activeGuestRuntime = runtime;
   return runtime;

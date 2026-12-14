@@ -133,6 +133,7 @@ final class AuroraNativePageLoader implements AutoCloseable {
     AuroraNativePageLoader(Context context) {
         appContext = context.getApplicationContext();
         NativeQuickJsRuntime.setWebFontCacheDirectory(new File(appContext.getCacheDir(), "aurora-web-fonts"));
+        NativeQuickJsRuntime.setLocalStorageContext(appContext);
     }
 
     void loadBundledFixture(float widthCssPx, float heightCssPx, Callback callback) {

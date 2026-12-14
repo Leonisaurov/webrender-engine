@@ -47,6 +47,7 @@ public final class QuickJsInstrumentation extends Instrumentation {
         super.onStart();
         phase("start");
         Bundle result = new Bundle();
+        NativeQuickJsRuntime.setLocalStorageContext(getTargetContext());
         try (NativeQuickJsRuntime runtime = new NativeQuickJsRuntime()) {
             ConcurrentMap<Integer, Boolean> scheduledTimers = new ConcurrentSkipListMap<>();
             ConcurrentMap<Integer, Boolean> scheduledFrames = new ConcurrentSkipListMap<>();
@@ -234,6 +235,32 @@ public final class QuickJsInstrumentation extends Instrumentation {
             }
             result.putString("network", "AURORA_HTTP_NAVIGATION_OK document and linked stylesheet");
 
+            phase("local-storage-start");
+            String storageWriteHtml = "<!doctype html><html><body><script>"
+                    + "localStorage.setItem('aurora-api35-storage-probe','persisted');"
+                    + "sessionStorage.setItem('aurora-api35-session-probe','same-tab');"
+                    + "</script></body></html>";
+            runtime.evaluateAwaitingPromise("AuroraAndroid.load(" + JSONObject.quote(storageWriteHtml)
+                            + ",320,600,'http://127.0.0.1:4174/storage-write.html')",
+                    "load-storage-write-fixture.js", 20_000);
+            String storageReadHtml = "<!doctype html><html><body><p id=storage-result>pending</p><script>"
+                    + "const persisted=localStorage.getItem('aurora-api35-storage-probe')==='persisted'"
+                    + "&&sessionStorage.getItem('aurora-api35-session-probe')==='same-tab';"
+                    + "localStorage.removeItem('aurora-api35-storage-probe');"
+                    + "sessionStorage.removeItem('aurora-api35-session-probe');"
+                    + "document.getElementById('storage-result').textContent=persisted?"
+                    + "'AURORA_LOCAL_STORAGE_PERSISTENCE_OK':'AURORA_LOCAL_STORAGE_PERSISTENCE_FAIL';"
+                    + "</script></body></html>";
+            String storageReadPage = runtime.evaluateAwaitingPromise("AuroraAndroid.load(" + JSONObject.quote(storageReadHtml)
+                            + ",320,600,'http://127.0.0.1:4174/storage-read.html')",
+                    "load-storage-read-fixture.js", 20_000);
+            if (!displayListContainsText(storageReadPage, "AURORA_LOCAL_STORAGE_PERSISTENCE_OK")) {
+                throw new AssertionError("Origin localStorage did not survive an Android page recreation: "
+                        + displayListText(storageReadPage));
+            }
+            result.putString("storage", "AURORA_LOCAL_STORAGE_PERSISTENCE_OK and sessionStorage retained across page recreation");
+            phase("local-storage-complete");
+
             phase("file-reader-start");
             String fileReaderHtml = "<!doctype html><html><body><p id=reader-result>pending</p><script>"
                     + "const reader=new FileReader(),encodedReader=new FileReader(),fallbackReader=new FileReader(),events=[],file=new File(['Aurora 🚀'],'aurora.txt',{type:'text/plain'});"
@@ -347,11 +374,13 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     + "encodedReader.readAsText(new Blob([new Uint8Array([128])]),'iso-8859-1');"
                     + "fallbackReader.readAsText(new Blob([new Uint8Array([226,130,172])]),'no-such-encoding');"
                     + "reader.readAsText(file);</script></body></html>";
-            runtime.evaluateAwaitingPromise("AuroraAndroid.load(" + JSONObject.quote(fileReaderHtml)
+            String fileReaderInitialPage = runtime.evaluateAwaitingPromise("AuroraAndroid.load(" + JSONObject.quote(fileReaderHtml)
                             + ",320,600,'http://127.0.0.1:4174/file-reader.html')",
                     "load-file-reader-fixture.js", 20_000);
-            if (!driveScheduledCallbacksUntilText(runtime, scheduledFrames, scheduledTimers, "AURORA_IMAGE_BITMAP_OK")) {
-                throw new AssertionError("FileReader or createImageBitmap did not finish through the Android page scheduler: "
+            if (!driveScheduledCallbacksUntilText(runtime, scheduledFrames, scheduledTimers, "AURORA_IMAGE_BITMAP_OK",
+                    fileReaderInitialPage)) {
+                throw new AssertionError("FileReader or createImageBitmap did not finish through the Android page scheduler"
+                        + " (pending timers=" + scheduledTimers.size() + ", frames=" + scheduledFrames.size() + "): "
                         + lastScheduledPageText);
             }
             if (!lastScheduledPageText.contains("AURORA_FILE_READER_OK")) {
@@ -997,7 +1026,13 @@ public final class QuickJsInstrumentation extends Instrumentation {
     private static boolean driveScheduledCallbacksUntilText(NativeQuickJsRuntime runtime,
             ConcurrentMap<Integer, Boolean> frames, ConcurrentMap<Integer, Boolean> timers,
             String marker) throws Exception {
-        lastScheduledPageText = "";
+        return driveScheduledCallbacksUntilText(runtime, frames, timers, marker, null);
+    }
+
+    private static boolean driveScheduledCallbacksUntilText(NativeQuickJsRuntime runtime,
+            ConcurrentMap<Integer, Boolean> frames, ConcurrentMap<Integer, Boolean> timers,
+            String marker, String initialDisplayList) throws Exception {
+        lastScheduledPageText = initialDisplayList == null ? "" : displayListText(initialDisplayList);
         for (int attempt = 0; attempt < 1_200; attempt++) {
             Integer timerId = timers.keySet().stream().findFirst().orElse(null);
             if (timerId != null) {

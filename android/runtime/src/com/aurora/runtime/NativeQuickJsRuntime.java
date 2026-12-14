@@ -5,6 +5,8 @@ import android.graphics.BitmapFactory;
 import android.graphics.Paint;
 import android.graphics.Rect;
 import android.graphics.Typeface;
+import android.content.Context;
+import android.content.SharedPreferences;
 import android.os.Build;
 import android.util.Base64;
 
@@ -73,6 +75,11 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
     private static final int MAX_NETWORK_BODY_BYTES = 4 * 1024 * 1024;
     private static final int MAX_PAGE_FETCH_BODY_BYTES = 512 * 1024;
     private static final int MAX_STYLESHEET_BODY_BYTES = 512 * 1024;
+    private static final int MAX_LOCAL_STORAGE_ENTRIES = 4096;
+    private static final int MAX_LOCAL_STORAGE_CHARS = 5 * 1024 * 1024;
+    private static final int MAX_LOCAL_STORAGE_KEY_CHARS = 8192;
+    private static final int MAX_LOCAL_STORAGE_VALUE_CHARS = 8 * 1024;
+    private static final int MAX_LOCAL_STORAGE_LOAD_CHARS = 48 * 1024;
     private static final int MAX_PAGE_FETCH_OPTIONS_CHARS = (MAX_PAGE_FETCH_BODY_BYTES * 6) + (16 * 1024);
     private static final long MAX_DECODED_IMAGE_PIXELS = 1_250_000L;
     private static final int MAX_IMAGE_CACHE_BYTES = 6 * 1024 * 1024;
@@ -114,6 +121,7 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
     private static int webFontCacheBytes;
     private static int textMetricsCacheChars;
     private static File webFontCacheDirectory;
+    private static volatile Context localStorageContext;
 
     private static final class AndroidTextDecoderState {
         final String label;
@@ -189,6 +197,12 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
             throw new IllegalArgumentException("Aurora web-font cache directory is unavailable");
         }
         webFontCacheDirectory = directory;
+    }
+
+    /** Sets the app-private Android context used to persist localStorage by web origin. */
+    public static synchronized void setLocalStorageContext(Context context) {
+        if (context == null) throw new IllegalArgumentException("Aurora localStorage context is unavailable");
+        localStorageContext = context.getApplicationContext();
     }
 
     /** Typeface used by Android Canvas when Aurora selects a downloaded @font-face family. */
@@ -576,11 +590,136 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
         }
     }
 
+    private static String localStorageNamespace(String rawOrigin) throws Exception {
+        if (rawOrigin == null || rawOrigin.length() > 1024 || !rawOrigin.equals(originOf(rawOrigin))) {
+            throw new SecurityException("Android localStorage requires a valid HTTP or HTTPS origin");
+        }
+        byte[] digest = MessageDigest.getInstance("SHA-256").digest(rawOrigin.getBytes(StandardCharsets.UTF_8));
+        return "origin." + Base64.encodeToString(digest, Base64.URL_SAFE | Base64.NO_WRAP | Base64.NO_PADDING);
+    }
+
+    private static String localStoragePreferenceKey(String namespace, String key) {
+        String encoded = Base64.encodeToString(key.getBytes(StandardCharsets.UTF_8),
+                Base64.URL_SAFE | Base64.NO_WRAP | Base64.NO_PADDING);
+        return namespace + ".value." + encoded;
+    }
+
+    private static JSONArray localStorageKeys(SharedPreferences preferences, String keyName) {
+        try {
+            return new JSONArray(preferences.getString(keyName, "[]"));
+        } catch (Exception malformed) {
+            return new JSONArray();
+        }
+    }
+
+    private static String storageResourceResponse(String body) throws Exception {
+        JSONObject response = new JSONObject();
+        response.put("status", HttpURLConnection.HTTP_OK);
+        response.put("statusText", "OK");
+        response.put("url", "aurora-storage://localStorage");
+        response.put("redirected", false);
+        response.put("type", "basic");
+        JSONObject headers = new JSONObject();
+        headers.put("content-type", "application/json; charset=utf-8");
+        response.put("headers", headers);
+        response.put("body", body);
+        return response.toString();
+    }
+
+    /** Handles the engine's synchronous localStorage calls using app-private SharedPreferences. */
+    private static String requestLocalStorage(String rawRequest, String method) throws Exception {
+        if (method == null || !"GET".equalsIgnoreCase(method)) throw new IOException("Invalid Android localStorage operation");
+        Context context = localStorageContext;
+        if (context == null) throw new IOException("Android localStorage is unavailable");
+        JSONObject request = new JSONObject(rawRequest == null ? "" : rawRequest);
+        String operation = request.optString("operation", "");
+        String namespace = localStorageNamespace(request.optString("origin", ""));
+        String keysPreference = "keys";
+        SharedPreferences preferences = context.getSharedPreferences("aurora_local_storage_v1_" + namespace, Context.MODE_PRIVATE);
+        String body;
+        synchronized (NativeQuickJsRuntime.class) {
+            JSONArray keys = localStorageKeys(preferences, keysPreference);
+            if ("load".equals(operation)) {
+                JSONArray entries = new JSONArray();
+                int offset = Math.max(0, Math.min(request.optInt("offset", 0), MAX_LOCAL_STORAGE_ENTRIES));
+                int responseChars = 0;
+                int storageChars = 0;
+                int index = offset;
+                for (; index < Math.min(keys.length(), MAX_LOCAL_STORAGE_ENTRIES); index++) {
+                    String key = keys.optString(index, "");
+                    String value = preferences.getString(localStoragePreferenceKey(namespace, key), null);
+                    if (value == null) continue;
+                    if (key.length() > MAX_LOCAL_STORAGE_KEY_CHARS || value.length() > MAX_LOCAL_STORAGE_VALUE_CHARS ||
+                            storageChars + key.length() + value.length() > MAX_LOCAL_STORAGE_CHARS) continue;
+                    JSONArray pair = new JSONArray();
+                    pair.put(key);
+                    pair.put(value);
+                    int pairChars = pair.toString().length() + (entries.length() == 0 ? 0 : 1);
+                    if (entries.length() > 0 && responseChars + pairChars > MAX_LOCAL_STORAGE_LOAD_CHARS) break;
+                    entries.put(pair);
+                    storageChars += key.length() + value.length();
+                    responseChars += pairChars;
+                }
+                JSONObject page = new JSONObject();
+                page.put("entries", entries);
+                page.put("nextOffset", index);
+                page.put("done", index >= Math.min(keys.length(), MAX_LOCAL_STORAGE_ENTRIES));
+                body = page.toString();
+            } else if ("set".equals(operation)) {
+                String key = request.optString("key", "");
+                String value = request.optString("value", "");
+                if (key.length() > MAX_LOCAL_STORAGE_KEY_CHARS || value.length() > MAX_LOCAL_STORAGE_VALUE_CHARS) {
+                    throw new IllegalArgumentException("Android localStorage item exceeds its bounded size");
+                }
+                boolean found = false;
+                int size = 0;
+                for (int index = 0; index < keys.length(); index++) {
+                    String currentKey = keys.optString(index, "");
+                    String currentValue = preferences.getString(localStoragePreferenceKey(namespace, currentKey), "");
+                    size += currentKey.length() + currentValue.length();
+                    if (currentKey.equals(key)) {
+                        size -= currentKey.length() + currentValue.length();
+                        found = true;
+                    }
+                }
+                size += key.length() + value.length();
+                if (!found && keys.length() >= MAX_LOCAL_STORAGE_ENTRIES || size > MAX_LOCAL_STORAGE_CHARS) {
+                    throw new IllegalStateException("Android localStorage quota exceeded");
+                }
+                if (!found) keys.put(key);
+                preferences.edit()
+                        .putString(localStoragePreferenceKey(namespace, key), value)
+                        .putString(keysPreference, keys.toString())
+                        .apply();
+                body = "true";
+            } else if ("remove".equals(operation)) {
+                String key = request.optString("key", "");
+                JSONArray retained = new JSONArray();
+                boolean removed = false;
+                for (int index = 0; index < keys.length(); index++) {
+                    String currentKey = keys.optString(index, "");
+                    if (currentKey.equals(key)) removed = true; else retained.put(currentKey);
+                }
+                if (removed) {
+                    preferences.edit().remove(localStoragePreferenceKey(namespace, key))
+                            .putString(keysPreference, retained.toString()).apply();
+                }
+                body = Boolean.toString(removed);
+            } else if ("clear".equals(operation)) {
+                preferences.edit().clear().apply();
+                body = "true";
+            } else {
+                throw new IllegalArgumentException("Unsupported Android localStorage operation");
+            }
+        }
+        return storageResourceResponse(body);
+    }
+
     /**
-     * Performs a constrained, cookie-free GET for Aurora's privileged engine
-     * resources. It is called only through the native engine bridge.
+     * Performs constrained engine resource requests through the native bridge.
      */
     private static String requestResource(String rawUrl, String destination, String method) throws Exception {
+        if ("storage".equals(destination)) return requestLocalStorage(rawUrl, method);
         return requestResource(rawUrl, destination, method, null, null, null, false);
     }
 

@@ -189,6 +189,20 @@ let nextFakeFetchId = 200;
 const cancelledFetches = [];
 const startedPageRequests = new Map();
 const canvasReadbackCalls = [];
+const localStorageBacking = new Map();
+const storageBridge = {
+  load(origin, offset) {
+    const entries = [...(localStorageBacking.get(origin) ?? new Map()).entries()];
+    const nextOffset = Math.min(offset + 32, entries.length);
+    return { entries: entries.slice(offset, nextOffset), nextOffset, done: nextOffset >= entries.length };
+  },
+  set(origin, key, value) {
+    if (!localStorageBacking.has(origin)) localStorageBacking.set(origin, new Map());
+    localStorageBacking.get(origin).set(key, value);
+  },
+  remove(origin, key) { localStorageBacking.get(origin)?.delete(key); },
+  clear(origin) { localStorageBacking.get(origin)?.clear(); },
+};
 const fetchBridge = {
   start(url, method, requestOptions) {
     const id = nextFakeFetchId++;
@@ -337,6 +351,7 @@ runtime = new AndroidGuestScriptRuntime(
     engine.lastStylesheetTextRequest = { url, initiatorUrl };
     return '.cssom-mock-import { color: blue; }';
   },
+  storageBridge,
 );
 const runtimeErrors = [];
 runtime.onError = (error, source) => runtimeErrors.push({ message: String(error?.message ?? error), source });
@@ -1050,6 +1065,7 @@ assert.equal(vm.runInContext(`['document', 'Node', 'NodeList', 'HTMLCollection',
   'the Aurora page runtime exposes the complete current core global API set');
 runtime.evalScript(`localStorage.setItem('theme', 'aurora'); sessionStorage.setItem('temp', 'yes');`);
 assert.equal(vm.runInContext("localStorage.getItem('theme')", context), 'aurora');
+runtime.evalScript(Array.from({ length: 40 }, (_, index) => `localStorage.setItem('pagination-${index}', 'value-${index}')`).join(';'));
 runtime.evalScript(`
   const url = new URL('/search?q=one', location.href);
   url.searchParams.append('q', 'two');
@@ -2788,10 +2804,12 @@ assert.equal(scheduledFrames.size, 0);
 const secondContext = vm.createContext({});
 let secondRuntime;
 secondContext.__auroraGuestRpc = request => secondRuntime.dispatchGuestRpc(request);
-secondRuntime = new AndroidGuestScriptRuntime(engine, (source, filename) => vm.runInContext(source, secondContext, { filename, timeout: 1000 }), () => {}, scheduler);
-secondRuntime.evalScript(`globalThis.localValue = localStorage.getItem('theme'); globalThis.sessionValue = sessionStorage.getItem('temp');`);
+secondRuntime = new AndroidGuestScriptRuntime(engine, (source, filename) => vm.runInContext(source, secondContext, { filename, timeout: 1000 }), () => {}, scheduler,
+  undefined, undefined, undefined, undefined, undefined, undefined, undefined, storageBridge);
+secondRuntime.evalScript(`globalThis.localValue = localStorage.getItem('theme'); globalThis.paginationValue = localStorage.getItem('pagination-39'); globalThis.sessionValue = sessionStorage.getItem('temp');`);
 assert.equal(vm.runInContext('localValue', secondContext), 'aurora', 'local storage is scoped to and retained for the same origin');
-assert.equal(vm.runInContext('sessionValue', secondContext), null, 'session storage is cleared when the page runtime closes');
+assert.equal(vm.runInContext('paginationValue', secondContext), 'value-39', 'local storage hydration reads successive bounded pages');
+assert.equal(vm.runInContext('sessionValue', secondContext), 'yes', 'session storage survives page runtime recreation within the browsing session');
 secondRuntime.dispose();
 const errorContext = vm.createContext({});
 let errorResultRuntime;

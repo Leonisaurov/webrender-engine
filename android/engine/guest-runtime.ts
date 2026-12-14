@@ -68,6 +68,12 @@ type AndroidStylesheetTextLoader = (
   url: string,
   requestContext: { signal?: AbortSignal; initiatorUrl?: string },
 ) => Promise<string | null>;
+type AndroidStorageBridge = {
+  load(origin: string, offset: number): { entries: Array<[string, string]>; nextOffset: number; done: boolean };
+  set(origin: string, key: string, value: string): void;
+  remove(origin: string, key: string): void;
+  clear(origin: string): void;
+};
 type AndroidCryptoDigestTransfer = { algorithm: string; expectedBytes: number; receivedBytes: number; chunks: string[] };
 type AndroidTextDecoderRecord = { label: string; fatal: boolean; ignoreBOM: boolean; decoder: TextDecoder };
 type AndroidHtmlParseTransfer = { expectedChars: number; receivedChars: number; chunks: string[] };
@@ -132,6 +138,8 @@ const COMPUTED_STYLE_PROPERTY_NAMES = [...new Set([
   'font-variant-numeric', 'word-wrap', 'backdrop-filter', 'clip-path',
 ])];
 const localStorageByOrigin = new Map<string, Map<string, string>>();
+const sessionStorageByOrigin = new Map<string, Map<string, string>>();
+let sessionStorageChars = 0;
 const browserHistory: { entries: string[]; index: number; states: Array<string | null> } = { entries: [], index: -1, states: [] };
 let nextAndroidImageDecodeKey = 1;
 
@@ -1139,7 +1147,7 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
   private evaluating = false;
   private disposed = false;
   private documentTitle = '';
-  private readonly sessionStorage = new Map<string, string>();
+  private readonly localStorageAreasByOrigin = new Map<string, Map<string, string>>();
   private readonly fetchRequests = new Map<number, AndroidFetchRecord>();
   private readonly cssReplacements = new Map<number, AndroidCssReplacementRecord>();
   private readonly cssReplacementBySheet = new WeakMap<object, AndroidCssReplacementController>();
@@ -1169,6 +1177,7 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
     private readonly textDecoderBridge?: AndroidTextDecoderBridge,
     private readonly imageDecodeBridge?: AndroidImageDecodeBridge,
     private readonly stylesheetTextLoader?: AndroidStylesheetTextLoader,
+    private readonly storageBridge?: AndroidStorageBridge,
   ) {
     this.fontBridge = fontBridge;
     this.origin = this.originFor(this.engine.currentUrl);
@@ -1273,7 +1282,6 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
     this.canvasPaths.clear();
     this.cssObjects.clear();
     try { this.fontBridge?.dispose(); } catch { /* Font cache cleanup is best effort during page teardown. */ }
-    this.sessionStorage.clear();
     for (const request of this.fetchRequests.values()) {
       if (request.nativeId === undefined) continue;
       try { this.fetchBridge?.cancel(request.nativeId); } catch { /* Request cancellation is best effort during page teardown. */ }
@@ -1635,8 +1643,8 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
       case 'storage.key': return [...this.storage(request.kind).keys()][Math.max(0, Number(request.index) || 0)] ?? null;
       case 'storage.get': return this.storage(request.kind).get(boundedString(request.key, 8192)) ?? null;
       case 'storage.set': return this.setStorage(request);
-      case 'storage.remove': return this.storage(request.kind).delete(boundedString(request.key, 8192));
-      case 'storage.clear': this.storage(request.kind).clear(); return true;
+      case 'storage.remove': return this.removeStorage(request);
+      case 'storage.clear': return this.clearStorage(request);
       default: throw new Error('Unsupported Android guest API operation');
     }
   }
@@ -4067,12 +4075,56 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
   }
 
   private originFor(input: string): string {
-    return this.urlParts(input).origin;
+    return this.urlParts(input).origin.toLowerCase();
   }
 
   private storage(kind: unknown): Map<string, string> {
-    if (kind === 'session') return this.sessionStorage;
+    if (kind === 'session') {
+      if (this.origin === 'null') {
+        const error = new Error('sessionStorage is unavailable for this opaque origin');
+        error.name = 'SecurityError';
+        throw error;
+      }
+      let area = sessionStorageByOrigin.get(this.origin);
+      if (!area) {
+        if (sessionStorageByOrigin.size >= 256) {
+          const oldestOrigin = sessionStorageByOrigin.keys().next().value!;
+          const oldestArea = sessionStorageByOrigin.get(oldestOrigin);
+          if (oldestArea) for (const [key, value] of oldestArea) sessionStorageChars -= key.length + value.length;
+          sessionStorageByOrigin.delete(oldestOrigin);
+        }
+        area = new Map();
+        sessionStorageByOrigin.set(this.origin, area);
+      }
+      return area;
+    }
     if (kind !== 'local') throw new Error('Unsupported Android storage area');
+    if (this.storageBridge) {
+      let area = this.localStorageAreasByOrigin.get(this.origin);
+      if (!area) {
+        area = new Map();
+        let size = 0;
+        let offset = 0;
+        for (let pageIndex = 0; pageIndex < 1024 && offset < 4096; pageIndex++) {
+          const page = this.storageBridge.load(this.origin, offset);
+          if (!page || !Array.isArray(page.entries)) break;
+          for (const entry of page.entries) {
+            if (!Array.isArray(entry) || typeof entry[0] !== 'string' || typeof entry[1] !== 'string') continue;
+            const key = boundedString(entry[0], 8192);
+            const value = boundedString(entry[1], MAX_DOM_STRING_CHARS);
+            const nextSize = size + key.length + value.length;
+            if (area.has(key) || nextSize > MAX_STORAGE_CHARS || area.size >= 4096) continue;
+            area.set(key, value);
+            size = nextSize;
+          }
+          const nextOffset = Number(page.nextOffset);
+          if (page.done || !Number.isSafeInteger(nextOffset) || nextOffset <= offset || nextOffset > 4096) break;
+          offset = nextOffset;
+        }
+        this.localStorageAreasByOrigin.set(this.origin, area);
+      }
+      return area;
+    }
     let area = localStorageByOrigin.get(this.origin);
     if (!area) {
       if (localStorageByOrigin.size >= 256) localStorageByOrigin.delete(localStorageByOrigin.keys().next().value!);
@@ -4088,10 +4140,38 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
     const area = this.storage(request.kind);
     let size = 0;
     for (const [currentKey, currentValue] of area) size += currentKey.length + currentValue.length;
-    if (area.has(key)) size -= key.length + area.get(key)!.length;
+    const previousValue = area.get(key);
+    if (previousValue !== undefined) size -= key.length + previousValue.length;
     size += key.length + value.length;
-    if (area.size + (area.has(key) ? 0 : 1) > 4096 || size > MAX_STORAGE_CHARS) throw new Error('Android origin storage quota exceeded');
+    const nextSessionChars = request.kind === 'session'
+      ? sessionStorageChars - (previousValue === undefined ? 0 : key.length + previousValue.length) + key.length + value.length
+      : sessionStorageChars;
+    if (area.size + (previousValue === undefined ? 1 : 0) > 4096 || size > MAX_STORAGE_CHARS ||
+        (request.kind === 'session' && nextSessionChars > MAX_STORAGE_CHARS)) {
+      throw new Error('Android origin storage quota exceeded');
+    }
+    if (request.kind === 'local') this.storageBridge?.set(this.origin, key, value);
     area.set(key, value);
+    if (request.kind === 'session') sessionStorageChars = nextSessionChars;
+    return true;
+  }
+
+  private removeStorage(request: Record<string, any>): boolean {
+    const key = boundedString(request.key, 8192);
+    const area = this.storage(request.kind);
+    if (!area.has(key)) return false;
+    if (request.kind === 'local') this.storageBridge?.remove(this.origin, key);
+    if (request.kind === 'session') sessionStorageChars -= key.length + area.get(key)!.length;
+    return area.delete(key);
+  }
+
+  private clearStorage(request: Record<string, any>): boolean {
+    const area = this.storage(request.kind);
+    if (request.kind === 'local') this.storageBridge?.clear(this.origin);
+    if (request.kind === 'session') {
+      for (const [key, value] of area) sessionStorageChars -= key.length + value.length;
+    }
+    area.clear();
     return true;
   }
 
@@ -4189,6 +4269,7 @@ export function createAndroidGuestRuntime(
   textDecoderBridge?: AndroidTextDecoderBridge,
   imageDecodeBridge?: AndroidImageDecodeBridge,
   stylesheetTextLoader?: AndroidStylesheetTextLoader,
+  storageBridge?: AndroidStorageBridge,
 ): AndroidGuestScriptRuntime {
-  return new AndroidGuestScriptRuntime(engine, nativeEval, nativeDispose, scheduler, fetchBridge, nativePixelReadback, fontBridge, cryptoBridge, textDecoderBridge, imageDecodeBridge, stylesheetTextLoader);
+  return new AndroidGuestScriptRuntime(engine, nativeEval, nativeDispose, scheduler, fetchBridge, nativePixelReadback, fontBridge, cryptoBridge, textDecoderBridge, imageDecodeBridge, stylesheetTextLoader, storageBridge);
 }
