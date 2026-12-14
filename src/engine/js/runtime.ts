@@ -27,6 +27,7 @@ import { DOM_MATRIX_API_SOURCE } from './geometry';
 import { installStreamBindings } from '../media/stream-bindings';
 import { installAudioBindings } from '../media/audio-bindings';
 import { installTrackBindings } from '../media/track-bindings';
+import { installMediaCapabilities } from '../media/capabilities';
 import { readBoundedBody } from '../media/transport';
 import RELEASE_SYNC from '@jitl/quickjs-wasmfile-release-sync';
 
@@ -1942,6 +1943,7 @@ export class ScriptRuntime {
     setProp(nav, 'languages', (() => { const a = ctx.newArray(); this.arrayPush(a, ctx.newString('es')); return a; })());
     setProp(nav, 'platform', ctx.newString('AuroraSandbox'));
     ctx.setProp(nav, 'sendBeacon', ctx.newFunction('sendBeacon', () => ctx.newNumber(0)));
+    installMediaCapabilities(ctx,nav,()=>this.pumpJobs());
     setProp(global, 'navigator', nav);
 
     });
