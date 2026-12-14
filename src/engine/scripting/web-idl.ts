@@ -306,8 +306,12 @@ export const AURORA_WEB_IDL: readonly WebIDLInterface[] = [
     name: 'Location', attributes: [
       attr('href', 'DOMString', 'Location.href', 'Location.href'),
       attr('origin', 'DOMString', 'Location.origin'),
-      attr('pathname', 'DOMString', 'Location.pathname'),
-      attr('search', 'DOMString', 'Location.search'),
+      attr('protocol', 'DOMString', 'Location.protocol', 'Location.protocol'),
+      attr('host', 'DOMString', 'Location.host', 'Location.host'),
+      attr('hostname', 'DOMString', 'Location.hostname', 'Location.hostname'),
+      attr('port', 'DOMString', 'Location.port', 'Location.port'),
+      attr('pathname', 'DOMString', 'Location.pathname', 'Location.pathname'),
+      attr('search', 'DOMString', 'Location.search', 'Location.search'),
       attr('hash', 'DOMString', 'Location.hash', 'Location.hash'),
     ], operations: [
       op('assign', 'Location.assign', 'void', arg('url', 'DOMString')),

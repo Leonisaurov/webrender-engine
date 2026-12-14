@@ -923,6 +923,13 @@ const source = `
   location.href = "https://aurora.test/section/page?mode=lua#start"
   assert(location.href == "https://aurora.test/section/page?mode=lua#start")
   assert(location.pathname == "/section/page" and location.search == "?mode=lua" and location.hash == "#start")
+  location.pathname = "/section/path-setter"
+  location.search = "?mode=setter"
+  location.hash = "#fragment-setter"
+  assert(location.href == "https://aurora.test/section/path-setter?mode=setter#fragment-setter"
+    and location.pathname == "/section/path-setter" and location.search == "?mode=setter"
+    and location.hash == "#fragment-setter",
+    "Location component setters update the virtual URL through navigation")
   location:assign("../next.html?from=lua")
   assert(location.href == "https://aurora.test/next.html?from=lua")
   location:replace("./replaced.html?from=lua#replace")
@@ -1227,6 +1234,9 @@ engine.input.hits = previousHits;
 assert.equal(errors.length, 0, errors.map(String).join('\n'));
 assert.deepEqual(engine.navigations, [
   'https://aurora.test/section/page?mode=lua#start',
+  'https://aurora.test/section/path-setter?mode=lua#start',
+  'https://aurora.test/section/path-setter?mode=setter#start',
+  'https://aurora.test/section/path-setter?mode=setter#fragment-setter',
   'https://aurora.test/next.html?from=lua',
   'https://aurora.test/replaced.html?from=lua#replace',
 ]);

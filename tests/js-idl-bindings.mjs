@@ -295,6 +295,9 @@ try {
       'HashChangeEvent URL fields are readonly');
       assertGuest(window.devicePixelRatio === ${JSON.stringify(expectedDpr)},
         'Window.devicePixelRatio reflects the Engine DPR');
+      assertGuest(['href','protocol','host','hostname','port','pathname','search','hash']
+        .every(name => typeof Object.getOwnPropertyDescriptor(location, name)?.set === 'function'),
+      'QuickJS Location exposes writable URL components');
       const firstPerformanceTime = window.performance.now();
       const secondPerformanceTime = performance.now();
       assertGuest(window.performance === performance && firstPerformanceTime >= 0 &&

@@ -2786,15 +2786,21 @@ export class ScriptRuntime {
       try { href = new URL(currentHref, window.location.href).href; } catch { /* conserva el valor virtual */ }
       try { return new URL(href, 'http://localhost/'); } catch { return null; }
     };
+    const setLocationComponent = (property: 'protocol' | 'host' | 'hostname' | 'port' | 'pathname' | 'search', value: QuickJSHandle) => {
+      const next = currentLocationUrl();
+      if (!next) return;
+      next[property] = this.formatValue(value);
+      this.engine.navigate(next.href);
+    };
     locGet('href', () => this.engine.currentUrl && this.engine.currentUrl !== 'about:blank'
       ? String(this.engine.currentUrl) : window.location.href,
     (value) => this.engine.navigate(this.formatValue(value)));
-    locGet('protocol', () => currentLocationUrl()?.protocol ?? 'http:');
-    locGet('host', () => currentLocationUrl()?.host ?? 'localhost');
-    locGet('hostname', () => currentLocationUrl()?.hostname ?? 'localhost');
-    locGet('port', () => currentLocationUrl()?.port ?? '');
-    locGet('pathname', () => currentLocationUrl()?.pathname ?? '/');
-    locGet('search', () => currentLocationUrl()?.search ?? '');
+    locGet('protocol', () => currentLocationUrl()?.protocol ?? 'http:', (value) => setLocationComponent('protocol', value));
+    locGet('host', () => currentLocationUrl()?.host ?? 'localhost', (value) => setLocationComponent('host', value));
+    locGet('hostname', () => currentLocationUrl()?.hostname ?? 'localhost', (value) => setLocationComponent('hostname', value));
+    locGet('port', () => currentLocationUrl()?.port ?? '', (value) => setLocationComponent('port', value));
+    locGet('pathname', () => currentLocationUrl()?.pathname ?? '/', (value) => setLocationComponent('pathname', value));
+    locGet('search', () => currentLocationUrl()?.search ?? '', (value) => setLocationComponent('search', value));
     locGet('hash', () => currentLocationUrl()?.hash ?? '', (value) => {
       const next = currentLocationUrl();
       if (!next) return;

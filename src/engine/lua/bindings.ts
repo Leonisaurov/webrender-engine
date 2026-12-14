@@ -909,29 +909,15 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
   'Storage.removeItem': (target, args) => target.removeItem(String(args[0] ?? '')),
   'Storage.clear': (target) => target.clear(),
 
-  'Location.href': (target, args) => {
-    const location = target as LuaLocationFacade;
-    if (args.length) {
-      location.engine.navigate(String(args[0] ?? ''));
-      return;
-    }
-    return String(location.engine.currentUrl ?? 'about:blank');
-  },
+  'Location.href': (target, args) => setOrReadLocationValue(target, args, 'href'),
   'Location.origin': (target) => locationUrl(target)?.origin ?? 'null',
-  'Location.pathname': (target) => locationUrl(target)?.pathname ?? '',
-  'Location.search': (target) => locationUrl(target)?.search ?? '',
-  'Location.hash': (target, args) => {
-    const location = target as LuaLocationFacade;
-    const url = locationUrl(target);
-    if (args.length) {
-      if (url) {
-        url.hash = String(args[0] ?? '');
-        location.engine.navigate(url.href);
-      }
-      return;
-    }
-    return url?.hash ?? '';
-  },
+  'Location.protocol': (target, args) => setOrReadLocationValue(target, args, 'protocol'),
+  'Location.host': (target, args) => setOrReadLocationValue(target, args, 'host'),
+  'Location.hostname': (target, args) => setOrReadLocationValue(target, args, 'hostname'),
+  'Location.port': (target, args) => setOrReadLocationValue(target, args, 'port'),
+  'Location.pathname': (target, args) => setOrReadLocationValue(target, args, 'pathname'),
+  'Location.search': (target, args) => setOrReadLocationValue(target, args, 'search'),
+  'Location.hash': (target, args) => setOrReadLocationValue(target, args, 'hash'),
   'Location.assign': (target, args) => {
     (target as LuaLocationFacade).engine.navigate(String(args[0] ?? ''));
   },
@@ -1118,6 +1104,26 @@ function locationUrl(target: unknown): URL | null {
   if (!(target instanceof LuaLocationFacade)) return null;
   try { return new URL(String(target.engine.currentUrl ?? 'about:blank')); }
   catch { return null; }
+}
+
+type MutableLocationComponent = 'href' | 'protocol' | 'host' | 'hostname' | 'port' | 'pathname' | 'search' | 'hash';
+
+function setOrReadLocationValue(target: unknown, args: unknown[], property: MutableLocationComponent): string | void {
+  const location = target as LuaLocationFacade;
+  const url = locationUrl(target);
+  if (args.length) {
+    const value = String(args[0] ?? '');
+    if (property === 'href') {
+      location.engine.navigate(value);
+      return;
+    }
+    if (!url) return;
+    (url[property] as unknown as string) = value;
+    location.engine.navigate(url.href);
+    return;
+  }
+  if (property === 'href') return String(location.engine.currentUrl ?? 'about:blank');
+  return url?.[property] ?? '';
 }
 
 type MutableURLComponent = 'href' | 'protocol' | 'username' | 'password' | 'host' | 'hostname' | 'port' | 'pathname' | 'search' | 'hash';

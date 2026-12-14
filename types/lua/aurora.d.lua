@@ -525,8 +525,12 @@ function Storage:clear() end
 ---@class Location
 ---@field href string
 ---@field origin string (read-only)
----@field pathname string (read-only)
----@field search string (read-only)
+---@field protocol string
+---@field host string
+---@field hostname string
+---@field port string
+---@field pathname string
+---@field search string
 ---@field hash string
 local Location = {}
 
