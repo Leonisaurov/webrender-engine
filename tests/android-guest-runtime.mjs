@@ -397,13 +397,22 @@ try {
   };
   evaluateQuickJs(guestBootstrapSource);
   const guestGlobals = JSON.parse(evaluateQuickJs(
-    "JSON.stringify(['document','console','fetch','XMLHttpRequest','FormData','location','navigator'].map(key=>[key,typeof globalThis[key]]))",
+    "JSON.stringify(['document','console','fetch','XMLHttpRequest','FormData','location','navigator','DOMException','EventTarget','AbortController','AbortSignal'].map(key=>[key,typeof globalThis[key]]))",
   ));
   assert.deepEqual(guestGlobals, [
     ['document', 'object'], ['console', 'object'], ['fetch', 'function'],
     ['XMLHttpRequest', 'function'], ['FormData', 'function'], ['location', 'object'],
-    ['navigator', 'object'],
+    ['navigator', 'object'], ['DOMException', 'function'], ['EventTarget', 'function'],
+    ['AbortController', 'function'], ['AbortSignal', 'function'],
   ], 'QuickJS guest bootstrap must install page globals over its built-in read-only navigator');
+  assert.equal(evaluateQuickJs(
+    "(()=>{const controller=new AbortController(),reason=new DOMException('cancelled','AbortError');let events=0,target=false;"
+      + "controller.signal.addEventListener('abort',event=>{events++;target=event instanceof Event&&event.target===controller.signal});"
+      + "controller.abort(reason);controller.abort();const left=new AbortController(),right=new AbortController(),"
+      + "combined=AbortSignal.any([left.signal,right.signal]);let combinedEvents=0;combined.addEventListener('abort',()=>combinedEvents++);"
+      + "right.abort(reason);left.abort();return String(controller.signal instanceof EventTarget&&controller.signal.reason===reason"
+      + "&&events===1&&target&&combined.aborted&&combined.reason===reason&&combinedEvents===1)})()",
+  ), 'true', 'QuickJS Android bootstrap must install working EventTarget, DOMException, and AbortSignal globals');
 } finally {
   quickJsContext.dispose();
   quickJsRuntime.dispose();
