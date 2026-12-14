@@ -249,6 +249,22 @@ public final class QuickJsInstrumentation extends Instrumentation {
             }
             result.putString("network", "AURORA_HTTP_NAVIGATION_OK document and linked stylesheet");
 
+            phase("module-graph-start");
+            runtime.evaluateAwaitingPromise(
+                    "AuroraAndroid.load(null,320,600,'http://127.0.0.1:4174/modules.html')",
+                    "load-static-module-fixture.js", 20_000);
+            String modulePage = runtime.evaluate("AuroraAndroid.setViewport(320,600)",
+                    "paint-static-module-fixture.js", 20_000);
+            String moduleText = displayListText(modulePage);
+            if (!moduleText.contains("dependency>entry AURORA_MODULE_GRAPH_OK Aurora 42") ||
+                    !moduleText.contains("http://127.0.0.1:4174/module-helper.js|http://127.0.0.1:4174/module-api.js|http://127.0.0.1:4174/module-entry.js") ||
+                    !moduleText.contains("AURORA_DYNAMIC_IMPORT_BLOCKED")) {
+                throw new AssertionError("Same-origin static module graph did not execute in dependency order: "
+                        + moduleText);
+            }
+            result.putString("modules", "AURORA_MODULE_GRAPH_OK imports, re-exports, import.meta.url, dynamic-import rejection");
+            phase("module-graph-complete");
+
             phase("local-storage-start");
             String storageWriteHtml = "<!doctype html><html><body><p id=storage-write-result>pending</p><script>"
                     + "let localWrite='',sessionWrite='';"

@@ -65,6 +65,11 @@ for attempt in $(seq 1 40); do
   sleep 1
 done
 curl --fail --silent http://127.0.0.1:4174/network.html >/dev/null
+curl --fail --silent http://127.0.0.1:4174/modules.html | grep -Fq 'type="module"'
+curl --fail --silent http://127.0.0.1:4174/module-entry.js | grep -Fq 'module-api.js'
+curl --fail --silent http://127.0.0.1:4174/module-api.js | grep -Fq 'module-helper.js'
+curl --fail --silent http://127.0.0.1:4174/module-entry.js | grep -Fq 'import.meta.url'
+curl --fail --silent http://127.0.0.1:4174/module-entry.js | grep -Fq 'AURORA_DYNAMIC_IMPORT_BLOCKED'
 curl --fail --silent http://127.0.0.1:4174/input.html | grep -Fq 'Aurora IME test field'
 curl --fail --silent http://127.0.0.1:4174/image.html | grep -Fq 'red pixel fixture'
 curl --fail --silent http://127.0.0.1:4174/animation.html | grep -Fq 'aurora-fade'

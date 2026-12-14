@@ -28,7 +28,11 @@
 #define AURORA_MAX_GUEST_RUNTIME_MEMORY_BYTES (16 * 1024 * 1024)
 #define AURORA_MAX_GUEST_RUNTIME_STACK_BYTES (512 * 1024)
 #define AURORA_MAX_GUEST_EVALUATION_MS 250
+#define AURORA_GUEST_BOOTSTRAP_TIME_BUDGET_MS 2000
 #define AURORA_MAX_GUEST_JOBS_PER_EVALUATION 10000
+#define AURORA_MAX_GUEST_MODULES 32
+#define AURORA_MAX_GUEST_MODULE_SOURCE_BYTES (1024 * 1024)
+#define AURORA_MAX_GUEST_MODULE_NETWORK_MS 5000
 
 typedef struct AuroraRuntime AuroraRuntime;
 
@@ -43,6 +47,10 @@ typedef struct {
     int host_interrupted;
     int eval_active;
     int dispose_requested;
+    char module_page_origin[AURORA_MAX_GUEST_FILENAME_BYTES];
+    unsigned int module_count;
+    size_t module_source_bytes;
+    uint64_t module_network_time_ns;
 } AuroraGuestRuntime;
 
 struct AuroraRuntime {
@@ -51,6 +59,8 @@ struct AuroraRuntime {
     JNIEnv *current_env;
     jclass runtime_class;
     jmethodID resource_request_method;
+    jmethodID module_resolve_method;
+    jmethodID module_load_method;
     jmethodID resource_start_method;
     jmethodID resource_poll_method;
     jmethodID resource_cancel_method;
@@ -987,6 +997,173 @@ static JSValue native_guest_rpc(JSContext *context, JSValueConst this_value,
     return guest_response;
 }
 
+static char *android_module_normalize(JSContext *context, const char *base_name,
+                                      const char *module_name, void *opaque) {
+    AuroraGuestRuntime *guest = (AuroraGuestRuntime *)opaque;
+    if (guest == NULL || guest->host == NULL || guest->host->current_env == NULL ||
+        guest->host->module_resolve_method == NULL || guest->module_page_origin[0] == '\0') {
+        JS_ThrowInternalError(context, "Android module URL resolver is unavailable");
+        return NULL;
+    }
+    JNIEnv *env = guest->host->current_env;
+    jstring java_base = utf8_to_java_string(env, base_name, strlen(base_name));
+    jstring java_specifier = utf8_to_java_string(env, module_name, strlen(module_name));
+    jstring java_origin = utf8_to_java_string(env, guest->module_page_origin,
+                                               strlen(guest->module_page_origin));
+    if (java_base == NULL || java_specifier == NULL || java_origin == NULL) {
+        if (java_base != NULL) (*env)->DeleteLocalRef(env, java_base);
+        if (java_specifier != NULL) (*env)->DeleteLocalRef(env, java_specifier);
+        if (java_origin != NULL) (*env)->DeleteLocalRef(env, java_origin);
+        JS_ThrowOutOfMemory(context);
+        return NULL;
+    }
+    jstring java_resolved = (jstring)(*env)->CallStaticObjectMethod(
+        env, guest->host->runtime_class, guest->host->module_resolve_method,
+        java_base, java_specifier, java_origin);
+    (*env)->DeleteLocalRef(env, java_base);
+    (*env)->DeleteLocalRef(env, java_specifier);
+    (*env)->DeleteLocalRef(env, java_origin);
+    if ((*env)->ExceptionCheck(env)) {
+        (*env)->ExceptionClear(env);
+        if (java_resolved != NULL) (*env)->DeleteLocalRef(env, java_resolved);
+        JS_ThrowReferenceError(context, "Android module import is invalid or cross-origin");
+        return NULL;
+    }
+    if (java_resolved == NULL) {
+        JS_ThrowReferenceError(context, "Android module resolver returned no URL");
+        return NULL;
+    }
+    size_t resolved_length = 0;
+    char *resolved_utf8 = java_string_to_utf8(env, java_resolved, &resolved_length);
+    (*env)->DeleteLocalRef(env, java_resolved);
+    if (resolved_utf8 == NULL || resolved_length == 0 ||
+        resolved_length >= AURORA_MAX_GUEST_FILENAME_BYTES) {
+        free(resolved_utf8);
+        JS_ThrowRangeError(context, "Android module URL exceeds its limit");
+        return NULL;
+    }
+    char *normalized = js_malloc(context, resolved_length + 1);
+    if (normalized == NULL) {
+        free(resolved_utf8);
+        return NULL;
+    }
+    memcpy(normalized, resolved_utf8, resolved_length);
+    normalized[resolved_length] = '\0';
+    free(resolved_utf8);
+    return normalized;
+}
+
+static int android_module_set_import_meta_url(JSContext *context, JSValueConst module_value) {
+    if (!JS_IsModule(module_value)) {
+        JS_ThrowInternalError(context, "Android module bytecode is invalid");
+        return -1;
+    }
+    JSModuleDef *module = JS_VALUE_GET_PTR(module_value);
+    JSValue import_meta = JS_GetImportMeta(context, module);
+    if (JS_IsException(import_meta)) return -1;
+    JSAtom import_name = JS_GetModuleName(context, module);
+    if (import_name == JS_ATOM_NULL) {
+        JS_FreeValue(context, import_meta);
+        JS_ThrowInternalError(context, "Android module has no canonical URL");
+        return -1;
+    }
+    JSValue import_url = JS_AtomToValue(context, import_name);
+    JS_FreeAtom(context, import_name);
+    if (JS_IsException(import_url)) {
+        JS_FreeValue(context, import_meta);
+        return -1;
+    }
+    int result = JS_SetPropertyStr(context, import_meta, "url", import_url);
+    JS_FreeValue(context, import_meta);
+    return result < 0 ? -1 : 0;
+}
+
+static JSModuleDef *android_module_load(JSContext *context, const char *module_name,
+                                       void *opaque) {
+    AuroraGuestRuntime *guest = (AuroraGuestRuntime *)opaque;
+    if (guest == NULL || guest->host == NULL || guest->host->current_env == NULL ||
+        guest->host->module_load_method == NULL || guest->module_page_origin[0] == '\0') {
+        JS_ThrowInternalError(context, "Android module loader is unavailable");
+        return NULL;
+    }
+    if (++guest->module_count > AURORA_MAX_GUEST_MODULES) {
+        JS_ThrowRangeError(context, "Android module graph exceeds 32 files");
+        return NULL;
+    }
+    JNIEnv *env = guest->host->current_env;
+    jstring java_url = utf8_to_java_string(env, module_name, strlen(module_name));
+    jstring java_origin = utf8_to_java_string(env, guest->module_page_origin,
+                                               strlen(guest->module_page_origin));
+    if (java_url == NULL || java_origin == NULL) {
+        if (java_url != NULL) (*env)->DeleteLocalRef(env, java_url);
+        if (java_origin != NULL) (*env)->DeleteLocalRef(env, java_origin);
+        JS_ThrowOutOfMemory(context);
+        return NULL;
+    }
+    const uint64_t network_started_ns = monotonic_now_ns();
+    jstring java_source = (jstring)(*env)->CallStaticObjectMethod(
+        env, guest->host->runtime_class, guest->host->module_load_method,
+        java_url, java_origin);
+    const uint64_t network_elapsed_ns = monotonic_now_ns() - network_started_ns;
+    guest->module_network_time_ns += network_elapsed_ns;
+    if (guest->eval_active) guest->deadline_ns += (int64_t)network_elapsed_ns;
+    (*env)->DeleteLocalRef(env, java_url);
+    (*env)->DeleteLocalRef(env, java_origin);
+    if (guest->module_network_time_ns > (uint64_t)AURORA_MAX_GUEST_MODULE_NETWORK_MS * 1000000ULL) {
+        if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+        if (java_source != NULL) (*env)->DeleteLocalRef(env, java_source);
+        JS_ThrowRangeError(context, "Android module graph exceeded its network-time limit");
+        return NULL;
+    }
+    if ((*env)->ExceptionCheck(env)) {
+        (*env)->ExceptionClear(env);
+        if (java_source != NULL) (*env)->DeleteLocalRef(env, java_source);
+        JS_ThrowReferenceError(context, "Android could not load the same-origin module");
+        return NULL;
+    }
+    if (java_source == NULL) {
+        JS_ThrowReferenceError(context, "Android module response was empty");
+        return NULL;
+    }
+    size_t source_length = 0;
+    char *source = java_string_to_utf8(env, java_source, &source_length);
+    (*env)->DeleteLocalRef(env, java_source);
+    if (source == NULL) {
+        JS_ThrowOutOfMemory(context);
+        return NULL;
+    }
+    if (source_length > AURORA_MAX_GUEST_SOURCE_BYTES ||
+        source_length > AURORA_MAX_GUEST_MODULE_SOURCE_BYTES - guest->module_source_bytes) {
+        free(source);
+        JS_ThrowRangeError(context, "Android module graph exceeds its source-size limit");
+        return NULL;
+    }
+    guest->module_source_bytes += source_length;
+    JSValue compiled = JS_Eval(context, source, source_length, module_name,
+                               JS_EVAL_TYPE_MODULE | JS_EVAL_FLAG_COMPILE_ONLY);
+    free(source);
+    if (JS_IsException(compiled)) return NULL;
+    if (android_module_set_import_meta_url(context, compiled) < 0) {
+        JS_FreeValue(context, compiled);
+        return NULL;
+    }
+    JSModuleDef *module = JS_VALUE_GET_PTR(compiled);
+    JS_FreeValue(context, compiled);
+    return module;
+}
+
+static void android_reject_dynamic_import(JSContext *context, const char *base_name,
+                                          const char *module_name, JSValue token,
+                                          JSValueConst attributes, void *opaque) {
+    (void)base_name;
+    (void)module_name;
+    (void)attributes;
+    (void)opaque;
+    JS_ThrowTypeError(context, "Dynamic imports are not supported by the Android guest runtime");
+    JSValue exception = JS_GetException(context);
+    JS_FinishDynamicImport(context, token, JS_EXCEPTION, exception);
+}
+
 static AuroraGuestRuntime *create_guest_runtime(AuroraRuntime *host) {
     AuroraGuestRuntime *guest = (AuroraGuestRuntime *)calloc(1, sizeof(AuroraGuestRuntime));
     if (guest == NULL) return NULL;
@@ -997,6 +1174,9 @@ static AuroraGuestRuntime *create_guest_runtime(AuroraRuntime *host) {
         free(guest);
         return NULL;
     }
+    JS_SetModuleLoaderFunc(guest->runtime, android_module_normalize,
+                           android_module_load, guest);
+    JS_SetDynamicImportFunc(guest->runtime, android_reject_dynamic_import, guest);
     JS_SetMemoryLimit(guest->runtime, host->guest_memory_limit_bytes);
     JS_SetMaxStackSize(guest->runtime, host->guest_stack_limit_bytes);
     JS_SetInterruptHandler(guest->runtime, guest_interrupt_at_deadline, guest);
@@ -1067,24 +1247,32 @@ static JSValue native_guest_eval(JSContext *context, JSValueConst this_value,
     if (host->guest_eval_active) {
         return JS_ThrowInternalError(context, "Nested Android guest evaluation is blocked");
     }
-    if (argc != 2 || !JS_IsString(argv[0]) || !JS_IsString(argv[1])) {
-        return JS_ThrowTypeError(context, "Android guest evaluation expects source and filename strings");
+    if ((argc != 2 && argc != 4) || !JS_IsString(argv[0]) || !JS_IsString(argv[1]) ||
+        (argc == 4 && (!JS_IsBool(argv[2]) || !JS_IsString(argv[3])))) {
+        return JS_ThrowTypeError(context, "Android guest evaluation expects source, filename, module mode and origin");
     }
+    const int module_mode = argc == 4 && JS_ToBool(context, argv[2]) > 0;
 
     size_t source_length = 0;
     size_t filename_length = 0;
+    size_t origin_length = 0;
     const char *source = JS_ToCStringLen2(context, &source_length, argv[0], 0);
     const char *filename = JS_ToCStringLen2(context, &filename_length, argv[1], 0);
-    if (source == NULL || filename == NULL) {
+    const char *module_origin = argc == 4 ? JS_ToCStringLen2(context, &origin_length, argv[3], 0) : NULL;
+    if (source == NULL || filename == NULL || (argc == 4 && module_origin == NULL)) {
         if (source != NULL) JS_FreeCString(context, source);
         if (filename != NULL) JS_FreeCString(context, filename);
+        if (module_origin != NULL) JS_FreeCString(context, module_origin);
         return JS_EXCEPTION;
     }
     if (source_length > AURORA_MAX_GUEST_SOURCE_BYTES ||
         filename_length == 0 || filename_length > AURORA_MAX_GUEST_FILENAME_BYTES ||
-        memchr(filename, '\0', filename_length) != NULL) {
+        memchr(filename, '\0', filename_length) != NULL ||
+        (module_mode && (origin_length == 0 || origin_length >= AURORA_MAX_GUEST_FILENAME_BYTES ||
+                         memchr(module_origin, '\0', origin_length) != NULL))) {
         JS_FreeCString(context, source);
         JS_FreeCString(context, filename);
+        if (module_origin != NULL) JS_FreeCString(context, module_origin);
         return JS_ThrowRangeError(context, "Android guest script exceeds its source or filename limit");
     }
 
@@ -1097,7 +1285,23 @@ static JSValue native_guest_eval(JSContext *context, JSValueConst this_value,
     if (guest == NULL) {
         JS_FreeCString(context, source);
         JS_FreeCString(context, filename);
+        if (module_origin != NULL) JS_FreeCString(context, module_origin);
         return JS_ThrowOutOfMemory(context);
+    }
+
+    if (module_mode) {
+        memcpy(guest->module_page_origin, module_origin, origin_length);
+        guest->module_page_origin[origin_length] = '\0';
+        guest->module_count = 1;
+        guest->module_source_bytes = source_length;
+        guest->module_network_time_ns = 0;
+        if (guest->module_count > AURORA_MAX_GUEST_MODULES ||
+            guest->module_source_bytes > AURORA_MAX_GUEST_MODULE_SOURCE_BYTES) {
+            JS_FreeCString(context, source);
+            JS_FreeCString(context, filename);
+            JS_FreeCString(context, module_origin);
+            return JS_ThrowRangeError(context, "Android module entry exceeds its graph-size limit");
+        }
     }
 
     host->guest_eval_active = 1;
@@ -1105,9 +1309,30 @@ static JSValue native_guest_eval(JSContext *context, JSValueConst this_value,
     guest->interrupted = 0;
     guest->host_interrupted = 0;
     guest->dispose_requested = 0;
-    guest->deadline_ns = monotonic_now_ns() + host->guest_time_budget_ms * 1000000LL;
+    int64_t guest_time_budget_ms = host->guest_time_budget_ms;
+    static const char bootstrap_filename[] = "<aurora-android-bootstrap>";
+    if (!module_mode && filename_length == sizeof(bootstrap_filename) - 1 &&
+        memcmp(filename, bootstrap_filename, sizeof(bootstrap_filename) - 1) == 0 &&
+        guest_time_budget_ms < AURORA_GUEST_BOOTSTRAP_TIME_BUDGET_MS) {
+        guest_time_budget_ms = AURORA_GUEST_BOOTSTRAP_TIME_BUDGET_MS;
+    }
+    guest->deadline_ns = monotonic_now_ns() + guest_time_budget_ms * 1000000LL;
     guest->interrupt_enabled = 1;
-    JSValue result = JS_Eval(guest->context, source, source_length, filename, JS_EVAL_TYPE_GLOBAL);
+    JSValue result;
+    if (module_mode) {
+        result = JS_Eval(guest->context, source, source_length, filename,
+                         JS_EVAL_TYPE_MODULE | JS_EVAL_FLAG_COMPILE_ONLY);
+        if (!JS_IsException(result)) {
+            if (android_module_set_import_meta_url(guest->context, result) < 0) {
+                JS_FreeValue(guest->context, result);
+                result = JS_EXCEPTION;
+            } else {
+                result = JS_EvalFunction(guest->context, result);
+            }
+        }
+    } else {
+        result = JS_Eval(guest->context, source, source_length, filename, JS_EVAL_TYPE_GLOBAL);
+    }
     int failed = JS_IsException(result);
     if (failed) {
         JSValue guest_exception = JS_GetException(guest->context);
@@ -1136,6 +1361,7 @@ static JSValue native_guest_eval(JSContext *context, JSValueConst this_value,
     JS_FreeValue(guest->context, result);
     JS_FreeCString(context, source);
     JS_FreeCString(context, filename);
+    if (module_origin != NULL) JS_FreeCString(context, module_origin);
 
     const int interrupted = guest->interrupted;
     const int host_interrupted = guest->host_interrupted;
@@ -1297,6 +1523,10 @@ Java_com_aurora_runtime_NativeQuickJsRuntime_nativeCreate(JNIEnv *env, jclass ty
                                                            jlong guest_time_budget_ms) {
     jmethodID resource_request_method = (*env)->GetStaticMethodID(
         env, type, "requestResource", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;");
+    jmethodID module_resolve_method = (*env)->GetStaticMethodID(
+        env, type, "resolvePageModuleUrl", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;");
+    jmethodID module_load_method = (*env)->GetStaticMethodID(
+        env, type, "loadPageModuleSource", "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;");
     jmethodID resource_start_method = (*env)->GetStaticMethodID(
         env, type, "startPageResourceRequest", "(JLjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)J");
     jmethodID resource_poll_method = (*env)->GetStaticMethodID(
@@ -1325,7 +1555,8 @@ Java_com_aurora_runtime_NativeQuickJsRuntime_nativeCreate(JNIEnv *env, jclass ty
         env, type, "scheduleTimerFromNative", "(JIJZ)V");
     jmethodID cancel_timer_method = (*env)->GetStaticMethodID(
         env, type, "cancelTimerFromNative", "(JI)V");
-    if (resource_request_method == NULL || resource_start_method == NULL || resource_poll_method == NULL ||
+    if (resource_request_method == NULL || module_resolve_method == NULL || module_load_method == NULL ||
+        resource_start_method == NULL || resource_poll_method == NULL ||
         resource_cancel_method == NULL || text_measure_method == NULL || crypto_random_method == NULL || crypto_digest_method == NULL ||
         text_decoder_canonicalize_method == NULL || text_decoder_decode_method == NULL || text_decoder_release_method == NULL ||
         canvas_read_method == NULL || request_frame_method == NULL ||
@@ -1344,6 +1575,8 @@ Java_com_aurora_runtime_NativeQuickJsRuntime_nativeCreate(JNIEnv *env, jclass ty
     }
     state->runtime_class = runtime_class;
     state->resource_request_method = resource_request_method;
+    state->module_resolve_method = module_resolve_method;
+    state->module_load_method = module_load_method;
     state->resource_start_method = resource_start_method;
     state->resource_poll_method = resource_poll_method;
     state->resource_cancel_method = resource_cancel_method;

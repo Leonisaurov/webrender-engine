@@ -6,6 +6,7 @@
 export type NetworkDestination =
   | 'document'
   | 'script'
+  | 'module'
   | 'stylesheet'
   | 'svg'
   | 'image'

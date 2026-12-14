@@ -191,6 +191,7 @@ const cancelledFetches = [];
 const startedPageRequests = new Map();
 const canvasReadbackCalls = [];
 const localStorageBacking = new Map();
+const nativeModuleEvaluations = [];
 const storageBridge = {
   load(origin, offset) {
     const entries = [...(localStorageBacking.get(origin) ?? new Map()).entries()];
@@ -338,7 +339,10 @@ const fontBridge = {
 context.__auroraGuestRpc = request => runtime.dispatchGuestRpc(request);
 runtime = new AndroidGuestScriptRuntime(
   engine,
-  (source, filename) => vm.runInContext(source, context, { filename, timeout: 5000 }),
+  (source, filename, module = false, origin = '') => {
+    if (module) { nativeModuleEvaluations.push({ source, filename, origin }); return undefined; }
+    return vm.runInContext(source, context, { filename, timeout: 5000 });
+  },
   () => { disposedNativeRuntime = true; },
   scheduler,
   fetchBridge,
@@ -361,6 +365,13 @@ runtime = new AndroidGuestScriptRuntime(
 );
 const runtimeErrors = [];
 runtime.onError = (error, source) => runtimeErrors.push({ message: String(error?.message ?? error), source });
+
+runtime.evalModule('import { helper } from "./helper.js"; export { helper };', 'https://aurora.test/app.js');
+assert.deepEqual(nativeModuleEvaluations, [{
+  source: 'import { helper } from "./helper.js"; export { helper };',
+  filename: 'https://aurora.test/app.js',
+  origin: 'https://aurora.test',
+}], 'Android guest module evaluation preserves its URL and page origin for the native loader');
 
 runtime.evalScript(`
   const randomBytes = new Uint8Array(8);

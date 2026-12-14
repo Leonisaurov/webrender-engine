@@ -27,7 +27,7 @@ import {
   takeMutationRecords,
 } from '../../src/engine/dom/mutation';
 
-type GuestEval = (source: string, filename: string) => unknown;
+type GuestEval = (source: string, filename: string, module: boolean, origin: string) => unknown;
 type GuestDispose = () => void;
 type CanvasPixelReadback = (commandsJson: string, x: number, y: number, width: number, height: number,
   canvasWidth: number, canvasHeight: number) => string;
@@ -1136,7 +1136,7 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
   private readonly fontBridge?: AndroidFontBridge;
   private readonly pageCanvases = new Set<CanvasRecorder>();
   private readonly eventsById = new Map<number, EngineEvent>();
-  private readonly queuedGuestCalls: Array<{ source: string; filename: string; releaseEvent?: number }> = [];
+  private readonly queuedGuestCalls: Array<{ source: string; filename: string; releaseEvent?: number; module: boolean }> = [];
   private nextListenerId = 1;
   private nextFetchId = 1;
   private nextCryptoDigestId = 1;
@@ -1214,13 +1214,7 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
   }
 
   evalModule(code: string, filename = '<module>'): void {
-    // QuickJS-NG's bounded guest callback currently evaluates classic scripts.
-    // Module syntax stays disabled until a module loader can preserve imports.
-    if (/^\s*(?:import|export)\b/m.test(code)) {
-      this.onError(new Error('JavaScript modules are not yet available in Android pages'), filename);
-      return;
-    }
-    this.evalScript(code, filename);
+    if (!this.disposed) this.evaluateGuest(String(code), String(filename), undefined, true);
   }
 
   fireWindowEvent(event: EngineEvent): void {
@@ -1313,7 +1307,7 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
     try { this.nativeDispose(); } catch { /* Native teardown is best effort after owner-thread close. */ }
   }
 
-  private evaluateGuest(source: string, filename: string, releaseEvent?: number): void {
+  private evaluateGuest(source: string, filename: string, releaseEvent?: number, module = false): void {
     if (this.disposed) return;
     if (this.evaluating) {
       if (this.queuedGuestCalls.length >= MAX_QUEUED_CALLBACKS) {
@@ -1321,12 +1315,12 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
         if (releaseEvent !== undefined) this.eventsById.delete(releaseEvent);
         return;
       }
-      this.queuedGuestCalls.push({ source, filename, releaseEvent });
+      this.queuedGuestCalls.push({ source, filename, releaseEvent, module });
       return;
     }
     this.evaluating = true;
     try {
-      const outcome = this.nativeEval(source, filename);
+      const outcome = this.nativeEval(source, filename, module, this.origin);
       const errorResult = outcome && typeof outcome === 'object'
         ? Object.getOwnPropertyDescriptor(outcome, '__auroraGuestError')?.value
         : undefined;
@@ -1343,7 +1337,7 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
   private drainGuestCalls(): void {
     while (!this.disposed && !this.evaluating && this.queuedGuestCalls.length) {
       const next = this.queuedGuestCalls.shift()!;
-      this.evaluateGuest(next.source, next.filename, next.releaseEvent);
+      this.evaluateGuest(next.source, next.filename, next.releaseEvent, next.module);
     }
   }
 

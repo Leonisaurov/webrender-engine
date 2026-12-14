@@ -540,6 +540,10 @@ const networkBackend: NetworkBackend = {
     if (request.destination === 'fetch') {
       throw new Error('Page JavaScript networking is not available in the Android runtime');
     }
+    if (request.destination === 'module' && request.initiatorUrl &&
+        new URL(request.url).origin !== new URL(request.initiatorUrl).origin) {
+      throw new Error('Cross-origin Android module scripts are blocked');
+    }
     if (request.destination !== 'document' &&
         /^https:/i.test(request.initiatorUrl ?? '') && /^http:/i.test(request.url)) {
       throw new Error('HTTPS pages cannot load cleartext HTTP subresources');

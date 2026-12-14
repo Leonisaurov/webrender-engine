@@ -1010,7 +1010,7 @@ export class RenderEngine {
           try {
             const res = await this.networkBackend.request({
               url: resolved,
-              destination: 'script',
+              destination: type === 'module' ? 'module' : 'script',
               initiatorUrl: url,
               signal: options.signal,
             });

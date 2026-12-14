@@ -74,6 +74,8 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
     private static final int MAX_NETWORK_REDIRECTS = 8;
     private static final int MAX_NETWORK_BODY_BYTES = 4 * 1024 * 1024;
     private static final int MAX_PAGE_FETCH_BODY_BYTES = 512 * 1024;
+    private static final int MAX_PAGE_MODULE_SOURCE_BYTES = 256 * 1024;
+    private static final int MAX_PAGE_MODULE_TIMEOUT_MS = 2_000;
     private static final int MAX_STYLESHEET_BODY_BYTES = 512 * 1024;
     private static final int MAX_LOCAL_STORAGE_ENTRIES = 4096;
     private static final int MAX_LOCAL_STORAGE_CHARS = 5 * 1024 * 1024;
@@ -723,6 +725,46 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
         return requestResource(rawUrl, destination, method, null, null, null, false);
     }
 
+    /** Resolves one static module specifier while enforcing the page's same-origin module subset. */
+    private static String resolvePageModuleUrl(String baseUrl, String specifier, String pageOrigin) throws Exception {
+        URI base = normalizeHttpUri(baseUrl);
+        URI originUri = normalizeHttpUri(pageOrigin);
+        String origin = originOf(originUri);
+        if (!originOf(base).equals(origin)) throw new IOException("Module base URL is outside the page origin");
+        URI parsedSpecifier = new URI(specifier == null ? "" : specifier.trim());
+        if (parsedSpecifier.toString().isEmpty() || (!parsedSpecifier.isAbsolute() &&
+                !parsedSpecifier.toString().startsWith("./") &&
+                !parsedSpecifier.toString().startsWith("../") &&
+                !parsedSpecifier.toString().startsWith("/"))) {
+            throw new IOException("Bare module specifiers are not supported on Android");
+        }
+        URI resolved = parsedSpecifier.isAbsolute() ? parsedSpecifier : base.resolve(parsedSpecifier);
+        URI target = normalizeHttpUri(resolved.toASCIIString());
+        if (!originOf(target).equals(origin)) throw new IOException("Cross-origin module imports are blocked on Android");
+        return target.toASCIIString();
+    }
+
+    /** Fetches and bounds one module source before QuickJS compiles it in the page context. */
+    private static String loadPageModuleSource(String rawUrl, String pageOrigin) throws Exception {
+        URI target = normalizeHttpUri(rawUrl);
+        String origin = originOf(normalizeHttpUri(pageOrigin));
+        if (!originOf(target).equals(origin)) throw new IOException("Cross-origin module loads are blocked on Android");
+        String responseJson = requestResourceWithBodyBytes(target.toASCIIString(), "module", "GET",
+                null, null, origin, false, MAX_PAGE_MODULE_TIMEOUT_MS);
+        JSONObject response = new JSONObject(responseJson);
+        if (response.optInt("status", 0) < HttpURLConnection.HTTP_OK ||
+                response.optInt("status", 0) >= HttpURLConnection.HTTP_MULT_CHOICE) {
+            throw new IOException("Android module request returned HTTP " + response.optInt("status", 0));
+        }
+        URI finalUrl = normalizeHttpUri(response.optString("url", target.toASCIIString()));
+        if (!originOf(finalUrl).equals(origin)) throw new IOException("Cross-origin module redirect is blocked on Android");
+        String source = response.optString("body", "");
+        if (source.getBytes(StandardCharsets.UTF_8).length > MAX_PAGE_MODULE_SOURCE_BYTES) {
+            throw new IOException("Android module source exceeds 256 KiB");
+        }
+        return source;
+    }
+
     /** Supplies bounded cryptographic bytes to the isolated page runtime. */
     private static String randomBytesBase64(int length) {
         if (length < 1 || length > MAX_CRYPTO_RANDOM_BYTES) {
@@ -965,6 +1007,13 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
     private static String requestResourceWithBodyBytes(String rawUrl, String destination, String method,
                                           Map<String, String> requestHeaders, byte[] requestBodyBytes,
                                           String requestOrigin, boolean manualRedirect) throws Exception {
+        return requestResourceWithBodyBytes(rawUrl, destination, method, requestHeaders, requestBodyBytes,
+                requestOrigin, manualRedirect, NETWORK_TOTAL_TIMEOUT_MS);
+    }
+
+    private static String requestResourceWithBodyBytes(String rawUrl, String destination, String method,
+                                          Map<String, String> requestHeaders, byte[] requestBodyBytes,
+                                          String requestOrigin, boolean manualRedirect, int totalTimeoutMs) throws Exception {
         if (destination != null && destination.startsWith("image-data|")) {
             return decodeBlobImage(rawUrl, destination, method, requestBodyBytes);
         }
@@ -1042,7 +1091,11 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
         Map<String, String> currentHeaders = requestHeaders == null
                 ? new HashMap<String, String>() : new HashMap<>(requestHeaders);
         boolean redirected = false;
-        long deadlineNanos = System.nanoTime() + NETWORK_TOTAL_TIMEOUT_MS * 1_000_000L;
+        int boundedTotalTimeoutMs = Math.max(1, Math.min(NETWORK_TOTAL_TIMEOUT_MS, totalTimeoutMs));
+        if ("module".equals(requestDestination)) {
+            boundedTotalTimeoutMs = Math.min(boundedTotalTimeoutMs, MAX_PAGE_MODULE_TIMEOUT_MS);
+        }
+        long deadlineNanos = System.nanoTime() + boundedTotalTimeoutMs * 1_000_000L;
         if ("fetch".equals(requestDestination) && requestOrigin != null &&
                 !requestOrigin.equals(originOf(initialUri)) && requiresCorsPreflight(currentMethod, currentHeaders)) {
             performCorsPreflight(initialUri, requestOrigin, currentMethod, currentHeaders, deadlineNanos);
@@ -1140,7 +1193,8 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
             try {
                 int bodyLimit = "fetch".equals(requestDestination) ? MAX_PAGE_FETCH_BODY_BYTES
                         : "font".equals(requestDestination) ? MAX_WEB_FONT_BYTES
-                        : "stylesheet".equals(requestDestination) ? MAX_STYLESHEET_BODY_BYTES : MAX_NETWORK_BODY_BYTES;
+                        : "stylesheet".equals(requestDestination) ? MAX_STYLESHEET_BODY_BYTES
+                        : "module".equals(requestDestination) ? MAX_PAGE_MODULE_SOURCE_BYTES : MAX_NETWORK_BODY_BYTES;
                 byte[] body = readBoundedBody(connection, status, deadlineNanos, bodyLimit);
                 JSONObject headers = normalizedHeaders(connection.getHeaderFields());
                 String contentType = connection.getContentType();
@@ -1533,6 +1587,7 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
     private static boolean isSupportedDestination(String destination) {
         return "document".equals(destination)
                 || "script".equals(destination)
+                || "module".equals(destination)
                 || "stylesheet".equals(destination)
                 || "svg".equals(destination)
                 || "image".equals(destination)
