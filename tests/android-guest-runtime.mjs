@@ -56,6 +56,7 @@ const scheduler = {
 
 const engine = {
   document,
+  viewport: { width: 320, height: 600 },
   listeners: new Map(),
   on(event, callback) {
     if (!this.listeners.has(event)) this.listeners.set(event, new Set());
@@ -1020,7 +1021,7 @@ runtime.evalScript(`card.classList.replace('active', 'ready'); card.classList.va
 assert.equal(card.classList.contains('ready'), true);
 assert.equal(card.classList.contains('selected'), true);
 assert.equal(card.style.getPropertyPriority('--aurora-test'), 'important');
-assert.equal(vm.runInContext(`['document', 'Node', 'NodeList', 'HTMLCollection', 'CSS', 'URL', 'URLSearchParams', 'TextEncoder', 'TextDecoder', 'TextEncoderStream', 'TextDecoderStream', 'FormData', 'Headers', 'Request', 'Response', 'Blob', 'File', 'FileReader', 'ReadableStream', 'ReadableStreamDefaultReader', 'ReadableStreamDefaultController', 'DOMParser', 'fetch', 'XMLHttpRequest', 'AbortSignal', 'AbortController', 'EventTarget', 'Event', 'ProgressEvent', 'UIEvent', 'MouseEvent', 'PointerEvent', 'KeyboardEvent', 'WheelEvent', 'CustomEvent', 'InputEvent', 'FocusEvent', 'SubmitEvent', 'FormDataEvent', 'ResizeEvent', 'MediaQueryListEvent', 'IdleDeadline', 'requestIdleCallback', 'cancelIdleCallback', 'MutationObserver', 'ResizeObserver', 'ResizeObserverEntry', 'ResizeObserverSize', 'DOMMatrix', 'DOMPoint', 'Range', 'Selection', 'NodeFilter', 'NodeIterator', 'TreeWalker', 'CanvasRenderingContext2D', 'OffscreenCanvasRenderingContext2D', 'CanvasGradient', 'CanvasPattern', 'OffscreenCanvas', 'ImageBitmap', 'createImageBitmap', 'history', 'localStorage', 'sessionStorage', 'matchMedia', 'requestAnimationFrame'].every(name => typeof globalThis[name] !== 'undefined')`, context), true,
+assert.equal(vm.runInContext(`['document', 'Node', 'NodeList', 'HTMLCollection', 'CSS', 'URL', 'URLSearchParams', 'TextEncoder', 'TextDecoder', 'TextEncoderStream', 'TextDecoderStream', 'FormData', 'Headers', 'Request', 'Response', 'Blob', 'File', 'FileReader', 'ReadableStream', 'ReadableStreamDefaultReader', 'ReadableStreamDefaultController', 'DOMParser', 'fetch', 'XMLHttpRequest', 'AbortSignal', 'AbortController', 'EventTarget', 'Event', 'ProgressEvent', 'UIEvent', 'MouseEvent', 'PointerEvent', 'KeyboardEvent', 'WheelEvent', 'CustomEvent', 'InputEvent', 'FocusEvent', 'SubmitEvent', 'FormDataEvent', 'ResizeEvent', 'MediaQueryListEvent', 'IdleDeadline', 'requestIdleCallback', 'cancelIdleCallback', 'MutationObserver', 'ResizeObserver', 'ResizeObserverEntry', 'ResizeObserverSize', 'IntersectionObserver', 'IntersectionObserverEntry', 'DOMMatrix', 'DOMPoint', 'Range', 'Selection', 'NodeFilter', 'NodeIterator', 'TreeWalker', 'CanvasRenderingContext2D', 'OffscreenCanvasRenderingContext2D', 'CanvasGradient', 'CanvasPattern', 'OffscreenCanvas', 'ImageBitmap', 'createImageBitmap', 'history', 'localStorage', 'sessionStorage', 'matchMedia', 'requestAnimationFrame'].every(name => typeof globalThis[name] !== 'undefined')`, context), true,
   'the Aurora page runtime exposes the complete current core global API set');
 runtime.evalScript(`localStorage.setItem('theme', 'aurora'); sessionStorage.setItem('temp', 'yes');`);
 assert.equal(vm.runInContext("localStorage.getItem('theme')", context), 'aurora');
@@ -1990,6 +1991,108 @@ runtime.evalScript('resizeObserver.disconnect();');
 engine.emit('painted', { time: 103 });
 assert.equal(vm.runInContext('resizeObserverCalls', context), 2,
   'ResizeObserver.disconnect removes page callbacks from Aurora paint notifications');
+
+const intersectionTargetNative = engine.document.createElement('div');
+intersectionTargetNative.id = 'intersection-target';
+engine.document.body.appendChild(intersectionTargetNative);
+intersectionTargetNative._primaryBox = { display: 'block', x: 25, y: 35, width: 20, height: 10,
+  paddingBoxW: 20, paddingBoxH: 10, scroll: null, children: [], fragments: [] };
+runtime.evalScript(`
+  const intersectionTarget = document.getElementById('intersection-target');
+  globalThis.intersectionObserverCalls = 0;
+  globalThis.intersectionObserverResult = '';
+  globalThis.intersectionObserver = new IntersectionObserver((entries, observer) => {
+    intersectionObserverCalls++;
+    const entry = entries[0];
+    intersectionObserverResult = [entries.length, observer === intersectionObserver,
+      entry instanceof IntersectionObserverEntry, entry.target === intersectionTarget,
+      Object.prototype.toString.call(entry), Object.prototype.toString.call(entry.boundingClientRect),
+      entry.isIntersecting, entry.intersectionRatio, entry.boundingClientRect.left,
+      entry.rootBounds.right, entry.intersectionRect.width].join('|');
+  }, { threshold: [1, 0, 0.5, 0.5], rootMargin: '0px' });
+  globalThis.intersectionObserverOptions = [intersectionObserver.thresholds.join(','), intersectionObserver.rootMargin,
+    intersectionObserver.root, Object.prototype.toString.call(intersectionObserver)].join('|');
+  intersectionObserver.observe(intersectionTarget);
+`);
+engine.emit('painted', { time: 104 });
+assert.equal(vm.runInContext('intersectionObserverOptions', context), '0,0.5,1|0px 0px 0px 0px||[object IntersectionObserver]',
+  'IntersectionObserver normalizes root margin and sorted unique thresholds');
+assert.equal(vm.runInContext('intersectionObserverResult', context),
+  '1|true|true|true|[object IntersectionObserverEntry]|[object DOMRectReadOnly]|true|1|20|320|20',
+  `IntersectionObserver reports initial viewport intersection and branded geometry after paint: ${JSON.stringify(runtimeErrors)}`);
+intersectionTargetNative._primaryBox.x = 320;
+engine.emit('painted', { time: 105 });
+assert.equal(vm.runInContext('intersectionObserverCalls + "|" + intersectionObserverResult', context),
+  '2|1|true|true|true|[object IntersectionObserverEntry]|[object DOMRectReadOnly]|true|0.25|315|320|5',
+  'IntersectionObserver reports a threshold crossing and computes partial visibility ratio');
+intersectionTargetNative._primaryBox.x = 405;
+engine.emit('painted', { time: 106 });
+assert.equal(vm.runInContext('intersectionObserverCalls + "|" + intersectionObserverResult', context),
+  '3|1|true|true|true|[object IntersectionObserverEntry]|[object DOMRectReadOnly]|false|0|400|320|0',
+  'IntersectionObserver reports leaving the viewport');
+engine.emit('painted', { time: 107 });
+assert.equal(vm.runInContext('intersectionObserverCalls', context), 3,
+  'IntersectionObserver does not redeliver unchanged intersection state');
+runtime.evalScript('intersectionObserver.disconnect();');
+intersectionTargetNative._primaryBox.x = 25;
+engine.emit('painted', { time: 108 });
+assert.equal(vm.runInContext('intersectionObserverCalls', context), 3,
+  'IntersectionObserver.disconnect stops paint callbacks');
+runtime.evalScript(`
+  globalThis.marginObserverResult = '';
+  globalThis.marginObserver = new IntersectionObserver(entries => {
+    const entry = entries[0]; marginObserverResult = [entry.isIntersecting, entry.intersectionRatio, entry.rootBounds.right].join('|');
+  }, { rootMargin: '0px 10px' });
+  marginObserver.observe(intersectionTarget);
+`);
+intersectionTargetNative._primaryBox.x = 335;
+engine.emit('painted', { time: 109 });
+assert.equal(vm.runInContext('marginObserverResult', context), 'true|0|330',
+  'IntersectionObserver applies positive rootMargin beyond the viewport');
+runtime.evalScript(`
+  globalThis.intersectionOptionErrors = [];
+  try { new IntersectionObserver(() => {}, { rootMargin: '1em' }); } catch (error) { intersectionOptionErrors.push(error.name); }
+  try { new IntersectionObserver(() => {}, { threshold: 1.1 }); } catch (error) { intersectionOptionErrors.push(error.name); }
+  globalThis.intersectionOptionErrors = intersectionOptionErrors.join('|');
+  marginObserver.disconnect();
+`);
+assert.equal(vm.runInContext('intersectionOptionErrors', context), 'SyntaxError|RangeError',
+  'IntersectionObserver validates root margin units and threshold bounds');
+const intersectionRootNative = engine.document.createElement('div');
+intersectionRootNative.id = 'intersection-root';
+engine.document.body.appendChild(intersectionRootNative);
+intersectionRootNative._primaryBox = { display: 'block', x: 105, y: 105, width: 50, height: 50,
+  paddingBoxW: 50, paddingBoxH: 50, scroll: null, children: [], fragments: [] };
+runtime.evalScript(`
+  globalThis.elementRootObserverResult = '';
+  globalThis.elementRootObserver = new IntersectionObserver(entries => {
+    const entry = entries[0]; elementRootObserverResult = [entry.isIntersecting, entry.intersectionRatio,
+      entry.rootBounds.right, elementRootObserver.root === document.getElementById('intersection-root')].join('|');
+  }, { root: document.getElementById('intersection-root'), rootMargin: '10%', threshold: 0.5 });
+  elementRootObserver.observe(intersectionTarget);
+`);
+intersectionTargetNative._primaryBox.x = 155;
+intersectionTargetNative._primaryBox.y = 125;
+intersectionTargetNative._primaryBox.width = 10;
+intersectionTargetNative._primaryBox.paddingBoxW = 10;
+engine.emit('painted', { time: 110 });
+assert.equal(vm.runInContext('elementRootObserverResult', context), 'true|0.5|155|true',
+  'IntersectionObserver supports element roots and percentage root margins');
+runtime.evalScript('elementRootObserver.disconnect();');
+runtime.evalScript(`
+  const observerPool = [];
+  for (let index = 0; index < 64; index++) { const observer = new IntersectionObserver(() => {}); observer.observe(intersectionTarget); observerPool.push(observer); }
+  let activeObserverLimit = '';
+  try { new IntersectionObserver(() => {}).observe(intersectionTarget); } catch (error) { activeObserverLimit = error.name; }
+  for (const observer of observerPool) observer.disconnect();
+  const targetLimitObserver = new IntersectionObserver(() => {}), targetPool = [];
+  for (let index = 0; index < 256; index++) { const target = document.createElement('div'); targetLimitObserver.observe(target); targetPool.push(target); }
+  let targetLimit = '';
+  try { targetLimitObserver.observe(document.createElement('div')); } catch (error) { targetLimit = error.name; }
+  targetLimitObserver.disconnect(); globalThis.intersectionLimitResult = [activeObserverLimit, targetLimit].join('|');
+`);
+assert.equal(vm.runInContext('intersectionLimitResult', context), 'RangeError|RangeError',
+  'IntersectionObserver enforces per-page active observer and target limits');
 
 runtime.evalScript(`
   globalThis.eventResult = 'not-fired';

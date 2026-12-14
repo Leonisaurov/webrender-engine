@@ -123,6 +123,102 @@ const localStorageByOrigin = new Map<string, Map<string, string>>();
 const browserHistory: { entries: string[]; index: number; states: Array<string | null> } = { entries: [], index: -1, states: [] };
 let nextAndroidImageDecodeKey = 1;
 
+const INTERSECTION_OBSERVER_SOURCE = String.raw`
+  const observers = new Set();
+  let targetCount = 0;
+  const entryToken = {};
+  const makeRect = (left, top, right, bottom) => {
+    const rect = { x: left, y: top, left, top, right, bottom, width: Math.max(0, right - left), height: Math.max(0, bottom - top),
+      toJSON() { return { x: this.x, y: this.y, left: this.left, top: this.top, right: this.right, bottom: this.bottom, width: this.width, height: this.height }; } };
+    Object.defineProperty(rect, Symbol.toStringTag, { value: "DOMRectReadOnly" });
+    return Object.freeze(rect);
+  };
+  const parseRootMargin = value => {
+    const parts = String(value ?? "0px").trim().split(/\s+/);
+    if (!parts.length || parts.length > 4 || parts.some(part => !/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:px|%)$/i.test(part))) throw new SyntaxError("Invalid IntersectionObserver rootMargin");
+    const expanded = parts.length === 1 ? [parts[0], parts[0], parts[0], parts[0]] : parts.length === 2 ? [parts[0], parts[1], parts[0], parts[1]] : parts.length === 3 ? [parts[0], parts[1], parts[2], parts[1]] : parts;
+    return expanded.map(part => { const match = /^([+-]?(?:\d+(?:\.\d*)?|\.\d+))(px|%)$/i.exec(part); return { value: Number(match[1]), unit: match[2].toLowerCase() }; });
+  };
+  const elementRect = element => {
+    const value = element.getBoundingClientRect();
+    const left = Number(value.left ?? value.x) || 0, top = Number(value.top ?? value.y) || 0;
+    const width = Math.max(0, Number(value.width) || 0), height = Math.max(0, Number(value.height) || 0);
+    return { left, top, right: Number.isFinite(Number(value.right)) ? Number(value.right) : left + width,
+      bottom: Number.isFinite(Number(value.bottom)) ? Number(value.bottom) : top + height, width, height };
+  };
+  const thresholdIndex = (thresholds, ratio) => { let index = 0; while (index < thresholds.length && ratio >= thresholds[index]) index++; return index; };
+  class IntersectionObserverEntry {
+    constructor(token, target, time, rootBounds, boundingClientRect, intersectionRect, isIntersecting, intersectionRatio) {
+      if (token !== entryToken) throw new TypeError("Illegal constructor");
+      this.target = target; this.time = time; this.rootBounds = rootBounds; this.boundingClientRect = boundingClientRect;
+      this.intersectionRect = intersectionRect; this.isIntersecting = isIntersecting; this.intersectionRatio = intersectionRatio;
+      Object.defineProperty(this, Symbol.toStringTag, { value: "IntersectionObserverEntry" }); Object.freeze(this);
+    }
+  }
+  class IntersectionObserver {
+    constructor(callback, options = {}) {
+      if (typeof callback !== "function") throw new TypeError("IntersectionObserver callback must be a function");
+      if (options == null) options = {};
+      if (typeof options !== "object") throw new TypeError("IntersectionObserver options must be an object");
+      const root = options.root ?? null;
+      if (root !== null && (!Number.isSafeInteger(root.__auroraNodeId) || Number(root.nodeType) !== 1)) throw new TypeError("IntersectionObserver root must be an Element or null");
+      const marginParts = parseRootMargin(options.rootMargin ?? "0px");
+      const source = options.threshold ?? 0;
+      const thresholds = (typeof source === "number" ? [source] : Array.from(source)).map(Number).sort((a, b) => a - b);
+      if (!thresholds.length) thresholds.push(0);
+      if (thresholds.some(value => !Number.isFinite(value) || value < 0 || value > 1)) throw new RangeError("IntersectionObserver thresholds must be between 0 and 1");
+      this._callback = callback; this._root = root; this._margins = marginParts;
+      this._rootMargin = marginParts.map(part => String(part.value) + part.unit).join(" ");
+      this._thresholds = [...new Set(thresholds)]; this._targets = new Map(); this._records = [];
+    }
+    get root() { return this._root; }
+    get rootMargin() { return this._rootMargin; }
+    get thresholds() { return this._thresholds.slice(); }
+    observe(target) {
+      if (!target || !Number.isSafeInteger(target.__auroraNodeId) || Number(target.nodeType) !== 1) throw new TypeError("IntersectionObserver.observe expects an Element");
+      if (this._targets.has(target)) return;
+      if (targetCount >= 256) throw new RangeError("Android pages are limited to 256 observed IntersectionObserver targets");
+      if (!this._targets.size && observers.size >= 64) throw new RangeError("Android pages are limited to 64 active IntersectionObservers");
+      this._targets.set(target, { initialized: false, threshold: -1, isIntersecting: false }); targetCount++;
+      observers.add(this); rpc({ op: "intersection.observe" });
+    }
+    unobserve(target) {
+      if (!this._targets.delete(target)) return;
+      targetCount = Math.max(0, targetCount - 1); rpc({ op: "intersection.unobserve" });
+      if (!this._targets.size) observers.delete(this);
+    }
+    disconnect() { for (const target of [...this._targets.keys()]) this.unobserve(target); this._records.length = 0; }
+    takeRecords() { const records = this._records; this._records = []; return records; }
+  }
+  Object.defineProperty(IntersectionObserver.prototype, Symbol.toStringTag, { value: "IntersectionObserver" });
+  Object.defineProperty(IntersectionObserverEntry.prototype, Symbol.toStringTag, { value: "IntersectionObserverEntry" });
+  Object.assign(globalThis, { IntersectionObserver, IntersectionObserverEntry });
+  globalThis.__auroraDeliverIntersectionObservers = () => {
+    for (const observer of [...observers]) {
+      const viewport = observer.root ? elementRect(observer.root) : { left: 0, top: 0, right: Number(innerWidth) || 0, bottom: Number(innerHeight) || 0, width: Number(innerWidth) || 0, height: Number(innerHeight) || 0 };
+      const offsets = observer._margins.map(part => part.unit === "%" ? part.value * viewport.width / 100 : part.value);
+      const rootBounds = makeRect(viewport.left - offsets[3], viewport.top - offsets[0], viewport.right + offsets[1], viewport.bottom + offsets[2]);
+      const entries = [];
+      for (const [target, record] of observer._targets) {
+        const bounds = elementRect(target);
+        const left = Math.max(bounds.left, rootBounds.left), top = Math.max(bounds.top, rootBounds.top);
+        const right = Math.min(bounds.right, rootBounds.right), bottom = Math.min(bounds.bottom, rootBounds.bottom);
+        const isIntersecting = target.isConnected !== false && right >= left && bottom >= top;
+        const intersectionRect = isIntersecting ? makeRect(left, top, right, bottom) : makeRect(0, 0, 0, 0);
+        const area = bounds.width * bounds.height, intersectionArea = intersectionRect.width * intersectionRect.height;
+        const ratio = area > 0 ? Math.max(0, Math.min(1, intersectionArea / area)) : isIntersecting ? 1 : 0;
+        const index = thresholdIndex(observer._thresholds, ratio);
+        if (!record.initialized || index !== record.threshold || isIntersecting !== record.isIntersecting) {
+          record.initialized = true; record.threshold = index; record.isIntersecting = isIntersecting;
+          entries.push(new IntersectionObserverEntry(entryToken, target, Number(performance.now()) || 0,
+            rootBounds, makeRect(bounds.left, bounds.top, bounds.right, bounds.bottom), intersectionRect, isIntersecting, ratio));
+        }
+      }
+      if (entries.length) { try { observer._callback(entries, observer); } catch (error) { try { console.error(error); } catch {} } }
+    }
+  };
+`;
+
 const BOOTSTRAP = [
   '(() => {',
   '  class EventTarget {',
@@ -884,6 +980,7 @@ const BOOTSTRAP = [
   '    const records = payload.records.map(record => { const result = Object.assign(Object.create(MutationRecord.prototype), record); for (const key of ["target", "previousSibling", "nextSibling"]) result[key] = decode(record[key]); for (const key of ["addedNodes", "removedNodes"]) result[key] = decode(record[key] || []); return result; });',
   '    observer._callback(records, observer);',
   '  };',
+  ...INTERSECTION_OBSERVER_SOURCE.split('\n'),
   '})();',
 ].join('\n');
 
@@ -1023,6 +1120,7 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
   private readonly origin: string;
   private readonly unsubscribePainted?: () => void;
   private resizeObserverTargetCount = 0;
+  private intersectionObserverTargetCount = 0;
   private nextImageDecodeId = 1;
 
   constructor(
@@ -1053,9 +1151,9 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
     this.remember(this.engine.document);
     if (typeof this.engine.on === 'function') {
       this.unsubscribePainted = this.engine.on('painted', () => {
-        if (!this.disposed && this.resizeObserverTargetCount > 0) {
-          this.evaluateGuest('globalThis.__auroraDeliverResizeObservers()', '<ResizeObserver>');
-        }
+        if (this.disposed) return;
+        if (this.resizeObserverTargetCount > 0) this.evaluateGuest('globalThis.__auroraDeliverResizeObservers()', '<ResizeObserver>');
+        if (this.intersectionObserverTargetCount > 0) this.evaluateGuest('globalThis.__auroraDeliverIntersectionObservers()', '<IntersectionObserver>');
       });
     }
     this.evaluateGuest([BOOTSTRAP, NODE_TRAVERSAL_API_SOURCE, DOM_MATRIX_API_SOURCE, SELECTION_API_SOURCE].join('\n;\n'), '<aurora-android-bootstrap>');
@@ -1115,6 +1213,7 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
     if (this.disposed) return;
     this.disposed = true;
     this.resizeObserverTargetCount = 0;
+    this.intersectionObserverTargetCount = 0;
     this.unsubscribePainted?.();
     for (const [id, listener] of this.eventListeners) listener.target.removeEventListener(listener.listener.type, listener.handler, listener.listener.capture);
     for (const [id, listener] of this.windowListeners) this.windowListeners.delete(id);
@@ -1489,6 +1588,9 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
       case 'resize.observe': this.resizeObserverTargetCount++; this.engine.requestPaint(); return true;
       case 'resize.unobserve': this.resizeObserverTargetCount = Math.max(0, this.resizeObserverTargetCount - 1); return true;
       case 'resize.request': this.engine.requestPaint(); return true;
+      case 'intersection.observe': this.intersectionObserverTargetCount++; this.engine.requestPaint(); return true;
+      case 'intersection.unobserve': this.intersectionObserverTargetCount = Math.max(0, this.intersectionObserverTargetCount - 1); return true;
+      case 'intersection.request': this.engine.requestPaint(); return true;
       case 'storage.length': return this.storage(request.kind).size;
       case 'storage.key': return [...this.storage(request.kind).keys()][Math.max(0, Number(request.index) || 0)] ?? null;
       case 'storage.get': return this.storage(request.kind).get(boundedString(request.key, 8192)) ?? null;
