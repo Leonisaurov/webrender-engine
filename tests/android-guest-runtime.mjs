@@ -1576,6 +1576,16 @@ runtime.evalScript(`
   const resetCanvas = document.createElement('canvas'); resetCanvas.width = 12; resetCanvas.height = 9;
   const resetContext = resetCanvas.getContext('2d'); resetContext.fillStyle = '#00ff00';
   resetContext.fillRect(0, 0, 2, 2); resetContext.reset();
+  globalThis.canvasForBlob = resetCanvas;
+  const zeroCanvas = document.createElement('canvas'); zeroCanvas.width = 0; zeroCanvas.height = 0;
+  globalThis.zeroCanvasDataUrl = zeroCanvas.toDataURL();
+  const oversizedCanvas = document.createElement('canvas'); oversizedCanvas.width = 91; oversizedCanvas.height = 91;
+  try { oversizedCanvas.toDataURL(); globalThis.canvasDataUrlBoundsResult = 'no-error'; }
+  catch (error) { globalThis.canvasDataUrlBoundsResult = error.name; }
+  const taintedCanvas = document.createElement('canvas'); taintedCanvas.width = 1; taintedCanvas.height = 1;
+  taintedCanvas.getContext('2d').drawImage({ __auroraAndroidImageId: 'f'.repeat(64), naturalWidth: 1, naturalHeight: 1 }, 0, 0);
+  try { taintedCanvas.toBlob(() => {}); globalThis.canvasBlobSecurityResult = 'no-error'; }
+  catch (error) { globalThis.canvasBlobSecurityResult = error.name; }
   globalThis.canvasResetResult = [resetContext.canvas.width, resetContext.canvas.height,
     resetContext.fillStyle, resetContext.getContextAttributes().colorSpace].join('|');
   document.body.appendChild(canvas);
@@ -1678,6 +1688,57 @@ const offscreenPngPixels = inflateSync(Buffer.concat(offscreenPngData));
 assert.equal(offscreenPngPixels.length, (10 * 4 + 1) * 6, 'OffscreenCanvas PNG stores its requested dimensions');
 assert.deepEqual([...offscreenPngPixels.subarray(0, 5)], [0, 255, 0, 0, 255],
   'OffscreenCanvas PNG data decodes to the native readback RGBA pixels');
+const htmlCanvasBlobPromise = vm.runInContext('new Promise(resolve => canvasForBlob.toBlob(resolve, "image/jpeg"))', context);
+let htmlCanvasBlobDone = false;
+htmlCanvasBlobPromise.then(() => { htmlCanvasBlobDone = true; }, () => { htmlCanvasBlobDone = true; });
+for (let attempt = 0; attempt < 20 && !htmlCanvasBlobDone; attempt++) {
+  await new Promise(resolve => setImmediate(resolve));
+  const nextTimer = scheduledTimers.entries().next().value;
+  if (nextTimer) {
+    scheduledTimers.delete(nextTimer[0]);
+    nextTimer[1]();
+  }
+}
+assert.equal(htmlCanvasBlobDone, true, 'HTMLCanvasElement.toBlob calls back asynchronously');
+const htmlCanvasBlob = await htmlCanvasBlobPromise;
+assert.equal(htmlCanvasBlob.type, 'image/png', 'unsupported HTML canvas MIME types fall back to PNG');
+assert.ok(htmlCanvasBlob.size > 32, 'HTMLCanvasElement.toBlob returns encoded image bytes');
+const htmlCanvasDataUrl = vm.runInContext('canvasForBlob.toDataURL("image/jpeg")', context);
+assert.ok(htmlCanvasDataUrl.startsWith('data:image/png;base64,'), 'unsupported HTML canvas data URL MIME types fall back to PNG');
+const htmlCanvasPng = Buffer.from(htmlCanvasDataUrl.slice('data:image/png;base64,'.length), 'base64');
+assert.deepEqual([...htmlCanvasPng.subarray(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10],
+  'HTMLCanvasElement.toDataURL returns a PNG signature');
+assert.equal(vm.runInContext('zeroCanvasDataUrl', context), 'data:,', 'zero-sized HTML canvas data URLs use the empty data URL');
+assert.equal(vm.runInContext('canvasBlobSecurityResult', context), 'SecurityError',
+  'HTMLCanvasElement.toBlob throws synchronously when the canvas is not origin-clean');
+const zeroCanvasBlobPromise = vm.runInContext('new Promise(resolve => { const canvas = document.createElement("canvas"); canvas.width = 0; canvas.toBlob(resolve); })', context);
+let zeroCanvasBlobDone = false;
+zeroCanvasBlobPromise.then(() => { zeroCanvasBlobDone = true; }, () => { zeroCanvasBlobDone = true; });
+for (let attempt = 0; attempt < 20 && !zeroCanvasBlobDone; attempt++) {
+  await new Promise(resolve => setImmediate(resolve));
+  const nextTimer = scheduledTimers.entries().next().value;
+  if (nextTimer) {
+    scheduledTimers.delete(nextTimer[0]);
+    nextTimer[1]();
+  }
+}
+assert.equal(zeroCanvasBlobDone, true, 'zero-sized HTML canvas toBlob completes asynchronously');
+assert.equal(await zeroCanvasBlobPromise, null, 'zero-sized HTML canvas toBlob reports null');
+assert.equal(vm.runInContext('canvasDataUrlBoundsResult', context), 'RangeError',
+  'HTMLCanvasElement.toDataURL enforces the PNG pixel budget');
+const oversizedCanvasBlobPromise = vm.runInContext('new Promise(resolve => { const canvas = document.createElement("canvas"); canvas.width = 91; canvas.height = 91; canvas.toBlob(resolve); })', context);
+let oversizedCanvasBlobDone = false;
+oversizedCanvasBlobPromise.then(() => { oversizedCanvasBlobDone = true; }, () => { oversizedCanvasBlobDone = true; });
+for (let attempt = 0; attempt < 20 && !oversizedCanvasBlobDone; attempt++) {
+  await new Promise(resolve => setImmediate(resolve));
+  const nextTimer = scheduledTimers.entries().next().value;
+  if (nextTimer) {
+    scheduledTimers.delete(nextTimer[0]);
+    nextTimer[1]();
+  }
+}
+assert.equal(oversizedCanvasBlobDone, true, 'oversized HTML canvas toBlob completes asynchronously');
+assert.equal(await oversizedCanvasBlobPromise, null, 'oversized HTML canvas toBlob reports null within its pixel budget');
 await assert.rejects(vm.runInContext('(() => { offscreenInstance.width=91; offscreenInstance.height=91; return offscreenInstance.convertToBlob(); })()', context),
   error => error.name === 'QuotaExceededError', 'OffscreenCanvas PNG conversion enforces its pixel budget');
 await assert.rejects(vm.runInContext('(() => { offscreenInstance.width=0; return offscreenInstance.convertToBlob(); })()', context),

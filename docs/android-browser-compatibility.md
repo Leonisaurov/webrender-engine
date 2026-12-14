@@ -25,6 +25,10 @@ This matrix describes the current experimental APKC prototype. The Android integ
 
 Immediate rectangles, lines, text, and images carry an affine transform to native Android Canvas, with host serialization checks and native rotation/scale pixel fixtures. Path vertices are transformed when recorded; uniform Path2D stroke scaling is connected, while non-uniform/skew strokes are approximate. The revised web-font and Path2D API paths still need a fresh emulator run.
 
+### HTML canvas export status
+
+`HTMLCanvasElement.toBlob()` and `toDataURL()` encode PNG through native Canvas readback, capped at 8,192 pixels. Unsupported image MIME types fall back to PNG. `toBlob()` calls back asynchronously and reports `null` for zero-sized canvases; `toDataURL()` returns `data:,` for zero-sized canvases. Tainted canvases raise `SecurityError`. The API 35 fixture checks the PNG output from both methods; emulator verification is pending. JPEG/WebP encoding and larger exports are unsupported.
+
 ## Required before general-purpose browsing
 
 - Complete guest JavaScript API parity with Aurora's supported bindings, plus tested memory/CPU/lifecycle limits and per-origin network policy.
