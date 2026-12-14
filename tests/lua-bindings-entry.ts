@@ -625,6 +625,56 @@ const source = `
     replaceWithParent.childNodes[4] == replacementB and replaceWithParent.childNodes[5].textContent == "after" and
     replaceWithParent.childNodes[6] == replaceWithTail and replaceWithTarget.parentNode == nil,
     "Element.replaceWith replaces its target with ordered Node and Text arguments")
+  local siblingInsertParent = document:createElement("div")
+  local siblingInsertTarget = document:createElement("i")
+  local siblingInsertTail = document:createElement("u")
+  siblingInsertParent:append(siblingInsertTarget, siblingInsertTail)
+  local siblingSource = document:createElement("div")
+  local beforeNodeA, beforeNodeB = document:createElement("b"), document:createElement("strong")
+  local afterNodeA, afterNodeB = document:createElement("em"), document:createElement("small")
+  siblingSource:append(beforeNodeA, beforeNodeB, afterNodeA, afterNodeB)
+  siblingInsertTarget:before("before-a", beforeNodeA, "before-b", beforeNodeB)
+  siblingInsertTarget:after("after-a", afterNodeA, "after-b", afterNodeB)
+  assert(#siblingInsertParent.childNodes == 10
+    and siblingInsertParent.childNodes[1].textContent == "before-a"
+    and siblingInsertParent.childNodes[2] == beforeNodeA
+    and siblingInsertParent.childNodes[3].textContent == "before-b"
+    and siblingInsertParent.childNodes[4] == beforeNodeB
+    and siblingInsertParent.childNodes[5] == siblingInsertTarget
+    and siblingInsertParent.childNodes[6].textContent == "after-a"
+    and siblingInsertParent.childNodes[7] == afterNodeA
+    and siblingInsertParent.childNodes[8].textContent == "after-b"
+    and siblingInsertParent.childNodes[9] == afterNodeB
+    and siblingInsertParent.childNodes[10] == siblingInsertTail
+    and not siblingSource:hasChildNodes(),
+    "Element.before/after preserve variadic Node and Text order while moving siblings")
+  local disconnectedSiblingTarget = document:createElement("i")
+  local disconnectedSibling = document:createTextNode("stays detached")
+  disconnectedSiblingTarget:before("ignored", disconnectedSibling)
+  disconnectedSiblingTarget:after("ignored", disconnectedSibling)
+  local detachedDocumentNoOp = pcall(function()
+    disconnectedSiblingTarget:before(document)
+    disconnectedSiblingTarget:after(document)
+  end)
+  assert(detachedDocumentNoOp and disconnectedSiblingTarget.parentNode == nil and disconnectedSibling.parentNode == nil,
+    "Element.before/after on a disconnected target do not validate or move supplied Nodes")
+  local siblingAtomicParent = document:createElement("div")
+  local siblingAtomicTarget = document:createElement("i")
+  local siblingAtomicTail = document:createElement("u")
+  siblingAtomicParent:append(siblingAtomicTarget, siblingAtomicTail)
+  local invalidSiblingNode = document:createTextNode("unmoved")
+  local invalidBeforeOk = pcall(function() siblingAtomicTarget:before(invalidSiblingNode, document) end)
+  local invalidAfterOk = pcall(function() siblingAtomicTarget:after(invalidSiblingNode, document) end)
+  assert(not invalidBeforeOk and not invalidAfterOk and #siblingAtomicParent.childNodes == 2
+    and siblingAtomicParent.firstChild == siblingAtomicTarget and siblingAtomicTarget.nextSibling == siblingAtomicTail
+    and invalidSiblingNode.parentNode == nil,
+    "Element.before/after reject invalid later nodes before moving earlier arguments")
+  local tooManySiblingArgs = {}
+  for index = 1, 4097 do tooManySiblingArgs[index] = "x" end
+  local tooManyBeforeOk = pcall(function() siblingAtomicTarget:before(table.unpack(tooManySiblingArgs)) end)
+  local tooManyAfterOk = pcall(function() siblingAtomicTarget:after(table.unpack(tooManySiblingArgs)) end)
+  assert(not tooManyBeforeOk and not tooManyAfterOk and #siblingAtomicParent.childNodes == 2,
+    "Element.before/after reject a variadic argument overflow before mutation")
 
   local atomicTarget = document:createElement("div")
   local retainedChild = document:createElement("u")

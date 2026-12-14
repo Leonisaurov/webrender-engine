@@ -299,6 +299,14 @@ function Element:replaceChildren(...) end
 
 ---@param ... Node|string
 ---@return nil
+function Element:before(...) end
+
+---@param ... Node|string
+---@return nil
+function Element:after(...) end
+
+---@param ... Node|string
+---@return nil
 function Element:replaceWith(...) end
 
 ---@return nil

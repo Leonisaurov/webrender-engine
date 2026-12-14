@@ -346,6 +346,53 @@ try {
           fragmentChildrenFixture.lastElementChild !== fragmentLastElement) {
         throw new Error('DocumentFragment children mutation/snapshot mismatch');
       }
+      const siblingInsertParent = document.createElement('div');
+      const siblingInsertTarget = document.createElement('i');
+      const siblingInsertTail = document.createElement('u');
+      siblingInsertParent.append(siblingInsertTarget, siblingInsertTail);
+      const siblingSource = document.createElement('div');
+      const beforeNodeA = document.createElement('b'), beforeNodeB = document.createElement('strong');
+      const afterNodeA = document.createElement('em'), afterNodeB = document.createElement('small');
+      siblingSource.append(beforeNodeA, beforeNodeB, afterNodeA, afterNodeB);
+      siblingInsertTarget.before('before-a', beforeNodeA, 'before-b', beforeNodeB);
+      siblingInsertTarget.after('after-a', afterNodeA, 'after-b', afterNodeB);
+      const siblingOrder = siblingInsertParent.childNodes;
+      assertGuest(siblingOrder.length === 10 && siblingOrder[0].textContent === 'before-a' &&
+        siblingOrder[1] === beforeNodeA && siblingOrder[2].textContent === 'before-b' &&
+        siblingOrder[3] === beforeNodeB && siblingOrder[4] === siblingInsertTarget &&
+        siblingOrder[5].textContent === 'after-a' && siblingOrder[6] === afterNodeA &&
+        siblingOrder[7].textContent === 'after-b' && siblingOrder[8] === afterNodeB &&
+        siblingOrder[9] === siblingInsertTail && siblingSource.childNodes.length === 0,
+        'Element.before and after preserve variadic Node/Text order while moving siblings');
+      const disconnectedSiblingTarget = document.createElement('i');
+      const disconnectedSibling = document.createTextNode('stays detached');
+      disconnectedSiblingTarget.before('ignored', disconnectedSibling);
+      disconnectedSiblingTarget.after('ignored', disconnectedSibling);
+      let disconnectedDocumentNoOp = true;
+      try {
+        disconnectedSiblingTarget.before(document);
+        disconnectedSiblingTarget.after(document);
+      } catch { disconnectedDocumentNoOp = false; }
+      assertGuest(disconnectedDocumentNoOp && disconnectedSiblingTarget.parentNode === null &&
+        disconnectedSibling.parentNode === null,
+        'Element.before and after on a disconnected target do not validate or move supplied Nodes');
+      const siblingAtomicParent = document.createElement('div');
+      const siblingAtomicTarget = document.createElement('i');
+      const siblingAtomicTail = document.createElement('u');
+      siblingAtomicParent.append(siblingAtomicTarget, siblingAtomicTail);
+      const invalidSiblingNode = document.createTextNode('unmoved');
+      let invalidBeforeRejected = false, invalidAfterRejected = false;
+      try { siblingAtomicTarget.before(invalidSiblingNode, document); } catch { invalidBeforeRejected = true; }
+      try { siblingAtomicTarget.after(invalidSiblingNode, document); } catch { invalidAfterRejected = true; }
+      assertGuest(invalidBeforeRejected && invalidAfterRejected && siblingAtomicParent.childNodes.length === 2 &&
+        siblingAtomicParent.firstChild === siblingAtomicTarget && siblingAtomicTarget.nextSibling === siblingAtomicTail &&
+        invalidSiblingNode.parentNode === null,
+        'Element.before and after reject invalid later nodes before moving earlier arguments');
+      let variadicOverflowRejected = false;
+      try { siblingAtomicTarget.after(...Array.from({ length: 4097 }, () => 'x')); }
+      catch (error) { variadicOverflowRejected = String(error.message).includes('argument limit'); }
+      assertGuest(variadicOverflowRejected && siblingAtomicParent.childNodes.length === 2,
+        'Element.after rejects a variadic argument overflow before mutation');
       const svgNamespace = 'http://www.w3.org/2000/svg';
       const svgRoot = document.createElementNS(svgNamespace, 'svg');
       const svgCircle = document.createElementNS(svgNamespace, 'circle');

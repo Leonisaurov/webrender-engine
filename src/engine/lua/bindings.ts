@@ -1,4 +1,7 @@
-import { ClassList, Comment, Document, DocumentFragment, DomNode, Element, MAX_DOM_TRAVERSAL_NODES, Text } from '../dom/nodes';
+import {
+  ClassList, Document, DocumentFragment, DomNode, Element, MAX_DOM_TRAVERSAL_NODES,
+  prepareElementChildNodes,
+} from '../dom/nodes';
 import {
   createSelectorMatchBudget, MAX_DOM_SELECTOR_LENGTH, MAX_DOM_SELECTOR_MATCH_WORK,
   MAX_DOM_SELECTOR_RESULTS,
@@ -122,48 +125,6 @@ function boundedElementChild(node: DomNode, fromEnd: boolean): Element | null {
     index += fromEnd ? -1 : 1;
   }
   return null;
-}
-
-function prepareElementChildNodes(target: Element, values: unknown[]): DomNode[] {
-  const targetAncestors = new Set<DomNode>();
-  for (let current: DomNode | null = target; current; current = current.parentNode) {
-    if (targetAncestors.has(current)) {
-      throw new Error('HierarchyRequestError: cyclic parent chain');
-    }
-    targetAncestors.add(current);
-  }
-
-  const prepared: DomNode[] = [];
-  let workItems = 0;
-  for (const value of values) {
-    const node = typeof value === 'string' ? new Text(value) : value;
-    if (!(node instanceof DomNode)) {
-      throw new Error('expected Node userdata or string');
-    }
-
-    // A fragment contributes its children, not the fragment node itself.
-    // Validate every candidate and subtree before the caller mutates the DOM.
-    const roots = node instanceof DocumentFragment ? node.childNodes : [node];
-    const pending = roots.slice();
-    const visited = new Set<DomNode>();
-    while (pending.length) {
-      const current = pending.pop()!;
-      if (visited.has(current)) throw new Error('HierarchyRequestError: cyclic child tree');
-      visited.add(current);
-      if (targetAncestors.has(current)) {
-        throw new Error('HierarchyRequestError: a node cannot contain one of its ancestors');
-      }
-      if (!(current instanceof Element || current instanceof Text || current instanceof Comment)) {
-        throw new Error('HierarchyRequestError: only Element, Text, Comment, and DocumentFragment children are supported');
-      }
-      if (++workItems > MAX_DOM_TRAVERSAL_NODES) {
-        throw new Error(`DOM child insertion exceeds the ${MAX_DOM_TRAVERSAL_NODES}-node preflight limit`);
-      }
-      for (const child of current.childNodes) pending.push(child);
-    }
-    prepared.push(node);
-  }
-  return prepared;
 }
 
 function boundedSearchParamsGetAll(params: URLSearchParams, name: string): string[] {
@@ -735,6 +696,16 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
   'Element.replaceChildren': (target, args) => {
     const nodes = prepareElementChildNodes(target, args);
     target.replaceChildren(...nodes);
+  },
+  'Element.before': (target, args) => {
+    if (!target.parentNode) return;
+    const nodes = prepareElementChildNodes(target, args);
+    target.before(...nodes);
+  },
+  'Element.after': (target, args) => {
+    if (!target.parentNode) return;
+    const nodes = prepareElementChildNodes(target, args);
+    target.after(...nodes);
   },
   'Element.replaceWith': (target, args) => {
     const nodes = prepareElementChildNodes(target, args);

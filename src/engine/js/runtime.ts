@@ -17,7 +17,7 @@ import { EngineEvent, dispatchEvent } from '../events/events';
 import { resolveVirtualFetchResponseUrl, resolveVirtualFetchUrl } from '../scripting/virtual-fetch-origin';
 import { collectFormDataEntries, MAX_FORM_DATA_BYTES, MAX_FORM_DATA_ENTRIES } from '../scripting/form-data';
 import {
-  MAX_DOM_TRAVERSAL_NODES, measureUtf8BytesAtMost,
+  MAX_DOM_TRAVERSAL_NODES, measureUtf8BytesAtMost, prepareElementChildNodes,
 } from '../dom/nodes';
 import { MAX_DOM_NODE_SEQUENCE_LENGTH } from '../dom/limits';
 import {
@@ -1706,6 +1706,24 @@ export class ScriptRuntime {
         this.engine.invalidate('layout');
         return ctx.undefined;
       });
+      const insertRelativeNodes = (kind: 'before' | 'after', args: QuickJSHandle[]) => {
+        if (args.length > MAX_JS_DOM_VARIADIC_ARGUMENTS) {
+          throw new RangeError(`DOM Element.${kind} exceeds the ${MAX_JS_DOM_VARIADIC_ARGUMENTS}-argument limit`);
+        }
+        const parsedNodes = args.map((arg) => this.argToNode(arg));
+        const strings = this.boundedDomStrings(
+          args.filter((_, index) => parsedNodes[index] === null), `Element.${kind}`, args.length,
+        );
+        let nextString = 0;
+        const values = parsedNodes.map((parsed) => parsed ?? strings[nextString++]!);
+        if (!node.parentNode) return ctx.undefined;
+        const nodes = prepareElementChildNodes(node, values);
+        node[kind](...nodes);
+        this.engine.invalidate('layout');
+        return ctx.undefined;
+      };
+      method('before', (...args) => insertRelativeNodes('before', args));
+      method('after', (...args) => insertRelativeNodes('after', args));
       method('replaceWith', (...args) => {
         if (args.length > MAX_JS_DOM_VARIADIC_ARGUMENTS) {
           throw new RangeError(`DOM Element.replaceWith exceeds the ${MAX_JS_DOM_VARIADIC_ARGUMENTS}-argument limit`);

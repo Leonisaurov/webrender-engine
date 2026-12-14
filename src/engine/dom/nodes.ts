@@ -1591,7 +1591,10 @@ export class Element extends DomNode {
     for (const n of nodes) this.parentNode?.insertBefore(typeof n === 'string' ? new Text(n) : n, this);
   }
   after(...nodes: (DomNode | string)[]): void {
-    for (const n of nodes) this.parentNode?.insertBefore(typeof n === 'string' ? new Text(n) : n, this.nextSibling);
+    const parent = this.parentNode;
+    if (!parent) return;
+    const reference = this.nextSibling;
+    for (const n of nodes) parent.insertBefore(typeof n === 'string' ? new Text(n) : n, reference);
   }
   replaceWith(...nodes: (DomNode | string)[]): void {
     for (const n of nodes) this.parentNode?.insertBefore(typeof n === 'string' ? new Text(n) : n, this);
@@ -1622,6 +1625,49 @@ export class Element extends DomNode {
     const engine = (this as any)._engine ?? (this.ownerDocument as any)?._engine;
     engine?.events?.synthesizeClick(this);
   }
+}
+
+/** Validate variadic Element child/sibling insertion values before any mutation. */
+export function prepareElementChildNodes(target: Element, values: readonly unknown[]): DomNode[] {
+  const targetAncestors = new Set<DomNode>();
+  for (let current: DomNode | null = target; current; current = current.parentNode) {
+    if (targetAncestors.has(current)) {
+      throw new Error('HierarchyRequestError: cyclic parent chain');
+    }
+    targetAncestors.add(current);
+  }
+
+  const prepared: DomNode[] = [];
+  let workItems = 0;
+  for (const value of values) {
+    const node = typeof value === 'string' ? new Text(value) : value;
+    if (!(node instanceof DomNode)) {
+      throw new Error('expected Node userdata or string');
+    }
+
+    // A fragment contributes its children, not the fragment node itself.
+    // Validate every candidate and subtree before the caller mutates the DOM.
+    const roots = node instanceof DocumentFragment ? node.childNodes : [node];
+    const pending = roots.slice();
+    const visited = new Set<DomNode>();
+    while (pending.length) {
+      const current = pending.pop()!;
+      if (visited.has(current)) throw new Error('HierarchyRequestError: cyclic child tree');
+      visited.add(current);
+      if (targetAncestors.has(current)) {
+        throw new Error('HierarchyRequestError: a node cannot contain one of its ancestors');
+      }
+      if (!(current instanceof Element || current instanceof Text || current instanceof Comment)) {
+        throw new Error('HierarchyRequestError: only Element, Text, Comment, and DocumentFragment children are supported');
+      }
+      if (++workItems > MAX_DOM_TRAVERSAL_NODES) {
+        throw new Error(`DOM child insertion exceeds the ${MAX_DOM_TRAVERSAL_NODES}-node preflight limit`);
+      }
+      for (const child of current.childNodes) pending.push(child);
+    }
+    prepared.push(node);
+  }
+  return prepared;
 }
 
 /** Return form-associated controls in tree order, including external controls
