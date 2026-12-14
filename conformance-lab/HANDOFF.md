@@ -56,3 +56,6 @@ D6 confirmed 434916948dcc61b580e28db21562e0e6e91545ae / run 49225212500 9/9. Rec
 
 ## D7b candidate
 Adds seven further reviewed original files, total 15 additional files / 30 variants relative to D6 (8 async variants). 57 selected Test262 variants. No change to engine. CI required.
+
+## D7c candidate
+CLI --category=test262 --shard=0/3 (zero-based) --limit=N, no special mode combinations, fresh output directories, wrong-oracle control in every selected run, selection metadata, fail on missing execution or infrastructure block; CI adds three independent scale shards. Full suite still includes all old cases. No cross-shard aggregation or resume within shard yet. CI required.

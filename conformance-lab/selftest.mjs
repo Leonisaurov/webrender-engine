@@ -149,3 +149,20 @@ test('official infrastructure references preserve query identity, relative paths
  assert.equal(cases.filter(c=>c.suite==='wpt-infra').length,16);
  assert.equal(cases.filter(c=>c.kind==='module-phase').length,3);
 });
+
+import {selectCases} from './selection.mjs';
+test('D7 shards partition selected cases, retain control, and do not modify fixtures',()=>{
+ const all=selectCases(cases,['--category=test262']);
+ const shards=[0,1,2].map(i=>selectCases(cases,['--category=test262','--shard='+i+'/3']));
+ const ids=shards.flatMap(s=>s.ids.slice(1));
+ assert.equal(ids.length,57);
+ assert.equal(new Set(ids).size,57);
+ assert.deepEqual(ids.sort(),all.ids.slice(1).sort());
+ assert.ok(shards.every(s=>s.ids[0]==='control-wrong-oracle'));
+ assert.equal(selectCases(cases,['--category=test262','--limit=2']).ids.length,3);
+ assert.throws(()=>selectCases(cases,['--shard=3/3']),/Invalid shard/);
+ assert.throws(()=>selectCases(cases,['--category=missing']),/No eligible/);
+ assert.throws(()=>selectCases(cases,['--limit=0']),/Invalid limit/);
+ assert.throws(()=>selectCases(cases,['--typo']),/Unknown/);
+ assert.throws(()=>selectCases(cases,['--limit=1','--limit=2']),/Duplicate/);
+});

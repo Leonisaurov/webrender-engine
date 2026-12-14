@@ -1,4 +1,5 @@
 import {cases} from './cases.mjs';
+import {selectCases} from './selection.mjs';
 import {manifest,harnessResources} from './upstream.mjs';
 import {spawn,execFileSync} from 'node:child_process';
 import {mkdirSync,writeFileSync,readFileSync,existsSync,readdirSync,openSync,closeSync,renameSync,unlinkSync,mkdtempSync,rmSync} from 'node:fs';
@@ -16,12 +17,17 @@ const graph=process.argv.includes('--graph');
 const infra=process.argv.includes('--infra');
 const endurance=process.argv.includes('--endurance');
 const stress=process.argv.includes('--stress');
+const selectionArgs=process.argv.slice(2).filter(a=>!['--legacy','--smoke','--perf','--graph','--infra','--endurance','--stress'].includes(a));
+const selection=selectCases(cases,selectionArgs);
+if(selection&&(legacy||smoke||perf||graph||infra||endurance||stress))throw Error('Selection cannot be combined with legacy/special modes');
+const selectionIds=selection?new Set(selection.ids):null;
 const infraIds=new Set(['control-wrong-oracle',...cases.filter(c=>c.kind==='wpt-infra').map(c=>c.id)]);
 const stressIds=new Set(['control-wrong-oracle','stress-relayout-grid','stress-relayout-flex']);
 const graphIds=new Set(['control-wrong-oracle','wpt-list-grid-fuzzy','wpt-list-position-match-mismatch','lab-recursive-reference']);
 const perfIds=new Set(['es-map','css-selector','layout-grid','control-wrong-oracle']);
 const smokeIds=new Set(['html-entities','dom-reorder','es-map','css-selector','layout-box','sticky-horizontal-reference','paint-block','paint-svg','event-bubble','async-promise','control-wrong-oracle','test262-0-sloppy','test262-0-strict','wpt-body-background-propagation','wpt-selector-nth-last-of-type','test262-module-eval-this','wpt-timer-cross-clear','wpt-grid-fractional-fr','wpt-list-grid-fuzzy','wpt-list-position-match-mismatch','stress-relayout-grid','test262-module-early-strict-mode','wpt-grid-dynamic-display-001','lab-recursive-reference','wpt-flex-vertical-003','wpt-grid-safe-overflow']);
 const out=resolve(process.env.LAB_OUT||(legacy?'lab-baseline':'lab-results'));
+if(selection&&existsSync(join(out,'report.json')))throw Error('Use a fresh LAB_OUT for selected execution');
 mkdirSync(out,{recursive:true});
 const git=(...args)=>{try{return execFileSync('git',args,{encoding:'utf8'}).trim()}catch{return null}};
 const suites=legacy?[
@@ -32,7 +38,7 @@ const suites=legacy?[
 const results=suites.map(t=>({id:t.id,spec:t.spec,module:t.module,control:!!t.control,suite:t.suite||'local',source:t.source,status:t.skip||'not-executed',reason:t.reason,executed:false,fingerprint:createHash('sha256').update(JSON.stringify(t)).digest('hex')}));
 const interfaces=process.platform==='linux'?readFileSync('/proc/net/dev','utf8').split('\n').slice(2).filter(l=>l.includes(':')).map(l=>l.split(':')[0].trim()).sort():[];
 const isolated=interfaces.length===1&&interfaces[0]==='lo';
-const meta={schema:1,engineBase:'a08db2cf246e96a9b46f7dce81d098df64317be2',environment:{arch:arch(),kernel:release(),cpu:cpus()[0]?.model,cores:cpus().length},network:{interfaces,loopbackOnly:isolated},filesystem:{landlock:!!process.env.LAB_FS_GUARD,privateTmp:process.env.LAB_PRIVATE_TMP==='1'},commit:git('rev-parse','HEAD'),dirty:git('status','--porcelain','--untracked-files=no'),node:process.version,generated:new Date().toISOString(),suite:legacy?'legacy assertion reports':infra?'D6 WPT infrastructure controls':endurance?'D5 single-engine endurance':stress?'D4 stress selection':graph?'D3.3 graph repeat selection':perf?'D3 performance selection':smoke?'D6 smoke selection':'D6 full selection',externalRevisions:legacy?{}:manifest.revisions,platform:process.platform,ci:process.env.GITHUB_RUN_ID||null};
+const meta={schema:1,...(selection?{selection}:{}),engineBase:'a08db2cf246e96a9b46f7dce81d098df64317be2',environment:{arch:arch(),kernel:release(),cpu:cpus()[0]?.model,cores:cpus().length},network:{interfaces,loopbackOnly:isolated},filesystem:{landlock:!!process.env.LAB_FS_GUARD,privateTmp:process.env.LAB_PRIVATE_TMP==='1'},commit:git('rev-parse','HEAD'),dirty:git('status','--porcelain','--untracked-files=no'),node:process.version,generated:new Date().toISOString(),suite:legacy?'legacy assertion reports':infra?'D6 WPT infrastructure controls':endurance?'D5 single-engine endurance':stress?'D4 stress selection':graph?'D3.3 graph repeat selection':perf?'D3 performance selection':smoke?'D6 smoke selection':'D7 full selection',externalRevisions:legacy?{}:manifest.revisions,platform:process.platform,ci:process.env.GITHUB_RUN_ID||null};
 function save(){
  const regular=results.filter(r=>!r.control&&r.spec!=='LAB'&&!['WPT','Test262'].includes(r.spec));
  const counts=Object.fromEntries(['passed','failed','unsupported','omitted','blocked','not-executed'].map(s=>[s,regular.filter(r=>r.status===s).length]));
@@ -110,6 +116,7 @@ meta.watchdog=watchdog;save();
 if(!watchdog.timedOut||watchdog.signal!=='SIGKILL'||!watchdog.profileRootRemoved)throw Error('Watchdog control failed');
 for(const [i,t] of suites.entries()){
  if(t.skip)continue;
+ if(selectionIds&&!selectionIds.has(t.id))continue;
  if(smoke&&!smokeIds.has(t.id))continue;
  if(perf&&!perfIds.has(t.id))continue;
  if(graph&&!graphIds.has(t.id))continue;
@@ -145,7 +152,8 @@ for(const [i,t] of suites.entries()){
 if(!legacy){
  const control=results.find(r=>r.control);
  const genuine=control?.status==='failed'&&control.actual?.value===2&&control.reference?.value===2&&control.expected===3;
- if(!genuine||!results.some(r=>!r.control&&r.status==='passed')||results.some(r=>r.executed&&!r.process?.profileRootRemoved))process.exitCode=1;
+ if(!genuine||(!selection&&!results.some(r=>!r.control&&r.status==='passed'))||results.some(r=>r.executed&&!r.process?.profileRootRemoved))process.exitCode=1;
+ if(selection&&results.filter(r=>selectionIds.has(r.id)).some(r=>!r.executed||(r.status==='blocked'&&r.blockKind!=='capability')))process.exitCode=1;
  if(infra&&results.filter(r=>r.suite==='wpt-infra').some(r=>!r.executed||r.status==='blocked'))process.exitCode=1;
  if(endurance&&results.filter(r=>r.id.startsWith('endurance-')).some(r=>!r.executed||r.status==='blocked'||!r.process?.memory?.completePssSamples))process.exitCode=1;
  if(stress&&results.filter(r=>stressIds.has(r.id)).some(r=>!r.executed||r.status==='blocked'||(r.id.startsWith('stress-')&&!r.process?.memory?.completeRssSamples)))process.exitCode=1;

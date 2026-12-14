@@ -10,6 +10,7 @@ case "$mode" in
  legacy) node conformance-lab/run.mjs --legacy ;;
  smoke) node conformance-lab/run.mjs --smoke ;;
  authored) node conformance-lab/run.mjs ;;
+ scale-0|scale-1|scale-2) LAB_OUT=lab-results node conformance-lab/run.mjs --category=test262 --shard="${mode#scale-}/3" ;;
  infra) LAB_OUT=lab-infra node conformance-lab/run.mjs --infra ;;
  endurance)
    result=0
