@@ -1873,7 +1873,7 @@ export class StyleEngine {
         .filter((rule): rule is StyleRule => 'selectorText' in rule)
         .map(rule => `${rule.selectorText}:${rule.startingStyle ? 'starting' : ''}:${rule.namespaces.defaultNamespace ?? ''}:${Object.entries(rule.namespaces.prefixes).join(',')}`)
         .join(';');
-      return `${this.sheetId(s)}#${s.url ?? ''}#${s.rules.length}#${(s.rules[0] as StyleRule)?.selectorText ?? ''}#${s.layerOrder.join(',')}#${namespaceRules}#${registrations}`;
+      return `${this.sheetId(s)}#${s.disabled ? 1 : 0}#${s.url ?? ''}#${s.rules.length}#${(s.rules[0] as StyleRule)?.selectorText ?? ''}#${s.layerOrder.join(',')}#${namespaceRules}#${registrations}`;
     };
     const key = `${this.registrationVersion}|${this.ctx.viewport.width}x${this.ctx.viewport.height}|` +
       fingerprint(this.uaSheet) + '|' + sheets.map(fingerprint).join(',');
@@ -1882,6 +1882,7 @@ export class StyleEngine {
     const byKey = new Map<string, Array<{ rule: StyleRule; sel: number; origin: 'ua' | 'author' }>>();
     this.registeredProperties.clear();
     for (const sheet of sheets) {
+      if (sheet.disabled) continue;
       for (const rule of sheet.rules) {
         if ('type' in rule && rule.type === 'property' && this.ctx.mediaActive(rule.media) &&
             !this.registeredProperties.has(rule.name)) {
@@ -1899,6 +1900,7 @@ export class StyleEngine {
     const children = new Map<string, string[]>();
     this.hasStartingStyleRules = false;
     for (const sheet of sheets) {
+      if (sheet.disabled) continue;
       for (const name of sheet.layerOrder ?? []) {
         const parts = name.split('.');
         let parent = '';
@@ -1922,6 +1924,7 @@ export class StyleEngine {
     rankLayers('');
     let cascadeOrder = 0;
     const addSheet = (sheet: StyleSheet, origin: 'ua' | 'author') => {
+      if (sheet.disabled) return;
       for (const rule of sheet.rules as StyleRule[]) {
         if (rule.selectorText === undefined) continue; // keyframes/fontface/import
         if (rule.startingStyle) this.hasStartingStyleRules = true;

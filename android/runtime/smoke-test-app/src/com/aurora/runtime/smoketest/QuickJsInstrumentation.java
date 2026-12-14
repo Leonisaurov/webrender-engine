@@ -270,6 +270,14 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     + "cssomRule.style.cssText='color: green; font-weight: 700;';"
                     + "const cssomTextOk=cssomRule.style.cssText==='color: green; font-weight: 700;'"
                     + "&&cssomRule.style.length===2&&cssomRule.style.color==='green';sheet.deleteRule(cssomIndex);"
+                    + "const disabledStyleIndex=sheet.insertRule('.cssom-disabled-probe { color: rgb(12, 34, 56); }',0);"
+                    + "const disabledProbe=document.createElement('p');disabledProbe.className='cssom-disabled-probe';document.body.appendChild(disabledProbe);"
+                    + "const enabledProbeColor=getComputedStyle(disabledProbe).color;sheet.disabled=true;"
+                    + "const disabledProbeColor=getComputedStyle(disabledProbe).color;sheet.disabled=false;"
+                    + "const restoredProbeColor=getComputedStyle(disabledProbe).color;"
+                    + "const cssSheetDisabledOk=sheet.disabled===false&&enabledProbeColor==='rgb(12, 34, 56)'"
+                    + "&&disabledProbeColor!==enabledProbeColor&&restoredProbeColor===enabledProbeColor;"
+                    + "sheet.deleteRule(disabledStyleIndex);disabledProbe.remove();"
                     + "const selectorIndex=sheet.insertRule('#guest-font-status { color: black; }',0);"
                     + "const selectorRule=sheet.cssRules.item(selectorIndex);selectorRule.selectorText='#guest-font-status.changed';"
                     + "const cssSelectorOk=selectorRule.selectorText==='#guest-font-status.changed';"
@@ -286,7 +294,7 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     + "&&document.fonts.check(\"20px 'Aurora Guest Font'\")"
                     + "&&document.fonts.status==='loaded'&&readySettled"
                     + "&&fontEvents.join('|')==='loading:true:0|loadingdone:true:2'"
-                    + "&&cssomOk&&cssomTextOk&&cssSelectorOk&&cssKeyframesOk&&cssKeyframesRemoved&&cryptoOk&&cryptoDigestOk?'AURORA_GUEST_FONT_OK|AURORA_LOCAL_FONT_OK|AURORA_FONT_EVENTS_OK|AURORA_CSSOM_MUTATION_OK|AURORA_CSSOM_RULE_SET_OK|AURORA_CSS_KEYFRAMES_OK|AURORA_CRYPTO_OK|AURORA_CRYPTO_DIGEST_OK':'GUEST_FONT_API_FAIL:events='+fontEvents.join('|')+':ready='+readySettled+':status='+document.fonts.status+':crypto='+cryptoOk+':digest='+cryptoDigestOk}).catch(error=>{"
+                    + "&&cssomOk&&cssomTextOk&&cssSheetDisabledOk&&cssSelectorOk&&cssKeyframesOk&&cssKeyframesRemoved&&cryptoOk&&cryptoDigestOk?'AURORA_GUEST_FONT_OK|AURORA_LOCAL_FONT_OK|AURORA_FONT_EVENTS_OK|AURORA_CSSOM_MUTATION_OK|AURORA_CSSOM_SHEET_DISABLED_OK|AURORA_CSSOM_RULE_SET_OK|AURORA_CSS_KEYFRAMES_OK|AURORA_CRYPTO_OK|AURORA_CRYPTO_DIGEST_OK':'GUEST_FONT_API_FAIL:events='+fontEvents.join('|')+':ready='+readySettled+':status='+document.fonts.status+':crypto='+cryptoOk+':digest='+cryptoDigestOk}).catch(error=>{"
                     + "document.getElementById('guest-font-status').textContent='GUEST_FONT_ERROR:'+error.message})"
                     + "</script></body></html>";
             String fontPage = runtime.evaluateAwaitingPromise("AuroraAndroid.load(" + JSONObject.quote(fontHtml)
@@ -317,6 +325,10 @@ public final class QuickJsInstrumentation extends Instrumentation {
             }
             if (!lastScheduledPageText.contains("AURORA_CSSOM_RULE_SET_OK")) {
                 throw new AssertionError("CSSStyleRule.selectorText or CSSKeyframeRule.keyText mutation failed in Android QuickJS: "
+                        + lastScheduledPageText);
+            }
+            if (!lastScheduledPageText.contains("AURORA_CSSOM_SHEET_DISABLED_OK")) {
+                throw new AssertionError("CSSStyleSheet.disabled did not remove and restore its rules in Android QuickJS: "
                         + lastScheduledPageText);
             }
             if (!lastScheduledPageText.contains("AURORA_CRYPTO_OK")

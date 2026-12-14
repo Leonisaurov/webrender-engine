@@ -83,6 +83,12 @@ const engine = {
   evaluateMediaQuery(query) { return query.includes('min-width: 500px') && this.viewportWidth >= 500; },
   getComputedStyleInfo(element) { return { computed: { color: element.style.getPropertyValue('color') || 'rgb(0, 0, 0)' } }; },
   invalidate(kind) { this.lastInvalidation = kind; },
+  setStyleSheetDisabled(sheet, disabled) {
+    sheet.disabled = disabled;
+    this.lastDisabledStyleSheet = sheet;
+    this.invalidate('style');
+    return true;
+  },
   flushLayout() {},
   setRootScroll(x, y) { this.rootScroll = { x, y }; },
   setElementScroll(element, x, y) { element._primaryBox.scroll.x = x; element._primaryBox.scroll.y = y; },
@@ -418,6 +424,22 @@ assert.equal(vm.runInContext('cssomRuleSetResult', context),
   'CSSStyleRule.selectorText and single-offset CSSKeyframeRule.keyText are writable and validated');
 assert.equal(engine.lastInvalidation, 'style',
   'CSSRule selector/keyText changes invalidate Aurora styles and layout');
+runtime.evalScript(`
+  {
+    const sheet = document.styleSheets.item(0);
+    const initialDisabled = sheet.disabled;
+    sheet.disabled = true;
+    const disabledRead = sheet.disabled;
+    sheet.disabled = false;
+    globalThis.cssomDisabledResult = [initialDisabled, disabledRead, sheet.disabled].join('|');
+  }
+`);
+assert.equal(vm.runInContext('cssomDisabledResult', context), 'false|true|false',
+  'CSSStyleSheet.disabled reads and writes the live stylesheet state');
+assert.equal(engine.lastDisabledStyleSheet, engine.styleSheets[0],
+  'CSSStyleSheet.disabled routes through Aurora so rendering can skip the disabled stylesheet');
+assert.equal(engine.lastInvalidation, 'style',
+  'enabling or disabling a CSSStyleSheet invalidates styles and layout');
 runtime.evalScript(`
   {
     const sheet = document.styleSheets.item(0);

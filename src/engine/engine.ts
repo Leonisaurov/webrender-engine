@@ -516,6 +516,7 @@ export class RenderEngine {
   private containerQueryRulesCache: StyleRule[] | null = null;
   private containerQuerySheetRefs: StyleSheet[] = [];
   private containerQueryRuleArrayRefs: Array<StyleSheet['rules']> = [];
+  private containerQueryDisabledStates: boolean[] = [];
   private containerConditionIds = new WeakMap<ContainerCondition, number>();
   private nextContainerConditionId = 1;
   private containerResultCache = new WeakMap<ContainerCondition, WeakMap<Element, {
@@ -778,6 +779,7 @@ export class RenderEngine {
   private async loadApplicableFontFaces(): Promise<void> {
     const fontRules: FontFaceRule[] = [];
     for (const sheet of this.styleSheets) {
+      if (sheet.disabled) continue;
       for (const rule of sheet.rules) {
         if ('family' in rule && evaluateMediaQuerySyntax(rule.media, this.mediaViewport())) {
           fontRules.push(rule);
@@ -796,6 +798,19 @@ export class RenderEngine {
     ));
     this.fontFaceLoad = load.catch(() => undefined);
     await load;
+  }
+
+  setStyleSheetDisabled(sheet: StyleSheet, disabled: boolean): boolean {
+    if (!this.styleSheets.includes(sheet)) return false;
+    const next = Boolean(disabled);
+    if (Boolean(sheet.disabled) === next) return true;
+    sheet.disabled = next;
+    this.containerQueryRulesCache = null;
+    this.invalidate('style');
+    void this.loadApplicableFontFaces()
+      .then(() => this.invalidate('layout'))
+      .catch(error => this.log(`Unable to refresh fonts after stylesheet state change: ${String(error)}`, 'warn', 'engine'));
+    return true;
   }
 
   async loadDocument(
@@ -864,6 +879,7 @@ export class RenderEngine {
         }
         sheet = parseStylesheet(text, resolved);
       }
+      sheet.disabled = Boolean((source as any).disabled);
       const importStack = new Set<string>();
       if (sheet.url) importStack.add(sheet.url);
       await this.expandStylesheetImports(sheet, importStack, 0, options.signal);
@@ -1076,6 +1092,7 @@ export class RenderEngine {
     }
     this.activeCounterStyles = new Map<string, CounterStyleDefinition>();
     for (const sheet of this.styleSheets) {
+      if (sheet.disabled) continue;
       for (const rule of sheet.rules) {
         if ('type' in rule && rule.type === 'counter-style' && evaluateMediaQuerySyntax(rule.media, this.mediaViewport())) {
           this.activeCounterStyles.set(rule.name, rule as CounterStyleRule);
@@ -1087,6 +1104,7 @@ export class RenderEngine {
     // keyframes
     const kfLookup = new Map<string, Array<{ offset: number; declarations: Array<{ prop: string; value: string }> }>>();
     for (const sheet of this.styleSheets) {
+      if (sheet.disabled) continue;
       for (const rule of sheet.rules) {
         if ('frames' in rule) {
           const kfr = rule as KeyframesRule;
@@ -1505,7 +1523,7 @@ export class RenderEngine {
       }
       return !!rule.initialValue && containsContainerQueryUnit(rule.initialValue);
     };
-    for (const sheet of [this.uaSheet, ...this.styleSheets]) {
+    for (const sheet of [this.uaSheet, ...this.styleSheets.filter(sheet => !sheet.disabled)]) {
       if (sheet.rules.some(hasInRule)) return (this.containerUnitUsage = true);
     }
     for (const el of this.collectElements()) {
@@ -1570,12 +1588,14 @@ export class RenderEngine {
   private containerQueryRules(): StyleRule[] {
     const stale = this.containerQueryRulesCache === null ||
       this.containerQuerySheetRefs.length !== this.styleSheets.length ||
+      this.styleSheets.some((sheet, index) => Boolean(sheet.disabled) !== this.containerQueryDisabledStates[index]) ||
       this.styleSheets.some((sheet, index) => sheet !== this.containerQuerySheetRefs[index] ||
         sheet.rules !== this.containerQueryRuleArrayRefs[index]);
     if (stale) {
       this.containerQuerySheetRefs = [...this.styleSheets];
       this.containerQueryRuleArrayRefs = this.styleSheets.map(sheet => sheet.rules);
-      this.containerQueryRulesCache = this.styleSheets.flatMap(sheet => sheet.rules)
+      this.containerQueryDisabledStates = this.styleSheets.map(sheet => Boolean(sheet.disabled));
+      this.containerQueryRulesCache = this.styleSheets.filter(sheet => !sheet.disabled).flatMap(sheet => sheet.rules)
         .filter((rule): rule is StyleRule => 'selectorText' in rule && !!(rule as StyleRule).container);
     }
     return this.containerQueryRulesCache!;
