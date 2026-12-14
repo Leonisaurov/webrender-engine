@@ -272,8 +272,16 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     + "const blobChunk=await blobReader.read(),blobEnd=await blobReader.read();blobReader.releaseLock();"
                     + "const response=new Response(new Uint8Array([65,66])),responseReader=response.body.getReader();"
                     + "const responseChunk=await responseReader.read(),responseEnd=await responseReader.read();responseReader.releaseLock();"
+                    + "const blobBytes=await new Blob([new Uint8Array([4,5])]).bytes(),bytesResponse=new Response(new Uint8Array([67,68]));"
+                    + "const responseBytes=await bytesResponse.bytes();"
+                    + "const request=new Request('/request-body',{method:'POST',body:'request body'}),requestClone=request.clone();"
+                    + "const requestReader=request.body.getReader(),requestChunk=await requestReader.read(),requestEnd=await requestReader.read();"
+                    + "requestReader.releaseLock();const requestText=await requestClone.text();"
                     + "streamOk=blobChunk.value.join(',')==='1,2,3'&&blobEnd.done&&response.body instanceof ReadableStream"
-                    + "&&responseChunk.value.join(',')==='65,66'&&responseEnd.done&&response.bodyUsed;streamDone=true;complete()})()"
+                    + "&&responseChunk.value.join(',')==='65,66'&&responseEnd.done&&response.bodyUsed"
+                    + "&&blobBytes.join(',')==='4,5'&&responseBytes.join(',')==='67,68'&&bytesResponse.bodyUsed"
+                    + "&&request.body instanceof ReadableStream&&requestChunk.value.length===12&&requestEnd.done"
+                    + "&&request.bodyUsed&&requestText==='request body'&&requestClone.bodyUsed;streamDone=true;complete()})()"
                     + ".catch(()=>{streamDone=true;streamOk=false;complete()});"
                     + "encodedReader.readAsText(new Blob([new Uint8Array([128])]),'iso-8859-1');"
                     + "fallbackReader.readAsText(new Blob([new Uint8Array([226,130,172])]),'no-such-encoding');"
@@ -306,7 +314,7 @@ public final class QuickJsInstrumentation extends Instrumentation {
                         + lastScheduledPageText);
             }
             if (!lastScheduledPageText.contains("AURORA_READABLE_STREAM_OK")) {
-                throw new AssertionError("Blob.stream() or Response.body stream checks failed in Android QuickJS: "
+                throw new AssertionError("Request/Blob/Response body checks failed in Android QuickJS: "
                         + lastScheduledPageText);
             }
             result.putString("fileReader", "AURORA_FILE_READER_OK UTF-8 text and unknown-label fallback");
@@ -314,7 +322,7 @@ public final class QuickJsInstrumentation extends Instrumentation {
             result.putString("abortSignal", "AURORA_ABORT_SIGNAL_OK EventTarget, any(), timeout() and reasons");
             result.putString("urlSearchParams", "AURORA_URLSEARCHPARAMS_OK size and forgiving percent/UTF-8 decoding");
             result.putString("domParser", "AURORA_DOM_PARSER_OK detached HTMLDocument and node queries");
-            result.putString("readableStream", "AURORA_READABLE_STREAM_OK Blob and Response default readers");
+            result.putString("readableStream", "AURORA_READABLE_STREAM_OK Request/Blob/Response body streams and bytes()");
             phase("file-reader-complete");
 
             boolean textEncodingPassed = false;

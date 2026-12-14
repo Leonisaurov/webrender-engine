@@ -1168,6 +1168,19 @@ const postedRequest = [...startedPageRequests.values()].find(request => request.
 assert.equal(postedRequest.options.headers['x-aurora-probe'], 'guest');
 assert.equal(postedRequest.options.bodyLength, Buffer.byteLength('post-body'));
 assert.equal(Buffer.from(postedRequest.options.bodyBase64, 'base64').toString('utf8'), 'post-body');
+runtime.evalScript(`globalThis.requestFetchResult = 'pending';
+const requestObject = new Request('/api', { method: 'POST', body: 'request-object' });
+fetch(requestObject).then(async response => {
+  globalThis.requestFetchResult = [await response.text(), requestObject.bodyUsed].join('|');
+});`);
+for (let poll = 0; poll < 2; poll++) {
+  const [timerId, timerCallback] = scheduledTimers.entries().next().value;
+  scheduledTimers.delete(timerId);
+  timerCallback();
+}
+await new Promise(resolve => setImmediate(resolve));
+assert.equal(vm.runInContext('requestFetchResult', context), 'created:request-object|true',
+  'fetch consumes a Request body while sending its buffered bytes');
 runtime.evalScript(`
   globalThis.largeFetchWriteResult = 'pending';
   const largeBody = 'z'.repeat(20000);
@@ -1910,8 +1923,16 @@ runtime.evalScript(`globalThis.blobReadableStreamPromise = (async () => {
   const fromReader = ReadableStream.from([1, 2]).getReader();
   const values = [await fromReader.read(), await fromReader.read(), await fromReader.read()];
   fromReader.releaseLock();
+  const closingStream = new ReadableStream({ start(controller) { controller.enqueue('queued'); controller.close(); } });
+  const closingReader = closingStream.getReader(); let closedSettled = false;
+  closingReader.closed.then(() => { closedSettled = true; }); await Promise.resolve();
+  const closedWaitsForQueue = !closedSettled, queuedValue = await closingReader.read();
+  await closingReader.closed; closingReader.releaseLock();
+  const byteBlob = new Blob([new Uint8Array([4, 5])]), copiedBytes = await byteBlob.bytes();
+  copiedBytes[0] = 8;
   return [first.value.length, second.value.length, first.value[0], second.value[0], done.done,
-    lockedBeforeRelease, stream.locked, values.map(item => item.done ? 'done' : item.value).join(',')].join('|');
+    lockedBeforeRelease, stream.locked, values.map(item => item.done ? 'done' : item.value).join(','),
+    closedWaitsForQueue, queuedValue.value, closedSettled, copiedBytes.join(','), (await byteBlob.bytes()).join(',')].join('|');
 })();
 globalThis.responseBodyStreamPromise = (async () => {
   const response = new Response(new Uint8Array([65, 66]));
@@ -1921,12 +1942,30 @@ globalThis.responseBodyStreamPromise = (async () => {
   const usedAfterRead = response.bodyUsed;
   reader.releaseLock();
   const cloneError = (() => { try { response.clone(); return ''; } catch (error) { return error.name; } })();
-  return [body instanceof ReadableStream, [...first.value].join(','), done.done, usedAfterRead, cloneError].join('|');
+  const bytesResponse = new Response(new Uint8Array([67, 68]));
+  const responseBytes = await bytesResponse.bytes();
+  return [body instanceof ReadableStream, [...first.value].join(','), done.done, usedAfterRead, cloneError,
+    responseBytes.join(','), bytesResponse.bodyUsed].join('|');
 })();`);
-assert.equal(await vm.runInContext('blobReadableStreamPromise', context), '65536|2|7|9|true|true|false|1,2,done',
-  'Blob.stream emits bounded byte chunks and ReadableStream.from consumes an iterable');
-assert.equal(await vm.runInContext('responseBodyStreamPromise', context), 'true|65,66|true|true|TypeError',
-  'Response.body exposes a readable stream and tracks stream consumption for bodyUsed and clone');
+assert.equal(await vm.runInContext('blobReadableStreamPromise', context), '65536|2|7|9|true|true|false|1,2,done|true|queued|true|8,5|4,5',
+  'Blob stream chunks, queued close state, bytes() copies and ReadableStream.from consume bounded data');
+assert.equal(await vm.runInContext('responseBodyStreamPromise', context), 'true|65,66|true|true|TypeError|67,68|true',
+  'Response.body streams bytes and bytes() consumes the body for bodyUsed and clone');
+runtime.evalScript(`globalThis.requestBodyPromise = (async () => {
+  const request = new Request('/upload', { method: 'POST', body: 'request body' });
+  const clone = request.clone(), reader = request.body.getReader();
+  const first = await reader.read(), end = await reader.read(); reader.releaseLock();
+  const usedAfterRead = request.bodyUsed, cloneText = await clone.text(), cloneUsed = clone.bodyUsed;
+  const cloneError = (() => { try { clone.clone(); return ''; } catch (error) { return error.name; } })();
+  const locked = new Request('/locked', { method: 'POST', body: 'locked' }), lockedReader = locked.body.getReader();
+  let lockedConsumeError = '';
+  try { await locked.text(); } catch (error) { lockedConsumeError = error.name; }
+  lockedReader.releaseLock();
+  return [request.body instanceof ReadableStream, first.value.length, end.done, usedAfterRead,
+    cloneText, cloneUsed, cloneError, lockedConsumeError, locked.bodyUsed, locked.body !== null].join('|');
+})();`);
+assert.equal(await vm.runInContext('requestBodyPromise', context), 'true|12|true|true|request body|true|TypeError|TypeError|false|true',
+  'Request exposes a bounded body stream and body consumers honor locking, cloning and bodyUsed');
 
 runtime.evalScript(`(() => {
   const controller = new AbortController(); const reason = new DOMException('cancelled', 'AbortError'); const events = [];

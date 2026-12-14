@@ -1243,24 +1243,6 @@ static void prepare_runtime_evaluation(AuroraRuntime *state) {
     JS_SetGCThreshold(runtime, threshold);
 }
 
-/* A render can allocate most of the runtime budget in one evaluation. Reclaim
- * that temporary heap before returning to an idle page so the native allocator
- * can release pages instead of waiting for another script or input event. */
-static void collect_runtime_after_evaluation(AuroraRuntime *state) {
-    JSRuntime *runtime = state->runtime;
-    JSMemoryUsage usage;
-    JS_ComputeMemoryUsage(runtime, &usage);
-    if (usage.malloc_limit <= 0) return;
-
-    const size_t limit = (size_t)usage.malloc_limit;
-    const size_t threshold = (limit * 3) / 5;
-    if ((size_t)usage.malloc_size < threshold) return;
-
-    JS_RunGC(runtime);
-    purge_released_heap_pages(state);
-    JS_SetGCThreshold(runtime, threshold);
-}
-
 JNIEXPORT jstring JNICALL
 Java_com_aurora_runtime_NativeQuickJsRuntime_nativeMemoryUsage(JNIEnv *env, jclass type, jlong handle) {
     (void)type;
@@ -1268,21 +1250,37 @@ Java_com_aurora_runtime_NativeQuickJsRuntime_nativeMemoryUsage(JNIEnv *env, jcla
     if (state == NULL) return NULL;
     JSMemoryUsage engine_usage;
     JS_ComputeMemoryUsage(state->runtime, &engine_usage);
-    char summary[256];
+    char summary[768];
     int length;
     if (state->guest != NULL && state->guest->runtime != NULL) {
         JSMemoryUsage guest_usage;
         JS_ComputeMemoryUsage(state->guest->runtime, &guest_usage);
         length = snprintf(summary, sizeof(summary),
-                          "engine=%lld/%lld bytes (allocated=%lld); page-script=%lld/%lld bytes (allocated=%lld)",
+                          "engine=%lld/%lld bytes (allocated=%lld, atoms=%lld, strings=%lld, objects=%lld, props=%lld, shapes=%lld, funcs=%lld, binary=%lld); page-script=%lld/%lld bytes (allocated=%lld, atoms=%lld, strings=%lld, objects=%lld, props=%lld, shapes=%lld, funcs=%lld, binary=%lld)",
                           (long long)engine_usage.memory_used_size, (long long)engine_usage.malloc_limit,
                           (long long)engine_usage.malloc_size,
+                          (long long)engine_usage.atom_size, (long long)engine_usage.str_size,
+                          (long long)engine_usage.obj_size, (long long)engine_usage.prop_size,
+                          (long long)engine_usage.shape_size,
+                          (long long)(engine_usage.js_func_size + engine_usage.js_func_code_size),
+                          (long long)engine_usage.binary_object_size,
                           (long long)guest_usage.memory_used_size, (long long)guest_usage.malloc_limit,
-                          (long long)guest_usage.malloc_size);
+                          (long long)guest_usage.malloc_size,
+                          (long long)guest_usage.atom_size, (long long)guest_usage.str_size,
+                          (long long)guest_usage.obj_size, (long long)guest_usage.prop_size,
+                          (long long)guest_usage.shape_size,
+                          (long long)(guest_usage.js_func_size + guest_usage.js_func_code_size),
+                          (long long)guest_usage.binary_object_size);
     } else {
-        length = snprintf(summary, sizeof(summary), "engine=%lld/%lld bytes (allocated=%lld); page-script=inactive",
+        length = snprintf(summary, sizeof(summary),
+                          "engine=%lld/%lld bytes (allocated=%lld, atoms=%lld, strings=%lld, objects=%lld, props=%lld, shapes=%lld, funcs=%lld, binary=%lld); page-script=inactive",
                           (long long)engine_usage.memory_used_size, (long long)engine_usage.malloc_limit,
-                          (long long)engine_usage.malloc_size);
+                          (long long)engine_usage.malloc_size,
+                          (long long)engine_usage.atom_size, (long long)engine_usage.str_size,
+                          (long long)engine_usage.obj_size, (long long)engine_usage.prop_size,
+                          (long long)engine_usage.shape_size,
+                          (long long)(engine_usage.js_func_size + engine_usage.js_func_code_size),
+                          (long long)engine_usage.binary_object_size);
     }
     if (length < 0 || (size_t)length >= sizeof(summary)) {
         throw_native_state(env, "Unable to format QuickJS memory diagnostics");
@@ -1571,7 +1569,6 @@ Java_com_aurora_runtime_NativeQuickJsRuntime_nativeEvaluate(JNIEnv *env, jclass 
                     throw_native_state(env, "QuickJS promise job failed");
                 }
                 JS_FreeValue(state->context, result);
-                collect_runtime_after_evaluation(state);
                 return NULL;
             }
         }
@@ -1584,7 +1581,6 @@ Java_com_aurora_runtime_NativeQuickJsRuntime_nativeEvaluate(JNIEnv *env, jclass 
     if (JS_IsException(result)) {
         throw_quickjs_exception(env, state);
         JS_FreeValue(state->context, result);
-        collect_runtime_after_evaluation(state);
         return NULL;
     }
     if (await_promise && JS_IsPromise(result)) {
@@ -1608,18 +1604,15 @@ Java_com_aurora_runtime_NativeQuickJsRuntime_nativeEvaluate(JNIEnv *env, jclass 
             }
             JS_FreeValue(state->context, rejection);
             JS_FreeValue(state->context, result);
-            collect_runtime_after_evaluation(state);
             return NULL;
         } else {
             JS_FreeValue(state->context, result);
             throw_native_state(env, "QuickJS promise did not settle within its evaluation budget");
-            collect_runtime_after_evaluation(state);
             return NULL;
         }
     }
     jstring output = quickjs_value_to_java(env, state->context, result);
     JS_FreeValue(state->context, result);
-    collect_runtime_after_evaluation(state);
     if (output == NULL && !(*env)->ExceptionCheck(env)) {
         throw_java(env, "java/lang/OutOfMemoryError", "Unable to convert QuickJS result");
     }
