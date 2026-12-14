@@ -1,5 +1,5 @@
 // Trusted CDP transport evidence is distinct from guest event semantics.
-const keySpec={a:{key:'a',code:'KeyA',virtual:65,text:'a'},b:{key:'b',code:'KeyB',virtual:66,text:'b'},x:{key:'x',code:'KeyX',virtual:88,text:'x'},y:{key:'y',code:'KeyY',virtual:89,text:'y'},Backspace:{key:'Backspace',code:'Backspace',virtual:8}};
+const keySpec={a:{key:'a',code:'KeyA',virtual:65,text:'a'},b:{key:'b',code:'KeyB',virtual:66,text:'b'},x:{key:'x',code:'KeyX',virtual:88,text:'x'},y:{key:'y',code:'KeyY',virtual:89,text:'y'},Backspace:{key:'Backspace',code:'Backspace',virtual:8},' ':{key:' ',code:'Space',virtual:32,text:' '}};
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 export function commands(action,point){
  if(action.type==='click'){
@@ -12,11 +12,33 @@ export function commands(action,point){
  return [{method:'Input.dispatchKeyEvent',params:{type:k.text?'keyDown':'rawKeyDown',...common,...(k.text?{text:k.text,unmodifiedText:k.text}:{})}},{method:'Input.dispatchKeyEvent',params:{type:'keyUp',...common}}];
 }
 export function deliveryExpected(actions){return actions.flatMap(a=>a.type==='click'?[['mousedown',null],['mouseup',null]]:[['keydown',a.key],['keyup',a.key]]);}
-export function inputVerdict(actual,reference,expected,actions){
+// CDP receives floating coordinates but trusted host MouseEvent may expose
+// integer CSS pixels. Use the actual mouseup and measured canvas transform;
+// retain the independent intended-coordinate native oracle.
+export function projectedClick(actual){
+ const m=actual?.mapping,ups=actual?.trace?.filter(e=>e.type==='mouseup')??[];
+ if(ups.length!==1||![m?.left,m?.top,m?.width,m?.height,m?.canvasWidth,m?.canvasHeight,ups[0].x,ups[0].y].every(Number.isFinite)||m.width<=0||m.height<=0||m.dpr!==1)throw Error('invalid click projection evidence');
+ return [(ups[0].x-m.left)*m.canvasWidth/m.width,(ups[0].y-m.top)*m.canvasHeight/m.height];
+}
+export function inputVerdict(actual,reference,expected,actions,coordinatePolicy){
+
  const valid=r=>r?.transportComplete===true&&Array.isArray(r.trace)&&same(r.trace.map(e=>[e.type,e.key]),deliveryExpected(actions))&&r.trace.every(e=>e.trusted===true&&e.pointOK===true);
  const native=valid(reference)&&same(reference.value,expected),transport=valid(actual);
- const guest=transport&&actual.trace.every(e=>e.targetOK===true)&&same(actual.value,expected);
- return {status:!native||!transport?'blocked':guest?'passed':'failed',blockKind:!native||!transport?'infrastructure':undefined,referenceValid:native,transportValid:transport,actualValid:guest,reason:!native?'native device-input oracle invalid':!transport?'trusted host input delivery incomplete':!guest?'guest input semantics or canvas focus differ':undefined};
+ let mappedExpected=expected,coordinateEvidence=null,valuesMatch=same(actual?.value,expected);
+ if(coordinatePolicy!==undefined){
+  if(coordinatePolicy!=='single-click-bubble')throw Error('unreviewed coordinate policy');
+  if(transport){
+   const [x,y]=projectedClick(actual);
+   mappedExpected=expected.map(e=>[e[0],e[1],x,y]);
+   coordinateEvidence={intended:[actions[0].x,actions[0].y],delivered:[x,y],tolerance:0.01};
+   valuesMatch=Array.isArray(actual.value)&&actual.value.length===mappedExpected.length&&mappedExpected.every((e,i)=>{
+    const a=actual.value[i];
+    return Array.isArray(a)&&a.length===4&&a[0]===e[0]&&a[1]===e[1]&&Number.isFinite(a[2])&&Number.isFinite(a[3])&&Math.abs(a[2]-e[2])<=.01&&Math.abs(a[3]-e[3])<=.01;
+   });
+  }
+ }
+ const guest=transport&&actual.trace.every(e=>e.targetOK===true)&&valuesMatch;
+ return {status:!native||!transport?'blocked':guest?'passed':'failed',blockKind:!native||!transport?'infrastructure':undefined,referenceValid:native,transportValid:transport,actualValid:guest,mappedExpected,coordinateEvidence,reason:!native?'native device-input oracle invalid':!transport?'trusted host input delivery incomplete':!guest?'guest input semantics or canvas focus differ':undefined};
 }
 export async function driveInput(page,t,side,evalGuest){
  const trace=[],points=[],sent=[];

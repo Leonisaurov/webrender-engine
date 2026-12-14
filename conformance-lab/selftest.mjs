@@ -462,7 +462,7 @@ test('D14 Test262 promises, fromEntries and flatMap preserve strict variants and
 import {interactionCases} from './interaction-cases.mjs';
 import {commands,deliveryExpected,inputVerdict} from './interaction-policy.mjs';
 test('device input plans are bounded, genuine CDP commands and use no guest dispatch',()=>{
- assert.equal(interactionCases.length,5);
+ assert.equal(interactionCases.length,8);
  for(const c of interactionCases){
   assert.equal(c.kind,'device-input');
   assert.ok(c.actions.every(a=>a.type==='key'||a.x>=0&&a.x<320&&a.y>=0&&a.y<200));
@@ -480,4 +480,13 @@ test('device input oracle separates trusted delivery from guest failures and nat
  assert.equal(inputVerdict({...r,trace:trace.map(e=>({...e,targetOK:false}))},r,expected,actions).status,'failed');
  assert.equal(inputVerdict({...r,trace:trace.slice(1)},r,expected,actions).blockKind,'infrastructure');
  assert.equal(inputVerdict(r,{...r,value:['wrong']},expected,actions).blockKind,'infrastructure');
+});
+
+test('fractional canvas offset uses delivered coordinates, not intended point or broad tolerance',()=>{
+ const actions=[{type:'click',x:60,y:50}],expected=[['target','target',60,50],['outer','target',60,50]];
+ const native={transportComplete:true,value:expected,trace:deliveryExpected(actions).map(([type,key])=>({type,key,trusted:true,targetOK:true,pointOK:true,x:60,y:50}))};
+ const actual={...native,mapping:{left:150,top:145.984375,width:320,height:200,canvasWidth:320,canvasHeight:200,dpr:1},trace:native.trace.map(e=>({...e,x:210,y:195})),value:expected.map(e=>[e[0],e[1],60,49.015625])};
+ assert.equal(inputVerdict(actual,native,expected,actions,'single-click-bubble').status,'passed');
+ assert.equal(inputVerdict({...actual,value:expected},native,expected,actions,'single-click-bubble').status,'failed');
+ assert.equal(inputVerdict({...actual,value:[actual.value[0]]},native,expected,actions,'single-click-bubble').status,'failed');
 });

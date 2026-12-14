@@ -188,7 +188,7 @@ try{
  }else if(t.kind==='device-input'){
   const reference=await driveInput(ref,t,'reference',code=>ref.evaluate(code));
   const actual=await driveInput(aur,t,'actual',code=>aurEval(aur,code));
-  Object.assign(result,{reference,actual,expected:t.expected,...inputVerdict(actual,reference,t.expected,t.actions)});
+  Object.assign(result,{reference,actual,expected:t.expected,...inputVerdict(actual,reference,t.expected,t.actions,t.coordinatePolicy)});
  }else if(t.kind==='guest-navigation'){
   const expected=navigationExpectation(t,base);
   // Seed the old realm, then navigate only through the actual guest location API.
