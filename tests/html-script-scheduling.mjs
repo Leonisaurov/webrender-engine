@@ -780,6 +780,33 @@ try {
         await new Promise(resolve => setTimeout(resolve, 5));
       }
       const hashForwardDispatchedChange = engine.currentUrl === hashBUrl && hasHashForwardEvent();
+      const jsLocationHashOldUrl = engine.currentUrl;
+      const jsLocationHashUrl = new URL('#location-js', jsLocationHashOldUrl).href;
+      engine.scriptRuntime?.evalScript("location.hash = '#location-js'", 'location-hash-js.js');
+      const hasJsLocationHashEvent = () => {
+        const expected = `${jsLocationHashOldUrl}|${jsLocationHashUrl}`;
+        return engine.document.body?.getAttribute('data-js-hashchange') === expected
+          && engine.document.body?.getAttribute('data-lua-hashchange') === expected;
+      };
+      for (let attempt = 0; attempt < 80
+        && (engine.currentUrl !== jsLocationHashUrl || !engine.ready || !hasJsLocationHashEvent()); attempt++) {
+        await new Promise(resolve => setTimeout(resolve, 5));
+      }
+      const jsLocationHashDispatchedChange = engine.currentUrl === jsLocationHashUrl && hasJsLocationHashEvent();
+      const luaLocationHashOldUrl = engine.currentUrl;
+      const luaLocationHashUrl = new URL('#location-lua', luaLocationHashOldUrl).href;
+      const luaLocationHashStarted = await engine.runLuaScript("window.location.hash = '#location-lua'", 'location-hash-lua.lua');
+      const hasLuaLocationHashEvent = () => {
+        const expected = `${luaLocationHashOldUrl}|${luaLocationHashUrl}`;
+        return engine.document.body?.getAttribute('data-js-hashchange') === expected
+          && engine.document.body?.getAttribute('data-lua-hashchange') === expected;
+      };
+      for (let attempt = 0; attempt < 80
+        && (engine.currentUrl !== luaLocationHashUrl || !engine.ready || !hasLuaLocationHashEvent()); attempt++) {
+        await new Promise(resolve => setTimeout(resolve, 5));
+      }
+      const luaLocationHashDispatchedChange = luaLocationHashStarted
+        && engine.currentUrl === luaLocationHashUrl && hasLuaLocationHashEvent();
       const cspSources = new Map([
         ['/csp-self.js', `document.getElementById('csp-marker').setAttribute('data-self-js', 'ran')`],
         ['/csp-self.lua', `document:getElementById("csp-marker"):setAttribute("data-self-lua", "ran")`],
@@ -1323,6 +1350,8 @@ try {
         historyTraversalPreservedLength,
         hashBackDispatchedChange,
         hashForwardDispatchedChange,
+        jsLocationHashDispatchedChange,
+        luaLocationHashDispatchedChange,
         cspInlineBlocked,
         cspSelfExternalAllowed,
         cspDynamicInlineBlocked,
@@ -1504,6 +1533,8 @@ try {
   true, 'Lua and QuickJS traverse the shared bounded session history');
   assert.equal(report.hashBackDispatchedChange && report.hashForwardDispatchedChange, true,
     'same-document history traversal emits hashchange with oldURL/newURL in QuickJS and Lua');
+  assert.equal(report.jsLocationHashDispatchedChange && report.luaLocationHashDispatchedChange, true,
+    'QuickJS and Lua Location.hash setters navigate and emit hashchange with complete URLs');
   assert.equal(report.cspInlineBlocked, true, 'script-src self blocks inline JavaScript and Lua');
   assert.equal(report.cspSelfExternalAllowed, true, 'script-src self permits same-origin external JavaScript and Lua');
   assert.equal(report.cspDynamicInlineBlocked, true, 'document script policy also blocks later dynamic inline scripts');

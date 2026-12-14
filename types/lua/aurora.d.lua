@@ -527,7 +527,7 @@ function Storage:clear() end
 ---@field origin string (read-only)
 ---@field pathname string (read-only)
 ---@field search string (read-only)
----@field hash string (read-only)
+---@field hash string
 local Location = {}
 
 ---@param url string

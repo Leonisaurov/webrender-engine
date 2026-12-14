@@ -2772,10 +2772,11 @@ export class ScriptRuntime {
     let loc: QuickJSHandle | null = null;
     step('location', () => {
     loc = ctx.newObject();
-    const locGet = (name: string, value: string | (() => string)) => {
+    const locGet = (name: string, value: string | (() => string), setter?: (argument: QuickJSHandle) => void) => {
       ctx.defineProp(loc!, name, {
         get: () => ctx.newString(typeof value === 'function' ? value() : value),
-        set: undefined, enumerable: true, configurable: true,
+        set: setter ? (argument) => { setter(argument); return undefined; } : undefined,
+        enumerable: true, configurable: true,
       });
     };
     const currentLocationUrl = () => {
@@ -2786,14 +2787,20 @@ export class ScriptRuntime {
       try { return new URL(href, 'http://localhost/'); } catch { return null; }
     };
     locGet('href', () => this.engine.currentUrl && this.engine.currentUrl !== 'about:blank'
-      ? String(this.engine.currentUrl) : window.location.href);
+      ? String(this.engine.currentUrl) : window.location.href,
+    (value) => this.engine.navigate(this.formatValue(value)));
     locGet('protocol', () => currentLocationUrl()?.protocol ?? 'http:');
     locGet('host', () => currentLocationUrl()?.host ?? 'localhost');
     locGet('hostname', () => currentLocationUrl()?.hostname ?? 'localhost');
     locGet('port', () => currentLocationUrl()?.port ?? '');
     locGet('pathname', () => currentLocationUrl()?.pathname ?? '/');
     locGet('search', () => currentLocationUrl()?.search ?? '');
-    locGet('hash', () => currentLocationUrl()?.hash ?? '');
+    locGet('hash', () => currentLocationUrl()?.hash ?? '', (value) => {
+      const next = currentLocationUrl();
+      if (!next) return;
+      next.hash = this.formatValue(value);
+      this.engine.navigate(next.href);
+    });
     locGet('origin', () => currentLocationUrl()?.origin ?? 'http://localhost');
     setProp(loc, 'reload', ctx.newFunction('reload', () => {
       this.engine.reloadDocument();

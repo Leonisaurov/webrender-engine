@@ -920,7 +920,18 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
   'Location.origin': (target) => locationUrl(target)?.origin ?? 'null',
   'Location.pathname': (target) => locationUrl(target)?.pathname ?? '',
   'Location.search': (target) => locationUrl(target)?.search ?? '',
-  'Location.hash': (target) => locationUrl(target)?.hash ?? '',
+  'Location.hash': (target, args) => {
+    const location = target as LuaLocationFacade;
+    const url = locationUrl(target);
+    if (args.length) {
+      if (url) {
+        url.hash = String(args[0] ?? '');
+        location.engine.navigate(url.href);
+      }
+      return;
+    }
+    return url?.hash ?? '';
+  },
   'Location.assign': (target, args) => {
     (target as LuaLocationFacade).engine.navigate(String(args[0] ?? ''));
   },

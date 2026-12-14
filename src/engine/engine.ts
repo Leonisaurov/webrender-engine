@@ -996,7 +996,7 @@ export class RenderEngine {
     historyNavigation: HistoryNavigation = { kind: 'none' },
   ): Promise<void> {
     if (this.documentLoadGeneration !== loadGeneration) return;
-    const traversedHistoryOldUrl = historyNavigation.kind === 'traverse' ? this.currentUrl : null;
+    const previousNavigationUrl = historyNavigation.kind === 'none' ? null : this.currentUrl;
     const traversedHistoryState = historyNavigation.kind === 'traverse'
       ? this.sessionHistory.stateAt(historyNavigation.index)
       : null;
@@ -1655,15 +1655,15 @@ export class RenderEngine {
         if (!popStateEvent.immediateStopped && isCurrentDocument()) {
           luaRuntimeAtLoad?.dispatchWindowEvent(popStateEvent);
         }
-        if (traversedHistoryOldUrl && hasSameDocumentFragmentChange(traversedHistoryOldUrl, url) && isCurrentDocument()) {
-          const hashChangeEvent = new EngineHashChangeEvent('hashchange', {
-            oldURL: traversedHistoryOldUrl,
-            newURL: url,
-          });
-          jsRuntimeAtLoad?.fireWindowEvent(hashChangeEvent);
-          if (!hashChangeEvent.immediateStopped && isCurrentDocument()) {
-            luaRuntimeAtLoad?.dispatchWindowEvent(hashChangeEvent);
-          }
+      }
+      if (previousNavigationUrl && hasSameDocumentFragmentChange(previousNavigationUrl, url) && isCurrentDocument()) {
+        const hashChangeEvent = new EngineHashChangeEvent('hashchange', {
+          oldURL: previousNavigationUrl,
+          newURL: url,
+        });
+        jsRuntimeAtLoad?.fireWindowEvent(hashChangeEvent);
+        if (!hashChangeEvent.immediateStopped && isCurrentDocument()) {
+          luaRuntimeAtLoad?.dispatchWindowEvent(hashChangeEvent);
         }
       }
       this.emit('resources-loaded', null);
