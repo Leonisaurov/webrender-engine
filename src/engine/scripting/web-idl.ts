@@ -149,6 +149,8 @@ export const AURORA_WEB_IDL: readonly WebIDLInterface[] = [
       attr('checked', 'boolean', 'Element.checked', 'Element.checked'),
       attr('disabled', 'boolean', 'Element.disabled', 'Element.disabled'),
       attr('hidden', 'boolean', 'Element.hidden', 'Element.hidden'),
+      attr('scrollTop', 'double', 'Element.scrollTop', 'Element.scrollTop'),
+      attr('scrollLeft', 'double', 'Element.scrollLeft', 'Element.scrollLeft'),
       attr('required', 'boolean', 'Element.required', 'Element.required'),
       attr('async', 'boolean', 'Element.async', 'Element.async'),
       attr('form', 'Element?', 'Element.form'),

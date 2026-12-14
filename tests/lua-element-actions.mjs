@@ -12,9 +12,12 @@ try {
     const engine = window.__ENGINE__;
     const sourceUrl = 'https://virtual.test/lua-element-actions.html';
     engine.pageScripting = { javascript: false, lua: true };
-    await engine.loadDocument(`<!doctype html><body>
+    await engine.loadDocument(`<!doctype html><html style="width:1200px;margin:0"><body>
       <input id="required-field" required>
       <input id="choice" type="checkbox">
+      <div id="scrollport" style="width:100px;height:80px;overflow:auto"><div style="width:400px;height:300px"></div></div>
+      <div id="clipport" style="width:100px;height:80px;overflow:clip"><div style="width:400px;height:300px"></div></div>
+      <div style="width:1200px;height:1200px"></div>
       <div id="result"></div>
       <script type="text/lua">
         local field = document:getElementById("required-field")
@@ -30,6 +33,28 @@ try {
       </script>
     </body>`, sourceUrl);
 
+    engine.flushLayout();
+    const scrollingWorks = engine.luaRuntime?.execute(`
+      local scrollport = document:getElementById("scrollport")
+      scrollport.scrollTop = 40
+      scrollport.scrollLeft = 60
+      assert(scrollport.scrollTop == 40 and scrollport.scrollLeft == 60,
+        "Element scroll offsets read back the values set from Lua")
+      local root = document.documentElement
+      root.scrollTop = 100
+      root.scrollLeft = 60
+      assert(root.scrollTop == 100 and root.scrollLeft == 60
+        and document.body.scrollTop == 100 and document.body.scrollLeft == 60,
+        "root and body scroll offsets use the Engine scroll position: "
+          .. tostring(root.scrollTop) .. "/" .. tostring(root.scrollLeft) .. "/"
+          .. tostring(document.body.scrollTop) .. "/" .. tostring(document.body.scrollLeft))
+      local clipport = document:getElementById("clipport")
+      clipport.scrollTop = 40
+      clipport.scrollLeft = 60
+      assert(clipport.scrollTop == 0 and clipport.scrollLeft == 0,
+        "overflow:clip elements do not retain scroll offsets")
+    `, sourceUrl) ?? false;
+
     const clickAccepted = engine.luaRuntime?.execute(
       'document:getElementById("choice"):click()', sourceUrl,
     ) ?? false;
@@ -37,6 +62,7 @@ try {
     const result = engine.document.getElementById('result');
     return {
       clickAccepted,
+      scrollingWorks,
       valid: result?.getAttribute('data-validity') === 'yes',
       clickEvent: result?.getAttribute('data-click-event') === 'yes',
       checked: engine.document.getElementById('choice')?.checked === true,
@@ -48,13 +74,14 @@ try {
   });
 
   assert.equal(result.clickAccepted, true, JSON.stringify(result));
+  assert.equal(result.scrollingWorks, true, JSON.stringify(result));
   assert.equal(result.valid, true, JSON.stringify(result));
   assert.equal(result.clickEvent, true, JSON.stringify(result));
   assert.equal(result.checked, true, JSON.stringify(result));
   assert.equal(result.scriptRuntime, null, 'the test runs without QuickJS');
   assert.equal(result.luaRuntime, true);
   assert.deepEqual(result.errors, []);
-  console.log('Lua Element actions: checkValidity and click default activation passed');
+  console.log('Lua Element actions: validation, click activation, and root/nested scroll passed');
 } finally {
   await browser.close();
 }

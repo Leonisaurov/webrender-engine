@@ -446,6 +446,44 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
       context.engine.invalidate('layout');
     } else return target.hidden;
   },
+  'Element.scrollTop': (target, args, context) => {
+    const engine = context.engine;
+    const isRoot = target === engine.document?.documentElement || target === engine.document?.body;
+    if (!args.length) return isRoot ? engine.rootScroll.y : (target._scrollY ?? 0);
+    const value = Number(args[0] ?? 0);
+    if (isRoot) {
+      engine.setRootScroll(engine.rootScroll.x, value);
+      return;
+    }
+    const box = target._primaryBox;
+    if (target._computedStyle?.overflowY === 'clip') {
+      target._scrollY = 0;
+      if (box?.scroll) box.scroll.y = 0;
+    } else if (box?.scroll) {
+      engine.setElementScroll(target, box.scroll.x, value);
+    } else {
+      target._scrollY = value;
+    }
+  },
+  'Element.scrollLeft': (target, args, context) => {
+    const engine = context.engine;
+    const isRoot = target === engine.document?.documentElement || target === engine.document?.body;
+    if (!args.length) return isRoot ? engine.rootScroll.x : (target._scrollX ?? 0);
+    const value = Number(args[0] ?? 0);
+    if (isRoot) {
+      engine.setRootScroll(value, engine.rootScroll.y);
+      return;
+    }
+    const box = target._primaryBox;
+    if (target._computedStyle?.overflowX === 'clip') {
+      target._scrollX = 0;
+      if (box?.scroll) box.scroll.x = 0;
+    } else if (box?.scroll) {
+      engine.setElementScroll(target, value, box.scroll.y);
+    } else {
+      target._scrollX = value;
+    }
+  },
   'Element.required': (target, args) => {
     if (args.length) target.required = !!args[0];
     else return target.required;
