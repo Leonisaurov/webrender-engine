@@ -336,6 +336,15 @@ try {
       assertGuest(readonlyExemptsRequired && !requiredControl.readOnly &&
         !requiredControl.hasAttribute('readonly') && !requiredControl.checkValidity(),
       'Element.readOnly reflects its attribute and exempts an empty required control from validation');
+      const namedForm = document.createElement('form');
+      const namedControl = document.createElement('input');
+      namedControl.name = 'js-name';
+      namedControl.value = 'Ada';
+      namedForm.appendChild(namedControl);
+      const namedData = new FormData(namedForm);
+      assertGuest(namedControl.name === 'js-name' && namedControl.hasAttribute('name') &&
+        namedData.get('js-name') === 'Ada',
+      'Element.name reflects the name attribute and supplies the FormData key');
       const hiddenControl = document.createElement('div');
       const hiddenStartsFalse = !hiddenControl.hidden && !hiddenControl.hasAttribute('hidden');
       hiddenControl.hidden = true;

@@ -413,6 +413,10 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
     if (args.length) target.id = String(args[0] ?? '');
     else return target.id;
   },
+  'Element.name': (target, args) => {
+    if (args.length) target.name = String(args[0] ?? '');
+    else return target.name;
+  },
   'Element.className': (target, args) => {
     if (args.length) target.className = String(args[0] ?? '');
     else return target.className;

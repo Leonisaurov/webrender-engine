@@ -182,6 +182,15 @@ const source = `
   assert(not requiredControl.readOnly and not requiredControl:hasAttribute("readonly")
     and not requiredControl:checkValidity(),
     "clearing Element.readOnly restores required validation")
+  local namedForm = document:createElement("form")
+  local namedControl = document:createElement("input")
+  namedControl.name = "lua-name"
+  namedControl.value = "Ada"
+  namedForm:appendChild(namedControl)
+  local namedData = FormData(namedForm)
+  assert(namedControl.name == "lua-name" and namedControl:hasAttribute("name")
+    and namedData:get("lua-name") == "Ada",
+    "Element.name reflects the name attribute and supplies the FormData key")
   local hiddenControl = document:createElement("div")
   assert(not hiddenControl.hidden and not hiddenControl:hasAttribute("hidden"),
     "Element.hidden defaults to false when the attribute is absent")
