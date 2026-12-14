@@ -1,3 +1,4 @@
+import { CanvasRegistry, bindPageCanvas } from '../graphics/canvas2d';
 import { supportsCondition, supportsDeclaration } from '../css/supports';
 import { hasPreserved3DContext } from '../css/preserve-3d';
 import { establishesFixedContainingBlock } from '../css/containing-block';
@@ -57,6 +58,9 @@ export class ScriptRuntime {
   vm: QJSRuntime | null = null;
   ctx: QuickJSContext | null = null;
   engine: any;
+  private graphics = new CanvasRegistry();
+  resetGraphics() { this.graphics.clear(); }
+  get graphicsStats() { return this.graphics.stats; }
   private nodeWrappers = new Map<any, QuickJSHandle>();
   private nodeByUid = new Map<number, any>();
   private timerHandles = new Map<number, QuickJSHandle>();
@@ -106,6 +110,7 @@ export class ScriptRuntime {
   }
 
   dispose() {
+    this.resetGraphics();
     for (const id of [...this.listenerHandles.keys()]) this.releaseListener(id);
     for (const [id, handles] of this.mutationObserverHandles) {
       destroyMutationObserver(id);
@@ -331,6 +336,7 @@ export class ScriptRuntime {
     this.nodeWrappers.set(node, obj);
     this.nodeByUid.set(node.uid, node);
     this.defineNodeProperties(node, obj);
+    if (node.tagName === 'canvas') bindPageCanvas(ctx, obj, node, this.engine, this.graphics);
     return obj.dup();
   }
 
@@ -554,11 +560,13 @@ export class ScriptRuntime {
       });
       method('setAttribute', (...args) => {
         node.setAttribute(ctx.getString(args[0]), ctx.getString(args[1]));
+        this.graphics.attributesChanged(node, ctx.getString(args[0]));
         this.engine.invalidate('layout');
         return ctx.undefined;
       });
       method('removeAttribute', (...args) => {
         node.removeAttribute(ctx.getString(args[0]));
+        this.graphics.attributesChanged(node, ctx.getString(args[0]));
         this.engine.invalidate('layout');
         return ctx.undefined;
       });
@@ -573,6 +581,7 @@ export class ScriptRuntime {
       // toggleAttribute(name, force?) — devuelve true si el atributo queda presente.
       method('toggleAttribute', (...args) => {
         const name = ctx.getString(args[0]);
+        const before = node.hasAttribute(name);
         const hasForce = args.length > 1 && ctx.typeof(args[1]) !== 'undefined';
         const force = hasForce ? this.toBoolean(args[1]) : undefined;
         const present = typeof node.toggleAttribute === 'function'
@@ -582,6 +591,7 @@ export class ScriptRuntime {
           if (present) node.setAttribute(name, '');
           else node.removeAttribute(name);
         }
+        if (before !== present) this.graphics.attributesChanged(node, name);
         // Los atributos booleanos cambian validación/estado: recascada completa.
         this.engine.invalidate('style');
         return present ? ctx.true : ctx.false;

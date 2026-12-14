@@ -735,6 +735,7 @@ export class RenderEngine {
   }
 
   async loadDocument(html: string, url: string = 'about:blank'): Promise<void> {
+    this.scriptRuntime?.resetGraphics();
     this.ready = false;
     this.currentUrl = url;
     this.baseUrl = url;
