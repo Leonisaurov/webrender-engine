@@ -994,7 +994,7 @@ runtime.evalScript(`card.classList.replace('active', 'ready'); card.classList.va
 assert.equal(card.classList.contains('ready'), true);
 assert.equal(card.classList.contains('selected'), true);
 assert.equal(card.style.getPropertyPriority('--aurora-test'), 'important');
-assert.equal(vm.runInContext(`['document', 'Node', 'NodeList', 'HTMLCollection', 'CSS', 'URL', 'URLSearchParams', 'TextEncoder', 'TextDecoder', 'FormData', 'Headers', 'Request', 'Response', 'Blob', 'File', 'FileReader', 'ReadableStream', 'ReadableStreamDefaultReader', 'ReadableStreamDefaultController', 'DOMParser', 'fetch', 'XMLHttpRequest', 'AbortSignal', 'AbortController', 'EventTarget', 'Event', 'ProgressEvent', 'UIEvent', 'MouseEvent', 'PointerEvent', 'KeyboardEvent', 'WheelEvent', 'CustomEvent', 'InputEvent', 'FocusEvent', 'SubmitEvent', 'FormDataEvent', 'ResizeEvent', 'MediaQueryListEvent', 'MutationObserver', 'DOMMatrix', 'DOMPoint', 'Range', 'Selection', 'NodeFilter', 'NodeIterator', 'TreeWalker', 'CanvasRenderingContext2D', 'CanvasGradient', 'CanvasPattern', 'OffscreenCanvas', 'history', 'localStorage', 'sessionStorage', 'matchMedia', 'requestAnimationFrame'].every(name => typeof globalThis[name] !== 'undefined')`, context), true,
+assert.equal(vm.runInContext(`['document', 'Node', 'NodeList', 'HTMLCollection', 'CSS', 'URL', 'URLSearchParams', 'TextEncoder', 'TextDecoder', 'FormData', 'Headers', 'Request', 'Response', 'Blob', 'File', 'FileReader', 'ReadableStream', 'ReadableStreamDefaultReader', 'ReadableStreamDefaultController', 'DOMParser', 'fetch', 'XMLHttpRequest', 'AbortSignal', 'AbortController', 'EventTarget', 'Event', 'ProgressEvent', 'UIEvent', 'MouseEvent', 'PointerEvent', 'KeyboardEvent', 'WheelEvent', 'CustomEvent', 'InputEvent', 'FocusEvent', 'SubmitEvent', 'FormDataEvent', 'ResizeEvent', 'MediaQueryListEvent', 'MutationObserver', 'DOMMatrix', 'DOMPoint', 'Range', 'Selection', 'NodeFilter', 'NodeIterator', 'TreeWalker', 'CanvasRenderingContext2D', 'CanvasGradient', 'CanvasPattern', 'OffscreenCanvas', 'ImageBitmap', 'createImageBitmap', 'history', 'localStorage', 'sessionStorage', 'matchMedia', 'requestAnimationFrame'].every(name => typeof globalThis[name] !== 'undefined')`, context), true,
   'the Aurora page runtime exposes the complete current core global API set');
 runtime.evalScript(`localStorage.setItem('theme', 'aurora'); sessionStorage.setItem('temp', 'yes');`);
 assert.equal(vm.runInContext("localStorage.getItem('theme')", context), 'aurora');
@@ -1506,6 +1506,7 @@ assert.equal(vm.runInContext('canvasResetResult', context), '12|9|#000000|srgb',
 assert.equal(resetCanvasNode._androidCanvasRecorder.commands.length, 0,
   'CanvasRenderingContext2D.reset clears the actual Android display list');
 runtime.evalScript(`
+  globalThis.offscreenImageBitmapResult = 'pending';
   globalThis.offscreenCanvasResult = (() => {
     const offscreen = new OffscreenCanvas(8, 6);
     const offscreenContext = offscreen.getContext('2d');
@@ -1521,6 +1522,10 @@ runtime.evalScript(`
     const bitmap = offscreen.transferToImageBitmap();
     const bitmapValues = [bitmap instanceof ImageBitmap, Object.prototype.toString.call(bitmap),
       bitmap.width, bitmap.height, typeof bitmap.close === 'function'];
+    createImageBitmap(offscreen).then(created => {
+      globalThis.offscreenImageBitmapResult = [created instanceof ImageBitmap, created.width, created.height].join('|');
+      created.close();
+    }, error => { globalThis.offscreenImageBitmapResult = 'error:' + error.name; });
     offscreenContext.fillRect(3, 3, 1, 1);
     destination.drawImage(bitmap, 10, 11);
     let closedDrawError = '';
@@ -1531,6 +1536,9 @@ runtime.evalScript(`
 `);
 assert.equal(vm.runInContext('offscreenCanvasResult', context), 'true|[object OffscreenCanvas]|true|8|6|true|true|true|[object ImageBitmap]|10|6|true|true|InvalidStateError',
   'OffscreenCanvas transfers a bounded snapshot into a closeable ImageBitmap');
+await new Promise(resolve => setImmediate(resolve));
+assert.equal(vm.runInContext('offscreenImageBitmapResult', context), 'true|10|6',
+  'createImageBitmap snapshots an OffscreenCanvas display list');
 const offscreenDraws = JSON.parse(pageCanvas._androidCanvasRecorder.toJSON()).filter(command => command.op === 'image' && command.commands);
 assert.equal(offscreenDraws.length, 2, 'OffscreenCanvas and ImageBitmap display lists can be drawn into a page canvas');
 assert.ok(offscreenDraws[0].commands.some(command => command.op === 'rect'),
@@ -1653,6 +1661,39 @@ assert.equal(vm.runInContext('dynamicImageDecodeResult', context), 'true|true|tr
   'HTMLImageElement.decode resolves after a loaded image can be decoded');
 assert.equal(vm.runInContext('emptyImageDecodeResult + "|" + brokenImageDecodeResult', context), 'EncodingError|EncodingError',
   'HTMLImageElement.decode rejects images with no source or a failed source');
+runtime.evalScript(`
+  globalThis.imageBitmapCreationResult = 'pending';
+  globalThis.imageBitmapInvalidResult = 'pending';
+  Promise.all([
+    createImageBitmap(dynamicImage),
+    createImageBitmap(dynamicImage, 6, 1, -4, 3, { resizeWidth: 8 }),
+  ]).then(async ([full, cropped]) => {
+    const copy = await createImageBitmap(full);
+    const context = document.querySelector('canvas').getContext('2d');
+    context.drawImage(full, 1, 1); context.drawImage(cropped, 2, 2); context.drawImage(copy, 3, 3);
+    const dimensions = [full.width, full.height, cropped.width, cropped.height, copy.width, copy.height].join('|');
+    full.close(); let closedDrawError = ''; try { context.drawImage(full, 4, 4); } catch (error) { closedDrawError = error.name; }
+    cropped.close(); copy.close();
+    const canvasSource = document.querySelector('canvas'), canvasBitmap = await createImageBitmap(canvasSource);
+    const canvasSourceOk = canvasBitmap.width === canvasSource.width && canvasBitmap.height === canvasSource.height;
+    canvasBitmap.close();
+    globalThis.imageBitmapCreationResult = [full instanceof ImageBitmap,
+      Object.prototype.toString.call(cropped), dimensions, canvasSourceOk, closedDrawError].join('|');
+  }).catch(error => { globalThis.imageBitmapCreationResult = 'error:' + error.name + ':' + error.message; });
+  Promise.all([
+    createImageBitmap({}).then(() => 'resolved', error => error.name),
+    createImageBitmap(new Image()).then(() => 'resolved', error => error.name),
+    createImageBitmap(dynamicImage, 0, 0, 0, 4).then(() => 'resolved', error => error.name),
+    createImageBitmap(dynamicImage, { colorSpaceConversion: 'none' }).then(() => 'resolved', error => error.name),
+    createImageBitmap(dynamicImage, { resizeWidth: 16384, resizeHeight: 16384 }).then(() => 'resolved', error => error.name),
+  ]).then(values => { globalThis.imageBitmapInvalidResult = values.join('|'); });
+`);
+await new Promise(resolve => setImmediate(resolve));
+await new Promise(resolve => setImmediate(resolve));
+assert.equal(vm.runInContext('imageBitmapCreationResult', context), 'true|[object ImageBitmap]|16|8|8|6|16|8|true|InvalidStateError',
+  'createImageBitmap snapshots loaded images, canvas and bitmap sources, signed crops, bounded resizing and close');
+assert.equal(vm.runInContext('imageBitmapInvalidResult', context), 'TypeError|InvalidStateError|RangeError|NotSupportedError|RangeError',
+  'createImageBitmap rejects unsupported sources/options, unavailable images, empty crops and oversized output');
 assert.equal(vm.runInContext('canvasPatternTag', context), '[object CanvasPattern]', 'CanvasPattern is branded in the isolated page runtime');
 assert.equal(vm.runInContext('canvasPatternInstance', context), true, 'CanvasPattern supports instanceof in the guest realm');
 assert.equal(vm.runInContext('canvasPatternTransformReturn', context), undefined, 'CanvasPattern.setTransform preserves its undefined return');

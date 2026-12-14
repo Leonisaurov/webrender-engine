@@ -31,8 +31,8 @@ import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
+import java.util.concurrent.ConcurrentSkipListMap;
 
 public final class QuickJsInstrumentation extends Instrumentation {
     @Override
@@ -48,8 +48,8 @@ public final class QuickJsInstrumentation extends Instrumentation {
         phase("start");
         Bundle result = new Bundle();
         try (NativeQuickJsRuntime runtime = new NativeQuickJsRuntime()) {
-            ConcurrentMap<Integer, Boolean> scheduledTimers = new ConcurrentHashMap<>();
-            ConcurrentMap<Integer, Boolean> scheduledFrames = new ConcurrentHashMap<>();
+            ConcurrentMap<Integer, Boolean> scheduledTimers = new ConcurrentSkipListMap<>();
+            ConcurrentMap<Integer, Boolean> scheduledFrames = new ConcurrentSkipListMap<>();
             runtime.setHostScheduler(new NativeQuickJsRuntime.HostScheduler() {
                 @Override public void requestFrame(int id) { scheduledFrames.put(id, Boolean.FALSE); }
                 @Override public void cancelFrame(int id) { scheduledFrames.remove(id); }
@@ -256,7 +256,8 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     + "const parserMarker=domParserOk?'AURORA_DOM_PARSER_OK':'AURORA_DOM_PARSER_FAIL';"
                     + "const decoderMarker=decoderOk?'AURORA_TEXT_DECODER_OK':'AURORA_TEXT_DECODER_FAIL';"
                     + "const streamMarker=streamOk?'AURORA_READABLE_STREAM_OK':'AURORA_READABLE_STREAM_FAIL';"
-                    + "document.getElementById('reader-result').textContent=readerMarker+'|'+decoderMarker+'|'+signalMarker+'|'+queryMarker+'|'+parserMarker+'|'+streamMarker+'|'+(offscreenOk?'AURORA_OFFSCREEN_CANVAS_OK':'AURORA_OFFSCREEN_CANVAS_FAIL')+'|'+(imageDecodeOk?'AURORA_IMAGE_DECODE_OK':'AURORA_IMAGE_DECODE_FAIL')};"
+                    + "document.getElementById('reader-result').textContent=readerMarker+'|'+decoderMarker+'|'+signalMarker+'|'+queryMarker+'|'+parserMarker+'|'+streamMarker+'|'+(offscreenOk?'AURORA_OFFSCREEN_CANVAS_OK':'AURORA_OFFSCREEN_CANVAS_FAIL')+'|'+(imageDecodeOk?'AURORA_IMAGE_DECODE_OK':'AURORA_IMAGE_DECODE_FAIL')+'|'+(imageBitmapOk?'AURORA_IMAGE_BITMAP_OK':'AURORA_IMAGE_BITMAP_FAIL')};"
+                    + "let imageBitmapOk=false;"
                     + "timeout.addEventListener('abort',event=>{timeoutDone=true;timeoutOk=event.target===timeout&&timeout.reason.name==='TimeoutError';complete()});"
                     + "reader.addEventListener('loadstart',event=>events.push(event instanceof ProgressEvent&&event.target===reader&&reader.readyState===FileReader.LOADING?'start':'bad-start'));"
                     + "reader.addEventListener('progress',event=>events.push(event.loaded===11&&event.total===11?'progress':'bad-progress'));"
@@ -312,14 +313,15 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     + "&&transformedValue.value===42&&transformedEnd.done;streamDone=true;complete()})()"
                     + ".catch(()=>{streamDone=true;streamOk=false;complete()});"
                     + "const decodedImage=new Image();decodedImage.src='/pixel.png';decodedImage.decode().then(()=>{imageDecodeDone=true;imageDecodeOk=decodedImage instanceof HTMLImageElement&&decodedImage.complete&&decodedImage.naturalWidth>0&&decodedImage.naturalHeight>0;complete()},()=>{imageDecodeDone=true;complete()});"
+                    + "decodedImage.decode().then(()=>createImageBitmap(decodedImage)).then(imageBitmap=>{const bitmapCanvas=document.createElement('canvas');bitmapCanvas.getContext('2d').drawImage(imageBitmap,0,0);imageBitmapOk=imageBitmap instanceof ImageBitmap&&Object.prototype.toString.call(imageBitmap)==='[object ImageBitmap]'&&imageBitmap.width===decodedImage.naturalWidth&&imageBitmap.height===decodedImage.naturalHeight;imageBitmap.close();complete()},()=>{imageBitmapOk=false;complete()});"
                     + "encodedReader.readAsText(new Blob([new Uint8Array([128])]),'iso-8859-1');"
                     + "fallbackReader.readAsText(new Blob([new Uint8Array([226,130,172])]),'no-such-encoding');"
                     + "reader.readAsText(file);</script></body></html>";
             runtime.evaluateAwaitingPromise("AuroraAndroid.load(" + JSONObject.quote(fileReaderHtml)
                             + ",320,600,'http://127.0.0.1:4174/file-reader.html')",
                     "load-file-reader-fixture.js", 20_000);
-            if (!driveScheduledCallbacksUntilText(runtime, scheduledFrames, scheduledTimers, "AURORA_FILE_READER")) {
-                throw new AssertionError("FileReader did not finish through the Android page scheduler: "
+            if (!driveScheduledCallbacksUntilText(runtime, scheduledFrames, scheduledTimers, "AURORA_IMAGE_BITMAP_OK")) {
+                throw new AssertionError("FileReader or createImageBitmap did not finish through the Android page scheduler: "
                         + lastScheduledPageText);
             }
             if (!lastScheduledPageText.contains("AURORA_FILE_READER_OK")) {
@@ -354,6 +356,10 @@ public final class QuickJsInstrumentation extends Instrumentation {
                 throw new AssertionError("HTMLImageElement.decode checks failed in Android QuickJS: "
                         + lastScheduledPageText);
             }
+            if (!lastScheduledPageText.contains("AURORA_IMAGE_BITMAP_OK")) {
+                throw new AssertionError("createImageBitmap checks failed in Android QuickJS: "
+                        + lastScheduledPageText);
+            }
             result.putString("fileReader", "AURORA_FILE_READER_OK UTF-8 text and unknown-label fallback");
             result.putString("textDecoder", "AURORA_TEXT_DECODER_OK windows-1252 and UTF-16 encoding labels");
             result.putString("abortSignal", "AURORA_ABORT_SIGNAL_OK EventTarget, any(), timeout() and reasons");
@@ -362,6 +368,7 @@ public final class QuickJsInstrumentation extends Instrumentation {
             result.putString("readableStream", "AURORA_READABLE_STREAM_OK Request/Blob/Response body streams and bytes()");
             result.putString("offscreenCanvas", "AURORA_OFFSCREEN_CANVAS_OK detached 2D context and drawImage transfer");
             result.putString("imageDecode", "AURORA_IMAGE_DECODE_OK asynchronous image completion and natural dimensions");
+            result.putString("imageBitmap", "AURORA_IMAGE_BITMAP_OK image snapshots, drawImage and close");
             phase("file-reader-complete");
 
             boolean textEncodingPassed = false;
