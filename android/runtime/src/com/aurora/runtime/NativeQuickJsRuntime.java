@@ -120,7 +120,6 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
         final CharsetDecoder decoder;
         byte[] pending = new byte[0];
         boolean atStart = true;
-        boolean replacementEmitted;
 
         AndroidTextDecoderState(String label, boolean fatal, boolean ignoreBOM) {
             this.label = label;
@@ -644,7 +643,7 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
         while (end > start && isAsciiWhitespace(rawLabel.charAt(end - 1))) end--;
         String label = rawLabel.substring(start, end).toLowerCase(Locale.ROOT);
         if (label.isEmpty()) throw new IllegalArgumentException("Unsupported TextDecoder encoding label");
-        if ("replacement".equals(label) || "x-user-defined".equals(label)) return label;
+        if ("x-user-defined".equals(label)) return label;
         if (isWindows1252Alias(label)) return "windows-1252";
         if ("utf-16".equals(label) || "utf16".equals(label) || "unicode".equals(label) ||
                 "ucs-2".equals(label) || "iso-10646-ucs-2".equals(label)) return "utf-16le";
@@ -694,7 +693,7 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
     }
 
     private static Charset textDecoderCharset(String label) {
-        if ("replacement".equals(label) || "x-user-defined".equals(label)) return null;
+        if ("x-user-defined".equals(label)) return null;
         String charsetName = "windows-1252".equals(label) ? "windows-1252" : label;
         try {
             return Charset.forName(charsetName);
@@ -740,11 +739,7 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
         }
         try {
             String output;
-            if ("replacement".equals(label)) {
-                if (fatal && chunk.length > 0) throw new IllegalArgumentException("Fatal TextDecoder input is malformed");
-                output = chunk.length > 0 && !state.replacementEmitted ? "\uFFFD" : "";
-                if (chunk.length > 0) state.replacementEmitted = true;
-            } else if ("x-user-defined".equals(label)) {
+            if ("x-user-defined".equals(label)) {
                 StringBuilder result = new StringBuilder(chunk.length);
                 for (byte value : chunk) {
                     int unsigned = value & 0xff;
