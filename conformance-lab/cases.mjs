@@ -1,3 +1,4 @@
+import {upstreamCases} from './upstream.mjs';
 // Authored fixtures; not imported WPT/Test262. Guest expression is identical in both engines.
 const doc=(body='',css='')=>'<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;padding:0;background:white}'+css+'</style></head><body>'+body+'</body></html>';
 const c=(id,spec,module,html,expression,expected,extra={})=>({id,spec,module,html,expression,expected,...extra});
@@ -22,8 +23,8 @@ export const cases=[
  c('async-promise','ECMAScript','js/jobs',doc(),'(()=>{globalThis.__labDone=null;Promise.resolve(7).then(v=>globalThis.__labDone=v);return true})()',7,{async:true}),
  c('async-timer','HTML Timers','js/timers',doc(),'(()=>{globalThis.__labDone=null;setTimeout(()=>globalThis.__labDone=9,10);return true})()',9,{async:true}),
  c('control-wrong-oracle','LAB','control',doc(),'1+1',2,{control:true,wrongExpected:3}),
- {id:'wpt-upstream',spec:'WPT',module:'external',skip:'blocked',reason:'Upstream checkout and security review not yet performed; no revision executed'},
- {id:'test262-upstream',spec:'Test262',module:'external',skip:'blocked',reason:'Upstream checkout and harness review not yet performed; no revision executed'},
+ ...upstreamCases,
+ {id:'test262-unreviewed',spec:'Test262',module:'external',skip:'omitted',reason:'Remaining upstream tests require broader metadata, host hooks and security review; not in selected denominator'},
  {id:'wpt-multi-origin',spec:'WPT',module:'external',skip:'omitted',reason:'Multi-origin infrastructure deliberately out of scope for D1'},
  {id:'es-module-graph',spec:'ECMAScript',module:'js/modules',skip:'unsupported',reason:'Reported by main runtime source: evalModule delegates to evalScript; not an executed probe'}
 ];

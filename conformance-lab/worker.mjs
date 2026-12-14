@@ -6,7 +6,7 @@ import {PNG} from 'pngjs';
 import pixelmatch from 'pixelmatch';
 const [id,out,base]=process.argv.slice(2);
 const t=cases.find(c=>c.id===id);
-const viewport={width:320,height:200};
+const viewport=t.viewport??{width:320,height:200};
 let browser, result={id,status:'blocked'}, phase='browser startup';
 const normalize=v=>t.normalize==='color'&&typeof v==='string'?v.replace(/\s/g,'').toLowerCase():v;
 function equal(a,b){
@@ -32,23 +32,67 @@ try{
  browser=await pw.chromium.launch({args:['--disable-background-networking','--disable-component-update','--no-first-run','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost']});
  const chrome=await browser.connection.send('Browser.getVersion');
  const ref=await browser.newPage({viewport,deviceScaleFactor:1});
- const aur=await browser.newPage({viewport:{width:1000,height:700},deviceScaleFactor:1});
+ const aur=await browser.newPage({viewport:{width:Math.max(1000,viewport.width+500),height:Math.max(700,viewport.height+180)},deviceScaleFactor:1});
  // Authored, static fixtures only. Block all page requests except the local origin.
- for(const page of [ref,aur]){
-  page.on('Fetch.requestPaused',p=>{const u=new URL(p.request.url);const allowed=u.origin===base||u.protocol==='data:';page.send(allowed?'Fetch.continueRequest':'Fetch.failRequest',allowed?{requestId:p.requestId}:{requestId:p.requestId,errorReason:'BlockedByClient'}).catch(()=>{});});
+ let blockedProbe=0;
+ const configure=async page=>{
+  page.on('Fetch.requestPaused',p=>{const u=new URL(p.request.url);const allowed=u.origin===base||u.protocol==='data:';if(!allowed&&u.pathname==='/lab-egress-probe')blockedProbe++;page.send(allowed?'Fetch.continueRequest':'Fetch.failRequest',allowed?{requestId:p.requestId}:{requestId:p.requestId,errorReason:'BlockedByClient'}).catch(()=>{});});
   await page.send('Fetch.enable',{patterns:[{urlPattern:'*'}]});
- }
- const url=base+'/lab-fixtures/'+id+'.html';
+ };
+ await configure(ref);await configure(aur);
+ const url=base+'/lab-fixtures/'+(t.fixture||id+'.html');
  phase='reference navigation';
  await ref.goto(url); if(await ref.evaluate(()=>document.readyState)!=='complete')throw Error('reference not ready');
+ phase='egress check';
+ const egress=await ref.evaluate(async()=>{try{await fetch('http://127.0.0.1:1/lab-egress-probe');return false}catch{return true}});
+ if(!egress||blockedProbe!==1)throw Error('CDP denied-request control failed');
  phase='Aurora navigation';
- await aur.goto(base+'/?vw=320&vh=200&doc='+encodeURIComponent(url));
+ const aurUrl=u=>base+'/?vw='+viewport.width+'&vh='+viewport.height+'&doc='+encodeURIComponent(u);
+ await aur.goto(aurUrl(url));
  await aur.waitForFunction(()=>window.__ENGINE__?.ready===true,null,{timeout:12000});
  const identity=await aur.evaluate(()=>({url:window.__ENGINE__.currentUrl,viewport:window.__ENGINE__.viewport,dpr:window.__ENGINE__.dpr,quickjs:!!window.__ENGINE__.scriptRuntime}));
- if(identity.url!==url||identity.viewport.width!==320||identity.viewport.height!==200||identity.dpr!==1||!identity.quickjs)throw Error('unexpected engine identity: '+JSON.stringify(identity));
- result={id,chrome:chrome.product,identity,status:'blocked'};
+ if(identity.url!==url||identity.viewport.width!==viewport.width||identity.viewport.height!==viewport.height||identity.dpr!==1||!identity.quickjs)throw Error('unexpected engine identity: '+JSON.stringify(identity));
+ result={id,chrome:chrome.product,identity,egressControl:'blocked non-allowlisted loopback request',source:t.source,referenceSource:t.referenceSource,status:'blocked'};
  phase='probe';
- if(t.visual){
+ const aurEval=(page,code)=>page.evaluate(code=>window.__ENGINE__.scriptRuntime.evalScript(code,'conformance-lab.js'),code);
+ const captureAur=async page=>{await page.waitForTimeout(100);const data=await page.evaluate(()=>{const e=window.__ENGINE__;e.flushLayout();e.paint();return e.canvas.toDataURL('image/png')});return PNG.sync.read(Buffer.from(data.split(',')[1],'base64'))};
+ const savePNG=(name,p)=>{const path=id+'-'+name+'.png';writeFileSync(join(out,path),PNG.sync.write(p));return path};
+ const exactDiff=(a,b)=>{
+  if(a.width!==b.width||a.height!==b.height||a.width!==viewport.width||a.height!==viewport.height)throw Error('reftest viewport mismatch');
+  const diff=new PNG({width:a.width,height:a.height});let changed=0;
+  for(let i=0;i<a.data.length;i+=4){
+   const different=[0,1,2,3].some(j=>a.data[i+j]!==b.data[i+j]);if(different)changed++;
+   diff.data.set(different?[255,0,80,255]:[245,245,245,255],i);
+  }
+  return {changed,diff};
+ };
+ if(t.kind==='test262'){
+  const marker='__AURORA_TEST262_COMPLETED__';
+  const evalSuite=async evalFn=>{
+   for(const h of t.harness){if(await evalFn(h+'\n;'+JSON.stringify(marker))!==marker)return {harness:false};}
+   const code=(t.strict?'"use strict";\n':'')+t.code+'\n;'+JSON.stringify(marker);
+   const run=await safe(()=>evalFn(code));
+   return {harness:true,completed:run.value===marker,error:run.error};
+  };
+  const reference=await safe(()=>evalSuite(code=>ref.evaluate(code)));
+  const actual=await safe(()=>evalSuite(code=>aurEval(aur,code)));
+  Object.assign(result,{strict:t.strict,reference,actual,status:!reference.value?.completed||!actual.value?.harness?'blocked':actual.value.completed?'passed':'failed'});
+ }else if(t.kind==='reftest'){
+  const refUrl=base+'/lab-fixtures/'+t.referenceFixture;
+  const nr=await browser.newPage({viewport,deviceScaleFactor:1});
+  const ar=await browser.newPage({viewport:{width:Math.max(1000,viewport.width+500),height:Math.max(700,viewport.height+180)},deviceScaleFactor:1});
+  await configure(nr);await configure(ar);
+  await nr.goto(refUrl);await ar.goto(aurUrl(refUrl));
+  await ar.waitForFunction(()=>window.__ENGINE__?.ready===true,null,{timeout:12000});
+  const refIdentity=await ar.evaluate(()=>({url:window.__ENGINE__.currentUrl,viewport:window.__ENGINE__.viewport,dpr:window.__ENGINE__.dpr}));
+  if(refIdentity.url!==refUrl||refIdentity.viewport.width!==viewport.width||refIdentity.viewport.height!==viewport.height||refIdentity.dpr!==1)throw Error('reference engine identity mismatch');
+  const at=await captureAur(aur),ab=await captureAur(ar),ct=PNG.sync.read(await ref.screenshot()),cb=PNG.sync.read(await nr.screenshot());
+  const ad=exactDiff(at,ab),cd=exactDiff(ct,cb);
+  const green=p=>{const i=((p.height-5)*p.width+p.width-5)*4;return [0,128,0,255].every((v,j)=>p.data[i+j]===v)};
+  const paths={auroraTest:savePNG('aurora-test',at),auroraRef:savePNG('aurora-reference',ab),auroraDiff:savePNG('aurora-diff',ad.diff),chromiumTest:savePNG('chromium-test',ct),chromiumRef:savePNG('chromium-reference',cb),chromiumDiff:savePNG('chromium-diff',cd.diff)};
+  const referenceValid=cd.changed===0&&green(ct)&&green(cb);
+  Object.assign(result,{paths,auroraChanged:ad.changed,chromiumChanged:cd.changed,pixels:viewport.width*viewport.height,status:!referenceValid?'blocked':ad.changed===0&&green(at)&&green(ab)?'passed':'failed',referenceIdentity:refIdentity});
+ }else if(t.visual){
   await aur.waitForTimeout(100);
   const data=await aur.evaluate(()=>{let e=window.__ENGINE__;e.flushLayout();e.paint();return e.canvas.toDataURL('image/png')});
   const a=PNG.sync.read(Buffer.from(data.split(',')[1],'base64'));
