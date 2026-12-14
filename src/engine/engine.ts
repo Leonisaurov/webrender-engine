@@ -17,7 +17,7 @@ import { installReplacedLayout } from './layout/replaced';
 import { Box, findBox } from './layout/box';
 import { PaintEngine } from './paint/painter';
 import { InputController } from './events/input';
-import { EngineEvent, EnginePopStateEvent, dispatchEvent } from './events/events';
+import { EngineEvent, EngineHashChangeEvent, EnginePopStateEvent, dispatchEvent } from './events/events';
 import { ResourceLoader } from './resources/resources';
 import { AnimationEngine } from './animation/animation';
 import { ScriptRuntime } from './js/runtime';
@@ -67,6 +67,21 @@ function isHttpUrl(value: string): boolean {
   try {
     const protocol = new URL(value).protocol;
     return protocol === 'http:' || protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+function hasSameDocumentFragmentChange(oldValue: string, newValue: string): boolean {
+  try {
+    const oldUrl = new URL(oldValue);
+    const newUrl = new URL(newValue);
+    const oldFragment = oldUrl.hash || (oldUrl.href.endsWith('#') ? '#' : '');
+    const newFragment = newUrl.hash || (newUrl.href.endsWith('#') ? '#' : '');
+    return oldUrl.origin === newUrl.origin
+      && oldUrl.pathname === newUrl.pathname
+      && oldUrl.search === newUrl.search
+      && oldFragment !== newFragment;
   } catch {
     return false;
   }
@@ -981,6 +996,7 @@ export class RenderEngine {
     historyNavigation: HistoryNavigation = { kind: 'none' },
   ): Promise<void> {
     if (this.documentLoadGeneration !== loadGeneration) return;
+    const traversedHistoryOldUrl = historyNavigation.kind === 'traverse' ? this.currentUrl : null;
     const traversedHistoryState = historyNavigation.kind === 'traverse'
       ? this.sessionHistory.stateAt(historyNavigation.index)
       : null;
@@ -1638,6 +1654,16 @@ export class RenderEngine {
         jsRuntimeAtLoad?.fireWindowEvent(popStateEvent);
         if (!popStateEvent.immediateStopped && isCurrentDocument()) {
           luaRuntimeAtLoad?.dispatchWindowEvent(popStateEvent);
+        }
+        if (traversedHistoryOldUrl && hasSameDocumentFragmentChange(traversedHistoryOldUrl, url) && isCurrentDocument()) {
+          const hashChangeEvent = new EngineHashChangeEvent('hashchange', {
+            oldURL: traversedHistoryOldUrl,
+            newURL: url,
+          });
+          jsRuntimeAtLoad?.fireWindowEvent(hashChangeEvent);
+          if (!hashChangeEvent.immediateStopped && isCurrentDocument()) {
+            luaRuntimeAtLoad?.dispatchWindowEvent(hashChangeEvent);
+          }
         }
       }
       this.emit('resources-loaded', null);

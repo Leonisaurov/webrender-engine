@@ -232,6 +232,7 @@ try {
         History: [window.history],
         Navigator: [navigator],
         PopStateEvent: [new PopStateEvent('popstate', { state: 'synthetic-state' })],
+        HashChangeEvent: [new HashChangeEvent('hashchange', { oldURL: 'https://aurora.test/#old', newURL: 'https://aurora.test/#new' })],
         URL: [new URL('https://aurora.test/path?x=1#h')],
         URLSearchParams: [new URLSearchParams('x=1')],
         FormData: [new FormData()],
@@ -282,6 +283,16 @@ try {
         'PopStateEvent exposes text state with non-bubbling defaults');
       assertGuest(Object.getOwnPropertyDescriptor(syntheticPopState, 'state')?.writable === false,
         'PopStateEvent state is readonly');
+      const syntheticHashChange = new HashChangeEvent('hashchange', {
+        oldURL: 'https://aurora.test/#old', newURL: 'https://aurora.test/#new',
+      });
+      assertGuest(syntheticHashChange.oldURL === 'https://aurora.test/#old'
+        && syntheticHashChange.newURL === 'https://aurora.test/#new'
+        && !syntheticHashChange.bubbles && !syntheticHashChange.cancelable,
+      'HashChangeEvent exposes complete URLs with non-bubbling defaults');
+      assertGuest(Object.getOwnPropertyDescriptor(syntheticHashChange, 'oldURL')?.writable === false
+        && Object.getOwnPropertyDescriptor(syntheticHashChange, 'newURL')?.writable === false,
+      'HashChangeEvent URL fields are readonly');
       assertGuest(window.devicePixelRatio === ${JSON.stringify(expectedDpr)},
         'Window.devicePixelRatio reflects the Engine DPR');
       const firstPerformanceTime = window.performance.now();

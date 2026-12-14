@@ -844,6 +844,17 @@ assert.equal(await runtime.execute(`
   end, { once = true })
   assert(window:dispatchEvent(syntheticPopState) and syntheticPopStateSeen,
     "Lua PopStateEvent dispatch shares its state with the window listener")
+  local syntheticHashChange = HashChangeEvent("hashchange", {
+    oldURL = "https://aurora.test/#old", newURL = "https://aurora.test/#new"
+  })
+  local syntheticHashChangeSeen = false
+  window:addEventListener("hashchange", function(event)
+    syntheticHashChangeSeen = event.oldURL == "https://aurora.test/#old"
+      and event.newURL == "https://aurora.test/#new"
+      and not event.bubbles and not event.cancelable
+  end, { once = true })
+  assert(window:dispatchEvent(syntheticHashChange) and syntheticHashChangeSeen,
+    "Lua HashChangeEvent dispatch shares URL fields with window listeners")
   local history = window.history
   local initialHistoryLength = history.length
   history:pushState("first", "title", "/app/history-first")

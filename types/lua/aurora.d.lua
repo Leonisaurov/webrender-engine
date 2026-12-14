@@ -9,6 +9,9 @@
 ---@field cancelable? boolean
 ---@class PopStateEventInit: EventInit
 ---@field state? string|nil
+---@class HashChangeEventInit: EventInit
+---@field oldURL? string
+---@field newURL? string
 ---@class KeyboardEventInit: EventInit
 ---@field key? string
 ---@field code? string
@@ -581,6 +584,11 @@ function Navigator:sendBeacon(url, data) end
 ---@field state string|nil (read-only)
 local PopStateEvent = {}
 
+---@class HashChangeEvent: Event
+---@field oldURL string (read-only)
+---@field newURL string (read-only)
+local HashChangeEvent = {}
+
 ---@class URL
 ---@field href string
 ---@field origin string (read-only)
@@ -940,6 +948,9 @@ InputEvent = nil
 
 ---@type fun(type: string, popStateEventInitDict?: PopStateEventInit): PopStateEvent
 PopStateEvent = nil
+
+---@type fun(type: string, hashChangeEventInitDict?: HashChangeEventInit): HashChangeEvent
+HashChangeEvent = nil
 
 ---@type AuroraTask
 task = nil

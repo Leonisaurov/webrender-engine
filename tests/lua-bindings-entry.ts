@@ -22,7 +22,7 @@ const knownTypes = new Set<WebIDLTypeName>([
   'DOMString', 'DOMString?', 'Node', 'Node?', 'NodeOrDOMString', 'Element', 'Element?', 'Document', 'Document?', 'DocumentFragment', 'DOMTokenList',
   'DOMRectReadOnly', 'DOMStringMap',
   'CSSStyleDeclaration', 'Storage', 'Location', 'URL', 'URLSearchParams', 'FormData', 'ValidityState', 'Performance', 'MediaQueryList', 'MediaQueryListEvent', 'EventTarget', 'EventTarget?', 'Event', 'Event?', 'EventListener?', 'EventListenerOptions?',
-  'History', 'Navigator', 'PopStateEvent',
+  'History', 'Navigator', 'PopStateEvent', 'HashChangeEvent',
   'MutationObserverOptions?', 'MutationRecord', 'sequence<EventTarget>', 'sequence<Node>', 'sequence<Element>', 'sequence<MutationRecord>',
   'sequence<DOMRectReadOnly>', 'sequence<DOMString>', 'sequence<sequence<DOMString>>',
 ]);
@@ -49,6 +49,7 @@ const expectedParents: Record<string, string | undefined> = {
   History: undefined,
   Navigator: undefined,
   PopStateEvent: 'Event',
+  HashChangeEvent: 'Event',
   URL: undefined,
   URLSearchParams: undefined,
   FormData: undefined,
@@ -952,6 +953,10 @@ const source = `
   local popState = PopStateEvent("popstate", { state = "from-lua" })
   assert(popState.state == "from-lua" and not popState.bubbles and not popState.cancelable,
     "PopStateEvent exposes bounded state and non-bubbling defaults")
+  local hashChange = HashChangeEvent("hashchange", { oldURL = "https://aurora.test/#old", newURL = "https://aurora.test/#new" })
+  assert(hashChange.oldURL == "https://aurora.test/#old" and hashChange.newURL == "https://aurora.test/#new"
+    and not hashChange.bubbles and not hashChange.cancelable,
+    "HashChangeEvent exposes readonly URL fields with non-bubbling defaults")
 
   local parsed = URL("../next?q=two#anchor", "https://aurora.test/dir/current.html")
   assert(parsed.href == "https://aurora.test/next?q=two#anchor")

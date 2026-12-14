@@ -720,6 +720,8 @@ try {
           text: async () => `<!doctype html><body><p id="relative-navigation">loaded</p>
             <script>window.addEventListener('popstate', event => document.body.setAttribute('data-js-popstate', String(event.state)))</script>
             <script type="text/lua">window:addEventListener("popstate", function(event) document.body:setAttribute("data-lua-popstate", tostring(event.state)) end)</script>
+            <script>window.addEventListener('hashchange', event => document.body.setAttribute('data-js-hashchange', event.oldURL + '|' + event.newURL))</script>
+            <script type="text/lua">window:addEventListener("hashchange", function(event) document.body:setAttribute("data-lua-hashchange", event.oldURL .. "|" .. event.newURL) end)</script>
           </body>`,
         };
       };
@@ -753,6 +755,31 @@ try {
         && engine.document.getElementById('relative-navigation')?.textContent === 'loaded'
         && hasEmptyPopState();
       const historyTraversalPreservedLength = engine.sessionHistory.length === historyLengthBeforeTraversal + 1;
+      engine.scriptRuntime?.evalScript("history.pushState('hash-a', '', '#hash-a'); history.pushState('hash-b', '', '#hash-b')", 'hashchange-state.js');
+      const hashAUrl = new URL('#hash-a', historyForwardUrl).href;
+      const hashBUrl = new URL('#hash-b', historyForwardUrl).href;
+      const hasHashBackEvent = () => {
+        const expected = `${hashBUrl}|${hashAUrl}`;
+        return engine.document.body?.getAttribute('data-js-hashchange') === expected
+          && engine.document.body?.getAttribute('data-lua-hashchange') === expected;
+      };
+      const hashBackStarted = await engine.runLuaScript('window.history:back()', 'hash-back.lua');
+      for (let attempt = 0; attempt < 80
+        && (engine.currentUrl !== hashAUrl || !engine.ready || !hasHashBackEvent()); attempt++) {
+        await new Promise(resolve => setTimeout(resolve, 5));
+      }
+      const hashBackDispatchedChange = hashBackStarted && engine.currentUrl === hashAUrl && hasHashBackEvent();
+      const hasHashForwardEvent = () => {
+        const expected = `${hashAUrl}|${hashBUrl}`;
+        return engine.document.body?.getAttribute('data-js-hashchange') === expected
+          && engine.document.body?.getAttribute('data-lua-hashchange') === expected;
+      };
+      engine.scriptRuntime?.evalScript('history.forward()', 'hash-forward.js');
+      for (let attempt = 0; attempt < 80
+        && (engine.currentUrl !== hashBUrl || !engine.ready || !hasHashForwardEvent()); attempt++) {
+        await new Promise(resolve => setTimeout(resolve, 5));
+      }
+      const hashForwardDispatchedChange = engine.currentUrl === hashBUrl && hasHashForwardEvent();
       const cspSources = new Map([
         ['/csp-self.js', `document.getElementById('csp-marker').setAttribute('data-self-js', 'ran')`],
         ['/csp-self.lua', `document:getElementById("csp-marker"):setAttribute("data-self-lua", "ran")`],
@@ -1294,6 +1321,8 @@ try {
         historyBackLoadedPreviousDocument,
         historyForwardLoadedNextDocument,
         historyTraversalPreservedLength,
+        hashBackDispatchedChange,
+        hashForwardDispatchedChange,
         cspInlineBlocked,
         cspSelfExternalAllowed,
         cspDynamicInlineBlocked,
@@ -1473,6 +1502,8 @@ try {
   assert.equal(report.historyBackStarted && report.historyStackGrew && report.historyBackLoadedPreviousDocument
     && report.historyForwardLoadedNextDocument && report.historyTraversalPreservedLength,
   true, 'Lua and QuickJS traverse the shared bounded session history');
+  assert.equal(report.hashBackDispatchedChange && report.hashForwardDispatchedChange, true,
+    'same-document history traversal emits hashchange with oldURL/newURL in QuickJS and Lua');
   assert.equal(report.cspInlineBlocked, true, 'script-src self blocks inline JavaScript and Lua');
   assert.equal(report.cspSelfExternalAllowed, true, 'script-src self permits same-origin external JavaScript and Lua');
   assert.equal(report.cspDynamicInlineBlocked, true, 'document script policy also blocks later dynamic inline scripts');

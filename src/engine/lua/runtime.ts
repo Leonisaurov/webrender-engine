@@ -1,6 +1,6 @@
 // Lua page scripts execute in the official Lua 5.4.9 C VM compiled to Wasm.
 // The vendored Seis Tonos interpreter remains a differential reference only.
-import { EngineEvent, EnginePopStateEvent, dispatchEvent as dispatchDomEvent } from '../events/events';
+import { EngineEvent, EngineHashChangeEvent, EnginePopStateEvent, dispatchEvent as dispatchDomEvent } from '../events/events';
 import { DomNode, Element, MAX_DOM_TRAVERSAL_NODES } from '../dom/nodes';
 import { createMutationObserver, destroyMutationObserver, type MutationRecordSnapshot } from '../dom/mutation';
 import { InlineStyleDeclaration } from '../css/styledecl';
@@ -203,6 +203,7 @@ const OP_GLOBAL_MOUSE_EVENT_CONSTRUCTOR = -1020;
 const OP_GLOBAL_WHEEL_EVENT_CONSTRUCTOR = -1021;
 const OP_GLOBAL_INPUT_EVENT_CONSTRUCTOR = -1022;
 const OP_GLOBAL_POPSTATE_EVENT_CONSTRUCTOR = -1023;
+const OP_GLOBAL_HASHCHANGE_EVENT_CONSTRUCTOR = -1024;
 
 const INSTRUCTION_GUARD_SOURCE = `
 do
@@ -854,6 +855,7 @@ export class LuaScriptRuntime implements LuaBindingContext {
     this.registerGlobal('WheelEvent', OP_GLOBAL_WHEEL_EVENT_CONSTRUCTOR);
     this.registerGlobal('InputEvent', OP_GLOBAL_INPUT_EVENT_CONSTRUCTOR);
     this.registerGlobal('PopStateEvent', OP_GLOBAL_POPSTATE_EVENT_CONSTRUCTOR);
+    this.registerGlobal('HashChangeEvent', OP_GLOBAL_HASHCHANGE_EVENT_CONSTRUCTOR);
 
     const module = this.module!;
     const state = this.state;
@@ -942,6 +944,7 @@ export class LuaScriptRuntime implements LuaBindingContext {
         if (operationId === OP_GLOBAL_WHEEL_EVENT_CONSTRUCTOR) return this.dispatchCreateWheelEvent(state);
         if (operationId === OP_GLOBAL_INPUT_EVENT_CONSTRUCTOR) return this.dispatchCreateInputEvent(state);
         if (operationId === OP_GLOBAL_POPSTATE_EVENT_CONSTRUCTOR) return this.dispatchCreatePopStateEvent(state);
+        if (operationId === OP_GLOBAL_HASHCHANGE_EVENT_CONSTRUCTOR) return this.dispatchCreateHashChangeEvent(state);
 
         const operation = this.operationsById.get(operationId);
         if (!operation) throw new Error(`unknown Aurora Lua operation ${operationId}`);
@@ -1315,9 +1318,18 @@ export class LuaScriptRuntime implements LuaBindingContext {
     ]);
   }
 
+  private dispatchCreateHashChangeEvent(state: number): number {
+    return this.dispatchCreateMouseOrKeyboardEvent(state, 'HashChangeEvent', [
+      { name: 'bubbles', type: 'boolean', fallback: false },
+      { name: 'cancelable', type: 'boolean', fallback: false },
+      { name: 'oldURL', type: 'DOMString', fallback: '' },
+      { name: 'newURL', type: 'DOMString', fallback: '' },
+    ]);
+  }
+
   private dispatchCreateMouseOrKeyboardEvent(
     state: number,
-    constructorName: 'MouseEvent' | 'KeyboardEvent' | 'WheelEvent' | 'InputEvent' | 'PopStateEvent',
+    constructorName: 'MouseEvent' | 'KeyboardEvent' | 'WheelEvent' | 'InputEvent' | 'PopStateEvent' | 'HashChangeEvent',
     fields: ReadonlyArray<{
       name: string;
       type: 'DOMString' | 'DOMString?' | 'boolean' | 'double' | 'long' | 'unsigned short' | 'unsigned long' | 'EventTarget?';
@@ -1349,7 +1361,9 @@ export class LuaScriptRuntime implements LuaBindingContext {
     }
     const event = constructorName === 'PopStateEvent'
       ? new EnginePopStateEvent(type, init)
-      : new EngineEvent(type, init);
+      : constructorName === 'HashChangeEvent'
+        ? new EngineHashChangeEvent(type, init)
+        : new EngineEvent(type, init);
     // Synthetic Event constructors use EventInit's false defaults even when
     // the event type normally bubbles or is cancelable in the Engine.
     event.bubbles = init.bubbles as boolean;

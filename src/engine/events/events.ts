@@ -119,6 +119,21 @@ export class EnginePopStateEvent extends EngineEvent {
   }
 }
 
+/** Same-document fragment traversal event; URLs are kept as complete strings. */
+export class EngineHashChangeEvent extends EngineEvent {
+  readonly oldURL: string;
+  readonly newURL: string;
+
+  constructor(type = 'hashchange', init: { bubbles?: boolean; cancelable?: boolean; oldURL?: string; newURL?: string } = {}) {
+    super(type, {
+      bubbles: init.bubbles ?? false,
+      cancelable: init.cancelable ?? false,
+    });
+    this.oldURL = init.oldURL ?? '';
+    this.newURL = init.newURL ?? '';
+  }
+}
+
 /** Construye la ruta de captura/bubbling desde target hasta la raíz. */
 function eventPath(target: DomNode): any[] {
   const path: any[] = [];

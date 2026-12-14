@@ -13,7 +13,7 @@ import {
   newQuickJSWASMModuleFromVariant, newVariant, QuickJSContext, QuickJSRuntime as QJSRuntime,
   QuickJSHandle, Scope, shouldInterruptAfterDeadline, type ExecutePendingJobsResult,
 } from 'quickjs-emscripten-core';
-import { EngineEvent, EnginePopStateEvent, dispatchEvent } from '../events/events';
+import { EngineEvent, EngineHashChangeEvent, EnginePopStateEvent, dispatchEvent } from '../events/events';
 import { resolveVirtualFetchResponseUrl, resolveVirtualFetchUrl } from '../scripting/virtual-fetch-origin';
 import { collectFormDataEntries, MAX_FORM_DATA_BYTES, MAX_FORM_DATA_ENTRIES } from '../scripting/form-data';
 import {
@@ -2367,6 +2367,16 @@ export class ScriptRuntime {
         set: undefined, enumerable: true, configurable: true,
       });
     }
+    if (ev instanceof EngineHashChangeEvent) {
+      ctx.defineProp(obj, 'oldURL', {
+        get: () => ctx.newString(ev.oldURL),
+        set: undefined, enumerable: true, configurable: true,
+      });
+      ctx.defineProp(obj, 'newURL', {
+        get: () => ctx.newString(ev.newURL),
+        set: undefined, enumerable: true, configurable: true,
+      });
+    }
     this.setPropD(obj, 'eventPhase', ctx.newNumber(ev.eventPhase ?? 0));
     ctx.setProp(obj, 'isTrusted', ctx.false);
     if (ev.relatedTarget) this.setPropD(obj, 'relatedTarget', this.wrapNode(ev.relatedTarget));
@@ -2463,9 +2473,30 @@ export class ScriptRuntime {
     if (stateType !== 'undefined' && !isPopStateEvent) {
       throw new TypeError('Aurora PopStateEvent state supports only strings and null');
     }
-    const ev = isPopStateEvent
-      ? new EnginePopStateEvent(type, { bubbles, cancelable, state })
-      : new EngineEvent(type, { bubbles, cancelable });
+    const oldURLHandle = ctx.getProp(wrapper, 'oldURL');
+    const newURLHandle = ctx.getProp(wrapper, 'newURL');
+    let oldURLType = 'undefined';
+    let newURLType = 'undefined';
+    let oldURL = '';
+    let newURL = '';
+    try {
+      oldURLType = ctx.typeof(oldURLHandle);
+      newURLType = ctx.typeof(newURLHandle);
+      if (oldURLType === 'string') oldURL = ctx.getString(oldURLHandle);
+      if (newURLType === 'string') newURL = ctx.getString(newURLHandle);
+    } finally {
+      oldURLHandle.dispose();
+      newURLHandle.dispose();
+    }
+    const isHashChangeEvent = oldURLType === 'string' && newURLType === 'string';
+    if ((oldURLType !== 'undefined' || newURLType !== 'undefined') && !isHashChangeEvent) {
+      throw new TypeError('Aurora HashChangeEvent oldURL and newURL must both be strings');
+    }
+    const ev = isHashChangeEvent
+      ? new EngineHashChangeEvent(type, { bubbles, cancelable, oldURL, newURL })
+      : isPopStateEvent
+        ? new EnginePopStateEvent(type, { bubbles, cancelable, state })
+        : new EngineEvent(type, { bubbles, cancelable });
     ev.defaultPrevented = readBool('defaultPrevented');
     ev.propagationStopped = readBool('__auroraStopped');
     ev.immediateStopped = readBool('__auroraImmediateStopped');
@@ -3448,6 +3479,17 @@ export class ScriptRuntime {
           this.data = null; this.inputType = ''; this.detail = 0; this.relatedTarget = null;
         }
       }
+      class HashChangeEvent extends Event {
+        constructor(type, init = {}) {
+          super(type, init);
+          Object.defineProperty(this, 'oldURL', { value: String(init.oldURL ?? ''), enumerable: true, configurable: false, writable: false });
+          Object.defineProperty(this, 'newURL', { value: String(init.newURL ?? ''), enumerable: true, configurable: false, writable: false });
+          this.key = ''; this.code = ''; this.repeat = false;
+          for (const key of ['altKey','ctrlKey','shiftKey','metaKey']) this[key] = false;
+          for (const key of ['clientX','clientY','pageX','pageY','button','buttons','deltaX','deltaY','deltaMode']) this[key] = 0;
+          this.data = null; this.inputType = ''; this.detail = 0; this.relatedTarget = null;
+        }
+      }
       class InputEvent extends UIEvent { constructor(type, init = {}) { super(type, init); this.data = init.data ?? null; this.inputType = init.inputType ?? ''; this.isComposing = Boolean(init.isComposing); } }
       class FocusEvent extends UIEvent { constructor(type, init = {}) { super(type, init); this.relatedTarget = init.relatedTarget ?? null; } }
       class SubmitEvent extends Event { constructor(type, init = {}) { super(type, init); this.submitter = init.submitter ?? null; } }
@@ -3466,7 +3508,7 @@ export class ScriptRuntime {
           this.detail = Number(init.detail ?? 0); this.relatedTarget = init.relatedTarget ?? null;
         }
       }
-      Object.assign(globalThis, { Event, UIEvent, MouseEvent, PointerEvent, KeyboardEvent, WheelEvent, CustomEvent, PopStateEvent, InputEvent, FocusEvent, SubmitEvent, ResizeEvent, MediaQueryListEvent });
+      Object.assign(globalThis, { Event, UIEvent, MouseEvent, PointerEvent, KeyboardEvent, WheelEvent, CustomEvent, PopStateEvent, HashChangeEvent, InputEvent, FocusEvent, SubmitEvent, ResizeEvent, MediaQueryListEvent });
       globalThis.__auroraCreateMediaQueryEvent = (type, init) => new MediaQueryListEvent(type, init);
       globalThis.__auroraCreateLegacyEvent = function(kind) {
         const name = String(kind).toLowerCase();
