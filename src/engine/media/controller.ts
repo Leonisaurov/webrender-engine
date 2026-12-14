@@ -4,7 +4,7 @@ import type { RenderEngine } from '../engine';
 import { MediaStreamRegistry } from './streams';
 import { AudioRegistry } from './audio';
 import { BrowserMediaBackend, type MediaBackend, type MediaBackendFactory } from './backend';
-const events = ['loadstart','loadedmetadata','loadeddata','durationchange','canplay','canplaythrough','play','playing','pause','waiting','seeking','seeked','timeupdate','ended','volumechange','ratechange','progress','stalled','suspend','abort','emptied','error'];
+const events = ['loadstart','loadedmetadata','resize','loadeddata','durationchange','canplay','canplaythrough','play','playing','pause','waiting','seeking','seeked','timeupdate','ended','volumechange','ratechange','progress','stalled','suspend','abort','emptied','error'];
 export class MediaSession {
   backend: MediaBackend;
   private abort = new AbortController();
@@ -23,7 +23,7 @@ export class MediaSession {
       const listener = () => {
         if (this.dead || !node.isConnected || node.ownerDocument !== this.engine.document) return;
         if (name === 'error' && this.loading) return; // selection handles candidate failures
-        if (name === 'loadedmetadata') this.engine.invalidate('layout');
+        if (name === 'loadedmetadata' || name==='resize') this.engine.invalidate('layout');
         else this.engine.requestPaint();
         if (name === 'error') { this.failed = true; this.error = { code: this.media.error?.code ?? 3, message: this.media.error?.message || 'Media decode failed' }; }
         dispatchEvent(node, new EngineEvent(name, { bubbles: false, cancelable: false }));
