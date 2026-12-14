@@ -5,6 +5,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 jobs:
   lab:
     runs-on: ubuntu-24.04
@@ -34,6 +35,23 @@ jobs:
           "$CHROMIUM_PATH" --version
           # Run browser and static server together with only loopback networking.
           sudo unshare --net --pid --fork --mount-proc -- bash -c 'ip link set lo up; exec runuser -u "$1" -- env PATH="$2" HOME="$3" CHROMIUM_PATH="$4" GITHUB_RUN_ID="$5" LAB_REQUIRE_ISOLATION=1 bash conformance-lab/ci-run.sh "$6"' _ "$USER" "$PATH" "$HOME" "$CHROMIUM_PATH" "$GITHUB_RUN_ID" "${{ matrix.mode }}"
+      - name: Retrieve verified D1.3 baseline
+        if: ${{ always() && matrix.mode == 'authored' }}
+        uses: actions/download-artifact@v4
+        with:
+          name: conformance-authored
+          run-id: 49198332316
+          github-token: ${{ github.token }}
+          path: prior-baseline
+      - name: Compare verified baseline
+        if: ${{ always() && matrix.mode == 'authored' }}
+        run: |
+          node conformance-lab/compare.mjs prior-baseline/lab-results/report.json lab-results/report.json lab-results/regressions.json
+      - name: Export self-contained report
+        if: always()
+        run: |
+          if [ -f lab-results/report.json ]; then node conformance-lab/export-report.mjs lab-results; fi
+          if [ -f lab-baseline/report.json ]; then node conformance-lab/export-report.mjs lab-baseline; fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:

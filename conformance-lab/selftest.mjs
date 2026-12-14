@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {compare} from './compare.mjs';
 import {cases} from './cases.mjs';
 import {manifest} from './upstream.mjs';
-const meta={node:'v22',network:{loopbackOnly:true}};
+const meta={node:'v22',suite:'D2 full selection',environment:{cpu:'test',arch:'x64',kernel:'test',cores:4},network:{loopbackOnly:true}};
 const row=(id,status,extra={})=>({id,status,fingerprint:id,chrome:'Chrome/158',probeDurationMs:100,...extra});
 test('regressions, improvements, blocks, changed fixtures and performance',()=>{
  const before={meta,results:[row('r','passed'),row('i','failed'),row('b','passed'),row('c','passed'),row('p','passed'),row('e','passed')]};
@@ -20,4 +20,15 @@ test('unique ids and pinned upstream variants',()=>{
  assert.equal(cases.filter(c=>c.negative?.phase==='parse').length,3);
  assert.equal(cases.filter(c=>c.negative?.phase==='runtime').length,2);
  assert.equal(cases.filter(c=>c.kind==='test262'&&c.async).length,4);
+});
+
+test('no performance claim without hardware match; omitted and removed cases separate',()=>{
+ const before={meta,results:[row('a','passed'),row('b','passed'),row('c','failed')]};
+ const after={meta:{...meta,environment:undefined},results:[row('a','passed',{probeDurationMs:9999}),row('b','not-executed')]};
+ const r=compare(before,after);
+ assert.equal(r[0].timingComparable,false);
+ assert.equal(r[0].performanceCandidate,false);
+ assert.equal(r[1].category,'not-compared');
+ assert.equal(r[2].category,'removed');
+ assert.throws(()=>compare({meta,results:[row('x','passed'),row('x','passed')]},after),/duplicate/);
 });
