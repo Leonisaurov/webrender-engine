@@ -694,6 +694,8 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
   'Window.document': (_target, _args, context) => context.engine.document,
   'Window.innerWidth': (_target, _args, context) => context.engine.viewport.width,
   'Window.innerHeight': (_target, _args, context) => context.engine.viewport.height,
+  'Window.outerWidth': (_target, _args, context) => context.engine.viewport.width,
+  'Window.outerHeight': (_target, _args, context) => context.engine.viewport.height,
   'Window.devicePixelRatio': (_target, _args, context) => context.engine.dpr ?? 1,
   'Window.scrollX': (_target, _args, context) => context.engine.rootScroll.x,
   'Window.scrollY': (_target, _args, context) => context.engine.rootScroll.y,

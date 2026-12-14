@@ -608,6 +608,9 @@ const source = `
     and #htmlAnchor.childNodes == 2, "an invalid position leaves the DOM unchanged")
 
   assert(window.devicePixelRatio == 2, "Window.devicePixelRatio reads the Engine DPR")
+  assert(window.innerWidth == 800 and window.outerWidth == 800
+    and window.innerHeight == 600 and window.outerHeight == 600,
+    "Window inner and outer dimensions reflect the Engine viewport")
   assert(window.scrollX == 12 and window.pageXOffset == 12
     and window.scrollY == 34 and window.pageYOffset == 34,
     "Window scroll offsets and page offset aliases read the Engine root scroll")

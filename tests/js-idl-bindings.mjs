@@ -188,6 +188,8 @@ try {
     const expectedDpr = engine.dpr ?? 1;
     const expectedScrollX = engine.rootScroll.x;
     const expectedScrollY = engine.rootScroll.y;
+    const expectedViewportWidth = engine.viewport.width;
+    const expectedViewportHeight = engine.viewport.height;
     const source = `(() => {
       const element = document.createElement('div');
       const input = document.createElement('input');
@@ -234,6 +236,9 @@ try {
       const assertGuest = (condition, message) => { if (!condition) missing.push(message); };
       assertGuest(window.devicePixelRatio === ${JSON.stringify(expectedDpr)},
         'Window.devicePixelRatio reflects the Engine DPR');
+      assertGuest(window.outerWidth === ${JSON.stringify(expectedViewportWidth)} &&
+        window.outerHeight === ${JSON.stringify(expectedViewportHeight)},
+        'Window.outerWidth and outerHeight reflect the Engine viewport');
       assertGuest(window.scrollX === ${JSON.stringify(expectedScrollX)} &&
         window.pageXOffset === ${JSON.stringify(expectedScrollX)} &&
         window.scrollY === ${JSON.stringify(expectedScrollY)} &&
