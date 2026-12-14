@@ -15,8 +15,8 @@ test('regressions, improvements, blocks, changed fixtures and performance',()=>{
 test('unique ids and pinned upstream variants',()=>{
  assert.equal(new Set(cases.map(c=>c.id)).size,cases.length);
  assert.equal(cases.filter(c=>c.suite==='test262').length,57);
- assert.equal(cases.filter(c=>c.suite==='wpt').length,22);
- assert.equal(manifest.files.length,97);
+ assert.equal(cases.filter(c=>c.suite==='wpt').length,29);
+ assert.equal(manifest.files.length,104);
  assert.equal(cases.filter(c=>c.negative?.phase==='parse').length,6);
  assert.equal(cases.filter(c=>c.negative?.phase==='runtime').length,4);
  assert.equal(cases.filter(c=>c.kind==='test262'&&c.async).length,12);
@@ -55,7 +55,7 @@ test('module variants have exact dependencies and never use classic probe',()=>{
   assert.match(c.html,/<script type="module"/);
   assert.equal(Object.values(c.resources).filter(v=>v.includes('globalThis.__labModuleResult="complete"')).length,1);
  }
- assert.equal(cases.filter(c=>c.variant==='window').length,1);
+ assert.equal(cases.filter(c=>c.variant==='window').length,3);
 });
 
 test('permanent baseline records all original fingerprints',async()=>{
@@ -213,4 +213,17 @@ test('D7 recovery reuses only sealed terminal results, rejects changed bytes and
   assert.throws(()=>restoreEvidence(source,bad,meta,structuredClone(rows)),/digest mismatch/);
   assert.notEqual(buildIdentity(source),buildIdentity(target));
  }finally{rmSync(dir,{recursive:true,force:true})}
+});
+
+import {reviewedWindowCase} from './wpt-window-policy.mjs';
+test('reviewed WPT HTML and window adapters preserve originals and reject new dependencies',()=>{
+ const entry={path:'a/t.window.js'};
+ const text='// META: title=Name <test>\n test(()=>{});';
+ const row=reviewedWindowCase(['wpt-fixture',entry.path,1,'dom/test'],{text,entry});
+ assert.equal(row.variant,'window');assert.equal(row.resources['upstream/wpt/a/t.window.js'],text);
+ assert.match(row.html,/Name &lt;test&gt;/);
+ assert.throws(()=>reviewedWindowCase(['wpt-fixture',entry.path,1,'dom/test'],{text:'// META: script=other.js',entry}),/Unreviewed WPT META/);
+ assert.throws(()=>reviewedWindowCase(['wpt-fixture','a/t.html',1,'dom/test'],{text:'<script src="external.js"></script>',entry}),/Unreviewed WPT script/);
+ const html='<script src=/resources/testharness.js></script><script src="/resources/testharnessreport.js"></script>';
+ assert.equal(reviewedWindowCase(['wpt-fixture','a/t.html',1,'dom/test'],{text:html,entry}).html,html);
 });

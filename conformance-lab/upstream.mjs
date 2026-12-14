@@ -326,3 +326,50 @@ for(const [id,path,count,module] of [
  if(JSON.stringify(scripts)!==JSON.stringify(['/resources/testharness.js','/resources/testharnessreport.js']))throw Error('Unreviewed WPT dependencies '+path);
  upstreamCases.push({id,spec:'WPT',module,suite:'wpt',kind:'testharness',html:s.text,fixture:'upstream/wpt/'+path,source:s.entry,expectedSubtests:count});
 }
+
+import {reviewedWindowCase} from './wpt-window-policy.mjs';
+// D8a: reviewed original sources, including generated single-window harness wrappers.
+for(const row of [
+  [
+    "wpt-mutation-sanity",
+    "dom/nodes/MutationObserver-sanity.html",
+    16,
+    "dom/mutation"
+  ],
+  [
+    "wpt-mutation-callback-args",
+    "dom/nodes/MutationObserver-callback-arguments.html",
+    1,
+    "dom/mutation"
+  ],
+  [
+    "wpt-mutation-callback-order",
+    "dom/nodes/MutationObserver-callback-order.window.js",
+    3,
+    "dom/mutation"
+  ],
+  [
+    "wpt-event-order-target",
+    "dom/events/Event-dispatch-order-at-target.html",
+    5,
+    "dom/events"
+  ],
+  [
+    "wpt-storage-clear",
+    "webstorage/storage_clear.window.js",
+    2,
+    "web/storage"
+  ],
+  [
+    "wpt-cssom-delimiter",
+    "css/cssom/cssstyledeclaration-csstext-final-delimiter.html",
+    3,
+    "css/cssom"
+  ],
+  [
+    "wpt-timer-handles",
+    "html/webappapis/timers/settimeout-setinterval-handles.html",
+    2,
+    "js/timers"
+  ]
+])upstreamCases.push(reviewedWindowCase(row,source('wpt',row[1])));

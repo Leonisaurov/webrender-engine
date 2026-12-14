@@ -683,6 +683,55 @@
       "revision": "8012f0149b10b811e6b1b881361cdeeefffb1a5e",
       "path": "dom/nodes/Node-isSameNode.html",
       "blob": "b37442ac80ea8130ac1053af5ef0fc5d0c55e6e3"
+    },
+    {
+      "suite": "wpt",
+      "repository": "web-platform-tests/wpt",
+      "revision": "8012f0149b10b811e6b1b881361cdeeefffb1a5e",
+      "path": "dom/nodes/MutationObserver-sanity.html",
+      "blob": "7ce1fb9f6ecd3a667caf3676b5dcdf79857f150d"
+    },
+    {
+      "suite": "wpt",
+      "repository": "web-platform-tests/wpt",
+      "revision": "8012f0149b10b811e6b1b881361cdeeefffb1a5e",
+      "path": "dom/nodes/MutationObserver-callback-arguments.html",
+      "blob": "d64758cb4fa00d25ad3dafe576a0098c902922b7"
+    },
+    {
+      "suite": "wpt",
+      "repository": "web-platform-tests/wpt",
+      "revision": "8012f0149b10b811e6b1b881361cdeeefffb1a5e",
+      "path": "dom/nodes/MutationObserver-callback-order.window.js",
+      "blob": "b223e46a004284d81efff9e7f14895ba57520573"
+    },
+    {
+      "suite": "wpt",
+      "repository": "web-platform-tests/wpt",
+      "revision": "8012f0149b10b811e6b1b881361cdeeefffb1a5e",
+      "path": "dom/events/Event-dispatch-order-at-target.html",
+      "blob": "bbdaf914903e35e2f9d3e271bf6041ed1e3e1c2e"
+    },
+    {
+      "suite": "wpt",
+      "repository": "web-platform-tests/wpt",
+      "revision": "8012f0149b10b811e6b1b881361cdeeefffb1a5e",
+      "path": "webstorage/storage_clear.window.js",
+      "blob": "6f42bf85f7f1ffe9af58e1817f8686dac1c1b4fe"
+    },
+    {
+      "suite": "wpt",
+      "repository": "web-platform-tests/wpt",
+      "revision": "8012f0149b10b811e6b1b881361cdeeefffb1a5e",
+      "path": "css/cssom/cssstyledeclaration-csstext-final-delimiter.html",
+      "blob": "01b0a32c3fe2739f70377d7673b54a5fa7c50d61"
+    },
+    {
+      "suite": "wpt",
+      "repository": "web-platform-tests/wpt",
+      "revision": "8012f0149b10b811e6b1b881361cdeeefffb1a5e",
+      "path": "html/webappapis/timers/settimeout-setinterval-handles.html",
+      "blob": "b9e6fe36a8e6f91b055ef5e4ede6069fc18acedf"
     }
   ]
 }
