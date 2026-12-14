@@ -994,7 +994,7 @@ runtime.evalScript(`card.classList.replace('active', 'ready'); card.classList.va
 assert.equal(card.classList.contains('ready'), true);
 assert.equal(card.classList.contains('selected'), true);
 assert.equal(card.style.getPropertyPriority('--aurora-test'), 'important');
-assert.equal(vm.runInContext(`['document', 'Node', 'NodeList', 'HTMLCollection', 'CSS', 'URL', 'URLSearchParams', 'TextEncoder', 'TextDecoder', 'FormData', 'Headers', 'Request', 'Response', 'Blob', 'File', 'FileReader', 'DOMParser', 'fetch', 'XMLHttpRequest', 'AbortSignal', 'AbortController', 'EventTarget', 'Event', 'ProgressEvent', 'UIEvent', 'MouseEvent', 'PointerEvent', 'KeyboardEvent', 'WheelEvent', 'CustomEvent', 'InputEvent', 'FocusEvent', 'SubmitEvent', 'FormDataEvent', 'ResizeEvent', 'MediaQueryListEvent', 'MutationObserver', 'DOMMatrix', 'DOMPoint', 'Range', 'Selection', 'NodeFilter', 'NodeIterator', 'TreeWalker', 'CanvasRenderingContext2D', 'CanvasGradient', 'CanvasPattern', 'history', 'localStorage', 'sessionStorage', 'matchMedia', 'requestAnimationFrame'].every(name => typeof globalThis[name] !== 'undefined')`, context), true,
+assert.equal(vm.runInContext(`['document', 'Node', 'NodeList', 'HTMLCollection', 'CSS', 'URL', 'URLSearchParams', 'TextEncoder', 'TextDecoder', 'FormData', 'Headers', 'Request', 'Response', 'Blob', 'File', 'FileReader', 'ReadableStream', 'ReadableStreamDefaultReader', 'ReadableStreamDefaultController', 'DOMParser', 'fetch', 'XMLHttpRequest', 'AbortSignal', 'AbortController', 'EventTarget', 'Event', 'ProgressEvent', 'UIEvent', 'MouseEvent', 'PointerEvent', 'KeyboardEvent', 'WheelEvent', 'CustomEvent', 'InputEvent', 'FocusEvent', 'SubmitEvent', 'FormDataEvent', 'ResizeEvent', 'MediaQueryListEvent', 'MutationObserver', 'DOMMatrix', 'DOMPoint', 'Range', 'Selection', 'NodeFilter', 'NodeIterator', 'TreeWalker', 'CanvasRenderingContext2D', 'CanvasGradient', 'CanvasPattern', 'history', 'localStorage', 'sessionStorage', 'matchMedia', 'requestAnimationFrame'].every(name => typeof globalThis[name] !== 'undefined')`, context), true,
   'the Aurora page runtime exposes the complete current core global API set');
 runtime.evalScript(`localStorage.setItem('theme', 'aurora'); sessionStorage.setItem('temp', 'yes');`);
 assert.equal(vm.runInContext("localStorage.getItem('theme')", context), 'aurora');
@@ -1899,6 +1899,34 @@ runtime.evalScript(`(() => {
 assert.equal(vm.runInContext('fileReaderScheduledAbort', context), 'abort|end:2:true',
   'FileReader abort cancels a scheduled task and clears the result');
 assert.equal(scheduledTimers.size, 0, 'FileReader abort removes its pending Android scheduler timer');
+
+runtime.evalScript(`globalThis.blobReadableStreamPromise = (async () => {
+  const bytes = new Uint8Array(65_538); bytes[0] = 7; bytes[65_536] = 9;
+  const stream = new Blob([bytes]).stream();
+  const reader = stream.getReader();
+  const first = await reader.read(), second = await reader.read(), done = await reader.read();
+  const lockedBeforeRelease = stream.locked;
+  reader.releaseLock();
+  const fromReader = ReadableStream.from([1, 2]).getReader();
+  const values = [await fromReader.read(), await fromReader.read(), await fromReader.read()];
+  fromReader.releaseLock();
+  return [first.value.length, second.value.length, first.value[0], second.value[0], done.done,
+    lockedBeforeRelease, stream.locked, values.map(item => item.done ? 'done' : item.value).join(',')].join('|');
+})();
+globalThis.responseBodyStreamPromise = (async () => {
+  const response = new Response(new Uint8Array([65, 66]));
+  const body = response.body;
+  const reader = body.getReader();
+  const first = await reader.read(), done = await reader.read();
+  const usedAfterRead = response.bodyUsed;
+  reader.releaseLock();
+  const cloneError = (() => { try { response.clone(); return ''; } catch (error) { return error.name; } })();
+  return [body instanceof ReadableStream, [...first.value].join(','), done.done, usedAfterRead, cloneError].join('|');
+})();`);
+assert.equal(await vm.runInContext('blobReadableStreamPromise', context), '65536|2|7|9|true|true|false|1,2,done',
+  'Blob.stream emits bounded byte chunks and ReadableStream.from consumes an iterable');
+assert.equal(await vm.runInContext('responseBodyStreamPromise', context), 'true|65,66|true|true|TypeError',
+  'Response.body exposes a readable stream and tracks stream consumption for bodyUsed and clone');
 
 runtime.evalScript(`(() => {
   const controller = new AbortController(); const reason = new DOMException('cancelled', 'AbortError'); const events = [];

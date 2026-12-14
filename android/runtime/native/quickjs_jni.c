@@ -1243,6 +1243,24 @@ static void prepare_runtime_evaluation(AuroraRuntime *state) {
     JS_SetGCThreshold(runtime, threshold);
 }
 
+/* A render can allocate most of the runtime budget in one evaluation. Reclaim
+ * that temporary heap before returning to an idle page so the native allocator
+ * can release pages instead of waiting for another script or input event. */
+static void collect_runtime_after_evaluation(AuroraRuntime *state) {
+    JSRuntime *runtime = state->runtime;
+    JSMemoryUsage usage;
+    JS_ComputeMemoryUsage(runtime, &usage);
+    if (usage.malloc_limit <= 0) return;
+
+    const size_t limit = (size_t)usage.malloc_limit;
+    const size_t threshold = (limit * 3) / 5;
+    if ((size_t)usage.malloc_size < threshold) return;
+
+    JS_RunGC(runtime);
+    purge_released_heap_pages(state);
+    JS_SetGCThreshold(runtime, threshold);
+}
+
 JNIEXPORT jstring JNICALL
 Java_com_aurora_runtime_NativeQuickJsRuntime_nativeMemoryUsage(JNIEnv *env, jclass type, jlong handle) {
     (void)type;
@@ -1553,6 +1571,7 @@ Java_com_aurora_runtime_NativeQuickJsRuntime_nativeEvaluate(JNIEnv *env, jclass 
                     throw_native_state(env, "QuickJS promise job failed");
                 }
                 JS_FreeValue(state->context, result);
+                collect_runtime_after_evaluation(state);
                 return NULL;
             }
         }
@@ -1565,6 +1584,7 @@ Java_com_aurora_runtime_NativeQuickJsRuntime_nativeEvaluate(JNIEnv *env, jclass 
     if (JS_IsException(result)) {
         throw_quickjs_exception(env, state);
         JS_FreeValue(state->context, result);
+        collect_runtime_after_evaluation(state);
         return NULL;
     }
     if (await_promise && JS_IsPromise(result)) {
@@ -1588,15 +1608,18 @@ Java_com_aurora_runtime_NativeQuickJsRuntime_nativeEvaluate(JNIEnv *env, jclass 
             }
             JS_FreeValue(state->context, rejection);
             JS_FreeValue(state->context, result);
+            collect_runtime_after_evaluation(state);
             return NULL;
         } else {
             JS_FreeValue(state->context, result);
             throw_native_state(env, "QuickJS promise did not settle within its evaluation budget");
+            collect_runtime_after_evaluation(state);
             return NULL;
         }
     }
     jstring output = quickjs_value_to_java(env, state->context, result);
     JS_FreeValue(state->context, result);
+    collect_runtime_after_evaluation(state);
     if (output == NULL && !(*env)->ExceptionCheck(env)) {
         throw_java(env, "java/lang/OutOfMemoryError", "Unable to convert QuickJS result");
     }

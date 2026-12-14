@@ -245,7 +245,7 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     + "controller.abort(reason);controller.abort();const left=new AbortController(),right=new AbortController();"
                     + "const combined=AbortSignal.any([left.signal,right.signal]);let combinedEvents=0;"
                     + "combined.addEventListener('abort',()=>combinedEvents++);right.abort(reason);left.abort();"
-                    + "const timeout=AbortSignal.timeout(5);let readDone=false,readOk=false,decoderDone=false,decoderOk=false,fallbackDone=false,fallbackOk=false,timeoutDone=false,timeoutOk=false;const complete=()=>{if(!readDone||!decoderDone||!fallbackDone||!timeoutDone)return;"
+                    + "const timeout=AbortSignal.timeout(5);let readDone=false,readOk=false,decoderDone=false,decoderOk=false,fallbackDone=false,fallbackOk=false,streamDone=false,streamOk=false,timeoutDone=false,timeoutOk=false;const complete=()=>{if(!readDone||!decoderDone||!fallbackDone||!streamDone||!timeoutDone)return;"
                     + "const query=new URLSearchParams('bad=%ZZ&utf8=%FF&space=one+two');"
                     + "const queryOk=query.size===3&&query.get('bad')==='%ZZ'&&query.get('utf8')==='�'&&query.get('space')==='one two';"
                     + "const abortOk=controller.signal instanceof EventTarget&&controller.signal.reason===reason&&abortEvents===1&&abortTarget"
@@ -255,7 +255,8 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     + "const queryMarker=queryOk?'AURORA_URLSEARCHPARAMS_OK':'AURORA_URLSEARCHPARAMS_FAIL';"
                     + "const parserMarker=domParserOk?'AURORA_DOM_PARSER_OK':'AURORA_DOM_PARSER_FAIL';"
                     + "const decoderMarker=decoderOk?'AURORA_TEXT_DECODER_OK':'AURORA_TEXT_DECODER_FAIL';"
-                    + "document.getElementById('reader-result').textContent=readerMarker+'|'+decoderMarker+'|'+signalMarker+'|'+queryMarker+'|'+parserMarker};"
+                    + "const streamMarker=streamOk?'AURORA_READABLE_STREAM_OK':'AURORA_READABLE_STREAM_FAIL';"
+                    + "document.getElementById('reader-result').textContent=readerMarker+'|'+decoderMarker+'|'+signalMarker+'|'+queryMarker+'|'+parserMarker+'|'+streamMarker};"
                     + "timeout.addEventListener('abort',event=>{timeoutDone=true;timeoutOk=event.target===timeout&&timeout.reason.name==='TimeoutError';complete()});"
                     + "reader.addEventListener('loadstart',event=>events.push(event instanceof ProgressEvent&&event.target===reader&&reader.readyState===FileReader.LOADING?'start':'bad-start'));"
                     + "reader.addEventListener('progress',event=>events.push(event.loaded===11&&event.total===11?'progress':'bad-progress'));"
@@ -267,6 +268,13 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     + "decoderOk=encodedReader.result==='€'&&new TextDecoder('iso-8859-1').encoding==='windows-1252'"
                     + "&&new TextDecoder('utf-16le').decode(new Uint8Array([65,0]))==='A'&&invalidLabel&&replacementLabel;complete()});"
                     + "fallbackReader.addEventListener('loadend',()=>{fallbackDone=true;fallbackOk=fallbackReader.result==='€';complete()});"
+                    + "(async()=>{const blobReader=new Blob([new Uint8Array([1,2,3])]).stream().getReader();"
+                    + "const blobChunk=await blobReader.read(),blobEnd=await blobReader.read();blobReader.releaseLock();"
+                    + "const response=new Response(new Uint8Array([65,66])),responseReader=response.body.getReader();"
+                    + "const responseChunk=await responseReader.read(),responseEnd=await responseReader.read();responseReader.releaseLock();"
+                    + "streamOk=blobChunk.value.join(',')==='1,2,3'&&blobEnd.done&&response.body instanceof ReadableStream"
+                    + "&&responseChunk.value.join(',')==='65,66'&&responseEnd.done&&response.bodyUsed;streamDone=true;complete()})()"
+                    + ".catch(()=>{streamDone=true;streamOk=false;complete()});"
                     + "encodedReader.readAsText(new Blob([new Uint8Array([128])]),'iso-8859-1');"
                     + "fallbackReader.readAsText(new Blob([new Uint8Array([226,130,172])]),'no-such-encoding');"
                     + "reader.readAsText(file);</script></body></html>";
@@ -297,11 +305,16 @@ public final class QuickJsInstrumentation extends Instrumentation {
                 throw new AssertionError("DOMParser did not construct a detached HTMLDocument through Android QuickJS: "
                         + lastScheduledPageText);
             }
+            if (!lastScheduledPageText.contains("AURORA_READABLE_STREAM_OK")) {
+                throw new AssertionError("Blob.stream() or Response.body stream checks failed in Android QuickJS: "
+                        + lastScheduledPageText);
+            }
             result.putString("fileReader", "AURORA_FILE_READER_OK UTF-8 text and unknown-label fallback");
             result.putString("textDecoder", "AURORA_TEXT_DECODER_OK windows-1252 and UTF-16 encoding labels");
             result.putString("abortSignal", "AURORA_ABORT_SIGNAL_OK EventTarget, any(), timeout() and reasons");
             result.putString("urlSearchParams", "AURORA_URLSEARCHPARAMS_OK size and forgiving percent/UTF-8 decoding");
             result.putString("domParser", "AURORA_DOM_PARSER_OK detached HTMLDocument and node queries");
+            result.putString("readableStream", "AURORA_READABLE_STREAM_OK Blob and Response default readers");
             phase("file-reader-complete");
 
             boolean textEncodingPassed = false;
