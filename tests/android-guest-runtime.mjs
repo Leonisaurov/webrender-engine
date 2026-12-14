@@ -242,8 +242,9 @@ const imageDecodeBridge = {
     return 900 + imageDecodeCalls.length;
   },
   poll(id) {
-    assert.equal(id, 900 + imageDecodeCalls.length, 'Blob image decoding polls its asynchronous Android request');
-    return { status: 200, statusText: 'OK', url: imageDecodeCalls.at(-1).url, redirected: false, type: 'basic', headers: {},
+    const call = imageDecodeCalls[id - 901];
+    assert.ok(call, 'Blob image decoding polls its asynchronous Android request');
+    return { status: 200, statusText: 'OK', url: call.url, redirected: false, type: 'basic', headers: {},
       body: JSON.stringify({ id: 'd'.repeat(64), width: 16, height: 8 }) };
   },
   cancel(id) { imageDecodeCalls.push({ cancelled: id }); },
@@ -1776,6 +1777,45 @@ assert.deepEqual(imageDecodeCalls[0], {
 }, 'Blob image decode transfers only bounded bytes and the MIME type to Android');
 assert.ok(JSON.stringify(pageCanvas._androidCanvasRecorder.toJSON()).includes('d'.repeat(64)),
   'Blob-created ImageBitmap draws through its native raster image reference');
+runtime.evalScript(`
+  globalThis.blobElementResults = [];
+  const blobImageBytes = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
+  const propertyImage = new Image();
+  const propertyUrl = URL.createObjectURL(new Blob([blobImageBytes], { type: 'image/png' }));
+  propertyImage.onload = () => {
+    document.querySelector('canvas').getContext('2d').drawImage(propertyImage, 74, 10);
+    blobElementResults.push(['property', propertyImage.complete, propertyImage.naturalWidth,
+      propertyImage.naturalHeight, propertyImage.currentSrc === propertyUrl].join('|'));
+  };
+  propertyImage.onerror = () => blobElementResults.push('property|error');
+  propertyImage.src = propertyUrl;
+  URL.revokeObjectURL(propertyUrl);
+  const attributeImage = document.createElement('img');
+  const attributeUrl = URL.createObjectURL(new Blob([blobImageBytes], { type: 'image/png' }));
+  attributeImage.onload = () => blobElementResults.push(['attribute', attributeImage.complete,
+    attributeImage.naturalWidth, attributeImage.currentSrc === attributeUrl].join('|'));
+  attributeImage.onerror = () => blobElementResults.push('attribute|error');
+  attributeImage.setAttribute('src', attributeUrl);
+  const emptyBlobImage = new Image();
+  emptyBlobImage.onerror = () => blobElementResults.push('empty|error');
+  emptyBlobImage.src = URL.createObjectURL(new Blob([], { type: 'image/png' }));
+`);
+await new Promise(resolve => setImmediate(resolve));
+for (let round = 0; round < 6 && scheduledTimers.size; round++) {
+  const [timerId, timerCallback] = scheduledTimers.entries().next().value;
+  scheduledTimers.delete(timerId);
+  timerCallback();
+  await new Promise(resolve => setImmediate(resolve));
+}
+assert.deepEqual(JSON.parse(vm.runInContext('JSON.stringify(blobElementResults.slice().sort())', context)),
+  ['attribute|true|16|true', 'empty|error', 'property|true|16|8|true'],
+  'Blob object URLs load in HTMLImageElement.src and setAttribute, preserve load/error events, and survive revocation after request start');
+assert.deepEqual(imageDecodeCalls.slice(1, 3).map(call => ({ contentType: call.contentType, bytes: call.bytes, length: call.length })), [
+  { contentType: 'image/png', bytes: Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), length: 8 },
+  { contentType: 'image/png', bytes: Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), length: 8 },
+], 'Blob-backed image elements transfer only the registered Blob bytes to the native decoder');
+assert.ok(JSON.stringify(pageCanvas._androidCanvasRecorder.toJSON()).includes('d'.repeat(64)),
+  'Blob-backed HTMLImageElement drawing retains its native bitmap reference');
 runtime.evalScript(`
   globalThis.imageBitmapBudgetResult = 'pending';
   (async () => {
