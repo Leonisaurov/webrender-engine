@@ -91,3 +91,28 @@ jobs:
           name: conformance-aggregate
           path: lab-aggregate/
           if-no-files-found: error
+
+  source-snapshot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Archive exact tracked source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          mkdir -p lab-source
+          git archive --format=zip --prefix=webrender-engine/ HEAD > lab-source/webrender-engine-source.zip
+          git rev-parse HEAD > lab-source/COMMIT
+          git ls-tree -r HEAD > lab-source/TREE
+          (cd lab-source && sha256sum webrender-engine-source.zip > SHA256SUMS)
+          unzip -t lab-source/webrender-engine-source.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aurora-source-snapshot
+          path: lab-source/
+          retention-days: 7
+          if-no-files-found: error
