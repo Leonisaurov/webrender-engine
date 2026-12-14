@@ -270,6 +270,23 @@ public final class QuickJsInstrumentation extends Instrumentation {
                 throw new AssertionError("Aurora display list did not contain the fixture heading");
             }
 
+            phase("current-script-start");
+            String currentScriptHtml = "<!doctype html><html><body><p id=current-script-result>pending</p>"
+                    + "<script id=current-script-probe>document.getElementById('current-script-result').textContent="
+                    + "document.currentScript===document.getElementById('current-script-probe')?"
+                    + "'AURORA_CURRENT_SCRIPT_OK':'AURORA_CURRENT_SCRIPT_FAIL';</script>"
+                    + "</body></html>";
+            String currentScriptPage = runtime.evaluateAwaitingPromise(
+                    "AuroraAndroid.load(" + JSONObject.quote(currentScriptHtml)
+                            + ",320,600,'https://aurora.local/current-script')",
+                    "load-current-script-fixture.js", 20_000);
+            String currentScriptText = displayListText(currentScriptPage);
+            if (!currentScriptText.contains("AURORA_CURRENT_SCRIPT_OK")) {
+                throw new AssertionError("Android document.currentScript failed: " + currentScriptText);
+            }
+            result.putString("currentScript", "AURORA_CURRENT_SCRIPT_OK classic inline element identity");
+            phase("current-script-complete");
+
             phase("viewport-resize-start");
             String responsiveHtml = "<!doctype html><html><head><style>"
                     + "@media (max-width:200px){#probe{font-size:12px}}"
@@ -492,6 +509,7 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     "load-file-reader-fixture.js", 20_000);
             boolean fileProbeScheduled = driveScheduledCallbacksUntilText(runtime, scheduledFrames, scheduledTimers,
                     "AURORA_IMAGE_BITMAP_OK", fileReaderInitialPage);
+            String fileReaderApiResultText = lastScheduledPageText;
             String[] fileApiMarkers = {
                 "AURORA_FILE_READER_OK", "AURORA_TEXT_DECODER_OK", "AURORA_ABORT_SIGNAL_OK",
                 "AURORA_URLSEARCHPARAMS_OK", "AURORA_DOM_PARSER_OK", "AURORA_READABLE_STREAM_OK",
@@ -502,7 +520,7 @@ public final class QuickJsInstrumentation extends Instrumentation {
             };
             List<String> missingFileApiMarkers = new ArrayList<>();
             for (String marker : fileApiMarkers) {
-                if (!lastScheduledPageText.contains(marker)) missingFileApiMarkers.add(marker);
+                if (!fileReaderApiResultText.contains(marker)) missingFileApiMarkers.add(marker);
             }
             if (!fileProbeScheduled) {
                 missingFileApiMarkers.add("scheduler completion (timers=" + scheduledTimers.size()
@@ -514,45 +532,109 @@ public final class QuickJsInstrumentation extends Instrumentation {
                 String fileProbeDiagnostics = runtime.evaluate("JSON.stringify(AuroraAndroid.getModuleDiagnostics())",
                         "read-file-api-probe-diagnostics.js", 2_000);
                 String failure = "Android page API probe missing " + String.join(", ", missingFileApiMarkers)
-                        + "; output=" + lastScheduledPageText + "; diagnostics=" + fileProbeDiagnostics
+                        + "; output=" + fileReaderApiResultText + "; diagnostics=" + fileProbeDiagnostics
                         + "; page errors=" + fileProbeErrors;
                 deferredFailures.add(failure);
                 result.putString("fileApiProbes", "AURORA_FILE_API_PROBE_FAIL " + failure);
             } else {
                 result.putString("fileApiProbes", "AURORA_FILE_API_PROBES_OK FileReader, streams, image, canvas, observer and URL APIs");
             }
-            result.putString("fileReader", markerStatus(lastScheduledPageText, "AURORA_FILE_READER_OK", "UTF-8 text and unknown-label fallback"));
-            result.putString("textDecoder", markerStatus(lastScheduledPageText, "AURORA_TEXT_DECODER_OK", "windows-1252 and UTF-16 encoding labels"));
-            result.putString("abortSignal", markerStatus(lastScheduledPageText, "AURORA_ABORT_SIGNAL_OK", "EventTarget, any(), timeout() and reasons"));
-            result.putString("urlSearchParams", markerStatus(lastScheduledPageText, "AURORA_URLSEARCHPARAMS_OK", "size and forgiving percent/UTF-8 decoding"));
-            result.putString("domParser", markerStatus(lastScheduledPageText, "AURORA_DOM_PARSER_OK", "detached HTMLDocument and node queries"));
-            result.putString("readableStream", markerStatus(lastScheduledPageText, "AURORA_READABLE_STREAM_OK", "Request/Blob/Response body streams and bytes()"));
-            result.putString("offscreenCanvas", markerStatus(lastScheduledPageText, "AURORA_OFFSCREEN_CANVAS_OK", "detached 2D context and drawImage transfer"));
-            result.putString("htmlCanvasExport", markerStatus(lastScheduledPageText, "AURORA_HTML_CANVAS_EXPORT_OK", "bounded toBlob and toDataURL PNG output"));
-            result.putString("imageDecode", markerStatus(lastScheduledPageText, "AURORA_IMAGE_DECODE_OK", "asynchronous image completion and natural dimensions"));
-            result.putString("imageBitmap", markerStatus(lastScheduledPageText, "AURORA_IMAGE_BITMAP_OK", "image snapshots, drawImage and close"));
+            result.putString("fileReader", markerStatus(fileReaderApiResultText, "AURORA_FILE_READER_OK", "UTF-8 text and unknown-label fallback"));
+            result.putString("textDecoder", markerStatus(fileReaderApiResultText, "AURORA_TEXT_DECODER_OK", "windows-1252 and UTF-16 encoding labels"));
+            result.putString("abortSignal", markerStatus(fileReaderApiResultText, "AURORA_ABORT_SIGNAL_OK", "EventTarget, any(), timeout() and reasons"));
+            result.putString("urlSearchParams", markerStatus(fileReaderApiResultText, "AURORA_URLSEARCHPARAMS_OK", "size and forgiving percent/UTF-8 decoding"));
+            result.putString("domParser", markerStatus(fileReaderApiResultText, "AURORA_DOM_PARSER_OK", "detached HTMLDocument and node queries"));
+            result.putString("readableStream", markerStatus(fileReaderApiResultText, "AURORA_READABLE_STREAM_OK", "Request/Blob/Response body streams and bytes()"));
+            result.putString("offscreenCanvas", markerStatus(fileReaderApiResultText, "AURORA_OFFSCREEN_CANVAS_OK", "detached 2D context and drawImage transfer"));
+            result.putString("htmlCanvasExport", markerStatus(fileReaderApiResultText, "AURORA_HTML_CANVAS_EXPORT_OK", "bounded toBlob and toDataURL PNG output"));
+            result.putString("imageDecode", markerStatus(fileReaderApiResultText, "AURORA_IMAGE_DECODE_OK", "asynchronous image completion and natural dimensions"));
+            result.putString("imageBitmap", markerStatus(fileReaderApiResultText, "AURORA_IMAGE_BITMAP_OK", "image snapshots, drawImage and close"));
             String canvasReadbackDebugHtml = "<!doctype html><html><body><p id=canvas-readback>pending</p><script>"
                     + "const canvas=document.createElement('canvas');canvas.width=1;canvas.height=1;"
                     + "canvas.getContext('2d').fillRect(0,0,1,1);let detail='';"
-                    + "try{detail='OK:'+canvas.toDataURL('image/png').slice(0,40)}"
-                    + "catch(error){detail=error.name+':'+error.message}"
-                    + "document.getElementById('canvas-readback').textContent='AURORA_CANVAS_READBACK_DIAGNOSTIC:'+detail;"
+                    + "try{const url=canvas.toDataURL('image/jpeg');detail='url='+url.slice(0,40)+':'+url.length;"
+                    + "canvas.toBlob(blob=>{if(!blob){document.getElementById('canvas-readback').textContent="
+                    + "'AURORA_CANVAS_EXPORT_DIAGNOSTIC:'+detail+'|blob=NULL';return}blob.slice(0,8).arrayBuffer()"
+                    + ".then(buffer=>{document.getElementById('canvas-readback').textContent="
+                    + "'AURORA_CANVAS_EXPORT_DIAGNOSTIC:'+detail+'|blob='+blob.type+':'+blob.size+':'+"
+                    + "[...new Uint8Array(buffer)].join(',')})},'image/jpeg')}"
+                    + "catch(error){document.getElementById('canvas-readback').textContent="
+                    + "'AURORA_CANVAS_EXPORT_DIAGNOSTIC:ERROR:'+error.name+':'+error.message}"
                     + "</script></body></html>";
             String canvasReadbackDebugPage = runtime.evaluateAwaitingPromise(
                     "AuroraAndroid.load(" + JSONObject.quote(canvasReadbackDebugHtml)
                             + ",320,600,'http://127.0.0.1:4174/canvas-readback-debug.html')",
                     "load-canvas-readback-debug.js", 20_000);
-            result.putString("canvasReadbackDebug", displayListText(canvasReadbackDebugPage));
-            result.putString("intersectionObserver", markerStatus(lastScheduledPageText, "AURORA_INTERSECTION_OBSERVER_OK", "viewport ratio and branded entry"));
-            result.putString("intersectionObserverClip", markerStatus(lastScheduledPageText, "AURORA_INTERSECTION_CLIP_OK", "overflow ancestor scrollport clipping"));
-            result.putString("blobUrl", markerStatus(lastScheduledPageText, "AURORA_BLOB_URL_OK", "bounded object URLs, Fetch, HEAD and revoke"));
-            result.putString("idleCallback", markerStatus(lastScheduledPageText, "AURORA_IDLE_CALLBACK_OK", "frame deadline and timeRemaining"));
-            result.putString("sendBeacon", markerStatus(lastScheduledPageText, "AURORA_SEND_BEACON_OK", "bounded POST queuing"));
+            boolean canvasExportDiagnosticCompleted = driveScheduledCallbacksUntilText(runtime,
+                    scheduledFrames, scheduledTimers, "AURORA_CANVAS_EXPORT_DIAGNOSTIC", canvasReadbackDebugPage);
+            result.putString("canvasReadbackDebug", canvasExportDiagnosticCompleted
+                    ? lastScheduledPageText : displayListText(canvasReadbackDebugPage));
+            String imageBitmapDebugHtml = "<!doctype html><html><body><p id=image-bitmap-debug>pending</p><script>"
+                    + "const bitmapResults=[],sourceCanvas=document.createElement('canvas');sourceCanvas.width=1;"
+                    + "sourceCanvas.height=1;sourceCanvas.getContext('2d').fillRect(0,0,1,1);"
+                    + "function reportBitmap(name,bitmap){try{const target=document.createElement('canvas');"
+                    + "target.getContext('2d').drawImage(bitmap,0,0);return name+'='+(bitmap instanceof ImageBitmap"
+                    + "&&bitmap.width>0&&bitmap.height>0?'OK':'INVALID')}catch(error){return name+'=draw:'+error.name}"
+                    + "finally{if(bitmap&&typeof bitmap.close==='function')bitmap.close()}}"
+                    + "const probes=[createImageBitmap(sourceCanvas).then(bitmap=>reportBitmap('canvas',bitmap),"
+                    + "error=>'canvas='+error.name),fetch('/pixel.png').then(response=>response.blob())"
+                    + ".then(blob=>createImageBitmap(blob)).then(bitmap=>reportBitmap('blob',bitmap),"
+                    + "error=>'blob='+error.name),new Promise(resolve=>{const image=new Image();image.onload=()=>"
+                    + "createImageBitmap(image).then(bitmap=>resolve(reportBitmap('image',bitmap)),"
+                    + "error=>resolve('image='+error.name));image.onerror=()=>resolve('image=load-error');"
+                    + "image.src='/pixel.png'})];Promise.all(probes).then(values=>{document.getElementById('image-bitmap-debug')"
+                    + ".textContent='AURORA_IMAGE_BITMAP_DIAGNOSTIC:'+values.join('|')})</script></body></html>";
+            String imageBitmapDebugPage = runtime.evaluateAwaitingPromise(
+                    "AuroraAndroid.load(" + JSONObject.quote(imageBitmapDebugHtml)
+                            + ",320,600,'http://127.0.0.1:4174/image-bitmap-debug.html')",
+                    "load-image-bitmap-debug.js", 20_000);
+            boolean imageBitmapDiagnosticCompleted = driveScheduledCallbacksUntilText(runtime,
+                    scheduledFrames, scheduledTimers, "AURORA_IMAGE_BITMAP_DIAGNOSTIC", imageBitmapDebugPage);
+            result.putString("imageBitmapDiagnostics", imageBitmapDiagnosticCompleted
+                    ? lastScheduledPageText : displayListText(imageBitmapDebugPage));
+            result.putString("intersectionObserver", markerStatus(fileReaderApiResultText, "AURORA_INTERSECTION_OBSERVER_OK", "viewport ratio and branded entry"));
+            result.putString("intersectionObserverClip", markerStatus(fileReaderApiResultText, "AURORA_INTERSECTION_CLIP_OK", "overflow ancestor scrollport clipping"));
+            result.putString("blobUrl", markerStatus(fileReaderApiResultText, "AURORA_BLOB_URL_OK", "bounded object URLs, Fetch, HEAD and revoke"));
+            result.putString("idleCallback", markerStatus(fileReaderApiResultText, "AURORA_IDLE_CALLBACK_OK", "frame deadline and timeRemaining"));
+            result.putString("sendBeacon", markerStatus(fileReaderApiResultText, "AURORA_SEND_BEACON_OK", "bounded POST queuing"));
             phase("file-reader-complete");
 
             boolean textEncodingPassed = false;
             boolean fileApiPassed = false;
             String guestApiResultText = "";
+            phase("text-file-api-start");
+            String textFileApiHtml = "<!doctype html><html><body><p id=text-file-api-result>pending</p><script>"
+                    + "let textEncodingMarker='FAIL',fileApiMarker='FAIL';try{const encoder=new TextEncoder(),"
+                    + "decoder=new TextDecoder('UTF8'),bytes=encoder.encode('Aurora 🚀'),stream=new TextDecoder();"
+                    + "let fatalError='';try{new TextDecoder('utf-8',{fatal:true}).decode(new Uint8Array([255]))}"
+                    + "catch(error){fatalError=error.name}const textChecks=[encoder.encoding==='utf-8',"
+                    + "decoder.decode(bytes)==='Aurora 🚀',encoder.encodeInto('A😀B',new Uint8Array(4)).read===1,"
+                    + "stream.decode(new Uint8Array([240,159]),{stream:true})==='',"
+                    + "stream.decode(new Uint8Array([152,128]))==='😀',"
+                    + "new TextDecoder().decode(new Uint8Array([239,187,191,65]))==='A',fatalError==='TypeError'];"
+                    + "textEncodingMarker=textChecks.every(Boolean)?'AURORA_TEXT_ENCODING_OK':"
+                    + "'AURORA_TEXT_ENCODING_FAIL:'+textChecks.join(',');}catch(error){textEncodingMarker="
+                    + "'AURORA_TEXT_ENCODING_ERROR:'+error.name}try{const file=new File(['Aurora'],'aurora.txt',"
+                    + "{type:'text/plain',lastModified:123}),form=new FormData();form.append('asset',file);"
+                    + "const fileChecks=[file instanceof File,file instanceof Blob,"
+                    + "Object.prototype.toString.call(file)==='[object File]',file.name==='aurora.txt',"
+                    + "file.size===6,file.lastModified===123,form.get('asset')===file];"
+                    + "fileApiMarker=fileChecks.every(Boolean)?'AURORA_FILE_API_OK':"
+                    + "'AURORA_FILE_API_FAIL:'+fileChecks.join(',');}catch(error){fileApiMarker="
+                    + "'AURORA_FILE_API_ERROR:'+error.name}document.getElementById('text-file-api-result').textContent="
+                    + "textEncodingMarker+'|'+fileApiMarker;</script></body></html>";
+            String textFileApiPage = runtime.evaluateAwaitingPromise(
+                    "AuroraAndroid.load(" + JSONObject.quote(textFileApiHtml)
+                            + ",320,600,'http://127.0.0.1:4174/text-file-api.html')",
+                    "load-text-file-api-fixture.js", 20_000);
+            String textFileApiResultText = displayListText(textFileApiPage);
+            textEncodingPassed = textFileApiResultText.contains("AURORA_TEXT_ENCODING_OK");
+            fileApiPassed = textFileApiResultText.contains("AURORA_FILE_API_OK");
+            result.putString("textEncoding", markerStatus(textFileApiResultText,
+                    "AURORA_TEXT_ENCODING_OK", "TextEncoder/TextDecoder UTF-8 support"));
+            result.putString("fileApi", markerStatus(textFileApiResultText,
+                    "AURORA_FILE_API_OK", "File and FormData metadata"));
+            phase("text-file-api-complete");
             phase("web-font-start");
             String fontHtml = "<!doctype html><html><head><style title='Aurora CSSOM source'>"
                     + "@font-face{font-family:'Aurora CSS Font';src:url('/test-font.ttf');font-weight:400}"
@@ -691,8 +773,6 @@ public final class QuickJsInstrumentation extends Instrumentation {
             boolean fontCallbacksCompleted = driveScheduledCallbacksUntilText(runtime, scheduledFrames,
                     scheduledTimers, "AURORA_GUEST_FONT_OK", fontPage);
             guestApiResultText = lastScheduledPageText;
-            textEncodingPassed = guestApiResultText.contains("AURORA_TEXT_ENCODING_OK");
-            fileApiPassed = guestApiResultText.contains("AURORA_FILE_API_OK");
             boolean cssFontPassed = fontPage.contains("AURORA_CSS_FONT_OK")
                     && NativeQuickJsRuntime.typefaceFor("Aurora CSS Font", 400, false) != null;
             boolean guestFontPassed = NativeQuickJsRuntime.typefaceFor("Aurora Guest Font", 400, false) != null
@@ -720,10 +800,6 @@ public final class QuickJsInstrumentation extends Instrumentation {
             result.putString("crypto", cryptoPassed
                     ? "AURORA_CRYPTO_OK SecureRandom, getRandomValues, randomUUID and subtle.digest"
                     : markerSummary(guestApiResultText, "AURORA_CRYPTO_OK", "AURORA_CRYPTO_DIGEST_OK"));
-            result.putString("textEncoding", markerStatus(guestApiResultText,
-                    "AURORA_TEXT_ENCODING_OK", "TextEncoder/TextDecoder UTF-8 support"));
-            result.putString("fileApi", markerStatus(guestApiResultText,
-                    "AURORA_FILE_API_OK", "File and FormData metadata"));
             if (!fontCallbacksCompleted || !cssFontPassed || !guestFontPassed || !fontEventsPassed
                     || !cssomPassed || !cryptoPassed || !textEncodingPassed || !fileApiPassed) {
                 String fontErrors = runtime.evaluate("JSON.stringify(AuroraAndroid.getPageErrors())",
@@ -1257,11 +1333,11 @@ public final class QuickJsInstrumentation extends Instrumentation {
 
             if (!textEncodingPassed) {
                 deferredFailures.add("TextEncoder/TextDecoder UTF-8 checks failed in Android QuickJS: "
-                        + guestApiResultText);
+                        + textFileApiResultText);
             }
             if (!fileApiPassed) {
                 deferredFailures.add("File/FormData metadata checks failed in Android QuickJS: "
-                        + guestApiResultText);
+                        + textFileApiResultText);
             }
             if (!deferredFailures.isEmpty()) {
                 String failures = String.join(" | ", deferredFailures);
