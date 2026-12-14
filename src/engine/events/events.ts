@@ -50,7 +50,7 @@ export class EngineEvent {
     'click', 'dblclick', 'mousedown', 'mouseup', 'mousemove', 'mouseover', 'mouseout',
     'wheel', 'keydown', 'keyup',
     'beforeinput', 'input', 'change', 'submit', 'reset', 'focusin', 'focusout',
-    'invalid', 'error', 'pointerdown', 'pointerup', 'pointermove',
+    'error', 'pointerdown', 'pointerup', 'pointermove',
     'contextmenu',
   ]);
 

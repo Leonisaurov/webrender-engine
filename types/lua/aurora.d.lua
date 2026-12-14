@@ -391,6 +391,9 @@ function Element:click() end
 ---@return boolean
 function Element:checkValidity() end
 
+---@return boolean
+function Element:reportValidity() end
+
 ---@param message string
 ---@return nil
 function Element:setCustomValidity(message) end

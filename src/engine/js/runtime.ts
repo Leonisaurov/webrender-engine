@@ -17,7 +17,7 @@ import { EngineEvent, dispatchEvent } from '../events/events';
 import { resolveVirtualFetchResponseUrl, resolveVirtualFetchUrl } from '../scripting/virtual-fetch-origin';
 import { collectFormDataEntries, MAX_FORM_DATA_BYTES, MAX_FORM_DATA_ENTRIES } from '../scripting/form-data';
 import {
-  MAX_DOM_TRAVERSAL_NODES, measureUtf8BytesAtMost, prepareElementChildNodes,
+  Element, MAX_DOM_TRAVERSAL_NODES, measureUtf8BytesAtMost, prepareElementChildNodes,
 } from '../dom/nodes';
 import { MAX_DOM_NODE_SEQUENCE_LENGTH } from '../dom/limits';
 import {
@@ -42,6 +42,14 @@ import { innerTextFor } from '../layout/inner-text';
 import RELEASE_SYNC from '@jitl/quickjs-wasmfile-release-sync';
 
 const RESET_FORM_CONTROL_TAGS = new Set(['input', 'select', 'textarea', 'button', 'option']);
+
+function checkElementValidity(node: Element): boolean {
+  const valid = node.checkValidity();
+  if (!valid && node.willValidate) {
+    dispatchEvent(node, new EngineEvent('invalid', { bubbles: false, cancelable: true }));
+  }
+  return valid;
+}
 
 type MediaQueryListRecord = {
   query: string;
@@ -1856,7 +1864,8 @@ export class ScriptRuntime {
         node.click();
         return ctx.undefined;
       });
-      method('checkValidity', () => node.checkValidity() ? ctx.true : ctx.false);
+      method('checkValidity', () => checkElementValidity(node) ? ctx.true : ctx.false);
+      method('reportValidity', () => checkElementValidity(node) ? ctx.true : ctx.false);
 
       // DOMTokenList is live: class/id mutations made through another route
       // must be immediately visible through this already-held object.
@@ -2053,7 +2062,8 @@ export class ScriptRuntime {
         }
         return vo;
       });
-      this.setPropD(obj, 'checkValidity', ctx.newFunction('checkValidity', () => node.checkValidity() ? ctx.true : ctx.false));
+      this.setPropD(obj, 'checkValidity', ctx.newFunction('checkValidity', () => checkElementValidity(node) ? ctx.true : ctx.false));
+      this.setPropD(obj, 'reportValidity', ctx.newFunction('reportValidity', () => checkElementValidity(node) ? ctx.true : ctx.false));
       def('validationMessage', () => ctx.newString(node.validationMessage));
       method('setCustomValidity', (...args) => {
         node.setCustomValidity(domString(args[0], 'Element.setCustomValidity'));

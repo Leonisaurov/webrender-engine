@@ -427,6 +427,14 @@ function scrollElementTo(target: Element, args: unknown[], context: LuaBindingCo
   );
 }
 
+function checkElementValidity(target: Element, context: LuaBindingContext): boolean {
+  const valid = target.checkValidity();
+  if (!valid && target.willValidate) {
+    context.dispatchEvent(target, new EngineEvent('invalid', { bubbles: false, cancelable: true }));
+  }
+  return valid;
+}
+
 export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown[], context: LuaBindingContext) => unknown> = {
   'EventTarget.addEventListener': (target, args, context) => {
     context.addEventListener(target, String(args[0] ?? ''), (args[1] ?? null) as LuaValue | null, args[2]);
@@ -805,7 +813,8 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
     );
   },
   'Element.click': (target) => target.click(),
-  'Element.checkValidity': (target) => target.checkValidity(),
+  'Element.checkValidity': (target, _args, context) => checkElementValidity(target, context),
+  'Element.reportValidity': (target, _args, context) => checkElementValidity(target, context),
   'Element.setCustomValidity': (target, args) => target.setCustomValidity(String(args[0] ?? '')),
   'Element.insertAdjacentElement': (target, args) => target.insertAdjacentElement(
     String(args[0] ?? ''), args[1],

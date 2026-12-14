@@ -482,7 +482,7 @@ export class InputController {
         if (!['input', 'textarea', 'select'].includes(input.tagName)) continue;
         if (!input.checkValidity()) {
           if (!firstInvalid) firstInvalid = input;
-          const invalidEv = new EngineEvent('invalid', {});
+          const invalidEv = new EngineEvent('invalid', { bubbles: false, cancelable: true });
           dispatchEvent(input, invalidEv);
         }
       }

@@ -245,6 +245,7 @@ export const AURORA_WEB_IDL: readonly WebIDLInterface[] = [
       op('scrollIntoView', 'Element.scrollIntoView', 'void', arg('alignToTop', 'boolean', true)),
       op('click', 'Element.click', 'void'),
       op('checkValidity', 'Element.checkValidity', 'boolean'),
+      op('reportValidity', 'Element.reportValidity', 'boolean'),
       op('setCustomValidity', 'Element.setCustomValidity', 'void', arg('message', 'DOMString')),
       op('insertAdjacentElement', 'Element.insertAdjacentElement', 'Element?',
         arg('position', 'DOMString'), arg('element', 'Element')),

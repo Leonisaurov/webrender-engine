@@ -96,6 +96,11 @@
 - `tests/lua-element-actions.mjs` verifica que `checkValidity()` detecta y resuelve `required`, y que `click()` emite el evento y activa un checkbox con scripting JavaScript de página deshabilitado.
 - Validación local: `npm run typecheck`, `npm run test:lua-bindings`, `npm run test:js-bindings`, `node scripts/generate-lua-ls.mjs --check`, el test browser focal y `git diff --check` pasan. El runner se añade a CI; no hay dependencias nuevas ni cambios Android.
 
+## Eventos de constraint validation — 2026-12-14
+
+- QuickJS y Lua exponen `Element.reportValidity()` junto con `checkValidity()`. Ambas devuelven `false` y despachan `invalid` cancelable y no burbujeante por cada fallo de un control participante; cancelar el evento no cambia la validez.
+- El envío de formularios conserva una sola notificación `invalid` por control; disabled, readonly y los tipos excluidos no emiten el evento.
+
 ## Presupuesto de instrucciones para intervalos Lua — 2026-12-07
 
 - Si una callback de `setInterval` agota el presupuesto Lua, el intervalo se cancela y se libera el handle antes de reportar el agotamiento; errores Lua ordinarios conservan el intervalo.
