@@ -941,6 +941,16 @@ const source = `
   history:pushState("lua-state", "title", "#lua-state")
   assert(history.length == historyLength + 1 and history.state == "lua-state"
     and location.hash == "#lua-state", "Window.history exposes a shared History facade")
+  history:replaceState(12.5, "title")
+  assert(history.state == 12.5, "History.state preserves finite numbers")
+  history:replaceState(false, "title")
+  assert(history.state == false, "History.state preserves booleans")
+  local rejectsTableHistoryState = pcall(function() history:pushState({ nested = true }, "title") end)
+  local rejectsNonfiniteHistoryState = pcall(function() history:replaceState(0 / 0, "title") end)
+  assert(not rejectsTableHistoryState and not rejectsNonfiniteHistoryState
+    and history.length == historyLength + 1 and history.state == false,
+    "History rejects uncloneable tables and non-finite numbers before mutation")
+  history:replaceState("lua-state", "title")
   history:replaceState("replaced-state", "title", "?history=updated")
   assert(history.length == historyLength + 1 and history.state == "replaced-state"
     and location.search == "?history=updated", "History replaces state and URL in place")

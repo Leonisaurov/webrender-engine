@@ -2363,7 +2363,10 @@ export class ScriptRuntime {
     this.setPropD(obj, 'detail', ev.detail !== null && typeof ev.detail === 'number' ? ctx.newNumber(ev.detail) : ctx.newNumber(0));
     if (ev instanceof EnginePopStateEvent) {
       ctx.defineProp(obj, 'state', {
-        get: () => ev.state === null ? ctx.null : ctx.newString(ev.state),
+        get: () => ev.state === null ? ctx.null
+          : typeof ev.state === 'string' ? ctx.newString(ev.state)
+            : typeof ev.state === 'number' ? ctx.newNumber(ev.state)
+              : ev.state ? ctx.true : ctx.false,
         set: undefined, enumerable: true, configurable: true,
       });
     }
@@ -2461,17 +2464,19 @@ export class ScriptRuntime {
     let stateType = 'undefined';
     let stateIsNull = false;
     let isPopStateEvent = false;
-    let state: string | null = null;
+    let state: string | number | boolean | null = null;
     try {
       stateType = ctx.typeof(stateHandle);
       stateIsNull = stateType === 'object' && ctx.dump(stateHandle) === null;
-      isPopStateEvent = stateType === 'string' || stateIsNull;
-      state = stateType === 'string' ? ctx.getString(stateHandle) : null;
+      isPopStateEvent = stateType === 'string' || stateType === 'number' || stateType === 'boolean' || stateIsNull;
+      if (stateType === 'string') state = ctx.getString(stateHandle);
+      else if (stateType === 'number') state = ctx.getNumber(stateHandle);
+      else if (stateType === 'boolean') state = this.dumpBool(stateHandle);
     } finally {
       stateHandle.dispose();
     }
     if (stateType !== 'undefined' && !isPopStateEvent) {
-      throw new TypeError('Aurora PopStateEvent state supports only strings and null');
+      throw new TypeError('Aurora PopStateEvent state supports only null, strings, booleans and finite numbers');
     }
     const oldURLHandle = ctx.getProp(wrapper, 'oldURL');
     const newURLHandle = ctx.getProp(wrapper, 'newURL');
@@ -3483,8 +3488,11 @@ export class ScriptRuntime {
       class PopStateEvent extends Event {
         constructor(type, init = {}) {
           super(type, init);
-          const state = init.state ?? null;
-          if (state !== null && typeof state !== 'string') throw new TypeError('Aurora PopStateEvent state supports only strings and null');
+          const state = init.state === undefined ? null : init.state;
+          if (state !== null && typeof state !== 'string' && typeof state !== 'boolean'
+              && (typeof state !== 'number' || !Number.isFinite(state))) {
+            throw new TypeError('Aurora PopStateEvent state supports only null, strings, booleans and finite numbers');
+          }
           Object.defineProperty(this, 'state', { value: state, enumerable: true, configurable: false, writable: false });
           this.key = ''; this.code = ''; this.repeat = false;
           for (const key of ['altKey','ctrlKey','shiftKey','metaKey']) this[key] = false;
@@ -3796,13 +3804,15 @@ export class ScriptRuntime {
     setProp(global, 'prompt', ctx.newFunction('prompt', () => ctx.null));
     setProp(global, 'history', (() => {
       const h = ctx.newObject();
-      const readHistoryState = (handle?: QuickJSHandle): string | null => {
+      const readHistoryState = (handle?: QuickJSHandle): string | number | boolean | null => {
         if (!handle) return null;
         const type = ctx.typeof(handle);
         if (type === 'string') return ctx.getString(handle);
+        if (type === 'number') return ctx.getNumber(handle);
+        if (type === 'boolean') return this.dumpBool(handle);
         if (type === 'undefined') return null;
         try { if (ctx.dump(handle) === null) return null; } catch { /* Reject values that cannot be inspected. */ }
-        throw new TypeError('Aurora History state currently supports only strings and null');
+        throw new TypeError('Aurora History state currently supports only null, strings, booleans and finite numbers');
       };
       ctx.defineProp(h, 'length', {
         get: () => ctx.newNumber(this.engine.sessionHistory.length),
@@ -3811,7 +3821,10 @@ export class ScriptRuntime {
       ctx.defineProp(h, 'state', {
         get: () => {
           const state = this.engine.sessionHistory.state;
-          return state === null ? ctx.null : ctx.newString(state);
+          return state === null ? ctx.null
+            : typeof state === 'string' ? ctx.newString(state)
+              : typeof state === 'number' ? ctx.newNumber(state)
+                : state ? ctx.true : ctx.false;
         },
         set: undefined, enumerable: true, configurable: true,
       });

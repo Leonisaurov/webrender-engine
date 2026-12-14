@@ -4,7 +4,9 @@ export type HistoryNavigation =
   | { kind: 'traverse'; index: number }
   | { kind: 'none' };
 
-type SessionHistoryEntry = { url: string; state: string | null };
+export type HistoryStateValue = string | number | boolean | null;
+
+type SessionHistoryEntry = { url: string; state: HistoryStateValue };
 
 const MAX_SESSION_HISTORY_ENTRIES = 64;
 const MAX_SESSION_HISTORY_URL_BYTES = 4 * 1024;
@@ -27,11 +29,11 @@ export class EngineSessionHistory {
     return this.entries.length;
   }
 
-  get state(): string | null {
+  get state(): HistoryStateValue {
     return this.entries[this.currentIndex]?.state ?? null;
   }
 
-  stateAt(index: number): string | null {
+  stateAt(index: number): HistoryStateValue {
     return this.entries[index]?.state ?? null;
   }
 
@@ -41,7 +43,7 @@ export class EngineSessionHistory {
     }
   }
 
-  pushState(state: string | null, _title = '', url?: string): void {
+  pushState(state: HistoryStateValue, _title = '', url?: string): void {
     const resolvedUrl = this.resolveSameOriginUrl(url);
     const next = this.entries.slice(0, this.currentIndex + 1);
     next.push({ url: resolvedUrl, state: this.validateState(state) });
@@ -52,7 +54,7 @@ export class EngineSessionHistory {
     this.engine.setHistoryUrl(resolvedUrl);
   }
 
-  replaceState(state: string | null, _title = '', url?: string): void {
+  replaceState(state: HistoryStateValue, _title = '', url?: string): void {
     const resolvedUrl = this.resolveSameOriginUrl(url);
     const next = [...this.entries];
     next[this.currentIndex] = { url: resolvedUrl, state: this.validateState(state) };
@@ -115,13 +117,19 @@ export class EngineSessionHistory {
     return next.href;
   }
 
-  private validateState(state: string | null): string | null {
-    if (state === null) return null;
-    const value = String(state);
-    if (utf8Bytes(value) > MAX_SESSION_HISTORY_STATE_BYTES) {
+  private validateState(state: HistoryStateValue): HistoryStateValue {
+    if (state === null || typeof state === 'boolean') return state;
+    if (typeof state === 'number') {
+      if (!Number.isFinite(state)) throw new TypeError('History state numbers must be finite');
+      return state;
+    }
+    if (typeof state !== 'string') {
+      throw new TypeError('History state currently supports only null, strings, booleans and finite numbers');
+    }
+    if (utf8Bytes(state) > MAX_SESSION_HISTORY_STATE_BYTES) {
       throw new TypeError(`History state exceeds the ${MAX_SESSION_HISTORY_STATE_BYTES}-byte limit`);
     }
-    return value;
+    return state;
   }
 
   private ensureBudget(entries: readonly SessionHistoryEntry[]): void {
@@ -134,7 +142,7 @@ export class EngineSessionHistory {
       if (urlBytes > MAX_SESSION_HISTORY_URL_BYTES) {
         throw new TypeError(`History URL exceeds the ${MAX_SESSION_HISTORY_URL_BYTES}-byte limit`);
       }
-      bytes += urlBytes + (entry.state === null ? 0 : utf8Bytes(entry.state));
+      bytes += urlBytes + historyStateBytes(entry.state);
       if (bytes > MAX_SESSION_HISTORY_BYTES) {
         throw new RangeError(`Session history exceeds the ${MAX_SESSION_HISTORY_BYTES}-byte limit`);
       }
@@ -143,10 +151,17 @@ export class EngineSessionHistory {
 
   private trimOldestEntries(entries: SessionHistoryEntry[]): void {
     const totalBytes = () => entries.reduce((sum, entry) =>
-      sum + utf8Bytes(entry.url) + (entry.state === null ? 0 : utf8Bytes(entry.state)), 0);
+      sum + utf8Bytes(entry.url) + historyStateBytes(entry.state), 0);
     while (entries.length > 1
       && (entries.length > MAX_SESSION_HISTORY_ENTRIES || totalBytes() > MAX_SESSION_HISTORY_BYTES)) {
       entries.shift();
     }
   }
+}
+
+function historyStateBytes(state: HistoryStateValue): number {
+  if (state === null) return 0;
+  if (typeof state === 'boolean') return 1;
+  if (typeof state === 'number') return 8;
+  return utf8Bytes(state);
 }

@@ -932,10 +932,10 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
   'History.forward': (target) => (target as any).forward(),
   'History.go': (target, args) => (target as any).go(Number(args[0] ?? 0)),
   'History.pushState': (target, args) => (target as any).pushState(
-    args[0] as string | null, String(args[1] ?? ''), args[2] as string | undefined,
+    args[0] as any, String(args[1] ?? ''), args[2] as string | undefined,
   ),
   'History.replaceState': (target, args) => (target as any).replaceState(
-    args[0] as string | null, String(args[1] ?? ''), args[2] as string | undefined,
+    args[0] as any, String(args[1] ?? ''), args[2] as string | undefined,
   ),
 
   'Navigator.userAgent': (target) => (target as any).userAgent,

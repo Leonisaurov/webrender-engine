@@ -268,11 +268,21 @@ try {
         try { history.pushState({ nested: true }, 'title'); return false; }
         catch { return true; }
       })();
+      history.replaceState(12.5, 'title', originalHistoryUrl);
+      const preservesNumericHistoryState = history.state === 12.5;
+      history.replaceState(false, 'title', originalHistoryUrl);
+      const preservesBooleanHistoryState = history.state === false;
+      const rejectsNonfiniteHistoryState = (() => {
+        try { history.replaceState(Number.NaN, 'title'); return false; }
+        catch { return true; }
+      })();
       history.replaceState(originalHistoryState, 'title', originalHistoryUrl);
       assertGuest(pushesTextState && replacesCurrentEntry && rejectsCrossOriginHistoryUrl &&
-        rejectsNonTextHistoryState && history.length === originalHistoryLength + 1 &&
+        rejectsNonTextHistoryState && rejectsNonfiniteHistoryState &&
+        preservesNumericHistoryState && preservesBooleanHistoryState &&
+        history.length === originalHistoryLength + 1 &&
         history.state === originalHistoryState && location.href === originalHistoryUrl,
-      'History records bounded same-origin textual state and restores replaced URLs');
+      'History preserves bounded same-origin scalar state and restores replaced URLs');
       assertGuest(window.navigator === navigator &&
         navigator.userAgent === 'AuroraEngine/1.0 (Motor de renderizado propio)' &&
         navigator.language === 'es' && navigator.languages.length === 1 && navigator.languages[0] === 'es' &&
@@ -283,6 +293,9 @@ try {
         'PopStateEvent exposes text state with non-bubbling defaults');
       assertGuest(Object.getOwnPropertyDescriptor(syntheticPopState, 'state')?.writable === false,
         'PopStateEvent state is readonly');
+      assertGuest(new PopStateEvent('popstate', { state: 42 }).state === 42
+        && new PopStateEvent('popstate', { state: false }).state === false,
+      'PopStateEvent preserves scalar numeric and boolean state');
       const syntheticHashChange = new HashChangeEvent('hashchange', {
         oldURL: 'https://aurora.test/#old', newURL: 'https://aurora.test/#new',
       });

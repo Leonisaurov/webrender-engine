@@ -108,14 +108,19 @@ export class EngineEvent {
 
 /** Session-history traversal event; Aurora currently preserves text or null. */
 export class EnginePopStateEvent extends EngineEvent {
-  readonly state: string | null;
+  readonly state: string | number | boolean | null;
 
-  constructor(type = 'popstate', init: { bubbles?: boolean; cancelable?: boolean; state?: string | null } = {}) {
+  constructor(type = 'popstate', init: { bubbles?: boolean; cancelable?: boolean; state?: string | number | boolean | null } = {}) {
     super(type, {
       bubbles: init.bubbles ?? false,
       cancelable: init.cancelable ?? false,
     });
-    this.state = init.state ?? null;
+    const state = init.state ?? null;
+    if (state !== null && typeof state !== 'string' && typeof state !== 'boolean'
+      && (typeof state !== 'number' || !Number.isFinite(state))) {
+      throw new TypeError('PopStateEvent state supports only null, strings, booleans and finite numbers');
+    }
+    this.state = state;
   }
 }
 

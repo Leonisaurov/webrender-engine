@@ -322,14 +322,14 @@ export const AURORA_WEB_IDL: readonly WebIDLInterface[] = [
   {
     name: 'History', attributes: [
       attr('length', 'unsigned long', 'History.length'),
-      attr('state', 'DOMString?', 'History.state'),
+      attr('state', 'any', 'History.state'),
     ], operations: [
       op('back', 'History.back', 'void'),
       op('forward', 'History.forward', 'void'),
       op('go', 'History.go', 'void', arg('delta', 'long', true)),
-      op('pushState', 'History.pushState', 'void', arg('state', 'DOMString?', false),
+      op('pushState', 'History.pushState', 'void', arg('state', 'any', false),
         arg('title', 'DOMString'), arg('url', 'DOMString', true)),
-      op('replaceState', 'History.replaceState', 'void', arg('state', 'DOMString?', false),
+      op('replaceState', 'History.replaceState', 'void', arg('state', 'any', false),
         arg('title', 'DOMString'), arg('url', 'DOMString', true)),
     ],
   },
@@ -345,7 +345,7 @@ export const AURORA_WEB_IDL: readonly WebIDLInterface[] = [
   },
   {
     name: 'PopStateEvent', inherits: 'Event', attributes: [
-      attr('state', 'DOMString?', 'PopStateEvent.state'),
+      attr('state', 'any', 'PopStateEvent.state'),
     ], operations: [],
   },
   {

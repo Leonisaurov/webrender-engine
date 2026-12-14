@@ -95,7 +95,7 @@ const lines = [
   '---@field bubbles? boolean',
   '---@field cancelable? boolean',
   '---@class PopStateEventInit: EventInit',
-  '---@field state? string|nil',
+  '---@field state? any',
   '---@class HashChangeEventInit: EventInit',
   '---@field oldURL? string',
   '---@field newURL? string',

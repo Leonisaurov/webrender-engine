@@ -728,15 +728,15 @@ try {
       await engine.loadUrl('/relative-navigation.html');
       const relativeNavigationHasVirtualOrigin = engine.currentUrl === relativeNavigationUrl
         && engine.document.getElementById('relative-navigation')?.textContent === 'loaded';
-      engine.scriptRuntime?.evalScript("history.pushState('restored-state', '', '#history-state')", 'history-state.js');
+      engine.scriptRuntime?.evalScript("history.pushState(42, '', '#history-state')", 'history-state.js');
       const historyUrlWithState = new URL('#history-state', relativeNavigationUrl).href;
       const historyLengthBeforeTraversal = engine.sessionHistory.length;
       await engine.loadUrl('/history-navigation-next.html');
       const historyForwardUrl = engine.currentUrl;
       const historyStackGrew = engine.sessionHistory.length === historyLengthBeforeTraversal + 1;
       const historyBackStarted = await engine.runLuaScript('window.history:back()', 'history-back.lua');
-      const hasRestoredPopState = () => engine.document.body?.getAttribute('data-js-popstate') === 'restored-state'
-        && engine.document.body?.getAttribute('data-lua-popstate') === 'restored-state';
+      const hasRestoredPopState = () => engine.document.body?.getAttribute('data-js-popstate') === '42'
+        && engine.document.body?.getAttribute('data-lua-popstate') === '42';
       for (let attempt = 0; attempt < 80
         && (engine.currentUrl !== historyUrlWithState || !engine.ready || !hasRestoredPopState()); attempt++) {
         await new Promise(resolve => setTimeout(resolve, 5));

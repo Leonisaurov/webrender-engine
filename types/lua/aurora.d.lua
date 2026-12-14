@@ -8,7 +8,7 @@
 ---@field bubbles? boolean
 ---@field cancelable? boolean
 ---@class PopStateEventInit: EventInit
----@field state? string|nil
+---@field state? any
 ---@class HashChangeEventInit: EventInit
 ---@field oldURL? string
 ---@field newURL? string
@@ -547,7 +547,7 @@ function Location:reload() end
 
 ---@class History
 ---@field length integer (read-only)
----@field state string|nil (read-only)
+---@field state any (read-only)
 local History = {}
 
 ---@return nil
@@ -560,13 +560,13 @@ function History:forward() end
 ---@return nil
 function History:go(delta) end
 
----@param state string|nil
+---@param state any
 ---@param title string
 ---@param url? string
 ---@return nil
 function History:pushState(state, title, url) end
 
----@param state string|nil
+---@param state any
 ---@param title string
 ---@param url? string
 ---@return nil
@@ -585,7 +585,7 @@ local Navigator = {}
 function Navigator:sendBeacon(url, data) end
 
 ---@class PopStateEvent: Event
----@field state string|nil (read-only)
+---@field state any (read-only)
 local PopStateEvent = {}
 
 ---@class HashChangeEvent: Event

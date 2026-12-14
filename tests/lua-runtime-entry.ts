@@ -844,6 +844,9 @@ assert.equal(await runtime.execute(`
   end, { once = true })
   assert(window:dispatchEvent(syntheticPopState) and syntheticPopStateSeen,
     "Lua PopStateEvent dispatch shares its state with the window listener")
+  assert(PopStateEvent("popstate", { state = 42 }).state == 42
+    and PopStateEvent("popstate", { state = false }).state == false,
+    "Lua PopStateEvent preserves numeric and boolean state")
   local syntheticHashChange = HashChangeEvent("hashchange", {
     oldURL = "https://aurora.test/#old", newURL = "https://aurora.test/#new"
   })
@@ -861,6 +864,11 @@ assert.equal(await runtime.execute(`
   assert(history.length == initialHistoryLength + 1 and history.state == "first"
     and window.location.pathname == "/app/history-first",
     "History.pushState records same-origin URL and textual state")
+  history:replaceState(12.5, "title")
+  assert(history.state == 12.5, "History.state preserves finite numbers")
+  history:replaceState(false, "title")
+  assert(history.state == false, "History.state preserves booleans")
+  history:replaceState("first", "title")
   history:replaceState("replacement", "title", "?mode=updated")
   assert(history.length == initialHistoryLength + 1 and history.state == "replacement"
     and window.location.search == "?mode=updated",

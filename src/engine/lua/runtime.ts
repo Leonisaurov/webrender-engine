@@ -123,6 +123,7 @@ interface LuaQueuedMicrotask {
 }
 
 const LUA_TNIL = 0;
+const LUA_TBOOLEAN = 1;
 const LUA_TNUMBER = 3;
 const LUA_TSTRING = 4;
 const LUA_TTABLE = 5;
@@ -1314,7 +1315,7 @@ export class LuaScriptRuntime implements LuaBindingContext {
     return this.dispatchCreateMouseOrKeyboardEvent(state, 'PopStateEvent', [
       { name: 'bubbles', type: 'boolean', fallback: false },
       { name: 'cancelable', type: 'boolean', fallback: false },
-      { name: 'state', type: 'DOMString?', fallback: null },
+      { name: 'state', type: 'any', fallback: null },
     ]);
   }
 
@@ -1332,7 +1333,7 @@ export class LuaScriptRuntime implements LuaBindingContext {
     constructorName: 'MouseEvent' | 'KeyboardEvent' | 'WheelEvent' | 'InputEvent' | 'PopStateEvent' | 'HashChangeEvent',
     fields: ReadonlyArray<{
       name: string;
-      type: 'DOMString' | 'DOMString?' | 'boolean' | 'double' | 'long' | 'unsigned short' | 'unsigned long' | 'EventTarget?';
+      type: 'any' | 'DOMString' | 'DOMString?' | 'boolean' | 'double' | 'long' | 'unsigned short' | 'unsigned long' | 'EventTarget?';
       fallback: unknown;
     }>,
   ): number {
@@ -2048,13 +2049,25 @@ export class LuaScriptRuntime implements LuaBindingContext {
     const luaType = module._lua_type(state, index);
     if (luaType === LUA_TNIL) {
       if (nullable || type === 'any' || type === 'EventListener' || type === 'Function') {
-        return type === 'any' ? 'nil' : null;
+        return null;
       }
       throw new Error(`nil is not valid for Web IDL type ${rawType}`);
     }
     switch (type) {
       case 'any':
-        return this.formatLuaValue(state, index);
+        if (luaType === LUA_TSTRING) return this.readLuaString(state, index, 64 * 1024) ?? '';
+        if (luaType === LUA_TBOOLEAN) return !!module._lua_toboolean(state, index);
+        if (luaType === LUA_TNUMBER) {
+          if (module._lua_isinteger(state, index)) {
+            const integer = this.luaInteger(state, index);
+            if (typeof integer === 'bigint'
+              && (integer > BigInt(Number.MAX_SAFE_INTEGER) || integer < BigInt(Number.MIN_SAFE_INTEGER))) {
+              throw new Error('History state integer exceeds the exact JavaScript number range');
+            }
+          }
+          return Number(module._lua_tonumberx(state, index, 0));
+        }
+        throw new Error('History state supports only null, strings, booleans and finite numbers');
       case 'DOMString':
         return this.formatLuaValue(state, index, maxStringBytes);
       case 'boolean':
