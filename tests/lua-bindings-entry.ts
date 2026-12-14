@@ -156,6 +156,7 @@ const engine: any = {
   reloads: 0,
   viewport: { width: 800, height: 600 },
   dpr: 2,
+  rootScroll: { x: 12, y: 34 },
   get localStorageArea() { return engineStorage.localStorageArea; },
   get sessionStorageArea() { return engineStorage.sessionStorageArea; },
   invalidateGuard: 0,
@@ -607,6 +608,9 @@ const source = `
     and #htmlAnchor.childNodes == 2, "an invalid position leaves the DOM unchanged")
 
   assert(window.devicePixelRatio == 2, "Window.devicePixelRatio reads the Engine DPR")
+  assert(window.scrollX == 12 and window.pageXOffset == 12
+    and window.scrollY == 34 and window.pageYOffset == 34,
+    "Window scroll offsets and page offset aliases read the Engine root scroll")
   local area = window.localStorage
   assert(area == localStorage and area ~= sessionStorage and sessionStorage == window.sessionStorage)
   assert(area.length == 0 and area:key(0) == nil and sessionStorage.length == 0)

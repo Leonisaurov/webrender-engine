@@ -186,6 +186,8 @@ try {
     setQuickGlobal('__cloneClassOverflowFixture', cloneClassOverflowFixture);
     setQuickGlobal('__cloneStyleOverflowFixture', cloneStyleOverflowFixture);
     const expectedDpr = engine.dpr ?? 1;
+    const expectedScrollX = engine.rootScroll.x;
+    const expectedScrollY = engine.rootScroll.y;
     const source = `(() => {
       const element = document.createElement('div');
       const input = document.createElement('input');
@@ -232,6 +234,11 @@ try {
       const assertGuest = (condition, message) => { if (!condition) missing.push(message); };
       assertGuest(window.devicePixelRatio === ${JSON.stringify(expectedDpr)},
         'Window.devicePixelRatio reflects the Engine DPR');
+      assertGuest(window.scrollX === ${JSON.stringify(expectedScrollX)} &&
+        window.pageXOffset === ${JSON.stringify(expectedScrollX)} &&
+        window.scrollY === ${JSON.stringify(expectedScrollY)} &&
+        window.pageYOffset === ${JSON.stringify(expectedScrollY)},
+        'Window scroll offsets and page offset aliases reflect the Engine root scroll');
       const liveClassListElement = document.createElement('div');
       const liveClassList = liveClassListElement.classList;
       liveClassList.add('first', 'second');
