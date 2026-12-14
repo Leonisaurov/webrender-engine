@@ -72,6 +72,7 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
     private static final int MAX_NETWORK_REDIRECTS = 8;
     private static final int MAX_NETWORK_BODY_BYTES = 4 * 1024 * 1024;
     private static final int MAX_PAGE_FETCH_BODY_BYTES = 512 * 1024;
+    private static final int MAX_STYLESHEET_BODY_BYTES = 512 * 1024;
     private static final int MAX_PAGE_FETCH_OPTIONS_CHARS = (MAX_PAGE_FETCH_BODY_BYTES * 6) + (16 * 1024);
     private static final long MAX_DECODED_IMAGE_PIXELS = 1_250_000L;
     private static final int MAX_IMAGE_CACHE_BYTES = 6 * 1024 * 1024;
@@ -999,7 +1000,8 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
 
             try {
                 int bodyLimit = "fetch".equals(requestDestination) ? MAX_PAGE_FETCH_BODY_BYTES
-                        : "font".equals(requestDestination) ? MAX_WEB_FONT_BYTES : MAX_NETWORK_BODY_BYTES;
+                        : "font".equals(requestDestination) ? MAX_WEB_FONT_BYTES
+                        : "stylesheet".equals(requestDestination) ? MAX_STYLESHEET_BODY_BYTES : MAX_NETWORK_BODY_BYTES;
                 byte[] body = readBoundedBody(connection, status, deadlineNanos, bodyLimit);
                 JSONObject headers = normalizedHeaders(connection.getHeaderFields());
                 String contentType = connection.getContentType();
@@ -1160,13 +1162,14 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
         return false;
     }
 
-    /** Starts a bounded page fetch or web-font load off the QuickJS owner thread. */
+    /** Starts a bounded page resource transfer off the QuickJS owner thread. */
     private static synchronized long startPageResourceRequest(long runtimeHandle, String rawUrl,
                                                  String destination, String method, String optionsJson) throws Exception {
         boolean fontRequest = destination != null &&
                 (destination.startsWith("font|") || destination.startsWith("font-local|"));
         boolean imageDataRequest = destination != null && destination.startsWith("image-data|");
-        if (runtimeHandle == 0 || (!"fetch".equals(destination) && !fontRequest && !imageDataRequest)) {
+        boolean stylesheetRequest = "stylesheet".equals(destination);
+        if (runtimeHandle == 0 || (!"fetch".equals(destination) && !fontRequest && !imageDataRequest && !stylesheetRequest)) {
             throw new IOException("Android asynchronous page resource is unavailable");
         }
         if (optionsJson == null || optionsJson.length() > MAX_PAGE_FETCH_OPTIONS_CHARS) throw new IOException("Android page fetch request metadata exceeds its bounded limit");
@@ -1230,6 +1233,9 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
         if (imageDataRequest && (!"GET".equals(requestMethod) || !hasRequestBody || !headers.isEmpty() || manualRedirect)) {
             throw new IOException("Android Blob image decode only supports a bounded body and header-free GET");
         }
+        if (stylesheetRequest && (!"GET".equals(requestMethod) || hasRequestBody || !headers.isEmpty() || manualRedirect)) {
+            throw new IOException("Android stylesheet requests only support header-free GET");
+        }
         String requestUrl;
         if (imageDataRequest) {
             if (rawUrl == null || rawUrl.length() > 512 ||
@@ -1240,12 +1246,18 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
         } else {
             requestUrl = normalizeHttpUri(rawUrl).toASCIIString();
         }
-        if (PAGE_RESOURCE_REQUESTS.size() >= 8) throw new IOException("Android global page fetch limit reached");
+        if (PAGE_RESOURCE_REQUESTS.size() >= 8) {
+            if (stylesheetRequest) return -1L;
+            throw new IOException("Android global page fetch limit reached");
+        }
         int active = 0;
         for (PageResourceRequest request : PAGE_RESOURCE_REQUESTS.values()) {
             if (request.runtimeHandle == runtimeHandle) active++;
         }
-        if (active >= 4) throw new IOException("Android page fetch limit reached");
+        if (active >= 4) {
+            if (stylesheetRequest) return -1L;
+            throw new IOException("Android page fetch limit reached");
+        }
         long id = NEXT_PAGE_REQUEST_ID.getAndIncrement();
         if (id <= 0) throw new IOException("Android page fetch identifiers are exhausted");
         PageResourceRequest request = new PageResourceRequest(runtimeHandle, requestUrl);
@@ -1268,6 +1280,7 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
             });
         } catch (RejectedExecutionException rejected) {
             PAGE_RESOURCE_REQUESTS.remove(id, request);
+            if (stylesheetRequest) return -1L;
             throw new IOException("Android page fetch queue is full", rejected);
         }
         return id;

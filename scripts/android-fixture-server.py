@@ -4,6 +4,7 @@
 from argparse import ArgumentParser
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from time import sleep
 
 
 class AuroraFixtureHandler(SimpleHTTPRequestHandler):
@@ -32,6 +33,15 @@ class AuroraFixtureHandler(SimpleHTTPRequestHandler):
             self.wfile.write(payload)
             return
         if route == "/replacement.css":
+            payload = b'@import url("nested/replacement-nested.css");'
+            self.send_response(200)
+            self.send_header("Content-Type", "text/css; charset=utf-8")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+            return
+        if route == "/replacement-delayed.css":
+            sleep(1.0)
             payload = b'@import url("nested/replacement-nested.css");'
             self.send_response(200)
             self.send_header("Content-Type", "text/css; charset=utf-8")

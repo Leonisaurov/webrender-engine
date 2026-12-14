@@ -715,7 +715,11 @@ export class RenderEngine {
   }
 
   private async expandStylesheetImports(
-    sheet: StyleSheet, importStack: Set<string>, depth = 0, signal?: AbortSignal,
+    sheet: StyleSheet,
+    importStack: Set<string>,
+    depth = 0,
+    signal?: AbortSignal,
+    loadStylesheetText?: (url: string, requestContext: { signal?: AbortSignal; initiatorUrl?: string }) => Promise<string | null>,
   ): Promise<void> {
     if (!sheet.rules.some(rule => 'type' in rule && rule.type === 'import')) return;
     if (depth >= 16) {
@@ -731,7 +735,8 @@ export class RenderEngine {
       if (importStack.has(importedUrl)) {
         return { rules: [], layers: [] as string[], layerOrderIndex: rule.layerOrderIndex };
       }
-      const text = await this.resources.loadStylesheetText(importedUrl, {
+      const text = await (loadStylesheetText ?? ((url, requestContext) =>
+        this.resources.loadStylesheetText(url, requestContext)))(importedUrl, {
         signal,
         initiatorUrl: sheet.url ?? this.currentUrl,
       });
@@ -742,7 +747,7 @@ export class RenderEngine {
       const imported = parseStylesheet(text, importedUrl);
       const nestedStack = new Set(importStack);
       nestedStack.add(importedUrl);
-      await this.expandStylesheetImports(imported, nestedStack, depth + 1, signal);
+      await this.expandStylesheetImports(imported, nestedStack, depth + 1, signal, loadStylesheetText);
       const rules = imported.rules.map(importedRule => {
         if ('media' in importedRule && rule.media) {
           importedRule.media = importedRule.media
@@ -857,13 +862,16 @@ export class RenderEngine {
   async replaceStyleSheetRulesAsync(
     sheet: StyleSheet,
     cssText: string,
-    options: { signal?: AbortSignal } = {},
+    options: {
+      signal?: AbortSignal;
+      loadStylesheetText?: (url: string, requestContext: { signal?: AbortSignal; initiatorUrl?: string }) => Promise<string | null>;
+    } = {},
   ): Promise<boolean> {
     if (!this.styleSheets.includes(sheet)) return false;
     const parsed = parseStylesheet(cssText, sheet.url);
     const importStack = new Set<string>();
     if (sheet.url) importStack.add(sheet.url);
-    await this.expandStylesheetImports(parsed, importStack, 0, options.signal);
+    await this.expandStylesheetImports(parsed, importStack, 0, options.signal, options.loadStylesheetText);
     if (options.signal?.aborted || !this.styleSheets.includes(sheet)) return false;
     sheet.rules.splice(0, sheet.rules.length, ...parsed.rules);
     sheet.layerOrder = parsed.layerOrder;

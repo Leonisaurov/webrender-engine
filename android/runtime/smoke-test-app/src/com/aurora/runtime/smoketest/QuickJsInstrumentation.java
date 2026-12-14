@@ -530,11 +530,13 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     + "const replaceSyncOk=getComputedStyle(replaceProbe).color==='rgb(12, 34, 56)';"
                     + "document.getElementById('guest-font-status').textContent='GUEST_STAGE_CSSOM_REPLACE_SYNC_OK';"
                     + "await new Promise(resolve=>setTimeout(resolve,0));"
-                    + "sheet.replace('@import url(\\\"/replacement.css\\\");.cssom-replace-local{color:rgb(56,34,12)}').then(replacedSheet=>{"
+                    + "let replaceTimerBeforeResponse=false;const replaceStartedAt=performance.now();"
+                    + "setTimeout(()=>{replaceTimerBeforeResponse=performance.now()-replaceStartedAt<500},50);"
+                    + "sheet.replace('@import url(\\\"/replacement-delayed.css\\\");.cssom-replace-local{color:rgb(56,34,12)}').then(replacedSheet=>{"
                     + "const replaceAsyncOk=replacedSheet===sheet&&sheet.cssRules.length===2"
                     + "&&sheet.cssRules.item(0).selectorText==='#cssom-replace-probe'"
                     + "&&sheet.cssRules.item(1).selectorText==='.cssom-replace-local'"
-                    + "&&getComputedStyle(replaceProbe).backgroundColor==='rgb(1, 2, 3)';replaceProbe.className='cssom-replace-local';"
+                    + "&&getComputedStyle(replaceProbe).backgroundColor==='rgb(1, 2, 3)'&&replaceTimerBeforeResponse;replaceProbe.className='cssom-replace-local';"
                     + "const replaceLocalColor=getComputedStyle(replaceProbe).color==='rgb(56, 34, 12)';replaceProbe.remove();"
                     + "document.getElementById('guest-font-status').textContent=loaded.status==='loaded'"
                     + "&&local.status==='loaded'&&document.fonts.has(loaded)&&document.fonts.has(local)"
@@ -549,7 +551,7 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     + ":'GUEST_FONT_API_FAIL:events='+fontEvents.join('|')+':ready='+readySettled+':status='+document.fonts.status"
                     + "+':cssom='+cssomOk+'/'+cssomTextOk+':disabled='+cssSheetDisabledOk+':selector='+cssSelectorOk"
                     + "+':keyframes='+cssKeyframesOk+'/'+cssKeyframesRemoved+':media='+cssSheetMediaOk"
-                    + "+':replace='+replaceSyncOk+'/'+replaceSyncImportOk+'/'+replaceAsyncOk+':crypto='+cryptoOk+':digest='+cryptoDigestOk"
+                    + "+':replace='+replaceSyncOk+'/'+replaceSyncImportOk+'/'+replaceAsyncOk+'/'+replaceTimerBeforeResponse+':crypto='+cryptoOk+':digest='+cryptoDigestOk"
                     + "+':textEncoding='+textEncodingOk+':textError='+textEncodingError+':file='+fileApiOk+':fileError='+fileApiError"
                     + "}).catch(error=>{document.getElementById('guest-font-status').textContent='CSSOM_REPLACE_ERROR:'+error.message})}).catch(error=>{"
                     + "document.getElementById('guest-font-status').textContent='GUEST_FONT_ERROR:'+error.message})"
@@ -1003,8 +1005,10 @@ public final class QuickJsInstrumentation extends Instrumentation {
                 if (Boolean.FALSE.equals(repeat)) timers.remove(timerId);
                 String displayList = runtime.evaluate("AuroraAndroid.runScheduledTimer(" + timerId + ")",
                         "page-fetch-timer.js", 2_000);
-                lastScheduledPageText = displayListText(displayList);
-                if (displayListContainsText(displayList, marker)) return true;
+                String pageText = displayListText(displayList);
+                if (!pageText.isEmpty()) lastScheduledPageText = pageText;
+                if (displayListContainsText(displayList, marker) ||
+                        marker.endsWith("_OK") && displayListContainsText(displayList, marker.replace("_OK", "_FAIL"))) return true;
             }
             Integer frameId = frames.keySet().stream().findFirst().orElse(null);
             if (frameId != null) {
@@ -1012,8 +1016,10 @@ public final class QuickJsInstrumentation extends Instrumentation {
                 String displayList = runtime.evaluate("AuroraAndroid.runScheduledFrame(" + frameId + ","
                                 + System.currentTimeMillis() + ")",
                         "page-fetch-frame.js", 2_000);
-                lastScheduledPageText = displayListText(displayList);
-                if (displayListContainsText(displayList, marker)) return true;
+                String pageText = displayListText(displayList);
+                if (!pageText.isEmpty()) lastScheduledPageText = pageText;
+                if (displayListContainsText(displayList, marker) ||
+                        marker.endsWith("_OK") && displayListContainsText(displayList, marker.replace("_OK", "_FAIL"))) return true;
             }
             SystemClock.sleep(25);
         }

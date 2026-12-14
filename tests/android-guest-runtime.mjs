@@ -111,12 +111,21 @@ const engine = {
     this.invalidate('style');
     return true;
   },
-  async replaceStyleSheetRulesAsync(sheet, cssText, { signal } = {}) {
+  async replaceStyleSheetRulesAsync(sheet, cssText, { signal, loadStylesheetText } = {}) {
     this.lastAsyncReplacedStyleSheet = sheet;
     if (signal?.aborted) return false;
     const parsed = parseStylesheet(cssText, sheet.url);
-    const importedRules = parseStylesheet('.cssom-mock-import { color: blue; }', sheet.url).rules;
-    const rules = parsed.rules.flatMap(rule => rule?.type === 'import' ? importedRules : [rule]);
+    const rules = [];
+    for (const rule of parsed.rules) {
+      if (rule?.type !== 'import') { rules.push(rule); continue; }
+      const url = new URL(rule.url, sheet.url).href;
+      const importedText = loadStylesheetText
+        ? await loadStylesheetText(url, { signal, initiatorUrl: sheet.url })
+        : '.cssom-mock-import { color: blue; }';
+      this.lastAsyncStylesheetText = importedText;
+      this.lastAsyncStylesheetUrl = url;
+      rules.push(...parseStylesheet(importedText ?? '', url).rules);
+    }
     sheet.rules.splice(0, sheet.rules.length, ...rules);
     sheet.layerOrder = parsed.layerOrder;
     this.invalidate('style');
@@ -323,6 +332,11 @@ runtime = new AndroidGuestScriptRuntime(
   cryptoBridge,
   nativeTextDecoderBridge,
   imageDecodeBridge,
+  async (url, { signal, initiatorUrl } = {}) => {
+    if (signal?.aborted) return null;
+    engine.lastStylesheetTextRequest = { url, initiatorUrl };
+    return '.cssom-mock-import { color: blue; }';
+  },
 );
 const runtimeErrors = [];
 runtime.onError = (error, source) => runtimeErrors.push({ message: String(error?.message ?? error), source });
@@ -2725,6 +2739,9 @@ assert.equal(vm.runInContext('cssomReplaceAsyncResult', context),
   'CSSStyleSheet.replace waits for imported rules and resolves with the same sheet');
 assert.equal(engine.lastAsyncReplacedStyleSheet, engine.styleSheets[0],
   'CSSStyleSheet.replace routes to Aurora asynchronous stylesheet replacement');
+assert.equal(engine.lastStylesheetTextRequest.url, 'https://aurora.test/replacement.css');
+assert.equal(engine.lastStylesheetTextRequest.initiatorUrl, engine.styleSheets[0].url,
+  'CSSStyleSheet.replace resolves imports relative to and identifies the source sheet');
 assert.equal(engine.lastInvalidation, 'style',
   'CSSStyleSheet replacement invalidates Aurora styles and layout');
 

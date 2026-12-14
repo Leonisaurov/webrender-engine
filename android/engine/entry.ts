@@ -1,5 +1,5 @@
 import { RenderEngine, EngineScriptRuntime } from '../../src/engine/engine';
-import { NetworkBackend, NetworkResponse } from '../../src/engine/network';
+import { NetworkBackend, NetworkResponse, networkResponseOk, networkResponseText } from '../../src/engine/network';
 import { CanvasPath2D, CanvasRecorder } from './canvas-recorder';
 import { AndroidNativeScheduler, createAndroidScheduler } from './scheduler';
 import { createAndroidTextBackend } from './text-backend';
@@ -349,6 +349,130 @@ const scheduler = androidScheduler.backend;
 
 let activeGuestRuntime: AndroidGuestScriptRuntime | null = null;
 
+type PendingStylesheetLoad = {
+  url: string;
+  signal?: AbortSignal;
+  resolve(value: string | null): void;
+  requestId?: number;
+  startAttempts: number;
+  timer?: unknown;
+  state: 'queued' | 'active' | 'done';
+};
+
+const pendingStylesheetLoads: PendingStylesheetLoad[] = [];
+const activeStylesheetRequests = new Set<PendingStylesheetLoad>();
+let activeStylesheetLoads = 0;
+const MAX_ACTIVE_STYLESHEET_LOADS = 2;
+const MAX_PENDING_STYLESHEET_LOADS = 8;
+const MAX_STYLESHEET_START_RETRIES = 40;
+
+function finishStylesheetLoad(
+  request: PendingStylesheetLoad,
+  value: string | null,
+  cancel = false,
+  pump = true,
+): void {
+  if (request.state === 'done') return;
+  const wasActive = request.state === 'active';
+  request.state = 'done';
+  const queuedIndex = pendingStylesheetLoads.indexOf(request);
+  if (queuedIndex >= 0) pendingStylesheetLoads.splice(queuedIndex, 1);
+  if (request.timer !== undefined) scheduler.clearTimeout(request.timer);
+  if (cancel && request.requestId !== undefined) {
+    try { nativeResourceCancel(request.requestId); } catch { /* Best-effort cancellation during stylesheet replacement. */ }
+  }
+  request.resolve(value);
+  if (wasActive) {
+    activeStylesheetRequests.delete(request);
+    activeStylesheetLoads = Math.max(0, activeStylesheetLoads - 1);
+  }
+  if (pump) pumpStylesheetLoads();
+}
+
+function pumpStylesheetLoads(): void {
+  while (activeStylesheetLoads < MAX_ACTIVE_STYLESHEET_LOADS && pendingStylesheetLoads.length) {
+    const request = pendingStylesheetLoads.shift()!;
+    if (request.signal?.aborted) {
+      request.state = 'done';
+      request.resolve(null);
+      continue;
+    }
+    request.state = 'active';
+    activeStylesheetRequests.add(request);
+    activeStylesheetLoads++;
+    const poll = () => {
+      request.timer = undefined;
+      if (request.signal?.aborted) {
+        finishStylesheetLoad(request, null, true);
+        return;
+      }
+      if (request.requestId === undefined) {
+        try {
+          const requestId = Number(nativeResourceStart(request.url, 'stylesheet', 'GET',
+            JSON.stringify({ headers: {}, hasBody: false, bodyLength: 0 })));
+          if (requestId === -1) {
+            if (++request.startAttempts > MAX_STYLESHEET_START_RETRIES) {
+              finishStylesheetLoad(request, null);
+              return;
+            }
+            request.timer = scheduler.setTimeout(poll, 25);
+            return;
+          }
+          if (!Number.isSafeInteger(requestId) || requestId <= 0) {
+            finishStylesheetLoad(request, null);
+            return;
+          }
+          request.requestId = requestId;
+        } catch {
+          finishStylesheetLoad(request, null);
+          return;
+        }
+      }
+      try {
+        const response = nativeResourcePoll(request.requestId) as NetworkResponse | { __auroraError: string } | null;
+        if (response === null) {
+          request.timer = scheduler.setTimeout(poll, 25);
+          return;
+        }
+        if (typeof response === 'object' && '__auroraError' in response) {
+          finishStylesheetLoad(request, null);
+          return;
+        }
+        finishStylesheetLoad(request, response && networkResponseOk(response) ? networkResponseText(response) : null);
+      } catch {
+        finishStylesheetLoad(request, null, true);
+      }
+    };
+    try { request.timer = scheduler.setTimeout(poll, 0); }
+    catch { finishStylesheetLoad(request, null, true); }
+  }
+}
+
+function loadStylesheetTextAsync(
+  url: string,
+  requestContext: { signal?: AbortSignal; initiatorUrl?: string },
+): Promise<string | null> {
+  if (requestContext.signal?.aborted) return Promise.resolve(null);
+  if (/^https:/i.test(requestContext.initiatorUrl ?? '') && /^http:/i.test(url)) return Promise.resolve(null);
+  if (activeStylesheetLoads + pendingStylesheetLoads.length >= MAX_PENDING_STYLESHEET_LOADS) return Promise.resolve(null);
+  return new Promise(resolve => {
+    pendingStylesheetLoads.push({
+      url,
+      signal: requestContext.signal,
+      resolve,
+      startAttempts: 0,
+      state: 'queued',
+    });
+    pumpStylesheetLoads();
+  });
+}
+
+function disposeStylesheetLoads(): void {
+  const requests = [...pendingStylesheetLoads, ...activeStylesheetRequests];
+  pendingStylesheetLoads.length = 0;
+  for (const request of requests) finishStylesheetLoad(request, null, true, false);
+}
+
 const androidPageRuntime = async (engine: RenderEngine): Promise<EngineScriptRuntime> => {
   if (typeof nativeGuestEval !== 'function' || typeof nativeGuestDispose !== 'function') {
     throw new Error('Isolated Android page JavaScript runtime is unavailable');
@@ -373,6 +497,7 @@ const androidPageRuntime = async (engine: RenderEngine): Promise<EngineScriptRun
       : undefined,
     nativeTextDecoderBridge,
     androidImageDecodeBridge,
+    loadStylesheetTextAsync,
   );
   activeGuestRuntime = runtime;
   return runtime;
@@ -516,6 +641,7 @@ function invalidateAndroidTextMeasurements(reflow: boolean): void {
 function clearActivePage() {
   disposingActivePage = true;
   try {
+    disposeStylesheetLoads();
     androidFontFaceSet.clear();
     if (activeEngine) activeEngine.destroy();
   } finally {
