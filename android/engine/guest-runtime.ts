@@ -868,6 +868,17 @@ const BOOTSTRAP = [
   '    disconnect() { rpc({ op: "mutation.disconnect", id: this._id }); }',
   '    takeRecords() { return rpc({ op: "mutation.take", id: this._id }); }',
   '  };',
+  '  const resizeObservers = new Set(); let resizeObserverTargetCount = 0;',
+  '  const resizeObserverEntryToken = {}, resizeObserverSizeToken = {};',
+  '  class ResizeObserverSize { constructor(token, inlineSize, blockSize) { if (token !== resizeObserverSizeToken) throw new TypeError("Illegal constructor"); this.inlineSize = inlineSize; this.blockSize = blockSize; Object.defineProperty(this, Symbol.toStringTag, { value: "ResizeObserverSize" }); Object.freeze(this); } }',
+  '  class ResizeObserverEntry { constructor(token, target, contentWidth, contentHeight, borderWidth, borderHeight, pixelRatio) { if (token !== resizeObserverEntryToken) throw new TypeError("Illegal constructor"); this.target = target; const rect = { x: 0, y: 0, top: 0, left: 0, width: contentWidth, height: contentHeight, right: contentWidth, bottom: contentHeight, toJSON() { return { x: this.x, y: this.y, top: this.top, left: this.left, right: this.right, bottom: this.bottom, width: this.width, height: this.height }; } }; Object.defineProperty(rect, Symbol.toStringTag, { value: "DOMRectReadOnly" }); this.contentRect = Object.freeze(rect); this.contentBoxSize = Object.freeze([new ResizeObserverSize(resizeObserverSizeToken, contentWidth, contentHeight)]); this.borderBoxSize = Object.freeze([new ResizeObserverSize(resizeObserverSizeToken, borderWidth, borderHeight)]); this.devicePixelContentBoxSize = Object.freeze([new ResizeObserverSize(resizeObserverSizeToken, Math.round(contentWidth * pixelRatio), Math.round(contentHeight * pixelRatio))]); Object.defineProperty(this, Symbol.toStringTag, { value: "ResizeObserverEntry" }); Object.freeze(this); } }',
+  '  class ResizeObserver { constructor(callback) { if (typeof callback !== "function") throw new TypeError("ResizeObserver callback must be a function"); if (resizeObservers.size >= 64) throw new RangeError("Android pages are limited to 64 ResizeObservers"); this._callback = callback; this._targets = new Map(); this._records = []; resizeObservers.add(this); }',
+  '    observe(target, options = {}) { if (!target || !Number.isSafeInteger(target.__auroraNodeId) || Number(target.nodeType) !== 1) throw new TypeError("ResizeObserver.observe expects an Element"); const box = String(options?.box ?? "content-box"); if (!["content-box", "border-box", "device-pixel-content-box"].includes(box)) throw new TypeError("Invalid ResizeObserver box option"); const prior = this._targets.get(target); if (!prior) { if (resizeObserverTargetCount >= 256) throw new RangeError("Android pages are limited to 256 observed ResizeObserver targets"); this._targets.set(target, { box, width: NaN, height: NaN }); resizeObserverTargetCount++; rpc({ op: "resize.observe" }); } else { prior.box = box; prior.width = NaN; prior.height = NaN; rpc({ op: "resize.request" }); } resizeObservers.add(this); }',
+  '    unobserve(target) { if (!this._targets.delete(target)) return; resizeObserverTargetCount = Math.max(0, resizeObserverTargetCount - 1); rpc({ op: "resize.unobserve" }); if (!this._targets.size) resizeObservers.delete(this); }',
+  '    disconnect() { for (const target of [...this._targets.keys()]) this.unobserve(target); this._records.length = 0; }',
+  '    takeRecords() { const records = this._records; this._records = []; return records; } }',
+  '  Object.defineProperty(ResizeObserver.prototype, Symbol.toStringTag, { value: "ResizeObserver" }); Object.defineProperty(ResizeObserverEntry.prototype, Symbol.toStringTag, { value: "ResizeObserverEntry" }); Object.defineProperty(ResizeObserverSize.prototype, Symbol.toStringTag, { value: "ResizeObserverSize" }); Object.assign(globalThis, { ResizeObserver, ResizeObserverEntry, ResizeObserverSize });',
+  '  globalThis.__auroraDeliverResizeObservers = () => { for (const observer of [...resizeObservers]) { const entries = []; for (const [target, record] of observer._targets) { let borderWidth = Number(target.offsetWidth) || 0, borderHeight = Number(target.offsetHeight) || 0, clientWidth = Number(target.clientWidth) || 0, clientHeight = Number(target.clientHeight) || 0; const computed = getComputedStyle(target), paddingX = (parseFloat(computed.paddingLeft) || 0) + (parseFloat(computed.paddingRight) || 0), paddingY = (parseFloat(computed.paddingTop) || 0) + (parseFloat(computed.paddingBottom) || 0), contentWidth = Math.max(0, clientWidth - paddingX), contentHeight = Math.max(0, clientHeight - paddingY), pixelRatio = Math.max(1, Number(globalThis.devicePixelRatio) || 1); const width = record.box === "border-box" ? borderWidth : record.box === "device-pixel-content-box" ? Math.round(contentWidth * pixelRatio) : contentWidth, height = record.box === "border-box" ? borderHeight : record.box === "device-pixel-content-box" ? Math.round(contentHeight * pixelRatio) : contentHeight; if (width !== record.width || height !== record.height) { record.width = width; record.height = height; entries.push(new ResizeObserverEntry(resizeObserverEntryToken, target, contentWidth, contentHeight, borderWidth, borderHeight, pixelRatio)); } } if (entries.length) { try { observer._callback(entries, observer); } catch (error) { try { console.error(error); } catch {} } } } };',
   '  globalThis.__auroraDeliverMutation = payload => {',
   '    const observer = mutationObservers.get(payload.id); if (!observer) return;',
   '    const records = payload.records.map(record => { const result = Object.assign(Object.create(MutationRecord.prototype), record); for (const key of ["target", "previousSibling", "nextSibling"]) result[key] = decode(record[key]); for (const key of ["addedNodes", "removedNodes"]) result[key] = decode(record[key] || []); return result; });',
@@ -1010,6 +1021,8 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
   private readonly canvasPixelTransfers = new Map<number, CanvasPixelTransfer>();
   private readonly imageLoadGenerations = new WeakMap<object, number>();
   private readonly origin: string;
+  private readonly unsubscribePainted?: () => void;
+  private resizeObserverTargetCount = 0;
   private nextImageDecodeId = 1;
 
   constructor(
@@ -1038,6 +1051,13 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
       browserHistory.index = browserHistory.entries.length - 1;
     }
     this.remember(this.engine.document);
+    if (typeof this.engine.on === 'function') {
+      this.unsubscribePainted = this.engine.on('painted', () => {
+        if (!this.disposed && this.resizeObserverTargetCount > 0) {
+          this.evaluateGuest('globalThis.__auroraDeliverResizeObservers()', '<ResizeObserver>');
+        }
+      });
+    }
     this.evaluateGuest([BOOTSTRAP, NODE_TRAVERSAL_API_SOURCE, DOM_MATRIX_API_SOURCE, SELECTION_API_SOURCE].join('\n;\n'), '<aurora-android-bootstrap>');
   }
 
@@ -1094,6 +1114,8 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.resizeObserverTargetCount = 0;
+    this.unsubscribePainted?.();
     for (const [id, listener] of this.eventListeners) listener.target.removeEventListener(listener.listener.type, listener.handler, listener.listener.capture);
     for (const [id, listener] of this.windowListeners) this.windowListeners.delete(id);
     this.mediaQueries.clear();
@@ -1464,6 +1486,9 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
       case 'mutation.observe': return this.observe(request);
       case 'mutation.disconnect': return this.disconnectObserver(request.id);
       case 'mutation.take': return this.takeObserverRecords(request.id);
+      case 'resize.observe': this.resizeObserverTargetCount++; this.engine.requestPaint(); return true;
+      case 'resize.unobserve': this.resizeObserverTargetCount = Math.max(0, this.resizeObserverTargetCount - 1); return true;
+      case 'resize.request': this.engine.requestPaint(); return true;
       case 'storage.length': return this.storage(request.kind).size;
       case 'storage.key': return [...this.storage(request.kind).keys()][Math.max(0, Number(request.index) || 0)] ?? null;
       case 'storage.get': return this.storage(request.kind).get(boundedString(request.key, 8192)) ?? null;

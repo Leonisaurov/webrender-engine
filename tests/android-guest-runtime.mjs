@@ -56,6 +56,14 @@ const scheduler = {
 
 const engine = {
   document,
+  listeners: new Map(),
+  on(event, callback) {
+    if (!this.listeners.has(event)) this.listeners.set(event, new Set());
+    this.listeners.get(event).add(callback);
+    return () => this.listeners.get(event)?.delete(callback);
+  },
+  emit(event, value) { for (const callback of this.listeners.get(event) ?? []) callback(value); },
+  requestPaint() { this.invalidate('paint'); },
   currentUrl: 'https://aurora.test/page',
   styleSheets: [{
     url: 'https://aurora.test/styles.css', layerOrder: [], rules: [
@@ -1012,7 +1020,7 @@ runtime.evalScript(`card.classList.replace('active', 'ready'); card.classList.va
 assert.equal(card.classList.contains('ready'), true);
 assert.equal(card.classList.contains('selected'), true);
 assert.equal(card.style.getPropertyPriority('--aurora-test'), 'important');
-assert.equal(vm.runInContext(`['document', 'Node', 'NodeList', 'HTMLCollection', 'CSS', 'URL', 'URLSearchParams', 'TextEncoder', 'TextDecoder', 'TextEncoderStream', 'TextDecoderStream', 'FormData', 'Headers', 'Request', 'Response', 'Blob', 'File', 'FileReader', 'ReadableStream', 'ReadableStreamDefaultReader', 'ReadableStreamDefaultController', 'DOMParser', 'fetch', 'XMLHttpRequest', 'AbortSignal', 'AbortController', 'EventTarget', 'Event', 'ProgressEvent', 'UIEvent', 'MouseEvent', 'PointerEvent', 'KeyboardEvent', 'WheelEvent', 'CustomEvent', 'InputEvent', 'FocusEvent', 'SubmitEvent', 'FormDataEvent', 'ResizeEvent', 'MediaQueryListEvent', 'IdleDeadline', 'requestIdleCallback', 'cancelIdleCallback', 'MutationObserver', 'DOMMatrix', 'DOMPoint', 'Range', 'Selection', 'NodeFilter', 'NodeIterator', 'TreeWalker', 'CanvasRenderingContext2D', 'OffscreenCanvasRenderingContext2D', 'CanvasGradient', 'CanvasPattern', 'OffscreenCanvas', 'ImageBitmap', 'createImageBitmap', 'history', 'localStorage', 'sessionStorage', 'matchMedia', 'requestAnimationFrame'].every(name => typeof globalThis[name] !== 'undefined')`, context), true,
+assert.equal(vm.runInContext(`['document', 'Node', 'NodeList', 'HTMLCollection', 'CSS', 'URL', 'URLSearchParams', 'TextEncoder', 'TextDecoder', 'TextEncoderStream', 'TextDecoderStream', 'FormData', 'Headers', 'Request', 'Response', 'Blob', 'File', 'FileReader', 'ReadableStream', 'ReadableStreamDefaultReader', 'ReadableStreamDefaultController', 'DOMParser', 'fetch', 'XMLHttpRequest', 'AbortSignal', 'AbortController', 'EventTarget', 'Event', 'ProgressEvent', 'UIEvent', 'MouseEvent', 'PointerEvent', 'KeyboardEvent', 'WheelEvent', 'CustomEvent', 'InputEvent', 'FocusEvent', 'SubmitEvent', 'FormDataEvent', 'ResizeEvent', 'MediaQueryListEvent', 'IdleDeadline', 'requestIdleCallback', 'cancelIdleCallback', 'MutationObserver', 'ResizeObserver', 'ResizeObserverEntry', 'ResizeObserverSize', 'DOMMatrix', 'DOMPoint', 'Range', 'Selection', 'NodeFilter', 'NodeIterator', 'TreeWalker', 'CanvasRenderingContext2D', 'OffscreenCanvasRenderingContext2D', 'CanvasGradient', 'CanvasPattern', 'OffscreenCanvas', 'ImageBitmap', 'createImageBitmap', 'history', 'localStorage', 'sessionStorage', 'matchMedia', 'requestAnimationFrame'].every(name => typeof globalThis[name] !== 'undefined')`, context), true,
   'the Aurora page runtime exposes the complete current core global API set');
 runtime.evalScript(`localStorage.setItem('theme', 'aurora'); sessionStorage.setItem('temp', 'yes');`);
 assert.equal(vm.runInContext("localStorage.getItem('theme')", context), 'aurora');
@@ -1947,6 +1955,41 @@ runtime.evalScript(`
 await new Promise(resolve => setImmediate(resolve));
 assert.ok(vm.runInContext('mutationCount', context) > 0, 'Aurora mutation records are delivered to page observers');
 assert.equal(vm.runInContext('lastMutationTarget', context), 'BODY');
+
+const resizeTargetNative = engine.document.createElement('div');
+resizeTargetNative.id = 'resize-target';
+engine.document.body.appendChild(resizeTargetNative);
+resizeTargetNative._primaryBox = { display: 'block', x: 12, y: 18, width: 20, height: 10,
+  paddingBoxW: 18, paddingBoxH: 8, scroll: null, children: [], fragments: [] };
+runtime.evalScript(`
+  const resizeTarget = document.getElementById('resize-target');
+  globalThis.resizeObserverCalls = 0;
+  globalThis.resizeObserverResult = '';
+  globalThis.resizeObserver = new ResizeObserver((entries, observer) => {
+    resizeObserverCalls++;
+    const entry = entries[0];
+    resizeObserverResult = [entries.length, observer === resizeObserver, entry instanceof ResizeObserverEntry,
+      entry.target === resizeTarget, Object.prototype.toString.call(entry), entry.contentRect.width,
+      entry.contentBoxSize[0].inlineSize, entry.borderBoxSize[0].inlineSize,
+      entry.devicePixelContentBoxSize[0].inlineSize].join('|');
+  });
+  resizeObserver.observe(resizeTarget, { box: 'border-box' });
+`);
+engine.emit('painted', { time: 101 });
+assert.equal(vm.runInContext('resizeObserverResult', context), '1|true|true|true|[object ResizeObserverEntry]|18|18|20|18',
+  'ResizeObserver reports initial Aurora box sizes after paint with branded entries');
+resizeTargetNative._primaryBox.width = 22;
+resizeTargetNative._primaryBox.height = 12;
+resizeTargetNative._primaryBox.paddingBoxW = 20;
+resizeTargetNative._primaryBox.paddingBoxH = 10;
+engine.emit('painted', { time: 102 });
+assert.equal(vm.runInContext('resizeObserverCalls + "|" + resizeObserverResult', context),
+  '2|1|true|true|true|[object ResizeObserverEntry]|20|20|22|20',
+  'ResizeObserver reports subsequent size changes when Aurora paints');
+runtime.evalScript('resizeObserver.disconnect();');
+engine.emit('painted', { time: 103 });
+assert.equal(vm.runInContext('resizeObserverCalls', context), 2,
+  'ResizeObserver.disconnect removes page callbacks from Aurora paint notifications');
 
 runtime.evalScript(`
   globalThis.eventResult = 'not-fired';
