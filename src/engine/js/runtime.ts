@@ -62,6 +62,9 @@ export class ScriptRuntime {
   private graphics = new CanvasRegistry();
   private gpuBridge:ReturnType<typeof installWebGPU>=null;
   resetGraphics() { this.graphics.clear(); }
+  // Navigation replaces the Document object; newly created graphics must bind
+  // to its active owner. This refresh does not reset the rest of the JS realm.
+  bindCurrentDocument() { if (this.ctx) this.setPropD(this.ctx.global, 'document', this.wrapNode(this.engine.document)); }
   get graphicsStats() { return this.graphics.stats; }
   get webgpuStats() { return this.graphics.gpu.stats; }
   private nodeWrappers = new Map<any, QuickJSHandle>();

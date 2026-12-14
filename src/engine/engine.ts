@@ -763,6 +763,7 @@ export class RenderEngine {
     this.document = parser.getDocument();
     console.log('[aurora] parse ok, scripts:', parser.scripts.length);
     this.document._engine = this;
+    this.scriptRuntime?.bindCurrentDocument();
     for (const e of parser.errors.slice(0, 10)) {
       this.log(`[parser] ${e}`, 'warn', 'engine');
     }
