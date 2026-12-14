@@ -86,6 +86,7 @@ struct AuroraRuntime {
     size_t guest_stack_limit_bytes;
     int64_t guest_time_budget_ms;
     int64_t last_full_heap_purge_ns;
+    int64_t last_malloc_trim_ns;
     AuroraGuestRuntime *guest;
     int guest_eval_active;
 };
@@ -130,7 +131,6 @@ static void purge_released_heap_pages(AuroraRuntime *state) {
         if (state->last_full_heap_purge_ns == 0 || now_ns - state->last_full_heap_purge_ns >= 5000000000LL) {
             (void)mallopt_function(M_PURGE_ALL, 0);
             state->last_full_heap_purge_ns = now_ns;
-            return;
         }
     }
 #endif
@@ -138,6 +138,19 @@ static void purge_released_heap_pages(AuroraRuntime *state) {
     (void)mallopt_function(M_PURGE, 0);
 #else
     (void)mallopt_function(-101, 0);
+#endif
+#if defined(__ANDROID__)
+    /* Bionic keeps freed allocator pages resident unless the process trims them. */
+    if (api_level >= 28) {
+        typedef int (*AuroraMallocTrim)(size_t);
+        AuroraMallocTrim trim_function = (AuroraMallocTrim)dlsym(RTLD_DEFAULT, "malloc_trim");
+        const int64_t now_ns = monotonic_now_ns();
+        if (trim_function != NULL && (state->last_malloc_trim_ns == 0 ||
+                now_ns - state->last_malloc_trim_ns >= 2000000000LL)) {
+            (void)trim_function(0);
+            state->last_malloc_trim_ns = now_ns;
+        }
+    }
 #endif
 }
 
