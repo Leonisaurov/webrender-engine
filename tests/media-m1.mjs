@@ -4,9 +4,10 @@ import {mkdir,writeFile} from 'node:fs/promises';
 const base=process.env.BASE_URL||'http://127.0.0.1:3000', path='/target/media-test/index.html', out=process.env.MEDIA_OUT||'tests/media-results';
 await mkdir(out,{recursive:true});
 const browser=await pw.chromium.launch({args:['--autoplay-policy=no-user-gesture-required','--no-proxy-server']});
-const results=[];
+const results=[]; let page; const messages=[];
 try {
- const page=await browser.newPage({viewport:{width:1100,height:850}});
+ page=await browser.newPage({viewport:{width:1100,height:850}});
+ page.on('console',e=>messages.push(e)); page.on('pageerror',e=>messages.push(e));
  await page.goto(base+'/?doc='+encodeURIComponent(path)+'&vw=600&vh=480');
  await page.waitForFunction(()=>window.__ENGINE__?.ready && window.__ENGINE__.document.getElementById('v')?._mediaSession?.media.readyState>=2 && window.__ENGINE__.document.getElementById('a')?._mediaSession?.media.readyState>=2,null,{timeout:15000});
  const guest=code=>page.evaluate(c=>window.__ENGINE__.scriptRuntime.evalScript(c),code);
@@ -29,4 +30,4 @@ try {
  if(mp4.skipped) results.push({name:'MP4 decode',pass:null,detail:mp4});else check('MP4 decode',mp4.ready>=2&&mp4.width===160,mp4);
  const old=await page.evaluate(async()=>{const e=window.__ENGINE__, old=e.document.getElementById('v')._mediaSession.media;await e.loadDocument('<p>next</p>',location.origin+'/next');return {sessions:e.media.size,src:old.getAttribute('src'),paused:old.paused};});check('navigation disposal',old.sessions===0&&old.src===null&&old.paused,old);
  console.log(JSON.stringify(results,null,2));
-} catch(e){console.error(e);throw e;} finally {await writeFile(out+'/report.json',JSON.stringify(results,null,2));await browser.close().catch(e=>console.warn(e.message));}
+} catch(e){console.error(e); if(page){const diagnostic=await page.evaluate(()=>{const e=window.__ENGINE__;return {url:location.href,title:document.title,body:document.body?.innerText?.slice(0,300),ready:e?.ready,status:e?.status,base:e?.baseUrl,logs:e?.consoleEntries?.slice(-20),sessions:e?.media?.size,nodes:['v','a'].map(id=>{const n=e?.document?.getElementById(id),s=n?._mediaSession,m=s?.media;return {id,exists:!!n,connected:n?.isConnected,owner:n?.ownerDocument===e?.document,src:s?.currentSrc,failed:s?.failed,children:n?.children.map(x=>x.tagName),ready:m?.readyState,network:m?.networkState,error:m?.error?.message,nativeSrc:m?.src}})}}).catch(x=>String(x));console.error(JSON.stringify({diagnostic,messages:messages.slice(-80)},null,2));await writeFile(out+'/diagnostic.json',JSON.stringify({diagnostic,messages:messages.slice(-80)},null,2));}throw e;} finally {await writeFile(out+'/report.json',JSON.stringify(results,null,2));await browser.close().catch(e=>console.warn(e.message));}
