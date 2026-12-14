@@ -258,6 +258,40 @@ assert.equal(vm.runInContext('cssomResult', context),
   'true|1|true||[object StyleSheetList]|true|https://aurora.test/styles.css|true|true|2|true|true|.card|2|color|teal|important|true|true|fade|true|0%|0|.card { color: teal !important; font-size: 18px; }',
   'document.styleSheets exposes live CSSStyleSheet/CSSRuleList wrappers, nested keyframes, CSSRule identity and declarations');
 runtime.evalScript(`
+  {
+    const sheet = document.styleSheets.item(0);
+    const originalKeyframes = sheet.cssRules.item(1);
+    const insertedIndex = sheet.insertRule('.injected { color: purple; }', 1);
+    const insertedRule = sheet.cssRules.item(insertedIndex);
+    const lengthAfterInsert = sheet.cssRules.length;
+    let importError = '';
+    let rangeError = '';
+    let syntaxError = '';
+    try { sheet.insertRule('@import url(\"https://aurora.test/extra.css\")', 0); } catch (error) { importError = error.name; }
+    try { sheet.deleteRule(99); } catch (error) { rangeError = error.name; }
+    try { sheet.insertRule('.first { color: red; } .second { color: blue; }', 0); } catch (error) { syntaxError = error.name; }
+    sheet.deleteRule(insertedIndex);
+    const keyframesIndex = sheet.insertRule('@keyframes pulse { from { opacity: 0; } to { opacity: 1; } }', 0);
+    const insertedKeyframes = sheet.cssRules.item(keyframesIndex);
+    const insertedKeyframesResult = [insertedKeyframes instanceof CSSKeyframesRule, insertedKeyframes.name,
+      insertedKeyframes.cssRules.length, insertedKeyframes.parentStyleSheet === sheet].join(':');
+    sheet.deleteRule(keyframesIndex);
+    globalThis.cssomMutationResult = [insertedIndex, insertedRule instanceof CSSStyleRule,
+      insertedRule.selectorText, insertedRule.style.getPropertyValue('color'), lengthAfterInsert,
+      sheet.cssRules.length, sheet.cssRules.item(1) === originalKeyframes, importError, rangeError,
+      syntaxError, insertedKeyframesResult, sheet.cssRules.length].join('|');
+  }
+`);
+assert.ok('cssomMutationResult' in context,
+  `CSSStyleSheet mutation script failed: ${JSON.stringify(runtimeErrors)}`);
+assert.equal(vm.runInContext('cssomMutationResult', context),
+  '1|true|.injected|purple|3|2|true|NotSupportedError|IndexSizeError|SyntaxError|true:pulse:2:true|2',
+  'CSSStyleSheet.insertRule/deleteRule update Aurora rules, invalidate styles, and validate unsupported imports and indexes');
+assert.equal(engine.lastInvalidation, 'style',
+  'CSSStyleSheet rule edits invalidate Aurora style and layout state');
+assert.equal(vm.runInContext('document.styleSheets.item(0).cssRules.item(1).name', context), 'fade',
+  'deleting an inserted CSS rule restores the following live CSSRuleList entry');
+runtime.evalScript(`
   const orderParent = document.createElement('div');
   const beforeNode = document.createElement('span');
   beforeNode.id = 'node-before';

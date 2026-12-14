@@ -248,12 +248,14 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     + "document.fonts.add(face);document.fonts.add(localFace);"
                     + "Promise.all([document.fonts.load(\"20px 'Aurora Guest Font'\"),document.fonts.load(\"20px 'Aurora Local Alias'\")]).then(([guest,aliases])=>{"
                     + "const loaded=guest[0],local=aliases[0];"
+                    + "const sheet=document.styleSheets.item(0);const cssomIndex=sheet.insertRule('#guest-font-status { color: purple; }',0);"
+                    + "const cssomOk=sheet.cssRules.item(cssomIndex).selectorText==='#guest-font-status';sheet.deleteRule(cssomIndex);"
                     + "document.getElementById('guest-font-status').textContent=loaded.status==='loaded'"
                     + "&&local.status==='loaded'&&document.fonts.has(loaded)&&document.fonts.has(local)"
                     + "&&document.fonts.check(\"20px 'Aurora Guest Font'\")"
                     + "&&document.fonts.status==='loaded'&&readySettled"
                     + "&&fontEvents.join('|')==='loading:true:0|loadingdone:true:2'"
-                    + "?'AURORA_GUEST_FONT_OK|AURORA_LOCAL_FONT_OK|AURORA_FONT_EVENTS_OK':'GUEST_FONT_API_FAIL:'+fontEvents.join('|')}).catch(error=>{"
+                    + "&&cssomOk?'AURORA_GUEST_FONT_OK|AURORA_LOCAL_FONT_OK|AURORA_FONT_EVENTS_OK|AURORA_CSSOM_MUTATION_OK':'GUEST_FONT_API_FAIL:events='+fontEvents.join('|')+':ready='+readySettled+':status='+document.fonts.status}).catch(error=>{"
                     + "document.getElementById('guest-font-status').textContent='GUEST_FONT_ERROR:'+error.message})"
                     + "</script></body></html>";
             String fontPage = runtime.evaluateAwaitingPromise("AuroraAndroid.load(" + JSONObject.quote(fontHtml)
@@ -270,10 +272,15 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     || !fontPage.contains("AURORA_CSS_FONT_OK")) {
                 throw new AssertionError("Android CSS, guest FontFace or local() did not register the Typeface");
             }
-            if (!driveScheduledCallbacksUntilText(runtime, scheduledFrames, scheduledTimers, "AURORA_FONT_EVENTS_OK")) {
-                throw new AssertionError("FontFaceSet events or ready settlement failed in Android QuickJS");
+            if (!lastScheduledPageText.contains("AURORA_FONT_EVENTS_OK")) {
+                throw new AssertionError("FontFaceSet events or ready settlement failed in Android QuickJS: "
+                        + lastScheduledPageText);
             }
-            result.putString("webFont", "AURORA_CSS_FONT_OK, guest/local FontFace, and FontFaceSet events");
+            if (!lastScheduledPageText.contains("AURORA_CSSOM_MUTATION_OK")) {
+                throw new AssertionError("CSSStyleSheet.insertRule/deleteRule failed in Android QuickJS: "
+                        + lastScheduledPageText);
+            }
+            result.putString("webFont", "CSS/guest/local fonts, FontFaceSet events and CSSOM mutation");
             phase("web-font-complete");
 
             phase("page-fetch-start");
