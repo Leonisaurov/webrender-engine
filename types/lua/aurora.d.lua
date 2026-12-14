@@ -254,6 +254,9 @@ function Element:remove() end
 ---@return nil
 function Element:show() end
 
+---@return nil
+function Element:showModal() end
+
 ---@param returnValue? string
 ---@return nil
 function Element:close(returnValue) end

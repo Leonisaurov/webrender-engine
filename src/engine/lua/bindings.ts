@@ -581,6 +581,7 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
     ? target.toggleAttribute(String(args[0] ?? ''), !!args[1]) : target.toggleAttribute(String(args[0] ?? '')),
   'Element.remove': (target) => target.remove(),
   'Element.show': (target) => target.show(),
+  'Element.showModal': (target, _args, context) => context.engine.showModal(target),
   'Element.close': (target, args, context) => {
     if (target.tagName !== 'dialog' || !target.hasAttribute('open')) return;
     if (args[0] !== undefined) target._state.returnValue = String(args[0]);

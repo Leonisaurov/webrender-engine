@@ -112,7 +112,6 @@ function createFetchResponseByteLease(budget: FetchResponseByteBudget): FetchRes
 }
 
 let modulePromise: Promise<any> | null = null;
-let dialogModalSequence = 0;
 const MAX_FETCH_REQUEST_BYTES = 1 * 1024 * 1024;
 const MAX_JS_DOM_STRING_BYTES = 5 * 1024 * 1024;
 const MAX_JS_DOM_VARIADIC_ARGUMENTS = 4_096;
@@ -1742,12 +1741,7 @@ export class ScriptRuntime {
         return ctx.undefined;
       });
       method('showModal', () => {
-        if (node.tagName === 'dialog' && !node.hasAttribute('open')) {
-          node.setAttribute('open', '');
-          node._state.modal = true;
-          node._state.modalOrder = ++dialogModalSequence;
-          this.engine.invalidate('style');
-        }
+        this.engine.showModal(node);
         return ctx.undefined;
       });
       method('close', (...args) => {

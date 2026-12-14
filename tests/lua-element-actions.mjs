@@ -16,6 +16,8 @@ try {
       <input id="required-field" required>
       <input id="choice" type="checkbox">
       <dialog id="lua-dialog"></dialog>
+      <dialog id="lua-modal-first"></dialog>
+      <dialog id="lua-modal-second"></dialog>
       <div id="scrollport" style="width:100px;height:80px;overflow:auto"><div style="width:400px;height:300px"><i id="scroll-target" style="display:block;margin-top:260px;width:20px;height:20px"></i></div></div>
       <div id="clipport" style="width:100px;height:80px;overflow:clip"><div style="width:400px;height:300px"></div></div>
       <section id="offset-host" style="position:relative"><div id="offset-child" style="width:20px;height:20px"></div></section>
@@ -57,6 +59,15 @@ try {
         dialog:show()
         assert(dialog.open and dialog:hasAttribute("open") and not dialog:matches(":modal"),
           "Element.show leaves an already-open dialog non-modal")
+        dialog:showModal()
+        assert(not dialog:matches(":modal"), "showModal does not upgrade an already-open dialog")
+        local modalFirst = document:getElementById("lua-modal-first")
+        local modalSecond = document:getElementById("lua-modal-second")
+        modalFirst:showModal()
+        modalSecond:showModal()
+        modalFirst:showModal()
+        assert(modalFirst.open and modalFirst:matches(":modal") and
+          modalSecond.open and modalSecond:matches(":modal"), "showModal opens dialogs as modal")
         document:getElementById("choice"):addEventListener("click", function()
           result:setAttribute("data-click-event", "yes")
         end)
@@ -129,6 +140,12 @@ try {
       scriptRuntime: engine.scriptRuntime,
       dialogReturnValue: engine.document.getElementById('lua-dialog')?._state.returnValue,
       dialogCloseEvents: result?.getAttribute('data-dialog-close-events'),
+      dialogModalStates: ['lua-modal-first', 'lua-modal-second'].every((id) => {
+        const dialog = engine.document.getElementById(id);
+        return dialog?.hasAttribute('open') && dialog?._state.modal === true;
+      }),
+      dialogModalOrderIncreasing: engine.document.getElementById('lua-modal-second')?._state.modalOrder >
+        engine.document.getElementById('lua-modal-first')?._state.modalOrder,
       luaRuntime: engine.luaRuntime !== null,
       errors: engine.consoleEntries.filter((entry) => entry.level === 'error')
         .map((entry) => entry.parts.map(String).join(' ')),
@@ -142,6 +159,8 @@ try {
   assert.equal(result.checked, true, JSON.stringify(result));
   assert.equal(result.dialogReturnValue, 'accepted', JSON.stringify(result));
   assert.equal(result.dialogCloseEvents, '1', JSON.stringify(result));
+  assert.equal(result.dialogModalStates, true, JSON.stringify(result));
+  assert.equal(result.dialogModalOrderIncreasing, true, JSON.stringify(result));
   assert.equal(result.scriptRuntime, null, 'the test runs without QuickJS');
   assert.equal(result.luaRuntime, true);
   assert.deepEqual(result.errors, []);

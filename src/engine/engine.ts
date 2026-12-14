@@ -674,6 +674,7 @@ export class RenderEngine {
   status = '';
   private styleVersion = 0;
   private backdropRevision = 0;
+  private dialogModalSequence = 0;
   private fullCascade = true; // invalidate('style') fuerza recascada completa
   private activeFontFaceSignature: string | null = null;
   private activeCounterStyles = new Map<string, CounterStyleDefinition>();
@@ -2431,6 +2432,14 @@ export class RenderEngine {
     this.dirtyPaint = true;
     this.backdropRevision++;
     this.ensureLoop();
+  }
+
+  showModal(dialog: Element): void {
+    if (dialog.tagName !== 'dialog' || dialog.hasAttribute('open')) return;
+    dialog.setAttribute('open', '');
+    dialog._state.modal = true;
+    dialog._state.modalOrder = ++this.dialogModalSequence;
+    this.invalidate('style');
   }
 
   /** Guarda los valores anteriores a que una mutación local borre los estilos

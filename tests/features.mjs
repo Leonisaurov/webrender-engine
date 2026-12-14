@@ -5129,7 +5129,20 @@ const check = (name, ok, info = '') => {
     dialogEvents.length = 0;
     probeDialog.showModal();
     __dialogProbe.modal = [probeDialog.open, probeDialog.matches(':modal'), getComputedStyle(probeDialog).display];
+    var modalOrderProbe = document.createElement('dialog');
+    modalOrderProbe.id = 'css-backdrop-order-probe';
+    document.body.appendChild(modalOrderProbe);
+    modalOrderProbe.showModal();
     `);
+  });
+
+  const modalOrderIncreasing = await page.evaluate(() => {
+    const engine = window.__ENGINE__;
+    const first = engine.document.getElementById('css-backdrop-probe');
+    const second = engine.document.getElementById('css-backdrop-order-probe');
+    const increasing = second?._state.modalOrder > first?._state.modalOrder;
+    engine.scriptRuntime.evalScript('modalOrderProbe.close(); modalOrderProbe.remove()');
+    return increasing;
   });
 
   const backdrop = await page.evaluate(() => {
@@ -5177,6 +5190,7 @@ const check = (name, ok, info = '') => {
   )));
   check('dialog show() abre sin activar :modal y showModal() sí lo activa',
     JSON.stringify(showModes) === JSON.stringify([true, false, 'block', true, true, 'block']), JSON.stringify(showModes));
+  check('showModal ordena los diálogos modales por secuencia de apertura', modalOrderIncreasing);
   check('::backdrop aplica reglas de autor y pinta el viewport detrás del diálogo',
     backdrop.modal && backdrop.hasRule && backdrop.style === 'rgb(0, 128, 0)' &&
       JSON.stringify(backdrop.pixel) === '[0,128,0,255]' && JSON.stringify(backdrop.dialogPixel) === '[255,0,0,255]' &&
