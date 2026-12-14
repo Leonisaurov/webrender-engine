@@ -184,6 +184,7 @@ interface TextPaintInfo {
 
 export class PaintEngine {
   private ctx: CanvasRenderingContext2D;
+  private damageScratch: HTMLCanvasElement | null = null;
   private imageResolver: (url: string) => HTMLImageElement | null;
   private paintingTopLayerDialog = false;
   private selectionRange: { start: number; end: number } | null = null;
@@ -394,7 +395,20 @@ export class PaintEngine {
     this.stats.partial = !!damage?.length;
     this.stats.damagePixels = (damage?.length ? damage.reduce((sum,r)=>sum+r.w*r.h,0) : opts.viewportWidth*opts.viewportHeight)*opts.dpr*opts.dpr;
     if (!damage?.length) return this.paintFrame(root,opts);
-    const ctx=this.ctx;ctx.save();try{ctx.setTransform(opts.dpr,0,0,opts.dpr,0,0);ctx.beginPath();for(const r of damage)ctx.rect(r.x,r.y,r.w,r.h);ctx.clip();this.paintFrame(root,opts);}finally{ctx.restore();}
+    // Rasterize selected display items without a tile clip: Skia can change
+    // edge coverage when a clip intersects a rounded or transformed primitive.
+    // Copy only the damaged device pixels, preserving the existing framebuffer.
+    const output=this.ctx,w=output.canvas.width,h=output.canvas.height,start=performance.now();
+    if(w*h>8_388_608){this.stats.partial=false;this.stats.damagePixels=w*h;return this.paintFrame(root,{...opts,damageRects:undefined});}
+    const scratch=this.damageScratch??=(document.createElement('canvas'));
+    if(scratch.width!==w||scratch.height!==h){scratch.width=w;scratch.height=h;}
+    const raster=scratch.getContext('2d',output.getContextAttributes?.());
+    if(!raster){this.stats.partial=false;this.stats.damagePixels=w*h;return this.paintFrame(root,{...opts,damageRects:undefined});}
+    this.ctx=raster;
+    try{this.paintFrame(root,opts);}finally{this.ctx=output;}
+    output.save();try{output.setTransform(1,0,0,1,0,0);output.globalAlpha=1;output.globalCompositeOperation='source-over';output.filter='none';output.shadowColor='transparent';output.imageSmoothingEnabled=false;
+      for(const r of damage){const x=Math.round(r.x*opts.dpr),y=Math.round(r.y*opts.dpr),rw=Math.round(r.w*opts.dpr),rh=Math.round(r.h*opts.dpr);output.clearRect(x,y,rw,rh);output.drawImage(scratch,x,y,rw,rh,x,y,rw,rh);}
+    }finally{output.restore();}this.stats.timeMs=performance.now()-start;
   }
   private paintFrame(root: Box, opts: PaintOptions) {
     const start = performance.now();

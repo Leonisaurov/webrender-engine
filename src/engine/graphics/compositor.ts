@@ -12,8 +12,8 @@ function copy(l:Layer):Layer{return{...l,transform:[...l.transform] as unknown a
 export class RetainedCompositor{
  private prior:Layer[]=[];private dimensions='';private invalid=true;private background='';
  stats={tiles:0,dirtyPixels:0,layersDrawn:0,full:true,timeMs:0};
- private ctx:CanvasRenderingContext2D;private tile:number;
- constructor(ctx:CanvasRenderingContext2D,tile=64){this.ctx=ctx;this.tile=tile;}
+ private ctx:CanvasRenderingContext2D;private tile:number;private scratch?:HTMLCanvasElement;private allocate:()=>HTMLCanvasElement;
+ constructor(ctx:CanvasRenderingContext2D,tile=64,allocate=()=>document.createElement('canvas')){this.ctx=ctx;this.tile=tile;this.allocate=allocate;}
  invalidate(){this.invalid=true;}
  compose(layers:readonly Layer[],background='#ffffff'){
   const started=performance.now();const ctx=this.ctx,w=ctx.canvas.width,h=ctx.canvas.height,grid=new TileDamage(w,h,this.tile),key=w+'x'+h;
@@ -22,10 +22,16 @@ export class RetainedCompositor{
   const oldOrder=this.prior.filter(l=>current.has(l.id)).map(l=>l.id),newOrder=layers.filter(l=>old.has(l.id)).map(l=>l.id);if(oldOrder.some((id,i)=>id!==newOrder[i]))full=true;
   if(full)grid.full();else{for(const l of this.prior){const n=current.get(l.id);if(!n||!same(l,n))grid.mark(layerBounds(l),2);}for(const l of layers){const p=old.get(l.id);if(!p||!same(p,l))grid.mark(layerBounds(l),2);}}
   if(grid.area>w*h*.65){grid.full();full=true;}
-  const rects=grid.rects();let draws=0;
-  // Keep the authoritative global display order, rebuilding each disjoint damaged region.
-  const bounds=layers.map(layerBounds);this.invalid=true;
-  for(const r of rects){ctx.save();try{ctx.setTransform(1,0,0,1,0,0);ctx.beginPath();ctx.rect(r.x,r.y,r.w,r.h);ctx.clip();ctx.globalAlpha=1;ctx.globalCompositeOperation='source-over';ctx.filter='none';ctx.shadowBlur=0;ctx.shadowColor='transparent';ctx.imageSmoothingEnabled=true;ctx.clearRect(r.x,r.y,r.w,r.h);ctx.fillStyle=background;ctx.fillRect(r.x,r.y,r.w,r.h);for(let i=0;i<layers.length;i++){const l=layers[i];if(!l.opacity||!l.width||!l.height||!intersects(bounds[i],r))continue;ctx.save();try{if(l.clip){ctx.beginPath();ctx.rect(l.clip.x,l.clip.y,l.clip.w,l.clip.h);ctx.clip();}ctx.transform(...l.transform);ctx.globalAlpha=l.opacity;ctx.drawImage(l.source,0,0,l.width,l.height);draws++;}finally{ctx.restore();}}}finally{ctx.restore();}}
+  // No tile clips on the actual raster primitives. Rotated/antialiased
+  // layers must be drawn exactly once in the global coordinate system.
+  if(!full&&grid.count&&w*h>8_388_608){grid.full();full=true;}
+  const rects=grid.rects();let draws=0;this.invalid=true;
+  if(rects.length){let target=ctx;if(!full){const scratch=this.scratch??=this.allocate();if(scratch.width!==w||scratch.height!==h){scratch.width=w;scratch.height=h;}target=scratch.getContext('2d',ctx.getContextAttributes?.())!;}
+    target.save();try{target.setTransform(1,0,0,1,0,0);target.globalAlpha=1;target.globalCompositeOperation='source-over';target.filter='none';target.shadowBlur=0;target.shadowColor='transparent';target.imageSmoothingEnabled=true;target.clearRect(0,0,w,h);target.fillStyle=background;target.fillRect(0,0,w,h);
+      for(let i=0;i<layers.length;i++){const l=layers[i];if(!l.opacity||!l.width||!l.height||!rects.some(r=>intersects(layerBounds(l),r)))continue;target.save();try{if(l.clip){target.beginPath();target.rect(l.clip.x,l.clip.y,l.clip.w,l.clip.h);target.clip();}target.transform(...l.transform);target.globalAlpha=l.opacity;target.drawImage(l.source,0,0,l.width,l.height);draws++;}finally{target.restore();}}
+    }finally{target.restore();}
+    if(!full){ctx.save();try{ctx.setTransform(1,0,0,1,0,0);ctx.globalAlpha=1;ctx.globalCompositeOperation='source-over';ctx.filter='none';ctx.shadowColor='transparent';ctx.imageSmoothingEnabled=false;for(const r of rects){ctx.clearRect(r.x,r.y,r.w,r.h);ctx.drawImage(this.scratch!,r.x,r.y,r.w,r.h,r.x,r.y,r.w,r.h);}}finally{ctx.restore();}}
+  }
   this.prior=layers.map(copy);this.dimensions=key;this.background=background;this.invalid=false;this.stats={tiles:grid.count,dirtyPixels:grid.area,layersDrawn:draws,full,timeMs:performance.now()-started};return this.stats;
  }
 }
