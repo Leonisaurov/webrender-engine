@@ -317,7 +317,7 @@ const clickAt = async (docX, docY) => {
       window.addEventListener('wheel', event => {
         globalThis.__wheelWindowEvents.push([
           event.deltaX, event.deltaY, event.deltaMode,
-          event.target === window, event.currentTarget === window, event.eventPhase,
+          event.target === target, event.currentTarget === window, event.eventPhase,
         ]);
       });
     `);

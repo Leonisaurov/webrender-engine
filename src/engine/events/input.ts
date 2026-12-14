@@ -189,7 +189,7 @@ export class InputController {
       });
       let notPrevented = target ? dispatchEvent(target, event) : !event.defaultPrevented;
       if (event.bubbles && !event.propagationStopped) {
-        const quickJsAllowed = scriptRuntime?.fireWindowEvent(event) ?? true;
+        const quickJsAllowed = scriptRuntime?.fireWindowEvent(event, false) ?? true;
         const luaAllowed = !event.immediateStopped
           ? luaRuntime?.dispatchWindowEvent(event) ?? true
           : true;

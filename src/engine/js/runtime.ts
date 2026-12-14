@@ -4056,8 +4056,8 @@ export class ScriptRuntime {
   }
 
   /** Dispara un evento a los listeners de window registrados por la página. */
-  fireWindowEvent(ev: any) {
-    return this.dispatchWindowEvent(ev);
+  fireWindowEvent(ev: any, targetWindow = true) {
+    return this.dispatchWindowEvent(ev, targetWindow);
   }
 
   /** Reevalúa las MediaQueryList registradas después de cambiar el viewport. */
@@ -4173,13 +4173,13 @@ export class ScriptRuntime {
     try { record.object.dispose(); } catch { /* the record is removed regardless */ }
   }
 
-  private dispatchWindowEvent(ev: any): boolean {
+  private dispatchWindowEvent(ev: any, targetWindow = true): boolean {
     const ctx = this.ctx;
     if (!ctx) return !ev.defaultPrevented;
     const list = this.windowListeners.get(ev.type);
     if (!list) return !ev.defaultPrevented;
     const evObj = this.engineEventToJs(ev, null);
-    this.setPropD(evObj, 'target', ctx.global.dup());
+    if (targetWindow) this.setPropD(evObj, 'target', ctx.global.dup());
     this.setPropD(evObj, 'currentTarget', ctx.global.dup());
     this.setPropD(evObj, 'eventPhase', ctx.newNumber(2));
     const thisArg = ctx.global.dup();
