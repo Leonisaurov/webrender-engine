@@ -117,6 +117,26 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     || guestException.contains("guest-private-marker")) {
                 throw new AssertionError("Guest exception result was not masked at the host boundary: " + guestException);
             }
+            String guestTypeException = runtime.evaluate(
+                    "(()=>{const outcome=__auroraNativeGuestEval("
+                            + JSONObject.quote("throw new TypeError('guest-private-type-marker')")
+                            + ",'guest-type-error.js');return outcome&&outcome.__auroraGuestError"
+                            + "||'missing-error'})()",
+                    "guest-type-error-host.js", 2_000);
+            if (!guestTypeException.contains("Android guest script threw an exception (TypeError)")
+                    || guestTypeException.contains("guest-private-type-marker")) {
+                throw new AssertionError("Guest error category was not safely reported: " + guestTypeException);
+            }
+            String spoofedGuestException = runtime.evaluate(
+                    "(()=>{const outcome=__auroraNativeGuestEval("
+                            + JSONObject.quote("throw {name:'TypeError',message:'guest-private-spoof'}")
+                            + ",'guest-spoof-error.js');return outcome&&outcome.__auroraGuestError"
+                            + "||'missing-error'})()",
+                    "guest-spoof-error-host.js", 2_000);
+            if (!spoofedGuestException.equals("Android guest script threw an exception")
+                    || spoofedGuestException.contains("guest-private-spoof")) {
+                throw new AssertionError("Non-Error guest values bypassed error masking: " + spoofedGuestException);
+            }
 
             phase("guest-exception-mask-complete");
             phase("guest-context-reset-start");
@@ -698,15 +718,21 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     + "document.getElementById('fetch-result').textContent=values.join('|')+(values[2]==='0:opaqueredirect:'?'|AURORA_MANUAL_REDIRECT_OK':'|MANUAL_REDIRECT_FAIL')})"
                     + ".catch(error=>{document.getElementById('fetch-result').textContent='FETCH_ERROR:'+error.message})"
                     + "</script></body></html>";
-            runtime.evaluateAwaitingPromise("AuroraAndroid.load(" + JSONObject.quote(fetchHtml)
+            String fetchPage = runtime.evaluateAwaitingPromise("AuroraAndroid.load(" + JSONObject.quote(fetchHtml)
                             + ",320,600,'http://127.0.0.1:4174/network.html')",
                     "load-page-fetch.js", 20_000);
-            if (!driveScheduledCallbacksUntilText(runtime, scheduledFrames, scheduledTimers,
-                    "AURORA_FORMDATA_OK")) {
-                throw new AssertionError("Page Fetch, multipart FormData, same-origin POST, manual redirect or binary request/response did not resolve through the isolated Android guest API; last page text: "
-                        + lastScheduledPageText);
+            boolean pageFetchPassed = driveScheduledCallbacksUntilText(runtime, scheduledFrames, scheduledTimers,
+                    "AURORA_FORMDATA_OK", fetchPage);
+            if (!pageFetchPassed) {
+                String failure = guestPageFailureDetails(runtime,
+                        "Page Fetch, multipart FormData, same-origin POST, manual redirect or binary request/response failed",
+                        "read-page-fetch", lastScheduledPageText);
+                deferredFailures.add(failure);
+                result.putString("pageFetch", "AURORA_PAGE_FETCH_FAIL " + failure);
+                phase("page-fetch-failed");
+            } else {
+                result.putString("pageFetch", "AURORA_PAGE_FETCH_OK, POST_OK:fetch-body, AURORA_BINARY_FETCH_OK, AURORA_BINARY_REQUEST_OK, AURORA_FORMDATA_OK, and AURORA_MANUAL_REDIRECT_OK");
             }
-            result.putString("pageFetch", "AURORA_PAGE_FETCH_OK, POST_OK:fetch-body, AURORA_BINARY_FETCH_OK, AURORA_BINARY_REQUEST_OK, AURORA_FORMDATA_OK, and AURORA_MANUAL_REDIRECT_OK");
 
             phase("page-xhr-start");
             String xhrHtml = "<!doctype html><html><body><p id=xhr-result>pending</p><script>"
@@ -714,14 +740,20 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     + "request.onload=()=>{document.getElementById('xhr-result').textContent=request.responseText.trim()};"
                     + "request.onerror=()=>{document.getElementById('xhr-result').textContent='XHR_ERROR'};request.send('xhr-body')"
                     + "</script></body></html>";
-            runtime.evaluateAwaitingPromise("AuroraAndroid.load(" + JSONObject.quote(xhrHtml)
+            String xhrPage = runtime.evaluateAwaitingPromise("AuroraAndroid.load(" + JSONObject.quote(xhrHtml)
                             + ",320,600,'http://127.0.0.1:4174/network.html')",
                     "load-page-xhr.js", 20_000);
-            if (!driveScheduledCallbacksUntilText(runtime, scheduledFrames, scheduledTimers,
-                    "POST_OK:xhr-body")) {
-                throw new AssertionError("XMLHttpRequest POST did not resolve through the isolated Android guest API");
+            boolean xhrPassed = driveScheduledCallbacksUntilText(runtime, scheduledFrames, scheduledTimers,
+                    "POST_OK:xhr-body", xhrPage);
+            if (!xhrPassed) {
+                String failure = guestPageFailureDetails(runtime, "XMLHttpRequest POST failed",
+                        "read-page-xhr", lastScheduledPageText);
+                deferredFailures.add(failure);
+                result.putString("pageXhr", "AURORA_XHR_FAIL " + failure);
+                phase("page-xhr-failed");
+            } else {
+                result.putString("pageXhr", "AURORA_XHR_OK");
             }
-            result.putString("pageXhr", "AURORA_XHR_OK");
 
             phase("page-xhr-arraybuffer-start");
             String xhrBinaryHtml = "<!doctype html><html><body><p id=xhr-result>pending</p><script>"
@@ -730,14 +762,21 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     + "request.onerror=()=>{document.getElementById('xhr-result').textContent='XHR_BINARY_ERROR'};"
                     + "request.send(new Uint8Array([9,0,255,65,195,169,9]).subarray(1,6))"
                     + "</script></body></html>";
-            runtime.evaluateAwaitingPromise("AuroraAndroid.load(" + JSONObject.quote(xhrBinaryHtml)
+            String xhrBinaryPage = runtime.evaluateAwaitingPromise("AuroraAndroid.load(" + JSONObject.quote(xhrBinaryHtml)
                             + ",320,600,'http://127.0.0.1:4174/network.html')",
                     "load-page-xhr-arraybuffer.js", 20_000);
-            if (!driveScheduledCallbacksUntilText(runtime, scheduledFrames, scheduledTimers,
-                    "AURORA_XHR_ARRAYBUFFER_OK")) {
-                throw new AssertionError("XMLHttpRequest arraybuffer responseType did not preserve binary bytes");
+            boolean xhrArrayBufferPassed = driveScheduledCallbacksUntilText(runtime, scheduledFrames,
+                    scheduledTimers, "AURORA_XHR_ARRAYBUFFER_OK", xhrBinaryPage);
+            if (!xhrArrayBufferPassed) {
+                String failure = guestPageFailureDetails(runtime,
+                        "XMLHttpRequest arraybuffer responseType failed", "read-page-xhr-arraybuffer",
+                        lastScheduledPageText);
+                deferredFailures.add(failure);
+                result.putString("pageXhrArrayBuffer", "AURORA_XHR_ARRAYBUFFER_FAIL " + failure);
+                phase("page-xhr-arraybuffer-failed");
+            } else {
+                result.putString("pageXhrArrayBuffer", "AURORA_XHR_ARRAYBUFFER_OK");
             }
-            result.putString("pageXhrArrayBuffer", "AURORA_XHR_ARRAYBUFFER_OK");
 
             phase("page-xhr-blob-start");
             String xhrBlobHtml = "<!doctype html><html><body><p id=xhr-result>pending</p><script>"
@@ -748,14 +787,20 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     + "request.onerror=()=>{document.getElementById('xhr-result').textContent='XHR_BLOB_ERROR'};"
                     + "request.send(new Uint8Array([9,0,255,65,195,169,9]).subarray(1,6))"
                     + "</script></body></html>";
-            runtime.evaluateAwaitingPromise("AuroraAndroid.load(" + JSONObject.quote(xhrBlobHtml)
+            String xhrBlobPage = runtime.evaluateAwaitingPromise("AuroraAndroid.load(" + JSONObject.quote(xhrBlobHtml)
                             + ",320,600,'http://127.0.0.1:4174/network.html')",
                     "load-page-xhr-blob.js", 20_000);
-            if (!driveScheduledCallbacksUntilText(runtime, scheduledFrames, scheduledTimers,
-                    "AURORA_XHR_BLOB_OK")) {
-                throw new AssertionError("XMLHttpRequest blob responseType did not preserve bytes, MIME type or responseText restrictions");
+            boolean xhrBlobPassed = driveScheduledCallbacksUntilText(runtime, scheduledFrames, scheduledTimers,
+                    "AURORA_XHR_BLOB_OK", xhrBlobPage);
+            if (!xhrBlobPassed) {
+                String failure = guestPageFailureDetails(runtime,
+                        "XMLHttpRequest blob responseType failed", "read-page-xhr-blob", lastScheduledPageText);
+                deferredFailures.add(failure);
+                result.putString("pageXhrBlob", "AURORA_XHR_BLOB_FAIL " + failure);
+                phase("page-xhr-blob-failed");
+            } else {
+                result.putString("pageXhrBlob", "AURORA_XHR_BLOB_OK");
             }
-            result.putString("pageXhrBlob", "AURORA_XHR_BLOB_OK");
 
             phase("page-xhr-formdata-start");
             String xhrFormDataHtml = "<!doctype html><html><body><p id=xhr-result>pending</p><script>"
@@ -766,15 +811,20 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     + "&&body.includes('xhr-multipart')&&body.includes('filename=\\\"pixel.bin\\\"')?'AURORA_XHR_FORMDATA_OK':'XHR_FORMDATA_FAIL'};"
                     + "request.onerror=()=>{document.getElementById('xhr-result').textContent='XHR_FORMDATA_ERROR'};request.send(fields)"
                     + "</script></body></html>";
-            runtime.evaluateAwaitingPromise("AuroraAndroid.load(" + JSONObject.quote(xhrFormDataHtml)
+            String xhrFormDataPage = runtime.evaluateAwaitingPromise("AuroraAndroid.load(" + JSONObject.quote(xhrFormDataHtml)
                             + ",320,600,'http://127.0.0.1:4174/network.html')",
                     "load-page-xhr-formdata.js", 20_000);
-            if (!driveScheduledCallbacksUntilText(runtime, scheduledFrames, scheduledTimers,
-                    "AURORA_XHR_FORMDATA_OK")) {
-                throw new AssertionError("XMLHttpRequest FormData did not reach the multipart fixture endpoint; last page text: "
-                        + lastScheduledPageText);
+            boolean xhrFormDataPassed = driveScheduledCallbacksUntilText(runtime, scheduledFrames,
+                    scheduledTimers, "AURORA_XHR_FORMDATA_OK", xhrFormDataPage);
+            if (!xhrFormDataPassed) {
+                String failure = guestPageFailureDetails(runtime,
+                        "XMLHttpRequest FormData failed", "read-page-xhr-formdata", lastScheduledPageText);
+                deferredFailures.add(failure);
+                result.putString("pageXhrFormData", "AURORA_XHR_FORMDATA_FAIL " + failure);
+                phase("page-xhr-formdata-failed");
+            } else {
+                result.putString("pageXhrFormData", "AURORA_XHR_FORMDATA_OK");
             }
-            result.putString("pageXhrFormData", "AURORA_XHR_FORMDATA_OK");
 
             phase("page-cors-start");
             String corsHtml = "<!doctype html><html><body><p id=cors-result>pending</p><script>"
@@ -785,13 +835,20 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     + ".then(denied=>{document.getElementById('cors-result').textContent=value.cors==='allowed'&&post[0]==='POST_OK:cors-body'&&post[1]==='fixture'&&post[2]===null&&denied?'AURORA_CORS_OK':'CORS_FAIL'})))"
                     + ".catch(error=>{document.getElementById('cors-result').textContent='CORS_ERROR:'+error.message})"
                     + "</script></body></html>";
-            runtime.evaluateAwaitingPromise("AuroraAndroid.load(" + JSONObject.quote(corsHtml)
+            String corsPage = runtime.evaluateAwaitingPromise("AuroraAndroid.load(" + JSONObject.quote(corsHtml)
                             + ",320,600,'http://127.0.0.1:4175/network.html')",
                     "load-page-cors.js", 20_000);
-            if (!driveScheduledCallbacksUntilText(runtime, scheduledFrames, scheduledTimers, "AURORA_CORS_OK")) {
-                throw new AssertionError("Cross-origin CORS allow and deny cases were not enforced");
+            boolean corsPassed = driveScheduledCallbacksUntilText(runtime, scheduledFrames, scheduledTimers,
+                    "AURORA_CORS_OK", corsPage);
+            if (!corsPassed) {
+                String failure = guestPageFailureDetails(runtime, "Cross-origin CORS allow/deny checks failed",
+                        "read-page-cors", lastScheduledPageText);
+                deferredFailures.add(failure);
+                result.putString("pageCors", "AURORA_CORS_FAIL " + failure);
+                phase("page-cors-failed");
+            } else {
+                result.putString("pageCors", "AURORA_CORS_OK");
             }
-            result.putString("pageCors", "AURORA_CORS_OK");
             phase("page-network-complete");
             runtime.evaluate("AuroraAndroid.close()", "close-network-page.js", 2_000);
 
@@ -873,11 +930,15 @@ public final class QuickJsInstrumentation extends Instrumentation {
                 SystemClock.sleep(35);
             }
             if (intermediateOpacity < 0.05f || !advancedAcrossFrames || finalOpacity < 0.95f) {
-                throw new AssertionError("Android Choreographer did not advance Aurora CSS animation: start-to-end="
-                        + intermediateOpacity + " -> " + previousOpacity + " -> " + finalOpacity);
+                String failure = "Android Choreographer did not advance Aurora CSS animation: start-to-end="
+                        + intermediateOpacity + " -> " + previousOpacity + " -> " + finalOpacity;
+                deferredFailures.add(failure);
+                result.putString("animation", "AURORA_CSS_ANIMATION_FAIL " + failure);
+                phase("animation-failed");
+            } else {
+                result.putString("animation", "AURORA_CSS_ANIMATION_OK intermediate=" + intermediateOpacity
+                        + " later=" + previousOpacity + " final=" + finalOpacity);
             }
-            result.putString("animation", "AURORA_CSS_ANIMATION_OK intermediate=" + intermediateOpacity
-                    + " later=" + previousOpacity + " final=" + finalOpacity);
 
             phase("multi-touch-navigation-start");
             String multiTouchUrl = "http://127.0.0.1:4174/multi-touch.html";
@@ -889,12 +950,17 @@ public final class QuickJsInstrumentation extends Instrumentation {
             assertEquals("Aurora rendered " + multiTouchUrl, activityStatus);
             phase("multi-touch-page-loaded");
             dispatchMultiTouchSequence(surface);
-            if (!waitForSurfaceText(surface, "AURORA_MULTI_TOUCH_OK", 30)) {
-                throw new AssertionError("Android second contact did not reach Aurora pointer and touch lists: "
-                        + surfaceTextSummary(surface));
+            boolean multiTouchPassed = waitForSurfaceText(surface, "AURORA_MULTI_TOUCH_OK", 30);
+            if (!multiTouchPassed) {
+                String failure = "Android second contact did not reach Aurora pointer and touch lists: "
+                        + surfaceTextSummary(surface);
+                deferredFailures.add(failure);
+                result.putString("multiTouch", "AURORA_MULTI_TOUCH_FAIL " + failure);
+                phase("multi-touch-failed");
+            } else {
+                result.putString("multiTouch", "AURORA_MULTI_TOUCH_OK two contacts, pointer identifiers and TouchLists");
+                phase("multi-touch-complete");
             }
-            result.putString("multiTouch", "AURORA_MULTI_TOUCH_OK two contacts, pointer identifiers and TouchLists");
-            phase("multi-touch-complete");
 
             phase("touch-stress-navigation-start");
             String stressUrl = "http://127.0.0.1:4174/touch-stress.html";
@@ -905,18 +971,30 @@ public final class QuickJsInstrumentation extends Instrumentation {
             activityStatus = waitForStatus(status, "Aurora rendered " + stressUrl, 120);
             assertEquals("Aurora rendered " + stressUrl, activityStatus);
             phase("touch-stress-page-loaded");
-            if (!waitForSurfaceText(surface, "POINTER_SCRIPT_READY", 20)
-                    || !waitForSurfaceText(surface, "TOUCH_SCRIPT_READY", 20)) {
-                throw new AssertionError("Android touch fixture page script did not register its listeners: "
-                        + surfaceTextSummary(surface));
+            boolean pointerScriptReady = waitForSurfaceText(surface, "POINTER_SCRIPT_READY", 20);
+            boolean touchScriptReady = waitForSurfaceText(surface, "TOUCH_SCRIPT_READY", 20);
+            if (!pointerScriptReady || !touchScriptReady) {
+                String failure = "Android touch fixture page scripts did not register listeners: "
+                        + surfaceTextSummary(surface);
+                deferredFailures.add(failure);
+                result.putString("touchScript", "AURORA_TOUCH_SCRIPT_FAIL pointer=" + pointerScriptReady
+                        + " touch=" + touchScriptReady + "; " + failure);
+                phase("touch-script-failed");
+            } else {
+                result.putString("touchScript", "AURORA_TOUCH_SCRIPT_OK PointerEvent and TouchEvent listeners");
             }
             phase("pointer-capture-input-start");
             dispatchPointerCaptureSequence(surface);
-            if (!waitForSurfaceText(surface, "AURORA_POINTER_CAPTURE_OK", 20)) {
-                throw new AssertionError("Android touch did not retain capture targeting through move/up and release: "
-                        + surfaceTextSummary(surface));
+            boolean pointerCapturePassed = waitForSurfaceText(surface, "AURORA_POINTER_CAPTURE_OK", 20);
+            if (!pointerCapturePassed) {
+                String failure = "Android touch did not retain capture targeting through move/up and release: "
+                        + surfaceTextSummary(surface);
+                deferredFailures.add(failure);
+                result.putString("pointerCapture", "AURORA_POINTER_CAPTURE_FAIL " + failure);
+                phase("pointer-capture-failed");
+            } else {
+                result.putString("pointerCapture", "AURORA_POINTER_CAPTURE_OK set/has/got/lost and move/up retargeting");
             }
-            result.putString("pointerCapture", "AURORA_POINTER_CAPTURE_OK set/has/got/lost and move/up retargeting");
             java.lang.reflect.Field lastInputNavigation = browserActivity.getClass()
                     .getDeclaredField("lastInputNavigationRequest");
             lastInputNavigation.setAccessible(true);
@@ -939,24 +1017,42 @@ public final class QuickJsInstrumentation extends Instrumentation {
                 runOnMainSync(() -> currentAddress[0] = address.getText().toString());
                 String requestedAddress = (String) lastInputNavigation.get(browserActivity);
                 int taps = inputTapCount.getInt(browserActivity);
-                throw new AssertionError("Touch stress did not finish updating the page; status="
+                String failure = "Touch stress did not finish updating the page; status="
                         + activityStatus + "; address=" + currentAddress[0]
-                        + "; inputNavigation=" + requestedAddress + "; tapCallbacks=" + taps);
+                        + "; inputNavigation=" + requestedAddress + "; tapCallbacks=" + taps;
+                deferredFailures.add(failure);
+                result.putString("touchStressInput", "AURORA_TOUCH_STRESS_INPUT_FAIL " + failure);
+                phase("touch-stress-input-failed");
+            } else {
+                result.putString("touchStressInput", "AURORA_TOUCH_STRESS_INPUT_OK");
+                phase("touch-stress-input-complete");
             }
-            phase("touch-stress-input-complete");
-            if (!waitForSurfaceText(surface, "AURORA_POINTER_EVENTS_OK", 120)) {
-                throw new AssertionError("Android touch did not deliver validated PointerEvent down/move/up fields; page text: "
-                        + surfaceTextSummary(surface));
+            boolean pointerEventsPassed = waitForSurfaceText(surface, "AURORA_POINTER_EVENTS_OK", 20);
+            if (!pointerEventsPassed) {
+                String failure = "Android touch did not deliver validated PointerEvent down/move/up fields; page text: "
+                        + surfaceTextSummary(surface);
+                deferredFailures.add(failure);
+                result.putString("pointerEvents", "AURORA_POINTER_EVENTS_FAIL " + failure);
+            } else {
+                result.putString("pointerEvents", "AURORA_POINTER_EVENTS_OK touch PointerEvent fields reached page script");
             }
-            result.putString("pointerEvents", "AURORA_POINTER_EVENTS_OK touch PointerEvent fields reached page script");
-            if (!waitForSurfaceText(surface, "AURORA_TOUCH_EVENTS_OK", 120)) {
-                throw new AssertionError("Android touch did not deliver validated single-contact TouchEvents and TouchLists");
+            boolean touchEventsPassed = waitForSurfaceText(surface, "AURORA_TOUCH_EVENTS_OK", 20);
+            if (!touchEventsPassed) {
+                String failure = "Android touch did not deliver validated single-contact TouchEvents and TouchLists: "
+                        + surfaceTextSummary(surface);
+                deferredFailures.add(failure);
+                result.putString("touchEvents", "AURORA_TOUCH_EVENTS_FAIL " + failure);
+            } else {
+                result.putString("touchEvents", "AURORA_TOUCH_EVENTS_OK single-contact TouchEvent fields reached page script");
             }
-            result.putString("touchEvents", "AURORA_TOUCH_EVENTS_OK single-contact TouchEvent fields reached page script");
             long scrollFrames = scrollFrameCount(browserActivity) - scrollFramesBefore;
             if (scrollFrames > 4) {
-                throw new AssertionError("400 touch moves caused " + scrollFrames
-                        + " full-page Aurora repaints; expected at most 4 coalesced frames");
+                String failure = "400 touch moves caused " + scrollFrames
+                        + " full-page Aurora repaints; expected at most 4 coalesced frames";
+                deferredFailures.add(failure);
+                result.putString("touchRepaints", "AURORA_TOUCH_REPAINTS_FAIL " + failure);
+            } else {
+                result.putString("touchRepaints", "AURORA_TOUCH_REPAINTS_OK frames=" + scrollFrames);
             }
             String processMeminfo = browserProcessMeminfo();
             int pssKb = browserProcessPssKb(processMeminfo);
@@ -973,7 +1069,7 @@ public final class QuickJsInstrumentation extends Instrumentation {
             }
             phase("touch-stress-complete frames=" + scrollFrames + " pss-kb=" + pssKb
                     + " quickjs=" + quickJsMemory);
-            result.putString("touch", "AURORA_TOUCH_STRESS_OK frames=" + scrollFrames
+            result.putString("touch", "AURORA_TOUCH_STRESS_MEASURED frames=" + scrollFrames
                     + " pss-kb=" + pssKb + " quickjs=" + quickJsMemory);
 
             phase("ime-input-navigation-start");
@@ -983,18 +1079,22 @@ public final class QuickJsInstrumentation extends Instrumentation {
                 load.performClick();
             });
             activityStatus = waitForStatus(status, "Aurora rendered " + inputUrl, 120);
-            assertEquals("Aurora rendered " + inputUrl, activityStatus);
-            phase("ime-input-page-loaded");
-            float inputDensity = surface.getResources().getDisplayMetrics().density;
-            long inputTapTime = SystemClock.uptimeMillis();
-            runOnMainSync(() -> {
-                dispatchTouch(surface, inputTapTime, inputTapTime, MotionEvent.ACTION_DOWN,
-                        32 * inputDensity, 28 * inputDensity);
-                dispatchTouch(surface, inputTapTime, inputTapTime + 1, MotionEvent.ACTION_UP,
-                        32 * inputDensity, 28 * inputDensity);
-            });
+            boolean inputPageLoaded = ("Aurora rendered " + inputUrl).equals(activityStatus);
+            boolean imePassed = inputPageLoaded;
+            String imeFailure = inputPageLoaded ? "" : "Android input page navigation failed: " + activityStatus;
+            if (inputPageLoaded) {
+                phase("ime-input-page-loaded");
+                float inputDensity = surface.getResources().getDisplayMetrics().density;
+                long inputTapTime = SystemClock.uptimeMillis();
+                runOnMainSync(() -> {
+                    dispatchTouch(surface, inputTapTime, inputTapTime, MotionEvent.ACTION_DOWN,
+                            32 * inputDensity, 28 * inputDensity);
+                    dispatchTouch(surface, inputTapTime, inputTapTime + 1, MotionEvent.ACTION_UP,
+                            32 * inputDensity, 28 * inputDensity);
+                });
+            }
             boolean editorReady = false;
-            for (int attempt = 0; attempt < 80; attempt++) {
+            for (int attempt = 0; inputPageLoaded && attempt < 80; attempt++) {
                 final boolean[] current = new boolean[1];
                 runOnMainSync(() -> current[0] = surface.onCheckIsTextEditor());
                 if (current[0]) {
@@ -1003,34 +1103,48 @@ public final class QuickJsInstrumentation extends Instrumentation {
                 }
                 SystemClock.sleep(100);
             }
-            if (!editorReady) throw new AssertionError("Aurora text input did not activate Android's text editor");
-            final InputConnection[] inputConnection = new InputConnection[1];
-            final EditorInfo[] inputEditorInfo = new EditorInfo[1];
-            runOnMainSync(() -> {
-                inputEditorInfo[0] = new EditorInfo();
-                inputConnection[0] = surface.onCreateInputConnection(inputEditorInfo[0]);
-            });
-            if (inputConnection[0] == null) throw new AssertionError("Aurora did not provide an Android InputConnection");
-            if ((inputEditorInfo[0].inputType & InputType.TYPE_MASK_CLASS) != InputType.TYPE_CLASS_TEXT) {
-                throw new AssertionError("Aurora text field exposed the wrong Android IME input type");
+            InputConnection connection = null;
+            EditorInfo editorInfo = new EditorInfo();
+            if (editorReady) {
+                final InputConnection[] inputConnection = new InputConnection[1];
+                runOnMainSync(() -> inputConnection[0] = surface.onCreateInputConnection(editorInfo));
+                connection = inputConnection[0];
             }
-            inputConnection[0].setComposingText("Au", 1);
-            inputConnection[0].setComposingText("Aur", 1);
-            inputConnection[0].commitText("Aurora 🌌", 1);
-            boolean typedTextReachedAurora = false;
-            for (int attempt = 0; attempt < 80; attempt++) {
-                if ("Aurora 🌌".equals(surfaceInputValue(surface))) {
-                    typedTextReachedAurora = true;
-                    break;
+            if (!editorReady) {
+                imePassed = false;
+                imeFailure = "Aurora text input did not activate Android's text editor";
+            } else if (connection == null) {
+                imePassed = false;
+                imeFailure = "Aurora did not provide an Android InputConnection";
+            } else if ((editorInfo.inputType & InputType.TYPE_MASK_CLASS) != InputType.TYPE_CLASS_TEXT) {
+                imePassed = false;
+                imeFailure = "Aurora text field exposed the wrong Android IME input type: " + editorInfo.inputType;
+            } else {
+                connection.setComposingText("Au", 1);
+                connection.setComposingText("Aur", 1);
+                connection.commitText("Aurora 🌌", 1);
+                boolean typedTextReachedAurora = false;
+                for (int attempt = 0; attempt < 80; attempt++) {
+                    if ("Aurora 🌌".equals(surfaceInputValue(surface))) {
+                        typedTextReachedAurora = true;
+                        break;
+                    }
+                    SystemClock.sleep(100);
                 }
-                SystemClock.sleep(100);
+                if (!typedTextReachedAurora) {
+                    imePassed = false;
+                    imeFailure = "Android IME text did not reach Aurora's focused control: "
+                            + surfaceInputValue(surface);
+                }
             }
-            if (!typedTextReachedAurora) {
-                throw new AssertionError("Android IME text did not reach Aurora's focused control: "
-                        + surfaceInputValue(surface));
+            if (!imePassed) {
+                deferredFailures.add(imeFailure);
+                result.putString("ime", "AURORA_ANDROID_IME_FAIL " + imeFailure);
+                phase("ime-input-failed");
+            } else {
+                result.putString("ime", "AURORA_ANDROID_IME_OK composition and Unicode text reached the page control");
+                phase("ime-input-complete");
             }
-            result.putString("ime", "AURORA_ANDROID_IME_OK composition and Unicode text reached the page control");
-            phase("ime-input-complete");
 
             phase("image-navigation-start");
             String imageUrl = "http://127.0.0.1:4174/image.html";
@@ -1039,10 +1153,20 @@ public final class QuickJsInstrumentation extends Instrumentation {
                 load.performClick();
             });
             activityStatus = waitForStatus(status, "Aurora rendered " + imageUrl, 120);
-            assertEquals("Aurora rendered " + imageUrl, activityStatus);
-            String imageResult = verifyRenderedRasterImage(surface);
-            result.putString("image", imageResult);
-            phase("image-complete");
+            String imageResult;
+            try {
+                if (!("Aurora rendered " + imageUrl).equals(activityStatus)) {
+                    throw new AssertionError("Image page navigation failed: " + activityStatus);
+                }
+                imageResult = verifyRenderedRasterImage(surface);
+                result.putString("image", imageResult);
+                phase("image-complete");
+            } catch (Throwable imageFailure) {
+                String failure = imageFailure.toString();
+                deferredFailures.add(failure);
+                result.putString("image", "AURORA_ANDROID_IMAGE_FAIL " + failure);
+                phase("image-failed");
+            }
 
             // Module evaluation is still under investigation. Keep it after the other API
             // probes so an unresolved module graph cannot hide storage, input, image, or PSS
@@ -1127,6 +1251,16 @@ public final class QuickJsInstrumentation extends Instrumentation {
             summary.append(marker.replace("_OK", pageText.contains(marker) ? "_OK" : "_FAIL"));
         }
         return summary.toString();
+    }
+
+    private static String guestPageFailureDetails(NativeQuickJsRuntime runtime, String description,
+            String filename, String pageText) throws Exception {
+        String pageErrors = runtime.evaluate("JSON.stringify(AuroraAndroid.getPageErrors())",
+                filename + "-errors.js", 2_000);
+        String diagnostics = runtime.evaluate("JSON.stringify(AuroraAndroid.getModuleDiagnostics())",
+                filename + "-diagnostics.js", 2_000);
+        return description + "; page text=" + pageText + "; page errors=" + pageErrors
+                + "; diagnostics=" + diagnostics;
     }
 
     private static boolean driveScheduledCallbacksUntilText(NativeQuickJsRuntime runtime,

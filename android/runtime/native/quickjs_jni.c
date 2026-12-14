@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <stdint.h>
 #include <stdlib.h>
+#include <string.h>
 #include <time.h>
 #include <math.h>
 
@@ -1233,9 +1234,9 @@ static AuroraGuestRuntime *create_guest_runtime(AuroraRuntime *host) {
 }
 
 /*
- * Guest errors cross two independent QuickJS runtimes. Return only a generic,
- * tagged failure so exception text from an untrusted page never reaches the
- * privileged QuickJS context; the wrapper turns it into a host-side Error.
+ * Guest errors cross two independent QuickJS runtimes. Return a generic,
+ * tagged failure and (when available) one allowlisted standard error category;
+ * exception message text from an untrusted page never reaches the host context.
  */
 static JSValue guest_eval_error_result(JSContext *context, const char *message) {
     JSValue result = JS_NewObject(context);
@@ -1251,6 +1252,43 @@ static JSValue guest_eval_error_result(JSContext *context, const char *message) 
         return JS_EXCEPTION;
     }
     return result;
+}
+
+/* Return only a fixed, standard Error category; never expose guest message text. */
+static const char *safe_guest_error_category(JSContext *context, JSValueConst exception) {
+    if (!JS_IsError(exception)) return NULL;
+    JSValue name = JS_GetPropertyStr(context, exception, "name");
+    if (JS_IsException(name)) {
+        JSValue getter_exception = JS_GetException(context);
+        JS_FreeValue(context, getter_exception);
+        return "Error";
+    }
+    if (!JS_IsString(name)) {
+        JS_FreeValue(context, name);
+        return "Error";
+    }
+    const char *name_text = JS_ToCString(context, name);
+    JS_FreeValue(context, name);
+    if (name_text == NULL) {
+        if (JS_HasException(context)) {
+            JSValue conversion_exception = JS_GetException(context);
+            JS_FreeValue(context, conversion_exception);
+        }
+        return "Error";
+    }
+    static const char *const allowed[] = {
+        "Error", "EvalError", "RangeError", "ReferenceError", "SyntaxError",
+        "TypeError", "URIError", "AggregateError", "InternalError"
+    };
+    const char *category = "Error";
+    for (size_t index = 0; index < sizeof(allowed) / sizeof(allowed[0]); index++) {
+        if (strcmp(name_text, allowed[index]) == 0) {
+            category = allowed[index];
+            break;
+        }
+    }
+    JS_FreeCString(context, name_text);
+    return category;
 }
 
 /* This C global exists only in the privileged engine context. */
@@ -1356,8 +1394,10 @@ static JSValue native_guest_eval(JSContext *context, JSValueConst this_value,
         result = JS_Eval(guest->context, source, source_length, filename, JS_EVAL_TYPE_GLOBAL);
     }
     int failed = JS_IsException(result);
+    const char *guest_error_category = NULL;
     if (failed) {
         JSValue guest_exception = JS_GetException(guest->context);
+        guest_error_category = safe_guest_error_category(guest->context, guest_exception);
         JS_FreeValue(guest->context, guest_exception);
     }
     int jobs = 0;
@@ -1371,6 +1411,7 @@ static JSValue native_guest_eval(JSContext *context, JSValueConst this_value,
         if (JS_ExecutePendingJob(guest->runtime, &job_context) < 0) {
             if (job_context != NULL) {
                 JSValue exception = JS_GetException(job_context);
+                guest_error_category = safe_guest_error_category(job_context, exception);
                 JS_FreeValue(job_context, exception);
             }
             failed = 1;
@@ -1402,6 +1443,12 @@ static JSValue native_guest_eval(JSContext *context, JSValueConst this_value,
         if (disposed) return guest_eval_error_result(context, "Android guest runtime was disposed");
         if (jobs > AURORA_MAX_GUEST_JOBS_PER_EVALUATION) {
             return guest_eval_error_result(context, "Android guest script exceeded its job limit");
+        }
+        if (guest_error_category != NULL) {
+            char error_message[128];
+            snprintf(error_message, sizeof(error_message),
+                     "Android guest script threw an exception (%s)", guest_error_category);
+            return guest_eval_error_result(context, error_message);
         }
         return guest_eval_error_result(context, "Android guest script threw an exception");
     }
