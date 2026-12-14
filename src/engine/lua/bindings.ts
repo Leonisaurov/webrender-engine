@@ -496,6 +496,21 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
   'Element.clientWidth': (target) => target._primaryBox?.paddingBoxW ?? 0,
   'Element.offsetWidth': (target) => target._primaryBox?.width ?? 0,
   'Element.offsetHeight': (target) => target._primaryBox?.height ?? 0,
+  'Element.offsetParent': (target, _args, context) => {
+    context.engine.flushLayout?.();
+    const box = target._primaryBox;
+    if (!box || box.display === 'none' || target.tagName === 'body' || target.tagName === 'html'
+      || box.positioned === 'fixed') return null;
+    let ancestor = target.parentElement;
+    while (ancestor && ancestor.tagName !== 'body' && ancestor.tagName !== 'html') {
+      const ancestorBox = ancestor._primaryBox;
+      const position = ancestor._computedStyle?.get('position') ?? ancestorBox?.positioned ?? 'static';
+      const display = ancestor._computedStyle?.get('display') ?? ancestorBox?.display ?? '';
+      if (position !== 'static' || display === 'table-cell' || display === 'table') return ancestor;
+      ancestor = ancestor.parentElement;
+    }
+    return target.ownerDocument?.body ?? null;
+  },
   'Element.required': (target, args) => {
     if (args.length) target.required = !!args[0];
     else return target.required;

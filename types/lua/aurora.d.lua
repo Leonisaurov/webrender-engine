@@ -172,6 +172,7 @@ local DocumentFragment = {}
 ---@field clientWidth number (read-only)
 ---@field offsetWidth number (read-only)
 ---@field offsetHeight number (read-only)
+---@field offsetParent Element|nil (read-only)
 ---@field required boolean
 ---@field async boolean
 ---@field form Element|nil (read-only)

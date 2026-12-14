@@ -17,6 +17,10 @@ try {
       <input id="choice" type="checkbox">
       <div id="scrollport" style="width:100px;height:80px;overflow:auto"><div style="width:400px;height:300px"></div></div>
       <div id="clipport" style="width:100px;height:80px;overflow:clip"><div style="width:400px;height:300px"></div></div>
+      <section id="offset-host" style="position:relative"><div id="offset-child" style="width:20px;height:20px"></div></section>
+      <div id="static-offset-child" style="width:20px;height:20px"></div>
+      <div id="fixed-offset-child" style="position:fixed;width:20px;height:20px"></div>
+      <div id="hidden-offset-child" style="display:none"></div>
       <div style="width:1200px;height:1200px"></div>
       <div id="result"></div>
       <script type="text/lua">
@@ -58,6 +62,14 @@ try {
       clipport.scrollLeft = 60
       assert(clipport.scrollTop == 0 and clipport.scrollLeft == 0,
         "overflow:clip elements do not retain scroll offsets")
+      assert(document:getElementById("offset-child").offsetParent == document:getElementById("offset-host"),
+        "Element.offsetParent finds the nearest positioned ancestor")
+      assert(document:getElementById("static-offset-child").offsetParent == document.body,
+        "Element.offsetParent falls back to body")
+      assert(document:getElementById("fixed-offset-child").offsetParent == nil
+        and document:getElementById("hidden-offset-child").offsetParent == nil
+        and document.body.offsetParent == nil,
+        "Element.offsetParent is nil for fixed, hidden, and root elements")
     `, sourceUrl) ?? false;
 
     const clickAccepted = engine.luaRuntime?.execute(
