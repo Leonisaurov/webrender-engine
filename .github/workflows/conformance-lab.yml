@@ -46,6 +46,7 @@ jobs:
       - name: Compare verified baseline
         if: ${{ always() && matrix.mode == 'authored' }}
         run: |
+          node -e 'const d=require("./prior-baseline/lab-results/report.json"); if(d.meta.commit!=="c84d38be33d022b484c1e840c948cab49659bdfa"||d.meta.ci!=="49198332316") process.exit(1)'
           node conformance-lab/compare.mjs prior-baseline/lab-results/report.json lab-results/report.json lab-results/regressions.json
       - name: Export self-contained report
         if: always()

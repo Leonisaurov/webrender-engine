@@ -1,5 +1,3 @@
 #!/bin/sh
 set -eu
-: "${LAB_CHROME_PIDS:?}" "${LAB_REAL_CHROMIUM:?}"
-printf '%s\n' "$$" >> "$LAB_CHROME_PIDS"
-exec "$LAB_REAL_CHROMIUM" "$@"
+exec node "$(dirname "$0")/chromium-supervisor.mjs" "$@"

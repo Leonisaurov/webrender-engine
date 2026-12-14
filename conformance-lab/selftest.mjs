@@ -32,3 +32,18 @@ test('no performance claim without hardware match; omitted and removed cases sep
  assert.equal(r[2].category,'removed');
  assert.throws(()=>compare({meta,results:[row('x','passed'),row('x','passed')]},after),/duplicate/);
 });
+
+test('Chromium supervisor drains surviving children before returning',async()=>{
+ const {mkdtempSync,writeFileSync,readFileSync,existsSync,rmSync,chmodSync}=await import('node:fs');
+ const {tmpdir}=await import('node:os');const {join}=await import('node:path');const {spawn}=await import('node:child_process');
+ const dir=mkdtempSync(join(tmpdir(),'aurora-supervisor-test-'));
+ try{
+  const fake=join(dir,'chrome.sh'),childFile=join(dir,'child'),groups=join(dir,'groups');
+  writeFileSync(fake,'#!/bin/sh\nsleep 60 &\nprintf "%s\\n" "$!" > "$MOCK_CHILD_PID"\nexit 0\n');chmodSync(fake,0o755);
+  const proc=spawn(process.execPath,['conformance-lab/chromium-supervisor.mjs'],{detached:true,env:{...process.env,LAB_REAL_CHROMIUM:fake,LAB_CHROME_PIDS:groups,MOCK_CHILD_PID:childFile},stdio:'ignore'});
+  const code=await new Promise((resolve,reject)=>{const timer=setTimeout(()=>{try{process.kill(-proc.pid,'SIGKILL')}catch{};reject(Error('supervisor test timed out'))},5000);proc.once('error',e=>{clearTimeout(timer);reject(e)});proc.once('close',c=>{clearTimeout(timer);resolve(c)})});
+  assert.equal(code,0);
+  const pid=+readFileSync(childFile,'utf8'),stat='/proc/'+pid+'/stat';
+  if(existsSync(stat))assert.equal(readFileSync(stat,'utf8').split(') ').pop().split(' ')[0],'Z');
+ }finally{rmSync(dir,{recursive:true,force:true})}
+});
