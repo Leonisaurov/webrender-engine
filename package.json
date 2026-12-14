@@ -76,6 +76,7 @@
     "test:css-grid-rtl": "node tests/css-grid-rtl.mjs",
     "test:css-grid-vertical-writing": "node tests/css-grid-vertical-writing.mjs",
     "test:css-flex-safe-alignment": "node tests/css-flex-safe-alignment.mjs",
+    "test:css-flex-vertical-writing": "node tests/css-flex-vertical-writing.mjs",
     "test:css-block-justify-self": "node tests/css-block-justify-self.mjs",
     "test:css-block-margin-collapse": "node tests/css-block-margin-collapse.mjs",
     "test:css-clearance-margins": "node tests/css-clearance-margins.mjs",

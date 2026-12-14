@@ -2,6 +2,21 @@
 
 ## Actualización de cobertura CSS (2026-12-14)
 
+Flexbox ahora separa `row`/`column` lógicos de los ejes físicos en
+`writing-mode:vertical-rl/lr`. Corrige la posición de las cajas de items y
+respeta `direction:rtl`, `*-reverse`, márgenes principales, alineación cruzada,
+wrapping, `wrap-reverse` y gaps porcentuales en esos ejes. La prueba
+`test:css-flex-vertical-writing` compara los rectángulos de los contenedores y
+de cada item en quince layouts contra Chromium, incluidos auto-márgenes y los
+dos sentidos de escritura vertical. También pasan las regresiones de alineación
+segura, tamaño mínimo automático y `aspect-ratio` de Flexbox.
+
+Siguen parciales el dimensionado intrínseco vertical, el shrink-to-fit de
+`inline-flex`, los grupos de baseline vertical y los items con escrituras
+mezcladas. No se ejecutó la suite completa.
+
+## Actualización de cobertura CSS (2026-12-14)
+
 Grid ahora coloca las pistas en los ejes lógicos para `writing-mode:vertical-rl`
 y `vertical-lr`: columnas avanzan por el eje inline y filas por el de bloque.
 La comparación focalizada cubre pistas explícitas, spans, auto-placement, gaps,

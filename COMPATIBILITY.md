@@ -178,11 +178,17 @@ content-box/border-box · ✅ Flexbox: dirección fila/columna + reverse, wrap,
 grow/shrink con congelación, basis, justify (5), align-items/self (6),
 align-content, gap, order; `safe center/end` vuelve a `start` si el item se
 desborda, mientras `unsafe` conserva el centrado o extremo solicitado en los
-ejes principal y cruzado. Las líneas multilínea manejan
+ejes principal y cruzado. En `writing-mode:vertical-rl/lr`, row/column se
+proyectan sobre los ejes inline/bloque físicos correctos; reverse, RTL, márgenes
+de inicio, wrapping, alineación y gaps porcentuales comparan con Chromium. Las
+líneas multilínea manejan
 `align-content:safe/unsafe center/end`; `self-start/end`
 respeta el borde de inicio propio en el eje cruzado, incluso en columna RTL. El
 mínimo automático conserva min-content si el overflow no crea un scroll
-container y permite encogimiento con `min-width:0` o overflow scrollable · 🟡 Grid: repeat(N/auto-fill/auto-fit en filas y
+container y permite encogimiento con `min-width:0` o overflow scrollable. La
+contribución intrínseca vertical, `inline-flex` shrink-to-fit, grupos de
+baseline vertical y combinaciones avanzadas con items de escritura mixta siguen
+parciales · 🟡 Grid: repeat(N/auto-fill/auto-fit en filas y
 columnas (incluye grupos de varias pistas, colapso de pistas vacías y sus gaps,
 y límites mínimos)), minmax,
 `fit-content(<longitud | porcentaje>)`, fr, % / px / auto, spans numéricos y con línea nombrada, líneas numeradas y nombres
