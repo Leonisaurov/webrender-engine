@@ -454,6 +454,7 @@ try {
         invalidValidity.typeMismatch === false && invalidValidity.patternMismatch === false &&
         invalidValidity.tooLong === false && invalidValidity.rangeUnderflow === false &&
         invalidValidity.rangeOverflow === false && invalidValidity.badInput === false &&
+        invalidValidity.customError === false &&
         invalidValidityDescriptor?.set === undefined;
       requiredControl.value = 'ready';
       const acceptsFilledRequired = requiredControl.checkValidity();
@@ -476,6 +477,20 @@ try {
       disabledRequired.disabled = true;
       assertGuest(disabledRequired.validity.valid && !disabledRequired.validity.valueMissing,
         'disabled controls expose no active validation flags');
+      const customValidityControl = document.createElement('input');
+      customValidityControl.setCustomValidity('manual validation error');
+      const customValiditySnapshot = customValidityControl.validity;
+      const reportsCustomError = customValiditySnapshot.customError && !customValiditySnapshot.valid &&
+        customValidityControl.validationMessage === 'manual validation error' && !customValidityControl.checkValidity();
+      customValidityControl.setCustomValidity('');
+      const clearsCustomError = customValidityControl.validity.valid && !customValidityControl.validity.customError &&
+        customValidityControl.validationMessage === '' && customValiditySnapshot.customError;
+      customValidityControl.setCustomValidity('disabled error');
+      customValidityControl.disabled = true;
+      const disabledCustomError = customValidityControl.validity.customError && !customValidityControl.validity.valid &&
+        customValidityControl.checkValidity() && customValidityControl.validationMessage === '';
+      assertGuest(reportsCustomError && clearsCustomError && disabledCustomError,
+        'setCustomValidity reports and clears customError, preserves snapshots, and honors disabled validation');
       const emailValidity = document.createElement('input');
       emailValidity.type = 'email';
       emailValidity.value = 'not-an-email';

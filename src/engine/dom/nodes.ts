@@ -1065,6 +1065,7 @@ export interface ValidityStateSnapshot {
   rangeUnderflow: boolean;
   rangeOverflow: boolean;
   badInput: boolean;
+  customError: boolean;
 }
 
 export class Element extends DomNode {
@@ -1087,6 +1088,7 @@ export class Element extends DomNode {
     hover: false, active: false, focus: false, checked: undefined, disabled: undefined,
   };
   _value: string | null = null;
+  private _customValidityMessage = '';
   _svgTree: any = null; // árbol SVG parseado para <svg> inline
   _loadedImage: any = null; // Image del host cargada
   _imageFailed = false;
@@ -1441,6 +1443,16 @@ export class Element extends DomNode {
   get placeholder(): string { return this.getAttribute('placeholder') ?? ''; }
   set placeholder(v: string) { this.setAttribute('placeholder', v); }
   get maxLength(): number { return parseInt(this.getAttribute('maxlength') ?? '-1', 10); }
+  get validationMessage(): string {
+    return this.disabled || this.readOnly ? '' : this._customValidityMessage;
+  }
+
+  setCustomValidity(message: string): void {
+    const next = String(message);
+    if (next === this._customValidityMessage) return;
+    this._customValidityMessage = next;
+    this._onAttrsChanged();
+  }
 
   get validity(): ValidityStateSnapshot {
     const flags = {
@@ -1451,8 +1463,9 @@ export class Element extends DomNode {
       rangeUnderflow: false,
       rangeOverflow: false,
       badInput: false,
+      customError: this._customValidityMessage !== '',
     };
-    if (this.disabled || this.readOnly) return { valid: true, ...flags };
+    if (this.disabled || this.readOnly) return { valid: !flags.customError, ...flags };
 
     const type = this.tagName === 'textarea' ? 'text' : this.type;
     const v = this.value ?? '';
@@ -1484,6 +1497,7 @@ export class Element extends DomNode {
 
   /** Validación básica de formularios (required, pattern, type=email/url/number, min/max/maxlength). */
   checkValidity(): boolean {
+    if (this.disabled || this.readOnly) return true;
     return this.validity.valid;
   }
 

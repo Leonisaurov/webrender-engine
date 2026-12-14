@@ -231,6 +231,7 @@ function DOMRectReadOnly:toJSON() end
 ---@field offsetHeight number (read-only)
 ---@field offsetParent Element|nil (read-only)
 ---@field validity ValidityState (read-only)
+---@field validationMessage string (read-only)
 ---@field required boolean
 ---@field async boolean
 ---@field open boolean
@@ -352,6 +353,10 @@ function Element:click() end
 
 ---@return boolean
 function Element:checkValidity() end
+
+---@param message string
+---@return nil
+function Element:setCustomValidity(message) end
 
 ---@param position string
 ---@param element Element
@@ -578,6 +583,7 @@ function FormDataObject:set(name, value) end
 ---@field rangeUnderflow boolean (read-only)
 ---@field rangeOverflow boolean (read-only)
 ---@field badInput boolean (read-only)
+---@field customError boolean (read-only)
 ---@field valid boolean (read-only)
 local ValidityState = {}
 

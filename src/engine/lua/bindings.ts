@@ -486,6 +486,7 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
     ? target.form
     : null,
   'Element.validity': (target) => new LuaValidityStateFacade(target.validity),
+  'Element.validationMessage': (target) => target.validationMessage,
   'ValidityState.valueMissing': (target) => (target as LuaValidityStateFacade).snapshot.valueMissing,
   'ValidityState.typeMismatch': (target) => (target as LuaValidityStateFacade).snapshot.typeMismatch,
   'ValidityState.patternMismatch': (target) => (target as LuaValidityStateFacade).snapshot.patternMismatch,
@@ -493,6 +494,7 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
   'ValidityState.rangeUnderflow': (target) => (target as LuaValidityStateFacade).snapshot.rangeUnderflow,
   'ValidityState.rangeOverflow': (target) => (target as LuaValidityStateFacade).snapshot.rangeOverflow,
   'ValidityState.badInput': (target) => (target as LuaValidityStateFacade).snapshot.badInput,
+  'ValidityState.customError': (target) => (target as LuaValidityStateFacade).snapshot.customError,
   'ValidityState.valid': (target) => (target as LuaValidityStateFacade).snapshot.valid,
   'Performance.now': (target) => (target as LuaPerformanceFacade).now(),
   'Element.value': (target, args) => {
@@ -670,6 +672,7 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
   },
   'Element.click': (target) => target.click(),
   'Element.checkValidity': (target) => target.checkValidity(),
+  'Element.setCustomValidity': (target, args) => target.setCustomValidity(String(args[0] ?? '')),
   'Element.insertAdjacentElement': (target, args) => target.insertAdjacentElement(
     String(args[0] ?? ''), args[1],
   ),

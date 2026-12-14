@@ -201,7 +201,7 @@ const source = `
   local invalidValidity = requiredControl.validity
   assert(not invalidValidity.valid and invalidValidity.valueMissing and not invalidValidity.typeMismatch
     and not invalidValidity.patternMismatch and not invalidValidity.tooLong and not invalidValidity.rangeUnderflow
-    and not invalidValidity.rangeOverflow and not invalidValidity.badInput,
+    and not invalidValidity.rangeOverflow and not invalidValidity.badInput and not invalidValidity.customError,
     "ValidityState reports valueMissing for an empty required control and keeps other flags false")
   requiredControl.readOnly = true
   assert(requiredControl.readOnly and requiredControl:hasAttribute("readonly")
@@ -216,6 +216,22 @@ const source = `
   disabledRequired.disabled = true
   assert(disabledRequired.validity.valid and not disabledRequired.validity.valueMissing,
     "disabled controls expose no active validation flags")
+  local customValidityControl = document:createElement("input")
+  customValidityControl:setCustomValidity("manual validation error")
+  local customValiditySnapshot = customValidityControl.validity
+  assert(customValiditySnapshot.customError and not customValiditySnapshot.valid
+    and customValidityControl.validationMessage == "manual validation error"
+    and not customValidityControl:checkValidity(),
+    "setCustomValidity reports the custom error and message")
+  customValidityControl:setCustomValidity("")
+  assert(customValidityControl.validity.valid and not customValidityControl.validity.customError
+    and customValidityControl.validationMessage == "" and customValiditySnapshot.customError,
+    "clearing setCustomValidity preserves the earlier validity snapshot")
+  customValidityControl:setCustomValidity("disabled error")
+  customValidityControl.disabled = true
+  assert(customValidityControl.validity.customError and not customValidityControl.validity.valid
+    and customValidityControl:checkValidity() and customValidityControl.validationMessage == "",
+    "disabled controls retain customError but bypass checkValidity and hide validationMessage")
   requiredControl.readOnly = false
   assert(not requiredControl.readOnly and not requiredControl:hasAttribute("readonly")
     and not requiredControl:checkValidity(),

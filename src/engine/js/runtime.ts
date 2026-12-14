@@ -1989,7 +1989,7 @@ export class ScriptRuntime {
         const snapshot = node.validity;
         for (const name of [
           'valueMissing', 'typeMismatch', 'patternMismatch', 'tooLong',
-          'rangeUnderflow', 'rangeOverflow', 'badInput', 'valid',
+          'rangeUnderflow', 'rangeOverflow', 'badInput', 'customError', 'valid',
         ] as const) {
           ctx.defineProp(vo, name, {
             get: () => snapshot[name] ? ctx.true : ctx.false,
@@ -2000,6 +2000,11 @@ export class ScriptRuntime {
         return vo;
       });
       this.setPropD(obj, 'checkValidity', ctx.newFunction('checkValidity', () => node.checkValidity() ? ctx.true : ctx.false));
+      def('validationMessage', () => ctx.newString(node.validationMessage));
+      method('setCustomValidity', (...args) => {
+        node.setCustomValidity(domString(args[0], 'Element.setCustomValidity'));
+        return ctx.undefined;
+      });
     }
     if (node.nodeType === 1 && ['input', 'option'].includes(node.tagName)) {
       def('checked', () => node.checked ? ctx.true : ctx.false, (v) => {
