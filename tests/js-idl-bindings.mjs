@@ -225,6 +225,7 @@ try {
         URL: [new URL('https://aurora.test/path?x=1#h')],
         URLSearchParams: [new URLSearchParams('x=1')],
         FormData: [new FormData()],
+        ValidityState: [input.validity],
         Event: [event, keyboardEvent, mouseEvent],
         MutationObserver: [observer],
         MutationRecord: [record],
@@ -321,6 +322,8 @@ try {
       requiredControl.required = true;
       const rejectsEmptyRequired = requiredControl.required && requiredControl.hasAttribute('required') &&
         !requiredControl.checkValidity();
+      const invalidValidity = requiredControl.validity;
+      const exposesInvalidValidity = invalidValidity.valid === false;
       requiredControl.value = 'ready';
       const acceptsFilledRequired = requiredControl.checkValidity();
       requiredControl.required = false;
@@ -331,9 +334,9 @@ try {
       requiredControl.required = true;
       requiredControl.readOnly = true;
       const readonlyExemptsRequired = requiredControl.readOnly && requiredControl.hasAttribute('readonly') &&
-        requiredControl.checkValidity();
+        requiredControl.checkValidity() && requiredControl.validity.valid && !invalidValidity.valid;
       requiredControl.readOnly = false;
-      assertGuest(readonlyExemptsRequired && !requiredControl.readOnly &&
+      assertGuest(exposesInvalidValidity && readonlyExemptsRequired && !requiredControl.readOnly &&
         !requiredControl.hasAttribute('readonly') && !requiredControl.checkValidity(),
       'Element.readOnly reflects its attribute and exempts an empty required control from validation');
       const namedForm = document.createElement('form');

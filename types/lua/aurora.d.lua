@@ -178,6 +178,7 @@ local DocumentFragment = {}
 ---@field offsetWidth number (read-only)
 ---@field offsetHeight number (read-only)
 ---@field offsetParent Element|nil (read-only)
+---@field validity ValidityState (read-only)
 ---@field required boolean
 ---@field async boolean
 ---@field form Element|nil (read-only)
@@ -481,6 +482,10 @@ function FormDataObject:entries() end
 ---@param value string
 ---@return nil
 function FormDataObject:set(name, value) end
+
+---@class ValidityState
+---@field valid boolean (read-only)
+local ValidityState = {}
 
 ---@class Event
 ---@field type string (read-only)

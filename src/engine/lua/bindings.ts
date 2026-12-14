@@ -277,6 +277,10 @@ export class LuaMutationRecord {
   constructor(readonly snapshot: MutationRecordSnapshot) {}
 }
 
+export class LuaValidityStateFacade {
+  constructor(readonly valid: boolean) {}
+}
+
 export function interfaceForHost(value: unknown): WebIDLInterface | undefined {
   if (value instanceof Document) return findInterface('Document');
   if (value instanceof DocumentFragment) return findInterface('DocumentFragment');
@@ -286,6 +290,7 @@ export function interfaceForHost(value: unknown): WebIDLInterface | undefined {
   if (value instanceof StorageArea) return findInterface('Storage');
   if (value instanceof LuaMutationObserver) return findInterface('MutationObserver');
   if (value instanceof LuaMutationRecord) return findInterface('MutationRecord');
+  if (value instanceof LuaValidityStateFacade) return findInterface('ValidityState');
   if (value instanceof LuaLocationFacade) return findInterface('Location');
   if (value instanceof LuaURLSearchParamsFacade) return findInterface('URLSearchParams');
   if (value instanceof LuaFormDataFacade) return findInterface('FormData');
@@ -440,6 +445,8 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
   'Element.form': (target) => ['input', 'textarea', 'select', 'option', 'button'].includes(target.tagName)
     ? target.form
     : null,
+  'Element.validity': (target) => new LuaValidityStateFacade(!!target.validity?.valid),
+  'ValidityState.valid': (target) => target.valid,
   'Element.value': (target, args) => {
     if (args.length) target.value = String(args[0] ?? '');
     else return target.value;

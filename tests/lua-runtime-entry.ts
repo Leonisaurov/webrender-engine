@@ -174,9 +174,11 @@ const source = `
     "clearing Element.required removes the attribute")
   requiredControl.value = ""
   requiredControl.required = true
+  local invalidValidity = requiredControl.validity
+  assert(not invalidValidity.valid, "Element.validity.valid reflects failed required validation")
   requiredControl.readOnly = true
   assert(requiredControl.readOnly and requiredControl:hasAttribute("readonly")
-    and requiredControl:checkValidity(),
+    and requiredControl:checkValidity() and requiredControl.validity.valid and not invalidValidity.valid,
     "Element.readOnly adds the readonly attribute and exempts an empty required control from validation")
   requiredControl.readOnly = false
   assert(not requiredControl.readOnly and not requiredControl:hasAttribute("readonly")

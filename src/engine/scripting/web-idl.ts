@@ -7,7 +7,7 @@
 export type WebIDLTypeName =
   | 'void' | 'any' | 'boolean' | 'byte' | 'unsigned short' | 'unsigned long' | 'long' | 'double' | 'Function'
   | 'DOMString' | 'DOMString?' | 'Node' | 'Node?' | 'NodeOrDOMString' | 'Element' | 'Element?' | 'DocumentFragment'
-  | 'Document' | 'Document?' | 'DOMTokenList' | 'CSSStyleDeclaration' | 'Storage' | 'Location' | 'URL' | 'URLSearchParams' | 'FormData'
+  | 'Document' | 'Document?' | 'DOMTokenList' | 'CSSStyleDeclaration' | 'Storage' | 'Location' | 'URL' | 'URLSearchParams' | 'FormData' | 'ValidityState'
   | 'EventTarget' | 'EventTarget?' | 'Event' | 'Event?' | 'EventListener?' | 'EventListenerOptions?'
   | 'MutationObserverOptions?' | 'MutationRecord' | 'sequence<Node>' | 'sequence<Element>' | 'sequence<MutationRecord>'
   | 'sequence<EventTarget>' | 'sequence<DOMString>' | 'sequence<sequence<DOMString>>';
@@ -163,6 +163,7 @@ export const AURORA_WEB_IDL: readonly WebIDLInterface[] = [
       attr('offsetWidth', 'double', 'Element.offsetWidth'),
       attr('offsetHeight', 'double', 'Element.offsetHeight'),
       attr('offsetParent', 'Element?', 'Element.offsetParent'),
+      attr('validity', 'ValidityState', 'Element.validity'),
       attr('required', 'boolean', 'Element.required', 'Element.required'),
       attr('async', 'boolean', 'Element.async', 'Element.async'),
       attr('form', 'Element?', 'Element.form'),
@@ -291,6 +292,9 @@ export const AURORA_WEB_IDL: readonly WebIDLInterface[] = [
       op('entries', 'FormData.entries', 'sequence<sequence<DOMString>>'),
       op('set', 'FormData.set', 'void', arg('name', 'DOMString'), arg('value', 'DOMString')),
     ],
+  },
+  {
+    name: 'ValidityState', attributes: [attr('valid', 'boolean', 'ValidityState.valid')], operations: [],
   },
   {
     name: 'Event',
