@@ -422,6 +422,7 @@ export class ScriptRuntime {
       refProp('body', () => node.body);
       refProp('doctype', () => node.doctype);
       refProp('activeElement', () => node.activeElement ?? null);
+      refProp('currentScript', () => this.engine.currentScript ?? null);
       refProp('forms', () => node.querySelectorAll('form'));
       refProp('images', () => node.querySelectorAll('img'));
       refProp('scripts', () => node.querySelectorAll('script'));

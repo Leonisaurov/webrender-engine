@@ -1049,6 +1049,7 @@ assert.equal(vm.runInContext('characterDataApiResult', context),
 runtime.evalScript(`
   globalThis.documentApiReflectionResult = ['fonts', 'documentElement', 'doctype',
     'createElement', 'createRange', 'createTreeWalker', 'createNodeIterator',
+    'currentScript',
     'getElementsByName', 'dispatchEvent', 'addEventListener', 'appendChild',
     'insertBefore', 'removeChild', 'replaceChild', 'contains', 'hasChildNodes',
     'getRootNode', 'normalize', 'cloneNode', 'nodeValue', 'textContent'].every(name => name in document)
@@ -1093,6 +1094,19 @@ assert.equal(vm.runInContext('documentNodeMethodsResult', context), '9|#document
   'Document inherits and dispatches the supported Node tree and traversal APIs');
 assert.equal(vm.runInContext('documentEventApiResult', context), 'false|true|1|true',
   'document.dispatchEvent, cancellable events, and on-type handlers run through the Aurora document event target');
+const currentScriptElement = document.createElement('script');
+currentScriptElement.id = 'android-current-script';
+document.body.appendChild(currentScriptElement);
+engine.currentScript = currentScriptElement;
+runtime.evalScript(`globalThis.currentScriptResult = [document.currentScript === document.getElementById('android-current-script'),
+  document.currentScript === window.document.currentScript, document.currentScript.id].join('|');`);
+assert.deepEqual(runtimeErrors, [], `Android document.currentScript resolves without bridge errors: ${JSON.stringify(runtimeErrors)}`);
+assert.equal(vm.runInContext('currentScriptResult', context), 'true|true|android-current-script',
+  'Android exposes the currently evaluated Aurora script node to the guest realm');
+engine.currentScript = null;
+runtime.evalScript(`globalThis.currentScriptAfterEvaluation = document.currentScript === null;`);
+assert.equal(vm.runInContext('currentScriptAfterEvaluation', context), true,
+  'Android document.currentScript is null outside classic script evaluation');
 runtime.evalScript(`
   const inlineOwnerNode = document.createElement('div'); inlineOwnerNode.id = 'inline-owner';
   const inlineProbe = document.createElement('span'); inlineProbe.id = 'inline-probe';

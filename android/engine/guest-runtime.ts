@@ -587,7 +587,7 @@ const BOOTSTRAP = [
   '  }',
   '  const documentMethodNames = new Set(["createElement", "createElementNS", "createTextNode", "createComment", "createDocumentFragment", "createRange", "createTreeWalker", "createNodeIterator", "createEvent", "getSelection", "getElementById", "querySelector", "querySelectorAll", "getElementsByTagName", "getElementsByClassName", "getElementsByName", "elementFromPoint", "elementsFromPoint", "write", "writeln", "addEventListener", "removeEventListener", "dispatchEvent"]);',
   '  const documentNodeMethodNames = new Set(["appendChild", "insertBefore", "removeChild", "replaceChild", "remove", "contains", "hasChildNodes", "getRootNode", "isSameNode", "isEqualNode", "compareDocumentPosition", "lookupPrefix", "lookupNamespaceURI", "isDefaultNamespace", "normalize", "cloneNode", "append", "prepend", "replaceChildren"]);',
-  '  const documentPropertyNames = new Set(["fonts", "documentElement", "head", "body", "activeElement", "parentNode", "parentElement", "ownerDocument", "childNodes", "children", "firstChild", "lastChild", "firstElementChild", "lastElementChild", "doctype", "childElementCount", "isConnected", "title", "URL", "documentURI", "readyState", "compatMode", "forms", "images", "scripts", "links", "anchors", "styleSheets", "visibilityState", "hidden", "characterSet", "charset", "referrer", "nodeType", "nodeName", "nodeValue", "textContent", "defaultView", "__auroraNodeId"]);',
+  '  const documentPropertyNames = new Set(["fonts", "documentElement", "head", "body", "activeElement", "currentScript", "parentNode", "parentElement", "ownerDocument", "childNodes", "children", "firstChild", "lastChild", "firstElementChild", "lastElementChild", "doctype", "childElementCount", "isConnected", "title", "URL", "documentURI", "readyState", "compatMode", "forms", "images", "scripts", "links", "anchors", "styleSheets", "visibilityState", "hidden", "characterSet", "charset", "referrer", "nodeType", "nodeName", "nodeValue", "textContent", "defaultView", "__auroraNodeId"]);',
   '  const document = new Proxy(Object.create(HTMLDocument.prototype), {',
   '    get(_target, key) {',
   '      if (key === "fonts") return documentFonts;',
@@ -1695,6 +1695,7 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
       case 'head': return this.value(this.engine.document.head);
       case 'body': return this.value(this.engine.document.body);
       case 'activeElement': return this.value(this.engine.document.activeElement);
+      case 'currentScript': return this.value(this.engine.currentScript ?? null);
       case 'parentNode': case 'parentElement': case 'ownerDocument': return null;
       case 'childNodes': return this.value(this.liveCollectionValue(this.engine.document, 'childNodes', 'NodeList'));
       case 'children': return this.value(this.liveCollectionValue(this.engine.document, 'children', 'HTMLCollection'));

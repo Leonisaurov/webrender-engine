@@ -495,6 +495,8 @@ export class RenderEngine {
   inspectMode = false;
   highlightElement: Element | null = null;
   currentUrl = 'about:blank';
+  /** Script element currently being evaluated, or null outside a classic script. */
+  currentScript: Element | null = null;
   baseUrl = '';
   consoleEntries: ConsoleEntry[] = [];
   ready = false;
@@ -1021,13 +1023,13 @@ export class RenderEngine {
             if (options.signal?.aborted) return;
             if (!networkResponseOk(res)) throw new Error(`HTTP ${res.status} al cargar ${resolved}`);
             const code = networkResponseText(res);
-            this.runScript(code, resolved, type === 'module');
+            this.runScript(code, resolved, type === 'module', script);
           } catch (err: any) {
             if (options.signal?.aborted) continue;
             this.log(`[js] fallo al cargar script ${src}: ${err?.message ?? String(err)}`, 'error', 'engine');
           }
         } else {
-          this.runScript(script.textContent ?? '', url, type === 'module');
+          this.runScript(script.textContent ?? '', url, type === 'module', script);
         }
       }
     }
@@ -1067,14 +1069,20 @@ export class RenderEngine {
     this.events = this.input;
   }
 
-  runScript(code: string, filename: string, isModule: boolean) {
+  runScript(code: string, filename: string, isModule: boolean, scriptElement: Element | null = null) {
     if (!this.scriptRuntime) return;
     this.scriptEvaluations++;
-    if (isModule) {
-      this.moduleScriptEvaluations++;
-      this.scriptRuntime.evalModule(code, filename);
-    } else {
-      this.scriptRuntime.evalScript(code, filename);
+    const previousScript = this.currentScript;
+    this.currentScript = isModule ? null : scriptElement;
+    try {
+      if (isModule) {
+        this.moduleScriptEvaluations++;
+        this.scriptRuntime.evalModule(code, filename);
+      } else {
+        this.scriptRuntime.evalScript(code, filename);
+      }
+    } finally {
+      this.currentScript = previousScript;
     }
   }
 

@@ -12,22 +12,24 @@ try {
   const result = await page.evaluate(async () => {
     const creates = [];
     const executed = [];
+    const currentScripts = [];
     const factory = async engine => {
       creates.push(engine.currentUrl);
       return {
         consoleSink() {},
         onError() {},
-        evalScript(code, filename) { executed.push([code, filename]); },
-        evalModule(code, filename) { executed.push([code, filename]); },
+        evalScript(code, filename) { executed.push([code, filename]); currentScripts.push(engine.currentScript?.id ?? null); },
+        evalModule(code, filename) { executed.push([code, filename]); currentScripts.push(engine.currentScript ?? null); },
         fireWindowEvent() {},
         fireMediaQueryChanges() {},
         dispose() {},
       };
     };
-    const create = () => new window.__ENGINE__.constructor({
+    const create = (options = {}) => new window.__ENGINE__.constructor({
       canvas: document.createElement('canvas'),
       viewport: { width: 320, height: 480 },
       scriptRuntimeFactory: factory,
+      ...options,
     });
 
     const noScript = create();
@@ -40,17 +42,27 @@ try {
     const createsForData = creates.length;
     dataScript.destroy();
 
-    const scripted = create();
-    await scripted.loadDocument('<html><body><script>window.didRun = 1;</script></body></html>', 'https://fixture.invalid/script');
+    const scripted = create({
+      networkBackend: { async request() { return { status: 200, statusText: 'OK', headers: {}, body: 'window.externalDidRun = 1;' }; } },
+    });
+    await scripted.loadDocument('<html><body><script id="classic-inline">window.didRun = 1;</script><script id="classic-external" src="/external.js"></script><script id="module-inline" type="module">export const loaded = true;</script></body></html>', 'https://fixture.invalid/script');
     const createsForExecutable = creates.length;
+    const scriptAfterEvaluation = scripted.currentScript;
     scripted.destroy();
-    return { createsForStatic, createsForData, createsForExecutable, executed };
+    return { createsForStatic, createsForData, createsForExecutable, executed, currentScripts, scriptAfterEvaluation };
   });
 
   assert.equal(result.createsForStatic, 0, 'static documents must not initialize a page JS runtime');
   assert.equal(result.createsForData, 0, 'non-executable data scripts must not initialize a page JS runtime');
   assert.equal(result.createsForExecutable, 1, 'executable scripts must initialize the injected runtime');
-  assert.deepEqual(result.executed, [['window.didRun = 1;', 'https://fixture.invalid/script']]);
+  assert.deepEqual(result.executed, [
+    ['window.didRun = 1;', 'https://fixture.invalid/script'],
+    ['window.externalDidRun = 1;', 'https://fixture.invalid/external.js'],
+    ['export const loaded = true;', 'https://fixture.invalid/script'],
+  ]);
+  assert.deepEqual(result.currentScripts, ['classic-inline', 'classic-external', null],
+    'document.currentScript is the originating inline or external classic element and is null for modules');
+  assert.equal(result.scriptAfterEvaluation, null, 'document.currentScript resets when evaluation finishes');
   console.log('Lazy page-script runtime factory checks passed');
 } finally {
   await browser.close();
