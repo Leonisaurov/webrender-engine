@@ -11,6 +11,7 @@
 #define AURORA_MAX_JAVA_RESULT_BYTES (1024 * 1024)
 #define AURORA_MAX_TEXT_REQUEST_BYTES (16 * 1024)
 #define AURORA_MAX_TEXT_RESPONSE_BYTES 512
+#define AURORA_MAX_CRYPTO_RANDOM_BYTES 24576
 #define AURORA_MAX_TEXT_MEASURE_CALLS_PER_EVALUATION 8192
 #define AURORA_MAX_CANVAS_READ_REQUEST_BYTES (1024 * 1024)
 #define AURORA_MAX_CANVAS_READ_RESPONSE_BYTES (60 * 1024)
@@ -50,6 +51,7 @@ struct AuroraRuntime {
     jmethodID resource_poll_method;
     jmethodID resource_cancel_method;
     jmethodID text_measure_method;
+    jmethodID crypto_random_method;
     jmethodID canvas_read_method;
     jmethodID request_frame_method;
     jmethodID cancel_frame_method;
@@ -422,6 +424,46 @@ static JSValue native_text_measure(JSContext *context, JSValueConst this_value,
     if (response_length > AURORA_MAX_TEXT_RESPONSE_BYTES) {
         free(response);
         return JS_NewString(context, "null");
+    }
+    JSValue result = JS_NewStringLen(context, response, response_length);
+    free(response);
+    return result;
+}
+
+/* Secure random bytes are supplied only by Android's SecureRandom provider. */
+static JSValue native_crypto_random(JSContext *context, JSValueConst this_value,
+                                    int argc, JSValueConst *argv) {
+    (void)this_value;
+    AuroraRuntime *state = (AuroraRuntime *)JS_GetContextOpaque(context);
+    if (state == NULL || state->current_env == NULL || state->runtime_class == NULL ||
+        state->crypto_random_method == NULL || !pthread_equal(state->owner_thread, pthread_self())) {
+        return JS_ThrowInternalError(context, "Android secure random bridge is unavailable");
+    }
+    double requested = 0.0;
+    if (argc != 1 || !JS_IsNumber(argv[0]) || JS_ToFloat64(context, &requested, argv[0]) < 0 ||
+        !isfinite(requested) || floor(requested) != requested || requested < 1 ||
+        requested > AURORA_MAX_CRYPTO_RANDOM_BYTES) {
+        return JS_ThrowRangeError(context, "Android secure random request is outside the supported range");
+    }
+
+    JNIEnv *env = state->current_env;
+    jstring java_response = (jstring)(*env)->CallStaticObjectMethod(
+        env, state->runtime_class, state->crypto_random_method, (jint)requested);
+    if ((*env)->ExceptionCheck(env)) {
+        (*env)->ExceptionClear(env);
+        if (java_response != NULL) (*env)->DeleteLocalRef(env, java_response);
+        return JS_ThrowInternalError(context, "Android secure random provider failed");
+    }
+    if (java_response == NULL) return JS_ThrowInternalError(context, "Android secure random provider returned no bytes");
+
+    size_t response_length = 0;
+    char *response = java_string_to_utf8(env, java_response, &response_length);
+    (*env)->DeleteLocalRef(env, java_response);
+    if (response == NULL) return JS_ThrowInternalError(context, "Unable to read Android secure random bytes");
+    const size_t expected_length = ((size_t)requested + 2) / 3 * 4;
+    if (response_length != expected_length || response_length > 32768) {
+        free(response);
+        return JS_ThrowInternalError(context, "Android secure random provider returned an invalid byte count");
     }
     JSValue result = JS_NewStringLen(context, response, response_length);
     free(response);
@@ -1008,6 +1050,8 @@ Java_com_aurora_runtime_NativeQuickJsRuntime_nativeCreate(JNIEnv *env, jclass ty
         env, type, "cancelPageResourceRequest", "(J)V");
     jmethodID text_measure_method = (*env)->GetStaticMethodID(
         env, type, "measureTextMetrics", "(Ljava/lang/String;)Ljava/lang/String;");
+    jmethodID crypto_random_method = (*env)->GetStaticMethodID(
+        env, type, "randomBytesBase64", "(I)Ljava/lang/String;");
     jmethodID canvas_read_method = (*env)->GetStaticMethodID(
         env, type, "readCanvasPixels", "(Ljava/lang/String;DDIIDD)Ljava/lang/String;");
     jmethodID request_frame_method = (*env)->GetStaticMethodID(
@@ -1019,7 +1063,7 @@ Java_com_aurora_runtime_NativeQuickJsRuntime_nativeCreate(JNIEnv *env, jclass ty
     jmethodID cancel_timer_method = (*env)->GetStaticMethodID(
         env, type, "cancelTimerFromNative", "(JI)V");
     if (resource_request_method == NULL || resource_start_method == NULL || resource_poll_method == NULL ||
-        resource_cancel_method == NULL || text_measure_method == NULL || canvas_read_method == NULL || request_frame_method == NULL ||
+        resource_cancel_method == NULL || text_measure_method == NULL || crypto_random_method == NULL || canvas_read_method == NULL || request_frame_method == NULL ||
         cancel_frame_method == NULL || schedule_timer_method == NULL || cancel_timer_method == NULL) return 0;
     jclass runtime_class = (jclass)(*env)->NewGlobalRef(env, type);
     if (runtime_class == NULL) {
@@ -1039,6 +1083,7 @@ Java_com_aurora_runtime_NativeQuickJsRuntime_nativeCreate(JNIEnv *env, jclass ty
     state->resource_poll_method = resource_poll_method;
     state->resource_cancel_method = resource_cancel_method;
     state->text_measure_method = text_measure_method;
+    state->crypto_random_method = crypto_random_method;
     state->canvas_read_method = canvas_read_method;
     state->request_frame_method = request_frame_method;
     state->cancel_frame_method = cancel_frame_method;
@@ -1084,6 +1129,8 @@ Java_com_aurora_runtime_NativeQuickJsRuntime_nativeCreate(JNIEnv *env, jclass ty
                                                        "__auroraNativeResourceCancel", 1);
     JSValue text_measure_function = JS_NewCFunction(state->context, native_text_measure,
                                                      "__auroraNativeTextMeasure", 1);
+    JSValue crypto_random_function = JS_NewCFunction(state->context, native_crypto_random,
+                                                       "__auroraNativeCryptoRandom", 1);
     JSValue canvas_read_function = JS_NewCFunction(state->context, native_canvas_read,
                                                     "__auroraNativeCanvasRead", 7);
     JSValue request_frame_function = JS_NewCFunction(state->context, native_request_frame,
@@ -1109,6 +1156,9 @@ Java_com_aurora_runtime_NativeQuickJsRuntime_nativeCreate(JNIEnv *env, jclass ty
         JS_IsException(text_measure_function) ||
         JS_DefinePropertyValueStr(state->context, global, "__auroraNativeTextMeasure",
                                   text_measure_function, JS_PROP_CONFIGURABLE | JS_PROP_WRITABLE) < 0 ||
+        JS_IsException(crypto_random_function) ||
+        JS_DefinePropertyValueStr(state->context, global, "__auroraNativeCryptoRandom",
+                                  crypto_random_function, JS_PROP_CONFIGURABLE | JS_PROP_WRITABLE) < 0 ||
         JS_IsException(canvas_read_function) ||
         JS_DefinePropertyValueStr(state->context, global, "__auroraNativeCanvasRead",
                                   canvas_read_function, JS_PROP_CONFIGURABLE | JS_PROP_WRITABLE) < 0 ||

@@ -24,6 +24,8 @@ import java.net.URL;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.security.SecureRandom;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
@@ -68,11 +70,13 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
     private static final int MAX_WEB_FONT_BYTES = 512 * 1024;
     private static final int MAX_WEB_FONT_CACHE_BYTES = 6 * 1024 * 1024;
     private static final int MAX_WEB_FONT_CACHE_ENTRIES = 16;
+    private static final int MAX_CRYPTO_RANDOM_BYTES = 24_576;
     private static final int MAX_TEXT_REQUEST_CHARS = 16 * 1024;
     private static final int MAX_TEXT_RUN_CHARS = 4_096;
     private static final int MAX_TEXT_CACHE_ENTRIES = 512;
     private static final int MAX_TEXT_CACHE_CHARS = 128 * 1024;
     private static final AtomicLong NEXT_PAGE_REQUEST_ID = new AtomicLong(1);
+    private static final SecureRandom CRYPTO_RANDOM = new SecureRandom();
     private static final ConcurrentMap<Long, PageResourceRequest> PAGE_RESOURCE_REQUESTS = new ConcurrentHashMap<>();
     private static final ThreadPoolExecutor PAGE_RESOURCE_EXECUTOR = new ThreadPoolExecutor(
             2, 2, 0L, TimeUnit.MILLISECONDS, new ArrayBlockingQueue<Runnable>(4), new ThreadFactory() {
@@ -544,6 +548,20 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
      */
     private static String requestResource(String rawUrl, String destination, String method) throws Exception {
         return requestResource(rawUrl, destination, method, null, null, null, false);
+    }
+
+    /** Supplies bounded cryptographic bytes to the isolated page runtime. */
+    private static String randomBytesBase64(int length) {
+        if (length < 1 || length > MAX_CRYPTO_RANDOM_BYTES) {
+            throw new IllegalArgumentException("Android secure random request is outside the supported range");
+        }
+        byte[] bytes = new byte[length];
+        CRYPTO_RANDOM.nextBytes(bytes);
+        try {
+            return Base64.encodeToString(bytes, Base64.NO_WRAP);
+        } finally {
+            Arrays.fill(bytes, (byte) 0);
+        }
     }
 
     private static String requestResource(String rawUrl, String destination, String method,

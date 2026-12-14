@@ -160,6 +160,16 @@ const fetchBridge = {
 };
 const fakeFonts = new Map();
 const fakeFontPollCounts = new Map();
+const cryptoRandomLengths = [];
+let nextCryptoByte = 0;
+const cryptoBridge = {
+  randomBytes(length) {
+    cryptoRandomLengths.push(length);
+    const bytes = Buffer.alloc(length);
+    for (let index = 0; index < length; index++) bytes[index] = nextCryptoByte++ & 255;
+    return bytes.toString('base64');
+  },
+};
 let synchronousFontLoads = 0;
 let nextFakeFontId = 1;
 const fontBridge = {
@@ -208,9 +218,48 @@ runtime = new AndroidGuestScriptRuntime(
   fetchBridge,
   (...args) => { canvasReadbackCalls.push(args); return '/wAA/w=='; },
   fontBridge,
+  cryptoBridge,
 );
 const runtimeErrors = [];
 runtime.onError = (error, source) => runtimeErrors.push({ message: String(error?.message ?? error), source });
+
+runtime.evalScript(`
+  const randomBytes = new Uint8Array(8);
+  const randomView = randomBytes.subarray(2, 7);
+  const returnedRandomView = crypto.getRandomValues(randomView);
+  const uuid = crypto.randomUUID();
+  let dataViewError = '', floatArrayError = '', quotaError = '';
+  try { crypto.getRandomValues(new DataView(new ArrayBuffer(4))); } catch (error) { dataViewError = error.name; }
+  try { crypto.getRandomValues(new Float32Array(1)); } catch (error) { floatArrayError = error.name; }
+  try { crypto.getRandomValues(new Uint8Array(65537)); } catch (error) { quotaError = error.name; }
+  const zeroLength = new Uint8Array(0);
+  const emptyRandomView = crypto.getRandomValues(zeroLength);
+  globalThis.cryptoResult = [isSecureContext, window.isSecureContext, crypto === window.crypto,
+    Object.prototype.toString.call(crypto), returnedRandomView === randomView, randomBytes.join(','),
+    uuid, dataViewError, floatArrayError, quotaError, emptyRandomView === zeroLength].join('|');
+`);
+assert.ok('cryptoResult' in context,
+  `guest secure crypto script failed: ${JSON.stringify(runtimeErrors)}`);
+const cryptoResult = vm.runInContext('cryptoResult', context).split('|');
+assert.deepEqual(cryptoResult.slice(0, 5), ['true', 'true', 'true', '[object Crypto]', 'true'],
+  'Web Crypto exposes an immutable Crypto object and recognizes HTTPS as a secure context');
+assert.equal(cryptoResult[5], '0,0,0,1,2,3,4,0',
+  'getRandomValues fills only the requested integer typed-array view');
+assert.match(cryptoResult[6], /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+  'randomUUID sets the RFC 4122 version 4 and variant bits');
+assert.deepEqual(cryptoResult.slice(7), ['TypeError', 'TypeError', 'QuotaExceededError', 'true'],
+  'getRandomValues rejects DataView, floating views and oversized requests, while accepting empty arrays');
+assert.deepEqual(cryptoRandomLengths, [5, 16],
+  'guest cryptographic requests use the native secure random bridge and skip zero length arrays');
+engine.currentUrl = 'http://example.invalid/page';
+runtime.evalScript(`globalThis.insecureCryptoResult = [isSecureContext, typeof crypto.randomUUID].join('|');`);
+assert.equal(vm.runInContext('insecureCryptoResult', context), 'false|undefined',
+  'randomUUID is exposed only to secure origins');
+engine.currentUrl = 'http://127.0.0.1:4174/page';
+runtime.evalScript(`globalThis.loopbackCryptoResult = [isSecureContext, typeof crypto.randomUUID].join('|');`);
+assert.equal(vm.runInContext('loopbackCryptoResult', context), 'true|function',
+  'HTTP loopback is treated as a secure context');
+engine.currentUrl = 'https://aurora.test/page';
 
 runtime.evalScript(`
   const card = document.createElement('section');

@@ -47,6 +47,7 @@ type AndroidFetchBridge = {
   poll(id: number): NetworkResponse | { __auroraError: string } | null;
   cancel(id: number): void;
 };
+type AndroidCryptoBridge = { randomBytes(length: number): string };
 type AndroidFetchRecord = {
   url: string; mode: string; origin: string; method: string; redirect: string; headers: Record<string, string>;
   requestBodyBase64: string; expectedRequestLength: number; expectedRequestEncodedLength: number;
@@ -71,6 +72,7 @@ const CHARACTER_DATA_METHOD_NAMES = new Set(['appendData', 'deleteData', 'insert
 const MAX_STORAGE_CHARS = 5 * 1024 * 1024;
 const MAX_FETCH_BODY_BYTES = 512 * 1024;
 const MAX_FETCH_BODY_BASE64_CHARS = Math.ceil(MAX_FETCH_BODY_BYTES / 3) * 4;
+const MAX_CRYPTO_RANDOM_BYTES = 24_576;
 const MAX_FETCHES = 4;
 const MAX_FETCH_CHUNK_CHARS = 8 * 1024;
 const MAX_FETCH_REQUEST_CHUNK_CHARS = 1_500;
@@ -575,6 +577,12 @@ const BOOTSTRAP = [
   '    flush(); return output;',
   '  };',
   '  const decodeBase64 = input => { const text = String(input); if (text.length % 4 !== 0) throw new TypeError("Invalid binary response encoding"); const padding = text.endsWith("==") ? 2 : text.endsWith("=") ? 1 : 0; const bytes = new Uint8Array(text.length / 4 * 3 - padding); let output = 0; for (let index = 0; index < text.length; index += 4) { const a = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/".indexOf(text[index]), b = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/".indexOf(text[index + 1]), c = text[index + 2] === "=" ? 0 : "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/".indexOf(text[index + 2]), d = text[index + 3] === "=" ? 0 : "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/".indexOf(text[index + 3]); if (a < 0 || b < 0 || c < 0 || d < 0) throw new TypeError("Invalid binary response encoding"); const value = (a << 18) | (b << 12) | (c << 6) | d; if (output < bytes.length) bytes[output++] = value >> 16; if (output < bytes.length) bytes[output++] = value >> 8; if (output < bytes.length) bytes[output++] = value; } return bytes; };',
+  '  const secureContext = () => { const protocol = String(location.protocol).toLowerCase(), host = String(location.hostname).toLowerCase().replace(/^\\[|\\]$/g, "").replace(/\\.$/, ""); if (protocol === "https:" || protocol === "wss:") return true; if (protocol !== "http:") return false; if (host === "localhost" || host.endsWith(".localhost") || host === "::1") return true; const parts = host.split("."); return parts.length === 4 && Number(parts[0]) === 127 && parts.every(part => /^\\d{1,3}$/.test(part) && Number(part) <= 255); };',
+  '  const typedArrayTagGetter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Uint8Array.prototype), Symbol.toStringTag)?.get;',
+  '  const integerTypedArrayTags = new Set(["Int8Array", "Uint8Array", "Uint8ClampedArray", "Int16Array", "Uint16Array", "Int32Array", "Uint32Array", "BigInt64Array", "BigUint64Array"]);',
+  '  const getRandomValues = view => { if (!ArrayBuffer.isView(view) || !typedArrayTagGetter || !integerTypedArrayTags.has(typedArrayTagGetter.call(view))) throw new TypeError("Crypto.getRandomValues requires an integer TypedArray"); if (view.byteLength > 65536) throw new DOMException("The requested byte length exceeds 65,536 bytes", "QuotaExceededError"); const bytes = new Uint8Array(view.buffer, view.byteOffset, view.byteLength); for (let offset = 0; offset < bytes.length; offset += 24576) { const length = Math.min(bytes.length - offset, 24576); const encoded = rpc({ op: "crypto.randomBytes", length }); const random = decodeBase64(encoded); if (random.length !== length) throw new Error("Android secure random source returned the wrong byte count"); bytes.set(random, offset); } return view; };',
+  '  const randomUUID = () => { if (!secureContext()) throw new DOMException("Crypto.randomUUID requires a secure context", "SecurityError"); const bytes = getRandomValues(new Uint8Array(16)); bytes[6] = (bytes[6] & 15) | 64; bytes[8] = (bytes[8] & 63) | 128; const hex = Array.from(bytes, value => value.toString(16).padStart(2, "0")); return hex.slice(0, 4).join("") + "-" + hex.slice(4, 6).join("") + "-" + hex.slice(6, 8).join("") + "-" + hex.slice(8, 10).join("") + "-" + hex.slice(10).join(""); };',
+  '  const cryptoObject = {}; Object.defineProperty(cryptoObject, Symbol.toStringTag, { value: "Crypto" }); Object.defineProperties(cryptoObject, { getRandomValues: { value: getRandomValues }, randomUUID: { get: () => secureContext() ? randomUUID : undefined } }); Object.freeze(cryptoObject); globalThis.crypto = cryptoObject; Object.defineProperty(globalThis, "isSecureContext", { configurable: true, enumerable: true, get: secureContext });',
   '  const encodeBase64 = bytes => { let encoded = ""; for (let start = 0; start < bytes.length; start += 3072) { const end = Math.min(bytes.length, start + 3072); let chunk = ""; for (let index = start; index < end; index += 3) { const first = bytes[index] & 255, hasSecond = index + 1 < end, hasThird = index + 2 < end, second = hasSecond ? bytes[index + 1] & 255 : 0, third = hasThird ? bytes[index + 2] & 255 : 0; chunk += "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"[first >> 2] + "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"[((first & 3) << 4) | (second >> 4)] + (hasSecond ? "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"[((second & 15) << 2) | (third >> 6)] : "=") + (hasThird ? "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"[third & 63] : "="); } encoded += chunk; } return encoded; };',
   '  const bytesFromBodyPart = (part, limit = 524288) => { if (part == null) return new Uint8Array(0); if (typeof part === "string") return encodeUtf8Limited(part, limit); if (part instanceof Blob) { const bytes = blobBytes.get(part); if (bytes.length > limit) throw new TypeError("Android binary body exceeds the 512 KiB limit"); return bytes; } if (part instanceof ArrayBuffer) { if (part.byteLength > limit) throw new TypeError("Android binary body exceeds the 512 KiB limit"); return new Uint8Array(part.slice(0)); } if (ArrayBuffer.isView(part)) { if (part.byteLength > limit) throw new TypeError("Android binary body exceeds the 512 KiB limit"); return new Uint8Array(part.buffer, part.byteOffset, part.byteLength).slice(); } return encodeUtf8Limited(String(part), limit); };',
   '  class Blob {',
@@ -830,6 +838,7 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
     private readonly fetchBridge?: AndroidFetchBridge,
     private readonly nativePixelReadback?: CanvasPixelReadback,
     fontBridge?: AndroidFontBridge,
+    private readonly cryptoBridge?: AndroidCryptoBridge,
   ) {
     this.fontBridge = fontBridge;
     this.origin = this.originFor(this.engine.currentUrl);
@@ -1161,6 +1170,20 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
       case 'font.loadMatching': {
         if (!this.fontBridge) throw new Error('Android web FontFace is unavailable');
         return this.fontBridge.loadMatching(boundedString(request.font, 256));
+      }
+      case 'crypto.randomBytes': {
+        const length = request.length;
+        if (!Number.isSafeInteger(length) || length < 1 || length > MAX_CRYPTO_RANDOM_BYTES) {
+          throw Object.assign(new Error('Android crypto byte request is outside the supported range'), { name: 'QuotaExceededError' });
+        }
+        if (!this.cryptoBridge) throw new Error('Android secure random source is unavailable');
+        const encoded = this.cryptoBridge.randomBytes(length);
+        const expectedLength = Math.ceil(length / 3) * 4;
+        if (typeof encoded !== 'string' || encoded.length !== expectedLength ||
+            !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(encoded)) {
+          throw new Error('Android secure random source returned invalid bytes');
+        }
+        return encoded;
       }
       case 'selection.textOffset': return this.selectionTextOffset(request);
       case 'selection.paintRange': return this.selectionPaintRange(request);
@@ -3114,6 +3137,7 @@ export function createAndroidGuestRuntime(
   fetchBridge?: AndroidFetchBridge,
   nativePixelReadback?: CanvasPixelReadback,
   fontBridge?: AndroidFontBridge,
+  cryptoBridge?: AndroidCryptoBridge,
 ): AndroidGuestScriptRuntime {
-  return new AndroidGuestScriptRuntime(engine, nativeEval, nativeDispose, scheduler, fetchBridge, nativePixelReadback, fontBridge);
+  return new AndroidGuestScriptRuntime(engine, nativeEval, nativeDispose, scheduler, fetchBridge, nativePixelReadback, fontBridge, cryptoBridge);
 }

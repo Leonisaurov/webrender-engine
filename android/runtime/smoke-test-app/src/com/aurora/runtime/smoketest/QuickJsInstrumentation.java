@@ -240,6 +240,16 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     + "#css-font{font:400 20px 'Aurora CSS Font'}#guest-font{font:400 20px 'Aurora Guest Font'}"
                     + "</style></head><body><p id=css-font>AURORA_CSS_FONT_OK</p>"
                     + "<p id=guest-font-status>pending</p><script>"
+                    + "const cryptoView=new Uint8Array(24).subarray(4,20);const cryptoResult=crypto.getRandomValues(cryptoView);"
+                    + "const cryptoAgain=crypto.getRandomValues(new Uint8Array(16));const cryptoUuid=crypto.randomUUID();"
+                    + "let cryptoDataViewError='',cryptoFloatError='',cryptoQuotaError='';"
+                    + "try{crypto.getRandomValues(new DataView(new ArrayBuffer(4)))}catch(error){cryptoDataViewError=error.name}"
+                    + "try{crypto.getRandomValues(new Float32Array(1))}catch(error){cryptoFloatError=error.name}"
+                    + "try{crypto.getRandomValues(new Uint8Array(65537))}catch(error){cryptoQuotaError=error.name}"
+                    + "const cryptoOk=isSecureContext&&cryptoResult===cryptoView&&cryptoView.some(value=>value!==0)"
+                    + "&&cryptoView.some((value,index)=>value!==cryptoAgain[index])"
+                    + "&&/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(cryptoUuid)"
+                    + "&&cryptoDataViewError==='TypeError'&&cryptoFloatError==='TypeError'&&cryptoQuotaError==='QuotaExceededError';"
                     + "const face=new FontFace('Aurora Guest Font','url(/test-font.ttf)',{weight:'400'});"
                     + "const localFace=new FontFace('Aurora Local Alias','local(\\\"sans-serif\\\")',{weight:'400'});"
                     + "const fontEvents=[];let readySettled=false;"
@@ -263,7 +273,7 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     + "&&document.fonts.check(\"20px 'Aurora Guest Font'\")"
                     + "&&document.fonts.status==='loaded'&&readySettled"
                     + "&&fontEvents.join('|')==='loading:true:0|loadingdone:true:2'"
-                    + "&&cssomOk&&cssomTextOk?'AURORA_GUEST_FONT_OK|AURORA_LOCAL_FONT_OK|AURORA_FONT_EVENTS_OK|AURORA_CSSOM_MUTATION_OK':'GUEST_FONT_API_FAIL:events='+fontEvents.join('|')+':ready='+readySettled+':status='+document.fonts.status}).catch(error=>{"
+                    + "&&cssomOk&&cssomTextOk&&cryptoOk?'AURORA_GUEST_FONT_OK|AURORA_LOCAL_FONT_OK|AURORA_FONT_EVENTS_OK|AURORA_CSSOM_MUTATION_OK|AURORA_CRYPTO_OK':'GUEST_FONT_API_FAIL:events='+fontEvents.join('|')+':ready='+readySettled+':status='+document.fonts.status+':crypto='+cryptoOk}).catch(error=>{"
                     + "document.getElementById('guest-font-status').textContent='GUEST_FONT_ERROR:'+error.message})"
                     + "</script></body></html>";
             String fontPage = runtime.evaluateAwaitingPromise("AuroraAndroid.load(" + JSONObject.quote(fontHtml)
@@ -288,7 +298,12 @@ public final class QuickJsInstrumentation extends Instrumentation {
                 throw new AssertionError("CSSStyleSheet.insertRule/deleteRule failed in Android QuickJS: "
                         + lastScheduledPageText);
             }
+            if (!lastScheduledPageText.contains("AURORA_CRYPTO_OK")) {
+                throw new AssertionError("Web Crypto secure random or UUID checks failed in Android QuickJS: "
+                        + lastScheduledPageText);
+            }
             result.putString("webFont", "CSS/guest/local fonts, FontFaceSet events and CSSOM mutation");
+            result.putString("crypto", "AURORA_CRYPTO_OK SecureRandom, getRandomValues and randomUUID");
             phase("web-font-complete");
 
             phase("page-fetch-start");

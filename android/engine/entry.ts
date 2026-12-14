@@ -29,6 +29,8 @@ const nativeTextMeasure = host.__auroraNativeTextMeasure;
 if (typeof nativeTextMeasure === 'function') delete host.__auroraNativeTextMeasure;
 const nativeCanvasRead = host.__auroraNativeCanvasRead;
 if (typeof nativeCanvasRead === 'function') delete host.__auroraNativeCanvasRead;
+const nativeCryptoRandom = host.__auroraNativeCryptoRandom;
+if (typeof nativeCryptoRandom === 'function') delete host.__auroraNativeCryptoRandom;
 let invalidateActiveTextBackend: () => void = () => {};
 const nativeGuestEval = host.__auroraNativeGuestEval;
 const nativeGuestDispose = host.__auroraNativeGuestDispose;
@@ -335,6 +337,9 @@ const androidPageRuntime = async (engine: RenderEngine): Promise<EngineScriptRun
     },
     nativeCanvasRead?.bind(host),
     androidGuestFontBridge,
+    typeof nativeCryptoRandom === 'function'
+      ? { randomBytes: (length: number) => nativeCryptoRandom.call(host, length) }
+      : undefined,
   );
   activeGuestRuntime = runtime;
   return runtime;
