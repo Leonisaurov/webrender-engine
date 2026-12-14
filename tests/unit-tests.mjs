@@ -1973,12 +1973,22 @@ const results = await page.evaluate(async () => {
       ? true
       : { ok: false, info: `dispatch result=${allowed}; Lua observed=${seen}` };
   });
-  test('eventos: KeyboardEvent de Lua conserva sus campos en QuickJS y Lua', async () => {
+  test('eventos: KeyboardEvent y MouseEvent de Lua conservan sus campos en QuickJS y Lua', async () => {
     E.scriptRuntime.evalScript(`
-      globalThis.__luaKeyboardEventFields = null;
+      globalThis.__luaConstructedEventFields = [];
       document.body.addEventListener('lua-keyboard-constructor', event => {
-        globalThis.__luaKeyboardEventFields = JSON.stringify([
-          event.type, event.bubbles, event.cancelable, event.key, event.code, event.repeat,
+        globalThis.__luaConstructedEventFields.push([
+          'keyboard', event.type, event.bubbles, event.cancelable, event.key, event.code, event.repeat,
+          event.altKey, event.ctrlKey, event.shiftKey, event.metaKey,
+          event.target === document.body, event.currentTarget === document.body, event.eventPhase,
+        ]);
+        event.preventDefault();
+      }, { once: true });
+      document.body.addEventListener('lua-mouse-constructor', event => {
+        globalThis.__luaConstructedEventFields.push([
+          'mouse', event.type, event.bubbles, event.cancelable, event.clientX, event.clientY,
+          event.pageX, event.pageY, event.button, event.buttons, event.detail,
+          event.relatedTarget === document.getElementById('lua-mouse-related-target'),
           event.altKey, event.ctrlKey, event.shiftKey, event.metaKey,
           event.target === document.body, event.currentTarget === document.body, event.eventPhase,
         ]);
@@ -1987,29 +1997,58 @@ const results = await page.evaluate(async () => {
     `);
     const runtimeReady = await E.runLuaScript(`
       local body = document.body
-      local luaSawFields = false
+      local luaSawKeyboardFields = false
       body:addEventListener('lua-keyboard-constructor', function(event)
-        luaSawFields = event.key == 'A' and event.code == 'KeyA' and event['repeat']
+        luaSawKeyboardFields = event.key == 'A' and event.code == 'KeyA' and event['repeat']
           and event.altKey and event.ctrlKey and event.shiftKey and event.metaKey
           and event.defaultPrevented
       end, { once = true })
-      local event = KeyboardEvent('lua-keyboard-constructor', {
+      local keyboard = KeyboardEvent('lua-keyboard-constructor', {
         bubbles = true, cancelable = true, key = 'A', code = 'KeyA', ['repeat'] = true,
         altKey = true, ctrlKey = true, shiftKey = true, metaKey = true,
       })
-      local allowed = body:dispatchEvent(event)
-      body:setAttribute('data-lua-keyboard-check', tostring(luaSawFields) .. '|'
-        .. tostring(event.defaultPrevented) .. '|' .. tostring(not allowed))
-    `, 'lua-keyboard-event-constructor.lua');
+      local keyboardAllowed = body:dispatchEvent(keyboard)
+      body:setAttribute('data-lua-keyboard-check', tostring(luaSawKeyboardFields) .. '|'
+        .. tostring(keyboard.defaultPrevented) .. '|' .. tostring(not keyboardAllowed))
+
+      local luaSawMouseFields = false
+      local relatedTarget = document:createElement('span')
+      relatedTarget.id = 'lua-mouse-related-target'
+      body:appendChild(relatedTarget)
+      body:addEventListener('lua-mouse-constructor', function(event)
+        luaSawMouseFields = event.clientX == 10 and event.clientY == 20 and event.pageX == 110 and event.pageY == 220
+          and event.button == 1 and event.buttons == 3 and event.detail == 2
+          and event.relatedTarget == relatedTarget
+          and event.altKey and event.ctrlKey and event.shiftKey and event.metaKey and event.defaultPrevented
+      end, { once = true })
+      local mouse = MouseEvent('lua-mouse-constructor', {
+        bubbles = true, cancelable = true, clientX = 10, clientY = 20, pageX = 110, pageY = 220,
+        button = 1, buttons = 3, detail = 2, relatedTarget = relatedTarget,
+        altKey = true, ctrlKey = true, shiftKey = true, metaKey = true,
+      })
+      local mouseAllowed = body:dispatchEvent(mouse)
+      body:setAttribute('data-lua-mouse-check', tostring(luaSawMouseFields) .. '|'
+        .. tostring(mouse.defaultPrevented) .. '|' .. tostring(not mouseAllowed))
+    `, 'lua-mouse-and-keyboard-event-constructors.lua');
     if (!runtimeReady) return { ok: false, info: 'Lua runtime did not initialize' };
-    const quickJsObserved = E.scriptRuntime.evalScript('globalThis.__luaKeyboardEventFields');
-    const luaObserved = E.document.body.getAttribute('data-lua-keyboard-check');
-    return quickJsObserved === JSON.stringify([
-      'lua-keyboard-constructor', true, true, 'A', 'KeyA', true, true, true, true, true,
-      true, true, 2,
-    ]) && luaObserved === 'true|true|true'
+    const quickJsObserved = E.scriptRuntime.evalScript('JSON.stringify(globalThis.__luaConstructedEventFields)');
+    const luaKeyboardObserved = E.document.body.getAttribute('data-lua-keyboard-check');
+    const luaMouseObserved = E.document.body.getAttribute('data-lua-mouse-check');
+    const expected = JSON.stringify([
+      [
+        'keyboard', 'lua-keyboard-constructor', true, true, 'A', 'KeyA', true, true, true, true, true,
+        true, true, 2,
+      ],
+      [
+        'mouse', 'lua-mouse-constructor', true, true, 10, 20, 110, 220, 1, 3, 2,
+        true, true, true, true, true, true, true, 2,
+      ],
+    ]);
+    return quickJsObserved === expected
+      && luaKeyboardObserved === 'true|true|true'
+      && luaMouseObserved === 'true|true|true'
       ? true
-      : { ok: false, info: `QuickJS=${quickJsObserved}; Lua=${luaObserved}` };
+      : { ok: false, info: `QuickJS=${quickJsObserved}; Lua keyboard=${luaKeyboardObserved}; Lua mouse=${luaMouseObserved}` };
   });
   test('eventos: hover cambia estilos', () => {
     const link = E.document.querySelector('.nav-link');
@@ -2250,7 +2289,9 @@ const results = await page.evaluate(async () => {
       while (Date.now() < deadline) {
         const now = rhythmClock();
         if (predicate(now)) return now;
-        await new Promise(resolve => setTimeout(resolve, 6));
+        // Sample on the browser's frame clock so the concert test observes the
+        // same frame updates that advance the Lua game clock.
+        await new Promise(resolve => requestAnimationFrame(resolve));
       }
       throw new Error(`rhythm clock timed out at ${rhythmClock()}`);
     };

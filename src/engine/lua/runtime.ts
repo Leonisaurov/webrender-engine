@@ -196,6 +196,7 @@ const OP_GLOBAL_FORM_DATA_CONSTRUCTOR = -1016;
 const OP_GLOBAL_EVENT_CONSTRUCTOR = -1017;
 const OP_GLOBAL_QUEUE_MICROTASK = -1018;
 const OP_GLOBAL_KEYBOARD_EVENT_CONSTRUCTOR = -1019;
+const OP_GLOBAL_MOUSE_EVENT_CONSTRUCTOR = -1020;
 
 const INSTRUCTION_GUARD_SOURCE = `
 do
@@ -785,6 +786,7 @@ export class LuaScriptRuntime implements LuaBindingContext {
     this.registerGlobal('FormData', OP_GLOBAL_FORM_DATA_CONSTRUCTOR);
     this.registerGlobal('Event', OP_GLOBAL_EVENT_CONSTRUCTOR);
     this.registerGlobal('KeyboardEvent', OP_GLOBAL_KEYBOARD_EVENT_CONSTRUCTOR);
+    this.registerGlobal('MouseEvent', OP_GLOBAL_MOUSE_EVENT_CONSTRUCTOR);
 
     const module = this.module!;
     const state = this.state;
@@ -868,6 +870,7 @@ export class LuaScriptRuntime implements LuaBindingContext {
         if (operationId === OP_GLOBAL_FORM_DATA_CONSTRUCTOR) return this.dispatchCreateFormData(state);
         if (operationId === OP_GLOBAL_EVENT_CONSTRUCTOR) return this.dispatchCreateEvent(state);
         if (operationId === OP_GLOBAL_KEYBOARD_EVENT_CONSTRUCTOR) return this.dispatchCreateKeyboardEvent(state);
+        if (operationId === OP_GLOBAL_MOUSE_EVENT_CONSTRUCTOR) return this.dispatchCreateMouseEvent(state);
 
         const operation = this.operationsById.get(operationId);
         if (!operation) throw new Error(`unknown Aurora Lua operation ${operationId}`);
@@ -1170,35 +1173,69 @@ export class LuaScriptRuntime implements LuaBindingContext {
   }
 
   private dispatchCreateKeyboardEvent(state: number): number {
+    return this.dispatchCreateMouseOrKeyboardEvent(state, 'KeyboardEvent', [
+      { name: 'bubbles', type: 'boolean', fallback: false },
+      { name: 'cancelable', type: 'boolean', fallback: false },
+      { name: 'key', type: 'DOMString', fallback: '' },
+      { name: 'code', type: 'DOMString', fallback: '' },
+      { name: 'repeat', type: 'boolean', fallback: false },
+      { name: 'altKey', type: 'boolean', fallback: false },
+      { name: 'ctrlKey', type: 'boolean', fallback: false },
+      { name: 'shiftKey', type: 'boolean', fallback: false },
+      { name: 'metaKey', type: 'boolean', fallback: false },
+    ]);
+  }
+
+  private dispatchCreateMouseEvent(state: number): number {
+    return this.dispatchCreateMouseOrKeyboardEvent(state, 'MouseEvent', [
+      { name: 'bubbles', type: 'boolean', fallback: false },
+      { name: 'cancelable', type: 'boolean', fallback: false },
+      { name: 'clientX', type: 'double', fallback: 0 },
+      { name: 'clientY', type: 'double', fallback: 0 },
+      { name: 'pageX', type: 'double', fallback: undefined },
+      { name: 'pageY', type: 'double', fallback: undefined },
+      { name: 'button', type: 'long', fallback: 0 },
+      { name: 'buttons', type: 'unsigned short', fallback: 0 },
+      { name: 'altKey', type: 'boolean', fallback: false },
+      { name: 'ctrlKey', type: 'boolean', fallback: false },
+      { name: 'shiftKey', type: 'boolean', fallback: false },
+      { name: 'metaKey', type: 'boolean', fallback: false },
+      { name: 'detail', type: 'long', fallback: 0 },
+      { name: 'relatedTarget', type: 'EventTarget?', fallback: null },
+    ]);
+  }
+
+  private dispatchCreateMouseOrKeyboardEvent(
+    state: number,
+    constructorName: 'MouseEvent' | 'KeyboardEvent',
+    fields: ReadonlyArray<{
+      name: string;
+      type: 'DOMString' | 'boolean' | 'double' | 'long' | 'unsigned short' | 'EventTarget?';
+      fallback: unknown;
+    }>,
+  ): number {
     const module = this.module!;
-    if (module._lua_gettop(state) < 1) throw new Error("bad argument #1 to 'KeyboardEvent' (string expected)");
+    if (module._lua_gettop(state) < 1) throw new Error(`bad argument #1 to '${constructorName}' (string expected)`);
     const type = String(this.readLuaArgument(state, 1, 'DOMString'));
     const top = module._lua_gettop(state);
     const optionsIndex = 2;
-    const init: Record<string, unknown> = {
-      bubbles: false, cancelable: false, key: '', code: '', repeat: false,
-      altKey: false, ctrlKey: false, shiftKey: false, metaKey: false,
-    };
+    const init: Record<string, unknown> = Object.fromEntries(fields.map(({ name, fallback }) => [name, fallback]));
     if (top >= optionsIndex && module._lua_type(state, optionsIndex) !== LUA_TNIL) {
       if (module._lua_type(state, optionsIndex) !== LUA_TTABLE) {
-        throw new Error("bad argument #2 to 'KeyboardEvent' (KeyboardEventInit table expected)");
+        throw new Error(`bad argument #2 to '${constructorName}' (${constructorName}Init table expected)`);
       }
-      const readField = (name: string, type: 'DOMString' | 'boolean'): unknown => {
+      for (const { name, type: fieldType } of fields) {
         module._lua_settop(state, top);
         try {
           this.pushLuaString(state, name);
           module._lua_rawget(state, optionsIndex);
-          return module._lua_type(state, top + 1) === LUA_TNIL
-            ? init[name]
-            : this.readLuaArgument(state, top + 1, type);
+          if (module._lua_type(state, top + 1) !== LUA_TNIL) {
+            init[name] = this.readLuaArgument(state, top + 1, fieldType);
+          }
         } finally {
           module._lua_settop(state, top);
         }
-      };
-      for (const name of ['bubbles', 'cancelable', 'repeat', 'altKey', 'ctrlKey', 'shiftKey', 'metaKey']) {
-        init[name] = readField(name, 'boolean');
       }
-      for (const name of ['key', 'code']) init[name] = readField(name, 'DOMString');
     }
     const event = new EngineEvent(type, init);
     // Synthetic Event constructors use EventInit's false defaults even when
@@ -1916,6 +1953,7 @@ export class LuaScriptRuntime implements LuaBindingContext {
       case 'Node':
       case 'Element':
       case 'Event':
+      case 'EventTarget':
         return this.readHostObject(state, index, type);
       case 'NodeOrDOMString':
         if (luaType === LUA_TUSERDATA) return this.readHostObject(state, index, 'Node');
@@ -2043,6 +2081,11 @@ export class LuaScriptRuntime implements LuaBindingContext {
     if (expectedInterface === 'Node' && !(value instanceof DomNode)) throw new Error('expected Node userdata');
     if (expectedInterface === 'Element' && !(value instanceof Element)) throw new Error('expected Element userdata');
     if (expectedInterface === 'Event' && !(value instanceof EngineEvent)) throw new Error('expected Event userdata');
+    if (expectedInterface === 'EventTarget'
+      && !(value instanceof DomNode)
+      && !(value && typeof value === 'object' && '__auroraLuaWindow' in value)) {
+      throw new Error('expected EventTarget userdata');
+    }
     return value;
   }
 

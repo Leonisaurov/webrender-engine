@@ -440,6 +440,11 @@ assert.equal(await runtime.execute(`
   local defaultKeyboard = KeyboardEvent("keydown")
   assert(not defaultKeyboard.bubbles and not defaultKeyboard.cancelable and defaultKeyboard.key == ""
     and defaultKeyboard.code == "" and not defaultKeyboard["repeat"] and not defaultKeyboard.altKey)
+  local defaultMouse = MouseEvent("click")
+  assert(not defaultMouse.bubbles and not defaultMouse.cancelable and defaultMouse.clientX == 0
+    and defaultMouse.clientY == 0 and defaultMouse.pageX == 0 and defaultMouse.pageY == 0
+    and defaultMouse.button == 0 and defaultMouse.buttons == 0 and defaultMouse.detail == 0
+    and defaultMouse.relatedTarget == nil)
   local keyboard = KeyboardEvent("lua-keyboard", {
     bubbles = true, cancelable = true, key = "A", code = "KeyA", ["repeat"] = true,
     altKey = true, ctrlKey = true, shiftKey = true, metaKey = true,
@@ -456,6 +461,26 @@ assert.equal(await runtime.execute(`
   end, { once = true })
   assert(keyboardTarget:dispatchEvent(keyboard) == false and keyboardSeen and keyboard.defaultPrevented)
   assert(keyboard.target == keyboardTarget and keyboard.currentTarget == nil and keyboard.eventPhase == 0)
+  local mouseRelatedTarget = document:createElement("span")
+  local mouse = MouseEvent("lua-mouse", {
+    bubbles = true, cancelable = true, clientX = 10, clientY = 20, pageX = 110, pageY = 220,
+    button = 1, buttons = 3, detail = 2, relatedTarget = mouseRelatedTarget,
+    altKey = true, ctrlKey = true, shiftKey = true, metaKey = true,
+  })
+  assert(mouse.bubbles and mouse.cancelable and mouse.clientX == 10 and mouse.clientY == 20
+    and mouse.pageX == 110 and mouse.pageY == 220 and mouse.button == 1 and mouse.buttons == 3
+    and mouse.detail == 2 and mouse.relatedTarget == mouseRelatedTarget
+    and mouse.altKey and mouse.ctrlKey and mouse.shiftKey and mouse.metaKey)
+  local mouseTarget = document:createElement("div")
+  local mouseSeen = false
+  mouseTarget:addEventListener("lua-mouse", function(event)
+    mouseSeen = event.clientX == 10 and event.clientY == 20 and event.pageX == 110 and event.pageY == 220
+      and event.button == 1 and event.buttons == 3 and event.detail == 2
+      and event.relatedTarget == mouseRelatedTarget
+      and event.altKey and event.ctrlKey and event.shiftKey and event.metaKey
+    event:preventDefault()
+  end, { once = true })
+  assert(mouseTarget:dispatchEvent(mouse) == false and mouseSeen and mouse.defaultPrevented)
   local parent = document:createElement("div")
   local target = document:createElement("button")
   parent:appendChild(target)

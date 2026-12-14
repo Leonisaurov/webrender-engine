@@ -320,6 +320,9 @@ export const AURORA_WEB_IDL: readonly WebIDLInterface[] = [
       attr('ctrlKey', 'boolean', 'Event.ctrlKey'), attr('shiftKey', 'boolean', 'Event.shiftKey'),
       attr('metaKey', 'boolean', 'Event.metaKey'),
       attr('clientX', 'double', 'Event.clientX'), attr('clientY', 'double', 'Event.clientY'),
+      attr('pageX', 'double', 'Event.pageX'), attr('pageY', 'double', 'Event.pageY'),
+      attr('button', 'long', 'Event.button'), attr('buttons', 'unsigned short', 'Event.buttons'),
+      attr('detail', 'any', 'Event.detail'), attr('relatedTarget', 'EventTarget?', 'Event.relatedTarget'),
     ],
     operations: [
       op('composedPath', 'Event.composedPath', 'sequence<EventTarget>'),

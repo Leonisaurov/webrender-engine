@@ -15,6 +15,19 @@
 ---@field ctrlKey? boolean
 ---@field shiftKey? boolean
 ---@field metaKey? boolean
+---@class MouseEventInit: EventInit
+---@field clientX? number
+---@field clientY? number
+---@field pageX? number
+---@field pageY? number
+---@field button? number
+---@field buttons? number
+---@field altKey? boolean
+---@field ctrlKey? boolean
+---@field shiftKey? boolean
+---@field metaKey? boolean
+---@field detail? integer
+---@field relatedTarget? EventTarget
 ---@class MutationObserverOptions
 ---@field childList? boolean
 ---@field attributes? boolean
@@ -539,6 +552,12 @@ function Performance:now() end
 ---@field metaKey boolean (read-only)
 ---@field clientX number (read-only)
 ---@field clientY number (read-only)
+---@field pageX number (read-only)
+---@field pageY number (read-only)
+---@field button integer (read-only)
+---@field buttons integer (read-only)
+---@field detail any (read-only)
+---@field relatedTarget EventTarget|nil (read-only)
 local Event = {}
 
 ---@return EventTarget[]
@@ -706,6 +725,9 @@ Event = nil
 
 ---@type fun(type: string, keyboardEventInitDict?: KeyboardEventInit): Event
 KeyboardEvent = nil
+
+---@type fun(type: string, mouseEventInitDict?: MouseEventInit): Event
+MouseEvent = nil
 
 ---@type AuroraTask
 task = nil
