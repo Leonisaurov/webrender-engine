@@ -376,6 +376,7 @@ const androidScheduler = createAndroidScheduler(nativeScheduler);
 const scheduler = androidScheduler.backend;
 
 let activeGuestRuntime: AndroidGuestScriptRuntime | null = null;
+let pageVisibilityState: 'visible' | 'hidden' = 'visible';
 
 type PendingStylesheetLoad = {
   url: string;
@@ -528,6 +529,7 @@ const androidPageRuntime = async (engine: RenderEngine): Promise<EngineScriptRun
     loadStylesheetTextAsync,
     androidStorageBridge,
   );
+  runtime.setVisibilityState(pageVisibilityState);
   activeGuestRuntime = runtime;
   return runtime;
 };
@@ -861,6 +863,12 @@ host.AuroraAndroid = Object.freeze({
       scriptEvaluations: activeEngine?.scriptEvaluations ?? 0,
       moduleEvaluations: activeEngine?.moduleScriptEvaluations ?? 0,
     };
+  },
+  setVisibilityState(state: 'visible' | 'hidden'): string {
+    if (state !== 'visible' && state !== 'hidden') throw new TypeError('Document visibility state must be visible or hidden');
+    pageVisibilityState = state;
+    activeGuestRuntime?.setVisibilityState(state);
+    return state;
   },
   scrollAt(x: number, y: number, deltaX: number, deltaY: number, dispatchWheel = true,
            pointerMoves: unknown[] = []): string {

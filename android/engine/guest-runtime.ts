@@ -1178,6 +1178,7 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
   private evaluating = false;
   private disposed = false;
   private documentTitle = '';
+  private documentVisibilityState: 'visible' | 'hidden' = 'visible';
   private readonly localStorageAreasByOrigin = new Map<string, Map<string, string>>();
   private readonly fetchRequests = new Map<number, AndroidFetchRecord>();
   private readonly cssReplacements = new Map<number, AndroidCssReplacementRecord>();
@@ -1255,6 +1256,13 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
 
   evalModule(code: string, filename = '<module>'): void {
     if (!this.disposed) this.evaluateGuest(String(code), String(filename), undefined, true);
+  }
+
+  setVisibilityState(state: 'visible' | 'hidden'): boolean {
+    if (this.disposed || (state !== 'visible' && state !== 'hidden') || this.documentVisibilityState === state) return false;
+    this.documentVisibilityState = state;
+    this.evaluateGuest('document.dispatchEvent(new Event("visibilitychange"))', '<visibilitychange>');
+    return true;
   }
 
   fireWindowEvent(event: EngineEvent): void {
@@ -1713,8 +1721,8 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
       case 'forms': case 'images': case 'scripts': case 'links': case 'anchors':
         return this.value(this.liveCollectionValue(this.engine.document, key, 'HTMLCollection'));
       case 'styleSheets': return { __auroraCssList: 'styleSheets' };
-      case 'visibilityState': return 'visible';
-      case 'hidden': return false;
+      case 'visibilityState': return this.documentVisibilityState;
+      case 'hidden': return this.documentVisibilityState === 'hidden';
       case 'characterSet': case 'charset': return 'UTF-8';
       case 'referrer': return '';
       case 'nodeType': return this.engine.document.nodeType;

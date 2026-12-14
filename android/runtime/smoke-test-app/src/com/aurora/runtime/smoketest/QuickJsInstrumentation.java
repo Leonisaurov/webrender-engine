@@ -243,7 +243,8 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     "typeof AuroraAndroid === 'object' && typeof AuroraAndroid.load === 'function' "
                             + "&& typeof AuroraAndroid.scrollAt === 'function' "
                             + "&& typeof AuroraAndroid.tapAt === 'function' "
-                            + "&& typeof AuroraAndroid.setViewport === 'function' ? 'ready' : 'missing'",
+                            + "&& typeof AuroraAndroid.setViewport === 'function' "
+                            + "&& typeof AuroraAndroid.setVisibilityState === 'function' ? 'ready' : 'missing'",
                     "aurora-bridge-check.js", 250));
             int paintMeasurementsBeforePage = runtime.successfulPaintMeasurementsForTesting();
             String displayListJson = runtime.evaluateAwaitingPromise(
@@ -286,6 +287,35 @@ public final class QuickJsInstrumentation extends Instrumentation {
             }
             result.putString("currentScript", "AURORA_CURRENT_SCRIPT_OK classic inline element identity");
             phase("current-script-complete");
+
+            phase("visibility-state-start");
+            String visibilityHtml = "<!doctype html><html><body><p id=visibility-result>pending</p><script>"
+                    + "const changes=[];document.getElementById('visibility-result').textContent="
+                    + "document.visibilityState+':'+document.hidden;document.addEventListener('visibilitychange',event=>{"
+                    + "changes.push(document.visibilityState+':'+document.hidden+':'+(event.target===document));"
+                    + "document.getElementById('visibility-result').textContent='AURORA_VISIBILITY_CHANGE_OK|'+"
+                    + "changes.length+'|'+changes.join(',')})</script></body></html>";
+            String visibilityInitialPage = runtime.evaluateAwaitingPromise(
+                    "AuroraAndroid.load(" + JSONObject.quote(visibilityHtml)
+                            + ",320,600,'https://aurora.local/visibility')",
+                    "load-visibility-fixture.js", 20_000);
+            if (!displayListText(visibilityInitialPage).contains("visible:false")) {
+                throw new AssertionError("Android page did not start visible: " + displayListText(visibilityInitialPage));
+            }
+            assertEquals("hidden", runtime.evaluate("AuroraAndroid.setVisibilityState('hidden')",
+                    "set-hidden-visibility.js", 2_000));
+            assertEquals("visible", runtime.evaluate("AuroraAndroid.setVisibilityState('visible')",
+                    "set-visible-visibility.js", 2_000));
+            String visibilityResult = runtime.evaluate("AuroraAndroid.setViewport(320,600)",
+                    "paint-visibility-fixture.js", 2_000);
+            String visibilityText = displayListText(visibilityResult);
+            if (!visibilityText.contains("AURORA_VISIBILITY_CHANGE_OK")
+                    || !visibilityText.contains("hidden:true:true")
+                    || !visibilityText.contains("visible:false:true")) {
+                throw new AssertionError("Android document.visibilitychange failed: " + visibilityText);
+            }
+            result.putString("visibilityState", "AURORA_VISIBILITY_CHANGE_OK hidden/visible state and event target");
+            phase("visibility-state-complete");
 
             phase("viewport-resize-start");
             String responsiveHtml = "<!doctype html><html><head><style>"
@@ -426,8 +456,8 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     + "const idleMarker=idleOk?'AURORA_IDLE_CALLBACK_OK':'AURORA_IDLE_CALLBACK_FAIL';"
                     + "const beaconMarker=sendBeaconOk?'AURORA_SEND_BEACON_OK':'AURORA_SEND_BEACON_FAIL';"
                     + "const streamMarker=streamOk?'AURORA_READABLE_STREAM_OK':'AURORA_READABLE_STREAM_FAIL';"
-                    + "document.getElementById('reader-result').textContent=readerMarker+'|'+decoderMarker+'|'+idleMarker+'|'+beaconMarker+'|'+signalMarker+'|'+queryMarker+'|'+parserMarker+'|'+streamMarker+'|'+(intersectionOk&&rootIntersectionOk?'AURORA_INTERSECTION_OBSERVER_OK':'AURORA_INTERSECTION_OBSERVER_FAIL')+'|'+(clipIntersectionOk?'AURORA_INTERSECTION_CLIP_OK':'AURORA_INTERSECTION_CLIP_FAIL')+'|'+(offscreenOk?'AURORA_OFFSCREEN_CANVAS_OK':'AURORA_OFFSCREEN_CANVAS_FAIL')+'|'+(offscreenBlobOk?'AURORA_OFFSCREEN_CANVAS_BLOB_OK':'AURORA_OFFSCREEN_CANVAS_BLOB_FAIL')+'|'+(htmlCanvasBlobOk?'AURORA_HTML_CANVAS_EXPORT_OK':'AURORA_HTML_CANVAS_EXPORT_FAIL')+'|'+(imageDecodeOk?'AURORA_IMAGE_DECODE_OK':'AURORA_IMAGE_DECODE_FAIL')+'|'+(imageBitmapOk&&imageBitmapBlobOk&&blobImageOk?'AURORA_IMAGE_BITMAP_OK':'AURORA_IMAGE_BITMAP_FAIL')+'|'+(blobUrlOk?'AURORA_BLOB_URL_OK':'AURORA_BLOB_URL_FAIL')};"
-                    + "let imageBitmapOk=false,blobImageOk=false,blobUrlOk=false,sendBeaconOk=false;offscreen.convertToBlob().then(async blob=>{try{const signature=[...new Uint8Array(await blob.slice(0,8).arrayBuffer())].join(',');const encoded=await createImageBitmap(blob);offscreenBlobOk=blob instanceof Blob&&blob.type==='image/png'&&blob.size>0&&signature==='137,80,78,71,13,10,26,10'&&encoded.width===10&&encoded.height===6;encoded.close()}catch(error){}offscreenBlobDone=true;complete()},()=>{offscreenBlobDone=true;complete()});const htmlBlobCanvas=document.createElement('canvas');htmlBlobCanvas.width=1;htmlBlobCanvas.height=1;htmlBlobCanvas.getContext('2d').fillRect(0,0,1,1);htmlBlobCanvas.toBlob(blob=>{if(!blob){htmlCanvasBlobDone=true;complete();return}blob.slice(0,8).arrayBuffer().then(buffer=>{try{htmlCanvasBlobOk=blob instanceof Blob&&blob.type==='image/png'&&[...new Uint8Array(buffer)].join(',')==='137,80,78,71,13,10,26,10'&&htmlBlobCanvas.toDataURL('image/jpeg').startsWith('data:image/png;base64,iVBORw0KGgo=')}catch(error){}htmlCanvasBlobDone=true;complete()},()=>{htmlCanvasBlobDone=true;complete()})},'image/jpeg');requestIdleCallback(deadline=>{idleDone=true;idleOk=deadline instanceof IdleDeadline&&Object.prototype.toString.call(deadline)==='[object IdleDeadline]'&&!deadline.didTimeout&&deadline.timeRemaining()>=0;complete()});"
+                    + "document.getElementById('reader-result').textContent=readerMarker+'|'+decoderMarker+'|'+idleMarker+'|'+beaconMarker+'|'+signalMarker+'|'+queryMarker+'|'+parserMarker+'|'+streamMarker+'|'+(intersectionOk&&rootIntersectionOk?'AURORA_INTERSECTION_OBSERVER_OK':'AURORA_INTERSECTION_OBSERVER_FAIL')+'|'+(clipIntersectionOk?'AURORA_INTERSECTION_CLIP_OK':'AURORA_INTERSECTION_CLIP_FAIL')+'|'+(offscreenOk?'AURORA_OFFSCREEN_CANVAS_OK':'AURORA_OFFSCREEN_CANVAS_FAIL')+'|'+(offscreenBlobOk?'AURORA_OFFSCREEN_CANVAS_BLOB_OK':'AURORA_OFFSCREEN_CANVAS_BLOB_FAIL')+'|'+(htmlCanvasBlobOk?'AURORA_HTML_CANVAS_EXPORT_OK':'AURORA_HTML_CANVAS_EXPORT_FAIL')+'|'+(imageDecodeOk?'AURORA_IMAGE_DECODE_OK':'AURORA_IMAGE_DECODE_FAIL')+'|'+(imageBitmapOk&&imageBitmapBlobOk&&blobImageOk?'AURORA_IMAGE_BITMAP_OK':'AURORA_IMAGE_BITMAP_FAIL')+'|'+(blobUrlOk?'AURORA_BLOB_URL_OK':'AURORA_BLOB_URL_FAIL')+'|blob-image='+blobImageDiagnostic};"
+                    + "let imageBitmapOk=false,blobImageOk=false,blobImageDiagnostic='pending',blobUrlOk=false,sendBeaconOk=false;offscreen.convertToBlob().then(async blob=>{try{const signature=[...new Uint8Array(await blob.slice(0,8).arrayBuffer())].join(',');const encoded=await createImageBitmap(blob);offscreenBlobOk=blob instanceof Blob&&blob.type==='image/png'&&blob.size>0&&signature==='137,80,78,71,13,10,26,10'&&encoded.width===10&&encoded.height===6;encoded.close()}catch(error){}offscreenBlobDone=true;complete()},()=>{offscreenBlobDone=true;complete()});const htmlBlobCanvas=document.createElement('canvas');htmlBlobCanvas.width=1;htmlBlobCanvas.height=1;htmlBlobCanvas.getContext('2d').fillRect(0,0,1,1);htmlBlobCanvas.toBlob(blob=>{if(!blob){htmlCanvasBlobDone=true;complete();return}blob.slice(0,8).arrayBuffer().then(buffer=>{try{htmlCanvasBlobOk=blob instanceof Blob&&blob.type==='image/png'&&[...new Uint8Array(buffer)].join(',')==='137,80,78,71,13,10,26,10'&&htmlBlobCanvas.toDataURL('image/jpeg').startsWith('data:image/png;base64,iVBORw0KGgo')}catch(error){}htmlCanvasBlobDone=true;complete()},()=>{htmlCanvasBlobDone=true;complete()})},'image/jpeg');requestIdleCallback(deadline=>{idleDone=true;idleOk=deadline instanceof IdleDeadline&&Object.prototype.toString.call(deadline)==='[object IdleDeadline]'&&!deadline.didTimeout&&deadline.timeRemaining()>=0;complete()});"
                     + "sendBeaconOk=navigator.sendBeacon('/api','api35-beacon')&&!navigator.sendBeacon('/api','x'.repeat(65537));"
                     + "timeout.addEventListener('abort',event=>{timeoutDone=true;timeoutOk=event.target===timeout&&timeout.reason.name==='TimeoutError';complete()});"
                     + "reader.addEventListener('loadstart',event=>events.push(event instanceof ProgressEvent&&event.target===reader&&reader.readyState===FileReader.LOADING?'start':'bad-start'));"
@@ -499,7 +529,7 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     + "const decodedImage=new Image();decodedImage.src='/pixel.png';decodedImage.decode().then(()=>{imageDecodeDone=true;imageDecodeOk=decodedImage instanceof HTMLImageElement&&decodedImage.complete&&decodedImage.naturalWidth>0&&decodedImage.naturalHeight>0;complete()},()=>{imageDecodeDone=true;complete()});"
                     + "decodedImage.decode().then(()=>createImageBitmap(decodedImage)).then(imageBitmap=>{const bitmapCanvas=document.createElement('canvas');bitmapCanvas.getContext('2d').drawImage(imageBitmap,0,0);imageBitmapOk=imageBitmap instanceof ImageBitmap&&Object.prototype.toString.call(imageBitmap)==='[object ImageBitmap]'&&imageBitmap.width===decodedImage.naturalWidth&&imageBitmap.height===decodedImage.naturalHeight;imageBitmap.close();complete()},()=>{imageBitmapOk=false;complete()});"
                     + "fetch('/pixel.png').then(response=>response.blob()).then(blob=>createImageBitmap(blob)).then(bitmap=>{const bitmapCanvas=document.createElement('canvas');bitmapCanvas.getContext('2d').drawImage(bitmap,0,0);imageBitmapBlobOk=bitmap instanceof ImageBitmap&&bitmap.width>0&&bitmap.height>0;bitmap.close();imageBitmapBlobDone=true;complete()},()=>{imageBitmapBlobDone=true;complete()});"
-                    + "fetch('/pixel.png').then(response=>response.blob()).then(async blob=>{const imageUrl=URL.createObjectURL(blob),image=new Image();const propertyImageOk=await new Promise((resolve,reject)=>{image.onload=()=>{try{const imageCanvas=document.createElement('canvas');imageCanvas.getContext('2d').drawImage(image,0,0);resolve(image instanceof HTMLImageElement&&image.complete&&image.naturalWidth>0&&image.currentSrc===imageUrl)}catch(error){reject(error)}};image.onerror=()=>reject(new Error('Blob image property source failed'));image.src=imageUrl;URL.revokeObjectURL(imageUrl)});const markupUrl=URL.createObjectURL(blob),container=document.createElement('div');container.innerHTML='<img src=\"'+markupUrl+'\">';const markupImage=container.querySelector('img');const markupImageOk=await new Promise((resolve,reject)=>{markupImage.onload=()=>{try{const imageCanvas=document.createElement('canvas');imageCanvas.getContext('2d').drawImage(markupImage,0,0);resolve(markupImage.complete&&markupImage.naturalWidth>0&&markupImage.currentSrc===markupUrl)}catch(error){reject(error)}};markupImage.onerror=()=>reject(new Error('Blob image markup source failed'));URL.revokeObjectURL(markupUrl)});blobImageOk=propertyImageOk&&markupImageOk}).then(()=>complete(),()=>{blobImageOk=false;complete()});"
+                    + "fetch('/pixel.png').then(response=>response.blob()).then(async blob=>{const imageUrl=URL.createObjectURL(blob),image=new Image();const propertyImageOk=await new Promise(resolve=>{image.onload=()=>{let ok=false;try{const imageCanvas=document.createElement('canvas');imageCanvas.getContext('2d').drawImage(image,0,0);ok=image instanceof HTMLImageElement&&image.complete&&image.naturalWidth>0&&image.currentSrc===imageUrl;blobImageDiagnostic='property:'+image.complete+':'+image.naturalWidth+'x'+image.naturalHeight+':'+(image.currentSrc===imageUrl?'src-ok':'src-mismatch')}catch(error){blobImageDiagnostic='property:'+error.name}URL.revokeObjectURL(imageUrl);resolve(ok)};image.onerror=()=>{blobImageDiagnostic='property:load-error';URL.revokeObjectURL(imageUrl);resolve(false)};image.src=imageUrl});const markupUrl=URL.createObjectURL(blob),container=document.createElement('div');container.innerHTML='<img src=\"'+markupUrl+'\">';const markupImage=container.querySelector('img');const markupImageOk=await new Promise(resolve=>{markupImage.onload=()=>{let ok=false;try{const imageCanvas=document.createElement('canvas');imageCanvas.getContext('2d').drawImage(markupImage,0,0);ok=markupImage.complete&&markupImage.naturalWidth>0&&markupImage.currentSrc===markupUrl;blobImageDiagnostic+='|markup:'+markupImage.complete+':'+markupImage.naturalWidth+'x'+markupImage.naturalHeight+':'+(markupImage.currentSrc===markupUrl?'src-ok':'src-mismatch')}catch(error){blobImageDiagnostic+='|markup:'+error.name}URL.revokeObjectURL(markupUrl);resolve(ok)};markupImage.onerror=()=>{blobImageDiagnostic+='|markup:load-error';URL.revokeObjectURL(markupUrl);resolve(false)}});blobImageOk=propertyImageOk&&markupImageOk}).then(()=>complete(),()=>{blobImageDiagnostic+='|probe-error';blobImageOk=false;complete()});"
                     + "encodedReader.readAsText(new Blob([new Uint8Array([128])]),'iso-8859-1');"
                     + "fallbackReader.readAsText(new Blob([new Uint8Array([226,130,172])]),'no-such-encoding');"
                     + "reader.readAsText(file);"
@@ -553,6 +583,8 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     + "const canvas=document.createElement('canvas');canvas.width=1;canvas.height=1;"
                     + "canvas.getContext('2d').fillRect(0,0,1,1);let detail='';"
                     + "try{const url=canvas.toDataURL('image/jpeg');detail='url='+url.slice(0,40)+':'+url.length;"
+                    + "document.getElementById('canvas-readback').textContent="
+                    + "'AURORA_CANVAS_EXPORT_DIAGNOSTIC:'+detail+'|blob=PENDING';"
                     + "canvas.toBlob(blob=>{if(!blob){document.getElementById('canvas-readback').textContent="
                     + "'AURORA_CANVAS_EXPORT_DIAGNOSTIC:'+detail+'|blob=NULL';return}blob.slice(0,8).arrayBuffer()"
                     + ".then(buffer=>{document.getElementById('canvas-readback').textContent="

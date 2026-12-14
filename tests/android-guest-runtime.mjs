@@ -1107,6 +1107,22 @@ engine.currentScript = null;
 runtime.evalScript(`globalThis.currentScriptAfterEvaluation = document.currentScript === null;`);
 assert.equal(vm.runInContext('currentScriptAfterEvaluation', context), true,
   'Android document.currentScript is null outside classic script evaluation');
+runtime.evalScript(`globalThis.visibilityChanges = [];
+  document.addEventListener('visibilitychange', event => visibilityChanges.push(
+    document.visibilityState + ':' + document.hidden + ':' + (event.target === document)));
+  globalThis.visibilityInitialState = document.visibilityState + ':' + document.hidden;`);
+assert.equal(vm.runInContext('visibilityInitialState', context), 'visible:false',
+  'Android documents start in the visible state');
+assert.equal(runtime.setVisibilityState('hidden'), true,
+  'Android page runtime accepts a visibility transition to hidden');
+assert.equal(vm.runInContext('document.visibilityState + ":" + document.hidden', context), 'hidden:true');
+assert.equal(runtime.setVisibilityState('hidden'), false,
+  'Android does not emit duplicate visibility transitions');
+assert.equal(runtime.setVisibilityState('visible'), true,
+  'Android page runtime restores the visible state');
+assert.equal(vm.runInContext('visibilityChanges.join("|")', context),
+  'hidden:true:true|visible:false:true',
+  'document.visibilitychange fires once per state transition with updated state and target');
 runtime.evalScript(`
   const inlineOwnerNode = document.createElement('div'); inlineOwnerNode.id = 'inline-owner';
   const inlineProbe = document.createElement('span'); inlineProbe.id = 'inline-probe';

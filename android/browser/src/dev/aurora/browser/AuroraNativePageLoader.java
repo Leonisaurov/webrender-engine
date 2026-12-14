@@ -51,6 +51,7 @@ final class AuroraNativePageLoader implements AutoCloseable {
     private final Map<Integer, Choreographer.FrameCallback> pendingFrameCallbacks = new HashMap<>();
     private final Map<Integer, ScheduledTimer> pendingTimers = new HashMap<>();
     private boolean frameSchedulingEnabled = true;
+    private volatile boolean pageVisible = true;
     private volatile Callback currentPageCallback;
     private final Object scrollLock = new Object();
     private final Object viewportLock = new Object();
@@ -157,6 +158,7 @@ final class AuroraNativePageLoader implements AutoCloseable {
             if (closed.get() || generation != pageGeneration.get()) return;
             try {
                 ensureRuntimeLoaded();
+                applyPageVisibility();
                 String pageHtml = bundledFixture ? readAsset("fixtures/hello.html") : html;
                 String htmlArgument = pageHtml == null ? "null" : JSONObject.quote(pageHtml);
                 String expression = "AuroraAndroid.load(" + htmlArgument + ","
@@ -522,13 +524,34 @@ final class AuroraNativePageLoader implements AutoCloseable {
         runOnMainThread(() -> {
             if (frameSchedulingEnabled == enabled) return;
             frameSchedulingEnabled = enabled;
+            pageVisible = enabled;
             if (closed.get()) return;
             Choreographer choreographer = Choreographer.getInstance();
             for (Choreographer.FrameCallback callback : pendingFrameCallbacks.values()) {
                 if (enabled) choreographer.postFrameCallback(callback);
                 else choreographer.removeFrameCallback(callback);
             }
+            schedulePageVisibilityUpdate();
         });
+    }
+
+    private void schedulePageVisibilityUpdate() {
+        if (closed.get()) return;
+        try {
+            runtimeThread.execute(() -> {
+                try { applyPageVisibility(); }
+                catch (RuntimeException ignored) { /* Visibility updates must not interrupt Activity lifecycle. */ }
+            });
+        } catch (RejectedExecutionException ignored) {
+            // The loader is already shutting down.
+        }
+    }
+
+    private void applyPageVisibility() {
+        if (closed.get() || runtime == null) return;
+        String state = pageVisible ? "visible" : "hidden";
+        runtime.evaluate("AuroraAndroid.setVisibilityState(" + JSONObject.quote(state) + ")",
+                "android-document-visibility.js", 2_000);
     }
 
     private void runOnMainThread(Runnable action) {
@@ -676,7 +699,8 @@ final class AuroraNativePageLoader implements AutoCloseable {
             });
             String ready = created.evaluate(
                     "typeof AuroraAndroid === 'object' && typeof AuroraAndroid.load === 'function' "
-                            + "&& typeof AuroraAndroid.setViewport === 'function' ? 'ready' : 'missing'",
+                            + "&& typeof AuroraAndroid.setViewport === 'function' "
+                            + "&& typeof AuroraAndroid.setVisibilityState === 'function' ? 'ready' : 'missing'",
                     "aurora-bridge-check.js", EVALUATION_BUDGET_MS);
             if (!"ready".equals(ready)) {
                 throw new IllegalStateException("AuroraAndroid browser bridge is incomplete");
