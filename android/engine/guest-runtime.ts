@@ -14,7 +14,7 @@ import { fontMetrics } from '../../src/engine/text/metrics';
 import { DOM_MATRIX_API_SOURCE } from '../../src/engine/js/geometry';
 import { NODE_TRAVERSAL_API_SOURCE } from '../../src/engine/js/traversal';
 import { SELECTION_API_SOURCE } from '../../src/engine/js/selection';
-import { supportsCondition, supportsDeclaration } from '../../src/engine/css/supports';
+import { supportsCondition, supportsDeclaration, supportsEngineDeclaration } from '../../src/engine/css/supports';
 import { parseStylesheet } from '../../src/engine/css/parser';
 import { INITIAL_VALUES, SHORTHANDS, isComputationallyIndependentInitialValue, isSupportedPropertySyntax, propertySyntaxMatches } from '../../src/engine/css/cascade';
 import {
@@ -157,7 +157,29 @@ const BOOTSTRAP = [
   '  function cssSheetList() { return makeCssList(0, "styleSheets"); }',
   '  function cssSheet(id) { if (cssSheets.has(id)) return cssSheets.get(id); const target = Object.create(CSSStyleSheet.prototype); Object.defineProperty(target, "__auroraCssSheetId", { value: id }); const proxy = new Proxy(target, { get(object, key, receiver) { if (key === "__auroraCssSheetId") return id; if (key === "cssRules" || key === "rules") return makeCssList(id, "rules"); if (key === "insertRule" || key === "deleteRule") return (...args) => rpc({ op: "cssom.sheet.call", id, method: String(key), args }); if (key === "replace" || key === "replaceSync") return () => { throw new DOMException("Android Aurora does not support stylesheet replacement", "NotSupportedError"); }; if (key === Symbol.toStringTag) return "CSSStyleSheet"; if (key === "then") return undefined; if (key === "ownerNode" || key === "parentStyleSheet" || key === "title" || key === "disabled") return key === "disabled" ? false : null; return rpc({ op: "cssom.object.get", id, key: String(key) }); }, set(_object, key) { if (key === "disabled") return false; return false; }, has(_object, key) { return ["type", "href", "ownerNode", "parentStyleSheet", "title", "disabled", "cssRules", "rules", "insertRule", "deleteRule", "replace", "replaceSync"].includes(String(key)); } }); cssSheets.set(id, proxy); return proxy; }',
   '  function cssRule(id, kind) { if (cssRules.has(id)) return cssRules.get(id); const types = { style: CSSStyleRule, import: CSSImportRule, fontFace: CSSFontFaceRule, keyframes: CSSKeyframesRule, keyframe: CSSKeyframeRule, unknown: CSSRule }; const Class = types[kind] ?? CSSRule; const target = Object.create(Class.prototype); Object.defineProperty(target, "__auroraCssRuleId", { value: id }); const proxy = new Proxy(target, { get(object, key, receiver) { if (key === "__auroraCssRuleId") return id; if (key === "style" && ["style", "fontFace", "keyframe"].includes(kind)) return cssRuleStyle(id); if (key === "cssRules" && kind === "keyframes") return makeCssList(id, "frames"); if (key === "parentRule") return rpc({ op: "cssom.object.get", id, key: "parentRule" }); if (key === "parentStyleSheet") return rpc({ op: "cssom.object.get", id, key: "parentStyleSheet" }); if (key === Symbol.toStringTag) return ({ style: "CSSStyleRule", import: "CSSImportRule", fontFace: "CSSFontFaceRule", keyframes: "CSSKeyframesRule", keyframe: "CSSKeyframeRule" })[kind] ?? "CSSRule"; if (key === "then") return undefined; return rpc({ op: "cssom.object.get", id, key: String(key) }); }, set() { return false; }, has(_object, key) { return ["type", "cssText", "parentRule", "parentStyleSheet", "selectorText", "style", "href", "name", "keyText", "cssRules"].includes(String(key)); } }); cssRules.set(id, proxy); return proxy; }',
-  '  function cssRuleStyle(id) { if (cssStyles.has(id)) return cssStyles.get(id); const proxy = new Proxy(Object.create(null), { get(_object, key) { if (key === Symbol.toStringTag) return "CSSStyleDeclaration"; if (key === "cssText" || key === "length") return rpc({ op: "cssom.ruleStyle.get", id, key: String(key) }); if (key === "item") return index => rpc({ op: "cssom.ruleStyle.call", id, method: "item", args: [Number(index)] }); if (["getPropertyValue", "getPropertyPriority"].includes(key)) return name => rpc({ op: "cssom.ruleStyle.call", id, method: String(key), args: [String(name)] }); if (key === "setProperty" || key === "removeProperty") return () => { throw new DOMException("Android Aurora exposes stylesheet declarations as read-only", "NoModificationAllowedError"); }; if (key === "toString") return () => rpc({ op: "cssom.ruleStyle.get", id, key: "cssText" }); if (typeof key === "string" && /^(0|[1-9]\\d*)$/.test(key)) return rpc({ op: "cssom.ruleStyle.call", id, method: "item", args: [Number(key)] }) ?? undefined; if (typeof key === "string") return rpc({ op: "cssom.ruleStyle.call", id, method: "getPropertyValue", args: [camelToCss(key)] }); return undefined; }, set() { return false; }, ownKeys() { const length = rpc({ op: "cssom.ruleStyle.get", id, key: "length" }); return Array.from({ length }, (_value, index) => String(index)); }, getOwnPropertyDescriptor(_object, key) { if (typeof key === "string" && /^(0|[1-9]\\d*)$/.test(key)) { const length = rpc({ op: "cssom.ruleStyle.get", id, key: "length" }); const index = Number(key); return index < length ? { configurable: true, enumerable: true, value: rpc({ op: "cssom.ruleStyle.call", id, method: "item", args: [index] }), writable: false } : undefined; } return undefined; }, has(_object, key) { if (typeof key === "string" && /^(0|[1-9]\\d*)$/.test(key)) return Number(key) < rpc({ op: "cssom.ruleStyle.get", id, key: "length" }); return ["cssText", "length", "item", "getPropertyValue", "getPropertyPriority", "setProperty", "removeProperty"].includes(String(key)); } }); cssStyles.set(id, proxy); return proxy; }',
+  '  function cssRuleStyle(id) {',
+  '    if (cssStyles.has(id)) return cssStyles.get(id);',
+  '    const call = (method, args = []) => rpc({ op: "cssom.ruleStyle.call", id, method, args });',
+  '    const proxy = new Proxy(Object.create(null), {',
+  '      get(_object, key) {',
+  '        if (key === Symbol.toStringTag) return "CSSStyleDeclaration";',
+  '        if (key === "cssText" || key === "length") return rpc({ op: "cssom.ruleStyle.get", id, key: String(key) });',
+  '        if (key === "item") return index => call("item", [Number(index)]);',
+  '        if (key === "getPropertyValue" || key === "getPropertyPriority") return name => call(String(key), [String(name)]);',
+  '        if (key === "setProperty") return (name, value, priority = "") => call("setProperty", [String(name), value == null ? "" : String(value), String(priority)]);',
+  '        if (key === "removeProperty") return name => call("removeProperty", [String(name)]);',
+  '        if (key === "toString") return () => rpc({ op: "cssom.ruleStyle.get", id, key: "cssText" });',
+  '        if (typeof key === "string" && /^(0|[1-9]\\d*)$/.test(key)) return call("item", [Number(key)]) || undefined;',
+  '        if (typeof key === "string") return call("getPropertyValue", [camelToCss(key)]);',
+  '        return undefined;',
+  '      },',
+  '      set(_object, key, value) { if (typeof key !== "string" || ["cssText", "length", "item", "getPropertyValue", "getPropertyPriority", "setProperty", "removeProperty", "toString"].includes(key)) return false; call("setProperty", [camelToCss(key), String(value)]); return true; },',
+  '      ownKeys() { const length = rpc({ op: "cssom.ruleStyle.get", id, key: "length" }); return Array.from({ length }, (_value, index) => String(index)); },',
+  '      getOwnPropertyDescriptor(_object, key) { if (typeof key === "string" && /^(0|[1-9]\\d*)$/.test(key)) { const length = rpc({ op: "cssom.ruleStyle.get", id, key: "length" }); const index = Number(key); return index < length ? { configurable: true, enumerable: true, value: call("item", [index]), writable: false } : undefined; } return undefined; },',
+  '      has(_object, key) { if (typeof key === "string" && /^(0|[1-9]\\d*)$/.test(key)) return Number(key) < rpc({ op: "cssom.ruleStyle.get", id, key: "length" }); return ["cssText", "length", "item", "getPropertyValue", "getPropertyPriority", "setProperty", "removeProperty"].includes(String(key)); }',
+  '    });',
+  '    cssStyles.set(id, proxy); return proxy;',
+  '  }',
   '  const encode = value => {',
   '    if (value && Number.isSafeInteger(value.__auroraNodeId)) return { __auroraNode: value.__auroraNodeId };',
   '    if (value && Number.isSafeInteger(value.__auroraGradientId)) return { __auroraGradient: value.__auroraGradientId };',
@@ -1433,14 +1455,55 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
     const id = Number(request.id), method = request.method;
     const object = this.cssObjects.get(id);
     if (!Number.isSafeInteger(id) || !object || !['style', 'fontFace', 'keyframe'].includes(object.kind) ||
-        !Array.isArray(request.args) || request.args.length > 1) throw new Error('Unknown Aurora CSS declaration object');
+        !Array.isArray(request.args) || request.args.length > 3) throw new Error('Unknown Aurora CSS declaration object');
     const declarations: any[] = this.cssRuleDeclarations(object.value, object.kind);
     const arg = request.args[0];
     if (method === 'item') return declarations[Math.max(0, Math.trunc(Number(arg) || 0))]?.prop ?? '';
     if (method === 'getPropertyValue' || method === 'getPropertyPriority') {
       const name = boundedString(arg, 256).trim().toLowerCase();
-      const declaration = declarations.find(item => String(item.prop).toLowerCase() === name);
+      let declaration: any;
+      for (let index = declarations.length - 1; index >= 0; index--) {
+        if (String(declarations[index].prop).toLowerCase() === name) { declaration = declarations[index]; break; }
+      }
       return method === 'getPropertyPriority' ? declaration?.important ? 'important' : '' : String(declaration?.value ?? '');
+    }
+    if (method === 'setProperty' || method === 'removeProperty') {
+      if (!['style', 'keyframe'].includes(object.kind)) {
+        throw Object.assign(new Error('Android Aurora keeps @font-face declarations read-only'), { name: 'NoModificationAllowedError' });
+      }
+      const name = boundedString(arg, 256).trim().toLowerCase();
+      if (!name) return method === 'removeProperty' ? '' : undefined;
+      const ruleDeclarations: any[] = Array.isArray(object.value.declarations) ? object.value.declarations : [];
+      const existingIndex = ruleDeclarations.findIndex(item => String(item.prop).toLowerCase() === name);
+      if (method === 'removeProperty') {
+        let existing: any;
+        for (let index = ruleDeclarations.length - 1; index >= 0; index--) {
+          if (String(ruleDeclarations[index].prop).toLowerCase() === name) { existing = ruleDeclarations[index]; break; }
+        }
+        object.value.declarations = ruleDeclarations.filter(item => String(item.prop).toLowerCase() !== name);
+        if (existing) this.engine.invalidate('style');
+        return String(existing?.value ?? '').replace(/\s*!\s*important\s*$/i, '');
+      }
+      const value = boundedString(request.args[1] ?? '', MAX_DOM_STRING_CHARS).trim();
+      const priority = boundedString(request.args[2] ?? '', 64).trim().toLowerCase();
+      if (priority && priority !== 'important') return undefined;
+      if (!value) {
+        object.value.declarations = ruleDeclarations.filter(item => String(item.prop).toLowerCase() !== name);
+        if (existingIndex >= 0) this.engine.invalidate('style');
+        return undefined;
+      }
+      if (!supportsEngineDeclaration(name, value)) return undefined;
+      const parsed = parseStylesheet(`.aurora-cssom-probe { ${name}: ${value}${priority ? ' !important' : ''}; }`,
+        object.sheet?.url ?? null);
+      if (parsed.rules.length !== 1) return undefined;
+      const parsedDeclarations: any[] = (parsed.rules[0] as any)?.declarations ?? [];
+      if (parsedDeclarations.length !== 1 || String(parsedDeclarations[0].prop).toLowerCase() !== name) return undefined;
+      const nextDeclarations = ruleDeclarations.filter(item => String(item.prop).toLowerCase() !== name);
+      const insertionIndex = existingIndex < 0 ? nextDeclarations.length : Math.min(existingIndex, nextDeclarations.length);
+      nextDeclarations.splice(insertionIndex, 0, parsedDeclarations[0]);
+      object.value.declarations = nextDeclarations;
+      this.engine.invalidate('style');
+      return undefined;
     }
     throw new Error('Unsupported Aurora CSS declaration method');
   }

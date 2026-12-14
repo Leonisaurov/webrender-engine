@@ -263,7 +263,14 @@ runtime.evalScript(`
     const originalKeyframes = sheet.cssRules.item(1);
     const insertedIndex = sheet.insertRule('.injected { color: purple; }', 1);
     const insertedRule = sheet.cssRules.item(insertedIndex);
+    const initialColor = insertedRule.style.getPropertyValue('color');
     const lengthAfterInsert = sheet.cssRules.length;
+    insertedRule.style.setProperty('background-color', 'red', 'important');
+    const removedColor = insertedRule.style.removeProperty('color');
+    insertedRule.style.borderTopWidth = '2px';
+    const styleMutationResult = [removedColor, insertedRule.style.getPropertyValue('background-color'),
+      insertedRule.style.getPropertyPriority('background-color'), insertedRule.style.borderTopWidth,
+      insertedRule.style.length, insertedRule.style.item(0), insertedRule.style.item(1)].join(':');
     let importError = '';
     let rangeError = '';
     let syntaxError = '';
@@ -277,15 +284,15 @@ runtime.evalScript(`
       insertedKeyframes.cssRules.length, insertedKeyframes.parentStyleSheet === sheet].join(':');
     sheet.deleteRule(keyframesIndex);
     globalThis.cssomMutationResult = [insertedIndex, insertedRule instanceof CSSStyleRule,
-      insertedRule.selectorText, insertedRule.style.getPropertyValue('color'), lengthAfterInsert,
+      insertedRule.selectorText, initialColor, lengthAfterInsert,
       sheet.cssRules.length, sheet.cssRules.item(1) === originalKeyframes, importError, rangeError,
-      syntaxError, insertedKeyframesResult, sheet.cssRules.length].join('|');
+      syntaxError, styleMutationResult, insertedKeyframesResult, sheet.cssRules.length].join('|');
   }
 `);
 assert.ok('cssomMutationResult' in context,
   `CSSStyleSheet mutation script failed: ${JSON.stringify(runtimeErrors)}`);
 assert.equal(vm.runInContext('cssomMutationResult', context),
-  '1|true|.injected|purple|3|2|true|NotSupportedError|IndexSizeError|SyntaxError|true:pulse:2:true|2',
+  '1|true|.injected|purple|3|2|true|NotSupportedError|IndexSizeError|SyntaxError|purple:red:important:2px:2:background-color:border-top-width|true:pulse:2:true|2',
   'CSSStyleSheet.insertRule/deleteRule update Aurora rules, invalidate styles, and validate unsupported imports and indexes');
 assert.equal(engine.lastInvalidation, 'style',
   'CSSStyleSheet rule edits invalidate Aurora style and layout state');

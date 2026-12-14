@@ -1116,6 +1116,17 @@ export function supportsDeclaration(property: string, rawValue: string): boolean
   return engineAcceptsValue(name, value);
 }
 
+/** Validates a declaration against Aurora's own implemented CSS grammars. */
+export function supportsEngineDeclaration(property: string, rawValue: string): boolean {
+  const name = property.trim().toLowerCase();
+  const value = rawValue.trim();
+  if (!name || !value) return false;
+  if (name.startsWith('--')) return balancedValue(value);
+  if (!supportedProperties.has(name) && !isShorthand(name)) return false;
+  if (validEnvironmentFunction(value)) return balancedValue(value);
+  return engineAcceptsValue(name, value);
+}
+
 function stripOuterParens(source: string): string | null {
   const value = source.trim();
   if (value[0] !== '(' || value[value.length - 1] !== ')') return null;
