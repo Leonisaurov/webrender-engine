@@ -230,6 +230,7 @@ try {
         Storage: [localStorage],
         Location: [location],
         History: [window.history],
+        Navigator: [navigator],
         URL: [new URL('https://aurora.test/path?x=1#h')],
         URLSearchParams: [new URLSearchParams('x=1')],
         FormData: [new FormData()],
@@ -270,6 +271,11 @@ try {
         rejectsNonTextHistoryState && history.length === originalHistoryLength + 1 &&
         history.state === originalHistoryState && location.href === originalHistoryUrl,
       'History records bounded same-origin textual state and restores replaced URLs');
+      assertGuest(window.navigator === navigator &&
+        navigator.userAgent === 'AuroraEngine/1.0 (Motor de renderizado propio)' &&
+        navigator.language === 'es' && navigator.languages.length === 1 && navigator.languages[0] === 'es' &&
+        navigator.platform === 'AuroraSandbox' && navigator.sendBeacon('/metrics') === 0,
+      'Navigator fields and the unsupported sendBeacon result match the shared facade');
       assertGuest(window.devicePixelRatio === ${JSON.stringify(expectedDpr)},
         'Window.devicePixelRatio reflects the Engine DPR');
       const firstPerformanceTime = window.performance.now();

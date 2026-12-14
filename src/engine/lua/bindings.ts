@@ -389,6 +389,7 @@ export function interfaceForHost(value: unknown): WebIDLInterface | undefined {
   if (value instanceof LuaMediaQueryListFacade) return findInterface('MediaQueryList');
   if (value instanceof LuaLocationFacade) return findInterface('Location');
   if (value && typeof value === 'object' && '__auroraLuaHistory' in value) return findInterface('History');
+  if (value && typeof value === 'object' && '__auroraLuaNavigator' in value) return findInterface('Navigator');
   if (value instanceof LuaURLSearchParamsFacade) return findInterface('URLSearchParams');
   if (value instanceof LuaFormDataFacade) return findInterface('FormData');
   if (value instanceof LuaURLFacade) return findInterface('URL');
@@ -938,6 +939,14 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
     args[0] as string | null, String(args[1] ?? ''), args[2] as string | undefined,
   ),
 
+  'Navigator.userAgent': (target) => (target as any).userAgent,
+  'Navigator.language': (target) => (target as any).language,
+  'Navigator.languages': (target) => (target as any).languages,
+  'Navigator.platform': (target) => (target as any).platform,
+  'Navigator.sendBeacon': (target, args) => (target as any).sendBeacon(
+    String(args[0] ?? ''), args[1] as string | null | undefined,
+  ),
+
   'URL.href': (target, args) => setOrReadUrlValue(target, args, 'href'),
   'URL.origin': (target) => (target as LuaURLFacade).url.origin,
   'URL.searchParams': (target) => (target as LuaURLFacade).searchParams,
@@ -1059,6 +1068,7 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
   'Window.sessionStorage': (_target, _args, context) => context.engine.sessionStorageArea,
   'Window.location': (_target, _args, context) => context.locationFacade,
   'Window.history': (_target, _args, context) => context.engine.sessionHistory,
+  'Window.navigator': (_target, _args, context) => context.engine.navigator,
   'Window.performance': (_target, _args, context) => context.performanceFacade,
   'Window.setTimeout': (_target, args, context) => context.scheduleTimeout(args[0] as LuaValue, Number(args[1] ?? 0)),
   'Window.setInterval': (_target, args, context) => context.scheduleInterval(args[0] as LuaValue, Number(args[1] ?? 0)),

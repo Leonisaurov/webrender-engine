@@ -28,6 +28,7 @@ import { isFocusable } from './events/events';
 import { measureText } from './text/metrics';
 import { EngineStorage, StorageArea, getBrowserStorageBackends } from './scripting/storage';
 import { EngineSessionHistory, type HistoryNavigation } from './scripting/history';
+import { EngineNavigator } from './scripting/navigator';
 import { resolveVirtualFetchResponseUrl, resolveVirtualFetchUrl } from './scripting/virtual-fetch-origin';
 import { PlatformMicrotaskQueue } from './scheduler';
 import {
@@ -661,6 +662,7 @@ export class RenderEngine {
   scriptRuntime: ScriptRuntime | null = null;
   luaRuntime: LuaScriptRuntime | null = null;
   readonly sessionHistory: EngineSessionHistory;
+  readonly navigator: EngineNavigator;
   private documentLoadGeneration = 0;
   private readonly platformMicrotaskQueue = new PlatformMicrotaskQueue();
   private dynamicScriptObserverId: number | null = null;
@@ -726,6 +728,7 @@ export class RenderEngine {
 
   constructor(opts: EngineOptions) {
     this.sessionHistory = new EngineSessionHistory(this);
+    this.navigator = new EngineNavigator();
     this.canvas = opts.canvas;
     this.viewport = { ...opts.viewport };
     for (const [name, value] of Object.entries(opts.environmentVariables ?? {})) {

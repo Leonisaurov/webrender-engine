@@ -2756,11 +2756,16 @@ export class ScriptRuntime {
     step('navigator', () => {
     // navigator
     const nav = ctx.newObject();
-    setProp(nav, 'userAgent', ctx.newString('AuroraEngine/1.0 (Motor de renderizado propio)'));
-    setProp(nav, 'language', ctx.newString('es'));
-    setProp(nav, 'languages', (() => { const a = ctx.newArray(); this.arrayPush(a, ctx.newString('es')); return a; })());
-    setProp(nav, 'platform', ctx.newString('AuroraSandbox'));
-    setProp(nav, 'sendBeacon', ctx.newFunction('sendBeacon', () => ctx.newNumber(0)));
+    const navigator = this.engine.navigator;
+    setProp(nav, 'userAgent', ctx.newString(navigator.userAgent));
+    setProp(nav, 'language', ctx.newString(navigator.language));
+    setProp(nav, 'languages', (() => {
+      const languages = ctx.newArray();
+      for (const language of navigator.languages) this.arrayPush(languages, ctx.newString(language));
+      return languages;
+    })());
+    setProp(nav, 'platform', ctx.newString(navigator.platform));
+    setProp(nav, 'sendBeacon', ctx.newFunction('sendBeacon', () => ctx.newNumber(navigator.sendBeacon())));
     setProp(global, 'navigator', nav);
 
     });

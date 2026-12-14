@@ -12,6 +12,7 @@ import '../src/engine/html/parser';
 import { MAX_LUA_HOST_SEQUENCE_LENGTH } from '../src/engine/lua/bindings';
 import { LuaScriptRuntime } from '../src/engine/lua/runtime';
 import { EngineSessionHistory } from '../src/engine/scripting/history';
+import { EngineNavigator } from '../src/engine/scripting/navigator';
 
 const timers = new Map<number, { kind: string; callback: () => void; delay: number }>();
 const errors: Array<{ error: unknown; source: string }> = [];
@@ -37,6 +38,7 @@ assert.equal(wideTreeChildReads, 1, 'form traversal checks its node budget befor
 
 const engine: any = {
   currentUrl: 'https://aurora.test/app/index.html',
+  navigator: new EngineNavigator(),
   setHistoryUrl(url: string) { this.currentUrl = url; },
   loadUrl(url: string, navigation: any) {
     this.currentUrl = url;
@@ -828,6 +830,13 @@ assert.equal(await runtime.execute(`
   end, { once = true })
   assert(inputTarget:dispatchEvent(inputEvent) and inputSeen)
   historyState = { url = window.location.href, length = window.history.length }
+  assert(navigator == window.navigator
+    and navigator.userAgent == "AuroraEngine/1.0 (Motor de renderizado propio)"
+    and navigator.language == "es" and navigator.languages[1] == "es"
+    and navigator.platform == "AuroraSandbox",
+    "Navigator is available as a global and a Window member")
+  assert(navigator:sendBeacon("/metrics") == 0,
+    "Navigator.sendBeacon is explicitly non-operational")
   local history = window.history
   local initialHistoryLength = history.length
   history:pushState("first", "title", "/app/history-first")

@@ -7,6 +7,7 @@ import '../src/engine/html/parser';
 import { LuaScriptRuntime } from '../src/engine/lua/runtime';
 import { EngineStorage } from '../src/engine/scripting/storage';
 import { EngineSessionHistory } from '../src/engine/scripting/history';
+import { EngineNavigator } from '../src/engine/scripting/navigator';
 import { innerTextFor } from '../src/engine/layout/inner-text';
 import { createMutationObserver, destroyMutationObserver, observeMutations, queueMutationRecord, takeMutationRecords } from '../src/engine/dom/mutation';
 import { AURORA_WEB_IDL, type WebIDLTypeName } from '../src/engine/scripting/web-idl';
@@ -21,7 +22,7 @@ const knownTypes = new Set<WebIDLTypeName>([
   'DOMString', 'DOMString?', 'Node', 'Node?', 'NodeOrDOMString', 'Element', 'Element?', 'Document', 'Document?', 'DocumentFragment', 'DOMTokenList',
   'DOMRectReadOnly', 'DOMStringMap',
   'CSSStyleDeclaration', 'Storage', 'Location', 'URL', 'URLSearchParams', 'FormData', 'ValidityState', 'Performance', 'MediaQueryList', 'MediaQueryListEvent', 'EventTarget', 'EventTarget?', 'Event', 'Event?', 'EventListener?', 'EventListenerOptions?',
-  'History',
+  'History', 'Navigator',
   'MutationObserverOptions?', 'MutationRecord', 'sequence<EventTarget>', 'sequence<Node>', 'sequence<Element>', 'sequence<MutationRecord>',
   'sequence<DOMRectReadOnly>', 'sequence<DOMString>', 'sequence<sequence<DOMString>>',
 ]);
@@ -46,6 +47,7 @@ const expectedParents: Record<string, string | undefined> = {
   MutationRecord: undefined,
   Location: undefined,
   History: undefined,
+  Navigator: undefined,
   URL: undefined,
   URLSearchParams: undefined,
   FormData: undefined,
@@ -196,6 +198,7 @@ const elementScrollCalls: Array<{ target: Element; x: number; y: number }> = [];
 const engineStorage = new EngineStorage('https://aurora.test/bindings.html');
 const engine: any = {
   currentUrl: 'https://aurora.test/bindings.html',
+  navigator: new EngineNavigator(),
   navigations: [] as string[],
   reloads: 0,
   viewport: { width: 800, height: 600 },
@@ -937,6 +940,14 @@ const source = `
   history:forward()
   assert(history.state == "replaced-state" and location.search == "?history=updated",
     "History.forward restores the replaced entry")
+
+  assert(navigator == window.navigator
+    and navigator.userAgent == "AuroraEngine/1.0 (Motor de renderizado propio)"
+    and navigator.language == "es" and navigator.languages[1] == "es"
+    and navigator.platform == "AuroraSandbox",
+    "Navigator exposes the shared QuickJS-compatible readonly fields")
+  assert(navigator:sendBeacon("/metrics") == 0,
+    "Navigator.sendBeacon remains a documented no-op")
 
   local parsed = URL("../next?q=two#anchor", "https://aurora.test/dir/current.html")
   assert(parsed.href == "https://aurora.test/next?q=two#anchor")

@@ -864,6 +864,7 @@ export class LuaScriptRuntime implements LuaBindingContext {
     if (this.engine.document) this.setGlobal('document', this.engine.document);
     this.setGlobal('localStorage', this.engine.localStorageArea);
     this.setGlobal('sessionStorage', this.engine.sessionStorageArea);
+    this.setGlobal('navigator', this.engine.navigator);
     this.setGlobal('window', this.windowFacade);
     this.setGlobal('console', this.consoleFacade);
   }

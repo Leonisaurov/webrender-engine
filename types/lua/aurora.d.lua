@@ -563,6 +563,18 @@ function History:pushState(state, title, url) end
 ---@return nil
 function History:replaceState(state, title, url) end
 
+---@class Navigator
+---@field userAgent string (read-only)
+---@field language string (read-only)
+---@field languages string[] (read-only)
+---@field platform string (read-only)
+local Navigator = {}
+
+---@param url string
+---@param data? string|nil
+---@return any
+function Navigator:sendBeacon(url, data) end
+
 ---@class URL
 ---@field href string
 ---@field origin string (read-only)
@@ -770,6 +782,7 @@ local MutationRecord = {}
 ---@field sessionStorage Storage (read-only)
 ---@field location Location (read-only)
 ---@field history History (read-only)
+---@field navigator Navigator (read-only)
 ---@field performance Performance (read-only)
 local Window = {}
 
@@ -885,6 +898,9 @@ document = nil
 
 ---@type Window
 window = nil
+
+---@type Navigator
+navigator = nil
 
 ---@type Console
 console = nil

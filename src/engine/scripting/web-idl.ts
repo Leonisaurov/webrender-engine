@@ -8,7 +8,7 @@ export type WebIDLTypeName =
   | 'void' | 'any' | 'boolean' | 'byte' | 'unsigned short' | 'unsigned long' | 'long' | 'double' | 'Function'
   | 'DOMString' | 'DOMString?' | 'Node' | 'Node?' | 'NodeOrDOMString' | 'Element' | 'Element?' | 'DocumentFragment'
   | 'Document' | 'Document?' | 'DOMRectReadOnly' | 'DOMTokenList' | 'DOMStringMap' | 'CSSStyleDeclaration' | 'Storage' | 'Location' | 'URL' | 'URLSearchParams' | 'FormData' | 'ValidityState' | 'Performance' | 'MediaQueryList'
-  | 'MediaQueryListEvent' | 'History'
+  | 'MediaQueryListEvent' | 'History' | 'Navigator'
   | 'EventTarget' | 'EventTarget?' | 'Event' | 'Event?' | 'EventListener?' | 'EventListenerOptions?'
   | 'MutationObserverOptions?' | 'MutationRecord' | 'sequence<Node>' | 'sequence<Element>' | 'sequence<MutationRecord>'
   | 'sequence<EventTarget>' | 'sequence<DOMRectReadOnly>' | 'sequence<DOMString>' | 'sequence<sequence<DOMString>>';
@@ -330,6 +330,16 @@ export const AURORA_WEB_IDL: readonly WebIDLInterface[] = [
     ],
   },
   {
+    name: 'Navigator', attributes: [
+      attr('userAgent', 'DOMString', 'Navigator.userAgent'),
+      attr('language', 'DOMString', 'Navigator.language'),
+      attr('languages', 'sequence<DOMString>', 'Navigator.languages'),
+      attr('platform', 'DOMString', 'Navigator.platform'),
+    ], operations: [
+      op('sendBeacon', 'Navigator.sendBeacon', 'any', arg('url', 'DOMString'), arg('data', 'DOMString?', true)),
+    ],
+  },
+  {
     name: 'URL', attributes: [
       attr('href', 'DOMString', 'URL.href', 'URL.href'),
       attr('origin', 'DOMString', 'URL.origin'),
@@ -460,6 +470,7 @@ export const AURORA_WEB_IDL: readonly WebIDLInterface[] = [
       attr('sessionStorage', 'Storage', 'Window.sessionStorage'),
       attr('location', 'Location', 'Window.location'),
       attr('history', 'History', 'Window.history'),
+      attr('navigator', 'Navigator', 'Window.navigator'),
       attr('performance', 'Performance', 'Window.performance'),
     ],
     operations: [
