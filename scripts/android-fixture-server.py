@@ -31,6 +31,22 @@ class AuroraFixtureHandler(SimpleHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(payload)
             return
+        if route == "/replacement.css":
+            payload = b'@import url("nested/replacement-nested.css");'
+            self.send_response(200)
+            self.send_header("Content-Type", "text/css; charset=utf-8")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+            return
+        if route == "/nested/replacement-nested.css":
+            payload = b'#cssom-replace-probe { background-color: rgb(1, 2, 3); }'
+            self.send_response(200)
+            self.send_header("Content-Type", "text/css; charset=utf-8")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+            return
         if route == "/binary.bin":
             payload = bytes((0, 255, 65, 195, 169))
             self.send_response(200)

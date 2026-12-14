@@ -77,6 +77,12 @@ type AndroidFetchRecord = {
   hasRequestBody: boolean; nativeId?: number;
   response?: Record<string, any>; bodyBase64?: string;
 };
+type AndroidCssReplacementRecord = {
+  controller: AndroidCssReplacementController;
+  state: 'pending' | 'fulfilled' | 'rejected';
+  error?: { message: string; name: string };
+};
+type AndroidCssReplacementController = { signal: { aborted: boolean }; abort(): void };
 type CanvasPixelTransfer = {
   contextId: number; width: number; height: number; expectedLength: number;
   args: number[]; encoded: string;
@@ -112,6 +118,7 @@ const MAX_IMAGE_DECODE_TRANSFERS = 2;
 let nextNativeTextDecoderId = 1;
 const CRYPTO_DIGEST_ALGORITHMS = new Set(['SHA-1', 'SHA-256', 'SHA-384', 'SHA-512']);
 const MAX_FETCHES = 4;
+const MAX_CSS_REPLACEMENTS = 4;
 const MAX_FETCH_CHUNK_CHARS = 8 * 1024;
 const MAX_FETCH_REQUEST_CHUNK_CHARS = 1_500;
 const MAX_CANVAS_PIXEL_BYTES = 512 * 1024;
@@ -320,7 +327,7 @@ const BOOTSTRAP = [
   '  function makeCssList(id, kind) { const cacheKey = kind + ":" + (id ?? 0); if (cssLists.has(cacheKey)) return cssLists.get(cacheKey); const Class = kind === "styleSheets" ? CSSStyleSheetList : CSSRuleList; const target = Object.create(Class.prototype); const length = () => rpc({ op: "cssom.list.get", id: id ?? 0, kind, key: "length" }); const item = index => rpc({ op: "cssom.list.item", id: id ?? 0, kind, index: Number(index) }); Object.defineProperties(target, { length: { get: length }, item: { value(index) { const n = collectionIndex(index); return n < length() ? item(n) : null; } }, [Symbol.iterator]: { value: function* () { for (let i = 0, n = length(); i < n; i++) yield item(i); } } }); const list = new Proxy(target, { get(object, key, receiver) { if (typeof key === "string" && /^(0|[1-9]\\d*)$/.test(key)) return Number(key) < length() ? item(Number(key)) : undefined; return Reflect.get(object, key, receiver); }, has(object, key) { if (typeof key === "string" && /^(0|[1-9]\\d*)$/.test(key)) return Number(key) < length(); return Reflect.has(object, key); }, ownKeys(object) { return Array.from({ length: length() }, (_value, index) => String(index)).concat(Reflect.ownKeys(object)); }, getOwnPropertyDescriptor(object, key) { if (typeof key === "string" && /^(0|[1-9]\\d*)$/.test(key)) { const index = Number(key); return index < length() ? { configurable: true, enumerable: true, value: item(index), writable: false } : undefined; } return Reflect.getOwnPropertyDescriptor(object, key); } }); cssLists.set(cacheKey, list); return list; }',
   '  function cssSheetList() { return makeCssList(0, "styleSheets"); }',
   '  function cssMediaList(id) { if (cssMediaLists.has(id)) return cssMediaLists.get(id); const target = Object.create(MediaList.prototype); const mediaText = () => rpc({ op: "cssom.media.get", id, key: "mediaText" }); const length = () => rpc({ op: "cssom.media.get", id, key: "length" }); const item = index => rpc({ op: "cssom.media.item", id, index: Number(index) }); const list = new Proxy(target, { get(object, key, receiver) { if (key === Symbol.toStringTag) return "MediaList"; if (key === "mediaText") return mediaText(); if (key === "length") return length(); if (key === "item") return index => item(collectionIndex(index)); if (key === "appendMedium" || key === "deleteMedium") return (...args) => { if (!args.length) throw new TypeError("MediaList method requires a medium"); rpc({ op: "cssom.media.call", id, method: String(key), medium: String(args[0]) }); }; if (key === Symbol.iterator) return function* () { for (let i = 0, n = length(); i < n; i++) yield item(i); }; if (key === "toString") return () => mediaText(); if (typeof key === "string" && /^(0|[1-9]\\d*)$/.test(key)) return Number(key) < length() ? item(Number(key)) : undefined; return Reflect.get(object, key, receiver); }, set(_object, key, value) { if (key === "mediaText") { rpc({ op: "cssom.media.set", id, value: String(value) }); return true; } return false; }, has(object, key) { if (key === "mediaText" || key === "length" || key === "item" || key === "appendMedium" || key === "deleteMedium") return true; if (typeof key === "string" && /^(0|[1-9]\\d*)$/.test(key)) return Number(key) < length(); return Reflect.has(object, key); }, ownKeys(object) { return Array.from({ length: length() }, (_value, index) => String(index)).concat(["mediaText", "length"]); }, getOwnPropertyDescriptor(object, key) { if (typeof key === "string" && /^(0|[1-9]\\d*)$/.test(key)) { const index = Number(key); return index < length() ? { configurable: true, enumerable: true, value: item(index), writable: false } : undefined; } if (key === "mediaText") return { configurable: true, enumerable: true, value: mediaText(), writable: true }; return Reflect.getOwnPropertyDescriptor(object, key); } }); cssMediaLists.set(id, list); return list; }',
-  '  function cssSheet(id) { if (cssSheets.has(id)) return cssSheets.get(id); const target = Object.create(CSSStyleSheet.prototype); Object.defineProperty(target, "__auroraCssSheetId", { value: id }); const proxy = new Proxy(target, { get(object, key, receiver) { if (key === "__auroraCssSheetId") return id; if (key === "cssRules" || key === "rules") return makeCssList(id, "rules"); if (key === "insertRule" || key === "deleteRule") return (...args) => { const result = rpc({ op: "cssom.sheet.call", id, method: String(key), args }); if (key === "insertRule") loadBlobCssImages(args[0]); return result; }; if (key === "replaceSync") return (...args) => { if (!args.length) throw new TypeError("CSSStyleSheet.replaceSync requires stylesheet text"); const result = rpc({ op: "cssom.sheet.call", id, method: "replaceSync", args: [String(args[0])] }); loadBlobCssImages(String(args[0])); return result; }; if (key === "replace") return (...args) => Promise.resolve().then(() => { if (!args.length) throw new TypeError("CSSStyleSheet.replace requires stylesheet text"); rpc({ op: "cssom.sheet.call", id, method: "replace", args: [String(args[0])] }); loadBlobCssImages(String(args[0])); return receiver; }); if (key === Symbol.toStringTag) return "CSSStyleSheet"; if (key === "then") return undefined; if (key === "parentStyleSheet") return null; return rpc({ op: "cssom.object.get", id, key: String(key) }); }, set(_object, key, value) { if (key === "disabled") return rpc({ op: "cssom.object.set", id, key: "disabled", value: !!value }); return false; }, has(_object, key) { return ["type", "href", "ownerNode", "parentStyleSheet", "title", "media", "disabled", "cssRules", "rules", "insertRule", "deleteRule", "replace", "replaceSync"].includes(String(key)); } }); cssSheets.set(id, proxy); return proxy; }',
+  '  function cssSheet(id) { if (cssSheets.has(id)) return cssSheets.get(id); const target = Object.create(CSSStyleSheet.prototype); Object.defineProperty(target, "__auroraCssSheetId", { value: id }); const proxy = new Proxy(target, { get(object, key, receiver) { if (key === "__auroraCssSheetId") return id; if (key === "cssRules" || key === "rules") return makeCssList(id, "rules"); if (key === "insertRule" || key === "deleteRule") return (...args) => { const result = rpc({ op: "cssom.sheet.call", id, method: String(key), args }); if (key === "insertRule") loadBlobCssImages(args[0]); return result; }; if (key === "replaceSync") return (...args) => { if (!args.length) throw new TypeError("CSSStyleSheet.replaceSync requires stylesheet text"); const result = rpc({ op: "cssom.sheet.call", id, method: "replaceSync", args: [String(args[0])] }); loadBlobCssImages(String(args[0])); return result; }; if (key === "replace") return (...args) => Promise.resolve().then(() => { if (!args.length) throw new TypeError("CSSStyleSheet.replace requires stylesheet text"); const cssText = String(args[0]); const taskId = rpc({ op: "cssom.sheet.replace.start", id, cssText }); loadBlobCssImages(cssText); return new Promise((resolve, reject) => { let attempts = 0; const poll = () => { try { const result = rpc({ op: "cssom.sheet.replace.poll", taskId }); if (result === null) { if (++attempts > 1200) throw new Error("Android stylesheet replacement timed out"); setTimeout(poll, 25); return; } rpc({ op: "cssom.sheet.replace.release", taskId }); if (result.error) { const error = new Error(result.error.message); error.name = result.error.name || "Error"; reject(error); } else resolve(receiver); } catch (error) { try { rpc({ op: "cssom.sheet.replace.release", taskId }); } catch {} reject(error); } }; setTimeout(poll, 0); }); }); if (key === Symbol.toStringTag) return "CSSStyleSheet"; if (key === "then") return undefined; if (key === "parentStyleSheet") return null; return rpc({ op: "cssom.object.get", id, key: String(key) }); }, set(_object, key, value) { if (key === "disabled") return rpc({ op: "cssom.object.set", id, key: "disabled", value: !!value }); return false; }, has(_object, key) { return ["type", "href", "ownerNode", "parentStyleSheet", "title", "media", "disabled", "cssRules", "rules", "insertRule", "deleteRule", "replace", "replaceSync"].includes(String(key)); } }); cssSheets.set(id, proxy); return proxy; }',
   '  function cssRule(id, kind) { if (cssRules.has(id)) return cssRules.get(id); const types = { style: CSSStyleRule, import: CSSImportRule, fontFace: CSSFontFaceRule, keyframes: CSSKeyframesRule, keyframe: CSSKeyframeRule, unknown: CSSRule }; const Class = types[kind] ?? CSSRule; const target = Object.create(Class.prototype); Object.defineProperty(target, "__auroraCssRuleId", { value: id }); const proxy = new Proxy(target, { get(object, key, receiver) { if (key === "__auroraCssRuleId") return id; if (key === "style" && ["style", "fontFace", "keyframe"].includes(kind)) return cssRuleStyle(id); if (key === "cssRules" && kind === "keyframes") return makeCssList(id, "frames"); if (kind === "keyframes" && ["appendRule", "deleteRule", "findRule"].includes(String(key))) return (...args) => rpc({ op: "cssom.keyframes.call", id, method: String(key), args }); if (key === "parentRule") return rpc({ op: "cssom.object.get", id, key: "parentRule" }); if (key === "parentStyleSheet") return rpc({ op: "cssom.object.get", id, key: "parentStyleSheet" }); if (key === Symbol.toStringTag) return ({ style: "CSSStyleRule", import: "CSSImportRule", fontFace: "CSSFontFaceRule", keyframes: "CSSKeyframesRule", keyframe: "CSSKeyframeRule" })[kind] ?? "CSSRule"; if (key === "then") return undefined; return rpc({ op: "cssom.object.get", id, key: String(key) }); }, set(_object, key, value) { if (kind === "style" && key === "selectorText" || kind === "keyframe" && key === "keyText") return rpc({ op: "cssom.object.set", id, key: String(key), value: String(value) }); return false; }, has(_object, key) { return ["type", "cssText", "parentRule", "parentStyleSheet", "selectorText", "style", "href", "name", "keyText", "cssRules"].includes(String(key)) || kind === "keyframes" && ["appendRule", "deleteRule", "findRule"].includes(String(key)); } }); cssRules.set(id, proxy); return proxy; }',
   '  function cssRuleStyle(id) {',
   '    if (cssStyles.has(id)) return cssStyles.get(id);',
@@ -1129,6 +1136,8 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
   private documentTitle = '';
   private readonly sessionStorage = new Map<string, string>();
   private readonly fetchRequests = new Map<number, AndroidFetchRecord>();
+  private readonly cssReplacements = new Map<number, AndroidCssReplacementRecord>();
+  private readonly cssReplacementBySheet = new WeakMap<object, AndroidCssReplacementController>();
   private readonly cryptoDigestTransfers = new Map<number, AndroidCryptoDigestTransfer>();
   private readonly textDecoders = new Map<number, AndroidTextDecoderRecord>();
   private readonly activeNativeTextDecoders = new Set<number>();
@@ -1141,6 +1150,7 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
   private resizeObserverTargetCount = 0;
   private intersectionObserverTargetCount = 0;
   private nextImageDecodeId = 1;
+  private nextCssReplacementId = 1;
 
   constructor(
     private readonly engine: RenderEngine,
@@ -1248,6 +1258,8 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
     this.eventsById.clear();
     for (const observerId of this.mutationObservers.values()) destroyMutationObserver(observerId);
     this.mutationObservers.clear();
+    for (const replacement of this.cssReplacements.values()) replacement.controller.abort();
+    this.cssReplacements.clear();
     for (const recorder of this.pageCanvases) recorder.onChange = null;
     this.pageCanvases.clear();
     this.canvasGradients.clear();
@@ -1559,6 +1571,9 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
       case 'cssom.list.get': return this.cssomListGet(request);
       case 'cssom.list.item': return this.cssomListItem(request);
       case 'cssom.sheet.call': return this.cssomSheetCall(request);
+      case 'cssom.sheet.replace.start': return this.cssomSheetReplaceStart(request);
+      case 'cssom.sheet.replace.poll': return this.cssomSheetReplacePoll(request.taskId);
+      case 'cssom.sheet.replace.release': return this.cssomSheetReplaceRelease(request.taskId);
       case 'cssom.keyframes.call': return this.cssomKeyframesCall(request);
       case 'cssom.object.get': return this.cssomObjectGet(request);
       case 'cssom.object.set': return this.cssomObjectSet(request);
@@ -1737,6 +1752,80 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
     return this.engine.setStyleSheetMedia(sheet.value, media.join(', '));
   }
 
+  private cssomSheetReplaceStart(request: Record<string, any>): number {
+    const id = Number(request.id);
+    const sheetObject = this.cssObjects.get(id);
+    if (!Number.isSafeInteger(id) || sheetObject?.kind !== 'sheet') {
+      throw new Error('Invalid Aurora CSSStyleSheet replacement');
+    }
+    if (typeof request.cssText !== 'string') throw new TypeError('CSSStyleSheet.replace requires stylesheet text');
+    const cssText = boundedString(request.cssText, MAX_STYLESHEET_TEXT_CHARS);
+    if (typeof this.engine.replaceStyleSheetRulesAsync !== 'function') {
+      throw new Error('Aurora asynchronous stylesheet replacement is unavailable');
+    }
+    const previousController = this.cssReplacementBySheet.get(sheetObject.value);
+    if (previousController) {
+      previousController.abort();
+      for (const previous of this.cssReplacements.values()) {
+        if (previous.controller !== previousController) continue;
+        previous.state = 'rejected';
+        previous.error = { message: 'Stylesheet replacement was superseded', name: 'AbortError' };
+      }
+    }
+    if ([...this.cssReplacements.values()].filter(record => record.state === 'pending').length >= MAX_CSS_REPLACEMENTS) {
+      throw Object.assign(new Error('Android pages are limited to 4 active stylesheet replacements'), { name: 'QuotaExceededError' });
+    }
+    const taskId = this.nextCssReplacementId++;
+    if (!Number.isSafeInteger(taskId) || taskId <= 0) throw new Error('Android stylesheet replacement identifiers are exhausted');
+    const signal = { aborted: false };
+    const controller: AndroidCssReplacementController = {
+      signal,
+      abort() { signal.aborted = true; },
+    };
+    const record: AndroidCssReplacementRecord = { controller, state: 'pending' };
+    this.cssReplacements.set(taskId, record);
+    this.cssReplacementBySheet.set(sheetObject.value, controller);
+    void Promise.resolve().then(() => this.engine.replaceStyleSheetRulesAsync(sheetObject.value, cssText, {
+      signal: controller.signal as AbortSignal,
+    })).then((applied: boolean) => {
+      if (record.state !== 'pending') return;
+      if (!applied) throw Object.assign(new Error('Aurora stylesheet replacement was canceled or detached'), { name: 'AbortError' });
+      record.state = 'fulfilled';
+    }).catch((error: any) => {
+      if (record.state !== 'pending') return;
+      record.state = 'rejected';
+      record.error = {
+        message: String(error?.message ?? error).slice(0, 512),
+        name: String(error?.name ?? 'Error').slice(0, 64),
+      };
+    }).finally(() => {
+      if (this.cssReplacementBySheet.get(sheetObject.value) === controller) {
+        this.cssReplacementBySheet.delete(sheetObject.value);
+      }
+    });
+    return taskId;
+  }
+
+  private cssomSheetReplacePoll(rawId: unknown): { error: { message: string; name: string } } | { result: true } | null {
+    const id = Number(rawId);
+    if (!Number.isSafeInteger(id) || id <= 0) throw new Error('Invalid Aurora stylesheet replacement identifier');
+    const record = this.cssReplacements.get(id);
+    if (!record) throw new Error('Aurora stylesheet replacement is unknown or expired');
+    if (record.state === 'pending') return null;
+    return record.state === 'rejected'
+      ? { error: record.error ?? { message: 'Aurora stylesheet replacement failed', name: 'Error' } }
+      : { result: true };
+  }
+
+  private cssomSheetReplaceRelease(rawId: unknown): boolean {
+    const id = Number(rawId);
+    const record = this.cssReplacements.get(id);
+    if (!record) return false;
+    if (record.state === 'pending') record.controller.abort();
+    this.cssReplacements.delete(id);
+    return true;
+  }
+
   private cssomSheetCall(request: Record<string, any>): number | undefined {
     const id = Number(request.id);
     const sheetObject = this.cssObjects.get(id);
@@ -1751,11 +1840,14 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
       const numeric = Number(value);
       return Number.isFinite(numeric) ? Math.trunc(numeric) : 0;
     };
-    if (method === 'replaceSync' || method === 'replace') {
+    if (method === 'replaceSync') {
       if (args.length !== 1 || typeof args[0] !== 'string') {
         throw new TypeError(`CSSStyleSheet.${String(method)} requires stylesheet text`);
       }
       const cssText = boundedString(args[0], MAX_STYLESHEET_TEXT_CHARS);
+      if (parseStylesheet(cssText, sheetObject.value.url ?? null).rules.some((rule: any) => rule?.type === 'import')) {
+        throw Object.assign(new Error('CSSStyleSheet.replaceSync cannot load @import rules; use replace()'), { name: 'NotSupportedError' });
+      }
       if (!this.engine.replaceStyleSheetRules(sheetObject.value, cssText)) {
         throw new Error('Aurora stylesheet is no longer attached to the document');
       }

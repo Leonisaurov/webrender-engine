@@ -111,6 +111,17 @@ const engine = {
     this.invalidate('style');
     return true;
   },
+  async replaceStyleSheetRulesAsync(sheet, cssText, { signal } = {}) {
+    this.lastAsyncReplacedStyleSheet = sheet;
+    if (signal?.aborted) return false;
+    const parsed = parseStylesheet(cssText, sheet.url);
+    const importedRules = parseStylesheet('.cssom-mock-import { color: blue; }', sheet.url).rules;
+    const rules = parsed.rules.flatMap(rule => rule?.type === 'import' ? importedRules : [rule]);
+    sheet.rules.splice(0, sheet.rules.length, ...rules);
+    sheet.layerOrder = parsed.layerOrder;
+    this.invalidate('style');
+    return true;
+  },
   isStyleSheetActive(sheet) {
     const media = String(sheet.mediaText ?? '');
     return !sheet.disabled && (!media.includes('min-width: 500px') || this.viewportWidth >= 500);
@@ -2679,11 +2690,14 @@ runtime.evalScript(`(() => {
   const sheet = document.styleSheets.item(0);
   let missingArgument = '';
   try { sheet.replaceSync(); } catch (error) { missingArgument = error.name; }
-  const syncReturn = sheet.replaceSync('@import url("https://aurora.test/ignored.css"); .sync-replacement { color: purple; }');
+  let syncImportError = '';
+  try { sheet.replaceSync('@import url("https://aurora.test/ignored.css"); .sync-replacement { color: purple; }'); }
+  catch (error) { syncImportError = error.name; }
+  const syncReturn = sheet.replaceSync('.sync-replacement { color: purple; }');
   const syncResult = [syncReturn, missingArgument, sheet.cssRules.length,
     sheet.cssRules.item(0).selectorText, sheet.cssRules.item(0).style.color,
-    sheet.cssRules.item(0).parentStyleSheet === sheet].join('|');
-  const pending = sheet.replace('.async-replacement { color: green; }');
+    sheet.cssRules.item(0).parentStyleSheet === sheet, syncImportError].join('|');
+  const pending = sheet.replace('@import url("replacement.css");');
   const beforeAsync = sheet.cssRules.item(0).selectorText;
   globalThis.cssomReplaceSyncResult = syncResult;
   globalThis.cssomReplacePendingResult = [pending instanceof Promise, beforeAsync].join('|');
@@ -2691,19 +2705,26 @@ runtime.evalScript(`(() => {
     globalThis.cssomReplaceAsyncResult = [replacedSheet === sheet, sheet.cssRules.length,
       sheet.cssRules.item(0).selectorText, sheet.cssRules.item(0).style.color,
       sheet.cssRules.item(0).parentStyleSheet === sheet].join('|');
-  });
+  }, error => { globalThis.cssomReplaceAsyncError = error.name + ':' + error.message; });
 })()`);
 assert.equal(vm.runInContext('cssomReplaceSyncResult', context),
-  '|TypeError|1|.sync-replacement|purple|true',
-  'CSSStyleSheet.replaceSync replaces the live rule list and drops unsupported imported rules');
+  '|TypeError|1|.sync-replacement|purple|true|NotSupportedError',
+  'CSSStyleSheet.replaceSync rejects imports explicitly and replaces the live rule list');
 assert.equal(vm.runInContext('cssomReplacePendingResult', context), 'true|.sync-replacement',
   'CSSStyleSheet.replace returns a promise and applies the replacement asynchronously');
 await new Promise(resolve => setImmediate(resolve));
+assert.equal(scheduledTimers.size, 1, 'CSSStyleSheet.replace polls its bounded native stylesheet task');
+{
+  const [timerId, timerCallback] = scheduledTimers.entries().next().value;
+  scheduledTimers.delete(timerId);
+  timerCallback();
+}
+await new Promise(resolve => setImmediate(resolve));
 assert.equal(vm.runInContext('cssomReplaceAsyncResult', context),
-  'true|1|.async-replacement|green|true',
-  'CSSStyleSheet.replace resolves with the same sheet after replacing its rules');
-assert.equal(engine.lastReplacedStyleSheet, engine.styleSheets[0],
-  'CSSStyleSheet replacement routes to the Aurora engine stylesheet');
+  'true|1|.cssom-mock-import|blue|true',
+  'CSSStyleSheet.replace waits for imported rules and resolves with the same sheet');
+assert.equal(engine.lastAsyncReplacedStyleSheet, engine.styleSheets[0],
+  'CSSStyleSheet.replace routes to Aurora asynchronous stylesheet replacement');
 assert.equal(engine.lastInvalidation, 'style',
   'CSSStyleSheet replacement invalidates Aurora styles and layout');
 

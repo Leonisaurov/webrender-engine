@@ -841,8 +841,31 @@ export class RenderEngine {
   replaceStyleSheetRules(sheet: StyleSheet, cssText: string): boolean {
     if (!this.styleSheets.includes(sheet)) return false;
     const parsed = parseStylesheet(cssText, sheet.url);
-    const rules = parsed.rules.filter(rule => !('type' in rule && rule.type === 'import'));
-    sheet.rules.splice(0, sheet.rules.length, ...rules);
+    if (parsed.rules.some(rule => 'type' in rule && rule.type === 'import')) {
+      throw Object.assign(new Error('Synchronous stylesheet replacement cannot load @import rules'), { name: 'NotSupportedError' });
+    }
+    sheet.rules.splice(0, sheet.rules.length, ...parsed.rules);
+    sheet.layerOrder = parsed.layerOrder;
+    this.containerQueryRulesCache = null;
+    this.invalidate('style');
+    void this.loadApplicableFontFaces()
+      .then(() => this.invalidate('layout'))
+      .catch(error => this.log(`Unable to refresh fonts after stylesheet replacement: ${String(error)}`, 'warn', 'engine'));
+    return true;
+  }
+
+  async replaceStyleSheetRulesAsync(
+    sheet: StyleSheet,
+    cssText: string,
+    options: { signal?: AbortSignal } = {},
+  ): Promise<boolean> {
+    if (!this.styleSheets.includes(sheet)) return false;
+    const parsed = parseStylesheet(cssText, sheet.url);
+    const importStack = new Set<string>();
+    if (sheet.url) importStack.add(sheet.url);
+    await this.expandStylesheetImports(parsed, importStack, 0, options.signal);
+    if (options.signal?.aborted || !this.styleSheets.includes(sheet)) return false;
+    sheet.rules.splice(0, sheet.rules.length, ...parsed.rules);
     sheet.layerOrder = parsed.layerOrder;
     this.containerQueryRulesCache = null;
     this.invalidate('style');
