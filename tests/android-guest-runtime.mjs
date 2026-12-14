@@ -357,6 +357,17 @@ assert.deepEqual(vm.runInContext('textEncodingResult', context).split('|'), [
   '3,5:65,240,159,152,128', 'utf-8', 'false', 'false', '[object TextDecoder]', 'Aé😀', 'é', '', '😀', 'A',
   '\uFEFFA', '���', 'TypeError', 'TypeError', 'TypeError', 'RangeError',
 ], 'TextEncoder/TextDecoder support UTF-8, bounded encodeInto, BOM policy, fatal errors and chunked decoding');
+runtime.evalScript(`(() => {
+  const file = new File(['hello'], 'résumé.txt', { type: 'text/plain', lastModified: 123 });
+  const fields = new FormData(); fields.append('upload', file); fields.set('latest', file);
+  const replacementName = new File([], String.fromCharCode(0xD800)).name;
+  globalThis.fileApiResult = [file instanceof File, file instanceof Blob, Object.prototype.toString.call(file),
+    file.name, file.type, file.size, file.lastModified, fields.get('upload') === file,
+    fields.get('latest') === file, replacementName].join('|');
+})();`);
+assert.deepEqual(vm.runInContext('fileApiResult', context).split('|'), [
+  'true', 'true', '[object File]', 'résumé.txt', 'text/plain', '5', '123', 'true', 'true', '�',
+], 'File extends Blob with immutable metadata and USVString names accepted by FormData');
 engine.currentUrl = 'http://example.invalid/page';
 runtime.evalScript(`globalThis.insecureCryptoResult = [isSecureContext, typeof crypto.randomUUID, typeof crypto.subtle].join('|');`);
 assert.equal(vm.runInContext('insecureCryptoResult', context), 'false|undefined|undefined',
@@ -944,7 +955,7 @@ runtime.evalScript(`card.classList.replace('active', 'ready'); card.classList.va
 assert.equal(card.classList.contains('ready'), true);
 assert.equal(card.classList.contains('selected'), true);
 assert.equal(card.style.getPropertyPriority('--aurora-test'), 'important');
-assert.equal(vm.runInContext(`['document', 'Node', 'NodeList', 'HTMLCollection', 'CSS', 'URL', 'URLSearchParams', 'TextEncoder', 'TextDecoder', 'FormData', 'Headers', 'Request', 'Response', 'Blob', 'fetch', 'XMLHttpRequest', 'AbortController', 'Event', 'UIEvent', 'MouseEvent', 'PointerEvent', 'KeyboardEvent', 'WheelEvent', 'CustomEvent', 'InputEvent', 'FocusEvent', 'SubmitEvent', 'FormDataEvent', 'ResizeEvent', 'MediaQueryListEvent', 'MutationObserver', 'DOMMatrix', 'DOMPoint', 'Range', 'Selection', 'NodeFilter', 'NodeIterator', 'TreeWalker', 'CanvasRenderingContext2D', 'CanvasGradient', 'CanvasPattern', 'history', 'localStorage', 'sessionStorage', 'matchMedia', 'requestAnimationFrame'].every(name => typeof globalThis[name] !== 'undefined')`, context), true,
+assert.equal(vm.runInContext(`['document', 'Node', 'NodeList', 'HTMLCollection', 'CSS', 'URL', 'URLSearchParams', 'TextEncoder', 'TextDecoder', 'FormData', 'Headers', 'Request', 'Response', 'Blob', 'File', 'fetch', 'XMLHttpRequest', 'AbortController', 'Event', 'UIEvent', 'MouseEvent', 'PointerEvent', 'KeyboardEvent', 'WheelEvent', 'CustomEvent', 'InputEvent', 'FocusEvent', 'SubmitEvent', 'FormDataEvent', 'ResizeEvent', 'MediaQueryListEvent', 'MutationObserver', 'DOMMatrix', 'DOMPoint', 'Range', 'Selection', 'NodeFilter', 'NodeIterator', 'TreeWalker', 'CanvasRenderingContext2D', 'CanvasGradient', 'CanvasPattern', 'history', 'localStorage', 'sessionStorage', 'matchMedia', 'requestAnimationFrame'].every(name => typeof globalThis[name] !== 'undefined')`, context), true,
   'the Aurora page runtime exposes the complete current core global API set');
 runtime.evalScript(`localStorage.setItem('theme', 'aurora'); sessionStorage.setItem('temp', 'yes');`);
 assert.equal(vm.runInContext("localStorage.getItem('theme')", context), 'aurora');
@@ -1139,7 +1150,7 @@ runtime.evalScript(`
   globalThis.formDataFetchResult = 'pending';
   const fields = new FormData();
   fields.append('q', 'hello world');
-  fields.append('upload', new Blob([new Uint8Array([0, 255, 65])], { type: 'application/octet-stream' }), 'pixel.bin');
+  fields.append('upload', new File([new Uint8Array([0, 255, 65])], 'pixel.bin', { type: 'application/octet-stream' }));
   fetch('/api', { method: 'POST', body: fields }).then(response => response.text()).then(text => {
     globalThis.formDataFetchResult = text.includes('Content-Disposition: form-data; name="q"')
       && text.includes('hello world') && text.includes('filename="pixel.bin"') ? 'multipart-ok' : 'multipart-fail';
@@ -1153,7 +1164,7 @@ for (let poll = 0; poll < 3; poll++) {
   await new Promise(resolve => setImmediate(resolve));
 }
 assert.equal(vm.runInContext('formDataFetchResult', context), 'multipart-ok',
-  'Fetch encodes bounded FormData text and Blob fields as multipart/form-data');
+  'Fetch encodes bounded FormData text and File fields with their default filename');
 const formDataRequest = [...startedPageRequests.values()].find(request =>
   request.url.endsWith('/api') && request.options.headers['content-type']?.startsWith('multipart/form-data; boundary='));
 assert.ok(formDataRequest, 'FormData request supplies its generated multipart boundary');
