@@ -19,7 +19,7 @@ const knownTypes = new Set<WebIDLTypeName>([
   'void', 'any', 'boolean', 'byte', 'unsigned short', 'unsigned long', 'long', 'double', 'Function',
   'DOMString', 'DOMString?', 'Node', 'Node?', 'NodeOrDOMString', 'Element', 'Element?', 'Document', 'Document?', 'DocumentFragment', 'DOMTokenList',
   'DOMRectReadOnly', 'DOMStringMap',
-  'CSSStyleDeclaration', 'Storage', 'Location', 'URL', 'URLSearchParams', 'FormData', 'ValidityState', 'Performance', 'EventTarget', 'EventTarget?', 'Event', 'Event?', 'EventListener?', 'EventListenerOptions?',
+  'CSSStyleDeclaration', 'Storage', 'Location', 'URL', 'URLSearchParams', 'FormData', 'ValidityState', 'Performance', 'MediaQueryList', 'MediaQueryListEvent', 'EventTarget', 'EventTarget?', 'Event', 'Event?', 'EventListener?', 'EventListenerOptions?',
   'MutationObserverOptions?', 'MutationRecord', 'sequence<EventTarget>', 'sequence<Node>', 'sequence<Element>', 'sequence<MutationRecord>',
   'sequence<DOMRectReadOnly>', 'sequence<DOMString>', 'sequence<sequence<DOMString>>',
 ]);
@@ -49,6 +49,8 @@ const expectedParents: Record<string, string | undefined> = {
   ValidityState: undefined,
   Performance: undefined,
   Window: 'EventTarget',
+  MediaQueryList: 'EventTarget',
+  MediaQueryListEvent: 'Event',
   Console: undefined,
 };
 const declaredImplementations = new Set<string>();

@@ -3449,6 +3449,7 @@ export class RenderEngine {
     this.scriptRuntime?.fireWindowEvent(resizeEv);
     this.luaRuntime?.dispatchWindowEvent(resizeEv);
     this.scriptRuntime?.fireMediaQueryChanges();
+    this.luaRuntime?.fireMediaQueryChanges();
   }
 
   setMediaFeatures(features: Partial<MediaFeatures>) {
@@ -3497,6 +3498,7 @@ export class RenderEngine {
     this.mediaFeatures = next;
     this.invalidate('style');
     this.scriptRuntime?.fireMediaQueryChanges();
+    this.luaRuntime?.fireMediaQueryChanges();
   }
 
   private listenForHostMediaFeatureChanges() {

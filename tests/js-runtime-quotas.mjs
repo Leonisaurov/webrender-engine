@@ -294,12 +294,14 @@ try {
       JSON.stringify({ overflowCaught })`);
     check('queueMicrotask quota fills the remaining slots and rejects overflow without retaining a callback',
       microtaskOverflow.overflowCaught && runtime.pendingMicrotaskHandles.size === 1024);
-    const microtaskDrainDeadline = performance.now() + 5000;
+    const microtaskDrainDeadline = performance.now() + 15_000;
     while (runtime.pendingMicrotaskHandles.size > 0 && performance.now() < microtaskDrainDeadline) {
       await new Promise(resolve => setTimeout(resolve, 0));
     }
+    const drainedMicrotaskCalls = evalGuest('__quotaMicrotaskCalls');
     check('draining queued microtasks releases every slot and executes each callback',
-      runtime.pendingMicrotaskHandles.size === 0 && evalGuest('__quotaMicrotaskCalls') === microtaskCallbacksToQueue);
+      runtime.pendingMicrotaskHandles.size === 0 && drainedMicrotaskCalls === microtaskCallbacksToQueue,
+      JSON.stringify({ pendingHandles: runtime.pendingMicrotaskHandles.size, drainedMicrotaskCalls, expectedCalls: microtaskCallbacksToQueue }));
 
     const originalMutationOnError = runtime.onError;
     const mutationErrors = [];

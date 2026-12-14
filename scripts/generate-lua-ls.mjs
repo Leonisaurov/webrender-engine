@@ -57,6 +57,8 @@ const baseTypes = {
   ValidityState: 'ValidityState',
   DOMRectReadOnly: 'DOMRectReadOnly',
   Performance: 'Performance',
+  MediaQueryList: 'MediaQueryList',
+  MediaQueryListEvent: 'MediaQueryListEvent',
   EventListener: 'EventListener',
   EventListenerOptions: 'EventListenerOptions',
   'sequence<EventTarget>': 'EventTarget[]',

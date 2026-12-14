@@ -779,6 +779,29 @@ function Window:scrollTo(x, y) end
 ---@return nil
 function Window:scrollBy(x, y) end
 
+---@param query string
+---@return MediaQueryList
+function Window:matchMedia(query) end
+
+---@class MediaQueryList: EventTarget
+---@field media string (read-only)
+---@field matches boolean (read-only)
+---@field onchange EventListener|nil
+local MediaQueryList = {}
+
+---@param callback EventListener|nil
+---@return nil
+function MediaQueryList:addListener(callback) end
+
+---@param callback EventListener|nil
+---@return nil
+function MediaQueryList:removeListener(callback) end
+
+---@class MediaQueryListEvent: Event
+---@field media string (read-only)
+---@field matches boolean (read-only)
+local MediaQueryListEvent = {}
+
 ---@class Console
 local Console = {}
 

@@ -39,6 +39,8 @@ export interface LuaBindingContext {
   addEventListener(target: unknown, type: string, callback: LuaValue | null, options: any): void;
   removeEventListener(target: unknown, type: string, callback: LuaValue | null, options: any): void;
   dispatchEvent(target: DomNode, event: EngineEvent): boolean;
+  dispatchMediaQueryEvent(target: LuaMediaQueryListFacade, event: EngineEvent): boolean;
+  setMediaQueryOnChange(target: LuaMediaQueryListFacade, callback: LuaValue | null): void;
   queueDialogCloseEvent(target: Element): void;
   dispatchWindowEvent(event: EngineEvent, targetWindow?: boolean): boolean;
   scheduleTimeout(callback: LuaValue, delay: number): number;
@@ -67,6 +69,23 @@ export class LuaLocationFacade {
 
 export class LuaPerformanceFacade {
   constructor(readonly now: () => number) {}
+}
+
+export class LuaMediaQueryListFacade {
+  readonly __auroraLuaMediaQueryList = true;
+  onchange: LuaValue | null = null;
+
+  constructor(readonly media: string, lastMatches: boolean) {
+    this.lastMatches = lastMatches;
+  }
+
+  lastMatches: boolean;
+}
+
+export class LuaMediaQueryListEvent extends EngineEvent {
+  constructor(readonly media: string, readonly matches: boolean) {
+    super('change', { bubbles: false, cancelable: false });
+  }
 }
 
 export class LuaURLFacade {
@@ -365,6 +384,8 @@ export function interfaceForHost(value: unknown): WebIDLInterface | undefined {
   if (value instanceof LuaValidityStateFacade) return findInterface('ValidityState');
   if (value instanceof LuaDOMRectReadOnlyFacade) return findInterface('DOMRectReadOnly');
   if (value instanceof LuaPerformanceFacade) return findInterface('Performance');
+  if (value instanceof LuaMediaQueryListEvent) return findInterface('MediaQueryListEvent');
+  if (value instanceof LuaMediaQueryListFacade) return findInterface('MediaQueryList');
   if (value instanceof LuaLocationFacade) return findInterface('Location');
   if (value instanceof LuaURLSearchParamsFacade) return findInterface('URLSearchParams');
   if (value instanceof LuaFormDataFacade) return findInterface('FormData');
@@ -417,6 +438,7 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
     const event = args[0] as EngineEvent;
     if (!(event instanceof EngineEvent)) throw new Error('expected Event userdata');
     if (target instanceof DomNode) return context.dispatchEvent(target, event);
+    if (target instanceof LuaMediaQueryListFacade) return context.dispatchMediaQueryEvent(target, event);
     if (target && typeof target === 'object' && '__auroraLuaWindow' in target) {
       event.target = target;
       context.engine.scriptRuntime?.fireWindowEvent(event);
@@ -578,6 +600,24 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
   'ValidityState.customError': (target) => (target as LuaValidityStateFacade).snapshot.customError,
   'ValidityState.valid': (target) => (target as LuaValidityStateFacade).snapshot.valid,
   'Performance.now': (target) => (target as LuaPerformanceFacade).now(),
+  'Window.matchMedia': (_target, args, context) => {
+    const media = String(args[0] ?? '');
+    return new LuaMediaQueryListFacade(media, context.engine.evaluateMediaQuery(media));
+  },
+  'MediaQueryList.media': (target) => (target as LuaMediaQueryListFacade).media,
+  'MediaQueryList.matches': (target, _args, context) =>
+    context.engine.evaluateMediaQuery((target as LuaMediaQueryListFacade).media),
+  'MediaQueryList.onchange': (target, args, context) => {
+    const mediaQuery = target as LuaMediaQueryListFacade;
+    if (args.length) context.setMediaQueryOnChange(mediaQuery, (args[0] ?? null) as LuaValue | null);
+    else return mediaQuery.onchange;
+  },
+  'MediaQueryList.addListener': (target, args, context) =>
+    context.addEventListener(target, 'change', (args[0] ?? null) as LuaValue | null, false),
+  'MediaQueryList.removeListener': (target, args, context) =>
+    context.removeEventListener(target, 'change', (args[0] ?? null) as LuaValue | null, false),
+  'MediaQueryListEvent.media': (target) => (target as LuaMediaQueryListEvent).media,
+  'MediaQueryListEvent.matches': (target) => (target as LuaMediaQueryListEvent).matches,
   'Element.value': (target, args) => {
     if (args.length) target.value = String(args[0] ?? '');
     else return target.value;

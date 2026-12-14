@@ -5855,10 +5855,27 @@ const check = (name, ok, info = '') => {
       onceCount: __mqlOnceCount,
       currentMatches: __mql.matches
     })`));
+    const manualDispatch = JSON.parse(engine.scriptRuntime.evalScript(`(() => {
+      globalThis.__mqlManualEvents = [];
+      globalThis.__mqlManualHandler = event => {
+        __mqlManualEvents.push([event.type, event.target === __mql, event.currentTarget === __mql,
+          event.eventPhase, event.isTrusted]);
+        event.preventDefault();
+      };
+      __mql.addEventListener('manual', __mqlManualHandler);
+      globalThis.__mqlManualEvent = new Event('manual', { cancelable: true });
+      const allowed = __mql.dispatchEvent(__mqlManualEvent);
+      return JSON.stringify({
+        allowed, events: __mqlManualEvents, defaultPrevented: __mqlManualEvent.defaultPrevented,
+        target: __mqlManualEvent.target === __mql, currentTarget: __mqlManualEvent.currentTarget,
+        eventPhase: __mqlManualEvent.eventPhase
+      });
+    })()`));
     engine.scriptRuntime.evalScript(`
       __mql.removeEventListener('change', __mqlHandler);
       __mql.removeEventListener('change', __mqlObjectListener);
       __mql.removeListener(__mqlLegacyHandler);
+      __mql.removeEventListener('manual', __mqlManualHandler);
       __mql.onchange = null;
     `);
     engine.setViewport(800, height);
@@ -5869,9 +5886,10 @@ const check = (name, ok, info = '') => {
       delete globalThis.__mqlLegacyEvents; delete globalThis.__mqlOnchangeEvents;
       delete globalThis.__mqlObjectEvents; delete globalThis.__mqlObjectListener;
       delete globalThis.__mqlOnceCount; delete globalThis.__mqlHandler;
-      delete globalThis.__mqlLegacyHandler;`);
+      delete globalThis.__mqlLegacyHandler; delete globalThis.__mqlManualEvents;
+      delete globalThis.__mqlManualHandler; delete globalThis.__mqlManualEvent;`);
     engine.setViewport(width, height);
-    return { initial, transitions, afterRemoval };
+    return { initial, transitions, manualDispatch, afterRemoval };
   });
   check('matchMedia mantiene matches vivo y dispara change, onchange y aliases al cambiar el viewport',
     result.initial[0] === false && result.initial[1] === '(min-width: 700px)' &&
@@ -5882,6 +5900,10 @@ const check = (name, ok, info = '') => {
       JSON.stringify(result.transitions.onchange) === '[true,false]' &&
       JSON.stringify(result.transitions.objectListener) === '[[true,true],[true,false]]' &&
       result.transitions.onceCount === 1 && result.transitions.currentMatches === false &&
+      JSON.stringify(result.manualDispatch) === JSON.stringify({
+        allowed: false, events: [['manual', true, true, 2, false]], defaultPrevented: true,
+        target: true, currentTarget: null, eventPhase: 0
+      }) &&
       JSON.stringify(result.afterRemoval) === '[2,2,2]', JSON.stringify(result));
 }
 

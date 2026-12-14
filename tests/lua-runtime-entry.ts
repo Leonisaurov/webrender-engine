@@ -36,6 +36,9 @@ assert.equal(wideTreeChildReads, 1, 'form traversal checks its node budget befor
 const engine: any = {
   currentUrl: 'https://aurora.test/app/index.html',
   viewport: { width: 800, height: 600 },
+  evaluateMediaQuery(query: string) {
+    return query === '(min-width: 700px)' && this.viewport.width >= 700;
+  },
   invalidateGuard: 0,
   focusedElement: null as any,
   requestFocus(target: any) { this.focusedElement = target; },
@@ -753,6 +756,26 @@ assert.equal(await runtime.execute(`
       and event.target == inputTarget and event.currentTarget == inputTarget
   end, { once = true })
   assert(inputTarget:dispatchEvent(inputEvent) and inputSeen)
+  mediaQueryState = {
+    list = window:matchMedia("(min-width: 700px)"),
+    changes = 0,
+    onchange = 0,
+  }
+  assert(mediaQueryState.list.media == "(min-width: 700px)" and mediaQueryState.list.matches,
+    "matchMedia returns a MediaQueryList with the current live match")
+  mediaQueryState.listener = function(event)
+    mediaQueryState.changes = mediaQueryState.changes + 1
+    assert(event.type == "change" and event.media == mediaQueryState.list.media and
+      not event.matches and not event.bubbles and not event.cancelable and
+      event.target == mediaQueryState.list and event.currentTarget == mediaQueryState.list and
+      event.eventPhase == 2,
+      "MediaQueryList change events carry readonly data and target identity")
+  end
+  mediaQueryState.list:addEventListener("change", mediaQueryState.listener)
+  mediaQueryState.list.onchange = function(event)
+    mediaQueryState.onchange = mediaQueryState.onchange + 1
+    assert(event.matches == false and event.target == mediaQueryState.list)
+  end
   local parent = document:createElement("div")
   local target = document:createElement("button")
   parent:appendChild(target)
@@ -805,6 +828,27 @@ assert.equal(await runtime.execute(`
 assert.equal(errors.length, 1, 'synchronous dispatch overflow reports once and cancels the nested event');
 assert.match(String((errors[0] as any).error?.message), /depth exceeded \(32\)/);
 errors.length = 0;
+engine.viewport.width = 600;
+runtime.fireMediaQueryChanges();
+assert.equal(await runtime.execute(`
+  assert(mediaQueryState.changes == 1 and mediaQueryState.onchange == 1 and not mediaQueryState.list.matches,
+    "viewport changes notify change listeners and onchange once")
+`, 'media-query-change.lua'), true, errors.map((e) => String((e.error as Error)?.message ?? e.error)).join('\n'));
+assert.equal((runtime as any).activeMediaQueryLists.size, 1,
+  'a MediaQueryList stays tracked while it has listeners');
+assert.equal(await runtime.execute(`
+  mediaQueryState.list:removeEventListener("change", mediaQueryState.listener)
+  mediaQueryState.list.onchange = nil
+`, 'media-query-listener-cleanup.lua'), true);
+assert.equal((runtime as any).activeMediaQueryLists.size, 0,
+  'removing the last listener stops tracking the MediaQueryList');
+engine.viewport.width = 800;
+runtime.fireMediaQueryChanges();
+assert.equal(await runtime.execute(`
+  assert(mediaQueryState.list.matches and mediaQueryState.changes == 1 and mediaQueryState.onchange == 1,
+    "matches stays live without callbacks after listeners are removed")
+`, 'media-query-live-match.lua'), true);
+assert.equal(errors.length, 0, errors.map((e) => String(e.error)).join('\n'));
 let quickJsWindowDispatches = 0;
 engine.scriptRuntime = {
   fireWindowEvent(event: EngineEvent) {

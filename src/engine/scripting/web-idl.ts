@@ -7,7 +7,8 @@
 export type WebIDLTypeName =
   | 'void' | 'any' | 'boolean' | 'byte' | 'unsigned short' | 'unsigned long' | 'long' | 'double' | 'Function'
   | 'DOMString' | 'DOMString?' | 'Node' | 'Node?' | 'NodeOrDOMString' | 'Element' | 'Element?' | 'DocumentFragment'
-  | 'Document' | 'Document?' | 'DOMRectReadOnly' | 'DOMTokenList' | 'DOMStringMap' | 'CSSStyleDeclaration' | 'Storage' | 'Location' | 'URL' | 'URLSearchParams' | 'FormData' | 'ValidityState' | 'Performance'
+  | 'Document' | 'Document?' | 'DOMRectReadOnly' | 'DOMTokenList' | 'DOMStringMap' | 'CSSStyleDeclaration' | 'Storage' | 'Location' | 'URL' | 'URLSearchParams' | 'FormData' | 'ValidityState' | 'Performance' | 'MediaQueryList'
+  | 'MediaQueryListEvent'
   | 'EventTarget' | 'EventTarget?' | 'Event' | 'Event?' | 'EventListener?' | 'EventListenerOptions?'
   | 'MutationObserverOptions?' | 'MutationRecord' | 'sequence<Node>' | 'sequence<Element>' | 'sequence<MutationRecord>'
   | 'sequence<EventTarget>' | 'sequence<DOMRectReadOnly>' | 'sequence<DOMString>' | 'sequence<sequence<DOMString>>';
@@ -452,7 +453,28 @@ export const AURORA_WEB_IDL: readonly WebIDLInterface[] = [
       op('cancelAnimationFrame', 'Window.cancelAnimationFrame', 'void', arg('id', 'long')),
       op('scrollTo', 'Window.scrollTo', 'void', arg('x', 'double', true), arg('y', 'double', true)),
       op('scrollBy', 'Window.scrollBy', 'void', arg('x', 'double', true), arg('y', 'double', true)),
+      op('matchMedia', 'Window.matchMedia', 'MediaQueryList', arg('query', 'DOMString')),
     ],
+  },
+  {
+    name: 'MediaQueryList', inherits: 'EventTarget',
+    attributes: [
+      attr('media', 'DOMString', 'MediaQueryList.media'),
+      attr('matches', 'boolean', 'MediaQueryList.matches'),
+      attr('onchange', 'EventListener?', 'MediaQueryList.onchange', 'MediaQueryList.onchange'),
+    ],
+    operations: [
+      op('addListener', 'MediaQueryList.addListener', 'void', arg('callback', 'EventListener?')),
+      op('removeListener', 'MediaQueryList.removeListener', 'void', arg('callback', 'EventListener?')),
+    ],
+  },
+  {
+    name: 'MediaQueryListEvent', inherits: 'Event',
+    attributes: [
+      attr('media', 'DOMString', 'MediaQueryListEvent.media'),
+      attr('matches', 'boolean', 'MediaQueryListEvent.matches'),
+    ],
+    operations: [],
   },
   {
     name: 'Console', attributes: [], operations: [

@@ -12,6 +12,8 @@ import {
   LuaURLFacade,
   LuaURLSearchParamsFacade,
   LuaFormDataFacade,
+  LuaMediaQueryListFacade,
+  LuaMediaQueryListEvent,
   LuaDOMRectJSONSnapshot,
   MAX_LUA_FORM_DATA_BYTES,
   MAX_LUA_FORM_DATA_ENTRIES,
@@ -47,7 +49,7 @@ interface LuaWasmModule {
 }
 
 interface ListenerRecord {
-  target: DomNode | LuaWindowFacade;
+  target: DomNode | LuaWindowFacade | LuaMediaQueryListFacade;
   type: string;
   callback: LuaFunctionToken;
   capture: boolean;
@@ -429,6 +431,7 @@ export class LuaScriptRuntime implements LuaBindingContext {
   private readonly objectHandleReferences = new Map<number, number>();
   private readonly functionTokens = new Map<number, LuaFunctionToken>();
   private readonly listenerRecords = new Set<ListenerRecord>();
+  private readonly activeMediaQueryLists = new Set<LuaMediaQueryListFacade>();
   private readonly mutationObservers = new Map<number, LuaMutationObserverRecord>();
   private readonly mutationRecordBudget = { maxQueuedRecords: MAX_LUA_TOTAL_MUTATION_RECORDS, queuedRecords: 0 };
   private readonly timers = new Map<number, TimerRecord>();
@@ -511,6 +514,47 @@ export class LuaScriptRuntime implements LuaBindingContext {
     }
   }
 
+  dispatchMediaQueryEvent(target: LuaMediaQueryListFacade, event: EngineEvent): boolean {
+    if (this.disposed) return !event.defaultPrevented;
+    event.target = target;
+    event.propagationStopped = false;
+    event.immediateStopped = false;
+    event.currentTarget = target;
+    event.eventPhase = 2;
+    this.synchronousEventDispatchDepth++;
+    try {
+      for (const record of [...this.listenerRecords]) {
+        if (record.target !== target || record.type !== event.type) continue;
+        record.wrapper(event);
+        if (event.immediateStopped) break;
+      }
+      return !event.defaultPrevented;
+    } finally {
+      event.currentTarget = null;
+      event.eventPhase = 0;
+      this.synchronousEventDispatchDepth--;
+    }
+  }
+
+  fireMediaQueryChanges(): void {
+    if (this.disposed) return;
+    for (const target of [...this.activeMediaQueryLists]) {
+      if (!this.activeMediaQueryLists.has(target)) continue;
+      const matches = this.engine.evaluateMediaQuery(target.media);
+      if (matches === target.lastMatches) continue;
+      target.lastMatches = matches;
+      this.dispatchMediaQueryEvent(target, new LuaMediaQueryListEvent(target.media, matches));
+    }
+  }
+
+  setMediaQueryOnChange(target: LuaMediaQueryListFacade, callback: LuaValue | null): void {
+    if (target.onchange === callback) return;
+    const previous = target.onchange;
+    if (previous) this.removeEventListener(target, 'change', previous, false);
+    target.onchange = callback;
+    if (callback) this.addEventListener(target, 'change', callback, false);
+  }
+
   dispatchEvent(target: DomNode, event: EngineEvent): boolean {
     this.synchronousEventDispatchDepth++;
     try {
@@ -557,7 +601,7 @@ export class LuaScriptRuntime implements LuaBindingContext {
     }
     this.retainFunction(fn);
     const record: ListenerRecord = {
-      target: target as DomNode | LuaWindowFacade,
+      target: target as DomNode | LuaWindowFacade | LuaMediaQueryListFacade,
       type,
       callback: fn,
       capture,
@@ -578,6 +622,10 @@ export class LuaScriptRuntime implements LuaBindingContext {
         target.addEventListener(type, record.wrapper, options);
       }
       this.listenerRecords.add(record);
+      if (target instanceof LuaMediaQueryListFacade && !this.activeMediaQueryLists.has(target)) {
+        target.lastMatches = this.engine.evaluateMediaQuery(target.media);
+        this.activeMediaQueryLists.add(target);
+      }
     } catch (error) {
       if (attachAttempted && target instanceof DomNode) {
         try { target.removeEventListener(type, record.wrapper, { capture }); } catch { /* Preserve the registration failure. */ }
@@ -694,6 +742,7 @@ export class LuaScriptRuntime implements LuaBindingContext {
     }
     this.dialogCloseEventTimerIds.clear();
     for (const record of [...this.listenerRecords]) this.removeListenerRecord(record);
+    this.activeMediaQueryLists.clear();
     for (const [id, record] of this.mutationObservers) {
       destroyMutationObserver(id);
       this.releaseFunction(record.callback);
@@ -2505,6 +2554,11 @@ export class LuaScriptRuntime implements LuaBindingContext {
 
   private removeListenerRecord(record: ListenerRecord): void {
     if (!this.listenerRecords.delete(record)) return;
+    if (record.target instanceof LuaMediaQueryListFacade &&
+        ![...this.listenerRecords].some((candidate) => candidate.target === record.target)) {
+      this.activeMediaQueryLists.delete(record.target);
+      record.target.lastMatches = this.engine.evaluateMediaQuery(record.target.media);
+    }
     try {
       if (record.target instanceof DomNode) {
         record.target.removeEventListener(record.type, record.wrapper, { capture: record.capture });

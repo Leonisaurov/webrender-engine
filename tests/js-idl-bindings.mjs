@@ -215,6 +215,8 @@ try {
       const mouseEvent = new MouseEvent('click', { clientX: 1, clientY: 2 });
       const wheelEvent = new WheelEvent('wheel', { deltaX: -2.5, deltaY: 4, deltaMode: 1 });
       const inputEvent = new InputEvent('input', { data: 'x', inputType: 'insertText' });
+      const mediaQueryList = matchMedia('(min-width: 1px)');
+      const mediaQueryListEvent = new MediaQueryListEvent('change', { media: '(min-width: 1px)', matches: true });
       const surfaces = {
         EventTarget: [window],
         Node: [element],
@@ -233,6 +235,8 @@ try {
         ValidityState: [input.validity],
         Performance: [window.performance],
         Event: [event, keyboardEvent, mouseEvent, wheelEvent, inputEvent],
+        MediaQueryList: [mediaQueryList],
+        MediaQueryListEvent: [mediaQueryListEvent],
         MutationObserver: [observer],
         MutationRecord: [record],
         Window: [window],

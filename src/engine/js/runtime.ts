@@ -47,7 +47,7 @@ type MediaQueryListRecord = {
   query: string;
   lastMatches: boolean;
   object: QuickJSHandle;
-  listeners: Array<{ handle: QuickJSHandle; capture: boolean; once: boolean }>;
+  listeners: Array<{ handle: QuickJSHandle; type: string; capture: boolean; once: boolean }>;
   onchange: QuickJSHandle | null;
 };
 
@@ -3068,18 +3068,18 @@ export class ScriptRuntime {
         return valid;
       };
       const runtime = this;
-      const addListener = (target: QuickJSHandle, listener: QuickJSHandle | undefined, options?: QuickJSHandle, legacy = false): QuickJSHandle | null => {
+      const addListener = (target: QuickJSHandle, listener: QuickJSHandle | undefined, options: QuickJSHandle | undefined, type: string, legacy = false): QuickJSHandle | null => {
         if (!acceptsListener(listener)) return null;
         const { capture, once } = legacy ? { capture: false, once: false } : listenerOptions(options);
-        if (record?.listeners.some(entry => entry.capture === capture && this.sameListener(entry.handle, listener!))) return null;
+        if (record?.listeners.some(entry => entry.type === type && entry.capture === capture && this.sameListener(entry.handle, listener!))) return null;
         if (this.activeEventListenerCount >= MAX_JS_EVENT_LISTENERS) {
           return ctx.newError(`JavaScript event listener limit exceeded (${MAX_JS_EVENT_LISTENERS} active listeners per runtime)`);
         }
         const stored = listener!.dup();
-        let entry: { handle: QuickJSHandle; capture: boolean; once: boolean } | null = null;
+        let entry: { handle: QuickJSHandle; type: string; capture: boolean; once: boolean } | null = null;
         try {
           const active = ensureRecord(target);
-          entry = { handle: stored, capture, once };
+          entry = { handle: stored, type, capture, once };
           active.listeners.push(entry);
           runtime.activeListenerCount++;
           return null;
@@ -3093,10 +3093,10 @@ export class ScriptRuntime {
           throw err;
         }
       };
-      const removeListener = (listener: QuickJSHandle | undefined, options?: QuickJSHandle, legacy = false) => {
+      const removeListener = (listener: QuickJSHandle | undefined, options: QuickJSHandle | undefined, type: string, legacy = false) => {
         if (!listener || !record) return;
         const capture = legacy ? false : listenerOptions(options).capture;
-        const index = record.listeners.findIndex(entry => entry.capture === capture && this.sameListener(entry.handle, listener));
+        const index = record.listeners.findIndex(entry => entry.type === type && entry.capture === capture && this.sameListener(entry.handle, listener));
         if (index >= 0) {
           const removed = record.listeners.splice(index, 1)[0];
           runtime.activeListenerCount--;
@@ -3142,28 +3142,97 @@ export class ScriptRuntime {
         }, enumerable: true, configurable: true,
       });
       const addEventListener = ctx.newFunction('addEventListener', function(this: QuickJSHandle, ...listenerArgs) {
-        if (ctx.getString(listenerArgs[0]) === 'change') {
-          const error = addListener(this, listenerArgs[1], listenerArgs[2]);
-          if (error) return { error };
-        }
+        const type = listenerArgs[0] ? ctx.getString(listenerArgs[0]) : '';
+        const error = addListener(this, listenerArgs[1], listenerArgs[2], type);
+        if (error) return { error };
         return ctx.undefined;
       });
       const removeEventListener = ctx.newFunction('removeEventListener', function(this: QuickJSHandle, ...listenerArgs) {
-        if (ctx.getString(listenerArgs[0]) === 'change') removeListener(listenerArgs[1], listenerArgs[2]);
+        const type = listenerArgs[0] ? ctx.getString(listenerArgs[0]) : '';
+        removeListener(listenerArgs[1], listenerArgs[2], type);
         return ctx.undefined;
       });
       const addLegacyListener = ctx.newFunction('addListener', function(this: QuickJSHandle, ...listenerArgs) {
-        const error = addListener(this, listenerArgs[0], undefined, true);
+        const error = addListener(this, listenerArgs[0], undefined, 'change', true);
         if (error) return { error };
         return ctx.undefined;
       });
       const removeLegacyListener = ctx.newFunction('removeListener', function(this: QuickJSHandle, ...listenerArgs) {
-        removeListener(listenerArgs[0], undefined, true);
+        removeListener(listenerArgs[0], undefined, 'change', true);
         return ctx.undefined;
+      });
+      const dispatchEvent = ctx.newFunction('dispatchEvent', function(this: QuickJSHandle, ...eventArgs) {
+        const event = eventArgs[0];
+        if (!event || ctx.typeof(event) !== 'object') return { error: ctx.newError('expected Event object') };
+        const typeHandle = ctx.getProp(event, 'type');
+        const type = ctx.typeof(typeHandle) === 'string' ? ctx.getString(typeHandle) : '';
+        typeHandle.dispose();
+        const dispatching = ctx.getProp(event, '__auroraDispatching');
+        const alreadyDispatching = runtime.dumpBool(dispatching);
+        dispatching.dispose();
+        if (alreadyDispatching) return { error: ctx.newError('Event is already being dispatched') };
+
+        runtime.setPropD(event, 'target', this.dup());
+        runtime.setPropD(event, 'currentTarget', this.dup());
+        runtime.setPropD(event, 'eventPhase', ctx.newNumber(2));
+        ctx.setProp(event, '__auroraDispatching', ctx.true);
+        ctx.setProp(event, '__auroraStopped', ctx.false);
+        ctx.setProp(event, '__auroraImmediateStopped', ctx.false);
+        const activeRecord = record;
+        try {
+          if (activeRecord) {
+            for (const listener of [...activeRecord.listeners]) {
+              if (listener.type !== type || !activeRecord.listeners.includes(listener)) continue;
+              const immediateHandle = ctx.getProp(event, '__auroraImmediateStopped');
+              const immediateStopped = runtime.dumpBool(immediateHandle);
+              immediateHandle.dispose();
+              if (immediateStopped) break;
+              if (listener.once) {
+                let callback: QuickJSHandle;
+                try { callback = listener.handle.dup(); }
+                catch (error) {
+                  const index = activeRecord.listeners.indexOf(listener);
+                  if (index >= 0) {
+                    const removed = activeRecord.listeners.splice(index, 1)[0];
+                    runtime.activeListenerCount--;
+                    try { removed.handle.dispose(); } catch { /* once registration is removed */ }
+                  }
+                  runtime.onError(error, 'media-query-once');
+                  continue;
+                }
+                const index = activeRecord.listeners.indexOf(listener);
+                if (index >= 0) {
+                  const removed = activeRecord.listeners.splice(index, 1)[0];
+                  runtime.activeListenerCount--;
+                  try { removed.handle.dispose(); } catch { /* once registration is removed */ }
+                }
+                try { runtime.invokeMediaQueryListener(callback, event, this); }
+                finally { callback.dispose(); }
+              } else {
+                runtime.invokeMediaQueryListener(listener.handle, event, this);
+              }
+            }
+            const immediateHandle = ctx.getProp(event, '__auroraImmediateStopped');
+            const immediateStopped = runtime.dumpBool(immediateHandle);
+            immediateHandle.dispose();
+            if (type === 'change' && !immediateStopped && activeRecord.onchange) {
+              runtime.invokeMediaQueryListener(activeRecord.onchange, event, this);
+            }
+          }
+          const defaultPrevented = ctx.getProp(event, 'defaultPrevented');
+          const canceled = runtime.dumpBool(defaultPrevented);
+          defaultPrevented.dispose();
+          return canceled ? ctx.false.dup() : ctx.true.dup();
+        } finally {
+          ctx.setProp(event, 'currentTarget', ctx.null);
+          runtime.setPropD(event, 'eventPhase', ctx.newNumber(0));
+          ctx.setProp(event, '__auroraDispatching', ctx.false);
+        }
       });
       for (const [name, handle] of [
         ['addEventListener', addEventListener], ['removeEventListener', removeEventListener],
         ['addListener', addLegacyListener], ['removeListener', removeLegacyListener],
+        ['dispatchEvent', dispatchEvent],
       ] as const) {
         ctx.setProp(mq, name, handle);
         handle.dispose();
@@ -3329,7 +3398,16 @@ export class ScriptRuntime {
       class ResizeEvent extends Event {}
       class MediaQueryListEvent extends Event {
         constructor(type, init = {}) {
-          super(type, init); this.media = String(init.media ?? ''); this.matches = Boolean(init.matches);
+          super(type, init);
+          this.media = String(init.media ?? ''); this.matches = Boolean(init.matches);
+          this.key = String(init.key ?? ''); this.code = String(init.code ?? '');
+          this.repeat = Boolean(init.repeat);
+          for (const key of ['altKey','ctrlKey','shiftKey','metaKey']) this[key] = Boolean(init[key]);
+          for (const key of ['clientX','clientY','pageX','pageY','button','buttons','deltaX','deltaY','deltaMode']) {
+            this[key] = Number(init[key] ?? 0);
+          }
+          this.data = init.data ?? null; this.inputType = init.inputType ?? '';
+          this.detail = Number(init.detail ?? 0); this.relatedTarget = init.relatedTarget ?? null;
         }
       }
       Object.assign(globalThis, { Event, UIEvent, MouseEvent, PointerEvent, KeyboardEvent, WheelEvent, CustomEvent, InputEvent, FocusEvent, SubmitEvent, ResizeEvent, MediaQueryListEvent });
@@ -4110,6 +4188,7 @@ export class ScriptRuntime {
 
       for (const listener of [...record.listeners]) {
         if (immediateStopped) break;
+        if (listener.type !== 'change') continue;
         if (!record.listeners.includes(listener)) continue;
         if (listener.once) {
           let callback: QuickJSHandle;
