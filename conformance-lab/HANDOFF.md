@@ -59,3 +59,6 @@ Adds seven further reviewed original files, total 15 additional files / 30 varia
 
 ## D7c candidate
 CLI --category=test262 --shard=0/3 (zero-based) --limit=N, no special mode combinations, fresh output directories, wrong-oracle control in every selected run, selection metadata, fail on missing execution or infrastructure block; CI adds three independent scale shards. Full suite still includes all old cases. No cross-shard aggregation or resume within shard yet. CI required.
+
+## D7d candidate
+Four original pinned WPT single-window documents (Event.type, empty Event.type, Element.closest null selectors, Node.isSameNode), 16 expected additional harness subtests, no new executable resources beyond existing official harness. 22 WPT files, 57 Test262 variants; no engine changes. CI required.

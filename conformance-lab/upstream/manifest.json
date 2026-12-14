@@ -655,6 +655,34 @@
       "revision": "e4a5a93b463b02653ce963c58c9fabbfaec528d3",
       "path": "test/built-ins/Promise/prototype/then/prfm-rejected.js",
       "blob": "de59061bc9141334d076e91283d05f17e46b3216"
+    },
+    {
+      "suite": "wpt",
+      "repository": "web-platform-tests/wpt",
+      "revision": "8012f0149b10b811e6b1b881361cdeeefffb1a5e",
+      "path": "dom/events/Event-type.html",
+      "blob": "22792f5c6c7883c97e71c7adec1c2d873cf608b8"
+    },
+    {
+      "suite": "wpt",
+      "repository": "web-platform-tests/wpt",
+      "revision": "8012f0149b10b811e6b1b881361cdeeefffb1a5e",
+      "path": "dom/events/Event-type-empty.html",
+      "blob": "225b85a613a6557c581a5989c7ed54c5641576ab"
+    },
+    {
+      "suite": "wpt",
+      "repository": "web-platform-tests/wpt",
+      "revision": "8012f0149b10b811e6b1b881361cdeeefffb1a5e",
+      "path": "dom/nodes/Element-closest-null-selectors.html",
+      "blob": "f13f5132929de1f42507846ec9c1062155dd1bfe"
+    },
+    {
+      "suite": "wpt",
+      "repository": "web-platform-tests/wpt",
+      "revision": "8012f0149b10b811e6b1b881361cdeeefffb1a5e",
+      "path": "dom/nodes/Node-isSameNode.html",
+      "blob": "b37442ac80ea8130ac1053af5ef0fc5d0c55e6e3"
     }
   ]
 }

@@ -293,3 +293,36 @@ for(const policy of d7Reviewed){
  const async=policy.flags.includes('async');
  for(const strict of [false,true])upstreamCases.push({id:'test262-d7-'+policy.path.slice(5,-3).replaceAll('/','-')+'-'+(strict?'strict':'sloppy'),spec:'Test262',module:'js/QuickJS',suite:'test262',kind:'test262',html:blank,strict,source:s.entry,code:s.text,harness:[...harness.map(h=>h.text),...(async?[source('test262','harness/doneprintHandle.js').text]:[])],async,negative:null,features:policy.features});
 }
+
+/* D7 WPT: reviewed, original single-window HTML; two pinned harness resources. */
+for(const [id,path,count,module] of [
+  [
+    "wpt-event-type",
+    "dom/events/Event-type.html",
+    3,
+    "dom/events"
+  ],
+  [
+    "wpt-event-type-empty",
+    "dom/events/Event-type-empty.html",
+    2,
+    "dom/events"
+  ],
+  [
+    "wpt-closest-null",
+    "dom/nodes/Element-closest-null-selectors.html",
+    2,
+    "dom/nodes"
+  ],
+  [
+    "wpt-node-same",
+    "dom/nodes/Node-isSameNode.html",
+    9,
+    "dom/nodes"
+  ]
+]){
+ const s=source('wpt',path);
+ const scripts=[...s.text.matchAll(/<script\b[^>]*\bsrc\s*=\s*["']([^"']+)["'][^>]*>/gi)].map(m=>m[1]);
+ if(JSON.stringify(scripts)!==JSON.stringify(['/resources/testharness.js','/resources/testharnessreport.js']))throw Error('Unreviewed WPT dependencies '+path);
+ upstreamCases.push({id,spec:'WPT',module,suite:'wpt',kind:'testharness',html:s.text,fixture:'upstream/wpt/'+path,source:s.entry,expectedSubtests:count});
+}
