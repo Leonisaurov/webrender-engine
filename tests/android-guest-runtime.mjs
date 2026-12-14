@@ -1780,37 +1780,81 @@ assert.ok(JSON.stringify(pageCanvas._androidCanvasRecorder.toJSON()).includes('d
 runtime.evalScript(`
   globalThis.blobElementResults = [];
   const blobImageBytes = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
-  const propertyImage = new Image();
-  const propertyUrl = URL.createObjectURL(new Blob([blobImageBytes], { type: 'image/png' }));
-  propertyImage.onload = () => {
-    document.querySelector('canvas').getContext('2d').drawImage(propertyImage, 74, 10);
-    blobElementResults.push(['property', propertyImage.complete, propertyImage.naturalWidth,
-      propertyImage.naturalHeight, propertyImage.currentSrc === propertyUrl].join('|'));
-  };
-  propertyImage.onerror = () => blobElementResults.push('property|error');
-  propertyImage.src = propertyUrl;
-  URL.revokeObjectURL(propertyUrl);
-  const attributeImage = document.createElement('img');
-  const attributeUrl = URL.createObjectURL(new Blob([blobImageBytes], { type: 'image/png' }));
-  attributeImage.onload = () => blobElementResults.push(['attribute', attributeImage.complete,
-    attributeImage.naturalWidth, attributeImage.currentSrc === attributeUrl].join('|'));
-  attributeImage.onerror = () => blobElementResults.push('attribute|error');
-  attributeImage.setAttribute('src', attributeUrl);
-  const emptyBlobImage = new Image();
-  emptyBlobImage.onerror = () => blobElementResults.push('empty|error');
-  emptyBlobImage.src = URL.createObjectURL(new Blob([], { type: 'image/png' }));
+  globalThis.blobElementPromise = (async () => {
+    const propertyImage = new Image();
+    const propertyUrl = URL.createObjectURL(new Blob([blobImageBytes], { type: 'image/png' }));
+    const propertyOk = await new Promise(resolve => {
+      propertyImage.onload = () => {
+        document.querySelector('canvas').getContext('2d').drawImage(propertyImage, 74, 10);
+        blobElementResults.push(['property', propertyImage.complete, propertyImage.naturalWidth,
+          propertyImage.naturalHeight, propertyImage.currentSrc === propertyUrl].join('|'));
+        resolve(true);
+      };
+      propertyImage.onerror = () => { blobElementResults.push('property|error'); resolve(false); };
+      propertyImage.src = propertyUrl;
+      URL.revokeObjectURL(propertyUrl);
+    });
+    const attributeImage = document.createElement('img');
+    const attributeUrl = URL.createObjectURL(new Blob([blobImageBytes], { type: 'image/png' }));
+    const attributeOk = await new Promise(resolve => {
+      attributeImage.onload = () => {
+        blobElementResults.push(['attribute', attributeImage.complete, attributeImage.naturalWidth,
+          attributeImage.currentSrc === attributeUrl].join('|'));
+        resolve(true);
+      };
+      attributeImage.onerror = () => { blobElementResults.push('attribute|error'); resolve(false); };
+      attributeImage.setAttribute('src', attributeUrl);
+    });
+    const markupContainer = document.createElement('div');
+    const markupUrl = URL.createObjectURL(new Blob([blobImageBytes], { type: 'image/png' }));
+    markupContainer.innerHTML = '<img src="' + markupUrl + '">';
+    const markupImage = markupContainer.querySelector('img');
+    const markupOk = await new Promise(resolve => {
+      markupImage.onload = () => {
+        blobElementResults.push(['markup', markupImage.complete, markupImage.naturalWidth,
+          markupImage.currentSrc === markupUrl].join('|'));
+        resolve(true);
+      };
+      markupImage.onerror = () => { blobElementResults.push('markup|error'); resolve(false); };
+      URL.revokeObjectURL(markupUrl);
+    });
+    const adjacentContainer = document.createElement('div');
+    const adjacentUrl = URL.createObjectURL(new Blob([blobImageBytes], { type: 'image/png' }));
+    adjacentContainer.insertAdjacentHTML('beforeend', '<img src="' + adjacentUrl + '">');
+    const adjacentImage = adjacentContainer.querySelector('img');
+    const adjacentOk = await new Promise(resolve => {
+      adjacentImage.onload = () => {
+        blobElementResults.push(['adjacent', adjacentImage.complete, adjacentImage.naturalWidth,
+          adjacentImage.currentSrc === adjacentUrl].join('|'));
+        resolve(true);
+      };
+      adjacentImage.onerror = () => { blobElementResults.push('adjacent|error'); resolve(false); };
+      URL.revokeObjectURL(adjacentUrl);
+    });
+    const emptyBlobImage = new Image();
+    const emptyOk = await new Promise(resolve => {
+      emptyBlobImage.onerror = () => { blobElementResults.push('empty|error'); resolve(true); };
+      emptyBlobImage.onload = () => resolve(false);
+      emptyBlobImage.src = URL.createObjectURL(new Blob([], { type: 'image/png' }));
+    });
+    return propertyOk && attributeOk && markupOk && adjacentOk && emptyOk;
+  })();
 `);
 await new Promise(resolve => setImmediate(resolve));
-for (let round = 0; round < 6 && scheduledTimers.size; round++) {
+for (let round = 0; round < 12 && scheduledTimers.size; round++) {
   const [timerId, timerCallback] = scheduledTimers.entries().next().value;
   scheduledTimers.delete(timerId);
   timerCallback();
   await new Promise(resolve => setImmediate(resolve));
 }
+assert.equal(await vm.runInContext('blobElementPromise', context), true,
+  'Blob object URL image load promises settle for supported, markup and invalid Blob sources');
 assert.deepEqual(JSON.parse(vm.runInContext('JSON.stringify(blobElementResults.slice().sort())', context)),
-  ['attribute|true|16|true', 'empty|error', 'property|true|16|8|true'],
-  'Blob object URLs load in HTMLImageElement.src and setAttribute, preserve load/error events, and survive revocation after request start');
-assert.deepEqual(imageDecodeCalls.slice(1, 3).map(call => ({ contentType: call.contentType, bytes: call.bytes, length: call.length })), [
+  ['adjacent|true|16|true', 'attribute|true|16|true', 'empty|error', 'markup|true|16|true', 'property|true|16|8|true'],
+  'Blob object URLs load in HTMLImageElement.src, setAttribute, innerHTML and insertAdjacentHTML, preserve load/error events, and survive revocation after request start');
+assert.deepEqual(imageDecodeCalls.slice(1, 5).map(call => ({ contentType: call.contentType, bytes: call.bytes, length: call.length })), [
+  { contentType: 'image/png', bytes: Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), length: 8 },
+  { contentType: 'image/png', bytes: Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), length: 8 },
   { contentType: 'image/png', bytes: Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), length: 8 },
   { contentType: 'image/png', bytes: Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), length: 8 },
 ], 'Blob-backed image elements transfer only the registered Blob bytes to the native decoder');

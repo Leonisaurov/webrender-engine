@@ -112,7 +112,8 @@ RGBA bytes; reads are limited to 8,192 pixels and 64 calls per evaluation.
 Page `createImageBitmap()` also accepts raster `Blob`s up to 512 KiB, transfers
 their encoded bytes through a chunked bounded RPC, and decodes them on Android's
 resource worker before creating a native image reference. Same-page Blob object
-URLs also load through `HTMLImageElement.src` and `setAttribute("src", ...)`; the
+URLs also load through `HTMLImageElement.src`, `setAttribute("src", ...)`, `innerHTML`,
+and `insertAdjacentHTML()`; the
 image emits load/error and an in-flight load survives later URL revocation. SVG
 Blob decoding, Blob URL navigation, and larger encoded inputs remain unsupported.
 Pixels outside the canvas are transparent. Until image origin/CORS provenance
