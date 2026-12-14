@@ -114,6 +114,7 @@ try {
     pendingMicrotaskHandles: new Map(),
     fetchRequests: new Map(),
     timerEngineIds: new Map(),
+    dialogCloseEventTimerIds: new Set(),
     timerHandles: new Map(),
     timerArgs: new Map(),
     windowListeners: new Map(),
