@@ -955,7 +955,7 @@ runtime.evalScript(`card.classList.replace('active', 'ready'); card.classList.va
 assert.equal(card.classList.contains('ready'), true);
 assert.equal(card.classList.contains('selected'), true);
 assert.equal(card.style.getPropertyPriority('--aurora-test'), 'important');
-assert.equal(vm.runInContext(`['document', 'Node', 'NodeList', 'HTMLCollection', 'CSS', 'URL', 'URLSearchParams', 'TextEncoder', 'TextDecoder', 'FormData', 'Headers', 'Request', 'Response', 'Blob', 'File', 'fetch', 'XMLHttpRequest', 'AbortController', 'Event', 'UIEvent', 'MouseEvent', 'PointerEvent', 'KeyboardEvent', 'WheelEvent', 'CustomEvent', 'InputEvent', 'FocusEvent', 'SubmitEvent', 'FormDataEvent', 'ResizeEvent', 'MediaQueryListEvent', 'MutationObserver', 'DOMMatrix', 'DOMPoint', 'Range', 'Selection', 'NodeFilter', 'NodeIterator', 'TreeWalker', 'CanvasRenderingContext2D', 'CanvasGradient', 'CanvasPattern', 'history', 'localStorage', 'sessionStorage', 'matchMedia', 'requestAnimationFrame'].every(name => typeof globalThis[name] !== 'undefined')`, context), true,
+assert.equal(vm.runInContext(`['document', 'Node', 'NodeList', 'HTMLCollection', 'CSS', 'URL', 'URLSearchParams', 'TextEncoder', 'TextDecoder', 'FormData', 'Headers', 'Request', 'Response', 'Blob', 'File', 'FileReader', 'fetch', 'XMLHttpRequest', 'AbortController', 'EventTarget', 'Event', 'ProgressEvent', 'UIEvent', 'MouseEvent', 'PointerEvent', 'KeyboardEvent', 'WheelEvent', 'CustomEvent', 'InputEvent', 'FocusEvent', 'SubmitEvent', 'FormDataEvent', 'ResizeEvent', 'MediaQueryListEvent', 'MutationObserver', 'DOMMatrix', 'DOMPoint', 'Range', 'Selection', 'NodeFilter', 'NodeIterator', 'TreeWalker', 'CanvasRenderingContext2D', 'CanvasGradient', 'CanvasPattern', 'history', 'localStorage', 'sessionStorage', 'matchMedia', 'requestAnimationFrame'].every(name => typeof globalThis[name] !== 'undefined')`, context), true,
   'the Aurora page runtime exposes the complete current core global API set');
 runtime.evalScript(`localStorage.setItem('theme', 'aurora'); sessionStorage.setItem('temp', 'yes');`);
 assert.equal(vm.runInContext("localStorage.getItem('theme')", context), 'aurora');
@@ -1716,6 +1716,104 @@ const [timerId, timerCallback] = scheduledTimers.entries().next().value;
 timerCallback();
 scheduledTimers.delete(timerId);
 assert.equal(card.textContent, 'timer fired', 'guest timers call back into the isolated context');
+
+runtime.evalScript(`(() => {
+  const reader = new FileReader();
+  const blob = new Blob(['Aurora 🚀'], { type: 'text/plain' });
+  globalThis.fileReaderEvents = [];
+  globalThis.fileReaderProbe = reader;
+  globalThis.fileReaderBlob = blob;
+  reader.addEventListener('loadstart', event => fileReaderEvents.push(
+    'start:' + (event instanceof ProgressEvent) + ':' + (event.target === reader) + ':' + reader.readyState + ':' + event.loaded + ':' + event.total));
+  reader.onprogress = event => fileReaderEvents.push('progress:' + reader.readyState + ':' + event.loaded + ':' + event.total);
+  reader.addEventListener('load', event => fileReaderEvents.push(
+    'load:' + reader.readyState + ':' + (event.target === reader) + ':' + reader.result));
+  reader.addEventListener('loadend', event => fileReaderEvents.push('end:' + reader.readyState + ':' + (event instanceof ProgressEvent)));
+  reader.readAsText(blob);
+  globalThis.fileReaderWhileLoadingError = '';
+  try { reader.readAsArrayBuffer(blob); } catch (error) { fileReaderWhileLoadingError = error.name; }
+})()`);
+assert.equal(vm.runInContext('fileReaderProbe instanceof EventTarget && fileReaderProbe instanceof FileReader', context), true,
+  'FileReader inherits the page EventTarget interface');
+assert.equal(vm.runInContext('fileReaderProbe.readyState', context), 1,
+  'FileReader enters LOADING while its asynchronous read is pending');
+assert.equal(vm.runInContext('fileReaderWhileLoadingError', context), 'InvalidStateError',
+  'FileReader rejects concurrent reads with InvalidStateError');
+{
+  const [timerId, timerCallback] = scheduledTimers.entries().next().value;
+  scheduledTimers.delete(timerId);
+  timerCallback();
+}
+assert.equal(vm.runInContext('fileReaderProbe.readyState', context), 2);
+assert.equal(vm.runInContext('fileReaderProbe.result', context), 'Aurora 🚀');
+assert.deepEqual(JSON.parse(vm.runInContext('JSON.stringify(fileReaderEvents)', context)), [
+  'start:true:true:1:0:11', 'progress:2:11:11', 'load:2:true:Aurora 🚀', 'end:2:true',
+], 'FileReader dispatches ProgressEvent lifecycle callbacks with UTF-8 text and byte counts');
+
+runtime.evalScript(`(() => {
+  const reader = new FileReader();
+  reader.onload = event => { const bytes = new Uint8Array(event.target.result); globalThis.fileReaderArrayBuffer = [...bytes].join(','); };
+  reader.readAsArrayBuffer(new Blob([new Uint8Array([0, 255, 65])], { type: 'application/octet-stream' }));
+  globalThis.fileReaderArrayReader = reader;
+})()`);
+{
+  const [timerId, timerCallback] = scheduledTimers.entries().next().value;
+  scheduledTimers.delete(timerId);
+  timerCallback();
+}
+assert.equal(vm.runInContext('fileReaderArrayBuffer', context), '0,255,65',
+  'FileReader returns an exact ArrayBuffer for binary Blob bytes');
+
+runtime.evalScript(`(() => {
+  const reader = new FileReader();
+  reader.onload = () => { globalThis.fileReaderDataUrl = reader.result; };
+  reader.readAsDataURL(new Blob(['Aurora'], { type: 'text/plain' }));
+})()`);
+{
+  const [timerId, timerCallback] = scheduledTimers.entries().next().value;
+  scheduledTimers.delete(timerId);
+  timerCallback();
+}
+assert.equal(vm.runInContext('fileReaderDataUrl', context), 'data:text/plain;base64,QXVyb3Jh',
+  'FileReader preserves the Blob MIME type and produces a base64 Data URL');
+
+runtime.evalScript(`(() => {
+  const reader = new FileReader();
+  reader.onload = () => { globalThis.fileReaderBinaryString = [...reader.result].map(character => character.charCodeAt(0)).join(','); };
+  reader.readAsBinaryString(new Blob([new Uint8Array([0, 255, 65])]));
+})()`);
+{
+  const [timerId, timerCallback] = scheduledTimers.entries().next().value;
+  scheduledTimers.delete(timerId);
+  timerCallback();
+}
+assert.equal(vm.runInContext('fileReaderBinaryString', context), '0,255,65',
+  'FileReader binary strings preserve byte values from 0 through 255');
+
+runtime.evalScript(`(() => {
+  const reader = new FileReader(); const events = [];
+  reader.addEventListener('loadstart', () => { events.push('start'); reader.abort(); });
+  reader.addEventListener('abort', () => events.push('abort:' + reader.readyState));
+  reader.addEventListener('loadend', () => events.push('end:' + reader.readyState));
+  reader.onload = () => events.push('load');
+  reader.readAsText(fileReaderBlob);
+  globalThis.fileReaderAbortEvents = events.join('|');
+  globalThis.fileReaderAbortedState = reader.readyState;
+})()`);
+assert.equal(vm.runInContext('fileReaderAbortEvents', context), 'start|abort:2|end:2',
+  'FileReader abort from loadstart emits abort and loadend without scheduling a read');
+assert.equal(vm.runInContext('fileReaderAbortedState', context), 2);
+
+runtime.evalScript(`(() => {
+  const reader = new FileReader(); const events = [];
+  reader.addEventListener('abort', () => events.push('abort'));
+  reader.addEventListener('loadend', () => events.push('end'));
+  reader.readAsText(fileReaderBlob); reader.abort();
+  globalThis.fileReaderScheduledAbort = events.join('|') + ':' + reader.readyState + ':' + (reader.result === null);
+})()`);
+assert.equal(vm.runInContext('fileReaderScheduledAbort', context), 'abort|end:2:true',
+  'FileReader abort cancels a scheduled task and clears the result');
+assert.equal(scheduledTimers.size, 0, 'FileReader abort removes its pending Android scheduler timer');
 
 runtime.evalScript(`location.href = '/next?x=1';`);
 assert.equal(engine.lastNavigation, 'https://aurora.test/next?x=1');
