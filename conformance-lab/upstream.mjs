@@ -235,6 +235,47 @@ const d7Reviewed=[
       "async"
     ],
     "features": []
+  },
+  {
+    "path": "test/built-ins/Array/isArray/15.4.3.2-1-6.js",
+    "flags": [],
+    "features": []
+  },
+  {
+    "path": "test/built-ins/Array/isArray/15.4.3.2-1-7.js",
+    "flags": [],
+    "features": []
+  },
+  {
+    "path": "test/built-ins/Array/isArray/15.4.3.2-1-8.js",
+    "flags": [],
+    "features": []
+  },
+  {
+    "path": "test/built-ins/Array/isArray/15.4.3.2-1-9.js",
+    "flags": [],
+    "features": []
+  },
+  {
+    "path": "test/built-ins/Map/prototype/get/this-not-object-throw.js",
+    "flags": [],
+    "features": [
+      "Symbol"
+    ]
+  },
+  {
+    "path": "test/built-ins/Promise/prototype/then/rxn-handler-identity.js",
+    "flags": [
+      "async"
+    ],
+    "features": []
+  },
+  {
+    "path": "test/built-ins/Promise/prototype/then/prfm-rejected.js",
+    "flags": [
+      "async"
+    ],
+    "features": []
   }
 ];
 for(const policy of d7Reviewed){

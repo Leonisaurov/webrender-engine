@@ -53,3 +53,6 @@ D5.1 verified d785aa9 / CI 49223822724 8/8, 46 passed, 16 failed, 2 capability b
 
 ## D7a candidate
 D6 confirmed 434916948dcc61b580e28db21562e0e6e91545ae / run 49225212500 9/9. Recovered authored ZIP matches SHA-256 7b655c44695342c9936572eb46350310d84fda7468882f01bd46e9eb4991fd5c. 46/67 passed, 16 conformance failures, 5 capability blocks, no infrastructure blocks. Engine snapshot unchanged. D7a adds 8 reviewed original Test262 files (16 strict/sloppy variants, 4 async variants) from the same pinned revision with manifest verification and explicit metadata policy. Existing fingerprints unchanged by design. CI required. General YAML, arbitrary includes, manifests, resume, sharding and broader WPT coverage remain pending.
+
+## D7b candidate
+Adds seven further reviewed original files, total 15 additional files / 30 variants relative to D6 (8 async variants). 57 selected Test262 variants. No change to engine. CI required.
