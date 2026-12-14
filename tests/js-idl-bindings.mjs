@@ -467,6 +467,30 @@ try {
         defaultInput.value === 'reset input' && defaultTextarea.value === 'reset textarea' &&
         defaultCheckbox.checked && defaultCheckbox.defaultChecked,
       'defaultValue and defaultChecked keep live edits separate and form.reset restores defaults');
+      defaultInput.defaultValue = 'updated after reset';
+      defaultTextarea.defaultValue = 'updated after reset';
+      defaultCheckbox.defaultChecked = false;
+      assertGuest(defaultInput.value === 'updated after reset' && defaultTextarea.value === 'updated after reset' &&
+        !defaultCheckbox.checked && !defaultCheckbox.defaultChecked,
+      'form.reset clears dirty live-value state');
+      const radioDefaultsForm = document.createElement('form');
+      const firstDefaultRadio = document.createElement('input');
+      const secondDefaultRadio = document.createElement('input');
+      firstDefaultRadio.type = 'radio';
+      secondDefaultRadio.type = 'radio';
+      firstDefaultRadio.name = 'default-radio-group';
+      secondDefaultRadio.name = 'default-radio-group';
+      radioDefaultsForm.append(firstDefaultRadio, secondDefaultRadio);
+      firstDefaultRadio.defaultChecked = true;
+      secondDefaultRadio.defaultChecked = true;
+      const defaultRadiosAreExclusive = firstDefaultRadio.defaultChecked && secondDefaultRadio.defaultChecked &&
+        !firstDefaultRadio.checked && secondDefaultRadio.checked;
+      firstDefaultRadio.checked = true;
+      const liveRadiosAreExclusive = firstDefaultRadio.checked && !secondDefaultRadio.checked;
+      radioDefaultsForm.reset();
+      assertGuest(defaultRadiosAreExclusive && liveRadiosAreExclusive &&
+        !firstDefaultRadio.checked && secondDefaultRadio.checked,
+      'defaultChecked and form.reset preserve radio-group exclusivity');
       const requiredControl = document.createElement('input');
       const startsOptional = !requiredControl.required && requiredControl.checkValidity() &&
         requiredControl.validity.valid && !requiredControl.validity.valueMissing && requiredControl.willValidate;

@@ -382,6 +382,31 @@ const source = `
   assert(defaultInput.value == "reset input" and defaultTextarea.value == "reset textarea"
     and defaultCheckbox.checked and defaultCheckbox.defaultChecked,
     "form.reset restores input, textarea, and checkbox defaults")
+  defaultInput.defaultValue = "updated after reset"
+  defaultTextarea.defaultValue = "updated after reset"
+  defaultCheckbox.defaultChecked = false
+  assert(defaultInput.value == "updated after reset" and defaultTextarea.value == "updated after reset"
+    and not defaultCheckbox.checked and not defaultCheckbox.defaultChecked,
+    "form.reset clears the dirty live-value state")
+  local radioDefaultsForm = document:createElement("form")
+  local firstDefaultRadio = document:createElement("input")
+  local secondDefaultRadio = document:createElement("input")
+  firstDefaultRadio.type = "radio"
+  secondDefaultRadio.type = "radio"
+  firstDefaultRadio.name = "default-radio-group"
+  secondDefaultRadio.name = "default-radio-group"
+  radioDefaultsForm:append(firstDefaultRadio, secondDefaultRadio)
+  firstDefaultRadio.defaultChecked = true
+  secondDefaultRadio.defaultChecked = true
+  assert(firstDefaultRadio.defaultChecked and secondDefaultRadio.defaultChecked
+    and not firstDefaultRadio.checked and secondDefaultRadio.checked,
+    "checking a radio default unchecks other live radios in the group")
+  firstDefaultRadio.checked = true
+  assert(firstDefaultRadio.checked and not secondDefaultRadio.checked,
+    "setting a radio checked property preserves group exclusivity")
+  radioDefaultsForm:reset()
+  assert(not firstDefaultRadio.checked and secondDefaultRadio.checked,
+    "form.reset resolves conflicting radio defaults in tree order")
   local typedControl = document:createElement("input")
   assert(typedControl.type == "text", "input type defaults to text")
   typedControl.type = "email"

@@ -1453,8 +1453,27 @@ export class Element extends DomNode {
   }
   set checked(v: boolean) {
     this._state.checked = !!v;
+    if (v && this.tagName === 'input' && this.type.toLowerCase() === 'radio') {
+      this.uncheckRadioGroup();
+    }
     // pseudo-clases de estado pueden afectar hermanos (`:checked + label`)
     this._onAttrsChanged();
+  }
+  private uncheckRadioGroup(): void {
+    const name = this.getAttribute('name') ?? '';
+    if (!name) return;
+    const form = this.form;
+    const root = this.getRootNode();
+    const candidates: Iterable<DomNode> = form
+      ? getAssociatedFormControls(form, MAX_DOM_TRAVERSAL_NODES)
+      : root.descendants(MAX_DOM_TRAVERSAL_NODES, MAX_DOM_TRAVERSAL_NODES);
+    for (const candidateNode of candidates) {
+      if (!(candidateNode instanceof Element) || candidateNode === this
+        || candidateNode.tagName !== 'input' || candidateNode.type.toLowerCase() !== 'radio'
+        || candidateNode.getAttribute('name') !== name || candidateNode.form !== form || !candidateNode.checked) continue;
+      candidateNode._state.checked = false;
+      candidateNode._onAttrsChanged();
+    }
   }
   get disabled(): boolean { return this._state.disabled ?? this.hasAttribute('disabled'); }
   set disabled(v: boolean) { this._state.disabled = !!v; this._onAttrsChanged(); }
@@ -1478,7 +1497,12 @@ export class Element extends DomNode {
   get defaultChecked(): boolean { return this.tagName === 'input' && this.hasAttribute('checked'); }
   set defaultChecked(value: boolean) {
     if (this.tagName !== 'input') return;
-    if (value) this.setAttribute('checked', '');
+    if (value) {
+      this.setAttribute('checked', '');
+      if (this._state.checked === undefined && this.type.toLowerCase() === 'radio') {
+        this.uncheckRadioGroup();
+      }
+    }
     else this.removeAttribute('checked');
   }
   get willValidate(): boolean {
@@ -1597,10 +1621,23 @@ export class Element extends DomNode {
       ? getAssociatedFormControls(this, MAX_DOM_TRAVERSAL_NODES)
         .filter((field) => FORM_DATA_CONTROL_TAGS.has(field.tagName))
       : [this];
+    const defaultCheckedRadios = new Map<string, Element>();
     for (const field of fields) {
-      field._value = field.tagName === 'textarea' ? null : field.getAttribute('value') ?? '';
-      field._state.checked = field.hasAttribute('checked');
+      field._value = null;
+      field._state.checked = undefined;
       field._onAttrsChanged?.();
+      if (this.tagName === 'form' && field.tagName === 'input' && field.type.toLowerCase() === 'radio'
+        && field.checked) {
+        const name = field.getAttribute('name') ?? '';
+        if (name) {
+          const previouslyChecked = defaultCheckedRadios.get(name);
+          if (previouslyChecked) {
+            previouslyChecked._state.checked = false;
+            previouslyChecked._onAttrsChanged();
+          }
+          defaultCheckedRadios.set(name, field);
+        }
+      }
     }
     const engine = this._engine ?? this.ownerDocument?._engine;
     engine?.invalidate('layout');
