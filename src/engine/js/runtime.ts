@@ -150,7 +150,8 @@ export class ScriptRuntime {
       const result = this.ctx.evalCode(code, filename);
       const unwrapped = this.ctx.unwrapResult(result);
       const value = this.dumpValue(unwrapped);
-      unwrapped.dispose();
+      // QuickJS dump() consumes promise handles; avoid disposing them twice.
+      if (unwrapped.alive) unwrapped.dispose();
       this.pumpJobs();
       return value;
     } catch (err: any) {
@@ -183,7 +184,8 @@ export class ScriptRuntime {
       const result = this.ctx.callFunction(fnHandle, thisHandle ?? this.ctx.undefined, args);
       const unwrapped = this.ctx.unwrapResult(result);
       const value = this.dumpValue(unwrapped);
-      unwrapped.dispose();
+      // QuickJS dump() consumes promise handles; avoid disposing them twice.
+      if (unwrapped.alive) unwrapped.dispose();
       this.pumpJobs();
       return value;
     } catch (err: any) {
