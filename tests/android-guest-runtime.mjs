@@ -1842,6 +1842,15 @@ runtime.evalScript(`
       cssBlobImageUrls.push(cssUrl);
       URL.revokeObjectURL(cssUrl);
     }
+    const cssSheet = document.styleSheets.item(0);
+    const insertedRuleUrl = URL.createObjectURL(new Blob([blobImageBytes], { type: 'image/png' }));
+    cssSheet.insertRule('.blob-cssom { background-image: url("' + insertedRuleUrl + '"); }', cssSheet.cssRules.length);
+    cssBlobImageUrls.push(insertedRuleUrl);
+    URL.revokeObjectURL(insertedRuleUrl);
+    const declarationUrl = URL.createObjectURL(new Blob([blobImageBytes], { type: 'image/png' }));
+    cssSheet.cssRules.item(cssSheet.cssRules.length - 1).style.setProperty('background-image', 'url("' + declarationUrl + '")');
+    cssBlobImageUrls.push(declarationUrl);
+    URL.revokeObjectURL(declarationUrl);
     const emptyBlobImage = new Image();
     const emptyOk = await new Promise(resolve => {
       emptyBlobImage.onerror = () => { blobElementResults.push('empty|error'); resolve(true); };
@@ -1863,7 +1872,9 @@ assert.equal(await vm.runInContext('blobElementPromise', context), true,
 assert.deepEqual(JSON.parse(vm.runInContext('JSON.stringify(blobElementResults.slice().sort())', context)),
   ['adjacent|true|16|true', 'attribute|true|16|true', 'empty|error', 'markup|true|16|true', 'property|true|16|8|true'],
   'Blob object URLs load in HTMLImageElement.src, setAttribute, innerHTML and insertAdjacentHTML, preserve load/error events, and survive revocation after request start');
-assert.deepEqual(imageDecodeCalls.slice(1, 8).map(call => ({ contentType: call.contentType, bytes: call.bytes, length: call.length })), [
+assert.deepEqual(imageDecodeCalls.slice(1, 10).map(call => ({ contentType: call.contentType, bytes: call.bytes, length: call.length })), [
+  { contentType: 'image/png', bytes: Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), length: 8 },
+  { contentType: 'image/png', bytes: Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), length: 8 },
   { contentType: 'image/png', bytes: Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), length: 8 },
   { contentType: 'image/png', bytes: Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), length: 8 },
   { contentType: 'image/png', bytes: Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), length: 8 },
