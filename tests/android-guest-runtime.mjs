@@ -2442,6 +2442,32 @@ assert.equal(vm.runInContext('eventClassResult', context), 'true|true|true|9|tou
   'Aurora event constructors expose UI, pointer, keyboard and legacy mouse event properties');
 assert.equal(vm.runInContext('pointerDispatchResult', context), 'true|9|touch|12|true',
   'pointer event properties and class survive guest to engine dispatch');
+const pointerCaptureHostState = { active: new Set([7]), targets: new Map() };
+const originalInputMethods = engine.input;
+engine.input = {
+  ...originalInputMethods,
+  setPointerCapture(target, pointerId) {
+    if (!pointerCaptureHostState.active.has(Number(pointerId))) throw Object.assign(new Error('Inactive pointer'), { name: 'NotFoundError' });
+    pointerCaptureHostState.targets.set(Number(pointerId), target);
+  },
+  releasePointerCapture(target, pointerId) {
+    if (pointerCaptureHostState.targets.get(Number(pointerId)) === target) pointerCaptureHostState.targets.delete(Number(pointerId));
+  },
+  hasPointerCapture(target, pointerId) { return pointerCaptureHostState.targets.get(Number(pointerId)) === target; },
+};
+runtime.evalScript(`
+  const captureApiTarget = document.querySelector('#card');
+  const captureApiText = document.createTextNode('non-element');
+  const captureBefore = captureApiTarget.hasPointerCapture(7);
+  captureApiTarget.setPointerCapture(7);
+  const captureAfter = captureApiTarget.hasPointerCapture(7);
+  captureApiTarget.releasePointerCapture(7);
+  globalThis.pointerCaptureApiResult = [captureBefore, captureAfter, captureApiTarget.hasPointerCapture(7),
+    typeof captureApiText.setPointerCapture].join('|');
+`);
+assert.equal(vm.runInContext('pointerCaptureApiResult', context), 'false|true|false|undefined',
+  'Element pointer-capture methods bridge to Aurora input and stay off non-element nodes');
+assert.equal(pointerCaptureHostState.targets.size, 0, 'releasePointerCapture clears the host capture override');
 assert.equal(vm.runInContext('touchConstructorResult', context), 'true|[object Touch]|true|[object TouchEvent]|[object TouchList]|true',
   'Touch, TouchList, and TouchEvent constructors expose their expected brands and list access');
 const guestTouch = {

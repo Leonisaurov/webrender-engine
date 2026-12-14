@@ -18,14 +18,25 @@ rows = "\n".join(
 Path(sys.argv[1]).write_text(
     '<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1">'
     '<style>body{margin:0;font:14px sans-serif}.row{height:28px;border-bottom:1px solid #bbb}'
-    '#pointer-report,#touch-report{position:fixed;left:0;z-index:9999;background:#fff;color:#000}'
-    '#pointer-report{top:0}#touch-report{top:20px}</style>'
+    '#pointer-report,#touch-report,#capture-report{position:fixed;left:0;z-index:9999;background:#fff;color:#000}'
+    '#pointer-report{top:0}#touch-report{top:20px}#capture-report{top:40px}'
+    '#capture-target{position:fixed;left:40px;top:70px;width:60px;height:40px;background:#ddd;z-index:9998}</style>'
     '</head><body><div id="pointer-report">POINTER_PENDING</div><div id="touch-report">TOUCH_PENDING</div>'
+    '<div id="capture-report">CAPTURE_PENDING</div><div id="capture-target"></div>'
     f'{rows}'
     '<script>(function(){let down=false,moved=false;const pointerReport=document.getElementById("pointer-report");'
     'const touchReport=document.getElementById("touch-report");'
+    'const captureTarget=document.getElementById("capture-target"),captureReport=document.getElementById("capture-report");'
+    'let captureDown=false,captureGot=false,captureMoved=false,captureUp=false,captureLost=false;'
     'const valid=e=>e instanceof PointerEvent&&e.pointerId===1&&e.pointerType==="touch"'
     '&&e.isPrimary&&e.width===1&&e.height===1&&Number.isFinite(e.pressure);'
+    'captureTarget.addEventListener("pointerdown",e=>{captureDown=valid(e)&&e.target===captureTarget;'
+    'if(captureDown)captureTarget.setPointerCapture(e.pointerId)});'
+    'captureTarget.addEventListener("gotpointercapture",e=>{captureGot=e.pointerId===1&&captureTarget.hasPointerCapture(e.pointerId)});'
+    'captureTarget.addEventListener("pointermove",e=>{if(captureDown&&captureGot&&e.target===captureTarget&&e.clientX>100)captureMoved=true});'
+    'captureTarget.addEventListener("pointerup",e=>{captureUp=captureDown&&e.target===captureTarget&&e.clientX>100});'
+    'captureTarget.addEventListener("lostpointercapture",e=>{captureLost=e.pointerId===1;'
+    'captureReport.textContent=captureDown&&captureGot&&captureMoved&&captureUp&&captureLost?"AURORA_POINTER_CAPTURE_OK":"AURORA_POINTER_CAPTURE_FAIL"});'
     'document.addEventListener("pointerdown",e=>{down=valid(e);pointerReport.textContent="POINTER_DOWN valid="+down+" id="+e.pointerId+" type="+e.pointerType});'
     'document.addEventListener("pointermove",e=>{if(down&&valid(e)&&!moved){moved=true;pointerReport.textContent="POINTER_MOVE valid=true id="+e.pointerId}});'
     'document.addEventListener("pointerup",e=>{pointerReport.textContent='
@@ -129,6 +140,7 @@ grep -Fq "INSTRUMENTATION_STATUS: crypto=AURORA_CRYPTO_OK SecureRandom, getRando
 grep -Fq "AURORA_ACTIVITY_HTTP_NAVIGATION_OK" "$output_dir/instrumentation.log"
 grep -Fq "AURORA_TOUCH_STRESS_OK" "$output_dir/instrumentation.log"
 grep -Fq "INSTRUMENTATION_STATUS: pointerEvents=AURORA_POINTER_EVENTS_OK touch PointerEvent fields reached page script" "$output_dir/instrumentation.log"
+grep -Fq "INSTRUMENTATION_STATUS: pointerCapture=AURORA_POINTER_CAPTURE_OK set/has/got/lost and move/up retargeting" "$output_dir/instrumentation.log"
 grep -Fq "INSTRUMENTATION_STATUS: touchEvents=AURORA_TOUCH_EVENTS_OK single-contact TouchEvent fields reached page script" "$output_dir/instrumentation.log"
 grep -Fq "AURORA_ANDROID_IME_OK" "$output_dir/instrumentation.log"
 grep -Fq "AURORA_ANDROID_IMAGE_OK" "$output_dir/instrumentation.log"

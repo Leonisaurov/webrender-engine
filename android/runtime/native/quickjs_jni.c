@@ -1233,10 +1233,9 @@ static AuroraGuestRuntime *create_guest_runtime(AuroraRuntime *host) {
 }
 
 /*
- * Guest errors cross two independent QuickJS runtimes. Returning a bounded,
- * tagged result keeps exceptions allocated in one runtime from crossing the
- * JNI/native callback boundary; the privileged JS wrapper turns this into a
- * normal host-side Error after the native call has unwound.
+ * Guest errors cross two independent QuickJS runtimes. Return only a generic,
+ * tagged failure so exception text from an untrusted page never reaches the
+ * privileged QuickJS context; the wrapper turns it into a host-side Error.
  */
 static JSValue guest_eval_error_result(JSContext *context, const char *message) {
     JSValue result = JS_NewObject(context);
@@ -1357,22 +1356,8 @@ static JSValue native_guest_eval(JSContext *context, JSValueConst this_value,
         result = JS_Eval(guest->context, source, source_length, filename, JS_EVAL_TYPE_GLOBAL);
     }
     int failed = JS_IsException(result);
-    char guest_exception_message[512] = "Android guest script threw an exception";
     if (failed) {
         JSValue guest_exception = JS_GetException(guest->context);
-        size_t exception_length = 0;
-        const char *exception_text = JS_ToCStringLen2(guest->context, &exception_length,
-                                                      guest_exception, 0);
-        if (exception_text != NULL) {
-            size_t copy_length = exception_length < sizeof(guest_exception_message) - 1
-                    ? exception_length : sizeof(guest_exception_message) - 1;
-            memcpy(guest_exception_message, exception_text, copy_length);
-            guest_exception_message[copy_length] = '\0';
-            JS_FreeCString(guest->context, exception_text);
-        } else {
-            JSValue conversion_exception = JS_GetException(guest->context);
-            JS_FreeValue(guest->context, conversion_exception);
-        }
         JS_FreeValue(guest->context, guest_exception);
     }
     int jobs = 0;
@@ -1418,7 +1403,7 @@ static JSValue native_guest_eval(JSContext *context, JSValueConst this_value,
         if (jobs > AURORA_MAX_GUEST_JOBS_PER_EVALUATION) {
             return guest_eval_error_result(context, "Android guest script exceeded its job limit");
         }
-        return guest_eval_error_result(context, guest_exception_message);
+        return guest_eval_error_result(context, "Android guest script threw an exception");
     }
     return JS_UNDEFINED;
 }

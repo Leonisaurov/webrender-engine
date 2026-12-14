@@ -10,5 +10,8 @@ import("./module-lazy.js").then(
         ? "AURORA_DYNAMIC_IMPORT_OK " + lazyValue + " " + lazyUrl
         : "AURORA_DYNAMIC_IMPORT_INVALID";
   },
-  (error) => { document.getElementById("dynamic-import-result").textContent = "AURORA_DYNAMIC_IMPORT_REJECTED " + error.name; },
+  (error) => {
+    console.error("dynamic import failed", error.name, error.message);
+    document.getElementById("dynamic-import-result").textContent = "AURORA_DYNAMIC_IMPORT_REJECTED " + error.name;
+  },
 );

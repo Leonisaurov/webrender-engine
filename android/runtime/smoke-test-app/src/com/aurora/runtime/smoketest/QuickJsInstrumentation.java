@@ -927,6 +927,13 @@ public final class QuickJsInstrumentation extends Instrumentation {
                 throw new AssertionError("Android touch fixture page script did not register its listeners: "
                         + surfaceTextSummary(surface));
             }
+            phase("pointer-capture-input-start");
+            dispatchPointerCaptureSequence(surface);
+            if (!waitForSurfaceText(surface, "AURORA_POINTER_CAPTURE_OK", 20)) {
+                throw new AssertionError("Android touch did not retain capture targeting through move/up and release: "
+                        + surfaceTextSummary(surface));
+            }
+            result.putString("pointerCapture", "AURORA_POINTER_CAPTURE_OK set/has/got/lost and move/up retargeting");
             java.lang.reflect.Field lastInputNavigation = browserActivity.getClass()
                     .getDeclaredField("lastInputNavigationRequest");
             lastInputNavigation.setAccessible(true);
@@ -1348,6 +1355,18 @@ public final class QuickJsInstrumentation extends Instrumentation {
             }
             dispatchTouch(surface, downTime, downTime + moveCount + 1,
                     MotionEvent.ACTION_UP, x, endY);
+        });
+    }
+
+    private void dispatchPointerCaptureSequence(View surface) {
+        long downTime = SystemClock.uptimeMillis();
+        float startX = 50f;
+        float endX = Math.max(startX + 120f, surface.getWidth() - 24f);
+        float y = 80f;
+        runOnMainSync(() -> {
+            dispatchTouch(surface, downTime, downTime, MotionEvent.ACTION_DOWN, startX, y);
+            dispatchTouch(surface, downTime, downTime + 1, MotionEvent.ACTION_MOVE, endX, y);
+            dispatchTouch(surface, downTime, downTime + 2, MotionEvent.ACTION_UP, endX, y);
         });
     }
 
