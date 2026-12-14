@@ -24,7 +24,7 @@ const suites=legacy?[
 const results=suites.map(t=>({id:t.id,spec:t.spec,module:t.module,control:!!t.control,suite:t.suite||'local',source:t.source,status:t.skip||'not-executed',reason:t.reason,executed:false,fingerprint:createHash('sha256').update(JSON.stringify(t)).digest('hex')}));
 const interfaces=process.platform==='linux'?readFileSync('/proc/net/dev','utf8').split('\n').slice(2).filter(l=>l.includes(':')).map(l=>l.split(':')[0].trim()).sort():[];
 const isolated=interfaces.length===1&&interfaces[0]==='lo';
-const meta={schema:1,engineBase:'6dc6e7b3fbba09c33bf209d0a08e4ec596c0d1fc',environment:{arch:arch(),kernel:release(),cpu:cpus()[0]?.model,cores:cpus().length},network:{interfaces,loopbackOnly:isolated},commit:git('rev-parse','HEAD'),dirty:git('status','--porcelain','--untracked-files=no'),node:process.version,generated:new Date().toISOString(),suite:legacy?'legacy assertion reports':perf?'D3 performance selection':smoke?'D3.1 smoke selection':'D3.1 full selection',externalRevisions:legacy?{}:manifest.revisions,platform:process.platform,ci:process.env.GITHUB_RUN_ID||null};
+const meta={schema:1,engineBase:'6dc6e7b3fbba09c33bf209d0a08e4ec596c0d1fc',environment:{arch:arch(),kernel:release(),cpu:cpus()[0]?.model,cores:cpus().length},network:{interfaces,loopbackOnly:isolated},commit:git('rev-parse','HEAD'),dirty:git('status','--porcelain','--untracked-files=no'),node:process.version,generated:new Date().toISOString(),suite:legacy?'legacy assertion reports':perf?'D3 performance selection':smoke?'D3.2 smoke selection':'D3.2 full selection',externalRevisions:legacy?{}:manifest.revisions,platform:process.platform,ci:process.env.GITHUB_RUN_ID||null};
 function save(){
  const regular=results.filter(r=>!r.control&&r.spec!=='LAB'&&!['WPT','Test262'].includes(r.spec));
  const counts=Object.fromEntries(['passed','failed','unsupported','omitted','blocked','not-executed'].map(s=>[s,regular.filter(r=>r.status===s).length]));
@@ -101,10 +101,12 @@ for(const [i,t] of suites.entries()){
  // stale reports must never become evidence of this run.
  if(existsSync(path))throw Error('Use a fresh LAB_OUT directory: '+path);
  if(legacy&&existsSync(t.report))unlinkSync(t.report);
- const r=await run(legacy?'npm':process.execPath,legacy?['run',t.command]:['conformance-lab/worker.mjs',t.id,out,base],t.id,legacy?120000:45000);
+ const r=await run(legacy?'npm':process.execPath,legacy?['run',t.command]:['conformance-lab/worker.mjs',t.id,out,base],t.id,legacy?150000:t.kind==='reftest-graph'?90000:45000);
  if(!r||typeof r!=='object'||!Number.isFinite(r.durationMs))throw Error('Invalid subprocess supervisor result for '+t.id);
  let observed={status:'blocked'};
- if(!legacy&&existsSync(path))observed=JSON.parse(readFileSync(path,'utf8'));
+ const progress=join(out,t.id+'-progress.json');
+ if(existsSync(progress)){try{observed.progress=JSON.parse(readFileSync(progress,'utf8'))}catch{}}
+ if(!legacy&&existsSync(path))observed={...observed,...JSON.parse(readFileSync(path,'utf8'))};
  if(legacy){
   observed={status:'blocked',reason:'no newly written assertion report'};
   if(existsSync(t.report)){

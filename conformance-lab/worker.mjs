@@ -144,19 +144,33 @@ try{
   const actualValid=valid(actual.value)&&JSON.stringify(actual.value.tests.map(x=>x.name))===JSON.stringify(reference.value?.tests?.map(x=>x.name));
   Object.assign(result,{reference,actual,status:!refValid||!actualValid?'blocked':actual.value.tests.every(x=>x.status===0)?'passed':'failed'});
  }else if(t.kind==='reftest-graph'){
-  const at=await captureAur(aur),ct=PNG.sync.read(await ref.screenshot());
+  // Reuse the two independent targets after complete top-level navigation:
+  // each reviewed fixture is static, has no storage/script state, and every
+  // Aurora identity is checked. Avoid accumulating four extra CDP targets.
+  const stages=[];
+  const checkpoint=()=>writeFileSync(join(out,id+'-progress.json'),JSON.stringify({id,phase,stages},null,2));
+  async function step(label,fn,timeout=12000){
+   phase=label;const at=performance.now();console.log(id,label);checkpoint();
+   let timer;
+   try{
+    const value=await Promise.race([fn(),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('CDP phase deadline: '+label)),timeout)})]);
+    stages.push({label,ms:Math.round(performance.now()-at),status:'completed'});checkpoint();return value;
+   }catch(e){stages.push({label,ms:Math.round(performance.now()-at),status:'blocked',error:String(e)});checkpoint();throw e;}
+   finally{clearTimeout(timer)}
+  }
+  const at=await step('capture Aurora test',()=>captureAur(aur));
+  const ct=await step('capture Chromium test',async()=>PNG.sync.read(await ref.screenshot()));
   const paths={auroraTest:savePNG('aurora-test',at),chromiumTest:savePNG('chromium-test',ct)};
   const edges=[];
   for(const [i,link] of t.refs.entries()){
-   const nr=await browser.newPage({viewport,deviceScaleFactor:1});
-   const ar=await browser.newPage({viewport:{width:Math.max(1000,viewport.width+500),height:Math.max(700,viewport.height+180)},deviceScaleFactor:1});
-   await configure(nr);await configure(ar);
    const refUrl=base+'/lab-fixtures/'+link.fixture;
-   await navigate(nr,refUrl);await navigate(ar,aurUrl(refUrl));
-   await ar.waitForFunction(()=>window.__ENGINE__?.ready===true,null,{timeout:12000});
-   const identity=await ar.evaluate(()=>({url:window.__ENGINE__.currentUrl,viewport:window.__ENGINE__.viewport,dpr:window.__ENGINE__.dpr}));
+   await step('reference '+i+' Chromium navigate',()=>navigate(ref,refUrl));
+   await step('reference '+i+' Aurora navigate',()=>navigate(aur,aurUrl(refUrl)));
+   await step('reference '+i+' Aurora ready',()=>aur.waitForFunction(()=>window.__ENGINE__?.ready===true,null,{timeout:12000}),15000);
+   const identity=await step('reference '+i+' Aurora identity',()=>aur.evaluate(()=>({url:window.__ENGINE__.currentUrl,viewport:window.__ENGINE__.viewport,dpr:window.__ENGINE__.dpr})));
    if(identity.url!==refUrl||identity.viewport.width!==viewport.width||identity.viewport.height!==viewport.height||identity.dpr!==1)throw Error('graph reference engine identity mismatch');
-   const ab=await captureAur(ar),cb=PNG.sync.read(await nr.screenshot());
+   const ab=await step('reference '+i+' Aurora capture',()=>captureAur(aur));
+   const cb=await step('reference '+i+' Chromium capture',async()=>PNG.sync.read(await ref.screenshot()));
    const {diff:ad,...am}=pixelMetrics(at,ab),{diff:cd,...cm}=pixelMetrics(ct,cb);
    const png=d=>{const p=new PNG({width:viewport.width,height:viewport.height});p.data=Buffer.from(d);return p};
    paths['auroraRef'+i]=savePNG('aurora-reference-'+i,ab);
@@ -164,10 +178,13 @@ try{
    paths['chromiumRef'+i]=savePNG('chromium-reference-'+i,cb);
    paths['chromiumDiff'+i]=savePNG('chromium-diff-'+i,png(cd));
    edges.push({rel:link.rel,source:link.source,referenceIdentity:identity,actual:{...am,equal:within(am,t.tolerance)},reference:{...cm,equal:within(cm,t.tolerance)}});
+   // Persist partial evidence, but do not report a pass until every edge ran.
+   Object.assign(result,{paths:{...paths},edges:[...edges],stages:[...stages],tolerance:t.tolerance,guardMinNonWhitePixels:t.minInk});
+   writeFileSync(join(out,id+'.json'),JSON.stringify(result,null,2));
   }
   const guard=side=>edges.every(e=>e[side].inkA>=t.minInk&&e[side].inkB>=t.minInk);
   const satisfied=side=>graphSatisfied(edges.map(e=>({rel:e.rel,equal:e[side].equal})));
-  Object.assign(result,{paths,edges,tolerance:t.tolerance,guardMinNonWhitePixels:t.minInk,referenceValid:guard('reference')&&satisfied('reference'),actualValid:guard('actual')&&satisfied('actual'),status:!guard('reference')||!satisfied('reference')?'blocked':guard('actual')&&satisfied('actual')?'passed':'failed'});
+  Object.assign(result,{paths,edges,stages,tolerance:t.tolerance,guardMinNonWhitePixels:t.minInk,referenceValid:guard('reference')&&satisfied('reference'),actualValid:guard('actual')&&satisfied('actual'),status:!guard('reference')||!satisfied('reference')?'blocked':guard('actual')&&satisfied('actual')?'passed':'failed'});
  }else if(t.kind==='reftest'){
   const refUrl=base+'/lab-fixtures/'+t.referenceFixture;
   const nr=await browser.newPage({viewport,deviceScaleFactor:1});
