@@ -2053,12 +2053,26 @@ globalThis.pipeThroughPromise = (async () => {
   const first = await reader.read(), second = await reader.read(), done = await reader.read(); reader.releaseLock();
   return [first.value, second.value, done.done].join('|');
 })();`);
+runtime.evalScript(`globalThis.transformStreamPromise = (async () => {
+  const transform = new TransformStream({
+    start(controller) { controller.enqueue('start'); },
+    transform(value, controller) { controller.enqueue(value.toUpperCase()); },
+    flush(controller) { controller.enqueue('end'); },
+  });
+  const output = ReadableStream.from(['a']).pipeThrough(transform), reader = output.getReader();
+  const first = await reader.read(), second = await reader.read(), third = await reader.read(), done = await reader.read();
+  reader.releaseLock();
+  await Promise.resolve(); await Promise.resolve(); await Promise.resolve();
+  return [first.value, second.value, third.value, done.done, transform.readable.locked, transform.writable.locked].join('|');
+})();`);
 assert.equal(await vm.runInContext('pipeToPromise', context), '1,2,closed|false|false',
   'ReadableStream.pipeTo writes in order, closes the destination and releases both locks');
 assert.equal(await vm.runInContext('pipePreventClosePromise', context), 'open,closed|true',
   'ReadableStream.pipeTo honors preventClose and leaves its destination writable');
 assert.equal(await vm.runInContext('pipeThroughPromise', context), 'A|B|true',
   'ReadableStream.pipeThrough returns and fills the transform readable while piping into its writable');
+assert.equal(await vm.runInContext('transformStreamPromise', context), 'start|A|end|true|false|false',
+  'TransformStream runs start/transform/flush and connects readable and writable sides');
 runtime.evalScript(`globalThis.requestBodyPromise = (async () => {
   const request = new Request('/upload', { method: 'POST', body: 'request body' });
   const clone = request.clone(), reader = request.body.getReader();
