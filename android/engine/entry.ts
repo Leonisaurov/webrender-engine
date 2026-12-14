@@ -33,6 +33,12 @@ const nativeCryptoRandom = host.__auroraNativeCryptoRandom;
 if (typeof nativeCryptoRandom === 'function') delete host.__auroraNativeCryptoRandom;
 const nativeCryptoDigest = host.__auroraNativeCryptoDigest;
 if (typeof nativeCryptoDigest === 'function') delete host.__auroraNativeCryptoDigest;
+const nativeTextDecoderCanonicalize = host.__auroraNativeTextDecoderCanonicalize;
+const nativeTextDecoderDecode = host.__auroraNativeTextDecoderDecode;
+const nativeTextDecoderRelease = host.__auroraNativeTextDecoderRelease;
+if (typeof nativeTextDecoderCanonicalize === 'function') delete host.__auroraNativeTextDecoderCanonicalize;
+if (typeof nativeTextDecoderDecode === 'function') delete host.__auroraNativeTextDecoderDecode;
+if (typeof nativeTextDecoderRelease === 'function') delete host.__auroraNativeTextDecoderRelease;
 let invalidateActiveTextBackend: () => void = () => {};
 const nativeGuestEval = host.__auroraNativeGuestEval;
 const nativeGuestDispose = host.__auroraNativeGuestDispose;
@@ -48,6 +54,18 @@ const nativeScheduler: AndroidNativeScheduler = {
   cancelTimer: typeof host.__auroraNativeCancelTimer === 'function'
     ? host.__auroraNativeCancelTimer.bind(host) : () => {},
 };
+
+const nativeTextDecoderBridge = typeof nativeTextDecoderCanonicalize === 'function' &&
+  typeof nativeTextDecoderDecode === 'function' && typeof nativeTextDecoderRelease === 'function'
+  ? {
+      canonicalize: (label: string, fatal: boolean, ignoreBOM: boolean) =>
+        nativeTextDecoderCanonicalize.call(host, label, fatal, ignoreBOM) as string,
+      decode: (id: number, label: string, fatal: boolean, ignoreBOM: boolean,
+        data: string, length: number, stream: boolean) =>
+        nativeTextDecoderDecode.call(host, id, label, fatal, ignoreBOM, data, length, stream) as string,
+      release: (id: number) => { nativeTextDecoderRelease.call(host, id); },
+    }
+  : undefined;
 delete host.__auroraNativeRequestFrame;
 delete host.__auroraNativeCancelFrame;
 delete host.__auroraNativeScheduleTimer;
@@ -345,6 +363,7 @@ const androidPageRuntime = async (engine: RenderEngine): Promise<EngineScriptRun
           digest: (algorithm: string, base64Input: string) => nativeCryptoDigest.call(host, algorithm, base64Input),
         }
       : undefined,
+    nativeTextDecoderBridge,
   );
   activeGuestRuntime = runtime;
   return runtime;

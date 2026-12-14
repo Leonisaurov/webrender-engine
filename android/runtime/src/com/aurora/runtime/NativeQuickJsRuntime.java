@@ -21,7 +21,13 @@ import java.net.CookieHandler;
 import java.net.HttpURLConnection;
 import java.net.URI;
 import java.net.URL;
+import java.nio.ByteBuffer;
+import java.nio.CharBuffer;
 import java.nio.charset.Charset;
+import java.nio.charset.CharsetDecoder;
+import java.nio.charset.CoderResult;
+import java.nio.charset.CodingErrorAction;
+import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -74,11 +80,14 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
     private static final int MAX_CRYPTO_RANDOM_BYTES = 24_576;
     private static final int MAX_CRYPTO_DIGEST_BYTES = 512 * 1024;
     private static final int MAX_CRYPTO_DIGEST_BASE64_CHARS = 699_052;
+    private static final int MAX_TEXT_DECODER_CHUNK_BYTES = 8_190;
+    private static final int MAX_ACTIVE_TEXT_DECODERS = 64;
     private static final int MAX_TEXT_REQUEST_CHARS = 16 * 1024;
     private static final int MAX_TEXT_RUN_CHARS = 4_096;
     private static final int MAX_TEXT_CACHE_ENTRIES = 512;
     private static final int MAX_TEXT_CACHE_CHARS = 128 * 1024;
     private static final AtomicLong NEXT_PAGE_REQUEST_ID = new AtomicLong(1);
+    private static final Map<Integer, AndroidTextDecoderState> ACTIVE_TEXT_DECODERS = new HashMap<>();
     private static final SecureRandom CRYPTO_RANDOM = new SecureRandom();
     private static final ConcurrentMap<Long, PageResourceRequest> PAGE_RESOURCE_REQUESTS = new ConcurrentHashMap<>();
     private static final ThreadPoolExecutor PAGE_RESOURCE_EXECUTOR = new ThreadPoolExecutor(
@@ -103,6 +112,27 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
     private static int webFontCacheBytes;
     private static int textMetricsCacheChars;
     private static File webFontCacheDirectory;
+
+    private static final class AndroidTextDecoderState {
+        final String label;
+        final boolean fatal;
+        final boolean ignoreBOM;
+        final CharsetDecoder decoder;
+        byte[] pending = new byte[0];
+        boolean atStart = true;
+        boolean replacementEmitted;
+
+        AndroidTextDecoderState(String label, boolean fatal, boolean ignoreBOM) {
+            this.label = label;
+            this.fatal = fatal;
+            this.ignoreBOM = ignoreBOM;
+            Charset charset = textDecoderCharset(label);
+            this.decoder = charset == null ? null : charset.newDecoder()
+                    .onMalformedInput(fatal ? CodingErrorAction.REPORT : CodingErrorAction.REPLACE)
+                    .onUnmappableCharacter(fatal ? CodingErrorAction.REPORT : CodingErrorAction.REPLACE)
+                    .replaceWith("\uFFFD");
+        }
+    }
 
     /** Dispatches Canvas readback to the browser module without coupling the standalone JNI smoke app to it. */
     private static String readCanvasPixels(String displayListJson, double x, double y,
@@ -601,6 +631,191 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
         } finally {
             Arrays.fill(input, (byte) 0);
         }
+    }
+
+    /** Maps the WHATWG legacy aliases used by Android's page TextDecoder onto platform charsets. */
+    private static String canonicalTextEncoding(String rawLabel) {
+        if (rawLabel == null || rawLabel.length() > 128) {
+            throw new IllegalArgumentException("Unsupported TextDecoder encoding label");
+        }
+        int start = 0;
+        int end = rawLabel.length();
+        while (start < end && isAsciiWhitespace(rawLabel.charAt(start))) start++;
+        while (end > start && isAsciiWhitespace(rawLabel.charAt(end - 1))) end--;
+        String label = rawLabel.substring(start, end).toLowerCase(Locale.ROOT);
+        if (label.isEmpty()) throw new IllegalArgumentException("Unsupported TextDecoder encoding label");
+        if ("replacement".equals(label) || "x-user-defined".equals(label)) return label;
+        if (isWindows1252Alias(label)) return "windows-1252";
+        if ("utf-16".equals(label) || "utf16".equals(label) || "unicode".equals(label) ||
+                "ucs-2".equals(label) || "iso-10646-ucs-2".equals(label)) return "utf-16le";
+        if ("utf8".equals(label) || "unicode-1-1-utf-8".equals(label) || "x-unicode20utf8".equals(label)) return "utf-8";
+        if ("utf16le".equals(label)) return "utf-16le";
+        if ("utf16be".equals(label)) return "utf-16be";
+        try {
+            Charset charset = Charset.forName(label);
+            String name = charset.name().toLowerCase(Locale.ROOT);
+            if ("iso-8859-1".equals(name) || "us-ascii".equals(name) || "ascii".equals(name)) {
+                return "windows-1252";
+            }
+            if ("utf-16".equals(name)) return "utf-16le";
+            if ("x-macroman".equals(name)) return "macintosh";
+            if ("x-maccyrillic".equals(name)) return "x-mac-cyrillic";
+            if ("windows-936".equals(name) || "gb2312".equals(name)) return "gbk";
+            if ("cp949".equals(name)) return "euc-kr";
+            if ("shift-jis".equals(name)) return "shift_jis";
+            if (isWhatwgEncoding(name)) return name;
+        } catch (RuntimeException unsupported) {
+            // TextDecoder reports unsupported labels as RangeError at the guest boundary.
+        }
+        throw new IllegalArgumentException("Unsupported TextDecoder encoding label");
+    }
+
+    private static boolean isAsciiWhitespace(char value) {
+        return value == '\t' || value == '\n' || value == '\f' || value == '\r' || value == ' ';
+    }
+
+    private static boolean isWindows1252Alias(String label) {
+        return "iso-8859-1".equals(label) || "iso8859-1".equals(label) || "iso_8859-1".equals(label) ||
+                "iso-ir-100".equals(label) || "latin1".equals(label) || "latin-1".equals(label) ||
+                "l1".equals(label) || "ibm819".equals(label) || "cp819".equals(label) ||
+                "csisolatin1".equals(label) || "us-ascii".equals(label) || "ascii".equals(label) ||
+                "ansi_x3.4-1968".equals(label) || "iso646-us".equals(label) || "cp1252".equals(label) ||
+                "x-cp1252".equals(label) || "windows-1252".equals(label);
+    }
+
+    private static boolean isWhatwgEncoding(String name) {
+        return "utf-8".equals(name) || "utf-16le".equals(name) || "utf-16be".equals(name) ||
+                "ibm866".equals(name) || name.matches("iso-8859-(2|3|4|5|6|7|8|10|13|14|15|16)") ||
+                "koi8-r".equals(name) || "koi8-u".equals(name) || "macintosh".equals(name) ||
+                "windows-874".equals(name) || name.matches("windows-125[0-8]") ||
+                "x-mac-cyrillic".equals(name) || "gbk".equals(name) || "gb18030".equals(name) ||
+                "big5".equals(name) || "euc-jp".equals(name) || "iso-2022-jp".equals(name) ||
+                "shift_jis".equals(name) || "euc-kr".equals(name);
+    }
+
+    private static Charset textDecoderCharset(String label) {
+        if ("replacement".equals(label) || "x-user-defined".equals(label)) return null;
+        String charsetName = "windows-1252".equals(label) ? "windows-1252" : label;
+        try {
+            return Charset.forName(charsetName);
+        } catch (RuntimeException unavailable) {
+            throw new IllegalArgumentException("Android does not provide the " + label + " text encoding", unavailable);
+        }
+    }
+
+    /** Validates a WHATWG encoding label without allocating decoder state. */
+    private static String canonicalizeTextDecoderLabel(String label, boolean fatal, boolean ignoreBOM) {
+        return canonicalTextEncoding(label);
+    }
+
+    /** Decodes a single bounded chunk and preserves incomplete multibyte sequences for stream mode. */
+    private static synchronized String decodeTextDecoderChunk(int id, String rawLabel, boolean fatal,
+            boolean ignoreBOM, String encodedInput, int expectedBytes, boolean stream) {
+        if (id <= 0 || expectedBytes < 0 || expectedBytes > MAX_TEXT_DECODER_CHUNK_BYTES || encodedInput == null ||
+                encodedInput.length() != ((expectedBytes + 2) / 3) * 4 ||
+                !encodedInput.matches("(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?")) {
+            throw new IllegalArgumentException("Android TextDecoder chunk is invalid");
+        }
+        final String label = canonicalTextEncoding(rawLabel);
+        final byte[] chunk;
+        try {
+            chunk = Base64.decode(encodedInput, Base64.NO_WRAP);
+        } catch (IllegalArgumentException invalidBase64) {
+            throw new IllegalArgumentException("Android TextDecoder chunk has invalid base64", invalidBase64);
+        }
+        if (chunk.length != expectedBytes || !Base64.encodeToString(chunk, Base64.NO_WRAP).equals(encodedInput)) {
+            Arrays.fill(chunk, (byte) 0);
+            throw new IllegalArgumentException("Android TextDecoder chunk has a noncanonical byte length");
+        }
+        AndroidTextDecoderState state = ACTIVE_TEXT_DECODERS.get(id);
+        if (state != null && (!state.label.equals(label) || state.fatal != fatal || state.ignoreBOM != ignoreBOM)) {
+            Arrays.fill(chunk, (byte) 0);
+            ACTIVE_TEXT_DECODERS.remove(id);
+            throw new IllegalArgumentException("Android TextDecoder stream options changed");
+        }
+        if (state == null) state = new AndroidTextDecoderState(label, fatal, ignoreBOM);
+        if (stream && !ACTIVE_TEXT_DECODERS.containsKey(id) && ACTIVE_TEXT_DECODERS.size() >= MAX_ACTIVE_TEXT_DECODERS) {
+            Arrays.fill(chunk, (byte) 0);
+            throw new IllegalStateException("Android TextDecoder stream limit reached");
+        }
+        try {
+            String output;
+            if ("replacement".equals(label)) {
+                if (fatal && chunk.length > 0) throw new IllegalArgumentException("Fatal TextDecoder input is malformed");
+                output = chunk.length > 0 && !state.replacementEmitted ? "\uFFFD" : "";
+                if (chunk.length > 0) state.replacementEmitted = true;
+            } else if ("x-user-defined".equals(label)) {
+                StringBuilder result = new StringBuilder(chunk.length);
+                for (byte value : chunk) {
+                    int unsigned = value & 0xff;
+                    result.append((char)(unsigned < 0x80 ? unsigned : 0xf780 + unsigned - 0x80));
+                }
+                output = result.toString();
+            } else {
+                output = decodeWithAndroidCharset(state, chunk, stream);
+            }
+            if (state.atStart && output.length() > 0) {
+                if (!ignoreBOM && output.charAt(0) == '\uFEFF') output = output.substring(1);
+                state.atStart = false;
+            }
+            if (stream) ACTIVE_TEXT_DECODERS.put(id, state);
+            else ACTIVE_TEXT_DECODERS.remove(id);
+            return output;
+        } catch (RuntimeException failure) {
+            ACTIVE_TEXT_DECODERS.remove(id);
+            if (fatal) throw new IllegalArgumentException("Fatal TextDecoder input is malformed", failure);
+            throw failure;
+        } finally {
+            Arrays.fill(chunk, (byte) 0);
+        }
+    }
+
+    private static String decodeWithAndroidCharset(AndroidTextDecoderState state, byte[] chunk, boolean stream) {
+        byte[] previousPending = state.pending;
+        byte[] inputBytes;
+        if (previousPending.length == 0) {
+            inputBytes = chunk;
+        } else {
+            inputBytes = new byte[previousPending.length + chunk.length];
+            System.arraycopy(previousPending, 0, inputBytes, 0, previousPending.length);
+            System.arraycopy(chunk, 0, inputBytes, previousPending.length, chunk.length);
+        }
+        ByteBuffer input = ByteBuffer.wrap(inputBytes);
+        StringBuilder output = new StringBuilder(inputBytes.length);
+        try {
+            CoderResult result;
+            do {
+                CharBuffer chars = CharBuffer.allocate(Math.max(16, inputBytes.length + 8));
+                result = state.decoder.decode(input, chars, !stream);
+                chars.flip();
+                output.append(chars);
+                if (result.isError()) result.throwException();
+            } while (result.isOverflow());
+            if (stream) {
+                state.pending = new byte[input.remaining()];
+                input.get(state.pending);
+            } else {
+                state.pending = new byte[0];
+                do {
+                    CharBuffer chars = CharBuffer.allocate(16);
+                    result = state.decoder.flush(chars);
+                    chars.flip();
+                    output.append(chars);
+                    if (result.isError()) result.throwException();
+                } while (result.isOverflow());
+            }
+        } catch (CharacterCodingException malformed) {
+            throw new IllegalArgumentException("TextDecoder input is malformed or unmappable", malformed);
+        } finally {
+            if (inputBytes != chunk) Arrays.fill(inputBytes, (byte) 0);
+            if (previousPending != chunk) Arrays.fill(previousPending, (byte) 0);
+        }
+        return output.toString();
+    }
+
+    private static synchronized void releaseTextDecoder(int id) {
+        AndroidTextDecoderState state = ACTIVE_TEXT_DECODERS.remove(id);
+        if (state != null) Arrays.fill(state.pending, (byte) 0);
     }
 
     private static String requestResource(String rawUrl, String destination, String method,

@@ -53,6 +53,12 @@ type AndroidCryptoBridge = {
   randomBytes(length: number): string;
   digest(algorithm: string, base64Input: string): string;
 };
+type AndroidTextDecoderBridge = {
+  canonicalize(label: string, fatal: boolean, ignoreBOM: boolean): string;
+  decode(id: number, label: string, fatal: boolean, ignoreBOM: boolean,
+    data: string, length: number, stream: boolean): string;
+  release(id: number): void;
+};
 type AndroidCryptoDigestTransfer = { algorithm: string; expectedBytes: number; receivedBytes: number; chunks: string[] };
 type AndroidTextDecoderRecord = { label: string; fatal: boolean; ignoreBOM: boolean; decoder: TextDecoder };
 type AndroidHtmlParseTransfer = { expectedChars: number; receivedChars: number; chunks: string[] };
@@ -91,6 +97,7 @@ const MAX_CRYPTO_DIGEST_CHUNK_BYTES = 8_190;
 const MAX_TEXT_DECODER_BYTES = 512 * 1024;
 const MAX_TEXT_DECODER_CHUNK_BYTES = 8_190;
 const MAX_TEXT_DECODERS = 64;
+let nextNativeTextDecoderId = 1;
 const CRYPTO_DIGEST_ALGORITHMS = new Set(['SHA-1', 'SHA-256', 'SHA-384', 'SHA-512']);
 const MAX_FETCHES = 4;
 const MAX_FETCH_CHUNK_CHARS = 8 * 1024;
@@ -630,11 +637,12 @@ const BOOTSTRAP = [
   '  globalThis.Blob = Blob;',
   '  const toUSVString = value => { const source = String(value); let output = ""; for (let index = 0; index < source.length; index++) { const code = source.charCodeAt(index); if (code >= 0xD800 && code <= 0xDBFF) { const next = source.charCodeAt(index + 1); if (next >= 0xDC00 && next <= 0xDFFF) { output += source[index] + source[++index]; continue; } output += "\\uFFFD"; } else if (code >= 0xDC00 && code <= 0xDFFF) output += "\\uFFFD"; else output += source[index]; } return output; };',
   '  class File extends Blob { constructor(parts = [], name = "", options = {}) { super(parts, options); const modified = options?.lastModified === undefined ? Date.now() : Number(options.lastModified); fileMetadata.set(this, { name: toUSVString(name), lastModified: Number.isFinite(modified) ? Math.trunc(modified) : 0 }); } get name() { return fileMetadata.get(this).name; } get lastModified() { return fileMetadata.get(this).lastModified; } get [Symbol.toStringTag]() { return "File"; } } globalThis.File = File;',
+  '  const fileReaderDecoder = label => { try { return new TextDecoder(label || "utf-8"); } catch (error) { if (error?.name !== "RangeError") throw error; return new TextDecoder("utf-8"); } };',
   '  class FileReader extends EventTarget {',
   '    constructor() { super(); this._readyState = FileReader.EMPTY; this._result = null; this._error = null; this._generation = 0; this._timerId = null; for (const type of ["loadstart", "progress", "load", "abort", "error", "loadend"]) this["on" + type] = null; }',
   '    get readyState() { return this._readyState; } get result() { return this._result; } get error() { return this._error; }',
   '    _emit(type, loaded, total) { this.dispatchEvent(new ProgressEvent(type, { lengthComputable: true, loaded, total })); }',
-  '    _read(blob, kind, encoding = "utf-8") { if (this._readyState === FileReader.LOADING) throw new DOMException("A read is already in progress", "InvalidStateError"); if (!(blob instanceof Blob)) throw new TypeError("FileReader expects a Blob"); const decoder = kind === "text" ? new TextDecoder(encoding || "utf-8") : null; const generation = ++this._generation; this._readyState = FileReader.LOADING; this._result = null; this._error = null; this._emit("loadstart", 0, blob.size); if (this._readyState !== FileReader.LOADING || generation !== this._generation) return; this._timerId = setTimeout(() => { this._timerId = null; if (generation !== this._generation || this._readyState !== FileReader.LOADING) return; const bytes = blobBytes.get(blob); try { if (kind === "text") this._result = decoder.decode(bytes); else if (kind === "arrayBuffer") this._result = bytes.slice().buffer; else if (kind === "binaryString") { let value = ""; for (let start = 0; start < bytes.length; start += 8192) value += String.fromCharCode(...bytes.subarray(start, start + 8192)); this._result = value; } else this._result = "data:" + (blob.type || "application/octet-stream") + ";base64," + encodeBase64(bytes); this._readyState = FileReader.DONE; this._emit("progress", bytes.length, bytes.length); if (generation !== this._generation) return; this._emit("load", bytes.length, bytes.length); if (generation !== this._generation) return; this._emit("loadend", bytes.length, bytes.length); } catch (_) { if (generation !== this._generation) return; this._result = null; this._error = new DOMException("The Blob could not be read", "NotReadableError"); this._readyState = FileReader.DONE; this._emit("error", 0, blob.size); if (generation === this._generation) this._emit("loadend", 0, blob.size); } }, 0); }',
+  '    _read(blob, kind, encoding = "utf-8") { if (this._readyState === FileReader.LOADING) throw new DOMException("A read is already in progress", "InvalidStateError"); if (!(blob instanceof Blob)) throw new TypeError("FileReader expects a Blob"); const decoder = kind === "text" ? fileReaderDecoder(encoding) : null; const generation = ++this._generation; this._readyState = FileReader.LOADING; this._result = null; this._error = null; this._emit("loadstart", 0, blob.size); if (this._readyState !== FileReader.LOADING || generation !== this._generation) return; this._timerId = setTimeout(() => { this._timerId = null; if (generation !== this._generation || this._readyState !== FileReader.LOADING) return; const bytes = blobBytes.get(blob); try { if (kind === "text") this._result = decoder.decode(bytes); else if (kind === "arrayBuffer") this._result = bytes.slice().buffer; else if (kind === "binaryString") { let value = ""; for (let start = 0; start < bytes.length; start += 8192) value += String.fromCharCode(...bytes.subarray(start, start + 8192)); this._result = value; } else this._result = "data:" + (blob.type || "application/octet-stream") + ";base64," + encodeBase64(bytes); this._readyState = FileReader.DONE; this._emit("progress", bytes.length, bytes.length); if (generation !== this._generation) return; this._emit("load", bytes.length, bytes.length); if (generation !== this._generation) return; this._emit("loadend", bytes.length, bytes.length); } catch (_) { if (generation !== this._generation) return; this._result = null; this._error = new DOMException("The Blob could not be read", "NotReadableError"); this._readyState = FileReader.DONE; this._emit("error", 0, blob.size); if (generation === this._generation) this._emit("loadend", 0, blob.size); } }, 0); }',
   '    readAsArrayBuffer(blob) { this._read(blob, "arrayBuffer"); } readAsBinaryString(blob) { this._read(blob, "binaryString"); } readAsDataURL(blob) { this._read(blob, "dataURL"); } readAsText(blob, encoding = "utf-8") { this._read(blob, "text", encoding); }',
   '    abort() { if (this._readyState === FileReader.LOADING) { this._generation++; if (this._timerId !== null) clearTimeout(this._timerId); this._timerId = null; this._result = null; this._error = null; this._readyState = FileReader.DONE; this._emit("abort", 0, 0); this._emit("loadend", 0, 0); } else if (this._readyState === FileReader.DONE) { this._generation++; this._result = null; this._error = null; this._readyState = FileReader.EMPTY; } }',
   '  }',
@@ -919,6 +927,7 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
   private readonly fetchRequests = new Map<number, AndroidFetchRecord>();
   private readonly cryptoDigestTransfers = new Map<number, AndroidCryptoDigestTransfer>();
   private readonly textDecoders = new Map<number, AndroidTextDecoderRecord>();
+  private readonly activeNativeTextDecoders = new Set<number>();
   private readonly htmlParseTransfers = new Map<number, AndroidHtmlParseTransfer>();
   private readonly canvasPixelTransfers = new Map<number, CanvasPixelTransfer>();
   private readonly imageLoadGenerations = new WeakMap<object, number>();
@@ -933,6 +942,7 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
     private readonly nativePixelReadback?: CanvasPixelReadback,
     fontBridge?: AndroidFontBridge,
     private readonly cryptoBridge?: AndroidCryptoBridge,
+    private readonly textDecoderBridge?: AndroidTextDecoderBridge,
   ) {
     this.fontBridge = fontBridge;
     this.origin = this.originFor(this.engine.currentUrl);
@@ -1032,6 +1042,10 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
     }
     this.fetchRequests.clear();
     this.cryptoDigestTransfers.clear();
+    for (const id of this.activeNativeTextDecoders) {
+      try { this.textDecoderBridge?.release(id); } catch { /* Decoder teardown is best effort during navigation. */ }
+    }
+    this.activeNativeTextDecoders.clear();
     this.textDecoders.clear();
     this.htmlParseTransfers.clear();
     this.canvasPixelTransfers.clear();
@@ -1288,7 +1302,7 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
       case 'crypto.digest.release': return this.cryptoDigestTransfers.delete(Number(request.id));
       case 'text.decoder.create': return this.textDecoderCreate(request);
       case 'text.decoder.decode': return this.textDecoderDecode(request);
-      case 'text.decoder.release': return this.textDecoders.delete(Number(request.id));
+      case 'text.decoder.release': return this.textDecoderRelease(Number(request.id));
       case 'html.parse.begin': return this.htmlParseBegin(request.length);
       case 'html.parse.chunk': return this.htmlParseChunk(request.id, request.chunk);
       case 'html.parse.finish': return this.htmlParseFinish(request.id);
@@ -3212,10 +3226,20 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
     if (typeof request.fatal !== 'boolean' || typeof request.ignoreBOM !== 'boolean') {
       throw new TypeError('Invalid Android TextDecoder options');
     }
-    const decoder = new TextDecoder(label, { fatal: request.fatal, ignoreBOM: request.ignoreBOM });
-    const id = this.nextTextDecoderId++;
-    if (!Number.isSafeInteger(id) || id <= 0) throw new Error('Android TextDecoder identifiers are exhausted');
-    return { id, encoding: decoder.encoding };
+    let encoding: string;
+    let id: number;
+    if (this.textDecoderBridge) {
+      encoding = this.textDecoderBridge.canonicalize(label, request.fatal, request.ignoreBOM);
+      id = nextNativeTextDecoderId++;
+    } else {
+      const decoder = new TextDecoder(label, { fatal: request.fatal, ignoreBOM: request.ignoreBOM });
+      encoding = decoder.encoding;
+      id = this.nextTextDecoderId++;
+    }
+    if (!Number.isSafeInteger(id) || id <= 0 || (this.textDecoderBridge && id > 2_147_483_647)) {
+      throw new Error('Android TextDecoder identifiers are exhausted');
+    }
+    return { id, encoding };
   }
 
   private textDecoderDecode(request: Record<string, any>): string {
@@ -3230,6 +3254,22 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
       throw new TypeError('Invalid Android TextDecoder input');
     }
     const bytes = decodeTextDecoderChunk(request.data, length);
+    if (this.textDecoderBridge) {
+      if (stream && !this.activeNativeTextDecoders.has(id) && this.activeNativeTextDecoders.size >= MAX_TEXT_DECODERS) {
+        throw Object.assign(new Error('Android TextDecoder stream limit reached'), { name: 'QuotaExceededError' });
+      }
+      try {
+        const output = this.textDecoderBridge.decode(id, label, request.fatal, request.ignoreBOM,
+          String(request.data), length, stream);
+        if (stream) this.activeNativeTextDecoders.add(id);
+        else this.activeNativeTextDecoders.delete(id);
+        return output;
+      } catch (error) {
+        this.activeNativeTextDecoders.delete(id);
+        try { this.textDecoderBridge.release(id); } catch { /* Ignore cleanup errors after decode failure. */ }
+        throw error;
+      }
+    }
     let record = this.textDecoders.get(id);
     if (record && (record.label !== label || record.fatal !== request.fatal || record.ignoreBOM !== request.ignoreBOM)) {
       throw new TypeError('Android TextDecoder stream options changed');
@@ -3254,6 +3294,13 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
       this.textDecoders.delete(id);
       throw error;
     }
+  }
+
+  private textDecoderRelease(id: number): boolean {
+    this.textDecoders.delete(id);
+    if (!this.activeNativeTextDecoders.delete(id)) return false;
+    this.textDecoderBridge?.release(id);
+    return true;
   }
 
   private fetchStart(request: Record<string, any>): number {
@@ -3624,6 +3671,7 @@ export function createAndroidGuestRuntime(
   nativePixelReadback?: CanvasPixelReadback,
   fontBridge?: AndroidFontBridge,
   cryptoBridge?: AndroidCryptoBridge,
+  textDecoderBridge?: AndroidTextDecoderBridge,
 ): AndroidGuestScriptRuntime {
-  return new AndroidGuestScriptRuntime(engine, nativeEval, nativeDispose, scheduler, fetchBridge, nativePixelReadback, fontBridge, cryptoBridge);
+  return new AndroidGuestScriptRuntime(engine, nativeEval, nativeDispose, scheduler, fetchBridge, nativePixelReadback, fontBridge, cryptoBridge, textDecoderBridge);
 }

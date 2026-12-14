@@ -57,6 +57,9 @@ struct AuroraRuntime {
     jmethodID text_measure_method;
     jmethodID crypto_random_method;
     jmethodID crypto_digest_method;
+    jmethodID text_decoder_canonicalize_method;
+    jmethodID text_decoder_decode_method;
+    jmethodID text_decoder_release_method;
     jmethodID canvas_read_method;
     jmethodID request_frame_method;
     jmethodID cancel_frame_method;
@@ -571,6 +574,137 @@ static JSValue native_crypto_digest(JSContext *context, JSValueConst this_value,
     JSValue result = JS_NewStringLen(context, response, response_length);
     free(response);
     return result;
+}
+
+/* Android's charset providers are the source of TextDecoder labels and streaming decode state. */
+static JSValue native_text_decoder_canonicalize(JSContext *context, JSValueConst this_value,
+                                                int argc, JSValueConst *argv) {
+    (void)this_value;
+    AuroraRuntime *state = (AuroraRuntime *)JS_GetContextOpaque(context);
+    if (state == NULL || state->current_env == NULL || state->runtime_class == NULL ||
+        state->text_decoder_canonicalize_method == NULL || !pthread_equal(state->owner_thread, pthread_self())) {
+        return JS_ThrowInternalError(context, "Android TextDecoder bridge is unavailable");
+    }
+    if (argc != 3 || !JS_IsString(argv[0]) || !JS_IsBool(argv[1]) || !JS_IsBool(argv[2])) {
+        return JS_ThrowTypeError(context, "TextDecoder expects a label and boolean options");
+    }
+    size_t label_length = 0;
+    const char *label = JS_ToCStringLen2(context, &label_length, argv[0], 0);
+    if (label == NULL) return JS_EXCEPTION;
+    if (label_length == 0 || label_length > 128) {
+        JS_FreeCString(context, label);
+        return JS_ThrowRangeError(context, "Unsupported TextDecoder encoding label");
+    }
+    jstring java_label = utf8_to_java_string(state->current_env, label, label_length);
+    JS_FreeCString(context, label);
+    if (java_label == NULL) return JS_ThrowInternalError(context, "Unable to pass TextDecoder label to Android");
+    jstring java_response = (jstring)(*state->current_env)->CallStaticObjectMethod(
+        state->current_env, state->runtime_class, state->text_decoder_canonicalize_method,
+        java_label, (jboolean)JS_ToBool(context, argv[1]), (jboolean)JS_ToBool(context, argv[2]));
+    (*state->current_env)->DeleteLocalRef(state->current_env, java_label);
+    if ((*state->current_env)->ExceptionCheck(state->current_env)) {
+        (*state->current_env)->ExceptionClear(state->current_env);
+        if (java_response != NULL) (*state->current_env)->DeleteLocalRef(state->current_env, java_response);
+        return JS_ThrowRangeError(context, "Unsupported TextDecoder encoding label");
+    }
+    if (java_response == NULL) return JS_ThrowRangeError(context, "Unsupported TextDecoder encoding label");
+    size_t response_length = 0;
+    char *response = java_string_to_utf8(state->current_env, java_response, &response_length);
+    (*state->current_env)->DeleteLocalRef(state->current_env, java_response);
+    if (response == NULL || response_length == 0 || response_length > 32) {
+        free(response);
+        return JS_ThrowInternalError(context, "Android returned an invalid TextDecoder encoding");
+    }
+    JSValue result = JS_NewStringLen(context, response, response_length);
+    free(response);
+    return result;
+}
+
+static JSValue native_text_decoder_decode(JSContext *context, JSValueConst this_value,
+                                          int argc, JSValueConst *argv) {
+    (void)this_value;
+    AuroraRuntime *state = (AuroraRuntime *)JS_GetContextOpaque(context);
+    if (state == NULL || state->current_env == NULL || state->runtime_class == NULL ||
+        state->text_decoder_decode_method == NULL || !pthread_equal(state->owner_thread, pthread_self())) {
+        return JS_ThrowInternalError(context, "Android TextDecoder bridge is unavailable");
+    }
+    if (argc != 7 || !JS_IsNumber(argv[0]) || !JS_IsString(argv[1]) || !JS_IsBool(argv[2]) ||
+        !JS_IsBool(argv[3]) || !JS_IsString(argv[4]) || !JS_IsNumber(argv[5]) || !JS_IsBool(argv[6])) {
+        return JS_ThrowTypeError(context, "Android TextDecoder decode arguments are invalid");
+    }
+    int32_t decoder_id = 0;
+    int32_t expected_bytes = -1;
+    if (JS_ToInt32(context, &decoder_id, argv[0]) < 0 || JS_ToInt32(context, &expected_bytes, argv[5]) < 0 ||
+        decoder_id <= 0 || expected_bytes < 0 || expected_bytes > 8190) {
+        return JS_ThrowRangeError(context, "Android TextDecoder input exceeds the supported chunk size");
+    }
+    size_t label_length = 0;
+    size_t encoded_length = 0;
+    const char *label = JS_ToCStringLen2(context, &label_length, argv[1], 0);
+    const char *encoded = JS_ToCStringLen2(context, &encoded_length, argv[4], 0);
+    if (label == NULL || encoded == NULL) {
+        if (label != NULL) JS_FreeCString(context, label);
+        if (encoded != NULL) JS_FreeCString(context, encoded);
+        return JS_EXCEPTION;
+    }
+    if (label_length == 0 || label_length > 128 || encoded_length > 10920) {
+        JS_FreeCString(context, label);
+        JS_FreeCString(context, encoded);
+        return JS_ThrowRangeError(context, "Android TextDecoder input exceeds its transfer limit");
+    }
+    JNIEnv *env = state->current_env;
+    jstring java_label = utf8_to_java_string(env, label, label_length);
+    jstring java_encoded = utf8_to_java_string(env, encoded, encoded_length);
+    JS_FreeCString(context, label);
+    JS_FreeCString(context, encoded);
+    if (java_label == NULL || java_encoded == NULL) {
+        if (java_label != NULL) (*env)->DeleteLocalRef(env, java_label);
+        if (java_encoded != NULL) (*env)->DeleteLocalRef(env, java_encoded);
+        return JS_ThrowInternalError(context, "Unable to pass TextDecoder bytes to Android");
+    }
+    jstring java_response = (jstring)(*env)->CallStaticObjectMethod(
+        env, state->runtime_class, state->text_decoder_decode_method, (jint)decoder_id, java_label,
+        (jboolean)JS_ToBool(context, argv[2]), (jboolean)JS_ToBool(context, argv[3]),
+        java_encoded, (jint)expected_bytes, (jboolean)JS_ToBool(context, argv[6]));
+    (*env)->DeleteLocalRef(env, java_label);
+    (*env)->DeleteLocalRef(env, java_encoded);
+    if ((*env)->ExceptionCheck(env)) {
+        (*env)->ExceptionClear(env);
+        if (java_response != NULL) (*env)->DeleteLocalRef(env, java_response);
+        return JS_ThrowTypeError(context, "Android TextDecoder could not decode the input chunk");
+    }
+    if (java_response == NULL) return JS_ThrowInternalError(context, "Android TextDecoder returned no decoded text");
+    size_t response_length = 0;
+    char *response = java_string_to_utf8(env, java_response, &response_length);
+    (*env)->DeleteLocalRef(env, java_response);
+    if (response == NULL || response_length > AURORA_MAX_GUEST_RPC_RESPONSE_BYTES) {
+        free(response);
+        return JS_ThrowInternalError(context, "Android TextDecoder returned an oversized result");
+    }
+    JSValue result = JS_NewStringLen(context, response, response_length);
+    free(response);
+    return result;
+}
+
+static JSValue native_text_decoder_release(JSContext *context, JSValueConst this_value,
+                                           int argc, JSValueConst *argv) {
+    (void)this_value;
+    AuroraRuntime *state = (AuroraRuntime *)JS_GetContextOpaque(context);
+    if (state == NULL || state->current_env == NULL || state->runtime_class == NULL ||
+        state->text_decoder_release_method == NULL || !pthread_equal(state->owner_thread, pthread_self())) {
+        return JS_ThrowInternalError(context, "Android TextDecoder bridge is unavailable");
+    }
+    int32_t decoder_id = 0;
+    if (argc != 1 || !JS_IsNumber(argv[0]) || JS_ToInt32(context, &decoder_id, argv[0]) < 0 || decoder_id <= 0) {
+        return JS_ThrowTypeError(context, "Android TextDecoder release expects an identifier");
+    }
+    (*state->current_env)->CallStaticVoidMethod(state->current_env, state->runtime_class,
+        state->text_decoder_release_method, (jint)decoder_id);
+    if ((*state->current_env)->ExceptionCheck(state->current_env)) {
+        (*state->current_env)->ExceptionClear(state->current_env);
+        return JS_ThrowInternalError(context, "Android TextDecoder state could not be released");
+    }
+    return JS_UNDEFINED;
 }
 
 /* Synchronously rasterizes a small Canvas region for getImageData. */
@@ -1159,6 +1293,12 @@ Java_com_aurora_runtime_NativeQuickJsRuntime_nativeCreate(JNIEnv *env, jclass ty
         env, type, "randomBytesBase64", "(I)Ljava/lang/String;");
     jmethodID crypto_digest_method = (*env)->GetStaticMethodID(
         env, type, "digestBase64", "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;");
+    jmethodID text_decoder_canonicalize_method = (*env)->GetStaticMethodID(
+        env, type, "canonicalizeTextDecoderLabel", "(Ljava/lang/String;ZZ)Ljava/lang/String;");
+    jmethodID text_decoder_decode_method = (*env)->GetStaticMethodID(
+        env, type, "decodeTextDecoderChunk", "(ILjava/lang/String;ZZLjava/lang/String;IZ)Ljava/lang/String;");
+    jmethodID text_decoder_release_method = (*env)->GetStaticMethodID(
+        env, type, "releaseTextDecoder", "(I)V");
     jmethodID canvas_read_method = (*env)->GetStaticMethodID(
         env, type, "readCanvasPixels", "(Ljava/lang/String;DDIIDD)Ljava/lang/String;");
     jmethodID request_frame_method = (*env)->GetStaticMethodID(
@@ -1170,7 +1310,9 @@ Java_com_aurora_runtime_NativeQuickJsRuntime_nativeCreate(JNIEnv *env, jclass ty
     jmethodID cancel_timer_method = (*env)->GetStaticMethodID(
         env, type, "cancelTimerFromNative", "(JI)V");
     if (resource_request_method == NULL || resource_start_method == NULL || resource_poll_method == NULL ||
-        resource_cancel_method == NULL || text_measure_method == NULL || crypto_random_method == NULL || crypto_digest_method == NULL || canvas_read_method == NULL || request_frame_method == NULL ||
+        resource_cancel_method == NULL || text_measure_method == NULL || crypto_random_method == NULL || crypto_digest_method == NULL ||
+        text_decoder_canonicalize_method == NULL || text_decoder_decode_method == NULL || text_decoder_release_method == NULL ||
+        canvas_read_method == NULL || request_frame_method == NULL ||
         cancel_frame_method == NULL || schedule_timer_method == NULL || cancel_timer_method == NULL) return 0;
     jclass runtime_class = (jclass)(*env)->NewGlobalRef(env, type);
     if (runtime_class == NULL) {
@@ -1192,6 +1334,9 @@ Java_com_aurora_runtime_NativeQuickJsRuntime_nativeCreate(JNIEnv *env, jclass ty
     state->text_measure_method = text_measure_method;
     state->crypto_random_method = crypto_random_method;
     state->crypto_digest_method = crypto_digest_method;
+    state->text_decoder_canonicalize_method = text_decoder_canonicalize_method;
+    state->text_decoder_decode_method = text_decoder_decode_method;
+    state->text_decoder_release_method = text_decoder_release_method;
     state->canvas_read_method = canvas_read_method;
     state->request_frame_method = request_frame_method;
     state->cancel_frame_method = cancel_frame_method;
@@ -1242,6 +1387,12 @@ Java_com_aurora_runtime_NativeQuickJsRuntime_nativeCreate(JNIEnv *env, jclass ty
                                                        "__auroraNativeCryptoRandom", 1);
     JSValue crypto_digest_function = JS_NewCFunction(state->context, native_crypto_digest,
                                                        "__auroraNativeCryptoDigest", 2);
+    JSValue text_decoder_canonicalize_function = JS_NewCFunction(state->context, native_text_decoder_canonicalize,
+                                                                  "__auroraNativeTextDecoderCanonicalize", 3);
+    JSValue text_decoder_decode_function = JS_NewCFunction(state->context, native_text_decoder_decode,
+                                                            "__auroraNativeTextDecoderDecode", 7);
+    JSValue text_decoder_release_function = JS_NewCFunction(state->context, native_text_decoder_release,
+                                                             "__auroraNativeTextDecoderRelease", 1);
     JSValue canvas_read_function = JS_NewCFunction(state->context, native_canvas_read,
                                                     "__auroraNativeCanvasRead", 7);
     JSValue request_frame_function = JS_NewCFunction(state->context, native_request_frame,
@@ -1273,6 +1424,15 @@ Java_com_aurora_runtime_NativeQuickJsRuntime_nativeCreate(JNIEnv *env, jclass ty
         JS_IsException(crypto_digest_function) ||
         JS_DefinePropertyValueStr(state->context, global, "__auroraNativeCryptoDigest",
                                   crypto_digest_function, JS_PROP_CONFIGURABLE | JS_PROP_WRITABLE) < 0 ||
+        JS_IsException(text_decoder_canonicalize_function) ||
+        JS_DefinePropertyValueStr(state->context, global, "__auroraNativeTextDecoderCanonicalize",
+                                  text_decoder_canonicalize_function, JS_PROP_CONFIGURABLE | JS_PROP_WRITABLE) < 0 ||
+        JS_IsException(text_decoder_decode_function) ||
+        JS_DefinePropertyValueStr(state->context, global, "__auroraNativeTextDecoderDecode",
+                                  text_decoder_decode_function, JS_PROP_CONFIGURABLE | JS_PROP_WRITABLE) < 0 ||
+        JS_IsException(text_decoder_release_function) ||
+        JS_DefinePropertyValueStr(state->context, global, "__auroraNativeTextDecoderRelease",
+                                  text_decoder_release_function, JS_PROP_CONFIGURABLE | JS_PROP_WRITABLE) < 0 ||
         JS_IsException(canvas_read_function) ||
         JS_DefinePropertyValueStr(state->context, global, "__auroraNativeCanvasRead",
                                   canvas_read_function, JS_PROP_CONFIGURABLE | JS_PROP_WRITABLE) < 0 ||

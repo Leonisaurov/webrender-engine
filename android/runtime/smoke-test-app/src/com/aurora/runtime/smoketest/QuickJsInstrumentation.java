@@ -236,7 +236,7 @@ public final class QuickJsInstrumentation extends Instrumentation {
 
             phase("file-reader-start");
             String fileReaderHtml = "<!doctype html><html><body><p id=reader-result>pending</p><script>"
-                    + "const reader=new FileReader(),encodedReader=new FileReader(),events=[],file=new File(['Aurora 🚀'],'aurora.txt',{type:'text/plain'});"
+                    + "const reader=new FileReader(),encodedReader=new FileReader(),fallbackReader=new FileReader(),events=[],file=new File(['Aurora 🚀'],'aurora.txt',{type:'text/plain'});"
                     + "let domParserOk=false;try{const parsed=new DOMParser().parseFromString('<!doctype html><title>Detached</title><p id=parsed-node>DOMParser</p>','text/html');"
                     + "domParserOk=parsed instanceof Document&&parsed instanceof HTMLDocument&&parsed.contentType==='text/html'"
                     + "&&parsed.title==='Detached'&&parsed.getElementById('parsed-node').textContent==='DOMParser'}catch(error){}"
@@ -245,12 +245,12 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     + "controller.abort(reason);controller.abort();const left=new AbortController(),right=new AbortController();"
                     + "const combined=AbortSignal.any([left.signal,right.signal]);let combinedEvents=0;"
                     + "combined.addEventListener('abort',()=>combinedEvents++);right.abort(reason);left.abort();"
-                    + "const timeout=AbortSignal.timeout(5);let readDone=false,readOk=false,decoderDone=false,decoderOk=false,timeoutDone=false,timeoutOk=false;const complete=()=>{if(!readDone||!decoderDone||!timeoutDone)return;"
+                    + "const timeout=AbortSignal.timeout(5);let readDone=false,readOk=false,decoderDone=false,decoderOk=false,fallbackDone=false,fallbackOk=false,timeoutDone=false,timeoutOk=false;const complete=()=>{if(!readDone||!decoderDone||!fallbackDone||!timeoutDone)return;"
                     + "const query=new URLSearchParams('bad=%ZZ&utf8=%FF&space=one+two');"
                     + "const queryOk=query.size===3&&query.get('bad')==='%ZZ'&&query.get('utf8')==='�'&&query.get('space')==='one two';"
                     + "const abortOk=controller.signal instanceof EventTarget&&controller.signal.reason===reason&&abortEvents===1&&abortTarget"
                     + "&&combined.aborted&&combined.reason===reason&&combinedEvents===1;"
-                    + "const readerMarker=readOk?'AURORA_FILE_READER_OK':'AURORA_FILE_READER_FAIL:read';"
+                    + "const readerMarker=readOk&&fallbackOk?'AURORA_FILE_READER_OK':'AURORA_FILE_READER_FAIL:read';"
                     + "const signalMarker=abortOk&&timeoutOk?'AURORA_ABORT_SIGNAL_OK':'AURORA_ABORT_SIGNAL_FAIL';"
                     + "const queryMarker=queryOk?'AURORA_URLSEARCHPARAMS_OK':'AURORA_URLSEARCHPARAMS_FAIL';"
                     + "const parserMarker=domParserOk?'AURORA_DOM_PARSER_OK':'AURORA_DOM_PARSER_FAIL';"
@@ -265,7 +265,10 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     + "encodedReader.addEventListener('loadend',()=>{decoderDone=true;let invalidLabel=false;try{new TextDecoder('no-such-encoding')}catch(error){invalidLabel=error.name==='RangeError'}"
                     + "decoderOk=encodedReader.result==='€'&&new TextDecoder('iso-8859-1').encoding==='windows-1252'"
                     + "&&new TextDecoder('utf-16le').decode(new Uint8Array([65,0]))==='A'&&invalidLabel;complete()});"
-                    + "encodedReader.readAsText(new Blob([new Uint8Array([128])]),'iso-8859-1');reader.readAsText(file);</script></body></html>";
+                    + "fallbackReader.addEventListener('loadend',()=>{fallbackDone=true;fallbackOk=fallbackReader.result==='€';complete()});"
+                    + "encodedReader.readAsText(new Blob([new Uint8Array([128])]),'iso-8859-1');"
+                    + "fallbackReader.readAsText(new Blob([new Uint8Array([226,130,172])]),'no-such-encoding');"
+                    + "reader.readAsText(file);</script></body></html>";
             runtime.evaluateAwaitingPromise("AuroraAndroid.load(" + JSONObject.quote(fileReaderHtml)
                             + ",320,600,'http://127.0.0.1:4174/file-reader.html')",
                     "load-file-reader-fixture.js", 20_000);
@@ -293,7 +296,7 @@ public final class QuickJsInstrumentation extends Instrumentation {
                 throw new AssertionError("DOMParser did not construct a detached HTMLDocument through Android QuickJS: "
                         + lastScheduledPageText);
             }
-            result.putString("fileReader", "AURORA_FILE_READER_OK UTF-8 text and ProgressEvent lifecycle");
+            result.putString("fileReader", "AURORA_FILE_READER_OK UTF-8 text and unknown-label fallback");
             result.putString("textDecoder", "AURORA_TEXT_DECODER_OK windows-1252 and UTF-16 encoding labels");
             result.putString("abortSignal", "AURORA_ABORT_SIGNAL_OK EventTarget, any(), timeout() and reasons");
             result.putString("urlSearchParams", "AURORA_URLSEARCHPARAMS_OK size and forgiving percent/UTF-8 decoding");

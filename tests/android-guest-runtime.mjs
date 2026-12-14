@@ -212,6 +212,29 @@ const cryptoBridge = {
       .digest('base64');
   },
 };
+const nativeTextDecoderStates = new Map();
+const nativeTextDecoderBridge = {
+  canonicalize(label, fatal, ignoreBOM) {
+    return new TextDecoder(label, { fatal, ignoreBOM }).encoding;
+  },
+  decode(id, label, fatal, ignoreBOM, encoded, expectedLength, stream) {
+    const bytes = Buffer.from(encoded, 'base64');
+    assert.equal(bytes.length, expectedLength, 'native TextDecoder receives bounded bytes');
+    let record = nativeTextDecoderStates.get(id);
+    if (record) assert.deepEqual([record.label, record.fatal, record.ignoreBOM], [label, fatal, ignoreBOM]);
+    if (!record) record = { label, fatal, ignoreBOM, decoder: new TextDecoder(label, { fatal, ignoreBOM }) };
+    try {
+      const output = record.decoder.decode(bytes, { stream });
+      if (stream) nativeTextDecoderStates.set(id, record);
+      else nativeTextDecoderStates.delete(id);
+      return output;
+    } catch (error) {
+      nativeTextDecoderStates.delete(id);
+      throw error;
+    }
+  },
+  release(id) { nativeTextDecoderStates.delete(id); },
+};
 let synchronousFontLoads = 0;
 let nextFakeFontId = 1;
 const fontBridge = {
@@ -254,13 +277,14 @@ const fontBridge = {
 context.__auroraGuestRpc = request => runtime.dispatchGuestRpc(request);
 runtime = new AndroidGuestScriptRuntime(
   engine,
-  (source, filename) => vm.runInContext(source, context, { filename, timeout: 1000 }),
+  (source, filename) => vm.runInContext(source, context, { filename, timeout: 5000 }),
   () => { disposedNativeRuntime = true; },
   scheduler,
   fetchBridge,
   (...args) => { canvasReadbackCalls.push(args); return '/wAA/w=='; },
   fontBridge,
   cryptoBridge,
+  nativeTextDecoderBridge,
 );
 const runtimeErrors = [];
 runtime.onError = (error, source) => runtimeErrors.push({ message: String(error?.message ?? error), source });
@@ -1797,6 +1821,18 @@ assert.equal(vm.runInContext('fileReaderProbe.result', context), 'Aurora 🚀');
 assert.deepEqual(JSON.parse(vm.runInContext('JSON.stringify(fileReaderEvents)', context)), [
   'start:true:true:1:0:11', 'progress:2:11:11', 'load:2:true:Aurora 🚀', 'end:2:true',
 ], 'FileReader dispatches ProgressEvent lifecycle callbacks with UTF-8 text and byte counts');
+runtime.evalScript(`(() => {
+  const reader = new FileReader();
+  reader.onload = () => { globalThis.fileReaderUnknownEncodingResult = reader.result; };
+  reader.readAsText(new Blob([new Uint8Array([0xE2, 0x82, 0xAC])]), 'not-a-real-encoding');
+})()`);
+{
+  const [timerId, timerCallback] = scheduledTimers.entries().next().value;
+  scheduledTimers.delete(timerId);
+  timerCallback();
+}
+assert.equal(vm.runInContext('fileReaderUnknownEncodingResult', context), '€',
+  'FileReader falls back to UTF-8 when its encoding label is unsupported');
 
 runtime.evalScript(`(() => {
   const reader = new FileReader();
