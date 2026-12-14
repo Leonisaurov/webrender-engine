@@ -17,7 +17,7 @@ contenedores, incluidos
 overflow. También pasan las regresiones de Grid RTL, complejo, aportes
 intrínsecos de columnas y filas, y subgrid anidado.
 
-La comparación `test:css-clearance-margins` verifica nueve combinaciones de
+La comparación `test:css-clearance-margins` verifica diez combinaciones de
 `clear:left/right/both/inline-start`, dirección LTR/RTL, márgenes positivos y
 negativos, dos floats con alturas distintas, márgenes del float y clearance de
 un descendiente. Las cajas de hosts, floats y bloques despejados coinciden con

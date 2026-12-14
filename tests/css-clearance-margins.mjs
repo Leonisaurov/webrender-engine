@@ -34,6 +34,14 @@ const cases = [
     clear: 'clear:left;margin-top:8px',
   },
   {
+    id: 'right-ignores-opposite-side-float', x: 340, y: 150,
+    floats: [
+      { id: 'left', style: 'float:left;width:50px;height:75px' },
+      { id: 'right', style: 'float:right;width:50px;height:35px' },
+    ],
+    clear: 'clear:right;margin-top:8px',
+  },
+  {
     id: 'float-margin-edge-is-cleared', x: 340, y: 150,
     floats: [{ id: 'left', style: 'float:left;width:50px;height:40px;margin-bottom:15px' }],
     clear: 'clear:left;margin-top:10px',
