@@ -25,6 +25,7 @@ import { SELECTION_API_SOURCE } from './selection';
 import { NODE_TRAVERSAL_API_SOURCE } from './traversal';
 import { DOM_MATRIX_API_SOURCE } from './geometry';
 import { installStreamBindings } from '../media/stream-bindings';
+import { installAudioBindings } from '../media/audio-bindings';
 import RELEASE_SYNC from '@jitl/quickjs-wasmfile-release-sync';
 
 type MediaQueryListRecord = {
@@ -71,6 +72,7 @@ export class ScriptRuntime {
   private mutationObserverHandles = new Map<number, { callback: QuickJSHandle; observer: QuickJSHandle }>();
   private domProxyFactories: QuickJSHandle | null = null;
   private disposeStreamBindings: (()=>void) | null = null;
+  private disposeAudioBindings: (()=>void) | null = null;
   private timerSeq = 1;
   private listenerSeq = 1;
   private taskStartTime = 0;
@@ -109,6 +111,7 @@ export class ScriptRuntime {
 
   dispose() {
     this.disposeStreamBindings?.();this.disposeStreamBindings=null;
+    this.disposeAudioBindings?.();this.disposeAudioBindings=null;
     for (const id of [...this.listenerHandles.keys()]) this.releaseListener(id);
     for (const [id, handles] of this.mutationObserverHandles) {
       destroyMutationObserver(id);
@@ -2610,6 +2613,9 @@ export class ScriptRuntime {
 
     step('media-source', () => {
       if(this.engine.media?.streams)this.disposeStreamBindings=installStreamBindings(ctx,this.engine.media.streams,(fn,args)=>this.callFunction(fn,null,args));
+    });
+    step('web-audio', () => {
+      if(this.engine.media?.audio)this.disposeAudioBindings=installAudioBindings(ctx,this.engine.media.audio,(fn,args)=>this.callFunction(fn,null,args),()=>this.pumpJobs());
     });
     step('alert-confirm-prompt-consola', () => {
     // alert/confirm/prompt → consola

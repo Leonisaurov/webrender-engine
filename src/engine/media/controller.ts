@@ -2,6 +2,7 @@ import type { Element } from '../dom/nodes';
 import { dispatchEvent, EngineEvent } from '../events/events';
 import type { RenderEngine } from '../engine';
 import { MediaStreamRegistry } from './streams';
+import { AudioRegistry } from './audio';
 import { BrowserMediaBackend, type MediaBackend, type MediaBackendFactory } from './backend';
 const events = ['loadstart','loadedmetadata','loadeddata','durationchange','canplay','canplaythrough','play','playing','pause','waiting','seeking','seeked','timeupdate','ended','volumechange','ratechange','progress','stalled','suspend','abort','emptied','error'];
 export class MediaSession {
@@ -99,6 +100,7 @@ export class MediaSession {
 }
 export class MediaController {
   readonly streams=new MediaStreamRegistry();
+  readonly audio=new AudioRegistry();
   private sessions = new Map<Element, MediaSession>();
   private nextScan = 0;
   constructor(private engine: RenderEngine, private factory: MediaBackendFactory = kind => new BrowserMediaBackend(kind)) {}
@@ -133,5 +135,5 @@ export class MediaController {
     }
   }
   private remove(node: Element) { this.sessions.get(node)?.dispose(); this.sessions.delete(node); delete (node as any)._mediaSession; }
-  clear() { for (const node of this.sessions.keys()) this.remove(node); this.streams.clear(); this.nextScan = 0; }
+  clear() { for (const node of this.sessions.keys()) this.remove(node); this.streams.clear(); this.audio.clear(); this.nextScan = 0; }
 }
