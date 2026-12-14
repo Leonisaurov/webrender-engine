@@ -1254,8 +1254,65 @@ static JSValue guest_eval_error_result(JSContext *context, const char *message) 
     return result;
 }
 
-/* Return only a fixed, standard Error category; never expose guest message text. */
-static const char *safe_guest_error_category(JSContext *context, JSValueConst exception) {
+static const char *safe_guest_missing_global(JSContext *context, JSValueConst exception) {
+    JSAtom message_atom = JS_NewAtom(context, "message");
+    if (message_atom == JS_ATOM_NULL) return NULL;
+    JSPropertyDescriptor descriptor;
+    memset(&descriptor, 0, sizeof(descriptor));
+    int has_message = JS_GetOwnProperty(context, &descriptor, exception, message_atom);
+    JS_FreeAtom(context, message_atom);
+    if (has_message <= 0) {
+        if (has_message < 0 && JS_HasException(context)) {
+            JSValue getter_exception = JS_GetException(context);
+            JS_FreeValue(context, getter_exception);
+        }
+        return NULL;
+    }
+    if ((descriptor.flags & JS_PROP_GETSET) != 0 || !JS_IsString(descriptor.value)) {
+        JS_FreeValue(context, descriptor.value);
+        JS_FreeValue(context, descriptor.getter);
+        JS_FreeValue(context, descriptor.setter);
+        return NULL;
+    }
+    const char *message_text = JS_ToCString(context, descriptor.value);
+    JS_FreeValue(context, descriptor.value);
+    JS_FreeValue(context, descriptor.getter);
+    JS_FreeValue(context, descriptor.setter);
+    if (message_text == NULL) {
+        if (JS_HasException(context)) {
+            JSValue conversion_exception = JS_GetException(context);
+            JS_FreeValue(context, conversion_exception);
+        }
+        return NULL;
+    }
+    static const char *const allowed_globals[] = {
+        "AbortController", "AbortSignal", "Blob", "DOMException", "DOMParser",
+        "File", "FileReader", "FormData", "FontFace", "Headers", "Image",
+        "ImageData", "IntersectionObserver", "IntersectionObserverEntry", "MutationObserver",
+        "OffscreenCanvas", "Request", "Response", "ResizeObserver", "TextDecoder",
+        "TextEncoder", "URL", "URLSearchParams", "XMLHttpRequest", "cancelAnimationFrame",
+        "clearInterval", "clearTimeout", "console", "crypto", "document", "fetch",
+        "getComputedStyle", "history", "localStorage", "location", "navigator",
+        "performance", "requestAnimationFrame", "self", "sessionStorage", "setInterval",
+        "setTimeout", "window"
+    };
+    const char *missing_global = NULL;
+    for (size_t index = 0; index < sizeof(allowed_globals) / sizeof(allowed_globals[0]); index++) {
+        char expected[96];
+        snprintf(expected, sizeof(expected), "%s is not defined", allowed_globals[index]);
+        if (strcmp(message_text, expected) == 0) {
+            missing_global = allowed_globals[index];
+            break;
+        }
+    }
+    JS_FreeCString(context, message_text);
+    return missing_global;
+}
+
+/* Return only a fixed Error category and a vetted global name; never guest message text. */
+static const char *safe_guest_error_category(JSContext *context, JSValueConst exception,
+                                             const char **missing_global) {
+    if (missing_global != NULL) *missing_global = NULL;
     if (!JS_IsError(exception)) return NULL;
     JSValue name = JS_GetPropertyStr(context, exception, "name");
     if (JS_IsException(name)) {
@@ -1288,6 +1345,9 @@ static const char *safe_guest_error_category(JSContext *context, JSValueConst ex
         }
     }
     JS_FreeCString(context, name_text);
+    if (missing_global != NULL && strcmp(category, "ReferenceError") == 0) {
+        *missing_global = safe_guest_missing_global(context, exception);
+    }
     return category;
 }
 
@@ -1395,9 +1455,11 @@ static JSValue native_guest_eval(JSContext *context, JSValueConst this_value,
     }
     int failed = JS_IsException(result);
     const char *guest_error_category = NULL;
+    const char *guest_missing_global = NULL;
     if (failed) {
         JSValue guest_exception = JS_GetException(guest->context);
-        guest_error_category = safe_guest_error_category(guest->context, guest_exception);
+        guest_error_category = safe_guest_error_category(guest->context, guest_exception,
+                                                         &guest_missing_global);
         JS_FreeValue(guest->context, guest_exception);
     }
     int jobs = 0;
@@ -1411,7 +1473,8 @@ static JSValue native_guest_eval(JSContext *context, JSValueConst this_value,
         if (JS_ExecutePendingJob(guest->runtime, &job_context) < 0) {
             if (job_context != NULL) {
                 JSValue exception = JS_GetException(job_context);
-                guest_error_category = safe_guest_error_category(job_context, exception);
+                guest_error_category = safe_guest_error_category(job_context, exception,
+                                                                 &guest_missing_global);
                 JS_FreeValue(job_context, exception);
             }
             failed = 1;
@@ -1446,8 +1509,14 @@ static JSValue native_guest_eval(JSContext *context, JSValueConst this_value,
         }
         if (guest_error_category != NULL) {
             char error_message[128];
-            snprintf(error_message, sizeof(error_message),
-                     "Android guest script threw an exception (%s)", guest_error_category);
+            if (guest_missing_global != NULL) {
+                snprintf(error_message, sizeof(error_message),
+                         "Android guest script threw an exception (%s: %s is not defined)",
+                         guest_error_category, guest_missing_global);
+            } else {
+                snprintf(error_message, sizeof(error_message),
+                         "Android guest script threw an exception (%s)", guest_error_category);
+            }
             return guest_eval_error_result(context, error_message);
         }
         return guest_eval_error_result(context, "Android guest script threw an exception");

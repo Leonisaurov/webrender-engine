@@ -127,6 +127,30 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     || guestTypeException.contains("guest-private-type-marker")) {
                 throw new AssertionError("Guest error category was not safely reported: " + guestTypeException);
             }
+            String guestMissingGlobalException = runtime.evaluate(
+                    "(()=>{const outcome=__auroraNativeGuestEval("
+                            + JSONObject.quote("throw new ReferenceError('fetch is not defined')")
+                            + ",'guest-missing-global.js');return outcome&&outcome.__auroraGuestError"
+                            + "||'missing-error'})()",
+                    "guest-missing-global-host.js", 2_000);
+            if (!guestMissingGlobalException.contains(
+                    "Android guest script threw an exception (ReferenceError: fetch is not defined)")
+                    || guestMissingGlobalException.contains("guest-private")) {
+                throw new AssertionError("Allowlisted missing global was not safely reported: "
+                        + guestMissingGlobalException);
+            }
+            String guestPrivateReferenceException = runtime.evaluate(
+                    "(()=>{const outcome=__auroraNativeGuestEval("
+                            + JSONObject.quote("throw new ReferenceError('guest-private-reference-marker')")
+                            + ",'guest-private-reference.js');return outcome&&outcome.__auroraGuestError"
+                            + "||'missing-error'})()",
+                    "guest-private-reference-host.js", 2_000);
+            if (!guestPrivateReferenceException.contains(
+                    "Android guest script threw an exception (ReferenceError)")
+                    || guestPrivateReferenceException.contains("guest-private-reference-marker")) {
+                throw new AssertionError("Unrecognized guest ReferenceError text crossed the host boundary: "
+                        + guestPrivateReferenceException);
+            }
             String spoofedGuestException = runtime.evaluate(
                     "(()=>{const outcome=__auroraNativeGuestEval("
                             + JSONObject.quote("throw {name:'TypeError',message:'guest-private-spoof'}")
@@ -898,9 +922,15 @@ public final class QuickJsInstrumentation extends Instrumentation {
                 load.performClick();
             });
             activityStatus = waitForStatus(status, "Aurora rendered " + scriptedTarget, 120);
-            assertEquals("Aurora rendered " + scriptedTarget, activityStatus);
-            phase("script-navigation-complete");
-            result.putString("scriptNavigation", "AURORA_SCRIPT_NAVIGATION_OK");
+            if (!activityStatus.equals("Aurora rendered " + scriptedTarget)) {
+                String failure = "expected Aurora rendered " + scriptedTarget + " but was " + activityStatus;
+                deferredFailures.add(failure);
+                result.putString("scriptNavigation", "AURORA_SCRIPT_NAVIGATION_FAIL " + failure);
+                phase("script-navigation-failed");
+            } else {
+                phase("script-navigation-complete");
+                result.putString("scriptNavigation", "AURORA_SCRIPT_NAVIGATION_OK");
+            }
 
             View surface = findView(browserActivity.getWindow().getDecorView(),
                     "Native Android Canvas surface", View.class);
