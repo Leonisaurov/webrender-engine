@@ -1,3 +1,4 @@
+import {harnessVerdict} from './wpt-harness-policy.mjs';
 import pw from '../tests/cdp.mjs';
 import {cases} from './cases.mjs';
 import {readFileSync,writeFileSync} from 'node:fs';
@@ -181,10 +182,7 @@ try{
   };
   const reference=await safe(()=>readResult(code=>ref.evaluate(code)));
   const actual=await safe(()=>readResult(code=>aurEval(aur,code)));
-  const valid=v=>v?.status===0&&Array.isArray(v.tests)&&v.tests.length===t.expectedSubtests&&new Set(v.tests.map(x=>x.name)).size===v.tests.length;
-  const refValid=valid(reference.value)&&reference.value.tests.every(x=>x.status===0);
-  const actualValid=valid(actual.value)&&JSON.stringify(actual.value.tests.map(x=>x.name))===JSON.stringify(reference.value?.tests?.map(x=>x.name));
-  Object.assign(result,{reference,actual,status:!refValid||!actualValid?'blocked':actual.value.tests.every(x=>x.status===0)?'passed':'failed'});
+  Object.assign(result,{reference,actual,...harnessVerdict(reference,actual,t.expectedSubtests)});
  }else if(t.kind==='mutation-stress'){
   const frames=[],paths={},actualTimes=[],referenceTimes=[];
   await ref.send('Page.bringToFront');

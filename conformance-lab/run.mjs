@@ -43,7 +43,7 @@ const suites=legacy?[
 const results=suites.map(t=>({id:t.id,spec:t.spec,module:t.module,control:!!t.control,suite:t.suite||'local',source:t.source,status:t.skip||'not-executed',reason:t.reason,executed:false,fingerprint:createHash('sha256').update(JSON.stringify(t)).digest('hex')}));
 const interfaces=process.platform==='linux'?readFileSync('/proc/net/dev','utf8').split('\n').slice(2).filter(l=>l.includes(':')).map(l=>l.split(':')[0].trim()).sort():[];
 const isolated=interfaces.length===1&&interfaces[0]==='lo';
-const meta={schema:1,...(selection?{selection}:{}),engineBase:'a08db2cf246e96a9b46f7dce81d098df64317be2',environment:{arch:arch(),kernel:release(),cpu:cpus()[0]?.model,cores:cpus().length},network:{interfaces,loopbackOnly:isolated},filesystem:{landlock:!!process.env.LAB_FS_GUARD,privateTmp:process.env.LAB_PRIVATE_TMP==='1'},commit:git('rev-parse','HEAD'),dirty:git('status','--porcelain','--untracked-files=no'),node:process.version,generated:new Date().toISOString(),suite:legacy?'legacy assertion reports':infra?'D6 WPT infrastructure controls':endurance?'D5 single-engine endurance':stress?'D4 stress selection':graph?'D3.3 graph repeat selection':perf?'D3 performance selection':smoke?'D6 smoke selection':'D7 full selection',externalRevisions:legacy?{}:manifest.revisions,platform:process.platform,ci:process.env.GITHUB_RUN_ID||null};
+const meta={schema:1,...(selection?{selection}:{}),engineBase:'a08db2cf246e96a9b46f7dce81d098df64317be2',environment:{arch:arch(),kernel:release(),cpu:cpus()[0]?.model,cores:cpus().length},network:{interfaces,loopbackOnly:isolated},filesystem:{landlock:!!process.env.LAB_FS_GUARD,privateTmp:process.env.LAB_PRIVATE_TMP==='1'},commit:git('rev-parse','HEAD'),dirty:git('status','--porcelain','--untracked-files=no'),node:process.version,generated:new Date().toISOString(),suite:legacy?'legacy assertion reports':infra?'D6 WPT infrastructure controls':endurance?'D5 single-engine endurance':stress?'D4 stress selection':graph?'D3.3 graph repeat selection':perf?'D3 performance selection':smoke?'D6 smoke selection':'D8 full selection',externalRevisions:legacy?{}:manifest.revisions,platform:process.platform,ci:process.env.GITHUB_RUN_ID||null};
 function save(){
  const regular=results.filter(r=>!r.control&&r.spec!=='LAB'&&!['WPT','Test262'].includes(r.spec));
  const counts=Object.fromEntries(['passed','failed','unsupported','omitted','blocked','not-executed'].map(s=>[s,regular.filter(r=>r.status===s).length]));
@@ -51,7 +51,12 @@ function save(){
  const harnessCases=results.filter(r=>r.suite==='wpt'&&Array.isArray(r.actual?.value?.tests)&&Array.isArray(r.reference?.value?.tests));
  const subtests={files:harnessCases.length,actual:{},reference:{}};
  for(const side of ['actual','reference'])for(const r of harnessCases)for(const t of r[side].value.tests){const label=({0:'passed',1:'failed',2:'timeout',3:'not-run',4:'precondition-failed'})[t.status]??'unknown';subtests[side][label]=(subtests[side][label]??0)+1}
- const data={meta,counts,denominator:regular.length,executed:regular.filter(r=>r.executed).length,external,wptSubtests:subtests,results};
+ const comparisons=results.flatMap(r=>r.subtestComparisons??[]);
+ subtests.oracleComparison={compared:comparisons.length,agreedPass:comparisons.filter(t=>t.category==='agreed-pass').length,auroraNonpass:comparisons.filter(t=>t.category==='aurora-nonpass').length,referenceDisagreement:comparisons.filter(t=>t.category==='reference-disagreement').length};
+ const blockKinds={};for(const r of results.filter(r=>r.executed&&r.status==='blocked')){const kind=r.blockKind??'unclassified';blockKinds[kind]=(blockKinds[kind]??0)+1;}
+ const selected=selection?results.filter(r=>!r.control&&selectionIds.has(r.id)):null;
+ const selectedExecution=selected?{planned:selected.length,executed:selected.filter(r=>r.executed).length,fresh:selected.filter(r=>r.executed&&!r.recovered).length,recovered:selected.filter(r=>r.recovered).length,counts:Object.fromEntries(Object.keys(counts).map(s=>[s,selected.filter(r=>r.status===s).length]))}:undefined;
+ const data={meta,counts,denominator:regular.length,executed:regular.filter(r=>r.executed).length,external,wptSubtests:subtests,blockKinds,selectedExecution,results};
  writeFileSync(join(out,'report.json.tmp'),JSON.stringify(data,null,2));renameSync(join(out,'report.json.tmp'),join(out,'report.json'));
  writeFileSync(join(out,'index.html.tmp'),reportHTML(data));renameSync(join(out,'index.html.tmp'),join(out,'index.html'));
 }

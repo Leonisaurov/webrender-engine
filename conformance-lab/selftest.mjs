@@ -288,3 +288,16 @@ test('offline discovery and staging use pinned Git bytes, explicit review and de
   assert.throws(()=>stageReviewed(repo,'test262',base,plan,dest),/staging output must not exist/);
  }finally{rmSync(dir,{recursive:true,force:true})}
 });
+
+import {harnessVerdict} from './wpt-harness-policy.mjs';
+test('WPT reference disagreement is separated from guest and infrastructure failure',()=>{
+ const wrap=states=>({value:{status:0,tests:states.map((status,i)=>({name:'t'+i,status,message:null}))}});
+ assert.equal(harnessVerdict(wrap([0,0]),wrap([0,0]),2).status,'passed');
+ assert.equal(harnessVerdict(wrap([0,0]),wrap([0,1]),2).status,'failed');
+ const drift=harnessVerdict(wrap([0,1,1]),wrap([1,0,1]),3);
+ assert.equal(drift.status,'blocked');assert.equal(drift.blockKind,'reference');
+ assert.deepEqual(drift.subtestComparisons.map(t=>t.category),['aurora-nonpass','reference-disagreement','reference-disagreement']);
+ assert.equal(harnessVerdict(wrap([0]),wrap([0,0]),2).blockKind,'infrastructure');
+ const invalid=wrap([0,0]);invalid.value.tests[1].name='t0';
+ assert.equal(harnessVerdict(wrap([0,0]),invalid,2).blockKind,'infrastructure');
+});
