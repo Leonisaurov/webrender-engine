@@ -955,7 +955,7 @@ runtime.evalScript(`card.classList.replace('active', 'ready'); card.classList.va
 assert.equal(card.classList.contains('ready'), true);
 assert.equal(card.classList.contains('selected'), true);
 assert.equal(card.style.getPropertyPriority('--aurora-test'), 'important');
-assert.equal(vm.runInContext(`['document', 'Node', 'NodeList', 'HTMLCollection', 'CSS', 'URL', 'URLSearchParams', 'TextEncoder', 'TextDecoder', 'FormData', 'Headers', 'Request', 'Response', 'Blob', 'File', 'FileReader', 'fetch', 'XMLHttpRequest', 'AbortSignal', 'AbortController', 'EventTarget', 'Event', 'ProgressEvent', 'UIEvent', 'MouseEvent', 'PointerEvent', 'KeyboardEvent', 'WheelEvent', 'CustomEvent', 'InputEvent', 'FocusEvent', 'SubmitEvent', 'FormDataEvent', 'ResizeEvent', 'MediaQueryListEvent', 'MutationObserver', 'DOMMatrix', 'DOMPoint', 'Range', 'Selection', 'NodeFilter', 'NodeIterator', 'TreeWalker', 'CanvasRenderingContext2D', 'CanvasGradient', 'CanvasPattern', 'history', 'localStorage', 'sessionStorage', 'matchMedia', 'requestAnimationFrame'].every(name => typeof globalThis[name] !== 'undefined')`, context), true,
+assert.equal(vm.runInContext(`['document', 'Node', 'NodeList', 'HTMLCollection', 'CSS', 'URL', 'URLSearchParams', 'TextEncoder', 'TextDecoder', 'FormData', 'Headers', 'Request', 'Response', 'Blob', 'File', 'FileReader', 'DOMParser', 'fetch', 'XMLHttpRequest', 'AbortSignal', 'AbortController', 'EventTarget', 'Event', 'ProgressEvent', 'UIEvent', 'MouseEvent', 'PointerEvent', 'KeyboardEvent', 'WheelEvent', 'CustomEvent', 'InputEvent', 'FocusEvent', 'SubmitEvent', 'FormDataEvent', 'ResizeEvent', 'MediaQueryListEvent', 'MutationObserver', 'DOMMatrix', 'DOMPoint', 'Range', 'Selection', 'NodeFilter', 'NodeIterator', 'TreeWalker', 'CanvasRenderingContext2D', 'CanvasGradient', 'CanvasPattern', 'history', 'localStorage', 'sessionStorage', 'matchMedia', 'requestAnimationFrame'].every(name => typeof globalThis[name] !== 'undefined')`, context), true,
   'the Aurora page runtime exposes the complete current core global API set');
 runtime.evalScript(`localStorage.setItem('theme', 'aurora'); sessionStorage.setItem('temp', 'yes');`);
 assert.equal(vm.runInContext("localStorage.getItem('theme')", context), 'aurora');
@@ -1004,6 +1004,35 @@ assert.equal(vm.runInContext('urlResult', context), 'https://aurora.test/search|
 assert.equal(vm.runInContext('queryResult', context), 'a=1&a=2&b=three');
 assert.equal(vm.runInContext('queryParsingResult', context), '3|%ZZ|�|one two|[object URLSearchParams]',
   'URLSearchParams.size counts duplicate pairs and forgivingly decodes malformed percent and UTF-8 input');
+runtime.evalScript(`(() => {
+  const parser = new DOMParser();
+  const parsed = parser.parseFromString('<!doctype html><title>parsed title</title><body><main id="dom-parser-target" data-state="ready"><span>parsed text</span></main><input name="field"></body>', 'TEXT/HTML');
+  const target = parsed.getElementById('dom-parser-target');
+  const namedFields = parsed.getElementsByName('field');
+  const created = parsed.createElement('aside'); created.textContent = 'created'; parsed.body.appendChild(created);
+  const secondField = parsed.createElement('input'); secondField.name = 'field'; parsed.body.appendChild(secondField);
+  globalThis.domParserResult = [parsed instanceof Document, parsed instanceof HTMLDocument, parsed instanceof Node,
+    parsed.contentType, parsed.compatMode, parsed.URL, parsed.title, target.ownerDocument === parsed,
+    target.dataset.state, target.querySelector('span').textContent, parsed.querySelectorAll('main, aside').length,
+    namedFields.length, namedFields.item(1) === secondField, parsed.body.lastElementChild === secondField,
+    Object.prototype.toString.call(parser)].join('|');
+  globalThis.domParserChunkResult = new DOMParser().parseFromString(' '.repeat(20_000) + '<p id="chunked">ok</p>', 'text/html').getElementById('chunked').textContent;
+  const escapedMarkup = String.fromCharCode(0).repeat(3_000) + '<p id="escaped-chunk">ok</p>';
+  globalThis.domParserEscapedChunkResult = new DOMParser().parseFromString(escapedMarkup, 'text/html').getElementById('escaped-chunk').textContent;
+  try { parser.parseFromString('<p>nope</p>', 'application/xml'); } catch (error) { globalThis.domParserMimeError = error.name; }
+  try { parser.parseFromString('x'.repeat(262_145), 'text/html'); } catch (error) { globalThis.domParserSizeError = error.name; }
+  try { parser.parseFromString('<i></i>'.repeat(4_100), 'text/html'); } catch (error) { globalThis.domParserNodeError = error.name; }
+})()`);
+assert.equal(vm.runInContext('domParserResult', context),
+  'true|true|true|text/html|CSS1Compat|about:blank|parsed title|true|ready|parsed text|2|2|true|true|[object DOMParser]',
+  'DOMParser returns a detached HTMLDocument with query, ownership, tree construction, and document metadata');
+assert.equal(vm.runInContext('domParserChunkResult', context), 'ok',
+  'DOMParser transfers bounded HTML in chunks larger than the single RPC limit');
+assert.equal(vm.runInContext('domParserEscapedChunkResult', context), 'ok',
+  'DOMParser adapts its chunks when JSON escaping would exceed the RPC request limit');
+assert.equal(vm.runInContext('domParserMimeError + "|" + domParserSizeError + "|" + domParserNodeError', context), 'TypeError|RangeError|QuotaExceededError',
+  'DOMParser rejects unsupported MIME types and caps input size and parsed node count');
+assert.equal(scheduledTimers.size, 0, 'DOMParser leaves no pending scheduler tasks');
 assert.equal(vm.runInContext('formDataResult', context), 'hello');
 assert.deepEqual(JSON.parse(JSON.stringify(vm.runInContext('formDataApiResult', context))), [false, 'send', 'yes', 3, true, 'TypeError', 'external', 'yes'],
   'FormData includes externally associated controls and submitters and dispatches mutable formdata events');

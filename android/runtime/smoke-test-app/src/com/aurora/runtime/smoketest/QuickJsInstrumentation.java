@@ -237,6 +237,9 @@ public final class QuickJsInstrumentation extends Instrumentation {
             phase("file-reader-start");
             String fileReaderHtml = "<!doctype html><html><body><p id=reader-result>pending</p><script>"
                     + "const reader=new FileReader(),events=[],file=new File(['Aurora 🚀'],'aurora.txt',{type:'text/plain'});"
+                    + "let domParserOk=false;try{const parsed=new DOMParser().parseFromString('<!doctype html><title>Detached</title><p id=parsed-node>DOMParser</p>','text/html');"
+                    + "domParserOk=parsed instanceof Document&&parsed instanceof HTMLDocument&&parsed.contentType==='text/html'"
+                    + "&&parsed.title==='Detached'&&parsed.getElementById('parsed-node').textContent==='DOMParser'}catch(error){}"
                     + "const controller=new AbortController(),reason=new DOMException('cancelled','AbortError');let abortEvents=0,abortTarget=false;"
                     + "controller.signal.addEventListener('abort',event=>{abortEvents++;abortTarget=event instanceof Event&&event.target===controller.signal});"
                     + "controller.abort(reason);controller.abort();const left=new AbortController(),right=new AbortController();"
@@ -250,7 +253,8 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     + "const readerMarker=readOk?'AURORA_FILE_READER_OK':'AURORA_FILE_READER_FAIL:read';"
                     + "const signalMarker=abortOk&&timeoutOk?'AURORA_ABORT_SIGNAL_OK':'AURORA_ABORT_SIGNAL_FAIL';"
                     + "const queryMarker=queryOk?'AURORA_URLSEARCHPARAMS_OK':'AURORA_URLSEARCHPARAMS_FAIL';"
-                    + "document.getElementById('reader-result').textContent=readerMarker+'|'+signalMarker+'|'+queryMarker};"
+                    + "const parserMarker=domParserOk?'AURORA_DOM_PARSER_OK':'AURORA_DOM_PARSER_FAIL';"
+                    + "document.getElementById('reader-result').textContent=readerMarker+'|'+signalMarker+'|'+queryMarker+'|'+parserMarker};"
                     + "timeout.addEventListener('abort',event=>{timeoutDone=true;timeoutOk=event.target===timeout&&timeout.reason.name==='TimeoutError';complete()});"
                     + "reader.addEventListener('loadstart',event=>events.push(event instanceof ProgressEvent&&event.target===reader&&reader.readyState===FileReader.LOADING?'start':'bad-start'));"
                     + "reader.addEventListener('progress',event=>events.push(event.loaded===11&&event.total===11?'progress':'bad-progress'));"
@@ -277,9 +281,14 @@ public final class QuickJsInstrumentation extends Instrumentation {
                 throw new AssertionError("URLSearchParams size and forgiving decoding checks failed in Android QuickJS: "
                         + lastScheduledPageText);
             }
+            if (!lastScheduledPageText.contains("AURORA_DOM_PARSER_OK")) {
+                throw new AssertionError("DOMParser did not construct a detached HTMLDocument through Android QuickJS: "
+                        + lastScheduledPageText);
+            }
             result.putString("fileReader", "AURORA_FILE_READER_OK UTF-8 text and ProgressEvent lifecycle");
             result.putString("abortSignal", "AURORA_ABORT_SIGNAL_OK EventTarget, any(), timeout() and reasons");
             result.putString("urlSearchParams", "AURORA_URLSEARCHPARAMS_OK size and forgiving percent/UTF-8 decoding");
+            result.putString("domParser", "AURORA_DOM_PARSER_OK detached HTMLDocument and node queries");
             phase("file-reader-complete");
 
             boolean textEncodingPassed = false;
@@ -325,6 +334,7 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     + "document.fonts.add(face);document.fonts.add(localFace);"
                     + "document.getElementById('guest-font-status').textContent='GUEST_FONT_REQUESTS_STARTED';"
                     + "Promise.all([document.fonts.load(\"20px 'Aurora Guest Font'\"),document.fonts.load(\"20px 'Aurora Local Alias'\"),crypto.subtle.digest('SHA-256',new Uint8Array([97,98,99]))]).then(([guest,aliases,digestBytes])=>{"
+                    + "document.getElementById('guest-font-status').textContent='GUEST_STAGE_PROMISES_RESOLVED';"
                     + "const cryptoDigestHex=Array.from(new Uint8Array(digestBytes),value=>value.toString(16).padStart(2,'0')).join('');"
                     + "const cryptoDigestOk=cryptoDigestHex==='ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad';"
                     + "const loaded=guest[0],local=aliases[0];"
@@ -337,6 +347,7 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     + "&&cssomRule.style.getPropertyValue('background-color')==='red'"
                     + "&&cssomRule.style.getPropertyPriority('background-color')==='important'"
                     + "&&cssomRule.style.borderTopWidth==='2px'&&cssomRule.style.length===2;"
+                    + "document.getElementById('guest-font-status').textContent='GUEST_STAGE_CSSOM_RULE_OK';"
                     + "cssomRule.style.cssText='color: green; font-weight: 700;';"
                     + "const cssomTextOk=cssomRule.style.cssText==='color: green; font-weight: 700;'"
                     + "&&cssomRule.style.length===2&&cssomRule.style.color==='green';sheet.deleteRule(cssomIndex);"
@@ -347,6 +358,7 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     + "const restoredProbeColor=getComputedStyle(disabledProbe).color;"
                     + "const cssSheetDisabledOk=sheet.disabled===false&&enabledProbeColor==='rgb(12, 34, 56)'"
                     + "&&disabledProbeColor!==enabledProbeColor&&restoredProbeColor===enabledProbeColor;"
+                    + "document.getElementById('guest-font-status').textContent='GUEST_STAGE_CSSOM_DISABLED_OK';"
                     + "sheet.deleteRule(disabledStyleIndex);disabledProbe.remove();"
                     + "const selectorIndex=sheet.insertRule('#guest-font-status { color: black; }',0);"
                     + "const selectorRule=sheet.cssRules.item(selectorIndex);selectorRule.selectorText='#guest-font-status.changed';"
@@ -371,6 +383,7 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     + "media.mediaText='';const cssSheetMediaOk=mediaInactiveColor!==mediaActiveColor"
                     + "&&mediaActiveColor==='rgb(12, 34, 56)'&&mediaListOk&&missingMediumError==='NotFoundError'"
                     + "&&media.length===0&&sheet.ownerNode.media==='';sheet.deleteRule(mediaIndex);mediaProbe.remove();"
+                    + "document.getElementById('guest-font-status').textContent='GUEST_STAGE_CSSOM_MEDIA_OK';"
                     + "const replaceProbe=document.createElement('p');replaceProbe.id='cssom-replace-probe';document.body.appendChild(replaceProbe);"
                     + "sheet.replaceSync('#cssom-replace-probe { color: rgb(12, 34, 56); }');"
                     + "const replaceSyncOk=getComputedStyle(replaceProbe).color==='rgb(12, 34, 56)';"

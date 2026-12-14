@@ -16,6 +16,7 @@ import { NODE_TRAVERSAL_API_SOURCE } from '../../src/engine/js/traversal';
 import { SELECTION_API_SOURCE } from '../../src/engine/js/selection';
 import { supportsCondition, supportsDeclaration, supportsEngineDeclaration } from '../../src/engine/css/supports';
 import { parseStylesheet } from '../../src/engine/css/parser';
+import { HTMLParser } from '../../src/engine/html/parser';
 import { parseSelectorList } from '../../src/engine/css/selector';
 import { INITIAL_VALUES, SHORTHANDS, isComputationallyIndependentInitialValue, isSupportedPropertySyntax, propertySyntaxMatches } from '../../src/engine/css/cascade';
 import {
@@ -53,6 +54,7 @@ type AndroidCryptoBridge = {
   digest(algorithm: string, base64Input: string): string;
 };
 type AndroidCryptoDigestTransfer = { algorithm: string; expectedBytes: number; receivedBytes: number; chunks: string[] };
+type AndroidHtmlParseTransfer = { expectedChars: number; receivedChars: number; chunks: string[] };
 type AndroidFetchRecord = {
   url: string; mode: string; origin: string; method: string; redirect: string; headers: Record<string, string>;
   requestBodyBase64: string; expectedRequestLength: number; expectedRequestEncodedLength: number;
@@ -68,6 +70,10 @@ const MAX_RPC_REQUEST_CHARS = 12 * 1024;
 const MAX_RPC_RESPONSE_CHARS = 60 * 1024;
 const MAX_DOM_STRING_CHARS = 8 * 1024;
 const MAX_STYLESHEET_TEXT_CHARS = 256 * 1024;
+const MAX_HTML_PARSE_CHARS = 256 * 1024;
+const MAX_HTML_PARSE_CHUNK_CHARS = 4 * 1024;
+const MAX_PARSED_HTML_NODES = 4_096;
+const MAX_HTML_PARSE_TRANSFERS = 2;
 const MAX_NODES = 8_192;
 const MAX_PAGE_CANVASES = 8;
 const MAX_PAGE_PATH2D_OBJECTS = 128;
@@ -110,7 +116,7 @@ const BOOTSTRAP = [
   '  const canvasContexts = new Map();',
   '  const canvasGradients = new Map();',
   '  const canvasPatterns = new Map();',
-  '  const nodeMethods = new Set(["appendChild", "insertBefore", "removeChild", "replaceChild", "remove", "contains", "hasChildNodes", "getRootNode", "isSameNode", "isEqualNode", "compareDocumentPosition", "lookupPrefix", "lookupNamespaceURI", "isDefaultNamespace", "getAttribute", "setAttribute", "removeAttribute", "hasAttribute", "getAttributeNames", "querySelector", "querySelectorAll", "getElementsByTagName", "getElementsByClassName", "focus", "blur", "click", "matches", "closest", "toggleAttribute", "hasAttributes", "setAttributeNS", "getAttributeNS", "hasAttributeNS", "removeAttributeNS", "insertAdjacentHTML", "insertAdjacentElement", "normalize", "cloneNode", "append", "prepend", "before", "after", "replaceWith", "replaceChildren", "reset", "submit", "requestSubmit", "getBoundingClientRect", "getClientRects", "scrollIntoView", "scrollTo", "scrollBy", "scroll", "setSelectionRange", "select", "checkValidity", "reportValidity", "show", "showModal", "close", "getContext", "appendData", "deleteData", "insertData", "replaceData", "substringData", "splitText"]);',
+  '  const nodeMethods = new Set(["appendChild", "insertBefore", "removeChild", "replaceChild", "remove", "contains", "hasChildNodes", "getRootNode", "isSameNode", "isEqualNode", "compareDocumentPosition", "lookupPrefix", "lookupNamespaceURI", "isDefaultNamespace", "getAttribute", "setAttribute", "removeAttribute", "hasAttribute", "getAttributeNames", "querySelector", "querySelectorAll", "getElementById", "createElement", "createElementNS", "createTextNode", "createComment", "createDocumentFragment", "getElementsByTagName", "getElementsByClassName", "getElementsByName", "focus", "blur", "click", "matches", "closest", "toggleAttribute", "hasAttributes", "setAttributeNS", "getAttributeNS", "hasAttributeNS", "removeAttributeNS", "insertAdjacentHTML", "insertAdjacentElement", "normalize", "cloneNode", "append", "prepend", "before", "after", "replaceWith", "replaceChildren", "reset", "submit", "requestSubmit", "getBoundingClientRect", "getClientRects", "scrollIntoView", "scrollTo", "scrollBy", "scroll", "setSelectionRange", "select", "checkValidity", "reportValidity", "show", "showModal", "close", "getContext", "appendData", "deleteData", "insertData", "replaceData", "substringData", "splitText"]);',
   '  class Node extends EventTarget { constructor() { super(); throw new TypeError("Illegal constructor"); } static [Symbol.hasInstance](value) { return !!value && Number.isInteger(Number(value.nodeType)) && (this === Node || this.nodeType === undefined || Number(value.nodeType) === this.nodeType); } }',
   '  for (const [name, value] of Object.entries({ ELEMENT_NODE: 1, ATTRIBUTE_NODE: 2, TEXT_NODE: 3, CDATA_SECTION_NODE: 4, ENTITY_REFERENCE_NODE: 5, ENTITY_NODE: 6, PROCESSING_INSTRUCTION_NODE: 7, COMMENT_NODE: 8, DOCUMENT_NODE: 9, DOCUMENT_TYPE_NODE: 10, DOCUMENT_FRAGMENT_NODE: 11, NOTATION_NODE: 12, DOCUMENT_POSITION_DISCONNECTED: 1, DOCUMENT_POSITION_PRECEDING: 2, DOCUMENT_POSITION_FOLLOWING: 4, DOCUMENT_POSITION_CONTAINS: 8, DOCUMENT_POSITION_CONTAINED_BY: 16, DOCUMENT_POSITION_IMPLEMENTATION_SPECIFIC: 32 })) { Object.defineProperty(Node, name, { value }); Object.defineProperty(Node.prototype, name, { value }); }',
   '  class Element extends Node { static nodeType = 1; } class HTMLElement extends Element { static [Symbol.hasInstance](value) { return Number(value?.nodeType) === 1 && value.namespaceURI === "http://www.w3.org/1999/xhtml"; } } class SVGElement extends Element { static [Symbol.hasInstance](value) { return Number(value?.nodeType) === 1 && value.namespaceURI === "http://www.w3.org/2000/svg"; } } class MathMLElement extends Element { static [Symbol.hasInstance](value) { return Number(value?.nodeType) === 1 && value.namespaceURI === "http://www.w3.org/1998/Math/MathML"; } }',
@@ -628,6 +634,7 @@ const BOOTSTRAP = [
   '    abort() { if (this._readyState === FileReader.LOADING) { this._generation++; if (this._timerId !== null) clearTimeout(this._timerId); this._timerId = null; this._result = null; this._error = null; this._readyState = FileReader.DONE; this._emit("abort", 0, 0); this._emit("loadend", 0, 0); } else if (this._readyState === FileReader.DONE) { this._generation++; this._result = null; this._error = null; this._readyState = FileReader.EMPTY; } }',
   '  }',
   '  for (const [name, value] of Object.entries({ EMPTY: 0, LOADING: 1, DONE: 2 })) { Object.defineProperty(FileReader, name, { value }); Object.defineProperty(FileReader.prototype, name, { value }); } Object.defineProperty(FileReader.prototype, Symbol.toStringTag, { value: "FileReader" }); globalThis.FileReader = FileReader;',
+  '  class DOMParser { parseFromString(source, mimeType) { const type = String(mimeType).trim().toLowerCase(); if (type !== "text/html") throw new TypeError("Android Aurora DOMParser supports text/html only"); const html = String(source); if (html.length > 262144) throw new RangeError("Android DOMParser input is limited to 256 Ki UTF-16 code units"); const id = rpc({ op: "html.parse.begin", length: html.length }); try { for (let offset = 0; offset < html.length;) { let end = Math.min(offset + 4096, html.length), chunk = html.slice(offset, end); while (end > offset + 1 && JSON.stringify({ op: "html.parse.chunk", id, chunk }).length > 10240) { end = offset + Math.max(1, Math.floor((end - offset) / 2)); chunk = html.slice(offset, end); } rpc({ op: "html.parse.chunk", id, chunk }); offset = end; } return rpc({ op: "html.parse.finish", id }); } catch (error) { try { rpc({ op: "html.parse.release", id }); } catch (_) {} throw error; } } } Object.defineProperty(DOMParser.prototype, Symbol.toStringTag, { value: "DOMParser" }); globalThis.DOMParser = DOMParser;',
   '  class Headers {',
   '    constructor(init) { this._map = new Map(); if (init instanceof Headers) init.forEach((value, name) => this.append(name, value)); else if (Array.isArray(init)) { for (const pair of init) if (pair && pair.length >= 2) this.append(pair[0], pair[1]); } else if (init && typeof init === "object") for (const name of Object.keys(init)) this.append(name, init[name]); }',
   '    append(name, value) { const key = String(name).toLowerCase(); const text = String(value).trim(); this._map.set(key, this._map.has(key) ? this._map.get(key) + ", " + text : text); }',
@@ -860,6 +867,7 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
   private nextListenerId = 1;
   private nextFetchId = 1;
   private nextCryptoDigestId = 1;
+  private nextHtmlParseTransferId = 1;
   private nextEventId = 1;
   private nextMediaId = 1;
   private nextGradientId = 1;
@@ -874,6 +882,7 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
   private readonly sessionStorage = new Map<string, string>();
   private readonly fetchRequests = new Map<number, AndroidFetchRecord>();
   private readonly cryptoDigestTransfers = new Map<number, AndroidCryptoDigestTransfer>();
+  private readonly htmlParseTransfers = new Map<number, AndroidHtmlParseTransfer>();
   private readonly canvasPixelTransfers = new Map<number, CanvasPixelTransfer>();
   private readonly imageLoadGenerations = new WeakMap<object, number>();
   private readonly origin: string;
@@ -986,6 +995,7 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
     }
     this.fetchRequests.clear();
     this.cryptoDigestTransfers.clear();
+    this.htmlParseTransfers.clear();
     this.canvasPixelTransfers.clear();
     this.queuedGuestCalls.length = 0;
     this.nodeById.clear();
@@ -1107,7 +1117,7 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
         .filter((element: any) => element.hasAttribute('name')); break;
       case 'getElementsByTagName': items = source.getElementsByTagName(boundedString(request.query, 8192)); break;
       case 'getElementsByClassName': items = source.getElementsByClassName(boundedString(request.query, 8192)); break;
-      case 'getElementsByName': items = [...this.engine.document.descendants()]
+      case 'getElementsByName': items = [...source.descendants()]
         .filter((node: any) => node.nodeType === 1 && node.getAttribute('name') === boundedString(request.query, 8192)); break;
       case 'elements':
       case 'formControlsNamedItem': {
@@ -1238,6 +1248,10 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
       case 'crypto.digest.chunk': return this.cryptoDigestChunk(request);
       case 'crypto.digest.finish': return this.cryptoDigestFinish(request.id);
       case 'crypto.digest.release': return this.cryptoDigestTransfers.delete(Number(request.id));
+      case 'html.parse.begin': return this.htmlParseBegin(request.length);
+      case 'html.parse.chunk': return this.htmlParseChunk(request.id, request.chunk);
+      case 'html.parse.finish': return this.htmlParseFinish(request.id);
+      case 'html.parse.release': return this.htmlParseTransfers.delete(Number(request.id));
       case 'selection.textOffset': return this.selectionTextOffset(request);
       case 'selection.paintRange': return this.selectionPaintRange(request);
       case 'matrix.parse': return this.parseMatrix(request.input);
@@ -1795,11 +1809,19 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
 
   private nodeGet(id: unknown, key: unknown): any {
     const node = this.node(id);
+    if (node.nodeType === 9 && typeof key === 'string') {
+      if (['documentElement', 'head', 'body', 'doctype', 'title', 'compatMode'].includes(key)) return this.value(node[key]);
+      if (key === 'URL' || key === 'documentURI') return 'about:blank';
+      if (key === 'contentType') return 'text/html';
+      if (key === 'readyState') return 'complete';
+      if (key === 'defaultView' || key === 'activeElement') return null;
+      if (key === 'styleSheets') return [];
+    }
     if (key === 'media' && (node.tagName === 'style' || node.tagName === 'link')) return node.getAttribute('media') ?? '';
     if (node.tagName === 'canvas' && (key === 'width' || key === 'height')) {
       return this.canvasDimension(node, key);
     }
-    const props = new Set(['nodeType', 'nodeName', 'tagName', 'localName', 'prefix', 'namespaceURI', 'id', 'className', 'textContent', 'innerText', 'innerHTML', 'outerHTML', 'data', 'nodeValue', 'wholeText', 'length', 'value', 'defaultValue', 'type', 'name', 'href', 'src', 'alt', 'title', 'target', 'rel', 'disabled', 'readOnly', 'required', 'checked', 'defaultChecked', 'indeterminate', 'selected', 'defaultSelected', 'selectedIndex', 'index', 'multiple', 'hidden', 'open', 'returnValue', 'width', 'height', 'complete', 'naturalWidth', 'naturalHeight', 'currentSrc', 'placeholder', 'maxLength', 'tabIndex', 'parentNode', 'parentElement', 'firstChild', 'lastChild', 'nextSibling', 'previousSibling', 'firstElementChild', 'lastElementChild', 'nextElementSibling', 'previousElementSibling', 'childNodes', 'children', 'childElementCount', 'isConnected', 'ownerDocument', 'attributes', 'valueAsNumber', 'valueAsDate', 'selectionStart', 'selectionEnd', 'form', 'validity', 'offsetParent', 'elements', 'options', 'selectedOptions', 'scrollTop', 'scrollLeft', 'clientWidth', 'clientHeight', 'offsetWidth', 'offsetHeight', 'scrollWidth', 'scrollHeight']);
+    const props = new Set(['nodeType', 'nodeName', 'tagName', 'localName', 'prefix', 'namespaceURI', 'documentElement', 'head', 'body', 'doctype', 'compatMode', 'contentType', 'URL', 'documentURI', 'defaultView', 'activeElement', 'styleSheets', 'readyState', 'id', 'className', 'textContent', 'innerText', 'innerHTML', 'outerHTML', 'data', 'nodeValue', 'wholeText', 'length', 'value', 'defaultValue', 'type', 'name', 'href', 'src', 'alt', 'title', 'target', 'rel', 'disabled', 'readOnly', 'required', 'checked', 'defaultChecked', 'indeterminate', 'selected', 'defaultSelected', 'selectedIndex', 'index', 'multiple', 'hidden', 'open', 'returnValue', 'width', 'height', 'complete', 'naturalWidth', 'naturalHeight', 'currentSrc', 'placeholder', 'maxLength', 'tabIndex', 'parentNode', 'parentElement', 'firstChild', 'lastChild', 'nextSibling', 'previousSibling', 'firstElementChild', 'lastElementChild', 'nextElementSibling', 'previousElementSibling', 'childNodes', 'children', 'childElementCount', 'isConnected', 'ownerDocument', 'attributes', 'valueAsNumber', 'valueAsDate', 'selectionStart', 'selectionEnd', 'form', 'validity', 'offsetParent', 'elements', 'options', 'selectedOptions', 'scrollTop', 'scrollLeft', 'clientWidth', 'clientHeight', 'offsetWidth', 'offsetHeight', 'scrollWidth', 'scrollHeight']);
     if (typeof key !== 'string') throw new Error(`Unsupported Aurora node property: ${String(key)}`);
     if (key === 'sheet' && (node.tagName === 'style' || node.tagName === 'link')) {
       const sheet = this.engine.styleSheets.find((candidate: any) => candidate.ownerNode === node);
@@ -1872,6 +1894,7 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
   private nodeHas(id: unknown, key: unknown): boolean {
     const node = this.node(id);
     if (typeof key !== 'string' || key.length > 128) return false;
+    if (node.nodeType === 9 && ['documentElement', 'head', 'body', 'doctype', 'compatMode', 'contentType', 'URL', 'documentURI', 'defaultView', 'activeElement', 'styleSheets', 'readyState', 'title', 'getElementById', 'createElement', 'createElementNS', 'createTextNode', 'createComment', 'createDocumentFragment', 'getElementsByName'].includes(key)) return true;
     if (key === 'sheet') return node.nodeType === 1 && (node.tagName === 'style' || node.tagName === 'link');
     if (key === 'media') return node.nodeType === 1 && (node.tagName === 'style' || node.tagName === 'link');
     if (key === 'data' || key === 'length') return node.nodeType === 3 || node.nodeType === 8;
@@ -2184,6 +2207,11 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
     const node = this.node(id);
     if (!Array.isArray(rawArgs) || rawArgs.length > 8) throw new Error('Invalid Aurora node method arguments');
     const args = rawArgs.map(value => this.decode(value));
+    if (method === 'getElementsByName') {
+      if (node.nodeType !== 9) throw new TypeError('getElementsByName requires a document');
+      const name = boundedString(args[0], 8192);
+      return this.value(this.liveCollectionValue(node, 'getElementsByName', 'HTMLCollection', name));
+    }
     if (method === 'getRootNode') {
       let root = node;
       while (root.parentNode) root = root.parentNode;
@@ -2271,7 +2299,7 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
       }
       return null;
     }
-    const allowed = new Set(['appendChild', 'insertBefore', 'removeChild', 'replaceChild', 'remove', 'contains', 'hasChildNodes', 'getRootNode', 'isSameNode', 'isEqualNode', 'compareDocumentPosition', 'lookupPrefix', 'lookupNamespaceURI', 'isDefaultNamespace', 'getAttribute', 'setAttribute', 'removeAttribute', 'hasAttribute', 'getAttributeNames', 'querySelector', 'querySelectorAll', 'getElementsByTagName', 'getElementsByClassName', 'focus', 'blur', 'click', 'matches', 'closest', 'toggleAttribute', 'hasAttributes', 'setAttributeNS', 'getAttributeNS', 'hasAttributeNS', 'removeAttributeNS', 'insertAdjacentHTML', 'insertAdjacentElement', 'normalize', 'cloneNode', 'getBoundingClientRect', 'scrollIntoView', 'setSelectionRange', 'select', 'checkValidity', 'reportValidity', 'append', 'prepend', 'before', 'after', 'replaceWith', 'replaceChildren', 'reset', 'appendData', 'deleteData', 'insertData', 'replaceData', 'substringData', 'splitText']);
+    const allowed = new Set(['appendChild', 'insertBefore', 'removeChild', 'replaceChild', 'remove', 'contains', 'hasChildNodes', 'getRootNode', 'isSameNode', 'isEqualNode', 'compareDocumentPosition', 'lookupPrefix', 'lookupNamespaceURI', 'isDefaultNamespace', 'getAttribute', 'setAttribute', 'removeAttribute', 'hasAttribute', 'getAttributeNames', 'querySelector', 'querySelectorAll', 'getElementById', 'createElement', 'createElementNS', 'createTextNode', 'createComment', 'createDocumentFragment', 'getElementsByTagName', 'getElementsByClassName', 'focus', 'blur', 'click', 'matches', 'closest', 'toggleAttribute', 'hasAttributes', 'setAttributeNS', 'getAttributeNS', 'hasAttributeNS', 'removeAttributeNS', 'insertAdjacentHTML', 'insertAdjacentElement', 'normalize', 'cloneNode', 'getBoundingClientRect', 'scrollIntoView', 'setSelectionRange', 'select', 'checkValidity', 'reportValidity', 'append', 'prepend', 'before', 'after', 'replaceWith', 'replaceChildren', 'reset', 'appendData', 'deleteData', 'insertData', 'replaceData', 'substringData', 'splitText']);
     if (typeof method !== 'string' || !allowed.has(method) || typeof node[method] !== 'function') throw new Error('Unsupported Aurora node method');
     for (const index of [0, 1, 2]) if (typeof args[index] === 'string') args[index] = boundedString(args[index]);
     const result = node[method](...args);
@@ -3021,6 +3049,54 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
     if (index < 0 || index >= browserHistory.entries.length) return false;
     browserHistory.index = index;
     return this.navigate(browserHistory.entries[index]);
+  }
+
+  private htmlParseBegin(rawLength: unknown): number {
+    const expectedChars = Number(rawLength);
+    if (!Number.isSafeInteger(expectedChars) || expectedChars < 0 || expectedChars > MAX_HTML_PARSE_CHARS) {
+      throw Object.assign(new RangeError('Android DOMParser input is limited to 256 Ki UTF-16 code units'), { name: 'RangeError' });
+    }
+    if (this.htmlParseTransfers.size >= MAX_HTML_PARSE_TRANSFERS) {
+      throw Object.assign(new Error('Android DOMParser already has the maximum number of active transfers'), { name: 'QuotaExceededError' });
+    }
+    const id = this.nextHtmlParseTransferId++;
+    if (!Number.isSafeInteger(id) || id <= 0) throw new Error('Android DOMParser transfer identifiers are exhausted');
+    this.htmlParseTransfers.set(id, { expectedChars, receivedChars: 0, chunks: [] });
+    return id;
+  }
+
+  private htmlParseChunk(rawId: unknown, rawChunk: unknown): boolean {
+    const id = Number(rawId);
+    const transfer = this.htmlParseTransfers.get(id);
+    const chunk = boundedString(rawChunk, MAX_HTML_PARSE_CHUNK_CHARS);
+    if (!transfer || !Number.isSafeInteger(id) || chunk.length === 0 || chunk.length > MAX_HTML_PARSE_CHUNK_CHARS ||
+        transfer.receivedChars + chunk.length > transfer.expectedChars) {
+      throw new Error('Invalid Android DOMParser input chunk');
+    }
+    transfer.chunks.push(chunk);
+    transfer.receivedChars += chunk.length;
+    return true;
+  }
+
+  private htmlParseFinish(rawId: unknown): any {
+    const id = Number(rawId);
+    const transfer = this.htmlParseTransfers.get(id);
+    if (!transfer || !Number.isSafeInteger(id) || transfer.receivedChars !== transfer.expectedChars) {
+      throw new Error('Android DOMParser input is incomplete');
+    }
+    this.htmlParseTransfers.delete(id);
+    const document = HTMLParser.parseDocument(transfer.chunks.join('')).getDocument();
+    const pending = [...document.childNodes];
+    let count = 1;
+    while (pending.length) {
+      const node = pending.pop();
+      count++;
+      if (count > MAX_PARSED_HTML_NODES) {
+        throw Object.assign(new RangeError('Android DOMParser output is limited to 4,096 nodes'), { name: 'QuotaExceededError' });
+      }
+      for (const child of node.childNodes) pending.push(child);
+    }
+    return this.value(document);
   }
 
   private cryptoDigestStart(request: Record<string, any>): number {
