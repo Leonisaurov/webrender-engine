@@ -351,6 +351,13 @@ try {
       assertGuest(inputTypeDefaultsToText && typedControl.type === 'email' &&
         typedControl.getAttribute('type') === 'email',
       'Element.type reflects the type attribute and its input default');
+      const maxLengthControl = document.createElement('input');
+      maxLengthControl.setAttribute('maxlength', '3');
+      maxLengthControl.value = 'ready';
+      const rejectsOverlongValue = maxLengthControl.maxLength === 3 && !maxLengthControl.checkValidity();
+      maxLengthControl.value = 'Ada';
+      assertGuest(rejectsOverlongValue && maxLengthControl.checkValidity(),
+        'Element.maxLength exposes the limit used by constraint validation');
       const placeholderInput = document.createElement('input');
       const placeholderTextarea = document.createElement('textarea');
       const emptyPlaceholders = placeholderInput.placeholder === '' && placeholderTextarea.placeholder === '';

@@ -196,6 +196,15 @@ const source = `
   typedControl.type = "email"
   assert(typedControl.type == "email" and typedControl:getAttribute("type") == "email",
     "Element.type reflects the type attribute")
+  local maxLengthControl = document:createElement("input")
+  maxLengthControl:setAttribute("maxlength", "3")
+  maxLengthControl.value = "ready"
+  assert(maxLengthControl.maxLength == 3 and not maxLengthControl:checkValidity(),
+    "Element.maxLength exposes the limit used by constraint validation")
+  maxLengthControl.value = "Ada"
+  assert(maxLengthControl:checkValidity(), "a value within Element.maxLength is valid")
+  local maxLengthWriteOk = pcall(function() maxLengthControl.maxLength = 2 end)
+  assert(not maxLengthWriteOk, "Element.maxLength is read-only")
   local placeholderInput = document:createElement("input")
   local placeholderTextarea = document:createElement("textarea")
   assert(placeholderInput.placeholder == "" and placeholderTextarea.placeholder == "",

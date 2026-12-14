@@ -168,6 +168,7 @@ local DocumentFragment = {}
 ---@field disabled boolean
 ---@field readOnly boolean
 ---@field hidden boolean
+---@field maxLength integer (read-only)
 ---@field scrollTop number
 ---@field scrollLeft number
 ---@field scrollHeight number (read-only)

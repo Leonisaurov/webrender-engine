@@ -462,6 +462,7 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
       context.engine.invalidate('layout');
     } else return target.hidden;
   },
+  'Element.maxLength': (target) => target.maxLength,
   'Element.scrollTop': (target, args, context) => {
     const engine = context.engine;
     const isRoot = target === engine.document?.documentElement || target === engine.document?.body;
