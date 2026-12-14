@@ -19,7 +19,7 @@ const knownTypes = new Set<WebIDLTypeName>([
   'DOMRectReadOnly',
   'CSSStyleDeclaration', 'Storage', 'Location', 'URL', 'URLSearchParams', 'FormData', 'ValidityState', 'Performance', 'EventTarget', 'EventTarget?', 'Event', 'Event?', 'EventListener?', 'EventListenerOptions?',
   'MutationObserverOptions?', 'MutationRecord', 'sequence<EventTarget>', 'sequence<Node>', 'sequence<Element>', 'sequence<MutationRecord>',
-  'sequence<DOMString>', 'sequence<sequence<DOMString>>',
+  'sequence<DOMRectReadOnly>', 'sequence<DOMString>', 'sequence<sequence<DOMString>>',
 ]);
 const argumentTypes = new Set<WebIDLTypeName>([
   'any', 'boolean', 'byte', 'unsigned short', 'unsigned long', 'long', 'double', 'Function',
@@ -212,6 +212,14 @@ document._engine = engine;
 engine.document = document;
 const rectTarget = document.createElement('div');
 rectTarget._primaryBox = { x: 120, y: 90, width: 30, height: 20, display: 'block' };
+const rectSequenceOverflow = document.createElement('span');
+const rectOverflowFragments = Array.from({ length: MAX_LUA_HOST_SEQUENCE_LENGTH + 1 }, (_, lineIndex) => ({
+  element: rectSequenceOverflow, lineIndex, x: 0, y: lineIndex, width: 1, height: 1, style: null,
+}));
+rectSequenceOverflow._primaryBox = {
+  display: 'inline', fragments: rectOverflowFragments,
+  lineInfos: rectOverflowFragments.map(() => ({})), children: [],
+};
 const elementFromPointCalls: Array<{ clientX: number; clientY: number; docX: number; docY: number }> = [];
 const elementsFromPointCalls: Array<{ clientX: number; clientY: number; docX: number; docY: number }> = [];
 engine.input = {
@@ -230,6 +238,7 @@ const formDataEntryLimit = new LuaFormDataFacade(Array.from({ length: 1365 }, (_
 const runtimeInternals = runtime as any;
 runtimeInternals.setGlobal('formDataEntryLimit', formDataEntryLimit);
 runtimeInternals.setGlobal('rectTarget', rectTarget);
+runtimeInternals.setGlobal('rectSequenceOverflow', rectSequenceOverflow);
 const disposedDialogFixture = document.createElement('dialog');
 let disposedDialogCloseEvents = 0;
 disposedDialogFixture.addEventListener('close', () => { disposedDialogCloseEvents++; });
@@ -413,6 +422,17 @@ const source = `
   local emptyRect = document:createElement("div"):getBoundingClientRect()
   assert(emptyRect.x == 0 and emptyRect.y == 0 and emptyRect.width == 0 and emptyRect.height == 0,
     "Element.getBoundingClientRect returns a zero rect for elements without a layout box")
+  local blockRects = rectTarget:getClientRects()
+  assert(#blockRects == 1 and blockRects[1].x == 108 and blockRects[1].y == 56
+    and blockRects[1].width == 30 and blockRects[1].height == 20,
+    "Element.getClientRects returns viewport-relative DOMRectReadOnly userdata")
+  assert(#document:createElement("div"):getClientRects() == 0,
+    "Element.getClientRects returns an empty sequence when no layout box exists")
+  local rectSequenceOk, rectSequenceError = pcall(function()
+    return rectSequenceOverflow:getClientRects()
+  end)
+  assert(not rectSequenceOk and string.find(rectSequenceError, "4096-rectangle limit", 1, true),
+    "Element.getClientRects rejects a sequence over the Lua rectangle quota")
   local priorityStyle = document:createElement("div").style
   priorityStyle:setProperty("color", "red", "important")
   assert(priorityStyle:getPropertyPriority("color") == "important")

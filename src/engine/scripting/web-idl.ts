@@ -10,7 +10,7 @@ export type WebIDLTypeName =
   | 'Document' | 'Document?' | 'DOMRectReadOnly' | 'DOMTokenList' | 'CSSStyleDeclaration' | 'Storage' | 'Location' | 'URL' | 'URLSearchParams' | 'FormData' | 'ValidityState' | 'Performance'
   | 'EventTarget' | 'EventTarget?' | 'Event' | 'Event?' | 'EventListener?' | 'EventListenerOptions?'
   | 'MutationObserverOptions?' | 'MutationRecord' | 'sequence<Node>' | 'sequence<Element>' | 'sequence<MutationRecord>'
-  | 'sequence<EventTarget>' | 'sequence<DOMString>' | 'sequence<sequence<DOMString>>';
+  | 'sequence<EventTarget>' | 'sequence<DOMRectReadOnly>' | 'sequence<DOMString>' | 'sequence<sequence<DOMString>>';
 
 export interface WebIDLArgument {
   name: string;
@@ -200,6 +200,7 @@ export const AURORA_WEB_IDL: readonly WebIDLInterface[] = [
       op('querySelector', 'Element.querySelector', 'Element?', arg('selectors', 'DOMString')),
       op('querySelectorAll', 'Element.querySelectorAll', 'sequence<Element>', arg('selectors', 'DOMString')),
       op('getBoundingClientRect', 'Element.getBoundingClientRect', 'DOMRectReadOnly'),
+      op('getClientRects', 'Element.getClientRects', 'sequence<DOMRectReadOnly>'),
       op('append', 'Element.append', 'void', arg('nodes', 'NodeOrDOMString', false, true)),
       op('prepend', 'Element.prepend', 'void', arg('nodes', 'NodeOrDOMString', false, true)),
       op('replaceChildren', 'Element.replaceChildren', 'void', arg('nodes', 'NodeOrDOMString', false, true)),

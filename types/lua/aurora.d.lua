@@ -277,6 +277,9 @@ function Element:querySelectorAll(selectors) end
 ---@return DOMRectReadOnly
 function Element:getBoundingClientRect() end
 
+---@return DOMRectReadOnly[]
+function Element:getClientRects() end
+
 ---@param ... Node|string
 ---@return nil
 function Element:append(...) end

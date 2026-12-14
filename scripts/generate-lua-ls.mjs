@@ -63,6 +63,7 @@ const baseTypes = {
   MutationRecord: 'MutationRecord',
   'sequence<Node>': 'Node[]',
   'sequence<Element>': 'Element[]',
+  'sequence<DOMRectReadOnly>': 'DOMRectReadOnly[]',
   'sequence<MutationRecord>': 'MutationRecord[]',
   'sequence<DOMString>': 'string[]',
   'sequence<sequence<DOMString>>': 'string[][]',

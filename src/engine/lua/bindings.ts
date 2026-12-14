@@ -21,7 +21,12 @@ import {
 } from '../dom/mutation';
 import { AURORA_WEB_IDL, type WebIDLInterface } from '../scripting/web-idl';
 import type { LuaValue } from './vendor/seis-tonos/luaValues';
-import { boundingClientRectFor, type DOMRectReadOnlySnapshot } from '../layout/client-rects';
+import {
+  boundingClientRectFor,
+  clientRectsFor,
+  viewportRectFor,
+  type DOMRectReadOnlySnapshot,
+} from '../layout/client-rects';
 
 export interface LuaBindingContext {
   engine: any;
@@ -589,6 +594,12 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
   },
   'Element.getBoundingClientRect': (target, _args, context) =>
     new LuaDOMRectReadOnlyFacade(boundingClientRectFor(context.engine, target)),
+  'Element.getClientRects': (target, _args, context) =>
+    clientRectsFor(context.engine, target, {
+      maxResults: MAX_LUA_HOST_SEQUENCE_LENGTH,
+      maxWork: MAX_LUA_DOM_TRAVERSAL_NODES,
+      operation: 'Element.getClientRects',
+    }).map((rect) => new LuaDOMRectReadOnlyFacade(viewportRectFor(context.engine, target, rect))),
   'DOMRectReadOnly.x': (target) => target.x,
   'DOMRectReadOnly.y': (target) => target.y,
   'DOMRectReadOnly.width': (target) => target.width,

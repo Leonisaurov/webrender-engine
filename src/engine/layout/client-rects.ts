@@ -20,17 +20,31 @@ export interface DOMRectReadOnlySnapshot extends ClientRect {
   y: number;
 }
 
-export function clientRectsFor(engine: any, node: any): ClientRect[] {
+export interface ClientRectBudget {
+  maxResults: number;
+  maxWork: number;
+  operation: string;
+}
+
+export function clientRectsFor(engine: any, node: any, budget?: ClientRectBudget): ClientRect[] {
   engine.flushLayout?.();
+  let remainingWork = budget?.maxWork ?? Number.POSITIVE_INFINITY;
+  const visitWork = () => {
+    if (!budget) return;
+    if (--remainingWork < 0) throw new Error(`${budget.operation} exceeds the ${budget.maxWork}-item geometry work limit`);
+  };
   let box = (node as any)._primaryBox;
   if (!box || box.display === 'inline') {
     let ancestor = node;
     const matches: Array<{ owner: any; line: any; fragment: any; ascent: number; descent: number }> = [];
     while (ancestor) {
+      visitWork();
       const candidate = (ancestor as any)._primaryBox;
       if (candidate) {
         const visit = (current: any) => {
+          visitWork();
           for (const fragment of current.fragments ?? []) {
+            visitWork();
             if (fragment.element === node) {
               const style = fragment.style;
               const metrics = style ? fontMetrics(engine.layoutEngine.fontStyleOf(style)) : null;
@@ -74,6 +88,9 @@ export function clientRectsFor(engine: any, node: any): ClientRect[] {
       }
       const rects: Array<{ left: number; top: number; width: number; height: number }> = [];
       for (const lines of byLine.values()) for (const rect of lines.values()) {
+        if (budget && rects.length >= budget.maxResults) {
+          throw new Error(`${budget.operation} exceeds the ${budget.maxResults}-rectangle limit`);
+        }
         rects.push({ left: rect.left, top: rect.top, width: rect.right - rect.left, height: rect.bottom - rect.top });
       }
       rects.sort((a, b) => a.top - b.top || a.left - b.left);

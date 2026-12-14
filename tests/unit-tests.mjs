@@ -1625,7 +1625,8 @@ const results = await page.evaluate(async () => {
           return [r.x,r.y,r.width,r.height,r.top,r.right,r.bottom,r.left]; })(),
         (() => { const r = document.getElementById('lua-geometry-transform-probe').getBoundingClientRect();
           return [r.x,r.y,r.width,r.height,r.top,r.right,r.bottom,r.left]; })(),
-        document.getElementById('lua-geometry-inline-probe').getClientRects().length
+        document.getElementById('lua-geometry-inline-probe').getClientRects().map(r =>
+          [r.x,r.y,r.width,r.height,r.top,r.right,r.bottom,r.left])
       ])`));
       luaRun = E.runLuaScript(`
         local function encode(rect)
@@ -1637,6 +1638,10 @@ const results = await page.evaluate(async () => {
         local inlineRect = document:getElementById('lua-geometry-inline-probe'):getBoundingClientRect()
         local transformedRect = document:getElementById('lua-geometry-transform-probe'):getBoundingClientRect()
         document.body:setAttribute('data-lua-shared-geometry', encode(inlineRect) .. ';' .. encode(transformedRect))
+        local inlineClientRects = document:getElementById('lua-geometry-inline-probe'):getClientRects()
+        local encodedClientRects = {}
+        for index = 1, #inlineClientRects do encodedClientRects[index] = encode(inlineClientRects[index]) end
+        document.body:setAttribute('data-lua-inline-client-rects', table.concat(encodedClientRects, ';'))
       `, 'lua-shared-geometry.lua');
     } finally {
       E.rootScroll.x = previousScroll.x; E.rootScroll.y = previousScroll.y;
@@ -1647,11 +1652,16 @@ const results = await page.evaluate(async () => {
     const encoded = E.document.body.getAttribute('data-lua-shared-geometry') ?? '';
     E.document.body.removeAttribute('data-lua-shared-geometry');
     const luaRects = encoded.split(';').map((row) => row.split(',').map(Number));
+    const inlineClientRectsEncoded = E.document.body.getAttribute('data-lua-inline-client-rects') ?? '';
+    E.document.body.removeAttribute('data-lua-inline-client-rects');
+    const luaClientRects = inlineClientRectsEncoded.split(';').filter(Boolean).map((row) => row.split(',').map(Number));
     const same = (left, right) => left.length === 8 && right.length === 8
       && left.every((value, index) => Math.abs(value - right[index]) <= 0.001);
-    return quickRects?.[2] > 1 && same(quickRects[0], luaRects[0]) && same(quickRects[1], luaRects[1])
+    return quickRects?.[2].length > 1 && quickRects[2].length === luaClientRects.length
+      && quickRects[2].every((rect, index) => same(rect, luaClientRects[index]))
+      && same(quickRects[0], luaRects[0]) && same(quickRects[1], luaRects[1])
       ? true
-      : { ok: false, info: `inlineFragments=${quickRects?.[2]} JS=${JSON.stringify(quickRects?.slice(0,2))} Lua=${JSON.stringify(luaRects)}` };
+      : { ok: false, info: `inlineFragments=${quickRects?.[2]?.length} JS=${JSON.stringify(quickRects?.slice(0,2))} Lua=${JSON.stringify(luaRects)} clientRects=${JSON.stringify(luaClientRects)}` };
   });
   test('texto/js/pintado: inline aplica padding y borde a su caja completa', () => {
     const host = E.document.createElement('div');
