@@ -36,6 +36,8 @@ try {
     engine.flushLayout();
     const scrollingWorks = engine.luaRuntime?.execute(`
       local scrollport = document:getElementById("scrollport")
+      assert(scrollport.offsetWidth > 0 and scrollport.offsetHeight > 0,
+        "Element offset dimensions expose the laid out border box")
       assert(scrollport.scrollHeight > scrollport.clientHeight
         and scrollport.scrollWidth > scrollport.clientWidth,
         "Element scroll and client dimensions expose the laid out viewport and content sizes")

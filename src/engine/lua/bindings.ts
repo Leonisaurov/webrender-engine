@@ -494,6 +494,8 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
   },
   'Element.clientHeight': (target) => target._primaryBox?.paddingBoxH ?? 0,
   'Element.clientWidth': (target) => target._primaryBox?.paddingBoxW ?? 0,
+  'Element.offsetWidth': (target) => target._primaryBox?.width ?? 0,
+  'Element.offsetHeight': (target) => target._primaryBox?.height ?? 0,
   'Element.required': (target, args) => {
     if (args.length) target.required = !!args[0];
     else return target.required;

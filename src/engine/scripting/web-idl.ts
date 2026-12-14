@@ -155,6 +155,8 @@ export const AURORA_WEB_IDL: readonly WebIDLInterface[] = [
       attr('scrollWidth', 'double', 'Element.scrollWidth'),
       attr('clientHeight', 'double', 'Element.clientHeight'),
       attr('clientWidth', 'double', 'Element.clientWidth'),
+      attr('offsetWidth', 'double', 'Element.offsetWidth'),
+      attr('offsetHeight', 'double', 'Element.offsetHeight'),
       attr('required', 'boolean', 'Element.required', 'Element.required'),
       attr('async', 'boolean', 'Element.async', 'Element.async'),
       attr('form', 'Element?', 'Element.form'),
