@@ -17,6 +17,12 @@ contenedores, incluidos
 overflow. También pasan las regresiones de Grid RTL, complejo, aportes
 intrínsecos de columnas y filas, y subgrid anidado.
 
+La comparación `test:css-clearance-margins` verifica nueve combinaciones de
+`clear:left/right/both/inline-start`, dirección LTR/RTL, márgenes positivos y
+negativos, dos floats con alturas distintas, márgenes del float y clearance de
+un descendiente. Las cajas de hosts, floats y bloques despejados coinciden con
+Chromium.
+
 Esta cobertura vertical sigue parcial: el dimensionado intrínseco, los
 porcentajes con eje indefinido, stretch de items de escritura vertical, baseline
 y propagación de contribuciones por subgrid aún usan rutas que asumen ejes

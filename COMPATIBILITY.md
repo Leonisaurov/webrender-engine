@@ -154,8 +154,11 @@ para blur; las combinaciones complejas de efectos siguen parciales
 los márgenes superior e inferior atraviesan cadenas de bloques anidados, y las
 cadenas de bloques vacíos mantienen un único grupo colapsado; `absolute`/
 `fixed`, bordes, padding, overflow y BFC separan el colapso donde corresponde.
-La interacción completa con clearance, floats y fragmentación aún requiere más
-cobertura ·
+`clear:left/right/both` y `inline-start` con dirección LTR/RTL comparan el borde
+del float y la caja completa tras márgenes positivos/negativos, floats en ambos
+lados y descendientes dentro del mismo contexto (`test:css-clearance-margins`).
+La interacción restante con floats, clearance vertical y fragmentación aún es
+parcial ·
 ✅ Bloques anónimos para contenido mixto · ✅ Inline: composición de líneas,
 half-leading, alineación (left/center/right), text-indent, white-space
 (normal/pre/pre-wrap/nowrap/pre-line), decoraciones heredadas · ✅

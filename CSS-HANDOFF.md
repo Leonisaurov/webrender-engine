@@ -14,6 +14,12 @@ overflow. También pasaron las regresiones Grid RTL, complejo, intrinsic
 spans/rows y nested subgrid.
 `typecheck` y build pasaron.
 
+También se añadió `test:css-clearance-margins`: nueve comparaciones de los
+bordes de floats y cajas despejadas con Chromium, con márgenes positivos y
+negativos, valores `clear` lógicos en LTR/RTL, ambos lados y descendientes. Pasó;
+el soporte de clearance vertical y sus interacciones con fragmentación siguen
+parciales.
+
 Esto no completa Grid vertical. Sus contribuciones intrínsecas, porcentajes con
 ejes indefinidos, stretch de items de escritura vertical, baseline y propagación
 de subgrid todavía necesitan adaptar tamaños físicos a los ejes lógicos. Seguir
