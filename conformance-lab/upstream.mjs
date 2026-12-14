@@ -380,3 +380,32 @@ const registryCases=reviewedRegistryCases(reviewedRegistry,source,manifest.revis
 const existingSources=new Set(upstreamCases.map(c=>c.source?.suite+'/'+c.source?.path));
 for(const c of registryCases)if(existingSources.has(c.source.suite+'/'+c.source.path))throw Error('Registry duplicates earlier upstream test '+c.source.path);
 upstreamCases.push(...registryCases);
+
+/* D8d: reviewed static WPT reftests, original test/reference pair,
+   same 800x600 viewport, exact RGB; nonblank guard in both engines. */
+for(const [id,path,refPath,module] of [
+  [
+    "wpt-flex-nested-center",
+    "css/css-flexbox/flexbox-align-items-center-nested-001.html",
+    "css/css-flexbox/flexbox-align-items-center-nested-001-ref.html",
+    "layout/flexbox"
+  ],
+  [
+    "wpt-flex-gap-absolute",
+    "css/css-flexbox/flexbox-gap-position-absolute.html",
+    "css/css-flexbox/flexbox-gap-position-absolute-ref.html",
+    "layout/flexbox"
+  ],
+  [
+    "wpt-grid-auto-fill-orthogonal",
+    "css/css-grid/grid-container-auto-fill-max-width-stretch-orthogonal-002.html",
+    "css/css-grid/grid-container-auto-fill-max-width-stretch-orthogonal-002-ref.html",
+    "layout/grid"
+  ]
+]){
+ const s=source('wpt',path),b=source('wpt',refPath),refs=links(s.text);
+ if(JSON.stringify(refs)!==JSON.stringify([{rel:'match',href:refPath.split('/').pop()}]))throw Error('Unreviewed visual reference '+path);
+ if(/<script\b|<link\b[^>]*\brel\s*=\s*["']?stylesheet|\burl\s*\(/i.test(s.text+b.text)||/<link\b[^>]*\brel\s*=\s*["']?(match|mismatch)\b/i.test(b.text))throw Error('Unreviewed visual dependencies '+path);
+ const fixture='upstream/wpt/'+refPath;
+ upstreamCases.push({id,spec:'WPT',module,suite:'wpt',kind:'reftest-graph',html:s.text,fixture:'upstream/wpt/'+path,source:s.entry,refs:[{...refs[0],fixture,source:b.entry,html:b.text}],resources:{[fixture]:b.text},tolerance:parseFuzzy(s.text),minInk:20,viewport:{width:800,height:600}});
+}

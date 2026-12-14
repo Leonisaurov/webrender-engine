@@ -15,8 +15,8 @@ test('regressions, improvements, blocks, changed fixtures and performance',()=>{
 test('unique ids and pinned upstream variants',()=>{
  assert.equal(new Set(cases.map(c=>c.id)).size,cases.length);
  assert.equal(cases.filter(c=>c.suite==='test262').length,63);
- assert.equal(cases.filter(c=>c.suite==='wpt').length,29);
- assert.equal(manifest.files.length,108);
+ assert.equal(cases.filter(c=>c.suite==='wpt').length,32);
+ assert.equal(manifest.files.length,114);
  assert.equal(cases.filter(c=>c.negative?.phase==='parse').length,6);
  assert.equal(cases.filter(c=>c.negative?.phase==='runtime').length,4);
  assert.equal(cases.filter(c=>c.kind==='test262'&&c.async).length,12);
@@ -81,7 +81,7 @@ test('WPT exact/fuzzy bounds, positive alternatives and negative references',asy
  assert.equal(graphSatisfied([{rel:'match',equal:false},{rel:'match',equal:false}]),false);
  assert.equal(graphSatisfied([{rel:'mismatch',equal:false}]),true);
  assert.throws(()=>parseFuzzy('<meta name=fuzzy content="ref.html:maxDifference=0-8; totalPixels=0-10">'),/Unreviewed/);
- assert.equal(cases.filter(c=>c.kind==='reftest-graph').length,2);
+ assert.equal(cases.filter(c=>c.kind==='reftest-graph').length,5);
 });
 
 test('module negatives are pristine and gated on positive module semantics; stress has multiple state changes',()=>{

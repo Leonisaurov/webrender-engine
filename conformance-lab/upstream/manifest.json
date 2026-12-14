@@ -760,6 +760,48 @@
       "revision": "e4a5a93b463b02653ce963c58c9fabbfaec528d3",
       "path": "test/built-ins/Map/prototype/get/name.js",
       "blob": "9afe88b1086169bb3b0e0aa4402bd5b5faf39688"
+    },
+    {
+      "suite": "wpt",
+      "repository": "web-platform-tests/wpt",
+      "revision": "8012f0149b10b811e6b1b881361cdeeefffb1a5e",
+      "path": "css/css-flexbox/flexbox-align-items-center-nested-001.html",
+      "blob": "b6e2fdff0aaffc2df8187389183cd170bf6fb301"
+    },
+    {
+      "suite": "wpt",
+      "repository": "web-platform-tests/wpt",
+      "revision": "8012f0149b10b811e6b1b881361cdeeefffb1a5e",
+      "path": "css/css-flexbox/flexbox-align-items-center-nested-001-ref.html",
+      "blob": "2473417b82b333e93baf1889f0fb229211591e2f"
+    },
+    {
+      "suite": "wpt",
+      "repository": "web-platform-tests/wpt",
+      "revision": "8012f0149b10b811e6b1b881361cdeeefffb1a5e",
+      "path": "css/css-flexbox/flexbox-gap-position-absolute.html",
+      "blob": "850f1a42d4e48b1cb8e5a10bee24dfa3966ad7df"
+    },
+    {
+      "suite": "wpt",
+      "repository": "web-platform-tests/wpt",
+      "revision": "8012f0149b10b811e6b1b881361cdeeefffb1a5e",
+      "path": "css/css-flexbox/flexbox-gap-position-absolute-ref.html",
+      "blob": "7cea1fb1ddb24e046845732f627f0459c2cbfc4a"
+    },
+    {
+      "suite": "wpt",
+      "repository": "web-platform-tests/wpt",
+      "revision": "8012f0149b10b811e6b1b881361cdeeefffb1a5e",
+      "path": "css/css-grid/grid-container-auto-fill-max-width-stretch-orthogonal-002.html",
+      "blob": "c5d9eeec4786534f357c382ff67d3a546dd42016"
+    },
+    {
+      "suite": "wpt",
+      "repository": "web-platform-tests/wpt",
+      "revision": "8012f0149b10b811e6b1b881361cdeeefffb1a5e",
+      "path": "css/css-grid/grid-container-auto-fill-max-width-stretch-orthogonal-002-ref.html",
+      "blob": "e30ce14600af5274005fa1fb1456afe9b483aefb"
     }
   ]
 }
