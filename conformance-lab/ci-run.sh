@@ -18,6 +18,7 @@ case "$mode" in
  authored) node conformance-lab/run.mjs ;;
  apps) LAB_OUT=lab-results node conformance-lab/run.mjs --category=local-app ;;
  interaction) LAB_OUT=lab-results node conformance-lab/run.mjs --category=local-interaction ;;
+ ime) LAB_OUT=lab-results node conformance-lab/run.mjs --category=local-ime ;;
  platform-wpt) LAB_OUT=lab-results node conformance-lab/run.mjs --id=wpt-input-checkvalidity,wpt-input-customvalidity,wpt-input-dirty-flag,wpt-event-dispatch-returnvalue,wpt-event-shadow-order,wpt-queue-microtask-window ;;
  dynamic-wpt) LAB_OUT=lab-results node conformance-lab/run.mjs --id=wpt-storage-length,wpt-storage-removeitem,wpt-storage-getitem,wpt-storage-key,wpt-svg-viewbox-dynamic-stroke,svg-viewport-clip-default,svg-viewport-clip-hidden,svg-viewport-clip-visible ;;
  scale-0|scale-1|scale-2) LAB_OUT=lab-results node conformance-lab/run.mjs --category=test262 --shard="${mode#scale-}/3" ;;

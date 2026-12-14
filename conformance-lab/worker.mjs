@@ -1,5 +1,6 @@
 import {harnessVerdict} from './wpt-harness-policy.mjs';
 import {driveInput,inputVerdict} from './interaction-policy.mjs';
+import {driveIme,imeVerdict} from './composition-policy.mjs';
 import {navigationExpectation,navigationVerdict} from './guest-navigation-cases.mjs';
 import pw from '../tests/cdp.mjs';
 import {cases} from './cases.mjs';
@@ -185,6 +186,10 @@ try{
   const reference=await safe(()=>readResult(code=>ref.evaluate(code)));
   const actual=await safe(()=>readResult(code=>aurEval(aur,code)));
   Object.assign(result,{reference,actual,...harnessVerdict(reference,actual,t.expectedSubtests)});
+ }else if(t.kind==='device-composition'){
+  const reference=await driveIme(ref,t,'reference',code=>ref.evaluate(code));
+  const actual=await driveIme(aur,t,'actual',code=>aurEval(aur,code));
+  Object.assign(result,{reference,actual,...imeVerdict(t,actual,reference)});
  }else if(t.kind==='device-input'){
   const reference=await driveInput(ref,t,'reference',code=>ref.evaluate(code));
   const actual=await driveInput(aur,t,'actual',code=>aurEval(aur,code));

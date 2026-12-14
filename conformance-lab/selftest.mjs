@@ -540,3 +540,17 @@ test('D16a reviewed baselines preserve previous protections and all historical f
  for(const row of oldInput.rows)assert.deepEqual(input.rows.find(x=>x.id===row.id),row);
  for(const row of input.rows){assert.equal(rows.find(x=>x.id===row.id)?.fingerprint,row.fingerprint);assert.ok(b.groups[row.status].includes(row.id));}
 });
+
+import {compositionCases,imePlan,imeVerdict} from './composition-policy.mjs';
+test('IME oracle separates a missing host editable bridge from arbitrary protocol errors',()=>{
+ const t=compositionCases[0],p=imePlan(t),trace=deliveryExpected(t.actions).map(([type,key])=>({type,key,trusted:true,targetOK:true,pointOK:true}));
+ const initial={transportComplete:true,trace,value:['field','',[]]};
+ const events=[['beforeinput',t.text,'insertText',false],['input',t.text,'insertText',false]],final=['field',t.text,events];
+ const native={initial,focus:{editable:true,id:'field'},steps:p.map(cmd=>({cmd,error:null,value:final})),trace:events.map(event=>({event,trusted:true,targetTag:'INPUT'})),final};
+ const canvas={initial,focus:{isCanvas:true,editable:false},steps:p.map(cmd=>({cmd,error:null,value:initial.value})),trace:[],final:initial.value};
+ assert.equal(imeVerdict(t,native,native).status,'passed');
+ assert.equal(imeVerdict(t,canvas,native).blockKind,'capability');
+ assert.equal(imeVerdict(t,{...canvas,steps:[{cmd:p[0],error:'CDP closed'}]},native).blockKind,'infrastructure');
+ assert.equal(imeVerdict(t,canvas,{...native,trace:[]}).blockKind,'infrastructure');
+ assert.equal(imePlan(compositionCases[1]).length,3);
+});
