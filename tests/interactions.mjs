@@ -420,11 +420,24 @@ const clickAt = async (docX, docY) => {
       globalThis.__inputEventSamples = [];
       const input = document.getElementById('input-event-probe');
       const textarea = document.getElementById('input-event-textarea-probe');
+      globalThis.__inputBeforeSamples = [];
+      globalThis.__inputEventOrder = [];
       for (const [name, target] of [['input', input], ['textarea', textarea]]) {
+        target.addEventListener('beforeinput', event => {
+          globalThis.__inputBeforeSamples.push([
+            name, event.data, event.inputType, event.cancelable,
+            event.target === target, event.currentTarget === target, event.eventPhase,
+          ]);
+          globalThis.__inputEventOrder.push('beforeinput:' + name + ':' + event.inputType);
+          if (event.data === 'R') event.preventDefault();
+        });
         target.addEventListener('input', event => globalThis.__inputEventSamples.push([
           name, event.data, event.inputType, event.cancelable,
           event.target === target, event.currentTarget === target, event.eventPhase,
         ]));
+        target.addEventListener('input', event => {
+          globalThis.__inputEventOrder.push('input:' + name + ':' + event.inputType);
+        });
       }
       input.addEventListener('keydown', event => {
         if (event.key === 'Q') event.preventDefault();
@@ -434,6 +447,12 @@ const clickAt = async (docX, docY) => {
       local input = document:getElementById('input-event-probe')
       local textarea = document:getElementById('input-event-textarea-probe')
       local inputCount, deletionCount = 0, 0
+      input:addEventListener('beforeinput', function(event)
+        if event.data == 'L' then
+          event:preventDefault()
+          input:setAttribute('data-lua-beforeinput-canceled', tostring(event.defaultPrevented))
+        end
+      end)
       input:addEventListener('input', function(event)
         inputCount = inputCount + 1
         if event.inputType:sub(1, 6) == 'delete' and event.data == nil then
@@ -470,16 +489,25 @@ const clickAt = async (docX, docY) => {
     input._caret = 2;
     hostPrevented.push(dispatchKey('Q'));
     const afterCanceledKeydown = input.value;
+    hostPrevented.push(dispatchKey('R'));
+    const afterCanceledQuickJsBeforeInput = input.value;
+    hostPrevented.push(dispatchKey('L'));
+    const afterCanceledLuaBeforeInput = input.value;
     const samples = JSON.parse(e.scriptRuntime.evalScript('JSON.stringify(globalThis.__inputEventSamples)'));
+    const beforeSamples = JSON.parse(e.scriptRuntime.evalScript('JSON.stringify(globalThis.__inputBeforeSamples)'));
+    const eventOrder = JSON.parse(e.scriptRuntime.evalScript('JSON.stringify(globalThis.__inputEventOrder)'));
     const luaInputSummary = input.getAttribute('data-lua-input-summary');
     const luaTextareaSummary = textarea.getAttribute('data-lua-textarea-summary');
+    const luaBeforeInputCanceled = input.getAttribute('data-lua-beforeinput-canceled');
     e.requestFocus(null);
     input.remove();
     textarea.remove();
     e.invalidate('dom');
     return {
       luaReady, hostPrevented, afterBackspace, afterDelete, afterInsert,
-      afterLineBreak, afterCanceledKeydown, samples, luaInputSummary, luaTextareaSummary,
+      afterLineBreak, afterCanceledKeydown, afterCanceledQuickJsBeforeInput,
+      afterCanceledLuaBeforeInput, samples, beforeSamples, eventOrder,
+      luaInputSummary, luaTextareaSummary, luaBeforeInputCanceled,
     };
   });
   const metadataOkay = textInput.samples?.length === 4 &&
@@ -487,11 +515,28 @@ const clickAt = async (docX, docY) => {
     textInput.samples[1].join('|') === 'input||deleteContentForward|false|true|true|2' &&
     textInput.samples[2].join('|') === 'input|Z|insertText|false|true|true|2' &&
     textInput.samples[3].join('|') === 'textarea|\n|insertLineBreak|false|true|true|2';
-  check('input: metadatos de edición y keydown cancelable', textInput.luaReady &&
-    textInput.hostPrevented.length === 5 && textInput.hostPrevented.every(Boolean) &&
+  const beforeInputMetadataOkay = textInput.beforeSamples?.length === 6 &&
+    textInput.beforeSamples[0].join('|') === 'input||deleteContentBackward|true|true|true|2' &&
+    textInput.beforeSamples[1].join('|') === 'input||deleteContentForward|true|true|true|2' &&
+    textInput.beforeSamples[2].join('|') === 'input|Z|insertText|true|true|true|2' &&
+    textInput.beforeSamples[3].join('|') === 'textarea|\n|insertLineBreak|true|true|true|2' &&
+    textInput.beforeSamples[4].join('|') === 'input|R|insertText|true|true|true|2' &&
+    textInput.beforeSamples[5].join('|') === 'input|L|insertText|true|true|true|2';
+  const eventOrderOkay = textInput.eventOrder?.join('|') === [
+    'beforeinput:input:deleteContentBackward', 'input:input:deleteContentBackward',
+    'beforeinput:input:deleteContentForward', 'input:input:deleteContentForward',
+    'beforeinput:input:insertText', 'input:input:insertText',
+    'beforeinput:textarea:insertLineBreak', 'input:textarea:insertLineBreak',
+    'beforeinput:input:insertText', 'beforeinput:input:insertText',
+  ].join('|');
+  check('input: InputEvent, beforeinput cancelable y edición', textInput.luaReady &&
+    textInput.hostPrevented.length === 7 && textInput.hostPrevented.every(Boolean) &&
     textInput.afterBackspace === 'ab' && textInput.afterDelete === 'a' && textInput.afterInsert === 'aZ' &&
-    textInput.afterLineBreak === 'x\ny' && textInput.afterCanceledKeydown === 'aZ' && metadataOkay &&
-    textInput.luaInputSummary === '3|insertText|Z|2' && textInput.luaTextareaSummary === 'insertLineBreak|true',
+    textInput.afterLineBreak === 'x\ny' && textInput.afterCanceledKeydown === 'aZ' &&
+    textInput.afterCanceledQuickJsBeforeInput === 'aZ' && textInput.afterCanceledLuaBeforeInput === 'aZ' &&
+    metadataOkay && beforeInputMetadataOkay && eventOrderOkay &&
+    textInput.luaInputSummary === '3|insertText|Z|2' && textInput.luaTextareaSummary === 'insertLineBreak|true' &&
+    textInput.luaBeforeInputCanceled === 'true',
     JSON.stringify(textInput));
 }
 

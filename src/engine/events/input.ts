@@ -347,11 +347,18 @@ export class InputController {
       data = e.key;
     }
 
-    (input as any)._caret = caret;
     if (changed) {
-      input.value = value;
-      const inputEv = new EngineEvent('input', { data, inputType, bubbles: true, cancelable: false });
-      dispatchEvent(input, inputEv);
+      const beforeInputEv = new EngineEvent('beforeinput', {
+        data, inputType, bubbles: true, cancelable: true,
+      });
+      if (dispatchEvent(input, beforeInputEv)) {
+        (input as any)._caret = caret;
+        input.value = value;
+        const inputEv = new EngineEvent('input', { data, inputType, bubbles: true, cancelable: false });
+        dispatchEvent(input, inputEv);
+      }
+    } else {
+      (input as any)._caret = caret;
     }
     this.engine.requestPaint();
   }

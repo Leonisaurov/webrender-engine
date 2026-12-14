@@ -49,7 +49,7 @@ export class EngineEvent {
   static bubbling = new Set([
     'click', 'dblclick', 'mousedown', 'mouseup', 'mousemove', 'mouseover', 'mouseout',
     'wheel', 'keydown', 'keyup',
-    'input', 'change', 'submit', 'reset', 'focusin', 'focusout',
+    'beforeinput', 'input', 'change', 'submit', 'reset', 'focusin', 'focusout',
     'invalid', 'error', 'pointerdown', 'pointerup', 'pointermove',
     'contextmenu',
   ]);
