@@ -15,7 +15,7 @@ try {
     await engine.loadDocument(`<!doctype html><html style="width:1200px;margin:0"><body>
       <input id="required-field" required>
       <input id="choice" type="checkbox">
-      <div id="scrollport" style="width:100px;height:80px;overflow:auto"><div style="width:400px;height:300px"></div></div>
+      <div id="scrollport" style="width:100px;height:80px;overflow:auto"><div style="width:400px;height:300px"><i id="scroll-target" style="display:block;margin-top:260px;width:20px;height:20px"></i></div></div>
       <div id="clipport" style="width:100px;height:80px;overflow:clip"><div style="width:400px;height:300px"></div></div>
       <section id="offset-host" style="position:relative"><div id="offset-child" style="width:20px;height:20px"></div></section>
       <div id="static-offset-child" style="width:20px;height:20px"></div>
@@ -63,6 +63,10 @@ try {
       window:scrollBy(20, -10)
       assert(window.scrollX == 70 and window.scrollY == 60,
         "Window.scrollBy adds relative root scroll coordinates from Lua")
+      scrollport.scrollTop = 0
+      document:getElementById("scroll-target"):scrollIntoView()
+      assert(scrollport.scrollTop > 0,
+        "Element.scrollIntoView scrolls nested ancestors through the Engine")
       local clipport = document:getElementById("clipport")
       clipport.scrollTop = 40
       clipport.scrollLeft = 60

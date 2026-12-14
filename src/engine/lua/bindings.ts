@@ -531,6 +531,11 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
   'Element.blur': (target, _args, context) => {
     if (context.engine.focusedElement === target) context.engine.requestFocus(null);
   },
+  'Element.scrollIntoView': (target, args, context) => {
+    if (!target._primaryBox) return;
+    const block = args.length && args[0] !== undefined ? (args[0] ? 'start' : 'end') : 'start';
+    context.engine.scrollElementIntoView(target, { block, inline: 'nearest', behavior: 'auto' });
+  },
   'Element.click': (target) => target.click(),
   'Element.checkValidity': (target) => target.checkValidity(),
   'Element.insertAdjacentElement': (target, args) => target.insertAdjacentElement(

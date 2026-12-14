@@ -240,6 +240,10 @@ function Element:focus() end
 ---@return nil
 function Element:blur() end
 
+---@param alignToTop? boolean
+---@return nil
+function Element:scrollIntoView(alignToTop) end
+
 ---@return nil
 function Element:click() end
 

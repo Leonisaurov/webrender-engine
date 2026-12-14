@@ -179,6 +179,7 @@ export const AURORA_WEB_IDL: readonly WebIDLInterface[] = [
       op('remove', 'Element.remove', 'void'),
       op('focus', 'Element.focus', 'void'),
       op('blur', 'Element.blur', 'void'),
+      op('scrollIntoView', 'Element.scrollIntoView', 'void', arg('alignToTop', 'boolean', true)),
       op('click', 'Element.click', 'void'),
       op('checkValidity', 'Element.checkValidity', 'boolean'),
       op('insertAdjacentElement', 'Element.insertAdjacentElement', 'Element?',
