@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { inflateSync } from 'node:zlib';
 import vm from 'node:vm';
 import { build } from 'esbuild';
+import { getQuickJS } from 'quickjs-emscripten';
 
 const bundle = await build({
   stdin: {
@@ -339,9 +340,11 @@ const fontBridge = {
   dispose() { fakeFonts.clear(); },
 };
 context.__auroraGuestRpc = request => runtime.dispatchGuestRpc(request);
+let guestBootstrapSource = null;
 runtime = new AndroidGuestScriptRuntime(
   engine,
   (source, filename, module = false, origin = '') => {
+    if (filename === '<aurora-android-bootstrap>') guestBootstrapSource = source;
     if (module) { nativeModuleEvaluations.push({ source, filename, origin }); return undefined; }
     return vm.runInContext(source, context, { filename, timeout: 5000 });
   },
@@ -367,6 +370,41 @@ runtime = new AndroidGuestScriptRuntime(
 );
 const runtimeErrors = [];
 runtime.onError = (error, source) => runtimeErrors.push({ message: String(error?.message ?? error), source });
+
+assert.equal(typeof guestBootstrapSource, 'string', 'the Android runtime installs its isolated guest bootstrap');
+const quickJsModule = await getQuickJS();
+const quickJsRuntime = quickJsModule.newRuntime();
+quickJsRuntime.setMemoryLimit(16 * 1024 * 1024);
+quickJsRuntime.setMaxStackSize(512 * 1024);
+const quickJsContext = quickJsRuntime.newContext();
+try {
+  const guestRpc = quickJsContext.newFunction('__auroraGuestRpc', () => quickJsContext.newString('null'));
+  quickJsContext.setProp(quickJsContext.global, '__auroraGuestRpc', guestRpc);
+  guestRpc.dispose();
+  const evaluateQuickJs = source => {
+    const outcome = quickJsContext.evalCode(source, '<aurora-android-bootstrap-test>');
+    if (outcome.error) {
+      const detail = quickJsContext.dump(outcome.error);
+      outcome.error.dispose();
+      throw new Error(`QuickJS Android guest bootstrap failed: ${JSON.stringify(detail)}`);
+    }
+    const value = quickJsContext.dump(outcome.value);
+    outcome.value.dispose();
+    return value;
+  };
+  evaluateQuickJs(guestBootstrapSource);
+  const guestGlobals = JSON.parse(evaluateQuickJs(
+    "JSON.stringify(['document','console','fetch','XMLHttpRequest','FormData','location','navigator'].map(key=>[key,typeof globalThis[key]]))",
+  ));
+  assert.deepEqual(guestGlobals, [
+    ['document', 'object'], ['console', 'object'], ['fetch', 'function'],
+    ['XMLHttpRequest', 'function'], ['FormData', 'function'], ['location', 'object'],
+    ['navigator', 'object'],
+  ], 'QuickJS guest bootstrap must install page globals over its built-in read-only navigator');
+} finally {
+  quickJsContext.dispose();
+  quickJsRuntime.dispose();
+}
 
 runtime.evalModule('import { helper } from "./helper.js"; export { helper };', 'https://aurora.test/app.js');
 assert.deepEqual(nativeModuleEvaluations, [{
