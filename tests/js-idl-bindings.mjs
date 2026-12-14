@@ -229,6 +229,7 @@ try {
         CSSStyleDeclaration: [element.style],
         Storage: [localStorage],
         Location: [location],
+        History: [window.history],
         URL: [new URL('https://aurora.test/path?x=1#h')],
         URLSearchParams: [new URLSearchParams('x=1')],
         FormData: [new FormData()],
@@ -247,6 +248,28 @@ try {
       const assertGuest = (condition, message) => { if (!condition) missing.push(message); };
       assertGuest(event.srcElement === null && event.srcElement === event.target,
         'Event.srcElement aliases a null target before dispatch');
+      const history = window.history;
+      const originalHistoryUrl = location.href;
+      const originalHistoryState = history.state;
+      const originalHistoryLength = history.length;
+      history.pushState('first', 'title', '#idl-history-first');
+      const pushesTextState = history.length === originalHistoryLength + 1 &&
+        history.state === 'first' && location.hash === '#idl-history-first';
+      history.replaceState('replacement', 'title', '#idl-history-replaced');
+      const replacesCurrentEntry = history.length === originalHistoryLength + 1 &&
+        history.state === 'replacement' && location.hash === '#idl-history-replaced';
+      let rejectsCrossOriginHistoryUrl = false;
+      try { history.pushState('blocked', 'title', 'https://other.aurora.test/'); }
+      catch { rejectsCrossOriginHistoryUrl = true; }
+      const rejectsNonTextHistoryState = (() => {
+        try { history.pushState({ nested: true }, 'title'); return false; }
+        catch { return true; }
+      })();
+      history.replaceState(originalHistoryState, 'title', originalHistoryUrl);
+      assertGuest(pushesTextState && replacesCurrentEntry && rejectsCrossOriginHistoryUrl &&
+        rejectsNonTextHistoryState && history.length === originalHistoryLength + 1 &&
+        history.state === originalHistoryState && location.href === originalHistoryUrl,
+      'History records bounded same-origin textual state and restores replaced URLs');
       assertGuest(window.devicePixelRatio === ${JSON.stringify(expectedDpr)},
         'Window.devicePixelRatio reflects the Engine DPR');
       const firstPerformanceTime = window.performance.now();

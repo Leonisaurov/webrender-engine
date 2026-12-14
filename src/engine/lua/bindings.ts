@@ -388,6 +388,7 @@ export function interfaceForHost(value: unknown): WebIDLInterface | undefined {
   if (value instanceof LuaMediaQueryListEvent) return findInterface('MediaQueryListEvent');
   if (value instanceof LuaMediaQueryListFacade) return findInterface('MediaQueryList');
   if (value instanceof LuaLocationFacade) return findInterface('Location');
+  if (value && typeof value === 'object' && '__auroraLuaHistory' in value) return findInterface('History');
   if (value instanceof LuaURLSearchParamsFacade) return findInterface('URLSearchParams');
   if (value instanceof LuaFormDataFacade) return findInterface('FormData');
   if (value instanceof LuaURLFacade) return findInterface('URL');
@@ -921,9 +922,21 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
     (target as LuaLocationFacade).engine.navigate(String(args[0] ?? ''));
   },
   'Location.replace': (target, args) => {
-    (target as LuaLocationFacade).engine.navigate(String(args[0] ?? ''));
+    (target as LuaLocationFacade).engine.navigate(String(args[0] ?? ''), { kind: 'replace' });
   },
   'Location.reload': (target) => (target as LuaLocationFacade).engine.reloadDocument(),
+
+  'History.length': (target) => (target as any).length,
+  'History.state': (target) => (target as any).state,
+  'History.back': (target) => (target as any).back(),
+  'History.forward': (target) => (target as any).forward(),
+  'History.go': (target, args) => (target as any).go(Number(args[0] ?? 0)),
+  'History.pushState': (target, args) => (target as any).pushState(
+    args[0] as string | null, String(args[1] ?? ''), args[2] as string | undefined,
+  ),
+  'History.replaceState': (target, args) => (target as any).replaceState(
+    args[0] as string | null, String(args[1] ?? ''), args[2] as string | undefined,
+  ),
 
   'URL.href': (target, args) => setOrReadUrlValue(target, args, 'href'),
   'URL.origin': (target) => (target as LuaURLFacade).url.origin,
@@ -1045,6 +1058,7 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
   'Window.localStorage': (_target, _args, context) => context.engine.localStorageArea,
   'Window.sessionStorage': (_target, _args, context) => context.engine.sessionStorageArea,
   'Window.location': (_target, _args, context) => context.locationFacade,
+  'Window.history': (_target, _args, context) => context.engine.sessionHistory,
   'Window.performance': (_target, _args, context) => context.performanceFacade,
   'Window.setTimeout': (_target, args, context) => context.scheduleTimeout(args[0] as LuaValue, Number(args[1] ?? 0)),
   'Window.setInterval': (_target, args, context) => context.scheduleInterval(args[0] as LuaValue, Number(args[1] ?? 0)),

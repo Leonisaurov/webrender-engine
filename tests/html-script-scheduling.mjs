@@ -711,14 +711,35 @@ try {
         && engine.luaRuntime === null;
 
       const relativeNavigationUrl = new URL('/relative-navigation.html', location.href).href;
-      window.fetch = async input => ({
-        ok: true,
-        url: new URL(String(input), location.href).href,
-        text: async () => '<!doctype html><p id="relative-navigation">loaded</p>',
-      });
+      window.fetch = async input => {
+        const requestUrl = new URL(String(input), location.href);
+        if (requestUrl.pathname.startsWith('/lua-wasm/')) return nativeFetch(input);
+        return {
+          ok: true,
+          url: requestUrl.href,
+          text: async () => '<!doctype html><p id="relative-navigation">loaded</p>',
+        };
+      };
       await engine.loadUrl('/relative-navigation.html');
       const relativeNavigationHasVirtualOrigin = engine.currentUrl === relativeNavigationUrl
         && engine.document.getElementById('relative-navigation')?.textContent === 'loaded';
+      const historyLengthBeforeTraversal = engine.sessionHistory.length;
+      await engine.loadUrl('/history-navigation-next.html');
+      const historyForwardUrl = engine.currentUrl;
+      const historyStackGrew = engine.sessionHistory.length === historyLengthBeforeTraversal + 1;
+      const historyBackStarted = await engine.runLuaScript('window.history:back()', 'history-back.lua');
+      for (let attempt = 0; attempt < 40 && (engine.currentUrl !== relativeNavigationUrl || !engine.ready); attempt++) {
+        await new Promise(resolve => setTimeout(resolve, 5));
+      }
+      const historyBackLoadedPreviousDocument = engine.currentUrl === relativeNavigationUrl
+        && engine.document.getElementById('relative-navigation')?.textContent === 'loaded';
+      engine.scriptRuntime?.evalScript('history.forward()');
+      for (let attempt = 0; attempt < 40 && (engine.currentUrl !== historyForwardUrl || !engine.ready); attempt++) {
+        await new Promise(resolve => setTimeout(resolve, 5));
+      }
+      const historyForwardLoadedNextDocument = engine.currentUrl === historyForwardUrl
+        && engine.document.getElementById('relative-navigation')?.textContent === 'loaded';
+      const historyTraversalPreservedLength = engine.sessionHistory.length === historyLengthBeforeTraversal + 1;
       const cspSources = new Map([
         ['/csp-self.js', `document.getElementById('csp-marker').setAttribute('data-self-js', 'ran')`],
         ['/csp-self.lua', `document:getElementById("csp-marker"):setAttribute("data-self-lua", "ran")`],
@@ -1255,6 +1276,11 @@ try {
         redirectedHostScriptBlocked,
         dynamicHostScriptBlocked,
         relativeNavigationHasVirtualOrigin,
+        historyBackStarted,
+        historyStackGrew,
+        historyBackLoadedPreviousDocument,
+        historyForwardLoadedNextDocument,
+        historyTraversalPreservedLength,
         cspInlineBlocked,
         cspSelfExternalAllowed,
         cspDynamicInlineBlocked,
@@ -1431,6 +1457,9 @@ try {
   assert.equal(report.redirectedHostScriptBlocked, true, 'script redirects to the embedding host are rejected before reading the body');
   assert.equal(report.dynamicHostScriptBlocked, true, 'a dynamically inserted Lua script cannot bypass virtual-origin checks');
   assert.equal(report.relativeNavigationHasVirtualOrigin, true, 'relative document URLs resolve against the embedding page before loading');
+  assert.equal(report.historyBackStarted && report.historyStackGrew && report.historyBackLoadedPreviousDocument
+    && report.historyForwardLoadedNextDocument && report.historyTraversalPreservedLength,
+  true, 'Lua and QuickJS traverse the shared bounded session history');
   assert.equal(report.cspInlineBlocked, true, 'script-src self blocks inline JavaScript and Lua');
   assert.equal(report.cspSelfExternalAllowed, true, 'script-src self permits same-origin external JavaScript and Lua');
   assert.equal(report.cspDynamicInlineBlocked, true, 'document script policy also blocks later dynamic inline scripts');

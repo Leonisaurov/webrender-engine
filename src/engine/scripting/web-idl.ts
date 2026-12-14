@@ -8,7 +8,7 @@ export type WebIDLTypeName =
   | 'void' | 'any' | 'boolean' | 'byte' | 'unsigned short' | 'unsigned long' | 'long' | 'double' | 'Function'
   | 'DOMString' | 'DOMString?' | 'Node' | 'Node?' | 'NodeOrDOMString' | 'Element' | 'Element?' | 'DocumentFragment'
   | 'Document' | 'Document?' | 'DOMRectReadOnly' | 'DOMTokenList' | 'DOMStringMap' | 'CSSStyleDeclaration' | 'Storage' | 'Location' | 'URL' | 'URLSearchParams' | 'FormData' | 'ValidityState' | 'Performance' | 'MediaQueryList'
-  | 'MediaQueryListEvent'
+  | 'MediaQueryListEvent' | 'History'
   | 'EventTarget' | 'EventTarget?' | 'Event' | 'Event?' | 'EventListener?' | 'EventListenerOptions?'
   | 'MutationObserverOptions?' | 'MutationRecord' | 'sequence<Node>' | 'sequence<Element>' | 'sequence<MutationRecord>'
   | 'sequence<EventTarget>' | 'sequence<DOMRectReadOnly>' | 'sequence<DOMString>' | 'sequence<sequence<DOMString>>';
@@ -316,6 +316,20 @@ export const AURORA_WEB_IDL: readonly WebIDLInterface[] = [
     ],
   },
   {
+    name: 'History', attributes: [
+      attr('length', 'unsigned long', 'History.length'),
+      attr('state', 'DOMString?', 'History.state'),
+    ], operations: [
+      op('back', 'History.back', 'void'),
+      op('forward', 'History.forward', 'void'),
+      op('go', 'History.go', 'void', arg('delta', 'long', true)),
+      op('pushState', 'History.pushState', 'void', arg('state', 'DOMString?', false),
+        arg('title', 'DOMString'), arg('url', 'DOMString', true)),
+      op('replaceState', 'History.replaceState', 'void', arg('state', 'DOMString?', false),
+        arg('title', 'DOMString'), arg('url', 'DOMString', true)),
+    ],
+  },
+  {
     name: 'URL', attributes: [
       attr('href', 'DOMString', 'URL.href', 'URL.href'),
       attr('origin', 'DOMString', 'URL.origin'),
@@ -445,6 +459,7 @@ export const AURORA_WEB_IDL: readonly WebIDLInterface[] = [
       attr('localStorage', 'Storage', 'Window.localStorage'),
       attr('sessionStorage', 'Storage', 'Window.sessionStorage'),
       attr('location', 'Location', 'Window.location'),
+      attr('history', 'History', 'Window.history'),
       attr('performance', 'Performance', 'Window.performance'),
     ],
     operations: [

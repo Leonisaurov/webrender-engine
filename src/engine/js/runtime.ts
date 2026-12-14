@@ -2721,21 +2721,23 @@ export class ScriptRuntime {
         set: undefined, enumerable: true, configurable: true,
       });
     };
-    const currentHref = this.engine.currentUrl && this.engine.currentUrl !== 'about:blank'
-      ? this.engine.currentUrl : window.location.href;
-    let href = currentHref;
-    try { href = new URL(currentHref, window.location.href).href; } catch { /* conserva el valor virtual */ }
-    let urlObj: URL | null = null;
-    try { urlObj = new URL(href, 'http://localhost/'); } catch { urlObj = null; }
-    locGet('href', href);
-    locGet('protocol', urlObj?.protocol ?? 'http:');
-    locGet('host', urlObj?.host ?? 'localhost');
-    locGet('hostname', urlObj?.hostname ?? 'localhost');
-    locGet('port', urlObj?.port ?? '');
-    locGet('pathname', urlObj?.pathname ?? '/');
-    locGet('search', urlObj?.search ?? '');
-    locGet('hash', urlObj?.hash ?? '');
-    locGet('origin', urlObj?.origin ?? 'http://localhost');
+    const currentLocationUrl = () => {
+      const currentHref = this.engine.currentUrl && this.engine.currentUrl !== 'about:blank'
+        ? this.engine.currentUrl : window.location.href;
+      let href = currentHref;
+      try { href = new URL(currentHref, window.location.href).href; } catch { /* conserva el valor virtual */ }
+      try { return new URL(href, 'http://localhost/'); } catch { return null; }
+    };
+    locGet('href', () => this.engine.currentUrl && this.engine.currentUrl !== 'about:blank'
+      ? String(this.engine.currentUrl) : window.location.href);
+    locGet('protocol', () => currentLocationUrl()?.protocol ?? 'http:');
+    locGet('host', () => currentLocationUrl()?.host ?? 'localhost');
+    locGet('hostname', () => currentLocationUrl()?.hostname ?? 'localhost');
+    locGet('port', () => currentLocationUrl()?.port ?? '');
+    locGet('pathname', () => currentLocationUrl()?.pathname ?? '/');
+    locGet('search', () => currentLocationUrl()?.search ?? '');
+    locGet('hash', () => currentLocationUrl()?.hash ?? '');
+    locGet('origin', () => currentLocationUrl()?.origin ?? 'http://localhost');
     setProp(loc, 'reload', ctx.newFunction('reload', () => {
       this.engine.reloadDocument();
       return ctx.undefined;
@@ -2745,7 +2747,7 @@ export class ScriptRuntime {
       return ctx.undefined;
     }));
     setProp(loc, 'replace', ctx.newFunction('replace', (...args) => {
-      this.engine.navigate(ctx.getString(args[0]));
+      this.engine.navigate(ctx.getString(args[0]), { kind: 'replace' });
       return ctx.undefined;
     }));
     });
@@ -3696,10 +3698,52 @@ export class ScriptRuntime {
     setProp(global, 'prompt', ctx.newFunction('prompt', () => ctx.null));
     setProp(global, 'history', (() => {
       const h = ctx.newObject();
-      setProp(h, 'pushState', ctx.newFunction('pushState', () => ctx.undefined));
-      setProp(h, 'replaceState', ctx.newFunction('replaceState', () => ctx.undefined));
-      setProp(h, 'back', ctx.newFunction('back', () => ctx.undefined));
-      setProp(h, 'forward', ctx.newFunction('forward', () => ctx.undefined));
+      const readHistoryState = (handle?: QuickJSHandle): string | null => {
+        if (!handle) return null;
+        const type = ctx.typeof(handle);
+        if (type === 'string') return ctx.getString(handle);
+        if (type === 'undefined') return null;
+        try { if (ctx.dump(handle) === null) return null; } catch { /* Reject values that cannot be inspected. */ }
+        throw new TypeError('Aurora History state currently supports only strings and null');
+      };
+      ctx.defineProp(h, 'length', {
+        get: () => ctx.newNumber(this.engine.sessionHistory.length),
+        set: undefined, enumerable: true, configurable: true,
+      });
+      ctx.defineProp(h, 'state', {
+        get: () => {
+          const state = this.engine.sessionHistory.state;
+          return state === null ? ctx.null : ctx.newString(state);
+        },
+        set: undefined, enumerable: true, configurable: true,
+      });
+      setProp(h, 'pushState', ctx.newFunction('pushState', (...args) => {
+        const state = readHistoryState(args[0]);
+        const title = args[1] ? this.formatValue(args[1]) : '';
+        const url = args[2] ? ctx.getString(args[2]) : undefined;
+        this.engine.sessionHistory.pushState(state, title, url);
+        return ctx.undefined;
+      }));
+      setProp(h, 'replaceState', ctx.newFunction('replaceState', (...args) => {
+        const state = readHistoryState(args[0]);
+        const title = args[1] ? this.formatValue(args[1]) : '';
+        const url = args[2] ? ctx.getString(args[2]) : undefined;
+        this.engine.sessionHistory.replaceState(state, title, url);
+        return ctx.undefined;
+      }));
+      setProp(h, 'go', ctx.newFunction('go', (...args) => {
+        const delta = args[0] ? Number(this.formatValue(args[0])) : 0;
+        this.engine.sessionHistory.go(delta);
+        return ctx.undefined;
+      }));
+      setProp(h, 'back', ctx.newFunction('back', () => {
+        this.engine.sessionHistory.back();
+        return ctx.undefined;
+      }));
+      setProp(h, 'forward', ctx.newFunction('forward', () => {
+        this.engine.sessionHistory.forward();
+        return ctx.undefined;
+      }));
       return h;
     })());
 

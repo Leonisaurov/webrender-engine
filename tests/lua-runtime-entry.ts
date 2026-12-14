@@ -11,6 +11,7 @@ import { EngineEvent, dispatchEvent } from '../src/engine/events/events';
 import '../src/engine/html/parser';
 import { MAX_LUA_HOST_SEQUENCE_LENGTH } from '../src/engine/lua/bindings';
 import { LuaScriptRuntime } from '../src/engine/lua/runtime';
+import { EngineSessionHistory } from '../src/engine/scripting/history';
 
 const timers = new Map<number, { kind: string; callback: () => void; delay: number }>();
 const errors: Array<{ error: unknown; source: string }> = [];
@@ -18,6 +19,7 @@ const logs: Array<{ parts: unknown[]; level: string }> = [];
 let activeRuntime: LuaScriptRuntime | null = null;
 let recursiveDispatch = false;
 let nextTimer = 1;
+let reloadCount = 0;
 
 const wideFormTree = elementWithStyle('form');
 let wideTreeChildReads = 0;
@@ -35,6 +37,12 @@ assert.equal(wideTreeChildReads, 1, 'form traversal checks its node budget befor
 
 const engine: any = {
   currentUrl: 'https://aurora.test/app/index.html',
+  setHistoryUrl(url: string) { this.currentUrl = url; },
+  loadUrl(url: string, navigation: any) {
+    this.currentUrl = url;
+    this.sessionHistory.commitNavigation(url, navigation);
+  },
+  reloadDocument() { reloadCount++; },
   windowEventTarget: Object.freeze({ __auroraLuaWindow: true, __auroraWindowTarget: true }),
   viewport: { width: 800, height: 600 },
   evaluateMediaQuery(query: string) {
@@ -71,6 +79,8 @@ const engine: any = {
   clearTimer(id: number) { timers.delete(id); },
   cancelRaf(id: number) { timers.delete(id); },
 };
+engine.sessionHistory = new EngineSessionHistory(engine);
+engine.sessionHistory.commitNavigation(engine.currentUrl, { kind: 'replace' });
 
 const document = new Document();
 const html = elementWithStyle('html');
@@ -817,6 +827,48 @@ assert.equal(await runtime.execute(`
       and event.target == inputTarget and event.currentTarget == inputTarget
   end, { once = true })
   assert(inputTarget:dispatchEvent(inputEvent) and inputSeen)
+  historyState = { url = window.location.href, length = window.history.length }
+  local history = window.history
+  local initialHistoryLength = history.length
+  history:pushState("first", "title", "/app/history-first")
+  assert(history.length == initialHistoryLength + 1 and history.state == "first"
+    and window.location.pathname == "/app/history-first",
+    "History.pushState records same-origin URL and textual state")
+  history:replaceState("replacement", "title", "?mode=updated")
+  assert(history.length == initialHistoryLength + 1 and history.state == "replacement"
+    and window.location.search == "?mode=updated",
+    "History.replaceState updates the active entry without growing the stack")
+  history:pushState("second", "title", "#entry-two")
+  assert(history.length == initialHistoryLength + 2 and history.state == "second"
+    and window.location.hash == "#entry-two",
+    "History.pushState resolves relative fragments")
+  history:back()
+  assert(history.state == "replacement" and window.location.search == "?mode=updated",
+    "History.back traverses to the previous entry")
+  history:forward()
+  assert(history.state == "second" and window.location.hash == "#entry-two",
+    "History.forward restores the next entry")
+  history:go(-2)
+  assert(history.state == nil and window.location.href == historyState.url,
+    "History.go changes the current entry and restores its state")
+  local beforeRejectedHistoryCall = history.length
+  local crossOriginHistoryOK = pcall(function()
+    history:pushState("blocked", "title", "https://other.aurora.test/blocked")
+  end)
+  local oversizedHistoryStateOK = pcall(function()
+    history:pushState(string.rep("x", 65537), "title")
+  end)
+  assert(not crossOriginHistoryOK and not oversizedHistoryStateOK and history.length == beforeRejectedHistoryCall,
+    "History rejects cross-origin URLs and over-quota state without mutation")
+  for index = 1, 63 do history:pushState(tostring(index), "title", "#entry-" .. index) end
+  local historyOverflowOK = pcall(function() history:pushState("overflow", "title") end)
+  assert(history.length == 64 and historyOverflowOK and history.state == "overflow",
+    "History bounds session entries by dropping the oldest entry")
+  history:go(-63)
+  history:replaceState(nil, "title", historyState.url)
+  history:go(0)
+  assert(history.length == 64 and history.state == nil,
+    "History.go(0) preserves the current entry and session stack")
   mediaQueryState = {
     list = window:matchMedia("(min-width: 700px)"),
     changes = 0,
@@ -886,6 +938,7 @@ assert.equal(await runtime.execute(`
   assert(depthLimitObserved, "the 32-level synchronous dispatch cap rejects deeper reentry")
 
 `, 'lua-event-constructor-dispatch.lua'), true, errors.map((e) => JSON.stringify({ source: (e as any).source, message: (e as any).error?.message, stack: (e as any).error?.stack })).join('\n'));
+assert.equal(reloadCount, 1, 'History.go(0) reloads without changing the session stack');
 assert.equal(errors.length, 1, 'synchronous dispatch overflow reports once and cancels the nested event');
 assert.match(String((errors[0] as any).error?.message), /depth exceeded \(32\)/);
 errors.length = 0;

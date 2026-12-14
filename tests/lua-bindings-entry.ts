@@ -6,6 +6,7 @@ import {
 import '../src/engine/html/parser';
 import { LuaScriptRuntime } from '../src/engine/lua/runtime';
 import { EngineStorage } from '../src/engine/scripting/storage';
+import { EngineSessionHistory } from '../src/engine/scripting/history';
 import { innerTextFor } from '../src/engine/layout/inner-text';
 import { createMutationObserver, destroyMutationObserver, observeMutations, queueMutationRecord, takeMutationRecords } from '../src/engine/dom/mutation';
 import { AURORA_WEB_IDL, type WebIDLTypeName } from '../src/engine/scripting/web-idl';
@@ -20,6 +21,7 @@ const knownTypes = new Set<WebIDLTypeName>([
   'DOMString', 'DOMString?', 'Node', 'Node?', 'NodeOrDOMString', 'Element', 'Element?', 'Document', 'Document?', 'DocumentFragment', 'DOMTokenList',
   'DOMRectReadOnly', 'DOMStringMap',
   'CSSStyleDeclaration', 'Storage', 'Location', 'URL', 'URLSearchParams', 'FormData', 'ValidityState', 'Performance', 'MediaQueryList', 'MediaQueryListEvent', 'EventTarget', 'EventTarget?', 'Event', 'Event?', 'EventListener?', 'EventListenerOptions?',
+  'History',
   'MutationObserverOptions?', 'MutationRecord', 'sequence<EventTarget>', 'sequence<Node>', 'sequence<Element>', 'sequence<MutationRecord>',
   'sequence<DOMRectReadOnly>', 'sequence<DOMString>', 'sequence<sequence<DOMString>>',
 ]);
@@ -43,6 +45,7 @@ const expectedParents: Record<string, string | undefined> = {
   MutationObserver: undefined,
   MutationRecord: undefined,
   Location: undefined,
+  History: undefined,
   URL: undefined,
   URLSearchParams: undefined,
   FormData: undefined,
@@ -221,10 +224,16 @@ const engine: any = {
   requestPaint() {},
   reportError(error: unknown) { errors.push(error); },
   log() {},
-  navigate(url: string) {
+  navigate(url: string, navigation: any = { kind: 'push' }) {
     const resolved = new URL(url, this.currentUrl).href;
     this.navigations.push(resolved);
     this.currentUrl = resolved;
+    this.sessionHistory.commitNavigation(resolved, navigation);
+  },
+  setHistoryUrl(url: string) { this.currentUrl = url; },
+  loadUrl(url: string, navigation: any) {
+    this.currentUrl = url;
+    this.sessionHistory.commitNavigation(url, navigation);
   },
   reloadDocument() { this.reloads++; },
   scheduleTimeout(callback: () => void) {
@@ -247,6 +256,8 @@ const engine: any = {
   clearTimer(id: number) { timers.delete(id); },
   cancelRaf(id: number) { timers.delete(id); },
 };
+engine.sessionHistory = new EngineSessionHistory(engine);
+engine.sessionHistory.commitNavigation(engine.currentUrl, { kind: 'replace' });
 
 const document = new Document();
 const html = elementWithStyle('html');
@@ -912,6 +923,20 @@ const source = `
   location:replace("./replaced.html?from=lua#replace")
   assert(location.href == "https://aurora.test/replaced.html?from=lua#replace")
   location:reload()
+
+  local history = window.history
+  local historyLength = history.length
+  history:pushState("lua-state", "title", "#lua-state")
+  assert(history.length == historyLength + 1 and history.state == "lua-state"
+    and location.hash == "#lua-state", "Window.history exposes a shared History facade")
+  history:replaceState("replaced-state", "title", "?history=updated")
+  assert(history.length == historyLength + 1 and history.state == "replaced-state"
+    and location.search == "?history=updated", "History replaces state and URL in place")
+  history:back()
+  assert(history.state == nil, "History traversal restores the previous entry state")
+  history:forward()
+  assert(history.state == "replaced-state" and location.search == "?history=updated",
+    "History.forward restores the replaced entry")
 
   local parsed = URL("../next?q=two#anchor", "https://aurora.test/dir/current.html")
   assert(parsed.href == "https://aurora.test/next?q=two#anchor")

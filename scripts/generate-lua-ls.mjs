@@ -51,6 +51,7 @@ const baseTypes = {
   CSSStyleDeclaration: 'CSSStyleDeclaration',
   Storage: 'Storage',
   Location: 'Location',
+  History: 'History',
   URL: 'URL',
   URLSearchParams: 'URLSearchParams',
   FormData: 'FormData',

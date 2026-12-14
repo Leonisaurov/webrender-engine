@@ -27,6 +27,7 @@ import { classifyScriptType } from './scripting/web-idl';
 import { isFocusable } from './events/events';
 import { measureText } from './text/metrics';
 import { EngineStorage, StorageArea, getBrowserStorageBackends } from './scripting/storage';
+import { EngineSessionHistory, type HistoryNavigation } from './scripting/history';
 import { resolveVirtualFetchResponseUrl, resolveVirtualFetchUrl } from './scripting/virtual-fetch-origin';
 import { PlatformMicrotaskQueue } from './scheduler';
 import {
@@ -659,6 +660,7 @@ export class RenderEngine {
   get storageArea(): StorageArea { return this.localStorageArea; }
   scriptRuntime: ScriptRuntime | null = null;
   luaRuntime: LuaScriptRuntime | null = null;
+  readonly sessionHistory: EngineSessionHistory;
   private documentLoadGeneration = 0;
   private readonly platformMicrotaskQueue = new PlatformMicrotaskQueue();
   private dynamicScriptObserverId: number | null = null;
@@ -723,6 +725,7 @@ export class RenderEngine {
   ]);
 
   constructor(opts: EngineOptions) {
+    this.sessionHistory = new EngineSessionHistory(this);
     this.canvas = opts.canvas;
     this.viewport = { ...opts.viewport };
     for (const [name, value] of Object.entries(opts.environmentVariables ?? {})) {
@@ -841,7 +844,7 @@ export class RenderEngine {
   // -----------------------------------------------------------------------
   // Carga de documentos
   // -----------------------------------------------------------------------
-  async loadUrl(url: string): Promise<void> {
+  async loadUrl(url: string, historyNavigation: HistoryNavigation = { kind: 'push' }): Promise<void> {
     this.cancelPageScriptLoads();
     this.resources.cancelFontLoads();
     const loadGeneration = ++this.documentLoadGeneration;
@@ -855,7 +858,8 @@ export class RenderEngine {
       const text = await res.text();
       if (this.documentLoadGeneration !== loadGeneration) return;
       const responseUrl = res.url ? new URL(res.url, documentUrl).href : documentUrl;
-      await this.loadDocumentForGeneration(text, responseUrl, loadGeneration, cspHeader);
+      this.sessionHistory.validateNavigationUrl(responseUrl);
+      await this.loadDocumentForGeneration(text, responseUrl, loadGeneration, cspHeader, historyNavigation);
     } catch (err: any) {
       if (this.documentLoadGeneration !== loadGeneration) return;
       this.loadError = `No se pudo cargar el documento: ${err.message}`;
@@ -962,7 +966,8 @@ export class RenderEngine {
     let documentUrl = url;
     try { documentUrl = new URL(url, baseUrl).href; }
     catch { /* Preserve an invalid/opaque URL so network resource checks reject it. */ }
-    return this.loadDocumentForGeneration(html, documentUrl, ++this.documentLoadGeneration);
+    this.sessionHistory.validateNavigationUrl(documentUrl);
+    return this.loadDocumentForGeneration(html, documentUrl, ++this.documentLoadGeneration, null, { kind: 'replace' });
   }
 
   private async loadDocumentForGeneration(
@@ -970,6 +975,7 @@ export class RenderEngine {
     url: string,
     loadGeneration: number,
     cspHeader: string | null = null,
+    historyNavigation: HistoryNavigation = { kind: 'none' },
   ): Promise<void> {
     if (this.documentLoadGeneration !== loadGeneration) return;
     // A navigation request is not a new document until its response is
@@ -992,6 +998,7 @@ export class RenderEngine {
     this.ready = false;
     this.currentUrl = url;
     this.baseUrl = url;
+    this.sessionHistory.commitNavigation(url, historyNavigation);
     this.rootScroll = { x: 0, y: 0 };
     this.rootLastScrollDirection = 'none';
     this.lastScrollStateQuerySignature = null;
@@ -1009,6 +1016,8 @@ export class RenderEngine {
     const parser = HTMLParser.parseDocument(html);
     this.document = parser.getDocument();
     const loadedDocument = this.document;
+    try { loadedDocument._location = new URL(url); }
+    catch { loadedDocument._location = null; }
     this.cspPolicyChecker = createCspPolicyChecker(loadedDocument, url, cspHeader);
     this.resources.cspPolicyChecker = this.cspPolicyChecker;
     const isCurrentDocument = () => this.documentLoadGeneration === loadGeneration && this.document === loadedDocument;
@@ -1661,9 +1670,18 @@ export class RenderEngine {
     return runtime.execute(code, filename);
   }
 
-  navigate(url: string) {
+  navigate(url: string, historyNavigation: HistoryNavigation = { kind: 'push' }) {
     const resolved = this.resources.resolveUrl(url, this.currentUrl);
-    this.loadUrl(resolved);
+    void this.loadUrl(resolved, historyNavigation);
+  }
+
+  setHistoryUrl(url: string): void {
+    this.currentUrl = url;
+    this.baseUrl = url;
+    if (this.document) {
+      try { this.document._location = new URL(url); }
+      catch { this.document._location = null; }
+    }
   }
 
   private scrollToInitialFragment(): void {
@@ -1684,7 +1702,7 @@ export class RenderEngine {
 
   reloadDocument() {
     if (this.currentUrl && this.currentUrl !== 'about:blank') {
-      this.loadUrl(this.currentUrl);
+      void this.loadUrl(this.currentUrl, { kind: 'none' });
     }
   }
 

@@ -536,6 +536,33 @@ function Location:replace(url) end
 ---@return nil
 function Location:reload() end
 
+---@class History
+---@field length integer (read-only)
+---@field state string|nil (read-only)
+local History = {}
+
+---@return nil
+function History:back() end
+
+---@return nil
+function History:forward() end
+
+---@param delta? integer
+---@return nil
+function History:go(delta) end
+
+---@param state string|nil
+---@param title string
+---@param url? string
+---@return nil
+function History:pushState(state, title, url) end
+
+---@param state string|nil
+---@param title string
+---@param url? string
+---@return nil
+function History:replaceState(state, title, url) end
+
 ---@class URL
 ---@field href string
 ---@field origin string (read-only)
@@ -742,6 +769,7 @@ local MutationRecord = {}
 ---@field localStorage Storage (read-only)
 ---@field sessionStorage Storage (read-only)
 ---@field location Location (read-only)
+---@field history History (read-only)
 ---@field performance Performance (read-only)
 local Window = {}
 
