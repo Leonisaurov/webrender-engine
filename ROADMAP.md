@@ -6,15 +6,21 @@ Grid ahora coloca las pistas en los ejes lógicos para `writing-mode:vertical-rl
 y `vertical-lr`: columnas avanzan por el eje inline y filas por el de bloque.
 La comparación focalizada cubre pistas explícitas, spans, auto-placement, gaps,
 `direction:rtl`, distribución de pistas y alineación de items con overflow
-`safe`/`unsafe` contra Chromium. `test:css-grid-vertical-writing` compara ocho
-layouts, incluidos `self-start`/`self-end` según la escritura del item y la regla
-de fallback seguro ante overflow. También pasan las regresiones de Grid RTL,
-complejo, aportes intrínsecos de columnas y filas, y subgrid anidado.
+`safe`/`unsafe` contra Chromium. Las pistas `fr`, los porcentajes y los gaps
+porcentuales usan la dimensión correcta cuando el eje tiene un tamaño definido.
+El stretch por defecto llena ambos ejes, y los valores de stretch explícitos
+actúan sobre el eje correcto para items de escritura horizontal. `height:auto`
+crece según las pistas de columna en la combinación verificada.
+`test:css-grid-vertical-writing` compara trece layouts y también las cajas de los
+contenedores, incluidos
+`self-start`/`self-end` según la escritura del item y el fallback seguro ante
+overflow. También pasan las regresiones de Grid RTL, complejo, aportes
+intrínsecos de columnas y filas, y subgrid anidado.
 
-Esta cobertura vertical sigue parcial: el dimensionado intrínseco y porcentual,
-stretch, baseline y propagación de contribuciones por subgrid aún usan rutas que
-asumen ejes físicos horizontales. `typecheck` y build pasan. No se ejecutó la
-suite completa.
+Esta cobertura vertical sigue parcial: el dimensionado intrínseco, los
+porcentajes con eje indefinido, stretch de items de escritura vertical, baseline
+y propagación de contribuciones por subgrid aún usan rutas que asumen ejes
+físicos horizontales. `typecheck` y build pasan. No se ejecutó la suite completa.
 
 ## Actualización de cobertura CSS (2026-12-07)
 

@@ -72,6 +72,46 @@ const cases = [
       'grid-column:2;grid-row:1;width:10px;height:10px;writing-mode:horizontal-tb;direction:rtl;justify-self:self-end;align-self:self-end',
     ],
   },
+  {
+    id: 'vertical-percentage-track-and-gap-bases',
+    parent: 'writing-mode:vertical-rl;direction:ltr;grid-template-columns:25% 25%;grid-template-rows:25% 25%;column-gap:5%;row-gap:5%',
+    children: [
+      'grid-column:1;grid-row:1;width:10px;height:10px;justify-self:start;align-self:start',
+      'grid-column:2;grid-row:2;width:10px;height:10px;justify-self:start;align-self:start',
+    ],
+  },
+  {
+    id: 'vertical-fractional-track-bases',
+    parent: 'writing-mode:vertical-rl;direction:ltr;grid-template-columns:1fr 2fr;grid-template-rows:1fr 2fr;column-gap:0;row-gap:0',
+    children: [
+      'grid-column:1;grid-row:1;width:10px;height:10px;justify-self:start;align-self:start',
+      'grid-column:2;grid-row:2;width:10px;height:10px;justify-self:start;align-self:start',
+    ],
+  },
+  {
+    id: 'vertical-default-stretch-in-both-axes',
+    parent: 'writing-mode:vertical-rl;direction:ltr;grid-template-columns:20px 30px;grid-template-rows:40px 50px;column-gap:0;row-gap:0',
+    children: [
+      'grid-column:1;grid-row:1;box-sizing:border-box;padding:2px;border:1px solid black',
+      'grid-column:2;grid-row:2;box-sizing:border-box;padding:2px;border:1px solid black',
+    ],
+  },
+  {
+    id: 'vertical-independent-axis-stretch',
+    parent: 'writing-mode:vertical-lr;direction:ltr;grid-template-columns:20px 30px;grid-template-rows:40px 50px;column-gap:0;row-gap:0',
+    children: [
+      'grid-column:1;grid-row:1;writing-mode:horizontal-tb;justify-self:stretch;align-self:start',
+      'grid-column:2;grid-row:2;writing-mode:horizontal-tb;justify-self:start;align-self:stretch',
+    ],
+  },
+  {
+    id: 'vertical-auto-inline-size-from-column-tracks',
+    parent: 'writing-mode:vertical-rl;direction:rtl;height:auto;grid-template-columns:20px 30px;grid-template-rows:40px 50px;column-gap:5px;row-gap:7px',
+    children: [
+      'grid-column:1;grid-row:1;width:10px;height:10px;justify-self:start;align-self:start',
+      'grid-column:2;grid-row:2;width:10px;height:10px;justify-self:start;align-self:start',
+    ],
+  },
 ];
 
 const browser = await pw.chromium.launch({ args: ['--no-sandbox'] });
@@ -95,7 +135,8 @@ try {
     engine.flushLayout(); engine.paint();
     return cases.map(test => {
       const parent = [...d.body.children].find(node => node.getAttribute('data-grid-vertical') === test.id);
-      return { id: test.id, children: [...parent.children].map(child => {
+      const grid = parent._primaryBox;
+      return { id: test.id, grid: [grid.x, grid.y, grid.width, grid.height], children: [...parent.children].map(child => {
         const box = child._primaryBox;
         return [box.x, box.y, box.width, box.height];
       }) };
@@ -112,6 +153,10 @@ try {
     document.close();
     return [...document.querySelectorAll('[data-grid-vertical]')].map(parent => ({
       id: parent.getAttribute('data-grid-vertical'),
+      grid: (() => {
+        const { x, y, width, height } = parent.getBoundingClientRect();
+        return [x, y, width, height];
+      })(),
       children: [...parent.children].map(child => {
         const { x, y, width, height } = child.getBoundingClientRect();
         return [x, y, width, height];
@@ -119,14 +164,23 @@ try {
     }));
   }, cases);
   const byId = new Map(expected.map(test => [test.id, test]));
-  const mismatches = actual.flatMap(test => test.children.flatMap((box, index) => {
-    const target = byId.get(test.id)?.children[index] ?? [];
-    return box.some((value, axis) => Math.abs(value - target[axis]) > 1)
-      ? [{ id: test.id, child: index, engine: box, chromium: target }]
+  const mismatches = actual.flatMap(test => {
+    const reference = byId.get(test.id);
+    const parentMismatch = test.grid.some((value, axis) => Math.abs(value - reference.grid[axis]) > 1)
+      ? [{ id: test.id, parentEngine: test.grid, parentChromium: reference.grid }]
       : [];
-  }));
+    return [...parentMismatch, ...test.children.flatMap((box, index) => {
+      const target = reference?.children[index] ?? [];
+      return box.some((value, axis) => Math.abs(value - target[axis]) > 1)
+        ? [{ id: test.id, child: index, engine: box, chromium: target }]
+        : [];
+    })];
+  });
   console.log(`${mismatches.length ? 'FAIL' : 'PASS'} vertical Grid track axes and alignment match Chromium`);
-  if (mismatches.length) { console.error(JSON.stringify({ mismatches, actual, expected }, null, 2)); process.exitCode = 1; }
+  if (mismatches.length) {
+    console.error(JSON.stringify({ mismatches, actual: actual.filter(test => mismatches.some(mismatch => mismatch.id === test.id)), expected: expected.filter(test => mismatches.some(mismatch => mismatch.id === test.id)) }, null, 2));
+    process.exitCode = 1;
+  }
 } finally {
   await browser.close();
 }

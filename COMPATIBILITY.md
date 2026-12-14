@@ -196,9 +196,14 @@ y `vertical-lr`, las posiciones de pistas asignadas explícitamente y por
 auto-placement mapean columnas al eje inline y filas al bloque, incluidos gaps,
 spans, dirección RTL, distribución de pistas y alineación lógica de items con
 `self-start`/`self-end` según la escritura propia del item y overflow
-`safe`/`unsafe` (`test:css-grid-vertical-writing`). El dimensionado
-intrínseco y porcentual de pistas, stretch, baseline, subgrid y las contribuciones
-de items entre ejes verticales siguen parciales. Con escritura horizontal,
+`safe`/`unsafe`. Las pistas `fr`, porcentuales y los gaps porcentuales usan el
+tamaño del eje correspondiente si está definido (`test:css-grid-vertical-writing`).
+El stretch por defecto en ambos ejes y el stretch explícito en un eje para items
+de escritura horizontal están cubiertos; `height:auto` suma las pistas de
+columna para las combinaciones medidas. El dimensionado intrínseco, porcentajes
+con ejes indefinidos, stretch con escritura vertical, baseline, subgrid y las
+contribuciones de items entre ejes verticales siguen parciales.
+Con escritura horizontal,
 `direction:rtl` ordena las columnas y el auto-placement desde el borde inline
 derecho, resuelve `justify-content:start/end` y `left/right` en sus ejes
 normativos, conserva las pistas implícitas creadas por líneas negativas y

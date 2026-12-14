@@ -255,9 +255,29 @@ export function createGridLayout(engine: LayoutEngine) {
     const verticalGrid = /^(?:vertical|sideways)-/.test(writingMode);
     const reverseInlineGrid = cs.get('direction') === 'rtl';
     const verticalRlGrid = /^(?:vertical|sideways)-rl$/.test(writingMode);
+    const columnTrackAxis: 'x' | 'y' = verticalGrid ? 'y' : 'x';
+    const rowTrackAxis: 'x' | 'y' = verticalGrid ? 'x' : 'y';
+    const columnTrackAvailable = verticalGrid ? gridH : gridW;
+    const rowTrackAvailable = verticalGrid ? gridW : gridH;
+    const columnTrackWidth = columnTrackAxis === 'x' ? gridW : undefined;
+    const columnTrackHeight = columnTrackAxis === 'y' ? gridH ?? undefined : undefined;
+    const rowTrackWidth = rowTrackAxis === 'x' ? gridW : undefined;
+    const rowTrackHeight = rowTrackAxis === 'y' ? gridH ?? undefined : undefined;
+    const resolveColumnTrackSize = (raw: string) => resolveTrackSize(
+      raw, engine, cs, columnTrackWidth, columnTrackHeight, columnTrackAxis,
+    );
+    const resolveRowTrackSize = (raw: string) => resolveTrackSize(
+      raw, engine, cs, rowTrackWidth, rowTrackHeight, rowTrackAxis,
+    );
+    const resolveColumnTrackLength = (raw: string) => engine.resolveLen(
+      cs, raw, columnTrackWidth, columnTrackHeight, columnTrackAxis,
+    );
+    const resolveRowTrackLength = (raw: string) => engine.resolveLen(
+      cs, raw, rowTrackWidth, rowTrackHeight, rowTrackAxis,
+    );
 
-    const rowGap = engine.resolveLen(cs, cs.get('row-gap'), containerW, undefined, 'x') ?? 0;
-    const colGap = engine.resolveLen(cs, cs.get('column-gap'), containerW, undefined, 'x') ?? 0;
+    const rowGap = resolveRowTrackLength(cs.get('row-gap')) ?? 0;
+    const colGap = resolveColumnTrackLength(cs.get('column-gap')) ?? 0;
     const alignItems = cs.get('align-items') === 'normal' ? 'stretch' : cs.get('align-items');
     const alignItemsRaw = cs.get('align-items');
     const justifyItemsRaw = cs.get('justify-items');
@@ -277,16 +297,16 @@ export function createGridLayout(engine: LayoutEngine) {
 
     let colTracks = columnsAreSubgrid && cb.subgridColumns
       ? fixedSubgridTracks(cb.subgridColumns.sizes)
-      : parseTrackList(columnsAreSubgrid ? 'none' : colsTemplate, gridW, engine, cs);
+      : parseTrackList(columnsAreSubgrid ? 'none' : colsTemplate, columnTrackAvailable ?? undefined, engine, cs);
     let rowTracks = rowsAreSubgrid && cb.subgridRows
       ? fixedSubgridTracks(cb.subgridRows.sizes)
-      : parseTrackList(rowsAreSubgrid ? 'none' : rowsTemplate, gridH ?? undefined, engine, cs);
+      : parseTrackList(rowsAreSubgrid ? 'none' : rowsTemplate, rowTrackAvailable ?? undefined, engine, cs);
     const colLineNames = columnsAreSubgrid
       ? cloneLineNames(cb.subgridColumns?.lineNames)
-      : parseGridLineNames(colsTemplate, engine, cs, gridW, colGap, 'x');
+      : parseGridLineNames(colsTemplate, engine, cs, columnTrackAvailable ?? undefined, colGap, columnTrackAxis);
     const rowLineNames = rowsAreSubgrid
       ? cloneLineNames(cb.subgridRows?.lineNames)
-      : parseGridLineNames(rowsTemplate, engine, cs, gridH ?? undefined, rowGap, 'y');
+      : parseGridLineNames(rowsTemplate, engine, cs, rowTrackAvailable ?? undefined, rowGap, rowTrackAxis);
     if (columnsAreSubgrid) addSubgridLineNames(colsTemplate, colLineNames);
     if (rowsAreSubgrid) addSubgridLineNames(rowsTemplate, rowLineNames);
     const areaTemplate = parseGridAreaTemplate(cs.get('grid-template-areas'));
@@ -300,8 +320,10 @@ export function createGridLayout(engine: LayoutEngine) {
     while (areaTemplate && colTracks.length < areaTemplate.columns) colTracks.push({ ...autoTrack });
     while (areaTemplate && rowTracks.length < areaTemplate.rows) rowTracks.push({ ...autoTrack });
     // auto-fill / auto-fit necesitan el ancho disponible
-    colTracks = resolveAutoTracks(colTracks, gridW, colGap, engine, cs);
-    rowTracks = resolveAutoTracks(rowTracks, gridH ?? INTRINSIC_SENTINEL, rowGap, engine, cs, 'y');
+    colTracks = resolveAutoTracks(colTracks, columnTrackAvailable ?? INTRINSIC_SENTINEL,
+      colGap, engine, cs, columnTrackAxis);
+    rowTracks = resolveAutoTracks(rowTracks, rowTrackAvailable ?? INTRINSIC_SENTINEL,
+      rowGap, engine, cs, rowTrackAxis);
 
     // --- Items ---
     const items: PlacedItem[] = [];
@@ -539,8 +561,8 @@ export function createGridLayout(engine: LayoutEngine) {
 
     // --- Resolver columnas ---
     const colCount = Math.max(numExplicitCols + leadingColumns, maxCol);
-    const autoColTracks = parseTrackList(autoColsRaw, gridW, engine, cs);
-    const autoColTrack = autoColTracks[0] ?? trackFromRaw('auto', engine, cs, gridW);
+    const autoColTracks = parseTrackList(autoColsRaw, columnTrackAvailable ?? undefined, engine, cs);
+    const autoColTrack = autoColTracks[0] ?? trackFromRaw('auto', engine, cs, columnTrackAvailable ?? undefined);
     const sizingColTracks = Array.from({ length: colCount }, (_, index) => {
       const explicitIndex = index - leadingColumns;
       if (explicitIndex >= 0 && explicitIndex < colTracks.length) return colTracks[explicitIndex];
@@ -572,7 +594,7 @@ export function createGridLayout(engine: LayoutEngine) {
         colSizes.push(-1); // flexible, se resuelve después
         continue;
       }
-      const minPx = resolveTrackSize(t.min, engine, cs, gridW, undefined);
+      const minPx = resolveColumnTrackSize(t.min);
       colSizes.push(minPx ?? 0);
       fixedCols++;
     }
@@ -600,11 +622,11 @@ export function createGridLayout(engine: LayoutEngine) {
       sizingColTracks[index].min === 'min-content' && sizingColTracks[index].max === 'min-content';
     const growthLimit = (index: number, current: number, floor: number, allowFitContentGrowth = false): number => {
       const track = sizingColTracks[index];
-      const trackLimit = resolveTrackSize(track.max, engine, cs, gridW, undefined);
+      const trackLimit = resolveColumnTrackSize(track.max);
       let limit = trackLimit ?? (hasIntrinsicColumnGrowthLimit[index]
         ? intrinsicColumnGrowthLimits[index] : Number.POSITIVE_INFINITY);
       if (track.fitContentLimit !== undefined) {
-        const fitLimit = engine.resolveLen(cs, track.fitContentLimit, gridW, undefined, 'x') ?? 0;
+        const fitLimit = resolveColumnTrackLength(track.fitContentLimit) ?? 0;
         if (allowFitContentGrowth) {
           // A spanning item can grow a fit-content track up to its fit limit,
           // even when a smaller non-spanning item established its initial
@@ -702,11 +724,11 @@ export function createGridLayout(engine: LayoutEngine) {
     for (let i = 0; i < colCount; i++) {
       const t = sizingColTracks[i];
       if (!hasIntrinsicMax(i)) continue;
-      const minPart = resolveTrackSize(t.min, engine, cs, gridW, undefined) ?? 0;
-      const maxPart = resolveTrackSize(t.max, engine, cs, gridW, undefined);
+      const minPart = resolveColumnTrackSize(t.min) ?? 0;
+      const maxPart = resolveColumnTrackSize(t.max);
       let contentSize = maxPart === null ? intrinsicColumnSizes[i] : Math.min(intrinsicColumnSizes[i], maxPart);
       if (t.fitContentLimit !== undefined) {
-        const limit = engine.resolveLen(cs, t.fitContentLimit, gridW, undefined, 'x') ?? 0;
+        const limit = resolveColumnTrackLength(t.fitContentLimit) ?? 0;
         contentSize = Math.max(intrinsicColumnMinSizes[i], Math.min(contentSize, limit));
       }
       colSizes[i] = Math.max(colSizes[i], contentSize, minPart);
@@ -717,10 +739,10 @@ export function createGridLayout(engine: LayoutEngine) {
     // `1fr 1fr` hasta el sentinel o perdía el ancho de sus columnas.
     const usedFixed = colSizes.filter(s => s >= 0).reduce((a, b) => a + b, 0);
     const gapTotal = columnGaps.reduce((sum, value) => sum + value, 0);
-    const availableForFr = gridW - usedFixed - gapTotal;
+    const availableForFr = (columnTrackAvailable ?? INTRINSIC_SENTINEL) - usedFixed - gapTotal;
     const frTracks = sizingColTracks.filter((t, i) => t.isFr && !autoFitCollapsed.has(i));
     const totalFr = frTracks.reduce((s, t) => s + t.frValue, 0);
-    if (gridW >= INTRINSIC_SENTINEL - 1 && frTracks.length > 0) {
+    if ((columnTrackAvailable ?? INTRINSIC_SENTINEL) >= INTRINSIC_SENTINEL - 1 && frTracks.length > 0) {
       let maxFraction = 0;
       for (const item of items) {
         let spanFr = 0;
@@ -735,7 +757,7 @@ export function createGridLayout(engine: LayoutEngine) {
       for (let i = 0; i < colCount; i++) {
         if (colSizes[i] === -1) {
           const track = sizingColTracks[i];
-          const minSize = resolveTrackSize(track.min, engine, cs, gridW, undefined) ?? 0;
+          const minSize = resolveColumnTrackSize(track.min) ?? 0;
           colSizes[i] = Math.max(minSize, maxFraction * track.frValue);
         }
       }
@@ -746,7 +768,7 @@ export function createGridLayout(engine: LayoutEngine) {
       const frMin = new Array(colCount).fill(0);
       for (let i = 0; i < colCount; i++) {
         if (sizingColTracks[i].isFr && !autoFitCollapsed.has(i)) {
-          frMin[i] = resolveTrackSize(sizingColTracks[i].min, engine, cs, gridW, undefined) ?? 0;
+          frMin[i] = resolveColumnTrackSize(sizingColTracks[i].min) ?? 0;
         }
       }
       for (const item of items) {
@@ -806,13 +828,13 @@ export function createGridLayout(engine: LayoutEngine) {
       }
     } else {
       for (let i = 0; i < colCount; i++) {
-        if (colSizes[i] === -1) colSizes[i] = resolveTrackSize(sizingColTracks[i].min, engine, cs, gridW, undefined) ?? 0;
+        if (colSizes[i] === -1) colSizes[i] = resolveColumnTrackSize(sizingColTracks[i].min) ?? 0;
       }
     }
     // Si el grid no llena el ancho y las pistas son intrínsecas, no estirar
     void fixedCols;
     const rtlColumns = reverseInlineGrid && !verticalGrid;
-    const columnAvailable = verticalGrid ? gridH : gridW;
+    const columnAvailable = columnTrackAvailable;
     const columnStartOffset = columnAvailable !== null && columnAvailable < INTRINSIC_SENTINEL - 1
       ? distributeGridTracks(colSizes, sizingColTracks, columnGaps, columnAvailable,
           cs.get('justify-content'), reverseInlineGrid)
@@ -820,8 +842,8 @@ export function createGridLayout(engine: LayoutEngine) {
 
     // --- Resolver filas ---
     const rowCount = Math.max(numExplicitRows + leadingRows, maxRow);
-    const autoRowTracks = parseTrackList(autoRowsRaw, gridH ?? undefined, engine, cs);
-    const autoRowTrack = autoRowTracks[0] ?? trackFromRaw('auto', engine, cs, gridH ?? undefined);
+    const autoRowTracks = parseTrackList(autoRowsRaw, rowTrackAvailable ?? undefined, engine, cs);
+    const autoRowTrack = autoRowTracks[0] ?? trackFromRaw('auto', engine, cs, rowTrackAvailable ?? undefined);
     const sizingRowTracks = Array.from({ length: rowCount }, (_, index) => {
       const explicitIndex = index - leadingRows;
       if (explicitIndex >= 0 && explicitIndex < rowTracks.length) return rowTracks[explicitIndex];
@@ -844,7 +866,7 @@ export function createGridLayout(engine: LayoutEngine) {
       if (autoFitCollapsedRows.has(r)) { rowSizes.push(0); continue; }
       const t = sizingRowTracks[r];
       if (!t.isFr && t.min !== 'auto') {
-        const px = resolveTrackSize(t.min, engine, cs, undefined, gridH ?? undefined, 'y');
+        const px = resolveRowTrackSize(t.min);
         rowSizes.push(px ?? 0);
       } else if (t.isFr) {
         rowSizes.push(-1);
@@ -914,8 +936,15 @@ export function createGridLayout(engine: LayoutEngine) {
       const effectiveJustify = justifySelf === 'auto' || justifySelf === 'normal'
         ? aspectRatio !== null && justifyItemsNormal ? 'start' : justifyItems
         : justifySelf;
+      const alignSelf = item.style.get('align-self');
+      const effectiveBlockAlign = alignSelf === 'auto' || alignSelf === 'normal'
+        ? aspectRatio !== null && alignItemsRaw === 'normal' ? 'start' : alignItems
+        : alignSelf;
+      const inlineAlignMode = effectiveJustify.trim().toLowerCase().split(/\s+/).at(-1);
+      const blockAlignMode = effectiveBlockAlign.trim().toLowerCase().split(/\s+/).at(-1);
       const fitContentWidth = item.style.get('width').trim().toLowerCase() === 'auto' &&
-        ratioTransferredWidth === null && effectiveJustify !== 'stretch';
+        ratioTransferredWidth === null &&
+        (verticalGrid ? blockAlignMode !== 'stretch' : inlineAlignMode !== 'stretch');
       const probeStyle = fitContentWidth ? gridItemStyleWithWidth(item.style, 'fit-content') : item.style;
       const itemSubgridColumns = subgridAxisForSpan(colSizes, columnGaps, colLineNames, item.colStart, item.colSpan);
       const probe = engine.layoutElement(item.element, probeStyle, {
@@ -1016,11 +1045,11 @@ export function createGridLayout(engine: LayoutEngine) {
         ignoreIntrinsicLimit = false,
       ) => {
         const track = sizingRowTracks[index];
-        const trackLimit = resolveTrackSize(track.max, engine, cs, undefined, gridH ?? undefined, 'y');
+        const trackLimit = resolveRowTrackSize(track.max);
         let limit = trackLimit ?? (!ignoreIntrinsicLimit && hasIntrinsicRowGrowthLimit[index]
           ? intrinsicRowGrowthLimits[index] : Number.POSITIVE_INFINITY);
         if (track.fitContentLimit !== undefined) {
-          const fitLimit = engine.resolveLen(cs, track.fitContentLimit, undefined, gridH ?? undefined, 'y') ?? 0;
+          const fitLimit = resolveRowTrackLength(track.fitContentLimit) ?? 0;
           if (allowFitContentGrowth) limit = Math.max(floor, fitLimit);
           else limit = Number.POSITIVE_INFINITY;
         }
@@ -1071,23 +1100,23 @@ export function createGridLayout(engine: LayoutEngine) {
       if (autoFitCollapsedRows.has(r)) continue;
       const track = sizingRowTracks[r];
       if (rowSizes[r] === -1) {
-        const minTrack = resolveTrackSize(track.min, engine, cs, undefined, gridH ?? undefined, 'y') ?? 0;
+        const minTrack = resolveRowTrackSize(track.min) ?? 0;
         rowSizes[r] = Math.max(minTrack, rowContentHeights[r] ?? 0);
       } else if (track.max !== track.min || ['auto', 'min-content', 'max-content'].includes(track.min)) {
-        const minTrack = resolveTrackSize(track.min, engine, cs, undefined, gridH ?? undefined, 'y') ?? 0;
-        const maxTrack = resolveTrackSize(track.max, engine, cs, undefined, gridH ?? undefined, 'y');
+        const minTrack = resolveRowTrackSize(track.min) ?? 0;
+        const maxTrack = resolveRowTrackSize(track.max);
         let contentSize = maxTrack === null ? rowContentHeights[r] ?? 0 : Math.min(rowContentHeights[r] ?? 0, maxTrack);
         if (track.fitContentLimit !== undefined) {
-          const limit = engine.resolveLen(cs, track.fitContentLimit, undefined, gridH ?? undefined, 'y') ?? 0;
+          const limit = resolveRowTrackLength(track.fitContentLimit) ?? 0;
           contentSize = Math.max(rowMinimumContentHeights[r] ?? 0, Math.min(contentSize, limit));
         }
         rowSizes[r] = Math.max(rowSizes[r], minTrack, contentSize);
       }
     }
-    if (gridH !== null && frRowIdx.length > 0) {
+    if (rowTrackAvailable !== null && frRowIdx.length > 0) {
       const rowGapTotal = rowGaps.reduce((sum, value) => sum + value, 0);
       const flexible = new Set(frRowIdx);
-      let remaining = gridH - rowGapTotal - rowSizes.reduce((sum, size, index) =>
+      let remaining = rowTrackAvailable - rowGapTotal - rowSizes.reduce((sum, size, index) =>
         sum + (flexible.has(index) ? 0 : size), 0);
       let active = [...frRowIdx];
       while (active.length > 0) {
@@ -1109,7 +1138,7 @@ export function createGridLayout(engine: LayoutEngine) {
         active = active.filter(index => !frozen.includes(index));
       }
     }
-    const rowAvailable = verticalGrid ? gridW : gridH;
+    const rowAvailable = rowTrackAvailable;
     const rowStartOffset = rowAvailable !== null
       ? distributeGridTracks(rowSizes, sizingRowTracks, rowGaps, rowAvailable, cs.get('align-content'), verticalRlGrid)
       : 0;
@@ -1136,9 +1165,10 @@ export function createGridLayout(engine: LayoutEngine) {
       }
       if (reverseInlineGrid) {
         let logicalOffset = columnStartOffset;
+        const inlineExtent = gridH ?? gridTotalW;
         for (let i = 0; i < colCount; i++) {
           logicalOffset += colSizes[i];
-          cellOffsetsY.push((gridH ?? 0) - logicalOffset);
+          cellOffsetsY.push(inlineExtent - logicalOffset);
           logicalOffset += columnGaps[i] ?? 0;
         }
       } else {
@@ -1172,36 +1202,54 @@ export function createGridLayout(engine: LayoutEngine) {
       const physicalCellH = verticalGrid ? cell.w : cellH;
       const itemSubgridColumns = subgridAxisForSpan(colSizes, columnGaps, colLineNames, item.colStart, item.colSpan);
       const itemSubgridRows = subgridAxisForSpan(rowSizes, rowGaps, rowLineNames, item.rowStart, item.rowSpan);
-      // align stretch: re-layout con la altura final de la fila (los items
-      // se estiran para llenar la celda, CSS Grid §6.1)
+      // Resuelve el stretch después del dimensionado de pistas, ya que ambas
+      // dimensiones de la celda pueden depender del contenido del item.
       const aSelfPre = item.style.get('align-self');
       const aAlignPre = aSelfPre === 'auto' || aSelfPre === 'normal'
         ? itemAspectRatio !== null && alignItemsRaw === 'normal' ? 'start' : alignItems
         : aSelfPre;
-      const blockSizeIsAuto = item.style.get('height').trim().toLowerCase() === 'auto';
+      const jSelfPre = item.style.get('justify-self');
+      const jAlignPre = jSelfPre === 'auto' || jSelfPre === 'normal'
+        ? itemAspectRatio !== null && justifyItemsNormal ? 'start' : justifyItems
+        : jSelfPre;
+      const blockStretch = aAlignPre.trim().toLowerCase().split(/\s+/).at(-1) === 'stretch';
+      const inlineStretch = jAlignPre.trim().toLowerCase().split(/\s+/).at(-1) === 'stretch';
+      const widthIsAuto = item.style.get('width').trim().toLowerCase() === 'auto';
+      const heightIsAuto = item.style.get('height').trim().toLowerCase() === 'auto';
       const needsSubgridRelayout = item.style.get('grid-template-columns').trim().toLowerCase().startsWith('subgrid') ||
         item.style.get('grid-template-rows').trim().toLowerCase().startsWith('subgrid');
-      const shouldStretch = blockSizeIsAuto && (aAlignPre === 'stretch' || aAlignPre === 'normal') &&
-        cellH > item.box!.marginBoxH + 1;
+      const stretchWidth = verticalGrid && widthIsAuto && blockStretch;
+      const stretchHeight = verticalGrid && heightIsAuto && inlineStretch;
+      const shouldStretch = verticalGrid
+        ? stretchWidth || stretchHeight
+        : heightIsAuto && blockStretch && cellH > item.box!.marginBoxH + 1;
       if (needsSubgridRelayout || shouldStretch) {
-        const stretchBorderBoxHeight = Math.max(0, cellH - item.margins.top - item.margins.bottom);
-        const padding = engine.resolveSideLengths(item.style, 'padding', cell.w);
-        const borders = engine.readBorders(item.style, cell.w);
+        const availableWidth = verticalGrid ? physicalCellW : cell.w;
+        const availableHeight = verticalGrid ? physicalCellH : cellH;
+        const stretchBorderBoxWidth = Math.max(0, availableWidth - item.margins.left - item.margins.right);
+        const stretchBorderBoxHeight = Math.max(0, availableHeight - item.margins.top - item.margins.bottom);
+        const padding = engine.resolveSideLengths(item.style, 'padding', availableWidth);
+        const borders = engine.readBorders(item.style, availableWidth);
+        const borderWidth = borders[1].width + borders[3].width;
         const borderHeight = borders[0].width + borders[2].width;
         const borderBoxHeight = item.style.boxSizing === 'border-box';
-        const stretchHeight = borderBoxHeight ? stretchBorderBoxHeight : Math.max(0,
+        const stretchWidthValue = item.style.boxSizing === 'border-box' ? stretchBorderBoxWidth : Math.max(0,
+          stretchBorderBoxWidth - padding[1] - padding[3] - borderWidth);
+        const stretchHeightValue = borderBoxHeight ? stretchBorderBoxHeight : Math.max(0,
           stretchBorderBoxHeight - padding[0] - padding[2] - borderHeight);
         const longhands = new Map(item.style.longhands);
         if (fitContentWidth) longhands.set('width', 'fit-content');
-        if (shouldStretch) longhands.set('height', `${stretchHeight}px`);
+        if (stretchWidth) longhands.set('width', `${stretchWidthValue}px`);
+        if (stretchHeight || (!verticalGrid && shouldStretch)) longhands.set('height', `${stretchHeightValue}px`);
         const st2 = new ComputedStyle(item.element, longhands, item.style.customProps);
         st2.parentFontSize = item.style.parentFontSize;
         st2.viewportRef = item.style.viewportRef;
         st2.rootFontSizeRef = item.style.rootFontSizeRef;
         st2.queryContainerSizes = item.style.queryContainerSizes;
         const reprobe = engine.layoutElement(item.element, st2, {
-          width: Math.max(0, cell.w),
-          height: shouldStretch ? stretchBorderBoxHeight : cellH, x: 0, y: 0, box: null, isInitial: false,
+          width: Math.max(0, availableWidth),
+          height: (stretchHeight || (!verticalGrid && shouldStretch)) ? stretchBorderBoxHeight : availableHeight,
+          x: 0, y: 0, box: null, isInitial: false,
           subgridColumns: itemSubgridColumns,
           subgridRows: itemSubgridRows,
         }, 0, 0, { isFormattingContextRoot: true });
@@ -1281,8 +1329,9 @@ export function createGridLayout(engine: LayoutEngine) {
     }
 
     // Tamaño final del contenedor
-    box.contentW = gridW >= INTRINSIC_SENTINEL - 1 ? Math.min(gridTotalW, INTRINSIC_SENTINEL) : gridW;
-    box.contentH = gridH !== null ? gridH : gridTotalH;
+    box.contentW = gridW >= INTRINSIC_SENTINEL - 1
+      ? Math.min(verticalGrid ? gridTotalH : gridTotalW, INTRINSIC_SENTINEL) : gridW;
+    box.contentH = gridH !== null ? gridH : verticalGrid ? gridTotalW : gridTotalH;
     box.width = box.contentW + padW + borderW;
     box.height = box.contentH + padH + borderH;
 
