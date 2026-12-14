@@ -21,7 +21,7 @@ export function auditApps(reports,cases,namespace,fsControl){
   const guarded=mode==='guarded';
   if(meta.filesystem?.landlock!==guarded||meta.filesystem?.privateTmp!==guarded)issue('isolation',mode,null,'incorrect filesystem mode');
   if(mode==='full'&&meta.selection)issue('selection',mode,null,'expected full report');
-  if(mode!=='full'&&(meta.selection?.category!=='local-app'||meta.selectedExecution?.planned!==ids.size||meta.selectedExecution?.executed!==ids.size||meta.selectedExecution?.recovered!==0))issue('selection',mode,null,'expected every app freshly executed');
+  if(mode!=='full'&&(meta.selection?.category!=='local-app'||d.selectedExecution?.planned!==ids.size||d.selectedExecution?.executed!==ids.size||d.selectedExecution?.recovered!==0))issue('selection',mode,null,'expected every app freshly executed');
   if(!meta.watchdog?.timedOut||meta.watchdog.signal!=='SIGKILL'||!meta.watchdog.profileRootRemoved)issue('control',mode,null,'watchdog missing');
   const control=d.results.find(r=>r.control);
   if(!(control?.executed&&control.status==='failed'&&control.actual?.value===2&&control.reference?.value===2&&control.expected===3&&control.process?.profileRootRemoved))issue('control',mode,null,'wrong-oracle missing');
