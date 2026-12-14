@@ -2052,7 +2052,7 @@ export class ScriptRuntime {
         const snapshot = node.validity;
         for (const name of [
           'valueMissing', 'typeMismatch', 'patternMismatch', 'tooLong',
-          'rangeUnderflow', 'rangeOverflow', 'badInput', 'customError', 'valid',
+          'stepMismatch', 'rangeUnderflow', 'rangeOverflow', 'badInput', 'customError', 'valid',
         ] as const) {
           ctx.defineProp(vo, name, {
             get: () => snapshot[name] ? ctx.true : ctx.false,

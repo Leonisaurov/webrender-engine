@@ -1062,10 +1062,17 @@ export interface ValidityStateSnapshot {
   typeMismatch: boolean;
   patternMismatch: boolean;
   tooLong: boolean;
+  stepMismatch: boolean;
   rangeUnderflow: boolean;
   rangeOverflow: boolean;
   badInput: boolean;
   customError: boolean;
+}
+
+function parseValidFloatingPointNumber(value: string): number | null {
+  if (!/^-?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(value)) return null;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : null;
 }
 
 export class Element extends DomNode {
@@ -1530,6 +1537,7 @@ export class Element extends DomNode {
       typeMismatch: false,
       patternMismatch: false,
       tooLong: false,
+      stepMismatch: false,
       rangeUnderflow: false,
       rangeOverflow: false,
       badInput: false,
@@ -1548,11 +1556,32 @@ export class Element extends DomNode {
       if (type === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) flags.typeMismatch = true;
       if (type === 'url' && !/^https?:\/\/\S+\.\S+/.test(v)) flags.typeMismatch = true;
       if (type === 'number') {
-        const n = parseFloat(v);
-        if (isNaN(n)) flags.badInput = true;
+        const parsedNumber = parseValidFloatingPointNumber(v);
+        const n = parsedNumber ?? NaN;
+        if (parsedNumber === null) flags.badInput = true;
         const min = this.getAttribute('min'), max = this.getAttribute('max');
-        if (!isNaN(n) && min !== null && n < parseFloat(min)) flags.rangeUnderflow = true;
-        if (!isNaN(n) && max !== null && n > parseFloat(max)) flags.rangeOverflow = true;
+        const parsedMin = min === null ? null : parseValidFloatingPointNumber(min);
+        const parsedMax = max === null ? null : parseValidFloatingPointNumber(max);
+        if (parsedNumber !== null && parsedMin !== null && n < parsedMin) flags.rangeUnderflow = true;
+        if (parsedNumber !== null && parsedMax !== null && n > parsedMax) flags.rangeOverflow = true;
+        if (parsedNumber !== null) {
+          const stepAttribute = this.getAttribute('step');
+          if (stepAttribute !== 'any') {
+            const parsedStep = stepAttribute === null ? null : parseValidFloatingPointNumber(stepAttribute);
+            const step = parsedStep !== null && parsedStep > 0 ? parsedStep : 1;
+            const valueAttribute = this.getAttribute('value');
+            const parsedValueAttribute = valueAttribute === null
+              ? null
+              : parseValidFloatingPointNumber(valueAttribute);
+            const base = parsedMin ?? parsedValueAttribute ?? 0;
+            const quotient = (n - base) / step;
+            if (Number.isFinite(quotient)) {
+              const nearestInteger = Math.round(quotient);
+              const precisionTolerance = Number.EPSILON * 8 * Math.max(1, Math.abs(quotient));
+              if (Math.abs(quotient - nearestInteger) > precisionTolerance) flags.stepMismatch = true;
+            }
+          }
+        }
       }
       const ml = this.maxLength;
       if (ml >= 0 && v.length > ml) flags.tooLong = true;

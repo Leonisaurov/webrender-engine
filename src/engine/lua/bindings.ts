@@ -603,6 +603,7 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
   'ValidityState.typeMismatch': (target) => (target as LuaValidityStateFacade).snapshot.typeMismatch,
   'ValidityState.patternMismatch': (target) => (target as LuaValidityStateFacade).snapshot.patternMismatch,
   'ValidityState.tooLong': (target) => (target as LuaValidityStateFacade).snapshot.tooLong,
+  'ValidityState.stepMismatch': (target) => (target as LuaValidityStateFacade).snapshot.stepMismatch,
   'ValidityState.rangeUnderflow': (target) => (target as LuaValidityStateFacade).snapshot.rangeUnderflow,
   'ValidityState.rangeOverflow': (target) => (target as LuaValidityStateFacade).snapshot.rangeOverflow,
   'ValidityState.badInput': (target) => (target as LuaValidityStateFacade).snapshot.badInput,

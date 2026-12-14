@@ -528,7 +528,8 @@ try {
       invalidValidity.valueMissing = false;
       const exposesInvalidValidity = invalidValidity.valid === false && invalidValidity.valueMissing === true &&
         invalidValidity.typeMismatch === false && invalidValidity.patternMismatch === false &&
-        invalidValidity.tooLong === false && invalidValidity.rangeUnderflow === false &&
+        invalidValidity.tooLong === false && invalidValidity.stepMismatch === false &&
+        invalidValidity.rangeUnderflow === false &&
         invalidValidity.rangeOverflow === false && invalidValidity.badInput === false &&
         invalidValidity.customError === false &&
         invalidValidityDescriptor?.set === undefined;
@@ -635,17 +636,36 @@ try {
       numberValidity.type = 'number';
       numberValidity.value = 'abc';
       const reportsBadInput = numberValidity.validity.badInput;
+      numberValidity.value = '1.5';
+      const reportsDefaultStepMismatch = numberValidity.validity.stepMismatch && !numberValidity.validity.valid;
+      numberValidity.setAttribute('step', 'any');
+      const anyStepDisablesMismatch = !numberValidity.validity.stepMismatch && numberValidity.validity.valid;
+      numberValidity.setAttribute('min', '0.1');
+      numberValidity.setAttribute('step', '0.2');
+      numberValidity.value = '0.3';
+      const acceptsAlignedDecimalStep = !numberValidity.validity.stepMismatch;
+      numberValidity.value = '0.4';
+      const reportsDecimalStepMismatch = numberValidity.validity.stepMismatch;
+      numberValidity.setAttribute('step', '0');
+      const invalidStepUsesDefault = numberValidity.validity.stepMismatch;
       numberValidity.setAttribute('min', '5');
       numberValidity.value = '3';
       const reportsRangeUnderflow = numberValidity.validity.rangeUnderflow && !numberValidity.validity.rangeOverflow;
       numberValidity.setAttribute('max', '4');
       numberValidity.value = '6';
       const reportsRangeOverflow = numberValidity.validity.rangeOverflow && !numberValidity.validity.rangeUnderflow;
+      const valueBaseValidity = document.createElement('input');
+      valueBaseValidity.type = 'number';
+      valueBaseValidity.setAttribute('value', '0.25');
+      valueBaseValidity.setAttribute('step', '0.5');
+      valueBaseValidity.value = '0.75';
+      const usesValueAttributeAsStepBase = !valueBaseValidity.validity.stepMismatch;
       const tooLongValidity = document.createElement('input');
       tooLongValidity.setAttribute('maxlength', '2');
       tooLongValidity.value = 'long';
-      assertGuest(reportsTypeMismatch && reportsPatternMismatch && reportsBadInput && reportsRangeUnderflow &&
-        reportsRangeOverflow && tooLongValidity.validity.tooLong,
+      assertGuest(reportsTypeMismatch && reportsPatternMismatch && reportsBadInput && reportsDefaultStepMismatch &&
+        anyStepDisablesMismatch && acceptsAlignedDecimalStep && reportsDecimalStepMismatch && invalidStepUsesDefault &&
+        usesValueAttributeAsStepBase && reportsRangeUnderflow && reportsRangeOverflow && tooLongValidity.validity.tooLong,
       'ValidityState reports all supported validation failure flags');
       const replaceWithParent = document.createElement('div');
       const replaceWithTarget = document.createElement('i');

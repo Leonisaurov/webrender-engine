@@ -311,7 +311,8 @@ const source = `
   requiredControl.required = true
   local invalidValidity = requiredControl.validity
   assert(not invalidValidity.valid and invalidValidity.valueMissing and not invalidValidity.typeMismatch
-    and not invalidValidity.patternMismatch and not invalidValidity.tooLong and not invalidValidity.rangeUnderflow
+    and not invalidValidity.patternMismatch and not invalidValidity.tooLong and not invalidValidity.stepMismatch
+    and not invalidValidity.rangeUnderflow
     and not invalidValidity.rangeOverflow and not invalidValidity.badInput and not invalidValidity.customError,
     "ValidityState reports valueMissing for an empty required control and keeps other flags false")
   requiredControl.readOnly = true
@@ -388,6 +389,23 @@ const source = `
   numberValidity.type = "number"
   numberValidity.value = "abc"
   assert(numberValidity.validity.badInput, "ValidityState reports unparsable number input as badInput")
+  numberValidity.value = "1.5"
+  assert(numberValidity.validity.stepMismatch and not numberValidity.validity.valid,
+    "ValidityState applies the default number step of one")
+  numberValidity:setAttribute("step", "any")
+  assert(not numberValidity.validity.stepMismatch and numberValidity.validity.valid,
+    "step=any disables stepMismatch")
+  numberValidity:setAttribute("min", "0.1")
+  numberValidity:setAttribute("step", "0.2")
+  numberValidity.value = "0.3"
+  assert(not numberValidity.validity.stepMismatch,
+    "ValidityState accepts decimal values aligned to a step from min")
+  numberValidity.value = "0.4"
+  assert(numberValidity.validity.stepMismatch,
+    "ValidityState reports values misaligned to a decimal step")
+  numberValidity:setAttribute("step", "0")
+  assert(numberValidity.validity.stepMismatch,
+    "an invalid non-positive step falls back to the default step")
   numberValidity:setAttribute("min", "5")
   numberValidity.value = "3"
   assert(numberValidity.validity.rangeUnderflow and not numberValidity.validity.rangeOverflow,
@@ -396,6 +414,13 @@ const source = `
   numberValidity.value = "6"
   assert(numberValidity.validity.rangeOverflow and not numberValidity.validity.rangeUnderflow,
     "ValidityState reports values above max as rangeOverflow")
+  local valueBaseValidity = document:createElement("input")
+  valueBaseValidity.type = "number"
+  valueBaseValidity:setAttribute("value", "0.25")
+  valueBaseValidity:setAttribute("step", "0.5")
+  valueBaseValidity.value = "0.75"
+  assert(not valueBaseValidity.validity.stepMismatch,
+    "ValidityState uses the value content attribute as step base when min is absent")
   local tooLongValidity = document:createElement("input")
   tooLongValidity:setAttribute("maxlength", "2")
   tooLongValidity.value = "long"

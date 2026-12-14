@@ -367,6 +367,7 @@ export const AURORA_WEB_IDL: readonly WebIDLInterface[] = [
       attr('typeMismatch', 'boolean', 'ValidityState.typeMismatch'),
       attr('patternMismatch', 'boolean', 'ValidityState.patternMismatch'),
       attr('tooLong', 'boolean', 'ValidityState.tooLong'),
+      attr('stepMismatch', 'boolean', 'ValidityState.stepMismatch'),
       attr('rangeUnderflow', 'boolean', 'ValidityState.rangeUnderflow'),
       attr('rangeOverflow', 'boolean', 'ValidityState.rangeOverflow'),
       attr('badInput', 'boolean', 'ValidityState.badInput'),
