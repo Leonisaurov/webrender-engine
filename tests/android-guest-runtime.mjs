@@ -59,6 +59,8 @@ const engine = {
   document,
   viewport: { width: 320, height: 600 },
   listeners: new Map(),
+  logEntries: [],
+  log(message, level = 'log', source = 'page') { this.logEntries.push({ message, level, source }); },
   on(event, callback) {
     if (!this.listeners.has(event)) this.listeners.set(event, new Set());
     this.listeners.get(event).add(callback);
@@ -3057,4 +3059,13 @@ errorResultRuntime.evalScript('void 0', 'native-error.js');
 assert.deepEqual(guestOutcomeErrors, ['native-error.js:Android guest script threw an exception'],
   'native guest failures become host errors only after crossing the native runtime boundary');
 errorResultRuntime.dispose();
+const bootstrapErrorRuntime = new AndroidGuestScriptRuntime(engine, (_source, filename) => {
+  return filename === '<aurora-android-bootstrap>'
+    ? { __auroraGuestError: 'Android guest script threw an exception (ReferenceError: document is not defined)' }
+    : undefined;
+}, () => {}, scheduler);
+assert.ok(engine.logEntries.some(entry => entry.level === 'error'
+  && entry.message === '[android-guest-bootstrap] Android guest script threw an exception (ReferenceError: document is not defined)'),
+'guest bootstrap failures are retained in the engine error log before page callbacks are installed');
+bootstrapErrorRuntime.dispose();
 console.log('Android isolated guest DOM, event, timer, navigation and RPC boundary checks passed');

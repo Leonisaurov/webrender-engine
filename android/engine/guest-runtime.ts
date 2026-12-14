@@ -1231,7 +1231,22 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
         if (this.intersectionObserverTargetCount > 0) this.evaluateGuest('globalThis.__auroraDeliverIntersectionObservers()', '<IntersectionObserver>');
       });
     }
-    this.evaluateGuest([BOOTSTRAP, NODE_TRAVERSAL_API_SOURCE, DOM_MATRIX_API_SOURCE, SELECTION_API_SOURCE].join('\n;\n'), '<aurora-android-bootstrap>');
+    const bootstrapFilename = '<aurora-android-bootstrap>';
+    const bootstrapErrors: unknown[] = [];
+    const previousOnError = this.onError;
+    this.onError = (error, source) => {
+      if (source === bootstrapFilename) bootstrapErrors.push(error);
+      else previousOnError(error, source);
+    };
+    try {
+      this.evaluateGuest([BOOTSTRAP, NODE_TRAVERSAL_API_SOURCE, DOM_MATRIX_API_SOURCE, SELECTION_API_SOURCE].join('\n;\n'), bootstrapFilename);
+    } finally {
+      this.onError = previousOnError;
+    }
+    for (const error of bootstrapErrors) {
+      const detail = error instanceof Error ? error.message : 'Android guest bootstrap failed';
+      this.engine.log(`[android-guest-bootstrap] ${detail}`, 'error', 'engine');
+    }
   }
 
   evalScript(code: string, filename = '<page>'): void {
