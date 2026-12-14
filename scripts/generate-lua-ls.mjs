@@ -216,6 +216,10 @@ lines.push(
   '---@return nil',
   'function cancelAnimationFrame(id) end',
   '',
+  '---@param callback fun(...: any): any',
+  '---@return nil',
+  'function queueMicrotask(callback) end',
+  '',
 );
 
 const output = `${lines.join('\n').trimEnd()}\n`;

@@ -1353,6 +1353,106 @@ assert.equal(timers.size, 0, 'scheduler failures leave no host timer');
 assert.equal(runtimeInternals.functionTokens.size, functionTokensBeforeCallbackScheduleFailures,
   'scheduler failures release callback function references');
 
+const queuedLuaMicrotasks: Array<{ callback: () => void; onDiscard?: () => void }> = [];
+const originalMicrotaskEnqueue = engine.enqueuePlatformMicrotask;
+const timerIdsBeforeMicrotaskOrder = new Set(timers.keys());
+const logStartBeforeMicrotasks = logs.length;
+const functionTokensBeforeMicrotasks = runtimeInternals.functionTokens.size;
+engine.enqueuePlatformMicrotask = (callback: () => void, _owner: object, onDiscard?: () => void) => {
+  queuedLuaMicrotasks.push({ callback, onDiscard });
+  return true;
+};
+try {
+  assert.equal(await runtime.execute(`
+    window:queueMicrotask(function() print("window-microtask") end)
+    queueMicrotask(function() print("global-microtask") end)
+    setTimeout(function() print("macro-task") end, 0)
+    print("synchronous")
+  `, 'queue-microtask-order.lua'), true);
+  assert.deepEqual(logs.slice(logStartBeforeMicrotasks).map((entry) => entry.parts[0]), ['synchronous']);
+  assert.equal(queuedLuaMicrotasks.length, 2, 'Window and global queueMicrotask use the Engine queue');
+  assert.equal(runtimeInternals.pendingMicrotasks.size, 2);
+  queuedLuaMicrotasks.shift()!.callback();
+  queuedLuaMicrotasks.shift()!.callback();
+  assert.deepEqual(logs.slice(logStartBeforeMicrotasks).map((entry) => entry.parts[0]),
+    ['synchronous', 'window-microtask', 'global-microtask'], 'queued callbacks run after the chunk in FIFO order');
+  assert.equal(runtimeInternals.pendingMicrotasks.size, 0, 'running microtasks releases their pending records');
+  assert.equal(runtimeInternals.functionTokens.size, functionTokensBeforeMicrotasks + 1,
+    'running microtasks releases their references while the following timer remains retained');
+  const macroTask = [...timers.entries()].find(([id]) => !timerIdsBeforeMicrotaskOrder.has(id));
+  assert.ok(macroTask, 'queueMicrotask test schedules its following macrotask');
+  timers.delete(macroTask[0]);
+  macroTask[1].callback();
+  assert.equal(runtimeInternals.functionTokens.size, functionTokensBeforeMicrotasks,
+    'the following timer releases its own Lua callback reference after invocation');
+  assert.deepEqual(logs.slice(logStartBeforeMicrotasks).map((entry) => entry.parts[0]),
+    ['synchronous', 'window-microtask', 'global-microtask', 'macro-task']);
+  logs.length = 0;
+} finally {
+  if (originalMicrotaskEnqueue === undefined) delete engine.enqueuePlatformMicrotask;
+  else engine.enqueuePlatformMicrotask = originalMicrotaskEnqueue;
+}
+
+let discardedLuaMicrotask: { callback: () => void; onDiscard?: () => void } | undefined;
+const functionTokensBeforeMicrotaskDiscard = runtimeInternals.functionTokens.size;
+engine.enqueuePlatformMicrotask = (callback: () => void, _owner: object, onDiscard?: () => void) => {
+  discardedLuaMicrotask = { callback, onDiscard };
+  return true;
+};
+try {
+  const logStartBeforeDiscard = logs.length;
+  assert.equal(await runtime.execute('queueMicrotask(function() print("discarded-microtask") end)',
+    'queue-microtask-discard.lua'), true);
+  assert.equal(runtimeInternals.pendingMicrotasks.size, 1);
+  discardedLuaMicrotask?.onDiscard?.();
+  assert.equal(runtimeInternals.pendingMicrotasks.size, 0, 'discarding a queued microtask releases its pending record');
+  assert.equal(runtimeInternals.functionTokens.size, functionTokensBeforeMicrotaskDiscard,
+    'discarding a queued microtask releases its Lua callback reference');
+  discardedLuaMicrotask?.callback();
+  assert.equal(logs.slice(logStartBeforeDiscard).some((entry) => entry.parts[0] === 'discarded-microtask'), false,
+    'discarded microtasks do not invoke their callback');
+} finally {
+  if (originalMicrotaskEnqueue === undefined) delete engine.enqueuePlatformMicrotask;
+  else engine.enqueuePlatformMicrotask = originalMicrotaskEnqueue;
+}
+
+const functionTokensBeforeRejectedMicrotask = runtimeInternals.functionTokens.size;
+const rejectMicrotaskEnqueue = engine.enqueuePlatformMicrotask;
+engine.enqueuePlatformMicrotask = () => false;
+assert.equal(await runtime.execute(`
+  local ok, reason = pcall(queueMicrotask, function() end)
+  assert(not ok and tostring(reason):find("microtask queue is disposed", 1, true))
+`, 'queue-microtask-enqueue-rejected.lua'), true);
+assert.equal(runtimeInternals.pendingMicrotasks.size, 0, 'a rejected microtask enqueue releases its pending record');
+assert.equal(runtimeInternals.functionTokens.size, functionTokensBeforeRejectedMicrotask,
+  'a rejected microtask enqueue releases its Lua callback reference');
+if (rejectMicrotaskEnqueue === undefined) delete engine.enqueuePlatformMicrotask;
+else engine.enqueuePlatformMicrotask = rejectMicrotaskEnqueue;
+
+const queuedMicrotaskLimit: Array<{ callback: () => void; onDiscard?: () => void }> = [];
+const functionTokensBeforeMicrotaskQuota = runtimeInternals.functionTokens.size;
+engine.enqueuePlatformMicrotask = (callback: () => void, _owner: object, onDiscard?: () => void) => {
+  queuedMicrotaskLimit.push({ callback, onDiscard });
+  return true;
+};
+try {
+  assert.equal(await runtime.execute(`
+    local callback = function() end
+    for index = 1, 1024 do queueMicrotask(callback) end
+    local ok, reason = pcall(queueMicrotask, callback)
+    assert(not ok and tostring(reason):find("1024 pending callbacks per runtime", 1, true))
+  `, 'queue-microtask-quota.lua'), true);
+  assert.equal(queuedMicrotaskLimit.length, 1024);
+  assert.equal(runtimeInternals.pendingMicrotasks.size, 1024);
+  for (const queued of queuedMicrotaskLimit) queued.onDiscard?.();
+  assert.equal(runtimeInternals.pendingMicrotasks.size, 0, 'discarding the bounded queue releases all records');
+  assert.equal(runtimeInternals.functionTokens.size, functionTokensBeforeMicrotaskQuota,
+    'discarding the bounded queue releases the callback reference');
+} finally {
+  if (originalMicrotaskEnqueue === undefined) delete engine.enqueuePlatformMicrotask;
+  else engine.enqueuePlatformMicrotask = originalMicrotaskEnqueue;
+}
+
 const originalCollisionScheduleTimeout = engine.scheduleTimeout;
 const originalCollisionScheduleRaf = engine.scheduleRaf;
 const originalCollisionClearTimer = engine.clearTimer;
@@ -1574,7 +1674,20 @@ assert.equal(await runtime.execute(
 assert.equal(runtimeInternals.listenerRecords.size, listenerLimit, 'a once listener slot can be reused');
 
 const buttonBeforeListenerDisposal = button.textContent;
+const queuedBeforeRuntimeDisposal: Array<{ callback: () => void; onDiscard?: () => void }> = [];
+const originalDisposeQueueEnqueue = engine.enqueuePlatformMicrotask;
+engine.enqueuePlatformMicrotask = (callback: () => void, _owner: object, onDiscard?: () => void) => {
+  queuedBeforeRuntimeDisposal.push({ callback, onDiscard });
+  return true;
+};
+assert.equal(await runtime.execute('queueMicrotask(function() print("after-dispose") end)',
+  'queue-microtask-runtime-dispose.lua'), true);
+assert.equal(runtimeInternals.pendingMicrotasks.size, 1);
 runtime.dispose();
+if (originalDisposeQueueEnqueue === undefined) delete engine.enqueuePlatformMicrotask;
+else engine.enqueuePlatformMicrotask = originalDisposeQueueEnqueue;
+assert.equal(runtimeInternals.pendingMicrotasks.size, 0, 'runtime disposal releases queued microtasks');
+queuedBeforeRuntimeDisposal[0]?.callback();
 assert.equal(runtimeInternals.listenerRecords.size, 0, 'runtime disposal releases all DOM and window listener records');
 assert.equal(runtimeInternals.tasks.size, 0, 'runtime disposal releases all active task records');
 assert.equal(runtimeInternals.timers.size, 0, 'runtime disposal releases all callback timer slots');

@@ -579,6 +579,10 @@ function Window:setTimeout(callback, delay) end
 ---@return integer
 function Window:setInterval(callback, delay) end
 
+---@param callback fun(...: any): any
+---@return nil
+function Window:queueMicrotask(callback) end
+
 ---@param id integer
 ---@return nil
 function Window:clearTimeout(id) end
@@ -713,3 +717,7 @@ function requestAnimationFrame(callback) end
 ---@param id integer
 ---@return nil
 function cancelAnimationFrame(id) end
+
+---@param callback fun(...: any): any
+---@return nil
+function queueMicrotask(callback) end

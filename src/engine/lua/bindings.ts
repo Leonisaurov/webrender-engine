@@ -32,6 +32,7 @@ export interface LuaBindingContext {
   dispatchWindowEvent(event: EngineEvent, targetWindow?: boolean): boolean;
   scheduleTimeout(callback: LuaValue, delay: number): number;
   scheduleInterval(callback: LuaValue, delay: number): number;
+  scheduleMicrotask(callback: LuaValue): void;
   clearTimer(id: number): void;
   scheduleRaf(callback: LuaValue): number;
   cancelRaf(id: number): void;
@@ -783,6 +784,7 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
   'Window.performance': (_target, _args, context) => context.performanceFacade,
   'Window.setTimeout': (_target, args, context) => context.scheduleTimeout(args[0] as LuaValue, Number(args[1] ?? 0)),
   'Window.setInterval': (_target, args, context) => context.scheduleInterval(args[0] as LuaValue, Number(args[1] ?? 0)),
+  'Window.queueMicrotask': (_target, args, context) => context.scheduleMicrotask(args[0] as LuaValue),
   'Window.clearTimeout': (_target, args, context) => context.clearTimer(Number(args[0] ?? 0)),
   'Window.clearInterval': (_target, args, context) => context.clearTimer(Number(args[0] ?? 0)),
   'Window.requestAnimationFrame': (_target, args, context) => context.scheduleRaf(args[0] as LuaValue),

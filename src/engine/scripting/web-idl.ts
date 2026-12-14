@@ -361,6 +361,7 @@ export const AURORA_WEB_IDL: readonly WebIDLInterface[] = [
     operations: [
       op('setTimeout', 'Window.setTimeout', 'long', arg('callback', 'Function'), arg('delay', 'long', true, false)),
       op('setInterval', 'Window.setInterval', 'long', arg('callback', 'Function'), arg('delay', 'long', true, false)),
+      op('queueMicrotask', 'Window.queueMicrotask', 'void', arg('callback', 'Function')),
       op('clearTimeout', 'Window.clearTimeout', 'void', arg('id', 'long')),
       op('clearInterval', 'Window.clearInterval', 'void', arg('id', 'long')),
       op('requestAnimationFrame', 'Window.requestAnimationFrame', 'long', arg('callback', 'Function')),

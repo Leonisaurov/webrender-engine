@@ -114,6 +114,11 @@ interface DeferredLuaCallback {
   release(): void;
 }
 
+interface LuaQueuedMicrotask {
+  callback: LuaFunctionToken;
+  retained: boolean;
+}
+
 const LUA_TNIL = 0;
 const LUA_TNUMBER = 3;
 const LUA_TSTRING = 4;
@@ -147,6 +152,7 @@ const MAX_LUA_MUTATION_RECORDS = 512;
 const MAX_LUA_TOTAL_MUTATION_RECORDS = 4096;
 const MAX_LUA_ACTIVE_TASKS = 128;
 const MAX_LUA_CALLBACK_TIMERS = 1024;
+const MAX_LUA_PENDING_MICROTASKS = 1024;
 
 interface LuaHostTransferBudget {
   sequenceItems: number;
@@ -188,6 +194,7 @@ const OP_GLOBAL_URL_CONSTRUCTOR = -1014;
 const OP_GLOBAL_URL_SEARCH_PARAMS_CONSTRUCTOR = -1015;
 const OP_GLOBAL_FORM_DATA_CONSTRUCTOR = -1016;
 const OP_GLOBAL_EVENT_CONSTRUCTOR = -1017;
+const OP_GLOBAL_QUEUE_MICROTASK = -1018;
 
 const INSTRUCTION_GUARD_SOURCE = `
 do
@@ -424,6 +431,7 @@ export class LuaScriptRuntime implements LuaBindingContext {
   private readonly fetchRequests = new Map<number, LuaFetchRequest>();
   private readonly functionFrames: Array<Set<LuaFunctionToken>> = [];
   private readonly deferredCallbacks: DeferredLuaCallback[] = [];
+  private readonly pendingMicrotasks = new Set<LuaQueuedMicrotask>();
   private nextObjectHandle = 1;
   private nextTimerId = 1;
   private nextFetchRequestId = 1;
@@ -575,6 +583,32 @@ export class LuaScriptRuntime implements LuaBindingContext {
     return this.scheduleTimer('timeout', callback, delay);
   }
 
+  scheduleMicrotask(callback: LuaValue): void {
+    if (this.pendingMicrotasks.size >= MAX_LUA_PENDING_MICROTASKS) {
+      throw new Error(`Lua queueMicrotask limit exceeded (${MAX_LUA_PENDING_MICROTASKS} pending callbacks per runtime)`);
+    }
+    const fn = this.requireFunctionToken(callback);
+    const record: LuaQueuedMicrotask = { callback: fn, retained: false };
+    const release = () => this.releaseQueuedMicrotask(record);
+    try {
+      this.retainFunction(fn);
+      record.retained = true;
+      this.pendingMicrotasks.add(record);
+      const accepted = this.enqueuePlatformMicrotask(() => {
+        if (!record.retained) return;
+        try {
+          if (!this.disposed) this.invokeCallback(fn, [], 'queuemicrotask');
+        } finally {
+          release();
+        }
+      }, release);
+      if (!accepted) throw new Error('The Engine microtask queue is disposed');
+    } catch (error) {
+      release();
+      throw error;
+    }
+  }
+
   scheduleInterval(callback: LuaValue, delay: number): number {
     return this.scheduleTimer('interval', callback, delay);
   }
@@ -629,6 +663,7 @@ export class LuaScriptRuntime implements LuaBindingContext {
     if (this.disposed) return;
     this.disposed = true;
     this.engine.cancelPlatformMicrotasks?.(this);
+    for (const record of [...this.pendingMicrotasks]) this.releaseQueuedMicrotask(record);
     let timerCleanupError: unknown;
     let timerCleanupFailed = false;
     for (const record of [...this.listenerRecords]) this.removeListenerRecord(record);
@@ -716,6 +751,7 @@ export class LuaScriptRuntime implements LuaBindingContext {
     this.registerGlobal('clearInterval', OP_GLOBAL_CLEAR_TIMER);
     this.registerGlobal('requestAnimationFrame', OP_GLOBAL_RAF);
     this.registerGlobal('cancelAnimationFrame', OP_GLOBAL_CANCEL_RAF);
+    this.registerGlobal('queueMicrotask', OP_GLOBAL_QUEUE_MICROTASK);
     this.registerGlobal('fetch', OP_GLOBAL_FETCH);
     this.registerGlobal('__aurora_json_decode', OP_GLOBAL_JSON_DECODE);
     this.registerGlobal('__aurora_resolve_lua_module', OP_GLOBAL_RESOLVE_LUA_MODULE);
@@ -792,6 +828,10 @@ export class LuaScriptRuntime implements LuaBindingContext {
         if (operationId === OP_GLOBAL_RAF) return this.dispatchGlobalRaf(state);
         if (operationId === OP_GLOBAL_CANCEL_RAF) {
           this.cancelRaf(this.readInteger(state, 1));
+          return 0;
+        }
+        if (operationId === OP_GLOBAL_QUEUE_MICROTASK) {
+          this.scheduleMicrotask(this.readLuaArgument(state, 1, 'Function') as LuaValue);
           return 0;
         }
         if (operationId === OP_GLOBAL_FETCH) return this.dispatchFetch(state);
@@ -1377,9 +1417,9 @@ export class LuaScriptRuntime implements LuaBindingContext {
     }
   }
 
-  private enqueuePlatformMicrotask(callback: () => void): boolean {
+  private enqueuePlatformMicrotask(callback: () => void, onDiscard?: () => void): boolean {
     if (typeof this.engine.enqueuePlatformMicrotask === 'function') {
-      return this.engine.enqueuePlatformMicrotask(callback, this);
+      return this.engine.enqueuePlatformMicrotask(callback, this, onDiscard);
     }
     // Legacy embedders without an Engine queue retain their former timer-based
     // task wakeup. Production Aurora Engines always use the bounded queue.
@@ -1986,6 +2026,13 @@ export class LuaScriptRuntime implements LuaBindingContext {
 
   private retainFunction(token: LuaFunctionToken): void {
     token.retainedUses++;
+  }
+
+  private releaseQueuedMicrotask(record: LuaQueuedMicrotask): void {
+    if (!record.retained) return;
+    record.retained = false;
+    this.pendingMicrotasks.delete(record);
+    this.releaseFunction(record.callback);
   }
 
   private releaseFunction(token: LuaFunctionToken): void {
