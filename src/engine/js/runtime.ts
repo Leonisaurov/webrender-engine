@@ -2024,6 +2024,9 @@ export class ScriptRuntime {
         node.value = domString(v, 'HTMLInputElement.value');
         this.engine.invalidate('layout');
       });
+      def('defaultValue', () => ctx.newString(node.defaultValue), (v) => {
+        node.defaultValue = domString(v, 'Element.defaultValue');
+      });
       def('type', () => ctx.newString(node.type), (v) => { node.type = domString(v, 'HTMLInputElement.type'); });
       def('name', () => ctx.newString(node.name ?? ''), (v) => { node.name = domString(v, 'HTMLInputElement.name'); });
       def('placeholder', () => ctx.newString(node.placeholder ?? ''), (v) => { node.placeholder = domString(v, 'HTMLInputElement.placeholder'); });
@@ -2061,6 +2064,11 @@ export class ScriptRuntime {
       def('checked', () => node.checked ? ctx.true : ctx.false, (v) => {
         node.checked = this.toBoolean(v);
         this.engine.invalidate('layout');
+      });
+    }
+    if (node.nodeType === 1 && node.tagName === 'input') {
+      def('defaultChecked', () => node.defaultChecked ? ctx.true : ctx.false, (v) => {
+        node.defaultChecked = this.toBoolean(v);
       });
     }
     if (node.nodeType === 1) {

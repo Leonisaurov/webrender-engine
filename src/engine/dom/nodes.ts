@@ -1439,6 +1439,7 @@ export class Element extends DomNode {
   get value(): string {
     if (this.tagName === 'input' && (this.type === 'checkbox' || this.type === 'radio')) return this.getAttribute('value') ?? 'on';
     if (this.tagName === 'select') return this._value ?? '';
+    if (this.tagName === 'textarea') return this._value ?? this.textContent;
     return this._value ?? this.getAttribute('value') ?? '';
   }
   set value(v: string) {
@@ -1464,6 +1465,22 @@ export class Element extends DomNode {
   get placeholder(): string { return this.getAttribute('placeholder') ?? ''; }
   set placeholder(v: string) { this.setAttribute('placeholder', v); }
   get maxLength(): number { return parseInt(this.getAttribute('maxlength') ?? '-1', 10); }
+  get defaultValue(): string {
+    if (this.tagName === 'input') return this.getAttribute('value') ?? '';
+    if (this.tagName === 'textarea') return this.textContent;
+    return '';
+  }
+  set defaultValue(value: string) {
+    const next = String(value);
+    if (this.tagName === 'input') this.setAttribute('value', next);
+    else if (this.tagName === 'textarea') this.textContent = next;
+  }
+  get defaultChecked(): boolean { return this.tagName === 'input' && this.hasAttribute('checked'); }
+  set defaultChecked(value: boolean) {
+    if (this.tagName !== 'input') return;
+    if (value) this.setAttribute('checked', '');
+    else this.removeAttribute('checked');
+  }
   get willValidate(): boolean {
     if (!['input', 'select', 'textarea', 'button'].includes(this.tagName) || this.disabled) return false;
     if ((this.tagName === 'input' || this.tagName === 'textarea') && this.readOnly) return false;
@@ -1581,7 +1598,7 @@ export class Element extends DomNode {
         .filter((field) => FORM_DATA_CONTROL_TAGS.has(field.tagName))
       : [this];
     for (const field of fields) {
-      field._value = field.getAttribute('value') ?? '';
+      field._value = field.tagName === 'textarea' ? null : field.getAttribute('value') ?? '';
       field._state.checked = field.hasAttribute('checked');
       field._onAttrsChanged?.();
     }

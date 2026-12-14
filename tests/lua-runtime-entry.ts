@@ -355,6 +355,33 @@ const source = `
   assert(namedControl.name == "lua-name" and namedControl:hasAttribute("name")
     and namedData:get("lua-name") == "Ada",
     "Element.name reflects the name attribute and supplies the FormData key")
+  local defaultsForm = document:createElement("form")
+  local defaultInput = document:createElement("input")
+  local defaultTextarea = document:createElement("textarea")
+  local defaultCheckbox = document:createElement("input")
+  defaultCheckbox.type = "checkbox"
+  defaultInput.defaultValue = "initial input"
+  defaultTextarea.defaultValue = "initial textarea"
+  defaultCheckbox.defaultChecked = true
+  defaultsForm:append(defaultInput, defaultTextarea, defaultCheckbox)
+  assert(defaultInput.defaultValue == "initial input" and defaultInput.value == "initial input"
+    and defaultTextarea.defaultValue == "initial textarea" and defaultTextarea.value == "initial textarea"
+    and defaultCheckbox.defaultChecked and defaultCheckbox.checked,
+    "defaultValue and defaultChecked initialize live form control values")
+  defaultInput.value = "edited input"
+  defaultInput.defaultValue = "reset input"
+  defaultTextarea.value = "edited textarea"
+  defaultTextarea.defaultValue = "reset textarea"
+  defaultCheckbox.checked = false
+  defaultCheckbox.defaultChecked = true
+  assert(defaultInput.value == "edited input" and defaultInput.defaultValue == "reset input"
+    and defaultTextarea.value == "edited textarea" and defaultTextarea.defaultValue == "reset textarea"
+    and not defaultCheckbox.checked and defaultCheckbox.defaultChecked,
+    "changing default values leaves dirty live input, textarea, and checkbox state intact")
+  defaultsForm:reset()
+  assert(defaultInput.value == "reset input" and defaultTextarea.value == "reset textarea"
+    and defaultCheckbox.checked and defaultCheckbox.defaultChecked,
+    "form.reset restores input, textarea, and checkbox defaults")
   local typedControl = document:createElement("input")
   assert(typedControl.type == "text", "input type defaults to text")
   typedControl.type = "email"

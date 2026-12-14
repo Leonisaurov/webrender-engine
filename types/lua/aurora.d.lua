@@ -213,6 +213,8 @@ function DOMRectReadOnly:toJSON() end
 ---@field type string
 ---@field name string
 ---@field placeholder string
+---@field defaultValue string
+---@field defaultChecked boolean
 ---@field className string
 ---@field innerHTML string
 ---@field innerText string

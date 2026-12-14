@@ -441,6 +441,32 @@ try {
       associatedForm.id = 'js-renamed-form';
       assertGuest(externalAssociatedControl.form === null,
         'Element.form reflects form id changes without a stale association cache');
+      const defaultsForm = document.createElement('form');
+      const defaultInput = document.createElement('input');
+      const defaultTextarea = document.createElement('textarea');
+      const defaultCheckbox = document.createElement('input');
+      defaultCheckbox.type = 'checkbox';
+      defaultInput.defaultValue = 'initial input';
+      defaultTextarea.defaultValue = 'initial textarea';
+      defaultCheckbox.defaultChecked = true;
+      defaultsForm.append(defaultInput, defaultTextarea, defaultCheckbox);
+      const defaultsInitializeLiveValues = defaultInput.defaultValue === 'initial input' &&
+        defaultInput.value === 'initial input' && defaultTextarea.defaultValue === 'initial textarea' &&
+        defaultTextarea.value === 'initial textarea' && defaultCheckbox.defaultChecked && defaultCheckbox.checked;
+      defaultInput.value = 'edited input';
+      defaultInput.defaultValue = 'reset input';
+      defaultTextarea.value = 'edited textarea';
+      defaultTextarea.defaultValue = 'reset textarea';
+      defaultCheckbox.checked = false;
+      defaultCheckbox.defaultChecked = true;
+      const defaultsPreserveLiveValues = defaultInput.value === 'edited input' &&
+        defaultInput.defaultValue === 'reset input' && defaultTextarea.value === 'edited textarea' &&
+        defaultTextarea.defaultValue === 'reset textarea' && !defaultCheckbox.checked && defaultCheckbox.defaultChecked;
+      defaultsForm.reset();
+      assertGuest(defaultsInitializeLiveValues && defaultsPreserveLiveValues &&
+        defaultInput.value === 'reset input' && defaultTextarea.value === 'reset textarea' &&
+        defaultCheckbox.checked && defaultCheckbox.defaultChecked,
+      'defaultValue and defaultChecked keep live edits separate and form.reset restores defaults');
       const requiredControl = document.createElement('input');
       const startsOptional = !requiredControl.required && requiredControl.checkValidity() &&
         requiredControl.validity.valid && !requiredControl.validity.valueMissing && requiredControl.willValidate;

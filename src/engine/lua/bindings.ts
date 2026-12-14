@@ -465,6 +465,14 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
     if (args.length) target.name = String(args[0] ?? '');
     else return target.name;
   },
+  'Element.defaultValue': (target, args) => {
+    if (args.length) target.defaultValue = String(args[0] ?? '');
+    else return target.defaultValue;
+  },
+  'Element.defaultChecked': (target, args) => {
+    if (args.length) target.defaultChecked = !!args[0];
+    else return target.defaultChecked;
+  },
   'Element.placeholder': (target, args) => {
     if (args.length) target.placeholder = String(args[0] ?? '');
     else return target.placeholder;
