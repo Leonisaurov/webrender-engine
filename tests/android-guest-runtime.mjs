@@ -2031,6 +2031,34 @@ assert.equal(await vm.runInContext('writableLimitPromise', context), 'RangeError
   'WritableStream rejects bodies larger than the Android 512 KiB queue limit');
 assert.equal(await vm.runInContext('writableAbortPromise', context), 'true|true|stop|stop|stop|true',
   'WritableStream abort rejects closed, signals its controller, calls sink.abort and releases the writer');
+runtime.evalScript(`globalThis.pipeToPromise = (async () => {
+  const values = [], source = ReadableStream.from([new Uint8Array([1]), new Uint8Array([2])]);
+  const destination = new WritableStream({ write(chunk) { values.push(chunk[0]); }, close() { values.push('closed'); } });
+  await source.pipeTo(destination);
+  return [values.join(','), source.locked, destination.locked].join('|');
+})();
+globalThis.pipePreventClosePromise = (async () => {
+  const values = [], source = ReadableStream.from(['open']);
+  const destination = new WritableStream({ write(value) { values.push(value); }, close() { values.push('closed'); } });
+  await source.pipeTo(destination, { preventClose: true });
+  const writer = destination.getWriter(), remainedWritable = writer.desiredSize === 1;
+  await writer.close(); writer.releaseLock();
+  return [values.join(','), remainedWritable].join('|');
+})();
+globalThis.pipeThroughPromise = (async () => {
+  let outputController;
+  const readable = new ReadableStream({ start(controller) { outputController = controller; } });
+  const writable = new WritableStream({ write(value) { outputController.enqueue(value.toUpperCase()); }, close() { outputController.close(); } });
+  const output = ReadableStream.from(['a', 'b']).pipeThrough({ readable, writable }), reader = output.getReader();
+  const first = await reader.read(), second = await reader.read(), done = await reader.read(); reader.releaseLock();
+  return [first.value, second.value, done.done].join('|');
+})();`);
+assert.equal(await vm.runInContext('pipeToPromise', context), '1,2,closed|false|false',
+  'ReadableStream.pipeTo writes in order, closes the destination and releases both locks');
+assert.equal(await vm.runInContext('pipePreventClosePromise', context), 'open,closed|true',
+  'ReadableStream.pipeTo honors preventClose and leaves its destination writable');
+assert.equal(await vm.runInContext('pipeThroughPromise', context), 'A|B|true',
+  'ReadableStream.pipeThrough returns and fills the transform readable while piping into its writable');
 runtime.evalScript(`globalThis.requestBodyPromise = (async () => {
   const request = new Request('/upload', { method: 'POST', body: 'request body' });
   const clone = request.clone(), reader = request.body.getReader();
