@@ -936,6 +936,8 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
   'Event.deltaX': (target) => target.deltaX,
   'Event.deltaY': (target) => target.deltaY,
   'Event.deltaMode': (target) => target.deltaMode,
+  'Event.data': (target) => target.data,
+  'Event.inputType': (target) => target.inputType,
   'Event.detail': (target) => target.detail ?? 0,
   'Event.relatedTarget': (target) => target.relatedTarget,
   'Event.preventDefault': (target) => target.preventDefault(),

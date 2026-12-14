@@ -32,6 +32,9 @@
 ---@field deltaX? number
 ---@field deltaY? number
 ---@field deltaMode? integer
+---@class InputEventInit: EventInit
+---@field data? string|nil
+---@field inputType? string
 ---@class MutationObserverOptions
 ---@field childList? boolean
 ---@field attributes? boolean
@@ -674,6 +677,8 @@ function Performance:now() end
 ---@field deltaX number (read-only)
 ---@field deltaY number (read-only)
 ---@field deltaMode integer (read-only)
+---@field data string|nil (read-only)
+---@field inputType string (read-only)
 ---@field detail any (read-only)
 ---@field relatedTarget EventTarget|nil (read-only)
 local Event = {}
@@ -849,6 +854,9 @@ MouseEvent = nil
 
 ---@type fun(type: string, wheelEventInitDict?: WheelEventInit): Event
 WheelEvent = nil
+
+---@type fun(type: string, inputEventInitDict?: InputEventInit): Event
+InputEvent = nil
 
 ---@type AuroraTask
 task = nil

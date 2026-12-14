@@ -2348,7 +2348,7 @@ export class ScriptRuntime {
     for (const k of ['key', 'code', 'inputType']) {
       if (typeof ev[k] === 'string') this.setPropD(obj, k, ctx.newString(ev[k]));
     }
-    if (ev.data !== null && ev.data !== undefined) this.setPropD(obj, 'data', ctx.newString(ev.data));
+    this.setPropD(obj, 'data', ev.data === null || ev.data === undefined ? ctx.null : ctx.newString(ev.data));
     this.setPropD(obj, 'detail', ev.detail !== null && typeof ev.detail === 'number' ? ctx.newNumber(ev.detail) : ctx.newNumber(0));
     this.setPropD(obj, 'eventPhase', ctx.newNumber(ev.eventPhase ?? 0));
     ctx.setProp(obj, 'isTrusted', ctx.false);
@@ -2422,6 +2422,12 @@ export class ScriptRuntime {
       h.dispose();
       return v;
     };
+    const readNullableStr = (name: string) => {
+      const h = ctx.getProp(wrapper, name);
+      const value = ctx.typeof(h) === 'string' ? ctx.getString(h) : null;
+      h.dispose();
+      return value;
+    };
     const ev = new EngineEvent(type, { bubbles: readBool('bubbles'), cancelable: readBool('cancelable') });
     ev.defaultPrevented = readBool('defaultPrevented');
     ev.propagationStopped = readBool('__auroraStopped');
@@ -2432,6 +2438,7 @@ export class ScriptRuntime {
     ev.pageY = readNum('pageY') || ev.clientY;
     ev.key = readStr('key');
     ev.code = readStr('code');
+    ev.data = readNullableStr('data');
     ev.inputType = readStr('inputType');
     ev.detail = readNum('detail');
     ev.button = readNum('button');

@@ -396,6 +396,105 @@ const clickAt = async (docX, docY) => {
     wheel.luaWindow?.startsWith('5|true|true|0|1|2'), JSON.stringify(wheel));
 }
 
+// ------------------------------------------------------------------
+// 12. InputEvent: edición de texto y cancelación de keydown
+// ------------------------------------------------------------------
+{
+  const textInput = await page.evaluate(async () => {
+    const e = window.__ENGINE__;
+    const input = e.document.createElement('input');
+    input.id = 'input-event-probe';
+    input.value = 'abc';
+    input._caret = 3;
+    input.setAttribute('style', 'position:fixed;left:20px;top:20px;width:160px;height:24px;z-index:2147483647');
+    const textarea = e.document.createElement('textarea');
+    textarea.id = 'input-event-textarea-probe';
+    textarea.value = 'xy';
+    textarea._caret = 1;
+    e.document.body.append(input, textarea);
+    e.invalidate('style');
+    e.flushLayout();
+    e.requestFocus(input);
+
+    e.scriptRuntime.evalScript(`
+      globalThis.__inputEventSamples = [];
+      const input = document.getElementById('input-event-probe');
+      const textarea = document.getElementById('input-event-textarea-probe');
+      for (const [name, target] of [['input', input], ['textarea', textarea]]) {
+        target.addEventListener('input', event => globalThis.__inputEventSamples.push([
+          name, event.data, event.inputType, event.cancelable,
+          event.target === target, event.currentTarget === target, event.eventPhase,
+        ]));
+      }
+      input.addEventListener('keydown', event => {
+        if (event.key === 'Q') event.preventDefault();
+      });
+    `);
+    const luaReady = await e.runLuaScript(`
+      local input = document:getElementById('input-event-probe')
+      local textarea = document:getElementById('input-event-textarea-probe')
+      local inputCount, deletionCount = 0, 0
+      input:addEventListener('input', function(event)
+        inputCount = inputCount + 1
+        if event.inputType:sub(1, 6) == 'delete' and event.data == nil then
+          deletionCount = deletionCount + 1
+        end
+        input:setAttribute('data-lua-input-summary', tostring(inputCount) .. '|'
+          .. event.inputType .. '|' .. tostring(event.data) .. '|' .. tostring(deletionCount))
+      end)
+      textarea:addEventListener('input', function(event)
+        textarea:setAttribute('data-lua-textarea-summary', event.inputType .. '|'
+          .. tostring(event.data == '\\n'))
+      end)
+    `, 'input-event-editing.lua');
+
+    const dispatchKey = key => {
+      const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+      e.canvas.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    const hostPrevented = [];
+    hostPrevented.push(dispatchKey('Backspace'));
+    const afterBackspace = input.value;
+    input._caret = 1;
+    hostPrevented.push(dispatchKey('Delete'));
+    const afterDelete = input.value;
+    input._caret = 1;
+    hostPrevented.push(dispatchKey('Z'));
+    const afterInsert = input.value;
+    e.requestFocus(textarea);
+    textarea._caret = 1;
+    hostPrevented.push(dispatchKey('Enter'));
+    const afterLineBreak = textarea.value;
+    e.requestFocus(input);
+    input._caret = 2;
+    hostPrevented.push(dispatchKey('Q'));
+    const afterCanceledKeydown = input.value;
+    const samples = JSON.parse(e.scriptRuntime.evalScript('JSON.stringify(globalThis.__inputEventSamples)'));
+    const luaInputSummary = input.getAttribute('data-lua-input-summary');
+    const luaTextareaSummary = textarea.getAttribute('data-lua-textarea-summary');
+    e.requestFocus(null);
+    input.remove();
+    textarea.remove();
+    e.invalidate('dom');
+    return {
+      luaReady, hostPrevented, afterBackspace, afterDelete, afterInsert,
+      afterLineBreak, afterCanceledKeydown, samples, luaInputSummary, luaTextareaSummary,
+    };
+  });
+  const metadataOkay = textInput.samples?.length === 4 &&
+    textInput.samples[0].join('|') === 'input||deleteContentBackward|false|true|true|2' &&
+    textInput.samples[1].join('|') === 'input||deleteContentForward|false|true|true|2' &&
+    textInput.samples[2].join('|') === 'input|Z|insertText|false|true|true|2' &&
+    textInput.samples[3].join('|') === 'textarea|\n|insertLineBreak|false|true|true|2';
+  check('input: metadatos de edición y keydown cancelable', textInput.luaReady &&
+    textInput.hostPrevented.length === 5 && textInput.hostPrevented.every(Boolean) &&
+    textInput.afterBackspace === 'ab' && textInput.afterDelete === 'a' && textInput.afterInsert === 'aZ' &&
+    textInput.afterLineBreak === 'x\ny' && textInput.afterCanceledKeydown === 'aZ' && metadataOkay &&
+    textInput.luaInputSummary === '3|insertText|Z|2' && textInput.luaTextareaSummary === 'insertLineBreak|true',
+    JSON.stringify(textInput));
+}
+
 import { writeFileSync } from 'node:fs';
 const passed = results.filter(r => r.ok).length;
 writeFileSync('tests/interaction-results.json', JSON.stringify({

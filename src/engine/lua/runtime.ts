@@ -199,6 +199,7 @@ const OP_GLOBAL_QUEUE_MICROTASK = -1018;
 const OP_GLOBAL_KEYBOARD_EVENT_CONSTRUCTOR = -1019;
 const OP_GLOBAL_MOUSE_EVENT_CONSTRUCTOR = -1020;
 const OP_GLOBAL_WHEEL_EVENT_CONSTRUCTOR = -1021;
+const OP_GLOBAL_INPUT_EVENT_CONSTRUCTOR = -1022;
 
 const INSTRUCTION_GUARD_SOURCE = `
 do
@@ -790,6 +791,7 @@ export class LuaScriptRuntime implements LuaBindingContext {
     this.registerGlobal('KeyboardEvent', OP_GLOBAL_KEYBOARD_EVENT_CONSTRUCTOR);
     this.registerGlobal('MouseEvent', OP_GLOBAL_MOUSE_EVENT_CONSTRUCTOR);
     this.registerGlobal('WheelEvent', OP_GLOBAL_WHEEL_EVENT_CONSTRUCTOR);
+    this.registerGlobal('InputEvent', OP_GLOBAL_INPUT_EVENT_CONSTRUCTOR);
 
     const module = this.module!;
     const state = this.state;
@@ -875,6 +877,7 @@ export class LuaScriptRuntime implements LuaBindingContext {
         if (operationId === OP_GLOBAL_KEYBOARD_EVENT_CONSTRUCTOR) return this.dispatchCreateKeyboardEvent(state);
         if (operationId === OP_GLOBAL_MOUSE_EVENT_CONSTRUCTOR) return this.dispatchCreateMouseEvent(state);
         if (operationId === OP_GLOBAL_WHEEL_EVENT_CONSTRUCTOR) return this.dispatchCreateWheelEvent(state);
+        if (operationId === OP_GLOBAL_INPUT_EVENT_CONSTRUCTOR) return this.dispatchCreateInputEvent(state);
 
         const operation = this.operationsById.get(operationId);
         if (!operation) throw new Error(`unknown Aurora Lua operation ${operationId}`);
@@ -1231,12 +1234,21 @@ export class LuaScriptRuntime implements LuaBindingContext {
     ]);
   }
 
+  private dispatchCreateInputEvent(state: number): number {
+    return this.dispatchCreateMouseOrKeyboardEvent(state, 'InputEvent', [
+      { name: 'bubbles', type: 'boolean', fallback: false },
+      { name: 'cancelable', type: 'boolean', fallback: false },
+      { name: 'data', type: 'DOMString?', fallback: null },
+      { name: 'inputType', type: 'DOMString', fallback: '' },
+    ]);
+  }
+
   private dispatchCreateMouseOrKeyboardEvent(
     state: number,
-    constructorName: 'MouseEvent' | 'KeyboardEvent' | 'WheelEvent',
+    constructorName: 'MouseEvent' | 'KeyboardEvent' | 'WheelEvent' | 'InputEvent',
     fields: ReadonlyArray<{
       name: string;
-      type: 'DOMString' | 'boolean' | 'double' | 'long' | 'unsigned short' | 'unsigned long' | 'EventTarget?';
+      type: 'DOMString' | 'DOMString?' | 'boolean' | 'double' | 'long' | 'unsigned short' | 'unsigned long' | 'EventTarget?';
       fallback: unknown;
     }>,
   ): number {

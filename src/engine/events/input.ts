@@ -284,11 +284,13 @@ export class InputController {
   }
 
   private handleTextInput(input: Element, e: KeyboardEvent, keyNotPrevented: boolean) {
-    void keyNotPrevented;
+    if (!keyNotPrevented) return;
     const isMultiline = input.tagName === 'textarea';
     let value = input.value ?? '';
     let caret = (input as any)._caret ?? value.length;
     let changed = false;
+    let inputType = '';
+    let data: string | null = null;
 
     const moveCaret = (delta: number) => {
       caret = Math.max(0, Math.min(value.length, caret + delta));
@@ -299,11 +301,13 @@ export class InputController {
         value = value.slice(0, caret - 1) + value.slice(caret);
         caret--;
         changed = true;
+        inputType = 'deleteContentBackward';
       }
     } else if (e.key === 'Delete') {
       if (caret < value.length) {
         value = value.slice(0, caret) + value.slice(caret + 1);
         changed = true;
+        inputType = 'deleteContentForward';
       }
     } else if (e.key === 'ArrowLeft') {
       moveCaret(-1);
@@ -318,6 +322,8 @@ export class InputController {
         value = value.slice(0, caret) + '\n' + value.slice(caret);
         caret++;
         changed = true;
+        inputType = 'insertLineBreak';
+        data = '\n';
       } else {
         // envío implícito del formulario
         const form = input.form;
@@ -337,12 +343,14 @@ export class InputController {
       value = value.slice(0, caret) + e.key + value.slice(caret);
       caret++;
       changed = true;
+      inputType = 'insertText';
+      data = e.key;
     }
 
     (input as any)._caret = caret;
     if (changed) {
       input.value = value;
-      const inputEv = new EngineEvent('input', { data: e.key, inputType: 'insertText', bubbles: true, cancelable: false });
+      const inputEv = new EngineEvent('input', { data, inputType, bubbles: true, cancelable: false });
       dispatchEvent(input, inputEv);
     }
     this.engine.requestPaint();

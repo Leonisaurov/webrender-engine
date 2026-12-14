@@ -214,6 +214,7 @@ try {
       const keyboardEvent = new KeyboardEvent('keydown', { key: 'x' });
       const mouseEvent = new MouseEvent('click', { clientX: 1, clientY: 2 });
       const wheelEvent = new WheelEvent('wheel', { deltaX: -2.5, deltaY: 4, deltaMode: 1 });
+      const inputEvent = new InputEvent('input', { data: 'x', inputType: 'insertText' });
       const surfaces = {
         EventTarget: [window],
         Node: [element],
@@ -231,7 +232,7 @@ try {
         FormData: [new FormData()],
         ValidityState: [input.validity],
         Performance: [window.performance],
-        Event: [event, keyboardEvent, mouseEvent, wheelEvent],
+        Event: [event, keyboardEvent, mouseEvent, wheelEvent, inputEvent],
         MutationObserver: [observer],
         MutationRecord: [record],
         Window: [window],

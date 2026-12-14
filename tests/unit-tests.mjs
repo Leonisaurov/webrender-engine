@@ -2103,9 +2103,19 @@ const results = await page.evaluate(async () => {
         ]);
         event.preventDefault();
       }, { once: true });
+      document.body.addEventListener('lua-input-constructor', event => {
+        globalThis.__luaConstructedEventFields.push([
+          'input', event.type, event.bubbles, event.cancelable, event.data, event.inputType,
+          event.target === document.body, event.currentTarget === document.body, event.eventPhase,
+        ]);
+      }, { once: true });
     `);
     const runtimeReady = await E.runLuaScript(`
       local body = document.body
+      body:addEventListener('quickjs-input-constructor', function(event)
+        body:setAttribute('data-quickjs-input-check', tostring(event.data == 'from JS') .. '|'
+          .. tostring(event.inputType == 'insertReplacementText'))
+      end, { once = true })
       local luaSawKeyboardFields = false
       body:addEventListener('lua-keyboard-constructor', function(event)
         luaSawKeyboardFields = event.key == 'A' and event.code == 'KeyA' and event['repeat']
@@ -2150,12 +2160,28 @@ const results = await page.evaluate(async () => {
       local wheelAllowed = body:dispatchEvent(wheel)
       body:setAttribute('data-lua-wheel-check', tostring(luaSawWheelFields) .. '|'
         .. tostring(wheel.defaultPrevented) .. '|' .. tostring(not wheelAllowed))
+
+      local defaultInput = InputEvent('input')
+      assert(not defaultInput.bubbles and not defaultInput.cancelable and defaultInput.data == nil
+        and defaultInput.inputType == '')
+      local luaSawInputFields = false
+      body:addEventListener('lua-input-constructor', function(event)
+        luaSawInputFields = event.data == 'from Lua' and event.inputType == 'insertText'
+      end, { once = true })
+      local inputEvent = InputEvent('lua-input-constructor', {
+        bubbles = true, cancelable = true, data = 'from Lua', inputType = 'insertText',
+      })
+      assert(body:dispatchEvent(inputEvent) and luaSawInputFields)
     `, 'lua-input-event-constructors.lua');
     if (!runtimeReady) return { ok: false, info: 'Lua runtime did not initialize' };
+    E.scriptRuntime.evalScript(`document.body.dispatchEvent(new InputEvent('quickjs-input-constructor', {
+      bubbles: true, cancelable: false, data: 'from JS', inputType: 'insertReplacementText',
+    }));`);
     const quickJsObserved = E.scriptRuntime.evalScript('JSON.stringify(globalThis.__luaConstructedEventFields)');
     const luaKeyboardObserved = E.document.body.getAttribute('data-lua-keyboard-check');
     const luaMouseObserved = E.document.body.getAttribute('data-lua-mouse-check');
     const luaWheelObserved = E.document.body.getAttribute('data-lua-wheel-check');
+    const quickJsToLuaInputObserved = E.document.body.getAttribute('data-quickjs-input-check');
     const expected = JSON.stringify([
       [
         'keyboard', 'lua-keyboard-constructor', true, true, 'A', 'KeyA', true, true, true, true, true,
@@ -2168,13 +2194,17 @@ const results = await page.evaluate(async () => {
       [
         'wheel', 'lua-wheel-constructor', true, true, -1.5, 4.25, 2, true, true, 2,
       ],
+      [
+        'input', 'lua-input-constructor', true, true, 'from Lua', 'insertText', true, true, 2,
+      ],
     ]);
     return quickJsObserved === expected
       && luaKeyboardObserved === 'true|true|true'
       && luaMouseObserved === 'true|true|true'
       && luaWheelObserved === 'true|true|true'
+      && quickJsToLuaInputObserved === 'true|true'
       ? true
-      : { ok: false, info: `QuickJS=${quickJsObserved}; Lua keyboard=${luaKeyboardObserved}; Lua mouse=${luaMouseObserved}; Lua wheel=${luaWheelObserved}` };
+      : { ok: false, info: `QuickJS=${quickJsObserved}; Lua keyboard=${luaKeyboardObserved}; Lua mouse=${luaMouseObserved}; Lua wheel=${luaWheelObserved}; QuickJS→Lua input=${quickJsToLuaInputObserved}` };
   });
   test('eventos: hover cambia estilos', () => {
     const link = E.document.querySelector('.nav-link');

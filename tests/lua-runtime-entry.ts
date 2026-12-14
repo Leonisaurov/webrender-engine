@@ -687,6 +687,9 @@ assert.equal(await runtime.execute(`
   local defaultWheel = WheelEvent("wheel")
   assert(not defaultWheel.bubbles and not defaultWheel.cancelable and defaultWheel.deltaX == 0
     and defaultWheel.deltaY == 0 and defaultWheel.deltaMode == 0)
+  local defaultInput = InputEvent("input")
+  assert(not defaultInput.bubbles and not defaultInput.cancelable and defaultInput.data == nil
+    and defaultInput.inputType == "")
   local keyboard = KeyboardEvent("lua-keyboard", {
     bubbles = true, cancelable = true, key = "A", code = "KeyA", ["repeat"] = true,
     altKey = true, ctrlKey = true, shiftKey = true, metaKey = true,
@@ -738,6 +741,18 @@ assert.equal(await runtime.execute(`
     event:preventDefault()
   end, { once = true })
   assert(wheelTarget:dispatchEvent(wheel) == false and wheelSeen and wheel.defaultPrevented)
+  local inputEvent = InputEvent("lua-input", {
+    bubbles = true, cancelable = true, data = "typed", inputType = "insertText",
+  })
+  assert(inputEvent.bubbles and inputEvent.cancelable and inputEvent.data == "typed"
+    and inputEvent.inputType == "insertText")
+  local inputTarget = document:createElement("input")
+  local inputSeen = false
+  inputTarget:addEventListener("lua-input", function(event)
+    inputSeen = event.data == "typed" and event.inputType == "insertText"
+      and event.target == inputTarget and event.currentTarget == inputTarget
+  end, { once = true })
+  assert(inputTarget:dispatchEvent(inputEvent) and inputSeen)
   local parent = document:createElement("div")
   local target = document:createElement("button")
   parent:appendChild(target)
