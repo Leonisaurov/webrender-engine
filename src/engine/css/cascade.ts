@@ -28,6 +28,7 @@ export interface StyleContext {
   containerActive: (c: ContainerCondition | null, el: Element) => boolean;
   queryContainerSizes?: (el: Element) => QueryContainerSizes;
   environmentValue?: (name: string) => string | null;
+  mediaSignature?: () => string;
   colorSchemeDark?: boolean;
 }
 
@@ -1863,6 +1864,11 @@ export class StyleEngine {
     return id;
   }
 
+  private sheetActive(sheet: StyleSheet): boolean {
+    const media = sheet.mediaText?.trim();
+    return !sheet.disabled && (!media || this.ctx.mediaActive(parseMediaCondition(media)));
+  }
+
   private ruleIndex() {
     const sheets = this.ctx.sheets;
     const fingerprint = (s: StyleSheet) => {
@@ -1873,16 +1879,16 @@ export class StyleEngine {
         .filter((rule): rule is StyleRule => 'selectorText' in rule)
         .map(rule => `${rule.selectorText}:${rule.startingStyle ? 'starting' : ''}:${rule.namespaces.defaultNamespace ?? ''}:${Object.entries(rule.namespaces.prefixes).join(',')}`)
         .join(';');
-      return `${this.sheetId(s)}#${s.disabled ? 1 : 0}#${s.url ?? ''}#${s.rules.length}#${(s.rules[0] as StyleRule)?.selectorText ?? ''}#${s.layerOrder.join(',')}#${namespaceRules}#${registrations}`;
+      return `${this.sheetId(s)}#${s.disabled ? 1 : 0}#${s.mediaText ?? ''}#${s.url ?? ''}#${s.rules.length}#${(s.rules[0] as StyleRule)?.selectorText ?? ''}#${s.layerOrder.join(',')}#${namespaceRules}#${registrations}`;
     };
-    const key = `${this.registrationVersion}|${this.ctx.viewport.width}x${this.ctx.viewport.height}|` +
+    const key = `${this.registrationVersion}|${this.ctx.viewport.width}x${this.ctx.viewport.height}|${this.ctx.mediaSignature?.() ?? ''}|` +
       fingerprint(this.uaSheet) + '|' + sheets.map(fingerprint).join(',');
     const cached = this.ruleIndexCache;
     if (cached && cached.key === key) return cached.byKey;
     const byKey = new Map<string, Array<{ rule: StyleRule; sel: number; origin: 'ua' | 'author' }>>();
     this.registeredProperties.clear();
     for (const sheet of sheets) {
-      if (sheet.disabled) continue;
+      if (!this.sheetActive(sheet)) continue;
       for (const rule of sheet.rules) {
         if ('type' in rule && rule.type === 'property' && this.ctx.mediaActive(rule.media) &&
             !this.registeredProperties.has(rule.name)) {
@@ -1900,7 +1906,7 @@ export class StyleEngine {
     const children = new Map<string, string[]>();
     this.hasStartingStyleRules = false;
     for (const sheet of sheets) {
-      if (sheet.disabled) continue;
+      if (!this.sheetActive(sheet)) continue;
       for (const name of sheet.layerOrder ?? []) {
         const parts = name.split('.');
         let parent = '';
@@ -1924,7 +1930,7 @@ export class StyleEngine {
     rankLayers('');
     let cascadeOrder = 0;
     const addSheet = (sheet: StyleSheet, origin: 'ua' | 'author') => {
-      if (sheet.disabled) return;
+      if (!this.sheetActive(sheet)) return;
       for (const rule of sheet.rules as StyleRule[]) {
         if (rule.selectorText === undefined) continue; // keyframes/fontface/import
         if (rule.startingStyle) this.hasStartingStyleRules = true;

@@ -99,6 +99,20 @@ const engine = {
     this.invalidate('style');
     return true;
   },
+  isStyleSheetActive(sheet) {
+    const media = String(sheet.mediaText ?? '');
+    return !sheet.disabled && (!media.includes('min-width: 500px') || this.viewportWidth >= 500);
+  },
+  setStyleSheetMedia(sheet, mediaText) {
+    sheet.mediaText = mediaText;
+    if (sheet.ownerNode) {
+      if (mediaText) sheet.ownerNode.setAttribute('media', mediaText);
+      else sheet.ownerNode.removeAttribute('media');
+    }
+    this.lastMediaStyleSheet = sheet;
+    this.invalidate('style');
+    return true;
+  },
   flushLayout() {},
   setRootScroll(x, y) { this.rootScroll = { x, y }; },
   setElementScroll(element, x, y) { element._primaryBox.scroll.x = x; element._primaryBox.scroll.y = y; },
@@ -456,6 +470,32 @@ assert.equal(engine.lastDisabledStyleSheet, engine.styleSheets[0],
   'CSSStyleSheet.disabled routes through Aurora so rendering can skip the disabled stylesheet');
 assert.equal(engine.lastInvalidation, 'style',
   'enabling or disabling a CSSStyleSheet invalidates styles and layout');
+runtime.evalScript(`(() => {
+  const sheet = document.styleSheets.item(0);
+  const media = sheet.media;
+  const sameMediaList = sheet.media === media;
+  const emptyState = [media instanceof MediaList, Object.prototype.toString.call(media), media.length,
+    media.item(0), 'media' in sheet].join('|');
+  media.mediaText = '(min-width: 500px)';
+  const sourceMedia = sheet.ownerNode.media;
+  const minimumWidth = media.item(0);
+  media.appendMedium('screen');
+  const appended = [media.length, media[1], media.mediaText].join('|');
+  let missingMedium = '';
+  try { media.deleteMedium('print'); } catch (error) { missingMedium = error.name; }
+  media.deleteMedium('(min-width: 500px)');
+  const afterDelete = media.mediaText;
+  media.mediaText = '';
+  globalThis.cssomMediaResult = [sameMediaList, emptyState, sourceMedia, minimumWidth,
+    appended, missingMedium, afterDelete, media.length, sheet.ownerNode.media].join('|');
+})()`);
+assert.equal(vm.runInContext('cssomMediaResult', context),
+  'true|true|[object MediaList]|0||true|(min-width: 500px)|(min-width: 500px)|2|screen|(min-width: 500px), screen|NotFoundError|screen|0|',
+  'CSSStyleSheet.media exposes a live MediaList with indexed media, source-element reflection, mutation and NotFoundError');
+assert.equal(engine.lastMediaStyleSheet, engine.styleSheets[0],
+  'MediaList mutation routes through Aurora to update stylesheet conditions');
+assert.equal(engine.isStyleSheetActive(engine.styleSheets[0]), true,
+  'clearing MediaList mediaText restores the stylesheet');
 runtime.evalScript(`
   {
     const sheet = document.styleSheets.item(0);

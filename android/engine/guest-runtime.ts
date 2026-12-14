@@ -119,7 +119,7 @@ const BOOTSTRAP = [
   '  class CSSStyleSheetList { constructor() { throw new TypeError("Illegal constructor"); } } Object.defineProperty(CSSStyleSheetList.prototype, Symbol.toStringTag, { value: "StyleSheetList" });',
   '  class CSSRuleList { constructor() { throw new TypeError("Illegal constructor"); } } Object.defineProperty(CSSRuleList.prototype, Symbol.toStringTag, { value: "CSSRuleList" });',
   '  class CSSRule { constructor() { throw new TypeError("Illegal constructor"); } } Object.defineProperty(CSSRule.prototype, Symbol.toStringTag, { value: "CSSRule" }); for (const [name, value] of Object.entries({ STYLE_RULE: 1, IMPORT_RULE: 3, FONT_FACE_RULE: 5, KEYFRAMES_RULE: 7, KEYFRAME_RULE: 8, UNKNOWN_RULE: 0 })) { Object.defineProperty(CSSRule, name, { value }); Object.defineProperty(CSSRule.prototype, name, { value }); }',
-  '  class CSSStyleRule extends CSSRule {} class CSSImportRule extends CSSRule {} class CSSFontFaceRule extends CSSRule {} class CSSKeyframesRule extends CSSRule {} class CSSKeyframeRule extends CSSRule {} class CSSStyleSheet { constructor() { throw new TypeError("Illegal constructor"); } }',
+  '  class CSSStyleRule extends CSSRule {} class CSSImportRule extends CSSRule {} class CSSFontFaceRule extends CSSRule {} class CSSKeyframesRule extends CSSRule {} class CSSKeyframeRule extends CSSRule {} class CSSStyleSheet { constructor() { throw new TypeError("Illegal constructor"); } } class MediaList { constructor() { throw new TypeError("Illegal constructor"); } }',
   '  Object.defineProperty(CSSStyleRule.prototype, Symbol.toStringTag, { value: "CSSStyleRule" }); Object.defineProperty(CSSImportRule.prototype, Symbol.toStringTag, { value: "CSSImportRule" }); Object.defineProperty(CSSFontFaceRule.prototype, Symbol.toStringTag, { value: "CSSFontFaceRule" }); Object.defineProperty(CSSKeyframesRule.prototype, Symbol.toStringTag, { value: "CSSKeyframesRule" }); Object.defineProperty(CSSKeyframeRule.prototype, Symbol.toStringTag, { value: "CSSKeyframeRule" }); Object.defineProperty(CSSStyleSheet.prototype, Symbol.toStringTag, { value: "CSSStyleSheet" });',
   '  class HTMLOptionsCollection extends HTMLCollection { get selectedIndex() { return node(this._ownerNodeId).selectedIndex; } set selectedIndex(value) { node(this._ownerNodeId).selectedIndex = value; } add(...args) { return node(this._ownerNodeId).add(...args); } remove(index) { return node(this._ownerNodeId).remove(index); } } Object.defineProperty(HTMLOptionsCollection.prototype, Symbol.toStringTag, { value: "HTMLOptionsCollection" });',
   '  class RadioNodeList extends NodeList { get value() { const checked = this._items.find(item => item.localName === "input" && item.type === "radio" && item.checked); return checked ? checked.value : ""; } set value(value) { const key = String(value); const match = this._items.find(item => item.localName === "input" && item.type === "radio" && item.value === key); if (match) { for (const item of this._items) if (item.localName === "input" && item.type === "radio") item.checked = false; match.checked = true; } } } Object.defineProperty(RadioNodeList.prototype, Symbol.toStringTag, { value: "RadioNodeList" });',
@@ -128,7 +128,7 @@ const BOOTSTRAP = [
   '  class NamedNodeMap { constructor() { throw new TypeError("Illegal constructor"); } get length() { return this._owner.getAttributeNames().length; } item(index) { const name = this._owner.getAttributeNames()[collectionIndex(index)]; return name === undefined ? null : this.getNamedItem(name); } getNamedItem(name) { const requested = String(name); const key = this._owner.getAttributeNames().find(attributeName => attributeName === requested); if (key === undefined) return null; const attr = Object.create(Attr.prototype); Object.defineProperties(attr, { name: { enumerable: true, value: key }, nodeName: { enumerable: true, value: key }, localName: { enumerable: true, value: key.includes(":") ? key.slice(key.indexOf(":") + 1) : key }, prefix: { enumerable: true, value: key.includes(":") ? key.slice(0, key.indexOf(":")) : null }, namespaceURI: { enumerable: true, value: null }, nodeType: { enumerable: true, value: Node.ATTRIBUTE_NODE }, ownerElement: { enumerable: true, value: this._owner }, specified: { enumerable: true, value: true }, value: { enumerable: true, get: () => this._owner.getAttribute(key) ?? "", set: value => this._owner.setAttribute(key, String(value)) } }); return attr; } } Object.defineProperty(NamedNodeMap.prototype, Symbol.toStringTag, { value: "NamedNodeMap" });',
   '  const attributeMaps = new WeakMap(); function namedNodeMap(owner) { if (attributeMaps.has(owner)) return attributeMaps.get(owner); const target = Object.create(NamedNodeMap.prototype); Object.defineProperty(target, "_owner", { value: owner }); const map = new Proxy(target, { get(object, key, receiver) { if (typeof key === "string" && /^(0|[1-9]\\d*)$/.test(key)) return object.item(Number(key)) ?? undefined; return Reflect.get(object, key, receiver); }, has(object, key) { if (typeof key === "string" && /^(0|[1-9]\\d*)$/.test(key)) return Number(key) < object.length; return Reflect.has(object, key); }, ownKeys(object) { return Array.from({ length: object.length }, (_value, index) => String(index)).concat(Reflect.ownKeys(object)); }, getOwnPropertyDescriptor(object, key) { if (typeof key === "string" && /^(0|[1-9]\\d*)$/.test(key)) { const index = Number(key); return index < object.length ? { configurable: true, enumerable: true, value: object.item(index), writable: false } : undefined; } return Reflect.getOwnPropertyDescriptor(object, key); } }); attributeMaps.set(owner, map); return map; }',
   '  function makeCollection(items, kind, source) { const cacheKey = source ? JSON.stringify([kind, source.id, source.key, source.query ?? null]) : null; if (cacheKey && liveCollections.has(cacheKey)) return liveCollections.get(cacheKey); const Class = source?.key === "options" ? HTMLOptionsCollection : source?.key === "elements" ? HTMLFormControlsCollection : source?.key === "formControlsNamedItem" ? RadioNodeList : kind === "HTMLCollection" ? HTMLCollection : NodeList; const target = Object.create(Class.prototype); Object.defineProperty(target, "_items", { get() { return source ? rpc({ op: "collection.get", id: source.id, key: source.key, query: source.query }) : items; }, configurable: true }); if (source?.key === "options" || source?.key === "elements" || source?.key === "formControlsNamedItem") Object.defineProperty(target, "_ownerNodeId", { value: source.id }); const collection = new Proxy(target, { get(object, key, receiver) { if (typeof key === "string" && /^(0|[1-9]\\d*)$/.test(key)) return object._items[Number(key)]; if (kind === "HTMLCollection" && typeof key === "string" && !Reflect.has(object, key)) return object.namedItem(key) ?? undefined; return Reflect.get(object, key, receiver); }, has(object, key) { if (typeof key === "string" && /^(0|[1-9]\\d*)$/.test(key)) return Number(key) < object._items.length; return Reflect.has(object, key) || kind === "HTMLCollection" && typeof key === "string" && object.namedItem(key) !== null; }, ownKeys(object) { return [...object._items.keys()].map(String).concat(Reflect.ownKeys(object)); }, getOwnPropertyDescriptor(object, key) { if (typeof key === "string" && /^(0|[1-9]\\d*)$/.test(key)) { const index = Number(key); return index < object._items.length ? { configurable: true, enumerable: true, value: object._items[index], writable: false } : undefined; } return Reflect.getOwnPropertyDescriptor(object, key); }, set(object, key, value, receiver) { let prototype = Object.getPrototypeOf(object); while (prototype) { const descriptor = Object.getOwnPropertyDescriptor(prototype, key); if (descriptor) return typeof descriptor.set === "function" ? Reflect.set(object, key, value, receiver) : false; prototype = Object.getPrototypeOf(prototype); } return false; } }); if (cacheKey) { liveCollections.set(cacheKey, collection); if (liveCollections.size > 128) liveCollections.delete(liveCollections.keys().next().value); } return collection; }',
-  '  Object.assign(globalThis, { Node, Element, HTMLElement, SVGElement, MathMLElement, CharacterData, Text, Comment, Attr, Document, HTMLDocument, DocumentType, DocumentFragment, NodeList, RadioNodeList, HTMLCollection, NamedNodeMap, HTMLOptionsCollection, HTMLFormControlsCollection, CSSStyleSheetList, CSSRuleList, CSSRule, CSSStyleRule, CSSImportRule, CSSFontFaceRule, CSSKeyframesRule, CSSKeyframeRule, CSSStyleSheet }, htmlInterfaceGlobals);',
+  '  Object.defineProperty(MediaList.prototype, Symbol.toStringTag, { value: "MediaList" }); Object.assign(globalThis, { Node, Element, HTMLElement, SVGElement, MathMLElement, CharacterData, Text, Comment, Attr, Document, HTMLDocument, DocumentType, DocumentFragment, NodeList, RadioNodeList, HTMLCollection, NamedNodeMap, HTMLOptionsCollection, HTMLFormControlsCollection, CSSStyleSheetList, CSSRuleList, CSSRule, CSSStyleRule, CSSImportRule, CSSFontFaceRule, CSSKeyframesRule, CSSKeyframeRule, CSSStyleSheet, MediaList }, htmlInterfaceGlobals);',
   '  Object.defineProperties(htmlInterfaceGlobals.HTMLSelectElement.prototype, { type: { configurable: true, get() { return this.multiple ? "select-multiple" : "select-one"; } }, length: { configurable: true, get() { return this.options.length; }, set(value) { const length = Number(value); if (!Number.isFinite(length) || length < 0 || length > 10000) throw new RangeError("Invalid select length"); const target = Math.trunc(length); while (this.options.length < target) this.appendChild(new Option()); while (this.options.length > target) this.options.item(this.options.length - 1).remove(); } } });',
   '  Object.defineProperties(htmlInterfaceGlobals.HTMLOptionElement.prototype, { text: { configurable: true, get() { return String(this.textContent ?? "").trim().replace(/\\s+/g, " "); }, set(value) { this.textContent = String(value); } }, label: { configurable: true, get() { return this.getAttribute("label") ?? this.text; }, set(value) { this.setAttribute("label", String(value)); } } });',
   '  Object.defineProperty(htmlInterfaceGlobals.HTMLSelectElement.prototype, "add", { configurable: true, value(element, before = null) { if (!element || !Number.isSafeInteger(element.__auroraNodeId) || !["option", "optgroup"].includes(element.localName)) throw new TypeError("select.add expects an option or optgroup node"); let reference = before; if (typeof before === "number") reference = before < 0 ? null : this.options.item(Math.trunc(before)); if (reference != null && !Array.from(this.children).includes(reference)) throw new TypeError("The reference node does not belong to this select"); if (reference == null) this.appendChild(element); else this.insertBefore(element, reference); } });',
@@ -151,6 +151,7 @@ const BOOTSTRAP = [
   '    if (typeof value.__auroraNode === "number") return node(value.__auroraNode);',
   '    if (value.__auroraCssList === "styleSheets") return cssSheetList();',
   '    if (typeof value.__auroraCssSheet === "number") return cssSheet(value.__auroraCssSheet);',
+  '    if (typeof value.__auroraCssMediaList === "number") return cssMediaList(value.__auroraCssMediaList);',
   '    if (typeof value.__auroraCssRule === "number") return cssRule(value.__auroraCssRule, value.kind);',
   '    if (typeof value.__auroraCssRuleStyle === "number") return cssRuleStyle(value.__auroraCssRuleStyle);',
   '    if (typeof value.__auroraStyle === "number") return style(value.__auroraStyle);',
@@ -163,10 +164,11 @@ const BOOTSTRAP = [
   '    if (typeof value.__auroraPattern === "number") return canvasPattern(value.__auroraPattern);',
   '    return value;',
   '  };',
-  '  const cssSheets = new Map(), cssRules = new Map(), cssStyles = new Map(), cssLists = new Map();',
+  '  const cssSheets = new Map(), cssRules = new Map(), cssStyles = new Map(), cssLists = new Map(), cssMediaLists = new Map();',
   '  function makeCssList(id, kind) { const cacheKey = kind + ":" + (id ?? 0); if (cssLists.has(cacheKey)) return cssLists.get(cacheKey); const Class = kind === "styleSheets" ? CSSStyleSheetList : CSSRuleList; const target = Object.create(Class.prototype); const length = () => rpc({ op: "cssom.list.get", id: id ?? 0, kind, key: "length" }); const item = index => rpc({ op: "cssom.list.item", id: id ?? 0, kind, index: Number(index) }); Object.defineProperties(target, { length: { get: length }, item: { value(index) { const n = collectionIndex(index); return n < length() ? item(n) : null; } }, [Symbol.iterator]: { value: function* () { for (let i = 0, n = length(); i < n; i++) yield item(i); } } }); const list = new Proxy(target, { get(object, key, receiver) { if (typeof key === "string" && /^(0|[1-9]\\d*)$/.test(key)) return Number(key) < length() ? item(Number(key)) : undefined; return Reflect.get(object, key, receiver); }, has(object, key) { if (typeof key === "string" && /^(0|[1-9]\\d*)$/.test(key)) return Number(key) < length(); return Reflect.has(object, key); }, ownKeys(object) { return Array.from({ length: length() }, (_value, index) => String(index)).concat(Reflect.ownKeys(object)); }, getOwnPropertyDescriptor(object, key) { if (typeof key === "string" && /^(0|[1-9]\\d*)$/.test(key)) { const index = Number(key); return index < length() ? { configurable: true, enumerable: true, value: item(index), writable: false } : undefined; } return Reflect.getOwnPropertyDescriptor(object, key); } }); cssLists.set(cacheKey, list); return list; }',
   '  function cssSheetList() { return makeCssList(0, "styleSheets"); }',
-  '  function cssSheet(id) { if (cssSheets.has(id)) return cssSheets.get(id); const target = Object.create(CSSStyleSheet.prototype); Object.defineProperty(target, "__auroraCssSheetId", { value: id }); const proxy = new Proxy(target, { get(object, key, receiver) { if (key === "__auroraCssSheetId") return id; if (key === "cssRules" || key === "rules") return makeCssList(id, "rules"); if (key === "insertRule" || key === "deleteRule") return (...args) => rpc({ op: "cssom.sheet.call", id, method: String(key), args }); if (key === "replaceSync") return (...args) => { if (!args.length) throw new TypeError("CSSStyleSheet.replaceSync requires stylesheet text"); return rpc({ op: "cssom.sheet.call", id, method: "replaceSync", args: [String(args[0])] }); }; if (key === "replace") return (...args) => Promise.resolve().then(() => { if (!args.length) throw new TypeError("CSSStyleSheet.replace requires stylesheet text"); rpc({ op: "cssom.sheet.call", id, method: "replace", args: [String(args[0])] }); return receiver; }); if (key === Symbol.toStringTag) return "CSSStyleSheet"; if (key === "then") return undefined; if (key === "parentStyleSheet") return null; return rpc({ op: "cssom.object.get", id, key: String(key) }); }, set(_object, key, value) { if (key === "disabled") return rpc({ op: "cssom.object.set", id, key: "disabled", value: !!value }); return false; }, has(_object, key) { return ["type", "href", "ownerNode", "parentStyleSheet", "title", "disabled", "cssRules", "rules", "insertRule", "deleteRule", "replace", "replaceSync"].includes(String(key)); } }); cssSheets.set(id, proxy); return proxy; }',
+  '  function cssMediaList(id) { if (cssMediaLists.has(id)) return cssMediaLists.get(id); const target = Object.create(MediaList.prototype); const mediaText = () => rpc({ op: "cssom.media.get", id, key: "mediaText" }); const length = () => rpc({ op: "cssom.media.get", id, key: "length" }); const item = index => rpc({ op: "cssom.media.item", id, index: Number(index) }); const list = new Proxy(target, { get(object, key, receiver) { if (key === Symbol.toStringTag) return "MediaList"; if (key === "mediaText") return mediaText(); if (key === "length") return length(); if (key === "item") return index => item(collectionIndex(index)); if (key === "appendMedium" || key === "deleteMedium") return (...args) => { if (!args.length) throw new TypeError("MediaList method requires a medium"); rpc({ op: "cssom.media.call", id, method: String(key), medium: String(args[0]) }); }; if (key === Symbol.iterator) return function* () { for (let i = 0, n = length(); i < n; i++) yield item(i); }; if (key === "toString") return () => mediaText(); if (typeof key === "string" && /^(0|[1-9]\\d*)$/.test(key)) return Number(key) < length() ? item(Number(key)) : undefined; return Reflect.get(object, key, receiver); }, set(_object, key, value) { if (key === "mediaText") { rpc({ op: "cssom.media.set", id, value: String(value) }); return true; } return false; }, has(object, key) { if (key === "mediaText" || key === "length" || key === "item" || key === "appendMedium" || key === "deleteMedium") return true; if (typeof key === "string" && /^(0|[1-9]\\d*)$/.test(key)) return Number(key) < length(); return Reflect.has(object, key); }, ownKeys(object) { return Array.from({ length: length() }, (_value, index) => String(index)).concat(["mediaText", "length"]); }, getOwnPropertyDescriptor(object, key) { if (typeof key === "string" && /^(0|[1-9]\\d*)$/.test(key)) { const index = Number(key); return index < length() ? { configurable: true, enumerable: true, value: item(index), writable: false } : undefined; } if (key === "mediaText") return { configurable: true, enumerable: true, value: mediaText(), writable: true }; return Reflect.getOwnPropertyDescriptor(object, key); } }); cssMediaLists.set(id, list); return list; }',
+  '  function cssSheet(id) { if (cssSheets.has(id)) return cssSheets.get(id); const target = Object.create(CSSStyleSheet.prototype); Object.defineProperty(target, "__auroraCssSheetId", { value: id }); const proxy = new Proxy(target, { get(object, key, receiver) { if (key === "__auroraCssSheetId") return id; if (key === "cssRules" || key === "rules") return makeCssList(id, "rules"); if (key === "insertRule" || key === "deleteRule") return (...args) => rpc({ op: "cssom.sheet.call", id, method: String(key), args }); if (key === "replaceSync") return (...args) => { if (!args.length) throw new TypeError("CSSStyleSheet.replaceSync requires stylesheet text"); return rpc({ op: "cssom.sheet.call", id, method: "replaceSync", args: [String(args[0])] }); }; if (key === "replace") return (...args) => Promise.resolve().then(() => { if (!args.length) throw new TypeError("CSSStyleSheet.replace requires stylesheet text"); rpc({ op: "cssom.sheet.call", id, method: "replace", args: [String(args[0])] }); return receiver; }); if (key === Symbol.toStringTag) return "CSSStyleSheet"; if (key === "then") return undefined; if (key === "parentStyleSheet") return null; return rpc({ op: "cssom.object.get", id, key: String(key) }); }, set(_object, key, value) { if (key === "disabled") return rpc({ op: "cssom.object.set", id, key: "disabled", value: !!value }); return false; }, has(_object, key) { return ["type", "href", "ownerNode", "parentStyleSheet", "title", "media", "disabled", "cssRules", "rules", "insertRule", "deleteRule", "replace", "replaceSync"].includes(String(key)); } }); cssSheets.set(id, proxy); return proxy; }',
   '  function cssRule(id, kind) { if (cssRules.has(id)) return cssRules.get(id); const types = { style: CSSStyleRule, import: CSSImportRule, fontFace: CSSFontFaceRule, keyframes: CSSKeyframesRule, keyframe: CSSKeyframeRule, unknown: CSSRule }; const Class = types[kind] ?? CSSRule; const target = Object.create(Class.prototype); Object.defineProperty(target, "__auroraCssRuleId", { value: id }); const proxy = new Proxy(target, { get(object, key, receiver) { if (key === "__auroraCssRuleId") return id; if (key === "style" && ["style", "fontFace", "keyframe"].includes(kind)) return cssRuleStyle(id); if (key === "cssRules" && kind === "keyframes") return makeCssList(id, "frames"); if (kind === "keyframes" && ["appendRule", "deleteRule", "findRule"].includes(String(key))) return (...args) => rpc({ op: "cssom.keyframes.call", id, method: String(key), args }); if (key === "parentRule") return rpc({ op: "cssom.object.get", id, key: "parentRule" }); if (key === "parentStyleSheet") return rpc({ op: "cssom.object.get", id, key: "parentStyleSheet" }); if (key === Symbol.toStringTag) return ({ style: "CSSStyleRule", import: "CSSImportRule", fontFace: "CSSFontFaceRule", keyframes: "CSSKeyframesRule", keyframe: "CSSKeyframeRule" })[kind] ?? "CSSRule"; if (key === "then") return undefined; return rpc({ op: "cssom.object.get", id, key: String(key) }); }, set(_object, key, value) { if (kind === "style" && key === "selectorText" || kind === "keyframe" && key === "keyText") return rpc({ op: "cssom.object.set", id, key: String(key), value: String(value) }); return false; }, has(_object, key) { return ["type", "cssText", "parentRule", "parentStyleSheet", "selectorText", "style", "href", "name", "keyText", "cssRules"].includes(String(key)) || kind === "keyframes" && ["appendRule", "deleteRule", "findRule"].includes(String(key)); } }); cssRules.set(id, proxy); return proxy; }',
   '  function cssRuleStyle(id) {',
   '    if (cssStyles.has(id)) return cssStyles.get(id);',
@@ -1222,6 +1224,10 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
       case 'cssom.keyframes.call': return this.cssomKeyframesCall(request);
       case 'cssom.object.get': return this.cssomObjectGet(request);
       case 'cssom.object.set': return this.cssomObjectSet(request);
+      case 'cssom.media.get': return this.cssomMediaGet(request);
+      case 'cssom.media.item': return this.cssomMediaItem(request);
+      case 'cssom.media.set': return this.cssomMediaSet(request);
+      case 'cssom.media.call': return this.cssomMediaCall(request);
       case 'cssom.ruleStyle.get': return this.cssomRuleStyleGet(request);
       case 'cssom.ruleStyle.call': return this.cssomRuleStyleCall(request);
       case 'classList.get': return this.classListGet(request.id, request.key);
@@ -1335,6 +1341,56 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
     if (kind === 'rules' && object.kind === 'sheet') return Array.isArray(object.value.rules) ? object.value.rules.length : 0;
     if (kind === 'frames' && object.kind === 'keyframes') return Array.isArray(object.value.frames) ? object.value.frames.length : 0;
     throw new Error('Unsupported Aurora CSSOM collection');
+  }
+
+  private cssomMediaSheet(rawId: unknown): any {
+    const id = Number(rawId);
+    const object = this.cssObjects.get(id);
+    if (!Number.isSafeInteger(id) || object?.kind !== 'sheet') throw new Error('Unknown Aurora CSSStyleSheet media list');
+    return object;
+  }
+
+  private cssomMediaTokens(sheet: any): string[] {
+    const source = String(sheet.mediaText ?? '').trim();
+    return source ? source.split(',').map((medium: string) => medium.trim()).filter(Boolean) : [];
+  }
+
+  private cssomMediaGet(request: Record<string, any>): string | number {
+    const sheet = this.cssomMediaSheet(request.id);
+    const media = this.cssomMediaTokens(sheet.value);
+    if (request.key === 'mediaText') return media.join(', ');
+    if (request.key === 'length') return media.length;
+    throw new Error('Unsupported Aurora MediaList property');
+  }
+
+  private cssomMediaItem(request: Record<string, any>): string | null {
+    const sheet = this.cssomMediaSheet(request.id);
+    const index = Number(request.index);
+    if (!Number.isSafeInteger(index) || index < 0) return null;
+    return this.cssomMediaTokens(sheet.value)[index] ?? null;
+  }
+
+  private cssomMediaSet(request: Record<string, any>): boolean {
+    const sheet = this.cssomMediaSheet(request.id);
+    const mediaText = boundedString(request.value, 4096).trim();
+    return this.engine.setStyleSheetMedia(sheet.value, mediaText);
+  }
+
+  private cssomMediaCall(request: Record<string, any>): boolean {
+    const sheet = this.cssomMediaSheet(request.id);
+    const method = request.method;
+    if (method !== 'appendMedium' && method !== 'deleteMedium') throw new Error('Unsupported Aurora MediaList method');
+    const medium = boundedString(request.medium, 1024).trim();
+    if (!medium) throw new TypeError('MediaList method requires a medium');
+    const media = this.cssomMediaTokens(sheet.value);
+    if (method === 'appendMedium') {
+      if (!media.some(value => value.toLowerCase() === medium.toLowerCase())) media.push(medium);
+    } else {
+      const index = media.findIndex(value => value.toLowerCase() === medium.toLowerCase());
+      if (index < 0) throw Object.assign(new Error('The medium is not in this MediaList'), { name: 'NotFoundError' });
+      media.splice(index, 1);
+    }
+    return this.engine.setStyleSheetMedia(sheet.value, media.join(', '));
   }
 
   private cssomSheetCall(request: Record<string, any>): number | undefined {
@@ -1453,6 +1509,7 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
     if (kind === 'sheet') {
       if (key === 'type') return 'text/css';
       if (key === 'href') return value.url ?? null;
+      if (key === 'media') return { __auroraCssMediaList: id };
       if (key === 'ownerNode') return value.ownerNode
         ? { __auroraNode: this.remember(value.ownerNode) } : null;
       if (key === 'title') return value.ownerNode?.getAttribute?.('title') ?? '';
@@ -1705,6 +1762,7 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
 
   private nodeGet(id: unknown, key: unknown): any {
     const node = this.node(id);
+    if (key === 'media' && (node.tagName === 'style' || node.tagName === 'link')) return node.getAttribute('media') ?? '';
     if (node.tagName === 'canvas' && (key === 'width' || key === 'height')) {
       return this.canvasDimension(node, key);
     }
@@ -1782,6 +1840,7 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
     const node = this.node(id);
     if (typeof key !== 'string' || key.length > 128) return false;
     if (key === 'sheet') return node.nodeType === 1 && (node.tagName === 'style' || node.tagName === 'link');
+    if (key === 'media') return node.nodeType === 1 && (node.tagName === 'style' || node.tagName === 'link');
     if (key === 'data' || key === 'length') return node.nodeType === 3 || node.nodeType === 8;
     if (key === 'wholeText') return node.nodeType === 3;
     if (CHARACTER_DATA_METHOD_NAMES.has(key)) return node.nodeType === 3 || node.nodeType === 8;
@@ -1792,6 +1851,14 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
   private nodeSet(id: unknown, key: unknown, rawValue: unknown): boolean {
     const node = this.node(id);
     if (typeof key !== 'string') throw new Error('Invalid Aurora node property');
+    if (key === 'media' && (node.tagName === 'style' || node.tagName === 'link')) {
+      const media = boundedString(this.decode(rawValue), 4096).trim();
+      if (media) node.setAttribute('media', media);
+      else node.removeAttribute('media');
+      const sheet = this.engine.styleSheets.find((candidate: any) => candidate.ownerNode === node);
+      if (sheet) this.engine.setStyleSheetMedia(sheet, media);
+      return true;
+    }
     const writable = new Set(['id', 'className', 'textContent', 'innerText', 'innerHTML', 'data', 'nodeValue', 'value', 'defaultValue', 'valueAsNumber', 'type', 'name', 'href', 'src', 'alt', 'title', 'target', 'rel', 'disabled', 'readOnly', 'required', 'checked', 'defaultChecked', 'indeterminate', 'selected', 'defaultSelected', 'selectedIndex', 'multiple', 'hidden', 'open', 'returnValue', 'width', 'height', 'placeholder', 'maxLength', 'tabIndex', 'scrollTop', 'scrollLeft', 'selectionStart', 'selectionEnd']);
     if (!writable.has(key)) throw new Error('Unsupported Aurora node property write');
     if (node.nodeType === 9 && (key === 'nodeValue' || key === 'textContent')) return true;
@@ -2175,6 +2242,14 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
     if (typeof method !== 'string' || !allowed.has(method) || typeof node[method] !== 'function') throw new Error('Unsupported Aurora node method');
     for (const index of [0, 1, 2]) if (typeof args[index] === 'string') args[index] = boundedString(args[index]);
     const result = node[method](...args);
+    if (['setAttribute', 'removeAttribute', 'setAttributeNS', 'removeAttributeNS'].includes(String(method)) &&
+        (node.tagName === 'style' || node.tagName === 'link')) {
+      const nameIndex = method === 'setAttributeNS' || method === 'removeAttributeNS' ? 1 : 0;
+      if (String(args[nameIndex] ?? '').toLowerCase() === 'media') {
+        const sheet = this.engine.styleSheets.find((candidate: any) => candidate.ownerNode === node);
+        if (sheet) this.engine.setStyleSheetMedia(sheet, node.getAttribute('media') ?? '');
+      }
+    }
     if (node.tagName === 'canvas' && ['setAttribute', 'removeAttribute', 'setAttributeNS', 'removeAttributeNS'].includes(String(method))) {
       const name = String(args[method === 'setAttributeNS' ? 1 : 0] ?? '').toLowerCase();
       if (name === 'width' || name === 'height') {

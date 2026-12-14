@@ -291,6 +291,18 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     + "&&keyframe.style.opacity==='0.5'&&keyframe.parentRule===keyframes;keyframe.keyText='50%';"
                     + "keyframes.deleteRule('50%');const cssKeyframesRemoved=keyframes.cssRules.length===2"
                     + "&&keyframes.findRule('50%')===null;sheet.deleteRule(keyframesIndex);"
+                    + "const mediaProbe=document.createElement('p');mediaProbe.id='cssom-media-probe';document.body.appendChild(mediaProbe);"
+                    + "const mediaIndex=sheet.insertRule('#cssom-media-probe { color: rgb(12, 34, 56); }',0);"
+                    + "const media=sheet.media;media.mediaText='(min-width: 400px)';"
+                    + "const mediaInactiveColor=getComputedStyle(mediaProbe).color;media.mediaText='all';"
+                    + "const mediaActiveColor=getComputedStyle(mediaProbe).color;media.appendMedium('screen');"
+                    + "const mediaListOk=media instanceof MediaList&&sheet.media===media&&media.length===2"
+                    + "&&media[0]==='all'&&media[1]==='screen'&&sheet.ownerNode.media==='all, screen';"
+                    + "media.deleteMedium('all');let missingMediumError='';"
+                    + "try{media.deleteMedium('print')}catch(error){missingMediumError=error.name}"
+                    + "media.mediaText='';const cssSheetMediaOk=mediaInactiveColor!==mediaActiveColor"
+                    + "&&mediaActiveColor==='rgb(12, 34, 56)'&&mediaListOk&&missingMediumError==='NotFoundError'"
+                    + "&&media.length===0&&sheet.ownerNode.media==='';sheet.deleteRule(mediaIndex);mediaProbe.remove();"
                     + "const replaceProbe=document.createElement('p');replaceProbe.id='cssom-replace-probe';document.body.appendChild(replaceProbe);"
                     + "sheet.replaceSync('#cssom-replace-probe { color: rgb(12, 34, 56); }');"
                     + "const replaceSyncOk=getComputedStyle(replaceProbe).color==='rgb(12, 34, 56)';"
@@ -303,9 +315,9 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     + "&&document.fonts.check(\"20px 'Aurora Guest Font'\")"
                     + "&&document.fonts.status==='loaded'&&readySettled"
                     + "&&fontEvents.join('|')==='loading:true:0|loadingdone:true:2'"
-                    + "&&cssomOk&&cssomTextOk&&cssSheetDisabledOk&&cssSelectorOk&&cssKeyframesOk&&cssKeyframesRemoved"
+                    + "&&cssomOk&&cssomTextOk&&cssSheetDisabledOk&&cssSelectorOk&&cssKeyframesOk&&cssKeyframesRemoved&&cssSheetMediaOk"
                     + "&&replaceSyncOk&&replaceAsyncOk&&cryptoOk&&cryptoDigestOk?"
-                    + "'AURORA_GUEST_FONT_OK|AURORA_LOCAL_FONT_OK|AURORA_FONT_EVENTS_OK|AURORA_CSSOM_MUTATION_OK|AURORA_CSSOM_SHEET_DISABLED_OK|AURORA_CSSOM_RULE_SET_OK|AURORA_CSS_KEYFRAMES_OK|AURORA_CSSOM_SHEET_REPLACE_OK|AURORA_CRYPTO_OK|AURORA_CRYPTO_DIGEST_OK'"
+                    + "'AURORA_GUEST_FONT_OK|AURORA_LOCAL_FONT_OK|AURORA_FONT_EVENTS_OK|AURORA_CSSOM_MUTATION_OK|AURORA_CSSOM_SHEET_DISABLED_OK|AURORA_CSSOM_RULE_SET_OK|AURORA_CSS_KEYFRAMES_OK|AURORA_CSSOM_SHEET_MEDIA_OK|AURORA_CSSOM_SHEET_REPLACE_OK|AURORA_CRYPTO_OK|AURORA_CRYPTO_DIGEST_OK'"
                     + ":'GUEST_FONT_API_FAIL:events='+fontEvents.join('|')+':ready='+readySettled+':status='+document.fonts.status+':replace='+replaceSyncOk+':crypto='+cryptoOk+':digest='+cryptoDigestOk"
                     + "}).catch(error=>{document.getElementById('guest-font-status').textContent='CSSOM_REPLACE_ERROR:'+error.message})}).catch(error=>{"
                     + "document.getElementById('guest-font-status').textContent='GUEST_FONT_ERROR:'+error.message})"
@@ -317,7 +329,8 @@ public final class QuickJsInstrumentation extends Instrumentation {
                 throw new AssertionError("CSS @font-face did not reach Android Typeface");
             }
             if (!driveScheduledCallbacksUntilText(runtime, scheduledFrames, scheduledTimers, "AURORA_GUEST_FONT_OK")) {
-                throw new AssertionError("Guest FontFace and document.fonts did not complete through Android");
+                throw new AssertionError("Guest FontFace and document.fonts did not complete through Android: "
+                        + lastScheduledPageText);
             }
             if (NativeQuickJsRuntime.typefaceFor("Aurora Guest Font", 400, false) == null
                     || NativeQuickJsRuntime.typefaceFor("Aurora Local Alias", 400, false) == null
@@ -346,6 +359,10 @@ public final class QuickJsInstrumentation extends Instrumentation {
             }
             if (!lastScheduledPageText.contains("AURORA_CSSOM_SHEET_REPLACE_OK")) {
                 throw new AssertionError("CSSStyleSheet.replace/replaceSync did not replace rendered Aurora styles in Android QuickJS: "
+                        + lastScheduledPageText);
+            }
+            if (!lastScheduledPageText.contains("AURORA_CSSOM_SHEET_MEDIA_OK")) {
+                throw new AssertionError("CSSStyleSheet.media did not apply MediaList conditions to Aurora styles: "
                         + lastScheduledPageText);
             }
             if (!lastScheduledPageText.contains("AURORA_CRYPTO_OK")

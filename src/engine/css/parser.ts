@@ -114,6 +114,7 @@ export interface StyleSheet {
   rules: CssRule[];
   url: string | null;
   disabled?: boolean;
+  mediaText?: string;
   ownerNode?: unknown;
   /** Capas nombradas en orden de primera declaración dentro de la hoja. */
   layerOrder: string[];
