@@ -156,6 +156,7 @@ local DocumentFragment = {}
 ---@field namespaceURI string|nil (read-only)
 ---@field id string
 ---@field name string
+---@field placeholder string
 ---@field className string
 ---@field innerHTML string
 ---@field outerHTML string (read-only)

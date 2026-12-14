@@ -417,6 +417,10 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
     if (args.length) target.name = String(args[0] ?? '');
     else return target.name;
   },
+  'Element.placeholder': (target, args) => {
+    if (args.length) target.placeholder = String(args[0] ?? '');
+    else return target.placeholder;
+  },
   'Element.className': (target, args) => {
     if (args.length) target.className = String(args[0] ?? '');
     else return target.className;

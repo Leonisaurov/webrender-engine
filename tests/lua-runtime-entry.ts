@@ -191,6 +191,16 @@ const source = `
   assert(namedControl.name == "lua-name" and namedControl:hasAttribute("name")
     and namedData:get("lua-name") == "Ada",
     "Element.name reflects the name attribute and supplies the FormData key")
+  local placeholderInput = document:createElement("input")
+  local placeholderTextarea = document:createElement("textarea")
+  assert(placeholderInput.placeholder == "" and placeholderTextarea.placeholder == "",
+    "form control placeholders default to an empty string")
+  placeholderInput.placeholder = "Search"
+  placeholderTextarea.placeholder = "Write a note"
+  assert(placeholderInput.placeholder == "Search" and placeholderInput:getAttribute("placeholder") == "Search"
+    and placeholderTextarea.placeholder == "Write a note"
+    and placeholderTextarea:getAttribute("placeholder") == "Write a note",
+    "Element.placeholder reflects the attribute on input and textarea controls")
   local hiddenControl = document:createElement("div")
   assert(not hiddenControl.hidden and not hiddenControl:hasAttribute("hidden"),
     "Element.hidden defaults to false when the attribute is absent")

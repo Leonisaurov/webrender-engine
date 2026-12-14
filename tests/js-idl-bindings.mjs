@@ -345,6 +345,16 @@ try {
       assertGuest(namedControl.name === 'js-name' && namedControl.hasAttribute('name') &&
         namedData.get('js-name') === 'Ada',
       'Element.name reflects the name attribute and supplies the FormData key');
+      const placeholderInput = document.createElement('input');
+      const placeholderTextarea = document.createElement('textarea');
+      const emptyPlaceholders = placeholderInput.placeholder === '' && placeholderTextarea.placeholder === '';
+      placeholderInput.placeholder = 'Search';
+      placeholderTextarea.placeholder = 'Write a note';
+      assertGuest(emptyPlaceholders && placeholderInput.placeholder === 'Search' &&
+        placeholderInput.getAttribute('placeholder') === 'Search' &&
+        placeholderTextarea.placeholder === 'Write a note' &&
+        placeholderTextarea.getAttribute('placeholder') === 'Write a note',
+      'Element.placeholder reflects the attribute on input and textarea controls');
       const hiddenControl = document.createElement('div');
       const hiddenStartsFalse = !hiddenControl.hidden && !hiddenControl.hasAttribute('hidden');
       hiddenControl.hidden = true;
