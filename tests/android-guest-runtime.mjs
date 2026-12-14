@@ -1966,6 +1966,26 @@ runtime.evalScript(`globalThis.requestBodyPromise = (async () => {
 })();`);
 assert.equal(await vm.runInContext('requestBodyPromise', context), 'true|12|true|true|request body|true|TypeError|TypeError|false|true',
   'Request exposes a bounded body stream and body consumers honor locking, cloning and bodyUsed');
+runtime.evalScript(`globalThis.formDataBodyPromise = (async () => {
+  const input = new FormData(); input.append('q', 'hello world'); input.append('dup', 'one'); input.append('dup', 'two');
+  input.append('upload', new File([new Uint8Array([0, 255, 65])], 'pixel.bin', { type: 'application/octet-stream' }));
+  const request = new Request('/multipart', { method: 'POST', body: input }), requestForm = await request.formData();
+  const file = requestForm.get('upload'), fileBytes = [...new Uint8Array(await file.arrayBuffer())].join(',');
+  const boundary = 'aurora-form-fixture', crlf = String.fromCharCode(13, 10);
+  const multipart = '--' + boundary + crlf + 'Content-Disposition: form-data; name="field"' + crlf + crlf
+    + 'hello' + crlf + '--' + boundary + '--' + crlf;
+  const response = new Response(multipart, { headers: { 'content-type': 'multipart/form-data; boundary=' + boundary } });
+  const responseForm = await response.formData();
+  const urlFormResponse = new Response('q=one+two&q=three', { headers: { 'content-type': 'application/x-www-form-urlencoded' } });
+  const urlForm = await urlFormResponse.formData(), invalidResponse = new Response('not form data');
+  const invalidType = await invalidResponse.formData().then(() => '', error => error.name);
+  return [requestForm.get('q'), requestForm.getAll('dup').join(','), file instanceof File, file.name,
+    file.type, fileBytes, request.bodyUsed, responseForm.get('field'), response.bodyUsed,
+    urlForm.getAll('q').join(','), urlFormResponse.bodyUsed, invalidType, invalidResponse.bodyUsed].join('|');
+})();`);
+assert.equal(await vm.runInContext('formDataBodyPromise', context),
+  'hello world|one,two|true|pixel.bin|application/octet-stream|0,255,65|true|hello|true|one two,three|true|TypeError|true',
+  'Request and Response formData parse bounded multipart, URL-encoded fields and binary files while consuming their bodies');
 
 runtime.evalScript(`(() => {
   const controller = new AbortController(); const reason = new DOMException('cancelled', 'AbortError'); const events = [];
