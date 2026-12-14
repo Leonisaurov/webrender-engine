@@ -1152,16 +1152,35 @@ static JSModuleDef *android_module_load(JSContext *context, const char *module_n
     return module;
 }
 
-static void android_reject_dynamic_import(JSContext *context, const char *base_name,
-                                          const char *module_name, JSValue token,
-                                          JSValueConst attributes, void *opaque) {
-    (void)base_name;
-    (void)module_name;
-    (void)attributes;
-    (void)opaque;
-    JS_ThrowTypeError(context, "Dynamic imports are not supported by the Android guest runtime");
+static void android_finish_dynamic_import_error(JSContext *context, JSValue token,
+                                               const char *message) {
+    JS_ThrowTypeError(context, "%s", message);
     JSValue exception = JS_GetException(context);
     JS_FinishDynamicImport(context, token, JS_EXCEPTION, exception);
+}
+
+static void android_dynamic_import(JSContext *context, const char *base_name,
+                                   const char *module_name, JSValue token,
+                                   JSValueConst attributes, void *opaque) {
+    AuroraGuestRuntime *guest = (AuroraGuestRuntime *)opaque;
+    if (guest == NULL || guest->host == NULL || guest->host->current_env == NULL ||
+        guest->host->module_load_method == NULL || guest->module_page_origin[0] == '\0') {
+        android_finish_dynamic_import_error(context, token,
+                                             "Android dynamic module loader is unavailable");
+        return;
+    }
+    if (!JS_IsUndefined(attributes)) {
+        android_finish_dynamic_import_error(context, token,
+                                             "Android dynamic import attributes are not supported");
+        return;
+    }
+    JSValue promise = JS_LoadModule(context, base_name, module_name, JS_UNDEFINED);
+    if (JS_IsException(promise)) {
+        JSValue exception = JS_GetException(context);
+        JS_FinishDynamicImport(context, token, JS_EXCEPTION, exception);
+        return;
+    }
+    JS_FinishDynamicImport(context, token, promise, JS_UNDEFINED);
 }
 
 static AuroraGuestRuntime *create_guest_runtime(AuroraRuntime *host) {
@@ -1176,7 +1195,7 @@ static AuroraGuestRuntime *create_guest_runtime(AuroraRuntime *host) {
     }
     JS_SetModuleLoaderFunc(guest->runtime, android_module_normalize,
                            android_module_load, guest);
-    JS_SetDynamicImportFunc(guest->runtime, android_reject_dynamic_import, guest);
+    JS_SetDynamicImportFunc(guest->runtime, android_dynamic_import, guest);
     JS_SetMemoryLimit(guest->runtime, host->guest_memory_limit_bytes);
     JS_SetMaxStackSize(guest->runtime, host->guest_stack_limit_bytes);
     JS_SetInterruptHandler(guest->runtime, guest_interrupt_at_deadline, guest);
@@ -1268,8 +1287,8 @@ static JSValue native_guest_eval(JSContext *context, JSValueConst this_value,
     if (source_length > AURORA_MAX_GUEST_SOURCE_BYTES ||
         filename_length == 0 || filename_length > AURORA_MAX_GUEST_FILENAME_BYTES ||
         memchr(filename, '\0', filename_length) != NULL ||
-        (module_mode && (origin_length == 0 || origin_length >= AURORA_MAX_GUEST_FILENAME_BYTES ||
-                         memchr(module_origin, '\0', origin_length) != NULL))) {
+        (argc == 4 && (origin_length == 0 || origin_length >= AURORA_MAX_GUEST_FILENAME_BYTES ||
+                       memchr(module_origin, '\0', origin_length) != NULL))) {
         JS_FreeCString(context, source);
         JS_FreeCString(context, filename);
         if (module_origin != NULL) JS_FreeCString(context, module_origin);
@@ -1289,12 +1308,16 @@ static JSValue native_guest_eval(JSContext *context, JSValueConst this_value,
         return JS_ThrowOutOfMemory(context);
     }
 
-    if (module_mode) {
+    if (argc == 4) {
         memcpy(guest->module_page_origin, module_origin, origin_length);
         guest->module_page_origin[origin_length] = '\0';
-        guest->module_count = 1;
-        guest->module_source_bytes = source_length;
+        guest->module_count = module_mode ? 1 : 0;
+        guest->module_source_bytes = module_mode ? source_length : 0;
         guest->module_network_time_ns = 0;
+    } else {
+        guest->module_page_origin[0] = '\0';
+    }
+    if (module_mode) {
         if (guest->module_count > AURORA_MAX_GUEST_MODULES ||
             guest->module_source_bytes > AURORA_MAX_GUEST_MODULE_SOURCE_BYTES) {
             JS_FreeCString(context, source);
@@ -1334,8 +1357,22 @@ static JSValue native_guest_eval(JSContext *context, JSValueConst this_value,
         result = JS_Eval(guest->context, source, source_length, filename, JS_EVAL_TYPE_GLOBAL);
     }
     int failed = JS_IsException(result);
+    char guest_exception_message[512] = "Android guest script threw an exception";
     if (failed) {
         JSValue guest_exception = JS_GetException(guest->context);
+        size_t exception_length = 0;
+        const char *exception_text = JS_ToCStringLen2(guest->context, &exception_length,
+                                                      guest_exception, 0);
+        if (exception_text != NULL) {
+            size_t copy_length = exception_length < sizeof(guest_exception_message) - 1
+                    ? exception_length : sizeof(guest_exception_message) - 1;
+            memcpy(guest_exception_message, exception_text, copy_length);
+            guest_exception_message[copy_length] = '\0';
+            JS_FreeCString(guest->context, exception_text);
+        } else {
+            JSValue conversion_exception = JS_GetException(guest->context);
+            JS_FreeValue(guest->context, conversion_exception);
+        }
         JS_FreeValue(guest->context, guest_exception);
     }
     int jobs = 0;
@@ -1381,7 +1418,7 @@ static JSValue native_guest_eval(JSContext *context, JSValueConst this_value,
         if (jobs > AURORA_MAX_GUEST_JOBS_PER_EVALUATION) {
             return guest_eval_error_result(context, "Android guest script exceeded its job limit");
         }
-        return guest_eval_error_result(context, "Android guest script threw an exception");
+        return guest_eval_error_result(context, guest_exception_message);
     }
     return JS_UNDEFINED;
 }

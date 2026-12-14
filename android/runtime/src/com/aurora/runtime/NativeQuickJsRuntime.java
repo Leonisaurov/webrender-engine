@@ -1169,6 +1169,10 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
                     }
                     if ("https".equalsIgnoreCase(nextUri.getScheme())) secureChain = true;
                     boolean originChanged = !originOf(currentUri).equals(originOf(nextUri));
+                    if ("module".equals(requestDestination) && originChanged) {
+                        connection.disconnect();
+                        throw new IOException("Cross-origin Android module redirects are blocked");
+                    }
                     if (originChanged) {
                         currentHeaders.remove("authorization");
                         currentHeaders.remove("proxy-authorization");

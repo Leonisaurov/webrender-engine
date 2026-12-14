@@ -799,6 +799,13 @@ host.AuroraAndroid = Object.freeze({
       throw new Error(`Android page load failed during ${loadPhase}${status}: ${detail}`);
     }
   },
+  getPageErrors(): string[] {
+    if (!activeEngine) return [];
+    return activeEngine.consoleEntries
+      .filter(entry => entry.level === 'error')
+      .slice(-16)
+      .map(entry => entry.parts.map(part => typeof part === 'string' ? part : String(part)).join(' ').slice(0, 4096));
+  },
   scrollAt(x: number, y: number, deltaX: number, deltaY: number, dispatchWheel = true): string {
     if (!activeRecorder) throw new Error('No Aurora page is loaded');
     activeRecorder.resetCommands();

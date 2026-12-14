@@ -256,13 +256,15 @@ public final class QuickJsInstrumentation extends Instrumentation {
             String modulePage = runtime.evaluate("AuroraAndroid.setViewport(320,600)",
                     "paint-static-module-fixture.js", 20_000);
             String moduleText = displayListText(modulePage);
+            String moduleErrors = runtime.evaluate("JSON.stringify(AuroraAndroid.getPageErrors())",
+                    "read-module-errors.js", 2_000);
             if (!moduleText.contains("dependency>entry AURORA_MODULE_GRAPH_OK Aurora 42") ||
                     !moduleText.contains("http://127.0.0.1:4174/module-helper.js|http://127.0.0.1:4174/module-api.js|http://127.0.0.1:4174/module-entry.js") ||
-                    !moduleText.contains("AURORA_DYNAMIC_IMPORT_BLOCKED")) {
-                throw new AssertionError("Same-origin static module graph did not execute in dependency order: "
-                        + moduleText);
+                    !moduleText.contains("AURORA_DYNAMIC_IMPORT_OK 84 http://127.0.0.1:4174/module-lazy.js")) {
+                throw new AssertionError("Same-origin static and dynamic module graph did not execute in dependency order: "
+                        + moduleText + "; page errors=" + moduleErrors);
             }
-            result.putString("modules", "AURORA_MODULE_GRAPH_OK imports, re-exports, import.meta.url, dynamic-import rejection");
+            result.putString("modules", "AURORA_MODULE_GRAPH_OK static imports, re-exports, import.meta.url, dynamic import namespace");
             phase("module-graph-complete");
 
             phase("local-storage-start");

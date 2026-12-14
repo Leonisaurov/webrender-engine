@@ -44,7 +44,8 @@ try {
             request,
             200,
             '<html><head><link rel="stylesheet" href="/styles/main.css"></head>' +
-              '<body><p>fixture</p><script src="/app.js"></script></body>',
+              '<body><p>fixture</p><script src="/app.js"></script>' +
+              '<script type="module" src="/module.js"></script></body></html>',
             { 'content-type': 'text/html' },
           );
         }
@@ -56,6 +57,9 @@ try {
         }
         if (request.url.endsWith('/app.js')) {
           return response(request, 200, 'globalThis.__networkBackendProbe = 42;');
+        }
+        if (request.url.endsWith('/module.js')) {
+          return response(request, 200, 'globalThis.__networkModuleProbe = 84;');
         }
         if (request.url.endsWith('/icon.svg')) {
           return response(
@@ -105,6 +109,7 @@ try {
     }
 
     const scriptResult = engine.scriptRuntime.evalScript('globalThis.__networkBackendProbe');
+    const moduleResult = engine.scriptRuntime.evalScript('globalThis.__networkModuleProbe');
     const styleCount = engine.styleSheets.length;
     engine.destroy();
 
@@ -127,6 +132,7 @@ try {
       svgRootTag: svgDocument?.tagName ?? null,
       guestFetchProbe,
       scriptResult,
+      moduleResult,
       styleCount,
     };
   });
@@ -135,18 +141,20 @@ try {
   assert.equal(result.svgRootTag, 'svg');
   assert.equal(result.guestFetchProbe, '[200,"POST:payload:sent","yes"]');
   assert.equal(result.scriptResult, 42);
+  assert.equal(result.moduleResult, 84);
   assert.equal(result.styleCount, 1);
   assert.deepEqual(result.requests.map(request => request.destination), [
-    'document', 'document', 'stylesheet', 'stylesheet', 'script', 'svg', 'fetch',
+    'document', 'document', 'stylesheet', 'stylesheet', 'script', 'module', 'svg', 'fetch',
   ]);
   assert.deepEqual(result.requests.map(request => request.usesExpectedSignal), [
-    true, true, true, true, true, true, null,
+    true, true, true, true, true, true, true, null,
   ]);
   assert.deepEqual(result.requests.map(request => request.initiatorUrl), [
     undefined,
     undefined,
     'https://fixture.test/index.html',
     'https://fixture.test/styles/main.css',
+    'https://fixture.test/index.html',
     'https://fixture.test/index.html',
     'https://fixture.test/index.html',
     'https://fixture.test/index.html',
@@ -157,12 +165,13 @@ try {
     'https://fixture.test/styles/main.css',
     'https://fixture.test/styles/theme.css',
     'https://fixture.test/app.js',
+    'https://fixture.test/module.js',
     'https://fixture.test/icon.svg',
     'https://fixture.test/api',
   ]);
-  assert.equal(result.requests[6].method, 'POST');
-  assert.deepEqual(result.requests[6].headers, { 'x-probe': 'sent' });
-  assert.equal(result.requests[6].body, 'payload');
+  assert.equal(result.requests[7].method, 'POST');
+  assert.deepEqual(result.requests[7].headers, { 'x-probe': 'sent' });
+  assert.equal(result.requests[7].body, 'payload');
   console.log('Network backend request metadata, guest fetch, and cancellation checks passed');
 } finally {
   await browser.close();
