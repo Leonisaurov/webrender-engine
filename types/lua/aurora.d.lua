@@ -245,6 +245,9 @@ function Element:replaceWith(...) end
 function Element:remove() end
 
 ---@return nil
+function Element:show() end
+
+---@return nil
 function Element:focus() end
 
 ---@return nil

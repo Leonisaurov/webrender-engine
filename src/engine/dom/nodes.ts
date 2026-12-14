@@ -1420,6 +1420,11 @@ export class Element extends DomNode {
   set placeholder(v: string) { this.setAttribute('placeholder', v); }
   get maxLength(): number { return parseInt(this.getAttribute('maxlength') ?? '-1', 10); }
 
+  show(): void {
+    if (this.tagName !== 'dialog' || this.hasAttribute('open')) return;
+    this.setAttribute('open', '');
+  }
+
   /** Validación básica de formularios (required, pattern, type=email/url/number, min/max/maxlength). */
   checkValidity(): boolean {
     const type = this.tagName === 'textarea' ? 'text' : this.type;

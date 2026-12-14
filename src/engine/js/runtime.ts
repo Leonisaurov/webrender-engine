@@ -1721,11 +1721,7 @@ export class ScriptRuntime {
       // Comportamiento básico de HTMLDialogElement. El top layer y el bloqueo
       // de foco de navegador aún no están implementados por el motor.
       method('show', () => {
-        if (node.tagName === 'dialog' && !node.hasAttribute('open')) {
-          node.setAttribute('open', '');
-          node._state.modal = false;
-          this.engine.invalidate('style');
-        }
+        node.show();
         return ctx.undefined;
       });
       method('showModal', () => {

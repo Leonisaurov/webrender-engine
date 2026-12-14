@@ -551,6 +551,7 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
   'Element.toggleAttribute': (target, args) => args[1] !== undefined
     ? target.toggleAttribute(String(args[0] ?? ''), !!args[1]) : target.toggleAttribute(String(args[0] ?? '')),
   'Element.remove': (target) => target.remove(),
+  'Element.show': (target) => target.show(),
   'Element.focus': (target, _args, context) => context.engine.requestFocus(target),
   'Element.blur': (target, _args, context) => {
     if (context.engine.focusedElement === target) context.engine.requestFocus(null);

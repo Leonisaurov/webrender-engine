@@ -15,6 +15,7 @@ try {
     await engine.loadDocument(`<!doctype html><html style="width:1200px;margin:0"><body>
       <input id="required-field" required>
       <input id="choice" type="checkbox">
+      <dialog id="lua-dialog"></dialog>
       <div id="scrollport" style="width:100px;height:80px;overflow:auto"><div style="width:400px;height:300px"><i id="scroll-target" style="display:block;margin-top:260px;width:20px;height:20px"></i></div></div>
       <div id="clipport" style="width:100px;height:80px;overflow:clip"><div style="width:400px;height:300px"></div></div>
       <section id="offset-host" style="position:relative"><div id="offset-child" style="width:20px;height:20px"></div></section>
@@ -30,6 +31,14 @@ try {
         assert(field:checkValidity(), "filled required field should be valid")
 
         local result = document:getElementById("result")
+        local dialog = document:getElementById("lua-dialog")
+        assert(dialog and not dialog:hasAttribute("open"), "dialog starts closed")
+        dialog:show()
+        assert(dialog:hasAttribute("open") and not dialog:matches(":modal"),
+          "Element.show opens a dialog without making it modal")
+        dialog:show()
+        assert(dialog:hasAttribute("open") and not dialog:matches(":modal"),
+          "Element.show leaves an already-open dialog non-modal")
         document:getElementById("choice"):addEventListener("click", function()
           result:setAttribute("data-click-event", "yes")
         end)
