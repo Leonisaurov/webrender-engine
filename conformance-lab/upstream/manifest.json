@@ -270,6 +270,41 @@
       "revision": "8012f0149b10b811e6b1b881361cdeeefffb1a5e",
       "path": "css/css-grid/grid-flexible-track-fractional-flex-factor.html",
       "blob": "2ae15553340760eaa6dc91053bc750cd05238f9a"
+    },
+    {
+      "suite": "wpt",
+      "repository": "web-platform-tests/wpt",
+      "revision": "8012f0149b10b811e6b1b881361cdeeefffb1a5e",
+      "path": "css/css-lists/list-and-grid-001.html",
+      "blob": "1a30d27c8cb67612e8d3aa3cdfab2a9490985082"
+    },
+    {
+      "suite": "wpt",
+      "repository": "web-platform-tests/wpt",
+      "revision": "8012f0149b10b811e6b1b881361cdeeefffb1a5e",
+      "path": "css/css-lists/list-and-grid-001-ref.html",
+      "blob": "b6e777428df55c9a1c93e38c54dd748b7452ab41"
+    },
+    {
+      "suite": "wpt",
+      "repository": "web-platform-tests/wpt",
+      "revision": "8012f0149b10b811e6b1b881361cdeeefffb1a5e",
+      "path": "css/css-lists/list-style-position-001-notref.html",
+      "blob": "8f3c3dfaa91309c24badef72e9d11f4c705ee382"
+    },
+    {
+      "suite": "wpt",
+      "repository": "web-platform-tests/wpt",
+      "revision": "8012f0149b10b811e6b1b881361cdeeefffb1a5e",
+      "path": "css/css-lists/list-style-position-001.html",
+      "blob": "361ca994f76e6601971857a61a968b4853e607cb"
+    },
+    {
+      "suite": "wpt",
+      "repository": "web-platform-tests/wpt",
+      "revision": "8012f0149b10b811e6b1b881361cdeeefffb1a5e",
+      "path": "css/css-lists/list-style-position-001-ref.html",
+      "blob": "ef2a03da18d97929e3cdb8165f32744c1412aa00"
     }
   ]
 }
