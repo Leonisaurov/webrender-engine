@@ -279,6 +279,7 @@ const BOOTSTRAP = [
   '        let prototype = Object.getPrototypeOf(_target); while (prototype) { const descriptor = Object.getOwnPropertyDescriptor(prototype, key); if (descriptor) { if (typeof descriptor.set === "function") return Reflect.set(_target, key, value, proxy); break; } prototype = Object.getPrototypeOf(prototype); }',
   '        rpc({ op: "node.set", id, key, value: encode(value) });',
   '        if (key === "innerHTML") scanBlobImageSources(node(id));',
+  '        if (key === "innerHTML" || key === "textContent") loadBlobCssImages(value);',
   '        return true;',
   '      },',
   '      has(_target, key) { return Reflect.has(_target, key) || typeof key === "string" && (nodeFacadeMethods.has(key) || !!rpc({ op: "node.has", id, key })); },',
@@ -286,7 +287,7 @@ const BOOTSTRAP = [
   '    nodeCache.set(id, proxy);',
   '    return proxy;',
   '  }',
-  '  function nodeCall(id, method) { return (...args) => { if (method === "setAttribute" && String(args[0]).toLowerCase() === "src" && String(rpc({ op: "node.get", id, key: "localName" })) === "img" && setBlobImageSource(id, args[1])) return undefined; if (method === "setAttributeNS" && (args[0] == null || args[0] === "") && String(args[1]).toLowerCase() === "src" && String(rpc({ op: "node.get", id, key: "localName" })) === "img" && setBlobImageSource(id, args[2])) return undefined; const result = rpc({ op: "node.call", id, method, args: args.map(encode) }); if (method === "insertAdjacentHTML") scanBlobImageSources(node(id)); return method === "submit" || method === "requestSubmit" ? undefined : result; }; }',
+  '  function nodeCall(id, method) { return (...args) => { if (method === "setAttribute" && String(args[0]).toLowerCase() === "src" && String(rpc({ op: "node.get", id, key: "localName" })) === "img" && setBlobImageSource(id, args[1])) return undefined; if (method === "setAttributeNS" && (args[0] == null || args[0] === "") && String(args[1]).toLowerCase() === "src" && String(rpc({ op: "node.get", id, key: "localName" })) === "img" && setBlobImageSource(id, args[2])) return undefined; const result = rpc({ op: "node.call", id, method, args: args.map(encode) }); if (method === "insertAdjacentHTML") { scanBlobImageSources(node(id)); loadBlobCssImages(args[1]); } return method === "submit" || method === "requestSubmit" ? undefined : result; }; }',
   '  function scanBlobImageSources(root) { try { const images = String(root.localName ?? "").toLowerCase() === "img" ? [root] : root.querySelectorAll("img"); for (const image of images) { const src = image.getAttribute("src"); if (src) setBlobImageSource(image.__auroraNodeId, src); } } catch {} }',
   '  const pixelAlphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";',
   '  function encodePixelData(data) { let encoded = ""; for (let index = 0; index < data.length; index += 3) { const first = data[index] & 255, hasSecond = index + 1 < data.length, hasThird = index + 2 < data.length, second = hasSecond ? data[index + 1] & 255 : 0, third = hasThird ? data[index + 2] & 255 : 0; encoded += pixelAlphabet[first >> 2] + pixelAlphabet[((first & 3) << 4) | (second >> 4)] + (hasSecond ? pixelAlphabet[((second & 15) << 2) | (third >> 6)] : "=") + (hasThird ? pixelAlphabet[third & 63] : "="); } return encoded; }',
@@ -331,7 +332,10 @@ const BOOTSTRAP = [
   '  const imageBitmapToken = {}; Object.defineProperty(ImageBitmap.prototype, Symbol.toStringTag, { value: "ImageBitmap" }); globalThis.ImageBitmap = ImageBitmap;',
   '  function imageBitmapSourceSize(source) { if (imageBitmapState.has(source)) { const state = imageBitmapState.get(source); if (state.closed || !state.canvas) throw new DOMException("The ImageBitmap is closed", "InvalidStateError"); return [state.canvas.width, state.canvas.height]; } if (source instanceof OffscreenCanvas) return [source.width, source.height]; if (source instanceof HTMLImageElement) { if (!source.complete || source.naturalWidth < 1 || source.naturalHeight < 1) throw new DOMException("The image is not available", "InvalidStateError"); return [source.naturalWidth, source.naturalHeight]; } if (source instanceof HTMLCanvasElement) return [source.width, source.height]; if (source && typeof source.__auroraAndroidImageId === "string") return [Number(source.naturalWidth), Number(source.naturalHeight)]; throw new TypeError("createImageBitmap requires a Blob, image, canvas, OffscreenCanvas, or ImageBitmap"); }',
   '  function decodeImageBlob(blob) { const bytes = blobBytes.get(blob); if (!bytes || bytes.length < 1 || bytes.length > 524288) return Promise.reject(new DOMException("The Blob is empty or exceeds Android image decode bounds", "InvalidStateError")); return new Promise((resolve, reject) => { let id; let settled = false; const release = () => { if (id !== undefined) { try { rpc({ op: "image.decode.release", id }); } catch {} id = undefined; } }; try { id = rpc({ op: "image.decode.begin", length: bytes.length, contentType: blob.type }); for (let offset = 0; offset < bytes.length; offset += 8190) { const chunk = bytes.subarray(offset, Math.min(bytes.length, offset + 8190)); rpc({ op: "image.decode.chunk", id, offset, length: chunk.length, data: encodeBase64(chunk) }); } rpc({ op: "image.decode.finish", id }); let attempts = 0; const poll = () => { if (settled) return; try { const result = rpc({ op: "image.decode.poll", id }); if (result === null) { if (++attempts > 1200) throw new Error("Android Blob image decode timed out"); setTimeout(poll, 16); return; } settled = true; release(); if (!result || typeof result.id !== "string" || !Number.isFinite(result.width) || !Number.isFinite(result.height)) throw new DOMException("Android could not decode the Blob image", "InvalidStateError"); resolve({ __auroraAndroidImageId: result.id, naturalWidth: Number(result.width), naturalHeight: Number(result.height), width: Number(result.width), height: Number(result.height) }); } catch (error) { settled = true; release(); reject(error); } }; setTimeout(poll, 0); } catch (error) { settled = true; release(); reject(error); } }); }',
-  '  function setBlobImageSource(nodeId, input) { let url; try { url = new URL(String(input), location.href).href; } catch { return false; } const blob = objectUrlRegistry.get(url); if (!blob) return false; let generation; try { generation = rpc({ op: "image.blob.begin", nodeId, url }); } catch { return false; } decodeImageBlob(blob).then(image => { try { rpc({ op: "image.blob.finish", nodeId, url, generation, imageId: image.__auroraAndroidImageId, width: image.naturalWidth, height: image.naturalHeight }); } catch {} }, () => { try { rpc({ op: "image.blob.finish", nodeId, url, generation, imageId: null, width: 0, height: 0 }); } catch {} }); return true; }',
+  '  let activeBlobImageDecodes = 0; const queuedBlobImageDecodes = [];',
+  '  function decodeBlobObjectUrl(url, blob) { if (blobImageDecodes.has(url)) return blobImageDecodes.get(url); const pending = new Promise((resolve, reject) => { const start = () => { activeBlobImageDecodes++; decodeImageBlob(blob).then(resolve, reject).finally(() => { activeBlobImageDecodes--; const next = queuedBlobImageDecodes.shift(); if (next) next(); }); }; if (activeBlobImageDecodes < 2) start(); else if (queuedBlobImageDecodes.length >= 4) reject(new DOMException("Android Blob image decode queue is full", "QuotaExceededError")); else queuedBlobImageDecodes.push(start); }).catch(error => { if (blobImageDecodes.get(url) === pending) blobImageDecodes.delete(url); throw error; }); blobImageDecodes.set(url, pending); return pending; }',
+  '  function loadBlobCssImages(input) { const text = String(input); let cursor = 0; while ((cursor = text.toLowerCase().indexOf("url(", cursor)) >= 0) { const end = text.indexOf(")", cursor + 4); if (end < 0) break; let source = text.slice(cursor + 4, end).trim(); cursor = end + 1; const quote = source.charCodeAt(0); if (source.length >= 2 && (quote === 34 && source.charCodeAt(source.length - 1) === 34 || quote === 39 && source.charCodeAt(source.length - 1) === 39)) source = source.slice(1, -1); let url; try { url = new URL(source, location.href).href; } catch { continue; } const blob = objectUrlRegistry.get(url); if (!blob) continue; decodeBlobObjectUrl(url, blob).then(image => { try { rpc({ op: "image.blob.cache", url, imageId: image.__auroraAndroidImageId, width: image.naturalWidth, height: image.naturalHeight }); } catch {} }, () => {}); } }',
+  '  function setBlobImageSource(nodeId, input) { let url; try { url = new URL(String(input), location.href).href; } catch { return false; } const blob = objectUrlRegistry.get(url); if (!blob) return false; let generation; try { generation = rpc({ op: "image.blob.begin", nodeId, url }); } catch { return false; } decodeBlobObjectUrl(url, blob).then(image => { try { rpc({ op: "image.blob.finish", nodeId, url, generation, imageId: image.__auroraAndroidImageId, width: image.naturalWidth, height: image.naturalHeight }); } catch {} }, () => { try { rpc({ op: "image.blob.finish", nodeId, url, generation, imageId: null, width: 0, height: 0 }); } catch {} }); return true; }',
   '  function createImageBitmap(source, ...args) { return Promise.resolve().then(() => source instanceof Blob ? decodeImageBlob(source) : source).then(sourceImage => { if (![0, 1, 4, 5].includes(args.length)) throw new TypeError("Unsupported createImageBitmap overload"); const [sourceWidth, sourceHeight] = imageBitmapSourceSize(sourceImage); if (sourceWidth < 1 || sourceHeight < 1 || sourceWidth * sourceHeight > 1250000) throw new DOMException("The image source exceeds Android bitmap bounds", "InvalidStateError"); let sx = 0, sy = 0, sw = sourceWidth, sh = sourceHeight, options = {}; if (args.length === 1) options = args[0]; else if (args.length === 4 || args.length === 5) { [sx, sy, sw, sh] = args.slice(0, 4).map(value => Math.trunc(Number(value))); if (![sx, sy, sw, sh].every(Number.isFinite) || sw === 0 || sh === 0) throw new RangeError("The createImageBitmap source rectangle is invalid"); if (sw < 0) { sx += sw; sw = -sw; } if (sh < 0) { sy += sh; sh = -sh; } if (args.length === 5) options = args[4]; } if (options == null) options = {}; if (typeof options !== "object") throw new TypeError("createImageBitmap options must be an object"); const orientation = String(options.imageOrientation ?? "from-image"), premultiply = String(options.premultiplyAlpha ?? "default"), colorSpace = String(options.colorSpaceConversion ?? "default"), quality = String(options.resizeQuality ?? "low"); if (!["from-image", "flipY"].includes(orientation) || !["default", "premultiply"].includes(premultiply) || colorSpace !== "default" || !["low", "medium", "high"].includes(quality)) throw new DOMException("Requested createImageBitmap options are unsupported", "NotSupportedError"); let width = sw, height = sh; const resizeWidth = options.resizeWidth === undefined ? undefined : Math.trunc(Number(options.resizeWidth)), resizeHeight = options.resizeHeight === undefined ? undefined : Math.trunc(Number(options.resizeHeight)); if (resizeWidth !== undefined || resizeHeight !== undefined) { if (resizeWidth !== undefined && (!Number.isFinite(resizeWidth) || resizeWidth < 1 || resizeWidth > 16384) || resizeHeight !== undefined && (!Number.isFinite(resizeHeight) || resizeHeight < 1 || resizeHeight > 16384)) throw new RangeError("The requested ImageBitmap size is invalid"); width = resizeWidth ?? Math.max(1, Math.round(sw * resizeHeight / sh)); height = resizeHeight ?? Math.max(1, Math.round(sh * resizeWidth / sw)); } if (width > 16384 || height > 16384 || width * height > 1250000) throw new RangeError("Android ImageBitmap dimensions exceed the supported bounds"); const canvas = document.createElement("canvas"); canvas.width = width; canvas.height = height; try { const context = canvas.getContext("2d"); context.imageSmoothingEnabled = true; context.imageSmoothingQuality = quality; if (orientation === "flipY") { context.translate(0, height); context.scale(1, -1); } if (sx === 0 && sy === 0 && sw === sourceWidth && sh === sourceHeight) context.drawImage(sourceImage, 0, 0, width, height); else context.drawImage(sourceImage, sx, sy, sw, sh, 0, 0, width, height); return new ImageBitmap(imageBitmapToken, canvas); } catch (error) { releaseImageBitmapCanvas(canvas); throw error; } }); } globalThis.createImageBitmap = createImageBitmap;',
   '  Object.defineProperty(OffscreenCanvas.prototype, "transferToImageBitmap", { configurable: true, writable: true, value: function() { const state = offscreenCanvasState.get(this), width = this.width, height = this.height; const snapshot = document.createElement("canvas"); snapshot.width = width; snapshot.height = height; try { snapshot.getContext("2d").drawImage(state.canvas, 0, 0); const bitmap = new ImageBitmap(imageBitmapToken, snapshot); state.canvas.width = width; return bitmap; } catch (error) { releaseImageBitmapCanvas(snapshot); throw error; } } });',
   '  function canvasGradient(id) { if (canvasGradients.has(id)) return canvasGradients.get(id); const gradient = Object.create(CanvasGradient.prototype); Object.defineProperty(gradient, "__auroraGradientId", { value: id }); gradient.addColorStop = (offset, color) => { rpc({ op: "canvas.gradientStop", id, offset: Number(offset), color: String(color) }); }; canvasGradients.set(id, gradient); return gradient; }',
@@ -367,7 +371,7 @@ const BOOTSTRAP = [
   '  function style(id) {',
   '    return new Proxy(Object.create(null), {',
   '      get(_target, key) {',
-  '        if (key === "setProperty") return (name, value, priority) => rpc({ op: "style.call", id, method: "setProperty", args: [String(name), String(value), String(priority || "")] });',
+  '        if (key === "setProperty") return (name, value, priority) => { const text = String(value); const result = rpc({ op: "style.call", id, method: "setProperty", args: [String(name), text, String(priority || "")] }); loadBlobCssImages(text); return result; };',
   '        if (key === "getPropertyValue") return name => rpc({ op: "style.call", id, method: "getPropertyValue", args: [String(name)] });',
   '        if (key === "getPropertyPriority") return name => rpc({ op: "style.call", id, method: "getPropertyPriority", args: [String(name)] });',
   '        if (key === "removeProperty") return name => rpc({ op: "style.call", id, method: "removeProperty", args: [String(name)] });',
@@ -379,8 +383,8 @@ const BOOTSTRAP = [
   '      },',
   '      set(_target, key, value) {',
   '        const name = key === "cssText" ? "cssText" : camelToCss(String(key));',
-  '        if (name === "cssText") rpc({ op: "style.set", id, key: name, value: String(value) });',
-  '        else rpc({ op: "style.call", id, method: "setProperty", args: [name, String(value), ""] });',
+  '        if (name === "cssText") { rpc({ op: "style.set", id, key: name, value: String(value) }); loadBlobCssImages(String(value)); }',
+  '        else { rpc({ op: "style.call", id, method: "setProperty", args: [name, String(value), ""] }); loadBlobCssImages(String(value)); }',
   '        return true;',
   '      }',
   '    });',
@@ -577,6 +581,7 @@ const BOOTSTRAP = [
   '  }',
   '  Object.defineProperty(URLSearchParams.prototype, Symbol.toStringTag, { value: "URLSearchParams" });',
   '  const objectUrlRegistry = new Map(); let objectUrlByteCount = 0, objectUrlSequence = 0;',
+  '  const blobImageDecodes = new Map();',
   '  class URL {',
   '    constructor(input, base) { this._base = base == null ? location.href : String(base); this._read(String(input)); }',
   '    _read(input) { const data = rpc({ op: "url.parse", input, base: this._base }); if (!data || data.error) throw new TypeError("Invalid URL"); for (const key of ["href", "origin", "protocol", "host", "hostname", "port", "pathname", "search", "hash"]) this["_" + key] = data[key]; this.searchParams = new URLSearchParams(this._search); this.searchParams._changed = () => { const next = this._href.split("#")[0].split("?")[0] + (this.searchParams.toString() ? "?" + this.searchParams.toString() : "") + this._hash; this._read(next); }; }',
@@ -591,7 +596,7 @@ const BOOTSTRAP = [
   '    get hash() { return this._hash; } set hash(value) { const hash = String(value); this._change(this._href.split("#")[0] + (hash && hash !== "#" ? (hash.startsWith("#") ? hash : "#" + hash) : "")); }',
   '    toString() { return this._href; } toJSON() { return this._href; } static canParse(input, base) { try { new URL(input, base); return true; } catch { return false; } } static parse(input, base) { try { return new URL(input, base); } catch { return null; } }',
   '    static createObjectURL(value) { if (!(value instanceof Blob)) throw new TypeError("URL.createObjectURL requires a Blob"); if (objectUrlRegistry.size >= 64 || objectUrlByteCount + value.size > 2097152) throw new DOMException("Android object URL budget exceeded", "QuotaExceededError"); const bytes = getRandomValues(new Uint8Array(16)); const id = Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("") + "-" + (++objectUrlSequence).toString(36); const origin = location.origin || "null"; const href = "blob:" + origin + "/" + id; objectUrlRegistry.set(href, value); objectUrlByteCount += value.size; return href; }',
-  '    static revokeObjectURL(input) { let href; try { href = new URL(String(input)).href; } catch { return; } const blob = objectUrlRegistry.get(href); if (!blob) return; objectUrlRegistry.delete(href); objectUrlByteCount = Math.max(0, objectUrlByteCount - blob.size); }',
+  '    static revokeObjectURL(input) { let href; try { href = new URL(String(input)).href; } catch { return; } const blob = objectUrlRegistry.get(href); if (!blob) return; objectUrlRegistry.delete(href); blobImageDecodes.delete(href); objectUrlByteCount = Math.max(0, objectUrlByteCount - blob.size); }',
   '  }',
   '  globalThis.URLSearchParams = URLSearchParams; globalThis.URL = URL;',
   '  class FormData {',
@@ -1399,6 +1404,7 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
       case 'image.decode.release': return this.imageDecodeRelease(request.id);
       case 'image.blob.begin': return this.imageBlobBegin(request);
       case 'image.blob.finish': return this.imageBlobFinish(request);
+      case 'image.blob.cache': return this.imageBlobCache(request);
       case 'matrix.parse': return this.parseMatrix(request.input);
       case 'css.supports': return this.cssSupports(request.args);
       case 'css.registerProperty': return this.cssRegisterProperty(request.options);
@@ -2589,7 +2595,34 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
       }
       image = { src: url, __auroraAndroidImageId: id, naturalWidth: width, naturalHeight: height, width, height };
     }
+    if (image) this.cacheBlobImageResource(url, image, false);
     this.completeDynamicImage(node, generation, image);
+    return true;
+  }
+
+  private imageBlobCache(request: Record<string, any>): boolean {
+    const url = boundedString(request.url, 8192);
+    if (!url.startsWith(`blob:${this.origin}/`)) throw new TypeError('Android Blob image resource is invalid or cross-origin');
+    const id = request.imageId, width = request.width, height = request.height;
+    if (typeof id !== 'string' || !/^[0-9a-f]{64}$/.test(id) || !Number.isSafeInteger(width) || width < 1 ||
+        !Number.isSafeInteger(height) || height < 1 || width * height > 1_250_000) {
+      throw new TypeError('Android Blob image decoder returned an invalid image descriptor');
+    }
+    const image = { src: url, __auroraAndroidImageId: id, naturalWidth: width, naturalHeight: height, width, height };
+    return this.cacheBlobImageResource(url, image, true);
+  }
+
+  private cacheBlobImageResource(url: string, image: any, notify: boolean): boolean {
+    const resources = this.engine.resources as any;
+    if (!(resources?.imageCache instanceof Map)) return false;
+    const existing = resources.imageCache.get(url);
+    if (existing?.__auroraAndroidImageId === image.__auroraAndroidImageId) return true;
+    resources.pendingImages?.delete(url);
+    resources.imageCache.set(url, image);
+    if (notify) {
+      try { resources.onImageSettled?.(); } catch { /* Resource load notifications are best effort. */ }
+      this.engine.invalidate('layout');
+    }
     return true;
   }
 

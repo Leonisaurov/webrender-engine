@@ -77,6 +77,9 @@ const engine = {
   viewportWidth: 320,
   rootScroll: { x: 0, y: 0 },
   resources: {
+    imageCache: new Map(),
+    pendingImages: new Map(),
+    onImageSettled() { this.imageSettledCount = (this.imageSettledCount ?? 0) + 1; },
     resolveUrl(url, base) { return new URL(url, base).href; },
     loadImage(url) { this.lastImageUrl = url; return Promise.resolve({ src: url, naturalWidth: 16, naturalHeight: 8, __auroraAndroidImageId: 'c'.repeat(64) }); },
   },
@@ -1831,6 +1834,14 @@ runtime.evalScript(`
       adjacentImage.onerror = () => { blobElementResults.push('adjacent|error'); resolve(false); };
       URL.revokeObjectURL(adjacentUrl);
     });
+    globalThis.cssBlobImageUrls = [];
+    for (let index = 0; index < 3; index++) {
+      const cssUrl = URL.createObjectURL(new Blob([blobImageBytes], { type: 'image/png' }));
+      const cssTarget = document.createElement('div');
+      cssTarget.style.backgroundImage = 'url("' + cssUrl + '")';
+      cssBlobImageUrls.push(cssUrl);
+      URL.revokeObjectURL(cssUrl);
+    }
     const emptyBlobImage = new Image();
     const emptyOk = await new Promise(resolve => {
       emptyBlobImage.onerror = () => { blobElementResults.push('empty|error'); resolve(true); };
@@ -1852,12 +1863,20 @@ assert.equal(await vm.runInContext('blobElementPromise', context), true,
 assert.deepEqual(JSON.parse(vm.runInContext('JSON.stringify(blobElementResults.slice().sort())', context)),
   ['adjacent|true|16|true', 'attribute|true|16|true', 'empty|error', 'markup|true|16|true', 'property|true|16|8|true'],
   'Blob object URLs load in HTMLImageElement.src, setAttribute, innerHTML and insertAdjacentHTML, preserve load/error events, and survive revocation after request start');
-assert.deepEqual(imageDecodeCalls.slice(1, 5).map(call => ({ contentType: call.contentType, bytes: call.bytes, length: call.length })), [
+assert.deepEqual(imageDecodeCalls.slice(1, 8).map(call => ({ contentType: call.contentType, bytes: call.bytes, length: call.length })), [
   { contentType: 'image/png', bytes: Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), length: 8 },
   { contentType: 'image/png', bytes: Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), length: 8 },
   { contentType: 'image/png', bytes: Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), length: 8 },
   { contentType: 'image/png', bytes: Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), length: 8 },
-], 'Blob-backed image elements transfer only the registered Blob bytes to the native decoder');
+  { contentType: 'image/png', bytes: Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), length: 8 },
+  { contentType: 'image/png', bytes: Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), length: 8 },
+  { contentType: 'image/png', bytes: Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), length: 8 },
+], 'Blob-backed image elements and CSS transfer only registered Blob bytes to the native decoder');
+const cssBlobImageUrls = vm.runInContext('cssBlobImageUrls', context);
+assert.ok(cssBlobImageUrls.every(url => engine.resources.imageCache.get(url)?.__auroraAndroidImageId === 'd'.repeat(64)),
+  'Blob URLs used by CSS url() values enter Aurora’s image resource cache after bounded native decoding');
+assert.ok(engine.resources.imageSettledCount > 0,
+  'Blob-backed CSS image completion notifies Aurora to repaint loaded image resources');
 assert.ok(JSON.stringify(pageCanvas._androidCanvasRecorder.toJSON()).includes('d'.repeat(64)),
   'Blob-backed HTMLImageElement drawing retains its native bitmap reference');
 runtime.evalScript(`
