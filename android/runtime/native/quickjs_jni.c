@@ -70,6 +70,7 @@ struct AuroraRuntime {
     size_t guest_memory_limit_bytes;
     size_t guest_stack_limit_bytes;
     int64_t guest_time_budget_ms;
+    int64_t last_full_heap_purge_ns;
     AuroraGuestRuntime *guest;
     int guest_eval_active;
 };
@@ -87,12 +88,25 @@ static int interrupt_at_deadline(JSContext *context, void *opaque) {
 }
 
 /* Ask Android's allocator to return freed pages after a large QuickJS collection. */
-static void purge_released_heap_pages(void) {
+static void purge_released_heap_pages(AuroraRuntime *state) {
     typedef int (*AuroraMallopt)(int, int);
     typedef int (*AuroraGetApiLevel)(void);
     AuroraMallopt mallopt_function = (AuroraMallopt)dlsym(RTLD_DEFAULT, "mallopt");
     AuroraGetApiLevel api_level_function = (AuroraGetApiLevel)dlsym(RTLD_DEFAULT, "android_get_device_api_level");
-    if (mallopt_function == NULL || api_level_function == NULL || api_level_function() < 28) return;
+    if (mallopt_function == NULL || api_level_function == NULL) return;
+    const int api_level = api_level_function();
+    if (api_level < 28) return;
+#ifdef M_PURGE_ALL
+    if (api_level >= 34) {
+        const int64_t now_ns = monotonic_now_ns();
+        /* The full allocator sweep is expensive; rate-limit it during repeated page evaluations. */
+        if (state->last_full_heap_purge_ns == 0 || now_ns - state->last_full_heap_purge_ns >= 5000000000LL) {
+            (void)mallopt_function(M_PURGE_ALL, 0);
+            state->last_full_heap_purge_ns = now_ns;
+            return;
+        }
+    }
+#endif
 #ifdef M_PURGE
     (void)mallopt_function(M_PURGE, 0);
 #else
@@ -1067,7 +1081,8 @@ static void throw_quickjs_exception(JNIEnv *env, AuroraRuntime *state) {
  * bounded threshold at each top-level evaluation and collect first when the
  * allocator is already close to the cap.
  */
-static void prepare_runtime_evaluation(JSRuntime *runtime) {
+static void prepare_runtime_evaluation(AuroraRuntime *state) {
+    JSRuntime *runtime = state->runtime;
     JSMemoryUsage usage;
     JS_ComputeMemoryUsage(runtime, &usage);
     if (usage.malloc_limit <= 0) return;
@@ -1076,7 +1091,7 @@ static void prepare_runtime_evaluation(JSRuntime *runtime) {
     const size_t threshold = (limit * 3) / 5; /* keep a 40% allocator reserve for native rendering */
     if ((size_t)usage.malloc_size >= threshold) {
         JS_RunGC(runtime);
-        purge_released_heap_pages();
+        purge_released_heap_pages(state);
         JS_ComputeMemoryUsage(runtime, &usage);
     }
     JS_SetGCThreshold(runtime, threshold);
@@ -1342,7 +1357,7 @@ Java_com_aurora_runtime_NativeQuickJsRuntime_nativeEvaluate(JNIEnv *env, jclass 
 
     int64_t budget = time_budget_ms <= 0 ? 50 : (int64_t)time_budget_ms;
     if (budget > 60000) budget = 60000;
-    prepare_runtime_evaluation(state->runtime);
+    prepare_runtime_evaluation(state);
     state->deadline_ns = monotonic_now_ns() + (budget * 1000000LL);
     state->interrupt_enabled = 1;
     state->current_env = env;

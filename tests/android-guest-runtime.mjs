@@ -395,6 +395,31 @@ assert.equal(vm.runInContext('document.styleSheets.item(0).cssRules.item(1).name
   'deleting an inserted CSS rule restores the following live CSSRuleList entry');
 runtime.evalScript(`
   {
+    const rules = document.styleSheets.item(0).cssRules;
+    const styleRule = rules.item(0);
+    const keyframe = rules.item(1).cssRules.item(0);
+    styleRule.selectorText = '.active-card';
+    let selectorError = '';
+    try { styleRule.selectorText = 'div['; } catch (error) { selectorError = error.name; }
+    keyframe.keyText = '25%';
+    let keyTextError = '';
+    try { keyframe.keyText = '110%'; } catch (error) { keyTextError = error.name; }
+    const result = [styleRule === rules.item(0), styleRule.selectorText, selectorError,
+      keyframe.keyText, keyTextError].join('|');
+    styleRule.selectorText = '.card';
+    keyframe.keyText = '0%';
+    globalThis.cssomRuleSetResult = result + '|' + styleRule.selectorText + '|' + keyframe.keyText;
+  }
+`);
+assert.ok('cssomRuleSetResult' in context,
+  `CSSRule property mutation script failed: ${JSON.stringify(runtimeErrors)}`);
+assert.equal(vm.runInContext('cssomRuleSetResult', context),
+  'true|.active-card|SyntaxError|25%|SyntaxError|.card|0%',
+  'CSSStyleRule.selectorText and single-offset CSSKeyframeRule.keyText are writable and validated');
+assert.equal(engine.lastInvalidation, 'style',
+  'CSSRule selector/keyText changes invalidate Aurora styles and layout');
+runtime.evalScript(`
+  {
     const sheet = document.styleSheets.item(0);
     const index = sheet.insertRule('@keyframes editable { from { opacity: 0; } to { opacity: 1; } }', 0);
     const keyframes = sheet.cssRules.item(index);
