@@ -23,6 +23,7 @@
 #define AURORA_MAX_CANVAS_READ_PIXELS 8192
 #define AURORA_MAX_CANVAS_READ_CALLS_PER_EVALUATION 64
 #define AURORA_MAX_GUEST_SOURCE_BYTES (256 * 1024)
+#define AURORA_MAX_GUEST_BOOTSTRAP_SOURCE_BYTES (384 * 1024)
 #define AURORA_MAX_GUEST_FILENAME_BYTES 2048
 #define AURORA_MAX_GUEST_RPC_BYTES (16 * 1024)
 #define AURORA_MAX_GUEST_RPC_RESPONSE_BYTES (64 * 1024)
@@ -1368,6 +1369,7 @@ static JSValue native_guest_eval(JSContext *context, JSValueConst this_value,
         return JS_ThrowTypeError(context, "Android guest evaluation expects source, filename, module mode and origin");
     }
     const int module_mode = argc == 4 && JS_ToBool(context, argv[2]) > 0;
+    static const char bootstrap_filename[] = "<aurora-android-bootstrap>";
 
     size_t source_length = 0;
     size_t filename_length = 0;
@@ -1381,7 +1383,12 @@ static JSValue native_guest_eval(JSContext *context, JSValueConst this_value,
         if (module_origin != NULL) JS_FreeCString(context, module_origin);
         return JS_EXCEPTION;
     }
-    if (source_length > AURORA_MAX_GUEST_SOURCE_BYTES ||
+    const int bootstrap_mode = !module_mode &&
+        filename_length == sizeof(bootstrap_filename) - 1 &&
+        memcmp(filename, bootstrap_filename, sizeof(bootstrap_filename) - 1) == 0;
+    const size_t source_limit = bootstrap_mode
+        ? AURORA_MAX_GUEST_BOOTSTRAP_SOURCE_BYTES : AURORA_MAX_GUEST_SOURCE_BYTES;
+    if (source_length > source_limit ||
         filename_length == 0 || filename_length > AURORA_MAX_GUEST_FILENAME_BYTES ||
         memchr(filename, '\0', filename_length) != NULL ||
         (argc == 4 && (origin_length == 0 || origin_length >= AURORA_MAX_GUEST_FILENAME_BYTES ||
@@ -1430,10 +1437,7 @@ static JSValue native_guest_eval(JSContext *context, JSValueConst this_value,
     guest->host_interrupted = 0;
     guest->dispose_requested = 0;
     int64_t guest_time_budget_ms = host->guest_time_budget_ms;
-    static const char bootstrap_filename[] = "<aurora-android-bootstrap>";
-    if (!module_mode && filename_length == sizeof(bootstrap_filename) - 1 &&
-        memcmp(filename, bootstrap_filename, sizeof(bootstrap_filename) - 1) == 0 &&
-        guest_time_budget_ms < AURORA_GUEST_BOOTSTRAP_TIME_BUDGET_MS) {
+    if (bootstrap_mode && guest_time_budget_ms < AURORA_GUEST_BOOTSTRAP_TIME_BUDGET_MS) {
         guest_time_budget_ms = AURORA_GUEST_BOOTSTRAP_TIME_BUDGET_MS;
     }
     guest->deadline_ns = monotonic_now_ns() + guest_time_budget_ms * 1000000LL;

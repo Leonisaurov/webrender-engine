@@ -161,6 +161,17 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     || spoofedGuestException.contains("guest-private-spoof")) {
                 throw new AssertionError("Non-Error guest values bypassed error masking: " + spoofedGuestException);
             }
+            String oversizedPageScript = runtime.evaluate(
+                    "(()=>{try{__auroraNativeGuestEval(' '.repeat(256*1024+1),'guest-too-large.js');"
+                            + "return 'accepted'}catch(error){return error.name+':'+error.message}})()",
+                    "guest-page-source-limit-host.js", 2_000);
+            assertEquals("RangeError:Android guest script exceeds its source or filename limit", oversizedPageScript);
+            String oversizedBootstrapScript = runtime.evaluate(
+                    "(()=>{try{__auroraNativeGuestEval(' '.repeat(270*1024)"
+                            + "+'globalThis.__auroraBootstrapSourceProbe=1;','<aurora-android-bootstrap>');"
+                            + "return 'accepted'}catch(error){return error.name+':'+error.message}})()",
+                    "guest-bootstrap-source-limit-host.js", 2_000);
+            assertEquals("accepted", oversizedBootstrapScript);
 
             phase("guest-exception-mask-complete");
             phase("guest-context-reset-start");

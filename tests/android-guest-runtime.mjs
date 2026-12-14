@@ -372,6 +372,9 @@ const runtimeErrors = [];
 runtime.onError = (error, source) => runtimeErrors.push({ message: String(error?.message ?? error), source });
 
 assert.equal(typeof guestBootstrapSource, 'string', 'the Android runtime installs its isolated guest bootstrap');
+const bootstrapSourceBytes = Buffer.byteLength(guestBootstrapSource, 'utf8');
+assert.ok(bootstrapSourceBytes > 256 * 1024 && bootstrapSourceBytes <= 384 * 1024,
+  `the privileged Android bootstrap (${bootstrapSourceBytes} bytes) fits its dedicated native source cap`);
 const quickJsModule = await getQuickJS();
 const quickJsRuntime = quickJsModule.newRuntime();
 quickJsRuntime.setMemoryLimit(16 * 1024 * 1024);
