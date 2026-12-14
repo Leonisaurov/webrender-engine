@@ -180,6 +180,20 @@ function Document:createDocumentFragment() end
 ---@class DocumentFragment: Node
 local DocumentFragment = {}
 
+---@class DOMRectReadOnly
+---@field x number (read-only)
+---@field y number (read-only)
+---@field width number (read-only)
+---@field height number (read-only)
+---@field top number (read-only)
+---@field right number (read-only)
+---@field bottom number (read-only)
+---@field left number (read-only)
+local DOMRectReadOnly = {}
+
+---@return any
+function DOMRectReadOnly:toJSON() end
+
 ---@class Element: Node
 ---@field children Element[] (read-only)
 ---@field firstElementChild Element|nil (read-only)
@@ -259,6 +273,9 @@ function Element:querySelector(selectors) end
 ---@param selectors string
 ---@return Element[]
 function Element:querySelectorAll(selectors) end
+
+---@return DOMRectReadOnly
+function Element:getBoundingClientRect() end
 
 ---@param ... Node|string
 ---@return nil

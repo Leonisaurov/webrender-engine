@@ -1598,6 +1598,61 @@ const results = await page.evaluate(async () => {
       ? true
       : { ok: false, info: `rect inline=${width.toFixed(2)}×${height.toFixed(2)}px; Chromium≈22×16px` };
   });
+  test('polyglot: Lua y QuickJS comparten rectángulos inline, transformados y con scroll raíz', async () => {
+    if (!await E.runLuaScript('', 'lua-rect-runtime-init.lua')) {
+      return { ok: false, info: 'Lua runtime did not initialize' };
+    }
+    const host = E.document.createElement('div');
+    host.setAttribute('style', 'position:absolute;left:40px;top:1300px;width:36px;font-size:16px;line-height:20px');
+    const inline = E.document.createElement('span');
+    inline.id = 'lua-geometry-inline-probe';
+    inline.textContent = 'one two three four five six';
+    const transformed = E.document.createElement('div');
+    transformed.id = 'lua-geometry-transform-probe';
+    transformed.setAttribute('style', 'width:20px;height:12px;transform:translate(5px,7px)');
+    host.append(inline, transformed);
+    E.document.body.appendChild(host);
+    E.invalidate('dom'); E.flushLayout();
+
+    const previousScroll = { x: E.rootScroll.x, y: E.rootScroll.y };
+    let runtimeReady = false;
+    let quickRects;
+    let luaRun = null;
+    try {
+      E.rootScroll.x = 23; E.rootScroll.y = 31;
+      quickRects = JSON.parse(E.scriptRuntime.evalScript(`JSON.stringify([
+        (() => { const r = document.getElementById('lua-geometry-inline-probe').getBoundingClientRect();
+          return [r.x,r.y,r.width,r.height,r.top,r.right,r.bottom,r.left]; })(),
+        (() => { const r = document.getElementById('lua-geometry-transform-probe').getBoundingClientRect();
+          return [r.x,r.y,r.width,r.height,r.top,r.right,r.bottom,r.left]; })(),
+        document.getElementById('lua-geometry-inline-probe').getClientRects().length
+      ])`));
+      luaRun = E.runLuaScript(`
+        local function encode(rect)
+          return table.concat({ string.format('%.5f', rect.x), string.format('%.5f', rect.y),
+            string.format('%.5f', rect.width), string.format('%.5f', rect.height),
+            string.format('%.5f', rect.top), string.format('%.5f', rect.right),
+            string.format('%.5f', rect.bottom), string.format('%.5f', rect.left) }, ',')
+        end
+        local inlineRect = document:getElementById('lua-geometry-inline-probe'):getBoundingClientRect()
+        local transformedRect = document:getElementById('lua-geometry-transform-probe'):getBoundingClientRect()
+        document.body:setAttribute('data-lua-shared-geometry', encode(inlineRect) .. ';' .. encode(transformedRect))
+      `, 'lua-shared-geometry.lua');
+    } finally {
+      E.rootScroll.x = previousScroll.x; E.rootScroll.y = previousScroll.y;
+      host.remove(); E.invalidate('dom'); E.flushLayout();
+    }
+    runtimeReady = await luaRun;
+    if (!runtimeReady) return { ok: false, info: 'Lua geometry script failed' };
+    const encoded = E.document.body.getAttribute('data-lua-shared-geometry') ?? '';
+    E.document.body.removeAttribute('data-lua-shared-geometry');
+    const luaRects = encoded.split(';').map((row) => row.split(',').map(Number));
+    const same = (left, right) => left.length === 8 && right.length === 8
+      && left.every((value, index) => Math.abs(value - right[index]) <= 0.001);
+    return quickRects?.[2] > 1 && same(quickRects[0], luaRects[0]) && same(quickRects[1], luaRects[1])
+      ? true
+      : { ok: false, info: `inlineFragments=${quickRects?.[2]} JS=${JSON.stringify(quickRects?.slice(0,2))} Lua=${JSON.stringify(luaRects)}` };
+  });
   test('texto/js/pintado: inline aplica padding y borde a su caja completa', () => {
     const host = E.document.createElement('div');
     const code = E.document.createElement('code');

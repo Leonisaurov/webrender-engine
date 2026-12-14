@@ -21,6 +21,7 @@ import {
 } from '../dom/mutation';
 import { AURORA_WEB_IDL, type WebIDLInterface } from '../scripting/web-idl';
 import type { LuaValue } from './vendor/seis-tonos/luaValues';
+import { boundingClientRectFor, type DOMRectReadOnlySnapshot } from '../layout/client-rects';
 
 export interface LuaBindingContext {
   engine: any;
@@ -288,6 +289,37 @@ export class LuaValidityStateFacade {
   constructor(readonly valid: boolean) {}
 }
 
+export class LuaDOMRectReadOnlyFacade {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+  readonly top: number;
+  readonly right: number;
+  readonly bottom: number;
+  readonly left: number;
+
+  constructor(snapshot: DOMRectReadOnlySnapshot) {
+    this.x = snapshot.x;
+    this.y = snapshot.y;
+    this.width = snapshot.width;
+    this.height = snapshot.height;
+    this.top = snapshot.top;
+    this.right = snapshot.right;
+    this.bottom = snapshot.bottom;
+    this.left = snapshot.left;
+  }
+}
+
+/** Explicit safe conversion target for DOMRectReadOnly.toJSON(). */
+export class LuaDOMRectJSONSnapshot {
+  readonly snapshot: DOMRectReadOnlySnapshot;
+
+  constructor(snapshot: DOMRectReadOnlySnapshot) {
+    this.snapshot = Object.freeze({ ...snapshot });
+  }
+}
+
 export function interfaceForHost(value: unknown): WebIDLInterface | undefined {
   if (value instanceof Document) return findInterface('Document');
   if (value instanceof DocumentFragment) return findInterface('DocumentFragment');
@@ -298,6 +330,7 @@ export function interfaceForHost(value: unknown): WebIDLInterface | undefined {
   if (value instanceof LuaMutationObserver) return findInterface('MutationObserver');
   if (value instanceof LuaMutationRecord) return findInterface('MutationRecord');
   if (value instanceof LuaValidityStateFacade) return findInterface('ValidityState');
+  if (value instanceof LuaDOMRectReadOnlyFacade) return findInterface('DOMRectReadOnly');
   if (value instanceof LuaPerformanceFacade) return findInterface('Performance');
   if (value instanceof LuaLocationFacade) return findInterface('Location');
   if (value instanceof LuaURLSearchParamsFacade) return findInterface('URLSearchParams');
@@ -554,6 +587,20 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
     }
     return target.ownerDocument?.body ?? null;
   },
+  'Element.getBoundingClientRect': (target, _args, context) =>
+    new LuaDOMRectReadOnlyFacade(boundingClientRectFor(context.engine, target)),
+  'DOMRectReadOnly.x': (target) => target.x,
+  'DOMRectReadOnly.y': (target) => target.y,
+  'DOMRectReadOnly.width': (target) => target.width,
+  'DOMRectReadOnly.height': (target) => target.height,
+  'DOMRectReadOnly.top': (target) => target.top,
+  'DOMRectReadOnly.right': (target) => target.right,
+  'DOMRectReadOnly.bottom': (target) => target.bottom,
+  'DOMRectReadOnly.left': (target) => target.left,
+  'DOMRectReadOnly.toJSON': (target) => new LuaDOMRectJSONSnapshot({
+    x: target.x, y: target.y, width: target.width, height: target.height,
+    top: target.top, right: target.right, bottom: target.bottom, left: target.left,
+  }),
   'Element.required': (target, args) => {
     if (args.length) target.required = !!args[0];
     else return target.required;

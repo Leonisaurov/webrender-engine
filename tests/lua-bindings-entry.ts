@@ -16,6 +16,7 @@ const interfacesByName = new Map(AURORA_WEB_IDL.map(iface => [iface.name, iface]
 const knownTypes = new Set<WebIDLTypeName>([
   'void', 'any', 'boolean', 'byte', 'unsigned short', 'unsigned long', 'long', 'double', 'Function',
   'DOMString', 'DOMString?', 'Node', 'Node?', 'NodeOrDOMString', 'Element', 'Element?', 'Document', 'Document?', 'DocumentFragment', 'DOMTokenList',
+  'DOMRectReadOnly',
   'CSSStyleDeclaration', 'Storage', 'Location', 'URL', 'URLSearchParams', 'FormData', 'ValidityState', 'Performance', 'EventTarget', 'EventTarget?', 'Event', 'Event?', 'EventListener?', 'EventListenerOptions?',
   'MutationObserverOptions?', 'MutationRecord', 'sequence<EventTarget>', 'sequence<Node>', 'sequence<Element>', 'sequence<MutationRecord>',
   'sequence<DOMString>', 'sequence<sequence<DOMString>>',
@@ -30,6 +31,7 @@ const expectedParents: Record<string, string | undefined> = {
   Node: 'EventTarget',
   Document: 'Node',
   DocumentFragment: 'Node',
+  DOMRectReadOnly: undefined,
   Element: 'Node',
   DOMTokenList: undefined,
   CSSStyleDeclaration: undefined,
@@ -160,6 +162,7 @@ const engine: any = {
   viewport: { width: 800, height: 600 },
   dpr: 2,
   rootScroll: { x: 12, y: 34 },
+  flushLayout() {},
   get localStorageArea() { return engineStorage.localStorageArea; },
   get sessionStorageArea() { return engineStorage.sessionStorageArea; },
   invalidateGuard: 0,
@@ -207,6 +210,8 @@ document.appendChild(html);
 html.appendChild(body);
 document._engine = engine;
 engine.document = document;
+const rectTarget = document.createElement('div');
+rectTarget._primaryBox = { x: 120, y: 90, width: 30, height: 20, display: 'block' };
 const elementFromPointCalls: Array<{ clientX: number; clientY: number; docX: number; docY: number }> = [];
 const elementsFromPointCalls: Array<{ clientX: number; clientY: number; docX: number; docY: number }> = [];
 engine.input = {
@@ -224,6 +229,7 @@ const runtime = await LuaScriptRuntime.create(engine);
 const formDataEntryLimit = new LuaFormDataFacade(Array.from({ length: 1365 }, (_, index): [string, string] => [`k${index}`, 'v']));
 const runtimeInternals = runtime as any;
 runtimeInternals.setGlobal('formDataEntryLimit', formDataEntryLimit);
+runtimeInternals.setGlobal('rectTarget', rectTarget);
 const disposedDialogFixture = document.createElement('dialog');
 let disposedDialogCloseEvents = 0;
 disposedDialogFixture.addEventListener('close', () => { disposedDialogCloseEvents++; });
@@ -390,6 +396,23 @@ const source = `
   assert(document.isConnected, "the Document root is connected")
   assert(document:getRootNode() == document, "the Document is its own root")
   assert(section:getRootNode() == section, "a detached Element is its own root")
+  local rect = rectTarget:getBoundingClientRect()
+  assert(type(rect) == "userdata" and rect.x == 108 and rect.y == 56
+    and rect.left == 108 and rect.top == 56 and rect.right == 138 and rect.bottom == 76
+    and rect.width == 30 and rect.height == 20,
+    "Element.getBoundingClientRect returns a readonly viewport-relative DOMRectReadOnly snapshot")
+  local rectWriteOk = pcall(function() rect.x = 0 end)
+  assert(not rectWriteOk and rect.x == 108, "DOMRectReadOnly fields cannot be written")
+  local rectJson = rect:toJSON()
+  assert(type(rectJson) == "table" and rectJson.x == 108 and rectJson.y == 56
+    and rectJson.width == 30 and rectJson.height == 20 and rectJson.left == 108
+    and rectJson.right == 138 and rectJson.top == 56 and rectJson.bottom == 76,
+    "DOMRectReadOnly.toJSON returns an explicit eight-field Lua table snapshot")
+  rectJson.x = 0
+  assert(rect.x == 108, "DOMRectReadOnly.toJSON is detached from its source userdata")
+  local emptyRect = document:createElement("div"):getBoundingClientRect()
+  assert(emptyRect.x == 0 and emptyRect.y == 0 and emptyRect.width == 0 and emptyRect.height == 0,
+    "Element.getBoundingClientRect returns a zero rect for elements without a layout box")
   local priorityStyle = document:createElement("div").style
   priorityStyle:setProperty("color", "red", "important")
   assert(priorityStyle:getPropertyPriority("color") == "important")

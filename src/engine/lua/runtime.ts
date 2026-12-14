@@ -12,6 +12,7 @@ import {
   LuaURLFacade,
   LuaURLSearchParamsFacade,
   LuaFormDataFacade,
+  LuaDOMRectJSONSnapshot,
   MAX_LUA_FORM_DATA_BYTES,
   MAX_LUA_FORM_DATA_ENTRIES,
   MAX_LUA_HOST_SEQUENCE_LENGTH,
@@ -2162,6 +2163,7 @@ export class LuaScriptRuntime implements LuaBindingContext {
 
   private checkHostTransferLimits(value: unknown, budget: LuaHostTransferBudget, depth = 0): void {
     if (depth > 16) throw new Error('Lua host value exceeds the nested sequence depth limit');
+    if (value instanceof LuaDOMRectJSONSnapshot) return;
     if (typeof value === 'string') {
       const bytes = measureUtf8BytesAtMost(value, MAX_LUA_HOST_STRING_BYTES);
       if (bytes === null) throw new Error(`Lua host string exceeds the ${MAX_LUA_HOST_STRING_BYTES}-byte limit`);
@@ -2212,6 +2214,14 @@ export class LuaScriptRuntime implements LuaBindingContext {
       for (let index = 0; index < value.length; index++) {
         this.pushHostValueUnchecked(state, value[index]);
         module._lua_rawseti(state, -2, BigInt(index + 1));
+      }
+    } else if (value instanceof LuaDOMRectJSONSnapshot) {
+      const entries = Object.entries(value.snapshot);
+      module._lua_createtable(state, 0, entries.length);
+      for (const [key, fieldValue] of entries) {
+        this.pushLuaString(state, key);
+        this.pushHostValueUnchecked(state, fieldValue);
+        module._lua_rawset(state, -3);
       }
     } else if (typeof value === 'object') {
       const iface = interfaceForHost(value);

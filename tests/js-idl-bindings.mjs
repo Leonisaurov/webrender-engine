@@ -218,6 +218,7 @@ try {
         Node: [element],
         Document: [document],
         DocumentFragment: [surfaceFragment],
+        DOMRectReadOnly: [element.getBoundingClientRect()],
         Element: [element, input, scriptElement, dialog],
         DOMTokenList: [element.classList],
         CSSStyleDeclaration: [element.style],

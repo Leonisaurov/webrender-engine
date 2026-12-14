@@ -37,6 +37,7 @@ import { NODE_TRAVERSAL_API_SOURCE } from './traversal';
 import { DOM_MATRIX_API_SOURCE } from './geometry';
 import { resolveStaticModuleSpecifier } from './module-loader';
 import { enqueuePlatformMicrotask as enqueueHostPlatformMicrotask } from '../scheduler';
+import { boundingClientRectFor, clientRectsFor, viewportRectFor, type DOMRectReadOnlySnapshot } from '../layout/client-rects';
 import RELEASE_SYNC from '@jitl/quickjs-wasmfile-release-sync';
 
 const RESET_FORM_CONTROL_TAGS = new Set(['input', 'select', 'textarea', 'button', 'option']);
@@ -1592,20 +1593,13 @@ export class ScriptRuntime {
         return found ? this.wrapNode(found) : ctx.null;
       });
       method('getBoundingClientRect', () => {
-        const rects = this.clientRectsFor(node);
-        if (rects.length === 0) return this.rectToJs(node);
-        const union = rects.reduce<{ left: number; top: number; right: number; bottom: number; width: number; height: number }>((u, r) => ({
-          left: Math.min(u.left, r.left), top: Math.min(u.top, r.top),
-          right: Math.max(u.right, r.left + r.width), bottom: Math.max(u.bottom, r.top + r.height),
-          width: Math.max(u.right, r.left + r.width) - Math.min(u.left, r.left),
-          height: Math.max(u.bottom, r.top + r.height) - Math.min(u.top, r.top),
-        }), { left: rects[0].left, top: rects[0].top, right: rects[0].left + rects[0].width,
-          bottom: rects[0].top + rects[0].height, width: rects[0].width, height: rects[0].height });
-        return this.rectToJs(node, union);
+        return this.rectToJs(boundingClientRectFor(this.engine, node));
       });
       method('getClientRects', () => {
         const arr = ctx.newArray();
-        for (const rect of this.clientRectsFor(node)) this.arrayPush(arr, this.rectToJs(node, rect));
+        for (const rect of clientRectsFor(this.engine, node)) {
+          this.arrayPush(arr, this.rectToJs(viewportRectFor(this.engine, node, rect)));
+        }
         return arr;
       });
       const readScrollRequest = (args: QuickJSHandle[], currentX: number, currentY: number) => {
@@ -2069,233 +2063,9 @@ export class ScriptRuntime {
     }
   }
 
-  /** Rectángulos reales de caja; el contenido inline conserva uno por línea. */
-  private clientRectsFor(node: any): Array<{ left: number; top: number; width: number; height: number }> {
-    this.engine.flushLayout?.();
-    let box = (node as any)._primaryBox;
-    if (!box || box.display === 'inline') {
-      let ancestor = node;
-      const matches: Array<{ owner: any; line: any; fragment: any; ascent: number; descent: number }> = [];
-      while (ancestor) {
-        const candidate = (ancestor as any)._primaryBox;
-        if (candidate) {
-          const visit = (current: any) => {
-            for (const fragment of current.fragments ?? []) {
-              if (fragment.element === node) {
-                const style = fragment.style;
-                const metrics = style ? fontMetrics(this.engine.layoutEngine.fontStyleOf(style)) : null;
-                matches.push({
-                  owner: current,
-                  line: current.lineInfos?.[fragment.lineIndex],
-                  fragment,
-                  ascent: metrics?.ascent ?? 0,
-                  descent: metrics?.descent ?? 0,
-                });
-              }
-            }
-            for (const child of current.children ?? []) visit(child);
-          };
-          visit(candidate);
-          if (matches.length) break;
-        }
-        ancestor = ancestor.parentElement;
-      }
-      if (matches.length) {
-        const byLine = new Map<any, Map<number, { left: number; top: number; right: number; bottom: number }>>();
-        for (const { owner, line, fragment, ascent, descent } of matches) {
-          if (!line) continue;
-          let lines = byLine.get(owner);
-          if (!lines) { lines = new Map(); byLine.set(owner, lines); }
-          const current = lines.get(fragment.lineIndex);
-          // Inline element client rects bound the text run's font box. The
-          // containing line's leading belongs to the line box, not to the
-          // inline fragment returned by Range/getBoundingClientRect.
-          const decorated = fragment.inlineDecoration;
-          const top = decorated?.y ?? fragment.y - ascent;
-          const bottom = decorated ? decorated.y + decorated.height : fragment.y + descent;
-          const left = decorated?.x ?? fragment.x;
-          const right = decorated ? decorated.x + decorated.width : fragment.x + fragment.width;
-          const rect = { left, top, right, bottom };
-          if (!current) lines.set(fragment.lineIndex, rect);
-          else {
-            current.left = Math.min(current.left, rect.left); current.top = Math.min(current.top, rect.top);
-            current.right = Math.max(current.right, rect.right); current.bottom = Math.max(current.bottom, rect.bottom);
-          }
-        }
-        const rects: Array<{ left: number; top: number; width: number; height: number }> = [];
-        for (const lines of byLine.values()) for (const rect of lines.values()) {
-          rects.push({ left: rect.left, top: rect.top, width: rect.right - rect.left, height: rect.bottom - rect.top });
-        }
-        rects.sort((a, b) => a.top - b.top || a.left - b.left);
-        if (rects.length) return this.transformClientRects(node, rects);
-      }
-    }
-    if (!box || box.display === 'none') return [];
-    return this.transformClientRects(node, [{ left: box.x, top: box.y, width: box.width, height: box.height }]);
-  }
-
-  /** Aplica transforms de la caja y de sus ancestros, además del scroll interno. */
-  private transformClientRects(node: any, rects: Array<{ left: number; top: number; width: number; height: number }>): Array<{ left: number; top: number; width: number; height: number }> {
-    const chain: any[] = [];
-    let current = node;
-    while (current) {
-      const box = current._primaryBox;
-      if (box) chain.push({ box, isTarget: current === node });
-      current = current.parentElement;
-    }
-    if (!chain.some(item => item.box.transform3D || item.box.transform ||
-        (item.box.style?.get('perspective') ?? 'none') !== 'none' || (!item.isTarget && item.box.scroll))) return rects;
-
-    const transformPoint = (startX: number, startY: number) => {
-      let point = { x: startX, y: startY, z: 0, w: 1 };
-      const apply = (matrix: Matrix4) => {
-        const { x, y, z, w } = point;
-        point = {
-          x: matrix[0] * x + matrix[4] * y + matrix[8] * z + matrix[12] * w,
-          y: matrix[1] * x + matrix[5] * y + matrix[9] * z + matrix[13] * w,
-          z: matrix[2] * x + matrix[6] * y + matrix[10] * z + matrix[14] * w,
-          w: matrix[3] * x + matrix[7] * y + matrix[11] * z + matrix[15] * w,
-        };
-      };
-      // Child coordinates are transformed first, then each ancestor's
-      // perspective and transform are applied in paint order.
-      for (let index = 0; index < chain.length; index++) {
-        const { box, isTarget } = chain[index];
-        if (!isTarget && box.scroll) { point.x -= box.scroll.x * point.w; point.y -= box.scroll.y * point.w; }
-        if (index > 0) {
-          const perspective = this.perspectiveMatrixForBox(box);
-          if (perspective) apply(perspective);
-          // Descendant transforms are flattened into this element's plane
-          // before the element's own transform unless preserve-3d survives
-          // the CSS grouping-property rules.
-          if (!hasPreserved3DContext(box)) point.z = 0;
-        }
-        const local = (box.transform3D as Matrix4 | null) ?? (box.transform ? [
-          box.transform.a, box.transform.b, 0, 0,
-          box.transform.c, box.transform.d, 0, 0,
-          0, 0, 1, 0,
-          box.transform.e, box.transform.f, 0, 1,
-        ] as Matrix4 : null);
-        if (!local) continue;
-        const origin = this.transformOrigin3D(box);
-        const around = matrix4Multiply(
-          matrix4Translation(box.x + origin.x, box.y + origin.y, origin.z),
-          matrix4Multiply(local, matrix4Translation(-box.x - origin.x, -box.y - origin.y, -origin.z)),
-        );
-        apply(around);
-      }
-      if (!Number.isFinite(point.x + point.y + point.w) || Math.abs(point.w) < 1e-8) return null;
-      return { x: point.x / point.w, y: point.y / point.w };
-    };
-
-    return rects.map(rect => {
-      const corners = [
-        transformPoint(rect.left, rect.top),
-        transformPoint(rect.left + rect.width, rect.top),
-        transformPoint(rect.left, rect.top + rect.height),
-        transformPoint(rect.left + rect.width, rect.top + rect.height),
-      ].filter((point): point is { x: number; y: number } => point !== null);
-      if (!corners.length) return { left: rect.left, top: rect.top, width: 0, height: 0 };
-      const left = Math.min(...corners.map(point => point.x));
-      const top = Math.min(...corners.map(point => point.y));
-      const right = Math.max(...corners.map(point => point.x));
-      const bottom = Math.max(...corners.map(point => point.y));
-      return { left, top, width: right - left, height: bottom - top };
-    });
-  }
-
-  private transformOrigin3D(box: any): { x: number; y: number; z: number } {
-    const reference = box.transformReferenceBox?.() ?? { x: 0, y: 0, width: box.width, height: box.height };
-    const origin = resolveCssTransformOrigin(box.style?.get('transform-origin') ?? '50% 50%',
-      reference.width, reference.height, {
-        fontSize: box.style?.fontSizePx ?? 16,
-        rootFontSize: box.style?.rootFontSizeRef ?? 16,
-        viewportW: box.style?.viewportRef?.width ?? 1280,
-        viewportH: box.style?.viewportRef?.height ?? 800,
-        queryContainerW: box.style?.queryContainerSizes?.width,
-        queryContainerH: box.style?.queryContainerSizes?.height,
-        queryContainerI: box.style?.queryContainerSizes?.inline,
-        queryContainerB: box.style?.queryContainerSizes?.block,
-        containerW: reference.width, containerH: reference.height,
-      }) ?? { x: reference.width / 2, y: reference.height / 2, z: 0 };
-    return {
-      x: reference.x + origin.x,
-      y: reference.y + origin.y,
-      z: origin.z,
-    };
-  }
-
-  private perspectiveMatrixForBox(box: any): Matrix4 | null {
-    const raw = box.style?.get('perspective')?.trim();
-    if (!raw || raw === 'none') return null;
-    const value = parseLengthValue(raw);
-    if (!value || value.type === 'percent' || value.type === 'keyword') return null;
-    const context = {
-      fontSize: box.style?.fontSizePx ?? 16,
-      rootFontSize: box.style?.rootFontSizeRef ?? 16,
-      viewportW: box.style?.viewportRef?.width ?? 1280,
-      viewportH: box.style?.viewportRef?.height ?? 800,
-      queryContainerW: box.style?.queryContainerSizes?.width,
-      queryContainerH: box.style?.queryContainerSizes?.height,
-      queryContainerI: box.style?.queryContainerSizes?.inline,
-      queryContainerB: box.style?.queryContainerSizes?.block,
-      containerW: box.width, containerH: box.height,
-    };
-    const distance = resolveLength(value, context, 'x');
-    if (distance === null || distance <= 0) return null;
-    const origin = resolveCssPosition(box.style?.get('perspective-origin') ?? '50% 50%', box.width, box.height, context)
-      ?? { x: box.width / 2, y: box.height / 2 };
-    const projection: Matrix4 = [...IDENTITY4];
-    projection[11] = -1 / distance;
-    const ox = box.x + origin.x;
-    const oy = box.y + origin.y;
-    return matrix4Multiply(matrix4Translation(ox, oy, 0),
-      matrix4Multiply(projection, matrix4Translation(-ox, -oy, 0)));
-  }
-
-  private isViewportFixedSubtree(node: any): boolean {
-    let fixed = node;
-    while (fixed && fixed !== this.engine.document?.documentElement && fixed !== this.engine.document?.body) {
-      if (fixed._primaryBox?.positioned === 'fixed') break;
-      fixed = fixed.parentElement;
-    }
-    if (!fixed || fixed === this.engine.document?.documentElement || fixed === this.engine.document?.body) return false;
-    let ancestor = fixed.parentElement;
-    while (ancestor) {
-      if (establishesFixedContainingBlock(ancestor._primaryBox)) {
-        return this.isViewportFixedSubtree(ancestor);
-      }
-      if (ancestor === this.engine.document?.documentElement || ancestor === this.engine.document?.body) break;
-      ancestor = ancestor.parentElement;
-    }
-    return true;
-  }
-
-  private rectToJs(node: any, sourceRect?: { left: number; top: number; width: number; height: number; right?: number; bottom?: number }): QuickJSHandle {
+  private rectToJs(rect: DOMRectReadOnlySnapshot): QuickJSHandle {
     const ctx = this.ctx!;
-    // asegurar layout fresco
-    this.engine.flushLayout?.();
-    const box = (node as any)._primaryBox;
     const r = ctx.newObject();
-    if (!box && !sourceRect) {
-      for (const k of ['top', 'left', 'right', 'bottom', 'width', 'height', 'x', 'y']) {
-        this.setPropD(r, k, ctx.newNumber(0));
-      }
-      return r;
-    }
-    const scroll = this.engine.rootScroll;
-    const source: { left: number; top: number; width: number; height: number; right?: number; bottom?: number } =
-      sourceRect ?? { left: box.x, top: box.y, width: box.width, height: box.height };
-    const viewportFixed = this.isViewportFixedSubtree(node);
-    const scrollX = viewportFixed ? 0 : scroll.x;
-    const scrollY = viewportFixed ? 0 : scroll.y;
-    const rect = {
-      top: source.top - scrollY, left: source.left - scrollX,
-      right: (source.right ?? source.left + source.width) - scrollX,
-      bottom: (source.bottom ?? source.top + source.height) - scrollY,
-      width: source.width, height: source.height,
-      x: source.left - scrollX, y: source.top - scrollY,
-    };
     for (const [k, v] of Object.entries(rect)) this.setPropD(r, k, ctx.newNumber(v));
     this.setPropD(r, 'toJSON', ctx.newFunction('toJSON', () => {
       const o = ctx.newObject();

@@ -7,7 +7,7 @@
 export type WebIDLTypeName =
   | 'void' | 'any' | 'boolean' | 'byte' | 'unsigned short' | 'unsigned long' | 'long' | 'double' | 'Function'
   | 'DOMString' | 'DOMString?' | 'Node' | 'Node?' | 'NodeOrDOMString' | 'Element' | 'Element?' | 'DocumentFragment'
-  | 'Document' | 'Document?' | 'DOMTokenList' | 'CSSStyleDeclaration' | 'Storage' | 'Location' | 'URL' | 'URLSearchParams' | 'FormData' | 'ValidityState' | 'Performance'
+  | 'Document' | 'Document?' | 'DOMRectReadOnly' | 'DOMTokenList' | 'CSSStyleDeclaration' | 'Storage' | 'Location' | 'URL' | 'URLSearchParams' | 'FormData' | 'ValidityState' | 'Performance'
   | 'EventTarget' | 'EventTarget?' | 'Event' | 'Event?' | 'EventListener?' | 'EventListenerOptions?'
   | 'MutationObserverOptions?' | 'MutationRecord' | 'sequence<Node>' | 'sequence<Element>' | 'sequence<MutationRecord>'
   | 'sequence<EventTarget>' | 'sequence<DOMString>' | 'sequence<sequence<DOMString>>';
@@ -135,6 +135,20 @@ export const AURORA_WEB_IDL: readonly WebIDLInterface[] = [
     name: 'DocumentFragment', inherits: 'Node', attributes: [], operations: [],
   },
   {
+    name: 'DOMRectReadOnly',
+    attributes: [
+      attr('x', 'double', 'DOMRectReadOnly.x'),
+      attr('y', 'double', 'DOMRectReadOnly.y'),
+      attr('width', 'double', 'DOMRectReadOnly.width'),
+      attr('height', 'double', 'DOMRectReadOnly.height'),
+      attr('top', 'double', 'DOMRectReadOnly.top'),
+      attr('right', 'double', 'DOMRectReadOnly.right'),
+      attr('bottom', 'double', 'DOMRectReadOnly.bottom'),
+      attr('left', 'double', 'DOMRectReadOnly.left'),
+    ],
+    operations: [op('toJSON', 'DOMRectReadOnly.toJSON', 'any')],
+  },
+  {
     name: 'Element', inherits: 'Node',
     attributes: [
       attr('children', 'sequence<Element>', 'Element.children'),
@@ -185,6 +199,7 @@ export const AURORA_WEB_IDL: readonly WebIDLInterface[] = [
       op('closest', 'Element.closest', 'Element?', arg('selectors', 'DOMString')),
       op('querySelector', 'Element.querySelector', 'Element?', arg('selectors', 'DOMString')),
       op('querySelectorAll', 'Element.querySelectorAll', 'sequence<Element>', arg('selectors', 'DOMString')),
+      op('getBoundingClientRect', 'Element.getBoundingClientRect', 'DOMRectReadOnly'),
       op('append', 'Element.append', 'void', arg('nodes', 'NodeOrDOMString', false, true)),
       op('prepend', 'Element.prepend', 'void', arg('nodes', 'NodeOrDOMString', false, true)),
       op('replaceChildren', 'Element.replaceChildren', 'void', arg('nodes', 'NodeOrDOMString', false, true)),
