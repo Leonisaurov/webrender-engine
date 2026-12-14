@@ -185,6 +185,7 @@ interface TextPaintInfo {
 export class PaintEngine {
   private ctx: CanvasRenderingContext2D;
   private damageScratch: HTMLCanvasElement | null = null;
+  releaseGraphicsScratch() { if(this.damageScratch){this.damageScratch.width=this.damageScratch.height=0;this.damageScratch=null;} }
   private imageResolver: (url: string) => HTMLImageElement | null;
   private paintingTopLayerDialog = false;
   private selectionRange: { start: number; end: number } | null = null;
@@ -479,7 +480,7 @@ export class PaintEngine {
     for (const fb of (root as any)._rootAbsoluteBoxes ?? []) {
       if (this.isInsideContentVisibilityHidden(fb.element)) continue;
       const damageBounds=(fb as any)._paintBounds as Rect|undefined;
-      if(opts.damageRects&&damageBounds&&!touchesDamage(damageBounds,opts.damageRects,2))continue;
+      if(opts.damageRects&&damageBounds&&!touchesDamage({x:damageBounds.x-(fb.positioned==='fixed'?0:opts.scrollX),y:damageBounds.y-(fb.positioned==='fixed'?0:opts.scrollY),w:damageBounds.w,h:damageBounds.h},opts.damageRects,2))continue;
       ctx.save();
       // Absolute boxes without a containing block are painted from a detached
       // root list, but remain in document coordinates and scroll with the page.

@@ -22,9 +22,9 @@ export function simpleDamageTree(root:any):boolean{
     for(const child of b.children??[])stack.push(child);
   }return true;
 }
-export function canvasDamageRects(nodes:Iterable<any>,width:number,height:number,dpr:number):Rect[]|null{
-  if(!Number.isFinite(dpr)||dpr<=0||dpr>8)return null;let damage:TileDamage;try{damage=new TileDamage(Math.round(width*dpr),Math.round(height*dpr));}catch{return null;}
-  for(const node of nodes){const b=node._primaryBox;if(!b||b.element!==node||!Number.isFinite(b.contentX)||!Number.isFinite(b.contentY))return null;damage.mark({x:b.contentX*dpr,y:b.contentY*dpr,w:b.contentW*dpr,h:b.contentH*dpr},2);}
+export function canvasDamageRects(nodes:Iterable<any>,width:number,height:number,dpr:number,scrollX=0,scrollY=0):Rect[]|null{
+  if(![dpr,scrollX,scrollY].every(Number.isFinite)||dpr<=0||dpr>8)return null;let damage:TileDamage;try{damage=new TileDamage(Math.round(width*dpr),Math.round(height*dpr));}catch{return null;}
+  for(const node of nodes){const b=node._primaryBox;if(!b||b.element!==node||!Number.isFinite(b.contentX)||!Number.isFinite(b.contentY))return null;damage.mark({x:(b.contentX-scrollX)*dpr,y:(b.contentY-scrollY)*dpr,w:b.contentW*dpr,h:b.contentH*dpr},2);}
   if(damage.area>damage.width*damage.height*.5||damage.count>512)return null;
   return damage.rects().map(r=>({x:r.x/dpr,y:r.y/dpr,w:r.w/dpr,h:r.h/dpr}));
 }

@@ -1609,10 +1609,15 @@ export class RenderEngine {
   paint() {
     if (!this.rootBox || !this.paintEngine) return;
     let damageRects: ReturnType<typeof canvasDamageRects> = null;
-    if (this.partialCanvasPaint && this.dirtyCanvasNodes.size && !this.dirtyStyle && !this.dirtyLayout && !this.rootScroll.x && !this.rootScroll.y && !this.highlightElement && !this.inspectMode && !this.selectionPaintRange && !this.paintEngine.probePoint && !this.animationEngine.hasRunningAnimations()) {
+    if (this.partialCanvasPaint && this.dirtyCanvasNodes.size && !this.dirtyStyle && !this.dirtyLayout && !this.smoothScroll && !this.highlightElement && !this.inspectMode && !this.selectionPaintRange && !this.paintEngine.probePoint && !this.animationEngine.hasRunningAnimations()) {
       const prior = this.canvasDamageEligibility;
       if (!prior || prior.root !== this.rootBox || prior.styleVersion !== this.styleVersion) this.canvasDamageEligibility = {root:this.rootBox,styleVersion:this.styleVersion,safe:simpleDamageTree(this.rootBox)};
-      if (this.canvasDamageEligibility?.safe) damageRects = canvasDamageRects(this.dirtyCanvasNodes,this.viewport.width,this.viewport.height,this.dpr);
+      if (this.canvasDamageEligibility?.safe) damageRects = canvasDamageRects(this.dirtyCanvasNodes,this.viewport.width,this.viewport.height,this.dpr,this.rootScroll.x,this.rootScroll.y);
+    }
+    if (damageRects && !damageRects.length) {
+      // Every changed bitmap lies outside the viewport. The retained output is unchanged.
+      Object.assign(this.paintEngine.stats,{boxes:0,runs:0,timeMs:0,partial:true,damagePixels:0});
+      this.dirtyPaint=false;this.dirtyCanvasNodes.clear();return;
     }
     this.paintEngine.paint(this.rootBox, {
       damageRects: damageRects?.length ? damageRects : undefined,
@@ -2805,6 +2810,7 @@ export class RenderEngine {
     this.smoothElementScrolls.clear();
     this.input?.detach();
     this.scriptRuntime?.dispose();
+    this.paintEngine?.releaseGraphicsScratch();
     for (const { query, listener } of this.hostMediaFeatureListeners) {
       query.removeEventListener?.('change', listener);
       if (!query.removeEventListener) query.removeListener(listener);

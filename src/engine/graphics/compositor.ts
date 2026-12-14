@@ -15,6 +15,7 @@ export class RetainedCompositor{
  private ctx:CanvasRenderingContext2D;private tile:number;private scratch?:HTMLCanvasElement;private allocate:()=>HTMLCanvasElement;
  constructor(ctx:CanvasRenderingContext2D,tile=64,allocate=()=>document.createElement('canvas')){this.ctx=ctx;this.tile=tile;this.allocate=allocate;}
  invalidate(){this.invalid=true;}
+ dispose(){if(this.scratch){this.scratch.width=this.scratch.height=0;this.scratch=undefined;}this.prior=[];this.invalid=true;}
  compose(layers:readonly Layer[],background='#ffffff'){
   const started=performance.now();const ctx=this.ctx,w=ctx.canvas.width,h=ctx.canvas.height,grid=new TileDamage(w,h,this.tile),key=w+'x'+h;
   if(layers.length>4096)throw new RangeError('Layer count');const ids=new Set<string>();for(const l of layers){if(l.source===ctx.canvas||ids.has(l.id)||typeof l.id!=='string'||l.id.length>256||!Number.isSafeInteger(l.revision)||!Number.isFinite(l.width)||!Number.isFinite(l.height)||l.width<0||l.height<0||l.width>16384||l.height>16384||l.transform.length!==6||!l.transform.every(v=>Number.isFinite(v)&&Math.abs(v)<=1e7)||!Number.isFinite(l.opacity)||l.opacity<0||l.opacity>1||l.clip&&!finiteRect(l.clip))throw new TypeError('Invalid layer');ids.add(l.id);}
