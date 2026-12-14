@@ -24,6 +24,11 @@ export const cases=[
  c('async-promise','ECMAScript','js/jobs',doc(),'(()=>{globalThis.__labDone=null;Promise.resolve(7).then(v=>globalThis.__labDone=v);return true})()',7,{async:true}),
  c('async-timer','HTML Timers','js/timers',doc(),'(()=>{globalThis.__labDone=null;setTimeout(()=>globalThis.__labDone=9,10);return true})()',9,{async:true}),
  c('control-wrong-oracle','LAB','control',doc(),'1+1',2,{control:true,wrongExpected:3}),
+ ...['grid','flex'].map(layout=>({
+  id:'stress-relayout-'+layout,spec:'CSS '+(layout==='grid'?'Grid':'Flexbox'),module:'layout/'+(layout==='grid'?'grid':'flexbox'),kind:'mutation-stress',viewport:{width:320,height:200},
+  html:doc('<div id="stage"><div id="a"></div><div id="target"></div></div>','#stage{display:'+layout+';width:120px;height:40px;'+(layout==='grid'?'grid-template-columns:1fr 1fr;grid-template-rows:40px;':'')+'}#stage>div{height:40px;'+(layout==='flex'?'flex:1;':'')+'}#a{background:#00aa00}#target{background:#0000ff}'),
+  steps:24,captureSteps:[0,1,11,23]
+ })),
  ...upstreamCases,
  {id:'test262-unreviewed',spec:'Test262',module:'external',skip:'omitted',reason:'Remaining upstream tests require broader metadata, host hooks and security review; not in selected denominator'},
  {id:'wpt-multi-origin',spec:'WPT',module:'external',skip:'omitted',reason:'Multi-origin infrastructure deliberately out of scope for D1'},

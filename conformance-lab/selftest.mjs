@@ -14,10 +14,10 @@ test('regressions, improvements, blocks, changed fixtures and performance',()=>{
 });
 test('unique ids and pinned upstream variants',()=>{
  assert.equal(new Set(cases.map(c=>c.id)).size,cases.length);
- assert.equal(cases.filter(c=>c.suite==='test262').length,20);
- assert.equal(cases.filter(c=>c.suite==='wpt').length,13);
- assert.equal(manifest.files.length,43);
- assert.equal(cases.filter(c=>c.negative?.phase==='parse').length,3);
+ assert.equal(cases.filter(c=>c.suite==='test262').length,24);
+ assert.equal(cases.filter(c=>c.suite==='wpt').length,15);
+ assert.equal(manifest.files.length,49);
+ assert.equal(cases.filter(c=>c.negative?.phase==='parse').length,6);
  assert.equal(cases.filter(c=>c.negative?.phase==='runtime').length,2);
  assert.equal(cases.filter(c=>c.kind==='test262'&&c.async).length,4);
 });
@@ -50,7 +50,7 @@ test('Chromium supervisor drains surviving children before returning',async()=>{
 
 test('module variants have exact dependencies and never use classic probe',()=>{
  const modules=cases.filter(c=>c.kind==='module262');
- assert.equal(modules.length,3);
+ assert.equal(modules.length,4);
  for(const c of modules){
   assert.match(c.html,/<script type="module"/);
   assert.equal(Object.values(c.resources).filter(v=>v.includes('globalThis.__labModuleResult="complete"')).length,1);
@@ -82,4 +82,13 @@ test('WPT exact/fuzzy bounds, positive alternatives and negative references',asy
  assert.equal(graphSatisfied([{rel:'mismatch',equal:false}]),true);
  assert.throws(()=>parseFuzzy('<meta name=fuzzy content="ref.html:maxDifference=0-8; totalPixels=0-10">'),/Unreviewed/);
  assert.equal(cases.filter(c=>c.kind==='reftest-graph').length,2);
+});
+
+test('module negatives are pristine and gated on positive module semantics; stress has multiple state changes',()=>{
+ const negatives=cases.filter(c=>c.kind==='module-negative');
+ assert.equal(negatives.length,3);
+ for(const c of negatives){assert.equal(c.resources[c.moduleFixture],c.moduleSource);assert.match(c.controlSource,/export const/);assert.match(c.controlSource,/this===undefined/);assert.match(c.moduleSource,/\$DONOTEVALUATE/)}
+ const stress=cases.filter(c=>c.kind==='mutation-stress');
+ assert.equal(stress.length,2);
+ for(const c of stress){assert.equal(c.steps,24);assert.equal(c.captureSteps.length,4)}
 });

@@ -31,7 +31,7 @@ async function runProbe(evalFn){
  throw Error('async completion missing after polling');
 }
 try{
- browser=await pw.chromium.launch({args:['--disable-background-networking','--disable-component-update','--no-first-run',...(t.kind==='reftest-graph'?['--disable-renderer-backgrounding','--disable-backgrounding-occluded-windows','--disable-background-timer-throttling']:[])]});
+ browser=await pw.chromium.launch({args:['--disable-background-networking','--disable-component-update','--no-first-run',...((t.kind==='reftest-graph'||t.kind==='mutation-stress'||t.foreground)?['--disable-renderer-backgrounding','--disable-backgrounding-occluded-windows','--disable-background-timer-throttling']:[])]});
  const chrome=await browser.connection.send('Browser.getVersion');
  ref=await browser.newPage({viewport,deviceScaleFactor:1});
  aur=await browser.newPage({viewport:{width:Math.max(1000,viewport.width+500),height:Math.max(700,viewport.height+180)},deviceScaleFactor:1});
@@ -128,6 +128,32 @@ try{
   const reference=await safe(()=>poll(code=>ref.evaluate(code)));
   const actual=await safe(()=>poll(code=>aurEval(aur,code)));
   Object.assign(result,{reference,actual,status:!reference.value?.completed||actual.error||!actual.value||actual.value.value==='undefined'?'blocked':actual.value.completed?'passed':'failed',moduleVariant:true});
+ }else if(t.kind==='module-negative'){
+  const reference=await safe(()=>ref.evaluate(async ({control,test})=>{
+   const capture=async url=>{try{await import(url);return {completed:true}}catch(e){return {completed:false,error:{name:e.name,message:e.message}}}};
+   const controlResult=await capture(control);
+   return {control:controlResult,controlMarker:globalThis.__labModuleControl===true,test:await capture(test)};
+  },{control:base+'/lab-fixtures/'+t.controlFixture,test:base+'/lab-fixtures/'+t.moduleFixture}));
+  const actual=await safe(()=>aur.evaluate(({control,code,controlUrl,testUrl})=>{
+   const e=window.__ENGINE__,rt=e.scriptRuntime;
+   const old=rt.onError;
+   const invoke=(source,url)=>{
+    const errors=[];
+    rt.onError=(err,filename)=>errors.push({name:err?.name??null,message:String(err?.message??err),filename});
+    try{e.runScript(source,url,true);return {errors}}finally{rt.onError=old}
+   };
+   const controlResult=invoke(control,controlUrl);
+   const marker=rt.evalScript('globalThis.__labModuleControl===true','lab-control-check.js');
+   return {control:controlResult,controlMarker:marker===true,test:invoke(code,testUrl)};
+  },{control:t.controlSource,code:t.moduleSource,controlUrl:base+'/lab-fixtures/'+t.controlFixture,testUrl:base+'/lab-fixtures/'+t.moduleFixture}));
+  const native=reference.value,guest=actual.value;
+  const oracle=!!native?.control?.completed&&native.controlMarker&&native.test?.error?.name===t.negative.type;
+  const exact=guest?.test?.errors?.length===1&&guest.test.errors[0].name===t.negative.type;
+  // A classic-script syntax error is not proof of module parse semantics.
+  // Only accept a matching error after the positive module grammar/this control.
+  const moduleReady=!!guest?.controlMarker&&guest.control?.errors?.length===0;
+  const status=!oracle||!guest?'blocked':!exact?'failed':moduleReady?'passed':'blocked';
+  Object.assign(result,{reference,actual,negative:t.negative,moduleReady,status,reason:status==='blocked'?(!oracle?'native module oracle invalid':!guest?'guest invocation unavailable':'module capability control failed: cannot attribute SyntaxError to module parse semantics'):undefined});
  }else if(t.kind==='testharness'){
   const readResult=async evalFn=>{
    for(let i=0;i<80;i++){
@@ -143,6 +169,40 @@ try{
   const refValid=valid(reference.value)&&reference.value.tests.every(x=>x.status===0);
   const actualValid=valid(actual.value)&&JSON.stringify(actual.value.tests.map(x=>x.name))===JSON.stringify(reference.value?.tests?.map(x=>x.name));
   Object.assign(result,{reference,actual,status:!refValid||!actualValid?'blocked':actual.value.tests.every(x=>x.status===0)?'passed':'failed'});
+ }else if(t.kind==='mutation-stress'){
+  const frames=[],paths={},actualTimes=[],referenceTimes=[];
+  await ref.send('Page.bringToFront');
+  const samples=(p,x,y)=>[...p.data.subarray((y*p.width+x)*4,(y*p.width+x)*4+4)];
+  for(let i=0;i<t.steps;i++){
+   const w=120+40*(i%3),rgb=i%2?[255,0,0,255]:[0,0,255,255],color=i%2?'#ff0000':'#0000ff';
+   const code='(()=>{const stage=document.getElementById("stage"),target=document.getElementById("target");stage.style.width="'+w+'px";target.style.backgroundColor="'+color+'";const r=target.getBoundingClientRect();return JSON.stringify([r.x,r.y,r.width,r.height])})()';
+   const a=await aur.evaluate(code=>{const e=window.__ENGINE__,start=performance.now();const raw=e.scriptRuntime.evalScript(code,'lab-stress.js');e.flushLayout();e.paint();return {raw,ms:performance.now()-start}},code);
+   const b=await ref.evaluate(code=>{const start=performance.now();const raw=(0,eval)(code);return {raw,ms:performance.now()-start}},code);
+   const expected=[w/2,0,w/2,40];
+   let av,bv;try{av=JSON.parse(a.raw)}catch{}try{bv=JSON.parse(b.raw)}catch{}
+   const geom=v=>Array.isArray(v)&&v.length===4&&v.every((x,j)=>typeof x==='number'&&Math.abs(x-expected[j])<=0.5);
+   const frame={step:i,width:w,expected,actual:av??null,reference:bv??null,geometryActual:geom(av),geometryReference:geom(bv),actualMs:a.ms,referenceMs:b.ms};
+   actualTimes.push(a.ms);referenceTimes.push(b.ms);
+   if(t.captureSteps.includes(i)){
+    const at=await captureAur(aur);
+    await ref.send('Page.bringToFront');
+    await ref.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+    const ct=PNG.sync.read(await ref.screenshot());
+    const d=exactDiff(at,ct),x=Math.floor(w*.75),y=20;
+    frame.visual={changed:d.changed,pixels:viewport.width*viewport.height,expected:rgb,actual:samples(at,x,y),reference:samples(ct,x,y),outsideActual:samples(at,300,100),outsideReference:samples(ct,300,100)};
+    frame.visual.referenceValid=equal(frame.visual.reference,rgb)&&equal(frame.visual.outsideReference,[255,255,255,255]);
+    frame.visual.actualValid=equal(frame.visual.actual,rgb)&&equal(frame.visual.outsideActual,[255,255,255,255])&&d.changed===0;
+    paths['auroraStep'+i]=savePNG('step-'+i+'-aurora',at);
+    paths['chromiumStep'+i]=savePNG('step-'+i+'-chromium',ct);
+    paths['diffStep'+i]=savePNG('step-'+i+'-diff',d.diff);
+   }
+   frames.push(frame);
+   Object.assign(result,{frames:[...frames],paths:{...paths}});
+   writeFileSync(join(out,id+'.json'),JSON.stringify(result,null,2));
+  }
+  const referenceValid=frames.every(f=>f.geometryReference&&(!f.visual||f.visual.referenceValid));
+  const actualValid=frames.every(f=>f.geometryActual&&(!f.visual||f.visual.actualValid));
+  Object.assign(result,{frames,paths,status:!referenceValid?'blocked':actualValid?'passed':'failed',stress:{steps:t.steps,captures:t.captureSteps.length,actualTimes,referenceTimes,scope:'Aurora mutation + synchronous layout + paint; Chromium mutation + forced geometry only; timings NOT equivalent compositor benchmarks'}});
  }else if(t.kind==='reftest-graph'){
   // Reuse the two independent targets after complete top-level navigation:
   // each reviewed fixture is static, has no storage/script state, and every
@@ -200,7 +260,9 @@ try{
   await ar.waitForFunction(()=>window.__ENGINE__?.ready===true,null,{timeout:12000});
   const refIdentity=await ar.evaluate(()=>({url:window.__ENGINE__.currentUrl,viewport:window.__ENGINE__.viewport,dpr:window.__ENGINE__.dpr}));
   if(refIdentity.url!==refUrl||refIdentity.viewport.width!==viewport.width||refIdentity.viewport.height!==viewport.height||refIdentity.dpr!==1)throw Error('reference engine identity mismatch');
-  const at=await captureAur(aur),ab=await captureAur(ar),ct=PNG.sync.read(await ref.screenshot()),cb=PNG.sync.read(await nr.screenshot());
+  const at=await captureAur(aur),ab=await captureAur(ar);
+  const nativeCapture=async page=>{if(t.foreground){await page.send('Page.bringToFront');await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))))}return PNG.sync.read(await page.screenshot())};
+  const ct=await nativeCapture(ref),cb=await nativeCapture(nr);
   const ad=exactDiff(at,ab),cd=exactDiff(ct,cb);
   const green=p=>{const s=t.sentinel??{x:p.width-5,y:p.height-5,rgba:[0,128,0,255]};const i=(s.y*p.width+s.x)*4;return s.rgba.every((v,j)=>p.data[i+j]===v)};
   const paths={auroraTest:savePNG('aurora-test',at),auroraRef:savePNG('aurora-reference',ab),auroraDiff:savePNG('aurora-diff',ad.diff),chromiumTest:savePNG('chromium-test',ct),chromiumRef:savePNG('chromium-reference',cb),chromiumDiff:savePNG('chromium-diff',cd.diff)};
