@@ -1992,6 +1992,14 @@ engine.emit('painted', { time: 103 });
 assert.equal(vm.runInContext('resizeObserverCalls', context), 2,
   'ResizeObserver.disconnect removes page callbacks from Aurora paint notifications');
 
+const flushRuntimeTimers = () => {
+  for (let round = 0; round < 64 && scheduledTimers.size; round++) {
+    const [timerId, callback] = scheduledTimers.entries().next().value;
+    scheduledTimers.delete(timerId);
+    callback();
+  }
+};
+
 const intersectionTargetNative = engine.document.createElement('div');
 intersectionTargetNative.id = 'intersection-target';
 engine.document.body.appendChild(intersectionTargetNative);
@@ -2015,6 +2023,7 @@ runtime.evalScript(`
   intersectionObserver.observe(intersectionTarget);
 `);
 engine.emit('painted', { time: 104 });
+flushRuntimeTimers();
 assert.equal(vm.runInContext('intersectionObserverOptions', context), '0,0.5,1|0px 0px 0px 0px||[object IntersectionObserver]',
   'IntersectionObserver normalizes root margin and sorted unique thresholds');
 assert.equal(vm.runInContext('intersectionObserverResult', context),
@@ -2022,22 +2031,45 @@ assert.equal(vm.runInContext('intersectionObserverResult', context),
   `IntersectionObserver reports initial viewport intersection and branded geometry after paint: ${JSON.stringify(runtimeErrors)}`);
 intersectionTargetNative._primaryBox.x = 320;
 engine.emit('painted', { time: 105 });
+flushRuntimeTimers();
 assert.equal(vm.runInContext('intersectionObserverCalls + "|" + intersectionObserverResult', context),
   '2|1|true|true|true|[object IntersectionObserverEntry]|[object DOMRectReadOnly]|true|0.25|315|320|5',
   'IntersectionObserver reports a threshold crossing and computes partial visibility ratio');
 intersectionTargetNative._primaryBox.x = 405;
 engine.emit('painted', { time: 106 });
+flushRuntimeTimers();
 assert.equal(vm.runInContext('intersectionObserverCalls + "|" + intersectionObserverResult', context),
   '3|1|true|true|true|[object IntersectionObserverEntry]|[object DOMRectReadOnly]|false|0|400|320|0',
   'IntersectionObserver reports leaving the viewport');
 engine.emit('painted', { time: 107 });
+flushRuntimeTimers();
 assert.equal(vm.runInContext('intersectionObserverCalls', context), 3,
   'IntersectionObserver does not redeliver unchanged intersection state');
 runtime.evalScript('intersectionObserver.disconnect();');
 intersectionTargetNative._primaryBox.x = 25;
 engine.emit('painted', { time: 108 });
+flushRuntimeTimers();
 assert.equal(vm.runInContext('intersectionObserverCalls', context), 3,
   'IntersectionObserver.disconnect stops paint callbacks');
+runtime.evalScript(`
+  globalThis.takeRecordsCalls = 0;
+  globalThis.takeRecordsObserver = new IntersectionObserver(() => { takeRecordsCalls++; });
+  takeRecordsObserver.observe(intersectionTarget);
+`);
+engine.emit('painted', { time: 109 });
+runtime.evalScript(`
+  const pendingIntersectionRecords = takeRecordsObserver.takeRecords();
+  globalThis.takeRecordsResult = [pendingIntersectionRecords.length,
+    pendingIntersectionRecords[0] instanceof IntersectionObserverEntry,
+    pendingIntersectionRecords[0]?.target === intersectionTarget,
+    takeRecordsObserver.takeRecords().length].join('|');
+`);
+assert.equal(vm.runInContext('takeRecordsResult', context), '1|true|true|0',
+  'IntersectionObserver.takeRecords returns and clears queued paint entries');
+flushRuntimeTimers();
+assert.equal(vm.runInContext('takeRecordsCalls', context), 0,
+  'IntersectionObserver does not call back after takeRecords consumes pending entries');
+runtime.evalScript('takeRecordsObserver.disconnect();');
 runtime.evalScript(`
   globalThis.marginObserverResult = '';
   globalThis.marginObserver = new IntersectionObserver(entries => {
@@ -2047,6 +2079,7 @@ runtime.evalScript(`
 `);
 intersectionTargetNative._primaryBox.x = 335;
 engine.emit('painted', { time: 109 });
+flushRuntimeTimers();
 assert.equal(vm.runInContext('marginObserverResult', context), 'true|0|330',
   'IntersectionObserver applies positive rootMargin beyond the viewport');
 runtime.evalScript(`
@@ -2063,6 +2096,12 @@ intersectionRootNative.id = 'intersection-root';
 engine.document.body.appendChild(intersectionRootNative);
 intersectionRootNative._primaryBox = { display: 'block', x: 105, y: 105, width: 50, height: 50,
   paddingBoxW: 50, paddingBoxH: 50, scroll: null, children: [], fragments: [] };
+intersectionRootNative.appendChild(intersectionTargetNative);
+const outsideRootTargetNative = engine.document.createElement('div');
+outsideRootTargetNative.id = 'outside-intersection-root-target';
+engine.document.body.appendChild(outsideRootTargetNative);
+outsideRootTargetNative._primaryBox = { display: 'block', x: 155, y: 125, width: 10, height: 10,
+  paddingBoxW: 10, paddingBoxH: 10, scroll: null, children: [], fragments: [] };
 runtime.evalScript(`
   globalThis.elementRootObserverResult = '';
   globalThis.elementRootObserver = new IntersectionObserver(entries => {
@@ -2076,9 +2115,23 @@ intersectionTargetNative._primaryBox.y = 125;
 intersectionTargetNative._primaryBox.width = 10;
 intersectionTargetNative._primaryBox.paddingBoxW = 10;
 engine.emit('painted', { time: 110 });
+flushRuntimeTimers();
 assert.equal(vm.runInContext('elementRootObserverResult', context), 'true|0.5|155|true',
   'IntersectionObserver supports element roots and percentage root margins');
 runtime.evalScript('elementRootObserver.disconnect();');
+runtime.evalScript(`
+  globalThis.outsideRootResult = '';
+  globalThis.outsideRootObserver = new IntersectionObserver(entries => {
+    const entry = entries[0]; outsideRootResult = [entry.isIntersecting, entry.intersectionRatio,
+      entry.rootBounds.right].join('|');
+  }, { root: document.getElementById('intersection-root'), rootMargin: '10%' });
+  outsideRootObserver.observe(document.getElementById('outside-intersection-root-target'));
+`);
+engine.emit('painted', { time: 111 });
+flushRuntimeTimers();
+assert.equal(vm.runInContext('outsideRootResult', context), 'false|0|155',
+  'IntersectionObserver rejects a geometrically overlapping target outside the root subtree');
+runtime.evalScript('outsideRootObserver.disconnect();');
 runtime.evalScript(`
   const observerPool = [];
   for (let index = 0; index < 64; index++) { const observer = new IntersectionObserver(() => {}); observer.observe(intersectionTarget); observerPool.push(observer); }

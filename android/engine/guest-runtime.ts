@@ -146,6 +146,11 @@ const INTERSECTION_OBSERVER_SOURCE = String.raw`
     return { left, top, right: Number.isFinite(Number(value.right)) ? Number(value.right) : left + width,
       bottom: Number.isFinite(Number(value.bottom)) ? Number(value.bottom) : top + height, width, height };
   };
+  const isWithinRoot = (root, target) => {
+    if (root === target) return true;
+    for (let current = target.parentElement; current; current = current.parentElement) if (current === root) return true;
+    return false;
+  };
   const thresholdIndex = (thresholds, ratio) => { let index = 0; while (index < thresholds.length && ratio >= thresholds[index]) index++; return index; };
   class IntersectionObserverEntry {
     constructor(token, target, time, rootBounds, boundingClientRect, intersectionRect, isIntersecting, intersectionRatio) {
@@ -169,7 +174,7 @@ const INTERSECTION_OBSERVER_SOURCE = String.raw`
       if (thresholds.some(value => !Number.isFinite(value) || value < 0 || value > 1)) throw new RangeError("IntersectionObserver thresholds must be between 0 and 1");
       this._callback = callback; this._root = root; this._margins = marginParts;
       this._rootMargin = marginParts.map(part => String(part.value) + part.unit).join(" ");
-      this._thresholds = [...new Set(thresholds)]; this._targets = new Map(); this._records = [];
+      this._thresholds = [...new Set(thresholds)]; this._targets = new Map(); this._records = []; this._deliveryTimer = 0;
     }
     get root() { return this._root; }
     get rootMargin() { return this._rootMargin; }
@@ -185,9 +190,9 @@ const INTERSECTION_OBSERVER_SOURCE = String.raw`
     unobserve(target) {
       if (!this._targets.delete(target)) return;
       targetCount = Math.max(0, targetCount - 1); rpc({ op: "intersection.unobserve" });
-      if (!this._targets.size) observers.delete(this);
+      if (!this._targets.size) { observers.delete(this); if (this._deliveryTimer) clearTimeout(this._deliveryTimer); this._deliveryTimer = 0; this._records.length = 0; }
     }
-    disconnect() { for (const target of [...this._targets.keys()]) this.unobserve(target); this._records.length = 0; }
+    disconnect() { for (const target of [...this._targets.keys()]) this.unobserve(target); if (this._deliveryTimer) clearTimeout(this._deliveryTimer); this._deliveryTimer = 0; this._records.length = 0; }
     takeRecords() { const records = this._records; this._records = []; return records; }
   }
   Object.defineProperty(IntersectionObserver.prototype, Symbol.toStringTag, { value: "IntersectionObserver" });
@@ -203,7 +208,7 @@ const INTERSECTION_OBSERVER_SOURCE = String.raw`
         const bounds = elementRect(target);
         const left = Math.max(bounds.left, rootBounds.left), top = Math.max(bounds.top, rootBounds.top);
         const right = Math.min(bounds.right, rootBounds.right), bottom = Math.min(bounds.bottom, rootBounds.bottom);
-        const isIntersecting = target.isConnected !== false && right >= left && bottom >= top;
+        const isIntersecting = (!observer.root || isWithinRoot(observer.root, target)) && target.isConnected !== false && right >= left && bottom >= top;
         const intersectionRect = isIntersecting ? makeRect(left, top, right, bottom) : makeRect(0, 0, 0, 0);
         const area = bounds.width * bounds.height, intersectionArea = intersectionRect.width * intersectionRect.height;
         const ratio = area > 0 ? Math.max(0, Math.min(1, intersectionArea / area)) : isIntersecting ? 1 : 0;
@@ -214,7 +219,21 @@ const INTERSECTION_OBSERVER_SOURCE = String.raw`
             rootBounds, makeRect(bounds.left, bounds.top, bounds.right, bounds.bottom), intersectionRect, isIntersecting, ratio));
         }
       }
-      if (entries.length) { try { observer._callback(entries, observer); } catch (error) { try { console.error(error); } catch {} } }
+      if (entries.length) {
+        observer._records.push(...entries);
+        if (!observer._deliveryTimer) {
+          try {
+            observer._deliveryTimer = setTimeout(() => {
+              observer._deliveryTimer = 0;
+              const pending = observer.takeRecords();
+              if (pending.length) { try { observer._callback(pending, observer); } catch (error) { try { console.error(error); } catch {} } }
+            }, 0);
+          } catch (error) {
+            const pending = observer.takeRecords();
+            if (pending.length) { try { observer._callback(pending, observer); } catch (callbackError) { try { console.error(callbackError); } catch {} } }
+          }
+        }
+      }
     }
   };
 `;
