@@ -14,12 +14,12 @@ test('regressions, improvements, blocks, changed fixtures and performance',()=>{
 });
 test('unique ids and pinned upstream variants',()=>{
  assert.equal(new Set(cases.map(c=>c.id)).size,cases.length);
- assert.equal(cases.filter(c=>c.suite==='test262').length,27);
+ assert.equal(cases.filter(c=>c.suite==='test262').length,43);
  assert.equal(cases.filter(c=>c.suite==='wpt').length,18);
- assert.equal(manifest.files.length,78);
+ assert.equal(manifest.files.length,86);
  assert.equal(cases.filter(c=>c.negative?.phase==='parse').length,6);
  assert.equal(cases.filter(c=>c.negative?.phase==='runtime').length,4);
- assert.equal(cases.filter(c=>c.kind==='test262'&&c.async).length,4);
+ assert.equal(cases.filter(c=>c.kind==='test262'&&c.async).length,8);
 });
 
 test('no performance claim without hardware match; omitted and removed cases separate',()=>{

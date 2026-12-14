@@ -186,3 +186,69 @@ for(const [name,phase,type,deps,control] of phases){
  const resources=Object.fromEntries([[testPath,instrumented],[controlPath,control],[modulePrefix+'lab-phase-export.js','export const labValue=19;'],...deps.map(n=>[modulePrefix+n,source('test262',moduleDir+n).text]),[modulePrefix+'harness-sta.js',harness[0].text],[modulePrefix+'harness-assert.js',harness[1].text]]);
  upstreamCases.push({id:'test262-phase-'+name.slice(0,-3),spec:'Test262',module:'js/modules',suite:'test262',kind:'module-phase',html:'<!doctype html><meta charset="utf-8"><script src="harness-sta.js"></script><script src="harness-assert.js"></script>',fixture:modulePrefix+'phase-'+name+'.html',source:s.entry,negative:{phase,type},moduleSource:instrumented,controlSource:control,moduleFixture:testPath,controlFixture:controlPath,resources});
 }
+
+/* D7: reviewed files discovered from pinned directory listings. Original bytes,
+   original harness and unique path-based IDs. Refuse unreviewed metadata. */
+const d7Reviewed=[
+  {
+    "path": "test/built-ins/Array/isArray/15.4.3.2-1-2.js",
+    "flags": [],
+    "features": []
+  },
+  {
+    "path": "test/built-ins/Array/isArray/15.4.3.2-1-3.js",
+    "flags": [],
+    "features": []
+  },
+  {
+    "path": "test/built-ins/Array/isArray/15.4.3.2-1-4.js",
+    "flags": [],
+    "features": []
+  },
+  {
+    "path": "test/built-ins/Array/isArray/15.4.3.2-1-5.js",
+    "flags": [],
+    "features": []
+  },
+  {
+    "path": "test/built-ins/Map/prototype/get/returns-value-different-key-types.js",
+    "flags": [],
+    "features": [
+      "Symbol"
+    ]
+  },
+  {
+    "path": "test/built-ins/Map/prototype/get/returns-value-normalized-zero-key.js",
+    "flags": [],
+    "features": []
+  },
+  {
+    "path": "test/built-ins/Promise/prototype/then/rxn-handler-fulfilled-next.js",
+    "flags": [
+      "async"
+    ],
+    "features": []
+  },
+  {
+    "path": "test/built-ins/Promise/prototype/then/rxn-handler-thrower.js",
+    "flags": [
+      "async"
+    ],
+    "features": []
+  }
+];
+for(const policy of d7Reviewed){
+ const s=source('test262',policy.path);
+ const md=s.text.split('/*---')[1]?.split('---*/')[0];
+ if(!md)throw Error('Missing D7 metadata '+policy.path);
+ const fields=[...md.matchAll(/^([A-Za-z][\w-]*):/gm)].map(m=>m[1]);
+ const allowed=new Set(['esid','es5id','es6id','description','info','author','flags','features']);
+ if(fields.some(k=>!allowed.has(k))||new Set(fields).size!==fields.length)throw Error('Unreviewed D7 metadata '+policy.path);
+ for(const key of ['flags','features']){
+  const line=md.match(new RegExp('^'+key+':\\s*\\[([^\\]]*)\\]\\s*$','m'));
+  const value=line?line[1].split(',').map(v=>v.trim()).filter(Boolean):[];
+  if((fields.includes(key)&&!line)||JSON.stringify(value)!==JSON.stringify(policy[key]))throw Error('D7 metadata mismatch '+policy.path+' '+key);
+ }
+ const async=policy.flags.includes('async');
+ for(const strict of [false,true])upstreamCases.push({id:'test262-d7-'+policy.path.slice(5,-3).replaceAll('/','-')+'-'+(strict?'strict':'sloppy'),spec:'Test262',module:'js/QuickJS',suite:'test262',kind:'test262',html:blank,strict,source:s.entry,code:s.text,harness:[...harness.map(h=>h.text),...(async?[source('test262','harness/doneprintHandle.js').text]:[])],async,negative:null,features:policy.features});
+}
