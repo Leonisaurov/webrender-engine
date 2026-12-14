@@ -36,6 +36,9 @@ try {
     engine.flushLayout();
     const scrollingWorks = engine.luaRuntime?.execute(`
       local scrollport = document:getElementById("scrollport")
+      assert(scrollport.scrollHeight > scrollport.clientHeight
+        and scrollport.scrollWidth > scrollport.clientWidth,
+        "Element scroll and client dimensions expose the laid out viewport and content sizes")
       scrollport.scrollTop = 40
       scrollport.scrollLeft = 60
       assert(scrollport.scrollTop == 40 and scrollport.scrollLeft == 60,

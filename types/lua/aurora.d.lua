@@ -166,6 +166,10 @@ local DocumentFragment = {}
 ---@field hidden boolean
 ---@field scrollTop number
 ---@field scrollLeft number
+---@field scrollHeight number (read-only)
+---@field scrollWidth number (read-only)
+---@field clientHeight number (read-only)
+---@field clientWidth number (read-only)
 ---@field required boolean
 ---@field async boolean
 ---@field form Element|nil (read-only)
