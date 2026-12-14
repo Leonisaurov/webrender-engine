@@ -432,6 +432,7 @@ export class LuaScriptRuntime implements LuaBindingContext {
   private readonly functionFrames: Array<Set<LuaFunctionToken>> = [];
   private readonly deferredCallbacks: DeferredLuaCallback[] = [];
   private readonly pendingMicrotasks = new Set<LuaQueuedMicrotask>();
+  private readonly dialogCloseEventTimerIds = new Set<number>();
   private nextObjectHandle = 1;
   private nextTimerId = 1;
   private nextFetchRequestId = 1;
@@ -512,6 +513,18 @@ export class LuaScriptRuntime implements LuaBindingContext {
     } finally {
       this.synchronousEventDispatchDepth--;
     }
+  }
+
+  queueDialogCloseEvent(target: Element): void {
+    if (this.disposed) return;
+    const ownerDocument = target.ownerDocument;
+    let timerId = 0;
+    timerId = this.engine.scheduleTimeout(() => {
+      this.dialogCloseEventTimerIds.delete(timerId);
+      if (this.disposed || this.engine.document !== ownerDocument) return;
+      this.dispatchEvent(target, new EngineEvent('close', { bubbles: false, cancelable: false }));
+    }, 0);
+    this.dialogCloseEventTimerIds.add(timerId);
   }
 
   hostToLua(value: unknown): LuaValue {
@@ -667,6 +680,14 @@ export class LuaScriptRuntime implements LuaBindingContext {
     for (const record of [...this.pendingMicrotasks]) this.releaseQueuedMicrotask(record);
     let timerCleanupError: unknown;
     let timerCleanupFailed = false;
+    for (const id of [...this.dialogCloseEventTimerIds]) {
+      try { this.engine.clearTimer?.(id); }
+      catch (error) {
+        if (!timerCleanupFailed) timerCleanupError = error;
+        timerCleanupFailed = true;
+      }
+    }
+    this.dialogCloseEventTimerIds.clear();
     for (const record of [...this.listenerRecords]) this.removeListenerRecord(record);
     for (const [id, record] of this.mutationObservers) {
       destroyMutationObserver(id);

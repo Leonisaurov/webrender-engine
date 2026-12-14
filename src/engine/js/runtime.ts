@@ -153,6 +153,7 @@ export class ScriptRuntime {
   private timerHandles = new Map<number, QuickJSHandle>();
   private timerArgs = new Map<number, QuickJSHandle[]>();
   private timerEngineIds = new Map<number, { engineId: number; kind: 'timeout' | 'interval' | 'raf' }>();
+  private readonly dialogCloseEventTimerIds = new Set<number>();
   private fetchRequests = new Map<number, QuickJSFetchRequest>();
   private readonly fetchResponseBudget: FetchResponseByteBudget = {
     maxBytes: MAX_JS_INFLIGHT_FETCH_RESPONSE_BYTES,
@@ -286,6 +287,10 @@ export class ScriptRuntime {
   dispose() {
     if (this.disposed) return;
     this.disposed = true;
+    for (const id of this.dialogCloseEventTimerIds) {
+      try { this.engine.clearTimer?.(id); } catch { /* continue disposing the VM */ }
+    }
+    this.dialogCloseEventTimerIds.clear();
     for (const cancel of this.moduleEvaluationCancels) cancel();
     this.moduleEvaluationCancels.clear();
     this.promisePumpQueued = false;
@@ -683,6 +688,18 @@ export class ScriptRuntime {
     this.callFunction(handles.callback, null, [recordList, observer]);
     recordList.dispose();
     observer.dispose();
+  }
+
+  private queueDialogCloseEvent(node: any): void {
+    if (this.disposed) return;
+    const ownerDocument = node.ownerDocument;
+    let timerId = 0;
+    timerId = this.engine.scheduleTimeout(() => {
+      this.dialogCloseEventTimerIds.delete(timerId);
+      if (this.disposed || this.engine.document !== ownerDocument) return;
+      dispatchEvent(node, new EngineEvent('close', { bubbles: false, cancelable: false }));
+    }, 0);
+    this.dialogCloseEventTimerIds.add(timerId);
   }
 
   dumpValue(handle: QuickJSHandle): any {
@@ -1739,10 +1756,7 @@ export class ScriptRuntime {
           node.removeAttribute('open');
           node._state.modal = false;
           this.engine.invalidate('style');
-          this.engine.scheduleTimeout(
-            () => dispatchEvent(node, new EngineEvent('close', { bubbles: false, cancelable: false })),
-            0,
-          );
+          this.queueDialogCloseEvent(node);
         }
         return ctx.undefined;
       });

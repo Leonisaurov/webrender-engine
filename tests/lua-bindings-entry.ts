@@ -183,6 +183,7 @@ const engine: any = {
     timers.set(id, callback);
     return id;
   },
+  clearTimer(id: number) { timers.delete(id); },
   scheduleInterval(callback: () => void) {
     const id = nextTimer++;
     timers.set(id, callback);
@@ -218,6 +219,10 @@ const runtime = await LuaScriptRuntime.create(engine);
 const formDataEntryLimit = new LuaFormDataFacade(Array.from({ length: 1365 }, (_, index): [string, string] => [`k${index}`, 'v']));
 const runtimeInternals = runtime as any;
 runtimeInternals.setGlobal('formDataEntryLimit', formDataEntryLimit);
+const disposedDialogFixture = document.createElement('dialog');
+let disposedDialogCloseEvents = 0;
+disposedDialogFixture.addEventListener('close', () => { disposedDialogCloseEvents++; });
+runtimeInternals.setGlobal('disposedDialogFixture', disposedDialogFixture);
 const appendFixtureChild = (parent: any, child: any): void => {
   child.parentNode = parent;
   child.ownerDocument = document;
@@ -1252,7 +1257,17 @@ assert.equal(await runtime.execute(mutationAssertions, 'lua-mutation-observer-de
 assert.equal(errors.length, 0, errors.map(String).join('\n'));
 assert.equal(await runtime.execute('observer:disconnect()', 'lua-mutation-observer-disconnect.lua'), true, errors.map(String).join('\n'));
 assert.equal(errors.length, 0, errors.map(String).join('\n'));
+assert.equal(await runtime.execute(`
+  disposedDialogFixture:show()
+  disposedDialogFixture:close()
+`, 'lua-dialog-close-dispose.lua'), true, errors.map(String).join('\n'));
+const disposedCloseEventTimer = lastScheduledTimeout;
+const disposedCloseEventCallback = timers.get(disposedCloseEventTimer);
+assert.ok(disposedCloseEventCallback, 'dialog close queues an Engine task before runtime disposal');
 runtime.dispose();
+assert.equal(timers.has(disposedCloseEventTimer), false, 'runtime disposal cancels queued dialog close tasks');
+disposedCloseEventCallback();
+assert.equal(disposedDialogCloseEvents, 0, 'disposed runtime does not dispatch its queued close event');
 assert.equal(timers.size, 0);
 
 let queuedMutationCount = 0;

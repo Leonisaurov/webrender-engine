@@ -5871,6 +5871,30 @@ const check = (name, ok, info = '') => {
       JSON.stringify(result.afterRemoval) === '[2,2,2]', JSON.stringify(result));
 }
 
+const closeAfterDispose = await page.evaluate(async () => {
+  const engine = window.__ENGINE__;
+  const dialog = engine.document.createElement('dialog');
+  dialog.id = 'close-dispose-probe';
+  engine.document.body.appendChild(dialog);
+  let closeEvents = 0;
+  dialog.addEventListener('close', () => { closeEvents++; });
+  const timersBefore = new Set(engine.timers.keys());
+  engine.scriptRuntime.evalScript(`
+    (() => {
+      const dialog = document.getElementById('close-dispose-probe');
+      dialog.show();
+      dialog.close();
+    })();
+  `);
+  const closeTimers = [...engine.timers.keys()].filter(id => !timersBefore.has(id));
+  engine.scriptRuntime.dispose();
+  const timersCancelled = closeTimers.length > 0 && closeTimers.every(id => !engine.timers.has(id));
+  await new Promise(resolve => setTimeout(resolve, 0));
+  return { timersCancelled, closeEvents };
+});
+check('dialog close cancela su tarea cuando se dispone el runtime de documento',
+  closeAfterDispose.timersCancelled && closeAfterDispose.closeEvents === 0, JSON.stringify(closeAfterDispose));
+
 // --- Resumen --------------------------------------------------------------
 const passed = results.filter((r) => r.ok).length;
 console.log(`\nFUNCIONES PORTADAS: ${passed}/${results.length} pasan`);

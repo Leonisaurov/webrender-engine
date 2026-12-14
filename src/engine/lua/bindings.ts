@@ -29,6 +29,7 @@ export interface LuaBindingContext {
   addEventListener(target: unknown, type: string, callback: LuaValue | null, options: any): void;
   removeEventListener(target: unknown, type: string, callback: LuaValue | null, options: any): void;
   dispatchEvent(target: DomNode, event: EngineEvent): boolean;
+  queueDialogCloseEvent(target: Element): void;
   dispatchWindowEvent(event: EngineEvent, targetWindow?: boolean): boolean;
   scheduleTimeout(callback: LuaValue, delay: number): number;
   scheduleInterval(callback: LuaValue, delay: number): number;
@@ -586,10 +587,7 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
     target.removeAttribute('open');
     target._state.modal = false;
     context.engine.invalidate('style');
-    context.engine.scheduleTimeout(
-      () => context.dispatchEvent(target, new EngineEvent('close', { bubbles: false, cancelable: false })),
-      0,
-    );
+    context.queueDialogCloseEvent(target);
   },
   'Element.focus': (target, _args, context) => context.engine.requestFocus(target),
   'Element.blur': (target, _args, context) => {
