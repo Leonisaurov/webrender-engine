@@ -1,3 +1,4 @@
+import { MediaController } from './media/controller';
 // RenderEngine — orquestador: carga documentos, calcula estilos (con pseudo-
 // elementos), ejecuta layout, aplica animaciones, pinta y gestiona eventos.
 // Es la API que consume la interfaz del renderizador (Página A).
@@ -442,6 +443,7 @@ export interface ConsoleEntry {
 }
 
 export class RenderEngine {
+  readonly media = new MediaController(this);
   canvas: HTMLCanvasElement;
   ctx2d: CanvasRenderingContext2D;
   dpr: number;
@@ -735,6 +737,7 @@ export class RenderEngine {
   }
 
   async loadDocument(html: string, url: string = 'about:blank'): Promise<void> {
+    this.media.clear();
     this.ready = false;
     this.currentUrl = url;
     this.baseUrl = url;
@@ -1838,6 +1841,7 @@ export class RenderEngine {
   private _inTick = false;
 
   private tickInner(t: number) {
+    if (this.ready) this.media.tick(t);
     // scroll suave
     if (this.smoothScroll) {
       const s = this.smoothScroll;
@@ -2774,6 +2778,7 @@ export class RenderEngine {
   }
 
   destroy() {
+    this.media.clear();
     this.running = false;
     this.smoothScroll = null;
     this.smoothElementScrolls.clear();

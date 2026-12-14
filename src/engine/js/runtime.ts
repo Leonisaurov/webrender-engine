@@ -940,6 +940,32 @@ export class ScriptRuntime {
         node.textContent = ctx.getString(v);
       });
     }
+    if (node.nodeType === 1 && ['video','audio'].includes(node.tagName)) {
+      const session = () => this.engine.media.get(node);
+      const media = () => session()?.media;
+      for (const name of ['currentTime','volume','playbackRate'] as const) def(name, () => ctx.newNumber(media()?.[name] ?? (name === 'currentTime' ? 0 : 1)), v => { const m=media(); if(m) m[name]=ctx.getNumber(v); });
+      for (const name of ['duration','readyState','networkState'] as const) def(name, () => ctx.newNumber(media()?.[name] ?? (name === 'duration' ? NaN : 0)));
+      for (const name of ['paused','ended','seeking'] as const) def(name, () => (media()?.[name] ?? name==='paused') ? ctx.true : ctx.false);
+      for (const name of ['muted','loop','autoplay'] as const) def(name, () => (media()?.[name] ?? node.hasAttribute(name)) ? ctx.true : ctx.false, v => { const m=media(); if(m) m[name]=this.toBoolean(v); if(name!=='muted') { if(this.toBoolean(v)) node.setAttribute(name,''); else node.removeAttribute(name); } });
+      for (const name of ['src','preload','poster'] as const) def(name, () => ctx.newString(node.getAttribute(name) ?? ''), v => { node.setAttribute(name,ctx.getString(v)); if(name==='src') session(); });
+      def('currentSrc', () => ctx.newString(session()?.currentSrc ?? ''));
+      def('videoWidth', () => ctx.newNumber(session()?.width ?? 0)); def('videoHeight', () => ctx.newNumber(session()?.height ?? 0));
+      def('controls', () => node.hasAttribute('controls') ? ctx.true : ctx.false, v => { if(this.toBoolean(v)) node.setAttribute('controls',''); else node.removeAttribute('controls'); });
+      for(const name of ['buffered','seekable','played'] as const) def(name, () => {
+        const ranges=media()?.[name], o=ctx.newObject(); this.setPropD(o,'length',ctx.newNumber(ranges?.length ?? 0));
+        for(const method of ['start','end'] as const) this.setPropD(o,method,ctx.newFunction(method,i=>ctx.newNumber(ranges?.[method](ctx.getNumber(i)) ?? NaN)));
+        return o;
+      });
+      this.setPropD(obj,'pause',ctx.newFunction('pause',()=>{session()?.pause();}));
+      this.setPropD(obj,'load',ctx.newFunction('load',()=>{void this.engine.media.get(node,true)?.load().catch(()=>{});}));
+      this.setPropD(obj,'canPlayType',ctx.newFunction('canPlayType',t=>ctx.newString(media()?.canPlayType(ctx.getString(t)) ?? '')));
+      this.setPropD(obj,'play',ctx.newFunction('play',()=>{
+        const deferred=ctx.newPromise();
+        const play=session()?.play() ?? Promise.reject(new Error('Media unavailable'));
+        void play.then(()=>{if(this.ctx===ctx) deferred.resolve(ctx.undefined);}, e=>{if(this.ctx===ctx){const h=ctx.newError(String(e));deferred.reject(h);h.dispose();}}).finally(()=>{if(this.ctx===ctx)this.pumpJobs();});
+        return deferred.handle;
+      }));
+    }
     if (node.nodeType === 1 && ['input', 'textarea', 'select', 'option', 'button'].includes(node.tagName)) {
       def('value', () => ctx.newString(node.value ?? ''), (v) => {
         node.value = ctx.getString(v);

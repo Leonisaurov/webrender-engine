@@ -338,6 +338,10 @@ function parseAspectRatio(raw: string): number | null {
 }
 
 function intrinsicAspectRatio(el: Element): number | null {
+  if (el.tagName === 'video') {
+    const m = (el as any)._mediaSession;
+    return m?.width && m?.height ? m.width / m.height : 2;
+  }
   if (el.tagName === 'img') {
     const natural = (el as any)._loadedImage as HTMLImageElement | null;
     if (natural && natural.naturalWidth > 0 && natural.naturalHeight > 0) return natural.naturalWidth / natural.naturalHeight;
@@ -1035,6 +1039,8 @@ export class LayoutEngine {
       const ratioWidth = cs.boxSizing === 'border-box' ? width + padW + borderW : width;
       const ratioHeight = ratioWidth / preferredRatio;
       height = cs.boxSizing === 'border-box' ? Math.max(0, ratioHeight - padH - borderH) : ratioHeight;
+    } else if (el.tagName === 'audio') {
+      height = 54;
     } else if (el.tagName === 'img' && width > 0) {
       height = 0;
     } else {
@@ -1098,7 +1104,7 @@ export class LayoutEngine {
     // have a compact intrinsic size; treating an auto-width radio as a block
     // expanded it to the full line and inflated the surrounding label.
     if (tag === 'input') return true;
-    if (tag === 'img' || tag === 'canvas' || tag === 'video' || tag === 'textarea') return true;
+    if (tag === 'img' || tag === 'canvas' || tag === 'video' || tag === 'audio' || tag === 'textarea') return true;
     return false;
   }
 
@@ -1163,7 +1169,7 @@ export class LayoutEngine {
     return display === 'inline-block' || display === 'inline-flex' || display === 'inline-grid';
   }
   isReplaced(el: Element): boolean {
-    return ['img', 'canvas', 'video', 'svg', 'button', 'select', 'textarea', 'input'].includes(el.tagName);
+    return ['img', 'canvas', 'video', 'audio', 'svg', 'button', 'select', 'textarea', 'input'].includes(el.tagName);
   }
 
   flowItemsOf(el: Element): FlowItems {
@@ -2941,8 +2947,10 @@ export class LayoutEngine {
       width = this.replacedIntrinsicWidth(el, style);
     } else if (el.tagName === 'svg') {
       width = this.svgIntrinsicWidth(el, style);
+    } else if (el.tagName === 'audio') {
+      width = 300;
     } else if (el.tagName === 'canvas' || el.tagName === 'video') {
-      const w = parseFloat(el.getAttribute('width') ?? '300');
+      const w = parseFloat(el.getAttribute('width') ?? String((el as any)._mediaSession?.width || 300));
       width = isNaN(w) ? 300 : w;
     } else if (el.tagName === 'button' && this.isFlexContainerStyle(style)) {
       // A button with `display:flex` measures its flex items (including

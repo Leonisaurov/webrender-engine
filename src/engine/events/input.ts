@@ -331,6 +331,17 @@ export class InputController {
   defaultClickAction(el: Element, p: { clientX: number; clientY: number; docX: number; docY: number }) {
     void p;
     const tag = el.tagName;
+    if (['video','audio'].includes(tag) && el.hasAttribute('controls')) {
+      const m = this.engine.media.get(el);
+      const b = (el as any)._primaryBox;
+      if (m && b && p.docY >= b.contentY+b.contentH-Math.min(40,b.contentH)) {
+        const x = p.docX-b.contentX, w=b.contentW;
+        if (x < 35) { if (m.media.paused) void m.play().catch(() => {}); else m.pause(); }
+        else if (x >= w-45) m.media.muted = !m.media.muted;
+        else if (Number.isFinite(m.media.duration) && w>82) m.media.currentTime = Math.max(0,Math.min(1,(x-35)/(w-82)))*m.media.duration;
+      }
+      return;
+    }
     if (tag === 'a') {
       const href = el.getAttribute('href') ?? '';
       if (href.startsWith('#')) {

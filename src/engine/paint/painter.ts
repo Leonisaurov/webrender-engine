@@ -1327,7 +1327,7 @@ export class PaintEngine {
       this.paintImage(box, pctx);
     } else if (!hiddenContents && box.element.tagName === 'svg') {
       this.paintSvgInline(box, pctx);
-    } else if (!hiddenContents && box.element.tagName === 'video') {
+    } else if (!hiddenContents && ['video','audio'].includes(box.element.tagName)) {
       this.paintVideo(box, pctx);
     }
 
@@ -3951,7 +3951,13 @@ export class PaintEngine {
     ctx.rect(x, y, w, h);
     ctx.clip();
     const poster = el._posterImage as HTMLImageElement | null;
-    if (poster?.complete && poster.naturalWidth > 0) {
+    const session = el._mediaSession;
+    const frame = session?.frame;
+    if (frame) {
+      ctx.fillStyle = '#000'; ctx.fillRect(x, y, w, h);
+      const target = objectFitRect(box, frame.videoWidth, frame.videoHeight, pctx.opts);
+      ctx.drawImage(frame, target.x, target.y, target.width, target.height);
+    } else if (poster?.complete && poster.naturalWidth > 0) {
       const target = objectFitRect(box, poster.naturalWidth, poster.naturalHeight, pctx.opts);
       ctx.drawImage(poster, target.x, target.y, target.width, target.height);
     } else if (el.hasAttribute('poster') && el._posterFailed) {
@@ -3974,7 +3980,18 @@ export class PaintEngine {
       ctx.fillStyle = '#000';
       ctx.fillRect(x, y, w, h);
     }
-    if (el.hasAttribute('controls')) {
+    if (el.hasAttribute('controls') && session) {
+      const m = session.media;
+      const row = Math.min(40, h);
+      ctx.fillStyle = 'rgba(0,0,0,.82)'; ctx.fillRect(x, y+h-row, w, row);
+      ctx.fillStyle = '#fff'; ctx.font = '14px Arial'; ctx.textBaseline = 'middle';
+      ctx.fillText(m.paused ? '▶' : 'Ⅱ', x+8, y+h-row/2);
+      ctx.fillText(m.muted ? 'Mute' : 'Vol', x+w-36, y+h-row/2);
+      const tx=x+35, tw=Math.max(0,w-82);
+      ctx.fillStyle = '#777'; ctx.fillRect(tx,y+h-14,tw,4);
+      ctx.fillStyle = '#eee'; ctx.fillRect(tx,y+h-14,tw*(Number.isFinite(m.duration) && m.duration>0 ? m.currentTime/m.duration : 0),4);
+      ctx.fillText(m.currentTime.toFixed(1)+'s', tx,y+h-row+10);
+    } else if (el.hasAttribute('controls')) {
       const scale = Math.min(1, Math.max(0.7, w / 260));
       const gradient = ctx.createLinearGradient(0, y + h * 0.58, 0, y + h);
       gradient.addColorStop(0, 'rgba(0,0,0,0)');
