@@ -256,8 +256,8 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     + "const parserMarker=domParserOk?'AURORA_DOM_PARSER_OK':'AURORA_DOM_PARSER_FAIL';"
                     + "const decoderMarker=decoderOk?'AURORA_TEXT_DECODER_OK':'AURORA_TEXT_DECODER_FAIL';"
                     + "const streamMarker=streamOk?'AURORA_READABLE_STREAM_OK':'AURORA_READABLE_STREAM_FAIL';"
-                    + "document.getElementById('reader-result').textContent=readerMarker+'|'+decoderMarker+'|'+signalMarker+'|'+queryMarker+'|'+parserMarker+'|'+streamMarker+'|'+(offscreenOk?'AURORA_OFFSCREEN_CANVAS_OK':'AURORA_OFFSCREEN_CANVAS_FAIL')+'|'+(imageDecodeOk?'AURORA_IMAGE_DECODE_OK':'AURORA_IMAGE_DECODE_FAIL')+'|'+(imageBitmapOk?'AURORA_IMAGE_BITMAP_OK':'AURORA_IMAGE_BITMAP_FAIL')};"
-                    + "let imageBitmapOk=false;"
+                    + "document.getElementById('reader-result').textContent=readerMarker+'|'+decoderMarker+'|'+signalMarker+'|'+queryMarker+'|'+parserMarker+'|'+streamMarker+'|'+(offscreenOk?'AURORA_OFFSCREEN_CANVAS_OK':'AURORA_OFFSCREEN_CANVAS_FAIL')+'|'+(imageDecodeOk?'AURORA_IMAGE_DECODE_OK':'AURORA_IMAGE_DECODE_FAIL')+'|'+(imageBitmapOk?'AURORA_IMAGE_BITMAP_OK':'AURORA_IMAGE_BITMAP_FAIL')+'|'+(blobUrlOk?'AURORA_BLOB_URL_OK':'AURORA_BLOB_URL_FAIL')};"
+                    + "let imageBitmapOk=false,blobUrlOk=false;"
                     + "timeout.addEventListener('abort',event=>{timeoutDone=true;timeoutOk=event.target===timeout&&timeout.reason.name==='TimeoutError';complete()});"
                     + "reader.addEventListener('loadstart',event=>events.push(event instanceof ProgressEvent&&event.target===reader&&reader.readyState===FileReader.LOADING?'start':'bad-start'));"
                     + "reader.addEventListener('progress',event=>events.push(event.loaded===11&&event.total===11?'progress':'bad-progress'));"
@@ -303,6 +303,13 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     + "await decoderWriter.write(new Uint8Array([240,159]));await decoderWriter.write(new Uint8Array([152,128]));await decoderWriter.close();decoderWriter.releaseLock();await decodedStreamDone;"
                     + "const textEncodingStreamsOk=encoderStream instanceof TextEncoderStream&&encoderStream.encoding==='utf-8'&&encodedStreamChunks.join('|')==='65|240,159,152,128'"
                     + "&&decoderStream instanceof TextDecoderStream&&decoderStream.encoding==='utf-8'&&decoderStream.fatal&&decodedStreamChunks.join('|')==='😀';"
+                    + "const objectBlob=new Blob([new Uint8Array([65,0,255])],{type:'application/octet-stream'}),objectUrl=URL.createObjectURL(objectBlob),parsedObjectUrl=new URL(objectUrl);"
+                    + "const objectResponse=await fetch(objectUrl),objectBytes=[...new Uint8Array(await objectResponse.arrayBuffer())].join(','),headResponse=await fetch(objectUrl,{method:'HEAD'});"
+                    + "const objectHeadOk=headResponse.body===null&&headResponse.headers.get('content-length')==='3';URL.revokeObjectURL(objectUrl);"
+                    + "const revokedObjectUrlRejected=await fetch(objectUrl).then(()=>false,error=>error instanceof TypeError);"
+                    + "blobUrlOk=parsedObjectUrl.protocol==='blob:'&&parsedObjectUrl.origin==='null'&&objectResponse.status===200"
+                    + "&&objectResponse.headers.get('content-type')==='application/octet-stream'&&objectBytes==='65,0,255'"
+                    + "&&headResponse.status===200&&objectHeadOk&&revokedObjectUrlRejected;"
                     + "streamOk=blobChunk.value.join(',')==='1,2,3'&&blobEnd.done&&response.body instanceof ReadableStream"
                     + "&&responseChunk.value.join(',')==='65,66'&&responseEnd.done&&response.bodyUsed"
                     + "&&blobBytes.join(',')==='4,5'&&responseBytes.join(',')==='67,68'&&bytesResponse.bodyUsed"
@@ -366,6 +373,10 @@ public final class QuickJsInstrumentation extends Instrumentation {
                 throw new AssertionError("createImageBitmap checks failed in Android QuickJS: "
                         + lastScheduledPageText);
             }
+            if (!lastScheduledPageText.contains("AURORA_BLOB_URL_OK")) {
+                throw new AssertionError("Blob object URL checks failed in Android QuickJS: "
+                        + lastScheduledPageText);
+            }
             result.putString("fileReader", "AURORA_FILE_READER_OK UTF-8 text and unknown-label fallback");
             result.putString("textDecoder", "AURORA_TEXT_DECODER_OK windows-1252 and UTF-16 encoding labels");
             result.putString("abortSignal", "AURORA_ABORT_SIGNAL_OK EventTarget, any(), timeout() and reasons");
@@ -375,6 +386,7 @@ public final class QuickJsInstrumentation extends Instrumentation {
             result.putString("offscreenCanvas", "AURORA_OFFSCREEN_CANVAS_OK detached 2D context and drawImage transfer");
             result.putString("imageDecode", "AURORA_IMAGE_DECODE_OK asynchronous image completion and natural dimensions");
             result.putString("imageBitmap", "AURORA_IMAGE_BITMAP_OK image snapshots, drawImage and close");
+            result.putString("blobUrl", "AURORA_BLOB_URL_OK bounded object URLs, Fetch, HEAD and revoke");
             phase("file-reader-complete");
 
             boolean textEncodingPassed = false;

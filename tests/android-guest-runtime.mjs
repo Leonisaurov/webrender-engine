@@ -1128,6 +1128,27 @@ for (let poll = 0; poll < 2; poll++) {
 await new Promise(resolve => setImmediate(resolve));
 assert.equal(vm.runInContext('fetchResult', context), '200:ready', 'page fetch resolves a bounded response through the isolated guest API');
 runtime.evalScript(`
+  globalThis.blobUrlFetchResult = 'pending';
+  const localBlob = new Blob(['blob data 🌌'], { type: 'text/plain;charset=utf-8' });
+  const objectUrl = URL.createObjectURL(localBlob), parsedObjectUrl = new URL(objectUrl);
+  fetch(objectUrl).then(async response => {
+    const text = await response.text(), head = await fetch(objectUrl, { method: 'HEAD' });
+    const headBody = head.body === null && head.headers.get('content-length') === String(localBlob.size);
+    URL.revokeObjectURL(objectUrl);
+    const revokedRejected = await fetch(objectUrl).then(() => false, error => error instanceof TypeError);
+    let invalidValueRejected = false;
+    try { URL.createObjectURL({}); } catch (error) { invalidValueRejected = error instanceof TypeError; }
+    URL.revokeObjectURL('not a URL');
+    globalThis.blobUrlFetchResult = [parsedObjectUrl.protocol, parsedObjectUrl.origin,
+      response.status, response.headers.get('content-type'), text, head.status, headBody,
+      revokedRejected, invalidValueRejected].join('|');
+  }).catch(error => { globalThis.blobUrlFetchResult = 'error:' + error.message; });
+`);
+await new Promise(resolve => setImmediate(resolve));
+assert.equal(vm.runInContext('blobUrlFetchResult', context),
+  'blob:|null|200|text/plain;charset=utf-8|blob data 🌌|200|true|true|true',
+  'URL object URLs fetch bounded Blob bytes, support HEAD, and release data on revoke');
+runtime.evalScript(`
   globalThis.binaryFetchResult = 'pending';
   fetch('/binary').then(async response => {
     const clone = response.clone();
