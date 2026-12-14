@@ -305,8 +305,11 @@ const clickAt = async (docX, docY) => {
     e.scriptRuntime.evalScript(`
       globalThis.__wheelTargetEvents = [];
       globalThis.__wheelWindowEvents = [];
+      globalThis.__wheelWindowCaptureEvents = [];
+      globalThis.__wheelPropagationOrder = [];
       const target = document.getElementById('wheel-event-content');
       target.addEventListener('wheel', event => {
+        globalThis.__wheelPropagationOrder.push('target');
         globalThis.__wheelTargetEvents.push([
           event.deltaX, event.deltaY, event.deltaMode,
           event.target === target, event.currentTarget === target, event.eventPhase,
@@ -315,17 +318,29 @@ const clickAt = async (docX, docY) => {
         if (event.deltaY === 30) event.stopPropagation();
       });
       window.addEventListener('wheel', event => {
+        globalThis.__wheelPropagationOrder.push('bubble');
         globalThis.__wheelWindowEvents.push([
           event.deltaX, event.deltaY, event.deltaMode,
           event.target === target, event.currentTarget === window, event.eventPhase,
         ]);
       });
+      window.addEventListener('wheel', event => {
+        globalThis.__wheelPropagationOrder.push('capture');
+        const path = event.composedPath();
+        globalThis.__wheelWindowCaptureEvents.push([
+          event.target === target, event.currentTarget === window, event.eventPhase,
+          path[0] === target, path[path.length - 1] === window,
+        ]);
+      }, true);
     `);
     const luaReady = await e.runLuaScript(`
       local probe = document:getElementById('wheel-event-probe')
       local target = document:getElementById('wheel-event-content')
       local targetCount, windowCount = 0, 0
+      local windowCaptureCount = 0
+      local propagationOrder = {}
       target:addEventListener('wheel', function(event)
+        table.insert(propagationOrder, 'target')
         targetCount = targetCount + 1
         probe:setAttribute('data-lua-wheel-target', tostring(targetCount) .. '|'
           .. tostring(event.target == target) .. '|' .. tostring(event.currentTarget == target) .. '|'
@@ -334,10 +349,24 @@ const clickAt = async (docX, docY) => {
       end)
       window:addEventListener('wheel', function(event)
         windowCount = windowCount + 1
+        table.insert(propagationOrder, 'bubble')
         probe:setAttribute('data-lua-wheel-window', tostring(windowCount) .. '|'
           .. tostring(event.target == target) .. '|' .. tostring(event.currentTarget == window) .. '|'
-          .. tostring(event.deltaX) .. '|' .. tostring(event.deltaY) .. '|' .. tostring(event.deltaMode))
+          .. tostring(event.deltaX) .. '|' .. tostring(event.deltaY) .. '|' .. tostring(event.deltaMode)
+          .. '|' .. tostring(event.eventPhase))
+        if windowCount == 1 then
+          probe:setAttribute('data-lua-wheel-order', table.concat(propagationOrder, '|'))
+        end
       end)
+      window:addEventListener('wheel', function(event)
+        windowCaptureCount = windowCaptureCount + 1
+        table.insert(propagationOrder, 'capture')
+        local path = event:composedPath()
+        probe:setAttribute('data-lua-wheel-capture', tostring(windowCaptureCount) .. '|'
+          .. tostring(event.target == target) .. '|' .. tostring(event.currentTarget == window) .. '|'
+          .. tostring(event.eventPhase) .. '|' .. tostring(path[1] == target) .. '|'
+          .. tostring(path[#path] == window))
+      end, true)
     `, 'wheel-events.lua');
 
     const canvasRect = e.canvas.getBoundingClientRect();
@@ -368,8 +397,12 @@ const clickAt = async (docX, docY) => {
     const afterStoppedPropagation = probe._scrollY ?? 0;
     const targetEvents = JSON.parse(e.scriptRuntime.evalScript('JSON.stringify(globalThis.__wheelTargetEvents)'));
     const windowEvents = JSON.parse(e.scriptRuntime.evalScript('JSON.stringify(globalThis.__wheelWindowEvents)'));
+    const windowCaptureEvents = JSON.parse(e.scriptRuntime.evalScript('JSON.stringify(globalThis.__wheelWindowCaptureEvents)'));
+    const propagationOrder = JSON.parse(e.scriptRuntime.evalScript('JSON.stringify(globalThis.__wheelPropagationOrder)'));
     const luaTarget = probe.getAttribute('data-lua-wheel-target');
     const luaWindow = probe.getAttribute('data-lua-wheel-window');
+    const luaWindowCapture = probe.getAttribute('data-lua-wheel-capture');
+    const luaPropagationOrder = probe.getAttribute('data-lua-wheel-order');
     const hitProbe = hit?.element === content;
     probe.remove();
     e.invalidate('dom');
@@ -377,7 +410,8 @@ const clickAt = async (docX, docY) => {
     return {
       luaReady, hitProbe, hostPrevented,
       afterLuaCanceled, afterQuickJsCanceled, afterPixels, afterLines, afterPages, afterStoppedPropagation,
-      targetEvents, windowEvents, luaTarget, luaWindow,
+      targetEvents, windowEvents, windowCaptureEvents, propagationOrder,
+      luaTarget, luaWindow, luaWindowCapture, luaPropagationOrder,
     };
   });
   const targetEventsOkay = wheel.targetEvents?.length === 6 &&
@@ -385,15 +419,20 @@ const clickAt = async (docX, docY) => {
     wheel.targetEvents[1].join('|') === '0|19|0|true|true|2' &&
     wheel.targetEvents[5].join('|') === '0|30|0|true|true|2';
   const windowEventsOkay = wheel.windowEvents?.length === 5 &&
-    wheel.windowEvents[0].join('|') === '1.5|20|0|true|true|2' &&
-    wheel.windowEvents[4].join('|') === '0|1|2|true|true|2';
+    wheel.windowEvents[0].join('|') === '1.5|20|0|true|true|3' &&
+    wheel.windowEvents[4].join('|') === '0|1|2|true|true|3';
+  const windowCaptureEventsOkay = wheel.windowCaptureEvents?.length === 6 &&
+    wheel.windowCaptureEvents.every((event) => event.join('|') === 'true|true|1|true|true');
+  const windowPropagationOrderOkay = wheel.propagationOrder?.slice(0, 3).join('|') === 'capture|target|bubble' &&
+    wheel.luaPropagationOrder === 'capture|target|bubble';
   check('wheel: evento compartido y scroll cancelable', wheel.luaReady && wheel.hitProbe &&
     wheel.hostPrevented.length === 6 && wheel.hostPrevented.every(Boolean) &&
     wheel.afterLuaCanceled === 0 && wheel.afterQuickJsCanceled === 0 &&
     wheel.afterPixels === 7 && wheel.afterLines === 66 && wheel.afterPages === 100 && wheel.afterStoppedPropagation === 30 &&
-    targetEventsOkay && windowEventsOkay &&
+    targetEventsOkay && windowEventsOkay && windowCaptureEventsOkay && windowPropagationOrderOkay &&
     wheel.luaTarget?.startsWith('6|true|true|0|30|0') &&
-    wheel.luaWindow?.startsWith('5|true|true|0|1|2'), JSON.stringify(wheel));
+    wheel.luaWindow?.startsWith('5|true|true|0|1|2|3') &&
+    wheel.luaWindowCapture?.startsWith('6|true|true|1|true|true'), JSON.stringify(wheel));
 }
 
 // ------------------------------------------------------------------

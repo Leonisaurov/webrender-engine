@@ -20,6 +20,8 @@ export class EngineEvent {
   defaultPrevented = false;
   propagationStopped = false;
   immediateStopped = false;
+  /** Snapshot of the active dispatch route, including Window when connected. */
+  _dispatchPath: any[] | null = null;
   // propiedades de ratón/puntero
   clientX = 0;
   clientY = 0;
@@ -87,15 +89,17 @@ export class EngineEvent {
     if (!Number.isInteger(maximumNodes) || maximumNodes < 1) {
       throw new Error('event path node limit must be a positive integer');
     }
-    if (this.target && !(this.target instanceof DomNode)) return [this.target];
-    const path: any[] = [];
-    let node: DomNode | null = this.target;
-    while (node) {
-      if (path.length >= maximumNodes) {
+    if (this._dispatchPath) {
+      if (this._dispatchPath.length > maximumNodes) {
         throw new Error(`event composed path exceeds the ${maximumNodes}-node limit`);
       }
-      path.push(node);
-      node = node.parentNode;
+      return [...this._dispatchPath];
+    }
+    if (this.target && !(this.target instanceof DomNode)) return [this.target];
+    if (!(this.target instanceof DomNode)) return [];
+    const path = eventPath(this.target);
+    if (path.length > maximumNodes) {
+      throw new Error(`event composed path exceeds the ${maximumNodes}-node limit`);
     }
     return path;
   }
@@ -103,14 +107,33 @@ export class EngineEvent {
 }
 
 /** Construye la ruta de captura/bubbling desde target hasta la raíz. */
-function eventPath(target: DomNode): DomNode[] {
-  const path: DomNode[] = [];
+function eventPath(target: DomNode): any[] {
+  const path: any[] = [];
   let node: DomNode | null = target;
   while (node) {
     path.push(node);
     node = node.parentNode;
   }
-  return path; // [target, ..., document]
+  const root = path[path.length - 1];
+  if (root instanceof Document) {
+    const engine = root._engine as any;
+    const windowTarget = engine?.document === root ? engine.windowEventTarget : null;
+    if (windowTarget) path.push(windowTarget);
+  }
+  return path; // [target, ..., document, window?]
+}
+
+function dispatchWindowPhase(
+  scriptRuntime: any,
+  luaRuntime: any,
+  event: EngineEvent,
+  phase: 1 | 3,
+): boolean {
+  const quickJsAllowed = scriptRuntime?.fireWindowEvent(event, false, phase) ?? true;
+  const luaAllowed = !event.immediateStopped
+    ? luaRuntime?.dispatchWindowEvent(event, false, phase, true) ?? true
+    : true;
+  return quickJsAllowed && luaAllowed && !event.defaultPrevented;
 }
 
 /**
@@ -120,6 +143,12 @@ function eventPath(target: DomNode): DomNode[] {
 export function dispatchEvent(target: DomNode, event: EngineEvent): boolean {
   if (!target) return true;
   const path = eventPath(target);
+  event._dispatchPath = path;
+  const windowTarget = path[path.length - 1]?.__auroraWindowTarget ? path[path.length - 1] : null;
+  const document = windowTarget ? path[path.length - 2] as Document : null;
+  const engine = document?._engine as any;
+  const scriptRuntime = engine?.scriptRuntime ?? null;
+  const luaRuntime = engine?.luaRuntime ?? null;
   event.target = target;
   // A completed Event may be dispatched again. Propagation flags belong to
   // one dispatch; canceled/defaultPrevented state is intentionally retained.
@@ -134,7 +163,11 @@ export function dispatchEvent(target: DomNode, event: EngineEvent): boolean {
     for (let i = path.length - 1; i > 0; i--) {
       const node = path[i];
       event.currentTarget = node;
-      invokeListeners(node, event, true);
+      if (node?.__auroraWindowTarget) {
+        dispatchWindowPhase(scriptRuntime, luaRuntime, event, 1);
+      } else {
+        invokeListeners(node, event, true);
+      }
       if (event.propagationStopped) { stoppedBeforeTarget = true; break; }
     }
     if (stoppedBeforeTarget) return !event.defaultPrevented;
@@ -153,7 +186,11 @@ export function dispatchEvent(target: DomNode, event: EngineEvent): boolean {
       for (let i = 1; i < path.length; i++) {
         const node = path[i];
         event.currentTarget = node;
-        invokeListeners(node, event, false);
+        if (node?.__auroraWindowTarget) {
+          dispatchWindowPhase(scriptRuntime, luaRuntime, event, 3);
+        } else {
+          invokeListeners(node, event, false);
+        }
         if (event.propagationStopped) break;
       }
     }
@@ -161,6 +198,7 @@ export function dispatchEvent(target: DomNode, event: EngineEvent): boolean {
   } finally {
     event.currentTarget = null;
     event.eventPhase = 0;
+    event._dispatchPath = null;
   }
 }
 

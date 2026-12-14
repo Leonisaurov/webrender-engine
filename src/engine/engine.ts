@@ -610,6 +610,8 @@ export interface ConsoleEntry {
 }
 
 export class RenderEngine {
+  /** Shared internal target that each language runtime maps to its own Window object. */
+  readonly windowEventTarget = Object.freeze({ __auroraLuaWindow: true as const, __auroraWindowTarget: true as const });
   canvas: HTMLCanvasElement;
   ctx2d: CanvasRenderingContext2D;
   dpr: number;

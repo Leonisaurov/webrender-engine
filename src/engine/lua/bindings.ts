@@ -34,6 +34,7 @@ import { innerTextFor } from '../layout/inner-text';
 
 export interface LuaBindingContext {
   engine: any;
+  windowFacade: LuaWindowFacade;
   hostToLua(value: unknown): LuaValue;
   luaToHost(value: LuaValue, type: string): unknown;
   addEventListener(target: unknown, type: string, callback: LuaValue | null, options: any): void;
@@ -969,7 +970,8 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
   'Event.bubbles': (target) => target.bubbles,
   'Event.cancelable': (target) => target.cancelable,
   'Event.defaultPrevented': (target) => target.defaultPrevented,
-  'Event.composedPath': (target) => target.composedPath(MAX_LUA_HOST_SEQUENCE_LENGTH),
+  'Event.composedPath': (target, _args, context) => target.composedPath(MAX_LUA_HOST_SEQUENCE_LENGTH).map((item: any) =>
+    item && typeof item === 'object' && item.__auroraWindowTarget ? context.windowFacade : item),
   'Event.key': (target) => target.key,
   'Event.code': (target) => target.code,
   'Event.repeat': (target) => target.repeat,

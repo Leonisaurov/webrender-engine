@@ -115,6 +115,12 @@
 
 - `Window.matchMedia(query)` está enlazado a Lua y QuickJS. `MediaQueryList.matches` es live, los cambios de viewport/features emiten `change` con `MediaQueryListEvent`, y QuickJS soporta dispatch manual y alias legacy. Lua deja de seguir una lista cuando se quitan sus listeners.
 
+## Dispatcher común hasta `window` — listo para checkpoint
+
+- `dispatchEvent()` compartido ahora incluye la captura de Window antes de Document, fases DOM/target y bubbling de vuelta a Window. `composedPath()` incluye el sentinel de Window para nodos conectados y conserva una ruta snapshot durante dispatch; árboles desconectados y `DocumentFragment` terminan en su raíz.
+- Los listeners de Window respetan `capture` y su fase. Keyboard y wheel usan el mismo dispatcher, con forwarding manual retirado para evitar duplicados.
+- Regresiones locales cubren orden de fases, captura QuickJS/Lua, eventos no bubbling, cancelación en captura, path, reparenting durante dispatch y límites de raíz desconectada/fragmento. Typecheck, build, runtime/bindings Lua, JS bindings, interacciones (15/15), LuaLS y `git diff --check` pasan; CI del checkpoint anterior terminó correctamente.
+
 ## Criterios del plan que siguen abiertos
 
 La misión **no está completa** según los criterios de aceptación del plan.

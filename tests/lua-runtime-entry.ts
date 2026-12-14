@@ -35,6 +35,7 @@ assert.equal(wideTreeChildReads, 1, 'form traversal checks its node budget befor
 
 const engine: any = {
   currentUrl: 'https://aurora.test/app/index.html',
+  windowEventTarget: Object.freeze({ __auroraLuaWindow: true, __auroraWindowTarget: true }),
   viewport: { width: 800, height: 600 },
   evaluateMediaQuery(query: string) {
     return query === '(min-width: 700px)' && this.viewport.width >= 700;
@@ -97,6 +98,7 @@ for (let index = 0; index < MAX_LUA_HOST_SEQUENCE_LENGTH; index++) {
 
 const runtime = await LuaScriptRuntime.create(engine);
 activeRuntime = runtime;
+engine.luaRuntime = runtime;
 (runtime as any).setGlobal('composedPathOverflowTarget', composedPathOverflowTarget);
 const source = `
   assert(_VERSION == "Lua 5.4")
@@ -899,6 +901,77 @@ assert.equal(await runtime.execute(`
 `, 'lua-window-dispatch-cross-runtime.lua'), true, errors.map((e) => String((e as Error)?.message ?? e)).join('\n'));
 assert.equal(quickJsWindowDispatches, 1, 'Lua window dispatch forwards the same EngineEvent to QuickJS');
 delete engine.scriptRuntime;
+
+assert.equal(await runtime.execute(`
+  local originalParent = document:createElement("div")
+  local replacementParent = document:createElement("div")
+  local pathTarget = document:createElement("button")
+  document.body:append(originalParent, replacementParent)
+  originalParent:appendChild(pathTarget)
+  local eventOrder = {}
+  local originalPathSeen = false
+  window:addEventListener("shared-window-path", function(event)
+    table.insert(eventOrder, "window-capture")
+    local path = event:composedPath()
+    originalPathSeen = path[1] == pathTarget and path[2] == originalParent and path[#path] == window
+    replacementParent:appendChild(pathTarget)
+  end, true)
+  document:addEventListener("shared-window-path", function() table.insert(eventOrder, "document-capture") end, true)
+  originalParent:addEventListener("shared-window-path", function() table.insert(eventOrder, "parent-capture") end, true)
+  pathTarget:addEventListener("shared-window-path", function(event)
+    table.insert(eventOrder, "target-capture")
+    assert(event.eventPhase == 2 and event.currentTarget == pathTarget)
+  end, true)
+  pathTarget:addEventListener("shared-window-path", function() table.insert(eventOrder, "target-bubble") end)
+  originalParent:addEventListener("shared-window-path", function() table.insert(eventOrder, "parent-bubble") end)
+  document:addEventListener("shared-window-path", function() table.insert(eventOrder, "document-bubble") end)
+  window:addEventListener("shared-window-path", function(event)
+    table.insert(eventOrder, "window-bubble")
+    local path = event:composedPath()
+    assert(event.eventPhase == 3 and path[2] == originalParent and path[#path] == window)
+  end)
+  assert(pathTarget:dispatchEvent(Event("shared-window-path", { bubbles = true })))
+  assert(table.concat(eventOrder, "|") == "window-capture|document-capture|parent-capture|target-capture|target-bubble|parent-bubble|document-bubble|window-bubble"
+    and originalPathSeen, "Window participates in capture/bubble and the route stays stable during reparenting")
+
+  local nonBubblingCapture, nonBubblingBubble = 0, 0
+  window:addEventListener("window-capture-only", function(event)
+    nonBubblingCapture = nonBubblingCapture + 1
+    assert(event.eventPhase == 1 and event.currentTarget == window)
+  end, true)
+  window:addEventListener("window-capture-only", function() nonBubblingBubble = nonBubblingBubble + 1 end)
+  assert(pathTarget:dispatchEvent(Event("window-capture-only", { bubbles = false }))
+    and nonBubblingCapture == 1 and nonBubblingBubble == 0,
+    "non-bubbling connected events still pass Window capture but skip Window bubbling")
+
+  local reachedTargetAfterWindowStop = false
+  window:addEventListener("window-stop-before-target", function(event) event:stopPropagation() end, true)
+  document.body:addEventListener("window-stop-before-target", function() reachedTargetAfterWindowStop = true end)
+  assert(document.body:dispatchEvent(Event("window-stop-before-target", { bubbles = true }))
+    and not reachedTargetAfterWindowStop,
+    "stopPropagation during Window capture prevents the target")
+
+  local detached = document:createElement("i")
+  local detachedPathEndsAtNode = false
+  detached:addEventListener("shared-window-path", function(event)
+    local path = event:composedPath()
+    detachedPathEndsAtNode = #path == 1 and path[1] == detached
+  end)
+  assert(detached:dispatchEvent(Event("shared-window-path", { bubbles = true })) and detachedPathEndsAtNode,
+    "detached nodes do not propagate to Window")
+
+  local fragment = document:createDocumentFragment()
+  local fragmentChild = document:createElement("span")
+  fragment:appendChild(fragmentChild)
+  local fragmentPathEndsAtRoot = false
+  fragmentChild:addEventListener("fragment-path", function(event)
+    local path = event:composedPath()
+    fragmentPathEndsAtRoot = path[#path] == fragment
+  end)
+  assert(fragmentChild:dispatchEvent(Event("fragment-path", { bubbles = true })) and fragmentPathEndsAtRoot,
+    "DocumentFragment event paths stop at their fragment root")
+`, 'shared-window-event-path.lua'), true, errors.map((e) => String((e as Error)?.message ?? e)).join('\n'));
+assert.equal(errors.length, 0, errors.map((e) => String((e.error as Error)?.message ?? e.error)).join('\n'));
 
 runtime.dispatchWindowEvent(new EngineEvent('resize'));
 const keyup = new EngineEvent('keyup', { key: '5', code: 'Digit5', cancelable: true });

@@ -415,7 +415,7 @@ end
  */
 export class LuaScriptRuntime implements LuaBindingContext {
   readonly engine: any;
-  readonly windowFacade: LuaWindowFacade = { __auroraLuaWindow: true };
+  readonly windowFacade: LuaWindowFacade;
   readonly locationFacade: LuaLocationFacade;
   readonly performanceFacade: LuaPerformanceFacade = new LuaPerformanceFacade(monotonicNow);
   readonly consoleFacade: LuaConsoleFacade = { __auroraLuaConsole: true };
@@ -454,6 +454,7 @@ export class LuaScriptRuntime implements LuaBindingContext {
 
   private constructor(engine: any) {
     this.engine = engine;
+    this.windowFacade = engine.windowEventTarget ?? { __auroraLuaWindow: true };
     this.locationFacade = new LuaLocationFacade(engine);
     this.interfaces = findAllInterfaces();
     let nextInterfaceId = 1;
@@ -492,25 +493,35 @@ export class LuaScriptRuntime implements LuaBindingContext {
     return this.withVmCall(() => this.executeSource(source, filename));
   }
 
-  dispatchWindowEvent(event: EngineEvent, targetWindow = false): boolean {
+  dispatchWindowEvent(
+    event: EngineEvent,
+    targetWindow = false,
+    eventPhase: 1 | 2 | 3 = 2,
+    synchronous = false,
+  ): boolean {
     if (this.disposed) return !event.defaultPrevented;
     const savedCurrentTarget = event.currentTarget;
     const savedEventPhase = event.eventPhase;
     if (targetWindow) event.target = this.windowFacade;
     event.currentTarget = this.windowFacade;
-    event.eventPhase = 2;
-    if (targetWindow) this.synchronousEventDispatchDepth++;
+    event.eventPhase = eventPhase;
+    const tracksSynchronousDispatch = targetWindow || synchronous;
+    if (tracksSynchronousDispatch) this.synchronousEventDispatchDepth++;
     try {
-      for (const record of [...this.listenerRecords]) {
-        if (record.target !== this.windowFacade || record.type !== event.type) continue;
-        record.wrapper(event);
+      const captureGroups = eventPhase === 2 ? [true, false] : [eventPhase === 1];
+      for (const capture of captureGroups) {
+        for (const record of [...this.listenerRecords]) {
+          if (record.target !== this.windowFacade || record.type !== event.type || record.capture !== capture) continue;
+          record.wrapper(event);
+          if (event.immediateStopped) break;
+        }
         if (event.immediateStopped) break;
       }
       return !event.defaultPrevented;
     } finally {
       event.currentTarget = savedCurrentTarget;
       event.eventPhase = savedEventPhase;
-      if (targetWindow) this.synchronousEventDispatchDepth--;
+      if (tracksSynchronousDispatch) this.synchronousEventDispatchDepth--;
     }
   }
 

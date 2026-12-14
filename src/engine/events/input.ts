@@ -178,8 +178,6 @@ export class InputController {
     this.on(canvas, 'wheel', (e: WheelEvent) => {
       const p = toDoc(e);
       const ownerDocument = this.engine.document;
-      const scriptRuntime = this.engine.scriptRuntime;
-      const luaRuntime = this.engine.luaRuntime;
       const target = this.hit(p)?.element ?? ownerDocument?.documentElement ?? null;
       const event = new EngineEvent('wheel', {
         clientX: p.clientX, clientY: p.clientY,
@@ -187,14 +185,7 @@ export class InputController {
         deltaX: e.deltaX, deltaY: e.deltaY, deltaMode: e.deltaMode,
         bubbles: true, cancelable: true,
       });
-      let notPrevented = target ? dispatchEvent(target, event) : !event.defaultPrevented;
-      if (event.bubbles && !event.propagationStopped) {
-        const quickJsAllowed = scriptRuntime?.fireWindowEvent(event, false) ?? true;
-        const luaAllowed = !event.immediateStopped
-          ? luaRuntime?.dispatchWindowEvent(event) ?? true
-          : true;
-        notPrevented = notPrevented && quickJsAllowed && luaAllowed && !event.defaultPrevented;
-      }
+      const notPrevented = target ? dispatchEvent(target, event) : !event.defaultPrevented;
       // Listener callbacks may navigate synchronously; never apply an old page's
       // default scroll to its replacement document.
       if (notPrevented && this.engine.document === ownerDocument) {
@@ -214,12 +205,7 @@ export class InputController {
         bubbles: true, cancelable: true,
       });
       const focused = this.engine.focusedElement ?? this.engine.document?.documentElement ?? null;
-      let notPrevented = focused ? dispatchEvent(focused, ev) : !ev.defaultPrevented;
-      if (ev.bubbles) {
-        this.engine.scriptRuntime?.fireWindowEvent(ev);
-        this.engine.luaRuntime?.dispatchWindowEvent(ev);
-        notPrevented = notPrevented && !ev.defaultPrevented;
-      }
+      const notPrevented = focused ? dispatchEvent(focused, ev) : !ev.defaultPrevented;
       if (!notPrevented) e.preventDefault();
       if (e.key === 'Escape' || e.key === 'Esc') {
         const openModal = (this.engine.document?.querySelectorAll('dialog') ?? [])
@@ -268,10 +254,6 @@ export class InputController {
       });
       const focused = this.engine.focusedElement ?? this.engine.document?.documentElement ?? null;
       if (focused) dispatchEvent(focused, ev);
-      if (ev.bubbles) {
-        this.engine.scriptRuntime?.fireWindowEvent(ev);
-        this.engine.luaRuntime?.dispatchWindowEvent(ev);
-      }
       if (ev.defaultPrevented) e.preventDefault();
     });
 

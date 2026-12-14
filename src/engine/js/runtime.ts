@@ -4152,8 +4152,8 @@ export class ScriptRuntime {
   }
 
   /** Dispara un evento a los listeners de window registrados por la página. */
-  fireWindowEvent(ev: any, targetWindow = true) {
-    return this.dispatchWindowEvent(ev, targetWindow);
+  fireWindowEvent(ev: any, targetWindow = true, eventPhase: 1 | 2 | 3 = 2) {
+    return this.dispatchWindowEvent(ev, targetWindow, eventPhase);
   }
 
   /** Reevalúa las MediaQueryList registradas después de cambiar el viewport. */
@@ -4270,7 +4270,7 @@ export class ScriptRuntime {
     try { record.object.dispose(); } catch { /* the record is removed regardless */ }
   }
 
-  private dispatchWindowEvent(ev: any, targetWindow = true): boolean {
+  private dispatchWindowEvent(ev: any, targetWindow = true, eventPhase: 1 | 2 | 3 = 2): boolean {
     const ctx = this.ctx;
     if (!ctx) return !ev.defaultPrevented;
     const list = this.windowListeners.get(ev.type);
@@ -4278,32 +4278,36 @@ export class ScriptRuntime {
     const evObj = this.engineEventToJs(ev, null);
     if (targetWindow) this.setPropD(evObj, 'target', ctx.global.dup());
     this.setPropD(evObj, 'currentTarget', ctx.global.dup());
-    this.setPropD(evObj, 'eventPhase', ctx.newNumber(2));
+    this.setPropD(evObj, 'eventPhase', ctx.newNumber(eventPhase));
     const thisArg = ctx.global.dup();
-    for (const entry of [...list]) {
-      if (!list.includes(entry)) continue;
-      let callback = entry.handle;
-      if (entry.once) {
-        const index = list.indexOf(entry);
-        if (index >= 0) {
-          list.splice(index, 1);
-          this.activeListenerCount--;
+    const captureGroups = eventPhase === 2 ? [true, false] : [eventPhase === 1];
+    for (const capture of captureGroups) {
+      for (const entry of [...list]) {
+        if (entry.capture !== capture || !list.includes(entry)) continue;
+        let callback = entry.handle;
+        if (entry.once) {
+          const index = list.indexOf(entry);
+          if (index >= 0) {
+            list.splice(index, 1);
+            this.activeListenerCount--;
+          }
+          try {
+            callback = entry.handle.dup();
+          } catch (err) {
+            try { entry.handle.dispose(); } catch { /* once registration is already removed */ }
+            this.onError(err, 'window-once:' + ev.type);
+            continue;
+          }
+          try { entry.handle.dispose(); } catch { /* once registration is already removed */ }
         }
         try {
-          callback = entry.handle.dup();
-        } catch (err) {
-          try { entry.handle.dispose(); } catch { /* once registration is already removed */ }
-          this.onError(err, 'window-once:' + ev.type);
-          continue;
+          this.callFunction(callback, thisArg, [evObj]);
+        } catch (err: any) {
+          this.onError(err, 'window:' + ev.type);
+        } finally {
+          if (entry.once) callback.dispose();
         }
-        try { entry.handle.dispose(); } catch { /* once registration is already removed */ }
-      }
-      try {
-        this.callFunction(callback, thisArg, [evObj]);
-      } catch (err: any) {
-        this.onError(err, 'window:' + ev.type);
-      } finally {
-        if (entry.once) callback.dispose();
+        if (ev.immediateStopped) break;
       }
       if (ev.immediateStopped) break;
     }
