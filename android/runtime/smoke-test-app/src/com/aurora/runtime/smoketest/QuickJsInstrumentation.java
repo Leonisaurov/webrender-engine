@@ -672,7 +672,7 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     + "@font-face{font-family:'Aurora CSS Font';src:url('/test-font.ttf');font-weight:400}"
                     + "#css-font{font:400 20px 'Aurora CSS Font'}#guest-font{font:400 20px 'Aurora Guest Font'}"
                     + "</style></head><body><p id=css-font>AURORA_CSS_FONT_OK</p>"
-                    + "<p id=guest-font-status>pending</p><script>document.getElementById('guest-font-status').textContent='GUEST_SCRIPT_STARTED';"
+                    + "<p id=guest-font-status>pending</p><script>const guestStage=stage=>{const output=document.getElementById('guest-font-status');output.textContent+=(output.textContent?'|':'')+stage};guestStage('GUEST_SCRIPT_STARTED');"
                     + "let textEncodingOk=false,textEncodingError='';try{"
                     + "const textEncoder=new TextEncoder(),textDecoder=new TextDecoder('UTF8');"
                     + "const textBytes=textEncoder.encode('Aurora 🚀'),textStream=new TextDecoder();"
@@ -705,9 +705,9 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     + "document.fonts.addEventListener('loading',event=>{fontEvents.push(event.type+':'+(event instanceof FontFaceSetLoadEvent)+':'+event.fontfaces.length);document.getElementById('guest-font-status').textContent='GUEST_FONT_LOADING';document.fonts.ready.then(()=>{readySettled=true})},{once:true});"
                     + "document.fonts.addEventListener('loadingdone',event=>{fontEvents.push(event.type+':'+(event instanceof FontFaceSetLoadEvent)+':'+event.fontfaces.length);document.getElementById('guest-font-status').textContent='GUEST_FONT_LOADING_DONE'});"
                     + "document.fonts.add(face);document.fonts.add(localFace);"
-                    + "document.getElementById('guest-font-status').textContent='GUEST_FONT_REQUESTS_STARTED';"
+                    + "guestStage('GUEST_FONT_REQUESTS_STARTED');"
                     + "Promise.all([document.fonts.load(\"20px 'Aurora Guest Font'\"),document.fonts.load(\"20px 'Aurora Local Alias'\"),crypto.subtle.digest('SHA-256',new Uint8Array([97,98,99]))]).then(async ([guest,aliases,digestBytes])=>{"
-                    + "document.getElementById('guest-font-status').textContent='GUEST_STAGE_PROMISES_RESOLVED';"
+                    + "guestStage('GUEST_STAGE_PROMISES_RESOLVED');"
                     + "const cryptoDigestHex=Array.from(new Uint8Array(digestBytes),value=>value.toString(16).padStart(2,'0')).join('');"
                     + "const cryptoDigestOk=cryptoDigestHex==='ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad';"
                     + "const loaded=guest[0],local=aliases[0];"
@@ -720,24 +720,24 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     + "&&cssomRule.style.getPropertyValue('background-color')==='red'"
                     + "&&cssomRule.style.getPropertyPriority('background-color')==='important'"
                     + "&&cssomRule.style.borderTopWidth==='2px'&&cssomRule.style.length===2;"
-                    + "document.getElementById('guest-font-status').textContent='GUEST_STAGE_CSSOM_RULE_OK';"
-                    + "await new Promise(resolve=>setTimeout(resolve,0));"
+                    + "guestStage('GUEST_STAGE_CSSOM_RULE_OK');"
+                    + "await Promise.resolve();"
                     + "cssomRule.style.cssText='color: green; font-weight: 700;';"
                     + "const cssomTextOk=cssomRule.style.cssText==='color: green; font-weight: 700;'"
                     + "&&cssomRule.style.length===2&&cssomRule.style.color==='green';sheet.deleteRule(cssomIndex);"
-                    + "document.getElementById('guest-font-status').textContent='GUEST_STAGE_CSSOM_TEXT_OK';"
-                    + "await new Promise(resolve=>setTimeout(resolve,0));"
+                    + "guestStage('GUEST_STAGE_CSSOM_TEXT_OK');"
+                    + "await Promise.resolve();"
                     + "const disabledStyleIndex=sheet.insertRule('.cssom-disabled-probe { color: rgb(12, 34, 56); }',0);"
                     + "const disabledProbe=document.createElement('p');disabledProbe.className='cssom-disabled-probe';document.body.appendChild(disabledProbe);"
-                    + "const enabledProbeColor=getComputedStyle(disabledProbe).color;await new Promise(resolve=>setTimeout(resolve,0));"
+                    + "const enabledProbeColor=getComputedStyle(disabledProbe).color;await Promise.resolve();"
                     + "sheet.disabled=true;"
-                    + "const disabledProbeColor=getComputedStyle(disabledProbe).color;await new Promise(resolve=>setTimeout(resolve,0));"
+                    + "const disabledProbeColor=getComputedStyle(disabledProbe).color;await Promise.resolve();"
                     + "sheet.disabled=false;"
                     + "const restoredProbeColor=getComputedStyle(disabledProbe).color;"
                     + "const cssSheetDisabledOk=sheet.disabled===false&&enabledProbeColor==='rgb(12, 34, 56)'"
                     + "&&disabledProbeColor!==enabledProbeColor&&restoredProbeColor===enabledProbeColor;"
-                    + "document.getElementById('guest-font-status').textContent='GUEST_STAGE_CSSOM_DISABLED_OK';"
-                    + "await new Promise(resolve=>setTimeout(resolve,0));"
+                    + "guestStage('GUEST_STAGE_CSSOM_DISABLED_OK');"
+                    + "await Promise.resolve();"
                     + "sheet.deleteRule(disabledStyleIndex);disabledProbe.remove();"
                     + "const selectorIndex=sheet.insertRule('#guest-font-status { color: black; }',0);"
                     + "const selectorRule=sheet.cssRules.item(selectorIndex);selectorRule.selectorText='#guest-font-status.changed';"
@@ -750,14 +750,14 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     + "&&keyframe.style.opacity==='0.5'&&keyframe.parentRule===keyframes;keyframe.keyText='50%';"
                     + "keyframes.deleteRule('50%');const cssKeyframesRemoved=keyframes.cssRules.length===2"
                     + "&&keyframes.findRule('50%')===null;sheet.deleteRule(keyframesIndex);"
-                    + "document.getElementById('guest-font-status').textContent='GUEST_STAGE_CSSOM_KEYFRAMES_OK';"
-                    + "await new Promise(resolve=>setTimeout(resolve,0));"
+                    + "guestStage('GUEST_STAGE_CSSOM_KEYFRAMES_OK');"
+                    + "await Promise.resolve();"
                     + "const mediaProbe=document.createElement('p');mediaProbe.id='cssom-media-probe';document.body.appendChild(mediaProbe);"
                     + "const mediaIndex=sheet.insertRule('#cssom-media-probe { color: rgb(12, 34, 56); }',0);"
                     + "const media=sheet.media;media.mediaText='(min-width: 400px)';"
-                    + "const mediaInactiveColor=getComputedStyle(mediaProbe).color;await new Promise(resolve=>setTimeout(resolve,0));"
+                    + "const mediaInactiveColor=getComputedStyle(mediaProbe).color;await Promise.resolve();"
                     + "media.mediaText='all';const mediaActiveColor=getComputedStyle(mediaProbe).color;"
-                    + "await new Promise(resolve=>setTimeout(resolve,0));media.appendMedium('screen');"
+                    + "await Promise.resolve();media.appendMedium('screen');"
                     + "const mediaListOk=media instanceof MediaList&&sheet.media===media&&media.length===2"
                     + "&&media[0]==='all'&&media[1]==='screen'&&sheet.ownerNode.media==='all, screen';"
                     + "media.deleteMedium('all');let missingMediumError='';"
@@ -765,14 +765,14 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     + "media.mediaText='';const cssSheetMediaOk=mediaInactiveColor!==mediaActiveColor"
                     + "&&mediaActiveColor==='rgb(12, 34, 56)'&&mediaListOk&&missingMediumError==='NotFoundError'"
                     + "&&media.length===0&&sheet.ownerNode.media==='';sheet.deleteRule(mediaIndex);mediaProbe.remove();"
-                    + "document.getElementById('guest-font-status').textContent='GUEST_STAGE_CSSOM_MEDIA_OK';"
-                    + "await new Promise(resolve=>setTimeout(resolve,0));"
+                    + "guestStage('GUEST_STAGE_CSSOM_MEDIA_OK');"
+                    + "await Promise.resolve();"
                     + "const replaceProbe=document.createElement('p');replaceProbe.id='cssom-replace-probe';document.body.appendChild(replaceProbe);"
                     + "let replaceSyncImportOk=false;try{sheet.replaceSync('@import url(\\\"/replacement.css\\\");')}catch(error){replaceSyncImportOk=error.name==='NotSupportedError'}"
                     + "sheet.replaceSync('#cssom-replace-probe { color: rgb(12, 34, 56); }');"
                     + "const replaceSyncOk=getComputedStyle(replaceProbe).color==='rgb(12, 34, 56)';"
-                    + "document.getElementById('guest-font-status').textContent='GUEST_STAGE_CSSOM_REPLACE_SYNC_OK';"
-                    + "await new Promise(resolve=>setTimeout(resolve,0));"
+                    + "guestStage('GUEST_STAGE_CSSOM_REPLACE_SYNC_OK');"
+                    + "await Promise.resolve();"
                     + "let replaceTimerBeforeResponse=false;const replaceStartedAt=performance.now();"
                     + "setTimeout(()=>{replaceTimerBeforeResponse=performance.now()-replaceStartedAt<500},50);"
                     + "sheet.replace('@import url(\\\"/replacement-delayed.css\\\");.cssom-replace-local{color:rgb(56,34,12)}').then(replacedSheet=>{"
@@ -1046,6 +1046,28 @@ public final class QuickJsInstrumentation extends Instrumentation {
             phase("activity-navigation-complete");
             result.putString("activity", "AURORA_ACTIVITY_HTTP_NAVIGATION_OK " + activityUrl);
 
+            View surface = findView(browserActivity.getWindow().getDecorView(),
+                    "Native Android Canvas surface", View.class);
+            if (surface == null) throw new AssertionError("Aurora Canvas surface is missing");
+            phase("activity-visibility-start");
+            runOnMainSync(() -> callActivityOnPause(browserActivity));
+            boolean activityHidden = waitForSurfaceText(surface,
+                    "AURORA_ACTIVITY_VISIBILITY_OK:hidden:true:true", 20);
+            runOnMainSync(() -> callActivityOnResume(browserActivity));
+            boolean activityVisible = waitForSurfaceText(surface,
+                    "AURORA_ACTIVITY_VISIBILITY_OK:visible:false:true", 20);
+            if (!activityHidden || !activityVisible) {
+                String failure = "Activity lifecycle visibility did not reach the page; hidden=" + activityHidden
+                        + "; visible=" + activityVisible + "; surface=" + surfaceTextSummary(surface);
+                deferredFailures.add(failure);
+                result.putString("visibilityLifecycle", "AURORA_ACTIVITY_VISIBILITY_FAIL " + failure);
+                phase("activity-visibility-failed");
+            } else {
+                result.putString("visibilityLifecycle",
+                        "AURORA_ACTIVITY_VISIBILITY_OK pause/resume state, event and repaint");
+                phase("activity-visibility-complete");
+            }
+
             String scriptedTarget = "http://127.0.0.1:4174/script-navigation-destination.html";
             phase("script-navigation-start");
             runOnMainSync(() -> {
@@ -1063,9 +1085,6 @@ public final class QuickJsInstrumentation extends Instrumentation {
                 result.putString("scriptNavigation", "AURORA_SCRIPT_NAVIGATION_OK");
             }
 
-            View surface = findView(browserActivity.getWindow().getDecorView(),
-                    "Native Android Canvas surface", View.class);
-            if (surface == null) throw new AssertionError("Aurora Canvas surface is missing");
             String animationUrl = "http://127.0.0.1:4174/animation.html";
             runOnMainSync(() -> {
                 address.setText(animationUrl);

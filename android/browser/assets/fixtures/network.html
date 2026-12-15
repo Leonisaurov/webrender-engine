@@ -10,6 +10,13 @@
   <main>
     <h1>LOCAL_NETWORK_RENDER_OK</h1>
     <p class="stylesheet-proof">CSS_RESOURCE_APPLIED</p>
+    <p id="visibility-state">VISIBILITY_START:visible:false</p>
+    <script>
+      document.addEventListener('visibilitychange', event => {
+        document.getElementById('visibility-state').textContent =
+          `AURORA_ACTIVITY_VISIBILITY_OK:${document.visibilityState}:${document.hidden}:${event.target === document}`;
+      });
+    </script>
   </main>
 </body>
 </html>

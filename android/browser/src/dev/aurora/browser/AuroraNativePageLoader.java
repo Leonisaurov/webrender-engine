@@ -67,6 +67,8 @@ final class AuroraNativePageLoader implements AutoCloseable {
     private boolean scrollDrainQueued;
     private float pendingViewportWidth;
     private float pendingViewportHeight;
+    private volatile float pageViewportWidth;
+    private volatile float pageViewportHeight;
     private long pendingViewportGeneration;
     private Callback pendingViewportCallback;
     private boolean viewportDrainQueued;
@@ -140,6 +142,8 @@ final class AuroraNativePageLoader implements AutoCloseable {
         }
         final long generation = pageGeneration.incrementAndGet();
         currentPageCallback = callback;
+        pageViewportWidth = widthCssPx;
+        pageViewportHeight = heightCssPx;
         pageLoaded = false;
         runtimeThread.getQueue().clear(); // Only the latest requested page remains queued.
         synchronized (scrollLock) {
@@ -272,6 +276,8 @@ final class AuroraNativePageLoader implements AutoCloseable {
 
     void setViewport(float widthCssPx, float heightCssPx, Callback callback) {
         if (closed.get()) return;
+        pageViewportWidth = widthCssPx;
+        pageViewportHeight = heightCssPx;
         boolean scheduleDrain = false;
         synchronized (viewportLock) {
             pendingViewportWidth = widthCssPx;
@@ -552,6 +558,17 @@ final class AuroraNativePageLoader implements AutoCloseable {
         String state = pageVisible ? "visible" : "hidden";
         runtime.evaluate("AuroraAndroid.setVisibilityState(" + JSONObject.quote(state) + ")",
                 "android-document-visibility.js", 2_000);
+        Callback callback = currentPageCallback;
+        if (!pageLoaded || callback == null) return;
+        String displayList = runtime.evaluate("AuroraAndroid.setViewport(" + finiteJsNumber(pageViewportWidth) + ","
+                + finiteJsNumber(pageViewportHeight) + ")", "android-document-visibility-repaint.js", 2_000);
+        if (displayList != null && displayList.trim().startsWith("[")) {
+            try {
+                callback.onDisplayList(DisplayList.parse(displayList));
+            } catch (org.json.JSONException parseError) {
+                throw new IllegalStateException("Aurora returned an invalid visibility repaint", parseError);
+            }
+        }
     }
 
     private void runOnMainThread(Runnable action) {
