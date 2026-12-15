@@ -127,16 +127,24 @@ links, and return HTTP(S) links to the native Activity. Android touch down,
 move, up and cancel events are routed as touch `PointerEvent`s and multi-contact
 `TouchEvent`s with bounded `TouchList` and `Touch` objects. Android pointer IDs,
 primary-contact state, pressure and contact dimensions reach Aurora; scroll
-coalescing retains the latest position for every active pointer. API 35
-multi-contact verification is pending.
+coalescing retains the latest position for every active pointer. API 35 run
+[49425804606](https://github.com/Leonisaurov/webrender-engine/actions/runs/49425804606)
+verified simultaneous contacts and their TouchLists.
 Classic page JavaScript runs in a separate QuickJS guest runtime through an
 allowlisted RPC. The guest has its own memory, stack, source, message-size and
 CPU limits. The guest bridge includes Canvas/Path2D, a bounded
-FontFace/FontFaceSet subset, and Fetch/XHR binary bodies (`ArrayBuffer`, typed
-views, and `Blob`) plus multipart `FormData` up to 512 KiB. Multi-touch and
-pointer capture now have API 35 fixtures awaiting CI. Module execution still
-fails the API 35 fixture; streaming bodies, persistent cookies and exact browser
-API parity remain incomplete.
+FontFace/FontFaceSet subset, bounded Fetch/XHR binary bodies (`ArrayBuffer`,
+typed views, and `Blob`) plus multipart `FormData`, Blob/File, URL object URLs,
+and page stream classes for buffered request and response bodies. Same-origin
+static and dynamic ES modules include re-exports, import metadata, and resolved
+top-level await within graph and network limits. API 35 run
+[49425804606](https://github.com/Leonisaurov/webrender-engine/actions/runs/49425804606)
+verified modules, multitouch, pointer capture, and Activity visibility/repaint.
+That run also exposed concurrent Blob-image decode quota failures and a CSSOM
+fixture that exceeded one guest timer's execution budget; both have local fixes
+awaiting the next emulator run. Network bodies remain buffered, and workers,
+persistent cookies, CSP, renderer-wide SOP/CORS and exact browser API parity
+remain incomplete.
 
 Nested display lists are checked before JSON creation and again at the native
 parser boundary. The total frame is limited to 10,000 commands, 1 MiB, 12

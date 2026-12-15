@@ -721,23 +721,23 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     + "&&cssomRule.style.getPropertyPriority('background-color')==='important'"
                     + "&&cssomRule.style.borderTopWidth==='2px'&&cssomRule.style.length===2;"
                     + "guestStage('GUEST_STAGE_CSSOM_RULE_OK');"
-                    + "await Promise.resolve();"
+                    + "await new Promise(resolve=>setTimeout(resolve,0));"
                     + "cssomRule.style.cssText='color: green; font-weight: 700;';"
                     + "const cssomTextOk=cssomRule.style.cssText==='color: green; font-weight: 700;'"
                     + "&&cssomRule.style.length===2&&cssomRule.style.color==='green';sheet.deleteRule(cssomIndex);"
                     + "guestStage('GUEST_STAGE_CSSOM_TEXT_OK');"
-                    + "await Promise.resolve();"
+                    + "await new Promise(resolve=>setTimeout(resolve,0));"
                     + "const disabledStyleIndex=sheet.insertRule('.cssom-disabled-probe { color: rgb(12, 34, 56); }',0);"
                     + "const disabledProbe=document.createElement('p');disabledProbe.className='cssom-disabled-probe';document.body.appendChild(disabledProbe);"
-                    + "const enabledProbeColor=getComputedStyle(disabledProbe).color;await Promise.resolve();"
+                    + "const enabledProbeColor=getComputedStyle(disabledProbe).color;await new Promise(resolve=>setTimeout(resolve,0));"
                     + "sheet.disabled=true;"
-                    + "const disabledProbeColor=getComputedStyle(disabledProbe).color;await Promise.resolve();"
+                    + "const disabledProbeColor=getComputedStyle(disabledProbe).color;await new Promise(resolve=>setTimeout(resolve,0));"
                     + "sheet.disabled=false;"
                     + "const restoredProbeColor=getComputedStyle(disabledProbe).color;"
                     + "const cssSheetDisabledOk=sheet.disabled===false&&enabledProbeColor==='rgb(12, 34, 56)'"
                     + "&&disabledProbeColor!==enabledProbeColor&&restoredProbeColor===enabledProbeColor;"
                     + "guestStage('GUEST_STAGE_CSSOM_DISABLED_OK');"
-                    + "await Promise.resolve();"
+                    + "await new Promise(resolve=>setTimeout(resolve,0));"
                     + "sheet.deleteRule(disabledStyleIndex);disabledProbe.remove();"
                     + "const selectorIndex=sheet.insertRule('#guest-font-status { color: black; }',0);"
                     + "const selectorRule=sheet.cssRules.item(selectorIndex);selectorRule.selectorText='#guest-font-status.changed';"
@@ -751,13 +751,13 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     + "keyframes.deleteRule('50%');const cssKeyframesRemoved=keyframes.cssRules.length===2"
                     + "&&keyframes.findRule('50%')===null;sheet.deleteRule(keyframesIndex);"
                     + "guestStage('GUEST_STAGE_CSSOM_KEYFRAMES_OK');"
-                    + "await Promise.resolve();"
+                    + "await new Promise(resolve=>setTimeout(resolve,0));"
                     + "const mediaProbe=document.createElement('p');mediaProbe.id='cssom-media-probe';document.body.appendChild(mediaProbe);"
                     + "const mediaIndex=sheet.insertRule('#cssom-media-probe { color: rgb(12, 34, 56); }',0);"
                     + "const media=sheet.media;media.mediaText='(min-width: 400px)';"
-                    + "const mediaInactiveColor=getComputedStyle(mediaProbe).color;await Promise.resolve();"
+                    + "const mediaInactiveColor=getComputedStyle(mediaProbe).color;await new Promise(resolve=>setTimeout(resolve,0));"
                     + "media.mediaText='all';const mediaActiveColor=getComputedStyle(mediaProbe).color;"
-                    + "await Promise.resolve();media.appendMedium('screen');"
+                    + "await new Promise(resolve=>setTimeout(resolve,0));media.appendMedium('screen');"
                     + "const mediaListOk=media instanceof MediaList&&sheet.media===media&&media.length===2"
                     + "&&media[0]==='all'&&media[1]==='screen'&&sheet.ownerNode.media==='all, screen';"
                     + "media.deleteMedium('all');let missingMediumError='';"
@@ -766,13 +766,13 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     + "&&mediaActiveColor==='rgb(12, 34, 56)'&&mediaListOk&&missingMediumError==='NotFoundError'"
                     + "&&media.length===0&&sheet.ownerNode.media==='';sheet.deleteRule(mediaIndex);mediaProbe.remove();"
                     + "guestStage('GUEST_STAGE_CSSOM_MEDIA_OK');"
-                    + "await Promise.resolve();"
+                    + "await new Promise(resolve=>setTimeout(resolve,0));"
                     + "const replaceProbe=document.createElement('p');replaceProbe.id='cssom-replace-probe';document.body.appendChild(replaceProbe);"
                     + "let replaceSyncImportOk=false;try{sheet.replaceSync('@import url(\\\"/replacement.css\\\");')}catch(error){replaceSyncImportOk=error.name==='NotSupportedError'}"
                     + "sheet.replaceSync('#cssom-replace-probe { color: rgb(12, 34, 56); }');"
                     + "const replaceSyncOk=getComputedStyle(replaceProbe).color==='rgb(12, 34, 56)';"
                     + "guestStage('GUEST_STAGE_CSSOM_REPLACE_SYNC_OK');"
-                    + "await Promise.resolve();"
+                    + "await new Promise(resolve=>setTimeout(resolve,0));"
                     + "let replaceTimerBeforeResponse=false;const replaceStartedAt=performance.now();"
                     + "setTimeout(()=>{replaceTimerBeforeResponse=performance.now()-replaceStartedAt<500},50);"
                     + "sheet.replace('@import url(\\\"/replacement-delayed.css\\\");.cssom-replace-local{color:rgb(56,34,12)}').then(replacedSheet=>{"
@@ -1006,6 +1006,43 @@ public final class QuickJsInstrumentation extends Instrumentation {
             }
             phase("page-network-complete");
             runtime.evaluate("AuroraAndroid.close()", "close-network-page.js", 2_000);
+
+            // Run the module probe on the standalone host runtime before measuring the
+            // browser Activity. Keeping two Aurora runtimes alive would inflate the
+            // browser process PSS with test-harness memory.
+            phase("module-graph-start");
+            runtime.evaluateAwaitingPromise(
+                    "AuroraAndroid.load(null,320,600,'http://127.0.0.1:4174/modules.html')",
+                    "load-static-module-fixture.js", 20_000);
+            String modulePage = runtime.evaluate("AuroraAndroid.setViewport(320,600)",
+                    "paint-static-module-fixture.js", 20_000);
+            String moduleText = displayListText(modulePage);
+            String moduleErrors = runtime.evaluate("JSON.stringify(AuroraAndroid.getPageErrors())",
+                    "read-module-errors.js", 2_000);
+            String moduleDiagnostics = runtime.evaluate("JSON.stringify(AuroraAndroid.getModuleDiagnostics())",
+                    "read-module-diagnostics.js", 2_000);
+            boolean modulesPassed = moduleText.contains("dependency>entry") &&
+                    moduleText.contains("AURORA_MODULE_GRAPH_OK") && moduleText.contains("Aurora") &&
+                    moduleText.contains("42") &&
+                    moduleText.contains("http://127.0.0.1:4174/module-helper.js|http://127.0.0.1:4174/module-api.js|http://127.0.0.1:4174/module-entry.js") &&
+                    moduleText.contains("AURORA_DYNAMIC_IMPORT_OK") && moduleText.contains("84") &&
+                    moduleText.contains("http://127.0.0.1:4174/module-lazy.js") &&
+                    moduleText.contains("AURORA_MODULE_TLA_OK") &&
+                    moduleText.contains("AURORA_MODULE_SIMPLE_OK") &&
+                    moduleText.contains("AURORA_MODULE_INLINE_OK");
+            if (!modulesPassed) {
+                String failure = "Module fixture failed: " + moduleText + "; page errors=" + moduleErrors
+                        + "; diagnostics=" + moduleDiagnostics;
+                deferredFailures.add(failure);
+                result.putString("modules", "AURORA_MODULE_GRAPH_FAIL " + failure);
+                phase("module-graph-failed");
+            } else {
+                result.putString("modules", "AURORA_MODULE_GRAPH_OK static imports, re-exports, dynamic import namespace, top-level await, standalone and inline modules");
+                phase("module-graph-complete");
+            }
+            runtime.evaluate("AuroraAndroid.close()", "close-module-page.js", 2_000);
+            runtime.close();
+            phase("standalone-runtime-closed-before-memory-profile");
 
             phase("activity-launch-start");
             Intent launch = new Intent().setClassName(
@@ -1346,40 +1383,6 @@ public final class QuickJsInstrumentation extends Instrumentation {
                 deferredFailures.add(failure);
                 result.putString("image", "AURORA_ANDROID_IMAGE_FAIL " + failure);
                 phase("image-failed");
-            }
-
-            // Module evaluation is still under investigation. Keep it after the other API
-            // probes so an unresolved module graph cannot hide storage, input, image, or PSS
-            // results from the emulator run.
-            phase("module-graph-start");
-            runtime.evaluateAwaitingPromise(
-                    "AuroraAndroid.load(null,320,600,'http://127.0.0.1:4174/modules.html')",
-                    "load-static-module-fixture.js", 20_000);
-            String modulePage = runtime.evaluate("AuroraAndroid.setViewport(320,600)",
-                    "paint-static-module-fixture.js", 20_000);
-            String moduleText = displayListText(modulePage);
-            String moduleErrors = runtime.evaluate("JSON.stringify(AuroraAndroid.getPageErrors())",
-                    "read-module-errors.js", 2_000);
-            String moduleDiagnostics = runtime.evaluate("JSON.stringify(AuroraAndroid.getModuleDiagnostics())",
-                    "read-module-diagnostics.js", 2_000);
-            boolean modulesPassed = moduleText.contains("dependency>entry") &&
-                    moduleText.contains("AURORA_MODULE_GRAPH_OK") && moduleText.contains("Aurora") &&
-                    moduleText.contains("42") &&
-                    moduleText.contains("http://127.0.0.1:4174/module-helper.js|http://127.0.0.1:4174/module-api.js|http://127.0.0.1:4174/module-entry.js") &&
-                    moduleText.contains("AURORA_DYNAMIC_IMPORT_OK") && moduleText.contains("84") &&
-                    moduleText.contains("http://127.0.0.1:4174/module-lazy.js") &&
-                    moduleText.contains("AURORA_MODULE_TLA_OK") &&
-                    moduleText.contains("AURORA_MODULE_SIMPLE_OK") &&
-                    moduleText.contains("AURORA_MODULE_INLINE_OK");
-            if (!modulesPassed) {
-                String failure = "Module fixture failed: " + moduleText + "; page errors=" + moduleErrors
-                        + "; diagnostics=" + moduleDiagnostics;
-                deferredFailures.add(failure);
-                result.putString("modules", "AURORA_MODULE_GRAPH_FAIL " + failure);
-                phase("module-graph-failed");
-            } else {
-                result.putString("modules", "AURORA_MODULE_GRAPH_OK static imports, re-exports, dynamic import namespace, top-level await, standalone and inline modules");
-                phase("module-graph-complete");
             }
 
             if (!textEncodingPassed) {

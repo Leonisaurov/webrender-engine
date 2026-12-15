@@ -2017,5 +2017,8 @@ Java_com_aurora_runtime_NativeQuickJsRuntime_nativeDestroy(JNIEnv *env, jclass t
     (*env)->DeleteGlobalRef(env, state->runtime_class);
     JS_FreeContext(state->context);
     JS_FreeRuntime(state->runtime);
+    state->last_full_heap_purge_ns = 0;
+    state->last_malloc_trim_ns = 0;
+    purge_released_heap_pages(state);
     free(state);
 }
