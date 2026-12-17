@@ -1,0 +1,54 @@
+name: Aurora Graphics E1
+on:
+  push:
+    branches: [chatgpt/graphics-engine]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  graphics:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.2.22'
+      - run: bun install --frozen-lockfile
+      - run: npm run typecheck && npm run build
+      - run: node --experimental-strip-types --test tests/graphics-canvas2d-unit.mjs tests/graphics-webgl-unit.mjs tests/graphics-compositor-unit.mjs tests/graphics-webgpu-unit.mjs
+      - name: Build pinned original main
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/graphics-base" a08db2cf246e96a9b46f7dce81d098df64317be2
+          cmp bun.lock "$RUNNER_TEMP/graphics-base/bun.lock"
+          ln -s "$GITHUB_WORKSPACE/node_modules" "$RUNNER_TEMP/graphics-base/node_modules"
+          cp public/target/graphics-boot.html "$RUNNER_TEMP/graphics-base/public/target/"
+          (cd "$RUNNER_TEMP/graphics-base" && node scripts/build.mjs)
+      - name: Software rasterization, independent native reference and baseline
+        shell: bash
+        run: |
+          export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
+          test -x "$CHROMIUM_PATH"
+          mkdir -p artifacts/graphics-e1 artifacts/graphics-baseline
+          "$CHROMIUM_PATH" --version | tee artifacts/graphics-e1/chromium.txt
+          # Only trusted repository fixture; Chromium and both servers have loopback only.
+          sudo unshare --net -- bash -c 'ip link set lo up; exec runuser -u "$1" -- env PATH="$2" HOME="$3" CHROMIUM_PATH="$4" GRAPHICS_BASE_DIR="$5" bash scripts/graphics-ci.sh' _ "$USER" "$PATH" "$HOME" "$CHROMIUM_PATH" "$RUNNER_TEMP/graphics-base"
+      - name: Animation evidence
+        if: always()
+        run: |
+          if test -f artifacts/graphics-e1/frame-0.png && command -v ffmpeg; then ffmpeg -y -framerate 4 -i artifacts/graphics-e1/frame-%d.png -vf 'scale=960:640:flags=neighbor' -loop 0 artifacts/graphics-e1/animation.gif; fi
+          if test -f artifacts/graphics-e1/gl-frame-0.png && command -v ffmpeg; then ffmpeg -y -framerate 4 -i artifacts/graphics-e1/gl-frame-%d.png -vf 'scale=960:640:flags=neighbor' -loop 0 artifacts/graphics-e1/gl-animation.gif; fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: aurora-graphics-e1
+          path: |
+            artifacts/graphics-e1/
+            artifacts/graphics-baseline/
+          if-no-files-found: warn

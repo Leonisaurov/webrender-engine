@@ -46,7 +46,10 @@ async function stopChromium(proc, signal = 'SIGTERM') {
   };
 
   if (!exited()) signalRoot(signal);
-  if (!(await waitForExit(1000))) {
+  if (await waitForExit(1000)) {
+    // Chrome's parent may exit before its GPU/renderer children finish writing the profile.
+    if (process.platform !== 'win32') signalTree('SIGTERM');
+  } else {
     signalTree('SIGTERM');
     if (!(await waitForExit(300))) {
       signalTree('SIGKILL');
@@ -213,7 +216,7 @@ export async function launch(options = {}) {
   const profile = mkdtempSync(join(tmpdir(), 'aurora-cdp-'));
   const args = [
     '--headless=new',
-    '--disable-gpu',
+    ...(options.softwareGL ? ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : ['--disable-gpu']),
     '--no-sandbox',
     '--disable-dev-shm-usage',
     '--hide-scrollbars',
@@ -231,8 +234,8 @@ export async function launch(options = {}) {
   const cleanupProfile = () => rmSync(profile, {
     recursive: true,
     force: true,
-    maxRetries: 8,
-    retryDelay: 100,
+    maxRetries: 20,
+    retryDelay: 150,
   });
   const emergencyCleanup = () => {
     try {

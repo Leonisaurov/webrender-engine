@@ -1,3 +1,4 @@
+import { canvasDamageRects, simpleDamageTree } from './graphics/damage';
 // RenderEngine — orquestador: carga documentos, calcula estilos (con pseudo-
 // elementos), ejecuta layout, aplica animaciones, pinta y gestiona eventos.
 // Es la API que consume la interfaz del renderizador (Página A).
@@ -490,6 +491,10 @@ export class RenderEngine {
   private dirtyStyle = false;
   private dirtyLayout = false;
   private dirtyPaint = false;
+  private dirtyCanvasNodes = new Set<Element>();
+  private canvasDamageEligibility: { root: Box; styleVersion: number; safe: boolean } | null = null;
+  /** Diagnostic switch; full paint remains the authoritative fallback. */
+  partialCanvasPaint = true;
   private pendingTransitionSnapshots: Map<Element, Map<string, string>> | null = null;
   private pendingTransitionSnapshotsComplete = false;
   private containerQueryRulesCache: StyleRule[] | null = null;
@@ -735,6 +740,7 @@ export class RenderEngine {
   }
 
   async loadDocument(html: string, url: string = 'about:blank'): Promise<void> {
+    this.scriptRuntime?.resetGraphics();
     this.ready = false;
     this.currentUrl = url;
     this.baseUrl = url;
@@ -745,7 +751,8 @@ export class RenderEngine {
     this.focusedElement = null;
     this.selectionPaintRange = null;
     this.animationEngine.clearAll();
-    this.dirtyStyle = this.dirtyLayout = this.dirtyPaint = true;
+    this.dirtyStyle = this.dirtyLayout = true;
+    this.markFullPaint();
     this.fullCascade = true;
     this.activeFontFaceSignature = null;
     this.status = 'parseando';
@@ -756,6 +763,7 @@ export class RenderEngine {
     this.document = parser.getDocument();
     console.log('[aurora] parse ok, scripts:', parser.scripts.length);
     this.document._engine = this;
+    this.scriptRuntime?.bindCurrentDocument();
     for (const e of parser.errors.slice(0, 10)) {
       this.log(`[parser] ${e}`, 'warn', 'engine');
     }
@@ -1387,7 +1395,7 @@ export class RenderEngine {
     this.documentHeight = result.documentHeight;
     this.documentWidth = result.documentWidth;
     this.dirtyLayout = false;
-    this.dirtyPaint = true;
+    this.markFullPaint();
     // scroll clamp
     const maxScroll = Math.max(0, this.documentHeight - this.viewport.height);
     const maxScrollX = Math.max(0, this.documentWidth - this.viewport.width);
@@ -1601,7 +1609,19 @@ export class RenderEngine {
 
   paint() {
     if (!this.rootBox || !this.paintEngine) return;
+    let damageRects: ReturnType<typeof canvasDamageRects> = null;
+    if (this.partialCanvasPaint && this.dirtyCanvasNodes.size && !this.dirtyStyle && !this.dirtyLayout && !this.smoothScroll && !this.highlightElement && !this.inspectMode && !this.selectionPaintRange && !this.paintEngine.probePoint && !this.animationEngine.hasRunningAnimations()) {
+      const prior = this.canvasDamageEligibility;
+      if (!prior || prior.root !== this.rootBox || prior.styleVersion !== this.styleVersion) this.canvasDamageEligibility = {root:this.rootBox,styleVersion:this.styleVersion,safe:simpleDamageTree(this.rootBox)};
+      if (this.canvasDamageEligibility?.safe) damageRects = canvasDamageRects(this.dirtyCanvasNodes,this.viewport.width,this.viewport.height,this.dpr,this.rootScroll.x,this.rootScroll.y);
+    }
+    if (damageRects && !damageRects.length) {
+      // Every changed bitmap lies outside the viewport. The retained output is unchanged.
+      Object.assign(this.paintEngine.stats,{boxes:0,runs:0,timeMs:0,partial:true,damagePixels:0});
+      this.dirtyPaint=false;this.dirtyCanvasNodes.clear();return;
+    }
     this.paintEngine.paint(this.rootBox, {
+      damageRects: damageRects?.length ? damageRects : undefined,
       scrollX: this.rootScroll.x,
       scrollY: this.rootScroll.y,
       viewportWidth: this.viewport.width,
@@ -1616,6 +1636,7 @@ export class RenderEngine {
       selectionRange: this.selectionPaintRange,
     });
     this.dirtyPaint = false;
+    this.dirtyCanvasNodes.clear();
   }
 
   flushLayout() {
@@ -1651,7 +1672,7 @@ export class RenderEngine {
       this.layoutEngine.invalidateIntrinsicMeasurements();
       this.dirtyLayout = true;
     }
-    this.dirtyPaint = true;
+    this.markFullPaint();
     this.backdropRevision++;
     this.ensureLoop();
   }
@@ -1744,13 +1765,24 @@ export class RenderEngine {
   invalidateScopedDom() {
     this.dirtyStyle = true;
     this.dirtyLayout = true;
+    this.markFullPaint();
+    this.backdropRevision++;
+    this.ensureLoop();
+  }
+
+  private markFullPaint() { this.dirtyCanvasNodes.clear(); this.canvasDamageEligibility = null; this.dirtyPaint = true; }
+
+  requestCanvasPaint(node: Element) {
+    if (node.ownerDocument !== this.document || !node.isConnected) return;
+    // Never replace a pending full repaint with partial damage.
+    if (!this.dirtyPaint || this.dirtyCanvasNodes.size) this.dirtyCanvasNodes.add(node);
     this.dirtyPaint = true;
     this.backdropRevision++;
     this.ensureLoop();
   }
 
   requestPaint() {
-    this.dirtyPaint = true;
+    this.markFullPaint();
     this.backdropRevision++;
     this.ensureLoop();
   }
@@ -1849,7 +1881,7 @@ export class RenderEngine {
       this.rootScroll.y = Math.max(0, Math.min(s.fromY + (s.toY - s.fromY) * eased, maxY));
       this.rootScroll.x = Math.max(0, Math.min(s.fromX + (s.toX - s.fromX) * eased, maxX));
       if (p >= 1) this.smoothScroll = null;
-      this.dirtyPaint = true;
+      this.markFullPaint();
       this.backdropRevision++;
       this.computeSticky();
       this.notifyScrollStateChanged(this.document?.documentElement ?? null, oldX, oldY, this.rootScroll.x, this.rootScroll.y, false);
@@ -1869,7 +1901,7 @@ export class RenderEngine {
       (element as any)._scrollY = box.scroll.y;
       if (p >= 1) this.smoothElementScrolls.delete(element);
       if (oldX !== box.scroll.x || oldY !== box.scroll.y) {
-        this.dirtyPaint = true;
+        this.markFullPaint();
         this.backdropRevision++;
         this.computeSticky();
         this.notifyScrollStateChanged(element, oldX, oldY, box.scroll.x, box.scroll.y, false);
@@ -1924,7 +1956,7 @@ export class RenderEngine {
         }
         this.layoutDocument();
       } else if (animRunning || overrides.size > 0) {
-        this.dirtyPaint = true;
+        this.markFullPaint();
       }
     }
     if (this.dirtyPaint || (animRunning && this.rootBox)) {
@@ -2353,7 +2385,7 @@ export class RenderEngine {
       this.smoothScroll = null;
       this.rootScroll.x = nx;
       this.rootScroll.y = ny;
-      this.dirtyPaint = true;
+      this.markFullPaint();
       this.backdropRevision++;
       if (oldX !== nx || oldY !== ny) this.dispatchScrollEvent(this.document?.documentElement ?? null);
       // Los manejadores de scroll pueden alterar estilos o el layout. Calcular
@@ -2412,7 +2444,7 @@ export class RenderEngine {
         nestedScrollChanged = true;
         changedScrollStates.push({ element: scrollable.element, oldX, oldY, newX: s.x, newY: s.y, force: snap.stateChanged });
         if (oldY !== s.y || oldX !== s.x) {
-          this.dirtyPaint = true;
+          this.markFullPaint();
           this.backdropRevision++;
           this.dispatchScrollEvent(scrollable.element);
         }
@@ -2779,6 +2811,7 @@ export class RenderEngine {
     this.smoothElementScrolls.clear();
     this.input?.detach();
     this.scriptRuntime?.dispose();
+    this.paintEngine?.releaseGraphicsScratch();
     for (const { query, listener } of this.hostMediaFeatureListeners) {
       query.removeEventListener?.('change', listener);
       if (!query.removeEventListener) query.removeListener(listener);
