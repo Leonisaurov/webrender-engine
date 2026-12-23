@@ -159,20 +159,72 @@ const cases = [
     children: ['width:40px;height:55px'],
     following: true,
   },
+  {
+    id: 'vertical-row-min-content-height',
+    parentSize: 'width:100px;height:min-content',
+    parent: 'writing-mode:vertical-rl;align-items:flex-start;flex-wrap:wrap;gap:5px 8px',
+    children: ['width:20px;height:31px', 'width:30px;height:42px'],
+  },
+  {
+    id: 'vertical-row-max-content-height',
+    parentSize: 'width:100px;height:max-content;box-sizing:border-box;padding:4px;border:2px solid',
+    parent: 'writing-mode:vertical-rl;direction:rtl;align-items:flex-start;flex-wrap:wrap;column-gap:8px',
+    children: ['width:20px;height:31px;margin-block-start:2px', 'width:30px;height:42px;margin-inline:3px 4px'],
+  },
+  {
+    id: 'vertical-row-max-height-min-content',
+    parentSize: 'width:100px;height:105px;max-height:min-content',
+    parent: 'writing-mode:vertical-lr;align-items:flex-start;flex-wrap:wrap;column-gap:8px',
+    children: ['width:20px;height:31px', 'width:30px;height:42px'],
+  },
+  {
+    id: 'vertical-row-min-height-max-content',
+    parentSize: 'width:100px;height:25px;min-height:max-content',
+    parent: 'writing-mode:vertical-lr;align-items:flex-start;flex-wrap:wrap;column-gap:8px',
+    children: ['width:20px;height:31px', 'width:30px;height:42px'],
+  },
+  {
+    id: 'vertical-column-min-content-height',
+    parentSize: 'width:100px;height:min-content',
+    parent: 'writing-mode:vertical-lr;direction:rtl;align-items:flex-start;flex-direction:column;row-gap:7px',
+    children: ['width:20px;height:31px', 'width:30px;height:42px'],
+  },
+  {
+    id: 'vertical-row-mixed-writing-auto-heights',
+    parentSize: 'width:90px;height:auto',
+    parent: 'writing-mode:vertical-rl;align-items:flex-start;column-gap:5px;font:16px/20px monospace',
+    children: ['width:20px', 'writing-mode:horizontal-tb;width:70px'],
+    text: ['AB CD', 'AB CD'],
+  },
+  {
+    id: 'vertical-row-baseline-center',
+    parent: 'writing-mode:vertical-rl;align-items:baseline;column-gap:3px',
+    children: ['width:40px;height:20px;margin-right:5px', 'width:20px;height:22px'],
+  },
+  {
+    id: 'vertical-lr-row-baseline-sideways',
+    parent: 'writing-mode:vertical-lr;text-orientation:sideways;align-items:baseline',
+    children: ['width:40px;height:20px', 'width:20px;height:22px'],
+  },
+  {
+    id: 'vertical-row-last-baseline-with-orthogonal-item',
+    parent: 'writing-mode:vertical-rl;align-items:last baseline',
+    children: ['width:40px;height:20px', 'writing-mode:horizontal-tb;width:20px;height:22px'],
+  },
 ];
 
 const browser = await pw.chromium.launch({ args: ['--no-sandbox'] });
 try {
-  const page = await browser.newPage({ viewport: { width: 700, height: 500 } });
-  await page.goto(`${base}/?vw=700&vh=500`, { waitUntil: 'domcontentloaded', timeout: 60000 });
+  const page = await browser.newPage({ viewport: { width: 700, height: 1600 } });
+  await page.goto(`${base}/?vw=700&vh=1600`, { waitUntil: 'domcontentloaded', timeout: 60000 });
   await page.waitForFunction(() => window.__ENGINE__?.ready === true, null, { timeout: 60000 });
   const markup = cases.map((test, index) => {
     const location = `position:fixed;left:${20 + index % 4 * 160}px;top:${20 + Math.floor(index / 4) * 160}px`;
     const declarations = test.flow
       ? `display:inline-flex;vertical-align:top;${test.parentSize ?? ''}`
       : `display:flex;${location};${test.parentSize ?? 'width:110px;height:130px'}`;
-    const parent = `<div data-flex-vertical="${test.id}" style="margin:0;padding:0;border:0;${declarations};${test.parent}">${test.children.map(declaration =>
-      `<div style="margin:0;padding:0;border:0;${declaration}"></div>`).join('')}</div>`;
+    const parent = `<div data-flex-vertical="${test.id}" style="margin:0;padding:0;border:0;${declarations};${test.parent}">${test.children.map((declaration, index) =>
+      `<div style="margin:0;padding:0;border:0;${declaration}">${test.text?.[index] ?? ''}</div>`).join('')}</div>`;
     if (!test.flow) return parent;
     const following = test.following
       ? '<span data-following style="display:inline-block;vertical-align:top;width:12px;height:14px"></span>'
@@ -203,7 +255,7 @@ try {
   }, markup);
   const actual = await page.evaluate(`(${collect})(window.__ENGINE__.document)`);
 
-  const reference = await browser.newPage({ viewport: { width: 700, height: 500 } });
+  const reference = await browser.newPage({ viewport: { width: 700, height: 1600 } });
   await reference.goto('about:blank');
   await reference.evaluate(markup => {
     document.open();

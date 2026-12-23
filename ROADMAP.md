@@ -8,6 +8,11 @@ verticales avanzan por su altura y las columnas de anchos distintos acumulan
 su avance horizontal. Seis casos adicionales comparan el contenedor, sus hijos
 y el siguiente inline contra Chromium, incluida la geometría de CSSOM.
 
+La comparación suma 37 configuraciones con tamaños intrínsecos de altura,
+límites de altura aplicados antes del wrap, texto de escritura mixta y grupos
+de primera y última baseline en filas verticales. Siguen pendientes baseline
+de columnas y de contenedores anidados y contribuciones intrínsecas complejas.
+
 ## Actualización de cobertura CSS (2026-12-14)
 
 Flexbox ahora separa `row`/`column` lógicos de los ejes físicos en

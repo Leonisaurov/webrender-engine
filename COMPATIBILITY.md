@@ -191,9 +191,13 @@ contribución de ancho para columnas verticales cubre min/max-content y el tama�
 automático; las filas verticales calculan alto automático desde sus items.
 El ajuste al contenido de `inline-flex` vertical se verifica dentro del flujo
 horizontal y vertical, con wrap, alto disponible inferior a min-content,
-márgenes lógicos en RTL, gaps y cajas en líneas consecutivas. Las contribuciones
-intrínsecas de altura de items con contenido, los grupos de baseline y las
-combinaciones avanzadas con items de escritura mixta siguen parciales · 🟡 Grid:
+márgenes lógicos en RTL, gaps y cajas en líneas consecutivas. Las filas verticales resuelven `height:min-content/max-content` y sus
+restricciones antes de repartir los items y envolver líneas. Se compararon
+alturas automáticas con texto de escritura mixta y altura intrínseca de una
+columna con hijos de tamaño definido. Las filas verticales alinean primera y
+última baseline con las líneas de texto y la síntesis central o alfabética
+desde el borde. Siguen parciales las contribuciones anidadas y con porcentajes
+cíclicos, baseline de columnas y casos complejos de escrituras mixtas · 🟡 Grid:
 repeat(N/auto-fill/auto-fit en filas y
 columnas (incluye grupos de varias pistas, colapso de pistas vacías y sus gaps,
 y límites mínimos)), minmax,

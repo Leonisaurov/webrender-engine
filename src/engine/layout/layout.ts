@@ -2939,6 +2939,21 @@ export class LayoutEngine {
     }
   }
 
+  /** Intrinsic physical inline extent for a vertical flex item with auto height. */
+  measureVerticalFlexItemHeight(el: Element, style: ComputedStyle, width: number, minimum: boolean): number {
+    const probe = this.layoutElement(el, style, {
+      width, height: null, availableHeight: minimum ? 0 : INTRINSIC_SENTINEL,
+      x: 0, y: 0, box: null, isInitial: false,
+    }, 0, 0, { isFormattingContextRoot: true, marginTopApplied: true });
+    if (this.isReplaced(el) || this.containsAutoHeight(style) || this.isFlexContainerStyle(style) ||
+        style.display === 'grid' || style.display === 'table') return probe.height;
+    const extras = probe.paddingTop + probe.paddingBottom + probe.borders[0].width + probe.borders[2].width;
+    const inlineExtent = Math.max(0, ...probe.lineInfos.map(line => line.width));
+    const blockExtent = Math.max(0, ...probe.children.filter(child => !child.isOutOfFlow && !child.isAtomicInline)
+      .map(child => child.marginBoxH));
+    return Math.max(inlineExtent, blockExtent) + extras;
+  }
+
   private measureIntrinsicWidthInner(el: Element, style: ComputedStyle, version: number): number {
     let width = 0;
     const specifiedWidth = this.resolveLen(style, style.get('width'), undefined, undefined, 'x');

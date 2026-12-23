@@ -47,6 +47,23 @@ En el commit base pasaron typecheck, build y las 22 comparaciones existentes.
 124. La última línea de `test:features` fue la prueba de `@container style()`,
 inmediatamente antes del bloque de `@scope`.
 
+## Altura intrínseca y baseline en filas verticales
+
+`test:css-flex-vertical-writing` pasa 37 configuraciones en Chromium 156.
+Los casos nuevos cubren `height:min-content/max-content`, límites intrínsecos
+antes del wrapping, `align-content:normal` con tamaño cruzado definido, un item
+de escritura horizontal junto con otro vertical, y primera y última baseline
+por síntesis central o alfabética. Se contrastaron
+[CSS Flexbox §9.4 y §9.9](https://www.w3.org/TR/css-flexbox-1/#layout-algorithm),
+[CSS Box Alignment §9](https://www.w3.org/TR/css-align-3/#baseline-rules)
+y el WPT [baseline-synthesis-vert-lr-line-under.html](https://wpt.live/css/css-flexbox/baseline-synthesis-vert-lr-line-under.html).
+El alcance pendiente incluye contribuciones anidadas con porcentajes,
+baselines exportadas por contenedores anidados y baselines de columnas.
+`typecheck`, build y la prueba vertical pasaron. La prueba focalizada de
+`@scope` también pasó. Al pausar los dos Chromium huérfanos de las suites
+acotadas, sus pilas estaban en pintura de contextos de apilado e interpolación
+de transforms de animación. Esto no confirma la causa del atasco.
+
 ## Continuación anterior
 
 Flexbox ya mapea `row` y `column` a los ejes físicos de `vertical-rl/lr`, con

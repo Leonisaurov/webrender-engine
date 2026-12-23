@@ -35,6 +35,10 @@ interface FlexItem {
   probeWidth: number;
   probeHeight: number | null;
   isAnonymousText?: boolean;
+  minContentHeight?: number;
+  maxContentHeight?: number;
+  /** Shared baseline offset of the item's border box in a vertical flex row. */
+  verticalBaseline?: { offset: number; fromEnd: boolean };
 }
 
 export function createFlexLayout(engine: LayoutEngine) {
@@ -117,7 +121,9 @@ export function createFlexLayout(engine: LayoutEngine) {
     const alignItems = cs.get('align-items') === 'normal' ? 'stretch' : cs.get('align-items');
     const alignContentRaw = cs.get('align-content');
     const alignContentParts = alignContentRaw.trim().toLowerCase().split(/\s+/);
-    const alignContentMode = alignContentParts[alignContentParts.length - 1] ?? 'normal';
+    const alignContentValue = alignContentParts[alignContentParts.length - 1] ?? 'normal';
+    const alignContentMode = verticalWriting && alignContentValue === 'normal' && wrapMode !== 'nowrap'
+      ? 'stretch' : alignContentValue;
     const alignContentSafety = alignContentParts[0] === 'safe' || alignContentParts[0] === 'unsafe'
       ? alignContentParts[0] : null;
     // The inline-flex shrink-to-fit hint currently describes physical width;
@@ -126,17 +132,17 @@ export function createFlexLayout(engine: LayoutEngine) {
     let explicitMain = knownMain !== undefined ? knownMain : (mainIsX
       ? engine.resolveInlineSize(el, cs, cs.get('width'), containerW)
       : engine.resolveLen(cs, cs.get('height'), undefined, cb.height ?? undefined, 'y'));
-    const explicitCross = mainIsX
+    let explicitCross = mainIsX
       ? engine.resolveLen(cs, cs.get('height'), undefined, cb.height ?? undefined, 'y')
       : engine.resolveInlineSize(el, cs, cs.get('width'), containerW);
     if (verticalInlineFlex && mainIsX && explicitMain === null) {
       const intrinsic = engine.flexMaxContent(el, cs);
       explicitMain = cs.boxSizing === 'border-box' ? intrinsic : Math.max(0, intrinsic - padW - borderW);
     }
-    const minMain = mainIsX
+    let minMain = mainIsX
       ? engine.resolveInlineSize(el, cs, cs.get('min-width'), containerW)
       : engine.resolveLen(cs, cs.get('min-height'), undefined, cb.height ?? undefined, 'y');
-    const maxMain = mainIsX
+    let maxMain = mainIsX
       ? engine.resolveInlineSize(el, cs, cs.get('max-width'), containerW)
       : engine.resolveLen(cs, cs.get('max-height'), undefined, cb.height ?? undefined, 'y');
 
@@ -167,7 +173,19 @@ export function createFlexLayout(engine: LayoutEngine) {
     const mainGapRaw = isFlexRow ? cs.get('column-gap') : cs.get('row-gap');
     const crossGapRaw = isFlexRow ? cs.get('row-gap') : cs.get('column-gap');
     const mainAxis = mainIsX ? 'x' : 'y';
+    const sizedHeight = cs.get('height');
+    const heightIsIntrinsic = /^(min-content|max-content|fit-content)$/.test(sizedHeight);
+    const minHeight = cs.get('min-height');
+    const maxHeight = cs.get('max-height');
+    let intrinsicMinCross: number | null = null;
+    let intrinsicMaxCross: number | null = null;
+    const heightLimitsAreIntrinsic = /^(min-content|max-content|fit-content)$/.test(minHeight) ||
+      /^(min-content|max-content|fit-content)$/.test(maxHeight);
     const crossAxis = mainIsX ? 'y' : 'x';
+    const crossAxisStartAtMaxBase = mainIsX
+      ? (verticalWriting && !isFlexRow && directionRtl)
+      : (verticalWriting ? isFlexRow && writingMode.endsWith('-rl') : !isFlexRow && directionRtl);
+    const crossAxisStartAtMax = crossAxisStartAtMaxBase !== (wrapMode === 'wrap-reverse');
     let mainGap = resolveGap(mainGapRaw, mainAxis, mainSize);
     const crossGap = crossGapBasis === undefined ? 0 : resolveGap(crossGapRaw, crossAxis, crossGapBasis);
 
@@ -231,6 +249,24 @@ export function createFlexLayout(engine: LayoutEngine) {
     }
     items.sort((a, b) => a.order - b.order);
 
+    const widthForHeightProbe = !mainIsX && explicitCross !== null
+      ? Math.max(0, explicitCross - (cs.boxSizing === 'border-box' ? padW + borderW : 0))
+      : Math.max(0, cb.width - padW - borderW);
+    const measureHeight = (item: FlexItem, minimum: boolean, width = widthForHeightProbe) => {
+      const style = item.style;
+      if (/^(?:vertical|sideways)-/.test(style.get('writing-mode')) &&
+          engine.resolveLen(style, style.get('height'), undefined, undefined, 'y') === null) {
+        return engine.measureVerticalFlexItemHeight(item.element, style, width, minimum);
+      }
+      return engine.layoutElement(item.element, style, {
+        width, height: null, x: 0, y: 0, box: null, isInitial: false,
+      }, 0, 0, { isFormattingContextRoot: true, marginTopApplied: true }).height;
+    };
+    const measureMainHeight = (item: FlexItem, minimum: boolean) => {
+      const key = minimum ? 'minContentHeight' : 'maxContentHeight';
+      return item[key] ??= measureHeight(item, minimum);
+    };
+
     // Medición de bases
     for (const item of items) {
       const st = item.style;
@@ -272,15 +308,18 @@ export function createFlexLayout(engine: LayoutEngine) {
             // definite cross size; otherwise use the normal intrinsic basis.
             base = mainIsX
               ? engine.measureIntrinsicWidth(item.element)
-              : engine.layoutElement(item.element, st, {
-                width: Math.max(0, cb.width - padW - borderW), height: null, x: 0, y: 0, box: null, isInitial: false,
-              }, 0, 0, { isFormattingContextRoot: true, marginTopApplied: true }).height;
+              : verticalWriting ? measureMainHeight(item, false)
+                : engine.layoutElement(item.element, st, {
+                  width: Math.max(0, cb.width - padW - borderW), height: null, x: 0, y: 0, box: null, isInitial: false,
+                }, 0, 0, { isFormattingContextRoot: true, marginTopApplied: true }).height;
           }
         } else {
           // contenido
           if (mainIsX) {
             // base border-box (measureIntrinsicWidth ya incluye pad/border)
             base = engine.measureIntrinsicWidth(item.element);
+          } else if (verticalWriting) {
+            base = measureMainHeight(item, basisRaw === 'min-content' || (basisRaw === 'auto' && mainLenRaw === 'min-content'));
           } else {
             // columna: alto = layout con ancho disponible (border-box del probe)
             const crossAvail = explicitCross !== null
@@ -308,6 +347,7 @@ export function createFlexLayout(engine: LayoutEngine) {
       let maxLen = maxLenCss === null ? null : maxLenCss + limitExtras;
       const measureContentMin = () => {
         if (mainIsX) return engine.measureMinContentBorderWidth(item.element);
+        if (verticalWriting) return measureMainHeight(item, true);
         const cross = explicitCross !== null
           ? Math.max(0, st.boxSizing === 'border-box' ? explicitCross - padW - borderW : explicitCross)
           : Math.max(0, cb.width - padW - borderW);
@@ -317,6 +357,7 @@ export function createFlexLayout(engine: LayoutEngine) {
       };
       const measureContentMax = () => {
         if (mainIsX) return Math.max(0, engine.measureIntrinsicWidth(item.element) - item.margins.left - item.margins.right);
+        if (verticalWriting) return measureMainHeight(item, false);
         const cross = explicitCross !== null
           ? Math.max(0, st.boxSizing === 'border-box' ? explicitCross - padW - borderW : explicitCross)
           : Math.max(0, cb.width - padW - borderW);
@@ -369,41 +410,63 @@ export function createFlexLayout(engine: LayoutEngine) {
       return finishBox(box, cs, total + padT, explicitCross !== null ? (cs.boxSizing === 'border-box' ? explicitCross : explicitCross + padH + borderH) : (cb.width >= INTRINSIC_SENTINEL - 1 ? 0 : 0), margins, cb, absX, absY, engine);
     }
 
-    // Column con altura AUTO: el tamaño principal es la suma del CONTENIDO
-    // de los items (los items flexibles con basis 0 contribuyen su tamaño de
-    // contenido, CSS Flexbox §9.9.1) → sin encogimiento espurio.
-    if (!mainIsX && explicitMain === null && cb.width < INTRINSIC_SENTINEL - 1) {
-      const crossAvailAuto = explicitCross !== null
-        ? Math.max(0, cs.boxSizing === 'border-box' ? explicitCross - padW - borderW : explicitCross)
-        : Math.max(0, cb.width - padW - borderW);
-      for (const it of items) {
-        const st2 = it.style;
-        if (st2.position === 'absolute' || st2.position === 'fixed') continue;
-        // A definite item height remains its flex base. Measuring its inline
-        // contents as a column's auto height made short flex items (like the
-        // hamburger's 2px bars) inflate the parent to a full line-height.
-        if (engine.resolveLen(st2, st2.get('height'), undefined, undefined, 'y') !== null) continue;
-        const p2 = engine.layoutElement(it.element, st2, {
-          width: Math.max(0, crossAvailAuto), height: null, x: 0, y: 0, box: null, isInitial: false,
-        }, 0, 0, { isFormattingContextRoot: true, marginTopApplied: true });
-        // p2.height ya es border-box
-        it.baseSize = Math.max(it.baseSize, p2.height);
+    if (verticalWriting && (!mainIsX || heightIsIntrinsic || heightLimitsAreIntrinsic)) {
+      const verticalExtras = padH + borderH;
+      const cssExtras = cs.boxSizing === 'border-box' ? verticalExtras : 0;
+      const available = (cb.availableHeight ?? cb.height ?? engine.viewport.height) -
+        box.marginTop - box.marginBottom - verticalExtras;
+      const intrinsicHeight = (minimum: boolean) => {
+        const sizes = items.map(item => {
+          let height = mainIsX ? measureHeight(item, minimum, item.baseSize) : measureMainHeight(item, minimum);
+          if (!mainIsX) height = Math.max(item.minMain, Math.min(item.maxMain, height));
+          return height + item.margins.top + item.margins.bottom;
+        });
+        if (mainIsX || (minimum && wrapMode !== 'nowrap')) return Math.max(0, ...sizes);
+        return sizes.reduce((sum, size) => sum + size, 0) + mainGap * Math.max(0, sizes.length - 1);
+      };
+      const cssIntrinsicHeight = (value: string): number | null => {
+        if (value === 'min-content') return intrinsicHeight(true) + cssExtras;
+        if (value === 'max-content') return intrinsicHeight(false) + cssExtras;
+        if (value === 'fit-content') {
+          return Math.max(intrinsicHeight(true), Math.min(available, intrinsicHeight(false))) + cssExtras;
+        }
+        return null;
+      };
+      if (!mainIsX) {
+        minMain ??= cssIntrinsicHeight(minHeight);
+        maxMain ??= cssIntrinsicHeight(maxHeight);
+        explicitMain ??= cssIntrinsicHeight(sizedHeight);
+        if (explicitMain === null) {
+          const maxContent = intrinsicHeight(false);
+          mainSize = verticalInlineFlex
+            ? Math.max(intrinsicHeight(true), Math.min(available, maxContent)) : maxContent;
+        } else {
+          mainSize = Math.max(0, explicitMain - cssExtras);
+        }
+        if (maxMain !== null) mainSize = Math.min(mainSize, Math.max(0, maxMain - cssExtras));
+        if (minMain !== null) mainSize = Math.max(mainSize, minMain - cssExtras);
+        // Use the resolved size for placement, even when an item overflows it.
+        explicitMain = mainSize + cssExtras;
+        if (verticalInlineFlex || heightIsIntrinsic) mainGap = resolveGap(mainGapRaw, mainAxis, mainSize);
+      } else {
+        explicitCross ??= cssIntrinsicHeight(sizedHeight);
+        intrinsicMinCross = cssIntrinsicHeight(minHeight);
+        intrinsicMaxCross = cssIntrinsicHeight(maxHeight);
+        if (explicitCross !== null) {
+          if (intrinsicMaxCross !== null) explicitCross = Math.min(explicitCross, intrinsicMaxCross);
+          if (intrinsicMinCross !== null) explicitCross = Math.max(explicitCross, intrinsicMinCross);
+        }
       }
-      const outerSizes = items.map(item => {
-        const size = verticalInlineFlex ? Math.max(item.minMain, Math.min(item.maxMain, item.baseSize)) : item.baseSize;
-        return size + mainMarginStart(item) + mainMarginEnd(item);
-      });
-      mainSize = outerSizes.reduce((sum, size) => sum + size, 0) + mainGap * Math.max(0, items.length - 1);
-      if (verticalInlineFlex) {
-        const minContent = wrapMode === 'nowrap' ? mainSize : Math.max(0, ...outerSizes);
-        const available = (cb.availableHeight ?? cb.height ?? engine.viewport.height) -
-          box.marginTop - box.marginBottom - padH - borderH;
-        mainSize = Math.max(minContent, Math.min(available, mainSize));
-        if (maxMain !== null) mainSize = Math.min(mainSize, Math.max(0, maxMain - (cs.boxSizing === 'border-box' ? padH + borderH : 0)));
-        if (minMain !== null) mainSize = Math.max(mainSize, minMain - (cs.boxSizing === 'border-box' ? padH + borderH : 0));
-        explicitMain = mainSize + (cs.boxSizing === 'border-box' ? padH + borderH : 0);
-        mainGap = resolveGap(mainGapRaw, mainAxis, mainSize);
+    }
+
+    // Preserve the auto block-size of horizontal flex columns.
+    if (!verticalWriting && !mainIsX && explicitMain === null && cb.width < INTRINSIC_SENTINEL - 1) {
+      for (const item of items) {
+        if (engine.resolveLen(item.style, item.style.get('height'), undefined, undefined, 'y') !== null) continue;
+        item.baseSize = Math.max(item.baseSize, measureMainHeight(item, false));
       }
+      mainSize = items.reduce((sum, item) => sum + item.baseSize + mainMarginStart(item) + mainMarginEnd(item), 0) +
+        mainGap * Math.max(0, items.length - 1);
     }
 
     // Tamaño exterior de un item en el eje principal (mainSize ya es border-box)
@@ -567,6 +630,30 @@ export function createFlexLayout(engine: LayoutEngine) {
         lineCross = Math.max(lineCross, crossOuter);
       }
       let lineBaseline = 0;
+      if (isFlexRow && verticalWriting) {
+        const central = !writingMode.startsWith('sideways') && cs.get('text-orientation') !== 'sideways';
+        for (const last of [false, true]) {
+          const group = line.filter(item => !item.margins.leftAuto && !item.margins.rightAuto &&
+            (last ? item.align === 'last baseline' : item.align === 'baseline' || item.align === 'first baseline'));
+          if (!group.length) continue;
+          const baselines = group.map(item => {
+            const itemBox = item.box!;
+            const itemVertical = /^(?:vertical|sideways)-/.test(item.style.get('writing-mode'));
+            const textLine = itemVertical ? itemBox.lineInfos.at(last ? -1 : 0) : undefined;
+            const position = textLine
+              ? (central ? textLine.x + textLine.height / 2 : textLine.baseline) - itemBox.x
+              : central ? itemBox.width / 2 : writingMode === 'sideways-lr' ? itemBox.width : 0;
+            return { item, position };
+          });
+          const before = Math.max(...baselines.map(({ item, position }) => item.margins.left + position));
+          const after = Math.max(...baselines.map(({ item, position }) => item.box!.width + item.margins.right - position));
+          const fromEnd = crossAxisStartAtMax !== last;
+          for (const { item, position } of baselines) {
+            item.verticalBaseline = { offset: fromEnd ? after + position : before - position, fromEnd };
+          }
+          lineCross = Math.max(lineCross, before + after);
+        }
+      }
       if (isFlexRow && !verticalWriting) {
         const baselineItems = line.filter(item => item.align === 'baseline');
         if (baselineItems.length > 0) {
@@ -595,7 +682,7 @@ export function createFlexLayout(engine: LayoutEngine) {
       const crossContainingBlock = mainIsX ? cb.height : cb.width;
       const availCross = explicitCross !== null
         ? Math.max(0, cs.boxSizing === 'border-box' ? explicitCross - crossPadBorder : explicitCross)
-        : Math.max(totalCross, crossContainingBlock ?? 0);
+        : verticalInlineFlex ? totalCross : Math.max(totalCross, crossContainingBlock ?? 0);
       crossExtra = availCross - totalCross;
       let offset = 0;
       let perLine = 0;
@@ -631,7 +718,7 @@ export function createFlexLayout(engine: LayoutEngine) {
           : explicitCross;
       } else {
         const minCross = mainIsX
-          ? engine.resolveLen(cs, cs.get('min-height'), undefined, cb.height ?? undefined, 'y')
+          ? intrinsicMinCross ?? engine.resolveLen(cs, cs.get('min-height'), undefined, cb.height ?? undefined, 'y')
           : engine.resolveInlineSize(el, cs, cs.get('min-width'), cb.width);
         if (minCross !== null) {
           availCross = cs.boxSizing === 'border-box' ? Math.max(0, minCross - crossPadBorder) : minCross;
@@ -692,12 +779,6 @@ export function createFlexLayout(engine: LayoutEngine) {
       }
     }
 
-    // Place each line from its logical cross-start side. In vertical writing
-    // the block-start side can be the physical right edge.
-    const crossAxisStartAtMaxBase = mainIsX
-      ? (verticalWriting && !isFlexRow && directionRtl)
-      : (verticalWriting ? isFlexRow && writingMode.endsWith('-rl') : !isFlexRow && directionRtl);
-    const crossAxisStartAtMax = crossAxisStartAtMaxBase !== (wrapMode === 'wrap-reverse');
     const crossPadBorderForPlacement = mainIsX ? padH + borderH : padW + borderW;
     const crossAvailableForLines = explicitCross !== null
       ? Math.max(0, cs.boxSizing === 'border-box' ? explicitCross - crossPadBorderForPlacement : explicitCross)
@@ -780,8 +861,8 @@ export function createFlexLayout(engine: LayoutEngine) {
     }
     // min/max del eje cruzado (p. ej. min-height de un flex row)
     if (mainIsX) {
-      const minCross = engine.resolveLen(cs, cs.get('min-height'), undefined, cb.height ?? undefined, 'y');
-      const maxCross = engine.resolveLen(cs, cs.get('max-height'), undefined, cb.height ?? undefined, 'y');
+      const minCross = intrinsicMinCross ?? engine.resolveLen(cs, cs.get('min-height'), undefined, cb.height ?? undefined, 'y');
+      const maxCross = intrinsicMaxCross ?? engine.resolveLen(cs, cs.get('max-height'), undefined, cb.height ?? undefined, 'y');
       if (minCross !== null) {
         const mv = cs.boxSizing === 'border-box' ? Math.max(0, minCross - padH - borderH) : minCross;
         crossContent = Math.max(crossContent, mv);
@@ -919,9 +1000,12 @@ export function createFlexLayout(engine: LayoutEngine) {
         crossOffset = alignmentStartAtMax ? lineCross - itemOuter : 0;
         break;
       case 'baseline':
-        crossOffset = mainIsX && !crossStartAtMax
-          ? lineBaseline - item.margins.top - firstBaseline(item)
-          : 0;
+        if (item.verticalBaseline) {
+          const { offset, fromEnd } = item.verticalBaseline;
+          crossOffset = (fromEnd ? lineCross - offset : offset) - item.margins.left;
+        } else if (mainIsX && !crossStartAtMax) {
+          crossOffset = lineBaseline - item.margins.top - firstBaseline(item);
+        }
         break;
       default: // stretch, normal, auto
         crossOffset = 0;
@@ -947,7 +1031,9 @@ export function createFlexLayout(engine: LayoutEngine) {
       ? item.margins.left + item.margins.right
       : item.margins.top + item.margins.bottom;
     const autoSizeWithMargins = st.get(mainDimension) === 'auto' && mainMargins > 0.01;
-    if (Math.abs(item.mainSize - item.baseSize) <= 0.5 && !autoSizeWithMargins) return st;
+    const verticalIntrinsicHeight = !mainIsX && /^(?:vertical|sideways)-/.test(st.get('writing-mode')) &&
+      /^(auto|min-content|max-content|fit-content|.*%)$/.test(st.get('height'));
+    if (Math.abs(item.mainSize - item.baseSize) <= 0.5 && !autoSizeWithMargins && !verticalIntrinsicHeight) return st;
     const longhands = new Map(st.longhands);
     const dimension = item.mainSize - (st.boxSizing === 'border-box' ? 0 : item.itemPadMain + item.itemBorderMain);
     longhands.set(mainIsX ? 'width' : 'height', `${Math.max(0, dimension)}px`);
