@@ -3,6 +3,7 @@
 // y provoca invalidación del render en el motor.
 
 import { Element } from '../dom/nodes';
+import { environmentSyntax } from './environment';
 
 function camelToKebab(name: string): string {
   if (name.startsWith('--')) return name;
@@ -29,7 +30,7 @@ export class InlineStyleDeclaration {
       if (idx > 0) {
         const name = decl.slice(0, idx).trim().toLowerCase();
         const value = decl.slice(idx + 1).trim();
-        if (name && value) this._props.set(name, value);
+        if (name && value && environmentSyntax(value) !== 'invalid') this._props.set(name, value);
       }
     }
     this._invalidate(previous);
@@ -52,7 +53,8 @@ export class InlineStyleDeclaration {
     const previous = this.cssText;
     const norm = name.toLowerCase();
     if (value === null || value === undefined || value === '') this._props.delete(norm);
-    else if (priority.trim() && priority.trim().toLowerCase() !== 'important') return;
+    else if (priority.trim() && priority.trim().toLowerCase() !== 'important' ||
+             environmentSyntax(String(value)) === 'invalid') return;
     else this._props.set(norm, `${String(value).replace(/\s*!important\s*$/i, '')}${priority.trim() ? ' !important' : ''}`);
     this._invalidate(previous);
   }

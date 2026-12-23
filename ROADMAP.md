@@ -1,5 +1,12 @@
 # ROADMAP — Etapas y objetivos
 
+## CSS Environment Variables
+
+`env()` usa los fallbacks de segmentos cuando falta el dato en una pantalla
+continua. Con un perfil plegable suministrado por el embedding, resuelve ambos
+segmentos y sus coordenadas. `test:css-environment` compara el caso continuo
+y un plegable emulado con Chromium, además de comprobar sintaxis e invalidación.
+
 ## Texto visible en campos multilínea
 
 `textarea` compone el placeholder y el valor por líneas con las métricas de

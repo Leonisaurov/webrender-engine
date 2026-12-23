@@ -46,6 +46,14 @@ máscaras, filtro, recorrido en ambos sentidos y nodo raíz de `NodeIterator`; �
 no se reajusta el puntero de
 `NodeIterator` al mutar el árbol y `detach()` es no-op obsoleto
 
+## Módulos CSS pendientes de inventario
+
+❌ CSS Anchor Positioning, CSS View Transitions, CSS Scroll Anchoring y CSS Paged
+Media (`@page` y cajas de margen). La auditoría inicial cruzó las familias de
+[WPT](https://github.com/web-platform-tests/wpt/tree/master/css) con el
+[CSS Snapshot](https://www.w3.org/TR/CSS/) y el motor. Falta completar la
+auditoría del resto de módulos y de sus interacciones.
+
 ## CSS parser
 ✅ Reglas, declaraciones, !important · ✅ @media con o sin espacio antes de `(`
 (and/or/not/coma, comparaciones y rangos encadenados de Media Queries 4 para width/height/aspect-ratio/resolution,
@@ -54,7 +62,14 @@ selectores de frame) · ✅ `@font-face` parsea family/src/weight/style/display,
 🟡 CSS Nesting: `&` explícito, descendientes implícitos, listas de selectores con la especificidad máxima del padre, orden de declaraciones intercaladas y reglas anidadas `@media`/`@supports`/`@layer`/`@container`/`@scope`; falta cubrir toda la gramática de reglas anidadas ·
 🟡 @import carga hojas anidadas en paralelo, resuelve URLs relativas a cada hoja, conserva el orden de `link`/`style` y de capas, y aplica `layer()`, `supports()` y consultas de medio a reglas importadas; strings y `url()` interpretan escapes CSS y delimitadores dentro de comillas. Siguen pendientes algunas features avanzadas de media queries y propagar la capa importada a reglas que no son de estilo · ✅ @supports y CSS.supports (propiedades y shorthand implementados, condiciones booleanas anidadas y selector() limitado a selectores ejecutables por el motor; capacidades desconocidas devuelven false) · ✅ @layer (capas nombradas/anónimas, orden entre hojas e inversión de prioridad para !important) · 🟡 @property: registro tipado, los tipos estándar, `+`/`#`, validación dimensional de `calc()` y las funciones matemáticas (`min/max/clamp`, trigonometría, `atan2`, `round`, `mod/rem`, `abs/sign`, potencias, raíces y logaritmos), herencia y valor inicial independiente; faltan escapes CSS complejos y más combinaciones de gramática · ✅ CSS.escape · ✅ CSS.registerProperty (validación, errores de duplicado y recascada dinámica)
 ✅ Media features `prefers-color-scheme`, `prefers-reduced-motion`, `prefers-contrast`, `forced-colors`, `inverted-colors`, `hover`/`any-hover`, `pointer`/`any-pointer`, `display-mode`, `update` y `scripting`; toma las preferencias del navegador anfitrión y `EngineOptions.mediaFeatures`/`setMediaFeatures()` permiten fijar y actualizar el perfil. `any-pointer` conserva múltiples dispositivos apuntadores ·
-🟡 `env()` resuelve safe-area, teclado, escala de texto y `viewport-segment-*-0-0`; admite fallbacks, `var()`, `calc()` y cambios en caliente mediante `EngineOptions.environmentVariables`/`setEnvironmentVariables()`. Las insets sin configuración son cero y el embedding debe pasar los valores físicos del dispositivo; los nombres ambientales adicionales se pueden proporcionar manualmente ·
+🟡 `env()` resuelve safe-area, teclado y escala de texto, y consume segmentos
+de viewport y datos de la barra de título proporcionados por
+`EngineOptions.environmentVariables`/`setEnvironmentVariables()`. En pantallas
+continuas, los segmentos ausentes activan el fallback. Se verificaron dos
+segmentos con bisagra en la emulación plegable de Chromium, normalización de
+índices, fallback vacío, valores inválidos en tiempo de cómputo y recascada al
+retirar un dato. El embedding aún debe aportar las medidas físicas.
+La sustitución en descriptores de reglas sigue pendiente ·
 🟡 @container: contenedores `size`/`inline-size`, consultas de tamaño, `style()` y `scroll-state()` para `scrollable`, `scrolled`, `stuck` y `snapped`; combina condiciones de tamaño y scroll seleccionando el contenedor elegible para cada parte, incluso si son ancestros distintos. Los cambios por scroll de entrada, `scrollTop`/`scrollLeft`, snap targets y scroll raíz recalculan consultas. El motor selecciona destinos en los ejes activos de Scroll Snap; `inline-size`/`block-size`, su elegibilidad y `contain-intrinsic-inline-size` siguen el eje lógico de `writing-mode`. Nombres, lógica `and`/`or`/`not`, tamaños de respaldo `contain-intrinsic-size` y unidades `cqw`/`cqh`/`cqi`/`cqb`/`cqmin`/`cqmax` están implementados; las unidades recurren al viewport cuando no existe un contenedor elegible. El recálculo tras layout está limitado a cuatro pasadas. Faltan tamaños recordados de `auto`, contribuciones intrínsecas completas en flex/grid, integración con `content-visibility` y prevención completa de ciclos · 🟡 @scope: raíces implícitas o por selector, límites `to()`, anidación, pseudoclase `:scope`, frontera de selector y proximidad en la cascada; falta integración con shadow DOM y casos avanzados de árboles compuestos
 
 🟡 @namespace: prefijos y namespace predeterminado por hoja, selectores de tipo/universal/atributo, reglas condicionales anidadas y APIs DOM `*NS`; los selectores explícitos con prefijo en `matches()`/`querySelector()` no tienen resolver y el parser HTML solo asigna namespaces de atributos extranjeros conocidos (`xml`, `xlink`, `xmlns`)

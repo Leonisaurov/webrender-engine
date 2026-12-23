@@ -2,6 +2,7 @@
 // elementos), ejecuta layout, aplica animaciones, pinta y gestiona eventos.
 // Es la API que consume la interfaz del renderizador (Página A).
 
+import { environmentKey } from './css/environment';
 import { Document, Element, elementWithStyle, DomNode, Text } from './dom/nodes';
 import { HTMLParser, serializeNode } from './html/parser';
 import { parseStylesheet, StyleSheet, FontFaceRule, KeyframesRule, ContainerCondition, StyleRule, PropertyRule, CounterStyleRule } from './css/parser';
@@ -528,7 +529,8 @@ export class RenderEngine {
     this.canvas = opts.canvas;
     this.viewport = { ...opts.viewport };
     for (const [name, value] of Object.entries(opts.environmentVariables ?? {})) {
-      this.environmentVariables.set(name.trim().replace(/\s+/g, ' '), String(value));
+      const key = environmentKey(name);
+      if (key) this.environmentVariables.set(key, String(value));
     }
     this.dpr = opts.dpr ?? (typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1);
     this.mediaFeatures = { ...detectMediaFeatures(), ...opts.mediaFeatures };
@@ -2651,7 +2653,7 @@ export class RenderEngine {
   setEnvironmentVariables(values: Record<string, string | number | null>) {
     let changed = false;
     for (const [rawName, value] of Object.entries(values)) {
-      const name = rawName.trim().replace(/\s+/g, ' ');
+      const name = environmentKey(rawName);
       if (!name) continue;
       if (value === null) {
         changed = this.environmentVariables.delete(name) || changed;
@@ -2670,16 +2672,8 @@ export class RenderEngine {
     if (/^safe-area-(?:max-)?inset-(?:top|right|bottom|left)$/.test(name) ||
         /^keyboard-inset-(?:top|right|bottom|left|width|height)$/.test(name)) return '0px';
     if (name === 'preferred-text-scale') return '1';
-    if (/^titlebar-area-(?:x|y|width|height)$/.test(name)) return '0px';
-    const segment = /^viewport-segment-(width|height|top|right|bottom|left)\s+(\d+)\s+(\d+)$/.exec(name);
-    if (!segment || segment[2] !== '0' || segment[3] !== '0') return null;
-    switch (segment[1]) {
-      case 'width': return `${this.viewport.width}px`;
-      case 'height': return `${this.viewport.height}px`;
-      case 'right': return `${this.viewport.width}px`;
-      case 'bottom': return `${this.viewport.height}px`;
-      default: return '0px';
-    }
+    // Segments and title bar overlays are populated by the embedding when available.
+    return null;
   }
 
   private applyMediaFeatures(features: Partial<MediaFeatures>) {

@@ -6,6 +6,7 @@ import { parseBorderImageCrossFade } from './image-functions';
 import { parseCssShapeFunction } from './shape-function';
 import { isCssPosition, isCssTransformOrigin, normalizeAppearance, normalizeColorScheme, parseColor, parseGradient, parseLengthValue, parseTransform, parseTransformMatrix4, resolveLength, splitTopLevel, splitWhitespaceTopLevel } from './values';
 import { tokenizeCss } from './tokenizer';
+import { environmentSyntax } from './environment';
 import { isValidLanguageRange, parseCssLanguageRanges } from './language';
 
 // CSS.supports() describes what Aurora can parse and render. The host browser
@@ -373,40 +374,6 @@ function balancedValue(value: string): boolean {
     }
   }
   return !quote && depth === 0;
-}
-
-function validEnvironmentFunction(source: string): boolean {
-  let found = false, quote = '';
-  for (let index = 0; index < source.length; index++) {
-    const character = source[index];
-    if (character === '\\') { index++; continue; }
-    if (quote) {
-      if (character === quote) quote = '';
-      continue;
-    }
-    if (character === '"' || character === "'") { quote = character; continue; }
-    const boundary = index === 0 || !/[-_a-zA-Z0-9]/.test(source[index - 1]);
-    const match = boundary ? /^env\(/i.exec(source.slice(index)) : null;
-    if (!match) continue;
-    found = true;
-    const open = index + 3;
-    let depth = 1, end = open + 1, innerQuote = '';
-    for (; end < source.length; end++) {
-      const token = source[end];
-      if (token === '\\') { end++; continue; }
-      if (innerQuote) {
-        if (token === innerQuote) innerQuote = '';
-      } else if (token === '"' || token === "'") innerQuote = token;
-      else if (token === '(') depth++;
-      else if (token === ')' && --depth === 0) break;
-    }
-    if (depth !== 0) return false;
-    const args = splitTopLevel(source.slice(open + 1, end), ',');
-    const name = (args[0] ?? '').trim();
-    if (!/^-?[_a-zA-Z][-_a-zA-Z0-9]*(?:\s+[+-]?\d+){0,2}$/.test(name)) return false;
-    index = end;
-  }
-  return found;
 }
 
 function isIntrinsicSizeComponent(source: string): boolean {
@@ -1058,9 +1025,11 @@ export function supportsDeclaration(property: string, rawValue: string): boolean
   const name = property.trim().toLowerCase();
   const value = rawValue.trim();
   if (!name || !value) return false;
+  const env = environmentSyntax(value);
+  if (env === 'invalid') return false;
   if (name.startsWith('--')) return balancedValue(value);
   if (!supportedProperties.has(name) && !isShorthand(name)) return false;
-  if (validEnvironmentFunction(value)) return balancedValue(value);
+  if (env === 'valid') return balancedValue(value);
   // Keep engine-implemented grammars independent of the host browser's feature
   // version; these values are validated and rendered by this engine.
   const scrollSnapValue = name.startsWith('scroll-snap-') || name.startsWith('scroll-padding') || name.startsWith('scroll-margin');

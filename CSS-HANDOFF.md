@@ -33,6 +33,18 @@ Fecha: 2026-12-14. Repositorio: `Leonisaurov/webrender-engine`.
 
 La cobertura CSS **no está completa**. `COMPATIBILITY.md` es el inventario de referencia y conserva las marcas parciales y pendientes. `ROADMAP.md` registra las mejoras recientes. El siguiente chat debe continuar implementando CSS estándar, comparar con Chromium y actualizar esos dos documentos; no declarar 100% mientras el inventario siga mostrando brechas.
 
+## CSS Environment Variables
+
+Se corrigió la definición artificial de un segmento `0 0` en una pantalla
+continua. La prueba compara Chromium en un viewport de 900 px sin bisagra
+y con una bisagra vertical de 20 px después de 390 px. Verifica fallback de
+segmento y barra de título, índices equivalentes, sintaxis inválida, fallback
+vacío y valores inválidos en tiempo de cómputo. Pasaron typecheck, build
+y `test:css-environment`. Consulta
+[CSS Environment Variables §2.3](https://www.w3.org/TR/css-env-1/#viewport-segments)
+y [WPT css-env](https://github.com/web-platform-tests/wpt/tree/master/css/css-env).
+El inventario añade módulos pendientes que no tenían entrada propia.
+
 ## Texto visible en campos multilínea
 
 El recorrido de `/target/index.html` localizó un placeholder de formulario

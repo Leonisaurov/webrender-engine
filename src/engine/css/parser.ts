@@ -4,6 +4,7 @@ import { supportsCondition } from './supports';
 // @keyframes, @font-face, @import. Maneja comentarios y errores de sintaxis.
 
 import { tokenizeCss } from './tokenizer';
+import { environmentSyntax } from './environment';
 import { parseSelectorList, selectorSpecificity, complexToText, SelectorList, NamespaceBindings } from './selector';
 import { splitDeclarations } from './styledecl';
 import { CounterStyleDefinition, parseCounterStyleRule } from './counter-styles';
@@ -517,7 +518,7 @@ export function parseStylesheet(
         important = true;
         value = value.slice(0, impMatch.index).trim();
       }
-      if (prop && value) decls.push({ prop, value, important });
+      if (prop && value && environmentSyntax(value) !== 'invalid') decls.push({ prop, value, important });
     }
     return decls;
   }

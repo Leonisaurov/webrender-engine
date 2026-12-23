@@ -10,6 +10,7 @@ import { BUILTIN_COUNTER_STYLES, isCustomCounterStyleName } from './counter-styl
 import { ImageSetCandidate, parseImageSet } from './image-set';
 import { CrossFadeInput, parseBorderImageCrossFade } from './image-functions';
 import { tokenizeCss } from './tokenizer';
+import { environmentFunctions } from './environment';
 import { StyleRule, StyleSheet, Declaration, MediaCondition, ContainerCondition, ScopeCondition, PropertyRule, parseMediaCondition } from './parser';
 import {
   parseLengthValue, containsContainerQueryUnit, QueryContainerSizes, LengthNode, CalcNode, parseCalcExpression,
@@ -1688,7 +1689,12 @@ export class StyleEngine {
 
   /** Sustituye var(--name[, fallback]) por sus valores. */
   private resolveVars(value: string, customProps: Map<string, string>, seen: Set<string>): string {
-    if (!value.includes('var(')) return this.resolveEnvironment(value, customProps, seen);
+    return this.substituteVariables(value, customProps, seen) ?? 'unset';
+  }
+
+  private substituteVariables(source: string, customProps: Map<string, string>, seen: Set<string>): string | null {
+    const value = this.resolveEnvironment(source, customProps, seen);
+    if (value === null || !value.includes('var(')) return value;
     let out = '';
     let i = 0;
     while (i < value.length) {
@@ -1709,76 +1715,29 @@ export class StyleEngine {
       const commaIdx = findTopLevelComma(inner);
       const name = (commaIdx >= 0 ? inner.slice(0, commaIdx) : inner).trim();
       const fallback = commaIdx >= 0 ? inner.slice(commaIdx + 1).trim() : null;
-      let replacement: string | null = customProps.get(name) ?? null;
-      if (replacement !== null && seen.has(name)) replacement = null;
-      if (replacement === null && fallback !== null) {
-        replacement = this.resolveVars(fallback, customProps, new Set([...seen, name]));
-      }
-      if (replacement === null) {
-        replacement = ''; // propiedad inválida → valor inicial (aprox: vacío)
-      } else {
-        replacement = this.resolveVars(replacement, customProps, new Set([...seen, name]));
-      }
-      out += replacement;
+      const candidate = !seen.has(name) ? customProps.get(name) : undefined;
+      const nextSeen = new Set([...seen, name]);
+      let replacement = candidate === undefined ? null : this.substituteVariables(candidate, customProps, nextSeen);
+      if (replacement === null && fallback !== null) replacement = this.substituteVariables(fallback, customProps, nextSeen);
+      if (replacement === null && (candidate !== undefined || fallback !== null)) return null;
+      out += replacement ?? '';
       i = j + 1;
     }
-    return this.resolveEnvironment(out, customProps, seen);
+    return out;
   }
 
-  private resolveEnvironment(value: string, customProps: Map<string, string>, seen: Set<string>): string {
-    let out = '', cursor = 0, quote = '';
-    while (cursor < value.length) {
-      const character = value[cursor];
-      if (character === '\\') {
-        out += value.slice(cursor, Math.min(cursor + 2, value.length));
-        cursor += 2;
-        continue;
-      }
-      if (quote) {
-        out += character;
-        if (character === quote) quote = '';
-        cursor++;
-        continue;
-      }
-      if (character === '"' || character === "'") {
-        quote = character;
-        out += character;
-        cursor++;
-        continue;
-      }
-      const boundary = cursor === 0 || !/[-_a-zA-Z0-9]/.test(value[cursor - 1]);
-      const match = boundary ? /^env\s*\(/i.exec(value.slice(cursor)) : null;
-      if (!match) {
-        out += character;
-        cursor++;
-        continue;
-      }
-      const open = cursor + match[0].lastIndexOf('(');
-      let depth = 1, end = open + 1, innerQuote = '';
-      for (; end < value.length; end++) {
-        const token = value[end];
-        if (token === '\\') { end++; continue; }
-        if (innerQuote) {
-          if (token === innerQuote) innerQuote = '';
-          continue;
-        }
-        if (token === '"' || token === "'") innerQuote = token;
-        else if (token === '(') depth++;
-        else if (token === ')' && --depth === 0) break;
-      }
-      if (depth !== 0) {
-        out += character;
-        cursor++;
-        continue;
-      }
-      const parts = splitTopLevel(value.slice(open + 1, end), ',');
-      const name = (parts.shift() ?? '').trim().replace(/\s+/g, ' ');
-      const resolved = name ? this.ctx.environmentValue?.(name) ?? null : null;
-      if (resolved !== null) out += resolved;
-      else if (parts.length > 0) out += this.resolveVars(parts.join(','), customProps, seen);
-      cursor = end + 1;
+  private resolveEnvironment(value: string, customProps: Map<string, string>, seen: Set<string>): string | null {
+    if (!/env\(/i.test(value)) return value;
+    let out = '', cursor = 0;
+    for (const call of environmentFunctions(value)) {
+      if (call.key === null) return null;
+      const resolved = this.ctx.environmentValue?.(call.key) ??
+        (call.fallback === null ? null : this.substituteVariables(call.fallback, customProps, seen));
+      if (resolved === null) return null;
+      out += value.slice(cursor, call.start) + resolved;
+      cursor = call.end;
     }
-    return out;
+    return out + value.slice(cursor);
   }
 
   /** Calcula un valor de propiedad a su valor computado. */
@@ -2174,7 +2133,10 @@ export class StyleEngine {
     }
 
     for (const [name, value] of [...customProps]) {
-      customProps.set(name, this.resolveVars(value, customProps, new Set()));
+      const resolved = this.substituteVariables(value, customProps, new Set());
+      const result = resolved ?? this.registeredProperties.get(name)?.initialValue;
+      if (result == null) customProps.delete(name);
+      else customProps.set(name, result);
     }
     return customProps;
   }
