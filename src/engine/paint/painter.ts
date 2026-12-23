@@ -12,7 +12,7 @@ import { Box, InlineFragment, OverflowClipGeometry, getOverflowClipGeometry, res
 import { GradientImage, GradientStop, Matrix2D, Matrix4, IDENTITY4, matrix4Multiply, matrix4Translation, Color, colorToCss, isDarkColorScheme, mixColors, normalizedGradientStops, parseColor, parseGradient, parseLengthValue, resolveCssPosition, resolveCssTransformOrigin, resolveLength, splitTopLevel, splitWhitespaceTopLevel } from '../css/values';
 import { renderSvgElement, renderSvgMaskElement, renderSvgClipPathElement, svgNaturalSize } from '../svg/svgrender';
 import { roundRectPath } from '../svg/svgrender';
-import { applyCanvasFontProperties, applyTextTransform, measureText, fontMetrics, tabularDigitAdvance, FontStyle } from '../text/metrics';
+import { applyCanvasFontProperties, applyTextTransform, measureText, fontMetrics, layoutLines, segmentText, tabularDigitAdvance, FontStyle } from '../text/metrics';
 import { applyBasicClipPath } from '../css/clip-path';
 import { cssReferenceBaseUrl, resolveSvgCssReference } from '../css/svg-reference';
 import { hasPreserved3DContext } from '../css/preserve-3d';
@@ -3397,38 +3397,29 @@ export class PaintEngine {
     applyTextFontProperties(ctx, textStyle);
     if ('letterSpacing' in ctx) (ctx as any).letterSpacing = textStyle.letterSpacingPx == null ? '0px' : `${textStyle.letterSpacingPx}px`;
     const textY = box.contentY + textStyle.fontSizePx * 1.05 + (isTextarea ? 0 : (box.contentH - textStyle.fontSizePx * 1.2) / 2 - 1);
-    if (value) {
-      ctx.fillStyle = el.disabled
-        ? colorToCss(parseColor('GrayText', undefined, cs.get('color-scheme'), 'color') ?? cs.color)
-        : colorToCss(cs.color);
-      // textarea: multilínea
-      if (isTextarea) {
-        const lines = value.split('\n');
-        let yy = box.contentY + cs.fontSizePx * 1.2;
-        for (const line of lines) {
-          ctx.fillText(line, box.contentX + 2, yy);
-          yy += cs.lineHeight ?? cs.fontSizePx * 1.2;
-        }
+    const displayed = value || placeholder;
+    if (displayed) {
+      const defaultTextColor = (name: string) =>
+        colorToCss(parseColor(name, undefined, cs.get('color-scheme'), 'color') ?? cs.color);
+      if (value) {
+        ctx.fillStyle = el.disabled ? defaultTextColor('GrayText') : colorToCss(cs.color);
       } else {
-        ctx.fillText(value, box.contentX + 2, textY);
-        // caret
-        if (hasFocus) {
+        ctx.fillStyle = placeholderStyle ? colorToCss(placeholderStyle.color) : defaultTextColor('GrayText');
+        const opacity = Number.parseFloat(placeholderStyle?.get('opacity') ?? '1');
+        if (Number.isFinite(opacity)) ctx.globalAlpha *= Math.max(0, Math.min(1, opacity));
+      }
+      const text = isTextarea || !value ? applyTextTransform(displayed, textStyle.textTransform) : displayed;
+      if (isTextarea) {
+        this.paintTextareaText(ctx, box, textStyle, text);
+      } else {
+        ctx.fillText(text, box.contentX + 2, textY);
+        if (value && hasFocus && (Date.now() / 500) % 2 < 1) {
           const before = value.slice(0, (el as any)._caret ?? value.length);
-          const cw = ctx.measureText(before).width;
-          const blink = (Date.now() / 500) % 2 < 1;
-          if (blink) {
-            ctx.fillStyle = colorToCss(cs.color);
-            ctx.fillRect(box.contentX + 2 + cw, textY - cs.fontSizePx, 1.5, cs.fontSizePx * 1.25);
-          }
+          const caretOffset = ctx.measureText(before).width;
+          ctx.fillStyle = colorToCss(cs.color);
+          ctx.fillRect(box.contentX + 2 + caretOffset, textY - cs.fontSizePx, 1.5, cs.fontSizePx * 1.25);
         }
       }
-    } else if (placeholder) {
-      ctx.fillStyle = placeholderStyle
-        ? colorToCss(placeholderStyle.color)
-        : colorToCss(parseColor('GrayText', undefined, cs.get('color-scheme'), 'color') ?? cs.color);
-      const opacity = Number.parseFloat(placeholderStyle?.get('opacity') ?? '1');
-      if (Number.isFinite(opacity)) ctx.globalAlpha *= Math.max(0, Math.min(1, opacity));
-      ctx.fillText(applyTextTransform(placeholder, textStyle.textTransform), box.contentX + 2, textY);
     }
     // borde de focus
     if (hasFocus) {
@@ -3438,6 +3429,53 @@ export class PaintEngine {
     }
     ctx.restore();
     this.stats.runs++;
+  }
+
+  private paintTextareaText(ctx: CanvasRenderingContext2D, box: Box, cs: ComputedStyle, text: string) {
+    const font: FontStyle = {
+      family: cs.fontFamilyList.join(', '),
+      size: cs.fontSizePx,
+      weight: cs.fontWeight,
+      style: cs.fontStyle,
+      fontStretch: cs.get('font-stretch'),
+      fontKerning: cs.get('font-kerning'),
+      fontVariantCaps: cs.get('font-variant-caps'),
+      textRendering: cs.get('text-rendering'),
+      letterSpacing: cs.letterSpacingPx,
+      wordSpacing: cs.wordSpacingPx,
+      wordBreak: cs.get('word-break'),
+      overflowWrap: cs.get('overflow-wrap') === 'normal' ? 'break-word' : cs.get('overflow-wrap'),
+      lineBreak: cs.get('line-break'),
+    };
+    const wrap = box.element.getAttribute('wrap')?.toLowerCase() !== 'off' && cs.get('text-wrap-mode') !== 'nowrap';
+    const lineHeight = cs.lineHeight ?? fontMetrics(font).lineHeight;
+    const words = segmentText(text, font, wrap ? 'pre-wrap' : 'pre');
+    const lines = layoutLines(words.map(word => word.text === '\n' ? { kind: 'break' } : {
+      kind: 'text', word, style: font, lineHeight,
+    }), {
+      wrap, maxWidth: box.contentW, textAlign: cs.textAlign, textAlignLast: cs.get('text-align-last'),
+      direction: cs.get('direction'), lineHeightPx: () => lineHeight,
+    });
+    // The stacking context has already translated the canvas by the scroll offset.
+    const clipX = box.contentX + (box.scroll?.x ?? 0);
+    const clipY = box.contentY + (box.scroll?.y ?? 0);
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(clipX, clipY, box.contentW, box.contentH);
+    ctx.clip();
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+    let y = box.contentY;
+    for (const line of lines) {
+      if (y >= clipY + box.contentH) break;
+      if (y + line.height > clipY) {
+        for (const item of line.items) {
+          if (item.word?.text) ctx.fillText(item.word.text, box.contentX + item.x, y + line.baseline);
+        }
+      }
+      y += line.height;
+    }
+    ctx.restore();
   }
 
   private paintCheckboxRadio(box: Box, pctx: PaintCtx) {

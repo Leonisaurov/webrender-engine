@@ -33,6 +33,25 @@ Fecha: 2026-12-14. Repositorio: `Leonisaurov/webrender-engine`.
 
 La cobertura CSS **no está completa**. `COMPATIBILITY.md` es el inventario de referencia y conserva las marcas parciales y pendientes. `ROADMAP.md` registra las mejoras recientes. El siguiente chat debe continuar implementando CSS estándar, comparar con Chromium y actualizar esos dos documentos; no declarar 100% mientras el inventario siga mostrando brechas.
 
+## Texto visible en campos multilínea
+
+El recorrido de `/target/index.html` localizó un placeholder de formulario
+parcialmente invisible al final de la página. El pintor anterior trazaba la
+cadena completa en una sola línea, incluso cuando Chromium la envolvía.
+La regresión `test:css-textarea-placeholder` verifica la tinta de dos líneas y
+el recorte de un campo de poca altura, la cabecera sticky, la geometría
+`getBoundingClientRect()` y el hit-test después de 1800 px de rueda. Pasó
+en Chromium de escritorio con DPR 1 y 2. Antes faltaban los 515 píxeles
+de tinta medidos en la segunda línea LTR y los 524 de la segunda línea RTL.
+La prueba cubre ese fallo reproducible. La visibilidad general de texto en
+sitios arbitrarios requiere más recorridos.
+
+La comparación de la página de ejemplo recorrió hasta el final con 11
+capturas de escritorio (1440 × 900) y 19 de viewport móvil de escritorio
+(375 × 812), ambas a DPR 1. La diferencia total fue 0,97 % y 9,20 %,
+respectivamente. Persisten diferencias de posición y tamaño entre secciones
+del viewport móvil. Cloud carece de dispositivo o emulador Android disponible.
+
 ## Flexbox vertical dentro del flujo
 
 Checkout `work` sincronizado con `origin/main` en `a08db2c` al iniciar.

@@ -1,5 +1,12 @@
 # ROADMAP — Etapas y objetivos
 
+## Texto visible en campos multilínea
+
+`textarea` compone el placeholder y el valor por líneas con las métricas de
+texto del motor. Respeta dirección, alineación y clipping del contenido. En
+una página de más de 3800 px, la regresión compara tinta, geometría CSSOM y
+hit-testing tras scroll real con rueda a DPR 1 y 2.
+
 ## Flexbox vertical dentro del flujo
 
 `inline-flex` vertical limita el tamaño de una fila al alto disponible,

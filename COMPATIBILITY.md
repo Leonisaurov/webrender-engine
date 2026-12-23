@@ -71,7 +71,10 @@ Descendiente/child/+/~ · ✅ :hover :active :focus :focus-visible :focus-within
 (lista) · ✅ :is()/:where() · ✅ :has() (descendiente, >, +, ~ y listas, con
 recascada completa al mutar el DOM) · ✅ ::before ::after (content texto/attr y
 escapes CSS hexadecimales) · ✅ `::placeholder` aplica color, opacidad y
-propiedades tipográficas de texto a placeholders de input/textarea ·
+propiedades tipográficas de texto a placeholders de input/textarea. El
+placeholder y el valor de `textarea` se componen en líneas y se recortan al área
+de contenido. Las muestras del placeholder en LTR y RTL después de scroll con
+rueda coinciden con Chromium a DPR 1 y 2 ·
 🟡 ::first-letter (solo en cascada simple) · 🟡 `::marker` aplica cadenas,
 `attr()`, `counter()` y `counters()` con estilos integrados, color y tipografía;
 la composición avanzada del marcador sigue parcial · 🟡 `::selection` pinta rangos `Selection` con color y fondo;
