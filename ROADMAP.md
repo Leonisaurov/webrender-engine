@@ -1,5 +1,13 @@
 # ROADMAP — Etapas y objetivos
 
+## Flexbox vertical dentro del flujo
+
+`inline-flex` vertical limita el tamaño de una fila al alto disponible,
+respetando el mínimo intrínseco y los márgenes. Las cajas atómicas en líneas
+verticales avanzan por su altura y las columnas de anchos distintos acumulan
+su avance horizontal. Seis casos adicionales comparan el contenedor, sus hijos
+y el siguiente inline contra Chromium, incluida la geometría de CSSOM.
+
 ## Actualización de cobertura CSS (2026-12-14)
 
 Flexbox ahora separa `row`/`column` lógicos de los ejes físicos en

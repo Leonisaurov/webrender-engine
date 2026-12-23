@@ -189,7 +189,10 @@ mínimo automático conserva min-content si el overflow no crea un scroll
 container y permite encogimiento con `min-width:0` o overflow scrollable. La
 contribución de ancho para columnas verticales cubre min/max-content y el tamaño
 automático; las filas verticales calculan alto automático desde sus items.
-`inline-flex` shrink-to-fit, min/max-content de altura, grupos de baseline y
+El ajuste al contenido de `inline-flex` vertical se verifica dentro del flujo
+horizontal y vertical, con wrap, alto disponible inferior a min-content,
+márgenes lógicos en RTL, gaps y cajas en líneas consecutivas. Las contribuciones
+intrínsecas de altura de items con contenido, los grupos de baseline y las
 combinaciones avanzadas con items de escritura mixta siguen parciales · 🟡 Grid:
 repeat(N/auto-fill/auto-fit en filas y
 columnas (incluye grupos de varias pistas, colapso de pistas vacías y sus gaps,

@@ -117,6 +117,48 @@ const cases = [
     parent: 'writing-mode:vertical-rl;direction:ltr;flex-direction:row;flex-wrap:wrap;align-items:flex-start;align-content:unsafe center;justify-content:flex-start;column-gap:6px;row-gap:9px',
     children: ['width:25px;height:45px', 'width:25px;height:45px', 'width:25px;height:45px'],
   },
+  {
+    id: 'vertical-inline-flex-in-horizontal-line',
+    flow: 'width:180px;height:145px',
+    parentSize: 'padding:3px;border:2px solid',
+    parent: 'writing-mode:vertical-rl;column-gap:6px;align-items:flex-start',
+    children: ['width:20px;height:25px', 'width:35px;height:40px'],
+  },
+  {
+    id: 'vertical-inline-flex-row-wrap-in-vertical-line',
+    flow: 'writing-mode:vertical-rl;width:120px;height:70px',
+    parentSize: 'padding:2px',
+    parent: 'flex-wrap:wrap;column-gap:5px;row-gap:4px;align-items:flex-start',
+    children: ['width:18px;height:44px', 'width:25px;height:37px'],
+  },
+  {
+    id: 'vertical-inline-flex-column-in-vertical-line',
+    flow: 'writing-mode:vertical-lr;width:120px;height:90px',
+    parentSize: 'padding:2px',
+    parent: 'flex-direction:column;row-gap:6px;align-items:flex-start',
+    children: ['width:18px;height:32px', 'width:25px;height:37px'],
+  },
+  {
+    id: 'vertical-inline-flex-minimum-exceeds-line',
+    flow: 'writing-mode:vertical-lr;width:120px;height:29px',
+    parent: 'flex-wrap:wrap;column-gap:5px;row-gap:4px;align-items:flex-start',
+    children: ['width:18px;height:44px', 'width:25px;height:37px'],
+  },
+  {
+    id: 'vertical-inline-flex-in-rtl-line-with-following-box',
+    flow: 'writing-mode:vertical-rl;direction:rtl;width:120px;height:85px',
+    parentSize: 'margin-block:4px 6px;margin-inline:3px 5px',
+    parent: 'align-items:flex-start;column-gap:3px',
+    children: ['width:20px;height:20px', 'width:24px;height:25px'],
+    following: true,
+  },
+  {
+    id: 'vertical-inline-flex-followed-by-narrower-line',
+    flow: 'writing-mode:vertical-rl;width:120px;height:62px',
+    parent: 'align-items:flex-start',
+    children: ['width:40px;height:55px'],
+    following: true,
+  },
 ];
 
 const browser = await pw.chromium.launch({ args: ['--no-sandbox'] });
@@ -124,53 +166,61 @@ try {
   const page = await browser.newPage({ viewport: { width: 700, height: 500 } });
   await page.goto(`${base}/?vw=700&vh=500`, { waitUntil: 'domcontentloaded', timeout: 60000 });
   await page.waitForFunction(() => window.__ENGINE__?.ready === true, null, { timeout: 60000 });
-  const actual = await page.evaluate(cases => {
+  const markup = cases.map((test, index) => {
+    const location = `position:fixed;left:${20 + index % 4 * 160}px;top:${20 + Math.floor(index / 4) * 160}px`;
+    const declarations = test.flow
+      ? `display:inline-flex;vertical-align:top;${test.parentSize ?? ''}`
+      : `display:flex;${location};${test.parentSize ?? 'width:110px;height:130px'}`;
+    const parent = `<div data-flex-vertical="${test.id}" style="margin:0;padding:0;border:0;${declarations};${test.parent}">${test.children.map(declaration =>
+      `<div style="margin:0;padding:0;border:0;${declaration}"></div>`).join('')}</div>`;
+    if (!test.flow) return parent;
+    const following = test.following
+      ? '<span data-following style="display:inline-block;vertical-align:top;width:12px;height:14px"></span>'
+      : '';
+    return `<div style="${location};font-size:0;line-height:0;${test.flow}">${parent}${following}</div>`;
+  }).join('');
+
+  const collect = d => [...d.querySelectorAll('[data-flex-vertical]')].map(parent => {
+    const rect = node => {
+      const { x, y, width, height } = node._primaryBox ?? node.getBoundingClientRect();
+      return [x, y, width, height];
+    };
+    const following = parent.nextElementSibling;
+    return {
+      id: parent.getAttribute('data-flex-vertical'),
+      parent: rect(parent),
+      children: [...parent.children].map(rect),
+      following: following?.hasAttribute('data-following') ? rect(following) : null,
+    };
+  });
+
+  await page.evaluate(markup => {
     const engine = window.__ENGINE__, d = engine.document;
-    for (let index = 0; index < cases.length; index++) {
-      const test = cases[index];
-      const parent = d.createElement('div');
-      parent.setAttribute('data-flex-vertical', test.id);
-      parent.style.cssText = `position:fixed;left:${20 + index % 4 * 160}px;top:${20 + Math.floor(index / 4) * 160}px;${test.parentSize ?? 'width:110px;height:130px'};margin:0;padding:0;border:0;display:flex;${test.parent}`;
-      for (const declaration of test.children) {
-        const child = d.createElement('div');
-        child.style.cssText = `margin:0;padding:0;border:0;${declaration}`;
-        parent.appendChild(child);
-      }
-      d.body.appendChild(parent);
-    }
+    const fixture = d.createElement('div');
+    fixture.innerHTML = markup;
+    d.body.appendChild(fixture);
     engine.flushLayout(); engine.paint();
-    return cases.map(test => {
-      const parent = [...d.body.children].find(node => node.getAttribute('data-flex-vertical') === test.id);
-      const box = parent._primaryBox;
-      return { id: test.id, parent: [box.x, box.y, box.width, box.height], children: [...parent.children].map(child => {
-        const childBox = child._primaryBox;
-        return [childBox.x, childBox.y, childBox.width, childBox.height];
-      }) };
-    });
-  }, cases);
+  }, markup);
+  const actual = await page.evaluate(`(${collect})(window.__ENGINE__.document)`);
 
   const reference = await browser.newPage({ viewport: { width: 700, height: 500 } });
   await reference.goto('about:blank');
-  const expected = await reference.evaluate(cases => {
+  await reference.evaluate(markup => {
     document.open();
-    document.write(`<!doctype html><style>html,body{margin:0}</style>${cases.map((test, index) =>
-      `<div data-flex-vertical="${test.id}" style="position:fixed;left:${20 + index % 4 * 160}px;top:${20 + Math.floor(index / 4) * 160}px;${test.parentSize ?? 'width:110px;height:130px'};margin:0;padding:0;border:0;display:flex;${test.parent}">${test.children.map(declaration =>
-        `<div style="margin:0;padding:0;border:0;${declaration}"></div>`).join('')}</div>`).join('')}`);
+    document.write(`<!doctype html><style>html,body{margin:0}</style>${markup}`);
     document.close();
-    return [...document.querySelectorAll('[data-flex-vertical]')].map(parent => {
-      const rect = node => {
-        const { x, y, width, height } = node.getBoundingClientRect();
-        return [x, y, width, height];
-      };
-      return { id: parent.getAttribute('data-flex-vertical'), parent: rect(parent), children: [...parent.children].map(rect) };
-    });
-  }, cases);
+  }, markup);
+  const cssom = await page.evaluate(source => JSON.parse(window.__ENGINE__.scriptRuntime.evalScript(
+    `JSON.stringify((${source})(document).filter(test => test.id.startsWith('vertical-inline-flex')))`
+  )), collect.toString());
+  const expected = await reference.evaluate(`(${collect})(document)`);
 
   const byId = new Map(expected.map(test => [test.id, test]));
-  const mismatches = actual.flatMap(test => {
+  const mismatches = [...actual, ...cssom].flatMap(test => {
     const target = byId.get(test.id);
     const boxes = [{ name: 'parent', actual: test.parent, expected: target.parent },
       ...test.children.map((box, index) => ({ name: `child-${index}`, actual: box, expected: target.children[index] }))];
+    if (test.following) boxes.push({ name: 'following', actual: test.following, expected: target.following });
     return boxes.filter(box => box.actual.some((value, axis) => Math.abs(value - box.expected[axis]) > 1))
       .map(box => ({ id: test.id, ...box }));
   });

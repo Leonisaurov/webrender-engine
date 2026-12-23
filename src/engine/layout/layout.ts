@@ -25,6 +25,8 @@ export interface ContainingBlock {
   height: number | null;      // alto definido o null
   /** Available physical height for auto inline-size in vertical writing modes. */
   availableHeight?: number;
+  /** Used physical width of an atomic horizontal inline-flex. */
+  inlineFlexWidth?: number;
   x: number;                  // origen absoluto del content-box
   y: number;
   box: Box | null;            // caja del CB (para buscar contenedores de scroll)
@@ -2110,6 +2112,8 @@ export class LayoutEngine {
     lineRegion?: (lineYOffset: number) => { offsetX: number; maxWidth: number };
   }): number {
     const lineItems: LayoutItemInput[] = [];
+    const vertical = geom.blockWidth !== undefined;
+    const inlineReversed = vertical && (cs.get('direction') === 'rtl') !== (cs.get('writing-mode') === 'sideways-lr');
     const firstLetterStyle = (containerEl as any)._pseudoFirstLetterStyle as ComputedStyle | undefined;
     let firstLetterApplied = false;
 
@@ -2203,10 +2207,21 @@ export class LayoutEngine {
           const childEl = item.node as Element;
           const childStyle = item.style;
           const childBox = this.layoutAtomic(childEl, childStyle, {
-            width: geom.width, height: geom.cbHeight, x: geom.x, y: geom.y, box: null, isInitial: false,
+            width: geom.blockWidth ?? geom.width, height: geom.cbHeight,
+            availableHeight: vertical ? geom.width : geom.cbHeight ?? undefined,
+            x: geom.x, y: geom.y, box: null, isInitial: false,
           }, geom.x, geom.y, childStyle.display);
           (childEl as any)._primaryBox = childBox;
           const va = childStyle.get('vertical-align');
+          if (vertical) {
+            lineItems.push({
+              kind: 'atomic', element: childEl, width: childBox.marginBoxH, height: childBox.marginBoxW,
+              baseline: childBox.marginBoxW / 2,
+              verticalAlign: va === 'baseline' ? undefined : va,
+              _box: childBox,
+            } as LayoutItemInput);
+            continue;
+          }
           let baselineOffset = childBox.marginBoxH;
           if (childEl.tagName === 'img' || childEl.tagName === 'svg' || childEl.tagName === 'canvas' || childEl.tagName === 'input') {
             // baselineOffset se expresa desde el borde de la caja; el margin-top
@@ -2376,9 +2391,10 @@ export class LayoutEngine {
     const lines = layoutLines(lineItems as any, {
       maxWidth: geom.width,
       lineRegion,
-      textAlign: align,
+      textAlign: inlineReversed && (align === 'left' || align === 'right')
+        ? (align === 'left' ? 'right' : 'left') : align,
       textJustify: cs.get('text-justify'),
-      direction: cs.get('direction'),
+      direction: vertical ? 'ltr' : cs.get('direction'),
       textAlignLast: cs.get('text-align-last'),
       lineHeightPx,
       wrapStyle: cs.get('text-wrap-style') || 'auto',
@@ -2389,8 +2405,8 @@ export class LayoutEngine {
       wrap: cs.get('text-wrap-mode') !== 'nowrap' && !['nowrap', 'pre'].includes(this.whiteSpaceMode(cs)),
     });
 
-    if (/^(?:vertical|sideways)-(?:rl|lr)$/.test(cs.get('writing-mode'))) {
-      return this.layoutVerticalInlineLines(box, cs, lines, geom);
+    if (vertical) {
+      return this.layoutVerticalInlineLines(box, cs, lines, geom, inlineReversed);
     }
 
     let y = geom.y;
@@ -2547,7 +2563,7 @@ export class LayoutEngine {
   /** Calcula una caja decorada por línea para inline text, incluida en pintura y CSSOM. */
   private layoutVerticalInlineLines(
     box: Box, cs: ComputedStyle, lines: LineResult[],
-    geom: { x: number; y: number; width: number; blockWidth?: number },
+    geom: { x: number; y: number; width: number; blockWidth?: number }, inlineReversed: boolean,
   ): number {
     const mode = cs.get('writing-mode');
     const growsLeft = /-(?:rl)$/.test(mode);
@@ -2565,12 +2581,13 @@ export class LayoutEngine {
     box.lineInfos = [];
     box.children = [];
     let blockAdvance = 0;
-    for (let lineIndex = 0; lineIndex < lines.length; lineIndex++) {
-      const line = lines[lineIndex];
+    for (const line of lines) {
       const columnX = growsLeft
-        ? geom.x + blockWidth - (lineIndex + 1) * line.height
-        : geom.x + lineIndex * line.height;
+        ? geom.x + blockWidth - blockAdvance - line.height
+        : geom.x + blockAdvance;
       const inlineOffset = line.offsetX ?? 0;
+      const inlinePosition = (start: number, size: number) =>
+        geom.y + (inlineReversed ? geom.width - start - size : start);
       const lineBox: Box['lines'][0] = {
         items: [], height: line.height, baseline: line.baseline, x: columnX,
       };
@@ -2580,7 +2597,7 @@ export class LayoutEngine {
           const font = item.style ?? this.fontStyleOf(cs);
           const metrics = fontMetrics(font);
           const orientation = orientationFor(text, font);
-          const inlineY = geom.y + inlineOffset + item.x;
+          const inlineY = inlinePosition(inlineOffset + item.x, item.width ?? item.word.width);
           const shift = (item as any).baselineShift ?? 0;
           const x = orientation === 'sideways'
             ? columnX + line.baseline - shift
@@ -2609,8 +2626,11 @@ export class LayoutEngine {
         } else if (item.kind === 'atomic') {
           const childBox = (item as any)._box as Box | undefined;
           if (!childBox) continue;
-          const targetX = columnX + Math.max(0, (line.height - childBox.width) / 2);
-          const targetY = geom.y + inlineOffset + item.x;
+          const crossSpace = line.height - childBox.marginBoxW;
+          const va = item.verticalAlign;
+          const crossOffset = va === 'top' ? crossSpace : va === 'bottom' ? 0 : crossSpace / 2;
+          const targetX = columnX + crossOffset + childBox.marginLeft;
+          const targetY = inlinePosition(inlineOffset + item.x, childBox.marginBoxH) + childBox.marginTop;
           this.shiftBox(childBox, targetX - childBox.x, targetY - childBox.y);
           lineBox.items.push({
             kind: 'atomic', x: childBox.x, y: childBox.y, width: childBox.width, height: childBox.height,
@@ -2714,12 +2734,14 @@ export class LayoutEngine {
     }
     // inline-flex / inline-grid: ejecutar el algoritmo real con shrink-to-fit
     if (display === 'inline-flex' || cs.display === 'inline-flex' || display === 'inline-grid' || cs.display === 'inline-grid') {
-      const margins = this.readMargins(cs, cb.width);
-      const outer = this.measureIntrinsicWidth(el);
-      const avail = Math.max(0, cb.width - margins.left - margins.right);
-      const known = Math.min(outer, avail);
-      const innerCb: ContainingBlock = { ...cb, width: known };
-      (innerCb as any).knownMain = known;
+      let innerCb = cb;
+      if (!(cs.display === 'inline-flex' && /^(?:vertical|sideways)-/.test(cs.get('writing-mode')))) {
+        const margins = this.readMargins(cs, cb.width);
+        const outer = this.measureIntrinsicWidth(el);
+        const availableWidth = Math.max(0, cb.width - margins.left - margins.right);
+        const known = Math.min(outer, availableWidth);
+        innerCb = { ...cb, width: known, inlineFlexWidth: known };
+      }
       const box = display.includes('grid')
         ? this.layoutGridBox(el, cs, innerCb, absX, absY)
         : this.layoutFlex(el, cs, innerCb, absX, absY, display);

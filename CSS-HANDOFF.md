@@ -33,7 +33,21 @@ Fecha: 2026-12-14. Repositorio: `Leonisaurov/webrender-engine`.
 
 La cobertura CSS **no está completa**. `COMPATIBILITY.md` es el inventario de referencia y conserva las marcas parciales y pendientes. `ROADMAP.md` registra las mejoras recientes. El siguiente chat debe continuar implementando CSS estándar, comparar con Chromium y actualizar esos dos documentos; no declarar 100% mientras el inventario siga mostrando brechas.
 
-## Continuación actual
+## Flexbox vertical dentro del flujo
+
+Checkout `work` sincronizado con `origin/main` en `a08db2c` al iniciar.
+Se corrigieron el ajuste al contenido de filas `inline-flex` con wrap, los
+márgenes de cajas atómicas RTL y el avance de columnas con anchos distintos.
+`test:css-flex-vertical-writing` compara 28 configuraciones, seis de ellas dentro
+del flujo y también verificadas con `getBoundingClientRect()`. Se contrastaron
+[CSS Flexbox §9.9](https://www.w3.org/TR/css-flexbox-1/#intrinsic-sizes) y
+[WPT css-flexbox](https://github.com/web-platform-tests/wpt/tree/master/css/css-flexbox).
+En el commit base pasaron typecheck, build y las 22 comparaciones existentes.
+`npm test` y `test:features` se acotaron a 110 s cada una y expiraron con código
+124. La última línea de `test:features` fue la prueba de `@container style()`,
+inmediatamente antes del bloque de `@scope`.
+
+## Continuación anterior
 
 Flexbox ya mapea `row` y `column` a los ejes físicos de `vertical-rl/lr`, con
 `direction`, reversa, wrapping, alineación, auto-márgenes y porcentaje de gaps.
@@ -71,7 +85,7 @@ Ejecuciones anteriores de `npm test` y `npm run test:features` no terminaron: Ch
 
 - Colapso de márgenes todavía marcado parcial en `COMPATIBILITY.md`: ampliar clearance, floats y fragmentación, además de comprobar interacciones de márgenes vacíos y escapes en todo el flujo.
 - Grid aún marca parciales las interacciones complejas de pistas implícitas y `writing-mode` vertical. Extender las comparaciones de alineación Grid fuera de escritura horizontal.
-- Flexbox aún requiere contribuciones intrínsecas en escritura vertical, shrink-to-fit vertical de `inline-flex`, grupos de baseline y items con `writing-mode` mixto.
+- Flexbox aún requiere contribuciones intrínsecas de altura con contenido, grupos de baseline e items con `writing-mode` mixto.
 - `@container`, `@scope`, CSS Nesting, SVG 3D, texto vertical y otras áreas parciales siguen detalladas en `COMPATIBILITY.md`.
 - `justify-self` de bloque se implementó para hijos block en contenedores de escritura horizontal; el comportamiento en contenedores verticales queda fuera de esa implementación.
 

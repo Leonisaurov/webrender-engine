@@ -80,6 +80,7 @@ export function createFlexLayout(engine: LayoutEngine) {
     const verticalWriting = /^(?:vertical|sideways)/.test(writingMode);
     const directionRtl = cs.get('direction') === 'rtl';
     const mainIsX = isFlexRow !== verticalWriting;
+    const verticalInlineFlex = verticalWriting && cs.display === 'inline-flex';
     // Physical main-start can point toward the right or bottom. `*-reverse`
     // flips that side without changing the source order of the flex items.
     let mainStartAtMax = mainIsX
@@ -121,13 +122,17 @@ export function createFlexLayout(engine: LayoutEngine) {
       ? alignContentParts[0] : null;
     // The inline-flex shrink-to-fit hint currently describes physical width;
     // it is the flex main size only for a horizontal row.
-    const knownMain = mainIsX && !verticalWriting ? (cb as any).knownMain as number | undefined : undefined;
-    const explicitMain = knownMain !== undefined ? knownMain : (mainIsX
+    const knownMain = mainIsX && !verticalWriting ? cb.inlineFlexWidth : undefined;
+    let explicitMain = knownMain !== undefined ? knownMain : (mainIsX
       ? engine.resolveInlineSize(el, cs, cs.get('width'), containerW)
       : engine.resolveLen(cs, cs.get('height'), undefined, cb.height ?? undefined, 'y'));
     const explicitCross = mainIsX
       ? engine.resolveLen(cs, cs.get('height'), undefined, cb.height ?? undefined, 'y')
       : engine.resolveInlineSize(el, cs, cs.get('width'), containerW);
+    if (verticalInlineFlex && mainIsX && explicitMain === null) {
+      const intrinsic = engine.flexMaxContent(el, cs);
+      explicitMain = cs.boxSizing === 'border-box' ? intrinsic : Math.max(0, intrinsic - padW - borderW);
+    }
     const minMain = mainIsX
       ? engine.resolveInlineSize(el, cs, cs.get('min-width'), containerW)
       : engine.resolveLen(cs, cs.get('min-height'), undefined, cb.height ?? undefined, 'y');
@@ -163,7 +168,7 @@ export function createFlexLayout(engine: LayoutEngine) {
     const crossGapRaw = isFlexRow ? cs.get('row-gap') : cs.get('column-gap');
     const mainAxis = mainIsX ? 'x' : 'y';
     const crossAxis = mainIsX ? 'y' : 'x';
-    const mainGap = resolveGap(mainGapRaw, mainAxis, mainSize);
+    let mainGap = resolveGap(mainGapRaw, mainAxis, mainSize);
     const crossGap = crossGapBasis === undefined ? 0 : resolveGap(crossGapRaw, crossAxis, crossGapBasis);
 
     // Recoger items
@@ -384,8 +389,21 @@ export function createFlexLayout(engine: LayoutEngine) {
         // p2.height ya es border-box
         it.baseSize = Math.max(it.baseSize, p2.height);
       }
-      const sumBases = items.reduce((s, it) => s + it.baseSize + mainMarginStart(it) + mainMarginEnd(it), 0);
-      mainSize = sumBases + mainGap * Math.max(0, items.length - 1);
+      const outerSizes = items.map(item => {
+        const size = verticalInlineFlex ? Math.max(item.minMain, Math.min(item.maxMain, item.baseSize)) : item.baseSize;
+        return size + mainMarginStart(item) + mainMarginEnd(item);
+      });
+      mainSize = outerSizes.reduce((sum, size) => sum + size, 0) + mainGap * Math.max(0, items.length - 1);
+      if (verticalInlineFlex) {
+        const minContent = wrapMode === 'nowrap' ? mainSize : Math.max(0, ...outerSizes);
+        const available = (cb.availableHeight ?? cb.height ?? engine.viewport.height) -
+          box.marginTop - box.marginBottom - padH - borderH;
+        mainSize = Math.max(minContent, Math.min(available, mainSize));
+        if (maxMain !== null) mainSize = Math.min(mainSize, Math.max(0, maxMain - (cs.boxSizing === 'border-box' ? padH + borderH : 0)));
+        if (minMain !== null) mainSize = Math.max(mainSize, minMain - (cs.boxSizing === 'border-box' ? padH + borderH : 0));
+        explicitMain = mainSize + (cs.boxSizing === 'border-box' ? padH + borderH : 0);
+        mainGap = resolveGap(mainGapRaw, mainAxis, mainSize);
+      }
     }
 
     // Tamaño exterior de un item en el eje principal (mainSize ya es border-box)
@@ -502,7 +520,7 @@ export function createFlexLayout(engine: LayoutEngine) {
       for (const item of line) {
         // mainSize es border-box: el probe recibe ese ancho disponible
         let probeWidth = mainIsX ? item.mainSize : crossAvailContent;
-        if (!mainIsX && !['stretch', 'normal', 'auto'].includes(item.align) &&
+        if (!mainIsX && (verticalInlineFlex && explicitCross === null || !['stretch', 'normal', 'auto'].includes(item.align)) &&
             engine.resolveInlineSize(item.element, item.style, item.style.get('width'), crossAvailContent) === null) {
           // Los flex items de una columna que no se estiran en el eje cruzado
           // usan fit-content para su ancho auto, también con flex-start y
