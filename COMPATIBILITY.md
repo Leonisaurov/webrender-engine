@@ -250,8 +250,11 @@ El stretch por defecto y el stretch independiente por eje se comparan con
 items de escritura horizontal y vertical. Los tamaños y márgenes porcentuales se
 resuelven desde la celda física, los márgenes auto absorben el espacio antes
 de la alineación y los spans verticales RTL usan el origen físico de toda
-el área. `height:auto` suma las pistas de columna para las combinaciones
-medidas. Los grupos de primera y última baseline en filas de tamaño fijo
+el área. Las columnas `min-content`, `max-content` y `fr` toman aportes del
+eje inline físico. Las pruebas cubren alto automático, mínimos de pistas
+flexibles con alto definido y un item ortogonal en una fila de tamaño fijo.
+`height:auto` suma las pistas de columna para las combinaciones medidas.
+Los grupos de primera y última baseline en filas de tamaño fijo
 alinean líneas de texto e items que requieren una baseline sintetizada,
 incluidos márgenes y escritura ortogonal. Siguen parciales el dimensionado
 intrínseco, los porcentajes con ejes indefinidos, las baselines exportadas

@@ -560,6 +560,65 @@ export function createGridLayout(engine: LayoutEngine) {
       shiftNamedLines(colLineNames, leadingColumns);
     }
 
+    // Row track definitions are also used to measure orthogonal column contributions.
+    const rowCount = Math.max(numExplicitRows + leadingRows, maxRow);
+    const autoRowTracks = parseTrackList(autoRowsRaw, rowTrackAvailable ?? undefined, engine, cs);
+    const autoRowTrack = autoRowTracks[0] ?? trackFromRaw('auto', engine, cs, rowTrackAvailable ?? undefined);
+    const sizingRowTracks = Array.from({ length: rowCount }, (_, index) => {
+      const explicitIndex = index - leadingRows;
+      if (explicitIndex >= 0 && explicitIndex < rowTracks.length) return rowTracks[explicitIndex];
+      const autoIndex = explicitIndex < 0 ? autoRowTracks.length + explicitIndex : explicitIndex - rowTracks.length;
+      return autoRowTracks.length ? autoRowTracks[(autoIndex % autoRowTracks.length + autoRowTracks.length) % autoRowTracks.length] : autoRowTrack;
+    });
+    const autoFitCollapsedRows = new Set<number>();
+    for (let i = 0; i < rowCount; i++) {
+      const explicitIndex = i - leadingRows;
+      if (rowTracks[explicitIndex]?.autoFit && !items.some(item => item.rowStart <= i + 1 && item.rowStart + item.rowSpan - 1 >= i + 1)) {
+        autoFitCollapsedRows.add(i);
+      }
+    }
+    const rowGaps = rowsAreSubgrid && cb.subgridRows
+      ? Array.from({ length: Math.max(0, rowCount - 1) }, (_, i) => cb.subgridRows!.gaps[i] ?? 0)
+      : Array.from({ length: Math.max(0, rowCount - 1) }, (_, i) =>
+          autoFitCollapsedRows.has(i) || autoFitCollapsedRows.has(i + 1) ? 0 : rowGap);
+
+    const measuredVerticalColumnContributions = new Map<PlacedItem, { min?: number; max?: number }>();
+    const verticalColumnContribution = (item: PlacedItem, minimum: boolean): number => {
+      const sizes = measuredVerticalColumnContributions.get(item) ?? {};
+      const key = minimum ? 'min' : 'max';
+      const cached = sizes[key];
+      if (cached !== undefined) return cached;
+
+      const firstRow = item.rowStart - 1;
+      let width = 0;
+      for (let offset = 0; offset < item.rowSpan; offset++) {
+        const index = firstRow + offset;
+        const row = sizingRowTracks[index];
+        const fixedSize = autoFitCollapsedRows.has(index) ? 0
+          : row && !row.isFr && row.min === row.max ? resolveRowTrackSize(row.min) : null;
+        if (fixedSize === null) {
+          width = gridW;
+          break;
+        }
+        width += fixedSize + (offset > 0 ? rowGaps[index - 1] : 0);
+      }
+      const style = item.style;
+      const definiteHeight = engine.resolveLen(style, style.get('height'), undefined, undefined, 'y') !== null;
+      const verticalItem = /^(?:vertical|sideways)-/.test(style.get('writing-mode'));
+      const margins = engine.readMargins(style, undefined);
+      if (verticalItem && !definiteHeight) {
+        sizes[key] = engine.measureVerticalInlineContentHeight(item.element, style, width, minimum, 0) +
+          margins.top + margins.bottom;
+      } else {
+        const probe = engine.layoutElement(item.element, style, {
+          width, height: null, boxModelPercentageBasis: 0, x: 0, y: 0, box: null, isInitial: false,
+        }, 0, 0, { isFormattingContextRoot: true, marginTopApplied: true });
+        sizes.min = sizes.max = probe.height + margins.top + margins.bottom;
+      }
+      measuredVerticalColumnContributions.set(item, sizes);
+      return sizes[key]!;
+    };
+
     // --- Resolver columnas ---
     const colCount = Math.max(numExplicitCols + leadingColumns, maxCol);
     const autoColTracks = parseTrackList(autoColsRaw, columnTrackAvailable ?? undefined, engine, cs);
@@ -667,17 +726,24 @@ export function createGridLayout(engine: LayoutEngine) {
         .reduce((sum, size) => sum + Math.max(0, size), 0);
       const usedMinTracks = () => intrinsicColumnMinSizes.slice(start, end)
         .reduce((sum, size) => sum + Math.max(0, size), 0);
-      let minContentBorder = engine.measureMinContentBorderWidth(item.element);
-      const explicitMin = engine.resolveInlineSize(item.element, item.style, item.style.get('min-width'), gridW);
-      if (explicitMin !== null) {
-        const padding = engine.resolveSideLengths(item.style, 'padding', gridW);
-        const borders = engine.readBorders(item.style, gridW);
-        const extras = padding[1] + padding[3] + borders[1].width + borders[3].width;
-        minContentBorder = Math.max(minContentBorder,
-          explicitMin + (item.style.boxSizing === 'border-box' ? 0 : extras));
+      let minContent: number;
+      let maxContent: number;
+      if (verticalGrid) {
+        minContent = verticalColumnContribution(item, true);
+        maxContent = Math.max(minContent, verticalColumnContribution(item, false));
+      } else {
+        let minContentBorder = engine.measureMinContentBorderWidth(item.element);
+        const explicitMin = engine.resolveInlineSize(item.element, item.style, item.style.get('min-width'), gridW);
+        if (explicitMin !== null) {
+          const padding = engine.resolveSideLengths(item.style, 'padding', gridW);
+          const borders = engine.readBorders(item.style, gridW);
+          const extras = padding[1] + padding[3] + borders[1].width + borders[3].width;
+          minContentBorder = Math.max(minContentBorder,
+            explicitMin + (item.style.boxSizing === 'border-box' ? 0 : extras));
+        }
+        minContent = minContentBorder + item.margins.left + item.margins.right;
+        maxContent = engine.measureIntrinsicWidth(item.element) + item.margins.left + item.margins.right;
       }
-      const minContent = minContentBorder + item.margins.left + item.margins.right;
-      const maxContent = engine.measureIntrinsicWidth(item.element) + item.margins.left + item.margins.right;
       if (item.colSpan === 1) {
         const track = sizingColTracks[start];
         recordIntrinsicColumnGrowthLimit(start,
@@ -752,7 +818,8 @@ export function createGridLayout(engine: LayoutEngine) {
           if (t.isFr) spanFr += t.frValue;
         }
         if (spanFr <= 0) continue;
-        const contribution = engine.measureIntrinsicWidth(item.element) + item.margins.left + item.margins.right;
+        const contribution = verticalGrid ? verticalColumnContribution(item, false)
+          : engine.measureIntrinsicWidth(item.element) + item.margins.left + item.margins.right;
         maxFraction = Math.max(maxFraction, contribution / spanFr);
       }
       for (let i = 0; i < colCount; i++) {
@@ -788,17 +855,22 @@ export function createGridLayout(engine: LayoutEngine) {
           continue;
         }
 
-        let minContent = engine.measureMinContentBorderWidth(item.element);
-        const style = item.style;
-        const padding = engine.resolveSideLengths(style, 'padding', gridW);
-        const borders = engine.readBorders(style, gridW);
-        const extras = padding[1] + padding[3] + borders[1].width + borders[3].width;
-        const explicitMin = engine.resolveInlineSize(item.element, style, style.get('min-width'), gridW);
-        if (explicitMin !== null) {
-          const minBorderBox = style.boxSizing === 'border-box' ? explicitMin : explicitMin + extras;
-          minContent = Math.max(minContent, minBorderBox);
+        let minContent: number;
+        if (verticalGrid) {
+          minContent = verticalColumnContribution(item, true);
+        } else {
+          minContent = engine.measureMinContentBorderWidth(item.element);
+          const style = item.style;
+          const padding = engine.resolveSideLengths(style, 'padding', gridW);
+          const borders = engine.readBorders(style, gridW);
+          const extras = padding[1] + padding[3] + borders[1].width + borders[3].width;
+          const explicitMin = engine.resolveInlineSize(item.element, style, style.get('min-width'), gridW);
+          if (explicitMin !== null) {
+            const minBorderBox = style.boxSizing === 'border-box' ? explicitMin : explicitMin + extras;
+            minContent = Math.max(minContent, minBorderBox);
+          }
+          minContent += item.margins.left + item.margins.right;
         }
-        minContent += item.margins.left + item.margins.right;
 
         let fixedSpan = columnGaps.slice(start, Math.max(start, end - 1)).reduce((sum, gap) => sum + gap, 0);
         for (let i = start; i < end; i++) if (!sizingColTracks[i].isFr) fixedSpan += colSizes[i] ?? 0;
@@ -842,26 +914,6 @@ export function createGridLayout(engine: LayoutEngine) {
       : 0;
 
     // --- Resolver filas ---
-    const rowCount = Math.max(numExplicitRows + leadingRows, maxRow);
-    const autoRowTracks = parseTrackList(autoRowsRaw, rowTrackAvailable ?? undefined, engine, cs);
-    const autoRowTrack = autoRowTracks[0] ?? trackFromRaw('auto', engine, cs, rowTrackAvailable ?? undefined);
-    const sizingRowTracks = Array.from({ length: rowCount }, (_, index) => {
-      const explicitIndex = index - leadingRows;
-      if (explicitIndex >= 0 && explicitIndex < rowTracks.length) return rowTracks[explicitIndex];
-      const autoIndex = explicitIndex < 0 ? autoRowTracks.length + explicitIndex : explicitIndex - rowTracks.length;
-      return autoRowTracks.length ? autoRowTracks[(autoIndex % autoRowTracks.length + autoRowTracks.length) % autoRowTracks.length] : autoRowTrack;
-    });
-    const autoFitCollapsedRows = new Set<number>();
-    for (let i = 0; i < rowCount; i++) {
-      const explicitIndex = i - leadingRows;
-      if (rowTracks[explicitIndex]?.autoFit && !items.some(item => item.rowStart <= i + 1 && item.rowStart + item.rowSpan - 1 >= i + 1)) {
-        autoFitCollapsedRows.add(i);
-      }
-    }
-    const rowGaps = rowsAreSubgrid && cb.subgridRows
-      ? Array.from({ length: Math.max(0, rowCount - 1) }, (_, i) => cb.subgridRows!.gaps[i] ?? 0)
-      : Array.from({ length: Math.max(0, rowCount - 1) }, (_, i) =>
-          autoFitCollapsedRows.has(i) || autoFitCollapsedRows.has(i + 1) ? 0 : rowGap);
     const rowSizes: number[] = [];
     for (let r = 0; r < rowCount; r++) {
       if (autoFitCollapsedRows.has(r)) { rowSizes.push(0); continue; }

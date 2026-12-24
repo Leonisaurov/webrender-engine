@@ -185,6 +185,41 @@ const cases = [
     text: ['AB', ''],
     font: 'font:16px/20px monospace',
   },
+  {
+    id: 'vertical-grid-intrinsic-inline-tracks',
+    parent: 'writing-mode:vertical-rl;height:auto;grid-template-columns:min-content max-content;grid-template-rows:40px;column-gap:6px',
+    children: [
+      'grid-column:1;width:40px',
+      'grid-column:2;width:40px',
+    ],
+    text: ['AB CD', 'AB CD'],
+    font: 'font:16px/20px monospace',
+  },
+  {
+    id: 'vertical-grid-indefinite-flexible-inline-tracks',
+    parent: 'writing-mode:vertical-lr;height:auto;grid-template-columns:1fr 2fr;grid-template-rows:40px;column-gap:6px',
+    children: [
+      'grid-column:1;width:10px;height:30px',
+      'grid-column:2;width:15px;height:40px',
+    ],
+  },
+  {
+    id: 'vertical-grid-intrinsic-inline-track-with-orthogonal-text',
+    parent: 'writing-mode:vertical-lr;height:auto;grid-template-columns:max-content;grid-template-rows:30px',
+    children: [
+      'writing-mode:horizontal-tb',
+    ],
+    text: ['AB CD'],
+    font: 'font:16px/20px monospace',
+  },
+  {
+    id: 'vertical-grid-definite-fractional-minimums',
+    parent: 'writing-mode:vertical-lr;height:60px;grid-template-columns:1fr 1fr;grid-template-rows:40px',
+    children: [
+      'grid-column:1;width:20px;height:15px;justify-self:end',
+      'grid-column:2;width:20px;height:40px',
+    ],
+  },
 ];
 
 const browser = await pw.chromium.launch({ args: ['--no-sandbox'] });

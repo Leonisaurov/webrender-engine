@@ -33,6 +33,20 @@ Fecha: 2026-12-14. Repositorio: `Leonisaurov/webrender-engine`.
 
 La cobertura CSS **no está completa**. `COMPATIBILITY.md` es el inventario de referencia y conserva las marcas parciales y pendientes. `ROADMAP.md` registra las mejoras recientes. El siguiente chat debe continuar implementando CSS estándar, comparar con Chromium y actualizar esos dos documentos; no declarar 100% mientras el inventario siga mostrando brechas.
 
+## Columnas intrínsecas y flexibles de Grid vertical
+
+Cuatro comparaciones nuevas elevan la matriz a 25 configuraciones.
+`min-content`, `max-content` y `fr` usan el aporte de altura. Con una fila
+definida, el sondeo de un item ortogonal usa el ancho real de la fila.
+Pasan typecheck, build, Grid vertical, las comparaciones de spans y filas
+intrínsecas y Flexbox vertical. Restan los aportes de ancho para filas
+intrínsecas verticales, la retroalimentación entre ambos ejes y subgrid.
+Se contrastaron [CSS Grid §12.5](https://www.w3.org/TR/css-grid-2/#algo-content)
+y [§12.7](https://www.w3.org/TR/css-grid-2/#algo-flex-tracks).
+
+Al reanudar en `ec07bb4`, los informes de las ejecuciones estándar
+confirmaron `npm test` 152/152 y `test:features` 187/187.
+
 ## Contribuciones intrínsecas de bloques verticales anidados
 
 En una fila Flexbox vertical, un bloque anidado con alto automático podía
@@ -213,7 +227,7 @@ implementación y comparación.
 
 Los commits anteriores de esta línea incluyen correcciones de sticky en Grid, Flexbox y tablas, inset duplicado de hijos posicionados y tracks RTL implícitos; ver `git log --oneline`.
 
-## Verificación
+## Verificación histórica hasta a08db2c
 
 Pasaron `typecheck`, build, `test:css-flex-vertical-writing` (veintidós layouts),
 `test:css-flex-safe-alignment`, `test:flex-auto-min-size`,
