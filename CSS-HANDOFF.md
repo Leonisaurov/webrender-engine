@@ -64,8 +64,8 @@ crecimiento solo en el eje inline deja el offset intacto. Pasaron typecheck,
 build y las matrices de Grid y Flexbox vertical. Las suites generales de este
 bloque pasaron con 152/152 unitarias, 187/187 de funcionalidades y 13/13 de
 interacción, sobre el build con anclaje raíz y anidado.
-Pendientes el eje de bloque invertido, la coincidencia activa de búsqueda e
-integración con snap.
+Pendientes el eje de bloque invertido, la coincidencia activa de búsqueda y
+otros casos de selección, fragmentación y ajuste.
 [CSS Scroll Anchoring §2](https://www.w3.org/TR/css-scroll-anchoring-1/#description) ·
 [WPT](https://wpt.live/css/css-scroll-anchoring/).
 
@@ -76,6 +76,23 @@ en flujo o entre dos modos fuera de flujo conservan el ajuste. Un ancestro con
 `overflow:hidden` sin contenido desbordado permite examinar sus descendientes.
 Pasaron cinco subpruebas de `position-change-heuristic`,
 `position-change-heuristic-in-nested-scroll-box` y `exclude-fixed-position`.
+
+La matriz llega a 26 casos con Scroll Snap. Un snap en el eje inline deja
+actuar al anclaje en el eje de bloque. Dentro del rango libre de un destino
+sobredimensionado, `scrollTop` pasa de 455 a 502, como en Chromium. Para un
+delta que queda fuera del rango válido del mismo destino, Aurora conserva 455
+según la restricción de re-snap de CSS Scroll Anchoring §2. Chromium 156 llega a
+575 en esa fixture.
+
+## Recorrido con rueda de la página de ejemplo
+
+Se recorrió `/target/index.html?static=1` con eventos de rueda CDP desde el
+inicio hasta el final. El escritorio Chromium de 1440×900 a DPR 1 dio 0,97 %
+de píxeles distintos en 11 posiciones. El viewport móvil de Chromium de
+escritorio de 375×812 a DPR 2 dio 9,09 % en 19 posiciones, con altos de
+12324 px en Chromium y 12258,13 px en Aurora. Se revisaron las capturas desde
+la cabecera sticky hasta el pie. Android sigue pendiente de un dispositivo o
+emulador disponible.
 
 ## Filas y gaps cíclicos de Grid horizontal
 

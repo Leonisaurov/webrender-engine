@@ -1389,7 +1389,6 @@ export class RenderEngine {
       const axis = verticalWritingMode(style) ? 'x' : 'y';
       const offset = scroll[axis];
       if (!offset || this.scrollAnchorSuppressed.has(box.element) || style.get('writing-mode').endsWith('-rl') ||
-          style.get('scroll-snap-type') !== 'none' ||
           style.get('overflow-anchor') === 'none') return;
 
       const path = findScrollAnchor(box, {
@@ -1425,11 +1424,16 @@ export class RenderEngine {
     for (const { path, offset, axis } of anchors) {
       const previous = path[0];
       if (this.scrollAnchorSuppressed.has(previous.element)) continue;
-      const element = previous.element as Element & { _primaryBox?: Box; _scrollX?: number; _scrollY?: number };
+      const element = previous.element as Element & {
+        _primaryBox?: Box;
+        _scrollX?: number;
+        _scrollY?: number;
+        _snapTargets?: Partial<Record<'x' | 'y', Element | null>>;
+      };
       const box = element._primaryBox;
       const isRoot = box === this.rootBox;
       const scroll = isRoot ? this.rootScroll : box?.scroll;
-      if (!box || !scroll || box.style.get('scroll-snap-type') !== 'none' ||
+      if (!box || !scroll ||
           box.style.get('writing-mode') !== previous.style.get('writing-mode')) continue;
 
       const delta = scrollAnchorDelta(path, axis, isRoot ? 0 : box[axis] - previous[axis]);
@@ -1442,6 +1446,13 @@ export class RenderEngine {
       if (scroll[axis] === next) continue;
 
       const { x: oldX, y: oldY } = scroll;
+      if (element._snapTargets?.[axis]) {
+        const candidateX = axis === 'x' ? next : oldX;
+        const candidateY = axis === 'y' ? next : oldY;
+        const snapped = this.applyScrollSnap(box, oldX, oldY, candidateX, candidateY,
+          { preserveTargets: true, readOnly: true });
+        if (Math.abs(snapped[axis] - next) > 0.01) continue;
+      }
       scroll[axis] = next;
       if (!isRoot) {
         element._scrollX = scroll.x;
@@ -2235,7 +2246,7 @@ export class RenderEngine {
         const root = scroller === this.rootBox;
         const oldX = root ? this.rootScroll.x : scroller.scroll?.x ?? 0;
         const oldY = root ? this.rootScroll.y : scroller.scroll?.y ?? 0;
-        const snap = this.applyScrollSnap(scroller, oldX, oldY, oldX, oldY, true);
+        const snap = this.applyScrollSnap(scroller, oldX, oldY, oldX, oldY, { preserveTargets: true });
         if (root) {
           this.rootScroll.x = snap.x;
           this.rootScroll.y = snap.y;
@@ -2263,14 +2274,14 @@ export class RenderEngine {
   /** Resolve CSS Scroll Snap positions and update the active snap target per axis. */
   private applyScrollSnap(
     scroller: Box, oldX: number, oldY: number, wantedX: number, wantedY: number,
-    preserveTargets = false, respectStopAlways = false,
+    { preserveTargets = false, respectStopAlways = false, readOnly = false } = {},
   ): { x: number; y: number; stateChanged: boolean; blockedX: boolean; blockedY: boolean } {
     const style = scroller.style;
     const type = splitCssWhitespaceTopLevel(style.get('scroll-snap-type').trim().toLowerCase());
     const axisValue = type[0] ?? 'none';
     if (axisValue === 'none') {
-      const changedX = this.updateSnapTarget(scroller, 'x', null);
-      const changedY = this.updateSnapTarget(scroller, 'y', null);
+      const changedX = !readOnly && this.updateSnapTarget(scroller, 'x', null);
+      const changedY = !readOnly && this.updateSnapTarget(scroller, 'y', null);
       return { x: wantedX, y: wantedY, stateChanged: changedX || changedY, blockedX: false, blockedY: false };
     }
     const root = scroller === this.rootBox;
@@ -2395,8 +2406,8 @@ export class RenderEngine {
     const snapY = activeAxes.has('y') ? findTarget('y', currentY, oldY, portY, portH, padding.top, padding.bottom, maxY)
       : { target: null, offset: currentY, blocked: false };
     const snapNoX = activeAxes.has('x') ? snapX : { target: null, offset: currentX, blocked: false };
-    const changedX = this.updateSnapTarget(scroller, 'x', snapX.target);
-    const changedY = this.updateSnapTarget(scroller, 'y', snapY.target);
+    const changedX = !readOnly && this.updateSnapTarget(scroller, 'x', snapX.target);
+    const changedY = !readOnly && this.updateSnapTarget(scroller, 'y', snapY.target);
     return {
       x: snapX.offset, y: snapY.offset,
       stateChanged: changedX || changedY,
@@ -2443,7 +2454,7 @@ export class RenderEngine {
     const clampedX = Math.max(0, Math.min(x, maxX));
     const clampedY = Math.max(0, Math.min(y, maxY));
     const snap = this.rootBox
-      ? this.applyScrollSnap(this.rootBox, oldX, oldY, clampedX, clampedY, false, !!opts?.userInitiated)
+      ? this.applyScrollSnap(this.rootBox, oldX, oldY, clampedX, clampedY, { respectStopAlways: !!opts?.userInitiated })
       : { x: clampedX, y: clampedY, stateChanged: false, blockedX: false, blockedY: false };
     const nx = snap.x, ny = snap.y;
     const smooth = this.shouldSmoothScroll(this.rootBox?.style, opts?.behavior);
@@ -2509,7 +2520,7 @@ export class RenderEngine {
       this.smoothElementScrolls.delete(scrollable.element);
       const wantedY = Math.max(0, Math.min(s.y + remainingY, maxY));
       const wantedX = Math.max(0, Math.min(s.x + remainingX, maxX));
-      const snap = this.applyScrollSnap(scrollable, oldX, oldY, wantedX, wantedY, false, true);
+      const snap = this.applyScrollSnap(scrollable, oldX, oldY, wantedX, wantedY, { respectStopAlways: true });
       s.y = snap.y;
       s.x = snap.x;
       remainingX -= s.x - oldX;

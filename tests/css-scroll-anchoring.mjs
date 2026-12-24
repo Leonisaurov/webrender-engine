@@ -24,6 +24,11 @@ const nestedMarkup = `<!doctype html><style>
   #tail { height: 900px }
 </style><div id="above"></div><div id="port"><div id="spacer"></div><section id="anchor">Reading position</section><div id="tail"></div></div>`;
 const nestedCases = ['resize-content', 'outside-opt-out', 'inside-opt-out', 'only-move-scrollport', 'move-and-resize'];
+const snapMarkup = test => nestedMarkup
+  .replace('overflow: auto;', `overflow: auto; scroll-snap-type: ${test === 'snap-inline-only' ? 'x' : 'y'} mandatory;`)
+  .replace('#tail { height: 900px }', '#card { height: 720px; scroll-snap-align: start } #tail { height: 900px; scroll-snap-align: start }')
+  .replace('<div id="spacer">', '<div id="card"><div id="spacer">')
+  .replace('</section><div id="tail">', '</section></div><div id="tail">');
 const verticalMarkup = test => `<!doctype html><style>
   html, body { margin: 0 }
   ${test === 'vertical-viewport' ? 'html' : '#port'} {
@@ -94,7 +99,9 @@ function exerciseNested(test) {
   if (test === 'only-move-scrollport' || test === 'move-and-resize') {
     document.getElementById('above').style.height = '58px';
   }
-  if (test !== 'only-move-scrollport') document.getElementById('spacer').style.height = '497px';
+  if (test !== 'only-move-scrollport') {
+    document.getElementById('spacer').style.height = test === 'snap-outside-range' ? '570px' : '497px';
+  }
 
   const after = [port.scrollTop, anchorOffset()];
   const top = anchor.getBoundingClientRect().top;
@@ -125,6 +132,8 @@ try {
   const comparisons = [
     ...cases.map(test => ({ test, fixture: markup, evaluate: exercise })),
     ...nestedCases.map(test => ({ test, fixture: nestedMarkup, evaluate: exerciseNested })),
+    ...['snap-inline-only', 'snap-within-range', 'snap-outside-range'].map(test =>
+      ({ test, fixture: snapMarkup(test), evaluate: exerciseNested })),
     ...['vertical-viewport', 'vertical-scrollport', 'vertical-scrollport-rtl', 'vertical-inline-growth'].map(test =>
       ({ test, fixture: verticalMarkup(test), evaluate: exerciseVertical })),
   ];
@@ -150,6 +159,12 @@ try {
       // CSS Scroll Anchoring prioritizes any viable focused area. Chromium
       // currently limits this to editable areas.
       if (engine.after.join(',') !== '648,70') {
+        failures.push({ test, engine, chromium });
+      }
+    } else if (test === 'snap-outside-range') {
+      // CSS Scroll Anchoring §2 restricts adjustments while snapped to
+      // positions reachable by re-snapping to the same target.
+      if (engine.before.join(',') !== '455,2' || engine.after.join(',') !== '455,122') {
         failures.push({ test, engine, chromium });
       }
     } else if (JSON.stringify(engine) !== JSON.stringify(chromium)) failures.push({ test, engine, chromium });

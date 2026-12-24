@@ -13,6 +13,8 @@ En `vertical-lr`, el ajuste sigue `scrollLeft` y el viewport incluye el
 desbordamiento de las columnas en su ancho desplazable.
 El ajuste se suprime cuando un cambio a o desde `absolute`/`fixed` altera el
 flujo del scrollport, incluidos los casos de WPT con overflow intermedio.
+La selección de Scroll Snap permite ajustes dentro del rango de un destino
+sobredimensionado y conserva el destino activo.
 
 ## Filas de Grid con altura indefinida
 

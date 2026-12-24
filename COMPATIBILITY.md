@@ -336,8 +336,10 @@ que suprimen el ajuste en la caja ancla y sus ancestros. Si un elemento del
 scrollport entra o sale del flujo por `position`, se suprime el ajuste incluso
 cuando ese elemento no es el ancla. El ajuste anidado usa
 coordenadas relativas al scrollport. El área enfocada tiene prioridad si es
-visible y elegible. Quedan pendientes los scrollports con eje de bloque invertido,
-la coincidencia activa de búsqueda y la interacción con snap · 🟡 CSS Scroll Snap: `scroll-snap-type`,
+visible y elegible. Si el eje de bloque está ajustado por Scroll Snap, el delta
+debe ser compatible con volver a ajustar al mismo destino. Quedan pendientes
+los scrollports con eje de bloque invertido y la coincidencia activa de búsqueda
+· 🟡 CSS Scroll Snap: `scroll-snap-type`,
 `scroll-snap-align`, `scroll-snap-stop`, `scroll-padding` y `scroll-margin`
 físicos/lógicos; selección de destino en ejes activos, proximidad/mandatory y
 alineación start/center/end; `always` detiene la entrada de rueda/gesto en el
