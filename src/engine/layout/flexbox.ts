@@ -4,7 +4,7 @@
 
 import { Element } from '../dom/nodes';
 import { ComputedStyle } from '../css/cascade';
-import { Box } from './box';
+import { Box, verticalAlignmentBaseline } from './box';
 import { LayoutEngine, ContainingBlock, INTRINSIC_SENTINEL, collapseMargins, applyAutoMargins, anonymousItemText, preferredAspectRatio as preferredRatioForElement } from './layout';
 
 interface FlexItem {
@@ -656,15 +656,10 @@ export function createFlexLayout(engine: LayoutEngine) {
           const baselines = group.map(item => {
             const itemBox = item.box!;
             const itemVertical = /^(?:vertical|sideways)-/.test(item.style.get('writing-mode'));
-            const line = itemVertical !== mainIsX ? itemBox.lineInfos.at(last ? -1 : 0) : undefined;
-            let position: number;
-            if (!line) {
-              position = central ? crossSize(item) / 2 : mainIsX || writingMode === 'sideways-lr' ? crossSize(item) : 0;
-            } else if (mainIsX) {
-              position = line.baseline - itemBox.y;
-            } else {
-              position = (central ? line.x + line.height / 2 : line.baseline) - itemBox.x;
-            }
+            const line = !itemVertical && mainIsX ? itemBox.lineInfos.at(last ? -1 : 0) : undefined;
+            const position = mainIsX
+              ? line ? line.baseline - itemBox.y : central ? itemBox.height / 2 : itemBox.height
+              : verticalAlignmentBaseline(itemBox, last, central, writingMode === 'sideways-lr');
             return { item, position };
           });
           const before = Math.max(...baselines.map(({ item, position }) => startMargin(item) + position));

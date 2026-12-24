@@ -6,7 +6,7 @@ import { Element } from '../dom/nodes';
 import { ComputedStyle } from '../css/cascade';
 import { tokenizeCss } from '../css/tokenizer';
 import { splitWhitespaceTopLevel } from '../css/values';
-import { Box } from './box';
+import { Box, verticalAlignmentBaseline } from './box';
 import { LayoutEngine, ContainingBlock, GridSubgridAxis, INTRINSIC_SENTINEL, applyAutoMargins, anonymousItemText } from './layout';
 
 interface TrackDef {
@@ -1193,6 +1193,11 @@ export function createGridLayout(engine: LayoutEngine) {
     }
     const gridTotalH = rowSizes.reduce((sum, size) => sum + size, 0) + rowGaps.reduce((sum, gap) => sum + gap, 0);
 
+    const verticalBaselineGroups = new Map<string, {
+      row: number; last: boolean; subjects: Array<{ box: Box; baseline: number }>;
+    }>();
+    const centralGridBaseline = !writingMode.startsWith('sideways') && cs.get('text-orientation') !== 'sideways';
+
     // Posicionar items
     for (const cell of itemCells) {
       const { item, fitContentWidth } = cell;
@@ -1361,8 +1366,27 @@ export function createGridLayout(engine: LayoutEngine) {
         dy = free < 0 && reverseInlineGrid ? free : item.margins.topAuto ? share : 0;
       }
       engine.shiftBox(item.box!, targetX - item.box!.x + dx, targetY - item.box!.y + dy);
+      if (verticalGrid && item.rowSpan === 1 && !autoHorizontalMargins && blockAlignMode === 'baseline') {
+        const last = aAlign === 'last baseline';
+        const key = `${r0}:${last}`;
+        const group = verticalBaselineGroups.get(key) ?? { row: r0, last, subjects: [] };
+        const baseline = verticalAlignmentBaseline(item.box!, last, centralGridBaseline, writingMode === 'sideways-lr');
+        group.subjects.push({ box: item.box!, baseline });
+        verticalBaselineGroups.set(key, group);
+      }
       (item.element as any)._primaryBox = item.box;
       box.children.push(item.box!);
+    }
+
+    for (const group of verticalBaselineGroups.values()) {
+      const left = box.contentX + (cellOffsetsX[group.row] ?? 0);
+      const fromRight = verticalRlGrid !== group.last;
+      const distance = Math.max(...group.subjects.map(({ box: item, baseline }) =>
+        fromRight ? item.width + item.marginRight - baseline : item.marginLeft + baseline));
+      const sharedBaseline = fromRight ? left + rowSizes[group.row] - distance : left + distance;
+      for (const { box: item, baseline } of group.subjects) {
+        engine.shiftBox(item, sharedBaseline - baseline - item.x, 0);
+      }
     }
 
     // Tamaño final del contenedor

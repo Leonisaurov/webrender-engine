@@ -33,6 +33,17 @@ Fecha: 2026-12-14. Repositorio: `Leonisaurov/webrender-engine`.
 
 La cobertura CSS **no está completa**. `COMPATIBILITY.md` es el inventario de referencia y conserva las marcas parciales y pendientes. `ROADMAP.md` registra las mejoras recientes. El siguiente chat debe continuar implementando CSS estándar, comparar con Chromium y actualizar esos dos documentos; no declarar 100% mientras el inventario siga mostrando brechas.
 
+## Baseline de Grid vertical
+
+La matriz pasa 21 configuraciones. Las tres nuevas comparan primera y
+última baseline en filas verticales de tamaño fijo, con márgenes, texto y
+síntesis para un item de escritura ortogonal. Se comparte el cálculo de la
+baseline vertical con Flexbox. Restan baselines con spans, dimensionado
+intrínseco de pistas y exportación de baselines de contenedores anidados.
+Consultados los WPT
+[grid-align-baseline-vertical](https://wpt.live/css/css-grid/alignment/grid-align-baseline-vertical.html)
+y [grid-align-baseline-vertical-mixed](https://wpt.live/css/css-grid/alignment/grid-align-baseline-vertical-mixed.html).
+
 ## Grid vertical con celdas y spans de tamaño definido
 
 `test:css-grid-vertical-writing` pasa 18 configuraciones. Ahora compara

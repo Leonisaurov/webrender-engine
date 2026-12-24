@@ -158,6 +158,33 @@ const cases = [
     text: ['', '', 'AB'],
     font: 'font:16px/20px monospace',
   },
+  {
+    id: 'vertical-rl-first-baseline-margins',
+    parent: 'writing-mode:vertical-rl;grid-template-columns:30px 30px 30px;grid-template-rows:100px;align-items:baseline',
+    children: [
+      'grid-column:1;width:20px;height:25px',
+      'grid-column:2;width:10px;height:20px;margin-left:10px;margin-right:20px',
+      'grid-column:3;width:10px;height:15px;margin-right:20px',
+    ],
+  },
+  {
+    id: 'vertical-lr-last-baseline-orthogonal-item',
+    parent: 'writing-mode:vertical-lr;direction:rtl;grid-template-columns:40px 40px;grid-template-rows:75px;align-items:last baseline',
+    children: [
+      'grid-column:1;width:35px;height:30px',
+      'grid-column:2;writing-mode:horizontal-tb;width:20px;height:25px;margin-left:6px',
+    ],
+  },
+  {
+    id: 'vertical-lr-text-baseline-with-synthesized-baseline',
+    parent: 'writing-mode:vertical-lr;grid-template-columns:40px 40px;grid-template-rows:75px;align-items:first baseline',
+    children: [
+      'grid-column:1;box-sizing:content-box;width:30px;height:30px;padding-left:6px',
+      'grid-column:2;width:22px;height:25px',
+    ],
+    text: ['AB', ''],
+    font: 'font:16px/20px monospace',
+  },
 ];
 
 const browser = await pw.chromium.launch({ args: ['--no-sandbox'] });

@@ -249,9 +249,11 @@ items de escritura horizontal y vertical. Los tamaños y márgenes porcentuales 
 resuelven desde la celda física, los márgenes auto absorben el espacio antes
 de la alineación y los spans verticales RTL usan el origen físico de toda
 el área. `height:auto` suma las pistas de columna para las combinaciones
-medidas. El dimensionado intrínseco, porcentajes con ejes indefinidos,
-baseline, subgrid y contribuciones intrínsecas entre ejes verticales siguen
-parciales.
+medidas. Los grupos de primera y última baseline en filas de tamaño fijo
+alinean líneas de texto e items que requieren una baseline sintetizada,
+incluidos márgenes y escritura ortogonal. Siguen parciales el dimensionado
+intrínseco, los porcentajes con ejes indefinidos, las baselines exportadas
+o con spans, subgrid y las contribuciones intrínsecas entre ejes verticales.
 Con escritura horizontal,
 `direction:rtl` ordena las columnas y el auto-placement desde el borde inline
 derecho, resuelve `justify-content:start/end` y `left/right` en sus ejes

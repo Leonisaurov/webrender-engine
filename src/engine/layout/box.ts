@@ -73,6 +73,16 @@ export interface StickyInfo {
 export interface ColumnRuleSegment { x: number; y: number; height: number }
 export interface BoxColumnLayout { count: number; width: number; gap: number }
 
+/** Alignment baseline on physical X, measured from the left border edge. */
+export function verticalAlignmentBaseline(
+  box: Box, last: boolean, central: boolean, lineUnderAtRight: boolean,
+): number {
+  const vertical = /^(?:vertical|sideways)-/.test(box.style.get('writing-mode'));
+  const line = vertical ? box.lineInfos.at(last ? -1 : 0) : undefined;
+  if (line) return (central ? line.x + line.height / 2 : line.baseline) - box.x;
+  return central ? box.width / 2 : lineUnderAtRight ? box.width : 0;
+}
+
 export class Box {
   element: Element;
   style: ComputedStyle;
