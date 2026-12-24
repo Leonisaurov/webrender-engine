@@ -14,15 +14,24 @@ const markup = `<!doctype html><style>
   .reverse { direction: rtl; flex-wrap: wrap-reverse }
   .column { display: flex; flex-direction: column; align-items: start; row-gap: 12px; width: 100px }
   .tail { width: 10px; height: 10px }
+  .distributed { row-gap: 10px; height: 110px }
+  .space-around { align-content: space-around }
+  .space-evenly { align-content: space-evenly }
+  .normal { align-content: normal }
+  .normal .item { height: auto; min-height: 20px }
 </style>
 <div class="row absolute-gap" id="absolute-gap"><div class="item"></div><div class="item"></div></div>
 <div class="containing-block"><div class="row cyclic-gap" id="cyclic-gap"><div class="item"></div><div class="item"></div></div></div>
 <div class="row definite-gap" id="definite-gap"><div class="item"></div><div class="item"></div></div>
 <div class="row absolute-gap reverse" id="reverse"><div class="item"></div><div class="item"></div></div>
-<div class="column" id="column"><div class="row absolute-gap"><div class="item"></div><div class="item"></div></div><div class="tail"></div></div>`;
+<div class="column" id="column"><div class="row absolute-gap"><div class="item"></div><div class="item"></div></div><div class="tail"></div></div>
+<div class="row distributed space-around" id="around"><div class="item"></div><div class="item"></div></div>
+<div class="row distributed space-evenly reverse" id="evenly"><div class="item"></div><div class="item"></div></div>
+<div class="row distributed normal" id="normal"><div class="item"></div><div class="item"></div></div>
+<div class="containing-block"><div class="row absolute-gap space-around" id="auto-around"><div class="item"></div><div class="item"></div></div></div>`;
 
 function measure() {
-  return ['absolute-gap', 'cyclic-gap', 'definite-gap', 'reverse', 'column'].map(id => {
+  return ['absolute-gap', 'cyclic-gap', 'definite-gap', 'reverse', 'column', 'around', 'evenly', 'normal', 'auto-around'].map(id => {
     const container = document.getElementById(id);
     const bounds = container.getBoundingClientRect();
     const rectangles = [container, ...container.children].map(element => {

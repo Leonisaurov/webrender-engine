@@ -4,6 +4,8 @@
 
 Las separaciones entre líneas forman parte del alto medido, incluidas las de
 un Flexbox anidado en una columna. Los porcentajes cíclicos usan base cero.
+`align-content` reparte el espacio cruzado propio con `space-around`,
+`space-evenly` y `normal`, incluso con `wrap-reverse`.
 En el viewport móvil de la página de ejemplo, corregir tres gaps reduce la
 diferencia de altura de 65,87 px a 0,27 px y la visual del 9,09 % al 0,98 %.
 

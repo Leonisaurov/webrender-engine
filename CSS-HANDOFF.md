@@ -47,10 +47,24 @@ En el recorrido completo con rueda de `/target/index.html?static=1`, el
 viewport móvil de Chromium de escritorio de 375×812 a DPR 2 pasó de 9,09 % a
 0,98 % de píxeles distintos en 19 posiciones. La altura de Aurora pasó de
 12258,13 a 12323,73 px y la de Chromium fue 12324 px. Las fixtures WPT
-`flexbox-column-row-gap-002` y `003` coincidieron en sus 14 rectángulos cada
-una. `001` y `004` dejaron diferencias pendientes de alineación.
+`flexbox-column-row-gap-001`, `002` y `003` coincidieron en sus 14 rectángulos
+cada una tras corregir `align-content`. Se usa la dimensión cruzada resuelta
+del flex para distribuir líneas, se añaden los espacios laterales de
+`space-around` y `space-evenly` y `normal` actúa como `stretch`. Se eliminó
+el cálculo repetido de la distribución principal antes de medir las líneas.
+La regresión ampliada pasó de 5/9 a 9/9. La fixture `004` aún difiere por
+8 px de colapso de margen inicial y por el ancho automático de los flex
+en `vertical-lr`.
 [CSS Gaps §2.3](https://www.w3.org/TR/css-gaps-1/#gap-percent) ·
 [WPT de gaps flex](https://wpt.live/css/css-flexbox/flexbox-column-row-gap-001.html).
+
+En dos pares alternados de la página estática móvil, con tres muestras de
+layout y pintura en cada carga, los promedios de las medianas por carga tras
+el cambio de gaps fueron 62,1 → 66,6 ms de layout y 81,6 → 60,6 ms de pintura.
+Cuatro posiciones de scroll con pintura pasaron de 1460,1 a 1536,2 ms.
+El canvas visible con el motor listo pasó de 5328 a 3570 ms y el heap JS de
+58,7 a 69,4 MiB. La dispersión entre las dos cargas deja sin resolver la
+atribución de estos cambios y la medición de memoria en estado estable.
 
 ## CSS Scroll Anchoring en el viewport y scrollports anidados
 
