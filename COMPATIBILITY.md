@@ -244,11 +244,14 @@ spans, dirección RTL, distribución de pistas y alineación lógica de items co
 `self-start`/`self-end` según la escritura propia del item y overflow
 `safe`/`unsafe`. Las pistas `fr`, porcentuales y los gaps porcentuales usan el
 tamaño del eje correspondiente si está definido (`test:css-grid-vertical-writing`).
-El stretch por defecto en ambos ejes y el stretch explícito en un eje para items
-de escritura horizontal están cubiertos; `height:auto` suma las pistas de
-columna para las combinaciones medidas. El dimensionado intrínseco, porcentajes
-con ejes indefinidos, stretch con escritura vertical, baseline, subgrid y las
-contribuciones de items entre ejes verticales siguen parciales.
+El stretch por defecto y el stretch independiente por eje se comparan con
+items de escritura horizontal y vertical. Los tamaños y márgenes porcentuales se
+resuelven desde la celda física, los márgenes auto absorben el espacio antes
+de la alineación y los spans verticales RTL usan el origen físico de toda
+el área. `height:auto` suma las pistas de columna para las combinaciones
+medidas. El dimensionado intrínseco, porcentajes con ejes indefinidos,
+baseline, subgrid y contribuciones intrínsecas entre ejes verticales siguen
+parciales.
 Con escritura horizontal,
 `direction:rtl` ordena las columnas y el auto-placement desde el borde inline
 derecho, resuelve `justify-content:start/end` y `left/right` en sus ejes

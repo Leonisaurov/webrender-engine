@@ -1,5 +1,12 @@
 # ROADMAP — Etapas y objetivos
 
+## Dimensionado de items Grid en escritura vertical
+
+La matriz de Grid vertical pasa 18 configuraciones con dimensiones
+porcentuales de celda, padding, márgenes auto, stretch independiente
+y spans en ejes invertidos. En filas de tamaño fijo se omite la medición
+previa al layout final.
+
 ## Alineación de bloques en escritura vertical
 
 `justify-self` y `justify-items` ajustan y alinean hijos block en el eje inline

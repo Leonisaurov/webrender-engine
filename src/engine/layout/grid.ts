@@ -24,7 +24,7 @@ interface PlacedItem {
   box: Box | null;
   rowStart: number; colStart: number; // 1-based
   rowSpan: number; colSpan: number;
-  margins: { top: number; right: number; bottom: number; left: number };
+  margins: ReturnType<LayoutEngine['readMargins']>;
 }
 
 interface SubgridTrackContribution {
@@ -893,6 +893,9 @@ export function createGridLayout(engine: LayoutEngine) {
       }
     }
     const gridTotalW = colSizes.reduce((sum, size) => sum + size, 0) + columnGaps.reduce((sum, gap) => sum + gap, 0);
+    // Fixed vertical rows need no block-axis contributions before final layout.
+    const fixedVerticalRows = verticalGrid && sizingRowTracks.every((track, index) =>
+      autoFitCollapsedRows.has(index) || !track.isFr && track.min === track.max && resolveRowTrackSize(track.min) !== null);
 
     // posiciones temporales para medir
     const itemCells: Array<{ item: PlacedItem; x: number; y: number; w: number; h: number; fitContentWidth: boolean }> = [];
@@ -945,7 +948,10 @@ export function createGridLayout(engine: LayoutEngine) {
       const blockAlignMode = effectiveBlockAlign.trim().toLowerCase().split(/\s+/).at(-1);
       const fitContentWidth = item.style.get('width').trim().toLowerCase() === 'auto' &&
         ratioTransferredWidth === null &&
-        (verticalGrid ? blockAlignMode !== 'stretch' : inlineAlignMode !== 'stretch');
+        (verticalGrid ? blockAlignMode !== 'stretch' || item.margins.leftAuto || item.margins.rightAuto
+          : inlineAlignMode !== 'stretch');
+      itemCells.push({ item, x: cellX, y: 0, w: cellW, h: 0, fitContentWidth });
+      if (fixedVerticalRows) continue;
       const probeStyle = fitContentWidth ? gridItemStyleWithWidth(item.style, 'fit-content') : item.style;
       const itemSubgridColumns = subgridAxisForSpan(colSizes, columnGaps, colLineNames, item.colStart, item.colSpan);
       const probe = engine.layoutElement(item.element, probeStyle, {
@@ -989,7 +995,6 @@ export function createGridLayout(engine: LayoutEngine) {
           }
         }
       }
-      itemCells.push({ item, x: cellX, y: 0, w: cellW, h: 0, fitContentWidth });
 
       const itemAlign = item.style.get('align-self');
       const itemAspectRatio = gridPreferredAspectRatio(item);
@@ -1201,6 +1206,8 @@ export function createGridLayout(engine: LayoutEngine) {
       })();
       const physicalCellW = verticalGrid ? cellH : cell.w;
       const physicalCellH = verticalGrid ? cell.w : cellH;
+      const boxModelPercentageBasis = verticalGrid ? physicalCellH : undefined;
+      if (verticalGrid) item.margins = engine.readMargins(item.style, physicalCellH);
       const itemSubgridColumns = subgridAxisForSpan(colSizes, columnGaps, colLineNames, item.colStart, item.colSpan);
       const itemSubgridRows = subgridAxisForSpan(rowSizes, rowGaps, rowLineNames, item.rowStart, item.rowSpan);
       // Resuelve el stretch después del dimensionado de pistas, ya que ambas
@@ -1219,17 +1226,19 @@ export function createGridLayout(engine: LayoutEngine) {
       const heightIsAuto = item.style.get('height').trim().toLowerCase() === 'auto';
       const needsSubgridRelayout = item.style.get('grid-template-columns').trim().toLowerCase().startsWith('subgrid') ||
         item.style.get('grid-template-rows').trim().toLowerCase().startsWith('subgrid');
-      const stretchWidth = verticalGrid && widthIsAuto && blockStretch;
-      const stretchHeight = verticalGrid && heightIsAuto && inlineStretch;
+      const autoHorizontalMargins = Number(item.margins.leftAuto) + Number(item.margins.rightAuto);
+      const autoVerticalMargins = Number(item.margins.topAuto) + Number(item.margins.bottomAuto);
+      const stretchWidth = verticalGrid && widthIsAuto && blockStretch && autoHorizontalMargins === 0;
+      const stretchHeight = verticalGrid && heightIsAuto && inlineStretch && autoVerticalMargins === 0;
       const shouldStretch = verticalGrid
         ? stretchWidth || stretchHeight
         : heightIsAuto && blockStretch && cellH > item.box!.marginBoxH + 1;
-      if (needsSubgridRelayout || shouldStretch) {
-        const availableWidth = verticalGrid ? physicalCellW : cell.w;
-        const availableHeight = verticalGrid ? physicalCellH : cellH;
+      if (verticalGrid || needsSubgridRelayout || shouldStretch) {
+        const availableWidth = physicalCellW;
+        const availableHeight = physicalCellH;
         const stretchBorderBoxWidth = Math.max(0, availableWidth - item.margins.left - item.margins.right);
         const stretchBorderBoxHeight = Math.max(0, availableHeight - item.margins.top - item.margins.bottom);
-        const padding = engine.resolveSideLengths(item.style, 'padding', availableWidth);
+        const padding = engine.resolveSideLengths(item.style, 'padding', boxModelPercentageBasis ?? availableWidth);
         const borders = engine.readBorders(item.style, availableWidth);
         const borderWidth = borders[1].width + borders[3].width;
         const borderHeight = borders[0].width + borders[2].width;
@@ -1242,6 +1251,15 @@ export function createGridLayout(engine: LayoutEngine) {
         if (fitContentWidth) longhands.set('width', 'fit-content');
         if (stretchWidth) longhands.set('width', `${stretchWidthValue}px`);
         if (stretchHeight || (!verticalGrid && shouldStretch)) longhands.set('height', `${stretchHeightValue}px`);
+        if (verticalGrid && heightIsAuto && !stretchHeight && itemAspectRatio === null &&
+            /^(?:vertical|sideways)-/.test(item.style.get('writing-mode'))) {
+          const maximum = engine.measureVerticalInlineContentHeight(
+            item.element, item.style, availableWidth, false, boxModelPercentageBasis);
+          const fittedHeight = maximum <= stretchBorderBoxHeight ? maximum : Math.max(stretchBorderBoxHeight,
+            engine.measureVerticalInlineContentHeight(item.element, item.style, availableWidth, true, boxModelPercentageBasis));
+          const height = borderBoxHeight ? fittedHeight : Math.max(0, fittedHeight - padding[0] - padding[2] - borderHeight);
+          longhands.set('height', `${height}px`);
+        }
         const st2 = new ComputedStyle(item.element, longhands, item.style.customProps);
         st2.parentFontSize = item.style.parentFontSize;
         st2.viewportRef = item.style.viewportRef;
@@ -1249,15 +1267,19 @@ export function createGridLayout(engine: LayoutEngine) {
         st2.queryContainerSizes = item.style.queryContainerSizes;
         const reprobe = engine.layoutElement(item.element, st2, {
           width: Math.max(0, availableWidth),
-          height: (stretchHeight || (!verticalGrid && shouldStretch)) ? stretchBorderBoxHeight : availableHeight,
+          height: !verticalGrid && shouldStretch ? stretchBorderBoxHeight : availableHeight,
+          boxModelPercentageBasis,
           x: 0, y: 0, box: null, isInitial: false,
           subgridColumns: itemSubgridColumns,
           subgridRows: itemSubgridRows,
         }, 0, 0, { isFormattingContextRoot: true });
         item.box = reprobe;
       }
-      const targetX = box.contentX + (verticalGrid ? cellOffsetsX[r0] ?? 0 : cell.x) + item.margins.left;
-      const targetY = box.contentY + (verticalGrid ? cellOffsetsY[c0] ?? 0 : cellOffsetsY[r0] ?? 0) + item.margins.top;
+      // A span on a reversed axis extends toward smaller physical coordinates.
+      const leftRow = verticalRlGrid ? Math.min(rowCount - 1, r0 + item.rowSpan - 1) : r0;
+      const topColumn = reverseInlineGrid ? Math.min(colCount - 1, c0 + item.colSpan - 1) : c0;
+      const targetX = box.contentX + (verticalGrid ? cellOffsetsX[leftRow] ?? 0 : cell.x) + item.margins.left;
+      const targetY = box.contentY + (verticalGrid ? cellOffsetsY[topColumn] ?? 0 : cellOffsetsY[r0] ?? 0) + item.margins.top;
       // align/justify
       const itemOuterW = item.box!.marginBoxW;
       const itemOuterH = item.box!.marginBoxH;
@@ -1281,7 +1303,7 @@ export function createGridLayout(engine: LayoutEngine) {
         if (safeOverflow) {
           if (reverseInlineGrid) dy = physicalCellH - itemOuterH;
         } else if (alignMode === 'center') dy = (physicalCellH - itemOuterH) / 2;
-        else if ((alignMode === 'start' && startAtEnd) || (alignMode === 'end' && !startAtEnd) ||
+        else if (((alignMode === 'start' || alignMode === 'stretch') && startAtEnd) || (alignMode === 'end' && !startAtEnd) ||
           alignMode === 'right' || (alignMode === 'self-start' && startAtEnd) ||
           (alignMode === 'self-end' && startAtEnd)) dy = physicalCellH - itemOuterH;
       } else {
@@ -1307,7 +1329,7 @@ export function createGridLayout(engine: LayoutEngine) {
       const safeVerticalOverflow = alignSafety === 'safe' && blockItemSize > blockArea + 0.01;
       const selfBlockStartAtEnd = itemVertical ? /-(?:rl)$/.test(itemWritingMode) : itemDirectionRtl;
       const physicalBlockAlign = verticalGrid
-        ? blockAlignMode === 'start' ? (verticalRlGrid ? 'right' : 'left')
+        ? blockAlignMode === 'start' || blockAlignMode === 'stretch' ? (verticalRlGrid ? 'right' : 'left')
           : blockAlignMode === 'end' ? (verticalRlGrid ? 'left' : 'right')
           : blockAlignMode === 'self-start' ? (selfBlockStartAtEnd ? 'right' : 'left')
           : blockAlignMode === 'self-end' ? (selfBlockStartAtEnd ? 'left' : 'right')
@@ -1324,6 +1346,20 @@ export function createGridLayout(engine: LayoutEngine) {
       } else if (physicalBlockAlign === 'right' && !safeVerticalOverflow) dx = blockArea - blockItemSize;
       else if (physicalBlockAlign === 'end' && !safeVerticalOverflow) dy = cellH - itemOuterH - item.margins.bottom;
       else if (safeVerticalOverflow && verticalGrid && verticalRlGrid) dx = blockArea - blockItemSize;
+      if (verticalGrid && autoHorizontalMargins) {
+        const free = physicalCellW - item.box!.width - item.margins.left - item.margins.right;
+        const share = Math.max(0, free) / autoHorizontalMargins;
+        if (item.margins.leftAuto) item.box!.marginLeft = share;
+        if (item.margins.rightAuto) item.box!.marginRight = share;
+        dx = free < 0 && verticalRlGrid ? free : item.margins.leftAuto ? share : 0;
+      }
+      if (verticalGrid && autoVerticalMargins) {
+        const free = physicalCellH - item.box!.height - item.margins.top - item.margins.bottom;
+        const share = Math.max(0, free) / autoVerticalMargins;
+        if (item.margins.topAuto) item.box!.marginTop = share;
+        if (item.margins.bottomAuto) item.box!.marginBottom = share;
+        dy = free < 0 && reverseInlineGrid ? free : item.margins.topAuto ? share : 0;
+      }
       engine.shiftBox(item.box!, targetX - item.box!.x + dx, targetY - item.box!.y + dy);
       (item.element as any)._primaryBox = item.box;
       box.children.push(item.box!);
@@ -1487,7 +1523,7 @@ function measureSubgridColumnContributions(
     const nestedContributions = !isAnonymousText && /^subgrid(?:\s|$)/i.test(style.get('grid-template-columns').trim())
       ? measureSubgridColumnContributions(engine, {
           element, style, box: null, rowStart: 1, colStart: firstTrack + 1, rowSpan: 1, colSpan: covered,
-          margins: { top: 0, right: 0, bottom: 0, left: 0 },
+          margins: { top: 0, right: 0, bottom: 0, left: 0, topAuto: false, rightAuto: false, bottomAuto: false, leftAuto: false },
         }, names)
       : null;
     if (nestedContributions) {
@@ -1585,7 +1621,7 @@ function measureSubgridRowContributions(
       ? measureSubgridRowContributions(engine, {
           element: childBox.element, style, box: childBox, rowStart: firstTrack + 1,
           colStart: 1, rowSpan: covered, colSpan: 1,
-          margins: { top: 0, right: 0, bottom: 0, left: 0 },
+          margins: { top: 0, right: 0, bottom: 0, left: 0, topAuto: false, rightAuto: false, bottomAuto: false, leftAuto: false },
         }, names, localParentGaps)
       : null;
     if (nestedContributions) {

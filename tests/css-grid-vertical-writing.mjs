@@ -112,6 +112,52 @@ const cases = [
       'grid-column:2;grid-row:2;width:10px;height:10px;justify-self:start;align-self:start',
     ],
   },
+  {
+    id: 'vertical-grid-uses-physical-cell-dimensions',
+    parent: 'writing-mode:vertical-rl;direction:rtl;grid-template-columns:25px 40px;grid-template-rows:30px 50px',
+    children: [
+      'grid-column:1;grid-row:2;width:50%;height:50%;justify-self:start;align-self:start',
+      'grid-column:2;grid-row:1;width:100%;height:25%;justify-self:center;align-self:center',
+    ],
+  },
+  {
+    id: 'vertical-grid-box-model-percentages',
+    parent: 'writing-mode:vertical-lr;grid-template-columns:30px 60px;grid-template-rows:45px 35px',
+    children: [
+      'grid-column:2;grid-row:1;margin:10%;padding:5%',
+      'grid-column:1;grid-row:2;writing-mode:horizontal-tb;box-sizing:content-box;width:10px;height:10px;margin:10%;padding:5%;justify-self:end',
+    ],
+  },
+  {
+    id: 'vertical-grid-independent-stretch-with-vertical-items',
+    parent: 'writing-mode:vertical-lr;grid-template-columns:30px 45px;grid-template-rows:35px 40px',
+    children: [
+      'grid-column:1;grid-row:1;justify-self:start;align-self:stretch',
+      'grid-column:2;grid-row:2;justify-self:stretch;align-self:start;width:18px',
+    ],
+    text: ['AB', 'AB'],
+    font: 'font:16px/20px monospace',
+  },
+  {
+    id: 'vertical-rl-rtl-multi-track-origins',
+    parent: 'writing-mode:vertical-rl;direction:rtl;grid-template-columns:20px 40px;grid-template-rows:30px 50px;column-gap:6px;row-gap:8px',
+    children: [
+      'grid-column:1/3;grid-row:1;width:10px;height:10px;justify-self:center;align-self:center',
+      'grid-column:2;grid-row:1/3;width:10px;height:10px;justify-self:start;align-self:start',
+      'grid-column:1/3;grid-row:1/3;width:10px;height:10px;justify-self:end;align-self:end',
+    ],
+  },
+  {
+    id: 'vertical-grid-auto-margins-override-alignment',
+    parent: 'writing-mode:vertical-rl;direction:rtl;grid-template-columns:40px 60px;grid-template-rows:35px 45px',
+    children: [
+      'grid-column:1;grid-row:1;width:10px;height:15px;margin:auto;justify-self:end;align-self:end',
+      'grid-column:2;grid-row:2;width:20px;height:25px;margin-top:auto;margin-left:auto;justify-self:start;align-self:end',
+      'grid-column:2;grid-row:1;width:20px;margin-top:auto',
+    ],
+    text: ['', '', 'AB'],
+    font: 'font:16px/20px monospace',
+  },
 ];
 
 const browser = await pw.chromium.launch({ args: ['--no-sandbox'] });
@@ -124,10 +170,11 @@ try {
     for (const test of cases) {
       const parent = d.createElement('div');
       parent.setAttribute('data-grid-vertical', test.id);
-      parent.style.cssText = `position:fixed;left:20px;top:20px;width:140px;height:120px;margin:0;padding:0;border:0;display:grid;${test.parent}`;
-      for (const declaration of test.children) {
+      parent.style.cssText = `position:fixed;left:20px;top:20px;width:140px;height:120px;margin:0;padding:0;border:0;display:grid;${test.parent};${test.font ?? ''}`;
+      for (const [index, declaration] of test.children.entries()) {
         const child = d.createElement('div');
         child.style.cssText = `margin:0;padding:0;border:0;${declaration}`;
+        if (test.text?.[index]) child.textContent = test.text[index];
         parent.appendChild(child);
       }
       d.body.appendChild(parent);
@@ -148,8 +195,8 @@ try {
   const expected = await reference.evaluate(cases => {
     document.open();
     document.write(`<!doctype html><style>html,body{margin:0}</style>${cases.map(test =>
-      `<div data-grid-vertical="${test.id}" style="position:fixed;left:20px;top:20px;width:140px;height:120px;margin:0;padding:0;border:0;display:grid;${test.parent}">${test.children.map(declaration =>
-        `<div style="margin:0;padding:0;border:0;${declaration}"></div>`).join('')}</div>`).join('')}`);
+      `<div data-grid-vertical="${test.id}" style="position:fixed;left:20px;top:20px;width:140px;height:120px;margin:0;padding:0;border:0;display:grid;${test.parent};${test.font ?? ''}">${test.children.map((declaration, index) =>
+        `<div style="margin:0;padding:0;border:0;${declaration}">${test.text?.[index] ?? ''}</div>`).join('')}</div>`).join('')}`);
     document.close();
     return [...document.querySelectorAll('[data-grid-vertical]')].map(parent => ({
       id: parent.getAttribute('data-grid-vertical'),

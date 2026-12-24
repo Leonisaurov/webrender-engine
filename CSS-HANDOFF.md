@@ -33,6 +33,15 @@ Fecha: 2026-12-14. Repositorio: `Leonisaurov/webrender-engine`.
 
 La cobertura CSS **no está completa**. `COMPATIBILITY.md` es el inventario de referencia y conserva las marcas parciales y pendientes. `ROADMAP.md` registra las mejoras recientes. El siguiente chat debe continuar implementando CSS estándar, comparar con Chromium y actualizar esos dos documentos; no declarar 100% mientras el inventario siga mostrando brechas.
 
+## Grid vertical con celdas y spans de tamaño definido
+
+`test:css-grid-vertical-writing` pasa 18 configuraciones. Ahora compara
+porcentajes de width, height y box model contra su celda, stretch independiente
+de items verticales, márgenes auto y spans por filas y columnas en
+`vertical-rl` con RTL. Pistas fijas evitan un layout preliminar. Pasan también
+Grid RTL, Grid complejo y subgrid anidado. Restan los aportes intrínsecos con
+pistas indefinidas y las baselines de Grid vertical.
+
 ## Alineación de bloques en escritura vertical
 
 `test:css-block-justify-self` suma dos matrices verticales en `vertical-rl`
@@ -81,6 +90,9 @@ y `test:css-environment`. Consulta
 [CSS Environment Variables §2.3](https://www.w3.org/TR/css-env-1/#viewport-segments)
 y [WPT css-env](https://github.com/web-platform-tests/wpt/tree/master/css/css-env).
 El inventario añade módulos pendientes que no tenían entrada propia.
+Con un harness local mínimo, Chromium y el motor aprobaron las 16 aserciones
+de los WPT de fallback multiparámetro y sustitución, usando sus declaraciones
+y pruebas de valores computados.
 
 ## Texto visible en campos multilínea
 
