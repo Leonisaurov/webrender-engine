@@ -7,7 +7,7 @@ const items = '<div class="item"></div>'.repeat(4);
 const markup = `<!doctype html><style>
   body { margin: 0 }
   .grid { position: absolute; display: grid; grid-template: repeat(2, 50px) / repeat(2, 50px);
-    width: 110px; height: 110px; gap: 10px; row-rule: 10px solid green; column-rule: 10px solid pink }
+    width: 110px; height: 110px; grid-gap: 10px; row-rule: 10px solid green; column-rule: 10px solid pink }
   .item { background: skyblue }
   #plain { rule-overlap: column-over-row }
   #horizontal-spanner { left: 130px }
@@ -16,7 +16,7 @@ const markup = `<!doctype html><style>
   #intersection { left: 130px; top: 130px; rule-break: intersection; rule-break: invalid }
   #continuous { left: 260px; top: 130px; column-rule-break: none }
   #pattern { top: 260px; width: 230px; grid-template-columns: repeat(4, 50px);
-    column-rule: 2px solid red, 6px solid blue; column-rule: red, invalid;
+    column-rule: repeat(calc(2 - 1), 2px solid red, 6px solid blue); column-rule: red, invalid;
     column-rule-style: none, solid, solid; column-rule-style: solid, }
   #collapsed { left: 270px; top: 260px; width: 100px; height: 140px;
     grid-template: repeat(auto-fit, 20px) / 100px; row-rule-color: red, blue }
@@ -37,7 +37,7 @@ try {
   const doc = 'data:text/html;charset=utf-8,' + encodeURIComponent(markup);
   await page.goto(`${base}/?doc=${encodeURIComponent(doc)}&vw=${viewport.width}&vh=${viewport.height}`);
   await page.waitForFunction(() => window.__ENGINE__?.ready === true);
-  const { image, hit, geometry, rules } = await page.evaluate(() => {
+  const { image, hit, geometry, rules, aliases } = await page.evaluate(() => {
     const engine = window.__ENGINE__;
     engine.showScrollbars = false;
     engine.paint();
@@ -51,6 +51,15 @@ try {
       rules: JSON.parse(engine.scriptRuntime.evalScript(`JSON.stringify((() => {
         const style = getComputedStyle(document.getElementById('pattern'));
         return ['column-rule-width', 'column-rule-style', 'column-rule-color'].map(name => style.getPropertyValue(name));
+      })())`)),
+      aliases: JSON.parse(engine.scriptRuntime.evalScript(`JSON.stringify((() => {
+        const style = document.createElement('div').style;
+        style.cssText = 'grid-gap: 7px 12px !important; row-gap: 99px';
+        style.gridColumnGap = '12px';
+        const computed = getComputedStyle(document.getElementById('plain'));
+        return [CSS.supports('grid-gap', 'calc(3px + 7px) normal'), CSS.supports('grid-row-gap', '10px 20px'),
+          style.getPropertyValue('grid-row-gap'), style.getPropertyPriority('row-gap'), style.columnGap,
+          style.getPropertyValue('grid-gap'), computed.gap, computed.getPropertyValue('grid-gap')];
       })())`)),
     };
   });
@@ -81,8 +90,12 @@ try {
     console.error(JSON.stringify({ hit, geometry }));
     process.exitCode = 1;
   }
-  if (rules.join('|') !== '2px, 6px|none, solid, solid|rgb(255, 0, 0), rgb(0, 0, 255)') {
+  if (rules.join('|') !== 'repeat(1, 2px, 6px)|none, solid, solid|repeat(1, rgb(255, 0, 0), rgb(0, 0, 255))') {
     console.error(JSON.stringify({ rules }));
+    process.exitCode = 1;
+  }
+  if (aliases.join('|') !== 'true|false|7px|important|12px||10px|10px') {
+    console.error(JSON.stringify({ aliases }));
     process.exitCode = 1;
   }
   console.log(`${samples.length - failures.length}/${samples.length} grid gap pixel samples match`);

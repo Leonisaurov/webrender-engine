@@ -92,6 +92,7 @@ function gridGapRules(box: Box, items: PlacedItem[], axis: 'column' | 'row', ver
       acrossStart <= crossBefore && acrossStart + item[acrossSpanProp] > crossAfter;
   });
 
+  const gapCount = tracks.sizes.length - tracks.collapsed.size - 1;
   let ruleIndex = 0;
   for (const [logicalBefore, logicalAfter] of uncollapsedTrackPairs(tracks.sizes.length, tracks.collapsed)) {
     const before = tracks.reverse ? logicalAfter : logicalBefore;
@@ -122,7 +123,7 @@ function gridGapRules(box: Box, items: PlacedItem[], axis: 'column' | 'row', ver
       covered.push({ start: crossOrigin + across.offsets[lower] + across.sizes[lower],
         end: crossOrigin + across.offsets[higher] });
     }
-    appendGapRuleSegments(rules, vertical, center, gapStart, gapEnd, ruleIndex++, covered);
+    appendGapRuleSegments(rules, vertical, center, gapStart, gapEnd, ruleIndex++, gapCount, covered);
   }
   return rules;
 }

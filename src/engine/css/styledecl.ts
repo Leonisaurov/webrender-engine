@@ -4,7 +4,7 @@
 
 import { Element } from '../dom/nodes';
 import { environmentSyntax } from './environment';
-import { acceptsGapRuleValue, isGapRuleProperty } from './gap-rules';
+import { acceptsGapRuleValue, canonicalGapProperty, isGapRuleProperty, parseGap } from './gap-rules';
 
 function camelToKebab(name: string): string {
   if (name.startsWith('--')) return name;
@@ -15,13 +15,19 @@ function kebabToCamel(name: string): string {
 }
 
 const gapRuleBreakLonghands = ['column-rule-break', 'row-rule-break'] as const;
+const gapLonghands = ['row-gap', 'column-gap'] as const;
+const cssWide = /^(inherit|initial|unset|revert|revert-layer)$/i;
 
 export function isValidDeclarationValue(property: string, value: string): boolean {
   const environment = environmentSyntax(value);
   if (environment === 'invalid') return false;
   if (isGapRuleProperty(property)) {
-    return environment === 'valid' || /\bvar\(/i.test(value) ||
-      /^(inherit|initial|unset|revert|revert-layer)$/i.test(value.trim()) || acceptsGapRuleValue(property, value);
+    return environment === 'valid' || /\bvar\(/i.test(value) || cssWide.test(value.trim()) || acceptsGapRuleValue(property, value);
+  }
+  if (property === 'gap' || property === 'row-gap' || property === 'column-gap') {
+    if (environment === 'valid' || /\bvar\(/i.test(value) || cssWide.test(value.trim())) return true;
+    const gaps = parseGap(value);
+    return gaps !== null && (property === 'gap' || gaps.length === 1);
   }
   return property !== 'overflow-anchor' || environment === 'valid' || /\bvar\(/i.test(value) ||
     /^(auto|none|inherit|initial|unset|revert|revert-layer)$/i.test(value.trim());
@@ -42,9 +48,10 @@ export class InlineStyleDeclaration {
     for (const decl of splitDeclarations(text)) {
       const idx = decl.indexOf(':');
       if (idx > 0) {
-        const name = decl.slice(0, idx).trim().toLowerCase();
+        const name = canonicalGapProperty(decl.slice(0, idx).trim().toLowerCase());
         const value = decl.slice(idx + 1).trim();
-        const grammarValue = name === 'overflow-anchor' || isGapRuleProperty(name)
+        const grammarValue = name === 'overflow-anchor' || isGapRuleProperty(name) ||
+          name === 'gap' || name === 'row-gap' || name === 'column-gap'
           ? value.replace(/\s*!\s*important\s*$/i, '') : value;
         if (name && value && isValidDeclarationValue(name, grammarValue)) {
           this._writeProperty(name, value, true);
@@ -69,7 +76,7 @@ export class InlineStyleDeclaration {
   }
   setProperty(name: string, value: string | null, priority = ''): void {
     const previous = this.cssText;
-    const norm = name.toLowerCase();
+    const norm = canonicalGapProperty(name.toLowerCase());
     if (value === null || value === undefined || value === '') this._deleteProperty(norm);
     else if (priority.trim() && priority.trim().toLowerCase() !== 'important' ||
              !isValidDeclarationValue(norm, String(value))) return;
@@ -77,7 +84,7 @@ export class InlineStyleDeclaration {
     this._invalidate(previous);
   }
   removeProperty(name: string): string {
-    const key = name.toLowerCase();
+    const key = canonicalGapProperty(name.toLowerCase());
     const prev = this.getPropertyValue(key);
     const previous = this.cssText;
     this._deleteProperty(key);
@@ -108,20 +115,51 @@ export class InlineStyleDeclaration {
   }
 
   private _rawProperty(name: string): string | undefined {
+    name = canonicalGapProperty(name);
+    if (name === 'gap' && !this._props.has(name)) {
+      const row = this._props.get('row-gap'), column = this._props.get('column-gap');
+      if (!row || !column) return undefined;
+      if (row === column) return row;
+      const rowImportant = /!\s*important\s*$/i.test(row), columnImportant = /!\s*important\s*$/i.test(column);
+      if (rowImportant !== columnImportant) return undefined;
+      const first = row.replace(/\s*!\s*important\s*$/i, '');
+      const second = column.replace(/\s*!\s*important\s*$/i, '');
+      if (cssWide.test(first) || cssWide.test(second)) return undefined;
+      return `${first} ${second}${rowImportant ? ' !important' : ''}`;
+    }
     if (name !== 'rule-break') return this._props.get(name);
     const column = this._props.get(gapRuleBreakLonghands[0]);
     return column === this._props.get(gapRuleBreakLonghands[1]) ? column : undefined;
   }
 
   private _writeProperty(name: string, value: string, fromCssText = false): void {
+    const important = /!\s*important\s*$/i.test(value);
+    if (name === 'gap') {
+      if (fromCssText && !important && /!\s*important\s*$/i.test(this._props.get('gap') ?? '')) return;
+      const raw = value.replace(/\s*!\s*important\s*$/i, '').trim();
+      const gaps = cssWide.test(raw) ? [raw.toLowerCase()] : parseGap(raw);
+      if (gaps) {
+        this._props.delete(name);
+        const priority = important ? ' !important' : '';
+        this._writeProperty('row-gap', gaps[0] + priority, fromCssText);
+        this._writeProperty('column-gap', (gaps[1] ?? gaps[0]) + priority, fromCssText);
+        return;
+      }
+      // Keep substitution-dependent shorthand values intact until cascade.
+      if (!fromCssText) for (const longhand of gapLonghands) this._props.delete(longhand);
+    }
     if (name === 'rule-break') {
       for (const longhand of gapRuleBreakLonghands) this._writeProperty(longhand, value, fromCssText);
       return;
     }
-    if (name === 'column-rule-break' || name === 'row-rule-break' || name === 'rule-overlap') {
-      if (fromCssText && this.getPropertyPriority(name) && !/!\s*important\s*$/i.test(value)) return;
+    if (name === 'column-rule-break' || name === 'row-rule-break' || name === 'rule-overlap' ||
+        name === 'gap' || name === 'row-gap' || name === 'column-gap') {
+      if (fromCssText && this.getPropertyPriority(name) && !important) return;
       value = value.trim().replace(/\s*!\s*important\s*$/i, ' !important');
       if (!value.includes('(')) value = value.toLowerCase();
+    }
+    if (name === 'gap' || (this._props.has('gap') && (name === 'row-gap' || name === 'column-gap'))) {
+      this._props.delete(name);
     }
     this._props.set(name, value);
   }
@@ -129,7 +167,10 @@ export class InlineStyleDeclaration {
   private _deleteProperty(name: string): void {
     if (name === 'rule-break') {
       for (const longhand of gapRuleBreakLonghands) this._props.delete(longhand);
-    } else this._props.delete(name);
+    } else {
+      this._props.delete(name);
+      if (name === 'gap') for (const longhand of gapLonghands) this._props.delete(longhand);
+    }
   }
 
   private _invalidate(previous: string): void {

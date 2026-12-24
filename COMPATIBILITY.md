@@ -61,9 +61,11 @@ hit testing y, en Grid, se interrumpen en las áreas que cruzan varias pistas.
 Grid y Flexbox aplican `rule-break` y sus longhands para reglas continuas o
 interrumpidas en las intersecciones. `rule-overlap` determina qué regla pinta
 encima cuando sus áreas coinciden. Los shorthands por eje y los longhands
-de ancho, estilo y color admiten listas separadas por comas y las repiten por
-gap. Faltan `repeat()`, los shorthands de ambos ejes, los offsets y las
-opciones de visibilidad de CSS Gaps 1.
+de ancho, estilo y color admiten listas separadas por comas y
+`repeat(<integer>|auto, …)`. Los alias históricos `grid-gap`,
+`grid-row-gap` y `grid-column-gap` usan la misma cascada y geometría que
+sus nombres actuales. Quedan los shorthands de ambos ejes, los offsets,
+la visibilidad, la interpolación y la fragmentación de las decoraciones.
 
 ## CSS parser
 ✅ Reglas, declaraciones, !important · ✅ @media con o sin espacio antes de `(`

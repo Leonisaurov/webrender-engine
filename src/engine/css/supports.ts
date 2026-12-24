@@ -8,7 +8,7 @@ import { isCssPosition, isCssTransformOrigin, normalizeAppearance, normalizeColo
 import { tokenizeCss } from './tokenizer';
 import { environmentSyntax } from './environment';
 import { isValidDeclarationValue } from './styledecl';
-import { isGapRuleProperty } from './gap-rules';
+import { canonicalGapProperty, isGapRuleProperty } from './gap-rules';
 import { isValidLanguageRange, parseCssLanguageRanges } from './language';
 
 // CSS.supports() describes what Aurora can parse and render. The host browser
@@ -1001,10 +1001,12 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
 }
 
 export function supportsDeclaration(property: string, rawValue: string): boolean {
-  const name = property.trim().toLowerCase();
+  const name = canonicalGapProperty(property.trim().toLowerCase());
   const value = rawValue.trim();
   if (!name || !value) return false;
-  if (name === 'overflow-anchor' || isGapRuleProperty(name)) return balancedValue(value) && isValidDeclarationValue(name, value);
+  if (name === 'overflow-anchor' || /^(?:(row|column)-)?gap$/.test(name) || isGapRuleProperty(name)) {
+    return balancedValue(value) && isValidDeclarationValue(name, value);
+  }
   const env = environmentSyntax(value);
   if (env === 'invalid') return false;
   if (name.startsWith('--')) return balancedValue(value);

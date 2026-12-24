@@ -891,12 +891,13 @@ export function createFlexLayout(engine: LayoutEngine) {
         if (lineRules && next && next.start >= band.end) {
           const center = (band.end + next.start) / 2;
           appendGapRuleSegments(lineRules, !mainIsX, center, mainOrigin, mainOrigin + mainContent,
-            Math.min(band.index, next.index),
+            Math.min(band.index, next.index), bands.length - 1,
             breakLineRules ? band.gaps.concat(next.gaps) : []);
         }
         if (itemRules) {
           for (const gap of band.gaps) {
-            itemRules.push(gapRuleSegment(mainIsX, (gap.start + gap.end) / 2, band.start, band.end, gap.index));
+            itemRules.push(gapRuleSegment(mainIsX, (gap.start + gap.end) / 2, band.start, band.end,
+              gap.index, itemGapIndex));
           }
         }
       }

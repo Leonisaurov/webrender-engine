@@ -14,6 +14,10 @@ Las listas de ancho, estilo y color se repiten por gap. Grid conserva un
 único gap entre pistas activas cuando se colapsan pistas intermedias con
 `auto-fit`. Los reftests `grid-gap-decorations-061` a `063` coinciden en
 todos los píxeles.
+Los patrones `repeat()` de ancho, estilo y color se asignan a los gaps
+reales y reservan los extremos para los valores que rodean `repeat(auto)`.
+Los alias históricos de `gap` recuperan la separación de las pistas en
+cuatro reftests de Grid que ahora coinciden píxel a píxel.
 
 ## Gaps de Flexbox con tamaño cruzado automático
 

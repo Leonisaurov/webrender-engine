@@ -78,11 +78,28 @@ La regresión de Flexbox recorre la secuencia en RTL. Grid conserva un único
 gap entre pistas activas cuando colapsa pistas intermedias con `auto-fit` y
 elimina los gaps de los extremos. Los reftests `grid-gap-decorations-061`,
 `062` y `063` pasaron de 1600, 4000 y cero píxeles distintos a cero en los
-tres frente a Chromium y sus referencias. Faltan `repeat()`, los shorthands
-de ambos ejes, offsets, visibilidad y fragmentación.
+tres frente a Chromium y sus referencias.
 [CSS Gaps §3](https://www.w3.org/TR/css-gaps-1/#gap-decorations) ·
 [CSS Grid §11.1](https://www.w3.org/TR/css-grid-2/#auto-repeat) ·
 [WPT](https://wpt.live/css/css-gaps/grid/grid-gap-decorations-061.html).
+
+`repeat(<integer>|auto, …)` conserva la lista en CSSOM computado y asigna
+valores por índice sin expandir en memoria el número de repeticiones. En
+Flexbox la secuencia continúa entre líneas y en Grid cuenta los gaps
+colapsados como una unidad. Los alias históricos `grid-gap`,
+`grid-row-gap` y `grid-column-gap` comparten la cascada, la geometría y la
+consulta CSSOM de los nombres actuales. En WPT `grid-gap-decorations-048`
+a `051` faltaban los 10 px de `grid-gap` y las decoraciones. Cada imagen
+tenía 99150 píxeles distintos. Con las dos correcciones, las cuatro
+coinciden en todos los píxeles con Chromium y la referencia. Pasaron
+Flexbox vertical, Grid vertical y saltos multicolumna. En 212 aserciones
+WPT de longhands por eje, Aurora pasó 204 y Chromium pasó todas. Las ocho
+diferencias corresponden a serialización de `color-mix()` y a colores
+relativos, que producen un valor incorrecto. Quedan los shorthands de
+ambos ejes, offsets, visibilidad, interpolación y fragmentación.
+[CSS Gaps §2.4](https://www.w3.org/TR/css-gaps-1/#gap-legacy) ·
+[CSS Gaps §4.5](https://www.w3.org/TR/css-gaps-1/#lists-repeat) ·
+[WPT](https://wpt.live/css/css-gaps/grid/grid-gap-decorations-048.html).
 
 ## Flexbox, gaps entre líneas y desfase móvil
 

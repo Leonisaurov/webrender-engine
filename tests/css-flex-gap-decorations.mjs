@@ -16,7 +16,7 @@ const markup = `<!doctype html><style>
   #vertical .item { height: 50px }
   #intersection { position: absolute; left: 150px; top: 125px; rule-break: intersection }
   #sequence { position: absolute; left: 0; top: 260px; width: 170px; height: 170px; direction: rtl;
-    column-rule-color: red, blue, green }
+    column-rule-color: red, repeat(auto, blue, green), red }
 </style><div class="flex" id="flex">${items}</div>
 <div class="flex" id="scroller">${items}</div><div class="flex" id="vertical">${items}</div>
 <div class="flex" id="intersection">${items}</div>
@@ -51,6 +51,11 @@ try {
           intersection: getComputedStyle(document.getElementById('intersection')).getPropertyValue('rule-break'),
           overlap: [style.getPropertyValue('rule-overlap'), CSS.supports('rule-overlap', 'column-over-row'),
             CSS.supports('rule-overlap', 'invalid')],
+          repeat: [CSS.supports('column-rule-style', 'repeat(0, solid)'),
+            CSS.supports('column-rule-style', 'repeat(auto, solid), repeat(auto, none)'),
+            CSS.supports('column-rule-width', 'repeat(2, 10)'),
+            CSS.supports('column-rule-color', 'repeat(1000000000, blue)'),
+            getComputedStyle(document.getElementById('sequence')).getPropertyValue('column-rule-color')],
           inline,
           hit: document.elementFromPoint(55, 20).id,
           scrollTop: document.getElementById('scroller').scrollTop,
@@ -76,6 +81,8 @@ try {
     supports: [true, false, false],
     intersection: 'intersection',
     overlap: ['column-over-row', true, false],
+    repeat: [false, false, false, true,
+      'rgb(255, 0, 0), repeat(auto, rgb(0, 0, 255), rgb(0, 128, 0)), rgb(255, 0, 0)'],
     inline: ['intersection', 'intersection', 'intersection', 'important', 'intersection', ''],
     hit: 'flex',
     scrollTop: 30,

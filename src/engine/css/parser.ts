@@ -7,6 +7,7 @@ import { tokenizeCss } from './tokenizer';
 import { parseSelectorList, selectorSpecificity, complexToText, SelectorList, NamespaceBindings } from './selector';
 import { isValidDeclarationValue, splitDeclarations } from './styledecl';
 import { CounterStyleDefinition, parseCounterStyleRule } from './counter-styles';
+import { canonicalGapProperty } from './gap-rules';
 
 export interface Declaration {
   prop: string;         // nombre en kebab-case
@@ -509,7 +510,7 @@ export function parseStylesheet(
     for (const raw of splitDeclarations(block)) {
       const idx = raw.indexOf(':');
       if (idx <= 0) continue;
-      let prop = raw.slice(0, idx).trim().toLowerCase();
+      const prop = canonicalGapProperty(raw.slice(0, idx).trim().toLowerCase());
       let value = raw.slice(idx + 1).trim();
       let important = false;
       const impMatch = value.match(/!\s*important\s*$/i);

@@ -11,7 +11,7 @@ import { ImageSetCandidate, parseImageSet } from './image-set';
 import { CrossFadeInput, parseBorderImageCrossFade } from './image-functions';
 import { tokenizeCss } from './tokenizer';
 import { environmentFunctions } from './environment';
-import { acceptsGapRuleValue, initialGapRule, isGapRuleProperty, parseGapRules } from './gap-rules';
+import { acceptsGapRuleValue, initialGapRule, isGapRuleProperty, parseGap, parseGapRuleLonghand, parseGapRules, serializeGapRuleList } from './gap-rules';
 import { StyleRule, StyleSheet, Declaration, MediaCondition, ContainerCondition, ScopeCondition, PropertyRule, parseMediaCondition } from './parser';
 import {
   parseLengthValue, containsContainerQueryUnit, QueryContainerSizes, LengthNode, CalcNode, parseCalcExpression,
@@ -404,7 +404,7 @@ export function expandShorthand(prop: string, value: string): Array<[string, str
       break;
     }
     case 'gap': {
-      const parts = s.split(/\s+/);
+      const parts = parseGap(s) ?? ['normal'];
       out.push(['row-gap', parts[0]]);
       out.push(['column-gap', parts[1] ?? parts[0]]);
       break;
@@ -427,10 +427,10 @@ export function expandShorthand(prop: string, value: string): Array<[string, str
       break;
     }
     case 'column-rule': case 'row-rule': {
-      const rules = parseGapRules(s) ?? [initialGapRule];
-      out.push([`${prop}-width`, rules.map(rule => rule.width).join(', ')],
-        [`${prop}-style`, rules.map(rule => rule.style).join(', ')],
-        [`${prop}-color`, rules.map(rule => rule.color).join(', ')]);
+      const rules = parseGapRules(s) ?? [{ count: null, values: [initialGapRule] }];
+      for (const component of ['width', 'style', 'color'] as const) {
+        out.push([`${prop}-${component}`, serializeGapRuleList(rules, rule => rule[component])]);
+      }
       break;
     }
     case 'rule-break':
@@ -1748,14 +1748,27 @@ export class StyleEngine {
   }
 
   /** Calcula un valor de propiedad a su valor computado. */
-  private computeValue(prop: string, value: string, ctx: ResolveContext, computed: Map<string, string>, parentStyle: ComputedStyle | null): string {
+  private computeValue(prop: string, value: string, ctx: ResolveContext, computed: Map<string, string>,
+    parentStyle: ComputedStyle | null, gapListEntry = false): string {
     if (prop === 'overflow-anchor') return value.toLowerCase() === 'none' ? 'none' : 'auto';
-    if (isGapRuleProperty(prop)) {
-      if (!acceptsGapRuleValue(prop, value)) value = INITIAL_VALUES[prop] ?? value;
-      const components = splitTopLevel(value, ',');
-      if (components.length > 1) return components.map(component =>
-        this.computeValue(prop, component, ctx, computed, parentStyle)).join(', ');
-      if (prop.endsWith('-style') || prop.endsWith('-break') || prop === 'rule-overlap') return value.toLowerCase();
+    if (!gapListEntry && isGapRuleProperty(prop)) {
+      if (prop.endsWith('-break') || prop === 'rule-overlap') {
+        return acceptsGapRuleValue(prop, value) ? value.toLowerCase() : INITIAL_VALUES[prop];
+      }
+      const list = parseGapRuleLonghand(prop, value) ?? parseGapRuleLonghand(prop, INITIAL_VALUES[prop])!;
+      return serializeGapRuleList(list, entry => {
+        if (prop.endsWith('-style')) return entry.toLowerCase();
+        if (prop.endsWith('-width')) {
+          const ordinary = entry.toLowerCase();
+          if (ordinary === 'thin' || ordinary === 'medium' || ordinary === 'thick') {
+            return ordinary === 'thin' ? '1px' : ordinary === 'medium' ? '3px' : '5px';
+          }
+          const length = parseLengthValue(entry);
+          const px = length ? resolveLength(length, ctx) : null;
+          return px === null ? entry : `${px > 0 ? Math.max(1, Math.floor(px + 1e-7)) : 0}px`;
+        }
+        return this.computeValue(prop, entry, ctx, computed, parentStyle, true);
+      }, ctx);
     }
     if (prop === 'color-scheme') return normalizeColorScheme(value) ?? computed.get(prop) ?? 'normal';
     if (prop === 'appearance') return normalizeAppearance(value) ?? computed.get(prop) ?? 'auto';

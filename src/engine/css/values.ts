@@ -1902,7 +1902,7 @@ function transformArguments(body: string): string[] {
 
 type MathDimension = 'number' | 'length' | 'percentage' | 'length-percentage' | 'angle' | 'invalid';
 
-function calcDimension(node: CalcNode): MathDimension {
+export function calcDimension(node: CalcNode): MathDimension {
   if (node.t === 'num') return 'number';
   if (node.t === 'pct') return 'percentage';
   if (node.t === 'len') return ['deg', 'rad', 'grad', 'turn'].includes(node.unit) ? 'angle' : 'length';

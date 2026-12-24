@@ -9,6 +9,7 @@ import { ComputedStyle } from '../css/cascade';
 import { ImageSetCandidate, orderImageSetImages, parseImageSet } from '../css/image-set';
 import { BorderImageComponent, CrossFadeInput, parseBorderImageCrossFade } from '../css/image-functions';
 import { Box, GapRuleSegment, InlineFragment, OverflowClipGeometry, getOverflowClipGeometry, resizeControlGeometry } from '../layout/box';
+import { gapRuleLookup } from '../css/gap-rules';
 import { GradientImage, GradientStop, Matrix2D, Matrix4, IDENTITY4, matrix4Multiply, matrix4Translation, Color, colorToCss, isDarkColorScheme, mixColors, normalizedGradientStops, parseColor, parseGradient, parseLengthValue, resolveCssPosition, resolveCssTransformOrigin, resolveLength, splitTopLevel, splitWhitespaceTopLevel } from '../css/values';
 import { renderSvgElement, renderSvgMaskElement, renderSvgClipPathElement, svgNaturalSize } from '../svg/svgrender';
 import { roundRectPath } from '../svg/svgrender';
@@ -2274,8 +2275,8 @@ export class PaintEngine {
 
   private paintGapRules(box: Box, pctx: PaintCtx, axis: 'column' | 'row', segments: GapRuleSegment[]) {
     const cs = box.style;
-    const styles = splitTopLevel(cs.get(`${axis}-rule-style`) || 'none', ',');
-    const widths = splitTopLevel(cs.get(`${axis}-rule-width`) || 'medium', ',').map(value => {
+    const styleAt = gapRuleLookup(cs.get(`${axis}-rule-style`) || 'none', 'none', value => value);
+    const widthAt = gapRuleLookup(cs.get(`${axis}-rule-width`) || 'medium', 'medium', value => {
       if (value === 'thin' || value === 'medium' || value === 'thick') return value === 'thin' ? 1 : value === 'medium' ? 3 : 5;
       const node = parseLengthValue(value);
       const width = node ? resolveLength(node, {
@@ -2289,16 +2290,16 @@ export class PaintEngine {
       }, 'x') ?? 0 : 0;
       return width > 0 ? Math.max(1, Math.floor(width + 1e-7)) : 0;
     });
-    const colors = splitTopLevel(cs.get(`${axis}-rule-color`) || 'currentColor', ',')
-      .map(value => colorToCss(parseColor(value, cs.color) ?? cs.color));
+    const colorAt = gapRuleLookup(cs.get(`${axis}-rule-color`) || 'currentColor', 'currentColor',
+      value => colorToCss(parseColor(value, cs.color) ?? cs.color));
     const ctx = pctx.ctx;
     ctx.save();
     let previousStyle = '', previousWidth = 0;
     for (const rule of segments) {
-      const style = styles[rule.index % styles.length];
-      const width = widths[rule.index % widths.length];
+      const style = styleAt(rule.index, rule.gapCount);
+      const width = widthAt(rule.index, rule.gapCount);
       if (style === 'none' || style === 'hidden' || !width) continue;
-      const color = colors[rule.index % colors.length];
+      const color = colorAt(rule.index, rule.gapCount);
       if (style === 'solid') {
         ctx.fillStyle = color;
         const center = rule.vertical ? box.x + rule.x : box.y + rule.y;

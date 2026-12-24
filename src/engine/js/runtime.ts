@@ -15,6 +15,7 @@ import {
 } from 'quickjs-emscripten-core';
 import { EngineEvent, dispatchEvent } from '../events/events';
 import { InlineStyleDeclaration } from '../css/styledecl';
+import { canonicalGapProperty, gapPropertyAliases } from '../css/gap-rules';
 import { IDENTITY4, Matrix4, matrix4Multiply, matrix4Translation, parseLengthValue, parseTransformMatrix4, resolveCssPosition, resolveCssTransformOrigin, resolveLength, splitWhitespaceTopLevel } from '../css/values';
 import { applyTextTransform, fontMetrics } from '../text/metrics';
 import {
@@ -3088,7 +3089,12 @@ export class ScriptRuntime {
 
   /** Objeto estilo getComputedStyle (lectura de valores computados). */
   private computedStyleValue(style: any, property: string, element?: any): string {
+    property = canonicalGapProperty(property);
     if (property.startsWith('--')) return style.customProps.get(property) ?? '';
+    if (property === 'gap') {
+      const row = style.get('row-gap'), column = style.get('column-gap');
+      return row === column ? row : `${row} ${column}`;
+    }
     if (property === 'rule-break') {
       const columnBreak = style.get('column-rule-break');
       return columnBreak === style.get('row-rule-break') ? columnBreak : '';
@@ -3343,7 +3349,7 @@ export function cssPropsForBindings(): { CAMEL_PROPS: string[]; KEBAB_PROPS: str
   const kebab = [...new Set([
     ...Object.keys(INITIAL_VALUES), ...SHORTHANDS,
     'top', 'right', 'bottom', 'left', 'word-wrap', 'font-variant-numeric',
-    'backdrop-filter', 'clip-path',
+    'backdrop-filter', 'clip-path', ...gapPropertyAliases,
   ])];
   return { KEBAB_PROPS: kebab, CAMEL_PROPS: kebab.map(camelToKebabInverse) };
 }
@@ -3351,7 +3357,7 @@ export function cssPropsForBindings(): { CAMEL_PROPS: string[]; KEBAB_PROPS: str
 function cssComputedPropsForBindings(): { CAMEL_PROPS: string[]; KEBAB_PROPS: string[] } {
   const kebab = [...new Set([
     ...Object.keys(INITIAL_VALUES), ...SHORTHANDS, 'font-variant-numeric', 'word-wrap',
-    'backdrop-filter', 'clip-path',
+    'backdrop-filter', 'clip-path', ...gapPropertyAliases,
   ])];
   return { KEBAB_PROPS: kebab, CAMEL_PROPS: kebab.map(camelToKebabInverse) };
 }
