@@ -33,6 +33,15 @@ Fecha: 2026-12-14. Repositorio: `Leonisaurov/webrender-engine`.
 
 La cobertura CSS **no está completa**. `COMPATIBILITY.md` es el inventario de referencia y conserva las marcas parciales y pendientes. `ROADMAP.md` registra las mejoras recientes. El siguiente chat debe continuar implementando CSS estándar, comparar con Chromium y actualizar esos dos documentos; no declarar 100% mientras el inventario siga mostrando brechas.
 
+## Alineación de bloques en escritura vertical
+
+`test:css-block-justify-self` suma dos matrices verticales en `vertical-rl`
+y `vertical-lr`. Verifica `justify-self` y `justify-items` en hijos block con
+un eje inline definido, incluidos ajuste al texto, RTL, márgenes auto,
+`self-start/end` y overflow seguro e inseguro. También pasa la regresión
+de flujo de bloques vertical. Siguen pendientes flujos verticales mixtos
+con floats o fragmentación.
+
 ## Insets sticky y verificación de suites
 
 La suite unitaria instrumentada completó 152/152. Una ejecución instrumentada
@@ -42,6 +51,9 @@ un viewport de 1440 px, frente a 15 y 1373 px en el motor. La corrección
 aplica los insets del scrollport al border-box, según
 [CSS Positioned Layout §3.4](https://www.w3.org/TR/css-position-3/#sticky-pos).
 Pasan la comparación focalizada de sticky y la de `@container scroll-state()`.
+Después de la corrección, el segundo diagnóstico completó 187/187 en
+`test:features`. El recorrido interactivo del documento de ejemplo completó
+13/13 comprobaciones, incluidas pestañas, acordeón, formulario y navegación.
 Los casos de insets en ambos lados con restricciones incompatibles siguen
 pendientes.
 
@@ -186,7 +198,7 @@ Ejecuciones anteriores de `npm test` y `npm run test:features` no terminaron: Ch
 - Grid aún marca parciales las interacciones complejas de pistas implícitas y `writing-mode` vertical. Extender las comparaciones de alineación Grid fuera de escritura horizontal.
 - Flexbox aún requiere contribuciones intrínsecas de altura con contenido, grupos de baseline e items con `writing-mode` mixto.
 - `@container`, `@scope`, CSS Nesting, SVG 3D, texto vertical y otras áreas parciales siguen detalladas en `COMPATIBILITY.md`.
-- `justify-self` de bloque se implementó para hijos block en contenedores de escritura horizontal; el comportamiento en contenedores verticales queda fuera de esa implementación.
+- `justify-self` de bloque cubre hijos block con ejes inline definidos. Quedan las combinaciones con fragmentación y otros contextos de formato.
 
 ## Continuación recomendada
 

@@ -18,6 +18,16 @@ import {
 import { computeWhiteSpaceTrimRanges, TrimmedTextRange } from '../text/white-space-trim';
 import { isTextTransformWordBoundary, parseTextTransform, transformTextCharacter } from '../text/text-transform';
 
+const blockInlinePositions = new Set(['start', 'end', 'center', 'left', 'right', 'self-start', 'self-end']);
+
+function blockInlineAlignment(style: ComputedStyle, justifyItems: string) {
+  const declaration = style.get('justify-self');
+  const parts = (declaration === 'auto' ? justifyItems : declaration).trim().toLowerCase().split(/\s+/);
+  const alignment = parts.at(-1) ?? 'normal';
+  const mode = alignment === 'flex-start' ? 'start' : alignment === 'flex-end' ? 'end' : alignment;
+  return { mode, safe: parts[0] === 'safe' };
+}
+
 export interface ViewportInfo { width: number; height: number }
 
 export interface ContainingBlock {
@@ -878,14 +888,10 @@ export class LayoutEngine {
     const padH = box.paddingTop + box.paddingBottom;
     const containerType = cs.containerType;
     const inlineSizeContained = this.isSizeContainedOnAxis(cs, 'x');
-    const parentJustifyItems = cb.box?.style.get('justify-items') ?? 'normal';
     const parentWritingMode = cb.box?.style.get('writing-mode') ?? 'horizontal-tb';
-    const declaredJustifySelf = cs.get('justify-self');
-    const blockJustifyValue = declaredJustifySelf === 'auto' ? parentJustifyItems : declaredJustifySelf;
-    const blockJustifyParts = blockJustifyValue.trim().toLowerCase().split(/\s+/);
-    const blockJustifyMode = blockJustifyParts[blockJustifyParts.length - 1] ?? 'normal';
-    const blockJustifyShrinksAuto = cs.display === 'block' && !/^(?:vertical|sideways)-/.test(parentWritingMode) &&
-      ['start', 'end', 'center', 'left', 'right', 'self-start', 'self-end'].includes(blockJustifyMode);
+    const parentVertical = /^(?:vertical|sideways)-/.test(parentWritingMode);
+    const { mode: justifyMode } = blockInlineAlignment(cs, cb.box?.style.get('justify-items') ?? 'normal');
+    const blockJustifyShrinksAuto = cs.display === 'block' && blockInlinePositions.has(justifyMode);
 
     // Ancho
     let width: number;
@@ -899,7 +905,7 @@ export class LayoutEngine {
       if (explicitWidth !== null) {
         width = cs.boxSizing === 'border-box' ? Math.max(0, explicitWidth - borderW - padW) : explicitWidth;
       } else {
-        if (this.isShrinkToFit(el, cs) || blockJustifyShrinksAuto) {
+        if (this.isShrinkToFit(el, cs) || blockJustifyShrinksAuto && !parentVertical) {
           const avail = Math.max(0, containerW - margins.left - margins.right - padW - borderW);
           let intrinsic = inlineSizeContained ? this.intrinsicContainmentSize(cs, 'x', containerW) : this.measureIntrinsicWidth(el);
           // La medida intrínseca de controles reemplazados es border-box; el
@@ -954,7 +960,16 @@ export class LayoutEngine {
     const contentY = absY + (opts?.marginTopApplied ? 0 : box.marginTop) + box.paddingTop + box.borders[0].width;
     const innerW = width;
     const heightRaw = cs.get('height');
-    const explicitH = this.resolveLen(cs, heightRaw, undefined, cb.height ?? undefined, 'y');
+    let explicitH = this.resolveLen(cs, heightRaw, undefined, cb.height ?? undefined, 'y');
+    const writingMode = cs.get('writing-mode') || 'horizontal-tb';
+    const hasVerticalWriting = /^(?:vertical|sideways)-(?:rl|lr)$/.test(writingMode);
+    if (heightRaw === 'auto' && blockJustifyShrinksAuto && parentVertical && hasVerticalWriting && cb.height !== null) {
+      const maximum = this.measureVerticalInlineContentHeight(el, cs, containerW, false, cb.boxModelPercentageBasis);
+      const available = Math.max(0, cb.height - margins.top - margins.bottom);
+      const usedBorderHeight = maximum <= available ? maximum : Math.max(available,
+        this.measureVerticalInlineContentHeight(el, cs, containerW, true, cb.boxModelPercentageBasis));
+      explicitH = cs.boxSizing === 'border-box' ? usedBorderHeight : Math.max(0, usedBorderHeight - padH - borderH);
+    }
     const minHeight = this.resolveLen(cs, cs.get('min-height'), undefined, cb.height ?? undefined, 'y');
     const maxHeight = this.resolveLen(cs, cs.get('max-height'), undefined, cb.height ?? undefined, 'y');
     const height0 = explicitH !== null
@@ -962,8 +977,6 @@ export class LayoutEngine {
       : null;
 
     const flow = this.flowItemsOf(el);
-    const writingMode = cs.get('writing-mode') || 'horizontal-tb';
-    const hasVerticalWriting = /^(?:vertical|sideways)-(?:rl|lr)$/.test(writingMode);
     const verticalInlineFlow = hasVerticalWriting && !flow.seq.some(item => item.kind === 'block');
     const verticalInlineExtent = height0 ?? Math.max(0,
       (cb.availableHeight ?? cb.height ?? this.viewport.height) - padH - borderH);
@@ -1531,17 +1544,13 @@ export class LayoutEngine {
           marginTopApplied,
           collapsedTopMarginHandled: marginTopApplied && topMargin.nested,
         });
-        const childJustifySelf = cs.get('justify-self');
-        const childJustifyItems = childJustifySelf === 'auto' ? parentCs.get('justify-items') : childJustifySelf;
-        const justifyParts = childJustifyItems.trim().toLowerCase().split(/\s+/);
-        const justifyMode = justifyParts[justifyParts.length - 1] ?? 'normal';
-        const justifySafety = justifyParts[0] === 'safe' || justifyParts[0] === 'unsafe' ? justifyParts[0] : null;
+        const { mode: justifyMode, safe } = blockInlineAlignment(cs, parentCs.get('justify-items'));
         const hasAutoInlineMargin = cs.get('margin-left') === 'auto' || cs.get('margin-right') === 'auto';
         const parentWritingMode = parentCs.get('writing-mode') || 'horizontal-tb';
         if (cs.display === 'block' && !hasAutoInlineMargin && !/^(?:vertical|sideways)-/.test(parentWritingMode) &&
-            ['start', 'end', 'center', 'left', 'right', 'self-start', 'self-end'].includes(justifyMode)) {
+            blockInlinePositions.has(justifyMode)) {
           const freeInline = geom.width - childBox.marginBoxW;
-          const safeOverflow = justifySafety === 'safe' && freeInline < -0.01;
+          const safeOverflow = safe && freeInline < -0.01;
           const parentRtl = parentCs.get('direction') === 'rtl';
           const childWritingMode = cs.get('writing-mode') || 'horizontal-tb';
           const childRtl = cs.get('direction') === 'rtl' && !/^(?:vertical|sideways)-/.test(childWritingMode);
@@ -1691,9 +1700,29 @@ export class LayoutEngine {
         const childX = verticalRightToLeft
           ? blockCursor - childBox.marginRight - childBox.width
           : blockCursor + childBox.marginLeft;
-        const childY = rtlInline && geom.cbHeight !== null
-          ? geom.y + geom.cbHeight - childBox.marginBottom - childBox.height
-          : geom.y + childBox.marginTop;
+        let childY = geom.y + childBox.marginTop;
+        if (geom.cbHeight !== null) {
+          const free = geom.cbHeight - childBox.marginBoxH;
+          const { mode, safe } = blockInlineAlignment(item.style, parentCs.get('justify-items'));
+          const autoMargins = Number(childBox.marginTopAuto) + Number(childBox.marginBottomAuto);
+          if (autoMargins && free >= 0) {
+            const margin = free / autoMargins;
+            if (childBox.marginTopAuto) {
+              childBox.marginTop = margin;
+              childY += margin;
+            }
+            if (childBox.marginBottomAuto) childBox.marginBottom = margin;
+          } else if (item.style.display !== 'block' || autoMargins || !blockInlinePositions.has(mode) || safe && free < 0) {
+            if (rtlInline) childY += free;
+          } else {
+            const itemMode = item.style.get('writing-mode');
+            const itemStartsAtBottom = /^(?:vertical|sideways)-/.test(itemMode) &&
+              (item.style.get('direction') === 'rtl') !== (itemMode === 'sideways-lr');
+            const alignBottom = mode === 'right' || mode === 'start' && rtlInline || mode === 'end' && !rtlInline ||
+              mode === 'self-start' && itemStartsAtBottom || mode === 'self-end' && !itemStartsAtBottom;
+            childY += mode === 'center' ? free / 2 : alignBottom ? free : 0;
+          }
+        }
         const contentDx = verticalRightToLeft
           ? childX + childBox.width - originalRight
           : childX - originalX;
@@ -2942,8 +2971,8 @@ export class LayoutEngine {
     }
   }
 
-  /** Intrinsic physical inline extent for a vertical flex item with auto height. */
-  measureVerticalFlexItemHeight(
+  /** Intrinsic physical inline extent of a vertical box with auto height. */
+  measureVerticalInlineContentHeight(
     el: Element, style: ComputedStyle, width: number, minimum: boolean, boxModelPercentageBasis?: number,
   ): number {
     const probe = this.layoutElement(el, style, {

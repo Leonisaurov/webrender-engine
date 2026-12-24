@@ -264,7 +264,7 @@ export function createFlexLayout(engine: LayoutEngine) {
       const style = item.style;
       if (/^(?:vertical|sideways)-/.test(style.get('writing-mode')) &&
           engine.resolveLen(style, style.get('height'), undefined, undefined, 'y') === null) {
-        return engine.measureVerticalFlexItemHeight(item.element, style, width, minimum, boxModelPercentageBasis);
+        return engine.measureVerticalInlineContentHeight(item.element, style, width, minimum, boxModelPercentageBasis);
       }
       return engine.layoutElement(item.element, style, {
         width, height: null, boxModelPercentageBasis, x: 0, y: 0, box: null, isInitial: false,

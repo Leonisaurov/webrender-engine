@@ -66,6 +66,30 @@ const cases = [
       { style: 'width:20px;height:10px;justify-self:stretch' },
     ],
   },
+  {
+    id: 'vertical-rl-inline-alignment',
+    parent: 'position:fixed;left:160px;top:270px;width:120px;height:110px;display:block;writing-mode:vertical-rl',
+    children: [
+      { style: 'width:15px;height:20px;justify-self:end' },
+      { style: 'width:15px;height:20px;justify-self:center;margin-top:3px;margin-bottom:7px' },
+      { style: 'width:15px;height:20px;justify-self:left' },
+      { style: 'width:15px;height:20px;justify-self:right' },
+      { style: 'width:15px;height:125px;justify-self:safe end' },
+      { style: 'width:15px;height:125px;justify-self:unsafe end' },
+    ],
+  },
+  {
+    id: 'vertical-lr-rtl-self-and-auto-margins',
+    parent: 'position:fixed;left:300px;top:270px;width:120px;height:110px;display:block;writing-mode:vertical-lr;direction:rtl;justify-items:center',
+    children: [
+      { style: 'width:18px;height:20px' },
+      { style: 'width:18px;height:20px;direction:ltr;justify-self:self-start' },
+      { style: 'width:18px;height:20px;direction:ltr;justify-self:self-end' },
+      { style: 'width:18px;height:20px;writing-mode:horizontal-tb;justify-self:self-start' },
+      { style: 'width:18px;height:20px;margin-top:auto;margin-bottom:auto;justify-self:end' },
+      { style: 'width:18px;justify-self:center;font:16px/20px monospace;white-space:nowrap', text: 'ABCDE' },
+    ],
+  },
 ];
 
 const browser = await pw.chromium.launch({ args: ['--no-sandbox'] });

@@ -1,5 +1,11 @@
 # ROADMAP — Etapas y objetivos
 
+## Alineación de bloques en escritura vertical
+
+`justify-self` y `justify-items` ajustan y alinean hijos block en el eje inline
+vertical. La comparación cubre ambos sentidos de escritura vertical,
+márgenes auto, RTL, `self-start/end`, posiciones físicas y overflow seguro.
+
 ## Insets de sticky al desplazar la página
 
 El scrollport aplica los insets a los bordes de la caja sticky y conserva los

@@ -189,7 +189,9 @@ tablas y SVG · ✅
 `justify-self` posiciona hijos de bloque con start/end/center y bordes físicos;
 `justify-items` llega a `justify-self:auto`; anchos auto alineados se ajustan al
 contenido, `safe/unsafe` conserva la regla de overflow, RTL cambia el inicio
-lógico y los márgenes auto mantienen su prioridad en escritura horizontal · ✅
+lógico y los márgenes auto mantienen su prioridad. En bloques de escritura
+vertical se compara el ajuste de alto y el alineamiento de hijos block
+en un eje inline definido, con RTL, escritura mixta, márgenes auto y overflow · ✅
 Altos: auto, explícitos, porcentajes contra
 altura definida propia, min/max · ✅ margin auto centrado · ✅ box-sizing
 content-box/border-box · ✅ Flexbox: dirección fila/columna + reverse, wrap,
