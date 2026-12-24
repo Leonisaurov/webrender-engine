@@ -37,6 +37,8 @@ interface FlexItem {
   isAnonymousText?: boolean;
   minContentHeight?: number;
   maxContentHeight?: number;
+  /** The resolved flex-basis supplies the main size in place of width/height. */
+  hasResolvedBasis?: boolean;
   /** Shared baseline offset of the item's border box in a vertical flex container. */
   verticalBaseline?: { offset: number; fromEnd: boolean };
 }
@@ -288,6 +290,8 @@ export function createFlexLayout(engine: LayoutEngine) {
           // conserva el modelo de caja de width/height: content-box debe sumar
           // padding y bordes; border-box ya los incluye.
           base = resolved + (st.boxSizing === 'border-box' ? 0 : item.itemPadMain + item.itemBorderMain);
+          item.hasResolvedBasis = !basisRaw.includes('%') || explicitMain !== null ||
+            (mainIsX && !verticalInlineFlex && mainSize < INTRINSIC_SENTINEL - 1);
         }
       }
       if (base === null) {
@@ -1052,7 +1056,8 @@ export function createFlexLayout(engine: LayoutEngine) {
     const autoSizeWithMargins = st.get(mainDimension) === 'auto' && mainMargins > 0.01;
     const verticalIntrinsicHeight = !mainIsX && /^(?:vertical|sideways)-/.test(st.get('writing-mode')) &&
       /^(auto|min-content|max-content|fit-content|.*%)$/.test(st.get('height'));
-    if (Math.abs(item.mainSize - item.baseSize) <= 0.5 && !autoSizeWithMargins && !verticalIntrinsicHeight) return st;
+    if (Math.abs(item.mainSize - item.baseSize) <= 0.5 &&
+        !item.hasResolvedBasis && !autoSizeWithMargins && !verticalIntrinsicHeight) return st;
     const longhands = new Map(st.longhands);
     const dimension = item.mainSize - (st.boxSizing === 'border-box' ? 0 : item.itemPadMain + item.itemBorderMain);
     longhands.set(mainIsX ? 'width' : 'height', `${Math.max(0, dimension)}px`);

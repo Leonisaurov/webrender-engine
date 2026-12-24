@@ -246,11 +246,26 @@ const cases = [
     parent: 'writing-mode:vertical-rl;flex-direction:column;align-items:flex-start;row-gap:7px',
     children: ['width:25px;height:28px;margin-inline:10%;padding:5%', 'width:20px;height:30px'],
   },
+  {
+    id: 'vertical-row-definite-flex-basis-overrides-height',
+    parent: 'writing-mode:vertical-rl;align-items:flex-start;column-gap:5px',
+    children: ['width:25px;height:65px;min-height:0;flex:0 0 21px;padding:3px', 'width:20px;height:20px'],
+  },
+  {
+    id: 'vertical-column-definite-flex-basis-overrides-width',
+    parent: 'writing-mode:vertical-lr;flex-direction:column;align-items:flex-start',
+    children: ['width:65px;height:25px;min-width:0;flex:0 0 21px;padding:4px;box-sizing:border-box', 'width:20px;height:20px'],
+  },
+  {
+    id: 'horizontal-row-definite-flex-basis-overrides-width',
+    parent: 'writing-mode:horizontal-tb;align-items:flex-start',
+    children: ['width:65px;height:25px;min-width:0;flex:0 0 0px', 'width:20px;height:20px'],
+  },
 ];
 
 const browser = await pw.chromium.launch({ args: ['--no-sandbox'] });
 try {
-  const page = await browser.newPage({ viewport: { width: 700, height: 1760 } });
+  const page = await browser.newPage({ viewport: { width: 700, height: 1920 } });
   const markup = cases.map((test, index) => {
     const location = `position:fixed;left:${20 + index % 4 * 160}px;top:${20 + Math.floor(index / 4) * 160}px`;
     const declarations = test.flow
@@ -294,13 +309,13 @@ try {
       body: Buffer.from(html).toString('base64'),
     })));
   });
-  await page.goto(`${base}/?doc=${encodeURIComponent(fixture)}&vw=700&vh=1760`,
+  await page.goto(`${base}/?doc=${encodeURIComponent(fixture)}&vw=700&vh=1920`,
     { waitUntil: 'domcontentloaded', timeout: 30000 });
   await fulfilled;
   await page.waitForFunction(() => window.__ENGINE__?.ready === true, null, { timeout: 30000 });
   const actual = await page.evaluate(`(${collect})(window.__ENGINE__.document)`);
 
-  const reference = await browser.newPage({ viewport: { width: 700, height: 1760 } });
+  const reference = await browser.newPage({ viewport: { width: 700, height: 1920 } });
   await reference.goto('about:blank');
   await reference.evaluate(html => {
     document.open();

@@ -216,6 +216,8 @@ columna con hijos de tamaño definido. Las filas verticales alinean primera y
 última baseline con las líneas de texto y la síntesis central o alfabética
 desde el borde. Las columnas añaden grupos de baseline con items horizontales
 y verticales y verifican el borde de agrupamiento con `wrap-reverse` en RTL.
+Un `flex-basis` definido fija el tamaño usado incluso si el reparto flexible
+conserva el tamaño base. Se compararon un alto, un ancho y una base de cero.
 Con alto definido, márgenes y padding porcentuales de los items usan el
 tamaño inline del contenedor en filas, columnas y escritura mixta. La
 geometría y los longhands físicos de CSSOM se comparan con Chromium.

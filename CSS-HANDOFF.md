@@ -78,6 +78,14 @@ En el commit base pasaron typecheck, build y las 22 comparaciones existentes.
 124. La última línea de `test:features` fue la prueba de `@container style()`,
 inmediatamente antes del bloque de `@scope`.
 
+## Flexbox con base definida
+
+La matriz suma 46 configuraciones. Una base definida prevalece sobre el
+tamaño preferido cuando el reparto conserva esa base, incluidos una fila
+vertical, una columna vertical y una fila horizontal con base cero.
+`typecheck`, build, la matriz vertical y las pruebas de ratio y tamaño mínimo
+automático pasan. Las bases intrínsecas siguen en el inventario parcial.
+
 ## Porcentajes del box model en Flexbox vertical
 
 La comparación pasa 43 configuraciones. Tres casos verifican que los
