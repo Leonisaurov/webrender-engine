@@ -69,6 +69,14 @@ integración con snap.
 [CSS Scroll Anchoring §2](https://www.w3.org/TR/css-scroll-anchoring-1/#description) ·
 [WPT](https://wpt.live/css/css-scroll-anchoring/).
 
+La matriz llega a 23 casos con la supresión por `position`. Una caja de 50 px
+salía del flujo en una fixture de WPT y el offset de Aurora cambiaba de 200 a
+175. Ahora permanece en 200, igual que Chromium. Los cambios entre dos modos
+en flujo o entre dos modos fuera de flujo conservan el ajuste. Un ancestro con
+`overflow:hidden` sin contenido desbordado permite examinar sus descendientes.
+Pasaron cinco subpruebas de `position-change-heuristic`,
+`position-change-heuristic-in-nested-scroll-box` y `exclude-fixed-position`.
+
 ## Filas y gaps cíclicos de Grid horizontal
 
 Las filas porcentuales de un grid horizontal con alto indefinido se miden

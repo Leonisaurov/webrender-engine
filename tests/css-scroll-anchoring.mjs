@@ -13,7 +13,8 @@ const markup = `<!doctype html><style>
 </style><div id="spacer"></div><div id="first"></div><section id="anchor" tabindex="-1"><span id="inline" tabindex="-1">Reading position</span></section><div id="tail"></div>
 <div id="css-value"></div><div id="inline-value" style="overflow-anchor:none;overflow-anchor:somewhere"></div><div id="resolved"></div>`;
 const cases = ['insert-before', 'remove-before', 'root-opt-out', 'excluded-sibling', 'suppress-margin-change',
-  'at-origin', 'focused-element', 'focused-inline', 'focus-excluded', 'focus-noneditable'];
+  'at-origin', 'focused-element', 'focused-inline', 'focus-excluded', 'focus-noneditable',
+  'out-of-flow', 'into-flow', 'still-in-flow', 'still-out-of-flow'];
 const nestedMarkup = `<!doctype html><style>
   html, body { margin: 0 }
   #above { height: 20px }
@@ -43,7 +44,9 @@ function exercise(test) {
   root.style.setProperty('overflow-anchor', test === 'root-opt-out' ? 'none' : 'auto');
   first.style.setProperty('overflow-anchor', test === 'excluded-sibling' ? 'none' : 'auto');
   if (test === 'focus-excluded') anchor.style.overflowAnchor = 'none';
-  const offset = test === 'at-origin' ? 0 : test === 'excluded-sibling' || focus ? 600 : 670;
+  const initiallyAbsolute = test === 'into-flow' || test === 'still-out-of-flow';
+  if (initiallyAbsolute) first.style.position = 'absolute';
+  const offset = test === 'at-origin' ? 0 : test === 'excluded-sibling' || focus || initiallyAbsolute ? 600 : 670;
   window.scrollTo(0, offset);
   if (focus) {
     const target = test === 'focused-element' ? anchor : document.getElementById('inline');
@@ -57,6 +60,9 @@ function exercise(test) {
   } else if (test === 'suppress-margin-change') {
     anchor.style.marginTop = '48px';
   } else {
+    if (test === 'out-of-flow') first.style.position = 'absolute';
+    if (test === 'into-flow' || test === 'still-in-flow') first.style.position = 'relative';
+    if (test === 'still-out-of-flow') first.style.position = 'fixed';
     const newContent = document.createElement('div');
     newContent.style.height = '48px';
     document.body.insertBefore(newContent, anchor);

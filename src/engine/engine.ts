@@ -518,6 +518,7 @@ export class RenderEngine {
   private smoothScroll: { fromY: number; toY: number; fromX: number; toX: number; start: number; duration: number } | null = null;
   private smoothElementScrolls = new Map<Element, { fromY: number; toY: number; fromX: number; toX: number; start: number; duration: number }>();
   private scrolledElements = new Set<Element>();
+  private scrollAnchorSuppressed = new Set<Element>();
   private lastFrameTime = 0;
   private running = false;
   private styleSnapshotPending = false;
@@ -749,6 +750,7 @@ export class RenderEngine {
     this.baseUrl = url;
     this.rootScroll = { x: 0, y: 0 };
     this.scrolledElements.clear();
+    this.scrollAnchorSuppressed.clear();
     this.rootLastScrollDirection = 'none';
     this.lastScrollStateQuerySignature = null;
     this.consoleEntries = [];
@@ -940,6 +942,7 @@ export class RenderEngine {
     this.layoutEngine.invalidateIntrinsicMeasurements();
     const engine = this.styleEngine;
     const full = this.fullCascade;
+    const anchoring = this.rootScroll.x || this.rootScroll.y || this.scrolledElements.size;
     this.fullCascade = false;
     // Las pistas de pseudoelementos dependen de clases y ancestros; una
     // recascada completa (carga, cambio de clase) las invalida.
@@ -975,6 +978,18 @@ export class RenderEngine {
       if (need) {
         const oldCs = cs;
         selfCs = engine.computeStyle(el, parentCs);
+        const oldPosition = anchoring
+          ? oldCs?.position ?? (el as Element & { _primaryBox?: Box })._primaryBox?.style.position
+          : undefined;
+        if (oldPosition && oldPosition !== selfCs.position &&
+            (oldPosition === 'absolute' || oldPosition === 'fixed') !==
+            (selfCs.position === 'absolute' || selfCs.position === 'fixed')) {
+          // A position change that removes or restores an in-flow box can
+          // otherwise move an unrelated anchor in the same scrollport.
+          for (let ancestor = el.parentElement; ancestor; ancestor = ancestor.parentElement) {
+            if (ancestor === htmlEl || this.scrolledElements.has(ancestor)) this.scrollAnchorSuppressed.add(ancestor);
+          }
+        }
         selfCs.viewportRef = this.viewport;
         selfCs.rootFontSizeRef = (this.styleEngine.ctx as any).rootFontSize ?? 16;
         el._computedStyle = selfCs;
@@ -1363,6 +1378,7 @@ export class RenderEngine {
       this.layoutDocumentPass();
     }
     this.adjustScrollAnchors(anchors);
+    this.scrollAnchorSuppressed.clear();
     if (hasScrollStates) this.lastScrollStateQuerySignature = this.containerQuerySignature();
   }
 
@@ -1372,7 +1388,8 @@ export class RenderEngine {
       const { style } = box;
       const axis = verticalWritingMode(style) ? 'x' : 'y';
       const offset = scroll[axis];
-      if (!offset || style.get('writing-mode').endsWith('-rl') || style.get('scroll-snap-type') !== 'none' ||
+      if (!offset || this.scrollAnchorSuppressed.has(box.element) || style.get('writing-mode').endsWith('-rl') ||
+          style.get('scroll-snap-type') !== 'none' ||
           style.get('overflow-anchor') === 'none') return;
 
       const path = findScrollAnchor(box, {
@@ -1407,6 +1424,7 @@ export class RenderEngine {
     const adjustments: Array<{ element: Element; oldX: number; oldY: number; newX: number; newY: number }> = [];
     for (const { path, offset, axis } of anchors) {
       const previous = path[0];
+      if (this.scrollAnchorSuppressed.has(previous.element)) continue;
       const element = previous.element as Element & { _primaryBox?: Box; _scrollX?: number; _scrollY?: number };
       const box = element._primaryBox;
       const isRoot = box === this.rootBox;
@@ -2862,6 +2880,7 @@ export class RenderEngine {
     this.smoothScroll = null;
     this.smoothElementScrolls.clear();
     this.scrolledElements.clear();
+    this.scrollAnchorSuppressed.clear();
     this.input?.detach();
     this.scriptRuntime?.dispose();
     for (const { query, listener } of this.hostMediaFeatureListeners) {

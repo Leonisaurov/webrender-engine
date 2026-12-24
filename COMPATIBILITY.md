@@ -332,7 +332,9 @@ posición de lectura del viewport y de scrollports anidados en escritura horizon
 y `vertical-lr`, incluidos scrollports RTL.
 `overflow-anchor:auto|none` se valida en hojas, estilos inline y `CSS.supports()`.
 Aplica el opt-out raíz o de subárbol, `scroll-padding` y los cambios de estilo
-que suprimen el ajuste en la caja ancla y sus ancestros. El ajuste anidado usa
+que suprimen el ajuste en la caja ancla y sus ancestros. Si un elemento del
+scrollport entra o sale del flujo por `position`, se suprime el ajuste incluso
+cuando ese elemento no es el ancla. El ajuste anidado usa
 coordenadas relativas al scrollport. El área enfocada tiene prioridad si es
 visible y elegible. Quedan pendientes los scrollports con eje de bloque invertido,
 la coincidencia activa de búsqueda y la interacción con snap · 🟡 CSS Scroll Snap: `scroll-snap-type`,

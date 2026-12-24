@@ -11,6 +11,8 @@ en la primera lectura tras una mutación. Un área enfocada y visible tiene
 prioridad, incluido su bloque contenedor cuando el foco está en un inline.
 En `vertical-lr`, el ajuste sigue `scrollLeft` y el viewport incluye el
 desbordamiento de las columnas en su ancho desplazable.
+El ajuste se suprime cuando un cambio a o desde `absolute`/`fixed` altera el
+flujo del scrollport, incluidos los casos de WPT con overflow intermedio.
 
 ## Filas de Grid con altura indefinida
 

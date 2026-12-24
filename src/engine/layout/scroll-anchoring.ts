@@ -29,6 +29,10 @@ function intersects(box: Box, port: Scrollport): boolean {
   return box.x + box.width > port.left && box.x < port.right && box.y + box.height > port.top && box.y < port.bottom;
 }
 
+function hasIndependentScrolling(box: Box): boolean {
+  return !!box.scroll && (box.scroll.contentW > box.contentW || box.scroll.contentH > box.contentH);
+}
+
 function focusedAnchor(scroller: Box, port: Scrollport, focus: Element): Box[] | null {
   let element: Element | null = focus;
   const ancestors: Box[] = [];
@@ -38,7 +42,7 @@ function focusedAnchor(scroller: Box, port: Scrollport, focus: Element): Box[] |
       if (element._computedStyle?.get('overflow-anchor') === 'none') return null;
       continue;
     }
-    if (excluded(box) || (box.scroll && ancestors.length)) return null;
+    if (excluded(box) || (ancestors.length && hasIndependentScrolling(box))) return null;
     if (ancestors.length || viable(box)) ancestors.push(box);
   }
   if (element !== scroller.element || !ancestors.length || !intersects(ancestors[0], port)) return null;
@@ -61,7 +65,7 @@ export function findScrollAnchor(scroller: Box, port: Scrollport, focus: Element
       box.y >= port.top && box.y + box.height <= port.bottom;
     if (candidate && contained) return path;
 
-    if (!box.scroll) {
+    if (!hasIndependentScrolling(box)) {
       for (const child of box.children) {
         const anchor = search(child);
         if (anchor) return anchor;
