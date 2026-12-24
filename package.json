@@ -79,6 +79,7 @@
     "test:css-grid-vertical-writing": "node tests/css-grid-vertical-writing.mjs",
     "test:css-flex-safe-alignment": "node tests/css-flex-safe-alignment.mjs",
     "test:css-flex-wrap-gaps": "node tests/css-flex-wrap-gaps.mjs",
+    "test:css-solid-box-pixels": "node tests/css-solid-box-pixels.mjs",
     "test:css-flex-vertical-writing": "node tests/css-flex-vertical-writing.mjs",
     "test:css-block-justify-self": "node tests/css-block-justify-self.mjs",
     "test:css-block-margin-collapse": "node tests/css-block-margin-collapse.mjs",

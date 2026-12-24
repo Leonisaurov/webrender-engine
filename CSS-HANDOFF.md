@@ -62,8 +62,11 @@ columna con `row-gap:20%` y ancho automático conserva un ancho de 100 px
 porque ese porcentaje es cíclico. La matriz vertical alcanza 50 casos.
 Pasaron las matrices de colapso de márgenes, clearance y Scroll Anchoring.
 Las cuatro fixtures contrastadas con sus referencias suman 54 rectángulos
-iguales. En los diffs de imagen, `002` y `004` tienen cero píxeles distintos.
-`001` y `003` conservan 328 y 656 píxeles distintos, respectivamente.
+iguales. Los 328 y 656 píxeles distintos de `001` y `003` venían del suavizado
+de bordes con origen fraccionario. El ajuste de los bordes sólidos y sus fondos
+a la cuadrícula de píxeles CSS deja los cuatro reftests con cero diferencias.
+`test:css-solid-box-pixels` pasó de 84 y 521 píxeles distintos a cero en DPR
+1 y 2 y conserva `getBoundingClientRect().left` en 12,5 px.
 [CSS Gaps §2.3](https://www.w3.org/TR/css-gaps-1/#gap-percent) ·
 [WPT de gaps flex](https://wpt.live/css/css-flexbox/flexbox-column-row-gap-001.html).
 

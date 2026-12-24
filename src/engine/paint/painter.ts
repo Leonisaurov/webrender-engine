@@ -1905,6 +1905,7 @@ export class PaintEngine {
     if (w <= 0 || h <= 0) return;
     if ((box as any)._hideEmptyCellPaint) return;
     this.paintBackdropFilter(box, pctx);
+    if (this.paintSolidBox(box, pctx)) return;
 
     // sombra exterior: se renderiza en un canvas fuera de pantalla para no
     // contaminar el contenido (blur + destination-out solo en el offscreen)
@@ -2217,6 +2218,53 @@ export class PaintEngine {
 
     // `border-image` reemplaza al borde normal una vez que la imagen está lista.
     if (!this.paintBorderImage(box, pctx)) this.paintBorders(box, pctx);
+  }
+
+  private paintSolidBox(box: Box, pctx: PaintCtx): boolean {
+    const { style, borders, borderRadius } = box;
+    if (box.transform || box.transform3D || borderRadius.some(([x, y]) => x && y) ||
+        style.backgroundImages.length || style.boxShadowList.length ||
+        style.get('background-clip') !== 'border-box' || style.get('border-image-source') !== 'none' ||
+        style.get('filter') !== 'none') return false;
+
+    const background = (window as any).__noBg ? null : style.backgroundColor;
+    const border = (window as any).__noBorders ? undefined : borders.find(edge => edge.width > 0);
+    if (!border && !background?.a) return true;
+    if (border && borders.some(({ width, style, color }) => width > 0 && (style !== 'solid' ||
+        color.r !== border.color.r || color.g !== border.color.g || color.b !== border.color.b ||
+        color.a !== border.color.a))) return false;
+
+    const { ctx, opts } = pctx;
+    const matrix = ctx.getTransform();
+    if (matrix.a !== opts.dpr || matrix.d !== opts.dpr || matrix.b || matrix.c) return false;
+
+    // Snap CSS pixel edges before applying the device scale. Keep fractional
+    // layout and hit-test coordinates on Box and use the same bounds for both
+    // fills so adjacent pieces of the border cannot leave anti-aliased seams.
+    const left = Math.round(box.x);
+    const top = Math.round(box.y);
+    const right = Math.round(box.x + box.width);
+    const bottom = Math.round(box.y + box.height);
+    ctx.save();
+    if (background?.a) {
+      ctx.fillStyle = colorToCss(background);
+      ctx.fillRect(left, top, right - left, bottom - top);
+    }
+    if (border) {
+      const innerLeft = Math.round(box.x + borders[3].width);
+      const innerTop = Math.round(box.y + borders[0].width);
+      const innerRight = Math.round(box.x + box.width - borders[1].width);
+      const innerBottom = Math.round(box.y + box.height - borders[2].width);
+      ctx.beginPath();
+      ctx.rect(left, top, right - left, bottom - top);
+      if (innerRight > innerLeft && innerBottom > innerTop) {
+        ctx.rect(innerLeft, innerTop, innerRight - innerLeft, innerBottom - innerTop);
+      }
+      ctx.fillStyle = colorToCss(border.color);
+      ctx.fill('evenodd');
+    }
+    ctx.restore();
+    return true;
   }
 
   private paintColumnRules(box: Box, pctx: PaintCtx) {

@@ -12,6 +12,8 @@ El margen superior exterior de un primer hijo flex o grid colapsa con su
 padre de bloque cuando no hay una barrera en el padre.
 Los flex de bloque `vertical-lr` con ancho automático resuelven el tamaño a
 partir de las líneas o items y completan los 12 rectángulos del WPT `004`.
+Los cuatro reftests de gaps flex coinciden también en píxeles tras ajustar la
+pintura de rellenos y bordes sólidos rectangulares.
 
 ## Anclaje del scroll raíz y anidado
 

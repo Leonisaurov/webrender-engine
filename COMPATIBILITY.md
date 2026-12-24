@@ -460,7 +460,10 @@ tres tokens coinciden con Chromium y ocho composiciones visuales dan 0% de
 diferencia a DPR 1/2 · ✅ `background-origin` border/padding/content-box; el tamaño y
 posición usan su caja y el pintado respeta `background-clip` · ✅
 `background-clip` padding-box/content-box y `text` · ✅ `background-repeat: space/round` · ✅ Bordes
-por lado con estilos solid/dashed/dotted y radios · ✅ `background-attachment: scroll/fixed/local` (fixed anclado al viewport; local sigue el scroll del contenedor) · ✅ Sombras exteriores ·
+por lado con estilos solid/dashed/dotted y radios. Las cajas sin radio con
+bordes del mismo color y relleno sólido ajustan sus contornos en pintura a
+la cuadrícula de píxeles CSS, manteniendo geometría fraccionaria en CSSOM
+· ✅ `background-attachment: scroll/fixed/local` (fixed anclado al viewport; local sigue el scroll del contenedor) · ✅ Sombras exteriores ·
 ✅ `background-blend-mode` con modos CSS de mezcla por capa, incluida la pintura cacheada ·
 ✅ Opacidad por grupo · ✅ Transform 2D con transform-origin · ✅ Clipping por
 overflow con radios anidados · ✅ Texto con letter-spacing (ctx nativo),
