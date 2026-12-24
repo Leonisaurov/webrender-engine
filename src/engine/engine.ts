@@ -16,6 +16,7 @@ import { createGridLayout } from './layout/grid';
 import { createTableLayout } from './layout/table';
 import { installReplacedLayout } from './layout/replaced';
 import { Box, findBox } from './layout/box';
+import { findScrollAnchor, scrollAnchorDelta } from './layout/scroll-anchoring';
 import { PaintEngine } from './paint/painter';
 import { InputController } from './events/input';
 import { EngineEvent, dispatchEvent } from './events/events';
@@ -1330,6 +1331,8 @@ export class RenderEngine {
   // Layout y paint
   // -----------------------------------------------------------------------
   layoutDocument() {
+    const previousScrollY = this.rootScroll.y;
+    const anchor = this.findRootScrollAnchor();
     const hasQueries = this.hasContainerQueries();
     const hasScrollStates = this.hasScrollStateContainerQueries();
     const hasUnits = this.hasContainerUnits();
@@ -1339,16 +1342,12 @@ export class RenderEngine {
     ].join('|');
     let state = hasQueries || hasUnits ? signature() : null;
     this.layoutDocumentPass();
-    if (state === null) {
-      if (hasScrollStates) this.lastScrollStateQuerySignature = this.containerQuerySignature();
-      return;
-    }
 
     // Container sizes only become authoritative after layout. If that changes
     // a query result or a cq-unit basis, recascade and relayout until stable.
     // Bound the feedback loop while size containment and cycle prevention are
     // still incomplete.
-    for (let pass = 0; pass < 4; pass++) {
+    for (let pass = 0; state !== null && pass < 4; pass++) {
       const laidOutState = signature();
       if (laidOutState === state) break;
       state = laidOutState;
@@ -1357,7 +1356,42 @@ export class RenderEngine {
       this.dirtyStyle = false;
       this.layoutDocumentPass();
     }
+    if (anchor) this.adjustRootScrollAnchor(anchor, previousScrollY);
     if (hasScrollStates) this.lastScrollStateQuerySignature = this.containerQuerySignature();
+  }
+
+  private findRootScrollAnchor(): Box[] | null {
+    const box = this.rootBox;
+    if (!box || box.element !== this.document?.documentElement || !this.rootScroll.y || this.smoothScroll ||
+        verticalWritingMode(box.style) || box.style.get('scroll-snap-type') !== 'none' ||
+        box.style.get('overflow-anchor') === 'none') return null;
+
+    const { x, y } = this.rootScroll;
+    const { width, height } = this.viewport;
+    const { style } = box;
+    return findScrollAnchor(box, {
+      left: x + this.resolveScrollSnapLength(style, style.get('scroll-padding-left'), 'x', width),
+      top: y + this.resolveScrollSnapLength(style, style.get('scroll-padding-top'), 'y', height),
+      right: x + width - this.resolveScrollSnapLength(style, style.get('scroll-padding-right'), 'x', width),
+      bottom: y + height - this.resolveScrollSnapLength(style, style.get('scroll-padding-bottom'), 'y', height),
+    });
+  }
+
+  private adjustRootScrollAnchor(anchor: Box[], previousY: number) {
+    const delta = scrollAnchorDelta(anchor, element => (element as Element & { _primaryBox?: Box })._primaryBox);
+    if (!delta) return;
+
+    const oldY = this.rootScroll.y;
+    const newY = Math.max(0, Math.min(previousY + delta, this.documentHeight - this.viewport.height));
+    if (oldY === newY) return;
+    const root = anchor[0].element;
+    const { x } = this.rootScroll;
+    this.rootScroll.y = newY;
+    this.backdropRevision++;
+    this.notifyScrollStateChanged(root, x, oldY, x, newY);
+    queueMicrotask(() => {
+      if (root === this.document?.documentElement) this.dispatchScrollEvent(root);
+    });
   }
 
   private layoutDocumentPass() {

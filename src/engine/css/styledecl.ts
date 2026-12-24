@@ -13,6 +13,13 @@ function kebabToCamel(name: string): string {
   return name.replace(/-([a-z])/g, (_, c) => c.toUpperCase());
 }
 
+export function isValidDeclarationValue(property: string, value: string): boolean {
+  const environment = environmentSyntax(value);
+  if (environment === 'invalid') return false;
+  return property !== 'overflow-anchor' || environment === 'valid' || /\bvar\(/i.test(value) ||
+    /^(auto|none|inherit|initial|unset|revert|revert-layer)$/i.test(value.trim());
+}
+
 export class InlineStyleDeclaration {
   private _props: Map<string, string> = new Map(); // kebab-case → valor
   private _owner: Element | null;
@@ -30,7 +37,10 @@ export class InlineStyleDeclaration {
       if (idx > 0) {
         const name = decl.slice(0, idx).trim().toLowerCase();
         const value = decl.slice(idx + 1).trim();
-        if (name && value && environmentSyntax(value) !== 'invalid') this._props.set(name, value);
+        const grammarValue = name === 'overflow-anchor' ? value.replace(/\s*!\s*important\s*$/i, '') : value;
+        if (name && value && isValidDeclarationValue(name, grammarValue)) {
+          this._props.set(name, value);
+        }
       }
     }
     this._invalidate(previous);
@@ -54,7 +64,7 @@ export class InlineStyleDeclaration {
     const norm = name.toLowerCase();
     if (value === null || value === undefined || value === '') this._props.delete(norm);
     else if (priority.trim() && priority.trim().toLowerCase() !== 'important' ||
-             environmentSyntax(String(value)) === 'invalid') return;
+             !isValidDeclarationValue(norm, String(value))) return;
     else this._props.set(norm, `${String(value).replace(/\s*!important\s*$/i, '')}${priority.trim() ? ' !important' : ''}`);
     this._invalidate(previous);
   }

@@ -48,7 +48,7 @@ no se reajusta el puntero de
 
 ## Módulos CSS pendientes de inventario
 
-❌ CSS Anchor Positioning, CSS View Transitions, CSS Scroll Anchoring y CSS Paged
+❌ CSS Anchor Positioning, CSS View Transitions y CSS Paged
 Media (`@page` y cajas de margen). La auditoría inicial cruzó las familias de
 [WPT](https://github.com/web-platform-tests/wpt/tree/master/css) con el
 [CSS Snapshot](https://www.w3.org/TR/CSS/) y el motor. Falta completar la
@@ -327,7 +327,13 @@ hit-testing comparten la geometría con radios elípticos; el `fixed` que escapa
 la expansión de un solo eje y los insets negativos tienen pruebas específicas.
 Chromium actual difiere en esos dos últimos casos según CSS Overflow 3 · ✅
 scroll de contenedores (rueda, scrollbars, scrollTop) y `overscroll-behavior`
-auto/contain/none para el encadenamiento · 🟡 CSS Scroll Snap: `scroll-snap-type`,
+auto/contain/none para el encadenamiento · 🟡 CSS Scroll Anchoring conserva la
+posición de lectura del viewport horizontal cuando cambia contenido anterior.
+`overflow-anchor:auto|none` se valida en hojas, estilos inline y `CSS.supports()`.
+Aplica el opt-out raíz o de subárbol, `scroll-padding` y los cambios de estilo
+que suprimen el ajuste en la caja ancla y sus ancestros. Pendientes los
+scrollports anidados, el eje de bloque vertical, los candidatos prioritarios y
+la interacción con snap · 🟡 CSS Scroll Snap: `scroll-snap-type`,
 `scroll-snap-align`, `scroll-snap-stop`, `scroll-padding` y `scroll-margin`
 físicos/lógicos; selección de destino en ejes activos, proximidad/mandatory y
 alineación start/center/end; `always` detiene la entrada de rueda/gesto en el

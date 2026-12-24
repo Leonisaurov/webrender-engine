@@ -7,6 +7,7 @@ import { parseCssShapeFunction } from './shape-function';
 import { isCssPosition, isCssTransformOrigin, normalizeAppearance, normalizeColorScheme, parseColor, parseGradient, parseLengthValue, parseTransform, parseTransformMatrix4, resolveLength, splitTopLevel, splitWhitespaceTopLevel } from './values';
 import { tokenizeCss } from './tokenizer';
 import { environmentSyntax } from './environment';
+import { isValidDeclarationValue } from './styledecl';
 import { isValidLanguageRange, parseCssLanguageRanges } from './language';
 
 // CSS.supports() describes what Aurora can parse and render. The host browser
@@ -1025,6 +1026,7 @@ export function supportsDeclaration(property: string, rawValue: string): boolean
   const name = property.trim().toLowerCase();
   const value = rawValue.trim();
   if (!name || !value) return false;
+  if (name === 'overflow-anchor') return balancedValue(value) && isValidDeclarationValue(name, value);
   const env = environmentSyntax(value);
   if (env === 'invalid') return false;
   if (name.startsWith('--')) return balancedValue(value);

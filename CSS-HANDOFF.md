@@ -33,6 +33,20 @@ Fecha: 2026-12-14. Repositorio: `Leonisaurov/webrender-engine`.
 
 La cobertura CSS **no está completa**. `COMPATIBILITY.md` es el inventario de referencia y conserva las marcas parciales y pendientes. `ROADMAP.md` registra las mejoras recientes. El siguiente chat debe continuar implementando CSS estándar, comparar con Chromium y actualizar esos dos documentos; no declarar 100% mientras el inventario siga mostrando brechas.
 
+## CSS Scroll Anchoring en el viewport
+
+Al insertar 48 px antes del ancla, Aurora saltaba 48 px en pantalla. Al
+retirar una caja anterior de 70 px, el comienzo del ancla salía del viewport.
+`test:css-scroll-anchoring` comprueba que `scrollY` pasa de 670 a 718 y de
+670 a 600, respectivamente, y que el ancla sigue en `top: 0` con hit testing
+correcto. Otras cuatro variantes cubren opt-out raíz y de subárbol, supresión
+por cambio de margen y offset cero. Valida la cascada y CSSOM cuando hay
+valores inválidos en hojas, estilos inline y sustitución de `var()`.
+Se selecciona un ancla del layout previo y se aplica su delta después de
+estabilizar las consultas de contenedor. Pendientes nested scrollports,
+escritura vertical, candidatos prioritarios e integración con snap.
+[CSS Scroll Anchoring §2](https://www.w3.org/TR/css-scroll-anchoring-1/#description).
+
 ## Filas y gaps cíclicos de Grid horizontal
 
 Las filas porcentuales de un grid horizontal con alto indefinido se miden

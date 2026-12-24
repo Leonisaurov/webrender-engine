@@ -112,6 +112,7 @@ export const INITIAL_VALUES: Record<string, string> = {
   'transform-style': 'flat', 'backface-visibility': 'visible',
   'translate': 'none', 'rotate': 'none', 'scale': 'none',
   'overflow-x': 'visible', 'overflow-y': 'visible',
+  'overflow-anchor': 'auto',
   'scroll-behavior': 'auto',
   'overscroll-behavior-x': 'auto', 'overscroll-behavior-y': 'auto',
   'scroll-snap-type': 'none', 'scroll-snap-align': 'none', 'scroll-snap-stop': 'normal',
@@ -1742,6 +1743,7 @@ export class StyleEngine {
 
   /** Calcula un valor de propiedad a su valor computado. */
   private computeValue(prop: string, value: string, ctx: ResolveContext, computed: Map<string, string>, parentStyle: ComputedStyle | null): string {
+    if (prop === 'overflow-anchor') return value.toLowerCase() === 'none' ? 'none' : 'auto';
     if (prop === 'color-scheme') return normalizeColorScheme(value) ?? computed.get(prop) ?? 'normal';
     if (prop === 'appearance') return normalizeAppearance(value) ?? computed.get(prop) ?? 'auto';
     if (prop === 'text-align' && value.toLowerCase() === 'match-parent') {

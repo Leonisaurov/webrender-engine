@@ -1,5 +1,11 @@
 # ROADMAP — Etapas y objetivos
 
+## Anclaje del scroll raíz
+
+Se conserva la posición de lectura al insertar o quitar contenido anterior.
+Las pruebas comparan los offsets, rectángulos y hit testing con Chromium,
+además del opt-out por scrollport o subárbol y la supresión por estilo.
+
 ## Filas de Grid con altura indefinida
 
 En escritura horizontal, las filas y gaps porcentuales de Grid se resuelven
