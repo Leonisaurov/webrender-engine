@@ -2293,6 +2293,21 @@ export class PaintEngine {
     const color = !parsed || (parsed as any).kind === 'currentColor' ? cs.color : parsed;
     const ctx = pctx.ctx;
     ctx.save();
+    if (style === 'solid') {
+      ctx.fillStyle = colorToCss(color);
+      for (const rule of segments) {
+        const center = rule.vertical ? box.x + rule.x : box.y + rule.y;
+        const start = rule.vertical ? box.y + rule.y : box.x + rule.x;
+        const lowerEdge = Math.round(center - width / 2);
+        const upperEdge = Math.round(center + width / 2);
+        const startEdge = Math.round(start);
+        const endEdge = Math.round(start + rule.length);
+        if (rule.vertical) ctx.fillRect(lowerEdge, startEdge, upperEdge - lowerEdge, endEdge - startEdge);
+        else ctx.fillRect(startEdge, lowerEdge, endEdge - startEdge, upperEdge - lowerEdge);
+      }
+      ctx.restore();
+      return;
+    }
     ctx.strokeStyle = colorToCss(color);
     ctx.lineWidth = style === 'double' && width >= 3 ? Math.max(1, width / 3) : width;
     if (style === 'dashed') ctx.setLineDash([width * 3, width * 2]);

@@ -55,11 +55,11 @@ Media (`@page` y cajas de margen). La auditoría inicial cruzó las familias de
 auditoría del resto de módulos y de sus interacciones.
 
 🟡 CSS Gaps tiene separaciones geométricas, reglas de columna en
-multicolumna y decoraciones escalares `row-rule`/`column-rule` en Flexbox.
-En Flexbox las reglas se pintan detrás de los items, siguen la escritura y
-el scroll del contenedor y conservan geometría e hit testing. Faltan las
-decoraciones de Grid, las listas de reglas y las opciones de segmentos e
-intersecciones de CSS Gaps 1.
+multicolumna y decoraciones escalares `row-rule`/`column-rule` en Flexbox y
+Grid. Las reglas siguen la escritura y el scroll, conservan geometría e
+hit testing y, en Grid, se interrumpen en las áreas que cruzan varias pistas.
+Faltan las listas de reglas y las opciones de segmentos e intersecciones de
+CSS Gaps 1.
 
 ## CSS parser
 ✅ Reglas, declaraciones, !important · ✅ @media con o sin espacio antes de `(`

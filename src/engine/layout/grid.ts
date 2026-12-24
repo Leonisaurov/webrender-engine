@@ -6,7 +6,7 @@ import { Element } from '../dom/nodes';
 import { ComputedStyle } from '../css/cascade';
 import { tokenizeCss } from '../css/tokenizer';
 import { splitWhitespaceTopLevel } from '../css/values';
-import { Box, verticalAlignmentBaseline } from './box';
+import { Box, GapRuleSegment, gapRuleSegment, verticalAlignmentBaseline } from './box';
 import { LayoutEngine, ContainingBlock, GridSubgridAxis, INTRINSIC_SENTINEL, applyAutoMargins, anonymousItemText } from './layout';
 
 interface TrackDef {
@@ -39,6 +39,63 @@ interface PlacedItem {
   rowStart: number; colStart: number; // 1-based
   rowSpan: number; colSpan: number;
   margins: ReturnType<LayoutEngine['readMargins']>;
+}
+
+interface GridGapTracks {
+  sizes: number[];
+  offsets: number[];
+  collapsed: Set<number>;
+  reverse: boolean;
+}
+
+function gridGapRules(box: Box, items: PlacedItem[], axis: 'column' | 'row', vertical: boolean,
+  tracks: GridGapTracks, across: GridGapTracks): GapRuleSegment[] {
+  const rules: GapRuleSegment[] = [];
+  const acrossLast = across.sizes.length - 1;
+  if (acrossLast < 0) return rules;
+
+  const gapOrigin = vertical ? box.contentX - box.x : box.contentY - box.y;
+  const crossOrigin = vertical ? box.contentY - box.y : box.contentX - box.x;
+  const first = across.reverse ? acrossLast : 0;
+  const last = across.reverse ? 0 : acrossLast;
+  const gapStart = across.offsets[first];
+  const gapEnd = across.offsets[last] + across.sizes[last];
+  const startProp = axis === 'column' ? 'colStart' : 'rowStart';
+  const spanProp = axis === 'column' ? 'colSpan' : 'rowSpan';
+  const acrossStartProp = axis === 'column' ? 'rowStart' : 'colStart';
+  const acrossSpanProp = axis === 'column' ? 'rowSpan' : 'colSpan';
+  const spanningItems = items.filter(item => item[spanProp] > 1);
+
+  for (let index = 0; index < tracks.sizes.length - 1; index++) {
+    if (tracks.collapsed.has(index) || tracks.collapsed.has(index + 1)) continue;
+    const before = tracks.reverse ? index + 1 : index;
+    const after = tracks.reverse ? index : index + 1;
+    const center = gapOrigin + (tracks.offsets[before] + tracks.sizes[before] + tracks.offsets[after]) / 2;
+
+    // The normal break mode omits the part crossed by a spanning item, up to
+    // the outer edge of the adjoining perpendicular gaps on either side.
+    const covered: { start: number; end: number }[] = [];
+    for (const item of spanningItems) {
+      const itemStart = item[startProp] - 1;
+      if (itemStart > index || itemStart + item[spanProp] <= index + 1) continue;
+      const crossStart = item[acrossStartProp] - 1;
+      const crossEnd = Math.min(acrossLast, crossStart + item[acrossSpanProp] - 1);
+      const preceding = across.reverse ? crossEnd + 1 : crossStart - 1;
+      const following = across.reverse ? crossStart - 1 : crossEnd + 1;
+      covered.push({
+        start: preceding < 0 || preceding > acrossLast ? gapStart : across.offsets[preceding] + across.sizes[preceding],
+        end: across.offsets[following] ?? gapEnd,
+      });
+    }
+    if (covered.length > 1) covered.sort((a, b) => a.start - b.start);
+    let start = gapStart;
+    for (const interval of covered) {
+      if (interval.start > start) rules.push(gapRuleSegment(vertical, center, crossOrigin + start, crossOrigin + interval.start));
+      start = Math.max(start, interval.end);
+    }
+    if (start < gapEnd) rules.push(gapRuleSegment(vertical, center, crossOrigin + start, crossOrigin + gapEnd));
+  }
+  return rules;
 }
 
 interface SubgridTrackContribution {
@@ -1558,6 +1615,19 @@ export function createGridLayout(engine: LayoutEngine) {
     box.contentH = verticalGrid ? columnAvailable ?? gridTotalW : rowAvailable ?? gridTotalH;
     box.width = box.contentW + padW + borderW;
     box.height = box.contentH + padH + borderH;
+
+    const columnRule = cs.get('column-rule-style');
+    const rowRule = cs.get('row-rule-style');
+    const hasColumns = columnRule !== 'none' && columnRule !== 'hidden';
+    const hasRows = rowRule !== 'none' && rowRule !== 'hidden';
+    if (hasColumns || hasRows) {
+      const columnGeometry = { sizes: colSizes, offsets: verticalGrid ? cellOffsetsY : cellOffsetsX,
+        collapsed: autoFitCollapsed, reverse: reverseInlineGrid };
+      const rowGeometry = { sizes: rowSizes, offsets: verticalGrid ? cellOffsetsX : cellOffsetsY,
+        collapsed: autoFitCollapsedRows, reverse: verticalRlGrid };
+      if (hasColumns) box.columnRules = gridGapRules(box, items, 'column', !verticalGrid, columnGeometry, rowGeometry);
+      if (hasRows) box.rowRules = gridGapRules(box, items, 'row', verticalGrid, rowGeometry, columnGeometry);
+    }
 
     // Overflow
     if (cs.overflowX !== 'visible' || cs.overflowY !== 'visible') {

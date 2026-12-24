@@ -72,6 +72,9 @@ export interface StickyInfo {
 
 /** Gap rule centerline start, relative to the container's border box. */
 export interface GapRuleSegment { x: number; y: number; length: number; vertical: boolean }
+export function gapRuleSegment(vertical: boolean, center: number, start: number, end: number): GapRuleSegment {
+  return { x: vertical ? center : start, y: vertical ? start : center, length: end - start, vertical };
+}
 export interface BoxColumnLayout { count: number; width: number; gap: number }
 
 /** Alignment baseline on physical X, measured from the left border edge. */
