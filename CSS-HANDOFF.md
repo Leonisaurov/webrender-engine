@@ -78,6 +78,15 @@ En el commit base pasaron typecheck, build y las 22 comparaciones existentes.
 124. La última línea de `test:features` fue la prueba de `@container style()`,
 inmediatamente antes del bloque de `@scope`.
 
+## Porcentajes del box model en Flexbox vertical
+
+La comparación pasa 43 configuraciones. Tres casos verifican que los
+márgenes y paddings porcentuales toman el alto del área de contenido cuando
+el eje inline del contenedor es vertical y definido. Incluyen un item de
+escritura horizontal, `box-sizing:border-box`, rectángulos y valores usados
+de márgenes y padding en `getComputedStyle()`. Los porcentajes cíclicos y
+los ejes indefinidos requieren pruebas adicionales.
+
 ## Baseline en columnas verticales
 
 La comparación suma 40 configuraciones. Tres casos comprueban la síntesis y

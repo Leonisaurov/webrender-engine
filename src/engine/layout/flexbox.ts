@@ -60,12 +60,13 @@ export function createFlexLayout(engine: LayoutEngine) {
     box.positioned = cs.position;
     const containerW = cb.width;
 
-    const margins = engine.readMargins(cs, containerW);
+    const percentageBasis = cb.boxModelPercentageBasis ?? containerW;
+    const margins = engine.readMargins(cs, percentageBasis);
     box.marginTop = margins.top; box.marginRight = margins.right;
     box.marginBottom = margins.bottom; box.marginLeft = margins.left;
     box.marginTopAuto = margins.topAuto; box.marginRightAuto = margins.rightAuto;
     box.marginBottomAuto = margins.bottomAuto; box.marginLeftAuto = margins.leftAuto;
-    const paddings = engine.resolveSideLengths(cs, 'padding', containerW);
+    const paddings = engine.resolveSideLengths(cs, 'padding', percentageBasis);
     box.paddingTop = paddings[0]; box.paddingRight = paddings[1];
     box.paddingBottom = paddings[2]; box.paddingLeft = paddings[3];
     box.borders = engine.readBorders(cs, containerW);
@@ -189,6 +190,11 @@ export function createFlexLayout(engine: LayoutEngine) {
     let mainGap = resolveGap(mainGapRaw, mainAxis, mainSize);
     const crossGap = crossGapBasis === undefined ? 0 : resolveGap(crossGapRaw, crossAxis, crossGapBasis);
 
+    // A vertical containing block's inline size is its physical content height.
+    const inlineSize = mainIsX ? explicitCross : explicitMain;
+    const boxModelPercentageBasis = verticalWriting && inlineSize !== null
+      ? Math.max(0, inlineSize - (cs.boxSizing === 'border-box' ? padH + borderH : 0)) : undefined;
+
     // Recoger items
     const rawItems: Array<{ element: Element; style: ComputedStyle }> = [];
     let textBuffer = '';
@@ -235,12 +241,12 @@ export function createFlexLayout(engine: LayoutEngine) {
       const shrinkVal = isNaN(shrink) ? 1 : shrink;
       let align = st.get('align-self');
       if (align === 'auto' || align === 'normal') align = alignItems;
-      const itemPadding = engine.resolveSideLengths(st, 'padding', containerW);
+      const itemPadding = engine.resolveSideLengths(st, 'padding', boxModelPercentageBasis ?? containerW);
       const itemBorders = engine.readBorders(st, containerW);
       items.push({
         element: raw.element, style: st, box: null,
         baseSize: 0, grow, shrink: shrinkVal, order, align,
-        margins: engine.readMargins(st, cb.width),
+        margins: engine.readMargins(st, boxModelPercentageBasis ?? cb.width),
         itemPadMain: mainIsX ? itemPadding[1] + itemPadding[3] : itemPadding[0] + itemPadding[2],
         itemBorderMain: mainIsX ? itemBorders[1].width + itemBorders[3].width : itemBorders[0].width + itemBorders[2].width,
         outerMain: 0, outerCross: 0, frozen: false, mainSize: 0, minMain: 0, maxMain: Infinity,
@@ -256,10 +262,10 @@ export function createFlexLayout(engine: LayoutEngine) {
       const style = item.style;
       if (/^(?:vertical|sideways)-/.test(style.get('writing-mode')) &&
           engine.resolveLen(style, style.get('height'), undefined, undefined, 'y') === null) {
-        return engine.measureVerticalFlexItemHeight(item.element, style, width, minimum);
+        return engine.measureVerticalFlexItemHeight(item.element, style, width, minimum, boxModelPercentageBasis);
       }
       return engine.layoutElement(item.element, style, {
-        width, height: null, x: 0, y: 0, box: null, isInitial: false,
+        width, height: null, boxModelPercentageBasis, x: 0, y: 0, box: null, isInitial: false,
       }, 0, 0, { isFormattingContextRoot: true, marginTopApplied: true }).height;
     };
     const measureMainHeight = (item: FlexItem, minimum: boolean) => {
@@ -607,7 +613,7 @@ export function createFlexLayout(engine: LayoutEngine) {
         let usedStyle = styleWithMainSize(item, mainIsX);
         if (!mainIsX && item.preferredRatio !== null && item.style.get('width').trim().toLowerCase() === 'auto' &&
             item.align !== 'stretch' && item.align !== 'normal' && item.align !== 'auto') {
-          const itemPadding = engine.resolveSideLengths(item.style, 'padding', crossAvailContent);
+          const itemPadding = engine.resolveSideLengths(item.style, 'padding', boxModelPercentageBasis ?? crossAvailContent);
           const itemBorders = engine.readBorders(item.style, crossAvailContent);
           const crossExtras = itemPadding[1] + itemPadding[3] + itemBorders[1].width + itemBorders[3].width;
           const mainContent = item.style.boxSizing === 'border-box'
@@ -622,6 +628,7 @@ export function createFlexLayout(engine: LayoutEngine) {
         const probe = engine.layoutElement(item.element, usedStyle, {
           width: item.probeWidth,
           height: item.probeHeight,
+          boxModelPercentageBasis,
           x: 0, y: 0, box: null, isInitial: false,
         }, 0, 0, { isFormattingContextRoot: true, marginTopApplied: true });
         item.box = probe;
@@ -774,7 +781,7 @@ export function createFlexLayout(engine: LayoutEngine) {
         const currentOuterSize = mainIsX ? item.box!.marginBoxH : item.box!.marginBoxW;
         if (Math.abs(currentOuterSize - line.crossSize) <= 0.5) continue;
 
-        const padding = engine.resolveSideLengths(item.style, 'padding', item.probeWidth);
+        const padding = engine.resolveSideLengths(item.style, 'padding', boxModelPercentageBasis ?? item.probeWidth);
         const borders = engine.readBorders(item.style, item.probeWidth);
         const extra = mainIsX
           ? padding[0] + padding[2] + borders[0].width + borders[2].width
@@ -785,7 +792,7 @@ export function createFlexLayout(engine: LayoutEngine) {
         const usedStyle = styleWithCrossSize(styleWithMainSize(item, mainIsX), mainIsX, usedSize);
         const oldBox = item.box!;
         item.box = engine.layoutElement(item.element, usedStyle, {
-          width: item.probeWidth, height: item.probeHeight,
+          width: item.probeWidth, height: item.probeHeight, boxModelPercentageBasis,
           x: oldBox.x, y: oldBox.y, box: null, isInitial: false,
         }, oldBox.x, oldBox.y, { isFormattingContextRoot: true, marginTopApplied: true });
       }

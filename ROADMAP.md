@@ -22,9 +22,11 @@ verticales avanzan por su altura y las columnas de anchos distintos acumulan
 su avance horizontal. Seis casos adicionales comparan el contenedor, sus hijos
 y el siguiente inline contra Chromium, incluida la geometría de CSSOM.
 
-La comparación suma 40 configuraciones con tamaños intrínsecos de altura,
+La comparación suma 43 configuraciones con tamaños intrínsecos de altura,
 límites aplicados antes del wrap, texto de escritura mixta y grupos de baseline
-en filas y columnas. Siguen pendientes las baselines de contenedores anidados
+en filas y columnas. Se verifican márgenes y padding porcentuales contra el
+alto de contenido definido, incluida la geometría que devuelve CSSOM.
+Siguen pendientes las baselines de contenedores anidados
 y las contribuciones intrínsecas complejas.
 
 ## Actualización de cobertura CSS (2026-12-14)

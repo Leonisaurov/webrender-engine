@@ -27,10 +27,11 @@ export function installReplacedLayout(engine: LayoutEngine) {
     box.y = absY;
     box.display = cs.display === 'inline' ? 'inline-block' : cs.display;
     const containerW = cb.width;
-    const margins = engine.readMargins(cs, containerW);
+    const percentageBasis = cb.boxModelPercentageBasis ?? containerW;
+    const margins = engine.readMargins(cs, percentageBasis);
     box.marginTop = margins.top; box.marginRight = margins.right;
     box.marginBottom = margins.bottom; box.marginLeft = margins.left;
-    const paddings = engine.resolveSideLengths(cs, 'padding', containerW);
+    const paddings = engine.resolveSideLengths(cs, 'padding', percentageBasis);
     box.paddingTop = paddings[0]; box.paddingRight = paddings[1];
     box.paddingBottom = paddings[2]; box.paddingLeft = paddings[3];
     box.borders = engine.readBorders(cs, containerW);

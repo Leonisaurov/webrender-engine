@@ -76,12 +76,13 @@ export function createTableLayout(engine: LayoutEngine) {
     box.positioned = cs.position;
     const containerW = cb.width;
 
-    const margins = engine.readMargins(cs, containerW);
+    const percentageBasis = cb.boxModelPercentageBasis ?? containerW;
+    const margins = engine.readMargins(cs, percentageBasis);
     box.marginTop = margins.top; box.marginRight = margins.right;
     box.marginBottom = margins.bottom; box.marginLeft = margins.left;
     box.marginTopAuto = margins.topAuto; box.marginRightAuto = margins.rightAuto;
     box.marginBottomAuto = margins.bottomAuto; box.marginLeftAuto = margins.leftAuto;
-    const paddings = engine.resolveSideLengths(cs, 'padding', containerW);
+    const paddings = engine.resolveSideLengths(cs, 'padding', percentageBasis);
     box.paddingTop = paddings[0]; box.paddingRight = paddings[1];
     box.paddingBottom = paddings[2]; box.paddingLeft = paddings[3];
     box.borders = engine.readBorders(cs, containerW);

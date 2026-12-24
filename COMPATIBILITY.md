@@ -216,6 +216,9 @@ columna con hijos de tamaño definido. Las filas verticales alinean primera y
 última baseline con las líneas de texto y la síntesis central o alfabética
 desde el borde. Las columnas añaden grupos de baseline con items horizontales
 y verticales y verifican el borde de agrupamiento con `wrap-reverse` en RTL.
+Con alto definido, márgenes y padding porcentuales de los items usan el
+tamaño inline del contenedor en filas, columnas y escritura mixta. La
+geometría y los longhands físicos de CSSOM se comparan con Chromium.
 Siguen parciales las contribuciones anidadas y con porcentajes cíclicos,
 baselines exportadas y casos complejos de escrituras mixtas · 🟡 Grid:
 repeat(N/auto-fill/auto-fit en filas y

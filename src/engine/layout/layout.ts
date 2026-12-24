@@ -27,6 +27,8 @@ export interface ContainingBlock {
   availableHeight?: number;
   /** Used physical width of an atomic horizontal inline-flex. */
   inlineFlexWidth?: number;
+  /** Percentage basis for margins and padding when distinct from the probe width. */
+  boxModelPercentageBasis?: number;
   x: number;                  // origen absoluto del content-box
   y: number;
   box: Box | null;            // caja del CB (para buscar contenedores de scroll)
@@ -858,12 +860,13 @@ export class LayoutEngine {
     box.positioned = cs.position;
     const containerW = cb.width;
 
-    const margins = this.readMargins(cs, containerW);
+    const percentageBasis = cb.boxModelPercentageBasis ?? containerW;
+    const margins = this.readMargins(cs, percentageBasis);
     box.marginTop = margins.top; box.marginRight = margins.right;
     box.marginBottom = margins.bottom; box.marginLeft = margins.left;
     box.marginTopAuto = margins.topAuto; box.marginLeftAuto = margins.leftAuto;
     box.marginBottomAuto = margins.bottomAuto; box.marginRightAuto = margins.rightAuto;
-    const paddings = this.resolveSideLengths(cs, 'padding', containerW);
+    const paddings = this.resolveSideLengths(cs, 'padding', percentageBasis);
     box.paddingTop = paddings[0]; box.paddingRight = paddings[1];
     box.paddingBottom = paddings[2]; box.paddingLeft = paddings[3];
     box.borders = this.readBorders(cs, containerW);
@@ -2940,9 +2943,11 @@ export class LayoutEngine {
   }
 
   /** Intrinsic physical inline extent for a vertical flex item with auto height. */
-  measureVerticalFlexItemHeight(el: Element, style: ComputedStyle, width: number, minimum: boolean): number {
+  measureVerticalFlexItemHeight(
+    el: Element, style: ComputedStyle, width: number, minimum: boolean, boxModelPercentageBasis?: number,
+  ): number {
     const probe = this.layoutElement(el, style, {
-      width, height: null, availableHeight: minimum ? 0 : INTRINSIC_SENTINEL,
+      width, height: null, availableHeight: minimum ? 0 : INTRINSIC_SENTINEL, boxModelPercentageBasis,
       x: 0, y: 0, box: null, isInitial: false,
     }, 0, 0, { isFormattingContextRoot: true, marginTopApplied: true });
     if (this.isReplaced(el) || this.containsAutoHeight(style) || this.isFlexContainerStyle(style) ||

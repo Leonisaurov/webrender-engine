@@ -230,11 +230,27 @@ const cases = [
     children: ['writing-mode:horizontal-tb;width:30px;height:28px;padding-top:7px', 'writing-mode:horizontal-tb;width:30px;height:42px', 'width:20px;height:25px'],
     text: ['A', 'X', ''],
   },
+  {
+    id: 'vertical-row-percent-box-model',
+    parent: 'writing-mode:vertical-rl;align-items:flex-start;column-gap:7px',
+    children: ['width:20px;height:25px;margin:10%;padding:5%', 'width:20px;height:25px'],
+  },
+  {
+    id: 'vertical-row-percent-box-model-orthogonal-item',
+    parent: 'writing-mode:vertical-lr;direction:rtl;align-items:flex-end',
+    children: ['writing-mode:horizontal-tb;width:20px;height:25px;margin:10%;padding:5%'],
+  },
+  {
+    id: 'vertical-column-percent-box-model-border-box',
+    parentSize: 'width:110px;height:130px;box-sizing:border-box;padding:5px;border:1px solid',
+    parent: 'writing-mode:vertical-rl;flex-direction:column;align-items:flex-start;row-gap:7px',
+    children: ['width:25px;height:28px;margin-inline:10%;padding:5%', 'width:20px;height:30px'],
+  },
 ];
 
 const browser = await pw.chromium.launch({ args: ['--no-sandbox'] });
 try {
-  const page = await browser.newPage({ viewport: { width: 700, height: 1600 } });
+  const page = await browser.newPage({ viewport: { width: 700, height: 1760 } });
   const markup = cases.map((test, index) => {
     const location = `position:fixed;left:${20 + index % 4 * 160}px;top:${20 + Math.floor(index / 4) * 160}px`;
     const declarations = test.flow
@@ -254,11 +270,16 @@ try {
       const { x, y, width, height } = node._primaryBox ?? node.getBoundingClientRect();
       return [x, y, width, height];
     };
+    const id = parent.getAttribute('data-flex-vertical');
     const following = parent.nextElementSibling;
+    const children = [...parent.children];
+    const boxModel = id.includes('percent-box-model') && !parent._primaryBox
+      ? children.map(child => {
+        const style = getComputedStyle(child);
+        return [style.marginTop, style.marginLeft, style.paddingTop, style.paddingLeft].map(value => Number.parseFloat(value));
+      }) : null;
     return {
-      id: parent.getAttribute('data-flex-vertical'),
-      parent: rect(parent),
-      children: [...parent.children].map(rect),
+      id, parent: rect(parent), children: children.map(rect), boxModel,
       following: following?.hasAttribute('data-following') ? rect(following) : null,
     };
   });
@@ -273,13 +294,13 @@ try {
       body: Buffer.from(html).toString('base64'),
     })));
   });
-  await page.goto(`${base}/?doc=${encodeURIComponent(fixture)}&vw=700&vh=1600`,
+  await page.goto(`${base}/?doc=${encodeURIComponent(fixture)}&vw=700&vh=1760`,
     { waitUntil: 'domcontentloaded', timeout: 30000 });
   await fulfilled;
   await page.waitForFunction(() => window.__ENGINE__?.ready === true, null, { timeout: 30000 });
   const actual = await page.evaluate(`(${collect})(window.__ENGINE__.document)`);
 
-  const reference = await browser.newPage({ viewport: { width: 700, height: 1600 } });
+  const reference = await browser.newPage({ viewport: { width: 700, height: 1760 } });
   await reference.goto('about:blank');
   await reference.evaluate(html => {
     document.open();
@@ -287,7 +308,7 @@ try {
     document.close();
   }, html);
   const cssom = await page.evaluate(source => JSON.parse(window.__ENGINE__.scriptRuntime.evalScript(
-    `JSON.stringify((${source})(document).filter(test => test.id.startsWith('vertical-inline-flex')))`
+    `JSON.stringify((${source})(document).filter(test => test.id.startsWith('vertical-inline-flex') || test.id.includes('percent-box-model')))`
   )), collect.toString());
   const expected = await reference.evaluate(`(${collect})(document)`);
 
@@ -297,7 +318,10 @@ try {
     const boxes = [{ name: 'parent', actual: test.parent, expected: target.parent },
       ...test.children.map((box, index) => ({ name: `child-${index}`, actual: box, expected: target.children[index] }))];
     if (test.following) boxes.push({ name: 'following', actual: test.following, expected: target.following });
-    return boxes.filter(box => box.actual.some((value, axis) => Math.abs(value - box.expected[axis]) > 1))
+    test.boxModel?.forEach((value, index) => {
+      boxes.push({ name: `box-model-${index}`, actual: value, expected: target.boxModel[index], tolerance: 0.025 });
+    });
+    return boxes.filter(box => box.actual.some((value, axis) => !Number.isFinite(value) || Math.abs(value - box.expected[axis]) > (box.tolerance ?? 1)))
       .map(box => ({ id: test.id, ...box }));
   });
   console.log(`${mismatches.length ? 'FAIL' : 'PASS'} vertical Flexbox axes and alignment match Chromium`);

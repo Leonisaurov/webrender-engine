@@ -3072,6 +3072,14 @@ export class ScriptRuntime {
   /** Objeto estilo getComputedStyle (lectura de valores computados). */
   private computedStyleValue(style: any, property: string, element?: any): string {
     if (property.startsWith('--')) return style.customProps.get(property) ?? '';
+    const boxModelSide = /^(margin|padding)-(top|right|bottom|left)$/.exec(property);
+    if (boxModelSide) {
+      const box = element?._primaryBox;
+      if (box && box.element === element) {
+        const [, boxModel, edge] = boxModelSide;
+        return cssomPixels(box[boxModel + edge[0].toUpperCase() + edge.slice(1)]);
+      }
+    }
     const side = /^border-(top|right|bottom|left)-width$/.exec(property);
     if (side) return `${style.borderWidthPx(side[1])}px`;
     if (property === 'border-width') {
