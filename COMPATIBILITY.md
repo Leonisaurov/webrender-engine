@@ -172,6 +172,8 @@ para blur; las combinaciones complejas de efectos siguen parciales
 los márgenes superior e inferior atraviesan cadenas de bloques anidados, y las
 cadenas de bloques vacíos mantienen un único grupo colapsado; `absolute`/
 `fixed`, bordes, padding, overflow y BFC separan el colapso donde corresponde.
+El margen exterior de un primer hijo flex o grid puede colapsar con su padre
+en flujo de bloques, incluso si el hijo tiene borde.
 `clear:left/right/both` y `inline-start` con dirección LTR/RTL comparan el borde
 del float y la caja completa tras márgenes positivos/negativos, floats en ambos
 lados y descendientes dentro del mismo contexto (`test:css-clearance-margins`).

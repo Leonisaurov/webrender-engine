@@ -56,6 +56,12 @@ const cases = [
       ] },
     ] }],
   },
+  ...['flex', 'grid', 'block'].map((display, index) => ({
+    id: 'first-child-outer-margin-' + display, x: 20 + index * 160, y: 310,
+    children: [{ id: 'parent', style: 'margin-top:8px', children: [
+      { id: 'target', style: `display:${display};box-sizing:content-box;margin-top:20px;height:20px;border-top:2px solid` },
+    ] }],
+  })),
 ];
 
 const browser = await pw.chromium.launch({ args: ['--no-sandbox'] });

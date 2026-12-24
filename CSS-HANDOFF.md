@@ -52,9 +52,12 @@ cada una tras corregir `align-content`. Se usa la dimensión cruzada resuelta
 del flex para distribuir líneas, se añaden los espacios laterales de
 `space-around` y `space-evenly` y `normal` actúa como `stretch`. Se eliminó
 el cálculo repetido de la distribución principal antes de medir las líneas.
-La regresión ampliada pasó de 5/9 a 9/9. La fixture `004` aún difiere por
-8 px de colapso de margen inicial y por el ancho automático de los flex
-en `vertical-lr`.
+La regresión ampliada pasó de 5/9 a 9/9. En la fixture `004`, el margen de
+20 px del primer flex se acumulaba con el margen de 8 px del body. Tras
+corregir el colapso del margen exterior de flex, grid y bloques con borde,
+coinciden 8 de los 12 rectángulos. Los cuatro restantes dependen del
+dimensionado automático de los flex en `vertical-lr`. Pasaron las matrices
+de colapso de márgenes, clearance y Scroll Anchoring.
 [CSS Gaps §2.3](https://www.w3.org/TR/css-gaps-1/#gap-percent) ·
 [WPT de gaps flex](https://wpt.live/css/css-flexbox/flexbox-column-row-gap-001.html).
 

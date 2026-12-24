@@ -1501,15 +1501,12 @@ export class LayoutEngine {
         let marginTopApplied = false;
         if (isFirstInFlowBlock) {
           // primer hijo
-          if (establishesBarrier || childIsAtomicLike) {
-            childY = cursorY + marginTop;
-            marginTopApplied = true;
-          } else if (geom.collapsedTopMarginHandled) {
+          if (!establishesBarrier && geom.collapsedTopMarginHandled) {
             // El margen propio y el del primer descendiente ya se colapsaron
             // con el margen superior de este bloque en su padre.
             childY = cursorY;
             marginTopApplied = true;
-          } else if (el.tagName === 'html') {
+          } else if (establishesBarrier || childIsAtomicLike || el.tagName === 'html') {
             // El elemento raíz no tiene un padre que pueda absorber el margen
             // inicial del body; aplicamos aquí la cadena completa del borde.
             childY = cursorY + marginTop;
@@ -2062,7 +2059,9 @@ export class LayoutEngine {
       if (childStyle.display === 'inline' || this.isAtomic(childStyle.display) || this.isReplaced(child)) {
         return { value: own, nested: false, parts: [own] };
       }
-      if (childStyle.display !== 'block' && childStyle.display !== 'list-item') {
+      // An independent formatting context stops its children's margins at
+      // its own edge. Its outer block margin still adjoins the parent's.
+      if (!['block', 'list-item', 'flex', 'grid', 'table'].includes(childStyle.display)) {
         return { value: own, nested: false, parts: [own] };
       }
       const nested = this.collapsedTopMargin(child, containingWidth);

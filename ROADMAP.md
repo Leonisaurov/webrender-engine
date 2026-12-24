@@ -8,6 +8,8 @@ un Flexbox anidado en una columna. Los porcentajes cíclicos usan base cero.
 `space-evenly` y `normal`, incluso con `wrap-reverse`.
 En el viewport móvil de la página de ejemplo, corregir tres gaps reduce la
 diferencia de altura de 65,87 px a 0,27 px y la visual del 9,09 % al 0,98 %.
+El margen superior exterior de un primer hijo flex o grid colapsa con su
+padre de bloque cuando no hay una barrera en el padre.
 
 ## Anclaje del scroll raíz y anidado
 
