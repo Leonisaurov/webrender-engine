@@ -255,7 +255,10 @@ eje inline físico. Las pruebas cubren alto automático, mínimos de pistas
 flexibles con alto definido y un item ortogonal en una fila de tamaño fijo.
 Las filas intrínsecas usan el ancho del item, incluido el que ocupan las
 líneas de texto vertical envuelto y el padding porcentual.
-`height:auto` suma las pistas de columna para las combinaciones medidas.
+Con `height:auto`, los porcentajes cíclicos de columnas se tratan como `auto`
+al medir el alto del grid. El layout final resuelve las pistas y los gaps
+porcentuales contra ese alto, incluso si el contenido desborda. Se compararon
+`minmax()` con `fr` en RTL y el scroll de un gap porcentual.
 Los grupos de primera y última baseline en filas de tamaño fijo
 alinean líneas de texto e items que requieren una baseline sintetizada,
 incluidos márgenes y escritura ortogonal. Siguen parciales el dimensionado

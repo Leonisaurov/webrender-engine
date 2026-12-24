@@ -33,6 +33,17 @@ Fecha: 2026-12-14. Repositorio: `Leonisaurov/webrender-engine`.
 
 La cobertura CSS **no está completa**. `COMPATIBILITY.md` es el inventario de referencia y conserva las marcas parciales y pendientes. `ROADMAP.md` registra las mejoras recientes. El siguiente chat debe continuar implementando CSS estándar, comparar con Chromium y actualizar esos dos documentos; no declarar 100% mientras el inventario siga mostrando brechas.
 
+## Porcentajes cíclicos en columnas de Grid vertical
+
+La matriz pasa 31 configuraciones. En un eje inline con alto indefinido, la
+primera pasada trata las pistas porcentuales como `auto` y conserva solo
+la parte fija de los gaps. La segunda calcula las pistas y gaps contra el
+alto intrínseco. Las pruebas comparan dimensiones, `minmax()` con `fr` en
+RTL, overflow, `scrollHeight` y el desplazamiento del item. Pasaron también
+Grid complejo y subgrid anidado. Referencias
+[CSS Grid §7.2.1](https://www.w3.org/TR/css-grid-2/#track-sizes) y
+[WPT porcentajes con altura indefinida](https://wpt.live/css/css-grid/grid-definition/grid-percentage-rows-indefinite-height-001.html).
+
 ## Filas intrínsecas de Grid vertical
 
 La matriz pasa 28 configuraciones. Las filas `min-content` y `max-content`

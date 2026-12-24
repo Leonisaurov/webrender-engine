@@ -243,6 +243,30 @@ const cases = [
       'grid-row:2;width:20px;height:8px',
     ],
   },
+  {
+    id: 'vertical-grid-cyclic-percent-columns',
+    parent: 'writing-mode:vertical-lr;height:auto;grid-template-columns:60% 60%;grid-template-rows:40px',
+    children: [
+      'grid-column:1;width:20px;height:20px;justify-self:start',
+      'grid-column:2;width:20px;height:30px;justify-self:start',
+    ],
+  },
+  {
+    id: 'vertical-grid-cyclic-percent-gap',
+    parent: 'writing-mode:vertical-rl;height:auto;grid-template-columns:20px 30px;grid-template-rows:40px;column-gap:calc(6px + 25%);overflow:auto',
+    children: [
+      'grid-column:1;width:20px',
+      'grid-column:2;width:20px',
+    ],
+  },
+  {
+    id: 'vertical-grid-cyclic-percent-minmax-with-fr-rtl',
+    parent: 'writing-mode:vertical-rl;direction:rtl;height:auto;grid-template-columns:minmax(60%, max-content) 1fr;grid-template-rows:40px;column-gap:5px',
+    children: [
+      'grid-column:1;width:20px;height:15px;justify-self:start',
+      'grid-column:2;width:20px;height:30px;justify-self:start',
+    ],
+  },
 ];
 
 const browser = await pw.chromium.launch({ args: ['--no-sandbox'] });
@@ -308,6 +332,18 @@ try {
         : [];
     })];
   });
+  const probeScrollableGap = () => {
+    const grid = document.querySelector('[data-grid-vertical="vertical-grid-cyclic-percent-gap"]');
+    grid.scrollTop = 100;
+    return [grid.clientHeight, grid.scrollHeight, grid.scrollTop, grid.lastElementChild.getBoundingClientRect().top];
+  };
+  const engineScroll = await page.evaluate(source => JSON.parse(window.__ENGINE__.scriptRuntime.evalScript(
+    `JSON.stringify((${source})())`
+  )), probeScrollableGap.toString());
+  const chromiumScroll = await reference.evaluate(probeScrollableGap);
+  if (engineScroll.some((value, index) => Math.abs(value - chromiumScroll[index]) > 1)) {
+    mismatches.push({ id: 'vertical-grid-cyclic-percent-gap', engineScroll, chromiumScroll });
+  }
   console.log(`${mismatches.length ? 'FAIL' : 'PASS'} vertical Grid track axes and alignment match Chromium`);
   if (mismatches.length) {
     console.error(JSON.stringify({ mismatches, actual: actual.filter(test => mismatches.some(mismatch => mismatch.id === test.id)), expected: expected.filter(test => mismatches.some(mismatch => mismatch.id === test.id)) }, null, 2));

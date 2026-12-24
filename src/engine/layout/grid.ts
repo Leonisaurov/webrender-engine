@@ -264,9 +264,6 @@ export function createGridLayout(engine: LayoutEngine) {
     const columnTrackHeight = columnTrackAxis === 'y' ? gridH ?? undefined : undefined;
     const rowTrackWidth = rowTrackAxis === 'x' ? gridW : undefined;
     const rowTrackHeight = rowTrackAxis === 'y' ? gridH ?? undefined : undefined;
-    const resolveColumnTrackSize = (raw: string) => resolveTrackSize(
-      raw, engine, cs, columnTrackWidth, columnTrackHeight, columnTrackAxis,
-    );
     const resolveRowTrackSize = (raw: string) => resolveTrackSize(
       raw, engine, cs, rowTrackWidth, rowTrackHeight, rowTrackAxis,
     );
@@ -278,7 +275,8 @@ export function createGridLayout(engine: LayoutEngine) {
     );
 
     const rowGap = resolveRowTrackLength(cs.get('row-gap')) ?? 0;
-    const colGap = resolveColumnTrackLength(cs.get('column-gap')) ?? 0;
+    const colGapRaw = cs.get('column-gap');
+    const colGap = resolveColumnTrackLength(colGapRaw) ?? 0;
     const alignItems = cs.get('align-items') === 'normal' ? 'stretch' : cs.get('align-items');
     const alignItemsRaw = cs.get('align-items');
     const justifyItemsRaw = cs.get('justify-items');
@@ -641,273 +639,309 @@ export function createGridLayout(engine: LayoutEngine) {
         autoFitCollapsed.add(i);
       }
     }
-    const columnGaps = columnsAreSubgrid && cb.subgridColumns
+    const initialColumnGaps = columnsAreSubgrid && cb.subgridColumns
       ? Array.from({ length: Math.max(0, colCount - 1) }, (_, i) => cb.subgridColumns!.gaps[i] ?? 0)
       : Array.from({ length: Math.max(0, colCount - 1) }, (_, i) =>
           autoFitCollapsed.has(i) || autoFitCollapsed.has(i + 1) ? 0 : colGap);
-    const colSizes: number[] = [];
-    let fixedCols = 0;
-    for (let i = 0; i < colCount; i++) {
-      if (autoFitCollapsed.has(i)) { colSizes.push(0); continue; }
-      const t = sizingColTracks[i];
-      if (t.isFr) {
-        colSizes.push(-1); // flexible, se resuelve después
-        continue;
-      }
-      const minPx = resolveColumnTrackSize(t.min);
-      colSizes.push(minPx ?? 0);
-      fixedCols++;
-    }
-    // Track sizing contributions are constraints over the whole span. Start
-    // with per-track subgrid contributions, then distribute each ordinary
-    // item's remaining max-content size across the intrinsic tracks it spans.
-    const intrinsicColumnSizes = [...colSizes];
-    const intrinsicColumnMinSizes = [...colSizes];
-    const intrinsicColumnGrowthLimits = new Array(colCount).fill(0);
-    const hasIntrinsicColumnGrowthLimit = new Array(colCount).fill(false);
-    const recordIntrinsicColumnGrowthLimit = (index: number, contribution: number) => {
-      if (!hasIntrinsicColumnGrowthLimit[index]) {
-        intrinsicColumnGrowthLimits[index] = contribution;
-        hasIntrinsicColumnGrowthLimit[index] = true;
-      } else {
-        intrinsicColumnGrowthLimits[index] = Math.max(intrinsicColumnGrowthLimits[index], contribution);
-      }
-    };
-    const hasIntrinsicMax = (index: number) => {
-      const track = sizingColTracks[index];
-      return !track.isFr && !autoFitCollapsed.has(index) &&
-        (['auto', 'min-content', 'max-content'].includes(track.min) || track.max !== track.min);
-    };
-    const usesMinContentContribution = (index: number) =>
-      sizingColTracks[index].min === 'min-content' && sizingColTracks[index].max === 'min-content';
-    const growthLimit = (index: number, current: number, floor: number, allowFitContentGrowth = false): number => {
-      const track = sizingColTracks[index];
-      const trackLimit = resolveColumnTrackSize(track.max);
-      let limit = trackLimit ?? (hasIntrinsicColumnGrowthLimit[index]
-        ? intrinsicColumnGrowthLimits[index] : Number.POSITIVE_INFINITY);
-      if (track.fitContentLimit !== undefined) {
-        const fitLimit = resolveColumnTrackLength(track.fitContentLimit) ?? 0;
-        if (allowFitContentGrowth) {
-          // A spanning item can grow a fit-content track up to its fit limit,
-          // even when a smaller non-spanning item established its initial
-          // intrinsic growth limit. The cap is applied after contributions are
-          // distributed; min-content floors may still exceed it.
-          limit = Math.max(floor, fitLimit);
-        } else {
-          limit = Math.min(limit, Math.max(floor, fitLimit));
-        }
-      }
-      return Math.max(current, floor, limit);
-    };
-    for (const [item, contributions] of subgridColumnContributions) {
-      const start = item.colStart - 1;
-      for (let local = 0; local < contributions.length; local++) {
-        const index = start + local;
-        if (index >= 0 && index < colCount && hasIntrinsicMax(index)) {
-          const contribution = usesMinContentContribution(index)
-            ? contributions[local].minContent : contributions[local].maxContent;
-          recordIntrinsicColumnGrowthLimit(index, contribution);
-          intrinsicColumnSizes[index] = Math.max(intrinsicColumnSizes[index], contribution);
-          intrinsicColumnMinSizes[index] = Math.max(intrinsicColumnMinSizes[index], contributions[local].minContent);
-        }
-      }
-    }
-    const intrinsicItems = items.filter(item => !subgridColumnContributions.has(item))
-      .sort((a, b) => a.colSpan - b.colSpan);
-    for (const item of intrinsicItems) {
-      const start = Math.max(0, item.colStart - 1);
-      const end = Math.min(colCount, start + item.colSpan);
-      if (sizingColTracks.slice(start, end).some(track => track.isFr)) continue;
-      const eligible = Array.from({ length: Math.max(0, end - start) }, (_, offset) => start + offset)
-        .filter(hasIntrinsicMax);
-      if (eligible.length === 0) continue;
-      const usedGaps = columnGaps.slice(start, Math.max(start, end - 1)).reduce((sum, gap) => sum + gap, 0);
-      const usedTracks = () => intrinsicColumnSizes.slice(start, end)
-        .reduce((sum, size) => sum + Math.max(0, size), 0);
-      const usedMinTracks = () => intrinsicColumnMinSizes.slice(start, end)
-        .reduce((sum, size) => sum + Math.max(0, size), 0);
-      let minContent: number;
-      let maxContent: number;
-      if (verticalGrid) {
-        minContent = verticalColumnContribution(item, true);
-        maxContent = Math.max(minContent, verticalColumnContribution(item, false));
-      } else {
-        let minContentBorder = engine.measureMinContentBorderWidth(item.element);
-        const explicitMin = engine.resolveInlineSize(item.element, item.style, item.style.get('min-width'), gridW);
-        if (explicitMin !== null) {
-          const padding = engine.resolveSideLengths(item.style, 'padding', gridW);
-          const borders = engine.readBorders(item.style, gridW);
-          const extras = padding[1] + padding[3] + borders[1].width + borders[3].width;
-          minContentBorder = Math.max(minContentBorder,
-            explicitMin + (item.style.boxSizing === 'border-box' ? 0 : extras));
-        }
-        minContent = minContentBorder + item.margins.left + item.margins.right;
-        maxContent = engine.measureIntrinsicWidth(item.element) + item.margins.left + item.margins.right;
-      }
-      if (item.colSpan === 1) {
-        const track = sizingColTracks[start];
-        recordIntrinsicColumnGrowthLimit(start,
-          track.max === 'min-content' ? minContent : maxContent);
-      }
-      const minContentTracks = eligible.filter(index => sizingColTracks[index].min === 'min-content');
-      const autoMinTracks = eligible.filter(index => sizingColTracks[index].min === 'auto');
-      const maxContentMinTracks = eligible.filter(index => sizingColTracks[index].min === 'max-content');
-      const intrinsicMinimumTracks = [...minContentTracks, ...autoMinTracks, ...maxContentMinTracks];
-      const minimumTargets = intrinsicMinimumTracks.length > 0 ? intrinsicMinimumTracks : eligible;
-      if (minimumTargets.length > 0) {
-        // Resolve the minimum contribution before the maximum contribution.
-        const minimumContribution = minContentTracks.length === 0 && autoMinTracks.length === 0 &&
-          maxContentMinTracks.length > 0 ? maxContent : minContent;
-        const minDeficit = Math.max(0, minimumContribution - usedMinTracks() - usedGaps);
-        // Base sizes are a hard floor even when they exceed a track's growth
-        // limit (for example, min-content larger than fit-content(limit)).
-        distributeGridContribution(intrinsicColumnMinSizes, minimumTargets, minDeficit,
-          index => growthLimit(index, intrinsicColumnMinSizes[index], intrinsicColumnMinSizes[index]), true);
-        for (let index = start; index < end; index++) {
-          intrinsicColumnSizes[index] = Math.max(intrinsicColumnSizes[index], intrinsicColumnMinSizes[index]);
-        }
-        const maxTargets = maxContentMinTracks.length > 0
-          ? maxContentMinTracks
-          : eligible.filter(index => !usesMinContentContribution(index) &&
-              ['auto', 'max-content'].includes(sizingColTracks[index].max));
-        const maxDeficit = Math.max(0, maxContent - usedTracks() - usedGaps);
-        distributeGridContribution(intrinsicColumnSizes, maxTargets, maxDeficit,
-          index => growthLimit(index, intrinsicColumnSizes[index], intrinsicColumnMinSizes[index], true), true,
-          maxTargets.filter(index => sizingColTracks[index].fitContentLimit === undefined));
-      } else if (maxContentMinTracks.length > 0) {
-        const maxDeficit = Math.max(0, maxContent - usedTracks() - usedGaps);
-        distributeGridContribution(intrinsicColumnSizes, maxContentMinTracks, maxDeficit,
-          index => growthLimit(index, intrinsicColumnSizes[index], intrinsicColumnMinSizes[index], true), true,
-          maxContentMinTracks.filter(index => sizingColTracks[index].fitContentLimit === undefined));
-      } else {
-        // A fixed minimum with an intrinsic maximum (such as minmax(40px,
-        // auto)) can still grow to satisfy the spanning max-content size.
-        const maxDeficit = Math.max(0, maxContent - usedTracks() - usedGaps);
-        distributeGridContribution(intrinsicColumnSizes, eligible, maxDeficit,
-          index => growthLimit(index, intrinsicColumnSizes[index], intrinsicColumnMinSizes[index], true), true,
-          eligible.filter(index => sizingColTracks[index].fitContentLimit === undefined));
-      }
-    }
-    for (let i = 0; i < colCount; i++) {
-      const t = sizingColTracks[i];
-      if (!hasIntrinsicMax(i)) continue;
-      const minPart = resolveColumnTrackSize(t.min) ?? 0;
-      const maxPart = resolveColumnTrackSize(t.max);
-      let contentSize = maxPart === null ? intrinsicColumnSizes[i] : Math.min(intrinsicColumnSizes[i], maxPart);
-      if (t.fitContentLimit !== undefined) {
-        const limit = resolveColumnTrackLength(t.fitContentLimit) ?? 0;
-        contentSize = Math.max(intrinsicColumnMinSizes[i], Math.min(contentSize, limit));
-      }
-      colSizes[i] = Math.max(colSizes[i], contentSize, minPart);
-    }
-    // En una medida intrínseca, las pistas fr toman su fracción del mayor
-    // max-content contribution que abarcan. Un ancho disponible sentinela no
-    // es espacio real para repartir: usarlo aquí inflaba los grids con
-    // `1fr 1fr` hasta el sentinel o perdía el ancho de sus columnas.
-    const usedFixed = colSizes.filter(s => s >= 0).reduce((a, b) => a + b, 0);
-    const gapTotal = columnGaps.reduce((sum, value) => sum + value, 0);
-    const availableForFr = (columnTrackAvailable ?? INTRINSIC_SENTINEL) - usedFixed - gapTotal;
-    const frTracks = sizingColTracks.filter((t, i) => t.isFr && !autoFitCollapsed.has(i));
-    const totalFr = frTracks.reduce((s, t) => s + t.frValue, 0);
-    if ((columnTrackAvailable ?? INTRINSIC_SENTINEL) >= INTRINSIC_SENTINEL - 1 && frTracks.length > 0) {
-      let maxFraction = 0;
-      for (const item of items) {
-        let spanFr = 0;
-        for (let i = item.colStart - 1; i < item.colStart - 1 + item.colSpan && i < colCount; i++) {
-          const t = sizingColTracks[i];
-          if (t.isFr) spanFr += t.frValue;
-        }
-        if (spanFr <= 0) continue;
-        const contribution = verticalGrid ? verticalColumnContribution(item, false)
-          : engine.measureIntrinsicWidth(item.element) + item.margins.left + item.margins.right;
-        maxFraction = Math.max(maxFraction, contribution / spanFr);
-      }
+    const sizeColumns = (
+      sizingColTracks: TrackDef[], columnGaps: number[], columnTrackAvailable: number | null,
+    ): number[] => {
+      const basisWidth = columnTrackAxis === 'x' ? columnTrackAvailable ?? undefined : undefined;
+      const basisHeight = columnTrackAxis === 'y' ? columnTrackAvailable ?? undefined : undefined;
+      const resolveColumnTrackSize = (raw: string) => resolveTrackSize(
+        raw, engine, cs, basisWidth, basisHeight, columnTrackAxis,
+      );
+      const resolveColumnTrackLength = (raw: string) => engine.resolveLen(
+        cs, raw, basisWidth, basisHeight, columnTrackAxis,
+      );
+      const colSizes: number[] = [];
       for (let i = 0; i < colCount; i++) {
-        if (colSizes[i] === -1) {
-          const track = sizingColTracks[i];
-          const minSize = resolveColumnTrackSize(track.min) ?? 0;
-          colSizes[i] = Math.max(minSize, maxFraction * track.frValue);
-        }
-      }
-    } else if (totalFr > 0) {
-      // 1fr equivale a minmax(auto, 1fr): la contribución min-content puede
-      // congelar una pista por encima de su fracción ideal. Distribuir primero
-      // cada columna sin límites dejaba inputs y botones desbordando el footer.
-      const frMin = new Array(colCount).fill(0);
-      for (let i = 0; i < colCount; i++) {
-        if (sizingColTracks[i].isFr && !autoFitCollapsed.has(i)) {
-          frMin[i] = resolveColumnTrackSize(sizingColTracks[i].min) ?? 0;
-        }
-      }
-      for (const item of items) {
-        const start = item.colStart - 1;
-        const end = Math.min(colCount, start + item.colSpan);
-        const flexible = Array.from({ length: Math.max(0, end - start) }, (_, n) => start + n)
-          .filter(i => sizingColTracks[i].isFr && !autoFitCollapsed.has(i));
-        if (flexible.length === 0) continue;
-
-        const subgridContributions = subgridColumnContributions.get(item);
-        if (subgridContributions) {
-          for (const trackIndex of flexible) {
-            const contribution = subgridContributions[trackIndex - start];
-            if (contribution) frMin[trackIndex] = Math.max(frMin[trackIndex], contribution.minContent);
-          }
+        if (autoFitCollapsed.has(i)) { colSizes.push(0); continue; }
+        const t = sizingColTracks[i];
+        if (t.isFr) {
+          colSizes.push(-1); // flexible, se resuelve después
           continue;
         }
-
+        const minPx = resolveColumnTrackSize(t.min);
+        colSizes.push(minPx ?? 0);
+      }
+      // Track sizing contributions are constraints over the whole span. Start
+      // with per-track subgrid contributions, then distribute each ordinary
+      // item's remaining max-content size across the intrinsic tracks it spans.
+      const intrinsicColumnSizes = [...colSizes];
+      const intrinsicColumnMinSizes = [...colSizes];
+      const intrinsicColumnGrowthLimits = new Array(colCount).fill(0);
+      const hasIntrinsicColumnGrowthLimit = new Array(colCount).fill(false);
+      const recordIntrinsicColumnGrowthLimit = (index: number, contribution: number) => {
+        if (!hasIntrinsicColumnGrowthLimit[index]) {
+          intrinsicColumnGrowthLimits[index] = contribution;
+          hasIntrinsicColumnGrowthLimit[index] = true;
+        } else {
+          intrinsicColumnGrowthLimits[index] = Math.max(intrinsicColumnGrowthLimits[index], contribution);
+        }
+      };
+      const hasIntrinsicMax = (index: number) => {
+        const track = sizingColTracks[index];
+        return !track.isFr && !autoFitCollapsed.has(index) &&
+          (['auto', 'min-content', 'max-content'].includes(track.min) || track.max !== track.min);
+      };
+      const usesMinContentContribution = (index: number) =>
+        sizingColTracks[index].min === 'min-content' && sizingColTracks[index].max === 'min-content';
+      const growthLimit = (index: number, current: number, floor: number, allowFitContentGrowth = false): number => {
+        const track = sizingColTracks[index];
+        const trackLimit = resolveColumnTrackSize(track.max);
+        let limit = trackLimit ?? (hasIntrinsicColumnGrowthLimit[index]
+          ? intrinsicColumnGrowthLimits[index] : Number.POSITIVE_INFINITY);
+        if (track.fitContentLimit !== undefined) {
+          const fitLimit = resolveColumnTrackLength(track.fitContentLimit) ?? 0;
+          if (allowFitContentGrowth) {
+            // A spanning item can grow a fit-content track up to its fit limit,
+            // even when a smaller non-spanning item established its initial
+            // intrinsic growth limit. The cap is applied after contributions are
+            // distributed; min-content floors may still exceed it.
+            limit = Math.max(floor, fitLimit);
+          } else {
+            limit = Math.min(limit, Math.max(floor, fitLimit));
+          }
+        }
+        return Math.max(current, floor, limit);
+      };
+      for (const [item, contributions] of subgridColumnContributions) {
+        const start = item.colStart - 1;
+        for (let local = 0; local < contributions.length; local++) {
+          const index = start + local;
+          if (index >= 0 && index < colCount && hasIntrinsicMax(index)) {
+            const contribution = usesMinContentContribution(index)
+              ? contributions[local].minContent : contributions[local].maxContent;
+            recordIntrinsicColumnGrowthLimit(index, contribution);
+            intrinsicColumnSizes[index] = Math.max(intrinsicColumnSizes[index], contribution);
+            intrinsicColumnMinSizes[index] = Math.max(intrinsicColumnMinSizes[index], contributions[local].minContent);
+          }
+        }
+      }
+      const intrinsicItems = items.filter(item => !subgridColumnContributions.has(item))
+        .sort((a, b) => a.colSpan - b.colSpan);
+      for (const item of intrinsicItems) {
+        const start = Math.max(0, item.colStart - 1);
+        const end = Math.min(colCount, start + item.colSpan);
+        if (sizingColTracks.slice(start, end).some(track => track.isFr)) continue;
+        const eligible = Array.from({ length: Math.max(0, end - start) }, (_, offset) => start + offset)
+          .filter(hasIntrinsicMax);
+        if (eligible.length === 0) continue;
+        const usedGaps = columnGaps.slice(start, Math.max(start, end - 1)).reduce((sum, gap) => sum + gap, 0);
+        const usedTracks = () => intrinsicColumnSizes.slice(start, end)
+          .reduce((sum, size) => sum + Math.max(0, size), 0);
+        const usedMinTracks = () => intrinsicColumnMinSizes.slice(start, end)
+          .reduce((sum, size) => sum + Math.max(0, size), 0);
         let minContent: number;
+        let maxContent: number;
         if (verticalGrid) {
           minContent = verticalColumnContribution(item, true);
+          maxContent = Math.max(minContent, verticalColumnContribution(item, false));
         } else {
-          minContent = engine.measureMinContentBorderWidth(item.element);
-          const style = item.style;
-          const padding = engine.resolveSideLengths(style, 'padding', gridW);
-          const borders = engine.readBorders(style, gridW);
-          const extras = padding[1] + padding[3] + borders[1].width + borders[3].width;
-          const explicitMin = engine.resolveInlineSize(item.element, style, style.get('min-width'), gridW);
+          let minContentBorder = engine.measureMinContentBorderWidth(item.element);
+          const explicitMin = engine.resolveInlineSize(item.element, item.style, item.style.get('min-width'), gridW);
           if (explicitMin !== null) {
-            const minBorderBox = style.boxSizing === 'border-box' ? explicitMin : explicitMin + extras;
-            minContent = Math.max(minContent, minBorderBox);
+            const padding = engine.resolveSideLengths(item.style, 'padding', gridW);
+            const borders = engine.readBorders(item.style, gridW);
+            const extras = padding[1] + padding[3] + borders[1].width + borders[3].width;
+            minContentBorder = Math.max(minContentBorder,
+              explicitMin + (item.style.boxSizing === 'border-box' ? 0 : extras));
           }
-          minContent += item.margins.left + item.margins.right;
+          minContent = minContentBorder + item.margins.left + item.margins.right;
+          maxContent = engine.measureIntrinsicWidth(item.element) + item.margins.left + item.margins.right;
         }
-
-        let fixedSpan = columnGaps.slice(start, Math.max(start, end - 1)).reduce((sum, gap) => sum + gap, 0);
-        for (let i = start; i < end; i++) if (!sizingColTracks[i].isFr) fixedSpan += colSizes[i] ?? 0;
-        let deficit = Math.max(0, minContent - fixedSpan);
-        const spanFr = flexible.reduce((sum, i) => sum + sizingColTracks[i].frValue, 0);
-        for (const i of flexible) {
-          const share = spanFr > 0 ? deficit * sizingColTracks[i].frValue / spanFr : 0;
-          frMin[i] = Math.max(frMin[i], share);
+        if (item.colSpan === 1) {
+          const track = sizingColTracks[start];
+          recordIntrinsicColumnGrowthLimit(start,
+            track.max === 'min-content' ? minContent : maxContent);
+        }
+        const minContentTracks = eligible.filter(index => sizingColTracks[index].min === 'min-content');
+        const autoMinTracks = eligible.filter(index => sizingColTracks[index].min === 'auto');
+        const maxContentMinTracks = eligible.filter(index => sizingColTracks[index].min === 'max-content');
+        const intrinsicMinimumTracks = [...minContentTracks, ...autoMinTracks, ...maxContentMinTracks];
+        const minimumTargets = intrinsicMinimumTracks.length > 0 ? intrinsicMinimumTracks : eligible;
+        if (minimumTargets.length > 0) {
+          // Resolve the minimum contribution before the maximum contribution.
+          const minimumContribution = minContentTracks.length === 0 && autoMinTracks.length === 0 &&
+            maxContentMinTracks.length > 0 ? maxContent : minContent;
+          const minDeficit = Math.max(0, minimumContribution - usedMinTracks() - usedGaps);
+          // Base sizes are a hard floor even when they exceed a track's growth
+          // limit (for example, min-content larger than fit-content(limit)).
+          distributeGridContribution(intrinsicColumnMinSizes, minimumTargets, minDeficit,
+            index => growthLimit(index, intrinsicColumnMinSizes[index], intrinsicColumnMinSizes[index]), true);
+          for (let index = start; index < end; index++) {
+            intrinsicColumnSizes[index] = Math.max(intrinsicColumnSizes[index], intrinsicColumnMinSizes[index]);
+          }
+          const maxTargets = maxContentMinTracks.length > 0
+            ? maxContentMinTracks
+            : eligible.filter(index => !usesMinContentContribution(index) &&
+                ['auto', 'max-content'].includes(sizingColTracks[index].max));
+          const maxDeficit = Math.max(0, maxContent - usedTracks() - usedGaps);
+          distributeGridContribution(intrinsicColumnSizes, maxTargets, maxDeficit,
+            index => growthLimit(index, intrinsicColumnSizes[index], intrinsicColumnMinSizes[index], true), true,
+            maxTargets.filter(index => sizingColTracks[index].fitContentLimit === undefined));
+        } else if (maxContentMinTracks.length > 0) {
+          const maxDeficit = Math.max(0, maxContent - usedTracks() - usedGaps);
+          distributeGridContribution(intrinsicColumnSizes, maxContentMinTracks, maxDeficit,
+            index => growthLimit(index, intrinsicColumnSizes[index], intrinsicColumnMinSizes[index], true), true,
+            maxContentMinTracks.filter(index => sizingColTracks[index].fitContentLimit === undefined));
+        } else {
+          // A fixed minimum with an intrinsic maximum (such as minmax(40px,
+          // auto)) can still grow to satisfy the spanning max-content size.
+          const maxDeficit = Math.max(0, maxContent - usedTracks() - usedGaps);
+          distributeGridContribution(intrinsicColumnSizes, eligible, maxDeficit,
+            index => growthLimit(index, intrinsicColumnSizes[index], intrinsicColumnMinSizes[index], true), true,
+            eligible.filter(index => sizingColTracks[index].fitContentLimit === undefined));
         }
       }
-
-      let remaining = availableForFr;
-      let active = colSizes.map((size, i) => size === -1 ? i : -1).filter(i => i >= 0);
-      while (active.length > 0) {
-        const activeFr = active.reduce((sum, i) => sum + sizingColTracks[i].frValue, 0);
-        if (activeFr <= 0) break;
-        const frUnit = remaining / Math.max(1, activeFr);
-        const frozen = active.filter(i => frMin[i] > frUnit * sizingColTracks[i].frValue + 0.01);
-        if (frozen.length === 0) {
-          for (const i of active) colSizes[i] = frUnit * sizingColTracks[i].frValue;
-          break;
-        }
-        for (const i of frozen) {
-          colSizes[i] = frMin[i];
-          remaining -= frMin[i];
-        }
-        active = active.filter(i => !frozen.includes(i));
-      }
-    } else {
       for (let i = 0; i < colCount; i++) {
-        if (colSizes[i] === -1) colSizes[i] = resolveColumnTrackSize(sizingColTracks[i].min) ?? 0;
+        const t = sizingColTracks[i];
+        if (!hasIntrinsicMax(i)) continue;
+        const minPart = resolveColumnTrackSize(t.min) ?? 0;
+        const maxPart = resolveColumnTrackSize(t.max);
+        let contentSize = maxPart === null ? intrinsicColumnSizes[i] : Math.min(intrinsicColumnSizes[i], maxPart);
+        if (t.fitContentLimit !== undefined) {
+          const limit = resolveColumnTrackLength(t.fitContentLimit) ?? 0;
+          contentSize = Math.max(intrinsicColumnMinSizes[i], Math.min(contentSize, limit));
+        }
+        colSizes[i] = Math.max(colSizes[i], contentSize, minPart);
       }
+      // En una medida intrínseca, las pistas fr toman su fracción del mayor
+      // max-content contribution que abarcan. Un ancho disponible sentinela no
+      // es espacio real para repartir: usarlo aquí inflaba los grids con
+      // `1fr 1fr` hasta el sentinel o perdía el ancho de sus columnas.
+      const usedFixed = colSizes.filter(s => s >= 0).reduce((a, b) => a + b, 0);
+      const gapTotal = columnGaps.reduce((sum, value) => sum + value, 0);
+      const availableForFr = (columnTrackAvailable ?? INTRINSIC_SENTINEL) - usedFixed - gapTotal;
+      const frTracks = sizingColTracks.filter((t, i) => t.isFr && !autoFitCollapsed.has(i));
+      const totalFr = frTracks.reduce((s, t) => s + t.frValue, 0);
+      if ((columnTrackAvailable ?? INTRINSIC_SENTINEL) >= INTRINSIC_SENTINEL - 1 && frTracks.length > 0) {
+        let maxFraction = 0;
+        for (const item of items) {
+          let spanFr = 0;
+          for (let i = item.colStart - 1; i < item.colStart - 1 + item.colSpan && i < colCount; i++) {
+            const t = sizingColTracks[i];
+            if (t.isFr) spanFr += t.frValue;
+          }
+          if (spanFr <= 0) continue;
+          const contribution = verticalGrid ? verticalColumnContribution(item, false)
+            : engine.measureIntrinsicWidth(item.element) + item.margins.left + item.margins.right;
+          maxFraction = Math.max(maxFraction, contribution / spanFr);
+        }
+        for (let i = 0; i < colCount; i++) {
+          if (colSizes[i] === -1) {
+            const track = sizingColTracks[i];
+            const minSize = resolveColumnTrackSize(track.min) ?? 0;
+            colSizes[i] = Math.max(minSize, maxFraction * track.frValue);
+          }
+        }
+      } else if (totalFr > 0) {
+        // 1fr equivale a minmax(auto, 1fr): la contribución min-content puede
+        // congelar una pista por encima de su fracción ideal. Distribuir primero
+        // cada columna sin límites dejaba inputs y botones desbordando el footer.
+        const frMin = new Array(colCount).fill(0);
+        for (let i = 0; i < colCount; i++) {
+          if (sizingColTracks[i].isFr && !autoFitCollapsed.has(i)) {
+            frMin[i] = resolveColumnTrackSize(sizingColTracks[i].min) ?? 0;
+          }
+        }
+        for (const item of items) {
+          const start = item.colStart - 1;
+          const end = Math.min(colCount, start + item.colSpan);
+          const flexible = Array.from({ length: Math.max(0, end - start) }, (_, n) => start + n)
+            .filter(i => sizingColTracks[i].isFr && !autoFitCollapsed.has(i));
+          if (flexible.length === 0) continue;
+
+          const subgridContributions = subgridColumnContributions.get(item);
+          if (subgridContributions) {
+            for (const trackIndex of flexible) {
+              const contribution = subgridContributions[trackIndex - start];
+              if (contribution) frMin[trackIndex] = Math.max(frMin[trackIndex], contribution.minContent);
+            }
+            continue;
+          }
+
+          let minContent: number;
+          if (verticalGrid) {
+            minContent = verticalColumnContribution(item, true);
+          } else {
+            minContent = engine.measureMinContentBorderWidth(item.element);
+            const style = item.style;
+            const padding = engine.resolveSideLengths(style, 'padding', gridW);
+            const borders = engine.readBorders(style, gridW);
+            const extras = padding[1] + padding[3] + borders[1].width + borders[3].width;
+            const explicitMin = engine.resolveInlineSize(item.element, style, style.get('min-width'), gridW);
+            if (explicitMin !== null) {
+              const minBorderBox = style.boxSizing === 'border-box' ? explicitMin : explicitMin + extras;
+              minContent = Math.max(minContent, minBorderBox);
+            }
+            minContent += item.margins.left + item.margins.right;
+          }
+
+          let fixedSpan = columnGaps.slice(start, Math.max(start, end - 1)).reduce((sum, gap) => sum + gap, 0);
+          for (let i = start; i < end; i++) if (!sizingColTracks[i].isFr) fixedSpan += colSizes[i] ?? 0;
+          let deficit = Math.max(0, minContent - fixedSpan);
+          const spanFr = flexible.reduce((sum, i) => sum + sizingColTracks[i].frValue, 0);
+          for (const i of flexible) {
+            const share = spanFr > 0 ? deficit * sizingColTracks[i].frValue / spanFr : 0;
+            frMin[i] = Math.max(frMin[i], share);
+          }
+        }
+
+        let remaining = availableForFr;
+        let active = colSizes.map((size, i) => size === -1 ? i : -1).filter(i => i >= 0);
+        while (active.length > 0) {
+          const activeFr = active.reduce((sum, i) => sum + sizingColTracks[i].frValue, 0);
+          if (activeFr <= 0) break;
+          const frUnit = remaining / Math.max(1, activeFr);
+          const frozen = active.filter(i => frMin[i] > frUnit * sizingColTracks[i].frValue + 0.01);
+          if (frozen.length === 0) {
+            for (const i of active) colSizes[i] = frUnit * sizingColTracks[i].frValue;
+            break;
+          }
+          for (const i of frozen) {
+            colSizes[i] = frMin[i];
+            remaining -= frMin[i];
+          }
+          active = active.filter(i => !frozen.includes(i));
+        }
+      } else {
+        for (let i = 0; i < colCount; i++) {
+          if (colSizes[i] === -1) colSizes[i] = resolveColumnTrackSize(sizingColTracks[i].min) ?? 0;
+        }
+      }
+      return colSizes;
+    };
+
+    const cyclicColumnSizes = verticalGrid && columnTrackAvailable === null && sizingColTracks.some(track =>
+      track.min.includes('%') || track.max.includes('%') || track.fitContentLimit?.includes('%'));
+    const cyclicColumnGap = verticalGrid && columnTrackAvailable === null &&
+      !(columnsAreSubgrid && cb.subgridColumns) && colGapRaw.includes('%');
+    const intrinsicTracks = cyclicColumnSizes ? sizingColTracks.map(track => ({
+      ...track,
+      min: track.min.includes('%') ? 'auto' : track.min,
+      max: track.max.includes('%') ? 'auto' : track.max,
+      fitContentLimit: track.fitContentLimit?.includes('%') ? undefined : track.fitContentLimit,
+    })) : sizingColTracks;
+    const resolveColumnGaps = (height: number): number[] => {
+      const gap = engine.resolveLen(cs, colGapRaw, undefined, height, 'y') ?? 0;
+      return initialColumnGaps.map((_, index) =>
+        autoFitCollapsed.has(index) || autoFitCollapsed.has(index + 1) ? 0 : gap);
+    };
+    const intrinsicGaps = cyclicColumnGap ? resolveColumnGaps(0) : initialColumnGaps;
+    let colSizes = sizeColumns(intrinsicTracks, intrinsicGaps, columnTrackAvailable);
+    let columnGaps = intrinsicGaps;
+    let columnAvailable = columnTrackAvailable;
+    if (cyclicColumnSizes || cyclicColumnGap) {
+      // A cyclic percentage influences placement after the grid's own
+      // intrinsic size has been established and stays fixed.
+      columnAvailable = colSizes.reduce((sum, size) => sum + size, 0) +
+        intrinsicGaps.reduce((sum, value) => sum + value, 0);
+      if (cyclicColumnGap) columnGaps = resolveColumnGaps(columnAvailable);
+      colSizes = sizeColumns(sizingColTracks, columnGaps, columnAvailable);
     }
-    // Si el grid no llena el ancho y las pistas son intrínsecas, no estirar
-    void fixedCols;
     const rtlColumns = reverseInlineGrid && !verticalGrid;
-    const columnAvailable = columnTrackAvailable;
     const columnStartOffset = columnAvailable !== null && columnAvailable < INTRINSIC_SENTINEL - 1
       ? distributeGridTracks(colSizes, sizingColTracks, columnGaps, columnAvailable,
           cs.get('justify-content'), reverseInlineGrid)
@@ -1252,7 +1286,7 @@ export function createGridLayout(engine: LayoutEngine) {
       }
       if (reverseInlineGrid) {
         let logicalOffset = columnStartOffset;
-        const inlineExtent = gridH ?? gridTotalW;
+        const inlineExtent = columnAvailable ?? gridTotalW;
         for (let i = 0; i < colCount; i++) {
           logicalOffset += colSizes[i];
           cellOffsetsY.push(inlineExtent - logicalOffset);
@@ -1473,7 +1507,7 @@ export function createGridLayout(engine: LayoutEngine) {
     // Tamaño final del contenedor
     box.contentW = gridW >= INTRINSIC_SENTINEL - 1
       ? Math.min(verticalGrid ? gridTotalH : gridTotalW, INTRINSIC_SENTINEL) : gridW;
-    box.contentH = gridH !== null ? gridH : verticalGrid ? gridTotalW : gridTotalH;
+    box.contentH = verticalGrid ? columnAvailable ?? gridTotalW : gridH ?? gridTotalH;
     box.width = box.contentW + padW + borderW;
     box.height = box.contentH + padH + borderH;
 

@@ -2,13 +2,15 @@
 
 ## Dimensionado de items Grid en escritura vertical
 
-La matriz de Grid vertical pasa 28 configuraciones con dimensiones
+La matriz de Grid vertical pasa 31 configuraciones con dimensiones
 porcentuales de celda, padding, márgenes auto, stretch independiente
 y spans en ejes invertidos. Las filas de tamaño fijo omiten la medición
 intrínseca previa al layout final y permiten agrupar primera y última baseline
 con texto, márgenes e items de escritura ortogonal. El tamaño intrínseco de
 columnas usa el alto de los items, incluso al distribuir pistas `fr`. Las
 filas intrínsecas usan el ancho de las cajas y del texto vertical envuelto.
+Las columnas con porcentajes cíclicos y los gaps se resuelven después de
+establecer el alto intrínseco del grid.
 
 ## Alineación de bloques en escritura vertical
 
