@@ -16,22 +16,50 @@ const suppressionProperties = [
   'transform', 'translate', 'rotate', 'scale', 'position',
 ];
 
-export function findScrollAnchor(scroller: Box, port: Scrollport): Box[] | null {
+function excluded(box: Box): boolean {
+  return box.positioned === 'fixed' || box.positioned === 'absolute' || box.positioned === 'sticky' ||
+    box.style.get('overflow-anchor') === 'none';
+}
+
+function viable(box: Box): boolean {
+  return !box.isAnonymous && !box.pseudoTag && box.display !== 'inline' && box.style.get('visibility') === 'visible';
+}
+
+function intersects(box: Box, port: Scrollport): boolean {
+  return box.x + box.width > port.left && box.x < port.right && box.y + box.height > port.top && box.y < port.bottom;
+}
+
+function focusedAnchor(scroller: Box, port: Scrollport, focus: Element): Box[] | null {
+  let element: Element | null = focus;
+  const ancestors: Box[] = [];
+  for (; element && element !== scroller.element; element = element.parentElement) {
+    const box = (element as Element & { _primaryBox?: Box })._primaryBox;
+    if (!box) {
+      if (element._computedStyle?.get('overflow-anchor') === 'none') return null;
+      continue;
+    }
+    if (excluded(box) || (box.scroll && ancestors.length)) return null;
+    if (ancestors.length || viable(box)) ancestors.push(box);
+  }
+  if (element !== scroller.element || !ancestors.length || !intersects(ancestors[0], port)) return null;
+  return [scroller, ...ancestors.reverse()];
+}
+
+export function findScrollAnchor(scroller: Box, port: Scrollport, focus: Element | null): Box[] | null {
+  if (focus && scroller.element.contains(focus)) {
+    const priority = focusedAnchor(scroller, port, focus);
+    if (priority) return priority;
+  }
   const path = [scroller];
 
   const search = (box: Box): Box[] | null => {
-    if (box.positioned === 'fixed' || box.positioned === 'absolute' || box.positioned === 'sticky' ||
-        box.style.get('overflow-anchor') === 'none') return null;
-
-    const right = box.x + box.width;
-    const bottom = box.y + box.height;
-    if (right <= port.left || box.x >= port.right || bottom <= port.top || box.y >= port.bottom) return null;
+    if (excluded(box) || !intersects(box, port)) return null;
 
     path.push(box);
-    const viable = !box.isAnonymous && !box.pseudoTag && box.display !== 'inline' &&
-      box.style.get('visibility') === 'visible';
-    const contained = box.x >= port.left && right <= port.right && box.y >= port.top && bottom <= port.bottom;
-    if (viable && contained) return path;
+    const candidate = viable(box);
+    const contained = box.x >= port.left && box.x + box.width <= port.right &&
+      box.y >= port.top && box.y + box.height <= port.bottom;
+    if (candidate && contained) return path;
 
     if (!box.scroll) {
       for (const child of box.children) {
@@ -39,7 +67,7 @@ export function findScrollAnchor(scroller: Box, port: Scrollport): Box[] | null 
         if (anchor) return anchor;
       }
     }
-    if (viable) return path;
+    if (candidate) return path;
     path.pop();
     return null;
   };

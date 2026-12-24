@@ -7,7 +7,8 @@ Las pruebas comparan los offsets, rectángulos y hit testing con Chromium,
 además del opt-out por scrollport o subárbol y la supresión por estilo. Los
 scrollports anidados conservan el ancla cuando su caja completa se desplaza.
 `document.scrollingElement` expone el scroll raíz y el offset se pone al día
-en la primera lectura tras una mutación.
+en la primera lectura tras una mutación. Un área enfocada y visible tiene
+prioridad, incluido su bloque contenedor cuando el foco está en un inline.
 
 ## Filas de Grid con altura indefinida
 

@@ -10,9 +10,10 @@ const markup = `<!doctype html><style>
   #tail { height: 1200px }
   #css-value { overflow-anchor: NONE; overflow-anchor: somewhere }
   #resolved { --setting: somewhere; overflow-anchor: var(--setting) }
-</style><div id="spacer"></div><div id="first"></div><section id="anchor">Reading position</section><div id="tail"></div>
+</style><div id="spacer"></div><div id="first"></div><section id="anchor" tabindex="-1"><span id="inline" tabindex="-1">Reading position</span></section><div id="tail"></div>
 <div id="css-value"></div><div id="inline-value" style="overflow-anchor:none;overflow-anchor:somewhere"></div><div id="resolved"></div>`;
-const cases = ['insert-before', 'remove-before', 'root-opt-out', 'excluded-sibling', 'suppress-margin-change', 'at-origin'];
+const cases = ['insert-before', 'remove-before', 'root-opt-out', 'excluded-sibling', 'suppress-margin-change',
+  'at-origin', 'focused-element', 'focused-inline', 'focus-excluded', 'focus-noneditable'];
 const nestedMarkup = `<!doctype html><style>
   html, body { margin: 0 }
   #above { height: 20px }
@@ -27,10 +28,17 @@ function exercise(test) {
   const root = document.documentElement;
   const anchor = document.getElementById('anchor');
   const first = document.getElementById('first');
+  const focus = test.startsWith('focus');
   root.style.setProperty('overflow-anchor', test === 'root-opt-out' ? 'none' : 'auto');
   first.style.setProperty('overflow-anchor', test === 'excluded-sibling' ? 'none' : 'auto');
-  const offset = test === 'at-origin' ? 0 : test === 'excluded-sibling' ? 600 : 670;
+  if (test === 'focus-excluded') anchor.style.overflowAnchor = 'none';
+  const offset = test === 'at-origin' ? 0 : test === 'excluded-sibling' || focus ? 600 : 670;
   window.scrollTo(0, offset);
+  if (focus) {
+    const target = test === 'focused-element' ? anchor : document.getElementById('inline');
+    if (test !== 'focus-noneditable') target.setAttribute('contenteditable', 'true');
+    target.focus({ preventScroll: true });
+  }
   const before = [window.scrollY, anchor.getBoundingClientRect().top];
 
   if (test === 'remove-before') {
@@ -105,10 +113,16 @@ try {
       `JSON.stringify((${source})(${JSON.stringify(test)}))`
     )), { source: evaluate.toString(), test });
 
-    if (JSON.stringify(engine) !== JSON.stringify(chromium)) failures.push({ test, engine, chromium });
+    if (test === 'focus-noneditable') {
+      // CSS Scroll Anchoring prioritizes any viable focused area. Chromium
+      // currently limits this to editable areas.
+      if (engine.after.join(',') !== '648,70') {
+        failures.push({ test, engine, chromium });
+      }
+    } else if (JSON.stringify(engine) !== JSON.stringify(chromium)) failures.push({ test, engine, chromium });
   }
 
-  console.log(`${comparisons.length - failures.length}/${comparisons.length} scroll anchoring cases match Chromium`);
+  console.log(`${comparisons.length - failures.length}/${comparisons.length} scroll anchoring expectations passed`);
   if (failures.length) {
     console.error(JSON.stringify(failures, null, 2));
     process.exitCode = 1;

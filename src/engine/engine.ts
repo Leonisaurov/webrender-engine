@@ -1373,7 +1373,7 @@ export class RenderEngine {
         top: y + this.resolveScrollSnapLength(style, style.get('scroll-padding-top'), 'y', height),
         right: x + width - this.resolveScrollSnapLength(style, style.get('scroll-padding-right'), 'x', width),
         bottom: y + height - this.resolveScrollSnapLength(style, style.get('scroll-padding-bottom'), 'y', height),
-      });
+      }, this.focusedElement);
       if (path) anchors.push({ path, offset });
     };
 

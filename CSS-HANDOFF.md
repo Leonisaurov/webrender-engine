@@ -48,9 +48,15 @@ matriz a once. Cuando crece 47 px la caja anterior, `scrollTop` pasa de 455 a
 502 y el texto conserva la posición relativa a un scrollport que puede moverse
 38 px a la vez. La primera lectura de `scrollTop` o `window.scrollY` actualiza
 el layout. Se añadió `document.scrollingElement` para CSSOM View.
-Aurora y Chromium pasaron cinco subpruebas originales de WPT (`basic`, `opt-out`,
-`subtree-exclusion` y `suppress-for-top-change`) en un harness local.
-Pendientes escritura vertical, candidatos prioritarios e integración con snap.
+La matriz llega a quince casos con el foco. Un editable visible conserva el
+ancla incluso si otro bloque visible aparece antes. El foco inline usa su
+ancestro con caja y un subárbol con `overflow-anchor:none` conserva el opt-out.
+Para un foco no editable, la especificación mantiene la prioridad. Aurora ajusta
+48 px en ese caso y Chromium 156 limita la prioridad al foco editable.
+Aurora y Chromium pasaron ocho subpruebas originales de WPT en un harness local,
+incluidas `focus-prioritized`, `scroll-padding-affects-anchoring` y
+`reading-scroll-forces-anchoring`. Pendientes el eje de bloque en escritura
+vertical, la coincidencia activa de búsqueda e integración con snap.
 [CSS Scroll Anchoring §2](https://www.w3.org/TR/css-scroll-anchoring-1/#description) ·
 [WPT](https://wpt.live/css/css-scroll-anchoring/).
 
