@@ -37,7 +37,7 @@ interface FlexItem {
   isAnonymousText?: boolean;
   minContentHeight?: number;
   maxContentHeight?: number;
-  /** Shared baseline offset of the item's border box in a vertical flex row. */
+  /** Shared baseline offset of the item's border box in a vertical flex container. */
   verticalBaseline?: { offset: number; fromEnd: boolean };
 }
 
@@ -630,24 +630,36 @@ export function createFlexLayout(engine: LayoutEngine) {
         lineCross = Math.max(lineCross, crossOuter);
       }
       let lineBaseline = 0;
-      if (isFlexRow && verticalWriting) {
+      if (verticalWriting) {
         const central = !writingMode.startsWith('sideways') && cs.get('text-orientation') !== 'sideways';
+        const startMargin = (item: FlexItem) => mainIsX ? item.margins.top : item.margins.left;
+        const endMargin = (item: FlexItem) => mainIsX ? item.margins.bottom : item.margins.right;
+        const crossSize = (item: FlexItem) => mainIsX ? item.box!.height : item.box!.width;
         for (const last of [false, true]) {
-          const group = line.filter(item => !item.margins.leftAuto && !item.margins.rightAuto &&
-            (last ? item.align === 'last baseline' : item.align === 'baseline' || item.align === 'first baseline'));
+          const group = line.filter(item => {
+            const autoMargin = mainIsX ? item.margins.topAuto || item.margins.bottomAuto
+              : item.margins.leftAuto || item.margins.rightAuto;
+            return !autoMargin && (last ? item.align === 'last baseline' : item.align === 'baseline' || item.align === 'first baseline');
+          });
           if (!group.length) continue;
           const baselines = group.map(item => {
             const itemBox = item.box!;
             const itemVertical = /^(?:vertical|sideways)-/.test(item.style.get('writing-mode'));
-            const textLine = itemVertical ? itemBox.lineInfos.at(last ? -1 : 0) : undefined;
-            const position = textLine
-              ? (central ? textLine.x + textLine.height / 2 : textLine.baseline) - itemBox.x
-              : central ? itemBox.width / 2 : writingMode === 'sideways-lr' ? itemBox.width : 0;
+            const line = itemVertical !== mainIsX ? itemBox.lineInfos.at(last ? -1 : 0) : undefined;
+            let position: number;
+            if (!line) {
+              position = central ? crossSize(item) / 2 : mainIsX || writingMode === 'sideways-lr' ? crossSize(item) : 0;
+            } else if (mainIsX) {
+              position = line.baseline - itemBox.y;
+            } else {
+              position = (central ? line.x + line.height / 2 : line.baseline) - itemBox.x;
+            }
             return { item, position };
           });
-          const before = Math.max(...baselines.map(({ item, position }) => item.margins.left + position));
-          const after = Math.max(...baselines.map(({ item, position }) => item.box!.width + item.margins.right - position));
-          const fromEnd = crossAxisStartAtMax !== last;
+          const before = Math.max(...baselines.map(({ item, position }) => startMargin(item) + position));
+          const after = Math.max(...baselines.map(({ item, position }) => crossSize(item) + endMargin(item) - position));
+          const firstFromEnd = mainIsX ? wrapMode === 'wrap-reverse' : crossAxisStartAtMax;
+          const fromEnd = firstFromEnd !== last;
           for (const { item, position } of baselines) {
             item.verticalBaseline = { offset: fromEnd ? after + position : before - position, fromEnd };
           }
@@ -1002,7 +1014,7 @@ export function createFlexLayout(engine: LayoutEngine) {
       case 'baseline':
         if (item.verticalBaseline) {
           const { offset, fromEnd } = item.verticalBaseline;
-          crossOffset = (fromEnd ? lineCross - offset : offset) - item.margins.left;
+          crossOffset = (fromEnd ? lineCross - offset : offset) - usedCrossStartMargin;
         } else if (mainIsX && !crossStartAtMax) {
           crossOffset = lineBaseline - item.margins.top - firstBaseline(item);
         }

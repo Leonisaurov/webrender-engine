@@ -214,8 +214,10 @@ restricciones antes de repartir los items y envolver líneas. Se compararon
 alturas automáticas con texto de escritura mixta y altura intrínseca de una
 columna con hijos de tamaño definido. Las filas verticales alinean primera y
 última baseline con las líneas de texto y la síntesis central o alfabética
-desde el borde. Siguen parciales las contribuciones anidadas y con porcentajes
-cíclicos, baseline de columnas y casos complejos de escrituras mixtas · 🟡 Grid:
+desde el borde. Las columnas añaden grupos de baseline con items horizontales
+y verticales y verifican el borde de agrupamiento con `wrap-reverse` en RTL.
+Siguen parciales las contribuciones anidadas y con porcentajes cíclicos,
+baselines exportadas y casos complejos de escrituras mixtas · 🟡 Grid:
 repeat(N/auto-fill/auto-fit en filas y
 columnas (incluye grupos de varias pistas, colapso de pistas vacías y sus gaps,
 y límites mínimos)), minmax,

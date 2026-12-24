@@ -78,6 +78,15 @@ En el commit base pasaron typecheck, build y las 22 comparaciones existentes.
 124. La última línea de `test:features` fue la prueba de `@container style()`,
 inmediatamente antes del bloque de `@scope`.
 
+## Baseline en columnas verticales
+
+La comparación suma 40 configuraciones. Tres casos comprueban la síntesis y
+la alineación por baseline de columnas en `vertical-lr` y `vertical-rl`, con
+`direction:rtl` y `wrap-reverse`, y un grupo que mezcla texto horizontal con
+un item vertical. Se aislaron las reglas de la fixture de las de la página
+de ejemplo. Siguen pendientes las baselines exportadas de contenedores
+anidados y las combinaciones avanzadas de escrituras mixtas.
+
 ## Altura intrínseca y baseline en filas verticales
 
 `test:css-flex-vertical-writing` pasa 37 configuraciones en Chromium 156.

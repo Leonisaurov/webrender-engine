@@ -211,13 +211,30 @@ const cases = [
     parent: 'writing-mode:vertical-rl;align-items:last baseline',
     children: ['width:40px;height:20px', 'writing-mode:horizontal-tb;width:20px;height:22px'],
   },
+  {
+    id: 'vertical-lr-column-rtl-wrap-reverse-baseline',
+    parentSize: 'width:100px;height:100px',
+    parent: 'writing-mode:vertical-lr;direction:rtl;flex-direction:column;flex-wrap:wrap-reverse;align-items:baseline',
+    children: ['width:100px;height:50px'],
+  },
+  {
+    id: 'vertical-rl-column-rtl-wrap-reverse-baseline',
+    parentSize: 'width:100px;height:100px',
+    parent: 'writing-mode:vertical-rl;direction:rtl;flex-direction:column;flex-wrap:wrap-reverse;align-items:baseline',
+    children: ['width:100px;height:50px'],
+  },
+  {
+    id: 'vertical-column-baseline-with-horizontal-items',
+    parentSize: 'width:100px;height:100px',
+    parent: 'writing-mode:vertical-lr;flex-direction:column;column-gap:0;row-gap:3px;align-items:first baseline;font:16px/20px monospace',
+    children: ['writing-mode:horizontal-tb;width:30px;height:28px;padding-top:7px', 'writing-mode:horizontal-tb;width:30px;height:42px', 'width:20px;height:25px'],
+    text: ['A', 'X', ''],
+  },
 ];
 
 const browser = await pw.chromium.launch({ args: ['--no-sandbox'] });
 try {
   const page = await browser.newPage({ viewport: { width: 700, height: 1600 } });
-  await page.goto(`${base}/?vw=700&vh=1600`, { waitUntil: 'domcontentloaded', timeout: 60000 });
-  await page.waitForFunction(() => window.__ENGINE__?.ready === true, null, { timeout: 60000 });
   const markup = cases.map((test, index) => {
     const location = `position:fixed;left:${20 + index % 4 * 160}px;top:${20 + Math.floor(index / 4) * 160}px`;
     const declarations = test.flow
@@ -246,22 +263,29 @@ try {
     };
   });
 
-  await page.evaluate(markup => {
-    const engine = window.__ENGINE__, d = engine.document;
-    const fixture = d.createElement('div');
-    fixture.innerHTML = markup;
-    d.body.appendChild(fixture);
-    engine.flushLayout(); engine.paint();
-  }, markup);
+  const html = `<!doctype html><style>html,body{margin:0}</style>${markup}`;
+  const fixture = `${base}/vertical-flex-fixture.html`;
+  await page.send('Fetch.enable', { patterns: [{ urlPattern: fixture }] });
+  const fulfilled = new Promise(resolve => {
+    page.on('Fetch.requestPaused', event => resolve(page.send('Fetch.fulfillRequest', {
+      requestId: event.requestId, responseCode: 200,
+      responseHeaders: [{ name: 'Content-Type', value: 'text/html; charset=utf-8' }],
+      body: Buffer.from(html).toString('base64'),
+    })));
+  });
+  await page.goto(`${base}/?doc=${encodeURIComponent(fixture)}&vw=700&vh=1600`,
+    { waitUntil: 'domcontentloaded', timeout: 30000 });
+  await fulfilled;
+  await page.waitForFunction(() => window.__ENGINE__?.ready === true, null, { timeout: 30000 });
   const actual = await page.evaluate(`(${collect})(window.__ENGINE__.document)`);
 
   const reference = await browser.newPage({ viewport: { width: 700, height: 1600 } });
   await reference.goto('about:blank');
-  await reference.evaluate(markup => {
+  await reference.evaluate(html => {
     document.open();
-    document.write(`<!doctype html><style>html,body{margin:0}</style>${markup}`);
+    document.write(html);
     document.close();
-  }, markup);
+  }, html);
   const cssom = await page.evaluate(source => JSON.parse(window.__ENGINE__.scriptRuntime.evalScript(
     `JSON.stringify((${source})(document).filter(test => test.id.startsWith('vertical-inline-flex')))`
   )), collect.toString());
