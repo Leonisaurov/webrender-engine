@@ -3,7 +3,7 @@ import { parseColor, parseLengthValue, splitWhitespaceTopLevel } from './values'
 const ruleStyle = /^(none|hidden|dotted|dashed|solid|double|groove|ridge|inset|outset)$/i;
 
 export function isGapRuleProperty(name: string): boolean {
-  return name === 'rule-break' || /^(row|column)-rule(?:-(?:width|style|color|break))?$/.test(name);
+  return name === 'rule-break' || name === 'rule-overlap' || /^(row|column)-rule(?:-(?:width|style|color|break))?$/.test(name);
 }
 
 function isWidth(value: string): boolean {
@@ -31,6 +31,7 @@ export function parseGapRule(value: string): typeof initialGapRule | null {
 
 export function acceptsGapRuleValue(property: string, raw: string): boolean {
   const value = raw.trim();
+  if (property === 'rule-overlap') return /^(row-over-column|column-over-row)$/i.test(value);
   if (property.endsWith('-break')) return /^(none|normal|intersection)$/i.test(value);
   if (property.endsWith('-width')) return isWidth(value);
   if (property.endsWith('-style')) return ruleStyle.test(value);

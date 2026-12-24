@@ -59,8 +59,9 @@ multicolumna y decoraciones escalares `row-rule`/`column-rule` en Flexbox y
 Grid. Las reglas siguen la escritura y el scroll, conservan geometría e
 hit testing y, en Grid, se interrumpen en las áreas que cruzan varias pistas.
 Grid y Flexbox aplican `rule-break` y sus longhands para reglas continuas o
-interrumpidas en las intersecciones. Faltan las listas de reglas, offsets,
-opciones de visibilidad y orden de solapamiento de CSS Gaps 1.
+interrumpidas en las intersecciones. `rule-overlap` determina qué regla pinta
+encima cuando sus áreas coinciden. Faltan las listas, offsets y opciones de
+visibilidad de CSS Gaps 1.
 
 ## CSS parser
 ✅ Reglas, declaraciones, !important · ✅ @media con o sin espacio antes de `(`

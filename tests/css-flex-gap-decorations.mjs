@@ -9,6 +9,7 @@ const markup = `<!doctype html><style>
   .flex { display: flex; flex-wrap: wrap; width: 110px; height: 110px; gap: 10px;
     column-rule: 10px solid pink; row-rule: 10px SOLID green; row-rule-style: invalid }
   .item { background: skyblue; width: 50px; flex: none }
+  #flex { rule-overlap: column-over-row; rule-overlap: invalid; row-rule-width: 14px }
   #scroller { position: absolute; left: 150px; top: 0; height: 80px; overflow: auto; align-content: start }
   #scroller .item { height: 50px }
   #vertical { position: absolute; left: 0; top: 125px; writing-mode: vertical-lr; direction: rtl }
@@ -45,6 +46,8 @@ try {
           supports: [CSS.supports('row-rule', '10px solid green'), CSS.supports('row-rule-style', 'invalid'),
             CSS.supports('row-rule', '10px 5px green')],
           intersection: getComputedStyle(document.getElementById('intersection')).getPropertyValue('rule-break'),
+          overlap: [style.getPropertyValue('rule-overlap'), CSS.supports('rule-overlap', 'column-over-row'),
+            CSS.supports('rule-overlap', 'invalid')],
           inline,
           hit: document.elementFromPoint(55, 20).id,
           scrollTop: document.getElementById('scroller').scrollTop,
@@ -59,15 +62,16 @@ try {
   const png = PNG.sync.read(Buffer.from(image, 'base64'));
   const sample = (x, y) => Array.from(png.data.subarray(4 * (y * png.width + x), 4 * (y * png.width + x) + 3));
   const blue = [135, 206, 235], pink = [255, 192, 203], green = [0, 128, 0];
-  const pixels = [[20, 20], [55, 20], [20, 55], [55, 55], [55, 90],
+  const pixels = [[20, 20], [55, 20], [20, 55], [55, 55], [55, 90], [55, 49],
     [170, 25], [205, 10], [205, 85], [55, 145], [20, 180], [55, 180],
     [170, 180], [205, 150], [205, 180]].map(([x, y]) => sample(x, y));
-  const expectedPixels = [blue, pink, green, green, pink,
+  const expectedPixels = [blue, pink, green, green, pink, pink,
     green, pink, [255, 255, 255], green, pink, green, green, pink, [255, 255, 255]];
   const expectedCssom = {
-    styles: ['10px', 'solid', 'rgb(0, 128, 0)'],
+    styles: ['14px', 'solid', 'rgb(0, 128, 0)'],
     supports: [true, false, false],
     intersection: 'intersection',
+    overlap: ['column-over-row', true, false],
     inline: ['intersection', 'intersection', 'intersection', 'important', 'intersection', ''],
     hit: 'flex',
     scrollTop: 30,

@@ -9,6 +9,7 @@ const markup = `<!doctype html><style>
   .grid { position: absolute; display: grid; grid-template: repeat(2, 50px) / repeat(2, 50px);
     width: 110px; height: 110px; gap: 10px; row-rule: 10px solid green; column-rule: 10px solid pink }
   .item { background: skyblue }
+  #plain { rule-overlap: column-over-row }
   #horizontal-spanner { left: 130px }
   #vertical-spanner { left: 260px }
   #vertical-writing { top: 130px; writing-mode: vertical-rl; direction: rtl }
@@ -46,7 +47,7 @@ try {
     blue: [135, 206, 235], white: [255, 255, 255], pink: [255, 192, 203], green: [0, 128, 0],
   };
   const samples = [
-    [20, 20, 'blue'], [55, 20, 'pink'], [20, 55, 'green'], [55, 55, 'green'],
+    [20, 20, 'blue'], [55, 20, 'pink'], [20, 55, 'green'], [55, 55, 'pink'],
     [185, 20, 'white'], [185, 90, 'pink'], [150, 55, 'green'],
     [280, 55, 'white'], [315, 55, 'pink'], [350, 55, 'green'],
     [55, 150, 'green'], [20, 185, 'pink'], [55, 185, 'green'],

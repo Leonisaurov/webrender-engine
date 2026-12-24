@@ -118,7 +118,7 @@ export class InlineStyleDeclaration {
       for (const longhand of gapRuleBreakLonghands) this._writeProperty(longhand, value, fromCssText);
       return;
     }
-    if (name === 'column-rule-break' || name === 'row-rule-break') {
+    if (name === 'column-rule-break' || name === 'row-rule-break' || name === 'rule-overlap') {
       if (fromCssText && this.getPropertyPriority(name) && !/!\s*important\s*$/i.test(value)) return;
       value = value.trim().replace(/\s*!\s*important\s*$/i, ' !important');
       if (!value.includes('(')) value = value.toLowerCase();

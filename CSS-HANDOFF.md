@@ -58,7 +58,13 @@ casos de parseo, CSSOM computado y expansión de WPT tanto en Aurora como en
 Chromium. `grid-gap-decorations-007` coincide con su referencia en todos los
 píxeles. En Flexbox, `009` y `010` coinciden en las máscaras de color de las
 reglas y quedan 559 píxeles distintos fuera de ellas en cada fixture.
-Faltan listas, offsets, visibilidad, orden de solapamiento y fragmentación.
+`rule-overlap` permite pintar la columna encima de la fila, incluido el caso
+de un ancho de regla mayor que el gap. Las reglas entre items flex terminan
+en el borde de su línea. En `grid-gap-decorations-023` coincide toda la
+imagen y en `flex-gap-decorations-012` coinciden las máscaras coloreadas de
+las reglas. Esta última fixture conserva 553 píxeles distintos en otros
+elementos. Las regresiones de texto de `textarea` y `border-image` pasaron.
+Faltan listas, offsets, visibilidad y fragmentación.
 [CSS Gaps §3](https://www.w3.org/TR/css-gaps-1/#gap-decorations) ·
 [WPT](https://wpt.live/css/css-gaps/flex/flex-gap-decorations-002.html).
 

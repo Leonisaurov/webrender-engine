@@ -133,6 +133,7 @@ export const INITIAL_VALUES: Record<string, string> = {
   'column-rule-style': 'none', 'column-rule-width': 'medium', 'column-span': 'none',
   'row-rule-color': 'currentColor', 'row-rule-style': 'none', 'row-rule-width': 'medium',
   'column-rule-break': 'normal', 'row-rule-break': 'normal',
+  'rule-overlap': 'row-over-column',
   'column-fill': 'balance', 'orphans': '2', 'widows': '2',
   'break-before': 'auto', 'break-after': 'auto', 'break-inside': 'auto',
   'grid-template-columns': 'none', 'grid-template-rows': 'none', 'grid-template-areas': 'none',
@@ -1749,7 +1750,7 @@ export class StyleEngine {
     if (prop === 'overflow-anchor') return value.toLowerCase() === 'none' ? 'none' : 'auto';
     if (isGapRuleProperty(prop)) {
       if (!acceptsGapRuleValue(prop, value)) value = INITIAL_VALUES[prop] ?? value;
-      if (prop.endsWith('-style') || prop.endsWith('-break')) return value.toLowerCase();
+      if (prop.endsWith('-style') || prop.endsWith('-break') || prop === 'rule-overlap') return value.toLowerCase();
     }
     if (prop === 'color-scheme') return normalizeColorScheme(value) ?? computed.get(prop) ?? 'normal';
     if (prop === 'appearance') return normalizeAppearance(value) ?? computed.get(prop) ?? 'auto';

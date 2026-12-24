@@ -864,7 +864,6 @@ export function createFlexLayout(engine: LayoutEngine) {
     const itemRules = isFlexRow ? columns : box.rowRules;
     const lineRules = isFlexRow ? box.rowRules : columns;
     if (itemRules || lineRules) {
-      const breakItemRules = cs.get(isFlexRow ? 'column-rule-break' : 'row-rule-break') === 'intersection';
       const breakLineRules = cs.get(isFlexRow ? 'row-rule-break' : 'column-rule-break') === 'intersection';
       const crossOrigin = mainIsX ? box.contentY - box.y : box.contentX - box.x;
       const mainOrigin = mainIsX ? box.contentX - box.x : box.contentY - box.y;
@@ -886,16 +885,16 @@ export function createFlexLayout(engine: LayoutEngine) {
       });
       for (let index = 0; index < bands.length; index++) {
         const band = bands[index];
-        const previous = bands[index - 1], next = bands[index + 1];
-        const start = previous && !breakItemRules ? (previous.end + band.start) / 2 : band.start;
-        const end = next && !breakItemRules ? (band.end + next.start) / 2 : band.end;
+        const next = bands[index + 1];
         if (lineRules && next && next.start >= band.end) {
           const center = (band.end + next.start) / 2;
           appendGapRuleSegments(lineRules, !mainIsX, center, mainOrigin, mainOrigin + mainContent,
             breakLineRules ? band.gaps.concat(next.gaps) : []);
         }
         if (itemRules) {
-          for (const gap of band.gaps) itemRules.push(gapRuleSegment(mainIsX, (gap.start + gap.end) / 2, start, end));
+          for (const gap of band.gaps) {
+            itemRules.push(gapRuleSegment(mainIsX, (gap.start + gap.end) / 2, band.start, band.end));
+          }
         }
       }
     }

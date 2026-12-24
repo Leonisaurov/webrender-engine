@@ -1349,8 +1349,10 @@ export class PaintEngine {
     }
     if (box.scroll) ctx.translate(-box.scroll.x, -box.scroll.y);
     if (!hiddenContents) {
-      if (box.columnRules.length) this.paintGapRules(box, pctx, 'column', box.columnRules);
+      const columnsOnTop = box.columnRules.length && box.rowRules?.length && box.style.get('rule-overlap') === 'column-over-row';
+      if (box.columnRules.length && !columnsOnTop) this.paintGapRules(box, pctx, 'column', box.columnRules);
       if (box.rowRules?.length) this.paintGapRules(box, pctx, 'row', box.rowRules);
+      if (columnsOnTop) this.paintGapRules(box, pctx, 'column', box.columnRules);
     }
 
     // 2. clasificar hijos
