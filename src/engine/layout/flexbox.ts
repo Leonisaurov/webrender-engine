@@ -4,7 +4,7 @@
 
 import { Element } from '../dom/nodes';
 import { ComputedStyle } from '../css/cascade';
-import { Box, gapRuleSegment, verticalAlignmentBaseline } from './box';
+import { Box, appendGapRuleSegments, gapRuleSegment, verticalAlignmentBaseline } from './box';
 import { LayoutEngine, ContainingBlock, INTRINSIC_SENTINEL, collapseMargins, applyAutoMargins, anonymousItemText, preferredAspectRatio as preferredRatioForElement } from './layout';
 
 interface FlexItem {
@@ -864,31 +864,38 @@ export function createFlexLayout(engine: LayoutEngine) {
     const itemRules = isFlexRow ? columns : box.rowRules;
     const lineRules = isFlexRow ? box.rowRules : columns;
     if (itemRules || lineRules) {
+      const breakItemRules = cs.get(isFlexRow ? 'column-rule-break' : 'row-rule-break') === 'intersection';
+      const breakLineRules = cs.get(isFlexRow ? 'row-rule-break' : 'column-rule-break') === 'intersection';
       const crossOrigin = mainIsX ? box.contentY - box.y : box.contentX - box.x;
       const mainOrigin = mainIsX ? box.contentX - box.x : box.contentY - box.y;
       const linesInPaintOrder = crossAxisStartAtMax ? [...placedLines].reverse() : placedLines;
       const bands = linesInPaintOrder.map(line => {
         const start = crossOrigin + (crossAxisStartAtMax ? crossContent - line.offset - line.crossSize : line.offset);
-        return { start, end: start + line.crossSize, items: line.items };
-      });
-      for (let index = 0; index < bands.length; index++) {
-        const band = bands[index];
-        const previous = bands[index - 1], next = bands[index + 1];
-        const start = previous ? (previous.end + band.start) / 2 : band.start;
-        const end = next ? (band.end + next.start) / 2 : band.end;
-        if (lineRules && next && next.start >= band.end) {
-          lineRules.push(gapRuleSegment(!mainIsX, end, mainOrigin, mainOrigin + mainContent));
-        }
-        if (!itemRules) continue;
-        for (let i = 1; i < band.items.length; i++) {
-          const first = band.items[mainStartAtMax ? i : i - 1];
-          const second = band.items[mainStartAtMax ? i - 1 : i];
+        const gaps: Array<{ start: number; end: number }> = [];
+        for (let i = 1; (itemRules || breakLineRules) && i < line.items.length; i++) {
+          const first = line.items[mainStartAtMax ? i : i - 1];
+          const second = line.items[mainStartAtMax ? i - 1 : i];
           const firstBox = first.box!, secondBox = second.box!;
           const far = mainIsX ? firstBox.x + firstBox.width + first.margins.right - box.x
             : firstBox.y + firstBox.height + first.margins.bottom - box.y;
           const near = mainIsX ? secondBox.x - second.margins.left - box.x
             : secondBox.y - second.margins.top - box.y;
-          if (near >= far) itemRules.push(gapRuleSegment(mainIsX, (far + near) / 2, start, end));
+          if (near >= far) gaps.push({ start: far, end: near });
+        }
+        return { start, end: start + line.crossSize, gaps };
+      });
+      for (let index = 0; index < bands.length; index++) {
+        const band = bands[index];
+        const previous = bands[index - 1], next = bands[index + 1];
+        const start = previous && !breakItemRules ? (previous.end + band.start) / 2 : band.start;
+        const end = next && !breakItemRules ? (band.end + next.start) / 2 : band.end;
+        if (lineRules && next && next.start >= band.end) {
+          const center = (band.end + next.start) / 2;
+          appendGapRuleSegments(lineRules, !mainIsX, center, mainOrigin, mainOrigin + mainContent,
+            breakLineRules ? band.gaps.concat(next.gaps) : []);
+        }
+        if (itemRules) {
+          for (const gap of band.gaps) itemRules.push(gapRuleSegment(mainIsX, (gap.start + gap.end) / 2, start, end));
         }
       }
     }

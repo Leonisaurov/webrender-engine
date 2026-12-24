@@ -75,6 +75,18 @@ export interface GapRuleSegment { x: number; y: number; length: number; vertical
 export function gapRuleSegment(vertical: boolean, center: number, start: number, end: number): GapRuleSegment {
   return { x: vertical ? center : start, y: vertical ? start : center, length: end - start, vertical };
 }
+
+export function appendGapRuleSegments(rules: GapRuleSegment[], vertical: boolean, center: number, start: number,
+  end: number, interruptions: Array<{ start: number; end: number }>): void {
+  if (interruptions.length > 1) interruptions.sort((a, b) => a.start - b.start);
+  for (const interruption of interruptions) {
+    const edge = Math.min(end, interruption.start);
+    if (edge > start) rules.push(gapRuleSegment(vertical, center, start, edge));
+    start = Math.max(start, interruption.end);
+    if (start >= end) return;
+  }
+  if (start < end) rules.push(gapRuleSegment(vertical, center, start, end));
+}
 export interface BoxColumnLayout { count: number; width: number; gap: number }
 
 /** Alignment baseline on physical X, measured from the left border edge. */

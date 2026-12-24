@@ -12,11 +12,15 @@ const markup = `<!doctype html><style>
   #horizontal-spanner { left: 130px }
   #vertical-spanner { left: 260px }
   #vertical-writing { top: 130px; writing-mode: vertical-rl; direction: rtl }
+  #intersection { left: 130px; top: 130px; rule-break: intersection; rule-break: invalid }
+  #continuous { left: 260px; top: 130px; column-rule-break: none }
 </style>
 <div class="grid" id="plain">${items}</div>
 <div class="grid" id="horizontal-spanner"><div id="cover" style="grid-column: span 2"></div><div class="item"></div><div class="item"></div></div>
 <div class="grid" id="vertical-spanner"><div style="grid-row: span 2"></div><div class="item"></div><div class="item"></div></div>
-<div class="grid" id="vertical-writing">${items}</div>`;
+<div class="grid" id="vertical-writing">${items}</div>
+<div class="grid" id="intersection">${items}</div>
+<div class="grid" id="continuous"><div style="grid-column: span 2"></div><div class="item"></div><div class="item"></div></div>`;
 
 const browser = await pw.chromium.launch();
 try {
@@ -46,6 +50,7 @@ try {
     [185, 20, 'white'], [185, 90, 'pink'], [150, 55, 'green'],
     [280, 55, 'white'], [315, 55, 'pink'], [350, 55, 'green'],
     [55, 150, 'green'], [20, 185, 'pink'], [55, 185, 'green'],
+    [185, 150, 'pink'], [150, 185, 'green'], [185, 185, 'white'], [315, 150, 'pink'],
   ];
   const failures = samples.flatMap(([x, y, color]) => {
     const start = 4 * (y * png.width + x);

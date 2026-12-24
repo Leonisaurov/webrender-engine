@@ -8,6 +8,7 @@ contenido del scrollport. El reftest `flex-gap-decorations-002` coincide en
 píxeles con la referencia de WPT.
 Grid también corta las reglas junto a los items que abarcan pistas. Los
 reftests `grid-gap-decorations-002` y `006` coinciden con sus referencias.
+`rule-break` controla los cortes con `none`, `normal` e `intersection`.
 
 ## Gaps de Flexbox con tamaño cruzado automático
 

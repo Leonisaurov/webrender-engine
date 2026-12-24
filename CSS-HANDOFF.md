@@ -49,8 +49,16 @@ vertical y spans transparentes en ambos ejes. La decoración se interrumpe
 en el área que cruza pistas, hasta el borde del gap perpendicular. El hit
 test sigue identificando el item que abarca la cuadrícula. Cero píxeles
 distintos frente a Chromium y sus referencias en WPT `grid-gap-decorations-002`
-y `006`. Pasaron las matrices de Grid RTL y vertical. Faltan listas,
-opciones de intersección y casos de fragmentación.
+y `006`. Pasaron las matrices de Grid RTL y vertical.
+
+`rule-break` y sus longhands controlan los cortes con `none`, `normal` e
+`intersection`. El shorthand inline expande ambos longhands, conserva
+prioridad y devuelve el valor al usar `removeProperty()`. Pasaron los 33
+casos de parseo, CSSOM computado y expansión de WPT tanto en Aurora como en
+Chromium. `grid-gap-decorations-007` coincide con su referencia en todos los
+píxeles. En Flexbox, `009` y `010` coinciden en las máscaras de color de las
+reglas y quedan 559 píxeles distintos fuera de ellas en cada fixture.
+Faltan listas, offsets, visibilidad, orden de solapamiento y fragmentación.
 [CSS Gaps §3](https://www.w3.org/TR/css-gaps-1/#gap-decorations) ·
 [WPT](https://wpt.live/css/css-gaps/flex/flex-gap-decorations-002.html).
 

@@ -14,6 +14,8 @@ function kebabToCamel(name: string): string {
   return name.replace(/-([a-z])/g, (_, c) => c.toUpperCase());
 }
 
+const gapRuleBreakLonghands = ['column-rule-break', 'row-rule-break'] as const;
+
 export function isValidDeclarationValue(property: string, value: string): boolean {
   const environment = environmentSyntax(value);
   if (environment === 'invalid') return false;
@@ -45,7 +47,7 @@ export class InlineStyleDeclaration {
         const grammarValue = name === 'overflow-anchor' || isGapRuleProperty(name)
           ? value.replace(/\s*!\s*important\s*$/i, '') : value;
         if (name && value && isValidDeclarationValue(name, grammarValue)) {
-          this._props.set(name, value);
+          this._writeProperty(name, value, true);
         }
       }
     }
@@ -60,25 +62,25 @@ export class InlineStyleDeclaration {
   get length(): number { return this._props.size; }
   item(i: number): string { return [...this._props.keys()][i] ?? ''; }
   getPropertyValue(name: string): string {
-    return (this._props.get(name.toLowerCase()) ?? '').replace(/\s*!important\s*$/i, '');
+    return (this._rawProperty(name.toLowerCase()) ?? '').replace(/\s*!\s*important\s*$/i, '');
   }
   getPropertyPriority(name: string): string {
-    return /!\s*important\s*$/i.test(this._props.get(name.toLowerCase()) ?? '') ? 'important' : '';
+    return /!\s*important\s*$/i.test(this._rawProperty(name.toLowerCase()) ?? '') ? 'important' : '';
   }
   setProperty(name: string, value: string | null, priority = ''): void {
     const previous = this.cssText;
     const norm = name.toLowerCase();
-    if (value === null || value === undefined || value === '') this._props.delete(norm);
+    if (value === null || value === undefined || value === '') this._deleteProperty(norm);
     else if (priority.trim() && priority.trim().toLowerCase() !== 'important' ||
              !isValidDeclarationValue(norm, String(value))) return;
-    else this._props.set(norm, `${String(value).replace(/\s*!important\s*$/i, '')}${priority.trim() ? ' !important' : ''}`);
+    else this._writeProperty(norm, `${String(value).replace(/\s*!important\s*$/i, '')}${priority.trim() ? ' !important' : ''}`);
     this._invalidate(previous);
   }
   removeProperty(name: string): string {
     const key = name.toLowerCase();
     const prev = this.getPropertyValue(key);
     const previous = this.cssText;
-    this._props.delete(key);
+    this._deleteProperty(key);
     this._invalidate(previous);
     return prev;
   }
@@ -91,7 +93,7 @@ export class InlineStyleDeclaration {
     this.setProperty(camelToKebab(camelName), value);
   }
   hasProp(camelName: string): boolean {
-    return this._props.has(camelToKebab(camelName));
+    return this._rawProperty(camelToKebab(camelName)) !== undefined;
   }
 
   cloneFor(owner: Element): InlineStyleDeclaration {
@@ -103,6 +105,31 @@ export class InlineStyleDeclaration {
   /** Devuelve pares [nombre, valor] para la cascada (orden de declaración). */
   entries(): Array<[string, string]> {
     return [...this._props.entries()];
+  }
+
+  private _rawProperty(name: string): string | undefined {
+    if (name !== 'rule-break') return this._props.get(name);
+    const column = this._props.get(gapRuleBreakLonghands[0]);
+    return column === this._props.get(gapRuleBreakLonghands[1]) ? column : undefined;
+  }
+
+  private _writeProperty(name: string, value: string, fromCssText = false): void {
+    if (name === 'rule-break') {
+      for (const longhand of gapRuleBreakLonghands) this._writeProperty(longhand, value, fromCssText);
+      return;
+    }
+    if (name === 'column-rule-break' || name === 'row-rule-break') {
+      if (fromCssText && this.getPropertyPriority(name) && !/!\s*important\s*$/i.test(value)) return;
+      value = value.trim().replace(/\s*!\s*important\s*$/i, ' !important');
+      if (!value.includes('(')) value = value.toLowerCase();
+    }
+    this._props.set(name, value);
+  }
+
+  private _deleteProperty(name: string): void {
+    if (name === 'rule-break') {
+      for (const longhand of gapRuleBreakLonghands) this._props.delete(longhand);
+    } else this._props.delete(name);
   }
 
   private _invalidate(previous: string): void {

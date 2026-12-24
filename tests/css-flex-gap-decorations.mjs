@@ -13,8 +13,10 @@ const markup = `<!doctype html><style>
   #scroller .item { height: 50px }
   #vertical { position: absolute; left: 0; top: 125px; writing-mode: vertical-lr; direction: rtl }
   #vertical .item { height: 50px }
+  #intersection { position: absolute; left: 150px; top: 125px; rule-break: intersection }
 </style><div class="flex" id="flex">${items}</div>
-<div class="flex" id="scroller">${items}</div><div class="flex" id="vertical">${items}</div>`;
+<div class="flex" id="scroller">${items}</div><div class="flex" id="vertical">${items}</div>
+<div class="flex" id="intersection">${items}</div>`;
 
 const browser = await pw.chromium.launch();
 try {
@@ -32,10 +34,18 @@ try {
       `JSON.stringify((() => {
         const box = document.getElementById('flex');
         const style = getComputedStyle(box);
+        const declaration = document.createElement('div').style;
+        declaration.cssText = 'rule-break: INTERSECTION !IMPORTANT; row-rule-break: none';
+        const inline = ['rule-break', 'row-rule-break', 'column-rule-break'].map(name =>
+          declaration.getPropertyValue(name));
+        inline.push(declaration.getPropertyPriority('rule-break'), declaration.removeProperty('rule-break'),
+          declaration.getPropertyValue('row-rule-break'));
         return {
           styles: ['row-rule-width', 'row-rule-style', 'row-rule-color'].map(name => style.getPropertyValue(name)),
           supports: [CSS.supports('row-rule', '10px solid green'), CSS.supports('row-rule-style', 'invalid'),
             CSS.supports('row-rule', '10px 5px green')],
+          intersection: getComputedStyle(document.getElementById('intersection')).getPropertyValue('rule-break'),
+          inline,
           hit: document.elementFromPoint(55, 20).id,
           scrollTop: document.getElementById('scroller').scrollTop,
           geometry: Array.from(box.children).map(item => {
@@ -50,12 +60,15 @@ try {
   const sample = (x, y) => Array.from(png.data.subarray(4 * (y * png.width + x), 4 * (y * png.width + x) + 3));
   const blue = [135, 206, 235], pink = [255, 192, 203], green = [0, 128, 0];
   const pixels = [[20, 20], [55, 20], [20, 55], [55, 55], [55, 90],
-    [170, 25], [205, 10], [205, 85], [55, 145], [20, 180], [55, 180]].map(([x, y]) => sample(x, y));
+    [170, 25], [205, 10], [205, 85], [55, 145], [20, 180], [55, 180],
+    [170, 180], [205, 150], [205, 180]].map(([x, y]) => sample(x, y));
   const expectedPixels = [blue, pink, green, green, pink,
-    green, pink, [255, 255, 255], green, pink, green];
+    green, pink, [255, 255, 255], green, pink, green, green, pink, [255, 255, 255]];
   const expectedCssom = {
     styles: ['10px', 'solid', 'rgb(0, 128, 0)'],
     supports: [true, false, false],
+    intersection: 'intersection',
+    inline: ['intersection', 'intersection', 'intersection', 'important', 'intersection', ''],
     hit: 'flex',
     scrollTop: 30,
     geometry: [[0, 0, 50, 50], [60, 0, 50, 50], [0, 60, 50, 50], [60, 60, 50, 50]],

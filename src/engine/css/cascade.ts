@@ -132,6 +132,7 @@ export const INITIAL_VALUES: Record<string, string> = {
   'column-count': 'auto', 'column-width': 'auto', 'column-rule-color': 'currentColor',
   'column-rule-style': 'none', 'column-rule-width': 'medium', 'column-span': 'none',
   'row-rule-color': 'currentColor', 'row-rule-style': 'none', 'row-rule-width': 'medium',
+  'column-rule-break': 'normal', 'row-rule-break': 'normal',
   'column-fill': 'balance', 'orphans': '2', 'widows': '2',
   'break-before': 'auto', 'break-after': 'auto', 'break-inside': 'auto',
   'grid-template-columns': 'none', 'grid-template-rows': 'none', 'grid-template-areas': 'none',
@@ -429,6 +430,9 @@ export function expandShorthand(prop: string, value: string): Array<[string, str
       out.push([`${prop}-width`, width], [`${prop}-style`, style], [`${prop}-color`, color]);
       break;
     }
+    case 'rule-break':
+      out.push(['column-rule-break', s], ['row-rule-break', s]);
+      break;
     case 'flex': {
       // flex: none | [ <grow> <shrink>? <basis>? ]
       if (s === 'none') {
@@ -918,6 +922,7 @@ function expandWideDeclaration(prop: string, value: string, flow: LogicalFlow = 
     columns: ['column-width', 'column-count'],
     'column-rule': ['column-rule-width', 'column-rule-style', 'column-rule-color'],
     'row-rule': ['row-rule-width', 'row-rule-style', 'row-rule-color'],
+    'rule-break': ['column-rule-break', 'row-rule-break'],
     flex: ['flex-grow', 'flex-shrink', 'flex-basis'],
     'flex-flow': ['flex-direction', 'flex-wrap'],
     'place-items': ['align-items', 'justify-items'],
@@ -1744,7 +1749,7 @@ export class StyleEngine {
     if (prop === 'overflow-anchor') return value.toLowerCase() === 'none' ? 'none' : 'auto';
     if (isGapRuleProperty(prop)) {
       if (!acceptsGapRuleValue(prop, value)) value = INITIAL_VALUES[prop] ?? value;
-      if (prop.endsWith('-style')) return value.toLowerCase();
+      if (prop.endsWith('-style') || prop.endsWith('-break')) return value.toLowerCase();
     }
     if (prop === 'color-scheme') return normalizeColorScheme(value) ?? computed.get(prop) ?? 'normal';
     if (prop === 'appearance') return normalizeAppearance(value) ?? computed.get(prop) ?? 'auto';
@@ -2631,7 +2636,7 @@ export const SHORTHANDS = new Set([
   'border-top', 'border-right', 'border-bottom', 'border-left',
   'border-radius', 'border-image', 'overflow', 'overscroll-behavior', 'gap', 'flex', 'flex-flow', 'place-items',
   'place-content', 'place-self', 'text-decoration', 'font', 'background',
-  'columns', 'column-rule', 'row-rule',
+  'columns', 'column-rule', 'row-rule', 'rule-break',
   'transition', 'animation', 'outline', 'list-style', 'grid-area', 'grid-row', 'grid-column', 'grid-template', 'grid',
   'border-block', 'border-inline',
   'border-block-width', 'border-block-style', 'border-block-color',

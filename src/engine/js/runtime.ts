@@ -908,9 +908,9 @@ export class ScriptRuntime {
       styleMethod('item', (...args) => ctx.newString(node.style.item(ctx.getNumber(args[0]))));
       styleMethod('getPropertyValue', (...args) => ctx.newString(node.style.getPropertyValue(ctx.getString(args[0]))));
       styleMethod('removeProperty', (...args) => {
-        node.style.removeProperty(ctx.getString(args[0]));
+        const value = node.style.removeProperty(ctx.getString(args[0]));
         this.engine.invalidate('style');
-        return ctx.undefined;
+        return ctx.newString(value);
       });
       styleMethod('getPropertyPriority', (...args) => ctx.newString(node.style.getPropertyPriority(ctx.getString(args[0]))));
       ctx.setProp(obj, 'style', styleObj);
@@ -3089,6 +3089,10 @@ export class ScriptRuntime {
   /** Objeto estilo getComputedStyle (lectura de valores computados). */
   private computedStyleValue(style: any, property: string, element?: any): string {
     if (property.startsWith('--')) return style.customProps.get(property) ?? '';
+    if (property === 'rule-break') {
+      const columnBreak = style.get('column-rule-break');
+      return columnBreak === style.get('row-rule-break') ? columnBreak : '';
+    }
     const boxModelSide = /^(margin|padding)-(top|right|bottom|left)$/.exec(property);
     if (boxModelSide) {
       const box = element?._primaryBox;

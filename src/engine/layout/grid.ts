@@ -6,7 +6,7 @@ import { Element } from '../dom/nodes';
 import { ComputedStyle } from '../css/cascade';
 import { tokenizeCss } from '../css/tokenizer';
 import { splitWhitespaceTopLevel } from '../css/values';
-import { Box, GapRuleSegment, gapRuleSegment, verticalAlignmentBaseline } from './box';
+import { Box, GapRuleSegment, appendGapRuleSegments, verticalAlignmentBaseline } from './box';
 import { LayoutEngine, ContainingBlock, GridSubgridAxis, INTRINSIC_SENTINEL, applyAutoMargins, anonymousItemText } from './layout';
 
 interface TrackDef {
@@ -58,13 +58,21 @@ function gridGapRules(box: Box, items: PlacedItem[], axis: 'column' | 'row', ver
   const crossOrigin = vertical ? box.contentY - box.y : box.contentX - box.x;
   const first = across.reverse ? acrossLast : 0;
   const last = across.reverse ? 0 : acrossLast;
-  const gapStart = across.offsets[first];
-  const gapEnd = across.offsets[last] + across.sizes[last];
+  const gapStart = crossOrigin + across.offsets[first];
+  const gapEnd = crossOrigin + across.offsets[last] + across.sizes[last];
   const startProp = axis === 'column' ? 'colStart' : 'rowStart';
   const spanProp = axis === 'column' ? 'colSpan' : 'rowSpan';
   const acrossStartProp = axis === 'column' ? 'rowStart' : 'colStart';
   const acrossSpanProp = axis === 'column' ? 'rowSpan' : 'colSpan';
-  const spanningItems = items.filter(item => item[spanProp] > 1);
+  const breakMode = box.style.get(`${axis}-rule-break`);
+  const spanningItems = breakMode === 'none' ? [] : items.filter(item => item[spanProp] > 1);
+  const crossSpanners = breakMode === 'intersection' ? items.filter(item => item[acrossSpanProp] > 1) : [];
+  const hasFlankingSpan = (side: number, cross: number) => crossSpanners.some(item => {
+    const start = item[startProp] - 1;
+    const acrossStart = item[acrossStartProp] - 1;
+    return start <= side && start + item[spanProp] > side &&
+      acrossStart <= cross && acrossStart + item[acrossSpanProp] > cross + 1;
+  });
 
   for (let index = 0; index < tracks.sizes.length - 1; index++) {
     if (tracks.collapsed.has(index) || tracks.collapsed.has(index + 1)) continue;
@@ -83,17 +91,22 @@ function gridGapRules(box: Box, items: PlacedItem[], axis: 'column' | 'row', ver
       const preceding = across.reverse ? crossEnd + 1 : crossStart - 1;
       const following = across.reverse ? crossStart - 1 : crossEnd + 1;
       covered.push({
-        start: preceding < 0 || preceding > acrossLast ? gapStart : across.offsets[preceding] + across.sizes[preceding],
-        end: across.offsets[following] ?? gapEnd,
+        start: preceding < 0 || preceding > acrossLast ? gapStart
+          : crossOrigin + across.offsets[preceding] + across.sizes[preceding],
+        end: following < 0 || following > acrossLast ? gapEnd : crossOrigin + across.offsets[following],
       });
     }
-    if (covered.length > 1) covered.sort((a, b) => a.start - b.start);
-    let start = gapStart;
-    for (const interval of covered) {
-      if (interval.start > start) rules.push(gapRuleSegment(vertical, center, crossOrigin + start, crossOrigin + interval.start));
-      start = Math.max(start, interval.end);
+    if (breakMode === 'intersection') {
+      for (let cross = 0; cross < acrossLast; cross++) {
+        if (across.collapsed.has(cross) || across.collapsed.has(cross + 1)) continue;
+        if (hasFlankingSpan(index, cross) && hasFlankingSpan(index + 1, cross)) continue;
+        const lower = across.reverse ? cross + 1 : cross;
+        const higher = across.reverse ? cross : cross + 1;
+        covered.push({ start: crossOrigin + across.offsets[lower] + across.sizes[lower],
+          end: crossOrigin + across.offsets[higher] });
+      }
     }
-    if (start < gapEnd) rules.push(gapRuleSegment(vertical, center, crossOrigin + start, crossOrigin + gapEnd));
+    appendGapRuleSegments(rules, vertical, center, gapStart, gapEnd, covered);
   }
   return rules;
 }
