@@ -55,9 +55,15 @@ el cálculo repetido de la distribución principal antes de medir las líneas.
 La regresión ampliada pasó de 5/9 a 9/9. En la fixture `004`, el margen de
 20 px del primer flex se acumulaba con el margen de 8 px del body. Tras
 corregir el colapso del margen exterior de flex, grid y bloques con borde,
-coinciden 8 de los 12 rectángulos. Los cuatro restantes dependen del
-dimensionado automático de los flex en `vertical-lr`. Pasaron las matrices
-de colapso de márgenes, clearance y Scroll Anchoring.
+coincidieron 8 de 12 rectángulos. La corrección del ancho automático en
+`vertical-lr` completa los 12. Una fila con `column-gap:10%` usa el alto
+resuelto de 100 px y envuelve dos items de 50 px en dos columnas. Una
+columna con `row-gap:20%` y ancho automático conserva un ancho de 100 px
+porque ese porcentaje es cíclico. La matriz vertical alcanza 50 casos.
+Pasaron las matrices de colapso de márgenes, clearance y Scroll Anchoring.
+Las cuatro fixtures contrastadas con sus referencias suman 54 rectángulos
+iguales. En los diffs de imagen, `002` y `004` tienen cero píxeles distintos.
+`001` y `003` conservan 328 y 656 píxeles distintos, respectivamente.
 [CSS Gaps §2.3](https://www.w3.org/TR/css-gaps-1/#gap-percent) ·
 [WPT de gaps flex](https://wpt.live/css/css-flexbox/flexbox-column-row-gap-001.html).
 

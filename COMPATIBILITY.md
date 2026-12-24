@@ -54,6 +54,10 @@ Media (`@page` y cajas de margen). La auditoría inicial cruzó las familias de
 [CSS Snapshot](https://www.w3.org/TR/CSS/) y el motor. Falta completar la
 auditoría del resto de módulos y de sus interacciones.
 
+🟡 CSS Gaps tiene separaciones geométricas y reglas de columna en multicolumna.
+Faltan las decoraciones de gaps de Flexbox y Grid de CSS Gaps 1, las listas de
+reglas y las opciones de segmentos e intersecciones de ese módulo.
+
 ## CSS parser
 ✅ Reglas, declaraciones, !important · ✅ @media con o sin espacio antes de `(`
 (and/or/not/coma, comparaciones y rangos encadenados de Media Queries 4 para width/height/aspect-ratio/resolution,
@@ -212,6 +216,9 @@ mínimo automático conserva min-content si el overflow no crea un scroll
 container y permite encogimiento con `min-width:0` o overflow scrollable. La
 contribución de ancho para columnas verticales cubre min/max-content y el tamaño
 automático; las filas verticales calculan alto automático desde sus items.
+Los flex de bloque verticales con ancho automático se dimensionan por sus
+líneas o items. En una fila `vertical-lr`, el gap inline porcentual usa el alto
+resuelto al decidir dónde envolver.
 El ajuste al contenido de `inline-flex` vertical se verifica dentro del flujo
 horizontal y vertical, con wrap, alto disponible inferior a min-content,
 márgenes lógicos en RTL, gaps y cajas en líneas consecutivas. Las filas verticales resuelven `height:min-content/max-content` y sus

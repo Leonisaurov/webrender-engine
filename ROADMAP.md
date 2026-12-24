@@ -10,6 +10,8 @@ En el viewport móvil de la página de ejemplo, corregir tres gaps reduce la
 diferencia de altura de 65,87 px a 0,27 px y la visual del 9,09 % al 0,98 %.
 El margen superior exterior de un primer hijo flex o grid colapsa con su
 padre de bloque cuando no hay una barrera en el padre.
+Los flex de bloque `vertical-lr` con ancho automático resuelven el tamaño a
+partir de las líneas o items y completan los 12 rectángulos del WPT `004`.
 
 ## Anclaje del scroll raíz y anidado
 

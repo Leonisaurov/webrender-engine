@@ -275,6 +275,13 @@ const cases = [
     children: ['width:40px'],
     content: ['<div data-inner style="width:40px">AB CD</div>'],
   },
+  ...['row', 'column'].map(direction => ({
+    id: `vertical-block-auto-${direction}-wrap`,
+    block: true,
+    parentSize: 'width:auto;height:auto',
+    parent: `writing-mode:vertical-lr;flex-flow:${direction} wrap;align-content:start;row-gap:20%;column-gap:10%`,
+    children: ['width:50px;height:50px;flex:none', 'width:50px;height:50px;flex:none'],
+  })),
 ];
 
 const browser = await pw.chromium.launch({ args: ['--no-sandbox'] });
@@ -282,11 +289,12 @@ try {
   const page = await browser.newPage({ viewport: { width: 700, height: 1920 } });
   const markup = cases.map((test, index) => {
     const location = `position:fixed;left:${20 + index % 4 * 160}px;top:${20 + Math.floor(index / 4) * 160}px`;
-    const declarations = test.flow
+    const declarations = test.block ? `display:flex;${test.parentSize}` : test.flow
       ? `display:inline-flex;vertical-align:top;${test.parentSize ?? ''}`
       : `display:flex;${location};${test.parentSize ?? 'width:110px;height:130px'}`;
     const parent = `<div data-flex-vertical="${test.id}" style="margin:0;padding:0;border:0;${declarations};${test.parent}">${test.children.map((declaration, index) =>
       `<div style="margin:0;padding:0;border:0;${declaration}">${test.content?.[index] ?? test.text?.[index] ?? ''}</div>`).join('')}</div>`;
+    if (test.block) return `<div style="${location};width:140px">${parent}</div>`;
     if (!test.flow) return parent;
     const following = test.following
       ? '<span data-following style="display:inline-block;vertical-align:top;width:12px;height:14px"></span>'
@@ -338,7 +346,7 @@ try {
     document.close();
   }, html);
   const cssom = await page.evaluate(source => JSON.parse(window.__ENGINE__.scriptRuntime.evalScript(
-    `JSON.stringify((${source})(document).filter(test => test.id.startsWith('vertical-inline-flex') || test.id.includes('percent-box-model')))`
+    `JSON.stringify((${source})(document).filter(test => test.id.startsWith('vertical-inline-flex') || test.id.startsWith('vertical-block-auto') || test.id.includes('percent-box-model')))`
   )), collect.toString());
   const expected = await reference.evaluate(`(${collect})(document)`);
 
