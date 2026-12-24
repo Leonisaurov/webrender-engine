@@ -79,7 +79,7 @@ export function findScrollAnchor(scroller: Box, port: Scrollport, focus: Element
   return null;
 }
 
-export function scrollAnchorDelta(path: Box[], scrollportDelta: number): number {
+export function scrollAnchorDelta(path: Box[], axis: 'x' | 'y', scrollportDelta: number): number {
   const anchor = path[path.length - 1];
   let currentAnchor: Box | undefined;
   for (const previous of path) {
@@ -91,5 +91,5 @@ export function scrollAnchorDelta(path: Box[], scrollportDelta: number): number 
           suppressionProperties.some(property => previous.style.get(property) !== current.style.get(property)))) return 0;
     currentAnchor = current;
   }
-  return currentAnchor ? currentAnchor.y - anchor.y - scrollportDelta : 0;
+  return currentAnchor ? currentAnchor[axis] - anchor[axis] - scrollportDelta : 0;
 }

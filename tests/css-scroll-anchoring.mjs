@@ -23,6 +23,17 @@ const nestedMarkup = `<!doctype html><style>
   #tail { height: 900px }
 </style><div id="above"></div><div id="port"><div id="spacer"></div><section id="anchor">Reading position</section><div id="tail"></div></div>`;
 const nestedCases = ['resize-content', 'outside-opt-out', 'inside-opt-out', 'only-move-scrollport', 'move-and-resize'];
+const verticalMarkup = test => `<!doctype html><style>
+  html, body { margin: 0 }
+  ${test === 'vertical-viewport' ? 'html' : '#port'} {
+    writing-mode: vertical-lr;
+    direction: ${test === 'vertical-scrollport-rtl' ? 'rtl' : 'ltr'};
+  }
+  #port.nested { overflow: auto; width: 180px; height: 250px; border: 2px solid; padding: 5px }
+  #spacer { width: 450px }
+  #anchor { width: 90px; background: #176c43 }
+  #tail { width: 900px }
+</style><div id="port" class="${test === 'vertical-viewport' ? '' : 'nested'}"><div id="spacer"></div><section id="anchor">Reading position</section><div id="tail"></div></div>`;
 
 function exercise(test) {
   const root = document.documentElement;
@@ -85,6 +96,20 @@ function exerciseNested(test) {
     scrollingElement: document.scrollingElement?.tagName };
 }
 
+function exerciseVertical(test) {
+  const root = test === 'vertical-viewport';
+  const port = root ? document.scrollingElement : document.getElementById('port');
+  const anchor = document.getElementById('anchor');
+  const spacer = document.getElementById('spacer');
+  port.scrollLeft = root ? 450 : 455;
+  const measure = () => [port.scrollLeft, anchor.getBoundingClientRect().x, anchor.getBoundingClientRect().y];
+  const before = measure();
+  if (test === 'vertical-inline-growth') spacer.style.height = '340px';
+  else spacer.style.width = '497px';
+  const after = measure();
+  return { before, after, documentWidth: root ? port.scrollWidth : undefined };
+}
+
 const browser = await pw.chromium.launch();
 try {
   const reference = await browser.newPage({ viewport });
@@ -94,6 +119,8 @@ try {
   const comparisons = [
     ...cases.map(test => ({ test, fixture: markup, evaluate: exercise })),
     ...nestedCases.map(test => ({ test, fixture: nestedMarkup, evaluate: exerciseNested })),
+    ...['vertical-viewport', 'vertical-scrollport', 'vertical-scrollport-rtl', 'vertical-inline-growth'].map(test =>
+      ({ test, fixture: verticalMarkup(test), evaluate: exerciseVertical })),
   ];
   for (const { test, fixture, evaluate } of comparisons) {
     await reference.send('Page.bringToFront');

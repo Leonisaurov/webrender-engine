@@ -9,6 +9,8 @@ scrollports anidados conservan el ancla cuando su caja completa se desplaza.
 `document.scrollingElement` expone el scroll raíz y el offset se pone al día
 en la primera lectura tras una mutación. Un área enfocada y visible tiene
 prioridad, incluido su bloque contenedor cuando el foco está en un inline.
+En `vertical-lr`, el ajuste sigue `scrollLeft` y el viewport incluye el
+desbordamiento de las columnas en su ancho desplazable.
 
 ## Filas de Grid con altura indefinida
 

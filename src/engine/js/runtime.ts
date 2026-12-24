@@ -1040,11 +1040,15 @@ export class ScriptRuntime {
         }
       });
       def('scrollHeight', () => {
+        this.engine.flushLayout();
+        if (node === this.engine.document?.scrollingElement) return ctx.newNumber(Math.round(this.engine.documentHeight));
         const box = (node as any)._primaryBox;
         if (box?.scroll) return ctx.newNumber(box.scroll.contentH);
         return ctx.newNumber(box ? box.height : 0);
       });
       def('scrollWidth', () => {
+        this.engine.flushLayout();
+        if (node === this.engine.document?.scrollingElement) return ctx.newNumber(Math.round(this.engine.documentWidth));
         const box = (node as any)._primaryBox;
         if (box?.scroll) return ctx.newNumber(box.scroll.contentW);
         return ctx.newNumber(box ? box.width : 0);

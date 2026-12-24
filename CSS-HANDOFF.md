@@ -55,8 +55,17 @@ Para un foco no editable, la especificación mantiene la prioridad. Aurora ajust
 48 px en ese caso y Chromium 156 limita la prioridad al foco editable.
 Aurora y Chromium pasaron ocho subpruebas originales de WPT en un harness local,
 incluidas `focus-prioritized`, `scroll-padding-affects-anchoring` y
-`reading-scroll-forces-anchoring`. Pendientes el eje de bloque en escritura
-vertical, la coincidencia activa de búsqueda e integración con snap.
+`reading-scroll-forces-anchoring`. Cuatro casos en `vertical-lr` amplían la
+matriz a diecinueve. En el viewport, `scrollLeft` era 0 porque el ancho del
+documento omitía el desbordamiento de las columnas. Con un desplazamiento
+inicial de 450 px y 47 px de crecimiento, el offset pasa a 497 px y el ancla
+conserva su posición. En el scrollport LTR y RTL pasa de 455 a 502 y el
+crecimiento solo en el eje inline deja el offset intacto. Pasaron typecheck,
+build y las matrices de Grid y Flexbox vertical. Las suites generales de este
+bloque pasaron con 152/152 unitarias, 187/187 de funcionalidades y 13/13 de
+interacción, sobre el build con anclaje raíz y anidado.
+Pendientes el eje de bloque invertido, la coincidencia activa de búsqueda e
+integración con snap.
 [CSS Scroll Anchoring §2](https://www.w3.org/TR/css-scroll-anchoring-1/#description) ·
 [WPT](https://wpt.live/css/css-scroll-anchoring/).
 

@@ -328,12 +328,13 @@ la expansión de un solo eje y los insets negativos tienen pruebas específicas.
 Chromium actual difiere en esos dos últimos casos según CSS Overflow 3 · ✅
 scroll de contenedores (rueda, scrollbars, scrollTop) y `overscroll-behavior`
 auto/contain/none para el encadenamiento · 🟡 CSS Scroll Anchoring conserva la
-posición de lectura del viewport y de scrollports anidados en escritura horizontal.
+posición de lectura del viewport y de scrollports anidados en escritura horizontal
+y `vertical-lr`, incluidos scrollports RTL.
 `overflow-anchor:auto|none` se valida en hojas, estilos inline y `CSS.supports()`.
 Aplica el opt-out raíz o de subárbol, `scroll-padding` y los cambios de estilo
 que suprimen el ajuste en la caja ancla y sus ancestros. El ajuste anidado usa
 coordenadas relativas al scrollport. El área enfocada tiene prioridad si es
-visible y elegible. Quedan pendientes el eje de bloque en escritura vertical,
+visible y elegible. Quedan pendientes los scrollports con eje de bloque invertido,
 la coincidencia activa de búsqueda y la interacción con snap · 🟡 CSS Scroll Snap: `scroll-snap-type`,
 `scroll-snap-align`, `scroll-snap-stop`, `scroll-padding` y `scroll-margin`
 físicos/lógicos; selección de destino en ejes activos, proximidad/mandatory y

@@ -127,6 +127,11 @@ function containerFeatureAxis(feature: string, style: ComputedStyle): 'x' | 'y' 
 }
 
 type ScrollDirection = 'top' | 'right' | 'bottom' | 'left' | 'none';
+interface ScrollAnchor {
+  path: Box[];
+  offset: number;
+  axis: 'x' | 'y';
+}
 
 function hasScrollStateQuery(query: string): boolean {
   return /\bscroll-state\s*\(/i.test(query);
@@ -1361,11 +1366,13 @@ export class RenderEngine {
     if (hasScrollStates) this.lastScrollStateQuerySignature = this.containerQuerySignature();
   }
 
-  private captureScrollAnchors(): Array<{ path: Box[]; offset: number }> {
-    const anchors: Array<{ path: Box[]; offset: number }> = [];
-    const capture = (box: Box, x: number, y: number, width: number, height: number, offset: number) => {
+  private captureScrollAnchors(): ScrollAnchor[] {
+    const anchors: ScrollAnchor[] = [];
+    const capture = (box: Box, scroll: { x: number; y: number }, x: number, y: number, width: number, height: number) => {
       const { style } = box;
-      if (verticalWritingMode(style) || style.get('scroll-snap-type') !== 'none' ||
+      const axis = verticalWritingMode(style) ? 'x' : 'y';
+      const offset = scroll[axis];
+      if (!offset || style.get('writing-mode').endsWith('-rl') || style.get('scroll-snap-type') !== 'none' ||
           style.get('overflow-anchor') === 'none') return;
 
       const path = findScrollAnchor(box, {
@@ -1374,55 +1381,61 @@ export class RenderEngine {
         right: x + width - this.resolveScrollSnapLength(style, style.get('scroll-padding-right'), 'x', width),
         bottom: y + height - this.resolveScrollSnapLength(style, style.get('scroll-padding-bottom'), 'y', height),
       }, this.focusedElement);
-      if (path) anchors.push({ path, offset });
+      if (path) anchors.push({ path, offset, axis });
     };
 
     const root = this.rootBox;
     const { x, y } = this.rootScroll;
-    if (root && root.element === this.document?.documentElement && y && !this.smoothScroll) {
-      capture(root, x, y, this.viewport.width, this.viewport.height, y);
+    if (root && root.element === this.document?.documentElement && (x || y) && !this.smoothScroll) {
+      capture(root, this.rootScroll, x, y, this.viewport.width, this.viewport.height);
     }
     for (const element of this.scrolledElements) {
       const box = (element as Element & { _primaryBox?: Box })._primaryBox;
-      if (!element.isConnected || !box?.scroll?.y) {
+      if (!element.isConnected || !box?.scroll || (!box.scroll.x && !box.scroll.y)) {
         this.scrolledElements.delete(element);
         continue;
       }
       if (this.smoothElementScrolls.has(element)) continue;
-      capture(box, box.paddingBoxX + box.scroll.x, box.paddingBoxY + box.scroll.y,
-        box.paddingBoxW, box.paddingBoxH, box.scroll.y);
+      capture(box, box.scroll, box.paddingBoxX + box.scroll.x, box.paddingBoxY + box.scroll.y,
+        box.paddingBoxW, box.paddingBoxH);
     }
     return anchors;
   }
 
-  private adjustScrollAnchors(anchors: Array<{ path: Box[]; offset: number }>) {
+  private adjustScrollAnchors(anchors: ScrollAnchor[]) {
     if (!anchors.length) return;
-    const adjustments: Array<{ element: Element; x: number; oldY: number; newY: number }> = [];
-    for (const { path, offset } of anchors) {
+    const adjustments: Array<{ element: Element; oldX: number; oldY: number; newX: number; newY: number }> = [];
+    for (const { path, offset, axis } of anchors) {
       const previous = path[0];
-      const element = previous.element as Element & { _primaryBox?: Box; _scrollY?: number };
+      const element = previous.element as Element & { _primaryBox?: Box; _scrollX?: number; _scrollY?: number };
       const box = element._primaryBox;
       const isRoot = box === this.rootBox;
       const scroll = isRoot ? this.rootScroll : box?.scroll;
-      if (!box || !scroll || box.style.get('scroll-snap-type') !== 'none' || verticalWritingMode(box.style)) continue;
+      if (!box || !scroll || box.style.get('scroll-snap-type') !== 'none' ||
+          box.style.get('writing-mode') !== previous.style.get('writing-mode')) continue;
 
-      const delta = scrollAnchorDelta(path, isRoot ? 0 : box.paddingBoxY - previous.paddingBoxY);
+      const delta = scrollAnchorDelta(path, axis, isRoot ? 0 : box[axis] - previous[axis]);
       if (!delta) continue;
 
-      const maxY = isRoot ? this.documentHeight - this.viewport.height : box.scroll!.contentH - box.contentH;
-      const oldY = scroll.y;
-      const newY = Math.max(0, Math.min(offset + delta, maxY));
-      if (oldY === newY) continue;
+      const max = axis === 'x'
+        ? (isRoot ? this.documentWidth - this.viewport.width : box.scroll!.contentW - box.contentW)
+        : (isRoot ? this.documentHeight - this.viewport.height : box.scroll!.contentH - box.contentH);
+      const next = Math.max(0, Math.min(offset + delta, max));
+      if (scroll[axis] === next) continue;
 
-      scroll.y = newY;
-      if (!isRoot) element._scrollY = newY;
-      adjustments.push({ element, x: scroll.x, oldY, newY });
+      const { x: oldX, y: oldY } = scroll;
+      scroll[axis] = next;
+      if (!isRoot) {
+        element._scrollX = scroll.x;
+        element._scrollY = scroll.y;
+      }
+      adjustments.push({ element, oldX, oldY, newX: scroll.x, newY: scroll.y });
     }
     if (!adjustments.length) return;
     this.backdropRevision++;
     this.computeSticky();
-    for (const { element, x, oldY, newY } of adjustments) {
-      this.notifyScrollStateChanged(element, x, oldY, x, newY, false);
+    for (const { element, oldX, oldY, newX, newY } of adjustments) {
+      this.notifyScrollStateChanged(element, oldX, oldY, newX, newY, false);
     }
     queueMicrotask(() => {
       for (const { element } of adjustments) {
@@ -2451,7 +2464,7 @@ export class RenderEngine {
       if (isRoot) this.rootLastScrollDirection = direction;
       else {
         (target as any)._lastScrollDirection = direction;
-        if (newY) this.scrolledElements.add(target);
+        if (newX || newY) this.scrolledElements.add(target);
         else this.scrolledElements.delete(target);
       }
     }

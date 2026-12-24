@@ -523,7 +523,9 @@ export class LayoutEngine {
       root.children.reduce((m, c) => Math.max(m, c.y + c.height + c.marginBottom), 0),
       this.viewport.height,
     );
-    const docWidth = Math.max(root.marginBoxW, this.viewport.width);
+    const blockOverflow = htmlStyle.get('writing-mode') === 'vertical-lr'
+      ? root.contentX + this.measureOverflowExtent(root, 'x') : 0;
+    const docWidth = Math.max(root.marginBoxW, this.viewport.width, blockOverflow);
     return { root, documentHeight: docHeight, documentWidth: docWidth };
   }
 
