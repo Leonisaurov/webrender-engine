@@ -2979,13 +2979,34 @@ export class LayoutEngine {
       width, height: null, availableHeight: minimum ? 0 : INTRINSIC_SENTINEL, boxModelPercentageBasis,
       x: 0, y: 0, box: null, isInitial: false,
     }, 0, 0, { isFormattingContextRoot: true, marginTopApplied: true });
-    if (this.isReplaced(el) || this.containsAutoHeight(style) || this.isFlexContainerStyle(style) ||
-        style.display === 'grid' || style.display === 'table') return probe.height;
-    const extras = probe.paddingTop + probe.paddingBottom + probe.borders[0].width + probe.borders[2].width;
-    const inlineExtent = Math.max(0, ...probe.lineInfos.map(line => line.width));
-    const blockExtent = Math.max(0, ...probe.children.filter(child => !child.isOutOfFlow && !child.isAtomicInline)
-      .map(child => child.marginBoxH));
-    return Math.max(inlineExtent, blockExtent) + extras;
+    return this.verticalInlineContribution(probe, true);
+  }
+
+  private verticalInlineContribution(box: Box, root = false): number {
+    const style = box.style;
+    const vertical = /^(?:vertical|sideways)-/.test(style.get('writing-mode'));
+    if (!vertical || !root && style.get('height') !== 'auto' || this.isReplaced(box.element) ||
+        this.containsAutoHeight(style) || preferredAspectRatio(box.element, style) !== null ||
+        this.isFlexContainerStyle(style) || style.display === 'grid' || style.display === 'table') {
+      return box.height;
+    }
+
+    // The probe lays out nested vertical blocks with an artificial available
+    // height. Their used heights can equal that limit even though their
+    // contents occupy a much smaller inline extent.
+    let height = Math.max(0, ...box.lineInfos.map(line => line.width));
+    for (const child of box.children) {
+      if (child.isOutOfFlow || child.isAtomicInline) continue;
+      height = Math.max(height, this.verticalInlineContribution(child) + child.marginTop + child.marginBottom);
+    }
+    const extras = box.paddingTop + box.paddingBottom + box.borders[0].width + box.borders[2].width;
+    const cssExtras = style.boxSizing === 'border-box' ? 0 : extras;
+    const min = this.resolveLen(style, style.get('min-height'), undefined, undefined, 'y');
+    const max = this.resolveLen(style, style.get('max-height'), undefined, undefined, 'y');
+    height += extras;
+    if (max !== null) height = Math.min(height, max + cssExtras);
+    if (min !== null) height = Math.max(height, min + cssExtras);
+    return Math.max(height, extras);
   }
 
   private measureIntrinsicWidthInner(el: Element, style: ComputedStyle, version: number): number {

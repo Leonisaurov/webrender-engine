@@ -214,7 +214,9 @@ horizontal y vertical, con wrap, alto disponible inferior a min-content,
 márgenes lógicos en RTL, gaps y cajas en líneas consecutivas. Las filas verticales resuelven `height:min-content/max-content` y sus
 restricciones antes de repartir los items y envolver líneas. Se compararon
 alturas automáticas con texto de escritura mixta y altura intrínseca de una
-columna con hijos de tamaño definido. Las filas verticales alinean primera y
+columna con hijos de tamaño definido. En aportes de bloques verticales
+anidados se mide la extensión del contenido sin propagar el alto artificial
+del sondeo. Las filas verticales alinean primera y
 última baseline con las líneas de texto y la síntesis central o alfabética
 desde el borde. Las columnas añaden grupos de baseline con items horizontales
 y verticales y verifican el borde de agrupamiento con `wrap-reverse` en RTL.

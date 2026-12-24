@@ -261,6 +261,20 @@ const cases = [
     parent: 'writing-mode:horizontal-tb;align-items:flex-start',
     children: ['width:65px;height:25px;min-width:0;flex:0 0 0px', 'width:20px;height:20px'],
   },
+  {
+    id: 'vertical-row-nested-max-content-height',
+    parentSize: 'width:96px;height:max-content',
+    parent: 'writing-mode:vertical-rl;align-items:flex-start;column-gap:6px;font:16px/20px monospace',
+    children: ['width:40px', 'width:30px;height:20px'],
+    content: ['<div data-inner style="width:20px">AB CD</div><div data-inner style="width:20px">XYZ</div>'],
+  },
+  {
+    id: 'vertical-row-nested-min-content-height',
+    parentSize: 'width:96px;height:min-content',
+    parent: 'writing-mode:vertical-lr;align-items:flex-start;column-gap:6px;font:16px/20px monospace',
+    children: ['width:40px'],
+    content: ['<div data-inner style="width:40px">AB CD</div>'],
+  },
 ];
 
 const browser = await pw.chromium.launch({ args: ['--no-sandbox'] });
@@ -272,7 +286,7 @@ try {
       ? `display:inline-flex;vertical-align:top;${test.parentSize ?? ''}`
       : `display:flex;${location};${test.parentSize ?? 'width:110px;height:130px'}`;
     const parent = `<div data-flex-vertical="${test.id}" style="margin:0;padding:0;border:0;${declarations};${test.parent}">${test.children.map((declaration, index) =>
-      `<div style="margin:0;padding:0;border:0;${declaration}">${test.text?.[index] ?? ''}</div>`).join('')}</div>`;
+      `<div style="margin:0;padding:0;border:0;${declaration}">${test.content?.[index] ?? test.text?.[index] ?? ''}</div>`).join('')}</div>`;
     if (!test.flow) return parent;
     const following = test.following
       ? '<span data-following style="display:inline-block;vertical-align:top;width:12px;height:14px"></span>'
@@ -294,7 +308,8 @@ try {
         return [style.marginTop, style.marginLeft, style.paddingTop, style.paddingLeft].map(value => Number.parseFloat(value));
       }) : null;
     return {
-      id, parent: rect(parent), children: children.map(rect), boxModel,
+      id, parent: rect(parent), children: children.map(rect),
+      nested: [...parent.querySelectorAll('[data-inner]')].map(rect), boxModel,
       following: following?.hasAttribute('data-following') ? rect(following) : null,
     };
   });
@@ -332,6 +347,7 @@ try {
     const target = byId.get(test.id);
     const boxes = [{ name: 'parent', actual: test.parent, expected: target.parent },
       ...test.children.map((box, index) => ({ name: `child-${index}`, actual: box, expected: target.children[index] }))];
+    test.nested.forEach((value, index) => boxes.push({ name: `nested-${index}`, actual: value, expected: target.nested[index] }));
     if (test.following) boxes.push({ name: 'following', actual: test.following, expected: target.following });
     test.boxModel?.forEach((value, index) => {
       boxes.push({ name: `box-model-${index}`, actual: value, expected: target.boxModel[index], tolerance: 0.025 });

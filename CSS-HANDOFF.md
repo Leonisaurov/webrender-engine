@@ -33,6 +33,15 @@ Fecha: 2026-12-14. Repositorio: `Leonisaurov/webrender-engine`.
 
 La cobertura CSS **no está completa**. `COMPATIBILITY.md` es el inventario de referencia y conserva las marcas parciales y pendientes. `ROADMAP.md` registra las mejoras recientes. El siguiente chat debe continuar implementando CSS estándar, comparar con Chromium y actualizar esos dos documentos; no declarar 100% mientras el inventario siga mostrando brechas.
 
+## Contribuciones intrínsecas de bloques verticales anidados
+
+En una fila Flexbox vertical, un bloque anidado con alto automático podía
+aportar el alto artificial del sondeo: 100 000 px para max-content o cero
+para min-content. El motor toma la extensión de líneas y descendientes en
+flujo antes de aplicar los límites de altura. La matriz Flexbox pasa 48
+casos y comprueba todo el contenedor, sus hijos y los bloques anidados.
+Pasan las regresiones de Grid vertical y alineación de bloques.
+
 ## Baseline de Grid vertical
 
 La matriz pasa 21 configuraciones. Las tres nuevas comparan primera y
