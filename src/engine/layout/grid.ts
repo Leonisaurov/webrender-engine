@@ -82,6 +82,17 @@ function gridGapRules(box: Box, items: PlacedItem[], axis: 'column' | 'row', ver
   const acrossStartProp = axis === 'column' ? 'rowStart' : 'colStart';
   const acrossSpanProp = axis === 'column' ? 'rowSpan' : 'colSpan';
   const breakMode = box.style.get(`${axis}-rule-break`);
+  const visibility = box.style.get(`${axis}-rule-visibility-items`);
+  const filterEmpty = visibility === 'around' || visibility === 'between';
+  const occupiedBefore = filterEmpty ? new Int32Array(acrossLast + 2) : null;
+  const occupiedAfter = filterEmpty ? new Int32Array(acrossLast + 2) : null;
+  const acrossLive = filterEmpty ? across.sizes.map((_, index) => index).filter(index => !across.collapsed.has(index)) : [];
+  const acrossTrackEdges = acrossLive.map((index, i) => {
+    const preceding = acrossLive[i + (across.reverse ? 1 : -1)];
+    const following = acrossLive[i + (across.reverse ? -1 : 1)];
+    return { index, start: preceding === undefined ? gapStart : crossOrigin + across.offsets[preceding] + across.sizes[preceding],
+      end: following === undefined ? gapEnd : crossOrigin + across.offsets[following] };
+  });
   const spanningItems = breakMode === 'none' ? [] : items.filter(item => item[spanProp] > 1);
   const crossSpanners = breakMode === 'intersection' ? items.filter(item => item[acrossSpanProp] > 1) : [];
   const acrossPairs = breakMode === 'intersection' ? [...uncollapsedTrackPairs(acrossLast + 1, across.collapsed)] : [];
@@ -122,6 +133,35 @@ function gridGapRules(box: Box, items: PlacedItem[], axis: 'column' | 'row', ver
       const higher = across.reverse ? crossBefore : crossAfter;
       covered.push({ start: crossOrigin + across.offsets[lower] + across.sizes[lower],
         end: crossOrigin + across.offsets[higher] });
+    }
+    if (occupiedBefore && occupiedAfter) {
+      occupiedBefore.fill(0);
+      occupiedAfter.fill(0);
+      for (const item of items) {
+        const itemStart = item[startProp] - 1;
+        const itemEnd = itemStart + item[spanProp];
+        const start = item[acrossStartProp] - 1;
+        const end = Math.min(acrossLast + 1, start + item[acrossSpanProp]);
+        if (itemStart <= logicalBefore && logicalBefore < itemEnd) {
+          occupiedBefore[start]++;
+          occupiedBefore[end]--;
+        }
+        if (itemStart <= logicalAfter && logicalAfter < itemEnd) {
+          occupiedAfter[start]++;
+          occupiedAfter[end]--;
+        }
+      }
+      // Suppress the empty slice and both junctions adjoining it. A gutter
+      // between two occupied slices can still be split by rule-break above.
+      let beforeCount = 0, afterCount = 0, track = 0;
+      for (const edges of acrossTrackEdges) {
+        while (track <= edges.index) {
+          beforeCount += occupiedBefore[track];
+          afterCount += occupiedAfter[track];
+          track++;
+        }
+        if (visibility === 'between' ? !beforeCount || !afterCount : !beforeCount && !afterCount) covered.push(edges);
+      }
     }
     appendGapRuleSegments(rules, vertical, center, gapStart, gapEnd, ruleIndex++, gapCount, covered);
   }

@@ -107,9 +107,19 @@ corresponde. Las 219 aserciones de WPT ejecutadas sobre sintaxis, CSSOM y
 prioridad coincidieron con Chromium. En `flex-gap-decorations-019`,
 ambos pintaron los mismos 10000 píxeles verdes en el cuadrado y cero
 rojos. Quedan 729 píxeles distintos en el texto de esa imagen y faltan
-offsets, visibilidad, interpolación y fragmentación en el módulo.
+offsets, interpolación y fragmentación en el módulo.
 [CSS Gaps §4.8](https://www.w3.org/TR/css-gaps-1/#serialization) ·
 [WPT](https://wpt.live/css/css-gaps/flex/flex-gap-decorations-019.html).
+
+Grid aplica `rule-visibility-items` a las celdas vecinas de cada gap.
+`around` requiere ocupación de un lado y `between` de ambos. Los segmentos
+ocultos incluyen los cruces adyacentes y conservan la secuencia de valores
+de la regla. Los seis reftests `054` a `057`, `064` y `065` tenían entre
+1200 y 5016 píxeles distintos. Ahora coinciden con Chromium y la referencia.
+Pasaron las 43 aserciones de sintaxis y CSSOM. Queda verificar el filtrado
+en multicolumna y su interacción con spanners, wrap y fragmentación.
+[CSS Gaps §3.4](https://www.w3.org/TR/css-gaps-1/#visibility) ·
+[WPT](https://wpt.live/css/css-gaps/grid/grid-gap-decorations-054.html).
 
 ## Flexbox, gaps entre líneas y desfase móvil
 

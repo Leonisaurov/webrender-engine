@@ -21,6 +21,8 @@ cuatro reftests de Grid que ahora coinciden píxel a píxel.
 Los shorthands `rule`, `rule-width`, `rule-style` y `rule-color` actúan
 sobre ambos ejes. CSSOM comprueba el alineamiento de las listas y
 conserva la prioridad de sus longhands inline.
+Grid combina `rule-visibility-items` con `rule-break` para recortar reglas
+junto a celdas vacías. Seis reftests coinciden con sus referencias.
 
 ## Gaps de Flexbox con tamaño cruzado automático
 

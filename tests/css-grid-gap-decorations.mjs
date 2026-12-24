@@ -2,7 +2,7 @@ import { PNG } from 'pngjs';
 import pw from './cdp.mjs';
 
 const base = process.env.BASE_URL || 'http://127.0.0.1:3000';
-const viewport = { width: 390, height: 410 };
+const viewport = { width: 390, height: 530 };
 const items = '<div class="item"></div>'.repeat(4);
 const markup = `<!doctype html><style>
   body { margin: 0 }
@@ -20,6 +20,9 @@ const markup = `<!doctype html><style>
     column-rule-style: none, solid, solid; column-rule-style: solid, }
   #collapsed { left: 270px; top: 260px; width: 100px; height: 140px;
     grid-template: repeat(auto-fit, 20px) / 100px; row-rule-color: red, blue }
+  #around, #between { top: 410px }
+  #around { rule-visibility-items: around; rule-visibility-items: invalid }
+  #between { left: 130px; rule-visibility-items: between }
 </style>
 <div class="grid" id="plain">${items}</div>
 <div class="grid" id="horizontal-spanner"><div id="cover" style="grid-column: span 2"></div><div class="item"></div><div class="item"></div></div>
@@ -29,7 +32,9 @@ const markup = `<!doctype html><style>
 <div class="grid" id="continuous"><div style="grid-column: span 2"></div><div class="item"></div><div class="item"></div></div>
 <div class="grid" id="pattern">${items}</div>
 <div class="grid" id="collapsed"><div class="item" style="grid-row:1"></div>
-<div class="item" style="grid-row:4"></div></div>`;
+<div class="item" style="grid-row:4"></div></div>
+<div class="grid" id="around"><div class="item"></div></div>
+<div class="grid" id="between"><div class="item"></div><div class="item"></div></div>`;
 
 const browser = await pw.chromium.launch();
 try {
@@ -59,7 +64,9 @@ try {
         const computed = getComputedStyle(document.getElementById('plain'));
         return [CSS.supports('grid-gap', 'calc(3px + 7px) normal'), CSS.supports('grid-row-gap', '10px 20px'),
           style.getPropertyValue('grid-row-gap'), style.getPropertyPriority('row-gap'), style.columnGap,
-          style.getPropertyValue('grid-gap'), computed.gap, computed.getPropertyValue('grid-gap')];
+          style.getPropertyValue('grid-gap'), computed.gap, computed.getPropertyValue('grid-gap'),
+          getComputedStyle(document.getElementById('around')).ruleVisibilityItems,
+          CSS.supports('rule-visibility-items', 'all'), CSS.supports('rule-visibility-items', 'all around')];
       })())`)),
     };
   });
@@ -76,6 +83,8 @@ try {
     [185, 150, 'pink'], [150, 185, 'green'], [185, 185, 'white'], [315, 150, 'pink'],
     [55, 280, 'white'], [113, 280, 'ruleBlue'], [174, 280, 'red'], [173, 280, 'white'],
     [290, 285, 'red'], [290, 295, 'blue'],
+    [55, 430, 'pink'], [55, 500, 'white'], [20, 465, 'green'], [90, 465, 'white'],
+    [185, 430, 'pink'], [185, 500, 'white'], [150, 465, 'white'], [220, 465, 'white'],
   ];
   const failures = samples.flatMap(([x, y, color]) => {
     const start = 4 * (y * png.width + x);
@@ -94,7 +103,7 @@ try {
     console.error(JSON.stringify({ rules }));
     process.exitCode = 1;
   }
-  if (aliases.join('|') !== 'true|false|7px|important|12px||10px|10px') {
+  if (aliases.join('|') !== 'true|false|7px|important|12px||10px|10px|around|true|false') {
     console.error(JSON.stringify({ aliases }));
     process.exitCode = 1;
   }

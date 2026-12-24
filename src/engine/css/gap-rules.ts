@@ -8,6 +8,7 @@ export const gapRuleShorthands = new Map<string, string[]>([
   ['column-rule', columnRuleComponents],
   ['row-rule', rowRuleComponents],
   ['rule', [...columnRuleComponents, ...rowRuleComponents]],
+  ['rule-visibility-items', ['column-rule-visibility-items', 'row-rule-visibility-items']],
   ...(['width', 'style', 'color', 'break'] as const).map(component =>
     [`rule-${component}`, [`column-rule-${component}`, `row-rule-${component}`]] as [string, string[]]),
 ]);
@@ -32,7 +33,8 @@ export function parseGap(value: string): string[] | null {
 }
 
 export function isGapRuleProperty(name: string): boolean {
-  return gapRuleShorthands.has(name) || name === 'rule-overlap' || /^(row|column)-rule-(?:width|style|color|break)$/.test(name);
+  return gapRuleShorthands.has(name) || name === 'rule-overlap' ||
+    /^(row|column)-rule-(?:width|style|color|break|visibility-items)$/.test(name);
 }
 
 function isWidth(value: string): boolean {
@@ -142,6 +144,7 @@ export function acceptsGapRuleValue(property: string, raw: string): boolean {
   const value = raw.trim();
   if (property === 'rule-overlap') return /^(row-over-column|column-over-row)$/i.test(value);
   if (property.endsWith('-break')) return /^(none|normal|intersection)$/i.test(value);
+  if (property.endsWith('-visibility-items')) return /^(all|around|between|normal)$/i.test(value);
   if (/-(?:width|style|color)$/.test(property)) return parseGapRuleLonghand(property, value) !== null;
   return parseGapRuleList(value, parseGapRule) !== null;
 }
@@ -152,7 +155,7 @@ export function expandGapRuleShorthand(property: string, value: string): Array<[
   if (cssWide.test(value)) return names.map(name => [name, value.toLowerCase()]);
   if (names.length === 2) {
     if (!acceptsGapRuleValue(property, value)) return null;
-    const normalized = property === 'rule-break' ? value.toLowerCase() : value;
+    const normalized = property === 'rule-break' || property === 'rule-visibility-items' ? value.toLowerCase() : value;
     return names.map(name => [name, normalized]);
   }
   const pattern = parseGapRuleList(value, parseGapRule);

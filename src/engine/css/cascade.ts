@@ -133,6 +133,7 @@ export const INITIAL_VALUES: Record<string, string> = {
   'column-rule-style': 'none', 'column-rule-width': '3px', 'column-span': 'none',
   'row-rule-color': 'currentColor', 'row-rule-style': 'none', 'row-rule-width': '3px',
   'column-rule-break': 'normal', 'row-rule-break': 'normal',
+  'column-rule-visibility-items': 'normal', 'row-rule-visibility-items': 'normal',
   'rule-overlap': 'row-over-column',
   'column-fill': 'balance', 'orphans': '2', 'widows': '2',
   'break-before': 'auto', 'break-after': 'auto', 'break-inside': 'auto',
@@ -1740,7 +1741,7 @@ export class StyleEngine {
     parentStyle: ComputedStyle | null, gapListEntry = false): string {
     if (prop === 'overflow-anchor') return value.toLowerCase() === 'none' ? 'none' : 'auto';
     if (!gapListEntry && isGapRuleProperty(prop)) {
-      if (prop.endsWith('-break') || prop === 'rule-overlap') {
+      if (prop.endsWith('-break') || prop.endsWith('-visibility-items') || prop === 'rule-overlap') {
         return acceptsGapRuleValue(prop, value) ? value.toLowerCase() : INITIAL_VALUES[prop];
       }
       const list = parseGapRuleLonghand(prop, value) ?? parseGapRuleLonghand(prop, INITIAL_VALUES[prop])!;
