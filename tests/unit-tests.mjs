@@ -7,7 +7,8 @@ const BASE = process.env.BASE_URL || 'http://127.0.0.1:3000';
 const browser = await pw.chromium.launch({ args: ['--no-sandbox'] });
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
 await page.goto(`${BASE}/?vw=1440&vh=900`, { waitUntil: 'domcontentloaded', timeout: 60000 });
-await page.waitForFunction(() => window.__ENGINE__?.ready === true, null, { timeout: 60000 });
+await page.waitForFunction(() => window.__ENGINE__?.ready === true &&
+  window.__ENGINE__.document?.readyState === 'complete', null, { timeout: 60000 });
 await page.waitForTimeout(600);
 
 const results = await page.evaluate(async () => {

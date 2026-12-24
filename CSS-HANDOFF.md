@@ -33,6 +33,12 @@ Fecha: 2026-12-14. Repositorio: `Leonisaurov/webrender-engine`.
 
 La cobertura CSS **no está completa**. `COMPATIBILITY.md` es el inventario de referencia y conserva las marcas parciales y pendientes. `ROADMAP.md` registra las mejoras recientes. El siguiente chat debe continuar implementando CSS estándar, comparar con Chromium y actualizar esos dos documentos; no declarar 100% mientras el inventario siga mostrando brechas.
 
+Una corrida concurrente de `npm test` falló en dos pruebas de SVG. El motor
+ya había marcado `ready`, pero la suite mide imágenes y documentos SVG que
+se asientan después. El harness ahora espera `readyState:complete` con un
+límite de 60 segundos. La repetición dio 152/152. En el bloque reciente de
+decoraciones también pasaron 187/187 funcionalidades y 13/13 interacciones.
+
 ## CSS Gaps en Flexbox y Grid
 
 `test:css-flex-gap-decorations` reproduce separadores ausentes con un flex de
