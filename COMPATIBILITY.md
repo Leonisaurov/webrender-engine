@@ -64,8 +64,9 @@ encima cuando sus áreas coinciden. Los shorthands por eje y los longhands
 de ancho, estilo y color admiten listas separadas por comas y
 `repeat(<integer>|auto, …)`. Los alias históricos `grid-gap`,
 `grid-row-gap` y `grid-column-gap` usan la misma cascada y geometría que
-sus nombres actuales. Quedan los shorthands de ambos ejes, los offsets,
-la visibilidad, la interpolación y la fragmentación de las decoraciones.
+sus nombres actuales. Los shorthands `rule`, `rule-width`, `rule-style`
+y `rule-color` controlan ambos ejes y se exponen en CSSOM. Quedan los
+offsets, la visibilidad, la interpolación y la fragmentación.
 
 ## CSS parser
 ✅ Reglas, declaraciones, !important · ✅ @media con o sin espacio antes de `(`

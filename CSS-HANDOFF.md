@@ -95,11 +95,21 @@ coinciden en todos los píxeles con Chromium y la referencia. Pasaron
 Flexbox vertical, Grid vertical y saltos multicolumna. En 212 aserciones
 WPT de longhands por eje, Aurora pasó 204 y Chromium pasó todas. Las ocho
 diferencias corresponden a serialización de `color-mix()` y a colores
-relativos, que producen un valor incorrecto. Quedan los shorthands de
-ambos ejes, offsets, visibilidad, interpolación y fragmentación.
+relativos, que producen un valor incorrecto.
 [CSS Gaps §2.4](https://www.w3.org/TR/css-gaps-1/#gap-legacy) ·
 [CSS Gaps §4.5](https://www.w3.org/TR/css-gaps-1/#lists-repeat) ·
 [WPT](https://wpt.live/css/css-gaps/grid/grid-gap-decorations-048.html).
+
+`rule`, `rule-width`, `rule-style` y `rule-color` expanden ambos ejes.
+CSSOM reconstruye los shorthands solo si coinciden la estructura de las
+listas, las prioridades inline y los valores de ambos ejes cuando
+corresponde. Las 219 aserciones de WPT ejecutadas sobre sintaxis, CSSOM y
+prioridad coincidieron con Chromium. En `flex-gap-decorations-019`,
+ambos pintaron los mismos 10000 píxeles verdes en el cuadrado y cero
+rojos. Quedan 729 píxeles distintos en el texto de esa imagen y faltan
+offsets, visibilidad, interpolación y fragmentación en el módulo.
+[CSS Gaps §4.8](https://www.w3.org/TR/css-gaps-1/#serialization) ·
+[WPT](https://wpt.live/css/css-gaps/flex/flex-gap-decorations-019.html).
 
 ## Flexbox, gaps entre líneas y desfase móvil
 

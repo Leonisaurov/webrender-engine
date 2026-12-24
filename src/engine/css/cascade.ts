@@ -11,7 +11,7 @@ import { ImageSetCandidate, parseImageSet } from './image-set';
 import { CrossFadeInput, parseBorderImageCrossFade } from './image-functions';
 import { tokenizeCss } from './tokenizer';
 import { environmentFunctions } from './environment';
-import { acceptsGapRuleValue, initialGapRule, isGapRuleProperty, parseGap, parseGapRuleLonghand, parseGapRules, serializeGapRuleList } from './gap-rules';
+import { acceptsGapRuleValue, expandGapRuleShorthand, gapRuleShorthands, isGapRuleProperty, parseGap, parseGapRuleLonghand, serializeGapRuleList } from './gap-rules';
 import { StyleRule, StyleSheet, Declaration, MediaCondition, ContainerCondition, ScopeCondition, PropertyRule, parseMediaCondition } from './parser';
 import {
   parseLengthValue, containsContainerQueryUnit, QueryContainerSizes, LengthNode, CalcNode, parseCalcExpression,
@@ -130,8 +130,8 @@ export const INITIAL_VALUES: Record<string, string> = {
   'flex-grow': '0', 'flex-shrink': '1', 'flex-basis': 'auto', 'order': '0',
   'row-gap': 'normal', 'column-gap': 'normal',
   'column-count': 'auto', 'column-width': 'auto', 'column-rule-color': 'currentColor',
-  'column-rule-style': 'none', 'column-rule-width': 'medium', 'column-span': 'none',
-  'row-rule-color': 'currentColor', 'row-rule-style': 'none', 'row-rule-width': 'medium',
+  'column-rule-style': 'none', 'column-rule-width': '3px', 'column-span': 'none',
+  'row-rule-color': 'currentColor', 'row-rule-style': 'none', 'row-rule-width': '3px',
   'column-rule-break': 'normal', 'row-rule-break': 'normal',
   'rule-overlap': 'row-over-column',
   'column-fill': 'balance', 'orphans': '2', 'widows': '2',
@@ -196,6 +196,7 @@ const BOX_SIDES = ['top', 'right', 'bottom', 'left'] as const;
 export function expandShorthand(prop: string, value: string): Array<[string, string]> {
   const out: Array<[string, string]> = [];
   const s = value.trim();
+  if (gapRuleShorthands.has(prop)) return expandGapRuleShorthand(prop, s) ?? expandGapRuleShorthand(prop, 'initial')!;
   const logicalBorder = SHORTHANDS.has(prop)
     ? prop.match(/^border-(block|inline)(?:-(start|end))?(?:-(width|style|color))?$/)
     : null;
@@ -426,16 +427,6 @@ export function expandShorthand(prop: string, value: string): Array<[string, str
       out.push(['column-count', count], ['column-width', width]);
       break;
     }
-    case 'column-rule': case 'row-rule': {
-      const rules = parseGapRules(s) ?? [{ count: null, values: [initialGapRule] }];
-      for (const component of ['width', 'style', 'color'] as const) {
-        out.push([`${prop}-${component}`, serializeGapRuleList(rules, rule => rule[component])]);
-      }
-      break;
-    }
-    case 'rule-break':
-      out.push(['column-rule-break', s], ['row-rule-break', s]);
-      break;
     case 'flex': {
       // flex: none | [ <grow> <shrink>? <basis>? ]
       if (s === 'none') {
@@ -923,9 +914,6 @@ function expandWideDeclaration(prop: string, value: string, flow: LogicalFlow = 
     grid: ['grid-template-rows', 'grid-template-columns', 'grid-template-areas', 'grid-auto-flow', 'grid-auto-rows', 'grid-auto-columns'],
     gap: ['row-gap', 'column-gap'],
     columns: ['column-width', 'column-count'],
-    'column-rule': ['column-rule-width', 'column-rule-style', 'column-rule-color'],
-    'row-rule': ['row-rule-width', 'row-rule-style', 'row-rule-color'],
-    'rule-break': ['column-rule-break', 'row-rule-break'],
     flex: ['flex-grow', 'flex-shrink', 'flex-basis'],
     'flex-flow': ['flex-direction', 'flex-wrap'],
     'place-items': ['align-items', 'justify-items'],
@@ -1788,7 +1776,7 @@ export class StyleEngine {
     }
     // Colores
     if (prop.endsWith('color') || prop === 'color' || prop === 'outline-color' || prop === 'text-decoration-color' || prop === 'caret-color') {
-      if (value === 'currentColor') return computed.get('color') ?? parentStyle?.get('color') ?? '#000000';
+      if (value === 'currentColor' && !gapListEntry) return computed.get('color') ?? parentStyle?.get('color') ?? '#000000';
       if (value === 'transparent') return 'rgba(0, 0, 0, 0)';
       // memorización: los mismos pocos colores se repiten cientos de veces
       const colorScheme = computed.get('color-scheme') ?? parentStyle?.get('color-scheme') ?? 'normal';
@@ -1797,6 +1785,7 @@ export class StyleEngine {
       if (memo !== undefined) return memo;
       const currentColor = parseColor(computed.get('color') ?? parentStyle?.get('color') ?? '#000000', undefined, colorScheme)
         ?? parseColor('#000000')!;
+      if (gapListEntry && /^currentcolor$/i.test(value)) return rgbaStr(currentColor);
       const c = parseColor(value, currentColor, colorScheme, prop);
       if (c) {
         if (c.kind === 'currentColor') return computed.get('color') ?? '#000000';
@@ -2655,7 +2644,7 @@ export const SHORTHANDS = new Set([
   'border-top', 'border-right', 'border-bottom', 'border-left',
   'border-radius', 'border-image', 'overflow', 'overscroll-behavior', 'gap', 'flex', 'flex-flow', 'place-items',
   'place-content', 'place-self', 'text-decoration', 'font', 'background',
-  'columns', 'column-rule', 'row-rule', 'rule-break',
+  'columns', ...gapRuleShorthands.keys(),
   'transition', 'animation', 'outline', 'list-style', 'grid-area', 'grid-row', 'grid-column', 'grid-template', 'grid',
   'border-block', 'border-inline',
   'border-block-width', 'border-block-style', 'border-block-color',

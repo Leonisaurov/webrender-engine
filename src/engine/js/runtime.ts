@@ -15,8 +15,8 @@ import {
 } from 'quickjs-emscripten-core';
 import { EngineEvent, dispatchEvent } from '../events/events';
 import { InlineStyleDeclaration } from '../css/styledecl';
-import { canonicalGapProperty, gapPropertyAliases } from '../css/gap-rules';
-import { IDENTITY4, Matrix4, matrix4Multiply, matrix4Translation, parseLengthValue, parseTransformMatrix4, resolveCssPosition, resolveCssTransformOrigin, resolveLength, splitWhitespaceTopLevel } from '../css/values';
+import { canonicalGapProperty, gapPropertyAliases, gapRuleShorthands, isGapRuleProperty, serializeGapRuleShorthand } from '../css/gap-rules';
+import { IDENTITY4, Matrix4, colorToCss, matrix4Multiply, matrix4Translation, parseLengthValue, parseTransformMatrix4, resolveCssPosition, resolveCssTransformOrigin, resolveLength, splitWhitespaceTopLevel } from '../css/values';
 import { applyTextTransform, fontMetrics } from '../text/metrics';
 import {
   createMutationObserver, destroyMutationObserver, disconnectMutationObserver,
@@ -34,6 +34,11 @@ type MediaQueryListRecord = {
   listeners: Array<{ handle: QuickJSHandle; capture: boolean; once: boolean }>;
   onchange: QuickJSHandle | null;
 };
+
+const gapStyleProperties = new Set([
+  'gap', 'row-gap', 'column-gap', ...gapPropertyAliases,
+  ...gapRuleShorthands.keys(), ...Object.keys(INITIAL_VALUES).filter(isGapRuleProperty),
+]);
 
 let modulePromise: Promise<any> | null = null;
 let dialogModalSequence = 0;
@@ -860,7 +865,7 @@ export class ScriptRuntime {
 
       // style
       const styleObj = ctx.newObject();
-      const { CAMEL_PROPS } = cssPropsForBindings();
+      const { CAMEL_PROPS, KEBAB_PROPS } = cssPropsForBindings();
       ctx.defineProp(styleObj, 'cssText', {
         get: () => ctx.newString(node.style?.cssText ?? ''),
         set: (v) => { if (node.style) node.style.cssText = ctx.getString(v); this.engine.invalidate('style'); return undefined; },
@@ -870,23 +875,23 @@ export class ScriptRuntime {
         get: () => ctx.newNumber(node.style?.length ?? 0),
         set: undefined, enumerable: true, configurable: true,
       });
-      for (const camel of CAMEL_PROPS) {
-        ctx.defineProp(styleObj, camel, {
+      for (const [index, camel] of CAMEL_PROPS.entries()) {
+        const kebab = KEBAB_PROPS[index];
+        const gapProperty = gapStyleProperties.has(kebab);
+        const descriptor = {
           get: () => {
-            const cs = node._computedStyle;
-            const kebab = camelToKebab(camel);
-            const inline = node.style?.getProp?.(camel) ?? '';
-            if (inline) return ctx.newString(inline);
-            return ctx.newString(cs ? cs.get(kebab) : '');
+            const inline = node.style?.getPropertyValue(kebab) ?? '';
+            return ctx.newString(inline || (gapProperty ? '' : node._computedStyle?.get(kebab) ?? ''));
           },
-          set: (v) => {
-            const val = ctx.getString(v);
-            node.style?.setProp?.(camel, val);
+          set: (v: QuickJSHandle) => {
+            node.style?.setProperty(kebab, ctx.getString(v));
             this.engine.invalidate('style');
             return undefined;
           },
           enumerable: true, configurable: true,
-        });
+        };
+        ctx.defineProp(styleObj, camel, descriptor);
+        if (gapProperty && kebab !== camel) ctx.defineProp(styleObj, kebab, descriptor);
       }
       const styleMethod = (name: string, fn: (...args: QuickJSHandle[]) => QuickJSHandle) => {
         const h = ctx.newFunction(name, (...args) => {
@@ -3095,9 +3100,11 @@ export class ScriptRuntime {
       const row = style.get('row-gap'), column = style.get('column-gap');
       return row === column ? row : `${row} ${column}`;
     }
-    if (property === 'rule-break') {
-      const columnBreak = style.get('column-rule-break');
-      return columnBreak === style.get('row-rule-break') ? columnBreak : '';
+    if (gapRuleShorthands.has(property)) {
+      return serializeGapRuleShorthand(property, name => this.computedStyleValue(style, name));
+    }
+    if ((property === 'column-rule-color' || property === 'row-rule-color') && style.get(property) === 'currentColor') {
+      return colorToCss(style.color);
     }
     const boxModelSide = /^(margin|padding)-(top|right|bottom|left)$/.exec(property);
     if (boxModelSide) {
@@ -3338,10 +3345,6 @@ export class ScriptRuntime {
       }
     }
   }
-}
-
-function camelToKebab(name: string): string {
-  return name.replace(/[A-Z]/g, m => '-' + m.toLowerCase());
 }
 
 /** Lista de propiedades CSS expuestas a los bindings (camelCase + kebab). */

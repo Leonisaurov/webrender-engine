@@ -18,6 +18,9 @@ Los patrones `repeat()` de ancho, estilo y color se asignan a los gaps
 reales y reservan los extremos para los valores que rodean `repeat(auto)`.
 Los alias históricos de `gap` recuperan la separación de las pistas en
 cuatro reftests de Grid que ahora coinciden píxel a píxel.
+Los shorthands `rule`, `rule-width`, `rule-style` y `rule-color` actúan
+sobre ambos ejes. CSSOM comprueba el alineamiento de las listas y
+conserva la prioridad de sus longhands inline.
 
 ## Gaps de Flexbox con tamaño cruzado automático
 

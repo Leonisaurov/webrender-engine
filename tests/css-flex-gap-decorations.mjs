@@ -7,7 +7,7 @@ const items = '<div class="item"></div>'.repeat(4);
 const markup = `<!doctype html><style>
   html, body { margin: 0 }
   .flex { display: flex; flex-wrap: wrap; width: 110px; height: 110px; gap: 10px;
-    column-rule: 10px solid pink; row-rule: 10px SOLID green; row-rule-style: invalid }
+    rule: 10px solid pink; row-rule-color: green; row-rule-style: invalid }
   .item { background: skyblue; width: 50px; flex: none }
   #flex { rule-overlap: column-over-row; rule-overlap: invalid; row-rule-width: 14px }
   #scroller { position: absolute; left: 150px; top: 0; height: 80px; overflow: auto; align-content: start }
@@ -44,6 +44,10 @@ try {
           declaration.getPropertyValue(name));
         inline.push(declaration.getPropertyPriority('rule-break'), declaration.removeProperty('rule-break'),
           declaration.getPropertyValue('row-rule-break'));
+        declaration.cssText = 'rule: repeat(auto, 5px solid red) !important; column-rule-width: 12px';
+        const shorthand = [declaration.rule, declaration.columnRuleWidth, declaration.getPropertyPriority('rule')];
+        declaration.setProperty('row-rule-color', 'red, blue', 'important');
+        shorthand.push(declaration.rowRule, declaration.rule, declaration.columnRule);
         return {
           styles: ['row-rule-width', 'row-rule-style', 'row-rule-color'].map(name => style.getPropertyValue(name)),
           supports: [CSS.supports('row-rule', '10px solid green'), CSS.supports('row-rule-style', 'invalid'),
@@ -56,6 +60,7 @@ try {
             CSS.supports('column-rule-width', 'repeat(2, 10)'),
             CSS.supports('column-rule-color', 'repeat(1000000000, blue)'),
             getComputedStyle(document.getElementById('sequence')).getPropertyValue('column-rule-color')],
+          shorthand: [style.rule, style.ruleStyle, shorthand, getComputedStyle(document.body).rule],
           inline,
           hit: document.elementFromPoint(55, 20).id,
           scrollTop: document.getElementById('scroller').scrollTop,
@@ -83,6 +88,8 @@ try {
     overlap: ['column-over-row', true, false],
     repeat: [false, false, false, true,
       'rgb(255, 0, 0), repeat(auto, rgb(0, 0, 255), rgb(0, 128, 0)), rgb(255, 0, 0)'],
+    shorthand: ['', 'solid', ['repeat(auto, 5px solid red)', 'repeat(auto, 5px)', 'important',
+      '', '', 'repeat(auto, 5px solid red)'], '3px rgb(0, 0, 0)'],
     inline: ['intersection', 'intersection', 'intersection', 'important', 'intersection', ''],
     hit: 'flex',
     scrollTop: 30,

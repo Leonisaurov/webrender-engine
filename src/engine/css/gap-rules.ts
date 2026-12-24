@@ -1,6 +1,17 @@
 import { CalcNode, ResolveContext, calcDimension, parseColor, parseLengthValue, resolveCalc, splitTopLevel, splitWhitespaceTopLevel } from './values';
 
 const ruleStyle = /^(none|hidden|dotted|dashed|solid|double|groove|ridge|inset|outset)$/i;
+const ruleComponents = ['width', 'style', 'color'] as const;
+const columnRuleComponents = ruleComponents.map(component => `column-rule-${component}`);
+const rowRuleComponents = ruleComponents.map(component => `row-rule-${component}`);
+export const gapRuleShorthands = new Map<string, string[]>([
+  ['column-rule', columnRuleComponents],
+  ['row-rule', rowRuleComponents],
+  ['rule', [...columnRuleComponents, ...rowRuleComponents]],
+  ...(['width', 'style', 'color', 'break'] as const).map(component =>
+    [`rule-${component}`, [`column-rule-${component}`, `row-rule-${component}`]] as [string, string[]]),
+]);
+const cssWide = /^(inherit|initial|unset|revert|revert-layer)$/i;
 
 export const gapPropertyAliases = ['grid-gap', 'grid-row-gap', 'grid-column-gap'];
 
@@ -21,7 +32,7 @@ export function parseGap(value: string): string[] | null {
 }
 
 export function isGapRuleProperty(name: string): boolean {
-  return name === 'rule-break' || name === 'rule-overlap' || /^(row|column)-rule(?:-(?:width|style|color|break))?$/.test(name);
+  return gapRuleShorthands.has(name) || name === 'rule-overlap' || /^(row|column)-rule-(?:width|style|color|break)$/.test(name);
 }
 
 function isWidth(value: string): boolean {
@@ -32,7 +43,7 @@ function isWidth(value: string): boolean {
     parsed.type === 'length' && parsed.num >= 0 && (parsed.num === 0 || /[a-z]$/i.test(value));
 }
 
-export const initialGapRule = { width: 'medium', style: 'none', color: 'currentColor' };
+export const initialGapRule = { width: 'medium', style: 'none', color: 'currentcolor' };
 
 type GapRuleRepeatCount = number | 'auto' | { expression: CalcNode; text: string };
 
@@ -120,10 +131,6 @@ function parseGapRule(value: string): typeof initialGapRule | null {
   return { ...initialGapRule, ...components };
 }
 
-export function parseGapRules(value: string): GapRuleListPart<typeof initialGapRule>[] | null {
-  return parseGapRuleList(value, parseGapRule);
-}
-
 export function parseGapRuleLonghand(property: string, value: string): GapRuleListPart<string>[] | null {
   const accepts = property.endsWith('-width') ? isWidth :
     property.endsWith('-style') ? (entry: string) => ruleStyle.test(entry) :
@@ -135,6 +142,49 @@ export function acceptsGapRuleValue(property: string, raw: string): boolean {
   const value = raw.trim();
   if (property === 'rule-overlap') return /^(row-over-column|column-over-row)$/i.test(value);
   if (property.endsWith('-break')) return /^(none|normal|intersection)$/i.test(value);
-  if (/-rule-(?:width|style|color)$/.test(property)) return parseGapRuleLonghand(property, value) !== null;
-  return parseGapRules(value) !== null;
+  if (/-(?:width|style|color)$/.test(property)) return parseGapRuleLonghand(property, value) !== null;
+  return parseGapRuleList(value, parseGapRule) !== null;
+}
+
+export function expandGapRuleShorthand(property: string, value: string): Array<[string, string]> | null {
+  const names = gapRuleShorthands.get(property);
+  if (!names) return null;
+  if (cssWide.test(value)) return names.map(name => [name, value.toLowerCase()]);
+  if (names.length === 2) {
+    if (!acceptsGapRuleValue(property, value)) return null;
+    const normalized = property === 'rule-break' ? value.toLowerCase() : value;
+    return names.map(name => [name, normalized]);
+  }
+  const pattern = parseGapRuleList(value, parseGapRule);
+  if (!pattern) return null;
+  const parts = ruleComponents.map(component => serializeGapRuleList(pattern, rule => rule[component]));
+  return names.map((name, index) => [name, parts[index % parts.length]]);
+}
+
+export function serializeGapRuleShorthand(property: string, read: (name: string) => string): string {
+  const names = gapRuleShorthands.get(property);
+  if (!names) return '';
+  if (property === 'rule') {
+    const column = serializeGapRuleShorthand('column-rule', read);
+    return column === serializeGapRuleShorthand('row-rule', read) ? column : '';
+  }
+  const values = names.map(read);
+  if (values.some(value => !value)) return '';
+  if (names.length === 2) return values[0] === values[1] ? values[0] : '';
+  if (values.some(value => cssWide.test(value))) return values.every(value => value === values[0]) ? values[0] : '';
+  const [width, style, color] = values.map(value => parseGapRuleList(value, entry => entry || null));
+  if (!width || !style || !color || width.length !== style.length || width.length !== color.length) return '';
+  const countKey = (count: GapRuleListPart<string>['count']) => typeof count === 'object' && count ? count.text : count;
+  const aligned: GapRuleListPart<string>[] = [];
+  for (const [index, part] of width.entries()) {
+    const stylePart = style[index], colorPart = color[index];
+    if (countKey(part.count) !== countKey(stylePart.count) || countKey(part.count) !== countKey(colorPart.count) ||
+        part.values.length !== stylePart.values.length || part.values.length !== colorPart.values.length) return '';
+    aligned.push({ count: part.count, values: part.values.map((w, item) => {
+      const components = [w, stylePart.values[item], colorPart.values[item]];
+      return components.filter((value, i) => value.toLowerCase() !== initialGapRule[ruleComponents[i]].toLowerCase())
+        .join(' ') || initialGapRule.width;
+    }) });
+  }
+  return serializeGapRuleList(aligned, value => value);
 }
