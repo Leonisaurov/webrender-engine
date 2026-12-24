@@ -1,5 +1,12 @@
 # ROADMAP — Etapas y objetivos
 
+## Decoraciones de gaps en Flexbox
+
+`row-rule` y `column-rule` pintan las separaciones entre items y líneas sin
+cambiar tamaños ni regiones de entrada. Las reglas se desplazan con el
+contenido del scrollport. El reftest `flex-gap-decorations-002` coincide en
+píxeles con la referencia de WPT.
+
 ## Gaps de Flexbox con tamaño cruzado automático
 
 Las separaciones entre líneas forman parte del alto medido, incluidas las de

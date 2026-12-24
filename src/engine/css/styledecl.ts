@@ -4,6 +4,7 @@
 
 import { Element } from '../dom/nodes';
 import { environmentSyntax } from './environment';
+import { acceptsGapRuleValue, isGapRuleProperty } from './gap-rules';
 
 function camelToKebab(name: string): string {
   if (name.startsWith('--')) return name;
@@ -16,6 +17,10 @@ function kebabToCamel(name: string): string {
 export function isValidDeclarationValue(property: string, value: string): boolean {
   const environment = environmentSyntax(value);
   if (environment === 'invalid') return false;
+  if (isGapRuleProperty(property)) {
+    return environment === 'valid' || /\bvar\(/i.test(value) ||
+      /^(inherit|initial|unset|revert|revert-layer)$/i.test(value.trim()) || acceptsGapRuleValue(property, value);
+  }
   return property !== 'overflow-anchor' || environment === 'valid' || /\bvar\(/i.test(value) ||
     /^(auto|none|inherit|initial|unset|revert|revert-layer)$/i.test(value.trim());
 }
@@ -37,7 +42,8 @@ export class InlineStyleDeclaration {
       if (idx > 0) {
         const name = decl.slice(0, idx).trim().toLowerCase();
         const value = decl.slice(idx + 1).trim();
-        const grammarValue = name === 'overflow-anchor' ? value.replace(/\s*!\s*important\s*$/i, '') : value;
+        const grammarValue = name === 'overflow-anchor' || isGapRuleProperty(name)
+          ? value.replace(/\s*!\s*important\s*$/i, '') : value;
         if (name && value && isValidDeclarationValue(name, grammarValue)) {
           this._props.set(name, value);
         }

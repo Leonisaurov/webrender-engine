@@ -1,0 +1,68 @@
+import { PNG } from 'pngjs';
+import pw from './cdp.mjs';
+
+const base = process.env.BASE_URL || 'http://127.0.0.1:3000';
+const viewport = { width: 300, height: 260 };
+const items = '<div class="item"></div>'.repeat(4);
+const markup = `<!doctype html><style>
+  html, body { margin: 0 }
+  .flex { display: flex; flex-wrap: wrap; width: 110px; height: 110px; gap: 10px;
+    column-rule: 10px solid pink; row-rule: 10px SOLID green; row-rule-style: invalid }
+  .item { background: skyblue; width: 50px; flex: none }
+  #scroller { position: absolute; left: 150px; top: 0; height: 80px; overflow: auto; align-content: start }
+  #scroller .item { height: 50px }
+  #vertical { position: absolute; left: 0; top: 125px; writing-mode: vertical-lr; direction: rtl }
+  #vertical .item { height: 50px }
+</style><div class="flex" id="flex">${items}</div>
+<div class="flex" id="scroller">${items}</div><div class="flex" id="vertical">${items}</div>`;
+
+const browser = await pw.chromium.launch();
+try {
+  const page = await browser.newPage({ viewport });
+  const doc = 'data:text/html;charset=utf-8,' + encodeURIComponent(markup);
+  await page.goto(`${base}/?doc=${encodeURIComponent(doc)}&vw=${viewport.width}&vh=${viewport.height}`);
+  await page.waitForFunction(() => window.__ENGINE__?.ready === true);
+
+  const { image, cssom } = await page.evaluate(() => {
+    const engine = window.__ENGINE__;
+    engine.showScrollbars = false;
+    engine.scriptRuntime.evalScript("document.getElementById('scroller').scrollTop = 30");
+    engine.paint();
+    return { image: engine.canvas.toDataURL().split(',')[1], cssom: JSON.parse(engine.scriptRuntime.evalScript(
+      `JSON.stringify((() => {
+        const box = document.getElementById('flex');
+        const style = getComputedStyle(box);
+        return {
+          styles: ['row-rule-width', 'row-rule-style', 'row-rule-color'].map(name => style.getPropertyValue(name)),
+          supports: [CSS.supports('row-rule', '10px solid green'), CSS.supports('row-rule-style', 'invalid'),
+            CSS.supports('row-rule', '10px 5px green')],
+          hit: document.elementFromPoint(55, 20).id,
+          scrollTop: document.getElementById('scroller').scrollTop,
+          geometry: Array.from(box.children).map(item => {
+            const rect = item.getBoundingClientRect();
+            return [rect.x, rect.y, rect.width, rect.height];
+          }),
+        };
+      })())`
+    )) };
+  });
+  const png = PNG.sync.read(Buffer.from(image, 'base64'));
+  const sample = (x, y) => Array.from(png.data.subarray(4 * (y * png.width + x), 4 * (y * png.width + x) + 3));
+  const blue = [135, 206, 235], pink = [255, 192, 203], green = [0, 128, 0];
+  const pixels = [[20, 20], [55, 20], [20, 55], [55, 55], [55, 90],
+    [170, 25], [205, 10], [205, 85], [55, 145], [20, 180], [55, 180]].map(([x, y]) => sample(x, y));
+  const expectedPixels = [blue, pink, green, green, pink,
+    green, pink, [255, 255, 255], green, pink, green];
+  const expectedCssom = {
+    styles: ['10px', 'solid', 'rgb(0, 128, 0)'],
+    supports: [true, false, false],
+    hit: 'flex',
+    scrollTop: 30,
+    geometry: [[0, 0, 50, 50], [60, 0, 50, 50], [0, 60, 50, 50], [60, 60, 50, 50]],
+  };
+  const ok = JSON.stringify({ pixels, cssom }) === JSON.stringify({ pixels: expectedPixels, cssom: expectedCssom });
+  console.log(ok ? 'PASS Flexbox row and column rules paint across gaps' : JSON.stringify({ pixels, cssom }));
+  if (!ok) process.exitCode = 1;
+} finally {
+  await browser.close();
+}

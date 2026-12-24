@@ -70,7 +70,8 @@ export interface StickyInfo {
   parentBox?: Box;
 }
 
-export interface ColumnRuleSegment { x: number; y: number; height: number }
+/** Gap rule centerline start, relative to the container's border box. */
+export interface GapRuleSegment { x: number; y: number; length: number; vertical: boolean }
 export interface BoxColumnLayout { count: number; width: number; gap: number }
 
 /** Alignment baseline on physical X, measured from the left border edge. */
@@ -140,7 +141,8 @@ export class Box {
   cellColSpan = 1;
   tableLayoutFixed = false;
   columns: BoxColumnLayout | null = null;
-  columnRules: ColumnRuleSegment[] = [];
+  columnRules: GapRuleSegment[] = [];
+  rowRules?: GapRuleSegment[];
 
   constructor(element: Element, style: ComputedStyle) {
     this.element = element;

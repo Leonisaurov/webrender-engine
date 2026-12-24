@@ -8,7 +8,7 @@ import { Element } from '../dom/nodes';
 import { ComputedStyle } from '../css/cascade';
 import { ImageSetCandidate, orderImageSetImages, parseImageSet } from '../css/image-set';
 import { BorderImageComponent, CrossFadeInput, parseBorderImageCrossFade } from '../css/image-functions';
-import { Box, InlineFragment, OverflowClipGeometry, getOverflowClipGeometry, resizeControlGeometry } from '../layout/box';
+import { Box, GapRuleSegment, InlineFragment, OverflowClipGeometry, getOverflowClipGeometry, resizeControlGeometry } from '../layout/box';
 import { GradientImage, GradientStop, Matrix2D, Matrix4, IDENTITY4, matrix4Multiply, matrix4Translation, Color, colorToCss, isDarkColorScheme, mixColors, normalizedGradientStops, parseColor, parseGradient, parseLengthValue, resolveCssPosition, resolveCssTransformOrigin, resolveLength, splitTopLevel, splitWhitespaceTopLevel } from '../css/values';
 import { renderSvgElement, renderSvgMaskElement, renderSvgClipPathElement, svgNaturalSize } from '../svg/svgrender';
 import { roundRectPath } from '../svg/svgrender';
@@ -1314,7 +1314,6 @@ export class PaintEngine {
     if (!pctx.skipHtmlBodyBg || !(box.element.tagName === 'body' || box.element.tagName === 'html')) {
       this.paintBackgroundAndBorders(box, pctx);
     }
-    if (!hiddenContents) this.paintColumnRules(box, pctx);
     if (this.probePoint) {
       const { x: px, y: py } = this.probePoint;
       if (px >= box.x && px <= box.x + box.width && py >= box.y && py <= box.y + box.height) {
@@ -1349,6 +1348,10 @@ export class PaintEngine {
       ctx.clip();
     }
     if (box.scroll) ctx.translate(-box.scroll.x, -box.scroll.y);
+    if (!hiddenContents) {
+      if (box.columnRules.length) this.paintGapRules(box, pctx, 'column', box.columnRules);
+      if (box.rowRules?.length) this.paintGapRules(box, pctx, 'row', box.rowRules);
+    }
 
     // 2. clasificar hijos
     const negative: Box[] = [];
@@ -2267,12 +2270,11 @@ export class PaintEngine {
     return true;
   }
 
-  private paintColumnRules(box: Box, pctx: PaintCtx) {
-    if (!box.columnRules.length) return;
+  private paintGapRules(box: Box, pctx: PaintCtx, axis: 'column' | 'row', segments: GapRuleSegment[]) {
     const cs = box.style;
-    const style = cs.get('column-rule-style') || 'none';
+    const style = cs.get(`${axis}-rule-style`) || 'none';
     if (style === 'none' || style === 'hidden') return;
-    const rawWidth = cs.get('column-rule-width') || 'medium';
+    const rawWidth = cs.get(`${axis}-rule-width`) || 'medium';
     const width = rawWidth === 'thin' ? 1 : rawWidth === 'medium' ? 3 : rawWidth === 'thick' ? 5
       : Math.max(0, (() => {
           const node = parseLengthValue(rawWidth);
@@ -2287,7 +2289,7 @@ export class PaintEngine {
           }, 'x') ?? 0 : 0;
         })());
     if (width <= 0) return;
-    const parsed = parseColor(cs.get('column-rule-color'));
+    const parsed = parseColor(cs.get(`${axis}-rule-color`));
     const color = !parsed || (parsed as any).kind === 'currentColor' ? cs.color : parsed;
     const ctx = pctx.ctx;
     ctx.save();
@@ -2295,13 +2297,18 @@ export class PaintEngine {
     ctx.lineWidth = style === 'double' && width >= 3 ? Math.max(1, width / 3) : width;
     if (style === 'dashed') ctx.setLineDash([width * 3, width * 2]);
     else if (style === 'dotted') ctx.setLineDash([Math.max(1, width), Math.max(1, width * 1.5)]);
-    for (const rule of box.columnRules) {
+    for (const rule of segments) {
+      const x1 = box.x + rule.x, y1 = box.y + rule.y;
+      const x2 = x1 + (rule.vertical ? 0 : rule.length);
+      const y2 = y1 + (rule.vertical ? rule.length : 0);
       ctx.beginPath();
       if (style === 'double' && width >= 3) {
-        ctx.moveTo(rule.x - width / 4, rule.y); ctx.lineTo(rule.x - width / 4, rule.y + rule.height);
-        ctx.moveTo(rule.x + width / 4, rule.y); ctx.lineTo(rule.x + width / 4, rule.y + rule.height);
+        const dx = rule.vertical ? width / 4 : 0;
+        const dy = rule.vertical ? 0 : width / 4;
+        ctx.moveTo(x1 - dx, y1 - dy); ctx.lineTo(x2 - dx, y2 - dy);
+        ctx.moveTo(x1 + dx, y1 + dy); ctx.lineTo(x2 + dx, y2 + dy);
       } else {
-        ctx.moveTo(rule.x, rule.y); ctx.lineTo(rule.x, rule.y + rule.height);
+        ctx.moveTo(x1, y1); ctx.lineTo(x2, y2);
       }
       ctx.stroke();
     }

@@ -33,6 +33,21 @@ Fecha: 2026-12-14. Repositorio: `Leonisaurov/webrender-engine`.
 
 La cobertura CSS **no está completa**. `COMPATIBILITY.md` es el inventario de referencia y conserva las marcas parciales y pendientes. `ROADMAP.md` registra las mejoras recientes. El siguiente chat debe continuar implementando CSS estándar, comparar con Chromium y actualizar esos dos documentos; no declarar 100% mientras el inventario siga mostrando brechas.
 
+## CSS Gaps en Flexbox
+
+`test:css-flex-gap-decorations` reproduce separadores ausentes con un flex de
+dos líneas. Verifica el color sobre las líneas, la prioridad de `row-rule`
+en la intersección, el recorte tras `scrollTop:30`, la dirección RTL en
+`vertical-lr`, las cajas de los items y `elementFromPoint()`. También
+comprueba el shorthand, sus longhands computados y el descarte de valores
+inválidos. Aurora y Chromium coincidieron píxel a píxel con la referencia de
+`flex-gap-decorations-002`. Pasaron build, typecheck, Flexbox vertical,
+gaps y multicolumna. El pintor usa segmentos relativos a cada caja para que
+una decoración siga al elemento al colocarlo o desplazar su contenido.
+Faltan Grid, listas, opciones de intersección y casos de fragmentación.
+[CSS Gaps §3](https://www.w3.org/TR/css-gaps-1/#gap-decorations) ·
+[WPT](https://wpt.live/css/css-gaps/flex/flex-gap-decorations-002.html).
+
 ## Flexbox, gaps entre líneas y desfase móvil
 
 Al calcular el tamaño cruzado automático, una base de porcentaje ausente

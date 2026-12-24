@@ -8,6 +8,7 @@ import { isCssPosition, isCssTransformOrigin, normalizeAppearance, normalizeColo
 import { tokenizeCss } from './tokenizer';
 import { environmentSyntax } from './environment';
 import { isValidDeclarationValue } from './styledecl';
+import { isGapRuleProperty } from './gap-rules';
 import { isValidLanguageRange, parseCssLanguageRanges } from './language';
 
 // CSS.supports() describes what Aurora can parse and render. The host browser
@@ -534,20 +535,6 @@ function acceptsColumnsShorthand(source: string): boolean {
     !(tokens.length === 2 && counts === 2) && !(tokens.length === 2 && widths === 2);
 }
 
-function acceptsColumnRuleShorthand(source: string): boolean {
-  const tokens = splitWhitespaceTopLevel(source.trim());
-  if (!tokens.length || tokens.length > 3) return false;
-  let widths = 0, styles = 0, colors = 0;
-  for (const token of tokens) {
-    if (/^(none|hidden|dotted|dashed|solid|double|groove|ridge|inset|outset)$/i.test(token)) { styles++; continue; }
-    if (/^(thin|medium|thick)$/i.test(token) ||
-        isNonNegativeLengthOrPercentage(token) && !/%/.test(token)) { widths++; continue; }
-    if (token.toLowerCase() === 'currentcolor' || parseColor(token) !== null) { colors++; continue; }
-    return false;
-  }
-  return widths <= 1 && styles <= 1 && colors <= 1;
-}
-
 function acceptsAspectRatio(value: string): boolean {
   const parts = splitWhitespaceTopLevel(value);
   const autoCount = parts.filter(part => part.toLowerCase() === 'auto').length;
@@ -731,12 +718,6 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
     }
     case 'column-gap':
       return value === 'normal' || isNonNegativeLengthOrPercentage(value);
-    case 'column-rule-width':
-      return /^(thin|medium|thick)$/.test(value) || isNonNegativeLengthOrPercentage(value) && !/%/.test(value);
-    case 'column-rule-style':
-      return /^(none|hidden|dotted|dashed|solid|double|groove|ridge|inset|outset)$/.test(value);
-    case 'column-rule-color':
-      return value === 'currentcolor' || parseColor(value) !== null;
     case 'table-layout': return /^(auto|fixed)$/.test(value);
     case 'border-collapse': return /^(separate|collapse)$/.test(value);
     case 'empty-cells': return /^(show|hide)$/.test(value);
@@ -760,9 +741,6 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
     case 'column-fill': return /^(auto|balance)$/.test(value);
     case 'columns': {
       return acceptsColumnsShorthand(rawValue);
-    }
-    case 'column-rule': {
-      return acceptsColumnRuleShorthand(rawValue);
     }
     case 'orphans': case 'widows': return /^[1-9]\d*$/.test(value);
     case 'break-before': case 'break-after':
@@ -1026,7 +1004,7 @@ export function supportsDeclaration(property: string, rawValue: string): boolean
   const name = property.trim().toLowerCase();
   const value = rawValue.trim();
   if (!name || !value) return false;
-  if (name === 'overflow-anchor') return balancedValue(value) && isValidDeclarationValue(name, value);
+  if (name === 'overflow-anchor' || isGapRuleProperty(name)) return balancedValue(value) && isValidDeclarationValue(name, value);
   const env = environmentSyntax(value);
   if (env === 'invalid') return false;
   if (name.startsWith('--')) return balancedValue(value);
