@@ -33,6 +33,25 @@ Fecha: 2026-12-14. Repositorio: `Leonisaurov/webrender-engine`.
 
 La cobertura CSS **no está completa**. `COMPATIBILITY.md` es el inventario de referencia y conserva las marcas parciales y pendientes. `ROADMAP.md` registra las mejoras recientes. El siguiente chat debe continuar implementando CSS estándar, comparar con Chromium y actualizar esos dos documentos; no declarar 100% mientras el inventario siga mostrando brechas.
 
+## Flexbox, gaps entre líneas y desfase móvil
+
+Al calcular el tamaño cruzado automático, una base de porcentaje ausente
+anulaba también el gap fijo. Faltaban 14,4 px entre botones, 22,4 px entre
+filas de estadísticas y 28,8 px al medir el flex anidado de logotipos. Los
+porcentajes cíclicos del eje cruzado ahora usan base cero y se conserva la
+parte fija de `calc()`. `test:css-flex-wrap-gaps` pasó de 1/5 a 5/5, incluidos
+RTL, `wrap-reverse`, flex anidado y porcentaje con alto definido. Pasaron
+typecheck, build, Flexbox vertical y la matriz de alineación segura.
+
+En el recorrido completo con rueda de `/target/index.html?static=1`, el
+viewport móvil de Chromium de escritorio de 375×812 a DPR 2 pasó de 9,09 % a
+0,98 % de píxeles distintos en 19 posiciones. La altura de Aurora pasó de
+12258,13 a 12323,73 px y la de Chromium fue 12324 px. Las fixtures WPT
+`flexbox-column-row-gap-002` y `003` coincidieron en sus 14 rectángulos cada
+una. `001` y `004` dejaron diferencias pendientes de alineación.
+[CSS Gaps §2.3](https://www.w3.org/TR/css-gaps-1/#gap-percent) ·
+[WPT de gaps flex](https://wpt.live/css/css-flexbox/flexbox-column-row-gap-001.html).
+
 ## CSS Scroll Anchoring en el viewport y scrollports anidados
 
 Al insertar 48 px antes del ancla, Aurora saltaba 48 px en pantalla. Al

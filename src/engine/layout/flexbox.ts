@@ -167,10 +167,10 @@ export function createFlexLayout(engine: LayoutEngine) {
     // row's column-gap is physically vertical, while row-gap is horizontal.
     // Percentage gaps use the size of the physical axis they occupy.
     const crossPadBorderForGap = mainIsX ? padH + borderH : padW + borderW;
-    const crossContainingBlockForGap = mainIsX ? cb.height : cb.width;
     const crossGapBasis = explicitCross !== null
       ? Math.max(0, cs.boxSizing === 'border-box' ? explicitCross - crossPadBorderForGap : explicitCross)
-      : (crossContainingBlockForGap == null ? undefined : Math.max(0, crossContainingBlockForGap - crossPadBorderForGap));
+      : !mainIsX && cs.display === 'flex' && cb.width < INTRINSIC_SENTINEL - 1
+        ? Math.max(0, cb.width - crossPadBorderForGap) : 0;
     const resolveGap = (raw: string, axis: 'x' | 'y', basis: number) =>
       engine.resolveLen(cs, raw, axis === 'x' ? basis : undefined, axis === 'y' ? basis : undefined, axis) ?? 0;
     const mainGapRaw = isFlexRow ? cs.get('column-gap') : cs.get('row-gap');
@@ -190,7 +190,9 @@ export function createFlexLayout(engine: LayoutEngine) {
       : (verticalWriting ? isFlexRow && writingMode.endsWith('-rl') : !isFlexRow && directionRtl);
     const crossAxisStartAtMax = crossAxisStartAtMaxBase !== (wrapMode === 'wrap-reverse');
     let mainGap = resolveGap(mainGapRaw, mainAxis, mainSize);
-    const crossGap = crossGapBasis === undefined ? 0 : resolveGap(crossGapRaw, crossAxis, crossGapBasis);
+    // Cyclic gap percentages use a zero basis in flex layout. Fixed lengths
+    // and the fixed terms of calc() still contribute to the auto cross size.
+    const crossGap = resolveGap(crossGapRaw, crossAxis, crossGapBasis);
 
     // A vertical containing block's inline size is its physical content height.
     const inlineSize = mainIsX ? explicitCross : explicitMain;

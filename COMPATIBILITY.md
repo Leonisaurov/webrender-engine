@@ -194,7 +194,7 @@ vertical se compara el ajuste de alto y el alineamiento de hijos block
 en un eje inline definido, con RTL, escritura mixta, márgenes auto y overflow · ✅
 Altos: auto, explícitos, porcentajes contra
 altura definida propia, min/max · ✅ margin auto centrado · ✅ box-sizing
-content-box/border-box · ✅ Flexbox: dirección fila/columna + reverse, wrap,
+content-box/border-box · 🟡 Flexbox: dirección fila/columna + reverse, wrap,
 grow/shrink con congelación, basis, justify (5), align-items/self (6),
 align-content, gap, order; `safe center/end` vuelve a `start` si el item se
 desborda, mientras `unsafe` conserva el centrado o extremo solicitado en los
@@ -225,6 +225,9 @@ conserva el tamaño base. Se compararon un alto, un ancho y una base de cero.
 Con alto definido, márgenes y padding porcentuales de los items usan el
 tamaño inline del contenedor en filas, columnas y escritura mixta. La
 geometría y los longhands físicos de CSSOM se comparan con Chromium.
+Los gaps entre líneas se conservan al calcular el tamaño cruzado automático.
+Los porcentajes cíclicos del gap cruzado usan base cero y conservan los
+términos fijos de `calc()`.
 Siguen parciales las contribuciones anidadas y con porcentajes cíclicos,
 baselines exportadas y casos complejos de escrituras mixtas · 🟡 Grid:
 repeat(N/auto-fill/auto-fit en filas y

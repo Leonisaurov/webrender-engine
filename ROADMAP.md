@@ -1,5 +1,12 @@
 # ROADMAP — Etapas y objetivos
 
+## Gaps de Flexbox con tamaño cruzado automático
+
+Las separaciones entre líneas forman parte del alto medido, incluidas las de
+un Flexbox anidado en una columna. Los porcentajes cíclicos usan base cero.
+En el viewport móvil de la página de ejemplo, corregir tres gaps reduce la
+diferencia de altura de 65,87 px a 0,27 px y la visual del 9,09 % al 0,98 %.
+
 ## Anclaje del scroll raíz y anidado
 
 Se conserva la posición de lectura al insertar o quitar contenido anterior.
