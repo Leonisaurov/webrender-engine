@@ -33,6 +33,15 @@ Fecha: 2026-12-14. Repositorio: `Leonisaurov/webrender-engine`.
 
 La cobertura CSS **no está completa**. `COMPATIBILITY.md` es el inventario de referencia y conserva las marcas parciales y pendientes. `ROADMAP.md` registra las mejoras recientes. El siguiente chat debe continuar implementando CSS estándar, comparar con Chromium y actualizar esos dos documentos; no declarar 100% mientras el inventario siga mostrando brechas.
 
+## Filas intrínsecas de Grid vertical
+
+La matriz pasa 28 configuraciones. Las filas `min-content` y `max-content`
+usan el ancho físico del item. La medición pasa el alto de su área, cuenta
+las columnas de texto envuelto y aplica los márgenes y padding de la caja.
+Pasaron typecheck, build, Grid vertical y la comparación de filas
+intrínsecas. Quedan los casos de pistas cíclicas y las contribuciones de
+subgrids con ejes mezclados.
+
 ## Columnas intrínsecas y flexibles de Grid vertical
 
 Cuatro comparaciones nuevas elevan la matriz a 25 configuraciones.

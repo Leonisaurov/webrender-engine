@@ -220,6 +220,29 @@ const cases = [
       'grid-column:2;width:20px;height:40px',
     ],
   },
+  {
+    id: 'vertical-grid-intrinsic-block-tracks',
+    parent: 'writing-mode:vertical-rl;direction:rtl;grid-template-columns:40px;grid-template-rows:min-content max-content;row-gap:6px;align-content:start',
+    children: [
+      'grid-row:1;width:44px;height:10px;align-self:center',
+      'grid-row:2;width:32px;height:18px;align-self:center',
+    ],
+  },
+  {
+    id: 'vertical-grid-intrinsic-block-track-with-wrapped-text',
+    parent: 'writing-mode:vertical-lr;grid-template-columns:26px;grid-template-rows:max-content;align-content:start',
+    children: ['grid-row:1;height:26px;justify-self:start'],
+    text: ['AB CD'],
+    font: 'font:16px/20px monospace',
+  },
+  {
+    id: 'vertical-grid-intrinsic-block-track-with-content-box',
+    parent: 'writing-mode:vertical-lr;grid-template-columns:60px;grid-template-rows:max-content max-content;align-content:start',
+    children: [
+      'grid-row:1;box-sizing:content-box;width:23px;height:16px;padding-left:10%;margin-right:5%',
+      'grid-row:2;width:20px;height:8px',
+    ],
+  },
 ];
 
 const browser = await pw.chromium.launch({ args: ['--no-sandbox'] });

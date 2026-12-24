@@ -253,6 +253,8 @@ de la alineación y los spans verticales RTL usan el origen físico de toda
 el área. Las columnas `min-content`, `max-content` y `fr` toman aportes del
 eje inline físico. Las pruebas cubren alto automático, mínimos de pistas
 flexibles con alto definido y un item ortogonal en una fila de tamaño fijo.
+Las filas intrínsecas usan el ancho del item, incluido el que ocupan las
+líneas de texto vertical envuelto y el padding porcentual.
 `height:auto` suma las pistas de columna para las combinaciones medidas.
 Los grupos de primera y última baseline en filas de tamaño fijo
 alinean líneas de texto e items que requieren una baseline sintetizada,
