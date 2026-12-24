@@ -71,21 +71,21 @@ export interface StickyInfo {
 }
 
 /** Gap rule centerline start, relative to the container's border box. */
-export interface GapRuleSegment { x: number; y: number; length: number; vertical: boolean }
-export function gapRuleSegment(vertical: boolean, center: number, start: number, end: number): GapRuleSegment {
-  return { x: vertical ? center : start, y: vertical ? start : center, length: end - start, vertical };
+export interface GapRuleSegment { x: number; y: number; length: number; vertical: boolean; index: number }
+export function gapRuleSegment(vertical: boolean, center: number, start: number, end: number, index: number): GapRuleSegment {
+  return { x: vertical ? center : start, y: vertical ? start : center, length: end - start, vertical, index };
 }
 
 export function appendGapRuleSegments(rules: GapRuleSegment[], vertical: boolean, center: number, start: number,
-  end: number, interruptions: Array<{ start: number; end: number }>): void {
+  end: number, index: number, interruptions: Array<{ start: number; end: number }>): void {
   if (interruptions.length > 1) interruptions.sort((a, b) => a.start - b.start);
   for (const interruption of interruptions) {
     const edge = Math.min(end, interruption.start);
-    if (edge > start) rules.push(gapRuleSegment(vertical, center, start, edge));
+    if (edge > start) rules.push(gapRuleSegment(vertical, center, start, edge, index));
     start = Math.max(start, interruption.end);
     if (start >= end) return;
   }
-  if (start < end) rules.push(gapRuleSegment(vertical, center, start, end));
+  if (start < end) rules.push(gapRuleSegment(vertical, center, start, end, index));
 }
 export interface BoxColumnLayout { count: number; width: number; gap: number }
 

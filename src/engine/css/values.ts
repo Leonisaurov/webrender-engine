@@ -2602,7 +2602,7 @@ export function interpolateMatrix(from: Matrix2D, to: Matrix2D, t: number): Matr
 // ---------------------------------------------------------------------------
 // Utilidades de parseo de listas
 // ---------------------------------------------------------------------------
-export function splitTopLevel(text: string, sep: string): string[] {
+export function splitTopLevel(text: string, sep: string, keepEmpty = false): string[] {
   const out: string[] = [];
   let depth = 0;
   let quote: string | null = null;
@@ -2616,8 +2616,9 @@ export function splitTopLevel(text: string, sep: string): string[] {
     if (ch === sep && depth === 0) { out.push(buf); buf = ''; continue; }
     buf += ch;
   }
-  if (buf.trim() !== '') out.push(buf);
-  return out.map(s => s.trim()).filter(s => s !== '');
+  if (keepEmpty || buf.trim() !== '') out.push(buf);
+  const parts = out.map(s => s.trim());
+  return keepEmpty ? parts : parts.filter(s => s !== '');
 }
 
 export function splitWhitespaceTopLevel(text: string): string[] {

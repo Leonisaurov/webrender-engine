@@ -2274,30 +2274,33 @@ export class PaintEngine {
 
   private paintGapRules(box: Box, pctx: PaintCtx, axis: 'column' | 'row', segments: GapRuleSegment[]) {
     const cs = box.style;
-    const style = cs.get(`${axis}-rule-style`) || 'none';
-    if (style === 'none' || style === 'hidden') return;
-    const rawWidth = cs.get(`${axis}-rule-width`) || 'medium';
-    const width = rawWidth === 'thin' ? 1 : rawWidth === 'medium' ? 3 : rawWidth === 'thick' ? 5
-      : Math.max(0, (() => {
-          const node = parseLengthValue(rawWidth);
-          return node ? resolveLength(node, {
-            fontSize: cs.fontSizePx, rootFontSize: cs.rootFontSizeRef ?? 16,
-            viewportW: cs.viewportRef?.width ?? 1280, viewportH: cs.viewportRef?.height ?? 800,
-            containerW: box.contentW, containerH: box.contentH,
-            queryContainerW: cs.queryContainerSizes?.width,
-            queryContainerH: cs.queryContainerSizes?.height,
-            queryContainerI: cs.queryContainerSizes?.inline,
-            queryContainerB: cs.queryContainerSizes?.block,
-          }, 'x') ?? 0 : 0;
-        })());
-    if (width <= 0) return;
-    const parsed = parseColor(cs.get(`${axis}-rule-color`));
-    const color = !parsed || (parsed as any).kind === 'currentColor' ? cs.color : parsed;
+    const styles = splitTopLevel(cs.get(`${axis}-rule-style`) || 'none', ',');
+    const widths = splitTopLevel(cs.get(`${axis}-rule-width`) || 'medium', ',').map(value => {
+      if (value === 'thin' || value === 'medium' || value === 'thick') return value === 'thin' ? 1 : value === 'medium' ? 3 : 5;
+      const node = parseLengthValue(value);
+      const width = node ? resolveLength(node, {
+        fontSize: cs.fontSizePx, rootFontSize: cs.rootFontSizeRef ?? 16,
+        viewportW: cs.viewportRef?.width ?? 1280, viewportH: cs.viewportRef?.height ?? 800,
+        containerW: box.contentW, containerH: box.contentH,
+        queryContainerW: cs.queryContainerSizes?.width,
+        queryContainerH: cs.queryContainerSizes?.height,
+        queryContainerI: cs.queryContainerSizes?.inline,
+        queryContainerB: cs.queryContainerSizes?.block,
+      }, 'x') ?? 0 : 0;
+      return width > 0 ? Math.max(1, Math.floor(width + 1e-7)) : 0;
+    });
+    const colors = splitTopLevel(cs.get(`${axis}-rule-color`) || 'currentColor', ',')
+      .map(value => colorToCss(parseColor(value, cs.color) ?? cs.color));
     const ctx = pctx.ctx;
     ctx.save();
-    if (style === 'solid') {
-      ctx.fillStyle = colorToCss(color);
-      for (const rule of segments) {
+    let previousStyle = '', previousWidth = 0;
+    for (const rule of segments) {
+      const style = styles[rule.index % styles.length];
+      const width = widths[rule.index % widths.length];
+      if (style === 'none' || style === 'hidden' || !width) continue;
+      const color = colors[rule.index % colors.length];
+      if (style === 'solid') {
+        ctx.fillStyle = color;
         const center = rule.vertical ? box.x + rule.x : box.y + rule.y;
         const start = rule.vertical ? box.y + rule.y : box.x + rule.x;
         const lowerEdge = Math.round(center - width / 2);
@@ -2306,15 +2309,17 @@ export class PaintEngine {
         const endEdge = Math.round(start + rule.length);
         if (rule.vertical) ctx.fillRect(lowerEdge, startEdge, upperEdge - lowerEdge, endEdge - startEdge);
         else ctx.fillRect(startEdge, lowerEdge, endEdge - startEdge, upperEdge - lowerEdge);
+        continue;
       }
-      ctx.restore();
-      return;
-    }
-    ctx.strokeStyle = colorToCss(color);
-    ctx.lineWidth = style === 'double' && width >= 3 ? Math.max(1, width / 3) : width;
-    if (style === 'dashed') ctx.setLineDash([width * 3, width * 2]);
-    else if (style === 'dotted') ctx.setLineDash([Math.max(1, width), Math.max(1, width * 1.5)]);
-    for (const rule of segments) {
+      ctx.strokeStyle = color;
+      if (style !== previousStyle || width !== previousWidth) {
+        ctx.lineWidth = style === 'double' && width >= 3 ? Math.max(1, width / 3) : width;
+        if (style === 'dashed') ctx.setLineDash([width * 3, width * 2]);
+        else if (style === 'dotted') ctx.setLineDash([Math.max(1, width), Math.max(1, width * 1.5)]);
+        else ctx.setLineDash([]);
+        previousStyle = style;
+        previousWidth = width;
+      }
       const x1 = box.x + rule.x, y1 = box.y + rule.y;
       const x2 = x1 + (rule.vertical ? 0 : rule.length);
       const y2 = y1 + (rule.vertical ? rule.length : 0);
@@ -2329,7 +2334,6 @@ export class PaintEngine {
       }
       ctx.stroke();
     }
-    ctx.setLineDash([]);
     ctx.restore();
   }
 

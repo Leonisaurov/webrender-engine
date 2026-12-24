@@ -11,7 +11,7 @@ import { ImageSetCandidate, parseImageSet } from './image-set';
 import { CrossFadeInput, parseBorderImageCrossFade } from './image-functions';
 import { tokenizeCss } from './tokenizer';
 import { environmentFunctions } from './environment';
-import { acceptsGapRuleValue, initialGapRule, isGapRuleProperty, parseGapRule } from './gap-rules';
+import { acceptsGapRuleValue, initialGapRule, isGapRuleProperty, parseGapRules } from './gap-rules';
 import { StyleRule, StyleSheet, Declaration, MediaCondition, ContainerCondition, ScopeCondition, PropertyRule, parseMediaCondition } from './parser';
 import {
   parseLengthValue, containsContainerQueryUnit, QueryContainerSizes, LengthNode, CalcNode, parseCalcExpression,
@@ -427,8 +427,10 @@ export function expandShorthand(prop: string, value: string): Array<[string, str
       break;
     }
     case 'column-rule': case 'row-rule': {
-      const { width, style, color } = parseGapRule(s) ?? initialGapRule;
-      out.push([`${prop}-width`, width], [`${prop}-style`, style], [`${prop}-color`, color]);
+      const rules = parseGapRules(s) ?? [initialGapRule];
+      out.push([`${prop}-width`, rules.map(rule => rule.width).join(', ')],
+        [`${prop}-style`, rules.map(rule => rule.style).join(', ')],
+        [`${prop}-color`, rules.map(rule => rule.color).join(', ')]);
       break;
     }
     case 'rule-break':
@@ -1750,6 +1752,9 @@ export class StyleEngine {
     if (prop === 'overflow-anchor') return value.toLowerCase() === 'none' ? 'none' : 'auto';
     if (isGapRuleProperty(prop)) {
       if (!acceptsGapRuleValue(prop, value)) value = INITIAL_VALUES[prop] ?? value;
+      const components = splitTopLevel(value, ',');
+      if (components.length > 1) return components.map(component =>
+        this.computeValue(prop, component, ctx, computed, parentStyle)).join(', ');
       if (prop.endsWith('-style') || prop.endsWith('-break') || prop === 'rule-overlap') return value.toLowerCase();
     }
     if (prop === 'color-scheme') return normalizeColorScheme(value) ?? computed.get(prop) ?? 'normal';

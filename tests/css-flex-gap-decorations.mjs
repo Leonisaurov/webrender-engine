@@ -2,7 +2,7 @@ import { PNG } from 'pngjs';
 import pw from './cdp.mjs';
 
 const base = process.env.BASE_URL || 'http://127.0.0.1:3000';
-const viewport = { width: 300, height: 260 };
+const viewport = { width: 300, height: 440 };
 const items = '<div class="item"></div>'.repeat(4);
 const markup = `<!doctype html><style>
   html, body { margin: 0 }
@@ -15,9 +15,12 @@ const markup = `<!doctype html><style>
   #vertical { position: absolute; left: 0; top: 125px; writing-mode: vertical-lr; direction: rtl }
   #vertical .item { height: 50px }
   #intersection { position: absolute; left: 150px; top: 125px; rule-break: intersection }
+  #sequence { position: absolute; left: 0; top: 260px; width: 170px; height: 170px; direction: rtl;
+    column-rule-color: red, blue, green }
 </style><div class="flex" id="flex">${items}</div>
 <div class="flex" id="scroller">${items}</div><div class="flex" id="vertical">${items}</div>
-<div class="flex" id="intersection">${items}</div>`;
+<div class="flex" id="intersection">${items}</div>
+<div class="flex" id="sequence">${items}${'<div class="item"></div>'.repeat(3)}</div>`;
 
 const browser = await pw.chromium.launch();
 try {
@@ -64,9 +67,10 @@ try {
   const blue = [135, 206, 235], pink = [255, 192, 203], green = [0, 128, 0];
   const pixels = [[20, 20], [55, 20], [20, 55], [55, 55], [55, 90], [55, 49],
     [170, 25], [205, 10], [205, 85], [55, 145], [20, 180], [55, 180],
-    [170, 180], [205, 150], [205, 180]].map(([x, y]) => sample(x, y));
+    [170, 180], [205, 150], [205, 180], [115, 280], [55, 280], [115, 340], [55, 340]].map(([x, y]) => sample(x, y));
   const expectedPixels = [blue, pink, green, green, pink, pink,
-    green, pink, [255, 255, 255], green, pink, green, green, pink, [255, 255, 255]];
+    green, pink, [255, 255, 255], green, pink, green, green, pink, [255, 255, 255],
+    [255, 0, 0], [0, 0, 255], green, [255, 0, 0]];
   const expectedCssom = {
     styles: ['14px', 'solid', 'rgb(0, 128, 0)'],
     supports: [true, false, false],

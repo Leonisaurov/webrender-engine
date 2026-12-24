@@ -1815,7 +1815,7 @@ export class LayoutEngine {
       for (let i = 0; i < used.length - 1; i++) {
         box.columnRules.push({
           x: contentX - box.x + (i + 1) * columnWidth + i * gap + gap / 2,
-          y: rowY - box.y, length: height, vertical: true,
+          y: rowY - box.y, length: height, vertical: true, index: i,
         });
       }
     };

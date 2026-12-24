@@ -10,6 +10,10 @@ Grid también corta las reglas junto a los items que abarcan pistas. Los
 reftests `grid-gap-decorations-002` y `006` coinciden con sus referencias.
 `rule-break` controla los cortes con `none`, `normal` e `intersection`.
 `rule-overlap` controla el orden de pintura cuando se cruzan las reglas.
+Las listas de ancho, estilo y color se repiten por gap. Grid conserva un
+único gap entre pistas activas cuando se colapsan pistas intermedias con
+`auto-fit`. Los reftests `grid-gap-decorations-061` a `063` coinciden en
+todos los píxeles.
 
 ## Gaps de Flexbox con tamaño cruzado automático
 

@@ -1,4 +1,4 @@
-import { parseColor, parseLengthValue, splitWhitespaceTopLevel } from './values';
+import { parseColor, parseLengthValue, splitTopLevel, splitWhitespaceTopLevel } from './values';
 
 const ruleStyle = /^(none|hidden|dotted|dashed|solid|double|groove|ridge|inset|outset)$/i;
 
@@ -17,7 +17,7 @@ function isWidth(value: string): boolean {
 
 export const initialGapRule = { width: 'medium', style: 'none', color: 'currentColor' };
 
-export function parseGapRule(value: string): typeof initialGapRule | null {
+function parseGapRule(value: string): typeof initialGapRule | null {
   const tokens = splitWhitespaceTopLevel(value);
   if (!tokens.length || tokens.length > 3) return null;
   const components: Partial<typeof initialGapRule> = {};
@@ -29,12 +29,22 @@ export function parseGapRule(value: string): typeof initialGapRule | null {
   return { ...initialGapRule, ...components };
 }
 
+export function parseGapRules(value: string): Array<typeof initialGapRule> | null {
+  const rules: Array<typeof initialGapRule> = [];
+  for (const component of splitTopLevel(value, ',', true)) {
+    const rule = parseGapRule(component);
+    if (!rule) return null;
+    rules.push(rule);
+  }
+  return rules;
+}
+
 export function acceptsGapRuleValue(property: string, raw: string): boolean {
   const value = raw.trim();
   if (property === 'rule-overlap') return /^(row-over-column|column-over-row)$/i.test(value);
   if (property.endsWith('-break')) return /^(none|normal|intersection)$/i.test(value);
-  if (property.endsWith('-width')) return isWidth(value);
-  if (property.endsWith('-style')) return ruleStyle.test(value);
-  if (property.endsWith('-color')) return parseColor(value) !== null;
-  return parseGapRule(value) !== null;
+  if (property.endsWith('-width')) return splitTopLevel(value, ',', true).every(isWidth);
+  if (property.endsWith('-style')) return splitTopLevel(value, ',', true).every(style => ruleStyle.test(style));
+  if (property.endsWith('-color')) return splitTopLevel(value, ',', true).every(color => parseColor(color) !== null);
+  return parseGapRules(value) !== null;
 }

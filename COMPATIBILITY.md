@@ -55,13 +55,15 @@ Media (`@page` y cajas de margen). La auditoría inicial cruzó las familias de
 auditoría del resto de módulos y de sus interacciones.
 
 🟡 CSS Gaps tiene separaciones geométricas, reglas de columna en
-multicolumna y decoraciones escalares `row-rule`/`column-rule` en Flexbox y
+multicolumna y decoraciones `row-rule`/`column-rule` en Flexbox y
 Grid. Las reglas siguen la escritura y el scroll, conservan geometría e
 hit testing y, en Grid, se interrumpen en las áreas que cruzan varias pistas.
 Grid y Flexbox aplican `rule-break` y sus longhands para reglas continuas o
 interrumpidas en las intersecciones. `rule-overlap` determina qué regla pinta
-encima cuando sus áreas coinciden. Faltan las listas, offsets y opciones de
-visibilidad de CSS Gaps 1.
+encima cuando sus áreas coinciden. Los shorthands por eje y los longhands
+de ancho, estilo y color admiten listas separadas por comas y las repiten por
+gap. Faltan `repeat()`, los shorthands de ambos ejes, los offsets y las
+opciones de visibilidad de CSS Gaps 1.
 
 ## CSS parser
 ✅ Reglas, declaraciones, !important · ✅ @media con o sin espacio antes de `(`

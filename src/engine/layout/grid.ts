@@ -48,6 +48,23 @@ interface GridGapTracks {
   reverse: boolean;
 }
 
+function* uncollapsedTrackPairs(count: number, collapsed: Set<number>): Iterable<[number, number]> {
+  let previous = -1;
+  for (let index = 0; index < count; index++) {
+    if (collapsed.has(index)) continue;
+    if (previous >= 0) yield [previous, index];
+    previous = index;
+  }
+}
+
+function gridTrackGaps(count: number, collapsed: Set<number>, gap: number): number[] {
+  const gaps = Array<number>(Math.max(0, count - 1)).fill(collapsed.size ? 0 : gap);
+  // The gutters in an interior run of collapsed tracks coincide. Store that
+  // one gutter at the preceding live track for sizing and physical placement.
+  if (collapsed.size) for (const [before] of uncollapsedTrackPairs(count, collapsed)) gaps[before] = gap;
+  return gaps;
+}
+
 function gridGapRules(box: Box, items: PlacedItem[], axis: 'column' | 'row', vertical: boolean,
   tracks: GridGapTracks, across: GridGapTracks): GapRuleSegment[] {
   const rules: GapRuleSegment[] = [];
@@ -67,17 +84,18 @@ function gridGapRules(box: Box, items: PlacedItem[], axis: 'column' | 'row', ver
   const breakMode = box.style.get(`${axis}-rule-break`);
   const spanningItems = breakMode === 'none' ? [] : items.filter(item => item[spanProp] > 1);
   const crossSpanners = breakMode === 'intersection' ? items.filter(item => item[acrossSpanProp] > 1) : [];
-  const hasFlankingSpan = (side: number, cross: number) => crossSpanners.some(item => {
+  const acrossPairs = breakMode === 'intersection' ? [...uncollapsedTrackPairs(acrossLast + 1, across.collapsed)] : [];
+  const hasFlankingSpan = (side: number, crossBefore: number, crossAfter: number) => crossSpanners.some(item => {
     const start = item[startProp] - 1;
     const acrossStart = item[acrossStartProp] - 1;
     return start <= side && start + item[spanProp] > side &&
-      acrossStart <= cross && acrossStart + item[acrossSpanProp] > cross + 1;
+      acrossStart <= crossBefore && acrossStart + item[acrossSpanProp] > crossAfter;
   });
 
-  for (let index = 0; index < tracks.sizes.length - 1; index++) {
-    if (tracks.collapsed.has(index) || tracks.collapsed.has(index + 1)) continue;
-    const before = tracks.reverse ? index + 1 : index;
-    const after = tracks.reverse ? index : index + 1;
+  let ruleIndex = 0;
+  for (const [logicalBefore, logicalAfter] of uncollapsedTrackPairs(tracks.sizes.length, tracks.collapsed)) {
+    const before = tracks.reverse ? logicalAfter : logicalBefore;
+    const after = tracks.reverse ? logicalBefore : logicalAfter;
     const center = gapOrigin + (tracks.offsets[before] + tracks.sizes[before] + tracks.offsets[after]) / 2;
 
     // The normal break mode omits the part crossed by a spanning item, up to
@@ -85,7 +103,7 @@ function gridGapRules(box: Box, items: PlacedItem[], axis: 'column' | 'row', ver
     const covered: { start: number; end: number }[] = [];
     for (const item of spanningItems) {
       const itemStart = item[startProp] - 1;
-      if (itemStart > index || itemStart + item[spanProp] <= index + 1) continue;
+      if (itemStart > logicalBefore || itemStart + item[spanProp] <= logicalAfter) continue;
       const crossStart = item[acrossStartProp] - 1;
       const crossEnd = Math.min(acrossLast, crossStart + item[acrossSpanProp] - 1);
       const preceding = across.reverse ? crossEnd + 1 : crossStart - 1;
@@ -96,17 +114,15 @@ function gridGapRules(box: Box, items: PlacedItem[], axis: 'column' | 'row', ver
         end: following < 0 || following > acrossLast ? gapEnd : crossOrigin + across.offsets[following],
       });
     }
-    if (breakMode === 'intersection') {
-      for (let cross = 0; cross < acrossLast; cross++) {
-        if (across.collapsed.has(cross) || across.collapsed.has(cross + 1)) continue;
-        if (hasFlankingSpan(index, cross) && hasFlankingSpan(index + 1, cross)) continue;
-        const lower = across.reverse ? cross + 1 : cross;
-        const higher = across.reverse ? cross : cross + 1;
-        covered.push({ start: crossOrigin + across.offsets[lower] + across.sizes[lower],
-          end: crossOrigin + across.offsets[higher] });
-      }
+    for (const [crossBefore, crossAfter] of acrossPairs) {
+      if (hasFlankingSpan(logicalBefore, crossBefore, crossAfter) &&
+          hasFlankingSpan(logicalAfter, crossBefore, crossAfter)) continue;
+      const lower = across.reverse ? crossAfter : crossBefore;
+      const higher = across.reverse ? crossBefore : crossAfter;
+      covered.push({ start: crossOrigin + across.offsets[lower] + across.sizes[lower],
+        end: crossOrigin + across.offsets[higher] });
     }
-    appendGapRuleSegments(rules, vertical, center, gapStart, gapEnd, covered);
+    appendGapRuleSegments(rules, vertical, center, gapStart, gapEnd, ruleIndex++, covered);
   }
   return rules;
 }
@@ -662,8 +678,7 @@ export function createGridLayout(engine: LayoutEngine) {
     }
     let rowGaps = rowsAreSubgrid && cb.subgridRows
       ? Array.from({ length: Math.max(0, rowCount - 1) }, (_, i) => cb.subgridRows!.gaps[i] ?? 0)
-      : Array.from({ length: Math.max(0, rowCount - 1) }, (_, i) =>
-          autoFitCollapsedRows.has(i) || autoFitCollapsedRows.has(i + 1) ? 0 : rowGap);
+      : gridTrackGaps(rowCount, autoFitCollapsedRows, rowGap);
 
     const measuredVerticalColumnContributions = new Map<PlacedItem, { min?: number; max?: number }>();
     const verticalColumnContribution = (item: PlacedItem, minimum: boolean): number => {
@@ -726,8 +741,7 @@ export function createGridLayout(engine: LayoutEngine) {
     }
     const initialColumnGaps = columnsAreSubgrid && cb.subgridColumns
       ? Array.from({ length: Math.max(0, colCount - 1) }, (_, i) => cb.subgridColumns!.gaps[i] ?? 0)
-      : Array.from({ length: Math.max(0, colCount - 1) }, (_, i) =>
-          autoFitCollapsed.has(i) || autoFitCollapsed.has(i + 1) ? 0 : colGap);
+      : gridTrackGaps(colCount, autoFitCollapsed, colGap);
     const sizeColumns = (
       sizingColTracks: TrackDef[], columnGaps: number[], columnTrackAvailable: number | null,
     ): number[] => {
@@ -1005,8 +1019,7 @@ export function createGridLayout(engine: LayoutEngine) {
     const intrinsicTracks = cyclicColumnSizes ? sizingColTracks.map(trackForIntrinsicSizing) : sizingColTracks;
     const resolveColumnGaps = (height: number): number[] => {
       const gap = engine.resolveLen(cs, colGapRaw, undefined, height, 'y') ?? 0;
-      return initialColumnGaps.map((_, index) =>
-        autoFitCollapsed.has(index) || autoFitCollapsed.has(index + 1) ? 0 : gap);
+      return gridTrackGaps(colCount, autoFitCollapsed, gap);
     };
     const intrinsicGaps = cyclicColumnGap ? resolveColumnGaps(0) : initialColumnGaps;
     let colSizes = sizeColumns(intrinsicTracks, intrinsicGaps, columnTrackAvailable);
@@ -1023,7 +1036,7 @@ export function createGridLayout(engine: LayoutEngine) {
     const rtlColumns = reverseInlineGrid && !verticalGrid;
     const columnStartOffset = columnAvailable !== null && columnAvailable < INTRINSIC_SENTINEL - 1
       ? distributeGridTracks(colSizes, sizingColTracks, columnGaps, columnAvailable,
-          cs.get('justify-content'), reverseInlineGrid)
+          cs.get('justify-content'), autoFitCollapsed, reverseInlineGrid)
       : 0;
 
     // Layout de items en celdas y medición de filas
@@ -1364,7 +1377,7 @@ export function createGridLayout(engine: LayoutEngine) {
       !(rowsAreSubgrid && cb.subgridRows) && rowGapRaw.includes('%');
     const resolveRowGaps = (height: number): number[] => {
       const gap = engine.resolveLen(cs, rowGapRaw, undefined, height, 'y') ?? 0;
-      return rowGaps.map((_, index) => autoFitCollapsedRows.has(index) || autoFitCollapsedRows.has(index + 1) ? 0 : gap);
+      return gridTrackGaps(rowCount, autoFitCollapsedRows, gap);
     };
     if (cyclicRowGap) rowGaps = resolveRowGaps(0);
     const intrinsicRows = cyclicRowSizes ? sizingRowTracks.map(trackForIntrinsicSizing) : sizingRowTracks;
@@ -1376,7 +1389,8 @@ export function createGridLayout(engine: LayoutEngine) {
       rowSizes = sizeRows(sizingRowTracks, rowGaps, rowAvailable);
     }
     const rowStartOffset = rowAvailable !== null
-      ? distributeGridTracks(rowSizes, sizingRowTracks, rowGaps, rowAvailable, cs.get('align-content'), verticalRlGrid)
+      ? distributeGridTracks(rowSizes, sizingRowTracks, rowGaps, rowAvailable, cs.get('align-content'),
+          autoFitCollapsedRows, verticalRlGrid)
       : 0;
 
     const cellOffsetsY: number[] = [];
@@ -2136,9 +2150,10 @@ function resolveAutoTracks(
 /** Applies CSS Box Alignment to the grid tracks and returns the leading offset. */
 function distributeGridTracks(
   sizes: number[], tracks: TrackDef[], gaps: number[], available: number,
-  alignment: string, reverse = false,
+  alignment: string, collapsed: Set<number>, reverse = false,
 ): number {
-  if (sizes.length === 0 || !Number.isFinite(available)) return 0;
+  const trackCount = sizes.length - collapsed.size;
+  if (trackCount === 0 || !Number.isFinite(available)) return 0;
   const used = sizes.reduce((sum, size) => sum + size, 0) + gaps.reduce((sum, gap) => sum + gap, 0);
   const free = available - used;
   const parts = alignment.trim().toLowerCase().split(/\s+/);
@@ -2157,7 +2172,7 @@ function distributeGridTracks(
   }
   if (free <= 0.01) return 0;
   if (mode === 'normal' || mode === 'stretch') {
-    const stretchable = tracks.map((track, index) => track.max === 'auto' && !track.isFr ? index : -1)
+    const stretchable = tracks.map((track, index) => !collapsed.has(index) && track.max === 'auto' && !track.isFr ? index : -1)
       .filter(index => index >= 0);
     if (stretchable.length > 0) {
       const share = free / stretchable.length;
@@ -2165,19 +2180,19 @@ function distributeGridTracks(
     }
     return 0;
   }
-  if (mode === 'space-between' && sizes.length > 1) {
-    const share = free / (sizes.length - 1);
-    for (let i = 0; i < gaps.length; i++) gaps[i] += share;
+  if (mode === 'space-between' && trackCount > 1) {
+    const share = free / (trackCount - 1);
+    for (const [before] of uncollapsedTrackPairs(sizes.length, collapsed)) gaps[before] += share;
     return 0;
   }
   if (mode === 'space-around') {
-    const share = free / sizes.length;
-    for (let i = 0; i < gaps.length; i++) gaps[i] += share;
+    const share = free / trackCount;
+    for (const [before] of uncollapsedTrackPairs(sizes.length, collapsed)) gaps[before] += share;
     return share / 2;
   }
   if (mode === 'space-evenly') {
-    const share = free / (sizes.length + 1);
-    for (let i = 0; i < gaps.length; i++) gaps[i] += share;
+    const share = free / (trackCount + 1);
+    for (const [before] of uncollapsedTrackPairs(sizes.length, collapsed)) gaps[before] += share;
     return share;
   }
   if (mode === 'center') return free / 2;

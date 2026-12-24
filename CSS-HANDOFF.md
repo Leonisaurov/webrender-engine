@@ -70,9 +70,19 @@ en el borde de su línea. En `grid-gap-decorations-023` coincide toda la
 imagen y en `flex-gap-decorations-012` coinciden las máscaras coloreadas de
 las reglas. Esta última fixture conserva 553 píxeles distintos en otros
 elementos. Las regresiones de texto de `textarea` y `border-image` pasaron.
-Faltan listas, offsets, visibilidad y fragmentación.
+
+Los shorthands por eje y los longhands de ancho, estilo y color admiten
+listas separadas por comas. Las listas se repiten de forma independiente y
+todos los segmentos de un mismo gap conservan su posición en la secuencia.
+La regresión de Flexbox recorre la secuencia en RTL. Grid conserva un único
+gap entre pistas activas cuando colapsa pistas intermedias con `auto-fit` y
+elimina los gaps de los extremos. Los reftests `grid-gap-decorations-061`,
+`062` y `063` pasaron de 1600, 4000 y cero píxeles distintos a cero en los
+tres frente a Chromium y sus referencias. Faltan `repeat()`, los shorthands
+de ambos ejes, offsets, visibilidad y fragmentación.
 [CSS Gaps §3](https://www.w3.org/TR/css-gaps-1/#gap-decorations) ·
-[WPT](https://wpt.live/css/css-gaps/flex/flex-gap-decorations-002.html).
+[CSS Grid §11.1](https://www.w3.org/TR/css-grid-2/#auto-repeat) ·
+[WPT](https://wpt.live/css/css-gaps/grid/grid-gap-decorations-061.html).
 
 ## Flexbox, gaps entre líneas y desfase móvil
 
