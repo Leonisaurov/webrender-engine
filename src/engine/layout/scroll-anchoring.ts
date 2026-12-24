@@ -51,16 +51,17 @@ export function findScrollAnchor(scroller: Box, port: Scrollport): Box[] | null 
   return null;
 }
 
-export function scrollAnchorDelta(path: Box[], getBox: (element: Element) => Box | undefined): number {
+export function scrollAnchorDelta(path: Box[], scrollportDelta: number): number {
   const anchor = path[path.length - 1];
   let currentAnchor: Box | undefined;
   for (const previous of path) {
     if (previous.isAnonymous || previous.pseudoTag) continue;
-    const current = previous.element.isConnected && getBox(previous.element);
+    const element = previous.element as Element & { _primaryBox?: Box };
+    const current = element.isConnected && element._primaryBox;
     if (!current || !previous.element.contains(anchor.element) || current.style.get('overflow-anchor') === 'none' ||
         (previous.style !== current.style &&
           suppressionProperties.some(property => previous.style.get(property) !== current.style.get(property)))) return 0;
     currentAnchor = current;
   }
-  return currentAnchor ? currentAnchor.y - anchor.y : 0;
+  return currentAnchor ? currentAnchor.y - anchor.y - scrollportDelta : 0;
 }

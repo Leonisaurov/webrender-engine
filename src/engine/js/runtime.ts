@@ -421,6 +421,10 @@ export class ScriptRuntime {
       refProp('body', () => node.body);
       refProp('doctype', () => node.doctype);
       refProp('activeElement', () => node.activeElement ?? null);
+      refProp('scrollingElement', () => {
+        if (node.compatMode === 'BackCompat') this.engine.flushLayout();
+        return node.scrollingElement;
+      });
       refProp('forms', () => node.querySelectorAll('form'));
       refProp('images', () => node.querySelectorAll('img'));
       refProp('scripts', () => node.querySelectorAll('script'));
@@ -988,11 +992,13 @@ export class ScriptRuntime {
       }
       // Geometría
       def('scrollTop', () => {
+        this.engine.flushLayout();
         if (node === this.engine.document?.documentElement || node === this.engine.document?.body) {
           return ctx.newNumber(this.engine.rootScroll.y);
         }
         return ctx.newNumber((node as any)._scrollY ?? 0);
       }, (v) => {
+        this.engine.flushLayout();
         if (node === this.engine.document?.documentElement || node === this.engine.document?.body) {
           this.engine.setRootScroll(this.engine.rootScroll.x, v ? ctx.getNumber(v) : 0);
           return;
@@ -1010,11 +1016,13 @@ export class ScriptRuntime {
         }
       });
       def('scrollLeft', () => {
+        this.engine.flushLayout();
         if (node === this.engine.document?.documentElement || node === this.engine.document?.body) {
           return ctx.newNumber(this.engine.rootScroll.x);
         }
         return ctx.newNumber((node as any)._scrollX ?? 0);
       }, (v) => {
+        this.engine.flushLayout();
         if (node === this.engine.document?.documentElement || node === this.engine.document?.body) {
           this.engine.setRootScroll(v ? ctx.getNumber(v) : 0, this.engine.rootScroll.y);
           return;
@@ -2198,13 +2206,18 @@ export class ScriptRuntime {
     viewportGetter('innerHeight', () => this.engine.viewport.height);
     viewportGetter('outerWidth', () => this.engine.viewport.width);
     viewportGetter('outerHeight', () => this.engine.viewport.height);
-    viewportGetter('scrollX', () => this.engine.rootScroll.x);
-    viewportGetter('pageXOffset', () => this.engine.rootScroll.x);
-    viewportGetter('scrollY', () => this.engine.rootScroll.y);
-    viewportGetter('pageYOffset', () => this.engine.rootScroll.y);
+    const scrollOffset = (axis: 'x' | 'y') => {
+      this.engine.flushLayout();
+      return this.engine.rootScroll[axis];
+    };
+    viewportGetter('scrollX', () => scrollOffset('x'));
+    viewportGetter('pageXOffset', () => scrollOffset('x'));
+    viewportGetter('scrollY', () => scrollOffset('y'));
+    viewportGetter('pageYOffset', () => scrollOffset('y'));
     viewportGetter('devicePixelRatio', () => this.engine.dpr ?? 1);
 
     const rootScrollRequest = (args: QuickJSHandle[], relative: boolean) => {
+      this.engine.flushLayout();
       const current = this.engine.rootScroll;
       let left = relative ? 0 : current.x, top = relative ? 0 : current.y, behavior = 'auto';
       const first = args[0];

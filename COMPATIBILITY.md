@@ -328,12 +328,12 @@ la expansión de un solo eje y los insets negativos tienen pruebas específicas.
 Chromium actual difiere en esos dos últimos casos según CSS Overflow 3 · ✅
 scroll de contenedores (rueda, scrollbars, scrollTop) y `overscroll-behavior`
 auto/contain/none para el encadenamiento · 🟡 CSS Scroll Anchoring conserva la
-posición de lectura del viewport horizontal cuando cambia contenido anterior.
+posición de lectura del viewport y de scrollports anidados en escritura horizontal.
 `overflow-anchor:auto|none` se valida en hojas, estilos inline y `CSS.supports()`.
 Aplica el opt-out raíz o de subárbol, `scroll-padding` y los cambios de estilo
-que suprimen el ajuste en la caja ancla y sus ancestros. Pendientes los
-scrollports anidados, el eje de bloque vertical, los candidatos prioritarios y
-la interacción con snap · 🟡 CSS Scroll Snap: `scroll-snap-type`,
+que suprimen el ajuste en la caja ancla y sus ancestros. El ajuste anidado usa
+coordenadas relativas al scrollport. Quedan pendientes el eje de bloque en
+escritura vertical, candidatos prioritarios y la interacción con snap · 🟡 CSS Scroll Snap: `scroll-snap-type`,
 `scroll-snap-align`, `scroll-snap-stop`, `scroll-padding` y `scroll-margin`
 físicos/lógicos; selección de destino en ejes activos, proximidad/mandatory y
 alineación start/center/end; `always` detiene la entrada de rueda/gesto en el
@@ -341,7 +341,8 @@ primer destino cruzado y el scroll programático ajusta al destino más cercano.
 El ajuste funciona en rueda/gestos y `scrollTop`/`scrollLeft`; conserva y re-alinea
 el destino activo al cambiar el layout, permite recorrer el intervalo interior de
 áreas sobredimensionadas y expone `scroll-state(snapped: ...)`. La navegación inicial a `#id` y `a[name]` usa el área de snap con `scroll-padding`/`scroll-margin`; faltan los desempates entre áreas solapadas, cambios de hash después de carga y las diferencias detalladas de escritura vertical · ✅
-🟡 CSSOM View de scroll: `window` y elementos exponen `scroll()`/`scrollTo()`/
+🟡 CSSOM View de scroll: `document.scrollingElement` identifica el scroll raíz.
+`window` y elementos exponen `scroll()`/`scrollTo()`/
 `scrollBy()`; `Element.scrollIntoView()` acepta booleano u opciones `block`, `inline`
 y `behavior`, recorre contenedores anidados y usa `scroll-padding`/`scroll-margin`.
 `scroll-behavior:auto|smooth` se aplica al scroll API y las asignaciones directas

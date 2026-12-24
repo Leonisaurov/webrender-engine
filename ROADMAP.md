@@ -1,10 +1,13 @@
 # ROADMAP — Etapas y objetivos
 
-## Anclaje del scroll raíz
+## Anclaje del scroll raíz y anidado
 
 Se conserva la posición de lectura al insertar o quitar contenido anterior.
 Las pruebas comparan los offsets, rectángulos y hit testing con Chromium,
-además del opt-out por scrollport o subárbol y la supresión por estilo.
+además del opt-out por scrollport o subárbol y la supresión por estilo. Los
+scrollports anidados conservan el ancla cuando su caja completa se desplaza.
+`document.scrollingElement` expone el scroll raíz y el offset se pone al día
+en la primera lectura tras una mutación.
 
 ## Filas de Grid con altura indefinida
 

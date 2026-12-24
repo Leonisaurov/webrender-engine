@@ -1002,6 +1002,16 @@ export class Document extends DomNode {
   }
   get styleSheets(): any[] { return this._engine?.styleSheets ?? []; }
   get activeElement(): Element | null { return this._engine?.focusedElement ?? this.body; }
+  get scrollingElement(): Element | null {
+    if (this.compatMode === 'CSS1Compat') return this.documentElement;
+    const body = this.body;
+    if (!body || !(body as Element & { _primaryBox?: unknown })._primaryBox) return body;
+    const style = body._computedStyle;
+    const parentStyle = body.parentElement?._computedStyle;
+    const parentAllowsScroll = parentStyle && (parentStyle.overflowX !== 'visible' || parentStyle.overflowY !== 'visible');
+    const allowsScroll = style && [style.overflowX, style.overflowY].some(value => value !== 'visible' && value !== 'clip');
+    return parentAllowsScroll && allowsScroll ? null : body;
+  }
 
   set title(v: string) {
     this._title = v;

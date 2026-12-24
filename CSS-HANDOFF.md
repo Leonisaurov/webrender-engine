@@ -33,7 +33,7 @@ Fecha: 2026-12-14. Repositorio: `Leonisaurov/webrender-engine`.
 
 La cobertura CSS **no está completa**. `COMPATIBILITY.md` es el inventario de referencia y conserva las marcas parciales y pendientes. `ROADMAP.md` registra las mejoras recientes. El siguiente chat debe continuar implementando CSS estándar, comparar con Chromium y actualizar esos dos documentos; no declarar 100% mientras el inventario siga mostrando brechas.
 
-## CSS Scroll Anchoring en el viewport
+## CSS Scroll Anchoring en el viewport y scrollports anidados
 
 Al insertar 48 px antes del ancla, Aurora saltaba 48 px en pantalla. Al
 retirar una caja anterior de 70 px, el comienzo del ancla salía del viewport.
@@ -43,9 +43,16 @@ correcto. Otras cuatro variantes cubren opt-out raíz y de subárbol, supresión
 por cambio de margen y offset cero. Valida la cascada y CSSOM cuando hay
 valores inválidos en hojas, estilos inline y sustitución de `var()`.
 Se selecciona un ancla del layout previo y se aplica su delta después de
-estabilizar las consultas de contenedor. Pendientes nested scrollports,
-escritura vertical, candidatos prioritarios e integración con snap.
-[CSS Scroll Anchoring §2](https://www.w3.org/TR/css-scroll-anchoring-1/#description).
+estabilizar las consultas de contenedor. Los cinco casos anidados amplían la
+matriz a once. Cuando crece 47 px la caja anterior, `scrollTop` pasa de 455 a
+502 y el texto conserva la posición relativa a un scrollport que puede moverse
+38 px a la vez. La primera lectura de `scrollTop` o `window.scrollY` actualiza
+el layout. Se añadió `document.scrollingElement` para CSSOM View.
+Aurora y Chromium pasaron cinco subpruebas originales de WPT (`basic`, `opt-out`,
+`subtree-exclusion` y `suppress-for-top-change`) en un harness local.
+Pendientes escritura vertical, candidatos prioritarios e integración con snap.
+[CSS Scroll Anchoring §2](https://www.w3.org/TR/css-scroll-anchoring-1/#description) ·
+[WPT](https://wpt.live/css/css-scroll-anchoring/).
 
 ## Filas y gaps cíclicos de Grid horizontal
 

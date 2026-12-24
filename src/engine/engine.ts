@@ -512,6 +512,7 @@ export class RenderEngine {
   private timerSeq = 1;
   private smoothScroll: { fromY: number; toY: number; fromX: number; toX: number; start: number; duration: number } | null = null;
   private smoothElementScrolls = new Map<Element, { fromY: number; toY: number; fromX: number; toX: number; start: number; duration: number }>();
+  private scrolledElements = new Set<Element>();
   private lastFrameTime = 0;
   private running = false;
   private styleSnapshotPending = false;
@@ -742,6 +743,7 @@ export class RenderEngine {
     this.currentUrl = url;
     this.baseUrl = url;
     this.rootScroll = { x: 0, y: 0 };
+    this.scrolledElements.clear();
     this.rootLastScrollDirection = 'none';
     this.lastScrollStateQuerySignature = null;
     this.consoleEntries = [];
@@ -1331,8 +1333,7 @@ export class RenderEngine {
   // Layout y paint
   // -----------------------------------------------------------------------
   layoutDocument() {
-    const previousScrollY = this.rootScroll.y;
-    const anchor = this.findRootScrollAnchor();
+    const anchors = this.captureScrollAnchors();
     const hasQueries = this.hasContainerQueries();
     const hasScrollStates = this.hasScrollStateContainerQueries();
     const hasUnits = this.hasContainerUnits();
@@ -1356,41 +1357,77 @@ export class RenderEngine {
       this.dirtyStyle = false;
       this.layoutDocumentPass();
     }
-    if (anchor) this.adjustRootScrollAnchor(anchor, previousScrollY);
+    this.adjustScrollAnchors(anchors);
     if (hasScrollStates) this.lastScrollStateQuerySignature = this.containerQuerySignature();
   }
 
-  private findRootScrollAnchor(): Box[] | null {
-    const box = this.rootBox;
-    if (!box || box.element !== this.document?.documentElement || !this.rootScroll.y || this.smoothScroll ||
-        verticalWritingMode(box.style) || box.style.get('scroll-snap-type') !== 'none' ||
-        box.style.get('overflow-anchor') === 'none') return null;
+  private captureScrollAnchors(): Array<{ path: Box[]; offset: number }> {
+    const anchors: Array<{ path: Box[]; offset: number }> = [];
+    const capture = (box: Box, x: number, y: number, width: number, height: number, offset: number) => {
+      const { style } = box;
+      if (verticalWritingMode(style) || style.get('scroll-snap-type') !== 'none' ||
+          style.get('overflow-anchor') === 'none') return;
 
+      const path = findScrollAnchor(box, {
+        left: x + this.resolveScrollSnapLength(style, style.get('scroll-padding-left'), 'x', width),
+        top: y + this.resolveScrollSnapLength(style, style.get('scroll-padding-top'), 'y', height),
+        right: x + width - this.resolveScrollSnapLength(style, style.get('scroll-padding-right'), 'x', width),
+        bottom: y + height - this.resolveScrollSnapLength(style, style.get('scroll-padding-bottom'), 'y', height),
+      });
+      if (path) anchors.push({ path, offset });
+    };
+
+    const root = this.rootBox;
     const { x, y } = this.rootScroll;
-    const { width, height } = this.viewport;
-    const { style } = box;
-    return findScrollAnchor(box, {
-      left: x + this.resolveScrollSnapLength(style, style.get('scroll-padding-left'), 'x', width),
-      top: y + this.resolveScrollSnapLength(style, style.get('scroll-padding-top'), 'y', height),
-      right: x + width - this.resolveScrollSnapLength(style, style.get('scroll-padding-right'), 'x', width),
-      bottom: y + height - this.resolveScrollSnapLength(style, style.get('scroll-padding-bottom'), 'y', height),
-    });
+    if (root && root.element === this.document?.documentElement && y && !this.smoothScroll) {
+      capture(root, x, y, this.viewport.width, this.viewport.height, y);
+    }
+    for (const element of this.scrolledElements) {
+      const box = (element as Element & { _primaryBox?: Box })._primaryBox;
+      if (!element.isConnected || !box?.scroll?.y) {
+        this.scrolledElements.delete(element);
+        continue;
+      }
+      if (this.smoothElementScrolls.has(element)) continue;
+      capture(box, box.paddingBoxX + box.scroll.x, box.paddingBoxY + box.scroll.y,
+        box.paddingBoxW, box.paddingBoxH, box.scroll.y);
+    }
+    return anchors;
   }
 
-  private adjustRootScrollAnchor(anchor: Box[], previousY: number) {
-    const delta = scrollAnchorDelta(anchor, element => (element as Element & { _primaryBox?: Box })._primaryBox);
-    if (!delta) return;
+  private adjustScrollAnchors(anchors: Array<{ path: Box[]; offset: number }>) {
+    if (!anchors.length) return;
+    const adjustments: Array<{ element: Element; x: number; oldY: number; newY: number }> = [];
+    for (const { path, offset } of anchors) {
+      const previous = path[0];
+      const element = previous.element as Element & { _primaryBox?: Box; _scrollY?: number };
+      const box = element._primaryBox;
+      const isRoot = box === this.rootBox;
+      const scroll = isRoot ? this.rootScroll : box?.scroll;
+      if (!box || !scroll || box.style.get('scroll-snap-type') !== 'none' || verticalWritingMode(box.style)) continue;
 
-    const oldY = this.rootScroll.y;
-    const newY = Math.max(0, Math.min(previousY + delta, this.documentHeight - this.viewport.height));
-    if (oldY === newY) return;
-    const root = anchor[0].element;
-    const { x } = this.rootScroll;
-    this.rootScroll.y = newY;
+      const delta = scrollAnchorDelta(path, isRoot ? 0 : box.paddingBoxY - previous.paddingBoxY);
+      if (!delta) continue;
+
+      const maxY = isRoot ? this.documentHeight - this.viewport.height : box.scroll!.contentH - box.contentH;
+      const oldY = scroll.y;
+      const newY = Math.max(0, Math.min(offset + delta, maxY));
+      if (oldY === newY) continue;
+
+      scroll.y = newY;
+      if (!isRoot) element._scrollY = newY;
+      adjustments.push({ element, x: scroll.x, oldY, newY });
+    }
+    if (!adjustments.length) return;
     this.backdropRevision++;
-    this.notifyScrollStateChanged(root, x, oldY, x, newY);
+    this.computeSticky();
+    for (const { element, x, oldY, newY } of adjustments) {
+      this.notifyScrollStateChanged(element, x, oldY, x, newY, false);
+    }
     queueMicrotask(() => {
-      if (root === this.document?.documentElement) this.dispatchScrollEvent(root);
+      for (const { element } of adjustments) {
+        if (element.isConnected && element.ownerDocument === this.document) this.dispatchScrollEvent(element);
+      }
     });
   }
 
@@ -2412,7 +2449,11 @@ export class RenderEngine {
         : (dx > 0 ? 'right' : 'left');
       const isRoot = target === this.document?.documentElement || target === this.document?.body;
       if (isRoot) this.rootLastScrollDirection = direction;
-      else (target as any)._lastScrollDirection = direction;
+      else {
+        (target as any)._lastScrollDirection = direction;
+        if (newY) this.scrolledElements.add(target);
+        else this.scrolledElements.delete(target);
+      }
     }
     if (updateSticky) this.computeSticky();
     if (this.hasScrollStateContainerQueries()) {
@@ -2807,6 +2848,7 @@ export class RenderEngine {
     this.running = false;
     this.smoothScroll = null;
     this.smoothElementScrolls.clear();
+    this.scrolledElements.clear();
     this.input?.detach();
     this.scriptRuntime?.dispose();
     for (const { query, listener } of this.hostMediaFeatureListeners) {

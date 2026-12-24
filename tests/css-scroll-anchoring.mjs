@@ -13,6 +13,15 @@ const markup = `<!doctype html><style>
 </style><div id="spacer"></div><div id="first"></div><section id="anchor">Reading position</section><div id="tail"></div>
 <div id="css-value"></div><div id="inline-value" style="overflow-anchor:none;overflow-anchor:somewhere"></div><div id="resolved"></div>`;
 const cases = ['insert-before', 'remove-before', 'root-opt-out', 'excluded-sibling', 'suppress-margin-change', 'at-origin'];
+const nestedMarkup = `<!doctype html><style>
+  html, body { margin: 0 }
+  #above { height: 20px }
+  #port { overflow: auto; width: 300px; height: 180px; border: 2px solid; padding: 5px }
+  #spacer { height: 450px }
+  #anchor { height: 90px; background: #176c43 }
+  #tail { height: 900px }
+</style><div id="above"></div><div id="port"><div id="spacer"></div><section id="anchor">Reading position</section><div id="tail"></div></div>`;
+const nestedCases = ['resize-content', 'outside-opt-out', 'inside-opt-out', 'only-move-scrollport', 'move-and-resize'];
 
 function exercise(test) {
   const root = document.documentElement;
@@ -49,34 +58,57 @@ function exercise(test) {
   };
 }
 
+function exerciseNested(test) {
+  const port = document.getElementById('port');
+  const anchor = document.getElementById('anchor');
+  if (test === 'outside-opt-out') document.body.style.overflowAnchor = 'none';
+  if (test === 'inside-opt-out') port.style.overflowAnchor = 'none';
+  port.scrollTop = 455;
+  const anchorOffset = () => anchor.getBoundingClientRect().top - port.getBoundingClientRect().top;
+  const before = [port.scrollTop, anchorOffset()];
+  if (test === 'only-move-scrollport' || test === 'move-and-resize') {
+    document.getElementById('above').style.height = '58px';
+  }
+  if (test !== 'only-move-scrollport') document.getElementById('spacer').style.height = '497px';
+
+  const after = [port.scrollTop, anchorOffset()];
+  const top = anchor.getBoundingClientRect().top;
+  return { before, after, top, hit: document.elementFromPoint(10, top + 6)?.id,
+    scrollingElement: document.scrollingElement?.tagName };
+}
+
 const browser = await pw.chromium.launch();
 try {
   const reference = await browser.newPage({ viewport });
   const page = await browser.newPage({ viewport });
   await reference.goto('about:blank');
-  const url = 'data:text/html;charset=utf-8,' + encodeURIComponent(markup);
   const failures = [];
-  for (const test of cases) {
+  const comparisons = [
+    ...cases.map(test => ({ test, fixture: markup, evaluate: exercise })),
+    ...nestedCases.map(test => ({ test, fixture: nestedMarkup, evaluate: exerciseNested })),
+  ];
+  for (const { test, fixture, evaluate } of comparisons) {
     await reference.send('Page.bringToFront');
     await reference.evaluate(markup => {
       document.open();
       document.write(markup);
       document.close();
-    }, markup);
-    const chromium = await reference.evaluate(exercise, test);
+    }, fixture);
+    const chromium = await reference.evaluate(evaluate, test);
 
     await page.send('Page.bringToFront');
+    const url = 'data:text/html;charset=utf-8,' + encodeURIComponent(fixture);
     await page.goto(`${base}/?doc=${encodeURIComponent(url)}&vw=${viewport.width}&vh=${viewport.height}`,
       { timeout: 15000 });
     await page.waitForFunction(() => window.__ENGINE__?.ready === true, null, { timeout: 15000 });
     const engine = await page.evaluate(({ source, test }) => JSON.parse(window.__ENGINE__.scriptRuntime.evalScript(
       `JSON.stringify((${source})(${JSON.stringify(test)}))`
-    )), { source: exercise.toString(), test });
+    )), { source: evaluate.toString(), test });
 
     if (JSON.stringify(engine) !== JSON.stringify(chromium)) failures.push({ test, engine, chromium });
   }
 
-  console.log(`${failures.length ? 'FAIL' : 'PASS'} root scroll anchoring after layout changes matches Chromium`);
+  console.log(`${comparisons.length - failures.length}/${comparisons.length} scroll anchoring cases match Chromium`);
   if (failures.length) {
     console.error(JSON.stringify(failures, null, 2));
     process.exitCode = 1;
