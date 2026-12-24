@@ -18,6 +18,20 @@ interface TrackDef {
   autoFit?: boolean;
 }
 
+function trackHasPercentage(track: TrackDef): boolean {
+  return track.min.includes('%') || track.max.includes('%') || !!track.fitContentLimit?.includes('%');
+}
+
+function trackForIntrinsicSizing(track: TrackDef): TrackDef {
+  if (!trackHasPercentage(track)) return track;
+  return {
+    ...track,
+    min: track.min.includes('%') ? 'auto' : track.min,
+    max: track.max.includes('%') ? 'auto' : track.max,
+    fitContentLimit: track.fitContentLimit?.includes('%') ? undefined : track.fitContentLimit,
+  };
+}
+
 interface PlacedItem {
   element: Element;
   style: ComputedStyle;
@@ -274,7 +288,8 @@ export function createGridLayout(engine: LayoutEngine) {
       cs, raw, rowTrackWidth, rowTrackHeight, rowTrackAxis,
     );
 
-    const rowGap = resolveRowTrackLength(cs.get('row-gap')) ?? 0;
+    const rowGapRaw = cs.get('row-gap');
+    const rowGap = resolveRowTrackLength(rowGapRaw) ?? 0;
     const colGapRaw = cs.get('column-gap');
     const colGap = resolveColumnTrackLength(colGapRaw) ?? 0;
     const alignItems = cs.get('align-items') === 'normal' ? 'stretch' : cs.get('align-items');
@@ -575,7 +590,7 @@ export function createGridLayout(engine: LayoutEngine) {
         autoFitCollapsedRows.add(i);
       }
     }
-    const rowGaps = rowsAreSubgrid && cb.subgridRows
+    let rowGaps = rowsAreSubgrid && cb.subgridRows
       ? Array.from({ length: Math.max(0, rowCount - 1) }, (_, i) => cb.subgridRows!.gaps[i] ?? 0)
       : Array.from({ length: Math.max(0, rowCount - 1) }, (_, i) =>
           autoFitCollapsedRows.has(i) || autoFitCollapsedRows.has(i + 1) ? 0 : rowGap);
@@ -914,16 +929,10 @@ export function createGridLayout(engine: LayoutEngine) {
       return colSizes;
     };
 
-    const cyclicColumnSizes = verticalGrid && columnTrackAvailable === null && sizingColTracks.some(track =>
-      track.min.includes('%') || track.max.includes('%') || track.fitContentLimit?.includes('%'));
+    const cyclicColumnSizes = verticalGrid && columnTrackAvailable === null && sizingColTracks.some(trackHasPercentage);
     const cyclicColumnGap = verticalGrid && columnTrackAvailable === null &&
       !(columnsAreSubgrid && cb.subgridColumns) && colGapRaw.includes('%');
-    const intrinsicTracks = cyclicColumnSizes ? sizingColTracks.map(track => ({
-      ...track,
-      min: track.min.includes('%') ? 'auto' : track.min,
-      max: track.max.includes('%') ? 'auto' : track.max,
-      fitContentLimit: track.fitContentLimit?.includes('%') ? undefined : track.fitContentLimit,
-    })) : sizingColTracks;
+    const intrinsicTracks = cyclicColumnSizes ? sizingColTracks.map(trackForIntrinsicSizing) : sizingColTracks;
     const resolveColumnGaps = (height: number): number[] => {
       const gap = engine.resolveLen(cs, colGapRaw, undefined, height, 'y') ?? 0;
       return initialColumnGaps.map((_, index) =>
@@ -946,21 +955,6 @@ export function createGridLayout(engine: LayoutEngine) {
       ? distributeGridTracks(colSizes, sizingColTracks, columnGaps, columnAvailable,
           cs.get('justify-content'), reverseInlineGrid)
       : 0;
-
-    // --- Resolver filas ---
-    const rowSizes: number[] = [];
-    for (let r = 0; r < rowCount; r++) {
-      if (autoFitCollapsedRows.has(r)) { rowSizes.push(0); continue; }
-      const t = sizingRowTracks[r];
-      if (!t.isFr && t.min !== 'auto') {
-        const px = resolveRowTrackSize(t.min);
-        rowSizes.push(px ?? 0);
-      } else if (t.isFr) {
-        rowSizes.push(-1);
-      } else {
-        rowSizes.push(0); // medir por contenido después
-      }
-    }
 
     // Layout de items en celdas y medición de filas
     const cellOffsetsX: number[] = [];
@@ -1145,121 +1139,172 @@ export function createGridLayout(engine: LayoutEngine) {
       });
     }
 
-    // A spanning item's min/max block-size contribution constrains its rows.
-    // Single-row contributions establish growth limits; process shorter spans
-    // first so a track span never consumes space needed by a smaller span.
     spanningRowContributions.sort((a, b) => a.end - a.start - (b.end - b.start));
-    for (const contribution of spanningRowContributions) {
-      const indices = Array.from({ length: Math.max(0, contribution.end - contribution.start) },
-        (_, offset) => contribution.start + offset);
-      const eligible = indices.filter(index => {
-        if (autoFitCollapsedRows.has(index)) return false;
-        const track = sizingRowTracks[index];
-        return rowSizes[index] === -1 || track.max !== track.min ||
-          ['auto', 'min-content', 'max-content'].includes(track.min);
-      });
-      if (eligible.length === 0) continue;
-      const usedGaps = rowGaps.slice(contribution.start, Math.max(contribution.start, contribution.end - 1))
-        .reduce((sum, gap) => sum + gap, 0);
-      const growthLimit = (
-        index: number, current: number, floor: number, allowFitContentGrowth = false,
-        ignoreIntrinsicLimit = false,
-      ) => {
-        const track = sizingRowTracks[index];
-        const trackLimit = resolveRowTrackSize(track.max);
-        let limit = trackLimit ?? (!ignoreIntrinsicLimit && hasIntrinsicRowGrowthLimit[index]
-          ? intrinsicRowGrowthLimits[index] : Number.POSITIVE_INFINITY);
-        if (track.fitContentLimit !== undefined) {
-          const fitLimit = resolveRowTrackLength(track.fitContentLimit) ?? 0;
-          if (allowFitContentGrowth) limit = Math.max(floor, fitLimit);
-          else limit = Number.POSITIVE_INFINITY;
+    const sizeRows = (
+      sizingRowTracks: TrackDef[], rowGaps: number[], rowTrackAvailable: number | null,
+    ): number[] => {
+      const availableWidth = rowTrackAxis === 'x' ? rowTrackAvailable ?? undefined : undefined;
+      const availableHeight = rowTrackAxis === 'y' ? rowTrackAvailable ?? undefined : undefined;
+      const resolveRowTrackSize = (raw: string) => resolveTrackSize(
+        raw, engine, cs, availableWidth, availableHeight, rowTrackAxis,
+      );
+      const resolveRowTrackLength = (raw: string) => engine.resolveLen(
+        cs, raw, availableWidth, availableHeight, rowTrackAxis,
+      );
+      const blockContributions = [...rowContentSizes];
+      const minimumContributions = [...rowMinimumContentSizes];
+      const rowSizes: number[] = [];
+      for (let r = 0; r < rowCount; r++) {
+        if (autoFitCollapsedRows.has(r)) { rowSizes.push(0); continue; }
+        const t = sizingRowTracks[r];
+        if (!t.isFr && t.min !== 'auto') {
+          const px = resolveRowTrackSize(t.min);
+          rowSizes.push(px ?? 0);
+        } else if (t.isFr) {
+          rowSizes.push(-1);
+        } else {
+          rowSizes.push(0); // medir por contenido después
         }
-        return Math.max(current, floor, limit);
-      };
-      const minContentTracks = eligible.filter(index => sizingRowTracks[index].min === 'min-content');
-      const autoMinTracks = eligible.filter(index => sizingRowTracks[index].min === 'auto');
-      const maxContentMinTracks = eligible.filter(index => sizingRowTracks[index].min === 'max-content');
-      const intrinsicMinimumTracks = [...minContentTracks, ...autoMinTracks, ...maxContentMinTracks];
-      const minimumTargets = intrinsicMinimumTracks.length > 0 ? intrinsicMinimumTracks : eligible;
-      const minimumSizes = indices.map(index => Math.max(
-        rowMinimumContentSizes[index], rowSizes[index] >= 0 ? rowSizes[index] : 0,
-      ));
-      const usedMinimum = minimumSizes.reduce((sum, size) => sum + size, 0);
-      const minimumContribution = minContentTracks.length === 0 && autoMinTracks.length === 0 &&
-        maxContentMinTracks.length > 0 ? contribution.maximum : contribution.minimum;
-      const minimumDeficit = Math.max(0, minimumContribution - usedMinimum - usedGaps);
-      const minimumOffsets = minimumTargets.map(index => indices.indexOf(index));
-      distributeGridContribution(minimumSizes, minimumOffsets, minimumDeficit, offset => {
-        const index = indices[offset];
-        return growthLimit(index, minimumSizes[offset], minimumSizes[offset]);
-      }, true);
-      for (let offset = 0; offset < indices.length; offset++) {
-        const index = indices[offset];
-        rowMinimumContentSizes[index] = Math.max(rowMinimumContentSizes[index], minimumSizes[offset]);
-        rowContentSizes[index] = Math.max(rowContentSizes[index], minimumSizes[offset]);
       }
 
-      const baseSizes = indices.map(index => Math.max(
-        rowContentSizes[index], rowSizes[index] >= 0 ? rowSizes[index] : 0,
-      ));
-      const usedTracks = baseSizes.reduce((sum, size) => sum + size, 0);
-      const targets = maxContentMinTracks.length > 0 ? maxContentMinTracks : eligible;
-      const maxOffsets = targets.map(index => indices.indexOf(index));
-      const contentSizes = [...baseSizes];
-      const maxDeficit = Math.max(0, contribution.maximum - usedTracks - usedGaps);
-      distributeGridContribution(contentSizes, maxOffsets, maxDeficit, offset => {
-        const index = indices[offset];
-        return growthLimit(index, contentSizes[offset], rowMinimumContentSizes[index], true, contribution.definiteSize);
-      }, true, maxOffsets.filter(offset => sizingRowTracks[indices[offset]].fitContentLimit === undefined));
-      for (let offset = 0; offset < indices.length; offset++) {
-        rowContentSizes[indices[offset]] = Math.max(rowContentSizes[indices[offset]], contentSizes[offset]);
-      }
-    }
-
-    const frRowIdx = rowSizes.map((size, index) => size === -1 ? index : -1).filter(index => index >= 0);
-    for (let r = 0; r < rowCount; r++) {
-      if (autoFitCollapsedRows.has(r)) continue;
-      const track = sizingRowTracks[r];
-      if (rowSizes[r] === -1) {
-        const minTrack = resolveRowTrackSize(track.min) ?? 0;
-        rowSizes[r] = Math.max(minTrack, rowContentSizes[r] ?? 0);
-      } else if (track.max !== track.min || ['auto', 'min-content', 'max-content'].includes(track.min)) {
-        const minTrack = resolveRowTrackSize(track.min) ?? 0;
-        const maxTrack = resolveRowTrackSize(track.max);
-        let contentSize = maxTrack === null ? rowContentSizes[r] ?? 0 : Math.min(rowContentSizes[r] ?? 0, maxTrack);
-        if (track.fitContentLimit !== undefined) {
-          const limit = resolveRowTrackLength(track.fitContentLimit) ?? 0;
-          contentSize = Math.max(rowMinimumContentSizes[r] ?? 0, Math.min(contentSize, limit));
-        }
-        rowSizes[r] = Math.max(rowSizes[r], minTrack, contentSize);
-      }
-    }
-    if (rowTrackAvailable !== null && frRowIdx.length > 0) {
-      const rowGapTotal = rowGaps.reduce((sum, value) => sum + value, 0);
-      const flexible = new Set(frRowIdx);
-      let remaining = rowTrackAvailable - rowGapTotal - rowSizes.reduce((sum, size, index) =>
-        sum + (flexible.has(index) ? 0 : size), 0);
-      let active = [...frRowIdx];
-      while (active.length > 0) {
-        const activeFr = active.reduce((sum, index) => sum + sizingRowTracks[index].frValue, 0);
-        if (activeFr <= 0) break;
-        // Resolve flexible row tracks by freezing any base size that is larger
-        // than its share. The remaining fraction is then distributed among
-        // the tracks that still fit, matching the grid track-sizing algorithm.
-        const frUnit = remaining / Math.max(1, activeFr);
-        const frozen = active.filter(index => rowSizes[index] >
-          frUnit * sizingRowTracks[index].frValue + 0.01);
-        if (frozen.length === 0) {
-          for (const index of active) {
-            rowSizes[index] = frUnit * sizingRowTracks[index].frValue;
+      // A spanning item's min/max block-size contribution constrains its rows.
+      // Single-row contributions establish growth limits; process shorter spans
+      // first so a track span never consumes space needed by a smaller span.
+      for (const contribution of spanningRowContributions) {
+        const indices = Array.from({ length: Math.max(0, contribution.end - contribution.start) },
+          (_, offset) => contribution.start + offset);
+        const eligible = indices.filter(index => {
+          if (autoFitCollapsedRows.has(index)) return false;
+          const track = sizingRowTracks[index];
+          return rowSizes[index] === -1 || track.max !== track.min ||
+            ['auto', 'min-content', 'max-content'].includes(track.min);
+        });
+        if (eligible.length === 0) continue;
+        const usedGaps = rowGaps.slice(contribution.start, Math.max(contribution.start, contribution.end - 1))
+          .reduce((sum, gap) => sum + gap, 0);
+        const growthLimit = (
+          index: number, current: number, floor: number, allowFitContentGrowth = false,
+          ignoreIntrinsicLimit = false,
+        ) => {
+          const track = sizingRowTracks[index];
+          const trackLimit = resolveRowTrackSize(track.max);
+          let limit = trackLimit ?? (!ignoreIntrinsicLimit && hasIntrinsicRowGrowthLimit[index]
+            ? intrinsicRowGrowthLimits[index] : Number.POSITIVE_INFINITY);
+          if (track.fitContentLimit !== undefined) {
+            const fitLimit = resolveRowTrackLength(track.fitContentLimit) ?? 0;
+            if (allowFitContentGrowth) limit = Math.max(floor, fitLimit);
+            else limit = Number.POSITIVE_INFINITY;
           }
-          break;
+          return Math.max(current, floor, limit);
+        };
+        const minContentTracks = eligible.filter(index => sizingRowTracks[index].min === 'min-content');
+        const autoMinTracks = eligible.filter(index => sizingRowTracks[index].min === 'auto');
+        const maxContentMinTracks = eligible.filter(index => sizingRowTracks[index].min === 'max-content');
+        const intrinsicMinimumTracks = [...minContentTracks, ...autoMinTracks, ...maxContentMinTracks];
+        const minimumTargets = intrinsicMinimumTracks.length > 0 ? intrinsicMinimumTracks : eligible;
+        const minimumSizes = indices.map(index => Math.max(
+          minimumContributions[index], rowSizes[index] >= 0 ? rowSizes[index] : 0,
+        ));
+        const usedMinimum = minimumSizes.reduce((sum, size) => sum + size, 0);
+        const minimumContribution = minContentTracks.length === 0 && autoMinTracks.length === 0 &&
+          maxContentMinTracks.length > 0 ? contribution.maximum : contribution.minimum;
+        const minimumDeficit = Math.max(0, minimumContribution - usedMinimum - usedGaps);
+        const minimumOffsets = minimumTargets.map(index => indices.indexOf(index));
+        distributeGridContribution(minimumSizes, minimumOffsets, minimumDeficit, offset => {
+          const index = indices[offset];
+          return growthLimit(index, minimumSizes[offset], minimumSizes[offset]);
+        }, true);
+        for (let offset = 0; offset < indices.length; offset++) {
+          const index = indices[offset];
+          minimumContributions[index] = Math.max(minimumContributions[index], minimumSizes[offset]);
+          blockContributions[index] = Math.max(blockContributions[index], minimumSizes[offset]);
         }
-        for (const index of frozen) remaining -= rowSizes[index];
-        active = active.filter(index => !frozen.includes(index));
+
+        const baseSizes = indices.map(index => Math.max(
+          blockContributions[index], rowSizes[index] >= 0 ? rowSizes[index] : 0,
+        ));
+        const usedTracks = baseSizes.reduce((sum, size) => sum + size, 0);
+        const targets = maxContentMinTracks.length > 0 ? maxContentMinTracks : eligible;
+        const maxOffsets = targets.map(index => indices.indexOf(index));
+        const contentSizes = [...baseSizes];
+        const maxDeficit = Math.max(0, contribution.maximum - usedTracks - usedGaps);
+        distributeGridContribution(contentSizes, maxOffsets, maxDeficit, offset => {
+          const index = indices[offset];
+          return growthLimit(index, contentSizes[offset], minimumContributions[index], true, contribution.definiteSize);
+        }, true, maxOffsets.filter(offset => sizingRowTracks[indices[offset]].fitContentLimit === undefined));
+        for (let offset = 0; offset < indices.length; offset++) {
+          blockContributions[indices[offset]] = Math.max(blockContributions[indices[offset]], contentSizes[offset]);
+        }
       }
+
+      const frRowIdx = rowSizes.map((size, index) => size === -1 ? index : -1).filter(index => index >= 0);
+      for (let r = 0; r < rowCount; r++) {
+        if (autoFitCollapsedRows.has(r)) continue;
+        const track = sizingRowTracks[r];
+        if (rowSizes[r] === -1) {
+          const minTrack = resolveRowTrackSize(track.min);
+          rowSizes[r] = rowTrackAvailable !== null && minTrack !== null
+            ? minTrack : Math.max(minTrack ?? 0, blockContributions[r] ?? 0);
+        } else if (track.max !== track.min || ['auto', 'min-content', 'max-content'].includes(track.min)) {
+          const minTrack = resolveRowTrackSize(track.min) ?? 0;
+          const maxTrack = resolveRowTrackSize(track.max);
+          let contentSize = maxTrack === null ? blockContributions[r] ?? 0 : Math.min(blockContributions[r] ?? 0, maxTrack);
+          if (track.fitContentLimit !== undefined) {
+            const limit = resolveRowTrackLength(track.fitContentLimit) ?? 0;
+            contentSize = Math.max(minimumContributions[r] ?? 0, Math.min(contentSize, limit));
+          }
+          rowSizes[r] = Math.max(rowSizes[r], minTrack, contentSize);
+        }
+      }
+      if (rowTrackAvailable !== null && frRowIdx.length > 0) {
+        const rowGapTotal = rowGaps.reduce((sum, value) => sum + value, 0);
+        const flexible = new Set(frRowIdx);
+        let remaining = rowTrackAvailable - rowGapTotal - rowSizes.reduce((sum, size, index) =>
+          sum + (flexible.has(index) ? 0 : size), 0);
+        let active = [...frRowIdx];
+        while (active.length > 0) {
+          const activeFr = active.reduce((sum, index) => sum + sizingRowTracks[index].frValue, 0);
+          if (activeFr <= 0) break;
+          // Resolve flexible row tracks by freezing any base size that is larger
+          // than its share. The remaining fraction is then distributed among
+          // the tracks that still fit, matching the grid track-sizing algorithm.
+          const frUnit = remaining / Math.max(1, activeFr);
+          const frozen = active.filter(index => rowSizes[index] >
+            frUnit * sizingRowTracks[index].frValue + 0.01);
+          if (frozen.length === 0) {
+            for (const index of active) {
+              rowSizes[index] = frUnit * sizingRowTracks[index].frValue;
+            }
+            break;
+          }
+          for (const index of frozen) remaining -= rowSizes[index];
+          active = active.filter(index => !frozen.includes(index));
+        }
+      } else if (frRowIdx.length > 0) {
+        // Under an indefinite constraint the largest content-based fraction
+        // determines the proportional sizes, with each track retaining its base.
+        const fraction = Math.max(...frRowIdx.map(index => rowSizes[index] / Math.max(1, sizingRowTracks[index].frValue)));
+        for (const index of frRowIdx) rowSizes[index] = Math.max(rowSizes[index], fraction * sizingRowTracks[index].frValue);
+      }
+      return rowSizes;
+    };
+
+    const cyclicRowSizes = !verticalGrid && rowTrackAvailable === null && sizingRowTracks.some(trackHasPercentage);
+    const cyclicRowGap = !verticalGrid && rowTrackAvailable === null &&
+      !(rowsAreSubgrid && cb.subgridRows) && rowGapRaw.includes('%');
+    const resolveRowGaps = (height: number): number[] => {
+      const gap = engine.resolveLen(cs, rowGapRaw, undefined, height, 'y') ?? 0;
+      return rowGaps.map((_, index) => autoFitCollapsedRows.has(index) || autoFitCollapsedRows.has(index + 1) ? 0 : gap);
+    };
+    if (cyclicRowGap) rowGaps = resolveRowGaps(0);
+    const intrinsicRows = cyclicRowSizes ? sizingRowTracks.map(trackForIntrinsicSizing) : sizingRowTracks;
+    let rowSizes = sizeRows(intrinsicRows, rowGaps, rowTrackAvailable);
+    let rowAvailable = rowTrackAvailable;
+    if (cyclicRowSizes || cyclicRowGap) {
+      rowAvailable = rowSizes.reduce((sum, size) => sum + size, 0) + rowGaps.reduce((sum, gap) => sum + gap, 0);
+      if (cyclicRowGap) rowGaps = resolveRowGaps(rowAvailable);
+      rowSizes = sizeRows(sizingRowTracks, rowGaps, rowAvailable);
     }
-    const rowAvailable = rowTrackAvailable;
     const rowStartOffset = rowAvailable !== null
       ? distributeGridTracks(rowSizes, sizingRowTracks, rowGaps, rowAvailable, cs.get('align-content'), verticalRlGrid)
       : 0;
@@ -1350,10 +1395,13 @@ export function createGridLayout(engine: LayoutEngine) {
       const autoVerticalMargins = Number(item.margins.topAuto) + Number(item.margins.bottomAuto);
       const stretchWidth = verticalGrid && widthIsAuto && blockStretch && autoHorizontalMargins === 0;
       const stretchHeight = verticalGrid && heightIsAuto && inlineStretch && autoVerticalMargins === 0;
+      const usedHeightDiff = cellH - (item.box?.marginBoxH ?? cellH);
       const shouldStretch = verticalGrid
         ? stretchWidth || stretchHeight
-        : heightIsAuto && blockStretch && cellH > item.box!.marginBoxH + 1;
-      if (verticalGrid || needsSubgridRelayout || shouldStretch) {
+        : heightIsAuto && blockStretch && (usedHeightDiff > 1 || (cyclicRowSizes || cyclicRowGap) && usedHeightDiff < -0.01);
+      const needsPercentageHeight = !verticalGrid && ['height', 'min-height', 'max-height']
+        .some(property => item.style.get(property).includes('%'));
+      if (verticalGrid || needsSubgridRelayout || shouldStretch || needsPercentageHeight) {
         const availableWidth = physicalCellW;
         const availableHeight = physicalCellH;
         const stretchBorderBoxWidth = Math.max(0, availableWidth - item.margins.left - item.margins.right);
@@ -1507,7 +1555,7 @@ export function createGridLayout(engine: LayoutEngine) {
     // Tamaño final del contenedor
     box.contentW = gridW >= INTRINSIC_SENTINEL - 1
       ? Math.min(verticalGrid ? gridTotalH : gridTotalW, INTRINSIC_SENTINEL) : gridW;
-    box.contentH = verticalGrid ? columnAvailable ?? gridTotalW : gridH ?? gridTotalH;
+    box.contentH = verticalGrid ? columnAvailable ?? gridTotalW : rowAvailable ?? gridTotalH;
     box.width = box.contentW + padW + borderW;
     box.height = box.contentH + padH + borderH;
 

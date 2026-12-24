@@ -1,5 +1,12 @@
 # ROADMAP — Etapas y objetivos
 
+## Filas de Grid con altura indefinida
+
+En escritura horizontal, las filas y gaps porcentuales de Grid se resuelven
+contra la altura intrínseca, igual que las columnas de escritura vertical.
+El motor ajusta el alto usado de los items a la pista final. La fixture de
+WPT confirmó las 288 alturas esperadas.
+
 ## Dimensionado de items Grid en escritura vertical
 
 La matriz de Grid vertical pasa 31 configuraciones con dimensiones

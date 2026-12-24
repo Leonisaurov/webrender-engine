@@ -264,6 +264,10 @@ alinean líneas de texto e items que requieren una baseline sintetizada,
 incluidos márgenes y escritura ortogonal. Siguen parciales el dimensionado
 intrínseco, los porcentajes con ejes indefinidos, las baselines exportadas
 o con spans, subgrid y las contribuciones intrínsecas entre ejes verticales.
+En escritura horizontal, las filas y gaps porcentuales con altura indefinida
+se resuelven después de medir el alto intrínseco. Los items pueden estirarse
+hasta una fila porcentual más corta que su contenido. Las filas `fr` con
+alto indefinido conservan sus proporciones en los casos probados.
 Con escritura horizontal,
 `direction:rtl` ordena las columnas y el auto-placement desde el borde inline
 derecho, resuelve `justify-content:start/end` y `left/right` en sus ejes

@@ -33,6 +33,20 @@ Fecha: 2026-12-14. Repositorio: `Leonisaurov/webrender-engine`.
 
 La cobertura CSS **no está completa**. `COMPATIBILITY.md` es el inventario de referencia y conserva las marcas parciales y pendientes. `ROADMAP.md` registra las mejoras recientes. El siguiente chat debe continuar implementando CSS estándar, comparar con Chromium y actualizar esos dos documentos; no declarar 100% mientras el inventario siga mostrando brechas.
 
+## Filas y gaps cíclicos de Grid horizontal
+
+Las filas porcentuales de un grid horizontal con alto indefinido se miden
+como `auto`. Una segunda pasada resuelve pistas y gaps contra el alto
+intrínseco, conserva el alto del contenedor y puede encoger items con stretch.
+Se comprueban también un item porcentual, filas flexibles indefinidas y
+`minmax(0, 1fr)` con alto definido. La regresión de filas intrínsecas conserva
+las cinco comparaciones de spans y añade seis casos de dimensionado.
+
+En un harness local con la fixture y la fuente Ahem originales, Aurora y
+Chromium coincidieron con los 288 atributos `data-expected-height` del
+[WPT de porcentajes en filas con altura indefinida](https://wpt.live/css/css-grid/grid-definition/grid-percentage-rows-indefinite-height-001.html).
+Pasaron typecheck, build, Grid complejo y la matriz vertical.
+
 ## Porcentajes cíclicos en columnas de Grid vertical
 
 La matriz pasa 31 configuraciones. En un eje inline con alto indefinido, la

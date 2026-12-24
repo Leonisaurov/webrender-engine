@@ -71,13 +71,62 @@ try {
       return result;
     });
 
+    const indefiniteCases = [
+      { id: 'percentage rows', rows: '60% 60%', itemStyles: ['height:20px', 'height:30px'] },
+      { id: 'stretch into percentage row', rows: '60%', itemStyles: ['line-height:20px'], text: 'X' },
+      { id: 'percentage row gap', rows: '20px 30px', gap: 'calc(6px + 25%)', itemStyles: ['', ''] },
+      { id: 'flexible rows', rows: '1fr 2fr', gap: '6px', itemStyles: ['height:30px', 'height:40px'] },
+      { id: 'percentage item in cyclic row', rows: '50% 50%', itemStyles: ['height:32px', 'height:50%'], text: 'X' },
+      { id: 'definite flexible rows with zero minimum', rows: 'minmax(0, 1fr) minmax(0, 1fr)', height: '60px',
+        itemStyles: ['height:42px', 'height:20px'] },
+    ];
+    const build = d => indefiniteCases.map(test => {
+      const grid = d.createElement('div');
+      grid.style.cssText = `display:grid;position:fixed;left:0;top:0;width:100px;height:${test.height ?? 'auto'};
+        box-sizing:content-box;margin:0;padding:0;border:0;grid-template-columns:50px;
+        grid-template-rows:${test.rows};row-gap:${test.gap ?? '0px'};font:16px/20px monospace;`;
+      for (const itemStyle of test.itemStyles) {
+        const item = d.createElement('div');
+        item.style.cssText = `box-sizing:content-box;margin:0;padding:0;border:0;${itemStyle}`;
+        if (test.text) item.textContent = test.text;
+        grid.appendChild(item);
+      }
+      d.body.appendChild(grid);
+      return grid;
+    });
+    const actualIndefinite = build(doc);
+    const nativeIndefinite = build(nativeDoc);
+    engine.flushLayout();
+    const read = (grid, index, native) => {
+      const getRect = node => native ? node.getBoundingClientRect() : node._primaryBox;
+      const parent = getRect(grid);
+      return {
+        id: indefiniteCases[index].id,
+        height: parent.height,
+        items: [...grid.children].map(item => {
+          const rect = getRect(item);
+          return [rect.y - parent.y, rect.height];
+        }),
+      };
+    };
+    const indefinite = {
+      engine: actualIndefinite.map((grid, index) => read(grid, index, false)),
+      chromium: nativeIndefinite.map((grid, index) => read(grid, index, true)),
+    };
+    for (const grid of actualIndefinite) grid.remove();
+
     frame.remove();
     for (const { grid } of grids) grid.remove();
     engine.styleSheets.splice(engine.styleSheets.indexOf(sheet), 1);
     engine.invalidate('style'); engine.computeAllStyles(); engine.layoutDocument();
-    return { actual, native };
+    return { actual, native, indefinite };
   }, { cases, text });
-  const pass = result.actual.length === result.native.length && result.actual.every((actual, index) =>
+  const indefinitePass = result.indefinite.engine.every((test, index) => {
+    const reference = result.indefinite.chromium[index];
+    return Math.abs(test.height - reference.height) < 1 && test.items.every((box, itemIndex) =>
+      box.every((value, axis) => Math.abs(value - reference.items[itemIndex][axis]) < 1));
+  });
+  const pass = indefinitePass && result.actual.length === result.native.length && result.actual.every((actual, index) =>
     Math.abs(actual.secondRow - result.native[index].secondRow) < 1 &&
     Math.abs(actual.itemHeight - result.native[index].itemHeight) < 1);
   console.log(`${pass ? 'PASS' : 'FAIL'} Grid distributes intrinsic row-span contributions like Chromium`);
