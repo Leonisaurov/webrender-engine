@@ -116,10 +116,26 @@ Grid aplica `rule-visibility-items` a las celdas vecinas de cada gap.
 ocultos incluyen los cruces adyacentes y conservan la secuencia de valores
 de la regla. Los seis reftests `054` a `057`, `064` y `065` tenían entre
 1200 y 5016 píxeles distintos. Ahora coinciden con Chromium y la referencia.
-Pasaron las 43 aserciones de sintaxis y CSSOM. Queda verificar el filtrado
-en multicolumna y su interacción con spanners, wrap y fragmentación.
+Pasaron las 43 aserciones de sintaxis y CSSOM.
 [CSS Gaps §3.4](https://www.w3.org/TR/css-gaps-1/#visibility) ·
 [WPT](https://wpt.live/css/css-gaps/grid/grid-gap-decorations-054.html).
+
+Multicolumna cuenta fragmentos por columna al pintar reglas. `normal`
+y `between` requieren dos columnas ocupadas y `around` requiere una.
+Los grupos de bloques indivisibles que preceden a un spanner se balancean
+por separado. La altura del último grupo se limita al espacio restante,
+lo que permite las columnas de desbordamiento que corresponden. Las reglas
+continuas cruzan los spanners y `all` extiende las reglas de columnas de
+desbordamiento a todo el alto disponible. `test:multicol-breaks` iguala
+los rectángulos y todos los píxeles de Chromium en los casos añadidos.
+Los WPT `multicol-gap-decorations-027` a `032` pasaron de 1575–11600
+píxeles distintos a cero en las seis imágenes. `035` conserva 1160
+píxeles distintos y usa `column-height`, `column-wrap` y reglas de fila,
+que siguen pendientes junto con el balance completo de grupos fragmentables.
+En la repetición general de este bloque pasaron 152/152 pruebas unitarias,
+187/187 funcionalidades y 13/13 interacciones.
+[CSS Multicol §8.1](https://www.w3.org/TR/css-multicol-2/#cf) ·
+[WPT](https://wpt.live/css/css-gaps/multicol/multicol-gap-decorations-027.html).
 
 ## Flexbox, gaps entre líneas y desfase móvil
 

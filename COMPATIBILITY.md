@@ -67,7 +67,9 @@ de ancho, estilo y color admiten listas separadas por comas y
 sus nombres actuales. Los shorthands `rule`, `rule-width`, `rule-style`
 y `rule-color` controlan ambos ejes y se exponen en CSSOM. En Grid,
 `rule-visibility-items` filtra los segmentos junto a celdas vacías.
-Quedan la visibilidad en multicolumna, los offsets, la interpolación y la
+En multicolumna filtra según la ocupación de las columnas y respeta los
+spanners en los casos verificados. Quedan `column-wrap`,
+`column-height`, reglas de fila multicolumna, offsets, interpolación y
 fragmentación.
 
 ## CSS parser

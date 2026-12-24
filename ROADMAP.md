@@ -23,6 +23,9 @@ sobre ambos ejes. CSSOM comprueba el alineamiento de las listas y
 conserva la prioridad de sus longhands inline.
 Grid combina `rule-visibility-items` con `rule-break` para recortar reglas
 junto a celdas vacías. Seis reftests coinciden con sus referencias.
+Multicolumna aplica el mismo filtro a columnas ocupadas. Los grupos de
+bloques indivisibles se balancean por separado alrededor de cada spanner y
+usan el espacio restante. Coinciden los seis reftests `027` a `032`.
 
 ## Gaps de Flexbox con tamaño cruzado automático
 

@@ -1,4 +1,6 @@
 import pw from './cdp.mjs';
+import { PNG } from 'pngjs';
+import pixelmatch from 'pixelmatch';
 
 const base = process.env.BASE_URL || 'http://127.0.0.1:3000';
 const browser = await pw.chromium.launch();
@@ -81,6 +83,51 @@ try {
   console.log(`${ok ? 'PASS' : 'FAIL'} multicol respeta saltos evitados y fluye texto junto a floats`);
   if (!ok) {
     console.error(JSON.stringify(actual, null, 2));
+    process.exitCode = 1;
+  }
+
+  const viewport = { width: 400, height: 350 };
+  const markup = `<!doctype html><style>
+    body { margin: 0 }
+    section { display: block; width: 180px; height: 40px; margin-bottom: 10px;
+      column-count: 3; column-gap: 15px; column-fill: auto; column-rule: 5px solid blue }
+    section div { height: 40px; background: silver }
+    #spanners { height: 90px; rule-visibility-items: around }
+    #spanners div:not(.spanner) { width: 50px; writing-mode: vertical-rl }
+    #spanners .spanner { height: 10px; column-span: all; background: teal }
+  </style>
+  <section><div></div></section>
+  <section style="rule-visibility-items: all"><div></div></section>
+  <section style="rule-visibility-items: around"><div></div></section>
+  <section style="rule-visibility-items: around"><div></div><div></div></section>
+  <section style="rule-visibility-items: between"><div></div><div></div></section>
+  <section id="spanners"><div></div><div></div><div class="spanner"></div><div></div><div></div><div></div></section>`;
+  const doc = 'data:text/html;charset=utf-8,' + encodeURIComponent(markup);
+  const native = await browser.newPage({ viewport });
+  await native.goto('about:blank');
+  await native.evaluate(markup => { document.open(); document.write(markup); document.close(); }, markup);
+  const rectangles = () => Array.from(document.querySelectorAll('section > div'), element => {
+    const { x, y, width, height } = element.getBoundingClientRect();
+    return [x, y, width, height];
+  });
+  const nativeRects = await native.evaluate(rectangles);
+  const expected = PNG.sync.read(await native.screenshot());
+  const rendered = await browser.newPage({ viewport });
+  await rendered.goto(`${base}/?doc=${encodeURIComponent(doc)}&vw=${viewport.width}&vh=${viewport.height}`);
+  await rendered.waitForFunction(() => window.__ENGINE__?.ready === true);
+  const { canvas, engineRects } = await rendered.evaluate(rectangles => {
+    const engine = window.__ENGINE__;
+    engine.showScrollbars = false;
+    engine.paint();
+    return { canvas: engine.canvas.toDataURL().split(',')[1],
+      engineRects: JSON.parse(engine.scriptRuntime.evalScript(`JSON.stringify((${rectangles})())`)) };
+  }, String(rectangles));
+  const painted = PNG.sync.read(Buffer.from(canvas, 'base64'));
+  const difference = pixelmatch(painted.data, expected.data, null, viewport.width, viewport.height);
+  const geometryMatches = JSON.stringify(engineRects) === JSON.stringify(nativeRects);
+  console.log(`${difference === 0 && geometryMatches ? 'PASS' : 'FAIL'} visibilidad y geometría multicolumna frente a Chromium (${difference} píxeles distintos)`);
+  if (difference !== 0 || !geometryMatches) {
+    console.error(JSON.stringify({ engineRects, nativeRects }));
     process.exitCode = 1;
   }
 } finally {

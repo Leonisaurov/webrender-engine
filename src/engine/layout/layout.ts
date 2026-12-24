@@ -1773,31 +1773,34 @@ export class LayoutEngine {
     let targetHeight = fill === 'auto' && explicitHeight !== null
       ? Math.max(1, explicitHeight)
       : Math.max(1, Math.ceil(contentHeight / count));
-    if (fill !== 'auto' && explicitHeight === null && box.lines.length > 0) {
-      const lineHeights = box.lineInfos.map(line => line.height);
-      const totalLineHeight = lineHeights.reduce((sum, height) => sum + height, 0);
+    const balanceHeight = (fragmentHeights: number[], minimum: number) => {
       const columnCountAt = (height: number) => {
         let columnsUsed = 1, usedHeight = 0;
-        for (const lineHeight of lineHeights) {
-          if (usedHeight > 0 && usedHeight + lineHeight > height + 0.001) {
+        for (const fragmentHeight of fragmentHeights) {
+          if (usedHeight > 0 && usedHeight + fragmentHeight > height + 0.001) {
             columnsUsed++;
             usedHeight = 0;
           }
-          usedHeight += lineHeight;
+          usedHeight += fragmentHeight;
         }
         return columnsUsed;
       };
-      if (columnCountAt(targetHeight) > count) {
-        let low = targetHeight, high = Math.max(targetHeight, totalLineHeight);
-        for (let i = 0; i < 24 && high - low > 0.01; i++) {
-          const middle = (low + high) / 2;
-          if (columnCountAt(middle) <= count) high = middle;
-          else low = middle;
-        }
-        targetHeight = high + 0.001;
+      if (columnCountAt(minimum) <= count) return minimum;
+      let low = minimum, high = Math.max(minimum, fragmentHeights.reduce((sum, height) => sum + height, 0));
+      for (let i = 0; i < 24 && high - low > 0.01; i++) {
+        const middle = (low + high) / 2;
+        if (columnCountAt(middle) <= count) high = middle;
+        else low = middle;
       }
+      return high + 0.001;
+    };
+    if (fill !== 'auto' && explicitHeight === null && box.lines.length > 0) {
+      targetHeight = balanceHeight(box.lineInfos.map(line => line.height), targetHeight);
     }
     let rowY = contentY;
+    const defaultTargetHeight = targetHeight;
+    const hasSpanner = box.children.some(child => child.style.get('column-span') === 'all');
+    const remainingHeight = () => explicitHeight === null ? Infinity : Math.max(0, explicitHeight - (rowY - contentY));
     let column = 0;
     // `used` is the block-flow cursor inside each column. Floats do not move
     // that cursor; `extent` separately tracks their contribution to the
@@ -1808,27 +1811,77 @@ export class LayoutEngine {
     let lastEnd = contentY;
     const ruleStyle = box.style.get('column-rule-style');
     const hasRule = ruleStyle !== 'none' && ruleStyle !== 'hidden' && ruleStyle !== '';
+    const visibility = box.style.get('column-rule-visibility-items');
+    const occupancy = hasRule && visibility !== 'all' ? Array<number>(count).fill(0) : null;
+    const continuous = hasRule && box.style.get('column-rule-break') === 'none';
+    const lastRuleByGap = continuous ? new Map<number, Box['columnRules'][number]>() : null;
+    const decorateOverflow = hasRule && hasSpanner && visibility === 'all';
+    let overflowGapCount = 0;
 
     const maxUsed = () => Math.max(0, ...extent);
+    const recordRule = (index: number, y: number, length: number, gapCount: number) => {
+      if (length <= 0) return;
+      const previous = lastRuleByGap?.get(index);
+      if (previous && previous.gapCount === gapCount && Math.abs(previous.y + previous.length - y) < 1e-7) {
+        previous.length += length;
+        return;
+      }
+      const rule = { x: contentX - box.x + (index + 1) * columnWidth + index * gap + gap / 2,
+        y, length, vertical: true, index, gapCount };
+      box.columnRules.push(rule);
+      lastRuleByGap?.set(index, rule);
+    };
     const recordRules = (height: number) => {
       if (!hasRule || height <= 0) return;
-      for (let i = 0; i < used.length - 1; i++) {
-        box.columnRules.push({
-          x: contentX - box.x + (i + 1) * columnWidth + i * gap + gap / 2,
-          y: rowY - box.y, length: height, vertical: true, index: i, gapCount: used.length - 1,
-        });
+      const gapCount = used.length - 1;
+      if (decorateOverflow) overflowGapCount = Math.max(overflowGapCount, gapCount);
+      const lineGapCount = decorateOverflow ? Math.min(gapCount, count - 1) : gapCount;
+      for (let i = 0; i < lineGapCount; i++) {
+        if (occupancy) {
+          const before = occupancy[i] > 0, after = occupancy[i + 1] > 0;
+          if (visibility === 'around' ? !before && !after : !before || !after) continue;
+        }
+        recordRule(i, rowY - box.y, height, gapCount);
       }
     };
     const nextColumn = () => {
       // A definite column height creates additional overflow columns after
       // the requested count. The count sets the initial fragmentainer group;
       // it is not a cap on how much content can be laid out horizontally.
-      if (column + 1 >= used.length) { used.push(0); extent.push(0); floatExtent.push(0); }
+      if (column + 1 >= used.length) {
+        used.push(0);
+        extent.push(0);
+        floatExtent.push(0);
+        occupancy?.push(0);
+      }
       column++;
       return true;
     };
     const columnX = (index: number) => contentX + index * (columnWidth + gap);
     const avoidsColumnBreak = (value: string) => value === 'avoid' || value === 'avoid-column';
+    const columnLineHeight = (start: number) => {
+      const heights: number[] = [];
+      let total = 0, tallest = 0;
+      let canBalance = true;
+      let index = start;
+      for (; index < box.children.length; index++) {
+        const child = box.children[index];
+        const style = child.style;
+        if (style.get('column-span') === 'all') break;
+        const height = child.marginTop + child.height + child.marginBottom;
+        const splitLines = child.lines.length > 0 && child.children.every(atomic => atomic.isAtomicInline) &&
+          !avoidsColumnBreak(style.get('break-inside'));
+        if (splitLines || style.get('float') !== 'none' || style.get('break-before') !== 'auto' ||
+            style.get('break-after') !== 'auto' || height < 0) canBalance = false;
+        heights.push(height);
+        total += height;
+        tallest = Math.max(tallest, height);
+      }
+      const limit = remainingHeight();
+      if (index === box.children.length && fill === 'auto' && explicitHeight !== null) return Math.max(1, limit);
+      if (!canBalance) return Math.max(1, Math.min(limit, defaultTargetHeight));
+      return Math.max(1, Math.min(limit, balanceHeight(heights, Math.max(tallest, total / count))));
+    };
     const shiftLine = (owner: Box, lineIndex: number, dx: number, dy: number) => {
       const info = owner.lineInfos[lineIndex];
       info.x += dx; info.y += dy; info.baseline += dy;
@@ -1889,6 +1942,7 @@ export class LayoutEngine {
                 linesByColumn[column]++;
                 used[column] += movedHeight;
                 extent[column] = Math.max(extent[column], used[column]);
+                if (occupancy) { occupancy[sourceColumn]--; occupancy[column]++; }
               }
             }
           } else if (linesByColumn[column] > 0 && linesByColumn[column] < orphans) {
@@ -1903,6 +1957,7 @@ export class LayoutEngine {
         shiftLine(owner, lineIndex, dx, dy);
         used[column] += lineHeight;
         extent[column] = Math.max(extent[column], used[column]);
+        if (occupancy) occupancy[column]++;
         while (linesByColumn.length <= column) linesByColumn.push(0);
         while (lineIndicesByColumn.length <= column) lineIndicesByColumn.push([]);
         linesByColumn[column]++;
@@ -1924,8 +1979,9 @@ export class LayoutEngine {
       recordRules(explicitHeight !== null ? Math.max(rowHeight, explicitHeight) : rowHeight);
       lastEnd = Math.max(lastEnd, rowY + rowHeight);
     } else {
+      if (hasSpanner) targetHeight = columnLineHeight(0);
       let avoidBreakAfterPrevious = false;
-      for (const child of box.children) {
+      for (const [childIndex, child] of box.children.entries()) {
         const childStyle = child.style;
         const breakBefore = childStyle.get('break-before');
         const avoidBreakAtBoundary = avoidsColumnBreak(breakBefore) || avoidBreakAfterPrevious;
@@ -1938,12 +1994,18 @@ export class LayoutEngine {
           const dx = contentX - child.x;
           const dy = spanY - child.y;
           this.shiftBox(child, dx, dy);
+          if (continuous) {
+            const length = child.marginTop + child.height + child.marginBottom;
+            for (let i = 0; i < count - 1; i++) recordRule(i, rowY + filled - box.y, length, count - 1);
+          }
           used = Array<number>(count).fill(0);
           extent = Array<number>(count).fill(0);
           floatExtent = Array<number>(count).fill(0);
+          if (occupancy) { occupancy.length = count; occupancy.fill(0); }
           column = 0;
           rowY = spanY + child.height + child.marginBottom;
           lastEnd = Math.max(lastEnd, rowY);
+          targetHeight = columnLineHeight(childIndex + 1);
           avoidBreakAfterPrevious = false;
           continue;
         }
@@ -1956,6 +2018,7 @@ export class LayoutEngine {
           this.shiftBox(child, columnX(column) - child.x, targetY - child.y);
           floatExtent[column] = Math.max(floatExtent[column], used[column] + outerHeight);
           extent[column] = Math.max(extent[column], floatExtent[column]);
+          if (occupancy) occupancy[column]++;
           lastEnd = Math.max(lastEnd, rowY + extent[column]);
           const breakAfter = childStyle.get('break-after');
           if ((breakAfter === 'column' || breakAfter === 'always') && used[column] > 0) nextColumn();
@@ -1971,6 +2034,7 @@ export class LayoutEngine {
           this.shiftBox(child, columnX(column) - child.x, targetY - child.y);
           used[column] += outerHeight;
           extent[column] = Math.max(extent[column], used[column]);
+          if (occupancy) occupancy[column]++;
           lastEnd = Math.max(lastEnd, rowY + extent[column]);
           const breakAfter = childStyle.get('break-after');
           if ((breakAfter === 'column' || breakAfter === 'always') && used[column] > 0) nextColumn();
@@ -1996,14 +2060,19 @@ export class LayoutEngine {
         this.shiftBox(child, columnX(column) - child.x, targetY - child.y);
         used[column] += outerHeight;
         extent[column] = Math.max(extent[column], used[column]);
+        if (occupancy) occupancy[column]++;
         lastEnd = Math.max(lastEnd, rowY + extent[column]);
         const breakAfter = childStyle.get('break-after');
         if ((breakAfter === 'column' || breakAfter === 'always') && used[column] > 0) nextColumn();
         avoidBreakAfterPrevious = avoidsColumnBreak(breakAfter);
       }
       const rowHeight = maxUsed();
-      recordRules(explicitHeight !== null ? Math.max(rowHeight, explicitHeight) : rowHeight);
+      recordRules(explicitHeight !== null ? Math.max(rowHeight, remainingHeight()) : rowHeight);
       lastEnd = Math.max(lastEnd, rowY + rowHeight);
+    }
+    if (overflowGapCount > count - 1) {
+      const length = Math.max(lastEnd - contentY, explicitHeight ?? 0);
+      for (let i = count - 1; i < overflowGapCount; i++) recordRule(i, contentY - box.y, length, overflowGapCount);
     }
 
     box.columns = { count: used.length, width: columnWidth, gap };
