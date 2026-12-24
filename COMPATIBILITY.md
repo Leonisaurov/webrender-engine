@@ -293,7 +293,9 @@ márgenes exteriores y límites del bloque contenedor en el scroll raíz y en
 scrollports anidados con `auto`/`scroll`/`hidden`; Grid, Flexbox y tablas
 resuelven una sola vez los insets de cajas `absolute`/`fixed`, y sus
 contenedores sticky siguen el scroll raíz y los scrollports anidados, con la
-caja DOM sincronizada; los
+caja DOM sincronizada. Los insets del scrollport limitan el borde de la caja
+aunque tenga márgenes. Se verificó al iniciar, desplazar y volver al origen,
+junto con sus descendientes; los
 casos con transformaciones y fragmentación siguen parciales · ✅ Overflow:
 visible/hidden/clip/auto/scroll; `clip` recorta sin crear
 un scroll programático ni un nuevo contexto de formato · 🟡 `overflow-clip-margin`

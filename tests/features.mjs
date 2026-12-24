@@ -2324,8 +2324,8 @@ const check = (name, ok, info = '') => {
     return { atStart, atScroll, restored };
   });
   check('position:sticky fija left/right respetando márgenes y recalcula el scroll horizontal',
-    JSON.stringify(result.atStart) === '[5,2943]' && JSON.stringify(result.atScroll) === '[100,15,1373]' &&
-      JSON.stringify(result.restored) === '[15,1373]', JSON.stringify(result));
+    JSON.stringify(result.atStart) === '[10,1380]' && JSON.stringify(result.atScroll) === '[100,10,1380]' &&
+      JSON.stringify(result.restored) === '[10,1380]', JSON.stringify(result));
 }
 
 {
@@ -2361,7 +2361,7 @@ const check = (name, ok, info = '') => {
     return { scrollValues, localPosition };
   });
   check('position:sticky sigue left/top del scrollport anidado después de scrollLeft/scrollTop',
-    JSON.stringify(result.scrollValues) === '[60,40]' && JSON.stringify(result.localPosition) === '[8,9]',
+    JSON.stringify(result.scrollValues) === '[60,40]' && JSON.stringify(result.localPosition) === '[5,5]',
     JSON.stringify(result));
 }
 

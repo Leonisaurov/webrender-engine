@@ -2003,32 +2003,34 @@ export class RenderEngine {
         const scrollportY = scrollBox?.paddingBoxY ?? 0;
         const scrollportW = scrollBox?.paddingBoxW ?? this.viewport.width;
         const scrollportH = scrollBox?.paddingBoxH ?? this.viewport.height;
+        // Insets constrain the border edge in the scrollport. Margins only
+        // constrain how far the box can move within its containing block.
         if (st.left !== undefined) {
           const containingRight = st.parentBox
             ? st.parentBox.paddingBoxX + st.parentBox.paddingBoxW - box.marginRight
             : Infinity;
-          deltaX = Math.max(0, Math.min(scrollportX + scrollX + st.left + box.marginLeft - st.flowX,
+          deltaX = Math.max(0, Math.min(scrollportX + scrollX + st.left - st.flowX,
             containingRight - box.width - st.flowX));
         } else if (st.right !== undefined) {
           const viewRight = scrollportX + scrollX + scrollportW;
           const containingLeft = st.parentBox
             ? st.parentBox.paddingBoxX + box.marginLeft
             : -Infinity;
-          deltaX = Math.min(0, Math.max(viewRight - st.right - box.marginRight - (st.flowX + box.width),
+          deltaX = Math.min(0, Math.max(viewRight - st.right - (st.flowX + box.width),
             containingLeft - st.flowX));
         }
         if (st.top !== undefined) {
           const containingBottom = st.parentBox
             ? st.parentBox.paddingBoxY + st.parentBox.paddingBoxH - box.marginBottom
             : Infinity;
-          deltaY = Math.max(0, Math.min(scrollportY + scrollY + st.top + box.marginTop - st.flowY,
+          deltaY = Math.max(0, Math.min(scrollportY + scrollY + st.top - st.flowY,
             containingBottom - box.height - st.flowY));
         } else if (st.bottom !== undefined) {
           const viewBottom = scrollportY + scrollY + scrollportH;
           const containingTop = st.parentBox
             ? st.parentBox.paddingBoxY + box.marginTop
             : -Infinity;
-          deltaY = Math.min(0, Math.max(viewBottom - st.bottom - box.marginBottom - (st.flowY + box.height),
+          deltaY = Math.min(0, Math.max(viewBottom - st.bottom - (st.flowY + box.height),
             containingTop - st.flowY));
         }
         if (deltaX !== st.appliedX || deltaY !== st.appliedY) {

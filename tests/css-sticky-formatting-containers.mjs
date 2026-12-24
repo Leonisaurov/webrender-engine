@@ -11,7 +11,7 @@ const rootStyle = 'margin:0;padding:0;height:3000px';
 const wrapperStyle = test => `position:relative;width:240px;height:${test.scroll === 'nested' ? 120 : 1000}px;` +
   `margin:0;padding:0;border:0;${test.scroll === 'nested' ? 'overflow:auto' : ''}`;
 const contentStyle = 'position:relative;width:240px;height:700px;margin:0;padding:0;border:0';
-const stickyStyle = test => `position:sticky;top:0;display:${test.display};width:120px;height:30px;margin:0;padding:0;border:0;${test.layout}`;
+const stickyStyle = test => `position:sticky;top:0;display:${test.display};width:120px;height:30px;margin:4px 0 0;padding:0;border:0;${test.layout}`;
 const preparedCases = cases.map(test => ({ ...test, style: stickyStyle(test), wrapper: wrapperStyle(test) }));
 const itemStyle = 'width:20px;height:10px;margin:0;padding:0;border:0';
 
@@ -125,6 +125,37 @@ try {
         .map(([field, engine, chromium]) => ({ field, engine, chromium }))),
     ].map(error => ({ id: test.id, ...error }));
   });
+  const horizontalFixture = `
+    <div style="display:flex;justify-content:space-between;width:1600px;height:90px">
+      <div id="sticky-left" style="position:sticky;left:10px;width:50px;height:20px;margin:0 0 0 5px"></div>
+      <div id="sticky-right" style="position:sticky;right:10px;width:50px;height:20px;margin:0 7px 0 0"></div>
+    </div>`;
+  const readHorizontalRects = () => ['#sticky-left', '#sticky-right'].map(selector =>
+    document.querySelector(selector).getBoundingClientRect().left);
+  const horizontalActual = await page.evaluate(({ markup, source }) => {
+    const engine = window.__ENGINE__, doc = engine.document;
+    doc.documentElement.style.cssText = 'width:1600px;margin:0';
+    doc.body.style.cssText = 'margin:0;padding:0';
+    const fixture = doc.createElement('div'); fixture.innerHTML = markup;
+    doc.body.insertBefore(fixture, doc.body.firstChild);
+    engine.flushLayout();
+    return [0, 100, 0].map(x => {
+      engine.setRootScroll(x, 0); engine.paint();
+      return JSON.parse(engine.scriptRuntime.evalScript(`JSON.stringify((${source})())`));
+    });
+  }, { markup: horizontalFixture, source: readHorizontalRects.toString() });
+  await reference.evaluate(markup => {
+    document.documentElement.style.cssText = 'width:1600px;margin:0';
+    document.body.innerHTML = markup;
+  }, horizontalFixture);
+  const horizontalExpected = [];
+  for (const x of [0, 100, 0]) {
+    await reference.evaluate(x => window.scrollTo(x, 0), x);
+    horizontalExpected.push(await reference.evaluate(readHorizontalRects));
+  }
+  if (JSON.stringify(horizontalActual) !== JSON.stringify(horizontalExpected)) {
+    mismatches.push({ id: 'root-horizontal-margins', engine: horizontalActual, chromium: horizontalExpected });
+  }
   console.log(`${mismatches.length ? 'FAIL' : 'PASS'} sticky Grid, Flexbox, and table containers track root scrolling like Chromium`);
   console.log(JSON.stringify({ actual, expected }));
   if (mismatches.length) { console.error(JSON.stringify({ mismatches }, null, 2)); process.exitCode = 1; }

@@ -1,5 +1,11 @@
 # ROADMAP — Etapas y objetivos
 
+## Insets de sticky al desplazar la página
+
+El scrollport aplica los insets a los bordes de la caja sticky y conserva los
+márgenes para el límite del containing block. Se verificaron Grid, Flexbox y
+tablas, scroll raíz y anidado, y desplazamiento horizontal de ida y vuelta.
+
 ## CSS Environment Variables
 
 `env()` usa los fallbacks de segmentos cuando falta el dato en una pantalla

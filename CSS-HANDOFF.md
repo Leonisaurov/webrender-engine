@@ -33,6 +33,31 @@ Fecha: 2026-12-14. Repositorio: `Leonisaurov/webrender-engine`.
 
 La cobertura CSS **no está completa**. `COMPATIBILITY.md` es el inventario de referencia y conserva las marcas parciales y pendientes. `ROADMAP.md` registra las mejoras recientes. El siguiente chat debe continuar implementando CSS estándar, comparar con Chromium y actualizar esos dos documentos; no declarar 100% mientras el inventario siga mostrando brechas.
 
+## Insets sticky y verificación de suites
+
+La suite unitaria instrumentada completó 152/152. Una ejecución instrumentada
+de `test:features` completó 186/187 y expuso un error en los insets de sticky
+con márgenes. Chromium colocaba los bordes horizontales a 10 y 1380 px en
+un viewport de 1440 px, frente a 15 y 1373 px en el motor. La corrección
+aplica los insets del scrollport al border-box, según
+[CSS Positioned Layout §3.4](https://www.w3.org/TR/css-position-3/#sticky-pos).
+Pasan la comparación focalizada de sticky y la de `@container scroll-state()`.
+Los casos de insets en ambos lados con restricciones incompatibles siguen
+pendientes.
+
+## Rendimiento de la página de ejemplo
+
+Se usó la misma copia local de `/target/index.html?static=1` para comparar
+`7becb99` con el build que incluía la corrección de texto y la del box model.
+Cada perfil tuvo una carga y cinco muestras de layout, pintura y scroll
+con pintura. La memoria indica heap de JS tras GC, en MiB. Este muestreo
+no aísla el coste de cada commit.
+
+| Perfil | Primer render visible (ms) | Layout (ms) | Pintura (ms) | Scroll y pintura (ms) | Heap JS (MiB) |
+|---|---:|---:|---:|---:|---:|
+| 1440 × 900, DPR 1 | 5301 → 3796 | 41,9 → 43,3 | 27,2 → 21,8 | 409,9 → 401,8 | 22,87 → 21,86 |
+| 375 × 812, DPR 2 | 3533 → 3913 | 51,5 → 60,6 | 16,3 → 14,3 | 409,5 → 381,0 | 22,25 → 21,13 |
+
 ## CSS Environment Variables
 
 Se corrigió la definición artificial de un segmento `0 0` en una pantalla
