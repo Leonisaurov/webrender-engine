@@ -1,0 +1,62 @@
+name: Aurora CDP and multicol validation
+on:
+  push:
+    branches:
+      - chatgpt/recover-local-workspace-20261226
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.5'
+      - name: Fetch continuation refs and export incremental Git bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch --prune origin '+refs/heads/main:refs/remotes/origin/main' '+refs/heads/codex/multicol-gap-conformance:refs/remotes/origin/codex/multicol-gap-conformance'
+          git bundle create "$RUNNER_TEMP/aurora-feature.bundle" refs/remotes/origin/codex/multicol-gap-conformance ^refs/remotes/origin/main
+          git bundle verify "$RUNNER_TEMP/aurora-feature.bundle"
+          git bundle list-heads "$RUNNER_TEMP/aurora-feature.bundle"
+          sha256sum "$RUNNER_TEMP/aurora-feature.bundle"
+      - name: Install locked dependencies
+        run: bun install --frozen-lockfile
+      - name: Typecheck and build
+        run: npm run typecheck && npm run build
+      - name: Validate Chromium shutdown and multicol regressions
+        shell: bash
+        run: |
+          set -euo pipefail
+          export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
+          test -x "$CHROMIUM_PATH"
+          "$CHROMIUM_PATH" --version
+          node tests/cdp-shutdown.mjs
+          node scripts/serve.mjs --port 3000 --dir dist > "$RUNNER_TEMP/aurora-server.log" 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          ready=0
+          for attempt in $(seq 1 40); do
+            if curl --fail --silent http://127.0.0.1:3000/ >/dev/null; then ready=1; break; fi
+            sleep 1
+          done
+          test "$ready" = 1
+          export BASE_URL=http://127.0.0.1:3000
+          npm run test:multicol-breaks
+          npm run test:css-grid-gap-decorations
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: aurora-incremental-feature-bundle
+          path: ${{ runner.temp }}/aurora-feature.bundle
+          if-no-files-found: warn
+          retention-days: 1
