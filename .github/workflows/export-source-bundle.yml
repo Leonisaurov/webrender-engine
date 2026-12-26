@@ -58,6 +58,7 @@ jobs:
           echo "Multicol inline row-fragmentation verification revision: 1"
           npm test
           npm run test:multicol-breaks
+          npm run test:multicol-wrap-fragmentation
           npm run test:css-flex-gap-decorations
           npm run test:css-grid-gap-decorations
           if find "${TMPDIR:-/tmp}" -maxdepth 1 -type d -name 'aurora-cdp-*' -print -quit | grep -q .; then echo 'Leaked Aurora CDP profile'; exit 1; fi
