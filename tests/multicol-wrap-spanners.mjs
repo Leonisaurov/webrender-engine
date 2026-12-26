@@ -37,7 +37,7 @@ const ids = [...beforeIds, 'spanner-1', ...afterIds, 'spanner-2', ...tailIds];
 const documentUrl = 'data:text/html;charset=utf-8,' + encodeURIComponent(markup);
 const browser = await pw.chromium.launch();
 
-function nativeGeometry() {
+function nativeGeometry(ids) {
   return ids.map(id => {
     const rect = document.getElementById(id).getBoundingClientRect();
     const round = value => Math.round(value * 100) / 100;
@@ -49,7 +49,7 @@ try {
   const reference = await browser.newPage({ viewport });
   await reference.goto('about:blank');
   await reference.evaluate(source => { document.open(); document.write(source); document.close(); }, markup);
-  const expected = await reference.evaluate(nativeGeometry);
+  const expected = await reference.evaluate(nativeGeometry, ids);
   const expectedOrder = await reference.evaluate(() => [...document.querySelector('.container').children].map(e => e.id));
   const expectedPng = PNG.sync.read(await reference.screenshot());
 
