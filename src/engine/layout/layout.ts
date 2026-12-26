@@ -1816,10 +1816,9 @@ export class LayoutEngine {
     if (columns.columnHeight !== null) targetHeight = Math.min(targetHeight, Math.max(1, columns.columnHeight));
     const rowColumnHeight = columns.columnHeight ?? targetHeight;
     const hasSpanner = box.children.some(child => child.style.get('column-span') === 'all');
-    // Inline fragments can now cross wrapped rows. Spanners still use the
-    // conservative non-wrapped path until a row/line transition can close and
-    // resume their independent column sets without changing their geometry.
-    const wrapColumns = columns.wrap && count > 1 && !hasSpanner;
+    // Wrapped column sets may be separated by column spanners. A spanner
+    // closes the current row/set below; content after it starts a fresh set.
+    const wrapColumns = columns.wrap && count > 1;
     let rowY = contentY;
     const defaultTargetHeight = targetHeight;
     const remainingHeight = () => explicitHeight === null ? Infinity : Math.max(0, explicitHeight - (rowY - contentY));
@@ -2086,14 +2085,33 @@ export class LayoutEngine {
 
         if (childStyle.get('column-span') === 'all') {
           const filled = maxUsed();
-          recordRules(filled);
-          const spanY = rowY + filled + child.marginTop;
+          let spanY: number;
+          if (wrapColumns) {
+            const currentOccupancy = occupancy ? [...occupancy] : used.map(value => value > 0 ? 1 : 0);
+            const currentRowOccupied = currentOccupancy.some(value => value > 0) || filled > 0;
+            // A row boundary from the preceding row is real only when this
+            // row also contains content. Do not draw a row rule into the
+            // spanner line itself.
+            if (currentRowOccupied && pendingRowRule) {
+              recordWrappedRowRules(pendingRowRule.occupancy, currentOccupancy, pendingRowRule.y, pendingRowRule.index);
+            }
+            pendingRowRule = null;
+            if (currentRowOccupied) recordRules(rowColumnHeight);
+            // column-span:all spans this row's column set. It follows the
+            // full row block-size and its row-gap, even when the final row is
+            // sparse or the spanner is taller than column-height.
+            spanY = rowY + (currentRowOccupied ? rowColumnHeight + rowGap : filled) + child.marginTop;
+          } else {
+            recordRules(filled);
+            spanY = rowY + filled + child.marginTop;
+          }
           const dx = contentX - child.x;
           const dy = spanY - child.y;
           this.shiftBox(child, dx, dy);
           if (continuous) {
             const length = child.marginTop + child.height + child.marginBottom;
-            for (let i = 0; i < count - 1; i++) recordRule(i, rowY + filled - box.y, length, count - 1);
+            const ruleY = wrapColumns ? spanY - child.marginTop : rowY + filled;
+            for (let i = 0; i < count - 1; i++) recordRule(i, ruleY - box.y, length, count - 1);
           }
           used = Array<number>(count).fill(0);
           extent = Array<number>(count).fill(0);
@@ -2102,7 +2120,15 @@ export class LayoutEngine {
           column = 0;
           rowY = spanY + child.height + child.marginBottom;
           lastEnd = Math.max(lastEnd, rowY);
-          targetHeight = columnLineHeight(childIndex + 1);
+          if (wrapColumns) {
+            // A new spanner starts a new column set, so its row sequence
+            // and pending gap decoration numbering restart here.
+            rowIndex = 0;
+            pendingRowRule = null;
+            targetHeight = rowColumnHeight;
+          } else {
+            targetHeight = columnLineHeight(childIndex + 1);
+          }
           avoidBreakAfterPrevious = false;
           continue;
         }
