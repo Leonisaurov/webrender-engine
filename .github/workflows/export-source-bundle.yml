@@ -57,7 +57,7 @@ jobs:
           mkdir -p "$AURORA_DIAGNOSTIC_DIR"
           echo "Validating feature commit: $(git rev-parse HEAD)"
           echo "CDP lifecycle verification revision: 3"
-          echo "Multicol inline row-fragmentation verification revision: 12"
+          echo "Multicol inline row-fragmentation verification revision: 13"
           if [ "${RUN_FULL_SUITE:-0}" = "1" ]; then
             npm test
           else
