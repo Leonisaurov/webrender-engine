@@ -1840,7 +1840,7 @@ export class LayoutEngine {
       ? Array<number>(count).fill(0) : null;
     if (hasRowRule && wrapColumns) box.rowRules = [];
     else box.rowRules = undefined;
-    let pendingRowRule: { occupancy: number[]; y: number; index: number } | null = null;
+    const pendingRowRule: { current: { occupancy: number[]; y: number; index: number } | null } = { current: null };
     let rowIndex = 0;
     const continuous = hasRule && box.style.get('column-rule-break') === 'none';
     const lastRuleByGap = continuous ? new Map<number, Box['columnRules'][number]>() : null;
@@ -1903,10 +1903,10 @@ export class LayoutEngine {
       if (column + 1 >= used.length && wrapColumns) {
         const currentOccupancy = occupancy ? [...occupancy] : used.map(value => value > 0 ? 1 : 0);
         if (maxUsed() > 0) recordRules(rowColumnHeight);
-        if (pendingRowRule) {
-          recordWrappedRowRules(pendingRowRule.occupancy, currentOccupancy, pendingRowRule.y, pendingRowRule.index);
+        if (pendingRowRule.current) {
+          recordWrappedRowRules(pendingRowRule.current.occupancy, currentOccupancy, pendingRowRule.current.y, pendingRowRule.current.index);
         }
-        pendingRowRule = { occupancy: currentOccupancy,
+        pendingRowRule.current = { occupancy: currentOccupancy,
           y: rowY - box.y + rowColumnHeight + rowGap / 2, index: rowIndex };
         rowIndex++;
         lastEnd = Math.max(lastEnd, rowY + rowColumnHeight);
@@ -2092,10 +2092,10 @@ export class LayoutEngine {
             // A row boundary from the preceding row is real only when this
             // row also contains content. Do not draw a row rule into the
             // spanner line itself.
-            if (currentRowOccupied && pendingRowRule) {
-              recordWrappedRowRules(pendingRowRule.occupancy, currentOccupancy, pendingRowRule.y, pendingRowRule.index);
+            if (currentRowOccupied && pendingRowRule.current) {
+              recordWrappedRowRules(pendingRowRule.current.occupancy, currentOccupancy, pendingRowRule.current.y, pendingRowRule.current.index);
             }
-            pendingRowRule = null;
+            pendingRowRule.current = null;
             if (currentRowOccupied) recordRules(rowColumnHeight);
             // column-span:all spans this row's column set. It follows the
             // full row block-size and its row-gap, even when the final row is
@@ -2124,7 +2124,7 @@ export class LayoutEngine {
             // A new spanner starts a new column set, so its row sequence
             // and pending gap decoration numbering restart here.
             rowIndex = 0;
-            pendingRowRule = null;
+            pendingRowRule.current = null;
             targetHeight = rowColumnHeight;
           } else {
             targetHeight = columnLineHeight(childIndex + 1);
@@ -2195,7 +2195,7 @@ export class LayoutEngine {
       }
       lastEnd = Math.max(lastEnd, rowY + rowHeight);
     }
-    const finalPendingRowRule = pendingRowRule as { occupancy: number[]; y: number; index: number } | null;
+    const finalPendingRowRule = pendingRowRule.current;
     if (finalPendingRowRule) {
       const currentOccupancy = occupancy ? [...occupancy] : used.map(value => value > 0 ? 1 : 0);
       recordWrappedRowRules(finalPendingRowRule.occupancy, currentOccupancy,
