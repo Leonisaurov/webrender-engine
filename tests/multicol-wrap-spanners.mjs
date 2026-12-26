@@ -1,7 +1,3 @@
-import { PNG } from 'pngjs';
-import pixelmatch from 'pixelmatch';
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
 import pw from './cdp.mjs';
 
 const base = process.env.BASE_URL || 'http://127.0.0.1:3000';
@@ -51,14 +47,15 @@ function fixture(config) {
   return { markup, ids: [...before, 'spanner-1', ...after, 'spanner-2', ...tail] };
 }
 
-function round(value) { return Math.round(value * 100) / 100; }
 function nativeGeometry(ids) {
+  const round = value => Math.round(value * 100) / 100;
   return ids.map(id => {
     const rect = document.getElementById(id).getBoundingClientRect();
     return [id, round(rect.x), round(rect.y), round(rect.width), round(rect.height)];
   });
 }
 function auroraGeometry(ids) {
+  const round = value => Math.round(value * 100) / 100;
   const engine = window.__ENGINE__;
   engine.showScrollbars = false;
   engine.paint();
