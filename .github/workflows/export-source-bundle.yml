@@ -59,7 +59,7 @@ jobs:
           echo "Validating feature commit: $(git rev-parse HEAD)"
           echo "CDP lifecycle verification revision: 3"
           echo "Multicol inline row-fragmentation verification revision: 13"
-          echo "Spanner geometry verification revision: 2"
+          echo "Spanner geometry verification revision: 3"
           if [ "${RUN_FULL_SUITE:-0}" = "1" ]; then
             npm test
           else
