@@ -53,9 +53,11 @@ jobs:
           done
           test "$ready" = 1
           export BASE_URL=http://127.0.0.1:3000
+          export AURORA_DIAGNOSTIC_DIR="$RUNNER_TEMP/aurora-diag"
+          mkdir -p "$AURORA_DIAGNOSTIC_DIR"
           echo "Validating feature commit: $(git rev-parse HEAD)"
           echo "CDP lifecycle verification revision: 3"
-          echo "Multicol inline row-fragmentation verification revision: 3"
+          echo "Multicol inline row-fragmentation verification revision: 4"
           if [ "${RUN_FULL_SUITE:-0}" = "1" ]; then
             npm test
           else
@@ -71,6 +73,8 @@ jobs:
         if: always()
         with:
           name: aurora-incremental-feature-bundle
-          path: ${{ runner.temp }}/aurora-feature.bundle
+          path: |
+            ${{ runner.temp }}/aurora-feature.bundle
+            ${{ runner.temp }}/aurora-diag
           if-no-files-found: warn
           retention-days: 1
