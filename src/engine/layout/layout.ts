@@ -2075,7 +2075,7 @@ export class LayoutEngine {
       recordRules(wrapColumns ? rowColumnHeight : explicitHeight !== null ? Math.max(rowHeight, explicitHeight) : rowHeight);
       lastEnd = Math.max(lastEnd, rowY + rowHeight);
     } else {
-      if (hasSpanner) targetHeight = columnLineHeight(0);
+      if (hasSpanner && !wrapColumns) targetHeight = columnLineHeight(0);
       let avoidBreakAfterPrevious = false;
       for (const [childIndex, child] of box.children.entries()) {
         const childStyle = child.style;
