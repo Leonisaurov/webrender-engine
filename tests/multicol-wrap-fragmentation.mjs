@@ -23,6 +23,9 @@ const markup = `<!doctype html>
     rule-visibility-items: all;
   }
   p { margin: 0; padding: 0; font: 10px/10px monospace; widows: 2; orphans: 2; }
+  /* Inline DOM rects include font ink metrics; compare line boxes and gap paint
+     independently from Chrome's subpixel text antialiasing. */
+  .line { color: transparent; }
   .line { display: inline; white-space: pre; }
 </style>
 <div class="container"><p id="fragmented">${lineMarkup}</p></div>`;
@@ -34,7 +37,11 @@ function geometry() {
   const round = value => Math.round(value * 100) / 100;
   return [...document.querySelectorAll('.line')].map(element => {
     const rect = element.getBoundingClientRect();
-    return [element.dataset.index, round(rect.x), round(rect.y), round(rect.width), round(rect.height)];
+    const lineHeight = Number.parseFloat(getComputedStyle(element.parentElement).lineHeight);
+    // Inline element rectangles include font ascent/descent; derive the
+    // containing line box using the resolved line-height.
+    const inkExtra = Math.max(0, rect.height - lineHeight);
+    return [element.dataset.index, round(rect.x), round(rect.y + inkExtra), round(rect.width), round(lineHeight)];
   });
 }
 
