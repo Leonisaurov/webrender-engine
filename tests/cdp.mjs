@@ -1,8 +1,8 @@
 // Cliente CDP mínimo sobre el WebSocket nativo de Node.
 // Sustituye a Playwright en las pruebas: lanza Chromium headless con
 // --remote-debugging-port y habla el protocolo directamente.
-import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawn } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -16,78 +16,133 @@ const CHROME_CANDIDATES = [
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-async function stopChromium(proc, signal = 'SIGTERM') {
-  const signalRoot = (name) => {
-    try {
-      proc.kill(name);
-    } catch (error) {
-      if (error.code !== 'ESRCH') throw error;
-    }
-  };
-  const signalTree = (name) => {
-    if (process.platform === 'win32') return signalRoot(name);
-    try { process.kill(-proc.pid, name); }
-    catch (error) { if (error.code !== 'ESRCH') throw error; }
-  };
-  const exited = () => proc.exitCode !== null || proc.signalCode !== null;
-  const waitForExit = async (timeout) => {
-    if (exited()) return true;
-    return new Promise((resolve) => {
-      const finish = (didExit) => {
-        clearTimeout(timer);
-        proc.off('exit', onExit);
-        resolve(didExit);
-      };
-      const onExit = () => finish(true);
-      const timer = setTimeout(() => finish(false), timeout);
-      proc.once('exit', onExit);
-      if (exited()) finish(true);
-    });
-  };
-  const processGroupExists = () => {
-    if (process.platform === 'win32' || !proc.pid) return !exited();
-    try {
-      process.kill(-proc.pid, 0);
-      return true;
-    } catch (error) {
-      if (error.code === 'ESRCH') return false;
-      if (error.code === 'EPERM') return true;
-      throw error;
-    }
-  };
-  const waitForGroupExit = async (timeout) => {
-    if (!processGroupExists()) return true;
-    const deadline = Date.now() + timeout;
-    while (Date.now() < deadline) {
-      await sleep(Math.min(25, Math.max(1, deadline - Date.now())));
-      if (!processGroupExists()) return true;
-    }
-    return !processGroupExists();
-  };
+function listProcessGroupMembers(processGroupId) {
+  if (process.platform === 'win32') return [];
 
-  if (!proc.pid) {
-    if (await waitForExit(500)) return;
-    throw new Error('Chromium no creó un proceso que pueda cerrarse');
-  }
-  if (!exited()) signalRoot(signal);
-  if (!(await waitForExit(1000))) signalTree('SIGTERM');
-
-  // Browser.close can exit the root Chromium process while renderer/GPU
-  // descendants still hold files below --user-data-dir. Wait for the whole
-  // detached process group, not only ChildProcess#exit, before profile cleanup.
-  if (process.platform !== 'win32' && !(await waitForGroupExit(500))) {
-    signalTree('SIGTERM');
-    if (!(await waitForGroupExit(500))) {
-      signalTree('SIGKILL');
-      if (!(await waitForGroupExit(1000))) {
-        throw new Error(`El grupo Chromium ${proc.pid} no terminó después de SIGKILL`);
+  // Linux lets us distinguish live descendants from reaped/unreaped zombies.
+  // Zombies cannot hold profile files open, so they do not block safe cleanup.
+  if (process.platform === 'linux' && existsSync('/proc')) {
+    const members = [];
+    for (const entry of readdirSync('/proc')) {
+      if (!/^\d+$/.test(entry)) continue;
+      try {
+        const stat = readFileSync(`/proc/${entry}/stat`, 'utf8');
+        const closeParen = stat.lastIndexOf(')');
+        if (closeParen < 0) continue;
+        const fields = stat.slice(closeParen + 2).trim().split(/\s+/);
+        const state = fields[0];
+        const group = Number(fields[2]);
+        if (group === processGroupId && state !== 'Z' && state !== 'X') {
+          members.push({ pid: Number(entry), state });
+        }
+      } catch (error) {
+        if (error.code !== 'ENOENT' && error.code !== 'ESRCH' && error.code !== 'EACCES') throw error;
       }
     }
-  } else if (process.platform === 'win32' && !exited()) {
-    signalRoot('SIGKILL');
-    if (!(await waitForExit(1000))) throw new Error('Chromium no terminó después de SIGKILL');
+    return members;
   }
-  if (!(await waitForExit(1000))) throw new Error('El proceso Chromium raíz no terminó');
+
+  try {
+    process.kill(-processGroupId, 0);
+    return [{ pid: processGroupId, state: 'unknown' }];
+  } catch (error) {
+    if (error.code === 'ESRCH') return [];
+    if (error.code === 'EPERM') return [{ pid: processGroupId, state: 'unknown' }];
+    throw error;
+  }
+}
+
+function signalOwnedTree(proc, signal) {
+  if (!proc.pid) return;
+  if (process.platform === 'win32') {
+    // taskkill /T includes Chromium's renderer and GPU children. Do not mask
+    // an unexpected taskkill failure; the caller will retain the profile.
+    try {
+      execFileSync('taskkill', ['/PID', String(proc.pid), '/T', '/F'], { stdio: 'ignore' });
+    } catch (error) {
+      if (proc.exitCode === null && proc.signalCode === null) throw error;
+    }
+    return;
+  }
+
+  try {
+    process.kill(-proc.pid, signal);
+  } catch (error) {
+    if (error.code !== 'ESRCH') throw error;
+  }
+}
+
+async function stopChromium(proc, options = {}) {
+  const processGroupId = proc.pid;
+  const gracefulSignal = options.signal ?? 'SIGTERM';
+  let rootClosed = proc.exitCode !== null || proc.signalCode !== null;
+  proc.once('close', () => { rootClosed = true; });
+  const waitForRootClose = async (timeoutMs) => {
+    if (rootClosed) return true;
+    return new Promise((resolve) => {
+      const finish = (closed) => {
+        clearTimeout(timer);
+        proc.off('close', onClose);
+        resolve(closed);
+      };
+      const onClose = () => { rootClosed = true; finish(true); };
+      const timer = setTimeout(() => finish(false), timeoutMs);
+      proc.once('close', onClose);
+      if (rootClosed) finish(true);
+    });
+  };
+  const members = () => processGroupId ? listProcessGroupMembers(processGroupId) : [];
+  const waitForGroupExit = async (timeoutMs) => {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      if (members().length === 0) return true;
+      // This bounded observation checks OS process state; it is not used as a
+      // guessed shutdown delay. The profile stays untouched until the group is gone.
+      await new Promise((resolve) => setTimeout(resolve, Math.min(20, deadline - Date.now())));
+    }
+    return members().length === 0;
+  };
+
+  if (!processGroupId) {
+    const closed = await waitForRootClose(1000);
+    if (!closed) throw new Error('Chromium spawn failed without a PID but did not close its process handle');
+    return;
+  }
+
+  if (process.platform === 'win32') {
+    if (proc.exitCode === null && proc.signalCode === null) {
+      try { proc.kill(gracefulSignal); }
+      catch (error) { if (error.code !== 'ESRCH') throw error; }
+    }
+    if (!(await waitForRootClose(750))) signalOwnedTree(proc, 'SIGTERM');
+    if (!(await waitForRootClose(750))) signalOwnedTree(proc, 'SIGKILL');
+    if (!(await waitForRootClose(1500))) {
+      throw new Error(`Chromium PID ${processGroupId} did not exit after taskkill /T /F`);
+    }
+    return;
+  }
+
+  if (proc.exitCode === null && proc.signalCode === null) {
+    try { proc.kill(gracefulSignal); }
+    catch (error) { if (error.code !== 'ESRCH') throw error; }
+  }
+
+  // The root can exit while descendants continue to hold files. Check the
+  // complete detached process group independently of ChildProcess#exit.
+  if (!(await waitForGroupExit(750))) {
+    signalOwnedTree(proc, 'SIGTERM');
+    if (!(await waitForGroupExit(750))) {
+      signalOwnedTree(proc, 'SIGKILL');
+      if (!(await waitForGroupExit(1500))) {
+        const survivors = members();
+        throw new Error(`Chromium process group ${processGroupId} survived SIGKILL: ${JSON.stringify(survivors)}`);
+      }
+    }
+  }
+
+  if (!(await waitForRootClose(1000))) {
+    throw new Error(`Chromium root process ${processGroupId} did not emit close after its group exited`);
+  }
 }
 
 class Connection {
@@ -262,24 +317,33 @@ export async function launch(options = {}) {
   const proc = spawn(executablePath, args, {
     detached: process.platform !== 'win32',
     stdio: ['ignore', 'pipe', 'pipe'],
+    env: options.env ? { ...process.env, ...options.env } : process.env,
   });
-  const cleanupProfile = () => rmSync(profile, {
-    recursive: true,
-    force: true,
-    maxRetries: 8,
-    retryDelay: 100,
-  });
+  const cleanupProfile = () => {
+    // One strict removal attempt. ENOTEMPTY and all other filesystem errors
+    // remain visible; never remove the directory before process ownership ends.
+    rmSync(profile, { recursive: true, force: true });
+    if (existsSync(profile)) throw new Error(`Chromium profile still exists after removal: ${profile}`);
+  };
   const emergencyCleanup = () => {
+    // Node's synchronous exit hook cannot await process-tree termination.
+    // Kill the owned group, but deliberately leave the profile in place rather
+    // than race an active browser while deleting files.
     try {
-      if (process.platform === 'win32') proc.kill('SIGKILL');
-      else process.kill(-proc.pid, 'SIGKILL');
-    } catch { /* el navegador ya terminó */ }
-    try { cleanupProfile(); } catch { /* proceso de salida: no propagar errores */ }
+      if (proc.pid) {
+        if (process.platform === 'win32') proc.kill('SIGKILL');
+        else process.kill(-proc.pid, 'SIGKILL');
+      }
+    } catch { /* the operating system has already reaped the process */ }
   };
   process.once('exit', emergencyCleanup);
 
   let wsUrl;
   let conn;
+  let stderrTail = '';
+  proc.stderr.on('data', (chunk) => {
+    stderrTail = (stderrTail + chunk.toString()).slice(-8192);
+  });
   try {
     wsUrl = await new Promise((resolve, reject) => {
       let settled = false;
@@ -298,11 +362,13 @@ export async function launch(options = {}) {
         const match = buffer.match(/ws:\/\/[^\s]+/);
         if (match) finish(resolve, match[0]);
       };
-      const onExit = (code) => finish(reject, new Error('Chromium terminó con código ' + code));
-      const onError = (error) => finish(reject, error);
+      const diagnosticSuffix = () => stderrTail ? `\nChromium stderr:\n${stderrTail}` : '';
+      const onExit = (code) => finish(reject, new Error(`Chromium terminó con código ${code}${diagnosticSuffix()}`));
+      const onError = (error) => finish(reject, new Error(`${error.message}${diagnosticSuffix()}`, { cause: error }));
+      const startupTimeoutMs = options.startupTimeoutMs ?? 20000;
       const timer = setTimeout(
-        () => finish(reject, new Error('Chromium no expuso DevTools en 20s')),
-        20000,
+        () => finish(reject, new Error(`Chromium no expuso DevTools en ${startupTimeoutMs}ms${diagnosticSuffix()}`)),
+        startupTimeoutMs,
       );
       proc.stderr.on('data', onData);
       proc.once('exit', onExit);
@@ -311,14 +377,22 @@ export async function launch(options = {}) {
     conn = await connect(wsUrl);
   } catch (error) {
     let shutdownError;
-    try { await stopChromium(proc); } catch (failure) { shutdownError = failure; }
-    process.off('exit', emergencyCleanup);
+    try {
+      await stopChromium(proc);
+    } catch (failure) {
+      shutdownError = failure;
+    }
+
     let cleanupError;
-    try { cleanupProfile(); } catch (failure) { cleanupError = failure; }
+    if (!shutdownError) {
+      process.off('exit', emergencyCleanup);
+      try { cleanupProfile(); } catch (failure) { cleanupError = failure; }
+    }
+
     if (shutdownError || cleanupError) {
       throw new AggregateError(
         [error, ...(shutdownError ? [shutdownError] : []), ...(cleanupError ? [cleanupError] : [])],
-        'Falló el inicio CDP y también falló el cierre o la limpieza de Chromium',
+        `CDP startup failed; shutdown/profile cleanup also failed. Profile retained at ${profile}`
       );
     }
     throw error;
@@ -348,19 +422,38 @@ export async function launch(options = {}) {
       }).catch(() => {});
       return page;
     },
+    closePromise: null,
     async close() {
-      for (const page of pages) await page.close().catch(() => {});
-      try {
+      if (this.closePromise) return this.closePromise;
+      this.closePromise = (async () => {
+        for (const page of pages) await page.close().catch(() => {});
+
+        // Browser.close may close the WebSocket without replying. Bound the
+        // protocol wait, then verify/terminate the process group below.
+        let closeRequestError;
+        let closeTimer;
         await Promise.race([
-          conn.send('Browser.close').catch(() => {}),
-          sleep(300),
+          conn.send('Browser.close').catch((error) => { closeRequestError = error; }),
+          new Promise((resolve) => { closeTimer = setTimeout(resolve, 750); }),
         ]);
-        try { conn.ws.close(); } catch { /* noop */ }
-        await stopChromium(proc);
-      } finally {
+        clearTimeout(closeTimer);
+        try { conn.ws.close(); } catch (error) { closeRequestError ??= error; }
+
+        try {
+          await stopChromium(proc);
+        } catch (shutdownError) {
+          const detail = closeRequestError ? [closeRequestError, shutdownError] : [shutdownError];
+          throw new AggregateError(detail, `Chromium shutdown could not be verified; profile retained at ${profile}`);
+        }
+
         process.off('exit', emergencyCleanup);
-        cleanupProfile();
-      }
+        try {
+          cleanupProfile();
+        } catch (cleanupError) {
+          throw new Error(`Chromium stopped, but profile cleanup failed at ${profile}`, { cause: cleanupError });
+        }
+      })();
+      return this.closePromise;
     },
   };
   return browser;
