@@ -1,3 +1,4 @@
+import { PNG } from 'pngjs';
 import pw from './cdp.mjs';
 
 const base = process.env.BASE_URL || 'http://127.0.0.1:3000';
@@ -26,9 +27,9 @@ const block = (id, index) => `<div class="item" id="${id}" style="background:hsl
 function fixture(config) {
   const before = Array.from({ length: config.before }, (_, i) => `before-${i + 1}`);
   const after = Array.from({ length: config.after }, (_, i) => `after-${i + 1}`);
-  const tail = Array.from({ length: config.tail }, (_, i) => `tail-${i + 1}`);
+  const tail = Array.from({ length: config.tail }, (_, i) => tail-${i + 1}`);
   const width = config.columns * 90 + (config.columns - 1) * 20;
-  const markup = `<!doctype html><style>
+  const markup = ``<!doctype html><style>
     * { box-sizing: border-box } body { margin: 0 }
     .container { width:${width}px; column-count:${config.columns}; column-width:90px;
       column-height:${config.height}px; column-wrap:wrap; column-fill:auto;
@@ -49,10 +50,41 @@ function fixture(config) {
 
 function nativeGeometry(ids) {
   const round = value => Math.round(value * 100) / 100;
-  return ids.map(id => {
-    const rect = document.getElementById(id).getBoundingClientRect();
-    return [id, round(rect.x), round(rect.y), round(rect.width), round(rect.height)];
-  });
+  const container = document.querySelector('.container').getBoundingClientRect();
+  return {
+    children: ids.map(id => {
+      const rect = document.getElementById(id).getBoundingClientRect();
+      return [id, round(rect.x), round(rect.y), round(rect.width), round(rect.height)];
+    }),
+    container: [round(container.x), round(container.y), round(container.width), round(container.height)],
+  };
+}
+
+function ruleMasks(data) {
+  const png = PNG.sync.read(data);
+  const column = Buffer.alloc(png.width * png.height);
+  const row = Buffer.alloc(png.width * png.height);
+  for (let y = 0; y < png.height; y++) {
+    for (let x = 0; x < png.width; x++) {
+      const offset = (y * png.width + x) * 4;
+      const red = png.data[offset], green = png.data[offset + 1], blue = png.data[offset + 2], alpha = png.data[offset + 3];
+      if (alpha === 255 && red === 0 && green === 0 && blue === 255) column[y * png.width + x] = 1;
+      if (alpha === 255 && red === 255 && green === 215 && blue === 0) row[y * png.width + x] = 1;
+    }
+  }
+  return { column, row, width: png.width, height: png.height };
+}
+
+function compareRuleMasks(expected, actual) {
+  if (expected.width !== actual.width || expected.height !== actual.height) return { matches: false, columnPixels: -1, rowPixels: -1 };
+  const countDifferences = (a, b) => {
+    let count = 0;
+    for (let index = 0; index < a.length; index++) if (a[index] !== b[index]) count++;
+    return count;
+  };
+  const columnPixels = countDifferences(expected.column, actual.column);
+  const rowPixels = countDifferences(expected.row, actual.row);
+  return { matches: columnPixels === 0 && rowPixels === 0, columnPixels, rowPixels };
 }
 function auroraGeometry(ids) {
   const round = value => Math.round(value * 100) / 100;
@@ -69,6 +101,7 @@ function auroraGeometry(ids) {
     columnRules: container.columnRules.map(rule => [round(rule.x), round(rule.y), round(rule.length), rule.index]),
     rowRules: container.rowRules?.map(rule => [round(rule.x), round(rule.y), round(rule.length), rule.index]) ?? [],
     container: [round(container.x), round(container.y), round(container.width), round(container.height)],
+    canvas: engine.canvas.toDataURL().split(',')[1],
   };
 }
 
@@ -82,6 +115,7 @@ try {
     await reference.goto('about:blank');
     await reference.evaluate(source => { document.open(); document.write(source); document.close(); }, markup);
     const expected = await reference.evaluate(nativeGeometry, ids);
+    const expectedRules = ruleMasks(await reference.screenshot());
     const expectedOrder = await reference.evaluate(() => [...document.querySelector('.container').children].map(element => element.id));
 
     const rendered = await browser.newPage({ viewport });
@@ -89,16 +123,19 @@ try {
     await rendered.waitForFunction(() => window.__ENGINE__?.ready === true);
     const actual = await rendered.evaluate(auroraGeometry, ids);
     const actualOrder = await rendered.evaluate(() => [...window.__ENGINE__.document.querySelectorAll('.container > *')].map(element => element.id));
-    const geometryMatches = JSON.stringify(actual.geometry) === JSON.stringify(expected);
+    const geometryMatches = JSON.stringify(actual.geometry) === JSON.stringify(expected.children);
+    const containerMatches = JSON.stringify(actual.container) === JSON.stringify(expected.container);
+    const actualRules = ruleMasks(Buffer.from(actual.canvas, 'base64'));
+    const ruleComparison = compareRuleMasks(expectedRules, actualRules);
     const orderMatches = JSON.stringify(actualOrder) === JSON.stringify(expectedOrder);
     const firstSpannerMatches = JSON.stringify(actual.geometry.find(row => row[0] === 'spanner-1')) ===
-      JSON.stringify(expected.find(row => row[0] === 'spanner-1'));
+      JSON.stringify(expected.children.find(row => row[0] === 'spanner-1'));
     const secondSpannerMatches = JSON.stringify(actual.geometry.find(row => row[0] === 'spanner-2')) ===
-      JSON.stringify(expected.find(row => row[0] === 'spanner-2'));
+      JSON.stringify(expected.children.find(row => row[0] === 'spanner-2'));
     const tailMatches = JSON.stringify(actual.geometry.filter(row => row[0].startsWith('tail-'))) ===
-      JSON.stringify(expected.filter(row => row[0].startsWith('tail-')));
-    const ok = geometryMatches && orderMatches;
-    console.log(`${ok ? 'PASS' : 'FAIL'} ${config.name} ${JSON.stringify({ expected, actual: actual.geometry, firstSpannerMatches, secondSpannerMatches, tailMatches })}`);
+      JSON.stringify(expected.children.filter(row => row[0].startsWith('tail-')));
+    const ok = geometryMatches && containerMatches && orderMatches && ruleComparison.matches;
+    console.log(`${ok ? 'PASS' : 'FAIL'} ${config.name} ${JSON.stringify({ expected: expected.children, actual: actual.geometry, expectedContainer: expected.container, actualContainer: actual.container, columnRuleSegments: actual.columnRules, rowRuleSegments: actual.rowRules, ruleComparison, firstSpannerMatches, secondSpannerMatches, tailMatches })}`);
     if (!ok) failures++;
     await reference.close();
     await rendered.close();
