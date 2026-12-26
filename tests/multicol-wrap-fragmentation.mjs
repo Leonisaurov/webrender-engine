@@ -29,6 +29,7 @@ const browser = await pw.chromium.launch();
 
 function round(value) { return Math.round(value * 100) / 100; }
 function geometry() {
+  const round = value => Math.round(value * 100) / 100;
   return [...document.querySelectorAll('.line')].map(element => {
     const rect = element.getBoundingClientRect();
     return [element.dataset.index, round(rect.x), round(rect.y), round(rect.width), round(rect.height)];
