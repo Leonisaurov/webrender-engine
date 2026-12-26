@@ -1,6 +1,7 @@
 import { strict as assert } from 'node:assert';
 import { readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import pw from './cdp.mjs';
 
 const profiles = () => new Set(readdirSync(tmpdir()).filter(name => name.startsWith('aurora-cdp-')));
