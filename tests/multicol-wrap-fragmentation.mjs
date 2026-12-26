@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { PNG } from 'pngjs';
 import pixelmatch from 'pixelmatch';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import pw from './cdp.mjs';
 
 const base = process.env.BASE_URL || 'http://127.0.0.1:3000';
@@ -67,12 +69,19 @@ try {
     };
   });
   const actualPng = PNG.sync.read(Buffer.from(actual.canvas, 'base64'));
-  const differingPixels = pixelmatch(actualPng.data, expectedPng.data, null, viewport.width, viewport.height);
+  const diffPng = new PNG({ width: viewport.width, height: viewport.height });
+  const differingPixels = pixelmatch(actualPng.data, expectedPng.data, diffPng.data, viewport.width, viewport.height);
   const geometryMatches = JSON.stringify(actual.geometry) === JSON.stringify(expectedGeometry);
   const contentPreserved = actual.text === expectedText && actual.geometry.length === lineCount;
   const rowBreak = actual.geometry.some(([, , y], index) => index > 0 && y > actual.geometry[index - 1][2]);
   const ok = geometryMatches && contentPreserved && rowBreak && differingPixels === 0 &&
     actual.columns?.count === 3 && actual.rowRules > 0 && actual.columnRules > 0;
+  if (!ok && process.env.AURORA_DIAGNOSTIC_DIR) {
+    mkdirSync(process.env.AURORA_DIAGNOSTIC_DIR, { recursive: true });
+    writeFileSync(join(process.env.AURORA_DIAGNOSTIC_DIR, 'chromium-reference.png'), PNG.sync.write(expectedPng));
+    writeFileSync(join(process.env.AURORA_DIAGNOSTIC_DIR, 'aurora-render.png'), PNG.sync.write(actualPng));
+    writeFileSync(join(process.env.AURORA_DIAGNOSTIC_DIR, 'pixel-diff.png'), PNG.sync.write(diffPng));
+  }
 
   console.log(`${ok ? 'PASS' : 'FAIL'} wrapped inline fragmentation preserves line order, widow/orphan placement and row/column decorations (${differingPixels} differing pixels)`);
   if (!ok) {
