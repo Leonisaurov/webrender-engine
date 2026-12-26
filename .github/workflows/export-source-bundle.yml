@@ -54,6 +54,7 @@ jobs:
           test "$ready" = 1
           export BASE_URL=http://127.0.0.1:3000
           echo "Validating feature commit: $(git rev-parse HEAD)"
+          echo "CDP lifecycle verification revision: 2"
           npm test
           npm run test:multicol-breaks
           npm run test:css-flex-gap-decorations
