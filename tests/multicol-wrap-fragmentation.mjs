@@ -72,7 +72,7 @@ try {
       lines: paragraph._primaryBox.lineInfos.map(line => [line.x, line.y, line.width, line.height]),
       columns: container._primaryBox.columns,
       columnRules: container._primaryBox.columnRules.length,
-      rowRules: container._primaryBox.rowRules?.length ?? 0,
+      rowRules: container._primaryBox.rowRules?.map(rule => [rule.x, rule.y, rule.length]) ?? [],
     };
   });
   const actualPng = PNG.sync.read(Buffer.from(actual.canvas, 'base64'));
@@ -82,7 +82,8 @@ try {
   const contentPreserved = actual.text === expectedText && actual.geometry.length === lineCount;
   const rowBreak = actual.geometry.some(([, , y], index) => index > 0 && y > actual.geometry[index - 1][2]);
   const ok = geometryMatches && contentPreserved && rowBreak && differingPixels === 0 &&
-    actual.columns?.count === 3 && actual.rowRules > 0 && actual.columnRules > 0;
+    actual.columns?.count === 3 && actual.rowRules.length === 1 &&
+    actual.rowRules[0][0] === 0 && actual.rowRules[0][2] === 200 && actual.columnRules > 0;
   if (!ok && process.env.AURORA_DIAGNOSTIC_DIR) {
     mkdirSync(process.env.AURORA_DIAGNOSTIC_DIR, { recursive: true });
     writeFileSync(join(process.env.AURORA_DIAGNOSTIC_DIR, 'chromium-reference.png'), PNG.sync.write(expectedPng));

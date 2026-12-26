@@ -169,6 +169,7 @@ try {
       canvas: engine.canvas.toDataURL().split(',')[1], rects,
       columns: container._primaryBox.columnRules.length,
       rows: container._primaryBox.rowRules?.length ?? 0,
+    rowRuleSegments: container._primaryBox.rowRules?.map(rule => [rule.x, rule.y, rule.length]) ?? [],
       support: JSON.parse(engine.scriptRuntime.evalScript("JSON.stringify([CSS.supports('column-height', '60px'), CSS.supports('column-wrap', 'wrap'), CSS.supports('column-wrap', 'auto'), CSS.supports('row-rule', '2px solid gold')])")),
     };
   });
@@ -176,7 +177,7 @@ try {
   const wrappedDifference = pixelmatch(wrappedPainted.data, wrappedExpected.data, null, 220, 200);
   const wrappedGeometryMatches = JSON.stringify(wrappedActual.rects) === JSON.stringify(wrappedNativeRects);
   const wrappedOk = wrappedDifference === 0 && wrappedGeometryMatches && wrappedActual.columns === 3 &&
-    wrappedActual.rows === 3 && JSON.stringify(wrappedActual.support) === '[true,true,true,true]';
+    wrappedActual.rows === 1 && wrappedActual.rowRuleSegments.length === 1 && wrappedActual.rowRuleSegments[0][2] === 200 && JSON.stringify(wrappedActual.support) === '[true,true,true,true]';
   console.log((wrappedOk ? 'PASS' : 'FAIL') + ' multicol column-wrap, row/column rules and incomplete final row vs Chromium (' + wrappedDifference + ' píxeles distintos)');
   if (!wrappedOk) {
     console.error(JSON.stringify({ ...wrappedActual, canvas: undefined, wrappedNativeRects, wrappedDifference }, null, 2));
@@ -219,7 +220,7 @@ try {
   const implicitPainted = PNG.sync.read(Buffer.from(implicitActual.canvas, 'base64'));
   const implicitDifference = pixelmatch(implicitPainted.data, implicitExpected.data, null, 220, 200);
   const implicitGeometryMatches = JSON.stringify(implicitActual.rects) === JSON.stringify(implicitNativeRects);
-  const implicitOk = implicitDifference === 0 && implicitGeometryMatches && implicitActual.columns === 3 && implicitActual.rows === 3;
+  const implicitOk = implicitDifference === 0 && implicitGeometryMatches && implicitActual.columns === 3 && implicitActual.rows === 1 && implicitActual.rowRuleSegments.length === 1 && implicitActual.rowRuleSegments[0][2] === 200;
   console.log((implicitOk ? 'PASS' : 'FAIL') + ' multicol column-wrap:auto and row-gap:normal vs Chromium (' + implicitDifference + ' píxeles distintos)');
   if (!implicitOk) {
     console.error(JSON.stringify({ ...implicitActual, canvas: undefined, implicitNativeRects, implicitDifference }, null, 2));

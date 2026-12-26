@@ -1876,13 +1876,22 @@ export class LayoutEngine {
     };
     const recordWrappedRowRules = (before: number[], after: number[], y: number, index: number) => {
       if (!hasRowRule || !box.rowRules || !after.some(value => value > 0)) return;
-      for (let i = 0; i < count; i++) {
-        const occupiedBefore = before[i] > 0, occupiedAfter = after[i] > 0;
-        if (rowVisibility === 'around' && !occupiedBefore && !occupiedAfter) continue;
-        if (rowVisibility === 'between' && (!occupiedBefore || !occupiedAfter)) continue;
-        box.rowRules.push({ x: contentX - box.x + i * (columnWidth + gap), y,
-          length: columnWidth, vertical: false, index, gapCount: Math.max(1, index + 1) });
-      }
+      // A row rule decorates the row gap as one continuous inline-axis edge.
+      // It is not clipped into one segment per column: Chromium and the
+      // multicol gap-decoration model paint through column gaps and across
+      // the vertical column-rule intersections.
+      const occupiedBefore = before.some(value => value > 0);
+      const occupiedAfter = after.some(value => value > 0);
+      if (rowVisibility === 'around' && !occupiedBefore && !occupiedAfter) return;
+      if (rowVisibility === 'between' && (!occupiedBefore || !occupiedAfter)) return;
+      box.rowRules.push({
+        x: contentX - box.x,
+        y,
+        length: count * columnWidth + Math.max(0, count - 1) * gap,
+        vertical: false,
+        index,
+        gapCount: Math.max(1, index + 1),
+      });
     };
     const nextColumn = () => {
       if (column + 1 >= used.length && wrapColumns) {
