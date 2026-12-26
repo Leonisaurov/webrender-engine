@@ -78,7 +78,7 @@ jobs:
           name: aurora-incremental-feature-bundle
           path: |
             ${{ runner.temp }}/aurora-feature.bundle
-          ${{ runner.temp }}/aurora-full.bundle
+            ${{ runner.temp }}/aurora-full.bundle
             ${{ runner.temp }}/aurora-diag
           if-no-files-found: warn
           retention-days: 1
