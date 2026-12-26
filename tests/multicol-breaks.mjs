@@ -215,6 +215,7 @@ try {
       }),
       columns: container._primaryBox.columnRules.length,
       rows: container._primaryBox.rowRules?.length ?? 0,
+      rowRuleSegments: container._primaryBox.rowRules?.map(rule => [rule.x, rule.y, rule.length]) ?? [],
     };
   });
   const implicitPainted = PNG.sync.read(Buffer.from(implicitActual.canvas, 'base64'));
