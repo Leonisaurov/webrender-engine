@@ -719,10 +719,10 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
     case 'column-height': {
       if (value === 'auto') return true;
       const length = parseLengthValue(value);
-      return !!length && (length.type === 'calc' || length.type === 'length' && length.num >= 0 ||
-        length.type === 'percent' && length.num >= 0);
+      return !!length && !value.includes('%') && (length.type === 'calc' ||
+        length.type === 'length' && length.num >= 0 || length.type === 'number' && length.num === 0);
     }
-    case 'column-wrap': return /^(nowrap|wrap)$/.test(value);
+    case 'column-wrap': return /^(auto|nowrap|wrap)$/.test(value);
     case 'column-gap':
       return value === 'normal' || isNonNegativeLengthOrPercentage(value);
     case 'table-layout': return /^(auto|fixed)$/.test(value);

@@ -129,7 +129,7 @@ export const INITIAL_VALUES: Record<string, string> = {
   'align-content': 'normal', 'flex-direction': 'row', 'flex-wrap': 'nowrap',
   'flex-grow': '0', 'flex-shrink': '1', 'flex-basis': 'auto', 'order': '0',
   'row-gap': 'normal', 'column-gap': 'normal',
-  'column-count': 'auto', 'column-width': 'auto', 'column-height': 'auto', 'column-wrap': 'nowrap', 'column-rule-color': 'currentColor',
+  'column-count': 'auto', 'column-width': 'auto', 'column-height': 'auto', 'column-wrap': 'auto', 'column-rule-color': 'currentColor',
   'column-rule-style': 'none', 'column-rule-width': '3px', 'column-span': 'none',
   'row-rule-color': 'currentColor', 'row-rule-style': 'none', 'row-rule-width': '3px',
   'column-rule-break': 'normal', 'row-rule-break': 'normal',

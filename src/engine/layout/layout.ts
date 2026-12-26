@@ -1765,13 +1765,15 @@ export class LayoutEngine {
       : widthBasedCount === null ? parsedCount : Math.min(parsedCount, widthBasedCount));
     const columnWidth = Math.max(0, (contentWidth - gap * (count - 1)) / count);
     const rowGapRaw = cs.get('row-gap') || 'normal';
-    const rowGap = rowGapRaw === 'normal' ? 0
+    // In multicol, `normal` resolves to 1em (unlike grid and flex).
+    const rowGap = rowGapRaw === 'normal' ? cs.fontSizePx
       : Math.max(0, this.resolveLen(cs, rowGapRaw, contentWidth, containerHeight ?? undefined, 'y') ?? 0);
     const columnHeightRaw = cs.get('column-height') || 'auto';
     const columnHeight = columnHeightRaw === 'auto' ? containerHeight
       : Math.max(0, this.resolveLen(cs, columnHeightRaw, contentWidth, containerHeight ?? undefined, 'y') ?? 0);
-    return { count, columnWidth, gap, rowGap, columnHeight,
-      wrap: cs.get('column-wrap') === 'wrap' };
+    const columnWrap = cs.get('column-wrap') || 'auto';
+    const wrap = columnWrap === 'wrap' || columnWrap === 'auto' && columnHeightRaw !== 'auto';
+    return { count, columnWidth, gap, rowGap, columnHeight, wrap };
   }
 
   /** Distributes laid-out lines and block children through column fragmentainers. */
