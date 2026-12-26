@@ -27,9 +27,9 @@ const block = (id, index) => `<div class="item" id="${id}" style="background:hsl
 function fixture(config) {
   const before = Array.from({ length: config.before }, (_, i) => `before-${i + 1}`);
   const after = Array.from({ length: config.after }, (_, i) => `after-${i + 1}`);
-  const tail = Array.from({ length: config.tail }, (_, i) => tail-${i + 1}`);
+  const tail = Array.from({ length: config.tail }, (_, i) => `tail-${i + 1}`);
   const width = config.columns * 90 + (config.columns - 1) * 20;
-  const markup = ``<!doctype html><style>
+  const markup = `<!doctype html><style>
     * { box-sizing: border-box } body { margin: 0 }
     .container { width:${width}px; column-count:${config.columns}; column-width:90px;
       column-height:${config.height}px; column-wrap:wrap; column-fill:auto;
