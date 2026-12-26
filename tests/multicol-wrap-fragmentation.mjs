@@ -56,9 +56,9 @@ try {
     return {
       canvas: engine.canvas.toDataURL().split(',')[1],
       geometry: [...engine.document.querySelectorAll('.line')].map(element => {
-        const rect = element.getBoundingClientRect();
+        const box = element._primaryBox;
         const round = value => Math.round(value * 100) / 100;
-        return [element.dataset.index, round(rect.x), round(rect.y), round(rect.width), round(rect.height)];
+        return [element.dataset.index, round(box.x), round(box.y), round(box.width), round(box.height)];
       }),
       text: paragraph.textContent,
       lines: paragraph._primaryBox.lineInfos.map(line => [line.x, line.y, line.width, line.height]),
