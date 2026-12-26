@@ -25,6 +25,8 @@ jobs:
         run: |
           set -euo pipefail
           git fetch --prune origin '+refs/heads/main:refs/remotes/origin/main' '+refs/heads/codex/multicol-gap-conformance:refs/remotes/origin/codex/multicol-gap-conformance'
+          git checkout --detach refs/remotes/origin/codex/multicol-gap-conformance
+          test "$(git rev-parse HEAD)" = "$(git rev-parse refs/remotes/origin/codex/multicol-gap-conformance)"
           git bundle create "$RUNNER_TEMP/aurora-feature.bundle" refs/remotes/origin/codex/multicol-gap-conformance ^refs/remotes/origin/main
           git bundle verify "$RUNNER_TEMP/aurora-feature.bundle"
           git bundle list-heads "$RUNNER_TEMP/aurora-feature.bundle"
