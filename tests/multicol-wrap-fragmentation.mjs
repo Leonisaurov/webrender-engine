@@ -55,10 +55,9 @@ try {
     const container = engine.document.querySelector('.container');
     return {
       canvas: engine.canvas.toDataURL().split(',')[1],
-      geometry: [...engine.document.querySelectorAll('.line')].map(element => {
-        const box = element._primaryBox;
+      geometry: paragraph._primaryBox.lineInfos.map((line, index) => {
         const round = value => Math.round(value * 100) / 100;
-        return [element.dataset.index, round(box.x), round(box.y), round(box.width), round(box.height)];
+        return [String(index), round(line.x), round(line.y), round(line.width), round(line.height)];
       }),
       text: paragraph.textContent,
       lines: paragraph._primaryBox.lineInfos.map(line => [line.x, line.y, line.width, line.height]),
