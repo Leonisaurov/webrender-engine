@@ -36,7 +36,9 @@ function listProcessGroupMembers(processGroupId) {
           members.push({ pid: Number(entry), state });
         }
       } catch (error) {
-        if (error.code !== 'ENOENT' && error.code !== 'ESRCH' && error.code !== 'EACCES') throw error;
+        // A process can disappear while /proc is scanned. Permission failures
+        // are different: they make ownership unverifiable and must fail closed.
+        if (error.code !== 'ENOENT' && error.code !== 'ESRCH') throw error;
       }
     }
     return members;
@@ -52,6 +54,46 @@ function listProcessGroupMembers(processGroupId) {
   }
 }
 
+function runPowerShellJson(script) {
+  const output = execFileSync('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', script], { encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  if (!output) return [];
+  const parsed = JSON.parse(output);
+  return Array.isArray(parsed) ? parsed : [parsed];
+}
+function captureWindowsProcessTree(rootPid) {
+  const script = [
+    "$ErrorActionPreference = 'Stop'", '$all = @(Get-CimInstance Win32_Process)',
+    "$owned = New-Object 'System.Collections.Generic.HashSet[uint32]'",
+    `[void]$owned.Add([uint32]${rootPid})`, '$changed = $true', 'while ($changed) {',
+    '  $changed = $false', '  foreach ($item in $all) {',
+    '    if ($owned.Contains([uint32]$item.ParentProcessId) -and $owned.Add([uint32]$item.ProcessId)) { $changed = $true }',
+    '  }', '}',
+    '$items = @($all | Where-Object { $owned.Contains([uint32]$_.ProcessId) } | ForEach-Object { [pscustomobject]@{ pid=[uint32]$_.ProcessId; created=$_.CreationDate.ToUniversalTime().Ticks } })',
+    'ConvertTo-Json -InputObject $items -Compress',
+  ].join('; ');
+  const tree = runPowerShellJson(script);
+  if (!tree.some((entry) => Number(entry.pid) === rootPid)) throw new Error(`Could not snapshot Chromium PID ${rootPid} and its descendants before shutdown`);
+  return tree.map((entry) => ({ pid: Number(entry.pid), created: String(entry.created) }));
+}
+function isWindowsProcessInstanceAlive(instance) {
+  const script = [
+    "$ErrorActionPreference = 'Stop'", '$all = @(Get-CimInstance Win32_Process)',
+    `$item = $all | Where-Object { [uint32]$_.ProcessId -eq [uint32]${instance.pid} } | Select-Object -First 1`,
+    `if ($null -ne $item -and $item.CreationDate.ToUniversalTime().Ticks -eq [long]${instance.created}) { 'true' } else { 'false' }`,
+  ].join('; ');
+  const result = execFileSync('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', script], { encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  if (result !== 'true' && result !== 'false') throw new Error(`Could not verify Windows process ${instance.pid}: ${result}`);
+  return result === 'true';
+}
+function terminateWindowsProcessInstance(instance) {
+  const script = [
+    "$ErrorActionPreference = 'Stop'",
+    `$item = Get-CimInstance Win32_Process -Filter 'ProcessId = ${instance.pid}'`,
+    `if ($null -ne $item -and $item.CreationDate.ToUniversalTime().Ticks -eq [long]${instance.created}) { Stop-Process -Id ${instance.pid} -Force -ErrorAction Stop; 'terminated' } else { 'already-exited' }`,
+  ].join('; ');
+  const result = execFileSync('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', script], { encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  if (result !== 'terminated' && result !== 'already-exited') throw new Error(`Could not terminate owned Windows process ${instance.pid}: ${result}`);
+}
 function signalOwnedTree(proc, signal) {
   if (!proc.pid) return;
   if (process.platform === 'win32') {
@@ -72,77 +114,64 @@ function signalOwnedTree(proc, signal) {
   }
 }
 
-async function stopChromium(proc, options = {}) {
+function trackProcessLifecycle(proc) {
+  const lifecycle = { closed: false, code: null, signal: null };
+  lifecycle.closePromise = new Promise((resolve) => {
+    proc.once('close', (code, signal) => { lifecycle.closed = true; lifecycle.code = code; lifecycle.signal = signal; resolve(lifecycle); });
+  });
+  return lifecycle;
+}
+async function stopChromium(proc, lifecycle, options = {}) {
   const processGroupId = proc.pid;
   const gracefulSignal = options.signal ?? 'SIGTERM';
-  let rootClosed = proc.exitCode !== null || proc.signalCode !== null;
-  proc.once('close', () => { rootClosed = true; });
+  const inspectProcessGroup = options.inspectProcessGroup ?? listProcessGroupMembers;
+  const timeouts = { groupGraceMs: options.timeouts?.groupGraceMs ?? 750, groupTermMs: options.timeouts?.groupTermMs ?? 750, groupKillMs: options.timeouts?.groupKillMs ?? 1500, rootCloseMs: options.timeouts?.rootCloseMs ?? 1000 };
   const waitForRootClose = async (timeoutMs) => {
-    if (rootClosed) return true;
-    return new Promise((resolve) => {
-      const finish = (closed) => {
-        clearTimeout(timer);
-        proc.off('close', onClose);
-        resolve(closed);
-      };
-      const onClose = () => { rootClosed = true; finish(true); };
-      const timer = setTimeout(() => finish(false), timeoutMs);
-      proc.once('close', onClose);
-      if (rootClosed) finish(true);
-    });
+    if (lifecycle.closed) return true;
+    let timer;
+    const timeout = new Promise((resolve) => { timer = setTimeout(() => resolve(false), timeoutMs); });
+    const closed = await Promise.race([lifecycle.closePromise.then(() => true), timeout]);
+    clearTimeout(timer);
+    return closed;
   };
-  const members = () => processGroupId ? listProcessGroupMembers(processGroupId) : [];
+  const members = () => processGroupId ? inspectProcessGroup(processGroupId) : [];
   const waitForGroupExit = async (timeoutMs) => {
     const deadline = Date.now() + timeoutMs;
     while (Date.now() < deadline) {
       if (members().length === 0) return true;
-      // This bounded observation checks OS process state; it is not used as a
-      // guessed shutdown delay. The profile stays untouched until the group is gone.
       await new Promise((resolve) => setTimeout(resolve, Math.min(20, deadline - Date.now())));
     }
     return members().length === 0;
   };
-
   if (!processGroupId) {
-    const closed = await waitForRootClose(1000);
-    if (!closed) throw new Error('Chromium spawn failed without a PID but did not close its process handle');
-    return;
+    if (await waitForRootClose(timeouts.rootCloseMs)) return;
+    throw new Error('Chromium spawn failed without a PID and its ChildProcess handle did not close');
   }
-
   if (process.platform === 'win32') {
-    if (proc.exitCode === null && proc.signalCode === null) {
-      try { proc.kill(gracefulSignal); }
-      catch (error) { if (error.code !== 'ESRCH') throw error; }
+    if (!lifecycle.windowsTreeSnapshot?.length) throw new Error(`Cannot verify the Chromium process tree for PID ${processGroupId}; profile must be retained`);
+    for (const instance of [...lifecycle.windowsTreeSnapshot].reverse()) {
+      if (isWindowsProcessInstanceAlive(instance)) terminateWindowsProcessInstance(instance);
     }
-    if (!(await waitForRootClose(750))) signalOwnedTree(proc, 'SIGTERM');
-    if (!(await waitForRootClose(750))) signalOwnedTree(proc, 'SIGKILL');
-    if (!(await waitForRootClose(1500))) {
-      throw new Error(`Chromium PID ${processGroupId} did not exit after taskkill /T /F`);
-    }
+    const deadline = Date.now() + timeouts.groupKillMs;
+    let survivors = [];
+    do {
+      survivors = lifecycle.windowsTreeSnapshot.filter((entry) => isWindowsProcessInstanceAlive(entry));
+      if (!survivors.length) break;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    } while (Date.now() < deadline);
+    if (survivors.length) throw new Error(`Chromium process tree ${processGroupId} survived termination: ${JSON.stringify(survivors)}`);
+    if (!(await waitForRootClose(timeouts.rootCloseMs))) throw new Error(`Chromium root process ${processGroupId} did not emit close after its tree exited`);
     return;
   }
-
-  if (proc.exitCode === null && proc.signalCode === null) {
-    try { proc.kill(gracefulSignal); }
-    catch (error) { if (error.code !== 'ESRCH') throw error; }
-  }
-
-  // The root can exit while descendants continue to hold files. Check the
-  // complete detached process group independently of ChildProcess#exit.
-  if (!(await waitForGroupExit(750))) {
+  if (!lifecycle.closed) { try { proc.kill(gracefulSignal); } catch (error) { if (error.code !== 'ESRCH') throw error; } }
+  if (!(await waitForGroupExit(timeouts.groupGraceMs))) {
     signalOwnedTree(proc, 'SIGTERM');
-    if (!(await waitForGroupExit(750))) {
+    if (!(await waitForGroupExit(timeouts.groupTermMs))) {
       signalOwnedTree(proc, 'SIGKILL');
-      if (!(await waitForGroupExit(1500))) {
-        const survivors = members();
-        throw new Error(`Chromium process group ${processGroupId} survived SIGKILL: ${JSON.stringify(survivors)}`);
-      }
+      if (!(await waitForGroupExit(timeouts.groupKillMs))) throw new Error(`Chromium process group ${processGroupId} survived SIGKILL: ${JSON.stringify(members())}`);
     }
   }
-
-  if (!(await waitForRootClose(1000))) {
-    throw new Error(`Chromium root process ${processGroupId} did not emit close after its group exited`);
-  }
+  if (!(await waitForRootClose(timeouts.rootCloseMs))) throw new Error(`Chromium root process ${processGroupId} did not emit close after its process group exited`);
 }
 
 class Connection {
@@ -192,7 +221,11 @@ async function connect(url) {
   const ws = new WebSocket(url);
   await new Promise((resolve, reject) => {
     ws.addEventListener('open', resolve, { once: true });
-    ws.addEventListener('error', reject, { once: true });
+    ws.addEventListener('error', (event) => {
+      const cause = event?.error;
+      const detail = cause?.message ?? event?.message ?? 'WebSocket connection failed';
+      reject(new Error(`CDP WebSocket connection failed: ${detail}`, cause ? { cause } : undefined));
+    }, { once: true });
   });
   return new Connection(ws);
 }
@@ -295,7 +328,7 @@ export class Page {
   }
 }
 
-export async function launch(options = {}) {
+async function launchInternal(options = {}, lifecycleHooks = {}) {
   const executablePath = options.executablePath
     || CHROME_CANDIDATES.find((p) => existsSync(p));
   if (!executablePath) throw new Error('No se encontró un ejecutable de Chromium (define CHROMIUM_PATH)');
@@ -314,17 +347,26 @@ export async function launch(options = {}) {
   ];
   // Cada navegador tiene su propio grupo para que los procesos renderer/GPU
   // también se cierren si una auditoría falla antes de llamar browser.close().
-  const proc = spawn(executablePath, args, {
-    detached: process.platform !== 'win32',
-    stdio: ['ignore', 'pipe', 'pipe'],
-    env: options.env ? { ...process.env, ...options.env } : process.env,
-  });
   const cleanupProfile = () => {
     // One strict removal attempt. ENOTEMPTY and all other filesystem errors
     // remain visible; never remove the directory before process ownership ends.
     rmSync(profile, { recursive: true, force: true });
     if (existsSync(profile)) throw new Error(`Chromium profile still exists after removal: ${profile}`);
   };
+  let proc;
+  let processLifecycle;
+  try {
+    proc = spawn(executablePath, args, {
+      detached: process.platform !== 'win32',
+      stdio: ['ignore', 'pipe', 'pipe'],
+      env: options.env ? { ...process.env, ...options.env } : process.env,
+    });
+    processLifecycle = trackProcessLifecycle(proc);
+  } catch (spawnError) {
+    try { cleanupProfile(); }
+    catch (cleanupError) { throw new AggregateError([spawnError, cleanupError], `Chromium spawn failed and its profile could not be removed: ${profile}`); }
+    throw spawnError;
+  }
   const emergencyCleanup = () => {
     // Node's synchronous exit hook cannot await process-tree termination.
     // Kill the owned group, but deliberately leave the profile in place rather
@@ -334,7 +376,15 @@ export async function launch(options = {}) {
         if (process.platform === 'win32') proc.kill('SIGKILL');
         else process.kill(-proc.pid, 'SIGKILL');
       }
-    } catch { /* the operating system has already reaped the process */ }
+    } catch (error) {
+      if (error.code === 'ESRCH') return;
+      try {
+        process.stderr.write(
+          `[Aurora CDP] Emergency process-tree termination failed for PID ${proc.pid}; ` +
+          `profile retained at ${profile}: ${error.stack ?? error}\n`,
+        );
+      } catch { /* the parent process is already closing its stdio */ }
+    }
   };
   process.once('exit', emergencyCleanup);
 
@@ -378,7 +428,8 @@ export async function launch(options = {}) {
   } catch (error) {
     let shutdownError;
     try {
-      await stopChromium(proc);
+      if (process.platform === 'win32' && proc.pid && !processLifecycle.closed) processLifecycle.windowsTreeSnapshot = captureWindowsProcessTree(proc.pid);
+      await stopChromium(proc, processLifecycle, lifecycleHooks);
     } catch (failure) {
       shutdownError = failure;
     }
@@ -426,6 +477,7 @@ export async function launch(options = {}) {
     async close() {
       if (this.closePromise) return this.closePromise;
       this.closePromise = (async () => {
+        if (process.platform === 'win32' && !processLifecycle.closed) processLifecycle.windowsTreeSnapshot = captureWindowsProcessTree(proc.pid);
         for (const page of pages) await page.close().catch(() => {});
 
         // Browser.close may close the WebSocket without replying. Bound the
@@ -440,7 +492,7 @@ export async function launch(options = {}) {
         try { conn.ws.close(); } catch (error) { closeRequestError ??= error; }
 
         try {
-          await stopChromium(proc);
+          await stopChromium(proc, processLifecycle, lifecycleHooks);
         } catch (shutdownError) {
           const detail = closeRequestError ? [closeRequestError, shutdownError] : [shutdownError];
           throw new AggregateError(detail, `Chromium shutdown could not be verified; profile retained at ${profile}`);
@@ -459,5 +511,8 @@ export async function launch(options = {}) {
   return browser;
 }
 
+// Public compatibility surface; lifecycle adapters remain test-only.
+export async function launch(options = {}) { return launchInternal(options); }
+export async function launchForTests(options = {}, lifecycleHooks = {}) { return launchInternal(options, lifecycleHooks); }
 // Compatibilidad con el estilo de Playwright usado en las pruebas.
 export default { chromium: { launch } };
