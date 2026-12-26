@@ -1,3 +1,5 @@
+import { touchesDamage, type Rect } from '../graphics/damage';
+import { pageCanvasSurface } from '../graphics/canvas2d';
 // Paint Engine — convierte el árbol de cajas en un orden de pintura correcto
 // (stacking contexts, z-index, fases CSS) y lo dibuja con Canvas 2D:
 // fondos (color/gradientes/imagen), bordes con radios, sombras, texto,
@@ -144,6 +146,7 @@ export interface PaintOptions {
   viewportWidth: number;
   viewportHeight: number;
   dpr: number;
+  damageRects?: readonly Rect[];
   /** resaltados de devtools */
   highlightElement?: Element | null;
   hoverElement?: Element | null;
@@ -182,12 +185,14 @@ interface TextPaintInfo {
 
 export class PaintEngine {
   private ctx: CanvasRenderingContext2D;
+  private damageScratch: HTMLCanvasElement | null = null;
+  releaseGraphicsScratch() { if(this.damageScratch){this.damageScratch.width=this.damageScratch.height=0;this.damageScratch=null;} }
   private imageResolver: (url: string) => HTMLImageElement | null;
   private paintingTopLayerDialog = false;
   private selectionRange: { start: number; end: number } | null = null;
   private selectionTextOffsets = new Map<object, number>();
   private paintedRunsWithStyle: PaintedRun[] = [];
-  stats = { boxes: 0, runs: 0, timeMs: 0 };
+  stats = { boxes: 0, runs: 0, timeMs: 0, partial: false, damagePixels: 0 };
   /** sondeo: qué cajas pintan sobre un punto dado (debug) */
   probePoint: { x: number; y: number } | null = null;
   /** caché de capas difuminadas (filter: blur) — key uid|w|h|blur|ver */
@@ -232,6 +237,8 @@ export class PaintEngine {
   private isolationDepth = 0;
   /** Overflow clip geometry is shared by bounds rebuilding and painting within one frame. */
   private overflowClipCache = new WeakMap<Box, OverflowClipGeometry | null>();
+  private paintBoundsRoot: Box | null = null;
+  private paintBoundsVersion = -1;
   probeHits: string[] = [];
 
   constructor(
@@ -386,6 +393,26 @@ export class PaintEngine {
    * el scroll se aplica como traslación (fixed lo ignora).
    */
   paint(root: Box, opts: PaintOptions) {
+    const damage = opts.damageRects;
+    this.stats.partial = !!damage?.length;
+    this.stats.damagePixels = (damage?.length ? damage.reduce((sum,r)=>sum+r.w*r.h,0) : opts.viewportWidth*opts.viewportHeight)*opts.dpr*opts.dpr;
+    if (!damage?.length) return this.paintFrame(root,opts);
+    // Rasterize selected display items without a tile clip: Skia can change
+    // edge coverage when a clip intersects a rounded or transformed primitive.
+    // Copy only the damaged device pixels, preserving the existing framebuffer.
+    const output=this.ctx,w=output.canvas.width,h=output.canvas.height,start=performance.now();
+    if(w*h>8_388_608){this.stats.partial=false;this.stats.damagePixels=w*h;return this.paintFrame(root,{...opts,damageRects:undefined});}
+    const scratch=this.damageScratch??=(document.createElement('canvas'));
+    if(scratch.width!==w||scratch.height!==h){scratch.width=w;scratch.height=h;}
+    const raster=scratch.getContext('2d',output.getContextAttributes?.());
+    if(!raster){this.stats.partial=false;this.stats.damagePixels=w*h;return this.paintFrame(root,{...opts,damageRects:undefined});}
+    this.ctx=raster;
+    try{this.paintFrame(root,opts);}finally{this.ctx=output;}
+    output.save();try{output.setTransform(1,0,0,1,0,0);output.globalAlpha=1;output.globalCompositeOperation='source-over';output.filter='none';output.shadowColor='transparent';output.imageSmoothingEnabled=false;
+      for(const r of damage){const x=Math.round(r.x*opts.dpr),y=Math.round(r.y*opts.dpr),rw=Math.round(r.w*opts.dpr),rh=Math.round(r.h*opts.dpr);output.clearRect(x,y,rw,rh);output.drawImage(scratch,x,y,rw,rh,x,y,rw,rh);}
+    }finally{output.restore();}this.stats.timeMs=performance.now()-start;
+  }
+  private paintFrame(root: Box, opts: PaintOptions) {
     const start = performance.now();
     const ctx = this.ctx;
     const dpr = opts.dpr;
@@ -438,8 +465,11 @@ export class PaintEngine {
     };
     // límites de pintura (visual overflow) + marcas de fixed: una pasada O(n)
     // antes de pintar permite culling por viewport sin perder hijos escapados
-    this.overflowClipCache = new WeakMap();
-    this.rebuildPaintBounds(root);
+    if (!opts.damageRects || this.paintBoundsRoot !== root || this.paintBoundsVersion !== this.paintVersion) {
+      this.overflowClipCache = new WeakMap();
+      this.rebuildPaintBounds(root);
+      this.paintBoundsRoot = root; this.paintBoundsVersion = this.paintVersion;
+    }
 
     // Contenido con scroll (los fixed se pintan aparte, sin scroll)
     ctx.save();
@@ -450,6 +480,8 @@ export class PaintEngine {
     // fixed anchored to the viewport and absolute boxes detached at the root
     for (const fb of (root as any)._rootAbsoluteBoxes ?? []) {
       if (this.isInsideContentVisibilityHidden(fb.element)) continue;
+      const damageBounds=(fb as any)._paintBounds as Rect|undefined;
+      if(opts.damageRects&&damageBounds&&!touchesDamage({x:damageBounds.x-(fb.positioned==='fixed'?0:opts.scrollX),y:damageBounds.y-(fb.positioned==='fixed'?0:opts.scrollY),w:damageBounds.w,h:damageBounds.h},opts.damageRects,2))continue;
       ctx.save();
       // Absolute boxes without a containing block are painted from a detached
       // root list, but remain in document coordinates and scroll with the page.
@@ -1327,6 +1359,18 @@ export class PaintEngine {
       this.paintImage(box, pctx);
     } else if (!hiddenContents && box.element.tagName === 'svg') {
       this.paintSvgInline(box, pctx);
+    } else if (!hiddenContents && box.element.tagName === 'canvas') {
+      const surface = pageCanvasSurface(box.element);
+      if (surface && surface.width && surface.height) {
+        ctx.save();
+        if (box.borderRadius.some(([rx, ry]) => rx > 0 && ry > 0)) {
+          ctx.beginPath(); roundedRectElliptical(ctx, box.x, box.y, box.width, box.height, box.borderRadius); ctx.clip();
+        }
+        ctx.beginPath(); ctx.rect(box.contentX, box.contentY, box.contentW, box.contentH); ctx.clip();
+        ctx.imageSmoothingEnabled = !/^(?:pixelated|crisp-edges)$/.test(box.style.get('image-rendering'));
+        const target = objectFitRect(box, surface.width, surface.height, pctx.opts);
+        ctx.drawImage(surface, target.x, target.y, target.width, target.height); ctx.restore();
+      }
     } else if (!hiddenContents && box.element.tagName === 'video') {
       this.paintVideo(box, pctx);
     }
@@ -1775,6 +1819,7 @@ export class PaintEngine {
       let vy = fixedToViewport ? child.y : (pb ? pb.y : child.y) + pctx.scrollY;
       const vw = fixedToViewport ? child.width : (pb ? pb.w : child.width);
       const vh = fixedToViewport ? child.height : (pb ? pb.h : child.height);
+      if (pctx.opts.damageRects && pb && !touchesDamage({x:vx,y:vy,w:vw,h:vh},pctx.opts.damageRects,2)) return;
       const M = 160;
       if (!perspective3D && (vx > pctx.opts.viewportWidth + M || vy > pctx.opts.viewportHeight + M ||
           vx + vw < -M || vy + vh < -M)) {

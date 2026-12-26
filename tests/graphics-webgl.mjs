@@ -1,0 +1,23 @@
+import pw from './cdp.mjs';
+import { PNG } from 'pngjs';
+import { mkdir,writeFile } from 'node:fs/promises';
+import assert from 'node:assert/strict';
+const base=process.env.BASE_URL||'http://127.0.0.1:3000',out=process.env.GRAPHICS_OUT||'artifacts/graphics-e1',width=480,height=320;
+await mkdir(out,{recursive:true});const browser=await pw.chromium.launch({softwareGL:true});
+try{
+ const page=await browser.newPage({viewport:{width,height}});
+ await page.goto(`${base}/?doc=/target/graphics-webgl.html&vw=${width}&vh=${height}`,{waitUntil:'domcontentloaded',timeout:15000});
+ assert.ok((await page.evaluate(()=>location.href)).startsWith(base));await page.waitForFunction(()=>window.__ENGINE__?.ready===true,null,{timeout:60000});
+ await page.waitForFunction(()=>window.__ENGINE__.scriptRuntime.evalScript('glFailure!==null||glFrames===6'),null,{timeout:15000});
+ const actual=await page.evaluate(()=>{const e=window.__ENGINE__;e.flushLayout();e.paint();return {failure:e.scriptRuntime.evalScript('glFailure'),checks:e.scriptRuntime.evalScript('glChecks'),image:e.canvas.toDataURL(),stats:e.scriptRuntime.graphicsStats};});
+ console.log('guest',actual.failure,actual.checks);assert.equal(actual.failure,null,actual.failure);assert.equal(actual.stats.contexts,2);
+ // Capture actual frames from independent guest executions (no pre-rendered images).
+ for(let i=0;i<8;i++){const image=await page.evaluate(i=>{const e=window.__ENGINE__;e.scriptRuntime.evalScript(`renderGL(${.5+i*.25})`);e.paint();return e.canvas.toDataURL();},i);await writeFile(`${out}/gl-frame-${i}.png`,Buffer.from(image.split(',')[1],'base64'));}
+ const ref=await browser.newPage({viewport:{width,height}});await ref.send('Page.bringToFront');await ref.goto(`${base}/target/graphics-webgl.html`,{waitUntil:'domcontentloaded',timeout:15000});await ref.waitForFunction(()=>glFailure!==null||glFrames===6,null,{timeout:10000});const expected=await ref.evaluate(()=>({checks:glChecks,failure:glFailure}));assert.equal(expected.failure,null,expected.failure);
+ const png=Buffer.from(actual.image.split(',')[1],'base64'),reference=await ref.screenshot();await writeFile(`${out}/gl-aurora.png`,png);await writeFile(`${out}/gl-chromium.png`,reference);
+ const a=PNG.sync.read(png),b=PNG.sync.read(reference);let changed=0,max=0;const diff=new PNG({width,height});for(let y=0;y<height;y++)for(let x=0;x<width;x++){const i=(y*width+x)*4;let d=0;for(let c=0;c<4;c++)d=Math.max(d,Math.abs(a.data[i+c]-b.data[i+c]));diff.data.set([d,0,0,255],i);if(y>=55&&y<265&&x>=50&&x<430){if(d>2)changed++;max=Math.max(max,d);}}
+ await writeFile(`${out}/gl-diff.png`,PNG.sync.write(diff));await page.send('Page.bringToFront');
+ const lifecycle=await page.evaluate(async()=>{const e=window.__ENGINE__,r=e.scriptRuntime;const negative=r.evalScript(`(function(){let budget=false,forged=false;try{guestGL.bufferData(guestGL.ARRAY_BUFFER,1000000000,guestGL.STATIC_DRAW)}catch(e){budget=true;}try{guestGL.bindBuffer(guestGL.ARRAY_BUFFER,{ref:1})}catch(e){forged=true;}return {budget,forged};})()`);const ext=r.evalScript('var lose=guestGL.getExtension("WEBGL_lose_context");!!lose');let lost=false,restored=false;if(ext){r.evalScript('lose.loseContext()');for(let i=0;i<50&&!lost;i++){await new Promise(r=>setTimeout(r,50));lost=r.evalScript('guestGL.isContextLost()');}await new Promise(r=>setTimeout(r,100));r.evalScript('lose.restoreContext()');for(let i=0;i<100&&!restored;i++){await new Promise(r=>setTimeout(r,50));restored=r.evalScript('!guestGL.isContextLost()');}}await e.loadDocument('<body>New document</body>',location.origin+'/new');return {negative,ext,lost,restored,after:r.graphicsStats};});
+ const report={checks:actual.checks,reference:expected.checks,comparison:{pixels:79800,changed,max},lifecycle,backend:'Chromium ANGLE SwiftShader software rendering (not physical GPU)'};await writeFile(`${out}/gl-report.json`,JSON.stringify(report,null,2));console.log(report);
+ assert.deepEqual(actual.checks,expected.checks);assert.deepEqual(actual.checks.fboPixel,[32,64,128,255]);assert.deepEqual(actual.checks.corner,[13,26,38,255]);assert.notDeepEqual(actual.checks.center,actual.checks.corner);assert.deepEqual(actual.checks.mrt0,[255,0,0,255]);assert.deepEqual(actual.checks.mrt1,[0,255,0,255]);assert.equal(actual.checks.error,0);assert.equal(actual.checks.error2,0);assert.equal(actual.checks.isolated,true);assert.equal(lifecycle.negative.budget,true);assert.equal(lifecycle.negative.forged,true);assert.equal(lifecycle.after.contexts,0);assert.ok(changed/79800<.005,'WebGL composition mismatch');if(lifecycle.ext){assert.equal(lifecycle.lost,true);assert.equal(lifecycle.restored,true);}
+}finally{await browser.close();}

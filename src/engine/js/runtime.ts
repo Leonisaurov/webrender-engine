@@ -1,3 +1,5 @@
+import { installWebGPU } from '../graphics/webgpu';
+import { CanvasRegistry, bindPageCanvas, installCanvasGlobals } from '../graphics/canvas2d';
 import { supportsCondition, supportsDeclaration } from '../css/supports';
 import { hasPreserved3DContext } from '../css/preserve-3d';
 import { establishesFixedContainingBlock } from '../css/containing-block';
@@ -63,6 +65,14 @@ export class ScriptRuntime {
   vm: QJSRuntime | null = null;
   ctx: QuickJSContext | null = null;
   engine: any;
+  private graphics = new CanvasRegistry();
+  private gpuBridge:ReturnType<typeof installWebGPU>=null;
+  resetGraphics() { this.graphics.clear(); }
+  // Navigation replaces the Document object; newly created graphics must bind
+  // to its active owner. This refresh does not reset the rest of the JS realm.
+  bindCurrentDocument() { if (this.ctx) this.setPropD(this.ctx.global, 'document', this.wrapNode(this.engine.document)); }
+  get graphicsStats() { return this.graphics.stats; }
+  get webgpuStats() { return this.graphics.gpu.stats; }
   private nodeWrappers = new Map<any, QuickJSHandle>();
   private nodeByUid = new Map<number, any>();
   private timerHandles = new Map<number, QuickJSHandle>();
@@ -112,6 +122,8 @@ export class ScriptRuntime {
   }
 
   dispose() {
+    this.gpuBridge?.dispose();
+    this.resetGraphics();
     for (const id of [...this.listenerHandles.keys()]) this.releaseListener(id);
     for (const [id, handles] of this.mutationObserverHandles) {
       destroyMutationObserver(id);
@@ -337,6 +349,11 @@ export class ScriptRuntime {
     this.nodeWrappers.set(node, obj);
     this.nodeByUid.set(node.uid, node);
     this.defineNodeProperties(node, obj);
+    if (node.tagName === 'canvas') bindPageCanvas(ctx, obj, node, this.engine, this.graphics, id => this.nodeByUid.get(id),this.gpuBridge?.canvasFactory);
+    if (node.tagName === 'img') {
+      for (const key of ['naturalWidth', 'naturalHeight']) ctx.defineProp(obj, key, { get: () => ctx.newNumber(node._loadedImage?.[key] ?? 0), enumerable: true });
+      ctx.defineProp(obj, 'complete', { get: () => node._loadedImage?.complete || node._imageFailed || !node.getAttribute('src') ? ctx.true : ctx.false, enumerable: true });
+    }
     return obj.dup();
   }
 
@@ -564,11 +581,13 @@ export class ScriptRuntime {
       });
       method('setAttribute', (...args) => {
         node.setAttribute(ctx.getString(args[0]), ctx.getString(args[1]));
+        this.graphics.attributesChanged(node, ctx.getString(args[0]));
         this.engine.invalidate('layout');
         return ctx.undefined;
       });
       method('removeAttribute', (...args) => {
         node.removeAttribute(ctx.getString(args[0]));
+        this.graphics.attributesChanged(node, ctx.getString(args[0]));
         this.engine.invalidate('layout');
         return ctx.undefined;
       });
@@ -583,6 +602,7 @@ export class ScriptRuntime {
       // toggleAttribute(name, force?) — devuelve true si el atributo queda presente.
       method('toggleAttribute', (...args) => {
         const name = ctx.getString(args[0]);
+        const before = node.hasAttribute(name);
         const hasForce = args.length > 1 && ctx.typeof(args[1]) !== 'undefined';
         const force = hasForce ? this.toBoolean(args[1]) : undefined;
         const present = typeof node.toggleAttribute === 'function'
@@ -592,6 +612,7 @@ export class ScriptRuntime {
           if (present) node.setAttribute(name, '');
           else node.removeAttribute(name);
         }
+        if (before !== present) this.graphics.attributesChanged(node, name);
         // Los atributos booleanos cambian validación/estado: recascada completa.
         this.engine.invalidate('style');
         return present ? ctx.true : ctx.false;
@@ -1645,6 +1666,7 @@ export class ScriptRuntime {
     const global = ctx.global;
     this.taskStartTime = performance.now();
     this.listenerEquals = ctx.unwrapResult(ctx.evalCode('(function(a, b) { return a === b; })', '<listener-identity>'));
+    installCanvasGlobals(ctx);
 
     const setProp = (obj: QuickJSHandle, name: string, value: QuickJSHandle) => {
       ctx.setProp(obj, name, value);
@@ -1905,6 +1927,7 @@ export class ScriptRuntime {
     setProp(nav, 'platform', ctx.newString('AuroraSandbox'));
     ctx.setProp(nav, 'sendBeacon', ctx.newFunction('sendBeacon', () => ctx.newNumber(0)));
     setProp(global, 'navigator', nav);
+    this.gpuBridge = installWebGPU(ctx,this.graphics.gpu,()=>this.pumpJobs());
 
     });
     step('console', () => {
