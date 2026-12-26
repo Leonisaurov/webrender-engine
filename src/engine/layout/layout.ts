@@ -68,7 +68,14 @@ function requestShapeImage(resources: any, element: Element, url: string) {
   requested.add(url);
   void resources.loadImage(url);
 }
-interface MultiColumnGeometry { count: number; columnWidth: number; gap: number }
+interface MultiColumnGeometry {
+  count: number;
+  columnWidth: number;
+  gap: number;
+  rowGap: number;
+  columnHeight: number | null;
+  wrap: boolean;
+}
 
 export const INTRINSIC_SENTINEL = 100000;
 
@@ -982,7 +989,7 @@ export class LayoutEngine {
     const verticalInlineFlow = hasVerticalWriting && !flow.seq.some(item => item.kind === 'block');
     const verticalInlineExtent = height0 ?? Math.max(0,
       (cb.availableHeight ?? cb.height ?? this.viewport.height) - padH - borderH);
-    const multiColumns = verticalInlineFlow ? null : this.multiColumnGeometry(cs, innerW);
+    const multiColumns = verticalInlineFlow ? null : this.multiColumnGeometry(cs, innerW, height0);
     const flowWidth = multiColumns?.columnWidth ?? (verticalInlineFlow ? verticalInlineExtent : innerW);
     const formattingContextRoot = opts?.isFormattingContextRoot || containerType !== 'normal' ||
       cs.hasContainment('layout') || !!multiColumns;
@@ -1740,7 +1747,7 @@ export class LayoutEngine {
     return contentEnd - geom.y;
   }
 
-  private multiColumnGeometry(cs: ComputedStyle, contentWidth: number): MultiColumnGeometry | null {
+  private multiColumnGeometry(cs: ComputedStyle, contentWidth: number, containerHeight: number | null): MultiColumnGeometry | null {
     const countRaw = cs.get('column-count') || 'auto';
     const widthRaw = cs.get('column-width') || 'auto';
     if (countRaw === 'auto' && widthRaw === 'auto') return null;
@@ -1757,7 +1764,16 @@ export class LayoutEngine {
     const count = Math.min(1000, parsedCount === null ? widthBasedCount ?? 1
       : widthBasedCount === null ? parsedCount : Math.min(parsedCount, widthBasedCount));
     const columnWidth = Math.max(0, (contentWidth - gap * (count - 1)) / count);
-    return { count, columnWidth, gap };
+    const rowGapRaw = cs.get('row-gap') || 'normal';
+    // In multicol, `normal` resolves to 1em (unlike grid and flex).
+    const rowGap = rowGapRaw === 'normal' ? cs.fontSizePx
+      : Math.max(0, this.resolveLen(cs, rowGapRaw, contentWidth, containerHeight ?? undefined, 'y') ?? 0);
+    const columnHeightRaw = cs.get('column-height') || 'auto';
+    const columnHeight = columnHeightRaw === 'auto' ? containerHeight
+      : Math.max(0, this.resolveLen(cs, columnHeightRaw, contentWidth, containerHeight ?? undefined, 'y') ?? 0);
+    const columnWrap = cs.get('column-wrap') || 'auto';
+    const wrap = columnWrap === 'wrap' || columnWrap === 'auto' && columnHeightRaw !== 'auto';
+    return { count, columnWidth, gap, rowGap, columnHeight, wrap };
   }
 
   /** Distributes laid-out lines and block children through column fragmentainers. */
@@ -1765,7 +1781,7 @@ export class LayoutEngine {
     box: Box, contentX: number, contentY: number, contentWidth: number,
     columns: MultiColumnGeometry, contentHeight: number, explicitHeight: number | null, fill: string,
   ): number {
-    const { count, columnWidth, gap } = columns;
+    const { count, columnWidth, gap, rowGap } = columns;
     box.columns = { count, width: columnWidth, gap };
     box.columnRules = [];
     if (count < 2) return contentHeight;
@@ -1797,9 +1813,14 @@ export class LayoutEngine {
     if (fill !== 'auto' && explicitHeight === null && box.lines.length > 0) {
       targetHeight = balanceHeight(box.lineInfos.map(line => line.height), targetHeight);
     }
+    if (columns.columnHeight !== null) targetHeight = Math.min(targetHeight, Math.max(1, columns.columnHeight));
+    const rowColumnHeight = columns.columnHeight ?? targetHeight;
+    const hasSpanner = box.children.some(child => child.style.get('column-span') === 'all');
+    // Wrapped column sets may be separated by column spanners. A spanner
+    // closes the current row/set below; content after it starts a fresh set.
+    const wrapColumns = columns.wrap && count > 1;
     let rowY = contentY;
     const defaultTargetHeight = targetHeight;
-    const hasSpanner = box.children.some(child => child.style.get('column-span') === 'all');
     const remainingHeight = () => explicitHeight === null ? Infinity : Math.max(0, explicitHeight - (rowY - contentY));
     let column = 0;
     // `used` is the block-flow cursor inside each column. Floats do not move
@@ -1812,7 +1833,15 @@ export class LayoutEngine {
     const ruleStyle = box.style.get('column-rule-style');
     const hasRule = ruleStyle !== 'none' && ruleStyle !== 'hidden' && ruleStyle !== '';
     const visibility = box.style.get('column-rule-visibility-items');
-    const occupancy = hasRule && visibility !== 'all' ? Array<number>(count).fill(0) : null;
+    const rowRuleStyle = box.style.get('row-rule-style');
+    const hasRowRule = rowRuleStyle !== 'none' && rowRuleStyle !== 'hidden' && rowRuleStyle !== '';
+    const rowVisibility = box.style.get('row-rule-visibility-items');
+    const occupancy = (hasRule && visibility !== 'all' || wrapColumns && hasRowRule && rowVisibility !== 'all')
+      ? Array<number>(count).fill(0) : null;
+    if (hasRowRule && wrapColumns) box.rowRules = [];
+    else box.rowRules = undefined;
+    let pendingRowRule: { occupancy: number[]; y: number; index: number } | null = null;
+    let rowIndex = 0;
     const continuous = hasRule && box.style.get('column-rule-break') === 'none';
     const lastRuleByGap = continuous ? new Map<number, Box['columnRules'][number]>() : null;
     const decorateOverflow = hasRule && hasSpanner && visibility === 'all';
@@ -1837,17 +1866,59 @@ export class LayoutEngine {
       if (decorateOverflow) overflowGapCount = Math.max(overflowGapCount, gapCount);
       const lineGapCount = decorateOverflow ? Math.min(gapCount, count - 1) : gapCount;
       for (let i = 0; i < lineGapCount; i++) {
-        if (occupancy) {
+        if (occupancy && visibility !== 'all') {
           const before = occupancy[i] > 0, after = occupancy[i + 1] > 0;
           if (visibility === 'around' ? !before && !after : !before || !after) continue;
         }
         recordRule(i, rowY - box.y, height, gapCount);
       }
     };
+    const recordWrappedRowRules = (before: number[], after: number[], y: number, index: number) => {
+      if (!hasRowRule || !box.rowRules || !after.some(value => value > 0)) return;
+      // `all` decorates the complete row edge, including the column gaps.
+      // `around` and `between` remain item-aware: draw only the column-width
+      // segments adjacent to content in the corresponding columns.
+      const rule = { y, vertical: false, index, gapCount: Math.max(1, index + 1) };
+      if (rowVisibility === 'all') {
+        box.rowRules.push({
+          x: contentX - box.x,
+          ...rule,
+          length: count * columnWidth + Math.max(0, count - 1) * gap,
+        });
+        return;
+      }
+      for (let i = 0; i < count; i++) {
+        const occupiedBefore = before[i] > 0;
+        const occupiedAfter = after[i] > 0;
+        if (rowVisibility === 'around' && !occupiedBefore && !occupiedAfter) continue;
+        if (rowVisibility === 'between' && (!occupiedBefore || !occupiedAfter)) continue;
+        box.rowRules.push({
+          x: contentX - box.x + i * (columnWidth + gap),
+          ...rule,
+          length: columnWidth,
+        });
+      }
+    };
     const nextColumn = () => {
-      // A definite column height creates additional overflow columns after
-      // the requested count. The count sets the initial fragmentainer group;
-      // it is not a cap on how much content can be laid out horizontally.
+      if (column + 1 >= used.length && wrapColumns) {
+        const currentOccupancy = occupancy ? [...occupancy] : used.map(value => value > 0 ? 1 : 0);
+        if (maxUsed() > 0) recordRules(rowColumnHeight);
+        if (pendingRowRule) {
+          recordWrappedRowRules(pendingRowRule.occupancy, currentOccupancy, pendingRowRule.y, pendingRowRule.index);
+        }
+        pendingRowRule = { occupancy: currentOccupancy,
+          y: rowY - box.y + rowColumnHeight + rowGap / 2, index: rowIndex };
+        rowIndex++;
+        lastEnd = Math.max(lastEnd, rowY + rowColumnHeight);
+        rowY += rowColumnHeight + rowGap;
+        used = Array<number>(count).fill(0);
+        extent = Array<number>(count).fill(0);
+        floatExtent = Array<number>(count).fill(0);
+        occupancy?.fill(0);
+        column = 0;
+        return true;
+      }
+      // Without column wrapping, overflow columns remain in the same row.
       if (column + 1 >= used.length) {
         used.push(0);
         extent.push(0);
@@ -1905,44 +1976,69 @@ export class LayoutEngine {
       if (lineCount === 0) return;
       const originalY = owner.y;
       const runHeight = owner.lineInfos.slice(0, lineCount).reduce((sum, line) => sum + line.height, 0);
-      if (!avoidBreakBefore && used[column] > 0 && runHeight <= targetHeight && used[column] + runHeight > targetHeight) nextColumn();
-      const linesByColumn = Array<number>(used.length).fill(0);
-      const lineIndicesByColumn: number[][] = Array.from({ length: used.length }, () => []);
+      const widows = Math.max(1, Number.parseInt(owner.style.get('widows') || '2', 10) || 2);
+      const orphans = Math.max(1, Number.parseInt(owner.style.get('orphans') || '2', 10) || 2);
+      const orphanMinimumHeight = owner.lineInfos.slice(0, Math.min(orphans, lineCount))
+        .reduce((sum, line) => sum + line.height, 0);
+      // If the remaining space cannot hold the minimum first fragment, move
+      // the whole block before placing any line. Only blocks taller than a
+      // fragmentainer reach this check; short blocks still move as a unit.
+      const requiredStartHeight = runHeight <= targetHeight ? runHeight : orphanMinimumHeight;
+      if (!avoidBreakBefore && used[column] > 0 && used[column] + requiredStartHeight > targetHeight + 0.001) {
+        nextColumn();
+      }
+      let linesByColumn = Array<number>(used.length).fill(0);
+      let lineIndicesByColumn: number[][] = Array.from({ length: used.length }, () => []);
+      let trackedRowIndex = rowIndex;
+      const resetLineFragmentCounters = () => {
+        if (trackedRowIndex === rowIndex) return;
+        // `widows` and `orphans` constrain fragments within each column, not
+        // the same numbered column in a preceding wrapped row.
+        trackedRowIndex = rowIndex;
+        linesByColumn = Array<number>(used.length).fill(0);
+        lineIndicesByColumn = Array.from({ length: used.length }, () => []);
+      };
+      resetLineFragmentCounters();
       for (let lineIndex = 0; lineIndex < lineCount; lineIndex++) {
+        resetLineFragmentCounters();
         const info = owner.lineInfos[lineIndex];
         const lineHeight = info.height;
         const remaining = lineCount - lineIndex;
-        const widows = Math.max(1, Number.parseInt(owner.style.get('widows') || '2', 10) || 2);
-        const orphans = Math.max(1, Number.parseInt(owner.style.get('orphans') || '2', 10) || 2);
+
         const fits = used[column] + lineHeight <= targetHeight + 0.001;
         if (!fits && used[column] > 0) {
           if (lineIndex === 0 && avoidBreakBefore) {
             // Honor an avoided break before this block even if its first line overfills.
           } else if (lineIndex > 0 && remaining < widows) {
-            // Move the minimum number of already placed lines forward so the
-            // final fragment has enough widows, while preserving `orphans` in
-            // the current column whenever the constraints allow it.
+            // Move the minimum trailing lines before advancing. This matters
+            // when nextColumn() wraps: row occupancy/rules must be recorded
+            // after those lines have left the preceding row, not before.
             const sourceColumn = column;
             const moveCount = Math.min(widows - remaining,
               Math.max(0, lineIndicesByColumn[sourceColumn].length - orphans));
             if (moveCount > 0) {
+              const movedLineIndices = lineIndicesByColumn[sourceColumn].splice(-moveCount);
+              linesByColumn[sourceColumn] -= moveCount;
+              for (const movedLineIndex of movedLineIndices) {
+                const movedHeight = owner.lineInfos[movedLineIndex].height;
+                used[sourceColumn] = Math.max(0, used[sourceColumn] - movedHeight);
+                extent[sourceColumn] = Math.max(used[sourceColumn], floatExtent[sourceColumn]);
+                if (occupancy) occupancy[sourceColumn] = Math.max(0, occupancy[sourceColumn] - 1);
+              }
               nextColumn();
+              resetLineFragmentCounters();
               while (lineIndicesByColumn.length <= column) lineIndicesByColumn.push([]);
               while (linesByColumn.length <= column) linesByColumn.push(0);
-              for (let moved = 0; moved < moveCount; moved++) {
-                const movedLineIndex = lineIndicesByColumn[sourceColumn].pop()!;
+              for (const movedLineIndex of movedLineIndices) {
                 const movedHeight = owner.lineInfos[movedLineIndex].height;
                 const targetY = rowY + used[column];
                 shiftLine(owner, movedLineIndex, columnX(column) - columnX(sourceColumn),
                   targetY - owner.lineInfos[movedLineIndex].y);
-                used[sourceColumn] = Math.max(0, used[sourceColumn] - movedHeight);
-                extent[sourceColumn] = Math.max(used[sourceColumn], floatExtent[sourceColumn]);
-                linesByColumn[sourceColumn]--;
                 lineIndicesByColumn[column].push(movedLineIndex);
                 linesByColumn[column]++;
                 used[column] += movedHeight;
                 extent[column] = Math.max(extent[column], used[column]);
-                if (occupancy) { occupancy[sourceColumn]--; occupancy[column]++; }
+                if (occupancy) occupancy[column]++;
               }
             }
           } else if (linesByColumn[column] > 0 && linesByColumn[column] < orphans) {
@@ -1976,7 +2072,7 @@ export class LayoutEngine {
       // A text-only multicol container stores its own line boxes.
       moveInlineLines(box);
       const rowHeight = maxUsed();
-      recordRules(explicitHeight !== null ? Math.max(rowHeight, explicitHeight) : rowHeight);
+      recordRules(wrapColumns ? rowColumnHeight : explicitHeight !== null ? Math.max(rowHeight, explicitHeight) : rowHeight);
       lastEnd = Math.max(lastEnd, rowY + rowHeight);
     } else {
       if (hasSpanner) targetHeight = columnLineHeight(0);
@@ -1989,14 +2085,33 @@ export class LayoutEngine {
 
         if (childStyle.get('column-span') === 'all') {
           const filled = maxUsed();
-          recordRules(filled);
-          const spanY = rowY + filled + child.marginTop;
+          let spanY: number;
+          if (wrapColumns) {
+            const currentOccupancy = occupancy ? [...occupancy] : used.map(value => value > 0 ? 1 : 0);
+            const currentRowOccupied = currentOccupancy.some(value => value > 0) || filled > 0;
+            // A row boundary from the preceding row is real only when this
+            // row also contains content. Do not draw a row rule into the
+            // spanner line itself.
+            if (currentRowOccupied && pendingRowRule) {
+              recordWrappedRowRules(pendingRowRule.occupancy, currentOccupancy, pendingRowRule.y, pendingRowRule.index);
+            }
+            pendingRowRule = null;
+            if (currentRowOccupied) recordRules(rowColumnHeight);
+            // column-span:all spans this row's column set. It follows the
+            // full row block-size and its row-gap, even when the final row is
+            // sparse or the spanner is taller than column-height.
+            spanY = rowY + (currentRowOccupied ? rowColumnHeight + rowGap : filled) + child.marginTop;
+          } else {
+            recordRules(filled);
+            spanY = rowY + filled + child.marginTop;
+          }
           const dx = contentX - child.x;
           const dy = spanY - child.y;
           this.shiftBox(child, dx, dy);
           if (continuous) {
             const length = child.marginTop + child.height + child.marginBottom;
-            for (let i = 0; i < count - 1; i++) recordRule(i, rowY + filled - box.y, length, count - 1);
+            const ruleY = wrapColumns ? spanY - child.marginTop : rowY + filled;
+            for (let i = 0; i < count - 1; i++) recordRule(i, ruleY - box.y, length, count - 1);
           }
           used = Array<number>(count).fill(0);
           extent = Array<number>(count).fill(0);
@@ -2005,7 +2120,15 @@ export class LayoutEngine {
           column = 0;
           rowY = spanY + child.height + child.marginBottom;
           lastEnd = Math.max(lastEnd, rowY);
-          targetHeight = columnLineHeight(childIndex + 1);
+          if (wrapColumns) {
+            // A new spanner starts a new column set, so its row sequence
+            // and pending gap decoration numbering restart here.
+            rowIndex = 0;
+            pendingRowRule = null;
+            targetHeight = rowColumnHeight;
+          } else {
+            targetHeight = columnLineHeight(childIndex + 1);
+          }
           avoidBreakAfterPrevious = false;
           continue;
         }
@@ -2067,8 +2190,16 @@ export class LayoutEngine {
         avoidBreakAfterPrevious = avoidsColumnBreak(breakAfter);
       }
       const rowHeight = maxUsed();
-      recordRules(explicitHeight !== null ? Math.max(rowHeight, remainingHeight()) : rowHeight);
+      if (!wrapColumns || rowHeight > 0) {
+        recordRules(wrapColumns ? rowColumnHeight : explicitHeight !== null ? Math.max(rowHeight, remainingHeight()) : rowHeight);
+      }
       lastEnd = Math.max(lastEnd, rowY + rowHeight);
+    }
+    const finalPendingRowRule = pendingRowRule as { occupancy: number[]; y: number; index: number } | null;
+    if (finalPendingRowRule) {
+      const currentOccupancy = occupancy ? [...occupancy] : used.map(value => value > 0 ? 1 : 0);
+      recordWrappedRowRules(finalPendingRowRule.occupancy, currentOccupancy,
+        finalPendingRowRule.y, finalPendingRowRule.index);
     }
     if (overflowGapCount > count - 1) {
       const length = Math.max(lastEnd - contentY, explicitHeight ?? 0);

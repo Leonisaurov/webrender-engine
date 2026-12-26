@@ -130,6 +130,103 @@ try {
     console.error(JSON.stringify({ engineRects, nativeRects }));
     process.exitCode = 1;
   }
+
+  // WPT css-gaps multicol-gap-decorations-035: wrapped columns with a sparse final row.
+  const wrappedMarkup = [
+    '<!doctype html><style>',
+    'body { margin: 0 }',
+    '.container { border: 2px solid rgb(96 139 168); width: 200px; height: 130px;',
+    '  column-count: 3; column-width: 60px; column-height: 60px;',
+    '  column-gap: 10px; row-gap: 10px; column-rule: 10px solid blue; row-rule: 2px solid gold;',
+    '  column-wrap: wrap; column-fill: auto; column-rule-break: intersection; row-rule-break: intersection;',
+    '  rule-visibility-items: around }',
+    'p { background: rgb(96 139 168 / 0.2); height: 60px; margin: 0 }',
+    '</style><div class="container"><p></p><p></p><p></p><p></p></div>',
+  ].join('\n');
+  const wrappedDoc = 'data:text/html;charset=utf-8,' + encodeURIComponent(wrappedMarkup);
+  const wrappedNative = await browser.newPage({ viewport: { width: 220, height: 200 } });
+  await wrappedNative.goto('about:blank');
+  await wrappedNative.evaluate(markup => { document.open(); document.write(markup); document.close(); }, wrappedMarkup);
+  const wrappedNativeRects = await wrappedNative.evaluate(() =>
+    [...document.querySelectorAll('.container p')].map(element => {
+      const { x, y, width, height } = element.getBoundingClientRect();
+      return [x, y, width, height];
+    }));
+  const wrappedExpected = PNG.sync.read(await wrappedNative.screenshot());
+  const wrappedRendered = await browser.newPage({ viewport: { width: 220, height: 200 } });
+  await wrappedRendered.goto(base + '/?doc=' + encodeURIComponent(wrappedDoc) + '&vw=220&vh=200');
+  await wrappedRendered.waitForFunction(() => window.__ENGINE__?.ready === true);
+  const wrappedActual = await wrappedRendered.evaluate(() => {
+    const engine = window.__ENGINE__;
+    engine.showScrollbars = false;
+    engine.paint();
+    const container = engine.document.querySelector('.container');
+    const rects = [...engine.document.querySelectorAll('.container p')].map(element => {
+      const box = element._primaryBox;
+      return [box.x, box.y, box.width, box.height];
+    });
+    return {
+      canvas: engine.canvas.toDataURL().split(',')[1], rects,
+      columns: container._primaryBox.columnRules.length,
+      rows: container._primaryBox.rowRules?.length ?? 0,
+    rowRuleSegments: container._primaryBox.rowRules?.map(rule => [rule.x, rule.y, rule.length]) ?? [],
+      support: JSON.parse(engine.scriptRuntime.evalScript("JSON.stringify([CSS.supports('column-height', '60px'), CSS.supports('column-wrap', 'wrap'), CSS.supports('column-wrap', 'auto'), CSS.supports('row-rule', '2px solid gold')])")),
+    };
+  });
+  const wrappedPainted = PNG.sync.read(Buffer.from(wrappedActual.canvas, 'base64'));
+  const wrappedDifference = pixelmatch(wrappedPainted.data, wrappedExpected.data, null, 220, 200);
+  const wrappedGeometryMatches = JSON.stringify(wrappedActual.rects) === JSON.stringify(wrappedNativeRects);
+  const wrappedOk = wrappedDifference === 0 && wrappedGeometryMatches && wrappedActual.columns === 3 &&
+    wrappedActual.rows === 3 && wrappedActual.rowRuleSegments.length === 3 && wrappedActual.rowRuleSegments.every(segment => segment[2] === 60) && JSON.stringify(wrappedActual.support) === '[true,true,true,true]';
+  console.log((wrappedOk ? 'PASS' : 'FAIL') + ' multicol column-wrap, row/column rules and incomplete final row vs Chromium (' + wrappedDifference + ' píxeles distintos)');
+  if (!wrappedOk) {
+    console.error(JSON.stringify({ ...wrappedActual, canvas: undefined, wrappedNativeRects, wrappedDifference }, null, 2));
+    process.exitCode = 1;
+  }
+
+  // The CSS initial value is column-wrap:auto. A length column-height resolves
+  // it to wrap, while row-gap:normal resolves to 1em in multicol containers.
+  const implicitWrapMarkup = wrappedMarkup
+    .replace('row-gap: 10px;', 'row-gap: normal;')
+    .replace('column-wrap: wrap;', 'column-wrap: auto;');
+  const implicitNative = await browser.newPage({ viewport: { width: 220, height: 200 } });
+  await implicitNative.goto('about:blank');
+  await implicitNative.evaluate(markup => { document.open(); document.write(markup); document.close(); }, implicitWrapMarkup);
+  const implicitNativeRects = await implicitNative.evaluate(() =>
+    [...document.querySelectorAll('.container p')].map(element => {
+      const { x, y, width, height } = element.getBoundingClientRect();
+      return [x, y, width, height];
+    }));
+  const implicitExpected = PNG.sync.read(await implicitNative.screenshot());
+  const implicitRendered = await browser.newPage({ viewport: { width: 220, height: 200 } });
+  const implicitDoc = 'data:text/html;charset=utf-8,' + encodeURIComponent(implicitWrapMarkup);
+  await implicitRendered.goto(base + '/?doc=' + encodeURIComponent(implicitDoc) + '&vw=220&vh=200');
+  await implicitRendered.waitForFunction(() => window.__ENGINE__?.ready === true);
+  const implicitActual = await implicitRendered.evaluate(() => {
+    const engine = window.__ENGINE__;
+    engine.showScrollbars = false;
+    engine.paint();
+    const container = engine.document.querySelector('.container');
+    return {
+      canvas: engine.canvas.toDataURL().split(',')[1],
+      rects: [...engine.document.querySelectorAll('.container p')].map(element => {
+        const box = element._primaryBox;
+        return [box.x, box.y, box.width, box.height];
+      }),
+      columns: container._primaryBox.columnRules.length,
+      rows: container._primaryBox.rowRules?.length ?? 0,
+      rowRuleSegments: container._primaryBox.rowRules?.map(rule => [rule.x, rule.y, rule.length]) ?? [],
+    };
+  });
+  const implicitPainted = PNG.sync.read(Buffer.from(implicitActual.canvas, 'base64'));
+  const implicitDifference = pixelmatch(implicitPainted.data, implicitExpected.data, null, 220, 200);
+  const implicitGeometryMatches = JSON.stringify(implicitActual.rects) === JSON.stringify(implicitNativeRects);
+  const implicitOk = implicitDifference === 0 && implicitGeometryMatches && implicitActual.columns === 3 && implicitActual.rows === 3 && implicitActual.rowRuleSegments.length === 3 && implicitActual.rowRuleSegments.every(segment => segment[2] === 60);
+  console.log((implicitOk ? 'PASS' : 'FAIL') + ' multicol column-wrap:auto and row-gap:normal vs Chromium (' + implicitDifference + ' píxeles distintos)');
+  if (!implicitOk) {
+    console.error(JSON.stringify({ ...implicitActual, canvas: undefined, implicitNativeRects, implicitDifference }, null, 2));
+    process.exitCode = 1;
+  }
 } finally {
   await browser.close();
 }
