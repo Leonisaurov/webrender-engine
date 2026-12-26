@@ -1816,11 +1816,10 @@ export class LayoutEngine {
     if (columns.columnHeight !== null) targetHeight = Math.min(targetHeight, Math.max(1, columns.columnHeight));
     const rowColumnHeight = columns.columnHeight ?? targetHeight;
     const hasSpanner = box.children.some(child => child.style.get('column-span') === 'all');
-    const hasFragmentableLines = box.lines.length > 0 || box.children.some(child =>
-      child.lines.length > 0 && child.children.every(atomic => atomic.isAtomicInline));
-    // Spanners and line-fragmented blocks need row-local break bookkeeping.
-    // Keep their existing column flow until wrapping can preserve that state.
-    const wrapColumns = columns.wrap && count > 1 && !hasSpanner && !hasFragmentableLines;
+    // Inline fragments can now cross wrapped rows. Spanners still use the
+    // conservative non-wrapped path until a row/line transition can close and
+    // resume their independent column sets without changing their geometry.
+    const wrapColumns = columns.wrap && count > 1 && !hasSpanner;
     let rowY = contentY;
     const defaultTargetHeight = targetHeight;
     const remainingHeight = () => explicitHeight === null ? Infinity : Math.max(0, explicitHeight - (rowY - contentY));
@@ -1962,10 +1961,23 @@ export class LayoutEngine {
       if (lineCount === 0) return;
       const originalY = owner.y;
       const runHeight = owner.lineInfos.slice(0, lineCount).reduce((sum, line) => sum + line.height, 0);
-      if (!avoidBreakBefore && used[column] > 0 && runHeight <= targetHeight && used[column] + runHeight > targetHeight) nextColumn();
-      const linesByColumn = Array<number>(used.length).fill(0);
-      const lineIndicesByColumn: number[][] = Array.from({ length: used.length }, () => []);
+      let linesByColumn = Array<number>(used.length).fill(0);
+      let lineIndicesByColumn: number[][] = Array.from({ length: used.length }, () => []);
+      let trackedRowIndex = rowIndex;
+      const resetLineFragmentCounters = () => {
+        if (trackedRowIndex === rowIndex) return;
+        // `widows` and `orphans` constrain fragments within each column, not
+        // the same numbered column in a preceding wrapped row.
+        trackedRowIndex = rowIndex;
+        linesByColumn = Array<number>(used.length).fill(0);
+        lineIndicesByColumn = Array.from({ length: used.length }, () => []);
+      };
+      if (!avoidBreakBefore && used[column] > 0 && runHeight <= targetHeight && used[column] + runHeight > targetHeight) {
+        nextColumn();
+        resetLineFragmentCounters();
+      }
       for (let lineIndex = 0; lineIndex < lineCount; lineIndex++) {
+        resetLineFragmentCounters();
         const info = owner.lineInfos[lineIndex];
         const lineHeight = info.height;
         const remaining = lineCount - lineIndex;
@@ -1976,30 +1988,35 @@ export class LayoutEngine {
           if (lineIndex === 0 && avoidBreakBefore) {
             // Honor an avoided break before this block even if its first line overfills.
           } else if (lineIndex > 0 && remaining < widows) {
-            // Move the minimum number of already placed lines forward so the
-            // final fragment has enough widows, while preserving `orphans` in
-            // the current column whenever the constraints allow it.
+            // Move the minimum trailing lines before advancing. This matters
+            // when nextColumn() wraps: row occupancy/rules must be recorded
+            // after those lines have left the preceding row, not before.
             const sourceColumn = column;
             const moveCount = Math.min(widows - remaining,
               Math.max(0, lineIndicesByColumn[sourceColumn].length - orphans));
             if (moveCount > 0) {
+              const movedLineIndices = lineIndicesByColumn[sourceColumn].splice(-moveCount);
+              linesByColumn[sourceColumn] -= moveCount;
+              for (const movedLineIndex of movedLineIndices) {
+                const movedHeight = owner.lineInfos[movedLineIndex].height;
+                used[sourceColumn] = Math.max(0, used[sourceColumn] - movedHeight);
+                extent[sourceColumn] = Math.max(used[sourceColumn], floatExtent[sourceColumn]);
+                if (occupancy) occupancy[sourceColumn] = Math.max(0, occupancy[sourceColumn] - 1);
+              }
               nextColumn();
+              resetLineFragmentCounters();
               while (lineIndicesByColumn.length <= column) lineIndicesByColumn.push([]);
               while (linesByColumn.length <= column) linesByColumn.push(0);
-              for (let moved = 0; moved < moveCount; moved++) {
-                const movedLineIndex = lineIndicesByColumn[sourceColumn].pop()!;
+              for (const movedLineIndex of movedLineIndices) {
                 const movedHeight = owner.lineInfos[movedLineIndex].height;
                 const targetY = rowY + used[column];
                 shiftLine(owner, movedLineIndex, columnX(column) - columnX(sourceColumn),
                   targetY - owner.lineInfos[movedLineIndex].y);
-                used[sourceColumn] = Math.max(0, used[sourceColumn] - movedHeight);
-                extent[sourceColumn] = Math.max(used[sourceColumn], floatExtent[sourceColumn]);
-                linesByColumn[sourceColumn]--;
                 lineIndicesByColumn[column].push(movedLineIndex);
                 linesByColumn[column]++;
                 used[column] += movedHeight;
                 extent[column] = Math.max(extent[column], used[column]);
-                if (occupancy) { occupancy[sourceColumn]--; occupancy[column]++; }
+                if (occupancy) occupancy[column]++;
               }
             }
           } else if (linesByColumn[column] > 0 && linesByColumn[column] < orphans) {

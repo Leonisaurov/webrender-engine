@@ -1,0 +1,87 @@
+import assert from 'node:assert/strict';
+import { PNG } from 'pngjs';
+import pixelmatch from 'pixelmatch';
+import pw from './cdp.mjs';
+
+const base = process.env.BASE_URL || 'http://127.0.0.1:3000';
+const viewport = { width: 240, height: 220 };
+const lineCount = 13;
+const lineMarkup = Array.from({ length: lineCount }, (_, index) =>
+  `<span class="line" data-index="${index}">L${String(index).padStart(2, '0')}</span>${index + 1 < lineCount ? '<br>' : ''}`,
+).join('');
+const markup = `<!doctype html>
+<style>
+  * { box-sizing: border-box }
+  body { margin: 0 }
+  .container {
+    width: 200px; height: 130px;
+    column-count: 3; column-height: 40px; column-wrap: wrap; column-fill: auto;
+    column-gap: 10px; row-gap: 10px;
+    column-rule: 2px solid blue; row-rule: 1px solid gold;
+    rule-visibility-items: all;
+  }
+  p { margin: 0; padding: 0; font: 10px/10px monospace; widows: 2; orphans: 2; }
+  .line { display: inline; white-space: pre; }
+</style>
+<div class="container"><p id="fragmented">${lineMarkup}</p></div>`;
+const documentUrl = 'data:text/html;charset=utf-8,' + encodeURIComponent(markup);
+const browser = await pw.chromium.launch();
+
+function round(value) { return Math.round(value * 100) / 100; }
+function geometry() {
+  return [...document.querySelectorAll('.line')].map(element => {
+    const rect = element.getBoundingClientRect();
+    return [element.dataset.index, round(rect.x), round(rect.y), round(rect.width), round(rect.height)];
+  });
+}
+
+try {
+  const reference = await browser.newPage({ viewport });
+  await reference.goto('about:blank');
+  await reference.evaluate(source => { document.open(); document.write(source); document.close(); }, markup);
+  const expectedGeometry = await reference.evaluate(geometry);
+  const expectedText = await reference.evaluate(() => document.querySelector('#fragmented').textContent);
+  const expectedPng = PNG.sync.read(await reference.screenshot());
+
+  const rendered = await browser.newPage({ viewport });
+  await rendered.goto(`${base}/?doc=${encodeURIComponent(documentUrl)}&vw=${viewport.width}&vh=${viewport.height}`);
+  await rendered.waitForFunction(() => window.__ENGINE__?.ready === true);
+  const actual = await rendered.evaluate(() => {
+    const engine = window.__ENGINE__;
+    engine.showScrollbars = false;
+    engine.paint();
+    const paragraph = engine.document.querySelector('#fragmented');
+    const container = engine.document.querySelector('.container');
+    return {
+      canvas: engine.canvas.toDataURL().split(',')[1],
+      geometry: [...engine.document.querySelectorAll('.line')].map(element => {
+        const rect = element.getBoundingClientRect();
+        const round = value => Math.round(value * 100) / 100;
+        return [element.dataset.index, round(rect.x), round(rect.y), round(rect.width), round(rect.height)];
+      }),
+      text: paragraph.textContent,
+      lines: paragraph._primaryBox.lineInfos.map(line => [line.x, line.y, line.width, line.height]),
+      columns: container._primaryBox.columns,
+      columnRules: container._primaryBox.columnRules.length,
+      rowRules: container._primaryBox.rowRules?.length ?? 0,
+    };
+  });
+  const actualPng = PNG.sync.read(Buffer.from(actual.canvas, 'base64'));
+  const differingPixels = pixelmatch(actualPng.data, expectedPng.data, null, viewport.width, viewport.height);
+  const geometryMatches = JSON.stringify(actual.geometry) === JSON.stringify(expectedGeometry);
+  const contentPreserved = actual.text === expectedText && actual.geometry.length === lineCount;
+  const rowBreak = actual.geometry.some(([, , y], index) => index > 0 && y > actual.geometry[index - 1][2]);
+  const ok = geometryMatches && contentPreserved && rowBreak && differingPixels === 0 &&
+    actual.columns?.count === 3 && actual.rowRules > 0 && actual.columnRules > 0;
+
+  console.log(`${ok ? 'PASS' : 'FAIL'} wrapped inline fragmentation preserves line order, widow/orphan placement and row/column decorations (${differingPixels} differing pixels)`);
+  if (!ok) {
+    console.error(JSON.stringify({
+      actual: { ...actual, canvas: undefined }, expectedGeometry, expectedText,
+      geometryMatches, contentPreserved, rowBreak, differingPixels,
+    }, null, 2));
+    process.exitCode = 1;
+  }
+} finally {
+  await browser.close();
+}
