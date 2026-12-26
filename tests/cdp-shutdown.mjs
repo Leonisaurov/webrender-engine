@@ -201,7 +201,7 @@ if (process.platform === 'linux') {
   assert(unverified instanceof AggregateError, 'unverified shutdown did not produce an aggregate diagnostic');
   assert.match(unverified.errors?.[0]?.message ?? '', /Chromium terminó con código|DevTools/);
   assert.match(unverified.errors?.[1]?.message ?? '', /survived SIGKILL/);
-  const retainedPath = unverified.message.match(/Profile retained at (\\/[^\\s]+)/)?.[1];
+  const retainedPath = unverified.message.match(/Profile retained at (\/[^\s]+)/)?.[1];
   assert(retainedPath, `profile path missing from diagnostic: ${unverified.message}`);
   assert(existsSync(retainedPath), `profile was deleted despite unverified process termination: ${retainedPath}`);
   rmSync(retainedPath, { recursive: true, force: false });
