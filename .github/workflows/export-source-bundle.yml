@@ -46,6 +46,7 @@ jobs:
             sleep 1
           done
           test "$ready" = 1
+          echo "Running the unit suite and WPT-backed multicol regression on the 220x200 minimum canvas viewport."
           export BASE_URL=http://127.0.0.1:3000 CHROMIUM_PATH
           npm test 2>&1 | tee "$RUNNER_TEMP/aurora-multicol/unit-tests.log"
           npm run test:multicol-breaks 2>&1 | tee "$RUNNER_TEMP/aurora-multicol/multicol-breaks.log"
