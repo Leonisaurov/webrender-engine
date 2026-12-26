@@ -1,0 +1,78 @@
+name: Temporary source bundle export
+on:
+  push:
+    branches:
+      - chatgpt/recover-local-workspace-20261226
+permissions:
+  contents: read
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - name: Fetch all refs and create local branch names
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch --prune origin '+refs/heads/*:refs/remotes/origin/*' '+refs/tags/*:refs/tags/*'
+          branches=(
+            main
+            chatgpt/conformance-lab
+            chatgpt/graphics-engine
+            chatgpt/media-engine
+            chore/enable-android-main-sync
+            feat/android-browser
+            feat/lua-runtime
+            work
+          )
+          for name in "${branches[@]}"; do
+            git show-ref --verify --quiet "refs/remotes/origin/$name"
+            git branch --force "$name" "refs/remotes/origin/$name"
+          done
+      - name: Create and verify Git bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          refs=(
+            refs/heads/main
+            refs/heads/chatgpt/conformance-lab
+            refs/heads/chatgpt/graphics-engine
+            refs/heads/chatgpt/media-engine
+            refs/heads/chore/enable-android-main-sync
+            refs/heads/feat/android-browser
+            refs/heads/feat/lua-runtime
+            refs/heads/work
+          )
+          while IFS= read -r ref; do refs+=("$ref"); done < <(git for-each-ref --format='%(refname)' refs/tags)
+          git bundle create "$RUNNER_TEMP/webrenderer.bundle" "${refs[@]}"
+          git bundle verify "$RUNNER_TEMP/webrenderer.bundle"
+          git fsck --connectivity-only
+          {
+            echo "repository=Leonisaurov/webrender-engine"
+            echo "source_commit=$GITHUB_SHA"
+            echo "created_utc=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            echo "bundle_sha256=$(sha256sum "$RUNNER_TEMP/webrenderer.bundle" | cut -d' ' -f1)"
+            echo "bundle_bytes=$(stat -c %s "$RUNNER_TEMP/webrenderer.bundle")"
+            echo "object_format=$(git rev-parse --show-object-format)"
+            echo "commit_count=$(git rev-list --all --count)"
+            echo "refs:"
+            git show-ref | sort
+            echo "objects:"
+            git count-objects -vH
+          } > "$RUNNER_TEMP/manifest.txt"
+          cp "$RUNNER_TEMP/webrenderer.bundle" "$GITHUB_WORKSPACE/webrenderer.bundle"
+          cp "$RUNNER_TEMP/manifest.txt" "$GITHUB_WORKSPACE/bundle-manifest.txt"
+      - name: Upload temporary bundle artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: aurora-source-git-bundle
+          path: |
+            webrenderer.bundle
+            bundle-manifest.txt
+          if-no-files-found: error
+          retention-days: 1
