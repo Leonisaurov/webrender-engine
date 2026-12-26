@@ -141,8 +141,9 @@ try {
   const firstFragment = orphanActual.geometry.slice(0, 2);
   const orphanConstraintSatisfied = firstFragment.length === 2 &&
     Math.abs(firstFragment[0][1] - firstFragment[1][1]) < 0.01 &&
+    Math.abs(firstFragment[0][2]) < 0.01 &&
     Math.abs(firstFragment[1][2] - firstFragment[0][2] - 10) < 0.01 &&
-    orphanActual.geometry[2][1] > firstFragment[0][1];
+    firstFragment[0][1] > 0 && orphanActual.geometry[2][1] === firstFragment[0][1];
   const orphanGeometryMatches = JSON.stringify(orphanActual.geometry) === JSON.stringify(orphanExpectedGeometry);
   const orphanContentPreserved = orphanActual.text === orphanExpectedText && orphanActual.geometry.length === orphanCount;
   const orphanOk = orphanGeometryMatches && orphanContentPreserved && orphanConstraintSatisfied;

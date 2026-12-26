@@ -1977,6 +1977,17 @@ export class LayoutEngine {
       if (lineCount === 0) return;
       const originalY = owner.y;
       const runHeight = owner.lineInfos.slice(0, lineCount).reduce((sum, line) => sum + line.height, 0);
+      const widows = Math.max(1, Number.parseInt(owner.style.get('widows') || '2', 10) || 2);
+      const orphans = Math.max(1, Number.parseInt(owner.style.get('orphans') || '2', 10) || 2);
+      const orphanMinimumHeight = owner.lineInfos.slice(0, Math.min(orphans, lineCount))
+        .reduce((sum, line) => sum + line.height, 0);
+      // If the remaining space cannot hold the minimum first fragment, move
+      // the whole block before placing any line. Only blocks taller than a
+      // fragmentainer reach this check; short blocks still move as a unit.
+      const requiredStartHeight = runHeight <= targetHeight ? runHeight : orphanMinimumHeight;
+      if (!avoidBreakBefore && used[column] > 0 && used[column] + requiredStartHeight > targetHeight + 0.001) {
+        nextColumn();
+      }
       let linesByColumn = Array<number>(used.length).fill(0);
       let lineIndicesByColumn: number[][] = Array.from({ length: used.length }, () => []);
       let trackedRowIndex = rowIndex;
@@ -1988,17 +1999,13 @@ export class LayoutEngine {
         linesByColumn = Array<number>(used.length).fill(0);
         lineIndicesByColumn = Array.from({ length: used.length }, () => []);
       };
-      if (!avoidBreakBefore && used[column] > 0 && runHeight <= targetHeight && used[column] + runHeight > targetHeight) {
-        nextColumn();
-        resetLineFragmentCounters();
-      }
+      resetLineFragmentCounters();
       for (let lineIndex = 0; lineIndex < lineCount; lineIndex++) {
         resetLineFragmentCounters();
         const info = owner.lineInfos[lineIndex];
         const lineHeight = info.height;
         const remaining = lineCount - lineIndex;
-        const widows = Math.max(1, Number.parseInt(owner.style.get('widows') || '2', 10) || 2);
-        const orphans = Math.max(1, Number.parseInt(owner.style.get('orphans') || '2', 10) || 2);
+
         const fits = used[column] + lineHeight <= targetHeight + 0.001;
         if (!fits && used[column] > 0) {
           if (lineIndex === 0 && avoidBreakBefore) {
