@@ -22,7 +22,7 @@ const markup = `<!doctype html>
     column-rule: 2px solid blue; row-rule: 1px solid gold;
     rule-visibility-items: all;
   }
-  .item { height: 20px; margin: 0; padding: 0; }
+  .item { height: 20px; margin: 0; padding: 0; break-inside: avoid; }
   .spanner { column-span: all; height: 55px; margin: 0; padding: 0; background: #d080d0; }
   #spanner-2 { height: 20px; background: #80c0d0; }
 </style>
