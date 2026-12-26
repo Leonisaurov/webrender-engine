@@ -130,6 +130,58 @@ try {
     console.error(JSON.stringify({ engineRects, nativeRects }));
     process.exitCode = 1;
   }
+
+  // WPT css-gaps multicol-gap-decorations-035: wrapped columns with a sparse final row.
+  const wrappedMarkup = [
+    '<!doctype html><style>',
+    'body { margin: 0 }',
+    '.container { border: 2px solid rgb(96 139 168); width: 200px; height: 130px;',
+    '  column-count: 3; column-width: 60px; column-height: 60px;',
+    '  column-gap: 10px; row-gap: 10px; column-rule: 10px solid blue; row-rule: 2px solid gold;',
+    '  column-wrap: wrap; column-fill: auto; column-rule-break: intersection; row-rule-break: intersection;',
+    '  rule-visibility-items: around }',
+    'p { background: rgb(96 139 168 / 0.2); height: 60px; margin: 0 }',
+    '</style><div class="container"><p></p><p></p><p></p><p></p></div>',
+  ].join('\n');
+  const wrappedDoc = 'data:text/html;charset=utf-8,' + encodeURIComponent(wrappedMarkup);
+  const wrappedNative = await browser.newPage({ viewport: { width: 220, height: 150 } });
+  await wrappedNative.goto('about:blank');
+  await wrappedNative.evaluate(markup => { document.open(); document.write(markup); document.close(); }, wrappedMarkup);
+  const wrappedNativeRects = await wrappedNative.evaluate(() =>
+    [...document.querySelectorAll('.container p')].map(element => {
+      const { x, y, width, height } = element.getBoundingClientRect();
+      return [x, y, width, height];
+    }));
+  const wrappedExpected = PNG.sync.read(await wrappedNative.screenshot());
+  const wrappedRendered = await browser.newPage({ viewport: { width: 220, height: 150 } });
+  await wrappedRendered.goto(base + '/?doc=' + encodeURIComponent(wrappedDoc) + '&vw=220&vh=150');
+  await wrappedRendered.waitForFunction(() => window.__ENGINE__?.ready === true);
+  const wrappedActual = await wrappedRendered.evaluate(() => {
+    const engine = window.__ENGINE__;
+    engine.showScrollbars = false;
+    engine.paint();
+    const container = engine.document.querySelector('.container');
+    const rects = [...engine.document.querySelectorAll('.container p')].map(element => {
+      const box = element._primaryBox;
+      return [box.x, box.y, box.width, box.height];
+    });
+    return {
+      canvas: engine.canvas.toDataURL().split(',')[1], rects,
+      columns: container._primaryBox.columnRules.length,
+      rows: container._primaryBox.rowRules?.length ?? 0,
+      support: JSON.parse(engine.scriptRuntime.evalScript("JSON.stringify([CSS.supports('column-height', '60px'), CSS.supports('column-wrap', 'wrap'), CSS.supports('row-rule', '2px solid gold')])")),
+    };
+  });
+  const wrappedPainted = PNG.sync.read(Buffer.from(wrappedActual.canvas, 'base64'));
+  const wrappedDifference = pixelmatch(wrappedPainted.data, wrappedExpected.data, null, 220, 150);
+  const wrappedGeometryMatches = JSON.stringify(wrappedActual.rects) === JSON.stringify(wrappedNativeRects);
+  const wrappedOk = wrappedDifference === 0 && wrappedGeometryMatches && wrappedActual.columns === 3 &&
+    wrappedActual.rows === 3 && JSON.stringify(wrappedActual.support) === '[true,true,true]';
+  console.log((wrappedOk ? 'PASS' : 'FAIL') + ' multicol column-wrap, row/column rules and incomplete final row vs Chromium (' + wrappedDifference + ' píxeles distintos)');
+  if (!wrappedOk) {
+    console.error(JSON.stringify({ ...wrappedActual, canvas: undefined, wrappedNativeRects, wrappedDifference }, null, 2));
+    process.exitCode = 1;
+  }
 } finally {
   await browser.close();
 }

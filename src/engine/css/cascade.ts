@@ -129,7 +129,7 @@ export const INITIAL_VALUES: Record<string, string> = {
   'align-content': 'normal', 'flex-direction': 'row', 'flex-wrap': 'nowrap',
   'flex-grow': '0', 'flex-shrink': '1', 'flex-basis': 'auto', 'order': '0',
   'row-gap': 'normal', 'column-gap': 'normal',
-  'column-count': 'auto', 'column-width': 'auto', 'column-rule-color': 'currentColor',
+  'column-count': 'auto', 'column-width': 'auto', 'column-height': 'auto', 'column-wrap': 'nowrap', 'column-rule-color': 'currentColor',
   'column-rule-style': 'none', 'column-rule-width': '3px', 'column-span': 'none',
   'row-rule-color': 'currentColor', 'row-rule-style': 'none', 'row-rule-width': '3px',
   'column-rule-break': 'normal', 'row-rule-break': 'normal',
@@ -2565,7 +2565,7 @@ const LENGTH_PROPS = new Set([
   'border-top-left-radius', 'border-top-right-radius', 'border-bottom-right-radius', 'border-bottom-left-radius',
   'border-start-start-radius', 'border-start-end-radius', 'border-end-start-radius', 'border-end-end-radius',
   'text-indent', 'outline-width', 'outline-offset', 'top', 'right', 'bottom', 'left',
-  'row-gap', 'column-gap', 'flex-basis', 'column-width', 'column-rule-width', 'row-rule-width', 'border-spacing',
+  'row-gap', 'column-gap', 'flex-basis', 'column-width', 'column-height', 'column-rule-width', 'row-rule-width', 'border-spacing',
 ]);
 
 /** Caché de colores parseados (valor CSS → string rgba). */
