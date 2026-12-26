@@ -106,7 +106,7 @@ if (process.platform !== 'win32') {
       `echo $! > '${childPidFile}'`,
       'exit 0',
       '',
-    ].join('\\n'));
+    ].join('\n'));
     chmodSync(rootExit, 0o700);
     await assert.rejects(
       launchChromium({ executablePath: rootExit, startupTimeoutMs: 1000 }),
@@ -140,7 +140,7 @@ if (process.platform !== 'win32') {
       'echo \\"DevTools listening on ws://127.0.0.1:1/devtools/browser/partial\\" >&2',
       'exec /bin/sleep 60',
       '',
-    ].join('\\n'));
+    ].join('\n'));
     chmodSync(partial, 0o700);
     await assert.rejects(launchChromium({ executablePath: partial }), /ECONNREFUSED|WebSocket|fetch failed/i);
     assertProfilesRestored('partial WebSocket startup failure');
