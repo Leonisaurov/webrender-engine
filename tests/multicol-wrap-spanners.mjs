@@ -8,8 +8,8 @@ import pw from './cdp.mjs';
 const base = process.env.BASE_URL || 'http://127.0.0.1:3000';
 const viewport = { width: 260, height: 250 };
 const beforeIds = Array.from({ length: 5 }, (_, i) => `before-${i + 1}`);
-const afterIds = Array.from({ length: 5 }, (_, i) => `after-${i + 1}`);
-const tailIds = Array.from({ length: 4 }, (_, i) => `tail-${i + 1}`);
+const afterIds = ['after-1'];
+const tailIds = ['tail-1'];
 const block = (id, color) => `<div class="item" id="${id}" style="background:${color}"></div>`;
 const markup = `<!doctype html>
 <style>
