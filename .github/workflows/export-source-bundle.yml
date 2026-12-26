@@ -14,7 +14,18 @@ jobs:
         uses: actions/checkout@v4
         with:
           ref: codex/multicol-gap-conformance
+          fetch-depth: 0
           persist-credentials: false
+      - name: Create an incremental Git bundle for the continuation branch
+        shell: bash
+        run: |
+          set -euo pipefail
+          git show-ref --verify --quiet refs/remotes/origin/main
+          git show-ref --verify --quiet refs/remotes/origin/codex/multicol-gap-conformance
+          git bundle create "$RUNNER_TEMP/aurora-feature.bundle" refs/remotes/origin/codex/multicol-gap-conformance ^refs/remotes/origin/main
+          git bundle verify "$RUNNER_TEMP/aurora-feature.bundle"
+          git bundle list-heads "$RUNNER_TEMP/aurora-feature.bundle"
+          sha256sum "$RUNNER_TEMP/aurora-feature.bundle"
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -52,6 +63,14 @@ jobs:
           npm run test:multicol-breaks 2>&1 | tee "$RUNNER_TEMP/aurora-multicol/multicol-breaks.log"
           npm run test:css-flex-gap-decorations 2>&1 | tee "$RUNNER_TEMP/aurora-multicol/flex-gap-decorations.log"
           npm run test:css-grid-gap-decorations 2>&1 | tee "$RUNNER_TEMP/aurora-multicol/grid-gap-decorations.log"
+      - name: Upload incremental feature-branch bundle
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: aurora-feature-branch-bundle
+          path: ${{ runner.temp }}/aurora-feature.bundle
+          if-no-files-found: warn
+          retention-days: 1
       - name: Upload focused validation logs
         if: always()
         uses: actions/upload-artifact@v4
