@@ -53,8 +53,12 @@ jobs:
           done
           test "$ready" = 1
           export BASE_URL=http://127.0.0.1:3000
+          npm test
           npm run test:multicol-breaks
+          npm run test:css-flex-gap-decorations
           npm run test:css-grid-gap-decorations
+          if find "${TMPDIR:-/tmp}" -maxdepth 1 -type d -name 'aurora-cdp-*' -print -quit | grep -q .; then echo 'Leaked Aurora CDP profile'; exit 1; fi
+          if ps -eo pid,pgid,stat,args | grep -E '[c]hrom(e|ium).*(--user-data-dir=)' ; then echo 'Leaked Chromium process'; exit 1; fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
