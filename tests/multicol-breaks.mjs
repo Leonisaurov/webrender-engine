@@ -144,7 +144,7 @@ try {
     '</style><div class="container"><p></p><p></p><p></p><p></p></div>',
   ].join('\n');
   const wrappedDoc = 'data:text/html;charset=utf-8,' + encodeURIComponent(wrappedMarkup);
-  const wrappedNative = await browser.newPage({ viewport: { width: 220, height: 150 } });
+  const wrappedNative = await browser.newPage({ viewport: { width: 220, height: 200 } });
   await wrappedNative.goto('about:blank');
   await wrappedNative.evaluate(markup => { document.open(); document.write(markup); document.close(); }, wrappedMarkup);
   const wrappedNativeRects = await wrappedNative.evaluate(() =>
@@ -153,8 +153,8 @@ try {
       return [x, y, width, height];
     }));
   const wrappedExpected = PNG.sync.read(await wrappedNative.screenshot());
-  const wrappedRendered = await browser.newPage({ viewport: { width: 220, height: 150 } });
-  await wrappedRendered.goto(base + '/?doc=' + encodeURIComponent(wrappedDoc) + '&vw=220&vh=150');
+  const wrappedRendered = await browser.newPage({ viewport: { width: 220, height: 200 } });
+  await wrappedRendered.goto(base + '/?doc=' + encodeURIComponent(wrappedDoc) + '&vw=220&vh=200');
   await wrappedRendered.waitForFunction(() => window.__ENGINE__?.ready === true);
   const wrappedActual = await wrappedRendered.evaluate(() => {
     const engine = window.__ENGINE__;
@@ -173,7 +173,7 @@ try {
     };
   });
   const wrappedPainted = PNG.sync.read(Buffer.from(wrappedActual.canvas, 'base64'));
-  const wrappedDifference = pixelmatch(wrappedPainted.data, wrappedExpected.data, null, 220, 150);
+  const wrappedDifference = pixelmatch(wrappedPainted.data, wrappedExpected.data, null, 220, 200);
   const wrappedGeometryMatches = JSON.stringify(wrappedActual.rects) === JSON.stringify(wrappedNativeRects);
   const wrappedOk = wrappedDifference === 0 && wrappedGeometryMatches && wrappedActual.columns === 3 &&
     wrappedActual.rows === 3 && JSON.stringify(wrappedActual.support) === '[true,true,true]';
