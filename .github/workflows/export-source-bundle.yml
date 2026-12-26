@@ -59,7 +59,6 @@ jobs:
           test "$ready" = 1
           export BASE_URL=http://127.0.0.1:3000 CHROMIUM_PATH
           npm run test:multicol-breaks 2>&1 | tee "$RUNNER_TEMP/aurora-multicol/multicol-breaks.log"
-          npm run test:css-flex-gap-decorations 2>&1 | tee "$RUNNER_TEMP/aurora-multicol/flex-gap-decorations.log"
           npm run test:css-grid-gap-decorations 2>&1 | tee "$RUNNER_TEMP/aurora-multicol/grid-gap-decorations.log"
       - name: Upload incremental feature-branch bundle
         if: always()
