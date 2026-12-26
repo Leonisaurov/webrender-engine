@@ -44,15 +44,49 @@ async function stopChromium(proc, signal = 'SIGTERM') {
       if (exited()) finish(true);
     });
   };
-
-  if (!exited()) signalRoot(signal);
-  if (!(await waitForExit(1000))) {
-    signalTree('SIGTERM');
-    if (!(await waitForExit(300))) {
-      signalTree('SIGKILL');
-      await waitForExit(1000);
+  const processGroupExists = () => {
+    if (process.platform === 'win32' || !proc.pid) return !exited();
+    try {
+      process.kill(-proc.pid, 0);
+      return true;
+    } catch (error) {
+      if (error.code === 'ESRCH') return false;
+      if (error.code === 'EPERM') return true;
+      throw error;
     }
+  };
+  const waitForGroupExit = async (timeout) => {
+    if (!processGroupExists()) return true;
+    const deadline = Date.now() + timeout;
+    while (Date.now() < deadline) {
+      await sleep(Math.min(25, Math.max(1, deadline - Date.now())));
+      if (!processGroupExists()) return true;
+    }
+    return !processGroupExists();
+  };
+
+  if (!proc.pid) {
+    if (await waitForExit(500)) return;
+    throw new Error('Chromium no creó un proceso que pueda cerrarse');
   }
+  if (!exited()) signalRoot(signal);
+  if (!(await waitForExit(1000))) signalTree('SIGTERM');
+
+  // Browser.close can exit the root Chromium process while renderer/GPU descendants still hold files below --user-data-dir. Wait for the whole
+  // detached process group, not only ChildProcess#exit, before profile cleanup.
+  if (process.platform !== 'win32' && !(await waitForGroupExit(500)) {
+    signalTree('SIGTERM');
+    if (!(await waitForGroupExit(500))) {
+      signalTree('SIGKILL');
+      if (!(await waitForGroupExit(1000))) {
+        throw new Error(`El grupo Chromium ${proc.pid} no terminó después de SIGKILL`);
+      }
+    }
+  } else if (process.platform === 'win32' && !exited()) {
+    signalRoot('SIGKILL');
+    if (!(await waitForExit(1000))) throw new Error('Chromium no terminó después de SIGKILL');
+  }
+  if (!(await waitForExit(1000))) throw new Error('El proceso Chromium raíz no terminó');
 }
 
 class Connection {
@@ -127,9 +161,9 @@ export class Page {
     const off = this.conn.on(method, (params) => {
       if (event === 'pageerror') {
         const detail = params.exceptionDetails;
-        fn({ message: detail?.exception?.description || detail?.text || 'error' });
+        fn({ message: detail.exception?.description || detail?text || 'error' });
       } else if (event === 'console') {
-        fn({
+        fn( {
           type: params.type,
           text: (params.args ?? []).map((a) => a.value ?? a.description ?? '').join(' '),
         });
@@ -153,7 +187,7 @@ export class Page {
   }
 
   async evaluate(fn, arg) {
-    const source = typeof fn === 'string' ? fn : `(${fn.toString()})(${arg === undefined ? '' : JSON.stringify(arg)})`;
+    const source = typeof fn === 'string' ? fn : `({fn.toString()})(${arg === undefined ? '' : JSON.stringify(arg)})`;
     const result = await this.send('Runtime.evaluate', {
       expression: source,
       awaitPromise: true,
@@ -189,7 +223,7 @@ export class Page {
   }
 
   async screenshot(options = {}) {
-    const params = { format: 'png' };
+    const params = { format: 'png'' };
     if (options.clip) params.clip = { ...options.clip, scale: 1 };
     const { data } = await this.send('Page.captureScreenshot', params);
     const buffer = Buffer.from(data, 'base64');
@@ -206,122 +240,125 @@ export class Page {
 }
 
 export async function launch(options = {}) {
-  const executablePath = options.executablePath
+    const executablePath = options.executablePath
     || CHROME_CANDIDATES.find((p) => existsSync(p));
-  if (!executablePath) throw new Error('No se encontró un ejecutable de Chromium (define CHROMIUM_PATH)');
-
-  const profile = mkdtempSync(join(tmpdir(), 'aurora-cdp-'));
-  const args = [
-    '--headless=new',
-    '--disable-gpu',
-    '--no-sandbox',
-    '--disable-dev-shm-usage',
-    '--hide-scrollbars',
-    '--remote-debugging-port=0',
-    '--user-data-dir=' + profile,
-    'about:blank',
-    ...(options.args ?? []),
-  ];
-  // Cada navegador tiene su propio grupo para que los procesos renderer/GPU
-  // también se cierren si una auditoría falla antes de llamar browser.close().
-  const proc = spawn(executablePath, args, {
-    detached: process.platform !== 'win32',
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  const cleanupProfile = () => rmSync(profile, {
-    recursive: true,
-    force: true,
-    maxRetries: 8,
-    retryDelay: 100,
-  });
-  const emergencyCleanup = () => {
-    try {
-      if (process.platform === 'win32') proc.kill('SIGKILL');
-      else process.kill(-proc.pid, 'SIGKILL');
-    } catch { /* el navegador ya terminó */ }
-    try { cleanupProfile(); } catch { /* proceso de salida: no propagar errores */ }
-  };
-  process.once('exit', emergencyCleanup);
-
-  let wsUrl;
-  let conn;
-  try {
-    wsUrl = await new Promise((resolve, reject) => {
-      let settled = false;
-      let buffer = '';
-      const finish = (callback, value) => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        proc.stderr.off('data', onData);
-        proc.off('exit', onExit);
-        proc.off('error', onError);
-        callback(value);
-      };
-      const onData = (chunk) => {
-        buffer += chunk.toString();
-        const match = buffer.match(/ws:\/\/[^\s]+/);
-        if (match) finish(resolve, match[0]);
-      };
-      const onExit = (code) => finish(reject, new Error('Chromium terminó con código ' + code));
-      const onError = (error) => finish(reject, error);
-      const timer = setTimeout(
-        () => finish(reject, new Error('Chromium no expuso DevTools en 20s')),
-        20000,
-      );
-      proc.stderr.on('data', onData);
-      proc.once('exit', onExit);
-      proc.once('error', onError);
+    if (!executablePath) throw new Error('No se encontró un ejecutable de Chromium (define CHROMIUM_PATH)');
+    const profile = mkdtempSync(join(tmpdir(), 'aurora-cdp-'));
+    const args = [
+      '--headless=new',
+      '--disable-gpu',
+      '--no-sandbox',
+      '--disable-dev-shm-usage',
+      '--hide-scrollbars',
+      '--remote-debugging-port=0',
+      '--user-data-dir=' + profile,
+      'about:blank',
+      ...(options.args ?? []),
+    ];
+    const proc = spawn(executablePath, args, {
+      detached: process.platform !== 'win32',
+      stdio: ['ignore', 'pipe', 'pipe'],
     });
-    conn = await connect(wsUrl);
-  } catch (error) {
-    await stopChromium(proc).catch(() => {});
-    process.off('exit', emergencyCleanup);
-    cleanupProfile();
-    throw error;
-  }
-  const pages = [];
-
-  const browser = {
-    connection: conn,
-    async newPage(pageOptions = {}) {
-      const { targetId } = await conn.send('Target.createTarget', { url: 'about:blank' });
-      const { sessionId } = await conn.send('Target.attachToTarget', { targetId, flatten: true });
-      const page = new Page(conn, sessionId, targetId);
-      pages.push(page);
-      await page.send('Page.enable');
-      await page.send('Runtime.enable');
-      await page.send('Log.enable').catch(() => {});
-      if (pageOptions.viewport) {
-        await page.send('Emulation.setDeviceMetricsOverride', {
-          width: pageOptions.viewport.width,
-          height: pageOptions.viewport.height,
-          deviceScaleFactor: pageOptions.deviceScaleFactor ?? 1,
-          mobile: false,
-        });
-      }
-      await page.send('Emulation.setEmulatedMedia', {
-        features: [{ name: 'prefers-reduced-motion', value: 'reduce' }],
-      }).catch(() => {});
-      return page;
-    },
-    async close() {
-      for (const page of pages) await page.close().catch(() => {});
+    const cleanupProfile = () => rmSync(profile, {
+      recursive: true,
+      force: true,
+      maxRetries: 8,
+      retryDelay: 100,
+    });
+    const emergencyCleanup = () => {
       try {
-        await Promise.race([
-          conn.send('Browser.close').catch(() => {}),
-          sleep(300),
-        ]);
-        try { conn.ws.close(); } catch { /* noop */ }
-        await stopChromium(proc);
-      } finally {
+        if (process.platform === 'win32') proc.kill('SIGKILL');
+        else process.kill(-proc.pid, 'SIGKILL');
+      } catch { /* el navegador ya terminó */ }
+      try { cleanupProfile(); } catch { /* proceso de salida: no propagar errores */ }
+    };
+    process.once('exit', emergencyCleanup);
+    let wsUrl;
+    let conn;
+    try {
+      wsUrl = await new Promise((resolve, reject) => {
+        let settled = false;
+        let buffer = '';
+        const finish = (callback, value) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          proc.stderr.off('data', onData);
+          proc.off('exit', onExit);
+          proc.off('error', onError);
+          callback(value);
+        };
+        const onData = (chunk) => {
+          buffer += chunk.toString();
+          const match = buffer.match(/ws:\/\/[\s]+/);
+          if (match) finish(resolve, match[0]);
+        };
+        const onExit = (code) => finish(reject, new Error('Chromium terminó con código ' + code));
+        const onError = (error) => finish(reject, error);
+        const timer = setTimeout(
+          () => finish(reject, new Error('Chromium no expuso DevTools en 20s')),
+          20000,
+        );
+        proc.stderr.on('data', onData);
+        proc.once('exit', onExit);
+        proc.once('error', onError);
+      });
+      conn = await connect(wsUrl);
+      } catch (error) {
+        let shutdownError;
+        try { await stopChromium(proc); } catch (failure) { shutdownError = failure; }
         process.off('exit', emergencyCleanup);
-        cleanupProfile();
+        let cleanupError;
+        try { cleanupProfile(); } catch (failure) { cleanupError = failure; }
+        if (shutdownError || cleanupError) {
+          throw new AggregateError(
+            [error, ...(shutdownError ? [shutdownError] : []), ...(cleanupError ? [cleanupError] : [])],
+            'Falló el inicio CDP y también falló el cierre o la limpieza de Chromium',
+          );
+        }
+        throw error;
       }
-    },
-  };
-  return browser;
-}
+      const pages = [];
+      const browser = {
+        connection: conn,
+        async newPage(pageOptions = {}) {
+          const { targetId } = await conn.send('Target.createTarget', { url: 'about:blank' });
+          const { sessionId } = await conn.send('Target.attachToTarget', { targetId, flatten: true });
+          const page = new Page(conn, sessionId, targetId);
+          pages.push(page);
+          await page.send('Page.enable');
+          await page.send('Runtime.enable');
+          await page.send('Log.enable').catch(() => {});
+          if (pageOptions.viewport) {
+            await page.send('Emulation.setDeviceMetricsOverride', {
+              width: pageOptions.viewport.width,
+              height: pageOptions.viewport.height,
+              deviceScaleFactor: pageOptions.deviceScaleFactor ?? 1,
+              mobile: false,
+            });
+          }
+          await page.send('Emulation.setEmulatedMedia', {
+              features: [{ name: 'prefers-reduced-motion', value: 'reduce' }],
+            }).catch(() => {});
+          return page;
+        },
+        async close() {
+          for (const page of pages) await page.close().catch(() => {});
+          try {
+            await Promise.race([
+              conn.send('Browser.close').catch(() => {}),
+              sleep(300),
+            ]);
+            try { conn.ws.close(); } catch { /* noop */ }
+            await stopChromium(proc);
+          } finally {
+            process.off('exit', emergencyCleanup);
+            cleanupProfile();
+          }
+        },
+      };
+      return browser;
+    }
 
 // Compatibilidad con el estilo de Playwright usado en las pruebas.
 export default { chromium: { launch } };
