@@ -1937,6 +1937,23 @@ export class LayoutEngine {
     };
     const columnX = (index: number) => contentX + index * (columnWidth + gap);
     const avoidsColumnBreak = (value: string) => value === 'avoid' || value === 'avoid-column';
+    const wrappedLineHeight = (start: number) => {
+      let tallestFragment = 0;
+      for (let index = start; index < box.children.length; index++) {
+        const child = box.children[index];
+        if (child.style.get('column-span') === 'all') break;
+        if (child.lines.length > 0 && child.children.every(atomic => atomic.isAtomicInline)) {
+          tallestFragment = Math.max(tallestFragment,
+            ...child.lineInfos.map(line => line.height));
+        } else {
+          tallestFragment = Math.max(tallestFragment,
+            child.marginTop + child.height + child.marginBottom);
+        }
+      }
+      return Math.max(1, Math.min(remainingHeight(), rowColumnHeight,
+        defaultTargetHeight, tallestFragment || defaultTargetHeight));
+    };
+
     const columnLineHeight = (start: number) => {
       const heights: number[] = [];
       let total = 0, tallest = 0;
@@ -2135,12 +2152,14 @@ export class LayoutEngine {
           if (occupancy) { occupancy.length = count; occupancy.fill(0); }
           column = 0;
           flowCursor = spanY + child.height + child.marginBottom;
-          if (wrapColumns) {
+          if (wrapColumns && filled > 0) {
             const rowStep = rowColumnHeight + rowGap;
             const latestNominalOrigin = rowStep > 0
               ? contentY + Math.floor((flowCursor - contentY) / rowStep) * rowStep
               : flowCursor;
             rowY = Math.max(rowY + rowStep, latestNominalOrigin);
+          } else if (wrapColumns) {
+            rowY = Math.max(rowY, flowCursor);
           } else {
             rowY = flowCursor;
           }
@@ -2151,7 +2170,7 @@ export class LayoutEngine {
             // and pending gap decoration numbering restart here.
             rowIndex = 0;
             pendingRowRule.current = null;
-            targetHeight = columnLineHeight(childIndex + 1);
+            targetHeight = wrappedLineHeight(childIndex + 1);
           } else {
             targetHeight = columnLineHeight(childIndex + 1);
           }
