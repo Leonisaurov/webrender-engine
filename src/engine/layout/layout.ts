@@ -2105,12 +2105,19 @@ export class LayoutEngine {
             }
             pendingRowRule.current = null;
             if (currentRowOccupied) recordRules(rowColumnHeight);
-            // column-span:all spans this row's column set. It follows the
-            // full row block-size and its row-gap, even when the final row is
-            // sparse or the spanner is taller than column-height.
-            spanY = (currentRowOccupied
-              ? rowY + rowColumnHeight + rowGap
-              : Math.max(lineStartY, flowCursor) + filled) + child.marginTop;
+            // Keep a partial row's nominal end independent from the block
+            // continuation. A spanner stays in the current row when its
+            // margin box fits in the remaining column block-size; otherwise
+            // it begins after the row and its gap.
+            const rowEnd = rowY + rowColumnHeight;
+            const rowBoundary = rowEnd + rowGap;
+            const spannerOuterHeight = child.marginTop + child.height + child.marginBottom;
+            const occupiedEnd = lineStartY + filled;
+            const remainingInRow = Math.max(0, rowEnd - occupiedEnd);
+            const spanStart = !currentRowOccupied
+              ? Math.max(lineStartY, flowCursor)
+              : spannerOuterHeight <= remainingInRow + 0.001 ? occupiedEnd : rowBoundary;
+            spanY = spanStart + child.marginTop;
           } else {
             recordRules(filled);
             spanY = rowY + filled + child.marginTop;
@@ -2129,9 +2136,15 @@ export class LayoutEngine {
           if (occupancy) { occupancy.length = count; occupancy.fill(0); }
           column = 0;
           flowCursor = spanY + child.height + child.marginBottom;
-          rowY = wrapColumns && spannerRowOccupied
-            ? rowY + rowColumnHeight + rowGap
-            : Math.max(rowY, flowCursor);
+          if (wrapColumns) {
+            const rowStep = rowColumnHeight + rowGap;
+            const latestNominalOrigin = rowStep > 0
+              ? contentY + Math.floor((flowCursor - contentY) / rowStep) * rowStep
+              : flowCursor;
+            rowY = Math.max(rowY + rowStep, latestNominalOrigin);
+          } else {
+            rowY = flowCursor;
+          }
           lineStartY = Math.max(rowY, flowCursor);
           lastEnd = Math.max(lastEnd, flowCursor);
           if (wrapColumns) {
@@ -2139,7 +2152,7 @@ export class LayoutEngine {
             // and pending gap decoration numbering restart here.
             rowIndex = 0;
             pendingRowRule.current = null;
-            targetHeight = rowColumnHeight;
+            targetHeight = columnLineHeight(childIndex + 1);
           } else {
             targetHeight = columnLineHeight(childIndex + 1);
           }
