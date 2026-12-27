@@ -2145,7 +2145,7 @@ export class LayoutEngine {
           const nominalSpanStart = spanY - child.marginTop;
           const rowBoundary = rowY + rowColumnHeight + rowGap;
           const currentRowEnd = rowY + rowColumnHeight;
-          if (wrapColumns && currentRowOccupied && hasRowRule && rowGap > 0 &&
+          if (wrapColumns && maxUsed() > 0 && hasRowRule && rowGap > 0 &&
               nominalSpanStart + child.height >= currentRowEnd - 0.001) {
             const occupied = occupancy ? [...occupancy] : used.map(value => value > 0 ? 1 : 0);
             recordWrappedRowRules(occupied, occupied,
