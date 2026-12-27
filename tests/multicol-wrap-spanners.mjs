@@ -122,6 +122,15 @@ function compareRuleMasks(expected, actual) {
 }
 function auroraGeometry(ids) {
   const round = value => Math.round(value * 100) / 100;
+  const rectList = element => {
+    const list = element.getClientRects();
+    const rects = [];
+    for (let index = 0; index < list.length; index++) {
+      const rect = list[index];
+      rects.push([round(rect.x), round(rect.y), round(rect.width), round(rect.height)]);
+    }
+    return rects;
+  };
   const engine = window.__ENGINE__;
   engine.showScrollbars = false;
   engine.paint();
@@ -130,7 +139,7 @@ function auroraGeometry(ids) {
     const box = element._primaryBox;
     return {
       bounds: [id, round(box.x), round(box.y), round(box.width), round(box.height)],
-      clientRects: [...element.getClientRects()].map(rect => [round(rect.x), round(rect.y), round(rect.width), round(rect.height)]),
+      clientRects: rectList(element),
       lines: box.lineInfos.map(line => [round(line.x), round(line.y), round(line.width), round(line.height)]),
       fragments: box.fragments.map(fragment => [round(fragment.x), round(fragment.y), round(fragment.width), round(fragment.height), fragment.lineIndex]),
     };
