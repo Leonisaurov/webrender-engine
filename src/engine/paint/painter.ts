@@ -1,6 +1,3 @@
-Warning: truncated output (original token count: 56381)
-Total output lines: 4375
-
 // Paint Engine — convierte el árbol de cajas en un orden de pintura correcto
 // (stacking contexts, z-index, fases CSS) y lo dibuja con Canvas 2D:
 // fondos (color/gradientes/imagen), bordes con radios, sombras, texto,
@@ -1950,7 +1947,483 @@ export class PaintEngine {
         // y eso reconstruía estas capas (~570 ms) cada segundo. Los radios
         // entran en la clave por si se animan.
         const radiiKey = box.borderRadius.map(r => r.join('/')).join(',');
-     …6381 tokens truncated…s, gradientes animados).
+        const cacheKey = `${box.element?.uid ?? 0}|${w.toFixed(3)}x${h.toFixed(3)}@${dpr}|${radiiKey}|${shKey}`;
+        let off = this.shadowCache.get(cacheKey);
+        if (!off) {
+        off = document.createElement('canvas');
+        off.width = owPx;
+        off.height = ohPx;
+        const octx = off.getContext('2d')!;
+        octx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        const padX = x - ox;
+        const padY = y - oy;
+        for (const sh of shadows) {
+          this.shadowScratch ??= document.createElement('canvas');
+          const scratch = this.shadowScratch;
+          if (scratch.width !== owPx) scratch.width = owPx;
+          if (scratch.height !== ohPx) scratch.height = ohPx;
+          const scratchCtx = scratch.getContext('2d');
+          if (!scratchCtx) continue;
+          scratchCtx.setTransform(1, 0, 0, 1, 0, 0);
+          scratchCtx.globalAlpha = 1;
+          scratchCtx.globalCompositeOperation = 'source-over';
+          scratchCtx.filter = 'none';
+          scratchCtx.clearRect(0, 0, owPx, ohPx);
+          scratchCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          scratchCtx.fillStyle = colorToCss(sh.color);
+          scratchCtx.beginPath();
+          const outerRadii = offsetCornerRadii(box.borderRadius, sh.spread);
+          roundedRectElliptical(scratchCtx, padX + sh.x - sh.spread, padY + sh.y - sh.spread,
+            Math.max(0, w + sh.spread * 2), Math.max(0, h + sh.spread * 2),
+            outerRadii);
+          scratchCtx.fill();
+          octx.save();
+          // Canvas blur() takes a Gaussian standard deviation, while the CSS
+          // box-shadow blur length is its spread radius. Using the full value
+          // here creates a visibly wider, lighter shadow than the CSS paint.
+          octx.filter = sh.blur > 0 ? `blur(${sh.blur * 0.5}px)` : 'none';
+          octx.drawImage(scratch, 0, 0, ow, oh);
+          octx.restore();
+        }
+        // box-shadow sits below the border box, so remove any blurred pixels
+        // that landed inside the original shape after composing all shadows.
+        if (shadows.length) {
+          octx.save();
+          octx.globalCompositeOperation = 'destination-out';
+          octx.fillStyle = '#000';
+          octx.beginPath();
+          roundedRectElliptical(octx, padX, padY, w, h, box.borderRadius);
+          octx.fill();
+          octx.restore();
+        }
+        this.shadowCache.set(cacheKey, off);
+        if (this.shadowCache.size > 64) {
+          const first = this.shadowCache.keys().next().value;
+          if (first !== undefined) this.shadowCache.delete(first);
+        }
+        }
+        ctx.drawImage(off, ox, oy, ow, oh);
+      }
+    }
+
+    // fondo
+    const bgArea = {
+      x: x, y: y, w: w, h: h,
+      clipX: x, clipY: y, clipW: w, clipH: h,
+      originX: x, originY: y, originW: w, originH: h,
+    };
+    const clipValues = (cs.get('background-clip') || 'border-box').split(',').map(value => value.trim());
+    const imagesForAreas = cs.backgroundImages ?? [];
+    const clipFor = (index: number) => clipValues[index % Math.max(1, clipValues.length)] || 'border-box';
+    const rectFor = (raw: string) => raw === 'padding-box'
+      ? { x: x + box.borders[3].width, y: y + box.borders[0].width,
+          w: w - box.borders[3].width - box.borders[1].width, h: h - box.borders[0].width - box.borders[2].width }
+      : raw === 'content-box'
+        ? { x: box.contentX, y: box.contentY, w: box.contentW, h: box.contentH }
+        : { x, y, w, h };
+    const colorClipIndex = imagesForAreas.length ? imagesForAreas.length - 1 : 0;
+    const colorClipRaw = clipFor(colorClipIndex);
+    const colorClipRect = rectFor(colorClipRaw);
+    bgArea.clipX = colorClipRect.x; bgArea.clipY = colorClipRect.y;
+    bgArea.clipW = colorClipRect.w; bgArea.clipH = colorClipRect.h;
+    const originRaw = (cs.get('background-origin') || 'padding-box').split(',').map(value => value.trim());
+    const origins = originRaw.length ? originRaw : ['padding-box'];
+    const attachments = cs.backgroundAttachmentList.length ? cs.backgroundAttachmentList : ['scroll'];
+    const blendModes = (cs.get('background-blend-mode') || 'normal').split(',').map(mode => mode.trim());
+    const blendFor = (index: number) => blendModes[index % Math.max(1, blendModes.length)] || 'normal';
+    const canvasBlendFor = (index: number) => blendFor(index) === 'normal' ? 'source-over' : blendFor(index);
+    const originBox = (raw: string) => {
+      if (raw === 'border-box') return { x, y, w, h };
+      if (raw === 'content-box') return { x: box.contentX, y: box.contentY, w: box.contentW, h: box.contentH };
+      return {
+        x: x + box.borders[3].width, y: y + box.borders[0].width,
+        w: w - box.borders[3].width - box.borders[1].width,
+        h: h - box.borders[0].width - box.borders[2].width,
+      };
+    };
+    const layerArea = (index: number) => {
+      const attachment = attachments[index % attachments.length] || 'scroll';
+      const origin = originBox(origins[index % origins.length]);
+      if (attachment === 'fixed') {
+        origin.x = box.positioned === 'fixed' ? 0 : pctx.opts.scrollX;
+        origin.y = box.positioned === 'fixed' ? 0 : pctx.opts.scrollY;
+        origin.w = pctx.opts.viewportWidth;
+        origin.h = pctx.opts.viewportHeight;
+      } else if (attachment === 'local' && box.scroll) {
+        origin.x -= box.scroll.x;
+        origin.y -= box.scroll.y;
+      }
+      const clip = rectFor(clipFor(index));
+      return { ...bgArea, clipX: clip.x, clipY: clip.y, clipW: clip.w, clipH: clip.h,
+        originX: origin.x, originY: origin.y, originW: origin.w, originH: origin.h };
+    };
+    const layerClipsDiffer = imagesForAreas.some((_, index) => {
+      const layer = rectFor(clipFor(index));
+      return layer.x !== colorClipRect.x || layer.y !== colorClipRect.y || layer.w !== colorClipRect.w || layer.h !== colorClipRect.h;
+    });
+
+    const hasBg = !(window as any).__noBg && (cs.backgroundColor.a > 0 || (cs.backgroundImages?.length ?? 0) > 0);
+    // filter: blur(Npx) — como un navegador: el elemento se pinta en una capa
+    // (fondo ya recortado por border-radius), la capa COMPLETA se difumina y
+    // se compone; así el recorte duro se convierte en glow sin anillo interior.
+    const filterRaw = cs.get('filter');
+    const blurMatch = hasBg ? filterRaw?.match(/blur\(([-\d.]+)px\)/) : null;
+    const blurPx = blurMatch ? Math.max(0, parseFloat(blurMatch[1])) : 0;
+    const attachmentsStatic = attachments.every(attachment => attachment === 'scroll');
+    if (hasBg && blurPx > 0 && !layerClipsDiffer && attachmentsStatic) {
+      const pad = Math.ceil(blurPx * 2 + 8);
+      const ow = Math.ceil(bgArea.clipW + pad * 2);
+      const oh = Math.ceil(bgArea.clipH + pad * 2);
+      if (ow > 0 && oh > 0 && ow < 4000 && oh < 4000) {
+        // caché de la capa difuminada: el fondo del elemento no cambia frame
+        // a frame (las animaciones de transform son paint-only). Clave con
+        // versión de estilo del elemento + huella del fondo pintado (color,
+        // nº capas, radios) para que cambios de tema/fondo la invaliden.
+        const elVer = (box.element as any)?._styleVersion ?? 0;
+        void elVer;
+        const imgs = cs.backgroundImages ?? [];
+        const originGeometry = origins.map(raw => {
+          const origin = originBox(raw);
+          return `${origin.x},${origin.y},${origin.w},${origin.h}`;
+        }).join(';');
+        const attachmentGeometry = attachments.map((attachment, index) => {
+          const layer = layerArea(index);
+          return `${attachment}:${layer.originX},${layer.originY},${layer.originW},${layer.originH}`;
+        }).join(';');
+        const bgFp = `${colorToCss(cs.backgroundColor)}|${blendModes.join(',')}|image-rendering:${cs.get('image-rendering')}|${imgs.map(i => (i as any).type ?? (i as any).url ?? '').join('.')}|` +
+          `${cs.get('background-origin')}|${originGeometry}|${attachmentGeometry}|${cs.get('background-attachment')}|` +
+          `${cs.get('background-clip')}|${cs.get('background-size')}|${cs.get('background-repeat')}|${cs.get('background-position')}`;
+        // Igual que las sombras: la clave describe el CONTENIDO pintado (tamaño,
+        // radio, blur y huella del fondo), no la versión de estilo global.
+        const radiiFp = box.borderRadius.map(r => r.join('/')).join(',');
+        const cacheKey = `${box.element?.uid ?? 0}|${ow}x${oh}|${blurPx}|${radiiFp}|${bgFp}`;
+        let off = this.blurLayerCache.get(cacheKey);
+        if (!off) {
+          off = document.createElement('canvas');
+          off.width = ow;
+          off.height = oh;
+          const octx = off.getContext('2d')!;
+          octx.save();
+          octx.translate(pad - bgArea.clipX, pad - bgArea.clipY);
+          octx.beginPath();
+          const bgRadii = insetCornerRadii(box.borderRadius,
+            bgArea.clipX - x, bgArea.clipY - y, x + w - bgArea.clipX - bgArea.clipW, y + h - bgArea.clipY - bgArea.clipH);
+          roundedRectElliptical(octx, bgArea.clipX, bgArea.clipY, bgArea.clipW, bgArea.clipH, bgRadii);
+          octx.clip();
+          if (cs.backgroundColor.a > 0) {
+            octx.fillStyle = colorToCss(cs.backgroundColor);
+            octx.fillRect(bgArea.clipX, bgArea.clipY, bgArea.clipW, bgArea.clipH);
+          }
+          const imagesB = cs.backgroundImages ?? [];
+          const sizesB = cs.backgroundSizeList;
+          const repeatsB = cs.backgroundRepeatList;
+        const positionsB = cs.backgroundPositionList;
+          for (let i = imagesB.length - 1; i >= 0; i--) {
+            const layerSize = sizesB.length > 0 ? sizesB[i % sizesB.length] : 'auto';
+            const layerRepeat = repeatsB.length > 0 ? repeatsB[i % repeatsB.length] : 'repeat';
+          const layerPosition = positionsB.length > 0 ? positionsB[i % positionsB.length] : '0% 0%';
+          octx.save(); octx.globalCompositeOperation = canvasBlendFor(i) as GlobalCompositeOperation;
+          this.paintBackgroundLayer(box, imagesB[i], layerArea(i), layerSize, layerRepeat, layerPosition, octx, pctx.opts.dpr);
+          octx.restore();
+          }
+          octx.restore();
+          // pre-difuminar DENTRO de la caché (el blur por frame es carísimo):
+          // off (nítido) → blurred (filter) → la caché guarda `blurred`
+          const blurred = document.createElement('canvas');
+          blurred.width = ow;
+          blurred.height = oh;
+          const bctx = blurred.getContext('2d')!;
+          try { bctx.filter = `blur(${blurMatch![1]}px)`; } catch { /* no soportado */ }
+          bctx.drawImage(off, 0, 0);
+          try { bctx.filter = 'none'; } catch { /* noop */ }
+          off = blurred;
+          this.blurLayerCache.set(cacheKey, off);
+          if (this.blurLayerCache.size > 48) {
+            const first = this.blurLayerCache.keys().next().value;
+            if (first !== undefined) this.blurLayerCache.delete(first);
+          }
+        }
+        const filterFrame = pctx.filterFrames[pctx.filterFrames.length - 1];
+        if (filterFrame) {
+          const ownWithoutBlur = filterFrame.own.replace(/(?:^|\s)blur\([^)]*\)/gi, ' ').trim();
+          const source = [filterFrame.inherited, ownWithoutBlur].filter(value => value && value !== 'none').join(' ') || 'none';
+          try { ctx.filter = this.resolveFilterUrlReferences(source, box.element); }
+          catch { /* CanvasFilter no disponible */ }
+        }
+        ctx.drawImage(off, bgArea.clipX - pad, bgArea.clipY - pad, ow, oh);
+        if (filterFrame) {
+          try { ctx.filter = filterFrame.composed; } catch { /* CanvasFilter no disponible */ }
+        }
+      }
+    } else if (hasBg) {
+      const images = cs.backgroundImages ?? [];
+      const sizes = cs.backgroundSizeList;
+      const repeats = cs.backgroundRepeatList;
+      const positions = cs.backgroundPositionList;
+      const layerAttachments = attachments;
+      // Un degradado se reconstruye en canvas en cada frame (y es de lo más
+      // caro del pintado: botones, heros). Si el fondo es estático, se
+      // rasteriza una vez en un canvas propio y se compone con drawImage.
+      const canCache = attachmentsStatic && !layerClipsDiffer && !box.style.get('transform')?.match(/matrix\((?!1, 0, 0, 1)/) && bgArea.clipW > 0 && bgArea.clipH > 0;
+      const bgRadii = insetCornerRadii(box.borderRadius,
+        bgArea.clipX - x, bgArea.clipY - y, x + w - bgArea.clipX - bgArea.clipW, y + h - bgArea.clipY - bgArea.clipH);
+      const bgKey = canCache ? this.backgroundCacheKey(box, cs, bgArea, bgRadii, images, sizes, repeats, positions, origins, layerAttachments, pctx.opts) : '';
+      if (bgKey) {
+        let off = this.backgroundCache.get(bgKey);
+        if (!off) {
+          off = document.createElement('canvas');
+          const dpr = pctx.opts.dpr;
+          off.width = Math.max(1, Math.round(bgArea.clipW * dpr));
+          off.height = Math.max(1, Math.round(bgArea.clipH * dpr));
+          const octx = off.getContext('2d')!;
+          octx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          octx.translate(-bgArea.clipX, -bgArea.clipY);
+          octx.beginPath();
+          roundedRectElliptical(octx, bgArea.clipX, bgArea.clipY, bgArea.clipW, bgArea.clipH, bgRadii);
+          octx.clip();
+          if (cs.backgroundColor.a > 0) {
+            octx.fillStyle = colorToCss(cs.backgroundColor);
+            octx.fillRect(bgArea.clipX, bgArea.clipY, bgArea.clipW, bgArea.clipH);
+          }
+          for (let i = images.length - 1; i >= 0; i--) {
+            const layerSize = sizes.length > 0 ? sizes[i % sizes.length] : 'auto';
+            const layerRepeat = repeats.length > 0 ? repeats[i % repeats.length] : 'repeat';
+            const layerPosition = positions.length > 0 ? positions[i % positions.length] : '0% 0%';
+            octx.save(); octx.globalCompositeOperation = canvasBlendFor(i) as GlobalCompositeOperation;
+            this.paintBackgroundLayer(box, images[i], layerArea(i), layerSize, layerRepeat, layerPosition, octx, pctx.opts.dpr);
+            octx.restore();
+          }
+          this.backgroundCache.set(bgKey, off);
+          if (this.backgroundCache.size > 64) {
+            const first = this.backgroundCache.keys().next().value;
+            if (first !== undefined) this.backgroundCache.delete(first);
+          }
+        }
+        ctx.drawImage(off, bgArea.clipX, bgArea.clipY, bgArea.clipW, bgArea.clipH);
+      } else {
+        if (cs.backgroundColor.a > 0) {
+          ctx.save();
+          ctx.beginPath();
+          roundedRectElliptical(ctx, bgArea.clipX, bgArea.clipY, bgArea.clipW, bgArea.clipH, bgRadii);
+          ctx.clip();
+          ctx.fillStyle = colorToCss(cs.backgroundColor);
+          ctx.fillRect(bgArea.clipX, bgArea.clipY, bgArea.clipW, bgArea.clipH);
+          ctx.restore();
+        }
+        // imágenes de fondo por capa (gradientes/urls) con size/repeat/position propios
+        for (let i = images.length - 1; i >= 0; i--) {
+          const layerSize = sizes.length > 0 ? sizes[i % sizes.length] : 'auto';
+          const layerRepeat = repeats.length > 0 ? repeats[i % repeats.length] : 'repeat';
+          const layerPosition = positions.length > 0 ? positions[i % positions.length] : '0% 0%';
+          const currentArea = layerArea(i);
+          const currentRadii = insetCornerRadii(box.borderRadius,
+            currentArea.clipX - x, currentArea.clipY - y,
+            x + w - currentArea.clipX - currentArea.clipW, y + h - currentArea.clipY - currentArea.clipH);
+          ctx.save();
+          ctx.beginPath();
+          roundedRectElliptical(ctx, currentArea.clipX, currentArea.clipY, currentArea.clipW, currentArea.clipH, currentRadii);
+          ctx.clip();
+          ctx.globalCompositeOperation = canvasBlendFor(i) as GlobalCompositeOperation;
+          this.paintBackgroundLayer(box, images[i], currentArea, layerSize, layerRepeat, layerPosition, ctx, pctx.opts.dpr);
+          ctx.restore();
+        }
+      }
+    }
+
+    this.paintInsetShadows(box, pctx, boxShadowList);
+
+    // `border-image` reemplaza al borde normal una vez que la imagen está lista.
+    if (!this.paintBorderImage(box, pctx)) this.paintBorders(box, pctx);
+  }
+
+  private paintSolidBox(box: Box, pctx: PaintCtx): boolean {
+    const { style, borders, borderRadius } = box;
+    if (box.transform || box.transform3D || borderRadius.some(([x, y]) => x && y) ||
+        style.backgroundImages.length || style.boxShadowList.length ||
+        style.get('background-clip') !== 'border-box' || style.get('border-image-source') !== 'none' ||
+        style.get('filter') !== 'none') return false;
+
+    const background = (window as any).__noBg ? null : style.backgroundColor;
+    const border = (window as any).__noBorders ? undefined : borders.find(edge => edge.width > 0);
+    if (!border && !background?.a) return true;
+    if (border && borders.some(({ width, style, color }) => width > 0 && (style !== 'solid' ||
+        color.r !== border.color.r || color.g !== border.color.g || color.b !== border.color.b ||
+        color.a !== border.color.a))) return false;
+
+    const { ctx, opts } = pctx;
+    const matrix = ctx.getTransform();
+    if (matrix.a !== opts.dpr || matrix.d !== opts.dpr || matrix.b || matrix.c) return false;
+
+    // Snap CSS pixel edges before applying the device scale. Keep fractional
+    // layout and hit-test coordinates on Box and use the same bounds for both
+    // fills so adjacent pieces of the border cannot leave anti-aliased seams.
+    const left = Math.round(box.x);
+    const top = Math.round(box.y);
+    const right = Math.round(box.x + box.width);
+    const bottom = Math.round(box.y + box.height);
+    ctx.save();
+    if (background?.a) {
+      ctx.fillStyle = colorToCss(background);
+      ctx.fillRect(left, top, right - left, bottom - top);
+    }
+    if (border) {
+      const innerLeft = Math.round(box.x + borders[3].width);
+      const innerTop = Math.round(box.y + borders[0].width);
+      const innerRight = Math.round(box.x + box.width - borders[1].width);
+      const innerBottom = Math.round(box.y + box.height - borders[2].width);
+      ctx.beginPath();
+      ctx.rect(left, top, right - left, bottom - top);
+      if (innerRight > innerLeft && innerBottom > innerTop) {
+        ctx.rect(innerLeft, innerTop, innerRight - innerLeft, innerBottom - innerTop);
+      }
+      ctx.fillStyle = colorToCss(border.color);
+      ctx.fill('evenodd');
+    }
+    ctx.restore();
+    return true;
+  }
+
+  private paintGapRules(box: Box, pctx: PaintCtx, axis: 'column' | 'row', segments: GapRuleSegment[]) {
+    const cs = box.style;
+    const styleAt = gapRuleLookup(cs.get(`${axis}-rule-style`) || 'none', 'none', value => value);
+    const widthAt = gapRuleLookup(cs.get(`${axis}-rule-width`) || 'medium', 'medium', value => {
+      if (value === 'thin' || value === 'medium' || value === 'thick') return value === 'thin' ? 1 : value === 'medium' ? 3 : 5;
+      const node = parseLengthValue(value);
+      const width = node ? resolveLength(node, {
+        fontSize: cs.fontSizePx, rootFontSize: cs.rootFontSizeRef ?? 16,
+        viewportW: cs.viewportRef?.width ?? 1280, viewportH: cs.viewportRef?.height ?? 800,
+        containerW: box.contentW, containerH: box.contentH,
+        queryContainerW: cs.queryContainerSizes?.width,
+        queryContainerH: cs.queryContainerSizes?.height,
+        queryContainerI: cs.queryContainerSizes?.inline,
+        queryContainerB: cs.queryContainerSizes?.block,
+      }, 'x') ?? 0 : 0;
+      return width > 0 ? Math.max(1, Math.floor(width + 1e-7)) : 0;
+    });
+    const colorAt = gapRuleLookup(cs.get(`${axis}-rule-color`) || 'currentColor', 'currentColor',
+      value => colorToCss(parseColor(value, cs.color) ?? cs.color));
+    const ctx = pctx.ctx;
+    ctx.save();
+    let previousStyle = '', previousWidth = 0;
+    for (const rule of segments) {
+      const style = styleAt(rule.index, rule.gapCount);
+      const width = widthAt(rule.index, rule.gapCount);
+      if (style === 'none' || style === 'hidden' || !width) continue;
+      const color = colorAt(rule.index, rule.gapCount);
+      if (style === 'solid') {
+        ctx.fillStyle = color;
+        const center = rule.vertical ? box.x + rule.x : box.y + rule.y;
+        const start = rule.vertical ? box.y + rule.y : box.x + rule.x;
+        const lowerEdge = Math.round(center - width / 2);
+        const upperEdge = Math.round(center + width / 2);
+        const startEdge = Math.round(start);
+        const endEdge = Math.round(start + rule.length);
+        if (rule.vertical) ctx.fillRect(lowerEdge, startEdge, upperEdge - lowerEdge, endEdge - startEdge);
+        else ctx.fillRect(startEdge, lowerEdge, endEdge - startEdge, upperEdge - lowerEdge);
+        continue;
+      }
+      ctx.strokeStyle = color;
+      if (style !== previousStyle || width !== previousWidth) {
+        ctx.lineWidth = style === 'double' && width >= 3 ? Math.max(1, width / 3) : width;
+        if (style === 'dashed') ctx.setLineDash([width * 3, width * 2]);
+        else if (style === 'dotted') ctx.setLineDash([Math.max(1, width), Math.max(1, width * 1.5)]);
+        else ctx.setLineDash([]);
+        previousStyle = style;
+        previousWidth = width;
+      }
+      const x1 = box.x + rule.x, y1 = box.y + rule.y;
+      const x2 = x1 + (rule.vertical ? 0 : rule.length);
+      const y2 = y1 + (rule.vertical ? rule.length : 0);
+      ctx.beginPath();
+      if (style === 'double' && width >= 3) {
+        const dx = rule.vertical ? width / 4 : 0;
+        const dy = rule.vertical ? 0 : width / 4;
+        ctx.moveTo(x1 - dx, y1 - dy); ctx.lineTo(x2 - dx, y2 - dy);
+        ctx.moveTo(x1 + dx, y1 + dy); ctx.lineTo(x2 + dx, y2 + dy);
+      } else {
+        ctx.moveTo(x1, y1); ctx.lineTo(x2, y2);
+      }
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  /** Inner shadows are the blurred shadow of the area outside the box, clipped
+   * to the padding edge. Keep the temporary surfaces local to inset shadows. */
+  private paintInsetShadows(box: Box, pctx: PaintCtx, shadows: ComputedStyle['boxShadowList']) {
+    if ((window as any).__noShadows) return;
+    if (!shadows.length || box.width <= 0 || box.height <= 0) return;
+    const ctx = pctx.ctx;
+    const dpr = pctx.opts.dpr || 1;
+    const x = box.x, y = box.y, w = box.width, h = box.height;
+    const [top, right, bottom, left] = box.borders;
+
+    // CSS paints the first listed shadow above later ones.
+    for (let i = shadows.length - 1; i >= 0; i--) {
+      const shadow = shadows[i];
+      if (!shadow.inset) continue;
+      const pad = Math.max(2, Math.ceil(shadow.blur * 3 + Math.abs(shadow.x) +
+        Math.abs(shadow.y) + Math.abs(shadow.spread) + 2));
+      const ow = Math.ceil(w + pad * 2), oh = Math.ceil(h + pad * 2);
+      const owPx = Math.ceil(ow * dpr), ohPx = Math.ceil(oh * dpr);
+      if (ow <= 0 || oh <= 0 || owPx >= 8192 || ohPx >= 8192 || owPx * ohPx > 32_000_000) continue;
+
+      const radiiKey = box.borderRadius.map(radius => radius.join(',')).join(';');
+      const borderKey = box.borders.map(edge => edge.width).join(',');
+      const cacheKey = `inset|${box.element?.uid ?? 0}|${w.toFixed(3)}x${h.toFixed(3)}@${dpr}|${radiiKey}|${borderKey}|` +
+        `${shadow.x},${shadow.y},${shadow.blur},${shadow.spread},${colorToCss(shadow.color)}`;
+      let layer = this.shadowCache.get(cacheKey);
+      if (!layer) {
+        const mask = document.createElement('canvas');
+        mask.width = owPx; mask.height = ohPx;
+        const mctx = mask.getContext('2d');
+        if (!mctx) continue;
+        mctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        mctx.fillStyle = '#fff';
+        mctx.fillRect(0, 0, ow, oh);
+        mctx.globalCompositeOperation = 'destination-out';
+        const spread = shadow.spread;
+        const innerW = Math.max(0, w - spread * 2), innerH = Math.max(0, h - spread * 2);
+        const insetRadii = offsetCornerRadii(box.borderRadius, -spread);
+        mctx.beginPath();
+        roundedRectElliptical(mctx, pad + spread, pad + spread, innerW, innerH, insetRadii);
+        mctx.fill();
+
+        layer = document.createElement('canvas');
+        layer.width = owPx; layer.height = ohPx;
+        const lctx = layer.getContext('2d');
+        if (!lctx) continue;
+        lctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        if (shadow.blur > 0) lctx.filter = `blur(${shadow.blur}px)`;
+        lctx.drawImage(mask, 0, 0, mask.width, mask.height, shadow.x, shadow.y, ow, oh);
+        lctx.filter = 'none';
+        lctx.globalCompositeOperation = 'source-in';
+        lctx.fillStyle = colorToCss(shadow.color);
+        lctx.fillRect(0, 0, ow, oh);
+        this.shadowCache.set(cacheKey, layer);
+        if (this.shadowCache.size > 64) {
+          const first = this.shadowCache.keys().next().value;
+          if (first !== undefined) this.shadowCache.delete(first);
+        }
+      }
+
+      const clipX = x + left.width, clipY = y + top.width;
+      const clipW = Math.max(0, w - left.width - right.width);
+      const clipH = Math.max(0, h - top.width - bottom.width);
+      const clipRadii = insetCornerRadii(box.borderRadius, left.width, top.width, right.width, bottom.width);
+      ctx.save();
+      ctx.beginPath();
+      roundedRectElliptical(ctx, clipX, clipY, clipW, clipH, clipRadii);
+      ctx.clip();
+      ctx.drawImage(layer, x - pad, y - pad, ow, oh);
+      ctx.restore();
+    }
+  }
+
+  /**
+   * Clave de caché del fondo: describe el CONTENIDO pintado (color, capas,
+   * tamaños, repeticiones, geometría y radios). Devuelve '' si hay algo que
+   * puede cambiar cada frame (imágenes url no cargadas, gradientes animados).
    */
   private backgroundCacheKey(box: Box, cs: ComputedStyle, area: { clipX: number; clipY: number; clipW: number; clipH: number },
     radii: Array<[number, number]>,
