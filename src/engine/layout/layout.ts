@@ -2092,7 +2092,6 @@ export class LayoutEngine {
 
         if (childStyle.get('column-span') === 'all') {
           const filled = maxUsed();
-          const spannerRowOccupied = filled > 0;
           let spanY: number;
           if (wrapColumns) {
             const currentOccupancy = occupancy ? [...occupancy] : used.map(value => value > 0 ? 1 : 0);
