@@ -1,0 +1,147 @@
+name: Aurora integration core qualification
+
+on:
+  push:
+    branches:
+      - integration/aurora-core
+
+permissions:
+  contents: read
+
+concurrency:
+  group: aurora-core-qualification-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  typecheck:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify exact integration commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          actual="$(git rev-parse HEAD)"
+          test "$actual" = "$GITHUB_SHA"
+          echo "CHECKED_OUT_SHA=$actual"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.5'
+      - run: bun install --frozen-lockfile
+      - run: npm run typecheck
+
+  production-build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify exact integration commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          actual="$(git rev-parse HEAD)"
+          test "$actual" = "$GITHUB_SHA"
+          echo "CHECKED_OUT_SHA=$actual"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.5'
+      - run: bun install --frozen-lockfile
+      - run: npm run build
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: aurora-dist-${{ github.sha }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  regression:
+    needs: production-build
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - suite: full-npm-unit-suite
+            command: npm test
+          - suite: cdp-lifecycle
+            command: node tests/cdp-shutdown.mjs
+          - suite: interactions
+            command: node tests/interactions.mjs
+          - suite: geometry-matrix
+            command: node tests/geometry-matrix.mjs
+          - suite: multicol-breaks
+            command: node tests/multicol-breaks.mjs
+          - suite: multicol-inline-widows-orphans
+            command: node tests/multicol-wrap-fragmentation.mjs
+          - suite: multicol-spanners
+            command: node tests/multicol-wrap-spanners.mjs
+          - suite: flex-gap-decorations
+            command: node tests/css-flex-gap-decorations.mjs
+          - suite: grid-gap-decorations
+            command: node tests/css-grid-gap-decorations.mjs
+          - suite: css-clearance-margins
+            command: node tests/css-clearance-margins.mjs
+          - suite: css-flex-vertical-writing
+            command: node tests/css-flex-vertical-writing.mjs
+          - suite: css-grid-vertical-writing
+            command: node tests/css-grid-vertical-writing.mjs
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify exact integration commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          actual="$(git rev-parse HEAD)"
+          test "$actual" = "$GITHUB_SHA"
+          echo "CHECKED_OUT_SHA=$actual"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.5'
+      - run: bun install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          name: aurora-dist-${{ github.sha }}
+          path: dist/
+      - name: Serve built site
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/serve.mjs --port 3000 --dir dist > "$RUNNER_TEMP/aurora-server.log" 2>&1 &
+          echo "$!" > "$RUNNER_TEMP/aurora-server.pid"
+          ready=0
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:3000/ >/dev/null; then ready=1; break; fi
+            sleep 1
+          done
+          if [ "$ready" -ne 1 ]; then
+            cat "$RUNNER_TEMP/aurora-server.log"
+            exit 1
+          fi
+      - name: Run independent suite
+        env:
+          BASE_URL: http://127.0.0.1:3000
+          SUITE_NAME: ${{ matrix.suite }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "SUITE=$SUITE_NAME SHA=$GITHUB_SHA COMMAND=${{ matrix.command }}"
+          ${{ matrix.command }}
+      - name: Preserve server and test diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: diagnostics-${{ matrix.suite }}-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/aurora-server.log
+            test-results/
+          if-no-files-found: ignore
+          retention-days: 7
