@@ -61,6 +61,15 @@ function nativeGeometry(ids) {
         bounds: [id, round(rect.x), round(rect.y), round(rect.width), round(rect.height)],
         clientRects: clientRects.map(item => [round(item.x), round(item.y), round(item.width), round(item.height)]),
         hitIds: clientRects.map(item => document.elementFromPoint(item.x + item.width / 2, item.y + item.height / 2)?.id ?? null),
+        gapHitIds: clientRects.flatMap((leftRect, index) => clientRects.slice(index + 1).flatMap(rightRect => {
+          const top = Math.max(leftRect.top, rightRect.top);
+          const bottom = Math.min(leftRect.bottom, rightRect.bottom);
+          if (bottom <= top) return [];
+          const gapLeft = leftRect.right < rightRect.left ? leftRect.right : rightRect.right < leftRect.left ? rightRect.right : null;
+          const gapRight = leftRect.right < rightRect.left ? rightRect.left : rightRect.right < leftRect.left ? leftRect.left : null;
+          if (gapLeft === null || gapRight === null) return [];
+          return [document.elementFromPoint((gapLeft + gapRight) / 2, (top + bottom) / 2)?.id ?? null];
+        })),
       };
     }),
     container: [round(container.x), round(container.y), round(container.width), round(container.height)],
@@ -172,6 +181,18 @@ function auroraGeometry(ids) {
       ]),
       hitIds: Array.from(element.getClientRects(), rect =>
         document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)?.id ?? null),
+      gapHitIds: (() => {
+        const rects = Array.from(element.getClientRects());
+        return rects.flatMap((leftRect, index) => rects.slice(index + 1).flatMap(rightRect => {
+          const top = Math.max(leftRect.top, rightRect.top);
+          const bottom = Math.min(leftRect.bottom, rightRect.bottom);
+          if (bottom <= top) return [];
+          const gapLeft = leftRect.right < rightRect.left ? leftRect.right : rightRect.right < leftRect.left ? rightRect.right : null;
+          const gapRight = leftRect.right < rightRect.left ? rightRect.left : rightRect.right < leftRect.left ? leftRect.left : null;
+          if (gapLeft === null || gapRight === null) return [];
+          return [document.elementFromPoint((gapLeft + gapRight) / 2, (top + bottom) / 2)?.id ?? null];
+        }));
+      })(),
     };
   }))`));
   const geometry = ids.map(id => {
@@ -246,6 +267,9 @@ try {
     const fragmentGeometryMatches = JSON.stringify(actual.geometry.map(item => item.clientRects)) ===
       JSON.stringify(expected.children.map(item => item.clientRects));
     const domGeometryMatches = JSON.stringify(actual.apiGeometry) === JSON.stringify(expected.children);
+    const gapHitMatches = actual.apiGeometry.every((item, index) =>
+      JSON.stringify(item.gapHitIds) === JSON.stringify(expected.children[index].gapHitIds) &&
+      item.gapHitIds.every(targetId => targetId !== item.bounds[0]));
     const repeatedGeometryMatches = JSON.stringify(actual.repeatedGeometry) === JSON.stringify(actual.geometry.map(item => [
       ...item.bounds, item.clientRects,
     ]));
@@ -277,8 +301,8 @@ try {
       JSON.stringify(expected.children.find(row => row.bounds[0] === 'spanner-2')?.bounds);
     const tailMatches = JSON.stringify(actual.geometry.filter(row => row.bounds[0].startsWith('tail-')).map(row => row.bounds)) ===
       JSON.stringify(expected.children.filter(row => row.bounds[0].startsWith('tail-')).map(row => row.bounds));
-    const ok = geometryMatches && fragmentGeometryMatches && domGeometryMatches && repeatedGeometryMatches && containerMatches && orderMatches && ruleComparison.matches && paintPixels === 0;
-    console.log(`${ok ? 'PASS' : 'FAIL'} ${config.name} ${JSON.stringify({ expected: expected.children, actual: actual.geometry, actualDomGeometry: actual.apiGeometry, domGeometryMatches, repeatedGeometryMatches, expectedContainer: expected.container, actualContainer: actual.container, columnRuleSegments: actual.columnRules, rowRuleSegments: actual.rowRules, ruleComparison, paintPixels, paintDifferenceSamples, firstSpannerMatches, secondSpannerMatches, tailMatches })}`);
+    const ok = geometryMatches && fragmentGeometryMatches && domGeometryMatches && gapHitMatches && repeatedGeometryMatches && containerMatches && orderMatches && ruleComparison.matches && paintPixels === 0;
+    console.log(`${ok ? 'PASS' : 'FAIL'} ${config.name} ${JSON.stringify({ expected: expected.children, actual: actual.geometry, actualDomGeometry: actual.apiGeometry, domGeometryMatches, gapHitMatches, repeatedGeometryMatches, expectedContainer: expected.container, actualContainer: actual.container, columnRuleSegments: actual.columnRules, rowRuleSegments: actual.rowRules, ruleComparison, paintPixels, paintDifferenceSamples, firstSpannerMatches, secondSpannerMatches, tailMatches })}`);
     if (!ok) failures++;
     await reference.close();
     await rendered.close();
