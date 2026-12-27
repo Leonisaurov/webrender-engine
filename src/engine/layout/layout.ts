@@ -2110,6 +2110,7 @@ export class LayoutEngine {
         if (childStyle.get('column-span') === 'all') {
           const filled = maxUsed();
           let spanY: number;
+          let continuesAtFollowingRow = false;
           if (wrapColumns) {
             const currentOccupancy = occupancy ? [...occupancy] : used.map(value => value > 0 ? 1 : 0);
             const currentRowOccupied = currentOccupancy.some(value => value > 0) || filled > 0;
@@ -2131,8 +2132,9 @@ export class LayoutEngine {
             const occupiedEnd = lineStartY + filled;
             const remainingInRow = Math.max(0, rowEnd - occupiedEnd);
             const spanStart = !currentRowOccupied
-              ? Math.max(lineStartY, flowCursor)
+              ? flowCursor > rowY ? Math.max(lineStartY, flowCursor, rowBoundary) : lineStartY
               : spannerOuterHeight <= remainingInRow + 0.001 ? occupiedEnd : rowBoundary;
+            continuesAtFollowingRow = spanStart >= rowBoundary - 0.001;
             spanY = spanStart + child.marginTop;
           } else {
             recordRules(filled);
@@ -2152,14 +2154,15 @@ export class LayoutEngine {
           if (occupancy) { occupancy.length = count; occupancy.fill(0); }
           column = 0;
           flowCursor = spanY + child.height + child.marginBottom;
-          if (wrapColumns && filled > 0) {
+          if (wrapColumns && continuesAtFollowingRow) {
             const rowStep = rowColumnHeight + rowGap;
             const latestNominalOrigin = rowStep > 0
               ? contentY + Math.floor((flowCursor - contentY) / rowStep) * rowStep
               : flowCursor;
             rowY = Math.max(rowY + rowStep, latestNominalOrigin);
           } else if (wrapColumns) {
-            rowY = Math.max(rowY, flowCursor);
+            // A spanner that fits in the remaining part of this nominal row
+            // advances the block cursor without moving the row origin.
           } else {
             rowY = flowCursor;
           }
@@ -2238,7 +2241,7 @@ export class LayoutEngine {
       if (!wrapColumns || rowHeight > 0) {
         recordRules(wrapColumns ? rowColumnHeight : explicitHeight !== null ? Math.max(rowHeight, remainingHeight()) : rowHeight);
       }
-      lastEnd = Math.max(lastEnd, lineStartY + (wrapColumns && rowHeight > 0
+      lastEnd = Math.max(lastEnd, rowY + (wrapColumns && rowHeight > 0
         ? Math.max(rowHeight, rowColumnHeight) : rowHeight));
     }
     const finalPendingRowRule = pendingRowRule.current;
