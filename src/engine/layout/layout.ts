@@ -2143,7 +2143,8 @@ export class LayoutEngine {
             const nextIsSpanner = box.children[childIndex + 1]?.style.get('column-span') === 'all';
             if (currentRowOccupied) {
               if (!hasSeenSpanner) {
-                const firstLineEnd = spanEnd >= rowEnd - 0.001 && !nextIsSpanner ? rowBoundary : rowEnd;
+                const firstLineEnd = spanStart < rowBoundary - 0.001 &&
+                  spanEnd >= rowEnd - 0.001 && !nextIsSpanner ? rowBoundary : rowEnd;
                 recordRules(Math.max(0, firstLineEnd - lineStartY));
               } else if (previousSpannerCrossedRow) {
                 if (rowGap === 0 && spanStart >= rowBoundary - 0.001) {
@@ -2161,9 +2162,6 @@ export class LayoutEngine {
                 const lineEnd = spanEnd >= rowEnd - 0.001 && !nextIsSpanner ? rowBoundary : rowEnd;
                 recordRules(Math.max(0, lineEnd - lineStartY));
               }
-            } else if (!hasSeenSpanner && pendingRowRule.current &&
-                Math.abs(spanStart - rowY) < 0.001 && rowGap > 0) {
-              recordRules(rowGap, rowY - rowGap);
             }
             spanY = spanStart + child.marginTop;
           } else {
