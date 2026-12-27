@@ -442,7 +442,11 @@ function hitWalk(
     if (svgClipHit === false || svgClipHit === null && pointInsideBasicClip(box, clipPath, px, py, bx, by) === false) return null;
   }
 
-  const inSelf = px >= bx && px <= bx + box.width && py >= by && py <= by + box.height;
+  const inSelf = box.multiColumnFragments?.length
+    ? box.multiColumnFragments.some((fragment: { x: number; y: number; width: number; height: number }) =>
+      px >= fragment.x && px <= fragment.x + fragment.width &&
+      py >= fragment.y && py <= fragment.y + fragment.height)
+    : px >= bx && px <= bx + box.width && py >= by && py <= by + box.height;
   const hiddenContents = box.style?.get('content-visibility') === 'hidden';
   const overflowClip = getOverflowClipGeometry(box);
   const insideOverflowClip = !overflowClip || pointInsideOverflowClip(overflowClip, px, py);

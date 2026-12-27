@@ -55,9 +55,11 @@ function nativeGeometry(ids) {
     children: ids.map(id => {
       const element = document.getElementById(id);
       const rect = element.getBoundingClientRect();
+      const clientRects = [...element.getClientRects()];
       return {
         bounds: [id, round(rect.x), round(rect.y), round(rect.width), round(rect.height)],
-        clientRects: [...element.getClientRects()].map(item => [round(item.x), round(item.y), round(item.width), round(item.height)]),
+        clientRects: clientRects.map(item => [round(item.x), round(item.y), round(item.width), round(item.height)]),
+        hitIds: clientRects.map(item => document.elementFromPoint(item.x + item.width / 2, item.y + item.height / 2)?.id ?? null),
       };
     }),
     container: [round(container.x), round(container.y), round(container.width), round(container.height)],
@@ -157,6 +159,20 @@ function auroraGeometry(ids) {
   const engine = window.__ENGINE__;
   engine.showScrollbars = false;
   engine.paint();
+  const apiGeometry = JSON.parse(engine.scriptRuntime.evalScript(`JSON.stringify(${JSON.stringify(ids)}.map(id => {
+    const element = document.getElementById(id);
+    const bounds = element.getBoundingClientRect();
+    return {
+      bounds: [id, Math.round(bounds.x * 100) / 100, Math.round(bounds.y * 100) / 100,
+        Math.round(bounds.width * 100) / 100, Math.round(bounds.height * 100) / 100],
+      clientRects: Array.from(element.getClientRects(), rect => [
+        Math.round(rect.x * 100) / 100, Math.round(rect.y * 100) / 100,
+        Math.round(rect.width * 100) / 100, Math.round(rect.height * 100) / 100,
+      ]),
+      hitIds: Array.from(element.getClientRects(), rect =>
+        document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)?.id ?? null),
+    };
+  }))`));
   const geometry = ids.map(id => {
     const element = engine.document.querySelector('#' + id);
     const box = element._primaryBox;
@@ -176,7 +192,27 @@ function auroraGeometry(ids) {
     };
   });
   const container = engine.document.querySelector('.container')._primaryBox;
+    const repeatedGeometry = (() => {
+      const target = engine.document.querySelector('#tail-1');
+      const originalStyle = target.getAttribute('style') ?? '';
+      target.setAttribute('style', `${originalStyle}; outline:1px solid transparent`);
+      engine.flushLayout();
+      target.setAttribute('style', originalStyle);
+      engine.flushLayout();
+      const raw = engine.scriptRuntime.evalScript(`JSON.stringify(${JSON.stringify(ids)}.map(id => {
+        const element = document.getElementById(id);
+        const bounds = element.getBoundingClientRect();
+        return [id, Math.round(bounds.x * 100) / 100, Math.round(bounds.y * 100) / 100,
+          Math.round(bounds.width * 100) / 100, Math.round(bounds.height * 100) / 100,
+          Array.from(element.getClientRects(), rect => [Math.round(rect.x * 100) / 100,
+            Math.round(rect.y * 100) / 100, Math.round(rect.width * 100) / 100,
+            Math.round(rect.height * 100) / 100])];
+      }))`);
+      return JSON.parse(raw);
+    })();
   return {
+    apiGeometry,
+      repeatedGeometry,
     geometry,
     columnRules: container.columnRules.map(rule => [round(rule.x), round(rule.y), round(rule.length), rule.index]),
     rowRules: container.rowRules?.map(rule => [round(rule.x), round(rule.y), round(rule.length), rule.index]) ?? [],
@@ -207,6 +243,10 @@ try {
       JSON.stringify(expected.children.map(item => item.bounds));
     const fragmentGeometryMatches = JSON.stringify(actual.geometry.map(item => item.clientRects)) ===
       JSON.stringify(expected.children.map(item => item.clientRects));
+    const domGeometryMatches = JSON.stringify(actual.apiGeometry) === JSON.stringify(expected.children);
+    const repeatedGeometryMatches = JSON.stringify(actual.repeatedGeometry) === JSON.stringify(actual.geometry.map(item => [
+      ...item.bounds, item.clientRects,
+    ]));
     const containerMatches = JSON.stringify(actual.container) === JSON.stringify(expected.container);
     const actualRules = ruleMasks(Buffer.from(actual.canvas, 'base64'));
     const ruleComparison = compareRuleMasks(expectedRules, actualRules);
@@ -217,8 +257,8 @@ try {
       JSON.stringify(expected.children.find(row => row.bounds[0] === 'spanner-2')?.bounds);
     const tailMatches = JSON.stringify(actual.geometry.filter(row => row.bounds[0].startsWith('tail-')).map(row => row.bounds)) ===
       JSON.stringify(expected.children.filter(row => row.bounds[0].startsWith('tail-')).map(row => row.bounds));
-    const ok = geometryMatches && fragmentGeometryMatches && containerMatches && orderMatches && ruleComparison.matches;
-    console.log(`${ok ? 'PASS' : 'FAIL'} ${config.name} ${JSON.stringify({ expected: expected.children, actual: actual.geometry, expectedContainer: expected.container, actualContainer: actual.container, columnRuleSegments: actual.columnRules, rowRuleSegments: actual.rowRules, ruleComparison, firstSpannerMatches, secondSpannerMatches, tailMatches })}`);
+    const ok = geometryMatches && fragmentGeometryMatches && domGeometryMatches && repeatedGeometryMatches && containerMatches && orderMatches && ruleComparison.matches;
+    console.log(`${ok ? 'PASS' : 'FAIL'} ${config.name} ${JSON.stringify({ expected: expected.children, actual: actual.geometry, actualDomGeometry: actual.apiGeometry, domGeometryMatches, repeatedGeometryMatches, expectedContainer: expected.container, actualContainer: actual.container, columnRuleSegments: actual.columnRules, rowRuleSegments: actual.rowRules, ruleComparison, firstSpannerMatches, secondSpannerMatches, tailMatches })}`);
     if (!ok) failures++;
     await reference.close();
     await rendered.close();
