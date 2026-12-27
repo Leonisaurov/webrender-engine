@@ -112,12 +112,44 @@ function compareRuleMasks(expected, actual) {
     if (start >= 0) bands.push([start, expected.height - 1, total, expectedOnly, actualOnly]);
     return bands;
   };
+  const differenceSpans = (a, b) => {
+    const spans = [];
+    const open = new Map();
+    const closeOpen = (key, endY) => {
+      const span = open.get(key);
+      if (span) spans.push([span.startY, endY, span.x1, span.x2, span.side]);
+      open.delete(key);
+    };
+    for (let y = 0; y < expected.height; y++) {
+      const present = new Set();
+      let x = 0;
+      while (x < expected.width) {
+        const index = y * expected.width + x;
+        if (a[index] === b[index]) { x++; continue; }
+        const side = a[index] ? 'expected-only' : 'aurora-only';
+        const start = x++;
+        while (x < expected.width) {
+          const next = y * expected.width + x;
+          if (a[next] === b[next] || (a[next] ? 'expected-only' : 'aurora-only') !== side) break;
+          x++;
+        }
+        const key = side + ':' + start + ':' + (x - 1);
+        present.add(key);
+        if (!open.has(key)) open.set(key, { startY: y, x1: start, x2: x - 1, side });
+      }
+      for (const key of [...open.keys()]) if (!present.has(key)) closeOpen(key, y - 1);
+    }
+    for (const key of [...open.keys()]) closeOpen(key, expected.height - 1);
+    return spans;
+  };
   const columnPixels = countDifferences(expected.column, actual.column);
   const rowPixels = countDifferences(expected.row, actual.row);
   return {
     matches: columnPixels === 0 && rowPixels === 0, columnPixels, rowPixels,
     columnDifferenceBands: differenceBands(expected.column, actual.column),
+    columnDifferenceSpans: differenceSpans(expected.column, actual.column),
     rowDifferenceBands: differenceBands(expected.row, actual.row),
+    rowDifferenceSpans: differenceSpans(expected.row, actual.row),
   };
 }
 function auroraGeometry(ids) {

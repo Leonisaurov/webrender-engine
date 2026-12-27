@@ -1884,6 +1884,7 @@ export class LayoutEngine {
     };
     const recordWrappedRowRules = (before: number[], after: number[], y: number, index: number) => {
       if (!hasRowRule || !box.rowRules || rowGap <= 0 || !after.some(value => value > 0) && rowVisibility !== 'all') return;
+      if (box.rowRules.some(rule => !rule.vertical && Math.abs(rule.y - y) < 1e-7 && rule.index === index)) return;
       // `all` decorates the complete row edge, including the column gaps.
       // `around` and `between` remain item-aware: draw only the column-width
       // segments adjacent to content in the corresponding columns.
@@ -3661,7 +3662,13 @@ export class LayoutEngine {
     const walk = (parent: Box) => {
       for (const child of parent.children) {
         if (child.isOutOfFlow || child.positioned === 'absolute' || child.positioned === 'fixed') continue;
-        bottom = Math.max(bottom, child.y + child.height + child.marginBottom);
+        if (child.multiColumnFragments?.length) {
+          for (const fragment of child.multiColumnFragments) {
+            bottom = Math.max(bottom, fragment.y + fragment.height + child.marginBottom);
+          }
+        } else {
+          bottom = Math.max(bottom, child.y + child.height + child.marginBottom);
+        }
         if (!child.scroll && child.style.overflowX === 'visible' && child.style.overflowY === 'visible') walk(child);
       }
     };
