@@ -131,6 +131,8 @@ export class Box {
     x: number;
   }> = [];
 
+  /** Border-box slices produced when this block continues through wrapped column fragmentainers. */
+  multiColumnFragments?: Array<{ x: number; y: number; width: number; height: number }>;
   fragments: InlineFragment[] = [];
   lineInfos: LineBoxInfo[] = [];
 

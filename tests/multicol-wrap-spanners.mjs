@@ -128,8 +128,17 @@ function auroraGeometry(ids) {
   const geometry = ids.map(id => {
     const element = engine.document.querySelector('#' + id);
     const box = element._primaryBox;
+    const clientRects = box.multiColumnFragments?.map(rect =>
+      [round(rect.x), round(rect.y), round(rect.width), round(rect.height)]) ??
+      [[round(box.x), round(box.y), round(box.width), round(box.height)]];
+    const left = Math.min(...clientRects.map(rect => rect[0]));
+    const top = Math.min(...clientRects.map(rect => rect[1]));
+    const right = Math.max(...clientRects.map(rect => rect[0] + rect[2]));
+    const bottom = Math.max(...clientRects.map(rect => rect[1] + rect[3]));
     return {
-      bounds: [id, round(box.x), round(box.y), round(box.width), round(box.height)],
+      bounds: [id, round(left), round(top), round(right - left), round(bottom - top)],
+      primary: [id, round(box.x), round(box.y), round(box.width), round(box.height)],
+      clientRects,
       lines: box.lineInfos.map(line => [round(line.x), round(line.y), round(line.width), round(line.height)]),
       fragments: box.fragments.map(fragment => [round(fragment.x), round(fragment.y), round(fragment.width), round(fragment.height), fragment.lineIndex]),
     };
@@ -164,6 +173,8 @@ try {
     const actualOrder = await rendered.evaluate(() => [...window.__ENGINE__.document.querySelectorAll('.container > *')].map(element => element.id));
     const geometryMatches = JSON.stringify(actual.geometry.map(item => item.bounds)) ===
       JSON.stringify(expected.children.map(item => item.bounds));
+    const fragmentGeometryMatches = JSON.stringify(actual.geometry.map(item => item.clientRects)) ===
+      JSON.stringify(expected.children.map(item => item.clientRects));
     const containerMatches = JSON.stringify(actual.container) === JSON.stringify(expected.container);
     const actualRules = ruleMasks(Buffer.from(actual.canvas, 'base64'));
     const ruleComparison = compareRuleMasks(expectedRules, actualRules);
@@ -174,7 +185,7 @@ try {
       JSON.stringify(expected.children.find(row => row.bounds[0] === 'spanner-2')?.bounds);
     const tailMatches = JSON.stringify(actual.geometry.filter(row => row.bounds[0].startsWith('tail-')).map(row => row.bounds)) ===
       JSON.stringify(expected.children.filter(row => row.bounds[0].startsWith('tail-')).map(row => row.bounds));
-    const ok = geometryMatches && containerMatches && orderMatches && ruleComparison.matches;
+    const ok = geometryMatches && fragmentGeometryMatches && containerMatches && orderMatches && ruleComparison.matches;
     console.log(`${ok ? 'PASS' : 'FAIL'} ${config.name} ${JSON.stringify({ expected: expected.children, actual: actual.geometry, expectedContainer: expected.container, actualContainer: actual.container, columnRuleSegments: actual.columnRules, rowRuleSegments: actual.rowRules, ruleComparison, firstSpannerMatches, secondSpannerMatches, tailMatches })}`);
     if (!ok) failures++;
     await reference.close();

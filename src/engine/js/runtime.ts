@@ -1161,6 +1161,11 @@ export class ScriptRuntime {
       }
     }
     if (!box || box.display === 'none') return [];
+    if (box.multiColumnFragments?.length) {
+      return this.transformClientRects(node, box.multiColumnFragments.map(fragment => ({
+        left: fragment.x, top: fragment.y, width: fragment.width, height: fragment.height,
+      })));
+    }
     return this.transformClientRects(node, [{ left: box.x, top: box.y, width: box.width, height: box.height }]);
   }
 
