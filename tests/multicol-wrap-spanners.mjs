@@ -53,8 +53,12 @@ function nativeGeometry(ids) {
   const container = document.querySelector('.container').getBoundingClientRect();
   return {
     children: ids.map(id => {
-      const rect = document.getElementById(id).getBoundingClientRect();
-      return [id, round(rect.x), round(rect.y), round(rect.width), round(rect.height)];
+      const element = document.getElementById(id);
+      const rect = element.getBoundingClientRect();
+      return {
+        bounds: [id, round(rect.x), round(rect.y), round(rect.width), round(rect.height)],
+        clientRects: [...element.getClientRects()].map(item => [round(item.x), round(item.y), round(item.width), round(item.height)]),
+      };
     }),
     container: [round(container.x), round(container.y), round(container.width), round(container.height)],
   };
@@ -122,8 +126,14 @@ function auroraGeometry(ids) {
   engine.showScrollbars = false;
   engine.paint();
   const geometry = ids.map(id => {
-    const box = engine.document.querySelector('#' + id)._primaryBox;
-    return [id, round(box.x), round(box.y), round(box.width), round(box.height)];
+    const element = engine.document.querySelector('#' + id);
+    const box = element._primaryBox;
+    return {
+      bounds: [id, round(box.x), round(box.y), round(box.width), round(box.height)],
+      clientRects: [...element.getClientRects()].map(rect => [round(rect.x), round(rect.y), round(rect.width), round(rect.height)]),
+      lines: box.lineInfos.map(line => [round(line.x), round(line.y), round(line.width), round(line.height)]),
+      fragments: box.fragments.map(fragment => [round(fragment.x), round(fragment.y), round(fragment.width), round(fragment.height), fragment.lineIndex]),
+    };
   });
   const container = engine.document.querySelector('.container')._primaryBox;
   return {
@@ -153,17 +163,18 @@ try {
     await rendered.waitForFunction(() => window.__ENGINE__?.ready === true);
     const actual = await rendered.evaluate(auroraGeometry, ids);
     const actualOrder = await rendered.evaluate(() => [...window.__ENGINE__.document.querySelectorAll('.container > *')].map(element => element.id));
-    const geometryMatches = JSON.stringify(actual.geometry) === JSON.stringify(expected.children);
+    const geometryMatches = JSON.stringify(actual.geometry.map(item => item.bounds)) ===
+      JSON.stringify(expected.children.map(item => item.bounds));
     const containerMatches = JSON.stringify(actual.container) === JSON.stringify(expected.container);
     const actualRules = ruleMasks(Buffer.from(actual.canvas, 'base64'));
     const ruleComparison = compareRuleMasks(expectedRules, actualRules);
     const orderMatches = JSON.stringify(actualOrder) === JSON.stringify(expectedOrder);
-    const firstSpannerMatches = JSON.stringify(actual.geometry.find(row => row[0] === 'spanner-1')) ===
-      JSON.stringify(expected.children.find(row => row[0] === 'spanner-1'));
-    const secondSpannerMatches = JSON.stringify(actual.geometry.find(row => row[0] === 'spanner-2')) ===
-      JSON.stringify(expected.children.find(row => row[0] === 'spanner-2'));
-    const tailMatches = JSON.stringify(actual.geometry.filter(row => row[0].startsWith('tail-'))) ===
-      JSON.stringify(expected.children.filter(row => row[0].startsWith('tail-')));
+    const firstSpannerMatches = JSON.stringify(actual.geometry.find(row => row.bounds[0] === 'spanner-1')?.bounds) ===
+      JSON.stringify(expected.children.find(row => row.bounds[0] === 'spanner-1')?.bounds);
+    const secondSpannerMatches = JSON.stringify(actual.geometry.find(row => row.bounds[0] === 'spanner-2')?.bounds) ===
+      JSON.stringify(expected.children.find(row => row.bounds[0] === 'spanner-2')?.bounds);
+    const tailMatches = JSON.stringify(actual.geometry.filter(row => row.bounds[0].startsWith('tail-')).map(row => row.bounds)) ===
+      JSON.stringify(expected.children.filter(row => row.bounds[0].startsWith('tail-')).map(row => row.bounds));
     const ok = geometryMatches && containerMatches && orderMatches && ruleComparison.matches;
     console.log(`${ok ? 'PASS' : 'FAIL'} ${config.name} ${JSON.stringify({ expected: expected.children, actual: actual.geometry, expectedContainer: expected.container, actualContainer: actual.container, columnRuleSegments: actual.columnRules, rowRuleSegments: actual.rowRules, ruleComparison, firstSpannerMatches, secondSpannerMatches, tailMatches })}`);
     if (!ok) failures++;
