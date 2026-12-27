@@ -2210,7 +2210,7 @@ export class LayoutEngine {
         }
 
         const breakInside = childStyle.get('break-inside');
-        const outerHeight = child.marginTop + child.height + child.marginBottom;
+        const forcedFragmentHeight = child.marginTop + child.height + child.marginBottom;
         // An unbreakable empty block may still be forced to fragment when a
         // spanner leaves less block-size than the block's border box in the
         // current wrapped row. Put each slice in the next column fragmentainer
@@ -2220,7 +2220,7 @@ export class LayoutEngine {
         // the item fits in the remaining row space.
         if (wrapColumns && child.children.length === 0 && child.lines.length === 0 &&
             child.marginTop === 0 && child.marginBottom === 0 &&
-            outerHeight > Math.min(targetHeight - used[column],
+            forcedFragmentHeight > Math.min(targetHeight - used[column],
               rowY + rowColumnHeight - lineStartY - used[column]) + 0.001) {
           const fragments: Array<{ x: number; y: number; width: number; height: number }> = [];
           let remaining = child.height;
