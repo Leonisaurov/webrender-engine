@@ -2191,6 +2191,9 @@ export class LayoutEngine {
           floatExtent = Array<number>(count).fill(0);
           if (occupancy) { occupancy.length = count; occupancy.fill(0); }
           column = 0;
+          const spanCrossedRowBoundary = wrapColumns &&
+            nominalSpanStart + child.marginTop + child.height + child.marginBottom >
+              rowY + rowColumnHeight + 0.001;
           flowCursor = spanY + child.height + child.marginBottom;
           if (wrapColumns) {
             const rowStep = rowColumnHeight + rowGap;
@@ -2218,9 +2221,7 @@ export class LayoutEngine {
           } else {
             targetHeight = columnLineHeight(childIndex + 1);
           }
-          previousSpannerCrossedRow = wrapColumns &&
-            nominalSpanStart + child.marginTop + child.height + child.marginBottom >
-              rowY + rowColumnHeight + 0.001;
+          previousSpannerCrossedRow = spanCrossedRowBoundary;
           hasSeenSpanner = true;
           avoidBreakAfterPrevious = false;
           continue;
