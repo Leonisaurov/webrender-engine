@@ -1883,7 +1883,7 @@ export class LayoutEngine {
       }
     };
     const recordWrappedRowRules = (before: number[], after: number[], y: number, index: number) => {
-      if (!hasRowRule || !box.rowRules || !after.some(value => value > 0) && rowVisibility !== 'all') return;
+      if (!hasRowRule || !box.rowRules || rowGap <= 0 || !after.some(value => value > 0) && rowVisibility !== 'all') return;
       // `all` decorates the complete row edge, including the column gaps.
       // `around` and `between` remain item-aware: draw only the column-width
       // segments adjacent to content in the corresponding columns.
@@ -2144,6 +2144,13 @@ export class LayoutEngine {
           }
           const nominalSpanStart = spanY - child.marginTop;
           const rowBoundary = rowY + rowColumnHeight + rowGap;
+          const currentRowEnd = rowY + rowColumnHeight;
+          if (wrapColumns && currentRowOccupied && hasRowRule && rowGap > 0 &&
+              nominalSpanStart + child.height >= currentRowEnd - 0.001) {
+            const occupied = occupancy ? [...occupancy] : used.map(value => value > 0 ? 1 : 0);
+            recordWrappedRowRules(occupied, occupied,
+              rowY - box.y + rowColumnHeight + rowGap / 2, rowIndex);
+          }
           if (wrapColumns && hasRowRule && rowVisibility === 'all' &&
               nominalSpanStart >= rowBoundary - 0.001) {
             recordWrappedRowRules(Array<number>(count).fill(0), Array<number>(count).fill(0),
@@ -2218,20 +2225,29 @@ export class LayoutEngine {
         // This is the same forced-progress rule used for an item taller than a
         // complete column; the ordinary keep-together path still wins whenever
         // the item fits in the remaining row space.
-        if (wrapColumns && child.children.length === 0 && child.lines.length === 0 &&
-            child.marginTop === 0 && child.marginBottom === 0 &&
+        const fragmentableEmptyBlock = child.children.length === 0 && child.lines.length === 0 &&
+          child.marginTop === 0 && child.marginBottom === 0;
+        if (wrapColumns && fragmentableEmptyBlock && used[column] > 0 && child.height <= targetHeight &&
+            forcedFragmentHeight > Math.min(targetHeight - used[column],
+              rowY + rowColumnHeight - lineStartY - used[column]) + 0.001) nextColumn();
+        if (wrapColumns && fragmentableEmptyBlock &&
             forcedFragmentHeight > Math.min(targetHeight - used[column],
               rowY + rowColumnHeight - lineStartY - used[column]) + 0.001) {
           const fragments: Array<{ x: number; y: number; width: number; height: number }> = [];
           let remaining = child.height;
+          let distributeOnRow = -1;
           while (remaining > 0.001) {
             const rowRemaining = rowY + rowColumnHeight - lineStartY - used[column];
             const available = Math.min(targetHeight - used[column], rowRemaining);
             if (available <= 0.001) {
+              const previousRow = rowIndex;
               nextColumn();
+              if (rowIndex !== previousRow) distributeOnRow = rowIndex;
               continue;
             }
-            const fragmentHeight = Math.min(remaining, available);
+            const columnsLeft = distributeOnRow === rowIndex ? used.length - column : 1;
+            const fragmentHeight = Math.min(remaining, available,
+              distributeOnRow === rowIndex ? remaining / Math.max(1, columnsLeft) : remaining);
             const fragment = { x: columnX(column), y: lineStartY + used[column],
               width: child.width, height: fragmentHeight };
             fragments.push(fragment);
@@ -2240,7 +2256,11 @@ export class LayoutEngine {
             if (occupancy) occupancy[column]++;
             lastEnd = Math.max(lastEnd, fragment.y + fragment.height);
             remaining -= fragmentHeight;
-            if (remaining > 0.001) nextColumn();
+            if (remaining > 0.001) {
+              const previousRow = rowIndex;
+              nextColumn();
+              if (rowIndex !== previousRow) distributeOnRow = rowIndex;
+            }
           }
           const first = fragments[0];
           this.shiftBox(child, first.x - child.x, first.y - child.y);
