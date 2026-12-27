@@ -2139,9 +2139,9 @@ export class LayoutEngine {
             const remainingForSpanner = Math.max(0, rowEnd - flowStart);
             const spanStart = spannerOuterHeight <= remainingForSpanner + 0.001
               ? flowStart : Math.max(rowBoundary, flowStart);
+            const spanEnd = spanStart + spannerOuterHeight;
+            const nextIsSpanner = box.children[childIndex + 1]?.style.get('column-span') === 'all';
             if (currentRowOccupied) {
-              const spanEnd = spanStart + spannerOuterHeight;
-              const nextIsSpanner = box.children[childIndex + 1]?.style.get('column-span') === 'all';
               if (!hasSeenSpanner) {
                 const firstLineEnd = spanEnd >= rowEnd - 0.001 && !nextIsSpanner ? rowBoundary : rowEnd;
                 recordRules(Math.max(0, firstLineEnd - lineStartY));
@@ -2155,11 +2155,15 @@ export class LayoutEngine {
                 } else {
                   recordRules(0);
                 }
+              } else if (spanStart >= rowBoundary - 0.001) {
+                recordRules(Math.max(0, rowEnd - lineStartY));
               } else {
-                const lineEnd = spanStart + child.height >= rowEnd - 0.001 && !nextIsSpanner
-                  ? rowBoundary : rowEnd;
+                const lineEnd = spanEnd >= rowEnd - 0.001 && !nextIsSpanner ? rowBoundary : rowEnd;
                 recordRules(Math.max(0, lineEnd - lineStartY));
               }
+            } else if (!hasSeenSpanner && pendingRowRule.current &&
+                Math.abs(spanStart - rowY) < 0.001 && rowGap > 0) {
+              recordRules(rowGap, rowY - rowGap);
             }
             spanY = spanStart + child.marginTop;
           } else {
