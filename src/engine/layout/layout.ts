@@ -2120,11 +2120,7 @@ export class LayoutEngine {
               recordWrappedRowRules(pendingRowRule.current.occupancy, currentOccupancy, pendingRowRule.current.y, pendingRowRule.current.index);
             }
             pendingRowRule.current = null;
-            if (currentRowOccupied) {
-              recordRules(rowColumnHeight);
-              recordWrappedRowRules(currentOccupancy, Array<number>(count).fill(0),
-                rowY - box.y + rowColumnHeight + rowGap / 2, rowIndex);
-            }
+            if (currentRowOccupied) recordRules(rowColumnHeight);
             // Keep a partial row's nominal end independent from the block
             // continuation. A spanner stays in the current row when its
             // margin box fits in the remaining column block-size; otherwise
@@ -2142,6 +2138,13 @@ export class LayoutEngine {
           } else {
             recordRules(filled);
             spanY = rowY + filled + child.marginTop;
+          }
+          const nominalSpanStart = spanY - child.marginTop;
+          const rowBoundary = rowY + rowColumnHeight + rowGap;
+          if (wrapColumns && hasRowRule && rowVisibility === 'all' &&
+              nominalSpanStart >= rowBoundary - 0.001) {
+            recordWrappedRowRules(Array<number>(count).fill(0), Array<number>(count).fill(0),
+              rowY - box.y + rowColumnHeight + rowGap / 2, rowIndex);
           }
           const dx = contentX - child.x;
           const dy = spanY - child.y;
