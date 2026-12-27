@@ -1880,7 +1880,7 @@ export class LayoutEngine {
       }
     };
     const recordWrappedRowRules = (before: number[], after: number[], y: number, index: number) => {
-      if (!hasRowRule || !box.rowRules || !after.some(value => value > 0)) return;
+      if (!hasRowRule || !box.rowRules || !after.some(value => value > 0) && rowVisibility !== 'all') return;
       // `all` decorates the complete row edge, including the column gaps.
       // `around` and `between` remain item-aware: draw only the column-width
       // segments adjacent to content in the corresponding columns.
@@ -2120,7 +2120,11 @@ export class LayoutEngine {
               recordWrappedRowRules(pendingRowRule.current.occupancy, currentOccupancy, pendingRowRule.current.y, pendingRowRule.current.index);
             }
             pendingRowRule.current = null;
-            if (currentRowOccupied) recordRules(rowColumnHeight);
+            if (currentRowOccupied) {
+              recordRules(rowColumnHeight);
+              recordWrappedRowRules(currentOccupancy, Array<number>(count).fill(0),
+                rowY - box.y + rowColumnHeight + rowGap / 2, rowIndex);
+            }
             // Keep a partial row's nominal end independent from the block
             // continuation. A spanner stays in the current row when its
             // margin box fits in the remaining column block-size; otherwise
