@@ -1819,9 +1819,15 @@ export class LayoutEngine {
     // Wrapped column sets may be separated by column spanners. A spanner
     // closes the current row/set below; content after it starts a fresh set.
     const wrapColumns = columns.wrap && count > 1;
+    // Keep the wrapped row's nominal geometry separate from the actual
+    // continuation point left by a spanner that crosses a row boundary.
+    // A later row can begin at rowY while its first fragment starts at
+    // flowCursor, so neither value can safely stand in for the other.
     let rowY = contentY;
+    let flowCursor = contentY;
+    let lineStartY = contentY;
     const defaultTargetHeight = targetHeight;
-    const remainingHeight = () => explicitHeight === null ? Infinity : Math.max(0, explicitHeight - (rowY - contentY));
+    const remainingHeight = () => explicitHeight === null ? Infinity : Math.max(0, explicitHeight - (lineStartY - contentY));
     let column = 0;
     // `used` is the block-flow cursor inside each column. Floats do not move
     // that cursor; `extent` separately tracks their contribution to the
@@ -1911,6 +1917,7 @@ export class LayoutEngine {
         rowIndex++;
         lastEnd = Math.max(lastEnd, rowY + rowColumnHeight);
         rowY += rowColumnHeight + rowGap;
+        lineStartY = Math.max(rowY, flowCursor);
         used = Array<number>(count).fill(0);
         extent = Array<number>(count).fill(0);
         floatExtent = Array<number>(count).fill(0);
@@ -2031,7 +2038,7 @@ export class LayoutEngine {
               while (linesByColumn.length <= column) linesByColumn.push(0);
               for (const movedLineIndex of movedLineIndices) {
                 const movedHeight = owner.lineInfos[movedLineIndex].height;
-                const targetY = rowY + used[column];
+                const targetY = lineStartY + used[column];
                 shiftLine(owner, movedLineIndex, columnX(column) - columnX(sourceColumn),
                   targetY - owner.lineInfos[movedLineIndex].y);
                 lineIndicesByColumn[column].push(movedLineIndex);
@@ -2059,7 +2066,7 @@ export class LayoutEngine {
         linesByColumn[column]++;
         lineIndicesByColumn[column].push(lineIndex);
       }
-      lastEnd = Math.max(lastEnd, rowY + maxUsed());
+      lastEnd = Math.max(lastEnd, lineStartY + maxUsed());
       if (owner !== box) {
         owner.x = contentX; owner.y = originalY;
         owner.width = columnWidth; owner.contentW = columnWidth;
@@ -2073,7 +2080,7 @@ export class LayoutEngine {
       moveInlineLines(box);
       const rowHeight = maxUsed();
       recordRules(wrapColumns ? rowColumnHeight : explicitHeight !== null ? Math.max(rowHeight, explicitHeight) : rowHeight);
-      lastEnd = Math.max(lastEnd, rowY + rowHeight);
+      lastEnd = Math.max(lastEnd, lineStartY + rowHeight);
     } else {
       if (hasSpanner && !wrapColumns) targetHeight = columnLineHeight(0);
       let avoidBreakAfterPrevious = false;
@@ -2100,7 +2107,9 @@ export class LayoutEngine {
             // column-span:all spans this row's column set. It follows the
             // full row block-size and its row-gap, even when the final row is
             // sparse or the spanner is taller than column-height.
-            spanY = rowY + (currentRowOccupied ? rowColumnHeight + rowGap : filled) + child.marginTop;
+            spanY = (currentRowOccupied
+              ? rowY + rowColumnHeight + rowGap
+              : Math.max(lineStartY, flowCursor) + filled) + child.marginTop;
           } else {
             recordRules(filled);
             spanY = rowY + filled + child.marginTop;
@@ -2118,8 +2127,12 @@ export class LayoutEngine {
           floatExtent = Array<number>(count).fill(0);
           if (occupancy) { occupancy.length = count; occupancy.fill(0); }
           column = 0;
-          rowY = spanY + child.height + child.marginBottom;
-          lastEnd = Math.max(lastEnd, rowY);
+          flowCursor = spanY + child.height + child.marginBottom;
+          rowY = wrapColumns && currentRowOccupied
+            ? rowY + rowColumnHeight + rowGap
+            : Math.max(rowY, flowCursor);
+          lineStartY = Math.max(rowY, flowCursor);
+          lastEnd = Math.max(lastEnd, flowCursor);
           if (wrapColumns) {
             // A new spanner starts a new column set, so its row sequence
             // and pending gap decoration numbering restart here.
@@ -2137,12 +2150,12 @@ export class LayoutEngine {
         if (floatSide === 'left' || floatSide === 'right') {
           const outerHeight = child.marginTop + child.height + child.marginBottom;
           if (!avoidBreakAtBoundary && used[column] > 0 && used[column] + outerHeight > targetHeight) nextColumn();
-          const targetY = rowY + used[column] + child.marginTop;
+          const targetY = lineStartY + used[column] + child.marginTop;
           this.shiftBox(child, columnX(column) - child.x, targetY - child.y);
           floatExtent[column] = Math.max(floatExtent[column], used[column] + outerHeight);
           extent[column] = Math.max(extent[column], floatExtent[column]);
           if (occupancy) occupancy[column]++;
-          lastEnd = Math.max(lastEnd, rowY + extent[column]);
+          lastEnd = Math.max(lastEnd, lineStartY + extent[column]);
           const breakAfter = childStyle.get('break-after');
           if ((breakAfter === 'column' || breakAfter === 'always') && used[column] > 0) nextColumn();
           avoidBreakAfterPrevious = avoidsColumnBreak(breakAfter);
