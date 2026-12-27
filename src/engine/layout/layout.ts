@@ -1851,6 +1851,7 @@ export class LayoutEngine {
     else box.rowRules = undefined;
     const pendingRowRule: { current: { occupancy: number[]; y: number; index: number } | null } = { current: null };
     let rowIndex = 0;
+    let hasSeenSpanner = false;
     const continuous = hasRule && box.style.get('column-rule-break') === 'none';
     const lastRuleByGap = continuous ? new Map<number, Box['columnRules'][number]>() : null;
     const decorateOverflow = hasRule && hasSpanner && visibility === 'all';
@@ -1912,7 +1913,7 @@ export class LayoutEngine {
     const nextColumn = () => {
       if (column + 1 >= used.length && wrapColumns) {
         const currentOccupancy = occupancy ? [...occupancy] : used.map(value => value > 0 ? 1 : 0);
-        if (maxUsed() > 0) recordRules(rowColumnHeight);
+        if (maxUsed() > 0) recordRules(maxUsed());
         if (pendingRowRule.current) {
           recordWrappedRowRules(pendingRowRule.current.occupancy, currentOccupancy, pendingRowRule.current.y, pendingRowRule.current.index);
         }
@@ -2124,7 +2125,6 @@ export class LayoutEngine {
               recordWrappedRowRules(pendingRowRule.current.occupancy, currentOccupancy, pendingRowRule.current.y, pendingRowRule.current.index);
             }
             pendingRowRule.current = null;
-            if (currentRowOccupied) recordRules(rowColumnHeight);
             // Keep a partial row's nominal end independent from the block
             // continuation. A spanner stays in the current row when its
             // margin box fits in the remaining column block-size; otherwise
@@ -2138,6 +2138,10 @@ export class LayoutEngine {
             const remainingForSpanner = Math.max(0, rowEnd - flowStart);
             const spanStart = spannerOuterHeight <= remainingForSpanner + 0.001
               ? flowStart : Math.max(rowBoundary, flowStart);
+            if (currentRowOccupied) {
+              const crossesNextRowBoundary = spanStart >= rowBoundary - 0.001;
+              recordRules(crossesNextRowBoundary ? 0 : Math.max(0, rowBoundary - lineStartY));
+            }
             spanY = spanStart + child.marginTop;
           } else {
             recordRules(filled);
@@ -2146,11 +2150,12 @@ export class LayoutEngine {
           const nominalSpanStart = spanY - child.marginTop;
           const rowBoundary = rowY + rowColumnHeight + rowGap;
           const currentRowEnd = rowY + rowColumnHeight;
-          if (wrapColumns && maxUsed() > 0 && hasRowRule && rowGap > 0 &&
-              nominalSpanStart + child.height >= currentRowEnd - 0.001) {
+          if (wrapColumns && hasSeenSpanner && hasRowRule && rowGap > 0 &&
+              (nominalSpanStart >= currentRowEnd - 0.001 || Math.abs(nominalSpanStart - rowY) < 0.001)) {
             const occupied = occupancy ? [...occupancy] : used.map(value => value > 0 ? 1 : 0);
-            recordWrappedRowRules(occupied, occupied,
-              rowY - box.y + rowColumnHeight + rowGap / 2, rowIndex);
+            const boundaryY = nominalSpanStart >= currentRowEnd - 0.001
+              ? rowY + rowColumnHeight + rowGap / 2 : rowY - rowGap / 2;
+            recordWrappedRowRules(occupied, occupied, boundaryY - box.y, rowIndex);
           }
           if (wrapColumns && hasRowRule && rowVisibility === 'all' &&
               nominalSpanStart >= rowBoundary - 0.001) {
@@ -2197,6 +2202,7 @@ export class LayoutEngine {
           } else {
             targetHeight = columnLineHeight(childIndex + 1);
           }
+          hasSeenSpanner = true;
           avoidBreakAfterPrevious = false;
           continue;
         }
@@ -2312,7 +2318,8 @@ export class LayoutEngine {
       }
       const rowHeight = maxUsed();
       if (!wrapColumns || rowHeight > 0) {
-        recordRules(wrapColumns ? rowColumnHeight : explicitHeight !== null ? Math.max(rowHeight, remainingHeight()) : rowHeight);
+        const finalLineRuleHeight = Math.max(0, rowY + rowColumnHeight - lineStartY);
+        recordRules(wrapColumns ? finalLineRuleHeight : explicitHeight !== null ? Math.max(rowHeight, remainingHeight()) : rowHeight);
       }
       lastEnd = Math.max(lastEnd, rowY + (wrapColumns && rowHeight > 0
         ? Math.max(rowHeight, rowColumnHeight) : rowHeight));
