@@ -1315,10 +1315,14 @@ export class PaintEngine {
     if (!pctx.skipHtmlBodyBg || !(box.element.tagName === 'body' || box.element.tagName === 'html')) {
       if (box.multiColumnFragments?.length) {
         const original = { x: box.x, y: box.y, width: box.width, height: box.height, contentH: box.contentH };
-        for (const fragment of box.multiColumnFragments) {
+        for (let index = 0; index < box.multiColumnFragments.length; index++) {
+          const fragment = box.multiColumnFragments[index];
           box.x = fragment.x; box.y = fragment.y; box.width = fragment.width;
           box.height = fragment.height; box.contentH = fragment.height;
-          this.paintBackgroundAndBorders(box, pctx);
+          this.paintBackgroundAndBorders(box, pctx, {
+            paintTopBorder: index === 0,
+            paintBottomBorder: index === box.multiColumnFragments.length - 1,
+          });
         }
         Object.assign(box, original);
       } else {
@@ -1914,7 +1918,11 @@ export class PaintEngine {
   // -----------------------------------------------------------------------
   // Fondo, borde, sombra
   // -----------------------------------------------------------------------
-  private paintBackgroundAndBorders(box: Box, pctx: PaintCtx) {
+  private paintBackgroundAndBorders(
+    box: Box,
+    pctx: PaintCtx,
+    fragmentEdges?: { paintTopBorder: boolean; paintBottomBorder: boolean },
+  ) {
     const ctx = pctx.ctx;
     const cs = box.style;
     const x = box.x, y = box.y, w = box.width, h = box.height;
@@ -2233,7 +2241,7 @@ export class PaintEngine {
     this.paintInsetShadows(box, pctx, boxShadowList);
 
     // `border-image` reemplaza al borde normal una vez que la imagen está lista.
-    if (!this.paintBorderImage(box, pctx)) this.paintBorders(box, pctx);
+    if (!this.paintBorderImage(box, pctx)) this.paintBorders(box, pctx, fragmentEdges);
   }
 
   private paintSolidBox(box: Box, pctx: PaintCtx): boolean {
@@ -3153,10 +3161,16 @@ export class PaintEngine {
     return true;
   }
 
-  private paintBorders(box: Box, pctx: PaintCtx) {
+  private paintBorders(
+    box: Box,
+    pctx: PaintCtx,
+    fragmentEdges?: { paintTopBorder: boolean; paintBottomBorder: boolean },
+  ) {
     const ctx = pctx.ctx;
     const { x, y, width: w, height: h } = box;
-    const [top, right, bottom, left] = box.borders;
+    const [originalTop, right, originalBottom, left] = box.borders;
+    const top = fragmentEdges?.paintTopBorder === false ? { ...originalTop, width: 0 } : originalTop;
+    const bottom = fragmentEdges?.paintBottomBorder === false ? { ...originalBottom, width: 0 } : originalBottom;
     if ((window as any).__noBorders || top.width <= 0 && right.width <= 0 && bottom.width <= 0 && left.width <= 0) return;
     const radii = normalizedCornerRadii(box.borderRadius, w, h);
     const [tl, tr, br, bl] = radii;
