@@ -256,6 +256,20 @@ try {
     const paintDiff = new PNG({ width: viewport.width, height: viewport.height });
     const paintPixels = pixelmatch(expectedPng.data,
       actualPng.data, paintDiff.data, viewport.width, viewport.height);
+    const paintDifferenceSamples = [];
+    for (let y = 0; y < viewport.height && paintDifferenceSamples.length < 12; y++) {
+      for (let x = 0; x < viewport.width && paintDifferenceSamples.length < 12; x++) {
+        const offset = 4 * (y * viewport.width + x);
+        if (expectedPng.data[offset] === actualPng.data[offset] &&
+            expectedPng.data[offset + 1] === actualPng.data[offset + 1] &&
+            expectedPng.data[offset + 2] === actualPng.data[offset + 2] &&
+            expectedPng.data[offset + 3] === actualPng.data[offset + 3]) continue;
+        paintDifferenceSamples.push({ x, y,
+          expected: Array.from(expectedPng.data.subarray(offset, offset + 4)),
+          actual: Array.from(actualPng.data.subarray(offset, offset + 4)),
+        });
+      }
+    }
     const orderMatches = JSON.stringify(actualOrder) === JSON.stringify(expectedOrder);
     const firstSpannerMatches = JSON.stringify(actual.geometry.find(row => row.bounds[0] === 'spanner-1')?.bounds) ===
       JSON.stringify(expected.children.find(row => row.bounds[0] === 'spanner-1')?.bounds);
@@ -264,7 +278,7 @@ try {
     const tailMatches = JSON.stringify(actual.geometry.filter(row => row.bounds[0].startsWith('tail-')).map(row => row.bounds)) ===
       JSON.stringify(expected.children.filter(row => row.bounds[0].startsWith('tail-')).map(row => row.bounds));
     const ok = geometryMatches && fragmentGeometryMatches && domGeometryMatches && repeatedGeometryMatches && containerMatches && orderMatches && ruleComparison.matches && paintPixels === 0;
-    console.log(`${ok ? 'PASS' : 'FAIL'} ${config.name} ${JSON.stringify({ expected: expected.children, actual: actual.geometry, actualDomGeometry: actual.apiGeometry, domGeometryMatches, repeatedGeometryMatches, expectedContainer: expected.container, actualContainer: actual.container, columnRuleSegments: actual.columnRules, rowRuleSegments: actual.rowRules, ruleComparison, paintPixels, firstSpannerMatches, secondSpannerMatches, tailMatches })}`);
+    console.log(`${ok ? 'PASS' : 'FAIL'} ${config.name} ${JSON.stringify({ expected: expected.children, actual: actual.geometry, actualDomGeometry: actual.apiGeometry, domGeometryMatches, repeatedGeometryMatches, expectedContainer: expected.container, actualContainer: actual.container, columnRuleSegments: actual.columnRules, rowRuleSegments: actual.rowRules, ruleComparison, paintPixels, paintDifferenceSamples, firstSpannerMatches, secondSpannerMatches, tailMatches })}`);
     if (!ok) failures++;
     await reference.close();
     await rendered.close();
