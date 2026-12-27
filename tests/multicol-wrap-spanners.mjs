@@ -86,20 +86,24 @@ function compareRuleMasks(expected, actual) {
     const bands = [];
     let start = -1, total = 0;
     for (let y = 0; y < expected.height; y++) {
-      let row = 0;
+      let row = 0, expectedOnly = 0, actualOnly = 0;
       for (let x = 0; x < expected.width; x++) {
         const index = y * expected.width + x;
-        if (a[index] !== b[index]) row++;
+        if (a[index] !== b[index]) {
+          row++;
+          if (a[index]) expectedOnly++;
+          else actualOnly++;
+        }
       }
       if (row > 0) {
         if (start < 0) start = y;
         total += row;
       } else if (start >= 0) {
-        bands.push([start, y - 1, total]);
-        start = -1; total = 0;
+        bands.push([start, y - 1, total, expectedOnly, actualOnly]);
+        start = -1; total = 0; expectedOnly = 0; actualOnly = 0;
       }
     }
-    if (start >= 0) bands.push([start, expected.height - 1, total]);
+    if (start >= 0) bands.push([start, expected.height - 1, total, expectedOnly, actualOnly]);
     return bands;
   };
   const columnPixels = countDifferences(expected.column, actual.column);
