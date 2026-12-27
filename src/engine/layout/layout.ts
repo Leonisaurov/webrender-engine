@@ -1876,7 +1876,7 @@ export class LayoutEngine {
           const before = occupancy[i] > 0, after = occupancy[i + 1] > 0;
           if (visibility === 'around' ? !before && !after : !before || !after) continue;
         }
-        recordRule(i, rowY - box.y, height, gapCount);
+        recordRule(i, lineStartY - box.y, height, gapCount);
       }
     };
     const recordWrappedRowRules = (before: number[], after: number[], y: number, index: number) => {
