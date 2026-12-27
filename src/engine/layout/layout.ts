@@ -2133,7 +2133,7 @@ export class LayoutEngine {
             const flowStart = currentRowOccupied ? occupiedEnd : Math.max(lineStartY, flowCursor);
             const remainingForSpanner = Math.max(0, rowEnd - flowStart);
             const spanStart = spannerOuterHeight <= remainingForSpanner + 0.001
-              ? flowStart : Math.max(rowBoundary, flowStart + rowGap);
+              ? flowStart : Math.max(rowBoundary, flowStart);
             spanY = spanStart + child.marginTop;
           } else {
             recordRules(filled);
@@ -2153,15 +2153,18 @@ export class LayoutEngine {
           if (occupancy) { occupancy.length = count; occupancy.fill(0); }
           column = 0;
           flowCursor = spanY + child.height + child.marginBottom;
-          if (wrapColumns && flowCursor >= rowY + rowColumnHeight - 0.001) {
+          if (wrapColumns) {
             const rowStep = rowColumnHeight + rowGap;
-            const latestNominalOrigin = rowStep > 0
-              ? contentY + Math.floor((flowCursor - contentY) / rowStep) * rowStep
-              : flowCursor;
-            rowY = Math.max(rowY + rowStep, latestNominalOrigin);
-          } else if (wrapColumns) {
-            // A spanner that ends within this nominal row leaves its origin
-            // intact so following content can continue in the remaining space.
+            if (rowStep > 0) {
+              const offset = Math.max(0, flowCursor - contentY);
+              const rowIndexAtCursor = Math.floor(offset / rowStep);
+              const rowOffset = offset - rowIndexAtCursor * rowStep;
+              rowY = contentY + rowIndexAtCursor * rowStep;
+              // Continuation in the inter-row gap belongs to the next row.
+              if (rowGap > 0 && rowOffset >= rowColumnHeight - 0.001) rowY += rowStep;
+            } else {
+              rowY = flowCursor;
+            }
           } else {
             rowY = flowCursor;
           }
