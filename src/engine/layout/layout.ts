@@ -2166,12 +2166,12 @@ export class LayoutEngine {
         if (avoidsColumnBreak(breakInside)) {
           const outerHeight = child.marginTop + child.height + child.marginBottom;
           if (!avoidBreakAtBoundary && used[column] > 0 && used[column] + outerHeight > targetHeight) nextColumn();
-          const targetY = rowY + used[column] + child.marginTop;
+          const targetY = lineStartY + used[column] + child.marginTop;
           this.shiftBox(child, columnX(column) - child.x, targetY - child.y);
           used[column] += outerHeight;
           extent[column] = Math.max(extent[column], used[column]);
           if (occupancy) occupancy[column]++;
-          lastEnd = Math.max(lastEnd, rowY + extent[column]);
+          lastEnd = Math.max(lastEnd, lineStartY + extent[column]);
           const breakAfter = childStyle.get('break-after');
           if ((breakAfter === 'column' || breakAfter === 'always') && used[column] > 0) nextColumn();
           avoidBreakAfterPrevious = avoidsColumnBreak(breakAfter);
@@ -2192,12 +2192,12 @@ export class LayoutEngine {
 
         const outerHeight = child.marginTop + child.height + child.marginBottom;
         if (!avoidBreakAtBoundary && used[column] > 0 && used[column] + outerHeight > targetHeight) nextColumn();
-        const targetY = rowY + used[column] + child.marginTop;
+        const targetY = lineStartY + used[column] + child.marginTop;
         this.shiftBox(child, columnX(column) - child.x, targetY - child.y);
         used[column] += outerHeight;
         extent[column] = Math.max(extent[column], used[column]);
         if (occupancy) occupancy[column]++;
-        lastEnd = Math.max(lastEnd, rowY + extent[column]);
+        lastEnd = Math.max(lastEnd, lineStartY + extent[column]);
         const breakAfter = childStyle.get('break-after');
         if ((breakAfter === 'column' || breakAfter === 'always') && used[column] > 0) nextColumn();
         avoidBreakAfterPrevious = avoidsColumnBreak(breakAfter);
