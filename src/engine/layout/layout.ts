@@ -2054,7 +2054,7 @@ export class LayoutEngine {
             nextColumn();
           }
         }
-        const targetY = rowY + used[column];
+        const targetY = lineStartY + used[column];
         const dx = columnX(column) - contentX;
         const dy = targetY - info.y;
         shiftLine(owner, lineIndex, dx, dy);
@@ -2207,7 +2207,7 @@ export class LayoutEngine {
       if (!wrapColumns || rowHeight > 0) {
         recordRules(wrapColumns ? rowColumnHeight : explicitHeight !== null ? Math.max(rowHeight, remainingHeight()) : rowHeight);
       }
-      lastEnd = Math.max(lastEnd, rowY + rowHeight);
+      lastEnd = Math.max(lastEnd, lineStartY + rowHeight);
     }
     const finalPendingRowRule = pendingRowRule.current;
     if (finalPendingRowRule) {
