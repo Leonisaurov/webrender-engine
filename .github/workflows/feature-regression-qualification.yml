@@ -1,0 +1,69 @@
+name: Aurora feature regression qualification
+
+on:
+  push:
+    branches:
+      - codex/multicol-gap-conformance
+
+permissions:
+  contents: read
+
+jobs:
+  regression:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.5'
+      - name: Install locked dependencies
+        run: bun install --frozen-lockfile
+      - name: Run all qualification suites and preserve each result
+        shell: bash
+        run: |
+          set +e
+          failed=0
+          run_check() {
+            name="$1"
+            shift
+            echo "::group::$name"
+            "$@"
+            result=$?
+            echo "::endgroup::"
+            echo "CHECK_RESULT $name exit=$result"
+            if [ "$result" -ne 0 ]; then failed=1; fi
+          }
+
+          run_check typecheck npm run typecheck
+          run_check production-build npm run build
+
+          node scripts/serve.mjs --port 3000 --dir dist > "$RUNNER_TEMP/aurora-server.log" 2>&1 &
+          server_pid=$!
+          ready=0
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:3000/ >/dev/null; then ready=1; break; fi
+            sleep 1
+          done
+          if [ "$ready" -ne 1 ]; then
+            echo "Server failed to become ready"
+            cat "$RUNNER_TEMP/aurora-server.log"
+            failed=1
+          else
+            export BASE_URL=http://127.0.0.1:3000
+            run_check full-npm-unit-suite npm test
+            run_check cdp-lifecycle node tests/cdp-shutdown.mjs
+            run_check interactions node tests/interactions.mjs
+            run_check geometry-matrix node tests/geometry-matrix.mjs
+            run_check multicol-breaks node tests/multicol-breaks.mjs
+            run_check multicol-inline-widows-orphans node tests/multicol-wrap-fragmentation.mjs
+            run_check multicol-spanners node tests/multicol-wrap-spanners.mjs
+            run_check flex-gap-decorations node tests/css-flex-gap-decorations.mjs
+            run_check grid-gap-decorations node tests/css-grid-gap-decorations.mjs
+          fi
+          kill "$server_pid" 2>/dev/null
+          wait "$server_pid" 2>/dev/null
+          exit "$failed"
