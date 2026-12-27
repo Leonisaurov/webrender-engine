@@ -82,9 +82,33 @@ function compareRuleMasks(expected, actual) {
     for (let index = 0; index < a.length; index++) if (a[index] !== b[index]) count++;
     return count;
   };
+  const differenceBands = (a, b) => {
+    const bands = [];
+    let start = -1, total = 0;
+    for (let y = 0; y < expected.height; y++) {
+      let row = 0;
+      for (let x = 0; x < expected.width; x++) {
+        const index = y * expected.width + x;
+        if (a[index] !== b[index]) row++;
+      }
+      if (row > 0) {
+        if (start < 0) start = y;
+        total += row;
+      } else if (start >= 0) {
+        bands.push([start, y - 1, total]);
+        start = -1; total = 0;
+      }
+    }
+    if (start >= 0) bands.push([start, expected.height - 1, total]);
+    return bands;
+  };
   const columnPixels = countDifferences(expected.column, actual.column);
   const rowPixels = countDifferences(expected.row, actual.row);
-  return { matches: columnPixels === 0 && rowPixels === 0, columnPixels, rowPixels };
+  return {
+    matches: columnPixels === 0 && rowPixels === 0, columnPixels, rowPixels,
+    columnDifferenceBands: differenceBands(expected.column, actual.column),
+    rowDifferenceBands: differenceBands(expected.row, actual.row),
+  };
 }
 function auroraGeometry(ids) {
   const round = value => Math.round(value * 100) / 100;
