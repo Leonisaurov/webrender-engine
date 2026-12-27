@@ -1914,7 +1914,7 @@ export class LayoutEngine {
     const nextColumn = () => {
       if (column + 1 >= used.length && wrapColumns) {
         const currentOccupancy = occupancy ? [...occupancy] : used.map(value => value > 0 ? 1 : 0);
-        if (maxUsed() > 0) recordRules(hasSeenSpanner ? maxUsed() : rowColumnHeight);
+        if (maxUsed() > 0) recordRules(hasSeenSpanner ? Math.max(0, rowY + rowColumnHeight - lineStartY) : rowColumnHeight);
         if (pendingRowRule.current) {
           recordWrappedRowRules(pendingRowRule.current.occupancy, currentOccupancy, pendingRowRule.current.y, pendingRowRule.current.index);
         }
@@ -2143,14 +2143,17 @@ export class LayoutEngine {
               const spanEnd = spanStart + spannerOuterHeight;
               const nextIsSpanner = box.children[childIndex + 1]?.style.get('column-span') === 'all';
               if (!hasSeenSpanner) {
-                recordRules(rowColumnHeight);
+                const firstLineEnd = spanEnd >= rowEnd - 0.001 && !nextIsSpanner ? rowBoundary : rowEnd;
+                recordRules(Math.max(0, firstLineEnd - lineStartY));
               } else if (previousSpannerCrossedRow) {
-                if (spanStart >= rowBoundary - 0.001) {
+                if (rowGap === 0 && spanStart >= rowBoundary - 0.001) {
+                  recordRules(Math.max(0, rowEnd - lineStartY));
+                } else if (spanStart >= rowBoundary - 0.001) {
                   recordRules(0);
                 } else if (spanEnd >= rowEnd - 0.001 && !nextIsSpanner) {
                   recordRules(Math.max(0, rowBoundary - spanEnd), spanEnd);
                 } else {
-                  recordRules(maxUsed());
+                  recordRules(0);
                 }
               } else {
                 const lineEnd = spanStart + child.height >= rowEnd - 0.001 && !nextIsSpanner
