@@ -2238,7 +2238,8 @@ export class LayoutEngine {
       if (!wrapColumns || rowHeight > 0) {
         recordRules(wrapColumns ? rowColumnHeight : explicitHeight !== null ? Math.max(rowHeight, remainingHeight()) : rowHeight);
       }
-      lastEnd = Math.max(lastEnd, lineStartY + rowHeight);
+      lastEnd = Math.max(lastEnd, lineStartY + (wrapColumns && rowHeight > 0
+        ? Math.max(rowHeight, rowColumnHeight) : rowHeight));
     }
     const finalPendingRowRule = pendingRowRule.current;
     if (finalPendingRowRule) {
