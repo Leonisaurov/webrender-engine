@@ -1929,7 +1929,7 @@ export class PaintEngine {
     if (w <= 0 || h <= 0) return;
     if ((box as any)._hideEmptyCellPaint) return;
     this.paintBackdropFilter(box, pctx);
-    if (this.paintSolidBox(box, pctx)) return;
+    if (this.paintSolidBox(box, pctx, fragmentEdges)) return;
 
     // sombra exterior: se renderiza en un canvas fuera de pantalla para no
     // contaminar el contenido (blur + destination-out solo en el offscreen)
@@ -2244,17 +2244,27 @@ export class PaintEngine {
     if (!this.paintBorderImage(box, pctx)) this.paintBorders(box, pctx, fragmentEdges);
   }
 
-  private paintSolidBox(box: Box, pctx: PaintCtx): boolean {
+  private paintSolidBox(
+    box: Box,
+    pctx: PaintCtx,
+    fragmentEdges?: { paintTopBorder: boolean; paintBottomBorder: boolean },
+  ): boolean {
     const { style, borders, borderRadius } = box;
     if (box.transform || box.transform3D || borderRadius.some(([x, y]) => x && y) ||
         style.backgroundImages.length || style.boxShadowList.length ||
         style.get('background-clip') !== 'border-box' || style.get('border-image-source') !== 'none' ||
         style.get('filter') !== 'none') return false;
 
+    const fragmentBorders: typeof borders = [
+      fragmentEdges?.paintTopBorder === false ? { ...borders[0], width: 0 } : borders[0],
+      borders[1],
+      fragmentEdges?.paintBottomBorder === false ? { ...borders[2], width: 0 } : borders[2],
+      borders[3],
+    ];
     const background = (window as any).__noBg ? null : style.backgroundColor;
-    const border = (window as any).__noBorders ? undefined : borders.find(edge => edge.width > 0);
+    const border = (window as any).__noBorders ? undefined : fragmentBorders.find(edge => edge.width > 0);
     if (!border && !background?.a) return true;
-    if (border && borders.some(({ width, style, color }) => width > 0 && (style !== 'solid' ||
+    if (border && fragmentBorders.some(({ width, style, color }) => width > 0 && (style !== 'solid' ||
         color.r !== border.color.r || color.g !== border.color.g || color.b !== border.color.b ||
         color.a !== border.color.a))) return false;
 
@@ -2275,10 +2285,10 @@ export class PaintEngine {
       ctx.fillRect(left, top, right - left, bottom - top);
     }
     if (border) {
-      const innerLeft = Math.round(box.x + borders[3].width);
-      const innerTop = Math.round(box.y + borders[0].width);
-      const innerRight = Math.round(box.x + box.width - borders[1].width);
-      const innerBottom = Math.round(box.y + box.height - borders[2].width);
+      const innerLeft = Math.round(box.x + fragmentBorders[3].width);
+      const innerTop = Math.round(box.y + fragmentBorders[0].width);
+      const innerRight = Math.round(box.x + box.width - fragmentBorders[1].width);
+      const innerBottom = Math.round(box.y + box.height - fragmentBorders[2].width);
       ctx.beginPath();
       ctx.rect(left, top, right - left, bottom - top);
       if (innerRight > innerLeft && innerBottom > innerTop) {
