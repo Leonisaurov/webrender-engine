@@ -2092,6 +2092,7 @@ export class LayoutEngine {
 
         if (childStyle.get('column-span') === 'all') {
           const filled = maxUsed();
+          const spannerRowOccupied = filled > 0;
           let spanY: number;
           if (wrapColumns) {
             const currentOccupancy = occupancy ? [...occupancy] : used.map(value => value > 0 ? 1 : 0);
@@ -2128,7 +2129,7 @@ export class LayoutEngine {
           if (occupancy) { occupancy.length = count; occupancy.fill(0); }
           column = 0;
           flowCursor = spanY + child.height + child.marginBottom;
-          rowY = wrapColumns && currentRowOccupied
+          rowY = wrapColumns && spannerRowOccupied
             ? rowY + rowColumnHeight + rowGap
             : Math.max(rowY, flowCursor);
           lineStartY = Math.max(rowY, flowCursor);
