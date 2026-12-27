@@ -2131,9 +2131,10 @@ export class LayoutEngine {
             const spannerOuterHeight = child.marginTop + child.height + child.marginBottom;
             const occupiedEnd = lineStartY + filled;
             const remainingInRow = Math.max(0, rowEnd - occupiedEnd);
-            const spanStart = !currentRowOccupied
-              ? flowCursor > rowY ? Math.max(lineStartY, flowCursor, rowBoundary) : lineStartY
-              : spannerOuterHeight <= remainingInRow + 0.001 ? occupiedEnd : rowBoundary;
+            const flowStart = currentRowOccupied ? occupiedEnd : Math.max(lineStartY, flowCursor);
+            const remainingForSpanner = Math.max(0, rowEnd - flowStart);
+            const spanStart = spannerOuterHeight <= remainingForSpanner + 0.001
+              ? flowStart : Math.max(rowBoundary, flowStart + rowGap);
             continuesAtFollowingRow = spanStart >= rowBoundary - 0.001;
             spanY = spanStart + child.marginTop;
           } else {
@@ -2154,15 +2155,15 @@ export class LayoutEngine {
           if (occupancy) { occupancy.length = count; occupancy.fill(0); }
           column = 0;
           flowCursor = spanY + child.height + child.marginBottom;
-          if (wrapColumns && continuesAtFollowingRow) {
+          if (wrapColumns && flowCursor >= rowY + rowColumnHeight - 0.001) {
             const rowStep = rowColumnHeight + rowGap;
             const latestNominalOrigin = rowStep > 0
               ? contentY + Math.floor((flowCursor - contentY) / rowStep) * rowStep
               : flowCursor;
             rowY = Math.max(rowY + rowStep, latestNominalOrigin);
           } else if (wrapColumns) {
-            // A spanner that fits in the remaining part of this nominal row
-            // advances the block cursor without moving the row origin.
+            // A spanner that ends within this nominal row leaves its origin
+            // intact so following content can continue in the remaining space.
           } else {
             rowY = flowCursor;
           }
