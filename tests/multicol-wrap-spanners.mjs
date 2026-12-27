@@ -84,20 +84,22 @@ function compareRuleMasks(expected, actual) {
   };
   const differenceBands = (a, b) => {
     const bands = [];
-    let start = -1, total = 0;
+    let start = -1, total = 0, expectedOnly = 0, actualOnly = 0;
     for (let y = 0; y < expected.height; y++) {
-      let row = 0, expectedOnly = 0, actualOnly = 0;
+      let row = 0, rowExpectedOnly = 0, rowActualOnly = 0;
       for (let x = 0; x < expected.width; x++) {
         const index = y * expected.width + x;
         if (a[index] !== b[index]) {
           row++;
-          if (a[index]) expectedOnly++;
-          else actualOnly++;
+          if (a[index]) rowExpectedOnly++;
+          else rowActualOnly++;
         }
       }
       if (row > 0) {
         if (start < 0) start = y;
         total += row;
+        expectedOnly += rowExpectedOnly;
+        actualOnly += rowActualOnly;
       } else if (start >= 0) {
         bands.push([start, y - 1, total, expectedOnly, actualOnly]);
         start = -1; total = 0; expectedOnly = 0; actualOnly = 0;
