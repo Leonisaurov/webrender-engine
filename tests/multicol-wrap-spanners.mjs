@@ -1,4 +1,5 @@
 import { PNG } from 'pngjs';
+import pixelmatch from 'pixelmatch';
 import pw from './cdp.mjs';
 
 const base = process.env.BASE_URL || 'http://127.0.0.1:3000';
@@ -35,7 +36,7 @@ function fixture(config) {
       column-height:${config.height}px; column-wrap:wrap; column-fill:auto;
       column-gap:20px; row-gap:${config.rowGap}px; column-rule:2px solid blue; row-rule:1px solid gold;
       rule-visibility-items:all }
-    .item { height:20px; margin:0; padding:0; break-inside:avoid }
+    .item { height:20px; margin:0; padding:0; border:2px solid #202020; break-inside:avoid }
     .spanner { column-span:all; margin:0; padding:0; height:${config.firstSpan}px; background:#d080d0 }
     #spanner-2 { height:${config.secondSpan}px; background:#80c0d0 }
   </style><div class="container">
@@ -231,7 +232,8 @@ try {
     await reference.goto('about:blank');
     await reference.evaluate(source => { document.open(); document.write(source); document.close(); }, markup);
     const expected = await reference.evaluate(nativeGeometry, ids);
-    const expectedRules = ruleMasks(await reference.screenshot());
+    const expectedPng = PNG.sync.read(await reference.screenshot());
+    const expectedRules = ruleMasks(PNG.sync.write(expectedPng));
     const expectedOrder = await reference.evaluate(() => [...document.querySelector('.container').children].map(element => element.id));
 
     const rendered = await browser.newPage({ viewport });
@@ -250,6 +252,10 @@ try {
     const containerMatches = JSON.stringify(actual.container) === JSON.stringify(expected.container);
     const actualRules = ruleMasks(Buffer.from(actual.canvas, 'base64'));
     const ruleComparison = compareRuleMasks(expectedRules, actualRules);
+    const actualPng = PNG.sync.read(Buffer.from(actual.canvas, 'base64'));
+    const paintDiff = new PNG({ width: viewport.width, height: viewport.height });
+    const paintPixels = pixelmatch(expectedPng.data,
+      actualPng.data, paintDiff.data, viewport.width, viewport.height);
     const orderMatches = JSON.stringify(actualOrder) === JSON.stringify(expectedOrder);
     const firstSpannerMatches = JSON.stringify(actual.geometry.find(row => row.bounds[0] === 'spanner-1')?.bounds) ===
       JSON.stringify(expected.children.find(row => row.bounds[0] === 'spanner-1')?.bounds);
@@ -257,8 +263,8 @@ try {
       JSON.stringify(expected.children.find(row => row.bounds[0] === 'spanner-2')?.bounds);
     const tailMatches = JSON.stringify(actual.geometry.filter(row => row.bounds[0].startsWith('tail-')).map(row => row.bounds)) ===
       JSON.stringify(expected.children.filter(row => row.bounds[0].startsWith('tail-')).map(row => row.bounds));
-    const ok = geometryMatches && fragmentGeometryMatches && domGeometryMatches && repeatedGeometryMatches && containerMatches && orderMatches && ruleComparison.matches;
-    console.log(`${ok ? 'PASS' : 'FAIL'} ${config.name} ${JSON.stringify({ expected: expected.children, actual: actual.geometry, actualDomGeometry: actual.apiGeometry, domGeometryMatches, repeatedGeometryMatches, expectedContainer: expected.container, actualContainer: actual.container, columnRuleSegments: actual.columnRules, rowRuleSegments: actual.rowRules, ruleComparison, firstSpannerMatches, secondSpannerMatches, tailMatches })}`);
+    const ok = geometryMatches && fragmentGeometryMatches && domGeometryMatches && repeatedGeometryMatches && containerMatches && orderMatches && ruleComparison.matches && paintPixels === 0;
+    console.log(`${ok ? 'PASS' : 'FAIL'} ${config.name} ${JSON.stringify({ expected: expected.children, actual: actual.geometry, actualDomGeometry: actual.apiGeometry, domGeometryMatches, repeatedGeometryMatches, expectedContainer: expected.container, actualContainer: actual.container, columnRuleSegments: actual.columnRules, rowRuleSegments: actual.rowRules, ruleComparison, paintPixels, firstSpannerMatches, secondSpannerMatches, tailMatches })}`);
     if (!ok) failures++;
     await reference.close();
     await rendered.close();
