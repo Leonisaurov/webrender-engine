@@ -37,12 +37,12 @@ export function isValidDeclarationValue(property: string, value: string): boolea
   if (property === 'perspective-origin' || property === 'object-position') return isCssPosition(value);
   if (property === 'transform-origin') return isCssTransformOrigin(value);
   if (property === 'mask-position') {
-    const layers = splitTopLevel(value, ',');
-    return layers.length > 0 && layers.every(layer => isCssPosition(layer));
+    const layers = splitTopLevel(value, ',', true);
+    return layers.length > 0 && layers.every(layer => layer.trim() !== '' && isCssPosition(layer));
   }
   if (property === 'background-position') {
-    const layers = splitTopLevel(value, ',');
-    return layers.length > 0 && layers.every(layer => isCssPosition(layer, true));
+    const layers = splitTopLevel(value, ',', true);
+    return layers.length > 0 && layers.every(layer => layer.trim() !== '' && isCssPosition(layer, true));
   }
   return property !== 'overflow-anchor' ||
     /^(auto|none|inherit|initial|unset|revert|revert-layer)$/i.test(value.trim());
