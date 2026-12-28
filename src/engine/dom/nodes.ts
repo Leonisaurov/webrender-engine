@@ -984,6 +984,8 @@ export class Element extends DomNode {
     hover: false, active: false, focus: false, checked: undefined, disabled: undefined,
   };
   _value: string | null = null;
+  private _valueWasChangedByUser = false;
+  private _customValidityMessage = '';
   _svgTree: any = null; // árbol SVG parseado para <svg> inline
   _loadedImage: any = null; // Image del host cargada
   _imageFailed = false;
@@ -1313,7 +1315,14 @@ export class Element extends DomNode {
   }
   set value(v: string) {
     this._value = String(v);
+    this._valueWasChangedByUser = false;
     // el value no participa en la cascada (solo en el layout del control)
+    if (this._engine) { if (this._engine.invalidateGuard > 0) return; this._engine.invalidateScopedDom(); }
+  }
+  /** @internal Record a value edit produced by the host input controller. */
+  _setValueFromUserInput(value: string): void {
+    this._value = String(value);
+    this._valueWasChangedByUser = true;
     if (this._engine) { if (this._engine.invalidateGuard > 0) return; this._engine.invalidateScopedDom(); }
   }
   get checked(): boolean {
@@ -1334,44 +1343,82 @@ export class Element extends DomNode {
   get placeholder(): string { return this.getAttribute('placeholder') ?? ''; }
   set placeholder(v: string) { this.setAttribute('placeholder', v); }
   get maxLength(): number { return parseInt(this.getAttribute('maxlength') ?? '-1', 10); }
+  get minLength(): number {
+    const attribute = this.getAttribute('minlength');
+    if (attribute === null || !/^\\s*\\+?\\d/.test(attribute)) return -1;
+    const parsed = parseInt(attribute, 10);
+    return parsed >= 0 && parsed <= 0x7fffffff ? parsed : -1;
+  }
 
-  /** Validación básica de formularios (required, pattern, type=email/url/number, min/max/maxlength). */
   get willValidate(): boolean {
     if (!['input', 'select', 'textarea', 'button'].includes(this.tagName) || this.disabled) return false;
     if ((this.tagName === 'input' || this.tagName === 'textarea') && this.readOnly) return false;
     if (this.tagName === 'input' && ['hidden', 'button', 'reset', 'image'].includes(this.type.toLowerCase())) return false;
     return true;
   }
+  get validationMessage(): string { return this.willValidate ? this._customValidityMessage : ''; }
+  setCustomValidity(message: string): void {
+    const next = String(message);
+    if (next === this._customValidityMessage) return;
+    this._customValidityMessage = next;
+    this._onAttrsChanged();
+  }
+  get validity(): ValidityStateSnapshot {
+    const flags = {
+      valueMissing: false, typeMismatch: false, patternMismatch: false,
+      tooLong: false, tooShort: false, stepMismatch: false,
+      rangeUnderflow: false, rangeOverflow: false, badInput: false,
+      customError: this._customValidityMessage !== '',
+    };
+    if (!this.willValidate) return { valid: !flags.customError, ...flags };
+    const type = (this.tagName === 'textarea' ? 'text' : this.type).toLowerCase();
+    const value = this.value ?? '';
+    if (this.required && value.trim() === '') flags.valueMissing = true;
+    if (value !== '') {
+      if (this.hasAttribute('pattern')) {
+        const pattern = this.getAttribute('pattern') ?? '';
+        try { if (!new RegExp('^(?:' + pattern + ')$').test(value)) flags.patternMismatch = true; }
+        catch { /* Invalid pattern attributes do not make the control invalid. */ }
+      }
+      if (type === 'email' && !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(value)) flags.typeMismatch = true;
+      if (type === 'url' && !/^https?:\\/\\/\\S+\\.\\S+/.test(value)) flags.typeMismatch = true;
+      const supportsLength = this.tagName === 'textarea'
+        || (this.tagName === 'input' && ['text', 'search', 'url', 'tel', 'email', 'password'].includes(type));
+      if (supportsLength && this._valueWasChangedByUser) {
+        if (this.minLength >= 0 && value.length < this.minLength) flags.tooShort = true;
+        if (this.maxLength >= 0 && value.length > this.maxLength) flags.tooLong = true;
+      }
+      if (type === 'number') {
+        const parse = (candidate: string | null): number | null =>
+          candidate !== null && /^-?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][+-]?\\d+)?$/.test(candidate)
+            && Number.isFinite(Number(candidate)) ? Number(candidate) : null;
+        const number = parse(value);
+        if (number === null) flags.badInput = true;
+        const min = parse(this.getAttribute('min'));
+        const max = parse(this.getAttribute('max'));
+        if (number !== null && min !== null && number < min) flags.rangeUnderflow = true;
+        if (number !== null && max !== null && number > max) flags.rangeOverflow = true;
+        if (number !== null && this.getAttribute('step') !== 'any') {
+          const parsedStep = parse(this.getAttribute('step'));
+          const step = parsedStep !== null && parsedStep > 0 ? parsedStep : 1;
+          const base = min ?? parse(this.getAttribute('value')) ?? 0;
+          const quotient = (number - base) / step;
+          if (Number.isFinite(quotient)) {
+            const nearest = Math.round(quotient);
+            const tolerance = Number.EPSILON * 8 * Math.max(1, Math.abs(quotient));
+            if (Math.abs(quotient - nearest) > tolerance) flags.stepMismatch = true;
+          }
+        }
+      }
+    }
+    return { valid: !Object.values(flags).some(Boolean), ...flags };
+  }
+  checkValidity(): boolean { return !this.willValidate || this.validity.valid; }
+
   show(): void {
     if (this.tagName !== 'dialog' || this.hasAttribute('open')) return;
     this.setAttribute('open', '');
   }
-
-  checkValidity(): boolean {
-    const type = this.tagName === 'textarea' ? 'text' : this.type;
-    const v = this.value ?? '';
-    if (this.disabled || this.readOnly) return true;
-    if (this.required && v.trim() === '') return false;
-    if (v !== '') {
-      if (this.hasAttribute('pattern')) {
-        const re = new RegExp('^(?:' + this.getAttribute('pattern') + ')$');
-        if (!re.test(v)) return false;
-      }
-      if (type === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) return false;
-      if (type === 'url' && !/^https?:\/\/\S+\.\S+/.test(v)) return false;
-      if (type === 'number') {
-        const n = parseFloat(v);
-        if (isNaN(n)) return false;
-        const min = this.getAttribute('min'), max = this.getAttribute('max');
-        if (min !== null && n < parseFloat(min)) return false;
-        if (max !== null && n > parseFloat(max)) return false;
-      }
-      const ml = this.maxLength;
-      if (ml >= 0 && v.length > ml) return false;
-    }
-    return true;
-  }
-  get validity(): { valid: boolean } { return { valid: this.checkValidity() }; }
 
   get form(): Element | null {
     if (this.tagName === 'option') {
