@@ -28,6 +28,14 @@ try {
           const target = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
           return target && target.id;
         }).join(','));
+        const identify = element => element && (element.id || element.tagName.toLowerCase());
+        block.setAttribute('data-js-stacks', Array.from(block.getClientRects(), r =>
+          Array.from(document.elementsFromPoint(r.x + r.width / 2, r.y + r.height / 2), identify).join('>')).join('|'));
+        const hostRect = document.getElementById('host').getBoundingClientRect();
+        const gapX = hostRect.x + (hostRect.width - 24) / 2 + 12;
+        const gapY = hostRect.y + 36;
+        block.setAttribute('data-js-gap', identify(document.elementFromPoint(gapX, gapY)) || '');
+        block.setAttribute('data-js-gap-stack', Array.from(document.elementsFromPoint(gapX, gapY), identify).join('>'));
       </script>
       <script type="text/lua">
         local function encode(rects)
@@ -51,6 +59,24 @@ try {
           centers[index] = target and target.id or ""
         end
         block:setAttribute("data-lua-centers", table.concat(centers, ","))
+        local stacks = {}
+        for index, rect in ipairs(block:getClientRects()) do
+          local hits = {}
+          for hitIndex, hit in ipairs(document:elementsFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)) do
+            hits[hitIndex] = (hit.id ~= "" and hit.id or string.lower(hit.tagName))
+          end
+          stacks[index] = table.concat(hits, ">")
+        end
+        block:setAttribute("data-lua-stacks", table.concat(stacks, "|"))
+        local hostRect = document:getElementById("host"):getBoundingClientRect()
+        local gapX, gapY = hostRect.x + (hostRect.width - 24) / 2 + 12, hostRect.y + 36
+        local gap = document:elementFromPoint(gapX, gapY)
+        block:setAttribute("data-lua-gap", gap and gap.id or "")
+        local gapHits = {}
+        for index, hit in ipairs(document:elementsFromPoint(gapX, gapY)) do
+          gapHits[index] = (hit.id ~= "" and hit.id or string.lower(hit.tagName))
+        end
+        block:setAttribute("data-lua-gap-stack", table.concat(gapHits, ">"))
         block:setAttribute("data-lua-ran", "yes")
       </script>
     </body></html>`, 'https://aurora.test/lua-geometry.html');
@@ -68,12 +94,21 @@ try {
       luaEmpty: block.getAttribute('data-lua-empty'),
       jsCenters: block.getAttribute('data-js-centers'),
       luaCenters: block.getAttribute('data-lua-centers'),
+      jsStacks: block.getAttribute('data-js-stacks'),
+      luaStacks: block.getAttribute('data-lua-stacks'),
+      jsGap: block.getAttribute('data-js-gap'),
+      luaGap: block.getAttribute('data-lua-gap'),
+      jsGapStack: block.getAttribute('data-js-gap-stack'),
+      luaGapStack: block.getAttribute('data-lua-gap-stack'),
       hasQuickJS: engine.scriptRuntime !== null,
       hasLua: engine.luaRuntime !== null,
       errors: engine.consoleEntries.filter(entry => entry.level === 'error').map(entry => entry.parts.map(String).join(' ')),
     };
   });
 
+  assert.equal(result.hasQuickJS, true, 'QuickJS must initialize for the fixture');
+  assert.equal(result.hasLua, true, 'Lua must initialize for the fixture');
+  assert.deepEqual(result.errors, [], 'no unexpected runtime errors are permitted');
   assert.equal(result.luaRan, 'yes', 'Lua script must execute through RenderEngine.loadDocument');
   assert.ok(result.jsBlock, `QuickJS block geometry must be observable: ${JSON.stringify(result)}`);
   assert.ok(result.jsInline, `QuickJS inline geometry must be observable: ${JSON.stringify(result)}`);
@@ -85,7 +120,70 @@ try {
   assert.equal(result.jsEmpty, '0,0,0,0', 'QuickJS detached geometry follows empty DOMRect behavior');
   assert.equal(result.luaEmpty, result.jsEmpty, 'Lua preserves the detached empty rectangle value');
   assert.equal(result.luaCenters, result.jsCenters, 'Lua and QuickJS use the same fragment-aware hit-test targets');
+  const blockRects = result.jsBlock.split(';').filter(Boolean);
+  assert.ok(blockRects.length >= 2, 'fixture must produce at least two physical block fragments');
+  assert.ok(new Set(blockRects).size >= 2, 'physical block fragments must be geometrically distinct');
+  assert.ok(result.jsInline.split(';').filter(Boolean).length >= 2, 'inline fixture must produce multiple line fragments');
   assert.ok(result.jsCenters.split(',').every(id => id === 'block'), 'each physical fragment center targets the fragmented block');
+  assert.equal(result.luaStacks, result.jsStacks, 'elementsFromPoint preserves the same ordered hit stack in Lua and QuickJS');
+  assert.ok(result.jsStacks.split('|').every(stack => stack.split('>')[0] === 'block'),
+    'the fragmented element is first in paint-order hit results at each fragment center');
+  assert.equal(result.luaGap, result.jsGap, 'Lua and QuickJS agree on the actual inter-column gap target');
+  assert.notEqual(result.jsGap, 'block', 'a physical column gap is not hit-testable as the fragmented block');
+  assert.equal(result.luaGapStack, result.jsGapStack, 'ordered hit stacks agree in the physical fragment gap');
+  const budgetMatrix = await page.evaluate(async () => {
+    const engine = window.__ENGINE__;
+    const runtime = engine.luaRuntime;
+    const target = engine.document.getElementById('block');
+    const previous = runtime.geometryBudget;
+    const cases = [];
+    try {
+      for (const method of ['getClientRects', 'getBoundingClientRect']) {
+        for (const resource of ['work', 'results']) {
+          const limit = 0;
+          runtime.geometryBudget = resource === 'work'
+            ? { maxWork: limit, maxResults: 4096 }
+            : { maxWork: 65536, maxResults: limit };
+          const call = method === 'getClientRects' ? 'target:getClientRects()' : 'target:getBoundingClientRect()';
+          const marker = 'data-budget-' + method + '-' + resource;
+          const luaSource = 'local target = document:getElementById("block")\\n' +
+            'local ok, value = pcall(function() return ' + call + ' end)\\n' +
+            'assert(not ok, "budget failure must not return partial geometry")\\n' +
+            'local message = tostring(value)\\n' +
+            'assert(message:find("Element.' + method + '", 1, true))\\n' +
+            'assert(message:find("' + resource + '", 1, true))\\n' +
+            'assert(message:find("(0)", 1, true))\\n' +
+            'target:setAttribute("' + marker + '", "caught")';
+          const executed = await runtime.execute(luaSource, 'geometry-budget-' + method + '-' + resource + '.lua');
+          if (!executed) throw new Error('guest budget assertion failed: ' + method + '/' + resource);
+          const caught = target.getAttribute(marker);
+          runtime.geometryBudget = { maxWork: 65536, maxResults: 4096 };
+          const recoveryCall = method === 'getClientRects'
+            ? 'assert(#document:getElementById("block"):getClientRects() >= 2)'
+            : 'local rect = document:getElementById("block"):getBoundingClientRect(); assert(rect.width > 0 and rect.height > 0)';
+          const recovered = await runtime.execute(recoveryCall, 'geometry-recovery-' + method + '-' + resource + '.lua');
+          if (!recovered) throw new Error('runtime recovery failed: ' + method + '/' + resource);
+          cases.push({ method, resource, caught, recovered });
+        }
+      }
+      runtime.geometryBudget = { maxWork: 65536, maxResults: 4096 };
+      const repeated = await runtime.execute(
+        'local target = document:getElementById("block"); local a,b=target:getClientRects(),target:getClientRects(); ' +
+        'local c,d=target:getBoundingClientRect(),target:getBoundingClientRect(); ' +
+        'assert(#a >= 2 and #a == #b and c.width == d.width and c.height == d.height)',
+        'geometry-independent-operation-budgets.lua');
+      if (!repeated) throw new Error('repeated operations did not receive fresh accounting contexts');
+      const errors = engine.consoleEntries.filter(entry => entry.level === 'error');
+      return { cases, repeated, errors: errors.map(entry => entry.parts.map(String).join(' ')) };
+    } finally {
+      runtime.geometryBudget = previous;
+    }
+  });
+  assert.equal(budgetMatrix.cases.length, 4, 'both Lua methods are tested against both budget resources');
+  assert.ok(budgetMatrix.cases.every(item => item.caught === 'caught' && item.recovered),
+    'budget errors are catchable and every failed operation recovers on a subsequent valid query');
+  assert.equal(budgetMatrix.repeated, true, 'each Lua geometry call owns fresh budget accounting');
+  assert.deepEqual(budgetMatrix.errors, [], 'caught Lua geometry budget errors do not become unexpected engine errors');
   console.log('PASS real Lua and QuickJS document geometry parity');
 } finally {
   await browser.close();
