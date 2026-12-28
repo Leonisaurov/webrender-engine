@@ -60,6 +60,13 @@ export class ClientRectGeometry {
     const consume = budgetConsumer(budget, context);
     const checkResults = (count: number) => { if (count > budget.maxResults) throw new GeometryBudgetError(operation, budget.maxResults, 'results'); };
     this.engine.flushLayout?.();
+    // Removed nodes can retain their last physical box until the layout tree
+    // finishes pruning it. CSSOM geometry for a disconnected node is empty
+    // immediately, so do not surface that stale box or detached inline fragments.
+    if (node && typeof node.isConnected === 'boolean' && !node.isConnected) {
+      consume();
+      return [];
+    }
     let box = (node as any)._primaryBox;
     if (!box || box.display === 'inline') {
       let ancestor = node;
@@ -274,7 +281,7 @@ export class ClientRectGeometry {
 
   fallbackRectFor(node: any, budget: GeometryBudget = DEFAULT_GEOMETRY_BUDGET, context: GeometryBudgetContext = createGeometryBudgetContext(budget)): ClientRect {
     const box = node?._primaryBox;
-    if (!box) {
+    if (!box || node?.isConnected === false) {
       budgetConsumer(budget, context)();
       // CSSOM returns a zero rect when getClientRects() is empty. A detached or
       // display:none node must not turn the origin into negative root scroll.
