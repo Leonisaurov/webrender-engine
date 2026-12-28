@@ -122,7 +122,7 @@ export class DomNode {
   insertBefore<T extends DomNode>(node: T, ref: DomNode | null): T {
     if (node === ref) return node;
     if (node instanceof DocumentFragment) {
-      if (node === this) throw new Error('HierarchyRequestError: a DocumentFragment cannot contain itself');
+      if ((node as DomNode) === this) throw new Error('HierarchyRequestError: a DocumentFragment cannot contain itself');
       const insertedNodes = node.childNodes.slice();
       if (insertedNodes.length === 0) return node;
       const pending = insertedNodes.slice();
@@ -1656,7 +1656,10 @@ export class Element extends DomNode {
     for (const n of nodes) this.parentNode?.insertBefore(typeof n === 'string' ? new Text(n) : n, this);
   }
   after(...nodes: (DomNode | string)[]): void {
-    for (const n of nodes) this.parentNode?.insertBefore(typeof n === 'string' ? new Text(n) : n, this.nextSibling);
+    const parent = this.parentNode;
+    if (!parent) return;
+    const reference = this.nextSibling;
+    for (const n of nodes) parent.insertBefore(typeof n === 'string' ? new Text(n) : n, reference);
   }
   replaceWith(...nodes: (DomNode | string)[]): void {
     for (const n of nodes) this.parentNode?.insertBefore(typeof n === 'string' ? new Text(n) : n, this);
