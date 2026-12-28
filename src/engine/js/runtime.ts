@@ -618,15 +618,14 @@ export class ScriptRuntime {
       });
       method('getBoundingClientRect', () => {
         const geometry = new ClientRectGeometry(this.engine);
-        const union = geometry.boundingClientRectFor(node, {
-          ...this.geometryBudget, operation: 'Element.getBoundingClientRect',
-        });
-        return union ? this.rectToJs(node, union) : this.rectToJs(node);
+        const budget = { ...this.geometryBudget, operation: 'Element.getBoundingClientRect' };
+        const union = geometry.boundingClientRectFor(node, budget);
+        return this.rectToJs(node, union ?? geometry.fallbackRectFor(node, budget));
       });
       method('getClientRects', () => {
-        const rects = new ClientRectGeometry(this.engine).clientRectsFor(node, {
-          ...this.geometryBudget, operation: 'Element.getClientRects',
-        });
+        const geometry = new ClientRectGeometry(this.engine);
+        const budget = { ...this.geometryBudget, operation: 'Element.getClientRects' };
+        const rects = geometry.clientRectsFor(node, budget).map(rect => geometry.viewportRectFor(node, rect, budget));
         const arr = ctx.newArray();
         try {
           for (const rect of rects) this.arrayPush(arr, this.rectToJs(node, rect));
@@ -1104,37 +1103,20 @@ export class ScriptRuntime {
     }
   }
 
-  private rectToJs(node: any, sourceRect?: { left: number; top: number; width: number; height: number; right?: number; bottom?: number }): QuickJSHandle {
+  private rectToJs(node: any, sourceRect: { left: number; top: number; width: number; height: number }): QuickJSHandle {
     const ctx = this.ctx!;
-    // asegurar layout fresco
-    this.engine.flushLayout?.();
-    const box = (node as any)._primaryBox;
     const r = ctx.newObject();
-    if (!box && !sourceRect) {
-      for (const k of ['top', 'left', 'right', 'bottom', 'width', 'height', 'x', 'y']) {
-        ctx.setProp(r, k, ctx.newNumber(0));
-      }
-      return r;
-    }
-    const scroll = this.engine.rootScroll;
-    const source: { left: number; top: number; width: number; height: number; right?: number; bottom?: number } =
-      sourceRect ?? { left: box.x, top: box.y, width: box.width, height: box.height };
-    const viewportFixed = new ClientRectGeometry(this.engine).isViewportFixedSubtree(node);
-    const scrollX = viewportFixed ? 0 : scroll.x;
-    const scrollY = viewportFixed ? 0 : scroll.y;
     const rect = {
-      top: source.top - scrollY, left: source.left - scrollX,
-      right: (source.right ?? source.left + source.width) - scrollX,
-      bottom: (source.bottom ?? source.top + source.height) - scrollY,
-      width: source.width, height: source.height,
-      x: source.left - scrollX, y: source.top - scrollY,
+      top: sourceRect.top,
+      left: sourceRect.left,
+      right: sourceRect.left + sourceRect.width,
+      bottom: sourceRect.top + sourceRect.height,
+      width: sourceRect.width,
+      height: sourceRect.height,
     };
-    for (const [k, v] of Object.entries(rect)) ctx.setProp(r, k, ctx.newNumber(v));
-    ctx.setProp(r, 'toJSON', ctx.newFunction('toJSON', () => {
-      const o = ctx.newObject();
-      for (const [k2, v2] of Object.entries(rect)) ctx.setProp(o, k2, ctx.newNumber(v2));
-      return o;
-    }));
+    for (const [key, value] of Object.entries({ ...rect, x: rect.left, y: rect.top })) {
+      ctx.setProp(r, key, ctx.newNumber(value));
+    }
     return r;
   }
 
