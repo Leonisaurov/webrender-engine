@@ -1624,7 +1624,7 @@ export class Element extends DomNode {
     }
     return null;
   }
-  querySelector(selector: string, maxVisitedNodes?: number, budget?: SelectorMatchBudget): Element | null {
+  querySelector(selector: string, maxVisitedNodes?: number, _limitLabel?: number, budget?: SelectorMatchBudget): Element | null {
     chargeSelectorMatchBudget(budget, selector.length);
     const ast = parseSelectorList(selector);
     if (!ast) return null;
@@ -1637,6 +1637,7 @@ export class Element extends DomNode {
     selector: string,
     maxResults?: number,
     maxVisitedNodes?: number,
+    _limitLabel?: number,
     budget?: SelectorMatchBudget,
   ): Element[] {
     chargeSelectorMatchBudget(budget, selector.length);
@@ -1888,7 +1889,7 @@ export class Document extends DomNode {
     chargeSelectorMatchBudget(budget);
     if (matchesSelector(root, selector, ast, root, undefined)) return root;
     const remainingNodes = maxVisitedNodes === undefined ? undefined : maxVisitedNodes - 1;
-    return root.querySelector(selector, remainingNodes, budget);
+    return root.querySelector(selector, remainingNodes, maxVisitedNodes, budget);
   }
   querySelectorAll(
     selector: string,
@@ -1914,7 +1915,7 @@ export class Document extends DomNode {
     }
     const remainingResults = maxResults === undefined ? undefined : maxResults - results.length;
     const remainingNodes = maxVisitedNodes === undefined ? undefined : maxVisitedNodes - 1;
-    return results.concat(root.querySelectorAll(selector, remainingResults, remainingNodes, budget));
+    return results.concat(root.querySelectorAll(selector, remainingResults, remainingNodes, maxVisitedNodes, budget));
   }
 
   get scripts(): Element[] { return this.getElementsByTagName('script'); }

@@ -914,8 +914,6 @@ export class RenderEngine {
     this.document.readyState = 'interactive';
     const dclEvent = new EngineEvent('DOMContentLoaded', { bubbles: true });
     dispatchEvent(this.document, dclEvent);
-    this.scriptRuntime?.fireWindowEvent(dclEvent);
-    (this.luaRuntime as LuaScriptRuntime | null)?.dispatchWindowEvent(dclEvent, true);
 
     // 7. Imágenes (async; cada carga invalida el layout)
     this.resources.loadDocumentImages(this.document, url).then(() => {
@@ -923,8 +921,6 @@ export class RenderEngine {
       this.document!.readyState = 'complete';
       const loadEvent = new EngineEvent('load', { bubbles: true });
       dispatchEvent(this.document!, loadEvent);
-      this.scriptRuntime?.fireWindowEvent(loadEvent);
-      (this.luaRuntime as LuaScriptRuntime | null)?.dispatchWindowEvent(loadEvent, true);
       this.emit('resources-loaded', null);
     });
 
@@ -2769,8 +2765,6 @@ export class RenderEngine {
     if (!node) return;
     const ev = new EngineEvent('scroll', { bubbles: true, cancelable: false });
     dispatchEvent(node, ev);
-    this.scriptRuntime?.fireWindowEvent(ev);
-    this.luaRuntime?.dispatchWindowEvent(ev, true);
   }
 
   // -----------------------------------------------------------------------
@@ -2861,7 +2855,6 @@ export class RenderEngine {
     }
     this.requestPaint();
     const resizeEv = new EngineEvent('resize', { bubbles: true });
-    if (this.document) dispatchEvent(this.document.documentElement ?? this.document, resizeEv);
     this.scriptRuntime?.fireWindowEvent(resizeEv);
     this.luaRuntime?.dispatchWindowEvent(resizeEv, true);
     this.scriptRuntime?.fireMediaQueryChanges();
