@@ -637,7 +637,7 @@ const source = `
 `;
 
 assert.equal(await runtime.execute(source, 'inline.lua'), true, errors.map((entry) => `${entry.source}: ${describeLuaError(entry.error)}`).join('\n'));
-assert.equal(errors.length, 0, errors.map((e) => String(e.error)).join('\n'));
+assert.equal(errors.length, 0, errors.map((e) => describeLuaError(e.error)).join('\n'));
 assert.deepEqual(logs[0], { parts: ['format', '7.0', 'custom tostring'], level: 'log' });
 assert.equal(await runtime.execute(`
   local recursive
@@ -651,7 +651,7 @@ assert.equal(await runtime.execute(`
   assert(not ok and string.find(tostring(message), "reentrancy limit exceeded", 1, true),
     "recursive __tostring → print calls fail with a protected reentrancy error")
 `, 'host-to-vm-string-reentrancy.lua'), true);
-assert.equal(errors.length, 0, errors.map((e) => String(e.error)).join('\n'));
+assert.equal(errors.length, 0, errors.map((e) => describeLuaError(e.error)).join('\n'));
 assert.equal(await runtime.execute('print("string-conversion-recovered")', 'host-to-vm-string-recovered.lua'), true,
   'a later Lua call still runs after recursive string conversion is rejected');
 assert.deepEqual(logs.at(-1), { parts: ['string-conversion-recovered'], level: 'log' });
@@ -1001,7 +1001,7 @@ assert.equal(await runtime.execute(`
   assert(mediaQueryState.list.matches and mediaQueryState.changes == 1 and mediaQueryState.onchange == 1,
     "matches stays live without callbacks after listeners are removed")
 `, 'media-query-live-match.lua'), true);
-assert.equal(errors.length, 0, errors.map((e) => String(e.error)).join('\n'));
+assert.equal(errors.length, 0, errors.map((e) => describeLuaError(e.error)).join('\n'));
 let quickJsWindowDispatches = 0;
 engine.scriptRuntime = {
   fireWindowEvent(event: EngineEvent) {
@@ -1105,7 +1105,7 @@ const keyup = new EngineEvent('keyup', { key: '5', code: 'Digit5', cancelable: t
 runtime.dispatchWindowEvent(keyup);
 assert.equal(keyup.defaultPrevented, true, 'Lua window keyup listeners can cancel keyboard defaults');
 assert.equal(await runtime.execute('assert(lastReleasedKey == "5" and lastReleasedCode == "Digit5")', 'keyup-window-listener.lua'), true);
-assert.equal(errors.length, 0, errors.map((e) => String(e.error)).join('\n'));
+assert.equal(errors.length, 0, errors.map((e) => describeLuaError(e.error)).join('\n'));
 
 const runNextTimer = () => {
   const first = timers.entries().next();
@@ -1277,7 +1277,7 @@ resolveFetch?.({
 } as Response);
 for (let turn = 0; turn < 8; turn++) await Promise.resolve();
 runNextTimer();
-assert.equal(errors.length, 0, errors.map((e) => String(e.error)).join('\n'));
+assert.equal(errors.length, 0, errors.map((e) => describeLuaError(e.error)).join('\n'));
 
 const originalDocumentUrl = engine.currentUrl;
 engine.currentUrl = 'https://virtual.test/page';
@@ -1295,7 +1295,7 @@ assert.equal(await runtime.execute(`
 runNextTimer();
 runNextTimer();
 assert.equal(blockedNetworkCalls, 0, 'host-origin URLs are blocked when cross-origin to the virtual document');
-assert.equal(errors.length, 0, errors.map((e) => String(e.error)).join('\n'));
+assert.equal(errors.length, 0, errors.map((e) => describeLuaError(e.error)).join('\n'));
 
 let redirectBodyReads = 0;
 const redirectFetchCalls: Array<{ url: string; redirect: RequestRedirect | undefined }> = [];
@@ -1317,7 +1317,7 @@ for (let turn = 0; turn < 8; turn++) await Promise.resolve();
 runNextTimer();
 assert.equal(redirectBodyReads, 0, 'redirected cross-origin bodies are rejected before reading');
 assert.equal(redirectFetchCalls[0]?.redirect, 'error', 'host fetch must reject redirects before following them');
-assert.equal(errors.length, 0, errors.map((e) => String(e.error)).join('\n'));
+assert.equal(errors.length, 0, errors.map((e) => describeLuaError(e.error)).join('\n'));
 
 engine.currentUrl = 'about:blank';
 const beforeOpaqueFetch = blockedNetworkCalls;
@@ -1342,7 +1342,7 @@ assert.equal(await runtime.execute(`
 runNextTimer();
 for (let turn = 0; turn < 8; turn++) await Promise.resolve();
 runNextTimer();
-assert.equal(errors.length, 0, errors.map((e) => String(e.error)).join('\n'));
+assert.equal(errors.length, 0, errors.map((e) => describeLuaError(e.error)).join('\n'));
 engine.currentUrl = originalDocumentUrl;
 
 let resolveJsonFetch: ((response: Response) => void) | null = null;
@@ -1366,7 +1366,7 @@ resolveJsonFetch?.({
 } as Response);
 for (let turn = 0; turn < 8; turn++) await Promise.resolve();
 runNextTimer();
-assert.equal(errors.length, 0, errors.map((e) => String(e.error)).join('\n'));
+assert.equal(errors.length, 0, errors.map((e) => describeLuaError(e.error)).join('\n'));
 
 globalThis.fetch = (async () => ({
   status: 200, ok: true, url: 'https://aurora.test/invalid-json', body: null,
@@ -1383,7 +1383,7 @@ assert.equal(await runtime.execute(`
 runNextTimer();
 for (let turn = 0; turn < 8; turn++) await Promise.resolve();
 runNextTimer();
-assert.equal(errors.length, 0, errors.map((e) => String(e.error)).join('\n'));
+assert.equal(errors.length, 0, errors.map((e) => describeLuaError(e.error)).join('\n'));
 
 async function assertJsonLimitError(path: string, body: string, expectedMessage: string): Promise<void> {
   globalThis.fetch = (async () => ({
@@ -1403,7 +1403,7 @@ async function assertJsonLimitError(path: string, body: string, expectedMessage:
   runNextTimer();
   for (let turn = 0; turn < 8; turn++) await Promise.resolve();
   runNextTimer();
-  assert.equal(errors.length, 0, errors.map((e) => String(e.error)).join('\n'));
+  assert.equal(errors.length, 0, errors.map((e) => describeLuaError(e.error)).join('\n'));
 }
 
 await assertJsonLimitError(

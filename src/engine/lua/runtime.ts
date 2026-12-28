@@ -57,6 +57,7 @@ interface ListenerRecord {
   capture: boolean;
   wrapper: (event: EngineEvent) => void;
   once: boolean;
+  fired: boolean;
 }
 
 interface TimerRecord {
@@ -623,8 +624,13 @@ export class LuaScriptRuntime implements LuaBindingContext {
       callback: fn,
       capture,
       once: !!options?.once,
+      fired: false,
       wrapper: (event) => {
-        if (record.once) this.retainFunction(fn);
+        if (record.once && record.fired) return;
+        if (record.once) {
+          record.fired = true;
+          this.retainFunction(fn);
+        }
         try {
           if (record.once) this.removeListenerRecord(record);
           if (this.running && (this.synchronousEventDispatchDepth > 0 || type === 'reset')) {

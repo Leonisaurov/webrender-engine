@@ -1131,7 +1131,7 @@ const source = `
     nestedResetForm:reset()
   end, { once = true })
   nestedResetForm:reset()
-  assert(nestedResetCount == 1, "a once reset listener is removed before a nested reset dispatch")
+  assert(nestedResetCount == 1, "a once reset listener is removed before a nested reset dispatch; observed " .. tostring(nestedResetCount))
 
   local flag = document:createElement("button")
   assert(flag:toggleAttribute("disabled"))

@@ -32,6 +32,7 @@ try {
       dcl: badge.getAttribute('data-dcl'),
       runtimeMarker: badge.getAttribute('data-runtime'),
       progress: app.getAttribute('data-progress'),
+      storageOrigin: engine.storageManager?.originKey ?? null,
       moduleNote: engine.document.getElementById('module-note').textContent,
       moduleCount: engine.preloadedLuaModuleSources.size,
       scriptRuntime: engine.scriptRuntime,
@@ -46,6 +47,7 @@ try {
   assert.equal(initial.runtimeMarker, 'lua-only');
   assert.equal(initial.dcl, 'lua');
   assert.equal(initial.progress, '0/3/0');
+  assert.equal(initial.storageOrigin, new URL(`${BASE}/target/lua-polyglot.html`).origin, JSON.stringify(initial));
   assert.match(initial.moduleNote, /módulo del plan ya está en uso/);
   assert.equal(initial.moduleCount, 1, 'HTML should preload the model module');
   assert.equal(initial.scriptRuntime, null, 'Lua-only demo should not create QuickJS');
