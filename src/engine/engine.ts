@@ -2743,6 +2743,7 @@ export class RenderEngine {
     const ev = new EngineEvent('scroll', { bubbles: true, cancelable: false });
     dispatchEvent(node, ev);
     this.scriptRuntime?.fireWindowEvent(ev);
+    this.luaRuntime?.dispatchWindowEvent(ev, true);
   }
 
   // -----------------------------------------------------------------------
@@ -2835,7 +2836,9 @@ export class RenderEngine {
     const resizeEv = new EngineEvent('resize', { bubbles: true });
     if (this.document) dispatchEvent(this.document.documentElement ?? this.document, resizeEv);
     this.scriptRuntime?.fireWindowEvent(resizeEv);
+    this.luaRuntime?.dispatchWindowEvent(resizeEv, true);
     this.scriptRuntime?.fireMediaQueryChanges();
+    this.luaRuntime?.fireMediaQueryChanges();
   }
 
   setMediaFeatures(features: Partial<MediaFeatures>) {
@@ -2876,6 +2879,7 @@ export class RenderEngine {
     this.mediaFeatures = next;
     this.invalidate('style');
     this.scriptRuntime?.fireMediaQueryChanges();
+    this.luaRuntime?.fireMediaQueryChanges();
   }
 
   private listenForHostMediaFeatureChanges() {
