@@ -5,6 +5,7 @@ on:
     branches:
       - integration/aurora-core
       - integration/aurora-geometry
+      - integration/aurora-lua
 
 permissions:
   contents: read
