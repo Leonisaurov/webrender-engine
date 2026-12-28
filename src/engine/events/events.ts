@@ -10,6 +10,39 @@ import { IDENTITY4, Matrix4, matrix4Multiply, matrix4Translation, parseLengthVal
 import { hasPreserved3DContext } from '../css/preserve-3d';
 import { establishesFixedContainingBlock } from '../css/containing-block';
 
+export class EnginePopStateEvent extends EngineEvent {
+  readonly state: string | number | boolean | null;
+
+  constructor(type = 'popstate', init: { bubbles?: boolean; cancelable?: boolean; state?: string | number | boolean | null } = {}) {
+    super(type, {
+      bubbles: init.bubbles ?? false,
+      cancelable: init.cancelable ?? false,
+    });
+    const state = init.state ?? null;
+    if (state !== null && typeof state !== 'string' && typeof state !== 'boolean'
+      && (typeof state !== 'number' || !Number.isFinite(state))) {
+      throw new TypeError('PopStateEvent state supports only null, strings, booleans and finite numbers');
+    }
+    this.state = state;
+  }
+}
+
+/** Same-document fragment traversal event; URLs are kept as complete strings. */
+
+export class EngineHashChangeEvent extends EngineEvent {
+  readonly oldURL: string;
+  readonly newURL: string;
+
+  constructor(type = 'hashchange', init: { bubbles?: boolean; cancelable?: boolean; oldURL?: string; newURL?: string } = {}) {
+    super(type, {
+      bubbles: init.bubbles ?? false,
+      cancelable: init.cancelable ?? false,
+    });
+    this.oldURL = init.oldURL ?? '';
+    this.newURL = init.newURL ?? '';
+  }
+}
+
 export class EngineEvent {
   type: string;
   target: any = null;

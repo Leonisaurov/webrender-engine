@@ -1,7 +1,8 @@
 import {
-  ClassList, Document, DocumentFragment, DomNode, Element, MAX_DOM_TRAVERSAL_NODES,
+  ClassList, Document, DocumentFragment, DomNode, Element,
   measureUtf8BytesAtMost, prepareElementChildNodes, type ValidityStateSnapshot,
 } from '../dom/nodes';
+import { MAX_DOM_TRAVERSAL_NODES } from '../dom/limits';
 import {
   createSelectorMatchBudget, MAX_DOM_SELECTOR_LENGTH, MAX_DOM_SELECTOR_MATCH_WORK,
   MAX_DOM_SELECTOR_RESULTS,
@@ -24,7 +25,8 @@ import {
 } from '../dom/mutation';
 import { AURORA_WEB_IDL, type WebIDLInterface } from '../scripting/web-idl';
 import type { LuaValue } from './vendor/seis-tonos/luaValues';
-import { ClientRectGeometry, createGeometryBudgetContext, DEFAULT_GEOMETRY_BUDGET, type DOMRectReadOnlySnapshot, type GeometryBudget } from '../layout/client-rects';
+import { ClientRectGeometry, createGeometryBudgetContext, DEFAULT_GEOMETRY_BUDGET, type ClientRect, type GeometryBudget } from '../layout/client-rects';
+type DOMRectReadOnlySnapshot = ClientRect & { x?: number; y?: number; top?: number; right?: number; bottom?: number; left?: number };
 import { innerTextFor } from '../layout/inner-text';
 
 export interface LuaBindingContext {
@@ -348,13 +350,13 @@ export class LuaDOMRectReadOnlyFacade {
   readonly left: number;
 
   constructor(snapshot: DOMRectReadOnlySnapshot) {
-    this.x = snapshot.x;
-    this.y = snapshot.y;
+    this.x = snapshot.x ?? snapshot.left;
+    this.y = snapshot.y ?? snapshot.top;
     this.width = snapshot.width;
     this.height = snapshot.height;
-    this.top = snapshot.top;
-    this.right = snapshot.right;
-    this.bottom = snapshot.bottom;
+    this.top = snapshot.top ?? snapshot.top;
+    this.right = snapshot.right ?? snapshot.left + snapshot.width;
+    this.bottom = snapshot.bottom ?? snapshot.top + snapshot.height;
     this.left = snapshot.left;
   }
 }
@@ -1141,7 +1143,7 @@ function setOrReadUrlValue(target: unknown, args: unknown[], property: MutableUR
 }
 
 export function formatNodeName(node: DomNode): string {
-  return node.nodeName;
+  return node instanceof Element ? node.nodeName : node.nodeType === 3 ? '#text' : node.nodeType === 8 ? '#comment' : node.nodeType === 9 ? '#document' : node.nodeType === 11 ? '#document-fragment' : '#node';
 }
 
 export function makeEvent(type: string): EngineEvent {

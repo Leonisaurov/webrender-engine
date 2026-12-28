@@ -6,6 +6,9 @@
 import { matchesSelector, parseSelectorList } from '../css/matcher';
 import { InlineStyleDeclaration } from '../css/styledecl';
 import { hasMutationObservers, queueMutationRecord } from './mutation';
+import { MAX_DOM_TRAVERSAL_NODES } from './limits';
+const FORM_ASSOCIATED_CONTROL_TAGS = new Set(['button', 'fieldset', 'input', 'object', 'output', 'select', 'textarea']);
+export { MAX_DOM_TRAVERSAL_NODES } from './limits';
 
 export const ELEMENT_NODE = 1;
 export const TEXT_NODE = 3;
@@ -13,6 +16,24 @@ export const COMMENT_NODE = 8;
 export const DOCUMENT_NODE = 9;
 export const DOCUMENT_TYPE_NODE = 10;
 export const DOCUMENT_FRAGMENT_NODE = 11;
+
+export function measureUtf8BytesAtMost(value: string, maximumBytes: number): number | null {
+  let bytes = 0;
+  for (let index = 0; index < value.length; index++) {
+    const code = value.charCodeAt(index);
+    if (code <= 0x7f) bytes++;
+    else if (code <= 0x7ff) bytes += 2;
+    else if (code >= 0xd800 && code <= 0xdbff && index + 1 < value.length) {
+      const next = value.charCodeAt(index + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        bytes += 4;
+        index++;
+      } else bytes += 3;
+    } else bytes += 3;
+    if (bytes > maximumBytes) return null;
+  }
+  return bytes;
+}
 
 let uidCounter = 1;
 export function nextUid(): number { return uidCounter++; }
@@ -397,6 +418,20 @@ export class ClassList {
 // ---------------------------------------------------------------------------
 // Element
 // ---------------------------------------------------------------------------
+export interface ValidityStateSnapshot {
+  valid: boolean;
+  valueMissing: boolean;
+  typeMismatch: boolean;
+  patternMismatch: boolean;
+  tooLong: boolean;
+  tooShort: boolean;
+  stepMismatch: boolean;
+  rangeUnderflow: boolean;
+  rangeOverflow: boolean;
+  badInput: boolean;
+  customError: boolean;
+}
+
 export class Element extends DomNode {
   namespace: 'html' | 'svg' | 'math' = 'html';
   private _namespaceURIOverride: string | null | undefined;
@@ -745,6 +780,12 @@ export class Element extends DomNode {
   get maxLength(): number { return parseInt(this.getAttribute('maxlength') ?? '-1', 10); }
 
   /** Validación básica de formularios (required, pattern, type=email/url/number, min/max/maxlength). */
+  get willValidate(): boolean {
+    if (!['input', 'select', 'textarea', 'button'].includes(this.tagName) || this.disabled) return false;
+    if ((this.tagName === 'input' || this.tagName === 'textarea') && this.readOnly) return false;
+    if (this.tagName === 'input' && ['hidden', 'button', 'reset', 'image'].includes(this.type.toLowerCase())) return false;
+    return true;
+  }
   checkValidity(): boolean {
     const type = this.tagName === 'textarea' ? 'text' : this.type;
     const v = this.value ?? '';
@@ -1025,6 +1066,101 @@ export class Document extends DomNode {
 }
 
 /** Crea un Element con su InlineStyleDeclaration asignada (usado por parser y createElement del engine). */
+export function prepareElementChildNodes(target: Element, values: readonly unknown[]): DomNode[] {
+  const targetAncestors = new Set<DomNode>();
+  for (let current: DomNode | null = target; current; current = current.parentNode) {
+    if (targetAncestors.has(current)) {
+      throw new Error('HierarchyRequestError: cyclic parent chain');
+    }
+    targetAncestors.add(current);
+  }
+
+  const prepared: DomNode[] = [];
+  let workItems = 0;
+  for (const value of values) {
+    const node = typeof value === 'string' ? new Text(value) : value;
+    if (!(node instanceof DomNode)) {
+      throw new Error('expected Node userdata or string');
+    }
+
+    // A fragment contributes its children, not the fragment node itself.
+    // Validate every candidate and subtree before the caller mutates the DOM.
+    const roots = node instanceof DocumentFragment ? node.childNodes : [node];
+    const pending = roots.slice();
+    const visited = new Set<DomNode>();
+    while (pending.length) {
+      const current = pending.pop()!;
+      if (visited.has(current)) throw new Error('HierarchyRequestError: cyclic child tree');
+      visited.add(current);
+      if (targetAncestors.has(current)) {
+        throw new Error('HierarchyRequestError: a node cannot contain one of its ancestors');
+      }
+      if (!(current instanceof Element || current instanceof Text || current instanceof Comment)) {
+        throw new Error('HierarchyRequestError: only Element, Text, Comment, and DocumentFragment children are supported');
+      }
+      if (++workItems > MAX_DOM_TRAVERSAL_NODES) {
+        throw new Error(`DOM child insertion exceeds the ${MAX_DOM_TRAVERSAL_NODES}-node preflight limit`);
+      }
+      for (const child of current.childNodes) pending.push(child);
+    }
+    prepared.push(node);
+  }
+  return prepared;
+}
+
+export function getAssociatedFormControls(
+  form: Element,
+  maxVisitedNodes = MAX_DOM_TRAVERSAL_NODES,
+): Element[] {
+  if (form.tagName !== 'form') return [];
+  const root = form.getRootNode();
+  const firstFormById = new Map<string, Element>();
+  const rootForm = root.nodeType === ELEMENT_NODE && (root as Element).tagName === 'form'
+    ? root as Element
+    : null;
+  if (rootForm?.id) firstFormById.set(rootForm.id, rootForm);
+
+  const candidates: Array<{ control: Element; ancestorForm: Element | null; explicitFormId: string | null }> = [];
+  const stack: Array<{ node: DomNode; ancestorForm: Element | null; childIndex: number }> = [
+    { node: root, ancestorForm: rootForm, childIndex: 0 },
+  ];
+  let visited = 0;
+  while (stack.length > 0) {
+    const frame = stack[stack.length - 1]!;
+    if (frame.childIndex >= frame.node.childNodes.length) {
+      stack.pop();
+      continue;
+    }
+    if (visited >= maxVisitedNodes) {
+      throw new Error(`DOM traversal exceeds the ${maxVisitedNodes}-node limit`);
+    }
+    visited++;
+    const node = frame.node.childNodes[frame.childIndex++]!;
+    let descendantForm = frame.ancestorForm;
+    if (node.nodeType === ELEMENT_NODE) {
+      const element = node as Element;
+      if (element.tagName === 'form') {
+        if (element.id && !firstFormById.has(element.id)) firstFormById.set(element.id, element);
+        descendantForm = element;
+      }
+      if (FORM_ASSOCIATED_CONTROL_TAGS.has(element.tagName)) {
+        candidates.push({
+          control: element,
+          ancestorForm: frame.ancestorForm,
+          explicitFormId: element.getAttribute('form'),
+        });
+      }
+    }
+    stack.push({ node, ancestorForm: descendantForm, childIndex: 0 });
+  }
+
+  return candidates
+    .filter(({ control, ancestorForm, explicitFormId }) => explicitFormId === null
+      ? ancestorForm === form
+      : explicitFormId !== '' && explicitFormId === form.id && firstFormById.get(explicitFormId) === form)
+    .map(({ control }) => control);
+}
+
 export function elementWithStyle(tag: string, namespace: 'html' | 'svg' | 'math' = 'html'): Element {
   const el = new Element(tag, namespace);
   el.style = new InlineStyleDeclaration(el);

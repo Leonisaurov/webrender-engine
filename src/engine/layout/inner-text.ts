@@ -1,4 +1,5 @@
-import { MAX_DOM_TRAVERSAL_NODES, measureUtf8BytesAtMost } from '../dom/nodes';
+import { measureUtf8BytesAtMost } from '../dom/nodes';
+import { MAX_DOM_TRAVERSAL_NODES } from '../dom/limits';
 import { applyTextTransform } from '../text/metrics';
 
 export const MAX_INNER_TEXT_BYTES = 5 * 1024 * 1024;

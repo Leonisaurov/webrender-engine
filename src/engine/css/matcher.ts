@@ -10,6 +10,21 @@ import { strongBidiDirection } from './unicode-bidi';
 import { canonicalizeLanguageTag, languageRangeMatches, parseCssLanguageRanges } from './language';
 export { parseSelectorList };
 
+export const MAX_DOM_SELECTOR_LENGTH = 4_096;
+export const MAX_DOM_SELECTOR_RESULTS = 4_096;
+export const MAX_DOM_SELECTOR_MATCH_WORK = 1_048_576;
+export interface SelectorMatchBudget { readonly maxWork: number; remaining: number; }
+export function createSelectorMatchBudget(maxWork: number): SelectorMatchBudget {
+  const limit = Math.max(0, Math.floor(maxWork));
+  return { maxWork: limit, remaining: limit };
+}
+export function chargeSelectorMatchBudget(budget?: SelectorMatchBudget, work = 1): void {
+  if (!budget) return;
+  const cost = Math.max(0, Math.ceil(work));
+  if (budget.remaining < cost) throw new Error(`CSS selector matching exceeds the ${budget.maxWork}-work limit`);
+  budget.remaining -= cost;
+}
+
 export interface ElementState {
   hover?: boolean;
   active?: boolean;

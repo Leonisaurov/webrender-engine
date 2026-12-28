@@ -1,7 +1,8 @@
 // Lua page scripts execute in the official Lua 5.4.9 C VM compiled to Wasm.
 // The vendored Seis Tonos interpreter remains a differential reference only.
 import { EngineEvent, EngineHashChangeEvent, EnginePopStateEvent, dispatchEvent as dispatchDomEvent } from '../events/events';
-import { DomNode, Element, MAX_DOM_TRAVERSAL_NODES } from '../dom/nodes';
+import { DomNode, Element } from '../dom/nodes';
+import { MAX_DOM_TRAVERSAL_NODES } from '../dom/limits';
 import { createMutationObserver, destroyMutationObserver, type MutationRecordSnapshot } from '../dom/mutation';
 import { InlineStyleDeclaration } from '../css/styledecl';
 import {
