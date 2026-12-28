@@ -662,18 +662,6 @@ export class DomNode {
     return clone;
   }
 
-  // --- Listeners ---
-  addEventListener(type: string, fn: (ev: any) => void, options?: boolean | { capture?: boolean; once?: boolean }): void {
-    if (!this._listeners) this._listeners = new Map();
-    const capture = typeof options === 'boolean' ? options : !!options?.capture;
-    const once = typeof options === 'object' ? !!options?.once : false;
-    let list = this._listeners.get(type);
-    if (!list) { list = []; this._listeners.set(type, list); }
-    if (!list.some(r => r.fn === fn && r.capture === capture)) {
-      list.push({ fn, capture, once });
-    }
-  }
-
   /** Recorre en profundidad (preorden) todos los descendientes. */
   *descendants(): Generator<DomNode> {
     for (const child of this.childNodes) {
@@ -1432,16 +1420,6 @@ export class Element extends DomNode {
       default: return null;
     }
     return element;
-  }
-  /** getRootNode() — raíz del árbol (documento o fragmento). */
-  getRootNode(): DomNode {
-    let root: DomNode = this;
-    while (root.parentNode) root = root.parentNode;
-    return root;
-  }
-  /** isConnected — el nodo pertenece al documento. */
-  get isConnected(): boolean {
-    return this.getRootNode().nodeType === DOCUMENT_NODE;
   }
 
   focus(_options?: any): void { this._engine?.requestFocus(this); }
