@@ -17,6 +17,10 @@ export interface GeometryBudget { maxWork: number; maxResults: number; operation
 
 export interface GeometryBudgetContext { readonly budget: GeometryBudget; workUsed: number; }
 export function createGeometryBudgetContext(budget: GeometryBudget): GeometryBudgetContext {
+  if (!Number.isSafeInteger(budget.maxWork) || budget.maxWork < 0 ||
+      !Number.isSafeInteger(budget.maxResults) || budget.maxResults < 0) {
+    throw new RangeError('Geometry budget limits must be non-negative safe integers');
+  }
   return { budget, workUsed: 0 };
 }
 function budgetConsumer(budget: GeometryBudget, context: GeometryBudgetContext = createGeometryBudgetContext(budget)): () => void {
