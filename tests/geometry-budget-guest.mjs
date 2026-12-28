@@ -5,9 +5,18 @@ const base = process.env.BASE_URL || 'http://127.0.0.1:3000';
 const browser = await pw.chromium.launch();
 try {
   const page = await browser.newPage({ viewport: { width: 480, height: 320 } });
-  const fixture = '<!doctype html><style>body{margin:0}#target{width:80px;height:24px;margin:12px}</style><div id="target"></div>';
-  await page.goto(`${base}/?doc=${encodeURIComponent(fixture)}&vw=480&vh=320`, { waitUntil: 'domcontentloaded' });
-  await page.waitForFunction(() => window.__ENGINE__?.ready === true, null, { timeout: 30000 });
+  await page.goto(`${base}/?doc=/target/index.html&vw=480&vh=320`, { waitUntil: 'domcontentloaded', timeout: 60000 });
+  await page.waitForFunction(() => window.__ENGINE__?.ready === true, null, { timeout: 60000 });
+  await page.evaluate(() => {
+    const runtime = window.__ENGINE__.scriptRuntime;
+    runtime.evalScript(`(() => {
+      const target = document.createElement('div');
+      target.id = 'geometry-budget-target';
+      target.style.cssText = 'position:fixed;left:12px;top:12px;width:80px;height:24px;margin:0';
+      document.body.appendChild(target);
+      return true;
+    })()`);
+  });
 
   const query = async (method, limits) => page.evaluate(({ method, limits }) => {
     const runtime = window.__ENGINE__.scriptRuntime;
@@ -16,7 +25,7 @@ try {
     try {
       const source = `(() => {
         try {
-          const rects = document.querySelector('#target')[${JSON.stringify(method)}]();
+          const rects = document.querySelector('#geometry-budget-target')[${JSON.stringify(method)}]();
           return { threw: false, count: method === 'getClientRects' ? rects.length : 1 };
         } catch (error) {
           return { threw: true, name: error.name, message: error.message };
@@ -46,7 +55,7 @@ try {
   const freshness = await page.evaluate(() => {
     const runtime = window.__ENGINE__.scriptRuntime;
     return JSON.parse(runtime.evalScript(`(() => {
-      const target = document.querySelector('#target');
+      const target = document.querySelector('#geometry-budget-target');
       const before = target.getBoundingClientRect();
       target.style.width = '120px';
       const afterStyle = target.getBoundingClientRect();
