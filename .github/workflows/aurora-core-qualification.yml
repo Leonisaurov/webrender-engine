@@ -200,6 +200,18 @@ jobs:
             cat "$RUNNER_TEMP/aurora-server.log"
             exit 1
           fi
+      - name: Build official Lua for WASM differential suite
+        if: matrix.suite == 'lua-wasm-differential'
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/lua-differential"
+          mkdir -p "$work"
+          curl --fail --location --silent --show-error https://www.lua.org/ftp/lua-5.4.9.tar.gz --output "$work/lua.tar.gz"
+          printf '%s  %s\\n' '2335b6c582a52654f94612bf10d2f4672805d05329aa6568b1d8cd9e5c6fb8e6' "$work/lua.tar.gz" | sha256sum --check --status
+          tar -xzf "$work/lua.tar.gz" -C "$work"
+          make -C "$work/lua-5.4.9" linux
+          echo "LUA_BIN=$work/lua-5.4.9/src/lua" >> "$GITHUB_ENV"
       - name: Run independent suite
         env:
           BASE_URL: http://127.0.0.1:3000

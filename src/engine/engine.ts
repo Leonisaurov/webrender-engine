@@ -942,7 +942,7 @@ export class RenderEngine {
       const resolved = this.resources.resolveUrl(src, documentUrl);
       try {
         const requestUrl = resolveVirtualFetchUrl(documentUrl, resolved);
-        const response = await fetch(requestUrl, { credentials: 'same-origin', redirect: 'error' });
+        const response = await fetch(requestUrl, { credentials: 'omit', redirect: 'error' });
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const moduleUrl = new URL(resolveVirtualFetchResponseUrl(documentUrl, requestUrl, response.url || requestUrl));
         const source = await response.text();

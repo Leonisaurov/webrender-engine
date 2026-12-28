@@ -1309,6 +1309,11 @@ export class Element extends DomNode {
     if (this.tagName === 'input' && ['hidden', 'button', 'reset', 'image'].includes(this.type.toLowerCase())) return false;
     return true;
   }
+  show(): void {
+    if (this.tagName !== 'dialog' || this.hasAttribute('open')) return;
+    this.setAttribute('open', '');
+  }
+
   checkValidity(): boolean {
     const type = this.tagName === 'textarea' ? 'text' : this.type;
     const v = this.value ?? '';
