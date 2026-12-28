@@ -109,7 +109,7 @@ export class ClientRectGeometry {
     if (!box || box.display === 'none') return [];
     if (box.multiColumnFragments?.length) {
       checkResults(box.multiColumnFragments.length);
-      const rects = [];
+      const rects: Array<{ left: number; top: number; width: number; height: number }> = [];
       for (const fragment of box.multiColumnFragments) {
         consume();
         rects.push({ left: fragment.x, top: fragment.y, width: fragment.width, height: fragment.height });
