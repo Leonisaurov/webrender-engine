@@ -28,12 +28,12 @@ try {
 
   await page.evaluate(()=>{
     const e=window.__ENGINE__;
-    e.scriptRuntime.evalScript(`var columns=document.createElement('div');columns.id='mediaColumns';columns.style.cssText='width:260px;height:220px;column-count:2;column-gap:20px;overflow:hidden';for(var i=0;i<7;i++){var p=document.createElement('p');p.textContent='Column text keeps this real replaced item inside a balanced multicolumn flow. ';columns.appendChild(p);}var columnVideo=document.createElement('video');columnVideo.id='columnVideo';columnVideo.setAttribute('src','clip.webm');columnVideo.setAttribute('preload','auto');columnVideo.style.cssText='display:block;width:160px;height:90px;break-inside:avoid';columns.appendChild(columnVideo);document.body.appendChild(columns);`);
+    e.scriptRuntime.evalScript(`var columns=document.createElement('div');columns.id='mediaColumns';columns.style.cssText='position:fixed;left:20px;top:20px;width:200px;column-count:2;column-width:90px;column-height:40px;column-wrap:wrap;column-fill:auto;column-gap:20px;row-gap:10px;overflow:hidden';for(var i=0;i<5;i++){var p=document.createElement('p');p.textContent='Column flow item '+i;p.style.cssText='height:20px;margin:0;break-inside:avoid';columns.appendChild(p);}var columnVideo=document.createElement('video');columnVideo.id='columnVideo';columnVideo.setAttribute('src','clip.webm');columnVideo.setAttribute('preload','auto');columnVideo.style.cssText='display:block;width:80px;height:30px;break-inside:avoid';columns.appendChild(columnVideo);var tail=document.createElement('p');tail.textContent='Column flow tail';tail.style.cssText='height:20px;margin:0;break-inside:avoid';columns.appendChild(tail);document.body.appendChild(columns);`);
     e.flushLayout();
   });
   await page.waitForFunction(()=>{const n=window.__ENGINE__.document.getElementById('columnVideo'),s=n?._mediaSession;return s&&(s.media.readyState>=1||s.failed);},null,{timeout:15000});
-  const columns=await page.evaluate(()=>{const e=window.__ENGINE__;e.flushLayout();const c=e.document.getElementById('mediaColumns')._primaryBox,v=e.document.getElementById('columnVideo')._primaryBox;return {containerFragments:c.multiColumnFragments?.length||0,videoFragments:v.multiColumnFragments?.length||0,video:[v.contentX,v.contentY,v.contentW,v.contentH],columnWidth:c.contentW};});
-  check('video remains one atomic replaced item inside real multicolumn layout',columns.containerFragments>=2&&columns.videoFragments<=1&&columns.video[2]===160&&columns.video[3]===90,columns);
+  const columns=await page.evaluate(()=>{const e=window.__ENGINE__;e.flushLayout();const c=e.document.getElementById('mediaColumns')._primaryBox,v=e.document.getElementById('columnVideo')._primaryBox;return {columns:c.columns,videoFragments:v.multiColumnFragments?.length||1,video:[v.contentX,v.contentY,v.contentW,v.contentH],container:[c.contentX,c.contentY,c.contentW,c.contentH]};});
+  check('video remains one atomic replaced item inside real wrapped multicolumn layout',columns.columns?.count>=2&&columns.videoFragments===1&&columns.video[2]===80&&columns.video[3]===30,columns);
 
   await page.evaluate(()=>{
     const e=window.__ENGINE__;
