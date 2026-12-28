@@ -77,6 +77,16 @@ jobs:
             command: node tests/interactions.mjs
           - suite: geometry-matrix
             command: node tests/geometry-matrix.mjs
+          - suite: css-3d-camera-plane
+            command: node tests/css-3d-camera-plane.mjs
+          - suite: css-3d-flattened-geometry
+            command: node tests/css-3d-flattened-geometry.mjs
+          - suite: css-3d-transforms
+            command: node tests/css-3d-transforms.mjs
+          - suite: overflow-clip-margin
+            command: node tests/css-overflow-clip-margin.mjs
+          - suite: container-scroll-state
+            command: node tests/container-scroll-state.mjs
           - suite: geometry-budget-contract
             command: bun tests/geometry-budget.ts
           - suite: geometry-budget-quickjs-errors
