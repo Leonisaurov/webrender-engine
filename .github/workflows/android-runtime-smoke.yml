@@ -127,6 +127,66 @@ jobs:
       - name: Install pinned Aurora JavaScript dependencies
         run: bun install --frozen-lockfile
 
+      - name: Verify APKC and its tests
+        working-directory: apkc-source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "e7bfd01bdd76f829fe6a714dabb0749298efb629"
+          test -z "$(gofmt -l .)"
+          go vet ./...
+          go test ./...
+
+      - name: Set up JDK
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up pinned Android SDK packages
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          cmdline-tools-version: "15859902"
+          packages: "platform-tools emulator build-tools;36.1.0 platforms;android-36 ndk;28.2.13676358 cmake;3.31.6 system-images;android-35;google_apis;x86_64"
+
+      - name: Select pinned NDK and CMake
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/28.2.13676358" >> "$GITHUB_ENV"
+          echo "$ANDROID_SDK_ROOT/cmake/3.31.6/bin" >> "$GITHUB_PATH"
+
+      - name: Build QuickJS-NG and package both APKs with APKC
+        shell: bash
+        env:
+          APKC_SOURCE_DIR: ${{ github.workspace }}/apkc-source
+        run: bash scripts/build-android-runtime-smoke.sh
+
+      - name: Verify APK archives and signatures
+        shell: bash
+        run: |
+          set -euo pipefail
+          for apk in \
+            android/runtime/build/runtime-smoke/aurora-browser-smoke.apk \
+            android/runtime/build/runtime-smoke/aurora-runtime-smoke-test.apk; do
+            unzip -t "$apk"
+            "$ANDROID_SDK_ROOT/build-tools/36.1.0/apksigner" verify --verbose "$apk"
+            entries="$(unzip -Z1 "$apk")"
+            grep -Fxq "lib/arm64-v8a/libaurora_qjs_jni.so" <<< "$entries"
+            grep -Fxq "lib/x86_64/libaurora_qjs_jni.so" <<< "$entries"
+          done
+          browser_apk=android/runtime/build/runtime-smoke/aurora-browser-smoke.apk
+          entries="$(unzip -Z1 "$browser_apk")"
+          grep -Fxq "assets/aurora-engine.js" <<< "$entries"
+          grep -Fxq "assets/fixtures/hello.html" <<< "$entries"
+          grep -Fxq "assets/fixtures/network.html" <<< "$entries"
+          grep -Fxq "assets/fixtures/network.css" <<< "$entries"
+          grep -Fxq "assets/fixtures/input.html" <<< "$entries"
+          grep -Fxq "assets/fixtures/image.html" <<< "$entries"
+          grep -Fxq "assets/fixtures/animation.html" <<< "$entries"
+          grep -Fxq "assets/fixtures/pixel.png" <<< "$entries"
+          grep -Fxq "assets/fixtures/fetch.json" <<< "$entries"
+
       - name: Run Aurora browser regressions
         shell: bash
         run: |
@@ -178,41 +238,6 @@ jobs:
           npm run test:android-url-origin 2>&1 | tee -a "$RUNNER_TEMP/aurora-runtime-smoke/engine-runtime-test.log"
           npm run test:android-text-backend 2>&1 | tee -a "$RUNNER_TEMP/aurora-runtime-smoke/engine-runtime-test.log"
 
-      - name: Verify APKC and its tests
-        working-directory: apkc-source
-        shell: bash
-        run: |
-          set -euo pipefail
-          test "$(git rev-parse HEAD)" = "e7bfd01bdd76f829fe6a714dabb0749298efb629"
-          test -z "$(gofmt -l .)"
-          go vet ./...
-          go test ./...
-
-      - name: Set up JDK
-        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          distribution: temurin
-          java-version: "21"
-
-      - name: Set up pinned Android SDK packages
-        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
-        with:
-          cmdline-tools-version: "15859902"
-          packages: "platform-tools emulator build-tools;36.1.0 platforms;android-36 ndk;28.2.13676358 cmake;3.31.6 system-images;android-35;google_apis;x86_64"
-
-      - name: Select pinned NDK and CMake
-        shell: bash
-        run: |
-          set -euo pipefail
-          echo "ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/28.2.13676358" >> "$GITHUB_ENV"
-          echo "$ANDROID_SDK_ROOT/cmake/3.31.6/bin" >> "$GITHUB_PATH"
-
-      - name: Build QuickJS-NG and package both APKs with APKC
-        shell: bash
-        env:
-          APKC_SOURCE_DIR: ${{ github.workspace }}/apkc-source
-        run: bash scripts/build-android-runtime-smoke.sh
-
       - name: Preserve engine regression result
         if: always()
         shell: bash
@@ -223,31 +248,6 @@ jobs:
             cp "$RUNNER_TEMP/aurora-runtime-smoke/engine-runtime-test.log" \
               android/runtime/build/runtime-smoke/
           fi
-
-      - name: Verify APK archives and signatures
-        shell: bash
-        run: |
-          set -euo pipefail
-          for apk in \
-            android/runtime/build/runtime-smoke/aurora-browser-smoke.apk \
-            android/runtime/build/runtime-smoke/aurora-runtime-smoke-test.apk; do
-            unzip -t "$apk"
-            "$ANDROID_SDK_ROOT/build-tools/36.1.0/apksigner" verify --verbose "$apk"
-            entries="$(unzip -Z1 "$apk")"
-            grep -Fxq "lib/arm64-v8a/libaurora_qjs_jni.so" <<< "$entries"
-            grep -Fxq "lib/x86_64/libaurora_qjs_jni.so" <<< "$entries"
-          done
-          browser_apk=android/runtime/build/runtime-smoke/aurora-browser-smoke.apk
-          entries="$(unzip -Z1 "$browser_apk")"
-          grep -Fxq "assets/aurora-engine.js" <<< "$entries"
-          grep -Fxq "assets/fixtures/hello.html" <<< "$entries"
-          grep -Fxq "assets/fixtures/network.html" <<< "$entries"
-          grep -Fxq "assets/fixtures/network.css" <<< "$entries"
-          grep -Fxq "assets/fixtures/input.html" <<< "$entries"
-          grep -Fxq "assets/fixtures/image.html" <<< "$entries"
-          grep -Fxq "assets/fixtures/animation.html" <<< "$entries"
-          grep -Fxq "assets/fixtures/pixel.png" <<< "$entries"
-          grep -Fxq "assets/fixtures/fetch.json" <<< "$entries"
 
       - name: Enable KVM access
         shell: bash
