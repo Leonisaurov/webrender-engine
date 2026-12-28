@@ -12,7 +12,7 @@ try {
     const engine = window.__ENGINE__;
     await engine.loadDocument(`<!doctype html><html><body>
       <main id="host" style="width:320px;column-count:2;column-gap:24px;column-height:72px;column-wrap:wrap;column-fill:auto;height:180px">
-        <div id="block" style="width:48px;background:#246">${Array.from({ length: 12 }, (_, index) => `<div class="block-line" style="height:18px;break-inside:avoid">${index + 1}</div>`).join('')}</div>
+        <div id="block" style="width:48px;height:180px;background:#246"></div>
         <span id="inline">one two three four five six seven eight nine ten eleven twelve</span>
       </main>
       <script>
