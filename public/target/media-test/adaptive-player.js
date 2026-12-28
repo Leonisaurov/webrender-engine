@@ -24,7 +24,7 @@ async function parseHLS(){
 }
 function once(target,name){return new Promise(resolve=>target.addEventListener(name,resolve,{once:true}))}
 function append(data){return new Promise((resolve,reject)=>{
- var end=()=>{sb.removeEventListener('error',fail);resolve()},fail=()=>{sb.removeEventListener('updateend',end);reject(Error('SourceBuffer failed'))};
+ var end=()=>{sb.removeEventListener('error',fail);resolve()},fail=()=>{sb.removeEventListener('updateend',end);mark('buffer-error:'+stream.readyState+':'+(v.error?v.error.code+':'+v.error.message:'none'));reject(Error('SourceBuffer failed'))};
  sb.addEventListener('updateend',end,{once:true});sb.addEventListener('error',fail,{once:true});
  try{sb.appendBuffer(data)}catch(e){sb.removeEventListener('updateend',end);sb.removeEventListener('error',fail);reject(e)}
 })}
