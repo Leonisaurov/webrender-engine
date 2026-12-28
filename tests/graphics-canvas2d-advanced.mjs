@@ -1,19 +1,24 @@
 import pw from './cdp.mjs';
 import { PNG } from 'pngjs';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 const base=process.env.BASE_URL||'http://127.0.0.1:3000',out=process.env.GRAPHICS_OUT||'artifacts/graphics-e1',width=480,height=320;
+const code=await readFile(new URL('../public/target/graphics-advanced.js',import.meta.url),'utf8');
 await mkdir(out,{recursive:true});const browser=await pw.chromium.launch({args:['--no-sandbox']});
 try{
  const page=await browser.newPage({viewport:{width,height}});
  await page.goto(`${base}/?doc=/target/graphics-advanced.html&vw=${width}&vh=${height}`,{waitUntil:'domcontentloaded',timeout:15000});
  assert.ok((await page.evaluate(()=>location.href)).startsWith(base));
  await page.waitForFunction(()=>window.__ENGINE__?.ready===true,null,{timeout:60000});
+ await page.waitForFunction(()=>window.__ENGINE__.document.getElementById('tile')?._loadedImage?.complete===true,null,{timeout:15000});
+ await page.evaluate(code=>window.__ENGINE__.scriptRuntime.evalScript(code,'graphics-advanced.js'),code);
  try { await page.waitForFunction(()=>window.__ENGINE__.scriptRuntime.evalScript('typeof advancedChecks!=="undefined"&&(advancedChecks!==null||advancedFailure!==null)'),null,{timeout:15000}); }
  catch (error) { const state=await page.evaluate(()=>{const e=window.__ENGINE__;return {guest:e.scriptRuntime.evalScript('JSON.stringify({checks:typeof advancedChecks==="undefined"?"undefined":advancedChecks,failure:typeof advancedFailure==="undefined"?"undefined":advancedFailure})'),console:e.consoleEntries.slice(-12).map(x=>({level:x.level,source:x.source,parts:x.parts}))};});throw new Error(`Canvas advanced guest did not settle: ${JSON.stringify(state)}; ${error.message}`); }
  const actual=await page.evaluate(()=>{const e=window.__ENGINE__;e.flushLayout();e.paint();return {failure:e.scriptRuntime.evalScript('advancedFailure'),checks:e.scriptRuntime.evalScript('advancedChecks'),image:e.canvas.toDataURL(),stats:e.scriptRuntime.graphicsStats};});
  assert.equal(actual.failure,null,actual.failure);console.log('guest',actual.checks,actual.stats);
  const ref=await browser.newPage({viewport:{width,height}});await ref.send('Page.bringToFront');await ref.goto(`${base}/target/graphics-advanced.html`,{waitUntil:'domcontentloaded',timeout:15000});
+ await ref.waitForFunction(()=>document.getElementById('tile')?.complete===true,null,{timeout:10000});
+ await ref.evaluate(code=>(0,eval)(code),code);
  await ref.waitForFunction(()=>advancedChecks!==null||advancedFailure!==null,null,{timeout:10000});
  const expected=await ref.evaluate(()=>({checks:advancedChecks,failure:advancedFailure}));assert.equal(expected.failure,null,expected.failure);
  const png=Buffer.from(actual.image.split(',')[1],'base64'),reference=await ref.screenshot();await writeFile(`${out}/advanced-aurora.png`,png);await writeFile(`${out}/advanced-chromium.png`,reference);
