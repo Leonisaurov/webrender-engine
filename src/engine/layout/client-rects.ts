@@ -88,23 +88,30 @@ export class ClientRectGeometry {
           rects.push({ left: rect.left, top: rect.top, width: rect.right - rect.left, height: rect.bottom - rect.top });
         }
         rects.sort((a, b) => a.top - b.top || a.left - b.left);
-        if (rects.length) return this.transformClientRects(node, rects);
+        if (rects.length) return this.transformClientRects(node, rects, consume, checkResults);
       }
     }
     if (!box || box.display === 'none') return [];
     if (box.multiColumnFragments?.length) {
-      return this.transformClientRects(node, box.multiColumnFragments.map(fragment => ({
-        left: fragment.x, top: fragment.y, width: fragment.width, height: fragment.height,
-      })));
+      checkResults(box.multiColumnFragments.length);
+      const rects = [];
+      for (const fragment of box.multiColumnFragments) {
+        consume();
+        rects.push({ left: fragment.x, top: fragment.y, width: fragment.width, height: fragment.height });
+      }
+      return this.transformClientRects(node, rects, consume, checkResults);
     }
-    return this.transformClientRects(node, [{ left: box.x, top: box.y, width: box.width, height: box.height }]);
+    checkResults(1);
+    consume();
+    return this.transformClientRects(node, [{ left: box.x, top: box.y, width: box.width, height: box.height }], consume, checkResults);
   }
 
   /** Aplica transforms de la caja y de sus ancestros, además del scroll interno. */
-  transformClientRects(node: any, rects: Array<{ left: number; top: number; width: number; height: number }>): Array<{ left: number; top: number; width: number; height: number }> {
+  transformClientRects(node: any, rects: Array<{ left: number; top: number; width: number; height: number }>, consume: () => void = () => {}, checkResults: (count: number) => void = () => {}): Array<{ left: number; top: number; width: number; height: number }> {
     const chain: any[] = [];
     let current = node;
     while (current) {
+      consume();
       const box = current._primaryBox;
       if (box) chain.push({ box, isTarget: current === node });
       current = current.parentElement;
@@ -154,7 +161,9 @@ export class ClientRectGeometry {
       return { x: point.x / point.w, y: point.y / point.w };
     };
 
+    checkResults(rects.length);
     return rects.map(rect => {
+      consume();
       const corners = [
         transformPoint(rect.left, rect.top),
         transformPoint(rect.left + rect.width, rect.top),
