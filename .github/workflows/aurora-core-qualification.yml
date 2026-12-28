@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - integration/aurora-core
+      - integration/aurora-geometry
 
 permissions:
   contents: read
