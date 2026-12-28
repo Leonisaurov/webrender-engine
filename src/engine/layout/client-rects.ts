@@ -14,6 +14,15 @@ export interface ClientRect {
 }
 
 export interface GeometryBudget { maxWork: number; maxResults: number; operation?: string; }
+
+const budgetWork = new WeakMap<object, number>();
+function budgetConsumer(budget: GeometryBudget): () => void {
+  return () => {
+    const work = (budgetWork.get(budget) ?? 0) + 1;
+    budgetWork.set(budget, work);
+    if (work > budget.maxWork) throw new GeometryBudgetError(budget.operation ?? 'DOM geometry query', budget.maxWork, 'work');
+  };
+}
 export const DEFAULT_GEOMETRY_BUDGET: Readonly<GeometryBudget> = Object.freeze({ maxWork: 65536, maxResults: 4096 });
 export class GeometryBudgetError extends RangeError { readonly name = 'GeometryBudgetError'; constructor(readonly operation: string, readonly limit: number, readonly resource: 'work' | 'results') { super(operation + ' exceeded geometry ' + resource + ' budget (' + limit + ')'); } }
 
@@ -25,7 +34,10 @@ export class ClientRectGeometry {
     if (rects.length === 0) return null;
     let left = rects[0].left, top = rects[0].top;
     let right = left + rects[0].width, bottom = top + rects[0].height;
+    const consume = budgetConsumer(budget);
+    consume();
     for (let index = 1; index < rects.length; index++) {
+      consume();
       const rect = rects[index];
       left = Math.min(left, rect.left);
       top = Math.min(top, rect.top);
@@ -38,8 +50,7 @@ export class ClientRectGeometry {
   /** Rectángulos reales de caja; el contenido inline conserva uno por línea. */
   clientRectsFor(node: any, budget: GeometryBudget = DEFAULT_GEOMETRY_BUDGET): Array<{ left: number; top: number; width: number; height: number }> {
     const operation = budget.operation ?? 'DOM geometry query';
-    let work = 0;
-    const consume = () => { if (++work > budget.maxWork) throw new GeometryBudgetError(operation, budget.maxWork, 'work'); };
+    const consume = budgetConsumer(budget);
     const checkResults = (count: number) => { if (count > budget.maxResults) throw new GeometryBudgetError(operation, budget.maxResults, 'results'); };
     this.engine.flushLayout?.();
     let box = (node as any)._primaryBox;
@@ -244,17 +255,37 @@ export class ClientRectGeometry {
       matrix4Multiply(projection, matrix4Translation(-ox, -oy, 0)));
   }
 
-  isViewportFixedSubtree(node: any): boolean {
+  viewportRectFor(node: any, source: ClientRect, budget: GeometryBudget = DEFAULT_GEOMETRY_BUDGET): ClientRect {
+    const consume = budgetConsumer(budget);
+    const fixed = this.isViewportFixedSubtree(node, consume);
+    consume();
+    const scroll = this.engine.rootScroll;
+    const scrollX = fixed ? 0 : scroll?.x ?? 0;
+    const scrollY = fixed ? 0 : scroll?.y ?? 0;
+    return { left: source.left - scrollX, top: source.top - scrollY, width: source.width, height: source.height };
+  }
+
+  fallbackRectFor(node: any, budget: GeometryBudget = DEFAULT_GEOMETRY_BUDGET): ClientRect {
+    const box = node?._primaryBox;
+    const source = box
+      ? { left: box.x, top: box.y, width: box.width, height: box.height }
+      : { left: 0, top: 0, width: 0, height: 0 };
+    return this.viewportRectFor(node, source, budget);
+  }
+
+  isViewportFixedSubtree(node: any, consume: () => void = () => {}): boolean {
     let fixed = node;
     while (fixed && fixed !== this.engine.document?.documentElement && fixed !== this.engine.document?.body) {
+      consume();
       if (fixed._primaryBox?.positioned === 'fixed') break;
       fixed = fixed.parentElement;
     }
     if (!fixed || fixed === this.engine.document?.documentElement || fixed === this.engine.document?.body) return false;
     let ancestor = fixed.parentElement;
     while (ancestor) {
+      consume();
       if (establishesFixedContainingBlock(ancestor._primaryBox)) {
-        return this.isViewportFixedSubtree(ancestor);
+        return this.isViewportFixedSubtree(ancestor, consume);
       }
       if (ancestor === this.engine.document?.documentElement || ancestor === this.engine.document?.body) break;
       ancestor = ancestor.parentElement;
