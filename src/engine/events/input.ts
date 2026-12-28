@@ -555,7 +555,9 @@ export class InputController {
       }
       if (control.tagName === 'select') {
         const options = control.querySelectorAll('option');
-        const selected = options.filter(option => option.selected && !option.disabled && !option.parentElement?.disabled);
+        const selected = options.filter(option =>
+          (option.hasAttribute('selected') || control.value === this.optionValue(option))
+          && !option.disabled && !option.parentElement?.disabled);
         const values = control.hasAttribute('multiple') ? selected : selected.slice(-1);
         for (const option of values) if (!append(name, this.optionValue(option))) return null;
         continue;
