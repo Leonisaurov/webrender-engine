@@ -49,14 +49,17 @@ try {
       luaInline: inline.getAttribute('data-lua-inline'),
       jsUnion: block.getAttribute('data-js-union'),
       luaUnion: block.getAttribute('data-lua-union'),
+      hasQuickJS: engine.scriptRuntime !== null,
+      hasLua: engine.luaRuntime !== null,
+      errors: engine.consoleEntries.filter(entry => entry.level === 'error').map(entry => entry.parts.map(String).join(' ')),
     };
   });
 
   assert.equal(result.luaRan, 'yes', 'Lua script must execute through RenderEngine.loadDocument');
-  assert.ok(result.jsBlock, 'QuickJS block geometry must be observable');
-  assert.ok(result.jsInline, 'QuickJS inline geometry must be observable');
-  assert.ok(result.luaBlock, 'Lua block geometry must be observable');
-  assert.ok(result.luaInline, 'Lua inline geometry must be observable');
+  assert.ok(result.jsBlock, `QuickJS block geometry must be observable: ${JSON.stringify(result)}`);
+  assert.ok(result.jsInline, `QuickJS inline geometry must be observable: ${JSON.stringify(result)}`);
+  assert.ok(result.luaBlock, `Lua block geometry must be observable: ${JSON.stringify(result)}`);
+  assert.ok(result.luaInline, `Lua inline geometry must be observable: ${JSON.stringify(result)}`);
   assert.equal(result.luaBlock, result.jsBlock, 'Lua and QuickJS must return the same ordered block rectangles');
   assert.equal(result.luaInline, result.jsInline, 'Lua and QuickJS must return the same ordered inline rectangles');
   assert.equal(result.luaUnion, result.jsUnion, 'Lua and QuickJS must return the same bounding union');
