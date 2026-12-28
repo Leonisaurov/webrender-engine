@@ -48,7 +48,7 @@ try {
   check('clone consumes an independent exact byte copy', Buffer.from(result.clone).equals(expected) && result.cloneUsed, { cloneLength: result.clone.length, cloneUsed: result.cloneUsed });
   check('bodyUsed and repeated read rejection', result.bodyUsed && result.repeated === 'TypeError' && result.cloneError === 'TypeError', { bodyUsed: result.bodyUsed, repeated: result.repeated, cloneError: result.cloneError });
   check('XMLHttpRequest arraybuffer is exact and has no responseText', result.xhr.status === 200 && Buffer.from(result.xhr.bytes).equals(expected) && result.xhr.text === '', { status: result.xhr.status, length: result.xhr.bytes.length, text: result.xhr.text });
-  check('invalid UTF-8 text compatibility uses replacement decoding', result.text.includes('\uFFFD') && result.text.includes('\0'), { textLength: result.textLength });
+  check('invalid UTF-8 text compatibility preserves replacement characters and NUL', result.text.includes('\uFFFD') && result.text.includes('\0'), { textLength: result.textLength, prefix: result.text.slice(0, 18), codes: Array.from(result.text.slice(0, 8), c => c.charCodeAt(0)) });
   check('JSON and response metadata remain available', result.json.ok === true && result.status === 200 && result.url.endsWith('/transport-binary.bin') && result.contentType, { json: result.json, status: result.status, url: result.url, contentType: result.contentType });
   check('bounded response rejects over 16 MiB', result.tooLarge.startsWith('QuotaExceededError:'), result.tooLarge);
 

@@ -2662,13 +2662,16 @@ export class ScriptRuntime {
     }));
     setProp(global, '__auroraDecodeBody', ctx.newFunction('__auroraDecodeBody', handle => {
       const data = ctx.getArrayBuffer(handle);
-      try { return ctx.newString(new TextDecoder().decode(data.value)); } finally { data.dispose(); }
+      // QuickJS's host string bridge must not receive a leading NUL. JSON
+      // quoting keeps arbitrary decoded text intact across that boundary.
+      try { return ctx.newString(JSON.stringify(new TextDecoder().decode(data.value))); } finally { data.dispose(); }
     }));
     setProp(global, '__auroraEncodeBody', ctx.newFunction('__auroraEncodeBody', handle =>
       ctx.newArrayBuffer(new TextEncoder().encode(ctx.getString(handle)).buffer)));
     this.evalScript(`
       (function () {
-        const decodeBody = globalThis.__auroraDecodeBody, encodeBody = globalThis.__auroraEncodeBody;
+        const decodeBodyRaw = globalThis.__auroraDecodeBody, encodeBody = globalThis.__auroraEncodeBody;
+        const decodeBody = bytes => JSON.parse(decodeBodyRaw(bytes));
         delete globalThis.__auroraDecodeBody; delete globalThis.__auroraEncodeBody;
         class Headers {
           constructor(init) {
