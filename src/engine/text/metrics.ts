@@ -534,7 +534,9 @@ function segmentTextUncached(text: string, style: FontStyle, mode: WhiteSpaceMod
   }
 
   // normal / nowrap: colapsar espacios
-  const collapsed = text.replace(/[ \t\n\r]+/g, ' ');
+  // CSS segment breaks include form feed. Treat it as collapsible whitespace
+  // here so it creates the same word boundary as other preserved breaks.
+  const collapsed = text.replace(/[ \t\n\r\f]+/g, ' ');
   let i = 0;
   const n = collapsed.length;
   const spaceWidth = measureText(' ', style) + (style.wordSpacing ?? 0);
