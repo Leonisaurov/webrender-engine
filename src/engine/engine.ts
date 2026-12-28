@@ -758,8 +758,10 @@ export class RenderEngine {
   }
 
   async loadDocument(html: string, url: string = 'about:blank'): Promise<void> {
-    // Each parsed document owns a distinct Lua VM and DOM userdata registry.
-    // Dispose the prior guest before replacing the engine's document.
+    // Each parsed document owns distinct guest wrappers around its DOM. Dispose
+    // both runtimes before replacing the document so globals never retain old nodes.
+    this.scriptRuntime?.dispose();
+    this.scriptRuntime = null;
     this.luaRuntime?.dispose();
     this.luaRuntime = null;
     this.ready = false;
