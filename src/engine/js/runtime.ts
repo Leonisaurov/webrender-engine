@@ -168,7 +168,7 @@ export class ScriptRuntime {
       const result = this.ctx.evalCode(code, filename);
       const unwrapped = this.ctx.unwrapResult(result);
       const value = this.dumpValue(unwrapped);
-      unwrapped.dispose();
+      if (unwrapped.alive) unwrapped.dispose();
       this.pumpJobs();
       return value;
     } catch (err: any) {
@@ -201,7 +201,7 @@ export class ScriptRuntime {
       const result = this.ctx.callFunction(fnHandle, thisHandle ?? this.ctx.undefined, args);
       const unwrapped = this.ctx.unwrapResult(result);
       const value = this.dumpValue(unwrapped);
-      unwrapped.dispose();
+      if (unwrapped.alive) unwrapped.dispose();
       this.pumpJobs();
       return value;
     } catch (err: any) {
@@ -975,6 +975,96 @@ export class ScriptRuntime {
       def('innerText', () => ctx.newString(this.innerTextOf(node)), (v) => {
         node.textContent = ctx.getString(v);
       });
+    }
+    if (node.nodeType === 1 && (node.tagName === 'video' || node.tagName === 'audio')) {
+      const session = () => this.engine.media.get(node);
+      const media = () => session()?.media;
+      for (const name of ['currentTime', 'volume', 'playbackRate', 'defaultPlaybackRate'] as const) {
+        def(name, () => ctx.newNumber(media()?.[name] ?? (name === 'currentTime' ? 0 : 1)), v => {
+          const m = media(); if (m) m[name] = ctx.getNumber(v);
+        });
+      }
+      for (const name of ['duration', 'readyState'] as const) {
+        def(name, () => ctx.newNumber(media()?.[name] ?? (name === 'duration' ? NaN : 0)));
+      }
+      def('networkState', () => ctx.newNumber(session()?.networkState ?? 0));
+      def('error', () => {
+        const error = session()?.error;
+        if (!error) return ctx.null;
+        const value = ctx.newObject();
+        this.setPropD(value, 'code', ctx.newNumber(error.code));
+        this.setPropD(value, 'message', ctx.newString(error.message));
+        return value;
+      });
+      for (const name of ['paused', 'ended', 'seeking'] as const) {
+        def(name, () => (media()?.[name] ?? name === 'paused') ? ctx.true : ctx.false);
+      }
+      for (const name of ['muted', 'loop', 'autoplay'] as const) {
+        def(name, () => (media()?.[name] ?? node.hasAttribute(name)) ? ctx.true : ctx.false, value => {
+          const enabled = this.toBoolean(value), m = media();
+          if (m) m[name] = enabled;
+          if (name !== 'muted') { if (enabled) node.setAttribute(name, ''); else node.removeAttribute(name); }
+        });
+      }
+      for (const name of ['src', 'preload', 'poster'] as const) {
+        def(name, () => {
+          const raw = node.getAttribute(name) ?? '';
+          return ctx.newString(raw && name !== 'preload' ? this.engine.resources.resolveUrl(raw, this.engine.baseUrl) : raw);
+        }, value => {
+          node.setAttribute(name, ctx.getString(value));
+          if (name === 'src') session();
+        });
+      }
+      def('defaultMuted', () => node.hasAttribute('muted') ? ctx.true : ctx.false, value => {
+        const enabled = this.toBoolean(value);
+        if (enabled) node.setAttribute('muted', ''); else node.removeAttribute('muted');
+        const m = media(); if (m) m.defaultMuted = enabled;
+      });
+      def('currentSrc', () => ctx.newString(session()?.currentSrc ?? ''));
+      def('videoWidth', () => ctx.newNumber(session()?.width ?? 0));
+      def('videoHeight', () => ctx.newNumber(session()?.height ?? 0));
+      def('controls', () => node.hasAttribute('controls') ? ctx.true : ctx.false, value => {
+        if (this.toBoolean(value)) node.setAttribute('controls', ''); else node.removeAttribute('controls');
+      });
+      for (const name of ['buffered', 'seekable', 'played'] as const) def(name, () => {
+        const ranges = media()?.[name];
+        const values = ranges ? Array.from({ length: ranges.length }, (_, i) => [ranges.start(i), ranges.end(i)]) : [];
+        const value = ctx.newObject();
+        this.setPropD(value, 'length', ctx.newNumber(values.length));
+        for (const [method, side] of [['start', 0], ['end', 1]] as const) {
+          this.setPropD(value, method, ctx.newFunction(method, index => {
+            const i = ctx.getNumber(index) >>> 0;
+            if (i >= values.length) {
+              const error = ctx.newError('TimeRanges index out of bounds');
+              this.setPropD(error, 'name', ctx.newString('IndexSizeError'));
+              return { error };
+            }
+            return ctx.newNumber(values[i][side]);
+          }));
+        }
+        return value;
+      });
+      for (const [key, value] of Object.entries({ NETWORK_EMPTY: 0, NETWORK_IDLE: 1, NETWORK_LOADING: 2, NETWORK_NO_SOURCE: 3,
+        HAVE_NOTHING: 0, HAVE_METADATA: 1, HAVE_CURRENT_DATA: 2, HAVE_FUTURE_DATA: 3, HAVE_ENOUGH_DATA: 4 })) {
+        this.setPropD(obj, key, ctx.newNumber(value));
+      }
+      this.setPropD(obj, 'pause', ctx.newFunction('pause', () => { session()?.pause(); }));
+      this.setPropD(obj, 'load', ctx.newFunction('load', () => { void this.engine.media.get(node, true)?.load().catch(() => {}); }));
+      this.setPropD(obj, 'canPlayType', ctx.newFunction('canPlayType', type => ctx.newString(media()?.canPlayType(ctx.getString(type)) ?? '')));
+      this.setPropD(obj, 'play', ctx.newFunction('play', () => {
+        const deferred = ctx.newPromise();
+        const play = session()?.play() ?? Promise.reject(new Error('Media unavailable'));
+        void play.then(() => {
+          if (this.ctx === ctx && ctx.alive) deferred.resolve(ctx.undefined);
+        }, error => {
+          if (this.ctx === ctx && ctx.alive) {
+            const handle = ctx.newError(error?.message || String(error));
+            this.setPropD(handle, 'name', ctx.newString(error?.name || 'Error'));
+            deferred.reject(handle); handle.dispose();
+          }
+        }).finally(() => { if (this.ctx === ctx && ctx.alive) this.pumpJobs(); });
+        return deferred.handle;
+      }));
     }
     if (node.nodeType === 1 && ['input', 'textarea', 'select', 'option', 'button'].includes(node.tagName)) {
       def('value', () => ctx.newString(node.value ?? ''), (v) => {

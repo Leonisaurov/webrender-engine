@@ -1,0 +1,51 @@
+name: Aurora Media Phase XI-A
+on:
+  push:
+    branches: [integration/aurora-media]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  media-xi-a:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify exact integration candidate
+        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@v2
+      - name: Install frozen dependencies and fixture tooling
+        run: |
+          bun install --frozen-lockfile
+          sudo apt-get update -qq
+          sudo apt-get install -y ffmpeg
+      - name: Generate repository-owned media fixtures
+        run: bash tests/generate-media-fixtures.sh
+      - name: Typecheck and production build
+        run: npm run typecheck && npm run build
+      - name: Run real audio/video and lifecycle suites
+        run: |
+          set -euo pipefail
+          export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
+          node scripts/serve.mjs --port 3000 --dir dist > "$RUNNER_TEMP/aurora-media-server.log" 2>&1 &
+          echo "$!" > "$RUNNER_TEMP/aurora-media-server.pid"
+          ready=0
+          for i in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:3000/ >/dev/null; then ready=1; break; fi
+            sleep 1
+          done
+          if [ "$ready" -ne 1 ]; then cat "$RUNNER_TEMP/aurora-media-server.log"; exit 1; fi
+          BASE_URL=http://127.0.0.1:3000 MEDIA_OUT=tests/media-results node tests/media-m1.mjs
+          BASE_URL=http://127.0.0.1:3000 MEDIA_OUT=tests/media-results node tests/media-lifecycle.mjs
+      - name: Preserve XI-A browser evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: aurora-media-xi-a-evidence
+          path: |
+            tests/media-results/
+            ${{ runner.temp }}/aurora-media-server.log
+          if-no-files-found: warn

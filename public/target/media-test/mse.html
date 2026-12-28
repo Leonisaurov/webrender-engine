@@ -1,0 +1,18 @@
+<!doctype html><meta charset="utf-8"><title>Aurora fragmented MP4</title>
+<style>body{margin:24px;background:#e5eaf1;font:20px Arial;color:#172b45}video{display:block;width:320px;height:180px;object-fit:contain;background:#000}p{margin:10px 0}</style>
+<h2>Real Media Source segments</h2><video id="stream-video" controls muted></video><p id="stream-log">Starting</p>
+<script src="mse-fixture.js"></script>
+<script>
+var v=document.getElementById('stream-video'),stream=null,sb=null,streamURL='',streamEvents=[],segmentIndex=0,streamFault='',updates=0;
+function mark(t){streamEvents.push(t);document.getElementById('stream-log').textContent=streamEvents.slice(-5).join(' | ')}
+function fromBase64(s){var chars='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/',a=new Uint8Array(Math.floor(s.length*3/4)),n=0,v=0,bits=0;for(var i=0;i<s.length;i++){if(s[i]==='=')break;var k=chars.indexOf(s[i]);if(k<0)throw Error('bad base64');v=(v<<6)|k;bits+=6;if(bits>=8){bits-=8;a[n++]=(v>>bits)&255}}return a.subarray(0,n)}
+function appendNext(){if(!sb||sb.updating||segmentIndex>=streamFixture.segments.length)return false;sb.appendBuffer(fromBase64(streamFixture.segments[segmentIndex]));segmentIndex++;return true}
+if(typeof MediaSource==='undefined'||!MediaSource.isTypeSupported(streamFixture.codec)){streamFault='codec unsupported';mark('unsupported')}
+else {
+ stream=new MediaSource();streamURL=URL.createObjectURL(stream);v.src=streamURL;
+ stream.addEventListener('sourceopen',function(){mark('sourceopen');if(sb)return;try{sb=stream.addSourceBuffer(streamFixture.codec);for(var t of ['updatestart','update','updateend','error','abort'])sb.addEventListener(t,function(e){mark(e.type);if(e.type==='error')streamFault='SourceBuffer error';if(e.type==='updateend'){updates++;if(segmentIndex===1)appendNext()}});appendNext()}catch(e){streamFault=e.name+': '+e.message}});
+ stream.addEventListener('sourceended',function(){mark('sourceended')});
+ stream.addEventListener('sourceclose',function(){mark('sourceclose')});
+ v.addEventListener('error',function(){streamFault='video error';mark('mediaerror')});
+}
+</script>

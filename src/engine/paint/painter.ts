@@ -1428,7 +1428,7 @@ export class PaintEngine {
         const target = objectFitRect(box, surface.width, surface.height, pctx.opts);
         ctx.drawImage(surface, target.x, target.y, target.width, target.height); ctx.restore();
       }
-    } else if (!hiddenContents && box.element.tagName === 'video') {
+    } else if (!hiddenContents && (box.element.tagName === 'video' || box.element.tagName === 'audio')) {
       this.paintVideo(box, pctx);
     }
 
@@ -4184,11 +4184,23 @@ export class PaintEngine {
     const w = box.contentW, h = box.contentH;
     if (w <= 0 || h <= 0) return;
     ctx.save();
+    if (box.borderRadius.some(([rx, ry]) => rx > 0 && ry > 0)) {
+      ctx.beginPath();
+      roundedRectElliptical(ctx, box.x, box.y, box.width, box.height, box.borderRadius);
+      ctx.clip();
+    }
     ctx.beginPath();
     ctx.rect(x, y, w, h);
     ctx.clip();
     const poster = el._posterImage as HTMLImageElement | null;
-    if (poster?.complete && poster.naturalWidth > 0) {
+    const session = el._mediaSession;
+    const frame = session?.frame;
+    if (frame) {
+      ctx.fillStyle = '#000';
+      ctx.fillRect(x, y, w, h);
+      const target = objectFitRect(box, frame.width, frame.height, pctx.opts);
+      frame.paint(ctx, target.x, target.y, target.width, target.height);
+    } else if (poster?.complete && poster.naturalWidth > 0) {
       const target = objectFitRect(box, poster.naturalWidth, poster.naturalHeight, pctx.opts);
       ctx.drawImage(poster, target.x, target.y, target.width, target.height);
     } else if (el.hasAttribute('poster') && el._posterFailed) {
@@ -4211,7 +4223,26 @@ export class PaintEngine {
       ctx.fillStyle = '#000';
       ctx.fillRect(x, y, w, h);
     }
-    if (el.hasAttribute('controls')) {
+    if (el.hasAttribute('controls') && session) {
+      const media = session.media;
+      const row = Math.min(40, h);
+      ctx.fillStyle = 'rgba(0,0,0,.82)';
+      ctx.fillRect(x, y + h - row, w, row);
+      ctx.fillStyle = '#fff';
+      ctx.font = '14px Arial';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(media.paused ? '▶' : 'Ⅱ', x + 8, y + h - row / 2);
+      ctx.fillText(media.muted ? 'Mute' : 'Vol', x + w - 38, y + h - row / 2);
+      const trackX = x + 35, trackWidth = Math.max(0, w - 136);
+      const volumeX = x + w - 96, volumeWidth = 50;
+      if (w >= 150) {
+        ctx.fillStyle = '#777'; ctx.fillRect(volumeX, y + h - 14, volumeWidth, 4);
+        ctx.fillStyle = '#eee'; ctx.fillRect(volumeX, y + h - 14, volumeWidth * (media.muted ? 0 : media.volume), 4);
+      }
+      ctx.fillStyle = '#777'; ctx.fillRect(trackX, y + h - 14, trackWidth, 4);
+      ctx.fillStyle = '#eee'; ctx.fillRect(trackX, y + h - 14, trackWidth * (Number.isFinite(media.duration) && media.duration > 0 ? media.currentTime / media.duration : 0), 4);
+      ctx.fillText(media.currentTime.toFixed(1) + 's', trackX, y + h - row + 10);
+    } else if (el.hasAttribute('controls')) {
       const scale = Math.min(1, Math.max(0.7, w / 260));
       const gradient = ctx.createLinearGradient(0, y + h * 0.58, 0, y + h);
       gradient.addColorStop(0, 'rgba(0,0,0,0)');

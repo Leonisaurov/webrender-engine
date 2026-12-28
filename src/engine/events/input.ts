@@ -43,8 +43,8 @@ export class InputController {
 
     const toDoc = (e: { clientX: number; clientY: number }) => {
       const rect = canvas.getBoundingClientRect();
-      const clientX = (e.clientX - rect.left) * (canvas.width / rect.width / (window.devicePixelRatio || 1));
-      const clientY = (e.clientY - rect.top) * (canvas.height / rect.height / (window.devicePixelRatio || 1));
+      const clientX = (e.clientX - rect.left) * (canvas.width / rect.width / (this.engine.dpr || window.devicePixelRatio || 1));
+      const clientY = (e.clientY - rect.top) * (canvas.height / rect.height / (this.engine.dpr || window.devicePixelRatio || 1));
       const scroll = this.engine.rootScroll;
       return { clientX, clientY, docX: clientX + scroll.x, docY: clientY + scroll.y };
     };
@@ -221,6 +221,24 @@ export class InputController {
         e.preventDefault();
         return;
       }
+      if (notPrevented && focused && (focused.tagName === 'video' || focused.tagName === 'audio') && focused.hasAttribute('controls')) {
+        const session = this.engine.media.get(focused);
+        if (session) {
+          const media = session.media;
+          let handled = true;
+          if (e.key === ' ' || e.key === 'Enter') {
+            if (media.paused) void session.play().catch(() => {}); else session.pause();
+          } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+            media.volume = Math.max(0, Math.min(1, media.volume + (e.key === 'ArrowUp' ? 0.1 : -0.1)));
+            media.muted = false;
+          } else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && Number.isFinite(media.duration)) {
+            media.currentTime = Math.max(0, Math.min(media.duration, media.currentTime + (e.key === 'ArrowRight' ? 5 : -5)));
+          } else if (e.key.toLowerCase() === 'm') {
+            media.muted = !media.muted;
+          } else handled = false;
+          if (handled) { e.preventDefault(); return; }
+        }
+      }
       // tecla /: foco a búsqueda (la página puede manejarla)
       if (notPrevented) {
         // acciones de teclado por defecto: espacio activa botón enfocado
@@ -329,8 +347,23 @@ export class InputController {
 
   /** Acciones por defecto tras un click no prevenido. */
   defaultClickAction(el: Element, p: { clientX: number; clientY: number; docX: number; docY: number }) {
-    void p;
     const tag = el.tagName;
+    if ((tag === 'video' || tag === 'audio') && el.hasAttribute('controls')) {
+      const hit = this.hit(p);
+      if (hit?.element !== el || hit.localX === undefined || hit.localY === undefined) return;
+      const session = this.engine.media.get(el);
+      const box = hit.box;
+      if (session && box && hit.localY >= box.contentY + box.contentH - Math.min(40, box.contentH) && hit.localY <= box.contentY + box.contentH) {
+        const x = hit.localX - box.contentX, width = box.contentW;
+        if (x < 0 || x > width) return;
+        const media = session.media;
+        if (x < 35) { if (media.paused) void session.play().catch(() => {}); else session.pause(); }
+        else if (x >= width - 45) media.muted = !media.muted;
+        else if (width >= 150 && x >= width - 96) { media.volume = Math.max(0, Math.min(1, (x - (width - 96)) / 50)); media.muted = false; }
+        else if (Number.isFinite(media.duration) && width > 136) media.currentTime = Math.max(0, Math.min(1, (x - 35) / (width - 136))) * media.duration;
+      }
+      return;
+    }
     if (tag === 'a') {
       const href = el.getAttribute('href') ?? '';
       if (href.startsWith('#')) {

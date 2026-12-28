@@ -256,6 +256,9 @@ export interface HitResult {
   clientX: number;
   clientY: number;
   box: any;
+  /** Point after inverse CSS transforms and scrolling, in box layout coordinates. */
+  localX?: number;
+  localY?: number;
 }
 
 interface HitCtx {
@@ -549,6 +552,7 @@ function hitWalk(
     return {
       element: el,
       docX, docY, clientX, clientY,
+      localX: px, localY: py,
       box,
     };
   };
@@ -610,6 +614,7 @@ function hitWalk(
 export function isFocusable(el: Element): boolean {
   if (el.hasAttribute('tabindex')) return true;
   const tag = el.tagName;
+  if ((tag === 'video' || tag === 'audio') && el.hasAttribute('controls')) return true;
   if (['input', 'textarea', 'select', 'button', 'a'].includes(tag)) {
     return !el.disabled && !(tag === 'a' && !el.hasAttribute('href'));
   }
