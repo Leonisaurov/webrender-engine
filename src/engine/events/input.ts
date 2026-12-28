@@ -7,6 +7,8 @@ import { EngineEvent, dispatchEvent, hitTest, hitTestAll, isFocusable, HitResult
 import { Box, ResizeControlGeometry, resizeControlGeometry } from '../layout/box';
 
 export class InputController {
+  private static readonly MAX_GET_FORM_ENTRIES = 1024;
+  private static readonly MAX_GET_FORM_URL_LENGTH = 65536;
   canvas: HTMLCanvasElement;
   engine: any;
   hoverElement: Element | null = null;
@@ -406,7 +408,7 @@ export class InputController {
     if (tag === 'button' || (tag === 'input' && ['button', 'submit', 'reset'].includes(el.type))) {
       // submit/reset implícitos
       if (el.type === 'submit' || (tag === 'button' && (!el.getAttribute('type') || el.getAttribute('type') === 'submit'))) {
-        this.submitFormOf(el);
+        this.submitFormOf(el, el);
       } else if (el.type === 'reset' || (tag === 'button' && el.getAttribute('type') === 'reset')) {
         const form = this.closestForm(el);
         if (form) {
@@ -449,22 +451,52 @@ export class InputController {
   }
 
   private closestForm(el: Element): Element | null {
+    const owner = el.form;
+    if (owner?.tagName === 'form') return owner;
     let p = el.parentElement;
     while (p && p.tagName !== 'form') p = p.parentElement;
     return p;
   }
 
-  private submitFormOf(el: Element) {
-    const form = this.closestForm(el);
+  requestSubmit(form: Element, submitter: Element | null = null): void {
+    if (form?.tagName !== 'form') throw new TypeError('requestSubmit requires a form element');
+    if (submitter) {
+      const type = String(submitter.getAttribute('type') ?? (submitter.tagName === 'button' ? 'submit' : 'text')).toLowerCase();
+      const isSubmitter = (submitter.tagName === 'button' && type === 'submit')
+        || (submitter.tagName === 'input' && (type === 'submit' || type === 'image'));
+      if (!isSubmitter || submitter.form !== form) {
+        const error = new Error('The submitter must be a submit button owned by this form');
+        error.name = 'InvalidStateError';
+        throw error;
+      }
+    }
+    this.submitFormOf(form, submitter);
+  }
+
+  submit(form: Element): void {
+    if (form?.tagName !== 'form') throw new TypeError('submit requires a form element');
+    this.submitFormOf(form, null, { dispatchSubmit: false, validate: false });
+  }
+
+  private formControls(form: Element, selector: string): Element[] {
+    const document = form.ownerDocument ?? this.engine.document;
+    return [...new Set([...document.querySelectorAll(selector), ...form.querySelectorAll(selector)])]
+      .filter(control => control.form === form);
+  }
+
+  private submitFormOf(
+    el: Element,
+    submitter: Element | null = null,
+    options: { dispatchSubmit?: boolean; validate?: boolean } = {},
+  ) {
+    const form = el.tagName === 'form' ? el : this.closestForm(el);
     if (!form) return;
-    const ev = new EngineEvent('submit', { bubbles: true, cancelable: true });
-    const notPrevented = dispatchEvent(form, ev);
-    if (!notPrevented) return;
-    // validación nativa si el form la pide
-    if (!form.hasAttribute('novalidate')) {
+    if (submitter && submitter.form !== form) submitter = null;
+    const skipValidation = form.hasAttribute('novalidate') || !!submitter?.hasAttribute('formnovalidate');
+    if (options.validate !== false && !skipValidation) {
       let firstInvalid: Element | null = null;
-      for (const input of form.querySelectorAll('input, textarea, select')) {
-        if (!input.checkValidity()) {
+      for (const input of this.formControls(form, 'input, textarea, select')) {
+        if (!this.isDisabledFormControl(input) && !input.checkValidity()) {
           if (!firstInvalid) firstInvalid = input;
           const invalidEv = new EngineEvent('invalid', {});
           dispatchEvent(input, invalidEv);
@@ -475,7 +507,97 @@ export class InputController {
         return;
       }
     }
-    this.engine.console?.log?.('[form] submit cancelado: no hay navegación en el motor', 'info');
+    if (options.dispatchSubmit !== false) {
+      const ev = new EngineEvent('submit', { bubbles: true, cancelable: true, submitter });
+      if (!dispatchEvent(form, ev)) return;
+    }
+    const rawMethod = submitter?.hasAttribute('formmethod') ? submitter.getAttribute('formmethod') : form.getAttribute('method');
+    if ((rawMethod ?? 'get').trim().toLowerCase() !== 'get') return;
+    const rawAction = submitter?.hasAttribute('formaction') ? submitter.getAttribute('formaction') : form.getAttribute('action');
+    const action = rawAction ? this.engine.resources.resolveUrl(rawAction, this.engine.currentUrl) : this.engine.currentUrl;
+    const entries = this.formEntries(form, submitter);
+    if (!entries) return;
+    const target = this.appendFormQuery(action || this.engine.currentUrl || '', entries);
+    if (target) this.engine.navigate(target);
+  }
+
+  private isDisabledFormControl(control: Element): boolean {
+    if (control.disabled) return true;
+    let parent = control.parentElement;
+    while (parent) {
+      if (parent.tagName === 'fieldset' && parent.disabled) {
+        const firstLegend = parent.children.find(child => child.tagName === 'legend');
+        if (!firstLegend?.contains(control)) return true;
+      }
+      parent = parent.parentElement;
+    }
+    return false;
+  }
+
+  private optionValue(option: Element): string {
+    const value = option.getAttribute('value');
+    return value === null ? (option.textContent ?? '').trim().replace(/\s+/g, ' ') : value;
+  }
+
+  private formEntries(form: Element, submitter: Element | null): Array<[string, string]> | null {
+    const entries: Array<[string, string]> = [];
+    const append = (name: string, value: string) => {
+      if (entries.length >= InputController.MAX_GET_FORM_ENTRIES) return false;
+      entries.push([name, value]); return true;
+    };
+    for (const control of this.formControls(form, 'input, textarea, select, button')) {
+      const name = control.getAttribute('name') ?? '';
+      if (!name || this.isDisabledFormControl(control)) continue;
+      if (control.tagName === 'button') {
+        if (control === submitter && (control.getAttribute('type') ?? 'submit').toLowerCase() === 'submit'
+          && !append(name, control.getAttribute('value') ?? '')) return null;
+        continue;
+      }
+      if (control.tagName === 'select') {
+        const options = control.querySelectorAll('option');
+        const selected = options.filter(option => option.selected && !option.disabled && !option.parentElement?.disabled);
+        const values = control.hasAttribute('multiple') ? selected : selected.slice(-1);
+        for (const option of values) if (!append(name, this.optionValue(option))) return null;
+        continue;
+      }
+      if (control.tagName === 'textarea') {
+        if (!append(name, String(control.value ?? '').replace(/\r\n|\r|\n/g, '\r\n'))) return null;
+        continue;
+      }
+      const type = control.type.toLowerCase();
+      if (type === 'submit') { if (control === submitter && !append(name, control.getAttribute('value') ?? '')) return null; continue; }
+      if (['button', 'reset', 'image', 'file'].includes(type)) continue;
+      if ((type === 'checkbox' || type === 'radio') && !control.checked) continue;
+      if (!append(name, String(control.value ?? ''))) return null;
+    }
+    return entries;
+  }
+
+  private appendFormQuery(action: string, entries: Array<[string, string]>): string {
+    const hashAt = action.indexOf('#');
+    const fragment = hashAt < 0 ? '' : action.slice(hashAt);
+    const head = hashAt < 0 ? action : action.slice(0, hashAt);
+    if (head.length + fragment.length > InputController.MAX_GET_FORM_URL_LENGTH) return '';
+    if (!entries.length) return action;
+    const queryAt = head.indexOf('?');
+    const existing = queryAt < 0 ? '' : head.slice(queryAt + 1);
+    const prefix = queryAt < 0 ? `${head}?` : `${head}${existing && !existing.endsWith('&') ? '&' : ''}`;
+    let totalLength = prefix.length + fragment.length;
+    const parts: string[] = [];
+    for (const [name, value] of entries) {
+      const encode = (input: string) => {
+        const wellFormed = Array.from(input, character => {
+          const point = character.codePointAt(0)!;
+          return point >= 0xd800 && point <= 0xdfff ? '\ufffd' : character;
+        }).join('');
+        return encodeURIComponent(wellFormed).replace(/[!'()*]/g, c => `%${c.charCodeAt(0).toString(16).toUpperCase()}`).replace(/%20/g, '+');
+      };
+      const part = `${encode(name)}=${encode(value)}`;
+      totalLength += part.length + (parts.length ? 1 : 0);
+      if (totalLength > InputController.MAX_GET_FORM_URL_LENGTH) return '';
+      parts.push(part);
+    }
+    return entries.length ? `${prefix}${parts.join('&')}${fragment}` : action;
   }
 
   private resetForm(form: Element) {

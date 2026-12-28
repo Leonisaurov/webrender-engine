@@ -47,6 +47,7 @@ export class EngineEvent {
   inputType = '';
   // form
   detail: any = null;
+  submitter: any = null;
 
   static bubbling = new Set([
     'click', 'dblclick', 'mousedown', 'mouseup', 'mousemove', 'mouseover', 'mouseout',
