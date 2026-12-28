@@ -8,6 +8,7 @@ try {
   await page.waitForFunction(() => window.__ENGINE__?.ready === true, null, { timeout: 60000 });
   const cases = [
     { id: 'collapse', declaration: 'white-space-collapse:collapse;text-wrap-mode:wrap' },
+    { id: 'form-feed-word-advance', declaration: 'white-space-collapse:collapse;text-wrap-mode:wrap', text: 'FGH I\fK' },
     { id: 'preserve-wrap', declaration: 'white-space-collapse:preserve;text-wrap-mode:wrap' },
     { id: 'preserve-nowrap', declaration: 'white-space-collapse:preserve;text-wrap-mode:nowrap' },
     { id: 'preserve-breaks', declaration: 'white-space-collapse:preserve-breaks;text-wrap-mode:wrap' },
@@ -68,12 +69,12 @@ try {
       const block = d.createElement('div');
       block.setAttribute('data-white-space-test', test.id);
       block.style.cssText = `position:fixed;left:20px;top:20px;width:68px;font:16px/20px Arial;${test.declaration}`;
-      block.appendChild(d.createTextNode(text));
+      block.appendChild(d.createTextNode(test.text ?? text));
       d.body.appendChild(block);
       const innerTextProbe = d.createElement('div');
       innerTextProbe.setAttribute('data-white-space-innertext', test.id);
       innerTextProbe.style.cssText = `position:fixed;left:-2000px;top:0;width:1000px;font:16px/20px Arial;${test.declaration}`;
-      innerTextProbe.appendChild(d.createTextNode(text));
+      innerTextProbe.appendChild(d.createTextNode(test.text ?? text));
       d.body.appendChild(innerTextProbe);
     }
     for (const test of cascadeCases) {
@@ -138,12 +139,12 @@ try {
       const block = document.createElement('div');
       block.dataset.whiteSpaceTest = test.id;
       block.style.cssText = `position:fixed;left:20px;top:20px;width:68px;font:16px/20px Arial;${test.referenceDeclaration ?? test.declaration}`;
-      block.appendChild(document.createTextNode(test.referenceText ?? text));
+      block.appendChild(document.createTextNode(test.text ?? test.referenceText ?? text));
       document.body.appendChild(block);
       const innerTextProbe = document.createElement('div');
       innerTextProbe.dataset.whiteSpaceInnertext = test.id;
       innerTextProbe.style.cssText = `position:fixed;left:-2000px;top:0;width:1000px;font:16px/20px Arial;${test.referenceDeclaration ?? test.declaration}`;
-      innerTextProbe.appendChild(document.createTextNode(test.referenceText ?? text));
+      innerTextProbe.appendChild(document.createTextNode(test.text ?? test.referenceText ?? text));
       document.body.appendChild(innerTextProbe);
     }
     for (const test of cascadeCases) {
@@ -253,7 +254,7 @@ try {
         : [];
     });
   });
-  console.log(`${mismatches.length ? 'FAIL' : 'PASS'} white-space-collapse and modern white-space shorthand: ${actual.cases.length} text + ${actual.cascade.length} cascade cases; Chromium values match natively and CSS Text 4 draft values match equivalent references; computed-style API, inheritance, innerText and character line breaks pass; ${extentDifferences.length} Range extent vs inline advance readings differ by >0.5px`);
+  console.log(`${mismatches.length ? 'FAIL' : 'PASS'} white-space-collapse and modern white-space shorthand: ${actual.cases.length} text + ${actual.cascade.length} cascade cases including an isolated form-feed word-advance check; Chromium values match natively and CSS Text 4 draft values match equivalent references; computed-style API, inheritance, innerText and character line breaks pass; ${extentDifferences.length} Range extent vs inline advance readings differ by >0.5px`);
   if (extentDifferences.length) {
     const maxDelta = Math.max(...extentDifferences.map(item => Math.abs(item.delta)));
     console.log(`hanging-space/font measurement diagnostic: maximum difference ${maxDelta.toFixed(2)}px (not a line-break assertion)`);

@@ -157,6 +157,22 @@ export function measureText(text: string, style: FontStyle): number {
   const ctx = getMeasureCtx();
   setCanvasFont(ctx, style);
   let width: number;
+  if (text.includes('\f') && typeof document !== 'undefined' && document.body) {
+    const probe = document.createElement('span');
+    probe.style.cssText = 'position:fixed!important;left:-10000px!important;top:0!important;display:inline-block!important;visibility:hidden!important;pointer-events:none!important;white-space:normal!important;margin:0!important;padding:0!important;border:0!important;width:max-content!important;height:auto!important;overflow:visible!important;';
+    setProbeFont(probe, style);
+    probe.style.setProperty('font-variant-numeric', style.fontVariantNumeric ?? 'normal', 'important');
+    probe.textContent = text;
+    document.body.appendChild(probe);
+    const measured = probe.getBoundingClientRect().width;
+    probe.remove();
+    if (Number.isFinite(measured) && measured >= 0) {
+      width = measured;
+      if (measureCache.size > MEASURE_CACHE_MAX) measureCache.clear();
+      measureCache.set(key, width);
+      return width;
+    }
+  }
   if (style.letterSpacing !== null && style.letterSpacing !== 0) {
     if (letterSpacingSupported === null) {
       letterSpacingSupported = 'letterSpacing' in ctx;
@@ -534,9 +550,9 @@ function segmentTextUncached(text: string, style: FontStyle, mode: WhiteSpaceMod
   }
 
   // normal / nowrap: colapsar espacios
-  // CSS segment breaks include form feed. Treat it as collapsible whitespace
-  // here so it creates the same word boundary as other preserved breaks.
-  const collapsed = text.replace(/[ \t\n\r\f]+/g, ' ');
+  // CSS collapsible document whitespace includes spaces, tabs and line breaks.
+  // A DOM-created form-feed control is not normalized to a breakable space.
+  const collapsed = text.replace(/[ \t\n\r]+/g, ' ');
   let i = 0;
   const n = collapsed.length;
   const spaceWidth = measureText(' ', style) + (style.wordSpacing ?? 0);
