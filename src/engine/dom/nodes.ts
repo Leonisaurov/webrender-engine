@@ -724,7 +724,6 @@ export class DomNode {
     let out = '';
     for (const d of this.descendants()) {
       if (d.nodeType === TEXT_NODE) out += (d as Text).data;
-      else if (d.nodeType === COMMENT_NODE) out += (d as Comment).data;
     }
     if (this.nodeType === TEXT_NODE) out = (this as unknown as Text).data;
     return out;
@@ -750,8 +749,8 @@ export class DomNode {
       if (visited >= maxVisitedNodes) throw new Error(`DOM traversal exceeds the ${maxVisitedNodes}-node limit`);
       const node = frame.node.childNodes[frame.childIndex++];
       visited++;
-      if (node.nodeType === TEXT_NODE || node.nodeType === COMMENT_NODE) {
-        const value = String((node as any).data ?? '');
+      if (node.nodeType === TEXT_NODE) {
+        const value = String((node as Text).data ?? '');
         const bytes = measureUtf8BytesAtMost(value, maxBytes - totalBytes);
         if (bytes === null) throw new Error(`DOM textContent exceeds the ${maxBytes}-byte output limit`);
         totalBytes += bytes;
