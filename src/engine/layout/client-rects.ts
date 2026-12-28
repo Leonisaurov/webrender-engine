@@ -21,17 +21,24 @@ export class ClientRectGeometry {
   constructor(private readonly engine: any) {}
 
   /** Rectángulos reales de caja; el contenido inline conserva uno por línea. */
-  clientRectsFor(node: any): Array<{ left: number; top: number; width: number; height: number }> {
+  clientRectsFor(node: any, budget: GeometryBudget = DEFAULT_GEOMETRY_BUDGET): Array<{ left: number; top: number; width: number; height: number }> {
+    const operation = budget.operation ?? 'DOM geometry query';
+    let work = 0;
+    const consume = () => { if (++work > budget.maxWork) throw new GeometryBudgetError(operation, budget.maxWork, 'work'); };
+    const checkResults = (count: number) => { if (count > budget.maxResults) throw new GeometryBudgetError(operation, budget.maxResults, 'results'); };
     this.engine.flushLayout?.();
     let box = (node as any)._primaryBox;
     if (!box || box.display === 'inline') {
       let ancestor = node;
       const matches: Array<{ owner: any; line: any; fragment: any; ascent: number; descent: number }> = [];
       while (ancestor) {
+        consume();
         const candidate = (ancestor as any)._primaryBox;
         if (candidate) {
           const visit = (current: any) => {
+            consume();
             for (const fragment of current.fragments ?? []) {
+              consume();
               if (fragment.element === node) {
                 const style = fragment.style;
                 const metrics = style ? fontMetrics(this.engine.layoutEngine.fontStyleOf(style)) : null;
@@ -54,6 +61,7 @@ export class ClientRectGeometry {
       if (matches.length) {
         const byLine = new Map<any, Map<number, { left: number; top: number; right: number; bottom: number }>>();
         for (const { owner, line, fragment, ascent, descent } of matches) {
+          consume();
           if (!line) continue;
           let lines = byLine.get(owner);
           if (!lines) { lines = new Map(); byLine.set(owner, lines); }
@@ -75,6 +83,8 @@ export class ClientRectGeometry {
         }
         const rects: Array<{ left: number; top: number; width: number; height: number }> = [];
         for (const lines of byLine.values()) for (const rect of lines.values()) {
+          consume();
+          checkResults(rects.length + 1);
           rects.push({ left: rect.left, top: rect.top, width: rect.right - rect.left, height: rect.bottom - rect.top });
         }
         rects.sort((a, b) => a.top - b.top || a.left - b.left);
