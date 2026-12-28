@@ -28,6 +28,10 @@ import { DOM_MATRIX_API_SOURCE } from './geometry';
 import { ClientRectGeometry, DEFAULT_GEOMETRY_BUDGET, createGeometryBudgetContext, type GeometryBudget } from '../layout/client-rects';
 import { CanvasRegistry, bindPageCanvas, installCanvasGlobals } from '../graphics/canvas2d';
 import { installWebGPU } from '../graphics/webgpu.ts';
+import { installStreamBindings } from '../media/stream-bindings';
+import { installAudioBindings } from '../media/audio-bindings';
+import { installTrackBindings } from '../media/track-bindings';
+import { installMediaCapabilities } from '../media/capabilities';
 import RELEASE_SYNC from '@jitl/quickjs-wasmfile-release-sync';
 
 type MediaQueryListRecord = {
@@ -83,6 +87,9 @@ export class ScriptRuntime {
   private mutationRecordFactory: QuickJSHandle | null = null;
   private mutationObserverHandles = new Map<number, { callback: QuickJSHandle; observer: QuickJSHandle }>();
   private domProxyFactories: QuickJSHandle | null = null;
+  private disposeStreamBindings: (() => void) | null = null;
+  private disposeAudioBindings: (() => void) | null = null;
+  private trackBindings: ReturnType<typeof installTrackBindings> | null = null;
   private timerSeq = 1;
   private listenerSeq = 1;
   private taskStartTime = 0;
@@ -120,6 +127,9 @@ export class ScriptRuntime {
   }
 
   dispose() {
+    this.disposeStreamBindings?.(); this.disposeStreamBindings = null;
+    this.disposeAudioBindings?.(); this.disposeAudioBindings = null;
+    this.trackBindings?.dispose(); this.trackBindings = null;
     this.gpuBridge?.dispose();
     // Detached surfaces remain usable for the lifetime of this document realm.
     // Release every guest-owned bitmap when its runtime is disposed.
@@ -976,7 +986,20 @@ export class ScriptRuntime {
         node.textContent = ctx.getString(v);
       });
     }
+    if (node.nodeType === 1 && node.tagName === 'track') {
+      def('track', () => this.trackBindings?.wrap(this.engine.media.tracks.track(node), 'track') ?? ctx.null);
+      def('readyState', () => ctx.newNumber(this.engine.media.tracks.ready(node)));
+      for (const [key, value] of Object.entries({ NONE: 0, LOADING: 1, LOADED: 2, ERROR: 3 })) this.setPropD(obj, key, ctx.newNumber(value));
+    }
     if (node.nodeType === 1 && (node.tagName === 'video' || node.tagName === 'audio')) {
+      def('textTracks', () => this.trackBindings?.wrap(this.engine.media.tracks.list(node), 'list') ?? ctx.null);
+      this.setPropD(obj, 'addTextTrack', ctx.newFunction('addTextTrack', (kind, label, language) => {
+        try {
+          const id = this.engine.media.tracks.list(node);
+          const track = this.engine.media.tracks.invoke(id, 'add', [ctx.getString(kind), label ? ctx.getString(label) : '', language ? ctx.getString(language) : '']);
+          return this.trackBindings?.wrap(track, 'track') ?? ctx.null;
+        } catch (error: any) { return { error: ctx.newError(error?.message ?? String(error)) }; }
+      }));
       const session = () => this.engine.media.get(node);
       const media = () => session()?.media;
       for (const name of ['currentTime', 'volume', 'playbackRate', 'defaultPlaybackRate'] as const) {
@@ -1832,6 +1855,7 @@ export class ScriptRuntime {
     setProp(nav, 'languages', (() => { const a = ctx.newArray(); this.arrayPush(a, ctx.newString('es')); return a; })());
     setProp(nav, 'platform', ctx.newString('AuroraSandbox'));
     ctx.setProp(nav, 'sendBeacon', ctx.newFunction('sendBeacon', () => ctx.newNumber(0)));
+    installMediaCapabilities(ctx, nav, () => this.pumpJobs());
     setProp(global, 'navigator', nav);
     this.gpuBridge = installWebGPU(ctx, this.graphics.gpu, () => this.pumpJobs());
 
@@ -2533,6 +2557,16 @@ export class ScriptRuntime {
 })();
 `;
       this.evalScript(guestSource, '<aurora-formdata>');
+    });
+
+    step('media-source-bindings', () => {
+      if (this.engine.media?.streams) this.disposeStreamBindings = installStreamBindings(ctx, this.engine.media.streams, (fn, args) => this.callFunction(fn, null, args));
+    });
+    step('text-track-bindings', () => {
+      if (this.engine.media?.tracks) this.trackBindings = installTrackBindings(ctx, this.engine.media.tracks, (fn, args) => this.callFunction(fn, null, args));
+    });
+    step('web-audio-bindings', () => {
+      if (this.engine.media?.audio) this.disposeAudioBindings = installAudioBindings(ctx, this.engine.media.audio, (fn, args) => this.callFunction(fn, null, args), () => this.pumpJobs());
     });
 
     step('alert-confirm-prompt-consola', () => {
