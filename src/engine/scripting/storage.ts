@@ -233,10 +233,16 @@ export class EngineStorage {
   beginDocument(url: string, baseUrl = 'about:blank'): void {
     let parsedUrl: URL;
     try {
-      parsedUrl = new URL(url, baseUrl);
+      // Absolute document URLs are valid even if the prior document URL was a
+      // relative path. Only relative inputs need the base URL to resolve.
+      parsedUrl = new URL(url);
     } catch {
-      this.originKey = `opaque:${++this.opaqueOriginSequence}`;
-      return;
+      try {
+        parsedUrl = new URL(url, baseUrl);
+      } catch {
+        this.originKey = `opaque:${++this.opaqueOriginSequence}`;
+        return;
+      }
     }
 
     this.originKey = parsedUrl.origin === 'null'

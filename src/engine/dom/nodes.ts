@@ -3,7 +3,7 @@
 // al motor (invalidación de render, estado de pseudo-clases, listeners).
 
 
-import { matchesSelector, parseSelectorList } from '../css/matcher';
+import { chargeSelectorMatchBudget, matchesSelector, parseSelectorList, type SelectorMatchBudget } from '../css/matcher';
 import { InlineStyleDeclaration } from '../css/styledecl';
 import { EngineEvent, dispatchEvent } from '../events/events';
 import { hasMutationObservers, queueMutationRecord } from './mutation';
@@ -1624,26 +1624,27 @@ export class Element extends DomNode {
     }
     return null;
   }
-  querySelector(selector: string): Element | null {
-    return this.querySelectorAll(selector)[0] ?? null;
+  querySelector(selector: string, maxVisitedNodes?: number, budget?: SelectorMatchBudget): Element | null {
+    chargeSelectorMatchBudget(budget, selector.length);
+    const ast = parseSelectorList(selector);
+    if (!ast) return null;
+    const root = this as DomNode;
+    return collectBoundedElements(root, undefined, maxVisitedNodes,
+      element => matchesSelector(element, selector, ast, root as Element, undefined, budget),
+      budget, true)[0] ?? null;
   }
-  querySelectorAll(selector: string): Element[] {
+  querySelectorAll(
+    selector: string,
+    maxResults?: number,
+    maxVisitedNodes?: number,
+    budget?: SelectorMatchBudget,
+  ): Element[] {
+    chargeSelectorMatchBudget(budget, selector.length);
     const ast = parseSelectorList(selector);
     if (!ast) return [];
-    const out: Element[] = [];
     const root = this as DomNode;
-    const visit = (node: DomNode) => {
-      for (const child of node.childNodes) {
-        if (child.nodeType === ELEMENT_NODE) {
-          const c = child as Element;
-          // el propio root no se incluye; los descendientes sí
-          if (c !== root && matchesSelector(c, selector, ast, root as Element)) out.push(c);
-          visit(c);
-        }
-      }
-    };
-    visit(root);
-    return out;
+    return collectBoundedElements(root, maxResults, maxVisitedNodes,
+      element => matchesSelector(element, selector, ast, root as Element, undefined, budget), budget);
   }
 
   /** @internal Create the shallow element state used by the bounded Node clone. */
@@ -1715,9 +1716,11 @@ export class Element extends DomNode {
 // ---------------------------------------------------------------------------
 function collectBoundedElements(
   root: DomNode,
-  maxResults: number,
-  maxVisitedNodes: number,
+  maxResults: number | undefined,
+  maxVisitedNodes: number | undefined,
   matches: (element: Element) => boolean,
+  budget?: SelectorMatchBudget,
+  stopAtFirst = false,
 ): Element[] {
   const results: Element[] = [];
   const stack: Array<{ node: DomNode; childIndex: number }> = [{ node: root, childIndex: 0 }];
@@ -1728,14 +1731,20 @@ function collectBoundedElements(
       stack.pop();
       continue;
     }
-    if (visited >= maxVisitedNodes) throw new Error(`DOM traversal exceeds the ${maxVisitedNodes}-node limit`);
+    if (maxVisitedNodes !== undefined && visited >= maxVisitedNodes) {
+      throw new Error(`DOM traversal exceeds the ${maxVisitedNodes}-node limit`);
+    }
     const node = frame.node.childNodes[frame.childIndex++];
     visited++;
+    chargeSelectorMatchBudget(budget);
     if (node.nodeType === ELEMENT_NODE) {
       const element = node as Element;
       if (matches(element)) {
-        if (results.length >= maxResults) throw new Error(`DOM result exceeds the ${maxResults}-item sequence limit`);
+        if (maxResults !== undefined && results.length >= maxResults) {
+          throw new Error(`DOM result exceeds the ${maxResults}-item sequence limit`);
+        }
         results.push(element);
+        if (stopAtFirst) return results;
       }
     }
     stack.push({ node, childIndex: 0 });
@@ -1863,14 +1872,49 @@ export class Document extends DomNode {
     return collectBoundedElements(this, maxResults, maxVisitedNodes,
       element => tokens.every(token => element.classList.contains(token)));
   }
-  querySelector(selector: string): Element | null { return this.querySelectorAll(selector)[0] ?? null; }
-  querySelectorAll(selector: string): Element[] {
+  querySelector(
+    selector: string,
+    maxVisitedNodes?: number,
+    budget?: SelectorMatchBudget,
+  ): Element | null {
+    chargeSelectorMatchBudget(budget, selector.length);
+    const root = this.documentElement;
+    if (!root) return null;
+    if (maxVisitedNodes !== undefined && maxVisitedNodes <= 0) {
+      throw new Error(`DOM traversal exceeds the ${maxVisitedNodes}-node limit`);
+    }
+    const ast = parseSelectorList(selector);
+    if (!ast) return null;
+    chargeSelectorMatchBudget(budget);
+    if (matchesSelector(root, selector, ast, root, undefined, budget)) return root;
+    const remainingNodes = maxVisitedNodes === undefined ? undefined : maxVisitedNodes - 1;
+    return root.querySelector(selector, remainingNodes, budget);
+  }
+  querySelectorAll(
+    selector: string,
+    maxResults?: number,
+    maxVisitedNodes?: number,
+    budget?: SelectorMatchBudget,
+  ): Element[] {
+    chargeSelectorMatchBudget(budget, selector.length);
     const root = this.documentElement;
     if (!root) return [];
+    if (maxVisitedNodes !== undefined && maxVisitedNodes <= 0) {
+      throw new Error(`DOM traversal exceeds the ${maxVisitedNodes}-node limit`);
+    }
     const ast = parseSelectorList(selector);
     if (!ast) return [];
-    const matches = matchesSelector(root, selector, ast, root) ? [root] : [];
-    return matches.concat(root.querySelectorAll(selector));
+    const results: Element[] = [];
+    chargeSelectorMatchBudget(budget);
+    if (matchesSelector(root, selector, ast, root, undefined, budget)) {
+      if (maxResults !== undefined && results.length >= maxResults) {
+        throw new Error(`DOM result exceeds the ${maxResults}-item sequence limit`);
+      }
+      results.push(root);
+    }
+    const remainingResults = maxResults === undefined ? undefined : maxResults - results.length;
+    const remainingNodes = maxVisitedNodes === undefined ? undefined : maxVisitedNodes - 1;
+    return results.concat(root.querySelectorAll(selector, remainingResults, remainingNodes, budget));
   }
 
   get scripts(): Element[] { return this.getElementsByTagName('script'); }
