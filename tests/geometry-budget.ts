@@ -47,7 +47,7 @@ const empty = { parentElement: null, _primaryBox: null };
 assert.deepEqual(geometry.clientRectsFor(empty, budget(4, 0)), []);
 assert.equal(geometry.boundingClientRectFor(empty, budget(4, 0)), null);
 
-const lineOwner = {
+const lineOwner: any = {
   fragments: [
     { element: null, lineIndex: 0, x: 0, y: 20, width: 8, height: 4 },
     { element: null, lineIndex: 1, x: 0, y: 0, width: 9, height: 4 },
