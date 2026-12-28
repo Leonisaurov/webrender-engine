@@ -24,6 +24,10 @@ import { ResourceLoader } from './resources/resources';
 import { AnimationEngine } from './animation/animation';
 import { ScriptRuntime } from './js/runtime';
 import { LuaScriptRuntime } from './lua/runtime';
+import { resolveVirtualFetchUrl } from './scripting/virtual-fetch-origin';
+
+const MAX_PRELOADED_LUA_MODULES = 64;
+const MAX_PRELOADED_LUA_MODULE_BYTES = 4 * 1024 * 1024;
 import { isFocusable } from './events/events';
 import { measureText } from './text/metrics';
 
@@ -395,6 +399,8 @@ export interface EngineOptions {
   mediaFeatures?: Partial<MediaFeatures>;
   /** CSS environment values such as safe-area insets or viewport segments. */
   environmentVariables?: Record<string, string | number>;
+  /** Per-document script policy. Omitted languages stay enabled for compatibility. */
+  pageScripting?: { javascript?: boolean; lua?: boolean };
 }
 
 export interface MediaFeatures {
@@ -456,6 +462,9 @@ export class RenderEngine {
   showScrollbars: boolean;
   viewport: { width: number; height: number };
   mediaFeatures: MediaFeatures;
+  pageScripting: { javascript: boolean; lua: boolean };
+  preloadedLuaModuleSources = new Map<string, string>();
+  private preloadedLuaModuleBytes = 0;
   private environmentVariables = new Map<string, string>();
   private mediaFeatureOverrides = new Set<keyof MediaFeatures>();
   private hostMediaFeatureListeners: Array<{ query: MediaQueryList; listener: (event: MediaQueryListEvent) => void }> = [];
@@ -543,7 +552,9 @@ export class RenderEngine {
       if (key) this.environmentVariables.set(key, String(value));
     }
     this.dpr = opts.dpr ?? (typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1);
+    this.pageScripting = { javascript: opts.pageScripting?.javascript ?? true, lua: opts.pageScripting?.lua ?? true };
     this.mediaFeatures = { ...detectMediaFeatures(), ...opts.mediaFeatures };
+    if (opts.mediaFeatures?.scripting === undefined) this.mediaFeatures.scripting = this.pageScripting.javascript || this.pageScripting.lua ? 'enabled' : 'none';
     for (const key of Object.keys(opts.mediaFeatures ?? {}) as Array<keyof MediaFeatures>) this.mediaFeatureOverrides.add(key);
     this.showScrollbars = opts.showScrollbars ?? true;
     const ctx = this.canvas.getContext('2d')!;
@@ -849,6 +860,7 @@ export class RenderEngine {
     // 5. Scripts
     console.log('[aurora] fase: scripts');
     const scripts = this.document.getElementsByTagName('script');
+    await this.preloadLuaModules(scripts, url);
     this.status = 'ejecutando scripts';
     if (!this.scriptRuntime) {
       this.scriptRuntime = await ScriptRuntime.create(this);
@@ -858,6 +870,7 @@ export class RenderEngine {
     for (const script of scripts) {
       const type = (script.getAttribute('type') ?? '').trim().toLowerCase();
       const isLua = type === 'text/lua';
+      if (isLua && !this.pageScripting.lua) continue;
       if (!isLua && type && !['text/javascript', 'application/javascript', 'module', ''].includes(type)) continue;
       const src = script.getAttribute('src');
       if (src) {
@@ -907,7 +920,48 @@ export class RenderEngine {
     this.events = this.input;
   }
 
+  getPreloadedLuaModule(url: string): string | null {
+    try { return this.preloadedLuaModuleSources.get(new URL(url).href) ?? null; }
+    catch { return null; }
+  }
+
+  private async preloadLuaModules(scripts: Element[], documentUrl: string): Promise<void> {
+    this.preloadedLuaModuleSources.clear();
+    this.preloadedLuaModuleBytes = 0;
+    if (!this.pageScripting.lua) return;
+    const declarations = scripts.filter(script =>
+      (script.getAttribute('type') ?? '').trim().toLowerCase() === 'text/lua-module');
+    if (declarations.length > MAX_PRELOADED_LUA_MODULES) {
+      this.log(`Lua module declaration limit exceeded (${MAX_PRELOADED_LUA_MODULES})`, 'error', 'engine');
+    }
+    for (const script of declarations.slice(0, MAX_PRELOADED_LUA_MODULES)) {
+      const src = script.getAttribute('src');
+      if (!src) { this.log('[lua] text/lua-module requires src', 'error', 'engine'); continue; }
+      const resolved = this.resources.resolveUrl(src, documentUrl);
+      try {
+        const response = await fetch(resolved);
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const source = await response.text();
+        const sourceBytes = new TextEncoder().encode(source).byteLength;
+        const moduleUrl = new URL(resolveVirtualFetchUrl(documentUrl, resolved));
+        if (!['http:', 'https:'].includes(moduleUrl.protocol)) throw new Error('Lua modules require HTTP(S) URLs');
+        moduleUrl.hash = '';
+        const key = moduleUrl.href;
+        if (this.preloadedLuaModuleSources.has(key)) continue;
+        if (this.preloadedLuaModuleSources.size >= MAX_PRELOADED_LUA_MODULES ||
+            this.preloadedLuaModuleBytes + sourceBytes > MAX_PRELOADED_LUA_MODULE_BYTES) {
+          throw new Error(`preloaded Lua module budget exceeded (${MAX_PRELOADED_LUA_MODULE_BYTES} bytes)`);
+        }
+        this.preloadedLuaModuleSources.set(key, source);
+        this.preloadedLuaModuleBytes += sourceBytes;
+      } catch (error: any) {
+        this.log(`[lua] failed to preload module ${src}: ${error?.message ?? error}`, 'error', 'engine');
+      }
+    }
+  }
+
   async runLuaScript(code: string, filename: string): Promise<boolean> {
+    if (!this.pageScripting.lua) return false;
     try {
       this.luaRuntime ??= await LuaScriptRuntime.create(this);
       return this.luaRuntime.execute(code, filename);
