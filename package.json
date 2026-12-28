@@ -143,7 +143,22 @@
     "test:graphics-webgl-unit": "node --test tests/graphics-webgl-unit.mjs",
     "test:graphics-webgl": "node tests/graphics-webgl.mjs",
     "test:graphics-webgpu-unit": "node --test tests/graphics-webgpu-unit.mjs",
-    "test:graphics-webgpu": "node tests/graphics-webgpu.mjs"
+    "test:graphics-webgpu": "node tests/graphics-webgpu.mjs",
+    "build:android-engine": "node scripts/build-android-engine.mjs",
+    "test:network-backend": "node tests/network-backend.mjs",
+    "test:text-backend": "node tests/text-backend.mjs",
+    "test:scheduler-backend": "node tests/scheduler-backend.mjs",
+    "test:android-scheduler": "node tests/android-scheduler.mjs",
+    "test:android-guest-runtime": "node tests/android-guest-runtime.mjs",
+    "test:android-canvas-element": "node tests/android-canvas-element.mjs",
+    "test:android-scripting-disabled": "node tests/android-scripting-disabled.mjs",
+    "test:android-canvas-input": "node tests/android-canvas-input.mjs",
+    "test:android-canvas-path": "node tests/android-canvas-path.mjs",
+    "test:android-engine-input": "node tests/android-engine-input.mjs",
+    "test:android-pointer-events": "node tests/android-pointer-events.mjs",
+    "test:android-url-origin": "node tests/android-url-origin.mjs",
+    "test:android-text-backend": "node tests/android-text-backend.mjs",
+    "test:script-runtime-lazy": "node tests/script-runtime-lazy.mjs"
   },
   "dependencies": {
     "@jitl/quickjs-wasmfile-release-sync": "^0.32.0",
