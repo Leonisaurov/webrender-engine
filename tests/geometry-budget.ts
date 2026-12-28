@@ -82,6 +82,11 @@ assert.throws(
   'projection over budget fails instead of skipping transform-chain work accounting',
 );
 
+const reusedBudget = budget(6, 2);
+assert.equal(geometry.clientRectsFor(fragments, reusedBudget).length, 2);
+assert.equal(geometry.clientRectsFor(fragments, reusedBudget).length, 2,
+  'separate geometry operations receive independent work counters even when they reuse a policy object');
+
 const before = flushes;
 assert.deepEqual(geometry.clientRectsFor(fragments, budget(32, 2)).length, 2);
 assert.deepEqual(geometry.clientRectsFor(fragments, budget(32, 2)).length, 2);
