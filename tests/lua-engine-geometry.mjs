@@ -22,6 +22,11 @@ try {
         const block = document.getElementById('block');
         const b = block.getBoundingClientRect();
         document.getElementById('block').setAttribute('data-js-union', [b.x,b.y,b.width,b.height].join(','));
+        const snapshot = block.getBoundingClientRect();
+        const snapshotX = snapshot.x;
+        try { snapshot.x = snapshotX + 1000; } catch {}
+        block.style.height = '176px';
+        block.setAttribute('data-js-snapshot', snapshot.x === snapshotX ? 'stable' : 'mutable');
         const empty = document.createElement('div').getBoundingClientRect();
         block.setAttribute('data-js-empty', [empty.x,empty.y,empty.width,empty.height].join(','));
         block.setAttribute('data-js-centers', Array.from(block.getClientRects(), r => {
@@ -51,6 +56,11 @@ try {
         inline:setAttribute("data-lua-inline", encode(inline:getClientRects()))
         local b = block:getBoundingClientRect()
         block:setAttribute("data-lua-union", table.concat({tostring(b.x), tostring(b.y), tostring(b.width), tostring(b.height)}, ","))
+        local snapshot = block:getBoundingClientRect()
+        local snapshotX = snapshot.x
+        local assigned = pcall(function() snapshot.x = snapshotX + 1000 end)
+        block.style.height = "172px"
+        block:setAttribute("data-lua-snapshot", snapshot.x == snapshotX and (not assigned and "readonly-stable" or "stable") or "mutable")
         local empty = document:createElement("div"):getBoundingClientRect()
         block:setAttribute("data-lua-empty", table.concat({tostring(empty.x), tostring(empty.y), tostring(empty.width), tostring(empty.height)}, ","))
         local centers = {}
@@ -90,6 +100,8 @@ try {
       luaInline: inline.getAttribute('data-lua-inline'),
       jsUnion: block.getAttribute('data-js-union'),
       luaUnion: block.getAttribute('data-lua-union'),
+      jsSnapshot: block.getAttribute('data-js-snapshot'),
+      luaSnapshot: block.getAttribute('data-lua-snapshot'),
       jsEmpty: block.getAttribute('data-js-empty'),
       luaEmpty: block.getAttribute('data-lua-empty'),
       jsCenters: block.getAttribute('data-js-centers'),
@@ -117,6 +129,8 @@ try {
   assert.equal(result.luaBlock, result.jsBlock, 'Lua and QuickJS must return the same ordered block rectangles');
   assert.equal(result.luaInline, result.jsInline, 'Lua and QuickJS must return the same ordered inline rectangles');
   assert.equal(result.luaUnion, result.jsUnion, 'Lua and QuickJS must return the same bounding union');
+  assert.equal(result.jsSnapshot, 'stable', 'QuickJS rectangle snapshots are read-only and remain stable after style mutation');
+  assert.ok(['stable', 'readonly-stable'].includes(result.luaSnapshot), 'Lua rectangle snapshots remain stable after style mutation');
   assert.equal(result.jsEmpty, '0,0,0,0', 'QuickJS detached geometry follows empty DOMRect behavior');
   assert.equal(result.luaEmpty, result.jsEmpty, 'Lua preserves the detached empty rectangle value');
   assert.equal(result.luaCenters, result.jsCenters, 'Lua and QuickJS use the same fragment-aware hit-test targets');
