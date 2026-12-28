@@ -50,7 +50,7 @@ try {
   }
 
   const recovered = await query('getClientRects', { maxWork: 65536, maxResults: 8, operation: 'geometry recovery test' });
-  assert.equal(recovered.threw, false, 'a failed query must not poison the runtime');
+  assert.equal(recovered.threw, false, 'a failed query must not poison the runtime: ' + JSON.stringify(recovered));
   assert.equal(recovered.count, 1);
   const freshness = await page.evaluate(() => {
     const runtime = window.__ENGINE__.scriptRuntime;
