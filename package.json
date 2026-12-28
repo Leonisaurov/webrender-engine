@@ -123,7 +123,8 @@
     "test:css-svg-pattern-3d": "node tests/css-svg-pattern-3d.mjs",
     "test:svg-pattern-rendering": "node tests/svg-pattern-rendering.mjs",
     "test:css-background-position-three-values": "node tests/css-background-position-three-values.mjs",
-    "build:lua-wasm": "bash scripts/build-lua-wasm.sh"
+    "build:lua-wasm": "bash scripts/build-lua-wasm.sh",
+    "test:lua-engine-geometry": "node tests/lua-engine-geometry.mjs"
   },
   "dependencies": {
     "@jitl/quickjs-wasmfile-release-sync": "^0.32.0",

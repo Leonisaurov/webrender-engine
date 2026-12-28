@@ -94,6 +94,8 @@ jobs:
             command: bun tests/geometry-budget.ts
           - suite: geometry-budget-quickjs-errors
             command: node tests/geometry-budget-guest.mjs
+          - suite: lua-engine-geometry-parity
+            command: node tests/lua-engine-geometry.mjs
           - suite: multicol-breaks
             command: node tests/multicol-breaks.mjs
           - suite: multicol-inline-widows-orphans
