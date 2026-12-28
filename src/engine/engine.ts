@@ -484,6 +484,7 @@ export class RenderEngine {
   animationEngine: AnimationEngine;
   resources: ResourceLoader;
   readonly storageManager = new EngineStorage('about:blank', getBrowserStorageBackends());
+  private luaModulePreloadController: AbortController | null = null;
   get localStorageArea(): StorageArea { return this.storageManager.localStorageArea; }
   get sessionStorageArea(): StorageArea { return this.storageManager.sessionStorageArea; }
   scriptRuntime: ScriptRuntime | null = null;
@@ -499,6 +500,7 @@ export class RenderEngine {
   ready = false;
   loadError: string | null = null;
   status = '';
+  private dialogModalSequence = 0;
   private styleVersion = 0;
   private backdropRevision = 0;
   private fullCascade = true; // invalidate('style') fuerza recascada completa
@@ -663,6 +665,14 @@ export class RenderEngine {
   // -----------------------------------------------------------------------
   // Carga de documentos
   // -----------------------------------------------------------------------
+  showModal(dialog: Element): void {
+    if (dialog.tagName !== 'dialog' || dialog.hasAttribute('open')) return;
+    dialog.setAttribute('open', '');
+    dialog._state.modal = true;
+    dialog._state.modalOrder = ++this.dialogModalSequence;
+    this.invalidate('style');
+  }
+
   async loadUrl(url: string): Promise<void> {
     try {
       const res = await fetch(url);
@@ -762,6 +772,8 @@ export class RenderEngine {
   }
 
   async loadDocument(html: string, url: string = 'about:blank'): Promise<void> {
+    this.luaModulePreloadController?.abort();
+    this.luaModulePreloadController = new AbortController();
     // Each parsed document owns distinct guest wrappers around its DOM. Dispose
     // both runtimes before replacing the document so globals never retain old nodes.
     this.scriptRuntime?.dispose();
@@ -933,6 +945,7 @@ export class RenderEngine {
   }
 
   private async preloadLuaModules(scripts: Element[], documentUrl: string): Promise<void> {
+    const controller = this.luaModulePreloadController;
     this.preloadedLuaModuleSources.clear();
     this.preloadedLuaModuleBytes = 0;
     if (!this.pageScripting.lua) return;
@@ -942,15 +955,18 @@ export class RenderEngine {
       this.log(`Lua module declaration limit exceeded (${MAX_PRELOADED_LUA_MODULES})`, 'error', 'engine');
     }
     for (const script of declarations.slice(0, MAX_PRELOADED_LUA_MODULES)) {
+      if (!controller || controller.signal.aborted || controller !== this.luaModulePreloadController) return;
       const src = script.getAttribute('src');
       if (!src) { this.log('[lua] text/lua-module requires src', 'error', 'engine'); continue; }
       const resolved = this.resources.resolveUrl(src, documentUrl);
       try {
         const requestUrl = resolveVirtualFetchUrl(documentUrl, resolved);
-        const response = await fetch(requestUrl, { credentials: 'omit', redirect: 'error' });
+        const response = await fetch(requestUrl, { credentials: 'omit', redirect: 'error', signal: controller.signal });
+        if (controller.signal.aborted || controller !== this.luaModulePreloadController) return;
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const moduleUrl = new URL(resolveVirtualFetchResponseUrl(documentUrl, requestUrl, response.url || requestUrl));
         const source = await response.text();
+        if (controller.signal.aborted || controller !== this.luaModulePreloadController) return;
         const sourceBytes = new TextEncoder().encode(source).byteLength;
         if (!['http:', 'https:'].includes(moduleUrl.protocol)) throw new Error('Lua modules require HTTP(S) URLs');
         moduleUrl.hash = '';
@@ -963,6 +979,7 @@ export class RenderEngine {
         this.preloadedLuaModuleSources.set(key, source);
         this.preloadedLuaModuleBytes += sourceBytes;
       } catch (error: any) {
+        if (controller.signal.aborted || controller !== this.luaModulePreloadController) return;
         this.log(`[lua] failed to preload module ${src}: ${error?.message ?? error}`, 'error', 'engine');
       }
     }

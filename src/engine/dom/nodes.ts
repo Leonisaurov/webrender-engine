@@ -723,6 +723,34 @@ export class DomNode {
     if (this.nodeType === TEXT_NODE) out = (this as unknown as Text).data;
     return out;
   }
+  textContentBounded(maxVisitedNodes: number, maxBytes: number): string {
+    if (this.nodeType === TEXT_NODE || this.nodeType === COMMENT_NODE) {
+      const value = String((this as any).data ?? '');
+      if (measureUtf8BytesAtMost(value, maxBytes) === null) {
+        throw new Error(`DOM textContent exceeds the ${maxBytes}-byte output limit`);
+      }
+      return value;
+    }
+    const parts: string[] = [];
+    let totalBytes = 0;
+    const pending: DomNode[] = [];
+    for (let index = this.childNodes.length - 1; index >= 0; index--) pending.push(this.childNodes[index]);
+    let visited = 0;
+    while (pending.length > 0) {
+      if (visited >= maxVisitedNodes) throw new Error(`DOM traversal exceeds the ${maxVisitedNodes}-node limit`);
+      const node = pending.pop()!;
+      visited++;
+      if (node.nodeType === TEXT_NODE || node.nodeType === COMMENT_NODE) {
+        const value = String((node as any).data ?? '');
+        const bytes = measureUtf8BytesAtMost(value, maxBytes - totalBytes);
+        if (bytes === null) throw new Error(`DOM textContent exceeds the ${maxBytes}-byte output limit`);
+        totalBytes += bytes;
+        parts.push(value);
+      }
+      for (let index = node.childNodes.length - 1; index >= 0; index--) pending.push(node.childNodes[index]);
+    }
+    return parts.join('');
+  }
   set textContent(value: string) {
     if (this.nodeType === TEXT_NODE || this.nodeType === COMMENT_NODE) {
       (this as any).data = String(value);
@@ -1476,6 +1504,32 @@ export class Element extends DomNode {
 // ---------------------------------------------------------------------------
 // Document
 // ---------------------------------------------------------------------------
+function collectBoundedElements(
+  root: DomNode,
+  maxResults: number,
+  maxVisitedNodes: number,
+  matches: (element: Element) => boolean,
+): Element[] {
+  const results: Element[] = [];
+  const pending: DomNode[] = [];
+  for (let index = root.childNodes.length - 1; index >= 0; index--) pending.push(root.childNodes[index]);
+  let visited = 0;
+  while (pending.length > 0) {
+    if (visited >= maxVisitedNodes) throw new Error(`DOM traversal exceeds the ${maxVisitedNodes}-node limit`);
+    const node = pending.pop()!;
+    visited++;
+    if (node.nodeType === ELEMENT_NODE) {
+      const element = node as Element;
+      if (matches(element)) {
+        if (results.length >= maxResults) throw new Error(`DOM result exceeds the ${maxResults}-item sequence limit`);
+        results.push(element);
+      }
+    }
+    for (let index = node.childNodes.length - 1; index >= 0; index--) pending.push(node.childNodes[index]);
+  }
+  return results;
+}
+
 export class Document extends DomNode {
   documentElement: Element | null = null;
   head: Element | null = null;
@@ -1523,9 +1577,16 @@ export class Document extends DomNode {
   createDocumentFragment(): DocumentFragment { return new DocumentFragment(this); }
   createEvent(): any { return {}; }
 
-  getElementById(id: string): Element | null {
-    for (const d of this.descendants()) {
-      if (d.nodeType === ELEMENT_NODE && (d as Element).getAttribute('id') === id) return d as Element;
+  getElementById(id: string, maxVisitedNodes = MAX_DOM_TRAVERSAL_NODES): Element | null {
+    const pending: DomNode[] = [];
+    for (let index = this.childNodes.length - 1; index >= 0; index--) pending.push(this.childNodes[index]);
+    let visited = 0;
+    while (pending.length > 0) {
+      if (visited >= maxVisitedNodes) throw new Error(`DOM traversal exceeds the ${maxVisitedNodes}-node limit`);
+      const node = pending.pop()!;
+      visited++;
+      if (node.nodeType === ELEMENT_NODE && (node as Element).getAttribute('id') === id) return node as Element;
+      for (let index = node.childNodes.length - 1; index >= 0; index--) pending.push(node.childNodes[index]);
     }
     return null;
   }
@@ -1558,15 +1619,31 @@ export class Document extends DomNode {
       docY: clientY + scroll.y,
     }) ?? []).map((hit: { element: Element }) => hit.element);
   }
-  getElementsByTagName(tag: string): Element[] {
+  getElementsByTagName(
+    tag: string,
+    maxResults = MAX_DOM_TRAVERSAL_NODES,
+    maxVisitedNodes = MAX_DOM_TRAVERSAL_NODES,
+  ): Element[] {
     const lower = tag.toLowerCase();
-    return [...this.descendants()].filter(n =>
-      n.nodeType === ELEMENT_NODE && (lower === '*' || (n as Element).tagName === lower)) as Element[];
+    return collectBoundedElements(this, maxResults, maxVisitedNodes,
+      element => lower === '*' || element.tagName === lower);
   }
-  getElementsByClassName(cls: string): Element[] {
+  getElementsByName(
+    name: string,
+    maxResults = MAX_DOM_TRAVERSAL_NODES,
+    maxVisitedNodes = MAX_DOM_TRAVERSAL_NODES,
+  ): Element[] {
+    return collectBoundedElements(this, maxResults, maxVisitedNodes,
+      element => element.getAttribute('name') === name);
+  }
+  getElementsByClassName(
+    cls: string,
+    maxResults = MAX_DOM_TRAVERSAL_NODES,
+    maxVisitedNodes = MAX_DOM_TRAVERSAL_NODES,
+  ): Element[] {
     const tokens = cls.split(/\s+/).filter(Boolean);
-    return [...this.descendants()].filter(n =>
-      n.nodeType === ELEMENT_NODE && tokens.every(t => (n as Element).classList.contains(t))) as Element[];
+    return collectBoundedElements(this, maxResults, maxVisitedNodes,
+      element => tokens.every(token => element.classList.contains(token)));
   }
   querySelector(selector: string): Element | null { return this.querySelectorAll(selector)[0] ?? null; }
   querySelectorAll(selector: string): Element[] {

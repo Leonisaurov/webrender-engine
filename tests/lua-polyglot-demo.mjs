@@ -66,6 +66,8 @@ try {
     engine.canvas.dispatchEvent(mouse('mouseup', 0));
     return {
       progress: engine.document.getElementById('app').getAttribute('data-progress'),
+      storedIntention: engine.localStorageArea.getItem('aurora-focus:intention'),
+      storageLength: engine.localStorageArea.length,
       pressed: button.getAttribute('aria-pressed'),
       fillWidth: engine.document.getElementById('progress-fill').style.getPropertyValue('width'),
     };
@@ -89,12 +91,14 @@ try {
     const app = engine.document.getElementById('app');
     return {
       progress: app.getAttribute('data-progress'),
+      storedIntention: engine.localStorageArea.getItem('aurora-focus:intention'),
+      storageLength: engine.localStorageArea.length,
       pressed: engine.document.getElementById('step-intention').getAttribute('aria-pressed'),
       scriptRuntime: engine.scriptRuntime,
       luaRuntime: engine.luaRuntime !== null,
     };
   });
-  assert.equal(afterReload.progress, '1/3/33', 'planner state should restore from Aurora Storage');
+  assert.equal(afterReload.progress, '1/3/33', JSON.stringify(afterReload));
   assert.equal(afterReload.pressed, 'true');
   assert.equal(afterReload.scriptRuntime, null);
   assert.equal(afterReload.luaRuntime, true);
