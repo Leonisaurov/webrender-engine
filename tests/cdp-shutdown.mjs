@@ -7,10 +7,10 @@ import pw, { launch as launchChromium, launchForTests } from './cdp.mjs';
 const profiles = () => new Set(readdirSync(tmpdir()).filter(name => name.startsWith('aurora-cdp-')));
 const processGroupMembers = (groupId) => {
   if (process.platform !== 'linux') return [];
-  return readdirSync('/proc').filter(name => /^\\d+$/.test(name)).flatMap(pid => {
+  return readdirSync('/proc').filter(name => /^\d+$/.test(name)).flatMap(pid => {
     try {
       const stat = readFileSync(`/proc/${pid}/stat`, 'utf8');
-      const fields = stat.slice(stat.lastIndexOf(')') + 2).trim().split(/\\s+/);
+      const fields = stat.slice(stat.lastIndexOf(')') + 2).trim().split(/\s+/);
       return Number(fields[2]) === groupId && !['Z', 'X'].includes(fields[0]) ? [Number(pid)] : [];
     } catch (error) {
       if (error.code === 'ENOENT' || error.code === 'ESRCH') return [];
@@ -170,7 +170,16 @@ if (process.platform === 'linux') {
   try {
     writeFileSync(wrapper, script);
     chmodSync(wrapper, 0o700);
-    const failure = await pw.chromium.launch({ executablePath: wrapper, startupTimeoutMs: 300 })
+    let sawKnownLiveChild = false;
+    const failure = await launchForTests(
+      { executablePath: wrapper, startupTimeoutMs: 300 },
+      { inspectProcessGroup: (groupId) => {
+        const members = processGroupMembers(groupId);
+        const childPid = existsSync(pidFile) ? Number(readFileSync(pidFile, 'utf8').trim()) : 0;
+        if (childPid > 0 && members.includes(childPid)) sawKnownLiveChild = true;
+        return members.map(pid => ({ pid, state: 'live' }));
+      } },
+    )
       .then(() => null, error => error);
     assert(failure, 'stubborn Chromium wrapper unexpectedly exposed DevTools');
     assert.match(failure.errors?.[0]?.message ?? failure.message, /DevTools/);
@@ -178,8 +187,9 @@ if (process.platform === 'linux') {
     const childPid = Number(readFileSync(pidFile, 'utf8').trim());
     const rootPid = Number(readFileSync(rootPidFile, 'utf8').trim());
     assert(childPid > 0 && rootPid > 0, 'stubborn process PIDs were not recorded');
+    assert.equal(sawKnownLiveChild, true, 'process-group inspector did not see the known live owned child before shutdown');
     assert.equal(isLivePid(childPid), false, `stubborn Chromium child ${childPid} survived shutdown`);
-    assert.deepEqual(processGroupMembers(rootPid), [], `Chromium process group ${rootPid} still contains live members`);
+    assert.deepEqual(processGroupMembers(rootPid), [], `Chromium process group ${rootPid} still contains live members after shutdown`);
     assertProfilesRestored('forced process-group termination');
     console.log('PASS CDP timeout escalates TERM to KILL and verifies descendant termination');
   } finally {

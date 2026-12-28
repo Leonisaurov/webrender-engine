@@ -23,10 +23,11 @@ try {
     const previous = runtime.geometryBudget;
     runtime.geometryBudget = limits;
     try {
+      const countExpression = method === 'getClientRects' ? 'rects.length' : '1';
       const source = `(() => {
         try {
           const rects = document.querySelector('#geometry-budget-target')[${JSON.stringify(method)}]();
-          return JSON.stringify({ threw: false, count: method === 'getClientRects' ? rects.length : 1 });
+          return JSON.stringify({ threw: false, count: ${countExpression} });
         } catch (error) {
           return JSON.stringify({ threw: true, name: error.name, message: error.message });
         }
@@ -49,9 +50,11 @@ try {
     assert.match(work.message, /work.*budget/i);
   }
 
-  const recovered = await query('getClientRects', { maxWork: 65536, maxResults: 8, operation: 'geometry recovery test' });
-  assert.equal(recovered.threw, false, 'a failed query must not poison the runtime: ' + JSON.stringify(recovered));
-  assert.equal(recovered.count, 1);
+  for (const method of ['getClientRects', 'getBoundingClientRect']) {
+    const recovered = await query(method, { maxWork: 65536, maxResults: 8, operation: 'geometry recovery test' });
+    assert.equal(recovered.threw, false, method + ' must recover after a failed query: ' + JSON.stringify(recovered));
+    assert.equal(recovered.count, 1, method + ' returns the expected result count');
+  }
   const freshness = await page.evaluate(() => {
     const runtime = window.__ENGINE__.scriptRuntime;
     return JSON.parse(runtime.evalScript(`(() => {
