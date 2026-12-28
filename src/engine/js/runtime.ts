@@ -355,14 +355,14 @@ export class ScriptRuntime {
     const isDocument = node.nodeType === 9;
 
     // Métodos de estructura
-    const method = (name: string, fn: (thisPtr: QuickJSHandle, ...args: QuickJSHandle[]) => QuickJSHandle, propagateHostErrors = false) => {
+    const method = (name: string, fn: (thisPtr: QuickJSHandle, ...args: QuickJSHandle[]) => QuickJSHandle | { error: QuickJSHandle }, propagateHostErrors = false) => {
       const handle = ctx.newFunction(name, (thisPtr, ...args) => {
         try {
           return fn(thisPtr, ...args);
         } catch (err: any) {
           console.error('[aurora-js] método ' + name + ' args=' + args.length + ' args0=' + (args[0] === undefined ? 'undef' : ctx.typeof(args[0])), err?.message ?? err);
           this.onError(err, name);
-          if (propagateHostErrors) return ctx.throw(err instanceof Error ? err : new Error(String(err)));
+          if (propagateHostErrors) return { error: ctx.newError({ name: err instanceof Error ? err.name : 'Error', message: err instanceof Error ? err.message : String(err) }) };
           return ctx.undefined;
         }
       });
