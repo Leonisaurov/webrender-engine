@@ -158,7 +158,8 @@
     "test:android-pointer-events": "node tests/android-pointer-events.mjs",
     "test:android-url-origin": "node tests/android-url-origin.mjs",
     "test:android-text-backend": "node tests/android-text-backend.mjs",
-    "test:script-runtime-lazy": "node tests/script-runtime-lazy.mjs"
+    "test:script-runtime-lazy": "node tests/script-runtime-lazy.mjs",
+    "test:form-submission": "node tests/form-submission.mjs"
   },
   "dependencies": {
     "@jitl/quickjs-wasmfile-release-sync": "^0.32.0",
