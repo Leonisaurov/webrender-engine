@@ -73,6 +73,7 @@ try {
     };
   });
   assert.equal(afterClick.progress, '1/3/33', JSON.stringify(afterClick));
+  assert.equal(afterClick.storedIntention, 'done', 'Lua click stores state in the current origin: ' + JSON.stringify(afterClick));
   assert.equal(afterClick.pressed, 'true');
   assert.equal(afterClick.fillWidth, '33%');
 
