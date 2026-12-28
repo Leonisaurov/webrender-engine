@@ -964,7 +964,7 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
     }
     case 'background-position': {
       const layers = splitNonEmptyCommaList(value);
-      return !!layers && layers.every(layer => isCssPosition(layer.trim()));
+      return !!layers && layers.every(layer => isCssPosition(layer.trim(), true));
     }
     case 'background-attachment':
       return value.split(',').every(layer => /^(?:scroll|fixed|local)$/.test(layer.trim()));

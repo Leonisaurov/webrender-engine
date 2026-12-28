@@ -83,6 +83,8 @@ jobs:
             command: node tests/css-3d-flattened-geometry.mjs
           - suite: css-3d-transforms
             command: node tests/css-3d-transforms.mjs
+          - suite: css-position-validation
+            command: node tests/css-position-validation.mjs
           - suite: overflow-clip-margin
             command: node tests/css-overflow-clip-margin.mjs
           - suite: container-scroll-state

@@ -1959,7 +1959,7 @@ function positionKeyword(raw: string): PositionEdge | 'center' | null {
     ? value : null;
 }
 
-function parseCssPosition(raw: string): [PositionCoordinate, PositionCoordinate] | null {
+function parseCssPosition(raw: string, allowBackgroundThreeValue = false): [PositionCoordinate, PositionCoordinate] | null {
   const parts = splitWhitespaceTopLevel(raw.trim());
   if (parts.length < 1 || parts.length > 4) return null;
   const first = positionKeyword(parts[0]);
@@ -1992,6 +1992,7 @@ function parseCssPosition(raw: string): [PositionCoordinate, PositionCoordinate]
     return null;
   }
   if (parts.length === 3) {
+    if (!allowBackgroundThreeValue) return null;
     const secondIsLength = positionLength(parts[1]);
     const second = positionKeyword(parts[1]);
     const third = positionKeyword(parts[2]);
@@ -2080,7 +2081,9 @@ export function isCssTransformOrigin(raw: string): boolean {
   return transformOriginComponents(raw) !== null;
 }
 
-export function isCssPosition(raw: string): boolean { return parseCssPosition(raw) !== null; }
+export function isCssPosition(raw: string, allowBackgroundThreeValue = false): boolean {
+  return parseCssPosition(raw, allowBackgroundThreeValue) !== null;
+}
 
 function defaultTransformLength(raw: string, referenceWidth = 0, referenceHeight = 0): number | null {
   const value = raw.trim();
