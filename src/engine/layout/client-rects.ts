@@ -13,6 +13,10 @@ export interface ClientRect {
   height: number;
 }
 
+export interface GeometryBudget { maxWork: number; maxResults: number; operation?: string; }
+export const DEFAULT_GEOMETRY_BUDGET: Readonly<GeometryBudget> = Object.freeze({ maxWork: 65536, maxResults: 4096 });
+export class GeometryBudgetError extends RangeError { readonly name = 'GeometryBudgetError'; constructor(readonly operation: string, readonly limit: number, readonly resource: 'work' | 'results') { super(operation + ' exceeded geometry ' + resource + ' budget (' + limit + ')'); } }
+
 export class ClientRectGeometry {
   constructor(private readonly engine: any) {}
 
