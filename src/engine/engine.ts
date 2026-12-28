@@ -24,6 +24,7 @@ import { ResourceLoader } from './resources/resources';
 import { AnimationEngine } from './animation/animation';
 import { ScriptRuntime } from './js/runtime';
 import { LuaScriptRuntime } from './lua/runtime';
+import { EngineStorage, StorageArea, getBrowserStorageBackends } from './scripting/storage';
 import { resolveVirtualFetchResponseUrl, resolveVirtualFetchUrl } from './scripting/virtual-fetch-origin';
 
 const MAX_PRELOADED_LUA_MODULES = 64;
@@ -482,6 +483,9 @@ export class RenderEngine {
   paintEngine: PaintEngine | null = null;
   animationEngine: AnimationEngine;
   resources: ResourceLoader;
+  readonly storageManager = new EngineStorage('about:blank', getBrowserStorageBackends());
+  get localStorageArea(): StorageArea { return this.storageManager.localStorageArea; }
+  get sessionStorageArea(): StorageArea { return this.storageManager.sessionStorageArea; }
   scriptRuntime: ScriptRuntime | null = null;
   luaRuntime: LuaScriptRuntime | null = null;
   input: InputController | null = null;
@@ -765,6 +769,7 @@ export class RenderEngine {
     this.luaRuntime?.dispose();
     this.luaRuntime = null;
     this.ready = false;
+    this.storageManager.beginDocument(url, this.currentUrl);
     this.currentUrl = url;
     this.baseUrl = url;
     this.rootScroll = { x: 0, y: 0 };

@@ -2074,30 +2074,45 @@ export class ScriptRuntime {
 
     });
     step('localstorage-stub-memoria', () => {
-    // localStorage stub (memoria)
-    const storage = ctx.newObject();
-    const store = new Map<string, string>();
-    ctx.setProp(storage, 'getItem', ctx.newFunction('getItem', (...args) => {
-      const v = store.get(ctx.getString(args[0]));
-      return v === undefined ? ctx.null : ctx.newString(v);
-    }));
-    ctx.setProp(storage, 'setItem', ctx.newFunction('setItem', (...args) => {
-      store.set(ctx.getString(args[0]), ctx.getString(args[1]));
-      return ctx.undefined;
-    }));
-    ctx.setProp(storage, 'removeItem', ctx.newFunction('removeItem', (...args) => {
-      store.delete(ctx.getString(args[0]));
-      return ctx.undefined;
-    }));
-    ctx.setProp(storage, 'clear', ctx.newFunction('clear', () => {
-      store.clear();
-      return ctx.undefined;
-    }));
-    setProp(global, 'localStorage', storage.dup());
-    setProp(global, 'sessionStorage', storage.dup());
-    storage.dispose();
-
-    });
+    // Both guest runtimes use the same Engine-owned, origin-scoped storage areas.
+    const createStorage = (area: {
+      getItem(key: string): string | null;
+      setItem(key: string, value: string): void;
+      removeItem(key: string): void;
+      clear(): void;
+      key(index: number): string | null;
+      readonly length: number;
+    }) => {
+      const storage = ctx.newObject();
+      ctx.setProp(storage, 'getItem', ctx.newFunction('getItem', (...args) => {
+        const value = area.getItem(ctx.getString(args[0]));
+        return value === null ? ctx.null : ctx.newString(value);
+      }));
+      ctx.setProp(storage, 'setItem', ctx.newFunction('setItem', (...args) => {
+        area.setItem(ctx.getString(args[0]), ctx.getString(args[1]));
+        return ctx.undefined;
+      }));
+      ctx.setProp(storage, 'removeItem', ctx.newFunction('removeItem', (...args) => {
+        area.removeItem(ctx.getString(args[0]));
+        return ctx.undefined;
+      }));
+      ctx.setProp(storage, 'clear', ctx.newFunction('clear', () => {
+        area.clear();
+        return ctx.undefined;
+      }));
+      ctx.setProp(storage, 'key', ctx.newFunction('key', (...args) => {
+        const value = area.key(ctx.getNumber(args[0]) >>> 0);
+        return value === null ? ctx.null : ctx.newString(value);
+      }));
+      return storage;
+    };
+    const localStorage = createStorage(this.engine.localStorageArea);
+    const sessionStorage = createStorage(this.engine.sessionStorageArea);
+    setProp(global, 'localStorage', localStorage);
+    setProp(global, 'sessionStorage', sessionStorage);
+    localStorage.dispose();
+    sessionStorage.dispose();
+;
     step('eventos-clases-event-mouseeven', () => {
     // Las clases deben vivir en QuickJS: las funciones host de QuickJS no son
     // constructibles con `new` y tampoco producen instancias de Event.
