@@ -1332,8 +1332,25 @@ export class Element extends DomNode {
   }
   set checked(v: boolean) {
     this._state.checked = !!v;
+    if (v && this.tagName === 'input' && this.type.toLowerCase() === 'radio') this.uncheckRadioGroup();
     // pseudo-clases de estado pueden afectar hermanos (`:checked + label`)
     this._onAttrsChanged();
+  }
+  private uncheckRadioGroup(): void {
+    const name = this.getAttribute('name') ?? '';
+    if (!name) return;
+    const form = this.form;
+    const root = this.getRootNode();
+    const candidates: Iterable<DomNode> = form
+      ? getAssociatedFormControls(form, MAX_DOM_TRAVERSAL_NODES)
+      : root.descendants(MAX_DOM_TRAVERSAL_NODES, MAX_DOM_TRAVERSAL_NODES);
+    for (const candidateNode of candidates) {
+      if (!(candidateNode instanceof Element) || candidateNode === this
+        || candidateNode.tagName !== 'input' || candidateNode.type.toLowerCase() !== 'radio'
+        || candidateNode.getAttribute('name') !== name || candidateNode.form !== form || !candidateNode.checked) continue;
+      candidateNode._state.checked = false;
+      candidateNode._onAttrsChanged();
+    }
   }
   get disabled(): boolean { return this._state.disabled ?? this.hasAttribute('disabled'); }
   set disabled(v: boolean) { this._state.disabled = !!v; this._onAttrsChanged(); }
