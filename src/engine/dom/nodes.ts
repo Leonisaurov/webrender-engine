@@ -1374,6 +1374,39 @@ export class Element extends DomNode {
   get validity(): { valid: boolean } { return { valid: this.checkValidity() }; }
 
   get form(): Element | null {
+    if (this.tagName === 'option') {
+      let select = this.parentElement;
+      while (select && select.tagName !== 'select') select = select.parentElement;
+      return select?.form ?? null;
+    }
+    if (!FORM_ASSOCIATED_CONTROL_TAGS.has(this.tagName)) return null;
+    const explicitFormId = this.getAttribute('form');
+    if (explicitFormId !== null) {
+      if (!explicitFormId) return null;
+      const root = this.getRootNode();
+      if (root.nodeType === ELEMENT_NODE && (root as Element).tagName === 'form'
+        && (root as Element).id === explicitFormId) return root as Element;
+      const stack: Array<{ node: DomNode; childIndex: number }> = [{ node: root, childIndex: 0 }];
+      let visited = 0;
+      while (stack.length > 0) {
+        const frame = stack[stack.length - 1];
+        if (frame.childIndex >= frame.node.childNodes.length) {
+          stack.pop();
+          continue;
+        }
+        if (visited >= MAX_DOM_TRAVERSAL_NODES) {
+          throw new Error(`Form owner search exceeds the ${MAX_DOM_TRAVERSAL_NODES}-node limit`);
+        }
+        const node = frame.node.childNodes[frame.childIndex++];
+        visited++;
+        if (node.nodeType === ELEMENT_NODE) {
+          const candidate = node as Element;
+          if (candidate.tagName === 'form' && candidate.id === explicitFormId) return candidate;
+        }
+        stack.push({ node, childIndex: 0 });
+      }
+      return null;
+    }
     let p = this.parentElement;
     while (p && p.tagName !== 'form') p = p.parentElement;
     return p;
