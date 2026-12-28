@@ -19,7 +19,7 @@ const cspMetaObservers = new WeakMap<object, Set<CspMetaObserver>>();
 /** Notify active policy checkers after a connected meta CSP attribute changes. */
 export function notifyCspMetaAttributeChanged(element: Element, attributeName: string): void {
   const name = attributeName.toLowerCase();
-  if (element.tagName !== 'meta' || (name !== 'http-equiv' && name !== 'content') || !element.isConnected) return;
+  if (element.tagName !== 'meta' || (name !== 'http-equiv' && name !== 'content') || !element.ownerDocument?.contains(element)) return;
   const observers = cspMetaObservers.get(element.ownerDocument as object);
   if (!observers) return;
   for (const observer of observers) observer.observeMeta(element);
@@ -188,10 +188,21 @@ export function createCspPolicyChecker(
     observeSubtree(root) {
       if (root.nodeType === 1 && (root as Element).tagName === 'meta') observeMeta(root as Element);
       try {
-        // The DOM iterator keeps only a depth-sized stack; pushing all sibling
-        // nodes here could exceed memory before the visit limit is reached.
-        for (const node of root.descendants(MAX_CSP_META_INSERTION_NODES - 1)) {
+        // Keep a depth-sized stack and stop after the insertion visit limit.
+        // Do not push all siblings before checking the limit.
+        const stack: Array<{ node: DomNode; childIndex: number }> = [{ node: root, childIndex: 0 }];
+        let visited = 0;
+        while (stack.length > 0) {
+          const frame = stack[stack.length - 1]!;
+          if (frame.childIndex >= frame.node.childNodes.length) {
+            stack.pop();
+            continue;
+          }
+          if (visited >= MAX_CSP_META_INSERTION_NODES - 1) throw new Error('CSP meta insertion traversal limit exceeded');
+          const node = frame.node.childNodes[frame.childIndex++]!;
+          visited++;
           if (node.nodeType === 1 && (node as Element).tagName === 'meta') observeMeta(node as Element);
+          stack.push({ node, childIndex: 0 });
         }
       } catch {
         // An unvisited suffix could contain a restrictive policy. Fail closed
