@@ -16,11 +16,22 @@ try {
         <span id="inline">one two three four five six seven eight nine ten eleven twelve</span>
       </main>
       <div id="snapshot-target" style="width:36px;height:36px"></div>
+      <div id="hidden-target" style="display:none;width:30px;height:20px"></div>
       <script>
         const encode = (rects) => Array.from(rects, r => [r.x,r.y,r.width,r.height].join(',')).join(';');
         document.getElementById('block').setAttribute('data-js-block', encode(document.getElementById('block').getClientRects()));
         document.getElementById('inline').setAttribute('data-js-inline', encode(document.getElementById('inline').getClientRects()));
         const block = document.getElementById('block');
+        const exchange = document.createElement('div');
+        exchange.id = 'cross-runtime';
+        exchange.style.width = '30px';
+        exchange.style.height = '20px';
+        document.body.appendChild(exchange);
+        exchange.setAttribute('data-js-ready', 'yes');
+        const hidden = document.getElementById('hidden-target');
+        hidden.setAttribute('data-js-hidden-empty', hidden.getClientRects().length === 0 ? 'yes' : 'no');
+        const detached = document.createElement('div');
+        block.setAttribute('data-js-detached-empty', detached.getClientRects().length === 0 ? 'yes' : 'no');
         const b = block.getBoundingClientRect();
         document.getElementById('block').setAttribute('data-js-union', [b.x,b.y,b.width,b.height].join(','));
         const snapshotTarget = document.getElementById('snapshot-target');
@@ -54,6 +65,25 @@ try {
         end
         local block = document:getElementById("block")
         local inline = document:getElementById("inline")
+        local exchange = document:getElementById("cross-runtime")
+        local exchangeRect = exchange:getBoundingClientRect()
+        assert(exchange:getAttribute("data-js-ready") == "yes" and exchangeRect.width == 30,
+          "Lua observes the JavaScript-created node, attribute, and geometry")
+        exchange.style.width = "44px"
+        exchange:setAttribute("data-lua-ready", "yes")
+        local inserted = document:createElement("div")
+        inserted.id = "lua-inserted-child"
+        inserted.style.width = "12px"
+        inserted.style.height = "9px"
+        exchange:appendChild(inserted)
+        assert(inserted:getBoundingClientRect().width == 12, "Lua insertion has shared-engine geometry")
+        exchange:removeChild(inserted)
+        assert(inserted:getClientRects().length == 0, "removed Lua node has empty geometry")
+        exchange:setAttribute("data-lua-insert-remove", "yes")
+        local hidden = document:getElementById("hidden-target")
+        assert(hidden:getClientRects().length == 0, "display:none has no client rectangles in Lua")
+        local detached = document:createElement("div")
+        assert(detached:getClientRects().length == 0, "detached nodes have no client rectangles in Lua")
         block:setAttribute("data-lua-block", encode(block:getClientRects()))
         inline:setAttribute("data-lua-inline", encode(inline:getClientRects()))
         local b = block:getBoundingClientRect()
@@ -92,6 +122,15 @@ try {
         block:setAttribute("data-lua-gap-stack", table.concat(gapHits, ">"))
         block:setAttribute("data-lua-ran", "yes")
       </script>
+      <script>
+        const exchange = document.getElementById('cross-runtime');
+        const rect = exchange.getBoundingClientRect();
+        exchange.setAttribute('data-js-observed-lua',
+          exchange.getAttribute('data-lua-ready') === 'yes' && rect.width === 44 ? 'yes' : 'no');
+        exchange.setAttribute('data-js-observed-lua-insert-remove',
+          exchange.getAttribute('data-lua-insert-remove') === 'yes' &&
+          document.getElementById('lua-inserted-child') === null ? 'yes' : 'no');
+      </script>
     </body></html>`, 'https://aurora.test/lua-geometry.html');
     const block = engine.document.getElementById('block');
     const inline = engine.document.getElementById('inline');
@@ -117,6 +156,10 @@ try {
       luaGapStack: block.getAttribute('data-lua-gap-stack'),
       hasQuickJS: engine.scriptRuntime !== null,
       hasLua: engine.luaRuntime !== null,
+      jsObservedLua: engine.document.getElementById('cross-runtime')?.getAttribute('data-js-observed-lua'),
+      jsObservedLuaInsertRemove: engine.document.getElementById('cross-runtime')?.getAttribute('data-js-observed-lua-insert-remove'),
+      jsHiddenEmpty: engine.document.getElementById('hidden-target')?.getAttribute('data-js-hidden-empty'),
+      jsDetachedEmpty: block.getAttribute('data-js-detached-empty'),
       errors: engine.consoleEntries.filter(entry => entry.level === 'error').map(entry => entry.parts.map(String).join(' ')),
     };
   });
@@ -125,6 +168,10 @@ try {
   assert.equal(result.hasLua, true, 'Lua must initialize for the fixture');
   assert.deepEqual(result.errors, [], 'no unexpected runtime errors are permitted');
   assert.equal(result.luaRan, 'yes', 'Lua script must execute through RenderEngine.loadDocument');
+  assert.equal(result.jsObservedLua, 'yes', 'QuickJS observes Lua DOM, style, and geometry mutations');
+  assert.equal(result.jsObservedLuaInsertRemove, 'yes', 'QuickJS observes Lua insertion and removal of a node');
+  assert.equal(result.jsHiddenEmpty, 'yes', 'display:none produces no QuickJS client rectangles');
+  assert.equal(result.jsDetachedEmpty, 'yes', 'detached nodes produce no QuickJS client rectangles');
   assert.ok(result.jsBlock, `QuickJS block geometry must be observable: ${JSON.stringify(result)}`);
   assert.ok(result.jsInline, `QuickJS inline geometry must be observable: ${JSON.stringify(result)}`);
   assert.ok(result.luaBlock, `Lua block geometry must be observable: ${JSON.stringify(result)}`);
