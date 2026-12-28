@@ -620,7 +620,7 @@ export class ScriptRuntime {
         const geometry = new ClientRectGeometry(this.engine);
         const budget = { ...this.geometryBudget, operation: 'Element.getBoundingClientRect' };
         const union = geometry.boundingClientRectFor(node, budget);
-        return this.rectToJs(node, union ?? geometry.fallbackRectFor(node, budget));
+        return this.rectToJs(union ?? geometry.fallbackRectFor(node, budget));
       });
       method('getClientRects', () => {
         const geometry = new ClientRectGeometry(this.engine);
@@ -628,7 +628,7 @@ export class ScriptRuntime {
         const rects = geometry.clientRectsFor(node, budget).map(rect => geometry.viewportRectFor(node, rect, budget));
         const arr = ctx.newArray();
         try {
-          for (const rect of rects) this.arrayPush(arr, this.rectToJs(node, rect));
+          for (const rect of rects) this.arrayPush(arr, this.rectToJs(rect));
           return arr;
         } catch (error) {
           arr.dispose();
@@ -1103,7 +1103,7 @@ export class ScriptRuntime {
     }
   }
 
-  private rectToJs(node: any, sourceRect: { left: number; top: number; width: number; height: number }): QuickJSHandle {
+  private rectToJs(sourceRect: { left: number; top: number; width: number; height: number }): QuickJSHandle {
     const ctx = this.ctx!;
     const r = ctx.newObject();
     const rect = {
@@ -1114,9 +1114,13 @@ export class ScriptRuntime {
       width: sourceRect.width,
       height: sourceRect.height,
     };
-    for (const [key, value] of Object.entries({ ...rect, x: rect.left, y: rect.top })) {
-      ctx.setProp(r, key, ctx.newNumber(value));
-    }
+    const values = { ...rect, x: rect.left, y: rect.top };
+    for (const [key, value] of Object.entries(values)) ctx.setProp(r, key, ctx.newNumber(value));
+    ctx.setProp(r, 'toJSON', ctx.newFunction('toJSON', () => {
+      const object = ctx.newObject();
+      for (const [key, value] of Object.entries(values)) ctx.setProp(object, key, ctx.newNumber(value));
+      return object;
+    }));
     return r;
   }
 
