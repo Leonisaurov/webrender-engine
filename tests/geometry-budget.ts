@@ -74,10 +74,10 @@ for (let index = 0; index < 12; index++) {
   deepCursor.parentElement = parent;
   deepCursor = parent;
 }
-assert.equal(geometry.clientRectsFor(deepTarget, budget(81, 1)).length, 1,
+assert.equal(geometry.clientRectsFor(deepTarget, budget(67, 1)).length, 1,
   'the exact work boundary includes all four projected corners at every transform ancestor');
 assert.throws(
-  () => geometry.clientRectsFor(deepTarget, budget(80, 1)),
+  () => geometry.clientRectsFor(deepTarget, budget(66, 1)),
   error => error instanceof GeometryBudgetError && error.resource === 'work',
   'projection over budget fails instead of skipping transform-chain work accounting',
 );
