@@ -628,9 +628,17 @@ export class ScriptRuntime {
         return this.rectToJs(node, union);
       });
       method('getClientRects', () => {
+        const rects = new ClientRectGeometry(this.engine).clientRectsFor(node, {
+          maxWork: 65_536, maxResults: 4_096, operation: 'Element.getClientRects',
+        });
         const arr = ctx.newArray();
-        for (const rect of new ClientRectGeometry(this.engine).clientRectsFor(node)) this.arrayPush(arr, this.rectToJs(node, rect));
-        return arr;
+        try {
+          for (const rect of rects) this.arrayPush(arr, this.rectToJs(node, rect));
+          return arr;
+        } catch (error) {
+          arr.dispose();
+          throw error;
+        }
       });
       const readScrollRequest = (args: QuickJSHandle[], currentX: number, currentY: number) => {
         let left = currentX, top = currentY, behavior = 'auto';
