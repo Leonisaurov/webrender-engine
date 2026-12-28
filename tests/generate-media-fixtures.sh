@@ -11,3 +11,4 @@ ffmpeg -hide_banner -loglevel error -y -i "$dir/clip.webm" -c:v libx264 -profile
 node tests/pack-media-segments.mjs
 ffmpeg -hide_banner -loglevel error -y -i "$dir/clip.webm" -vf scale=320:180 -c:v libx264 -profile:v baseline -level 3.0 -threads 1 -pix_fmt yuv420p -g 15 -keyint_min 15 -sc_threshold 0 -c:a aac -movflags +frag_keyframe+empty_moov+default_base_moof "$dir/fragmented-high.mp4"
 node tests/pack-adaptive-fixtures.mjs
+node tests/pack-transport-fixtures.mjs
