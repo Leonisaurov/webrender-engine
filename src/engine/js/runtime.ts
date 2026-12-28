@@ -207,8 +207,8 @@ export class ScriptRuntime {
     const lenH = ctx.getProp(arr, 'length');
     const len = ctx.typeof(lenH) === 'number' ? ctx.getNumber(lenH) : 0;
     lenH.dispose();
-    ctx.setProp(arr, String(len), value);
-    value.dispose();
+    try { ctx.setProp(arr, String(len), value); }
+    finally { value.dispose(); }
   }
 
   /** Static NodeList/HTMLCollection snapshots retain Array behavior and item(). */
@@ -1105,7 +1105,6 @@ export class ScriptRuntime {
 
   private rectToJs(sourceRect: { left: number; top: number; width: number; height: number }): QuickJSHandle {
     const ctx = this.ctx!;
-    const r = ctx.newObject();
     const rect = {
       top: sourceRect.top,
       left: sourceRect.left,
@@ -1115,13 +1114,28 @@ export class ScriptRuntime {
       height: sourceRect.height,
     };
     const values = { ...rect, x: rect.left, y: rect.top };
-    for (const [key, value] of Object.entries(values)) ctx.setProp(r, key, ctx.newNumber(value));
-    ctx.setProp(r, 'toJSON', ctx.newFunction('toJSON', () => {
-      const object = ctx.newObject();
-      for (const [key, value] of Object.entries(values)) ctx.setProp(object, key, ctx.newNumber(value));
+    const setNumbers = (object: QuickJSHandle, properties: Record<string, number>) => {
+      for (const [key, value] of Object.entries(properties)) {
+        const number = ctx.newNumber(value);
+        try { ctx.setProp(object, key, number); }
+        finally { number.dispose(); }
+      }
+    };
+    const object = ctx.newObject();
+    try {
+      setNumbers(object, values);
+      const toJSON = ctx.newFunction('toJSON', () => {
+        const snapshot = ctx.newObject();
+        try { setNumbers(snapshot, values); return snapshot; }
+        catch (error) { snapshot.dispose(); throw error; }
+      });
+      try { ctx.setProp(object, 'toJSON', toJSON); }
+      finally { toJSON.dispose(); }
       return object;
-    }));
-    return r;
+    } catch (error) {
+      object.dispose();
+      throw error;
+    }
   }
 
   /** Texto legible por el usuario, siguiendo el flujo visible del árbol. */
