@@ -62,6 +62,45 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  lua-native:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify exact integration commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          actual="$(git rev-parse HEAD)"
+          test "$actual" = "$GITHUB_SHA"
+          echo "CHECKED_OUT_SHA=$actual"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build pinned official Lua CLI and native host harness
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/lua-reference"
+          mkdir -p "$work"
+          curl --fail --location --silent --show-error https://www.lua.org/ftp/lua-5.4.9.tar.gz --output "$work/lua.tar.gz"
+          printf '%s  %s\n' '2335b6c582a52654f94612bf10d2f4672805d05329aa6568b1d8cd9e5c6fb8e6' "$work/lua.tar.gz" | sha256sum --check --status
+          tar -xzf "$work/lua.tar.gz" -C "$work"
+          make -C "$work/lua-5.4.9" linux
+          LUA_SRC="$work/lua-5.4.9/src" npm run test:lua-native
+      - name: Run official Lua differential corpus
+        shell: bash
+        run: |
+          set -euo pipefail
+          LUA_BIN="$RUNNER_TEMP/lua-reference/lua-5.4.9/src/lua" npm run test:lua-differential
+      - name: Preserve Lua native diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lua-native-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/lua-reference
+          if-no-files-found: ignore
+          retention-days: 7
   regression:
     needs: production-build
     runs-on: ubuntu-24.04
