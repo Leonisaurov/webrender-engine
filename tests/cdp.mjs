@@ -336,7 +336,7 @@ async function launchInternal(options = {}, lifecycleHooks = {}) {
   const profile = mkdtempSync(join(tmpdir(), 'aurora-cdp-'));
   const args = [
     '--headless=new',
-    '--disable-gpu',
+    ...(options.softwareGL ? ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : ['--disable-gpu']),
     '--no-sandbox',
     '--disable-dev-shm-usage',
     '--hide-scrollbars',
