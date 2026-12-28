@@ -376,6 +376,53 @@ try {
     'budget errors are catchable and every failed operation recovers on a subsequent valid query');
   assert.equal(budgetMatrix.repeated, true, 'each Lua geometry call owns fresh budget accounting');
   assert.deepEqual(budgetMatrix.errors, [], 'caught Lua geometry budget errors do not become unexpected engine errors');
+
+  const replacement = await page.evaluate(async () => {
+    const engine = window.__ENGINE__;
+    const oldDocument = engine.document;
+    const oldQuickJS = engine.scriptRuntime;
+    const oldLua = engine.luaRuntime;
+    oldQuickJS.evalScript('globalThis.staleGeometryWrapper = document.getElementById("block")', 'save-stale-geometry.js');
+    const savedOldLuaWrapper = await oldLua.execute(
+      'stale_geometry_wrapper = document:getElementById("block")', 'save-stale-geometry.lua');
+    await engine.loadDocument(`<!doctype html><html><body>
+      <div id="replacement-target" style="position:absolute;left:24px;top:18px;width:24px;height:16px"></div>
+      <script>
+        const target = document.getElementById('replacement-target');
+        const rect = target.getBoundingClientRect();
+        target.setAttribute('data-js-replacement-rect', [rect.x, rect.y, rect.width, rect.height].join(','));
+      </script>
+      <script type="text/lua">
+        local target = document:getElementById("replacement-target")
+        local rect = target:getBoundingClientRect()
+        target:setAttribute("data-lua-replacement-rect",
+          table.concat({tostring(rect.x), tostring(rect.y), tostring(rect.width), tostring(rect.height)}, ","))
+      </script>
+    </body></html>`, 'https://aurora.test/lua-geometry-replacement.html');
+    const target = engine.document.getElementById('replacement-target');
+    return {
+      replaced: engine.document !== oldDocument,
+      oldLuaDisposed: await oldLua.execute('assert(stale_geometry_wrapper)', 'stale-after-replacement.lua') === false,
+      oldQuickJSDisposed: oldQuickJS.evalScript('staleGeometryWrapper.getClientRects().length', 'stale-after-replacement.js') === undefined,
+      savedOldLuaWrapper,
+      hasQuickJS: engine.scriptRuntime !== null,
+      hasLua: engine.luaRuntime !== null,
+      jsRect: target?.getAttribute('data-js-replacement-rect'),
+      luaRect: target?.getAttribute('data-lua-replacement-rect'),
+      errors: engine.consoleEntries.filter(entry => entry.level === 'error').map(entry => entry.parts.map(String).join(' ')),
+    };
+  });
+  assert.equal(replacement.replaced, true, 'loading a new document replaces the old DOM');
+  assert.equal(replacement.savedOldLuaWrapper, true, 'the old Lua runtime held a geometry wrapper before replacement');
+  assert.equal(replacement.oldLuaDisposed, true, 'a disposed Lua runtime cannot reuse its stale geometry wrapper');
+  assert.equal(replacement.oldQuickJSDisposed, true, 'a disposed QuickJS runtime cannot reuse its stale geometry wrapper');
+  assert.equal(replacement.hasQuickJS, true, 'QuickJS initializes for the replacement document');
+  assert.equal(replacement.hasLua, true, 'Lua initializes for the replacement document');
+  assert.equal(replacement.luaRect, replacement.jsRect, 'replacement document geometry agrees across fresh runtimes');
+  const replacementRect = replacement.jsRect.split(',').map(Number);
+  assert.ok(replacementRect[2] === 24 && replacementRect[3] === 16,
+    `replacement document exposes fresh physical geometry: ${replacement.jsRect}`);
+  assert.deepEqual(replacement.errors, [], 'document replacement and stale wrapper checks produce no engine errors');
   console.log('PASS real Lua and QuickJS document geometry parity');
 } finally {
   await browser.close();
