@@ -733,12 +733,16 @@ export class DomNode {
     }
     const parts: string[] = [];
     let totalBytes = 0;
-    const pending: DomNode[] = [];
-    for (let index = this.childNodes.length - 1; index >= 0; index--) pending.push(this.childNodes[index]);
+    const stack: Array<{ node: DomNode; childIndex: number }> = [{ node: this, childIndex: 0 }];
     let visited = 0;
-    while (pending.length > 0) {
+    while (stack.length > 0) {
+      const frame = stack[stack.length - 1];
+      if (frame.childIndex >= frame.node.childNodes.length) {
+        stack.pop();
+        continue;
+      }
       if (visited >= maxVisitedNodes) throw new Error(`DOM traversal exceeds the ${maxVisitedNodes}-node limit`);
-      const node = pending.pop()!;
+      const node = frame.node.childNodes[frame.childIndex++];
       visited++;
       if (node.nodeType === TEXT_NODE || node.nodeType === COMMENT_NODE) {
         const value = String((node as any).data ?? '');
@@ -747,7 +751,7 @@ export class DomNode {
         totalBytes += bytes;
         parts.push(value);
       }
-      for (let index = node.childNodes.length - 1; index >= 0; index--) pending.push(node.childNodes[index]);
+      stack.push({ node, childIndex: 0 });
     }
     return parts.join('');
   }
@@ -1511,12 +1515,16 @@ function collectBoundedElements(
   matches: (element: Element) => boolean,
 ): Element[] {
   const results: Element[] = [];
-  const pending: DomNode[] = [];
-  for (let index = root.childNodes.length - 1; index >= 0; index--) pending.push(root.childNodes[index]);
+  const stack: Array<{ node: DomNode; childIndex: number }> = [{ node: root, childIndex: 0 }];
   let visited = 0;
-  while (pending.length > 0) {
+  while (stack.length > 0) {
+    const frame = stack[stack.length - 1];
+    if (frame.childIndex >= frame.node.childNodes.length) {
+      stack.pop();
+      continue;
+    }
     if (visited >= maxVisitedNodes) throw new Error(`DOM traversal exceeds the ${maxVisitedNodes}-node limit`);
-    const node = pending.pop()!;
+    const node = frame.node.childNodes[frame.childIndex++];
     visited++;
     if (node.nodeType === ELEMENT_NODE) {
       const element = node as Element;
@@ -1525,7 +1533,7 @@ function collectBoundedElements(
         results.push(element);
       }
     }
-    for (let index = node.childNodes.length - 1; index >= 0; index--) pending.push(node.childNodes[index]);
+    stack.push({ node, childIndex: 0 });
   }
   return results;
 }
@@ -1578,15 +1586,19 @@ export class Document extends DomNode {
   createEvent(): any { return {}; }
 
   getElementById(id: string, maxVisitedNodes = MAX_DOM_TRAVERSAL_NODES): Element | null {
-    const pending: DomNode[] = [];
-    for (let index = this.childNodes.length - 1; index >= 0; index--) pending.push(this.childNodes[index]);
+    const stack: Array<{ node: DomNode; childIndex: number }> = [{ node: this, childIndex: 0 }];
     let visited = 0;
-    while (pending.length > 0) {
+    while (stack.length > 0) {
+      const frame = stack[stack.length - 1];
+      if (frame.childIndex >= frame.node.childNodes.length) {
+        stack.pop();
+        continue;
+      }
       if (visited >= maxVisitedNodes) throw new Error(`DOM traversal exceeds the ${maxVisitedNodes}-node limit`);
-      const node = pending.pop()!;
+      const node = frame.node.childNodes[frame.childIndex++];
       visited++;
       if (node.nodeType === ELEMENT_NODE && (node as Element).getAttribute('id') === id) return node as Element;
-      for (let index = node.childNodes.length - 1; index >= 0; index--) pending.push(node.childNodes[index]);
+      stack.push({ node, childIndex: 0 });
     }
     return null;
   }
