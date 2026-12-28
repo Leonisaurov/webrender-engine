@@ -24,7 +24,7 @@ import { ResourceLoader } from './resources/resources';
 import { AnimationEngine } from './animation/animation';
 import { ScriptRuntime } from './js/runtime';
 import { LuaScriptRuntime } from './lua/runtime';
-import { resolveVirtualFetchUrl } from './scripting/virtual-fetch-origin';
+import { resolveVirtualFetchResponseUrl, resolveVirtualFetchUrl } from './scripting/virtual-fetch-origin';
 
 const MAX_PRELOADED_LUA_MODULES = 64;
 const MAX_PRELOADED_LUA_MODULE_BYTES = 4 * 1024 * 1024;
@@ -864,7 +864,7 @@ export class RenderEngine {
     const scripts = this.document.getElementsByTagName('script');
     await this.preloadLuaModules(scripts, url);
     this.status = 'ejecutando scripts';
-    if (!this.scriptRuntime) {
+    if (this.pageScripting.javascript && !this.scriptRuntime) {
       this.scriptRuntime = await ScriptRuntime.create(this);
       this.scriptRuntime.consoleSink = (level, parts) => this.log(parts, level as any, 'page');
       this.scriptRuntime.onError = (err, src) => this.reportError(err, src);
@@ -873,7 +873,7 @@ export class RenderEngine {
       const type = (script.getAttribute('type') ?? '').trim().toLowerCase();
       const isLua = type === 'text/lua';
       if (isLua && !this.pageScripting.lua) continue;
-      if (!isLua && type && !['text/javascript', 'application/javascript', 'module', ''].includes(type)) continue;
+      if (!isLua && (!this.pageScripting.javascript || (type && !['text/javascript', 'application/javascript', 'module', ''].includes(type)))) continue;
       const src = script.getAttribute('src');
       if (src) {
         const resolved = this.resources.resolveUrl(src, url);
@@ -941,11 +941,12 @@ export class RenderEngine {
       if (!src) { this.log('[lua] text/lua-module requires src', 'error', 'engine'); continue; }
       const resolved = this.resources.resolveUrl(src, documentUrl);
       try {
-        const response = await fetch(resolved);
+        const requestUrl = resolveVirtualFetchUrl(documentUrl, resolved);
+        const response = await fetch(requestUrl, { credentials: 'same-origin', redirect: 'error' });
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const moduleUrl = new URL(resolveVirtualFetchResponseUrl(documentUrl, requestUrl, response.url || requestUrl));
         const source = await response.text();
         const sourceBytes = new TextEncoder().encode(source).byteLength;
-        const moduleUrl = new URL(resolveVirtualFetchUrl(documentUrl, resolved));
         if (!['http:', 'https:'].includes(moduleUrl.protocol)) throw new Error('Lua modules require HTTP(S) URLs');
         moduleUrl.hash = '';
         const key = moduleUrl.href;

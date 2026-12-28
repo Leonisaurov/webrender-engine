@@ -19,10 +19,14 @@ const additionalProperties = new Set([
   'backdrop-filter', '-webkit-backdrop-filter', 'clip-path',
 ]);
 
-const supportedProperties = new Set([
-  ...Object.keys(INITIAL_VALUES),
-  ...additionalProperties,
-]);
+let supportedProperties: Set<string> | null = null;
+
+function hasSupportedProperty(name: string): boolean {
+  // cascade.ts imports parser.ts, which imports this module. Build this set
+  // lazily so INITIAL_VALUES has completed initialization in that cycle.
+  supportedProperties ??= new Set([...Object.keys(INITIAL_VALUES), ...additionalProperties]);
+  return supportedProperties.has(name);
+}
 
 const displayValues = new Set([
   'none', 'contents', 'block', 'inline', 'inline-block', 'flow-root',
@@ -1017,7 +1021,7 @@ export function supportsDeclaration(property: string, rawValue: string): boolean
   const env = environmentSyntax(value);
   if (env === 'invalid') return false;
   if (name.startsWith('--')) return balancedValue(value);
-  if (!supportedProperties.has(name) && !isShorthand(name)) return false;
+  if (!hasSupportedProperty(name) && !isShorthand(name)) return false;
   if (env === 'valid') return balancedValue(value);
   // Keep engine-implemented grammars independent of the host browser's feature
   // version; these values are validated and rendered by this engine.
