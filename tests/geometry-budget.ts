@@ -62,6 +62,26 @@ const orderedInline = geometry.clientRectsFor(inline, budget(64, 2));
 assert.deepEqual(orderedInline.map(rect => rect.top), [0, 20],
   'grouped inline rectangles preserve qualified top/left ordering');
 
+// Projection work scales with both rectangles and transform ancestry.
+const deepTarget: any = { parentElement: null, _primaryBox: {
+  display: 'block', x: 0, y: 0, width: 4, height: 4,
+  multiColumnFragments: [{ x: 0, y: 0, width: 4, height: 4 }],
+  transform3D: [1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1],
+} };
+let deepCursor = deepTarget;
+for (let index = 0; index < 12; index++) {
+  const parent: any = { parentElement: null, _primaryBox: { x: 0, y: 0, width: 4, height: 4 } };
+  deepCursor.parentElement = parent;
+  deepCursor = parent;
+}
+assert.equal(geometry.clientRectsFor(deepTarget, budget(67, 1)).length, 1,
+  'the exact work boundary includes all four projected corners at every transform ancestor');
+assert.throws(
+  () => geometry.clientRectsFor(deepTarget, budget(66, 1)),
+  error => error instanceof GeometryBudgetError && error.resource === 'work',
+  'projection over budget fails instead of skipping transform-chain work accounting',
+);
+
 const before = flushes;
 assert.deepEqual(geometry.clientRectsFor(fragments, budget(32, 2)).length, 2);
 assert.deepEqual(geometry.clientRectsFor(fragments, budget(32, 2)).length, 2);
