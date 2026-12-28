@@ -13,15 +13,33 @@ export { parseSelectorList };
 export const MAX_DOM_SELECTOR_LENGTH = 4_096;
 export const MAX_DOM_SELECTOR_RESULTS = 4_096;
 export const MAX_DOM_SELECTOR_MATCH_WORK = 1_048_576;
-export interface SelectorMatchBudget { readonly maxWork: number; remaining: number; }
-export function createSelectorMatchBudget(maxWork: number): SelectorMatchBudget {
-  const limit = Math.max(0, Math.floor(maxWork));
-  return { maxWork: limit, remaining: limit };
+export interface SelectorMatchBudget {
+  readonly maxWork: number;
+  remaining: number;
+  readonly parent?: SelectorMatchBudget;
+  exceeded: boolean;
 }
+
+export class SelectorMatchBudgetExceededError extends Error {
+  constructor(maxWork: number) {
+    super(`CSS selector matching exceeds the ${maxWork}-work limit`);
+  }
+}
+
+export function createSelectorMatchBudget(maxWork: number, parent?: SelectorMatchBudget): SelectorMatchBudget {
+  const limit = Math.max(0, Math.floor(maxWork));
+  return { maxWork: limit, remaining: limit, parent, exceeded: false };
+}
+
 export function chargeSelectorMatchBudget(budget?: SelectorMatchBudget, work = 1): void {
   if (!budget) return;
   const cost = Math.max(0, Math.ceil(work));
-  if (budget.remaining < cost) throw new Error(`CSS selector matching exceeds the ${budget.maxWork}-work limit`);
+  if (budget.parent) chargeSelectorMatchBudget(budget.parent, cost);
+  if (budget.exceeded) throw new SelectorMatchBudgetExceededError(budget.maxWork);
+  if (budget.remaining < cost) {
+    budget.exceeded = true;
+    throw new SelectorMatchBudgetExceededError(budget.maxWork);
+  }
   budget.remaining -= cost;
 }
 
