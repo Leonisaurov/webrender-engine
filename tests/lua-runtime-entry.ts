@@ -115,6 +115,16 @@ for (let index = 0; index < MAX_LUA_HOST_SEQUENCE_LENGTH; index++) {
 const runtime = await LuaScriptRuntime.create(engine);
 activeRuntime = runtime;
 engine.luaRuntime = runtime;
+const originalRuntimeExecute = runtime.execute.bind(runtime);
+(runtime as any).execute = async (source: string, filename?: string): Promise<boolean> => {
+  const previousErrorCount = errors.length;
+  const succeeded = await originalRuntimeExecute(source, filename);
+  if (!succeeded && errors.length > previousErrorCount) {
+    const latest = errors.slice(previousErrorCount).map((entry) => `${entry.source}: ${describeLuaError(entry.error)}`).join('\\n');
+    console.error(`LUA_RUNTIME_EXECUTE_FAILED ${filename ?? '<inline>'}: ${latest}`);
+  }
+  return succeeded;
+};
 (runtime as any).setGlobal('composedPathOverflowTarget', composedPathOverflowTarget);
 const source = `
   assert(_VERSION == "Lua 5.4")

@@ -10,6 +10,12 @@ try {
 
   const initial = await page.evaluate(async (demoUrl) => {
     const engine = window.__ENGINE__;
+    const storageBeginCalls = [];
+    const originalBeginDocument = engine.storageManager.beginDocument.bind(engine.storageManager);
+    engine.storageManager.beginDocument = (url, baseUrl) => {
+      storageBeginCalls.push([String(url), String(baseUrl)]);
+      return originalBeginDocument(url, baseUrl);
+    };
     engine.pageScripting = { javascript: false, lua: true };
     await engine.loadUrl(demoUrl);
     await new Promise((resolve, reject) => {
@@ -33,6 +39,9 @@ try {
       runtimeMarker: badge.getAttribute('data-runtime'),
       progress: app.getAttribute('data-progress'),
       storageOrigin: engine.storageManager?.originKey ?? null,
+      currentUrl: engine.currentUrl,
+      parsedCurrentOrigin: new URL(engine.currentUrl).origin,
+      storageBeginCalls,
       moduleNote: engine.document.getElementById('module-note').textContent,
       moduleCount: engine.preloadedLuaModuleSources.size,
       scriptRuntime: engine.scriptRuntime,
