@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+mkdir -p artifacts/graphics-e1 artifacts/graphics-baseline
 node scripts/serve.mjs --port 3000 --dir dist > artifacts/graphics-e1/server.log 2>&1 &
 a=$!
 node "$GRAPHICS_BASE_DIR/scripts/serve.mjs" --port 3001 --dir "$GRAPHICS_BASE_DIR/dist" > artifacts/graphics-baseline/server.log 2>&1 &
