@@ -1327,7 +1327,9 @@ export class ScriptRuntime {
     if (ev.relatedTarget) this.setPropD(obj, 'relatedTarget', this.wrapNode(ev.relatedTarget));
     const composedPath = ctx.newFunction('composedPath', () => {
       const path = ctx.newArray();
-      for (const target of ev.composedPath?.() ?? []) this.arrayPush(path, this.wrapNode(target));
+      for (const target of ev.composedPath?.() ?? []) {
+        this.arrayPush(path, target?.__auroraWindowTarget ? ctx.global.dup() : this.wrapNode(target));
+      }
       return path;
     });
     ctx.setProp(obj, 'composedPath', composedPath);
@@ -2787,8 +2789,8 @@ export class ScriptRuntime {
   }
 
   /** Dispara un evento a los listeners de window registrados por la página. */
-  fireWindowEvent(ev: any) {
-    this.dispatchWindowEvent(ev);
+  fireWindowEvent(ev: any, targetWindow = true, eventPhase: 1 | 2 | 3 = 2) {
+    this.dispatchWindowEvent(ev, targetWindow, eventPhase);
   }
 
   /** Reevalúa las MediaQueryList registradas después de cambiar el viewport. */
@@ -2881,27 +2883,31 @@ export class ScriptRuntime {
     record.object.dispose();
   }
 
-  private dispatchWindowEvent(ev: any): boolean {
+  private dispatchWindowEvent(ev: any, targetWindow = true, eventPhase: 1 | 2 | 3 = 2): boolean {
     const ctx = this.ctx;
     if (!ctx) return !ev.defaultPrevented;
     const list = this.windowListeners.get(ev.type);
     if (!list) return !ev.defaultPrevented;
     const evObj = this.engineEventToJs(ev, null);
-    this.setPropD(evObj, 'target', ctx.global.dup());
+    if (targetWindow) this.setPropD(evObj, 'target', ctx.global.dup());
     this.setPropD(evObj, 'currentTarget', ctx.global.dup());
-    ctx.setProp(evObj, 'eventPhase', ctx.newNumber(2));
+    ctx.setProp(evObj, 'eventPhase', ctx.newNumber(eventPhase));
     const thisArg = ctx.global.dup();
-    for (const entry of [...list]) {
-      if (!list.includes(entry)) continue;
-      try {
-        this.callFunction(entry.handle, thisArg, [evObj]);
-      } catch (err: any) {
-        this.onError(err, 'window:' + ev.type);
-      }
-      if (entry.once) {
-        const index = list.indexOf(entry);
-        if (index >= 0) list.splice(index, 1);
-        entry.handle.dispose();
+    const captureGroups = eventPhase === 2 ? [true, false] : [eventPhase === 1];
+    for (const capture of captureGroups) {
+      for (const entry of [...list]) {
+        if (!list.includes(entry) || entry.capture !== capture) continue;
+        try {
+          this.callFunction(entry.handle, thisArg, [evObj]);
+        } catch (err: any) {
+          this.onError(err, 'window:' + ev.type);
+        }
+        if (entry.once) {
+          const index = list.indexOf(entry);
+          if (index >= 0) list.splice(index, 1);
+          entry.handle.dispose();
+        }
+        if (ev.immediateStopped) break;
       }
       if (ev.immediateStopped) break;
     }

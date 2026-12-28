@@ -461,7 +461,10 @@ export class LuaScriptRuntime implements LuaBindingContext {
 
   private constructor(engine: any) {
     this.engine = engine;
-    this.windowFacade = engine.windowEventTarget ?? { __auroraLuaWindow: true };
+    if (!engine.windowEventTarget) {
+      engine.windowEventTarget = Object.freeze({ __auroraLuaWindow: true as const, __auroraWindowTarget: true as const });
+    }
+    this.windowFacade = engine.windowEventTarget;
     this.locationFacade = new LuaLocationFacade(engine);
     this.interfaces = findAllInterfaces();
     let nextInterfaceId = 1;

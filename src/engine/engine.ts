@@ -470,6 +470,8 @@ export class RenderEngine {
   private mediaFeatureOverrides = new Set<keyof MediaFeatures>();
   private hostMediaFeatureListeners: Array<{ query: MediaQueryList; listener: (event: MediaQueryListEvent) => void }> = [];
   document: Document | null = null;
+  /** Shared internal event-path node; each guest maps it to its own Window. */
+  readonly windowEventTarget = Object.freeze({ __auroraLuaWindow: true as const, __auroraWindowTarget: true as const });
   rootBox: Box | null = null;
   documentHeight = 0;
   documentWidth = 0;
