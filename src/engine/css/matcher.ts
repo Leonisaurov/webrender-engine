@@ -77,9 +77,10 @@ function nthChildMatches(
   return nthMatches(index, nth.formula);
 }
 
-function inheritedLanguage(el: Element): { value: string | null; tagged: boolean } {
+function inheritedLanguage(el: Element, budget?: SelectorMatchBudget): { value: string | null; tagged: boolean } {
   let current: Element | null = el;
   while (current) {
+    chargeSelectorMatchBudget(budget);
     const language = current.getAttribute('lang') ?? current.getAttribute('xml:lang');
     if (language !== null) {
       const value = language.trim();
@@ -286,6 +287,7 @@ export function matchesSimple(
       const values: string[] = [];
       if (s.namespacePrefix === '*') {
         for (const name of el.getAttributeNames()) {
+          chargeSelectorMatchBudget(budget, name.length + s.name.length + 1);
           const colon = name.indexOf(':');
           const localName = colon < 0 ? name : name.slice(colon + 1);
           if ((el.namespaceURI === 'http://www.w3.org/1999/xhtml' ? localName.toLowerCase() === s.name.toLowerCase() : localName === s.name)) {
@@ -407,7 +409,8 @@ export function matchesSimple(
         case 'default': return false;
         case 'lang': {
           if (!s.args) return false;
-          const language = inheritedLanguage(el);
+          chargeSelectorMatchBudget(budget, s.args.length);
+          const language = inheritedLanguage(el, budget);
           const ranges = parseCssLanguageRanges(s.args);
           if (!ranges) return false;
           return ranges.some(range => range.value === '' ? range.isString && !language.tagged
