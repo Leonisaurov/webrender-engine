@@ -20,6 +20,21 @@ export class GeometryBudgetError extends RangeError { readonly name = 'GeometryB
 export class ClientRectGeometry {
   constructor(private readonly engine: any) {}
 
+  boundingClientRectFor(node: any, budget: GeometryBudget = DEFAULT_GEOMETRY_BUDGET): ClientRect | null {
+    const rects = this.clientRectsFor(node, { ...budget, operation: budget.operation ?? 'Element.getBoundingClientRect' });
+    if (rects.length === 0) return null;
+    let left = rects[0].left, top = rects[0].top;
+    let right = left + rects[0].width, bottom = top + rects[0].height;
+    for (let index = 1; index < rects.length; index++) {
+      const rect = rects[index];
+      left = Math.min(left, rect.left);
+      top = Math.min(top, rect.top);
+      right = Math.max(right, rect.left + rect.width);
+      bottom = Math.max(bottom, rect.top + rect.height);
+    }
+    return { left, top, width: right - left, height: bottom - top };
+  }
+
   /** Rectángulos reales de caja; el contenido inline conserva uno por línea. */
   clientRectsFor(node: any, budget: GeometryBudget = DEFAULT_GEOMETRY_BUDGET): Array<{ left: number; top: number; width: number; height: number }> {
     const operation = budget.operation ?? 'DOM geometry query';
