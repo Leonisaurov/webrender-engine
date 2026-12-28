@@ -146,14 +146,16 @@ try {
             : { maxWork: 65536, maxResults: limit };
           const call = method === 'getClientRects' ? 'target:getClientRects()' : 'target:getBoundingClientRect()';
           const marker = 'data-budget-' + method + '-' + resource;
-          const luaSource = 'local target = document:getElementById("block")\\n' +
-            'local ok, value = pcall(function() return ' + call + ' end)\\n' +
-            'assert(not ok, "budget failure must not return partial geometry")\\n' +
-            'local message = tostring(value)\\n' +
-            'assert(message:find("Element.' + method + '", 1, true))\\n' +
-            'assert(message:find("' + resource + '", 1, true))\\n' +
-            'assert(message:find("(0)", 1, true))\\n' +
-            'target:setAttribute("' + marker + '", "caught")';
+          const luaSource = [
+            'local target = document:getElementById("block")',
+            'local ok, value = pcall(function() return ' + call + ' end)',
+            'assert(not ok, "budget failure must not return partial geometry")',
+            'local message = tostring(value)',
+            'assert(message:find("Element.' + method + '", 1, true))',
+            'assert(message:find("' + resource + '", 1, true))',
+            'assert(message:find("(0)", 1, true))',
+            'target:setAttribute("' + marker + '", "caught")',
+          ].join('\n');
           const executed = await runtime.execute(luaSource, 'geometry-budget-' + method + '-' + resource + '.lua');
           if (!executed) throw new Error('guest budget assertion failed: ' + method + '/' + resource);
           const caught = target.getAttribute(marker);
