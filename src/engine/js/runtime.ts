@@ -2108,8 +2108,8 @@ export class ScriptRuntime {
     };
     const localStorage = createStorage(this.engine.localStorageArea);
     const sessionStorage = createStorage(this.engine.sessionStorageArea);
-    setProp(global, 'localStorage', localStorage);
-    setProp(global, 'sessionStorage', sessionStorage);
+    setProp(global, 'localStorage', localStorage.dup());
+    setProp(global, 'sessionStorage', sessionStorage.dup());
     localStorage.dispose();
     sessionStorage.dispose();
     });
