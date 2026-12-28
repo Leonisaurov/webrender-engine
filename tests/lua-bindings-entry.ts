@@ -500,7 +500,9 @@ const source = `
   assert(rect.x == 108, "DOMRectReadOnly.toJSON is detached from its source userdata")
   local emptyRect = document:createElement("div"):getBoundingClientRect()
   assert(emptyRect.x == 0 and emptyRect.y == 0 and emptyRect.width == 0 and emptyRect.height == 0,
-    "Element.getBoundingClientRect returns a zero rect for elements without a layout box")
+    "Element.getBoundingClientRect returns a zero rect for elements without a layout box: "
+      .. tostring(emptyRect.x) .. "," .. tostring(emptyRect.y) .. ","
+      .. tostring(emptyRect.width) .. "," .. tostring(emptyRect.height))
   local blockRects = rectTarget:getClientRects()
   assert(#blockRects == 1 and blockRects[1].x == 108 and blockRects[1].y == 56
     and blockRects[1].width == 30 and blockRects[1].height == 20,
