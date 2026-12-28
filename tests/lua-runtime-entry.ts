@@ -16,6 +16,10 @@ import { EngineNavigator } from '../src/engine/scripting/navigator';
 
 const timers = new Map<number, { kind: string; callback: () => void; delay: number }>();
 const errors: Array<{ error: unknown; source: string }> = [];
+const describeLuaError = (error: unknown): string => {
+  if (error instanceof Error) return error.stack ?? error.message;
+  try { return JSON.stringify(error); } catch { return String(error); }
+};
 const logs: Array<{ parts: unknown[]; level: string }> = [];
 let activeRuntime: LuaScriptRuntime | null = null;
 let recursiveDispatch = false;
@@ -632,7 +636,7 @@ const source = `
   end)
 `;
 
-assert.equal(await runtime.execute(source, 'inline.lua'), true, errors.map((entry) => String((entry.error as Error)?.message ?? entry.error)).join('\n'));
+assert.equal(await runtime.execute(source, 'inline.lua'), true, errors.map((entry) => `${entry.source}: ${describeLuaError(entry.error)}`).join('\n'));
 assert.equal(errors.length, 0, errors.map((e) => String(e.error)).join('\n'));
 assert.deepEqual(logs[0], { parts: ['format', '7.0', 'custom tostring'], level: 'log' });
 assert.equal(await runtime.execute(`

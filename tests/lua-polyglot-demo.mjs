@@ -69,6 +69,12 @@ try {
     });
     const hitPath = [];
     for (let node = hit?.element; node; node = node.parentElement) hitPath.push(node.id || node.tagName);
+    window.__auroraStorageBeforeReload = {
+      manager: engine.storageManager,
+      area: engine.localStorageArea,
+      origin: engine.storageManager?.originKey ?? null,
+      url: engine.currentUrl,
+    };
     let clickObserved = false;
     button.addEventListener('click', () => { clickObserved = true; });
     const mouse = (type, buttons) => new MouseEvent(type, { clientX, clientY, button: 0, buttons, bubbles: true });
@@ -113,6 +119,10 @@ try {
       storageLength: engine.localStorageArea.length,
       currentUrl: engine.currentUrl,
       storageOrigin: engine.storageManager?.originKey ?? null,
+      sameStorageManager: engine.storageManager === window.__auroraStorageBeforeReload?.manager,
+      sameStorageArea: engine.localStorageArea === window.__auroraStorageBeforeReload?.area,
+      priorStorageOrigin: window.__auroraStorageBeforeReload?.origin ?? null,
+      priorUrl: window.__auroraStorageBeforeReload?.url ?? null,
       pressed: engine.document.getElementById('step-intention').getAttribute('aria-pressed'),
       scriptRuntime: engine.scriptRuntime,
       luaRuntime: engine.luaRuntime !== null,

@@ -624,12 +624,17 @@ export class LuaScriptRuntime implements LuaBindingContext {
       capture,
       once: !!options?.once,
       wrapper: (event) => {
-        if (this.running && (this.synchronousEventDispatchDepth > 0 || type === 'reset')) {
-          this.invokeSynchronousEventCallback(fn, event, type);
-        } else {
-          this.invokeCallback(fn, [event], `event:${type}`);
+        if (record.once) this.retainFunction(fn);
+        try {
+          if (record.once) this.removeListenerRecord(record);
+          if (this.running && (this.synchronousEventDispatchDepth > 0 || type === 'reset')) {
+            this.invokeSynchronousEventCallback(fn, event, type);
+          } else {
+            this.invokeCallback(fn, [event], `event:${type}`);
+          }
+        } finally {
+          if (record.once) this.releaseFunction(fn);
         }
-        if (record.once) this.removeListenerRecord(record);
       },
     };
     let attachAttempted = false;
