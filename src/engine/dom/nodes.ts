@@ -836,6 +836,7 @@ export class Comment extends DomNode {
 
 export class DocumentType extends DomNode {
   name: string;
+  get nodeName(): string { return this.name; }
   constructor(name: string) {
     super(DOCUMENT_TYPE_NODE);
     this.name = name;
@@ -1344,6 +1345,22 @@ export class Element extends DomNode {
     let p = this.parentElement;
     while (p && p.tagName !== 'form') p = p.parentElement;
     return p;
+  }
+
+  getFormElements(
+    maxResults = MAX_DOM_TRAVERSAL_NODES,
+    maxVisitedNodes = MAX_DOM_TRAVERSAL_NODES,
+  ): Element[] {
+    if (this.tagName !== 'form') return [];
+    const results: Element[] = [];
+    for (const control of getAssociatedFormControls(this, maxVisitedNodes)) {
+      if (control.tagName === 'option') continue;
+      if (results.length >= maxResults) {
+        throw new Error(`DOM result exceeds the ${maxResults}-item sequence limit`);
+      }
+      results.push(control);
+    }
+    return results;
   }
 
   /** reset() — restaura los campos del formulario a sus valores iniciales.
