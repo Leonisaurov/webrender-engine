@@ -37,7 +37,7 @@ try {
 
   await page.evaluate(()=>{
     const e=window.__ENGINE__;
-    e.scriptRuntime.evalScript(`var clipBox=document.createElement('div');clipBox.id='mediaClip';clipBox.style.cssText='position:fixed;left:40px;top:40px;width:120px;height:60px;overflow:auto;border-radius:12px;transform:translate(30px,20px);background:#000';document.body.appendChild(clipBox);clipBox.appendChild(intrinsicProbe);intrinsicProbe.style.cssText='position:relative;z-index:1;display:block;width:160px;height:90px;object-fit:fill;border-radius:24px';clipBox.scrollTop=0;intrinsicProbe.currentTime=0;`);
+    e.scriptRuntime.evalScript(`var clipBox=document.createElement('div');clipBox.id='mediaClip';clipBox.style.cssText='position:fixed;left:40px;top:40px;width:120px;height:60px;overflow:auto;border-radius:12px;transform:translate(30px,20px);background:#000';document.body.appendChild(clipBox);clipBox.appendChild(intrinsicProbe);intrinsicProbe.style.cssText='position:relative;z-index:1;display:block;width:160px;height:90px;object-fit:fill;border-radius:24px';intrinsicProbe.setAttribute('controls','');clipBox.scrollTop=0;intrinsicProbe.currentTime=0;`);
     e.flushLayout();e.paint();
   });
   await page.waitForFunction(()=>{const s=window.__ENGINE__.document.getElementById('intrinsicProbe')._mediaSession;return s&&!s.media.seeking;},null,{timeout:10000});
