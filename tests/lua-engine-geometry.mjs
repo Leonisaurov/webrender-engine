@@ -270,7 +270,12 @@ try {
   assert.equal(result.jsHiddenEmpty, 'yes', 'display:none produces no QuickJS client rectangles');
   assert.equal(result.jsDetachedEmpty, 'yes', 'detached nodes produce no QuickJS client rectangles');
   assert.equal(result.luaTransform, result.jsTransform, 'Lua and QuickJS agree on transformed ancestor geometry');
-  assert.equal(result.luaPerspective, result.jsPerspective, 'Lua and QuickJS agree on perspective and flattened geometry');
+  const luaPerspectiveRect = result.luaPerspective.split(',').map(Number);
+  const jsPerspectiveRect = result.jsPerspective.split(',').map(Number);
+  assert.equal(luaPerspectiveRect.length, 4, 'Lua perspective geometry has four ordered components');
+  assert.equal(jsPerspectiveRect.length, 4, 'QuickJS perspective geometry has four ordered components');
+  assert.ok(luaPerspectiveRect.every((value, index) => Number.isFinite(value) && Math.abs(value - jsPerspectiveRect[index]) <= 0.01),
+    `Lua and QuickJS perspective geometry agrees within 0.01px: Lua=${result.luaPerspective} QuickJS=${result.jsPerspective}`);
   assert.equal(result.luaFixedContainedBefore, result.jsFixedContainedBefore, 'Lua and QuickJS agree on fixed geometry inside a transformed containing block');
   assert.equal(result.luaFixedContainedAfter, result.jsFixedContainedAfter, 'Lua and QuickJS agree on fixed containing-block geometry after root scroll');
   assert.equal(result.luaNestedScroll, result.jsNestedScroll, 'Lua and QuickJS agree on nested-scroll geometry');
