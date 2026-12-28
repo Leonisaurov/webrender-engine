@@ -12,7 +12,7 @@ const MAX_CONTEXTS = 16, MAX_READ = 131072, MAX_RPC = 2_500_000;
 type Node = { uid: number; tagName: string; ownerDocument: any; getAttribute(n: string): string | null; setAttribute(n: string, v: string): void; _loadedImage?: HTMLImageElement | null };
 type Surface = { node: Node; canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D; gradients: Map<number, CanvasGradient | CanvasPattern>; patterns: Set<number>; next: number; depth: number; path: number; clips: number; stops: number; ops: number; second: number };
 const surfaces = new WeakMap<object, Surface>();
-function dimension(node: Node, key: 'width' | 'height'): number {
+function dimension(node: Pick<Node, 'getAttribute'>, key: 'width' | 'height'): number {
   const raw = node.getAttribute(key);
   const match = raw?.match(/^\s*\+?(\d+)/);
   return match ? Math.min(Number(match[1]), 0xffffffff) : key === 'width' ? 300 : 150;
