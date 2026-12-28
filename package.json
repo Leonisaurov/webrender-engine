@@ -133,7 +133,10 @@
     "test:lua-modules": "node tests/lua-modules.mjs",
     "test:lua-polyglot-demo": "node tests/lua-polyglot-demo.mjs",
     "test:lua-security-stress": "node tests/lua-security-stress.mjs",
-    "test:lua-native": "bash scripts/build-lua-native-harness.sh"
+    "test:lua-native": "bash scripts/build-lua-native-harness.sh",
+    "test:graphics-canvas2d-unit": "node --test tests/graphics-canvas2d-unit.mjs",
+    "test:graphics-canvas2d": "node tests/graphics-canvas2d.mjs",
+    "test:graphics-canvas2d-advanced": "node tests/graphics-canvas2d-advanced.mjs"
   },
   "dependencies": {
     "@jitl/quickjs-wasmfile-release-sync": "^0.32.0",

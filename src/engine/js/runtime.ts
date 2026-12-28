@@ -26,6 +26,7 @@ import { SELECTION_API_SOURCE } from './selection';
 import { NODE_TRAVERSAL_API_SOURCE } from './traversal';
 import { DOM_MATRIX_API_SOURCE } from './geometry';
 import { ClientRectGeometry, DEFAULT_GEOMETRY_BUDGET, createGeometryBudgetContext, type GeometryBudget } from '../layout/client-rects';
+import { CanvasRegistry, bindPageCanvas, installCanvasGlobals } from '../graphics/canvas2d';
 import RELEASE_SYNC from '@jitl/quickjs-wasmfile-release-sync';
 
 type MediaQueryListRecord = {
@@ -65,6 +66,8 @@ export class ScriptRuntime {
   ctx: QuickJSContext | null = null;
   engine: any;
   geometryBudget: GeometryBudget = { ...DEFAULT_GEOMETRY_BUDGET };
+  private graphics = new CanvasRegistry();
+  get graphicsStats() { return this.graphics.stats; }
   private nodeWrappers = new Map<any, QuickJSHandle>();
   private nodeByUid = new Map<number, any>();
   private timerHandles = new Map<number, QuickJSHandle>();
@@ -114,6 +117,9 @@ export class ScriptRuntime {
   }
 
   dispose() {
+    // Detached surfaces remain usable for the lifetime of this document realm.
+    // Release every guest-owned bitmap when its runtime is disposed.
+    this.graphics.clear();
     for (const id of [...this.listenerHandles.keys()]) this.releaseListener(id);
     for (const [id, handles] of this.mutationObserverHandles) {
       destroyMutationObserver(id);
@@ -339,6 +345,11 @@ export class ScriptRuntime {
     this.nodeWrappers.set(node, obj);
     this.nodeByUid.set(node.uid, node);
     this.defineNodeProperties(node, obj);
+    if (node.tagName === 'canvas') bindPageCanvas(ctx, obj, node, this.engine, this.graphics, id => this.nodeByUid.get(id));
+    if (node.tagName === 'img') {
+      for (const key of ['naturalWidth', 'naturalHeight']) ctx.defineProp(obj, key, { get: () => ctx.newNumber(node._loadedImage?.[key] ?? 0), enumerable: true });
+      ctx.defineProp(obj, 'complete', { get: () => node._loadedImage?.complete || node._imageFailed || !node.getAttribute('src') ? ctx.true : ctx.false, enumerable: true });
+    }
     return obj.dup();
   }
 
@@ -567,11 +578,13 @@ export class ScriptRuntime {
       });
       method('setAttribute', (...args) => {
         node.setAttribute(ctx.getString(args[0]), ctx.getString(args[1]));
+        this.graphics.attributesChanged(node, ctx.getString(args[0]));
         this.engine.invalidate('layout');
         return ctx.undefined;
       });
       method('removeAttribute', (...args) => {
         node.removeAttribute(ctx.getString(args[0]));
+        this.graphics.attributesChanged(node, ctx.getString(args[0]));
         this.engine.invalidate('layout');
         return ctx.undefined;
       });
@@ -586,6 +599,7 @@ export class ScriptRuntime {
       // toggleAttribute(name, force?) — devuelve true si el atributo queda presente.
       method('toggleAttribute', (...args) => {
         const name = ctx.getString(args[0]);
+        const before = node.hasAttribute(name);
         const hasForce = args.length > 1 && ctx.typeof(args[1]) !== 'undefined';
         const force = hasForce ? this.toBoolean(args[1]) : undefined;
         const present = typeof node.toggleAttribute === 'function'
@@ -595,6 +609,7 @@ export class ScriptRuntime {
           if (present) node.setAttribute(name, '');
           else node.removeAttribute(name);
         }
+        if (before !== present) this.graphics.attributesChanged(node, name);
         // Los atributos booleanos cambian validación/estado: recascada completa.
         this.engine.invalidate('style');
         return present ? ctx.true : ctx.false;
@@ -1463,6 +1478,7 @@ export class ScriptRuntime {
     const global = ctx.global;
     this.taskStartTime = performance.now();
     this.listenerEquals = ctx.unwrapResult(ctx.evalCode('(function(a, b) { return a === b; })', '<listener-identity>'));
+    installCanvasGlobals(ctx);
 
     const setProp = (obj: QuickJSHandle, name: string, value: QuickJSHandle) => {
       ctx.setProp(obj, name, value);

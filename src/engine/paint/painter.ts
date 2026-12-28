@@ -16,6 +16,7 @@ import { roundRectPath } from '../svg/svgrender';
 import { applyCanvasFontProperties, applyTextTransform, measureText, fontMetrics, layoutLines, segmentText, tabularDigitAdvance, FontStyle } from '../text/metrics';
 import { applyBasicClipPath } from '../css/clip-path';
 import { cssReferenceBaseUrl, resolveSvgCssReference } from '../css/svg-reference';
+import { pageCanvasSurface } from '../graphics/canvas2d';
 import { hasPreserved3DContext } from '../css/preserve-3d';
 import { establishesFixedContainingBlock } from '../css/containing-block';
 
@@ -1341,6 +1342,18 @@ export class PaintEngine {
       this.paintImage(box, pctx);
     } else if (!hiddenContents && box.element.tagName === 'svg') {
       this.paintSvgInline(box, pctx);
+    } else if (!hiddenContents && box.element.tagName === 'canvas') {
+      const surface = pageCanvasSurface(box.element);
+      if (surface && surface.width && surface.height) {
+        ctx.save();
+        if (box.borderRadius.some(([rx, ry]) => rx > 0 && ry > 0)) {
+          ctx.beginPath(); roundedRectElliptical(ctx, box.x, box.y, box.width, box.height, box.borderRadius); ctx.clip();
+        }
+        ctx.beginPath(); ctx.rect(box.contentX, box.contentY, box.contentW, box.contentH); ctx.clip();
+        ctx.imageSmoothingEnabled = !/^(?:pixelated|crisp-edges)$/.test(box.style.get('image-rendering'));
+        const target = objectFitRect(box, surface.width, surface.height, pctx.opts);
+        ctx.drawImage(surface, target.x, target.y, target.width, target.height); ctx.restore();
+      }
     } else if (!hiddenContents && box.element.tagName === 'video') {
       this.paintVideo(box, pctx);
     }
