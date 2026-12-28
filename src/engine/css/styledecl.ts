@@ -31,7 +31,7 @@ export function isValidDeclarationValue(property: string, value: string): boolea
     const gaps = parseGap(value);
     return gaps !== null && (property === 'gap' || gaps.length === 1);
   }
-  const substituted = environment === 'valid' || /\\bvar\\(/i.test(value) ||
+  const substituted = environment === 'valid' || /\bvar\(/i.test(value) ||
     /^(inherit|initial|unset|revert|revert-layer)$/i.test(value.trim());
   if (substituted) return true;
   if (property === 'perspective-origin' || property === 'object-position') return isCssPosition(value);
