@@ -9,7 +9,8 @@ try{
  await page.goto(`${base}/?doc=/target/graphics-advanced.html&vw=${width}&vh=${height}`,{waitUntil:'domcontentloaded',timeout:15000});
  assert.ok((await page.evaluate(()=>location.href)).startsWith(base));
  await page.waitForFunction(()=>window.__ENGINE__?.ready===true,null,{timeout:60000});
- await page.waitForFunction(()=>window.__ENGINE__.scriptRuntime.evalScript('advancedChecks!==null||advancedFailure!==null'),null,{timeout:15000});
+ try { await page.waitForFunction(()=>window.__ENGINE__.scriptRuntime.evalScript('typeof advancedChecks!=="undefined"&&(advancedChecks!==null||advancedFailure!==null)'),null,{timeout:15000}); }
+ catch (error) { const state=await page.evaluate(()=>{const e=window.__ENGINE__;return {guest:e.scriptRuntime.evalScript('JSON.stringify({checks:typeof advancedChecks==="undefined"?"undefined":advancedChecks,failure:typeof advancedFailure==="undefined"?"undefined":advancedFailure})'),console:e.consoleEntries.slice(-12).map(x=>({level:x.level,source:x.source,parts:x.parts}))};});throw new Error(`Canvas advanced guest did not settle: ${JSON.stringify(state)}; ${error.message}`); }
  const actual=await page.evaluate(()=>{const e=window.__ENGINE__;e.flushLayout();e.paint();return {failure:e.scriptRuntime.evalScript('advancedFailure'),checks:e.scriptRuntime.evalScript('advancedChecks'),image:e.canvas.toDataURL(),stats:e.scriptRuntime.graphicsStats};});
  assert.equal(actual.failure,null,actual.failure);console.log('guest',actual.checks,actual.stats);
  const ref=await browser.newPage({viewport:{width,height}});await ref.send('Page.bringToFront');await ref.goto(`${base}/target/graphics-advanced.html`,{waitUntil:'domcontentloaded',timeout:15000});
