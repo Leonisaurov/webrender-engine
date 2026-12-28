@@ -1612,14 +1612,15 @@ export class Element extends DomNode {
   }
 
   // --- Selección y coincidencia (delegado al matcher CSS) ---
-  matches(selector: string): boolean {
-    return matchesSelector(this, selector);
+  matches(selector: string, budget?: SelectorMatchBudget): boolean {
+    return matchesSelector(this, selector, undefined, this, undefined, budget);
   }
-  closest(selector: string): Element | null {
+  closest(selector: string, budget?: SelectorMatchBudget): Element | null {
     // eslint-disable-next-line @typescript-eslint/no-this-alias
     let el: Element | null = this;
     while (el) {
-      if (matchesSelector(el, selector)) return el;
+      chargeSelectorMatchBudget(budget);
+      if (matchesSelector(el, selector, undefined, this, undefined, budget)) return el;
       el = el.parentElement;
     }
     return null;

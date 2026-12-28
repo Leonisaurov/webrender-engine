@@ -268,7 +268,9 @@ export function matchesSimple(
   s: SimpleSelector,
   scopeRoot: Element = el,
   namespaces?: NamespaceBindings,
+  budget?: SelectorMatchBudget,
 ): boolean {
+  chargeSelectorMatchBudget(budget);
   switch (s.kind) {
     case 'universal': return namespaceMatches(el, s.namespacePrefix, namespaces);
     case 'type': {
@@ -369,13 +371,13 @@ export function matchesSimple(
           if (!s.args) return false;
           const inner = parseSelectorList(s.args);
           if (!inner) return false;
-          return !inner.some(c => matchesComplex(el, c, scopeRoot, false, namespaces));
+          return !inner.some(c => matchesComplex(el, c, scopeRoot, false, namespaces, budget));
         }
         case 'is': case 'where': {
           if (!s.args) return false;
           const inner = parseSelectorList(s.args);
           if (!inner) return false;
-          return inner.some(c => matchesComplex(el, c, scopeRoot, false, namespaces));
+          return inner.some(c => matchesComplex(el, c, scopeRoot, false, namespaces, budget));
         }
         case 'has': {
           // :has(rel) — verdadero si existe un descendiente/secuencial que
@@ -395,7 +397,7 @@ export function matchesSimple(
             const list = parseSelectorList(rest);
             if (!list) return false;
             return candidatesFor(el, combinator).some((candidate) =>
-              list.some((complex) => matchesComplex(candidate, complex, el, false, namespaces)));
+              list.some((complex) => matchesComplex(candidate, complex, el, false, namespaces, budget)));
           });
         }
         case 'link': return (el.tagName === 'a' || el.tagName === 'area') && el.hasAttribute('href');
@@ -429,11 +431,13 @@ export function matchesComplex(
   scopeRoot: Element = el,
   enforceScopeBoundary = false,
   namespaces?: NamespaceBindings,
+  budget?: SelectorMatchBudget,
 ): boolean {
+  chargeSelectorMatchBudget(budget);
   const { compounds, combinators } = complex;
   const last = compounds.length - 1;
-  if (!matchesCompound(el, compounds[last], scopeRoot, namespaces)) return false;
-  return matchRest(el, compounds, combinators, last - 1, scopeRoot, enforceScopeBoundary, namespaces);
+  if (!matchesCompound(el, compounds[last], scopeRoot, namespaces, budget)) return false;
+  return matchRest(el, compounds, combinators, last - 1, scopeRoot, enforceScopeBoundary, namespaces, budget);
 }
 
 function matchRest(
@@ -444,7 +448,9 @@ function matchRest(
   scopeRoot: Element,
   enforceScopeBoundary = false,
   namespaces?: NamespaceBindings,
+  budget?: SelectorMatchBudget,
 ): boolean {
+  chargeSelectorMatchBudget(budget);
   if (idx < 0) return true;
   // A scoped selector may use the scope root as its leftmost compound, but it
   // cannot continue matching through ancestors outside that root.
@@ -455,7 +461,7 @@ function matchRest(
     case 'descendant': {
       let p = el.parentElement;
       while (p) {
-        if (matchesCompound(p, compound, scopeRoot, namespaces) && matchRest(p, compounds, combinators, idx - 1, scopeRoot, enforceScopeBoundary, namespaces)) return true;
+        if (matchesCompound(p, compound, scopeRoot, namespaces, budget) && matchRest(p, compounds, combinators, idx - 1, scopeRoot, enforceScopeBoundary, namespaces, budget)) return true;
         if (enforceScopeBoundary && p === scopeRoot) break;
         p = p.parentElement;
       }
@@ -463,13 +469,13 @@ function matchRest(
     }
     case 'child': {
       const p = el.parentElement;
-      return !!p && matchesCompound(p, compound, scopeRoot, namespaces) && matchRest(p, compounds, combinators, idx - 1, scopeRoot, enforceScopeBoundary, namespaces);
+      return !!p && matchesCompound(p, compound, scopeRoot, namespaces, budget) && matchRest(p, compounds, combinators, idx - 1, scopeRoot, enforceScopeBoundary, namespaces, budget);
     }
     case 'nextSibling': {
       if (enforceScopeBoundary && el === scopeRoot) return false;
       const prev = el.previousElementSibling;
-      if (prev && matchesCompound(prev, compound, scopeRoot, namespaces)) {
-        return matchRest(prev, compounds, combinators, idx - 1, scopeRoot, enforceScopeBoundary, namespaces);
+      if (prev && matchesCompound(prev, compound, scopeRoot, namespaces, budget)) {
+        return matchRest(prev, compounds, combinators, idx - 1, scopeRoot, enforceScopeBoundary, namespaces, budget);
       }
       return false;
     }
@@ -477,7 +483,7 @@ function matchRest(
       if (enforceScopeBoundary && el === scopeRoot) return false;
       let prev = el.previousElementSibling;
       while (prev) {
-        if (matchesCompound(prev, compound, scopeRoot, namespaces) && matchRest(prev, compounds, combinators, idx - 1, scopeRoot, enforceScopeBoundary, namespaces)) return true;
+        if (matchesCompound(prev, compound, scopeRoot, namespaces, budget) && matchRest(prev, compounds, combinators, idx - 1, scopeRoot, enforceScopeBoundary, namespaces, budget)) return true;
         prev = prev.previousElementSibling;
       }
       return false;
@@ -490,10 +496,12 @@ export function matchesCompound(
   compound: { simples: SimpleSelector[] },
   scopeRoot: Element = el,
   namespaces?: NamespaceBindings,
+  budget?: SelectorMatchBudget,
 ): boolean {
+  chargeSelectorMatchBudget(budget);
   for (const s of compound.simples) {
     if (s.kind === 'pseudoElement') continue;
-    if (!matchesSimple(el, s, scopeRoot, namespaces)) return false;
+    if (!matchesSimple(el, s, scopeRoot, namespaces, budget)) return false;
   }
   return true;
 }
@@ -505,10 +513,12 @@ export function matchesSelector(
   ast?: SelectorList | null,
   scopeRoot: Element = el,
   namespaces?: NamespaceBindings,
+  budget?: SelectorMatchBudget,
 ): boolean {
+  if (!ast) chargeSelectorMatchBudget(budget, selector.length);
   const list = ast ?? parseSelectorList(selector);
   if (!list) return false;
-  return list.some(c => matchesComplex(el, c, scopeRoot, false, namespaces));
+  return list.some(c => matchesComplex(el, c, scopeRoot, false, namespaces, budget));
 }
 
 /**
@@ -521,7 +531,9 @@ export function matchForStyle(
   scopeRoot: Element = (el.ownerDocument as any)?.documentElement ?? el,
   enforceScopeBoundary = false,
   namespaces?: NamespaceBindings,
+  budget?: SelectorMatchBudget,
 ): string | null | false {
+  const matchBudget = budget ?? createSelectorMatchBudget(MAX_DOM_SELECTOR_MATCH_WORK);
   // false = no coincide; null = coincide sin pseudoelemento; 'before'/'after' = pseudoelemento
   const last = complex.compounds[complex.compounds.length - 1];
   const peSimple = last.simples.find(s => s.kind === 'pseudoElement');
@@ -530,9 +542,9 @@ export function matchForStyle(
     // Solo pseudoelemento, p.ej. ::before
     return peSimple?.name ?? null;
   }
-  if (!matchesCompound(el, compoundWithoutPe, scopeRoot, namespaces)) return false;
+  if (!matchesCompound(el, compoundWithoutPe, scopeRoot, namespaces, budget)) return false;
   if (!matchRest(el, complex.compounds.map(c => c === last ? compoundWithoutPe : c), complex.combinators,
-    complex.compounds.length - 2, scopeRoot, enforceScopeBoundary, namespaces)) {
+    complex.compounds.length - 2, scopeRoot, enforceScopeBoundary, namespaces, matchBudget)) {
     return false;
   }
   return peSimple?.name ?? null;
