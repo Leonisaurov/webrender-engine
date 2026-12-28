@@ -27,6 +27,7 @@ import { NODE_TRAVERSAL_API_SOURCE } from './traversal';
 import { DOM_MATRIX_API_SOURCE } from './geometry';
 import { ClientRectGeometry, DEFAULT_GEOMETRY_BUDGET, createGeometryBudgetContext, type GeometryBudget } from '../layout/client-rects';
 import { CanvasRegistry, bindPageCanvas, installCanvasGlobals } from '../graphics/canvas2d';
+import { installWebGPU } from '../graphics/webgpu.ts';
 import RELEASE_SYNC from '@jitl/quickjs-wasmfile-release-sync';
 
 type MediaQueryListRecord = {
@@ -67,7 +68,9 @@ export class ScriptRuntime {
   engine: any;
   geometryBudget: GeometryBudget = { ...DEFAULT_GEOMETRY_BUDGET };
   private graphics = new CanvasRegistry();
+  private gpuBridge: ReturnType<typeof installWebGPU> = null;
   get graphicsStats() { return this.graphics.stats; }
+  get webgpuStats() { return this.graphics.gpu.stats; }
   private nodeWrappers = new Map<any, QuickJSHandle>();
   private nodeByUid = new Map<number, any>();
   private timerHandles = new Map<number, QuickJSHandle>();
@@ -117,6 +120,7 @@ export class ScriptRuntime {
   }
 
   dispose() {
+    this.gpuBridge?.dispose();
     // Detached surfaces remain usable for the lifetime of this document realm.
     // Release every guest-owned bitmap when its runtime is disposed.
     this.graphics.clear();
@@ -345,7 +349,7 @@ export class ScriptRuntime {
     this.nodeWrappers.set(node, obj);
     this.nodeByUid.set(node.uid, node);
     this.defineNodeProperties(node, obj);
-    if (node.tagName === 'canvas') bindPageCanvas(ctx, obj, node, this.engine, this.graphics, id => this.nodeByUid.get(id));
+    if (node.tagName === 'canvas') bindPageCanvas(ctx, obj, node, this.engine, this.graphics, id => this.nodeByUid.get(id), this.gpuBridge?.canvasFactory ?? undefined);
     if (node.tagName === 'img') {
       for (const key of ['naturalWidth', 'naturalHeight']) ctx.defineProp(obj, key, { get: () => ctx.newNumber(node._loadedImage?.[key] ?? 0), enumerable: true });
       ctx.defineProp(obj, 'complete', { get: () => node._loadedImage?.complete || node._imageFailed || !node.getAttribute('src') ? ctx.true : ctx.false, enumerable: true });
@@ -1739,6 +1743,7 @@ export class ScriptRuntime {
     setProp(nav, 'platform', ctx.newString('AuroraSandbox'));
     ctx.setProp(nav, 'sendBeacon', ctx.newFunction('sendBeacon', () => ctx.newNumber(0)));
     setProp(global, 'navigator', nav);
+    this.gpuBridge = installWebGPU(ctx, this.graphics.gpu, () => this.pumpJobs());
 
     });
     step('console', () => {

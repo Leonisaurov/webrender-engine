@@ -14,5 +14,6 @@ BASE_URL=http://127.0.0.1:3001 GRAPHICS_BASELINE=1 GRAPHICS_OUT=artifacts/graphi
 GRAPHICS_OUT=artifacts/graphics-e1 timeout -k 5s 100s node tests/graphics-canvas2d.mjs 2>&1 | tee artifacts/graphics-e1/test.log
 GRAPHICS_OUT=artifacts/graphics-e1 timeout -k 5s 100s node tests/graphics-canvas2d-advanced.mjs 2>&1 | tee artifacts/graphics-e1/advanced-test.log
 GRAPHICS_OUT=artifacts/graphics-e1 timeout -k 5s 120s node tests/graphics-webgl.mjs 2>&1 | tee artifacts/graphics-e1/gl-test.log
+GRAPHICS_OUT=artifacts/graphics-e1 timeout -k 5s 150s node tests/graphics-webgpu.mjs 2>&1 | tee artifacts/graphics-e1/gpu-test.log
 GRAPHICS_OUT=artifacts/graphics-e1 timeout -k 5s 120s node tests/graphics-damage.mjs 2>&1 | tee artifacts/graphics-e1/damage-test.log
 GRAPHICS_OUT=artifacts/graphics-e1 timeout -k 5s 60s node tests/graphics-compositor-browser.mjs 2>&1 | tee artifacts/graphics-e1/compositor-test.log

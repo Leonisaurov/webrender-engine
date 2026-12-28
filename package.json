@@ -141,7 +141,9 @@
     "test:graphics-damage": "node tests/graphics-damage.mjs",
     "test:graphics-compositor-browser": "node tests/graphics-compositor-browser.mjs",
     "test:graphics-webgl-unit": "node --test tests/graphics-webgl-unit.mjs",
-    "test:graphics-webgl": "node tests/graphics-webgl.mjs"
+    "test:graphics-webgl": "node tests/graphics-webgl.mjs",
+    "test:graphics-webgpu-unit": "node --test tests/graphics-webgpu-unit.mjs",
+    "test:graphics-webgpu": "node tests/graphics-webgpu.mjs"
   },
   "dependencies": {
     "@jitl/quickjs-wasmfile-release-sync": "^0.32.0",
