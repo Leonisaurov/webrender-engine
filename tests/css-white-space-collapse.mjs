@@ -111,6 +111,7 @@ try {
         computedStyle: engine.scriptRuntime.evalScript(`JSON.stringify((()=>{const style=getComputedStyle(document.querySelector('[data-white-space-test=${JSON.stringify(test.id)}]'));let enumerated=false;for(let i=0;i<style.length;i++)if(style.item(i)==='white-space-collapse')enumerated=true;return {whiteSpace:style.whiteSpace,collapse:style.whiteSpaceCollapse,collapseValue:style.getPropertyValue('white-space-collapse'),wrapMode:style.textWrapMode,enumerated}})())`),
         mode: engine.layoutEngine.whiteSpaceMode(block._computedStyle),
         lines: box.lineInfos.map(line => [line.y, line.x, line.width]),
+        lineItems: box.lines.map(line => line.items.map(item => ({ text: item.fragment?.text ?? '', width: item.width, spaceBefore: item._spaceBefore }))),
         characters: box.lines.flatMap((line, lineIndex) => line.items.flatMap(item => {
           const fragment = item.fragment;
           if (!fragment?.sourceMap) return [];
@@ -214,7 +215,8 @@ try {
         test.computedStyle !== native.computedStyle || test.lines.length !== native.lines.length) {
       return [{ id: test.id,
         engine: { whiteSpace: test.whiteSpace, collapse: test.collapse, wrapMode: test.wrapMode, innerText: test.innerText, computedStyle: test.computedStyle, lines: test.lines,
-          lineText: test.lines.map((_, line) => test.characters.filter(([, index]) => index === line).map(([index]) => text[index]).join('')) },
+          lineText: test.lines.map((_, line) => test.characters.filter(([, index]) => index === line).map(([index]) => text[index]).join('')),
+          lineItems: test.lineItems },
         chromium: native && { whiteSpace: native.whiteSpace, collapse: native.collapse, wrapMode: native.wrapMode, innerText: native.innerText, computedStyle: native.computedStyle, lines: native.lines,
           lineText: native.lines.map((_, line) => native.characters.filter(([, index]) => index === line).map(([index]) => text[index]).join('')) } }];
     }
