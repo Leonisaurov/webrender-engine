@@ -881,7 +881,7 @@ export class RenderEngine {
     const dclEvent = new EngineEvent('DOMContentLoaded', { bubbles: true });
     dispatchEvent(this.document, dclEvent);
     this.scriptRuntime?.fireWindowEvent(dclEvent);
-    this.luaRuntime?.dispatchWindowEvent(dclEvent, true);
+    (this.luaRuntime as LuaScriptRuntime | null)?.dispatchWindowEvent(dclEvent, true);
 
     // 7. Imágenes (async; cada carga invalida el layout)
     this.resources.loadDocumentImages(this.document, url).then(() => {
@@ -890,7 +890,7 @@ export class RenderEngine {
       const loadEvent = new EngineEvent('load', { bubbles: true });
       dispatchEvent(this.document!, loadEvent);
       this.scriptRuntime?.fireWindowEvent(loadEvent);
-      this.luaRuntime?.dispatchWindowEvent(loadEvent, true);
+      (this.luaRuntime as LuaScriptRuntime | null)?.dispatchWindowEvent(loadEvent, true);
       this.emit('resources-loaded', null);
     });
 
