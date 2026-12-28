@@ -20,6 +20,12 @@ try {
       <div id="transform-parent" style="position:absolute;left:28px;top:32px;width:120px;height:80px;transform:translate(12px,8px)">
         <div id="transform-target" style="position:absolute;left:5px;top:6px;width:20px;height:14px;transform:scale(1.5);transform-origin:0 0"></div>
       </div>
+      <div id="perspective-parent" style="position:absolute;left:360px;top:180px;width:100px;height:80px;perspective:420px;transform-style:flat">
+        <div id="perspective-target" style="position:absolute;left:8px;top:12px;width:40px;height:30px;transform:rotateY(25deg) translateZ(20px);transform-origin:center"></div>
+      </div>
+      <div id="fixed-containing-parent" style="position:absolute;left:420px;top:250px;width:120px;height:80px;transform:translate(8px,6px)">
+        <div id="fixed-contained" style="position:fixed;left:10px;top:12px;width:24px;height:18px"></div>
+      </div>
       <div id="scrollport" style="position:absolute;left:80px;top:120px;width:60px;height:40px;overflow:auto">
         <div style="position:relative;width:200px;height:140px">
           <div id="scroll-target" style="position:absolute;left:100px;top:80px;width:20px;height:16px"></div>
@@ -70,6 +76,10 @@ try {
         const formatRect = rect => [rect.x, rect.y, rect.width, rect.height].join(',');
         const transformed = document.getElementById('transform-target');
         transformed.setAttribute('data-js-transform', formatRect(transformed.getBoundingClientRect()));
+        const perspectiveTarget = document.getElementById('perspective-target');
+        perspectiveTarget.setAttribute('data-js-perspective', formatRect(perspectiveTarget.getBoundingClientRect()));
+        const fixedContained = document.getElementById('fixed-contained');
+        fixedContained.setAttribute('data-js-fixed-contained-before', formatRect(fixedContained.getBoundingClientRect()));
         const scrollport = document.getElementById('scrollport');
         scrollport.scrollLeft = 35;
         scrollport.scrollTop = 45;
@@ -93,6 +103,10 @@ try {
         end
         local transformed = document:getElementById("transform-target")
         transformed:setAttribute("data-lua-transform", formatRect(transformed:getBoundingClientRect()))
+        local perspectiveTarget = document:getElementById("perspective-target")
+        perspectiveTarget:setAttribute("data-lua-perspective", formatRect(perspectiveTarget:getBoundingClientRect()))
+        local fixedContained = document:getElementById("fixed-contained")
+        fixedContained:setAttribute("data-lua-fixed-contained-before", formatRect(fixedContained:getBoundingClientRect()))
         local scrollport = document:getElementById("scrollport")
         assert(scrollport.scrollLeft == 35 and scrollport.scrollTop == 45,
           "Lua observes nested scrolling state set by QuickJS")
@@ -178,12 +192,19 @@ try {
         const fixedAfterRootScroll = document.getElementById('fixed-target').getBoundingClientRect();
         document.getElementById('fixed-target').setAttribute('data-js-fixed-root-scroll',
           [fixedAfterRootScroll.x, fixedAfterRootScroll.y, fixedAfterRootScroll.width, fixedAfterRootScroll.height].join(','));
+        const fixedContainedAfterScroll = document.getElementById('fixed-contained').getBoundingClientRect();
+        document.getElementById('fixed-contained').setAttribute('data-js-fixed-contained-after',
+          [fixedContainedAfterScroll.x, fixedContainedAfterScroll.y, fixedContainedAfterScroll.width, fixedContainedAfterScroll.height].join(','));
       </script>
       <script type="text/lua">
         local fixed = document:getElementById("fixed-target")
         local rect = fixed:getBoundingClientRect()
         fixed:setAttribute("data-lua-fixed-root-scroll",
           table.concat({tostring(rect.x), tostring(rect.y), tostring(rect.width), tostring(rect.height)}, ","))
+        local contained = document:getElementById("fixed-contained")
+        local containedRect = contained:getBoundingClientRect()
+        contained:setAttribute("data-lua-fixed-contained-after",
+          table.concat({tostring(containedRect.x), tostring(containedRect.y), tostring(containedRect.width), tostring(containedRect.height)}, ","))
       </script>
       <script>
         const fixedFinal = document.getElementById('fixed-target');
@@ -223,6 +244,12 @@ try {
       jsDetachedEmpty: block.getAttribute('data-js-detached-empty'),
       jsTransform: engine.document.getElementById('transform-target')?.getAttribute('data-js-transform'),
       luaTransform: engine.document.getElementById('transform-target')?.getAttribute('data-lua-transform'),
+      jsPerspective: engine.document.getElementById('perspective-target')?.getAttribute('data-js-perspective'),
+      luaPerspective: engine.document.getElementById('perspective-target')?.getAttribute('data-lua-perspective'),
+      jsFixedContainedBefore: engine.document.getElementById('fixed-contained')?.getAttribute('data-js-fixed-contained-before'),
+      luaFixedContainedBefore: engine.document.getElementById('fixed-contained')?.getAttribute('data-lua-fixed-contained-before'),
+      jsFixedContainedAfter: engine.document.getElementById('fixed-contained')?.getAttribute('data-js-fixed-contained-after'),
+      luaFixedContainedAfter: engine.document.getElementById('fixed-contained')?.getAttribute('data-lua-fixed-contained-after'),
       jsNestedScroll: engine.document.getElementById('scroll-target')?.getAttribute('data-js-nested-scroll'),
       luaNestedScroll: engine.document.getElementById('scroll-target')?.getAttribute('data-lua-nested-scroll'),
       jsClipGeometry: engine.document.getElementById('clip-target')?.getAttribute('data-js-clip-geometry'),
@@ -243,6 +270,9 @@ try {
   assert.equal(result.jsHiddenEmpty, 'yes', 'display:none produces no QuickJS client rectangles');
   assert.equal(result.jsDetachedEmpty, 'yes', 'detached nodes produce no QuickJS client rectangles');
   assert.equal(result.luaTransform, result.jsTransform, 'Lua and QuickJS agree on transformed ancestor geometry');
+  assert.equal(result.luaPerspective, result.jsPerspective, 'Lua and QuickJS agree on perspective and flattened geometry');
+  assert.equal(result.luaFixedContainedBefore, result.jsFixedContainedBefore, 'Lua and QuickJS agree on fixed geometry inside a transformed containing block');
+  assert.equal(result.luaFixedContainedAfter, result.jsFixedContainedAfter, 'Lua and QuickJS agree on fixed containing-block geometry after root scroll');
   assert.equal(result.luaNestedScroll, result.jsNestedScroll, 'Lua and QuickJS agree on nested-scroll geometry');
   assert.equal(result.luaClipGeometry, result.jsClipGeometry, 'Lua and QuickJS agree on unclipped DOM geometry');
   assert.equal(result.jsFixedRootScroll, result.luaFixedRootScroll, 'Lua and QuickJS agree on fixed geometry after root scrolling');
@@ -256,6 +286,13 @@ try {
   const fixedRect = result.jsFixedRootScroll.split(',').map(Number);
   assert.ok(Math.abs(fixedRect[1] - 70) < 0.01,
     `fixed geometry remains viewport-relative after root scroll: ${result.jsFixedRootScroll}`);
+  const perspectiveRect = result.jsPerspective.split(',').map(Number);
+  assert.ok(perspectiveRect[2] > 0 && perspectiveRect[3] > 0 && perspectiveRect.every(Number.isFinite),
+    `perspective and flat-context geometry remain finite and non-empty: ${result.jsPerspective}`);
+  const fixedContainedBefore = result.jsFixedContainedBefore.split(',').map(Number);
+  const fixedContainedAfter = result.jsFixedContainedAfter.split(',').map(Number);
+  assert.ok(Math.abs(fixedContainedAfter[1] - (fixedContainedBefore[1] - 50)) < 0.01,
+    `transformed containing-block fixed geometry follows root scrolling: before=${result.jsFixedContainedBefore} after=${result.jsFixedContainedAfter}`);
   assert.ok(result.jsBlock, `QuickJS block geometry must be observable: ${JSON.stringify(result)}`);
   assert.ok(result.jsInline, `QuickJS inline geometry must be observable: ${JSON.stringify(result)}`);
   assert.ok(result.luaBlock, `Lua block geometry must be observable: ${JSON.stringify(result)}`);
