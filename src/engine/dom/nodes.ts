@@ -6,9 +6,9 @@
 import { matchesSelector, parseSelectorList } from '../css/matcher';
 import { InlineStyleDeclaration } from '../css/styledecl';
 import { hasMutationObservers, queueMutationRecord } from './mutation';
-import { MAX_DOM_TRAVERSAL_NODES } from './limits';
+import { MAX_DOM_CLONE_STRING_BYTES, MAX_DOM_EQUALITY_STRING_BYTES, MAX_DOM_NORMALIZE_TEXT_BYTES, MAX_DOM_TRAVERSAL_NODES } from './limits';
 const FORM_ASSOCIATED_CONTROL_TAGS = new Set(['button', 'fieldset', 'input', 'object', 'output', 'select', 'textarea']);
-export { MAX_DOM_TRAVERSAL_NODES } from './limits';
+export { MAX_DOM_CLONE_STRING_BYTES, MAX_DOM_EQUALITY_STRING_BYTES, MAX_DOM_NORMALIZE_TEXT_BYTES, MAX_DOM_TRAVERSAL_NODES } from './limits';
 
 export const ELEMENT_NODE = 1;
 export const TEXT_NODE = 3;
@@ -166,6 +166,514 @@ export class DomNode {
     return false;
   }
 
+  getRootNode(): DomNode {
+    let root: DomNode = this;
+    while (root.parentNode) root = root.parentNode;
+    return root;
+  }
+
+  get isConnected(): boolean {
+    return this.getRootNode().nodeType === DOCUMENT_NODE;
+  }
+
+  normalize(): void {
+    let visitedNodes = 0;
+    let textBytes = 0;
+    const preflight: Array<{ parent: DomNode; index: number }> = [{ parent: this, index: 0 }];
+    while (preflight.length > 0) {
+      const frame = preflight[preflight.length - 1];
+      if (frame.index >= frame.parent.childNodes.length) {
+        preflight.pop();
+        continue;
+      }
+      const child = frame.parent.childNodes[frame.index++];
+      if (++visitedNodes > MAX_DOM_TRAVERSAL_NODES) {
+        throw new Error(`DOM normalize exceeds the ${MAX_DOM_TRAVERSAL_NODES}-node traversal limit`);
+      }
+      if (child.nodeType === TEXT_NODE) {
+        const bytes = measureUtf8BytesAtMost(
+          (child as Text).data,
+          MAX_DOM_NORMALIZE_TEXT_BYTES - textBytes,
+        );
+        if (bytes === null) {
+          throw new Error(`DOM normalize exceeds the ${MAX_DOM_NORMALIZE_TEXT_BYTES}-byte text limit`);
+        }
+        textBytes += bytes;
+      }
+      if (child.childNodes.length > 0) preflight.push({ parent: child, index: 0 });
+    }
+
+    type NormalizeOperation =
+      | { kind: 'remove'; parent: DomNode; node: DomNode; previousSibling: DomNode | null; nextSibling: DomNode | null }
+      | { kind: 'data'; node: Text; oldValue: string; newValue: string };
+    interface NormalizeParentPlan {
+      parent: DomNode;
+      nextChildren: DomNode[];
+      removedChildren: DomNode[];
+    }
+    interface NormalizeFrame extends NormalizeParentPlan {
+      index: number;
+      changed: boolean;
+    }
+
+    const operations: NormalizeOperation[] = [];
+    const plans: NormalizeParentPlan[] = [];
+    const makeFrame = (parent: DomNode): NormalizeFrame => ({
+      parent,
+      nextChildren: [],
+      removedChildren: [],
+      index: 0,
+      changed: false,
+    });
+    const frames: NormalizeFrame[] = [makeFrame(this)];
+
+    // Build all edits iteratively, in descendant order, without changing the
+    // live child arrays. This keeps observer order deterministic and atomic.
+    while (frames.length > 0) {
+      const frame = frames[frames.length - 1];
+      const snapshot = frame.parent.childNodes;
+      if (frame.index >= snapshot.length) {
+        frames.pop();
+        if (frame.changed) plans.push(frame);
+        continue;
+      }
+
+      const child = snapshot[frame.index];
+      if (child.nodeType === TEXT_NODE) {
+        const text = child as Text;
+        if (text.data.length === 0) {
+          const nextSibling = snapshot[frame.index + 1] ?? null;
+          operations.push({
+            kind: 'remove', parent: frame.parent, node: text,
+            previousSibling: frame.nextChildren[frame.nextChildren.length - 1] ?? null,
+            nextSibling,
+          });
+          frame.removedChildren.push(text);
+          frame.changed = true;
+          frame.index++;
+          continue;
+        }
+
+        frame.nextChildren.push(text);
+        const oldValue = text.data;
+        const textParts = [oldValue];
+        const emptyTextRemovals: Array<{ node: Text; index: number; previousSibling: DomNode }> = [];
+        const nonEmptyTextRemovals: Array<{ node: Text; index: number }> = [];
+        let previousLiveSibling: DomNode = text;
+        let endIndex = frame.index + 1;
+        while (endIndex < snapshot.length && snapshot[endIndex].nodeType === TEXT_NODE) {
+          const sibling = snapshot[endIndex] as Text;
+          if (sibling.data.length === 0) {
+            emptyTextRemovals.push({ node: sibling, index: endIndex, previousSibling: previousLiveSibling });
+          } else {
+            textParts.push(sibling.data);
+            nonEmptyTextRemovals.push({ node: sibling, index: endIndex });
+            previousLiveSibling = sibling;
+          }
+          endIndex++;
+        }
+
+        // Empty Text nodes disappear as encountered. Merge the remaining
+        // non-empty run once, then remove its siblings from left to right.
+        for (const removal of emptyTextRemovals) {
+          operations.push({
+            kind: 'remove', parent: frame.parent, node: removal.node,
+            previousSibling: removal.previousSibling,
+            nextSibling: snapshot[removal.index + 1] ?? null,
+          });
+          frame.removedChildren.push(removal.node);
+        }
+        const newValue = textParts.length === 1 ? oldValue : textParts.join('');
+        if (newValue !== oldValue) operations.push({ kind: 'data', node: text, oldValue, newValue });
+        for (let index = 0; index < nonEmptyTextRemovals.length; index++) {
+          const removal = nonEmptyTextRemovals[index];
+          operations.push({
+            kind: 'remove', parent: frame.parent, node: removal.node,
+            previousSibling: text,
+            nextSibling: nonEmptyTextRemovals[index + 1]?.node ?? snapshot[endIndex] ?? null,
+          });
+          frame.removedChildren.push(removal.node);
+        }
+        if (emptyTextRemovals.length > 0 || nonEmptyTextRemovals.length > 0) frame.changed = true;
+        frame.index = endIndex;
+        continue;
+      }
+
+      frame.nextChildren.push(child);
+      frame.index++;
+      if (child.childNodes.length > 0) frames.push(makeFrame(child));
+    }
+
+    if (operations.length === 0) return;
+
+    // Queue records against the original tree so subtree observers still see
+    // characterData changes on Text nodes that are removed by normalization.
+    for (const operation of operations) {
+      if (operation.kind === 'remove') {
+        queueMutationRecord({
+          type: 'childList', target: operation.parent, removedNodes: [operation.node],
+          previousSibling: operation.previousSibling, nextSibling: operation.nextSibling,
+        });
+      } else {
+        queueMutationRecord({ type: 'characterData', target: operation.node, oldValue: operation.oldValue });
+      }
+    }
+
+    for (const operation of operations) {
+      if (operation.kind === 'data') operation.node._setDataForNormalize(operation.newValue);
+    }
+
+    let engine = this._engine;
+    for (let ancestor = this.parentNode; !engine && ancestor; ancestor = ancestor.parentNode) {
+      engine = ancestor._engine;
+    }
+    for (const plan of plans) {
+      for (const removed of plan.removedChildren) removed.parentNode = null;
+      const childNodes = plan.parent.childNodes;
+      childNodes.length = plan.nextChildren.length;
+      for (let index = 0; index < plan.nextChildren.length; index++) {
+        childNodes[index] = plan.nextChildren[index];
+      }
+      plan.parent._elChildren = null;
+      engine?.invalidate?.('layout');
+    }
+  }
+
+  /**
+   * Compare the structure represented by Aurora's current DOM node model.
+   * Each subtree is preflighted before any names, data, or attribute strings
+   * are compared; the shared walk budget counts nodes plus attributes.
+   */
+  isEqualNode(otherNode: DomNode | null): boolean {
+    if (!otherNode) return false;
+    if (otherNode === this) return true;
+
+    interface NodeFrame {
+      node: DomNode;
+      childIndex: number;
+      entered: boolean;
+    }
+    const nodeName = (node: DomNode): string => {
+      switch (node.nodeType) {
+        case ELEMENT_NODE: return (node as Element).nodeName;
+        case TEXT_NODE: return '#text';
+        case COMMENT_NODE: return '#comment';
+        case DOCUMENT_NODE: return '#document';
+        case DOCUMENT_TYPE_NODE: return (node as DocumentType).name;
+        case DOCUMENT_FRAGMENT_NODE: return '#document-fragment';
+        default: return '';
+      }
+    };
+    const preflight = (root: DomNode): number => {
+      let visitedNodes = 0;
+      let workItems = 0;
+      let stringBytes = 0;
+      const chargeItem = (): void => {
+        if (++workItems > MAX_DOM_TRAVERSAL_NODES) {
+          throw new Error(`DOM isEqualNode exceeds the ${MAX_DOM_TRAVERSAL_NODES}-item work limit`);
+        }
+      };
+      const measureString = (value: string): void => {
+        const bytes = measureUtf8BytesAtMost(value, MAX_DOM_EQUALITY_STRING_BYTES - stringBytes);
+        if (bytes === null) {
+          throw new Error(`DOM isEqualNode exceeds the ${MAX_DOM_EQUALITY_STRING_BYTES}-byte UTF-8 string limit`);
+        }
+        stringBytes += bytes;
+      };
+      const stack: NodeFrame[] = [{ node: root, childIndex: 0, entered: false }];
+      while (stack.length > 0) {
+        const frame = stack[stack.length - 1];
+        if (!frame.entered) {
+          frame.entered = true;
+          visitedNodes++;
+          chargeItem();
+          const current = frame.node;
+          switch (current.nodeType) {
+            case ELEMENT_NODE: {
+              const element = current as Element;
+              measureString(nodeName(current));
+              measureString(element.tagName);
+              if (element.namespaceURI !== null) measureString(element.namespaceURI);
+              for (const [name, value] of element._attrs) {
+                chargeItem();
+                measureString(name);
+                measureString(value);
+                const namespace = element._attributeNamespaces.get(name);
+                if (namespace) measureString(namespace);
+              }
+              break;
+            }
+            case TEXT_NODE:
+              measureString(nodeName(current));
+              measureString((current as Text).data);
+              break;
+            case COMMENT_NODE:
+              measureString(nodeName(current));
+              measureString((current as Comment).data);
+              break;
+            case DOCUMENT_TYPE_NODE:
+              measureString(nodeName(current));
+              break;
+            case DOCUMENT_NODE:
+            case DOCUMENT_FRAGMENT_NODE:
+              measureString(nodeName(current));
+              break;
+            default:
+              break;
+          }
+        }
+        if (frame.childIndex < frame.node.childNodes.length) {
+          const child = frame.node.childNodes[frame.childIndex++];
+          stack.push({ node: child, childIndex: 0, entered: false });
+        } else {
+          stack.pop();
+        }
+      }
+      return visitedNodes;
+    };
+
+    // Check both full subtrees and all compared string data before doing any
+    // structural equality work. A limit failure therefore cannot return a
+    // misleading partial comparison result.
+    const leftNodeCount = preflight(this);
+    const rightNodeCount = preflight(otherNode);
+    if (leftNodeCount !== rightNodeCount) return false;
+
+    const equalAttributes = (left: Element, right: Element): boolean => {
+      if (left._attrs.size !== right._attrs.size) return false;
+      const localName = (qualifiedName: string): string => {
+        const colon = qualifiedName.indexOf(':');
+        return colon < 0 ? qualifiedName : qualifiedName.slice(colon + 1);
+      };
+      const rightAttributes = new Map<string | null, Map<string, Map<string, number>>>();
+      for (const [qualifiedName, value] of right._attrs) {
+        const namespace = right._attributeNamespaces.get(qualifiedName) ?? null;
+        let byLocalName = rightAttributes.get(namespace);
+        if (!byLocalName) {
+          byLocalName = new Map();
+          rightAttributes.set(namespace, byLocalName);
+        }
+        const name = localName(qualifiedName);
+        let byValue = byLocalName.get(name);
+        if (!byValue) {
+          byValue = new Map();
+          byLocalName.set(name, byValue);
+        }
+        byValue.set(value, (byValue.get(value) ?? 0) + 1);
+      }
+      for (const [qualifiedName, value] of left._attrs) {
+        const namespace = left._attributeNamespaces.get(qualifiedName) ?? null;
+        const byValue = rightAttributes.get(namespace)?.get(localName(qualifiedName));
+        const count = byValue?.get(value) ?? 0;
+        if (count === 0) return false;
+        if (count === 1) byValue!.delete(value);
+        else byValue!.set(value, count - 1);
+      }
+      return true;
+    };
+    const equalNodeFields = (left: DomNode, right: DomNode): boolean => {
+      if (left.nodeType !== right.nodeType || nodeName(left) !== nodeName(right)) return false;
+      switch (left.nodeType) {
+        case ELEMENT_NODE: {
+          const leftElement = left as Element;
+          const rightElement = right as Element;
+          return leftElement.tagName === rightElement.tagName &&
+            leftElement.namespaceURI === rightElement.namespaceURI &&
+            equalAttributes(leftElement, rightElement);
+        }
+        case TEXT_NODE:
+          return (left as Text).data === (right as Text).data;
+        case COMMENT_NODE:
+          return (left as Comment).data === (right as Comment).data;
+        case DOCUMENT_TYPE_NODE:
+          return (left as DocumentType).name === (right as DocumentType).name;
+        case DOCUMENT_NODE:
+        case DOCUMENT_FRAGMENT_NODE:
+          return true;
+        default:
+          // Aurora does not currently model the remaining WHATWG Node types.
+          return false;
+      }
+    };
+
+    const pairs: Array<[DomNode, DomNode]> = [[this, otherNode]];
+    let comparedNodes = 0;
+    while (pairs.length > 0) {
+      const [left, right] = pairs.pop()!;
+      if (++comparedNodes > MAX_DOM_TRAVERSAL_NODES) {
+        throw new Error(`DOM isEqualNode exceeds the ${MAX_DOM_TRAVERSAL_NODES}-node comparison limit`);
+      }
+      if (left === right) continue;
+      if (!equalNodeFields(left, right) || left.childNodes.length !== right.childNodes.length) return false;
+      for (let index = left.childNodes.length - 1; index >= 0; index--) {
+        pairs.push([left.childNodes[index], right.childNodes[index]]);
+      }
+    }
+    return true;
+  }
+
+  /** Clone a represented DOM subtree without mutating or observing either tree. */
+  cloneNode(deep = false): DomNode {
+    let workItems = 0;
+    let stringBytes = 0;
+    const chargeWorkItems = (count: number): void => {
+      if (workItems + count > MAX_DOM_TRAVERSAL_NODES) {
+        throw new Error(`DOM cloneNode exceeds the ${MAX_DOM_TRAVERSAL_NODES}-item work limit`);
+      }
+      workItems += count;
+    };
+    const measureString = (value: string): void => {
+      const bytes = measureUtf8BytesAtMost(value, MAX_DOM_CLONE_STRING_BYTES - stringBytes);
+      if (bytes === null) {
+        throw new Error(`DOM cloneNode exceeds the ${MAX_DOM_CLONE_STRING_BYTES}-byte UTF-8 clone data limit`);
+      }
+      stringBytes += bytes;
+    };
+    const preflightNode = (node: DomNode): void => {
+      chargeWorkItems(1);
+      switch (node.nodeType) {
+        case ELEMENT_NODE: {
+          const element = node as Element;
+          const styleLength = element.style && typeof element.style.length === 'number' ? element.style.length : 0;
+          chargeWorkItems(element._attrs.size + element.classList.length + styleLength);
+          measureString(element.tagName);
+          if (element.namespaceURI !== null) measureString(element.namespaceURI);
+          for (const [name, value] of element._attrs) {
+            measureString(name);
+            measureString(value);
+            const namespace = element._attributeNamespaces.get(name);
+            if (namespace !== null && namespace !== undefined) measureString(namespace);
+          }
+          for (const token of element.classList) measureString(token);
+          if (element.style && typeof element.style.entries === 'function') {
+            for (const [name, value] of element.style.entries() as Array<[string, string]>) {
+              measureString(name);
+              measureString(value);
+            }
+          }
+          if (element._value !== null) measureString(element._value);
+          break;
+        }
+        case TEXT_NODE:
+          measureString((node as Text).data);
+          break;
+        case COMMENT_NODE:
+          measureString((node as Comment).data);
+          break;
+        case DOCUMENT_TYPE_NODE:
+          measureString((node as DocumentType).name);
+          break;
+        case DOCUMENT_NODE: {
+          const document = node as Document;
+          measureString(document._title);
+          measureString(document.compatMode);
+          measureString(document.readyState);
+          break;
+        }
+        case DOCUMENT_FRAGMENT_NODE:
+          break;
+        default:
+          throw new Error(`NotSupportedError: DOM cloneNode does not support node type ${node.nodeType}`);
+      }
+    };
+
+    // Check the complete requested copy before allocating clones so quota
+    // failures cannot leave partly copied subtrees or side effects. The work
+    // count includes nodes, attributes, class tokens, and inline declarations.
+    const preflight: Array<{ node: DomNode; childIndex: number; entered: boolean }> = [
+      { node: this, childIndex: 0, entered: false },
+    ];
+    while (preflight.length > 0) {
+      const frame = preflight[preflight.length - 1];
+      if (!frame.entered) {
+        frame.entered = true;
+        preflightNode(frame.node);
+      }
+      if (deep && frame.childIndex < frame.node.childNodes.length) {
+        const child = frame.node.childNodes[frame.childIndex++];
+        preflight.push({ node: child, childIndex: 0, entered: false });
+      } else {
+        preflight.pop();
+      }
+    }
+
+    const shallowClone = (source: DomNode): DomNode => {
+      switch (source.nodeType) {
+        case ELEMENT_NODE:
+          return (source as Element).cloneShallowForNode();
+        case TEXT_NODE: {
+          const clone = new Text('');
+          clone._setDataForClone((source as Text).data);
+          return clone;
+        }
+        case COMMENT_NODE: {
+          const clone = new Comment('');
+          clone._setDataForClone((source as Comment).data);
+          return clone;
+        }
+        case DOCUMENT_TYPE_NODE:
+          return new DocumentType((source as DocumentType).name);
+        case DOCUMENT_NODE: {
+          const document = source as Document;
+          const clone = new Document();
+          clone._title = document._title;
+          clone.compatMode = document.compatMode;
+          clone.readyState = document.readyState;
+          return clone;
+        }
+        case DOCUMENT_FRAGMENT_NODE:
+          return new DocumentFragment(source.ownerDocument);
+        default:
+          throw new Error(`NotSupportedError: DOM cloneNode does not support node type ${source.nodeType}`);
+      }
+    };
+
+    const clone = shallowClone(this);
+    const clonedOwnerDocument = this instanceof Document ? clone as Document : this.ownerDocument;
+    clone.ownerDocument = this instanceof Document ? clone as Document : clonedOwnerDocument;
+    const sourceToClone = new Map<DomNode, DomNode>([[this, clone]]);
+    if (deep) {
+      const pending: Array<{ source: DomNode; clone: DomNode; childIndex: number }> = [
+        { source: this, clone, childIndex: 0 },
+      ];
+      while (pending.length > 0) {
+        const frame = pending[pending.length - 1];
+        if (frame.childIndex >= frame.source.childNodes.length) {
+          pending.pop();
+          continue;
+        }
+        const sourceChild = frame.source.childNodes[frame.childIndex++];
+        const childClone = shallowClone(sourceChild);
+        childClone.parentNode = frame.clone;
+        childClone.ownerDocument = childClone instanceof Document ? childClone : clonedOwnerDocument;
+        frame.clone.childNodes.push(childClone);
+        sourceToClone.set(sourceChild, childClone);
+        pending.push({ source: sourceChild, clone: childClone, childIndex: 0 });
+      }
+    }
+    for (const [source, childClone] of sourceToClone) {
+      if (!(source instanceof Document) || !(childClone instanceof Document)) continue;
+      childClone.documentElement = source.documentElement
+        ? sourceToClone.get(source.documentElement) as Element | undefined ?? null
+        : null;
+      childClone.head = source.head ? sourceToClone.get(source.head) as Element | undefined ?? null : null;
+      childClone.body = source.body ? sourceToClone.get(source.body) as Element | undefined ?? null : null;
+    }
+    return clone;
+  }
+
+  // --- Listeners ---
+  addEventListener(type: string, fn: (ev: any) => void, options?: boolean | { capture?: boolean; once?: boolean }): void {
+    if (!this._listeners) this._listeners = new Map();
+    const capture = typeof options === 'boolean' ? options : !!options?.capture;
+    const once = typeof options === 'object' ? !!options?.once : false;
+    let list = this._listeners.get(type);
+    if (!list) { list = []; this._listeners.set(type, list); }
+    if (!list.some(r => r.fn === fn && r.capture === capture)) {
+      list.push({ fn, capture, once });
+    }
+  }
+
   /** Recorre en profundidad (preorden) todos los descendientes. */
   *descendants(): Generator<DomNode> {
     for (const child of this.childNodes) {
@@ -310,6 +818,10 @@ export class Text extends DomNode {
       this._invalidateTextOnly(previous, next);
     }
   }
+  /** @internal Apply normalize's preflighted edit without duplicate invalidation. */
+  _setDataForNormalize(value: string): void { this._data = value; }
+  /** @internal Initialize a clone without queuing mutation records. */
+  _setDataForClone(value: string): void { this._data = value; }
   get textContent(): string { return this.data; }
   set textContent(v: string) {
     this.data = v;
@@ -330,6 +842,8 @@ export class Comment extends DomNode {
     this._data = next;
     if (previous !== next) queueMutationRecord({ type: 'characterData', target: this, oldValue: previous });
   }
+  /** @internal Initialize a clone without queuing mutation records. */
+  _setDataForClone(value: string): void { this._data = value; }
 }
 
 export class DocumentType extends DomNode {
@@ -867,19 +1381,17 @@ export class Element extends DomNode {
     return out;
   }
 
-  cloneNode(deep = false): DomNode {
+  /** @internal Create the shallow element state used by the bounded Node clone. */
+  cloneShallowForNode(): Element {
     const clone = new Element(this.tagName, this.namespace);
     clone._namespaceURIOverride = this._namespaceURIOverride;
     clone._attrs = new Map(this._attrs);
     clone._attributeNamespaces = new Map(this._attributeNamespaces);
     (clone.classList as any)._set = new Set((this.classList as any)._set);
     if (this.style) clone.style = this.style.cloneFor(clone);
-    if (!deep) return clone;
-    for (const child of this.childNodes) {
-      if (child.nodeType === TEXT_NODE) clone.appendChild(new Text((child as Text).data));
-      else if (child.nodeType === COMMENT_NODE) clone.appendChild(new Comment((child as Comment).data));
-      else if (child.nodeType === ELEMENT_NODE) clone.appendChild((child as Element).cloneNode(true));
-    }
+    clone._value = this._value;
+    clone._state.checked = this._state.checked;
+    clone._state.disabled = this._state.disabled;
     return clone;
   }
 
