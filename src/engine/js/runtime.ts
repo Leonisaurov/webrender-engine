@@ -616,16 +616,11 @@ export class ScriptRuntime {
         return found ? this.wrapNode(found) : ctx.null;
       });
       method('getBoundingClientRect', () => {
-        const rects = new ClientRectGeometry(this.engine).clientRectsFor(node, { maxWork: 65_536, maxResults: 4_096, operation: 'Element.getBoundingClientRect' });
-        if (rects.length === 0) return this.rectToJs(node);
-        const union = rects.reduce<{ left: number; top: number; right: number; bottom: number; width: number; height: number }>((u, r) => ({
-          left: Math.min(u.left, r.left), top: Math.min(u.top, r.top),
-          right: Math.max(u.right, r.left + r.width), bottom: Math.max(u.bottom, r.top + r.height),
-          width: Math.max(u.right, r.left + r.width) - Math.min(u.left, r.left),
-          height: Math.max(u.bottom, r.top + r.height) - Math.min(u.top, r.top),
-        }), { left: rects[0].left, top: rects[0].top, right: rects[0].left + rects[0].width,
-          bottom: rects[0].top + rects[0].height, width: rects[0].width, height: rects[0].height });
-        return this.rectToJs(node, union);
+        const geometry = new ClientRectGeometry(this.engine);
+        const union = geometry.boundingClientRectFor(node, {
+          maxWork: 65_536, maxResults: 4_096, operation: 'Element.getBoundingClientRect',
+        });
+        return union ? this.rectToJs(node, union) : this.rectToJs(node);
       });
       method('getClientRects', () => {
         const rects = new ClientRectGeometry(this.engine).clientRectsFor(node, {
