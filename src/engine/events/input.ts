@@ -306,7 +306,7 @@ export class InputController {
 
     (input as any)._caret = caret;
     if (changed) {
-      input.value = value;
+      input._setValueFromUserInput(value);
       const inputEv = new EngineEvent('input', { data: e.key, inputType: 'insertText', bubbles: true, cancelable: false });
       dispatchEvent(input, inputEv);
     }
