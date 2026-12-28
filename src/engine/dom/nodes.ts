@@ -1516,16 +1516,31 @@ export class Element extends DomNode {
    * Se guardan los valores de atributo (o vacío) como estado inicial. */
   reset(): void {
     const fields = this.tagName === 'form'
-      ? this.querySelectorAll('input,select,textarea')
+      ? getAssociatedFormControls(this, MAX_DOM_TRAVERSAL_NODES)
+        .filter((field) => ['button', 'input', 'select', 'textarea'].includes(field.tagName))
       : [this];
+    const defaultCheckedRadios = new Map<string, Element>();
     for (const field of fields) {
-      field._value = field.tagName === 'textarea' ? field.defaultValue : field.tagName === 'select' ? null : field.getAttribute('value') ?? '';
+      field._value = null;
       field._valueWasChangedByUser = false;
       field._state.checked = undefined;
       field._onAttrsChanged?.();
+      if (this.tagName === 'form' && field.tagName === 'input'
+        && field.type.toLowerCase() === 'radio' && field.checked) {
+        const name = field.getAttribute('name') ?? '';
+        if (name) {
+          const previouslyChecked = defaultCheckedRadios.get(name);
+          if (previouslyChecked) {
+            previouslyChecked._state.checked = false;
+            previouslyChecked._onAttrsChanged();
+          }
+          defaultCheckedRadios.set(name, field);
+        }
+      }
     }
-    this._engine?.invalidate('layout');
-    this._engine?.requestPaint?.();
+    const engine = this._engine ?? this.ownerDocument?._engine;
+    engine?.invalidate('layout');
+    engine?.requestPaint();
   }
 
   // --- Selección y coincidencia (delegado al matcher CSS) ---
