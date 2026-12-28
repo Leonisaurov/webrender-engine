@@ -119,9 +119,9 @@ function transformedTextSourceMap(raw: string, transform: string, mode: WhiteSpa
       sourceRanges.push([start, index]);
       continue;
     }
-    if ((mode === 'normal' || mode === 'nowrap') && /[ \t\n\r]/.test(raw[index])) {
+    if ((mode === 'normal' || mode === 'nowrap') && /[ \t\n\r\f]/.test(raw[index])) {
       const start = index;
-      while (index < raw.length && /[ \t\n\r]/.test(raw[index])) index++;
+      while (index < raw.length && /[ \t\n\r\f]/.test(raw[index])) index++;
       source += ' ';
       sourceRanges.push([start, index]);
       continue;
