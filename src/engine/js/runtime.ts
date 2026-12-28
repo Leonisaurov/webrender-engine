@@ -355,13 +355,14 @@ export class ScriptRuntime {
     const isDocument = node.nodeType === 9;
 
     // Métodos de estructura
-    const method = (name: string, fn: (thisPtr: QuickJSHandle, ...args: QuickJSHandle[]) => QuickJSHandle) => {
+    const method = (name: string, fn: (thisPtr: QuickJSHandle, ...args: QuickJSHandle[]) => QuickJSHandle, propagateHostErrors = false) => {
       const handle = ctx.newFunction(name, (thisPtr, ...args) => {
         try {
           return fn(thisPtr, ...args);
         } catch (err: any) {
           console.error('[aurora-js] método ' + name + ' args=' + args.length + ' args0=' + (args[0] === undefined ? 'undef' : ctx.typeof(args[0])), err?.message ?? err);
           this.onError(err, name);
+          if (propagateHostErrors) return ctx.throw(err instanceof Error ? err : new Error(String(err)));
           return ctx.undefined;
         }
       });
@@ -622,7 +623,7 @@ export class ScriptRuntime {
         const context = createGeometryBudgetContext(budget);
         const union = geometry.boundingClientRectFor(node, budget, context);
         return this.rectToJs(union ? geometry.viewportRectFor(node, union, budget, context) : geometry.fallbackRectFor(node, budget, context));
-      });
+      }, true);
       method('getClientRects', () => {
         const geometry = new ClientRectGeometry(this.engine);
         const budget = { ...this.geometryBudget, operation: 'Element.getClientRects' };
@@ -636,7 +637,7 @@ export class ScriptRuntime {
           arr.dispose();
           throw error;
         }
-      });
+      }, true);
       const readScrollRequest = (args: QuickJSHandle[], currentX: number, currentY: number) => {
         let left = currentX, top = currentY, behavior = 'auto';
         const first = args[0];
