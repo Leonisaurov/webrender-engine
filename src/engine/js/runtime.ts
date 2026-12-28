@@ -25,7 +25,7 @@ import {
 import { SELECTION_API_SOURCE } from './selection';
 import { NODE_TRAVERSAL_API_SOURCE } from './traversal';
 import { DOM_MATRIX_API_SOURCE } from './geometry';
-import { ClientRectGeometry } from '../layout/client-rects';
+import { ClientRectGeometry, DEFAULT_GEOMETRY_BUDGET, type GeometryBudget } from '../layout/client-rects';
 import RELEASE_SYNC from '@jitl/quickjs-wasmfile-release-sync';
 
 type MediaQueryListRecord = {
@@ -64,6 +64,7 @@ export class ScriptRuntime {
   vm: QJSRuntime | null = null;
   ctx: QuickJSContext | null = null;
   engine: any;
+  geometryBudget: GeometryBudget = { ...DEFAULT_GEOMETRY_BUDGET };
   private nodeWrappers = new Map<any, QuickJSHandle>();
   private nodeByUid = new Map<number, any>();
   private timerHandles = new Map<number, QuickJSHandle>();
@@ -618,13 +619,13 @@ export class ScriptRuntime {
       method('getBoundingClientRect', () => {
         const geometry = new ClientRectGeometry(this.engine);
         const union = geometry.boundingClientRectFor(node, {
-          maxWork: 65_536, maxResults: 4_096, operation: 'Element.getBoundingClientRect',
+          ...this.geometryBudget, operation: 'Element.getBoundingClientRect',
         });
         return union ? this.rectToJs(node, union) : this.rectToJs(node);
       });
       method('getClientRects', () => {
         const rects = new ClientRectGeometry(this.engine).clientRectsFor(node, {
-          maxWork: 65_536, maxResults: 4_096, operation: 'Element.getClientRects',
+          ...this.geometryBudget, operation: 'Element.getClientRects',
         });
         const arr = ctx.newArray();
         try {
