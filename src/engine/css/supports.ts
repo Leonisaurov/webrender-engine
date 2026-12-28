@@ -1052,6 +1052,19 @@ export function supportsDeclaration(property: string, rawValue: string): boolean
   return engineAcceptsValue(name, value);
 }
 
+/** Validates declarations using only Aurora's implemented CSS grammar. */
+export function supportsEngineDeclaration(property: string, rawValue: string): boolean {
+  const name = canonicalGapProperty(property.trim().toLowerCase());
+  const value = rawValue.trim();
+  if (!name || !value) return false;
+  const env = environmentSyntax(value);
+  if (env === 'invalid') return false;
+  if (name.startsWith('--')) return balancedValue(value);
+  if (!hasSupportedProperty(name) && !isShorthand(name)) return false;
+  if (env === 'valid') return balancedValue(value);
+  return engineAcceptsValue(name, value);
+}
+
 function stripOuterParens(source: string): string | null {
   const value = source.trim();
   if (value[0] !== '(' || value[value.length - 1] !== ')') return null;
