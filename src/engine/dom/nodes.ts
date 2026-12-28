@@ -1345,7 +1345,7 @@ export class Element extends DomNode {
   get maxLength(): number { return parseInt(this.getAttribute('maxlength') ?? '-1', 10); }
   get minLength(): number {
     const attribute = this.getAttribute('minlength');
-    if (attribute === null || !/^\\s*\\+?\\d/.test(attribute)) return -1;
+    if (attribute === null || !/^\s*\+?\d/.test(attribute)) return -1;
     const parsed = parseInt(attribute, 10);
     return parsed >= 0 && parsed <= 0x7fffffff ? parsed : -1;
   }
@@ -1380,8 +1380,8 @@ export class Element extends DomNode {
         try { if (!new RegExp('^(?:' + pattern + ')$').test(value)) flags.patternMismatch = true; }
         catch { /* Invalid pattern attributes do not make the control invalid. */ }
       }
-      if (type === 'email' && !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(value)) flags.typeMismatch = true;
-      if (type === 'url' && !/^https?:\\/\\/\\S+\\.\\S+/.test(value)) flags.typeMismatch = true;
+      if (type === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) flags.typeMismatch = true;
+      if (type === 'url' && !/^https?:\/\/\S+\.\S+/.test(value)) flags.typeMismatch = true;
       const supportsLength = this.tagName === 'textarea'
         || (this.tagName === 'input' && ['text', 'search', 'url', 'tel', 'email', 'password'].includes(type));
       if (supportsLength && this._valueWasChangedByUser) {
@@ -1390,7 +1390,7 @@ export class Element extends DomNode {
       }
       if (type === 'number') {
         const parse = (candidate: string | null): number | null =>
-          candidate !== null && /^-?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][+-]?\\d+)?$/.test(candidate)
+          candidate !== null && /^-?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(candidate)
             && Number.isFinite(Number(candidate)) ? Number(candidate) : null;
         const number = parse(value);
         if (number === null) flags.badInput = true;
