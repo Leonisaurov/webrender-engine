@@ -15,6 +15,7 @@ try {
         <div id="block" style="width:48px;height:180px;background:#246"></div>
         <span id="inline">one two three four five six seven eight nine ten eleven twelve</span>
       </main>
+      <div id="snapshot-target" style="width:36px;height:36px"></div>
       <script>
         const encode = (rects) => Array.from(rects, r => [r.x,r.y,r.width,r.height].join(',')).join(';');
         document.getElementById('block').setAttribute('data-js-block', encode(document.getElementById('block').getClientRects()));
@@ -22,10 +23,11 @@ try {
         const block = document.getElementById('block');
         const b = block.getBoundingClientRect();
         document.getElementById('block').setAttribute('data-js-union', [b.x,b.y,b.width,b.height].join(','));
-        const snapshot = block.getBoundingClientRect();
+        const snapshotTarget = document.getElementById('snapshot-target');
+        const snapshot = snapshotTarget.getBoundingClientRect();
         const snapshotX = snapshot.x;
         try { snapshot.x = snapshotX + 1000; } catch {}
-        block.style.height = '176px';
+        snapshotTarget.style.height = '40px';
         block.setAttribute('data-js-snapshot', snapshot.x === snapshotX ? 'stable' : 'mutable');
         const empty = document.createElement('div').getBoundingClientRect();
         block.setAttribute('data-js-empty', [empty.x,empty.y,empty.width,empty.height].join(','));
@@ -56,10 +58,11 @@ try {
         inline:setAttribute("data-lua-inline", encode(inline:getClientRects()))
         local b = block:getBoundingClientRect()
         block:setAttribute("data-lua-union", table.concat({tostring(b.x), tostring(b.y), tostring(b.width), tostring(b.height)}, ","))
-        local snapshot = block:getBoundingClientRect()
+        local snapshotTarget = document:getElementById("snapshot-target")
+        local snapshot = snapshotTarget:getBoundingClientRect()
         local snapshotX = snapshot.x
         local assigned = pcall(function() snapshot.x = snapshotX + 1000 end)
-        block.style.height = "172px"
+        snapshotTarget.style.height = "44px"
         block:setAttribute("data-lua-snapshot", snapshot.x == snapshotX and (not assigned and "readonly-stable" or "stable") or "mutable")
         local empty = document:createElement("div"):getBoundingClientRect()
         block:setAttribute("data-lua-empty", table.concat({tostring(empty.x), tostring(empty.y), tostring(empty.width), tostring(empty.height)}, ","))
