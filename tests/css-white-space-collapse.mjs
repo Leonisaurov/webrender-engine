@@ -213,8 +213,10 @@ try {
         test.wrapMode !== native.wrapMode || test.innerText !== native.innerText ||
         test.computedStyle !== native.computedStyle || test.lines.length !== native.lines.length) {
       return [{ id: test.id,
-        engine: { whiteSpace: test.whiteSpace, collapse: test.collapse, wrapMode: test.wrapMode, innerText: test.innerText, computedStyle: test.computedStyle, lines: test.lines },
-        chromium: native && { whiteSpace: native.whiteSpace, collapse: native.collapse, wrapMode: native.wrapMode, innerText: native.innerText, computedStyle: native.computedStyle, lines: native.lines } }];
+        engine: { whiteSpace: test.whiteSpace, collapse: test.collapse, wrapMode: test.wrapMode, innerText: test.innerText, computedStyle: test.computedStyle, lines: test.lines,
+          lineText: test.lines.map((_, line) => test.characters.filter(([, index]) => index === line).map(([index]) => text[index]).join('')) },
+        chromium: native && { whiteSpace: native.whiteSpace, collapse: native.collapse, wrapMode: native.wrapMode, innerText: native.innerText, computedStyle: native.computedStyle, lines: native.lines,
+          lineText: native.lines.map((_, line) => native.characters.filter(([, index]) => index === line).map(([index]) => text[index]).join('')) } }];
     }
     const engineCharacters = new Map(test.characters);
     const nativeCharacters = new Map(native.characters);
