@@ -13,7 +13,7 @@ import { gapRuleLookup } from '../css/gap-rules';
 import { GradientImage, GradientStop, Matrix2D, Matrix4, IDENTITY4, matrix4Multiply, matrix4Translation, Color, colorToCss, isDarkColorScheme, mixColors, normalizedGradientStops, parseColor, parseGradient, parseLengthValue, resolveCssPosition, resolveCssTransformOrigin, resolveLength, splitTopLevel, splitWhitespaceTopLevel } from '../css/values';
 import { renderSvgElement, renderSvgMaskElement, renderSvgClipPathElement, svgNaturalSize } from '../svg/svgrender';
 import { roundRectPath } from '../svg/svgrender';
-import { applyCanvasFontProperties, applyTextTransform, measureText, fontMetrics, layoutLines, segmentText, tabularDigitAdvance, FontStyle } from '../text/metrics';
+import { applyCanvasFontProperties, applyTextTransform, measureText, fontMetrics, layoutLines, segmentText, tabularDigitAdvance, FontStyle, TextBackend } from '../text/metrics';
 import { applyBasicClipPath } from '../css/clip-path';
 import { cssReferenceBaseUrl, resolveSvgCssReference } from '../css/svg-reference';
 import { pageCanvasSurface } from '../graphics/canvas2d';
@@ -186,6 +186,7 @@ interface TextPaintInfo {
 export class PaintEngine {
   private ctx: CanvasRenderingContext2D;
   private imageResolver: (url: string) => HTMLImageElement | null;
+  private readonly textBackend?: TextBackend;
   private paintingTopLayerDialog = false;
   private selectionRange: { start: number; end: number } | null = null;
   private selectionTextOffsets = new Map<object, number>();
@@ -246,11 +247,13 @@ export class PaintEngine {
     imageResolver: (url: string) => HTMLImageElement | null,
     resolveExternalSvgFilterDocument?: (url: string, baseUrl: string) => Element | null,
     requestExternalSvgFilterDocument?: (url: string, baseUrl: string) => void,
+    textBackend?: TextBackend,
   ) {
     this.ctx = ctx;
     this.imageResolver = imageResolver;
     this.resolveExternalSvgFilterDocument = resolveExternalSvgFilterDocument ?? null;
     this.requestExternalSvgFilterDocument = requestExternalSvgFilterDocument ?? null;
+    this.textBackend = textBackend;
   }
 
   dispose() {
@@ -3383,8 +3386,8 @@ export class PaintEngine {
     };
     const start = first < 0 ? 0 : first;
     const end = last < first ? start : last + 1;
-    const textX = frag.x + measureText(frag.text.slice(0, start), fontStyle);
-    const textWidth = end > start ? measureText(frag.text.slice(start, end), fontStyle) : 0;
+    const textX = frag.x + measureText(frag.text.slice(0, start), fontStyle, false, this.textBackend);
+    const textWidth = end > start ? measureText(frag.text.slice(start, end), fontStyle, false, this.textBackend) : 0;
     const leadingWidth = leadingSelected ? Math.max(0, frag.leadingSpaceWidth ?? 0) : 0;
     const x = leadingWidth > 0 ? frag.x - leadingWidth : textX;
     const width = leadingWidth + textWidth;
@@ -3537,7 +3540,7 @@ export class PaintEngine {
       style: source.style.fontStyle,
       letterSpacing: source.letterSpacing,
       fontVariantNumeric: source.style.get('font-variant-numeric'),
-    });
+    }, false, this.textBackend);
     const fragmentsByLine = new Map<number, InlineFragment[]>();
     for (const fragment of box.fragments) {
       const fragments = fragmentsByLine.get(fragment.lineIndex);
@@ -3647,13 +3650,13 @@ export class PaintEngine {
       lineBreak: cs.get('line-break'),
     };
     const wrap = box.element.getAttribute('wrap')?.toLowerCase() !== 'off' && cs.get('text-wrap-mode') !== 'nowrap';
-    const lineHeight = cs.lineHeight ?? fontMetrics(font).lineHeight;
-    const words = segmentText(text, font, wrap ? 'pre-wrap' : 'pre');
+    const lineHeight = cs.lineHeight ?? fontMetrics(font, this.textBackend).lineHeight;
+    const words = segmentText(text, font, wrap ? 'pre-wrap' : 'pre', this.textBackend);
     const lines = layoutLines(words.map(word => word.text === '\n' ? { kind: 'break' } : {
       kind: 'text', word, style: font, lineHeight,
     }), {
       wrap, maxWidth: box.contentW, textAlign: cs.textAlign, textAlignLast: cs.get('text-align-last'),
-      direction: cs.get('direction'), lineHeightPx: () => lineHeight,
+      direction: cs.get('direction'), lineHeightPx: () => lineHeight, textBackend: this.textBackend,
     });
     // The stacking context has already translated the canvas by the scroll offset.
     const clipX = box.contentX + (box.scroll?.x ?? 0);
@@ -3877,7 +3880,7 @@ export class PaintEngine {
       applyTextFontProperties(ctx, cs);
       if (info.letterSpacing !== null && 'letterSpacing' in ctx) (ctx as any).letterSpacing = `${info.letterSpacing}px`;
       ctx.fillStyle = selectionStyle ? colorToCss(selectionStyle.color) : '#ffffff';
-      fillOrientedText(highlighted, frag.x + measureText(frag.text.slice(0, selected.start), fontStyle), frag.y);
+      fillOrientedText(highlighted, frag.x + measureText(frag.text.slice(0, selected.start), fontStyle, false, this.textBackend), frag.y);
       ctx.restore();
     }
     if (info.letterSpacing !== null && 'letterSpacing' in ctx) {
@@ -3897,7 +3900,7 @@ export class PaintEngine {
         weight: source.fontWeight,
         style: source.fontStyle,
         letterSpacing: source.letterSpacingPx,
-      });
+      }, this.textBackend);
       const colorValue = source.get('text-decoration-color');
       const color = colorValue === 'currentColor' ? source.color : parseColor(colorValue) ?? source.color;
       const thicknessValue = source.get('text-decoration-thickness');
@@ -4022,7 +4025,7 @@ export class PaintEngine {
   /** Canvas no expone font-variant-numeric; emula tnum igualando los avances de dígitos. */
   private fillTextWithTabularDigits(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, style: FontStyle) {
     if ('letterSpacing' in ctx) (ctx as any).letterSpacing = '0px';
-    const digitWidth = tabularDigitAdvance(style);
+    const digitWidth = tabularDigitAdvance(style, this.textBackend);
     const letterSpacing = style.letterSpacing ?? 0;
     let cursor = x;
     const chars = Array.from(text);

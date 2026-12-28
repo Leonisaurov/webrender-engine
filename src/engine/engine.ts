@@ -31,7 +31,7 @@ import { resolveVirtualFetchResponseUrl, resolveVirtualFetchUrl } from './script
 const MAX_PRELOADED_LUA_MODULES = 64;
 const MAX_PRELOADED_LUA_MODULE_BYTES = 4 * 1024 * 1024;
 import { isFocusable } from './events/events';
-import { measureText } from './text/metrics';
+import { measureText, TextBackend } from './text/metrics';
 import { SchedulerBackend, webSchedulerBackend } from './scheduler';
 import { NetworkBackend, browserFetchNetworkBackend, networkResponseOk, networkResponseText } from './network';
 import { MediaController } from './media/controller';
@@ -405,6 +405,8 @@ export interface EngineOptions {
   scheduler?: SchedulerBackend;
   /** Aurora-owned document/resource networking supplied by the platform. */
   networkBackend?: NetworkBackend;
+  /** Platform text measurement used by Aurora layout and paint geometry. */
+  textBackend?: TextBackend;
   /** Creates a page guest isolated from the privileged engine host. */
   scriptRuntimeFactory?: (engine: RenderEngine) => Promise<EngineScriptRuntime>;
   dpr?: number;
@@ -480,6 +482,7 @@ export interface ConsoleEntry {
 }
 
 export class RenderEngine {
+  readonly textBackend?: TextBackend;
   readonly media: MediaController;
   private readonly scheduler: SchedulerBackend;
   readonly networkBackend: NetworkBackend;
@@ -584,6 +587,7 @@ export class RenderEngine {
   ]);
 
   constructor(opts: EngineOptions) {
+    this.textBackend = opts.textBackend;
     this.media = new MediaController(this, opts.mediaBackendFactory);
     this.scheduler = opts.scheduler ?? webSchedulerBackend;
     this.networkBackend = opts.networkBackend ?? browserFetchNetworkBackend;
@@ -603,7 +607,7 @@ export class RenderEngine {
     const ctx = this.canvas.getContext('2d')!;
     this.ctx2d = ctx;
     this.uaSheet = parseStylesheet(UA_CSS_NORMALIZED, null);
-    this.layoutEngine = new LayoutEngine(this.viewport);
+    this.layoutEngine = new LayoutEngine(this.viewport, opts.textBackend);
     this.styleEngine = new StyleEngine({
       viewport: this.viewport,
       rootFontSize: 16,
@@ -634,7 +638,7 @@ export class RenderEngine {
       void this.resources.loadSvgDocument(resolved).then(svgDocument => {
         if (svgDocument) this.invalidate('paint');
       });
-    });
+    }, opts.textBackend);
     // Autocuración en layout: si un elemento llega sin computed (carrera entre
     // la invalidación acotada y el frame), el layout lo resuelve en vez de
     // saltarlo (evita colapso del documento).
