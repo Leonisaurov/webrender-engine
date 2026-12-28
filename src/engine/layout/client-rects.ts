@@ -15,11 +15,14 @@ export interface ClientRect {
 
 export interface GeometryBudget { maxWork: number; maxResults: number; operation?: string; }
 
-const budgetWork = new WeakMap<object, number>();
-function budgetConsumer(budget: GeometryBudget): () => void {
+export interface GeometryBudgetContext { readonly budget: GeometryBudget; workUsed: number; }
+export function createGeometryBudgetContext(budget: GeometryBudget): GeometryBudgetContext {
+  return { budget, workUsed: 0 };
+}
+function budgetConsumer(budget: GeometryBudget, context: GeometryBudgetContext = createGeometryBudgetContext(budget)): () => void {
+  if (context.budget !== budget) throw new TypeError('Geometry budget context does not match its policy');
   return () => {
-    const work = (budgetWork.get(budget) ?? 0) + 1;
-    budgetWork.set(budget, work);
+    const work = ++context.workUsed;
     if (work > budget.maxWork) throw new GeometryBudgetError(budget.operation ?? 'DOM geometry query', budget.maxWork, 'work');
   };
 }
@@ -29,12 +32,12 @@ export class GeometryBudgetError extends RangeError { readonly name = 'GeometryB
 export class ClientRectGeometry {
   constructor(private readonly engine: any) {}
 
-  boundingClientRectFor(node: any, budget: GeometryBudget = DEFAULT_GEOMETRY_BUDGET): ClientRect | null {
-    const rects = this.clientRectsFor(node, { ...budget, operation: budget.operation ?? 'Element.getBoundingClientRect' });
+  boundingClientRectFor(node: any, budget: GeometryBudget = DEFAULT_GEOMETRY_BUDGET, context: GeometryBudgetContext = createGeometryBudgetContext(budget)): ClientRect | null {
+    const rects = this.clientRectsFor(node, budget, context);
     if (rects.length === 0) return null;
     let left = rects[0].left, top = rects[0].top;
     let right = left + rects[0].width, bottom = top + rects[0].height;
-    const consume = budgetConsumer(budget);
+    const consume = budgetConsumer(budget, context);
     consume();
     for (let index = 1; index < rects.length; index++) {
       consume();
@@ -48,9 +51,9 @@ export class ClientRectGeometry {
   }
 
   /** Rectángulos reales de caja; el contenido inline conserva uno por línea. */
-  clientRectsFor(node: any, budget: GeometryBudget = DEFAULT_GEOMETRY_BUDGET): Array<{ left: number; top: number; width: number; height: number }> {
+  clientRectsFor(node: any, budget: GeometryBudget = DEFAULT_GEOMETRY_BUDGET, context: GeometryBudgetContext = createGeometryBudgetContext(budget)): Array<{ left: number; top: number; width: number; height: number }> {
     const operation = budget.operation ?? 'DOM geometry query';
-    const consume = budgetConsumer(budget);
+    const consume = budgetConsumer(budget, context);
     const checkResults = (count: number) => { if (count > budget.maxResults) throw new GeometryBudgetError(operation, budget.maxResults, 'results'); };
     this.engine.flushLayout?.();
     let box = (node as any)._primaryBox;
@@ -255,8 +258,8 @@ export class ClientRectGeometry {
       matrix4Multiply(projection, matrix4Translation(-ox, -oy, 0)));
   }
 
-  viewportRectFor(node: any, source: ClientRect, budget: GeometryBudget = DEFAULT_GEOMETRY_BUDGET): ClientRect {
-    const consume = budgetConsumer(budget);
+  viewportRectFor(node: any, source: ClientRect, budget: GeometryBudget = DEFAULT_GEOMETRY_BUDGET, context: GeometryBudgetContext = createGeometryBudgetContext(budget)): ClientRect {
+    const consume = budgetConsumer(budget, context);
     const fixed = this.isViewportFixedSubtree(node, consume);
     consume();
     const scroll = this.engine.rootScroll;
@@ -265,12 +268,12 @@ export class ClientRectGeometry {
     return { left: source.left - scrollX, top: source.top - scrollY, width: source.width, height: source.height };
   }
 
-  fallbackRectFor(node: any, budget: GeometryBudget = DEFAULT_GEOMETRY_BUDGET): ClientRect {
+  fallbackRectFor(node: any, budget: GeometryBudget = DEFAULT_GEOMETRY_BUDGET, context: GeometryBudgetContext = createGeometryBudgetContext(budget)): ClientRect {
     const box = node?._primaryBox;
     const source = box
       ? { left: box.x, top: box.y, width: box.width, height: box.height }
       : { left: 0, top: 0, width: 0, height: 0 };
-    return this.viewportRectFor(node, source, budget);
+    return this.viewportRectFor(node, source, budget, context);
   }
 
   isViewportFixedSubtree(node: any, consume: () => void = () => {}): boolean {
