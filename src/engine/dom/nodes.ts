@@ -1343,8 +1343,12 @@ export class Element extends DomNode {
     const root = this.getRootNode();
     const candidates: Iterable<DomNode> = form
       ? getAssociatedFormControls(form, MAX_DOM_TRAVERSAL_NODES)
-      : root.descendants(MAX_DOM_TRAVERSAL_NODES, MAX_DOM_TRAVERSAL_NODES);
+      : root.descendants();
+    let visited = 0;
     for (const candidateNode of candidates) {
+      if (++visited > MAX_DOM_TRAVERSAL_NODES) {
+        throw new RangeError(`Radio group traversal exceeded ${MAX_DOM_TRAVERSAL_NODES}-node limit`);
+      }
       if (!(candidateNode instanceof Element) || candidateNode === this
         || candidateNode.tagName !== 'input' || candidateNode.type.toLowerCase() !== 'radio'
         || candidateNode.getAttribute('name') !== name || candidateNode.form !== form || !candidateNode.checked) continue;
