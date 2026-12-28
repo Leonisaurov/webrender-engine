@@ -27,7 +27,7 @@ export function notifyCspMetaAttributeChanged(element: Element, attributeName: s
 
 /** Observe CSP metas when a connected subtree is inserted into a document. */
 export function notifyCspMetaSubtreeInserted(node: DomNode): void {
-  if (!node.isConnected) return;
+  if (!node.ownerDocument?.contains(node)) return;
   const observers = cspMetaObservers.get(node.ownerDocument as object);
   if (!observers) return;
   for (const observer of observers) observer.observeSubtree(node);
