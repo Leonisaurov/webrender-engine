@@ -148,6 +148,7 @@ export class ClientRectGeometry {
       // Child coordinates are transformed first, then each ancestor's
       // perspective and transform are applied in paint order.
       for (let index = 0; index < chain.length; index++) {
+        consume();
         const { box, isTarget } = chain[index];
         if (!isTarget && box.scroll) { point.x -= box.scroll.x * point.w; point.y -= box.scroll.y * point.w; }
         if (index > 0) {
