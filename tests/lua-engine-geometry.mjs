@@ -78,7 +78,9 @@ try {
         exchange:appendChild(inserted)
         assert(inserted:getBoundingClientRect().width == 12, "Lua insertion has shared-engine geometry")
         exchange:removeChild(inserted)
-        assert(inserted:getClientRects().length == 0, "removed Lua node has empty geometry")
+        local removedBounds = inserted:getBoundingClientRect()
+        assert(inserted:getClientRects().length == 0 and removedBounds.width == 0 and removedBounds.height == 0,
+          "removed Lua node has empty client rectangles and bounds")
         exchange:setAttribute("data-lua-insert-remove", "yes")
         local hidden = document:getElementById("hidden-target")
         assert(hidden:getClientRects().length == 0, "display:none has no client rectangles in Lua")
@@ -123,12 +125,12 @@ try {
         block:setAttribute("data-lua-ran", "yes")
       </script>
       <script>
-        const exchange = document.getElementById('cross-runtime');
-        const rect = exchange.getBoundingClientRect();
-        exchange.setAttribute('data-js-observed-lua',
-          exchange.getAttribute('data-lua-ready') === 'yes' && rect.width === 44 ? 'yes' : 'no');
-        exchange.setAttribute('data-js-observed-lua-insert-remove',
-          exchange.getAttribute('data-lua-insert-remove') === 'yes' &&
+        const exchangeAfterLua = document.getElementById('cross-runtime');
+        const rectAfterLua = exchangeAfterLua.getBoundingClientRect();
+        exchangeAfterLua.setAttribute('data-js-observed-lua',
+          exchangeAfterLua.getAttribute('data-lua-ready') === 'yes' && rectAfterLua.width === 44 ? 'yes' : 'no');
+        exchangeAfterLua.setAttribute('data-js-observed-lua-insert-remove',
+          exchangeAfterLua.getAttribute('data-lua-insert-remove') === 'yes' &&
           document.getElementById('lua-inserted-child') === null ? 'yes' : 'no');
       </script>
     </body></html>`, 'https://aurora.test/lua-geometry.html');
