@@ -1,4 +1,4 @@
-name: Aurora Graphics Phase X-A
+name: Aurora Graphics Phase X-A/X-B
 on:
   push:
     branches: [integration/aurora-graphics]
@@ -29,7 +29,7 @@ jobs:
           bun-version: '1.2.22'
       - run: bun install --frozen-lockfile
       - run: npm run typecheck && npm run build
-      - run: node --experimental-strip-types --test tests/graphics-canvas2d-unit.mjs
+      - run: node --experimental-strip-types --test tests/graphics-canvas2d-unit.mjs tests/graphics-damage.mjs tests/graphics-compositor-unit.mjs
       - name: Build pinned qualified Phase IX baseline
         run: |
           git worktree add --detach "$RUNNER_TEMP/graphics-phase-ix" 9a316ada3c2488e855a97983df0790a429a8e3bb
@@ -37,6 +37,8 @@ jobs:
           ln -s "$GITHUB_WORKSPACE/node_modules" "$RUNNER_TEMP/graphics-phase-ix/node_modules"
           cp public/target/graphics-boot.html "$RUNNER_TEMP/graphics-phase-ix/public/target/"
           (cd "$RUNNER_TEMP/graphics-phase-ix" && node scripts/build.mjs)
+      - name: Build retained compositor browser fixture
+        run: node --input-type=module -e 'import {build} from "esbuild";await build({entryPoints:["tests/graphics-compositor-browser-entry.ts"],bundle:true,format:"esm",outfile:"dist/target/graphics-compositor-lab.js"})'
       - name: Software rasterization, independent native reference and baseline
         shell: bash
         run: |

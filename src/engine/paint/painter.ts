@@ -17,6 +17,7 @@ import { applyCanvasFontProperties, applyTextTransform, measureText, fontMetrics
 import { applyBasicClipPath } from '../css/clip-path';
 import { cssReferenceBaseUrl, resolveSvgCssReference } from '../css/svg-reference';
 import { pageCanvasSurface } from '../graphics/canvas2d';
+import { touchesDamage, type Rect } from '../graphics/damage';
 import { hasPreserved3DContext } from '../css/preserve-3d';
 import { establishesFixedContainingBlock } from '../css/containing-block';
 
@@ -145,6 +146,7 @@ export interface PaintOptions {
   viewportWidth: number;
   viewportHeight: number;
   dpr: number;
+  damageRects?: readonly Rect[];
   /** resaltados de devtools */
   highlightElement?: Element | null;
   hoverElement?: Element | null;
@@ -188,7 +190,7 @@ export class PaintEngine {
   private selectionRange: { start: number; end: number } | null = null;
   private selectionTextOffsets = new Map<object, number>();
   private paintedRunsWithStyle: PaintedRun[] = [];
-  stats = { boxes: 0, runs: 0, timeMs: 0 };
+  stats = { boxes: 0, runs: 0, timeMs: 0, partial: false, damagePixels: 0 };
   /** sondeo: qué cajas pintan sobre un punto dado (debug) */
   probePoint: { x: number; y: number } | null = null;
   /** caché de capas difuminadas (filter: blur) — key uid|w|h|blur|ver */
@@ -203,6 +205,8 @@ export class PaintEngine {
   private shadowScratch: HTMLCanvasElement | null = null;
   /** Reduced-resolution buffer for alpha-correct projective warps at high DPR. */
   private alphaWarpScratch: HTMLCanvasElement | null = null;
+  /** Reused device-pixel raster for canvas-only partial repaint. */
+  private damageScratch: HTMLCanvasElement | null = null;
   /**
    * Caché de rasterizado de SVG externos (<img src="x.svg">). Rasterizar un
    * SVG con el renderizador propio cuesta decenas de ms y el contenido no
@@ -233,6 +237,8 @@ export class PaintEngine {
   private isolationDepth = 0;
   /** Overflow clip geometry is shared by bounds rebuilding and painting within one frame. */
   private overflowClipCache = new WeakMap<Box, OverflowClipGeometry | null>();
+  private paintBoundsRoot: Box | null = null;
+  private paintBoundsVersion = -1;
   probeHits: string[] = [];
 
   constructor(
@@ -245,6 +251,15 @@ export class PaintEngine {
     this.imageResolver = imageResolver;
     this.resolveExternalSvgFilterDocument = resolveExternalSvgFilterDocument ?? null;
     this.requestExternalSvgFilterDocument = requestExternalSvgFilterDocument ?? null;
+  }
+
+  dispose() {
+    if (this.damageScratch) {
+      this.damageScratch.width = this.damageScratch.height = 0;
+      this.damageScratch = null;
+    }
+    this.paintBoundsRoot = null;
+    this.paintBoundsVersion = -1;
   }
 
   private ensureFilterMirrorDefs(): SVGDefsElement | null {
@@ -387,6 +402,48 @@ export class PaintEngine {
    * el scroll se aplica como traslación (fixed lo ignora).
    */
   paint(root: Box, opts: PaintOptions) {
+    const damage = opts.damageRects;
+    this.stats.partial = !!damage?.length;
+    this.stats.damagePixels = (damage?.length ? damage.reduce((sum, r) => sum + r.w * r.h, 0)
+      : opts.viewportWidth * opts.viewportHeight) * opts.dpr * opts.dpr;
+    if (!damage?.length) return this.paintFrame(root, opts);
+    const output = this.ctx;
+    const width = output.canvas.width, height = output.canvas.height;
+    const started = performance.now();
+    if (width * height > 8_388_608) {
+      this.stats.partial = false;
+      this.stats.damagePixels = width * height;
+      return this.paintFrame(root, { ...opts, damageRects: undefined });
+    }
+    const scratch = this.damageScratch ??= document.createElement('canvas');
+    if (scratch.width !== width || scratch.height !== height) { scratch.width = width; scratch.height = height; }
+    const raster = scratch.getContext('2d', output.getContextAttributes?.());
+    if (!raster) {
+      this.stats.partial = false;
+      this.stats.damagePixels = width * height;
+      return this.paintFrame(root, { ...opts, damageRects: undefined });
+    }
+    this.ctx = raster;
+    try { this.paintFrame(root, opts); } finally { this.ctx = output; }
+    output.save();
+    try {
+      output.setTransform(1, 0, 0, 1, 0, 0);
+      output.globalAlpha = 1;
+      output.globalCompositeOperation = 'source-over';
+      output.filter = 'none';
+      output.shadowColor = 'transparent';
+      output.imageSmoothingEnabled = false;
+      for (const rect of damage) {
+        const x = Math.round(rect.x * opts.dpr), y = Math.round(rect.y * opts.dpr);
+        const w = Math.round(rect.w * opts.dpr), h = Math.round(rect.h * opts.dpr);
+        output.clearRect(x, y, w, h);
+        output.drawImage(scratch, x, y, w, h, x, y, w, h);
+      }
+    } finally { output.restore(); }
+    this.stats.timeMs = performance.now() - started;
+  }
+
+  private paintFrame(root: Box, opts: PaintOptions) {
     const start = performance.now();
     const ctx = this.ctx;
     const dpr = opts.dpr;
@@ -439,8 +496,12 @@ export class PaintEngine {
     };
     // límites de pintura (visual overflow) + marcas de fixed: una pasada O(n)
     // antes de pintar permite culling por viewport sin perder hijos escapados
-    this.overflowClipCache = new WeakMap();
-    this.rebuildPaintBounds(root);
+    if (!opts.damageRects || this.paintBoundsRoot !== root || this.paintBoundsVersion !== this.paintVersion) {
+      this.overflowClipCache = new WeakMap();
+      this.rebuildPaintBounds(root);
+      this.paintBoundsRoot = root;
+      this.paintBoundsVersion = this.paintVersion;
+    }
 
     // Contenido con scroll (los fixed se pintan aparte, sin scroll)
     ctx.save();
@@ -451,6 +512,11 @@ export class PaintEngine {
     // fixed anchored to the viewport and absolute boxes detached at the root
     for (const fb of (root as any)._rootAbsoluteBoxes ?? []) {
       if (this.isInsideContentVisibilityHidden(fb.element)) continue;
+      const bounds = (fb as any)._paintBounds as Rect | undefined;
+      if (opts.damageRects && bounds && !touchesDamage({
+        x: bounds.x - (fb.positioned === 'fixed' ? 0 : opts.scrollX),
+        y: bounds.y - (fb.positioned === 'fixed' ? 0 : opts.scrollY), w: bounds.w, h: bounds.h,
+      }, opts.damageRects, 2)) continue;
       ctx.save();
       // Absolute boxes without a containing block are painted from a detached
       // root list, but remain in document coordinates and scroll with the page.
@@ -1802,6 +1868,7 @@ export class PaintEngine {
       let vy = fixedToViewport ? child.y : (pb ? pb.y : child.y) + pctx.scrollY;
       const vw = fixedToViewport ? child.width : (pb ? pb.w : child.width);
       const vh = fixedToViewport ? child.height : (pb ? pb.h : child.height);
+      if (pctx.opts.damageRects && pb && !touchesDamage({ x: vx, y: vy, w: vw, h: vh }, pctx.opts.damageRects, 2)) return;
       const M = 160;
       if (!perspective3D && (vx > pctx.opts.viewportWidth + M || vy > pctx.opts.viewportHeight + M ||
           vx + vw < -M || vy + vh < -M)) {
