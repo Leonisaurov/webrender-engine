@@ -1,4 +1,4 @@
-name: Aurora Media Phase XI-A
+name: Aurora Media Phase XI
 on:
   push:
     branches: [integration/aurora-media]
@@ -6,7 +6,7 @@ on:
 permissions:
   contents: read
 jobs:
-  media-xi-a:
+  media-xi:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -40,11 +40,12 @@ jobs:
           if [ "$ready" -ne 1 ]; then cat "$RUNNER_TEMP/aurora-media-server.log"; exit 1; fi
           BASE_URL=http://127.0.0.1:3000 MEDIA_OUT=tests/media-results node tests/media-m1.mjs
           BASE_URL=http://127.0.0.1:3000 MEDIA_OUT=tests/media-results node tests/media-lifecycle.mjs
+          BASE_URL=http://127.0.0.1:3000 MEDIA_OUT=tests/media-results node tests/media-layout.mjs
       - name: Preserve XI-A browser evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: aurora-media-xi-a-evidence
+          name: aurora-media-xi-evidence
           path: |
             tests/media-results/
             ${{ runner.temp }}/aurora-media-server.log
