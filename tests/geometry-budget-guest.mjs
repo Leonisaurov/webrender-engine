@@ -26,7 +26,7 @@ try {
       const source = `(() => {
         try {
           const rects = document.querySelector('#geometry-budget-target')[${JSON.stringify(method)}]();
-          return JSON.stringify({ threw: false, count: method === 'getClientRects' ? rects.length : 1 });
+          return JSON.stringify({ threw: false, count: ${JSON.stringify(method)} === 'getClientRects' ? rects.length : 1 });
         } catch (error) {
           return JSON.stringify({ threw: true, name: error.name, message: error.message });
         }
