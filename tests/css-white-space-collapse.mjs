@@ -103,9 +103,10 @@ try {
     return { support, cases: cases.map(test => {
       const block = [...d.body.children].find(node => node.getAttribute('data-white-space-test') === test.id);
       const box = block._primaryBox;
+      const sourceText = test.text ?? text;
       return {
         id: test.id,
-        sourceText: test.text ?? text,
+        sourceText,
         whiteSpace: block._computedStyle.get('white-space'),
         collapse: block._computedStyle.get('white-space-collapse'),
         wrapMode: block._computedStyle.get('text-wrap-mode'),
@@ -122,7 +123,7 @@ try {
           if (!fragment?.sourceMap) return [];
           return [...fragment.text].flatMap((character, characterIndex) => {
             const sourceIndex = fragment.sourceMap[characterIndex];
-            return sourceIndex !== undefined && /\S/.test(text[sourceIndex]) ? [[sourceIndex, lineIndex]] : [];
+            return sourceIndex !== undefined && /\S/.test(sourceText[sourceIndex]) ? [[sourceIndex, lineIndex]] : [];
           });
         })),
       };
