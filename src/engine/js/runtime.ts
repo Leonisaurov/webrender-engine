@@ -621,7 +621,7 @@ export class ScriptRuntime {
         const budget = { ...this.geometryBudget, operation: 'Element.getBoundingClientRect' };
         const context = createGeometryBudgetContext(budget);
         const union = geometry.boundingClientRectFor(node, budget, context);
-        return this.rectToJs(union ?? geometry.fallbackRectFor(node, budget, context));
+        return this.rectToJs(union ? geometry.viewportRectFor(node, union, budget, context) : geometry.fallbackRectFor(node, budget, context));
       });
       method('getClientRects', () => {
         const geometry = new ClientRectGeometry(this.engine);
