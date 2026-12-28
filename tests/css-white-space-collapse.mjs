@@ -8,7 +8,7 @@ try {
   await page.waitForFunction(() => window.__ENGINE__?.ready === true, null, { timeout: 60000 });
   const cases = [
     { id: 'collapse', declaration: 'white-space-collapse:collapse;text-wrap-mode:wrap' },
-    { id: 'form-feed-word-advance', declaration: 'white-space-collapse:collapse;text-wrap-mode:wrap', text: 'FGH I\fK' },
+    { id: 'form-feed-word-advance', declaration: 'white-space-collapse:collapse;text-wrap-mode:wrap', text: 'F G H I\fK' },
     { id: 'preserve-wrap', declaration: 'white-space-collapse:preserve;text-wrap-mode:wrap' },
     { id: 'preserve-nowrap', declaration: 'white-space-collapse:preserve;text-wrap-mode:nowrap' },
     { id: 'preserve-breaks', declaration: 'white-space-collapse:preserve-breaks;text-wrap-mode:wrap' },
@@ -105,6 +105,7 @@ try {
       const box = block._primaryBox;
       return {
         id: test.id,
+        sourceText: test.text ?? text,
         whiteSpace: block._computedStyle.get('white-space'),
         collapse: block._computedStyle.get('white-space-collapse'),
         wrapMode: block._computedStyle.get('text-wrap-mode'),
@@ -185,6 +186,7 @@ try {
       }
       return {
         id: block.dataset.whiteSpaceTest,
+        sourceText: textNode.data,
         whiteSpace: cases.find(test => test.id === block.dataset.whiteSpaceTest)?.expectedWhiteSpace ?? getComputedStyle(block).whiteSpace,
         collapse: cases.find(test => test.id === block.dataset.whiteSpaceTest)?.expectedCollapse ?? getComputedStyle(block).whiteSpaceCollapse,
         wrapMode: cases.find(test => test.id === block.dataset.whiteSpaceTest)?.expectedWrapMode ?? getComputedStyle(block).textWrapMode,
@@ -219,16 +221,16 @@ try {
         test.computedStyle !== native.computedStyle || test.lines.length !== native.lines.length) {
       return [{ id: test.id,
         engine: { whiteSpace: test.whiteSpace, collapse: test.collapse, wrapMode: test.wrapMode, innerText: test.innerText, computedStyle: test.computedStyle, lines: test.lines,
-          lineText: test.lines.map((_, line) => test.characters.filter(([, index]) => index === line).map(([index]) => text[index]).join('')),
+          lineText: test.lines.map((_, line) => test.characters.filter(([, index]) => index === line).map(([index]) => test.sourceText[index]).join('')),
           lineItems: test.lineItems },
         chromium: native && { whiteSpace: native.whiteSpace, collapse: native.collapse, wrapMode: native.wrapMode, innerText: native.innerText, computedStyle: native.computedStyle, lines: native.lines,
-          lineText: native.lines.map((_, line) => native.characters.filter(([, index]) => index === line).map(([index]) => text[index]).join('')) } }];
+          lineText: native.lines.map((_, line) => native.characters.filter(([, index]) => index === line).map(([index]) => test.sourceText[index]).join('')) } }];
     }
     const engineCharacters = new Map(test.characters);
     const nativeCharacters = new Map(native.characters);
     return [...new Set([...engineCharacters.keys(), ...nativeCharacters.keys()])].flatMap(index =>
       engineCharacters.get(index) !== nativeCharacters.get(index)
-        ? [{ id: test.id, character: text[index], sourceIndex: index,
+        ? [{ id: test.id, character: test.sourceText[index], sourceIndex: index,
             engineLine: engineCharacters.get(index), chromiumLine: nativeCharacters.get(index) }]
         : []);
   });

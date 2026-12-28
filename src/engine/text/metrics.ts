@@ -149,15 +149,15 @@ export function tabularDigitAdvance(style: FontStyle): number {
 }
 
 /** Mide el ancho de un texto con un estilo dado (px). */
-export function measureText(text: string, style: FontStyle): number {
+export function measureText(text: string, style: FontStyle, measureFormFeedAdvance = false): number {
   if (text === '') return 0;
-  const key = `${fontCacheKey(style)}|${style.letterSpacing ?? 0}|${style.fontVariantNumeric ?? 'normal'}|${text}`;
+  const key = `${fontCacheKey(style)}|${style.letterSpacing ?? 0}|${style.fontVariantNumeric ?? 'normal'}|ff:${measureFormFeedAdvance ? 1 : 0}|${text}`;
   const cached = measureCache.get(key);
   if (cached !== undefined) return cached;
   const ctx = getMeasureCtx();
   setCanvasFont(ctx, style);
   let width: number;
-  if (text.includes('\f') && typeof document !== 'undefined' && document.body) {
+  if (measureFormFeedAdvance && text.includes('\f') && typeof document !== 'undefined' && document.body) {
     const probe = document.createElement('span');
     probe.style.cssText = 'position:fixed!important;left:-10000px!important;top:0!important;display:inline-block!important;visibility:hidden!important;pointer-events:none!important;white-space:normal!important;margin:0!important;padding:0!important;border:0!important;width:max-content!important;height:auto!important;overflow:visible!important;';
     setProbeFont(probe, style);
@@ -443,7 +443,7 @@ function segmentTextUncached(text: string, style: FontStyle, mode: WhiteSpaceMod
       style.textOrientation === 'upright';
     const advance = verticalUpright
       ? graphemesOf(value).length * style.size + Math.max(0, graphemesOf(value).length - 1) * (style.letterSpacing ?? 0)
-      : measureText(value, style);
+      : measureText(value, style, mode === 'normal' || mode === 'nowrap');
     return advance + (style.wordSpacing ?? 0) * (value.match(/ /g)?.length ?? 0);
   };
   const pushWord = (t: string, spaceBefore: number, breakAfter: boolean) => {
