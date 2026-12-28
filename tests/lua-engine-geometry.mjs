@@ -78,9 +78,12 @@ try {
         exchange:appendChild(inserted)
         assert(inserted:getBoundingClientRect().width == 12, "Lua insertion has shared-engine geometry")
         exchange:removeChild(inserted)
+        local removedRects = inserted:getClientRects()
         local removedBounds = inserted:getBoundingClientRect()
-        assert(inserted:getClientRects().length == 0 and removedBounds.width == 0 and removedBounds.height == 0,
-          "removed Lua node has empty client rectangles and bounds")
+        assert(#removedRects == 0 and removedBounds.width == 0 and removedBounds.height == 0,
+          "removed Lua node geometry: connected=" .. tostring(inserted.isConnected)
+          .. " parent=" .. tostring(inserted.parentNode ~= nil) .. " rects=" .. tostring(#removedRects)
+          .. " bounds=" .. tostring(removedBounds.width) .. "x" .. tostring(removedBounds.height))
         exchange:setAttribute("data-lua-insert-remove", "yes")
         local hidden = document:getElementById("hidden-target")
         assert(hidden:getClientRects().length == 0, "display:none has no client rectangles in Lua")
