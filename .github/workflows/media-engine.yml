@@ -42,10 +42,11 @@ jobs:
           BASE_URL=http://127.0.0.1:3000 MEDIA_OUT=tests/media-results node tests/media-lifecycle.mjs
           BASE_URL=http://127.0.0.1:3000 MEDIA_OUT=tests/media-results node tests/media-layout.mjs
           BASE_URL=http://127.0.0.1:3000 MEDIA_OUT=tests/media-results node tests/media-mse.mjs
-          BASE_URL=http://127.0.0.1:3000 MEDIA_OUT=tests/media-results node tests/media-adaptive.mjs
-          BASE_URL=http://127.0.0.1:3000 MEDIA_OUT=tests/media-results node tests/media-audio.mjs
-          BASE_URL=http://127.0.0.1:3000 MEDIA_OUT=tests/media-results node tests/media-captions.mjs
-          BASE_URL=http://127.0.0.1:3000 MEDIA_OUT=tests/media-results node tests/media-capabilities.mjs
+          failed=0
+          for suite in media-adaptive media-audio media-captions media-capabilities; do
+            if ! BASE_URL=http://127.0.0.1:3000 MEDIA_OUT=tests/media-results node "tests/$suite.mjs"; then failed=1; fi
+          done
+          exit "$failed"
       - name: Preserve XI-A browser evidence
         if: always()
         uses: actions/upload-artifact@v4
