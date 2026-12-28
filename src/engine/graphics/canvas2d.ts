@@ -1,7 +1,7 @@
 // Page Canvas 2D backend. The host surface is never exposed to the guest VM.
 // RPC method/property vocabulary follows Android's canvas.call/get/set bridge.
 import type { QuickJSContext, QuickJSHandle } from 'quickjs-emscripten-core';
-import { GLSession, glSurface, registerGL, unregisterGL } from './webgl';
+import { GLSession, glSurface, registerGL, unregisterGL } from './webgl.ts';
 
 const METHODS = new Set('save restore beginPath closePath moveTo lineTo rect roundRect arc ellipse arcTo quadraticCurveTo bezierCurveTo clip fill stroke isPointInPath isPointInStroke fillRect clearRect strokeRect fillText strokeText translate scale rotate transform setTransform resetTransform getTransform setLineDash getLineDash measureText createLinearGradient createRadialGradient createConicGradient createPattern drawImage getImageData putImageData'.split(' '));
 const PROPS = new Set('fillStyle strokeStyle font textAlign textBaseline direction lineWidth lineCap lineJoin miterLimit lineDashOffset globalAlpha globalCompositeOperation imageSmoothingEnabled imageSmoothingQuality shadowBlur shadowColor shadowOffsetX shadowOffsetY'.split(' '));
