@@ -1126,7 +1126,17 @@ export class ScriptRuntime {
     };
     const object = ctx.newObject();
     try {
-      setNumbers(object, values);
+      // Client rectangles are snapshots exposed as DOMRectReadOnly values.
+      // Keep each scalar enumerable while preventing guest code from mutating
+      // the geometry snapshot returned by the layout engine.
+      for (const [key, value] of Object.entries(values)) {
+        ctx.defineProp(object, key, {
+          get: () => ctx.newNumber(value),
+          set: undefined,
+          enumerable: true,
+          configurable: false,
+        });
+      }
       const toJSON = ctx.newFunction('toJSON', () => {
         const snapshot = ctx.newObject();
         try { setNumbers(snapshot, values); return snapshot; }
