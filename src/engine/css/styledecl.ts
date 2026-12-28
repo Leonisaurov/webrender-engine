@@ -34,7 +34,8 @@ export function isValidDeclarationValue(property: string, value: string): boolea
   const substituted = environment === 'valid' || /\bvar\(/i.test(value) ||
     /^(inherit|initial|unset|revert|revert-layer)$/i.test(value.trim());
   if (substituted) return true;
-  if (property === 'perspective-origin' || property === 'object-position') return isCssPosition(value);
+  if (property === 'perspective-origin') return isCssPosition(value);
+  if (property === 'object-position') return isCssPosition(value, true);
   if (property === 'transform-origin') return isCssTransformOrigin(value);
   if (property === 'mask-position') {
     const layers = splitTopLevel(value, ',', true);

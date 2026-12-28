@@ -2026,9 +2026,9 @@ function parseCssPosition(raw: string, allowBackgroundThreeValue = false): [Posi
 
 /** Parse the CSS <position> grammar and resolve it against a reference box. */
 export function resolveCssPosition(
-  raw: string, width: number, height: number, context: ResolveContext,
+  raw: string, width: number, height: number, context: ResolveContext, allowThreeValue = false,
 ): { x: number; y: number } | null {
-  const coordinates = parseCssPosition(raw);
+  const coordinates = parseCssPosition(raw, allowThreeValue);
   if (!coordinates) return null;
   const resolveCoordinate = (coordinate: PositionCoordinate, axis: 'x' | 'y', size: number): number | null => {
     if (coordinate.kind === 'center') return size / 2;

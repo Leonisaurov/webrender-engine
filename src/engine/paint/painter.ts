@@ -4435,7 +4435,7 @@ function objectFitRect(
     queryContainerH: box.style.queryContainerSizes?.height,
     queryContainerI: box.style.queryContainerSizes?.inline,
     queryContainerB: box.style.queryContainerSizes?.block,
-  }) ?? { x: freeX / 2, y: freeY / 2 };
+  }, true) ?? { x: freeX / 2, y: freeY / 2 };
   return {
     x: box.contentX + position.x,
     y: box.contentY + position.y,

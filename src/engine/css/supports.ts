@@ -871,7 +871,8 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
     case 'transform-style': return /^(flat|preserve-3d)$/.test(value);
     case 'backface-visibility': return /^(visible|hidden)$/.test(value);
     case 'transform-box': return /^(content-box|border-box|fill-box|stroke-box|view-box)$/.test(value);
-    case 'perspective-origin': case 'object-position': return isCssPosition(value);
+    case 'perspective-origin': return isCssPosition(value);
+    case 'object-position': return isCssPosition(value, true);
     case 'transform-origin': return isCssTransformOrigin(value);
     case 'color':
     case 'background-color':
