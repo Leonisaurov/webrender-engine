@@ -111,7 +111,10 @@ try {
         computedStyle: engine.scriptRuntime.evalScript(`JSON.stringify((()=>{const style=getComputedStyle(document.querySelector('[data-white-space-test=${JSON.stringify(test.id)}]'));let enumerated=false;for(let i=0;i<style.length;i++)if(style.item(i)==='white-space-collapse')enumerated=true;return {whiteSpace:style.whiteSpace,collapse:style.whiteSpaceCollapse,collapseValue:style.getPropertyValue('white-space-collapse'),wrapMode:style.textWrapMode,enumerated}})())`),
         mode: engine.layoutEngine.whiteSpaceMode(block._computedStyle),
         lines: box.lineInfos.map(line => [line.y, line.x, line.width]),
-        lineItems: box.lines.map(line => line.items.map(item => ({ text: item.fragment?.text ?? '', width: item.width, spaceBefore: item._spaceBefore }))),
+        lineItems: box.lines.map(line => line.items.map(item => ({
+          text: item.fragment?.text ?? '', width: item.width, spaceBefore: item._spaceBefore,
+          wordText: item.word?.text, wordWidth: item.word?.width, wordSpaceBefore: item.word?.spaceBefore,
+        }))),
         characters: box.lines.flatMap((line, lineIndex) => line.items.flatMap(item => {
           const fragment = item.fragment;
           if (!fragment?.sourceMap) return [];
