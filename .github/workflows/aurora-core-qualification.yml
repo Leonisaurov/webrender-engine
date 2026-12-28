@@ -66,6 +66,7 @@ jobs:
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
+      max-parallel: 6
       matrix:
         include:
           - suite: full-npm-unit-suite
