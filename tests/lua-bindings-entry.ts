@@ -1,6 +1,3 @@
-Warning: truncated output (original token count: 25032)
-Total output lines: 1661
-
 import assert from 'node:assert/strict';
 import {
   Document, DocumentFragment, DocumentType, elementWithStyle, MAX_DOM_CLONE_STRING_BYTES,
@@ -665,7 +662,327 @@ const source = `
   local replacementElement = document:createElement("strong")
   convenienceTarget:replaceChildren(replacementElement, "replacement")
   assert(#convenienceTarget.childNodes == 2 and convenienceTarget.childNodes[1] == replacementElement and
-  …5032 tokens truncated… "?q=two" and parsed.hash == "#anchor")
+    convenienceTarget.childNodes[2].textContent == "replacement",
+    "Element.replaceChildren replaces children with ordered Nodes and Text")
+  convenienceTarget:replaceChildren()
+  assert(not convenienceTarget:hasChildNodes(), "Element.replaceChildren with no arguments clears children")
+  local replaceWithParent = document:createElement("div")
+  local replaceWithTarget = document:createElement("i")
+  local replaceWithTail = document:createElement("u")
+  local replacementA = document:createElement("b")
+  local replacementB = document:createElement("strong")
+  replaceWithParent:append(replaceWithTarget, replaceWithTail)
+  replaceWithTarget:replaceWith("before", replacementA, "between", replacementB, "after")
+  assert(#replaceWithParent.childNodes == 6 and replaceWithParent.childNodes[1].textContent == "before" and
+    replaceWithParent.childNodes[2] == replacementA and replaceWithParent.childNodes[3].textContent == "between" and
+    replaceWithParent.childNodes[4] == replacementB and replaceWithParent.childNodes[5].textContent == "after" and
+    replaceWithParent.childNodes[6] == replaceWithTail and replaceWithTarget.parentNode == nil,
+    "Element.replaceWith replaces its target with ordered Node and Text arguments")
+  local siblingInsertParent = document:createElement("div")
+  local siblingInsertTarget = document:createElement("i")
+  local siblingInsertTail = document:createElement("u")
+  siblingInsertParent:append(siblingInsertTarget, siblingInsertTail)
+  local siblingSource = document:createElement("div")
+  local beforeNodeA, beforeNodeB = document:createElement("b"), document:createElement("strong")
+  local afterNodeA, afterNodeB = document:createElement("em"), document:createElement("small")
+  siblingSource:append(beforeNodeA, beforeNodeB, afterNodeA, afterNodeB)
+  siblingInsertTarget:before("before-a", beforeNodeA, "before-b", beforeNodeB)
+  siblingInsertTarget:after("after-a", afterNodeA, "after-b", afterNodeB)
+  assert(#siblingInsertParent.childNodes == 10
+    and siblingInsertParent.childNodes[1].textContent == "before-a"
+    and siblingInsertParent.childNodes[2] == beforeNodeA
+    and siblingInsertParent.childNodes[3].textContent == "before-b"
+    and siblingInsertParent.childNodes[4] == beforeNodeB
+    and siblingInsertParent.childNodes[5] == siblingInsertTarget
+    and siblingInsertParent.childNodes[6].textContent == "after-a"
+    and siblingInsertParent.childNodes[7] == afterNodeA
+    and siblingInsertParent.childNodes[8].textContent == "after-b"
+    and siblingInsertParent.childNodes[9] == afterNodeB
+    and siblingInsertParent.childNodes[10] == siblingInsertTail
+    and not siblingSource:hasChildNodes(),
+    "Element.before/after preserve variadic Node and Text order while moving siblings")
+  local disconnectedSiblingTarget = document:createElement("i")
+  local disconnectedSibling = document:createTextNode("stays detached")
+  disconnectedSiblingTarget:before("ignored", disconnectedSibling)
+  disconnectedSiblingTarget:after("ignored", disconnectedSibling)
+  local detachedDocumentNoOp = pcall(function()
+    disconnectedSiblingTarget:before(document)
+    disconnectedSiblingTarget:after(document)
+  end)
+  assert(detachedDocumentNoOp and disconnectedSiblingTarget.parentNode == nil and disconnectedSibling.parentNode == nil,
+    "Element.before/after on a disconnected target do not validate or move supplied Nodes")
+  local siblingAtomicParent = document:createElement("div")
+  local siblingAtomicTarget = document:createElement("i")
+  local siblingAtomicTail = document:createElement("u")
+  siblingAtomicParent:append(siblingAtomicTarget, siblingAtomicTail)
+  local invalidSiblingNode = document:createTextNode("unmoved")
+  local invalidBeforeOk = pcall(function() siblingAtomicTarget:before(invalidSiblingNode, document) end)
+  local invalidAfterOk = pcall(function() siblingAtomicTarget:after(invalidSiblingNode, document) end)
+  assert(not invalidBeforeOk and not invalidAfterOk and #siblingAtomicParent.childNodes == 2
+    and siblingAtomicParent.firstChild == siblingAtomicTarget and siblingAtomicTarget.nextSibling == siblingAtomicTail
+    and invalidSiblingNode.parentNode == nil,
+    "Element.before/after reject invalid later nodes before moving earlier arguments")
+  local tooManySiblingArgs = {}
+  for index = 1, 4097 do tooManySiblingArgs[index] = "x" end
+  local tooManyBeforeOk = pcall(function() siblingAtomicTarget:before(table.unpack(tooManySiblingArgs)) end)
+  local tooManyAfterOk = pcall(function() siblingAtomicTarget:after(table.unpack(tooManySiblingArgs)) end)
+  assert(not tooManyBeforeOk and not tooManyAfterOk and #siblingAtomicParent.childNodes == 2,
+    "Element.before/after reject a variadic argument overflow before mutation")
+
+  local atomicTarget = document:createElement("div")
+  local retainedChild = document:createElement("u")
+  atomicTarget:appendChild(retainedChild)
+  local appendOk = pcall(function() atomicTarget:append("must not stick", {}) end)
+  assert(not appendOk and #atomicTarget.childNodes == 1 and atomicTarget.firstChild == retainedChild,
+    "an invalid later append argument is rejected before any child moves")
+  local replaceOk = pcall(function()
+    atomicTarget:replaceChildren(document:createTextNode("must not replace"), document)
+  end)
+  assert(not replaceOk and #atomicTarget.childNodes == 1 and atomicTarget.firstChild == retainedChild,
+    "an invalid later replacement child is rejected before existing children are removed")
+  local atomicReplaceWithParent = document:createElement("div")
+  local atomicReplaceWithTarget = document:createElement("i")
+  atomicReplaceWithParent:appendChild(atomicReplaceWithTarget)
+  local replaceWithOk = pcall(function()
+    atomicReplaceWithTarget:replaceWith(document:createTextNode("must not replace"), document)
+  end)
+  assert(not replaceWithOk and #atomicReplaceWithParent.childNodes == 1 and
+    atomicReplaceWithParent.firstChild == atomicReplaceWithTarget,
+    "an invalid later Element.replaceWith argument is rejected before the target is removed")
+  local atArgumentLimit = {}
+  for index = 1, 4096 do atArgumentLimit[index] = "" end
+  atArgumentLimit[4097] = "overflow"
+  local tooManyOk = pcall(function() atomicTarget:append(table.unpack(atArgumentLimit)) end)
+  assert(not tooManyOk and #atomicTarget.childNodes == 1 and atomicTarget.firstChild == retainedChild,
+    "Element.append rejects a 4097th child before mutation")
+
+  assert(section:hasChildNodes())
+  assert(section.isConnected and first.isConnected, "inserting a subtree connects its descendant nodes")
+  assert(section:getRootNode() == document and first:getRootNode() == document,
+    "inserting the subtree changes its descendants' root to the Document")
+  assert(first.nodeType == 3 and first.nodeName == "#text")
+  assert(marker.nodeType == 8)
+  assert(section.firstChild == first)
+  assert(first.nextSibling == marker)
+  assert(marker.previousSibling == first)
+  assert(first.parentNode == section)
+  assert(document:createTextNode("fresh").textContent == "fresh")
+  assert(first.children == nil and document.remove == nil)
+  assert(#document.children == 1 and document.children[1] == document.documentElement)
+
+  local inserted = document:createElement("em")
+  section:insertBefore(inserted, first)
+  assert(section.firstChild == inserted and inserted.nextSibling == first)
+  local replacement = document:createElement("strong")
+  section:replaceChild(replacement, inserted)
+  assert(section.firstChild == replacement and inserted.parentNode == nil)
+  assert(#section.children == 1 and section.children[1] == replacement)
+  local removable = document:createElement("aside")
+  section:appendChild(removable)
+  assert(#section.children == 2)
+  removable:remove()
+  assert(#section.children == 1 and removable.parentNode == nil)
+  assert(#document:getElementsByTagName("strong") == 1)
+  replacement.className = "selected important"
+  assert(#document:getElementsByClassName("selected") == 1)
+  assert(#document:getElementsByClassName("selected important") == 1)
+
+  local variadicTarget = document:createElement("div")
+  variadicTarget.className = "keep"
+  local atArgumentLimit = {}
+  for index = 1, 4096 do atArgumentLimit[index] = "keep" end
+  assert(pcall(function() variadicTarget.classList:add(table.unpack(atArgumentLimit)) end),
+    "a variadic host call accepts 4096 arguments")
+  atArgumentLimit[4097] = "overflow"
+  assert(not pcall(function() variadicTarget.classList:add(table.unpack(atArgumentLimit)) end),
+    "a variadic host call rejects its 4097th argument")
+  assert(variadicTarget.className == "keep", "an argument-count overflow fails before mutating the host object")
+  local oneMiB = string.rep("x", 1024 * 1024)
+  local overByteLimit = { oneMiB, oneMiB, oneMiB, oneMiB, oneMiB, "y" }
+  assert(not pcall(function() variadicTarget.classList:add(table.unpack(overByteLimit)) end),
+    "a variadic host call rejects more than 5 MiB of UTF-8 strings")
+  assert(variadicTarget.className == "keep", "a string-byte overflow fails before mutating the host object")
+  local stringQuotaOk = pcall(function()
+    atomicTarget:append(oneMiB, oneMiB, oneMiB, oneMiB, oneMiB, oneMiB)
+  end)
+  assert(not stringQuotaOk and #atomicTarget.childNodes == 1 and atomicTarget.firstChild == retainedChild,
+    "NodeOrDOMString arguments share the variadic UTF-8 quota before mutation")
+
+  do
+    local oversized = string.rep("x", 5 * 1024 * 1024 + 1)
+    local quotaTarget = document:createElement("div")
+    quotaTarget:setAttribute("data-value", "stable")
+    quotaTarget.textContent = "before"
+    quotaTarget.style.color = "red"
+    local attributeOk, attributeError = pcall(function()
+      quotaTarget:setAttribute("data-value", oversized)
+    end)
+    assert(not attributeOk and string.find(attributeError, "aggregate limit", 1, true),
+      "fixed DOMString arguments share a bounded aggregate before host conversion: ok=" .. tostring(attributeOk) ..
+        " error=" .. tostring(attributeError))
+    assert(quotaTarget:getAttribute("data-value") == "stable",
+      "an oversized method argument fails before host mutation")
+    local singleArgumentOk, singleArgumentError = pcall(function()
+      return document:getElementById(oversized)
+    end)
+    assert(not singleArgumentOk and string.find(singleArgumentError, "conversion limit", 1, true),
+      "a single non-variadic DOMString argument is bounded before host conversion")
+    local propertyOk, propertyError = pcall(function() quotaTarget.textContent = oversized end)
+    assert(not propertyOk and string.find(propertyError, "conversion limit", 1, true),
+      "a DOMString property setter applies the same conversion limit")
+    assert(quotaTarget.textContent == "before", "an oversized property value leaves the DOM unchanged")
+    local nodeValueText = document:createTextNode("stable")
+    local nodeValueOk, nodeValueError = pcall(function() nodeValueText.nodeValue = oversized end)
+    assert(not nodeValueOk and string.find(nodeValueError, "conversion limit", 1, true)
+      and nodeValueText.nodeValue == "stable",
+      "an oversized nullable Node.nodeValue fails before changing CharacterData")
+    local styleOk, styleError = pcall(function() quotaTarget.style.color = oversized end)
+    assert(not styleOk and string.find(styleError, "conversion limit", 1, true),
+      "a direct CSSStyleDeclaration string property is bounded")
+    assert(quotaTarget.style.color == "red", "an oversized style value leaves the style unchanged")
+    local keyOk, keyError = pcall(function() return quotaTarget[oversized] end)
+    assert(not keyOk and string.find(keyError, "conversion limit", 1, true),
+      "an oversized host property key is rejected before copying")
+  end
+
+  section:remove()
+  assert(not section.isConnected and not first.isConnected, "removing a subtree disconnects its descendants")
+  document.body:appendChild(section)
+
+  local anchor = document:createElement("div")
+  document.body:appendChild(anchor)
+  local before = document:createElement("b")
+  local first = document:createElement("i")
+  local last = document:createElement("u")
+  local after = document:createElement("small")
+  assert(anchor:insertAdjacentElement("beforebegin", before) == before)
+  assert(anchor:insertAdjacentElement("afterbegin", first) == first)
+  assert(anchor:insertAdjacentElement("beforeend", last) == last)
+  assert(anchor:insertAdjacentElement("afterend", after) == after)
+  assert(before.nextSibling == anchor and anchor.firstChild == first)
+  assert(anchor.lastChild == last and anchor.nextSibling == after)
+  assert(anchor:insertAdjacentElement("invalid", document:createElement("hr")) == nil)
+
+  local htmlAnchor = document:createElement("div")
+  document.body:appendChild(htmlAnchor)
+  htmlAnchor:insertAdjacentHTML("beforebegin", "<b>before</b>")
+  htmlAnchor:insertAdjacentHTML("afterbegin", "<i>first</i>")
+  htmlAnchor:insertAdjacentHTML("beforeend", "<u>last</u>")
+  htmlAnchor:insertAdjacentHTML("afterend", "<small>after</small>")
+  local htmlPrevious, htmlNext = htmlAnchor.previousSibling, htmlAnchor.nextSibling
+  assert(htmlPrevious.textContent == "before" and htmlPrevious.nodeName == "B")
+  assert(htmlAnchor.firstChild.textContent == "first" and htmlAnchor.firstChild.nodeName == "I")
+  assert(htmlAnchor.lastChild.textContent == "last" and htmlAnchor.lastChild.nodeName == "U")
+  assert(htmlNext.textContent == "after" and htmlNext.nodeName == "SMALL")
+  htmlAnchor:insertAdjacentHTML("invalid", "<em>ignored</em>")
+  assert(htmlAnchor.previousSibling == htmlPrevious and htmlAnchor.nextSibling == htmlNext
+    and #htmlAnchor.childNodes == 2, "an invalid position leaves the DOM unchanged")
+
+  assert(window.devicePixelRatio == 2, "Window.devicePixelRatio reads the Engine DPR")
+  local performance = window.performance
+  assert(performance == window.performance, "Window.performance preserves identity")
+  local firstPerformanceTime = performance:now()
+  local secondPerformanceTime = performance:now()
+  assert(firstPerformanceTime >= 0 and secondPerformanceTime >= firstPerformanceTime,
+    "Performance.now returns monotonic timestamps")
+  assert(document:elementFromPoint(5, 6) == document.body,
+    "Document.elementFromPoint returns the shared hit-test target")
+  assert(document:elementFromPoint(-1, 6) == nil,
+    "Document.elementFromPoint returns nil outside the viewport")
+  local pointLayers = document:elementsFromPoint(5, 6)
+  assert(#pointLayers == 2 and pointLayers[1] == document.body and pointLayers[2] == document.documentElement,
+    "Document.elementsFromPoint preserves front-to-back hit order")
+  assert(#document:elementsFromPoint(800, 6) == 0 and #document:elementsFromPoint(5, 600) == 0,
+    "Document.elementsFromPoint returns an empty sequence outside the viewport")
+  assert(window.innerWidth == 800 and window.outerWidth == 800
+    and window.innerHeight == 600 and window.outerHeight == 600,
+    "Window inner and outer dimensions reflect the Engine viewport")
+  assert(window.scrollX == 12 and window.pageXOffset == 12
+    and window.scrollY == 34 and window.pageYOffset == 34,
+    "Window scroll offsets and page offset aliases read the Engine root scroll")
+  local area = window.localStorage
+  assert(area == localStorage and area ~= sessionStorage and sessionStorage == window.sessionStorage)
+  assert(area.length == 0 and area:key(0) == nil and sessionStorage.length == 0)
+  area:setItem("answer", 42)
+  assert(area.length == 1 and area:key(0) == "answer")
+  assert(area:getItem("answer") == "42" and sessionStorage:getItem("answer") == nil)
+  sessionStorage:setItem("answer", "session")
+  assert(sessionStorage:getItem("answer") == "session" and area:getItem("answer") == "42")
+  area:setItem("second", "done")
+  area:removeItem("answer")
+  assert(area.length == 1 and area:getItem("answer") == nil and area:key(0) == "second")
+  area:clear()
+  assert(area.length == 0 and sessionStorage:getItem("answer") == "session")
+  sessionStorage:clear()
+  local tooLarge = string.rep("x", 5 * 1024 * 1024 + 1)
+  assert(not pcall(function() area:setItem("too-large", tooLarge) end))
+  assert(area.length == 0 and area:getItem("too-large") == nil)
+
+  local location = window.location
+  assert(location == window.location)
+  assert(location.href == "https://aurora.test/bindings.html")
+  assert(location.origin == "https://aurora.test")
+  assert(location.pathname == "/bindings.html")
+  assert(location.search == "" and location.hash == "")
+  location.href = "https://aurora.test/section/page?mode=lua#start"
+  assert(location.href == "https://aurora.test/section/page?mode=lua#start")
+  assert(location.pathname == "/section/page" and location.search == "?mode=lua" and location.hash == "#start")
+  location.pathname = "/section/path-setter"
+  location.search = "?mode=setter"
+  location.hash = "#fragment-setter"
+  assert(location.href == "https://aurora.test/section/path-setter?mode=setter#fragment-setter"
+    and location.pathname == "/section/path-setter" and location.search == "?mode=setter"
+    and location.hash == "#fragment-setter",
+    "Location component setters update the virtual URL through navigation")
+  location:assign("../next.html?from=lua")
+  assert(location.href == "https://aurora.test/next.html?from=lua")
+  location:replace("./replaced.html?from=lua#replace")
+  assert(location.href == "https://aurora.test/replaced.html?from=lua#replace")
+  location:reload()
+
+  local history = window.history
+  local historyLength = history.length
+  history:pushState("lua-state", "title", "#lua-state")
+  assert(history.length == historyLength + 1 and history.state == "lua-state"
+    and location.hash == "#lua-state", "Window.history exposes a shared History facade")
+  history:replaceState(12.5, "title")
+  assert(history.state == 12.5, "History.state preserves finite numbers")
+  history:replaceState(false, "title")
+  assert(history.state == false, "History.state preserves booleans")
+  local rejectsTableHistoryState = pcall(function() history:pushState({ nested = true }, "title") end)
+  local rejectsNonfiniteHistoryState = pcall(function() history:replaceState(0 / 0, "title") end)
+  assert(not rejectsTableHistoryState and not rejectsNonfiniteHistoryState
+    and history.length == historyLength + 1 and history.state == false,
+    "History rejects uncloneable tables and non-finite numbers before mutation")
+  history:replaceState("lua-state", "title")
+  history:replaceState("replaced-state", "title", "?history=updated")
+  assert(history.length == historyLength + 1 and history.state == "replaced-state"
+    and location.search == "?history=updated", "History replaces state and URL in place")
+  history:back()
+  assert(history.state == nil, "History traversal restores the previous entry state")
+  history:forward()
+  assert(history.state == "replaced-state" and location.search == "?history=updated",
+    "History.forward restores the replaced entry")
+
+  assert(navigator == window.navigator
+    and navigator.userAgent == "AuroraEngine/1.0 (Motor de renderizado propio)"
+    and navigator.language == "es" and navigator.languages[1] == "es"
+    and navigator.platform == "AuroraSandbox",
+    "Navigator exposes the shared QuickJS-compatible readonly fields")
+  assert(navigator:sendBeacon("/metrics") == 0,
+    "Navigator.sendBeacon remains a documented no-op")
+  local popState = PopStateEvent("popstate", { state = "from-lua" })
+  assert(popState.state == "from-lua" and not popState.bubbles and not popState.cancelable,
+    "PopStateEvent exposes bounded state and non-bubbling defaults")
+  local hashChange = HashChangeEvent("hashchange", { oldURL = "https://aurora.test/#old", newURL = "https://aurora.test/#new" })
+  assert(hashChange.oldURL == "https://aurora.test/#old" and hashChange.newURL == "https://aurora.test/#new"
+    and not hashChange.bubbles and not hashChange.cancelable,
+    "HashChangeEvent exposes readonly URL fields with non-bubbling defaults")
+
+  local parsed = URL("../next?q=two#anchor", "https://aurora.test/dir/current.html")
+  assert(parsed.href == "https://aurora.test/next?q=two#anchor")
+  assert(parsed.origin == "https://aurora.test" and parsed.pathname == "/next")
+  assert(parsed.search == "?q=two" and parsed.hash == "#anchor")
   parsed.pathname = "/updated path"
   parsed.search = "?mode=lua"
   parsed.hash = "#end"
