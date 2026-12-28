@@ -15,6 +15,7 @@ try {
  const check=(name,condition,detail)=>{results.push({name,pass:!!condition,detail});assert.ok(condition,name+': '+JSON.stringify(detail));};
  const capture=async name=>{const data=await page.evaluate(()=>{const e=window.__ENGINE__, b=e.document.getElementById('v')._primaryBox; const c=e.canvas, d=e.dpr;const pixel=Array.from(c.getContext('2d').getImageData(Math.round((b.contentX+40)*d),Math.round((b.contentY+40)*d),1,1).data);return {pixel,png:c.toDataURL(),box:[b.contentX,b.contentY,b.contentW,b.contentH]};}); await writeFile(out+'/'+name+'.png',Buffer.from(data.png.split(',')[1],'base64'));return {pixel:data.pixel,box:data.box};};
  let s=await state();check('metadata',s.w===160&&s.h===90&&Math.abs(s.duration-3)<.15,s);
+ await page.waitForFunction(()=>{const e=window.__ENGINE__,b=e.document.getElementById('v')._primaryBox,d=e.dpr,p=e.canvas.getContext('2d').getImageData(Math.round((b.contentX+40)*d),Math.round((b.contentY+40)*d),1,1).data;return p[0]>200&&p[1]<40&&p[2]<40;},null,{timeout:3000});
  let r=await capture('aurora-red');check('red decoded canvas',r.pixel[0]>200&&r.pixel[1]<40&&r.pixel[2]<40,r);
  await guest('v.muted=true;void v.play().then(function(){document.body.setAttribute("data-play","resolved")})');
  await page.waitForFunction(()=>window.__ENGINE__.document.getElementById('v')._mediaSession.media.currentTime>1.15);
