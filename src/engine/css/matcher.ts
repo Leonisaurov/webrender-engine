@@ -281,7 +281,10 @@ export function matchesSimple(
         : el.tagName === s.name;
     }
     case 'id': return el.getAttribute('id') === s.name;
-    case 'class': return el.classList.contains(s.name);
+    case 'class': {
+      chargeSelectorMatchBudget(budget, el.className.length + s.name.length);
+      return el.classList.contains(s.name);
+    }
     case 'attr': {
       const attributeNamespace = namespaceForAttribute(s.namespacePrefix, namespaces);
       const values: string[] = [];
