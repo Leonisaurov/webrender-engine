@@ -9,6 +9,34 @@ export function enqueuePlatformMicrotask(callback: () => void): void {
   void Promise.resolve().then(callback);
 }
 
+/** Host-owned task and animation scheduling used by one RenderEngine. */
+export interface SchedulerBackend {
+  now(): number;
+  requestFrame(callback: (timestamp: number) => void): unknown;
+  cancelFrame(handle: unknown): void;
+  setTimeout(callback: () => void, delayMs: number): unknown;
+  clearTimeout(handle: unknown): void;
+  setInterval(callback: () => void, delayMs: number): unknown;
+  clearInterval(handle: unknown): void;
+}
+
+/** Browser default; native platforms can inject a thread-confined adapter. */
+export const webSchedulerBackend: SchedulerBackend = {
+  now: () => globalThis.performance?.now?.() ?? Date.now(),
+  requestFrame(callback) {
+    if (typeof globalThis.requestAnimationFrame === 'function') return globalThis.requestAnimationFrame(callback);
+    return globalThis.setTimeout(() => callback(globalThis.performance?.now?.() ?? Date.now()), 16);
+  },
+  cancelFrame(handle) {
+    if (typeof globalThis.cancelAnimationFrame === 'function') globalThis.cancelAnimationFrame(handle as number);
+    else globalThis.clearTimeout(handle as ReturnType<typeof setTimeout>);
+  },
+  setTimeout: (callback, delayMs) => globalThis.setTimeout(callback, delayMs),
+  clearTimeout: handle => globalThis.clearTimeout(handle as ReturnType<typeof setTimeout>),
+  setInterval: (callback, delayMs) => globalThis.setInterval(callback, delayMs),
+  clearInterval: handle => globalThis.clearInterval(handle as ReturnType<typeof setInterval>),
+};
+
 export interface PlatformMicrotaskOptions {
   /** Runtime or Engine that owns the callback. cancelOwner() releases it. */
   owner?: object;

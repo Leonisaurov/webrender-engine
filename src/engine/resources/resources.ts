@@ -9,6 +9,7 @@ import { ImageSetCandidate, orderImageSetImages, parseImageSet } from '../css/im
 import { BorderImageComponent, parseBorderImageComponent, parseBorderImageCrossFade } from '../css/image-functions';
 import { splitTopLevel } from '../css/values';
 import { invalidateTextMetrics } from '../text/metrics';
+import { NetworkBackend, browserFetchNetworkBackend, networkResponseOk, networkResponseText } from '../network';
 
 /** Versión global para invalidar la caché de rasterizado de SVG del pintor. */
 let svgVersionSeq = 0;
@@ -21,6 +22,8 @@ export class ResourceLoader {
   private failedSvgDocuments = new Set<string>();
   private fontFaces: FontFace[] = [];
   engine: any;
+
+  constructor(private readonly networkBackend: NetworkBackend = browserFetchNetworkBackend) {}
 
   resolveUrl(url: string, baseUrl: string): string {
     if (!url) return url;
@@ -93,9 +96,9 @@ export class ResourceLoader {
   /** Carga el texto de una hoja de estilo. */
   async loadStylesheetText(url: string): Promise<string | null> {
     try {
-      const res = await fetch(url);
-      if (!res.ok) return null;
-      return await res.text();
+      const res = await this.networkBackend.request({ url, destination: 'stylesheet' });
+      if (!networkResponseOk(res)) return null;
+      return networkResponseText(res);
     } catch {
       return null;
     }
@@ -114,9 +117,9 @@ export class ResourceLoader {
     if (this.failedSvgDocuments.has(url)) return Promise.resolve(null);
     const request = (async () => {
       try {
-        const res = await fetch(url);
-        if (!res.ok) { this.failedSvgDocuments.add(url); return null; }
-        const text = await res.text();
+        const res = await this.networkBackend.request({ url, destination: 'svg' });
+        if (!networkResponseOk(res)) { this.failedSvgDocuments.add(url); return null; }
+        const text = networkResponseText(res);
         // Buscar el elemento <svg> raíz
         const m = text.match(/<svg[\s\S]*<\/svg>/i);
         const svgText = m ? m[0] : text;

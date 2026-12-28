@@ -792,6 +792,10 @@ host.AuroraAndroid = Object.freeze({
       scheduler,
       networkBackend,
       scriptRuntimeFactory: androidPageRuntime,
+      pageScripting: {
+        javascript: typeof nativeGuestEval === 'function' && typeof nativeGuestDispose === 'function',
+        lua: false,
+      },
       showScrollbars: false,
       mediaFeatures: { pointer: 'coarse', anyPointer: ['coarse'], hover: 'none', anyHover: 'none', scripting: typeof nativeGuestEval === 'function' && typeof nativeGuestDispose === 'function' ? 'enabled' : 'none', displayMode: 'standalone' },
     });

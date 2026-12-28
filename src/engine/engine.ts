@@ -32,6 +32,8 @@ const MAX_PRELOADED_LUA_MODULES = 64;
 const MAX_PRELOADED_LUA_MODULE_BYTES = 4 * 1024 * 1024;
 import { isFocusable } from './events/events';
 import { measureText } from './text/metrics';
+import { SchedulerBackend, webSchedulerBackend } from './scheduler';
+import { NetworkBackend, browserFetchNetworkBackend, networkResponseOk, networkResponseText } from './network';
 import { MediaController } from './media/controller';
 import type { MediaBackendFactory } from './media/backend';
 
@@ -399,6 +401,12 @@ export interface EngineOptions {
   mediaBackendFactory?: MediaBackendFactory;
   canvas: HTMLCanvasElement;
   viewport: { width: number; height: number };
+  /** Platform-owned frame and task scheduling. Browser behavior is the default. */
+  scheduler?: SchedulerBackend;
+  /** Aurora-owned document/resource networking supplied by the platform. */
+  networkBackend?: NetworkBackend;
+  /** Creates a page guest isolated from the privileged engine host. */
+  scriptRuntimeFactory?: (engine: RenderEngine) => Promise<EngineScriptRuntime>;
   dpr?: number;
   showScrollbars?: boolean;
   mediaFeatures?: Partial<MediaFeatures>;
@@ -406,6 +414,17 @@ export interface EngineOptions {
   environmentVariables?: Record<string, string | number>;
   /** Per-document script policy. Omitted languages stay enabled for compatibility. */
   pageScripting?: { javascript?: boolean; lua?: boolean };
+}
+
+/** Page-runtime surface shared by browser-host and native isolated guests. */
+export interface EngineScriptRuntime {
+  consoleSink: (level: string, args: any[]) => void;
+  onError: (error: any, source: string) => void;
+  evalScript(code: string, filename?: string): any;
+  evalModule(code: string, filename?: string): any;
+  fireWindowEvent(event: EngineEvent): void;
+  fireMediaQueryChanges(): void;
+  dispose(): void;
 }
 
 export interface MediaFeatures {
@@ -462,6 +481,9 @@ export interface ConsoleEntry {
 
 export class RenderEngine {
   readonly media: MediaController;
+  private readonly scheduler: SchedulerBackend;
+  readonly networkBackend: NetworkBackend;
+  private readonly scriptRuntimeFactory?: EngineOptions['scriptRuntimeFactory'];
   canvas: HTMLCanvasElement;
   ctx2d: CanvasRenderingContext2D;
   dpr: number;
@@ -494,7 +516,7 @@ export class RenderEngine {
   private luaModulePreloadController: AbortController | null = null;
   get localStorageArea(): StorageArea { return this.storageManager.localStorageArea; }
   get sessionStorageArea(): StorageArea { return this.storageManager.sessionStorageArea; }
-  scriptRuntime: ScriptRuntime | null = null;
+  scriptRuntime: EngineScriptRuntime | null = null;
   luaRuntime: LuaScriptRuntime | null = null;
   input: InputController | null = null;
   events: InputController | null = null;
@@ -563,6 +585,9 @@ export class RenderEngine {
 
   constructor(opts: EngineOptions) {
     this.media = new MediaController(this, opts.mediaBackendFactory);
+    this.scheduler = opts.scheduler ?? webSchedulerBackend;
+    this.networkBackend = opts.networkBackend ?? browserFetchNetworkBackend;
+    this.scriptRuntimeFactory = opts.scriptRuntimeFactory;
     this.canvas = opts.canvas;
     this.viewport = { ...opts.viewport };
     for (const [name, value] of Object.entries(opts.environmentVariables ?? {})) {
@@ -591,7 +616,7 @@ export class RenderEngine {
     });
     this.animationEngine = new AnimationEngine();
     this.animationEngine.engine = this;
-    this.resources = new ResourceLoader();
+    this.resources = new ResourceLoader(this.networkBackend);
     this.resources.engine = this;
     // cuando una imagen termina de cargar el documento debe re-layoutarse
     // (el tamaño intrínseco modifica el flujo, como en un navegador real)
@@ -687,9 +712,9 @@ export class RenderEngine {
 
   async loadUrl(url: string): Promise<void> {
     try {
-      const res = await fetch(url);
-      if (!res.ok) throw new Error(`HTTP ${res.status} al cargar ${url}`);
-      const text = await res.text();
+      const res = await this.networkBackend.request({ url, destination: 'document' });
+      if (!networkResponseOk(res)) throw new Error(`HTTP ${res.status} al cargar ${url}`);
+      const text = networkResponseText(res);
       await this.loadDocument(text, url);
     } catch (err: any) {
       this.loadError = `No se pudo cargar el documento: ${err.message}`;
@@ -896,7 +921,9 @@ export class RenderEngine {
     await this.preloadLuaModules(scripts, url);
     this.status = 'ejecutando scripts';
     if (this.pageScripting.javascript && !this.scriptRuntime) {
-      this.scriptRuntime = await ScriptRuntime.create(this);
+      this.scriptRuntime = this.scriptRuntimeFactory
+        ? await this.scriptRuntimeFactory(this)
+        : await ScriptRuntime.create(this);
       this.scriptRuntime.consoleSink = (level, parts) => this.log(parts, level as any, 'page');
       this.scriptRuntime.onError = (err, src) => this.reportError(err, src);
     }
@@ -909,8 +936,9 @@ export class RenderEngine {
       if (src) {
         const resolved = this.resources.resolveUrl(src, url);
         try {
-          const res = await fetch(resolved);
-          const code = await res.text();
+          const res = await this.networkBackend.request({ url: resolved, destination: type === 'module' ? 'module' : 'script', initiatorUrl: url });
+          if (!networkResponseOk(res)) throw new Error(`HTTP ${res.status}`);
+          const code = networkResponseText(res);
           if (isLua) await this.runLuaScript(code, resolved);
           else this.runScript(code, resolved, type === 'module');
         } catch (err: any) {
@@ -971,11 +999,14 @@ export class RenderEngine {
       const resolved = this.resources.resolveUrl(src, documentUrl);
       try {
         const requestUrl = resolveVirtualFetchUrl(documentUrl, resolved);
-        const response = await fetch(requestUrl, { credentials: 'omit', redirect: 'error', signal: controller.signal });
+        const response = await this.networkBackend.request({
+          url: requestUrl, destination: 'module', initiatorUrl: documentUrl,
+          credentials: 'omit', redirect: 'error', signal: controller.signal,
+        });
         if (controller.signal.aborted || controller !== this.luaModulePreloadController) return;
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        if (!networkResponseOk(response)) throw new Error(`HTTP ${response.status}`);
         const moduleUrl = new URL(resolveVirtualFetchResponseUrl(documentUrl, requestUrl, response.url || requestUrl));
-        const source = await response.text();
+        const source = networkResponseText(response);
         if (controller.signal.aborted || controller !== this.luaModulePreloadController) return;
         const sourceBytes = new TextEncoder().encode(source).byteLength;
         if (!['http:', 'https:'].includes(moduleUrl.protocol)) throw new Error('Lua modules require HTTP(S) URLs');
@@ -2079,9 +2110,9 @@ export class RenderEngine {
       } catch (err: any) {
         this.reportError(err, 'frame');
       }
-      requestAnimationFrame(loop);
+      this.scheduler.requestFrame(loop);
     };
-    requestAnimationFrame(loop);
+    this.scheduler.requestFrame(loop);
   }
 
   private tick(t: number) {
@@ -2862,21 +2893,24 @@ export class RenderEngine {
   // -----------------------------------------------------------------------
   scheduleTimeout(fn: () => void, ms: number): number {
     const id = this.timerSeq++;
-    const handle = setTimeout(fn, ms);
+    const handle = this.scheduler.setTimeout(() => {
+      this.timers.delete(id);
+      fn();
+    }, ms);
     this.timers.set(id, handle);
     return id;
   }
   scheduleInterval(fn: () => void, ms: number): number {
     const id = this.timerSeq++;
-    const handle = setInterval(fn, ms);
+    const handle = this.scheduler.setInterval(fn, ms);
     this.timers.set(id, handle);
     return id;
   }
   clearTimer(id: number) {
     const handle = this.timers.get(id);
     if (handle !== undefined) {
-      clearTimeout(handle);
-      clearInterval(handle);
+      this.scheduler.clearTimeout(handle);
+      this.scheduler.clearInterval(handle);
       this.timers.delete(id);
     }
   }
@@ -3037,6 +3071,12 @@ export class RenderEngine {
   destroy() {
     this.media.clear();
     this.running = false;
+    for (const handle of this.timers.values()) {
+      this.scheduler.clearTimeout(handle);
+      this.scheduler.clearInterval(handle);
+    }
+    this.timers.clear();
+    this.rafCallbacks.clear();
     this.paintEngine?.dispose();
     this.smoothScroll = null;
     this.smoothElementScrolls.clear();
