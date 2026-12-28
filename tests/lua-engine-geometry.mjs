@@ -17,6 +17,19 @@ try {
       </main>
       <div id="snapshot-target" style="width:36px;height:36px"></div>
       <div id="hidden-target" style="display:none;width:30px;height:20px"></div>
+      <div id="transform-parent" style="position:absolute;left:28px;top:32px;width:120px;height:80px;transform:translate(12px,8px)">
+        <div id="transform-target" style="position:absolute;left:5px;top:6px;width:20px;height:14px;transform:scale(1.5);transform-origin:0 0"></div>
+      </div>
+      <div id="scrollport" style="position:absolute;left:80px;top:120px;width:60px;height:40px;overflow:auto">
+        <div style="position:relative;width:200px;height:140px">
+          <div id="scroll-target" style="position:absolute;left:100px;top:80px;width:20px;height:16px"></div>
+        </div>
+      </div>
+      <div id="fixed-target" style="position:fixed;left:130px;top:70px;width:32px;height:18px"></div>
+      <div id="clipport" style="position:absolute;left:230px;top:120px;width:40px;height:30px;overflow:hidden">
+        <div id="clip-target" style="position:absolute;left:30px;top:20px;width:30px;height:20px"></div>
+      </div>
+      <div id="scroll-spacer" style="height:900px"></div>
       <script>
         const encode = (rects) => Array.from(rects, r => [r.x,r.y,r.width,r.height].join(',')).join(';');
         document.getElementById('block').setAttribute('data-js-block', encode(document.getElementById('block').getClientRects()));
@@ -54,6 +67,16 @@ try {
         const gapY = hostRect.y + 36;
         block.setAttribute('data-js-gap', identify(document.elementFromPoint(gapX, gapY)) || '');
         block.setAttribute('data-js-gap-stack', Array.from(document.elementsFromPoint(gapX, gapY), identify).join('>'));
+        const formatRect = rect => [rect.x, rect.y, rect.width, rect.height].join(',');
+        const transformed = document.getElementById('transform-target');
+        transformed.setAttribute('data-js-transform', formatRect(transformed.getBoundingClientRect()));
+        const scrollport = document.getElementById('scrollport');
+        scrollport.scrollLeft = 35;
+        scrollport.scrollTop = 45;
+        const scrollTarget = document.getElementById('scroll-target');
+        scrollTarget.setAttribute('data-js-nested-scroll', formatRect(scrollTarget.getBoundingClientRect()));
+        const clipped = document.getElementById('clip-target');
+        clipped.setAttribute('data-js-clip-geometry', formatRect(clipped.getBoundingClientRect()));
       </script>
       <script type="text/lua">
         local function encode(rects)
@@ -65,6 +88,18 @@ try {
         end
         local block = document:getElementById("block")
         local inline = document:getElementById("inline")
+        local function formatRect(rect)
+          return table.concat({tostring(rect.x), tostring(rect.y), tostring(rect.width), tostring(rect.height)}, ",")
+        end
+        local transformed = document:getElementById("transform-target")
+        transformed:setAttribute("data-lua-transform", formatRect(transformed:getBoundingClientRect()))
+        local scrollport = document:getElementById("scrollport")
+        assert(scrollport.scrollLeft == 35 and scrollport.scrollTop == 45,
+          "Lua observes nested scrolling state set by QuickJS")
+        local scrollTarget = document:getElementById("scroll-target")
+        scrollTarget:setAttribute("data-lua-nested-scroll", formatRect(scrollTarget:getBoundingClientRect()))
+        local clipped = document:getElementById("clip-target")
+        clipped:setAttribute("data-lua-clip-geometry", formatRect(clipped:getBoundingClientRect()))
         local exchange = document:getElementById("cross-runtime")
         local exchangeRect = exchange:getBoundingClientRect()
         assert(exchange:getAttribute("data-js-ready") == "yes" and exchangeRect.width == 30,
@@ -138,6 +173,25 @@ try {
           exchangeAfterLua.getAttribute('data-lua-insert-remove') === 'yes' &&
           document.getElementById('lua-inserted-child') === null ? 'yes' : 'no');
       </script>
+      <script>
+        window.scrollTo(0, 50);
+        const fixedAfterRootScroll = document.getElementById('fixed-target').getBoundingClientRect();
+        document.getElementById('fixed-target').setAttribute('data-js-fixed-root-scroll',
+          [fixedAfterRootScroll.x, fixedAfterRootScroll.y, fixedAfterRootScroll.width, fixedAfterRootScroll.height].join(','));
+      </script>
+      <script type="text/lua">
+        local fixed = document:getElementById("fixed-target")
+        local rect = fixed:getBoundingClientRect()
+        fixed:setAttribute("data-lua-fixed-root-scroll",
+          table.concat({tostring(rect.x), tostring(rect.y), tostring(rect.width), tostring(rect.height)}, ","))
+      </script>
+      <script>
+        const fixedFinal = document.getElementById('fixed-target');
+        const fixedRectFinal = fixedFinal.getBoundingClientRect();
+        fixedFinal.setAttribute('data-js-observed-lua-fixed',
+          fixedFinal.getAttribute('data-js-fixed-root-scroll') === fixedFinal.getAttribute('data-lua-fixed-root-scroll') &&
+          Math.abs(fixedRectFinal.y - 70) < 0.01 ? 'yes' : 'no');
+      </script>
     </body></html>`, 'https://aurora.test/lua-geometry.html');
     const block = engine.document.getElementById('block');
     const inline = engine.document.getElementById('inline');
@@ -167,6 +221,15 @@ try {
       jsObservedLuaInsertRemove: engine.document.getElementById('cross-runtime')?.getAttribute('data-js-observed-lua-insert-remove'),
       jsHiddenEmpty: engine.document.getElementById('hidden-target')?.getAttribute('data-js-hidden-empty'),
       jsDetachedEmpty: block.getAttribute('data-js-detached-empty'),
+      jsTransform: engine.document.getElementById('transform-target')?.getAttribute('data-js-transform'),
+      luaTransform: engine.document.getElementById('transform-target')?.getAttribute('data-lua-transform'),
+      jsNestedScroll: engine.document.getElementById('scroll-target')?.getAttribute('data-js-nested-scroll'),
+      luaNestedScroll: engine.document.getElementById('scroll-target')?.getAttribute('data-lua-nested-scroll'),
+      jsClipGeometry: engine.document.getElementById('clip-target')?.getAttribute('data-js-clip-geometry'),
+      luaClipGeometry: engine.document.getElementById('clip-target')?.getAttribute('data-lua-clip-geometry'),
+      jsFixedRootScroll: engine.document.getElementById('fixed-target')?.getAttribute('data-js-fixed-root-scroll'),
+      luaFixedRootScroll: engine.document.getElementById('fixed-target')?.getAttribute('data-lua-fixed-root-scroll'),
+      jsObservedLuaFixed: engine.document.getElementById('fixed-target')?.getAttribute('data-js-observed-lua-fixed'),
       errors: engine.consoleEntries.filter(entry => entry.level === 'error').map(entry => entry.parts.map(String).join(' ')),
     };
   });
@@ -179,6 +242,20 @@ try {
   assert.equal(result.jsObservedLuaInsertRemove, 'yes', 'QuickJS observes Lua insertion and removal of a node');
   assert.equal(result.jsHiddenEmpty, 'yes', 'display:none produces no QuickJS client rectangles');
   assert.equal(result.jsDetachedEmpty, 'yes', 'detached nodes produce no QuickJS client rectangles');
+  assert.equal(result.luaTransform, result.jsTransform, 'Lua and QuickJS agree on transformed ancestor geometry');
+  assert.equal(result.luaNestedScroll, result.jsNestedScroll, 'Lua and QuickJS agree on nested-scroll geometry');
+  assert.equal(result.luaClipGeometry, result.jsClipGeometry, 'Lua and QuickJS agree on unclipped DOM geometry');
+  assert.equal(result.jsFixedRootScroll, result.luaFixedRootScroll, 'Lua and QuickJS agree on fixed geometry after root scrolling');
+  assert.equal(result.jsObservedLuaFixed, 'yes', 'QuickJS observes Lua fixed geometry after root scroll');
+  const transformedRect = result.jsTransform.split(',').map(Number);
+  assert.ok(Math.abs(transformedRect[2] - 30) < 0.01 && Math.abs(transformedRect[3] - 21) < 0.01,
+    `scale transform is reflected in client geometry: ${result.jsTransform}`);
+  const clippedRect = result.jsClipGeometry.split(',').map(Number);
+  assert.ok(clippedRect[2] === 30 && clippedRect[3] === 20,
+    `overflow clipping does not truncate DOM client geometry: ${result.jsClipGeometry}`);
+  const fixedRect = result.jsFixedRootScroll.split(',').map(Number);
+  assert.ok(Math.abs(fixedRect[1] - 70) < 0.01,
+    `fixed geometry remains viewport-relative after root scroll: ${result.jsFixedRootScroll}`);
   assert.ok(result.jsBlock, `QuickJS block geometry must be observable: ${JSON.stringify(result)}`);
   assert.ok(result.jsInline, `QuickJS inline geometry must be observable: ${JSON.stringify(result)}`);
   assert.ok(result.luaBlock, `Lua block geometry must be observable: ${JSON.stringify(result)}`);
