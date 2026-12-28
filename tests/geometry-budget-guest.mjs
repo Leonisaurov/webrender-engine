@@ -43,6 +43,24 @@ try {
   const recovered = await query('getClientRects', { maxWork: 64, maxResults: 8, operation: 'geometry recovery test' });
   assert.equal(recovered.threw, false, 'a failed query must not poison the runtime');
   assert.equal(recovered.count, 1);
+  const freshness = await page.evaluate(() => {
+    const runtime = window.__ENGINE__.scriptRuntime;
+    return JSON.parse(runtime.evalScript(`(() => {
+      const target = document.querySelector('#target');
+      const before = target.getBoundingClientRect();
+      target.style.width = '120px';
+      const afterStyle = target.getBoundingClientRect();
+      const child = document.createElement('div');
+      child.style.cssText = 'width:18px;height:9px';
+      target.appendChild(child);
+      const afterDom = child.getBoundingClientRect();
+      return JSON.stringify({ before: before.width, afterStyle: afterStyle.width, child: [afterDom.width, afterDom.height] });
+    })()`));
+  });
+  assert.equal(freshness.before, 80, 'initial geometry matches fixture CSS');
+  assert.equal(freshness.afterStyle, 120, 'style mutation is visible to the next synchronous geometry query');
+  assert.deepEqual(freshness.child, [18, 9], 'DOM mutation is visible to the next synchronous geometry query');
+
   console.log('PASS QuickJS geometry budget errors are catchable, atomic, and recoverable');
   await page.close();
 } finally {
