@@ -82,6 +82,8 @@ assert.throws(
   'projection over budget fails instead of skipping transform-chain work accounting',
 );
 
+assert.throws(() => geometry.clientRectsFor(fragments, budget(Number.NaN, 2)),
+  error => error instanceof RangeError, 'invalid limits cannot disable budget comparisons');
 const reusedBudget = budget(4, 2);
 assert.equal(geometry.clientRectsFor(fragments, reusedBudget).length, 2);
 assert.equal(geometry.clientRectsFor(fragments, reusedBudget).length, 2,
