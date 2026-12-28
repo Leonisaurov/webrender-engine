@@ -61,10 +61,25 @@ try {
     const dpr = window.devicePixelRatio || 1;
     const clientX = rect.left + box.x * rect.width * dpr / engine.canvas.width + box.width * rect.width * dpr / engine.canvas.width / 2;
     const clientY = rect.top + box.y * rect.height * dpr / engine.canvas.height + box.height * rect.height * dpr / engine.canvas.height / 2;
+    const logicalX = (clientX - rect.left) * engine.canvas.width / rect.width / (window.devicePixelRatio || 1);
+    const logicalY = (clientY - rect.top) * engine.canvas.height / rect.height / (window.devicePixelRatio || 1);
+    const hit = engine.input?.hit({
+      clientX: logicalX, clientY: logicalY,
+      docX: logicalX + engine.rootScroll.x, docY: logicalY + engine.rootScroll.y,
+    });
+    const hitPath = [];
+    for (let node = hit?.element; node; node = node.parentElement) hitPath.push(node.id || node.tagName);
+    let clickObserved = false;
+    button.addEventListener('click', () => { clickObserved = true; });
     const mouse = (type, buttons) => new MouseEvent(type, { clientX, clientY, button: 0, buttons, bubbles: true });
     engine.canvas.dispatchEvent(mouse('mousedown', 1));
     engine.canvas.dispatchEvent(mouse('mouseup', 0));
     return {
+      hitPath,
+      logicalPoint: [logicalX, logicalY],
+      box: { x: box.x, y: box.y, width: box.width, height: box.height },
+      canvas: { width: engine.canvas.width, height: engine.canvas.height, dpr: engine.dpr, browserDpr: window.devicePixelRatio, rect: [rect.width, rect.height] },
+      clickObserved,
       progress: engine.document.getElementById('app').getAttribute('data-progress'),
       storedIntention: engine.localStorageArea.getItem('aurora-focus:intention'),
       storageLength: engine.localStorageArea.length,
