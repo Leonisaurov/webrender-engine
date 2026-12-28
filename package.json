@@ -122,7 +122,8 @@
     "test:css-svg-clip-basic-3d": "node tests/css-svg-clip-basic-3d.mjs",
     "test:css-svg-pattern-3d": "node tests/css-svg-pattern-3d.mjs",
     "test:svg-pattern-rendering": "node tests/svg-pattern-rendering.mjs",
-    "test:css-background-position-three-values": "node tests/css-background-position-three-values.mjs"
+    "test:css-background-position-three-values": "node tests/css-background-position-three-values.mjs",
+    "build:lua-wasm": "bash scripts/build-lua-wasm.sh"
   },
   "dependencies": {
     "@jitl/quickjs-wasmfile-release-sync": "^0.32.0",
