@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import pw from './cdp.mjs';
 
 const base = process.env.BASE_URL || 'http://127.0.0.1:3000';
-const browser = await pw.launchChromium();
+const browser = await pw.chromium.launch();
 try {
   const page = await browser.newPage({ viewport: { width: 480, height: 320 } });
   const fixture = '<!doctype html><style>body{margin:0}#target{width:80px;height:24px;margin:12px}</style><div id="target"></div>';
