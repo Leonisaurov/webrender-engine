@@ -76,6 +76,12 @@ export class DomNode {
   constructor(nodeType: number) {
     this.nodeType = nodeType;
   }
+  get nodeValue(): string | null {
+    return this.nodeType === TEXT_NODE || this.nodeType === COMMENT_NODE ? String((this as any).data ?? '') : null;
+  }
+  set nodeValue(value: string | null) {
+    if (this.nodeType === TEXT_NODE || this.nodeType === COMMENT_NODE) (this as any).data = String(value ?? '');
+  }
 
   // --- Estructura básica ---
   get firstChild(): DomNode | null { return this.childNodes[0] ?? null; }
@@ -862,6 +868,8 @@ export class Comment extends DomNode {
     this._data = next;
     if (previous !== next) queueMutationRecord({ type: 'characterData', target: this, oldValue: previous });
   }
+  get textContent(): string { return this.data; }
+  set textContent(value: string) { this.data = String(value); }
   /** @internal Initialize a clone without queuing mutation records. */
   _setDataForClone(value: string): void { this._data = value; }
 }
