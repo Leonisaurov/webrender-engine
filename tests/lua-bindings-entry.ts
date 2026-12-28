@@ -512,8 +512,8 @@ const source = `
   local rectSequenceOk, rectSequenceError = pcall(function()
     return rectSequenceOverflow:getClientRects()
   end)
-  assert(not rectSequenceOk and string.find(rectSequenceError, "4096-rectangle limit", 1, true),
-    "Element.getClientRects rejects a sequence over the Lua rectangle quota")
+  assert(not rectSequenceOk and string.find(rectSequenceError, "Element.getClientRects exceeded geometry results budget (4096)", 1, true),
+    "Element.getClientRects reports the shared geometry result quota")
   local priorityStyle = document:createElement("div").style
   priorityStyle:setProperty("color", "red", "important")
   assert(priorityStyle:getPropertyPriority("color") == "important")
@@ -1194,6 +1194,20 @@ const source = `
 `;
 
 assert.equal(await runtime.execute(source, 'lua-bindings.lua'), true, errors.map(String).join('\n'));
+const geometryBudget = runtime.geometryBudget;
+runtime.geometryBudget = { maxWork: 65536, maxResults: 0 };
+assert.equal(await runtime.execute(`
+  local rectsOk, rectsError = pcall(function() return rectTarget:getClientRects() end)
+  assert(not rectsOk and tostring(rectsError):find("Element.getClientRects exceeded geometry results budget (0)", 1, true))
+  local unionOk, unionError = pcall(function() return rectTarget:getBoundingClientRect() end)
+  assert(not unionOk and tostring(unionError):find("Element.getBoundingClientRect exceeded geometry results budget (0)", 1, true))
+`, 'lua-geometry-result-budget.lua'), true, errors.map(String).join('\n'));
+runtime.geometryBudget = geometryBudget;
+assert.equal(await runtime.execute(`
+  local recovered = rectTarget:getClientRects()
+  assert(#recovered == 1 and recovered[1].width == 30)
+  assert(rectTarget:getBoundingClientRect().width == 30)
+`, 'lua-geometry-budget-recovery.lua'), true, errors.map(String).join('\n'));
 const scrollCallStart = elementScrollCalls.length;
 assert.equal(await runtime.execute(`
   scrollFixture:scroll(9)

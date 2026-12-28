@@ -1311,6 +1311,7 @@ export class Element extends DomNode {
   get value(): string {
     if (this.tagName === 'input' && (this.type === 'checkbox' || this.type === 'radio')) return this.getAttribute('value') ?? 'on';
     if (this.tagName === 'select') return this._value ?? '';
+    if (this.tagName === 'textarea') return this._value ?? this.defaultValue;
     return this._value ?? this.getAttribute('value') ?? '';
   }
   set value(v: string) {
@@ -1348,6 +1349,25 @@ export class Element extends DomNode {
     if (attribute === null || !/^\s*\+?\d/.test(attribute)) return -1;
     const parsed = parseInt(attribute, 10);
     return parsed >= 0 && parsed <= 0x7fffffff ? parsed : -1;
+  }
+
+  get defaultValue(): string {
+    if (this.tagName === 'input') return this.getAttribute('value') ?? '';
+    if (this.tagName === 'textarea') return this.textContent;
+    return '';
+  }
+  set defaultValue(value: string) {
+    const next = String(value);
+    if (this.tagName === 'input') this.setAttribute('value', next);
+    else if (this.tagName === 'textarea') this.textContent = next;
+  }
+  get defaultChecked(): boolean { return this.tagName === 'input' && this.hasAttribute('checked'); }
+  set defaultChecked(value: boolean) {
+    if (this.tagName !== 'input') return;
+    if (value) {
+      this.setAttribute('checked', '');
+      if (this._state.checked === undefined && this.type.toLowerCase() === 'radio') this.uncheckRadioGroup();
+    } else this.removeAttribute('checked');
   }
 
   get willValidate(): boolean {
@@ -1482,11 +1502,13 @@ export class Element extends DomNode {
       ? this.querySelectorAll('input,select,textarea')
       : [this];
     for (const field of fields) {
-      field._value = field.getAttribute('value') ?? '';
-      field._state.checked = field.hasAttribute('checked');
+      field._value = field.tagName === 'textarea' ? field.defaultValue : field.tagName === 'select' ? null : field.getAttribute('value') ?? '';
+      field._valueWasChangedByUser = false;
+      field._state.checked = undefined;
       field._onAttrsChanged?.();
     }
-    this._engine?.invalidate('style');
+    this._engine?.invalidate('layout');
+    this._engine?.requestPaint?.();
   }
 
   // --- Selección y coincidencia (delegado al matcher CSS) ---
