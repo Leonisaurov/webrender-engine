@@ -11,6 +11,7 @@ try{
   await page.goto(base+'/?doc='+encodeURIComponent('/target/media-test/adaptive-'+mode+'.html')+'&vw=600&vh=480');
   await page.waitForFunction(()=>window.__ENGINE__?.ready,null,{timeout:20000});
   const guest=c=>page.evaluate(c=>window.__ENGINE__.scriptRuntime.evalScript(c),c),read=c=>guest('JSON.stringify('+c+')').then(JSON.parse);
+  await page.waitForFunction(()=>window.__ENGINE__.scriptRuntime.evalScript('reps.length===2&&binaryChecks!==null'),null,{timeout:10000});
   const fixtureText=await (await fetch(base+'/target/media-test/mse-fixture.js')).text();
   const fixture=JSON.parse(fixtureText.replace(/^var streamFixture=/,'').replace(/;\s*$/,''));
   const [initBody,segmentBody]=await Promise.all(['low-init.mp4','low-1.m4s'].map(name=>fetch(base+'/target/media-test/'+name).then(r=>r.arrayBuffer())));

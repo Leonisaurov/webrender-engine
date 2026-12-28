@@ -13,7 +13,7 @@ try{
  let s=await wait(x=>x.ready===2&&x.id==='red');check('WebVTT fetch and parsed cues',s.length===3,s);
  check('track list and cue identity',await guest('v.textTracks===list&&list[0]===el.track&&t.cues.getCueById("red")===t.activeCues[0]&&t.language==="en"'),s);
  await guest('v.currentTime=1.25');s=await wait(x=>x.id==='second');await page.waitForTimeout(150);
- const shot=async(name)=>{const r=await page.evaluate(()=>{const e=window.__ENGINE__,b=e.document.getElementById('v')._primaryBox,c=e.canvas;return {pixel:Array.from(c.getContext('2d').getImageData(Math.round((b.contentX+160)*e.dpr),Math.round((b.contentY+121)*e.dpr),1,1).data),png:c.toDataURL()}});await writeFile(out+'/captions-'+name+'.png',Buffer.from(r.png.split(',')[1],'base64'));return r.pixel};
+ const shot=async(name)=>{const r=await page.evaluate(()=>{const e=window.__ENGINE__,b=e.document.getElementById('v')._primaryBox,c=e.canvas;return {pixel:Array.from(c.getContext('2d').getImageData(Math.round((b.contentX+103)*e.dpr),Math.round((b.contentY+121)*e.dpr),1,1).data),png:c.toDataURL()}});await writeFile(out+'/captions-'+name+'.png',Buffer.from(r.png.split(',')[1],'base64'));return r.pixel};
  const shown=await shot('showing');check('cuechange after seek',s.seen.includes('second'),s);
  await guest('t.mode="hidden"');await page.waitForTimeout(200);const hidden=await shot('hidden');check('showing draws canvas caption and hidden preserves active cue',shown[1]<hidden[1]&&await guest('t.activeCues[0].id==="second"'),{shown,hidden});
  await guest('t.mode="disabled"');await page.waitForTimeout(100);check('disabled text track exposes null cue lists',await guest('t.cues===null&&t.activeCues===null'),{});
