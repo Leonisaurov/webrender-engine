@@ -77,6 +77,7 @@ function nthChildMatches(
   scopeRoot: Element,
   fromEnd = false,
   namespaces?: NamespaceBindings,
+  budget?: SelectorMatchBudget,
 ): boolean {
   if (!arg) return false;
   const nth = parseNthSelectorArgument(arg);
@@ -87,8 +88,13 @@ function nthChildMatches(
   const selectorList = parseSelectorList(nth.selectors);
   const parent = el.parentElement;
   if (!selectorList || !parent) return false;
-  const matchingSiblings = parent.children.filter(sibling =>
-    selectorList.some(selector => matchesComplex(sibling, selector, scopeRoot, false, namespaces)));
+  const matchingSiblings: Element[] = [];
+  for (const sibling of parent.children) {
+    chargeSelectorMatchBudget(budget);
+    if (selectorList.some(selector => matchesComplex(sibling, selector, scopeRoot, false, namespaces, budget))) {
+      matchingSiblings.push(sibling);
+    }
+  }
   const position = matchingSiblings.indexOf(el);
   if (position < 0) return false;
   const index = fromEnd ? matchingSiblings.length - position : position + 1;
@@ -213,6 +219,33 @@ function typeCount(el: Element): number {
   return count;
 }
 
+function* previousElementSiblings(el: Element, budget?: SelectorMatchBudget): Generator<Element> {
+  const parent = el.parentNode;
+  if (!parent) return;
+  let elementIndex = -1;
+  for (let cursor = 0; cursor < parent.childNodes.length; cursor++) {
+    const child = parent.childNodes[cursor];
+    chargeSelectorMatchBudget(budget);
+    if (child === el) { elementIndex = cursor; break; }
+  }
+  for (let cursor = elementIndex - 1; cursor >= 0; cursor--) {
+    const child = parent.childNodes[cursor];
+    chargeSelectorMatchBudget(budget);
+    if (child.nodeType === 1) yield child as Element;
+  }
+}
+
+function* nextElementSiblings(el: Element, budget?: SelectorMatchBudget): Generator<Element> {
+  const parent = el.parentNode;
+  if (!parent) return;
+  let found = false;
+  for (const child of parent.childNodes) {
+    chargeSelectorMatchBudget(budget);
+    if (child === el) { found = true; continue; }
+    if (found && child.nodeType === 1) yield child as Element;
+  }
+}
+
 /** Separa una lista de selectores por comas de nivel superior. */
 function splitTopLevel(input: string): string[] {
   const out: string[] = [];
@@ -233,22 +266,29 @@ function splitTopLevel(input: string): string[] {
 }
 
 /** Candidatos de un selector relativo para :has(rel). */
-function candidatesFor(el: Element, combinator: '' | '>' | '+' | '~'): Element[] {
-  const out: Element[] = [];
-  if (combinator === '' || combinator === '>') {
-    for (const d of el.querySelectorAll('*')) out.push(d);
-    if (combinator === '>') {
-      return out.filter((c) => c.parentElement === el);
+function* candidatesFor(
+  el: Element,
+  combinator: '' | '>' | '+' | '~',
+  budget?: SelectorMatchBudget,
+): Generator<Element> {
+  if (combinator === '>') {
+    for (const child of el.childNodes) {
+      chargeSelectorMatchBudget(budget);
+      if (child.nodeType === 1) yield child as Element;
     }
-    return out;
+    return;
   }
-  let sibling = el.nextElementSibling;
-  while (sibling) {
-    out.push(sibling);
-    if (combinator === '+') break;
-    sibling = sibling.nextElementSibling;
+  if (combinator === '') {
+    for (const node of el.descendants()) {
+      chargeSelectorMatchBudget(budget);
+      if (node.nodeType === 1) yield node as Element;
+    }
+    return;
   }
-  return out;
+  for (const sibling of nextElementSiblings(el, budget)) {
+    yield sibling;
+    if (combinator === '+') return;
+  }
 }
 
 function isFormControl(el: Element): boolean {
@@ -386,8 +426,8 @@ export function matchesSimple(
         case 'first-of-type': return typeIndex(el) === 1;
         case 'last-of-type': return typeIndexReverse(el) === 1;
         case 'only-of-type': return typeCount(el) === 1;
-        case 'nth-child': return nthChildMatches(el, s.args, scopeRoot, false, namespaces);
-        case 'nth-last-child': return nthChildMatches(el, s.args, scopeRoot, true, namespaces);
+        case 'nth-child': return nthChildMatches(el, s.args, scopeRoot, false, namespaces, budget);
+        case 'nth-last-child': return nthChildMatches(el, s.args, scopeRoot, true, namespaces, budget);
         case 'nth-of-type': return nthMatches(typeIndex(el), s.args);
         case 'nth-last-of-type': return nthMatches(typeIndexReverse(el), s.args);
         case 'not': {
@@ -419,8 +459,10 @@ export function matchesSimple(
             if (!rest) return false;
             const list = parseSelectorList(rest);
             if (!list) return false;
-            return candidatesFor(el, combinator).some((candidate) =>
-              list.some((complex) => matchesComplex(candidate, complex, el, false, namespaces, budget)));
+            for (const candidate of candidatesFor(el, combinator, budget)) {
+              if (list.some((complex) => matchesComplex(candidate, complex, el, false, namespaces, budget))) return true;
+            }
+            return false;
           });
         }
         case 'link': return (el.tagName === 'a' || el.tagName === 'area') && el.hasAttribute('href');
@@ -485,6 +527,7 @@ function matchRest(
     case 'descendant': {
       let p = el.parentElement;
       while (p) {
+        chargeSelectorMatchBudget(budget);
         if (matchesCompound(p, compound, scopeRoot, namespaces, budget) && matchRest(p, compounds, combinators, idx - 1, scopeRoot, enforceScopeBoundary, namespaces, budget)) return true;
         if (enforceScopeBoundary && p === scopeRoot) break;
         p = p.parentElement;
@@ -497,7 +540,8 @@ function matchRest(
     }
     case 'nextSibling': {
       if (enforceScopeBoundary && el === scopeRoot) return false;
-      const prev = el.previousElementSibling;
+      const previous = previousElementSiblings(el, budget).next();
+      const prev = previous.done ? null : previous.value;
       if (prev && matchesCompound(prev, compound, scopeRoot, namespaces, budget)) {
         return matchRest(prev, compounds, combinators, idx - 1, scopeRoot, enforceScopeBoundary, namespaces, budget);
       }
@@ -505,10 +549,9 @@ function matchRest(
     }
     case 'sibling': {
       if (enforceScopeBoundary && el === scopeRoot) return false;
-      let prev = el.previousElementSibling;
-      while (prev) {
-        if (matchesCompound(prev, compound, scopeRoot, namespaces, budget) && matchRest(prev, compounds, combinators, idx - 1, scopeRoot, enforceScopeBoundary, namespaces, budget)) return true;
-        prev = prev.previousElementSibling;
+      for (const prev of previousElementSiblings(el, budget)) {
+        if (matchesCompound(prev, compound, scopeRoot, namespaces, budget)
+          && matchRest(prev, compounds, combinators, idx - 1, scopeRoot, enforceScopeBoundary, namespaces, budget)) return true;
       }
       return false;
     }
