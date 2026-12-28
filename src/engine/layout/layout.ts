@@ -95,7 +95,7 @@ function transformedTextSourceMap(raw: string, transform: string, mode: WhiteSpa
   let source = '';
   const sourceRanges: Array<[number, number]> = [];
   for (let index = 0; index < raw.length;) {
-    if (mode === 'discard' && /[ \t\n\r]/.test(raw[index])) {
+    if (mode === 'discard' && /[ \t\n\r\f]/.test(raw[index])) {
       index++;
       continue;
     }
