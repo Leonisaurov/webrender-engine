@@ -1644,7 +1644,7 @@ export class Element extends DomNode {
     const root = this as DomNode;
     return collectBoundedElements(root, undefined, maxVisitedNodes,
       element => matchesSelector(element, selector, ast, root as Element, undefined, budget),
-      budget, true)[0] ?? null;
+      budget, true, _limitLabel ?? maxVisitedNodes)[0] ?? null;
   }
   querySelectorAll(
     selector: string,
@@ -1658,7 +1658,8 @@ export class Element extends DomNode {
     if (!ast) return [];
     const root = this as DomNode;
     return collectBoundedElements(root, maxResults, maxVisitedNodes,
-      element => matchesSelector(element, selector, ast, root as Element, undefined, budget), budget);
+      element => matchesSelector(element, selector, ast, root as Element, undefined, budget),
+      budget, false, _limitLabel ?? maxVisitedNodes);
   }
 
   /** @internal Create the shallow element state used by the bounded Node clone. */
@@ -1735,6 +1736,7 @@ function collectBoundedElements(
   matches: (element: Element) => boolean,
   budget?: SelectorMatchBudget,
   stopAtFirst = false,
+  limitLabel = maxVisitedNodes,
 ): Element[] {
   const results: Element[] = [];
   const stack: Array<{ node: DomNode; childIndex: number }> = [{ node: root, childIndex: 0 }];
@@ -1746,7 +1748,7 @@ function collectBoundedElements(
       continue;
     }
     if (maxVisitedNodes !== undefined && visited >= maxVisitedNodes) {
-      throw new Error(`DOM traversal exceeds the ${maxVisitedNodes}-node limit`);
+      throw new Error(`DOM traversal exceeds the ${limitLabel ?? maxVisitedNodes}-node limit`);
     }
     const node = frame.node.childNodes[frame.childIndex++];
     visited++;
