@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { ClientRectGeometry, GeometryBudgetError } from '../src/engine/layout/client-rects.ts';
+import { ClientRectGeometry, createGeometryBudgetContext, GeometryBudgetError } from '../src/engine/layout/client-rects.ts';
 
 let flushes = 0;
 const engine = { flushLayout() { flushes++; } };
@@ -37,6 +37,15 @@ assert.throws(
   () => geometry.clientRectsFor(fragments, budget(1, 4, 'Element.getClientRects')),
   error => error instanceof GeometryBudgetError && error.resource === 'work',
   'work exhaustion is explicit',
+);
+
+const viewportBudget = budget(4, 2);
+const viewportContext = createGeometryBudgetContext(viewportBudget);
+const rawViewportRects = geometry.clientRectsFor(fragments, viewportBudget, viewportContext);
+assert.throws(
+  () => geometry.viewportRectFor(fragments, rawViewportRects[0], viewportBudget, viewportContext),
+  error => error instanceof GeometryBudgetError && error.resource === 'work',
+  'viewport conversion consumes the same per-query work budget as rectangle collection',
 );
 
 const union = geometry.boundingClientRectFor(fragments, budget(32, 2));
