@@ -83,10 +83,13 @@ export class EngineEvent {
     this.propagationStopped = true;
     this.immediateStopped = true;
   }
-  composedPath(): any[] {
+  composedPath(maxNodes?: number): any[] {
     const path: any[] = [];
     let node: DomNode | null = this.target;
     while (node) {
+      if (maxNodes !== undefined && path.length >= maxNodes) {
+        throw new Error(`Event composedPath exceeds the ${maxNodes}-node limit`);
+      }
       path.push(node);
       node = node.parentNode;
     }

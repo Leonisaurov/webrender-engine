@@ -5,6 +5,7 @@
 
 import { matchesSelector, parseSelectorList } from '../css/matcher';
 import { InlineStyleDeclaration } from '../css/styledecl';
+import { EngineEvent, dispatchEvent } from '../events/events';
 import { hasMutationObservers, queueMutationRecord } from './mutation';
 import { MAX_DOM_CLONE_STRING_BYTES, MAX_DOM_EQUALITY_STRING_BYTES, MAX_DOM_NORMALIZE_TEXT_BYTES, MAX_DOM_TRAVERSAL_NODES } from './limits';
 const FORM_ASSOCIATED_CONTROL_TAGS = new Set(['button', 'fieldset', 'input', 'object', 'output', 'select', 'textarea']);
@@ -1566,6 +1567,10 @@ export class Element extends DomNode {
   /** reset() — restaura los campos del formulario a sus valores iniciales.
    * Se guardan los valores de atributo (o vacío) como estado inicial. */
   reset(): void {
+    if (this.tagName === 'form') {
+      const event = new EngineEvent('reset', { bubbles: true, cancelable: true });
+      if (!dispatchEvent(this, event)) return;
+    }
     const fields = this.tagName === 'form'
       ? getAssociatedFormControls(this, MAX_DOM_TRAVERSAL_NODES)
         .filter((field) => ['button', 'input', 'select', 'textarea'].includes(field.tagName))
