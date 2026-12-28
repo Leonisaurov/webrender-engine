@@ -1631,7 +1631,7 @@ export class Element extends DomNode {
     if (!ast) return null;
     const root = this as DomNode;
     return collectBoundedElements(root, undefined, maxVisitedNodes,
-      element => matchesSelector(element, selector, ast, root as Element, undefined),
+      element => matchesSelector(element, selector, ast, root as Element, undefined, budget),
       budget, true)[0] ?? null;
   }
   querySelectorAll(
@@ -1646,7 +1646,7 @@ export class Element extends DomNode {
     if (!ast) return [];
     const root = this as DomNode;
     return collectBoundedElements(root, maxResults, maxVisitedNodes,
-      element => matchesSelector(element, selector, ast, root as Element, undefined), budget);
+      element => matchesSelector(element, selector, ast, root as Element, undefined, budget), budget);
   }
 
   /** @internal Create the shallow element state used by the bounded Node clone. */
