@@ -121,6 +121,46 @@ export class DomNode {
   }
   insertBefore<T extends DomNode>(node: T, ref: DomNode | null): T {
     if (node === ref) return node;
+    if (node instanceof DocumentFragment) {
+      if (node === this) throw new Error('HierarchyRequestError: a DocumentFragment cannot contain itself');
+      const insertedNodes = node.childNodes.slice();
+      if (insertedNodes.length === 0) return node;
+      const pending = insertedNodes.slice();
+      let visited = 0;
+      while (pending.length > 0) {
+        if (++visited > MAX_DOM_TRAVERSAL_NODES) {
+          throw new Error(`DOM DocumentFragment insertion exceeds the ${MAX_DOM_TRAVERSAL_NODES}-node limit`);
+        }
+        const current = pending.pop()!;
+        for (const child of current.childNodes) pending.push(child);
+      }
+      const insertionIndex = ref && ref.parentNode === this ? this.indexOfChild(ref) : this.childNodes.length;
+      const previousSibling = insertionIndex > 0 ? this.childNodes[insertionIndex - 1] : null;
+      const nextSibling = insertionIndex < this.childNodes.length ? this.childNodes[insertionIndex] : null;
+      const ownerDocument = this.ownerDocument ?? (this as any);
+      node.childNodes.length = 0;
+      node._elChildren = null;
+      for (const child of insertedNodes) {
+        child.parentNode = this;
+        const adopt = (current: DomNode) => {
+          current.ownerDocument = ownerDocument;
+          for (const descendant of current.childNodes) adopt(descendant);
+        };
+        adopt(child);
+      }
+      this.childNodes.splice(insertionIndex, 0, ...insertedNodes);
+      this._elChildren = null;
+      queueMutationRecord({
+        type: 'childList', target: node, addedNodes: [], removedNodes: insertedNodes,
+        previousSibling: null, nextSibling: null,
+      });
+      queueMutationRecord({
+        type: 'childList', target: this, addedNodes: insertedNodes, removedNodes: [],
+        previousSibling, nextSibling,
+      });
+      for (const child of insertedNodes) this._invalidateSubtree(child);
+      return node;
+    }
     if (node.parentNode) node.parentNode.removeChild(node);
     const requestedIndex = ref && ref.parentNode === this ? this.indexOfChild(ref) : this.childNodes.length;
     const previousSibling = requestedIndex > 0 ? this.childNodes[requestedIndex - 1] : null;
