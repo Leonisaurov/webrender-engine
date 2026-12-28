@@ -25,7 +25,7 @@ import {
 import { SELECTION_API_SOURCE } from './selection';
 import { NODE_TRAVERSAL_API_SOURCE } from './traversal';
 import { DOM_MATRIX_API_SOURCE } from './geometry';
-import { ClientRectGeometry, DEFAULT_GEOMETRY_BUDGET, type GeometryBudget } from '../layout/client-rects';
+import { ClientRectGeometry, DEFAULT_GEOMETRY_BUDGET, createGeometryBudgetContext, type GeometryBudget } from '../layout/client-rects';
 import RELEASE_SYNC from '@jitl/quickjs-wasmfile-release-sync';
 
 type MediaQueryListRecord = {
@@ -619,13 +619,15 @@ export class ScriptRuntime {
       method('getBoundingClientRect', () => {
         const geometry = new ClientRectGeometry(this.engine);
         const budget = { ...this.geometryBudget, operation: 'Element.getBoundingClientRect' };
-        const union = geometry.boundingClientRectFor(node, budget);
-        return this.rectToJs(union ?? geometry.fallbackRectFor(node, budget));
+        const context = createGeometryBudgetContext(budget);
+        const union = geometry.boundingClientRectFor(node, budget, context);
+        return this.rectToJs(union ?? geometry.fallbackRectFor(node, budget, context));
       });
       method('getClientRects', () => {
         const geometry = new ClientRectGeometry(this.engine);
         const budget = { ...this.geometryBudget, operation: 'Element.getClientRects' };
-        const rects = geometry.clientRectsFor(node, budget).map(rect => geometry.viewportRectFor(node, rect, budget));
+        const context = createGeometryBudgetContext(budget);
+        const rects = geometry.clientRectsFor(node, budget, context).map(rect => geometry.viewportRectFor(node, rect, budget, context));
         const arr = ctx.newArray();
         try {
           for (const rect of rects) this.arrayPush(arr, this.rectToJs(rect));
