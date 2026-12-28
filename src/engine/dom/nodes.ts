@@ -1630,7 +1630,7 @@ export class Element extends DomNode {
     if (!ast) return null;
     const root = this as DomNode;
     return collectBoundedElements(root, undefined, maxVisitedNodes,
-      element => matchesSelector(element, selector, ast, root as Element, undefined, budget),
+      element => matchesSelector(element, selector, ast, root as Element, undefined),
       budget, true)[0] ?? null;
   }
   querySelectorAll(
@@ -1644,7 +1644,7 @@ export class Element extends DomNode {
     if (!ast) return [];
     const root = this as DomNode;
     return collectBoundedElements(root, maxResults, maxVisitedNodes,
-      element => matchesSelector(element, selector, ast, root as Element, undefined, budget), budget);
+      element => matchesSelector(element, selector, ast, root as Element, undefined), budget);
   }
 
   /** @internal Create the shallow element state used by the bounded Node clone. */
@@ -1886,7 +1886,7 @@ export class Document extends DomNode {
     const ast = parseSelectorList(selector);
     if (!ast) return null;
     chargeSelectorMatchBudget(budget);
-    if (matchesSelector(root, selector, ast, root, undefined, budget)) return root;
+    if (matchesSelector(root, selector, ast, root, undefined)) return root;
     const remainingNodes = maxVisitedNodes === undefined ? undefined : maxVisitedNodes - 1;
     return root.querySelector(selector, remainingNodes, budget);
   }
@@ -1906,7 +1906,7 @@ export class Document extends DomNode {
     if (!ast) return [];
     const results: Element[] = [];
     chargeSelectorMatchBudget(budget);
-    if (matchesSelector(root, selector, ast, root, undefined, budget)) {
+    if (matchesSelector(root, selector, ast, root, undefined)) {
       if (maxResults !== undefined && results.length >= maxResults) {
         throw new Error(`DOM result exceeds the ${maxResults}-item sequence limit`);
       }
