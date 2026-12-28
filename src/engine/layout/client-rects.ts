@@ -274,9 +274,13 @@ export class ClientRectGeometry {
 
   fallbackRectFor(node: any, budget: GeometryBudget = DEFAULT_GEOMETRY_BUDGET, context: GeometryBudgetContext = createGeometryBudgetContext(budget)): ClientRect {
     const box = node?._primaryBox;
-    const source = box
-      ? { left: box.x, top: box.y, width: box.width, height: box.height }
-      : { left: 0, top: 0, width: 0, height: 0 };
+    if (!box) {
+      budgetConsumer(budget, context)();
+      // CSSOM returns a zero rect when getClientRects() is empty. A detached or
+      // display:none node must not turn the origin into negative root scroll.
+      return { left: 0, top: 0, width: 0, height: 0 };
+    }
+    const source = { left: box.x, top: box.y, width: box.width, height: box.height };
     return this.viewportRectFor(node, source, budget, context);
   }
 
