@@ -415,9 +415,17 @@ export class PaintEngine {
       this.stats.damagePixels = width * height;
       return this.paintFrame(root, { ...opts, damageRects: undefined });
     }
-    const scratch = this.damageScratch ??= document.createElement('canvas');
-    if (scratch.width !== width || scratch.height !== height) { scratch.width = width; scratch.height = height; }
-    const raster = scratch.getContext('2d', output.getContextAttributes?.());
+    let scratch: HTMLCanvasElement;
+    let raster: CanvasRenderingContext2D | null = null;
+    try {
+      scratch = this.damageScratch ??= document.createElement('canvas');
+      if (scratch.width !== width || scratch.height !== height) { scratch.width = width; scratch.height = height; }
+      raster = scratch.getContext('2d', output.getContextAttributes?.());
+    } catch {
+      this.stats.partial = false;
+      this.stats.damagePixels = width * height;
+      return this.paintFrame(root, { ...opts, damageRects: undefined });
+    }
     if (!raster) {
       this.stats.partial = false;
       this.stats.damagePixels = width * height;

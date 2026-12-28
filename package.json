@@ -137,7 +137,7 @@
     "test:graphics-canvas2d-unit": "node --test tests/graphics-canvas2d-unit.mjs",
     "test:graphics-canvas2d": "node tests/graphics-canvas2d.mjs",
     "test:graphics-canvas2d-advanced": "node tests/graphics-canvas2d-advanced.mjs",
-    "test:graphics-damage-unit": "node --test tests/graphics-damage.mjs tests/graphics-compositor-unit.mjs",
+    "test:graphics-damage-unit": "node --test tests/graphics-compositor-unit.mjs",
     "test:graphics-damage": "node tests/graphics-damage.mjs",
     "test:graphics-compositor-browser": "node tests/graphics-compositor-browser.mjs"
   },

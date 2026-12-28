@@ -29,7 +29,7 @@ jobs:
           bun-version: '1.2.22'
       - run: bun install --frozen-lockfile
       - run: npm run typecheck && npm run build
-      - run: node --experimental-strip-types --test tests/graphics-canvas2d-unit.mjs tests/graphics-damage.mjs tests/graphics-compositor-unit.mjs
+      - run: node --experimental-strip-types --test tests/graphics-canvas2d-unit.mjs tests/graphics-compositor-unit.mjs
       - name: Build pinned qualified Phase IX baseline
         run: |
           git worktree add --detach "$RUNNER_TEMP/graphics-phase-ix" 9a316ada3c2488e855a97983df0790a429a8e3bb
