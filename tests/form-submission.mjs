@@ -40,6 +40,7 @@ try {
     const engine = new window.AuroraFormTest.RenderEngine({
       canvas: document.createElement('canvas'),
       viewport: { width: 320, height: 480 },
+      pageScripting: { javascript: false, lua: false },
       mediaFeatures: { scripting: 'none' },
     });
     const navigations = [];
