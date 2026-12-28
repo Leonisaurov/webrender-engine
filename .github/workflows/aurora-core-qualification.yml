@@ -76,6 +76,8 @@ jobs:
             command: node tests/interactions.mjs
           - suite: geometry-matrix
             command: node tests/geometry-matrix.mjs
+          - suite: geometry-budget-contract
+            command: bun tests/geometry-budget.ts
           - suite: multicol-breaks
             command: node tests/multicol-breaks.mjs
           - suite: multicol-inline-widows-orphans
