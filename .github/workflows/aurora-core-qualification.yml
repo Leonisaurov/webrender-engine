@@ -96,6 +96,20 @@ jobs:
             command: node tests/geometry-budget-guest.mjs
           - suite: lua-engine-geometry-parity
             command: node tests/lua-engine-geometry.mjs
+          - suite: lua-runtime
+            command: npm run test:lua-runtime
+          - suite: lua-bindings
+            command: npm run test:lua-bindings
+          - suite: lua-wasm-differential
+            command: npm run test:lua-wasm-differential
+          - suite: lua-element-actions
+            command: npm run test:lua-element-actions
+          - suite: lua-modules
+            command: npm run test:lua-modules
+          - suite: lua-polyglot-demo
+            command: npm run test:lua-polyglot-demo
+          - suite: lua-security-stress
+            command: npm run test:lua-security-stress
           - suite: multicol-breaks
             command: node tests/multicol-breaks.mjs
           - suite: multicol-inline-widows-orphans
