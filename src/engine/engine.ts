@@ -23,6 +23,7 @@ import { EngineEvent, dispatchEvent } from './events/events';
 import { ResourceLoader } from './resources/resources';
 import { AnimationEngine } from './animation/animation';
 import { ScriptRuntime } from './js/runtime';
+import { LuaScriptRuntime } from './lua/runtime';
 import { isFocusable } from './events/events';
 import { measureText } from './text/metrics';
 
@@ -473,6 +474,7 @@ export class RenderEngine {
   animationEngine: AnimationEngine;
   resources: ResourceLoader;
   scriptRuntime: ScriptRuntime | null = null;
+  luaRuntime: LuaScriptRuntime | null = null;
   input: InputController | null = null;
   events: InputController | null = null;
   focusedElement: Element | null = null;
@@ -745,6 +747,10 @@ export class RenderEngine {
   }
 
   async loadDocument(html: string, url: string = 'about:blank'): Promise<void> {
+    // Each parsed document owns a distinct Lua VM and DOM userdata registry.
+    // Dispose the prior guest before replacing the engine's document.
+    this.luaRuntime?.dispose();
+    this.luaRuntime = null;
     this.ready = false;
     this.currentUrl = url;
     this.baseUrl = url;
@@ -850,20 +856,23 @@ export class RenderEngine {
       this.scriptRuntime.onError = (err, src) => this.reportError(err, src);
     }
     for (const script of scripts) {
-      const type = (script.getAttribute('type') ?? '').toLowerCase();
-      if (type && !['text/javascript', 'application/javascript', 'module', ''].includes(type)) continue;
+      const type = (script.getAttribute('type') ?? '').trim().toLowerCase();
+      const isLua = type === 'text/lua';
+      if (!isLua && type && !['text/javascript', 'application/javascript', 'module', ''].includes(type)) continue;
       const src = script.getAttribute('src');
       if (src) {
         const resolved = this.resources.resolveUrl(src, url);
         try {
           const res = await fetch(resolved);
           const code = await res.text();
-          this.runScript(code, resolved, type === 'module');
+          if (isLua) await this.runLuaScript(code, resolved);
+          else this.runScript(code, resolved, type === 'module');
         } catch (err: any) {
           this.log(`[js] fallo al cargar script ${src}: ${err.message}`, 'error', 'engine');
         }
       } else {
-        this.runScript(script.textContent ?? '', url, type === 'module');
+        if (isLua) await this.runLuaScript(script.textContent ?? '', url);
+        else this.runScript(script.textContent ?? '', url, type === 'module');
       }
     }
 
@@ -872,6 +881,7 @@ export class RenderEngine {
     const dclEvent = new EngineEvent('DOMContentLoaded', { bubbles: true });
     dispatchEvent(this.document, dclEvent);
     this.scriptRuntime?.fireWindowEvent(dclEvent);
+    this.luaRuntime?.dispatchWindowEvent(dclEvent, true);
 
     // 7. Imágenes (async; cada carga invalida el layout)
     this.resources.loadDocumentImages(this.document, url).then(() => {
@@ -880,6 +890,7 @@ export class RenderEngine {
       const loadEvent = new EngineEvent('load', { bubbles: true });
       dispatchEvent(this.document!, loadEvent);
       this.scriptRuntime?.fireWindowEvent(loadEvent);
+      this.luaRuntime?.dispatchWindowEvent(loadEvent, true);
       this.emit('resources-loaded', null);
     });
 
@@ -894,6 +905,16 @@ export class RenderEngine {
     this.ensureLoop();
     this.input = this.input ?? new InputController(this.canvas, this);
     this.events = this.input;
+  }
+
+  async runLuaScript(code: string, filename: string): Promise<boolean> {
+    try {
+      this.luaRuntime ??= await LuaScriptRuntime.create(this);
+      return this.luaRuntime.execute(code, filename);
+    } catch (error: any) {
+      this.reportError(error, filename);
+      return false;
+    }
   }
 
   runScript(code: string, filename: string, isModule: boolean) {
@@ -2894,6 +2915,9 @@ export class RenderEngine {
     this.scrollAnchorSuppressed.clear();
     this.input?.detach();
     this.scriptRuntime?.dispose();
+    this.luaRuntime?.dispose();
+    this.scriptRuntime = null;
+    this.luaRuntime = null;
     for (const { query, listener } of this.hostMediaFeatureListeners) {
       query.removeEventListener?.('change', listener);
       if (!query.removeEventListener) query.removeListener(listener);
