@@ -2112,7 +2112,7 @@ export class ScriptRuntime {
     setProp(global, 'sessionStorage', sessionStorage);
     localStorage.dispose();
     sessionStorage.dispose();
-;
+    });
     step('eventos-clases-event-mouseeven', () => {
     // Las clases deben vivir en QuickJS: las funciones host de QuickJS no son
     // constructibles con `new` y tampoco producen instancias de Event.
