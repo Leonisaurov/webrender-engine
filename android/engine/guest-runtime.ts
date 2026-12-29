@@ -17,6 +17,7 @@ import { SELECTION_API_SOURCE } from '../../src/engine/js/selection';
 import { supportsCondition, supportsDeclaration, supportsEngineDeclaration } from '../../src/engine/css/supports';
 import { parseStylesheet } from '../../src/engine/css/parser';
 import { HTMLParser } from '../../src/engine/html/parser';
+import { resolveAndroidResourceUrl } from './http-origin';
 import { parseSelectorList } from '../../src/engine/css/selector';
 import { INITIAL_VALUES, SHORTHANDS, isComputationallyIndependentInitialValue, isSupportedPropertySyntax, propertySyntaxMatches } from '../../src/engine/css/cascade';
 import {
@@ -2306,7 +2307,7 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
     if (node.tagName === 'dialog' && key === 'returnValue') return String(node._state.returnValue ?? '');
     if (node.tagName === 'img') {
       const rawSrc = node.getAttribute('src') ?? '';
-      if (key === 'src') return rawSrc ? this.engine.resources.resolveUrl(rawSrc, this.engine.currentUrl) : '';
+      if (key === 'src') return rawSrc ? resolveAndroidResourceUrl(rawSrc, this.engine.currentUrl) : '';
       if (key === 'currentSrc') return node._loadedImage?.src ?? '';
       if (key === 'complete') return !!node._androidImageComplete || !rawSrc;
       if (key === 'naturalWidth') return Number(node._loadedImage?.naturalWidth ?? node.naturalWidth ?? 0);
@@ -2316,7 +2317,7 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
     }
     if (node.tagName === 'a' && key === 'href') {
       const rawHref = node.getAttribute('href') ?? '';
-      return rawHref ? this.engine.resources.resolveUrl(rawHref, this.engine.currentUrl) : '';
+      return rawHref ? resolveAndroidResourceUrl(rawHref, this.engine.currentUrl) : '';
     }
     if (key === 'attributes') return [...(node.getAttributeNames?.() ?? [])].slice(0, MAX_QUERY_RESULTS).map((name: string) => ({ name, value: node.getAttribute(name) }));
     const box = node._primaryBox;
@@ -2864,7 +2865,7 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
       return;
     }
     let url = '';
-    try { url = this.engine.resources.resolveUrl(boundedString(rawUrl, 8192), this.engine.currentUrl); }
+    try { url = resolveAndroidResourceUrl(boundedString(rawUrl, 8192), this.engine.currentUrl); }
     catch (error) {
       node._androidImageComplete = true;
       node._imageFailed = true;
@@ -3514,7 +3515,7 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
   private parseUrl(rawInput: unknown, rawBase: unknown): Record<string, string> {
     const input = boundedString(rawInput, 8192);
     const base = boundedString(rawBase || this.engine.currentUrl || 'https://aurora.invalid/', 8192);
-    const resolved = this.engine.resources.resolveUrl(input, base);
+    const resolved = resolveAndroidResourceUrl(input, base);
     if (!/^[a-z][a-z0-9+.-]*:/i.test(resolved)) throw new Error('Invalid URL');
     return this.urlParts(resolved);
   }
@@ -3586,7 +3587,7 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
     JSON.parse(state);
     const input = boundedString(request.url ?? '', 8192);
     const current = this.engine.currentUrl;
-    const resolved = input ? this.engine.resources.resolveUrl(input, current) : current;
+    const resolved = input ? resolveAndroidResourceUrl(input, current) : current;
     if (this.originFor(resolved) !== this.originFor(current)) throw new Error('History state URL must stay on the current origin');
     if (request.replace) {
       browserHistory.entries[browserHistory.index] = resolved;
@@ -3905,7 +3906,7 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
   private fetchStart(request: Record<string, any>): number {
     if (!this.fetchBridge) throw new Error('Android page fetch is unavailable');
     if (this.fetchRequests.size >= MAX_FETCHES) throw new Error('Android page fetch limit reached');
-    const url = this.engine.resources.resolveUrl(boundedString(request.url, 8192), this.engine.currentUrl);
+    const url = resolveAndroidResourceUrl(boundedString(request.url, 8192), this.engine.currentUrl);
     if (!/^https?:\/\//i.test(url)) throw new Error('Android page fetch only accepts HTTP(S) URLs');
     const mode = ['cors', 'no-cors', 'same-origin'].includes(request.mode) ? request.mode : 'cors';
     const redirect = request.redirect === 'manual' ? 'manual' : request.redirect === 'follow' || request.redirect == null ? 'follow' : '';
@@ -4106,7 +4107,7 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
   private navigate(rawUrl: unknown): boolean {
     const target = boundedString(rawUrl, 8192);
     const base = /^https?:\/\//i.test(this.engine.currentUrl) ? this.engine.currentUrl : 'https://aurora.invalid/';
-    const resolved = this.engine.resources.resolveUrl(target, base);
+    const resolved = resolveAndroidResourceUrl(target, base);
     if (!/^https?:\/\//i.test(resolved)) throw new Error('Android page navigation only accepts HTTP and HTTPS URLs');
     this.engine.navigate(resolved);
     return true;

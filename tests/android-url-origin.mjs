@@ -3,7 +3,7 @@ import { build } from 'esbuild';
 
 const bundle = await build({
   stdin: {
-    contents: `export { androidHttpOrigin } from './android/engine/http-origin.ts';`,
+    contents: `export { androidHttpOrigin, resolveAndroidResourceUrl } from './android/engine/http-origin.ts';`,
     resolveDir: process.cwd(),
     sourcefile: 'android-url-origin-test.ts',
   },
@@ -15,7 +15,7 @@ const bundle = await build({
   logLevel: 'silent',
 });
 const moduleUrl = `data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].contents).toString('base64')}`;
-const { androidHttpOrigin } = await import(moduleUrl);
+const { androidHttpOrigin, resolveAndroidResourceUrl } = await import(moduleUrl);
 
 assert.equal(androidHttpOrigin('http://LOCALHOST:80/module.js?x=1'), 'http://localhost');
 assert.equal(androidHttpOrigin('https://example.test:443/a'), 'https://example.test');
@@ -33,3 +33,14 @@ for (const invalid of [
 }
 
 console.log('Android HTTP origin parsing passed without a host URL global');
+const base = 'http://localhost:4174/nested/page.html?old=1#old';
+assert.equal(resolveAndroidResourceUrl('/fetch.json', base), 'http://localhost:4174/fetch.json');
+assert.equal(resolveAndroidResourceUrl('next.json', base), 'http://localhost:4174/nested/next.json');
+assert.equal(resolveAndroidResourceUrl('../fetch.json', base), 'http://localhost:4174/fetch.json');
+assert.equal(resolveAndroidResourceUrl('?new=2', base), 'http://localhost:4174/nested/page.html?new=2');
+assert.equal(resolveAndroidResourceUrl('#new', base), 'http://localhost:4174/nested/page.html?old=1#new');
+assert.equal(resolveAndroidResourceUrl('//other.test/file', base), 'http://other.test/file');
+assert.equal(resolveAndroidResourceUrl('https://other.test/file', base), 'https://other.test/file');
+assert.equal(resolveAndroidResourceUrl('data:text/plain,ok', base), 'data:text/plain,ok');
+assert.equal(resolveAndroidResourceUrl('/fetch.json', 'about:blank'), '/fetch.json');
+console.log('Android relative URL resolution passed without a host URL global');

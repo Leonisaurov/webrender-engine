@@ -4,7 +4,7 @@ import { CanvasPath2D, CanvasRecorder } from './canvas-recorder';
 import { AndroidNativeScheduler, createAndroidScheduler } from './scheduler';
 import { createAndroidTextBackend } from './text-backend';
 import { AndroidGuestScriptRuntime, createAndroidGuestRuntime } from './guest-runtime';
-import { androidHttpOrigin } from './http-origin';
+import { androidHttpOrigin, resolveAndroidResourceUrl } from './http-origin';
 import { traceSvgPathData } from '../../src/engine/svg/svgrender';
 import { invalidateTextMetrics } from '../../src/engine/text/metrics';
 
@@ -18,30 +18,6 @@ if (typeof nativeResourceRequest !== 'function') {
 const nativeResourceStart = host.__auroraNativeResourceStart;
 const nativeResourcePoll = host.__auroraNativeResourcePoll;
 const nativeResourceCancel = host.__auroraNativeResourceCancel;
-
-function resolveAndroidResourceUrl(rawUrl: string, baseUrl: string): string {
-  const input = String(rawUrl ?? '').trim();
-  if (/^https?:\/\//i.test(input)) return input;
-  const base = String(baseUrl ?? '').trim();
-  const match = /^(https?):\/\/([^/?#]+)([^?#]*)(\?[^#]*)?(#.*)?$/i.exec(base);
-  if (!match) return input;
-  const origin = `${match[1]}://${match[2]}`;
-  const basePath = match[3] || '/';
-  if (input.startsWith('//')) return `${match[1]}:${input}`;
-  if (input.startsWith('#')) return `${origin}${basePath}${match[4] ?? ''}${input}`;
-  if (input.startsWith('?')) return `${origin}${basePath}${input}`;
-  const suffixAt = input.search(/[?#]/);
-  const inputPath = suffixAt < 0 ? input : input.slice(0, suffixAt);
-  const suffix = suffixAt < 0 ? '' : input.slice(suffixAt);
-  const joined = inputPath.startsWith('/') ? inputPath : `${basePath.slice(0, basePath.lastIndexOf('/') + 1)}${inputPath}`;
-  const segments: string[] = [];
-  for (const segment of joined.split('/')) {
-    if (!segment || segment === '.') continue;
-    if (segment === '..') segments.pop();
-    else segments.push(segment);
-  }
-  return `${origin}/${segments.join('/')}${suffix}`;
-}
 
 function startNativeResource(url: string, destination: string, method: string, options: string): number {
   const page = activeEngine;
