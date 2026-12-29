@@ -1854,7 +1854,8 @@ export class StyleEngine {
   }
 
   private ruleIndex() {
-    const sheets = this.ctx.sheets;
+    const sheets = this.ctx.sheets.filter(sheet => !sheet.disabled &&
+      (!sheet.mediaText?.trim() || this.ctx.mediaActive(parseMediaCondition(sheet.mediaText))));
     const fingerprint = (s: StyleSheet) => {
       const registrations = s.rules.filter((rule): rule is PropertyRule =>
         'type' in rule && rule.type === 'property').map(rule =>

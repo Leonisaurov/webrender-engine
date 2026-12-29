@@ -1958,6 +1958,8 @@ assert.equal(vm.runInContext('dynamicImageDecodeResult', context), 'true|true|tr
   'HTMLImageElement.decode resolves after a loaded image can be decoded');
 assert.equal(vm.runInContext('emptyImageDecodeResult + "|" + brokenImageDecodeResult', context), 'EncodingError|EncodingError',
   'HTMLImageElement.decode rejects images with no source or a failed source');
+assert.equal(engine.resources.lastImageUrl, 'https://aurora.test/pixel.png',
+  'malformed HTTP image URLs fail before reaching the native image resource loader');
 runtime.evalScript(`
   globalThis.imageBitmapCreationResult = 'pending';
   globalThis.imageBitmapInvalidResult = 'pending';

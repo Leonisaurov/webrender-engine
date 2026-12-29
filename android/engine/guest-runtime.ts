@@ -17,7 +17,7 @@ import { SELECTION_API_SOURCE } from '../../src/engine/js/selection';
 import { supportsCondition, supportsDeclaration, supportsEngineDeclaration } from '../../src/engine/css/supports';
 import { parseStylesheet } from '../../src/engine/css/parser';
 import { HTMLParser } from '../../src/engine/html/parser';
-import { resolveAndroidResourceUrl } from './http-origin';
+import { androidHttpOrigin, resolveAndroidResourceUrl } from './http-origin';
 import { parseSelectorList } from '../../src/engine/css/selector';
 import { INITIAL_VALUES, SHORTHANDS, isComputationallyIndependentInitialValue, isSupportedPropertySyntax, propertySyntaxMatches } from '../../src/engine/css/cascade';
 import {
@@ -2865,7 +2865,12 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
       return;
     }
     let url = '';
-    try { url = resolveAndroidResourceUrl(boundedString(rawUrl, 8192), this.engine.currentUrl); }
+    try {
+      url = resolveAndroidResourceUrl(boundedString(rawUrl, 8192), this.engine.currentUrl);
+      if (/^https?:\/\//i.test(url) && !androidHttpOrigin(url)) {
+        throw new TypeError('Android image source is not a valid HTTP URL');
+      }
+    }
     catch (error) {
       node._androidImageComplete = true;
       node._imageFailed = true;

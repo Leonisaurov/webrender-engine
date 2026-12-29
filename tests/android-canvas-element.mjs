@@ -71,7 +71,25 @@ try {
   await engine.loadDocument(`<!doctype html><html><head><style>
     html, body { margin: 0; padding: 0; }
     canvas { display: block; width: 80px; height: 40px; object-fit: fill; }
+    .sheet-probe { color: rgb(12, 34, 56); }
   </style></head><body><canvas id="page-canvas" width="24" height="16"></canvas></body></html>`, 'https://aurora.test/canvas');
+  const sheetProbe = engine.document.createElement('div');
+  sheetProbe.setAttribute('class', 'sheet-probe');
+  engine.document.body.appendChild(sheetProbe);
+  const sheet = engine.styleSheets.find(candidate => candidate.ownerNode?.tagName === 'style');
+  assert.ok(sheet, 'loaded inline stylesheet retains its owner node');
+  const activeColor = engine.getComputedStyleInfo(sheetProbe).computed.color;
+  assert.equal(engine.setStyleSheetDisabled(sheet, true), true);
+  const disabledColor = engine.getComputedStyleInfo(sheetProbe).computed.color;
+  assert.notEqual(disabledColor, activeColor, 'disabling a sheet removes its rules from shared cascade');
+  assert.equal(engine.setStyleSheetDisabled(sheet, false), true);
+  assert.equal(engine.setStyleSheetMedia(sheet, '(min-width: 500px)'), true);
+  const unmatchedMediaColor = engine.getComputedStyleInfo(sheetProbe).computed.color;
+  assert.notEqual(unmatchedMediaColor, activeColor, 'nonmatching owner media excludes the sheet');
+  assert.equal(engine.setStyleSheetMedia(sheet, 'all'), true);
+  assert.equal(engine.getComputedStyleInfo(sheetProbe).computed.color, activeColor,
+    'updating owner media restores the sheet rules');
+
   const element = engine.document.getElementById('page-canvas');
   assert.ok(element);
   const pageCanvas = new CanvasRecorder(24, 16);

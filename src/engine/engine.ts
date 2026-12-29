@@ -5,7 +5,7 @@
 import { environmentKey } from './css/environment';
 import { Document, Element, elementWithStyle, DomNode, Text } from './dom/nodes';
 import { HTMLParser, serializeNode } from './html/parser';
-import { parseStylesheet, StyleSheet, FontFaceRule, KeyframesRule, ContainerCondition, StyleRule, PropertyRule, CounterStyleRule } from './css/parser';
+import { parseStylesheet, parseMediaCondition, StyleSheet, FontFaceRule, KeyframesRule, ContainerCondition, StyleRule, PropertyRule, CounterStyleRule } from './css/parser';
 import { CounterStyleDefinition } from './css/counter-styles';
 import { StyleEngine, ComputedStyle, evaluateMediaConditionString, evaluateMediaQuerySyntax, INITIAL_VALUES } from './css/cascade';
 import { containsContainerQueryUnit, parseLengthValue, QueryContainerSizes, resolveLength, splitWhitespaceTopLevel as splitCssWhitespaceTopLevel, splitTopLevel } from './css/values';
@@ -558,6 +558,7 @@ export class RenderEngine {
   private containerQueryRulesCache: StyleRule[] | null = null;
   private containerQuerySheetRefs: StyleSheet[] = [];
   private containerQueryRuleArrayRefs: Array<StyleSheet['rules']> = [];
+  private containerQuerySheetStateRefs: string[] = [];
   private containerConditionIds = new WeakMap<ContainerCondition, number>();
   private nextContainerConditionId = 1;
   private containerResultCache = new WeakMap<ContainerCondition, WeakMap<Element, {
@@ -805,6 +806,7 @@ export class RenderEngine {
   private async loadApplicableFontFaces(): Promise<void> {
     const fontRules: FontFaceRule[] = [];
     for (const sheet of this.styleSheets) {
+      if (!this.isStyleSheetActive(sheet)) continue;
       for (const rule of sheet.rules) {
         if ('family' in rule && evaluateMediaQuerySyntax(rule.media, this.mediaViewport())) {
           fontRules.push(rule);
@@ -823,6 +825,36 @@ export class RenderEngine {
     ));
     this.fontFaceLoad = load.catch(() => undefined);
     await load;
+  }
+
+  setStyleSheetDisabled(sheet: StyleSheet, disabled: boolean): boolean {
+    if (!this.styleSheets.includes(sheet)) return false;
+    const next = Boolean(disabled);
+    if (sheet.disabled !== next) {
+      sheet.disabled = next;
+      this.invalidate('style');
+    }
+    return true;
+  }
+
+  isStyleSheetActive(sheet: StyleSheet): boolean {
+    if (!this.styleSheets.includes(sheet) || sheet.disabled) return false;
+    const mediaText = sheet.mediaText?.trim();
+    return !mediaText || evaluateMediaQuerySyntax(parseMediaCondition(mediaText), this.mediaViewport());
+  }
+
+  setStyleSheetMedia(sheet: StyleSheet, mediaText: string): boolean {
+    if (!this.styleSheets.includes(sheet)) return false;
+    const next = String(mediaText ?? '').trim();
+    if (sheet.mediaText !== next) {
+      sheet.mediaText = next;
+      if (sheet.ownerNode) {
+        if (next) sheet.ownerNode.setAttribute('media', next);
+        else sheet.ownerNode.removeAttribute('media');
+      }
+      this.invalidate('style');
+    }
+    return true;
   }
 
   async loadDocument(html: string, url: string = 'about:blank'): Promise<void> {
@@ -902,6 +934,8 @@ export class RenderEngine {
       const importStack = new Set<string>();
       if (sheet.url) importStack.add(sheet.url);
       await this.expandStylesheetImports(sheet, importStack);
+      sheet.ownerNode = source;
+      sheet.mediaText = (source.getAttribute('media') ?? '').trim();
       sheetsBySource.set(source, sheet);
     });
     await Promise.all(linkJobs);
@@ -1189,6 +1223,7 @@ export class RenderEngine {
     }
     this.activeCounterStyles = new Map<string, CounterStyleDefinition>();
     for (const sheet of this.styleSheets) {
+      if (!this.isStyleSheetActive(sheet)) continue;
       for (const rule of sheet.rules) {
         if ('type' in rule && rule.type === 'counter-style' && evaluateMediaQuerySyntax(rule.media, this.mediaViewport())) {
           this.activeCounterStyles.set(rule.name, rule as CounterStyleRule);
@@ -1200,6 +1235,7 @@ export class RenderEngine {
     // keyframes
     const kfLookup = new Map<string, Array<{ offset: number; declarations: Array<{ prop: string; value: string }> }>>();
     for (const sheet of this.styleSheets) {
+      if (!this.isStyleSheetActive(sheet)) continue;
       for (const rule of sheet.rules) {
         if ('frames' in rule) {
           const kfr = rule as KeyframesRule;
@@ -1776,11 +1812,13 @@ export class RenderEngine {
     const stale = this.containerQueryRulesCache === null ||
       this.containerQuerySheetRefs.length !== this.styleSheets.length ||
       this.styleSheets.some((sheet, index) => sheet !== this.containerQuerySheetRefs[index] ||
-        sheet.rules !== this.containerQueryRuleArrayRefs[index]);
+        sheet.rules !== this.containerQueryRuleArrayRefs[index] ||
+        `${sheet.disabled ?? false}|${sheet.mediaText ?? ''}` !== this.containerQuerySheetStateRefs[index]);
     if (stale) {
       this.containerQuerySheetRefs = [...this.styleSheets];
       this.containerQueryRuleArrayRefs = this.styleSheets.map(sheet => sheet.rules);
-      this.containerQueryRulesCache = this.styleSheets.flatMap(sheet => sheet.rules)
+      this.containerQuerySheetStateRefs = this.styleSheets.map(sheet => `${sheet.disabled ?? false}|${sheet.mediaText ?? ''}`);
+      this.containerQueryRulesCache = this.styleSheets.filter(sheet => this.isStyleSheetActive(sheet)).flatMap(sheet => sheet.rules)
         .filter((rule): rule is StyleRule => 'selectorText' in rule && !!(rule as StyleRule).container);
     }
     return this.containerQueryRulesCache!;

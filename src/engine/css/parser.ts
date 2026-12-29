@@ -114,6 +114,11 @@ export type CssRule = StyleRule | KeyframesRule | FontFaceRule | PropertyRule | 
 export interface StyleSheet {
   rules: CssRule[];
   url: string | null;
+  /** Owning <style>/<link> element when the sheet belongs to a document. */
+  ownerNode?: Element;
+  /** CSSOM disabled state and owner-level media list. */
+  disabled?: boolean;
+  mediaText?: string;
   /** Capas nombradas en orden de primera declaración dentro de la hoja. */
   layerOrder: string[];
 }
