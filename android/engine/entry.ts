@@ -821,14 +821,12 @@ host.AuroraAndroid = Object.freeze({
       else await engine.loadDocument(html, url);
       if (engine.document) {
         loadPhase = 'document image loading';
-        const hasImageResources = await engine.resources.loadDocumentImages(engine.document, url, { initiatorUrl: url });
-        if (hasImageResources || engine.hasPendingRenderWork()) {
-          recorder.resetCommands();
-          loadPhase = 'initial layout';
-          engine.flushLayout();
-          loadPhase = 'initial paint';
-          engine.paint();
-        }
+        await engine.resources.loadDocumentImages(engine.document, url);
+        recorder.resetCommands();
+        loadPhase = 'initial layout';
+        engine.flushLayout();
+        loadPhase = 'initial paint';
+        engine.paint();
       }
       if (engine.loadError) {
         loadPhase = 'document network request';

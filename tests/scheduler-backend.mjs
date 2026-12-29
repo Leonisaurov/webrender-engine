@@ -88,12 +88,15 @@ try {
     const staleIntervalCallback = intervals.get(intervalHandle);
     engine.scheduleRaf(() => {});
     engine.ensureLoop();
-    const firstFrameHandle = engine.frameHandle;
-    const firstFrame = frames.get(firstFrameHandle);
+    const takeFrame = () => {
+      const entry = frames.entries().next().value;
+      if (!entry) throw new Error('scheduler did not queue the expected frame');
+      return entry;
+    };
+    const [firstFrameHandle, firstFrame] = takeFrame();
     frames.delete(firstFrameHandle);
     firstFrame(123);
-    const queuedFrameHandle = engine.frameHandle;
-    const queuedFrame = frames.get(queuedFrameHandle);
+    const [queuedFrameHandle, queuedFrame] = takeFrame();
 
     const pendingTimeoutAfterFrameId = engine.scheduleTimeout(() => {}, 100);
     const pendingTimeoutAfterFrameHandle = engine.timers.get(pendingTimeoutAfterFrameId);
