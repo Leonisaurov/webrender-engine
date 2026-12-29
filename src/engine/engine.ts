@@ -1028,7 +1028,11 @@ export class RenderEngine {
     const scripts = this.document.getElementsByTagName('script');
     await this.preloadLuaModules(scripts, url);
     this.status = 'ejecutando scripts';
-    if (this.pageScripting.javascript && !this.scriptRuntime) {
+    const hasExecutableJavaScript = this.pageScripting.javascript && scripts.some(script => {
+      const type = (script.getAttribute('type') ?? '').trim().toLowerCase();
+      return !type || ['text/javascript', 'application/javascript', 'module'].includes(type);
+    });
+    if (hasExecutableJavaScript && !this.scriptRuntime) {
       this.scriptRuntime = this.scriptRuntimeFactory
         ? await this.scriptRuntimeFactory(this)
         : await ScriptRuntime.create(this);
