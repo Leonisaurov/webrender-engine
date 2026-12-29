@@ -911,7 +911,9 @@ host.AuroraAndroid = Object.freeze({
         await engine.resources.loadDocumentImages(engine.document, url);
         recorder.resetCommands();
         loadPhase = 'initial layout';
-        engine.flushLayout();
+        engine.flushLayout(phase => {
+          loadPhase = phase === 'style' ? 'initial style computation' : 'initial layout';
+        });
         loadPhase = 'initial paint';
         engine.paint();
       }

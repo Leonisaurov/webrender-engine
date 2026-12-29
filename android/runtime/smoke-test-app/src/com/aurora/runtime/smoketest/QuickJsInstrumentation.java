@@ -1093,27 +1093,6 @@ public final class QuickJsInstrumentation extends Instrumentation {
             if (address == null || load == null || status == null) {
                 throw new AssertionError("Aurora address field, Load button, or status view is missing");
             }
-            // Diagnostic control: exercise the original stress document before this
-            // instrumentation's browser navigation sequence. Keep the page and its
-            // assertions unchanged; the normal mandatory stress run still occurs below.
-            // The standalone runtime was closed above, so this measures only the browser
-            // Activity's newly created runtime.
-            String coldStressUrl = "http://127.0.0.1:4174/touch-stress.html";
-            String coldStressBefore = quickJsMemoryUsage(browserActivity);
-            phase("touch-stress-cold-start memory-before=" + coldStressBefore);
-            runOnMainSync(() -> {
-                address.setText(coldStressUrl);
-                load.performClick();
-            });
-            String coldStressStatus = waitForStatus(status, "Aurora rendered " + coldStressUrl, 120);
-            String coldStressAfter = quickJsMemoryUsage(browserActivity);
-            result.putString("touchStressColdDiagnostic", "AURORA_TOUCH_STRESS_COLD_DIAGNOSTIC status="
-                    + coldStressStatus + " memory-before=" + coldStressBefore
-                    + " memory-after=" + coldStressAfter);
-            phase("touch-stress-cold-complete rendered="
-                    + coldStressStatus.equals("Aurora rendered " + coldStressUrl)
-                    + " memory-after=" + coldStressAfter);
-
             final String activityUrl = "http://127.0.0.1:4174/network.html";
             phase("activity-navigation-start");
             runOnMainSync(() -> {

@@ -2047,13 +2047,15 @@ export class RenderEngine {
     this.dirtyCanvasNodes.clear();
   }
 
-  flushLayout() {
+  flushLayout(onPhase?: (phase: 'style' | 'layout') => void) {
     if (this.dirtyStyle) {
+      onPhase?.('style');
       this.computeAllStyles();
       this.dirtyStyle = false;
       this.dirtyLayout = true;
     }
     if (this.dirtyLayout) {
+      onPhase?.('layout');
       this.layoutDocument();
     }
   }
