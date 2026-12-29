@@ -18,6 +18,13 @@ if (typeof nativeResourceRequest !== 'function') {
 const nativeResourceStart = host.__auroraNativeResourceStart;
 const nativeResourcePoll = host.__auroraNativeResourcePoll;
 const nativeResourceCancel = host.__auroraNativeResourceCancel;
+
+function startNativeResource(url: string, destination: string, method: string, options: string): number {
+  const page = activeEngine;
+  const resolved = page ? page.resources.resolveUrl(url, page.currentUrl) : url;
+  if (!/^https?:\/\//i.test(resolved)) throw new Error('Android resource request requires an absolute HTTP(S) URL');
+  return nativeResourceStart(resolved, destination, method, options) as number;
+}
 if (typeof nativeResourceStart !== 'function' || typeof nativeResourcePoll !== 'function' ||
     typeof nativeResourceCancel !== 'function') {
   throw new Error('Android asynchronous page-fetch bridge was not installed');
@@ -71,7 +78,7 @@ const nativeTextDecoderBridge = typeof nativeTextDecoderCanonicalize === 'functi
 const androidImageDecodeBridge = {
   start(url: string, contentType: string, dataBase64: string, length: number): number {
     const options = JSON.stringify({ headers: {}, hasBody: true, bodyLength: length, bodyBase64: dataBase64, redirect: 'follow' });
-    return nativeResourceStart(url, `image-data|${encodeURIComponent(contentType)}`, 'GET', options) as number;
+    return startNativeResource(url, `image-data|${encodeURIComponent(contentType)}`, 'GET', options);
   },
   poll(id: number) { return nativeResourcePoll.call(host, id); },
   cancel(id: number) { nativeResourceCancel.call(host, id); },
@@ -325,7 +332,7 @@ const androidGuestFontBridge = {
       }
       destination = `font|${encodeURIComponent(face.family)}|${numericWeight}|${encodeURIComponent(face.style)}`;
     }
-    const requestId = nativeResourceStart(url, destination, 'GET', JSON.stringify({ headers: {}, hasBody: false, bodyLength: 0 }));
+    const requestId = startNativeResource(url, destination, 'GET', JSON.stringify({ headers: {}, hasBody: false, bodyLength: 0 }));
     if (!Number.isSafeInteger(requestId) || requestId <= 0) throw new Error('Android returned an invalid FontFace request identifier');
     pendingGuestFontRequests.set(id, requestId);
     return requestId;
@@ -437,7 +444,7 @@ function pumpStylesheetLoads(): void {
       }
       if (request.requestId === undefined) {
         try {
-          const requestId = Number(nativeResourceStart(request.url, 'stylesheet', 'GET',
+          const requestId = Number(startNativeResource(request.url, 'stylesheet', 'GET',
             JSON.stringify({ headers: {}, hasBody: false, bodyLength: 0 })));
           if (requestId === -1) {
             if (++request.startAttempts > MAX_STYLESHEET_START_RETRIES) {
@@ -512,7 +519,7 @@ const androidPageRuntime = async (engine: RenderEngine): Promise<EngineScriptRun
     nativeGuestDispose.bind(host),
     scheduler,
     {
-      start: (url: string, method: string, options: string) => nativeResourceStart(url, 'fetch', method, options),
+      start: (url: string, method: string, options: string) => startNativeResource(url, 'fetch', method, options),
       poll: nativeResourcePoll.bind(host),
       cancel: nativeResourceCancel.bind(host),
     },

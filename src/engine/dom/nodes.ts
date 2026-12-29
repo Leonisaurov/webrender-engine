@@ -1662,6 +1662,27 @@ export class Element extends DomNode {
       budget, false, _limitLabel ?? maxVisitedNodes);
   }
 
+  /** Returns a live-compatible, bounded descendant collection for Element. */
+  getElementsByTagName(
+    tag: string,
+    maxResults = MAX_DOM_TRAVERSAL_NODES,
+    maxVisitedNodes = MAX_DOM_TRAVERSAL_NODES,
+  ): Element[] {
+    const lower = tag.toLowerCase();
+    return collectBoundedElements(this, maxResults, maxVisitedNodes,
+      element => lower === '*' || element.tagName === lower);
+  }
+
+  getElementsByClassName(
+    cls: string,
+    maxResults = MAX_DOM_TRAVERSAL_NODES,
+    maxVisitedNodes = MAX_DOM_TRAVERSAL_NODES,
+  ): Element[] {
+    const tokens = cls.split(/\s+/).filter(Boolean);
+    return collectBoundedElements(this, maxResults, maxVisitedNodes,
+      element => tokens.every(token => element.classList.contains(token)));
+  }
+
   /** @internal Create the shallow element state used by the bounded Node clone. */
   cloneShallowForNode(): Element {
     const clone = new Element(this.tagName, this.namespace);
