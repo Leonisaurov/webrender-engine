@@ -48,6 +48,9 @@ export class EngineEvent {
   // form
   detail: any = null;
   submitter: any = null;
+  touches: any[] = [];
+  targetTouches: any[] = [];
+  changedTouches: any[] = [];
 
   static bubbling = new Set([
     'click', 'dblclick', 'mousedown', 'mouseup', 'mousemove', 'mouseover', 'mouseout',
@@ -73,6 +76,9 @@ export class EngineEvent {
       deltaX: init.deltaX ?? 0, deltaY: init.deltaY ?? 0, deltaMode: init.deltaMode ?? 0,
       data: init.data ?? null, inputType: init.inputType ?? '', detail: init.detail ?? null,
       relatedTarget: init.relatedTarget ?? null, submitter: init.submitter ?? null,
+      touches: Array.isArray(init.touches) ? init.touches.slice(0, 10) : [],
+      targetTouches: Array.isArray(init.targetTouches) ? init.targetTouches.slice(0, 10) : [],
+      changedTouches: Array.isArray(init.changedTouches) ? init.changedTouches.slice(0, 10) : [],
     });
   }
 

@@ -2558,6 +2558,9 @@ const guestTouch = {
   identifier: 42, target: card, screenX: 11, screenY: 12, clientX: 14, clientY: 15,
   pageX: 51, pageY: 54, radiusX: 0.5, radiusY: 0.5, rotationAngle: 0, force: 0.75,
 };
+assert.equal(new EngineEvent('touchmove', {
+  touches: Array.from({ length: 12 }, (_, identifier) => ({ identifier })),
+}).touches.length, 10, 'shared Aurora touch event payloads remain bounded');
 dispatchEvent(card, new EngineEvent('touchstart', {
   bubbles: true, cancelable: true, touches: [guestTouch], targetTouches: [guestTouch], changedTouches: [guestTouch],
 }));
