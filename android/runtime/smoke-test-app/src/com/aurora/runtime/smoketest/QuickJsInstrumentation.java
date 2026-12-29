@@ -1125,6 +1125,8 @@ public final class QuickJsInstrumentation extends Instrumentation {
             assertEquals("Aurora rendered " + activityUrl, activityStatus);
             phase("activity-navigation-complete");
             result.putString("activity", "AURORA_ACTIVITY_HTTP_NAVIGATION_OK " + activityUrl);
+            result.putString("memoryBoundaryAfterNetworkNavigation",
+                    memoryBoundary("network-navigation", browserActivity));
 
             View surface = findView(browserActivity.getWindow().getDecorView(),
                     "Native Android Canvas surface", View.class);
@@ -1164,6 +1166,8 @@ public final class QuickJsInstrumentation extends Instrumentation {
                 phase("script-navigation-complete");
                 result.putString("scriptNavigation", "AURORA_SCRIPT_NAVIGATION_OK");
             }
+            result.putString("memoryBoundaryAfterScriptNavigation",
+                    memoryBoundary("script-navigation", browserActivity));
 
             String animationUrl = "http://127.0.0.1:4174/animation.html";
             runOnMainSync(() -> {
@@ -1199,6 +1203,8 @@ public final class QuickJsInstrumentation extends Instrumentation {
                 result.putString("animation", "AURORA_CSS_ANIMATION_OK intermediate=" + intermediateOpacity
                         + " later=" + previousOpacity + " final=" + finalOpacity);
             }
+            result.putString("memoryBoundaryAfterAnimation",
+                    memoryBoundary("animation", browserActivity));
 
             phase("multi-touch-navigation-start");
             String multiTouchUrl = "http://127.0.0.1:4174/multi-touch.html";
@@ -1209,6 +1215,8 @@ public final class QuickJsInstrumentation extends Instrumentation {
             activityStatus = waitForStatus(status, "Aurora rendered " + multiTouchUrl, 120);
             assertEquals("Aurora rendered " + multiTouchUrl, activityStatus);
             phase("multi-touch-page-loaded");
+            result.putString("memoryBoundaryAfterMultiTouchNavigation",
+                    memoryBoundary("multi-touch-navigation", browserActivity));
             dispatchMultiTouchSequence(surface);
             boolean multiTouchPassed = waitForSurfaceText(surface, "AURORA_MULTI_TOUCH_OK", 30);
             if (!multiTouchPassed) {
@@ -1231,6 +1239,8 @@ public final class QuickJsInstrumentation extends Instrumentation {
             activityStatus = waitForStatus(status, "Aurora rendered " + stressUrl, 120);
             assertEquals("Aurora rendered " + stressUrl, activityStatus);
             phase("touch-stress-page-loaded");
+            result.putString("memoryBoundaryBeforeTouchInput",
+                    memoryBoundary("touch-stress-loaded-before-input", browserActivity));
             boolean pointerScriptReady = waitForSurfaceText(surface, "POINTER_SCRIPT_READY", 20);
             boolean touchScriptReady = waitForSurfaceText(surface, "TOUCH_SCRIPT_READY", 20);
             if (!pointerScriptReady || !touchScriptReady) {
@@ -1775,6 +1785,17 @@ public final class QuickJsInstrumentation extends Instrumentation {
             }
         }
         return output.toString();
+    }
+
+    private String memoryBoundary(String label, Activity activity) throws Exception {
+        String processMeminfo = browserProcessMeminfo();
+        return "elapsed-ms=" + SystemClock.elapsedRealtime()
+                + ",label=" + label
+                + ",pss-kib=" + browserProcessPssKb(processMeminfo)
+                + ",quickjs={" + quickJsMemoryUsage(activity) + "}"
+                + ",platform={" + NativeQuickJsRuntime.platformCacheDiagnostics() + "}"
+                + ",dalvik={" + dalvikHeapDiagnostics() + "}"
+                + ",process={" + memorySummary(processMeminfo) + "}";
     }
 
     private int browserProcessPssKb(String output) {
