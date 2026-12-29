@@ -21,7 +21,8 @@ const nativeResourceCancel = host.__auroraNativeResourceCancel;
 
 function startNativeResource(url: string, destination: string, method: string, options: string): number {
   const page = activeEngine;
-  const resolved = page ? page.resources.resolveUrl(url, page.currentUrl) : url;
+  if (!page) throw new Error('Android resource request has no active document');
+  const resolved = page.resources.resolveUrl(url, page.currentUrl);
   if (!/^https?:\/\//i.test(resolved)) throw new Error('Android resource request requires an absolute HTTP(S) URL');
   return nativeResourceStart(resolved, destination, method, options) as number;
 }
@@ -489,11 +490,15 @@ function loadStylesheetTextAsync(
   requestContext: { signal?: AbortSignal; initiatorUrl?: string },
 ): Promise<string | null> {
   if (requestContext.signal?.aborted) return Promise.resolve(null);
-  if (/^https:/i.test(requestContext.initiatorUrl ?? '') && /^http:/i.test(url)) return Promise.resolve(null);
+  const page = activeEngine;
+  if (!page) return Promise.resolve(null);
+  const resolvedUrl = page.resources.resolveUrl(url, requestContext.initiatorUrl || page.currentUrl);
+  if (!/^https?:\/\//i.test(resolvedUrl)) return Promise.resolve(null);
+  if (/^https:/i.test(requestContext.initiatorUrl ?? '') && /^http:/i.test(resolvedUrl)) return Promise.resolve(null);
   if (activeStylesheetLoads + pendingStylesheetLoads.length >= MAX_PENDING_STYLESHEET_LOADS) return Promise.resolve(null);
   return new Promise(resolve => {
     pendingStylesheetLoads.push({
-      url,
+      url: resolvedUrl,
       signal: requestContext.signal,
       resolve,
       startAttempts: 0,
