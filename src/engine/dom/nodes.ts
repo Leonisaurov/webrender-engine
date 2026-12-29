@@ -946,6 +946,7 @@ export class Text extends DomNode {
       this._invalidateTextOnly(previous, next);
     }
   }
+  get length(): number { return this.data.length; }
   /** @internal Apply normalize's preflighted edit without duplicate invalidation. */
   _setDataForNormalize(value: string): void { this._data = value; }
   /** @internal Initialize a clone without queuing mutation records. */
@@ -954,7 +955,15 @@ export class Text extends DomNode {
   set textContent(v: string) {
     this.data = v;
   }
-  get wholeText(): string { return this.data; }
+  get wholeText(): string {
+    let first: DomNode = this;
+    while (first.previousSibling?.nodeType === TEXT_NODE) first = first.previousSibling;
+    let text = '';
+    for (let current: DomNode | null = first; current?.nodeType === TEXT_NODE; current = current.nextSibling) {
+      text += (current as Text).data;
+    }
+    return text;
+  }
   appendData(value: string): void { this.data = this.data + String(value); }
   deleteData(offset: number, count: number): void { this.replaceData(offset, count, ''); }
   insertData(offset: number, value: string): void { this.replaceData(offset, 0, value); }
@@ -998,6 +1007,7 @@ export class Comment extends DomNode {
     this._data = next;
     if (previous !== next) queueMutationRecord({ type: 'characterData', target: this, oldValue: previous });
   }
+  get length(): number { return this.data.length; }
   get textContent(): string { return this.data; }
   set textContent(value: string) { this.data = String(value); }
   appendData(value: string): void { this.data = this.data + String(value); }
