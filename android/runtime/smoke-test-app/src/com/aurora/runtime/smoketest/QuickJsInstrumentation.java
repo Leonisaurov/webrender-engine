@@ -65,8 +65,8 @@ public final class QuickJsInstrumentation extends Instrumentation {
         Bundle result = new Bundle();
         List<String> deferredFailures = new ArrayList<>();
         NativeQuickJsRuntime.setLocalStorageContext(getTargetContext());
-        Log.i(TAG, "PLATFORM_MEMORY_CACHE before-standalone="
-                + NativeQuickJsRuntime.platformCacheDiagnostics() + "; dalvik=" + dalvikHeapDiagnostics());
+        result.putString("platformMemoryBeforeStandalone", NativeQuickJsRuntime.platformCacheDiagnostics()
+                + "; dalvik=" + dalvikHeapDiagnostics());
         try (NativeQuickJsRuntime runtime = new NativeQuickJsRuntime()) {
             phase("native-storage-bridge-start");
             String nativeStorageProbe = runtime.evaluate(
@@ -806,7 +806,9 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     + "const replaceAsyncOk=replacedSheet===sheet&&replaceRuleCount===2"
                     + "&&replaceSelectors[0]==='#cssom-replace-probe'&&replaceSelectors[1]==='.cssom-replace-local'"
                     + "&&replaceImportedBackground==='rgb(1, 2, 3)'&&replaceTimerBeforeResponse;replaceProbe.className='cssom-replace-local';"
-                    + "const replaceLocalColor=getComputedStyle(replaceProbe).color==='rgb(56, 34, 12)';replaceProbe.remove();"
+                    + "guestStage('GUEST_STAGE_CSSOM_REPLACE_RULES_CHECKED');let replaceLocalColor=false;"
+                    + "setTimeout(()=>{replaceLocalColor=getComputedStyle(replaceProbe).color==='rgb(56, 34, 12)';replaceProbe.remove();"
+                    + "guestStage('GUEST_STAGE_CSSOM_REPLACE_LOCAL_CHECKED');setTimeout(()=>{"
                     + "document.getElementById('guest-font-status').textContent=loaded.status==='loaded'"
                     + "&&local.status==='loaded'&&document.fonts.has(loaded)&&document.fonts.has(local)"
                     + "&&document.fonts.check(\"20px 'Aurora Guest Font'\")"
@@ -825,7 +827,7 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     + "+':fontsDetail='+JSON.stringify({guestStatus:loaded.status,localStatus:local.status,hasGuest:document.fonts.has(loaded),hasLocal:document.fonts.has(local),checkGuest:document.fonts.check(\"20px 'Aurora Guest Font'\")})"
                     + "+':crypto='+cryptoOk+':digest='+cryptoDigestOk"
                     + "+':textEncoding='+textEncodingOk+':textError='+textEncodingError+':file='+fileApiOk+':fileError='+fileApiError"
-                    + "}).catch(error=>{document.getElementById('guest-font-status').textContent='CSSOM_REPLACE_ERROR:'+error.name+':'+error.message})}).catch(error=>{"
+                    + "},0)},0)}).catch(error=>{document.getElementById('guest-font-status').textContent='CSSOM_REPLACE_ERROR:'+error.name+':'+error.message})}).catch(error=>{"
                     + "const output=document.getElementById('guest-font-status');output.textContent='GUEST_FONT_ERROR:'+error.message+':stage='+output.textContent+':'+String(error.stack||'').slice(0,1024)})"
                     + "</script></body></html>";
             String fontPage = runtime.evaluateAwaitingPromise("AuroraAndroid.load(" + JSONObject.quote(fontHtml)
@@ -1081,8 +1083,8 @@ public final class QuickJsInstrumentation extends Instrumentation {
             }
             runtime.evaluate("AuroraAndroid.close()", "close-module-page.js", 2_000);
             runtime.close();
-            Log.i(TAG, "PLATFORM_MEMORY_CACHE after-standalone="
-                    + NativeQuickJsRuntime.platformCacheDiagnostics() + "; dalvik=" + dalvikHeapDiagnostics());
+            result.putString("platformMemoryAfterStandalone", NativeQuickJsRuntime.platformCacheDiagnostics()
+                    + "; dalvik=" + dalvikHeapDiagnostics());
             phase("standalone-runtime-closed-before-memory-profile");
 
             phase("activity-launch-start");
@@ -1313,8 +1315,8 @@ public final class QuickJsInstrumentation extends Instrumentation {
                 result.putString("touchRepaints", "AURORA_TOUCH_REPAINTS_OK frames=" + scrollFrames);
             }
             String processMeminfo = browserProcessMeminfo();
-            Log.i(TAG, "PLATFORM_MEMORY_CACHE after-touch-stress="
-                    + NativeQuickJsRuntime.platformCacheDiagnostics() + "; dalvik=" + dalvikHeapDiagnostics());
+            result.putString("platformMemoryAfterTouchStress", NativeQuickJsRuntime.platformCacheDiagnostics()
+                    + "; dalvik=" + dalvikHeapDiagnostics());
             int pssKb = browserProcessPssKb(processMeminfo);
             String quickJsMemory = quickJsMemoryUsage(browserActivity);
             result.putString("memory", "AURORA_MEMORY_STRESS PSS=" + pssKb
