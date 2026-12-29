@@ -520,6 +520,9 @@ export class RenderEngine {
   get localStorageArea(): StorageArea { return this.storageManager.localStorageArea; }
   get sessionStorageArea(): StorageArea { return this.storageManager.sessionStorageArea; }
   scriptRuntime: EngineScriptRuntime | null = null;
+  /** Classic script currently being evaluated, exposed to guest DOM bindings. */
+  currentScript: Element | null = null;
+  private reportingError = false;
   luaRuntime: LuaScriptRuntime | null = null;
   input: InputController | null = null;
   events: InputController | null = null;
@@ -694,13 +697,22 @@ export class RenderEngine {
   }
 
   reportError(err: any, source: string) {
-    const message = err?.message ?? String(err);
-    const firstStack = String(err?.stack ?? '').split('\n').slice(0, 4).join('\n');
-    this.log(`[${source}] ${message}${firstStack ? '\n' + firstStack : ''}`, 'error', 'page');
-    if (this.document) {
-      const errorEvent = new EngineEvent('error', { bubbles: true });
-      dispatchEvent(this.document.documentElement ?? this.document, errorEvent);
-    }
+    if (this.reportingError) return;
+    this.reportingError = true;
+    try {
+      let message = 'Unknown error';
+      let firstStack = '';
+      try {
+        message = err?.message ?? String(err);
+        firstStack = String(err?.stack ?? '').split('\n').slice(0, 4).join('\n');
+      } catch { /* Hostile guest values must not escape error reporting. */ }
+      this.log(`[${source}] ${message}${firstStack ? '\n' + firstStack : ''}`, 'error', 'page');
+      if (this.document) {
+        const errorEvent = new EngineEvent('error', { bubbles: true });
+        dispatchEvent(this.document.documentElement ?? this.document, errorEvent);
+      }
+    } catch { /* Reporting an error must not recursively break the engine. */ }
+    finally { this.reportingError = false; }
   }
 
   // -----------------------------------------------------------------------
@@ -946,13 +958,13 @@ export class RenderEngine {
           if (!networkResponseOk(res)) throw new Error(`HTTP ${res.status}`);
           const code = networkResponseText(res);
           if (isLua) await this.runLuaScript(code, resolved);
-          else this.runScript(code, resolved, type === 'module');
+          else this.runScript(code, resolved, type === 'module', script);
         } catch (err: any) {
           this.log(`[js] fallo al cargar script ${src}: ${err.message}`, 'error', 'engine');
         }
       } else {
         if (isLua) await this.runLuaScript(script.textContent ?? '', url);
-        else this.runScript(script.textContent ?? '', url, type === 'module');
+        else this.runScript(script.textContent ?? '', url, type === 'module', script);
       }
     }
 
@@ -1043,12 +1055,15 @@ export class RenderEngine {
     }
   }
 
-  runScript(code: string, filename: string, isModule: boolean) {
+  runScript(code: string, filename: string, isModule: boolean, script: Element | null = null) {
     if (!this.scriptRuntime) return;
-    if (isModule) {
-      this.scriptRuntime.evalModule(code, filename);
-    } else {
-      this.scriptRuntime.evalScript(code, filename);
+    const previousScript = this.currentScript;
+    this.currentScript = isModule ? null : script;
+    try {
+      if (isModule) this.scriptRuntime.evalModule(code, filename);
+      else this.scriptRuntime.evalScript(code, filename);
+    } finally {
+      this.currentScript = previousScript;
     }
   }
 
