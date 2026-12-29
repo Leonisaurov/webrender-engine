@@ -984,8 +984,93 @@ function expandBoxValues(s: string): [string, string, string, string] {
 // ---------------------------------------------------------------------------
 // ComputedStyle
 // ---------------------------------------------------------------------------
+/**
+ * Computed longhands share the immutable initial-value table. Store only
+ * overrides per element while keeping Map reads and enumeration complete.
+ * The style cascade constructs many default-valued properties for every DOM
+ * node; materializing each identical default in each Map dominated memory on
+ * large documents.
+ */
+class DefaultingLonghands extends Map<string, string> {
+  private readonly order: string[] = [];
+  private readonly orderSet = new Set<string>();
+
+  constructor(entries: Iterable<readonly [string, string]>, private readonly defaults: Record<string, string>) {
+    super();
+    for (const [key, value] of entries) {
+      this.order.push(key);
+      this.orderSet.add(key);
+      if (Object.prototype.hasOwnProperty.call(defaults, key) && defaults[key] === value) continue;
+      super.set(key, value);
+    }
+  }
+
+  override get(key: string): string | undefined {
+    return super.has(key) ? super.get(key) : this.defaults[key];
+  }
+
+  override has(key: string): boolean {
+    return super.has(key) || Object.prototype.hasOwnProperty.call(this.defaults, key);
+  }
+
+  override set(key: string, value: string): this {
+    if (!this.orderSet.has(key)) {
+      this.order.push(key);
+      this.orderSet.add(key);
+    }
+    if (Object.prototype.hasOwnProperty.call(this.defaults, key) && this.defaults[key] === value) {
+      super.delete(key);
+    } else {
+      super.set(key, value);
+    }
+    return this;
+  }
+
+  override get size(): number {
+    let size = 0;
+    for (const key of this.order) {
+      if (super.has(key) || Object.prototype.hasOwnProperty.call(this.defaults, key)) size++;
+    }
+    for (const key in this.defaults) {
+      if (!this.orderSet.has(key)) size++;
+    }
+    return size;
+  }
+
+  override *entries(): any {
+    for (const key of this.order) {
+      if (super.has(key)) yield [key, super.get(key)];
+      else if (Object.prototype.hasOwnProperty.call(this.defaults, key)) yield [key, this.defaults[key]];
+    }
+    for (const key in this.defaults) {
+      if (!this.orderSet.has(key)) yield [key, this.defaults[key]];
+    }
+  }
+
+  override *keys(): any {
+    for (const [key] of this.entries()) yield key;
+  }
+
+  override *values(): any {
+    for (const [, value] of this.entries()) yield value;
+  }
+
+  override [Symbol.iterator](): any {
+    return this.entries();
+  }
+
+  override forEach(callbackfn: (value: string, key: string, map: Map<string, string>) => void, thisArg?: any): void {
+    for (const [key, value] of this.entries()) callbackfn.call(thisArg, value, key, this);
+  }
+}
+
 export class ComputedStyle {
-  longhands: Map<string, string>;
+  private _longhands!: DefaultingLonghands;
+  get longhands(): Map<string, string> { return this._longhands; }
+  set longhands(values: Map<string, string>) {
+    this._longhands = values instanceof DefaultingLonghands
+      ? values : new DefaultingLonghands(values, INITIAL_VALUES);
+  }
   customProps: Map<string, string>;
   element: Element;
   containerType: string;
@@ -1004,7 +1089,7 @@ export class ComputedStyle {
     this.element = el;
     this.longhands = longhands;
     this.customProps = customProps;
-    this.containerType = (longhands.get('container-type') ?? 'normal').toLowerCase();
+    this.containerType = (this.longhands.get('container-type') ?? 'normal').toLowerCase();
   }
 
   get(prop: string): string {
@@ -1601,15 +1686,6 @@ export class StyleEngine {
 
     // font-size computado
     computed.set('font-size', `${round2(fontSizePx)}px`);
-    // Valores que siempre deben existir
-    for (const [p, v] of Object.entries(INITIAL_VALUES)) {
-      if (!computed.has(p)) {
-        // defaults derivados del contexto
-        if (p === 'font-size') continue;
-        computed.set(p, v);
-      }
-    }
-
     selfCs.longhands = computed;
     selfCs.containerType = (computed.get('container-type') ?? 'normal').toLowerCase();
     selfCs._startingValues = this.collectStartingValues(el, parentStyle);
