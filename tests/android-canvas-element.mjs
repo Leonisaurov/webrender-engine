@@ -46,6 +46,7 @@ globalThis.window = {
 
 let nextHandle = 1;
 const scheduled = new Map();
+let observedNavigationSignal;
 const scheduler = {
   now: () => 100,
   requestFrame(callback) { const id = nextHandle++; scheduled.set(id, callback); return id; },
@@ -68,12 +69,20 @@ const engine = new RenderEngine({
   mediaFeatures: { scripting: 'none' },
   networkBackend: {
     async request(request) {
+      if (request.destination === 'document') observedNavigationSignal = request.signal;
       return { status: 404, statusText: 'Not Found', url: request.url, redirected: false, type: 'basic', headers: {}, body: '' };
     },
   },
 });
 
 try {
+  const abortedNavigation = new AbortController();
+  abortedNavigation.abort();
+  await engine.loadUrl('https://aurora.test/aborted', { signal: abortedNavigation.signal });
+  assert.equal(observedNavigationSignal, abortedNavigation.signal,
+    'document request receives the host cancellation signal');
+  assert.equal(engine.document, null, 'an aborted document response is never parsed');
+
   await engine.loadDocument(`<!doctype html><html><head><style>
     html, body { margin: 0; padding: 0; }
     canvas { display: block; width: 80px; height: 40px; object-fit: fill; }

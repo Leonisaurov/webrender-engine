@@ -732,13 +732,21 @@ export class RenderEngine {
     this.invalidate('style');
   }
 
-  async loadUrl(url: string): Promise<void> {
+  async loadUrl(url: string, options: { signal?: AbortSignal } = {}): Promise<void> {
     try {
-      const res = await this.networkBackend.request({ url, destination: 'document' });
+      const res = await this.networkBackend.request({
+        url,
+        destination: 'document',
+        signal: options.signal,
+      });
+      // A host may resolve a request even after it has been aborted. Never
+      // replace the current document with bytes from that stale navigation.
+      if (options.signal?.aborted) return;
       if (!networkResponseOk(res)) throw new Error(`HTTP ${res.status} al cargar ${url}`);
       const text = networkResponseText(res);
       await this.loadDocument(text, url);
     } catch (err: any) {
+      if (options.signal?.aborted) return;
       this.loadError = `No se pudo cargar el documento: ${err.message}`;
       this.log(this.loadError, 'error', 'engine');
       if (err?.stack) this.log(String(err.stack).split('\n').slice(0, 40).join('\n'), 'error', 'engine');
