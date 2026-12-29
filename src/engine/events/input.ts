@@ -32,6 +32,7 @@ export class InputController {
     element: Element; box: Box; startX: number; startY: number;
     startWidth: number; startHeight: number; handle: ResizeControlGeometry;
   } | null = null;
+  private composition: { target: Element; start: number; end: number } | null = null;
 
   constructor(canvas: HTMLCanvasElement, engine: any) {
     this.canvas = canvas;
@@ -49,6 +50,89 @@ export class InputController {
     this.pointerCaptureTargets.clear();
     this.pendingPointerCaptureTargets.clear();
     this.pointerDetails.clear();
+    this.composition = null;
+  }
+
+  private editableTarget(): Element | null {
+    const target = this.engine.focusedElement;
+    if (!target || (target.tagName !== 'input' && target.tagName !== 'textarea')
+      || target.disabled || target.readOnly) return null;
+    return target;
+  }
+
+  private replaceEditableRange(target: Element, start: number, end: number, text: string, inputType: string): number {
+    const value = String(target.value ?? '');
+    const from = Math.max(0, Math.min(value.length, Math.floor(start)));
+    const to = Math.max(from, Math.min(value.length, Math.floor(end)));
+    const next = value.slice(0, from) + text + value.slice(to);
+    target._setValueFromUserInput(next);
+    (target as any)._caret = from + text.length;
+    (target as any)._selectionStart = undefined;
+    (target as any)._selectionEnd = undefined;
+    dispatchEvent(target, new EngineEvent('input', {
+      data: text, inputType, isComposing: inputType === 'insertCompositionText',
+      bubbles: true, cancelable: false,
+    }));
+    this.engine.requestPaint();
+    return from + text.length;
+  }
+
+  setSelection(start: number, end: number): void {
+    const target = this.editableTarget();
+    if (!target) return;
+    const length = String(target.value ?? '').length;
+    const from = Math.max(0, Math.min(length, Math.floor(Number(start) || 0)));
+    const to = Math.max(0, Math.min(length, Math.floor(Number(end) || 0)));
+    (target as any)._selectionStart = Math.min(from, to);
+    (target as any)._selectionEnd = Math.max(from, to);
+    (target as any)._caret = to;
+    this.composition = null;
+  }
+
+  setComposingText(text: string): void {
+    const target = this.editableTarget();
+    if (!target) return;
+    const value = String(target.value ?? '');
+    const selectionStart = Number((target as any)._selectionStart);
+    const selectionEnd = Number((target as any)._selectionEnd);
+    const caret = Math.max(0, Math.min(value.length, Number((target as any)._caret) || 0));
+    const start = this.composition?.target === target ? this.composition.start
+      : Number.isFinite(selectionStart) && Number.isFinite(selectionEnd) ? Math.min(selectionStart, selectionEnd) : caret;
+    const end = this.composition?.target === target ? this.composition.end
+      : Number.isFinite(selectionStart) && Number.isFinite(selectionEnd) ? Math.max(selectionStart, selectionEnd) : caret;
+    const bounded = String(text).slice(0, 4096);
+    const nextCaret = this.replaceEditableRange(target, start, end, bounded, 'insertCompositionText');
+    this.composition = { target, start, end: nextCaret };
+  }
+
+  finishComposingText(): void {
+    this.composition = null;
+  }
+
+  commitText(text: string): void {
+    const target = this.editableTarget();
+    if (!target) return;
+    const value = String(target.value ?? '');
+    const selectionStart = Number((target as any)._selectionStart);
+    const selectionEnd = Number((target as any)._selectionEnd);
+    const caret = Math.max(0, Math.min(value.length, Number((target as any)._caret) || 0));
+    const start = this.composition?.target === target ? this.composition.start
+      : Number.isFinite(selectionStart) && Number.isFinite(selectionEnd) ? Math.min(selectionStart, selectionEnd) : caret;
+    const end = this.composition?.target === target ? this.composition.end
+      : Number.isFinite(selectionStart) && Number.isFinite(selectionEnd) ? Math.max(selectionStart, selectionEnd) : caret;
+    this.replaceEditableRange(target, start, end, String(text).slice(0, 4096), 'insertText');
+    this.composition = null;
+  }
+
+  deleteSurroundingText(beforeLength: number, afterLength: number): void {
+    const target = this.editableTarget();
+    if (!target) return;
+    const value = String(target.value ?? '');
+    const caret = Math.max(0, Math.min(value.length, Number((target as any)._caret) || 0));
+    const before = Math.max(0, Math.min(65_536, Math.floor(Number(beforeLength) || 0)));
+    const after = Math.max(0, Math.min(65_536, Math.floor(Number(afterLength) || 0)));
+    this.replaceEditableRange(target, Math.max(0, caret - before), Math.min(value.length, caret + after), '', 'deleteContent');
+    this.composition = null;
   }
 
   setPointerCapture(target: Element, pointerId: number): void {
