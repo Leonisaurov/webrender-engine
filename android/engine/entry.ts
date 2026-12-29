@@ -543,6 +543,8 @@ const androidPageRuntime = async (engine: RenderEngine): Promise<EngineScriptRun
 
 const networkBackend: NetworkBackend = {
   async request(request) {
+    const page = activeEngine;
+    const url = page ? page.resources.resolveUrl(request.url, page.currentUrl) : request.url;
     if ((request.method ?? 'GET').toUpperCase() !== 'GET' || request.body != null ||
         Object.keys(request.headers ?? {}).length > 0) {
       throw new Error('Android resource bridge supports header-free GET requests only');
@@ -553,18 +555,18 @@ const networkBackend: NetworkBackend = {
       throw new Error('Page JavaScript networking is not available in the Android runtime');
     }
     if (request.destination === 'module' && request.initiatorUrl) {
-      const requestOrigin = androidHttpOrigin(request.url);
+      const requestOrigin = androidHttpOrigin(url);
       const initiatorOrigin = androidHttpOrigin(request.initiatorUrl);
       if (!requestOrigin || requestOrigin !== initiatorOrigin) {
         throw new Error('Cross-origin Android module scripts are blocked');
       }
     }
     if (request.destination !== 'document' &&
-        /^https:/i.test(request.initiatorUrl ?? '') && /^http:/i.test(request.url)) {
+        /^https:/i.test(request.initiatorUrl ?? '') && /^http:/i.test(url)) {
       throw new Error('HTTPS pages cannot load cleartext HTTP subresources');
     }
     return nativeResourceRequest(
-      request.url,
+      url,
       request.destination,
       request.method ?? 'GET',
     ) as NetworkResponse;

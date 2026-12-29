@@ -561,6 +561,64 @@ export class DomNode {
     return true;
   }
 
+  isSameNode(otherNode: DomNode | null): boolean {
+    return otherNode === this;
+  }
+
+  compareDocumentPosition(otherNode: DomNode | null): number {
+    if (!otherNode || otherNode === this) return 0;
+    const rootAndPath = (node: DomNode): { root: DomNode; path: DomNode[] } => {
+      const path: DomNode[] = [];
+      let root = node;
+      for (let parent = node.parentNode; parent; parent = parent.parentNode) {
+        path.unshift(root);
+        root = parent;
+      }
+      path.unshift(root);
+      return { root, path };
+    };
+    const left = rootAndPath(this), right = rootAndPath(otherNode);
+    if (left.root !== right.root) return 1 | 4 | 32;
+    let index = 0;
+    while (index < left.path.length && index < right.path.length && left.path[index] === right.path[index]) index++;
+    if (index === left.path.length) return 4 | 16;
+    if (index === right.path.length) return 2 | 8;
+    const parent = left.path[index - 1];
+    return parent.childNodes.indexOf(right.path[index]) > parent.childNodes.indexOf(left.path[index]) ? 4 : 2;
+  }
+
+  lookupNamespaceURI(prefix: string | null): string | null {
+    const wanted = prefix == null ? '' : String(prefix);
+    for (let node: DomNode | null = this; node; node = node.parentNode) {
+      if (!(node instanceof Element)) continue;
+      if ((wanted === node.prefix || wanted === '' && node.prefix === null) && node.namespaceURI) return node.namespaceURI;
+      const attribute = wanted ? `xmlns:${wanted}` : 'xmlns';
+      const value = node.getAttribute(attribute);
+      if (value !== null) return value || null;
+    }
+    if (wanted === 'xml') return 'http://www.w3.org/XML/1998/namespace';
+    if (wanted === 'xmlns') return 'http://www.w3.org/2000/xmlns/';
+    return null;
+  }
+
+  lookupPrefix(namespace: string | null): string | null {
+    if (namespace == null) return null;
+    for (let node: DomNode | null = this; node; node = node.parentNode) {
+      if (!(node instanceof Element)) continue;
+      if (node.prefix && node.namespaceURI === namespace) return node.prefix;
+      for (const attribute of node.getAttributeNames()) {
+        if (attribute.startsWith('xmlns:') && node.getAttribute(attribute) === namespace) return attribute.slice(6);
+      }
+    }
+    if (namespace === 'http://www.w3.org/XML/1998/namespace') return 'xml';
+    if (namespace === 'http://www.w3.org/2000/xmlns/') return 'xmlns';
+    return null;
+  }
+
+  isDefaultNamespace(namespace: string | null): boolean {
+    return this.lookupNamespaceURI(null) === namespace;
+  }
+
   /** Clone a represented DOM subtree without mutating or observing either tree. */
   cloneNode(deep = false): DomNode {
     let workItems = 0;
