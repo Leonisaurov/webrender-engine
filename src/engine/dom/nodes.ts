@@ -591,7 +591,8 @@ export class DomNode {
     const wanted = prefix == null ? '' : String(prefix);
     for (let node: DomNode | null = this; node; node = node.parentNode) {
       if (!(node instanceof Element)) continue;
-      if ((wanted === node.prefix || wanted === '' && node.prefix === null) && node.namespaceURI) return node.namespaceURI;
+      const nodePrefix = node.nodeName.includes(':') ? node.nodeName.slice(0, node.nodeName.indexOf(':')) : null;
+      if ((wanted === nodePrefix || wanted === '' && nodePrefix === null) && node.namespaceURI) return node.namespaceURI;
       const attribute = wanted ? `xmlns:${wanted}` : 'xmlns';
       const value = node.getAttribute(attribute);
       if (value !== null) return value || null;
@@ -605,7 +606,8 @@ export class DomNode {
     if (namespace == null) return null;
     for (let node: DomNode | null = this; node; node = node.parentNode) {
       if (!(node instanceof Element)) continue;
-      if (node.prefix && node.namespaceURI === namespace) return node.prefix;
+      const nodePrefix = node.nodeName.includes(':') ? node.nodeName.slice(0, node.nodeName.indexOf(':')) : null;
+      if (nodePrefix && node.namespaceURI === namespace) return nodePrefix;
       for (const attribute of node.getAttributeNames()) {
         if (attribute.startsWith('xmlns:') && node.getAttribute(attribute) === namespace) return attribute.slice(6);
       }
