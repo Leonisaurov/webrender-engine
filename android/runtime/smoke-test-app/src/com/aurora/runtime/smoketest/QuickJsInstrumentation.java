@@ -797,7 +797,7 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     + "+':replace='+replaceSyncOk+'/'+replaceSyncImportOk+'/'+replaceAsyncOk+'/'+replaceTimerBeforeResponse+':crypto='+cryptoOk+':digest='+cryptoDigestOk"
                     + "+':textEncoding='+textEncodingOk+':textError='+textEncodingError+':file='+fileApiOk+':fileError='+fileApiError"
                     + "}).catch(error=>{document.getElementById('guest-font-status').textContent='CSSOM_REPLACE_ERROR:'+error.message})}).catch(error=>{"
-                    + "document.getElementById('guest-font-status').textContent='GUEST_FONT_ERROR:'+error.message})"
+                    + "const output=document.getElementById('guest-font-status');output.textContent='GUEST_FONT_ERROR:'+error.message+':stage='+output.textContent+':'+String(error.stack||'').slice(0,1024)})"
                     + "</script></body></html>";
             String fontPage = runtime.evaluateAwaitingPromise("AuroraAndroid.load(" + JSONObject.quote(fontHtml)
                             + ",320,600,'http://127.0.0.1:4174/font.html')",
