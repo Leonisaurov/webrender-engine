@@ -30,7 +30,19 @@ function argsSafe(args: unknown[]): boolean { return args.length <= 16 && args.e
 export function pageCanvasSurface(node: object): HTMLCanvasElement | undefined {
   const s = surfaces.get(node) ?? glSurface(node) ?? gpuSurface(node);
   // Never paint a stale bitmap if attributes changed outside the guest bridge.
-  return s && s.canvas.width === dimension(s.node, 'width') && s.canvas.height === dimension(s.node, 'height') ? s.canvas : undefined;
+  if (s) {
+    return s.canvas.width === dimension(s.node, 'width') && s.canvas.height === dimension(s.node, 'height')
+      ? s.canvas
+      : undefined;
+  }
+  // Native platform recorders attach their private surface to the DOM canvas
+  // node instead of registering a browser CanvasRenderingContext2D surface.
+  // Keep the shared painter as the single place that composites that surface.
+  const nativeSurface = (node as { _androidCanvasRecorder?: { canvas?: HTMLCanvasElement } })
+    ._androidCanvasRecorder?.canvas;
+  const nativeNode = node as Node;
+  return nativeSurface && nativeSurface.width === dimension(nativeNode, 'width') &&
+    nativeSurface.height === dimension(nativeNode, 'height') ? nativeSurface : undefined;
 }
 
 export class CanvasRegistry {

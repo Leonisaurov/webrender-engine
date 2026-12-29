@@ -84,22 +84,24 @@ try {
   engine.document.body.appendChild(sheetProbe);
   const sheet = engine.styleSheets.find(candidate => candidate.ownerNode?.tagName === 'style');
   assert.ok(sheet, 'loaded inline stylesheet retains its owner node');
-  const activeColor = engine.getComputedStyleInfo(sheetProbe).computed.color;
+  const computedColor = () => new Map(engine.getComputedStyleInfo(sheetProbe).computed).get('color');
+  const activeColor = computedColor();
   assert.equal(engine.setStyleSheetDisabled(sheet, true), true);
-  const disabledColor = engine.getComputedStyleInfo(sheetProbe).computed.color;
-  assert.notEqual(disabledColor, activeColor, 'disabling a sheet removes its rules from shared cascade');
+  const disabledColor = computedColor();
+  assert.notEqual(disabledColor, activeColor,
+    `disabling a sheet removes its rules from shared cascade (active=${activeColor}, disabled=${disabledColor})`);
   assert.equal(engine.setStyleSheetDisabled(sheet, false), true);
   assert.equal(engine.setStyleSheetMedia(sheet, '(min-width: 500px)'), true);
-  const unmatchedMediaColor = engine.getComputedStyleInfo(sheetProbe).computed.color;
+  const unmatchedMediaColor = computedColor();
   assert.notEqual(unmatchedMediaColor, activeColor, 'nonmatching owner media excludes the sheet');
   assert.equal(engine.setStyleSheetMedia(sheet, 'all'), true);
-  assert.equal(engine.getComputedStyleInfo(sheetProbe).computed.color, activeColor,
+  assert.equal(computedColor(), activeColor,
     'updating owner media restores the sheet rules');
   const loadFonts = engine.loadApplicableFontFaces.bind(engine);
   engine.loadApplicableFontFaces = async () => {};
   assert.equal(engine.replaceStyleSheetRules(sheet,
     'canvas { display:block; width:80px; height:40px; object-fit:fill; } .sheet-probe { color: rgb(56, 34, 12); }'), true);
-  assert.equal(engine.getComputedStyleInfo(sheetProbe).computed.color, 'rgb(56, 34, 12)',
+  assert.equal(computedColor(), 'rgb(56, 34, 12)',
     'replaceSync updates shared cascade rules');
   let importedStylesheetUrl = '';
   assert.equal(await engine.replaceStyleSheetRulesAsync(sheet,
@@ -110,14 +112,14 @@ try {
       },
     }), true);
   assert.equal(importedStylesheetUrl, 'https://aurora.test/replacement.css');
-  assert.equal(engine.getComputedStyleInfo(sheetProbe).computed.color, 'rgb(12, 34, 56)',
+  assert.equal(computedColor(), 'rgb(12, 34, 56)',
     'async replacement expands imports before applying the shared rule set');
   let finishPendingFontLoad;
   engine.loadApplicableFontFaces = () => new Promise(resolve => { finishPendingFontLoad = resolve; });
   assert.equal(await engine.replaceStyleSheetRulesAsync(sheet,
     'canvas { display:block; width:80px; height:40px; object-fit:fill; } .sheet-probe { color: rgb(56, 34, 12); }'), true,
     'stylesheet replacement settles after its rules commit without waiting on font loading');
-  assert.equal(engine.getComputedStyleInfo(sheetProbe).computed.color, 'rgb(56, 34, 12)');
+  assert.equal(computedColor(), 'rgb(56, 34, 12)');
   finishPendingFontLoad();
   engine.loadApplicableFontFaces = loadFonts;
 
