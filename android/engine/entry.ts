@@ -394,10 +394,16 @@ type PendingStylesheetLoad = {
   startAttempts: number;
   timer?: unknown;
   state: 'queued' | 'active' | 'done';
+  outcome?: string;
+  responseStatus?: number;
+  responseLength?: number;
 };
 
 const pendingStylesheetLoads: PendingStylesheetLoad[] = [];
 const activeStylesheetRequests = new Set<PendingStylesheetLoad>();
+const completedStylesheetLoadDiagnostics: Array<{
+  outcome: string; retries: number; responseStatus: number | null; responseLength: number | null;
+}> = [];
 let activeStylesheetLoads = 0;
 const MAX_ACTIVE_STYLESHEET_LOADS = 2;
 const MAX_PENDING_STYLESHEET_LOADS = 8;
@@ -412,6 +418,13 @@ function finishStylesheetLoad(
   if (request.state === 'done') return;
   const wasActive = request.state === 'active';
   request.state = 'done';
+  completedStylesheetLoadDiagnostics.push({
+    outcome: request.outcome ?? (value === null ? 'unclassified-null' : 'ok'),
+    retries: request.startAttempts,
+    responseStatus: request.responseStatus ?? null,
+    responseLength: request.responseLength ?? null,
+  });
+  if (completedStylesheetLoadDiagnostics.length > 8) completedStylesheetLoadDiagnostics.shift();
   const queuedIndex = pendingStylesheetLoads.indexOf(request);
   if (queuedIndex >= 0) pendingStylesheetLoads.splice(queuedIndex, 1);
   if (request.timer !== undefined) scheduler.clearTimeout(request.timer);
@@ -440,6 +453,7 @@ function pumpStylesheetLoads(): void {
     const poll = () => {
       request.timer = undefined;
       if (request.signal?.aborted) {
+        request.outcome = 'aborted';
         finishStylesheetLoad(request, null, true);
         return;
       }
@@ -449,6 +463,7 @@ function pumpStylesheetLoads(): void {
             JSON.stringify({ headers: {}, hasBody: false, bodyLength: 0 })));
           if (requestId === -1) {
             if (++request.startAttempts > MAX_STYLESHEET_START_RETRIES) {
+              request.outcome = 'start-retry-limit';
               finishStylesheetLoad(request, null);
               return;
             }
@@ -456,11 +471,13 @@ function pumpStylesheetLoads(): void {
             return;
           }
           if (!Number.isSafeInteger(requestId) || requestId <= 0) {
+            request.outcome = 'invalid-request-id';
             finishStylesheetLoad(request, null);
             return;
           }
           request.requestId = requestId;
         } catch {
+          request.outcome = 'start-error';
           finishStylesheetLoad(request, null);
           return;
         }
@@ -472,11 +489,22 @@ function pumpStylesheetLoads(): void {
           return;
         }
         if (typeof response === 'object' && '__auroraError' in response) {
+          request.outcome = 'native-error';
           finishStylesheetLoad(request, null);
           return;
         }
-        finishStylesheetLoad(request, response && networkResponseOk(response) ? networkResponseText(response) : null);
+        request.responseStatus = response?.status ?? undefined;
+        if (response && networkResponseOk(response)) {
+          const text = networkResponseText(response);
+          request.responseLength = text.length;
+          request.outcome = 'ok';
+          finishStylesheetLoad(request, text);
+        } else {
+          request.outcome = 'http-error';
+          finishStylesheetLoad(request, null);
+        }
       } catch {
+        request.outcome = 'poll-error';
         finishStylesheetLoad(request, null, true);
       }
     };
@@ -885,6 +913,7 @@ host.AuroraAndroid = Object.freeze({
     queued: number;
     requests: Array<{ state: string; retries: number; started: boolean; timerPending: boolean; aborted: boolean }>;
     replacements: Array<{ state: string; stage: string; loaderCalls: number }>;
+    recentLoads: Array<{ outcome: string; retries: number; responseStatus: number | null; responseLength: number | null }>;
   } {
     return {
       active: activeStylesheetLoads,
@@ -897,6 +926,7 @@ host.AuroraAndroid = Object.freeze({
         aborted: !!request.signal?.aborted,
       })),
       replacements: activeGuestRuntime?.stylesheetReplacementDiagnostics() ?? [],
+      recentLoads: completedStylesheetLoadDiagnostics.slice(-8),
     };
   },
   setVisibilityState(state: 'visible' | 'hidden'): string {
