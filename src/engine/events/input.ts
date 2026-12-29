@@ -6,6 +6,12 @@ import { Element, ELEMENT_NODE } from '../dom/nodes';
 import { EngineEvent, dispatchEvent, hitTest, hitTestAll, isFocusable, HitResult } from './events';
 import { Box, ResizeControlGeometry, resizeControlGeometry } from '../layout/box';
 
+type ActiveTouchPoint = {
+  identifier: number; target: Element; screenX: number; screenY: number;
+  clientX: number; clientY: number; pageX: number; pageY: number;
+  radiusX: number; radiusY: number; rotationAngle: number; force: number;
+};
+
 export class InputController {
   private static readonly MAX_GET_FORM_ENTRIES = 1024;
   private static readonly MAX_GET_FORM_URL_LENGTH = 65536;
@@ -15,6 +21,11 @@ export class InputController {
   downElement: Element | null = null;
   downPoint = { x: 0, y: 0 };
   lastPoint = { x: 0, y: 0 };
+  private readonly activeTouchPoints = new Map<number, ActiveTouchPoint>();
+  private readonly activePointers = new Set<number>();
+  private readonly pointerCaptureTargets = new Map<number, Element>();
+  private readonly pendingPointerCaptureTargets = new Map<number, Element | null>();
+  private readonly pointerDetails = new Map<number, { pointerType: string; isPrimary: boolean }>();
   private _detach: Array<() => void> = [];
   private resizeOutsideDetach: Array<() => void> = [];
   private resizeDrag: {
@@ -33,6 +44,71 @@ export class InputController {
     this._detach = [];
     this.resizeDrag = null;
     this.stopResizeOutsideTracking();
+    this.activeTouchPoints.clear();
+    this.activePointers.clear();
+    this.pointerCaptureTargets.clear();
+    this.pendingPointerCaptureTargets.clear();
+    this.pointerDetails.clear();
+  }
+
+  setPointerCapture(target: Element, pointerId: number): void {
+    const id = Number(pointerId);
+    if (!Number.isSafeInteger(id) || id < 0 || !this.activePointers.has(id)) {
+      throw Object.assign(new Error('The pointer is not active'), { name: 'NotFoundError' });
+    }
+    if (!target || target.nodeType !== 1 || target.ownerDocument !== this.engine.document || target.isConnected === false) {
+      throw Object.assign(new Error('Pointer capture requires a connected Element'), { name: 'InvalidStateError' });
+    }
+    this.pendingPointerCaptureTargets.set(id, target);
+  }
+
+  releasePointerCapture(target: Element, pointerId: number): void {
+    const id = Number(pointerId);
+    if (!Number.isSafeInteger(id) || id < 0 || !this.activePointers.has(id)) return;
+    const pendingTarget = this.pendingPointerCaptureTargets.has(id)
+      ? this.pendingPointerCaptureTargets.get(id)
+      : this.pointerCaptureTargets.get(id);
+    if (pendingTarget === target) this.pendingPointerCaptureTargets.set(id, null);
+  }
+
+  hasPointerCapture(target: Element, pointerId: number): boolean {
+    const id = Number(pointerId);
+    if (!Number.isSafeInteger(id) || id < 0 || !this.activePointers.has(id)) return false;
+    if (this.pendingPointerCaptureTargets.has(id)) return this.pendingPointerCaptureTargets.get(id) === target;
+    return this.pointerCaptureTargets.get(id) === target;
+  }
+
+  private dispatchPointerCaptureEvent(type: 'gotpointercapture' | 'lostpointercapture', target: Element,
+    pointerId: number, event: any): void {
+    const details = this.pointerDetails.get(pointerId);
+    dispatchEvent(target, new EngineEvent(type, {
+      pointerId,
+      pointerType: details?.pointerType ?? (typeof event.pointerType === 'string' ? event.pointerType : ''),
+      isPrimary: details?.isPrimary ?? !!event.isPrimary,
+      bubbles: true,
+      cancelable: false,
+    }));
+  }
+
+  private applyPendingPointerCapture(pointerId: number): void {
+    if (!this.pendingPointerCaptureTargets.has(pointerId)) {
+      if (this.pointerCaptureTargets.get(pointerId)?.isConnected === false) {
+        this.pendingPointerCaptureTargets.set(pointerId, null);
+      } else return;
+    }
+    let next = this.pendingPointerCaptureTargets.get(pointerId) ?? null;
+    if (next?.isConnected === false) next = null;
+    this.pendingPointerCaptureTargets.delete(pointerId);
+    const previous = this.pointerCaptureTargets.get(pointerId) ?? null;
+    if (previous === next) return;
+    if (previous) {
+      this.pointerCaptureTargets.delete(pointerId);
+      this.dispatchPointerCaptureEvent('lostpointercapture', previous, pointerId, {});
+    }
+    if (next && this.activePointers.has(pointerId)) {
+      this.pointerCaptureTargets.set(pointerId, next);
+      this.dispatchPointerCaptureEvent('gotpointercapture', next, pointerId, {});
+    }
   }
 
   private on(target: any, type: string, fn: (e: any) => void, opts?: any) {
@@ -50,6 +126,76 @@ export class InputController {
       const scroll = this.engine.rootScroll;
       return { clientX, clientY, docX: clientX + scroll.x, docY: clientY + scroll.y };
     };
+
+    const dispatchPointer = (type: string, e: any) => {
+      const p = toDoc(e);
+      const pointerId = Number(e.pointerId);
+      const validPointerId = Number.isSafeInteger(pointerId) && pointerId >= 0;
+      if (type === 'pointerdown' && validPointerId) {
+        this.activePointers.add(pointerId);
+        this.pointerDetails.set(pointerId, {
+          pointerType: typeof e.pointerType === 'string' ? e.pointerType : '',
+          isPrimary: !!e.isPrimary,
+        });
+      } else if (validPointerId) this.applyPendingPointerCapture(pointerId);
+
+      const hit = this.hit(p);
+      const target = (validPointerId ? this.pointerCaptureTargets.get(pointerId) : null)
+        ?? hit?.element ?? this.engine.document?.documentElement ?? null;
+      if (!target) return;
+      const accepted = dispatchEvent(target, new EngineEvent(type, {
+        clientX: p.clientX, clientY: p.clientY, pageX: p.docX, pageY: p.docY,
+        pointerId: e.pointerId, pointerType: e.pointerType, isPrimary: e.isPrimary,
+        width: e.width, height: e.height, pressure: e.pressure,
+        tangentialPressure: e.tangentialPressure, tiltX: e.tiltX, tiltY: e.tiltY, twist: e.twist,
+        button: e.button, buttons: e.buttons,
+        altKey: e.altKey, ctrlKey: e.ctrlKey, shiftKey: e.shiftKey, metaKey: e.metaKey,
+        bubbles: true, cancelable: type === 'pointerdown' || type === 'pointerup',
+      }));
+      if (!accepted) e.preventDefault?.();
+
+      if ((type === 'pointerup' || type === 'pointercancel') && validPointerId) {
+        const captured = this.pointerCaptureTargets.get(pointerId);
+        this.pendingPointerCaptureTargets.delete(pointerId);
+        this.activePointers.delete(pointerId);
+        this.pointerDetails.delete(pointerId);
+        this.pointerCaptureTargets.delete(pointerId);
+        if (captured) this.dispatchPointerCaptureEvent('lostpointercapture', captured, pointerId, e);
+      }
+
+      if (e.pointerType !== 'touch' || !validPointerId) return;
+      const identifier = pointerId;
+      const previous = this.activeTouchPoints.get(identifier);
+      if (type !== 'pointerdown' && !previous) return;
+      const touchTarget = previous?.target ?? target;
+      const touch: ActiveTouchPoint = {
+        identifier, target: touchTarget,
+        screenX: Number(e.screenX) || 0, screenY: Number(e.screenY) || 0,
+        clientX: p.clientX, clientY: p.clientY, pageX: p.docX, pageY: p.docY,
+        radiusX: Math.max(0, Number(e.width) || 1) / 2,
+        radiusY: Math.max(0, Number(e.height) || 1) / 2,
+        rotationAngle: Number(e.twist) || 0,
+        force: Math.max(0, Math.min(1, Number(e.pressure) || 0)),
+      };
+      const touchType = type === 'pointerdown' ? 'touchstart'
+        : type === 'pointermove' ? 'touchmove'
+          : type === 'pointerup' ? 'touchend' : 'touchcancel';
+      if (type === 'pointerdown' || type === 'pointermove') this.activeTouchPoints.set(identifier, touch);
+      else this.activeTouchPoints.delete(identifier);
+      const touches = [...this.activeTouchPoints.values()].slice(0, 10);
+      const touchAccepted = dispatchEvent(touchTarget, new EngineEvent(touchType, {
+        clientX: p.clientX, clientY: p.clientY, pageX: p.docX, pageY: p.docY,
+        touches,
+        targetTouches: touches.filter(item => item.target === touchTarget),
+        changedTouches: [touch],
+        bubbles: true, cancelable: true,
+      }));
+      if (!touchAccepted) e.preventDefault?.();
+    };
+
+    for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) {
+      this.on(canvas, type, event => dispatchPointer(type, event));
+    }
 
     this.on(canvas, 'mousemove', (e: MouseEvent) => {
       const p = toDoc(e);

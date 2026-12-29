@@ -877,7 +877,9 @@ export class RenderEngine {
       ...parsed.rules.filter(rule => !('type' in rule && rule.type === 'import')));
     sheet.layerOrder = parsed.layerOrder;
     this.invalidate('style');
-    void this.loadApplicableFontFaces().then(() => this.invalidate('layout')).catch(() => undefined);
+    void this.loadApplicableFontFaces().then(() => {
+      if (this.styleSheets.includes(sheet)) this.invalidate('layout');
+    }).catch(() => undefined);
     return true;
   }
 
@@ -893,8 +895,9 @@ export class RenderEngine {
     sheet.rules.splice(0, sheet.rules.length, ...replacement.rules);
     sheet.layerOrder = replacement.layerOrder;
     this.invalidate('style');
-    await this.loadApplicableFontFaces();
-    this.invalidate('layout');
+    void this.loadApplicableFontFaces().then(() => {
+      if (this.styleSheets.includes(sheet)) this.invalidate('layout');
+    }).catch(() => undefined);
     return true;
   }
 

@@ -104,6 +104,15 @@ try {
   assert.equal(importedStylesheetUrl, 'https://aurora.test/replacement.css');
   assert.equal(engine.getComputedStyleInfo(sheetProbe).computed.color, 'rgb(12, 34, 56)',
     'async replacement expands imports before applying the shared rule set');
+  const loadFonts = engine.loadApplicableFontFaces.bind(engine);
+  let finishPendingFontLoad;
+  engine.loadApplicableFontFaces = () => new Promise(resolve => { finishPendingFontLoad = resolve; });
+  assert.equal(await engine.replaceStyleSheetRulesAsync(sheet,
+    'canvas { display:block; width:80px; height:40px; object-fit:fill; } .sheet-probe { color: rgb(56, 34, 12); }'), true,
+    'stylesheet replacement settles after its rules commit without waiting on font loading');
+  assert.equal(engine.getComputedStyleInfo(sheetProbe).computed.color, 'rgb(56, 34, 12)');
+  finishPendingFontLoad();
+  engine.loadApplicableFontFaces = loadFonts;
 
   const element = engine.document.getElementById('page-canvas');
   assert.ok(element);
