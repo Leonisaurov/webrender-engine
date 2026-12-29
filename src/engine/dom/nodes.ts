@@ -1677,6 +1677,9 @@ export class Element extends DomNode {
       field._value = null;
       field._valueWasChangedByUser = false;
       field._state.checked = undefined;
+      if (field.tagName === 'input' && field.type.toLowerCase() === 'checkbox') {
+        (field as any).indeterminate = false;
+      }
       field._onAttrsChanged?.();
       if (field.tagName === 'select') {
         const options = field.querySelectorAll('option', MAX_DOM_TRAVERSAL_NODES);
