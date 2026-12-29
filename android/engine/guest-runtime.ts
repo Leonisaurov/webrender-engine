@@ -2267,6 +2267,13 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
 
   private nodeGet(id: unknown, key: unknown): any {
     const node = this.node(id);
+    if (node.tagName === 'select' && key === 'selectedIndex') {
+      return node.querySelectorAll('option').findIndex((option: any) => !!option.selected);
+    }
+    if (node.tagName === 'option' && key === 'index') {
+      return node.parentElement?.tagName === 'select'
+        ? node.parentElement.querySelectorAll('option').indexOf(node) : -1;
+    }
     if (node.nodeType === 9 && typeof key === 'string') {
       if (['documentElement', 'head', 'body', 'doctype', 'title', 'compatMode'].includes(key)) return this.value(node[key]);
       if (key === 'URL' || key === 'documentURI') return 'about:blank';
@@ -2415,6 +2422,13 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
       return true;
     }
     if (key === 'valueAsNumber') value = Number.isFinite(Number(value)) ? String(Number(value)) : '';
+    if (key === 'selectedIndex' && node.tagName === 'select') {
+      const options = node.querySelectorAll('option');
+      const selectedIndex = Math.trunc(Number(value));
+      for (let index = 0; index < options.length; index++) options[index].selected = index === selectedIndex;
+      node._value = null;
+      return true;
+    }
     if (key === 'innerText') { node.textContent = String(value); return true; }
     if (key === 'selectionStart' || key === 'selectionEnd') {
       const selection = Math.max(0, Math.min(String(node.value ?? '').length, Math.trunc(Number(value) || 0)));

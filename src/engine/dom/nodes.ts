@@ -1450,8 +1450,12 @@ export class Element extends DomNode {
   get name(): string { return this.getAttribute('name') ?? ''; }
   set name(v: string) { this.setAttribute('name', v); }
   get value(): string {
-    if (this.tagName === 'input' && (this.type === 'checkbox' || this.type === 'radio')) return this.getAttribute('value') ?? 'on';
-    if (this.tagName === 'select') return this._value ?? '';
+    if (this.tagName === 'input' && (this.type === 'checkbox' || this.type === 'radio')) return this._value ?? this.getAttribute('value') ?? 'on';
+    if (this.tagName === 'select') {
+      if (this._value !== null) return this._value;
+      const selected = this.querySelectorAll('option').find((option) => (option as any).selected && !option.disabled);
+      return selected?.value ?? '';
+    }
     if (this.tagName === 'textarea') return this._value ?? this.defaultValue;
     return this._value ?? this.getAttribute('value') ?? '';
   }
@@ -1674,6 +1678,12 @@ export class Element extends DomNode {
       field._valueWasChangedByUser = false;
       field._state.checked = undefined;
       field._onAttrsChanged?.();
+      if (field.tagName === 'select') {
+        const options = field.querySelectorAll('option', MAX_DOM_TRAVERSAL_NODES);
+        let selected = options.filter((option) => (option as any).defaultSelected ?? option.hasAttribute('selected'));
+        if (selected.length === 0 && !field.hasAttribute('multiple') && options.length > 0) selected = [options[0]];
+        for (const option of options) (option as any).selected = selected.includes(option);
+      }
       if (this.tagName === 'form' && field.tagName === 'input'
         && field.type.toLowerCase() === 'radio' && field.checked) {
         const name = field.getAttribute('name') ?? '';
