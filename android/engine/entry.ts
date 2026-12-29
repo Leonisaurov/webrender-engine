@@ -880,6 +880,19 @@ host.AuroraAndroid = Object.freeze({
       moduleEvaluations: activeEngine?.moduleScriptEvaluations ?? 0,
     };
   },
+  getStylesheetDiagnostics(): { active: number; queued: number; requests: Array<{ state: string; retries: number; started: boolean; timerPending: boolean; aborted: boolean }> } {
+    return {
+      active: activeStylesheetLoads,
+      queued: pendingStylesheetLoads.length,
+      requests: [...activeStylesheetRequests].slice(0, 8).map(request => ({
+        state: request.state,
+        retries: request.startAttempts,
+        started: request.requestId !== undefined,
+        timerPending: request.timer !== undefined,
+        aborted: !!request.signal?.aborted,
+      })),
+    };
+  },
   setVisibilityState(state: 'visible' | 'hidden'): string {
     if (state !== 'visible' && state !== 'hidden') throw new TypeError('Document visibility state must be visible or hidden');
     pageVisibilityState = state;

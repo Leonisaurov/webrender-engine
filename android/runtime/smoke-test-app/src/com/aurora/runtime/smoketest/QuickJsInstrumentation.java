@@ -853,9 +853,11 @@ public final class QuickJsInstrumentation extends Instrumentation {
                         "read-web-font-errors.js", 2_000);
                 String fontDiagnostics = runtime.evaluate("JSON.stringify(AuroraAndroid.getModuleDiagnostics())",
                         "read-web-font-diagnostics.js", 2_000);
+                String stylesheetDiagnostics = runtime.evaluate("JSON.stringify(AuroraAndroid.getStylesheetDiagnostics())",
+                        "read-web-font-stylesheet-diagnostics.js", 2_000);
                 String failure = "Web Font/CSSOM/crypto fixture failed: callbacks=" + fontCallbacksCompleted
                         + "; page text=" + guestApiResultText + "; page errors=" + fontErrors
-                        + "; diagnostics=" + fontDiagnostics
+                        + "; diagnostics=" + fontDiagnostics + "; stylesheet queue=" + stylesheetDiagnostics
                         + "; scheduled callbacks=" + scheduledCallbackDiagnostics(scheduledFrames, scheduledTimers)
                         + "; callback trace=" + scheduledCallbackTrace()
                         + "; native page resources=" + runtime.pageResourceDiagnostics();
