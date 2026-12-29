@@ -347,10 +347,10 @@ final class AuroraSurfaceFixtureTest {
 
     private static void verifyStrokeTextAndMaxWidth() throws JSONException {
         String json = "["
-                + "{\"op\":\"text\",\"x\":8,\"y\":32,\"text\":\"O\",\"color\":\"#ff0000\","
-                + "\"fontSize\":24,\"fontFamily\":\"sans-serif\",\"textStroke\":true,\"strokeWidth\":2,\"miterLimit\":2.5},"
-                + "{\"op\":\"text\",\"x\":8,\"y\":72,\"text\":\"O\",\"color\":\"#ff0000\",\"fontSize\":24},"
-                + "{\"op\":\"text\",\"x\":40,\"y\":32,\"text\":\"WIDE\",\"color\":\"#000000\","
+                + "{\"op\":\"text\",\"x\":8,\"y\":56,\"text\":\"E\",\"color\":\"#ff0000\","
+                + "\"fontSize\":48,\"fontFamily\":\"sans-serif\",\"textStroke\":true,\"strokeWidth\":2,\"miterLimit\":2.5},"
+                + "{\"op\":\"text\",\"x\":8,\"y\":124,\"text\":\"E\",\"color\":\"#ff0000\",\"fontSize\":48},"
+                + "{\"op\":\"text\",\"x\":40,\"y\":56,\"text\":\"WIDE\",\"color\":\"#000000\","
                 + "\"fontSize\":24,\"maxWidth\":24}]";
         DisplayList list = DisplayList.parse(json);
         List<DisplayList.Command> commands = list.commands();
@@ -359,17 +359,17 @@ final class AuroraSurfaceFixtureTest {
         require(Math.abs(commands.get(2).maxTextWidth - 24f) < 0.001f,
                 "Canvas maxWidth reaches the native text command");
 
-        Bitmap bitmap = AuroraSurfaceView.renderForFixtureTest(list, 120, 88);
+        Bitmap bitmap = AuroraSurfaceView.renderForFixtureTest(list, 120, 136);
         try {
-            int strokeInk = countOpaquePixels(bitmap, 4, 4, 36, 38);
-            int fillInk = countOpaquePixels(bitmap, 4, 44, 36, 78);
+            int strokeInk = countOpaquePixels(bitmap, 4, 4, 64, 60);
+            int fillInk = countOpaquePixels(bitmap, 4, 68, 64, 124);
             require(strokeInk > 0 && strokeInk < fillInk,
-                    "strokeText draws outlined glyphs instead of filling them"
+                    "strokeText draws glyph outlines instead of filling their interior"
                             + " (strokePixels=" + strokeInk + ", fillPixels=" + fillInk
                             + ", strokeStyle=" + commands.get(0).textStroke
                             + ", strokeWidth=" + commands.get(0).width
                             + ", fontSize=" + commands.get(0).fontSize + ")");
-            require(rightmostInk(bitmap, 20, 38) <= 65,
+            require(rightmostInk(bitmap, 40, 60) <= 65,
                     "Canvas maxWidth bounds the rendered native text");
         } finally {
             bitmap.recycle();
