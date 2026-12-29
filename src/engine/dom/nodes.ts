@@ -932,6 +932,7 @@ export class DomNode {
 
 export class Text extends DomNode {
   private _data = '';
+  get nodeName(): string { return '#text'; }
   constructor(data: string) {
     super(TEXT_NODE);
     this.data = data;
@@ -996,6 +997,7 @@ export class Text extends DomNode {
 
 export class Comment extends DomNode {
   private _data = '';
+  get nodeName(): string { return '#comment'; }
   constructor(data: string) {
     super(COMMENT_NODE);
     this.data = data;
