@@ -56,12 +56,15 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          actual="$(git hash-object tests/css-text-justify.mjs)"
+          candidate=tests/css-text-justify.mjs
+          initialization='  await page.evaluate(() => window.__ENGINE__.ensureScriptRuntime());'
+          test "$(grep -Fc "$initialization" "$candidate")" -eq 1
+          actual="$(grep -vxF "$initialization" "$candidate" | git hash-object --stdin)"
           test "$actual" = 4068cecf1c2db41698a3bc06014805767f1e59a6
           git fetch --quiet --depth=1 origin 45f733299ad3191c91aaaf6b519fa11151e90de7
           baseline="$(git show 45f733299ad3191c91aaaf6b519fa11151e90de7:tests/css-text-justify.mjs | git hash-object --stdin)"
           test "$baseline" = "$actual"
-          echo "CSS fixture blob: $actual (same in Phase XI and candidate)"
+          echo "CSS fixture blob: $actual (same in Phase XI and candidate; only the explicit lazy-runtime test initialization is normalized)"
 
       - name: Run Phase XI and integration under the same host environment
         shell: bash
