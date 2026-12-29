@@ -364,7 +364,11 @@ final class AuroraSurfaceFixtureTest {
             int strokeInk = countOpaquePixels(bitmap, 4, 4, 36, 38);
             int fillInk = countOpaquePixels(bitmap, 4, 44, 36, 78);
             require(strokeInk > 0 && strokeInk < fillInk,
-                    "strokeText draws outlined glyphs instead of filling them");
+                    "strokeText draws outlined glyphs instead of filling them"
+                            + " (strokePixels=" + strokeInk + ", fillPixels=" + fillInk
+                            + ", strokeStyle=" + commands.get(0).textStroke
+                            + ", strokeWidth=" + commands.get(0).width
+                            + ", fontSize=" + commands.get(0).fontSize + ")");
             require(rightmostInk(bitmap, 20, 38) <= 65,
                     "Canvas maxWidth bounds the rendered native text");
         } finally {
