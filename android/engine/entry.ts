@@ -613,6 +613,9 @@ const androidPageRuntime = async (engine: RenderEngine): Promise<EngineScriptRun
 };
 
 const networkBackend: NetworkBackend = {
+  resolveUrl(url, baseUrl) {
+    return resolveAndroidResourceUrl(url, baseUrl || activeEngine?.currentUrl || '');
+  },
   async request(request) {
     const page = activeEngine;
     const url = resolveAndroidResourceUrl(request.url, page?.currentUrl ?? '');

@@ -45,6 +45,8 @@ export interface NetworkResponse {
 /** Network operation supplied by the embedding platform. */
 export interface NetworkBackend {
   request(request: NetworkRequest): Promise<NetworkResponse>;
+  /** Optional platform URL resolution for hosts without the browser URL global. */
+  resolveUrl?(url: string, baseUrl: string): string;
 }
 
 export function networkResponseOk(response: NetworkResponse): boolean {

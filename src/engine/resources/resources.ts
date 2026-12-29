@@ -28,6 +28,8 @@ export class ResourceLoader {
 
   resolveUrl(url: string, baseUrl: string): string {
     if (!url) return url;
+    const platformResolved = this.networkBackend.resolveUrl?.(url, baseUrl);
+    if (platformResolved !== undefined) return platformResolved;
     if (url.startsWith('data:')) return url;
     if (url.startsWith('http://') || url.startsWith('https://')) return url;
     if (url.startsWith('//')) {

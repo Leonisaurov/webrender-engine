@@ -3,7 +3,8 @@ import { build } from 'esbuild';
 
 const bundle = await build({
   stdin: {
-    contents: `export { androidHttpOrigin, resolveAndroidResourceUrl } from './android/engine/http-origin.ts';`,
+    contents: `export { androidHttpOrigin, resolveAndroidResourceUrl } from './android/engine/http-origin.ts';
+      export { ResourceLoader } from './src/engine/resources/resources.ts';`,
     resolveDir: process.cwd(),
     sourcefile: 'android-url-origin-test.ts',
   },
@@ -15,7 +16,7 @@ const bundle = await build({
   logLevel: 'silent',
 });
 const moduleUrl = `data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].contents).toString('base64')}`;
-const { androidHttpOrigin, resolveAndroidResourceUrl } = await import(moduleUrl);
+const { androidHttpOrigin, resolveAndroidResourceUrl, ResourceLoader } = await import(moduleUrl);
 
 assert.equal(androidHttpOrigin('http://LOCALHOST:80/module.js?x=1'), 'http://localhost');
 assert.equal(androidHttpOrigin('https://example.test:443/a'), 'https://example.test');
@@ -43,4 +44,13 @@ assert.equal(resolveAndroidResourceUrl('//other.test/file', base), 'http://other
 assert.equal(resolveAndroidResourceUrl('https://other.test/file', base), 'https://other.test/file');
 assert.equal(resolveAndroidResourceUrl('data:text/plain,ok', base), 'data:text/plain,ok');
 assert.equal(resolveAndroidResourceUrl('/fetch.json', 'about:blank'), '/fetch.json');
+const nativeResources = new ResourceLoader({
+  request: async () => { throw new Error('URL resolution test must not request a resource'); },
+  resolveUrl: resolveAndroidResourceUrl,
+});
+assert.equal(
+  nativeResources.resolveUrl('nested/replacement-nested.css', 'http://localhost:4174/replacement-delayed.css'),
+  'http://localhost:4174/nested/replacement-nested.css',
+  'native ResourceLoader resolves nested stylesheet URLs through its platform backend without a browser URL global',
+);
 console.log('Android relative URL resolution passed without a host URL global');
