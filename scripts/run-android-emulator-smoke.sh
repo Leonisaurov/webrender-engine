@@ -125,7 +125,18 @@ for attempt in $(seq 1 40); do
   fi
   sleep 2
 done
-grep -Fq "Aurora fixture verified" "$output_dir/activity-window.xml"
+if ! grep -Fq "Aurora fixture verified" "$output_dir/activity-window.xml"; then
+  echo "Aurora smoke: initial Activity fixture was not verified; final window state follows"
+  cat "$output_dir/activity-window.xml"
+  timeout 30s adb logcat -d -t 5000 > "$output_dir/initial-layout-logcat.txt" 2>&1 || true
+  timeout 30s adb shell dumpsys meminfo dev.aurora.browser > "$output_dir/initial-layout-meminfo.txt" 2>&1 || true
+  echo "Aurora smoke: startup diagnostics from Aurora and AndroidRuntime"
+  grep -E "Aurora|AndroidRuntime|FATAL EXCEPTION|OutOfMemoryError|SIGABRT" \
+    "$output_dir/initial-layout-logcat.txt" | tail -n 160 || true
+  echo "Aurora smoke: initial Activity memory snapshot"
+  cat "$output_dir/initial-layout-meminfo.txt"
+  exit 1
+fi
 
 echo "Aurora smoke: capturing browser memory"
 timeout 30s adb shell dumpsys meminfo dev.aurora.browser > "$output_dir/browser-meminfo.txt"
