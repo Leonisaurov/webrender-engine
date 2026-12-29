@@ -1032,10 +1032,14 @@ export class RenderEngine {
     const scripts = this.document.getElementsByTagName('script');
     await this.preloadLuaModules(scripts, url);
     this.status = 'ejecutando scripts';
-    const hasExecutableJavaScript = this.pageScripting.javascript && scripts.some(script => {
+    const hasJavaScriptScripts = scripts.some(script => {
       const type = (script.getAttribute('type') ?? '').trim().toLowerCase();
       return !type || ['text/javascript', 'application/javascript', 'module'].includes(type);
     });
+    if (!this.pageScripting.javascript && hasJavaScriptScripts) {
+      this.log('[aurora] scripting está deshabilitado; se omiten scripts', 'info', 'engine');
+    }
+    const hasExecutableJavaScript = this.pageScripting.javascript && hasJavaScriptScripts;
     if (hasExecutableJavaScript) await this.ensureScriptRuntime();
     for (const script of scripts) {
       const type = (script.getAttribute('type') ?? '').trim().toLowerCase();

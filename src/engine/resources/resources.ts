@@ -13,6 +13,7 @@ import { NetworkBackend, browserFetchNetworkBackend, networkResponseOk, networkR
 
 /** Versión global para invalidar la caché de rasterizado de SVG del pintor. */
 let svgVersionSeq = 0;
+const hostUrlConstructor = globalThis.URL;
 
 export class ResourceLoader {
   private imageCache = new Map<string, HTMLImageElement>();
@@ -28,8 +29,10 @@ export class ResourceLoader {
   resolveUrl(url: string, baseUrl: string): string {
     if (!url) return url;
     if (url.startsWith('data:')) return url;
-    if (url.startsWith('http://') || url.startsWith('https://') || url.startsWith('//')) {
-      return url.startsWith('//') ? window.location.protocol + url : url;
+    if (url.startsWith('http://') || url.startsWith('https://')) return url;
+    if (url.startsWith('//')) {
+      const baseProtocol = /^https?:/i.exec(baseUrl)?.[0] ?? window.location.protocol;
+      return baseProtocol + url;
     }
     let absoluteBase = baseUrl;
     if (baseUrl.startsWith('/')) {
@@ -38,7 +41,7 @@ export class ResourceLoader {
       absoluteBase = window.location.origin + '/' + baseUrl.replace(/^\.\//, '');
     }
     try {
-      return new URL(url, absoluteBase).href;
+      return new hostUrlConstructor(url, absoluteBase).href;
     } catch {
       return url;
     }
@@ -56,6 +59,8 @@ export class ResourceLoader {
     if (this.pendingImages.has(url)) {
       return this.pendingImages.get(url)!;
     }
+    const ImageConstructor = (globalThis as typeof globalThis & { Image?: typeof Image }).Image;
+    if (typeof ImageConstructor !== 'function') return Promise.resolve(null);
     const promise = new Promise<HTMLImageElement | null>((resolve) => {
       const finish = (img: HTMLImageElement | null) => {
         this.pendingImages.delete(url);
@@ -63,7 +68,7 @@ export class ResourceLoader {
         try { this.onImageSettled?.(); } catch { /* noop */ }
         resolve(img);
       };
-      const img = new Image();
+      const img = new ImageConstructor();
       img.onload = () => {
         this.imageCache.set(url, img);
         finish(img);
@@ -73,7 +78,7 @@ export class ResourceLoader {
         // aunque contamine el canvas para exportación)
         if ((img as any).__retried) { finish(null); return; }
         (img as any).__retried = true;
-        const plain = new Image();
+        const plain = new ImageConstructor();
         plain.onload = () => { this.imageCache.set(url, plain); finish(plain); };
         plain.onerror = () => finish(null);
         plain.src = url;
