@@ -10,6 +10,7 @@ on:
       - "src/engine/text/metrics.ts"
       - "src/engine/layout/layout.ts"
       - "tests/css-text-justify.mjs"
+      - "tests/css-text-justify-probe.mjs"
       - "package.json"
       - "bun.lock"
 
@@ -59,6 +60,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/text-justify-differential"
           baseline_dir="$RUNNER_TEMP/phase-xi-baseline"
           git worktree add --detach "$baseline_dir" 45f733299ad3191c91aaaf6b519fa11151e90de7
+          cp tests/css-text-justify-probe.mjs "$baseline_dir/tests/"
 
           bun install --frozen-lockfile
           npm run build
@@ -80,6 +82,7 @@ jobs:
               sleep 1
             done
 
+            BASE_URL=http://127.0.0.1:3001 CHROMIUM_PATH="$CHROMIUM_PATH" node tests/css-text-justify-probe.mjs | tee "$RUNNER_TEMP/text-justify-differential/phase-xi-probe.log"
             if BASE_URL=http://127.0.0.1:3001 CHROMIUM_PATH="$CHROMIUM_PATH" npm run test:css-text-justify; then
               echo "PHASE_XI_TEXT_JUSTIFY=pass"
             else
@@ -89,6 +92,7 @@ jobs:
             kill "$baseline_server" 2>/dev/null || true
           ) 2>&1 | tee "$RUNNER_TEMP/text-justify-differential/phase-xi.log"
 
+          BASE_URL=http://127.0.0.1:3000 CHROMIUM_PATH="$CHROMIUM_PATH" node tests/css-text-justify-probe.mjs | tee "$RUNNER_TEMP/text-justify-differential/integration-probe.log"
           if BASE_URL=http://127.0.0.1:3000 CHROMIUM_PATH="$CHROMIUM_PATH" npm run test:css-text-justify; then
             candidate_status=0
             echo "INTEGRATION_TEXT_JUSTIFY=pass"
