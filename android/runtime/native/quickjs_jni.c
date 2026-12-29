@@ -88,6 +88,8 @@ struct AuroraRuntime {
     int64_t guest_time_budget_ms;
     int64_t last_full_heap_purge_ns;
     int64_t last_malloc_trim_ns;
+    size_t last_gc_malloc_size;
+    size_t last_gc_unaccounted_bytes;
     AuroraGuestRuntime *guest;
     int guest_eval_active;
 };
@@ -1657,10 +1659,26 @@ static void prepare_runtime_evaluation(AuroraRuntime *state) {
 
     const size_t limit = (size_t)usage.malloc_limit;
     const size_t threshold = (limit * 3) / 5; /* keep a 40% allocator reserve for native rendering */
-    if ((size_t)usage.malloc_size >= threshold) {
+    const size_t malloc_size = (size_t)usage.malloc_size;
+    const size_t memory_used = (size_t)usage.memory_used_size;
+    const size_t unaccounted = malloc_size > memory_used ? malloc_size - memory_used : 0;
+    const size_t one_mebibyte = (size_t)1024 * 1024;
+    /* Large QuickJS allocator slack can be reclaimable even while total
+     * malloc_size remains below the hard-cap threshold. Revisit it only when
+     * slack/allocations have grown since the previous safe evaluation entry,
+     * so input-event bursts do not trigger a futile GC on every event. */
+    const int unaccounted_pressure = unaccounted >= (size_t)8 * one_mebibyte &&
+        (state->last_gc_malloc_size == 0 ||
+         malloc_size > state->last_gc_malloc_size + one_mebibyte ||
+         unaccounted > state->last_gc_unaccounted_bytes + one_mebibyte);
+    if (malloc_size >= threshold || unaccounted_pressure) {
         JS_RunGC(runtime);
         purge_released_heap_pages(state);
         JS_ComputeMemoryUsage(runtime, &usage);
+        state->last_gc_malloc_size = usage.malloc_size > 0 ? (size_t)usage.malloc_size : 0;
+        const size_t after_used = usage.memory_used_size > 0 ? (size_t)usage.memory_used_size : 0;
+        state->last_gc_unaccounted_bytes = state->last_gc_malloc_size > after_used
+            ? state->last_gc_malloc_size - after_used : 0;
     }
     JS_SetGCThreshold(runtime, threshold);
 }
@@ -1696,6 +1714,10 @@ static JSValue native_runtime_style_gc_boundary(JSContext *context, JSValueConst
 
     JSMemoryUsage after;
     JS_ComputeMemoryUsage(state->runtime, &after);
+    state->last_gc_malloc_size = after.malloc_size > 0 ? (size_t)after.malloc_size : 0;
+    const size_t after_used = after.memory_used_size > 0 ? (size_t)after.memory_used_size : 0;
+    state->last_gc_unaccounted_bytes = state->last_gc_malloc_size > after_used
+        ? state->last_gc_malloc_size - after_used : 0;
     char summary[112];
     const int length = snprintf(summary, sizeof(summary), "%lld>%lld/%lld",
                                 (long long)before.malloc_size,

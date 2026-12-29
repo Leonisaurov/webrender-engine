@@ -1334,6 +1334,7 @@ public final class QuickJsInstrumentation extends Instrumentation {
             boolean inputPageLoaded = ("Aurora rendered " + inputUrl).equals(activityStatus);
             boolean imePassed = inputPageLoaded;
             String imeFailure = inputPageLoaded ? "" : "Android input page navigation failed: " + activityStatus;
+            int imeTapCountBefore = inputTapCount.getInt(browserActivity);
             if (inputPageLoaded) {
                 phase("ime-input-page-loaded");
                 float inputDensity = surface.getResources().getDisplayMetrics().density;
@@ -1355,6 +1356,8 @@ public final class QuickJsInstrumentation extends Instrumentation {
                 }
                 SystemClock.sleep(100);
             }
+            int imeTapCountAfter = inputTapCount.getInt(browserActivity);
+            boolean imeTextInputActive = surface.isTextInputActive();
             InputConnection connection = null;
             EditorInfo editorInfo = new EditorInfo();
             if (editorReady) {
@@ -1390,6 +1393,9 @@ public final class QuickJsInstrumentation extends Instrumentation {
                 }
             }
             if (!imePassed) {
+                imeFailure += " (tap-count=" + imeTapCountBefore + "->" + imeTapCountAfter
+                        + ", text-input-active=" + imeTextInputActive
+                        + ", status=" + status.getText() + ")";
                 deferredFailures.add(imeFailure);
                 result.putString("ime", "AURORA_ANDROID_IME_FAIL " + imeFailure);
                 phase("ime-input-failed");
