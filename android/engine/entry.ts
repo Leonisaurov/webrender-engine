@@ -19,10 +19,34 @@ const nativeResourceStart = host.__auroraNativeResourceStart;
 const nativeResourcePoll = host.__auroraNativeResourcePoll;
 const nativeResourceCancel = host.__auroraNativeResourceCancel;
 
+function resolveAndroidResourceUrl(rawUrl: string, baseUrl: string): string {
+  const input = String(rawUrl ?? '').trim();
+  if (/^https?:\/\//i.test(input)) return input;
+  const base = String(baseUrl ?? '').trim();
+  const match = /^(https?):\/\/([^/?#]+)([^?#]*)(\?[^#]*)?(#.*)?$/i.exec(base);
+  if (!match) return input;
+  const origin = `${match[1]}://${match[2]}`;
+  const basePath = match[3] || '/';
+  if (input.startsWith('//')) return `${match[1]}:${input}`;
+  if (input.startsWith('#')) return `${origin}${basePath}${match[4] ?? ''}${input}`;
+  if (input.startsWith('?')) return `${origin}${basePath}${input}`;
+  const suffixAt = input.search(/[?#]/);
+  const inputPath = suffixAt < 0 ? input : input.slice(0, suffixAt);
+  const suffix = suffixAt < 0 ? '' : input.slice(suffixAt);
+  const joined = inputPath.startsWith('/') ? inputPath : `${basePath.slice(0, basePath.lastIndexOf('/') + 1)}${inputPath}`;
+  const segments: string[] = [];
+  for (const segment of joined.split('/')) {
+    if (!segment || segment === '.') continue;
+    if (segment === '..') segments.pop();
+    else segments.push(segment);
+  }
+  return `${origin}/${segments.join('/')}${suffix}`;
+}
+
 function startNativeResource(url: string, destination: string, method: string, options: string): number {
   const page = activeEngine;
   if (!page) throw new Error('Android resource request has no active document');
-  const resolved = page.resources.resolveUrl(url, page.currentUrl);
+  const resolved = resolveAndroidResourceUrl(url, page.currentUrl);
   if (!/^https?:\/\//i.test(resolved)) throw new Error('Android resource request requires an absolute HTTP(S) URL');
   return nativeResourceStart(resolved, destination, method, options) as number;
 }
@@ -204,7 +228,7 @@ class AndroidFontFace {
         (this as any).status = 'loaded';
         return this;
       }
-      const url = page.resources.resolveUrl(rawUrl, page.currentUrl);
+      const url = resolveAndroidResourceUrl(rawUrl, page.currentUrl);
       if (!/^https?:\/\//i.test(url)) throw new Error('Android FontFace only loads HTTP(S) URLs');
       if (/^https:\/\//i.test(page.currentUrl) && /^http:\/\//i.test(url)) {
         throw new Error('HTTPS pages cannot load cleartext HTTP fonts');
@@ -326,7 +350,7 @@ const androidGuestFontBridge = {
       url = 'https://aurora.font-cache.invalid/';
       destination = `font-local|${encodeURIComponent(face.family)}|${numericWeight}|${encodeURIComponent(face.style)}|${encodeURIComponent(localFamily)}`;
     } else {
-      url = page.resources.resolveUrl(rawUrl, page.currentUrl);
+      url = resolveAndroidResourceUrl(rawUrl, page.currentUrl);
       if (!/^https?:\/\//i.test(url)) throw new Error('Android FontFace only loads HTTP(S) URLs');
       if (/^https:\/\//i.test(page.currentUrl) && /^http:\/\//i.test(url)) {
         throw new Error('HTTPS pages cannot load cleartext HTTP fonts');
@@ -492,7 +516,7 @@ function loadStylesheetTextAsync(
   if (requestContext.signal?.aborted) return Promise.resolve(null);
   const page = activeEngine;
   if (!page) return Promise.resolve(null);
-  const resolvedUrl = page.resources.resolveUrl(url, requestContext.initiatorUrl || page.currentUrl);
+  const resolvedUrl = resolveAndroidResourceUrl(url, requestContext.initiatorUrl || page.currentUrl);
   if (!/^https?:\/\//i.test(resolvedUrl)) return Promise.resolve(null);
   if (/^https:/i.test(requestContext.initiatorUrl ?? '') && /^http:/i.test(resolvedUrl)) return Promise.resolve(null);
   if (activeStylesheetLoads + pendingStylesheetLoads.length >= MAX_PENDING_STYLESHEET_LOADS) return Promise.resolve(null);
@@ -549,7 +573,7 @@ const androidPageRuntime = async (engine: RenderEngine): Promise<EngineScriptRun
 const networkBackend: NetworkBackend = {
   async request(request) {
     const page = activeEngine;
-    const url = page ? page.resources.resolveUrl(request.url, page.currentUrl) : request.url;
+    const url = resolveAndroidResourceUrl(request.url, page?.currentUrl ?? '');
     if ((request.method ?? 'GET').toUpperCase() !== 'GET' || request.body != null ||
         Object.keys(request.headers ?? {}).length > 0) {
       throw new Error('Android resource bridge supports header-free GET requests only');
@@ -608,7 +632,7 @@ class AndroidRasterImage {
     Promise.resolve().then(async () => {
       try {
         if (page !== activeEngine) return;
-        const url = page ? page.resources.resolveUrl(source, page.currentUrl) : source;
+        const url = page ? resolveAndroidResourceUrl(source, page.currentUrl) : source;
         if (!/^https?:\/\//i.test(url)) throw new Error('Android raster images require an HTTP(S) URL');
         const response = await networkBackend.request({
           url,
@@ -816,7 +840,7 @@ host.AuroraAndroid = Object.freeze({
     activeRecorder = recorder;
     activeEngine = engine;
     engine.navigate = (target: string) => {
-      const resolved = engine.resources.resolveUrl(target, engine.currentUrl);
+      const resolved = resolveAndroidResourceUrl(target, engine.currentUrl);
       const fragmentAt = resolved.indexOf('#');
       if (fragmentAt >= 0 && resolved.slice(0, fragmentAt) === engine.currentUrl.split('#')[0]) {
         let id = resolved.slice(fragmentAt + 1);
