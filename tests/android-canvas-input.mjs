@@ -66,6 +66,7 @@ const engine = {
     getElementById(id) { return id === 'details' ? anchorTarget : null; },
   },
   scrollAt(...args) { scrollCalls.push(args); },
+  scheduleTimeout(callback, delayMs) { return setTimeout(callback, delayMs); },
   requestPaint() {},
   requestFocus() {},
   invalidateScopedDom() {},

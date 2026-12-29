@@ -32,7 +32,11 @@ document.documentElement = root;
 document.appendChild(root);
 root.appendChild(target);
 root.appendChild(outside);
-const engine = { document, rootScroll: { x: 0, y: 0 } };
+const engine = {
+  document,
+  rootScroll: { x: 0, y: 0 },
+  scheduleTimeout(callback, delayMs) { return setTimeout(callback, delayMs); },
+};
 const input = new InputController(recorder.canvas, engine);
 engine.input = input;
 input.hit = () => ({ element: target });

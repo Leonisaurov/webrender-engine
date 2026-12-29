@@ -69,6 +69,7 @@ const engine = {
   },
   emit(event, value) { for (const callback of this.listeners.get(event) ?? []) callback(value); },
   requestPaint() { this.invalidate('paint'); },
+  scheduleTimeout(callback, delayMs) { return scheduler.setTimeout(callback, delayMs); },
   currentUrl: 'https://aurora.test/page',
   styleSheets: [{
     url: 'https://aurora.test/styles.css', layerOrder: [], rules: [
