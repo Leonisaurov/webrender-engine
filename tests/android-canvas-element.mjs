@@ -90,6 +90,8 @@ try {
   assert.equal(engine.setStyleSheetMedia(sheet, 'all'), true);
   assert.equal(engine.getComputedStyleInfo(sheetProbe).computed.color, activeColor,
     'updating owner media restores the sheet rules');
+  const loadFonts = engine.loadApplicableFontFaces.bind(engine);
+  engine.loadApplicableFontFaces = async () => {};
   assert.equal(engine.replaceStyleSheetRules(sheet,
     'canvas { display:block; width:80px; height:40px; object-fit:fill; } .sheet-probe { color: rgb(56, 34, 12); }'), true);
   assert.equal(engine.getComputedStyleInfo(sheetProbe).computed.color, 'rgb(56, 34, 12)',
@@ -105,7 +107,6 @@ try {
   assert.equal(importedStylesheetUrl, 'https://aurora.test/replacement.css');
   assert.equal(engine.getComputedStyleInfo(sheetProbe).computed.color, 'rgb(12, 34, 56)',
     'async replacement expands imports before applying the shared rule set');
-  const loadFonts = engine.loadApplicableFontFaces.bind(engine);
   let finishPendingFontLoad;
   engine.loadApplicableFontFaces = () => new Promise(resolve => { finishPendingFontLoad = resolve; });
   assert.equal(await engine.replaceStyleSheetRulesAsync(sheet,
