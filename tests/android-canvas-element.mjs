@@ -21,6 +21,7 @@ const bundle = await build({
     contents: `
       export { RenderEngine } from './src/engine/engine.ts';
       export { CanvasRecorder } from './android/engine/canvas-recorder.ts';
+      export { createAndroidTextBackend } from './android/engine/text-backend.ts';
     `,
     resolveDir: process.cwd(),
     sourcefile: 'android-canvas-element-test.ts',
@@ -34,7 +35,7 @@ const bundle = await build({
   plugins: [pageRuntimeStub],
 });
 const moduleUrl = `data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].contents).toString('base64')}`;
-const { RenderEngine, CanvasRecorder } = await import(moduleUrl);
+const { RenderEngine, CanvasRecorder, createAndroidTextBackend } = await import(moduleUrl);
 globalThis.window = {
   devicePixelRatio: 1,
   location: { href: 'https://aurora.test/canvas', origin: 'https://aurora.test' },
@@ -59,6 +60,10 @@ const engine = new RenderEngine({
   canvas: surface.canvas,
   viewport: { width: 160, height: 100 },
   scheduler,
+  // This is an Android host integration test. Keep text measurement on the
+  // same injected platform contract used by android/engine/entry.ts instead
+  // of depending on a browser-global document/canvas in Node.
+  textBackend: createAndroidTextBackend(),
   pageScripting: { javascript: false, lua: false },
   mediaFeatures: { scripting: 'none' },
   networkBackend: {
