@@ -1,0 +1,111 @@
+name: Android text-justify differential
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - integration/aurora-android
+    paths:
+      - ".github/workflows/android-text-justify-differential.yml"
+      - "src/engine/text/metrics.ts"
+      - "src/engine/layout/layout.ts"
+      - "tests/css-text-justify.mjs"
+      - "package.json"
+      - "bun.lock"
+
+permissions:
+  contents: read
+
+jobs:
+  compare-phase-xi-and-integration:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout integration candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4.2.2
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+
+      - name: Set up pinned Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.1.2
+        with:
+          bun-version: 1.4.5
+
+      - name: Record identical browser and font environment
+        shell: bash
+        run: |
+          set -euo pipefail
+          chromium="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
+          echo "CHROMIUM_PATH=${chromium}" >> "$GITHUB_ENV"
+          google-chrome --version 2>/dev/null || chromium --version
+          fc-match -f 'serif=%{family} style=%{style} file=%{file}\n' serif
+          fc-match -f 'sans-serif=%{family} style=%{style} file=%{file}\n' sans-serif
+
+      - name: Verify identical fixture bytes
+        shell: bash
+        run: |
+          set -euo pipefail
+          actual="$(git hash-object tests/css-text-justify.mjs)"
+          test "$actual" = 4068cecf1c2db41698a3bc06014805767f1e59a6
+          git fetch --quiet --depth=1 origin 45f733299ad3191c91aaaf6b519fa11151e90de7
+          baseline="$(git show 45f733299ad3191c91aaaf6b519fa11151e90de7:tests/css-text-justify.mjs | git hash-object --stdin)"
+          test "$baseline" = "$actual"
+          echo "CSS fixture blob: $actual (same in Phase XI and candidate)"
+
+      - name: Run Phase XI and integration under the same host environment
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/text-justify-differential"
+          baseline_dir="$RUNNER_TEMP/phase-xi-baseline"
+          git worktree add --detach "$baseline_dir" 45f733299ad3191c91aaaf6b519fa11151e90de7
+
+          bun install --frozen-lockfile
+          npm run build
+          node scripts/serve.mjs --port 3000 --dir dist > "$RUNNER_TEMP/text-justify-differential/integration-server.log" 2>&1 &
+          integration_server=$!
+          for attempt in $(seq 1 40); do
+            curl --fail --silent http://127.0.0.1:3000/ >/dev/null && break
+            sleep 1
+          done
+
+          (
+            cd "$baseline_dir"
+            bun install --frozen-lockfile
+            npm run build
+            node scripts/serve.mjs --port 3001 --dir dist > "$RUNNER_TEMP/text-justify-differential/phase-xi-server.log" 2>&1 &
+            baseline_server=$!
+            for attempt in $(seq 1 40); do
+              curl --fail --silent http://127.0.0.1:3001/ >/dev/null && break
+              sleep 1
+            done
+
+            if BASE_URL=http://127.0.0.1:3001 CHROMIUM_PATH="$CHROMIUM_PATH" npm run test:css-text-justify; then
+              echo "PHASE_XI_TEXT_JUSTIFY=pass"
+            else
+              code=$?
+              echo "PHASE_XI_TEXT_JUSTIFY=fail:$code"
+            fi
+            kill "$baseline_server" 2>/dev/null || true
+          ) 2>&1 | tee "$RUNNER_TEMP/text-justify-differential/phase-xi.log"
+
+          if BASE_URL=http://127.0.0.1:3000 CHROMIUM_PATH="$CHROMIUM_PATH" npm run test:css-text-justify; then
+            candidate_status=0
+            echo "INTEGRATION_TEXT_JUSTIFY=pass"
+          else
+            candidate_status=$?
+            echo "INTEGRATION_TEXT_JUSTIFY=fail:$candidate_status"
+          fi
+
+          kill "$integration_server" 2>/dev/null || true
+          git worktree remove --force "$baseline_dir"
+          if [[ "$candidate_status" -ne 0 ]]; then exit "$candidate_status"; fi
+
+      - name: Upload differential evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-text-justify-differential
+          path: ${{ runner.temp }}/text-justify-differential/
+          if-no-files-found: warn
+          retention-days: 30
