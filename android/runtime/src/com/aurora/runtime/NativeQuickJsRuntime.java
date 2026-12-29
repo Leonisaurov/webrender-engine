@@ -1067,7 +1067,14 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
             throw new IOException("Global cookie handling is disabled for Aurora resource requests");
         }
 
-        URI initialUri = normalizeHttpUri(rawUrl);
+        final URI initialUri;
+        try {
+            initialUri = normalizeHttpUri(rawUrl);
+        } catch (Exception invalidUri) {
+            String category = invalidUri.getMessage();
+            throw new IOException("Android " + requestDestination + " resource URI rejected"
+                    + (category == null ? "" : ": " + category));
+        }
         if ("image".equals(requestDestination)) {
             String cached = cachedImageDescriptor(initialUri.toASCIIString());
             if (cached != null) {

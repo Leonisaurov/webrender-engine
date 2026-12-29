@@ -1080,6 +1080,7 @@ export interface ValidityStateSnapshot {
 export class Element extends DomNode {
   namespace: 'html' | 'svg' | 'math' = 'html';
   private _namespaceURIOverride: string | null | undefined;
+  private _qualifiedName: string | null = null;
   _attributeNamespaces = new Map<string, string | null>();
   tagName: string;
   _attrs: Map<string, string>;
@@ -1115,6 +1116,10 @@ export class Element extends DomNode {
   }
 
   get localName(): string { return this.tagName; }
+  get prefix(): string | null {
+    const colon = this._qualifiedName?.indexOf(':') ?? -1;
+    return colon > 0 ? this._qualifiedName!.slice(0, colon) : null;
+  }
   get async(): boolean { return this.namespaceURI === 'http://www.w3.org/1999/xhtml' && this.tagName === 'script' && (this._scriptAsync || this.hasAttribute('async')); }
   set async(value: boolean) {
     this._scriptAsync = !!value;
@@ -1125,7 +1130,10 @@ export class Element extends DomNode {
       this.removeAttribute('async');
     }
   }
-  get nodeName(): string { return this.namespaceURI === 'http://www.w3.org/1999/xhtml' ? this.tagName.toUpperCase() : this.tagName; }
+  get nodeName(): string {
+    if (this.namespaceURI === 'http://www.w3.org/1999/xhtml') return this.tagName.toUpperCase();
+    return this._qualifiedName ?? this.tagName;
+  }
   get namespaceURI(): string | null {
     if (this._namespaceURIOverride !== undefined) return this._namespaceURIOverride;
     if (this.namespace === 'svg') return 'http://www.w3.org/2000/svg';
@@ -1133,6 +1141,7 @@ export class Element extends DomNode {
     return 'http://www.w3.org/1999/xhtml';
   }
   _setNamespaceURI(value: string | null): void { this._namespaceURIOverride = value; }
+  _setQualifiedName(value: string): void { this._qualifiedName = value; }
 
   // --- Atributos ---
   getAttribute(name: string): string | null {
@@ -1747,6 +1756,7 @@ export class Element extends DomNode {
   cloneShallowForNode(): Element {
     const clone = new Element(this.tagName, this.namespace);
     clone._namespaceURIOverride = this._namespaceURIOverride;
+    clone._qualifiedName = this._qualifiedName;
     clone._attrs = new Map(this._attrs);
     clone._attributeNamespaces = new Map(this._attributeNamespaces);
     (clone.classList as any)._set = new Set((this.classList as any)._set);
@@ -1881,6 +1891,7 @@ export class Document extends DomNode {
     const el = elementWithStyle(namespace === 'html' && ns && ns !== 'http://www.w3.org/1999/xhtml' ? localName :
       namespace === 'html' ? localName.toLowerCase() : localName, namespace);
     el._setNamespaceURI(ns);
+    el._setQualifiedName(qualifiedName);
     el.ownerDocument = this;
     return el;
   }
