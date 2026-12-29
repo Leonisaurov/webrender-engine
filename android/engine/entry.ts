@@ -22,8 +22,12 @@ const nativeResourceCancel = host.__auroraNativeResourceCancel;
 function startNativeResource(url: string, destination: string, method: string, options: string): number {
   const page = activeEngine;
   if (!page) throw new Error('Android resource request has no active document');
-  const resolved = resolveAndroidResourceUrl(url, page.currentUrl);
-  if (!/^https?:\/\//i.test(resolved)) throw new Error('Android resource request requires an absolute HTTP(S) URL');
+  const internalBlobImage = destination.startsWith('image-data|') &&
+    /^blob:(?:https?:\/\/[^/\s]{1,320}\/|null\/)android-image-[1-9]\d{0,15}$/.test(url);
+  const resolved = internalBlobImage ? url : resolveAndroidResourceUrl(url, page.currentUrl);
+  if (!/^https?:\/\//i.test(resolved) && !internalBlobImage) {
+    throw new Error('Android resource request requires an absolute HTTP(S) URL');
+  }
   return nativeResourceStart(resolved, destination, method, options) as number;
 }
 if (typeof nativeResourceStart !== 'function' || typeof nativeResourcePoll !== 'function' ||
