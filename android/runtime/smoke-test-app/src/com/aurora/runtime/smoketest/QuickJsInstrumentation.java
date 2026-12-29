@@ -1357,7 +1357,7 @@ public final class QuickJsInstrumentation extends Instrumentation {
                 SystemClock.sleep(100);
             }
             int imeTapCountAfter = inputTapCount.getInt(browserActivity);
-            boolean imeTextInputActive = surface.isTextInputActive();
+            boolean imeTextInputActive = surfaceTextInputActive(surface);
             InputConnection connection = null;
             EditorInfo editorInfo = new EditorInfo();
             if (editorReady) {
@@ -1895,6 +1895,12 @@ public final class QuickJsInstrumentation extends Instrumentation {
         java.lang.reflect.Field valueField = surface.getClass().getDeclaredField("textInputValue");
         valueField.setAccessible(true);
         return (String) valueField.get(surface);
+    }
+
+    private static boolean surfaceTextInputActive(View surface) throws Exception {
+        java.lang.reflect.Field editableField = surface.getClass().getDeclaredField("textInputEditable");
+        editableField.setAccessible(true);
+        return editableField.getBoolean(surface);
     }
 
     private static float animatedRedOpacity(View surface) throws Exception {
