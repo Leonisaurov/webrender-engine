@@ -1927,6 +1927,7 @@ function collectBoundedElements(
 }
 
 export class Document extends DomNode {
+  get nodeName(): string { return '#document'; }
   documentElement: Element | null = null;
   head: Element | null = null;
   body: Element | null = null;
