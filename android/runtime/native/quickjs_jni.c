@@ -330,9 +330,28 @@ static JSValue native_resource_request(JSContext *context, JSValueConst this_val
     (*env)->DeleteLocalRef(env, java_destination);
     (*env)->DeleteLocalRef(env, java_method);
     if ((*env)->ExceptionCheck(env)) {
+        jthrowable throwable = (*env)->ExceptionOccurred(env);
         (*env)->ExceptionClear(env);
         if (java_response != NULL) (*env)->DeleteLocalRef(env, java_response);
-        return JS_ThrowInternalError(context, "Android native network request failed");
+        const char *exception_type = "unknown";
+        jclass throwable_class = throwable == NULL ? NULL : (*env)->GetObjectClass(env, throwable);
+        jclass class_class = (*env)->FindClass(env, "java/lang/Class");
+        jmethodID get_name = class_class == NULL ? NULL : (*env)->GetMethodID(
+            env, class_class, "getName", "()Ljava/lang/String;");
+        jstring java_exception_type = throwable_class == NULL || get_name == NULL ? NULL
+            : (jstring)(*env)->CallObjectMethod(env, throwable_class, get_name);
+        const char *exception_type_chars = java_exception_type == NULL ? NULL
+            : (*env)->GetStringUTFChars(env, java_exception_type, NULL);
+        if (exception_type_chars != NULL) exception_type = exception_type_chars;
+        if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+        JSValue error = JS_ThrowInternalError(context,
+            "Android native network request failed (%s)", exception_type);
+        if (exception_type_chars != NULL) (*env)->ReleaseStringUTFChars(env, java_exception_type, exception_type_chars);
+        if (java_exception_type != NULL) (*env)->DeleteLocalRef(env, java_exception_type);
+        if (throwable_class != NULL) (*env)->DeleteLocalRef(env, throwable_class);
+        if (class_class != NULL) (*env)->DeleteLocalRef(env, class_class);
+        if (throwable != NULL) (*env)->DeleteLocalRef(env, throwable);
+        return error;
     }
     if (java_response == NULL) {
         return JS_ThrowInternalError(context, "Android native network request returned no response");

@@ -577,7 +577,7 @@ export class RenderEngine {
   private scrollAnchorSuppressed = new Set<Element>();
   private lastFrameTime = 0;
   private running = false;
-  private frameHandle: number | null = null;
+  private frameHandle: unknown | null = null;
   private styleSnapshotPending = false;
   fps = 0;
   private frameCount = 0;
