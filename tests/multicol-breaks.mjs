@@ -8,6 +8,7 @@ try {
   const page = await browser.newPage({ viewport: { width: 900, height: 700 } });
   await page.goto(`${base}/?vw=900&vh=700`, { waitUntil: 'domcontentloaded', timeout: 60000 });
   await page.waitForFunction(() => window.__ENGINE__?.ready === true, null, { timeout: 60000 });
+  await page.evaluate(() => window.__ENGINE__.ensureScriptRuntime());
   const actual = await page.evaluate(() => {
     const engine = window.__ENGINE__, d = engine.document;
     const columns = d.createElement('div');
@@ -115,6 +116,7 @@ try {
   const rendered = await browser.newPage({ viewport });
   await rendered.goto(`${base}/?doc=${encodeURIComponent(doc)}&vw=${viewport.width}&vh=${viewport.height}`);
   await rendered.waitForFunction(() => window.__ENGINE__?.ready === true);
+  await rendered.evaluate(() => window.__ENGINE__.ensureScriptRuntime());
   const { canvas, engineRects } = await rendered.evaluate(rectangles => {
     const engine = window.__ENGINE__;
     engine.showScrollbars = false;
@@ -156,6 +158,7 @@ try {
   const wrappedRendered = await browser.newPage({ viewport: { width: 220, height: 200 } });
   await wrappedRendered.goto(base + '/?doc=' + encodeURIComponent(wrappedDoc) + '&vw=220&vh=200');
   await wrappedRendered.waitForFunction(() => window.__ENGINE__?.ready === true);
+  await wrappedRendered.evaluate(() => window.__ENGINE__.ensureScriptRuntime());
   const wrappedActual = await wrappedRendered.evaluate(() => {
     const engine = window.__ENGINE__;
     engine.showScrollbars = false;
@@ -202,6 +205,7 @@ try {
   const implicitDoc = 'data:text/html;charset=utf-8,' + encodeURIComponent(implicitWrapMarkup);
   await implicitRendered.goto(base + '/?doc=' + encodeURIComponent(implicitDoc) + '&vw=220&vh=200');
   await implicitRendered.waitForFunction(() => window.__ENGINE__?.ready === true);
+  await implicitRendered.evaluate(() => window.__ENGINE__.ensureScriptRuntime());
   const implicitActual = await implicitRendered.evaluate(() => {
     const engine = window.__ENGINE__;
     engine.showScrollbars = false;
