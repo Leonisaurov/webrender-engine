@@ -13,6 +13,7 @@ try {
   const page = await browser.newPage({ viewport: { width: 900, height: 700 } });
   await page.goto(`${base}/?vw=900&vh=700`, { waitUntil: 'domcontentloaded', timeout: 60000 });
   await page.waitForFunction(() => window.__ENGINE__?.ready === true, null, { timeout: 60000 });
+  await page.evaluate(() => window.__ENGINE__.ensureScriptRuntime());
   const actual = await page.evaluate(({ cases, words }) => {
     const engine = window.__ENGINE__;
     const d = engine.document;
