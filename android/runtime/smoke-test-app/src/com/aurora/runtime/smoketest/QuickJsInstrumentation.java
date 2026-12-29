@@ -37,6 +37,8 @@ import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.ConcurrentSkipListMap;
 
 public final class QuickJsInstrumentation extends Instrumentation {
+    private static final String TAG = "AuroraSmoke";
+
     private static final class ScheduledTimer {
         final long delayMs;
         final boolean repeat;
@@ -63,7 +65,7 @@ public final class QuickJsInstrumentation extends Instrumentation {
         Bundle result = new Bundle();
         List<String> deferredFailures = new ArrayList<>();
         NativeQuickJsRuntime.setLocalStorageContext(getTargetContext());
-        Log.i(LOG_TAG, "PLATFORM_MEMORY_CACHE before-standalone="
+        Log.i(TAG, "PLATFORM_MEMORY_CACHE before-standalone="
                 + NativeQuickJsRuntime.platformCacheDiagnostics() + "; dalvik=" + dalvikHeapDiagnostics());
         try (NativeQuickJsRuntime runtime = new NativeQuickJsRuntime()) {
             phase("native-storage-bridge-start");
@@ -1079,7 +1081,7 @@ public final class QuickJsInstrumentation extends Instrumentation {
             }
             runtime.evaluate("AuroraAndroid.close()", "close-module-page.js", 2_000);
             runtime.close();
-            Log.i(LOG_TAG, "PLATFORM_MEMORY_CACHE after-standalone="
+            Log.i(TAG, "PLATFORM_MEMORY_CACHE after-standalone="
                     + NativeQuickJsRuntime.platformCacheDiagnostics() + "; dalvik=" + dalvikHeapDiagnostics());
             phase("standalone-runtime-closed-before-memory-profile");
 
@@ -1311,7 +1313,7 @@ public final class QuickJsInstrumentation extends Instrumentation {
                 result.putString("touchRepaints", "AURORA_TOUCH_REPAINTS_OK frames=" + scrollFrames);
             }
             String processMeminfo = browserProcessMeminfo();
-            Log.i(LOG_TAG, "PLATFORM_MEMORY_CACHE after-touch-stress="
+            Log.i(TAG, "PLATFORM_MEMORY_CACHE after-touch-stress="
                     + NativeQuickJsRuntime.platformCacheDiagnostics() + "; dalvik=" + dalvikHeapDiagnostics());
             int pssKb = browserProcessPssKb(processMeminfo);
             String quickJsMemory = quickJsMemoryUsage(browserActivity);
