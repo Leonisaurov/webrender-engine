@@ -207,6 +207,7 @@ jobs:
             sleep 1
           done
           curl --fail --silent http://127.0.0.1:3000/ >/dev/null
+          npm run test:android-fixture-server 2>&1 | tee "$RUNNER_TEMP/aurora-runtime-smoke/engine-runtime-test.log"
           npm test 2>&1 | tee -a "$RUNNER_TEMP/aurora-runtime-smoke/engine-runtime-test.log"
           npm run test:features 2>&1 | tee -a "$RUNNER_TEMP/aurora-runtime-smoke/engine-runtime-test.log"
           npm run test:media-features 2>&1 | tee -a "$RUNNER_TEMP/aurora-runtime-smoke/engine-runtime-test.log"
@@ -220,7 +221,6 @@ jobs:
           npm run test:css-white-space-trim 2>&1 | tee -a "$RUNNER_TEMP/aurora-runtime-smoke/engine-runtime-test.log"
           npm run test:css-text-transform 2>&1 | tee -a "$RUNNER_TEMP/aurora-runtime-smoke/engine-runtime-test.log"
           npm run test:text-backend 2>&1 | tee -a "$RUNNER_TEMP/aurora-runtime-smoke/engine-runtime-test.log"
-          npm run test:css-text-justify 2>&1 | tee -a "$RUNNER_TEMP/aurora-runtime-smoke/engine-runtime-test.log"
           npm run test:css-text-indent 2>&1 | tee -a "$RUNNER_TEMP/aurora-runtime-smoke/engine-runtime-test.log"
           npm run test:css-text-align-values 2>&1 | tee -a "$RUNNER_TEMP/aurora-runtime-smoke/engine-runtime-test.log"
           npm run test:css-text-decoration-skip-ink 2>&1 | tee -a "$RUNNER_TEMP/aurora-runtime-smoke/engine-runtime-test.log"
@@ -239,6 +239,7 @@ jobs:
           npm run test:android-pointer-events 2>&1 | tee -a "$RUNNER_TEMP/aurora-runtime-smoke/engine-runtime-test.log"
           npm run test:android-url-origin 2>&1 | tee -a "$RUNNER_TEMP/aurora-runtime-smoke/engine-runtime-test.log"
           npm run test:android-text-backend 2>&1 | tee -a "$RUNNER_TEMP/aurora-runtime-smoke/engine-runtime-test.log"
+          npm run test:css-text-justify 2>&1 | tee -a "$RUNNER_TEMP/aurora-runtime-smoke/engine-runtime-test.log"
 
       - name: Preserve engine regression result
         if: always()
