@@ -409,6 +409,13 @@ const MAX_ACTIVE_STYLESHEET_LOADS = 2;
 const MAX_PENDING_STYLESHEET_LOADS = 8;
 const MAX_STYLESHEET_START_RETRIES = 40;
 
+function recordStylesheetLoadAdmission(outcome: string): void {
+  completedStylesheetLoadDiagnostics.push({
+    outcome, retries: 0, responseStatus: null, responseLength: null,
+  });
+  if (completedStylesheetLoadDiagnostics.length > 8) completedStylesheetLoadDiagnostics.shift();
+}
+
 function finishStylesheetLoad(
   request: PendingStylesheetLoad,
   value: string | null,
@@ -517,13 +524,28 @@ function loadStylesheetTextAsync(
   url: string,
   requestContext: { signal?: AbortSignal; initiatorUrl?: string },
 ): Promise<string | null> {
-  if (requestContext.signal?.aborted) return Promise.resolve(null);
+  if (requestContext.signal?.aborted) {
+    recordStylesheetLoadAdmission('aborted-before-queue');
+    return Promise.resolve(null);
+  }
   const page = activeEngine;
-  if (!page) return Promise.resolve(null);
+  if (!page) {
+    recordStylesheetLoadAdmission('missing-active-engine');
+    return Promise.resolve(null);
+  }
   const resolvedUrl = resolveAndroidResourceUrl(url, requestContext.initiatorUrl || page.currentUrl);
-  if (!/^https?:\/\//i.test(resolvedUrl)) return Promise.resolve(null);
-  if (/^https:/i.test(requestContext.initiatorUrl ?? '') && /^http:/i.test(resolvedUrl)) return Promise.resolve(null);
-  if (activeStylesheetLoads + pendingStylesheetLoads.length >= MAX_PENDING_STYLESHEET_LOADS) return Promise.resolve(null);
+  if (!/^https?:\/\//i.test(resolvedUrl)) {
+    recordStylesheetLoadAdmission('non-http-url');
+    return Promise.resolve(null);
+  }
+  if (/^https:/i.test(requestContext.initiatorUrl ?? '') && /^http:/i.test(resolvedUrl)) {
+    recordStylesheetLoadAdmission('blocked-mixed-content');
+    return Promise.resolve(null);
+  }
+  if (activeStylesheetLoads + pendingStylesheetLoads.length >= MAX_PENDING_STYLESHEET_LOADS) {
+    recordStylesheetLoadAdmission('queue-capacity');
+    return Promise.resolve(null);
+  }
   return new Promise(resolve => {
     pendingStylesheetLoads.push({
       url: resolvedUrl,
