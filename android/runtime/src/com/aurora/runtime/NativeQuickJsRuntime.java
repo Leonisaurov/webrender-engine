@@ -1618,7 +1618,11 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
                 || !("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme))
                 || uri.getHost() == null || uri.getHost().isEmpty()
                 || uri.getRawUserInfo() != null) {
-            throw new IOException("Only absolute HTTP(S) URLs without user-info are supported");
+            throw new IOException("Only absolute HTTP(S) URLs without user-info are supported"
+                    + " [absolute=" + uri.isAbsolute()
+                    + ", scheme=" + (scheme == null ? "none" : scheme)
+                    + ", host=" + (uri.getHost() == null ? "missing" : "present")
+                    + ", userInfo=" + (uri.getRawUserInfo() == null ? "none" : "present") + "]");
         }
         String normalized = uri.toASCIIString();
         int fragmentStart = normalized.indexOf('#');

@@ -2766,7 +2766,10 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
       return null;
     }
     const allowed = new Set(['appendChild', 'insertBefore', 'removeChild', 'replaceChild', 'remove', 'contains', 'hasChildNodes', 'getRootNode', 'isSameNode', 'isEqualNode', 'compareDocumentPosition', 'lookupPrefix', 'lookupNamespaceURI', 'isDefaultNamespace', 'getAttribute', 'setAttribute', 'removeAttribute', 'hasAttribute', 'getAttributeNames', 'querySelector', 'querySelectorAll', 'getElementById', 'createElement', 'createElementNS', 'createTextNode', 'createComment', 'createDocumentFragment', 'getElementsByTagName', 'getElementsByClassName', 'focus', 'blur', 'click', 'matches', 'closest', 'toggleAttribute', 'hasAttributes', 'setAttributeNS', 'getAttributeNS', 'hasAttributeNS', 'removeAttributeNS', 'insertAdjacentHTML', 'insertAdjacentElement', 'normalize', 'cloneNode', 'getBoundingClientRect', 'scrollIntoView', 'setPointerCapture', 'releasePointerCapture', 'hasPointerCapture', 'setSelectionRange', 'select', 'checkValidity', 'reportValidity', 'append', 'prepend', 'before', 'after', 'replaceWith', 'replaceChildren', 'reset', 'appendData', 'deleteData', 'insertData', 'replaceData', 'substringData', 'splitText']);
-    if (typeof method !== 'string' || !allowed.has(method) || typeof node[method] !== 'function') throw new Error('Unsupported Aurora node method');
+    if (typeof method !== 'string' || !allowed.has(method) || typeof node[method] !== 'function') {
+      const nodeName = String(node.nodeName ?? node.tagName ?? node.nodeType).slice(0, 64);
+      throw new Error(`Unsupported Aurora node method: ${String(method).slice(0, 64)} on ${nodeName}`);
+    }
     for (const index of [0, 1, 2]) if (typeof args[index] === 'string') args[index] = boundedString(args[index]);
     const result = node[method](...args);
     if (['setAttribute', 'removeAttribute', 'setAttributeNS', 'removeAttributeNS'].includes(String(method)) &&
