@@ -1198,6 +1198,10 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
   private readonly activeNativeTextDecoders = new Set<number>();
   private readonly htmlParseTransfers = new Map<number, AndroidHtmlParseTransfer>();
   private readonly imageDecodeTransfers = new Map<number, AndroidImageDecodeTransfer>();
+  private readonly recentImageDecodeDiagnostics: Array<{
+    stage: string; inputLength: number; receivedLength: number; nativeStatus: number | null;
+    responseLength: number | null; outcome: string;
+  }> = [];
   private readonly canvasPixelTransfers = new Map<number, CanvasPixelTransfer>();
   private readonly imageLoadGenerations = new WeakMap<object, number>();
   private readonly origin: string;
@@ -3879,6 +3883,7 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
     if (contentType.includes('svg')) throw Object.assign(new Error('Android Blob image decode does not support SVG'), { name: 'NotSupportedError' });
     const key = `blob:${this.origin}/android-image-${keyId}`;
     this.imageDecodeTransfers.set(id, { expectedLength: length, receivedLength: 0, contentType, key, chunks: [] });
+    this.recordImageDecodeDiagnostic({ stage: 'begin', inputLength: length, receivedLength: 0, nativeStatus: null, responseLength: null, outcome: 'active' });
     return id;
   }
 
@@ -3896,6 +3901,7 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
     }
     transfer.chunks.push(data);
     transfer.receivedLength = nextLength;
+    this.recordImageDecodeDiagnostic({ stage: 'chunk', inputLength: transfer.expectedLength, receivedLength: nextLength, nativeStatus: null, responseLength: null, outcome: 'accepted' });
     return true;
   }
 
@@ -3916,6 +3922,7 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
       if (!Number.isSafeInteger(nativeId) || nativeId <= 0) throw new Error('Android returned an invalid image decode identifier');
       transfer.nativeId = nativeId;
       transfer.chunks = [];
+      this.recordImageDecodeDiagnostic({ stage: 'native-request', inputLength: transfer.expectedLength, receivedLength: transfer.receivedLength, nativeStatus: null, responseLength: null, outcome: 'started' });
       return true;
     } catch (error) {
       this.imageDecodeTransfers.delete(id);
@@ -3928,12 +3935,23 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
     const transfer = this.imageDecodeTransfers.get(id);
     if (!transfer || transfer.nativeId === undefined || !this.imageDecodeBridge) throw new Error('Android Blob image decode identifier is unknown or expired');
     const response = this.imageDecodeBridge.poll(transfer.nativeId);
-    if (response === null) return null;
+    if (response === null) {
+      this.recordImageDecodeDiagnostic({ stage: 'poll', inputLength: transfer.expectedLength, receivedLength: transfer.receivedLength, nativeStatus: null, responseLength: null, outcome: 'pending' });
+      return null;
+    }
     this.imageDecodeTransfers.delete(id);
-    if (isRecord(response) && typeof response.__auroraError === 'string') throw new Error(boundedString(response.__auroraError, 512));
+    if (isRecord(response) && typeof response.__auroraError === 'string') {
+      this.recordImageDecodeDiagnostic({ stage: 'poll', inputLength: transfer.expectedLength, receivedLength: transfer.receivedLength, nativeStatus: null, responseLength: null, outcome: 'native-error' });
+      throw new Error(boundedString(response.__auroraError, 512));
+    }
     if (!isRecord(response) || response.status < 200 || response.status >= 300 || typeof response.body !== 'string') {
+      this.recordImageDecodeDiagnostic({ stage: 'poll', inputLength: transfer.expectedLength, receivedLength: transfer.receivedLength,
+        nativeStatus: isRecord(response) && Number.isFinite(response.status) ? Number(response.status) : null,
+        responseLength: isRecord(response) && typeof response.body === 'string' ? response.body.length : null, outcome: 'invalid-response' });
       throw new Error('Android could not decode the Blob image');
     }
+    this.recordImageDecodeDiagnostic({ stage: 'poll', inputLength: transfer.expectedLength, receivedLength: transfer.receivedLength,
+      nativeStatus: Number(response.status), responseLength: response.body.length, outcome: 'response-ok' });
     let descriptor: any;
     try { descriptor = JSON.parse(response.body); } catch { throw new Error('Android returned an invalid Blob image descriptor'); }
     if (!isRecord(descriptor) || typeof descriptor.id !== 'string' || !/^[0-9a-f]{64}$/.test(descriptor.id) ||
@@ -3942,6 +3960,15 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
       throw new Error('Android returned an invalid Blob image descriptor');
     }
     return descriptor;
+  }
+
+  imageDecodeDiagnostics(): Array<{ stage: string; inputLength: number; receivedLength: number; nativeStatus: number | null; responseLength: number | null; outcome: string }> {
+    return this.recentImageDecodeDiagnostics.slice(-8).map(item => ({ ...item }));
+  }
+
+  private recordImageDecodeDiagnostic(item: { stage: string; inputLength: number; receivedLength: number; nativeStatus: number | null; responseLength: number | null; outcome: string }): void {
+    this.recentImageDecodeDiagnostics.push(item);
+    if (this.recentImageDecodeDiagnostics.length > 32) this.recentImageDecodeDiagnostics.shift();
   }
 
   private imageDecodeRelease(rawId: unknown): boolean {

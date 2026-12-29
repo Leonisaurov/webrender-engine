@@ -573,9 +573,11 @@ public final class QuickJsInstrumentation extends Instrumentation {
                         "read-file-api-probe-errors.js", 2_000);
                 String fileProbeDiagnostics = runtime.evaluate("JSON.stringify(AuroraAndroid.getModuleDiagnostics())",
                         "read-file-api-probe-diagnostics.js", 2_000);
+                String imageDecodeDiagnostics = runtime.evaluate("JSON.stringify(AuroraAndroid.getImageDecodeDiagnostics())",
+                        "read-image-decode-diagnostics.js", 2_000);
                 String failure = "Android page API probe missing " + String.join(", ", missingFileApiMarkers)
                         + "; output=" + fileReaderApiResultText + "; diagnostics=" + fileProbeDiagnostics
-                        + "; page errors=" + fileProbeErrors;
+                        + "; page errors=" + fileProbeErrors + "; image decode=" + imageDecodeDiagnostics;
                 deferredFailures.add(failure);
                 result.putString("fileApiProbes", "AURORA_FILE_API_PROBE_FAIL " + failure);
             } else {
@@ -837,6 +839,8 @@ public final class QuickJsInstrumentation extends Instrumentation {
             boolean fontEventsPassed = guestApiResultText.contains("AURORA_FONT_EVENTS_OK");
             String engineFontWarnings = runtime.evaluate("JSON.stringify(AuroraAndroid.getEngineWarnings())",
                     "read-web-font-engine-warnings.js", 2_000);
+            String engineFontState = runtime.evaluate("JSON.stringify(AuroraAndroid.getEngineFontDiagnostics())",
+                    "read-web-font-engine-state.js", 2_000);
             boolean cssomPassed = guestApiResultText.contains("AURORA_CSSOM_MUTATION_OK")
                     && guestApiResultText.contains("AURORA_CSS_KEYFRAMES_OK")
                     && guestApiResultText.contains("AURORA_CSSOM_RULE_SET_OK")
@@ -867,7 +871,7 @@ public final class QuickJsInstrumentation extends Instrumentation {
                         "read-web-font-stylesheet-diagnostics.js", 2_000);
                 String failure = "Web Font/CSSOM/crypto fixture failed: callbacks=" + fontCallbacksCompleted
                         + "; page text=" + guestApiResultText + "; page errors=" + fontErrors
-                        + "; engine warnings=" + engineFontWarnings
+                        + "; engine warnings=" + engineFontWarnings + "; engine font state=" + engineFontState
                         + "; diagnostics=" + fontDiagnostics + "; stylesheet queue=" + stylesheetDiagnostics
                         + "; scheduled callbacks=" + scheduledCallbackDiagnostics(scheduledFrames, scheduledTimers)
                         + "; callback trace=" + scheduledCallbackTrace()

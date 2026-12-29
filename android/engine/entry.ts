@@ -944,6 +944,21 @@ host.AuroraAndroid = Object.freeze({
       .slice(-8)
       .map(entry => entry.parts.map(part => typeof part === 'string' ? part : String(part)).join(' ').slice(0, 512));
   },
+  getEngineFontDiagnostics(): { parsedRules: number; remoteRules: number; registeredFaces: number; loadedFaces: number } {
+    let parsedRules = 0, remoteRules = 0;
+    for (const sheet of activeEngine?.styleSheets ?? []) {
+      for (const rule of sheet.rules) {
+        if ('family' in rule && typeof rule.src === 'string') {
+          parsedRules++;
+          if (/\burl\s*\(/i.test(rule.src)) remoteRules++;
+        }
+      }
+    }
+    const faces = [...androidFontFaces];
+    return { parsedRules, remoteRules, registeredFaces: faces.length,
+      loadedFaces: faces.filter(face => face.status === 'loaded').length };
+  },
+  getImageDecodeDiagnostics() { return activeGuestRuntime?.imageDecodeDiagnostics() ?? []; },
   getModuleDiagnostics(): { scriptTags: number; moduleTags: number; externalModuleTags: number; moduleRequests: number; scriptEvaluations: number; moduleEvaluations: number } {
     const scripts = activeEngine?.document?.getElementsByTagName('script') ?? [];
     const modules = scripts.filter(script => (script.getAttribute('type') ?? '').trim().toLowerCase() === 'module');
