@@ -41,6 +41,7 @@ class AuroraFixtureHandler(SimpleHTTPRequestHandler):
             self.wfile.write(payload)
             return
         if route == "/replacement-delayed.css":
+            print("android fixture: replacement-delayed request started", flush=True)
             sleep(1.0)
             payload = b'@import url("nested/replacement-nested.css");'
             self.send_response(200)
@@ -48,8 +49,10 @@ class AuroraFixtureHandler(SimpleHTTPRequestHandler):
             self.send_header("Content-Length", str(len(payload)))
             self.end_headers()
             self.wfile.write(payload)
+            print("android fixture: replacement-delayed response sent", flush=True)
             return
         if route == "/nested/replacement-nested.css":
+            print("android fixture: replacement nested import requested", flush=True)
             payload = b'#cssom-replace-probe { background-color: rgb(1, 2, 3); }'
             self.send_response(200)
             self.send_header("Content-Type", "text/css; charset=utf-8")

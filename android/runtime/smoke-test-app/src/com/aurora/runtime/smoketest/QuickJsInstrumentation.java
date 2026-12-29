@@ -785,9 +785,12 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     + "const replaceSyncOk=getComputedStyle(replaceProbe).color==='rgb(12, 34, 56)';"
                     + "guestStage('GUEST_STAGE_CSSOM_REPLACE_SYNC_OK');"
                     + "await new Promise(resolve=>setTimeout(resolve,0));"
+                    + "guestStage('GUEST_STAGE_CSSOM_REPLACE_AFTER_ZERO_TIMER');"
                     + "let replaceTimerBeforeResponse=false;const replaceStartedAt=performance.now();"
-                    + "setTimeout(()=>{replaceTimerBeforeResponse=performance.now()-replaceStartedAt<500},50);"
+                    + "setTimeout(()=>{replaceTimerBeforeResponse=performance.now()-replaceStartedAt<500;guestStage('GUEST_STAGE_CSSOM_REPLACE_50MS_TIMER')},50);"
+                    + "guestStage('GUEST_STAGE_CSSOM_REPLACE_ASYNC_START');"
                     + "sheet.replace('@import url(\\\"/replacement-delayed.css\\\");.cssom-replace-local{color:rgb(56,34,12)}').then(replacedSheet=>{"
+                    + "guestStage('GUEST_STAGE_CSSOM_REPLACE_ASYNC_RESOLVED');"
                     + "const replaceAsyncOk=replacedSheet===sheet&&sheet.cssRules.length===2"
                     + "&&sheet.cssRules.item(0).selectorText==='#cssom-replace-probe'"
                     + "&&sheet.cssRules.item(1).selectorText==='.cssom-replace-local'"
@@ -808,7 +811,7 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     + "+':keyframes='+cssKeyframesOk+'/'+cssKeyframesRemoved+':media='+cssSheetMediaOk"
                     + "+':replace='+replaceSyncOk+'/'+replaceSyncImportOk+'/'+replaceAsyncOk+'/'+replaceTimerBeforeResponse+':crypto='+cryptoOk+':digest='+cryptoDigestOk"
                     + "+':textEncoding='+textEncodingOk+':textError='+textEncodingError+':file='+fileApiOk+':fileError='+fileApiError"
-                    + "}).catch(error=>{document.getElementById('guest-font-status').textContent='CSSOM_REPLACE_ERROR:'+error.message})}).catch(error=>{"
+                    + "}).catch(error=>{document.getElementById('guest-font-status').textContent='CSSOM_REPLACE_ERROR:'+error.name+':'+error.message})}).catch(error=>{"
                     + "const output=document.getElementById('guest-font-status');output.textContent='GUEST_FONT_ERROR:'+error.message+':stage='+output.textContent+':'+String(error.stack||'').slice(0,1024)})"
                     + "</script></body></html>";
             String fontPage = runtime.evaluateAwaitingPromise("AuroraAndroid.load(" + JSONObject.quote(fontHtml)
@@ -852,7 +855,8 @@ public final class QuickJsInstrumentation extends Instrumentation {
                         "read-web-font-diagnostics.js", 2_000);
                 String failure = "Web Font/CSSOM/crypto fixture failed: callbacks=" + fontCallbacksCompleted
                         + "; page text=" + guestApiResultText + "; page errors=" + fontErrors
-                        + "; diagnostics=" + fontDiagnostics;
+                        + "; diagnostics=" + fontDiagnostics
+                        + "; scheduled callbacks=" + scheduledCallbackDiagnostics(scheduledFrames, scheduledTimers);
                 deferredFailures.add(failure);
                 result.putString("webFontDiagnostics", failure);
                 phase("web-font-failed");
@@ -1528,6 +1532,25 @@ public final class QuickJsInstrumentation extends Instrumentation {
             if ("text".equals(command.optString("op")) && command.optString("text").contains(marker)) return true;
         }
         return false;
+    }
+
+    private static String scheduledCallbackDiagnostics(ConcurrentMap<Integer, Boolean> frames,
+            ConcurrentMap<Integer, ScheduledTimer> timers) {
+        long now = SystemClock.uptimeMillis();
+        StringBuilder summary = new StringBuilder("frames=").append(frames.size()).append("; timers=[");
+        int shown = 0;
+        for (java.util.Map.Entry<Integer, ScheduledTimer> entry : timers.entrySet()) {
+            if (shown > 0) summary.append(',');
+            if (shown++ >= 16) {
+                summary.append("...");
+                break;
+            }
+            ScheduledTimer timer = entry.getValue();
+            summary.append(entry.getKey()).append(':').append(timer.delayMs)
+                    .append(timer.repeat ? "r" : "o").append(':')
+                    .append(timer.dueAtMs - now).append("ms");
+        }
+        return summary.append(']').toString();
     }
 
     private static volatile String lastScheduledPageText = "";
