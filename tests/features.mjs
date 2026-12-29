@@ -14,6 +14,7 @@ page.on('pageerror', (e) => errors.push(e.message));
 await page.goto(`${BASE}/?vw=1440&vh=900`, { waitUntil: 'domcontentloaded', timeout: 60000 });
 await page.waitForFunction(() => window.__ENGINE__?.ready === true, null, { timeout: 60000 });
 await page.waitForTimeout(500);
+await page.evaluate(async () => { await window.__ENGINE__.ensureScriptRuntime(); });
 
 const results = [];
 const check = (name, ok, info = '') => {

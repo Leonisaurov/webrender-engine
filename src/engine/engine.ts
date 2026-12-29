@@ -524,6 +524,8 @@ export class RenderEngine {
   get localStorageArea(): StorageArea { return this.storageManager.localStorageArea; }
   get sessionStorageArea(): StorageArea { return this.storageManager.sessionStorageArea; }
   scriptRuntime: EngineScriptRuntime | null = null;
+  private scriptRuntimeInitialization: Promise<EngineScriptRuntime | null> | null = null;
+  private documentGeneration = 0;
   /** Classic script currently being evaluated, exposed to guest DOM bindings. */
   currentScript: Element | null = null;
   private reportingError = false;
@@ -912,6 +914,8 @@ export class RenderEngine {
   }
 
   async loadDocument(html: string, url: string = 'about:blank', options: { signal?: AbortSignal } = {}): Promise<void> {
+    this.documentGeneration++;
+    this.scriptRuntimeInitialization = null;
     this.media.clear();
     this.luaModulePreloadController?.abort();
     // The controller is only used to cancel preloaded Lua module requests.
@@ -1032,13 +1036,7 @@ export class RenderEngine {
       const type = (script.getAttribute('type') ?? '').trim().toLowerCase();
       return !type || ['text/javascript', 'application/javascript', 'module'].includes(type);
     });
-    if (hasExecutableJavaScript && !this.scriptRuntime) {
-      this.scriptRuntime = this.scriptRuntimeFactory
-        ? await this.scriptRuntimeFactory(this)
-        : await ScriptRuntime.create(this);
-      this.scriptRuntime.consoleSink = (level, parts) => this.log(parts, level as any, 'page');
-      this.scriptRuntime.onError = (err, src) => this.reportError(err, src);
-    }
+    if (hasExecutableJavaScript) await this.ensureScriptRuntime();
     for (const script of scripts) {
       const type = (script.getAttribute('type') ?? '').trim().toLowerCase();
       const isLua = type === 'text/lua';
@@ -1091,6 +1089,33 @@ export class RenderEngine {
     this.ensureLoop();
     this.input = this.input ?? new InputController(this.canvas, this);
     this.events = this.input;
+  }
+
+  /** Explicitly create the page guest runtime for host tooling that executes guest code on a static document. */
+  async ensureScriptRuntime(): Promise<EngineScriptRuntime | null> {
+    if (!this.pageScripting.javascript) return null;
+    if (this.scriptRuntime) return this.scriptRuntime;
+    if (this.scriptRuntimeInitialization) return this.scriptRuntimeInitialization;
+    const generation = this.documentGeneration;
+    const initialization = (async (): Promise<EngineScriptRuntime | null> => {
+      const runtime = this.scriptRuntimeFactory
+        ? await this.scriptRuntimeFactory(this)
+        : await ScriptRuntime.create(this);
+      if (generation !== this.documentGeneration) {
+        runtime.dispose();
+        return null;
+      }
+      runtime.consoleSink = (level, parts) => this.log(parts, level as any, 'page');
+      runtime.onError = (err, src) => this.reportError(err, src);
+      this.scriptRuntime = runtime;
+      return runtime;
+    })();
+    this.scriptRuntimeInitialization = initialization;
+    try {
+      return await initialization;
+    } finally {
+      if (this.scriptRuntimeInitialization === initialization) this.scriptRuntimeInitialization = null;
+    }
   }
 
   getPreloadedLuaModule(url: string): string | null {
@@ -3196,6 +3221,8 @@ export class RenderEngine {
   }
 
   destroy() {
+    this.documentGeneration++;
+    this.scriptRuntimeInitialization = null;
     this.media.clear();
     this.running = false;
     if (this.frameHandle !== null) {

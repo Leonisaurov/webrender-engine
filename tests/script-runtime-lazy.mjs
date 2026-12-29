@@ -42,18 +42,48 @@ try {
     const createsForData = creates.length;
     dataScript.destroy();
 
+    const explicitlyInitialized = create();
+    await explicitlyInitialized.loadDocument('<html><body><p>static tooling page</p></body></html>', 'https://fixture.invalid/tooling');
+    const createsBeforeExplicitInitialization = creates.length;
+    const explicitRuntime = await explicitlyInitialized.ensureScriptRuntime();
+    const createsForExplicitInitialization = creates.length - createsBeforeExplicitInitialization;
+    explicitlyInitialized.destroy();
+
+    let releaseStaleRuntime;
+    let staleRuntimeDisposed = false;
+    const navigating = create({
+      scriptRuntimeFactory: () => new Promise(resolve => { releaseStaleRuntime = resolve; }),
+    });
+    const staleInitialization = navigating.ensureScriptRuntime();
+    await navigating.loadDocument('<html><body><p>replacement document</p></body></html>', 'https://fixture.invalid/replacement');
+    releaseStaleRuntime({
+      consoleSink() {}, onError() {}, evalScript() {}, evalModule() {}, fireWindowEvent() {}, fireMediaQueryChanges() {},
+      dispose() { staleRuntimeDisposed = true; },
+    });
+    const staleInitializationResult = await staleInitialization;
+    const staleRuntimeStayedDetached = navigating.scriptRuntime === null;
+    navigating.destroy();
+
+    const createsBeforeExecutableDocument = creates.length;
     const scripted = create({
       networkBackend: { async request() { return { status: 200, statusText: 'OK', headers: {}, body: 'window.externalDidRun = 1;' }; } },
     });
     await scripted.loadDocument('<html><body><script id="classic-inline">window.didRun = 1;</script><script id="classic-external" src="/external.js"></script><script id="module-inline" type="module">export const loaded = true;</script></body></html>', 'https://fixture.invalid/script');
-    const createsForExecutable = creates.length;
+    const createsForExecutable = creates.length - createsBeforeExecutableDocument;
     const scriptAfterEvaluation = scripted.currentScript;
     scripted.destroy();
-    return { createsForStatic, createsForData, createsForExecutable, executed, currentScripts, scriptAfterEvaluation };
+    return { createsForStatic, createsForData, createsForExplicitInitialization, explicitRuntimeExists: !!explicitRuntime,
+      staleInitializationWasCanceled: staleInitializationResult === null, staleRuntimeDisposed, staleRuntimeStayedDetached,
+      createsForExecutable, executed, currentScripts, scriptAfterEvaluation };
   });
 
   assert.equal(result.createsForStatic, 0, 'static documents must not initialize a page JS runtime');
   assert.equal(result.createsForData, 0, 'non-executable data scripts must not initialize a page JS runtime');
+  assert.equal(result.createsForExplicitInitialization, 1, 'host tooling can explicitly initialize a runtime for a static document');
+  assert.equal(result.explicitRuntimeExists, true);
+  assert.equal(result.staleInitializationWasCanceled, true, 'document replacement rejects a stale asynchronous runtime initialization');
+  assert.equal(result.staleRuntimeDisposed, true, 'a runtime created for a replaced document is disposed');
+  assert.equal(result.staleRuntimeStayedDetached, true);
   assert.equal(result.createsForExecutable, 1, 'executable scripts must initialize the injected runtime');
   assert.deepEqual(result.executed, [
     ['window.didRun = 1;', 'https://fixture.invalid/script'],
