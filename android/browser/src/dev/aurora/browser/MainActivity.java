@@ -313,8 +313,9 @@ public final class MainActivity extends Activity {
 
                     @Override
                     public void onError(String message) {
-                        String shortReason = message.length() > 240
-                                ? message.substring(0, 240) : message;
+                        // Keep bounded runtime diagnostics intact for native qualification.
+                        String shortReason = message.length() > 1024
+                                ? message.substring(0, 1024) : message;
                         runOnUiThread(() -> {
                             if (isFinishing() || isDestroyed()) return;
                             statusView.setText("Navigation failed: " + shortReason);
