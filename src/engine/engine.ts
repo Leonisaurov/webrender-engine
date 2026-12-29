@@ -815,7 +815,9 @@ export class RenderEngine {
   async loadDocument(html: string, url: string = 'about:blank'): Promise<void> {
     this.media.clear();
     this.luaModulePreloadController?.abort();
-    this.luaModulePreloadController = new AbortController();
+    // The controller is only used to cancel preloaded Lua module requests.
+    // Native hosts with Lua disabled may not provide browser AbortController.
+    this.luaModulePreloadController = this.pageScripting.lua ? new AbortController() : null;
     // Each parsed document owns distinct guest wrappers around its DOM. Dispose
     // both runtimes before replacing the document so globals never retain old nodes.
     this.scriptRuntime?.dispose();

@@ -15,6 +15,7 @@ try {
     const engine = new window.__ENGINE__.constructor({
       canvas: document.createElement('canvas'),
       viewport: { width: 320, height: 480 },
+      pageScripting: { javascript: false, lua: false },
       mediaFeatures: { scripting: 'none' },
       networkBackend: {
         async request(request) {
@@ -50,28 +51,35 @@ try {
     }
 
     const originalImageDescriptor = Object.getOwnPropertyDescriptor(window, 'Image');
+    const originalAbortControllerDescriptor = Object.getOwnPropertyDescriptor(window, 'AbortController');
     let imageLoadsResolveWithoutHostImage = false;
+    let documentLoadsWithoutAbortController = false;
     try {
       Object.defineProperty(window, 'Image', { configurable: true, writable: true, value: undefined });
+      Object.defineProperty(window, 'AbortController', { configurable: true, writable: true, value: undefined });
       await engine.loadDocument(
         '<html><body><img src="/pixel.png"><script src="/untrusted.js"></script>' +
           '<script>globalThis.pageExecuted = true</script></body></html>',
         'https://example.test/index.html',
       );
+      documentLoadsWithoutAbortController = engine.ready && engine.loadError === null;
       await engine.resources.loadDocumentImages(engine.document, 'https://example.test/index.html');
       imageLoadsResolveWithoutHostImage = engine.ready && engine.loadError === null;
     } finally {
       if (originalImageDescriptor) Object.defineProperty(window, 'Image', originalImageDescriptor);
       else delete window.Image;
+      if (originalAbortControllerDescriptor) Object.defineProperty(window, 'AbortController', originalAbortControllerDescriptor);
+      else delete window.AbortController;
     }
     const ready = engine.ready;
     const log = engine.consoleEntries.map(entry => entry.parts.join(' ')).join('\n');
     engine.destroy();
-    return { resolvedWithoutUrlGlobal, imageLoadsResolveWithoutHostImage,
+    return { resolvedWithoutUrlGlobal, documentLoadsWithoutAbortController, imageLoadsResolveWithoutHostImage,
       requests: requests.length, runtimeFactoryCalls, ready, log };
   });
 
   assert.equal(result.resolvedWithoutUrlGlobal, true);
+  assert.equal(result.documentLoadsWithoutAbortController, true);
   assert.equal(result.imageLoadsResolveWithoutHostImage, true);
   assert.equal(result.requests, 0);
   assert.equal(result.runtimeFactoryCalls, 0);

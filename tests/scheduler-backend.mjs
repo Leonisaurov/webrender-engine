@@ -72,7 +72,7 @@ try {
     const ticks = [];
     engine.tick = timestamp => ticks.push(timestamp);
     const timerId = engine.scheduleTimeout(() => {}, 10);
-    const timerHandle = engine.timers.get(timerId).handle;
+    const timerHandle = engine.timers.get(timerId);
     const timeoutCallback = timeouts.get(timerHandle);
     timeouts.delete(timerHandle);
     timeoutCallback();
@@ -80,11 +80,11 @@ try {
 
     let staleTimeoutFired = false;
     const pendingTimeoutId = engine.scheduleTimeout(() => { staleTimeoutFired = true; }, 100);
-    const pendingTimeoutHandle = engine.timers.get(pendingTimeoutId).handle;
+    const pendingTimeoutHandle = engine.timers.get(pendingTimeoutId);
     const staleTimeoutCallback = timeouts.get(pendingTimeoutHandle);
     let staleIntervalFired = false;
     const intervalId = engine.scheduleInterval(() => { staleIntervalFired = true; }, 10);
-    const intervalHandle = engine.timers.get(intervalId).handle;
+    const intervalHandle = engine.timers.get(intervalId);
     const staleIntervalCallback = intervals.get(intervalHandle);
     engine.scheduleRaf(() => {});
     engine.ensureLoop();
@@ -96,7 +96,7 @@ try {
     const queuedFrame = frames.get(queuedFrameHandle);
 
     const pendingTimeoutAfterFrameId = engine.scheduleTimeout(() => {}, 100);
-    const pendingTimeoutAfterFrameHandle = engine.timers.get(pendingTimeoutAfterFrameId).handle;
+    const pendingTimeoutAfterFrameHandle = engine.timers.get(pendingTimeoutAfterFrameId);
     const timeoutAfterFrame = timeouts.get(pendingTimeoutAfterFrameHandle);
     engine.destroy();
     queuedFrame?.(456);
