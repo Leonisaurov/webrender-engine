@@ -577,6 +577,7 @@ export class RenderEngine {
   private scrollAnchorSuppressed = new Set<Element>();
   private lastFrameTime = 0;
   private running = false;
+  private frameHandle: number | null = null;
   private styleSnapshotPending = false;
   fps = 0;
   private frameCount = 0;
@@ -2118,6 +2119,7 @@ export class RenderEngine {
     if (this.running) return;
     this.running = true;
     const loop = (t: number) => {
+      this.frameHandle = null;
       if (!this.running) return;
       this.frameCount++;
       if (t - this.fpsTime > 1000) {
@@ -2131,9 +2133,9 @@ export class RenderEngine {
       } catch (err: any) {
         this.reportError(err, 'frame');
       }
-      this.scheduler.requestFrame(loop);
+      if (this.running) this.frameHandle = this.scheduler.requestFrame(loop);
     };
-    this.scheduler.requestFrame(loop);
+    this.frameHandle = this.scheduler.requestFrame(loop);
   }
 
   private tick(t: number) {
@@ -3092,6 +3094,10 @@ export class RenderEngine {
   destroy() {
     this.media.clear();
     this.running = false;
+    if (this.frameHandle !== null) {
+      this.scheduler.cancelFrame(this.frameHandle);
+      this.frameHandle = null;
+    }
     for (const handle of this.timers.values()) {
       this.scheduler.clearTimeout(handle);
       this.scheduler.clearInterval(handle);
