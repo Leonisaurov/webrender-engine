@@ -59,6 +59,7 @@ const engine = new RenderEngine({
   canvas: surface.canvas,
   viewport: { width: 160, height: 100 },
   scheduler,
+  pageScripting: { javascript: false, lua: false },
   mediaFeatures: { scripting: 'none' },
   networkBackend: {
     async request(request) {
