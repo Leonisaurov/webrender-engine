@@ -453,6 +453,16 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
                 + ",executorQueued=" + PAGE_RESOURCE_EXECUTOR.getQueue().size();
     }
 
+    /** Bounded process cache counts used to distinguish retained host resources from QuickJS memory. */
+    public static synchronized String platformCacheDiagnostics() {
+        return "images=" + IMAGES_BY_ID.size() + "/" + imageCacheBytes + "/" + MAX_IMAGE_CACHE_BYTES
+                + ",webFonts=" + WEB_FONTS.size() + "/" + webFontCacheBytes + "/" + MAX_WEB_FONT_CACHE_BYTES
+                + ",textMetrics=" + TEXT_METRICS_CACHE.size() + "/" + textMetricsCacheChars + "/" + MAX_TEXT_CACHE_CHARS
+                + ",activeTextDecoders=" + ACTIVE_TEXT_DECODERS.size()
+                + ",pageRequests=" + PAGE_RESOURCE_REQUESTS.size()
+                + ",hostSchedulers=" + HOST_SCHEDULERS.size();
+    }
+
     /** Number of bounded Java Paint measurements reached from JNI on this owner thread. */
     public int textMeasurementBridgeCallsForTesting() {
         requireOwnerAndOpen();
