@@ -857,7 +857,8 @@ public final class QuickJsInstrumentation extends Instrumentation {
                         + "; page text=" + guestApiResultText + "; page errors=" + fontErrors
                         + "; diagnostics=" + fontDiagnostics
                         + "; scheduled callbacks=" + scheduledCallbackDiagnostics(scheduledFrames, scheduledTimers)
-                        + "; callback trace=" + scheduledCallbackTrace();
+                        + "; callback trace=" + scheduledCallbackTrace()
+                        + "; native page resources=" + runtime.pageResourceDiagnostics();
                 deferredFailures.add(failure);
                 result.putString("webFontDiagnostics", failure);
                 phase("web-font-failed");

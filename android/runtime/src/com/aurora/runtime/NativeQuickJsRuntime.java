@@ -101,6 +101,9 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
     private static final Map<Integer, AndroidTextDecoderState> ACTIVE_TEXT_DECODERS = new HashMap<>();
     private static final SecureRandom CRYPTO_RANDOM = new SecureRandom();
     private static final ConcurrentMap<Long, PageResourceRequest> PAGE_RESOURCE_REQUESTS = new ConcurrentHashMap<>();
+    private static final AtomicLong PAGE_RESOURCE_GLOBAL_CAPACITY_REJECTIONS = new AtomicLong();
+    private static final AtomicLong PAGE_RESOURCE_RUNTIME_CAPACITY_REJECTIONS = new AtomicLong();
+    private static final AtomicLong PAGE_RESOURCE_EXECUTOR_REJECTIONS = new AtomicLong();
     private static final ThreadPoolExecutor PAGE_RESOURCE_EXECUTOR = new ThreadPoolExecutor(
             2, 2, 0L, TimeUnit.MILLISECONDS, new ArrayBlockingQueue<Runnable>(4), new ThreadFactory() {
         @Override public Thread newThread(Runnable runnable) {
@@ -429,6 +432,25 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
     public String memoryUsage() {
         requireOwnerAndOpen();
         return nativeMemoryUsage(handle);
+    }
+
+    /** Bounded host-only counters for native instrumentation failure reports. */
+    public String pageResourceDiagnostics() {
+        requireOwnerAndOpen();
+        int runtimeRequests = 0;
+        int runtimeCompleted = 0;
+        for (PageResourceRequest request : PAGE_RESOURCE_REQUESTS.values()) {
+            if (request.runtimeHandle != handle) continue;
+            runtimeRequests++;
+            if (request.complete) runtimeCompleted++;
+        }
+        return "runtimeRequests=" + runtimeRequests + ",runtimeCompleted=" + runtimeCompleted
+                + ",globalRequests=" + PAGE_RESOURCE_REQUESTS.size()
+                + ",globalCapacityRejections=" + PAGE_RESOURCE_GLOBAL_CAPACITY_REJECTIONS.get()
+                + ",runtimeCapacityRejections=" + PAGE_RESOURCE_RUNTIME_CAPACITY_REJECTIONS.get()
+                + ",executorRejections=" + PAGE_RESOURCE_EXECUTOR_REJECTIONS.get()
+                + ",executorActive=" + PAGE_RESOURCE_EXECUTOR.getActiveCount()
+                + ",executorQueued=" + PAGE_RESOURCE_EXECUTOR.getQueue().size();
     }
 
     /** Number of bounded Java Paint measurements reached from JNI on this owner thread. */
@@ -1451,7 +1473,10 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
             requestUrl = normalizeHttpUri(rawUrl).toASCIIString();
         }
         if (PAGE_RESOURCE_REQUESTS.size() >= 8) {
-            if (stylesheetRequest) return -1L;
+            if (stylesheetRequest) {
+                PAGE_RESOURCE_GLOBAL_CAPACITY_REJECTIONS.incrementAndGet();
+                return -1L;
+            }
             throw new IOException("Android global page fetch limit reached");
         }
         int active = 0;
@@ -1459,7 +1484,10 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
             if (request.runtimeHandle == runtimeHandle) active++;
         }
         if (active >= 4) {
-            if (stylesheetRequest) return -1L;
+            if (stylesheetRequest) {
+                PAGE_RESOURCE_RUNTIME_CAPACITY_REJECTIONS.incrementAndGet();
+                return -1L;
+            }
             throw new IOException("Android page fetch limit reached");
         }
         long id = NEXT_PAGE_REQUEST_ID.getAndIncrement();
@@ -1484,7 +1512,10 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
             });
         } catch (RejectedExecutionException rejected) {
             PAGE_RESOURCE_REQUESTS.remove(id, request);
-            if (stylesheetRequest) return -1L;
+            if (stylesheetRequest) {
+                PAGE_RESOURCE_EXECUTOR_REJECTIONS.incrementAndGet();
+                return -1L;
+            }
             throw new IOException("Android page fetch queue is full", rejected);
         }
         return id;
