@@ -1854,10 +1854,10 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
     const record: AndroidCssReplacementRecord = { controller, state: 'pending' };
     this.cssReplacements.set(taskId, record);
     this.cssReplacementBySheet.set(sheetObject.value, controller);
-    void Promise.resolve().then(() => this.engine.replaceStyleSheetRulesAsync(sheetObject.value, cssText, {
+    void this.engine.replaceStyleSheetRulesAsync(sheetObject.value, cssText, {
       signal: controller.signal as AbortSignal,
       loadStylesheetText: this.stylesheetTextLoader,
-    })).then((applied: boolean) => {
+    }).then((applied: boolean) => {
       if (record.state !== 'pending') return;
       if (!applied) throw Object.assign(new Error('Aurora stylesheet replacement was canceled or detached'), { name: 'AbortError' });
       record.state = 'fulfilled';
