@@ -1665,6 +1665,47 @@ static void prepare_runtime_evaluation(AuroraRuntime *state) {
     JS_SetGCThreshold(runtime, threshold);
 }
 
+/* Called only by the privileged Android engine after a completed style
+ * element, never from a page guest callback. A long synchronous cascade can
+ * cross QuickJS's automatic threshold once and then inherit its 1.5x
+ * post-GC threshold above the hard allocator limit. Re-arm the same bounded
+ * 60% reserve at these explicit engine-safe boundaries. */
+static JSValue native_runtime_style_gc_boundary(JSContext *context, JSValueConst this_value,
+                                                int argc, JSValueConst *argv) {
+    (void)this_value;
+    (void)argv;
+    AuroraRuntime *state = (AuroraRuntime *)JS_GetContextOpaque(context);
+    if (argc != 0 || state == NULL || state->runtime == NULL || state->context != context ||
+        state->current_env == NULL || !pthread_equal(state->owner_thread, pthread_self())) {
+        return JS_ThrowInternalError(context, "Android style GC boundary is unavailable");
+    }
+
+    JSMemoryUsage before;
+    JS_ComputeMemoryUsage(state->runtime, &before);
+    if (before.malloc_limit <= 0) return JS_NULL;
+    const size_t limit = (size_t)before.malloc_limit;
+    const size_t threshold = (limit * 3) / 5;
+    int collected = 0;
+    if ((size_t)before.malloc_size >= threshold) {
+        JS_RunGC(state->runtime);
+        purge_released_heap_pages(state);
+        collected = 1;
+    }
+    JS_SetGCThreshold(state->runtime, threshold);
+    if (!collected) return JS_NULL;
+
+    JSMemoryUsage after;
+    JS_ComputeMemoryUsage(state->runtime, &after);
+    char summary[112];
+    const int length = snprintf(summary, sizeof(summary), "%lld>%lld/%lld",
+                                (long long)before.malloc_size,
+                                (long long)after.malloc_size,
+                                (long long)after.malloc_limit);
+    if (length < 0) return JS_NULL;
+    return JS_NewStringLen(context, summary, (size_t)length < sizeof(summary)
+        ? (size_t)length : sizeof(summary) - 1);
+}
+
 JNIEXPORT jstring JNICALL
 Java_com_aurora_runtime_NativeQuickJsRuntime_nativeMemoryUsage(JNIEnv *env, jclass type, jlong handle) {
     (void)type;
@@ -1828,6 +1869,8 @@ Java_com_aurora_runtime_NativeQuickJsRuntime_nativeCreate(JNIEnv *env, jclass ty
                                                        "__auroraNativeResourceCancel", 1);
     JSValue text_measure_function = JS_NewCFunction(state->context, native_text_measure,
                                                      "__auroraNativeTextMeasure", 1);
+    JSValue style_gc_boundary_function = JS_NewCFunction(state->context, native_runtime_style_gc_boundary,
+                                                          "__auroraNativeStyleGcBoundary", 0);
     JSValue crypto_random_function = JS_NewCFunction(state->context, native_crypto_random,
                                                        "__auroraNativeCryptoRandom", 1);
     JSValue crypto_digest_function = JS_NewCFunction(state->context, native_crypto_digest,
@@ -1863,6 +1906,9 @@ Java_com_aurora_runtime_NativeQuickJsRuntime_nativeCreate(JNIEnv *env, jclass ty
         JS_IsException(text_measure_function) ||
         JS_DefinePropertyValueStr(state->context, global, "__auroraNativeTextMeasure",
                                   text_measure_function, JS_PROP_CONFIGURABLE | JS_PROP_WRITABLE) < 0 ||
+        JS_IsException(style_gc_boundary_function) ||
+        JS_DefinePropertyValueStr(state->context, global, "__auroraNativeStyleGcBoundary",
+                                  style_gc_boundary_function, JS_PROP_CONFIGURABLE | JS_PROP_WRITABLE) < 0 ||
         JS_IsException(crypto_random_function) ||
         JS_DefinePropertyValueStr(state->context, global, "__auroraNativeCryptoRandom",
                                   crypto_random_function, JS_PROP_CONFIGURABLE | JS_PROP_WRITABLE) < 0 ||

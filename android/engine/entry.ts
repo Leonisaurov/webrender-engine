@@ -40,6 +40,8 @@ delete host.__auroraNativeResourcePoll;
 delete host.__auroraNativeResourceCancel;
 const nativeTextMeasure = host.__auroraNativeTextMeasure;
 if (typeof nativeTextMeasure === 'function') delete host.__auroraNativeTextMeasure;
+const nativeStyleGcBoundary = host.__auroraNativeStyleGcBoundary;
+if (typeof nativeStyleGcBoundary === 'function') delete host.__auroraNativeStyleGcBoundary;
 const nativeCanvasRead = host.__auroraNativeCanvasRead;
 if (typeof nativeCanvasRead === 'function') delete host.__auroraNativeCanvasRead;
 const nativeCryptoRandom = host.__auroraNativeCryptoRandom;
@@ -866,6 +868,7 @@ function dispatchPointerInputs(type: string, pointerEvents: unknown, repaint = t
 host.AuroraAndroid = Object.freeze({
   async load(html: string | null, width: number, height: number, url: string): Promise<string> {
     let loadPhase = 'page reset';
+    let styleGcDiagnostic = '';
     clearActivePage();
     moduleScriptRequests = 0;
     const recorder = new CanvasRecorder(Math.max(1, Math.ceil(width)), Math.max(1, Math.ceil(height)), nativeCanvasRead?.bind(host));
@@ -913,6 +916,10 @@ host.AuroraAndroid = Object.freeze({
         loadPhase = 'initial layout';
         engine.flushLayout(phase => {
           loadPhase = phase === 'style' ? 'initial style computation' : 'initial layout';
+        }, () => {
+          if (typeof nativeStyleGcBoundary !== 'function') return;
+          const collected = nativeStyleGcBoundary();
+          if (typeof collected === 'string') styleGcDiagnostic = collected;
         });
         loadPhase = 'initial paint';
         engine.paint();
@@ -935,7 +942,8 @@ host.AuroraAndroid = Object.freeze({
       const status = engine.status ? `; Aurora status=${engine.status}` : '';
       const styleProgress = engine.styleElementsVisited > 0
         ? `; style elements visited/computed=${engine.styleElementsVisited}/${engine.styleElementsComputed}` : '';
-      throw new Error(`Android page load failed during ${loadPhase}${status}${styleProgress}: ${detail}`);
+      const styleGc = styleGcDiagnostic ? `; Android style GC allocation before/after/limit=${styleGcDiagnostic}` : '';
+      throw new Error(`Android page load failed during ${loadPhase}${status}${styleProgress}${styleGc}: ${detail}`);
     }
   },
   getPageErrors(): string[] {

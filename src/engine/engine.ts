@@ -1227,7 +1227,7 @@ export class RenderEngine {
   // -----------------------------------------------------------------------
   // Estilos
   // -----------------------------------------------------------------------
-  computeAllStyles() {
+  computeAllStyles(onStyleBatch?: (visited: number, computed: number) => void) {
     const doc = this.document;
     if (!doc?.documentElement) return;
     this.styleElementsVisited = 0;
@@ -1295,6 +1295,9 @@ export class RenderEngine {
         this.applyPseudoElements(el, selfCs);
         changedForChildren = !oldCs || inheritedChanged(oldCs, selfCs);
         (el as any)._cascadeDirty = false;
+        if (this.styleElementsComputed % 16 === 0) {
+          onStyleBatch?.(this.styleElementsVisited, this.styleElementsComputed);
+        }
       } else {
         selfCs = cs;
       }
@@ -1314,6 +1317,9 @@ export class RenderEngine {
     (htmlEl as any)._styleVersion = this.styleVersion;
     (htmlEl as any)._cascadeDirty = false;
     this.applyPseudoElements(htmlEl, htmlCs);
+    if (this.styleElementsComputed % 16 === 0) {
+      onStyleBatch?.(this.styleElementsVisited, this.styleElementsComputed);
+    }
     // html siempre se recalcula; sus hijos solo se propagan si cambió algo heredable
     const htmlChangedForKids = !htmlOld || inheritedChanged(htmlOld, htmlCs) || full;
     const bodyEl = doc.body;
@@ -2056,10 +2062,13 @@ export class RenderEngine {
     this.dirtyCanvasNodes.clear();
   }
 
-  flushLayout(onPhase?: (phase: 'style' | 'layout') => void) {
+  flushLayout(
+    onPhase?: (phase: 'style' | 'layout') => void,
+    onStyleBatch?: (visited: number, computed: number) => void,
+  ) {
     if (this.dirtyStyle) {
       onPhase?.('style');
-      this.computeAllStyles();
+      this.computeAllStyles(onStyleBatch);
       this.dirtyStyle = false;
       this.dirtyLayout = true;
     }
