@@ -37,6 +37,18 @@ import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.ConcurrentSkipListMap;
 
 public final class QuickJsInstrumentation extends Instrumentation {
+    private static final class ScheduledTimer {
+        final long delayMs;
+        final boolean repeat;
+        final long dueAtMs;
+
+        ScheduledTimer(long delayMs, boolean repeat) {
+            this.delayMs = Math.max(0, delayMs);
+            this.repeat = repeat;
+            this.dueAtMs = SystemClock.uptimeMillis() + this.delayMs;
+        }
+    }
+
     @Override
     public void onCreate(Bundle arguments) {
         super.onCreate(arguments);
@@ -66,13 +78,13 @@ public final class QuickJsInstrumentation extends Instrumentation {
             }
             result.putString("nativeStorage", nativeStorageProbe);
             phase("native-storage-bridge-complete");
-            ConcurrentMap<Integer, Boolean> scheduledTimers = new ConcurrentSkipListMap<>();
+            ConcurrentMap<Integer, ScheduledTimer> scheduledTimers = new ConcurrentSkipListMap<>();
             ConcurrentMap<Integer, Boolean> scheduledFrames = new ConcurrentSkipListMap<>();
             runtime.setHostScheduler(new NativeQuickJsRuntime.HostScheduler() {
                 @Override public void requestFrame(int id) { scheduledFrames.put(id, Boolean.FALSE); }
                 @Override public void cancelFrame(int id) { scheduledFrames.remove(id); }
                 @Override public void scheduleTimer(int id, long delayMs, boolean repeat) {
-                    scheduledTimers.put(id, repeat);
+                    scheduledTimers.put(id, new ScheduledTimer(delayMs, repeat));
                 }
                 @Override public void cancelTimer(int id) { scheduledTimers.remove(id); }
             });
@@ -1455,13 +1467,13 @@ public final class QuickJsInstrumentation extends Instrumentation {
     }
 
     private static boolean driveScheduledCallbacksUntilText(NativeQuickJsRuntime runtime,
-            ConcurrentMap<Integer, Boolean> frames, ConcurrentMap<Integer, Boolean> timers,
+            ConcurrentMap<Integer, Boolean> frames, ConcurrentMap<Integer, ScheduledTimer> timers,
             String marker) throws Exception {
         return driveScheduledCallbacksUntilText(runtime, frames, timers, marker, null);
     }
 
     private static boolean driveScheduledCallbacksUntilText(NativeQuickJsRuntime runtime,
-            ConcurrentMap<Integer, Boolean> frames, ConcurrentMap<Integer, Boolean> timers,
+            ConcurrentMap<Integer, Boolean> frames, ConcurrentMap<Integer, ScheduledTimer> timers,
             String marker, String initialDisplayList) throws Exception {
         lastScheduledPageText = initialDisplayList == null ? "" : displayListText(initialDisplayList);
         int idleAttempts = 0;
@@ -1469,9 +1481,19 @@ public final class QuickJsInstrumentation extends Instrumentation {
             boolean callbackProcessed = false;
             Integer timerId = timers.keySet().stream().findFirst().orElse(null);
             if (timerId != null) {
+                ScheduledTimer scheduled = timers.get(timerId);
+                if (scheduled == null) continue;
+                long remainingMs = scheduled.dueAtMs - SystemClock.uptimeMillis();
+                if (remainingMs > 0) {
+                    SystemClock.sleep(Math.min(remainingMs, 25));
+                    continue;
+                }
                 callbackProcessed = true;
-                Boolean repeat = timers.get(timerId);
-                if (Boolean.FALSE.equals(repeat)) timers.remove(timerId);
+                if (scheduled.repeat) {
+                    timers.replace(timerId, scheduled, new ScheduledTimer(scheduled.delayMs, true));
+                } else {
+                    timers.remove(timerId, scheduled);
+                }
                 String displayList = runtime.evaluate("AuroraAndroid.runScheduledTimer(" + timerId + ")",
                         "page-fetch-timer.js", 2_000);
                 String pageText = displayListText(displayList);
