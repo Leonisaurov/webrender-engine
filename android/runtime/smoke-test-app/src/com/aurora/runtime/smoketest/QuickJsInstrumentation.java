@@ -856,7 +856,8 @@ public final class QuickJsInstrumentation extends Instrumentation {
                 String failure = "Web Font/CSSOM/crypto fixture failed: callbacks=" + fontCallbacksCompleted
                         + "; page text=" + guestApiResultText + "; page errors=" + fontErrors
                         + "; diagnostics=" + fontDiagnostics
-                        + "; scheduled callbacks=" + scheduledCallbackDiagnostics(scheduledFrames, scheduledTimers);
+                        + "; scheduled callbacks=" + scheduledCallbackDiagnostics(scheduledFrames, scheduledTimers)
+                        + "; callback trace=" + scheduledCallbackTrace();
                 deferredFailures.add(failure);
                 result.putString("webFontDiagnostics", failure);
                 phase("web-font-failed");
@@ -1498,9 +1499,12 @@ public final class QuickJsInstrumentation extends Instrumentation {
                 } else {
                     timers.remove(timerId, scheduled);
                 }
+                long callbackStartedAt = SystemClock.uptimeMillis();
                 String displayList = runtime.evaluate("AuroraAndroid.runScheduledTimer(" + timerId + ")",
                         "page-fetch-timer.js", 2_000);
                 String pageText = displayListText(displayList);
+                appendScheduledCallbackTrace("timer", timerId, scheduled, callbackStartedAt,
+                        SystemClock.uptimeMillis(), pageText);
                 if (!pageText.isEmpty()) lastScheduledPageText = pageText;
                 if (displayListContainsText(displayList, marker) ||
                         marker.endsWith("_OK") && displayListContainsText(displayList, marker.replace("_OK", "_FAIL"))) return true;
@@ -1509,10 +1513,13 @@ public final class QuickJsInstrumentation extends Instrumentation {
             if (frameId != null) {
                 callbackProcessed = true;
                 frames.remove(frameId);
+                long callbackStartedAt = SystemClock.uptimeMillis();
                 String displayList = runtime.evaluate("AuroraAndroid.runScheduledFrame(" + frameId + ","
                                 + System.currentTimeMillis() + ")",
                         "page-fetch-frame.js", 2_000);
                 String pageText = displayListText(displayList);
+                appendScheduledCallbackTrace("frame", frameId, null, callbackStartedAt,
+                        SystemClock.uptimeMillis(), pageText);
                 if (!pageText.isEmpty()) lastScheduledPageText = pageText;
                 if (displayListContainsText(displayList, marker) ||
                         marker.endsWith("_OK") && displayListContainsText(displayList, marker.replace("_OK", "_FAIL"))) return true;
@@ -1554,6 +1561,19 @@ public final class QuickJsInstrumentation extends Instrumentation {
     }
 
     private static volatile String lastScheduledPageText = "";
+    private static final java.util.ArrayDeque<String> scheduledCallbackTrace = new java.util.ArrayDeque<>();
+
+    private static synchronized void appendScheduledCallbackTrace(String kind, int id,
+            ScheduledTimer timer, long startedAt, long finishedAt, String pageText) {
+        String entry = kind + "#" + id + (timer == null ? "" : "/" + timer.delayMs + (timer.repeat ? "r" : "o"))
+                + "/" + (finishedAt - startedAt) + "ms/" + (pageText.isEmpty() ? "<no text>" : pageText);
+        if (scheduledCallbackTrace.size() >= 32) scheduledCallbackTrace.removeFirst();
+        scheduledCallbackTrace.addLast(entry.substring(0, Math.min(entry.length(), 512)));
+    }
+
+    private static synchronized String scheduledCallbackTrace() {
+        return scheduledCallbackTrace.toString();
+    }
 
     private static String displayListText(String json) throws Exception {
         if (json == null || !json.trim().startsWith("[")) return "";
