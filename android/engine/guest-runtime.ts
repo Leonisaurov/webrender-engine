@@ -3925,6 +3925,10 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
       this.recordImageDecodeDiagnostic({ stage: 'native-request', inputLength: transfer.expectedLength, receivedLength: transfer.receivedLength, nativeStatus: null, responseLength: null, outcome: 'started' });
       return true;
     } catch (error) {
+      const detail = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+      this.recordImageDecodeDiagnostic({ stage: 'native-request', inputLength: transfer.expectedLength,
+        receivedLength: transfer.receivedLength, nativeStatus: null, responseLength: null,
+        outcome: `failed:${boundedString(detail, 160)}` });
       this.imageDecodeTransfers.delete(id);
       throw error;
     }

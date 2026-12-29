@@ -944,10 +944,12 @@ host.AuroraAndroid = Object.freeze({
       .slice(-8)
       .map(entry => entry.parts.map(part => typeof part === 'string' ? part : String(part)).join(' ').slice(0, 512));
   },
-  getEngineFontDiagnostics(): { parsedRules: number; remoteRules: number; registeredFaces: number; loadedFaces: number } {
-    let parsedRules = 0, remoteRules = 0;
-    for (const sheet of activeEngine?.styleSheets ?? []) {
+  getEngineFontDiagnostics(): { sheets: number; rules: number; parsedRules: number; remoteRules: number; registeredFaces: number; loadedFaces: number } {
+    const sheets = activeEngine?.styleSheets ?? [];
+    let rules = 0, parsedRules = 0, remoteRules = 0;
+    for (const sheet of sheets) {
       for (const rule of sheet.rules) {
+        rules++;
         if ('family' in rule && typeof rule.src === 'string') {
           parsedRules++;
           if (/\burl\s*\(/i.test(rule.src)) remoteRules++;
@@ -955,7 +957,7 @@ host.AuroraAndroid = Object.freeze({
       }
     }
     const faces = [...androidFontFaces];
-    return { parsedRules, remoteRules, registeredFaces: faces.length,
+    return { sheets: sheets.length, rules, parsedRules, remoteRules, registeredFaces: faces.length,
       loadedFaces: faces.filter(face => face.status === 'loaded').length };
   },
   getImageDecodeDiagnostics() { return activeGuestRuntime?.imageDecodeDiagnostics() ?? []; },
