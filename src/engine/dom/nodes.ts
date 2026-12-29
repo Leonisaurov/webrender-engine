@@ -969,6 +969,20 @@ export class Text extends DomNode {
     const length = Math.max(0, Math.trunc(Number(count) || 0));
     return this.data.slice(start, start + length);
   }
+  splitText(offset: number): Text {
+    const numericOffset = Number(offset);
+    const data = this.data;
+    const index = Math.trunc(numericOffset);
+    if (!Number.isFinite(numericOffset) || index < 0 || index > data.length) {
+      throw new RangeError('IndexSizeError: Text.splitText offset is outside the character data');
+    }
+    const remainder = new Text(data.slice(index));
+    remainder.ownerDocument = this.ownerDocument;
+    remainder._engine = this._engine;
+    this.data = data.slice(0, index);
+    this.parentNode?.insertBefore(remainder, this.nextSibling);
+    return remainder;
+  }
 }
 
 export class Comment extends DomNode {
