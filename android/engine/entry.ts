@@ -933,7 +933,9 @@ host.AuroraAndroid = Object.freeze({
         ? `${error.name}: ${error.message}`
         : error === null ? 'null rejection' : error === undefined ? 'undefined rejection' : String(error);
       const status = engine.status ? `; Aurora status=${engine.status}` : '';
-      throw new Error(`Android page load failed during ${loadPhase}${status}: ${detail}`);
+      const styleProgress = engine.styleElementsVisited > 0
+        ? `; style elements visited/computed=${engine.styleElementsVisited}/${engine.styleElementsComputed}` : '';
+      throw new Error(`Android page load failed during ${loadPhase}${status}${styleProgress}: ${detail}`);
     }
   },
   getPageErrors(): string[] {

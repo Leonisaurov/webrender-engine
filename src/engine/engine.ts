@@ -541,6 +541,9 @@ export class RenderEngine {
   ready = false;
   loadError: string | null = null;
   status = '';
+  /** Bounded scalar diagnostics for a failed style pass; no DOM references retained. */
+  styleElementsVisited = 0;
+  styleElementsComputed = 0;
   private dialogModalSequence = 0;
   private styleVersion = 0;
   private backdropRevision = 0;
@@ -1227,6 +1230,8 @@ export class RenderEngine {
   computeAllStyles() {
     const doc = this.document;
     if (!doc?.documentElement) return;
+    this.styleElementsVisited = 0;
+    this.styleElementsComputed = 0;
     this.styleVersion++;
     this.layoutEngine.invalidateIntrinsicMeasurements();
     const engine = this.styleEngine;
@@ -1260,6 +1265,7 @@ export class RenderEngine {
     // font-size raíz: html sin padre
     const htmlEl = doc.documentElement;
     const computeWalk = (el: Element, parentCs: ComputedStyle | null, parentChanged: boolean) => {
+      this.styleElementsVisited++;
       const cs = el._computedStyle as ComputedStyle | undefined;
       const need = full || parentChanged || !cs || (el as any)._cascadeDirty === true;
       let selfCs: ComputedStyle;
@@ -1267,6 +1273,7 @@ export class RenderEngine {
       if (need) {
         const oldCs = cs;
         selfCs = engine.computeStyle(el, parentCs);
+        this.styleElementsComputed++;
         const oldPosition = anchoring
           ? oldCs?.position ?? (el as Element & { _primaryBox?: Box })._primaryBox?.style.position
           : undefined;
@@ -1297,7 +1304,9 @@ export class RenderEngine {
     };
     // root font-size del html: calcular primero sin padre
     const htmlOld = htmlEl._computedStyle as ComputedStyle | undefined;
+    this.styleElementsVisited++;
     const htmlCs = engine.computeStyle(htmlEl, null);
+    this.styleElementsComputed++;
     htmlCs.viewportRef = this.viewport;
     htmlCs.rootFontSizeRef = htmlCs.fontSizePx;
     this.styleEngine.ctx.rootFontSize = htmlCs.fontSizePx;
