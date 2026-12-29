@@ -7,6 +7,16 @@ try {
   const page = await browser.newPage({ viewport: { width: 900, height: 700 }, deviceScaleFactor: 1 });
   await page.goto(`${baseUrl}/?vw=900&vh=700`, { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => window.__ENGINE__?.ready === true);
+  await page.evaluate(() => {
+    // Aurora's guest DOM is virtual and is not exposed through Chromium's CDP DOM
+    // domain. Keep a native text sample beside the canvas so CDP reports the
+    // platform fallback Chromium resolves for the exact same CJK string.
+    const sample = document.createElement('span');
+    sample.id = 'justify-platform-font-sample';
+    sample.textContent = '漢字仮名交じり文';
+    sample.style.cssText = 'position:fixed;left:-10000px;top:0;font:16px/24px serif';
+    document.body.appendChild(sample);
+  });
   const boxes = await page.evaluate(() => {
     const engine = window.__ENGINE__;
     const result = {};
@@ -45,13 +55,11 @@ try {
   await page.send('CSS.enable');
   const document = await page.send('DOM.getDocument', { depth: -1, pierce: true });
   const fontEvidence = {};
-  for (const mode of ['inter-character', 'auto']) {
-    const { nodeId } = await page.send('DOM.querySelector', {
-      nodeId: document.root.nodeId, selector: `#justify-probe-${mode}`,
-    });
-    assert(nodeId > 0, `missing probe node for ${mode}`);
-    fontEvidence[mode] = await page.send('CSS.getPlatformFontsForNode', { nodeId });
-  }
+  const { nodeId } = await page.send('DOM.querySelector', {
+    nodeId: document.root.nodeId, selector: '#justify-platform-font-sample',
+  });
+  assert(nodeId > 0, 'missing native platform font sample');
+  fontEvidence.cjk = await page.send('CSS.getPlatformFontsForNode', { nodeId });
   console.log(JSON.stringify({ browser: process.env.CHROMIUM_PATH, boxes, fontEvidence }, null, 2));
 } finally {
   await browser.close();
