@@ -2561,6 +2561,17 @@ const guestTouch = {
 assert.equal(new EngineEvent('touchmove', {
   touches: Array.from({ length: 12 }, (_, identifier) => ({ identifier })),
 }).touches.length, 10, 'shared Aurora touch event payloads remain bounded');
+const sharedPointerEvent = new EngineEvent('pointerdown', {
+  pointerId: 17, pointerType: 'touch', isPrimary: true, width: 6, height: 8,
+  pressure: 0.75, tangentialPressure: 0.25, tiltX: 4, tiltY: -3, twist: 22,
+});
+assert.deepEqual([
+  sharedPointerEvent.pointerId, sharedPointerEvent.pointerType, sharedPointerEvent.isPrimary,
+  sharedPointerEvent.width, sharedPointerEvent.height, sharedPointerEvent.pressure,
+  sharedPointerEvent.tangentialPressure, sharedPointerEvent.tiltX, sharedPointerEvent.tiltY,
+  sharedPointerEvent.twist,
+], [17, 'touch', true, 6, 8, 0.75, 0.25, 4, -3, 22],
+  'shared Aurora EngineEvent preserves PointerEvent fields for native guest dispatch');
 dispatchEvent(card, new EngineEvent('touchstart', {
   bubbles: true, cancelable: true, touches: [guestTouch], targetTouches: [guestTouch], changedTouches: [guestTouch],
 }));

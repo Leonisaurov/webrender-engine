@@ -45,6 +45,17 @@ export class EngineEvent {
   // input
   data: string | null = null;
   inputType = '';
+  // Pointer Events
+  pointerId = 0;
+  pointerType = '';
+  isPrimary = false;
+  width = 1;
+  height = 1;
+  pressure = 0;
+  tangentialPressure = 0;
+  tiltX = 0;
+  tiltY = 0;
+  twist = 0;
   // form
   detail: any = null;
   submitter: any = null;
@@ -76,6 +87,10 @@ export class EngineEvent {
       deltaX: init.deltaX ?? 0, deltaY: init.deltaY ?? 0, deltaMode: init.deltaMode ?? 0,
       data: init.data ?? null, inputType: init.inputType ?? '', detail: init.detail ?? null,
       relatedTarget: init.relatedTarget ?? null, submitter: init.submitter ?? null,
+      pointerId: init.pointerId ?? 0, pointerType: init.pointerType ?? '',
+      isPrimary: init.isPrimary ?? false, width: init.width ?? 1, height: init.height ?? 1,
+      pressure: init.pressure ?? 0, tangentialPressure: init.tangentialPressure ?? 0,
+      tiltX: init.tiltX ?? 0, tiltY: init.tiltY ?? 0, twist: init.twist ?? 0,
       touches: Array.isArray(init.touches) ? init.touches.slice(0, 10) : [],
       targetTouches: Array.isArray(init.targetTouches) ? init.targetTouches.slice(0, 10) : [],
       changedTouches: Array.isArray(init.changedTouches) ? init.changedTouches.slice(0, 10) : [],
