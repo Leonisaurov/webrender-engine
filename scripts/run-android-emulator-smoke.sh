@@ -170,7 +170,7 @@ grep -Fq "INSTRUMENTATION_STATUS: pageXhrBlob=AURORA_XHR_BLOB_OK" "$output_dir/i
 grep -Fq "INSTRUMENTATION_STATUS: pageXhrFormData=AURORA_XHR_FORMDATA_OK" "$output_dir/instrumentation.log"
 grep -Fq "INSTRUMENTATION_STATUS: pageCors=AURORA_CORS_OK" "$output_dir/instrumentation.log"
 grep -Fq "INSTRUMENTATION_STATUS: scriptNavigation=AURORA_SCRIPT_NAVIGATION_OK" "$output_dir/instrumentation.log"
-grep -F "AURORA_TOUCH_STRESS_OK" "$output_dir/instrumentation.log" \
+grep -F "AURORA_TOUCH_STRESS_MEASURED" "$output_dir/instrumentation.log" \
   > "$output_dir/browser-memory-after-touch-stress.txt"
 timeout 30s adb logcat -d -t 3000 > "$output_dir/logcat.txt"
 grep -Fq "AURORA_PHASE complete" "$output_dir/logcat.txt"
