@@ -1358,6 +1358,13 @@ public final class QuickJsInstrumentation extends Instrumentation {
             }
             int imeTapCountAfter = inputTapCount.getInt(browserActivity);
             boolean imeTextInputActive = surfaceTextInputActive(surface);
+            java.lang.reflect.Field lastInputTapX = browserActivity.getClass().getDeclaredField("lastInputTapX");
+            java.lang.reflect.Field lastInputTapY = browserActivity.getClass().getDeclaredField("lastInputTapY");
+            java.lang.reflect.Field lastTextInputState = browserActivity.getClass().getDeclaredField("lastTextInputState");
+            lastInputTapX.setAccessible(true);
+            lastInputTapY.setAccessible(true);
+            lastTextInputState.setAccessible(true);
+            String inputState = String.valueOf(lastTextInputState.get(browserActivity));
             InputConnection connection = null;
             EditorInfo editorInfo = new EditorInfo();
             if (editorReady) {
@@ -1395,6 +1402,8 @@ public final class QuickJsInstrumentation extends Instrumentation {
             if (!imePassed) {
                 imeFailure += " (tap-count=" + imeTapCountBefore + "->" + imeTapCountAfter
                         + ", text-input-active=" + imeTextInputActive
+                        + ", tap-css=" + lastInputTapX.getFloat(browserActivity) + ","
+                        + lastInputTapY.getFloat(browserActivity) + ", input-state=" + inputState
                         + ", status=" + status.getText() + ")";
                 deferredFailures.add(imeFailure);
                 result.putString("ime", "AURORA_ANDROID_IME_FAIL " + imeFailure);

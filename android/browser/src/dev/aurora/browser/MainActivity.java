@@ -35,6 +35,9 @@ public final class MainActivity extends Activity {
     private volatile boolean showKeyboardAfterTap;
     private volatile String lastInputNavigationRequest = "";
     private volatile int inputTapCount;
+    private volatile float lastInputTapX;
+    private volatile float lastInputTapY;
+    private volatile String lastTextInputState = "";
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
@@ -146,6 +149,8 @@ public final class MainActivity extends Activity {
             @Override
             public void onTap(float xCssPx, float yCssPx) {
                 inputTapCount++;
+                lastInputTapX = xCssPx;
+                lastInputTapY = yCssPx;
                 if (pageLoader != null) {
                     showKeyboardAfterTap = true;
                     pageLoader.tapAt(xCssPx, yCssPx, tapCallback());
@@ -383,6 +388,7 @@ public final class MainActivity extends Activity {
     }
 
     private void updateTextInputState(String json) {
+        lastTextInputState = json;
         runOnUiThread(() -> {
             if (isFinishing() || isDestroyed() || surfaceView == null) return;
             boolean wasEditable = surfaceView.isTextInputActive();

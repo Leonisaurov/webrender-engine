@@ -816,6 +816,8 @@ function getTextInputState(): string {
     value,
     selectionStart,
     selectionEnd,
+    focusedTag: focused?.tagName ?? null,
+    focusedId: focused?.id ?? null,
   });
 }
 
