@@ -746,7 +746,7 @@ export class RenderEngine {
       if (options.signal?.aborted) return;
       if (!networkResponseOk(res)) throw new Error(`HTTP ${res.status} al cargar ${url}`);
       const text = networkResponseText(res);
-      await this.loadDocument(text, url, { signal: options.signal });
+      await this.loadDocument(text, res.url || url, { signal: options.signal });
     } catch (err: any) {
       if (options.signal?.aborted) return;
       this.loadError = `No se pudo cargar el documento: ${err.message}`;
@@ -1085,7 +1085,7 @@ export class RenderEngine {
     this.ready = true;
     this.status = 'listo';
     // Registrar animaciones CSS (keyframes) ahora que hay estilos
-    this.animationEngine.syncAnimations(this.collectElements(), performance.now());
+    this.animationEngine.syncAnimations(this.collectElements(), this.scheduler.now());
     this.invalidate('style');
     this.emit('ready', null);
     this.emit('status-changed', this.status);
@@ -2361,6 +2361,10 @@ export class RenderEngine {
         for (const [prop, value] of list) {
           cs.longhands.set(prop, value);
           cs._parsed.clear();
+          if (prop === 'opacity') {
+            const box = (el as any)._primaryBox as Box | undefined;
+            if (box) box.opacity = cs.opacity;
+          }
           if (!RenderEngine.PAINT_ONLY_ANIM_PROPS.has(prop)) layoutAffecting = true;
         }
       }

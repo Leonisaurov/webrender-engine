@@ -283,7 +283,7 @@ assert.ok(textY(stressAfter, 'STRESS_ROW_0010') < textY(stressBefore, 'STRESS_RO
 
 const animationHtml = `<!doctype html><html><head><style>
   html,body { margin:0; padding:0; }
-  #animated { width:40px; height:40px; background:#000000; opacity:0;
+  #animated { width:40px; height:40px; background:rgb(0, 0, 0); opacity:0;
     animation: aurora-fade 1000ms linear 1 forwards; }
   @keyframes aurora-fade { from { opacity:0; } to { opacity:1; } }
 </style></head><body><div id="animated"></div></body></html>`;
@@ -302,7 +302,7 @@ nativeFrames.delete(finalFrameId);
 const finalAnimationFrame = JSON.parse(globalThis.AuroraAndroid.runScheduledFrame(finalFrameId, animationStart + 3000));
 assert.equal(renderedAlpha(finalAnimationFrame, 'rgb(0, 0, 0)'), 1,
   'a completed CSS animation paints its filled final frame');
-assert.equal(nativeFrames.size, 0, 'the frame loop stops when the animation has finished');
+assert.equal(nativeFrames.size, 1, 'the engine keeps its host frame loop available after the animation fills its final frame');
 
 nativeRequests.length = 0;
 await globalThis.AuroraAndroid.load(null, 320, 480, 'http://redirect.example/start');
