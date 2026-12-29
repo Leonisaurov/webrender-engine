@@ -226,8 +226,18 @@ const imeHtml = `<!doctype html><html><head><style>
   #ime-area { position:absolute; left:12px; top:64px; width:220px; height:80px; }
 </style></head><body><input id="ime-field" type="text"><textarea id="ime-area"></textarea></body></html>`;
 await globalThis.AuroraAndroid.load(imeHtml, 320, 480, 'https://aurora.test/ime');
-const imeTap = parseTapResult(globalThis.AuroraAndroid.tapAt(32, 28));
+const hostSetTimeout = globalThis.setTimeout;
+let imeTap;
+const nativeTimersBeforeImeTap = nativeTimers.size;
+try {
+  globalThis.setTimeout = undefined;
+  imeTap = parseTapResult(globalThis.AuroraAndroid.tapAt(32, 28));
+} finally {
+  globalThis.setTimeout = hostSetTimeout;
+}
 assert.equal(imeTap.navigation, null, 'focusing a form control does not navigate');
+assert.ok(nativeTimers.size > nativeTimersBeforeImeTap,
+  'Android input focus schedules canvas refocus through SchedulerBackend without browser-host setTimeout');
 assert.equal(JSON.parse(globalThis.AuroraAndroid.textInputState()).editable, true,
   'a focused text input is reported to Android as an editable text target');
 assert.equal(JSON.parse(globalThis.AuroraAndroid.textInputState()).inputType, 'text',

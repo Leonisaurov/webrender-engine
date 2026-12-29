@@ -497,7 +497,7 @@ export class InputController {
     canvas.tabIndex = 0;
     canvas.style.outline = 'none';
     this.on(canvas, 'mousedown', () => {
-      setTimeout(() => canvas.focus(), 0);
+      this.engine.scheduleTimeout(() => canvas.focus(), 0);
     });
   }
 

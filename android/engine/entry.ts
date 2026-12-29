@@ -757,7 +757,7 @@ host.window.Image = AndroidRasterImage;
 
 let activeEngine: RenderEngine | null = null;
 let activeRecorder: CanvasRecorder | null = null;
-let lastNativeTapPoint: { x: number; y: number } | null = null;
+let lastNativeTapTarget: { tag: string; id: string } | null = null;
 let pendingNavigation: string | null = null;
 let disposingActivePage = false;
 
@@ -799,10 +799,6 @@ function repaintActivePage(operation: string): string {
 
 function getTextInputState(): string {
   const focused = activeEngine?.focusedElement;
-  const hit = lastNativeTapPoint && activeEngine
-    ? activeEngine.document?.elementFromPoint(lastNativeTapPoint.x, lastNativeTapPoint.y) ?? null : null;
-  const imeCandidate = activeEngine?.document?.getElementById('ime-field') ?? null;
-  const imeRect = imeCandidate?.getBoundingClientRect();
   const supportedTypes = ['text', 'search', 'email', 'url', 'tel', 'number', 'password'];
   const editable = Boolean(focused && (focused.tagName === 'textarea'
     || focused.tagName === 'input' && supportedTypes.includes(focused.type))
@@ -823,10 +819,8 @@ function getTextInputState(): string {
     selectionEnd,
     focusedTag: focused?.tagName ?? null,
     focusedId: focused?.id ?? null,
-    lastTapPoint: lastNativeTapPoint,
-    lastTapTargetTag: hit?.tagName ?? null,
-    lastTapTargetId: hit?.id ?? null,
-    imeCandidateRect: imeRect ? [imeRect.x, imeRect.y, imeRect.width, imeRect.height] : null,
+    lastTapTargetTag: lastNativeTapTarget?.tag ?? null,
+    lastTapTargetId: lastNativeTapTarget?.id ?? null,
   });
 }
 
@@ -902,6 +896,7 @@ host.AuroraAndroid = Object.freeze({
       showScrollbars: false,
       mediaFeatures: { pointer: 'coarse', anyPointer: ['coarse'], hover: 'none', anyHover: 'none', scripting: typeof nativeGuestEval === 'function' && typeof nativeGuestDispose === 'function' ? 'enabled' : 'none', displayMode: 'standalone' },
     });
+    lastNativeTapTarget = null;
     activeRecorder = recorder;
     activeEngine = engine;
     engine.navigate = (target: string) => {
@@ -922,6 +917,13 @@ host.AuroraAndroid = Object.freeze({
       loadPhase = 'document request and parse';
       if (html === null) await engine.loadUrl(url);
       else await engine.loadDocument(html, url);
+      engine.document?.addEventListener('mousedown', (event: any) => {
+        const target = event?.target;
+        lastNativeTapTarget = {
+          tag: typeof target?.tagName === 'string' ? target.tagName : '',
+          id: typeof target?.id === 'string' ? target.id : '',
+        };
+      });
       if (engine.document) {
         loadPhase = 'document image loading';
         await engine.resources.loadDocumentImages(engine.document, url);
@@ -1077,7 +1079,6 @@ host.AuroraAndroid = Object.freeze({
   },
   tapAt(x: number, y: number): string {
     if (!activeRecorder) throw new Error('No Aurora page is loaded');
-    lastNativeTapPoint = { x, y };
     activeRecorder.resetCommands();
     pendingNavigation = null;
     activeRecorder.dispatchHostEvent('mousedown', {
