@@ -955,6 +955,20 @@ export class Text extends DomNode {
     this.data = v;
   }
   get wholeText(): string { return this.data; }
+  appendData(value: string): void { this.data = this.data + String(value); }
+  deleteData(offset: number, count: number): void { this.replaceData(offset, count, ''); }
+  insertData(offset: number, value: string): void { this.replaceData(offset, 0, value); }
+  replaceData(offset: number, count: number, value: string): void {
+    const data = this.data;
+    const start = Math.max(0, Math.min(data.length, Math.trunc(Number(offset) || 0)));
+    const remove = Math.max(0, Math.trunc(Number(count) || 0));
+    this.data = data.slice(0, start) + String(value) + data.slice(Math.min(data.length, start + remove));
+  }
+  substringData(offset: number, count: number): string {
+    const start = Math.max(0, Math.min(this.data.length, Math.trunc(Number(offset) || 0)));
+    const length = Math.max(0, Math.trunc(Number(count) || 0));
+    return this.data.slice(start, start + length);
+  }
 }
 
 export class Comment extends DomNode {
@@ -972,6 +986,20 @@ export class Comment extends DomNode {
   }
   get textContent(): string { return this.data; }
   set textContent(value: string) { this.data = String(value); }
+  appendData(value: string): void { this.data = this.data + String(value); }
+  deleteData(offset: number, count: number): void { this.replaceData(offset, count, ''); }
+  insertData(offset: number, value: string): void { this.replaceData(offset, 0, value); }
+  replaceData(offset: number, count: number, value: string): void {
+    const data = this.data;
+    const start = Math.max(0, Math.min(data.length, Math.trunc(Number(offset) || 0)));
+    const remove = Math.max(0, Math.trunc(Number(count) || 0));
+    this.data = data.slice(0, start) + String(value) + data.slice(Math.min(data.length, start + remove));
+  }
+  substringData(offset: number, count: number): string {
+    const start = Math.max(0, Math.min(this.data.length, Math.trunc(Number(offset) || 0)));
+    const length = Math.max(0, Math.trunc(Number(count) || 0));
+    return this.data.slice(start, start + length);
+  }
   /** @internal Initialize a clone without queuing mutation records. */
   _setDataForClone(value: string): void { this._data = value; }
 }
