@@ -136,7 +136,7 @@ try {
   assert.equal(image.commands[0].color, '#e6007e');
   console.log('Android page canvas context and nested paint integration passed');
 } catch (error) {
-  console.error(`Android canvas paint integration failed: ${error?.message ?? String(error)}`);
+  console.error(`Android canvas paint integration failed: ${error?.stack ?? error?.message ?? String(error)}`);
   process.exitCode = 1;
 } finally {
   engine.destroy();
