@@ -744,7 +744,7 @@ export class RenderEngine {
       if (options.signal?.aborted) return;
       if (!networkResponseOk(res)) throw new Error(`HTTP ${res.status} al cargar ${url}`);
       const text = networkResponseText(res);
-      await this.loadDocument(text, url);
+      await this.loadDocument(text, url, { signal: options.signal });
     } catch (err: any) {
       if (options.signal?.aborted) return;
       this.loadError = `No se pudo cargar el documento: ${err.message}`;
@@ -775,7 +775,9 @@ export class RenderEngine {
       }
       const text = options.loadStylesheetText
         ? await options.loadStylesheetText(importedUrl, { signal: options.signal, initiatorUrl: sheet.url ?? this.currentUrl })
-        : await this.resources.loadStylesheetText(importedUrl);
+        : await this.resources.loadStylesheetText(importedUrl, {
+          signal: options.signal, initiatorUrl: sheet.url ?? this.currentUrl,
+        });
       if (options.signal?.aborted) return { rules: [], layers: [] as string[], layerOrderIndex: rule.layerOrderIndex };
       if (text === null) {
         this.log(`[css] no se pudo importar ${rule.url}`, 'warn', 'engine');
@@ -909,7 +911,7 @@ export class RenderEngine {
     return true;
   }
 
-  async loadDocument(html: string, url: string = 'about:blank'): Promise<void> {
+  async loadDocument(html: string, url: string = 'about:blank', options: { signal?: AbortSignal } = {}): Promise<void> {
     this.media.clear();
     this.luaModulePreloadController?.abort();
     // The controller is only used to cancel preloaded Lua module requests.
@@ -976,7 +978,7 @@ export class RenderEngine {
         const href = source.getAttribute('href');
         if (!href) return;
         const resolved = this.resources.resolveUrl(href, url);
-        const text = await this.resources.loadStylesheetText(resolved);
+        const text = await this.resources.loadStylesheetText(resolved, { signal: options.signal, initiatorUrl: url });
         if (text === null) {
           this.log(`[css] no se pudo cargar ${href}`, 'warn', 'engine');
           return;
@@ -985,12 +987,13 @@ export class RenderEngine {
       }
       const importStack = new Set<string>();
       if (sheet.url) importStack.add(sheet.url);
-      await this.expandStylesheetImports(sheet, importStack);
+      await this.expandStylesheetImports(sheet, importStack, 0, { signal: options.signal });
       sheet.ownerNode = source;
       sheet.mediaText = (source.getAttribute('media') ?? '').trim();
       sheetsBySource.set(source, sheet);
     });
     await Promise.all(linkJobs);
+    if (options.signal?.aborted) return;
     // La cascada sigue el orden del árbol: links y bloques inline se
     // intercalan según su posición y los imports se expanden en su sitio.
     for (const source of styleSources) {
@@ -1041,7 +1044,11 @@ export class RenderEngine {
       if (src) {
         const resolved = this.resources.resolveUrl(src, url);
         try {
-          const res = await this.networkBackend.request({ url: resolved, destination: type === 'module' ? 'module' : 'script', initiatorUrl: url });
+          const res = await this.networkBackend.request({
+            url: resolved, destination: type === 'module' ? 'module' : 'script', initiatorUrl: url,
+            signal: options.signal,
+          });
+          if (options.signal?.aborted) return;
           if (!networkResponseOk(res)) throw new Error(`HTTP ${res.status}`);
           const code = networkResponseText(res);
           if (isLua) await this.runLuaScript(code, resolved);

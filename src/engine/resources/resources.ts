@@ -94,9 +94,12 @@ export class ResourceLoader {
   }
 
   /** Carga el texto de una hoja de estilo. */
-  async loadStylesheetText(url: string): Promise<string | null> {
+  async loadStylesheetText(url: string, options: { signal?: AbortSignal; initiatorUrl?: string } = {}): Promise<string | null> {
     try {
-      const res = await this.networkBackend.request({ url, destination: 'stylesheet' });
+      const res = await this.networkBackend.request({
+        url, destination: 'stylesheet', signal: options.signal, initiatorUrl: options.initiatorUrl,
+      });
+      if (options.signal?.aborted) return null;
       if (!networkResponseOk(res)) return null;
       return networkResponseText(res);
     } catch {
@@ -109,7 +112,7 @@ export class ResourceLoader {
     return this.svgDocumentCache.get(url) ?? null;
   }
 
-  loadSvgDocument(url: string): Promise<Element | null> {
+  loadSvgDocument(url: string, options: { signal?: AbortSignal; initiatorUrl?: string } = {}): Promise<Element | null> {
     const cached = this.svgDocumentCache.get(url);
     if (cached) return Promise.resolve(cached);
     const pending = this.pendingSvgDocuments.get(url);
@@ -117,7 +120,10 @@ export class ResourceLoader {
     if (this.failedSvgDocuments.has(url)) return Promise.resolve(null);
     const request = (async () => {
       try {
-        const res = await this.networkBackend.request({ url, destination: 'svg' });
+        const res = await this.networkBackend.request({
+          url, destination: 'svg', signal: options.signal, initiatorUrl: options.initiatorUrl,
+        });
+        if (options.signal?.aborted) return null;
         if (!networkResponseOk(res)) { this.failedSvgDocuments.add(url); return null; }
         const text = networkResponseText(res);
         // Buscar el elemento <svg> raíz
@@ -133,7 +139,7 @@ export class ResourceLoader {
         this.failedSvgDocuments.add(url);
         return null;
       } catch {
-        this.failedSvgDocuments.add(url);
+        if (!options.signal?.aborted) this.failedSvgDocuments.add(url);
         return null;
       }
     })();
