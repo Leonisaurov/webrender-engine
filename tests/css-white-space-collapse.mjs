@@ -6,7 +6,7 @@ try {
   const page = await browser.newPage({ viewport: { width: 640, height: 420 } });
   await page.goto(`${base}/?vw=640&vh=420`, { waitUntil: 'domcontentloaded', timeout: 60000 });
   await page.waitForFunction(() => window.__ENGINE__?.ready === true, null, { timeout: 60000 });
-  await page.evaluate(() => window.__ENGINE__.ensureScriptRuntime());
+  await page.evaluate(async () => { await window.__ENGINE__.ensureScriptRuntime(); });
   const cases = [
     { id: 'collapse', declaration: 'white-space-collapse:collapse;text-wrap-mode:wrap' },
     { id: 'form-feed-word-advance', declaration: 'white-space-collapse:collapse;text-wrap-mode:wrap', text: 'F G H I\fK' },
