@@ -5317,6 +5317,7 @@ const check = (name, ok, info = '') => {
       <style>@import "wiki.css"; .order-after { color: rgb(255, 0, 0); }</style>
       </head><body><div class="imported-only"></div><div class="layer-probe"></div><div class="order-before"></div><div class="order-after"></div></body></html>`;
     await engine.loadDocument(html, `${location.origin}/target-sites/wiki.html`);
+    await engine.ensureScriptRuntime();
     const read = selector => engine.document.querySelector(selector)?._computedStyle?.get('color') ?? '';
     const unsupportedImportModifiers = window.__auroraParseCSS(
       '@import "conditional.css" supports(display: bogus);',
