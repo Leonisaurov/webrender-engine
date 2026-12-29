@@ -2917,6 +2917,7 @@ export class RenderEngine {
   scheduleTimeout(fn: () => void, ms: number): number {
     const id = this.timerSeq++;
     const handle = this.scheduler.setTimeout(() => {
+      if (!this.timers.has(id)) return;
       this.timers.delete(id);
       fn();
     }, ms);
@@ -2925,7 +2926,9 @@ export class RenderEngine {
   }
   scheduleInterval(fn: () => void, ms: number): number {
     const id = this.timerSeq++;
-    const handle = this.scheduler.setInterval(fn, ms);
+    const handle = this.scheduler.setInterval(() => {
+      if (this.timers.has(id)) fn();
+    }, ms);
     this.timers.set(id, handle);
     return id;
   }

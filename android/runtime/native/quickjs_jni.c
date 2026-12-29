@@ -334,6 +334,7 @@ static JSValue native_resource_request(JSContext *context, JSValueConst this_val
         (*env)->ExceptionClear(env);
         if (java_response != NULL) (*env)->DeleteLocalRef(env, java_response);
         const char *exception_type = "unknown";
+        char exception_detail[161] = {0};
         jclass throwable_class = throwable == NULL ? NULL : (*env)->GetObjectClass(env, throwable);
         jclass class_class = (*env)->FindClass(env, "java/lang/Class");
         jmethodID get_name = class_class == NULL ? NULL : (*env)->GetMethodID(
@@ -344,8 +345,28 @@ static JSValue native_resource_request(JSContext *context, JSValueConst this_val
             : (*env)->GetStringUTFChars(env, java_exception_type, NULL);
         if (exception_type_chars != NULL) exception_type = exception_type_chars;
         if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+        jclass throwable_base = (*env)->FindClass(env, "java/lang/Throwable");
+        jmethodID get_message = throwable_base == NULL ? NULL : (*env)->GetMethodID(
+            env, throwable_base, "getMessage", "()Ljava/lang/String;");
+        jstring java_exception_message = throwable == NULL || get_message == NULL ? NULL
+            : (jstring)(*env)->CallObjectMethod(env, throwable, get_message);
+        const char *exception_message_chars = java_exception_message == NULL ? NULL
+            : (*env)->GetStringUTFChars(env, java_exception_message, NULL);
+        if (exception_message_chars != NULL) {
+            size_t detail_length = strlen(exception_message_chars);
+            if (detail_length > sizeof(exception_detail) - 1) detail_length = sizeof(exception_detail) - 1;
+            for (size_t index = 0; index < detail_length; index++) {
+                unsigned char character = (unsigned char)exception_message_chars[index];
+                exception_detail[index] = character < 32 || character == 127 ? ' ' : (char)character;
+            }
+        }
+        if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
         JSValue error = JS_ThrowInternalError(context,
-            "Android native network request failed (%s)", exception_type);
+            "Android native network request failed (%s: %s)", exception_type,
+            exception_detail[0] == '\0' ? "no detail" : exception_detail);
+        if (exception_message_chars != NULL) (*env)->ReleaseStringUTFChars(env, java_exception_message, exception_message_chars);
+        if (java_exception_message != NULL) (*env)->DeleteLocalRef(env, java_exception_message);
+        if (throwable_base != NULL) (*env)->DeleteLocalRef(env, throwable_base);
         if (exception_type_chars != NULL) (*env)->ReleaseStringUTFChars(env, java_exception_type, exception_type_chars);
         if (java_exception_type != NULL) (*env)->DeleteLocalRef(env, java_exception_type);
         if (throwable_class != NULL) (*env)->DeleteLocalRef(env, throwable_class);
