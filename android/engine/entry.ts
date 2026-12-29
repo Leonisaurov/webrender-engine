@@ -403,15 +403,27 @@ const pendingStylesheetLoads: PendingStylesheetLoad[] = [];
 const activeStylesheetRequests = new Set<PendingStylesheetLoad>();
 const completedStylesheetLoadDiagnostics: Array<{
   outcome: string; retries: number; responseStatus: number | null; responseLength: number | null;
+  inputKind: string | null; baseKind: string | null; resolvedKind: string | null;
 }> = [];
 let activeStylesheetLoads = 0;
 const MAX_ACTIVE_STYLESHEET_LOADS = 2;
 const MAX_PENDING_STYLESHEET_LOADS = 8;
 const MAX_STYLESHEET_START_RETRIES = 40;
 
-function recordStylesheetLoadAdmission(outcome: string): void {
+function stylesheetUrlKind(value: string): string {
+  if (/^https?:\/\//i.test(value)) return 'http';
+  if (/^[a-z][a-z\d+.-]*:/i.test(value)) return 'other-scheme';
+  return 'relative';
+}
+
+function recordStylesheetLoadAdmission(
+  outcome: string, input = '', base = '', resolved = '',
+): void {
   completedStylesheetLoadDiagnostics.push({
     outcome, retries: 0, responseStatus: null, responseLength: null,
+    inputKind: input ? stylesheetUrlKind(input) : null,
+    baseKind: base ? stylesheetUrlKind(base) : null,
+    resolvedKind: resolved ? stylesheetUrlKind(resolved) : null,
   });
   if (completedStylesheetLoadDiagnostics.length > 8) completedStylesheetLoadDiagnostics.shift();
 }
@@ -430,6 +442,9 @@ function finishStylesheetLoad(
     retries: request.startAttempts,
     responseStatus: request.responseStatus ?? null,
     responseLength: request.responseLength ?? null,
+    inputKind: null,
+    baseKind: null,
+    resolvedKind: null,
   });
   if (completedStylesheetLoadDiagnostics.length > 8) completedStylesheetLoadDiagnostics.shift();
   const queuedIndex = pendingStylesheetLoads.indexOf(request);
@@ -533,9 +548,10 @@ function loadStylesheetTextAsync(
     recordStylesheetLoadAdmission('missing-active-engine');
     return Promise.resolve(null);
   }
-  const resolvedUrl = resolveAndroidResourceUrl(url, requestContext.initiatorUrl || page.currentUrl);
+  const baseUrl = requestContext.initiatorUrl || page.currentUrl;
+  const resolvedUrl = resolveAndroidResourceUrl(url, baseUrl);
   if (!/^https?:\/\//i.test(resolvedUrl)) {
-    recordStylesheetLoadAdmission('non-http-url');
+    recordStylesheetLoadAdmission('non-http-url', url, baseUrl, resolvedUrl);
     return Promise.resolve(null);
   }
   if (/^https:/i.test(requestContext.initiatorUrl ?? '') && /^http:/i.test(resolvedUrl)) {
@@ -935,7 +951,10 @@ host.AuroraAndroid = Object.freeze({
     queued: number;
     requests: Array<{ state: string; retries: number; started: boolean; timerPending: boolean; aborted: boolean }>;
     replacements: Array<{ state: string; stage: string; loaderCalls: number }>;
-    recentLoads: Array<{ outcome: string; retries: number; responseStatus: number | null; responseLength: number | null }>;
+    recentLoads: Array<{
+      outcome: string; retries: number; responseStatus: number | null; responseLength: number | null;
+      inputKind: string | null; baseKind: string | null; resolvedKind: string | null;
+    }>;
   } {
     return {
       active: activeStylesheetLoads,
