@@ -122,11 +122,13 @@ try {
         method: request.method ?? null,
         headers: request.headers ?? null,
         body: request.body ?? null,
-        usesExpectedSignal: !request.signal
-          ? null
-          : request.url.endsWith('/aborted.html')
-            ? request.signal === abortedController.signal
-            : request.signal === controller.signal,
+        usesExpectedSignal: request.url.endsWith('/api')
+          ? request.signal instanceof AbortSignal && request.signal !== controller.signal && !request.signal.aborted
+          : !request.signal
+            ? null
+            : request.url.endsWith('/aborted.html')
+              ? request.signal === abortedController.signal
+              : request.signal === controller.signal,
       })),
       abortedLoadDidNotParse,
       svgRootTag: svgDocument?.tagName ?? null,
@@ -147,7 +149,7 @@ try {
     'document', 'document', 'stylesheet', 'stylesheet', 'script', 'module', 'svg', 'fetch',
   ]);
   assert.deepEqual(result.requests.map(request => request.usesExpectedSignal), [
-    true, true, true, true, true, true, true, null,
+    true, true, true, true, true, true, true, true,
   ]);
   assert.deepEqual(result.requests.map(request => request.initiatorUrl), [
     undefined,

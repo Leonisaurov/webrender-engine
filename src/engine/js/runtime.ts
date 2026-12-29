@@ -33,6 +33,7 @@ import { installAudioBindings } from '../media/audio-bindings';
 import { installTrackBindings } from '../media/track-bindings';
 import { installMediaCapabilities } from '../media/capabilities';
 import { readBoundedBody } from '../media/transport';
+import { browserFetchNetworkBackend } from '../network';
 import RELEASE_SYNC from '@jitl/quickjs-wasmfile-release-sync';
 
 type MediaQueryListRecord = {
@@ -42,6 +43,16 @@ type MediaQueryListRecord = {
   listeners: Array<{ handle: QuickJSHandle; capture: boolean; once: boolean }>;
   onchange: QuickJSHandle | null;
 };
+
+const MAX_GUEST_NETWORK_BODY_BYTES = 16 * 1024 * 1024;
+
+function boundedNetworkResponseBytes(body: string | Uint8Array): Uint8Array {
+  const bytes = typeof body === 'string' ? new TextEncoder().encode(body) : body.slice();
+  if (bytes.byteLength > MAX_GUEST_NETWORK_BODY_BYTES) {
+    throw new DOMException('Response byte limit', 'QuotaExceededError');
+  }
+  return bytes;
+}
 
 const gapStyleProperties = new Set([
   'gap', 'row-gap', 'column-gap', ...gapPropertyAliases,
@@ -2634,14 +2645,39 @@ export class ScriptRuntime {
         cache: init.cache === 'no-store' ? 'no-store' : 'default',
         signal: AbortSignal.any([controller.signal, AbortSignal.timeout(20000)]),
       };
-      fetch(url, requestInit).then(async response => {
+      const fetchThroughHost = async () => {
+        const backend = this.engine.networkBackend;
+        if (backend && backend !== browserFetchNetworkBackend) {
+          const response = await backend.request({
+            url,
+            destination: 'fetch',
+            initiatorUrl: ownerDocument === this.engine.document ? this.engine.currentUrl : undefined,
+            method: requestInit.method,
+            headers: Object.fromEntries(Array.isArray(init.headers) ? init.headers : []),
+            body: requestInit.body == null ? null : String(requestInit.body),
+            mode: 'cors',
+            credentials: 'omit',
+            redirect: init.redirect === 'manual' ? 'manual' : 'follow',
+            cache: init.cache === 'no-store' ? 'no-store' : 'default',
+            signal: requestInit.signal,
+          });
+          const bytes = boundedNetworkResponseBytes(response.body);
+          return { bytes, meta: JSON.stringify({
+            status: response.status, statusText: response.statusText,
+            ok: response.status >= 200 && response.status < 300,
+            url: response.url || url, redirected: response.redirected,
+            type: response.type, headers: Object.entries(response.headers),
+          }) };
+        }
+        const response = await fetch(url, requestInit);
         const bytes = await readBoundedBody(response);
         return { bytes, meta: JSON.stringify({
           status: response.status, statusText: response.statusText,
           ok: response.ok, url: response.url || url, redirected: response.redirected,
           type: response.type, headers: Array.from(response.headers.entries()),
         }) };
-      }).then(({ bytes, meta }) => {
+      };
+      fetchThroughHost().then(({ bytes, meta }) => {
         if (this.ctx !== ctx || !ctx.alive) return;
         if (ownerDocument !== this.engine.document) throw new DOMException('Document navigated', 'AbortError');
         const result = ctx.newObject();
