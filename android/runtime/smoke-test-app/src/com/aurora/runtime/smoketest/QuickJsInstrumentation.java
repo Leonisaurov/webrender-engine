@@ -835,6 +835,8 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     && guestApiResultText.contains("AURORA_GUEST_FONT_OK")
                     && guestApiResultText.contains("AURORA_LOCAL_FONT_OK");
             boolean fontEventsPassed = guestApiResultText.contains("AURORA_FONT_EVENTS_OK");
+            String engineFontWarnings = runtime.evaluate("JSON.stringify(AuroraAndroid.getEngineWarnings())",
+                    "read-web-font-engine-warnings.js", 2_000);
             boolean cssomPassed = guestApiResultText.contains("AURORA_CSSOM_MUTATION_OK")
                     && guestApiResultText.contains("AURORA_CSS_KEYFRAMES_OK")
                     && guestApiResultText.contains("AURORA_CSSOM_RULE_SET_OK")
@@ -865,6 +867,7 @@ public final class QuickJsInstrumentation extends Instrumentation {
                         "read-web-font-stylesheet-diagnostics.js", 2_000);
                 String failure = "Web Font/CSSOM/crypto fixture failed: callbacks=" + fontCallbacksCompleted
                         + "; page text=" + guestApiResultText + "; page errors=" + fontErrors
+                        + "; engine warnings=" + engineFontWarnings
                         + "; diagnostics=" + fontDiagnostics + "; stylesheet queue=" + stylesheetDiagnostics
                         + "; scheduled callbacks=" + scheduledCallbackDiagnostics(scheduledFrames, scheduledTimers)
                         + "; callback trace=" + scheduledCallbackTrace()

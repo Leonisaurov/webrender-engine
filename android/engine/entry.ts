@@ -937,6 +937,13 @@ host.AuroraAndroid = Object.freeze({
       .slice(-16)
       .map(entry => entry.parts.map(part => typeof part === 'string' ? part : String(part)).join(' ').slice(0, 4096));
   },
+  getEngineWarnings(): string[] {
+    if (!activeEngine) return [];
+    return activeEngine.consoleEntries
+      .filter(entry => entry.source === 'engine' && entry.level === 'warn')
+      .slice(-8)
+      .map(entry => entry.parts.map(part => typeof part === 'string' ? part : String(part)).join(' ').slice(0, 512));
+  },
   getModuleDiagnostics(): { scriptTags: number; moduleTags: number; externalModuleTags: number; moduleRequests: number; scriptEvaluations: number; moduleEvaluations: number } {
     const scripts = activeEngine?.document?.getElementsByTagName('script') ?? [];
     const modules = scripts.filter(script => (script.getAttribute('type') ?? '').trim().toLowerCase() === 'module');
