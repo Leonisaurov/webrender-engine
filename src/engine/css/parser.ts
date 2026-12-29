@@ -111,11 +111,18 @@ export interface StyleRule {
 
 export type CssRule = StyleRule | KeyframesRule | FontFaceRule | PropertyRule | CounterStyleRule | ImportRule;
 
+export interface StyleSheetOwnerNode {
+  tagName: string;
+  getAttribute(name: string): string | null;
+  setAttribute(name: string, value: string): void;
+  removeAttribute(name: string): void;
+}
+
 export interface StyleSheet {
   rules: CssRule[];
   url: string | null;
   /** Owning <style>/<link> element when the sheet belongs to a document. */
-  ownerNode?: Element;
+  ownerNode?: StyleSheetOwnerNode;
   /** CSSOM disabled state and owner-level media list. */
   disabled?: boolean;
   mediaText?: string;

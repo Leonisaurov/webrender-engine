@@ -30,6 +30,10 @@ import { resolveVirtualFetchResponseUrl, resolveVirtualFetchUrl } from './script
 
 const MAX_PRELOADED_LUA_MODULES = 64;
 const MAX_PRELOADED_LUA_MODULE_BYTES = 4 * 1024 * 1024;
+type StylesheetReplacementOptions = {
+  signal?: AbortSignal;
+  loadStylesheetText?: (url: string, context: { signal?: AbortSignal; initiatorUrl?: string }) => Promise<string | null>;
+};
 import { isFocusable } from './events/events';
 import { measureText, TextBackend } from './text/metrics';
 import { SchedulerBackend, webSchedulerBackend } from './scheduler';
@@ -744,12 +748,14 @@ export class RenderEngine {
 
   private async expandStylesheetImports(
     sheet: StyleSheet, importStack: Set<string>, depth = 0,
-  ): Promise<void> {
-    if (!sheet.rules.some(rule => 'type' in rule && rule.type === 'import')) return;
+    options: StylesheetReplacementOptions = {},
+  ): Promise<boolean> {
+    if (options.signal?.aborted) return false;
+    if (!sheet.rules.some(rule => 'type' in rule && rule.type === 'import')) return true;
     if (depth >= 16) {
       sheet.rules.splice(0, sheet.rules.length,
         ...sheet.rules.filter(rule => !('type' in rule) || rule.type !== 'import'));
-      return;
+      return true;
     }
     const pieces = await Promise.all(sheet.rules.map(async rule => {
       if (!('type' in rule) || rule.type !== 'import') {
@@ -759,7 +765,10 @@ export class RenderEngine {
       if (importStack.has(importedUrl)) {
         return { rules: [], layers: [] as string[], layerOrderIndex: rule.layerOrderIndex };
       }
-      const text = await this.resources.loadStylesheetText(importedUrl);
+      const text = options.loadStylesheetText
+        ? await options.loadStylesheetText(importedUrl, { signal: options.signal, initiatorUrl: sheet.url ?? this.currentUrl })
+        : await this.resources.loadStylesheetText(importedUrl);
+      if (options.signal?.aborted) return { rules: [], layers: [] as string[], layerOrderIndex: rule.layerOrderIndex };
       if (text === null) {
         this.log(`[css] no se pudo importar ${rule.url}`, 'warn', 'engine');
         return { rules: [], layers: [] as string[], layerOrderIndex: rule.layerOrderIndex };
@@ -767,7 +776,9 @@ export class RenderEngine {
       const imported = parseStylesheet(text, importedUrl);
       const nestedStack = new Set(importStack);
       nestedStack.add(importedUrl);
-      await this.expandStylesheetImports(imported, nestedStack, depth + 1);
+      if (!await this.expandStylesheetImports(imported, nestedStack, depth + 1, options)) {
+        return { rules: [], layers: [] as string[], layerOrderIndex: rule.layerOrderIndex };
+      }
       const rules = imported.rules.map(importedRule => {
         if ('media' in importedRule && rule.media) {
           importedRule.media = importedRule.media
@@ -788,6 +799,7 @@ export class RenderEngine {
         : imported.layerOrder;
       return { rules, layers, layerOrderIndex: rule.layerOrderIndex };
     }));
+    if (options.signal?.aborted) return false;
     const expanded = pieces.flatMap(piece => piece.rules);
     sheet.rules.splice(0, sheet.rules.length, ...expanded);
     const layerOrder = [...sheet.layerOrder];
@@ -801,6 +813,7 @@ export class RenderEngine {
       insertedLayers += additions.length;
     }
     sheet.layerOrder = layerOrder;
+    return true;
   }
 
   private async loadApplicableFontFaces(): Promise<void> {
@@ -854,6 +867,34 @@ export class RenderEngine {
       }
       this.invalidate('style');
     }
+    return true;
+  }
+
+  replaceStyleSheetRules(sheet: StyleSheet, cssText: string): boolean {
+    if (!this.styleSheets.includes(sheet)) return false;
+    const parsed = parseStylesheet(cssText, sheet.url);
+    sheet.rules.splice(0, sheet.rules.length,
+      ...parsed.rules.filter(rule => !('type' in rule && rule.type === 'import')));
+    sheet.layerOrder = parsed.layerOrder;
+    this.invalidate('style');
+    void this.loadApplicableFontFaces().then(() => this.invalidate('layout')).catch(() => undefined);
+    return true;
+  }
+
+  async replaceStyleSheetRulesAsync(
+    sheet: StyleSheet, cssText: string, options: StylesheetReplacementOptions = {},
+  ): Promise<boolean> {
+    if (!this.styleSheets.includes(sheet) || options.signal?.aborted) return false;
+    const replacement = parseStylesheet(cssText, sheet.url);
+    const importStack = new Set<string>();
+    if (replacement.url) importStack.add(replacement.url);
+    const expanded = await this.expandStylesheetImports(replacement, importStack, 0, options);
+    if (!expanded || options.signal?.aborted || !this.styleSheets.includes(sheet)) return false;
+    sheet.rules.splice(0, sheet.rules.length, ...replacement.rules);
+    sheet.layerOrder = replacement.layerOrder;
+    this.invalidate('style');
+    await this.loadApplicableFontFaces();
+    this.invalidate('layout');
     return true;
   }
 

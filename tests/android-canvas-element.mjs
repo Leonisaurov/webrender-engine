@@ -89,6 +89,21 @@ try {
   assert.equal(engine.setStyleSheetMedia(sheet, 'all'), true);
   assert.equal(engine.getComputedStyleInfo(sheetProbe).computed.color, activeColor,
     'updating owner media restores the sheet rules');
+  assert.equal(engine.replaceStyleSheetRules(sheet,
+    'canvas { display:block; width:80px; height:40px; object-fit:fill; } .sheet-probe { color: rgb(56, 34, 12); }'), true);
+  assert.equal(engine.getComputedStyleInfo(sheetProbe).computed.color, 'rgb(56, 34, 12)',
+    'replaceSync updates shared cascade rules');
+  let importedStylesheetUrl = '';
+  assert.equal(await engine.replaceStyleSheetRulesAsync(sheet,
+    '@import url("/replacement.css"); canvas { display:block; width:80px; height:40px; object-fit:fill; } .sheet-probe { background-color: rgb(1, 2, 3); }', {
+      loadStylesheetText: async url => {
+        importedStylesheetUrl = url;
+        return '.sheet-probe { color: rgb(12, 34, 56); }';
+      },
+    }), true);
+  assert.equal(importedStylesheetUrl, 'https://aurora.test/replacement.css');
+  assert.equal(engine.getComputedStyleInfo(sheetProbe).computed.color, 'rgb(12, 34, 56)',
+    'async replacement expands imports before applying the shared rule set');
 
   const element = engine.document.getElementById('page-canvas');
   assert.ok(element);
