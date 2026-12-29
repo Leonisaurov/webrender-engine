@@ -722,7 +722,6 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     + "guestStage('GUEST_FONT_REQUESTS_STARTED');"
                     + "Promise.all([Promise.resolve().then(()=>document.fonts.load(\"20px 'Aurora Guest Font'\")).catch(error=>{throw new Error('guest-font-load:'+error.message+':'+String(error.stack||'').slice(0,1024))}),Promise.resolve().then(()=>document.fonts.load(\"20px 'Aurora Local Alias'\")).catch(error=>{throw new Error('local-font-load:'+error.message+':'+String(error.stack||'').slice(0,1024))}),Promise.resolve().then(()=>crypto.subtle.digest('SHA-256',new Uint8Array([97,98,99]))).catch(error=>{throw new Error('crypto-digest:'+error.message+':'+String(error.stack||'').slice(0,1024))})]).then(async ([guest,aliases,digestBytes])=>{"
                     + "guestStage('GUEST_STAGE_PROMISES_RESOLVED');"
-                    + "guestStage('GUEST_STAGE_INITIAL_ENGINE_FONT_STATE:'+JSON.stringify(AuroraAndroid.getEngineFontDiagnostics()));"
                     + "const cryptoDigestHex=Array.from(new Uint8Array(digestBytes),value=>value.toString(16).padStart(2,'0')).join('');"
                     + "const cryptoDigestOk=cryptoDigestHex==='ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad';"
                     + "const loaded=guest[0],local=aliases[0];"
@@ -828,11 +827,11 @@ public final class QuickJsInstrumentation extends Instrumentation {
             String fontPage = runtime.evaluateAwaitingPromise("AuroraAndroid.load(" + JSONObject.quote(fontHtml)
                             + ",320,600,'http://127.0.0.1:4174/font.html')",
                     "load-web-font-fixture.js", 20_000);
+            boolean cssFontLoadedBeforeCssomMutation = NativeQuickJsRuntime.typefaceFor("Aurora CSS Font", 400, false) != null;
             boolean fontCallbacksCompleted = driveScheduledCallbacksUntilText(runtime, scheduledFrames,
                     scheduledTimers, "AURORA_GUEST_FONT_OK", fontPage);
             guestApiResultText = lastScheduledPageText;
-            boolean cssFontPassed = fontPage.contains("AURORA_CSS_FONT_OK")
-                    && NativeQuickJsRuntime.typefaceFor("Aurora CSS Font", 400, false) != null;
+            boolean cssFontPassed = fontPage.contains("AURORA_CSS_FONT_OK") && cssFontLoadedBeforeCssomMutation;
             boolean guestFontPassed = NativeQuickJsRuntime.typefaceFor("Aurora Guest Font", 400, false) != null
                     && NativeQuickJsRuntime.typefaceFor("Aurora Local Alias", 400, false) != null
                     && guestApiResultText.contains("AURORA_GUEST_FONT_OK")
