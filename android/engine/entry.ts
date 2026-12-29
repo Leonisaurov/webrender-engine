@@ -880,7 +880,12 @@ host.AuroraAndroid = Object.freeze({
       moduleEvaluations: activeEngine?.moduleScriptEvaluations ?? 0,
     };
   },
-  getStylesheetDiagnostics(): { active: number; queued: number; requests: Array<{ state: string; retries: number; started: boolean; timerPending: boolean; aborted: boolean }> } {
+  getStylesheetDiagnostics(): {
+    active: number;
+    queued: number;
+    requests: Array<{ state: string; retries: number; started: boolean; timerPending: boolean; aborted: boolean }>;
+    replacements: Array<{ state: string; stage: string; loaderCalls: number }>;
+  } {
     return {
       active: activeStylesheetLoads,
       queued: pendingStylesheetLoads.length,
@@ -891,6 +896,7 @@ host.AuroraAndroid = Object.freeze({
         timerPending: request.timer !== undefined,
         aborted: !!request.signal?.aborted,
       })),
+      replacements: activeGuestRuntime?.stylesheetReplacementDiagnostics() ?? [],
     };
   },
   setVisibilityState(state: 'visible' | 'hidden'): string {

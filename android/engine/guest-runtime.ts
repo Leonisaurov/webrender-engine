@@ -91,6 +91,8 @@ type AndroidFetchRecord = {
 type AndroidCssReplacementRecord = {
   controller: AndroidCssReplacementController;
   state: 'pending' | 'fulfilled' | 'rejected';
+  stage: string;
+  loaderCalls: number;
   error?: { message: string; name: string };
 };
 type AndroidCssReplacementController = { signal: { aborted: boolean }; abort(): void };
@@ -1851,19 +1853,32 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
       signal,
       abort() { signal.aborted = true; },
     };
-    const record: AndroidCssReplacementRecord = { controller, state: 'pending' };
+    const record: AndroidCssReplacementRecord = { controller, state: 'pending', stage: 'created', loaderCalls: 0 };
     this.cssReplacements.set(taskId, record);
     this.cssReplacementBySheet.set(sheetObject.value, controller);
-    void this.engine.replaceStyleSheetRulesAsync(sheetObject.value, cssText, {
+    const options: { signal: AbortSignal; loadStylesheetText?: AndroidStylesheetTextLoader } = {
       signal: controller.signal as AbortSignal,
-      loadStylesheetText: this.stylesheetTextLoader,
-    }).then((applied: boolean) => {
+    };
+    if (this.stylesheetTextLoader) {
+      options.loadStylesheetText = async (url, context) => {
+        record.loaderCalls++;
+        record.stage = 'stylesheet-loader-entered';
+        const result = await this.stylesheetTextLoader!(url, context);
+        record.stage = 'stylesheet-loader-settled';
+        return result;
+      };
+    }
+    const replacement = this.engine.replaceStyleSheetRulesAsync(sheetObject.value, cssText, options);
+    record.stage = 'engine-promise-returned';
+    void replacement.then((applied: boolean) => {
       if (record.state !== 'pending') return;
       if (!applied) throw Object.assign(new Error('Aurora stylesheet replacement was canceled or detached'), { name: 'AbortError' });
       record.state = 'fulfilled';
+      record.stage = 'fulfilled';
     }).catch((error: any) => {
       if (record.state !== 'pending') return;
       record.state = 'rejected';
+      record.stage = 'rejected';
       record.error = {
         message: String(error?.message ?? error).slice(0, 512),
         name: String(error?.name ?? 'Error').slice(0, 64),
@@ -1894,6 +1909,14 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
     if (record.state === 'pending') record.controller.abort();
     this.cssReplacements.delete(id);
     return true;
+  }
+
+  stylesheetReplacementDiagnostics(): Array<{ state: string; stage: string; loaderCalls: number }> {
+    return [...this.cssReplacements.values()].slice(-8).map(record => ({
+      state: record.state,
+      stage: record.stage,
+      loaderCalls: record.loaderCalls,
+    }));
   }
 
   private cssomSheetCall(request: Record<string, any>): number | undefined {

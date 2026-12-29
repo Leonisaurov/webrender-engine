@@ -3073,6 +3073,9 @@ assert.equal(vm.runInContext('cssomReplacePendingResult', context), 'true|.sync-
   'CSSStyleSheet.replace returns a promise and applies the replacement asynchronously');
 await new Promise(resolve => setImmediate(resolve));
 assert.equal(scheduledTimers.size, 1, 'CSSStyleSheet.replace polls its bounded native stylesheet task');
+assert.deepEqual(runtime.stylesheetReplacementDiagnostics(), [
+  { state: 'fulfilled', stage: 'fulfilled', loaderCalls: 1 },
+], 'CSSStyleSheet.replace enters the injected loader and settles its host promise');
 {
   const [timerId, timerCallback] = scheduledTimers.entries().next().value;
   scheduledTimers.delete(timerId);
