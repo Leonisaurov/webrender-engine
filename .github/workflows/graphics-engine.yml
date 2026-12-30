@@ -1,7 +1,7 @@
 name: Aurora Graphics Phase X-A/X-B/X-C/X-D
 on:
   push:
-    branches: [integration/aurora-graphics]
+    branches: [integration/aurora-graphics, integration/aurora-android]
   workflow_dispatch:
 permissions:
   contents: read

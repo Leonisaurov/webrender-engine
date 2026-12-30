@@ -44,8 +44,9 @@ final class AuroraSurfaceFixtureTest {
             verifyCanvasPixelReadback();
             verifyLineDash();
             verifyTextSpacingAndStretch();
-            verifyStrokeTextAndMaxWidth();
-            return "Canvas fixture, paths and curves, immediate transforms, clip, offscreen, gradient, pattern, pixel writeback and readback, filters, shadows, composite, image smoothing, line dash, text metrics, stroke text and maxWidth tests passed";
+            String textCanvasEvidence = verifyStrokeTextAndMaxWidth();
+            return "Canvas fixture, paths and curves, immediate transforms, clip, offscreen, gradient, pattern, pixel writeback and readback, filters, shadows, composite, image smoothing, line dash, text metrics, stroke text and maxWidth tests passed; "
+                    + textCanvasEvidence;
         } catch (JSONException | RuntimeException error) {
             return "Canvas fixture test failed: " + error.getMessage();
         } finally {
@@ -349,7 +350,7 @@ final class AuroraSurfaceFixtureTest {
         }
     }
 
-    private static void verifyStrokeTextAndMaxWidth() throws JSONException {
+    private static String verifyStrokeTextAndMaxWidth() throws JSONException {
         final int width = 96;
         final int height = 76;
         final String glyph = "E";
@@ -377,6 +378,7 @@ final class AuroraSurfaceFixtureTest {
         Bitmap nativeWideStroke = renderNativeTextReference(glyph, glyphX, glyphY,
                 fontSize, glyphColor, true, 6f, 0f, miterLimit, width, height);
         Bitmap empty = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+        String evidence;
         try {
             int strokeDifference = maskDifference(auroraStroke, nativeStroke);
             int fillDifference = maskDifference(auroraFill, nativeFill);
@@ -441,6 +443,15 @@ final class AuroraSurfaceFixtureTest {
                 require(boundedBounds.width() <= maxWidth + 2f,
                         "maxWidth raster extent stays within rounding tolerance"
                                 + " (width=" + boundedBounds.width() + ", maxWidth=" + maxWidth + ")");
+                evidence = "text-reference evidence: strokeMaskDiff=" + strokeDifference
+                        + ", fillMaskDiff=" + fillDifference
+                        + ", strokeVsFillReferenceDiff=" + referenceModeDifference
+                        + ", strokeWidth2Vs6ReferenceDiff=" + strokeWidthDifference
+                        + ", nativeNaturalWidth=" + naturalWidth
+                        + ", unboundedRasterWidth=" + unboundedBounds.width()
+                        + ", constrainedRasterWidth=" + boundedBounds.width()
+                        + ", constrainedMaskDiff=" + boundedMaskDifference
+                        + ", ignoredMaxWidthControlDiff=" + maskDifference(auroraBounded, nativeUnbounded);
             } finally {
                 auroraUnbounded.recycle();
                 auroraBounded.recycle();
@@ -455,6 +466,7 @@ final class AuroraSurfaceFixtureTest {
             nativeWideStroke.recycle();
             empty.recycle();
         }
+        return evidence;
     }
 
     private static DisplayList.Command parseTextCommand(String text, float x, float y,

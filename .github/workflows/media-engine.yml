@@ -1,7 +1,7 @@
 name: Aurora Media Phase XI
 on:
   push:
-    branches: [integration/aurora-media]
+    branches: [integration/aurora-media, integration/aurora-android]
   workflow_dispatch:
 permissions:
   contents: read

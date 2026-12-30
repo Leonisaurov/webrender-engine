@@ -4,6 +4,9 @@ on:
   pull_request:
     paths:
       - ".github/workflows/android-runtime-smoke.yml"
+      - ".github/workflows/aurora-core-qualification.yml"
+      - ".github/workflows/graphics-engine.yml"
+      - ".github/workflows/media-engine.yml"
       - "android/runtime/**"
       - "android/browser/**"
       - "android/engine/**"
@@ -47,6 +50,9 @@ on:
       - integration/aurora-android
     paths:
       - ".github/workflows/android-runtime-smoke.yml"
+      - ".github/workflows/aurora-core-qualification.yml"
+      - ".github/workflows/graphics-engine.yml"
+      - ".github/workflows/media-engine.yml"
       - "android/runtime/**"
       - "android/browser/**"
       - "android/engine/**"
