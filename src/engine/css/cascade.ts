@@ -1595,7 +1595,7 @@ export class StyleEngine {
     for (const d of decls) {
       if (!d.prop.startsWith('--')) normalDecls.push(d);
     }
-    const logicalFlow = this.logicalFlow(normalDecls, parentStyle, customProps);
+    let logicalFlow = this.logicalFlow(normalDecls, parentStyle, customProps);
     // 3. Cascada por propiedad
     const winner = new Map<string, CollectedDecl>();
     for (const d of normalDecls) {
@@ -1639,6 +1639,34 @@ export class StyleEngine {
       fontSizePx = parentFontSize;
     } else {
       fontSizePx = this.resolveFontSize(fsDecl.value, parentFontSize, rootFs, viewport, querySizes);
+    }
+    const registeredContext: ResolveContext = {
+      fontSize: fontSizePx, rootFontSize: rootFs,
+      viewportW: viewport.width, viewportH: viewport.height,
+      ...queryContainerResolveContext(querySizes),
+    };
+    for (const [name, value] of customProps) {
+      const registration = this.registeredProperties.get(name);
+      if (registration) customProps.set(name, serializeRegisteredComputedValue(registration.syntax, value, registeredContext));
+    }
+    // Re-substitute consumers after registered typed values have reached their
+    // computed representation. In particular, inherited em values must not be
+    // reinterpreted using the consuming child's font size.
+    logicalFlow = this.logicalFlow(normalDecls, parentStyle, customProps);
+    expandedCandidates.clear();
+    for (const d of normalDecls) {
+      const value = this.resolveVars(d.value, customProps, new Set());
+      const base: CascadeCandidate = {
+        value: '', important: d.important, origin: d.origin,
+        spec: d.specificity, order: d.order, inlineOrder: d.inlineOrder, layerIndex: d.layerIndex,
+        hasVariableReference: findVarFunction(d.value, 0) !== null,
+        scopeProximity: d.scopeProximity, sheetUrl: d.sheetUrl,
+      };
+      for (const [longhand, longhandValue] of expandWideDeclaration(d.prop, value, logicalFlow)) {
+        const candidates = expandedCandidates.get(longhand) ?? [];
+        candidates.push({ ...base, value: longhandValue });
+        expandedCandidates.set(longhand, candidates);
+      }
     }
     // 4b. Resolver el resto
     const selfCs = new ComputedStyle(el, computed, customProps);
@@ -2580,7 +2608,7 @@ export function isComputationallyIndependentInitialValue(value: string): boolean
     !/[-+]?(?:\d*\.)?\d+(?:rem|em|ex|ch|ic|cap|lh|rlh|cqw|cqh|cqi|cqb|cqmin|cqmax)\b/i.test(value);
 }
 
-function serializeRegisteredComputedValue(syntax: string, value: string): string {
+function serializeRegisteredComputedValue(syntax: string, value: string, context?: ResolveContext): string {
   const numeric = (node: CalcNode, dimension: 'number' | 'length'): number | null => {
     if (node.t === 'num') return dimension === 'number' ? node.num : null;
     if (node.t === 'len') return dimension === 'length' && node.unit.toLowerCase() === 'px' ? node.num : null;
@@ -2604,12 +2632,62 @@ function serializeRegisteredComputedValue(syntax: string, value: string): string
     return resolved === null ? value : format(resolved);
   }
   if (syntax === '<length>') {
-    const direct = /^([-+]?(?:\d*\.)?\d+(?:e[-+]?\d+)?)px$/i.exec(trimmed);
-    if (direct) return `${format(Number(direct[1]))}px`;
     const length = parseLengthValue(trimmed);
-    if (length?.type === 'calc') {
+    if (length && context) {
+      const resolved = resolveLength(length, context);
+      if (resolved !== null) return `${format(resolved)}px`;
+    } else if (length?.type === 'length' && length.unit.toLowerCase() === 'px') {
+      return `${format(length.num)}px`;
+    } else if (length?.type === 'calc') {
       const resolved = numeric(length.expr, 'length');
       if (resolved !== null) return `${format(resolved)}px`;
+    }
+    return value;
+  }
+  if (syntax === '<percentage>') {
+    const percentage = parseLengthValue(trimmed);
+    const percentageNumber = (node: CalcNode): number | null => {
+      if (node.t === 'pct') return node.num;
+      if (node.t !== 'bin' || (node.op !== '+' && node.op !== '-')) return null;
+      const left = percentageNumber(node.l), right = percentageNumber(node.r);
+      return left === null || right === null ? null : node.op === '+' ? left + right : left - right;
+    };
+    if (percentage?.type === 'percent') return `${format(percentage.num)}%`;
+    if (percentage?.type === 'calc') {
+      const resolved = percentageNumber(percentage.expr);
+      if (resolved !== null) return `${format(resolved)}%`;
+    }
+    return value;
+  }
+  if (syntax === '<length-percentage>') {
+    const length = parseLengthValue(trimmed);
+    if (!length) return value;
+    if (length.type === 'percent') return `${format(length.num)}%`;
+    if (length.type === 'length') {
+      const resolved = context ? resolveLength(length, context) : length.unit.toLowerCase() === 'px' ? length.num : null;
+      return resolved === null ? value : `${format(resolved)}px`;
+    }
+    if (length.type === 'calc') {
+      let pixels = 0, percent = 0, valid = true;
+      const collect = (node: CalcNode, sign = 1): void => {
+        if (!valid) return;
+        if (node.t === 'pct') { percent += sign * node.num; return; }
+        if (node.t === 'len') {
+          const resolved = context ? resolveLength({ type: 'length', num: node.num, unit: node.unit }, context) : node.unit.toLowerCase() === 'px' ? node.num : null;
+          if (resolved === null) valid = false; else pixels += sign * resolved;
+          return;
+        }
+        if (node.t === 'bin' && (node.op === '+' || node.op === '-')) {
+          collect(node.l, sign); collect(node.r, node.op === '+' ? sign : -sign); return;
+        }
+        valid = false;
+      };
+      collect(length.expr);
+      if (valid) {
+        if (Math.abs(percent) < 1e-12) return `${format(pixels)}px`;
+        if (Math.abs(pixels) < 1e-12) return `${format(percent)}%`;
+        return `calc(${format(percent)}% + ${format(pixels)}px)`;
+      }
     }
     return value;
   }

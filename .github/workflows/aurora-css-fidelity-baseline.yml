@@ -132,7 +132,7 @@ jobs:
           BASE_URL: http://127.0.0.1:3000
         run: |
           set -o pipefail
-          node tests/css-registered-lengths.mjs | tee -a css-fidelity/case-results.log
+          node tests/css-registered-lengths.mjs --assert | tee -a css-fidelity/case-results.log
       - name: Run controlled Aurora and Chromium differential cases
         shell: bash
         env:
