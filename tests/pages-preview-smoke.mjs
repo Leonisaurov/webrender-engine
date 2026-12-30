@@ -329,6 +329,23 @@ try{
   await page.waitForFunction(()=>window.__ENGINE__?.ready && window.__ENGINE__.document?.getElementById('power')?.textContent==='22' && !document.getElementById('play-run').disabled,null,{timeout:30000});
   assert.equal(await page.evaluate(()=>window.__ENGINE__.consoleEntries.filter(e=>e.level==='error').length),0);
   console.log('PLAYGROUND_CLAVOPOLIS_OK');
+  // Exercise hiring and whole-crew training prices against the actual Lua shop.
+  await page.evaluate(()=>{
+    const field=document.getElementById('play-lua');
+    field.value='window.localStorage:setItem("aurora-clavopolis-v3","5000,100,0,1,5,0,0,0,0,100,0,0,0,3,0,0")\n'+field.value;
+    field.dispatchEvent(new Event('input',{bubbles:true}));document.getElementById('play-run').click();
+  });
+  await page.waitForFunction(()=>window.__ENGINE__?.ready && window.__ENGINE__.document?.getElementById('helper-info')?.textContent.startsWith('5 contratados') && !document.getElementById('play-run').disabled,null,{timeout:30000});
+  assert.equal(await stat('helper-price'),Math.round(18*1.86**5)+' clavos');
+  assert.equal(await stat('training-price'),'112 clavos');
+  await gameClick('buy-helper');
+  await page.waitForFunction(()=>window.__ENGINE__.document.getElementById('helper-info').textContent.startsWith('6 contratados'),null,{timeout:5000});
+  assert.equal(await stat('helper-price'),Math.round(18*1.86**6)+' clavos');
+  assert.equal(await stat('training-price'),'130 clavos');
+  await gameClick('buy-training');
+  await page.waitForFunction(()=>window.__ENGINE__.document.getElementById('training-info').textContent.startsWith('Nivel 1'),null,{timeout:5000});
+  assert.equal(await stat('training-price'),'234 clavos');
+  console.log('PLAYGROUND_CLAVOPOLIS_CREW_COST_OK');
   // Migrate a pre-upgrade user draft, preserve it while playing an example,
   // and fork subsequent edited examples to a different custom slot.
   const legacy={html:'<main id="private-draft">Mi borrador</main>',css:'main { color: gold; }',lua:'print("BORRADOR_LEGACY")'};
