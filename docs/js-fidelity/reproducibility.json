@@ -55,11 +55,35 @@
     "dependencyInstall": "bun install --frozen-lockfile"
   },
   "evidence": {
-    "candidateSha": null,
+    "candidateSha": "9857d906dd72e671847d4a3d2c5ae752dbca9f73",
     "ciRuns": [
       {
+        "workflow": "JS fidelity inventory validation",
+        "runId": "52689493172",
+        "jobId": "163062582682",
+        "candidateSha": "9857d906dd72e671847d4a3d2c5ae752dbca9f73",
+        "conclusion": "success",
+        "tests": "inventory validator 15 passed"
+      },
+      {
         "workflow": "JS fidelity Test262 WASM baseline",
-        "status": "pending candidate push"
+        "runId": "52689493133",
+        "jobId": "163062582682",
+        "candidateSha": "9857d906dd72e671847d4a3d2c5ae752dbca9f73",
+        "conclusion": "conformance-failure; infrastructure and harness checks succeeded",
+        "artifactId": "18214578161",
+        "counts": {
+          "selectedSourceFiles": 272,
+          "expandedTestVariants": 536,
+          "executedVariants": 536,
+          "passedVariants": 507,
+          "failedVariants": 29,
+          "timedOutVariants": 0,
+          "interruptedVariants": 0,
+          "unsupportedHarnessVariants": 0,
+          "outOfScopeVariants": 0,
+          "unexpectedOmissions": 0
+        }
       }
     ],
     "js0aChecks": [
@@ -81,11 +105,18 @@
         "outOfScopeVariants": 0,
         "unexpectedOmissions": 0
       },
-      "candidateCi": "pending push and exact-SHA workflow run; uploaded artifact is authoritative"
+      "candidateCi": {
+        "runId": "52689493133",
+        "jobId": "163062582682",
+        "artifactId": "18214578161",
+        "url": "https://github.com/Leonisaurov/webrender-engine/actions/runs/52689493133",
+        "artifactDownload": "https://github.com/Leonisaurov/webrender-engine/actions/runs/52689493133/artifacts/18214578161",
+        "status": "complete; expected failing conformance verdict preserves 29 failures"
+      }
     },
     "wptResults": null,
     "differentialResults": null,
-    "candidateShaStatus": "Local runtime baseline executed against the actual effective WASM artifact. Candidate-SHA CI must complete before delivery; JS-0A census remains incomplete.",
+    "candidateShaStatus": "Exact candidate-SHA CI completed on 9857d906dd72e671847d4a3d2c5ae752dbca9f73. Harness, provenance, deterministic manifest, inventory, page integration and artifact upload succeeded. The selected Test262 conformance step failed with 29 observed variants; no failures or omissions were hidden.",
     "pageIntegration": {
       "test": "tests/js0b-page-integration.mjs",
       "local": "7 passed, 0 failed",
@@ -97,7 +128,8 @@
         "separate-context isolation",
         "disposal",
         "production interrupt"
-      ]
+      ],
+      "candidateCiRunId": "52689493133"
     }
   },
   "inventory": {

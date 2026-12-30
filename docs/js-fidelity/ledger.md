@@ -49,3 +49,7 @@ The coordinator authorized JS-0B runtime execution before closure of the nine so
 - Candidate-SHA workflow and CI evidence are pending publication of this increment. The JS-0B verdict remains provisional until those real runs and artifacts are recorded.
 
 Persistent deliverables: `test262-selection.json`, `test262-execution-results.schema.json`, `test262-runner.md`, `test262-baseline.md`, `js1-defect-candidates.json`, `runtime-provenance.md`, `reproducibility.json`, and `.github/workflows/js-fidelity-test262.yml`.
+
+### Candidate-SHA qualification result
+
+On candidate `9857d906dd72e671847d4a3d2c5ae752dbca9f73`, inventory workflow run `52689493172` succeeded (job `163062582225`; the validator reported 15 tests, all passing). JS-0B workflow run `52689493133`, job `163062582682`, checked out the same SHA and completed the provenance comparison, deterministic selection check, 15/15 harness integrity checks, page-runtime integration and artifact upload. The conformance step correctly returned failure after recording 536 executed variants: 507 passed, 29 failed, with zero timeouts, interruptions, unsupported harness requirements, out-of-scope variants or omissions. The page integration passed and the uploaded artifact is `18214578161` (`js-fidelity-js0b-9857d906dd72e671847d4a3d2c5ae752dbca9f73`). This is an observed failing baseline, not a broken harness. Reproducibility details and URLs are in `reproducibility.json`.
