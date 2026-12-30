@@ -24,6 +24,20 @@ export async function smokeLuaMiniGames(page) {
   assert.equal(await page.evaluate(()=>window.__ENGINE__.consoleEntries.filter(e=>e.level==='error').length),0);
   console.log('PLAYGROUND_POLLITO_OK');
   await load('buscaminas','mine-1');
+  // Check actual layout: the old repeat() grid rendered as one long row in Aurora.
+  const boxes=await page.evaluate(()=>Array.from({length:64},(_,i)=>{
+    const box=window.__ENGINE__.document.getElementById('mine-'+(i+1))._primaryBox;
+    return {x:box.x,y:box.y,w:box.width,h:box.height};
+  }));
+  for(let row=0;row<8;row++)for(let col=0;col<8;col++){
+    const box=boxes[row*8+col];
+    assert.ok(box.w>8&&box.h>8,JSON.stringify(box));
+    assert.ok(Math.abs(box.y-boxes[row*8].y)<2,JSON.stringify({row,col,box}));
+    assert.ok(Math.abs(box.x-boxes[col].x)<2,JSON.stringify({row,col,box}));
+    if(col>0)assert.ok(box.x>=boxes[row*8+col-1].x+boxes[row*8+col-1].w-1);
+    if(row>0)assert.ok(box.y>=boxes[(row-1)*8+col].y+boxes[(row-1)*8+col].h-1);
+  }
+  console.log('PLAYGROUND_BUSCAMINAS_GRID_OK');
   await click('mine-1');
   assert.ok((await state('mine-1')).cls.includes('open'));
   assert.ok(parseInt((await state('mine-safe')).text)>=4,'First mine and its neighbors are safe; flood opens them');
