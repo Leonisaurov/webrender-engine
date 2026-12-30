@@ -1,0 +1,83 @@
+import assert from 'node:assert/strict';
+import pw from './cdp.mjs';
+
+const base = process.env.BASE_URL || 'http://127.0.0.1:3000';
+const viewport = { width: 640, height: 480 };
+const registrationCss = `
+  @property --e-abs { syntax: "<length>"; inherits: false; initial-value: 1px }
+  @property --e-rel { syntax: "<length>"; inherits: true; initial-value: 1px }
+  @property --e-noninherit { syntax: "<length>"; inherits: false; initial-value: 1px }
+  @property --e-percent { syntax: "<percentage>"; inherits: false; initial-value: 1% }
+  @property --e-lp { syntax: "<length-percentage>"; inherits: false; initial-value: 1px }
+  @property --e-chain { syntax: "<length>"; inherits: false; initial-value: 1px }
+`;
+
+const setup = `(() => {
+  document.body.innerHTML = '';
+  const make = (id, css = '', parent = document.body) => {
+    const el = document.createElement('div'); el.id = id; el.style.cssText = css;
+    parent.appendChild(el); return el;
+  };
+  const p = make('parent', 'font-size:20px;--e-rel:2em;--e-noninherit:3em;--e-chain:1rem');
+  p.style.width = '200px';
+  const inherited = make('inherited', 'font-size:10px;width:var(--e-rel)', p);
+  const reset = make('reset', 'font-size:10px;width:var(--e-noninherit)', p);
+  const local = make('local', 'font-size:10px;--e-rel:2em;width:var(--e-rel)', p);
+  const abs = make('absolute', '--e-abs:1in;width:var(--e-abs)');
+  const absVar = make('absolute-var', '--e-source:2.54cm;--e-abs:var(--e-source);width:var(--e-abs)');
+  const relative = make('relative', 'font-size:18px;--e-rel:2em;width:var(--e-rel)');
+  const rootRelative = make('root-relative', '--e-rel:2rem;width:var(--e-rel)');
+  const percentParentA = make('percent-parent-a', 'width:200px');
+  const percentA = make('percent-a', '--e-percent:50%;width:var(--e-percent)', percentParentA);
+  const percentParentB = make('percent-parent-b', 'width:400px');
+  const percentB = make('percent-b', '--e-percent:50%;width:var(--e-percent)', percentParentB);
+  const lpParent = make('lp-parent', 'width:200px');
+  const lp = make('length-percent', '--e-lp:calc(10px + 25%);width:var(--e-lp)', lpParent);
+  const unregistered = make('unregistered', 'font-size:18px;--e-raw:2em;width:var(--e-raw)');
+  return { ids: ['parent','inherited','reset','local','absolute','absolute-var','relative','root-relative','percent-a','percent-b','length-percent','unregistered'] };
+})()`;
+
+const measure = `(() => {
+  const read = id => {
+    const el = document.getElementById(id), cs = getComputedStyle(el);
+    const custom = name => cs.getPropertyValue(name);
+    return { fontSize: cs.fontSize, specifiedAbs: el.style.getPropertyValue('--e-abs'),
+      rel: custom('--e-rel'), abs: custom('--e-abs'), percent: custom('--e-percent'),
+      lp: custom('--e-lp'), raw: custom('--e-raw'), widthCssom: cs.width,
+      width: el.getBoundingClientRect().width };
+  };
+  return Object.fromEntries(${setup}.ids.map(id => [id, read(id)]));
+})()`;
+
+async function runAurora(browser) {
+  const page = await browser.newPage({ viewport, deviceScaleFactor: 1 });
+  try {
+    await page.goto(`${base}/?vw=640&vh=480`, { waitUntil: 'domcontentloaded', timeout: 60000 });
+    await page.waitForFunction(() => window.__ENGINE__?.ready === true, null, { timeout: 60000 });
+    await page.evaluate(css => window.__ENGINE__.styleSheets.push(window.__auroraParseCSS(css)), registrationCss);
+    await page.evaluate(source => JSON.parse(window.__ENGINE__.scriptRuntime.evalScript('JSON.stringify(' + source + ')')), setup);
+    await page.evaluate(() => { window.__ENGINE__.invalidate('style'); window.__ENGINE__.computeAllStyles(); window.__ENGINE__.layoutDocument(); });
+    return await page.evaluate(source => JSON.parse(window.__ENGINE__.scriptRuntime.evalScript('JSON.stringify(' + source + ')')), measure);
+  } finally { await page.close(); }
+}
+
+async function runChromium(browser) {
+  const page = await browser.newPage({ viewport, deviceScaleFactor: 1 });
+  try {
+    await page.goto('about:blank');
+    return await page.evaluate(({ css, setupSource, measureSource }) => {
+      const style = document.createElement('style'); style.textContent = css; document.head.append(style);
+      (0, eval)(setupSource);
+      return (0, eval)(measureSource);
+    }, { css: registrationCss, setupSource: setup, measureSource: measure });
+  } finally { await page.close(); }
+}
+
+const browser = await pw.chromium.launch();
+try {
+  const [aurora, chromium] = await Promise.all([runAurora(browser), runChromium(browser)]);
+  const report = { schemaVersion: 1, caseId: 'registered-typed-lengths-context', status: 'MEASURED', aurora, chromium,
+    wpt: { revision: '542a238f92a317d1c6bb0e4a172f8d75904b3435', path: 'css/css-properties-values-api/registered-property-initial.html', mode: 'adapted' } };
+  assert.ok(aurora && chromium, 'both production measurements must exist');
+  console.log('CSS_REGISTERED_LENGTHS_PROBE=' + JSON.stringify(report));
+} finally { await browser.close(); }
