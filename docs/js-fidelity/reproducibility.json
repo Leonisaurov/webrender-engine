@@ -604,7 +604,7 @@
       "webLiteralCallbackRegistrations": 53
     },
     "webCensusCurrent": {
-      "candidateSha": "pending-new-source-candidate",
+      "candidateSha": "a3ac5e479b0f0b8828ed586e4021b3e43b0bb91a",
       "sourceFiles": [
         "src/engine/js/runtime.ts",
         "src/engine/js/traversal.ts",
@@ -617,7 +617,55 @@
       "webMemberRegistrationOccurrences": 249,
       "webGlobalRegistrationNames": 67,
       "embeddedSourceParseFailures": 0,
-      "disposition": "partial; source-to-inventory mismatches and terminal callback consumer contracts remain"
+      "disposition": "partial; source-to-inventory mismatches and terminal callback consumer contracts remain",
+      "ci": {
+        "inventory": {
+          "runId": "52728689373",
+          "jobId": "163192403624",
+          "checkedOutSha": "a3ac5e479b0f0b8828ed586e4021b3e43b0bb91a",
+          "conclusion": "success",
+          "validatorTests": "33/33"
+        },
+        "test262": {
+          "runId": "52728689452",
+          "jobId": "163192404256",
+          "artifactId": "18231349321",
+          "checkedOutSha": "a3ac5e479b0f0b8828ed586e4021b3e43b0bb91a",
+          "conclusion": "conformance-failure",
+          "sourceFiles": 272,
+          "variants": 536,
+          "passed": 507,
+          "failed": 29,
+          "timeouts": 0,
+          "unexpectedOmissions": 0,
+          "pageIntegration": "7/7"
+        },
+        "differential": {
+          "runId": "52728689435",
+          "jobId": "163192404043",
+          "checkedOutSha": "a3ac5e479b0f0b8828ed586e4021b3e43b0bb91a",
+          "status": "in-progress",
+          "measuredConformanceStep": "failure",
+          "coreRegressionStep": "in-progress"
+        },
+        "core": {
+          "runId": "52728689447",
+          "checkedOutSha": "a3ac5e479b0f0b8828ed586e4021b3e43b0bb91a",
+          "status": "queued-with-regression-jobs-running"
+        },
+        "graphics": {
+          "runId": "52728689467",
+          "jobId": "163192404047",
+          "checkedOutSha": "a3ac5e479b0f0b8828ed586e4021b3e43b0bb91a",
+          "conclusion": "success"
+        },
+        "media": {
+          "runId": "52728689419",
+          "jobId": "163192403688",
+          "checkedOutSha": "a3ac5e479b0f0b8828ed586e4021b3e43b0bb91a",
+          "conclusion": "success"
+        }
+      }
     }
   }
 }
