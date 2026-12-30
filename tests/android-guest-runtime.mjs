@@ -603,6 +603,17 @@ runtime.evalScript(`globalThis.androidResolvedSizingResult = [getComputedStyle(c
 assert.equal(vm.runInContext('androidResolvedSizingResult', context), '100px|100px',
   'Android guest computedStyle.get delegates sizing resolution to the CSS-owned boundary');
 engine.getComputedStyleInfo = originalComputedInfoForSizing;
+const originalStyleEngineForCustomProperty = engine.styleEngine;
+engine.styleEngine = {
+  getComputedCustomPropertyValue(style, property) {
+    return property === '--android-registered' ? style.customProps.get(property) ?? '' : '';
+  },
+};
+card._computedStyle.customProps = new Map([['--android-registered', '6px']]);
+runtime.evalScript(`globalThis.androidRegisteredCustomProperty = getComputedStyle(card).getPropertyValue('--android-registered');`);
+assert.equal(vm.runInContext('androidRegisteredCustomProperty', context), '6px',
+  'Android guest custom-property CSSOM delegates to the CSS-owned registration resolver');
+engine.styleEngine = originalStyleEngineForCustomProperty;
 runtime.evalScript(`
   const sheets = document.styleSheets;
   const sheet = sheets.item(0);

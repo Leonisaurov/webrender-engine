@@ -14,6 +14,10 @@ const registrations = `
   @property --d1-number { syntax: "<number>"; inherits: false; initial-value: 1 }
   @property --d1-color { syntax: "<color>"; inherits: true; initial-value: rgb(1, 2, 3) }
 `;
+const cascadeStyles = `
+  .d1-cascade-invalid { --d1-length: 10px; --d1-length: var(--d1-missing); }
+  .d1-cascade-valid { --d1-source: 12px; --d1-length: 10px; --d1-length: var(--d1-source); }
+`;
 
 const setupGuest = `(() => {
   const register = (name, syntax, initialValue, inherits = false) => {
@@ -29,6 +33,8 @@ const setupGuest = `(() => {
   };
   make('valid-substitution', '--d1-length:10px;--d1-source:12px;--d1-length:var(--d1-source);width:var(--d1-length);height:20px');
   make('invalid-winning', '--d1-length:10px;--d1-length:var(--d1-missing)');
+  make('cascade-invalid').className = 'd1-cascade-invalid';
+  make('cascade-valid').className = 'd1-cascade-valid';
   make('invalid-type', '--d1-length:11px;--d1-bad:red;--d1-length:var(--d1-bad)');
   make('fallback', '--d1-length:var(--d1-missing,14px)');
   make('empty-substitution', '--d1-empty-source:;--d1-empty:var(--d1-empty-source,15px)');
@@ -52,6 +58,8 @@ const measureGuest = `(() => {
   return {
     validSubstitution: { value: value('valid-substitution', '--d1-length'), width: width('valid-substitution') },
     invalidWinning: value('invalid-winning', '--d1-length'),
+    cascadeInvalid: value('cascade-invalid', '--d1-length'),
+    cascadeValid: value('cascade-valid', '--d1-length'),
     invalidType: value('invalid-type', '--d1-length'),
     fallback: value('fallback', '--d1-length'),
     emptySubstitution: value('empty-substitution', '--d1-empty'),
@@ -93,6 +101,7 @@ async function runAurora(browser) {
       window.__ENGINE__.styleSheets.push(sheet);
       return sheet.rules.filter(rule => rule.type === 'property').map(rule => rule.name);
     }, registrations);
+    await page.evaluate(css => window.__ENGINE__.styleSheets.push(window.__auroraParseCSS(css)), cascadeStyles);
     const registration = await page.evaluate(source => JSON.parse(window.__ENGINE__.scriptRuntime.evalScript('JSON.stringify(' + source + ')')), setupGuest);
     await page.evaluate(() => {
       window.__ENGINE__.invalidate('style');
@@ -110,12 +119,13 @@ async function runChromium(browser) {
   const page = await browser.newPage({ viewport, deviceScaleFactor: 1 });
   try {
     await page.goto('about:blank');
-    const result = await page.evaluate(({ css, setup, measure }) => {
+    const result = await page.evaluate(({ css, cascades, setup, measure }) => {
       const style = document.createElement('style'); style.textContent = css; document.head.appendChild(style);
+      const cascadeStyle = document.createElement('style'); cascadeStyle.textContent = cascades; document.head.appendChild(cascadeStyle);
       const registration = (0, eval)(setup);
       const measured = (0, eval)(measure);
       return { ...measured, registration };
-    }, { css: registrations, setup: setupGuest, measure: measureGuest });
+    }, { css: registrations, cascades: cascadeStyles, setup: setupGuest, measure: measureGuest });
     return result;
   } finally { await page.close(); }
 }
@@ -140,6 +150,8 @@ try {
       ['registration', 'rejectedInitial', 'SyntaxError'],
       ['validSubstitution', 'value', '12px'],
       ['invalidWinning', null, '3px'],
+      ['cascadeInvalid', null, '3px'],
+      ['cascadeValid', null, '12px'],
       ['invalidType', null, '3px'],
       ['fallback', null, '14px'],
       ['emptySubstitution', null, '6px'],
