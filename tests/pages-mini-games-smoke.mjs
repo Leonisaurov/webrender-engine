@@ -139,6 +139,7 @@ export async function smokeLuaMiniGames(page) {
   await page.waitForFunction(()=>window.__ENGINE__.document.getElementById('mine-board').getAttribute('data-state')==='won',null,{timeout:5000});
   assert.match((await state('mine-status')).text,/GANASTE/);
   assert.equal(await page.evaluate(()=>window.__ENGINE__.document.getElementById('mine-reset').getAttribute('data-state')),'won');
+  await page.waitForFunction(()=>!!window.__ENGINE__.document.getElementById('mine-replay')._primaryBox,null,{timeout:5000});
   await click('mine-replay');
   assert.equal(await page.evaluate(()=>window.__ENGINE__.document.getElementById('mine-board').getAttribute('data-state')),'ready');
   console.log('PLAYGROUND_BUSCAMINAS_DIFFICULTY_WIN_OK');
