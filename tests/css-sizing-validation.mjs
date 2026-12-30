@@ -8,9 +8,14 @@ try {
   await page.waitForFunction(() => window.__ENGINE__?.ready === true, null, { timeout: 60000 });
 
   const executeGuest = async source => {
-    const result = await page.evaluate(source => window.__ENGINE__.scriptRuntime.evalScript(source), source);
-    if (typeof result !== 'string' || result.startsWith('Error')) throw new Error(`Aurora guest script failed: ${String(result)}`);
-    return result;
+    const result = await page.evaluate(source => {
+      const wrapped = `JSON.stringify((()=>{try{return (${source})}catch(error){return {__guestError:String(error)}}})())`;
+      return window.__ENGINE__.scriptRuntime.evalScript(wrapped);
+    }, source);
+    if (typeof result !== 'string') throw new Error(`Aurora guest script returned no result: ${String(result)}`);
+    const value = JSON.parse(result);
+    if (value && typeof value === 'object' && value.__guestError) throw new Error(`Aurora guest script failed: ${value.__guestError}`);
+    return value;
   };
 
   await executeGuest(`(() => {
@@ -55,11 +60,11 @@ try {
     supportsSheet.textContent = '@supports (width: calc(10px + 10%)) { #supports-target { height:30px } } @supports (width: invalid) { #supports-target { height:90px } }';
     document.head.appendChild(supportsSheet);
 
-    return JSON.stringify('ready');
+    return 'ready';
   })()`);
   await page.evaluate(() => { window.__ENGINE__.invalidate('style'); window.__ENGINE__.flushLayout(); window.__ENGINE__.paint(); });
 
-  const actualText = await executeGuest(`(() => {
+  const actual = await executeGuest(`(() => {
     const box = id => document.getElementById(id).getBoundingClientRect().width;
     const inline = document.getElementById('inline-target');
     const sheet = document.getElementById('stylesheet-target');
@@ -96,7 +101,7 @@ try {
       computed: getComputedStyle(element).width,
       layout: element.getBoundingClientRect().width,
     });
-    return JSON.stringify({
+    return {
       inline: styleOf(inline),
       stylesheet: { computed: getComputedStyle(sheet).width, layout: box('stylesheet-target') },
       cssom: { value: cssom.style.getPropertyValue('width'), priority: cssom.style.getPropertyPriority('width'), cssText: cssom.style.cssText, layout: box('cssom-target') },
@@ -106,9 +111,8 @@ try {
       deferred: { value: deferred.style.getPropertyValue('width'), supported: CSS.supports('width', deferred.style.getPropertyValue('width')), layout: box('deferred-target') },
       supports: { invalid: CSS.supports('width', 'invalid'), validMath: CSS.supports('width', 'calc(10px + 10%)'), validVar: CSS.supports('width', 'var(--size)'), conditionalHeight: getComputedStyle(document.getElementById('supports-target')).height },
       family,
-    });
+    };
   })()`);
-  const actual = JSON.parse(actualText);
   const familyValid = actual.family.length === 12 && actual.family.every(item =>
     item.retained === item.base && item.accepted.every(([, accepted]) => accepted) &&
     !item.negative && !item.unitless && !item.unknown && !item.malformedMath && item.cssWide &&
