@@ -120,11 +120,11 @@ export async function smokeLuaMiniGames(page) {
   assert.equal(await page.evaluate(()=>window.__ENGINE__.consoleEntries.filter(e=>e.level==='error').length),0);
   // Difficulty and victory controls are visible, while flags remain hints.
   await click('mine-large');
-  await page.waitForFunction(()=>window.__ENGINE__.document.getElementById('mine-board').getAttribute('data-size')==='12' && window.__ENGINE__.document.getElementById('mine-144')._primaryBox,null,{timeout:5000});
+  await page.waitForFunction(()=>window.__ENGINE__.document.getElementById('mine-board').getAttribute('data-size')==='12' && !!window.__ENGINE__.document.getElementById('mine-144')._primaryBox,null,{timeout:5000});
   await page.evaluate(()=>new Promise(resolve=>setTimeout(resolve,350)));
   await assertFit();
   assert.equal((await state('mine-count')).text,'25');
-  await page.evaluate(()=>{const field=document.getElementById('play-lua');field.value='math.random=function(a,b) return a end\n'+field.value;field.dispatchEvent(new Event('input',{bubbles:true}));document.getElementById('play-run').click();});
+  await page.evaluate(()=>{const field=document.getElementById('play-lua');field.value='local picks={1,6,11,18,25}; local n=0; math.random=function(a,b) n=n+1; return picks[n] or a end\n'+field.value;field.dispatchEvent(new Event('input',{bubbles:true}));document.getElementById('play-run').click();});
   await page.waitForFunction(()=>window.__ENGINE__?.ready&&window.__ENGINE__.document?.getElementById('mine-board')?.getAttribute('data-size')==='8'&&!document.getElementById('play-run').disabled,null,{timeout:30000});
   await click('mine-small');
   await page.waitForFunction(()=>window.__ENGINE__.document.getElementById('mine-board').getAttribute('data-size')==='6',null,{timeout:5000});
@@ -132,7 +132,7 @@ export async function smokeLuaMiniGames(page) {
   await assertFit();
   assert.equal((await state('mine-count')).text,'5');
   await click('mine-1');
-  const mineIndices=[3,4,5,6,9];
+  const mineIndices=[3,10,15,22,29];
   for(const i of mineIndices)await click('mine-'+i,2);
   assert.equal(await page.evaluate(()=>window.__ENGINE__.document.getElementById('mine-board').getAttribute('data-state')),'playing');
   for(let i=1;i<=36;i++)if(!mineIndices.includes(i)&&(await state('mine-'+i)).cls.includes('closed'))await click('mine-'+i);
