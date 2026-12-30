@@ -81,6 +81,7 @@ export const sunnyCluck = {
         <div class="render-slot"><div id="enemy-2" class="enemy"><span class="e-eye e-l"></span><span class="e-eye e-r"></span><span class="e-spot"></span><span class="e-leg l1"></span><span class="e-leg l2"></span></div></div>
         <div class="render-slot"><div id="enemy-3" class="enemy"><span class="e-eye e-l"></span><span class="e-eye e-r"></span><span class="e-spot"></span><span class="e-leg l1"></span><span class="e-leg l2"></span></div></div>
 
+        <div class="render-slot"><div id="checkpoint" class="checkpoint" data-active="false" aria-label="Checkpoint">⚑</div></div>
         <div class="render-slot">
         <div id="nest" class="nest" aria-label="Goal nest">
           <div class="render-slot"><div id="nest-egg" class="nest-egg"></div></div>
@@ -165,6 +166,14 @@ body {
   color: #f8f3e3;
   font: 14px/1.3 system-ui, -apple-system, sans-serif;
 }
+
+.checkpoint {
+  position: absolute; z-index: 4; width: 24px; height: 34px;
+  color: #fff8cc; background: #385e4c; border: 2px solid #f9d66e;
+  border-radius: 5px 5px 10px 5px; text-align: center;
+  font: bold 21px/30px sans-serif; pointer-events: none;
+}
+.checkpoint[data-active="true"] { background:#267a48; color:#fff; border-color:#b7f2ad; }
 
 .shell {
   max-width: 792px;
@@ -1083,6 +1092,7 @@ end
 local LEVELS = {
   {
     name = "Morning Meadow",
+    checkpoint = { platform = 2, x = 213 },
     theme = "meadow",
     spawnX = 36,
     spawnY = 310,
@@ -1114,6 +1124,7 @@ local LEVELS = {
   },
   {
     name = "Windmill Orchard",
+    checkpoint = { platform = 2, x = 180 },
     theme = "orchard",
     spawnX = 28,
     spawnY = 310,
@@ -1152,6 +1163,7 @@ local LEVELS = {
   },
   {
     name = "Pumpkin Patch",
+    checkpoint = { platform = 2, x = 162 },
     theme = "autumn",
     spawnX = 24,
     spawnY = 310,
@@ -1191,6 +1203,7 @@ local LEVELS = {
   },
   {
     name = "Starry Barnhouse",
+    checkpoint = { platform = 4, x = 428 },
     theme = "twilight",
     spawnX = 20,
     spawnY = 310,
@@ -1255,6 +1268,7 @@ local items = {}
 local levelCornTotal = 0
 local levelCornGot = 0
 local nestX, nestY = 692, 302
+local checkpointActive = false
 
 -- Player state
 local player = {
@@ -1395,14 +1409,15 @@ local function updateHud()
   setText("hud-corn", levelCornGot .. "/" .. levelCornTotal)
   setText("hud-score", score)
   setText("hud-best", bestScore)
-  setText("status-line", "Level " .. levelIndex .. "/" .. #LEVELS .. " · Mid-air flutter ready!")
+
 end
 
 -- Load & reset level
 local function resetPlayerToSpawn()
   local lv = LEVELS[levelIndex]
-  player.x = lv.spawnX
-  player.y = 314
+  local checkpoint = lv.checkpoint
+  player.x = checkpointActive and checkpoint.x or lv.spawnX
+  player.y = checkpointActive and (lv.platforms[checkpoint.platform].y - PLAYER_H) or 314
   player.vx = 0
   player.vy = 0
   player.facing = 1
@@ -1431,6 +1446,7 @@ local function loadLevel(idx, keepScore)
   levelStartScore = score
   levelStartCornRun = totalCornRun
   lives = MAX_LIVES
+  checkpointActive = false
   nestX, nestY = lv.nestX, lv.nestY
 
   plats = {}
@@ -1670,7 +1686,7 @@ local function stepSimulation()
       player.squashX, player.squashY = 0.8, 1.24
       spawnParticle(player.x + 14, player.y + PLAYER_H, -1.0, 0.2, 7, "#fff4d4", 11)
       spawnParticle(player.x + 14, player.y + PLAYER_H, 1.0, 0.2, 6, "#fff4d4", 11)
-    elseif player.canFlutter and player.vy > -3.5 then
+    elseif player.canFlutter then
       player.vy = FLUTTER_VY
       player.canFlutter = false
       player.jumpBuf = 0
@@ -1729,6 +1745,14 @@ local function stepSimulation()
         player.vy = 0.5
       end
     end
+  end
+
+  local checkpoint = LEVELS[levelIndex].checkpoint
+  if not checkpointActive and player.standingPlat == plats[checkpoint.platform] and
+      math.abs(player.x - checkpoint.x) <= 20 then
+    checkpointActive = true
+    showToast("CHECKPOINT!", checkpoint.x, player.y - 20)
+    spawnBurst(checkpoint.x + 14, player.y + 10, "#b7f2ad", 3, 1.5)
   end
 
   -- 6. Springy hay bales
@@ -1842,6 +1866,17 @@ end
 -- Rendering (pure CSS updates from Lua state)
 local function renderScene()
   local theme = LEVELS[levelIndex].theme
+  local checkpoint = LEVELS[levelIndex].checkpoint
+  if renderLevelDirty then
+    setStyle("checkpoint", "left:" .. fmt(checkpoint.x + 2) .. "px;top:" ..
+      fmt(plats[checkpoint.platform].y - 38) .. "px")
+  end
+  setAttr("checkpoint","data-active",checkpointActive and "true" or "false")
+  local flutter = player.onGround and "Jump, then tap again" or
+    (player.canFlutter and "Flutter ready · tap JUMP again" or "Flutter used · land to refill")
+  setText("status-line", "Level " .. levelIndex .. "/" .. #LEVELS ..
+    (checkpointActive and " · Checkpoint set · " or " · Reach flag · ") .. flutter)
+
 
   -- Drifting clouds & twilight stars
   local c1x = ((90 + tick * 0.28) % (WORLD_W + 120)) - 100
@@ -2177,7 +2212,7 @@ setOverlay(
   "4 BARNYARD STAGES",
   "Sunny Cluck",
   "Guide Pip the little yellow chicken through meadows, orchards, pumpkin patches, and starry rooftops. Gather corn, bounce on hay bales, stomp beetles, and reach the Golden Nest!",
-  "Arrows / A D to move · Space / W / Up to jump & flutter · Best: " .. bestScore,
+  "Arrows / A D to move · hold JUMP higher; release and tap again mid-air · land to refill · reach the checkpoint flag · Best: " .. bestScore,
   "PLAY",
   nil
 )
