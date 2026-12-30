@@ -264,17 +264,35 @@ try{
     const x=rect.left+(box.x+box.width/2-e.rootScroll.x)*rect.width*dpr/e.canvas.width,y=rect.top+(box.y+Math.min(box.height/2,18)-e.rootScroll.y)*rect.height*dpr/e.canvas.height;
     for(const [type,buttons] of [['mousedown',1],['mouseup',0]])e.canvas.dispatchEvent(new MouseEvent(type,{clientX:x,clientY:y,button:0,buttons,bubbles:true}));
   },id);
-  for(let i=0;i<10;i++)await gameClick('strike');
-  await page.waitForFunction(()=>window.__ENGINE__.document.getElementById('stock').textContent==='12',null,{timeout:10000});
+  // Each swing has a genuine delay and a possible miss. Seed the guest RNG
+  // in the test document, not the shipped example, for reproducible exercise.
+  await page.evaluate(()=>{
+    const field=document.getElementById('play-lua');
+    field.value='math.randomseed(42)\n'+field.value;
+    field.dispatchEvent(new Event('input',{bubbles:true}));document.getElementById('play-run').click();
+  });
+  await page.waitForFunction(()=>window.__ENGINE__?.ready && !document.getElementById('play-run').disabled,null,{timeout:30000});
+  const stat=async id=>page.evaluate(id=>window.__ENGINE__.document.getElementById(id).textContent,id);
+  const swing=async()=>{
+    await gameClick('strike');
+    await page.waitForFunction(()=>window.__ENGINE__.document.getElementById('strike').getAttribute('data-swing')==='idle',null,{timeout:4000});
+  };
+  let successes=0, misses=0;
+  for(let i=0;i<30&&Number(await stat('stock'))===0;i++){
+    await swing();
+    if((await stat('feedback')).includes('Fallaste'))misses++;
+    else successes++;
+  }
+  assert.equal(Number(await stat('stock')),1,'A fully driven nail earns one nail');
+  assert.equal(successes>=5,true,'A first nail takes five or more successful strokes when fatigued');
+  assert.ok(misses>=1,'Seeded game exercised a miss');
+  for(let i=0;i<160&&Number(await stat('stock'))<4;i++)await swing();
+  assert.ok(Number(await stat('stock'))>=4);
   await gameClick('buy-hammer');
-  await page.waitForFunction(()=>window.__ENGINE__.document.getElementById('power').textContent==='2',null,{timeout:10000});
-  for(let i=0;i<10;i++)await gameClick('strike');
-  await page.waitForFunction(()=>window.__ENGINE__.document.getElementById('stock').textContent==='24',null,{timeout:10000});
-  await gameClick('buy-helper');
-  await page.waitForFunction(()=>window.__ENGINE__.document.getElementById('rate').textContent==='1',null,{timeout:10000});
-  await page.waitForFunction(()=>Number(window.__ENGINE__.document.getElementById('stock').textContent)>=5,null,{timeout:10000});
+  await page.waitForFunction(()=>window.__ENGINE__.document.getElementById('power').textContent==='22',null,{timeout:10000});
+  // Restore and verify the changed game save; full game continues to use Lua.
   await page.evaluate(()=>document.getElementById('play-run').click());
-  await page.waitForFunction(()=>window.__ENGINE__?.ready && window.__ENGINE__.document?.getElementById('power')?.textContent==='2' && window.__ENGINE__.document?.getElementById('rate')?.textContent==='1' && !document.getElementById('play-run').disabled,null,{timeout:30000});
+  await page.waitForFunction(()=>window.__ENGINE__?.ready && window.__ENGINE__.document?.getElementById('power')?.textContent==='22' && !document.getElementById('play-run').disabled,null,{timeout:30000});
   assert.equal(await page.evaluate(()=>window.__ENGINE__.consoleEntries.filter(e=>e.level==='error').length),0);
   console.log('PLAYGROUND_CLAVOPOLIS_OK');
   // Migrate a pre-upgrade user draft, preserve it while playing an example,
