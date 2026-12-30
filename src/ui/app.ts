@@ -53,6 +53,7 @@ let engine: RenderEngine | null = null;
 let selectedUid: number | null = null;
 let inspect = false;
 const expanded = new Set<number>([1, 2, 3]);
+const selectedPath = new Set<number>();
 const entries: ConsoleEntry[] = [];
 let currentTab: 'console' | 'elements' | 'styles' = 'console';
 
@@ -171,16 +172,23 @@ function updateConsoleCount() {
 // ---------------------------------------------------------------------------
 function selectElement(uid: number | null) {
   selectedUid = uid;
-  for (const row of domTreeEl.querySelectorAll<HTMLElement>('.tree-row')) {
-    row.classList.toggle('selected', Number(row.dataset.uid) === uid);
-  }
+  selectedPath.clear();
   if (uid === null) {
+    for (const row of domTreeEl.querySelectorAll<HTMLElement>('.tree-row.selected')) {
+      row.classList.remove('selected'); row.removeAttribute('aria-current');
+    }
     stylesOutput.innerHTML = '<div class="empty">Selecciona un elemento en la pestaña Elementos o con el modo Inspeccionar.</div>';
     return;
   }
   const el = findElementByUid(uid);
   if (!el) return;
-  expanded.add(uid);
+  // Reveal the complete ancestor chain, including paths deeper than the
+  // ordinary browsing cap. Preserve unrelated branches and the Styles tab.
+  for (let node = el; node; node = node.parentElement) {
+    selectedPath.add(node.uid);
+    expanded.add(node.uid);
+  }
+  buildTree();
   engine!.highlightElement = el;
   engine!.requestPaint();
   renderStyles(el);
@@ -208,6 +216,7 @@ function buildTree() {
   const visit = (node: any, depth: number) => {
     if (!node) return;
     count++;
+    if ((count > 900 || depth > 14) && !selectedPath.has(node.uid)) return;
     if (node.type === 'text') {
       const row = document.createElement('div');
       row.className = 'tree-row';
@@ -219,11 +228,11 @@ function buildTree() {
       domTreeEl.appendChild(row);
       return;
     }
-    if (count > 900 || depth > 14) return;
     const row = document.createElement('button');
     row.type = 'button';
     row.className = 'tree-row';
     row.dataset.uid = String(node.uid);
+    if (node.uid === selectedUid) { row.classList.add('selected'); row.setAttribute('aria-current', 'true'); }
     row.style.paddingLeft = `${6 + depth * 12}px`;
     const hasKids = node.children?.length > 0;
     const caret = document.createElement('span');
@@ -402,7 +411,18 @@ function setTab(tab: 'console' | 'elements' | 'styles') {
   $('#tab-console').hidden = tab !== 'console';
   $('#tab-elements').hidden = tab !== 'elements';
   $('#tab-styles').hidden = tab !== 'styles';
-  if (tab === 'elements') buildTree();
+  if (tab === 'elements') {
+    buildTree();
+    requestAnimationFrame(() => {
+      if (currentTab !== 'elements') return;
+      const selected = domTreeEl.querySelector<HTMLElement>('.tree-row.selected');
+      if (!selected) return;
+      const scroller = $('#tab-elements');
+      const a = selected.getBoundingClientRect(), b = scroller.getBoundingClientRect();
+      if (a.top < b.top) scroller.scrollTop -= b.top - a.top;
+      else if (a.bottom > b.bottom) scroller.scrollTop += a.bottom - b.bottom;
+    });
+  }
 }
 
 for (const button of document.querySelectorAll<HTMLButtonElement>('.tabs button[data-tab]')) {
