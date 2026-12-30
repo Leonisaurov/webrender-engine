@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "policy": "All sources are pinned. References are not evidence of execution or conformance.",
+  "references": [
+    {"id":"css-multicol-2","kind":"specification","repository":"https://github.com/w3c/csswg-drafts","revision":"af9dbf9145b90082c69d4f2becfdd2a6dda8a59c","path":"css-multicol-2/Overview.bs","anchors":["#ch","#cwr"],"usedFor":"Draft status of column-height and column-wrap; column-wrap has open issue 11754.","execution":"reference-only"},
+    {"id":"css-gaps-1","kind":"specification","repository":"https://github.com/w3c/csswg-drafts","revision":"af9dbf9145b90082c69d4f2becfdd2a6dda8a59c","path":"css-gaps-1/Overview.bs","anchors":["#gap-legacy"],"usedFor":"Gap decoration names and legacy aliases.","execution":"reference-only"},
+    {"id":"css-properties-values-api","kind":"specification","repository":"https://github.com/w3c/css-houdini-drafts","revision":"b3022548996f3f9d049f3823b38c2f4bf728437e","path":"css-properties-values-api/Overview.bs","anchors":["#registering-custom-properties"],"usedFor":"CSS.registerProperty and @property context.","execution":"reference-only"},
+    {"id":"wpt-register-property-syntax","kind":"wpt-reference","repository":"https://github.com/web-platform-tests/wpt","revision":"542a238f92a317d1c6bb0e4a172f8d75904b3435","path":"css/css-properties-values-api/register-property-syntax-parsing.html","blob":"2bc8cd4f486fd6eae0051a028115b17ecb4785be","usedFor":"Related upstream test reference; Aurora test is not a WPT execution.","execution":"not-executed"},
+    {"id":"wpt-multicol-gap-decoration","kind":"wpt-reference","repository":"https://github.com/web-platform-tests/wpt","revision":"542a238f92a317d1c6bb0e4a172f8d75904b3435","path":"css/css-gaps/multicol/multicol-gap-decorations-035.html","blob":"25dec14748644375e79745829f908aeb79fef7ab","usedFor":"Related upstream reference noted by Aurora multicol fixture.","execution":"not-executed"},
+    {"id":"cssom","kind":"specification","repository":"https://github.com/w3c/csswg-drafts","revision":"af9dbf9145b90082c69d4f2becfdd2a6dda8a59c","path":"cssom/Overview.bs","anchors":["#the-cssstyledeclaration-interface"],"usedFor":"CSSStyleDeclaration serialization assertions.","execution":"reference-only"}
+  ]
+}

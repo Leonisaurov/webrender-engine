@@ -1,0 +1,225 @@
+{
+  "schemaVersion": 1,
+  "records": [
+    {
+      "caseId": "historical:property-syntax",
+      "fixture": "tests/property-syntax.mjs",
+      "fixtureRevision": "3cdcc12186acc128b44fdbed9449a31f7259b0b1",
+      "fixtureSha256": "d68280aeb2ef8766fb7b3cb3bddf7ae8badbaaaac63b6e57fe9f8f7024f23c16",
+      "historical": true,
+      "execution": {
+        "runId": "52675720104",
+        "artifactId": "18209851380",
+        "checkoutSha": "3cdcc12186acc128b44fdbed9449a31f7259b0b1",
+        "browser": "Chromium 158.0.8127.0",
+        "outcome": "PASS"
+      },
+      "sourceGroups": [
+        "property-registry",
+        "value-grammars",
+        "cssom-registration-exposure"
+      ],
+      "assertions": [
+        {
+          "id": "property-syntax.register-typed-values",
+          "inventoryIds": [
+            "api:CSS.registerProperty",
+            "custom-property-namespace"
+          ],
+          "dimension": "parse-validation",
+          "status": "PARTIAL",
+          "assertionExecuted": true,
+          "assertionPassed": true,
+          "expected": "Valid registered typed values and supported mathematical forms are accepted; invalid typed values are rejected.",
+          "observed": "Fixture reported PASS for combined @property and typed calc checks; exact individual values were not emitted in the retained log.",
+          "method": "Guest-visible CSS.registerProperty plus parser/computeStyle helper assertions; mixed observability.",
+          "limitations": [
+            "Combined console result does not preserve per-value outcomes; helper-only assertions are not guest-visible CSSOM evidence."
+          ]
+        }
+      ],
+      "sourceFingerprints": {
+        "property-registry": "a44672a31039db35cd0a03ce1fb470e7448e439579656726d1d0fad0009332fc",
+        "value-grammars": "9998f32bb268492afd7e70d03092b0fca954ef58c63446c77a17c3e36655ed29",
+        "cssom-registration-exposure": "b417d3df054d52b1d48c7428d5c403e1b4f4bea13fe8cc7b5397d8b45cbbfd0c"
+      }
+    },
+    {
+      "caseId": "historical:flex-gap-decoration",
+      "fixture": "tests/css-flex-gap-decorations.mjs",
+      "fixtureRevision": "3cdcc12186acc128b44fdbed9449a31f7259b0b1",
+      "fixtureSha256": "0c5c0dc85936638aee10d7444903a9df9a104269705c18350f04db00d706a65a",
+      "historical": true,
+      "execution": {
+        "runId": "52675720104",
+        "artifactId": "18209851380",
+        "checkoutSha": "3cdcc12186acc128b44fdbed9449a31f7259b0b1",
+        "browser": "Chromium 158.0.8127.0",
+        "outcome": "PASS"
+      },
+      "sourceGroups": [
+        "property-registry",
+        "layout-consumers",
+        "painting-svg-consumers"
+      ],
+      "assertions": [
+        {
+          "id": "flex-gap-decoration.compound",
+          "inventoryIds": [
+            "shorthand:row-rule",
+            "shorthand:column-rule",
+            "alias:grid-gap",
+            "alias:grid-row-gap",
+            "alias:grid-column-gap"
+          ],
+          "dimension": "painting",
+          "status": "PARTIAL",
+          "assertionExecuted": true,
+          "assertionPassed": true,
+          "expected": "Encoded pixel samples, rule CSSOM values, geometry, hit testing and aliases match fixture expectations.",
+          "observed": "Historical fixture reported PASS; detailed sampled values were not emitted on success.",
+          "method": "Aurora screenshot samples and guest CSSOM/geometry/hit assertions.",
+          "limitations": [
+            "One compound assertion reports a single result; the historical log does not retain each sampled pixel."
+          ]
+        }
+      ],
+      "sourceFingerprints": {
+        "property-registry": "a44672a31039db35cd0a03ce1fb470e7448e439579656726d1d0fad0009332fc",
+        "layout-consumers": "950b71d0d56ddc41cd3d0accc8e09512a527c5c82e5c691c20b0e9ffbcc287a8",
+        "painting-svg-consumers": "f0fc472428c4c8d1e3034cfdedf4ac0ead37d9b7894c22258113414a8318104e"
+      }
+    },
+    {
+      "caseId": "historical:grid-gap-decoration",
+      "fixture": "tests/css-grid-gap-decorations.mjs",
+      "fixtureRevision": "3cdcc12186acc128b44fdbed9449a31f7259b0b1",
+      "fixtureSha256": "3129fc70551eb648693ae574b7971dce55658df2cafcb2ca1996759e02ca0a9c",
+      "historical": true,
+      "execution": {
+        "runId": "52675720104",
+        "artifactId": "18209851380",
+        "checkoutSha": "3cdcc12186acc128b44fdbed9449a31f7259b0b1",
+        "browser": "Chromium 158.0.8127.0",
+        "outcome": "PASS"
+      },
+      "sourceGroups": [
+        "property-registry",
+        "layout-consumers",
+        "painting-svg-consumers"
+      ],
+      "assertions": [
+        {
+          "id": "grid-gap-decoration.pixels",
+          "inventoryIds": [
+            "shorthand:row-rule",
+            "shorthand:column-rule",
+            "alias:grid-gap"
+          ],
+          "dimension": "painting",
+          "status": "PARTIAL",
+          "assertionExecuted": true,
+          "assertionPassed": true,
+          "expected": "31 selected pixels match; encoded CSSOM, geometry, hit-test and alias checks pass.",
+          "observed": "CI emitted 31/31 matching grid gap pixel samples and fixture PASS.",
+          "method": "Aurora pixel samples compared to existing expectations and guest-visible CSSOM/geometry/hit tests.",
+          "limitations": [
+            "Pixel comparison covers selected coordinates and fixture configurations only."
+          ]
+        }
+      ],
+      "sourceFingerprints": {
+        "property-registry": "a44672a31039db35cd0a03ce1fb470e7448e439579656726d1d0fad0009332fc",
+        "layout-consumers": "950b71d0d56ddc41cd3d0accc8e09512a527c5c82e5c691c20b0e9ffbcc287a8",
+        "painting-svg-consumers": "f0fc472428c4c8d1e3034cfdedf4ac0ead37d9b7894c22258113414a8318104e"
+      }
+    },
+    {
+      "caseId": "historical:multicol-breaks",
+      "fixture": "tests/multicol-breaks.mjs",
+      "fixtureRevision": "3cdcc12186acc128b44fdbed9449a31f7259b0b1",
+      "fixtureSha256": "c2a77cf8d2428ab587d78cba91999951f0c39d156dc7721faa898ffda1090129",
+      "historical": true,
+      "execution": {
+        "runId": "52675720104",
+        "artifactId": "18209851380",
+        "checkoutSha": "3cdcc12186acc128b44fdbed9449a31f7259b0b1",
+        "browser": "Chromium 158.0.8127.0",
+        "outcome": "PASS"
+      },
+      "sourceGroups": [
+        "property-registry",
+        "layout-consumers",
+        "painting-svg-consumers"
+      ],
+      "assertions": [
+        {
+          "id": "multicol.break-wrap-geometry-paint",
+          "inventoryIds": [
+            "draft-property:column-height",
+            "draft-property:column-wrap",
+            "shorthand:columns"
+          ],
+          "dimension": "layout-geometry",
+          "status": "PARTIAL",
+          "assertionExecuted": true,
+          "assertionPassed": true,
+          "expected": "Encoded break/fragment geometry and selected Chromium pixel comparisons match.",
+          "observed": "Fixture reported multiple PASS comparisons, including reported zero differing pixels in selected comparisons.",
+          "method": "Aurora geometry assertions and screenshot pixelmatch against Chromium.",
+          "limitations": [
+            "Success output does not include exact geometry values for every passing subcase; evidence is scoped to the fixture\u2019s selected cases."
+          ]
+        }
+      ],
+      "sourceFingerprints": {
+        "property-registry": "a44672a31039db35cd0a03ce1fb470e7448e439579656726d1d0fad0009332fc",
+        "layout-consumers": "950b71d0d56ddc41cd3d0accc8e09512a527c5c82e5c691c20b0e9ffbcc287a8",
+        "painting-svg-consumers": "f0fc472428c4c8d1e3034cfdedf4ac0ead37d9b7894c22258113414a8318104e"
+      }
+    },
+    {
+      "caseId": "historical:writing-mode-blocks",
+      "fixture": "tests/css-writing-mode-blocks.mjs",
+      "fixtureRevision": "3cdcc12186acc128b44fdbed9449a31f7259b0b1",
+      "fixtureSha256": "3215de7ed279336fe2332aca57e8822c1c05608c5e7100449750ef152279924c",
+      "historical": true,
+      "execution": {
+        "runId": "52675720104",
+        "artifactId": "18209851380",
+        "checkoutSha": "3cdcc12186acc128b44fdbed9449a31f7259b0b1",
+        "browser": "Chromium 158.0.8127.0",
+        "outcome": "PASS"
+      },
+      "sourceGroups": [
+        "layout-consumers",
+        "font-and-text-consumers"
+      ],
+      "assertions": [
+        {
+          "id": "writing-mode.block-progression",
+          "inventoryIds": [
+            "canonical-longhand:writing-mode",
+            "canonical-longhand:direction",
+            "canonical-longhand:width",
+            "canonical-longhand:height"
+          ],
+          "dimension": "layout-geometry",
+          "status": "PARTIAL",
+          "assertionExecuted": true,
+          "assertionPassed": true,
+          "expected": "Nine selected vertical-writing block progression cases agree with Chromium within the fixture\u2019s 1px bounds.",
+          "observed": "Fixture reported PASS and emitted Aurora and Chromium rectangles; lineMetrics are calculated but not compared.",
+          "method": "Paired rectangle geometry comparison against Chromium.",
+          "limitations": [
+            "This evidence concerns block rectangles only; it does not qualify text line metrics or all writing modes."
+          ]
+        }
+      ],
+      "sourceFingerprints": {
+        "layout-consumers": "950b71d0d56ddc41cd3d0accc8e09512a527c5c82e5c691c20b0e9ffbcc287a8",
+        "font-and-text-consumers": "9c1e202af3f7e23f5a5eba406dd4e0e880a65484e4e8832a084329397ea00df2"
+      }
+    }
+  ]
+}

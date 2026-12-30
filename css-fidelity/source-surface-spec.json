@@ -1,0 +1,69 @@
+{
+  "schemaVersion": 1,
+  "groups": [
+    {
+      "id": "property-registry",
+      "area": "Property declarations, defaults, shorthands, CSS.supports and gap aliases",
+      "auditStatus": "reviewed-source-paths",
+      "files": ["src/engine/css/cascade.ts", "src/engine/css/supports.ts", "src/engine/css/styledecl.ts", "src/engine/css/gap-rules.ts"],
+      "symbols": ["INITIAL_VALUES", "SHORTHANDS", "expandShorthand", "expandWideDeclaration", "hasSupportedProperty", "supportsDeclaration", "supportsEngineDeclaration", "canonicalGapProperty", "gapRuleShorthands"],
+      "notes": "Name and shorthand registry paths are inspected. Property-specific grammar dispatch remains distributed through supports.ts and styledecl.ts."
+    },
+    {
+      "id": "tokenization-parsing-selectors",
+      "area": "Tokenization, stylesheet/declaration parsing, selector parsing and matching",
+      "auditStatus": "reviewed-primary-entry-points",
+      "files": ["src/engine/css/tokenizer.ts", "src/engine/css/parser.ts", "src/engine/css/selector.ts", "src/engine/css/matcher.ts", "src/engine/css/supports.ts"],
+      "symbols": ["tokenizeCss", "parseStylesheet", "parseSelectorList", "parseComplex", "matchForStyle", "selectorPseudoClasses", "selectorPseudoElements"],
+      "notes": "Conditional and nested rule branches are enumerated. Attribute and functional selector grammar has further nested dispatch and is not exhaustively enumerated here."
+    },
+    {
+      "id": "value-grammars",
+      "area": "Value parsing, resolution, functions, units, colors, images and environment values",
+      "auditStatus": "reviewed-primary-entry-points",
+      "files": ["src/engine/css/values.ts", "src/engine/css/environment.ts", "src/engine/css/image-functions.ts", "src/engine/css/image-set.ts", "src/engine/css/shape-function.ts", "src/engine/css/clip-path.ts"],
+      "symbols": ["parseLengthValue", "parseCalcExpression", "resolveLength", "resolveCalc", "parseColor", "parseGradient", "parseTransform", "parseTransformProperties", "environmentFunctions", "parseImageSet", "parseCssShapeFunction"],
+      "notes": "Grammar families and implementation dispatch entry points are recorded; every property-specific grammar branch and every color/image subfunction is not yet exhaustively indexed."
+    },
+    {
+      "id": "cssom-registration-exposure",
+      "area": "CSSOM exposure, registered custom properties and engine style entry points",
+      "auditStatus": "reviewed-primary-entry-points",
+      "files": ["src/engine/scripting/web-idl.ts", "src/engine/js/runtime.ts", "src/engine/engine.ts", "src/engine/dom/nodes.ts"],
+      "symbols": ["CSSStyleDeclaration", "registerProperty", "getComputedStyle", "styleEngine", "computeStyle"],
+      "notes": "CSSStyleDeclaration IDL and CSS.registerProperty entry points are indexed. Runtime method wiring and invalidation have additional dynamic dispatch."
+    },
+    {
+      "id": "layout-consumers",
+      "area": "Layout and geometry consumers",
+      "auditStatus": "path-inventoried-not-property-complete",
+      "files": ["src/engine/layout/layout.ts", "src/engine/layout/box.ts", "src/engine/layout/flexbox.ts", "src/engine/layout/grid.ts", "src/engine/layout/table.ts", "src/engine/layout/replaced.ts", "src/engine/css/containing-block.ts", "src/engine/layout/client-rects.ts", "src/engine/layout/scroll-anchoring.ts"],
+      "symbols": ["LayoutEngine", "layoutFlex", "layoutGrid", "ClientRectGeometry"],
+      "notes": "Consumer modules are identified and fingerprinted. A complete property-to-consumer call graph has not been built."
+    },
+    {
+      "id": "painting-svg-consumers",
+      "area": "Painting and SVG style/geometry consumers",
+      "auditStatus": "path-inventoried-not-property-complete",
+      "files": ["src/engine/paint/painter.ts", "src/engine/svg/svgrender.ts", "src/engine/svg/geometry.ts", "src/engine/svg/path-bounds.ts", "src/engine/css/svg-reference.ts"],
+      "symbols": ["PaintEngine", "renderSvgElement", "SVG_FILTER_STYLE_PROPERTIES", "resolveSvgCssReference"],
+      "notes": "SVG CSS relationship paths and consumer modules are indexed; the property-to-consumer map is incomplete."
+    },
+    {
+      "id": "dynamic-animation-consumers",
+      "area": "Dynamic invalidation, animation and scheduling",
+      "auditStatus": "path-inventoried-not-property-complete",
+      "files": ["src/engine/animation/animation.ts", "src/engine/engine.ts", "src/engine/scheduler.ts", "src/engine/dom/mutation.ts"],
+      "symbols": ["AnimationEngine", "invalidate", "schedule"],
+      "notes": "Module paths are fingerprinted. Per-property animation and invalidation participation is not yet fully indexed."
+    },
+    {
+      "id": "font-and-text-consumers",
+      "area": "Font descriptors, text shaping/metrics and text painting",
+      "auditStatus": "path-inventoried-not-property-complete",
+      "files": ["src/engine/text/metrics.ts", "src/engine/text/text-transform.ts", "src/engine/text/white-space-trim.ts", "src/engine/paint/painter.ts", "src/engine/css/parser.ts"],
+      "symbols": ["parseFontFace", "TextMetrics", "text-transform"],
+      "notes": "@font-face descriptor acceptance and text consumers are indexed. Property-to-text-consumer coverage remains incomplete."
+    }
+  ]
+}

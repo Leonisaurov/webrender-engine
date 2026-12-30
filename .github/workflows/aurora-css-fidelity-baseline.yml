@@ -48,14 +48,19 @@ jobs:
             echo "CHECKED_OUT_SHA=$actual"
             echo "PR_HEAD_SHA=${{ github.event.pull_request.head.sha || 'none' }}"
             echo "PR_BASE_SHA=${{ github.event.pull_request.base.sha || 'none' }}"
-            echo "BASELINE_TARGET_SHA=8fcc3f17b4af3e30f375fb623f7a76d5a68f193a"
+            echo "FOUNDATION_SHA=8fcc3f17b4af3e30f375fb623f7a76d5a68f193a"
+            echo "MEASUREMENT_CHECKOUT_SHA=$actual"
             echo "RUNNER_IMAGE=ubuntu-24.04"
             echo "NODE_VERSION=$(node --version)"
             echo "BUN_VERSION=$(bun --version 2>/dev/null || true)"
           } | tee css-fidelity/environment-manifest.txt
       - run: bun install --frozen-lockfile
-      - name: Verify deterministic source inventory and matrix
-        run: node scripts/css-inventory.mjs --check
+      - name: Verify deterministic source inventory
+        run: npm run check:css-inventory
+      - name: Validate persistent evidence and derived matrix
+        run: |
+          npm run test:css-evidence
+          npm run check:css-evidence
       - name: Build Aurora
         run: npm run build
       - name: Locate browser and record oracle version
@@ -106,6 +111,11 @@ jobs:
           set -euo pipefail
           test -s css-fidelity/inventory.json
           test -s css-fidelity/fidelity-matrix.json
+          test -s css-fidelity/source-surface-manifest.json
+          test -s css-fidelity/source-surface-spec.json
+          test -s css-fidelity/evidence-cases.json
+          test -s css-fidelity/normative-references.json
+          node -e "const j=require('./css-fidelity/fidelity-matrix.json'); if (!j.rows.length || !j.assertionCount || j.rows.some(r => !['UNTESTED','PARTIAL','FAIL','QUALIFIED','NOT_APPLICABLE'].includes(r.status))) process.exit(1)"
           test -s css-fidelity/README.md
           test -s css-fidelity/environment-manifest.txt
           test -s css-fidelity/case-results.log
