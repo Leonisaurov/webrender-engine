@@ -7,6 +7,11 @@ on:
       - 'src/engine/css/**'
       - 'tests/**'
       - 'scripts/css-inventory.mjs'
+      - 'scripts/css-evidence.mjs'
+      - 'scripts/css-differential-lab.mjs'
+      - 'scripts/css-lab-evidence.mjs'
+      - 'tests/css-differential-schema.mjs'
+      - 'css-fidelity/lab-cases.json'
       - 'css-fidelity/**'
       - '.github/workflows/aurora-css-fidelity-baseline.yml'
   push:
@@ -15,6 +20,11 @@ on:
       - 'src/engine/css/**'
       - 'tests/**'
       - 'scripts/css-inventory.mjs'
+      - 'scripts/css-evidence.mjs'
+      - 'scripts/css-differential-lab.mjs'
+      - 'scripts/css-lab-evidence.mjs'
+      - 'tests/css-differential-schema.mjs'
+      - 'css-fidelity/lab-cases.json'
       - 'css-fidelity/**'
       - '.github/workflows/aurora-css-fidelity-baseline.yml'
   workflow_dispatch:
@@ -60,6 +70,7 @@ jobs:
       - name: Validate persistent evidence and derived matrix
         run: |
           npm run test:css-evidence
+          npm run test:css-differential-schema
           npm run check:css-evidence
       - name: Build Aurora
         run: npm run build
@@ -104,6 +115,13 @@ jobs:
               exit "$status"
             fi
           done
+      - name: Run controlled Aurora and Chromium differential cases
+        shell: bash
+        env:
+          BASE_URL: http://127.0.0.1:3000
+        run: |
+          set -euo pipefail
+          npm run css:differential 2>&1 | tee css-fidelity/differential-lab.log
       - name: Require baseline evidence files
         if: always()
         shell: bash
@@ -120,6 +138,12 @@ jobs:
           test -s css-fidelity/environment-manifest.txt
           test -s css-fidelity/case-results.log
           test -s css-fidelity/server.log
+          test -s css-fidelity/artifacts/differential-results.json
+          test -s css-fidelity/artifacts/environment-manifest.json
+          test -s css-fidelity/artifacts/differential-matrix.json
+          test -s css-fidelity/artifacts/discrepancy-report.json
+          test -s css-fidelity/differential-lab.log
+          node -e "const r=require('./css-fidelity/artifacts/differential-results.json'); if(r.execution.status!=='COMPLETED'||r.cases.length!==8||new Set(r.cases.map(c=>c.group)).size!==5||r.cases.some(c=>!c.measurements||!c.artifacts?.auroraVisual||!c.artifacts?.chromiumVisual))process.exit(1)"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

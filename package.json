@@ -14,6 +14,8 @@
     "derive:css-evidence": "node scripts/css-evidence.mjs",
     "check:css-evidence": "node scripts/css-evidence.mjs --check",
     "test:css-evidence": "node tests/css-evidence-schema.mjs",
+    "test:css-differential-schema": "node tests/css-differential-schema.mjs",
+    "css:differential": "node scripts/css-differential-lab.mjs",
     "test": "node tests/unit-tests.mjs",
     "test:interactions": "node tests/interactions.mjs",
     "test:visual": "node tests/visual-compare.mjs",

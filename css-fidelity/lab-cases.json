@@ -1,0 +1,98 @@
+{
+  "schemaVersion": 1,
+  "viewport": { "width": 640, "height": 480, "deviceScaleFactor": 1 },
+  "cases": [
+    {
+      "id": "parse-computed-basic",
+      "group": "parsing-computed-values",
+      "dimensions": ["parse-validation", "css-supports", "computed-value"],
+      "inventoryIds": ["canonical-longhand:width", "canonical-longhand:color"],
+      "html": "<style>#target{width:calc(40px + 60px);height:20px;color:rgb(12, 34, 56)}#target{width:invalid}</style><div id=target></div>",
+      "measure": "(()=>{const e=document.getElementById('target'),s=getComputedStyle(e);return {supports:CSS.supports('width','calc(40px + 60px)'),width:s.width,color:s.color}})()",
+      "expected": { "supports": true, "width": "100px", "color": "rgb(12, 34, 56)" },
+      "comparison": "exact",
+      "normativeReferences": ["css-values-4", "css-cascade-5", "cssom"]
+    },
+    {
+      "id": "geometry-box-model",
+      "group": "fundamental-geometry",
+      "dimensions": ["layout-geometry"],
+      "inventoryIds": ["canonical-longhand:width", "canonical-longhand:height", "shorthand:padding", "shorthand:border-width"],
+      "html": "<style>*{box-sizing:content-box}html,body{margin:0}#target{position:absolute;left:37px;top:29px;width:100px;height:40px;padding:5px 7px;border:2px solid}</style><div id=target></div>",
+      "measure": "(()=>{const r=document.getElementById('target').getBoundingClientRect();return [r.x,r.y,r.width,r.height]})()",
+      "expected": [37, 29, 118, 54],
+      "comparison": "exact",
+      "normativeReferences": ["css-box-3"]
+    },
+    {
+      "id": "register-property-wpt-adaptation",
+      "group": "parsing-computed-values",
+      "dimensions": ["parse-validation"],
+      "inventoryIds": ["api:CSS.registerProperty", "custom-property-namespace"],
+      "html": "<style></style><div></div>",
+      "measure": "(()=>{const reg=(name,initialValue)=>{try{CSS.registerProperty({name,syntax:'<length>',inherits:false,initialValue});return 'ok'}catch(e){return e.name}};return {validCalc:reg('--lab-valid-calc','calc(2px + 3px)'),invalidUnitless:reg('--lab-invalid-unitless','1')}})()",
+      "expected": { "validCalc": "ok", "invalidUnitless": "SyntaxError" },
+      "comparison": "exact",
+      "normativeReferences": ["css-properties-values-api", "wpt-register-property-syntax"],
+      "upstream": { "kind": "adapted-wpt", "repository": "https://github.com/web-platform-tests/wpt", "revision": "542a238f92a317d1c6bb0e4a172f8d75904b3435", "path": "css/css-properties-values-api/register-property-syntax-parsing.html", "changes": "Reduced the upstream testharness helper matrix to one valid calc initial value and one rejected unitless length; invoked through independent guest-visible CSS.registerProperty APIs rather than importing WPT helper scripts." }
+    },
+    {
+      "id": "flex-formatting-gap",
+      "group": "formatting-contexts",
+      "dimensions": ["layout-geometry"],
+      "inventoryIds": ["canonical-longhand:display", "shorthand:gap", "canonical-longhand:width"],
+      "html": "<style>html,body{margin:0}#target{display:flex;gap:10px;width:210px}#target>i{display:block;width:100px;height:20px}</style><div id=target><i></i><i></i></div>",
+      "measure": "(()=>[...document.querySelectorAll('#target>i')].map(e=>{const r=e.getBoundingClientRect();return [r.x,r.y,r.width,r.height]}))()",
+      "expected": [[0,0,100,20],[110,0,100,20]],
+      "comparison": "exact",
+      "normativeReferences": ["css-flexbox-1", "css-gaps-1"]
+    },
+    {
+      "id": "grid-intrinsic-gap",
+      "group": "formatting-contexts",
+      "dimensions": ["layout-geometry"],
+      "inventoryIds": ["canonical-longhand:display", "shorthand:gap", "canonical-longhand:grid-template-columns"],
+      "html": "<style>html,body{margin:0}#target{display:grid;grid-template-columns:50px 70px;gap:10px;width:130px}#target>i{display:block;height:20px}</style><div id=target><i></i><i></i></div>",
+      "measure": "(()=>[...document.querySelectorAll('#target>i')].map(e=>{const r=e.getBoundingClientRect();return [r.x,r.y,r.width,r.height]}))()",
+      "expected": [[0,0,50,20],[60,0,70,20]],
+      "comparison": "exact",
+      "normativeReferences": ["css-gaps-1"]
+    },
+    {
+      "id": "multicol-balanced-blocks",
+      "group": "formatting-contexts",
+      "dimensions": ["layout-geometry"],
+      "inventoryIds": ["shorthand:columns", "canonical-longhand:column-gap", "canonical-longhand:column-fill"],
+      "html": "<style>html,body{margin:0}#target{columns:2;column-gap:10px;column-fill:auto;width:210px;height:40px}#target>i{display:block;height:20px;break-inside:avoid}</style><div id=target><i></i><i></i><i></i><i></i></div>",
+      "measure": "(()=>[...document.querySelectorAll('#target>i')].map(e=>{const r=e.getBoundingClientRect();return [r.x,r.y,r.width,r.height]}))()",
+      "expected": [[0,0,100,20],[0,20,100,20],[110,0,100,20],[110,20,100,20]],
+      "comparison": "exact",
+      "normativeReferences": ["css-multicol-2"]
+    },
+    {
+      "id": "text-background-svg",
+      "group": "text-paint-svg",
+      "dimensions": ["computed-value", "layout-geometry", "painting"],
+      "inventoryIds": ["shorthand:font", "canonical-longhand:color", "canonical-longhand:background-color", "canonical-longhand:fill"],
+      "html": "<style>html,body{margin:0}#target{font:20px/24px sans-serif;color:rgb(10,20,30);background:rgb(240,30,40);width:max-content}</style><div id=target>CSS 0</div><svg width=20 height=20><rect id=shape width=20 height=20 style='fill:rgb(1,2,3)'/></svg>",
+      "measure": "(()=>{const e=document.getElementById('target'),r=e.getBoundingClientRect();return {textWidth:r.width,lineHeight:getComputedStyle(e).lineHeight,background:getComputedStyle(e).backgroundColor,svgFill:getComputedStyle(document.getElementById('shape')).fill}})()",
+      "expected": null,
+      "comparison": "record-only",
+      "normativeReferences": ["css-backgrounds-3", "css-text-3", "svg-2"]
+    },
+    {
+      "id": "dynamic-class-recalculation",
+      "group": "dynamic-styling",
+      "dimensions": ["dynamic-behavior", "layout-geometry"],
+      "inventoryIds": ["canonical-longhand:width"],
+      "html": "<style>html,body{margin:0}#target{width:40px;height:20px}#target.changed{width:90px}</style><div id=target></div>",
+      "measure": "(()=>{const e=document.getElementById('target');const before=e.getBoundingClientRect().width;e.classList.add('changed');const after=e.getBoundingClientRect().width;return {before,after,hasClass:e.classList.contains('changed')}})()",
+      "measureBefore": "document.getElementById('target').getBoundingClientRect().width",
+      "mutate": "document.getElementById('target').classList.add('changed')",
+      "measureAfter": "(()=>{const e=document.getElementById('target');return {width:e.getBoundingClientRect().width,hasClass:e.classList.contains('changed')}})()",
+      "expected": { "before": 40, "after": 90, "hasClass": true },
+      "comparison": "exact",
+      "normativeReferences": ["css-cascade-5", "cssom"]
+    }
+  ]
+}
