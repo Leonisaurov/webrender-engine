@@ -346,6 +346,22 @@ try{
   await page.waitForFunction(()=>window.__ENGINE__.document.getElementById('training-info').textContent.startsWith('Nivel 1'),null,{timeout:5000});
   assert.equal(await stat('training-price'),'234 clavos');
   console.log('PLAYGROUND_CLAVOPOLIS_CREW_COST_OK');
+  // Measure actual Lua-driven swing duration at base and upgraded cadence.
+  const timedSwing=async()=>{
+    const start=performance.now();
+    await gameClick('strike');
+    await page.waitForFunction(()=>window.__ENGINE__.document.getElementById('strike').getAttribute('data-swing')==='idle',null,{timeout:4000});
+    return performance.now()-start;
+  };
+  await page.waitForFunction(()=>window.__ENGINE__.document.getElementById('strike').getAttribute('data-swing')==='idle',null,{timeout:5000});
+  const baseSwing=await timedSwing();
+  for(let i=1;i<=6;i++){
+    await gameClick('buy-speed');
+    await page.waitForFunction(i=>window.__ENGINE__.document.getElementById('speed-info').textContent.startsWith('Nivel '+i+' ·'),i,{timeout:5000});
+  }
+  const fastSwing=await timedSwing();
+  assert.ok(fastSwing < baseSwing*0.9,JSON.stringify({baseSwing,fastSwing}));
+  console.log('PLAYGROUND_CLAVOPOLIS_CADENCE_OK',JSON.stringify({baseSwing,fastSwing}));
   // Migrate a pre-upgrade user draft, preserve it while playing an example,
   // and fork subsequent edited examples to a different custom slot.
   const legacy={html:'<main id="private-draft">Mi borrador</main>',css:'main { color: gold; }',lua:'print("BORRADOR_LEGACY")'};
