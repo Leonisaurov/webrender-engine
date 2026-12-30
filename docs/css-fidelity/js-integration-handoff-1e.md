@@ -3,10 +3,10 @@
 ## Revisions inspected
 
 - CSS workstream: `consolidation/css-fidelity` at `93566943979cd23a5f23a01376c0b17aceade721` (CSS-1E executable candidate; exact CSS qualification passed in run `52827823641`, artifact `18271398761`).
-- JavaScript workstream: `consolidation/js-fidelity` at `0f9342eb4591d257583b9a9072b4f2c56f6cf773`.
+- JavaScript workstream: `consolidation/js-fidelity` at `21320c3dc1666641906bf8d45252b9765fb9ebfa` (reverified during final delivery; the earlier CSS-1E checkpoint SHA `0f9342e` is no longer its current HEAD).
 - Common foundation: `8fcc3f17b4af3e30f375fb623f7a76d5a68f193a`.
 
-The inspected JavaScript branch does not independently change `src/engine/css/cascade.ts`, `src/engine/js/runtime.ts`, `android/engine/guest-runtime.ts`, `src/engine/css/styledecl.ts`, or `src/engine/css/parser.ts` relative to the common foundation. Its versions therefore retain the foundation behavior; absence of the CSS workstream helpers is not evidence that the JavaScript work intentionally removed them.
+Relative to the common foundation, the inspected JavaScript branch changes `src/engine/js/runtime.ts` for guest task/microtask scheduling and error reporting, and adds/updates `docs/js-fidelity/shared-contracts.md`. It does not change `src/engine/css/cascade.ts`, `android/engine/guest-runtime.ts`, `src/engine/css/styledecl.ts`, or `src/engine/css/parser.ts`. Its `runtime.ts` changes are in task execution, `pumpJobs()`, `callFunction()`, `queueMicrotask`, and event bracketing; the CSS branch's `computedStyleValue()` adapter change is a distinct hunk, but both workstreams edit the same file. Preserve both changes during joint integration and reconcile imports/context carefully. The JavaScript branch lacks the CSS resolved-sizing and registered-property helper calls; this reflects its separate adapter state and does not imply intentional removal.
 
 ## CSS-owned semantics to retain
 
@@ -31,7 +31,7 @@ The CSS branch's web `computedStyleValue()` orders `resolvedSizingCssomValue()` 
 ## Overlap and conflict risks
 
 - `src/engine/css/cascade.ts`: the CSS branch adds a typed computed map and modifies `computeStyle()` and registered serialization. Keep CSS as owner of those semantics; do not replace it with bindings-level conversion.
-- `src/engine/js/runtime.ts`: the JS branch has the foundation adapter and lacks CSS resolved-sizing/registered-property delegation. Merge the CSS helper call into the current JS binding without overwriting wrapper descriptors, identity caches, or property normalization.
+- `src/engine/js/runtime.ts`: both branches now modify this file. The JS branch adds guest execution depth/budget handling, `pumpJobs()`, `runHostTask()`, queueMicrotask error handling, and event bracketing. The CSS branch changes `computedStyleValue()` to delegate resolved sizing and registered custom-property reads to CSS-owned helpers. These edits appear in distinct function regions in the compared revisions, but whole-file cherry-picks or replacement can discard one workstream's behavior. Merge function-scoped changes while preserving the JavaScript scheduling changes, wrapper descriptors, identity caches, and property normalization.
 - `android/engine/guest-runtime.ts`: similarly retain the existing RPC schema and delegate only the value lookup to the CSS helper. Do not add native host state or a duplicate resolver.
 - `styledecl.ts` and `parser.ts`: their current branch changes preserve custom-property name case while keeping ordinary property normalization. The inspected JS branch leaves these files at foundation behavior; reconcile the CSS-only edits explicitly during joint integration.
 
@@ -39,4 +39,4 @@ The CSS branch's web `computedStyleValue()` orders `resolvedSizingCssomValue()` 
 
 Run `tests/css-registered-lengths.mjs --assert`, `tests/css-registered-custom-properties.mjs --assert`, `tests/css-resolved-sizing.mjs`, `tests/css-sizing-validation.mjs`, `tests/property-syntax.mjs`, and `tests/android-guest-runtime.mjs` after integration. Also run exact CSS fidelity and the normal cumulative web/Android controls. The Node Android guest host-contract test is not a substitute for native Android instrumentation.
 
-This handoff describes the integration requirements; no JavaScript branch files were modified, rebased, cherry-picked, or pushed for CSS-1E. The latest candidate passed the CSS workflow's web and Android guest adapter checks. The independent JavaScript branch remains at the separately verified revision above; joint integration remains a later gate.
+This handoff describes the integration requirements; no JavaScript branch files were modified, rebased, cherry-picked, or pushed for CSS-1E. The latest candidate passed the CSS workflow's web and Android guest adapter checks. Joint integration remains a later gate.
