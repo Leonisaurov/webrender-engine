@@ -8,11 +8,11 @@ export async function smokeLuaMiniGames(page) {
     await page.evaluate(id=>{document.getElementById('play-example').value=id;document.getElementById('play-load-example').click();},id);
     await page.waitForFunction(marker=>window.__ENGINE__?.ready && window.__ENGINE__.document?.getElementById(marker) && !document.getElementById('play-run').disabled,marker,{timeout:30000});
   };
-  const click = async id=>page.evaluate(id=>{
+  const click = async (id,button=0)=>page.evaluate(({id,button})=>{
     const e=window.__ENGINE__,box=e.document.getElementById(id)._primaryBox,rect=e.canvas.getBoundingClientRect(),dpr=e.dpr||1;
     const x=rect.left+(box.x+box.width/2-e.rootScroll.x)*rect.width*dpr/e.canvas.width,y=rect.top+(box.y+Math.min(box.height/2,16)-e.rootScroll.y)*rect.height*dpr/e.canvas.height;
-    for(const [type,buttons] of [['mousedown',1],['mouseup',0]])e.canvas.dispatchEvent(new MouseEvent(type,{clientX:x,clientY:y,button:0,buttons,bubbles:true}));
-  },id);
+    for(const [type,buttons] of [['mousedown',button===2?2:1],['mouseup',0]])e.canvas.dispatchEvent(new MouseEvent(type,{clientX:x,clientY:y,button,buttons,bubbles:true}));
+  },{id,button});
   const state = id => page.evaluate(id=>({text:window.__ENGINE__.document.getElementById(id).textContent,cls:window.__ENGINE__.document.getElementById(id).getAttribute('class')}),id);
   await load('pollito','ch-player');
   await click('ch-jump');
@@ -97,6 +97,14 @@ export async function smokeLuaMiniGames(page) {
   assert.ok(parseInt((await state('mine-safe')).text)>=4,'First mine and its neighbors are safe; flood opens them');
   const closed=await page.evaluate(()=>Array.from({length:64},(_,i)=>i+1).find(i=>window.__ENGINE__.document.getElementById('mine-'+i).getAttribute('class').includes('closed')));
   assert.ok(closed,'There must be closed cells after first reveal');
+  // Right click toggles a flag even while the dig mode is active.
+  await click('mine-'+closed,2);
+  assert.ok((await state('mine-'+closed)).cls.includes('flagged'));
+  assert.equal((await state('mine-count')).text,'9');
+  await click('mine-'+closed,2);
+  assert.ok((await state('mine-'+closed)).cls.includes('closed'));
+  assert.equal((await state('mine-count')).text,'10');
+  console.log('PLAYGROUND_BUSCAMINAS_RIGHT_CLICK_OK');
   await click('mine-flag');
   await click('mine-'+closed);
   assert.ok((await state('mine-'+closed)).cls.includes('flagged'));
