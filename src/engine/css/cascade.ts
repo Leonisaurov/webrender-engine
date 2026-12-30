@@ -1309,16 +1309,32 @@ export class ComputedStyle {
     return this._cache('bg-images', () => {
       const raw = this.get('background-image');
       if (!raw || raw === 'none') return [];
+      // Android has an explicit URL resolver and cannot rely on the host
+      // browser's stylesheet URL handling. Use the winning declaration's
+      // stylesheet base for both resource loading and painter lookup.
+      const resourceBase = this._resourceBases.get('background-image');
+      const platformNetwork = this.element.ownerDocument?._engine?.networkBackend;
+      const resolveImageUrl = (url: string): string => resourceBase && platformNetwork?.resolveUrl
+        ? platformNetwork.resolveUrl(url, resourceBase) : url;
+      const resolveCandidates = (items: ImageSetCandidate[]): ImageSetCandidate[] =>
+        items.map(item => item.kind === 'url' ? { ...item, url: resolveImageUrl(item.url) } : item);
       const out: Array<GradientImage | { type: 'url'; url: string } | { type: 'image-set'; candidates: ImageSetCandidate[] } | { type: 'cross-fade'; source: string; inputs: CrossFadeInput[] }> = [];
       for (const part of splitImageList(raw)) {
         const grad = parseGradient(part, this.color, this.get('color-scheme'), 'background-image');
         if (grad) { out.push(grad); continue; }
         const imageSet = parseImageSet(part);
-        if (imageSet) { out.push({ type: 'image-set', candidates: imageSet }); continue; }
+        if (imageSet) { out.push({ type: 'image-set', candidates: resolveCandidates(imageSet) }); continue; }
         const crossFade = parseBorderImageCrossFade(part);
-        if (crossFade) { out.push({ type: 'cross-fade', source: part, inputs: crossFade }); continue; }
+        if (crossFade) {
+          out.push({ type: 'cross-fade', source: part, inputs: crossFade.map(input => ({
+            ...input, image: input.image.kind === 'url' ? { ...input.image, url: resolveImageUrl(input.image.url) }
+              : input.image.kind === 'image-set' ? { ...input.image, candidates: resolveCandidates(input.image.candidates) }
+              : input.image,
+          })) });
+          continue;
+        }
         const urlMatch = part.match(/url\(\s*['"]?([^'")]+)['"]?\s*\)/);
-        if (urlMatch) out.push({ type: 'url', url: urlMatch[1] });
+        if (urlMatch) out.push({ type: 'url', url: resolveImageUrl(urlMatch[1]) });
       }
       return out;
     });

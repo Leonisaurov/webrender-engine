@@ -457,7 +457,9 @@ export class LayoutEngine {
   /** elementos fixed con CB = viewport (colección raíz para pintar) */
   rootAbsoluteBoxes: Box[] = [];
 
-  constructor(viewport: ViewportInfo, textBackend?: TextBackend) {
+  private layoutBoundaryCount = 0;
+  constructor(viewport: ViewportInfo, textBackend?: TextBackend,
+              private readonly platformLayoutBoundary?: () => void) {
     this.viewport = { ...viewport };
     this.textBackend = textBackend;
   }
@@ -499,6 +501,8 @@ export class LayoutEngine {
   // -----------------------------------------------------------------------
   layoutDocument(doc: Document): { root: Box; documentHeight: number; documentWidth: number } {
     this.document = doc;
+    this.layoutBoundaryCount = 0;
+    this.platformLayoutBoundary?.();
     this.layoutVersion = layoutVersionCounter++;
     this.clearSuppressedPrimaryBoxes(doc.documentElement!);
     // intrinsicCache NO se vacía en cada pasada: cada entrada lleva la versión
@@ -819,6 +823,12 @@ export class LayoutEngine {
   // Layout de un elemento
   // -----------------------------------------------------------------------
   layoutElement(el: Element, cs: ComputedStyle, cb: ContainingBlock, absX: number, absY: number, opts?: { marginTopApplied?: boolean; collapsedTopMarginHandled?: boolean; isFormattingContextRoot?: boolean; xIncludesMargin?: boolean }): Box {
+    // Native QuickJS may exhaust its bounded heap while a single layout
+    // pass constructs and discards intrinsic-measurement boxes. Re-arm GC
+    // at safe element boundaries, including recursive measurement probes.
+    if (this.platformLayoutBoundary && ++this.layoutBoundaryCount % 16 === 0) {
+      this.platformLayoutBoundary();
+    }
     const display = cs.display;
     if (display === 'none') {
       const b = new Box(el, cs);

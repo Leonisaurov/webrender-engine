@@ -53,4 +53,19 @@ assert.equal(
   'http://localhost:4174/nested/replacement-nested.css',
   'native ResourceLoader resolves nested stylesheet URLs through its platform backend without a browser URL global',
 );
+const pages = 'https://leonisaurov.github.io/webrender-engine/target/index.html';
+for (const [raw, expected] of [
+  ['styles.css', '/webrender-engine/target/styles.css'],
+  ['img/hero-dashboard.svg', '/webrender-engine/target/img/hero-dashboard.svg'],
+  ['../target-sites/assets/hn-news.css', '/webrender-engine/target-sites/assets/hn-news.css'],
+  ['/webrender-engine/target-sites/assets/hn-news.css', '/webrender-engine/target-sites/assets/hn-news.css'],
+  ['nested/', '/webrender-engine/target/nested/'],
+  ['assets//image.png', '/webrender-engine/target/assets//image.png'],
+  ['../', '/webrender-engine/'],
+  ['./', '/webrender-engine/target/'],
+  ['', '/webrender-engine/target/index.html'],
+]) assert.equal(resolveAndroidResourceUrl(raw, pages), 'https://leonisaurov.github.io' + expected);
+assert.equal(resolveAndroidResourceUrl('font.woff2', 'https://leonisaurov.github.io/webrender-engine/target/fonts/'),
+  'https://leonisaurov.github.io/webrender-engine/target/fonts/font.woff2');
+assert.equal(resolveAndroidResourceUrl('', base), 'http://localhost:4174/nested/page.html?old=1');
 console.log('Android relative URL resolution passed without a host URL global');

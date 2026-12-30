@@ -12,9 +12,35 @@ import { invalidateTextMetrics } from '../../src/engine/text/metrics';
 declare const globalThis: any;
 
 const host = globalThis as any;
-const nativeResourceRequest = host.__auroraNativeResourceRequest;
-if (typeof nativeResourceRequest !== 'function') {
+const nativeResourceRequestBridge = host.__auroraNativeResourceRequest;
+if (typeof nativeResourceRequestBridge !== 'function') {
   throw new Error('Android native resource bridge was not installed');
+}
+type ResourceDiagnostic = { url: string; destination: string; status?: number; error?: string };
+const nativeResourceDiagnostics: ResourceDiagnostic[] = [];
+function nativeResourceRequest(url: string, destination: string, method: string): any {
+  // Never record localStorage JSON, upload data, or URL query parameters.
+  const reportable = /^https?:\/\//i.test(url) && destination !== 'storage';
+  const record = (detail: { status?: number; error?: string }) => {
+    if (!reportable) return;
+    const safeUrl = url.split(/[?#]/, 1)[0].replace(/^(https?:\/\/)[^/@]+@/i, '$1');
+    nativeResourceDiagnostics.push({
+      url: safeUrl.slice(0, 256), destination: destination.split('|', 1)[0].slice(0, 32), ...detail,
+    });
+    if (nativeResourceDiagnostics.length > 64) nativeResourceDiagnostics.shift();
+  };
+  try {
+    const result = nativeResourceRequestBridge(url, destination, method);
+    try { record({ status: Number(result?.status) || 0 }); } catch { /* Diagnostics' allocation must not change request semantics. */ }
+    return result;
+  } catch (error: any) {
+    // Do not copy arbitrary response bodies or user-controlled URLs into diagnostics.
+    try {
+      const message = String(error?.message ?? error).replace(/https?:\/\/[^\s)]+/gi, '[resource URL]');
+      record({ error: message.slice(0, 200) });
+    } catch { /* Preserve native errors even under heap pressure. */ }
+    throw error;
+  }
 }
 const nativeResourceStart = host.__auroraNativeResourceStart;
 const nativeResourcePoll = host.__auroraNativeResourcePoll;
@@ -625,12 +651,13 @@ const androidPageRuntime = async (engine: RenderEngine): Promise<EngineScriptRun
 };
 
 const networkBackend: NetworkBackend = {
+  rasterizesExternalSvg: false,
   resolveUrl(url, baseUrl) {
     return resolveAndroidResourceUrl(url, baseUrl || activeEngine?.currentUrl || '');
   },
   async request(request) {
     const page = activeEngine;
-    const url = resolveAndroidResourceUrl(request.url, page?.currentUrl ?? '');
+    const url = resolveAndroidResourceUrl(request.url, request.initiatorUrl || page?.currentUrl || '');
     if ((request.method ?? 'GET').toUpperCase() !== 'GET' || request.body != null ||
         Object.keys(request.headers ?? {}).length > 0) {
       throw new Error('Android resource bridge supports header-free GET requests only');
@@ -648,7 +675,7 @@ const networkBackend: NetworkBackend = {
       }
     }
     if (request.destination !== 'document' &&
-        /^https:/i.test(request.initiatorUrl ?? '') && /^http:/i.test(url)) {
+        /^https:/i.test(request.initiatorUrl || page?.currentUrl || '') && /^http:/i.test(url)) {
       throw new Error('HTTPS pages cannot load cleartext HTTP subresources');
     }
     return nativeResourceRequest(
@@ -785,6 +812,7 @@ function clearActivePage() {
     androidScheduler.dispose();
     activeEngine = null;
     activeRecorder = null;
+    invalidateActiveTextBackend = () => {};
     pendingNavigation = null;
   }
 }
@@ -882,7 +910,23 @@ host.AuroraAndroid = Object.freeze({
     let styleGcCollections = 0;
     let styleGcReclaimedBytes = 0;
     let styleGcLastDiagnostic = '';
+    const collectStyleGc = () => {
+      if (typeof nativeStyleGcBoundary !== 'function') return;
+      const collected = nativeStyleGcBoundary();
+      if (typeof collected === 'string') {
+        const memory = /^(\d+)>(\d+)\/(\d+)$/.exec(collected);
+        if (memory) {
+          styleGcCollections++;
+          styleGcReclaimedBytes += Math.max(0, Number(memory[1]) - Number(memory[2]));
+          styleGcLastDiagnostic = collected;
+        }
+      }
+    };
+    nativeResourceDiagnostics.length = 0;
     clearActivePage();
+    // The JNI evaluation-entry GC runs before the old document is detached.
+    // Reclaim it now, before allocating the next DOM/cascade.
+    collectStyleGc();
     moduleScriptRequests = 0;
     const recorder = new CanvasRecorder(Math.max(1, Math.ceil(width)), Math.max(1, Math.ceil(height)), nativeCanvasRead?.bind(host));
     const textBackend = createAndroidTextBackend(nativeTextMeasure);
@@ -895,6 +939,9 @@ host.AuroraAndroid = Object.freeze({
       scheduler,
       networkBackend,
       scriptRuntimeFactory: androidPageRuntime,
+      styleBatchBoundary: collectStyleGc,
+      layoutBatchBoundary: collectStyleGc,
+      deferInitialPaint: true,
       luaModuleFactory: typeof nativeLuaModuleFactory === 'function' ? nativeLuaModuleFactory.bind(host) : undefined,
       storageBackends: typeof nativeLuaModuleFactory === 'function'
         ? { local: createAndroidLuaStorageBackend(() => activeEngine?.currentUrl ?? url, androidStorageBridge) }
@@ -927,6 +974,10 @@ host.AuroraAndroid = Object.freeze({
       loadPhase = 'document request and parse';
       if (html === null) await engine.loadUrl(url);
       else await engine.loadDocument(html, url);
+      if (engine.loadError) {
+        loadPhase = 'document network request or initial rendering';
+        throw new Error(engine.loadError);
+      }
       engine.document?.addEventListener('mousedown', (event: any) => {
         const target = event?.target;
         lastNativeTapTarget = {
@@ -936,50 +987,37 @@ host.AuroraAndroid = Object.freeze({
       });
       if (engine.document) {
         loadPhase = 'document image loading';
-        await engine.resources.loadDocumentImages(engine.document, url);
+        await engine.resources.loadDocumentImages(engine.document, engine.currentUrl);
         recorder.resetCommands();
         loadPhase = 'initial layout';
         engine.flushLayout(phase => {
           loadPhase = phase === 'style' ? 'initial style computation' : 'initial layout';
-        }, () => {
-          if (typeof nativeStyleGcBoundary !== 'function') return;
-          const collected = nativeStyleGcBoundary();
-          if (typeof collected === 'string') {
-            const memory = /^(\d+)>(\d+)\/(\d+)$/.exec(collected);
-            if (memory) {
-              styleGcCollections++;
-              styleGcReclaimedBytes += Math.max(0, Number(memory[1]) - Number(memory[2]));
-              styleGcLastDiagnostic = collected;
-            }
-          }
-        });
+        }, collectStyleGc);
         loadPhase = 'initial paint';
         engine.paint();
-      }
-      if (engine.loadError) {
-        loadPhase = 'document network request';
-        throw new Error(engine.loadError);
       }
       loadPhase = 'display-list serialization';
       return recorder.toJSON();
     } catch (error: any) {
-      engine.destroy();
       if (activeEngine === engine) {
-        activeEngine = null;
-        activeRecorder = null;
+        try { clearActivePage(); } catch { /* Preserve the original load failure. */ }
       }
+      // A hard-cap allocation failure can surface as a null rejection.
+      // Re-arm the native collector before formatting diagnostics.
+      try { collectStyleGc(); } catch { /* The original error remains authoritative. */ }
       const detail = error instanceof Error
         ? `${error.name}: ${error.message}`
-        : error === null ? 'null rejection' : error === undefined ? 'undefined rejection' : String(error);
+        : error === null ? 'null rejection (possible native heap exhaustion)' : error === undefined ? 'undefined rejection' : String(error);
       const status = engine.status ? `; Aurora status=${engine.status}` : '';
       const styleProgress = engine.styleElementsVisited > 0
         ? `; style elements visited/computed=${engine.styleElementsVisited}/${engine.styleElementsComputed}` : '';
       const styleGc = styleGcCollections > 0
-        ? `; Android style GC collections=${styleGcCollections}, reclaimed=${styleGcReclaimedBytes}, last before/after/limit=${styleGcLastDiagnostic}`
+        ? `; Android platform GC collections=${styleGcCollections}, reclaimed=${styleGcReclaimedBytes}, last before/after/limit=${styleGcLastDiagnostic}`
         : '';
       throw new Error(`Android page load failed during ${loadPhase}${status}${styleProgress}${styleGc}: ${detail}`);
     }
   },
+  getResourceDiagnostics(): ResourceDiagnostic[] { return nativeResourceDiagnostics.slice(); },
   getPageErrors(): string[] {
     if (!activeEngine) return [];
     return activeEngine.consoleEntries
