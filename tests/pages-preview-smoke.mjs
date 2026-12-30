@@ -356,6 +356,7 @@ try{
   await page.waitForFunction(()=>window.__ENGINE__.document.getElementById('strike').getAttribute('data-swing')==='idle',null,{timeout:5000});
   const baseSwing=await timedSwing();
   for(let i=1;i<=6;i++){
+    assert.equal(await stat('speed-price'),Math.round(8*2.1**(i-1))+' clavos');
     await gameClick('buy-speed');
     await page.waitForFunction(i=>window.__ENGINE__.document.getElementById('speed-info').textContent.startsWith('Nivel '+i+' ·'),i,{timeout:5000});
   }
