@@ -34,7 +34,12 @@ export function validateLabReport(report, corpus, manifest, normative, inventory
     if (JSON.stringify(item.knownDiscrepancy ?? null) !== JSON.stringify(spec.knownDiscrepancy ?? null)) throw new Error(`Known discrepancy metadata mismatch: ${item.id}`);
     if (item.knownDiscrepancy) {
       const finding = item.knownDiscrepancy;
-      if (finding.category !== 'confirmed-engine-semantic' || !['low','medium','high'].includes(finding.severity) || !/^CSS-0C-[A-Z]+-\d{3}$/.test(finding.id ?? '') || knownFindingIds.has(finding.id) || finding.targetPhase !== 'CSS-1' || !finding.reason?.trim() || !Array.isArray(finding.productionSources) || !finding.productionSources.length || finding.productionSources.some(path => !sourcePaths.has(path))) throw new Error(`Invalid or untraceable known discrepancy: ${item.id}`);
+      if (finding.category !== 'confirmed-engine-semantic' || !['low','medium','high'].includes(finding.severity) || !/^CSS-0C-[A-Z]+-\d{3}$/.test(finding.id ?? '') || knownFindingIds.has(finding.id) || finding.targetPhase !== 'CSS-1' || !finding.reason?.trim() || !Array.isArray(finding.productionSources) || !finding.productionSources.length || finding.productionSources.some(path => !sourcePaths.has(path)) || !Array.isArray(finding.allowedDifferences) || !finding.allowedDifferences.length) throw new Error(`Invalid or untraceable known discrepancy: ${item.id}`);
+      const fields = new Set();
+      for (const difference of finding.allowedDifferences) {
+        if (!difference || typeof difference.field !== 'string' || fields.has(difference.field) || !owns(difference, 'expected') || !owns(difference, 'aurora') || !owns(difference, 'chromium')) throw new Error(`Known discrepancy needs unique typed field outcomes: ${item.id}`);
+        fields.add(difference.field);
+      }
       knownFindingIds.add(finding.id);
     }
     if (item.fixtureSha256 !== hash(spec.html)) throw new Error(`Fixture content fingerprint mismatch: ${item.id}`);
@@ -60,6 +65,23 @@ export function validateLabReport(report, corpus, manifest, normative, inventory
       const category = JSON.stringify(m.expected) === JSON.stringify(m.aurora) ? (JSON.stringify(m.expected) === JSON.stringify(m.chromium) ? 'NONE' : 'CHROMIUM_DIVERGENCE_REVIEW') : (JSON.stringify(m.expected) === JSON.stringify(m.chromium) ? 'ENGINE_BEHAVIOR_DISCREPANCY' : 'UNRESOLVED_EXPECTATION_OR_ORACLE');
       if (item.discrepancyCategory !== category) throw new Error(`Discrepancy classification mismatch: ${item.id}`);
       if ((category === 'ENGINE_BEHAVIOR_DISCREPANCY') !== Boolean(item.knownDiscrepancy)) throw new Error(`Engine discrepancy must have an individual reviewed finding: ${item.id}`);
+      if (item.knownDiscrepancy) {
+        const expectedObject = isObject(m.expected) && !Array.isArray(m.expected);
+        const observedObject = isObject(m.aurora) && !Array.isArray(m.aurora);
+        if (expectedObject !== observedObject) throw new Error(`Known discrepancy changes measurement shape: ${item.id}`);
+        const keys = expectedObject ? [...new Set([...Object.keys(m.expected), ...Object.keys(m.aurora)])] : ['$'];
+        const mismatch = keys.filter(key => expectedObject
+          ? !owns(m.expected, key) || !owns(m.aurora, key) || JSON.stringify(m.expected[key]) !== JSON.stringify(m.aurora[key])
+          : JSON.stringify(m.expected) !== JSON.stringify(m.aurora));
+        const declared = item.knownDiscrepancy.allowedDifferences;
+        if (JSON.stringify(mismatch.slice().sort()) !== JSON.stringify(declared.map(entry => entry.field).slice().sort())) throw new Error(`Known discrepancy includes an unreviewed or missing measurement field: ${item.id}`);
+        for (const entry of declared) {
+          const value = key => key === '$' ? m[key === 'expected' ? 'expected' : key === 'aurora' ? 'aurora' : 'chromium'] : m[key]?.[entry.field];
+          for (const key of ['expected', 'aurora', 'chromium']) {
+            if (JSON.stringify(value(key)) !== JSON.stringify(entry[key])) throw new Error(`Known discrepancy outcome changed for ${item.id}.${entry.field}`);
+          }
+        }
+      }
       if (item.oracleAgreement !== (JSON.stringify(m.aurora) === JSON.stringify(m.chromium))) throw new Error(`Oracle agreement mismatch: ${item.id}`);
     } else if (item.assertionStatus !== 'UNASSERTED' || item.discrepancyCategory !== 'NOT_ASSERTED') throw new Error(`Record-only case falsely claims conformance: ${item.id}`);
   }

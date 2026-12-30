@@ -13,10 +13,11 @@ const matrix = deriveMatrix(inventory, manifest, ledger);
 assert.equal(matrix.evidenceCaseCount, 10);
 assert.equal(matrix.assertionCount, 10);
 assert.equal(matrix.rows.length, (inventory.properties.length + inventory.nonPropertySurfaces.length) * matrix.dimensions.length);
-assert.equal(matrix.rows.filter(row => row.status === 'PARTIAL').length, 14);
-assert.equal(matrix.rows.filter(row => row.status === 'UNTESTED').length, 4842 - 14);
-assert.ok(matrix.rows.some(row => row.historicalSubcases.some(item => item.assertionId === 'grid-gap-decoration.pixels')));
-assert.ok(matrix.rows.some(row => row.currentSubcases.some(item => item.assertionId === 'current.run-52681659222.grid-gap-decoration.pixels' && row.status === 'PARTIAL')));
+assert.equal(matrix.rows.filter(row => row.status === 'PARTIAL').length, 4);
+assert.equal(matrix.rows.filter(row => row.status === 'UNTESTED').length, 4842 - 4);
+assert.equal(matrix.rows.reduce((count, row) => count + row.staleSubcases.length, 0), 26);
+assert.ok(matrix.rows.some(row => row.staleSubcases.some(item => item.assertionId === 'grid-gap-decoration.pixels')));
+assert.ok(matrix.rows.some(row => row.currentSubcases.some(item => item.assertionId === 'current.run-52681659222.writing-mode.block-progression' && row.status === 'PARTIAL')));
 
 rejects(() => deriveMatrix({...inventory,properties:[],nonPropertySurfaces:[]},manifest,ledger), /Empty inventory/);
 const duplicateInventory=clone(inventory); duplicateInventory.properties.push(clone(duplicateInventory.properties[0]));

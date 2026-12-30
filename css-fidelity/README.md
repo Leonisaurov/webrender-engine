@@ -1,7 +1,7 @@
 # Aurora CSS source inventory and evidence architecture
 
 Inventory revision: `source-derived-v2`<br>
-Source-input digest: `14ceaa3bdc87c3d990bf0a4c91606dfec5b6a0bfc5d6bf781e08614630d4ed65`
+Source-input digest: `e79e773f79330ed4f2f690ac34e3341b8758112e0edb490aa78d75dabc117654`
 
 ## Counting rules
 
@@ -43,13 +43,13 @@ Property totals: 297 canonical longhands, 2 draft properties, 73 shorthands, 3 a
 
 ## Differential laboratory
 
-Run `npm run css:differential` after the production build and fixture server are running. `lab-cases.json` pins nine cases across five execution groups, including block, Flexbox, Grid, and multicolumn geometry. The runner uses the existing CDP helper, runs each fixture independently in Aurora’s guest engine and Chromium’s native page, and records typed expected/Aurora/Chromium values, browser and runtime identity, viewport/DPR, media preferences, resolved sans-serif font path and hash, fixture hashes, source-group fingerprints, and screenshots. It uses no remote fixture resources. The text/SVG record-only case captures results without asserting font-dependent numeric equality. Exact assertions retain zero tolerance. A completed mismatch is reported as a measured failure; browser or report failures are separate harness failures.
+Run `npm run css:differential` after the production build and fixture server are running. `lab-cases.json` pins ten cases across five execution groups, including sizing declaration recovery, block, Flexbox, Grid, and multicolumn geometry. The runner uses the existing CDP helper, gives each case fresh Aurora and Chromium pages so guest state, styles, and custom-property registrations cannot leak between cases, and records typed expected/Aurora/Chromium values, browser and runtime identity, viewport/DPR, media preferences, resolved sans-serif font path and hash, fixture hashes, source-group fingerprints, and screenshots. It uses no remote fixture resources. The text/SVG record-only case captures results without asserting font-dependent numeric equality. Exact assertions retain zero tolerance. A completed mismatch is reported as a measured failure; browser or report failures are separate harness failures.
 
 `tests/css-differential-schema.mjs` injects missing measurement, mismatch, stale fixture, missing reference, and harness-failure inputs, and checks legitimate `false`, `0`, empty-string, `null`, and empty-array values. The lab report validator checks the case corpus and runner fingerprints, actual source-file contents, lockfile, fixture bytes, reference IDs, adaptation attribution, screenshot hashes, and required case selection.
 
 ## Normative sources and WPT attribution
 
-Pinned source revisions and normative references are in `normative-references.json`. The previous five Aurora fixtures remain historical regression evidence; their prior passing runs are not promoted to broad conformance claims. The current lab contains one adapted WPT case: two initial-value checks from `css/css-properties-values-api/register-property-syntax-parsing.html`, pinned to WPT commit `542a238f92a317d1c6bb0e4a172f8d75904b3435`. It was reduced to one valid calc length and one invalid unitless length and run through both guest-visible engines; WPT helper scripts and the full upstream file were not imported. Other listed WPT paths remain references only. Chromium is an oracle, not an automatic normative authority.
+Pinned source revisions and normative references are in `normative-references.json`. The previous five Aurora fixtures remain historical regression evidence; their prior passing runs are not promoted to broad conformance claims. The current lab contains two adapted WPT cases pinned to WPT commit `542a238f92a317d1c6bb0e4a172f8d75904b3435`: two initial-value checks from `css/css-properties-values-api/register-property-syntax-parsing.html`, and invalid width declaration cases from `css/css-sizing/parsing/width-invalid.html`. Both are Aurora guest-visible adaptations; WPT helper scripts and the full upstream files were not imported or claimed as directly executed. Other listed WPT paths remain references only. Chromium is an oracle, not an automatic normative authority.
 
 The adapted case is based on Web Platform Tests contributors’ work and is subject to the WPT 3-Clause BSD License (license text at the pinned WPT revision’s `LICENSE.md`):
 

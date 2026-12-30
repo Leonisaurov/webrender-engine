@@ -6,7 +6,7 @@ import { Element } from '../dom/nodes';
 import { environmentSyntax } from './environment';
 import { acceptsGapRuleValue, canonicalGapProperty, expandGapRuleShorthand, gapRuleShorthands,
   isGapRuleProperty, parseGap, serializeGapRuleShorthand } from './gap-rules';
-import { isCssPosition, isCssTransformOrigin, splitTopLevel } from './values';
+import { acceptsSizingValue, isCssPosition, isCssTransformOrigin, isSizingProperty, isValidVarSubstitutionSyntax, splitTopLevel } from './values';
 
 function camelToKebab(name: string): string {
   if (name.startsWith('--')) return name;
@@ -31,9 +31,11 @@ export function isValidDeclarationValue(property: string, value: string): boolea
     const gaps = parseGap(value);
     return gaps !== null && (property === 'gap' || gaps.length === 1);
   }
+  if (isSizingProperty(property) && /\bvar\(/i.test(value)) return isValidVarSubstitutionSyntax(value);
   const substituted = environment === 'valid' || /\bvar\(/i.test(value) ||
     /^(inherit|initial|unset|revert|revert-layer)$/i.test(value.trim());
   if (substituted) return true;
+  if (isSizingProperty(property)) return acceptsSizingValue(property, value);
   if (property === 'perspective-origin') return isCssPosition(value);
   if (property === 'object-position') return isCssPosition(value);
   if (property === 'transform-origin') return isCssTransformOrigin(value);
@@ -66,9 +68,9 @@ export class InlineStyleDeclaration {
       if (idx > 0) {
         const name = canonicalGapProperty(decl.slice(0, idx).trim().toLowerCase());
         const value = decl.slice(idx + 1).trim();
-        const grammarValue = name === 'overflow-anchor' || isGapRuleProperty(name) ||
+        const grammarValue = isSizingProperty(name) || name === 'overflow-anchor' || isGapRuleProperty(name) ||
           name === 'gap' || name === 'row-gap' || name === 'column-gap'
-          ? value.replace(/\s*!\s*important\s*$/i, '') : value;
+          ? value.replace(importantSuffix, '') : value;
         if (name && value && isValidDeclarationValue(name, grammarValue)) {
           this._writeProperty(name, value, true);
         }
@@ -95,7 +97,7 @@ export class InlineStyleDeclaration {
     const norm = canonicalGapProperty(name.toLowerCase());
     if (value === null || value === undefined || value === '') this._deleteProperty(norm);
     else if (priority.trim() && priority.trim().toLowerCase() !== 'important' ||
-             !isValidDeclarationValue(norm, String(value))) return;
+             !isValidDeclarationValue(norm, isSizingProperty(norm) ? String(value).replace(importantSuffix, '') : String(value))) return;
     else this._writeProperty(norm, `${String(value).replace(/\s*!important\s*$/i, '')}${priority.trim() ? ' !important' : ''}`);
     this._invalidate(previous);
   }

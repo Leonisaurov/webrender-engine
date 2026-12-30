@@ -46,45 +46,49 @@ try {
   browser = await pw.chromium.launch({ args: ['--no-sandbox', '--force-device-scale-factor=1', '--disable-features=PaintHolding'] });
   const version = await browser.connection.send('Browser.getVersion');
   report.environment.chromium = { product: version.product, revision: version.revision, userAgent: version.userAgent, executable: browserExecutable };
-  const aurora = await browser.newPage({ viewport: corpus.viewport });
-  await aurora.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }, { name: 'prefers-color-scheme', value: 'light' }] });
-  await aurora.goto(`${process.env.BASE_URL ?? 'http://127.0.0.1:3000'}/?vw=${corpus.viewport.width}&vh=${corpus.viewport.height}`, { timeout: 60000 });
-  await aurora.waitForFunction(() => window.__ENGINE__?.ready === true, null, { timeout: 60000 });
-  const oracle = await browser.newPage({ viewport: corpus.viewport });
-  await oracle.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }, { name: 'prefers-color-scheme', value: 'light' }] });
   for (const test of corpus.cases) {
-    const fixtureSha256 = hash(test.html);
-    const setup = `document.body.innerHTML=${JSON.stringify(test.html)};document.body.style.margin='0px';`;
-    await oracle.goto(`data:text/html;charset=utf-8,${encodeURIComponent(`<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><style>html,body{margin:0}</style>${test.html}`)}`, { timeout: 30000 });
-    if (test.setupScript) await oracle.evaluate(`(()=>{${test.setupScript};return true})()`);
-    const nativeObserved = await oracle.evaluate(test.measure);
-    const auroraObserved = await aurora.evaluate(script => {
-      const engine = window.__ENGINE__;
-      const setupResult = engine.scriptRuntime.evalScript(script.setup);
-      if (setupResult && typeof setupResult === 'string' && setupResult.startsWith('Error')) throw new Error(setupResult);
-      if (script.setupScript) engine.scriptRuntime.evalScript(`(()=>{${script.setupScript};return true})()`);
-      engine.invalidate('style'); engine.flushLayout(); engine.paint();
-      if (script.measureBefore) {
-        const before = JSON.parse(engine.scriptRuntime.evalScript(`JSON.stringify(${script.measureBefore})`));
-        engine.scriptRuntime.evalScript(script.mutate);
+    const aurora = await browser.newPage({ viewport: corpus.viewport });
+    const oracle = await browser.newPage({ viewport: corpus.viewport });
+    try {
+      await aurora.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }, { name: 'prefers-color-scheme', value: 'light' }] });
+      await aurora.goto(`${process.env.BASE_URL ?? 'http://127.0.0.1:3000'}/?vw=${corpus.viewport.width}&vh=${corpus.viewport.height}`, { timeout: 60000 });
+      await aurora.waitForFunction(() => window.__ENGINE__?.ready === true, null, { timeout: 60000 });
+      await oracle.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }, { name: 'prefers-color-scheme', value: 'light' }] });
+      const fixtureSha256 = hash(test.html);
+      const setup = `document.body.innerHTML=${JSON.stringify(test.html)};document.body.style.margin='0px';`;
+      await oracle.goto(`data:text/html;charset=utf-8,${encodeURIComponent(`<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><style>html,body{margin:0}</style>${test.html}`)}`, { timeout: 30000 });
+      if (test.setupScript) await oracle.evaluate(`(()=>{${test.setupScript};return true})()`);
+      const nativeObserved = await oracle.evaluate(test.measure);
+      const auroraObserved = await aurora.evaluate(script => {
+        const engine = window.__ENGINE__;
+        const setupResult = engine.scriptRuntime.evalScript(script.setup);
+        if (setupResult && typeof setupResult === 'string' && setupResult.startsWith('Error')) throw new Error(setupResult);
+        if (script.setupScript) engine.scriptRuntime.evalScript(`(()=>{${script.setupScript};return true})()`);
         engine.invalidate('style'); engine.flushLayout(); engine.paint();
-        const after = JSON.parse(engine.scriptRuntime.evalScript(`JSON.stringify(${script.measureAfter})`));
-        return { before, after: after.width, hasClass: after.hasClass };
-      }
-      const measured = engine.scriptRuntime.evalScript(`JSON.stringify(${script.measure})`);
-      return JSON.parse(measured);
-    }, { setup, setupScript: test.setupScript, measure: test.measure, measureBefore: test.measureBefore, mutate: test.mutate, measureAfter: test.measureAfter });
-    const paired = { expected: test.expected, aurora: auroraObserved, chromium: nativeObserved };
-    const cmp = test.comparison === 'record-only' ? { passed: null, method: 'record-only', tolerance: null } : compare(test.expected, auroraObserved, test.comparison);
-    const oracleComparison = test.comparison === 'record-only' ? null : compare(nativeObserved, auroraObserved, 'exact').passed;
-    const status = cmp.passed === null ? 'MEASURED' : cmp.passed ? 'MEASURED' : 'MEASURED_DISCREPANCY';
-    const discrepancyCategory = cmp.passed === null ? 'NOT_ASSERTED' : cmp.passed && JSON.stringify(nativeObserved) !== JSON.stringify(test.expected) ? 'CHROMIUM_DIVERGENCE_REVIEW' : cmp.passed ? 'NONE' : JSON.stringify(nativeObserved) === JSON.stringify(test.expected) ? 'ENGINE_BEHAVIOR_DISCREPANCY' : 'UNRESOLVED_EXPECTATION_OR_ORACLE';
-    const artifactDir = resolve(root, 'css-fidelity/artifacts');
-    mkdirSync(artifactDir, { recursive: true });
-    const auroraVisual = `artifacts/${test.id}-aurora.png`, chromiumVisual = `artifacts/${test.id}-chromium.png`;
-    writeFileSync(resolve(artifactDir, `${test.id}-aurora.png`), await aurora.screenshot());
-    writeFileSync(resolve(artifactDir, `${test.id}-chromium.png`), await oracle.screenshot());
-    report.cases.push({ id: test.id, assertionId: `${test.id}.measurement`, group: test.group, dimensions: test.dimensions, inventoryIds: test.inventoryIds, fixtureSha256, normativeReferences: test.normativeReferences, upstream: test.upstream ?? null, knownDiscrepancy: test.knownDiscrepancy ?? null, executionStatus: status, assertionStatus: cmp.passed === null ? 'UNASSERTED' : cmp.passed ? 'PASS' : 'FAIL', discrepancyCategory, severity: discrepancyCategory === 'NONE' || discrepancyCategory === 'NOT_ASSERTED' ? null : test.knownDiscrepancy?.severity ?? 'UNTRIAGED', comparison: cmp, oracleAgreement: oracleComparison, measurements: paired, artifacts: { auroraVisual, chromiumVisual, auroraVisualSha256: hash(read(resolve(`css-fidelity/${auroraVisual}`))), chromiumVisualSha256: hash(read(resolve(`css-fidelity/${chromiumVisual}`))) }, reproduction: 'npm run css:differential' });
+        if (script.measureBefore) {
+          const before = JSON.parse(engine.scriptRuntime.evalScript(`JSON.stringify(${script.measureBefore})`));
+          engine.scriptRuntime.evalScript(script.mutate);
+          engine.invalidate('style'); engine.flushLayout(); engine.paint();
+          const after = JSON.parse(engine.scriptRuntime.evalScript(`JSON.stringify(${script.measureAfter})`));
+          return { before, after: after.width, hasClass: after.hasClass };
+        }
+        const measured = engine.scriptRuntime.evalScript(`JSON.stringify(${script.measure})`);
+        return JSON.parse(measured);
+      }, { setup, setupScript: test.setupScript, measure: test.measure, measureBefore: test.measureBefore, mutate: test.mutate, measureAfter: test.measureAfter });
+      const paired = { expected: test.expected, aurora: auroraObserved, chromium: nativeObserved };
+      const cmp = test.comparison === 'record-only' ? { passed: null, method: 'record-only', tolerance: null } : compare(test.expected, auroraObserved, test.comparison);
+      const oracleComparison = test.comparison === 'record-only' ? null : compare(nativeObserved, auroraObserved, 'exact').passed;
+      const status = cmp.passed === null ? 'MEASURED' : cmp.passed ? 'MEASURED' : 'MEASURED_DISCREPANCY';
+      const discrepancyCategory = cmp.passed === null ? 'NOT_ASSERTED' : cmp.passed && JSON.stringify(nativeObserved) !== JSON.stringify(test.expected) ? 'CHROMIUM_DIVERGENCE_REVIEW' : cmp.passed ? 'NONE' : JSON.stringify(nativeObserved) === JSON.stringify(test.expected) ? 'ENGINE_BEHAVIOR_DISCREPANCY' : 'UNRESOLVED_EXPECTATION_OR_ORACLE';
+      const artifactDir = resolve(root, 'css-fidelity/artifacts');
+      mkdirSync(artifactDir, { recursive: true });
+      const auroraVisual = `artifacts/${test.id}-aurora.png`, chromiumVisual = `artifacts/${test.id}-chromium.png`;
+      writeFileSync(resolve(artifactDir, `${test.id}-aurora.png`), await aurora.screenshot());
+      writeFileSync(resolve(artifactDir, `${test.id}-chromium.png`), await oracle.screenshot());
+      report.cases.push({ id: test.id, assertionId: `${test.id}.measurement`, group: test.group, dimensions: test.dimensions, inventoryIds: test.inventoryIds, fixtureSha256, normativeReferences: test.normativeReferences, upstream: test.upstream ?? null, knownDiscrepancy: test.knownDiscrepancy ?? null, executionStatus: status, assertionStatus: cmp.passed === null ? 'UNASSERTED' : cmp.passed ? 'PASS' : 'FAIL', discrepancyCategory, severity: discrepancyCategory === 'NONE' || discrepancyCategory === 'NOT_ASSERTED' ? null : test.knownDiscrepancy?.severity ?? 'UNTRIAGED', comparison: cmp, oracleAgreement: oracleComparison, measurements: paired, artifacts: { auroraVisual, chromiumVisual, auroraVisualSha256: hash(read(resolve(`css-fidelity/${auroraVisual}`))), chromiumVisualSha256: hash(read(resolve(`css-fidelity/${chromiumVisual}`))) }, reproduction: 'npm run css:differential' });
+    } finally {
+      await Promise.all([aurora.close().catch(() => {}), oracle.close().catch(() => {})]);
+    }
   }
   report.execution.status = 'COMPLETED';
 } catch (error) {

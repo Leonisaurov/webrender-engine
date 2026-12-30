@@ -46,11 +46,30 @@ const duplicate = clone(report); duplicate.cases[1].assertionId = duplicate.case
 rejects(duplicate, /duplicate assertion identifier/);
 const failedHarness = clone(report); failedHarness.execution.status = 'HARNESS_FAILURE';
 rejects(failedHarness, /did not complete/);
-const discrepancy = clone(report); discrepancy.cases[0].measurements.aurora = 'different'; discrepancy.cases[0].assertionStatus = 'FAIL'; discrepancy.cases[0].executionStatus = 'MEASURED_DISCREPANCY'; discrepancy.cases[0].discrepancyCategory = 'ENGINE_BEHAVIOR_DISCREPANCY'; discrepancy.cases[0].oracleAgreement = false;
-const corpusWithFinding = clone(corpus); corpusWithFinding.cases[0].knownDiscrepancy = { id: 'CSS-0C-PARSE-001', category: 'confirmed-engine-semantic', severity: 'medium', targetPhase: 'CSS-1', productionSources: ['src/engine/css/styledecl.ts'], reason: 'Known test discrepancy.' };
+const discrepancy = clone(report);
+discrepancy.cases[0].measurements = {
+  expected: { width: '100px', color: 'rgb(1, 2, 3)' },
+  aurora: { width: 'invalid', color: 'rgb(1, 2, 3)' },
+  chromium: { width: '100px', color: 'rgb(1, 2, 3)' },
+};
+discrepancy.cases[0].assertionStatus = 'FAIL';
+discrepancy.cases[0].executionStatus = 'MEASURED_DISCREPANCY';
+discrepancy.cases[0].discrepancyCategory = 'ENGINE_BEHAVIOR_DISCREPANCY';
+discrepancy.cases[0].oracleAgreement = false;
+const corpusWithFinding = clone(corpus);
+corpusWithFinding.cases[0].expected = { width: '100px', color: 'rgb(1, 2, 3)' };
+corpusWithFinding.cases[0].knownDiscrepancy = {
+  id: 'CSS-0C-PARSE-001', category: 'confirmed-engine-semantic', severity: 'medium', targetPhase: 'CSS-1',
+  productionSources: ['src/engine/css/styledecl.ts'], reason: 'Known test discrepancy.',
+  allowedDifferences: [{ field: 'width', expected: '100px', aurora: 'invalid', chromium: '100px' }],
+};
 discrepancy.cases[0].knownDiscrepancy = corpusWithFinding.cases[0].knownDiscrepancy;
-assert.equal(validateLabReport(discrepancy, corpusWithFinding, manifest, normative).cases, 5, 'a completed, individually reviewed discrepancy remains valid measurement evidence');
+assert.equal(validateLabReport(discrepancy, corpusWithFinding, manifest, normative).cases, 5, 'a completed, individually reviewed field-level discrepancy remains valid measurement evidence');
+const wrongKnownValue = clone(discrepancy); wrongKnownValue.cases[0].measurements.aurora.width = 'still wrong, but different';
+assert.throws(() => validateLabReport(wrongKnownValue, corpusWithFinding, manifest, normative), /Known discrepancy outcome changed/);
+const unrelatedKnownValue = clone(discrepancy); unrelatedKnownValue.cases[0].measurements.aurora.color = 'rgb(9, 9, 9)';
+assert.throws(() => validateLabReport(unrelatedKnownValue, corpusWithFinding, manifest, normative), /unreviewed or missing measurement field/);
 const unasserted = clone(report); unasserted.cases[4].measurements.expected = null;
 assert.equal(validateLabReport(unasserted, corpus, manifest, normative).assertions, 5);
 rmSync(artifactPath, { force: true });
-console.log('PASS CSS differential evidence schema and failure-injection checks (14 cases)');
+console.log('PASS CSS differential evidence schema and failure-injection checks (16 cases)');

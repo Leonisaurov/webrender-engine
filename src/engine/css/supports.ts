@@ -4,7 +4,7 @@ import { BUILTIN_COUNTER_STYLES, isCustomCounterStyleName } from './counter-styl
 import { parseImageSet } from './image-set';
 import { parseBorderImageCrossFade } from './image-functions';
 import { parseCssShapeFunction } from './shape-function';
-import { isCssPosition, isCssTransformOrigin, normalizeAppearance, normalizeColorScheme, parseColor, parseGradient, parseLengthValue, parseTransform, parseTransformMatrix4, resolveLength, splitTopLevel, splitWhitespaceTopLevel } from './values';
+import { acceptsSizingValue, isCssPosition, isCssTransformOrigin, isSizingProperty, isValidVarSubstitutionSyntax, normalizeAppearance, normalizeColorScheme, parseColor, parseGradient, parseLengthValue, parseTransform, parseTransformMatrix4, resolveLength, splitTopLevel, splitWhitespaceTopLevel } from './values';
 import { tokenizeCss } from './tokenizer';
 import { environmentSyntax } from './environment';
 import { isValidDeclarationValue } from './styledecl';
@@ -463,10 +463,6 @@ function isNonNegativeLengthOrPercentage(source: string): boolean {
   return parsed.type === 'calc' || parsed.type === 'number' && parsed.num === 0;
 }
 
-function acceptsIntrinsicSizeValue(value: string): boolean {
-  return /^(min-content|max-content|fit-content)$/.test(value);
-}
-
 function acceptsScrollMarginValue(source: string): boolean {
   const value = source.trim();
   if (value === '0' || /^[+-]?0+(?:\.0+)?(?:px)?$/i.test(value)) return true;
@@ -598,14 +594,9 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
   if (!value || !balancedValue(value)) return false;
   if (/^(inherit|initial|unset)$/.test(value)) return true;
   if (/^(revert|revert-layer)$/.test(value)) return true;
+  if (isSizingProperty(property)) return acceptsSizingValue(property, value);
 
   switch (property) {
-    case 'width': case 'height': case 'inline-size': case 'block-size':
-      return value === 'auto' || acceptsIntrinsicSizeValue(value) || isNonNegativeLengthOrPercentage(value);
-    case 'min-width': case 'min-height': case 'min-inline-size': case 'min-block-size':
-      return value === 'auto' || acceptsIntrinsicSizeValue(value) || isNonNegativeLengthOrPercentage(value);
-    case 'max-width': case 'max-height': case 'max-inline-size': case 'max-block-size':
-      return value === 'none' || acceptsIntrinsicSizeValue(value) || isNonNegativeLengthOrPercentage(value);
     case 'aspect-ratio': return acceptsAspectRatio(value);
     case 'text-overflow': return acceptsTextOverflow(rawValue.trim());
     case 'text-align': return /^(start|end|left|right|center|justify|match-parent|justify-all)$/.test(value);
@@ -1024,6 +1015,9 @@ export function supportsDeclaration(property: string, rawValue: string): boolean
   if (name.startsWith('--')) return balancedValue(value);
   if (!hasSupportedProperty(name) && !isShorthand(name)) return false;
   if (env === 'valid') return balancedValue(value);
+  // A well-balanced var() value is deferred until computed-value time; do not
+  // send it through a concrete length parser or the host browser's grammar.
+  if (isSizingProperty(name) && /\bvar\(/i.test(value)) return isValidVarSubstitutionSyntax(value);
   // Keep engine-implemented grammars independent of the host browser's feature
   // version; these values are validated and rendered by this engine.
   const scrollSnapValue = name.startsWith('scroll-snap-') || name.startsWith('scroll-padding') || name.startsWith('scroll-margin');
@@ -1046,7 +1040,7 @@ export function supportsDeclaration(property: string, rawValue: string): boolean
       name !== 'background-image' && name !== 'mask-image' &&
       name !== 'appearance' &&
       name !== 'resize' &&
-      !hostAcceptsDeclaration(name, value) &&
+      !isSizingProperty(name) && !hostAcceptsDeclaration(name, value) &&
       name !== 'caption-side' &&
       !(name === 'outline-color' && value.toLowerCase() === 'invert')) return false;
   return engineAcceptsValue(name, value);
@@ -1062,6 +1056,7 @@ export function supportsEngineDeclaration(property: string, rawValue: string): b
   if (name.startsWith('--')) return balancedValue(value);
   if (!hasSupportedProperty(name) && !isShorthand(name)) return false;
   if (env === 'valid') return balancedValue(value);
+  if (isSizingProperty(name) && /\bvar\(/i.test(value)) return isValidVarSubstitutionSyntax(value);
   return engineAcceptsValue(name, value);
 }
 
