@@ -3,7 +3,8 @@ package dev.aurora.browser;
 import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
-import android.widget.PopupMenu;
+import android.widget.ArrayAdapter;
+import android.widget.ListPopupWindow;
 import android.graphics.Color;
 import android.os.Bundle;
 import android.util.Log;
@@ -28,6 +29,7 @@ public final class MainActivity extends Activity {
     private static final int ACCENT = Color.rgb(103, 80, 164);
 
     private EditText addressField;
+    private ListPopupWindow screenMenu;
     private TextView statusView;
     private TextView surfaceCaption;
     private AuroraSurfaceView surfaceView;
@@ -83,18 +85,7 @@ public final class MainActivity extends Activity {
         overflow.setMinWidth(0);
         overflow.setMinimumWidth(0);
         overflow.setPadding(0, 0, 0, 0);
-        overflow.setOnClickListener(view -> {
-            PopupMenu menu = new PopupMenu(this, overflow);
-            menu.getMenu().add(0, 1, 0, "Comparison");
-            menu.getMenu().add(0, 2, 1, "Lua Playground");
-            menu.setOnMenuItemClickListener(item -> {
-                if (item.getItemId() == 1) startActivity(new Intent(this, ComparisonActivity.class));
-                else if (item.getItemId() == 2) startActivity(new Intent(this, LabActivity.class));
-                else return false;
-                return true;
-            });
-            menu.show();
-        });
+        overflow.setOnClickListener(view -> showScreenMenu(overflow));
         addressRow.addView(overflow, new LinearLayout.LayoutParams(dp(44), dp(48)));
         root.addView(addressRow, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
@@ -213,6 +204,32 @@ public final class MainActivity extends Activity {
             if (isSafeHttpAddress(restoredAddress)) loadAddress(Uri.parse(restoredAddress).normalizeScheme().toString());
             else loadBundledAuroraFixture();
         });
+    }
+
+    /** Anchored, keyboard-accessible native list behind the three-dot overflow. */
+    private void showScreenMenu(View anchor) {
+        if (screenMenu != null) screenMenu.dismiss();
+        final ListPopupWindow menu = new ListPopupWindow(this);
+        screenMenu = menu;
+        menu.setAnchorView(anchor);
+        menu.setDropDownGravity(Gravity.END);
+        menu.setWidth(dp(208));
+        menu.setModal(true);
+        menu.setInputMethodMode(ListPopupWindow.INPUT_METHOD_NOT_NEEDED);
+        menu.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_list_item_1,
+                new String[] {"Comparison", "Lua Playground"}));
+        menu.setOnDismissListener(() -> {
+            if (screenMenu == menu) screenMenu = null;
+        });
+        menu.setOnItemClickListener((parent, view, position, id) -> {
+            menu.dismiss();
+            if (position == 0) startActivity(new Intent(this, ComparisonActivity.class));
+            else if (position == 1) startActivity(new Intent(this, LabActivity.class));
+        });
+        menu.show();
+        if (menu.getListView() != null) {
+            menu.getListView().setContentDescription("Aurora screen choices");
+        }
     }
 
     private void loadBundledAuroraFixture() {
@@ -483,6 +500,7 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onPause() {
+        if (screenMenu != null) screenMenu.dismiss();
         if (pageLoader != null) pageLoader.setFrameSchedulingEnabled(false);
         super.onPause();
     }
@@ -493,6 +511,7 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (screenMenu != null) screenMenu.dismiss();
         if (pageLoader != null) pageLoader.close();
         super.onDestroy();
     }

@@ -2,9 +2,6 @@ package com.aurora.runtime.smoketest;
 
 import android.app.Activity;
 import android.app.Instrumentation;
-import android.app.UiAutomation;
-import android.accessibilityservice.AccessibilityServiceInfo;
-import android.graphics.Bitmap;
 import android.graphics.Rect;
 import android.content.Intent;
 import android.os.Bundle;
@@ -13,42 +10,45 @@ import android.view.MotionEvent;
 import android.view.InputDevice;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.accessibility.AccessibilityNodeInfo;
-import android.view.accessibility.AccessibilityWindowInfo;
 import android.webkit.WebView;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.Spinner;
+import android.widget.ListPopupWindow;
+import android.widget.ListView;
 import android.widget.TextView;
 
-import java.util.List;
-import java.io.File;
-import java.io.FileOutputStream;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
 /** Drives the installed native shell from its overflow menu, not the engine in isolation. */
 public final class AuroraLabInstrumentation extends Instrumentation {
     private static final String PACKAGE = "dev.aurora.browser";
-    @Override public void onCreate(Bundle arguments) { super.onCreate(arguments); start(); }
+    @Override public void onCreate(Bundle arguments) {
+        super.onCreate(arguments);
+        phase("create");
+        start();
+    }
+    private void phase(String name) {
+        String marker = "AURORA_ANDROID_LAB_PHASE " + name;
+        android.util.Log.i("AuroraLabSmoke", marker);
+        Bundle status = new Bundle(); status.putString("phase", marker); sendStatus(0, status);
+    }
 
     @Override public void onStart() {
         Bundle result = new Bundle();
         Activity main = null, lab = null, comparison = null;
         int resultCode = Activity.RESULT_OK;
         try {
-            // Connecting UiAutomation can change window focus; establish the
-            // accessibility connection before launching/opening any popup.
-            UiAutomation automation = getUiAutomation();
-            AccessibilityServiceInfo info = automation.getServiceInfo();
-            info.flags |= AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
-                    | AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS;
-            automation.setServiceInfo(info);
+            phase("start");
+            phase("main-launch");
             main = startActivitySync(new Intent().setClassName(PACKAGE, PACKAGE + ".MainActivity")
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            phase("main-started");
             require(view(main, "Web address", EditText.class) != null, "Missing existing address input");
             require(view(main, "Load the HTTP or HTTPS address with Aurora", Button.class) != null, "Missing existing Load");
             lab = openMenu(main, "Lua Playground", PACKAGE + ".LabActivity");
+            phase("lab-opened");
             require(findType(lab.getWindow().getDecorView(), WebView.class) == null, "Playground must not embed a WebView");
             Spinner examples = view(lab, "Lua examples", Spinner.class);
             View surface = view(lab, "Aurora native renderer", View.class);
@@ -58,8 +58,10 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             require(initialExpand != null, "Missing full preview toggle");
             runOnMainSync(initialExpand::performClick);
             waitForIdleSync();
+            phase("catalog-choose:Grimorio de runas");
             choose(examples, "Grimorio de runas");
             waitForSurface(surface, "El grimorio est", 25);
+            phase("catalog-rendered:Grimorio de runas");
             // Fresh native public catalog, including the full game sources.
             for (String[] pair : new String[][] {
                     {"Contador interactivo", "Contador Lua"},
@@ -69,11 +71,14 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                     {"Sunny Cluck", "Sunny Cluck"},
                     {"Buscaminas", "Buscaminas"},
             }) {
+                phase("catalog-choose:" + pair[0]);
                 choose(examples, pair[0]);
                 waitForSurface(surface, pair[1], 25);
+                phase("catalog-rendered:" + pair[0]);
             }
             result.putString("catalog", "AURORA_ANDROID_CATALOG_RENDER_OK 7 native examples");
 
+            phase("custom-choose");
             choose(examples, "Mi código");
             Button showEditor = view(lab, "Show editor", Button.class);
             require(showEditor != null, "Missing editor toggle");
@@ -98,39 +103,46 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                         + "el.textContent='LUA_CLICK';setTimeout(function() el.textContent='LUA_TIMER' end,100) end)");
                 execute.performClick();
             });
+            phase("custom-submitted");
             waitForSurface(surface, "LUA_READY", 25);
+            phase("custom-lua-ready");
             waitForSurface(surface, "JS_BLOCKED", 10);
+            phase("custom-js-blocked");
             require(!surfaceText(surface).contains("JAVASCRIPT_LEAK"), "Guest JavaScript executed in Lua-only lab");
             Button expand = view(lab, "Expand preview", Button.class);
             require(expand != null, "Missing full preview toggle");
             runOnMainSync(expand::performClick);
             waitForIdleSync();
-            final float[] density = {1f};
-            runOnMainSync(() -> density[0] = surface.getResources().getDisplayMetrics().density);
-            final long downTime = SystemClock.uptimeMillis();
+            final float[] hitPoint = {0f, 0f};
             runOnMainSync(() -> {
-                MotionEvent down = MotionEvent.obtain(downTime, downTime, MotionEvent.ACTION_DOWN,
-                        40 * density[0], 60 * density[0], 0);
-                MotionEvent up = MotionEvent.obtain(downTime, downTime + 20, MotionEvent.ACTION_UP,
-                        40 * density[0], 60 * density[0], 0);
-                try { surface.dispatchTouchEvent(down); surface.dispatchTouchEvent(up); }
-                finally { down.recycle(); up.recycle(); }
+                float density = surface.getResources().getDisplayMetrics().density;
+                int[] where = new int[2]; surface.getLocationOnScreen(where);
+                hitPoint[0] = where[0] + 40 * density;
+                hitPoint[1] = where[1] + 60 * density;
             });
+            phase("custom-touch");
+            touchScreen(hitPoint[0], hitPoint[1]);
             waitForSurface(surface, "LUA_TIMER", 15);
+            phase("custom-timer-ok");
             require(!surfaceText(surface).contains("JAVASCRIPT_LEAK"), "Guest JavaScript ran");
+            phase("custom-storage-reload");
             runOnMainSync(execute::performClick);
             waitForSurface(surface, "LUA_RESTORED", 20);
+            phase("custom-storage-ok");
             result.putString("lua", "AURORA_ANDROID_LAB_LUA_OK native touch, DOM, timer, storage reload, JavaScript disabled");
 
+            phase("lab-close");
             final Activity closeLab = lab;
             runOnMainSync(closeLab::finish);
             waitForIdleSync();
             lab = null;
             comparison = openMenu(main, "Comparison", PACKAGE + ".ComparisonActivity");
+            phase("comparison-opened");
             View canvas = view(comparison, "Aurora native renderer", View.class);
             WebView web = view(comparison, "Android WebView reference", WebView.class);
             require(canvas != null && web != null, "Missing separate native and reference renderers");
             waitForSurface(canvas, "Aurora vs WebView", 25);
+            phase("comparison-native-ok");
             final String[] ref = {null};
             long deadline = SystemClock.uptimeMillis() + 15000;
             while (SystemClock.uptimeMillis() < deadline) {
@@ -142,12 +154,15 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                 SystemClock.sleep(100);
             }
             require(ref[0] != null && ref[0].contains("Aurora vs WebView"), "WebView reference did not render identical local fixture");
+            phase("comparison-webview-ok");
             result.putString("comparison", "AURORA_ANDROID_COMPARISON_OK native Canvas and independent WebView fixture");
             result.putString("result", "AURORA_ANDROID_LAB_INSTRUMENTATION_OK");
         } catch (Throwable error) {
+            phase("failed:" + error.getClass().getSimpleName() + ":" + error.getMessage());
             result.putString("failure", android.util.Log.getStackTraceString(error));
             resultCode = Activity.RESULT_CANCELED;
         } finally {
+            phase("cleanup");
             final Activity closeComparison = comparison, closeLab = lab, closeMain = main;
             runOnMainSync(() -> {
                 if (closeComparison != null) closeComparison.finish();
@@ -155,145 +170,92 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                 if (closeMain != null) closeMain.finish();
             });
         }
+        phase("finish:" + resultCode);
         finish(resultCode, result);
     }
 
-    private Activity openMenu(Activity main, String label, String className) {
+    private Activity openMenu(Activity main, String label, String className) throws Exception {
+        phase("overflow-wait:" + label);
         Button menu = view(main, "Aurora screens", Button.class);
         require(menu != null, "Missing overflow menu");
-        UiAutomation automation = getUiAutomation();
-        // startActivitySync can return before the first relayout/window focus.
-        // PopupMenu needs an attached, laid-out anchor with a real token.
         long deadline = SystemClock.uptimeMillis() + 15000;
         Rect anchor = new Rect();
         while (SystemClock.uptimeMillis() < deadline) {
             runOnMainSync(() -> {
-                if (menu.isShown() && menu.isAttachedToWindow() && menu.hasWindowFocus()
-                        && menu.getWidth() > 0 && menu.getHeight() > 0) {
-                    menu.getGlobalVisibleRect(anchor);
-                    // Global-visible coordinates are view-root-relative. Use
-                    // screen location for actual input injection.
-                    int[] location = new int[2]; menu.getLocationOnScreen(location);
-                    anchor.set(location[0], location[1], location[0] + menu.getWidth(),
-                            location[1] + menu.getHeight());
-                }
+                if (menu.hasWindowFocus()) setScreenBounds(menu, anchor);
             });
             if (!anchor.isEmpty()) break;
             SystemClock.sleep(75);
         }
-        if (anchor.isEmpty()) {
-            captureFailure(automation, "overflow-anchor");
-            throw new AssertionError("Overflow anchor never became visible/focused: " + describeWindows(automation));
-        }
+        require(!anchor.isEmpty(), "Overflow anchor never became attached, visible and focused");
         ActivityMonitor monitor = addMonitor(className, null, false);
-        // Exercise the same physical tap as the user, rather than invoking an
-        // onClick listener before the window is ready.
-        touchScreen(automation, anchor.centerX(), anchor.centerY());
+        phase("overflow-touch:" + label + ":" + anchor);
+        touchScreen(anchor.centerX(), anchor.centerY());
+
+        // The app owns a standard anchored ListPopupWindow. Observe the actual
+        // displayed list and row; do not call the click handler or launch an Activity
+        // directly. This avoids a global accessibility-service reconnection.
+        java.lang.reflect.Field popupField = main.getClass().getDeclaredField("screenMenu");
+        popupField.setAccessible(true);
+        Rect item = new Rect();
+        final String[] diagnostic = { "Popup not shown" };
         deadline = SystemClock.uptimeMillis() + 15000;
-        boolean clicked = false;
-        while (!clicked && SystemClock.uptimeMillis() < deadline) {
-            // PopupWindow can be a separate interactive window, not the
-            // active Activity root. Search both sources.
-            for (AccessibilityWindowInfo window : automation.getWindows()) {
-                Rect item = findItemBounds(window.getRoot(), label);
-                if (item != null) {
-                    touchScreen(automation, item.centerX(), item.centerY());
-                    clicked = true;
-                    break;
-                }
-            }
-            if (!clicked) {
-                Rect item = findItemBounds(automation.getRootInActiveWindow(), label);
-                if (item != null) {
-                    touchScreen(automation, item.centerX(), item.centerY());
-                    clicked = true;
-                }
-            }
-            if (!clicked) SystemClock.sleep(100);
+        while (SystemClock.uptimeMillis() < deadline) {
+            runOnMainSync(() -> {
+                try {
+                    ListPopupWindow popup = (ListPopupWindow) popupField.get(main);
+                    if (popup == null || !popup.isShowing()) return;
+                    ListView list = popup.getListView();
+                    if (list == null) { diagnostic[0] = "Popup shown with no list"; return; }
+                    diagnostic[0] = "Popup shown: " + list.getCount() + " items, "
+                            + list.getChildCount() + " visible rows, windowFocus=" + list.hasWindowFocus();
+                    for (int i = 0; i < list.getCount(); i++) {
+                        if (!label.equals(String.valueOf(list.getItemAtPosition(i)))) continue;
+                        int rowIndex = i - list.getFirstVisiblePosition();
+                        if (rowIndex < 0 || rowIndex >= list.getChildCount()) continue;
+                        View row = list.getChildAt(rowIndex);
+                        if (row instanceof TextView && label.contentEquals(((TextView) row).getText())) {
+                            setScreenBounds(row, item);
+                        }
+                    }
+                } catch (ReflectiveOperationException error) { throw new RuntimeException(error); }
+            });
+            if (!item.isEmpty()) break;
+            SystemClock.sleep(75);
         }
-        if (!clicked) {
-            captureFailure(automation, "menu-" + className.substring(className.lastIndexOf('.') + 1));
-            throw new AssertionError("Could not activate menu item " + label + ": "
-                    + describeWindows(automation));
-        }
+        require(!item.isEmpty(), "Could not locate visible menu item " + label + ": " + diagnostic[0]);
+        phase("overflow-item-touch:" + label + ":" + item + ":" + diagnostic[0]);
+        touchScreen(item.centerX(), item.centerY());
         Activity activity = waitForMonitorWithTimeout(monitor, 15000);
         removeMonitor(monitor);
-        if (activity == null) {
-            captureFailure(automation, "failed-activity");
-            throw new AssertionError("Menu did not open " + className + ": " + describeWindows(automation));
-        }
+        require(activity != null, "Menu did not open " + className);
+        phase("overflow-activity:" + className);
         return activity;
     }
 
-    private static Rect findItemBounds(AccessibilityNodeInfo root, String label) {
-        if (root == null) return null;
-        for (AccessibilityNodeInfo item : root.findAccessibilityNodeInfosByText(label)) {
-            CharSequence text = item.getText(), description = item.getContentDescription();
-            if (!((text != null && label.contentEquals(text))
-                    || (description != null && label.contentEquals(description)))) continue;
-            if (!item.isVisibleToUser()) continue;
-            Rect bounds = new Rect();
-            item.getBoundsInScreen(bounds);
-            if (!bounds.isEmpty()) return bounds;
-        }
-        return null;
+    private static void setScreenBounds(View view, Rect bounds) {
+        if (view == null || !view.isShown() || !view.isAttachedToWindow()
+                || view.getWidth() <= 0 || view.getHeight() <= 0) return;
+        Rect visible = new Rect();
+        if (!view.getGlobalVisibleRect(visible)) return;
+        int[] location = new int[2]; view.getLocationOnScreen(location);
+        bounds.set(location[0], location[1], location[0] + view.getWidth(),
+                location[1] + view.getHeight());
     }
 
-    private static void touchScreen(UiAutomation automation, float x, float y) {
+    private void touchScreen(float x, float y) {
         long downTime = SystemClock.uptimeMillis();
         MotionEvent down = MotionEvent.obtain(downTime, downTime, MotionEvent.ACTION_DOWN, x, y, 0);
         try {
             down.setSource(InputDevice.SOURCE_TOUCHSCREEN);
-            require(automation.injectInputEvent(down, true), "Could not inject screen tap down");
+            sendPointerSync(down);
         } finally { down.recycle(); }
         SystemClock.sleep(40);
         MotionEvent up = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, x, y, 0);
         try {
             up.setSource(InputDevice.SOURCE_TOUCHSCREEN);
-            require(automation.injectInputEvent(up, true), "Could not inject screen tap up");
+            sendPointerSync(up);
         } finally { up.recycle(); }
-    }
-
-    private static String describeWindows(UiAutomation automation) {
-        StringBuilder summary = new StringBuilder();
-        try {
-            for (AccessibilityWindowInfo window : automation.getWindows()) {
-                if (summary.length() > 3500) break;
-                summary.append(" window=").append(window.getType()).append('/').append(window.getTitle())
-                        .append(" active=").append(window.isActive()).append(" focused=").append(window.isFocused());
-                appendNodeSummary(window.getRoot(), summary, 0);
-            }
-            if (summary.length() == 0) appendNodeSummary(automation.getRootInActiveWindow(), summary, 0);
-        } catch (RuntimeException error) { summary.append(" diagnostics-error=").append(error); }
-        return summary.substring(0, Math.min(4000, summary.length()));
-    }
-
-    private static void appendNodeSummary(AccessibilityNodeInfo node, StringBuilder out, int depth) {
-        if (node == null || depth > 12 || out.length() > 3500) return;
-        if (node.getText() != null || node.getContentDescription() != null) {
-            Rect bounds = new Rect(); node.getBoundsInScreen(bounds);
-            out.append(" [").append(node.getClassName()).append(" text=").append(node.getText())
-                    .append(" desc=").append(node.getContentDescription()).append(" bounds=").append(bounds)
-                    .append(" visible=").append(node.isVisibleToUser()).append(']');
-        }
-        for (int i = 0; i < node.getChildCount() && out.length() < 3500; i++)
-            appendNodeSummary(node.getChild(i), out, depth + 1);
-    }
-
-    private void captureFailure(UiAutomation automation, String name) {
-        Bitmap screenshot = null;
-        try {
-            screenshot = automation.takeScreenshot();
-            File directory = getTargetContext().getExternalFilesDir(null);
-            if (screenshot != null && directory != null) {
-                File path = new File(directory, "lab-" + name + ".png");
-                try (FileOutputStream out = new FileOutputStream(path)) {
-                    screenshot.compress(Bitmap.CompressFormat.PNG, 100, out);
-                }
-                android.util.Log.i("AuroraLabSmoke", "Menu failure screenshot: " + path);
-            }
-        } catch (Exception error) { android.util.Log.w("AuroraLabSmoke", "Menu screenshot failed", error); }
-        finally { if (screenshot != null) screenshot.recycle(); }
     }
 
     private void choose(Spinner spinner, String title) {

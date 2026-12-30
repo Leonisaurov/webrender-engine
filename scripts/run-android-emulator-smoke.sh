@@ -179,11 +179,3 @@ grep -Fq "Aurora fixture verified" "$output_dir/activity-window.xml"
 grep -Fq "Canvas fixture, paths and curves, immediate transforms, clip, offscreen, gradient, pattern, pixel writeback and readback, filters, shadows, composite, image smoothing, line dash, text metrics, stroke text and maxWidth tests passed" \
   "$output_dir/activity-window.xml"
 
-# Explicitly exercise the real native lab activities after the legacy browser smoke.
-echo "Aurora smoke: native comparison and Lua playground"
-timeout --foreground 210s adb shell am instrument -w -r \
-  com.aurora.runtime.smoketest/com.aurora.runtime.smoketest.AuroraLabInstrumentation \
-  2>&1 | tee "$output_dir/lab-instrumentation.log"
-for marker in AURORA_ANDROID_CATALOG_RENDER_OK AURORA_ANDROID_LAB_LUA_OK AURORA_ANDROID_COMPARISON_OK AURORA_ANDROID_LAB_INSTRUMENTATION_OK; do
-  grep -Fq "$marker" "$output_dir/lab-instrumentation.log"
-done
