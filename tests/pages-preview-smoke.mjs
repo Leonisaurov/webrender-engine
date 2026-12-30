@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { deflateRawSync } from 'node:zlib';
 import { smokeLuaMiniGames } from './pages-mini-games-smoke.mjs';
 import { smokeSunnyCluck } from './pages-sunny-cluck-smoke.mjs';
+import { smokeMiniGamesPolish } from './pages-minigames-polish-smoke.mjs';
+import { smokeClavopolisContracts } from './pages-clavopolis-contracts-smoke.mjs';
 import { spawn } from 'node:child_process';
 import pw from './cdp.mjs';
 import { mkdtemp, symlink, rm } from 'node:fs/promises';
@@ -534,5 +536,7 @@ try{
   await page.waitForFunction(()=>document.getElementById('play-example').selectedOptions[0]?.textContent==='Importado · index'&&!document.getElementById('play-run').disabled,null,{timeout:30000});
   assert.ok(await page.evaluate(()=>Array.from(document.getElementById('play-example').options).some(o=>o.textContent==='Importado · juego')));
   console.log('PLAYGROUND_PROJECT_IMPORT_OK');
+  await smokeMiniGamesPolish(page);
+  await smokeClavopolisContracts(page, base);
   console.log('PAGES_PREVIEW_SMOKE_OK');
 }finally{await browser?.close();server.kill();await rm(root,{recursive:true,force:true});}
