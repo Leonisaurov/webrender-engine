@@ -28,7 +28,7 @@ The four Canvas registries are extracted from their exact source declarations. T
 
 The source-surface register is required by validator and checked against stable required IDs, so recomputing summary totals cannot hide a missing register entry. Each member must state `assertion-referenced` or `no-known-coverage`. Those dispositions describe known source evidence only and are not execution results.
 
-Focused local checks use Node without Bun install, browser, build or Android emulator. The dedicated CI workflow is `.github/workflows/js-fidelity-inventory-validation.yml`, Node 22, and runs on this branch. Run and job identifiers plus checked-out SHA are to be recorded after observing the actual Actions result; no CI claim is made before then.
+Focused local checks use Node without Bun install, browser, build or Android emulator. The dedicated CI workflow is `.github/workflows/js-fidelity-inventory-validation.yml`, Node 22, and runs on this branch. Focused GitHub Actions run `52686603804`, job `163053109075`, completed successfully. Its checkout log records exactly `4519d101b697964c86109fe5c7ed918a4715dab1`; Node was `v22.24.0`. The run executed inventory validation, integrity tests and `git diff --check`.
 
 ## Preserved provenance and later work
 

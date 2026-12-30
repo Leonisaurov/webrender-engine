@@ -43,7 +43,7 @@ Across platforms, 976 rows are implemented on both, 502 are web-only, 138 Androi
 ## Inventory changes from checkpoint bd52854
 
 - Expanded the prior 1,745 rows to 1,750 (+5) by adding source-present Android Request/Response body methods (`bytes`, `blob`, `formData`) that were missing from the member universe.
-- Added an explicit coverage disposition to every row: 11 `assertion-referenced`, 1,734 `no-known-coverage`.
+- Added an explicit coverage disposition to every row: 11 `assertion-referenced`, 1,739 `no-known-coverage`.
 - Corrected `XMLHttpRequest.open` and `.send` locators to owner-qualified class ranges on both platforms. The prior locators pointed at dialog `open` attribute logic and `navigator.sendBeacon`.
 - Reclassified Android `CanvasRenderingContext2D.direction` from implemented to absent based on the source guest property allowlist. This changes shared implemented from 977 to 976 and web-only from 501 to 502.
 - Corrected the existing `Response.blob()` row: Android implements it at guest bootstrap line 908; web does not. Android-only implemented rises from 132 to 138 after adding five Android body methods and correcting blob.
