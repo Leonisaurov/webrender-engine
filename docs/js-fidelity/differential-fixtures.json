@@ -1340,7 +1340,7 @@
       ],
       "fixtureHtml": "<!doctype html><meta charset=\"utf-8\"><style>#target{width:100px;height:40px;position:absolute;left:20px;top:30px}</style><div id=\"target\"></div>",
       "setupSource": null,
-      "probeSource": "(()=>{const e=document.getElementById('target'),r=e.getBoundingClientRect(),rs=e.getClientRects();return {x:r.x,y:r.y,width:r.width,height:r.height,rectCount:rs.length,hit:document.elementFromPoint(25,35)===e,miss:document.elementFromPoint(200,200)===null}})()",
+      "probeSource": "(()=>{const e=document.getElementById('target'),r=e.getBoundingClientRect(),rs=e.getClientRects();return {x:r.x,y:r.y,width:r.width,height:r.height,rectCount:rs.length,hit:document.elementFromPoint(25,35)===e,miss:document.elementFromPoint(700,500)===null}})()",
       "assertions": [
         {
           "id": "rect-x",
@@ -1695,7 +1695,7 @@
       ],
       "fixtureHtml": "<!doctype html><meta charset=\"utf-8\"><style>#target{width:100px;height:40px;position:absolute;left:20px;top:30px}</style><div id=\"target\"></div>",
       "setupSource": null,
-      "probeSource": "(()=>({hit:document.elementFromPoint(25,35)===document.getElementById('target'),outside:document.elementFromPoint(400,300)===null}))()",
+      "probeSource": "(()=>({hit:document.elementFromPoint(25,35)===document.getElementById('target'),outside:document.elementFromPoint(700,500)===null}))()",
       "assertions": [
         {
           "id": "element-hit",
