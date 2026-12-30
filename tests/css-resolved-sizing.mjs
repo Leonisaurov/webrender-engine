@@ -78,9 +78,7 @@ try {
   assert.equal(result.values.inline.computed, '100px', 'non-replaced in-flow inline keeps computed width when used width does not apply');
 
   await page.evaluate(() => {
-    const element = document.getElementById('variable');
-    element.style.setProperty('--size', 'calc(25px + 35px)');
-    document.getElementById('percent-parent').style.width = '300px';
+    window.__ENGINE__.scriptRuntime.evalScript(`document.getElementById('variable').style.setProperty('--size', 'calc(25px + 35px)'); document.getElementById('percent-parent').style.width = '300px';`);
     window.__ENGINE__.invalidate('style'); window.__ENGINE__.flushLayout(); window.__ENGINE__.paint();
   });
   const dynamic = await page.evaluate(() => JSON.parse(window.__ENGINE__.scriptRuntime.evalScript(`JSON.stringify({variable:getComputedStyle(document.getElementById('variable')).width,percent:getComputedStyle(document.getElementById('percentage')).width})`)));
