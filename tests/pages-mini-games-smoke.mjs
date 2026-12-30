@@ -35,6 +35,16 @@ export async function smokeLuaMiniGames(page) {
   assert.ok(touching.touch,JSON.stringify(touching));
   console.log('PLAYGROUND_POLLITO_COLLISION_GEOMETRY_OK');
   await click('ch-restart');
+  await click('ch-start');
+  // Jump early enough to land on the first crate from above; a side impact
+  // remains lethal (previous check). Observe real support after landing.
+  await page.waitForFunction(()=>parseInt(window.__ENGINE__.document.getElementById('ch-distance').textContent)>=18,null,{timeout:5000});
+  await click('ch-jump');
+  await page.waitForFunction(()=>window.__ENGINE__.document.getElementById('ch-stage').getAttribute('data-support')==='crate',null,{timeout:5000});
+  assert.notEqual((await state('ch-status')).text,'Fin de partida');
+  assert.ok(!(await state('ch-player')).cls.includes('air'));
+  console.log('PLAYGROUND_POLLITO_TOP_LANDING_OK');
+  await click('ch-restart');
   console.log('PLAYGROUND_POLLITO_OK');
   await load('buscaminas','mine-1');
   // Check actual layout: the old repeat() grid rendered as one long row in Aurora.
