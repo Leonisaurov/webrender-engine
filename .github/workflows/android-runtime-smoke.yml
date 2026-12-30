@@ -215,6 +215,7 @@ jobs:
           browser_apk=android/runtime/build/runtime-smoke/aurora-browser-smoke.apk
           entries="$(unzip -Z1 "$browser_apk")"
           grep -Fxq "assets/aurora-engine.js" <<< "$entries"
+          grep -Fxq "assets/aurora-lab-catalog.json" <<< "$entries"
           grep -Fxq "assets/fixtures/hello.html" <<< "$entries"
           grep -Fxq "assets/fixtures/network.html" <<< "$entries"
           grep -Fxq "assets/fixtures/network.css" <<< "$entries"
@@ -231,7 +232,8 @@ jobs:
           mkdir -p "$RUNNER_TEMP/aurora-runtime-smoke"
           test -x "$(command -v google-chrome || command -v chromium || command -v chromium-browser || true)"
           export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
-          npm run typecheck 2>&1 | tee "$RUNNER_TEMP/aurora-runtime-smoke/engine-runtime-test.log"
+          node --test tests/android-playground-catalog.mjs 2>&1 | tee "$RUNNER_TEMP/aurora-runtime-smoke/engine-runtime-test.log"
+          npm run typecheck 2>&1 | tee -a "$RUNNER_TEMP/aurora-runtime-smoke/engine-runtime-test.log"
           npm run build 2>&1 | tee -a "$RUNNER_TEMP/aurora-runtime-smoke/engine-runtime-test.log"
           node scripts/serve.mjs --port 3000 --dir dist \
             > "$RUNNER_TEMP/aurora-runtime-smoke/dev-server.log" 2>&1 &
@@ -307,7 +309,7 @@ jobs:
           arch: x86_64
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
-          script: timeout --foreground 480s bash scripts/run-android-emulator-smoke.sh
+          script: timeout --foreground 720s bash scripts/run-android-emulator-smoke.sh
 
       - name: Upload APKs and emulator results
         if: always()
