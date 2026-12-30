@@ -49,7 +49,7 @@ async function runChromium() {
   const page = await browser.newPage({ viewport, deviceScaleFactor: 1 });
   try {
     await page.goto('about:blank');
-    const setup = 'document.body.innerHTML = ' + JSON.stringify(htmlMarkup) + "; const style=document.createElement('style'); style.textContent=" + JSON.stringify(sheetText) + "; document.head.appendChild(style);" + auroraSetup.slice(1).join('\n');
+    const setup = 'document.body.innerHTML = ' + JSON.stringify(htmlMarkup) + "; const style=document.createElement('style'); style.textContent=" + JSON.stringify(sheetText) + "; document.head.appendChild(style);" + auroraSetup.split('\n').slice(1).join('\n');
     await page.evaluate(source => (0, eval)(source), setup);
     const result = await page.evaluate(source => (0, eval)(source), measure);
     return result;
