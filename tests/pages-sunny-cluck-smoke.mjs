@@ -14,6 +14,26 @@ export async function smokeSunnyCluck(page) {
   await page.waitForFunction(()=>window.__ENGINE__.document.getElementById('stage').getAttribute('style')==='transform:scale(1.0000)',null,{timeout:3000});
   await canvasClick('overlay-primary');
   await page.waitForFunction(()=>window.__ENGINE__.document.getElementById('stage').getAttribute('data-state')==='playing',null,{timeout:3000});
+  // The render-slot wrappers must create no boxes of their own. Geometry of
+  // animated nodes must still be relative to the original stage, not wrappers.
+  const geometry=await page.evaluate(()=>{
+    const e=window.__ENGINE__;
+    e.flushLayout();
+    const stage=e.document.getElementById('stage')._primaryBox;
+    const positioned=['player','plat-1','plat-2','corn-1','nest'].map(id=>{
+      const node=e.document.getElementById(id),b=node._primaryBox,style=node.getAttribute('style');
+      return {id,x:b.x-stage.contentX,y:b.y-stage.contentY,
+        intendedX:Number(style.match(/left:(-?\d+)px/)[1]),intendedY:Number(style.match(/top:(-?\d+)px/)[1])};
+    });
+    return {width:stage.width,height:stage.height,positioned,
+      wrappers:e.document.querySelectorAll('.render-slot').map(n=>!!n._primaryBox)};
+  });
+  assert.equal(geometry.width,764);
+  assert.equal(geometry.height,404);
+  assert.ok(geometry.wrappers.length>40 && geometry.wrappers.every(box=>!box),'display:contents must not introduce layout boxes');
+  for(const p of geometry.positioned){
+    assert.ok(Math.abs(p.x-p.intendedX)<1 && Math.abs(p.y-p.intendedY)<1,JSON.stringify(p));
+  }
   const before=await page.evaluate(()=>parseInt(window.__ENGINE__.document.getElementById('player').getAttribute('style').match(/left:(-?\d+)/)[1]));
   await page.evaluate(()=>window.__ENGINE__.canvas.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',code:'ArrowRight',bubbles:true})));
   await page.waitForFunction(before=>parseInt(window.__ENGINE__.document.getElementById('player').getAttribute('style').match(/left:(-?\d+)/)[1])>before+8,before,{timeout:3000});

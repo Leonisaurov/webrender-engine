@@ -34,71 +34,74 @@ export const sunnyCluck = {
       <div id="stage" class="stage" data-theme="meadow" data-state="title" role="application" aria-label="Sunny Cluck 2D platformer">
         <div class="sky-layer" aria-hidden="true">
           <div class="sun-orb" id="sun-orb"></div>
-          <div class="star s1" id="star-1"></div>
-          <div class="star s2" id="star-2"></div>
-          <div class="star s3" id="star-3"></div>
-          <div class="star s4" id="star-4"></div>
-          <div class="star s5" id="star-5"></div>
-          <div class="star s6" id="star-6"></div>
-          <div class="cloud c1" id="cloud-1"></div>
-          <div class="cloud c2" id="cloud-2"></div>
-          <div class="cloud c3" id="cloud-3"></div>
+          <div class="render-slot"><div class="star s1" id="star-1"></div></div>
+          <div class="render-slot"><div class="star s2" id="star-2"></div></div>
+          <div class="render-slot"><div class="star s3" id="star-3"></div></div>
+          <div class="render-slot"><div class="star s4" id="star-4"></div></div>
+          <div class="render-slot"><div class="star s5" id="star-5"></div></div>
+          <div class="render-slot"><div class="star s6" id="star-6"></div></div>
+          <div class="render-slot"><div class="cloud c1" id="cloud-1"></div></div>
+          <div class="render-slot"><div class="cloud c2" id="cloud-2"></div></div>
+          <div class="render-slot"><div class="cloud c3" id="cloud-3"></div></div>
           <div class="hill hill-back"></div>
           <div class="hill hill-front"></div>
           <div class="fence-strip"></div>
         </div>
 
-        <div id="plat-1" class="plat"></div>
-        <div id="plat-2" class="plat"></div>
-        <div id="plat-3" class="plat"></div>
-        <div id="plat-4" class="plat"></div>
-        <div id="plat-5" class="plat"></div>
-        <div id="plat-6" class="plat"></div>
-        <div id="plat-7" class="plat"></div>
-        <div id="plat-8" class="plat"></div>
-        <div id="plat-9" class="plat"></div>
-        <div id="plat-10" class="plat"></div>
+        <div class="render-slot"><div id="plat-1" class="plat"></div></div>
+        <div class="render-slot"><div id="plat-2" class="plat"></div></div>
+        <div class="render-slot"><div id="plat-3" class="plat"></div></div>
+        <div class="render-slot"><div id="plat-4" class="plat"></div></div>
+        <div class="render-slot"><div id="plat-5" class="plat"></div></div>
+        <div class="render-slot"><div id="plat-6" class="plat"></div></div>
+        <div class="render-slot"><div id="plat-7" class="plat"></div></div>
+        <div class="render-slot"><div id="plat-8" class="plat"></div></div>
+        <div class="render-slot"><div id="plat-9" class="plat"></div></div>
+        <div class="render-slot"><div id="plat-10" class="plat"></div></div>
 
-        <div id="spring-1" class="spring"><span class="spring-band"></span></div>
-        <div id="spring-2" class="spring"><span class="spring-band"></span></div>
+        <div class="render-slot"><div id="spring-1" class="spring"><span class="spring-band"></span></div></div>
+        <div class="render-slot"><div id="spring-2" class="spring"><span class="spring-band"></span></div></div>
 
-        <div id="haz-1" class="hazard"><span class="spike sp1"></span><span class="spike sp2"></span><span class="spike sp3"></span></div>
-        <div id="haz-2" class="hazard"><span class="spike sp1"></span><span class="spike sp2"></span><span class="spike sp3"></span></div>
-        <div id="haz-3" class="hazard"><span class="spike sp1"></span><span class="spike sp2"></span><span class="spike sp3"></span></div>
-        <div id="haz-4" class="hazard"><span class="spike sp1"></span><span class="spike sp2"></span><span class="spike sp3"></span></div>
-        <div id="haz-5" class="hazard"><span class="spike sp1"></span><span class="spike sp2"></span><span class="spike sp3"></span></div>
+        <div class="render-slot"><div id="haz-1" class="hazard"><span class="spike sp1"></span><span class="spike sp2"></span><span class="spike sp3"></span></div></div>
+        <div class="render-slot"><div id="haz-2" class="hazard"><span class="spike sp1"></span><span class="spike sp2"></span><span class="spike sp3"></span></div></div>
+        <div class="render-slot"><div id="haz-3" class="hazard"><span class="spike sp1"></span><span class="spike sp2"></span><span class="spike sp3"></span></div></div>
+        <div class="render-slot"><div id="haz-4" class="hazard"><span class="spike sp1"></span><span class="spike sp2"></span><span class="spike sp3"></span></div></div>
+        <div class="render-slot"><div id="haz-5" class="hazard"><span class="spike sp1"></span><span class="spike sp2"></span><span class="spike sp3"></span></div></div>
 
-        <div id="corn-1" class="collectible" data-kind="corn"><span class="c-leaf"></span></div>
-        <div id="corn-2" class="collectible" data-kind="corn"><span class="c-leaf"></span></div>
-        <div id="corn-3" class="collectible" data-kind="corn"><span class="c-leaf"></span></div>
-        <div id="corn-4" class="collectible" data-kind="corn"><span class="c-leaf"></span></div>
-        <div id="corn-5" class="collectible" data-kind="corn"><span class="c-leaf"></span></div>
-        <div id="corn-6" class="collectible" data-kind="corn"><span class="c-leaf"></span></div>
-        <div id="corn-7" class="collectible" data-kind="corn"><span class="c-leaf"></span></div>
-        <div id="corn-8" class="collectible" data-kind="corn"><span class="c-leaf"></span></div>
+        <div class="render-slot"><div id="corn-1" class="collectible" data-kind="corn"><span class="c-leaf"></span></div></div>
+        <div class="render-slot"><div id="corn-2" class="collectible" data-kind="corn"><span class="c-leaf"></span></div></div>
+        <div class="render-slot"><div id="corn-3" class="collectible" data-kind="corn"><span class="c-leaf"></span></div></div>
+        <div class="render-slot"><div id="corn-4" class="collectible" data-kind="corn"><span class="c-leaf"></span></div></div>
+        <div class="render-slot"><div id="corn-5" class="collectible" data-kind="corn"><span class="c-leaf"></span></div></div>
+        <div class="render-slot"><div id="corn-6" class="collectible" data-kind="corn"><span class="c-leaf"></span></div></div>
+        <div class="render-slot"><div id="corn-7" class="collectible" data-kind="corn"><span class="c-leaf"></span></div></div>
+        <div class="render-slot"><div id="corn-8" class="collectible" data-kind="corn"><span class="c-leaf"></span></div></div>
 
-        <div id="enemy-1" class="enemy"><span class="e-eye e-l"></span><span class="e-eye e-r"></span><span class="e-spot"></span><span class="e-leg l1"></span><span class="e-leg l2"></span></div>
-        <div id="enemy-2" class="enemy"><span class="e-eye e-l"></span><span class="e-eye e-r"></span><span class="e-spot"></span><span class="e-leg l1"></span><span class="e-leg l2"></span></div>
-        <div id="enemy-3" class="enemy"><span class="e-eye e-l"></span><span class="e-eye e-r"></span><span class="e-spot"></span><span class="e-leg l1"></span><span class="e-leg l2"></span></div>
+        <div class="render-slot"><div id="enemy-1" class="enemy"><span class="e-eye e-l"></span><span class="e-eye e-r"></span><span class="e-spot"></span><span class="e-leg l1"></span><span class="e-leg l2"></span></div></div>
+        <div class="render-slot"><div id="enemy-2" class="enemy"><span class="e-eye e-l"></span><span class="e-eye e-r"></span><span class="e-spot"></span><span class="e-leg l1"></span><span class="e-leg l2"></span></div></div>
+        <div class="render-slot"><div id="enemy-3" class="enemy"><span class="e-eye e-l"></span><span class="e-eye e-r"></span><span class="e-spot"></span><span class="e-leg l1"></span><span class="e-leg l2"></span></div></div>
 
+        <div class="render-slot">
         <div id="nest" class="nest" aria-label="Goal nest">
-          <div id="nest-egg" class="nest-egg"></div>
+          <div class="render-slot"><div id="nest-egg" class="nest-egg"></div></div>
           <div class="nest-rim"></div>
           <div class="nest-base"></div>
-          <div id="nest-marker" class="nest-marker">▼</div>
+          <div class="render-slot"><div id="nest-marker" class="nest-marker">▼</div></div>
+        </div>
         </div>
 
-        <div id="part-1" class="particle"></div>
-        <div id="part-2" class="particle"></div>
-        <div id="part-3" class="particle"></div>
-        <div id="part-4" class="particle"></div>
-        <div id="part-5" class="particle"></div>
-        <div id="part-6" class="particle"></div>
+        <div class="render-slot"><div id="part-1" class="particle"></div></div>
+        <div class="render-slot"><div id="part-2" class="particle"></div></div>
+        <div class="render-slot"><div id="part-3" class="particle"></div></div>
+        <div class="render-slot"><div id="part-4" class="particle"></div></div>
+        <div class="render-slot"><div id="part-5" class="particle"></div></div>
+        <div class="render-slot"><div id="part-6" class="particle"></div></div>
 
-        <div id="player-shadow" class="player-shadow"></div>
+        <div class="render-slot"><div id="player-shadow" class="player-shadow"></div></div>
+        <div class="render-slot">
         <div id="player" class="chicken" data-pose="idle">
-          <span id="p-leg-l" class="c-leg leg-l"></span>
-          <span id="p-leg-r" class="c-leg leg-r"></span>
+          <span class="render-slot"><span id="p-leg-l" class="c-leg leg-l"></span></span>
+          <span class="render-slot"><span id="p-leg-r" class="c-leg leg-r"></span></span>
           <span class="c-tail"></span>
           <span class="c-body">
             <span class="c-belly"></span>
@@ -107,12 +110,14 @@ export const sunnyCluck = {
           <span class="c-comb-b"></span>
           <span class="c-wattle"></span>
           <span class="c-beak"></span>
-          <span id="p-eye" class="c-eye"><span class="c-glint"></span></span>
-          <span id="p-wing" class="c-wing"></span>
+          <span class="render-slot"><span id="p-eye" class="c-eye"><span class="c-glint"></span></span></span>
+          <span class="render-slot"><span id="p-wing" class="c-wing"></span></span>
+        </div>
         </div>
 
-        <div id="toast" class="toast"></div>
+        <div class="render-slot"><div id="toast" class="toast"></div></div>
 
+        <div class="render-slot">
         <div id="overlay" class="overlay" data-mode="title">
           <div class="overlay-card">
             <div class="overlay-chick" aria-hidden="true">
@@ -130,6 +135,7 @@ export const sunnyCluck = {
               <button type="button" id="overlay-secondary" class="ghost-btn">NEW RUN</button>
             </div>
           </div>
+        </div>
         </div>
       </div>
     </section>
@@ -288,6 +294,10 @@ button {
   border: 2px solid #121e18;
   background: linear-gradient(180deg, #4db6f5 0%, #9ae0ff 56%, #fff1be 100%);
 }
+
+/* Each object keeps its original formatting box and paint order, but style
+   mutations no longer invalidate unrelated DOM siblings. */
+.render-slot { display: contents; }
 
 /* Themes */
 .stage[data-theme="meadow"] {
@@ -1225,6 +1235,7 @@ local LEVELS = {
 -- Runtime state
 local mode = "title" -- "title", "playing", "levelclear", "gameover", "win"
 local levelIndex = 1
+local renderLevelDirty = true
 local score = 0
 local levelStartScore = 0
 local bestScore = 0
@@ -1408,6 +1419,7 @@ local function resetPlayerToSpawn()
 end
 
 local function loadLevel(idx, keepScore)
+  renderLevelDirty = true
   levelIndex = clamp(idx, 1, #LEVELS)
   local lv = LEVELS[levelIndex]
   setAttr("stage", "data-theme", lv.theme)
@@ -1843,7 +1855,7 @@ local function renderScene()
     if theme == "twilight" then
       local op = 0.55 + 0.45 * math.sin(tick * 0.08 + i * 1.4)
       setStyle("star-" .. i, "opacity:" .. string.format("%.2f", op))
-    else
+    elseif renderLevelDirty then
       setStyle("star-" .. i, "opacity:0")
     end
   end
@@ -1852,10 +1864,10 @@ local function renderScene()
   for i = 1, MAX_PLATS do
     local p = plats[i]
     local id = "plat-" .. i
-    if p then
-      setAttr(id, "data-kind", p.kind)
+    if p and (renderLevelDirty or p.kind == "moving") then
+      if renderLevelDirty then setAttr(id, "data-kind", p.kind) end
       setStyle(id, "display:block;left:" .. fmt(p.x) .. "px;top:" .. fmt(p.y) .. "px;width:" .. fmt(p.w) .. "px;height:" .. fmt(p.h) .. "px")
-    else
+    elseif not p and renderLevelDirty then
       setStyle(id, "display:none")
     end
   end
@@ -1866,22 +1878,28 @@ local function renderScene()
     local id = "spring-" .. i
     if s then
       local sy = s.compress > 0 and 5 or 0
-      local sh = s.h - sy
-      setStyle(id, "display:block;left:" .. fmt(s.x) .. "px;top:" .. fmt(s.y + sy) .. "px;width:" .. fmt(s.w) .. "px;height:" .. fmt(sh) .. "px")
-    else
+      if renderLevelDirty or s.renderCompression ~= sy then
+        local sh = s.h - sy
+        setStyle(id, "display:block;left:" .. fmt(s.x) .. "px;top:" .. fmt(s.y + sy) .. "px;width:" .. fmt(s.w) .. "px;height:" .. fmt(sh) .. "px")
+        s.renderCompression = sy
+      end
+    elseif renderLevelDirty then
       setStyle(id, "display:none")
     end
   end
 
-  -- Hazards
-  for i = 1, MAX_HAZARDS do
-    local h = hazards[i]
-    local id = "haz-" .. i
-    if h then
-      setStyle(id, "display:block;left:" .. fmt(h.x) .. "px;top:" .. fmt(h.y) .. "px;width:" .. fmt(h.w) .. "px;height:" .. fmt(h.h) .. "px")
-    else
-      setStyle(id, "display:none")
+  if renderLevelDirty then
+    -- Hazards
+    for i = 1, MAX_HAZARDS do
+      local h = hazards[i]
+      local id = "haz-" .. i
+      if h then
+        setStyle(id, "display:block;left:" .. fmt(h.x) .. "px;top:" .. fmt(h.y) .. "px;width:" .. fmt(h.w) .. "px;height:" .. fmt(h.h) .. "px")
+      else
+        setStyle(id, "display:none")
+      end
     end
+
   end
 
   -- Collectibles
@@ -1890,7 +1908,7 @@ local function renderScene()
     local id = "corn-" .. i
     if it and not it.collected then
       local bob = math.sin(tick * 0.14 + i * 0.9) * 3.5
-      setAttr(id, "data-kind", it.kind)
+      if renderLevelDirty then setAttr(id, "data-kind", it.kind) end
       setStyle(id, "display:block;left:" .. fmt(it.x) .. "px;top:" .. fmt(it.y + bob) .. "px")
     else
       setStyle(id, "display:none")
@@ -1910,7 +1928,9 @@ local function renderScene()
   end
 
   -- Goal nest
-  setStyle("nest", "left:" .. fmt(nestX) .. "px;top:" .. fmt(nestY) .. "px")
+  if renderLevelDirty then
+    setStyle("nest", "left:" .. fmt(nestX) .. "px;top:" .. fmt(nestY) .. "px")
+  end
   local eggBob = math.sin(tick * 0.1) * 2
   setStyle("nest-egg", "top:" .. fmt(6 + eggBob) .. "px")
   setStyle("nest-marker", "top:" .. fmt(-18 + math.sin(tick * 0.18) * 3) .. "px")
@@ -1997,6 +2017,7 @@ local function renderScene()
   setAttr("btn-left", "data-active", leftHeld() and "true" or "false")
   setAttr("btn-right", "data-active", rightHeld() and "true" or "false")
   setAttr("btn-jump", "data-active", jumpHeld() and "true" or "false")
+  renderLevelDirty = false
 end
 
 local lastWidth = nil
