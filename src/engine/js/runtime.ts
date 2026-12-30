@@ -234,7 +234,14 @@ export class ScriptRuntime {
         }
         const executed = result.value;
         result.dispose();
-        if (executed <= 0 || performance.now() - this.taskStartTime > this.taskBudgetMs) break;
+        if (executed <= 0) break;
+        if (performance.now() - this.taskStartTime > this.taskBudgetMs) {
+          this.onError(new Error(`guest microtask checkpoint exceeded the ${this.taskBudgetMs} ms execution budget`), 'microtask');
+          break;
+        }
+      }
+      if (batches > 10000 && this.vm === vm && this.ctx === ctx) {
+        this.onError(new Error('guest microtask checkpoint exceeded the 10000-batch safety bound'), 'microtask');
       }
     } finally {
       this.pumpingGuestJobs = false;

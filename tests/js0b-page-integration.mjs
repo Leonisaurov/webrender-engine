@@ -84,6 +84,7 @@ try {
     return { order, callbackOrder, hostEventOrder, fifo, nested, asyncOrder, afterThrow, callbackErrorObserved, microtaskErrorObserved, disposedContext: runtime.ctx === null, disposedCall,
       recursiveLoopBounded: loopElapsedMs < 3500, recursiveLoopElapsedMs: loopElapsedMs, interruptionReported: !!loopDiagnostic, loopDiagnostic };
   });
+  console.log('JS1A_PAGE_MICROTASKS_OBSERVED ' + JSON.stringify(microtasks));
   assert.deepEqual(microtasks.order.secondSaw, ['first', 'microtask'], 'the throwing classic script gets a microtask checkpoint before the next classic script');
   assert.deepEqual(microtasks.order.order, ['first', 'microtask', 'second'], 'classic scripts and the checkpoint retain task order');
   assert.deepEqual(microtasks.callbackOrder, ['callback', 'reaction'], 'a throwing host-invoked guest callback gets its checkpoint');

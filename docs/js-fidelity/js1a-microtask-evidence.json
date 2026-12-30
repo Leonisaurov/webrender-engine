@@ -32,7 +32,8 @@
     "cause": [
       "evalScript and callFunction only pumped jobs on successful unwrap paths.",
       "The pump treated executePendingJobs as a number although quickjs-emscripten-core 0.32.0 returns a disposable success/error result object.",
-      "queueMicrotask queued guest callbacks through a host Promise, separating them from the QuickJS Promise job queue."
+      "queueMicrotask queued guest callbacks through a host Promise, separating them from the QuickJS Promise job queue.",
+      "A successful bounded pending-job batch could cross the task deadline and stop without an Aurora diagnostic."
     ],
     "packageContract": "QuickJSRuntime.executePendingJobs(maxJobsToExecute?) returns DisposableResult<number, QuickJSHandle & { context: QuickJSContext }>; success.value is jobs executed; failure.error is the job exception handle; both results require disposal."
   },
