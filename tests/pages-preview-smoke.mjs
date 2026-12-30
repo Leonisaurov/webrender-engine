@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { deflateRawSync } from 'node:zlib';
 import { smokeLuaMiniGames } from './pages-mini-games-smoke.mjs';
+import { smokeSunnyCluck } from './pages-sunny-cluck-smoke.mjs';
 import { spawn } from 'node:child_process';
 import pw from './cdp.mjs';
 import { mkdtemp, symlink, rm } from 'node:fs/promises';
@@ -433,6 +434,7 @@ try{
   assert.deepEqual(await page.evaluate(()=>Object.fromEntries(['html','css','lua'].map(key=>[key,document.getElementById('play-'+key).value]))),legacy);
   console.log('PLAYGROUND_CUSTOM_DRAFTS_OK');
   await smokeLuaMiniGames(page);
+  await smokeSunnyCluck(page);
   // Drop and import files into a distinct saved slot. Full index.html retains
   // body classes, external local stylesheet, and real Lua callback.
   const importSources=[
