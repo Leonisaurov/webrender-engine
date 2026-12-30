@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { readdir, readFile, writeFile, rm, cp, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
+import { build } from 'esbuild';
 const commit = execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim();
 const version = commit.slice(0,12);
 
@@ -130,14 +131,14 @@ let playground = playgroundBase
   .replace('<body>', '<body data-aurora-playground="true">')
   .replace('<title>Aurora — motor de renderizado propio</title>', '<title>Aurora · Laboratorio Lua</title>')
   .replace('<span>motor de renderizado propio</span>', '<span>laboratorio HTML · CSS · Lua</span>')
-  .replace('</header>', '<a class="ghost" href="index.html">← Comparador</a><button type="button" class="primary" id="play-run">▶ Ejecutar</button><button type="button" class="ghost" id="play-fit">Ajustar vista</button><button type="button" class="ghost" id="play-export">Exportar HTML</button><span id="play-state" role="status">Preparando…</span></header>')
+  .replace('</header>', '<a class="ghost" href="index.html">← Comparador</a><button type="button" class="ghost" id="play-fit">Ajustar vista</button><button type="button" class="ghost" id="play-export">Exportar HTML</button><span id="play-state" role="status">Preparando…</span></header>')
   .replace('<section id="stage"', playgroundControls + '<section id="stage"')
   .replace('</head>', '<link rel="stylesheet" href="assets/pages-playground.css?v=' + version + '" /></head>')
   .replace('src="assets/app.js"', 'src="assets/app.js?v=' + version + '"')
   .replace('</body>', '<script type="module" src="assets/pages-playground.js?v=' + version + '"></script></body>');
 await writeFile('dist/playground.html',playground);
 await writeFile('dist/assets/pages-playground.css',await readFile('scripts/pages-playground.css'));
-await writeFile('dist/assets/pages-playground.js',await readFile('scripts/pages-playground.js'));
+await build({entryPoints:['scripts/pages-playground.js'],outfile:'dist/assets/pages-playground.js',bundle:true,format:'esm',platform:'browser',target:'es2020',minify:true,legalComments:'linked'});
 async function rewrite(dir) {
   for (const entry of await readdir(dir, { withFileTypes: true })) {
     const path = join(dir, entry.name);

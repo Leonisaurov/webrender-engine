@@ -83,8 +83,11 @@ function appendConsole(entry: ConsoleEntry) {
   const message = document.createElement('span');
   message.textContent = entry.parts.map((p) => (typeof p === 'object' ? safeJson(p) : String(p))).join(' ');
   line.append(time, source, message);
+  const scroller = isPlayground ? $('#tab-console') : consoleOutput;
+  const follow = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 36;
   consoleOutput.appendChild(line);
-  consoleOutput.scrollTop = consoleOutput.scrollHeight;
+  while (consoleOutput.childElementCount > 400) consoleOutput.firstElementChild?.remove();
+  if (follow || !isPlayground) scroller.scrollTop = scroller.scrollHeight;
   updateConsoleCount();
 }
 
@@ -370,6 +373,23 @@ function renderPresetOptions(w: number, h: number) {
   viewportPreset.value = current;
 }
 
+function playgroundViewportSpace() {
+  const stage = $('#stage');
+  const cs = getComputedStyle(stage);
+  const horizontal = parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight);
+  const vertical = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom);
+  const caption = getComputedStyle(stageCaption);
+  const captionSpace = Math.max(16, stageCaption.offsetHeight) + parseFloat(caption.marginTop) + parseFloat(caption.marginBottom);
+  return {width: Math.max(1, Math.floor(stage.clientWidth - horizontal - 1)), height: Math.max(1, Math.floor(stage.clientHeight - vertical - captionSpace - 1))};
+}
+function fitPlaygroundDisplay() {
+  if (!isPlayground || !engine) return;
+  const space = playgroundViewportSpace(), {width,height} = engine.viewport;
+  const scale = Math.min(1, space.width / width, space.height / height);
+  canvas.style.width = `${Math.max(1, Math.floor(width * scale))}px`;
+  canvas.style.height = `${Math.max(1, Math.floor(height * scale))}px`;
+  stageCaption.textContent = `Aurora · viewport ${width}×${height} · zoom ${Math.round(scale*100)}% · dpr ${engine.dpr}`;
+}
 function applyViewport(w: number, h: number) {
   const width = Math.max(200, Math.round(w));
   const height = Math.max(200, Math.round(h));
@@ -384,11 +404,13 @@ function applyViewport(w: number, h: number) {
   canvas.style.height = `${height}px`;
   engine.setViewport(width, height);
   updateCaption();
+  fitPlaygroundDisplay();
 }
 
 function updateCaption() {
   const w = engine?.viewport.width ?? 0;
   const h = engine?.viewport.height ?? 0;
+  if (isPlayground) { fitPlaygroundDisplay(); return; }
   stageCaption.textContent = `renderizado por el motor Aurora · canvas ${w}×${h} · dpr ${engine?.dpr ?? 1}`;
 }
 
@@ -506,8 +528,9 @@ async function boot() {
   const params = new URLSearchParams(window.location.search);
   const paramW = parseInt(params.get('vw') ?? '', 10);
   const paramH = parseInt(params.get('vh') ?? '', 10);
-  const initialWidth = Number.isFinite(paramW) ? paramW : isPlayground ? Math.max(300, Math.min(1440, $('#stage').clientWidth - 32)) : Math.min(1440, Math.max(320, window.innerWidth - 440));
-  const initialHeight = Number.isFinite(paramH) ? paramH : isPlayground ? Math.max(280, Math.min(900, $('#stage').clientHeight - 45)) : Math.min(900, Math.max(400, window.innerHeight - 130));
+  const fit = isPlayground ? playgroundViewportSpace() : null;
+  const initialWidth = Number.isFinite(paramW) ? paramW : fit ? Math.max(200, Math.min(1440, fit.width)) : Math.min(1440, Math.max(320, window.innerWidth - 440));
+  const initialHeight = Number.isFinite(paramH) ? paramH : fit ? Math.max(200, Math.min(900, fit.height)) : Math.min(900, Math.max(400, window.innerHeight - 130));
   // Expuesto para pruebas y automatización (CDP).
   (window as any).__auroraSetViewport = (w: number, h: number) => applyViewport(w, h);
   engine = new RenderEngine({
@@ -556,6 +579,10 @@ async function boot() {
   updateConsoleCount();
   updateConsoleLoop();
   if (isPlayground) {
+    (window as any).__auroraFitPlayground = () => {const space=playgroundViewportSpace();applyViewport(space.width,space.height);};
+    const observer=new ResizeObserver(fitPlaygroundDisplay);
+    observer.observe($('#stage'));
+    window.addEventListener('beforeunload', () => observer.disconnect(), {once:true});
     (window as any).__auroraRunPlayground = async (source: string) => {
       entries.length = 0;
       consoleOutput.replaceChildren();

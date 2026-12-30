@@ -193,6 +193,34 @@ try{
   await page.waitForFunction(()=>window.__ENGINE__?.ready&&window.__ENGINE__.document?.getElementById('lab-result')?.textContent==='Lua propio'&&document.getElementById('console-output').textContent.includes('prueba de consola'),null,{timeout:30000});
   assert.equal(await page.evaluate(()=>!!window.__ENGINE__.scriptRuntime),false);
   console.log('PLAYGROUND_EDIT_EXECUTE_LUA_OK');
+  // A real editor with independent language states, syntax styles and line numbers.
+  await page.waitForFunction(()=>!!document.querySelector('#play-code-editor .cm-lineNumbers') && !!document.querySelector('#play-code-editor .cm-content'),null,{timeout:10000});
+  assert.equal(await page.evaluate(()=>document.getElementById('play-run').closest('#play-editor')!==null),true);
+  await page.evaluate(()=>window.__auroraSetViewport(1440,900));
+  await page.waitForFunction(()=>{const s=document.getElementById('stage'),c=document.getElementById('document-canvas').getBoundingClientRect();return window.__ENGINE__.viewport.width===1440 && c.width<=s.clientWidth && c.height<=s.clientHeight && s.scrollWidth<=s.clientWidth+1 && s.scrollHeight<=s.clientHeight+1;},null,{timeout:10000});
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollHeight<=document.documentElement.clientHeight+1),true);
+  await page.evaluate(()=>document.getElementById('play-fit').click());
+  assert.equal(await page.evaluate(()=>document.querySelector('#play-code-editor .cm-lineWrapping')!==null),true);
+  await page.evaluate(()=>{
+    document.getElementById('play-tab-lua').click();
+    const field=document.getElementById('play-lua');field.value='docu';field.dispatchEvent(new Event('input',{bubbles:true}));
+    const ed=document.querySelector('#play-code-editor .cm-content');ed.focus();
+  });
+  await page.send('Input.dispatchKeyEvent',{type:'keyDown',key:'End',code:'End'});
+  await page.send('Input.dispatchKeyEvent',{type:'keyUp',key:'End',code:'End'});
+  await page.send('Input.dispatchKeyEvent',{type:'keyDown',key:' ',code:'Space',modifiers:2});
+  await page.send('Input.dispatchKeyEvent',{type:'keyUp',key:' ',code:'Space',modifiers:2});
+  await page.waitForFunction(()=>document.querySelector('.cm-tooltip-autocomplete')?.textContent.includes('document'),null,{timeout:10000});
+  await page.send('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape'});
+  await page.send('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape'});
+  console.log('PLAYGROUND_EDITOR_FIT_COMPLETION_OK');
+  // Example loader populates real multiline code in every language.
+  await page.evaluate(()=>{
+    window.confirm=()=>true;document.getElementById('play-example').value='counter';document.getElementById('play-load-example').click();
+  });
+  await page.waitForFunction(()=>window.__ENGINE__?.ready && window.__ENGINE__.document?.getElementById('value')?.textContent==='0' && !document.getElementById('play-run').disabled,null,{timeout:30000});
+  assert.ok(await page.evaluate(()=>['html','css','lua'].every(lang=>document.getElementById('play-'+lang).value.split('\n').length>5)));
+  console.log('PLAYGROUND_MULTILINE_EXAMPLES_OK');
   await page.evaluate(()=>{
     const field=document.getElementById('play-lua');field.value='error("prueba-error-lua")';field.dispatchEvent(new Event('input',{bubbles:true}));document.getElementById('play-run').click();
   });
