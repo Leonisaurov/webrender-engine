@@ -9,6 +9,11 @@ key="$dir/aurora-smoke.p12"
 pass="$dir/password"
 for cmd in gh keytool openssl base64; do command -v "$cmd" >/dev/null || { echo "Missing $cmd" >&2; exit 1; }; done
 existing="$(gh secret list --repo "$repo" --json name --jq '.[].name')"
+if grep -Fxq AURORA_ANDROID_KEYSTORE_B64 <<<"$existing" && grep -Fxq AURORA_ANDROID_KEYSTORE_PASSWORD <<<"$existing"; then
+  echo "Both signing secrets already exist; refusing to overwrite or rotate the signing identity."
+  echo "If the key is valid, require it with: gh variable set AURORA_ANDROID_REQUIRE_STABLE_SIGNING --repo $repo --body 1"
+  exit 0
+fi
 if [[ -e "$key" || -e "$pass" ]]; then
   [[ -f "$key" && -f "$pass" && ! -L "$key" && ! -L "$pass" ]] || { echo "Incomplete local key backup; refusing rotation." >&2; exit 1; }
 elif grep -Eq '^AURORA_ANDROID_KEYSTORE_(B64|PASSWORD)$' <<<"$existing"; then
