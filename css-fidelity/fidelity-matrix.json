@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "sourceDigest": "5045cdfe7d40b2e2249e9be7a78642f4ea38246473ac4b53fc6fa00605b95e97",
+  "sourceDigest": "6d03e53b31e8c03cd1bd0213745041ae553abbd98a4128a2f763558c0b47a855",
   "evidenceCaseCount": 18,
   "assertionCount": 32,
   "dimensions": [
@@ -550,7 +550,38 @@
       "dimension": "cascade-precedence",
       "status": "UNTESTED",
       "currentSubcases": [],
-      "historicalSubcases": [
+      "historicalSubcases": [],
+      "staleSubcases": [
+        {
+          "assertionId": "historical.run-52719120453.custom-property-case-identity",
+          "caseId": "historical:run-52719120453:custom-property-pre-fix",
+          "status": "FAIL",
+          "historical": true,
+          "completeDimension": false,
+          "expected": {
+            "--Size": "40px",
+            "--size": "80px",
+            "width": "40px",
+            "removeUpperPreservesLower": "75px"
+          },
+          "observed": {
+            "aurora": {
+              "--Size": "",
+              "--size": "80px",
+              "width": "240px",
+              "removeUpperPreservesLower": ""
+            },
+            "chromium": {
+              "--Size": "40px",
+              "--size": "80px",
+              "width": "40px",
+              "removeUpperPreservesLower": "75px"
+            }
+          },
+          "limitations": [
+            "Historical pre-fix measurement. The runner completed, but the original probe recorded measurements without assertions; Chromium values and the pinned CSS Variables/CSSOM rules supply the expected values."
+          ]
+        },
         {
           "assertionId": "current.run-52721186893.custom-property-case-identity",
           "caseId": "historical:run-52721186893:custom-property-resolution",
@@ -621,46 +652,15 @@
           ]
         }
       ],
-      "staleSubcases": [
-        {
-          "assertionId": "historical.run-52719120453.custom-property-case-identity",
-          "caseId": "historical:run-52719120453:custom-property-pre-fix",
-          "status": "FAIL",
-          "historical": true,
-          "completeDimension": false,
-          "expected": {
-            "--Size": "40px",
-            "--size": "80px",
-            "width": "40px",
-            "removeUpperPreservesLower": "75px"
-          },
-          "observed": {
-            "aurora": {
-              "--Size": "",
-              "--size": "80px",
-              "width": "240px",
-              "removeUpperPreservesLower": ""
-            },
-            "chromium": {
-              "--Size": "40px",
-              "--size": "80px",
-              "width": "40px",
-              "removeUpperPreservesLower": "75px"
-            }
-          },
-          "limitations": [
-            "Historical pre-fix measurement. The runner completed, but the original probe recorded measurements without assertions; Chromium values and the pinned CSS Variables/CSSOM rules supply the expected values."
-          ]
-        }
-      ],
-      "reasons": [],
-      "historicalStatus": "PARTIAL"
+      "reasons": []
     },
     {
       "inventoryId": "api:CSSStyleDeclaration",
       "dimension": "computed-value",
-      "status": "PARTIAL",
-      "currentSubcases": [
+      "status": "UNTESTED",
+      "currentSubcases": [],
+      "historicalSubcases": [],
+      "staleSubcases": [
         {
           "assertionId": "current.run-52722800138.custom-property-production-paths",
           "caseId": "current:run-52722800138:custom-property-resolution",
@@ -830,8 +830,6 @@
           ]
         }
       ],
-      "historicalSubcases": [],
-      "staleSubcases": [],
       "reasons": []
     },
     {
@@ -8144,8 +8142,64 @@
     {
       "inventoryId": "canonical-longhand:color",
       "dimension": "computed-value",
-      "status": "PARTIAL",
-      "currentSubcases": [
+      "status": "UNTESTED",
+      "currentSubcases": [],
+      "historicalSubcases": [],
+      "staleSubcases": [
+        {
+          "assertionId": "historical.run-52719120453.custom-property-empty-and-invalid",
+          "caseId": "historical:run-52719120453:custom-property-pre-fix",
+          "status": "FAIL",
+          "historical": true,
+          "completeDimension": false,
+          "expected": {
+            "emptyCustomProperty": {
+              "specified": "--empty: ;",
+              "color": "rgb(0, 0, 200)"
+            },
+            "invalidSubstitutedColor": "rgb(0, 0, 200)"
+          },
+          "observed": {
+            "aurora": {
+              "emptyCustomProperty": "--empty was removed; fallback color rgb(7, 8, 9)",
+              "invalidSubstitutedColor": "12px"
+            },
+            "chromium": {
+              "emptyCustomProperty": "--empty: ;",
+              "invalidSubstitutedColor": "rgb(0, 0, 200)"
+            }
+          },
+          "limitations": [
+            "Historical pre-fix measurement; custom-property empty token sequence and computed-time invalidity were independently measured."
+          ]
+        },
+        {
+          "assertionId": "current.run-52721186893.custom-property-empty-invalid",
+          "caseId": "historical:run-52721186893:custom-property-resolution",
+          "status": "PARTIAL",
+          "historical": true,
+          "completeDimension": false,
+          "expected": {
+            "emptyVariable": "fallback is suppressed; inherited color rgb(0, 0, 200)",
+            "badColorTokens": "inherited color rgb(0, 0, 200)",
+            "missingVarInCalc": "auto used width 240px"
+          },
+          "observed": {
+            "aurora": {
+              "emptyVariableColor": "rgb(0, 0, 200)",
+              "badColorTokens": "rgb(0, 0, 200)",
+              "missingVarCalcWidth": "240px"
+            },
+            "chromium": {
+              "emptyVariableColor": "rgb(0, 0, 200)",
+              "badColorTokens": "rgb(0, 0, 200)",
+              "missingVarCalcWidth": "240px"
+            }
+          },
+          "limitations": [
+            "The missing-variable calculation is one sizing subcase; no broad value-grammar claim is made."
+          ]
+        },
         {
           "assertionId": "current.run-52722800138.custom-property-production-paths",
           "caseId": "current:run-52722800138:custom-property-resolution",
@@ -8315,66 +8369,7 @@
           ]
         }
       ],
-      "historicalSubcases": [
-        {
-          "assertionId": "current.run-52721186893.custom-property-empty-invalid",
-          "caseId": "historical:run-52721186893:custom-property-resolution",
-          "status": "PARTIAL",
-          "historical": true,
-          "completeDimension": false,
-          "expected": {
-            "emptyVariable": "fallback is suppressed; inherited color rgb(0, 0, 200)",
-            "badColorTokens": "inherited color rgb(0, 0, 200)",
-            "missingVarInCalc": "auto used width 240px"
-          },
-          "observed": {
-            "aurora": {
-              "emptyVariableColor": "rgb(0, 0, 200)",
-              "badColorTokens": "rgb(0, 0, 200)",
-              "missingVarCalcWidth": "240px"
-            },
-            "chromium": {
-              "emptyVariableColor": "rgb(0, 0, 200)",
-              "badColorTokens": "rgb(0, 0, 200)",
-              "missingVarCalcWidth": "240px"
-            }
-          },
-          "limitations": [
-            "The missing-variable calculation is one sizing subcase; no broad value-grammar claim is made."
-          ]
-        }
-      ],
-      "staleSubcases": [
-        {
-          "assertionId": "historical.run-52719120453.custom-property-empty-and-invalid",
-          "caseId": "historical:run-52719120453:custom-property-pre-fix",
-          "status": "FAIL",
-          "historical": true,
-          "completeDimension": false,
-          "expected": {
-            "emptyCustomProperty": {
-              "specified": "--empty: ;",
-              "color": "rgb(0, 0, 200)"
-            },
-            "invalidSubstitutedColor": "rgb(0, 0, 200)"
-          },
-          "observed": {
-            "aurora": {
-              "emptyCustomProperty": "--empty was removed; fallback color rgb(7, 8, 9)",
-              "invalidSubstitutedColor": "12px"
-            },
-            "chromium": {
-              "emptyCustomProperty": "--empty: ;",
-              "invalidSubstitutedColor": "rgb(0, 0, 200)"
-            }
-          },
-          "limitations": [
-            "Historical pre-fix measurement; custom-property empty token sequence and computed-time invalidity were independently measured."
-          ]
-        }
-      ],
-      "reasons": [],
-      "historicalStatus": "PARTIAL"
+      "reasons": []
     },
     {
       "inventoryId": "canonical-longhand:color",
@@ -13174,8 +13169,10 @@
     {
       "inventoryId": "canonical-longhand:height",
       "dimension": "computed-value",
-      "status": "PARTIAL",
-      "currentSubcases": [
+      "status": "UNTESTED",
+      "currentSubcases": [],
+      "historicalSubcases": [],
+      "staleSubcases": [
         {
           "assertionId": "current.run-52709492405.resolved-sizing.box-model",
           "caseId": "current:run-52709492405:resolved-sizing-production-fixture",
@@ -13252,8 +13249,6 @@
           ]
         }
       ],
-      "historicalSubcases": [],
-      "staleSubcases": [],
       "reasons": []
     },
     {
@@ -13281,8 +13276,10 @@
     {
       "inventoryId": "canonical-longhand:height",
       "dimension": "dynamic-behavior",
-      "status": "PARTIAL",
-      "currentSubcases": [
+      "status": "UNTESTED",
+      "currentSubcases": [],
+      "historicalSubcases": [],
+      "staleSubcases": [
         {
           "assertionId": "current.run-52709492405.resolved-sizing.dynamic-recalculation",
           "caseId": "current:run-52709492405:resolved-sizing-production-fixture",
@@ -13320,8 +13317,6 @@
           ]
         }
       ],
-      "historicalSubcases": [],
-      "staleSubcases": [],
       "reasons": []
     },
     {
@@ -26302,8 +26297,46 @@
     {
       "inventoryId": "canonical-longhand:width",
       "dimension": "computed-value",
-      "status": "PARTIAL",
-      "currentSubcases": [
+      "status": "UNTESTED",
+      "currentSubcases": [],
+      "historicalSubcases": [],
+      "staleSubcases": [
+        {
+          "assertionId": "current.run-52701404975.sizing.computed-width",
+          "caseId": "current:run-52701404975:sizing-invalid-declaration-recovery",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": "After invalid trailing declaration recovery, computed width is 100px.",
+          "observed": "Aurora getComputedStyle(target).width returned 100px for the isolated width:100px;width:invalid case.",
+          "limitations": [
+            "The original direct calc() computed serialization discrepancy is separately recorded as CSS-0C-COMPUTED-001."
+          ]
+        },
+        {
+          "assertionId": "current.run-52701404975.parse-computed-basic.computed-width",
+          "caseId": "current:run-52701404975:differential-computed-width-findings",
+          "status": "FAIL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": "100px",
+          "observed": "Aurora: calc(40px + 60px); Chromium 158.0.8127.0: 100px.",
+          "limitations": [
+            "The trailing invalid width declaration was discarded; the remaining mismatch is computed calc serialization, not declaration recovery."
+          ]
+        },
+        {
+          "assertionId": "current.run-52701404975.variables-inheritance-computed.width",
+          "caseId": "current:run-52701404975:differential-computed-width-findings",
+          "status": "FAIL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": "100px",
+          "observed": "Aurora: calc(30px + 70px); Chromium 158.0.8127.0: 100px.",
+          "limitations": [
+            "Variable-substituted computed-value resolution remains deferred to CSS-1B."
+          ]
+        },
         {
           "assertionId": "current.run-52709492405.parse-computed-basic.resolved-width",
           "caseId": "current:run-52709492405:resolved-sizing-differential",
@@ -26451,6 +26484,155 @@
           },
           "limitations": [
             "This is not native Android runtime qualification; automatic Android instrumentation is a separate workflow gate."
+          ]
+        },
+        {
+          "assertionId": "historical.run-52719120453.custom-property-cycles",
+          "caseId": "historical:run-52719120453:custom-property-pre-fix",
+          "status": "FAIL",
+          "historical": true,
+          "completeDimension": false,
+          "expected": {
+            "selfCycleWidthFallback": "12px",
+            "mutualCycleWidthFallback": "3px",
+            "cycleProperties": "guaranteed-invalid"
+          },
+          "observed": {
+            "aurora": {
+              "selfCycleWidthFallback": "11px",
+              "mutualCycleWidthFallback": "1px",
+              "cycleProperties": {
+                "--a": "1px",
+                "--b": "1px"
+              }
+            },
+            "chromium": {
+              "selfCycleWidthFallback": "12px",
+              "mutualCycleWidthFallback": "3px",
+              "cycleProperties": {
+                "--a": "",
+                "--b": ""
+              }
+            }
+          },
+          "limitations": [
+            "The sample covers self and mutual cycles, including dependencies inside fallback arguments; it does not claim exhaustive graph-size coverage."
+          ]
+        },
+        {
+          "assertionId": "historical.run-52719120453.custom-property-token-scanning",
+          "caseId": "historical:run-52719120453:custom-property-pre-fix",
+          "status": "FAIL",
+          "historical": true,
+          "completeDimension": false,
+          "expected": {
+            "stringContent": "\\\"var(--missing)\\\"",
+            "uppercaseVarWidth": "45px"
+          },
+          "observed": {
+            "aurora": {
+              "stringContent": "\\\"\\\"",
+              "uppercaseVarWidth": "240px"
+            },
+            "chromium": {
+              "stringContent": "\\\"var(--missing)\\\"",
+              "uppercaseVarWidth": "45px"
+            }
+          },
+          "limitations": [
+            "Historical pre-fix measurement; this bounded set does not establish support for escaped var function identifiers."
+          ]
+        },
+        {
+          "assertionId": "current.run-52721186893.custom-property-empty-invalid",
+          "caseId": "historical:run-52721186893:custom-property-resolution",
+          "status": "PARTIAL",
+          "historical": true,
+          "completeDimension": false,
+          "expected": {
+            "emptyVariable": "fallback is suppressed; inherited color rgb(0, 0, 200)",
+            "badColorTokens": "inherited color rgb(0, 0, 200)",
+            "missingVarInCalc": "auto used width 240px"
+          },
+          "observed": {
+            "aurora": {
+              "emptyVariableColor": "rgb(0, 0, 200)",
+              "badColorTokens": "rgb(0, 0, 200)",
+              "missingVarCalcWidth": "240px"
+            },
+            "chromium": {
+              "emptyVariableColor": "rgb(0, 0, 200)",
+              "badColorTokens": "rgb(0, 0, 200)",
+              "missingVarCalcWidth": "240px"
+            }
+          },
+          "limitations": [
+            "The missing-variable calculation is one sizing subcase; no broad value-grammar claim is made."
+          ]
+        },
+        {
+          "assertionId": "current.run-52721186893.custom-property-cycles-inheritance",
+          "caseId": "historical:run-52721186893:custom-property-resolution",
+          "status": "PARTIAL",
+          "historical": true,
+          "completeDimension": false,
+          "expected": {
+            "selfCycle": "12px fallback",
+            "mutualCycle": "3px fallback",
+            "forwardChain": "30px",
+            "reverseChain": "30px",
+            "inheritedResolvedValue": {
+              "parent": "40px",
+              "child": "40px",
+              "childBase": "80px"
+            }
+          },
+          "observed": {
+            "aurora": {
+              "selfCycleHeight": "12px",
+              "mutualCycleWidth": "3px",
+              "forwardChainWidth": "30px",
+              "reverseChainWidth": "30px",
+              "inheritedParent": "40px",
+              "inheritedChild": "40px",
+              "childBase": "80px"
+            },
+            "chromium": {
+              "selfCycleHeight": "12px",
+              "mutualCycleWidth": "3px",
+              "forwardChainWidth": "30px",
+              "reverseChainWidth": "30px",
+              "inheritedParent": "40px",
+              "inheritedChild": "40px",
+              "childBase": "80px"
+            }
+          },
+          "limitations": [
+            "This exercises representative self/mutual cycles, declaration-order variants and inherited computed values; longer graphs remain untested."
+          ]
+        },
+        {
+          "assertionId": "current.run-52721186893.custom-property-tokenization",
+          "caseId": "historical:run-52721186893:custom-property-resolution",
+          "status": "PARTIAL",
+          "historical": true,
+          "completeDimension": false,
+          "expected": {
+            "quotedText": "\\\"var(--missing)\\\"",
+            "uppercaseVarFunctionWidth": "45px"
+          },
+          "observed": {
+            "aurora": {
+              "quotedText": "\"var(--missing)\"",
+              "uppercaseVarFunctionWidth": "45px"
+            },
+            "chromium": {
+              "quotedText": "\"var(--missing)\"",
+              "uppercaseVarFunctionWidth": "45px"
+            }
+          },
+          "limitations": [
+            "Function names are tested in ASCII case variants; escaped identifier forms are outside this increment."
           ]
         },
         {
@@ -26622,197 +26804,7 @@
           ]
         }
       ],
-      "historicalSubcases": [
-        {
-          "assertionId": "current.run-52721186893.custom-property-empty-invalid",
-          "caseId": "historical:run-52721186893:custom-property-resolution",
-          "status": "PARTIAL",
-          "historical": true,
-          "completeDimension": false,
-          "expected": {
-            "emptyVariable": "fallback is suppressed; inherited color rgb(0, 0, 200)",
-            "badColorTokens": "inherited color rgb(0, 0, 200)",
-            "missingVarInCalc": "auto used width 240px"
-          },
-          "observed": {
-            "aurora": {
-              "emptyVariableColor": "rgb(0, 0, 200)",
-              "badColorTokens": "rgb(0, 0, 200)",
-              "missingVarCalcWidth": "240px"
-            },
-            "chromium": {
-              "emptyVariableColor": "rgb(0, 0, 200)",
-              "badColorTokens": "rgb(0, 0, 200)",
-              "missingVarCalcWidth": "240px"
-            }
-          },
-          "limitations": [
-            "The missing-variable calculation is one sizing subcase; no broad value-grammar claim is made."
-          ]
-        },
-        {
-          "assertionId": "current.run-52721186893.custom-property-cycles-inheritance",
-          "caseId": "historical:run-52721186893:custom-property-resolution",
-          "status": "PARTIAL",
-          "historical": true,
-          "completeDimension": false,
-          "expected": {
-            "selfCycle": "12px fallback",
-            "mutualCycle": "3px fallback",
-            "forwardChain": "30px",
-            "reverseChain": "30px",
-            "inheritedResolvedValue": {
-              "parent": "40px",
-              "child": "40px",
-              "childBase": "80px"
-            }
-          },
-          "observed": {
-            "aurora": {
-              "selfCycleHeight": "12px",
-              "mutualCycleWidth": "3px",
-              "forwardChainWidth": "30px",
-              "reverseChainWidth": "30px",
-              "inheritedParent": "40px",
-              "inheritedChild": "40px",
-              "childBase": "80px"
-            },
-            "chromium": {
-              "selfCycleHeight": "12px",
-              "mutualCycleWidth": "3px",
-              "forwardChainWidth": "30px",
-              "reverseChainWidth": "30px",
-              "inheritedParent": "40px",
-              "inheritedChild": "40px",
-              "childBase": "80px"
-            }
-          },
-          "limitations": [
-            "This exercises representative self/mutual cycles, declaration-order variants and inherited computed values; longer graphs remain untested."
-          ]
-        },
-        {
-          "assertionId": "current.run-52721186893.custom-property-tokenization",
-          "caseId": "historical:run-52721186893:custom-property-resolution",
-          "status": "PARTIAL",
-          "historical": true,
-          "completeDimension": false,
-          "expected": {
-            "quotedText": "\\\"var(--missing)\\\"",
-            "uppercaseVarFunctionWidth": "45px"
-          },
-          "observed": {
-            "aurora": {
-              "quotedText": "\"var(--missing)\"",
-              "uppercaseVarFunctionWidth": "45px"
-            },
-            "chromium": {
-              "quotedText": "\"var(--missing)\"",
-              "uppercaseVarFunctionWidth": "45px"
-            }
-          },
-          "limitations": [
-            "Function names are tested in ASCII case variants; escaped identifier forms are outside this increment."
-          ]
-        }
-      ],
-      "staleSubcases": [
-        {
-          "assertionId": "current.run-52701404975.sizing.computed-width",
-          "caseId": "current:run-52701404975:sizing-invalid-declaration-recovery",
-          "status": "PARTIAL",
-          "historical": false,
-          "completeDimension": false,
-          "expected": "After invalid trailing declaration recovery, computed width is 100px.",
-          "observed": "Aurora getComputedStyle(target).width returned 100px for the isolated width:100px;width:invalid case.",
-          "limitations": [
-            "The original direct calc() computed serialization discrepancy is separately recorded as CSS-0C-COMPUTED-001."
-          ]
-        },
-        {
-          "assertionId": "current.run-52701404975.parse-computed-basic.computed-width",
-          "caseId": "current:run-52701404975:differential-computed-width-findings",
-          "status": "FAIL",
-          "historical": false,
-          "completeDimension": false,
-          "expected": "100px",
-          "observed": "Aurora: calc(40px + 60px); Chromium 158.0.8127.0: 100px.",
-          "limitations": [
-            "The trailing invalid width declaration was discarded; the remaining mismatch is computed calc serialization, not declaration recovery."
-          ]
-        },
-        {
-          "assertionId": "current.run-52701404975.variables-inheritance-computed.width",
-          "caseId": "current:run-52701404975:differential-computed-width-findings",
-          "status": "FAIL",
-          "historical": false,
-          "completeDimension": false,
-          "expected": "100px",
-          "observed": "Aurora: calc(30px + 70px); Chromium 158.0.8127.0: 100px.",
-          "limitations": [
-            "Variable-substituted computed-value resolution remains deferred to CSS-1B."
-          ]
-        },
-        {
-          "assertionId": "historical.run-52719120453.custom-property-cycles",
-          "caseId": "historical:run-52719120453:custom-property-pre-fix",
-          "status": "FAIL",
-          "historical": true,
-          "completeDimension": false,
-          "expected": {
-            "selfCycleWidthFallback": "12px",
-            "mutualCycleWidthFallback": "3px",
-            "cycleProperties": "guaranteed-invalid"
-          },
-          "observed": {
-            "aurora": {
-              "selfCycleWidthFallback": "11px",
-              "mutualCycleWidthFallback": "1px",
-              "cycleProperties": {
-                "--a": "1px",
-                "--b": "1px"
-              }
-            },
-            "chromium": {
-              "selfCycleWidthFallback": "12px",
-              "mutualCycleWidthFallback": "3px",
-              "cycleProperties": {
-                "--a": "",
-                "--b": ""
-              }
-            }
-          },
-          "limitations": [
-            "The sample covers self and mutual cycles, including dependencies inside fallback arguments; it does not claim exhaustive graph-size coverage."
-          ]
-        },
-        {
-          "assertionId": "historical.run-52719120453.custom-property-token-scanning",
-          "caseId": "historical:run-52719120453:custom-property-pre-fix",
-          "status": "FAIL",
-          "historical": true,
-          "completeDimension": false,
-          "expected": {
-            "stringContent": "\\\"var(--missing)\\\"",
-            "uppercaseVarWidth": "45px"
-          },
-          "observed": {
-            "aurora": {
-              "stringContent": "\\\"\\\"",
-              "uppercaseVarWidth": "240px"
-            },
-            "chromium": {
-              "stringContent": "\\\"var(--missing)\\\"",
-              "uppercaseVarWidth": "45px"
-            }
-          },
-          "limitations": [
-            "Historical pre-fix measurement; this bounded set does not establish support for escaped var function identifiers."
-          ]
-        }
-      ],
-      "reasons": [],
-      "historicalStatus": "PARTIAL"
+      "reasons": []
     },
     {
       "inventoryId": "canonical-longhand:width",
@@ -26839,8 +26831,10 @@
     {
       "inventoryId": "canonical-longhand:width",
       "dimension": "dynamic-behavior",
-      "status": "PARTIAL",
-      "currentSubcases": [
+      "status": "UNTESTED",
+      "currentSubcases": [],
+      "historicalSubcases": [],
+      "staleSubcases": [
         {
           "assertionId": "current.run-52709492405.resolved-sizing.dynamic-recalculation",
           "caseId": "current:run-52709492405:resolved-sizing-production-fixture",
@@ -26878,8 +26872,6 @@
           ]
         }
       ],
-      "historicalSubcases": [],
-      "staleSubcases": [],
       "reasons": []
     },
     {
@@ -27817,7 +27809,38 @@
       "dimension": "cascade-precedence",
       "status": "UNTESTED",
       "currentSubcases": [],
-      "historicalSubcases": [
+      "historicalSubcases": [],
+      "staleSubcases": [
+        {
+          "assertionId": "historical.run-52719120453.custom-property-case-identity",
+          "caseId": "historical:run-52719120453:custom-property-pre-fix",
+          "status": "FAIL",
+          "historical": true,
+          "completeDimension": false,
+          "expected": {
+            "--Size": "40px",
+            "--size": "80px",
+            "width": "40px",
+            "removeUpperPreservesLower": "75px"
+          },
+          "observed": {
+            "aurora": {
+              "--Size": "",
+              "--size": "80px",
+              "width": "240px",
+              "removeUpperPreservesLower": ""
+            },
+            "chromium": {
+              "--Size": "40px",
+              "--size": "80px",
+              "width": "40px",
+              "removeUpperPreservesLower": "75px"
+            }
+          },
+          "limitations": [
+            "Historical pre-fix measurement. The runner completed, but the original probe recorded measurements without assertions; Chromium values and the pinned CSS Variables/CSSOM rules supply the expected values."
+          ]
+        },
         {
           "assertionId": "current.run-52721186893.custom-property-case-identity",
           "caseId": "historical:run-52721186893:custom-property-resolution",
@@ -27888,46 +27911,15 @@
           ]
         }
       ],
-      "staleSubcases": [
-        {
-          "assertionId": "historical.run-52719120453.custom-property-case-identity",
-          "caseId": "historical:run-52719120453:custom-property-pre-fix",
-          "status": "FAIL",
-          "historical": true,
-          "completeDimension": false,
-          "expected": {
-            "--Size": "40px",
-            "--size": "80px",
-            "width": "40px",
-            "removeUpperPreservesLower": "75px"
-          },
-          "observed": {
-            "aurora": {
-              "--Size": "",
-              "--size": "80px",
-              "width": "240px",
-              "removeUpperPreservesLower": ""
-            },
-            "chromium": {
-              "--Size": "40px",
-              "--size": "80px",
-              "width": "40px",
-              "removeUpperPreservesLower": "75px"
-            }
-          },
-          "limitations": [
-            "Historical pre-fix measurement. The runner completed, but the original probe recorded measurements without assertions; Chromium values and the pinned CSS Variables/CSSOM rules supply the expected values."
-          ]
-        }
-      ],
-      "reasons": [],
-      "historicalStatus": "PARTIAL"
+      "reasons": []
     },
     {
       "inventoryId": "custom-property-namespace",
       "dimension": "computed-value",
-      "status": "PARTIAL",
-      "currentSubcases": [
+      "status": "UNTESTED",
+      "currentSubcases": [],
+      "historicalSubcases": [],
+      "staleSubcases": [
         {
           "assertionId": "current.run-52709492405.variables-inheritance-computed.resolved-width",
           "caseId": "current:run-52709492405:resolved-sizing-differential",
@@ -27953,6 +27945,182 @@
           },
           "limitations": [
             "This is one var()-substituted calc subcase."
+          ]
+        },
+        {
+          "assertionId": "historical.run-52719120453.custom-property-empty-and-invalid",
+          "caseId": "historical:run-52719120453:custom-property-pre-fix",
+          "status": "FAIL",
+          "historical": true,
+          "completeDimension": false,
+          "expected": {
+            "emptyCustomProperty": {
+              "specified": "--empty: ;",
+              "color": "rgb(0, 0, 200)"
+            },
+            "invalidSubstitutedColor": "rgb(0, 0, 200)"
+          },
+          "observed": {
+            "aurora": {
+              "emptyCustomProperty": "--empty was removed; fallback color rgb(7, 8, 9)",
+              "invalidSubstitutedColor": "12px"
+            },
+            "chromium": {
+              "emptyCustomProperty": "--empty: ;",
+              "invalidSubstitutedColor": "rgb(0, 0, 200)"
+            }
+          },
+          "limitations": [
+            "Historical pre-fix measurement; custom-property empty token sequence and computed-time invalidity were independently measured."
+          ]
+        },
+        {
+          "assertionId": "historical.run-52719120453.custom-property-cycles",
+          "caseId": "historical:run-52719120453:custom-property-pre-fix",
+          "status": "FAIL",
+          "historical": true,
+          "completeDimension": false,
+          "expected": {
+            "selfCycleWidthFallback": "12px",
+            "mutualCycleWidthFallback": "3px",
+            "cycleProperties": "guaranteed-invalid"
+          },
+          "observed": {
+            "aurora": {
+              "selfCycleWidthFallback": "11px",
+              "mutualCycleWidthFallback": "1px",
+              "cycleProperties": {
+                "--a": "1px",
+                "--b": "1px"
+              }
+            },
+            "chromium": {
+              "selfCycleWidthFallback": "12px",
+              "mutualCycleWidthFallback": "3px",
+              "cycleProperties": {
+                "--a": "",
+                "--b": ""
+              }
+            }
+          },
+          "limitations": [
+            "The sample covers self and mutual cycles, including dependencies inside fallback arguments; it does not claim exhaustive graph-size coverage."
+          ]
+        },
+        {
+          "assertionId": "historical.run-52719120453.custom-property-token-scanning",
+          "caseId": "historical:run-52719120453:custom-property-pre-fix",
+          "status": "FAIL",
+          "historical": true,
+          "completeDimension": false,
+          "expected": {
+            "stringContent": "\\\"var(--missing)\\\"",
+            "uppercaseVarWidth": "45px"
+          },
+          "observed": {
+            "aurora": {
+              "stringContent": "\\\"\\\"",
+              "uppercaseVarWidth": "240px"
+            },
+            "chromium": {
+              "stringContent": "\\\"var(--missing)\\\"",
+              "uppercaseVarWidth": "45px"
+            }
+          },
+          "limitations": [
+            "Historical pre-fix measurement; this bounded set does not establish support for escaped var function identifiers."
+          ]
+        },
+        {
+          "assertionId": "current.run-52721186893.custom-property-empty-invalid",
+          "caseId": "historical:run-52721186893:custom-property-resolution",
+          "status": "PARTIAL",
+          "historical": true,
+          "completeDimension": false,
+          "expected": {
+            "emptyVariable": "fallback is suppressed; inherited color rgb(0, 0, 200)",
+            "badColorTokens": "inherited color rgb(0, 0, 200)",
+            "missingVarInCalc": "auto used width 240px"
+          },
+          "observed": {
+            "aurora": {
+              "emptyVariableColor": "rgb(0, 0, 200)",
+              "badColorTokens": "rgb(0, 0, 200)",
+              "missingVarCalcWidth": "240px"
+            },
+            "chromium": {
+              "emptyVariableColor": "rgb(0, 0, 200)",
+              "badColorTokens": "rgb(0, 0, 200)",
+              "missingVarCalcWidth": "240px"
+            }
+          },
+          "limitations": [
+            "The missing-variable calculation is one sizing subcase; no broad value-grammar claim is made."
+          ]
+        },
+        {
+          "assertionId": "current.run-52721186893.custom-property-cycles-inheritance",
+          "caseId": "historical:run-52721186893:custom-property-resolution",
+          "status": "PARTIAL",
+          "historical": true,
+          "completeDimension": false,
+          "expected": {
+            "selfCycle": "12px fallback",
+            "mutualCycle": "3px fallback",
+            "forwardChain": "30px",
+            "reverseChain": "30px",
+            "inheritedResolvedValue": {
+              "parent": "40px",
+              "child": "40px",
+              "childBase": "80px"
+            }
+          },
+          "observed": {
+            "aurora": {
+              "selfCycleHeight": "12px",
+              "mutualCycleWidth": "3px",
+              "forwardChainWidth": "30px",
+              "reverseChainWidth": "30px",
+              "inheritedParent": "40px",
+              "inheritedChild": "40px",
+              "childBase": "80px"
+            },
+            "chromium": {
+              "selfCycleHeight": "12px",
+              "mutualCycleWidth": "3px",
+              "forwardChainWidth": "30px",
+              "reverseChainWidth": "30px",
+              "inheritedParent": "40px",
+              "inheritedChild": "40px",
+              "childBase": "80px"
+            }
+          },
+          "limitations": [
+            "This exercises representative self/mutual cycles, declaration-order variants and inherited computed values; longer graphs remain untested."
+          ]
+        },
+        {
+          "assertionId": "current.run-52721186893.custom-property-tokenization",
+          "caseId": "historical:run-52721186893:custom-property-resolution",
+          "status": "PARTIAL",
+          "historical": true,
+          "completeDimension": false,
+          "expected": {
+            "quotedText": "\\\"var(--missing)\\\"",
+            "uppercaseVarFunctionWidth": "45px"
+          },
+          "observed": {
+            "aurora": {
+              "quotedText": "\"var(--missing)\"",
+              "uppercaseVarFunctionWidth": "45px"
+            },
+            "chromium": {
+              "quotedText": "\"var(--missing)\"",
+              "uppercaseVarFunctionWidth": "45px"
+            }
+          },
+          "limitations": [
+            "Function names are tested in ASCII case variants; escaped identifier forms are outside this increment."
           ]
         },
         {
@@ -28124,188 +28292,7 @@
           ]
         }
       ],
-      "historicalSubcases": [
-        {
-          "assertionId": "current.run-52721186893.custom-property-empty-invalid",
-          "caseId": "historical:run-52721186893:custom-property-resolution",
-          "status": "PARTIAL",
-          "historical": true,
-          "completeDimension": false,
-          "expected": {
-            "emptyVariable": "fallback is suppressed; inherited color rgb(0, 0, 200)",
-            "badColorTokens": "inherited color rgb(0, 0, 200)",
-            "missingVarInCalc": "auto used width 240px"
-          },
-          "observed": {
-            "aurora": {
-              "emptyVariableColor": "rgb(0, 0, 200)",
-              "badColorTokens": "rgb(0, 0, 200)",
-              "missingVarCalcWidth": "240px"
-            },
-            "chromium": {
-              "emptyVariableColor": "rgb(0, 0, 200)",
-              "badColorTokens": "rgb(0, 0, 200)",
-              "missingVarCalcWidth": "240px"
-            }
-          },
-          "limitations": [
-            "The missing-variable calculation is one sizing subcase; no broad value-grammar claim is made."
-          ]
-        },
-        {
-          "assertionId": "current.run-52721186893.custom-property-cycles-inheritance",
-          "caseId": "historical:run-52721186893:custom-property-resolution",
-          "status": "PARTIAL",
-          "historical": true,
-          "completeDimension": false,
-          "expected": {
-            "selfCycle": "12px fallback",
-            "mutualCycle": "3px fallback",
-            "forwardChain": "30px",
-            "reverseChain": "30px",
-            "inheritedResolvedValue": {
-              "parent": "40px",
-              "child": "40px",
-              "childBase": "80px"
-            }
-          },
-          "observed": {
-            "aurora": {
-              "selfCycleHeight": "12px",
-              "mutualCycleWidth": "3px",
-              "forwardChainWidth": "30px",
-              "reverseChainWidth": "30px",
-              "inheritedParent": "40px",
-              "inheritedChild": "40px",
-              "childBase": "80px"
-            },
-            "chromium": {
-              "selfCycleHeight": "12px",
-              "mutualCycleWidth": "3px",
-              "forwardChainWidth": "30px",
-              "reverseChainWidth": "30px",
-              "inheritedParent": "40px",
-              "inheritedChild": "40px",
-              "childBase": "80px"
-            }
-          },
-          "limitations": [
-            "This exercises representative self/mutual cycles, declaration-order variants and inherited computed values; longer graphs remain untested."
-          ]
-        },
-        {
-          "assertionId": "current.run-52721186893.custom-property-tokenization",
-          "caseId": "historical:run-52721186893:custom-property-resolution",
-          "status": "PARTIAL",
-          "historical": true,
-          "completeDimension": false,
-          "expected": {
-            "quotedText": "\\\"var(--missing)\\\"",
-            "uppercaseVarFunctionWidth": "45px"
-          },
-          "observed": {
-            "aurora": {
-              "quotedText": "\"var(--missing)\"",
-              "uppercaseVarFunctionWidth": "45px"
-            },
-            "chromium": {
-              "quotedText": "\"var(--missing)\"",
-              "uppercaseVarFunctionWidth": "45px"
-            }
-          },
-          "limitations": [
-            "Function names are tested in ASCII case variants; escaped identifier forms are outside this increment."
-          ]
-        }
-      ],
-      "staleSubcases": [
-        {
-          "assertionId": "historical.run-52719120453.custom-property-empty-and-invalid",
-          "caseId": "historical:run-52719120453:custom-property-pre-fix",
-          "status": "FAIL",
-          "historical": true,
-          "completeDimension": false,
-          "expected": {
-            "emptyCustomProperty": {
-              "specified": "--empty: ;",
-              "color": "rgb(0, 0, 200)"
-            },
-            "invalidSubstitutedColor": "rgb(0, 0, 200)"
-          },
-          "observed": {
-            "aurora": {
-              "emptyCustomProperty": "--empty was removed; fallback color rgb(7, 8, 9)",
-              "invalidSubstitutedColor": "12px"
-            },
-            "chromium": {
-              "emptyCustomProperty": "--empty: ;",
-              "invalidSubstitutedColor": "rgb(0, 0, 200)"
-            }
-          },
-          "limitations": [
-            "Historical pre-fix measurement; custom-property empty token sequence and computed-time invalidity were independently measured."
-          ]
-        },
-        {
-          "assertionId": "historical.run-52719120453.custom-property-cycles",
-          "caseId": "historical:run-52719120453:custom-property-pre-fix",
-          "status": "FAIL",
-          "historical": true,
-          "completeDimension": false,
-          "expected": {
-            "selfCycleWidthFallback": "12px",
-            "mutualCycleWidthFallback": "3px",
-            "cycleProperties": "guaranteed-invalid"
-          },
-          "observed": {
-            "aurora": {
-              "selfCycleWidthFallback": "11px",
-              "mutualCycleWidthFallback": "1px",
-              "cycleProperties": {
-                "--a": "1px",
-                "--b": "1px"
-              }
-            },
-            "chromium": {
-              "selfCycleWidthFallback": "12px",
-              "mutualCycleWidthFallback": "3px",
-              "cycleProperties": {
-                "--a": "",
-                "--b": ""
-              }
-            }
-          },
-          "limitations": [
-            "The sample covers self and mutual cycles, including dependencies inside fallback arguments; it does not claim exhaustive graph-size coverage."
-          ]
-        },
-        {
-          "assertionId": "historical.run-52719120453.custom-property-token-scanning",
-          "caseId": "historical:run-52719120453:custom-property-pre-fix",
-          "status": "FAIL",
-          "historical": true,
-          "completeDimension": false,
-          "expected": {
-            "stringContent": "\\\"var(--missing)\\\"",
-            "uppercaseVarWidth": "45px"
-          },
-          "observed": {
-            "aurora": {
-              "stringContent": "\\\"\\\"",
-              "uppercaseVarWidth": "240px"
-            },
-            "chromium": {
-              "stringContent": "\\\"var(--missing)\\\"",
-              "uppercaseVarWidth": "45px"
-            }
-          },
-          "limitations": [
-            "Historical pre-fix measurement; this bounded set does not establish support for escaped var function identifiers."
-          ]
-        }
-      ],
-      "reasons": [],
-      "historicalStatus": "PARTIAL"
+      "reasons": []
     },
     {
       "inventoryId": "custom-property-namespace",

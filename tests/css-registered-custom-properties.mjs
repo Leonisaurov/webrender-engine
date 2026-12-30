@@ -123,7 +123,14 @@ async function runChromium(browser) {
 const browser = await pw.chromium.launch();
 try {
   const [aurora, chromium] = await Promise.all([runAurora(browser), runChromium(browser)]);
-  const report = { schemaVersion: 1, status: 'MEASURED', browser: 'independent Chromium CDP page', aurora, chromium };
+  const report = {
+    schemaVersion: 1,
+    caseId: 'registered-custom-property-cascade-computed',
+    status: 'MEASURED',
+    browser: 'independent Chromium CDP page',
+    aurora,
+    chromium,
+  };
   console.log('CSS_REGISTERED_CUSTOM_PROPERTIES_PROBE=' + JSON.stringify(report));
   assert.equal(report.status, 'MEASURED');
   assert.ok(aurora && chromium, 'both independent production measurements must exist');
@@ -149,7 +156,11 @@ try {
       ['cycles', 'mixedRegistered', '1px'],
       ['cycles', 'mixedUnregistered', ''],
       ['cycles', 'mixedConsumerWidth', '33px'],
+      ['typed', 'calcCssom', '6px'],
       ['typed', 'calcConsumerWidth', '6px'],
+      ['typed', 'numberCssom', '5'],
+      ['typed', 'colorCssom', 'rgb(20, 40, 60)'],
+      ['typed', 'colorConsumer', 'rgb(20, 40, 60)'],
     ];
     const read = (object, first, second) => second === null ? object[first] : object[first]?.[second];
     for (const [section, field, expected] of expectations) {
@@ -157,9 +168,6 @@ try {
       const oracle = field === null ? chromium[section] : read(chromium, section, field);
       assert.equal(oracle, expected, `${section}.${field ?? ''}: pinned Chromium expectation`);
       assert.equal(actual, expected, `${section}.${field ?? ''}: Aurora production measurement`);
-    }
-    for (const key of ['calcCssom', 'numberCssom', 'colorCssom', 'colorConsumer']) {
-      assert.equal(aurora.typed[key], chromium.typed[key], `typed registered value ${key} matches Chromium`);
     }
   }
 } finally { await browser.close(); }

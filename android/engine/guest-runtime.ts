@@ -4405,6 +4405,9 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
     if (node.nodeType !== 1 || typeof key !== 'string' || key.length > 256) throw new Error('Invalid computed style request');
     const info = this.engine.getComputedStyleInfo(node);
     const property = cssName(key);
+    if (property.startsWith('--') && node._computedStyle) {
+      return this.engine.styleEngine.getComputedCustomPropertyValue(node._computedStyle, property);
+    }
     const resolvedSizing = node._computedStyle
       ? resolvedSizingCssomValue(node._computedStyle, property, (node as any)._primaryBox)
       : null;

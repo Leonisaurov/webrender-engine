@@ -18,7 +18,7 @@ import { acceptsGapRuleValue, expandGapRuleShorthand, gapRuleShorthands, isGapRu
 import { StyleRule, StyleSheet, Declaration, MediaCondition, ContainerCondition, ScopeCondition, PropertyRule, parseMediaCondition } from './parser';
 import {
   parseLengthValue, containsContainerQueryUnit, QueryContainerSizes, LengthNode, CalcNode, parseCalcExpression,
-  parseColor, normalizeColorScheme, normalizeAppearance, Color, parseTransform, parseTransformProperties, parseTransformProperties4D,
+  parseColor, colorToCss, normalizeColorScheme, normalizeAppearance, Color, parseTransform, parseTransformProperties, parseTransformProperties4D,
   Matrix2D, Matrix4, parseGradient, GradientImage, IDENTITY,
   resolveLength, resolveCalc, ResolveContext,
   splitWhitespaceTopLevel as splitCssWhitespaceTopLevel, splitTopLevel,
@@ -1574,6 +1574,12 @@ export class StyleEngine {
     return true;
   }
 
+  getComputedCustomPropertyValue(style: ComputedStyle, name: string): string {
+    const value = style.customProps.get(name) ?? '';
+    const registration = this.registeredProperties.get(name);
+    return registration ? serializeRegisteredComputedValue(registration.syntax, value) : value;
+  }
+
   /**
    * Calcula el estilo computado de un elemento.
    * @param parentStyle estilo computado del padre (para herencia), null para raíz
@@ -2225,9 +2231,6 @@ export class StyleEngine {
     const candidatesByName = new Map<string, CascadeCandidate[]>();
     for (const d of decls) {
       if (!d.prop.startsWith('--')) continue;
-      const registration = this.registeredProperties.get(d.prop);
-      if (registration && !/^(inherit|initial|unset|revert|revert-layer)$/i.test(d.value.trim()) &&
-          !propertySyntaxMatches(registration.syntax, d.value)) continue;
       const candidates = candidatesByName.get(d.prop) ?? [];
       candidates.push({
         value: d.value, important: d.important, origin: d.origin, spec: d.specificity,
@@ -2256,20 +2259,68 @@ export class StyleEngine {
 
     const rawValues = new Map(customProps);
     const cyclic = cyclicCustomPropertyNames(rawValues);
-    for (const name of cyclic) rawValues.delete(name);
     const resolvedValues = new Map<string, string>();
-    for (const [name, value] of rawValues) {
-      const resolved = this.substituteVariables(value, rawValues, new Set());
-      const result = resolved ?? this.registeredProperties.get(name)?.initialValue;
-      if (result != null) resolvedValues.set(name, result);
-    }
+    const resolving = new Set<string>();
+    const unsetValue = (name: string): string | null => {
+      const registration = this.registeredProperties.get(name);
+      if (registration?.inherits) return inherited.get(name) ?? null;
+      return registration?.initialValue ?? null;
+    };
+    const resolveName = (name: string): string | null => {
+      if (resolvedValues.has(name)) return resolvedValues.get(name)!;
+      if (cyclic.has(name)) {
+        const value = this.registeredProperties.has(name) ? unsetValue(name) : null;
+        if (value !== null) resolvedValues.set(name, value);
+        return value;
+      }
+      if (resolving.has(name)) return this.registeredProperties.has(name) ? unsetValue(name) : null;
+      const raw = rawValues.get(name);
+      if (raw === undefined) return null;
+      resolving.add(name);
+      let result = this.resolveRegisteredDependencies(raw, resolveName, rawValues);
+      resolving.delete(name);
+      const registration = this.registeredProperties.get(name);
+      if (result !== null && registration && !propertySyntaxMatches(registration.syntax, result)) {
+        result = unsetValue(name);
+      }
+      if (result === null && registration) result = unsetValue(name);
+      if (result !== null) resolvedValues.set(name, result);
+      return result;
+    };
+    for (const name of rawValues.keys()) resolveName(name);
     for (const name of customProps.keys()) {
-      if (cyclic.has(name)) { customProps.delete(name); continue; }
-      const result = resolvedValues.get(name) ?? this.registeredProperties.get(name)?.initialValue;
+      const result = resolvedValues.has(name) ? resolvedValues.get(name)! : null;
       if (result == null) customProps.delete(name);
       else customProps.set(name, result);
     }
     return customProps;
+  }
+
+  private resolveRegisteredDependencies(
+    source: string, resolveName: (name: string) => string | null, rawValues: Map<string, string>,
+  ): string | null {
+    const withEnvironment = this.resolveEnvironment(source, rawValues, new Set());
+    if (withEnvironment === null) return null;
+    let out = '';
+    let cursor = 0;
+    while (cursor < withEnvironment.length) {
+      const call = findVarFunction(withEnvironment, cursor);
+      if (!call) { out += withEnvironment.slice(cursor); break; }
+      out += withEnvironment.slice(cursor, call.start);
+      const inner = withEnvironment.slice(call.open + 1, call.close);
+      const commaIdx = findTopLevelComma(inner);
+      const name = (commaIdx >= 0 ? inner.slice(0, commaIdx) : inner).trim();
+      const fallback = commaIdx >= 0 ? inner.slice(commaIdx + 1).trim() : null;
+      if (!name.startsWith('--')) return null;
+      let replacement = resolveName(name);
+      if (replacement === null && fallback !== null) {
+        replacement = this.resolveRegisteredDependencies(fallback, resolveName, rawValues);
+      }
+      if (replacement === null) return null;
+      out += replacement;
+      cursor = call.close + 1;
+    }
+    return out;
   }
 
   private matchRule(
@@ -2527,6 +2578,46 @@ export function isSupportedPropertySyntax(syntax: string): boolean {
 export function isComputationallyIndependentInitialValue(value: string): boolean {
   return !/\b(?:currentcolor|light-dark|var|env|attr|anchor-size)\s*\(/i.test(value) &&
     !/[-+]?(?:\d*\.)?\d+(?:rem|em|ex|ch|ic|cap|lh|rlh|cqw|cqh|cqi|cqb|cqmin|cqmax)\b/i.test(value);
+}
+
+function serializeRegisteredComputedValue(syntax: string, value: string): string {
+  const numeric = (node: CalcNode, dimension: 'number' | 'length'): number | null => {
+    if (node.t === 'num') return dimension === 'number' ? node.num : null;
+    if (node.t === 'len') return dimension === 'length' && node.unit.toLowerCase() === 'px' ? node.num : null;
+    if (node.t === 'bin') {
+      const left = numeric(node.l, dimension), right = numeric(node.r, dimension);
+      if (left === null || right === null) return null;
+      if (node.op === '+') return left + right;
+      if (node.op === '-') return left - right;
+      if (node.op === '*') return dimension === 'number' ? left * right : null;
+      return right === 0 ? null : left / right;
+    }
+    return null;
+  };
+  const format = (number: number) => Number(number.toPrecision(12)).toString();
+  const trimmed = value.trim();
+  if (syntax === '<number>') {
+    const direct = /^[-+]?(?:\d*\.)?\d+(?:e[-+]?\d+)?$/i.exec(trimmed);
+    if (direct) return format(Number(trimmed));
+    const expression = parseCalcExpression(trimmed);
+    const resolved = expression ? numeric(expression, 'number') : null;
+    return resolved === null ? value : format(resolved);
+  }
+  if (syntax === '<length>') {
+    const direct = /^([-+]?(?:\d*\.)?\d+(?:e[-+]?\d+)?)px$/i.exec(trimmed);
+    if (direct) return `${format(Number(direct[1]))}px`;
+    const length = parseLengthValue(trimmed);
+    if (length?.type === 'calc') {
+      const resolved = numeric(length.expr, 'length');
+      if (resolved !== null) return `${format(resolved)}px`;
+    }
+    return value;
+  }
+  if (syntax === '<color>') {
+    const color = parseColor(trimmed);
+    if (color) return colorToCss(color);
+  }
+  return value;
 }
 
 export function propertySyntaxMatches(syntax: string, rawValue: string): boolean {

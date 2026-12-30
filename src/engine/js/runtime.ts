@@ -3154,7 +3154,7 @@ export class ScriptRuntime {
     property = canonicalGapProperty(property);
     const resolvedSizing = resolvedSizingCssomValue(style, property, element?._primaryBox);
     if (resolvedSizing !== null) return resolvedSizing;
-    if (property.startsWith('--')) return style.customProps.get(property) ?? '';
+    if (property.startsWith('--')) return this.engine.styleEngine.getComputedCustomPropertyValue(style, property);
     if (property === 'gap') {
       const row = style.get('row-gap'), column = style.get('column-gap');
       return row === column ? row : `${row} ${column}`;

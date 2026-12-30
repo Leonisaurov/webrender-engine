@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "sourceDigest": "5045cdfe7d40b2e2249e9be7a78642f4ea38246473ac4b53fc6fa00605b95e97",
+  "sourceDigest": "6d03e53b31e8c03cd1bd0213745041ae553abbd98a4128a2f763558c0b47a855",
   "groups": [
     {
       "id": "property-registry",
@@ -10,8 +10,8 @@
       "files": [
         {
           "path": "src/engine/css/cascade.ts",
-          "sha256": "c5005bc78e4c96454d806987272eb306865df57654b211a8404f616c1c7634ce",
-          "bytes": 150304
+          "sha256": "23870e7668728691c7c2cf7fe4328919e2458d44fea7a88cb66351a718ae14c7",
+          "bytes": 154284
         },
         {
           "path": "src/engine/css/gap-rules.ts",
@@ -39,7 +39,7 @@
           "bytes": 8281
         }
       ],
-      "fingerprint": "a2ff7f7e549d7ee04531fbb47a835598a3e2483ff0b9a890e0c699cbbb338bcd"
+      "fingerprint": "eb78035d43cb2b1948038b3594ae4f48ad627a07df471ddfbfd538ec498adfe4"
     },
     {
       "id": "tokenization-parsing-selectors",
@@ -147,8 +147,8 @@
       "files": [
         {
           "path": "android/engine/guest-runtime.ts",
-          "sha256": "28d6f40c2bc3fb6a6c42df9af27b1524e901f1becce5d642f8c9c1ca32e4551d",
-          "bytes": 412942
+          "sha256": "e3a9e4cd4f15073d684135939c3201984af14daddfbd78c5da0c6e61aa4a28f7",
+          "bytes": 413108
         },
         {
           "path": "src/engine/dom/nodes.ts",
@@ -162,8 +162,8 @@
         },
         {
           "path": "src/engine/js/runtime.ts",
-          "sha256": "a44c6346650a32d84e3b8f2e96f850a3eb50a358aab98befeb140e4fa52c0872",
-          "bytes": 162942
+          "sha256": "fc88f19165b84b47f66bf224dbcd0a8dd166172fa1f2d5ed0a6cefc9c1db1a33",
+          "bytes": 162976
         },
         {
           "path": "src/engine/scripting/web-idl.ts",
@@ -171,7 +171,7 @@
           "bytes": 29550
         }
       ],
-      "fingerprint": "d1f2ebbc642fcf8fbcce2eadf4c9cb15b2480e3ed821f14437ad62dc6a7f6ddf"
+      "fingerprint": "9da741e66e8ac18c5879f4e2392ddd169be77e5f944a23e2f92582da5fc8993e"
     },
     {
       "id": "layout-consumers",
