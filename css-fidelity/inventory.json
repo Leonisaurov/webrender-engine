@@ -1,0 +1,3798 @@
+{
+  "schemaVersion": 1,
+  "title": "Aurora CSS source inventory",
+  "sourceRevision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db",
+  "extraction": "scripts/css-inventory.mjs; exact named declarations from INITIAL_VALUES, SHORTHANDS, gapRuleShorthands, gapPropertyAliases, and supports.ts additionalProperties. No arbitrary string-match inference.",
+  "sources": {
+    "initialValues": {
+      "file": "src/engine/css/cascade.ts",
+      "symbol": "INITIAL_VALUES",
+      "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+    },
+    "shorthands": {
+      "file": "src/engine/css/cascade.ts",
+      "symbol": "SHORTHANDS / isShorthand",
+      "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+    },
+    "aliases": {
+      "file": "src/engine/css/gap-rules.ts",
+      "symbol": "gapPropertyAliases / canonicalGapProperty",
+      "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+    },
+    "extraRecognition": {
+      "file": "src/engine/css/supports.ts",
+      "symbol": "additionalProperties / hasSupportedProperty",
+      "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+    }
+  },
+  "counts": {
+    "entries": 372,
+    "canonicalLonghands": 295,
+    "shorthands": 71,
+    "aliases": 3,
+    "additionalRecognitionKeys": 1,
+    "internalImplementationKeys": 2,
+    "canonicalNames": 366
+  },
+  "knownLimitations": [
+    "The source exposes no complete property grammar registry. A name in INITIAL_VALUES or additionalProperties establishes a dispatch/default key, not semantic conformance.",
+    "Shorthand expansion targets are only emitted for explicitly enumerated static cases; null means the expansion is dynamic or not resolved by this extractor.",
+    "Descriptors, selectors, pseudo-classes, pseudo-elements, at-rules, value branches, and units are execution-layer scope and are not counted as standard properties.",
+    "The preliminary MDN 355/496 comparison is not reproducible without its exact pinned source snapshot and counting rules; it is not used as a denominator."
+  ],
+  "properties": [
+    {
+      "name": "-webkit-backdrop-filter",
+      "category": "additional-recognition-key",
+      "source": {
+        "file": "src/engine/css/supports.ts",
+        "symbol": "additionalProperties / hasSupportedProperty",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "grid-column-gap",
+      "category": "alias",
+      "canonicalName": "column-gap",
+      "source": {
+        "file": "src/engine/css/gap-rules.ts",
+        "symbol": "gapPropertyAliases / canonicalGapProperty",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "grid-gap",
+      "category": "alias",
+      "canonicalName": "gap",
+      "source": {
+        "file": "src/engine/css/gap-rules.ts",
+        "symbol": "gapPropertyAliases / canonicalGapProperty",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "grid-row-gap",
+      "category": "alias",
+      "canonicalName": "row-gap",
+      "source": {
+        "file": "src/engine/css/gap-rules.ts",
+        "symbol": "gapPropertyAliases / canonicalGapProperty",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "accent-color",
+      "category": "canonical-longhand",
+      "initialValue": "auto",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "align-content",
+      "category": "canonical-longhand",
+      "initialValue": "normal",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "align-items",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "align-self",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "animation-delay",
+      "category": "canonical-longhand",
+      "initialValue": "0s",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "animation-direction",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "animation-duration",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "animation-fill-mode",
+      "category": "canonical-longhand",
+      "initialValue": "none",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "animation-iteration-count",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "animation-name",
+      "category": "canonical-longhand",
+      "initialValue": "none",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "animation-play-state",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "animation-timing-function",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "appearance",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "aspect-ratio",
+      "category": "canonical-longhand",
+      "initialValue": "auto",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "backdrop-filter",
+      "category": "canonical-longhand",
+      "initialValue": "none",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "backface-visibility",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "background-attachment",
+      "category": "canonical-longhand",
+      "initialValue": "scroll",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "background-blend-mode",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "background-clip",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "background-color",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "background-image",
+      "category": "canonical-longhand",
+      "initialValue": "none",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "background-origin",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "background-position",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "background-repeat",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "background-size",
+      "category": "canonical-longhand",
+      "initialValue": "auto",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "block-size",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "border-block-end-color",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "border-block-end-style",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "border-block-end-width",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "border-block-start-color",
+      "category": "canonical-longhand",
+      "initialValue": "currentColor",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "border-block-start-style",
+      "category": "canonical-longhand",
+      "initialValue": "none",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "border-block-start-width",
+      "category": "canonical-longhand",
+      "initialValue": "0px",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "border-bottom-color",
+      "category": "canonical-longhand",
+      "initialValue": "currentColor",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "border-bottom-left-radius",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "border-bottom-right-radius",
+      "category": "canonical-longhand",
+      "initialValue": "0px",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "border-bottom-style",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "border-bottom-width",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "border-collapse",
+      "category": "canonical-longhand",
+      "initialValue": "separate",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "border-end-end-radius",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "border-end-start-radius",
+      "category": "canonical-longhand",
+      "initialValue": "0px",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "border-image-outset",
+      "category": "canonical-longhand",
+      "initialValue": "0",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "border-image-repeat",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "border-image-slice",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "border-image-source",
+      "category": "canonical-longhand",
+      "initialValue": "none",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "border-image-width",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "border-inline-end-color",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "border-inline-end-style",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "border-inline-end-width",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "border-inline-start-color",
+      "category": "canonical-longhand",
+      "initialValue": "currentColor",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "border-inline-start-style",
+      "category": "canonical-longhand",
+      "initialValue": "none",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "border-inline-start-width",
+      "category": "canonical-longhand",
+      "initialValue": "0px",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "border-left-color",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "border-left-style",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "border-left-width",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "border-right-color",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "border-right-style",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "border-right-width",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "border-spacing",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "border-start-end-radius",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "border-start-start-radius",
+      "category": "canonical-longhand",
+      "initialValue": "0px",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "border-top-color",
+      "category": "canonical-longhand",
+      "initialValue": "currentColor",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "border-top-left-radius",
+      "category": "canonical-longhand",
+      "initialValue": "0px",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "border-top-right-radius",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "border-top-style",
+      "category": "canonical-longhand",
+      "initialValue": "none",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "border-top-width",
+      "category": "canonical-longhand",
+      "initialValue": "0px",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "bottom",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "box-shadow",
+      "category": "canonical-longhand",
+      "initialValue": "none",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "box-sizing",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "break-after",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "break-before",
+      "category": "canonical-longhand",
+      "initialValue": "auto",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "break-inside",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "caption-side",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "clear",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "clip-path",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "clip-rule",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "color",
+      "category": "canonical-longhand",
+      "initialValue": "#000000",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "color-interpolation-filters",
+      "category": "canonical-longhand",
+      "initialValue": "linearRGB",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "color-scheme",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "column-count",
+      "category": "canonical-longhand",
+      "initialValue": "auto",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "column-fill",
+      "category": "canonical-longhand",
+      "initialValue": "balance",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "column-gap",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "column-rule-break",
+      "category": "canonical-longhand",
+      "initialValue": "normal",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "column-rule-color",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "column-rule-style",
+      "category": "canonical-longhand",
+      "initialValue": "none",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "column-rule-width",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "column-span",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "column-width",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "contain",
+      "category": "canonical-longhand",
+      "initialValue": "none",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "contain-intrinsic-block-size",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "contain-intrinsic-height",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "contain-intrinsic-inline-size",
+      "category": "canonical-longhand",
+      "initialValue": "none",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "contain-intrinsic-width",
+      "category": "canonical-longhand",
+      "initialValue": "none",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "container-name",
+      "category": "canonical-longhand",
+      "initialValue": "none",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "container-type",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "content",
+      "category": "canonical-longhand",
+      "initialValue": "normal",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "content-visibility",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "counter-increment",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "counter-reset",
+      "category": "canonical-longhand",
+      "initialValue": "none",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "counter-set",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "cursor",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "direction",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "display",
+      "category": "canonical-longhand",
+      "initialValue": "inline",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "empty-cells",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "fill",
+      "category": "canonical-longhand",
+      "initialValue": "black",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "fill-opacity",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "fill-rule",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "filter",
+      "category": "canonical-longhand",
+      "initialValue": "none",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "flex-basis",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "flex-direction",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "flex-grow",
+      "category": "canonical-longhand",
+      "initialValue": "0",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "flex-shrink",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "flex-wrap",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "float",
+      "category": "canonical-longhand",
+      "initialValue": "none",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "flood-color",
+      "category": "canonical-longhand",
+      "initialValue": "black",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "flood-opacity",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "font-family",
+      "category": "canonical-longhand",
+      "initialValue": "Times New Roman, Times, serif",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "font-kerning",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "font-size",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "font-stretch",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "font-style",
+      "category": "canonical-longhand",
+      "initialValue": "normal",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "font-variant-caps",
+      "category": "canonical-longhand",
+      "initialValue": "normal",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "font-variant-numeric",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "font-weight",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "grid-auto-columns",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "grid-auto-flow",
+      "category": "canonical-longhand",
+      "initialValue": "row",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "grid-auto-rows",
+      "category": "canonical-longhand",
+      "initialValue": "auto",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "grid-column-end",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "grid-column-start",
+      "category": "canonical-longhand",
+      "initialValue": "auto",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "grid-row-end",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "grid-row-start",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "grid-template-areas",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "grid-template-columns",
+      "category": "canonical-longhand",
+      "initialValue": "none",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "grid-template-rows",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "height",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "image-rendering",
+      "category": "canonical-longhand",
+      "initialValue": "auto",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "inline-size",
+      "category": "canonical-longhand",
+      "initialValue": "auto",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "inset-block-end",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "inset-block-start",
+      "category": "canonical-longhand",
+      "initialValue": "auto",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "inset-inline-end",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "inset-inline-start",
+      "category": "canonical-longhand",
+      "initialValue": "auto",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "isolation",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "justify-content",
+      "category": "canonical-longhand",
+      "initialValue": "normal",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "justify-items",
+      "category": "canonical-longhand",
+      "initialValue": "legacy",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "justify-self",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "left",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "letter-spacing",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "lighting-color",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "line-break",
+      "category": "canonical-longhand",
+      "initialValue": "auto",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "line-height",
+      "category": "canonical-longhand",
+      "initialValue": "normal",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "list-style-image",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "list-style-position",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "list-style-type",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "margin-block-end",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "margin-block-start",
+      "category": "canonical-longhand",
+      "initialValue": "0px",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "margin-bottom",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "margin-inline-end",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "margin-inline-start",
+      "category": "canonical-longhand",
+      "initialValue": "0px",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "margin-left",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "margin-right",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "margin-top",
+      "category": "canonical-longhand",
+      "initialValue": "0px",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "marker-end",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "marker-mid",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "marker-start",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "mask-composite",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "mask-image",
+      "category": "canonical-longhand",
+      "initialValue": "none",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "mask-mode",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "mask-position",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "mask-repeat",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "mask-size",
+      "category": "canonical-longhand",
+      "initialValue": "auto",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "mask-type",
+      "category": "canonical-longhand",
+      "initialValue": "luminance",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "max-block-size",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "max-height",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "max-inline-size",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "max-width",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "min-block-size",
+      "category": "canonical-longhand",
+      "initialValue": "auto",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "min-height",
+      "category": "canonical-longhand",
+      "initialValue": "auto",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "min-inline-size",
+      "category": "canonical-longhand",
+      "initialValue": "auto",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "min-width",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "mix-blend-mode",
+      "category": "canonical-longhand",
+      "initialValue": "normal",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "object-fit",
+      "category": "canonical-longhand",
+      "initialValue": "fill",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "object-position",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "opacity",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "order",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "orphans",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "outline-color",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "outline-offset",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "outline-style",
+      "category": "canonical-longhand",
+      "initialValue": "none",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "outline-width",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "overflow-anchor",
+      "category": "canonical-longhand",
+      "initialValue": "auto",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "overflow-clip-margin",
+      "category": "canonical-longhand",
+      "initialValue": "0px",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "overflow-wrap",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "overflow-x",
+      "category": "canonical-longhand",
+      "initialValue": "visible",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "overflow-y",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "overscroll-behavior-x",
+      "category": "canonical-longhand",
+      "initialValue": "auto",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "overscroll-behavior-y",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "padding-block-end",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "padding-block-start",
+      "category": "canonical-longhand",
+      "initialValue": "0px",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "padding-bottom",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "padding-inline-end",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "padding-inline-start",
+      "category": "canonical-longhand",
+      "initialValue": "0px",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "padding-left",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "padding-right",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "padding-top",
+      "category": "canonical-longhand",
+      "initialValue": "0px",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "paint-order",
+      "category": "canonical-longhand",
+      "initialValue": "normal",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "perspective",
+      "category": "canonical-longhand",
+      "initialValue": "none",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "perspective-origin",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "pointer-events",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "position",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "quotes",
+      "category": "canonical-longhand",
+      "initialValue": "auto",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "resize",
+      "category": "canonical-longhand",
+      "initialValue": "none",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "right",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "rotate",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "row-gap",
+      "category": "canonical-longhand",
+      "initialValue": "normal",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "row-rule-break",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "row-rule-color",
+      "category": "canonical-longhand",
+      "initialValue": "currentColor",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "row-rule-style",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "row-rule-visibility-items",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "row-rule-width",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "rule-overlap",
+      "category": "canonical-longhand",
+      "initialValue": "row-over-column",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "scale",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "scroll-behavior",
+      "category": "canonical-longhand",
+      "initialValue": "auto",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "scroll-margin-block-end",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "scroll-margin-block-start",
+      "category": "canonical-longhand",
+      "initialValue": "0px",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "scroll-margin-bottom",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "scroll-margin-inline-end",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "scroll-margin-inline-start",
+      "category": "canonical-longhand",
+      "initialValue": "0px",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "scroll-margin-left",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "scroll-margin-right",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "scroll-margin-top",
+      "category": "canonical-longhand",
+      "initialValue": "0px",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "scroll-padding-block-end",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "scroll-padding-block-start",
+      "category": "canonical-longhand",
+      "initialValue": "auto",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "scroll-padding-bottom",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "scroll-padding-inline-end",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "scroll-padding-inline-start",
+      "category": "canonical-longhand",
+      "initialValue": "auto",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "scroll-padding-left",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "scroll-padding-right",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "scroll-padding-top",
+      "category": "canonical-longhand",
+      "initialValue": "auto",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "scroll-snap-align",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "scroll-snap-stop",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "scroll-snap-type",
+      "category": "canonical-longhand",
+      "initialValue": "none",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "scrollbar-color",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "scrollbar-width",
+      "category": "canonical-longhand",
+      "initialValue": "auto",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "shape-image-threshold",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "shape-margin",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "shape-outside",
+      "category": "canonical-longhand",
+      "initialValue": "none",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "stop-color",
+      "category": "canonical-longhand",
+      "initialValue": "black",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "stop-opacity",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "stroke",
+      "category": "canonical-longhand",
+      "initialValue": "none",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "stroke-dasharray",
+      "category": "canonical-longhand",
+      "initialValue": "none",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "stroke-dashoffset",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "stroke-linecap",
+      "category": "canonical-longhand",
+      "initialValue": "butt",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "stroke-linejoin",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "stroke-miterlimit",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "stroke-opacity",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "stroke-width",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "table-layout",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "text-align-last",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "text-decoration-color",
+      "category": "canonical-longhand",
+      "initialValue": "currentColor",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "text-decoration-line",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "text-decoration-skip-ink",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "text-decoration-style",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "text-decoration-thickness",
+      "category": "canonical-longhand",
+      "initialValue": "auto",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "text-indent",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "text-justify",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "text-orientation",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "text-overflow",
+      "category": "canonical-longhand",
+      "initialValue": "clip",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "text-rendering",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "text-shadow",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "text-transform",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "text-underline-offset",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "text-wrap-mode",
+      "category": "canonical-longhand",
+      "initialValue": "wrap",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "text-wrap-style",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "top",
+      "category": "canonical-longhand",
+      "initialValue": "auto",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "transform",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "transform-box",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "transform-origin",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "transform-style",
+      "category": "canonical-longhand",
+      "initialValue": "flat",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "transition-behavior",
+      "category": "canonical-longhand",
+      "initialValue": "normal",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "transition-delay",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "transition-duration",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "transition-property",
+      "category": "canonical-longhand",
+      "initialValue": "all",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "transition-timing-function",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "translate",
+      "category": "canonical-longhand",
+      "initialValue": "none",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "user-select",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "vector-effect",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "vertical-align",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "visibility",
+      "category": "canonical-longhand",
+      "initialValue": "visible",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "white-space-collapse",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "white-space-trim",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "widows",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "word-break",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "word-spacing",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "word-wrap",
+      "category": "canonical-longhand",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "writing-mode",
+      "category": "canonical-longhand",
+      "initialValue": "horizontal-tb",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "z-index",
+      "category": "canonical-longhand",
+      "initialValue": "auto",
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "column-height",
+      "category": "internal-implementation-key",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "column-wrap",
+      "category": "internal-implementation-key",
+      "initialValue": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "INITIAL_VALUES",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "all",
+      "category": "shorthand",
+      "expansion": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "SHORTHANDS / isShorthand",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "animation",
+      "category": "shorthand",
+      "expansion": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "SHORTHANDS / isShorthand",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "background",
+      "category": "shorthand",
+      "expansion": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "SHORTHANDS / isShorthand",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "border",
+      "category": "shorthand",
+      "expansion": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "SHORTHANDS / isShorthand",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "border-block",
+      "category": "shorthand",
+      "expansion": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "SHORTHANDS / isShorthand",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "border-block-color",
+      "category": "shorthand",
+      "expansion": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "SHORTHANDS / isShorthand",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "border-block-end",
+      "category": "shorthand",
+      "expansion": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "SHORTHANDS / isShorthand",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "border-block-start",
+      "category": "shorthand",
+      "expansion": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "SHORTHANDS / isShorthand",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "border-block-style",
+      "category": "shorthand",
+      "expansion": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "SHORTHANDS / isShorthand",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "border-block-width",
+      "category": "shorthand",
+      "expansion": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "SHORTHANDS / isShorthand",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "border-bottom",
+      "category": "shorthand",
+      "expansion": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "SHORTHANDS / isShorthand",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "border-color",
+      "category": "shorthand",
+      "expansion": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "SHORTHANDS / isShorthand",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "border-image",
+      "category": "shorthand",
+      "expansion": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "SHORTHANDS / isShorthand",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "border-inline",
+      "category": "shorthand",
+      "expansion": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "SHORTHANDS / isShorthand",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "border-inline-color",
+      "category": "shorthand",
+      "expansion": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "SHORTHANDS / isShorthand",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "border-inline-end",
+      "category": "shorthand",
+      "expansion": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "SHORTHANDS / isShorthand",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "border-inline-start",
+      "category": "shorthand",
+      "expansion": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "SHORTHANDS / isShorthand",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "border-inline-style",
+      "category": "shorthand",
+      "expansion": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "SHORTHANDS / isShorthand",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "border-inline-width",
+      "category": "shorthand",
+      "expansion": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "SHORTHANDS / isShorthand",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "border-left",
+      "category": "shorthand",
+      "expansion": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "SHORTHANDS / isShorthand",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "border-radius",
+      "category": "shorthand",
+      "expansion": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "SHORTHANDS / isShorthand",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "border-right",
+      "category": "shorthand",
+      "expansion": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "SHORTHANDS / isShorthand",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "border-style",
+      "category": "shorthand",
+      "expansion": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "SHORTHANDS / isShorthand",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "border-top",
+      "category": "shorthand",
+      "expansion": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "SHORTHANDS / isShorthand",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "border-width",
+      "category": "shorthand",
+      "expansion": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "SHORTHANDS / isShorthand",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "column-rule",
+      "category": "shorthand",
+      "expansion": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "SHORTHANDS / isShorthand",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "column-rule-visibility-items",
+      "category": "shorthand",
+      "expansion": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "SHORTHANDS / isShorthand",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "columns",
+      "category": "shorthand",
+      "expansion": [
+        "column-count",
+        "column-width"
+      ],
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "SHORTHANDS / isShorthand",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "contain-intrinsic-size",
+      "category": "shorthand",
+      "expansion": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "SHORTHANDS / isShorthand",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "container",
+      "category": "shorthand",
+      "expansion": [
+        "container-name",
+        "container-type"
+      ],
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "SHORTHANDS / isShorthand",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "flex",
+      "category": "shorthand",
+      "expansion": [
+        "flex-grow",
+        "flex-shrink",
+        "flex-basis"
+      ],
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "SHORTHANDS / isShorthand",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "flex-flow",
+      "category": "shorthand",
+      "expansion": [
+        "flex-direction",
+        "flex-wrap"
+      ],
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "SHORTHANDS / isShorthand",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "font",
+      "category": "shorthand",
+      "expansion": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "SHORTHANDS / isShorthand",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "gap",
+      "category": "shorthand",
+      "expansion": [
+        "row-gap",
+        "column-gap"
+      ],
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "SHORTHANDS / isShorthand",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "grid",
+      "category": "shorthand",
+      "expansion": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "SHORTHANDS / isShorthand",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "grid-area",
+      "category": "shorthand",
+      "expansion": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "SHORTHANDS / isShorthand",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "grid-column",
+      "category": "shorthand",
+      "expansion": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "SHORTHANDS / isShorthand",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "grid-row",
+      "category": "shorthand",
+      "expansion": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "SHORTHANDS / isShorthand",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "grid-template",
+      "category": "shorthand",
+      "expansion": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "SHORTHANDS / isShorthand",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "inset",
+      "category": "shorthand",
+      "expansion": [
+        "top",
+        "right",
+        "bottom",
+        "left"
+      ],
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "SHORTHANDS / isShorthand",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "inset-block",
+      "category": "shorthand",
+      "expansion": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "SHORTHANDS / isShorthand",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "inset-inline",
+      "category": "shorthand",
+      "expansion": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "SHORTHANDS / isShorthand",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "list-style",
+      "category": "shorthand",
+      "expansion": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "SHORTHANDS / isShorthand",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "margin",
+      "category": "shorthand",
+      "expansion": [
+        "margin-top",
+        "margin-right",
+        "margin-bottom",
+        "margin-left"
+      ],
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "SHORTHANDS / isShorthand",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "margin-block",
+      "category": "shorthand",
+      "expansion": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "SHORTHANDS / isShorthand",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "margin-inline",
+      "category": "shorthand",
+      "expansion": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "SHORTHANDS / isShorthand",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "marker",
+      "category": "shorthand",
+      "expansion": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "SHORTHANDS / isShorthand",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "outline",
+      "category": "shorthand",
+      "expansion": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "SHORTHANDS / isShorthand",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "overflow",
+      "category": "shorthand",
+      "expansion": [
+        "overflow-x",
+        "overflow-y"
+      ],
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "SHORTHANDS / isShorthand",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "overscroll-behavior",
+      "category": "shorthand",
+      "expansion": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "SHORTHANDS / isShorthand",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "padding",
+      "category": "shorthand",
+      "expansion": [
+        "padding-top",
+        "padding-right",
+        "padding-bottom",
+        "padding-left"
+      ],
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "SHORTHANDS / isShorthand",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "padding-block",
+      "category": "shorthand",
+      "expansion": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "SHORTHANDS / isShorthand",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "padding-inline",
+      "category": "shorthand",
+      "expansion": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "SHORTHANDS / isShorthand",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "place-content",
+      "category": "shorthand",
+      "expansion": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "SHORTHANDS / isShorthand",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "place-items",
+      "category": "shorthand",
+      "expansion": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "SHORTHANDS / isShorthand",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "place-self",
+      "category": "shorthand",
+      "expansion": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "SHORTHANDS / isShorthand",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "row-rule",
+      "category": "shorthand",
+      "expansion": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "SHORTHANDS / isShorthand",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "rule",
+      "category": "shorthand",
+      "expansion": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "SHORTHANDS / isShorthand",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "rule-visibility-items",
+      "category": "shorthand",
+      "expansion": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "SHORTHANDS / isShorthand",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "scroll-margin",
+      "category": "shorthand",
+      "expansion": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "SHORTHANDS / isShorthand",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "scroll-margin-block",
+      "category": "shorthand",
+      "expansion": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "SHORTHANDS / isShorthand",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "scroll-margin-inline",
+      "category": "shorthand",
+      "expansion": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "SHORTHANDS / isShorthand",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "scroll-padding",
+      "category": "shorthand",
+      "expansion": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "SHORTHANDS / isShorthand",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "scroll-padding-block",
+      "category": "shorthand",
+      "expansion": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "SHORTHANDS / isShorthand",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "scroll-padding-inline",
+      "category": "shorthand",
+      "expansion": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "SHORTHANDS / isShorthand",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "text-align",
+      "category": "shorthand",
+      "expansion": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "SHORTHANDS / isShorthand",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "text-decoration",
+      "category": "shorthand",
+      "expansion": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "SHORTHANDS / isShorthand",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "text-wrap",
+      "category": "shorthand",
+      "expansion": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "SHORTHANDS / isShorthand",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "transition",
+      "category": "shorthand",
+      "expansion": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "SHORTHANDS / isShorthand",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "white-space",
+      "category": "shorthand",
+      "expansion": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "SHORTHANDS / isShorthand",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    },
+    {
+      "name": "width",
+      "category": "shorthand",
+      "expansion": null,
+      "source": {
+        "file": "src/engine/css/cascade.ts",
+        "symbol": "SHORTHANDS / isShorthand",
+        "revision": "5f120e34afac6024c235ede93e4db5573aaf898d3984283fcf9372ec568398db"
+      }
+    }
+  ]
+}

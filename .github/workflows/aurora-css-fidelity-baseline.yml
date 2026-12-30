@@ -1,0 +1,113 @@
+name: Aurora CSS fidelity baseline
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'src/engine/css/**'
+      - 'tests/**'
+      - 'scripts/css-inventory.mjs'
+      - 'css-fidelity/**'
+      - '.github/workflows/aurora-css-fidelity-baseline.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'src/engine/css/**'
+      - 'tests/**'
+      - 'scripts/css-inventory.mjs'
+      - 'css-fidelity/**'
+      - '.github/workflows/aurora-css-fidelity-baseline.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: aurora-css-fidelity-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  inventory-and-browser-smoke:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.5'
+      - name: Record checkout identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          actual="$(git rev-parse HEAD)"
+          test "$actual" = "$GITHUB_SHA"
+          {
+            echo "EVENT_SHA=$GITHUB_SHA"
+            echo "CHECKED_OUT_SHA=$actual"
+            echo "PR_HEAD_SHA=${{ github.event.pull_request.head.sha || 'none' }}"
+            echo "PR_BASE_SHA=${{ github.event.pull_request.base.sha || 'none' }}"
+            echo "BASELINE_TARGET_SHA=8fcc3f17b4af3e30f375fb623f7a76d5a68f193a"
+            echo "RUNNER_IMAGE=ubuntu-24.04"
+            echo "NODE_VERSION=$(node --version)"
+            echo "BUN_VERSION=$(bun --version 2>/dev/null || true)"
+          } | tee css-fidelity/environment-manifest.txt
+      - run: bun install --frozen-lockfile
+      - name: Verify deterministic source inventory and matrix
+        run: node scripts/css-inventory.mjs --check
+      - name: Build Aurora
+        run: npm run build
+      - name: Locate browser and record oracle version
+        shell: bash
+        run: |
+          set -euo pipefail
+          chrome="${CHROMIUM_PATH:-}"
+          if [ -z "$chrome" ]; then
+            for candidate in /usr/bin/chromium-headless-shell /usr/bin/chromium /usr/bin/chromium-browser /usr/bin/google-chrome; do
+              if [ -x "$candidate" ]; then chrome="$candidate"; break; fi
+            done
+          fi
+          test -n "$chrome"
+          echo "CHROMIUM_EXECUTABLE=$chrome" | tee -a css-fidelity/environment-manifest.txt
+          "$chrome" --version | tee -a css-fidelity/environment-manifest.txt
+      - name: Start Aurora fixture server
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/serve.mjs --port 3000 --dir dist > css-fidelity/server.log 2>&1 &
+          echo "$!" > css-fidelity/server.pid
+          ready=0
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:3000/ >/dev/null; then ready=1; break; fi
+            sleep 1
+          done
+          if [ "$ready" -ne 1 ]; then cat css-fidelity/server.log; exit 1; fi
+      - name: Run existing production-path CSS evidence
+        shell: bash
+        env:
+          BASE_URL: http://127.0.0.1:3000
+        run: |
+          set -euo pipefail
+          for test_file in tests/property-syntax.mjs tests/css-flex-gap-decorations.mjs tests/css-grid-gap-decorations.mjs tests/multicol-breaks.mjs tests/css-writing-mode-blocks.mjs; do
+            echo "CASE=$test_file" | tee -a css-fidelity/case-results.log
+            node "$test_file" 2>&1 | tee -a css-fidelity/case-results.log
+          done
+      - name: Require baseline evidence files
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s css-fidelity/inventory.json
+          test -s css-fidelity/fidelity-matrix.json
+          test -s css-fidelity/README.md
+          test -s css-fidelity/environment-manifest.txt
+          test -s css-fidelity/case-results.log
+          test -s css-fidelity/server.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: aurora-css-fidelity-${{ github.sha }}
+          path: css-fidelity/
+          if-no-files-found: error
+          retention-days: 30
