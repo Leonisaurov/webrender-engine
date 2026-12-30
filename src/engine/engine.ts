@@ -3032,6 +3032,7 @@ export class RenderEngine {
     const old = this.focusedElement;
     if (old) {
       old._state.focus = false;
+      (old._state as any).focusVisible = false;
       const blurEv = new EngineEvent('blur', { bubbles: false });
       dispatchEvent(old, blurEv);
       const focusOutEv = new EngineEvent('focusout', { bubbles: true });
