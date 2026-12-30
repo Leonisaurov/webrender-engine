@@ -1,4 +1,5 @@
 import { setupCodeEditor } from './pages-editor.js';
+import { importPlaygroundFiles } from './pages-import.js';
 import { clavopolis } from './pages-clavopolis.js';
 import { pollito } from './pages-pollito.js';
 import { buscaminas } from './pages-buscaminas.js';
@@ -188,12 +189,12 @@ function readStorage(key){
   try{return JSON.parse(localStorage.getItem(key)||'null');}catch{return null;}
 }
 function activeDraft(){return drafts.find(d=>d.id===active);}
-function addDraft(code){
+function addDraft(code,label){
   // Fork an edited example into a separate slot: do not overwrite another draft.
   const existing=new Set(drafts.map(d=>d.id));
   let number=1;
   while(existing.has('custom-'+number))number++;
-  const draft={id:'custom-'+number,code:{...code}};
+  const draft={id:'custom-'+number,code:{...code},...(label?{label}: {})};
   drafts.push(draft);
   return draft;
 }
@@ -208,7 +209,7 @@ function refreshPicker(){
     const option=document.createElement('option');
     option.value=draft.id;
     const number=draft.id.slice('custom-'.length);
-    option.textContent=number==='1'?'Mi código':'Mi código '+number;
+    option.textContent=typeof draft.label==='string'&&draft.label?draft.label:(number==='1'?'Mi código':'Mi código '+number);
     draftsGroup.append(option);
   }
   if(!drafts.length){
@@ -262,11 +263,19 @@ function compose() {
   // These editors are document fragments, not HTML injected into the host.
   if(/<\/style\b/i.test(css)||/<\/script\b/i.test(lua)) throw new Error('No incluyas etiquetas de cierre </style> o </script> dentro de los editores CSS/Lua.');
   if(html.length+css.length+lua.length>250000)throw new Error('El documento excede el límite del laboratorio.');
+  if(/^\s*(?:<!doctype\s+html|<html\b)/i.test(html)){
+    // Imported full documents retain their body/html attributes and metadata.
+    const headEnd=html.toLowerCase().lastIndexOf('</head>');
+    const bodyEnd=html.toLowerCase().lastIndexOf('</body>');
+    if(headEnd<0||bodyEnd<headEnd)throw new Error('El documento HTML completo debe incluir head y body.');
+    return html.slice(0,headEnd)+'<style>\n'+css+'\n</style>'+html.slice(headEnd,bodyEnd)+'<script type="text/lua">'+lua+'\n</script>'+html.slice(bodyEnd);
+  }
   return '<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>\n'+css+'\n</style></head><body>\n'+html+'\n<script type="text/lua">'+lua+'\n</script></body></html>';
 }
 let running=false;
+let importing=false;
 async function run(){
-  if(running||typeof window.__auroraRunPlayground!=='function')return;
+  if(running||importing||typeof window.__auroraRunPlayground!=='function')return;
   let source;
   try{source=compose();}catch(error){state.textContent=error.message;return;}
   running=true;runButton.disabled=true;state.textContent='Ejecutando…';const persisted=save();
@@ -293,7 +302,7 @@ for(const [lang,field] of Object.entries(fields))field.addEventListener('input',
 document.addEventListener('keydown',event=>{if((event.ctrlKey||event.metaKey)&&event.key==='Enter'){event.preventDefault();void run();}});
 runButton.addEventListener('click',run);
 document.getElementById('play-load-example').addEventListener('click',()=>{
-  if(running)return;
+  if(running||importing)return;
   const requested=selection.value;
   // Save the active slot before opening another. Failed persistent storage
   // never discards the in-memory draft.
@@ -307,6 +316,42 @@ document.getElementById('play-load-example').addEventListener('click',()=>{
   save();
   void run();
 });
+
+const importInput=document.getElementById('play-import-files');
+const importButton=document.getElementById('play-import');
+const importZone=document.getElementById('play-editor');
+async function importFiles(files){
+  if(running||importing){state.textContent='Espera a que termine la operación actual.';return;}
+  importing=true;importButton.disabled=true;runButton.disabled=true;
+  state.textContent='Importando…';
+  try{
+    const project=await importPlaygroundFiles(files);
+    save();
+    active=addDraft(project.code,project.label).id;
+    setValues(project.code);
+    refreshPicker();
+    const saved=save();
+    state.textContent=(saved?'Proyecto importado':'Proyecto en memoria')+' · pulsa Ejecutar';
+    document.getElementById('play-import-note').textContent=project.warning||'Proyecto listo. Los archivos HTML, CSS y Lua están en sus editores.';
+  }catch(error){state.textContent=error.message||'No se pudo importar el proyecto';document.getElementById('play-import-note').textContent=state.textContent;}
+  finally{importing=false;importButton.disabled=false;runButton.disabled=false;importInput.value='';}
+}
+importButton.addEventListener('click',()=>importInput.click());
+importInput.addEventListener('change',()=>void importFiles(importInput.files));
+const hasFiles=event=>Array.from(event.dataTransfer?.types||[]).includes('Files');
+document.addEventListener('dragover',event=>{
+  if(!hasFiles(event))return;
+  event.preventDefault();event.dataTransfer.dropEffect='copy';importZone.classList.add('play-import-drag');
+});
+document.addEventListener('dragleave',event=>{
+  if(!event.relatedTarget)importZone.classList.remove('play-import-drag');
+});
+document.addEventListener('drop',event=>{
+  if(!hasFiles(event))return;
+  event.preventDefault();event.stopPropagation();importZone.classList.remove('play-import-drag');
+  void importFiles(event.dataTransfer.files);
+},true);
+
 document.getElementById('play-fit').addEventListener('click',()=>{
   window.__auroraFitPlayground?.();
 });

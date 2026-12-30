@@ -67,3 +67,7 @@ body[data-aurora-playground="true"] .play-source textarea{display:none}
 .play-console-error-details{margin:5px 0;color:#aaa3bc}
 .play-console-error-details summary{cursor:pointer;color:#aaa3bc;font:11px system-ui}
 .play-console-error-details pre{padding:8px;border-radius:5px;background:#181722;color:#bfb6d3;font:10.5px/1.4 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;max-height:170px;overflow:auto}
+
+.play-import-note{margin:0;color:#9b9cad;font-size:11px;line-height:1.35}
+#play-editor.play-import-drag{outline:2px dashed #a9a6fa;outline-offset:-5px;background:#252139}
+#play-import{white-space:nowrap;flex-shrink:0}

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { deflateRawSync } from 'node:zlib';
 import { smokeLuaMiniGames } from './pages-mini-games-smoke.mjs';
 import { spawn } from 'node:child_process';
 import pw from './cdp.mjs';
@@ -348,5 +349,46 @@ try{
   assert.deepEqual(await page.evaluate(()=>Object.fromEntries(['html','css','lua'].map(key=>[key,document.getElementById('play-'+key).value]))),legacy);
   console.log('PLAYGROUND_CUSTOM_DRAFTS_OK');
   await smokeLuaMiniGames(page);
+  // Drop and import files into a distinct saved slot. Full index.html retains
+  // body classes, external local stylesheet, and real Lua callback.
+  const importSources=[
+    ['index.html','<!doctype html><html><head><title>Imported</title><link rel="stylesheet" href="style.css"></head><body class="import-body"><button id="import-demo">Ready</button><script type="text/lua" src="main.lua"></script></body></html>'],
+    ['style.css','.import-body { background: #123456; } #import-demo { color: red; }'],
+    ['main.lua','document:getElementById("import-demo"):addEventListener("click",function() print("ZIP_GAME_WORKS") end)']
+  ];
+  const crc=bytes=>{let value=0xffffffff;for(const b of bytes){value^=b;for(let j=0;j<8;j++)value=(value&1)?(0xedb88320^(value>>>1)):value>>>1;}return (value^0xffffffff)>>>0;};
+  const locals=[],centrals=[];let zipOffset=0;
+  for(const [name,source] of importSources){
+    const n=Buffer.from('demo/'+name),raw=Buffer.from(source),z=deflateRawSync(raw),sum=crc(raw),lh=Buffer.alloc(30),ch=Buffer.alloc(46);
+    lh.writeUInt32LE(0x04034b50);lh.writeUInt16LE(20,4);lh.writeUInt16LE(8,8);lh.writeUInt32LE(sum,14);lh.writeUInt32LE(z.length,18);lh.writeUInt32LE(raw.length,22);lh.writeUInt16LE(n.length,26);
+    ch.writeUInt32LE(0x02014b50);ch.writeUInt16LE(20,4);ch.writeUInt16LE(20,6);ch.writeUInt16LE(8,10);ch.writeUInt32LE(sum,16);ch.writeUInt32LE(z.length,20);ch.writeUInt32LE(raw.length,24);ch.writeUInt16LE(n.length,28);ch.writeUInt32LE(zipOffset,42);
+    locals.push(lh,n,z);centrals.push(ch,n);zipOffset+=lh.length+n.length+z.length;
+  }
+  const central=Buffer.concat(centrals),endZip=Buffer.alloc(22);endZip.writeUInt32LE(0x06054b50);endZip.writeUInt16LE(importSources.length,8);endZip.writeUInt16LE(importSources.length,10);endZip.writeUInt32LE(central.length,12);endZip.writeUInt32LE(zipOffset,16);
+  const zip=[...Buffer.concat([...locals,central,endZip])];
+  await page.evaluate(zip=>{
+    const dt=new DataTransfer();dt.items.add(new File([new Uint8Array(zip)],'juego.zip',{type:'application/zip'}));
+    document.getElementById('play-editor').dispatchEvent(new DragEvent('drop',{dataTransfer:dt,bubbles:true,cancelable:true}));
+  },zip);
+  await page.waitForFunction(()=>document.getElementById('play-example').selectedOptions[0]?.textContent==='Importado · juego',null,{timeout:10000});
+  assert.match(await page.evaluate(()=>document.getElementById('play-html').value),/body class="import-body"/);
+  assert.match(await page.evaluate(()=>document.getElementById('play-css').value),/123456/);
+  assert.match(await page.evaluate(()=>document.getElementById('play-lua').value),/ZIP_GAME_WORKS/);
+  const zipDraft=await page.evaluate(()=>document.getElementById('play-example').value);
+  await page.evaluate(()=>document.getElementById('play-run').click());
+  await page.waitForFunction(()=>window.__ENGINE__?.ready&&window.__ENGINE__.document?.getElementById('import-demo')&&!document.getElementById('play-run').disabled,null,{timeout:30000});
+  await gameClick('import-demo');
+  await page.waitForFunction(()=>document.getElementById('console-output').textContent.includes('ZIP_GAME_WORKS'),null,{timeout:5000});
+  await page.evaluate(sources=>{
+    const dt=new DataTransfer();
+    for(const [name,source] of sources)dt.items.add(new File([source],name));
+    const input=document.getElementById('play-import-files');input.files=dt.files;input.dispatchEvent(new Event('change',{bubbles:true}));
+  },importSources);
+  await page.waitForFunction(()=>document.getElementById('play-example').selectedOptions[0]?.textContent==='Importado · index',null,{timeout:10000});
+  assert.notEqual(await page.evaluate(()=>document.getElementById('play-example').value),zipDraft);
+  await page.goto(base+'playground.html?import-test=persist',{waitUntil:'domcontentloaded',timeout:30000});
+  await page.waitForFunction(()=>document.getElementById('play-example').selectedOptions[0]?.textContent==='Importado · index'&&!document.getElementById('play-run').disabled,null,{timeout:30000});
+  assert.ok(await page.evaluate(()=>Array.from(document.getElementById('play-example').options).some(o=>o.textContent==='Importado · juego')));
+  console.log('PLAYGROUND_PROJECT_IMPORT_OK');
   console.log('PAGES_PREVIEW_SMOKE_OK');
 }finally{await browser?.close();server.kill();await rm(root,{recursive:true,force:true});}
