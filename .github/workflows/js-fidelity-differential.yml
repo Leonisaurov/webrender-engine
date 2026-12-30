@@ -1,0 +1,125 @@
+name: JS fidelity Web API differential baseline
+
+on:
+  push:
+    branches: [consolidation/js-fidelity]
+    paths:
+      - '.github/workflows/js-fidelity-differential.yml'
+      - 'docs/js-fidelity/**'
+      - 'scripts/js-differential-lab.mjs'
+      - 'scripts/validate-js-differential-evidence.mjs'
+      - 'scripts/install-js-fidelity-chromium.sh'
+      - 'scripts/js-fidelity-runtime-provenance.mjs'
+      - 'tests/js-differential-lab.test.mjs'
+      - 'src/engine/**'
+      - 'package.json'
+      - 'bun.lock'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: js-fidelity-differential-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  web-api-differential:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify exact candidate SHA
+        shell: bash
+        run: |
+          set -euo pipefail
+          actual="$(git rev-parse HEAD)"
+          test "$actual" = "$GITHUB_SHA"
+          mkdir -p artifacts/js-fidelity
+          printf 'checkedOutSha=%s\neventSha=%s\n' "$actual" "$GITHUB_SHA" | tee artifacts/js-fidelity/checked-out-sha.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.5'
+      - name: Record tool versions and install frozen dependencies
+        run: |
+          node --version | tee artifacts/js-fidelity/node-version.txt
+          bun --version | tee artifacts/js-fidelity/bun-version.txt
+          bun install --frozen-lockfile
+      - name: Validate source inventory and evidence self-tests
+        run: |
+          node scripts/validate-js-fidelity-inventory.mjs
+          node --test tests/js-fidelity-inventory-validator.mjs
+          node --test tests/js-differential-lab.test.mjs
+      - name: Build Aurora production runtime and compare WASM provenance
+        run: |
+          npm run build
+          node scripts/js-fidelity-runtime-provenance.mjs artifacts/js-fidelity/runtime-provenance-comparison.json
+      - name: Fetch exact pinned WPT sources
+        shell: bash
+        run: |
+          set -euo pipefail
+          corpus="$RUNNER_TEMP/wpt"
+          git clone --filter=blob:none --no-checkout https://github.com/web-platform-tests/wpt.git "$corpus"
+          git -C "$corpus" sparse-checkout init --cone
+          git -C "$corpus" sparse-checkout set dom/events dom/nodes dom/traversal dom/ranges html/semantics/scripting-1/the-script-element html/webappapis/timers pointerevents uievents/keyboard
+          git -C "$corpus" fetch --depth=1 origin 542a238f92a317d1c6bb0e4a172f8d75904b3435
+          git -C "$corpus" checkout --detach 542a238f92a317d1c6bb0e4a172f8d75904b3435
+          test "$(git -C "$corpus" rev-parse HEAD)" = 542a238f92a317d1c6bb0e4a172f8d75904b3435
+          echo "WPT_PATH=$corpus" >> "$GITHUB_ENV"
+          echo "WPT_REVISION=$(git -C "$corpus" rev-parse HEAD)" | tee artifacts/js-fidelity/wpt-revision.txt
+      - name: Install pinned Chrome for Testing
+        shell: bash
+        run: |
+          set -euo pipefail
+          chrome="$(scripts/install-js-fidelity-chromium.sh "$RUNNER_TEMP/js0c-chrome-158")"
+          echo "CHROMIUM_PATH=$chrome" >> "$GITHUB_ENV"
+          "$chrome" --version | tee artifacts/js-fidelity/chromium-version.txt
+          sha256sum "$RUNNER_TEMP/js0c-chrome-158/chrome-linux64.zip" | tee artifacts/js-fidelity/chromium-archive-sha256.txt
+      - name: Run matched Aurora and Chromium guest differential corpus
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp docs/js-fidelity/web-api-selection.json docs/js-fidelity/differential-fixtures.json docs/js-fidelity/wpt-selection.json docs/js-fidelity/web-api-normative-references.json docs/js-fidelity/js0c1-results.schema.json docs/js-fidelity/js0c1-defect-candidates.json artifacts/js-fidelity/
+          node scripts/serve.mjs --port 3000 --dir dist > artifacts/js-fidelity/aurora-server.log 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 60); do curl --fail --silent http://127.0.0.1:3000/ >/dev/null && break; sleep 1; done
+          curl --fail --silent http://127.0.0.1:3000/ >/dev/null
+          node scripts/js-differential-lab.mjs --wpt "$WPT_PATH" --output artifacts/js-fidelity/results.json
+      - name: Validate complete evidence artifact set
+        if: always()
+        run: node scripts/validate-js-differential-evidence.mjs artifacts/js-fidelity
+      - name: Run core existing regressions
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/serve.mjs --port 3001 --dir dist > artifacts/js-fidelity/regression-server.log 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 60); do curl --fail --silent http://127.0.0.1:3001/ >/dev/null && break; sleep 1; done
+          failed=0
+          for suite in features interactions script-runtime-lazy; do
+            if BASE_URL=http://127.0.0.1:3001 node "tests/$suite.mjs" > "artifacts/js-fidelity/$suite.log" 2>&1; then
+              tail -n 3 "artifacts/js-fidelity/$suite.log"
+            else
+              status=$?
+              echo "$suite exited $status"
+              tail -n 30 "artifacts/js-fidelity/$suite.log"
+              failed=1
+            fi
+          done
+          exit "$failed"
+      - name: Check whitespace errors
+        if: always()
+        run: git diff --check
+      - name: Upload complete differential evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: js-fidelity-differential-${{ github.sha }}
+          path: artifacts/js-fidelity/
+          if-no-files-found: error

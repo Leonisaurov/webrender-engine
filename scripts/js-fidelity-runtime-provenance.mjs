@@ -21,11 +21,11 @@ for (const [id, file] of Object.entries(files)) {
 const source = await readFile(path.join(repo, 'src/engine/js/runtime.ts'), 'utf8');
 const wasmRoute = source.match(/if\s*\(path\.endsWith\('\.wasm'\)\)\s*return\s*'([^']+)'/);
 if (!wasmRoute) throw new Error('could not locate getQuickJSModule locateFile WASM route');
-for (const item of Object.values(artifacts)) delete item._bytes;
 const pkg = JSON.parse(await readFile(path.join(repo, 'node_modules/@jitl/quickjs-wasmfile-release-sync/package.json'), 'utf8'));
 const packageReadme = await readFile(path.join(repo, 'node_modules/@jitl/quickjs-wasmfile-release-sync/README.md'), 'utf8');
 const upstream = packageReadme.match(/Version \[([^\]]+)\]\(https:\/\/github\.com\/bellard\/quickjs\/commit\/([0-9a-f]{40})\)/);
 const upstreamProvenance = upstream ? { version: upstream[1], commit: upstream[2], source: 'installed @jitl distribution README.md' } : null;
+const byteEqual = (left, right) => artifacts[left]._bytes.equals(artifacts[right]._bytes);
 const comparison = {
   schemaVersion: 1,
   candidateSha: process.env.GITHUB_SHA ?? (await import('node:child_process')).execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repo, encoding: 'utf8' }).trim(),
@@ -35,15 +35,17 @@ const comparison = {
   productionLimits: { memoryLimitBytes: 256 * 1024 * 1024, stackLimitBytes: 1024 * 1024, interruptBudgetMs: 2000, verifiedSourceExpressions: ['256 * 1024 * 1024', '1024 * 1024', 'taskBudgetMs = 2000'] },
   artifacts,
   comparisons: {
-    shippedEqualsPackageDistribution: artifacts.shipped.sha256 === artifacts.packageDistribution.sha256 && artifacts.shipped.sizeBytes === artifacts.packageDistribution.sizeBytes,
-    shippedEqualsEffectiveBuildArtifact: artifacts.shipped.sha256 === artifacts.effectiveBuildArtifact.sha256 && artifacts.shipped.sizeBytes === artifacts.effectiveBuildArtifact.sizeBytes,
-    packageDistributionEqualsSecondaryBuildCopy: artifacts.packageDistribution.sha256 === artifacts.secondaryBuildCopy.sha256 && artifacts.packageDistribution.sizeBytes === artifacts.secondaryBuildCopy.sizeBytes,
+    method: 'Node.js Buffer.equals after independent SHA-256 and size recording',
+    shippedEqualsPackageDistribution: byteEqual('shipped', 'packageDistribution'),
+    shippedEqualsEffectiveBuildArtifact: byteEqual('shipped', 'effectiveBuildArtifact'),
+    packageDistributionEqualsSecondaryBuildCopy: byteEqual('packageDistribution', 'secondaryBuildCopy'),
     byteForByteChecked: true,
   },
   warnings: [],
 };
 if (!comparison.comparisons.shippedEqualsEffectiveBuildArtifact) comparison.warnings.push('The effective built artifact differs from the shipped source artifact; runner is configured to use the effective dist artifact returned by locateFile.');
 if (!comparison.comparisons.shippedEqualsPackageDistribution) comparison.warnings.push('The package distribution WASM differs from the shipped WASM. Both hashes and paths are preserved; no replacement was made.');
+for (const item of Object.values(artifacts)) delete item._bytes;
 await mkdir(path.dirname(output), { recursive: true });
 await writeFile(output, JSON.stringify(comparison, null, 2) + '\n');
 console.log(JSON.stringify({ output, comparison: comparison.comparisons, upstreamQuickJS: comparison.upstreamQuickJS, artifacts: Object.fromEntries(Object.entries(artifacts).map(([k, v]) => [k, { path: v.path, sha256: v.sha256, sizeBytes: v.sizeBytes, gitBlob: v.gitBlob }])) }));

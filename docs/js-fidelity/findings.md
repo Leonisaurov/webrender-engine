@@ -43,3 +43,8 @@ The other six generated table entries do not yet have source-derived manifests e
 ## Completion boundary
 
 Static analysis legitimately leaves descriptor values, runtime prototype identity, coercion/exception behavior and language conformance for later execution. The explicitly enumerable source surfaces listed as open above are different: they still require source audit, so JS-0A remains incomplete. No production semantics, QuickJS artifacts, or resource limits were changed. JS-0B now executes the pinned intrinsic subset and the focused web page-runtime fixture; WPT and native candidate execution have not started. These runtime results do not close any source census finding.
+
+
+## JS-0C.1 execution evidence boundary
+
+The core Web API execution baseline observes only the linked web members in `web-api-selection.json` and `differential-fixtures.json`. It improves dynamic disposition for some web rows and records runtime absence/failures for others. It does not close any of the nine source-census findings above: the unselected Android, WebGPU, Media, RPC, CSS/generated, collision audit and broad assertion mapping remain open/partial. Constructor/prototype names observed without exact inventory rows remain explicit unrepresented candidates.

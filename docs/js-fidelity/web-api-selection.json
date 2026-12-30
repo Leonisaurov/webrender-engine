@@ -1,0 +1,165 @@
+{
+  "schemaVersion": 1,
+  "candidateBase": "cf96a0ce48baa081824d77be6371a88c0bd66063",
+  "selectionFrozenBeforeExecution": false,
+  "scope": "Core web guest bootstrap, DOM identity and mutations, selectors, observer records, event semantics, traversal, Range, script behavior, and controlled real mouse/keyboard input. This does not close other source-census surfaces.",
+  "groups": [
+    {
+      "id": "guest-exposure",
+      "cases": [
+        "webidl-eventtarget"
+      ],
+      "capabilityIds": [
+        "events.eventtarget.addEventListener",
+        "events.eventtarget.removeEventListener",
+        "events.eventtarget.dispatchEvent"
+      ],
+      "sourceSurfaceIds": [
+        "JS0A-SURF-WEB-BOOTSTRAP"
+      ],
+      "unrepresentedMemberCandidates": [
+        "EventTarget global constructor/prototype exposure",
+        "Event global constructor exposure",
+        "Node global constructor/prototype exposure"
+      ]
+    },
+    {
+      "id": "dom-identity-and-mutations",
+      "cases": [
+        "node-append",
+        "node-remove"
+      ],
+      "capabilityIds": [
+        "dom.document.createElement",
+        "dom.document.createDocumentFragment",
+        "dom.node.appendChild",
+        "dom.node.removeChild",
+        "dom.node.parentNode",
+        "dom.node.childNodes"
+      ],
+      "sourceSurfaceIds": [
+        "JS0A-SURF-WEB-BOOTSTRAP"
+      ]
+    },
+    {
+      "id": "selectors",
+      "cases": [
+        "selector-nested"
+      ],
+      "capabilityIds": [
+        "dom.document.getElementById",
+        "dom.node.querySelector",
+        "dom.node.querySelectorAll"
+      ],
+      "sourceSurfaceIds": [
+        "JS0A-SURF-WEB-BOOTSTRAP"
+      ]
+    },
+    {
+      "id": "mutation-observer",
+      "cases": [
+        "mutation-take-records"
+      ],
+      "capabilityIds": [
+        "dom.mutationobserver.observe",
+        "dom.mutationobserver.takeRecords"
+      ],
+      "sourceSurfaceIds": [
+        "JS0A-SURF-WEB-BOOTSTRAP"
+      ]
+    },
+    {
+      "id": "events",
+      "cases": [
+        "event-dispatch",
+        "event-target-order",
+        "event-propagation"
+      ],
+      "capabilityIds": [
+        "events.eventtarget.addEventListener",
+        "events.eventtarget.removeEventListener",
+        "events.eventtarget.dispatchEvent",
+        "events.event.preventDefault",
+        "events.event.stopPropagation"
+      ],
+      "sourceSurfaceIds": [
+        "JS0A-SURF-WEB-BOOTSTRAP"
+      ]
+    },
+    {
+      "id": "traversal",
+      "cases": [
+        "treewalker"
+      ],
+      "capabilityIds": [],
+      "sourceSurfaceIds": [
+        "JS0A-SURF-WEB-BOOTSTRAP"
+      ],
+      "unrepresentedMemberCandidates": [
+        "Document.createTreeWalker",
+        "TreeWalker.root",
+        "TreeWalker.whatToShow",
+        "TreeWalker.currentNode",
+        "TreeWalker.nextNode"
+      ]
+    },
+    {
+      "id": "range-selection",
+      "cases": [
+        "range-set"
+      ],
+      "capabilityIds": [
+        "cssom.range.setStart",
+        "cssom.range.setEnd",
+        "cssom.range.toString"
+      ],
+      "sourceSurfaceIds": [
+        "JS0A-SURF-WEB-BOOTSTRAP"
+      ]
+    },
+    {
+      "id": "script-lifecycle",
+      "cases": [
+        "script-text",
+        "timer-cancellation"
+      ],
+      "capabilityIds": [
+        "dom.document.write",
+        "dom.element.textContent",
+        "global.setTimeout",
+        "global.clearTimeout"
+      ],
+      "sourceSurfaceIds": [
+        "JS0A-SURF-WEB-BOOTSTRAP"
+      ]
+    },
+    {
+      "id": "real-pointer-input",
+      "cases": [
+        "real-pointer-click"
+      ],
+      "capabilityIds": [],
+      "sourceSurfaceIds": [
+        "JS0A-SURF-WEB-BOOTSTRAP"
+      ]
+    },
+    {
+      "id": "real-keyboard-input",
+      "cases": [
+        "real-keypress-sequence"
+      ],
+      "capabilityIds": [],
+      "sourceSurfaceIds": [
+        "JS0A-SURF-WEB-BOOTSTRAP"
+      ]
+    }
+  ],
+  "counts": {
+    "groups": 10,
+    "capabilityReferences": 26,
+    "uniqueCapabilityIds": 23,
+    "unrepresentedMemberCandidates": 8
+  },
+  "selectionFrozenBeforeCandidateExecution": true,
+  "preliminaryExploratoryRunsNotQualification": true
+}

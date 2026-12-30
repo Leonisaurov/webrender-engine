@@ -2,6 +2,8 @@
 
 This is a source review of test assertions, not a new test run. It distinguishes assertions of guest behavior from host setup and from historical CI references. Eleven capability rows have concrete assertion/test references in the machine-readable inventory. The examples below describe broader nearby coverage without assigning every test in a file to every member in that family.
 
+JS-0C.1 adds a separate execution-backed mapping in `web-api-differential-report.md` and the uploaded `guest-exposure-reconciliation.json`: 15 selected fixtures, 57 exact assertions, each linked only to inventory members actually exercised. The WPT-derived results are not retroactively attributed to historical test files or Android members.
+
 | Surface | Evidence in source | What it asserts | Coverage class |
 | --- | --- | --- | --- |
 | Android guest global exposure | `tests/android-guest-runtime.mjs:1164-1166` | Enumerated globals exist in the QuickJS guest context | Direct availability assertion |

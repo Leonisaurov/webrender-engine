@@ -1,0 +1,77 @@
+{
+  "schemaVersion": 1,
+  "references": [
+    {
+      "id": "webidl-interfaces",
+      "title": "Web IDL: ECMAScript binding for interfaces and operations",
+      "url": "https://webidl.spec.whatwg.org/#es-interfaces",
+      "scope": "Constructor exposure, prototype operation descriptors and invocation shape."
+    },
+    {
+      "id": "dom-node-append",
+      "title": "DOM Standard: Node.appendChild and pre-insert",
+      "url": "https://dom.spec.whatwg.org/#dom-node-appendchild",
+      "scope": "Argument conversion, insertion, fragment transfer, return identity and hierarchy errors."
+    },
+    {
+      "id": "dom-node-remove",
+      "title": "DOM Standard: Node.removeChild",
+      "url": "https://dom.spec.whatwg.org/#dom-node-removechild",
+      "scope": "Removal identity and NotFoundError for non-child nodes."
+    },
+    {
+      "id": "dom-parentnode-query",
+      "title": "DOM Standard: ParentNode.querySelector and querySelectorAll",
+      "url": "https://dom.spec.whatwg.org/#dom-parentnode-queryselector",
+      "scope": "Scoped selector matching and returned node identity."
+    },
+    {
+      "id": "dom-mutation-observer",
+      "title": "DOM Standard: MutationObserver",
+      "url": "https://dom.spec.whatwg.org/#interface-mutationobserver",
+      "scope": "Observation registration, queued records and takeRecords ordering."
+    },
+    {
+      "id": "dom-event-dispatch",
+      "title": "DOM Standard: EventTarget and dispatch",
+      "url": "https://dom.spec.whatwg.org/#dom-eventtarget-dispatchevent",
+      "scope": "Dispatch validation, listener order, event phase, cancellation and listener removal."
+    },
+    {
+      "id": "dom-treewalker",
+      "title": "DOM Standard: TreeWalker",
+      "url": "https://dom.spec.whatwg.org/#interface-treewalker",
+      "scope": "whatToShow filtering and nextNode traversal."
+    },
+    {
+      "id": "dom-range",
+      "title": "DOM Standard: Range.setStart and setEnd",
+      "url": "https://dom.spec.whatwg.org/#dom-range-setstart",
+      "scope": "Boundary-point updates and IndexSizeError."
+    },
+    {
+      "id": "html-script-text",
+      "title": "HTML Standard: HTMLScriptElement.text",
+      "url": "https://html.spec.whatwg.org/multipage/scripting.html#dom-script-text",
+      "scope": "Script text and classic script preparation/evaluation order."
+    },
+    {
+      "id": "uievents-keypress",
+      "title": "UI Events: keypress",
+      "url": "https://w3c.github.io/uievents/#event-type-keypress",
+      "scope": "Key event sequencing and suppression for modifier shortcuts."
+    },
+    {
+      "id": "pointerevents-click",
+      "title": "Pointer Events Level 3: click, auxclick and contextmenu",
+      "url": "https://www.w3.org/TR/pointerevents3/#the-click-auxclick-and-contextmenu-events",
+      "scope": "Click event PointerEvent identity and pointer linkage after real mouse input."
+    },
+    {
+      "id": "html-timer-cancellation",
+      "title": "HTML Standard: clearTimeout and timer cancellation",
+      "url": "https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#dom-cleartimeout",
+      "scope": "Clearing a pending timeout handle prevents its callback from running."
+    }
+  ]
+}

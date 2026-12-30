@@ -1,0 +1,972 @@
+{
+  "schemaVersion": 1,
+  "candidateBase": "cf96a0ce48baa081824d77be6371a88c0bd66063",
+  "wptRevision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+  "normativeReferences": "docs/js-fidelity/web-api-normative-references.json",
+  "webApiSelection": "docs/js-fidelity/web-api-selection.json",
+  "cases": [
+    {
+      "id": "webidl-eventtarget",
+      "group": "guest-exposure",
+      "mode": "probe",
+      "fixtureHtml": "<!doctype html><meta charset=\"utf-8\"><title>JS0C.1 fixture</title><body><main id=\"root\"></main></body>",
+      "setupSource": null,
+      "probeSource": "(()=>{const t=document;let n=0;const f=()=>n++;t.addEventListener('js0c-identity',f,{once:true});t.dispatchEvent(new Event('js0c-identity'));t.dispatchEvent(new Event('js0c-identity'));t.removeEventListener('js0c-identity',f);const a=typeof EventTarget==='function'?Object.getOwnPropertyDescriptor(EventTarget.prototype,'addEventListener'):null;const b=typeof Node==='function'?Object.getOwnPropertyDescriptor(Node.prototype,'appendChild'):null;return {eventTargetType:typeof EventTarget,eventType:typeof Event,nodeType:typeof Node,addType:typeof a?.value,addEnumerable:a?.enumerable??null,appendType:typeof b?.value,appendEnumerable:b?.enumerable??null,onceCallCount:n}})()",
+      "assertions": [
+        {
+          "id": "eventtarget-global",
+          "label": "EventTarget constructor exposure",
+          "valueKey": "eventTargetType",
+          "expected": "function",
+          "normativeReferences": [
+            "webidl-interfaces"
+          ],
+          "inventoryCapabilityIds": []
+        },
+        {
+          "id": "event-constructor",
+          "label": "Event constructor exposure",
+          "valueKey": "eventType",
+          "expected": "function",
+          "normativeReferences": [
+            "webidl-interfaces"
+          ],
+          "inventoryCapabilityIds": []
+        },
+        {
+          "id": "node-global",
+          "label": "Node constructor exposure",
+          "valueKey": "nodeType",
+          "expected": "function",
+          "normativeReferences": [
+            "webidl-interfaces"
+          ],
+          "inventoryCapabilityIds": []
+        },
+        {
+          "id": "add-listener-descriptor",
+          "label": "addEventListener descriptor exists",
+          "valueKey": "addType",
+          "expected": "function",
+          "normativeReferences": [
+            "webidl-interfaces"
+          ]
+        },
+        {
+          "id": "add-listener-enumerable",
+          "label": "addEventListener descriptor enumerable",
+          "valueKey": "addEnumerable",
+          "expected": true,
+          "normativeReferences": [
+            "webidl-interfaces"
+          ]
+        },
+        {
+          "id": "append-child-descriptor",
+          "label": "appendChild descriptor exists",
+          "valueKey": "appendType",
+          "expected": "function",
+          "normativeReferences": [
+            "webidl-interfaces"
+          ]
+        },
+        {
+          "id": "once-removal",
+          "label": "once listener invoked once",
+          "valueKey": "onceCallCount",
+          "expected": 1,
+          "normativeReferences": [
+            "dom-event-dispatch"
+          ],
+          "inventoryCapabilityIds": [
+            "events.eventtarget.addEventListener",
+            "events.eventtarget.removeEventListener",
+            "events.eventtarget.dispatchEvent"
+          ]
+        },
+        {
+          "id": "append-child-enumerable",
+          "label": "appendChild Web IDL enumerable descriptor",
+          "valueKey": "appendEnumerable",
+          "expected": true,
+          "normativeReferences": [
+            "webidl-interfaces"
+          ]
+        }
+      ],
+      "inventoryCapabilityIds": [
+        "events.eventtarget.addEventListener",
+        "events.eventtarget.removeEventListener",
+        "events.eventtarget.dispatchEvent",
+        "dom.node.appendChild"
+      ],
+      "sourceSurfaceIds": [
+        "JS0A-SURF-WEB-BOOTSTRAP"
+      ],
+      "upstreamCaseId": "webidl-eventtarget"
+    },
+    {
+      "id": "node-append",
+      "group": "dom-identity-mutations",
+      "mode": "probe",
+      "fixtureHtml": "<!doctype html><meta charset=\"utf-8\"><title>JS0C.1 fixture</title><body><main id=\"root\"></main></body>",
+      "setupSource": null,
+      "probeSource": "(()=>{const host=document.createElement('div'),fragment=document.createDocumentFragment(),a=document.createElement('i'),b=document.createElement('b');fragment.appendChild(a);fragment.appendChild(b);const returned=host.appendChild(fragment);let nullError=null;try{host.appendChild(null)}catch(e){nullError=e.name}return {returnedFragment:returned===fragment,fragmentChildCount:fragment.childNodes.length,childOrder:Array.from(host.childNodes,n=>n.nodeName),parentIdentity:a.parentNode===host,appendNullError:nullError}})()",
+      "assertions": [
+        {
+          "id": "fragment-return",
+          "label": "appendChild returns inserted fragment",
+          "valueKey": "returnedFragment",
+          "expected": true,
+          "normativeReferences": [
+            "dom-node-append"
+          ],
+          "inventoryCapabilityIds": [
+            "dom.node.appendChild"
+          ]
+        },
+        {
+          "id": "fragment-emptied",
+          "label": "fragment children move to destination",
+          "valueKey": "fragmentChildCount",
+          "expected": 0,
+          "normativeReferences": [
+            "dom-node-append"
+          ],
+          "inventoryCapabilityIds": [
+            "dom.node.appendChild",
+            "dom.document.createDocumentFragment"
+          ]
+        },
+        {
+          "id": "fragment-order",
+          "label": "fragment insertion preserves order",
+          "valueKey": "childOrder",
+          "expected": [
+            "I",
+            "B"
+          ],
+          "normativeReferences": [
+            "dom-node-append"
+          ],
+          "inventoryCapabilityIds": [
+            "dom.node.appendChild",
+            "dom.node.childNodes"
+          ]
+        },
+        {
+          "id": "parent-identity",
+          "label": "inserted node parent identity",
+          "valueKey": "parentIdentity",
+          "expected": true,
+          "normativeReferences": [
+            "dom-node-append"
+          ],
+          "inventoryCapabilityIds": [
+            "dom.node.parentNode"
+          ]
+        },
+        {
+          "id": "null-throws-typeerror",
+          "label": "appendChild(null) throws TypeError",
+          "valueKey": "appendNullError",
+          "expected": "TypeError",
+          "normativeReferences": [
+            "webidl-interfaces",
+            "dom-node-append"
+          ],
+          "inventoryCapabilityIds": [
+            "dom.node.appendChild"
+          ]
+        }
+      ],
+      "inventoryCapabilityIds": [
+        "dom.document.createElement",
+        "dom.document.createDocumentFragment",
+        "dom.node.appendChild",
+        "dom.node.parentNode",
+        "dom.node.childNodes"
+      ],
+      "sourceSurfaceIds": [
+        "JS0A-SURF-WEB-BOOTSTRAP"
+      ],
+      "upstreamCaseId": "node-append"
+    },
+    {
+      "id": "node-remove",
+      "group": "dom-identity-mutations",
+      "mode": "probe",
+      "fixtureHtml": "<!doctype html><meta charset=\"utf-8\"><title>JS0C.1 fixture</title><body><main id=\"root\"></main></body>",
+      "setupSource": null,
+      "probeSource": "(()=>{const p=document.createElement('div'),c=document.createElement('span');p.appendChild(c);const removed=p.removeChild(c);let absent=null,nonNode=null;try{p.removeChild(c)}catch(e){absent=e.name}try{p.removeChild({})}catch(e){nonNode=e.name}return {returnedIdentity:removed===c,parentAfterRemoval:c.parentNode===null,absentChildError:absent,nonNodeError:nonNode}})()",
+      "assertions": [
+        {
+          "id": "remove-return",
+          "label": "removeChild returns removed node",
+          "valueKey": "returnedIdentity",
+          "expected": true,
+          "normativeReferences": [
+            "dom-node-remove"
+          ],
+          "inventoryCapabilityIds": [
+            "dom.node.removeChild"
+          ]
+        },
+        {
+          "id": "remove-detaches",
+          "label": "removed node is detached",
+          "valueKey": "parentAfterRemoval",
+          "expected": true,
+          "normativeReferences": [
+            "dom-node-remove"
+          ],
+          "inventoryCapabilityIds": [
+            "dom.node.removeChild",
+            "dom.node.parentNode"
+          ]
+        },
+        {
+          "id": "missing-child",
+          "label": "non-child removal throws NotFoundError",
+          "valueKey": "absentChildError",
+          "expected": "NotFoundError",
+          "normativeReferences": [
+            "dom-node-remove"
+          ],
+          "inventoryCapabilityIds": [
+            "dom.node.removeChild"
+          ]
+        },
+        {
+          "id": "non-node-argument",
+          "label": "removeChild({}) throws TypeError",
+          "valueKey": "nonNodeError",
+          "expected": "TypeError",
+          "normativeReferences": [
+            "webidl-interfaces",
+            "dom-node-remove"
+          ],
+          "inventoryCapabilityIds": [
+            "dom.node.removeChild"
+          ]
+        }
+      ],
+      "inventoryCapabilityIds": [
+        "dom.node.removeChild",
+        "dom.node.parentNode"
+      ],
+      "sourceSurfaceIds": [
+        "JS0A-SURF-WEB-BOOTSTRAP"
+      ],
+      "upstreamCaseId": "node-remove"
+    },
+    {
+      "id": "selector-nested",
+      "group": "selectors",
+      "mode": "probe",
+      "fixtureHtml": "<!doctype html><html><body><div><span id=\"span1\">Actions</span><ul><li><a href=\"/fixture\"><span id=\"span2\">Link</span></a></li></ul></div></body></html>",
+      "setupSource": null,
+      "probeSource": "(()=>{const byId=document.getElementById('span2'),anchor=document.querySelector('a'),nested=anchor.querySelector('span'),all=document.querySelectorAll('li a span');return {sameIdentity:nested===byId,matchedId:nested.id,allLength:all.length,allIdentity:all.item(0)===byId}})()",
+      "assertions": [
+        {
+          "id": "nested-identity",
+          "label": "nested querySelector identity",
+          "valueKey": "sameIdentity",
+          "expected": true,
+          "normativeReferences": [
+            "dom-parentnode-query"
+          ],
+          "inventoryCapabilityIds": [
+            "dom.node.querySelector",
+            "dom.document.getElementById"
+          ]
+        },
+        {
+          "id": "nested-target",
+          "label": "nested selector target id",
+          "valueKey": "matchedId",
+          "expected": "span2",
+          "normativeReferences": [
+            "dom-parentnode-query"
+          ],
+          "inventoryCapabilityIds": [
+            "dom.node.querySelector"
+          ]
+        },
+        {
+          "id": "query-all-length",
+          "label": "querySelectorAll result length",
+          "valueKey": "allLength",
+          "expected": 1,
+          "normativeReferences": [
+            "dom-parentnode-query"
+          ],
+          "inventoryCapabilityIds": [
+            "dom.node.querySelectorAll"
+          ]
+        },
+        {
+          "id": "query-all-identity",
+          "label": "querySelectorAll wrapper identity",
+          "valueKey": "allIdentity",
+          "expected": true,
+          "normativeReferences": [
+            "dom-parentnode-query"
+          ],
+          "inventoryCapabilityIds": [
+            "dom.node.querySelectorAll"
+          ]
+        }
+      ],
+      "inventoryCapabilityIds": [
+        "dom.document.getElementById",
+        "dom.node.querySelector",
+        "dom.node.querySelectorAll"
+      ],
+      "sourceSurfaceIds": [
+        "JS0A-SURF-WEB-BOOTSTRAP"
+      ],
+      "upstreamCaseId": "selector-nested"
+    },
+    {
+      "id": "mutation-take-records",
+      "group": "mutation-observer",
+      "mode": "probe",
+      "fixtureHtml": "<!doctype html><meta charset=\"utf-8\"><title>JS0C.1 fixture</title><body><main id=\"root\"></main></body>",
+      "setupSource": null,
+      "probeSource": "(()=>{const target=document.createElement('div'),observer=new MutationObserver(()=>{});observer.observe(target,{attributes:true,attributeOldValue:true,childList:true});target.setAttribute('data-v','one');target.appendChild(document.createTextNode('x'));const records=observer.takeRecords().map(r=>[r.type,r.attributeName??null,r.oldValue??null,r.addedNodes.length]);const drained=observer.takeRecords().length;observer.disconnect();return {records,drained}})()",
+      "assertions": [
+        {
+          "id": "record-order",
+          "label": "takeRecords record sequence",
+          "valueKey": "records",
+          "expected": [
+            [
+              "attributes",
+              "data-v",
+              null,
+              0
+            ],
+            [
+              "childList",
+              null,
+              null,
+              1
+            ]
+          ],
+          "normativeReferences": [
+            "dom-mutation-observer"
+          ],
+          "inventoryCapabilityIds": [
+            "dom.mutationobserver.observe",
+            "dom.mutationobserver.takeRecords",
+            "dom.element.setAttribute",
+            "dom.node.appendChild"
+          ]
+        },
+        {
+          "id": "record-drain",
+          "label": "takeRecords drains records",
+          "valueKey": "drained",
+          "expected": 0,
+          "normativeReferences": [
+            "dom-mutation-observer"
+          ],
+          "inventoryCapabilityIds": [
+            "dom.mutationobserver.takeRecords",
+            "dom.mutationobserver.disconnect"
+          ]
+        }
+      ],
+      "inventoryCapabilityIds": [
+        "dom.mutationobserver.observe",
+        "dom.mutationobserver.takeRecords",
+        "dom.mutationobserver.disconnect",
+        "dom.element.setAttribute",
+        "dom.node.appendChild"
+      ],
+      "sourceSurfaceIds": [
+        "JS0A-SURF-WEB-BOOTSTRAP"
+      ],
+      "upstreamCaseId": "mutation-take-records"
+    },
+    {
+      "id": "event-dispatch",
+      "group": "events",
+      "mode": "probe",
+      "fixtureHtml": "<!doctype html><meta charset=\"utf-8\"><title>JS0C.1 fixture</title><body><main id=\"root\"></main></body>",
+      "setupSource": null,
+      "probeSource": "(()=>{const t=document;let calls=0;const e=document.createEvent('Event');e.initEvent('js0c-cancel',true,true);t.addEventListener('js0c-cancel',ev=>{calls++;ev.preventDefault()},{once:true});const returned=t.dispatchEvent(e);let uninitialized=null;try{t.dispatchEvent(document.createEvent('Event'))}catch(err){uninitialized=err.name}let nullError=null;try{t.dispatchEvent(null)}catch(err){nullError=err.name}return {calls,dispatchReturn:returned,defaultPrevented:e.defaultPrevented,uninitializedError:uninitialized,nullError}})()",
+      "assertions": [
+        {
+          "id": "event-listener-call",
+          "label": "dispatch invokes listener",
+          "valueKey": "calls",
+          "expected": 1,
+          "normativeReferences": [
+            "dom-event-dispatch"
+          ],
+          "inventoryCapabilityIds": [
+            "events.eventtarget.addEventListener",
+            "events.eventtarget.dispatchEvent"
+          ]
+        },
+        {
+          "id": "cancel-return",
+          "label": "preventDefault makes dispatchEvent return false",
+          "valueKey": "dispatchReturn",
+          "expected": false,
+          "normativeReferences": [
+            "dom-event-dispatch"
+          ],
+          "inventoryCapabilityIds": [
+            "events.eventtarget.dispatchEvent",
+            "events.event.preventDefault"
+          ]
+        },
+        {
+          "id": "default-prevented",
+          "label": "preventDefault sets state",
+          "valueKey": "defaultPrevented",
+          "expected": true,
+          "normativeReferences": [
+            "dom-event-dispatch"
+          ],
+          "inventoryCapabilityIds": [
+            "events.event.preventDefault"
+          ]
+        },
+        {
+          "id": "uninitialized-event",
+          "label": "uninitialized event throws InvalidStateError",
+          "valueKey": "uninitializedError",
+          "expected": "InvalidStateError",
+          "normativeReferences": [
+            "dom-event-dispatch"
+          ],
+          "inventoryCapabilityIds": [
+            "events.eventtarget.dispatchEvent"
+          ]
+        },
+        {
+          "id": "null-dispatch",
+          "label": "dispatchEvent(null) throws TypeError",
+          "valueKey": "nullError",
+          "expected": "TypeError",
+          "normativeReferences": [
+            "webidl-interfaces",
+            "dom-event-dispatch"
+          ],
+          "inventoryCapabilityIds": [
+            "events.eventtarget.dispatchEvent"
+          ]
+        }
+      ],
+      "inventoryCapabilityIds": [
+        "events.eventtarget.addEventListener",
+        "events.eventtarget.dispatchEvent",
+        "events.event.preventDefault"
+      ],
+      "sourceSurfaceIds": [
+        "JS0A-SURF-WEB-BOOTSTRAP"
+      ],
+      "upstreamCaseId": "event-dispatch"
+    },
+    {
+      "id": "event-target-order",
+      "group": "events",
+      "mode": "probe",
+      "fixtureHtml": "<!doctype html><meta charset=\"utf-8\"><title>JS0C.1 fixture</title><body><main id=\"root\"></main></body>",
+      "setupSource": null,
+      "probeSource": "(()=>{const t=document.createElement('div'),order=[];t.addEventListener('x',e=>order.push(['bubble',e.eventPhase]),false);t.addEventListener('x',e=>order.push(['capture',e.eventPhase]),true);t.dispatchEvent(new Event('x',{bubbles:true}));return {order}})()",
+      "assertions": [
+        {
+          "id": "at-target-order",
+          "label": "capture precedes non-capture at target",
+          "valueKey": "order",
+          "expected": [
+            [
+              "capture",
+              2
+            ],
+            [
+              "bubble",
+              2
+            ]
+          ],
+          "normativeReferences": [
+            "dom-event-dispatch"
+          ],
+          "inventoryCapabilityIds": [
+            "events.eventtarget.addEventListener",
+            "events.eventtarget.dispatchEvent"
+          ]
+        }
+      ],
+      "inventoryCapabilityIds": [
+        "events.eventtarget.addEventListener",
+        "events.eventtarget.dispatchEvent"
+      ],
+      "sourceSurfaceIds": [
+        "JS0A-SURF-WEB-BOOTSTRAP"
+      ],
+      "upstreamCaseId": "event-target-order"
+    },
+    {
+      "id": "event-propagation",
+      "group": "events",
+      "mode": "synthetic",
+      "upstreamCaseId": "event-propagation",
+      "fixtureHtml": "<!doctype html><html><body><main id=\"root\"></main></body></html>",
+      "probeSource": "(()=>{const outer=document.createElement('div'),target=document.createElement('button'),order=[];outer.appendChild(target);document.body.appendChild(outer);outer.addEventListener('js0c-phase',()=>order.push('ancestor-capture'),true);target.addEventListener('js0c-phase',()=>order.push('target-capture'),true);target.addEventListener('js0c-phase',()=>order.push('target-bubble'));outer.addEventListener('js0c-phase',()=>order.push('ancestor-bubble'));target.dispatchEvent(new Event('js0c-phase',{bubbles:true}));const stopped=[];outer.addEventListener('js0c-stop',()=>stopped.push('ancestor-capture'),true);target.addEventListener('js0c-stop',e=>{stopped.push('target-capture');e.stopPropagation()},true);target.addEventListener('js0c-stop',()=>stopped.push('target-bubble'));outer.addEventListener('js0c-stop',()=>stopped.push('ancestor-bubble'));target.dispatchEvent(new Event('js0c-stop',{bubbles:true}));return {order,stopped}})()",
+      "assertions": [
+        {
+          "id": "phase-order",
+          "label": "Capture, target and bubble listener order",
+          "valueKey": "order",
+          "expected": [
+            "ancestor-capture",
+            "target-capture",
+            "target-bubble",
+            "ancestor-bubble"
+          ],
+          "inventoryCapabilityIds": [
+            "events.eventtarget.addEventListener",
+            "events.eventtarget.dispatchEvent"
+          ],
+          "normativeReferences": [
+            "dom-event-dispatch"
+          ]
+        },
+        {
+          "id": "stop-propagation",
+          "label": "stopPropagation prevents later ancestor propagation but preserves same-target listeners",
+          "valueKey": "stopped",
+          "expected": [
+            "ancestor-capture",
+            "target-capture"
+          ],
+          "inventoryCapabilityIds": [
+            "events.event.stopPropagation"
+          ],
+          "normativeReferences": [
+            "dom-event-dispatch"
+          ]
+        }
+      ],
+      "sourceSurfaceIds": [
+        "JS0A-SURF-WEB-BOOTSTRAP"
+      ]
+    },
+    {
+      "id": "treewalker",
+      "group": "traversal",
+      "mode": "probe",
+      "fixtureHtml": "<!doctype html><body><div id=\"root\"><div id=\"a\"><span id=\"b\"></span></div><div id=\"c\"></div></div></body>",
+      "setupSource": null,
+      "probeSource": "(()=>{const root=document.getElementById('root'),w=document.createTreeWalker(root,NodeFilter.SHOW_ELEMENT),currentNodeInitially=w.currentNode===root,ids=[];let n;while((n=w.nextNode()))ids.push(n.id);return {rootIdentity:w.root===root,whatToShow:w.whatToShow,currentNodeInitially,order:ids}})()",
+      "assertions": [
+        {
+          "id": "treewalker-root",
+          "label": "TreeWalker root identity",
+          "valueKey": "rootIdentity",
+          "expected": true,
+          "normativeReferences": [
+            "dom-treewalker"
+          ],
+          "inventoryCapabilityIds": []
+        },
+        {
+          "id": "treewalker-mask",
+          "label": "TreeWalker element mask",
+          "valueKey": "whatToShow",
+          "expected": 1,
+          "normativeReferences": [
+            "dom-treewalker"
+          ],
+          "inventoryCapabilityIds": []
+        },
+        {
+          "id": "treewalker-current",
+          "label": "TreeWalker initially at root",
+          "valueKey": "currentNodeInitially",
+          "expected": true,
+          "normativeReferences": [
+            "dom-treewalker"
+          ],
+          "inventoryCapabilityIds": []
+        },
+        {
+          "id": "treewalker-order",
+          "label": "nextNode element order",
+          "valueKey": "order",
+          "expected": [
+            "a",
+            "b",
+            "c"
+          ],
+          "normativeReferences": [
+            "dom-treewalker"
+          ],
+          "inventoryCapabilityIds": []
+        }
+      ],
+      "inventoryCapabilityIds": [],
+      "sourceSurfaceIds": [
+        "JS0A-SURF-WEB-BOOTSTRAP"
+      ],
+      "upstreamCaseId": "treewalker"
+    },
+    {
+      "id": "range-set",
+      "group": "range",
+      "mode": "probe",
+      "fixtureHtml": "<!doctype html><meta charset=\"utf-8\"><title>JS0C.1 fixture</title><body><main id=\"root\"></main></body>",
+      "setupSource": null,
+      "probeSource": "(()=>{const text=document.createTextNode('abcd');document.getElementById('root').appendChild(text);const r=document.createRange();r.setStart(text,1);r.setEnd(text,3);let invalid=null;try{r.setStart(text,5)}catch(e){invalid=e.name}return {startContainer:r.startContainer===text,startOffset:r.startOffset,endContainer:r.endContainer===text,endOffset:r.endOffset,text:r.toString(),invalidOffsetError:invalid}})()",
+      "assertions": [
+        {
+          "id": "range-start",
+          "label": "setStart boundary node",
+          "valueKey": "startContainer",
+          "expected": true,
+          "normativeReferences": [
+            "dom-range"
+          ],
+          "inventoryCapabilityIds": [
+            "cssom.range.setStart"
+          ]
+        },
+        {
+          "id": "range-start-offset",
+          "label": "setStart offset",
+          "valueKey": "startOffset",
+          "expected": 1,
+          "normativeReferences": [
+            "dom-range"
+          ],
+          "inventoryCapabilityIds": [
+            "cssom.range.setStart"
+          ]
+        },
+        {
+          "id": "range-end",
+          "label": "setEnd boundary node",
+          "valueKey": "endContainer",
+          "expected": true,
+          "normativeReferences": [
+            "dom-range"
+          ],
+          "inventoryCapabilityIds": [
+            "cssom.range.setEnd"
+          ]
+        },
+        {
+          "id": "range-end-offset",
+          "label": "setEnd offset",
+          "valueKey": "endOffset",
+          "expected": 3,
+          "normativeReferences": [
+            "dom-range"
+          ],
+          "inventoryCapabilityIds": [
+            "cssom.range.setEnd"
+          ]
+        },
+        {
+          "id": "range-text",
+          "label": "Range stringifier",
+          "valueKey": "text",
+          "expected": "bc",
+          "normativeReferences": [
+            "dom-range"
+          ],
+          "inventoryCapabilityIds": [
+            "cssom.range.toString"
+          ]
+        },
+        {
+          "id": "range-invalid-offset",
+          "label": "invalid offset throws IndexSizeError",
+          "valueKey": "invalidOffsetError",
+          "expected": "IndexSizeError",
+          "normativeReferences": [
+            "dom-range"
+          ],
+          "inventoryCapabilityIds": [
+            "cssom.range.setStart"
+          ]
+        }
+      ],
+      "inventoryCapabilityIds": [
+        "cssom.range.setStart",
+        "cssom.range.setEnd",
+        "cssom.range.toString"
+      ],
+      "sourceSurfaceIds": [
+        "JS0A-SURF-WEB-BOOTSTRAP"
+      ],
+      "upstreamCaseId": "range-set"
+    },
+    {
+      "id": "script-text",
+      "group": "script-lifecycle",
+      "mode": "probe",
+      "fixtureHtml": "<!doctype html><meta charset=\"utf-8\"><title>JS0C.1 fixture</title><body><main id=\"root\"></main></body>",
+      "setupSource": null,
+      "probeSource": "(()=>{const s=document.createElement('script');s.text='  TEXT  ';const initial=s.text;s.text='';return {initialText:initial,emptyText:s.text,textContent:s.textContent,childCount:s.childNodes.length}})()",
+      "assertions": [
+        {
+          "id": "script-text-getter",
+          "label": "script text getter",
+          "valueKey": "initialText",
+          "expected": "  TEXT  ",
+          "normativeReferences": [
+            "html-script-text"
+          ],
+          "inventoryCapabilityIds": []
+        },
+        {
+          "id": "script-text-empty-setter",
+          "label": "empty string clears script text",
+          "valueKey": "emptyText",
+          "expected": "",
+          "normativeReferences": [
+            "html-script-text"
+          ],
+          "inventoryCapabilityIds": []
+        },
+        {
+          "id": "script-text-content",
+          "label": "textContent after clearing",
+          "valueKey": "textContent",
+          "expected": "",
+          "normativeReferences": [
+            "html-script-text"
+          ],
+          "inventoryCapabilityIds": [
+            "dom.element.textContent"
+          ]
+        },
+        {
+          "id": "script-text-child",
+          "label": "cleared script child count",
+          "valueKey": "childCount",
+          "expected": 0,
+          "normativeReferences": [
+            "html-script-text"
+          ],
+          "inventoryCapabilityIds": []
+        }
+      ],
+      "inventoryCapabilityIds": [
+        "dom.document.createElement",
+        "dom.node.childNodes",
+        "dom.element.textContent"
+      ],
+      "sourceSurfaceIds": [
+        "JS0A-SURF-WEB-BOOTSTRAP"
+      ],
+      "upstreamCaseId": "script-text"
+    },
+    {
+      "id": "classic-microtask-lifecycle",
+      "group": "script-lifecycle",
+      "mode": "probe",
+      "fixtureHtml": "<!doctype html><html><body><main id=\"root\"></main><script>globalThis.__js0cOrder=[\"classic\"];Promise.resolve().then(()=>globalThis.__js0cOrder.push(\"microtask\"));throw new TypeError(\"js0c lifecycle throw\")</script></body></html>",
+      "setupSource": null,
+      "probeSource": "(()=>({order:globalThis.__js0cOrder,hasClassic:globalThis.__js0cOrder?.includes('classic')??false,hasMicrotask:globalThis.__js0cOrder?.includes('microtask')??false}))()",
+      "assertions": [
+        {
+          "id": "classic-executed",
+          "label": "classic script is executed",
+          "valueKey": "hasClassic",
+          "expected": true,
+          "normativeReferences": [
+            "html-script-text"
+          ],
+          "inventoryCapabilityIds": []
+        },
+        {
+          "id": "microtask-pumped",
+          "label": "Promise job runs before guest checkpoint",
+          "valueKey": "hasMicrotask",
+          "expected": true,
+          "normativeReferences": [
+            "html-script-text"
+          ],
+          "inventoryCapabilityIds": []
+        },
+        {
+          "id": "script-throw-observed",
+          "label": "uncaught classic script exception is reported",
+          "valueKey": "runtimeExceptionObserved",
+          "expected": true,
+          "normativeReferences": [
+            "html-script-text"
+          ],
+          "inventoryCapabilityIds": []
+        }
+      ],
+      "inventoryCapabilityIds": [
+        "global.document"
+      ],
+      "sourceSurfaceIds": [
+        "JS0A-SURF-WEB-BOOTSTRAP"
+      ],
+      "upstreamCaseId": "script-text"
+    },
+    {
+      "id": "real-pointer-click",
+      "group": "real-input",
+      "mode": "pointer",
+      "fixtureHtml": "<!doctype html><html><body><div id=\"target\" style=\"position:absolute;left:40px;top:40px;width:160px;height:60px\"></div></body></html>",
+      "setupSource": "(()=>{globalThis.__js0cPointerEvents=[];const t=document.getElementById('target');for(const type of ['pointerdown','pointerup','click'])t.addEventListener(type,e=>globalThis.__js0cPointerEvents.push({type,constructor:e.constructor.name,pointerId:e.pointerId,pointerType:e.pointerType,composed:e.composed,isTrusted:e.isTrusted}))})()",
+      "probeSource": "(()=>globalThis.__js0cPointerEvents??[])()",
+      "assertions": [
+        {
+          "id": "pointer-event-sequence",
+          "label": "real mouse event sequence",
+          "valueKey": "eventTypes",
+          "expected": [
+            "pointerdown",
+            "pointerup",
+            "click"
+          ],
+          "normativeReferences": [
+            "pointerevents-click"
+          ]
+        },
+        {
+          "id": "click-pointer-class",
+          "label": "click event class",
+          "valueKey": "clickConstructor",
+          "expected": "PointerEvent",
+          "normativeReferences": [
+            "pointerevents-click"
+          ]
+        },
+        {
+          "id": "click-pointer-id",
+          "label": "click shares pointer identity",
+          "valueKey": "pointerIdsEqual",
+          "expected": true,
+          "normativeReferences": [
+            "pointerevents-click"
+          ]
+        }
+      ],
+      "inventoryCapabilityIds": [
+        "events.eventtarget.addEventListener",
+        "events.eventtarget.dispatchEvent"
+      ],
+      "sourceSurfaceIds": [
+        "JS0A-SURF-WEB-BOOTSTRAP"
+      ],
+      "upstreamCaseId": "pointer-click"
+    },
+    {
+      "id": "real-keypress-sequence",
+      "group": "real-input",
+      "mode": "keyboard",
+      "fixtureHtml": "<!doctype html><html><body><div id=\"target\" tabindex=\"0\" style=\"position:absolute;left:40px;top:40px;width:160px;height:60px\">Target</div></body></html>",
+      "setupSource": "(()=>{globalThis.__js0cKeys=[];const t=document.getElementById('target');for(const type of ['keydown','keypress','keyup'])t.addEventListener(type,e=>globalThis.__js0cKeys.push({type,key:e.key,ctrlKey:e.ctrlKey,isTrusted:e.isTrusted}));t.focus()})()",
+      "probeSource": "(()=>globalThis.__js0cKeys??[])()",
+      "assertions": [
+        {
+          "id": "plain-keypress",
+          "label": "plain key produces keypress",
+          "valueKey": "plainKeypress",
+          "expected": true,
+          "normativeReferences": [
+            "uievents-keypress"
+          ]
+        },
+        {
+          "id": "shortcut-no-keypress",
+          "label": "Control+V suppresses keypress",
+          "valueKey": "shortcutKeypress",
+          "expected": false,
+          "normativeReferences": [
+            "uievents-keypress"
+          ]
+        },
+        {
+          "id": "real-key-events",
+          "label": "real key event ordering",
+          "valueKey": "eventTypes",
+          "expected": [
+            "keydown",
+            "keypress",
+            "keyup",
+            "keydown",
+            "keydown",
+            "keyup",
+            "keyup"
+          ],
+          "normativeReferences": [
+            "uievents-keypress"
+          ]
+        }
+      ],
+      "inventoryCapabilityIds": [
+        "events.eventtarget.addEventListener"
+      ],
+      "sourceSurfaceIds": [
+        "JS0A-SURF-WEB-BOOTSTRAP"
+      ],
+      "upstreamCaseId": "keyboard-keypress"
+    },
+    {
+      "id": "timer-cancellation",
+      "group": "script-lifecycle",
+      "mode": "async",
+      "upstreamCaseId": "timer-cancellation",
+      "fixtureHtml": "<!doctype html><html><body><main id=\"root\"></main></body></html>",
+      "setupSource": "(()=>{globalThis.__js0cTimerFired=0;globalThis.__js0cTimerHandle=setTimeout(()=>globalThis.__js0cTimerFired++,10);clearTimeout(globalThis.__js0cTimerHandle)})()",
+      "probeSource": "(()=>({setTimeoutType:typeof setTimeout,clearTimeoutType:typeof clearTimeout,fired:globalThis.__js0cTimerFired}))()",
+      "assertions": [
+        {
+          "id": "timeout-cancelled",
+          "label": "clearTimeout prevents the pending callback from running",
+          "valueKey": "fired",
+          "expected": 0,
+          "inventoryCapabilityIds": [
+            "global.clearTimeout",
+            "global.setTimeout"
+          ],
+          "normativeReferences": [
+            "html-timer-cancellation"
+          ]
+        },
+        {
+          "id": "set-timeout-global",
+          "label": "setTimeout is installed in the page guest",
+          "valueKey": "setTimeoutType",
+          "expected": "function",
+          "inventoryCapabilityIds": [
+            "global.setTimeout"
+          ],
+          "normativeReferences": [
+            "html-timer-cancellation"
+          ]
+        },
+        {
+          "id": "clear-timeout-global",
+          "label": "clearTimeout is installed in the page guest",
+          "valueKey": "clearTimeoutType",
+          "expected": "function",
+          "inventoryCapabilityIds": [
+            "global.clearTimeout"
+          ],
+          "normativeReferences": [
+            "html-timer-cancellation"
+          ]
+        }
+      ],
+      "sourceSurfaceIds": [
+        "JS0A-SURF-WEB-BOOTSTRAP"
+      ]
+    }
+  ]
+}
