@@ -77,6 +77,20 @@ export async function smokeLuaMiniGames(page) {
     if(col>0)assert.ok(box.x>=boxes[row*8+col-1].x+boxes[row*8+col-1].w-1);
     if(row>0)assert.ok(box.y>=boxes[(row-1)*8+col].y+boxes[(row-1)*8+col].h-1);
   }
+  const fit=()=>page.evaluate(()=>{
+    const d=window.__ENGINE__.document,b=d.getElementById('mine-board')._primaryBox;
+    const cells=Array.from({length:64},(_,i)=>d.getElementById('mine-'+(i+1))._primaryBox);
+    return {board:{x:b.x,y:b.y,w:b.width,h:b.height},minX:Math.min(...cells.map(c=>c.x)),maxX:Math.max(...cells.map(c=>c.x+c.width)),minY:Math.min(...cells.map(c=>c.y)),maxY:Math.max(...cells.map(c=>c.y+c.height))};
+  });
+  const assertFit=async()=>{const f=await fit();assert.ok(f.minX>=f.board.x+3&&f.maxX<=f.board.x+f.board.w-3&&f.minY>=f.board.y+3&&f.maxY<=f.board.y+f.board.h-3,JSON.stringify(f));};
+  await assertFit();
+  const oldViewport=await page.evaluate(()=>({...window.__ENGINE__.viewport}));
+  await page.evaluate(()=>window.__ENGINE__.setViewport(390,600));
+  await page.waitForFunction(()=>{const d=window.__ENGINE__.document,b=d.getElementById('mine-board')._primaryBox,c=d.getElementById('mine-8')._primaryBox;return b.width<=390&&c.x+c.width<=b.x+b.width-3;},null,{timeout:5000});
+  await assertFit();
+  await page.evaluate(v=>window.__ENGINE__.setViewport(v.width,v.height),oldViewport);
+  await page.evaluate(()=>new Promise(resolve=>setTimeout(resolve,350)));
+  await assertFit();
   console.log('PLAYGROUND_BUSCAMINAS_GRID_OK');
   await click('mine-1');
   assert.ok((await state('mine-1')).cls.includes('open'));
