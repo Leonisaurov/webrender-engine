@@ -84,6 +84,30 @@ try{
   assert.equal(await page.evaluate(()=>document.getElementById('reference-frame').hidden && !document.getElementById('reference-frame').hasAttribute('src')),true);
   assert.equal(await page.evaluate(()=>getComputedStyle(document.getElementById('document-canvas')).visibility),'visible');
   console.log('VISUAL_COMPARISON_SMOKE_OK');
+  // The adapted Wikipedia reference keeps an opaque iframe origin but
+  // binds its scroll via an explicit coordinate-only postMessage bridge.
+  await selectDemo('/webrender-engine/target-sites/wiki.html');
+  await page.waitForFunction(()=>window.__ENGINE__?.ready && window.__ENGINE__?.currentUrl?.endsWith('/target-sites/wiki.html'),null,{timeout:60000});
+  await mode('wipe');
+  await page.waitForFunction(()=>document.getElementById('reference-frame').dataset.scrollY!==undefined,null,{timeout:30000});
+  const sandbox=await page.evaluate(()=>{
+    const frame=document.getElementById('reference-frame');
+    return {sandbox:frame.getAttribute('sandbox'),url:frame.src,opaque:frame.contentDocument===null};
+  });
+  assert.equal(sandbox.sandbox,'allow-scripts');
+  assert.equal(sandbox.opaque,true);
+  assert.match(sandbox.url,/reference\/target-sites\/wiki\.html$/);
+  const oldY=await page.evaluate(()=>{
+    const divider=document.getElementById('comparison-divider'),rect=divider.getBoundingClientRect();
+    const before=window.__ENGINE__.rootScroll.y;
+    divider.dispatchEvent(new WheelEvent('wheel',{clientX:rect.left+rect.width/2,clientY:rect.top+30,deltaY:160,bubbles:true,cancelable:true}));
+    return before;
+  });
+  await page.waitForFunction(oldY=>window.__ENGINE__.rootScroll.y>oldY,oldY,{timeout:10000});
+  await page.waitForFunction(()=>Math.abs(Number(document.getElementById('reference-frame').dataset.scrollY)-window.__ENGINE__.rootScroll.y)<2,null,{timeout:12000});
+  await mode('aurora');
+  console.log('ISOLATED_REFERENCE_SCROLL_OK');
+
 
   // Actual canvas events: CSS cursor is projected onto the host cursor,
   // including recomputation after :hover, inheritance and reset on leave.

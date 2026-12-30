@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { readdir, readFile, writeFile, rm } from 'node:fs/promises';
+import { readdir, readFile, writeFile, rm, cp, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 
 const base = process.env.AURORA_PAGES_BASE || '/webrender-engine/';
@@ -132,6 +132,17 @@ async function rewrite(dir) {
 }
 await rewrite('dist/target');
 await rewrite('dist/target-sites');
+// The original fixtures remain untouched. Only the iframe gets the scroll bridge.
+await mkdir('dist/reference', { recursive: true });
+await cp('dist/target-sites', 'dist/reference/target-sites', { recursive: true });
+await writeFile('dist/assets/pages-reference-scroll.js', await readFile('scripts/pages-reference-scroll.js'));
+for (const source of available.filter(path => path.startsWith('target-sites/'))) {
+  const path = 'dist/reference/' + source;
+  let html = await readFile(path, 'utf8');
+  const bridge = '<script src="' + base + 'assets/pages-reference-scroll.js"></script>';
+  html = /<\/body\s*>/i.test(html) ? html.replace(/<\/body\s*>/i, bridge + '$&') : html + bridge;
+  await writeFile(path, html);
+}
 await writeFile('dist/.nojekyll', '');
 await writeFile('dist/preview-build.json', JSON.stringify({
   commit: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
