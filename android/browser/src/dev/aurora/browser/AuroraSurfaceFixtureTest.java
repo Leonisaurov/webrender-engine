@@ -1,8 +1,12 @@
 package dev.aurora.browser;
 
 import android.graphics.Bitmap;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Paint;
 import android.graphics.PorterDuff;
+import android.graphics.Rect;
+import android.graphics.Typeface;
 import android.util.Base64;
 
 import java.util.List;
@@ -346,36 +350,214 @@ final class AuroraSurfaceFixtureTest {
     }
 
     private static void verifyStrokeTextAndMaxWidth() throws JSONException {
-        String json = "["
-                + "{\"op\":\"text\",\"x\":8,\"y\":56,\"text\":\"E\",\"color\":\"#ff0000\","
-                + "\"fontSize\":48,\"fontFamily\":\"sans-serif\",\"textStroke\":true,\"strokeWidth\":2,\"miterLimit\":2.5},"
-                + "{\"op\":\"text\",\"x\":8,\"y\":124,\"text\":\"E\",\"color\":\"#ff0000\",\"fontSize\":48},"
-                + "{\"op\":\"text\",\"x\":40,\"y\":56,\"text\":\"WIDE\",\"color\":\"#000000\","
-                + "\"fontSize\":24,\"maxWidth\":24}]";
-        DisplayList list = DisplayList.parse(json);
-        List<DisplayList.Command> commands = list.commands();
-        require(Math.abs(commands.get(0).miterLimit - 2.5f) < 0.001f,
+        final int width = 96;
+        final int height = 76;
+        final String glyph = "E";
+        final float glyphX = 8f;
+        final float glyphY = 56f;
+        final float fontSize = 48f;
+        final float strokeWidth = 2f;
+        final float miterLimit = 2.5f;
+        final int glyphColor = Color.RED;
+        DisplayList.Command strokeCommand = parseTextCommand(glyph, glyphX, glyphY,
+                fontSize, glyphColor, true, strokeWidth, 0f, miterLimit);
+        DisplayList.Command fillCommand = parseTextCommand(glyph, glyphX, glyphY,
+                fontSize, glyphColor, false, 0f, 0f, miterLimit);
+        require(Math.abs(strokeCommand.miterLimit - miterLimit) < 0.001f,
                 "Canvas miterLimit reaches Android Paint");
-        require(Math.abs(commands.get(2).maxTextWidth - 24f) < 0.001f,
-                "Canvas maxWidth reaches the native text command");
+        require(strokeCommand.textStroke && !fillCommand.textStroke,
+                "Canvas text commands preserve stroke and fill modes");
 
-        Bitmap bitmap = AuroraSurfaceView.renderForFixtureTest(list, 120, 136);
+        Bitmap auroraStroke = renderAuroraText(strokeCommand, width, height);
+        Bitmap auroraFill = renderAuroraText(fillCommand, width, height);
+        Bitmap nativeStroke = renderNativeTextReference(glyph, glyphX, glyphY,
+                fontSize, glyphColor, true, strokeWidth, 0f, miterLimit, width, height);
+        Bitmap nativeFill = renderNativeTextReference(glyph, glyphX, glyphY,
+                fontSize, glyphColor, false, 0f, 0f, miterLimit, width, height);
+        Bitmap nativeWideStroke = renderNativeTextReference(glyph, glyphX, glyphY,
+                fontSize, glyphColor, true, 6f, 0f, miterLimit, width, height);
+        Bitmap empty = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
         try {
-            int strokeInk = countOpaquePixels(bitmap, 4, 4, 64, 60);
-            int strokeInteriorInk = countOpaquePixels(bitmap, 20, 22, 28, 28);
-            int fillInteriorInk = countOpaquePixels(bitmap, 20, 90, 28, 96);
-            require(strokeInk > 0 && strokeInteriorInk == 0 && fillInteriorInk > 0,
-                    "strokeText leaves the solid glyph interior empty while fillText colors it"
-                            + " (strokePixels=" + strokeInk + ", strokeInteriorPixels=" + strokeInteriorInk
-                            + ", fillInteriorPixels=" + fillInteriorInk
-                            + ", strokeStyle=" + commands.get(0).textStroke
-                            + ", strokeWidth=" + commands.get(0).width
-                            + ", fontSize=" + commands.get(0).fontSize + ")");
-            require(rightmostInk(bitmap, 40, 60) <= 65,
-                    "Canvas maxWidth bounds the rendered native text");
+            int strokeDifference = maskDifference(auroraStroke, nativeStroke);
+            int fillDifference = maskDifference(auroraFill, nativeFill);
+            int referenceModeDifference = maskDifference(nativeStroke, nativeFill);
+            int strokeWidthDifference = maskDifference(nativeStroke, nativeWideStroke);
+            int strokeInk = maskInkCount(auroraStroke);
+            int fillInk = maskInkCount(auroraFill);
+            require(strokeInk > 0 && fillInk > 0 && referenceModeDifference > 32,
+                    "native Android reference must distinguish visible stroke and fill masks"
+                            + " (strokePixels=" + strokeInk + ", fillPixels=" + fillInk
+                            + ", referenceModeDifference=" + referenceModeDifference + ")");
+            require(strokeDifference <= 2 && fillDifference <= 2,
+                    "Aurora stroke/fill output matches independent Android Paint references"
+                            + " (strokeMaskDifference=" + strokeDifference
+                            + ", fillMaskDifference=" + fillDifference + ")");
+
+            // Negative controls prove that either swapped mode and missing glyphs are rejected.
+            require(maskDifference(auroraStroke, nativeFill) > 32
+                            && maskDifference(auroraFill, nativeStroke) > 32
+                            && maskDifference(empty, nativeStroke) > 32
+                            && maskDifference(empty, nativeFill) > 32,
+                    "stroke/fill reference rejects swapped modes and missing text");
+            require(strokeWidthDifference > 32,
+                    "native text reference detects a materially incorrect stroke width");
+
+            final String wideText = "WIDE";
+            final float wideX = 8f;
+            final float wideY = 40f;
+            final float wideFontSize = 24f;
+            final float maxWidth = 24f;
+            DisplayList.Command wideUnboundedCommand = parseTextCommand(wideText, wideX, wideY,
+                    wideFontSize, Color.BLACK, false, 0f, 0f, miterLimit);
+            DisplayList.Command wideBoundedCommand = parseTextCommand(wideText, wideX, wideY,
+                    wideFontSize, Color.BLACK, false, 0f, maxWidth, miterLimit);
+            require(Math.abs(wideBoundedCommand.maxTextWidth - maxWidth) < 0.001f,
+                    "Canvas maxWidth reaches the native text command");
+            float naturalWidth = nativeTextWidth(wideText, wideFontSize);
+            require(naturalWidth > maxWidth + 8f,
+                    "maxWidth fixture has an unclamped reference wider than its limit");
+
+            Bitmap auroraUnbounded = renderAuroraText(wideUnboundedCommand, width, height);
+            Bitmap auroraBounded = renderAuroraText(wideBoundedCommand, width, height);
+            Bitmap nativeUnbounded = renderNativeTextReference(wideText, wideX, wideY,
+                    wideFontSize, Color.BLACK, false, 0f, 0f, miterLimit, width, height);
+            Bitmap nativeBounded = renderNativeTextReference(wideText, wideX, wideY,
+                    wideFontSize, Color.BLACK, false, 0f, maxWidth, miterLimit, width, height);
+            try {
+                Rect unboundedBounds = opaqueBounds(auroraUnbounded);
+                Rect boundedBounds = opaqueBounds(auroraBounded);
+                int boundedMaskDifference = maskDifference(auroraBounded, nativeBounded);
+                int unboundedMaskDifference = maskDifference(auroraUnbounded, nativeUnbounded);
+                require(!unboundedBounds.isEmpty() && !boundedBounds.isEmpty(),
+                        "maxWidth renders both natural and constrained text");
+                require(unboundedMaskDifference <= 2 && boundedMaskDifference <= 2,
+                        "Aurora maxWidth output matches independent Android Paint references"
+                                + " (naturalMaskDifference=" + unboundedMaskDifference
+                                + ", constrainedMaskDifference=" + boundedMaskDifference + ")");
+                require(maskDifference(auroraBounded, nativeUnbounded) > 32,
+                        "maxWidth regression rejects an ignored width constraint");
+                require(unboundedBounds.width() > boundedBounds.width() + 8,
+                        "maxWidth materially reduces the rendered text extent");
+                require(boundedBounds.width() <= maxWidth + 2f,
+                        "maxWidth raster extent stays within rounding tolerance"
+                                + " (width=" + boundedBounds.width() + ", maxWidth=" + maxWidth + ")");
+            } finally {
+                auroraUnbounded.recycle();
+                auroraBounded.recycle();
+                nativeUnbounded.recycle();
+                nativeBounded.recycle();
+            }
         } finally {
-            bitmap.recycle();
+            auroraStroke.recycle();
+            auroraFill.recycle();
+            nativeStroke.recycle();
+            nativeFill.recycle();
+            nativeWideStroke.recycle();
+            empty.recycle();
         }
+    }
+
+    private static DisplayList.Command parseTextCommand(String text, float x, float y,
+            float fontSize, int color, boolean stroke, float strokeWidth,
+            float maxWidth, float miterLimit) throws JSONException {
+        String colorHex = String.format(Locale.ROOT, "#%06x", color & 0x00ffffff);
+        String json = "[{\"op\":\"text\",\"x\":" + x + ",\"y\":" + y
+                + ",\"text\":\"" + text + "\",\"color\":\"" + colorHex + "\""
+                + ",\"fontSize\":" + fontSize + ",\"fontFamily\":\"sans-serif\""
+                + ",\"fontWeight\":400,\"fontStyle\":\"normal\",\"align\":\"left\""
+                + ",\"baseline\":\"alphabetic\",\"textStroke\":" + stroke
+                + ",\"strokeWidth\":" + strokeWidth + ",\"miterLimit\":" + miterLimit
+                + ",\"maxWidth\":" + maxWidth + "}]";
+        return DisplayList.parse(json).commands().get(0);
+    }
+
+    private static Bitmap renderAuroraText(DisplayList.Command command, int width, int height)
+            throws JSONException {
+        String colorHex = String.format(Locale.ROOT, "#%06x", command.color & 0x00ffffff);
+        String json = "[{\"op\":\"text\",\"x\":" + command.x + ",\"y\":" + command.y
+                + ",\"text\":\"" + command.text + "\",\"color\":\"" + colorHex + "\""
+                + ",\"fontSize\":" + command.fontSize + ",\"fontFamily\":\"" + command.fontFamily + "\""
+                + ",\"fontWeight\":" + command.fontWeight + ",\"fontStyle\":\"normal\""
+                + ",\"align\":\"left\",\"baseline\":\"alphabetic\",\"textStroke\":"
+                + command.textStroke + ",\"strokeWidth\":" + command.width
+                + ",\"miterLimit\":" + command.miterLimit
+                + ",\"maxWidth\":" + command.maxTextWidth + "}]";
+        return AuroraSurfaceView.renderForFixtureTest(DisplayList.parse(json), width, height);
+    }
+
+    /** Independent platform reference; this deliberately does not call AuroraSurfaceView. */
+    private static Bitmap renderNativeTextReference(String text, float x, float y,
+            float fontSize, int color, boolean stroke, float strokeWidth,
+            float maxWidth, float miterLimit, int width, int height) {
+        Bitmap bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+        Canvas canvas = new Canvas(bitmap);
+        Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
+        paint.setColor(color);
+        paint.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
+        paint.setTextSize(fontSize);
+        paint.setTextAlign(Paint.Align.LEFT);
+        paint.setLetterSpacing(0f);
+        paint.setTextScaleX(1f);
+        paint.setStyle(stroke ? Paint.Style.STROKE : Paint.Style.FILL);
+        if (stroke) {
+            paint.setStrokeWidth(strokeWidth);
+            paint.setStrokeJoin(Paint.Join.MITER);
+            paint.setStrokeMiter(miterLimit);
+        }
+        float naturalWidth = paint.measureText(text);
+        if (maxWidth > 0f && naturalWidth > maxWidth) {
+            paint.setTextScaleX(maxWidth / naturalWidth);
+        }
+        canvas.drawText(text, x, y, paint);
+        return bitmap;
+    }
+
+    private static float nativeTextWidth(String text, float fontSize) {
+        Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
+        paint.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
+        paint.setTextSize(fontSize);
+        return paint.measureText(text);
+    }
+
+    private static int maskDifference(Bitmap first, Bitmap second) {
+        require(first.getWidth() == second.getWidth() && first.getHeight() == second.getHeight(),
+                "Canvas reference masks have matching dimensions");
+        int differences = 0;
+        for (int y = 0; y < first.getHeight(); y++) {
+            for (int x = 0; x < first.getWidth(); x++) {
+                boolean firstInk = Color.alpha(first.getPixel(x, y)) >= 32;
+                boolean secondInk = Color.alpha(second.getPixel(x, y)) >= 32;
+                if (firstInk != secondInk) differences++;
+            }
+        }
+        return differences;
+    }
+
+    private static int maskInkCount(Bitmap bitmap) {
+        int ink = 0;
+        for (int y = 0; y < bitmap.getHeight(); y++) {
+            for (int x = 0; x < bitmap.getWidth(); x++) {
+                if (Color.alpha(bitmap.getPixel(x, y)) >= 32) ink++;
+            }
+        }
+        return ink;
+    }
+
+    private static Rect opaqueBounds(Bitmap bitmap) {
+        int left = bitmap.getWidth();
+        int top = bitmap.getHeight();
+        int right = 0;
+        int bottom = 0;
+        for (int y = 0; y < bitmap.getHeight(); y++) {
+            for (int x = 0; x < bitmap.getWidth(); x++) {
+                if (Color.alpha(bitmap.getPixel(x, y)) < 32) continue;
+                left = Math.min(left, x);
+                top = Math.min(top, y);
+                right = Math.max(right, x + 1);
+                bottom = Math.max(bottom, y + 1);
+            }
+        }
+        return right <= left || bottom <= top ? new Rect() : new Rect(left, top, right, bottom);
     }
 
     private static String textCommand(int x, int y, String text, double letterSpacing, String fontStretch) {
