@@ -33,6 +33,25 @@ try{
   for(const path of pickerState.options.filter(Boolean)){
     assert.equal((await fetch('http://127.0.0.1:18387'+path)).status,200,path);
   }
+  // The demo HTML is not sufficient: its generated synthetic manifests and segments
+  // must also be present at the repository Pages subpath.
+  const mediaBase=base+'target/media-test/';
+  const manifestPaths=['adaptive.mpd','master.m3u8','low.m3u8','high.m3u8'];
+  for (const path of manifestPaths) {
+    const response=await fetch(mediaBase+path);
+    assert.equal(response.status,200,path);
+    const body=await response.text();
+    assert.ok(body.length>0,path);
+    assert.match(body,path.endsWith('.mpd')?/<MPD\b/:/^#EXTM3U/);
+  }
+  const player=await (await fetch(mediaBase+'adaptive-player.js')).text();
+  assert.ok(player.includes("/webrender-engine/target/media-test/"),'project-relative media base preserved');
+  for (const path of ['clip.webm','clip.mp4','tone.wav','low-init.mp4','high-init.mp4',...['low','high'].flatMap(r=>[1,2,3].map(i=>r+'-'+i+'.m4s'))]) {
+    const response=await fetch(mediaBase+path);
+    assert.equal(response.status,200,path);
+    assert.ok((await response.arrayBuffer()).byteLength>0,path);
+  }
+  console.log('PLAYGROUND_MEDIA_FIXTURE_ASSETS_OK');
   const beforeViewport=await page.evaluate(()=>JSON.stringify(window.__ENGINE__.viewport));
   const selectDemo=async value=>page.evaluate(value=>{
     const picker=document.getElementById('demo-picker');

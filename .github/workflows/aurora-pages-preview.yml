@@ -37,6 +37,13 @@ jobs:
           RUNTIME_OUT_DIR="$RUNNER_TEMP/aurora-lua-runtime" bash scripts/build-lua-wasm.sh
       - name: Use the adapter built from this source
         run: cp "$RUNNER_TEMP/aurora-lua-runtime/"* public/lua-wasm/
+      - name: Generate synthetic multimedia fixtures for public demos
+        run: |
+          if ! command -v ffmpeg >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install --no-install-recommends -y ffmpeg
+          fi
+          bash tests/generate-media-fixtures.sh
       - run: node scripts/build-pages-preview.mjs
       - name: Verify the served Pages subpath and Lua interaction
         run: |
