@@ -72,50 +72,34 @@ function appendPlaygroundError(container: HTMLElement, raw: string) {
   const tag = first.match(/^\[([^\]]+)\]\s*/);
   const source = tag?.[1] ?? '';
   const body = tag ? first.slice(tag[0].length) : first;
-  const location = body.match(/^(.*?playground\.html):(\d+):\s*(.*)$/i);
-  const lua = !!location || /^lua(?::|$)/i.test(source);
-  const lineNumber = location ? Number(location[2]) : null;
-  const reason = location ? location[3] : body;
-  const heading = document.createElement('div');
-  heading.className = 'play-console-error-head';
-  const title = document.createElement('strong');
-  const event = source.startsWith('lua:event:') ? source.slice('lua:event:'.length) : '';
-  title.textContent = lua ? (event ? `Lua · evento ${event}` : 'Lua · ejecución') : 'Error del motor';
-  heading.append(title);
-  if (lineNumber && Number.isSafeInteger(lineNumber)) {
+  const location = body.match(/^(?:.*?playground\.html|lua):(\d+):\s*(.*)$/i);
+  const lineNumber = location ? Number(location[1]) : null;
+  const message = document.createElement('span');
+  message.className = 'play-console-error-message';
+  // Preserve the runtime's original wording; only shorten the editor source name.
+  if (location && lineNumber && Number.isSafeInteger(lineNumber)) {
+    if (source) message.append(document.createTextNode(`[${source}] `));
     const jump = document.createElement('button');
     jump.type = 'button';
     jump.className = 'play-console-line-link';
-    jump.textContent = `Línea ${lineNumber}`;
-    jump.title = 'Ir a la línea en el editor Lua';
+    jump.textContent = `lua:${lineNumber}`;
+    jump.title = `Ir a la línea ${lineNumber} en el editor Lua`;
     jump.addEventListener('click', () => (window as any).__auroraFocusLuaLine?.(lineNumber));
-    heading.append(jump);
-  }
-  container.append(heading);
-  const message = document.createElement('div');
-  message.className = 'play-console-error-message';
-  const arithmetic = reason.match(/attempt to add a '([^']+)' with a '([^']+)'/i);
-  if (arithmetic?.slice(1).includes('string') && arithmetic.slice(1).includes('number')) {
-    message.textContent = 'No se puede sumar una cadena de texto y un número.';
-    const hint = document.createElement('div');
-    hint.className = 'play-console-error-hint';
-    hint.textContent = 'Para unir texto, usa ..; para sumar, convierte el texto con tonumber().';
-    container.append(message, hint);
-  } else if (/syntax error near /i.test(reason)) {
-    message.textContent = reason.replace(/syntax error near /i, 'Error de sintaxis cerca de ');
-    container.append(message);
+    message.append(jump, document.createTextNode(`: ${location[2]}`));
   } else {
-    message.textContent = reason || first;
-    container.append(message);
+    message.textContent = first;
   }
-  const details = document.createElement('details');
-  details.className = 'play-console-error-details';
-  const summary = document.createElement('summary');
-  summary.textContent = 'Detalles técnicos';
-  const stack = document.createElement('pre');
-  stack.textContent = raw;
-  details.append(summary, stack);
-  container.append(details);
+  container.append(message);
+  if (raw !== message.textContent) {
+    const details = document.createElement('details');
+    details.className = 'play-console-error-details';
+    const summary = document.createElement('summary');
+    summary.textContent = 'Detalles técnicos';
+    const stack = document.createElement('pre');
+    stack.textContent = raw;
+    details.append(summary, stack);
+    container.append(details);
+  }
 }
 
 function appendConsole(entry: ConsoleEntry) {
