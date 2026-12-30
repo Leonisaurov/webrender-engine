@@ -224,13 +224,13 @@
     {
       "caseId": "current:run-52681659222:property-syntax",
       "fixture": "tests/property-syntax.mjs",
-      "fixtureRevision": "d3c5c2cc830667c7cfab40d3ca47b0dd95c730af",
+      "fixtureRevision": "9b4416dd9ca69c1508e4429584ae01c133b3d2d1",
       "fixtureSha256": "d68280aeb2ef8766fb7b3cb3bddf7ae8badbaaaac63b6e57fe9f8f7024f23c16",
       "historical": false,
       "execution": {
-        "runId": "52682389070",
-        "artifactId": "18212970251",
-        "checkoutSha": "d3c5c2cc830667c7cfab40d3ca47b0dd95c730af",
+        "runId": "52682817588",
+        "artifactId": "18211548345",
+        "checkoutSha": "9b4416dd9ca69c1508e4429584ae01c133b3d2d1",
         "browser": "Chromium 158.0.8127.0",
         "outcome": "PASS"
       },
@@ -267,13 +267,13 @@
     {
       "caseId": "current:run-52681659222:flex-gap-decoration",
       "fixture": "tests/css-flex-gap-decorations.mjs",
-      "fixtureRevision": "d3c5c2cc830667c7cfab40d3ca47b0dd95c730af",
+      "fixtureRevision": "9b4416dd9ca69c1508e4429584ae01c133b3d2d1",
       "fixtureSha256": "0c5c0dc85936638aee10d7444903a9df9a104269705c18350f04db00d706a65a",
       "historical": false,
       "execution": {
-        "runId": "52682389070",
-        "artifactId": "18212970251",
-        "checkoutSha": "d3c5c2cc830667c7cfab40d3ca47b0dd95c730af",
+        "runId": "52682817588",
+        "artifactId": "18211548345",
+        "checkoutSha": "9b4416dd9ca69c1508e4429584ae01c133b3d2d1",
         "browser": "Chromium 158.0.8127.0",
         "outcome": "PASS"
       },
@@ -313,13 +313,13 @@
     {
       "caseId": "current:run-52681659222:grid-gap-decoration",
       "fixture": "tests/css-grid-gap-decorations.mjs",
-      "fixtureRevision": "d3c5c2cc830667c7cfab40d3ca47b0dd95c730af",
+      "fixtureRevision": "9b4416dd9ca69c1508e4429584ae01c133b3d2d1",
       "fixtureSha256": "3129fc70551eb648693ae574b7971dce55658df2cafcb2ca1996759e02ca0a9c",
       "historical": false,
       "execution": {
-        "runId": "52682389070",
-        "artifactId": "18212970251",
-        "checkoutSha": "d3c5c2cc830667c7cfab40d3ca47b0dd95c730af",
+        "runId": "52682817588",
+        "artifactId": "18211548345",
+        "checkoutSha": "9b4416dd9ca69c1508e4429584ae01c133b3d2d1",
         "browser": "Chromium 158.0.8127.0",
         "outcome": "PASS"
       },
@@ -357,13 +357,13 @@
     {
       "caseId": "current:run-52681659222:multicol-breaks",
       "fixture": "tests/multicol-breaks.mjs",
-      "fixtureRevision": "d3c5c2cc830667c7cfab40d3ca47b0dd95c730af",
+      "fixtureRevision": "9b4416dd9ca69c1508e4429584ae01c133b3d2d1",
       "fixtureSha256": "c2a77cf8d2428ab587d78cba91999951f0c39d156dc7721faa898ffda1090129",
       "historical": false,
       "execution": {
-        "runId": "52682389070",
-        "artifactId": "18212970251",
-        "checkoutSha": "d3c5c2cc830667c7cfab40d3ca47b0dd95c730af",
+        "runId": "52682817588",
+        "artifactId": "18211548345",
+        "checkoutSha": "9b4416dd9ca69c1508e4429584ae01c133b3d2d1",
         "browser": "Chromium 158.0.8127.0",
         "outcome": "PASS"
       },
@@ -401,13 +401,13 @@
     {
       "caseId": "current:run-52681659222:writing-mode-blocks",
       "fixture": "tests/css-writing-mode-blocks.mjs",
-      "fixtureRevision": "d3c5c2cc830667c7cfab40d3ca47b0dd95c730af",
+      "fixtureRevision": "9b4416dd9ca69c1508e4429584ae01c133b3d2d1",
       "fixtureSha256": "3215de7ed279336fe2332aca57e8822c1c05608c5e7100449750ef152279924c",
       "historical": false,
       "execution": {
-        "runId": "52682389070",
-        "artifactId": "18212970251",
-        "checkoutSha": "d3c5c2cc830667c7cfab40d3ca47b0dd95c730af",
+        "runId": "52682817588",
+        "artifactId": "18211548345",
+        "checkoutSha": "9b4416dd9ca69c1508e4429584ae01c133b3d2d1",
         "browser": "Chromium 158.0.8127.0",
         "outcome": "PASS"
       },
