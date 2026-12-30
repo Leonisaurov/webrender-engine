@@ -115,17 +115,28 @@ export async function smokeClavopolisContracts(page, base) {
   await click('commission-claim');
   assert.equal(await stat('commission-count'),'1 entregados');
   assert.match(await stat('commission-auto-info'),/25 clavos automáticos · N\.2/);
-  // Narrow viewport ensures the contract row remains reachable on mobile.
+  // setViewport invalidates style/layout and schedules painting; the viewport
+  // dimensions change synchronously, before old desktop _primaryBox values
+  // have been replaced. Let the scheduled frame run, then force the same
+  // engine layout flush used by computed geometry diagnostics before reading.
   await page.evaluate(()=>window.__auroraSetViewport(390,844));
-  await page.waitForFunction(()=>window.__ENGINE__.viewport.width===390,null,{timeout:10000});
+  await page.waitForFunction(()=>window.__ENGINE__.viewport.width===390&&window.__ENGINE__.viewport.height===844,null,{timeout:10000});
+  await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
   const boxes=await page.evaluate(()=>{
     const e=window.__ENGINE__, ids=['commission-manual','commission-board','commission-auto'];
+    e.flushLayout();
     return ids.map(id=>{
       const b=e.document.getElementById(id)._primaryBox;
       return {x:b.x,width:b.width,y:b.y,height:b.height};
     });
   });
   for(const b of boxes)assert.ok(b.width>40&&b.height>15&&b.x>=-1&&b.x+b.width<=391,JSON.stringify(boxes));
+  // The <=420px rule stacks the three options vertically, not merely inside
+  // the bounds: stale desktop geometry or real overlap must fail here.
+  for(let i=1;i<boxes.length;i++){
+    assert.ok(Math.abs(boxes[i].x-boxes[0].x)<=1,JSON.stringify(boxes));
+    assert.ok(boxes[i].y>=boxes[i-1].y+boxes[i-1].height-1,JSON.stringify(boxes));
+  }
   assert.equal(await page.evaluate(()=>window.__ENGINE__.consoleEntries.filter(e=>e.level==='error').length),0);
   assert.equal(await page.evaluate(()=>window.__ENGINE__.pageScripting.javascript),false);
   assert.equal(await page.evaluate(()=>!!window.__ENGINE__.luaRuntime),true);
