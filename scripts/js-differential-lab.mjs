@@ -376,7 +376,7 @@ export async function runLab(options = parseArgs()) {
     integrity: { status: 'PENDING', checks: [] },
     cases: [],
   };
-  if (!report.counts.casesSelected || !report.counts.assertionsSelected) throw new Error('Zero selected JS differential cases or assertions');
+  if (!report.counts.casesSelected || !fixtures.cases.some(spec => spec.assertions.length > 0)) throw new Error('Zero selected JS differential cases or assertions');
   let browser;
   try {
     browser = await pw.chromium.launch({ args: ['--no-sandbox', '--force-device-scale-factor=1', '--disable-features=PaintHolding'] });
@@ -545,8 +545,8 @@ export async function runLab(options = parseArgs()) {
       writeFileSync(path.join(outDir, 'discrepancy-register.json'), `${JSON.stringify({ schemaVersion: 1, candidateSha, discrepancies, counts: { allAssertions: report.counts.assertionsExecuted, auroraFailures: report.counts.assertionsFailed, chromiumNormativeDifferences: report.counts.chromiumAssertionsFailed, discrepancyAssertions: discrepancies.length } }, null, 2)}\n`);
       writeFileSync(path.join(outDir, 'environment-manifest.json'), `${JSON.stringify({ schemaVersion: 1, candidateSha, execution: report.execution, runtime: report.runtime, environment: report.environment, corpus: report.corpus, provenance: report.provenance }, null, 2)}\n`);
       if (path.basename(reportPath) === 'results.json') validateArtifactSet(outDir, report);
-      console.log(`JS0C1_DIFFERENTIAL ${JSON.stringify(report.counts)}`);
-      console.log(`JS0C1_ENVIRONMENT ${JSON.stringify({ chromium: report.environment.chromium, wasmSha256: report.runtime.artifactSha256, wptRevision: report.corpus.wptRevision, candidateSha })}`);
+      console.log(`JS0C2_DIFFERENTIAL ${JSON.stringify(report.counts)}`);
+      console.log(`JS0C2_ENVIRONMENT ${JSON.stringify({ chromium: report.environment.chromium, wasmSha256: report.runtime.artifactSha256, wptRevision: report.corpus.wptRevision, candidateSha })}`);
       if (report.counts.assertionsFailed || report.counts.casesOmitted || report.counts.assertionsOmitted) process.exitCode = 1;
     }
   }
