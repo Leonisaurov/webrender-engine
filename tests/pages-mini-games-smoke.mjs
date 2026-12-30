@@ -45,6 +45,23 @@ export async function smokeLuaMiniGames(page) {
   assert.ok(!(await state('ch-player')).cls.includes('air'));
   console.log('PLAYGROUND_POLLITO_TOP_LANDING_OK');
   await click('ch-restart');
+  await click('ch-jump');
+  await page.waitForFunction(()=>window.__ENGINE__.document.getElementById('ch-player').getAttribute('class').includes('air'),null,{timeout:2000});
+  await click('ch-jump');
+  await page.waitForFunction(()=>window.__ENGINE__.document.getElementById('ch-stage').getAttribute('data-flutter')==='used',null,{timeout:2000});
+  console.log('PLAYGROUND_POLLITO_FLUTTER_OK');
+  await click('ch-restart');
+  // Enter close to the first checkpoint using the same editable Lua chunk.
+  await page.evaluate(()=>{const field=document.getElementById('play-lua');field.value+='\nstart();distance=219;header();render()';field.dispatchEvent(new Event('input',{bubbles:true}));document.getElementById('play-run').click();});
+  await page.waitForFunction(()=>window.__ENGINE__?.document?.getElementById('ch-status')?.textContent==='Punto de control',null,{timeout:5000});
+  assert.match((await state('ch-level')).text,/Bosque/);
+  await click('ch-start');
+  await page.waitForFunction(()=>window.__ENGINE__.document.getElementById('ch-status').textContent==='Fin de partida',null,{timeout:10000});
+  await click('ch-start');
+  assert.ok(parseInt((await state('ch-distance')).text)>=220);
+  assert.match((await state('ch-level')).text,/Bosque/);
+  console.log('PLAYGROUND_POLLITO_CHECKPOINT_OK');
+  await click('ch-restart');
   console.log('PLAYGROUND_POLLITO_OK');
   await load('buscaminas','mine-1');
   // Check actual layout: the old repeat() grid rendered as one long row in Aurora.
