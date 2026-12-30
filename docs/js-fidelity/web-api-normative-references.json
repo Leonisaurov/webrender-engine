@@ -72,6 +72,84 @@
       "title": "HTML Standard: clearTimeout and timer cancellation",
       "url": "https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#dom-cleartimeout",
       "scope": "Clearing a pending timeout handle prevents its callback from running."
+    },
+    {
+      "id": "cssom-style-declaration",
+      "title": "CSS Object Model: CSSStyleDeclaration",
+      "url": "https://drafts.csswg.org/cssom/#cssstyledeclaration",
+      "scope": "Inline style values, priorities, property removal and indexed declaration access."
+    },
+    {
+      "id": "cssom-computed-style",
+      "title": "CSS Object Model: getComputedStyle",
+      "url": "https://drafts.csswg.org/cssom/#dom-window-getcomputedstyle",
+      "scope": "Computed style reads after inline style and DOM invalidation."
+    },
+    {
+      "id": "cssom-matchmedia",
+      "title": "Media Queries: matchMedia",
+      "url": "https://drafts.csswg.org/mediaqueries-5/#dom-window-matchmedia",
+      "scope": "Viewport width query matching at the fixed 640 CSS pixel viewport."
+    },
+    {
+      "id": "cssomview-rect",
+      "title": "CSSOM View: client rectangles",
+      "url": "https://drafts.csswg.org/cssom-view/#dom-element-getboundingclientrect",
+      "scope": "Element bounding/client rectangle values in viewport coordinates."
+    },
+    {
+      "id": "cssomview-hit-test",
+      "title": "CSSOM View: elementFromPoint",
+      "url": "https://drafts.csswg.org/cssom-view/#dom-document-elementfrompoint",
+      "scope": "Hit testing in viewport coordinates."
+    },
+    {
+      "id": "fetch-api",
+      "title": "Fetch Standard: fetch and responses",
+      "url": "https://fetch.spec.whatwg.org/#fetch-method",
+      "scope": "HTTP status handling, response bytes and completion for controlled same-origin resources."
+    },
+    {
+      "id": "urlsearchparams",
+      "title": "URL Standard: URLSearchParams",
+      "url": "https://url.spec.whatwg.org/#interface-urlsearchparams",
+      "scope": "Repeated parameter values and query serialization."
+    },
+    {
+      "id": "webstorage",
+      "title": "HTML Standard: Web Storage",
+      "url": "https://html.spec.whatwg.org/multipage/webstorage.html#the-storage-interface",
+      "scope": "In-memory storage get, set, remove and length behavior in isolated fixture documents."
+    },
+    {
+      "id": "geometry-dommatrix",
+      "title": "CSS Transforms: DOMMatrix operations",
+      "url": "https://drafts.csswg.org/css-transforms-2/#DOMMatrix",
+      "scope": "DOMMatrix constructor and 2D translate/scale composition."
+    },
+    {
+      "id": "geometry-dompoint",
+      "title": "Geometry Interfaces: DOMPoint",
+      "url": "https://www.w3.org/TR/geometry-1/#dompoint",
+      "scope": "DOMPoint coordinate properties and matrix transformation."
+    },
+    {
+      "id": "cssomview-scroll",
+      "title": "CSSOM View: scrolling areas",
+      "url": "https://drafts.csswg.org/cssom-view/#scrolling-area",
+      "scope": "Element scrollTop/scrollHeight values for fixed local content."
+    },
+    {
+      "id": "html-formdata",
+      "title": "HTML Standard: constructing the entry list",
+      "url": "https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#constructing-the-entry-list",
+      "scope": "FormData entries from successful form controls, including repeated names."
+    },
+    {
+      "id": "xhr-api",
+      "title": "XMLHttpRequest Standard: event and request processing",
+      "url": "https://xhr.spec.whatwg.org/#the-send()-method",
+      "scope": "Source-scoped asynchronous XHR ready-state and load event sequence for a successful same-origin GET."
     }
   ]
 }

@@ -64,7 +64,7 @@ jobs:
           corpus="$RUNNER_TEMP/wpt"
           git clone --filter=blob:none --no-checkout https://github.com/web-platform-tests/wpt.git "$corpus"
           git -C "$corpus" sparse-checkout init --cone
-          git -C "$corpus" sparse-checkout set dom/events dom/nodes dom/traversal dom/ranges html/semantics/scripting-1/the-script-element html/webappapis/timers pointerevents uievents/keyboard
+          git -C "$corpus" sparse-checkout set dom/events dom/nodes dom/traversal dom/ranges css/cssom css/cssom-view css/geometry fetch/api/basic fetch/api/abort fetch/api/response xhr url html/semantics/forms/form-submission-0 webstorage html/semantics/scripting-1/the-script-element html/webappapis/timers pointerevents uievents/keyboard
           git -C "$corpus" fetch --depth=1 origin 542a238f92a317d1c6bb0e4a172f8d75904b3435
           git -C "$corpus" checkout --detach 542a238f92a317d1c6bb0e4a172f8d75904b3435
           test "$(git -C "$corpus" rev-parse HEAD)" = 542a238f92a317d1c6bb0e4a172f8d75904b3435
@@ -83,7 +83,7 @@ jobs:
         run: |
           set -euo pipefail
           cp docs/js-fidelity/web-api-selection.json docs/js-fidelity/differential-fixtures.json docs/js-fidelity/wpt-selection.json docs/js-fidelity/web-api-normative-references.json docs/js-fidelity/js0c1-results.schema.json docs/js-fidelity/js0c1-defect-candidates.json artifacts/js-fidelity/
-          node scripts/serve.mjs --port 3000 --dir dist > artifacts/js-fidelity/aurora-server.log 2>&1 &
+          node scripts/serve.mjs --port 3000 --dir dist --js-fidelity-fixtures > artifacts/js-fidelity/aurora-server.log 2>&1 &
           server_pid=$!
           trap 'kill "$server_pid" 2>/dev/null || true' EXIT
           for i in $(seq 1 60); do curl --fail --silent http://127.0.0.1:3000/ >/dev/null && break; sleep 1; done

@@ -37443,6 +37443,72 @@
       "coverageDisposition": "no-known-coverage"
     },
     {
+      "id": "dom.document.createNodeIterator",
+      "family": "dom",
+      "interface": "Document",
+      "member": "createNodeIterator",
+      "kind": "method",
+      "web": {
+        "implementation": "implemented",
+        "verification": "source-inspected",
+        "source": [
+          {
+            "path": "src/engine/js/traversal.ts",
+            "line": 222,
+            "symbol": "Object.defineProperty(doc, 'createNodeIterator', {",
+            "binding": {
+              "owner": "doc",
+              "member": "createNodeIterator",
+              "range": [
+                222,
+                227
+              ],
+              "registration": "Object.defineProperty(doc, 'createNodeIterator', value factory for NodeIterator"
+            }
+          },
+          {
+            "path": "src/engine/js/runtime.ts",
+            "line": 1822,
+            "symbol": "NODE_TRAVERSAL_API_SOURCE"
+          }
+        ],
+        "tests": [],
+        "limitations": []
+      },
+      "android": {
+        "implementation": "implemented",
+        "verification": "source-inspected",
+        "source": [
+          {
+            "path": "src/engine/js/traversal.ts",
+            "line": 222,
+            "symbol": "Object.defineProperty(doc, 'createNodeIterator', {",
+            "binding": {
+              "owner": "doc",
+              "member": "createNodeIterator",
+              "range": [
+                222,
+                227
+              ],
+              "registration": "shared NODE_TRAVERSAL_API_SOURCE evaluated by AndroidGuestRuntime"
+            }
+          },
+          {
+            "path": "android/engine/guest-runtime.ts",
+            "line": 1257,
+            "symbol": "NODE_TRAVERSAL_API_SOURCE"
+          }
+        ],
+        "tests": [],
+        "limitations": []
+      },
+      "normative": "DOM Standard / applicable Web API",
+      "ownership": "JavaScript guest binding / shared DOM traversal source",
+      "phase": "JS-0 baseline",
+      "supportedBehavior": "Document.createNodeIterator validates the root and returns NodeIterator; the source default for whatToShow is SHOW_ALL and for filter is null.",
+      "coverageDisposition": "no-known-coverage"
+    },
+    {
       "id": "dom.document.createTextNode",
       "family": "dom",
       "interface": "Document",
@@ -37478,6 +37544,72 @@
       "ownership": "DOM / JS bindings",
       "phase": "JS-0 baseline",
       "supportedBehavior": "Document.createTextNode has a source-level guest registration/forwarding path on each platform marked implemented; execution details remain unverified unless separately evidenced.",
+      "coverageDisposition": "no-known-coverage"
+    },
+    {
+      "id": "dom.document.createTreeWalker",
+      "family": "dom",
+      "interface": "Document",
+      "member": "createTreeWalker",
+      "kind": "method",
+      "web": {
+        "implementation": "implemented",
+        "verification": "source-inspected",
+        "source": [
+          {
+            "path": "src/engine/js/traversal.ts",
+            "line": 216,
+            "symbol": "Object.defineProperty(doc, 'createTreeWalker', {",
+            "binding": {
+              "owner": "doc",
+              "member": "createTreeWalker",
+              "range": [
+                216,
+                221
+              ],
+              "registration": "Object.defineProperty(doc, 'createTreeWalker', value factory for TreeWalker"
+            }
+          },
+          {
+            "path": "src/engine/js/runtime.ts",
+            "line": 1822,
+            "symbol": "NODE_TRAVERSAL_API_SOURCE"
+          }
+        ],
+        "tests": [],
+        "limitations": []
+      },
+      "android": {
+        "implementation": "implemented",
+        "verification": "source-inspected",
+        "source": [
+          {
+            "path": "src/engine/js/traversal.ts",
+            "line": 216,
+            "symbol": "Object.defineProperty(doc, 'createTreeWalker', {",
+            "binding": {
+              "owner": "doc",
+              "member": "createTreeWalker",
+              "range": [
+                216,
+                221
+              ],
+              "registration": "shared NODE_TRAVERSAL_API_SOURCE evaluated by AndroidGuestRuntime"
+            }
+          },
+          {
+            "path": "android/engine/guest-runtime.ts",
+            "line": 1257,
+            "symbol": "NODE_TRAVERSAL_API_SOURCE"
+          }
+        ],
+        "tests": [],
+        "limitations": []
+      },
+      "normative": "DOM Standard / applicable Web API",
+      "ownership": "JavaScript guest binding / shared DOM traversal source",
+      "phase": "JS-0 baseline",
+      "supportedBehavior": "Document.createTreeWalker validates the root and returns TreeWalker; the source default for whatToShow is SHOW_ALL and for filter is null.",
       "coverageDisposition": "no-known-coverage"
     },
     {
@@ -43685,6 +43817,1062 @@
       "coverageDisposition": "no-known-coverage"
     },
     {
+      "id": "dom.nodefilter.filter_accept",
+      "family": "dom",
+      "interface": "NodeFilter",
+      "member": "FILTER_ACCEPT",
+      "kind": "constant",
+      "web": {
+        "implementation": "implemented",
+        "verification": "source-inspected",
+        "source": [
+          {
+            "path": "src/engine/js/traversal.ts",
+            "line": 7,
+            "symbol": "FILTER_ACCEPT:",
+            "binding": {
+              "owner": "NodeFilter",
+              "member": "FILTER_ACCEPT",
+              "range": [
+                6,
+                23
+              ],
+              "registration": "frozen NodeFilter object constant table"
+            }
+          },
+          {
+            "path": "src/engine/js/runtime.ts",
+            "line": 1822,
+            "symbol": "NODE_TRAVERSAL_API_SOURCE"
+          }
+        ],
+        "tests": [],
+        "limitations": []
+      },
+      "android": {
+        "implementation": "implemented",
+        "verification": "source-inspected",
+        "source": [
+          {
+            "path": "src/engine/js/traversal.ts",
+            "line": 7,
+            "symbol": "FILTER_ACCEPT:",
+            "binding": {
+              "owner": "NodeFilter",
+              "member": "FILTER_ACCEPT",
+              "range": [
+                6,
+                23
+              ],
+              "registration": "shared NODE_TRAVERSAL_API_SOURCE evaluated by AndroidGuestRuntime"
+            }
+          },
+          {
+            "path": "android/engine/guest-runtime.ts",
+            "line": 1257,
+            "symbol": "NODE_TRAVERSAL_API_SOURCE"
+          }
+        ],
+        "tests": [],
+        "limitations": []
+      },
+      "normative": "DOM Standard / applicable Web API",
+      "ownership": "JavaScript guest binding / shared DOM traversal source",
+      "phase": "JS-0 baseline",
+      "supportedBehavior": "Constant value assigned in the frozen guest NodeFilter object; source declares a filter result code or node-type mask.",
+      "coverageDisposition": "no-known-coverage"
+    },
+    {
+      "id": "dom.nodefilter.filter_reject",
+      "family": "dom",
+      "interface": "NodeFilter",
+      "member": "FILTER_REJECT",
+      "kind": "constant",
+      "web": {
+        "implementation": "implemented",
+        "verification": "source-inspected",
+        "source": [
+          {
+            "path": "src/engine/js/traversal.ts",
+            "line": 8,
+            "symbol": "FILTER_REJECT:",
+            "binding": {
+              "owner": "NodeFilter",
+              "member": "FILTER_REJECT",
+              "range": [
+                6,
+                23
+              ],
+              "registration": "frozen NodeFilter object constant table"
+            }
+          },
+          {
+            "path": "src/engine/js/runtime.ts",
+            "line": 1822,
+            "symbol": "NODE_TRAVERSAL_API_SOURCE"
+          }
+        ],
+        "tests": [],
+        "limitations": []
+      },
+      "android": {
+        "implementation": "implemented",
+        "verification": "source-inspected",
+        "source": [
+          {
+            "path": "src/engine/js/traversal.ts",
+            "line": 8,
+            "symbol": "FILTER_REJECT:",
+            "binding": {
+              "owner": "NodeFilter",
+              "member": "FILTER_REJECT",
+              "range": [
+                6,
+                23
+              ],
+              "registration": "shared NODE_TRAVERSAL_API_SOURCE evaluated by AndroidGuestRuntime"
+            }
+          },
+          {
+            "path": "android/engine/guest-runtime.ts",
+            "line": 1257,
+            "symbol": "NODE_TRAVERSAL_API_SOURCE"
+          }
+        ],
+        "tests": [],
+        "limitations": []
+      },
+      "normative": "DOM Standard / applicable Web API",
+      "ownership": "JavaScript guest binding / shared DOM traversal source",
+      "phase": "JS-0 baseline",
+      "supportedBehavior": "Constant value assigned in the frozen guest NodeFilter object; source declares a filter result code or node-type mask.",
+      "coverageDisposition": "no-known-coverage"
+    },
+    {
+      "id": "dom.nodefilter.filter_skip",
+      "family": "dom",
+      "interface": "NodeFilter",
+      "member": "FILTER_SKIP",
+      "kind": "constant",
+      "web": {
+        "implementation": "implemented",
+        "verification": "source-inspected",
+        "source": [
+          {
+            "path": "src/engine/js/traversal.ts",
+            "line": 9,
+            "symbol": "FILTER_SKIP:",
+            "binding": {
+              "owner": "NodeFilter",
+              "member": "FILTER_SKIP",
+              "range": [
+                6,
+                23
+              ],
+              "registration": "frozen NodeFilter object constant table"
+            }
+          },
+          {
+            "path": "src/engine/js/runtime.ts",
+            "line": 1822,
+            "symbol": "NODE_TRAVERSAL_API_SOURCE"
+          }
+        ],
+        "tests": [],
+        "limitations": []
+      },
+      "android": {
+        "implementation": "implemented",
+        "verification": "source-inspected",
+        "source": [
+          {
+            "path": "src/engine/js/traversal.ts",
+            "line": 9,
+            "symbol": "FILTER_SKIP:",
+            "binding": {
+              "owner": "NodeFilter",
+              "member": "FILTER_SKIP",
+              "range": [
+                6,
+                23
+              ],
+              "registration": "shared NODE_TRAVERSAL_API_SOURCE evaluated by AndroidGuestRuntime"
+            }
+          },
+          {
+            "path": "android/engine/guest-runtime.ts",
+            "line": 1257,
+            "symbol": "NODE_TRAVERSAL_API_SOURCE"
+          }
+        ],
+        "tests": [],
+        "limitations": []
+      },
+      "normative": "DOM Standard / applicable Web API",
+      "ownership": "JavaScript guest binding / shared DOM traversal source",
+      "phase": "JS-0 baseline",
+      "supportedBehavior": "Constant value assigned in the frozen guest NodeFilter object; source declares a filter result code or node-type mask.",
+      "coverageDisposition": "no-known-coverage"
+    },
+    {
+      "id": "dom.nodefilter.show_all",
+      "family": "dom",
+      "interface": "NodeFilter",
+      "member": "SHOW_ALL",
+      "kind": "constant",
+      "web": {
+        "implementation": "implemented",
+        "verification": "source-inspected",
+        "source": [
+          {
+            "path": "src/engine/js/traversal.ts",
+            "line": 10,
+            "symbol": "SHOW_ALL",
+            "binding": {
+              "owner": "NodeFilter",
+              "member": "SHOW_ALL",
+              "range": [
+                6,
+                23
+              ],
+              "registration": "frozen NodeFilter object constant table"
+            }
+          },
+          {
+            "path": "src/engine/js/runtime.ts",
+            "line": 1822,
+            "symbol": "NODE_TRAVERSAL_API_SOURCE"
+          }
+        ],
+        "tests": [],
+        "limitations": []
+      },
+      "android": {
+        "implementation": "implemented",
+        "verification": "source-inspected",
+        "source": [
+          {
+            "path": "src/engine/js/traversal.ts",
+            "line": 10,
+            "symbol": "SHOW_ALL",
+            "binding": {
+              "owner": "NodeFilter",
+              "member": "SHOW_ALL",
+              "range": [
+                6,
+                23
+              ],
+              "registration": "shared NODE_TRAVERSAL_API_SOURCE evaluated by AndroidGuestRuntime"
+            }
+          },
+          {
+            "path": "android/engine/guest-runtime.ts",
+            "line": 1257,
+            "symbol": "NODE_TRAVERSAL_API_SOURCE"
+          }
+        ],
+        "tests": [],
+        "limitations": []
+      },
+      "normative": "DOM Standard / applicable Web API",
+      "ownership": "JavaScript guest binding / shared DOM traversal source",
+      "phase": "JS-0 baseline",
+      "supportedBehavior": "Constant value assigned in the frozen guest NodeFilter object; source declares a filter result code or node-type mask.",
+      "coverageDisposition": "no-known-coverage"
+    },
+    {
+      "id": "dom.nodefilter.show_attribute",
+      "family": "dom",
+      "interface": "NodeFilter",
+      "member": "SHOW_ATTRIBUTE",
+      "kind": "constant",
+      "web": {
+        "implementation": "implemented",
+        "verification": "source-inspected",
+        "source": [
+          {
+            "path": "src/engine/js/traversal.ts",
+            "line": 12,
+            "symbol": "SHOW_ATTRIBUTE:",
+            "binding": {
+              "owner": "NodeFilter",
+              "member": "SHOW_ATTRIBUTE",
+              "range": [
+                6,
+                23
+              ],
+              "registration": "frozen NodeFilter object constant table"
+            }
+          },
+          {
+            "path": "src/engine/js/runtime.ts",
+            "line": 1822,
+            "symbol": "NODE_TRAVERSAL_API_SOURCE"
+          }
+        ],
+        "tests": [],
+        "limitations": []
+      },
+      "android": {
+        "implementation": "implemented",
+        "verification": "source-inspected",
+        "source": [
+          {
+            "path": "src/engine/js/traversal.ts",
+            "line": 12,
+            "symbol": "SHOW_ATTRIBUTE:",
+            "binding": {
+              "owner": "NodeFilter",
+              "member": "SHOW_ATTRIBUTE",
+              "range": [
+                6,
+                23
+              ],
+              "registration": "shared NODE_TRAVERSAL_API_SOURCE evaluated by AndroidGuestRuntime"
+            }
+          },
+          {
+            "path": "android/engine/guest-runtime.ts",
+            "line": 1257,
+            "symbol": "NODE_TRAVERSAL_API_SOURCE"
+          }
+        ],
+        "tests": [],
+        "limitations": []
+      },
+      "normative": "DOM Standard / applicable Web API",
+      "ownership": "JavaScript guest binding / shared DOM traversal source",
+      "phase": "JS-0 baseline",
+      "supportedBehavior": "Constant value assigned in the frozen guest NodeFilter object; source declares a filter result code or node-type mask.",
+      "coverageDisposition": "no-known-coverage"
+    },
+    {
+      "id": "dom.nodefilter.show_cdata_section",
+      "family": "dom",
+      "interface": "NodeFilter",
+      "member": "SHOW_CDATA_SECTION",
+      "kind": "constant",
+      "web": {
+        "implementation": "implemented",
+        "verification": "source-inspected",
+        "source": [
+          {
+            "path": "src/engine/js/traversal.ts",
+            "line": 14,
+            "symbol": "SHOW_CDATA_SECTION:",
+            "binding": {
+              "owner": "NodeFilter",
+              "member": "SHOW_CDATA_SECTION",
+              "range": [
+                6,
+                23
+              ],
+              "registration": "frozen NodeFilter object constant table"
+            }
+          },
+          {
+            "path": "src/engine/js/runtime.ts",
+            "line": 1822,
+            "symbol": "NODE_TRAVERSAL_API_SOURCE"
+          }
+        ],
+        "tests": [],
+        "limitations": []
+      },
+      "android": {
+        "implementation": "implemented",
+        "verification": "source-inspected",
+        "source": [
+          {
+            "path": "src/engine/js/traversal.ts",
+            "line": 14,
+            "symbol": "SHOW_CDATA_SECTION:",
+            "binding": {
+              "owner": "NodeFilter",
+              "member": "SHOW_CDATA_SECTION",
+              "range": [
+                6,
+                23
+              ],
+              "registration": "shared NODE_TRAVERSAL_API_SOURCE evaluated by AndroidGuestRuntime"
+            }
+          },
+          {
+            "path": "android/engine/guest-runtime.ts",
+            "line": 1257,
+            "symbol": "NODE_TRAVERSAL_API_SOURCE"
+          }
+        ],
+        "tests": [],
+        "limitations": []
+      },
+      "normative": "DOM Standard / applicable Web API",
+      "ownership": "JavaScript guest binding / shared DOM traversal source",
+      "phase": "JS-0 baseline",
+      "supportedBehavior": "Constant value assigned in the frozen guest NodeFilter object; source declares a filter result code or node-type mask.",
+      "coverageDisposition": "no-known-coverage"
+    },
+    {
+      "id": "dom.nodefilter.show_comment",
+      "family": "dom",
+      "interface": "NodeFilter",
+      "member": "SHOW_COMMENT",
+      "kind": "constant",
+      "web": {
+        "implementation": "implemented",
+        "verification": "source-inspected",
+        "source": [
+          {
+            "path": "src/engine/js/traversal.ts",
+            "line": 18,
+            "symbol": "SHOW_COMMENT:",
+            "binding": {
+              "owner": "NodeFilter",
+              "member": "SHOW_COMMENT",
+              "range": [
+                6,
+                23
+              ],
+              "registration": "frozen NodeFilter object constant table"
+            }
+          },
+          {
+            "path": "src/engine/js/runtime.ts",
+            "line": 1822,
+            "symbol": "NODE_TRAVERSAL_API_SOURCE"
+          }
+        ],
+        "tests": [],
+        "limitations": []
+      },
+      "android": {
+        "implementation": "implemented",
+        "verification": "source-inspected",
+        "source": [
+          {
+            "path": "src/engine/js/traversal.ts",
+            "line": 18,
+            "symbol": "SHOW_COMMENT:",
+            "binding": {
+              "owner": "NodeFilter",
+              "member": "SHOW_COMMENT",
+              "range": [
+                6,
+                23
+              ],
+              "registration": "shared NODE_TRAVERSAL_API_SOURCE evaluated by AndroidGuestRuntime"
+            }
+          },
+          {
+            "path": "android/engine/guest-runtime.ts",
+            "line": 1257,
+            "symbol": "NODE_TRAVERSAL_API_SOURCE"
+          }
+        ],
+        "tests": [],
+        "limitations": []
+      },
+      "normative": "DOM Standard / applicable Web API",
+      "ownership": "JavaScript guest binding / shared DOM traversal source",
+      "phase": "JS-0 baseline",
+      "supportedBehavior": "Constant value assigned in the frozen guest NodeFilter object; source declares a filter result code or node-type mask.",
+      "coverageDisposition": "no-known-coverage"
+    },
+    {
+      "id": "dom.nodefilter.show_document",
+      "family": "dom",
+      "interface": "NodeFilter",
+      "member": "SHOW_DOCUMENT",
+      "kind": "constant",
+      "web": {
+        "implementation": "implemented",
+        "verification": "source-inspected",
+        "source": [
+          {
+            "path": "src/engine/js/traversal.ts",
+            "line": 19,
+            "symbol": "SHOW_DOCUMENT:",
+            "binding": {
+              "owner": "NodeFilter",
+              "member": "SHOW_DOCUMENT",
+              "range": [
+                6,
+                23
+              ],
+              "registration": "frozen NodeFilter object constant table"
+            }
+          },
+          {
+            "path": "src/engine/js/runtime.ts",
+            "line": 1822,
+            "symbol": "NODE_TRAVERSAL_API_SOURCE"
+          }
+        ],
+        "tests": [],
+        "limitations": []
+      },
+      "android": {
+        "implementation": "implemented",
+        "verification": "source-inspected",
+        "source": [
+          {
+            "path": "src/engine/js/traversal.ts",
+            "line": 19,
+            "symbol": "SHOW_DOCUMENT:",
+            "binding": {
+              "owner": "NodeFilter",
+              "member": "SHOW_DOCUMENT",
+              "range": [
+                6,
+                23
+              ],
+              "registration": "shared NODE_TRAVERSAL_API_SOURCE evaluated by AndroidGuestRuntime"
+            }
+          },
+          {
+            "path": "android/engine/guest-runtime.ts",
+            "line": 1257,
+            "symbol": "NODE_TRAVERSAL_API_SOURCE"
+          }
+        ],
+        "tests": [],
+        "limitations": []
+      },
+      "normative": "DOM Standard / applicable Web API",
+      "ownership": "JavaScript guest binding / shared DOM traversal source",
+      "phase": "JS-0 baseline",
+      "supportedBehavior": "Constant value assigned in the frozen guest NodeFilter object; source declares a filter result code or node-type mask.",
+      "coverageDisposition": "no-known-coverage"
+    },
+    {
+      "id": "dom.nodefilter.show_document_fragment",
+      "family": "dom",
+      "interface": "NodeFilter",
+      "member": "SHOW_DOCUMENT_FRAGMENT",
+      "kind": "constant",
+      "web": {
+        "implementation": "implemented",
+        "verification": "source-inspected",
+        "source": [
+          {
+            "path": "src/engine/js/traversal.ts",
+            "line": 21,
+            "symbol": "SHOW_DOCUMENT_FRAGMENT:",
+            "binding": {
+              "owner": "NodeFilter",
+              "member": "SHOW_DOCUMENT_FRAGMENT",
+              "range": [
+                6,
+                23
+              ],
+              "registration": "frozen NodeFilter object constant table"
+            }
+          },
+          {
+            "path": "src/engine/js/runtime.ts",
+            "line": 1822,
+            "symbol": "NODE_TRAVERSAL_API_SOURCE"
+          }
+        ],
+        "tests": [],
+        "limitations": []
+      },
+      "android": {
+        "implementation": "implemented",
+        "verification": "source-inspected",
+        "source": [
+          {
+            "path": "src/engine/js/traversal.ts",
+            "line": 21,
+            "symbol": "SHOW_DOCUMENT_FRAGMENT:",
+            "binding": {
+              "owner": "NodeFilter",
+              "member": "SHOW_DOCUMENT_FRAGMENT",
+              "range": [
+                6,
+                23
+              ],
+              "registration": "shared NODE_TRAVERSAL_API_SOURCE evaluated by AndroidGuestRuntime"
+            }
+          },
+          {
+            "path": "android/engine/guest-runtime.ts",
+            "line": 1257,
+            "symbol": "NODE_TRAVERSAL_API_SOURCE"
+          }
+        ],
+        "tests": [],
+        "limitations": []
+      },
+      "normative": "DOM Standard / applicable Web API",
+      "ownership": "JavaScript guest binding / shared DOM traversal source",
+      "phase": "JS-0 baseline",
+      "supportedBehavior": "Constant value assigned in the frozen guest NodeFilter object; source declares a filter result code or node-type mask.",
+      "coverageDisposition": "no-known-coverage"
+    },
+    {
+      "id": "dom.nodefilter.show_document_type",
+      "family": "dom",
+      "interface": "NodeFilter",
+      "member": "SHOW_DOCUMENT_TYPE",
+      "kind": "constant",
+      "web": {
+        "implementation": "implemented",
+        "verification": "source-inspected",
+        "source": [
+          {
+            "path": "src/engine/js/traversal.ts",
+            "line": 20,
+            "symbol": "SHOW_DOCUMENT_TYPE:",
+            "binding": {
+              "owner": "NodeFilter",
+              "member": "SHOW_DOCUMENT_TYPE",
+              "range": [
+                6,
+                23
+              ],
+              "registration": "frozen NodeFilter object constant table"
+            }
+          },
+          {
+            "path": "src/engine/js/runtime.ts",
+            "line": 1822,
+            "symbol": "NODE_TRAVERSAL_API_SOURCE"
+          }
+        ],
+        "tests": [],
+        "limitations": []
+      },
+      "android": {
+        "implementation": "implemented",
+        "verification": "source-inspected",
+        "source": [
+          {
+            "path": "src/engine/js/traversal.ts",
+            "line": 20,
+            "symbol": "SHOW_DOCUMENT_TYPE:",
+            "binding": {
+              "owner": "NodeFilter",
+              "member": "SHOW_DOCUMENT_TYPE",
+              "range": [
+                6,
+                23
+              ],
+              "registration": "shared NODE_TRAVERSAL_API_SOURCE evaluated by AndroidGuestRuntime"
+            }
+          },
+          {
+            "path": "android/engine/guest-runtime.ts",
+            "line": 1257,
+            "symbol": "NODE_TRAVERSAL_API_SOURCE"
+          }
+        ],
+        "tests": [],
+        "limitations": []
+      },
+      "normative": "DOM Standard / applicable Web API",
+      "ownership": "JavaScript guest binding / shared DOM traversal source",
+      "phase": "JS-0 baseline",
+      "supportedBehavior": "Constant value assigned in the frozen guest NodeFilter object; source declares a filter result code or node-type mask.",
+      "coverageDisposition": "no-known-coverage"
+    },
+    {
+      "id": "dom.nodefilter.show_element",
+      "family": "dom",
+      "interface": "NodeFilter",
+      "member": "SHOW_ELEMENT",
+      "kind": "constant",
+      "web": {
+        "implementation": "implemented",
+        "verification": "source-inspected",
+        "source": [
+          {
+            "path": "src/engine/js/traversal.ts",
+            "line": 11,
+            "symbol": "SHOW_ELEMENT:",
+            "binding": {
+              "owner": "NodeFilter",
+              "member": "SHOW_ELEMENT",
+              "range": [
+                6,
+                23
+              ],
+              "registration": "frozen NodeFilter object constant table"
+            }
+          },
+          {
+            "path": "src/engine/js/runtime.ts",
+            "line": 1822,
+            "symbol": "NODE_TRAVERSAL_API_SOURCE"
+          }
+        ],
+        "tests": [],
+        "limitations": []
+      },
+      "android": {
+        "implementation": "implemented",
+        "verification": "source-inspected",
+        "source": [
+          {
+            "path": "src/engine/js/traversal.ts",
+            "line": 11,
+            "symbol": "SHOW_ELEMENT:",
+            "binding": {
+              "owner": "NodeFilter",
+              "member": "SHOW_ELEMENT",
+              "range": [
+                6,
+                23
+              ],
+              "registration": "shared NODE_TRAVERSAL_API_SOURCE evaluated by AndroidGuestRuntime"
+            }
+          },
+          {
+            "path": "android/engine/guest-runtime.ts",
+            "line": 1257,
+            "symbol": "NODE_TRAVERSAL_API_SOURCE"
+          }
+        ],
+        "tests": [],
+        "limitations": []
+      },
+      "normative": "DOM Standard / applicable Web API",
+      "ownership": "JavaScript guest binding / shared DOM traversal source",
+      "phase": "JS-0 baseline",
+      "supportedBehavior": "Constant value assigned in the frozen guest NodeFilter object; source declares a filter result code or node-type mask.",
+      "coverageDisposition": "no-known-coverage"
+    },
+    {
+      "id": "dom.nodefilter.show_entity",
+      "family": "dom",
+      "interface": "NodeFilter",
+      "member": "SHOW_ENTITY",
+      "kind": "constant",
+      "web": {
+        "implementation": "implemented",
+        "verification": "source-inspected",
+        "source": [
+          {
+            "path": "src/engine/js/traversal.ts",
+            "line": 16,
+            "symbol": "SHOW_ENTITY:",
+            "binding": {
+              "owner": "NodeFilter",
+              "member": "SHOW_ENTITY",
+              "range": [
+                6,
+                23
+              ],
+              "registration": "frozen NodeFilter object constant table"
+            }
+          },
+          {
+            "path": "src/engine/js/runtime.ts",
+            "line": 1822,
+            "symbol": "NODE_TRAVERSAL_API_SOURCE"
+          }
+        ],
+        "tests": [],
+        "limitations": []
+      },
+      "android": {
+        "implementation": "implemented",
+        "verification": "source-inspected",
+        "source": [
+          {
+            "path": "src/engine/js/traversal.ts",
+            "line": 16,
+            "symbol": "SHOW_ENTITY:",
+            "binding": {
+              "owner": "NodeFilter",
+              "member": "SHOW_ENTITY",
+              "range": [
+                6,
+                23
+              ],
+              "registration": "shared NODE_TRAVERSAL_API_SOURCE evaluated by AndroidGuestRuntime"
+            }
+          },
+          {
+            "path": "android/engine/guest-runtime.ts",
+            "line": 1257,
+            "symbol": "NODE_TRAVERSAL_API_SOURCE"
+          }
+        ],
+        "tests": [],
+        "limitations": []
+      },
+      "normative": "DOM Standard / applicable Web API",
+      "ownership": "JavaScript guest binding / shared DOM traversal source",
+      "phase": "JS-0 baseline",
+      "supportedBehavior": "Constant value assigned in the frozen guest NodeFilter object; source declares a filter result code or node-type mask.",
+      "coverageDisposition": "no-known-coverage"
+    },
+    {
+      "id": "dom.nodefilter.show_entity_reference",
+      "family": "dom",
+      "interface": "NodeFilter",
+      "member": "SHOW_ENTITY_REFERENCE",
+      "kind": "constant",
+      "web": {
+        "implementation": "implemented",
+        "verification": "source-inspected",
+        "source": [
+          {
+            "path": "src/engine/js/traversal.ts",
+            "line": 15,
+            "symbol": "SHOW_ENTITY_REFERENCE:",
+            "binding": {
+              "owner": "NodeFilter",
+              "member": "SHOW_ENTITY_REFERENCE",
+              "range": [
+                6,
+                23
+              ],
+              "registration": "frozen NodeFilter object constant table"
+            }
+          },
+          {
+            "path": "src/engine/js/runtime.ts",
+            "line": 1822,
+            "symbol": "NODE_TRAVERSAL_API_SOURCE"
+          }
+        ],
+        "tests": [],
+        "limitations": []
+      },
+      "android": {
+        "implementation": "implemented",
+        "verification": "source-inspected",
+        "source": [
+          {
+            "path": "src/engine/js/traversal.ts",
+            "line": 15,
+            "symbol": "SHOW_ENTITY_REFERENCE:",
+            "binding": {
+              "owner": "NodeFilter",
+              "member": "SHOW_ENTITY_REFERENCE",
+              "range": [
+                6,
+                23
+              ],
+              "registration": "shared NODE_TRAVERSAL_API_SOURCE evaluated by AndroidGuestRuntime"
+            }
+          },
+          {
+            "path": "android/engine/guest-runtime.ts",
+            "line": 1257,
+            "symbol": "NODE_TRAVERSAL_API_SOURCE"
+          }
+        ],
+        "tests": [],
+        "limitations": []
+      },
+      "normative": "DOM Standard / applicable Web API",
+      "ownership": "JavaScript guest binding / shared DOM traversal source",
+      "phase": "JS-0 baseline",
+      "supportedBehavior": "Constant value assigned in the frozen guest NodeFilter object; source declares a filter result code or node-type mask.",
+      "coverageDisposition": "no-known-coverage"
+    },
+    {
+      "id": "dom.nodefilter.show_notation",
+      "family": "dom",
+      "interface": "NodeFilter",
+      "member": "SHOW_NOTATION",
+      "kind": "constant",
+      "web": {
+        "implementation": "implemented",
+        "verification": "source-inspected",
+        "source": [
+          {
+            "path": "src/engine/js/traversal.ts",
+            "line": 22,
+            "symbol": "SHOW_NOTATION:",
+            "binding": {
+              "owner": "NodeFilter",
+              "member": "SHOW_NOTATION",
+              "range": [
+                6,
+                23
+              ],
+              "registration": "frozen NodeFilter object constant table"
+            }
+          },
+          {
+            "path": "src/engine/js/runtime.ts",
+            "line": 1822,
+            "symbol": "NODE_TRAVERSAL_API_SOURCE"
+          }
+        ],
+        "tests": [],
+        "limitations": []
+      },
+      "android": {
+        "implementation": "implemented",
+        "verification": "source-inspected",
+        "source": [
+          {
+            "path": "src/engine/js/traversal.ts",
+            "line": 22,
+            "symbol": "SHOW_NOTATION:",
+            "binding": {
+              "owner": "NodeFilter",
+              "member": "SHOW_NOTATION",
+              "range": [
+                6,
+                23
+              ],
+              "registration": "shared NODE_TRAVERSAL_API_SOURCE evaluated by AndroidGuestRuntime"
+            }
+          },
+          {
+            "path": "android/engine/guest-runtime.ts",
+            "line": 1257,
+            "symbol": "NODE_TRAVERSAL_API_SOURCE"
+          }
+        ],
+        "tests": [],
+        "limitations": []
+      },
+      "normative": "DOM Standard / applicable Web API",
+      "ownership": "JavaScript guest binding / shared DOM traversal source",
+      "phase": "JS-0 baseline",
+      "supportedBehavior": "Constant value assigned in the frozen guest NodeFilter object; source declares a filter result code or node-type mask.",
+      "coverageDisposition": "no-known-coverage"
+    },
+    {
+      "id": "dom.nodefilter.show_processing_instruction",
+      "family": "dom",
+      "interface": "NodeFilter",
+      "member": "SHOW_PROCESSING_INSTRUCTION",
+      "kind": "constant",
+      "web": {
+        "implementation": "implemented",
+        "verification": "source-inspected",
+        "source": [
+          {
+            "path": "src/engine/js/traversal.ts",
+            "line": 17,
+            "symbol": "SHOW_PROCESSING_INSTRUCTION:",
+            "binding": {
+              "owner": "NodeFilter",
+              "member": "SHOW_PROCESSING_INSTRUCTION",
+              "range": [
+                6,
+                23
+              ],
+              "registration": "frozen NodeFilter object constant table"
+            }
+          },
+          {
+            "path": "src/engine/js/runtime.ts",
+            "line": 1822,
+            "symbol": "NODE_TRAVERSAL_API_SOURCE"
+          }
+        ],
+        "tests": [],
+        "limitations": []
+      },
+      "android": {
+        "implementation": "implemented",
+        "verification": "source-inspected",
+        "source": [
+          {
+            "path": "src/engine/js/traversal.ts",
+            "line": 17,
+            "symbol": "SHOW_PROCESSING_INSTRUCTION:",
+            "binding": {
+              "owner": "NodeFilter",
+              "member": "SHOW_PROCESSING_INSTRUCTION",
+              "range": [
+                6,
+                23
+              ],
+              "registration": "shared NODE_TRAVERSAL_API_SOURCE evaluated by AndroidGuestRuntime"
+            }
+          },
+          {
+            "path": "android/engine/guest-runtime.ts",
+            "line": 1257,
+            "symbol": "NODE_TRAVERSAL_API_SOURCE"
+          }
+        ],
+        "tests": [],
+        "limitations": []
+      },
+      "normative": "DOM Standard / applicable Web API",
+      "ownership": "JavaScript guest binding / shared DOM traversal source",
+      "phase": "JS-0 baseline",
+      "supportedBehavior": "Constant value assigned in the frozen guest NodeFilter object; source declares a filter result code or node-type mask.",
+      "coverageDisposition": "no-known-coverage"
+    },
+    {
+      "id": "dom.nodefilter.show_text",
+      "family": "dom",
+      "interface": "NodeFilter",
+      "member": "SHOW_TEXT",
+      "kind": "constant",
+      "web": {
+        "implementation": "implemented",
+        "verification": "source-inspected",
+        "source": [
+          {
+            "path": "src/engine/js/traversal.ts",
+            "line": 13,
+            "symbol": "SHOW_TEXT:",
+            "binding": {
+              "owner": "NodeFilter",
+              "member": "SHOW_TEXT",
+              "range": [
+                6,
+                23
+              ],
+              "registration": "frozen NodeFilter object constant table"
+            }
+          },
+          {
+            "path": "src/engine/js/runtime.ts",
+            "line": 1822,
+            "symbol": "NODE_TRAVERSAL_API_SOURCE"
+          }
+        ],
+        "tests": [],
+        "limitations": []
+      },
+      "android": {
+        "implementation": "implemented",
+        "verification": "source-inspected",
+        "source": [
+          {
+            "path": "src/engine/js/traversal.ts",
+            "line": 13,
+            "symbol": "SHOW_TEXT:",
+            "binding": {
+              "owner": "NodeFilter",
+              "member": "SHOW_TEXT",
+              "range": [
+                6,
+                23
+              ],
+              "registration": "shared NODE_TRAVERSAL_API_SOURCE evaluated by AndroidGuestRuntime"
+            }
+          },
+          {
+            "path": "android/engine/guest-runtime.ts",
+            "line": 1257,
+            "symbol": "NODE_TRAVERSAL_API_SOURCE"
+          }
+        ],
+        "tests": [],
+        "limitations": []
+      },
+      "normative": "DOM Standard / applicable Web API",
+      "ownership": "JavaScript guest binding / shared DOM traversal source",
+      "phase": "JS-0 baseline",
+      "supportedBehavior": "Constant value assigned in the frozen guest NodeFilter object; source declares a filter result code or node-type mask.",
+      "coverageDisposition": "no-known-coverage"
+    },
+    {
       "id": "dom.nodeiterator.detach",
       "family": "dom",
       "interface": "NodeIterator",
@@ -43697,7 +44885,21 @@
           {
             "path": "src/engine/js/traversal.ts",
             "line": 213,
-            "symbol": "detach"
+            "symbol": "detach(",
+            "binding": {
+              "owner": "NodeIterator",
+              "member": "detach",
+              "range": [
+                171,
+                214
+              ],
+              "registration": "shared guest module class NodeIterator"
+            }
+          },
+          {
+            "path": "src/engine/js/runtime.ts",
+            "line": 1822,
+            "symbol": "NODE_TRAVERSAL_API_SOURCE"
           }
         ],
         "tests": [],
@@ -43707,6 +44909,20 @@
         "implementation": "implemented",
         "verification": "source-inspected",
         "source": [
+          {
+            "path": "src/engine/js/traversal.ts",
+            "line": 213,
+            "symbol": "detach(",
+            "binding": {
+              "owner": "NodeIterator",
+              "member": "detach",
+              "range": [
+                171,
+                214
+              ],
+              "registration": "shared guest module class NodeIterator"
+            }
+          },
           {
             "path": "android/engine/guest-runtime.ts",
             "line": 1257,
@@ -43719,7 +44935,139 @@
       "normative": "DOM Standard / relevant API standard",
       "ownership": "JS bindings / subsystem source",
       "phase": "JS-0 baseline",
-      "supportedBehavior": "NodeIterator.detach has a source-level guest registration/forwarding path on each platform marked implemented; execution details remain unverified unless separately evidenced.",
+      "supportedBehavior": "NodeIterator.detach is defined on the shared guest class; its installed Android and web paths both evaluate NODE_TRAVERSAL_API_SOURCE.",
+      "coverageDisposition": "no-known-coverage"
+    },
+    {
+      "id": "dom.nodeiterator.expandEntityReferences",
+      "family": "dom",
+      "interface": "NodeIterator",
+      "member": "expandEntityReferences",
+      "kind": "property",
+      "web": {
+        "implementation": "implemented",
+        "verification": "source-inspected",
+        "source": [
+          {
+            "path": "src/engine/js/traversal.ts",
+            "line": 179,
+            "symbol": "this.expandEntityReferences =",
+            "binding": {
+              "owner": "NodeIterator",
+              "member": "expandEntityReferences",
+              "range": [
+                171,
+                214
+              ],
+              "registration": "class NodeIterator instance field"
+            }
+          },
+          {
+            "path": "src/engine/js/runtime.ts",
+            "line": 1822,
+            "symbol": "NODE_TRAVERSAL_API_SOURCE"
+          }
+        ],
+        "tests": [],
+        "limitations": []
+      },
+      "android": {
+        "implementation": "implemented",
+        "verification": "source-inspected",
+        "source": [
+          {
+            "path": "src/engine/js/traversal.ts",
+            "line": 179,
+            "symbol": "this.expandEntityReferences =",
+            "binding": {
+              "owner": "NodeIterator",
+              "member": "expandEntityReferences",
+              "range": [
+                171,
+                214
+              ],
+              "registration": "shared NODE_TRAVERSAL_API_SOURCE evaluated by AndroidGuestRuntime"
+            }
+          },
+          {
+            "path": "android/engine/guest-runtime.ts",
+            "line": 1257,
+            "symbol": "NODE_TRAVERSAL_API_SOURCE"
+          }
+        ],
+        "tests": [],
+        "limitations": []
+      },
+      "normative": "DOM Standard / applicable Web API",
+      "ownership": "JavaScript guest binding / shared DOM traversal source",
+      "phase": "JS-0 baseline",
+      "supportedBehavior": "Source-defined NodeIterator own data property initialized by its constructor.",
+      "coverageDisposition": "no-known-coverage"
+    },
+    {
+      "id": "dom.nodeiterator.filter",
+      "family": "dom",
+      "interface": "NodeIterator",
+      "member": "filter",
+      "kind": "property",
+      "web": {
+        "implementation": "implemented",
+        "verification": "source-inspected",
+        "source": [
+          {
+            "path": "src/engine/js/traversal.ts",
+            "line": 176,
+            "symbol": "this.filter =",
+            "binding": {
+              "owner": "NodeIterator",
+              "member": "filter",
+              "range": [
+                171,
+                214
+              ],
+              "registration": "class NodeIterator instance field"
+            }
+          },
+          {
+            "path": "src/engine/js/runtime.ts",
+            "line": 1822,
+            "symbol": "NODE_TRAVERSAL_API_SOURCE"
+          }
+        ],
+        "tests": [],
+        "limitations": []
+      },
+      "android": {
+        "implementation": "implemented",
+        "verification": "source-inspected",
+        "source": [
+          {
+            "path": "src/engine/js/traversal.ts",
+            "line": 176,
+            "symbol": "this.filter =",
+            "binding": {
+              "owner": "NodeIterator",
+              "member": "filter",
+              "range": [
+                171,
+                214
+              ],
+              "registration": "shared NODE_TRAVERSAL_API_SOURCE evaluated by AndroidGuestRuntime"
+            }
+          },
+          {
+            "path": "android/engine/guest-runtime.ts",
+            "line": 1257,
+            "symbol": "NODE_TRAVERSAL_API_SOURCE"
+          }
+        ],
+        "tests": [],
+        "limitations": []
+      },
+      "normative": "DOM Standard / applicable Web API",
+      "ownership": "JavaScript guest binding / shared DOM traversal source",
+      "phase": "JS-0 baseline",
+      "supportedBehavior": "Source-defined NodeIterator own data property initialized by its constructor.",
       "coverageDisposition": "no-known-coverage"
     },
     {
@@ -43734,8 +45082,22 @@
         "source": [
           {
             "path": "src/engine/js/traversal.ts",
-            "line": 158,
-            "symbol": "nextNode"
+            "line": 181,
+            "symbol": "nextNode(",
+            "binding": {
+              "owner": "NodeIterator",
+              "member": "nextNode",
+              "range": [
+                171,
+                214
+              ],
+              "registration": "shared guest module class NodeIterator"
+            }
+          },
+          {
+            "path": "src/engine/js/runtime.ts",
+            "line": 1822,
+            "symbol": "NODE_TRAVERSAL_API_SOURCE"
           }
         ],
         "tests": [],
@@ -43745,6 +45107,20 @@
         "implementation": "implemented",
         "verification": "source-inspected",
         "source": [
+          {
+            "path": "src/engine/js/traversal.ts",
+            "line": 181,
+            "symbol": "nextNode(",
+            "binding": {
+              "owner": "NodeIterator",
+              "member": "nextNode",
+              "range": [
+                171,
+                214
+              ],
+              "registration": "shared guest module class NodeIterator"
+            }
+          },
           {
             "path": "android/engine/guest-runtime.ts",
             "line": 1257,
@@ -43757,7 +45133,73 @@
       "normative": "DOM Standard / relevant API standard",
       "ownership": "JS bindings / subsystem source",
       "phase": "JS-0 baseline",
-      "supportedBehavior": "NodeIterator.nextNode has a source-level guest registration/forwarding path on each platform marked implemented; execution details remain unverified unless separately evidenced.",
+      "supportedBehavior": "NodeIterator.nextNode is defined on the shared guest class; its installed Android and web paths both evaluate NODE_TRAVERSAL_API_SOURCE.",
+      "coverageDisposition": "no-known-coverage"
+    },
+    {
+      "id": "dom.nodeiterator.pointerBeforeReferenceNode",
+      "family": "dom",
+      "interface": "NodeIterator",
+      "member": "pointerBeforeReferenceNode",
+      "kind": "property",
+      "web": {
+        "implementation": "implemented",
+        "verification": "source-inspected",
+        "source": [
+          {
+            "path": "src/engine/js/traversal.ts",
+            "line": 178,
+            "symbol": "this.pointerBeforeReferenceNode =",
+            "binding": {
+              "owner": "NodeIterator",
+              "member": "pointerBeforeReferenceNode",
+              "range": [
+                171,
+                214
+              ],
+              "registration": "class NodeIterator instance field"
+            }
+          },
+          {
+            "path": "src/engine/js/runtime.ts",
+            "line": 1822,
+            "symbol": "NODE_TRAVERSAL_API_SOURCE"
+          }
+        ],
+        "tests": [],
+        "limitations": []
+      },
+      "android": {
+        "implementation": "implemented",
+        "verification": "source-inspected",
+        "source": [
+          {
+            "path": "src/engine/js/traversal.ts",
+            "line": 178,
+            "symbol": "this.pointerBeforeReferenceNode =",
+            "binding": {
+              "owner": "NodeIterator",
+              "member": "pointerBeforeReferenceNode",
+              "range": [
+                171,
+                214
+              ],
+              "registration": "shared NODE_TRAVERSAL_API_SOURCE evaluated by AndroidGuestRuntime"
+            }
+          },
+          {
+            "path": "android/engine/guest-runtime.ts",
+            "line": 1257,
+            "symbol": "NODE_TRAVERSAL_API_SOURCE"
+          }
+        ],
+        "tests": [],
+        "limitations": []
+      },
+      "normative": "DOM Standard / applicable Web API",
+      "ownership": "JavaScript guest binding / shared DOM traversal source",
+      "phase": "JS-0 baseline",
+      "supportedBehavior": "Source-defined NodeIterator own data property initialized by its constructor.",
       "coverageDisposition": "no-known-coverage"
     },
     {
@@ -43772,8 +45214,22 @@
         "source": [
           {
             "path": "src/engine/js/traversal.ts",
-            "line": 152,
-            "symbol": "previousNode"
+            "line": 199,
+            "symbol": "previousNode(",
+            "binding": {
+              "owner": "NodeIterator",
+              "member": "previousNode",
+              "range": [
+                171,
+                214
+              ],
+              "registration": "shared guest module class NodeIterator"
+            }
+          },
+          {
+            "path": "src/engine/js/runtime.ts",
+            "line": 1822,
+            "symbol": "NODE_TRAVERSAL_API_SOURCE"
           }
         ],
         "tests": [],
@@ -43783,6 +45239,20 @@
         "implementation": "implemented",
         "verification": "source-inspected",
         "source": [
+          {
+            "path": "src/engine/js/traversal.ts",
+            "line": 199,
+            "symbol": "previousNode(",
+            "binding": {
+              "owner": "NodeIterator",
+              "member": "previousNode",
+              "range": [
+                171,
+                214
+              ],
+              "registration": "shared guest module class NodeIterator"
+            }
+          },
           {
             "path": "android/engine/guest-runtime.ts",
             "line": 1257,
@@ -43795,7 +45265,1063 @@
       "normative": "DOM Standard / relevant API standard",
       "ownership": "JS bindings / subsystem source",
       "phase": "JS-0 baseline",
-      "supportedBehavior": "NodeIterator.previousNode has a source-level guest registration/forwarding path on each platform marked implemented; execution details remain unverified unless separately evidenced.",
+      "supportedBehavior": "NodeIterator.previousNode is defined on the shared guest class; its installed Android and web paths both evaluate NODE_TRAVERSAL_API_SOURCE.",
+      "coverageDisposition": "no-known-coverage"
+    },
+    {
+      "id": "dom.nodeiterator.referenceNode",
+      "family": "dom",
+      "interface": "NodeIterator",
+      "member": "referenceNode",
+      "kind": "property",
+      "web": {
+        "implementation": "implemented",
+        "verification": "source-inspected",
+        "source": [
+          {
+            "path": "src/engine/js/traversal.ts",
+            "line": 177,
+            "symbol": "this.referenceNode =",
+            "binding": {
+              "owner": "NodeIterator",
+              "member": "referenceNode",
+              "range": [
+                171,
+                214
+              ],
+              "registration": "class NodeIterator instance field"
+            }
+          },
+          {
+            "path": "src/engine/js/runtime.ts",
+            "line": 1822,
+            "symbol": "NODE_TRAVERSAL_API_SOURCE"
+          }
+        ],
+        "tests": [],
+        "limitations": []
+      },
+      "android": {
+        "implementation": "implemented",
+        "verification": "source-inspected",
+        "source": [
+          {
+            "path": "src/engine/js/traversal.ts",
+            "line": 177,
+            "symbol": "this.referenceNode =",
+            "binding": {
+              "owner": "NodeIterator",
+              "member": "referenceNode",
+              "range": [
+                171,
+                214
+              ],
+              "registration": "shared NODE_TRAVERSAL_API_SOURCE evaluated by AndroidGuestRuntime"
+            }
+          },
+          {
+            "path": "android/engine/guest-runtime.ts",
+            "line": 1257,
+            "symbol": "NODE_TRAVERSAL_API_SOURCE"
+          }
+        ],
+        "tests": [],
+        "limitations": []
+      },
+      "normative": "DOM Standard / applicable Web API",
+      "ownership": "JavaScript guest binding / shared DOM traversal source",
+      "phase": "JS-0 baseline",
+      "supportedBehavior": "Source-defined NodeIterator own data property initialized by its constructor.",
+      "coverageDisposition": "no-known-coverage"
+    },
+    {
+      "id": "dom.nodeiterator.root",
+      "family": "dom",
+      "interface": "NodeIterator",
+      "member": "root",
+      "kind": "property",
+      "web": {
+        "implementation": "implemented",
+        "verification": "source-inspected",
+        "source": [
+          {
+            "path": "src/engine/js/traversal.ts",
+            "line": 174,
+            "symbol": "this.root =",
+            "binding": {
+              "owner": "NodeIterator",
+              "member": "root",
+              "range": [
+                171,
+                214
+              ],
+              "registration": "class NodeIterator instance field"
+            }
+          },
+          {
+            "path": "src/engine/js/runtime.ts",
+            "line": 1822,
+            "symbol": "NODE_TRAVERSAL_API_SOURCE"
+          }
+        ],
+        "tests": [],
+        "limitations": []
+      },
+      "android": {
+        "implementation": "implemented",
+        "verification": "source-inspected",
+        "source": [
+          {
+            "path": "src/engine/js/traversal.ts",
+            "line": 174,
+            "symbol": "this.root =",
+            "binding": {
+              "owner": "NodeIterator",
+              "member": "root",
+              "range": [
+                171,
+                214
+              ],
+              "registration": "shared NODE_TRAVERSAL_API_SOURCE evaluated by AndroidGuestRuntime"
+            }
+          },
+          {
+            "path": "android/engine/guest-runtime.ts",
+            "line": 1257,
+            "symbol": "NODE_TRAVERSAL_API_SOURCE"
+          }
+        ],
+        "tests": [],
+        "limitations": []
+      },
+      "normative": "DOM Standard / applicable Web API",
+      "ownership": "JavaScript guest binding / shared DOM traversal source",
+      "phase": "JS-0 baseline",
+      "supportedBehavior": "Source-defined NodeIterator own data property initialized by its constructor.",
+      "coverageDisposition": "no-known-coverage"
+    },
+    {
+      "id": "dom.nodeiterator.whatToShow",
+      "family": "dom",
+      "interface": "NodeIterator",
+      "member": "whatToShow",
+      "kind": "property",
+      "web": {
+        "implementation": "implemented",
+        "verification": "source-inspected",
+        "source": [
+          {
+            "path": "src/engine/js/traversal.ts",
+            "line": 175,
+            "symbol": "this.whatToShow =",
+            "binding": {
+              "owner": "NodeIterator",
+              "member": "whatToShow",
+              "range": [
+                171,
+                214
+              ],
+              "registration": "class NodeIterator instance field"
+            }
+          },
+          {
+            "path": "src/engine/js/runtime.ts",
+            "line": 1822,
+            "symbol": "NODE_TRAVERSAL_API_SOURCE"
+          }
+        ],
+        "tests": [],
+        "limitations": []
+      },
+      "android": {
+        "implementation": "implemented",
+        "verification": "source-inspected",
+        "source": [
+          {
+            "path": "src/engine/js/traversal.ts",
+            "line": 175,
+            "symbol": "this.whatToShow =",
+            "binding": {
+              "owner": "NodeIterator",
+              "member": "whatToShow",
+              "range": [
+                171,
+                214
+              ],
+              "registration": "shared NODE_TRAVERSAL_API_SOURCE evaluated by AndroidGuestRuntime"
+            }
+          },
+          {
+            "path": "android/engine/guest-runtime.ts",
+            "line": 1257,
+            "symbol": "NODE_TRAVERSAL_API_SOURCE"
+          }
+        ],
+        "tests": [],
+        "limitations": []
+      },
+      "normative": "DOM Standard / applicable Web API",
+      "ownership": "JavaScript guest binding / shared DOM traversal source",
+      "phase": "JS-0 baseline",
+      "supportedBehavior": "Source-defined NodeIterator own data property initialized by its constructor.",
+      "coverageDisposition": "no-known-coverage"
+    },
+    {
+      "id": "dom.treewalker._child",
+      "family": "dom",
+      "interface": "TreeWalker",
+      "member": "_child",
+      "kind": "method",
+      "web": {
+        "implementation": "implemented",
+        "verification": "source-inspected",
+        "source": [
+          {
+            "path": "src/engine/js/traversal.ts",
+            "line": 126,
+            "symbol": "_child(",
+            "binding": {
+              "owner": "TreeWalker",
+              "member": "_child",
+              "range": [
+                105,
+                169
+              ],
+              "registration": "class TreeWalker instance field or prototype member"
+            }
+          },
+          {
+            "path": "src/engine/js/runtime.ts",
+            "line": 1822,
+            "symbol": "NODE_TRAVERSAL_API_SOURCE"
+          }
+        ],
+        "tests": [],
+        "limitations": []
+      },
+      "android": {
+        "implementation": "implemented",
+        "verification": "source-inspected",
+        "source": [
+          {
+            "path": "src/engine/js/traversal.ts",
+            "line": 126,
+            "symbol": "_child(",
+            "binding": {
+              "owner": "TreeWalker",
+              "member": "_child",
+              "range": [
+                105,
+                169
+              ],
+              "registration": "shared NODE_TRAVERSAL_API_SOURCE evaluated by AndroidGuestRuntime"
+            }
+          },
+          {
+            "path": "android/engine/guest-runtime.ts",
+            "line": 1257,
+            "symbol": "NODE_TRAVERSAL_API_SOURCE"
+          }
+        ],
+        "tests": [],
+        "limitations": []
+      },
+      "normative": "DOM Standard / applicable Web API",
+      "ownership": "JavaScript guest binding / shared DOM traversal source",
+      "phase": "JS-0 baseline",
+      "supportedBehavior": "Source-defined TreeWalker instance field/prototype member; ordinary underscore-prefixed helper methods are present on the guest prototype and are included in the exposed source universe.",
+      "coverageDisposition": "no-known-coverage"
+    },
+    {
+      "id": "dom.treewalker._sibling",
+      "family": "dom",
+      "interface": "TreeWalker",
+      "member": "_sibling",
+      "kind": "method",
+      "web": {
+        "implementation": "implemented",
+        "verification": "source-inspected",
+        "source": [
+          {
+            "path": "src/engine/js/traversal.ts",
+            "line": 139,
+            "symbol": "_sibling(",
+            "binding": {
+              "owner": "TreeWalker",
+              "member": "_sibling",
+              "range": [
+                105,
+                169
+              ],
+              "registration": "class TreeWalker instance field or prototype member"
+            }
+          },
+          {
+            "path": "src/engine/js/runtime.ts",
+            "line": 1822,
+            "symbol": "NODE_TRAVERSAL_API_SOURCE"
+          }
+        ],
+        "tests": [],
+        "limitations": []
+      },
+      "android": {
+        "implementation": "implemented",
+        "verification": "source-inspected",
+        "source": [
+          {
+            "path": "src/engine/js/traversal.ts",
+            "line": 139,
+            "symbol": "_sibling(",
+            "binding": {
+              "owner": "TreeWalker",
+              "member": "_sibling",
+              "range": [
+                105,
+                169
+              ],
+              "registration": "shared NODE_TRAVERSAL_API_SOURCE evaluated by AndroidGuestRuntime"
+            }
+          },
+          {
+            "path": "android/engine/guest-runtime.ts",
+            "line": 1257,
+            "symbol": "NODE_TRAVERSAL_API_SOURCE"
+          }
+        ],
+        "tests": [],
+        "limitations": []
+      },
+      "normative": "DOM Standard / applicable Web API",
+      "ownership": "JavaScript guest binding / shared DOM traversal source",
+      "phase": "JS-0 baseline",
+      "supportedBehavior": "Source-defined TreeWalker instance field/prototype member; ordinary underscore-prefixed helper methods are present on the guest prototype and are included in the exposed source universe.",
+      "coverageDisposition": "no-known-coverage"
+    },
+    {
+      "id": "dom.treewalker.currentNode",
+      "family": "dom",
+      "interface": "TreeWalker",
+      "member": "currentNode",
+      "kind": "property",
+      "web": {
+        "implementation": "implemented",
+        "verification": "source-inspected",
+        "source": [
+          {
+            "path": "src/engine/js/traversal.ts",
+            "line": 111,
+            "symbol": "this.currentNode =",
+            "binding": {
+              "owner": "TreeWalker",
+              "member": "currentNode",
+              "range": [
+                105,
+                169
+              ],
+              "registration": "class TreeWalker instance field or prototype member"
+            }
+          },
+          {
+            "path": "src/engine/js/runtime.ts",
+            "line": 1822,
+            "symbol": "NODE_TRAVERSAL_API_SOURCE"
+          }
+        ],
+        "tests": [],
+        "limitations": []
+      },
+      "android": {
+        "implementation": "implemented",
+        "verification": "source-inspected",
+        "source": [
+          {
+            "path": "src/engine/js/traversal.ts",
+            "line": 111,
+            "symbol": "this.currentNode =",
+            "binding": {
+              "owner": "TreeWalker",
+              "member": "currentNode",
+              "range": [
+                105,
+                169
+              ],
+              "registration": "shared NODE_TRAVERSAL_API_SOURCE evaluated by AndroidGuestRuntime"
+            }
+          },
+          {
+            "path": "android/engine/guest-runtime.ts",
+            "line": 1257,
+            "symbol": "NODE_TRAVERSAL_API_SOURCE"
+          }
+        ],
+        "tests": [],
+        "limitations": []
+      },
+      "normative": "DOM Standard / applicable Web API",
+      "ownership": "JavaScript guest binding / shared DOM traversal source",
+      "phase": "JS-0 baseline",
+      "supportedBehavior": "Source-defined TreeWalker instance field/prototype member; ordinary underscore-prefixed helper methods are present on the guest prototype and are included in the exposed source universe.",
+      "coverageDisposition": "no-known-coverage"
+    },
+    {
+      "id": "dom.treewalker.filter",
+      "family": "dom",
+      "interface": "TreeWalker",
+      "member": "filter",
+      "kind": "property",
+      "web": {
+        "implementation": "implemented",
+        "verification": "source-inspected",
+        "source": [
+          {
+            "path": "src/engine/js/traversal.ts",
+            "line": 110,
+            "symbol": "this.filter =",
+            "binding": {
+              "owner": "TreeWalker",
+              "member": "filter",
+              "range": [
+                105,
+                169
+              ],
+              "registration": "class TreeWalker instance field or prototype member"
+            }
+          },
+          {
+            "path": "src/engine/js/runtime.ts",
+            "line": 1822,
+            "symbol": "NODE_TRAVERSAL_API_SOURCE"
+          }
+        ],
+        "tests": [],
+        "limitations": []
+      },
+      "android": {
+        "implementation": "implemented",
+        "verification": "source-inspected",
+        "source": [
+          {
+            "path": "src/engine/js/traversal.ts",
+            "line": 110,
+            "symbol": "this.filter =",
+            "binding": {
+              "owner": "TreeWalker",
+              "member": "filter",
+              "range": [
+                105,
+                169
+              ],
+              "registration": "shared NODE_TRAVERSAL_API_SOURCE evaluated by AndroidGuestRuntime"
+            }
+          },
+          {
+            "path": "android/engine/guest-runtime.ts",
+            "line": 1257,
+            "symbol": "NODE_TRAVERSAL_API_SOURCE"
+          }
+        ],
+        "tests": [],
+        "limitations": []
+      },
+      "normative": "DOM Standard / applicable Web API",
+      "ownership": "JavaScript guest binding / shared DOM traversal source",
+      "phase": "JS-0 baseline",
+      "supportedBehavior": "Source-defined TreeWalker instance field/prototype member; ordinary underscore-prefixed helper methods are present on the guest prototype and are included in the exposed source universe.",
+      "coverageDisposition": "no-known-coverage"
+    },
+    {
+      "id": "dom.treewalker.firstChild",
+      "family": "dom",
+      "interface": "TreeWalker",
+      "member": "firstChild",
+      "kind": "method",
+      "web": {
+        "implementation": "implemented",
+        "verification": "source-inspected",
+        "source": [
+          {
+            "path": "src/engine/js/traversal.ts",
+            "line": 124,
+            "symbol": "firstChild(",
+            "binding": {
+              "owner": "TreeWalker",
+              "member": "firstChild",
+              "range": [
+                105,
+                169
+              ],
+              "registration": "class TreeWalker instance field or prototype member"
+            }
+          },
+          {
+            "path": "src/engine/js/runtime.ts",
+            "line": 1822,
+            "symbol": "NODE_TRAVERSAL_API_SOURCE"
+          }
+        ],
+        "tests": [],
+        "limitations": []
+      },
+      "android": {
+        "implementation": "implemented",
+        "verification": "source-inspected",
+        "source": [
+          {
+            "path": "src/engine/js/traversal.ts",
+            "line": 124,
+            "symbol": "firstChild(",
+            "binding": {
+              "owner": "TreeWalker",
+              "member": "firstChild",
+              "range": [
+                105,
+                169
+              ],
+              "registration": "shared NODE_TRAVERSAL_API_SOURCE evaluated by AndroidGuestRuntime"
+            }
+          },
+          {
+            "path": "android/engine/guest-runtime.ts",
+            "line": 1257,
+            "symbol": "NODE_TRAVERSAL_API_SOURCE"
+          }
+        ],
+        "tests": [],
+        "limitations": []
+      },
+      "normative": "DOM Standard / applicable Web API",
+      "ownership": "JavaScript guest binding / shared DOM traversal source",
+      "phase": "JS-0 baseline",
+      "supportedBehavior": "Source-defined TreeWalker instance field/prototype member; ordinary underscore-prefixed helper methods are present on the guest prototype and are included in the exposed source universe.",
+      "coverageDisposition": "no-known-coverage"
+    },
+    {
+      "id": "dom.treewalker.lastChild",
+      "family": "dom",
+      "interface": "TreeWalker",
+      "member": "lastChild",
+      "kind": "method",
+      "web": {
+        "implementation": "implemented",
+        "verification": "source-inspected",
+        "source": [
+          {
+            "path": "src/engine/js/traversal.ts",
+            "line": 125,
+            "symbol": "lastChild(",
+            "binding": {
+              "owner": "TreeWalker",
+              "member": "lastChild",
+              "range": [
+                105,
+                169
+              ],
+              "registration": "class TreeWalker instance field or prototype member"
+            }
+          },
+          {
+            "path": "src/engine/js/runtime.ts",
+            "line": 1822,
+            "symbol": "NODE_TRAVERSAL_API_SOURCE"
+          }
+        ],
+        "tests": [],
+        "limitations": []
+      },
+      "android": {
+        "implementation": "implemented",
+        "verification": "source-inspected",
+        "source": [
+          {
+            "path": "src/engine/js/traversal.ts",
+            "line": 125,
+            "symbol": "lastChild(",
+            "binding": {
+              "owner": "TreeWalker",
+              "member": "lastChild",
+              "range": [
+                105,
+                169
+              ],
+              "registration": "shared NODE_TRAVERSAL_API_SOURCE evaluated by AndroidGuestRuntime"
+            }
+          },
+          {
+            "path": "android/engine/guest-runtime.ts",
+            "line": 1257,
+            "symbol": "NODE_TRAVERSAL_API_SOURCE"
+          }
+        ],
+        "tests": [],
+        "limitations": []
+      },
+      "normative": "DOM Standard / applicable Web API",
+      "ownership": "JavaScript guest binding / shared DOM traversal source",
+      "phase": "JS-0 baseline",
+      "supportedBehavior": "Source-defined TreeWalker instance field/prototype member; ordinary underscore-prefixed helper methods are present on the guest prototype and are included in the exposed source universe.",
+      "coverageDisposition": "no-known-coverage"
+    },
+    {
+      "id": "dom.treewalker.nextNode",
+      "family": "dom",
+      "interface": "TreeWalker",
+      "member": "nextNode",
+      "kind": "method",
+      "web": {
+        "implementation": "implemented",
+        "verification": "source-inspected",
+        "source": [
+          {
+            "path": "src/engine/js/traversal.ts",
+            "line": 158,
+            "symbol": "nextNode(",
+            "binding": {
+              "owner": "TreeWalker",
+              "member": "nextNode",
+              "range": [
+                105,
+                169
+              ],
+              "registration": "class TreeWalker instance field or prototype member"
+            }
+          },
+          {
+            "path": "src/engine/js/runtime.ts",
+            "line": 1822,
+            "symbol": "NODE_TRAVERSAL_API_SOURCE"
+          }
+        ],
+        "tests": [],
+        "limitations": []
+      },
+      "android": {
+        "implementation": "implemented",
+        "verification": "source-inspected",
+        "source": [
+          {
+            "path": "src/engine/js/traversal.ts",
+            "line": 158,
+            "symbol": "nextNode(",
+            "binding": {
+              "owner": "TreeWalker",
+              "member": "nextNode",
+              "range": [
+                105,
+                169
+              ],
+              "registration": "shared NODE_TRAVERSAL_API_SOURCE evaluated by AndroidGuestRuntime"
+            }
+          },
+          {
+            "path": "android/engine/guest-runtime.ts",
+            "line": 1257,
+            "symbol": "NODE_TRAVERSAL_API_SOURCE"
+          }
+        ],
+        "tests": [],
+        "limitations": []
+      },
+      "normative": "DOM Standard / applicable Web API",
+      "ownership": "JavaScript guest binding / shared DOM traversal source",
+      "phase": "JS-0 baseline",
+      "supportedBehavior": "Source-defined TreeWalker instance field/prototype member; ordinary underscore-prefixed helper methods are present on the guest prototype and are included in the exposed source universe.",
+      "coverageDisposition": "no-known-coverage"
+    },
+    {
+      "id": "dom.treewalker.nextSibling",
+      "family": "dom",
+      "interface": "TreeWalker",
+      "member": "nextSibling",
+      "kind": "method",
+      "web": {
+        "implementation": "implemented",
+        "verification": "source-inspected",
+        "source": [
+          {
+            "path": "src/engine/js/traversal.ts",
+            "line": 138,
+            "symbol": "nextSibling(",
+            "binding": {
+              "owner": "TreeWalker",
+              "member": "nextSibling",
+              "range": [
+                105,
+                169
+              ],
+              "registration": "class TreeWalker instance field or prototype member"
+            }
+          },
+          {
+            "path": "src/engine/js/runtime.ts",
+            "line": 1822,
+            "symbol": "NODE_TRAVERSAL_API_SOURCE"
+          }
+        ],
+        "tests": [],
+        "limitations": []
+      },
+      "android": {
+        "implementation": "implemented",
+        "verification": "source-inspected",
+        "source": [
+          {
+            "path": "src/engine/js/traversal.ts",
+            "line": 138,
+            "symbol": "nextSibling(",
+            "binding": {
+              "owner": "TreeWalker",
+              "member": "nextSibling",
+              "range": [
+                105,
+                169
+              ],
+              "registration": "shared NODE_TRAVERSAL_API_SOURCE evaluated by AndroidGuestRuntime"
+            }
+          },
+          {
+            "path": "android/engine/guest-runtime.ts",
+            "line": 1257,
+            "symbol": "NODE_TRAVERSAL_API_SOURCE"
+          }
+        ],
+        "tests": [],
+        "limitations": []
+      },
+      "normative": "DOM Standard / applicable Web API",
+      "ownership": "JavaScript guest binding / shared DOM traversal source",
+      "phase": "JS-0 baseline",
+      "supportedBehavior": "Source-defined TreeWalker instance field/prototype member; ordinary underscore-prefixed helper methods are present on the guest prototype and are included in the exposed source universe.",
+      "coverageDisposition": "no-known-coverage"
+    },
+    {
+      "id": "dom.treewalker.parentNode",
+      "family": "dom",
+      "interface": "TreeWalker",
+      "member": "parentNode",
+      "kind": "method",
+      "web": {
+        "implementation": "implemented",
+        "verification": "source-inspected",
+        "source": [
+          {
+            "path": "src/engine/js/traversal.ts",
+            "line": 113,
+            "symbol": "parentNode(",
+            "binding": {
+              "owner": "TreeWalker",
+              "member": "parentNode",
+              "range": [
+                105,
+                169
+              ],
+              "registration": "class TreeWalker instance field or prototype member"
+            }
+          },
+          {
+            "path": "src/engine/js/runtime.ts",
+            "line": 1822,
+            "symbol": "NODE_TRAVERSAL_API_SOURCE"
+          }
+        ],
+        "tests": [],
+        "limitations": []
+      },
+      "android": {
+        "implementation": "implemented",
+        "verification": "source-inspected",
+        "source": [
+          {
+            "path": "src/engine/js/traversal.ts",
+            "line": 113,
+            "symbol": "parentNode(",
+            "binding": {
+              "owner": "TreeWalker",
+              "member": "parentNode",
+              "range": [
+                105,
+                169
+              ],
+              "registration": "shared NODE_TRAVERSAL_API_SOURCE evaluated by AndroidGuestRuntime"
+            }
+          },
+          {
+            "path": "android/engine/guest-runtime.ts",
+            "line": 1257,
+            "symbol": "NODE_TRAVERSAL_API_SOURCE"
+          }
+        ],
+        "tests": [],
+        "limitations": []
+      },
+      "normative": "DOM Standard / applicable Web API",
+      "ownership": "JavaScript guest binding / shared DOM traversal source",
+      "phase": "JS-0 baseline",
+      "supportedBehavior": "Source-defined TreeWalker instance field/prototype member; ordinary underscore-prefixed helper methods are present on the guest prototype and are included in the exposed source universe.",
+      "coverageDisposition": "no-known-coverage"
+    },
+    {
+      "id": "dom.treewalker.previousNode",
+      "family": "dom",
+      "interface": "TreeWalker",
+      "member": "previousNode",
+      "kind": "method",
+      "web": {
+        "implementation": "implemented",
+        "verification": "source-inspected",
+        "source": [
+          {
+            "path": "src/engine/js/traversal.ts",
+            "line": 152,
+            "symbol": "previousNode(",
+            "binding": {
+              "owner": "TreeWalker",
+              "member": "previousNode",
+              "range": [
+                105,
+                169
+              ],
+              "registration": "class TreeWalker instance field or prototype member"
+            }
+          },
+          {
+            "path": "src/engine/js/runtime.ts",
+            "line": 1822,
+            "symbol": "NODE_TRAVERSAL_API_SOURCE"
+          }
+        ],
+        "tests": [],
+        "limitations": []
+      },
+      "android": {
+        "implementation": "implemented",
+        "verification": "source-inspected",
+        "source": [
+          {
+            "path": "src/engine/js/traversal.ts",
+            "line": 152,
+            "symbol": "previousNode(",
+            "binding": {
+              "owner": "TreeWalker",
+              "member": "previousNode",
+              "range": [
+                105,
+                169
+              ],
+              "registration": "shared NODE_TRAVERSAL_API_SOURCE evaluated by AndroidGuestRuntime"
+            }
+          },
+          {
+            "path": "android/engine/guest-runtime.ts",
+            "line": 1257,
+            "symbol": "NODE_TRAVERSAL_API_SOURCE"
+          }
+        ],
+        "tests": [],
+        "limitations": []
+      },
+      "normative": "DOM Standard / applicable Web API",
+      "ownership": "JavaScript guest binding / shared DOM traversal source",
+      "phase": "JS-0 baseline",
+      "supportedBehavior": "Source-defined TreeWalker instance field/prototype member; ordinary underscore-prefixed helper methods are present on the guest prototype and are included in the exposed source universe.",
+      "coverageDisposition": "no-known-coverage"
+    },
+    {
+      "id": "dom.treewalker.previousSibling",
+      "family": "dom",
+      "interface": "TreeWalker",
+      "member": "previousSibling",
+      "kind": "method",
+      "web": {
+        "implementation": "implemented",
+        "verification": "source-inspected",
+        "source": [
+          {
+            "path": "src/engine/js/traversal.ts",
+            "line": 137,
+            "symbol": "previousSibling(",
+            "binding": {
+              "owner": "TreeWalker",
+              "member": "previousSibling",
+              "range": [
+                105,
+                169
+              ],
+              "registration": "class TreeWalker instance field or prototype member"
+            }
+          },
+          {
+            "path": "src/engine/js/runtime.ts",
+            "line": 1822,
+            "symbol": "NODE_TRAVERSAL_API_SOURCE"
+          }
+        ],
+        "tests": [],
+        "limitations": []
+      },
+      "android": {
+        "implementation": "implemented",
+        "verification": "source-inspected",
+        "source": [
+          {
+            "path": "src/engine/js/traversal.ts",
+            "line": 137,
+            "symbol": "previousSibling(",
+            "binding": {
+              "owner": "TreeWalker",
+              "member": "previousSibling",
+              "range": [
+                105,
+                169
+              ],
+              "registration": "shared NODE_TRAVERSAL_API_SOURCE evaluated by AndroidGuestRuntime"
+            }
+          },
+          {
+            "path": "android/engine/guest-runtime.ts",
+            "line": 1257,
+            "symbol": "NODE_TRAVERSAL_API_SOURCE"
+          }
+        ],
+        "tests": [],
+        "limitations": []
+      },
+      "normative": "DOM Standard / applicable Web API",
+      "ownership": "JavaScript guest binding / shared DOM traversal source",
+      "phase": "JS-0 baseline",
+      "supportedBehavior": "Source-defined TreeWalker instance field/prototype member; ordinary underscore-prefixed helper methods are present on the guest prototype and are included in the exposed source universe.",
+      "coverageDisposition": "no-known-coverage"
+    },
+    {
+      "id": "dom.treewalker.root",
+      "family": "dom",
+      "interface": "TreeWalker",
+      "member": "root",
+      "kind": "property",
+      "web": {
+        "implementation": "implemented",
+        "verification": "source-inspected",
+        "source": [
+          {
+            "path": "src/engine/js/traversal.ts",
+            "line": 108,
+            "symbol": "this.root =",
+            "binding": {
+              "owner": "TreeWalker",
+              "member": "root",
+              "range": [
+                105,
+                169
+              ],
+              "registration": "class TreeWalker instance field or prototype member"
+            }
+          },
+          {
+            "path": "src/engine/js/runtime.ts",
+            "line": 1822,
+            "symbol": "NODE_TRAVERSAL_API_SOURCE"
+          }
+        ],
+        "tests": [],
+        "limitations": []
+      },
+      "android": {
+        "implementation": "implemented",
+        "verification": "source-inspected",
+        "source": [
+          {
+            "path": "src/engine/js/traversal.ts",
+            "line": 108,
+            "symbol": "this.root =",
+            "binding": {
+              "owner": "TreeWalker",
+              "member": "root",
+              "range": [
+                105,
+                169
+              ],
+              "registration": "shared NODE_TRAVERSAL_API_SOURCE evaluated by AndroidGuestRuntime"
+            }
+          },
+          {
+            "path": "android/engine/guest-runtime.ts",
+            "line": 1257,
+            "symbol": "NODE_TRAVERSAL_API_SOURCE"
+          }
+        ],
+        "tests": [],
+        "limitations": []
+      },
+      "normative": "DOM Standard / applicable Web API",
+      "ownership": "JavaScript guest binding / shared DOM traversal source",
+      "phase": "JS-0 baseline",
+      "supportedBehavior": "Source-defined TreeWalker instance field/prototype member; ordinary underscore-prefixed helper methods are present on the guest prototype and are included in the exposed source universe.",
+      "coverageDisposition": "no-known-coverage"
+    },
+    {
+      "id": "dom.treewalker.whatToShow",
+      "family": "dom",
+      "interface": "TreeWalker",
+      "member": "whatToShow",
+      "kind": "property",
+      "web": {
+        "implementation": "implemented",
+        "verification": "source-inspected",
+        "source": [
+          {
+            "path": "src/engine/js/traversal.ts",
+            "line": 109,
+            "symbol": "this.whatToShow =",
+            "binding": {
+              "owner": "TreeWalker",
+              "member": "whatToShow",
+              "range": [
+                105,
+                169
+              ],
+              "registration": "class TreeWalker instance field or prototype member"
+            }
+          },
+          {
+            "path": "src/engine/js/runtime.ts",
+            "line": 1822,
+            "symbol": "NODE_TRAVERSAL_API_SOURCE"
+          }
+        ],
+        "tests": [],
+        "limitations": []
+      },
+      "android": {
+        "implementation": "implemented",
+        "verification": "source-inspected",
+        "source": [
+          {
+            "path": "src/engine/js/traversal.ts",
+            "line": 109,
+            "symbol": "this.whatToShow =",
+            "binding": {
+              "owner": "TreeWalker",
+              "member": "whatToShow",
+              "range": [
+                105,
+                169
+              ],
+              "registration": "shared NODE_TRAVERSAL_API_SOURCE evaluated by AndroidGuestRuntime"
+            }
+          },
+          {
+            "path": "android/engine/guest-runtime.ts",
+            "line": 1257,
+            "symbol": "NODE_TRAVERSAL_API_SOURCE"
+          }
+        ],
+        "tests": [],
+        "limitations": []
+      },
+      "normative": "DOM Standard / applicable Web API",
+      "ownership": "JavaScript guest binding / shared DOM traversal source",
+      "phase": "JS-0 baseline",
+      "supportedBehavior": "Source-defined TreeWalker instance field/prototype member; ordinary underscore-prefixed helper methods are present on the guest prototype and are included in the exposed source universe.",
       "coverageDisposition": "no-known-coverage"
     },
     {
@@ -45463,6 +47989,152 @@
       "coverageDisposition": "no-known-coverage"
     },
     {
+      "id": "global.NodeFilter",
+      "family": "dom",
+      "interface": "GlobalThis",
+      "member": "NodeFilter",
+      "kind": "property",
+      "web": {
+        "implementation": "implemented",
+        "verification": "source-inspected",
+        "source": [
+          {
+            "path": "src/engine/js/traversal.ts",
+            "line": 24,
+            "symbol": "globalThis.NodeFilter = NodeFilter;",
+            "binding": {
+              "owner": "globalThis",
+              "member": "NodeFilter",
+              "range": [
+                24,
+                24
+              ],
+              "registration": "shared guest module assigns frozen NodeFilter object globally"
+            }
+          },
+          {
+            "path": "src/engine/js/runtime.ts",
+            "line": 1822,
+            "symbol": "NODE_TRAVERSAL_API_SOURCE"
+          }
+        ],
+        "tests": [],
+        "limitations": []
+      },
+      "android": {
+        "implementation": "implemented",
+        "verification": "source-inspected",
+        "source": [
+          {
+            "path": "src/engine/js/traversal.ts",
+            "line": 24,
+            "symbol": "globalThis.NodeFilter = NodeFilter;",
+            "binding": {
+              "owner": "globalThis",
+              "member": "NodeFilter",
+              "range": [
+                24,
+                24
+              ],
+              "registration": "shared NODE_TRAVERSAL_API_SOURCE evaluated by AndroidGuestRuntime"
+            }
+          },
+          {
+            "path": "android/engine/guest-runtime.ts",
+            "line": 1257,
+            "symbol": "NODE_TRAVERSAL_API_SOURCE"
+          }
+        ],
+        "tests": [],
+        "limitations": []
+      },
+      "normative": "DOM Standard / applicable Web API",
+      "ownership": "JavaScript guest binding / shared DOM traversal source",
+      "phase": "JS-0 baseline",
+      "supportedBehavior": "Guest-global frozen NodeFilter object containing filter result codes and node-type masks.",
+      "coverageDisposition": "no-known-coverage"
+    },
+    {
+      "id": "global.NodeIterator",
+      "family": "dom",
+      "interface": "GlobalThis",
+      "member": "NodeIterator",
+      "kind": "constructor",
+      "web": {
+        "implementation": "implemented",
+        "verification": "source-inspected",
+        "source": [
+          {
+            "path": "src/engine/js/traversal.ts",
+            "line": 229,
+            "symbol": "globalThis.NodeIterator = NodeIterator;",
+            "binding": {
+              "owner": "globalThis",
+              "member": "NodeIterator",
+              "range": [
+                228,
+                229
+              ],
+              "registration": "shared guest module assigns the constructor globally"
+            }
+          },
+          {
+            "path": "src/engine/js/traversal.ts",
+            "line": 172,
+            "symbol": "constructor(root, whatToShow = SHOW_ALL, filter = null)",
+            "binding": {
+              "owner": "NodeIterator",
+              "member": "constructor",
+              "range": [
+                171,
+                214
+              ],
+              "registration": "class NodeIterator constructor"
+            }
+          },
+          {
+            "path": "src/engine/js/runtime.ts",
+            "line": 1822,
+            "symbol": "NODE_TRAVERSAL_API_SOURCE"
+          }
+        ],
+        "tests": [],
+        "limitations": []
+      },
+      "android": {
+        "implementation": "implemented",
+        "verification": "source-inspected",
+        "source": [
+          {
+            "path": "src/engine/js/traversal.ts",
+            "line": 229,
+            "symbol": "globalThis.NodeIterator = NodeIterator;",
+            "binding": {
+              "owner": "globalThis",
+              "member": "NodeIterator",
+              "range": [
+                228,
+                229
+              ],
+              "registration": "shared NODE_TRAVERSAL_API_SOURCE evaluated by AndroidGuestRuntime"
+            }
+          },
+          {
+            "path": "android/engine/guest-runtime.ts",
+            "line": 1257,
+            "symbol": "NODE_TRAVERSAL_API_SOURCE"
+          }
+        ],
+        "tests": [],
+        "limitations": []
+      },
+      "normative": "DOM Standard / applicable Web API",
+      "ownership": "JavaScript guest binding / shared DOM traversal source",
+      "phase": "JS-0 baseline",
+      "supportedBehavior": "Guest-global constructor for NodeIterator; defaults whatToShow to SHOW_ALL and filter to null, and initializes its reference pointer.",
+      "coverageDisposition": "no-known-coverage"
+    },
+    {
       "id": "global.OfflineAudioContext",
       "family": "media",
       "interface": "GlobalThis",
@@ -46530,6 +49202,86 @@
       "ownership": "JS runtime / guest binding",
       "phase": "JS-0 baseline",
       "supportedBehavior": "GlobalThis.TransformStreamDefaultController has a source-level guest registration/forwarding path on each platform marked implemented; execution details remain unverified unless separately evidenced.",
+      "coverageDisposition": "no-known-coverage"
+    },
+    {
+      "id": "global.TreeWalker",
+      "family": "dom",
+      "interface": "GlobalThis",
+      "member": "TreeWalker",
+      "kind": "constructor",
+      "web": {
+        "implementation": "implemented",
+        "verification": "source-inspected",
+        "source": [
+          {
+            "path": "src/engine/js/traversal.ts",
+            "line": 228,
+            "symbol": "globalThis.TreeWalker = TreeWalker;",
+            "binding": {
+              "owner": "globalThis",
+              "member": "TreeWalker",
+              "range": [
+                228,
+                229
+              ],
+              "registration": "shared guest module assigns the constructor globally"
+            }
+          },
+          {
+            "path": "src/engine/js/traversal.ts",
+            "line": 106,
+            "symbol": "constructor(root, whatToShow = SHOW_ALL, filter = null)",
+            "binding": {
+              "owner": "TreeWalker",
+              "member": "constructor",
+              "range": [
+                105,
+                169
+              ],
+              "registration": "class TreeWalker constructor"
+            }
+          },
+          {
+            "path": "src/engine/js/runtime.ts",
+            "line": 1822,
+            "symbol": "NODE_TRAVERSAL_API_SOURCE"
+          }
+        ],
+        "tests": [],
+        "limitations": []
+      },
+      "android": {
+        "implementation": "implemented",
+        "verification": "source-inspected",
+        "source": [
+          {
+            "path": "src/engine/js/traversal.ts",
+            "line": 228,
+            "symbol": "globalThis.TreeWalker = TreeWalker;",
+            "binding": {
+              "owner": "globalThis",
+              "member": "TreeWalker",
+              "range": [
+                228,
+                229
+              ],
+              "registration": "shared NODE_TRAVERSAL_API_SOURCE evaluated by AndroidGuestRuntime"
+            }
+          },
+          {
+            "path": "android/engine/guest-runtime.ts",
+            "line": 1257,
+            "symbol": "NODE_TRAVERSAL_API_SOURCE"
+          }
+        ],
+        "tests": [],
+        "limitations": []
+      },
+      "normative": "DOM Standard / applicable Web API",
+      "ownership": "JavaScript guest binding / shared DOM traversal source",
+      "phase": "JS-0 baseline",
+      "supportedBehavior": "Guest-global constructor for TreeWalker; defaults whatToShow to SHOW_ALL and filter to null, and initializes root/currentNode.",
       "coverageDisposition": "no-known-coverage"
     },
     {
@@ -73002,48 +75754,48 @@
     "generatedByValidator": true,
     "counts": {
       "families": 7,
-      "interfaces": 61,
-      "members": 1750,
-      "sharedMembers": 976,
+      "interfaces": 64,
+      "members": 1790,
+      "sharedMembers": 1016,
       "webOnlyMembers": 502,
       "androidOnlyMembers": 138,
       "conditionalOrPlatformMembers": 134,
       "notImplementedOnEitherPlatform": 0,
       "testedMembers": 11,
-      "dynamicVerificationPending": 2759,
+      "dynamicVerificationPending": 2839,
       "webImplementation": {
         "absent": 138,
         "conditional": 123,
-        "implemented": 1489
+        "implemented": 1529
       },
       "androidImplementation": {
         "absent": 603,
         "conditional": 33,
-        "implemented": 1114
+        "implemented": 1154
       },
       "webVerification": {
         "not-executed": 138,
-        "source-inspected": 1612
+        "source-inspected": 1652
       },
       "androidVerification": {
         "not-executed": 603,
-        "source-inspected": 1147
+        "source-inspected": 1187
       },
       "generatedTables": 7,
       "memberKinds": {
         "accessor": 835,
-        "constant": 329,
-        "constructor": 80,
+        "constant": 345,
+        "constructor": 82,
         "global function": 21,
         "member": 34,
-        "method": 435,
-        "property": 16
+        "method": 446,
+        "property": 27
       },
       "aliases": 0,
       "generatedPropertyAccessors": 685,
-      "constructors": 80,
+      "constructors": 82,
       "conditionalMembers": 134,
-      "publiclyExposedMembers": 1750,
+      "publiclyExposedMembers": 1790,
       "internalOnlyMembers": 0,
       "sourceSurfaces": 10,
       "openSourceSurfaces": 9,
@@ -73065,23 +75817,23 @@
           "testedMembers": 2
         },
         "dom": {
-          "members": 182,
+          "members": 222,
           "webImplementation": {
             "absent": 73,
-            "implemented": 109
+            "implemented": 149
           },
           "androidImplementation": {
             "absent": 4,
             "conditional": 1,
-            "implemented": 177
+            "implemented": 217
           },
           "webVerification": {
             "not-executed": 73,
-            "source-inspected": 109
+            "source-inspected": 149
           },
           "androidVerification": {
             "not-executed": 4,
-            "source-inspected": 178
+            "source-inspected": 218
           },
           "testedMembers": 4
         },

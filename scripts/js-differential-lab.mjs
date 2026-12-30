@@ -42,7 +42,7 @@ export function classifyAssertion(expected, aurora, chromium, executionError = n
 }
 
 export function validateLabReport(report, fixtures, wptSelection, normative) {
-  if (!report || report.schemaVersion !== 1 || report.execution?.status !== 'COMPLETED') throw new Error('Differential lab report did not complete with schema version 1');
+  if (!report || report.schemaVersion !== 2 || report.execution?.status !== 'COMPLETED') throw new Error('Differential lab report did not complete with schema version 2');
   if (report.integrity?.status !== 'PASSED' || !Array.isArray(report.integrity.checks) || report.integrity.checks.length < 4 || report.integrity.checks.some(item => item.status !== 'PASSED')) throw new Error('Differential laboratory integrity self-tests did not pass');
   if (!/^[a-f0-9]{40}$/.test(report.execution.candidateSha ?? '')) throw new Error('Missing candidate SHA');
   if (!report.runtime?.artifactSha256 || report.runtime.artifactSha256 !== runtimeSha256 || report.runtime.layer !== 'aurora-quickjs-page-guest') throw new Error('Invalid Aurora guest runtime identity');
@@ -54,12 +54,14 @@ export function validateLabReport(report, fixtures, wptSelection, normative) {
   const refIds = new Set(normative.references.map(item => item.id));
   const wptById = new Map(wptSelection.files.map(item => [item.caseId, item]));
   const cases = new Set(), assertions = new Set();
-  let assertionCount = 0, assertionsPassed = 0, assertionsFailed = 0, chromiumAssertionsFailed = 0, exactAgreement = 0;
+  let assertionsSelected = 0, assertionsExecuted = 0, assertionsPassed = 0, assertionsFailed = 0, chromiumAssertionsFailed = 0, exactAgreement = 0;
+  let casesWithExecutionFailure = 0, casesWithAuroraConformanceFailure = 0, casesWithChromiumNormativeDiscrepancy = 0;
   for (let index = 0; index < fixtures.cases.length; index++) {
     const spec = fixtures.cases[index], item = report.cases[index];
     if (!item || item.id !== spec.id || cases.has(item.id)) throw new Error(`Missing, reordered, or duplicate case: ${spec.id}`);
     if (item.candidateSha !== report.execution.candidateSha || item.runtimeIdentity?.layer !== report.runtime.layer || item.runtimeIdentity?.artifactSha256 !== report.runtime.artifactSha256 || item.chromiumIdentity?.product !== expectedChrome.product || !Array.isArray(item.sourceSurfaceIds) || !item.sourceSurfaceIds.length) throw new Error(`Missing case environment or source ownership evidence: ${spec.id}`);
     if (!['MEASURED','EXECUTION_FAILURE','TIMED_OUT','UNSUPPORTED'].includes(item.executionStatus)) throw new Error(`Invalid execution status for ${item.id}`);
+    if (item.executionStatus === 'EXECUTION_FAILURE') casesWithExecutionFailure++;
     if (spec.id === 'classic-microtask-lifecycle' && !['complete','incomplete','execution-failure','timed-out'].includes(item.asyncCompletionStatus)) throw new Error('Missing explicit asynchronous completion status');
     cases.add(item.id);
     const fixtureSha = hash(`${spec.fixtureHtml}\0${spec.setupSource ?? ''}\0${spec.probeSource}`);
@@ -67,28 +69,39 @@ export function validateLabReport(report, fixtures, wptSelection, normative) {
     const upstream = wptById.get(spec.upstreamCaseId);
     if (!upstream || item.upstream?.path !== upstream.path || item.upstream?.sourceSha256 !== upstream.sha256 || item.upstream?.revision !== expectedWptRevision || item.upstream?.kind !== 'wpt-derived') throw new Error(`Missing or invalid WPT source metadata: ${item.id}`);
     if (!Array.isArray(item.assertions) || item.assertions.length !== spec.assertions.length) throw new Error(`Missing expected assertions: ${item.id}`);
+    let caseAuroraFailure = false, caseChromiumDiscrepancy = false;
     for (let j = 0; j < spec.assertions.length; j++) {
       const expected = spec.assertions[j], observed = item.assertions[j];
       const assertionId = `${item.id}.${expected.id}`;
       if (observed?.id !== assertionId || assertions.has(assertionId)) throw new Error(`Missing or duplicate assertion record: ${assertionId}`);
       if (observed.candidateSha !== report.execution.candidateSha || observed.fixtureSha256 !== item.fixtureSha256 || observed.runtimeIdentity?.artifactSha256 !== report.runtime.artifactSha256 || observed.chromiumIdentity?.product !== expectedChrome.product || observed.upstream?.revision !== expectedWptRevision || !observed.reproductionCommand) throw new Error(`Missing assertion provenance: ${assertionId}`);
-      assertions.add(assertionId); assertionCount++;
+      assertions.add(assertionId); assertionsSelected++;
       if (!Object.hasOwn(observed, 'expected') || !Object.hasOwn(observed, 'aurora') || !Object.hasOwn(observed, 'chromium')) throw new Error(`Incomplete typed observations: ${assertionId}`);
       if (!equalJson(observed.expected, expected.expected)) throw new Error(`Expected value changed after case selection: ${assertionId}`);
       if (!Array.isArray(observed.normativeReferences) || !observed.normativeReferences.length || observed.normativeReferences.some(id => !refIds.has(id))) throw new Error(`Invalid normative reference: ${assertionId}`);
       if (!['PASS','FAIL'].includes(observed.assertionStatus) || !['PASS','FAIL'].includes(observed.chromiumStatus)) throw new Error(`Invalid assertion outcome: ${assertionId}`);
       const derived = classifyAssertion(observed.expected, observed.aurora, observed.chromium, observed.executionError ?? null);
       for (const field of ['assertionStatus','chromiumStatus','oracleAgreement','discrepancyCategory']) if (observed[field] !== derived[field]) throw new Error(`Outcome mismatch for ${assertionId}.${field}`);
-      if (derived.assertionStatus === 'PASS') assertionsPassed++; else assertionsFailed++;
-      if (derived.chromiumStatus === 'FAIL') chromiumAssertionsFailed++;
+      if (!['MEASURED','EXECUTION_FAILURE','TIMED_OUT','UNSUPPORTED'].includes(observed.measurementStatus)) throw new Error(`Invalid assertion measurement status: ${assertionId}`);
+      if ((item.executionStatus === 'MEASURED') !== (observed.measurementStatus === 'MEASURED')) throw new Error(`Case/assertion execution status contradicts: ${assertionId}`);
+      if (observed.measurementStatus === 'MEASURED') {
+        assertionsExecuted++;
+        if (derived.assertionStatus === 'PASS') assertionsPassed++; else { assertionsFailed++; caseAuroraFailure = true; }
+        if (derived.chromiumStatus === 'FAIL') { chromiumAssertionsFailed++; caseChromiumDiscrepancy = true; }
+      }
       if (derived.oracleAgreement) exactAgreement++;
     }
+    if (caseAuroraFailure) casesWithAuroraConformanceFailure++;
+    if (caseChromiumDiscrepancy) casesWithChromiumNormativeDiscrepancy++;
   }
-  if (report.counts?.casesSelected !== fixtures.cases.length || report.counts?.casesExecuted !== cases.size || report.counts?.casesMeasured !== report.cases.filter(item => item.executionStatus === 'MEASURED').length || report.counts?.casesWithFailure !== report.cases.filter(item => item.executionStatus !== 'MEASURED').length || report.counts?.assertionsSelected !== assertionCount || report.counts?.assertionsExecuted !== assertionCount || report.counts?.assertionsExecuted === 0 || report.counts?.assertionsPassed !== assertionsPassed || report.counts?.assertionsFailed !== assertionsFailed || report.counts?.chromiumAssertionsFailed !== chromiumAssertionsFailed || report.counts?.exactAuroraChromiumAgreement !== exactAgreement) throw new Error('Report totals do not match explicit case/assertion records');
-  if ((report.counts.casesTimedOut ?? 0) !== report.cases.filter(item => item.executionStatus === 'TIMED_OUT').length) throw new Error('Timeout totals do not match explicit case records');
+  const casesMeasured = report.cases.filter(item => item.executionStatus === 'MEASURED').length;
+  const casesTimedOut = report.cases.filter(item => item.executionStatus === 'TIMED_OUT').length;
+  const casesUnsupported = report.cases.filter(item => item.executionStatus === 'UNSUPPORTED').length;
+  if (report.counts?.casesSelected !== fixtures.cases.length || report.counts?.casesExecuted !== cases.size || report.counts?.casesMeasured !== casesMeasured || report.counts?.casesWithExecutionFailure !== casesWithExecutionFailure || report.counts?.casesWithFailure !== casesWithExecutionFailure || report.counts?.casesWithAuroraConformanceFailure !== casesWithAuroraConformanceFailure || report.counts?.casesWithChromiumNormativeDiscrepancy !== casesWithChromiumNormativeDiscrepancy || report.counts?.assertionsSelected !== assertionsSelected || report.counts?.assertionsExecuted !== assertionsExecuted || report.counts?.assertionsExecuted === 0 || report.counts?.assertionsPassed !== assertionsPassed || report.counts?.assertionsFailed !== assertionsFailed || report.counts?.chromiumAssertionsFailed !== chromiumAssertionsFailed || report.counts?.exactAuroraChromiumAgreement !== exactAgreement) throw new Error('Report totals do not match explicit case/assertion records');
+  if (report.counts.casesTimedOut !== casesTimedOut || report.counts.casesUnsupported !== casesUnsupported) throw new Error('Timeout/unsupported totals do not match explicit case records');
   if (report.counts.casesOmitted !== 0 || report.counts.assertionsOmitted !== 0) throw new Error('Expected case/assertion records were omitted');
   if (!/^[a-f0-9]{64}$/.test(report.provenance?.fixtureManifestSha256 ?? '') || !/^[a-f0-9]{64}$/.test(report.provenance?.wptSelectionSha256 ?? '') || !/^[a-f0-9]{64}$/.test(report.provenance?.lockfileSha256 ?? '')) throw new Error('Missing or invalid evidence input fingerprints');
-  return { cases: cases.size, assertions: assertionCount };
+  return { cases: cases.size, assertions: assertionsSelected, measuredAssertions: assertionsExecuted, casesWithAuroraConformanceFailure, casesWithChromiumNormativeDiscrepancy };
 }
 
 export function validateArtifactSet(directory, report) {
@@ -120,6 +133,11 @@ export function validateSelectionManifest(selection, fixtures, wptSelection, inv
     for (const id of group.capabilityIds ?? []) if (!capabilityIds.has(id)) throw new Error(`Selection group references missing inventory capability: ${group.id}.${id}`);
     for (const id of group.cases) if (!fixtureIds.has(id)) throw new Error(`Selection references missing fixture case: ${group.id}.${id}`);
   }
+  const selectedFixtureIds = new Set(selection.groups.flatMap(group => group.cases));
+  if (selectedFixtureIds.size !== fixtureIds.size || [...fixtureIds].some(id => !selectedFixtureIds.has(id))) throw new Error('Web API selection omits one or more frozen fixture cases');
+  const referencedWptCaseIds = new Set(fixtures.cases.map(item => item.upstreamCaseId));
+  const listedWptCaseIds = new Set(wptSelection.files.map(item => item.caseId));
+  if (referencedWptCaseIds.size !== listedWptCaseIds.size || [...listedWptCaseIds].some(id => !referencedWptCaseIds.has(id))) throw new Error('WPT selection contains unreferenced sources or fixture sources are missing');
   const refs = selection.groups.flatMap(group => group.capabilityIds ?? []);
   if (selection.counts?.groups !== selection.groups.length || selection.counts?.capabilityReferences !== refs.length || selection.counts?.uniqueCapabilityIds !== new Set(refs).size) throw new Error('Web API selection counts do not match enumerated groups and capability IDs');
   if (wptSelection.revision !== expectedWptRevision || wptSelection.selectedFiles !== wptSelection.files?.length || wptSelection.adaptedCaseSources !== wptSelection.files.filter(item => item.adaptation?.kind === 'wpt-derived').length || wptSelection.unmodifiedUpstreamCases !== wptSelection.files.filter(item => item.adaptation?.kind === 'unmodified-upstream').length) throw new Error('WPT selection totals or revision do not reconcile');
@@ -217,15 +235,47 @@ async function runInputCase(spec, auroraPage, oraclePage, mountState, baseUrl) {
   const setupAurora = await evalGuest(auroraPage, spec.setupSource);
   const setupOracle = await evalOracle(oraclePage, spec.setupSource);
   if (!setupAurora.ok || !setupOracle.ok) throw new Error(`input setup failed (${spec.id}): Aurora=${setupAurora.diagnostic}, Chromium=${setupOracle.diagnostic}`);
+  const guestInstall = await evalGuest(auroraPage, `(()=>({targetPresent:!!document.getElementById('target'),recordsPresent:Array.isArray(globalThis.${spec.mode === 'pointer' ? '__js0cPointerEvents' : '__js0cKeys'})}))()`);
+  const nativeInstall = await evalOracle(oraclePage, `(()=>({targetPresent:!!document.getElementById('target'),recordsPresent:Array.isArray(globalThis.${spec.mode === 'pointer' ? '__js0cPointerEvents' : '__js0cKeys'})}))()`);
+  if (!guestInstall.ok || !nativeInstall.ok || !guestInstall.value?.targetPresent || !nativeInstall.value?.targetPresent || !guestInstall.value?.recordsPresent || !nativeInstall.value?.recordsPresent) throw new Error(`input listener installation control failed (${spec.id})`);
+  await auroraPage.evaluate(mode => {
+    const e = window.__ENGINE__, c = e.canvas;
+    window.__js0cHostInput = [];
+    for (const type of mode === 'pointer' ? ['pointerdown','pointerup','click'] : ['keydown','keypress','keyup']) c.addEventListener(type, event => window.__js0cHostInput.push({ type: event.type, trusted: event.isTrusted, target: event.target === c, key: event.key ?? null }), true);
+  }, spec.mode);
+  const auroraHostBefore = await auroraPage.evaluate(() => {
+    const c = window.__ENGINE__.canvas, r = c.getBoundingClientRect(), style = getComputedStyle(c);
+    return { tagName: c.tagName, visible: r.width > 0 && r.height > 0 && style.display !== 'none' && style.visibility !== 'hidden', rect: { x:r.x,y:r.y,width:r.width,height:r.height }, viewport: window.__ENGINE__.viewport, activeElementIsCanvas: document.activeElement === c };
+  });
+  if (auroraHostBefore.tagName !== 'CANVAS' || !auroraHostBefore.visible || !auroraHostBefore.rect.width || !auroraHostBefore.rect.height) throw new Error(`Aurora canvas is not visible for real input (${spec.id}): ${JSON.stringify(auroraHostBefore)}`);
   if (spec.mode === 'pointer') {
     const guestRect = await evalGuest(auroraPage, `(()=>{const r=document.getElementById('target').getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height}})()`);
     const canvasRect = await auroraPage.evaluate(() => { const e=window.__ENGINE__, r=e.canvas.getBoundingClientRect(); return {left:r.left,top:r.top,width:r.width,height:r.height,viewport:e.viewport}; });
     const nativeRect = await oraclePage.evaluate(() => { const r=document.getElementById('target').getBoundingClientRect(); return {x:r.x,y:r.y,width:r.width,height:r.height}; });
+    if (!guestRect.ok || guestRect.value.width <= 0 || guestRect.value.height <= 0 || nativeRect.width <= 0 || nativeRect.height <= 0) throw new Error(`pointer target geometry is not positive (${spec.id})`);
+    const gxOutside = canvasRect.left + 5 * canvasRect.width / canvasRect.viewport.width;
+    const gyOutside = canvasRect.top + 5 * canvasRect.height / canvasRect.viewport.height;
     const gx = canvasRect.left + (guestRect.value.x + guestRect.value.width/2) * canvasRect.width / canvasRect.viewport.width;
     const gy = canvasRect.top + (guestRect.value.y + guestRect.value.height/2) * canvasRect.height / canvasRect.viewport.height;
+    await dispatchPointer(auroraPage, gxOutside, gyOutside);
+    const auroraNegativeControlCount = (await evalGuest(auroraPage, `globalThis.__js0cPointerEvents.length`)).value;
     await dispatchPointer(auroraPage, gx, gy);
+    await dispatchPointer(oraclePage, 5, 5);
+    const chromiumNegativeControlCount = await oraclePage.evaluate(() => globalThis.__js0cPointerEvents.length);
     await dispatchPointer(oraclePage, nativeRect.x + nativeRect.width/2, nativeRect.y + nativeRect.height/2);
   } else {
+    await evalGuest(auroraPage, `document.getElementById('target').blur()`);
+    await evalOracle(oraclePage, `document.getElementById('target').blur()`);
+    await auroraPage.evaluate(() => window.__ENGINE__.canvas.focus());
+    const negativeFocus = await auroraPage.evaluate(() => document.activeElement === window.__ENGINE__.canvas);
+    if (!negativeFocus) throw new Error(`Aurora host page did not focus input canvas (${spec.id})`);
+    await dispatchKeyboard(auroraPage);
+    await dispatchKeyboard(oraclePage);
+    var auroraNegativeControlCount = (await evalGuest(auroraPage, `globalThis.__js0cKeys.length`)).value;
+    var chromiumNegativeControlCount = await oraclePage.evaluate(() => globalThis.__js0cKeys.length);
+    await evalGuest(auroraPage, `document.getElementById('target').focus()`);
+    await evalOracle(oraclePage, `document.getElementById('target').focus()`);
+    await auroraPage.evaluate(() => window.__ENGINE__.canvas.focus());
     await dispatchKeyboard(auroraPage);
     await dispatchKeyboard(oraclePage);
   }
@@ -234,7 +284,39 @@ async function runInputCase(spec, auroraPage, oraclePage, mountState, baseUrl) {
   const guest = await evalGuest(auroraPage, spec.probeSource);
   const native = await evalOracle(oraclePage, spec.probeSource);
   const errors = await auroraPage.evaluate(before => window.__ENGINE__.consoleEntries.slice(before).map(item => item.parts.join(' ')), mountState.before);
-  return { guest, native, guestErrors: errors, nativeErrors: await oraclePage.evaluate(() => window.__js0cErrors ?? []) };
+  const inputDiagnostics = {
+    guestListenerInstall: guestInstall.value,
+    chromiumListenerInstall: nativeInstall.value,
+    auroraCanvasBeforeInput: auroraHostBefore,
+    auroraCanvasAfterInput: await auroraPage.evaluate(() => ({ activeElementIsCanvas: document.activeElement === window.__ENGINE__.canvas, hostInput: window.__js0cHostInput ?? [] })),
+    auroraGuestTargetRect: spec.mode === 'pointer' ? (await evalGuest(auroraPage, `(()=>{const r=document.getElementById('target').getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height}})()`)).value : null,
+    chromiumGuestTargetRect: spec.mode === 'pointer' ? await oraclePage.evaluate(() => { const r=document.getElementById('target').getBoundingClientRect(); return {x:r.x,y:r.y,width:r.width,height:r.height}; }) : null,
+    chromiumTargetEventsTrusted: await oraclePage.evaluate(() => (globalThis.__js0cPointerEvents ?? globalThis.__js0cKeys ?? []).every(event => event.isTrusted === true)),
+    negativeControl: { auroraTargetEventsBeforePositiveInput: auroraNegativeControlCount, chromiumTargetEventsBeforePositiveInput: chromiumNegativeControlCount, expected: 0 },
+  };
+  if (!(inputDiagnostics.auroraCanvasAfterInput.hostInput?.length)) throw new Error(`Aurora host canvas did not receive real input control events (${spec.id})`);
+  if (inputDiagnostics.negativeControl.auroraTargetEventsBeforePositiveInput !== 0 || inputDiagnostics.negativeControl.chromiumTargetEventsBeforePositiveInput !== 0) throw new Error(`Real-input negative control reached the target before positive input (${spec.id})`);
+  if (!inputDiagnostics.chromiumTargetEventsTrusted || !(await oraclePage.evaluate(() => (globalThis.__js0cPointerEvents ?? globalThis.__js0cKeys ?? []).length))) throw new Error(`Chromium trusted-input positive control failed (${spec.id})`);
+  if (spec.mode === 'keyboard' && !inputDiagnostics.auroraCanvasAfterInput.activeElementIsCanvas) throw new Error(`Aurora page focus left the production input canvas after keyboard input (${spec.id})`);
+  return { guest, native, guestErrors: errors, nativeErrors: await oraclePage.evaluate(() => window.__js0cErrors ?? []), inputDiagnostics };
+}
+
+async function runNetworkCase(spec, auroraPage, oraclePage) {
+  const guestSetup = await evalGuest(auroraPage, spec.setupSource);
+  const nativeSetup = await evalOracle(oraclePage, spec.setupSource.replaceAll('/aurora/', '/chromium/').replace("__js0c2Side='aurora'", "__js0c2Side='chromium'"));
+  if (!guestSetup.ok || !nativeSetup.ok) throw new Error(`network setup failed (${spec.id}): Aurora=${guestSetup.diagnostic}, Chromium=${nativeSetup.diagnostic}`);
+  const deadline = Date.now() + 8000;
+  let guest, native;
+  while (Date.now() < deadline) {
+    [guest, native] = await Promise.all([evalGuest(auroraPage, spec.probeSource), evalOracle(oraclePage, spec.probeSource)]);
+    if (!guest.ok || !native.ok || guest.value?.done === true && native.value?.done === true) break;
+    await new Promise(resolve => setTimeout(resolve, 20));
+  }
+  const timedOut = guest?.ok && native?.ok && !(guest.value?.done === true && native.value?.done === true);
+  if (timedOut) return { guest, native, timedOut: true, guestErrors: [], nativeErrors: [], resourceTiming: null };
+  const resourceTiming = { aurora: await auroraPage.evaluate(() => performance.getEntriesByType('resource').filter(x => x.name.includes('/__js0c2__/')).map(x => ({ name:x.name, initiatorType:x.initiatorType, duration:x.duration, transferSize:x.transferSize, responseStatus:x.responseStatus ?? null }))), chromium: await oraclePage.evaluate(() => performance.getEntriesByType('resource').filter(x => x.name.includes('/__js0c2__/')).map(x => ({ name:x.name, initiatorType:x.initiatorType, duration:x.duration, transferSize:x.transferSize, responseStatus:x.responseStatus ?? null }))) };
+  const guestErrors = await auroraPage.evaluate(before => window.__ENGINE__.consoleEntries.slice(before).map(item => item.parts.join(' ')), 0);
+  return { guest, native, timedOut: false, guestErrors, resourceTiming, nativeErrors: await oraclePage.evaluate(() => window.__js0cErrors ?? []) };
 }
 
 async function shaFile(file) {
@@ -284,13 +366,13 @@ export async function runLab(options = parseArgs()) {
   };
   const runtime = { layer: 'aurora-quickjs-page-guest', variant: 'RELEASE_SYNC', wrapperPackage: 'quickjs-emscripten@0.32.0', distributionPackage: '@jitl/quickjs-wasmfile-release-sync@0.32.0', artifactPath: 'dist/engine-wasm/quickjs.wasm', artifactSha256: wasmSha, artifactBytes: wasmBytes.byteLength, limits: { memoryBytes: 268435456, stackBytes: 1048576, interruptBudgetMs: 2000 } };
   const report = {
-    schemaVersion: 1,
+    schemaVersion: 2,
     execution: { status: 'INITIALIZING', runId: process.env.GITHUB_RUN_ID ?? 'local', candidateSha },
     corpus: { wptRepository: wptSelection.repository, wptRevision: wptSha, selectedSourceFiles: wptSelection.files.length, unmodifiedUpstreamCases: wptSelection.unmodifiedUpstreamCases, adaptedCaseSources: wptSelection.adaptedCaseSources },
     runtime,
     environment,
     provenance: { fixtureManifestSha256: hash(fixtureBytes), wptSelectionSha256: hash(wptBytes), lockfileSha256: hash(lockBytes), webApiSelectionSha256: hash(readFileSync(path.join(root, 'docs/js-fidelity/web-api-selection.json'))), normativeReferencesSha256: hash(readFileSync(path.join(root, 'docs/js-fidelity/web-api-normative-references.json'))), inventorySchemaVersion: inventory.schemaVersion },
-    counts: { casesSelected: fixtures.cases.length, casesExecuted: 0, casesMeasured: 0, casesWithFailure: 0, casesTimedOut: 0, casesUnsupported: 0, casesOmitted: 0, assertionsSelected: fixtures.cases.reduce((n, item) => n + item.assertions.length, 0), assertionsExecuted: 0, assertionsPassed: 0, assertionsFailed: 0, chromiumAssertionsFailed: 0, exactAuroraChromiumAgreement: 0, assertionsOmitted: 0 },
+    counts: { casesSelected: fixtures.cases.length, casesExecuted: 0, casesMeasured: 0, casesWithExecutionFailure: 0, casesWithFailure: 0, casesWithAuroraConformanceFailure: 0, casesWithChromiumNormativeDiscrepancy: 0, casesTimedOut: 0, casesUnsupported: 0, casesOmitted: 0, assertionsSelected: 0, assertionsExecuted: 0, assertionsPassed: 0, assertionsFailed: 0, chromiumAssertionsFailed: 0, exactAuroraChromiumAgreement: 0, assertionsOmitted: 0 },
     integrity: { status: 'PENDING', checks: [] },
     cases: [],
   };
@@ -332,6 +414,7 @@ export async function runLab(options = parseArgs()) {
       await mountOracle(oraclePage, spec.fixtureHtml, options.baseUrl);
       let measured;
       if (spec.mode === 'pointer' || spec.mode === 'keyboard') measured = await runInputCase(spec, auroraPage, oraclePage, auroraMount, options.baseUrl);
+      else if (spec.mode === 'network') measured = await runNetworkCase(spec, auroraPage, oraclePage);
       else {
         if (spec.setupSource) {
           const guestSetup = await evalGuest(auroraPage, spec.setupSource);
@@ -341,12 +424,31 @@ export async function runLab(options = parseArgs()) {
         if (spec.mode === 'async') await Promise.all([auroraPage.evaluate(() => new Promise(resolve => setTimeout(resolve, 50))), oraclePage.evaluate(() => new Promise(resolve => setTimeout(resolve, 50)))]);
         const guest = await evalGuest(auroraPage, spec.probeSource);
         const native = await evalOracle(oraclePage, spec.probeSource);
+        let asyncBoundaryMeasurements = null;
+        if (spec.id === 'classic-microtask-lifecycle' && guest.ok && native.ok) {
+          const afterGuestPendingJobPump = await evalGuest(auroraPage, spec.probeSource);
+          const afterHostTaskBoundary = await Promise.all([
+            (async () => { await auroraPage.evaluate(() => new Promise(resolve => setTimeout(resolve, 0))); return evalGuest(auroraPage, spec.probeSource); })(),
+            (async () => { await oraclePage.evaluate(() => new Promise(resolve => setTimeout(resolve, 0))); return evalOracle(oraclePage, spec.probeSource); })(),
+          ]);
+          asyncBoundaryMeasurements = {
+            auroraAtFirstProbe: guest.value,
+            auroraAfterFirstProbePendingJobPump: afterGuestPendingJobPump.value,
+            auroraAfterHostTaskBoundary: afterHostTaskBoundary[0].value,
+            chromiumAtFirstProbe: native.value,
+            chromiumAfterHostTaskBoundary: afterHostTaskBoundary[1].value,
+          };
+          guest.value.afterGuestPendingJobPumpHasMicrotask = afterGuestPendingJobPump.value?.hasMicrotask ?? null;
+          guest.value.afterHostTaskBoundaryHasMicrotask = afterHostTaskBoundary[0].value?.hasMicrotask ?? null;
+          native.value.afterHostTaskBoundaryHasMicrotask = afterHostTaskBoundary[1].value?.hasMicrotask ?? null;
+        }
         const guestErrors = await auroraPage.evaluate(before => window.__ENGINE__.consoleEntries.slice(before).map(item => item.parts.join(' ')), auroraMount.before);
-        measured = { guest, native, guestErrors, nativeErrors: await oraclePage.evaluate(() => window.__js0cErrors ?? []) };
+        measured = { guest, native, guestErrors, nativeErrors: await oraclePage.evaluate(() => window.__js0cErrors ?? []), asyncBoundaryMeasurements };
       }
       const guestMeasurement = measured.guest.value;
       const nativeMeasurement = measured.native.value;
-      const error = !measured.guest.ok ? measured.guest.diagnostic : (!measured.native.ok ? `Chromium ${measured.native.diagnostic}` : null);
+      const timedOut = measured.timedOut === true;
+      const error = timedOut ? `network completion exceeded 8000ms` : (!measured.guest.ok ? measured.guest.diagnostic : (!measured.native.ok ? `Chromium ${measured.native.diagnostic}` : null));
       const caseRecord = {
         id: spec.id, candidateSha, group: spec.group, mode: spec.mode,
         runtimeIdentity: { layer: runtime.layer, artifactSha256: runtime.artifactSha256 },
@@ -355,12 +457,15 @@ export async function runLab(options = parseArgs()) {
         inventoryCapabilityIds: spec.inventoryCapabilityIds, sourceSurfaceIds: spec.sourceSurfaceIds,
         upstream: { kind: 'wpt-derived', repository: wptSelection.repository, revision: wptSha, caseId: spec.upstreamCaseId, path: wptSelection.files.find(item => item.caseId === spec.upstreamCaseId).path, sourceSha256: wptSelection.files.find(item => item.caseId === spec.upstreamCaseId).sha256, adaptation: wptSelection.files.find(item => item.caseId === spec.upstreamCaseId).adaptation },
         fixtureEnvironment: { url: virtualUrl, origin: new URL(virtualUrl).origin, viewport: environment.viewport, dpr: 1, zoom: 1, scroll: [0,0] },
-        executionStatus: error ? 'EXECUTION_FAILURE' : 'MEASURED',
+        executionStatus: timedOut ? 'TIMED_OUT' : error ? 'EXECUTION_FAILURE' : 'MEASURED',
         guestExecutionError: error,
         guestDiagnostics: measured.guestErrors, chromiumDiagnostics: measured.nativeErrors,
         measurements: { aurora: guestMeasurement ?? null, chromium: nativeMeasurement ?? null },
         assertions: [],
       };
+      if (measured.inputDiagnostics) caseRecord.inputDiagnostics = measured.inputDiagnostics;
+      if (measured.resourceTiming) caseRecord.resourceTiming = measured.resourceTiming;
+      if (measured.asyncBoundaryMeasurements) caseRecord.measurements.asyncBoundaryMeasurements = measured.asyncBoundaryMeasurements;
       if (spec.id === 'classic-microtask-lifecycle') {
         caseRecord.measurements.runtimeExceptionObserved = measured.guestErrors.some(text => text.includes('js0c lifecycle throw'));
         caseRecord.measurements.chromiumExceptionObserved = measured.nativeErrors.some(text => text.includes('js0c lifecycle throw'));
@@ -379,15 +484,38 @@ export async function runLab(options = parseArgs()) {
           caseRecord.guestExecutionError ??= `Missing measured value ${assertion.valueKey}`;
         }
         const classified = classifyAssertion(assertion.expected, guestValue ?? null, chromiumValue ?? null, error);
-        caseRecord.assertions.push({ id: `${spec.id}.${assertion.id}`, candidateSha, fixtureSha256: caseRecord.fixtureSha256, runtimeIdentity: caseRecord.runtimeIdentity, chromiumIdentity: caseRecord.chromiumIdentity, upstream: caseRecord.upstream, reproductionCommand: `node scripts/js-differential-lab.mjs --wpt <pinned-wpt-checkout> --output <results.json>`, label: assertion.label, expected: assertion.expected, aurora: guestValue ?? null, chromium: chromiumValue ?? null, inventoryCapabilityIds: assertion.inventoryCapabilityIds ?? [], normativeReferences: assertion.normativeReferences, assertionStatus: classified.assertionStatus, chromiumStatus: classified.chromiumStatus, oracleAgreement: classified.oracleAgreement, discrepancyCategory: classified.discrepancyCategory, executionError: error });
-        report.counts.assertionsExecuted++;
-        if (classified.assertionStatus === 'PASS') report.counts.assertionsPassed++; else report.counts.assertionsFailed++;
-        if (classified.chromiumStatus === 'FAIL') report.counts.chromiumAssertionsFailed++;
+        const measurementStatus = error || guestValue === undefined || chromiumValue === undefined ? caseRecord.executionStatus === 'MEASURED' ? 'EXECUTION_FAILURE' : caseRecord.executionStatus : 'MEASURED';
+        caseRecord.assertions.push({ id: `${spec.id}.${assertion.id}`, candidateSha, fixtureSha256: caseRecord.fixtureSha256, runtimeIdentity: caseRecord.runtimeIdentity, chromiumIdentity: caseRecord.chromiumIdentity, upstream: caseRecord.upstream, reproductionCommand: `node scripts/js-differential-lab.mjs --wpt <pinned-wpt-checkout> --output <results.json>`, label: assertion.label, expected: assertion.expected, aurora: guestValue ?? null, chromium: chromiumValue ?? null, inventoryCapabilityIds: assertion.inventoryCapabilityIds ?? [], normativeReferences: assertion.normativeReferences, measurementStatus, assertionStatus: classified.assertionStatus, chromiumStatus: classified.chromiumStatus, oracleAgreement: classified.oracleAgreement, discrepancyCategory: classified.discrepancyCategory, executionError: error, evidenceKind: assertion.evidenceKind ?? 'direct-behavior' });
+        report.counts.assertionsSelected++;
+        if (measurementStatus === 'MEASURED') {
+          report.counts.assertionsExecuted++;
+          if (classified.assertionStatus === 'PASS') report.counts.assertionsPassed++; else report.counts.assertionsFailed++;
+          if (classified.chromiumStatus === 'FAIL') report.counts.chromiumAssertionsFailed++;
+        }
         if (classified.oracleAgreement) report.counts.exactAuroraChromiumAgreement++;
       }
       report.counts.casesExecuted++;
-      if (caseRecord.executionStatus === 'MEASURED') report.counts.casesMeasured++; else report.counts.casesWithFailure++;
+      if (caseRecord.executionStatus === 'MEASURED') {
+        report.counts.casesMeasured++;
+        if (caseRecord.assertions.some(item => item.measurementStatus === 'MEASURED' && item.assertionStatus === 'FAIL')) report.counts.casesWithAuroraConformanceFailure++;
+        if (caseRecord.assertions.some(item => item.measurementStatus === 'MEASURED' && item.chromiumStatus === 'FAIL')) report.counts.casesWithChromiumNormativeDiscrepancy++;
+      } else if (caseRecord.executionStatus === 'EXECUTION_FAILURE') {
+        report.counts.casesWithExecutionFailure++;
+        report.counts.casesWithFailure++;
+      } else if (caseRecord.executionStatus === 'TIMED_OUT') report.counts.casesTimedOut++;
+      else if (caseRecord.executionStatus === 'UNSUPPORTED') report.counts.casesUnsupported++;
       report.cases.push(caseRecord);
+    }
+    if (fixtures.cases.some(item => item.mode === 'network')) {
+      const health = await fetch(`${options.baseUrl}/__js0c2__/health`);
+      if (health.status !== 204) throw new Error('Deterministic JS-0C.2 fixture server is not enabled');
+      const response = await fetch(`${options.baseUrl}/__js0c2__/observations`);
+      if (!response.ok) throw new Error(`Fixture observation endpoint returned ${response.status}`);
+      const observations = await response.json();
+      const requiredSides = new Set(['aurora', 'chromium']);
+      const observedSides = new Set(observations.map(item => item.side));
+      if ([...requiredSides].some(side => !observedSides.has(side))) throw new Error('Local fixture server did not observe both runtime request paths');
+      report.environment.networkFixtureServer = { endpoint: `${options.baseUrl}/__js0c2__`, healthStatus: health.status, observations };
     }
     report.execution.status = 'COMPLETED';
   } catch (error) {
@@ -400,16 +528,16 @@ export async function runLab(options = parseArgs()) {
     const reportPath = options.output;
     mkdirSync(path.dirname(reportPath), { recursive: true });
     writeFileSync(reportPath, `${JSON.stringify(report, null, 2)}\n`);
-    if (report.execution.status === 'COMPLETED') {
+  if (report.execution.status === 'COMPLETED') {
       try { validateLabReport(report, fixtures, wptSelection, normative); }
       catch (error) { report.execution.status = 'INVALID_REPORT'; report.execution.error = error.message; writeFileSync(reportPath, `${JSON.stringify(report, null, 2)}\n`); process.exitCode = 1; }
       const discrepancies = report.cases.flatMap(item => item.assertions.filter(assertion => assertion.discrepancyCategory !== 'NONE'));
       const outDir = path.dirname(reportPath);
       const exposure = {
-        schemaVersion: 1, candidateSha, runtime: report.runtime, counts: { cases: report.cases.length, assertions: report.counts.assertionsExecuted, capabilityIdsObserved: new Set(report.cases.flatMap(item => item.assertions.flatMap(a => a.inventoryCapabilityIds))).size, sourceSurfacesMeasured: [...new Set(report.cases.flatMap(item => item.sourceSurfaceIds))] },
+        schemaVersion: 2, candidateSha, runtime: report.runtime, counts: { cases: report.cases.length, assertions: report.counts.assertionsExecuted, capabilityIdsObserved: new Set(report.cases.flatMap(item => item.assertions.flatMap(a => a.inventoryCapabilityIds))).size, sourceSurfacesMeasured: [...new Set(report.cases.flatMap(item => item.sourceSurfaceIds))] },
         members: [...new Set(report.cases.flatMap(item => item.assertions.flatMap(a => a.inventoryCapabilityIds)))].map(capabilityId => {
           const rows = report.cases.flatMap(item => item.assertions.filter(a => a.inventoryCapabilityIds.includes(capabilityId)).map(a => ({ assertionId: a.id, verdict: a.assertionStatus, expected: a.expected, aurora: a.aurora, chromium: a.chromium, category: a.discrepancyCategory })));
-          return { capabilityId, verification: rows.every(row => row.verdict === 'PASS') ? 'dynamically-verified' : 'observed-failure', outcome: rows.every(row => row.verdict === 'PASS') ? 'all-linked-assertions-pass' : 'one-or-more-linked-assertions-fail', evidenceId: `JS0C1-${capabilityId}`, assertions: rows };
+          return { capabilityId, exposure: { status: 'not-measured', assertionIds: [] }, behavior: { status: rows.every(row => row.verdict === 'PASS') ? 'selected-assertions-pass' : 'observed-failure', passCount: rows.filter(row => row.verdict === 'PASS').length, failCount: rows.filter(row => row.verdict === 'FAIL').length, assertionIds: rows.map(row => row.assertionId) }, evidenceId: `JS0C2-${capabilityId}`, assertions: rows };
         }),
         unrepresentedRuntimeMemberCandidates: webSelection.groups.flatMap(group => (group.unrepresentedMemberCandidates ?? []).map(member => ({ member, sourceSurfaceIds: group.sourceSurfaceIds, status: 'runtime-probe-selected; source inventory row absent; JS-0A finding remains open' }))),
       };

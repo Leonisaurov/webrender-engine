@@ -48,3 +48,25 @@ Static analysis legitimately leaves descriptor values, runtime prototype identit
 ## JS-0C.1 execution evidence boundary
 
 The core Web API execution baseline observes only the linked web members in `web-api-selection.json` and `differential-fixtures.json`. It improves dynamic disposition for some web rows and records runtime absence/failures for others. It does not close any of the nine source-census findings above: the unselected Android, WebGPU, Media, RPC, CSS/generated, collision audit and broad assertion mapping remain open/partial. Constructor/prototype names observed without exact inventory rows remain explicit unrepresented candidates.
+
+## JS-0C.2 census disposition
+
+The differential corpus is extended with source-attributed CSSOM inline-style/property-priority/removal/indexed declaration probes, computed-style invalidation, matchMedia, viewport rectangles/hit testing, controlled Fetch success/status/body probes, URLSearchParams repetitions and isolated storage operations. These observations do not imply full interface conformance and do not close source-census findings. TreeWalker and NodeIterator member locators in the existing inventory were corrected to owner-qualified source keys, and the differential fixture now links their exact member IDs. Event/EventTarget exposure assertions link the member records now present in the inventory. The remaining Node constructor exposure candidate still has no verified guest constructor registration.
+
+The pinned WPT selection now has 34 enumerated sources: 14 from the accepted JS-0C.1 checkpoint plus 20 additional CSSOM, CSSOM View, Geometry, Fetch, XHR, URL and form sources. All are explicitly marked as reduced WPT-derived adaptations; zero are represented as full upstream file passes. The selection is pinned to `542a238f92a317d1c6bb0e4a172f8d75904b3435` and all source byte hashes were checked against that tree. The candidate's exact browser execution evidence remains in the CI artifact rather than inferred from source presence.
+
+The result schema now separates selected/executed/measured cases, execution failures, Aurora conformance failures, Chromium normative discrepancies, selected/executed/passed/failed assertions, timeouts and omissions. The historical `casesWithFailure` key remains only as a deprecated execution-failure alias. Guest exposure sidecar entries explicitly leave exposure unmeasured unless an availability/descriptor assertion exists; selected behavior checks are not promoted to whole-member conformance claims. The gated local HTTP fixture server records observed request method, origin, headers, request bytes/hash and response status/bytes/hash. Runtime resource timing and server observations are retained as environment evidence.
+
+### Remaining source-census findings (still open)
+
+- `JS0A-SURF-WEB-BOOTSTRAP`: remaining web constructors, prototypes, aliases, descriptor registrations and installation routes in runtime bootstrap and injected source modules are not exhaustively reconciled.
+- `JS0A-SURF-ANDROID-BOOTSTRAP`: Android DOM collection, CSSOM, observer, parser, Blob/File/stream and Event owner/member ranges are not exhaustive.
+- `JS0A-SURF-WEBGPU`: factory-returned object fields, overloads and wrapper registrations in `src/engine/graphics/webgpu.ts` are not fully enumerated.
+- `JS0A-SURF-MEDIA`: audio/stream/track conditions, inherited members, indexed access and host mappings remain incompletely reconciled.
+- `JS0A-SURF-RPC`: public guest registrations have not all been separated from private helpers and mapped to web/Android host consumers.
+- `JS0A-SURF-GEN-CSS`: CSSStyleDeclaration generated property source universe has no validator-enforced reproducible complete member manifest.
+- `JS0A-SURF-GEN-OTHER`: WebGL/WebGPU/Media/Android generated and prefix registries other than the four closed Canvas registries remain unreconciled.
+- `JS0A-SURF-COLLISION`: generic owner-qualified provenance audit is incomplete beyond the corrected XHR and traversal locators.
+- `JS0A-SURF-COVERAGE`: already identified assertion blocks are not all projected to exact member rows.
+
+The smallest remaining JS-0A closure task is a bounded owner/range reconciliation for those nine listed surfaces, with source-derived manifests for each explicit table and the existing validator extended per table. JS-0C.2 adds execution evidence but cannot close the source census by inference. Therefore JS-0A and JS-0 remain open.

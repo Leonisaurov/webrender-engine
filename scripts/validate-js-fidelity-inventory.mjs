@@ -75,7 +75,11 @@ export async function validateInventory(inventory, options = {}) {
         const escaped = b.member.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
         const directKey = new RegExp(`(?:^|[\\s,{;])(?:async\\s+)?(?:\\*\\s*)?${escaped}\\s*(?:\\(|:|=)`).test(body);
         const quotedKey = new RegExp(`[\\"']${escaped}[\\"']\\s*:`).test(body);
-        if (!directKey && !quotedKey) fail(`${owner}: owner-qualified binding key ${b.owner}.${b.member} not found in ${ref.path}:${b.range[0]}-${b.range[1]}`);
+        const shorthandKey = new RegExp(`(?:^|[\\s,{])${escaped}\\s*,`).test(body);
+        const instanceField = new RegExp(`(?:this|${b.owner})\\.${escaped}\\s*=`).test(body);
+        const globalAssignment = new RegExp(`globalThis\\.${escaped}\\s*=`).test(body);
+        const definePropertyKey = new RegExp(`Object\\.defineProperty\\(\\s*${b.owner.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&')}\\s*,\\s*['\\"]${escaped}['\\"]`).test(body);
+        if (!directKey && !quotedKey && !shorthandKey && !instanceField && !globalAssignment && !definePropertyKey) fail(`${owner}: owner-qualified binding key ${b.owner}.${b.member} not found in ${ref.path}:${b.range[0]}-${b.range[1]}`);
         if (!b.registration.trim()) fail(`${owner}: binding registration route is empty`);
       }
     }

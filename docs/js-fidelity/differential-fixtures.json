@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "candidateBase": "cf96a0ce48baa081824d77be6371a88c0bd66063",
+  "candidateBase": "63612cddd86f09b5004f39d13d940936ff2542b5",
   "wptRevision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
   "normativeReferences": "docs/js-fidelity/web-api-normative-references.json",
   "webApiSelection": "docs/js-fidelity/web-api-selection.json",
@@ -21,7 +21,9 @@
           "normativeReferences": [
             "webidl-interfaces"
           ],
-          "inventoryCapabilityIds": []
+          "inventoryCapabilityIds": [
+            "global.EventTarget"
+          ]
         },
         {
           "id": "event-constructor",
@@ -31,7 +33,9 @@
           "normativeReferences": [
             "webidl-interfaces"
           ],
-          "inventoryCapabilityIds": []
+          "inventoryCapabilityIds": [
+            "global.Event"
+          ]
         },
         {
           "id": "node-global",
@@ -50,7 +54,8 @@
           "expected": "function",
           "normativeReferences": [
             "webidl-interfaces"
-          ]
+          ],
+          "inventoryCapabilityIds": []
         },
         {
           "id": "add-listener-enumerable",
@@ -59,7 +64,8 @@
           "expected": true,
           "normativeReferences": [
             "webidl-interfaces"
-          ]
+          ],
+          "inventoryCapabilityIds": []
         },
         {
           "id": "append-child-descriptor",
@@ -68,7 +74,8 @@
           "expected": "function",
           "normativeReferences": [
             "webidl-interfaces"
-          ]
+          ],
+          "inventoryCapabilityIds": []
         },
         {
           "id": "once-removal",
@@ -91,14 +98,16 @@
           "expected": true,
           "normativeReferences": [
             "webidl-interfaces"
-          ]
+          ],
+          "inventoryCapabilityIds": []
         }
       ],
       "inventoryCapabilityIds": [
         "events.eventtarget.addEventListener",
-        "events.eventtarget.removeEventListener",
         "events.eventtarget.dispatchEvent",
-        "dom.node.appendChild"
+        "events.eventtarget.removeEventListener",
+        "global.Event",
+        "global.EventTarget"
       ],
       "sourceSurfaceIds": [
         "JS0A-SURF-WEB-BOOTSTRAP"
@@ -556,7 +565,8 @@
       ],
       "sourceSurfaceIds": [
         "JS0A-SURF-WEB-BOOTSTRAP"
-      ]
+      ],
+      "inventoryCapabilityIds": []
     },
     {
       "id": "treewalker",
@@ -564,8 +574,44 @@
       "mode": "probe",
       "fixtureHtml": "<!doctype html><body><div id=\"root\"><div id=\"a\"><span id=\"b\"></span></div><div id=\"c\"></div></div></body>",
       "setupSource": null,
-      "probeSource": "(()=>{const root=document.getElementById('root'),w=document.createTreeWalker(root,NodeFilter.SHOW_ELEMENT),currentNodeInitially=w.currentNode===root,ids=[];let n;while((n=w.nextNode()))ids.push(n.id);return {rootIdentity:w.root===root,whatToShow:w.whatToShow,currentNodeInitially,order:ids}})()",
+      "probeSource": "(()=>{const root=document.getElementById('root'),factoryType=typeof document.createTreeWalker,globalType=typeof TreeWalker,w=document.createTreeWalker(root,NodeFilter.SHOW_ELEMENT),currentNodeInitially=w.currentNode===root,ids=[];let n;while((n=w.nextNode()))ids.push(n.id);const iteratorFactoryType=typeof document.createNodeIterator,iteratorType=typeof NodeIterator,iterator=document.createNodeIterator(root,NodeFilter.SHOW_ELEMENT),iteratorFirstIsRoot=iterator.nextNode()===root;return {factoryType,globalType,instanceType:w instanceof TreeWalker,rootIdentity:w.root===root,whatToShow:w.whatToShow,currentNodeInitially,nextNodeType:typeof w.nextNode,order:ids,iteratorFactoryType,iteratorType,iteratorFirstIsRoot}})()",
       "assertions": [
+        {
+          "id": "create-treewalker",
+          "label": "Document.createTreeWalker is exposed",
+          "valueKey": "factoryType",
+          "expected": "function",
+          "normativeReferences": [
+            "dom-treewalker"
+          ],
+          "inventoryCapabilityIds": [
+            "dom.document.createTreeWalker"
+          ]
+        },
+        {
+          "id": "treewalker-global",
+          "label": "TreeWalker global constructor is exposed",
+          "valueKey": "globalType",
+          "expected": "function",
+          "normativeReferences": [
+            "dom-treewalker"
+          ],
+          "inventoryCapabilityIds": [
+            "global.TreeWalker"
+          ]
+        },
+        {
+          "id": "treewalker-instance",
+          "label": "factory returns TreeWalker instance",
+          "valueKey": "instanceType",
+          "expected": true,
+          "normativeReferences": [
+            "dom-treewalker"
+          ],
+          "inventoryCapabilityIds": [
+            "global.TreeWalker"
+          ]
+        },
         {
           "id": "treewalker-root",
           "label": "TreeWalker root identity",
@@ -574,7 +620,9 @@
           "normativeReferences": [
             "dom-treewalker"
           ],
-          "inventoryCapabilityIds": []
+          "inventoryCapabilityIds": [
+            "dom.treewalker.root"
+          ]
         },
         {
           "id": "treewalker-mask",
@@ -584,7 +632,9 @@
           "normativeReferences": [
             "dom-treewalker"
           ],
-          "inventoryCapabilityIds": []
+          "inventoryCapabilityIds": [
+            "dom.treewalker.whatToShow"
+          ]
         },
         {
           "id": "treewalker-current",
@@ -594,7 +644,21 @@
           "normativeReferences": [
             "dom-treewalker"
           ],
-          "inventoryCapabilityIds": []
+          "inventoryCapabilityIds": [
+            "dom.treewalker.currentNode"
+          ]
+        },
+        {
+          "id": "treewalker-nextnode-method",
+          "label": "TreeWalker.nextNode is callable",
+          "valueKey": "nextNodeType",
+          "expected": "function",
+          "normativeReferences": [
+            "dom-treewalker"
+          ],
+          "inventoryCapabilityIds": [
+            "dom.treewalker.nextNode"
+          ]
         },
         {
           "id": "treewalker-order",
@@ -608,10 +672,58 @@
           "normativeReferences": [
             "dom-treewalker"
           ],
-          "inventoryCapabilityIds": []
+          "inventoryCapabilityIds": [
+            "dom.treewalker.nextNode"
+          ]
+        },
+        {
+          "id": "create-nodeiterator",
+          "label": "Document.createNodeIterator is exposed",
+          "valueKey": "iteratorFactoryType",
+          "expected": "function",
+          "normativeReferences": [
+            "dom-treewalker"
+          ],
+          "inventoryCapabilityIds": [
+            "dom.document.createNodeIterator"
+          ]
+        },
+        {
+          "id": "nodeiterator-global",
+          "label": "NodeIterator global constructor is exposed",
+          "valueKey": "iteratorType",
+          "expected": "function",
+          "normativeReferences": [
+            "dom-treewalker"
+          ],
+          "inventoryCapabilityIds": [
+            "global.NodeIterator"
+          ]
+        },
+        {
+          "id": "nodeiterator-root-initial",
+          "label": "NodeIterator first visit starts at root",
+          "valueKey": "iteratorFirstIsRoot",
+          "expected": true,
+          "normativeReferences": [
+            "dom-treewalker"
+          ],
+          "inventoryCapabilityIds": [
+            "dom.nodeiterator.nextNode"
+          ]
         }
       ],
-      "inventoryCapabilityIds": [],
+      "inventoryCapabilityIds": [
+        "dom.document.createNodeIterator",
+        "dom.document.createTreeWalker",
+        "dom.nodeiterator.nextNode",
+        "dom.treewalker.currentNode",
+        "dom.treewalker.nextNode",
+        "dom.treewalker.root",
+        "dom.treewalker.whatToShow",
+        "global.NodeIterator",
+        "global.TreeWalker"
+      ],
       "sourceSurfaceIds": [
         "JS0A-SURF-WEB-BOOTSTRAP"
       ],
@@ -835,7 +947,18 @@
           ],
           "normativeReferences": [
             "pointerevents-click"
-          ]
+          ],
+          "inventoryCapabilityIds": []
+        },
+        {
+          "id": "microtask-after-measurement-pump",
+          "label": "Promise job runs after the prior QuickJS evaluation drains pending jobs",
+          "valueKey": "afterGuestPendingJobPumpHasMicrotask",
+          "expected": true,
+          "normativeReferences": [
+            "html-script-text"
+          ],
+          "inventoryCapabilityIds": []
         },
         {
           "id": "click-pointer-class",
@@ -844,7 +967,8 @@
           "expected": "PointerEvent",
           "normativeReferences": [
             "pointerevents-click"
-          ]
+          ],
+          "inventoryCapabilityIds": []
         },
         {
           "id": "click-pointer-id",
@@ -853,7 +977,8 @@
           "expected": true,
           "normativeReferences": [
             "pointerevents-click"
-          ]
+          ],
+          "inventoryCapabilityIds": []
         }
       ],
       "inventoryCapabilityIds": [
@@ -880,7 +1005,8 @@
           "expected": true,
           "normativeReferences": [
             "uievents-keypress"
-          ]
+          ],
+          "inventoryCapabilityIds": []
         },
         {
           "id": "shortcut-no-keypress",
@@ -889,7 +1015,8 @@
           "expected": false,
           "normativeReferences": [
             "uievents-keypress"
-          ]
+          ],
+          "inventoryCapabilityIds": []
         },
         {
           "id": "real-key-events",
@@ -906,7 +1033,8 @@
           ],
           "normativeReferences": [
             "uievents-keypress"
-          ]
+          ],
+          "inventoryCapabilityIds": []
         }
       ],
       "inventoryCapabilityIds": [
@@ -966,6 +1094,1045 @@
       ],
       "sourceSurfaceIds": [
         "JS0A-SURF-WEB-BOOTSTRAP"
+      ],
+      "inventoryCapabilityIds": []
+    },
+    {
+      "id": "cssom-inline-style",
+      "group": "cssom",
+      "mode": "probe",
+      "upstreamCaseId": "js0c2-css-cssom-cssom-cssstyledeclaration-set-html",
+      "sourceSurfaceIds": [
+        "JS0A-SURF-WEB-BOOTSTRAP"
+      ],
+      "inventoryCapabilityIds": [
+        "cssom.cssstyledeclaration.method.setProperty",
+        "cssom.cssstyledeclaration.method.getPropertyValue",
+        "cssom.cssstyledeclaration.method.getPropertyPriority",
+        "cssom.cssstyledeclaration.method.removeProperty"
+      ],
+      "fixtureHtml": "<!doctype html><meta charset=\"utf-8\"><style>#target{width:100px;height:40px;position:absolute;left:20px;top:30px}</style><div id=\"target\"></div>",
+      "setupSource": null,
+      "probeSource": "(()=>{const s=document.getElementById('target').style;s.setProperty('width','120px');s.setProperty('color','red','important');const priority=s.getPropertyPriority('color'),old=s.removeProperty('color');return {width:s.getPropertyValue('width'),priority,removed:old,afterRemove:s.getPropertyValue('color')}})()",
+      "assertions": [
+        {
+          "id": "width-value",
+          "label": "width value",
+          "valueKey": "width",
+          "expected": "120px",
+          "normativeReferences": [
+            "cssom-style-declaration"
+          ],
+          "inventoryCapabilityIds": [
+            "cssom.cssstyledeclaration.method.setProperty",
+            "cssom.cssstyledeclaration.method.getPropertyValue"
+          ]
+        },
+        {
+          "id": "priority",
+          "label": "priority",
+          "valueKey": "priority",
+          "expected": "important",
+          "normativeReferences": [
+            "cssom-style-declaration"
+          ],
+          "inventoryCapabilityIds": [
+            "cssom.cssstyledeclaration.method.getPropertyPriority"
+          ]
+        },
+        {
+          "id": "removed-value",
+          "label": "removed value",
+          "valueKey": "removed",
+          "expected": "red",
+          "normativeReferences": [
+            "cssom-style-declaration"
+          ],
+          "inventoryCapabilityIds": [
+            "cssom.cssstyledeclaration.method.removeProperty"
+          ]
+        },
+        {
+          "id": "removed-empty",
+          "label": "removed empty",
+          "valueKey": "afterRemove",
+          "expected": "",
+          "normativeReferences": [
+            "cssom-style-declaration"
+          ],
+          "inventoryCapabilityIds": [
+            "cssom.cssstyledeclaration.method.getPropertyValue"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cssom-computed-update",
+      "group": "cssom",
+      "mode": "probe",
+      "upstreamCaseId": "js0c2-css-cssom-getComputedStyle-basic-html",
+      "sourceSurfaceIds": [
+        "JS0A-SURF-WEB-BOOTSTRAP"
+      ],
+      "inventoryCapabilityIds": [
+        "global.getComputedStyle"
+      ],
+      "fixtureHtml": "<!doctype html><meta charset=\"utf-8\"><style>#target{width:100px;height:40px;position:absolute;left:20px;top:30px}</style><div id=\"target\"></div>",
+      "setupSource": null,
+      "probeSource": "(()=>{const e=document.getElementById('target'),a=getComputedStyle(e).width;e.style.width='137px';const b=getComputedStyle(e).width;e.style.display='none';return {before:a,after:b,display:getComputedStyle(e).display}})()",
+      "assertions": [
+        {
+          "id": "computed-initial",
+          "label": "computed initial",
+          "valueKey": "before",
+          "expected": "100px",
+          "normativeReferences": [
+            "cssom-computed-style"
+          ],
+          "inventoryCapabilityIds": [
+            "global.getComputedStyle"
+          ]
+        },
+        {
+          "id": "computed-after-mutation",
+          "label": "computed after mutation",
+          "valueKey": "after",
+          "expected": "137px",
+          "normativeReferences": [
+            "cssom-computed-style"
+          ],
+          "inventoryCapabilityIds": [
+            "global.getComputedStyle"
+          ]
+        },
+        {
+          "id": "computed-display",
+          "label": "computed display",
+          "valueKey": "display",
+          "expected": "none",
+          "normativeReferences": [
+            "cssom-computed-style"
+          ],
+          "inventoryCapabilityIds": [
+            "global.getComputedStyle"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cssom-indexed-properties",
+      "group": "cssom",
+      "mode": "probe",
+      "upstreamCaseId": "js0c2-css-cssom-CSSStyleDeclaration-indexed-properties-html",
+      "sourceSurfaceIds": [
+        "JS0A-SURF-WEB-BOOTSTRAP"
+      ],
+      "inventoryCapabilityIds": [
+        "cssom.cssstyledeclaration.method.item"
+      ],
+      "fixtureHtml": "<!doctype html><meta charset=\"utf-8\"><style>#target{width:100px;height:40px;position:absolute;left:20px;top:30px}</style><div id=\"target\"></div>",
+      "setupSource": null,
+      "probeSource": "(()=>{const s=document.getElementById('target').style;s.setProperty('color','red');s.setProperty('width','10px');return {length:s.length,first:s.item(0),second:s.item(1)}})()",
+      "assertions": [
+        {
+          "id": "indexed-length",
+          "label": "indexed length",
+          "valueKey": "length",
+          "expected": 2,
+          "normativeReferences": [
+            "cssom-style-declaration"
+          ],
+          "inventoryCapabilityIds": [
+            "cssom.cssstyledeclaration.method.item"
+          ]
+        },
+        {
+          "id": "indexed-first",
+          "label": "indexed first",
+          "valueKey": "first",
+          "expected": "color",
+          "normativeReferences": [
+            "cssom-style-declaration"
+          ],
+          "inventoryCapabilityIds": [
+            "cssom.cssstyledeclaration.method.item"
+          ]
+        },
+        {
+          "id": "indexed-second",
+          "label": "indexed second",
+          "valueKey": "second",
+          "expected": "width",
+          "normativeReferences": [
+            "cssom-style-declaration"
+          ],
+          "inventoryCapabilityIds": [
+            "cssom.cssstyledeclaration.method.item"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cssom-match-media",
+      "group": "cssom",
+      "mode": "probe",
+      "upstreamCaseId": "js0c2-css-cssom-view-matchMedia-html",
+      "sourceSurfaceIds": [
+        "JS0A-SURF-WEB-BOOTSTRAP"
+      ],
+      "inventoryCapabilityIds": [
+        "global.matchMedia"
+      ],
+      "fixtureHtml": "<!doctype html><meta charset=\"utf-8\"><body></body>",
+      "setupSource": null,
+      "probeSource": "(()=>({wide:matchMedia('(min-width: 600px)').matches,narrow:matchMedia('(max-width: 500px)').matches,type:typeof matchMedia}))()",
+      "assertions": [
+        {
+          "id": "min-width",
+          "label": "min width",
+          "valueKey": "wide",
+          "expected": true,
+          "normativeReferences": [
+            "cssom-matchmedia"
+          ],
+          "inventoryCapabilityIds": [
+            "global.matchMedia"
+          ]
+        },
+        {
+          "id": "max-width",
+          "label": "max width",
+          "valueKey": "narrow",
+          "expected": false,
+          "normativeReferences": [
+            "cssom-matchmedia"
+          ],
+          "inventoryCapabilityIds": [
+            "global.matchMedia"
+          ]
+        },
+        {
+          "id": "function-type",
+          "label": "function type",
+          "valueKey": "type",
+          "expected": "function",
+          "normativeReferences": [
+            "cssom-matchmedia"
+          ],
+          "inventoryCapabilityIds": [
+            "global.matchMedia"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "geometry-rect-hit-test",
+      "group": "geometry",
+      "mode": "probe",
+      "upstreamCaseId": "js0c2-css-cssom-view-cssom-getBoundingClientRect-001-html",
+      "sourceSurfaceIds": [
+        "JS0A-SURF-WEB-BOOTSTRAP"
+      ],
+      "inventoryCapabilityIds": [
+        "dom.element.getBoundingClientRect",
+        "dom.element.getClientRects",
+        "dom.document.elementFromPoint"
+      ],
+      "fixtureHtml": "<!doctype html><meta charset=\"utf-8\"><style>#target{width:100px;height:40px;position:absolute;left:20px;top:30px}</style><div id=\"target\"></div>",
+      "setupSource": null,
+      "probeSource": "(()=>{const e=document.getElementById('target'),r=e.getBoundingClientRect(),rs=e.getClientRects();return {x:r.x,y:r.y,width:r.width,height:r.height,rectCount:rs.length,hit:document.elementFromPoint(25,35)===e,miss:document.elementFromPoint(200,200)===null}})()",
+      "assertions": [
+        {
+          "id": "rect-x",
+          "label": "rect x",
+          "valueKey": "x",
+          "expected": 20,
+          "normativeReferences": [
+            "cssomview-rect"
+          ],
+          "inventoryCapabilityIds": [
+            "dom.element.getBoundingClientRect"
+          ]
+        },
+        {
+          "id": "rect-y",
+          "label": "rect y",
+          "valueKey": "y",
+          "expected": 30,
+          "normativeReferences": [
+            "cssomview-rect"
+          ],
+          "inventoryCapabilityIds": [
+            "dom.element.getBoundingClientRect"
+          ]
+        },
+        {
+          "id": "rect-width",
+          "label": "rect width",
+          "valueKey": "width",
+          "expected": 100,
+          "normativeReferences": [
+            "cssomview-rect"
+          ],
+          "inventoryCapabilityIds": [
+            "dom.element.getBoundingClientRect"
+          ]
+        },
+        {
+          "id": "client-count",
+          "label": "client count",
+          "valueKey": "rectCount",
+          "expected": 1,
+          "normativeReferences": [
+            "cssomview-rect"
+          ],
+          "inventoryCapabilityIds": [
+            "dom.element.getClientRects"
+          ]
+        },
+        {
+          "id": "hit",
+          "label": "hit",
+          "valueKey": "hit",
+          "expected": true,
+          "normativeReferences": [
+            "cssomview-hit-test"
+          ],
+          "inventoryCapabilityIds": [
+            "dom.document.elementFromPoint"
+          ]
+        },
+        {
+          "id": "miss",
+          "label": "miss",
+          "valueKey": "miss",
+          "expected": true,
+          "normativeReferences": [
+            "cssomview-hit-test"
+          ],
+          "inventoryCapabilityIds": [
+            "dom.document.elementFromPoint"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "network-fetch-status-bytes",
+      "group": "network",
+      "mode": "network",
+      "upstreamCaseId": "js0c2-fetch-api-basic-http-response-code-any-js",
+      "sourceSurfaceIds": [
+        "JS0A-SURF-WEB-BOOTSTRAP"
+      ],
+      "inventoryCapabilityIds": [
+        "global.fetch",
+        "global.Response"
+      ],
+      "fixtureHtml": "<!doctype html><meta charset=\"utf-8\"><body></body>",
+      "setupSource": "(()=>{globalThis.__js0c2Side='aurora';globalThis.__js0c2State={done:false};Promise.all([fetch('/__js0c2__/aurora/ok').then(async r=>({status:r.status,body:await r.text()})),fetch('/__js0c2__/aurora/status-418').then(r=>r.status)]).then(([a,b])=>{__js0c2State.ok=a;__js0c2State.status418=b;__js0c2State.done=true},e=>{__js0c2State.error=String(e);__js0c2State.done=true});return true})()",
+      "probeSource": "(()=>globalThis.__js0c2State)()",
+      "assertions": [
+        {
+          "id": "fetch-success",
+          "label": "fetch success",
+          "valueKey": "ok",
+          "expected": {
+            "status": 200,
+            "body": "{\"fixture\":\"aurora-js0c2\",\"bytes\":[0,255,65]}"
+          },
+          "normativeReferences": [
+            "fetch-api"
+          ],
+          "inventoryCapabilityIds": [
+            "global.fetch",
+            "global.Response"
+          ]
+        },
+        {
+          "id": "fetch-status-418",
+          "label": "fetch status 418",
+          "valueKey": "status418",
+          "expected": 418,
+          "normativeReferences": [
+            "fetch-api"
+          ],
+          "inventoryCapabilityIds": [
+            "global.fetch",
+            "global.Response"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "urlsearchparams-repetition",
+      "group": "network",
+      "mode": "probe",
+      "upstreamCaseId": "js0c2-url-urlsearchparams-append-any-js",
+      "sourceSurfaceIds": [
+        "JS0A-SURF-WEB-BOOTSTRAP"
+      ],
+      "inventoryCapabilityIds": [
+        "global.URLSearchParams"
+      ],
+      "fixtureHtml": "<!doctype html><meta charset=\"utf-8\"><body></body>",
+      "setupSource": null,
+      "probeSource": "(()=>{const p=new URLSearchParams();p.append('x','a');p.append('x','b');return {all:p.getAll('x'),encoded:p.toString(),first:p.get('x')}})()",
+      "assertions": [
+        {
+          "id": "repeated-values",
+          "label": "repeated values",
+          "valueKey": "all",
+          "expected": [
+            "a",
+            "b"
+          ],
+          "normativeReferences": [
+            "urlsearchparams"
+          ],
+          "inventoryCapabilityIds": [
+            "global.URLSearchParams"
+          ]
+        },
+        {
+          "id": "encoded-repetition",
+          "label": "encoded repetition",
+          "valueKey": "encoded",
+          "expected": "x=a&x=b",
+          "normativeReferences": [
+            "urlsearchparams"
+          ],
+          "inventoryCapabilityIds": [
+            "global.URLSearchParams"
+          ]
+        },
+        {
+          "id": "first-value",
+          "label": "first value",
+          "valueKey": "first",
+          "expected": "a",
+          "normativeReferences": [
+            "urlsearchparams"
+          ],
+          "inventoryCapabilityIds": [
+            "global.URLSearchParams"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "storage-context-local",
+      "group": "state",
+      "mode": "probe",
+      "upstreamCaseId": "js0c2-webstorage-event-basic-html",
+      "sourceSurfaceIds": [
+        "JS0A-SURF-WEB-BOOTSTRAP"
+      ],
+      "inventoryCapabilityIds": [
+        "global.localStorage",
+        "global.sessionStorage",
+        "network.storage.getItem",
+        "network.storage.removeItem"
+      ],
+      "fixtureHtml": "<!doctype html><meta charset=\"utf-8\"><body></body>",
+      "setupSource": null,
+      "probeSource": "(()=>{localStorage.clear();sessionStorage.clear();localStorage.setItem('k','v');sessionStorage.setItem('k','s');const a=localStorage.getItem('k'),b=sessionStorage.getItem('k');localStorage.removeItem('k');return {local:a,session:b,removed:localStorage.getItem('k'),length:localStorage.length}})()",
+      "assertions": [
+        {
+          "id": "local-get",
+          "label": "local get",
+          "valueKey": "local",
+          "expected": "v",
+          "normativeReferences": [
+            "webstorage"
+          ],
+          "inventoryCapabilityIds": [
+            "network.storage.getItem"
+          ]
+        },
+        {
+          "id": "session-get",
+          "label": "session get",
+          "valueKey": "session",
+          "expected": "s",
+          "normativeReferences": [
+            "webstorage"
+          ],
+          "inventoryCapabilityIds": [
+            "network.storage.getItem"
+          ]
+        },
+        {
+          "id": "local-remove",
+          "label": "local remove",
+          "valueKey": "removed",
+          "expected": null,
+          "normativeReferences": [
+            "webstorage"
+          ],
+          "inventoryCapabilityIds": [
+            "network.storage.removeItem"
+          ]
+        },
+        {
+          "id": "local-length",
+          "label": "local length",
+          "valueKey": "length",
+          "expected": 0,
+          "normativeReferences": [
+            "webstorage"
+          ],
+          "inventoryCapabilityIds": [
+            "global.localStorage"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cssom-remove-property",
+      "group": "cssom",
+      "mode": "probe",
+      "upstreamCaseId": "js0c2-css-cssom-cssstyledeclaration-removeProperty-all-html",
+      "sourceSurfaceIds": [
+        "JS0A-SURF-WEB-BOOTSTRAP"
+      ],
+      "inventoryCapabilityIds": [
+        "cssom.cssstyledeclaration.method.removeProperty",
+        "cssom.cssstyledeclaration.method.getPropertyValue"
+      ],
+      "fixtureHtml": "<!doctype html><meta charset=\"utf-8\"><style>#target{width:100px;height:40px;position:absolute;left:20px;top:30px}</style><div id=\"target\"></div>",
+      "setupSource": null,
+      "probeSource": "(()=>{const s=document.getElementById('target').style;s.setProperty('color','red');const old=s.removeProperty('color');return {old,after:s.getPropertyValue('color'),length:s.length}})()",
+      "assertions": [
+        {
+          "id": "remove-return",
+          "label": "remove return",
+          "valueKey": "old",
+          "expected": "red",
+          "normativeReferences": [
+            "cssom-style-declaration"
+          ],
+          "inventoryCapabilityIds": [
+            "cssom.cssstyledeclaration.method.removeProperty"
+          ]
+        },
+        {
+          "id": "remove-empty",
+          "label": "remove empty",
+          "valueKey": "after",
+          "expected": "",
+          "normativeReferences": [
+            "cssom-style-declaration"
+          ],
+          "inventoryCapabilityIds": [
+            "cssom.cssstyledeclaration.method.getPropertyValue"
+          ]
+        },
+        {
+          "id": "remove-length",
+          "label": "remove length",
+          "valueKey": "length",
+          "expected": 0,
+          "normativeReferences": [
+            "cssom-style-declaration"
+          ],
+          "inventoryCapabilityIds": [
+            "cssom.cssstyledeclaration.method.item"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "geometry-client-rect-list",
+      "group": "geometry",
+      "mode": "probe",
+      "upstreamCaseId": "js0c2-css-cssom-view-cssom-getClientRects-html",
+      "sourceSurfaceIds": [
+        "JS0A-SURF-WEB-BOOTSTRAP"
+      ],
+      "inventoryCapabilityIds": [
+        "dom.element.getClientRects"
+      ],
+      "fixtureHtml": "<!doctype html><meta charset=\"utf-8\"><style>#target{width:100px;height:40px;position:absolute;left:20px;top:30px}</style><div id=\"target\"></div>",
+      "setupSource": null,
+      "probeSource": "(()=>{const r=document.getElementById('target').getClientRects();return {length:r.length,x:r[0]?.x??null,width:r[0]?.width??null}})()",
+      "assertions": [
+        {
+          "id": "rect-list-length",
+          "label": "rect list length",
+          "valueKey": "length",
+          "expected": 1,
+          "normativeReferences": [
+            "cssomview-rect"
+          ],
+          "inventoryCapabilityIds": [
+            "dom.element.getClientRects"
+          ]
+        },
+        {
+          "id": "rect-list-x",
+          "label": "rect list x",
+          "valueKey": "x",
+          "expected": 20,
+          "normativeReferences": [
+            "cssomview-rect"
+          ],
+          "inventoryCapabilityIds": [
+            "dom.element.getClientRects"
+          ]
+        },
+        {
+          "id": "rect-list-width",
+          "label": "rect list width",
+          "valueKey": "width",
+          "expected": 100,
+          "normativeReferences": [
+            "cssomview-rect"
+          ],
+          "inventoryCapabilityIds": [
+            "dom.element.getClientRects"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "geometry-hit-test",
+      "group": "geometry",
+      "mode": "probe",
+      "upstreamCaseId": "js0c2-css-cssom-view-elementFromPoint-html",
+      "sourceSurfaceIds": [
+        "JS0A-SURF-WEB-BOOTSTRAP"
+      ],
+      "inventoryCapabilityIds": [
+        "dom.document.elementFromPoint"
+      ],
+      "fixtureHtml": "<!doctype html><meta charset=\"utf-8\"><style>#target{width:100px;height:40px;position:absolute;left:20px;top:30px}</style><div id=\"target\"></div>",
+      "setupSource": null,
+      "probeSource": "(()=>({hit:document.elementFromPoint(25,35)===document.getElementById('target'),outside:document.elementFromPoint(400,300)===null}))()",
+      "assertions": [
+        {
+          "id": "element-hit",
+          "label": "element hit",
+          "valueKey": "hit",
+          "expected": true,
+          "normativeReferences": [
+            "cssomview-hit-test"
+          ],
+          "inventoryCapabilityIds": [
+            "dom.document.elementFromPoint"
+          ]
+        },
+        {
+          "id": "outside-hit",
+          "label": "outside hit",
+          "valueKey": "outside",
+          "expected": true,
+          "normativeReferences": [
+            "cssomview-hit-test"
+          ],
+          "inventoryCapabilityIds": [
+            "dom.document.elementFromPoint"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "geometry-transform-classes",
+      "group": "geometry",
+      "mode": "probe",
+      "upstreamCaseId": "js0c2-css-geometry-DOMMatrix-001-html",
+      "sourceSurfaceIds": [
+        "JS0A-SURF-WEB-BOOTSTRAP"
+      ],
+      "inventoryCapabilityIds": [],
+      "fixtureHtml": "<!doctype html><meta charset=\"utf-8\"><body></body>",
+      "setupSource": null,
+      "probeSource": "(()=>{const m=new DOMMatrix().translate(5,7).scale(2);const p=new DOMPoint(3,4).matrixTransform(m);return {matrix:typeof DOMMatrix,point:typeof DOMPoint,x:p.x,y:p.y}})()",
+      "assertions": [
+        {
+          "id": "matrix-exposed",
+          "label": "matrix exposed",
+          "valueKey": "matrix",
+          "expected": "function",
+          "normativeReferences": [
+            "webidl-interfaces"
+          ],
+          "inventoryCapabilityIds": []
+        },
+        {
+          "id": "point-exposed",
+          "label": "point exposed",
+          "valueKey": "point",
+          "expected": "function",
+          "normativeReferences": [
+            "webidl-interfaces"
+          ],
+          "inventoryCapabilityIds": []
+        },
+        {
+          "id": "transform-x",
+          "label": "transform x",
+          "valueKey": "x",
+          "expected": 11,
+          "normativeReferences": [
+            "geometry-dommatrix"
+          ],
+          "inventoryCapabilityIds": []
+        },
+        {
+          "id": "transform-y",
+          "label": "transform y",
+          "valueKey": "y",
+          "expected": 15,
+          "normativeReferences": [
+            "geometry-dommatrix"
+          ],
+          "inventoryCapabilityIds": []
+        }
+      ]
+    },
+    {
+      "id": "geometry-point-boundary",
+      "group": "geometry",
+      "mode": "probe",
+      "upstreamCaseId": "js0c2-css-geometry-DOMPoint-001-html",
+      "sourceSurfaceIds": [
+        "JS0A-SURF-WEB-BOOTSTRAP"
+      ],
+      "inventoryCapabilityIds": [],
+      "fixtureHtml": "<!doctype html><meta charset=\"utf-8\"><body></body>",
+      "setupSource": null,
+      "probeSource": "(()=>{const p=new DOMPoint(2,3,4,1);return {x:p.x,y:p.y,z:p.z,w:p.w}})()",
+      "assertions": [
+        {
+          "id": "point-x",
+          "label": "point x",
+          "valueKey": "x",
+          "expected": 2,
+          "normativeReferences": [
+            "geometry-dompoint"
+          ],
+          "inventoryCapabilityIds": []
+        },
+        {
+          "id": "point-y",
+          "label": "point y",
+          "valueKey": "y",
+          "expected": 3,
+          "normativeReferences": [
+            "geometry-dompoint"
+          ],
+          "inventoryCapabilityIds": []
+        },
+        {
+          "id": "point-z",
+          "label": "point z",
+          "valueKey": "z",
+          "expected": 4,
+          "normativeReferences": [
+            "geometry-dompoint"
+          ],
+          "inventoryCapabilityIds": []
+        }
+      ]
+    },
+    {
+      "id": "scroll-top",
+      "group": "geometry",
+      "mode": "probe",
+      "upstreamCaseId": "js0c2-css-cssom-view-scrollTop-display-change-html",
+      "sourceSurfaceIds": [
+        "JS0A-SURF-WEB-BOOTSTRAP"
+      ],
+      "inventoryCapabilityIds": [
+        "dom.element.scrollTop",
+        "dom.element.scrollHeight"
+      ],
+      "fixtureHtml": "<!doctype html><meta charset=\"utf-8\"><style>body{margin:0}#scroller{width:100px;height:40px;overflow:auto}#content{height:200px}</style><div id=\"scroller\"><div id=\"content\"></div></div>",
+      "setupSource": null,
+      "probeSource": "(()=>{const e=document.getElementById('scroller');e.scrollTop=25;return {top:e.scrollTop,height:e.scrollHeight}})()",
+      "assertions": [
+        {
+          "id": "scroll-top",
+          "label": "scroll top",
+          "valueKey": "top",
+          "expected": 25,
+          "normativeReferences": [
+            "cssomview-scroll"
+          ],
+          "inventoryCapabilityIds": [
+            "dom.element.scrollTop"
+          ]
+        },
+        {
+          "id": "scroll-height",
+          "label": "scroll height",
+          "valueKey": "height",
+          "expected": 200,
+          "normativeReferences": [
+            "cssomview-scroll"
+          ],
+          "inventoryCapabilityIds": [
+            "dom.element.scrollHeight"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "network-request-headers",
+      "group": "network",
+      "mode": "probe",
+      "upstreamCaseId": "js0c2-fetch-api-basic-request-headers-case-any-js",
+      "sourceSurfaceIds": [
+        "JS0A-SURF-WEB-BOOTSTRAP"
+      ],
+      "inventoryCapabilityIds": [
+        "global.Headers",
+        "network.headers.append",
+        "network.headers.get",
+        "network.headers.has"
+      ],
+      "fixtureHtml": "<!doctype html><meta charset=\"utf-8\"><body></body>",
+      "setupSource": null,
+      "probeSource": "(()=>{const h=new Headers();h.append('X-Mixed-Cap','Value');h.append('x-repeat','A');h.append('X-Repeat','B');return {mixed:h.get('x-mixed-cap'),repeat:h.get('X-REPEAT'),has:h.has('x-repeat')}})()",
+      "assertions": [
+        {
+          "id": "normalized-name",
+          "label": "normalized name",
+          "valueKey": "mixed",
+          "expected": "Value",
+          "normativeReferences": [
+            "fetch-api"
+          ],
+          "inventoryCapabilityIds": [
+            "global.Headers",
+            "network.headers.get"
+          ]
+        },
+        {
+          "id": "combined-repeat",
+          "label": "combined repeat",
+          "valueKey": "repeat",
+          "expected": "A, B",
+          "normativeReferences": [
+            "fetch-api"
+          ],
+          "inventoryCapabilityIds": [
+            "network.headers.append",
+            "network.headers.get"
+          ]
+        },
+        {
+          "id": "has-header",
+          "label": "has header",
+          "valueKey": "has",
+          "expected": true,
+          "normativeReferences": [
+            "fetch-api"
+          ],
+          "inventoryCapabilityIds": [
+            "network.headers.has"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "network-response-body-clone",
+      "group": "network",
+      "mode": "probe",
+      "upstreamCaseId": "js0c2-fetch-api-response-response-arraybuffer-realm-window-js",
+      "sourceSurfaceIds": [
+        "JS0A-SURF-WEB-BOOTSTRAP"
+      ],
+      "inventoryCapabilityIds": [
+        "global.Response",
+        "network.response.clone"
+      ],
+      "fixtureHtml": "<!doctype html><meta charset=\"utf-8\"><body></body>",
+      "setupSource": null,
+      "probeSource": "(()=>{const r=new Response('abc'),c=r.clone();return {clone:c instanceof Response,bodyUsed:r.bodyUsed}})()",
+      "assertions": [
+        {
+          "id": "clone-response",
+          "label": "clone response",
+          "valueKey": "clone",
+          "expected": true,
+          "normativeReferences": [
+            "fetch-api"
+          ],
+          "inventoryCapabilityIds": [
+            "global.Response",
+            "network.response.clone"
+          ]
+        },
+        {
+          "id": "unused-before-read",
+          "label": "unused before read",
+          "valueKey": "bodyUsed",
+          "expected": false,
+          "normativeReferences": [
+            "fetch-api"
+          ],
+          "inventoryCapabilityIds": [
+            "network.response.clone"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "xhr-ready-state",
+      "group": "network",
+      "mode": "network",
+      "upstreamCaseId": "js0c2-xhr-send-response-event-order-htm",
+      "sourceSurfaceIds": [
+        "JS0A-SURF-WEB-BOOTSTRAP"
+      ],
+      "inventoryCapabilityIds": [
+        "network.xmlhttprequest.open",
+        "network.xmlhttprequest.send"
+      ],
+      "fixtureHtml": "<!doctype html><meta charset=\"utf-8\"><body></body>",
+      "setupSource": "(()=>{globalThis.__xhrState={done:false,events:[]};const x=new XMLHttpRequest();for(const t of ['readystatechange','loadstart','load','loadend'])x.addEventListener(t,()=>{__xhrState.events.push(t+(t==='readystatechange'?':'+x.readyState:''));if(t==='loadend')__xhrState.done=true});x.open('GET','/__js0c2__/aurora/ok');x.send();return true})()",
+      "probeSource": "(()=>globalThis.__xhrState)()",
+      "assertions": [
+        {
+          "id": "xhr-order",
+          "label": "xhr order",
+          "valueKey": "events",
+          "expected": [
+            "readystatechange:1",
+            "loadstart",
+            "readystatechange:2",
+            "readystatechange:3",
+            "readystatechange:4",
+            "load",
+            "loadend"
+          ],
+          "normativeReferences": [
+            "xhr-api"
+          ],
+          "inventoryCapabilityIds": [
+            "network.xmlhttprequest.open",
+            "network.xmlhttprequest.send"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "urlsearchparams-set",
+      "group": "network",
+      "mode": "probe",
+      "upstreamCaseId": "js0c2-url-urlsearchparams-set-any-js",
+      "sourceSurfaceIds": [
+        "JS0A-SURF-WEB-BOOTSTRAP"
+      ],
+      "inventoryCapabilityIds": [
+        "global.URLSearchParams"
+      ],
+      "fixtureHtml": "<!doctype html><meta charset=\"utf-8\"><body></body>",
+      "setupSource": null,
+      "probeSource": "(()=>{const p=new URLSearchParams('x=a&x=b&y=c');p.set('x','z');return {all:p.getAll('x'),encoded:p.toString()}})()",
+      "assertions": [
+        {
+          "id": "set-replaces",
+          "label": "set replaces",
+          "valueKey": "all",
+          "expected": [
+            "z"
+          ],
+          "normativeReferences": [
+            "urlsearchparams"
+          ],
+          "inventoryCapabilityIds": [
+            "global.URLSearchParams"
+          ]
+        },
+        {
+          "id": "set-serialization",
+          "label": "set serialization",
+          "valueKey": "encoded",
+          "expected": "x=z&y=c",
+          "normativeReferences": [
+            "urlsearchparams"
+          ],
+          "inventoryCapabilityIds": [
+            "global.URLSearchParams"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "fetch-abort-before-response",
+      "group": "network",
+      "mode": "network",
+      "upstreamCaseId": "js0c2-fetch-api-abort-general-any-js",
+      "sourceSurfaceIds": [
+        "JS0A-SURF-WEB-BOOTSTRAP"
+      ],
+      "inventoryCapabilityIds": [
+        "global.fetch",
+        "global.AbortController"
+      ],
+      "fixtureHtml": "<!doctype html><meta charset=\"utf-8\"><body></body>",
+      "setupSource": "(()=>{globalThis.__js0c2State={done:false};const c=new AbortController();const p=fetch('/__js0c2__/aurora/slow',{signal:c.signal});c.abort();p.then(()=>{__js0c2State.outcome='resolved';__js0c2State.done=true},e=>{__js0c2State.outcome=e.name;__js0c2State.done=true});return true})()",
+      "probeSource": "(()=>globalThis.__js0c2State)()",
+      "assertions": [
+        {
+          "id": "abort-name",
+          "label": "aborted fetch rejects with AbortError",
+          "valueKey": "outcome",
+          "expected": "AbortError",
+          "normativeReferences": [
+            "fetch-api"
+          ],
+          "inventoryCapabilityIds": [
+            "global.fetch",
+            "global.AbortController"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "formdata-repeated-fields",
+      "group": "network",
+      "mode": "probe",
+      "upstreamCaseId": "js0c2-html-semantics-forms-form-submission-0-submit-entity-body-html",
+      "sourceSurfaceIds": [
+        "JS0A-SURF-WEB-BOOTSTRAP"
+      ],
+      "inventoryCapabilityIds": [
+        "global.FormData"
+      ],
+      "fixtureHtml": "<!doctype html><meta charset=\"utf-8\"><form id=\"f\"><input name=\"x\" value=\"a\"><input name=\"x\" value=\"b\"></form>",
+      "setupSource": null,
+      "probeSource": "(()=>{const f=new FormData(document.getElementById('f'));return {all:f.getAll('x'),first:f.get('x'),entries:[...f.entries()]}})()",
+      "assertions": [
+        {
+          "id": "repeated-values",
+          "label": "FormData retains repeated successful controls",
+          "valueKey": "all",
+          "expected": [
+            "a",
+            "b"
+          ],
+          "normativeReferences": [
+            "html-formdata"
+          ],
+          "inventoryCapabilityIds": [
+            "global.FormData"
+          ]
+        },
+        {
+          "id": "first-value",
+          "label": "FormData get returns first value",
+          "valueKey": "first",
+          "expected": "a",
+          "normativeReferences": [
+            "html-formdata"
+          ],
+          "inventoryCapabilityIds": [
+            "global.FormData"
+          ]
+        }
       ]
     }
   ]

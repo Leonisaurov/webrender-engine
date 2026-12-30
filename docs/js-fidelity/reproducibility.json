@@ -254,11 +254,38 @@
   },
   "inventory": {
     "schemaVersion": 2,
-    "members": 1750,
-    "interfaces": 61,
+    "members": 1790,
+    "interfaces": 64,
     "generatedTables": 7,
     "validator": "scripts/validate-js-fidelity-inventory.mjs",
     "countsDerivedBy": "validator output",
     "sourceSurfacesOpen": 9
+  },
+  "js0c2": {
+    "startingCandidateSha": "63612cddd86f09b5004f39d13d940936ff2542b5",
+    "wptRevision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+    "wptSelectedSources": 34,
+    "differentialFixtures": 23,
+    "executionEvidence": "pending exact-candidate GitHub Actions run",
+    "openSourceCensusFindings": [
+      "JS0A-SURF-ANDROID-BOOTSTRAP",
+      "JS0A-SURF-WEB-BOOTSTRAP",
+      "JS0A-SURF-WEBGPU",
+      "JS0A-SURF-MEDIA",
+      "JS0A-SURF-RPC",
+      "JS0A-SURF-GEN-CSS",
+      "JS0A-SURF-GEN-OTHER",
+      "JS0A-SURF-COLLISION",
+      "JS0A-SURF-COVERAGE"
+    ],
+    "historicalJS0C1": {
+      "candidateSha": "63612cddd86f09b5004f39d13d940936ff2542b5",
+      "cases": 15,
+      "assertions": 57,
+      "auroraPassed": 38,
+      "auroraFailed": 19,
+      "chromiumNormativePassed": 57,
+      "harnessIntegrity": "19/19"
+    }
   }
 }

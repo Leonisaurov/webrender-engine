@@ -1,18 +1,39 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://aurora.invalid/schemas/js0c1-results-v1.json",
-  "title": "Aurora JS-0C.1 differential results",
+  "$id": "https://aurora.invalid/schemas/js0c-results-v2.json",
+  "title": "Aurora JS-0C differential results",
   "type": "object",
   "required": ["schemaVersion", "execution", "corpus", "runtime", "environment", "provenance", "integrity", "counts", "cases"],
   "properties": {
-    "schemaVersion": { "const": 1 },
+    "schemaVersion": { "const": 2 },
     "execution": { "type": "object", "required": ["status", "candidateSha"], "properties": { "status": { "enum": ["COMPLETED", "HARNESS_FAILURE", "INVALID_REPORT"] }, "candidateSha": { "type": "string", "pattern": "^[a-f0-9]{40}$" } } },
     "corpus": { "type": "object", "required": ["wptRevision", "selectedSourceFiles", "unmodifiedUpstreamCases", "adaptedCaseSources"] },
     "runtime": { "type": "object", "required": ["layer", "artifactSha256", "artifactBytes", "identityProbe", "limits"] },
     "integrity": { "type": "object", "required": ["status", "checks"], "properties": { "status": { "const": "PASSED" }, "checks": { "type": "array", "minItems": 4 } } },
     "environment": { "type": "object", "required": ["chromium", "viewport", "media", "font"] },
     "provenance": { "type": "object", "required": ["fixtureManifestSha256", "wptSelectionSha256", "lockfileSha256"] },
-    "counts": { "type": "object", "required": ["casesSelected", "casesExecuted", "casesOmitted", "assertionsSelected", "assertionsExecuted", "assertionsPassed", "assertionsFailed", "assertionsOmitted"] },
-    "cases": { "type": "array", "items": { "type": "object", "required": ["id", "fixtureSha256", "upstream", "fixtureEnvironment", "executionStatus", "assertions"], "properties": { "executionStatus": { "enum": ["MEASURED", "EXECUTION_FAILURE", "TIMED_OUT", "UNSUPPORTED"] }, "assertions": { "type": "array", "items": { "type": "object", "required": ["id", "expected", "aurora", "chromium", "assertionStatus", "chromiumStatus", "discrepancyCategory", "normativeReferences"] } } } } }
+    "counts": {
+      "type": "object",
+      "required": ["casesSelected", "casesExecuted", "casesMeasured", "casesWithExecutionFailure", "casesWithFailure", "casesWithAuroraConformanceFailure", "casesWithChromiumNormativeDiscrepancy", "casesTimedOut", "casesUnsupported", "casesOmitted", "assertionsSelected", "assertionsExecuted", "assertionsPassed", "assertionsFailed", "chromiumAssertionsFailed", "assertionsOmitted"],
+      "properties": {
+        "casesWithFailure": { "type": "integer", "description": "Deprecated compatibility alias for casesWithExecutionFailure; assertion failures are counted separately." },
+        "casesWithExecutionFailure": { "type": "integer", "minimum": 0 },
+        "casesWithAuroraConformanceFailure": { "type": "integer", "minimum": 0 },
+        "casesWithChromiumNormativeDiscrepancy": { "type": "integer", "minimum": 0 },
+        "casesSelected": { "type": "integer", "minimum": 0 },
+        "casesExecuted": { "type": "integer", "minimum": 0 },
+        "casesMeasured": { "type": "integer", "minimum": 0 },
+        "casesTimedOut": { "type": "integer", "minimum": 0 },
+        "casesUnsupported": { "type": "integer", "minimum": 0 },
+        "casesOmitted": { "type": "integer", "minimum": 0 },
+        "assertionsSelected": { "type": "integer", "minimum": 0 },
+        "assertionsExecuted": { "type": "integer", "minimum": 0 },
+        "assertionsPassed": { "type": "integer", "minimum": 0 },
+        "assertionsFailed": { "type": "integer", "minimum": 0 },
+        "chromiumAssertionsFailed": { "type": "integer", "minimum": 0 },
+        "assertionsOmitted": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "cases": { "type": "array", "items": { "type": "object", "required": ["id", "fixtureSha256", "upstream", "fixtureEnvironment", "executionStatus", "assertions"], "properties": { "executionStatus": { "enum": ["MEASURED", "EXECUTION_FAILURE", "TIMED_OUT", "UNSUPPORTED"] }, "assertions": { "type": "array", "items": { "type": "object", "required": ["id", "expected", "aurora", "chromium", "measurementStatus", "assertionStatus", "chromiumStatus", "discrepancyCategory", "normativeReferences"], "properties": { "measurementStatus": { "enum": ["MEASURED", "EXECUTION_FAILURE", "TIMED_OUT", "UNSUPPORTED"] } } } } } } }
   }
 }

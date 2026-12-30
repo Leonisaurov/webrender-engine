@@ -2,21 +2,357 @@
   "schemaVersion": 1,
   "repository": "https://github.com/web-platform-tests/wpt.git",
   "revision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
-  "selectionMethod": "Explicit 12-file enumeration, selected before candidate execution from DOM/Web IDL/HTML/UI Events/Pointer Events areas. Each execution is an attributed reduced adaptation, not a full upstream WPT file pass.",
-  "selectedFiles": 14,
+  "selectionMethod": "Explicit 34-file enumeration frozen before candidate execution across core DOM/events, CSSOM/CSSOM View/Geometry, Fetch/XHR, URL, Web Storage and HTML form/scripting areas. Every source is a reduced WPT-derived adaptation, not a full upstream file pass.",
+  "selectedFiles": 34,
   "unmodifiedUpstreamCases": 0,
-  "adaptedCaseSources": 14,
+  "adaptedCaseSources": 34,
   "unsupportedPrerequisitesDocumented": true,
   "files": [
     {
-      "caseId": "webidl-eventtarget",
-      "path": "dom/events/EventTarget-constructible.any.js",
-      "sha256": "f345e70db0bfcfe8a6a5e0ba4251ad55c79ce6955998991243d6e3277b80ae0e",
-      "sourceBytes": 1971,
-      "sourceAssertions": "EventTarget constructor exposure and basic listener lifecycle; lifecycle assertions are applied to a Document target when the guest constructor is absent.",
+      "caseId": "event-dispatch",
+      "path": "dom/events/EventTarget-dispatchEvent.html",
+      "sha256": "e4901dcbc2b8607a8ac6b41a5c65d711369f3a1f0691fba6312159ca7c34ac68",
+      "sourceBytes": 3547,
+      "sourceAssertions": "Invalid dispatch argument, uninitialized event, return value, listener continuation and cancellation semantics.",
       "adaptation": {
         "kind": "wpt-derived",
-        "changes": "Adapted: retained EventTarget global/prototype availability observations and once-listener behavior; exercised listener lifecycle on Document so absence is measured without aborting the case. Omitted direct constructed-target identity assertions, subclassing and CustomEvent.",
+        "changes": "Adapted: retained representative Web IDL and dispatch assertions; omitted legacy createEvent aliases, reentrant async harness, and frame realm cases.",
+        "testharnessExecuted": false,
+        "fullUpstreamFilePassClaim": false,
+        "license": "BSD-3-Clause (Web Platform Tests); source path and pinned revision retained"
+      }
+    },
+    {
+      "caseId": "event-propagation",
+      "path": "dom/events/Event-stopPropagation-cancel-bubbling.html",
+      "sha256": "991aa086fc9c5a9ba4f8826fdc184865a1516e45ef1a694fa9c0bcdece8e2eec",
+      "sourceBytes": 2332,
+      "sourceAssertions": "Capture-phase stopPropagation suppresses bubble listeners for the same target and later ancestors.",
+      "adaptation": {
+        "kind": "wpt-derived",
+        "changes": "Adapted: retained same-target capture-to-bubble stopPropagation behavior; omitted Window postMessage and testharness wrappers.",
+        "testharnessExecuted": false,
+        "fullUpstreamFilePassClaim": false,
+        "license": "BSD-3-Clause (Web Platform Tests); source path and pinned revision retained"
+      }
+    },
+    {
+      "caseId": "event-target-order",
+      "path": "dom/events/Event-dispatch-order-at-target.html",
+      "sha256": "bd71385b4ba37db435e2abd4dfb2a1f63824e63ccba3e08d010abc812eb47e68",
+      "sourceBytes": 1708,
+      "sourceAssertions": "Capture and non-capture listeners run in the specified order at target phase.",
+      "adaptation": {
+        "kind": "wpt-derived",
+        "changes": "Adapted: retained Element target capture/bubble ordering; omitted Window, Document and MessagePort target matrix.",
+        "testharnessExecuted": false,
+        "fullUpstreamFilePassClaim": false,
+        "license": "BSD-3-Clause (Web Platform Tests); source path and pinned revision retained"
+      }
+    },
+    {
+      "caseId": "js0c2-css-cssom-CSSStyleDeclaration-indexed-properties-html",
+      "path": "css/cssom/CSSStyleDeclaration-indexed-properties.html",
+      "sha256": "08ad0c239cd469bc88178a030d8ce796ac48667062f91a1439c448ccda13369f",
+      "sourceBytes": 2083,
+      "sourceAssertions": "Pinned upstream source selected for JS-0C.2: css/cssom/CSSStyleDeclaration-indexed-properties.html; the lab executes the specifically described adapted assertion subset.",
+      "adaptation": {
+        "kind": "wpt-derived",
+        "changes": "Adapted into deterministic matched Aurora/Chromium fixture; only named assertions are executed, upstream harness not executed.",
+        "testharnessExecuted": false,
+        "fullUpstreamFilePassClaim": false,
+        "license": "BSD-3-Clause (Web Platform Tests); source path and pinned revision retained"
+      }
+    },
+    {
+      "caseId": "js0c2-css-cssom-cssom-cssstyledeclaration-set-html",
+      "path": "css/cssom/cssom-cssstyledeclaration-set.html",
+      "sha256": "8ff4c11822305a7d07bac93d364f7c19cc68f0adcac06e9ca3144327d0669cff",
+      "sourceBytes": 1195,
+      "sourceAssertions": "Pinned upstream source selected for JS-0C.2: css/cssom/cssom-cssstyledeclaration-set.html; the lab executes the specifically described adapted assertion subset.",
+      "adaptation": {
+        "kind": "wpt-derived",
+        "changes": "Adapted into deterministic matched Aurora/Chromium fixture; only named assertions are executed, upstream harness not executed.",
+        "testharnessExecuted": false,
+        "fullUpstreamFilePassClaim": false,
+        "license": "BSD-3-Clause (Web Platform Tests); source path and pinned revision retained"
+      }
+    },
+    {
+      "caseId": "js0c2-css-cssom-cssstyledeclaration-removeProperty-all-html",
+      "path": "css/cssom/cssstyledeclaration-removeProperty-all.html",
+      "sha256": "9fb61ad4c2061dedffe57bb8521ccb9fadd137d992df574688ab69796b667b13",
+      "sourceBytes": 1064,
+      "sourceAssertions": "Pinned upstream source selected for JS-0C.2: css/cssom/cssstyledeclaration-removeProperty-all.html; the lab executes the specifically described adapted assertion subset.",
+      "adaptation": {
+        "kind": "wpt-derived",
+        "changes": "Adapted into deterministic matched Aurora/Chromium fixture; only named assertions are executed, upstream harness not executed.",
+        "testharnessExecuted": false,
+        "fullUpstreamFilePassClaim": false,
+        "license": "BSD-3-Clause (Web Platform Tests); source path and pinned revision retained"
+      }
+    },
+    {
+      "caseId": "js0c2-css-cssom-getComputedStyle-basic-html",
+      "path": "css/cssom/getComputedStyle-basic.html",
+      "sha256": "0291c5298082bb7b1ab081e456946e7513d43a462f1ee6d0f611fe91a9984e2d",
+      "sourceBytes": 1654,
+      "sourceAssertions": "Pinned upstream source selected for JS-0C.2: css/cssom/getComputedStyle-basic.html; the lab executes the specifically described adapted assertion subset.",
+      "adaptation": {
+        "kind": "wpt-derived",
+        "changes": "Adapted into deterministic matched Aurora/Chromium fixture; only named assertions are executed, upstream harness not executed.",
+        "testharnessExecuted": false,
+        "fullUpstreamFilePassClaim": false,
+        "license": "BSD-3-Clause (Web Platform Tests); source path and pinned revision retained"
+      }
+    },
+    {
+      "caseId": "js0c2-css-cssom-view-cssom-getBoundingClientRect-001-html",
+      "path": "css/cssom-view/cssom-getBoundingClientRect-001.html",
+      "sha256": "04e89e24b880e9bdb50c1f9f7833a7c8522f035eb1a2df322b4d8b31d4fe1f63",
+      "sourceBytes": 1467,
+      "sourceAssertions": "Pinned upstream source selected for JS-0C.2: css/cssom-view/cssom-getBoundingClientRect-001.html; the lab executes the specifically described adapted assertion subset.",
+      "adaptation": {
+        "kind": "wpt-derived",
+        "changes": "Adapted into deterministic matched Aurora/Chromium fixture; only named assertions are executed, upstream harness not executed.",
+        "testharnessExecuted": false,
+        "fullUpstreamFilePassClaim": false,
+        "license": "BSD-3-Clause (Web Platform Tests); source path and pinned revision retained"
+      }
+    },
+    {
+      "caseId": "js0c2-css-cssom-view-cssom-getClientRects-html",
+      "path": "css/cssom-view/cssom-getClientRects.html",
+      "sha256": "6d1e4e1d21c90eba91335b4ffaa88de88499dd67213d38abc40c85279b89c440",
+      "sourceBytes": 1092,
+      "sourceAssertions": "Pinned upstream source selected for JS-0C.2: css/cssom-view/cssom-getClientRects.html; the lab executes the specifically described adapted assertion subset.",
+      "adaptation": {
+        "kind": "wpt-derived",
+        "changes": "Adapted into deterministic matched Aurora/Chromium fixture; only named assertions are executed, upstream harness not executed.",
+        "testharnessExecuted": false,
+        "fullUpstreamFilePassClaim": false,
+        "license": "BSD-3-Clause (Web Platform Tests); source path and pinned revision retained"
+      }
+    },
+    {
+      "caseId": "js0c2-css-cssom-view-elementFromPoint-html",
+      "path": "css/cssom-view/elementFromPoint.html",
+      "sha256": "21e2f52fa84a454414f0c9f3cabb32a5fd13eb411f7286b423a09114292bf1ec",
+      "sourceBytes": 11000,
+      "sourceAssertions": "Pinned upstream source selected for JS-0C.2: css/cssom-view/elementFromPoint.html; the lab executes the specifically described adapted assertion subset.",
+      "adaptation": {
+        "kind": "wpt-derived",
+        "changes": "Adapted into deterministic matched Aurora/Chromium fixture; only named assertions are executed, upstream harness not executed.",
+        "testharnessExecuted": false,
+        "fullUpstreamFilePassClaim": false,
+        "license": "BSD-3-Clause (Web Platform Tests); source path and pinned revision retained"
+      }
+    },
+    {
+      "caseId": "js0c2-css-cssom-view-matchMedia-html",
+      "path": "css/cssom-view/matchMedia.html",
+      "sha256": "834692525e1d9ba79365016a7034c54a95fd6652bff2304daff1c62a5ddcda88",
+      "sourceBytes": 2982,
+      "sourceAssertions": "Pinned upstream source selected for JS-0C.2: css/cssom-view/matchMedia.html; the lab executes the specifically described adapted assertion subset.",
+      "adaptation": {
+        "kind": "wpt-derived",
+        "changes": "Adapted into deterministic matched Aurora/Chromium fixture; only named assertions are executed, upstream harness not executed.",
+        "testharnessExecuted": false,
+        "fullUpstreamFilePassClaim": false,
+        "license": "BSD-3-Clause (Web Platform Tests); source path and pinned revision retained"
+      }
+    },
+    {
+      "caseId": "js0c2-css-cssom-view-scrollTop-display-change-html",
+      "path": "css/cssom-view/scrollTop-display-change.html",
+      "sha256": "41919c6cdb0599f69add071c300bb2c182d19d0106aac8ee760ac33847e60168",
+      "sourceBytes": 594,
+      "sourceAssertions": "Pinned upstream source selected for JS-0C.2: css/cssom-view/scrollTop-display-change.html; the lab executes the specifically described adapted assertion subset.",
+      "adaptation": {
+        "kind": "wpt-derived",
+        "changes": "Adapted into deterministic matched Aurora/Chromium fixture; only named assertions are executed, upstream harness not executed.",
+        "testharnessExecuted": false,
+        "fullUpstreamFilePassClaim": false,
+        "license": "BSD-3-Clause (Web Platform Tests); source path and pinned revision retained"
+      }
+    },
+    {
+      "caseId": "js0c2-css-geometry-DOMMatrix-001-html",
+      "path": "css/geometry/DOMMatrix-001.html",
+      "sha256": "4f323d2d4d1cb6a3c7ec8dd98db32039573429776125fbe6edebff9c21ecf374",
+      "sourceBytes": 8588,
+      "sourceAssertions": "Pinned upstream source selected for JS-0C.2: css/geometry/DOMMatrix-001.html; the lab executes the specifically described adapted assertion subset.",
+      "adaptation": {
+        "kind": "wpt-derived",
+        "changes": "Adapted into deterministic matched Aurora/Chromium fixture; only named assertions are executed, upstream harness not executed.",
+        "testharnessExecuted": false,
+        "fullUpstreamFilePassClaim": false,
+        "license": "BSD-3-Clause (Web Platform Tests); source path and pinned revision retained"
+      }
+    },
+    {
+      "caseId": "js0c2-css-geometry-DOMPoint-001-html",
+      "path": "css/geometry/DOMPoint-001.html",
+      "sha256": "9f2896c8577500c06f38e23f01bd0f116fc49fd775b51c7ae74b9f30625c3fd8",
+      "sourceBytes": 3598,
+      "sourceAssertions": "Pinned upstream source selected for JS-0C.2: css/geometry/DOMPoint-001.html; the lab executes the specifically described adapted assertion subset.",
+      "adaptation": {
+        "kind": "wpt-derived",
+        "changes": "Adapted into deterministic matched Aurora/Chromium fixture; only named assertions are executed, upstream harness not executed.",
+        "testharnessExecuted": false,
+        "fullUpstreamFilePassClaim": false,
+        "license": "BSD-3-Clause (Web Platform Tests); source path and pinned revision retained"
+      }
+    },
+    {
+      "caseId": "js0c2-fetch-api-abort-general-any-js",
+      "path": "fetch/api/abort/general.any.js",
+      "sha256": "2d6dcbddf938f86b786638d5fdcb188307b0cc2df7eacd1c2311a89c9ae8436a",
+      "sourceBytes": 20271,
+      "sourceAssertions": "Pinned upstream source selected for JS-0C.2: fetch/api/abort/general.any.js; the lab executes the specifically described adapted assertion subset.",
+      "adaptation": {
+        "kind": "wpt-derived",
+        "changes": "Adapted into deterministic matched Aurora/Chromium fixture; only named assertions are executed, upstream harness not executed.",
+        "testharnessExecuted": false,
+        "fullUpstreamFilePassClaim": false,
+        "license": "BSD-3-Clause (Web Platform Tests); source path and pinned revision retained"
+      }
+    },
+    {
+      "caseId": "js0c2-fetch-api-basic-http-response-code-any-js",
+      "path": "fetch/api/basic/http-response-code.any.js",
+      "sha256": "54fe98bdd97a47e281ba94fc6d1a39787bafff08d9cbe7ca20a3bb4e1d2e40ee",
+      "sourceBytes": 625,
+      "sourceAssertions": "Pinned upstream source selected for JS-0C.2: fetch/api/basic/http-response-code.any.js; the lab executes the specifically described adapted assertion subset.",
+      "adaptation": {
+        "kind": "wpt-derived",
+        "changes": "Adapted into deterministic matched Aurora/Chromium fixture; only named assertions are executed, upstream harness not executed.",
+        "testharnessExecuted": false,
+        "fullUpstreamFilePassClaim": false,
+        "license": "BSD-3-Clause (Web Platform Tests); source path and pinned revision retained"
+      }
+    },
+    {
+      "caseId": "js0c2-fetch-api-basic-request-headers-case-any-js",
+      "path": "fetch/api/basic/request-headers-case.any.js",
+      "sha256": "45238a76acdb3c66862505ba623bbed8b6efc3dba6bcd8c6c2afe8c48674635a",
+      "sourceBytes": 650,
+      "sourceAssertions": "Pinned upstream source selected for JS-0C.2: fetch/api/basic/request-headers-case.any.js; the lab executes the specifically described adapted assertion subset.",
+      "adaptation": {
+        "kind": "wpt-derived",
+        "changes": "Adapted into deterministic matched Aurora/Chromium fixture; only named assertions are executed, upstream harness not executed.",
+        "testharnessExecuted": false,
+        "fullUpstreamFilePassClaim": false,
+        "license": "BSD-3-Clause (Web Platform Tests); source path and pinned revision retained"
+      }
+    },
+    {
+      "caseId": "js0c2-fetch-api-response-response-arraybuffer-realm-window-js",
+      "path": "fetch/api/response/response-arraybuffer-realm.window.js",
+      "sha256": "9bec527f941cf45d66bd953c99dd2f42e38b1d34cb8185474deb14ef25b9a7a6",
+      "sourceBytes": 760,
+      "sourceAssertions": "Pinned upstream source selected for JS-0C.2: fetch/api/response/response-arraybuffer-realm.window.js; the lab executes the specifically described adapted assertion subset.",
+      "adaptation": {
+        "kind": "wpt-derived",
+        "changes": "Adapted into deterministic matched Aurora/Chromium fixture; only named assertions are executed, upstream harness not executed.",
+        "testharnessExecuted": false,
+        "fullUpstreamFilePassClaim": false,
+        "license": "BSD-3-Clause (Web Platform Tests); source path and pinned revision retained"
+      }
+    },
+    {
+      "caseId": "js0c2-html-semantics-forms-form-submission-0-submit-entity-body-html",
+      "path": "html/semantics/forms/form-submission-0/submit-entity-body.html",
+      "sha256": "de6b946f57037bb9cf86a977f4573b9ee718a9960214faa50f2772240f518ff6",
+      "sourceBytes": 5791,
+      "sourceAssertions": "Pinned upstream source selected for JS-0C.2: html/semantics/forms/form-submission-0/submit-entity-body.html; the lab executes the specifically described adapted assertion subset.",
+      "adaptation": {
+        "kind": "wpt-derived",
+        "changes": "Adapted into deterministic matched Aurora/Chromium fixture; only named assertions are executed, upstream harness not executed.",
+        "testharnessExecuted": false,
+        "fullUpstreamFilePassClaim": false,
+        "license": "BSD-3-Clause (Web Platform Tests); source path and pinned revision retained"
+      }
+    },
+    {
+      "caseId": "js0c2-url-urlsearchparams-append-any-js",
+      "path": "url/urlsearchparams-append.any.js",
+      "sha256": "b3fdef26237562dee586c7768af5b484b3ff9d372595d8a8e59b7ebd1099c19b",
+      "sourceBytes": 1479,
+      "sourceAssertions": "Pinned upstream source selected for JS-0C.2: url/urlsearchparams-append.any.js; the lab executes the specifically described adapted assertion subset.",
+      "adaptation": {
+        "kind": "wpt-derived",
+        "changes": "Adapted into deterministic matched Aurora/Chromium fixture; only named assertions are executed, upstream harness not executed.",
+        "testharnessExecuted": false,
+        "fullUpstreamFilePassClaim": false,
+        "license": "BSD-3-Clause (Web Platform Tests); source path and pinned revision retained"
+      }
+    },
+    {
+      "caseId": "js0c2-url-urlsearchparams-set-any-js",
+      "path": "url/urlsearchparams-set.any.js",
+      "sha256": "41771dec1616c4715c33a2a77b3125483c4bce24998e344222e9b8d1f49d68de",
+      "sourceBytes": 986,
+      "sourceAssertions": "Pinned upstream source selected for JS-0C.2: url/urlsearchparams-set.any.js; the lab executes the specifically described adapted assertion subset.",
+      "adaptation": {
+        "kind": "wpt-derived",
+        "changes": "Adapted into deterministic matched Aurora/Chromium fixture; only named assertions are executed, upstream harness not executed.",
+        "testharnessExecuted": false,
+        "fullUpstreamFilePassClaim": false,
+        "license": "BSD-3-Clause (Web Platform Tests); source path and pinned revision retained"
+      }
+    },
+    {
+      "caseId": "js0c2-webstorage-event-basic-html",
+      "path": "webstorage/event_basic.html",
+      "sha256": "316fe6562eea6a3ad878dafb34f69c299344e5c1cd6e37d60ef3aadc19500882",
+      "sourceBytes": 373,
+      "sourceAssertions": "Pinned upstream Web Storage source for storage API source attribution; fixture adapts only storage get/set/remove/length operations.",
+      "adaptation": {
+        "kind": "wpt-derived",
+        "changes": "Reduced deterministic storage operations; storage-event multi-document prerequisites are omitted.",
+        "testharnessExecuted": false,
+        "fullUpstreamFilePassClaim": false,
+        "license": "BSD-3-Clause (Web Platform Tests); source path and pinned revision retained"
+      }
+    },
+    {
+      "caseId": "js0c2-xhr-send-response-event-order-htm",
+      "path": "xhr/send-response-event-order.htm",
+      "sha256": "9a17a0099014381ca5134b6bd2ef1bc16f6c15bbadde52428f4ff8445808da0a",
+      "sourceBytes": 2613,
+      "sourceAssertions": "Pinned upstream source selected for JS-0C.2: xhr/send-response-event-order.htm; the lab executes the specifically described adapted assertion subset.",
+      "adaptation": {
+        "kind": "wpt-derived",
+        "changes": "Adapted into deterministic matched Aurora/Chromium fixture; only named assertions are executed, upstream harness not executed.",
+        "testharnessExecuted": false,
+        "fullUpstreamFilePassClaim": false,
+        "license": "BSD-3-Clause (Web Platform Tests); source path and pinned revision retained"
+      }
+    },
+    {
+      "caseId": "keyboard-keypress",
+      "path": "uievents/keyboard/keypress-not-fired-for-modifier-shortcuts.html",
+      "sha256": "ad2beda12e4ea154a0d62ea8bd59e4a41ca5162a18009790d03b42e62936e342",
+      "sourceBytes": 2286,
+      "sourceAssertions": "A plain key emits keypress while a Control+V shortcut does not.",
+      "adaptation": {
+        "kind": "wpt-derived",
+        "changes": "Adapted: replaced testdriver with equivalent pinned-CDP key sequences and retained the two keypress assertions; removed platform-specific Meta branch and end-key harness.",
+        "testharnessExecuted": false,
+        "fullUpstreamFilePassClaim": false,
+        "license": "BSD-3-Clause (Web Platform Tests); source path and pinned revision retained"
+      }
+    },
+    {
+      "caseId": "mutation-take-records",
+      "path": "dom/nodes/MutationObserver-takeRecords.html",
+      "sha256": "733978c79b301a107f371895345d6dffe4785976799b8fcb8fd0b374dc205f40",
+      "sourceBytes": 1697,
+      "sourceAssertions": "takeRecords returns queued attribute and child-list mutations in order and drains the queue.",
+      "adaptation": {
+        "kind": "wpt-derived",
+        "changes": "Adapted: retained record sequence and second empty takeRecords assertion; omitted testharness helper library.",
         "testharnessExecuted": false,
         "fullUpstreamFilePassClaim": false,
         "license": "BSD-3-Clause (Web Platform Tests); source path and pinned revision retained"
@@ -51,70 +387,14 @@
       }
     },
     {
-      "caseId": "selector-nested",
-      "path": "dom/nodes/ParentNode-querySelector-nested.html",
-      "sha256": "c1a33707755c1a8fa437783e2243aef724a1528ae3579b8a4d14f69e844fac11",
-      "sourceBytes": 652,
-      "sourceAssertions": "Nested querySelector returns the same node selected by getElementById.",
+      "caseId": "pointer-click",
+      "path": "pointerevents/pointerevent_click_is_a_pointerevent.html",
+      "sha256": "3078c79796f3d324ecbcbc5a997706dd06057e61b0e13413a0574ca7f7f786e1",
+      "sourceBytes": 5014,
+      "sourceAssertions": "Real mouse click produces pointerdown, pointerup and click with linked pointer identity.",
       "adaptation": {
         "kind": "wpt-derived",
-        "changes": "Adapted: retained nested selector/identity assertion and reduced markup to deterministic local content.",
-        "testharnessExecuted": false,
-        "fullUpstreamFilePassClaim": false,
-        "license": "BSD-3-Clause (Web Platform Tests); source path and pinned revision retained"
-      }
-    },
-    {
-      "caseId": "mutation-take-records",
-      "path": "dom/nodes/MutationObserver-takeRecords.html",
-      "sha256": "733978c79b301a107f371895345d6dffe4785976799b8fcb8fd0b374dc205f40",
-      "sourceBytes": 1697,
-      "sourceAssertions": "takeRecords returns queued attribute and child-list mutations in order and drains the queue.",
-      "adaptation": {
-        "kind": "wpt-derived",
-        "changes": "Adapted: retained record sequence and second empty takeRecords assertion; omitted testharness helper library.",
-        "testharnessExecuted": false,
-        "fullUpstreamFilePassClaim": false,
-        "license": "BSD-3-Clause (Web Platform Tests); source path and pinned revision retained"
-      }
-    },
-    {
-      "caseId": "event-dispatch",
-      "path": "dom/events/EventTarget-dispatchEvent.html",
-      "sha256": "e4901dcbc2b8607a8ac6b41a5c65d711369f3a1f0691fba6312159ca7c34ac68",
-      "sourceBytes": 3547,
-      "sourceAssertions": "Invalid dispatch argument, uninitialized event, return value, listener continuation and cancellation semantics.",
-      "adaptation": {
-        "kind": "wpt-derived",
-        "changes": "Adapted: retained representative Web IDL and dispatch assertions; omitted legacy createEvent aliases, reentrant async harness, and frame realm cases.",
-        "testharnessExecuted": false,
-        "fullUpstreamFilePassClaim": false,
-        "license": "BSD-3-Clause (Web Platform Tests); source path and pinned revision retained"
-      }
-    },
-    {
-      "caseId": "event-target-order",
-      "path": "dom/events/Event-dispatch-order-at-target.html",
-      "sha256": "bd71385b4ba37db435e2abd4dfb2a1f63824e63ccba3e08d010abc812eb47e68",
-      "sourceBytes": 1708,
-      "sourceAssertions": "Capture and non-capture listeners run in the specified order at target phase.",
-      "adaptation": {
-        "kind": "wpt-derived",
-        "changes": "Adapted: retained Element target capture/bubble ordering; omitted Window, Document and MessagePort target matrix.",
-        "testharnessExecuted": false,
-        "fullUpstreamFilePassClaim": false,
-        "license": "BSD-3-Clause (Web Platform Tests); source path and pinned revision retained"
-      }
-    },
-    {
-      "caseId": "treewalker",
-      "path": "dom/traversal/TreeWalker-basic.html",
-      "sha256": "5af8226112ff607bada1179fc8257aa6365c62229a05cd535003308c5f6c7f8d",
-      "sourceBytes": 5413,
-      "sourceAssertions": "TreeWalker root, whatToShow, currentNode and element traversal order.",
-      "adaptation": {
-        "kind": "wpt-derived",
-        "changes": "Adapted: retained basic root/filter/nextNode semantics; omitted cross-realm filters and the larger legacy sample tree.",
+        "changes": "Adapted mouse variant: replaced testdriver and iframe requirements with controlled CDP input on both environments; retained event-class, composed and pointer-id linkage assertions.",
         "testharnessExecuted": false,
         "fullUpstreamFilePassClaim": false,
         "license": "BSD-3-Clause (Web Platform Tests); source path and pinned revision retained"
@@ -149,42 +429,14 @@
       }
     },
     {
-      "caseId": "pointer-click",
-      "path": "pointerevents/pointerevent_click_is_a_pointerevent.html",
-      "sha256": "3078c79796f3d324ecbcbc5a997706dd06057e61b0e13413a0574ca7f7f786e1",
-      "sourceBytes": 5014,
-      "sourceAssertions": "Real mouse click produces pointerdown, pointerup and click with linked pointer identity.",
+      "caseId": "selector-nested",
+      "path": "dom/nodes/ParentNode-querySelector-nested.html",
+      "sha256": "c1a33707755c1a8fa437783e2243aef724a1528ae3579b8a4d14f69e844fac11",
+      "sourceBytes": 652,
+      "sourceAssertions": "Nested querySelector returns the same node selected by getElementById.",
       "adaptation": {
         "kind": "wpt-derived",
-        "changes": "Adapted mouse variant: replaced testdriver and iframe requirements with controlled CDP input on both environments; retained event-class, composed and pointer-id linkage assertions.",
-        "testharnessExecuted": false,
-        "fullUpstreamFilePassClaim": false,
-        "license": "BSD-3-Clause (Web Platform Tests); source path and pinned revision retained"
-      }
-    },
-    {
-      "caseId": "keyboard-keypress",
-      "path": "uievents/keyboard/keypress-not-fired-for-modifier-shortcuts.html",
-      "sha256": "ad2beda12e4ea154a0d62ea8bd59e4a41ca5162a18009790d03b42e62936e342",
-      "sourceBytes": 2286,
-      "sourceAssertions": "A plain key emits keypress while a Control+V shortcut does not.",
-      "adaptation": {
-        "kind": "wpt-derived",
-        "changes": "Adapted: replaced testdriver with equivalent pinned-CDP key sequences and retained the two keypress assertions; removed platform-specific Meta branch and end-key harness.",
-        "testharnessExecuted": false,
-        "fullUpstreamFilePassClaim": false,
-        "license": "BSD-3-Clause (Web Platform Tests); source path and pinned revision retained"
-      }
-    },
-    {
-      "caseId": "event-propagation",
-      "path": "dom/events/Event-stopPropagation-cancel-bubbling.html",
-      "sha256": "991aa086fc9c5a9ba4f8826fdc184865a1516e45ef1a694fa9c0bcdece8e2eec",
-      "sourceBytes": 2332,
-      "sourceAssertions": "Capture-phase stopPropagation suppresses bubble listeners for the same target and later ancestors.",
-      "adaptation": {
-        "kind": "wpt-derived",
-        "changes": "Adapted: retained same-target capture-to-bubble stopPropagation behavior; omitted Window postMessage and testharness wrappers.",
+        "changes": "Adapted: retained nested selector/identity assertion and reduced markup to deterministic local content.",
         "testharnessExecuted": false,
         "fullUpstreamFilePassClaim": false,
         "license": "BSD-3-Clause (Web Platform Tests); source path and pinned revision retained"
@@ -199,6 +451,34 @@
       "adaptation": {
         "kind": "wpt-derived",
         "changes": "Adapted: retained clearing a pending timeout and confirming callback suppression. Omitted same-turn competing timer orderings, multiple-handle stress and testharness async wrappers.",
+        "testharnessExecuted": false,
+        "fullUpstreamFilePassClaim": false,
+        "license": "BSD-3-Clause (Web Platform Tests); source path and pinned revision retained"
+      }
+    },
+    {
+      "caseId": "treewalker",
+      "path": "dom/traversal/TreeWalker-basic.html",
+      "sha256": "5af8226112ff607bada1179fc8257aa6365c62229a05cd535003308c5f6c7f8d",
+      "sourceBytes": 5413,
+      "sourceAssertions": "TreeWalker root, whatToShow, currentNode and element traversal order.",
+      "adaptation": {
+        "kind": "wpt-derived",
+        "changes": "Adapted: retained basic root/filter/nextNode semantics; omitted cross-realm filters and the larger legacy sample tree.",
+        "testharnessExecuted": false,
+        "fullUpstreamFilePassClaim": false,
+        "license": "BSD-3-Clause (Web Platform Tests); source path and pinned revision retained"
+      }
+    },
+    {
+      "caseId": "webidl-eventtarget",
+      "path": "dom/events/EventTarget-constructible.any.js",
+      "sha256": "f345e70db0bfcfe8a6a5e0ba4251ad55c79ce6955998991243d6e3277b80ae0e",
+      "sourceBytes": 1971,
+      "sourceAssertions": "EventTarget constructor exposure and basic listener lifecycle; lifecycle assertions are applied to a Document target when the guest constructor is absent.",
+      "adaptation": {
+        "kind": "wpt-derived",
+        "changes": "Adapted: retained EventTarget global/prototype availability observations and once-listener behavior; exercised listener lifecycle on Document so absence is measured without aborting the case. Omitted direct constructed-target identity assertions, subclassing and CustomEvent.",
         "testharnessExecuted": false,
         "fullUpstreamFilePassClaim": false,
         "license": "BSD-3-Clause (Web Platform Tests); source path and pinned revision retained"
