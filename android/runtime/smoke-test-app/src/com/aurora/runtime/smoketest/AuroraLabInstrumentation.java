@@ -39,6 +39,10 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             View surface = view(lab, "Aurora native renderer", View.class);
             require(surface != null && surface.getClass().getName().equals(PACKAGE + ".AuroraSurfaceView"), "Missing native surface");
             require(examples != null && examples.getCount() >= 8, "Missing shared examples or custom slot");
+            Button initialExpand = view(lab, "Expand preview", Button.class);
+            require(initialExpand != null, "Missing full preview toggle");
+            runOnMainSync(initialExpand::performClick);
+            waitForIdleSync();
             choose(examples, "Grimorio de runas");
             waitForSurface(surface, "El grimorio est", 25);
             // Fresh native public catalog, including the full game sources.
@@ -56,21 +60,31 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             result.putString("catalog", "AURORA_ANDROID_CATALOG_RENDER_OK 7 native examples");
 
             choose(examples, "Mi código");
+            Button showEditor = view(lab, "Show editor", Button.class);
+            require(showEditor != null, "Missing editor toggle");
+            runOnMainSync(showEditor::performClick);
+            waitForIdleSync();
             EditText html = view(lab, "HTML editor", EditText.class);
             EditText css = view(lab, "CSS editor", EditText.class);
             EditText lua = view(lab, "Lua editor", EditText.class);
             Button execute = view(lab, "Run Lua example", Button.class);
             require(html != null && css != null && lua != null && execute != null, "Missing native editors");
+            String storageKey = "aurora-lab-native-smoke-" + SystemClock.uptimeMillis();
             runOnMainSync(() -> {
                 html.setText("<div id='result'>PENDING</div><button id='hit'>Tap</button>"
-                        + "<script>document.getElementById('result').textContent='JAVASCRIPT_LEAK';</script>");
-                css.setText("body{margin:0;padding:0}#result{font:16px sans-serif;height:32px}button{position:absolute;top:40px;left:0;width:100px;height:48px}");
-                lua.setText("local el=document:getElementById('result')\nel.textContent='LUA_READY'\n"
+                        + "<div id='js-probe'>JS_BLOCKED</div>"
+                        + "<script>document.getElementById('js-probe').textContent='JAVASCRIPT_LEAK';</script>");
+                css.setText("body{margin:0;padding:0}#result{font:16px sans-serif;height:32px}"
+                        + "button{position:absolute;top:40px;left:0;width:100px;height:48px}#js-probe{position:absolute;top:100px;left:0}");
+                lua.setText("local el=document:getElementById('result')\nlocal storage=window.localStorage\n"
+                        + "if storage:getItem('" + storageKey + "')=='saved' then el.textContent='LUA_RESTORED' "
+                        + "else el.textContent='LUA_READY'; storage:setItem('" + storageKey + "','saved') end\n"
                         + "document:getElementById('hit'):addEventListener('click',function() "
                         + "el.textContent='LUA_CLICK';setTimeout(function() el.textContent='LUA_TIMER' end,100) end)");
                 execute.performClick();
             });
             waitForSurface(surface, "LUA_READY", 25);
+            waitForSurface(surface, "JS_BLOCKED", 10);
             require(!surfaceText(surface).contains("JAVASCRIPT_LEAK"), "Guest JavaScript executed in Lua-only lab");
             Button expand = view(lab, "Expand preview", Button.class);
             require(expand != null, "Missing full preview toggle");
@@ -89,7 +103,9 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             });
             waitForSurface(surface, "LUA_TIMER", 15);
             require(!surfaceText(surface).contains("JAVASCRIPT_LEAK"), "Guest JavaScript ran");
-            result.putString("lua", "AURORA_ANDROID_LAB_LUA_OK native touch, DOM, timer, JavaScript disabled");
+            runOnMainSync(execute::performClick);
+            waitForSurface(surface, "LUA_RESTORED", 20);
+            result.putString("lua", "AURORA_ANDROID_LAB_LUA_OK native touch, DOM, timer, storage reload, JavaScript disabled");
 
             final Activity closeLab = lab;
             runOnMainSync(closeLab::finish);
