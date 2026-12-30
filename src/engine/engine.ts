@@ -514,6 +514,7 @@ export class RenderEngine {
   private selectionPaintRange: { start: number; end: number } | null = null;
   styleSheets: StyleSheet[] = [];
   uaSheet: StyleSheet;
+  private inspectorUaOriginals = new Map<StyleRule, StyleRule['declarations']>();
   styleEngine: StyleEngine;
   layoutEngine: LayoutEngine;
   paintEngine: PaintEngine | null = null;
@@ -919,6 +920,9 @@ export class RenderEngine {
   async loadDocument(html: string, url: string = 'about:blank', options: { signal?: AbortSignal } = {}): Promise<void> {
     this.documentGeneration++;
     this.scriptRuntimeInitialization = null;
+    // Restore only UA declarations edited in the prior document's DevTools.
+    for (const [rule, original] of this.inspectorUaOriginals) rule.declarations.splice(0, rule.declarations.length, ...original);
+    this.inspectorUaOriginals.clear();
     this.media.clear();
     this.luaModulePreloadController?.abort();
     // The controller is only used to cancel preloaded Lua module requests.
@@ -1203,7 +1207,7 @@ export class RenderEngine {
         if (this.luaRuntime) { runtime.dispose(); runtime = this.luaRuntime; }
         else this.luaRuntime = runtime;
       }
-      if (runtime.executeConsole(source)) this.log('Lua: ejecución completada', 'info', 'engine');
+      runtime.executeConsole(source);
     }
   }
 
@@ -3232,6 +3236,7 @@ export class RenderEngine {
     // Style computation can register the same matched rule more than once.
     // Preserve genuinely different rule objects (including identical selector
     // text in different sheets/order) and distinct matching specificities.
+    const inspector = this.styleEngine.inspectCascade(el, (el.parentElement?._computedStyle as ComputedStyle | undefined) ?? null);
     const seenRules = new Map<StyleRule, Set<string>>();
     const rules = (el._usedRules ?? []).flatMap((used, ruleIndex) => {
       const specificity = used.specificity.join(',');
@@ -3243,6 +3248,7 @@ export class RenderEngine {
     });
     return {
       computed: cs.explicitProps(),
+      inline: (el.style?.entries() ?? []).map(([prop,value]: [string,string])=>({prop,value,status:inspector.status(prop)})),
       box: box ? {
         x: box.x, y: box.y, width: box.width, height: box.height,
         margin: [box.marginTop, box.marginRight, box.marginBottom, box.marginLeft],
@@ -3251,31 +3257,38 @@ export class RenderEngine {
       } : null,
       rules: rules.map(({ used: r, ruleIndex }) => ({
         ruleIndex,
-        editable: this.styleSheets.some(sheet => sheet.rules.includes(r.rule)),
+        origin: this.uaSheet.rules.includes(r.rule) ? 'ua' : 'author',
+        editable: this.uaSheet.rules.includes(r.rule) || this.styleSheets.some(sheet => sheet.rules.includes(r.rule)),
         selectorText: r.rule.selectorText,
         specificity: r.specificity,
         sheetUrl: r.rule.sheetUrl,
-        declarations: r.rule.declarations.map((d: any) => ({ prop: d.prop, value: d.value, important: d.important })),
+        declarations: r.rule.declarations.map((d: any) => ({ prop: d.prop, value: d.value, important: d.important, status: inspector.status(d, r.specificity) })),
       })),
     };
   }
 
   /** Change a declaration from a matched author rule, not a fabricated inline override.
    * Rule identity must still belong to the live document's sheets. */
-  editInspectorRule(el: Element, ruleIndex: number, declarationIndex: number, text: string): boolean {
+  editInspectorRule(el: Element, ruleIndex: number, declarationIndex: number, text: string, property?: string): boolean {
     const used = el._usedRules?.[ruleIndex];
-    if (!used || !this.styleSheets.some(sheet => sheet.rules.includes(used.rule))) return false;
+    if (!used) return false;
+    const ua = this.uaSheet.rules.includes(used.rule);
+    if (!ua && !this.styleSheets.some(sheet => sheet.rules.includes(used.rule))) return false;
     const old = used.rule.declarations[declarationIndex];
     if (!old) return false;
-    if (!text.trim()) {
-      used.rule.declarations.splice(declarationIndex, 1);
-    } else {
-      const parsed = parseStylesheet('x{' + old.prop + ':' + text + '}', null);
+    const name = (property ?? old.prop).trim();
+    if (!/^--[\w-]+$|^-?[a-zA-Z][\w-]*$/.test(name)) return false;
+    let replacement: StyleRule['declarations'][number] | undefined;
+    if (text.trim()) {
+      const parsed = parseStylesheet('x{' + name + ':' + text + '}', null);
       const rule = parsed.rules[0];
       if (parsed.rules.length !== 1 || !rule || !('declarations' in rule) ||
-          rule.declarations.length !== 1 || rule.declarations[0].prop !== old.prop) return false;
-      used.rule.declarations.splice(declarationIndex, 1, rule.declarations[0]);
+          rule.declarations.length !== 1 || rule.declarations[0].prop !== name.toLowerCase()) return false;
+      replacement = rule.declarations[0];
     }
+    if (ua && !this.inspectorUaOriginals.has(used.rule)) this.inspectorUaOriginals.set(used.rule, [...used.rule.declarations]);
+    if (replacement) used.rule.declarations.splice(declarationIndex, 1, replacement);
+    else used.rule.declarations.splice(declarationIndex, 1);
     this.invalidate('style');
     return true;
   }

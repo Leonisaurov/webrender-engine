@@ -49,6 +49,66 @@ interface CollectedDecl {
   layerIndex: number | null;
   scopeProximity?: number;
   sheetUrl?: string | null;
+  inspectorDeclaration?: Declaration;
+}
+
+export type InspectorDeclarationStatus =
+  'winning' | 'overridden' | 'partial' | 'inherited' | 'initial' | 'rollback' | 'invalid' | 'unknown';
+
+interface InspectorEntry {
+  declaration: CollectedDecl;
+  targets: Set<string>;
+  won: Set<string>;
+  rollback: boolean;
+  invalid: boolean;
+  inherited: Set<string>;
+  initial: Set<string>;
+}
+
+/** Optional trace of the exact production cascade decisions for one inspected
+ * element. It never guesses from value equality or selector specificity. */
+export class InspectorCascadeTrace {
+  private entries = new Map<CollectedDecl, InspectorEntry>();
+  candidate(declaration: CollectedDecl, targets = [declaration.prop]) {
+    this.entries.set(declaration, {declaration, targets:new Set(targets), won:new Set(), rollback:false,
+      invalid:targets.length === 0, inherited:new Set(), initial:new Set()});
+  }
+  invalid(declaration: CollectedDecl) {
+    this.candidate(declaration, []);
+  }
+  rollback(candidate: CascadeCandidate) {
+    const entry = candidate.inspectorSource && this.entries.get(candidate.inspectorSource);
+    if (entry) entry.rollback = true;
+  }
+  winner(candidate: CascadeCandidate, inherited = false, initial = false) {
+    const entry = candidate.inspectorSource && this.entries.get(candidate.inspectorSource);
+    const property = candidate.inspectorProperty;
+    if (entry && property !== undefined) {
+      entry.won.add(property);
+      if (inherited) entry.inherited.add(property);
+      if (initial) entry.initial.add(property);
+    }
+  }
+  status(declaration: Declaration | string, specificity?: readonly number[]): InspectorDeclarationStatus {
+    const entries = [...this.entries.values()].filter(entry => typeof declaration === 'string'
+      ? entry.declaration.origin === 'inline' && entry.declaration.prop === declaration
+      : entry.declaration.inspectorDeclaration === declaration &&
+        (!specificity || entry.declaration.specificity.every((value,index) => value === specificity[index])));
+    if (!entries.length) return 'unknown';
+    const targets = new Set(entries.flatMap(e=>[...e.targets]));
+    const wins = new Set(entries.flatMap(e=>[...e.won]));
+    const inherited = new Set(entries.flatMap(e=>[...e.inherited]));
+    const initial = new Set(entries.flatMap(e=>[...e.initial]));
+    if (wins.size) {
+      if (wins.size < targets.size) return 'partial';
+      if ([...wins].every(property=>inherited.has(property))) return 'inherited';
+      if ([...wins].every(property=>initial.has(property))) return 'initial';
+      return 'winning';
+    }
+    if (entries.some(e=>e.rollback)) return 'rollback';
+    if (targets.size) return 'overridden';
+    return entries.every(e=>e.invalid) ? 'invalid' : 'unknown';
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -1578,13 +1638,14 @@ export class StyleEngine {
    * Calcula el estilo computado de un elemento.
    * @param parentStyle estilo computado del padre (para herencia), null para raíz
    */
-  computeStyle(el: Element, parentStyle: ComputedStyle | null, extraContext?: { viewport?: { width: number; height: number } }): ComputedStyle {
+  computeStyle(el: Element, parentStyle: ComputedStyle | null, extraContext?: { viewport?: { width: number; height: number }; inspector?: InspectorCascadeTrace }): ComputedStyle {
+    const inspector = extraContext?.inspector;
     const viewport = extraContext?.viewport ?? this.ctx.viewport;
     const pseudo = null;
     // 1. Recopilar declaraciones
-    const decls = this.collectDeclarations(el, pseudo);
+    const decls = this.collectDeclarations(el, pseudo, false, !!inspector);
     // 2. Separar custom properties
-    const customProps = this.computeCustomProperties(decls, parentStyle?.customProps ?? new Map());
+    const customProps = this.computeCustomProperties(decls, parentStyle?.customProps ?? new Map(), inspector);
     const normalDecls: CollectedDecl[] = [];
     for (const d of decls) {
       if (!d.prop.startsWith('--')) normalDecls.push(d);
@@ -1612,10 +1673,13 @@ export class StyleEngine {
         value: '', important: d.important, origin: d.origin,
         spec: d.specificity, order: d.order, inlineOrder: d.inlineOrder, layerIndex: d.layerIndex,
         scopeProximity: d.scopeProximity, sheetUrl: d.sheetUrl,
+        ...(inspector ? {inspectorSource:d} : {}),
       };
-      for (const [longhand, longhandValue] of expandWideDeclaration(d.prop, value, logicalFlow)) {
+      const expanded = expandWideDeclaration(d.prop, value, logicalFlow);
+      inspector?.candidate(d, expanded.map(([longhand])=>longhand));
+      for (const [longhand, longhandValue] of expanded) {
         const candidates = expandedCandidates.get(longhand) ?? [];
-        candidates.push({ ...base, value: longhandValue });
+        candidates.push({ ...base, value: longhandValue, ...(inspector ? {inspectorProperty:longhand} : {}) });
         expandedCandidates.set(longhand, candidates);
       }
     }
@@ -1662,9 +1726,10 @@ export class StyleEngine {
     // the full candidate stack is required for `revert` and `revert-layer` to
     // expose the declaration from the previous origin or cascade layer.
     for (const [prop, candidates] of candidatesWithColorContextFirst(expandedCandidates)) {
-      const item = selectCascadeCandidate(candidates);
+      const item = selectCascadeCandidate(candidates, inspector && (candidate => inspector.rollback(candidate)));
       if (!item) continue;
       let value = item.value;
+      inspector?.winner(item, value === 'inherit' || value === 'unset' && INHERITED.has(prop), value === 'initial' || value === 'unset' && !INHERITED.has(prop));
       if (value === 'inherit') {
         const parentVal = parentStyle?.get(prop) ?? INITIAL_VALUES[prop] ?? '';
         value = parentVal;
@@ -1691,6 +1756,23 @@ export class StyleEngine {
     selfCs._startingValues = this.collectStartingValues(el, parentStyle);
     (selfCs as any)._winner = winner;
     return selfCs;
+  }
+
+  /** Reuse the real cascade with a bounded, isolated trace for one element.
+   * No trace allocation or extra work on the ordinary rendering path. */
+  inspectCascade(el: Element, parentStyle: ComputedStyle | null): InspectorCascadeTrace {
+    const trace = new InspectorCascadeTrace();
+    const used = el._usedRules;
+    const budget = this.ctx.selectorMatchBudget;
+    try {
+      el._usedRules = [];
+      this.ctx.selectorMatchBudget = createSelectorMatchBudget(MAX_DOM_SELECTOR_MATCH_WORK);
+      this.computeStyle(el, parentStyle, {inspector:trace});
+      return trace;
+    } finally {
+      el._usedRules = used;
+      this.ctx.selectorMatchBudget = budget;
+    }
   }
 
   private collectStartingValues(el: Element, parentStyle: ComputedStyle | null): Map<string, string> {
@@ -2123,7 +2205,7 @@ export class StyleEngine {
   }
 
   private collectDeclarations(
-    el: Element, pseudo: string | null, startingStyleOnly = false,
+    el: Element, pseudo: string | null, startingStyleOnly = false, trackInspector = false,
   ): Array<CollectedDecl & { pseudo: string | null }> {
     const out: Array<CollectedDecl & { pseudo: string | null }> = [];
     const passBudget = this.ctx.selectorMatchBudget;
@@ -2141,7 +2223,7 @@ export class StyleEngine {
       const scopeRoot = scope?.root ?? ((el.ownerDocument as any)?.documentElement ?? el);
       try {
         this.matchRule(el, rule, origin, out, sel, pseudo, scopeRoot,
-          scope?.proximity ?? Number.MAX_SAFE_INTEGER, passBudget);
+          scope?.proximity ?? Number.MAX_SAFE_INTEGER, passBudget, trackInspector);
       } catch (error) {
         if (!(error instanceof SelectorMatchBudgetExceededError)) throw error;
         if (passBudget?.exceeded) break;
@@ -2215,7 +2297,7 @@ export class StyleEngine {
     return out;
   }
 
-  private computeCustomProperties(decls: CollectedDecl[], inherited: Map<string, string>): Map<string, string> {
+  private computeCustomProperties(decls: CollectedDecl[], inherited: Map<string, string>, inspector?: InspectorCascadeTrace): Map<string, string> {
     const customProps = new Map(inherited);
     for (const registration of this.registeredProperties.values()) {
       if (!registration.inherits) customProps.delete(registration.name);
@@ -2230,20 +2312,24 @@ export class StyleEngine {
       if (!d.prop.startsWith('--')) continue;
       const registration = this.registeredProperties.get(d.prop);
       if (registration && !/^(inherit|initial|unset|revert|revert-layer)$/i.test(d.value.trim()) &&
-          !propertySyntaxMatches(registration.syntax, d.value)) continue;
+          !propertySyntaxMatches(registration.syntax, d.value)) { inspector?.invalid(d); continue; }
+      inspector?.candidate(d);
       const candidates = candidatesByName.get(d.prop) ?? [];
       candidates.push({
         value: d.value, important: d.important, origin: d.origin, spec: d.specificity,
         order: d.order, inlineOrder: d.inlineOrder, layerIndex: d.layerIndex,
+        ...(inspector ? {inspectorSource:d, inspectorProperty:d.prop} : {}),
       });
       candidatesByName.set(d.prop, candidates);
     }
     for (const [name, candidates] of candidatesByName) {
-      const selected = selectCascadeCandidate(candidates);
+      const selected = selectCascadeCandidate(candidates, inspector && (candidate => inspector.rollback(candidate)));
       if (!selected) continue;
       const value = selected.value.trim();
       const lower = value.toLowerCase();
       const registration = this.registeredProperties.get(name);
+      inspector?.winner(selected, lower === 'inherit' || lower === 'unset' && (registration?.inherits ?? true),
+        lower === 'initial' || lower === 'unset' && registration?.inherits === false);
       if (lower === 'inherit' || lower === 'unset' && (registration?.inherits ?? true)) {
         const parentValue = inherited.get(name);
         if (parentValue === undefined) customProps.delete(name);
@@ -2269,7 +2355,7 @@ export class StyleEngine {
   private matchRule(
     el: Element, rule: StyleRule, origin: 'ua' | 'author', out: any[], selIndex: number,
     wantedPseudo: string | null, scopeRoot: Element, scopeProximity: number,
-    passBudget?: SelectorMatchBudget,
+    passBudget?: SelectorMatchBudget, trackInspector = false,
   ) {
     const complex = rule.selectors[selIndex];
     const selectorBudget = passBudget
@@ -2295,6 +2381,7 @@ export class StyleEngine {
         inlineOrder: 0, layerIndex: rule.layerOrder ?? null, scopeProximity,
         pseudo: pe,
         sheetUrl: rule.sheetUrl,
+        ...(trackInspector ? {inspectorDeclaration:d} : {}),
       });
     }
     // Registrar uso para devtools (solo reglas sin pseudoelemento)
@@ -2403,6 +2490,8 @@ interface CascadeCandidate {
   layerIndex: number | null;
   scopeProximity?: number;
   sheetUrl?: string | null;
+  inspectorSource?: CollectedDecl;
+  inspectorProperty?: string;
 }
 
 function candidatesWithColorContextFirst(
@@ -2474,7 +2563,7 @@ function cascadeOriginGroup(origin: CascadeCandidate['origin']): number {
  * `revert` removes the current origin. `revert-layer` removes the current
  * layer and all later layers in source layer order, then resumes the cascade.
  */
-function selectCascadeCandidate(candidates: CascadeCandidate[]): CascadeCandidate | null {
+function selectCascadeCandidate(candidates: CascadeCandidate[], onRollback?: (candidate: CascadeCandidate)=>void): CascadeCandidate | null {
   // Most computed longhands have a single non-rollback declaration. Avoid
   // allocating a copy of that common stack for every property on every node.
   let remaining = candidates;
@@ -2485,11 +2574,13 @@ function selectCascadeCandidate(candidates: CascadeCandidate[]): CascadeCandidat
     }
     const keyword = best.value.trim().toLowerCase();
     if (keyword === 'revert') {
+      onRollback?.(best);
       const group = cascadeOriginGroup(best.origin);
       remaining = remaining.filter(candidate => cascadeOriginGroup(candidate.origin) < group);
       continue;
     }
     if (keyword === 'revert-layer') {
+      onRollback?.(best);
       const group = cascadeOriginGroup(best.origin);
       const cutoff = best.layerIndex ?? Number.POSITIVE_INFINITY;
       remaining = remaining.filter(candidate => {

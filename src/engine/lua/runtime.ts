@@ -529,7 +529,7 @@ export class LuaScriptRuntime implements LuaBindingContext {
         module._lua_settop(this.state, top);
         module._free(pointer);
       }
-      return this.executeSource(expressionValid ? 'print(' + expression + '\n)' : source, filename);
+      return this.executeSource(expressionValid ? 'local function __aurora_console_result(...) if select("#", ...) > 0 then print(...) end end; __aurora_console_result(' + expression + '\n)' : source, filename);
     });
   }
 

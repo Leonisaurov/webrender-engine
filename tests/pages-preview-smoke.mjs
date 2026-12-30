@@ -201,6 +201,46 @@ try{
   await page.waitForFunction(()=>window.__ENGINE__?.ready && window.__ENGINE__.document?.getElementById('rune')?.getAttribute('data-ready')==='yes',null,{timeout:40000});
   const lab=await page.evaluate(()=>({lua:!!window.__ENGINE__.luaRuntime,js:!!window.__ENGINE__.scriptRuntime,jsAllowed:window.__ENGINE__.pageScripting.javascript,console:document.getElementById('console-output').textContent,tabs:[...document.querySelectorAll('.tabs [data-tab]')].map(x=>x.dataset.tab)}));
   assert.equal(lab.lua,true);assert.equal(lab.js,false);assert.equal(lab.jsAllowed,false);assert.match(lab.console,/Grimorio listo/);assert.deepEqual(lab.tabs,['console','elements','styles']);
+  // The actual Grimorio example: text-only H1 is one authentic markup row;
+  // author and UA declarations are directly editable in the live document.
+  await page.evaluate(()=>{
+    document.getElementById('inspect-button').click();
+    const e=window.__ENGINE__,h=e.document.querySelector('h1'),b=h._primaryBox,r=e.canvas.getBoundingClientRect(),d=e.dpr||1;
+    const x=r.left+(b.x+b.width/2-e.rootScroll.x)*r.width*d/e.canvas.width,y=r.top+(b.y+b.height/2-e.rootScroll.y)*r.height*d/e.canvas.height;
+    e.canvas.dispatchEvent(new MouseEvent('click',{clientX:x,clientY:y,button:0,bubbles:true}));
+  });
+  await page.waitForFunction(()=>!document.getElementById('tab-styles').hidden,null,{timeout:5000});
+  const grimorio=await page.evaluate(()=>{
+    const engine=window.__ENGINE__,h=engine.document.querySelector('h1'),info=engine.getComputedStyleInfo(h);
+    return {ua:info.rules.find(rule=>rule.origin==='ua'&&rule.selectorText.includes('h2'))?.editable,
+      author:info.rules.find(rule=>rule.origin==='author'&&rule.declarations.some(d=>d.prop==='box-sizing'))?.editable,
+      uaWeight:info.rules.find(rule=>rule.origin==='ua'&&rule.selectorText.includes('h2'))?.declarations.find(d=>d.prop==='font-weight')?.status};
+  });
+  assert.deepEqual(grimorio,{ua:true,author:true,uaWeight:'winning'});
+  await page.evaluate(()=>{
+    const field=Array.from(document.querySelectorAll('.rule[data-origin="ua"] input[aria-label="Editar font-weight"]'))[0];
+    field.value='normal';field.dispatchEvent(new Event('change',{bubbles:true}));
+  });
+  assert.equal(await page.evaluate(()=>window.__ENGINE__.document.querySelector('h1')._computedStyle.get('font-weight')),'normal');
+  await page.evaluate(()=>{
+    const field=document.querySelector('.rule[data-origin="author"] input[aria-label="Editar box-sizing"]');
+    field.value='content-box';field.dispatchEvent(new Event('change',{bubbles:true}));
+  });
+  assert.equal(await page.evaluate(()=>window.__ENGINE__.document.querySelector('h1')._computedStyle.get('box-sizing')),'content-box');
+  await page.evaluate(()=>document.querySelector('[data-tab="elements"]').click());
+  assert.match(await page.evaluate(()=>document.querySelector('#dom-tree .tree-row.selected').textContent),/<h1>Grimorio de runas<\/h1>/);
+  assert.equal(await page.evaluate(()=>document.querySelector('#dom-tree .tree-row.selected + .tree-text-row')!==null),false);
+  await page.evaluate(()=>{document.getElementById('inspect-button').click();document.querySelector('[data-tab="console"]').click();});
+  await page.evaluate(()=>{
+    document.getElementById('console-command').value='print("hola\\nhola")';
+    document.getElementById('console-command-form').requestSubmit();
+  });
+  await page.waitForFunction(()=>[...document.querySelectorAll('#console-output .console-line')].some(line=>line.textContent.includes('hola\nhola')),null,{timeout:10000});
+  const luaOutput=await page.evaluate(()=>[...document.querySelectorAll('#console-output .console-line')].slice(-2).map(line=>line.textContent));
+  assert.match(luaOutput[0],/Lua > print/);
+  assert.match(luaOutput[1],/hola\nhola$/);
+  assert.equal(await page.evaluate(()=>document.getElementById('console-output').textContent.includes('Lua: ejecución completada')),false);
+  console.log('PLAYGROUND_GRIMORIO_DEVTOOLS_POLISH_OK');
   await page.evaluate(()=>{
     const e=window.__ENGINE__,button=e.document.getElementById('summon'),b=button._primaryBox,rect=e.canvas.getBoundingClientRect(),dpr=e.dpr||1;
     const x=rect.left+(b.x+b.width/2-e.rootScroll.x)*rect.width*dpr/e.canvas.width,y=rect.top+(b.y+Math.min(b.height/2,18)-e.rootScroll.y)*rect.height*dpr/e.canvas.height;
@@ -208,7 +248,7 @@ try{
   });
   await page.waitForFunction(()=>window.__ENGINE__.document.getElementById('count').textContent==='Invocaciones: 1',null,{timeout:10000});
   await page.evaluate(()=>{
-    const edits={html:'<main id="lab-outer"><section id="lab-middle"><div id="lab-inner"><h1 id="lab-result">Inicial</h1><p id="lab-para">Párrafo visible <em>anidado</em>.</p></div></section></main><script>document.getElementById("lab-result").textContent="JS ejecutado"</script>',css:'#lab-result { color: rgb(255, 0, 0); width: 200px; } #lab-result { color: rgb(0, 128, 0); }',lua:'console_fixture = 41\ndocument:getElementById("lab-result").textContent = "Lua propio"\nprint("prueba de consola")'};
+    const edits={html:'<main id="lab-outer"><section id="lab-middle"><div id="lab-inner"><h1 id="lab-result">Inicial</h1><p id="lab-para">Párrafo visible <em>anidado</em>.</p></div></section></main><script>document.getElementById("lab-result").textContent="JS ejecutado"</script>',css:'@property --measure { syntax: "<length>"; inherits: false; initial-value: 0px; } #lab-result { color: rgb(255, 0, 0); width: 200px; margin: 0 10px; --accent: red; --measure: red; } #lab-result { color: rgb(0, 128, 0) !important; margin-left: 12px; --accent: blue; } #lab-para { font-size: inherit; }',lua:'console_fixture = 41\ndocument:getElementById("lab-result").textContent = "Lua propio"\nprint("prueba de consola")'};
     for(const [key,value] of Object.entries(edits)){
       const input=document.getElementById('play-'+key);input.value=value;input.dispatchEvent(new Event('input',{bubbles:true}));
     }
@@ -237,13 +277,17 @@ try{
   console.log('PLAYGROUND_INSPECT_REVEAL_OK');
   // Contents are actual Aurora DOM text, not the host page's text.
   await page.evaluate(()=>document.querySelector('[data-tab="elements"]').click());
-  await page.waitForFunction(()=>document.querySelector('#dom-tree .tree-text-row')?.parentNode.textContent.includes('Lua propio'),null,{timeout:5000});
+  await page.waitForFunction(()=>document.querySelector('#dom-tree .tree-row.selected')?.textContent.includes('<h1 id="lab-result">Lua propio</h1>'),null,{timeout:5000});
   await page.evaluate(()=>{
     const uid=window.__ENGINE__.document.getElementById('lab-para').uid;
     document.querySelector('#dom-tree [data-uid="'+uid+'"]').click();
     document.querySelector('[data-tab="elements"]').click();
   });
   assert.match(await page.evaluate(()=>document.getElementById('dom-tree').textContent),/Párrafo visible/);
+  assert.equal(await page.evaluate(()=>{
+    const uid=window.__ENGINE__.document.getElementById('lab-para').uid;
+    return document.querySelector('#dom-tree [data-closing-uid="'+uid+'"]')?.textContent==='</p>';
+  }),true);
   await page.evaluate(()=>{
     const uid=window.__ENGINE__.document.getElementById('lab-result').uid;
     document.querySelector('#dom-tree [data-uid="'+uid+'"]').click();
@@ -270,6 +314,16 @@ try{
   assert.equal(ruleIdentity.originalIndexes,true);
   assert.equal(await page.evaluate(()=>[...document.querySelectorAll('.rule-selector')].filter(node=>node.textContent==='#lab-result').length),2);
   console.log('PLAYGROUND_RULE_IDENTITY_DEDUP_OK', JSON.stringify(ruleIdentity));
+  assert.equal(await page.evaluate(()=>window.__ENGINE__.document.getElementById('lab-result')._computedStyle.get('font-weight')),'bold');
+  const statuses=await page.evaluate(()=>{
+    const e=window.__ENGINE__,el=e.document.getElementById('lab-result'),rules=e.getComputedStyleInfo(el).rules.filter(rule=>rule.selectorText==='#lab-result');
+    return rules.map(rule=>Object.fromEntries(rule.declarations.map(d=>[d.prop,d.status])));
+  });
+  assert.deepEqual(statuses,[{color:'overridden',width:'winning',margin:'partial','--accent':'overridden','--measure':'invalid'},{color:'winning','margin-left':'winning','--accent':'winning'}]);
+  assert.equal(await page.evaluate(()=>document.querySelector('.rule[data-origin="author"] .decl[data-cascade-status="overridden"] input[aria-label="Editar color"]')!==null),true);
+  const inherited=await page.evaluate(()=>window.__ENGINE__.getComputedStyleInfo(window.__ENGINE__.document.getElementById('lab-para')).rules.find(r=>r.selectorText==='#lab-para').declarations[0].status);
+  assert.equal(inherited,'inherited');
+  console.log('PLAYGROUND_CASCADE_PROVENANCE_OK');
   const beforeEdit = await page.evaluate(()=>window.__ENGINE__.document.getElementById('lab-result')._primaryBox.width);
   await page.evaluate(()=>{
     const input=[...document.querySelectorAll('.rule input')].find(node=>node.getAttribute('aria-label')==='Editar width');

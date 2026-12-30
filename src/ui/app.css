@@ -365,3 +365,15 @@ button { cursor: pointer; }
 .style-edit-status { color:var(--warn); font-size:11px; overflow-wrap:anywhere; }
 body[data-aurora-playground=true] #tab-console:not([hidden]) { overflow:hidden; }
 #console-js-opt-in-label { grid-column:1 / -1; font-size:11px; }
+
+/* Inspector markup retains one row per text-only element and explicit end tags. */
+.tree-closing { color:var(--muted); pointer-events:none; }
+.tree-row .tree-text { white-space:pre-wrap; overflow-wrap:anywhere; }
+.decl-prop.decl-property-edit { flex:1 1 95px; color:var(--violet) !important; }
+.decl .decl-edit { padding:2px 4px; border-color:transparent; background:transparent; }
+.decl .decl-edit:hover,.decl .decl-edit:focus { border-color:#565663; background:#101018; }
+.decl-colon { color:var(--muted); }
+.decl[data-cascade-status="overridden"] .decl-edit,.decl[data-cascade-status="overridden"] .decl-prop,.decl[data-cascade-status="overridden"] .decl-value { text-decoration:line-through; opacity:.63; }
+.decl[data-cascade-status="invalid"] .decl-edit,.decl[data-cascade-status="invalid"] .decl-value { text-decoration:line-through wavy; text-decoration-color:var(--error); }
+.decl-status { color:var(--muted); font:10px system-ui; flex-basis:100%; }
+.rule[data-origin="ua"] .rule-sheet { color:#a6a1bc; }

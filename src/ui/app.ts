@@ -271,6 +271,8 @@ function buildTree() {
     return;
   }
   let count = 0;
+  const voidTags = new Set(['area','base','br','col','embed','hr','img','input','link','meta','param','source','track','wbr']);
+  const markupText = (value: string) => value.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
   const visit = (node: any, depth: number) => {
     if (!node) return;
     count++;
@@ -281,7 +283,7 @@ function buildTree() {
       row.style.paddingLeft = `${6 + depth * 12}px`;
       const text = document.createElement('span');
       text.className = 'tree-text';
-      text.textContent = JSON.stringify(String(node.text));
+      text.textContent = markupText(String(node.text));
       row.classList.add('tree-text-row');
       row.appendChild(text);
       domTreeEl.appendChild(row);
@@ -294,13 +296,17 @@ function buildTree() {
     if (node.uid === selectedUid) { row.classList.add('selected'); row.setAttribute('aria-current', 'true'); }
     row.style.paddingLeft = `${6 + depth * 12}px`;
     const hasKids = node.children?.length > 0;
+    const textOnly = hasKids && node.children.every((child: any) => child.type === 'text');
+    const expandable = hasKids && !textOnly;
+    const tagName = String(node.tag).toLowerCase();
+    const isVoid = voidTags.has(tagName);
     const caret = document.createElement('span');
     caret.className = 'tree-comment';
-    caret.textContent = hasKids ? (expanded.has(node.uid) ? '▾ ' : '▸ ') : '· ';
+    caret.textContent = expandable ? (expanded.has(node.uid) ? '▾ ' : '▸ ') : '· ';
     caret.style.color = '#52525b';
     const tag = document.createElement('span');
     tag.className = 'tree-tag';
-    tag.textContent = `<${String(node.tag).toLowerCase()}`;
+    tag.textContent = `<${tagName}`;
     const close = document.createElement('span');
     close.className = 'tree-tag';
     close.textContent = '>';
@@ -308,27 +314,43 @@ function buildTree() {
     if (node.id) {
       const id = document.createElement('span');
       id.className = 'tree-id';
-      id.textContent = `#${node.id}`;
+      id.textContent = ' id="' + markupText(String(node.id)).replace(/"/g,'&quot;') + '"';
       row.appendChild(id);
     }
     if (node.classes?.length) {
       const cls = document.createElement('span');
       cls.className = 'tree-class';
-      cls.textContent = `.${node.classes.slice(0, 3).join('.')}`;
+      cls.textContent = ' class="' + markupText(node.classes.join(' ')).replace(/"/g,'&quot;') + '"';
       row.appendChild(cls);
     }
+    for (const attr of node.attrs ?? []) {
+      const attribute = document.createElement('span');
+      attribute.className = 'tree-class';
+      attribute.textContent = ' ' + attr.name + '="' + markupText(String(attr.value)).replace(/"/g,'&quot;') + '"';
+      row.appendChild(attribute);
+    }
     row.appendChild(close);
-    // Text-only elements reveal their contents without an extra expansion click.
-    const preview = !expanded.has(node.uid) && hasKids && node.children.every((child: any) => child.type === 'text');
-    if (preview) {
+    const endTag = () => {
+      const end = document.createElement('span');
+      end.className = 'tree-tag';
+      end.textContent = '</' + tagName + '>';
+      return end;
+    };
+    // Text-only elements are markup on one row even when selected/revealed.
+    // Avoid giant inline script/style rows; their full text remains available
+    // in the tooltip, while normal h1/p text keeps actual content.
+    if (textOnly && !isVoid) {
       const text = document.createElement('span');
       text.className = 'tree-text';
-      text.textContent = node.children.map((child: any) => child.text).join('');
-      text.title = text.textContent ?? '';
-      const endTag = document.createElement('span');
-      endTag.className = 'tree-tag';
-      endTag.textContent = '</' + String(node.tag).toLowerCase() + '>';
-      row.append(text, endTag);
+      const full = markupText(node.children.map((child: any) => child.text).join(''));
+      text.textContent = full.length > 240 ? full.slice(0,240) + '…' : full;
+      text.title = full;
+      row.append(text, endTag());
+    } else if (!isVoid && (!expandable || !expanded.has(node.uid))) {
+      if (expandable) {
+        const ellipsis = document.createElement('span'); ellipsis.className='tree-text'; ellipsis.textContent='…'; row.appendChild(ellipsis);
+      }
+      row.appendChild(endTag());
     }
     if (node.box) {
       const box = document.createElement('span');
@@ -338,17 +360,25 @@ function buildTree() {
     }
     row.addEventListener('click', (event) => {
       const target = event.target as HTMLElement;
-      if (hasKids && target === caret) {
+      if (expandable && target === caret) {
         if (expanded.has(node.uid)) expanded.delete(node.uid); else expanded.add(node.uid);
         buildTree();
         return;
       }
-      if (hasKids) expanded.add(node.uid);
+      if (expandable) expanded.add(node.uid);
       selectElement(node.uid);
     });
     domTreeEl.appendChild(row);
-    if (expanded.has(node.uid)) {
+    if (expandable && expanded.has(node.uid)) {
       for (const child of node.children ?? []) visit(child, depth + 1);
+      if (!isVoid) {
+        const closing = document.createElement('div');
+        closing.className = 'tree-row tree-closing';
+        closing.dataset.closingUid = String(node.uid);
+        closing.style.paddingLeft = `${22 + depth * 12}px`;
+        closing.appendChild(endTag());
+        domTreeEl.appendChild(closing);
+      }
     }
   };
   visit(tree, 0);
@@ -419,31 +449,52 @@ function renderStyles(el: any) {
     renderStyles(el);
     $('#tab-styles').scrollTop = scrollTop;
   };
-  const editField = (name: string, initial: string, save: (input: string) => boolean) => {
-    const row = document.createElement('label');
+  const statusLabels: Record<string,string> = {
+    winning:'Aplicada', overridden:'Sobrescrita por la cascada', partial:'Aplicada parcialmente (shorthand)',
+    inherited:'Hereda el valor', initial:'Restablece el valor inicial', rollback:'Reanuda una capa/origen anterior',
+    invalid:'No aplicada por la validación del motor', unknown:'Sin procedencia verificada',
+  };
+  const markStatus = (row: HTMLElement, status: string) => {
+    row.dataset.cascadeStatus = status;
+    row.title = statusLabels[status] ?? statusLabels.unknown;
+    if (!['winning','overridden'].includes(status)) {
+      const badge = document.createElement('span');
+      badge.className = 'decl-status';
+      badge.textContent = statusLabels[status] ?? statusLabels.unknown;
+      row.appendChild(badge);
+    }
+  };
+  const editField = (name: string, initial: string, status: string, save: (property: string, input: string) => boolean) => {
+    const row = document.createElement('div');
     row.className = 'decl';
-    const property = document.createElement('span');
-    property.className = 'decl-prop';
-    property.textContent = name + ':';
+    const property = document.createElement('input');
+    property.className = 'decl-prop decl-edit decl-property-edit';
+    property.setAttribute('aria-label', 'Editar nombre de ' + name);
+    property.value = name;
+    property.spellcheck = false;
+    const colon = document.createElement('span'); colon.className='decl-colon'; colon.textContent=':';
     const value = document.createElement('input');
     value.className = 'decl-value decl-edit';
     value.setAttribute('aria-label', 'Editar ' + name);
     value.value = initial;
     value.spellcheck = false;
     const commit = () => {
-      if (value.value === initial) return;
-      if (save(value.value)) refreshStyles();
+      if (property.value === name && value.value === initial) return;
+      if (save(property.value.trim(), value.value)) refreshStyles();
       else {
         value.setAttribute('aria-invalid', 'true');
         editStatus.textContent = 'No se pudo aplicar esta declaración. Corrige el valor e inténtalo de nuevo.';
       }
     };
-    value.addEventListener('change', commit);
-    value.addEventListener('keydown', event => {
-      if (event.key === 'Enter') { event.preventDefault(); value.blur(); }
-      if (event.key === 'Escape') { value.value = initial; value.blur(); }
-    });
-    row.append(property, value);
+    for (const input of [property,value]) {
+      input.addEventListener('change', commit);
+      input.addEventListener('keydown', event => {
+        if (event.key === 'Enter') { event.preventDefault(); input.blur(); }
+        if (event.key === 'Escape') { property.value=name; value.value = initial; input.blur(); }
+      });
+    }
+    row.append(property, colon, value);
+    markStatus(row,status);
     return row;
   };
   const saveInline = (name: string, raw: string) => {
@@ -455,8 +506,13 @@ function renderStyles(el: any) {
     else el.style.removeProperty(name);
     return true;
   };
-  for (const [name, initial] of el.style.entries() as Array<[string,string]>) {
-    inlineCard.appendChild(editField(name, initial, value => saveInline(name, value)));
+  for (const declaration of info.inline) {
+    const {prop:name,value:initial,status} = declaration;
+    inlineCard.appendChild(editField(name, initial, status, (property,value) => {
+      if (!saveInline(property,value)) return false;
+      if (property !== name) el.style.removeProperty(name);
+      return true;
+    }));
   }
   const add = document.createElement('form');
   add.className = 'decl decl-add';
@@ -504,16 +560,15 @@ function renderStyles(el: any) {
     specificity.textContent = rule.specificity.join(',');
     ruleHead.append(selector, specificity);
     block.appendChild(ruleHead);
-    if (rule.sheetUrl) {
-      const sheet = document.createElement('div');
-      sheet.className = 'rule-sheet';
-      sheet.textContent = rule.sheetUrl;
-      block.appendChild(sheet);
-    }
+    const sheet = document.createElement('div');
+    sheet.className = 'rule-sheet';
+    block.dataset.origin = rule.origin;
+    sheet.textContent = rule.origin === 'ua' ? 'Hoja predeterminada de Aurora · edición temporal' : rule.sheetUrl || 'Estilo del documento';
+    block.appendChild(sheet);
     for (const [declIndex, decl] of rule.declarations.entries()) {
       if (rule.editable) {
-        block.appendChild(editField(decl.prop, decl.value + (decl.important ? ' !important' : ''),
-          value => findElementByUid(el.uid) === el && engine!.editInspectorRule(el, rule.ruleIndex, declIndex, value)));
+        block.appendChild(editField(decl.prop, decl.value + (decl.important ? ' !important' : ''), decl.status,
+          (property,value) => findElementByUid(el.uid) === el && engine!.editInspectorRule(el, rule.ruleIndex, declIndex, value, property)));
         continue;
       }
       const line = document.createElement('div');
@@ -525,6 +580,7 @@ function renderStyles(el: any) {
       value.className = 'decl-value';
       value.textContent = decl.value + (decl.important ? ' !important' : '');
       line.append(prop, value);
+      markStatus(line,decl.status);
       block.appendChild(line);
     }
     rulesCard.appendChild(block);
