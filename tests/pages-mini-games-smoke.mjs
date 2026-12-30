@@ -1,0 +1,43 @@
+// Focused integration checks for the editable mini-games.
+// Call await smokeLuaMiniGames(page) after the regular Pages smoke has opened the
+// playground and added both example IDs to its picker.
+import assert from 'node:assert/strict';
+
+export async function smokeLuaMiniGames(page) {
+  const load = async (id,marker) => {
+    await page.evaluate(id=>{document.getElementById('play-example').value=id;document.getElementById('play-load-example').click();},id);
+    await page.waitForFunction(marker=>window.__ENGINE__?.ready && window.__ENGINE__.document?.getElementById(marker) && !document.getElementById('play-run').disabled,marker,{timeout:30000});
+  };
+  const click = async id=>page.evaluate(id=>{
+    const e=window.__ENGINE__,box=e.document.getElementById(id)._primaryBox,rect=e.canvas.getBoundingClientRect(),dpr=e.dpr||1;
+    const x=rect.left+(box.x+box.width/2-e.rootScroll.x)*rect.width*dpr/e.canvas.width,y=rect.top+(box.y+Math.min(box.height/2,16)-e.rootScroll.y)*rect.height*dpr/e.canvas.height;
+    for(const [type,buttons] of [['mousedown',1],['mouseup',0]])e.canvas.dispatchEvent(new MouseEvent(type,{clientX:x,clientY:y,button:0,buttons,bubbles:true}));
+  },id);
+  const state = id => page.evaluate(id=>({text:window.__ENGINE__.document.getElementById(id).textContent,cls:window.__ENGINE__.document.getElementById(id).getAttribute('class')}),id);
+  await load('pollito','ch-player');
+  await click('ch-jump');
+  await page.waitForFunction(()=>window.__ENGINE__.document.getElementById('ch-player').getAttribute('class').includes('air'),null,{timeout:2000});
+  await page.waitForFunction(()=>parseInt(window.__ENGINE__.document.getElementById('ch-distance').textContent)>0,null,{timeout:2000});
+  await click('ch-restart');
+  assert.equal((await state('ch-distance')).text,'0 m');
+  assert.equal((await state('ch-status')).text,'Preparado');
+  assert.equal(await page.evaluate(()=>window.__ENGINE__.consoleEntries.filter(e=>e.level==='error').length),0);
+  console.log('PLAYGROUND_POLLITO_OK');
+  await load('buscaminas','mine-1');
+  await click('mine-1');
+  assert.ok((await state('mine-1')).cls.includes('open'));
+  assert.ok(parseInt((await state('mine-safe')).text)>=4,'First mine and its neighbors are safe; flood opens them');
+  const closed=await page.evaluate(()=>Array.from({length:64},(_,i)=>i+1).find(i=>window.__ENGINE__.document.getElementById('mine-'+i).getAttribute('class').includes('closed')));
+  assert.ok(closed,'There must be closed cells after first reveal');
+  await click('mine-flag');
+  await click('mine-'+closed);
+  assert.ok((await state('mine-'+closed)).cls.includes('flagged'));
+  assert.equal((await state('mine-count')).text,'9');
+  await click('mine-'+closed);
+  assert.ok((await state('mine-'+closed)).cls.includes('closed'));
+  assert.equal((await state('mine-count')).text,'10');
+  await click('mine-reset');
+  assert.equal((await state('mine-safe')).text,'0 / 54');
+  assert.equal(await page.evaluate(()=>window.__ENGINE__.consoleEntries.filter(e=>e.level==='error').length),0);
+  console.log('PLAYGROUND_BUSCAMINAS_OK');
+}

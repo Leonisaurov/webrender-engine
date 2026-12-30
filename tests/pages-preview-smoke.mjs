@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { smokeLuaMiniGames } from './pages-mini-games-smoke.mjs';
 import { spawn } from 'node:child_process';
 import pw from './cdp.mjs';
 import { mkdtemp, symlink, rm } from 'node:fs/promises';
@@ -346,5 +347,6 @@ try{
   await page.waitForFunction(()=>window.__ENGINE__?.ready && window.__ENGINE__.document?.getElementById('private-draft') && !document.getElementById('play-run').disabled,null,{timeout:30000});
   assert.deepEqual(await page.evaluate(()=>Object.fromEntries(['html','css','lua'].map(key=>[key,document.getElementById('play-'+key).value]))),legacy);
   console.log('PLAYGROUND_CUSTOM_DRAFTS_OK');
+  await smokeLuaMiniGames(page);
   console.log('PAGES_PREVIEW_SMOKE_OK');
 }finally{await browser?.close();server.kill();await rm(root,{recursive:true,force:true});}
