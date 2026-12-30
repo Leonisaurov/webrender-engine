@@ -272,6 +272,7 @@ try{
     field.dispatchEvent(new Event('input',{bubbles:true}));document.getElementById('play-run').click();
   });
   await page.waitForFunction(()=>window.__ENGINE__?.ready && !document.getElementById('play-run').disabled,null,{timeout:30000});
+  await page.waitForFunction(()=>window.__ENGINE__.document.getElementById('strike').getAttribute('data-swing')==='idle',null,{timeout:5000});
   const stat=async id=>page.evaluate(id=>window.__ENGINE__.document.getElementById(id).textContent,id);
   const swing=async()=>{
     await gameClick('strike');
@@ -293,6 +294,8 @@ try{
     else successes++;
   }
   assert.equal(Number(await stat('stock')),1,'A fully driven nail earns one nail');
+  assert.match(await stat('board-label'),/CLAVO 2 \/ 3/);
+  assert.match(await page.evaluate(()=>window.__ENGINE__.document.getElementById('board-mark-1').getAttribute('style')),/display:block/);
   assert.equal(successes>=5,true,'A first nail takes five or more successful strokes when fatigued');
   assert.ok(misses>=1,'Seeded game exercised a miss');
   for(let i=0;i<160&&Number(await stat('stock'))<4;i++)await swing();
@@ -300,10 +303,14 @@ try{
   // The first project is assembled from six finished nails, not just taps.
   for(let i=0;i<160&&Number((await stat('lifetime')).split(' ')[0])<6;i++)await swing();
   assert.ok(Number((await stat('lifetime')).split(' ')[0])>=6);
-  assert.match(await stat('project-completed'),/1 de 7/);
+  assert.match(await stat('project-completed'),/1 de 20/);
   await page.waitForFunction(()=>window.__ENGINE__.document.getElementById('project-title').textContent==='Casita de pájaros',null,{timeout:5000});
   assert.match(await stat('project-part'),/Suelo/);
   console.log('PLAYGROUND_CLAVOPOLIS_CONSTRUCTION_OK');
+  // All new designs exist, and campaign cannot finish at the former 338 nail mark.
+  assert.equal(await page.evaluate(()=>document.getElementById('play-lua').value.includes('Palacio de Clavópolis')),true);
+  assert.ok((await stat('project-completed')).includes('20'));
+
   await gameClick('buy-hammer');
   await page.waitForFunction(()=>window.__ENGINE__.document.getElementById('power').textContent==='22',null,{timeout:10000});
   // Restore and verify the changed game save; full game continues to use Lua.
