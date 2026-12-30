@@ -55,7 +55,7 @@
     "dependencyInstall": "bun install --frozen-lockfile"
   },
   "evidence": {
-    "candidateSha": "pending-final-commit",
+    "candidateSha": null,
     "ciRuns": [],
     "js0aChecks": [
       "node scripts/validate-js-fidelity-inventory.mjs",
@@ -64,7 +64,8 @@
     ],
     "test262Results": null,
     "wptResults": null,
-    "differentialResults": null
+    "differentialResults": null,
+    "candidateShaStatus": "No runtime candidate was designated or executed in JS-0A."
   },
   "inventory": {
     "schemaVersion": 2,
