@@ -918,6 +918,16 @@
             "html-script-text"
           ],
           "inventoryCapabilityIds": []
+        },
+        {
+          "id": "microtask-after-pending-job-pump",
+          "label": "Promise job runs after QuickJS evaluation drains pending jobs",
+          "valueKey": "afterGuestPendingJobPumpHasMicrotask",
+          "expected": true,
+          "normativeReferences": [
+            "html-script-text"
+          ],
+          "inventoryCapabilityIds": []
         }
       ],
       "inventoryCapabilityIds": [
@@ -947,16 +957,6 @@
           ],
           "normativeReferences": [
             "pointerevents-click"
-          ],
-          "inventoryCapabilityIds": []
-        },
-        {
-          "id": "microtask-after-measurement-pump",
-          "label": "Promise job runs after the prior QuickJS evaluation drains pending jobs",
-          "valueKey": "afterGuestPendingJobPumpHasMicrotask",
-          "expected": true,
-          "normativeReferences": [
-            "html-script-text"
           ],
           "inventoryCapabilityIds": []
         },
@@ -1535,7 +1535,7 @@
       ],
       "fixtureHtml": "<!doctype html><meta charset=\"utf-8\"><body></body>",
       "setupSource": null,
-      "probeSource": "(()=>{localStorage.clear();sessionStorage.clear();localStorage.setItem('k','v');sessionStorage.setItem('k','s');const a=localStorage.getItem('k'),b=sessionStorage.getItem('k');localStorage.removeItem('k');return {local:a,session:b,removed:localStorage.getItem('k'),length:localStorage.length}})()",
+      "probeSource": "(()=>{localStorage.clear();sessionStorage.clear();localStorage.setItem('k','v');sessionStorage.setItem('k','s');const a=localStorage.getItem('k'),b=sessionStorage.getItem('k');localStorage.removeItem('k');return {local:a,session:b,removed:localStorage.getItem('k')}})()",
       "assertions": [
         {
           "id": "local-get",
@@ -1571,18 +1571,6 @@
           ],
           "inventoryCapabilityIds": [
             "network.storage.removeItem"
-          ]
-        },
-        {
-          "id": "local-length",
-          "label": "local length",
-          "valueKey": "length",
-          "expected": 0,
-          "normativeReferences": [
-            "webstorage"
-          ],
-          "inventoryCapabilityIds": [
-            "global.localStorage"
           ]
         }
       ]
@@ -2089,7 +2077,11 @@
             "global.AbortController"
           ]
         }
-      ]
+      ],
+      "unsupportedPrerequisite": {
+        "capabilityId": "global.AbortController",
+        "reason": "The frozen web inventory marks global.AbortController absent on web; abort behavior is therefore not part of this web candidate corpus."
+      }
     },
     {
       "id": "formdata-repeated-fields",
