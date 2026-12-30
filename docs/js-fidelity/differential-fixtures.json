@@ -23,7 +23,8 @@
           ],
           "inventoryCapabilityIds": [
             "global.EventTarget"
-          ]
+          ],
+          "evidenceKind": "availability"
         },
         {
           "id": "event-constructor",
@@ -35,7 +36,8 @@
           ],
           "inventoryCapabilityIds": [
             "global.Event"
-          ]
+          ],
+          "evidenceKind": "availability"
         },
         {
           "id": "node-global",
@@ -45,7 +47,8 @@
           "normativeReferences": [
             "webidl-interfaces"
           ],
-          "inventoryCapabilityIds": []
+          "inventoryCapabilityIds": [],
+          "evidenceKind": "availability"
         },
         {
           "id": "add-listener-descriptor",
@@ -55,7 +58,8 @@
           "normativeReferences": [
             "webidl-interfaces"
           ],
-          "inventoryCapabilityIds": []
+          "inventoryCapabilityIds": [],
+          "evidenceKind": "descriptor"
         },
         {
           "id": "add-listener-enumerable",
@@ -65,7 +69,8 @@
           "normativeReferences": [
             "webidl-interfaces"
           ],
-          "inventoryCapabilityIds": []
+          "inventoryCapabilityIds": [],
+          "evidenceKind": "descriptor"
         },
         {
           "id": "append-child-descriptor",
@@ -75,7 +80,8 @@
           "normativeReferences": [
             "webidl-interfaces"
           ],
-          "inventoryCapabilityIds": []
+          "inventoryCapabilityIds": [],
+          "evidenceKind": "descriptor"
         },
         {
           "id": "once-removal",
@@ -89,7 +95,8 @@
             "events.eventtarget.addEventListener",
             "events.eventtarget.removeEventListener",
             "events.eventtarget.dispatchEvent"
-          ]
+          ],
+          "evidenceKind": "direct-behavior"
         },
         {
           "id": "append-child-enumerable",
@@ -99,7 +106,8 @@
           "normativeReferences": [
             "webidl-interfaces"
           ],
-          "inventoryCapabilityIds": []
+          "inventoryCapabilityIds": [],
+          "evidenceKind": "descriptor"
         }
       ],
       "inventoryCapabilityIds": [
@@ -132,7 +140,8 @@
           ],
           "inventoryCapabilityIds": [
             "dom.node.appendChild"
-          ]
+          ],
+          "evidenceKind": "direct-behavior"
         },
         {
           "id": "fragment-emptied",
@@ -145,7 +154,8 @@
           "inventoryCapabilityIds": [
             "dom.node.appendChild",
             "dom.document.createDocumentFragment"
-          ]
+          ],
+          "evidenceKind": "direct-behavior"
         },
         {
           "id": "fragment-order",
@@ -161,7 +171,8 @@
           "inventoryCapabilityIds": [
             "dom.node.appendChild",
             "dom.node.childNodes"
-          ]
+          ],
+          "evidenceKind": "direct-behavior"
         },
         {
           "id": "parent-identity",
@@ -173,7 +184,8 @@
           ],
           "inventoryCapabilityIds": [
             "dom.node.parentNode"
-          ]
+          ],
+          "evidenceKind": "direct-behavior"
         },
         {
           "id": "null-throws-typeerror",
@@ -186,7 +198,8 @@
           ],
           "inventoryCapabilityIds": [
             "dom.node.appendChild"
-          ]
+          ],
+          "evidenceKind": "direct-behavior"
         }
       ],
       "inventoryCapabilityIds": [
@@ -219,7 +232,8 @@
           ],
           "inventoryCapabilityIds": [
             "dom.node.removeChild"
-          ]
+          ],
+          "evidenceKind": "direct-behavior"
         },
         {
           "id": "remove-detaches",
@@ -232,7 +246,8 @@
           "inventoryCapabilityIds": [
             "dom.node.removeChild",
             "dom.node.parentNode"
-          ]
+          ],
+          "evidenceKind": "direct-behavior"
         },
         {
           "id": "missing-child",
@@ -244,7 +259,8 @@
           ],
           "inventoryCapabilityIds": [
             "dom.node.removeChild"
-          ]
+          ],
+          "evidenceKind": "direct-behavior"
         },
         {
           "id": "non-node-argument",
@@ -257,7 +273,8 @@
           ],
           "inventoryCapabilityIds": [
             "dom.node.removeChild"
-          ]
+          ],
+          "evidenceKind": "direct-behavior"
         }
       ],
       "inventoryCapabilityIds": [
@@ -288,7 +305,8 @@
           "inventoryCapabilityIds": [
             "dom.node.querySelector",
             "dom.document.getElementById"
-          ]
+          ],
+          "evidenceKind": "direct-behavior"
         },
         {
           "id": "nested-target",
@@ -300,7 +318,8 @@
           ],
           "inventoryCapabilityIds": [
             "dom.node.querySelector"
-          ]
+          ],
+          "evidenceKind": "direct-behavior"
         },
         {
           "id": "query-all-length",
@@ -312,7 +331,8 @@
           ],
           "inventoryCapabilityIds": [
             "dom.node.querySelectorAll"
-          ]
+          ],
+          "evidenceKind": "direct-behavior"
         },
         {
           "id": "query-all-identity",
@@ -324,7 +344,8 @@
           ],
           "inventoryCapabilityIds": [
             "dom.node.querySelectorAll"
-          ]
+          ],
+          "evidenceKind": "direct-behavior"
         }
       ],
       "inventoryCapabilityIds": [
@@ -371,7 +392,8 @@
             "dom.mutationobserver.takeRecords",
             "dom.element.setAttribute",
             "dom.node.appendChild"
-          ]
+          ],
+          "evidenceKind": "direct-behavior"
         },
         {
           "id": "record-drain",
@@ -384,7 +406,8 @@
           "inventoryCapabilityIds": [
             "dom.mutationobserver.takeRecords",
             "dom.mutationobserver.disconnect"
-          ]
+          ],
+          "evidenceKind": "direct-behavior"
         }
       ],
       "inventoryCapabilityIds": [
@@ -418,7 +441,8 @@
           "inventoryCapabilityIds": [
             "events.eventtarget.addEventListener",
             "events.eventtarget.dispatchEvent"
-          ]
+          ],
+          "evidenceKind": "direct-behavior"
         },
         {
           "id": "cancel-return",
@@ -431,7 +455,8 @@
           "inventoryCapabilityIds": [
             "events.eventtarget.dispatchEvent",
             "events.event.preventDefault"
-          ]
+          ],
+          "evidenceKind": "direct-behavior"
         },
         {
           "id": "default-prevented",
@@ -443,7 +468,8 @@
           ],
           "inventoryCapabilityIds": [
             "events.event.preventDefault"
-          ]
+          ],
+          "evidenceKind": "direct-behavior"
         },
         {
           "id": "uninitialized-event",
@@ -455,7 +481,8 @@
           ],
           "inventoryCapabilityIds": [
             "events.eventtarget.dispatchEvent"
-          ]
+          ],
+          "evidenceKind": "direct-behavior"
         },
         {
           "id": "null-dispatch",
@@ -468,7 +495,8 @@
           ],
           "inventoryCapabilityIds": [
             "events.eventtarget.dispatchEvent"
-          ]
+          ],
+          "evidenceKind": "direct-behavior"
         }
       ],
       "inventoryCapabilityIds": [
@@ -509,7 +537,8 @@
           "inventoryCapabilityIds": [
             "events.eventtarget.addEventListener",
             "events.eventtarget.dispatchEvent"
-          ]
+          ],
+          "evidenceKind": "direct-behavior"
         }
       ],
       "inventoryCapabilityIds": [
@@ -545,7 +574,8 @@
           ],
           "normativeReferences": [
             "dom-event-dispatch"
-          ]
+          ],
+          "evidenceKind": "direct-behavior"
         },
         {
           "id": "stop-propagation",
@@ -560,7 +590,8 @@
           ],
           "normativeReferences": [
             "dom-event-dispatch"
-          ]
+          ],
+          "evidenceKind": "direct-behavior"
         }
       ],
       "sourceSurfaceIds": [
@@ -586,7 +617,8 @@
           ],
           "inventoryCapabilityIds": [
             "dom.document.createTreeWalker"
-          ]
+          ],
+          "evidenceKind": "direct-behavior"
         },
         {
           "id": "treewalker-global",
@@ -598,7 +630,8 @@
           ],
           "inventoryCapabilityIds": [
             "global.TreeWalker"
-          ]
+          ],
+          "evidenceKind": "direct-behavior"
         },
         {
           "id": "treewalker-instance",
@@ -610,7 +643,8 @@
           ],
           "inventoryCapabilityIds": [
             "global.TreeWalker"
-          ]
+          ],
+          "evidenceKind": "direct-behavior"
         },
         {
           "id": "treewalker-root",
@@ -622,7 +656,8 @@
           ],
           "inventoryCapabilityIds": [
             "dom.treewalker.root"
-          ]
+          ],
+          "evidenceKind": "direct-behavior"
         },
         {
           "id": "treewalker-mask",
@@ -634,7 +669,8 @@
           ],
           "inventoryCapabilityIds": [
             "dom.treewalker.whatToShow"
-          ]
+          ],
+          "evidenceKind": "direct-behavior"
         },
         {
           "id": "treewalker-current",
@@ -646,7 +682,8 @@
           ],
           "inventoryCapabilityIds": [
             "dom.treewalker.currentNode"
-          ]
+          ],
+          "evidenceKind": "direct-behavior"
         },
         {
           "id": "treewalker-nextnode-method",
@@ -658,7 +695,8 @@
           ],
           "inventoryCapabilityIds": [
             "dom.treewalker.nextNode"
-          ]
+          ],
+          "evidenceKind": "direct-behavior"
         },
         {
           "id": "treewalker-order",
@@ -674,7 +712,8 @@
           ],
           "inventoryCapabilityIds": [
             "dom.treewalker.nextNode"
-          ]
+          ],
+          "evidenceKind": "direct-behavior"
         },
         {
           "id": "create-nodeiterator",
@@ -686,7 +725,8 @@
           ],
           "inventoryCapabilityIds": [
             "dom.document.createNodeIterator"
-          ]
+          ],
+          "evidenceKind": "direct-behavior"
         },
         {
           "id": "nodeiterator-global",
@@ -698,7 +738,8 @@
           ],
           "inventoryCapabilityIds": [
             "global.NodeIterator"
-          ]
+          ],
+          "evidenceKind": "direct-behavior"
         },
         {
           "id": "nodeiterator-root-initial",
@@ -710,7 +751,8 @@
           ],
           "inventoryCapabilityIds": [
             "dom.nodeiterator.nextNode"
-          ]
+          ],
+          "evidenceKind": "direct-behavior"
         }
       ],
       "inventoryCapabilityIds": [
@@ -747,7 +789,8 @@
           ],
           "inventoryCapabilityIds": [
             "cssom.range.setStart"
-          ]
+          ],
+          "evidenceKind": "direct-behavior"
         },
         {
           "id": "range-start-offset",
@@ -759,7 +802,8 @@
           ],
           "inventoryCapabilityIds": [
             "cssom.range.setStart"
-          ]
+          ],
+          "evidenceKind": "direct-behavior"
         },
         {
           "id": "range-end",
@@ -771,7 +815,8 @@
           ],
           "inventoryCapabilityIds": [
             "cssom.range.setEnd"
-          ]
+          ],
+          "evidenceKind": "direct-behavior"
         },
         {
           "id": "range-end-offset",
@@ -783,7 +828,8 @@
           ],
           "inventoryCapabilityIds": [
             "cssom.range.setEnd"
-          ]
+          ],
+          "evidenceKind": "direct-behavior"
         },
         {
           "id": "range-text",
@@ -795,7 +841,8 @@
           ],
           "inventoryCapabilityIds": [
             "cssom.range.toString"
-          ]
+          ],
+          "evidenceKind": "direct-behavior"
         },
         {
           "id": "range-invalid-offset",
@@ -807,7 +854,8 @@
           ],
           "inventoryCapabilityIds": [
             "cssom.range.setStart"
-          ]
+          ],
+          "evidenceKind": "direct-behavior"
         }
       ],
       "inventoryCapabilityIds": [
@@ -836,7 +884,8 @@
           "normativeReferences": [
             "html-script-text"
           ],
-          "inventoryCapabilityIds": []
+          "inventoryCapabilityIds": [],
+          "evidenceKind": "direct-behavior"
         },
         {
           "id": "script-text-empty-setter",
@@ -846,7 +895,8 @@
           "normativeReferences": [
             "html-script-text"
           ],
-          "inventoryCapabilityIds": []
+          "inventoryCapabilityIds": [],
+          "evidenceKind": "direct-behavior"
         },
         {
           "id": "script-text-content",
@@ -858,7 +908,8 @@
           ],
           "inventoryCapabilityIds": [
             "dom.element.textContent"
-          ]
+          ],
+          "evidenceKind": "direct-behavior"
         },
         {
           "id": "script-text-child",
@@ -868,7 +919,8 @@
           "normativeReferences": [
             "html-script-text"
           ],
-          "inventoryCapabilityIds": []
+          "inventoryCapabilityIds": [],
+          "evidenceKind": "direct-behavior"
         }
       ],
       "inventoryCapabilityIds": [
@@ -897,7 +949,8 @@
           "normativeReferences": [
             "html-script-text"
           ],
-          "inventoryCapabilityIds": []
+          "inventoryCapabilityIds": [],
+          "evidenceKind": "direct-behavior"
         },
         {
           "id": "microtask-pumped",
@@ -907,7 +960,8 @@
           "normativeReferences": [
             "html-script-text"
           ],
-          "inventoryCapabilityIds": []
+          "inventoryCapabilityIds": [],
+          "evidenceKind": "direct-behavior"
         },
         {
           "id": "script-throw-observed",
@@ -917,7 +971,8 @@
           "normativeReferences": [
             "html-script-text"
           ],
-          "inventoryCapabilityIds": []
+          "inventoryCapabilityIds": [],
+          "evidenceKind": "direct-behavior"
         },
         {
           "id": "microtask-after-pending-job-pump",
@@ -927,7 +982,8 @@
           "normativeReferences": [
             "html-script-text"
           ],
-          "inventoryCapabilityIds": []
+          "inventoryCapabilityIds": [],
+          "evidenceKind": "direct-behavior"
         }
       ],
       "inventoryCapabilityIds": [
@@ -958,7 +1014,8 @@
           "normativeReferences": [
             "pointerevents-click"
           ],
-          "inventoryCapabilityIds": []
+          "inventoryCapabilityIds": [],
+          "evidenceKind": "direct-behavior"
         },
         {
           "id": "click-pointer-class",
@@ -968,7 +1025,8 @@
           "normativeReferences": [
             "pointerevents-click"
           ],
-          "inventoryCapabilityIds": []
+          "inventoryCapabilityIds": [],
+          "evidenceKind": "direct-behavior"
         },
         {
           "id": "click-pointer-id",
@@ -978,7 +1036,8 @@
           "normativeReferences": [
             "pointerevents-click"
           ],
-          "inventoryCapabilityIds": []
+          "inventoryCapabilityIds": [],
+          "evidenceKind": "direct-behavior"
         }
       ],
       "inventoryCapabilityIds": [
@@ -1006,7 +1065,8 @@
           "normativeReferences": [
             "uievents-keypress"
           ],
-          "inventoryCapabilityIds": []
+          "inventoryCapabilityIds": [],
+          "evidenceKind": "direct-behavior"
         },
         {
           "id": "shortcut-no-keypress",
@@ -1016,7 +1076,8 @@
           "normativeReferences": [
             "uievents-keypress"
           ],
-          "inventoryCapabilityIds": []
+          "inventoryCapabilityIds": [],
+          "evidenceKind": "direct-behavior"
         },
         {
           "id": "real-key-events",
@@ -1034,7 +1095,8 @@
           "normativeReferences": [
             "uievents-keypress"
           ],
-          "inventoryCapabilityIds": []
+          "inventoryCapabilityIds": [],
+          "evidenceKind": "direct-behavior"
         }
       ],
       "inventoryCapabilityIds": [
@@ -1065,7 +1127,8 @@
           ],
           "normativeReferences": [
             "html-timer-cancellation"
-          ]
+          ],
+          "evidenceKind": "direct-behavior"
         },
         {
           "id": "set-timeout-global",
@@ -1077,7 +1140,8 @@
           ],
           "normativeReferences": [
             "html-timer-cancellation"
-          ]
+          ],
+          "evidenceKind": "direct-behavior"
         },
         {
           "id": "clear-timeout-global",
@@ -1089,7 +1153,8 @@
           ],
           "normativeReferences": [
             "html-timer-cancellation"
-          ]
+          ],
+          "evidenceKind": "direct-behavior"
         }
       ],
       "sourceSurfaceIds": [
@@ -1126,7 +1191,8 @@
           "inventoryCapabilityIds": [
             "cssom.cssstyledeclaration.method.setProperty",
             "cssom.cssstyledeclaration.method.getPropertyValue"
-          ]
+          ],
+          "evidenceKind": "direct-behavior"
         },
         {
           "id": "priority",
@@ -1138,7 +1204,8 @@
           ],
           "inventoryCapabilityIds": [
             "cssom.cssstyledeclaration.method.getPropertyPriority"
-          ]
+          ],
+          "evidenceKind": "direct-behavior"
         },
         {
           "id": "removed-value",
@@ -1150,7 +1217,8 @@
           ],
           "inventoryCapabilityIds": [
             "cssom.cssstyledeclaration.method.removeProperty"
-          ]
+          ],
+          "evidenceKind": "direct-behavior"
         },
         {
           "id": "removed-empty",
@@ -1162,7 +1230,8 @@
           ],
           "inventoryCapabilityIds": [
             "cssom.cssstyledeclaration.method.getPropertyValue"
-          ]
+          ],
+          "evidenceKind": "direct-behavior"
         }
       ]
     },
@@ -1191,7 +1260,8 @@
           ],
           "inventoryCapabilityIds": [
             "global.getComputedStyle"
-          ]
+          ],
+          "evidenceKind": "direct-behavior"
         },
         {
           "id": "computed-after-mutation",
@@ -1203,7 +1273,8 @@
           ],
           "inventoryCapabilityIds": [
             "global.getComputedStyle"
-          ]
+          ],
+          "evidenceKind": "direct-behavior"
         },
         {
           "id": "computed-display",
@@ -1215,7 +1286,8 @@
           ],
           "inventoryCapabilityIds": [
             "global.getComputedStyle"
-          ]
+          ],
+          "evidenceKind": "direct-behavior"
         }
       ]
     },
@@ -1244,7 +1316,8 @@
           ],
           "inventoryCapabilityIds": [
             "cssom.cssstyledeclaration.method.item"
-          ]
+          ],
+          "evidenceKind": "direct-behavior"
         },
         {
           "id": "indexed-first",
@@ -1256,7 +1329,8 @@
           ],
           "inventoryCapabilityIds": [
             "cssom.cssstyledeclaration.method.item"
-          ]
+          ],
+          "evidenceKind": "direct-behavior"
         },
         {
           "id": "indexed-second",
@@ -1268,7 +1342,8 @@
           ],
           "inventoryCapabilityIds": [
             "cssom.cssstyledeclaration.method.item"
-          ]
+          ],
+          "evidenceKind": "direct-behavior"
         }
       ]
     },
@@ -1297,7 +1372,8 @@
           ],
           "inventoryCapabilityIds": [
             "global.matchMedia"
-          ]
+          ],
+          "evidenceKind": "direct-behavior"
         },
         {
           "id": "max-width",
@@ -1309,7 +1385,8 @@
           ],
           "inventoryCapabilityIds": [
             "global.matchMedia"
-          ]
+          ],
+          "evidenceKind": "direct-behavior"
         },
         {
           "id": "function-type",
@@ -1321,7 +1398,8 @@
           ],
           "inventoryCapabilityIds": [
             "global.matchMedia"
-          ]
+          ],
+          "evidenceKind": "direct-behavior"
         }
       ]
     },
@@ -1352,7 +1430,8 @@
           ],
           "inventoryCapabilityIds": [
             "dom.element.getBoundingClientRect"
-          ]
+          ],
+          "evidenceKind": "direct-behavior"
         },
         {
           "id": "rect-y",
@@ -1364,7 +1443,8 @@
           ],
           "inventoryCapabilityIds": [
             "dom.element.getBoundingClientRect"
-          ]
+          ],
+          "evidenceKind": "direct-behavior"
         },
         {
           "id": "rect-width",
@@ -1376,7 +1456,8 @@
           ],
           "inventoryCapabilityIds": [
             "dom.element.getBoundingClientRect"
-          ]
+          ],
+          "evidenceKind": "direct-behavior"
         },
         {
           "id": "client-count",
@@ -1388,7 +1469,8 @@
           ],
           "inventoryCapabilityIds": [
             "dom.element.getClientRects"
-          ]
+          ],
+          "evidenceKind": "direct-behavior"
         },
         {
           "id": "hit",
@@ -1400,7 +1482,8 @@
           ],
           "inventoryCapabilityIds": [
             "dom.document.elementFromPoint"
-          ]
+          ],
+          "evidenceKind": "direct-behavior"
         },
         {
           "id": "miss",
@@ -1412,7 +1495,8 @@
           ],
           "inventoryCapabilityIds": [
             "dom.document.elementFromPoint"
-          ]
+          ],
+          "evidenceKind": "direct-behavior"
         }
       ]
     },
@@ -1446,7 +1530,8 @@
           "inventoryCapabilityIds": [
             "global.fetch",
             "global.Response"
-          ]
+          ],
+          "evidenceKind": "direct-behavior"
         },
         {
           "id": "fetch-status-418",
@@ -1459,7 +1544,8 @@
           "inventoryCapabilityIds": [
             "global.fetch",
             "global.Response"
-          ]
+          ],
+          "evidenceKind": "direct-behavior"
         }
       ]
     },
@@ -1491,7 +1577,8 @@
           ],
           "inventoryCapabilityIds": [
             "global.URLSearchParams"
-          ]
+          ],
+          "evidenceKind": "direct-behavior"
         },
         {
           "id": "encoded-repetition",
@@ -1503,7 +1590,8 @@
           ],
           "inventoryCapabilityIds": [
             "global.URLSearchParams"
-          ]
+          ],
+          "evidenceKind": "direct-behavior"
         },
         {
           "id": "first-value",
@@ -1515,7 +1603,8 @@
           ],
           "inventoryCapabilityIds": [
             "global.URLSearchParams"
-          ]
+          ],
+          "evidenceKind": "direct-behavior"
         }
       ]
     },
@@ -1547,7 +1636,8 @@
           ],
           "inventoryCapabilityIds": [
             "network.storage.getItem"
-          ]
+          ],
+          "evidenceKind": "direct-behavior"
         },
         {
           "id": "session-get",
@@ -1559,7 +1649,8 @@
           ],
           "inventoryCapabilityIds": [
             "network.storage.getItem"
-          ]
+          ],
+          "evidenceKind": "direct-behavior"
         },
         {
           "id": "local-remove",
@@ -1571,7 +1662,8 @@
           ],
           "inventoryCapabilityIds": [
             "network.storage.removeItem"
-          ]
+          ],
+          "evidenceKind": "direct-behavior"
         }
       ]
     },
@@ -1601,7 +1693,8 @@
           ],
           "inventoryCapabilityIds": [
             "cssom.cssstyledeclaration.method.removeProperty"
-          ]
+          ],
+          "evidenceKind": "direct-behavior"
         },
         {
           "id": "remove-empty",
@@ -1613,7 +1706,8 @@
           ],
           "inventoryCapabilityIds": [
             "cssom.cssstyledeclaration.method.getPropertyValue"
-          ]
+          ],
+          "evidenceKind": "direct-behavior"
         },
         {
           "id": "remove-length",
@@ -1625,7 +1719,8 @@
           ],
           "inventoryCapabilityIds": [
             "cssom.cssstyledeclaration.method.item"
-          ]
+          ],
+          "evidenceKind": "direct-behavior"
         }
       ]
     },
@@ -1654,7 +1749,8 @@
           ],
           "inventoryCapabilityIds": [
             "dom.element.getClientRects"
-          ]
+          ],
+          "evidenceKind": "direct-behavior"
         },
         {
           "id": "rect-list-x",
@@ -1666,7 +1762,8 @@
           ],
           "inventoryCapabilityIds": [
             "dom.element.getClientRects"
-          ]
+          ],
+          "evidenceKind": "direct-behavior"
         },
         {
           "id": "rect-list-width",
@@ -1678,7 +1775,8 @@
           ],
           "inventoryCapabilityIds": [
             "dom.element.getClientRects"
-          ]
+          ],
+          "evidenceKind": "direct-behavior"
         }
       ]
     },
@@ -1707,7 +1805,8 @@
           ],
           "inventoryCapabilityIds": [
             "dom.document.elementFromPoint"
-          ]
+          ],
+          "evidenceKind": "direct-behavior"
         },
         {
           "id": "outside-hit",
@@ -1719,7 +1818,8 @@
           ],
           "inventoryCapabilityIds": [
             "dom.document.elementFromPoint"
-          ]
+          ],
+          "evidenceKind": "direct-behavior"
         }
       ]
     },
@@ -1744,7 +1844,8 @@
           "normativeReferences": [
             "webidl-interfaces"
           ],
-          "inventoryCapabilityIds": []
+          "inventoryCapabilityIds": [],
+          "evidenceKind": "direct-behavior"
         },
         {
           "id": "point-exposed",
@@ -1754,7 +1855,8 @@
           "normativeReferences": [
             "webidl-interfaces"
           ],
-          "inventoryCapabilityIds": []
+          "inventoryCapabilityIds": [],
+          "evidenceKind": "direct-behavior"
         },
         {
           "id": "transform-x",
@@ -1764,7 +1866,8 @@
           "normativeReferences": [
             "geometry-dommatrix"
           ],
-          "inventoryCapabilityIds": []
+          "inventoryCapabilityIds": [],
+          "evidenceKind": "direct-behavior"
         },
         {
           "id": "transform-y",
@@ -1774,7 +1877,8 @@
           "normativeReferences": [
             "geometry-dommatrix"
           ],
-          "inventoryCapabilityIds": []
+          "inventoryCapabilityIds": [],
+          "evidenceKind": "direct-behavior"
         }
       ]
     },
@@ -1799,7 +1903,8 @@
           "normativeReferences": [
             "geometry-dompoint"
           ],
-          "inventoryCapabilityIds": []
+          "inventoryCapabilityIds": [],
+          "evidenceKind": "direct-behavior"
         },
         {
           "id": "point-y",
@@ -1809,7 +1914,8 @@
           "normativeReferences": [
             "geometry-dompoint"
           ],
-          "inventoryCapabilityIds": []
+          "inventoryCapabilityIds": [],
+          "evidenceKind": "direct-behavior"
         },
         {
           "id": "point-z",
@@ -1819,7 +1925,8 @@
           "normativeReferences": [
             "geometry-dompoint"
           ],
-          "inventoryCapabilityIds": []
+          "inventoryCapabilityIds": [],
+          "evidenceKind": "direct-behavior"
         }
       ]
     },
@@ -1849,7 +1956,8 @@
           ],
           "inventoryCapabilityIds": [
             "dom.element.scrollTop"
-          ]
+          ],
+          "evidenceKind": "direct-behavior"
         },
         {
           "id": "scroll-height",
@@ -1861,7 +1969,8 @@
           ],
           "inventoryCapabilityIds": [
             "dom.element.scrollHeight"
-          ]
+          ],
+          "evidenceKind": "direct-behavior"
         }
       ]
     },
@@ -1894,7 +2003,8 @@
           "inventoryCapabilityIds": [
             "global.Headers",
             "network.headers.get"
-          ]
+          ],
+          "evidenceKind": "direct-behavior"
         },
         {
           "id": "combined-repeat",
@@ -1907,7 +2017,8 @@
           "inventoryCapabilityIds": [
             "network.headers.append",
             "network.headers.get"
-          ]
+          ],
+          "evidenceKind": "direct-behavior"
         },
         {
           "id": "has-header",
@@ -1919,7 +2030,8 @@
           ],
           "inventoryCapabilityIds": [
             "network.headers.has"
-          ]
+          ],
+          "evidenceKind": "direct-behavior"
         }
       ]
     },
@@ -1950,7 +2062,8 @@
           "inventoryCapabilityIds": [
             "global.Response",
             "network.response.clone"
-          ]
+          ],
+          "evidenceKind": "direct-behavior"
         },
         {
           "id": "unused-before-read",
@@ -1962,7 +2075,8 @@
           ],
           "inventoryCapabilityIds": [
             "network.response.clone"
-          ]
+          ],
+          "evidenceKind": "direct-behavior"
         }
       ]
     },
@@ -2001,7 +2115,8 @@
           "inventoryCapabilityIds": [
             "network.xmlhttprequest.open",
             "network.xmlhttprequest.send"
-          ]
+          ],
+          "evidenceKind": "direct-behavior"
         }
       ]
     },
@@ -2032,7 +2147,8 @@
           ],
           "inventoryCapabilityIds": [
             "global.URLSearchParams"
-          ]
+          ],
+          "evidenceKind": "direct-behavior"
         },
         {
           "id": "set-serialization",
@@ -2044,7 +2160,8 @@
           ],
           "inventoryCapabilityIds": [
             "global.URLSearchParams"
-          ]
+          ],
+          "evidenceKind": "direct-behavior"
         }
       ]
     },
@@ -2075,7 +2192,8 @@
           "inventoryCapabilityIds": [
             "global.fetch",
             "global.AbortController"
-          ]
+          ],
+          "evidenceKind": "direct-behavior"
         }
       ],
       "unsupportedPrerequisite": {
@@ -2111,7 +2229,8 @@
           ],
           "inventoryCapabilityIds": [
             "global.FormData"
-          ]
+          ],
+          "evidenceKind": "direct-behavior"
         },
         {
           "id": "first-value",
@@ -2123,7 +2242,8 @@
           ],
           "inventoryCapabilityIds": [
             "global.FormData"
-          ]
+          ],
+          "evidenceKind": "direct-behavior"
         }
       ]
     }

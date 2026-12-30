@@ -80,6 +80,7 @@ export function validateLabReport(report, fixtures, wptSelection, normative) {
       if (!equalJson(observed.expected, expected.expected)) throw new Error(`Expected value changed after case selection: ${assertionId}`);
       if (!Array.isArray(observed.normativeReferences) || !observed.normativeReferences.length || observed.normativeReferences.some(id => !refIds.has(id))) throw new Error(`Invalid normative reference: ${assertionId}`);
       if (!['PASS','FAIL'].includes(observed.assertionStatus) || !['PASS','FAIL'].includes(observed.chromiumStatus)) throw new Error(`Invalid assertion outcome: ${assertionId}`);
+      if (!['availability','descriptor','direct-behavior','negative-behavior','integration'].includes(observed.evidenceKind)) throw new Error(`Invalid assertion evidence kind: ${assertionId}`);
       const derived = classifyAssertion(observed.expected, observed.aurora, observed.chromium, observed.executionError ?? null);
       for (const field of ['assertionStatus','chromiumStatus','oracleAgreement','discrepancyCategory']) if (observed[field] !== derived[field]) throw new Error(`Outcome mismatch for ${assertionId}.${field}`);
       if (!['MEASURED','EXECUTION_FAILURE','TIMED_OUT','UNSUPPORTED'].includes(observed.measurementStatus)) throw new Error(`Invalid assertion measurement status: ${assertionId}`);
@@ -548,8 +549,12 @@ export async function runLab(options = parseArgs()) {
       const exposure = {
         schemaVersion: 2, candidateSha, runtime: report.runtime, counts: { cases: report.cases.length, assertions: report.counts.assertionsExecuted, capabilityIdsObserved: new Set(report.cases.flatMap(item => item.assertions.flatMap(a => a.inventoryCapabilityIds))).size, sourceSurfacesMeasured: [...new Set(report.cases.flatMap(item => item.sourceSurfaceIds))] },
         members: [...new Set(report.cases.flatMap(item => item.assertions.flatMap(a => a.inventoryCapabilityIds)))].map(capabilityId => {
-          const rows = report.cases.flatMap(item => item.assertions.filter(a => a.inventoryCapabilityIds.includes(capabilityId)).map(a => ({ assertionId: a.id, verdict: a.assertionStatus, expected: a.expected, aurora: a.aurora, chromium: a.chromium, category: a.discrepancyCategory })));
-          return { capabilityId, exposure: { status: 'not-measured', assertionIds: [] }, behavior: { status: rows.every(row => row.verdict === 'PASS') ? 'selected-assertions-pass' : 'observed-failure', passCount: rows.filter(row => row.verdict === 'PASS').length, failCount: rows.filter(row => row.verdict === 'FAIL').length, assertionIds: rows.map(row => row.assertionId) }, evidenceId: `JS0C2-${capabilityId}`, assertions: rows };
+          const rows = report.cases.flatMap(item => item.assertions.filter(a => a.inventoryCapabilityIds.includes(capabilityId)).map(a => ({ assertionId: a.id, evidenceKind:a.evidenceKind, verdict: a.assertionStatus, expected: a.expected, aurora: a.aurora, chromium: a.chromium, category: a.discrepancyCategory })));
+          const exposureRows = rows.filter(row => row.evidenceKind === 'availability' || row.evidenceKind === 'descriptor');
+          const behaviorRows = rows.filter(row => !['availability','descriptor'].includes(row.evidenceKind));
+          const inventoryMember = inventory.members.find(item => item.id === capabilityId);
+          const exposureStatus = exposureRows.length === 0 ? 'not-measured' : exposureRows.every(row => equalJson(row.expected,row.aurora)) ? 'present' : exposureRows.every(row => row.aurora === null || row.aurora === 'undefined') ? 'absent' : 'mismatch';
+          return { capabilityId, sourceImplementation: inventoryMember?.web?.implementation ?? 'unknown', exposure: { status: exposureStatus, assertionIds: exposureRows.map(row => row.assertionId) }, behavior: { status: behaviorRows.length === 0 ? 'not-measured' : (behaviorRows.every(row => row.verdict === 'PASS') ? 'selected-assertions-pass' : 'observed-failure'), passCount: behaviorRows.filter(row => row.verdict === 'PASS').length, failCount: behaviorRows.filter(row => row.verdict === 'FAIL').length, assertionIds: behaviorRows.map(row => row.assertionId) }, evidenceId: `JS0C2-${capabilityId}`, assertions: rows };
         }),
         unrepresentedRuntimeMemberCandidates: webSelection.groups.flatMap(group => (group.unrepresentedMemberCandidates ?? []).map(member => ({ member, sourceSurfaceIds: group.sourceSurfaceIds, status: 'runtime-probe-selected; source inventory row absent; JS-0A finding remains open' }))),
       };
