@@ -57,13 +57,13 @@ try {
   assert.equal(result.values.variable.inline, 'var(--size)');
   assert.equal(result.values.percentage.computed, '120px');
   assert.equal(result.values.percentage.height, '50px');
-  assert.equal(result.values.font-relative.computed, '30px');
-  assert.equal(result.values.font-relative.height, '15px');
-  assert.equal(result.values.viewport-relative.computed, '68px');
-  assert.equal(result.values.viewport-relative.height, '26px');
+  assert.equal(result.values['font-relative'].computed, '30px');
+  assert.equal(result.values['font-relative'].height, '15px');
+  assert.equal(result.values['viewport-relative'].computed, '68px');
+  assert.equal(result.values['viewport-relative'].height, '26px');
   assert.equal(result.values.transformed.computed, '100px');
   assert.equal(result.values.transformed.rect[0], 200, 'transformed client rectangle is not used as CSS width');
-  assert.equal(result.values.no-box.computed, '50px');
+  assert.equal(result.values['no-box'].computed, '50px');
   assert.equal(result.values.logical.inlineSize, '50px');
   assert.equal(result.values.logical.inlineSizeProperty, '50px');
   assert.equal(result.values.logical.blockSize, '80px');
