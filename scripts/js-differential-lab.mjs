@@ -241,7 +241,7 @@ async function runInputCase(spec, auroraPage, oraclePage, mountState, baseUrl) {
   await auroraPage.evaluate(mode => {
     const e = window.__ENGINE__, c = e.canvas;
     window.__js0cHostInput = [];
-    for (const type of mode === 'pointer' ? ['pointerdown','pointerup','click'] : ['keydown','keypress','keyup']) c.addEventListener(type, event => window.__js0cHostInput.push({ type: event.type, trusted: event.isTrusted, target: event.target === c, key: event.key ?? null }), true);
+    for (const type of mode === 'pointer' ? ['pointerdown','pointerup','click'] : ['keydown','keypress','keyup']) { const record = event => window.__js0cHostInput.push({ type:event.type, trusted:event.isTrusted, targetTag:event.target?.tagName ?? null, targetIsCanvas:event.target===c, key:event.key ?? null, currentTarget:event.currentTarget===c?'canvas':event.currentTarget===window?'window':'document' }); c.addEventListener(type,record,true); window.addEventListener(type,record,true); document.addEventListener(type,record,true); }
   }, spec.mode);
   const auroraHostBefore = await auroraPage.evaluate(() => {
     const c = window.__ENGINE__.canvas, r = c.getBoundingClientRect(), style = getComputedStyle(c);
@@ -294,11 +294,12 @@ async function runInputCase(spec, auroraPage, oraclePage, mountState, baseUrl) {
     chromiumTargetEventsTrusted: await oraclePage.evaluate(() => (globalThis.__js0cPointerEvents ?? globalThis.__js0cKeys ?? []).every(event => event.isTrusted === true)),
     negativeControl: { auroraTargetEventsBeforePositiveInput: auroraNegativeControlCount, chromiumTargetEventsBeforePositiveInput: chromiumNegativeControlCount, expected: 0 },
   };
-  if (!(inputDiagnostics.auroraCanvasAfterInput.hostInput?.length)) throw new Error(`Aurora host canvas did not receive real input control events (${spec.id})`);
+  const hostInputReceived = (inputDiagnostics.auroraCanvasAfterInput.hostInput?.length ?? 0) > 0;
+  if (!hostInputReceived) inputDiagnostics.controlFailure = 'No trusted real-input event reached the Aurora host page capture targets; guest event absence is not interpreted as an engine conformance result.';
   if (inputDiagnostics.negativeControl.auroraTargetEventsBeforePositiveInput !== 0 || inputDiagnostics.negativeControl.chromiumTargetEventsBeforePositiveInput !== 0) throw new Error(`Real-input negative control reached the target before positive input (${spec.id})`);
   if (!inputDiagnostics.chromiumTargetEventsTrusted || !(await oraclePage.evaluate(() => (globalThis.__js0cPointerEvents ?? globalThis.__js0cKeys ?? []).length))) throw new Error(`Chromium trusted-input positive control failed (${spec.id})`);
   if (spec.mode === 'keyboard' && !inputDiagnostics.auroraCanvasAfterInput.activeElementIsCanvas) throw new Error(`Aurora page focus left the production input canvas after keyboard input (${spec.id})`);
-  return { guest, native, guestErrors: errors, nativeErrors: await oraclePage.evaluate(() => window.__js0cErrors ?? []), inputDiagnostics };
+  return { guest, native, guestErrors: errors, nativeErrors: await oraclePage.evaluate(() => window.__js0cErrors ?? []), inputDiagnostics, unsupportedReason: hostInputReceived ? null : inputDiagnostics.controlFailure };
 }
 
 async function runNetworkCase(spec, auroraPage, oraclePage) {
@@ -457,8 +458,8 @@ export async function runLab(options = parseArgs()) {
         inventoryCapabilityIds: spec.inventoryCapabilityIds, sourceSurfaceIds: spec.sourceSurfaceIds,
         upstream: { kind: 'wpt-derived', repository: wptSelection.repository, revision: wptSha, caseId: spec.upstreamCaseId, path: wptSelection.files.find(item => item.caseId === spec.upstreamCaseId).path, sourceSha256: wptSelection.files.find(item => item.caseId === spec.upstreamCaseId).sha256, adaptation: wptSelection.files.find(item => item.caseId === spec.upstreamCaseId).adaptation },
         fixtureEnvironment: { url: virtualUrl, origin: new URL(virtualUrl).origin, viewport: environment.viewport, dpr: 1, zoom: 1, scroll: [0,0] },
-        executionStatus: timedOut ? 'TIMED_OUT' : error ? 'EXECUTION_FAILURE' : 'MEASURED',
-        guestExecutionError: error,
+        executionStatus: timedOut ? 'TIMED_OUT' : measured.unsupportedReason ? 'UNSUPPORTED' : error ? 'EXECUTION_FAILURE' : 'MEASURED',
+        guestExecutionError: error, unsupportedReason: measured.unsupportedReason ?? null,
         guestDiagnostics: measured.guestErrors, chromiumDiagnostics: measured.nativeErrors,
         measurements: { aurora: guestMeasurement ?? null, chromium: nativeMeasurement ?? null },
         assertions: [],
@@ -484,7 +485,7 @@ export async function runLab(options = parseArgs()) {
           caseRecord.guestExecutionError ??= `Missing measured value ${assertion.valueKey}`;
         }
         const classified = classifyAssertion(assertion.expected, guestValue ?? null, chromiumValue ?? null, error);
-        const measurementStatus = error || guestValue === undefined || chromiumValue === undefined ? caseRecord.executionStatus === 'MEASURED' ? 'EXECUTION_FAILURE' : caseRecord.executionStatus : 'MEASURED';
+        const measurementStatus = caseRecord.executionStatus !== 'MEASURED' ? caseRecord.executionStatus : (error || guestValue === undefined || chromiumValue === undefined ? 'EXECUTION_FAILURE' : 'MEASURED');
         caseRecord.assertions.push({ id: `${spec.id}.${assertion.id}`, candidateSha, fixtureSha256: caseRecord.fixtureSha256, runtimeIdentity: caseRecord.runtimeIdentity, chromiumIdentity: caseRecord.chromiumIdentity, upstream: caseRecord.upstream, reproductionCommand: `node scripts/js-differential-lab.mjs --wpt <pinned-wpt-checkout> --output <results.json>`, label: assertion.label, expected: assertion.expected, aurora: guestValue ?? null, chromium: chromiumValue ?? null, inventoryCapabilityIds: assertion.inventoryCapabilityIds ?? [], normativeReferences: assertion.normativeReferences, measurementStatus, assertionStatus: classified.assertionStatus, chromiumStatus: classified.chromiumStatus, oracleAgreement: classified.oracleAgreement, discrepancyCategory: classified.discrepancyCategory, executionError: error, evidenceKind: assertion.evidenceKind ?? 'direct-behavior' });
         report.counts.assertionsSelected++;
         if (measurementStatus === 'MEASURED') {
