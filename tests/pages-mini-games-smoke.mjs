@@ -22,6 +22,19 @@ export async function smokeLuaMiniGames(page) {
   assert.equal((await state('ch-distance')).text,'0 m');
   assert.equal((await state('ch-status')).text,'Preparado');
   assert.equal(await page.evaluate(()=>window.__ENGINE__.consoleEntries.filter(e=>e.level==='error').length),0);
+  // Without jumping, the first obstacle must physically intersect the visible
+  // bird when a loss occurs. A collapsed percentage width used to fake a hit.
+  await click('ch-start');
+  await page.waitForFunction(()=>window.__ENGINE__.document.getElementById('ch-status').textContent==='Fin de partida',null,{timeout:10000});
+  await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>setTimeout(resolve,100)))));
+  const touching=await page.evaluate(()=>{
+    const d=window.__ENGINE__.document,bird=d.getElementById('ch-player')._primaryBox;
+    const obstacles=Array.from({length:8},(_,i)=>d.getElementById('ch-object-'+(i+1))).filter(n=>/crate|rock/.test(n.getAttribute('class'))).map(n=>n._primaryBox);
+    return {bird:{x:bird.x,y:bird.y,w:bird.width,h:bird.height},obstacles:obstacles.map(b=>({x:b.x,y:b.y,w:b.width,h:b.height})),touch:obstacles.some(b=>b.width>10&&bird.x+39>b.x&&bird.x+3<b.x+b.width&&bird.y+bird.height>b.y&&bird.y<b.y+b.height)};
+  });
+  assert.ok(touching.touch,JSON.stringify(touching));
+  console.log('PLAYGROUND_POLLITO_COLLISION_GEOMETRY_OK');
+  await click('ch-restart');
   console.log('PLAYGROUND_POLLITO_OK');
   await load('buscaminas','mine-1');
   // Check actual layout: the old repeat() grid rendered as one long row in Aurora.
