@@ -546,6 +546,8 @@ final class AuroraNativePageLoader implements AutoCloseable {
                             .append(finiteJsCoordinate(input.deltaY)).append(',').append(input.dispatchWheel)
                             .append(",JSON.parse(").append(JSONObject.quote(input.pointerMovesJson)).append("))");
                 }
+                if(rootScrollListener!=null&&input.dispatchWheel)
+                    android.util.Log.d("AuroraComparison","Aurora input CSS x="+input.x+" y="+input.y+" dx="+input.deltaX+" dy="+input.deltaY);
                 String result = runtime.evaluate(expression.toString(), "android-scroll.js", EVALUATION_BUDGET_MS);
                 if (dispatchPendingNavigation(input.callback)) return;
                 DisplayList displayList = DisplayList.parse(result);

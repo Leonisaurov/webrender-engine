@@ -343,7 +343,7 @@ jobs:
           avd-name: aurora-native-lab
           emulator-port: 5556
           force-avd-creation: true
-          emulator-options: -no-window -wipe-data -no-snapshot -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          emulator-options: -no-window -wipe-data -no-snapshot -gpu swangle -noaudio -no-boot-anim -camera-back none
           disable-animations: true
           script: timeout --foreground 480s bash scripts/run-android-lab-emulator-smoke.sh regular
 

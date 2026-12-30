@@ -303,9 +303,11 @@ public final class ComparisonActivity extends Activity {
                 if(view==reference){referenceReady=false;updateScrollStatus(null);}
             }
             @Override public void onPageFinished(WebView view, String url) {
+                if(view==reference)android.util.Log.d("AuroraComparison","Reference finish currentURLMatches="+url.equals(view.getUrl())+" mode="+mode);
                 if (!closed && view == reference && url.equals(view.getUrl())
                         && !referenceStatus.getText().toString().startsWith("WebView · Error")) {
                     AuroraErrorDetails.status(referenceStatus,"WebView · Listo");referenceReady=true;scheduleReferenceAlignment();
+                    android.util.Log.d("AuroraComparison","Reference ready; mode="+mode);
                 }
             }
             @Override public void onScaleChanged(WebView view,float oldScale,float newScale) {
@@ -340,7 +342,10 @@ public final class ComparisonActivity extends Activity {
         referenceReady=false;expectedRefX=expectedRefY=Integer.MIN_VALUE;
         AuroraErrorDetails.status(referenceStatus,"WebView · Cargando…");
         if (FIXTURE_URL.equals(loadedUrl))
-            reference.loadDataWithBaseURL(loadedUrl, FIXTURE_HTML, "text/html", "UTF-8", null);
+            // Keep the synthetic fixture's base and history URL identical. A
+            // null history URL can expose about:blank as the current entry,
+            // defeating the main-frame completion guard used by scroll linking.
+            reference.loadDataWithBaseURL(loadedUrl, FIXTURE_HTML, "text/html", "UTF-8", loadedUrl);
         else reference.loadUrl(loadedUrl);
     }
 
@@ -392,6 +397,8 @@ public final class ComparisonActivity extends Activity {
             latestApplied=latestRequested=referenceSerial;expectedRefX=expectedRefY=Integer.MIN_VALUE;
         }
         lastRootScroll=position;
+        if(before==null||!position.same(before)||serial>0)
+            android.util.Log.d("AuroraComparison","Root scroll Y="+position.y+" max="+position.maxY+" serial="+serial+" refReady="+referenceReady+" reflow="+referenceReflowing);
         if(serial>0)latestApplied=Math.max(latestApplied,serial);
         if(devTools!=null&&before!=null&&(Math.abs(before.x-position.x)>0.1||Math.abs(before.y-position.y)>0.1))
             devTools.onLinkedViewportScroll();
@@ -408,12 +415,15 @@ public final class ComparisonActivity extends Activity {
         int targetX=(int)Math.max(0,Math.min(web.maxX(),Math.round(position.x*scale)));
         int targetY=(int)Math.max(0,Math.min(web.maxY(),Math.round(position.y*scale)));
         expectedRefX=targetX;expectedRefY=targetY;
+        int oldY=web.getScrollY();
         applyingReference=true;
         try {if(web.getScrollX()!=targetX||web.getScrollY()!=targetY)web.scrollTo(targetX,targetY);}
         finally {applyingReference=false;}
         // A shorter reference clamps at its own end. Its actual position is
         // the expected echo, not a new request to move Aurora backward.
         expectedRefX=web.getScrollX();expectedRefY=web.getScrollY();
+        if(oldY!=expectedRefY||targetY!=expectedRefY)
+            android.util.Log.d("AuroraComparison","Reference apply targetY="+targetY+" actualY="+expectedRefY+" maxY="+web.maxY()+" scale="+scale);
         updateScrollStatus(null);
     }
     private void onReferenceScroll(LinkedWebView web,int x,int y) {
@@ -424,6 +434,7 @@ public final class ComparisonActivity extends Activity {
         expectedRefX=expectedRefY=Integer.MIN_VALUE;
         double scale=web.cssScale();
         long serial=++referenceSerial;latestRequested=serial;
+        android.util.Log.d("AuroraComparison","Reference input Y="+y+" CSS="+(y/scale)+" serial="+serial);
         preview.getLoader().setRootScroll(lastRootScroll.generation,x/scale,y/scale,serial);
         updateScrollStatus(null);
     }

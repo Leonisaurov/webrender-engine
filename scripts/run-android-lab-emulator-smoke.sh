@@ -64,7 +64,7 @@ sleep 2
 (
   ulimit -f 65536
   exec timeout --foreground 360s adb logcat -v threadtime -b main -b system -b crash \
-    AuroraLabSmoke:V AuroraLab:V AuroraPreview:V AuroraBrowser:V AndroidRuntime:V ActivityManager:I ActivityTaskManager:I \
+    AuroraComparison:V AuroraLabSmoke:V AuroraLab:V AuroraPreview:V AuroraBrowser:V AndroidRuntime:V ActivityManager:I ActivityTaskManager:I \
     lowmemorykiller:V SurfaceFlinger:W HWUI:W OpenGLRenderer:W EGL_emulation:W Vulkan:W libc:F DEBUG:V '*:S'
 ) > "${artifact_prefix}-logcat-live.txt" 2>&1 &
 logcat_pid=$!
@@ -102,6 +102,13 @@ echo "Aurora native lab: invoking native entry-point instrumentation"
         fi
       done
     done
+    if [[ "$suite" == regular || "$suite" == comparison ]]; then
+      image="${artifact_prefix}-comparison-scroll-failure.png"
+      if [[ ! -e "$image" ]] && grep -Fq "AURORA_ANDROID_LAB_PHASE comparison-scroll-failure:" \
+        "${artifact_prefix}-instrumentation.log" "${artifact_prefix}-logcat-live.txt"; then
+        timeout 4s adb exec-out screencap -p > "$image" 2>/dev/null || true
+      fi
+    fi
     if [[ "$suite" == sunny || "$suite" == sunny-software || "$suite" == sunny-alt-hardware ]]; then
       for phase in sunny-title-ready sunny-playing sunny-failed; do
         image="${artifact_prefix}-${phase}.png"

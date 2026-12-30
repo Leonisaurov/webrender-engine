@@ -89,7 +89,8 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             final Activity labActivity=lab;
             View toolsPanel = waitDevTools(labActivity);
             tapView(view(lab,"Inspect element visually",Button.class));
-            waitForSurface(surface,"Invocar",15);
+            // The renderer can either cull offscreen text or preserve its command.
+            // Do not require a culled marker before physically revealing it.
             // The display list may include text below the viewport, and a docked
             // panel changes CSS layout asynchronously. Seek a real visible point.
             ensureVisibleRuneForPick(labActivity,surface);
@@ -263,10 +264,11 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                     && ((canvas.getRight() <= web.getLeft()) || (canvas.getBottom() <= web.getTop()))
                     && web.getClipBounds() == null);
             phase("comparison-side-ok");
-            waitForUi("Linked side root position",()->Double.isFinite(auroraRootY(comparisonActivity)));
+            waitLinkedScrollReady(comparisonActivity,canvas,web,"side");
             double sideBefore=readRootY(comparisonActivity);
+            phase("comparison-side-before:"+readScrollDiagnostic(comparisonActivity,canvas,web));
             swipeViewport(canvas,0.5f,0.78f,0.25f);
-            waitForUi("Aurora side scroll reaches reference",()->alignedAfter(comparisonActivity,web,sideBefore));
+            waitLinkedScrollAligned(comparisonActivity,canvas,web,sideBefore,"side");
             phase("comparison-side-scroll-sync-ok");
 
             tapView(view(comparison, "Comparison mode Slider", Button.class));
@@ -296,16 +298,20 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             phase("comparison-divider-ok");
             onMainBounded(()->split.setProgress(50));
             waitForUi("Centered wipe for two-way scroll",()->web.getClipBounds()!=null&&Math.abs(web.getClipBounds().left-web.getWidth()/2)<=2);
+            waitLinkedScrollReady(comparisonActivity,canvas,web,"wipe");
             double auroraBefore=readRootY(comparisonActivity);
+            phase("comparison-wipe-aurora-before:"+readScrollDiagnostic(comparisonActivity,canvas,web));
             swipeViewport(canvas,0.30f,0.80f,0.28f);
-            waitForUi("Aurora wipe scroll reaches reference",()->alignedAfter(comparisonActivity,web,auroraBefore));
+            waitLinkedScrollAligned(comparisonActivity,canvas,web,auroraBefore,"wipe-aurora");
             phase("comparison-wipe-aurora-scroll-ok");
             double referenceBefore=readRootY(comparisonActivity);
+            phase("comparison-wipe-reference-before:"+readScrollDiagnostic(comparisonActivity,canvas,web));
             swipeViewport(web,0.80f,0.80f,0.30f);
-            waitForUi("Reference wipe scroll reaches Aurora",()->alignedAfter(comparisonActivity,web,referenceBefore));
+            waitLinkedScrollAligned(comparisonActivity,canvas,web,referenceBefore,"wipe-reference");
             phase("comparison-wipe-reference-scroll-ok");
             onMainBounded(()->web.scrollTo(0,0));
-            waitForUi("Reference resets linked root",()->Math.abs(auroraRootY(comparisonActivity))<2&&Math.abs(webCssRootY(web))<2);
+            try {waitForUi("Reference resets linked root",()->Math.abs(auroraRootY(comparisonActivity))<2&&Math.abs(webCssRootY(web))<2);}
+            catch(AssertionError failure){comparisonScrollFailure(comparisonActivity,canvas,web,"reference-reset",failure);}
             result.putString("scrollSync","AURORA_ANDROID_COMPARISON_SCROLL_SYNC_OK side Aurora→reference and wipe both directions in CSS pixels");
 
             tapView(view(comparison, "Comparison mode Aurora", Button.class));
@@ -620,6 +626,57 @@ public final class AuroraLabInstrumentation extends Instrumentation {
         touchScreen(bounds.centerX(), bounds.centerY());
     }
 
+    private static Object reflectedField(Object owner,String name) {
+        if(owner==null)return null;
+        try {
+            java.lang.reflect.Field field=owner.getClass().getDeclaredField(name);field.setAccessible(true);
+            return field.get(owner);
+        }catch(ReflectiveOperationException error){throw new RuntimeException(error);}
+    }
+    private static boolean linkedScrollReady(Activity owner,View canvas,WebView web) {
+        Object root=reflectedField(owner,"lastRootScroll");
+        if(root==null)return false;
+        double maxY=((Number)reflectedField(root,"maxY")).doubleValue();
+        float scale=web.getScale();
+        double refMax=web.getContentHeight()*scale-web.getHeight();
+        return Boolean.TRUE.equals(reflectedField(owner,"linkAttached"))
+                &&Boolean.TRUE.equals(reflectedField(owner,"referenceReady"))
+                &&Boolean.FALSE.equals(reflectedField(owner,"referenceReflowing"))
+                &&Double.isFinite(maxY)&&maxY>40&&Float.isFinite(scale)&&scale>0&&refMax>40
+                &&canvas.isShown()&&web.isShown()&&!canvas.isLayoutRequested()&&!web.isLayoutRequested()
+                &&Math.abs(((Number)reflectedField(root,"y")).doubleValue()-webCssRootY(web))<3;
+    }
+    private String readScrollDiagnostic(Activity owner,View canvas,WebView web) {
+        final String[] value={""};onMainBounded(()->{
+            Object root=reflectedField(owner,"lastRootScroll");
+            String rootText=root==null?"null":"gen="+reflectedField(root,"generation")
+                    +" x="+reflectedField(root,"x")+" y="+reflectedField(root,"y")
+                    +" maxY="+reflectedField(root,"maxY");
+            TextView status=view(owner,"Linked comparison scroll status",TextView.class);
+            value[0]="aurora{"+rootText+"} webY="+webCssRootY(web)+" scale="+web.getScale()
+                    +" webContent="+web.getContentHeight()+" refReady="+reflectedField(owner,"referenceReady")
+                    +" linked="+reflectedField(owner,"linkAttached")+" reflow="+reflectedField(owner,"referenceReflowing")
+                    +" requested="+reflectedField(owner,"latestRequested")+" applied="+reflectedField(owner,"latestApplied")
+                    +" view="+describeBounds(canvas)+" web="+describeBounds(web)
+                    +" status="+(status==null?"missing":status.getText());
+        });return value[0];
+    }
+    private void waitLinkedScrollReady(Activity owner,View canvas,WebView web,String label) {
+        try {waitForUi("Both scrollable views ready: "+label,()->linkedScrollReady(owner,canvas,web));}
+        catch(AssertionError failure){comparisonScrollFailure(owner,canvas,web,label+"-readiness",failure);}
+    }
+    private void waitLinkedScrollAligned(Activity owner,View canvas,WebView web,double before,String label) {
+        try {waitForUi("Linked scrolling physical gesture: "+label,()->alignedAfter(owner,web,before));}
+        catch(AssertionError failure){comparisonScrollFailure(owner,canvas,web,label+"-alignment",failure);}
+        phase("comparison-scroll-aligned:"+label+":"+readScrollDiagnostic(owner,canvas,web));
+    }
+    private void comparisonScrollFailure(Activity owner,View canvas,WebView web,String label,AssertionError failure) {
+        String evidence=readScrollDiagnostic(owner,canvas,web);
+        phase("comparison-scroll-failure:"+label+":"+evidence);
+        // Preserve the still-visible comparator for CI before Activity teardown.
+        SystemClock.sleep(2000);
+        throw new AssertionError(failure.getMessage()+"; "+evidence,failure);
+    }
     private double readRootY(Activity owner) {
         final double[] value={Double.NaN};
         onMainBounded(()->value[0]=auroraRootY(owner));
@@ -647,10 +704,12 @@ public final class AuroraLabInstrumentation extends Instrumentation {
         final float[] points=new float[4];
         onMainBounded(()->{
             int[] where=new int[2];viewport.getLocationOnScreen(where);
-            points[0]=points[2]=where[0]+viewport.getWidth()*xFraction;
-            points[1]=where[1]+viewport.getHeight()*y0;
-            points[3]=where[1]+viewport.getHeight()*y1;
+            Rect visible=new Rect();require(viewport.getLocalVisibleRect(visible)&&!visible.isEmpty(),"Cannot swipe a hidden viewport");
+            points[0]=points[2]=where[0]+visible.left+visible.width()*xFraction;
+            points[1]=where[1]+visible.top+visible.height()*y0;
+            points[3]=where[1]+visible.top+visible.height()*y1;
         });
+        phase("native-swipe:"+points[0]+","+points[1]+"→"+points[2]+","+points[3]);
         dragScreen(points[0],points[1],points[2],points[3]);
     }
 
