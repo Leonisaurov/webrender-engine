@@ -362,10 +362,12 @@ final class AuroraSurfaceFixtureTest {
         Bitmap bitmap = AuroraSurfaceView.renderForFixtureTest(list, 120, 136);
         try {
             int strokeInk = countOpaquePixels(bitmap, 4, 4, 64, 60);
-            int fillInk = countOpaquePixels(bitmap, 4, 68, 64, 124);
-            require(strokeInk > 0 && strokeInk < fillInk,
-                    "strokeText draws glyph outlines instead of filling their interior"
-                            + " (strokePixels=" + strokeInk + ", fillPixels=" + fillInk
+            int strokeInteriorInk = countOpaquePixels(bitmap, 20, 22, 28, 28);
+            int fillInteriorInk = countOpaquePixels(bitmap, 20, 90, 28, 96);
+            require(strokeInk > 0 && strokeInteriorInk == 0 && fillInteriorInk > 0,
+                    "strokeText leaves the solid glyph interior empty while fillText colors it"
+                            + " (strokePixels=" + strokeInk + ", strokeInteriorPixels=" + strokeInteriorInk
+                            + ", fillInteriorPixels=" + fillInteriorInk
                             + ", strokeStyle=" + commands.get(0).textStroke
                             + ", strokeWidth=" + commands.get(0).width
                             + ", fontSize=" + commands.get(0).fontSize + ")");
