@@ -373,6 +373,14 @@ try{
   assert.ok(afterBurst<=beforeBurst-18,JSON.stringify({beforeBurst,afterBurst}));
   await page.waitForFunction(after=>Number(window.__ENGINE__.document.getElementById('stamina-label').textContent.split(' / ')[0])>after,afterBurst,{timeout:5000});
   console.log('PLAYGROUND_CLAVOPOLIS_STAMINA_OK');
+  // Capacity and recovery are independently purchasable.
+  await gameClick('buy-stamina');
+  await page.waitForFunction(()=>window.__ENGINE__.document.getElementById('stamina-label').textContent.endsWith(' / 115'),null,{timeout:5000});
+  assert.equal(await stat('recovery-info'),'Nivel 0 · 8/s descansando');
+  await gameClick('buy-recovery');
+  await page.waitForFunction(()=>window.__ENGINE__.document.getElementById('recovery-info').textContent==='Nivel 1 · 10/s descansando',null,{timeout:5000});
+  assert.ok((await stat('stamina-label')).endsWith(' / 115'));
+  console.log('PLAYGROUND_CLAVOPOLIS_RECOVERY_UPGRADE_OK');
   // Migrate a pre-upgrade user draft, preserve it while playing an example,
   // and fork subsequent edited examples to a different custom slot.
   const legacy={html:'<main id="private-draft">Mi borrador</main>',css:'main { color: gold; }',lua:'print("BORRADOR_LEGACY")'};
