@@ -34,6 +34,21 @@ const valid = () => validateLabReport(reportFixture(), fixtures, wpt, normative)
 test('accepts exact selected records and typed provenance', () => assert.equal(valid().assertions, fixtures.cases.reduce((n, c) => n + c.assertions.length, 0)));
 test('counts measured Aurora conformance failures separately from execution failures', () => { const r=reportFixture(); const c=r.cases[0]; c.assertions[0].aurora=false; Object.assign(c.assertions[0],classifyAssertion(c.assertions[0].expected,false,c.assertions[0].chromium)); r.counts.assertionsPassed--; r.counts.assertionsFailed++; r.counts.casesWithAuroraConformanceFailure=1; r.counts.exactAuroraChromiumAgreement--; assert.equal(validateLabReport(r,fixtures,wpt,normative).casesWithAuroraConformanceFailure,1); });
 test('rejects a case-failure total that confuses conformance and execution failures', () => { const r=reportFixture(); r.counts.casesWithAuroraConformanceFailure=1; assert.throws(() => validateLabReport(r,fixtures,wpt,normative), /Report totals/); });
+test('unsupported assertions cannot inflate exact guest/oracle agreement', () => {
+  const r=reportFixture();
+  const c=r.cases[0];
+  c.executionStatus='UNSUPPORTED';
+  for (const a of c.assertions) a.measurementStatus='UNSUPPORTED';
+  r.counts.casesMeasured--;
+  r.counts.casesUnsupported++;
+  r.counts.assertionsExecuted-=c.assertions.length;
+  r.counts.assertionsPassed-=c.assertions.length;
+  // This intentionally keeps the old, invalid total. The independent report
+  // validator must derive agreement only from measured assertion records.
+  assert.throws(() => validateLabReport(r,fixtures,wpt,normative), /Report totals/);
+  r.counts.exactAuroraChromiumAgreement-=c.assertions.length;
+  assert.equal(validateLabReport(r,fixtures,wpt,normative).measuredAssertions, r.counts.assertionsExecuted);
+});
 test('validates frozen selection totals and fixture links', () => assert.equal(validateSelectionManifest(webSelection,fixtures,wpt,inventory).wptFiles, wpt.files.length));
 test('rejects selection totals that were manually mismatched', () => { const selection=structuredClone(webSelection); selection.counts.uniqueCapabilityIds++; assert.throws(() => validateSelectionManifest(selection,fixtures,wpt,inventory), /selection counts/); });
 test('rejects an ungrouped fixture omitted from the frozen selection', () => { const selection=structuredClone(webSelection); for (const group of selection.groups) group.cases=group.cases.filter(id=>id!=='webidl-eventtarget'); selection.groups=selection.groups.filter(group=>group.cases.length); selection.counts.groups=selection.groups.length; assert.throws(() => validateSelectionManifest(selection,fixtures,wpt,inventory), /omits one or more frozen fixture cases/); });
@@ -47,7 +62,7 @@ test('detects incorrect event ordering exactly', () => assert.equal(classifyAsse
 test('rejects an unclassified exposure/behavior assertion kind', () => { const r=reportFixture(); delete r.cases[0].assertions[0].evidenceKind; assert.throws(() => validateLabReport(r,fixtures,wpt,normative), /assertion evidence kind/); });
 test('rejects missing expected assertion records', () => { const r=reportFixture(); r.cases[0].assertions.pop(); assert.throws(() => validateLabReport(r,fixtures,wpt,normative), /Missing expected assertions/); });
 test('rejects zero executed cases and assertions', () => { const r=reportFixture(); r.cases=[]; r.counts.casesExecuted=0; r.counts.assertionsExecuted=0; assert.throws(() => validateLabReport(r,fixtures,wpt,normative), /Missing expected case records or zero executed cases/); });
-test('preserves a timeout without counting its assertions as executed', () => { const r=reportFixture(); const c=r.cases.find(c=>c.id==='classic-microtask-lifecycle'); c.executionStatus='TIMED_OUT'; for(const a of c.assertions)a.measurementStatus='TIMED_OUT'; r.counts.casesMeasured--; r.counts.casesTimedOut=1; r.counts.assertionsExecuted-=c.assertions.length; r.counts.assertionsPassed-=c.assertions.length; assert.equal(validateLabReport(r,fixtures,wpt,normative).measuredAssertions,r.counts.assertionsExecuted); });
+test('preserves a timeout without counting its assertions as executed', () => { const r=reportFixture(); const c=r.cases.find(c=>c.id==='classic-microtask-lifecycle'); c.executionStatus='TIMED_OUT'; for(const a of c.assertions)a.measurementStatus='TIMED_OUT'; r.counts.casesMeasured--; r.counts.casesTimedOut=1; r.counts.assertionsExecuted-=c.assertions.length; r.counts.assertionsPassed-=c.assertions.length; r.counts.exactAuroraChromiumAgreement-=c.assertions.length; assert.equal(validateLabReport(r,fixtures,wpt,normative).measuredAssertions,r.counts.assertionsExecuted); });
 test('rejects host execution substituted for the guest runtime', () => { const r=reportFixture(); r.runtime.identityProbe.hostHasGuestGlobal=true; assert.throws(() => validateLabReport(r,fixtures,wpt,normative), /actual QuickJS guest identity/); });
 test('rejects missing WPT source metadata', () => { const r=reportFixture(); delete r.cases[0].upstream.path; assert.throws(() => validateLabReport(r,fixtures,wpt,normative), /WPT source metadata/); });
 test('rejects missing WPT revision metadata', () => { const r=reportFixture(); delete r.corpus.wptRevision; assert.throws(() => validateLabReport(r,fixtures,wpt,normative), /WPT revision/); });

@@ -60,7 +60,7 @@
     "dependencyInstall": "bun install --frozen-lockfile"
   },
   "evidence": {
-    "candidateSha": "1523d45d23d00c191c4e1d8e2b0823598d5965c4",
+    "candidateSha": "0cf386e359b11f0d53fd69fe9eac0c9ac9ad06af",
     "ciRuns": [
       {
         "workflow": "JS fidelity inventory validation",
@@ -119,6 +119,55 @@
         "conclusion": "conformance-failure; 19 Aurora assertion failures preserved; Chromium normative expectations and harness integrity passed",
         "artifactId": "18218331171",
         "artifactSha256": "8a865f2392b0e4af73f62350741ef0c8d4506996e75144c871bfaa2ef951ede2"
+      },
+      {
+        "workflow": "JS fidelity Web API differential baseline",
+        "runId": "52708860615",
+        "jobId": "163125848422",
+        "candidateSha": "0cf386e359b11f0d53fd69fe9eac0c9ac9ad06af",
+        "conclusion": "completed; measured Aurora conformance failures",
+        "artifactId": "18223606425"
+      },
+      {
+        "workflow": "JS fidelity inventory validation",
+        "runId": "52708860750",
+        "jobId": "163125848331",
+        "candidateSha": "0cf386e359b11f0d53fd69fe9eac0c9ac9ad06af",
+        "conclusion": "success"
+      },
+      {
+        "workflow": "JS fidelity Test262 WASM baseline",
+        "runId": "52708860601",
+        "jobId": "163125848232",
+        "candidateSha": "0cf386e359b11f0d53fd69fe9eac0c9ac9ad06af",
+        "conclusion": "conformance-failure; 507 passed, 29 failed",
+        "artifactId": "18223725668"
+      },
+      {
+        "workflow": "Aurora integration core qualification",
+        "runId": "52708860589",
+        "attempt": 2,
+        "candidateSha": "0cf386e359b11f0d53fd69fe9eac0c9ac9ad06af",
+        "conclusion": "success; 31 distinct expected jobs passed",
+        "completedGridJobId": "163128139306",
+        "gridArtifactId": "18224065240",
+        "npmJobId": "163128138845",
+        "npm": "152/152",
+        "duplicateQueuedGridEntries": 8
+      },
+      {
+        "workflow": "Aurora Graphics Phase X-A/X-B/X-C/X-D",
+        "runId": "52708860579",
+        "jobId": "163125848048",
+        "candidateSha": "0cf386e359b11f0d53fd69fe9eac0c9ac9ad06af",
+        "conclusion": "success"
+      },
+      {
+        "workflow": "Aurora Media Phase XI",
+        "runId": "52708860621",
+        "jobId": "163125848099",
+        "candidateSha": "0cf386e359b11f0d53fd69fe9eac0c9ac9ad06af",
+        "conclusion": "success"
       }
     ],
     "js0aChecks": [
@@ -141,6 +190,15 @@
         "unexpectedOmissions": 0
       },
       "candidateCi": {
+        "runId": "52708860601",
+        "jobId": "163125848232",
+        "artifactId": "18223725668",
+        "candidateSha": "0cf386e359b11f0d53fd69fe9eac0c9ac9ad06af",
+        "url": "https://github.com/Leonisaurov/webrender-engine/actions/runs/52708860601",
+        "artifactDownload": "https://github.com/Leonisaurov/webrender-engine/actions/runs/52708860601/artifacts/18223725668",
+        "status": "complete baseline; 536 variants executed; 507 passed, 29 failed; historical failures preserved"
+      },
+      "historicalCandidateCi": {
         "runId": "52696039424",
         "jobId": "163083956037",
         "artifactId": "18217518821",
@@ -151,6 +209,99 @@
       }
     },
     "wptResults": {
+      "repository": "https://github.com/web-platform-tests/wpt.git",
+      "revision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "selectedSourceFiles": 34,
+      "wptDerivedAdaptations": 34,
+      "unmodifiedUpstreamFilePasses": 0,
+      "casesSelected": 35,
+      "casesExecuted": 35,
+      "casesMeasured": 34,
+      "executionFailureCases": 0,
+      "casesWithAuroraConformanceFailure": 9,
+      "chromiumNormativeDiscrepancyCases": 0,
+      "assertionsSelected": 120,
+      "assertionsMeasured": 119,
+      "auroraAssertionsPassed": 100,
+      "auroraAssertionsFailed": 19,
+      "chromiumNormativePassed": 119,
+      "chromiumNormativeFailed": 0,
+      "exactAuroraChromiumAgreement": 100,
+      "unsupportedPrerequisites": 1,
+      "timeouts": 0,
+      "unexpectedOmissions": 0,
+      "harnessIntegrity": "24/24",
+      "existingRegressions": {
+        "functional": "187/187",
+        "interactions": "13/13"
+      }
+    },
+    "differentialResults": {
+      "selectionManifest": "docs/js-fidelity/web-api-selection.json",
+      "fixtureManifest": "docs/js-fidelity/differential-fixtures.json",
+      "normativeReferences": "docs/js-fidelity/web-api-normative-references.json",
+      "pinnedWptRevision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "candidateSha": "0cf386e359b11f0d53fd69fe9eac0c9ac9ad06af",
+      "runId": "52708860615",
+      "jobId": "163125848422",
+      "artifactId": "18223606425",
+      "artifactSha256": "sha256:6f93d3687d807c003790c3f37f9b887049818b78dcaaf3030a72fc171f711ae7",
+      "url": "https://github.com/Leonisaurov/webrender-engine/actions/runs/52708860615",
+      "artifactDownload": "https://github.com/Leonisaurov/webrender-engine/actions/runs/52708860615/artifacts/18223606425",
+      "cases": {
+        "selected": 35,
+        "executed": 35,
+        "measured": 34,
+        "executionFailures": 0,
+        "auroraConformanceFailures": 9,
+        "chromiumNormativeDiscrepancies": 0,
+        "unsupported": 1,
+        "timeouts": 0,
+        "omissions": 0
+      },
+      "assertions": {
+        "selected": 120,
+        "measured": 119,
+        "auroraPassed": 100,
+        "auroraFailed": 19,
+        "chromiumNormativePassed": 119,
+        "chromiumNormativeFailed": 0,
+        "measuredExactAgreement": 100,
+        "historicalArtifactReportedAgreement": 101,
+        "historicalValuePreserved": true
+      },
+      "agreementAccountingCorrection": "runner and independent validator require measurementStatus=MEASURED; unsupported values do not count as agreement",
+      "integritySelfTests": "24/24",
+      "cssCoordination": {
+        "remoteBranchHead": "e84039a4adc13fc97da2cc88394af9f79ab758df",
+        "draftPrHead": "dd4b6d5b629b336eae5391e9c154b139a1df5dd0",
+        "draftPr": 7,
+        "cssChrome": "158.0.8127.0",
+        "jsChrome": "158.0.8127.88"
+      }
+    },
+    "candidateShaStatus": "Candidate 0cf386e359b11f0d53fd69fe9eac0c9ac9ad06af has completed inventory, differential, Test262, Core, Graphics and Media candidate qualification. Core run 52708860589 attempt 2 succeeded; 31 distinct expected job names passed. Duplicate grid-gap job records are retained but not counted as distinct suites. Differential has 19 measured Aurora failures and one unsupported prerequisite; Test262 has 29 historical failures.",
+    "pageIntegration": {
+      "test": "tests/js0b-page-integration.mjs",
+      "local": "7 passed, 0 failed",
+      "checks": [
+        "classic script",
+        "exception propagation",
+        "Promise completion",
+        "async/await completion",
+        "separate-context isolation",
+        "disposal",
+        "production interrupt"
+      ],
+      "candidateCiRunId": "52689699036"
+    },
+    "cancelledDuplicateDispatch": {
+      "runId": "52689716438",
+      "headSha": "cf96a0ce48baa081824d77be6371a88c0bd66063",
+      "disposition": "Cancelled after the corresponding push-triggered exact-SHA qualification had started. Not a completed run and not counted as qualification evidence."
+    },
+    "test262FailureDispositions": "docs/js-fidelity/test262-failure-dispositions.json; all 29 original failed variants classified, historical 507/29 outcomes preserved",
+    "historicalWptResultsJS0C1": {
       "repository": "https://github.com/web-platform-tests/wpt.git",
       "revision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
       "selectedSourceFiles": 14,
@@ -184,7 +335,7 @@
         ]
       }
     },
-    "differentialResults": {
+    "historicalDifferentialResultsJS0C1": {
       "selectionManifest": "docs/js-fidelity/web-api-selection.json",
       "fixtureManifest": "docs/js-fidelity/differential-fixtures.json",
       "normativeReferences": "docs/js-fidelity/web-api-normative-references.json",
@@ -230,31 +381,34 @@
         "disposition": "CSS branch inspected read-only; JS uses the same Chrome 158 major line with a different patch version. Preserve independent oracle identities until coordinator chooses a cumulative shared pin."
       }
     },
-    "candidateShaStatus": "1523d45d23d00c191c4e1d8e2b0823598d5965c4 passed inventory validation, the differential evidence integrity validator and all 19/19 differential integrity checks. The matched corpus completed 15/15 cases and 57/57 assertions; Aurora had 19 conformance failures and Chromium had 0 normative mismatches. Existing browser regressions passed in exact-SHA CI. The unchanged Test262 workflow also ran automatically: 536 variants executed, 507 passed and 29 failed, with artifacts retained.",
-    "pageIntegration": {
-      "test": "tests/js0b-page-integration.mjs",
-      "local": "7 passed, 0 failed",
-      "checks": [
-        "classic script",
-        "exception propagation",
-        "Promise completion",
-        "async/await completion",
-        "separate-context isolation",
-        "disposal",
-        "production interrupt"
-      ],
-      "candidateCiRunId": "52689699036"
-    },
-    "cancelledDuplicateDispatch": {
-      "runId": "52689716438",
-      "headSha": "cf96a0ce48baa081824d77be6371a88c0bd66063",
-      "disposition": "Cancelled after the corresponding push-triggered exact-SHA qualification had started. Not a completed run and not counted as qualification evidence."
-    },
-    "test262FailureDispositions": "docs/js-fidelity/test262-failure-dispositions.json; all 29 original failed variants classified, historical 507/29 outcomes preserved"
+    "coreQualification": {
+      "runId": "52708860589",
+      "attempt": 2,
+      "candidateSha": "0cf386e359b11f0d53fd69fe9eac0c9ac9ad06af",
+      "conclusion": "success",
+      "distinctExpectedJobNames": 31,
+      "successfulDistinctExpectedJobNames": 31,
+      "gridGap": {
+        "completedJobId": "163128139306",
+        "diagnosticArtifactId": "18224065240",
+        "diagnosticUrl": "https://github.com/Leonisaurov/webrender-engine/actions/runs/52708860589/artifacts/18224065240"
+      },
+      "npm": {
+        "jobId": "163128138845",
+        "passed": 152,
+        "failed": 0
+      },
+      "apiListing": {
+        "sameNamedGridJobEntries": 9,
+        "completed": 1,
+        "duplicateQueued": 8,
+        "disposition": "preserved as duplicate API entries; not counted as distinct suite results"
+      }
+    }
   },
   "inventory": {
     "schemaVersion": 2,
-    "members": 1790,
+    "members": 1848,
     "interfaces": 64,
     "generatedTables": 7,
     "validator": "scripts/validate-js-fidelity-inventory.mjs",
@@ -263,10 +417,28 @@
   },
   "js0c2": {
     "startingCandidateSha": "63612cddd86f09b5004f39d13d940936ff2542b5",
+    "baselineCandidateSha": "0cf386e359b11f0d53fd69fe9eac0c9ac9ad06af",
     "wptRevision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
     "wptSelectedSources": 34,
-    "differentialFixtures": 23,
-    "executionEvidence": "pending exact-candidate GitHub Actions run",
+    "differentialFixtures": 35,
+    "selectedAssertions": 120,
+    "measuredAssertions": 119,
+    "executionEvidence": {
+      "runId": "52708860615",
+      "jobId": "163125848422",
+      "artifactId": "18223606425",
+      "casesSelected": 35,
+      "casesExecuted": 35,
+      "casesMeasured": 34,
+      "auroraPassed": 100,
+      "auroraFailed": 19,
+      "chromiumNormativePassed": 119,
+      "unsupported": 1,
+      "timeouts": 0,
+      "omissions": 0,
+      "correctedMeasuredAgreement": 100,
+      "historicalReportedAgreement": 101
+    },
     "openSourceCensusFindings": [
       "JS0A-SURF-ANDROID-BOOTSTRAP",
       "JS0A-SURF-WEB-BOOTSTRAP",
@@ -286,6 +458,22 @@
       "auroraFailed": 19,
       "chromiumNormativePassed": 57,
       "harnessIntegrity": "19/19"
+    },
+    "coreCensus": {
+      "file": "docs/js-fidelity/core-bootstrap-census.json",
+      "webGlobalRegistrations": 67,
+      "androidGlobalRegistrationEntries": 165,
+      "androidUniqueGlobalNames": 164,
+      "coreGlobalNames": 153,
+      "inventoryRowsAdded": 58,
+      "existingPlatformClassificationsCorrected": 4,
+      "androidGuestRpcOperations": 119,
+      "androidDispatchHandlers": 119,
+      "missingOperations": 0,
+      "handlerOnly": 5,
+      "duplicateOperations": 0,
+      "ambiguousRoutes": 0,
+      "disposition": "web, Android and RPC source surfaces remain partial"
     }
   }
 }

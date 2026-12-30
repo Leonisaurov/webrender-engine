@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { reconcileGeneratedMembers, validateInventory } from '../scripts/validate-js-fidelity-inventory.mjs';
+import { extractCoreSourceEvidence, validateCoreSourceManifest } from '../scripts/js-core-source-census.mjs';
+import { readFile as readCoreManifest } from 'node:fs/promises';
 
 const baseline = JSON.parse(await readFile(new URL('../docs/js-fidelity/inventory.json', import.meta.url), 'utf8'));
 const copy = () => structuredClone(baseline);
@@ -36,3 +38,55 @@ test('generated-table reconciliation reports missing, unexpected, and duplicate 
   });
 });
 test('rejects inconsistent summary totals', async () => rejects(x => { x.summary.counts.members++; }, 'inconsistent totals: summary.counts.members'));
+test('reconciles Android guest RPC registrations to dispatch consumers', async () => {
+  const manifest=JSON.parse(await readCoreManifest(new URL('../docs/js-fidelity/core-bootstrap-census.json',import.meta.url),'utf8'));
+  const errors=await validateCoreSourceManifest(manifest);
+  assert.deepEqual(errors,[]);
+  const evidence=await extractCoreSourceEvidence();
+  assert.equal(evidence.androidRpc.length,119);
+  assert.equal(evidence.androidHandlerOnly.length,5);
+  assert.ok(evidence.androidRpc.every(item=>item.classification==='internal-transport'&&item.hostDispatch.consumer));
+});
+test('rejects an omitted Android guest RPC operation', async () => {
+  const manifest=JSON.parse(await readCoreManifest(new URL('../docs/js-fidelity/core-bootstrap-census.json',import.meta.url),'utf8'));
+  manifest.androidRpc.pop();
+  assert.ok((await validateCoreSourceManifest(manifest)).some(error=>error.includes('androidRpc does not match current source extraction')));
+});
+test('rejects duplicate and unexpected Android RPC operations', async () => {
+  const manifest=JSON.parse(await readCoreManifest(new URL('../docs/js-fidelity/core-bootstrap-census.json',import.meta.url),'utf8'));
+  manifest.androidRpc.push(structuredClone(manifest.androidRpc[0]));
+  const errors=await validateCoreSourceManifest(manifest);
+  assert.ok(errors.some(error=>error.includes('duplicate Android RPC operations')));
+  assert.ok(errors.some(error=>error.includes('androidRpc does not match current source extraction')));
+});
+test('rejects an unexpected Android RPC operation even when unique', async () => {
+  const manifest=JSON.parse(await readCoreManifest(new URL('../docs/js-fidelity/core-bootstrap-census.json',import.meta.url),'utf8'));
+  manifest.androidRpc.push({...structuredClone(manifest.androidRpc[0]), operation:'rpc.not-in-source'});
+  const errors=await validateCoreSourceManifest(manifest);
+  assert.ok(errors.some(error=>error.includes('androidRpc does not match current source extraction')));
+});
+test('rejects an incorrectly associated RPC owner or host route', async () => {
+  const manifest=JSON.parse(await readCoreManifest(new URL('../docs/js-fidelity/core-bootstrap-census.json',import.meta.url),'utf8'));
+  manifest.androidRpc.find(item=>item.operation==='node.call').hostDispatch.consumer='navigator';
+  assert.ok((await validateCoreSourceManifest(manifest)).some(error=>error.includes('androidRpc does not match current source extraction')));
+});
+test('rejects public API classification for a private RPC transport operation', async () => {
+  const manifest=JSON.parse(await readCoreManifest(new URL('../docs/js-fidelity/core-bootstrap-census.json',import.meta.url),'utf8'));
+  manifest.androidRpc[0].classification='public-web-api';
+  assert.ok((await validateCoreSourceManifest(manifest)).some(error=>error.includes('androidRpc does not match current source extraction')));
+});
+test('rejects a missing source-backed core global inventory row', async () => rejects(x => { x.members=x.members.filter(item=>item.id!=='global.Node'); }, 'core bootstrap global Node: missing GlobalThis inventory row'));
+test('rejects an implemented status without a source registration', async () => rejects(x => { x.members.find(item=>item.id==='global.Node').android.implementation='absent'; }, 'source registration exists but android inventory says absent'));
+test('rejects a missing required bootstrap/RPC source surface', async () => {
+  const manifest=JSON.parse(await readCoreManifest(new URL('../docs/js-fidelity/core-bootstrap-census.json',import.meta.url),'utf8'));
+  manifest.surfaces=manifest.surfaces.filter(item=>item.id!=='JS0A-SURF-RPC');
+  assert.ok((await validateCoreSourceManifest(manifest)).some(error=>error.includes('core census missing required surface JS0A-SURF-RPC')));
+});
+test('keeps Node and EventTarget global exposure distinct by platform', async () => {
+  const node=baseline.members.find(item=>item.id==='global.Node');
+  const eventTarget=baseline.members.find(item=>item.id==='global.EventTarget');
+  assert.equal(node.web.implementation,'absent');
+  assert.equal(node.android.implementation,'implemented');
+  assert.equal(eventTarget.web.implementation,'absent');
+  assert.equal(eventTarget.android.implementation,'implemented');
+});

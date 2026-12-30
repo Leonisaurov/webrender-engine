@@ -1,0 +1,4110 @@
+{
+  "schemaVersion": 1,
+  "generatedBy": "scripts/js-core-source-census.mjs --write",
+  "surfaces": [
+    {
+      "id": "JS0A-SURF-WEB-BOOTSTRAP",
+      "disposition": "partial",
+      "auditedScopes": [
+        {
+          "path": "src/engine/js/runtime.ts",
+          "startLine": 1608,
+          "endLine": 3018,
+          "owner": "ScriptRuntime.installGlobals"
+        },
+        {
+          "path": "src/engine/js/traversal.ts",
+          "startLine": 2,
+          "endLine": 230,
+          "owner": "NODE_TRAVERSAL_API_SOURCE"
+        },
+        {
+          "path": "src/engine/js/geometry.ts",
+          "startLine": 2,
+          "endLine": 347,
+          "owner": "DOM_MATRIX_API_SOURCE"
+        },
+        {
+          "path": "src/engine/js/selection.ts",
+          "startLine": 2,
+          "endLine": 535,
+          "owner": "SELECTION_API_SOURCE"
+        }
+      ],
+      "remaining": [
+        "owner-qualified reconciliation of all wrapper prototypes, factory-returned objects, descriptors, constructor aliases, and direct host callbacks outside the extracted name manifest"
+      ]
+    },
+    {
+      "id": "JS0A-SURF-ANDROID-BOOTSTRAP",
+      "disposition": "partial",
+      "auditedScopes": [
+        {
+          "path": "android/engine/guest-runtime.ts",
+          "startLine": 289,
+          "endLine": 1061,
+          "owner": "BOOTSTRAP embedded guest source"
+        },
+        {
+          "path": "android/engine/guest-runtime.ts",
+          "startLine": 150,
+          "endLine": 246,
+          "owner": "INTERSECTION_OBSERVER_SOURCE"
+        },
+        {
+          "path": "src/engine/js/traversal.ts",
+          "startLine": 2,
+          "endLine": 230,
+          "owner": "NODE_TRAVERSAL_API_SOURCE"
+        },
+        {
+          "path": "src/engine/js/geometry.ts",
+          "startLine": 2,
+          "endLine": 347,
+          "owner": "DOM_MATRIX_API_SOURCE"
+        },
+        {
+          "path": "src/engine/js/selection.ts",
+          "startLine": 2,
+          "endLine": 535,
+          "owner": "SELECTION_API_SOURCE"
+        }
+      ],
+      "remaining": [
+        "source-derived owner/member extraction for prototype methods, accessors, descriptor tables, prefix/indexed rules, and factory-returned wrappers across the embedded bootstrap"
+      ]
+    },
+    {
+      "id": "JS0A-SURF-RPC",
+      "disposition": "partial",
+      "auditedScopes": [
+        {
+          "path": "android/engine/guest-runtime.ts",
+          "startLine": 1537,
+          "endLine": 1712,
+          "owner": "AndroidGuestScriptRuntime.dispatch"
+        },
+        {
+          "path": "android/engine/entry.ts",
+          "startLine": 1170,
+          "endLine": 1173,
+          "owner": "Android entry dispatchGuestRpc bridge to activeGuestRuntime"
+        },
+        {
+          "path": "src/engine/js/runtime.ts",
+          "startLine": 1608,
+          "endLine": 3018,
+          "owner": "ScriptRuntime.installGlobals"
+        }
+      ],
+      "remaining": [
+        "web QuickJS callback-to-engine consumer mappings and Android native bridge dependency consumers"
+      ]
+    }
+  ],
+  "androidRpc": [
+    {
+      "operation": "canvas.call",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 488,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 1
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1549,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "canvasCall"
+      }
+    },
+    {
+      "operation": "canvas.get",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 488,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 1
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1547,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "canvasGet"
+      }
+    },
+    {
+      "operation": "canvas.gradientStop",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 513,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 1
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1554,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "canvasGradientStop"
+      }
+    },
+    {
+      "operation": "canvas.path.call",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 515,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 11
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1557,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "canvasPathCall"
+      }
+    },
+    {
+      "operation": "canvas.path.create",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 515,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 1
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1556,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "canvasPathCreate"
+      }
+    },
+    {
+      "operation": "canvas.patternTransform",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 514,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 1
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1555,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "canvasPatternTransform"
+      }
+    },
+    {
+      "operation": "canvas.pixel.begin",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 485,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 1
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1551,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "canvasPixelBegin"
+      }
+    },
+    {
+      "operation": "canvas.pixel.chunk",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 485,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 1
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1552,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "canvasPixelChunk"
+      }
+    },
+    {
+      "operation": "canvas.pixel.commit",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 485,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 1
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1553,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "canvasPixelCommit"
+      }
+    },
+    {
+      "operation": "canvas.release",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 500,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 1
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1550,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "canvasRelease"
+      }
+    },
+    {
+      "operation": "canvas.set",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 488,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 1
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1548,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "canvasSet"
+      }
+    },
+    {
+      "operation": "classList.call",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 569,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 5
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1664,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "classListCall"
+      }
+    },
+    {
+      "operation": "classList.get",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 569,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 7
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1662,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "classListGet"
+      }
+    },
+    {
+      "operation": "classList.set",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 577,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 1
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1663,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "classListSet"
+      }
+    },
+    {
+      "operation": "collection.get",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 330,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 1
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1542,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "value"
+      }
+    },
+    {
+      "operation": "computedStyle.get",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 974,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 2
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1692,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "computedStyle"
+      }
+    },
+    {
+      "operation": "console",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 959,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 3
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1693,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "console"
+      }
+    },
+    {
+      "operation": "crypto.digest.chunk",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 837,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 1
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1616,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "cryptoDigestChunk"
+      }
+    },
+    {
+      "operation": "crypto.digest.finish",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 837,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 1
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1617,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "cryptoDigestFinish"
+      }
+    },
+    {
+      "operation": "crypto.digest.release",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 837,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 1
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1618,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "cryptoDigestTransfers.delete"
+      }
+    },
+    {
+      "operation": "crypto.digest.start",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 837,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 1
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1615,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "cryptoDigestStart"
+      }
+    },
+    {
+      "operation": "crypto.randomBytes",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 835,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 1
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1601,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "cryptoBridge.randomBytes"
+      }
+    },
+    {
+      "operation": "css.registerProperty",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 734,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 1
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1638,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "cssRegisterProperty"
+      }
+    },
+    {
+      "operation": "css.supports",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 734,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 1
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1637,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "cssSupports"
+      }
+    },
+    {
+      "operation": "cssom.keyframes.call",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 372,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 1
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1653,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "cssomKeyframesCall"
+      }
+    },
+    {
+      "operation": "cssom.list.get",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 368,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 1
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1647,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "cssomListGet"
+      }
+    },
+    {
+      "operation": "cssom.list.item",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 368,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 1
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1648,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "cssomListItem"
+      }
+    },
+    {
+      "operation": "cssom.media.call",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 370,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 1
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1659,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "cssomMediaCall"
+      }
+    },
+    {
+      "operation": "cssom.media.get",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 370,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 2
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1656,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "cssomMediaGet"
+      }
+    },
+    {
+      "operation": "cssom.media.item",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 370,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 1
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1657,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "cssomMediaItem"
+      }
+    },
+    {
+      "operation": "cssom.media.set",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 370,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 1
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1658,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "cssomMediaSet"
+      }
+    },
+    {
+      "operation": "cssom.object.get",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 371,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 4
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1654,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "cssomObjectGet"
+      }
+    },
+    {
+      "operation": "cssom.object.set",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 371,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 2
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1655,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "cssomObjectSet"
+      }
+    },
+    {
+      "operation": "cssom.ruleStyle.call",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 375,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 1
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1661,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "cssomRuleStyleCall"
+      }
+    },
+    {
+      "operation": "cssom.ruleStyle.get",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 379,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 5
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1660,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "cssomRuleStyleGet"
+      }
+    },
+    {
+      "operation": "cssom.sheet.call",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 371,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 2
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1649,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "cssomSheetCall"
+      }
+    },
+    {
+      "operation": "cssom.sheet.replace.poll",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 371,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 1
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1651,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "cssomSheetReplacePoll"
+      }
+    },
+    {
+      "operation": "cssom.sheet.replace.release",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 371,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 3
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1652,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "cssomSheetReplaceRelease"
+      }
+    },
+    {
+      "operation": "cssom.sheet.replace.start",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 371,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 1
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1650,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "cssomSheetReplaceStart"
+      }
+    },
+    {
+      "operation": "dialog.alert",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 735,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 1
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1641,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "pageDialog"
+      }
+    },
+    {
+      "operation": "dialog.confirm",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 736,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 1
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1642,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "pageDialog"
+      }
+    },
+    {
+      "operation": "dialog.prompt",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 737,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 1
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1643,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "pageDialog"
+      }
+    },
+    {
+      "operation": "document.call",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 601,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 8
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1541,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "documentCall"
+      }
+    },
+    {
+      "operation": "document.get",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 412,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 2
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1539,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "documentGet"
+      }
+    },
+    {
+      "operation": "document.set",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 624,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 1
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1540,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "documentSet"
+      }
+    },
+    {
+      "operation": "event.add",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 525,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 2
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1665,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "addGuestListener"
+      }
+    },
+    {
+      "operation": "event.control",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1025,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 3
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1667,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "eventControl"
+      }
+    },
+    {
+      "operation": "event.remove",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 531,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 4
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1666,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "removeGuestListener"
+      }
+    },
+    {
+      "operation": "fetch.commit",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 928,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 1
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1679,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "fetchCommit"
+      }
+    },
+    {
+      "operation": "fetch.poll",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 928,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 1
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1680,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "fetchPoll"
+      }
+    },
+    {
+      "operation": "fetch.read",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 928,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 1
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1681,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "fetchRead"
+      }
+    },
+    {
+      "operation": "fetch.release",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 928,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 4
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1682,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "fetchRelease"
+      }
+    },
+    {
+      "operation": "fetch.start",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 928,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 1
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1677,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "fetchStart"
+      }
+    },
+    {
+      "operation": "fetch.write",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 928,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 1
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1678,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "fetchWrite"
+      }
+    },
+    {
+      "operation": "font.add",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 468,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 1
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1580,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "fontBridge.add"
+      }
+    },
+    {
+      "operation": "font.check",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 471,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 1
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1593,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "fontBridge.check"
+      }
+    },
+    {
+      "operation": "font.create",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 463,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 1
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1558,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "decode"
+      }
+    },
+    {
+      "operation": "font.delete",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 469,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 1
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1585,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "fontBridge.delete"
+      }
+    },
+    {
+      "operation": "font.load.poll",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 463,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 1
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1576,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "fontBridge.pollLoad"
+      }
+    },
+    {
+      "operation": "font.load.start",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 463,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 1
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1572,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "fontBridge.startLoad"
+      }
+    },
+    {
+      "operation": "font.size",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 467,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 1
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1589,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "fontBridge.size"
+      }
+    },
+    {
+      "operation": "form.entries",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 775,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 1
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1673,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "formEntries"
+      }
+    },
+    {
+      "operation": "frame.clear",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1013,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 1
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1691,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "clearTimer"
+      }
+    },
+    {
+      "operation": "frame.set",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1011,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 1
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1690,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "scheduleFrame"
+      }
+    },
+    {
+      "operation": "history.get",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 943,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 2
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1674,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "historyGet"
+      }
+    },
+    {
+      "operation": "history.go",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 947,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 3
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1676,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "historyGo"
+      }
+    },
+    {
+      "operation": "history.push",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 945,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 2
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1675,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "historyPush"
+      }
+    },
+    {
+      "operation": "html.parse.begin",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 877,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 1
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1622,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "htmlParseBegin"
+      }
+    },
+    {
+      "operation": "html.parse.chunk",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 877,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 2
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1623,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "htmlParseChunk"
+      }
+    },
+    {
+      "operation": "html.parse.finish",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 877,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 1
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1624,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "htmlParseFinish"
+      }
+    },
+    {
+      "operation": "html.parse.release",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 877,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 1
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1625,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "htmlParseTransfers.delete"
+      }
+    },
+    {
+      "operation": "image.blob.begin",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 510,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 1
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1633,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "imageBlobBegin"
+      }
+    },
+    {
+      "operation": "image.blob.cache",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 508,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 1
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1635,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "imageBlobCache"
+      }
+    },
+    {
+      "operation": "image.blob.finish",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 510,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 2
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1634,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "imageBlobFinish"
+      }
+    },
+    {
+      "operation": "image.decode.begin",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 504,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 1
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1628,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "imageDecodeBegin"
+      }
+    },
+    {
+      "operation": "image.decode.chunk",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 504,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 1
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1629,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "imageDecodeChunk"
+      }
+    },
+    {
+      "operation": "image.decode.finish",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 504,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 1
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1630,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "imageDecodeFinish"
+      }
+    },
+    {
+      "operation": "image.decode.poll",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 504,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 1
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1631,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "imageDecodePoll"
+      }
+    },
+    {
+      "operation": "image.decode.release",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 504,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 1
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1632,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "imageDecodeRelease"
+      }
+    },
+    {
+      "operation": "intersection.observe",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 150,
+        "owner": "INTERSECTION_OBSERVER_SOURCE embedded guest source",
+        "occurrences": 1
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1701,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "engine.requestPaint"
+      }
+    },
+    {
+      "operation": "intersection.unobserve",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 150,
+        "owner": "INTERSECTION_OBSERVER_SOURCE embedded guest source",
+        "occurrences": 1
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1702,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "intersectionObserverTargetCount"
+      }
+    },
+    {
+      "operation": "location.get",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 719,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 2
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1669,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "locationGet"
+      }
+    },
+    {
+      "operation": "location.set",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 719,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 1
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1670,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "locationSet"
+      }
+    },
+    {
+      "operation": "matrix.parse",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 630,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 1
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1636,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "parseMatrix"
+      }
+    },
+    {
+      "operation": "media.add",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 996,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 1
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1686,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "addMediaListener"
+      }
+    },
+    {
+      "operation": "media.create",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 987,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 1
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1684,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "createMediaQuery"
+      }
+    },
+    {
+      "operation": "media.matches",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 990,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 1
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1685,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "mediaQuery"
+      }
+    },
+    {
+      "operation": "media.remove",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 997,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 1
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1687,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "removeGuestListener"
+      }
+    },
+    {
+      "operation": "mutation.create",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1038,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 1
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1694,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "createObserver"
+      }
+    },
+    {
+      "operation": "mutation.disconnect",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1040,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 1
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1696,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "disconnectObserver"
+      }
+    },
+    {
+      "operation": "mutation.observe",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1039,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 1
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1695,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "observe"
+      }
+    },
+    {
+      "operation": "mutation.take",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1041,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 1
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1697,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "takeObserverRecords"
+      }
+    },
+    {
+      "operation": "navigate",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 721,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 2
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1671,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "navigate"
+      }
+    },
+    {
+      "operation": "node.call",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 454,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 5
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1546,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "nodeCall"
+      }
+    },
+    {
+      "operation": "node.get",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 413,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 13
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1543,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "nodeGet"
+      }
+    },
+    {
+      "operation": "node.has",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 449,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 1
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1544,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "nodeHas"
+      }
+    },
+    {
+      "operation": "node.set",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 444,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 1
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1545,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "nodeSet"
+      }
+    },
+    {
+      "operation": "performance.now",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 731,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 1
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1683,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "scheduler.now"
+      }
+    },
+    {
+      "operation": "resize.observe",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1048,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 1
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1698,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "engine.requestPaint"
+      }
+    },
+    {
+      "operation": "resize.request",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1048,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 1
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1700,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "engine.requestPaint"
+      }
+    },
+    {
+      "operation": "resize.unobserve",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1049,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 1
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1699,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "resizeObserverTargetCount"
+      }
+    },
+    {
+      "operation": "selection.paintRange",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 629,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 1
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1627,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "selectionPaintRange"
+      }
+    },
+    {
+      "operation": "selection.textOffset",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 628,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 1
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1626,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "selectionTextOffset"
+      }
+    },
+    {
+      "operation": "storage.clear",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 955,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 1
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1709,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "clearStorage"
+      }
+    },
+    {
+      "operation": "storage.get",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 952,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 1
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1706,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "storage"
+      }
+    },
+    {
+      "operation": "storage.key",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 951,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 1
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1705,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "storage"
+      }
+    },
+    {
+      "operation": "storage.length",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 950,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 1
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1704,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "storage"
+      }
+    },
+    {
+      "operation": "storage.remove",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 954,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 1
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1708,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "removeStorage"
+      }
+    },
+    {
+      "operation": "storage.set",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 953,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 1
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1707,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "setStorage"
+      }
+    },
+    {
+      "operation": "style.call",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 546,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 7
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1646,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "styleCall"
+      }
+    },
+    {
+      "operation": "style.get",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 551,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 3
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1644,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "styleGet"
+      }
+    },
+    {
+      "operation": "style.set",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 558,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 1
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1645,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "styleSet"
+      }
+    },
+    {
+      "operation": "text.decoder.create",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 841,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 1
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1619,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "textDecoderCreate"
+      }
+    },
+    {
+      "operation": "text.decoder.decode",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 841,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 2
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1620,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "textDecoderDecode"
+      }
+    },
+    {
+      "operation": "timer.clear",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1007,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 1
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1689,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "clearTimer"
+      }
+    },
+    {
+      "operation": "timer.set",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1004,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 1
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1688,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "scheduleTimer"
+      }
+    },
+    {
+      "operation": "url.parse",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 759,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 1
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1672,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "parseUrl"
+      }
+    },
+    {
+      "operation": "window.get",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 727,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 1
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1639,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "windowGet"
+      }
+    },
+    {
+      "operation": "window.scroll",
+      "classification": "internal-transport",
+      "guestRegistration": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 728,
+        "owner": "BOOTSTRAP embedded guest source",
+        "occurrences": 1
+      },
+      "hostDispatch": {
+        "path": "android/engine/guest-runtime.ts",
+        "line": 1640,
+        "owner": "AndroidGuestScriptRuntime.dispatch",
+        "consumer": "windowScroll"
+      }
+    }
+  ],
+  "androidHandlerOnly": [
+    {
+      "operation": "event.dispatch",
+      "path": "android/engine/guest-runtime.ts",
+      "sourceLine": 1668,
+      "sourceOwner": "AndroidGuestScriptRuntime.dispatch",
+      "hostConsumer": "dispatchSyntheticEvent",
+      "handler": "return this.dispatchSyntheticEvent(request);"
+    },
+    {
+      "operation": "font.load",
+      "path": "android/engine/guest-runtime.ts",
+      "sourceLine": 1568,
+      "sourceOwner": "AndroidGuestScriptRuntime.dispatch",
+      "hostConsumer": "fontBridge.load",
+      "handler": "{\n        if (!this.fontBridge) throw new Error('Android web FontFace is unavailable');\n        return this.fontBridge.load(Number(request.id));\n      }"
+    },
+    {
+      "operation": "font.loadMatching",
+      "path": "android/engine/guest-runtime.ts",
+      "sourceLine": 1597,
+      "sourceOwner": "AndroidGuestScriptRuntime.dispatch",
+      "hostConsumer": "fontBridge.loadMatching",
+      "handler": "{\n        if (!this.fontBridge) throw new Error('Android web FontFace is unavailable');\n        return this.fontBridge.loadMatching(boundedString(request.font, 256));\n      }"
+    },
+    {
+      "operation": "intersection.request",
+      "path": "android/engine/guest-runtime.ts",
+      "sourceLine": 1703,
+      "sourceOwner": "AndroidGuestScriptRuntime.dispatch",
+      "hostConsumer": "engine.requestPaint",
+      "handler": "this.engine.requestPaint();\nreturn true;"
+    },
+    {
+      "operation": "text.decoder.release",
+      "path": "android/engine/guest-runtime.ts",
+      "sourceLine": 1621,
+      "sourceOwner": "AndroidGuestScriptRuntime.dispatch",
+      "hostConsumer": "textDecoderRelease",
+      "handler": "return this.textDecoderRelease(Number(request.id));"
+    }
+  ],
+  "androidGlobals": [
+    {
+      "name": "AbortController",
+      "mechanism": "globalThis-assignment",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 926,
+      "owner": "globalThis"
+    },
+    {
+      "name": "AbortSignal",
+      "mechanism": "globalThis-assignment",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 926,
+      "owner": "globalThis"
+    },
+    {
+      "name": "addEventListener",
+      "mechanism": "globalThis-assignment",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 700,
+      "owner": "globalThis"
+    },
+    {
+      "name": "alert",
+      "mechanism": "globalThis-assignment",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 735,
+      "owner": "globalThis"
+    },
+    {
+      "name": "Attr",
+      "mechanism": "Object.assign",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 331,
+      "owner": "globalThis"
+    },
+    {
+      "name": "Blob",
+      "mechanism": "globalThis-assignment",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 864,
+      "owner": "globalThis"
+    },
+    {
+      "name": "cancelAnimationFrame",
+      "mechanism": "globalThis-assignment",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 1013,
+      "owner": "globalThis"
+    },
+    {
+      "name": "cancelIdleCallback",
+      "mechanism": "globalThis-assignment",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 1017,
+      "owner": "globalThis"
+    },
+    {
+      "name": "CanvasGradient",
+      "mechanism": "Object.assign",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 671,
+      "owner": "globalThis"
+    },
+    {
+      "name": "CanvasPattern",
+      "mechanism": "Object.assign",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 671,
+      "owner": "globalThis"
+    },
+    {
+      "name": "CanvasRenderingContext2D",
+      "mechanism": "Object.assign",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 671,
+      "owner": "globalThis"
+    },
+    {
+      "name": "CharacterData",
+      "mechanism": "Object.assign",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 331,
+      "owner": "globalThis"
+    },
+    {
+      "name": "clearInterval",
+      "mechanism": "globalThis-assignment",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 1007,
+      "owner": "globalThis"
+    },
+    {
+      "name": "clearTimeout",
+      "mechanism": "globalThis-assignment",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 1007,
+      "owner": "globalThis"
+    },
+    {
+      "name": "Comment",
+      "mechanism": "Object.assign",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 331,
+      "owner": "globalThis"
+    },
+    {
+      "name": "confirm",
+      "mechanism": "globalThis-assignment",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 736,
+      "owner": "globalThis"
+    },
+    {
+      "name": "console",
+      "mechanism": "globalThis-assignment",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 962,
+      "owner": "globalThis"
+    },
+    {
+      "name": "createImageBitmap",
+      "mechanism": "globalThis-assignment",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 511,
+      "owner": "globalThis"
+    },
+    {
+      "name": "crypto",
+      "mechanism": "globalThis-assignment",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 839,
+      "owner": "globalThis"
+    },
+    {
+      "name": "CSS",
+      "mechanism": "globalThis-assignment",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 734,
+      "owner": "globalThis"
+    },
+    {
+      "name": "CSSFontFaceRule",
+      "mechanism": "Object.assign",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 331,
+      "owner": "globalThis"
+    },
+    {
+      "name": "CSSImportRule",
+      "mechanism": "Object.assign",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 331,
+      "owner": "globalThis"
+    },
+    {
+      "name": "CSSKeyframeRule",
+      "mechanism": "Object.assign",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 331,
+      "owner": "globalThis"
+    },
+    {
+      "name": "CSSKeyframesRule",
+      "mechanism": "Object.assign",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 331,
+      "owner": "globalThis"
+    },
+    {
+      "name": "CSSRule",
+      "mechanism": "Object.assign",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 331,
+      "owner": "globalThis"
+    },
+    {
+      "name": "CSSRuleList",
+      "mechanism": "Object.assign",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 331,
+      "owner": "globalThis"
+    },
+    {
+      "name": "CSSStyleRule",
+      "mechanism": "Object.assign",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 331,
+      "owner": "globalThis"
+    },
+    {
+      "name": "CSSStyleSheet",
+      "mechanism": "Object.assign",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 331,
+      "owner": "globalThis"
+    },
+    {
+      "name": "CSSStyleSheetList",
+      "mechanism": "Object.assign",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 331,
+      "owner": "globalThis"
+    },
+    {
+      "name": "CustomEvent",
+      "mechanism": "Object.assign",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 699,
+      "owner": "globalThis"
+    },
+    {
+      "name": "dispatchEvent",
+      "mechanism": "globalThis-assignment",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 716,
+      "owner": "globalThis"
+    },
+    {
+      "name": "document",
+      "mechanism": "globalThis-assignment",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 669,
+      "owner": "globalThis"
+    },
+    {
+      "name": "Document",
+      "mechanism": "Object.assign",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 331,
+      "owner": "globalThis"
+    },
+    {
+      "name": "DocumentFragment",
+      "mechanism": "Object.assign",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 331,
+      "owner": "globalThis"
+    },
+    {
+      "name": "DocumentType",
+      "mechanism": "Object.assign",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 331,
+      "owner": "globalThis"
+    },
+    {
+      "name": "DOMException",
+      "mechanism": "globalThis-assignment",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 914,
+      "owner": "globalThis"
+    },
+    {
+      "name": "DOMMatrix",
+      "mechanism": "globalThis-assignment",
+      "path": "src/engine/js/geometry.ts",
+      "line": 344,
+      "owner": "globalThis"
+    },
+    {
+      "name": "DOMMatrixReadOnly",
+      "mechanism": "globalThis-assignment",
+      "path": "src/engine/js/geometry.ts",
+      "line": 343,
+      "owner": "globalThis"
+    },
+    {
+      "name": "DOMParser",
+      "mechanism": "globalThis-assignment",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 877,
+      "owner": "globalThis"
+    },
+    {
+      "name": "DOMPoint",
+      "mechanism": "globalThis-assignment",
+      "path": "src/engine/js/geometry.ts",
+      "line": 342,
+      "owner": "globalThis"
+    },
+    {
+      "name": "DOMPointReadOnly",
+      "mechanism": "globalThis-assignment",
+      "path": "src/engine/js/geometry.ts",
+      "line": 341,
+      "owner": "globalThis"
+    },
+    {
+      "name": "Element",
+      "mechanism": "Object.assign",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 331,
+      "owner": "globalThis"
+    },
+    {
+      "name": "Event",
+      "mechanism": "Object.assign",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 699,
+      "owner": "globalThis"
+    },
+    {
+      "name": "EventTarget",
+      "mechanism": "Object.assign",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 699,
+      "owner": "globalThis"
+    },
+    {
+      "name": "fetch",
+      "mechanism": "globalThis-assignment",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 928,
+      "owner": "globalThis"
+    },
+    {
+      "name": "File",
+      "mechanism": "globalThis-assignment",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 866,
+      "owner": "globalThis"
+    },
+    {
+      "name": "FileReader",
+      "mechanism": "globalThis-assignment",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 876,
+      "owner": "globalThis"
+    },
+    {
+      "name": "FocusEvent",
+      "mechanism": "Object.assign",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 699,
+      "owner": "globalThis"
+    },
+    {
+      "name": "FontFace",
+      "mechanism": "Object.assign",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 484,
+      "owner": "globalThis"
+    },
+    {
+      "name": "FontFaceSet",
+      "mechanism": "Object.assign",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 484,
+      "owner": "globalThis"
+    },
+    {
+      "name": "FontFaceSetLoadEvent",
+      "mechanism": "Object.assign",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 699,
+      "owner": "globalThis"
+    },
+    {
+      "name": "FormData",
+      "mechanism": "globalThis-assignment",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 783,
+      "owner": "globalThis"
+    },
+    {
+      "name": "FormDataEvent",
+      "mechanism": "Object.assign",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 699,
+      "owner": "globalThis"
+    },
+    {
+      "name": "frames",
+      "mechanism": "globalThis-assignment",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 668,
+      "owner": "globalThis"
+    },
+    {
+      "name": "getComputedStyle",
+      "mechanism": "globalThis-assignment",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 964,
+      "owner": "globalThis"
+    },
+    {
+      "name": "getSelection",
+      "mechanism": "globalThis-assignment",
+      "path": "src/engine/js/selection.ts",
+      "line": 534,
+      "owner": "globalThis"
+    },
+    {
+      "name": "Headers",
+      "mechanism": "globalThis-assignment",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 913,
+      "owner": "globalThis"
+    },
+    {
+      "name": "history",
+      "mechanism": "globalThis-assignment",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 942,
+      "owner": "globalThis"
+    },
+    {
+      "name": "HTMLAnchorElement",
+      "mechanism": "htmlInterfaceTags/Object.assign",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 311,
+      "owner": "htmlInterfaceGlobals"
+    },
+    {
+      "name": "HTMLBodyElement",
+      "mechanism": "htmlInterfaceTags/Object.assign",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 311,
+      "owner": "htmlInterfaceGlobals"
+    },
+    {
+      "name": "HTMLButtonElement",
+      "mechanism": "htmlInterfaceTags/Object.assign",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 311,
+      "owner": "htmlInterfaceGlobals"
+    },
+    {
+      "name": "HTMLCanvasElement",
+      "mechanism": "htmlInterfaceTags/Object.assign",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 311,
+      "owner": "htmlInterfaceGlobals"
+    },
+    {
+      "name": "HTMLCollection",
+      "mechanism": "Object.assign",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 331,
+      "owner": "globalThis"
+    },
+    {
+      "name": "HTMLDivElement",
+      "mechanism": "htmlInterfaceTags/Object.assign",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 311,
+      "owner": "htmlInterfaceGlobals"
+    },
+    {
+      "name": "HTMLDocument",
+      "mechanism": "Object.assign",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 331,
+      "owner": "globalThis"
+    },
+    {
+      "name": "HTMLElement",
+      "mechanism": "Object.assign",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 331,
+      "owner": "globalThis"
+    },
+    {
+      "name": "HTMLFieldSetElement",
+      "mechanism": "htmlInterfaceTags/Object.assign",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 311,
+      "owner": "htmlInterfaceGlobals"
+    },
+    {
+      "name": "HTMLFormControlsCollection",
+      "mechanism": "Object.assign",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 331,
+      "owner": "globalThis"
+    },
+    {
+      "name": "HTMLFormElement",
+      "mechanism": "htmlInterfaceTags/Object.assign",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 311,
+      "owner": "htmlInterfaceGlobals"
+    },
+    {
+      "name": "HTMLHeadElement",
+      "mechanism": "htmlInterfaceTags/Object.assign",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 311,
+      "owner": "htmlInterfaceGlobals"
+    },
+    {
+      "name": "HTMLHtmlElement",
+      "mechanism": "htmlInterfaceTags/Object.assign",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 311,
+      "owner": "htmlInterfaceGlobals"
+    },
+    {
+      "name": "HTMLImageElement",
+      "mechanism": "htmlInterfaceTags/Object.assign",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 311,
+      "owner": "htmlInterfaceGlobals"
+    },
+    {
+      "name": "HTMLImageElement",
+      "mechanism": "globalThis-assignment",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 673,
+      "owner": "globalThis"
+    },
+    {
+      "name": "HTMLInputElement",
+      "mechanism": "htmlInterfaceTags/Object.assign",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 311,
+      "owner": "htmlInterfaceGlobals"
+    },
+    {
+      "name": "HTMLLabelElement",
+      "mechanism": "htmlInterfaceTags/Object.assign",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 311,
+      "owner": "htmlInterfaceGlobals"
+    },
+    {
+      "name": "HTMLLinkElement",
+      "mechanism": "htmlInterfaceTags/Object.assign",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 311,
+      "owner": "htmlInterfaceGlobals"
+    },
+    {
+      "name": "HTMLOptGroupElement",
+      "mechanism": "htmlInterfaceTags/Object.assign",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 311,
+      "owner": "htmlInterfaceGlobals"
+    },
+    {
+      "name": "HTMLOptionElement",
+      "mechanism": "htmlInterfaceTags/Object.assign",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 311,
+      "owner": "htmlInterfaceGlobals"
+    },
+    {
+      "name": "HTMLOptionsCollection",
+      "mechanism": "Object.assign",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 331,
+      "owner": "globalThis"
+    },
+    {
+      "name": "HTMLParagraphElement",
+      "mechanism": "htmlInterfaceTags/Object.assign",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 311,
+      "owner": "htmlInterfaceGlobals"
+    },
+    {
+      "name": "HTMLScriptElement",
+      "mechanism": "htmlInterfaceTags/Object.assign",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 311,
+      "owner": "htmlInterfaceGlobals"
+    },
+    {
+      "name": "HTMLSelectElement",
+      "mechanism": "htmlInterfaceTags/Object.assign",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 311,
+      "owner": "htmlInterfaceGlobals"
+    },
+    {
+      "name": "HTMLSpanElement",
+      "mechanism": "htmlInterfaceTags/Object.assign",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 311,
+      "owner": "htmlInterfaceGlobals"
+    },
+    {
+      "name": "HTMLStyleElement",
+      "mechanism": "htmlInterfaceTags/Object.assign",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 311,
+      "owner": "htmlInterfaceGlobals"
+    },
+    {
+      "name": "HTMLTextAreaElement",
+      "mechanism": "htmlInterfaceTags/Object.assign",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 311,
+      "owner": "htmlInterfaceGlobals"
+    },
+    {
+      "name": "IdleDeadline",
+      "mechanism": "globalThis-assignment",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 1014,
+      "owner": "globalThis"
+    },
+    {
+      "name": "Image",
+      "mechanism": "globalThis-assignment",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 673,
+      "owner": "globalThis"
+    },
+    {
+      "name": "ImageBitmap",
+      "mechanism": "globalThis-assignment",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 502,
+      "owner": "globalThis"
+    },
+    {
+      "name": "ImageData",
+      "mechanism": "globalThis-assignment",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 460,
+      "owner": "globalThis"
+    },
+    {
+      "name": "InputEvent",
+      "mechanism": "Object.assign",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 699,
+      "owner": "globalThis"
+    },
+    {
+      "name": "IntersectionObserver",
+      "mechanism": "Object.assign",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 246,
+      "owner": "globalThis"
+    },
+    {
+      "name": "IntersectionObserverEntry",
+      "mechanism": "Object.assign",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 246,
+      "owner": "globalThis"
+    },
+    {
+      "name": "isSecureContext",
+      "mechanism": "defineProperty",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 839,
+      "owner": "globalThis"
+    },
+    {
+      "name": "KeyboardEvent",
+      "mechanism": "Object.assign",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 699,
+      "owner": "globalThis"
+    },
+    {
+      "name": "localStorage",
+      "mechanism": "globalThis-assignment",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 957,
+      "owner": "globalThis"
+    },
+    {
+      "name": "location",
+      "mechanism": "globalThis-assignment",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 724,
+      "owner": "globalThis"
+    },
+    {
+      "name": "matchMedia",
+      "mechanism": "globalThis-assignment",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 986,
+      "owner": "globalThis"
+    },
+    {
+      "name": "MathMLElement",
+      "mechanism": "Object.assign",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 331,
+      "owner": "globalThis"
+    },
+    {
+      "name": "MediaList",
+      "mechanism": "Object.assign",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 331,
+      "owner": "globalThis"
+    },
+    {
+      "name": "MediaQueryListEvent",
+      "mechanism": "Object.assign",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 699,
+      "owner": "globalThis"
+    },
+    {
+      "name": "MouseEvent",
+      "mechanism": "Object.assign",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 699,
+      "owner": "globalThis"
+    },
+    {
+      "name": "MutationObserver",
+      "mechanism": "globalThis-assignment",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 1037,
+      "owner": "globalThis"
+    },
+    {
+      "name": "MutationRecord",
+      "mechanism": "globalThis-assignment",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 1036,
+      "owner": "globalThis"
+    },
+    {
+      "name": "NamedNodeMap",
+      "mechanism": "Object.assign",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 331,
+      "owner": "globalThis"
+    },
+    {
+      "name": "navigator",
+      "mechanism": "defineProperty",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 725,
+      "owner": "globalThis"
+    },
+    {
+      "name": "Node",
+      "mechanism": "Object.assign",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 331,
+      "owner": "globalThis"
+    },
+    {
+      "name": "NodeFilter",
+      "mechanism": "globalThis-assignment",
+      "path": "src/engine/js/traversal.ts",
+      "line": 24,
+      "owner": "globalThis"
+    },
+    {
+      "name": "NodeIterator",
+      "mechanism": "globalThis-assignment",
+      "path": "src/engine/js/traversal.ts",
+      "line": 229,
+      "owner": "globalThis"
+    },
+    {
+      "name": "NodeList",
+      "mechanism": "Object.assign",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 331,
+      "owner": "globalThis"
+    },
+    {
+      "name": "OffscreenCanvas",
+      "mechanism": "globalThis-assignment",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 491,
+      "owner": "globalThis"
+    },
+    {
+      "name": "OffscreenCanvasRenderingContext2D",
+      "mechanism": "globalThis-assignment",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 492,
+      "owner": "globalThis"
+    },
+    {
+      "name": "Option",
+      "mechanism": "globalThis-assignment",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 336,
+      "owner": "globalThis"
+    },
+    {
+      "name": "parent",
+      "mechanism": "globalThis-assignment",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 668,
+      "owner": "globalThis"
+    },
+    {
+      "name": "Path2D",
+      "mechanism": "globalThis-assignment",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 515,
+      "owner": "globalThis"
+    },
+    {
+      "name": "performance",
+      "mechanism": "globalThis-assignment",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 731,
+      "owner": "globalThis"
+    },
+    {
+      "name": "PointerEvent",
+      "mechanism": "Object.assign",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 699,
+      "owner": "globalThis"
+    },
+    {
+      "name": "ProgressEvent",
+      "mechanism": "Object.assign",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 699,
+      "owner": "globalThis"
+    },
+    {
+      "name": "prompt",
+      "mechanism": "globalThis-assignment",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 737,
+      "owner": "globalThis"
+    },
+    {
+      "name": "queueMicrotask",
+      "mechanism": "globalThis-assignment",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 732,
+      "owner": "globalThis"
+    },
+    {
+      "name": "RadioNodeList",
+      "mechanism": "Object.assign",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 331,
+      "owner": "globalThis"
+    },
+    {
+      "name": "Range",
+      "mechanism": "globalThis-assignment",
+      "path": "src/engine/js/selection.ts",
+      "line": 532,
+      "owner": "globalThis"
+    },
+    {
+      "name": "ReadableStream",
+      "mechanism": "globalThis-assignment",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 855,
+      "owner": "globalThis"
+    },
+    {
+      "name": "ReadableStreamDefaultController",
+      "mechanism": "globalThis-assignment",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 855,
+      "owner": "globalThis"
+    },
+    {
+      "name": "ReadableStreamDefaultReader",
+      "mechanism": "globalThis-assignment",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 855,
+      "owner": "globalThis"
+    },
+    {
+      "name": "removeEventListener",
+      "mechanism": "globalThis-assignment",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 710,
+      "owner": "globalThis"
+    },
+    {
+      "name": "Request",
+      "mechanism": "globalThis-assignment",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 913,
+      "owner": "globalThis"
+    },
+    {
+      "name": "requestAnimationFrame",
+      "mechanism": "globalThis-assignment",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 1008,
+      "owner": "globalThis"
+    },
+    {
+      "name": "requestIdleCallback",
+      "mechanism": "globalThis-assignment",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 1016,
+      "owner": "globalThis"
+    },
+    {
+      "name": "ResizeEvent",
+      "mechanism": "Object.assign",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 699,
+      "owner": "globalThis"
+    },
+    {
+      "name": "ResizeObserver",
+      "mechanism": "Object.assign",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 1052,
+      "owner": "globalThis"
+    },
+    {
+      "name": "ResizeObserverEntry",
+      "mechanism": "Object.assign",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 1052,
+      "owner": "globalThis"
+    },
+    {
+      "name": "ResizeObserverSize",
+      "mechanism": "Object.assign",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 1052,
+      "owner": "globalThis"
+    },
+    {
+      "name": "Response",
+      "mechanism": "globalThis-assignment",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 913,
+      "owner": "globalThis"
+    },
+    {
+      "name": "scroll",
+      "mechanism": "globalThis-assignment",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 729,
+      "owner": "globalThis"
+    },
+    {
+      "name": "scrollBy",
+      "mechanism": "globalThis-assignment",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 730,
+      "owner": "globalThis"
+    },
+    {
+      "name": "scrollTo",
+      "mechanism": "globalThis-assignment",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 729,
+      "owner": "globalThis"
+    },
+    {
+      "name": "Selection",
+      "mechanism": "globalThis-assignment",
+      "path": "src/engine/js/selection.ts",
+      "line": 533,
+      "owner": "globalThis"
+    },
+    {
+      "name": "self",
+      "mechanism": "globalThis-assignment",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 667,
+      "owner": "globalThis"
+    },
+    {
+      "name": "sessionStorage",
+      "mechanism": "globalThis-assignment",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 958,
+      "owner": "globalThis"
+    },
+    {
+      "name": "setInterval",
+      "mechanism": "globalThis-assignment",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 1001,
+      "owner": "globalThis"
+    },
+    {
+      "name": "setTimeout",
+      "mechanism": "globalThis-assignment",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 1000,
+      "owner": "globalThis"
+    },
+    {
+      "name": "SubmitEvent",
+      "mechanism": "Object.assign",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 699,
+      "owner": "globalThis"
+    },
+    {
+      "name": "SVGElement",
+      "mechanism": "Object.assign",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 331,
+      "owner": "globalThis"
+    },
+    {
+      "name": "Text",
+      "mechanism": "Object.assign",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 331,
+      "owner": "globalThis"
+    },
+    {
+      "name": "TextDecoder",
+      "mechanism": "globalThis-assignment",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 842,
+      "owner": "globalThis"
+    },
+    {
+      "name": "TextDecoderStream",
+      "mechanism": "globalThis-assignment",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 852,
+      "owner": "globalThis"
+    },
+    {
+      "name": "TextEncoder",
+      "mechanism": "globalThis-assignment",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 830,
+      "owner": "globalThis"
+    },
+    {
+      "name": "TextEncoderStream",
+      "mechanism": "globalThis-assignment",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 851,
+      "owner": "globalThis"
+    },
+    {
+      "name": "top",
+      "mechanism": "globalThis-assignment",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 668,
+      "owner": "globalThis"
+    },
+    {
+      "name": "Touch",
+      "mechanism": "Object.assign",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 699,
+      "owner": "globalThis"
+    },
+    {
+      "name": "TouchEvent",
+      "mechanism": "Object.assign",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 699,
+      "owner": "globalThis"
+    },
+    {
+      "name": "TouchList",
+      "mechanism": "Object.assign",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 699,
+      "owner": "globalThis"
+    },
+    {
+      "name": "TransformStream",
+      "mechanism": "globalThis-assignment",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 850,
+      "owner": "globalThis"
+    },
+    {
+      "name": "TransformStreamDefaultController",
+      "mechanism": "globalThis-assignment",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 850,
+      "owner": "globalThis"
+    },
+    {
+      "name": "TreeWalker",
+      "mechanism": "globalThis-assignment",
+      "path": "src/engine/js/traversal.ts",
+      "line": 228,
+      "owner": "globalThis"
+    },
+    {
+      "name": "UIEvent",
+      "mechanism": "Object.assign",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 699,
+      "owner": "globalThis"
+    },
+    {
+      "name": "URL",
+      "mechanism": "globalThis-assignment",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 773,
+      "owner": "globalThis"
+    },
+    {
+      "name": "URLSearchParams",
+      "mechanism": "globalThis-assignment",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 773,
+      "owner": "globalThis"
+    },
+    {
+      "name": "WebKitCSSMatrix",
+      "mechanism": "globalThis-assignment",
+      "path": "src/engine/js/geometry.ts",
+      "line": 345,
+      "owner": "globalThis"
+    },
+    {
+      "name": "WheelEvent",
+      "mechanism": "Object.assign",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 699,
+      "owner": "globalThis"
+    },
+    {
+      "name": "window",
+      "mechanism": "globalThis-assignment",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 666,
+      "owner": "globalThis"
+    },
+    {
+      "name": "WritableStream",
+      "mechanism": "globalThis-assignment",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 854,
+      "owner": "globalThis"
+    },
+    {
+      "name": "WritableStreamDefaultController",
+      "mechanism": "globalThis-assignment",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 854,
+      "owner": "globalThis"
+    },
+    {
+      "name": "WritableStreamDefaultWriter",
+      "mechanism": "globalThis-assignment",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 854,
+      "owner": "globalThis"
+    },
+    {
+      "name": "XMLHttpRequest",
+      "mechanism": "globalThis-assignment",
+      "path": "android/engine/guest-runtime.ts",
+      "line": 941,
+      "owner": "globalThis"
+    }
+  ],
+  "webGlobals": [
+    {
+      "name": "__hostFormDataEntries",
+      "mechanism": "QuickJS-global-property",
+      "path": "src/engine/js/runtime.ts",
+      "line": 2405,
+      "owner": "ScriptRuntime.installGlobals"
+    },
+    {
+      "name": "addEventListener",
+      "mechanism": "QuickJS-global-property",
+      "path": "src/engine/js/runtime.ts",
+      "line": 2960,
+      "owner": "ScriptRuntime.installGlobals"
+    },
+    {
+      "name": "alert",
+      "mechanism": "QuickJS-global-property",
+      "path": "src/engine/js/runtime.ts",
+      "line": 2589,
+      "owner": "ScriptRuntime.installGlobals"
+    },
+    {
+      "name": "cancelAnimationFrame",
+      "mechanism": "QuickJS-global-property",
+      "path": "src/engine/js/runtime.ts",
+      "line": 2056,
+      "owner": "ScriptRuntime.installGlobals"
+    },
+    {
+      "name": "clearInterval",
+      "mechanism": "QuickJS-global-property",
+      "path": "src/engine/js/runtime.ts",
+      "line": 2026,
+      "owner": "ScriptRuntime.installGlobals"
+    },
+    {
+      "name": "clearTimeout",
+      "mechanism": "QuickJS-global-property",
+      "path": "src/engine/js/runtime.ts",
+      "line": 2019,
+      "owner": "ScriptRuntime.installGlobals"
+    },
+    {
+      "name": "confirm",
+      "mechanism": "QuickJS-global-property",
+      "path": "src/engine/js/runtime.ts",
+      "line": 2593,
+      "owner": "ScriptRuntime.installGlobals"
+    },
+    {
+      "name": "console",
+      "mechanism": "QuickJS-global-property",
+      "path": "src/engine/js/runtime.ts",
+      "line": 1902,
+      "owner": "ScriptRuntime.installGlobals"
+    },
+    {
+      "name": "CSS",
+      "mechanism": "QuickJS-global-property",
+      "path": "src/engine/js/runtime.ts",
+      "line": 1767,
+      "owner": "ScriptRuntime.installGlobals"
+    },
+    {
+      "name": "CustomEvent",
+      "mechanism": "Object.assign",
+      "path": "src/engine/js/runtime.ts",
+      "line": 2345,
+      "owner": "globalThis"
+    },
+    {
+      "name": "dispatchEvent",
+      "mechanism": "QuickJS-global-property",
+      "path": "src/engine/js/runtime.ts",
+      "line": 3001,
+      "owner": "ScriptRuntime.installGlobals"
+    },
+    {
+      "name": "document",
+      "mechanism": "QuickJS-global-property",
+      "path": "src/engine/js/runtime.ts",
+      "line": 1788,
+      "owner": "ScriptRuntime.installGlobals"
+    },
+    {
+      "name": "DOMMatrix",
+      "mechanism": "globalThis-assignment",
+      "path": "src/engine/js/geometry.ts",
+      "line": 344,
+      "owner": "globalThis"
+    },
+    {
+      "name": "DOMMatrixReadOnly",
+      "mechanism": "globalThis-assignment",
+      "path": "src/engine/js/geometry.ts",
+      "line": 343,
+      "owner": "globalThis"
+    },
+    {
+      "name": "DOMPoint",
+      "mechanism": "globalThis-assignment",
+      "path": "src/engine/js/geometry.ts",
+      "line": 342,
+      "owner": "globalThis"
+    },
+    {
+      "name": "DOMPointReadOnly",
+      "mechanism": "globalThis-assignment",
+      "path": "src/engine/js/geometry.ts",
+      "line": 341,
+      "owner": "globalThis"
+    },
+    {
+      "name": "Event",
+      "mechanism": "Object.assign",
+      "path": "src/engine/js/runtime.ts",
+      "line": 2345,
+      "owner": "globalThis"
+    },
+    {
+      "name": "fetch",
+      "mechanism": "globalThis-assignment",
+      "path": "src/engine/js/runtime.ts",
+      "line": 2773,
+      "owner": "globalThis"
+    },
+    {
+      "name": "FocusEvent",
+      "mechanism": "Object.assign",
+      "path": "src/engine/js/runtime.ts",
+      "line": 2345,
+      "owner": "globalThis"
+    },
+    {
+      "name": "FormData",
+      "mechanism": "globalThis-assignment",
+      "path": "src/engine/js/runtime.ts",
+      "line": 2569,
+      "owner": "globalThis"
+    },
+    {
+      "name": "frames",
+      "mechanism": "QuickJS-global-property",
+      "path": "src/engine/js/runtime.ts",
+      "line": 1796,
+      "owner": "ScriptRuntime.installGlobals"
+    },
+    {
+      "name": "getComputedStyle",
+      "mechanism": "QuickJS-global-property",
+      "path": "src/engine/js/runtime.ts",
+      "line": 2063,
+      "owner": "ScriptRuntime.installGlobals"
+    },
+    {
+      "name": "getSelection",
+      "mechanism": "globalThis-assignment",
+      "path": "src/engine/js/selection.ts",
+      "line": 534,
+      "owner": "globalThis"
+    },
+    {
+      "name": "globalThis",
+      "mechanism": "QuickJS-global-property",
+      "path": "src/engine/js/runtime.ts",
+      "line": 1795,
+      "owner": "ScriptRuntime.installGlobals"
+    },
+    {
+      "name": "Headers",
+      "mechanism": "defineProperty",
+      "path": "src/engine/js/runtime.ts",
+      "line": 2770,
+      "owner": "globalThis"
+    },
+    {
+      "name": "history",
+      "mechanism": "QuickJS-global-property",
+      "path": "src/engine/js/runtime.ts",
+      "line": 2595,
+      "owner": "ScriptRuntime.installGlobals"
+    },
+    {
+      "name": "InputEvent",
+      "mechanism": "Object.assign",
+      "path": "src/engine/js/runtime.ts",
+      "line": 2345,
+      "owner": "globalThis"
+    },
+    {
+      "name": "KeyboardEvent",
+      "mechanism": "Object.assign",
+      "path": "src/engine/js/runtime.ts",
+      "line": 2345,
+      "owner": "globalThis"
+    },
+    {
+      "name": "localStorage",
+      "mechanism": "QuickJS-global-property",
+      "path": "src/engine/js/runtime.ts",
+      "line": 2273,
+      "owner": "ScriptRuntime.installGlobals"
+    },
+    {
+      "name": "location",
+      "mechanism": "QuickJS-global-property",
+      "path": "src/engine/js/runtime.ts",
+      "line": 1863,
+      "owner": "ScriptRuntime.installGlobals"
+    },
+    {
+      "name": "matchMedia",
+      "mechanism": "QuickJS-global-property",
+      "path": "src/engine/js/runtime.ts",
+      "line": 2068,
+      "owner": "ScriptRuntime.installGlobals"
+    },
+    {
+      "name": "MediaQueryListEvent",
+      "mechanism": "Object.assign",
+      "path": "src/engine/js/runtime.ts",
+      "line": 2345,
+      "owner": "globalThis"
+    },
+    {
+      "name": "MouseEvent",
+      "mechanism": "Object.assign",
+      "path": "src/engine/js/runtime.ts",
+      "line": 2345,
+      "owner": "globalThis"
+    },
+    {
+      "name": "MutationObserver",
+      "mechanism": "globalThis-assignment",
+      "path": "src/engine/js/runtime.ts",
+      "line": 1975,
+      "owner": "globalThis"
+    },
+    {
+      "name": "MutationRecord",
+      "mechanism": "globalThis-assignment",
+      "path": "src/engine/js/runtime.ts",
+      "line": 1974,
+      "owner": "globalThis"
+    },
+    {
+      "name": "navigator",
+      "mechanism": "QuickJS-global-property",
+      "path": "src/engine/js/runtime.ts",
+      "line": 1874,
+      "owner": "ScriptRuntime.installGlobals"
+    },
+    {
+      "name": "NodeFilter",
+      "mechanism": "globalThis-assignment",
+      "path": "src/engine/js/traversal.ts",
+      "line": 24,
+      "owner": "globalThis"
+    },
+    {
+      "name": "NodeIterator",
+      "mechanism": "globalThis-assignment",
+      "path": "src/engine/js/traversal.ts",
+      "line": 229,
+      "owner": "globalThis"
+    },
+    {
+      "name": "parent",
+      "mechanism": "QuickJS-global-property",
+      "path": "src/engine/js/runtime.ts",
+      "line": 1798,
+      "owner": "ScriptRuntime.installGlobals"
+    },
+    {
+      "name": "performance",
+      "mechanism": "QuickJS-global-property",
+      "path": "src/engine/js/runtime.ts",
+      "line": 2235,
+      "owner": "ScriptRuntime.installGlobals"
+    },
+    {
+      "name": "PointerEvent",
+      "mechanism": "Object.assign",
+      "path": "src/engine/js/runtime.ts",
+      "line": 2345,
+      "owner": "globalThis"
+    },
+    {
+      "name": "prompt",
+      "mechanism": "QuickJS-global-property",
+      "path": "src/engine/js/runtime.ts",
+      "line": 2594,
+      "owner": "ScriptRuntime.installGlobals"
+    },
+    {
+      "name": "queueMicrotask",
+      "mechanism": "QuickJS-global-property",
+      "path": "src/engine/js/runtime.ts",
+      "line": 2033,
+      "owner": "ScriptRuntime.installGlobals"
+    },
+    {
+      "name": "Range",
+      "mechanism": "globalThis-assignment",
+      "path": "src/engine/js/selection.ts",
+      "line": 532,
+      "owner": "globalThis"
+    },
+    {
+      "name": "removeEventListener",
+      "mechanism": "QuickJS-global-property",
+      "path": "src/engine/js/runtime.ts",
+      "line": 2979,
+      "owner": "ScriptRuntime.installGlobals"
+    },
+    {
+      "name": "Request",
+      "mechanism": "defineProperty",
+      "path": "src/engine/js/runtime.ts",
+      "line": 2771,
+      "owner": "globalThis"
+    },
+    {
+      "name": "requestAnimationFrame",
+      "mechanism": "QuickJS-global-property",
+      "path": "src/engine/js/runtime.ts",
+      "line": 2042,
+      "owner": "ScriptRuntime.installGlobals"
+    },
+    {
+      "name": "ResizeEvent",
+      "mechanism": "Object.assign",
+      "path": "src/engine/js/runtime.ts",
+      "line": 2345,
+      "owner": "globalThis"
+    },
+    {
+      "name": "Response",
+      "mechanism": "defineProperty",
+      "path": "src/engine/js/runtime.ts",
+      "line": 2772,
+      "owner": "globalThis"
+    },
+    {
+      "name": "scroll",
+      "mechanism": "QuickJS-global-property",
+      "path": "src/engine/js/runtime.ts",
+      "line": 2222,
+      "owner": "ScriptRuntime.installGlobals"
+    },
+    {
+      "name": "scrollBy",
+      "mechanism": "QuickJS-global-property",
+      "path": "src/engine/js/runtime.ts",
+      "line": 2224,
+      "owner": "ScriptRuntime.installGlobals"
+    },
+    {
+      "name": "scrollTo",
+      "mechanism": "QuickJS-global-property",
+      "path": "src/engine/js/runtime.ts",
+      "line": 2216,
+      "owner": "ScriptRuntime.installGlobals"
+    },
+    {
+      "name": "Selection",
+      "mechanism": "globalThis-assignment",
+      "path": "src/engine/js/selection.ts",
+      "line": 533,
+      "owner": "globalThis"
+    },
+    {
+      "name": "self",
+      "mechanism": "QuickJS-global-property",
+      "path": "src/engine/js/runtime.ts",
+      "line": 1794,
+      "owner": "ScriptRuntime.installGlobals"
+    },
+    {
+      "name": "sessionStorage",
+      "mechanism": "QuickJS-global-property",
+      "path": "src/engine/js/runtime.ts",
+      "line": 2274,
+      "owner": "ScriptRuntime.installGlobals"
+    },
+    {
+      "name": "setInterval",
+      "mechanism": "QuickJS-global-property",
+      "path": "src/engine/js/runtime.ts",
+      "line": 2004,
+      "owner": "ScriptRuntime.installGlobals"
+    },
+    {
+      "name": "setTimeout",
+      "mechanism": "QuickJS-global-property",
+      "path": "src/engine/js/runtime.ts",
+      "line": 1987,
+      "owner": "ScriptRuntime.installGlobals"
+    },
+    {
+      "name": "SubmitEvent",
+      "mechanism": "Object.assign",
+      "path": "src/engine/js/runtime.ts",
+      "line": 2345,
+      "owner": "globalThis"
+    },
+    {
+      "name": "top",
+      "mechanism": "QuickJS-global-property",
+      "path": "src/engine/js/runtime.ts",
+      "line": 1797,
+      "owner": "ScriptRuntime.installGlobals"
+    },
+    {
+      "name": "TreeWalker",
+      "mechanism": "globalThis-assignment",
+      "path": "src/engine/js/traversal.ts",
+      "line": 228,
+      "owner": "globalThis"
+    },
+    {
+      "name": "UIEvent",
+      "mechanism": "Object.assign",
+      "path": "src/engine/js/runtime.ts",
+      "line": 2345,
+      "owner": "globalThis"
+    },
+    {
+      "name": "URL",
+      "mechanism": "globalThis-assignment",
+      "path": "src/engine/js/runtime.ts",
+      "line": 2571,
+      "owner": "globalThis"
+    },
+    {
+      "name": "URLSearchParams",
+      "mechanism": "globalThis-assignment",
+      "path": "src/engine/js/runtime.ts",
+      "line": 2570,
+      "owner": "globalThis"
+    },
+    {
+      "name": "WebKitCSSMatrix",
+      "mechanism": "globalThis-assignment",
+      "path": "src/engine/js/geometry.ts",
+      "line": 345,
+      "owner": "globalThis"
+    },
+    {
+      "name": "WheelEvent",
+      "mechanism": "Object.assign",
+      "path": "src/engine/js/runtime.ts",
+      "line": 2345,
+      "owner": "globalThis"
+    },
+    {
+      "name": "window",
+      "mechanism": "QuickJS-global-property",
+      "path": "src/engine/js/runtime.ts",
+      "line": 1793,
+      "owner": "ScriptRuntime.installGlobals"
+    },
+    {
+      "name": "XMLHttpRequest",
+      "mechanism": "globalThis-assignment",
+      "path": "src/engine/js/runtime.ts",
+      "line": 2955,
+      "owner": "globalThis"
+    }
+  ],
+  "webCallbacks": [
+    {
+      "name": "supports",
+      "path": "src/engine/js/runtime.ts",
+      "line": 1712,
+      "owner": "ScriptRuntime.installGlobals",
+      "classification": "host-callback"
+    },
+    {
+      "name": "escape",
+      "path": "src/engine/js/runtime.ts",
+      "line": 1722,
+      "owner": "ScriptRuntime.installGlobals",
+      "classification": "host-callback"
+    },
+    {
+      "name": "registerProperty",
+      "path": "src/engine/js/runtime.ts",
+      "line": 1724,
+      "owner": "ScriptRuntime.installGlobals",
+      "classification": "host-callback"
+    },
+    {
+      "name": "__auroraParseDOMMatrixString",
+      "path": "src/engine/js/runtime.ts",
+      "line": 1770,
+      "owner": "ScriptRuntime.installGlobals",
+      "classification": "internal-helper"
+    },
+    {
+      "name": "__auroraGetDocumentTextOffset",
+      "path": "src/engine/js/runtime.ts",
+      "line": 1802,
+      "owner": "ScriptRuntime.installGlobals",
+      "classification": "internal-helper"
+    },
+    {
+      "name": "__auroraSetSelectionPaintRange",
+      "path": "src/engine/js/runtime.ts",
+      "line": 1808,
+      "owner": "ScriptRuntime.installGlobals",
+      "classification": "internal-helper"
+    },
+    {
+      "name": "reload",
+      "path": "src/engine/js/runtime.ts",
+      "line": 1850,
+      "owner": "ScriptRuntime.installGlobals",
+      "classification": "host-callback"
+    },
+    {
+      "name": "assign",
+      "path": "src/engine/js/runtime.ts",
+      "line": 1854,
+      "owner": "ScriptRuntime.installGlobals",
+      "classification": "host-callback"
+    },
+    {
+      "name": "replace",
+      "path": "src/engine/js/runtime.ts",
+      "line": 1858,
+      "owner": "ScriptRuntime.installGlobals",
+      "classification": "host-callback"
+    },
+    {
+      "name": "sendBeacon",
+      "path": "src/engine/js/runtime.ts",
+      "line": 1872,
+      "owner": "ScriptRuntime.installGlobals",
+      "classification": "host-callback"
+    },
+    {
+      "name": "table",
+      "path": "src/engine/js/runtime.ts",
+      "line": 1889,
+      "owner": "ScriptRuntime.installGlobals",
+      "classification": "host-callback"
+    },
+    {
+      "name": "assert",
+      "path": "src/engine/js/runtime.ts",
+      "line": 1894,
+      "owner": "ScriptRuntime.installGlobals",
+      "classification": "host-callback"
+    },
+    {
+      "name": "__auroraCreateMutationObserver",
+      "path": "src/engine/js/runtime.ts",
+      "line": 1906,
+      "owner": "ScriptRuntime.installGlobals",
+      "classification": "internal-helper"
+    },
+    {
+      "name": "__auroraObserveMutations",
+      "path": "src/engine/js/runtime.ts",
+      "line": 1916,
+      "owner": "ScriptRuntime.installGlobals",
+      "classification": "internal-helper"
+    },
+    {
+      "name": "__auroraDisconnectMutations",
+      "path": "src/engine/js/runtime.ts",
+      "line": 1926,
+      "owner": "ScriptRuntime.installGlobals",
+      "classification": "internal-helper"
+    },
+    {
+      "name": "__auroraTakeMutationRecords",
+      "path": "src/engine/js/runtime.ts",
+      "line": 1932,
+      "owner": "ScriptRuntime.installGlobals",
+      "classification": "internal-helper"
+    },
+    {
+      "name": "setTimeout",
+      "path": "src/engine/js/runtime.ts",
+      "line": 1987,
+      "owner": "ScriptRuntime.installGlobals",
+      "classification": "host-callback"
+    },
+    {
+      "name": "setInterval",
+      "path": "src/engine/js/runtime.ts",
+      "line": 2004,
+      "owner": "ScriptRuntime.installGlobals",
+      "classification": "host-callback"
+    },
+    {
+      "name": "clearTimeout",
+      "path": "src/engine/js/runtime.ts",
+      "line": 2019,
+      "owner": "ScriptRuntime.installGlobals",
+      "classification": "host-callback"
+    },
+    {
+      "name": "clearInterval",
+      "path": "src/engine/js/runtime.ts",
+      "line": 2026,
+      "owner": "ScriptRuntime.installGlobals",
+      "classification": "host-callback"
+    },
+    {
+      "name": "queueMicrotask",
+      "path": "src/engine/js/runtime.ts",
+      "line": 2033,
+      "owner": "ScriptRuntime.installGlobals",
+      "classification": "host-callback"
+    },
+    {
+      "name": "requestAnimationFrame",
+      "path": "src/engine/js/runtime.ts",
+      "line": 2042,
+      "owner": "ScriptRuntime.installGlobals",
+      "classification": "host-callback"
+    },
+    {
+      "name": "cancelAnimationFrame",
+      "path": "src/engine/js/runtime.ts",
+      "line": 2056,
+      "owner": "ScriptRuntime.installGlobals",
+      "classification": "host-callback"
+    },
+    {
+      "name": "getComputedStyle",
+      "path": "src/engine/js/runtime.ts",
+      "line": 2063,
+      "owner": "ScriptRuntime.installGlobals",
+      "classification": "host-callback"
+    },
+    {
+      "name": "matchMedia",
+      "path": "src/engine/js/runtime.ts",
+      "line": 2068,
+      "owner": "ScriptRuntime.installGlobals",
+      "classification": "host-callback"
+    },
+    {
+      "name": "addEventListener",
+      "path": "src/engine/js/runtime.ts",
+      "line": 2148,
+      "owner": "ScriptRuntime.installGlobals",
+      "classification": "host-callback"
+    },
+    {
+      "name": "removeEventListener",
+      "path": "src/engine/js/runtime.ts",
+      "line": 2152,
+      "owner": "ScriptRuntime.installGlobals",
+      "classification": "host-callback"
+    },
+    {
+      "name": "addListener",
+      "path": "src/engine/js/runtime.ts",
+      "line": 2156,
+      "owner": "ScriptRuntime.installGlobals",
+      "classification": "host-callback"
+    },
+    {
+      "name": "removeListener",
+      "path": "src/engine/js/runtime.ts",
+      "line": 2160,
+      "owner": "ScriptRuntime.installGlobals",
+      "classification": "host-callback"
+    },
+    {
+      "name": "scrollTo",
+      "path": "src/engine/js/runtime.ts",
+      "line": 2216,
+      "owner": "ScriptRuntime.installGlobals",
+      "classification": "host-callback"
+    },
+    {
+      "name": "scrollBy",
+      "path": "src/engine/js/runtime.ts",
+      "line": 2224,
+      "owner": "ScriptRuntime.installGlobals",
+      "classification": "host-callback"
+    },
+    {
+      "name": "now",
+      "path": "src/engine/js/runtime.ts",
+      "line": 2234,
+      "owner": "ScriptRuntime.installGlobals",
+      "classification": "host-callback"
+    },
+    {
+      "name": "getItem",
+      "path": "src/engine/js/runtime.ts",
+      "line": 2249,
+      "owner": "ScriptRuntime.installGlobals",
+      "classification": "host-callback"
+    },
+    {
+      "name": "setItem",
+      "path": "src/engine/js/runtime.ts",
+      "line": 2253,
+      "owner": "ScriptRuntime.installGlobals",
+      "classification": "host-callback"
+    },
+    {
+      "name": "removeItem",
+      "path": "src/engine/js/runtime.ts",
+      "line": 2257,
+      "owner": "ScriptRuntime.installGlobals",
+      "classification": "host-callback"
+    },
+    {
+      "name": "clear",
+      "path": "src/engine/js/runtime.ts",
+      "line": 2261,
+      "owner": "ScriptRuntime.installGlobals",
+      "classification": "host-callback"
+    },
+    {
+      "name": "key",
+      "path": "src/engine/js/runtime.ts",
+      "line": 2265,
+      "owner": "ScriptRuntime.installGlobals",
+      "classification": "host-callback"
+    },
+    {
+      "name": "createEvent",
+      "path": "src/engine/js/runtime.ts",
+      "line": 2368,
+      "owner": "ScriptRuntime.installGlobals",
+      "classification": "host-callback"
+    },
+    {
+      "name": "__hostFormDataEntries",
+      "path": "src/engine/js/runtime.ts",
+      "line": 2383,
+      "owner": "ScriptRuntime.installGlobals",
+      "classification": "internal-helper"
+    },
+    {
+      "name": "__auroraURLData",
+      "path": "src/engine/js/runtime.ts",
+      "line": 2406,
+      "owner": "ScriptRuntime.installGlobals",
+      "classification": "internal-helper"
+    },
+    {
+      "name": "alert",
+      "path": "src/engine/js/runtime.ts",
+      "line": 2589,
+      "owner": "ScriptRuntime.installGlobals",
+      "classification": "host-callback"
+    },
+    {
+      "name": "confirm",
+      "path": "src/engine/js/runtime.ts",
+      "line": 2593,
+      "owner": "ScriptRuntime.installGlobals",
+      "classification": "host-callback"
+    },
+    {
+      "name": "prompt",
+      "path": "src/engine/js/runtime.ts",
+      "line": 2594,
+      "owner": "ScriptRuntime.installGlobals",
+      "classification": "host-callback"
+    },
+    {
+      "name": "pushState",
+      "path": "src/engine/js/runtime.ts",
+      "line": 2597,
+      "owner": "ScriptRuntime.installGlobals",
+      "classification": "host-callback"
+    },
+    {
+      "name": "replaceState",
+      "path": "src/engine/js/runtime.ts",
+      "line": 2598,
+      "owner": "ScriptRuntime.installGlobals",
+      "classification": "host-callback"
+    },
+    {
+      "name": "back",
+      "path": "src/engine/js/runtime.ts",
+      "line": 2599,
+      "owner": "ScriptRuntime.installGlobals",
+      "classification": "host-callback"
+    },
+    {
+      "name": "forward",
+      "path": "src/engine/js/runtime.ts",
+      "line": 2600,
+      "owner": "ScriptRuntime.installGlobals",
+      "classification": "host-callback"
+    },
+    {
+      "name": "__auroraFetchRaw",
+      "path": "src/engine/js/runtime.ts",
+      "line": 2609,
+      "owner": "ScriptRuntime.installGlobals",
+      "classification": "internal-helper"
+    },
+    {
+      "name": "__auroraDecodeBody",
+      "path": "src/engine/js/runtime.ts",
+      "line": 2699,
+      "owner": "ScriptRuntime.installGlobals",
+      "classification": "internal-helper"
+    },
+    {
+      "name": "__auroraEncodeBody",
+      "path": "src/engine/js/runtime.ts",
+      "line": 2705,
+      "owner": "ScriptRuntime.installGlobals",
+      "classification": "internal-helper"
+    },
+    {
+      "name": "addEventListener",
+      "path": "src/engine/js/runtime.ts",
+      "line": 2960,
+      "owner": "ScriptRuntime.installGlobals",
+      "classification": "host-callback"
+    },
+    {
+      "name": "removeEventListener",
+      "path": "src/engine/js/runtime.ts",
+      "line": 2979,
+      "owner": "ScriptRuntime.installGlobals",
+      "classification": "host-callback"
+    },
+    {
+      "name": "dispatchEvent",
+      "path": "src/engine/js/runtime.ts",
+      "line": 3001,
+      "owner": "ScriptRuntime.installGlobals",
+      "classification": "host-callback"
+    }
+  ],
+  "sharedGuestSources": [
+    {
+      "path": "src/engine/js/traversal.ts",
+      "startLine": 2,
+      "endLine": 230,
+      "owner": "NODE_TRAVERSAL_API_SOURCE"
+    },
+    {
+      "path": "src/engine/js/geometry.ts",
+      "startLine": 2,
+      "endLine": 347,
+      "owner": "DOM_MATRIX_API_SOURCE"
+    },
+    {
+      "path": "src/engine/js/selection.ts",
+      "startLine": 2,
+      "endLine": 535,
+      "owner": "SELECTION_API_SOURCE"
+    }
+  ],
+  "ranges": {
+    "androidBootstrap": {
+      "path": "android/engine/guest-runtime.ts",
+      "startLine": 289,
+      "endLine": 1061,
+      "owner": "BOOTSTRAP embedded guest source"
+    },
+    "androidDispatch": {
+      "path": "android/engine/guest-runtime.ts",
+      "startLine": 1537,
+      "endLine": 1712,
+      "owner": "AndroidGuestScriptRuntime.dispatch"
+    },
+    "androidRpcEntry": {
+      "path": "android/engine/entry.ts",
+      "startLine": 1170,
+      "endLine": 1173,
+      "owner": "Android entry dispatchGuestRpc bridge to activeGuestRuntime"
+    },
+    "webInstallGlobals": {
+      "path": "src/engine/js/runtime.ts",
+      "startLine": 1608,
+      "endLine": 3018,
+      "owner": "ScriptRuntime.installGlobals"
+    }
+  },
+  "reconciliation": {
+    "androidRpcGuestRegistrations": 119,
+    "androidRpcDispatchHandlers": 119,
+    "androidHandlerOnly": 5,
+    "missing": 0,
+    "unexpected": 5,
+    "duplicates": 0,
+    "ambiguousConsumerRoutes": 0,
+    "webNativeCallbackNames": 53
+  }
+}

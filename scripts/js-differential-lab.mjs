@@ -90,7 +90,10 @@ export function validateLabReport(report, fixtures, wptSelection, normative) {
         if (derived.assertionStatus === 'PASS') assertionsPassed++; else { assertionsFailed++; caseAuroraFailure = true; }
         if (derived.chromiumStatus === 'FAIL') { chromiumAssertionsFailed++; caseChromiumDiscrepancy = true; }
       }
-      if (derived.oracleAgreement) exactAgreement++;
+      // Agreement is an execution measurement only. Unsupported, timed out,
+      // and failed setup records may happen to contain equal placeholders;
+      // those are not guest/oracle observations.
+      if (observed.measurementStatus === 'MEASURED' && derived.oracleAgreement) exactAgreement++;
     }
     if (caseAuroraFailure) casesWithAuroraConformanceFailure++;
     if (caseChromiumDiscrepancy) casesWithChromiumNormativeDiscrepancy++;
@@ -505,7 +508,7 @@ export async function runLab(options = parseArgs()) {
           if (classified.assertionStatus === 'PASS') report.counts.assertionsPassed++; else report.counts.assertionsFailed++;
           if (classified.chromiumStatus === 'FAIL') report.counts.chromiumAssertionsFailed++;
         }
-        if (classified.oracleAgreement) report.counts.exactAuroraChromiumAgreement++;
+        if (measurementStatus === 'MEASURED' && classified.oracleAgreement) report.counts.exactAuroraChromiumAgreement++;
       }
       report.counts.casesExecuted++;
       if (caseRecord.executionStatus === 'MEASURED') {

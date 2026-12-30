@@ -47,7 +47,9 @@
           "normativeReferences": [
             "webidl-interfaces"
           ],
-          "inventoryCapabilityIds": [],
+          "inventoryCapabilityIds": [
+            "global.Node"
+          ],
           "evidenceKind": "availability"
         },
         {

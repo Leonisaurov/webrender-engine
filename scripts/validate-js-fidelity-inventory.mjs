@@ -2,6 +2,7 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { coreGlobalNames, extractCoreSourceEvidence, validateCoreSourceManifest } from './js-core-source-census.mjs';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const implementation = new Set(['implemented', 'partial', 'absent', 'conditional', 'unknown', 'not-applicable']);
@@ -42,6 +43,21 @@ export async function validateInventory(inventory, options = {}) {
     if (!['closed', 'partial', 'open', 'pending-dynamic', 'not-applicable'].includes(surface?.disposition)) fail(`source surface ${surface?.id}: invalid disposition`);
   }
   for (const id of requiredSourceSurfaces) if (!surfaceIds.has(id)) fail(`missing required source surface ${id}`);
+  try {
+    const manifest = JSON.parse(await readFile(path.join(repo, 'docs/js-fidelity/core-bootstrap-census.json'), 'utf8'));
+    for (const error of await validateCoreSourceManifest(manifest)) fail(error);
+    const sourceEvidence = await extractCoreSourceEvidence();
+    for (const name of coreGlobalNames(sourceEvidence)) {
+      const member = inventory.members.find(row => row.id === `global.${name}` && row.interface === 'GlobalThis' && row.member === name);
+      if (!member) { fail(`core bootstrap global ${name}: missing GlobalThis inventory row`); continue; }
+      for (const platform of ['web', 'android']) {
+        const present = sourceEvidence[`${platform}Globals`].some(item => item.name === name);
+        if (present && !['implemented', 'partial', 'conditional'].includes(member[platform]?.implementation)) fail(`core bootstrap global ${name}: source registration exists but ${platform} inventory says ${member[platform]?.implementation}`);
+        if (!present && member[platform]?.implementation === 'implemented') fail(`core bootstrap global ${name}: ${platform} is marked implemented without an extracted registration`);
+        if (!present && member[platform]?.implementation === 'absent' && !(member[platform]?.source ?? []).some(ref => ref.evidenceType === 'absence-proof')) fail(`core bootstrap global ${name}: ${platform} absent disposition lacks scoped absence proof`);
+      }
+    }
+  } catch (error) { fail(`core bootstrap census manifest missing or invalid: ${error.message}`); }
   const ids = new Set();
   let interfaces = new Set();
   const tally = values => Object.fromEntries([...new Set(values)].sort().map(value => [value, values.filter(item => item === value).length]));
@@ -75,11 +91,13 @@ export async function validateInventory(inventory, options = {}) {
         const escaped = b.member.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
         const directKey = new RegExp(`(?:^|[\\s,{;])(?:async\\s+)?(?:\\*\\s*)?${escaped}\\s*(?:\\(|:|=)`).test(body);
         const quotedKey = new RegExp(`[\\"']${escaped}[\\"']\\s*:`).test(body);
-        const shorthandKey = new RegExp(`(?:^|[\\s,{])${escaped}\\s*,`).test(body);
+        const shorthandKey = new RegExp(`(?:^|[\\s,{])${escaped}\\s*(?:,|})`).test(body);
         const instanceField = new RegExp(`(?:this|${b.owner})\\.${escaped}\\s*=`).test(body);
         const globalAssignment = new RegExp(`globalThis\\.${escaped}\\s*=`).test(body);
+        const quickJsGlobalSet = new RegExp(`(?:ctx\\.)?setProp\\(\\s*global\\s*,\\s*['\"]${escaped}['\"]`).test(body);
+        const quickJsGlobalDefine = new RegExp(`(?:ctx\\.)?defineProp\\(\\s*global\\s*,\\s*['\"]${escaped}['\"]`).test(body);
         const definePropertyKey = new RegExp(`Object\\.defineProperty\\(\\s*${b.owner.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&')}\\s*,\\s*['\\"]${escaped}['\\"]`).test(body);
-        if (!directKey && !quotedKey && !shorthandKey && !instanceField && !globalAssignment && !definePropertyKey) fail(`${owner}: owner-qualified binding key ${b.owner}.${b.member} not found in ${ref.path}:${b.range[0]}-${b.range[1]}`);
+        if (!directKey && !quotedKey && !shorthandKey && !instanceField && !globalAssignment && !quickJsGlobalSet && !quickJsGlobalDefine && !definePropertyKey) fail(`${owner}: owner-qualified binding key ${b.owner}.${b.member} not found in ${ref.path}:${b.range[0]}-${b.range[1]}`);
         if (!b.registration.trim()) fail(`${owner}: binding registration route is empty`);
       }
     }
