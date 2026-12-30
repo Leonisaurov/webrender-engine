@@ -64,5 +64,6 @@ export function setupCodeEditor({mount,fields,onChange,onRun}){
   function select(lang,focus=false){if(lang!==active){states[active]=view.state;active=lang;view.setState(states[lang]);}mount.setAttribute('aria-labelledby',`play-tab-${lang}`);if(focus)view.focus();}
   function replaceAll(){for(const lang of Object.keys(fields))states[lang]=make(lang);view.setState(states[active]);}
   function syncField(lang){const value=fields[lang].value;if(lang===active){if(view.state.doc.toString()!==value)view.dispatch({changes:{from:0,to:view.state.doc.length,insert:value}});}else if(states[lang].doc.toString()!==value){states[lang]=make(lang);}}
-  return {select,replaceAll,syncField};
+  function gotoLine(number){const line=view.state.doc.line(Math.max(1,Math.min(view.state.doc.lines,Math.round(number)||1)));view.dispatch({selection:{anchor:line.from},effects:EditorView.scrollIntoView(line.from,{y:'center'})});view.focus();}
+  return {select,replaceAll,syncField,gotoLine};
 }

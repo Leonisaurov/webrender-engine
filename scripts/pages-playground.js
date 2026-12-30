@@ -176,7 +176,7 @@ function compose() {
   // These editors are document fragments, not HTML injected into the host.
   if(/<\/style\b/i.test(css)||/<\/script\b/i.test(lua)) throw new Error('No incluyas etiquetas de cierre </style> o </script> dentro de los editores CSS/Lua.');
   if(html.length+css.length+lua.length>250000)throw new Error('El documento excede el límite del laboratorio.');
-  return '<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>\n'+css+'\n</style></head><body>\n'+html+'\n<script type="text/lua">\n'+lua+'\n</script></body></html>';
+  return '<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>\n'+css+'\n</style></head><body>\n'+html+'\n<script type="text/lua">'+lua+'\n</script></body></html>';
 }
 let running=false;
 async function run(){
@@ -223,6 +223,7 @@ document.getElementById('play-export').addEventListener('click',()=>{
 setValues(restore()||examples.runes);
 codeEditor=setupCodeEditor({mount:document.getElementById('play-code-editor'),fields,onChange:changed,onRun:()=>void run()});
 setTab('html');
+window.__auroraFocusLuaLine=line=>{setTab('lua',true);codeEditor?.gotoLine(line);};
 const start=()=>void run();
 if(typeof window.__auroraRunPlayground==='function')start();
 else window.addEventListener('aurora-playground-ready',start,{once:true});
