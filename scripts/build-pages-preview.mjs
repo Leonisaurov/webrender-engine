@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { readdir, readFile, writeFile, rm, cp, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
+import { existsSync } from 'node:fs';
 import { build } from 'esbuild';
 const commit = execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim();
 const version = commit.slice(0,12);
@@ -155,6 +156,9 @@ await rewrite('dist/target-sites');
 // The original fixtures remain untouched. Static reference copies are script-disabled by the iframe sandbox.
 await mkdir('dist/reference', { recursive: true });
 await cp('dist/target-sites', 'dist/reference/target-sites', { recursive: true });
+// Android update feed and immutable owner-qualified APKs are copied as binary
+// assets, without text rewriting or adding a generated release when absent.
+if (existsSync('public/android')) await cp('public/android', 'dist/android', { recursive: true });
 await writeFile('dist/.nojekyll', '');
 await writeFile('dist/preview-build.json', JSON.stringify({
   commit,
