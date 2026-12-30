@@ -25,3 +25,6 @@
 
 #comparison-scroll-status{flex-basis:100%;text-align:center;font:11px/1.4 system-ui;color:var(--muted);font-variant-numeric:tabular-nums}
 #comparison-scroll-status[hidden]{display:none}
+
+/* A script-disabled static reference receives its wheel from the parent, including browsers that block sandboxed frame scripts. */
+.canvas-wrap[data-reference-static="true"]:is([data-comparison-mode="side"],[data-comparison-mode="wipe"]) #reference-frame{pointer-events:none}

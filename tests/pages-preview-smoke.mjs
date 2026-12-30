@@ -77,20 +77,20 @@ try{
   await page.evaluate(()=>window.__ENGINE__.setRootScroll(0,120,{behavior:'instant'}));
   await page.waitForFunction(()=>Math.abs(document.getElementById('reference-frame').contentWindow.scrollY-window.__ENGINE__.rootScroll.y)<2,null,{timeout:10000});
   // Real wheel gestures on each visible half, rather than just setRootScroll.
-  const wheelHalf=async (half,delta,opaque=false)=>{
+  const wheelHalf=async (half,delta,staticSnapshot=false)=>{
     const state=await page.evaluate(half=>{
       const rect=document.getElementById('document-canvas').getBoundingClientRect();
       const x=rect.left+rect.width*(half==='aurora'?.12:.76),y=rect.top+Math.min(160,rect.height/3);
       return {x,y,before:window.__ENGINE__.rootScroll.y,hit:document.elementFromPoint(x,y)?.id};
     },half);
-    assert.equal(state.hit,half==='aurora'?'document-canvas':'reference-frame');
+    assert.equal(state.hit,half==='aurora'||staticSnapshot?'document-canvas':'reference-frame');
     await page.send('Input.dispatchMouseEvent',{type:'mouseWheel',x:state.x,y:state.y,deltaX:0,deltaY:delta});
-    await page.waitForFunction(({before,delta,opaque})=>{
+    await page.waitForFunction(({before,delta})=>{
       const e=window.__ENGINE__,f=document.getElementById('reference-frame'),y=e.rootScroll.y;
-      const ref=opaque?Number(f.dataset.scrollY):f.contentWindow.scrollY;
+      const ref=f.contentWindow.scrollY;
       const status=document.getElementById('comparison-scroll-status');
       return (delta<0?y<before-5:y>before+5) && Math.abs(y-ref)<2 && status.textContent.includes('Sincronizado') && status.textContent.includes('Aurora Y: '+Math.round(y)+' px') && status.textContent.includes('Referencia Y: '+Math.round(ref)+' px');
-    },{before:state.before,delta,opaque},{timeout:15000});
+    },{before:state.before,delta},{timeout:15000});
   };
   await wheelHalf('aurora',110);
   await wheelHalf('reference',110);
@@ -105,34 +105,31 @@ try{
   assert.equal(await page.evaluate(()=>document.getElementById('reference-frame').hidden && !document.getElementById('reference-frame').hasAttribute('src')),true);
   assert.equal(await page.evaluate(()=>getComputedStyle(document.getElementById('document-canvas')).visibility),'visible');
   console.log('VISUAL_COMPARISON_SMOKE_OK');
-  // The adapted Wikipedia reference keeps an opaque iframe origin but
-  // binds its scroll via an explicit coordinate-only postMessage bridge.
-  await selectDemo('/webrender-engine/target-sites/wiki.html');
-  await page.waitForFunction(()=>window.__ENGINE__?.ready && window.__ENGINE__?.currentUrl?.endsWith('/target-sites/wiki.html'),null,{timeout:60000});
-  await mode('wipe');
-  await page.waitForFunction(()=>document.getElementById('reference-frame').dataset.scrollY!==undefined,null,{timeout:30000});
-  const sandbox=await page.evaluate(()=>{
-    const frame=document.getElementById('reference-frame');
-    return {sandbox:frame.getAttribute('sandbox'),url:frame.src,opaque:frame.contentDocument===null};
-  });
-  assert.equal(sandbox.sandbox,'allow-scripts');
-  assert.equal(sandbox.opaque,true);
-  assert.match(new URL(sandbox.url).pathname,/reference\/target-sites\/wiki\.html$/);
-  assert.ok(new URL(sandbox.url).searchParams.get('aurora-preview'));
-  const oldY=await page.evaluate(()=>{
-    const divider=document.getElementById('comparison-divider'),rect=divider.getBoundingClientRect();
-    const before=window.__ENGINE__.rootScroll.y;
-    divider.dispatchEvent(new WheelEvent('wheel',{clientX:rect.left+rect.width/2,clientY:rect.top+30,deltaY:160,bubbles:true,cancelable:true}));
-    return before;
-  });
-  await page.waitForFunction(oldY=>window.__ENGINE__.rootScroll.y>oldY,oldY,{timeout:10000});
-  await page.waitForFunction(()=>Math.abs(Number(document.getElementById('reference-frame').dataset.scrollY)-window.__ENGINE__.rootScroll.y)<2,null,{timeout:12000});
-  await wheelHalf('aurora',110,true);
-  await wheelHalf('reference',110,true);
-  await wheelHalf('reference',-70,true);
-  console.log('BIDIRECTIONAL_ISOLATED_WHEEL_OK');
-  await mode('aurora');
-  console.log('ISOLATED_REFERENCE_SCROLL_OK');
+  // Both static Wikipedia variants have no executable child scripts, even
+  // when the browser blocks sandboxed communication. Wheel over either visible
+  // half is dispatched to the parent; exact document Y is compared directly.
+  for(const file of ['wiki.html','wiki-raw.html']){
+    await selectDemo('/webrender-engine/target-sites/'+file);
+    await page.waitForFunction(file=>window.__ENGINE__?.ready && window.__ENGINE__?.currentUrl?.endsWith('/target-sites/'+file),file,{timeout:60000});
+    await mode('wipe');
+    await page.waitForFunction(()=>document.querySelector('.canvas-wrap').dataset.referenceLinked==='true' && document.getElementById('reference-frame').contentDocument?.body?.textContent?.length>100,null,{timeout:30000});
+    const sandbox=await page.evaluate(()=>{
+      const frame=document.getElementById('reference-frame');
+      return {sandbox:frame.getAttribute('sandbox'),url:frame.src,accessible:!!frame.contentDocument};
+    });
+    assert.equal(sandbox.sandbox,'allow-same-origin');
+    assert.equal(sandbox.accessible,true);
+    assert.match(new URL(sandbox.url).pathname,/reference\/target-sites\/wiki(?:-raw)?\.html$/);
+    assert.ok(new URL(sandbox.url).searchParams.get('aurora-preview'));
+    await page.evaluate(()=>window.__ENGINE__.setRootScroll(0,0,{behavior:'instant'}));
+    await page.waitForFunction(()=>Math.abs(document.getElementById('reference-frame').contentWindow.scrollY-window.__ENGINE__.rootScroll.y)<2,null,{timeout:12000});
+    await wheelHalf('aurora',110,true);
+    await wheelHalf('reference',110,true);
+    await wheelHalf('reference',-70,true);
+    assert.match(await page.evaluate(()=>document.getElementById('comparison-scroll-status').textContent), /Entrada: Referencia/);
+    console.log('BIDIRECTIONAL_STATIC_WHEEL_OK',file);
+    await mode('aurora');
+  }
 
 
   // Actual canvas events: CSS cursor is projected onto the host cursor,

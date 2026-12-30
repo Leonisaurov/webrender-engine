@@ -7,12 +7,12 @@ const toolbar = document.getElementById('comparison-toolbar');
 const note = document.getElementById('comparison-note');
 const status = document.getElementById('comparison-scroll-status');
 const build = status?.dataset.build || '';
-let referenceY = NaN, bridgeAck = false, nativeBound = false, lastSource = '—', controlSent = null;
+let referenceY = NaN, nativeBound = false, lastSource = '—';
 const refLink = document.getElementById('reference-link');
 const picker = document.getElementById('demo-picker');
 const available = new Set([...picker.options].map(o => o.value));
 const owned = new Set([...available].filter(v => /\/target\/[^?#]+\.html?$/i.test(v)));
-let mode = 'aurora', position = 50, loadedUrl = '', trusted = false, bridged = false, frameReady = false;
+let mode = 'aurora', position = 50, loadedUrl = '', trusted = false, staticSnapshot = false, frameReady = false;
 let lastX = NaN, lastY = NaN, dragging = false, engine = null;
 let expectedRefX = NaN, expectedRefY = NaN, unbindNativeFrame = null;
 const linked = () => mode === 'wipe' || mode === 'side';
@@ -22,17 +22,14 @@ function updateStatus() {
   if (!linked()) return;
   const a = engine?.rootScroll?.y;
   const ref = Number.isFinite(referenceY) ? Math.round(referenceY) : '—';
-  const state = !trusted && !bridged ? 'No sincronizable (origen externo)' : !frameReady ? 'Cargando referencia' : bridged && !bridgeAck ? 'Esperando comunicación de referencia' : trusted && !nativeBound ? 'Referencia no accesible' : Number.isFinite(a) && Number.isFinite(referenceY) && Math.abs(a-referenceY)<2 ? 'Sincronizado' : 'Posiciones distintas';
+  const state = !trusted && !staticSnapshot ? 'No sincronizable (origen externo)' : !frameReady ? 'Cargando referencia' : !nativeBound ? 'Referencia no accesible' : Number.isFinite(a) && Number.isFinite(referenceY) && Math.abs(a-referenceY)<2 ? 'Sincronizado' : 'Posiciones distintas';
   const value = `${state} · Aurora Y: ${Number.isFinite(a)?Math.round(a):'—'} px · Referencia Y: ${ref} px · Entrada: ${lastSource} · ${build}`;
   if(status.textContent!==value) status.textContent=value;
 }
 function updateFrameLink() {
-  const enabled=linked() && frameReady && (trusted && nativeBound || bridged && bridgeAck);
+  const enabled=linked() && frameReady && nativeBound;
   wrap.dataset.referenceLinked = String(enabled);
-  if (bridged && frameReady && controlSent!==linked()) {
-    controlSent=linked();
-    frame.contentWindow?.postMessage({type:'aurora-reference-control',linked:linked()},'*');
-  }
+  wrap.dataset.referenceStatic = String(staticSnapshot);
   updateStatus();
 }
 function applyPosition(x, y, source='Aurora') {
@@ -44,7 +41,7 @@ function applyPosition(x, y, source='Aurora') {
 }
 function applyDelta(dx,dy,source='Aurora') {
   if (!engine || !Number.isFinite(dx) || !Number.isFinite(dy)) return;
-  // Bound any externally bridged input; retain sign and pixel units.
+  // Bound wheel input; retain sign and pixel units.
   const bound=v=>Math.max(-16384,Math.min(16384,v));
   applyPosition(engine.rootScroll.x+bound(dx),engine.rootScroll.y+bound(dy),source);
 }
@@ -54,9 +51,11 @@ function wheelDelta(event, height) {
 }
 function bindNativeFrame() {
   unbindNativeFrame?.();unbindNativeFrame=null;nativeBound=false;
-  if (!trusted) return;
+  if (!trusted && !staticSnapshot) return;
   try {
     const win=frame.contentWindow;
+    // Verify actual document access; never treat an inaccessible frame as synchronized.
+    if (!frame.contentDocument || !win) return;
     const wheel=event=>{
       if(!linked())return;
       event.preventDefault();
@@ -69,9 +68,11 @@ function bindNativeFrame() {
       if(Math.abs(x-expectedRefX)<1 && Math.abs(y-expectedRefY)<1)return;
       applyPosition(x,y,'Referencia');
     };
-    win.addEventListener('wheel',wheel,{passive:false,capture:true});
+    // Snapshots never run child scripts. In comparison mode the parent receives
+    // wheel input over their visible region and controls the document directly.
+    if (!staticSnapshot) win.addEventListener('wheel',wheel,{passive:false,capture:true});
     win.addEventListener('scroll',scroll,{passive:true});
-    nativeBound=true;
+    nativeBound=true;referenceY=win.scrollY;
     unbindNativeFrame=()=>{try{win.removeEventListener('wheel',wheel,true);win.removeEventListener('scroll',scroll);}catch{}};
   }catch{}
 }
@@ -92,27 +93,22 @@ function setPosition(value) {
 function explain(url) {
   if (!url) return 'Carga una página HTTP(S) para compararla; los archivos y el portapapeles aún no tienen una URL de referencia.';
   if (/\/lua-(?:polyglot|grimorio)\.html$/.test(url.pathname)) return 'El navegador convencional no ejecuta scripts Lua de página: esa diferencia es intencional.';
-  if (bridged) return 'Desplazamiento conjunto en ambas mitades; la referencia aislada sigue la misma coordenada. Si una página es más corta, se detiene en su límite.';
+  if (staticSnapshot) return 'Desplazamiento conjunto en ambas mitades. La copia estática no ejecuta scripts; la referencia sigue la misma coordenada hasta su límite.';
   if (!trusted) return 'Referencia aislada; algunos sitios bloquean iframes y el desplazamiento entre orígenes no puede sincronizarse. Usa Referencia ↗ si no carga.';
   if (mode === 'wipe' || mode === 'side') return 'Desplázate sobre cualquiera de las dos mitades. Ambas siguen la misma posición en píxeles y el mismo viewport.';
   return 'Referencia interactiva del navegador anfitrión.';
 }
 function syncScroll() {
-  if (!frameReady || (!trusted && !bridged) || !engine || (mode !== 'wipe' && mode !== 'side')) return;
+  if (!frameReady || !nativeBound || !engine || (mode !== 'wipe' && mode !== 'side')) return;
   const {x,y} = engine.rootScroll;
   if (x === lastX && y === lastY) {updateStatus();return;}
   lastX=x;lastY=y;
-  if (bridged) {
-    // The frame retains an opaque origin. Coordinates are the only transmitted data.
-    frame.contentWindow?.postMessage({type:'aurora-reference-scroll',x,y},'*');
-  } else {
-    try {
-      const win=frame.contentWindow;
-      win.scrollTo({ left: x, top: y, behavior: 'instant' });
-      // A shorter reference clamps at its own end; do not echo that clamp back.
-      expectedRefX=win.scrollX;expectedRefY=win.scrollY;referenceY=expectedRefY;
-    } catch {}
-  }
+  try {
+    const win=frame.contentWindow;
+    win.scrollTo({ left: x, top: y, behavior: 'instant' });
+    // A shorter reference clamps at its own end; do not echo that clamp back.
+    expectedRefX=win.scrollX;expectedRefY=win.scrollY;referenceY=expectedRefY;
+  } catch {nativeBound=false;updateFrameLink();}
   updateStatus();
 }
 function syncDocument() {
@@ -124,7 +120,7 @@ function syncDocument() {
     if (value && /^https?:$/.test(candidate.protocol) && !candidate.username && !candidate.password) url = candidate;
   } catch {}
   trusted = !!url && url.origin === location.origin && owned.has(url.pathname);
-  bridged = !!url && url.origin === location.origin && available.has(url.pathname) && /\/target-sites\//.test(url.pathname);
+  staticSnapshot = !!url && url.origin === location.origin && available.has(url.pathname) && /\/target-sites\//.test(url.pathname);
   note.textContent = engine?.ready ? explain(url) : 'Esperando a que Aurora cargue el documento…';
   if (!url) {
     frameReady=false;loadedUrl='';frame.hidden=true;frame.removeAttribute('src');updateFrameLink();
@@ -135,11 +131,13 @@ function syncDocument() {
   frame.hidden=false;
   refLink.href=url.href;
   if (loadedUrl !== url.href) {
-    frameReady=false;bridgeAck=false;nativeBound=false;referenceY=NaN;controlSent=null;lastSource='—';loadedUrl=url.href;unbindNativeFrame?.();unbindNativeFrame=null;updateFrameLink();
-    // Only repository-owned bundled fixtures are trusted for same-origin scroll access.
-    frame.setAttribute('sandbox', trusted ? 'allow-scripts allow-same-origin' : 'allow-scripts');
+    frameReady=false;nativeBound=false;referenceY=NaN;lastSource='—';loadedUrl=url.href;unbindNativeFrame?.();unbindNativeFrame=null;updateFrameLink();
+    // Only owned application fixtures execute scripts with same-origin access.
+    // Imported static snapshots grant DOM access to the parent but forbid ALL
+    // document scripts, forms, popups and top-level navigation.
+    frame.setAttribute('sandbox', trusted ? 'allow-scripts allow-same-origin' : staticSnapshot ? 'allow-same-origin' : 'allow-scripts');
     const referenceUrl = new URL(url.href);
-    if (bridged) {referenceUrl.pathname = referenceUrl.pathname.replace('/target-sites/', '/reference/target-sites/'); if(build)referenceUrl.searchParams.set('aurora-preview',build);}
+    if (staticSnapshot) {referenceUrl.pathname = referenceUrl.pathname.replace('/target-sites/', '/reference/target-sites/'); if(build)referenceUrl.searchParams.set('aurora-preview',build);}
     delete frame.dataset.scrollY;
     frame.src=referenceUrl.href;
   }
@@ -147,21 +145,9 @@ function syncDocument() {
   updateFrameLink();
   syncScroll();
 }
-window.addEventListener('message', event => {
-  // Only our current opaque reference copy can request bounded scroll changes.
-  if (!bridged || !frameReady || event.source !== frame.contentWindow || event.origin !== 'null') return;
-  const data=event.data;
-  if(data?.type==='aurora-reference-position' && Number.isFinite(data.y)) {
-    frame.dataset.scrollY = String(data.y);referenceY=data.y;bridgeAck=true;updateFrameLink();
-  } else if(linked() && data?.type==='aurora-reference-wheel') {
-    applyDelta(data.x,data.y,'Referencia');
-  } else if(linked() && data?.type==='aurora-reference-user-scroll') {
-    applyPosition(data.x,data.y,'Referencia');
-  }
-});
 frame.addEventListener('load', () => {
   if (!loadedUrl || mode === 'aurora') return;
-  frameReady=true;controlSent=null;lastX=NaN;lastY=NaN;bindNativeFrame();updateFrameLink();syncScroll();
+  frameReady=true;lastX=NaN;lastY=NaN;bindNativeFrame();updateFrameLink();syncScroll();
 });
 function setMode(next) {
   if (!['aurora','reference','side','wipe'].includes(next)) return;
@@ -173,7 +159,7 @@ function setMode(next) {
   divider.hidden=next!=='wipe';
   resizeReference();
   if (next==='aurora') {
-    unbindNativeFrame?.();unbindNativeFrame=null;frame.hidden=true;frameReady=false;bridgeAck=false;nativeBound=false;referenceY=NaN;controlSent=null;loadedUrl='';frame.removeAttribute('src');updateFrameLink();
+    unbindNativeFrame?.();unbindNativeFrame=null;frame.hidden=true;frameReady=false;nativeBound=false;referenceY=NaN;loadedUrl='';frame.removeAttribute('src');updateFrameLink();
     note.textContent='Solo Aurora; la referencia no consume recursos.';
   } else {
     lastX=NaN;lastY=NaN;
@@ -202,7 +188,14 @@ wrap.addEventListener('wheel', event => {
   if (!linked() || !engine) return;
   event.preventDefault();
   event.stopImmediatePropagation();
-  applyDelta(...wheelDelta(event,engine.viewport.height),'Aurora');
+  let source='Aurora';
+  if (staticSnapshot && frameReady) {
+    const r=frame.getBoundingClientRect();
+    const onReference=event.clientX>=r.left && event.clientX<r.right && event.clientY>=r.top && event.clientY<r.bottom &&
+        (mode==='side' || event.clientX>=r.left+r.width*position/100);
+    if(onReference)source='Referencia';
+  }
+  applyDelta(...wheelDelta(event,engine.viewport.height),source);
 }, { passive: false, capture: true });
 divider.addEventListener('keydown', event => {
   const step=event.shiftKey?10:2;
