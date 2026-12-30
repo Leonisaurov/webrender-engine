@@ -21,6 +21,7 @@ try{
     return {value:picker.value, options:Array.from(picker.options, option => option.value)};
   });
   assert.equal(pickerState.value,'/webrender-engine/target/index.html');
+  assert.equal(await page.evaluate(()=>document.getElementById('demo-picker').nextElementSibling?.getAttribute('href')),'playground.html');
   assert.ok(pickerState.options.includes('/webrender-engine/target/lua-grimorio.html'));
   assert.ok(pickerState.options.includes('/webrender-engine/target/lua-polyglot.html'));
   assert.ok(pickerState.options.includes('/webrender-engine/target/graphics-webgl.html'));
@@ -171,5 +172,31 @@ try{
   await click('.dropdown-item');
   assert.equal(await page.evaluate(()=>window.__ENGINE__.document.getElementById('mainNav').classList.contains('mobile-open')),false);
   console.log('MOBILE_SOLUTIONS_SMOKE_OK');
+  // The playground is the same Aurora bundle and existing DevTools.
+  await page.goto(base+'playground.html',{waitUntil:'domcontentloaded',timeout:30000});
+  await page.waitForFunction(()=>window.__ENGINE__?.ready && window.__ENGINE__.document?.getElementById('rune')?.getAttribute('data-ready')==='yes',null,{timeout:40000});
+  const lab=await page.evaluate(()=>({lua:!!window.__ENGINE__.luaRuntime,js:!!window.__ENGINE__.scriptRuntime,jsAllowed:window.__ENGINE__.pageScripting.javascript,console:document.getElementById('console-output').textContent,tabs:[...document.querySelectorAll('.tabs [data-tab]')].map(x=>x.dataset.tab)}));
+  assert.equal(lab.lua,true);assert.equal(lab.js,false);assert.equal(lab.jsAllowed,false);assert.match(lab.console,/Grimorio listo/);assert.deepEqual(lab.tabs,['console','elements','styles']);
+  await page.evaluate(()=>{
+    const e=window.__ENGINE__,button=e.document.getElementById('summon'),b=button._primaryBox,rect=e.canvas.getBoundingClientRect(),dpr=e.dpr||1;
+    const x=rect.left+(b.x+b.width/2-e.rootScroll.x)*rect.width*dpr/e.canvas.width,y=rect.top+(b.y+Math.min(b.height/2,18)-e.rootScroll.y)*rect.height*dpr/e.canvas.height;
+    for(const [type,buttons] of [['mousedown',1],['mouseup',0]])e.canvas.dispatchEvent(new MouseEvent(type,{clientX:x,clientY:y,button:0,buttons,bubbles:true}));
+  });
+  await page.waitForFunction(()=>window.__ENGINE__.document.getElementById('count').textContent==='Invocaciones: 1',null,{timeout:10000});
+  await page.evaluate(()=>{
+    const edits={html:'<h1 id="lab-result">Inicial</h1><script>document.getElementById("lab-result").textContent="JS ejecutado"</script>',css:'#lab-result { color: rgb(255, 0, 0); }',lua:'document:getElementById("lab-result").textContent = "Lua propio"\nprint("prueba de consola")'};
+    for(const [key,value] of Object.entries(edits)){
+      const input=document.getElementById('play-'+key);input.value=value;input.dispatchEvent(new Event('input',{bubbles:true}));
+    }
+    document.getElementById('play-run').click();
+  });
+  await page.waitForFunction(()=>window.__ENGINE__?.ready&&window.__ENGINE__.document?.getElementById('lab-result')?.textContent==='Lua propio'&&document.getElementById('console-output').textContent.includes('prueba de consola'),null,{timeout:30000});
+  assert.equal(await page.evaluate(()=>!!window.__ENGINE__.scriptRuntime),false);
+  console.log('PLAYGROUND_EDIT_EXECUTE_LUA_OK');
+  await page.evaluate(()=>{
+    const field=document.getElementById('play-lua');field.value='error("prueba-error-lua")';field.dispatchEvent(new Event('input',{bubbles:true}));document.getElementById('play-run').click();
+  });
+  await page.waitForFunction(()=>document.getElementById('console-output').textContent.includes('prueba-error-lua'),null,{timeout:30000});
+  console.log('PLAYGROUND_ERROR_CONSOLE_OK');
   console.log('PAGES_PREVIEW_SMOKE_OK');
 }finally{await browser?.close();server.kill();await rm(root,{recursive:true,force:true});}

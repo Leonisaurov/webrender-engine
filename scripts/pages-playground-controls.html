@@ -1,0 +1,15 @@
+<section id="play-editor" aria-label="Editores del laboratorio">
+  <div class="play-intro"><span class="play-kicker">AURORA / POLYGLOT LAB</span><h1>Forja de páginas</h1><p>Escribe HTML, CSS y Lua. Aurora dibuja el resultado con su propio motor. JavaScript de página está desactivado.</p></div>
+  <div class="play-examples"><label for="play-example">Ejemplo</label><select id="play-example"><option value="runes">Grimorio de runas</option><option value="counter">Contador interactivo</option><option value="grid">Tarjetas CSS Grid</option></select><button type="button" id="play-load-example" class="ghost">Cargar</button></div>
+  <div class="play-tabs" role="tablist" aria-label="Lenguajes">
+    <button role="tab" id="play-tab-html" aria-controls="play-html" aria-selected="true" data-language="html">HTML</button>
+    <button role="tab" id="play-tab-css" aria-controls="play-css" aria-selected="false" data-language="css">CSS</button>
+    <button role="tab" id="play-tab-lua" aria-controls="play-lua" aria-selected="false" data-language="lua">Lua</button>
+  </div>
+  <div class="play-source">
+    <textarea id="play-html" role="tabpanel" aria-label="HTML (contenido de body)" aria-labelledby="play-tab-html" spellcheck="false" maxlength="100000" autocomplete="off"></textarea>
+    <textarea id="play-css" role="tabpanel" aria-label="CSS" aria-labelledby="play-tab-css" spellcheck="false" maxlength="100000" autocomplete="off" hidden></textarea>
+    <textarea id="play-lua" role="tabpanel" aria-label="Lua" aria-labelledby="play-tab-lua" spellcheck="false" maxlength="100000" autocomplete="off" hidden></textarea>
+  </div>
+  <p class="play-hint">Ctrl+Enter ejecuta · Tab inserta dos espacios · cambios guardados solo en este navegador</p>
+</section>

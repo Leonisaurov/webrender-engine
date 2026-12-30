@@ -19,6 +19,7 @@ await writeFile(appFile, app);
 await rm('dist/assets/app.js.map', { force: true });
 let html = await readFile('dist/index.html', 'utf8');
 html = html.replaceAll('"/target/index.html"', '"' + base + 'target/index.html"');
+const playgroundBase = html;
 const anchor = 'Referencia ↗\n        </a>';
 if (!html.includes(anchor)) throw new Error('Preview links anchor missing');
 const labels = {
@@ -69,7 +70,7 @@ const options = groups.map(group => {
     '<option value="' + escapeHtml(base + p) + '"' + (p === 'target/index.html' ? ' selected' : '') + '>'
     + escapeHtml(labels[p] || p) + '</option>').join('') + '</optgroup>';
 }).join('');
-html = html.replace(anchor, anchor + '\n        <select id="demo-picker" class="ghost" aria-label="Elegir demostración" title="Elegir demostración" style="max-width:220px;min-width:135px;cursor:pointer"><option value="">Elegir demo…</option>' + options + '</select>');
+html = html.replace(anchor, anchor + '\n        <select id="demo-picker" class="ghost" aria-label="Elegir demostración" title="Elegir demostración" style="max-width:220px;min-width:135px;cursor:pointer"><option value="">Elegir demo…</option>' + options + '</select>\n        <a class="ghost" href="playground.html" title="Laboratorio de HTML, CSS y Lua">Laboratorio Lua ↗</a>');
 const bootScript = '<script type="module" src="assets/app.js"></script>';
 if (!html.includes(bootScript)) throw new Error('Preview app boot script missing');
 html = html.replace(bootScript, bootScript + '\n    <script type="module" src="assets/demo-picker.js"></script>');
@@ -124,6 +125,19 @@ await writeFile('dist/assets/pages-comparison.js', await readFile('scripts/pages
 // Version all preview host assets together so the HTML, controller, styles and bridge cannot mix revisions.
 html = html.replace(/((?:src|href)="assets\/(?:app\.js|demo-picker\.js|pages-comparison\.(?:js|css)))"/g, '$1?v=' + version + '"');
 await writeFile('dist/index.html', html);
+const playgroundControls = await readFile('scripts/pages-playground-controls.html','utf8');
+let playground = playgroundBase
+  .replace('<body>', '<body data-aurora-playground="true">')
+  .replace('<title>Aurora — motor de renderizado propio</title>', '<title>Aurora · Laboratorio Lua</title>')
+  .replace('<span>motor de renderizado propio</span>', '<span>laboratorio HTML · CSS · Lua</span>')
+  .replace('</header>', '<a class="ghost" href="index.html">← Comparador</a><button type="button" class="primary" id="play-run">▶ Ejecutar</button><button type="button" class="ghost" id="play-fit">Ajustar vista</button><button type="button" class="ghost" id="play-export">Exportar HTML</button><span id="play-state" role="status">Preparando…</span></header>')
+  .replace('<section id="stage"', playgroundControls + '<section id="stage"')
+  .replace('</head>', '<link rel="stylesheet" href="assets/pages-playground.css?v=' + version + '" /></head>')
+  .replace('src="assets/app.js"', 'src="assets/app.js?v=' + version + '"')
+  .replace('</body>', '<script type="module" src="assets/pages-playground.js?v=' + version + '"></script></body>');
+await writeFile('dist/playground.html',playground);
+await writeFile('dist/assets/pages-playground.css',await readFile('scripts/pages-playground.css'));
+await writeFile('dist/assets/pages-playground.js',await readFile('scripts/pages-playground.js'));
 async function rewrite(dir) {
   for (const entry of await readdir(dir, { withFileTypes: true })) {
     const path = join(dir, entry.name);

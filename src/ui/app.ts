@@ -25,6 +25,7 @@ const $ = <T extends HTMLElement = HTMLElement>(selector: string): T =>
   document.querySelector(selector) as T;
 
 const canvas = $<HTMLCanvasElement>('#document-canvas');
+const isPlayground = document.body.dataset.auroraPlayground === 'true';
 const statusEl = $('#status');
 const consoleOutput = $('#console-output');
 const consoleCount = $('#console-count');
@@ -505,14 +506,15 @@ async function boot() {
   const params = new URLSearchParams(window.location.search);
   const paramW = parseInt(params.get('vw') ?? '', 10);
   const paramH = parseInt(params.get('vh') ?? '', 10);
-  const initialWidth = Number.isFinite(paramW) ? paramW : Math.min(1440, Math.max(320, window.innerWidth - 440));
-  const initialHeight = Number.isFinite(paramH) ? paramH : Math.min(900, Math.max(400, window.innerHeight - 130));
+  const initialWidth = Number.isFinite(paramW) ? paramW : isPlayground ? Math.max(300, Math.min(1440, $('#stage').clientWidth - 32)) : Math.min(1440, Math.max(320, window.innerWidth - 440));
+  const initialHeight = Number.isFinite(paramH) ? paramH : isPlayground ? Math.max(280, Math.min(900, $('#stage').clientHeight - 45)) : Math.min(900, Math.max(400, window.innerHeight - 130));
   // Expuesto para pruebas y automatización (CDP).
   (window as any).__auroraSetViewport = (w: number, h: number) => applyViewport(w, h);
   engine = new RenderEngine({
     canvas,
     viewport: { width: initialWidth, height: initialHeight },
     dpr,
+    pageScripting: isPlayground ? { javascript: false, lua: true } : undefined,
   });
   (window as any).__ENGINE__ = engine;
 
@@ -545,15 +547,33 @@ async function boot() {
   });
 
   const docParam = new URLSearchParams(window.location.search).get('doc');
-  const docUrl = docParam || '/target/index.html';
+  const docUrl = isPlayground ? 'about:blank' : docParam || '/target/index.html';
   documentUrl.value = docUrl;
   $('#reference-link').setAttribute('href', docUrl);
 
   renderPresetOptions(initialWidth, initialHeight);
   applyViewport(initialWidth, initialHeight);
-  setLoading(true, 'Cargando documento y recursos…');
   updateConsoleCount();
   updateConsoleLoop();
+  if (isPlayground) {
+    (window as any).__auroraRunPlayground = async (source: string) => {
+      entries.length = 0;
+      consoleOutput.replaceChildren();
+      updateConsoleCount();
+      selectElement(null);
+      setLoading(true, 'Ejecutando HTML, CSS y Lua…');
+      try {
+        await engine!.loadDocument(source, new URL('playground.html', window.location.href).href);
+      } catch (error: any) {
+        engine!.log(error?.message ?? String(error), 'error', 'engine');
+        setStatus('error de ejecución');
+      } finally { setLoading(false); }
+    };
+    setLoading(false);
+    window.dispatchEvent(new Event('aurora-playground-ready'));
+    return;
+  }
+  setLoading(true, 'Cargando documento y recursos…');
   await engine.loadUrl(docUrl);
 }
 
