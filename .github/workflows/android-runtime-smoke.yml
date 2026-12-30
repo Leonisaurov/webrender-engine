@@ -349,6 +349,7 @@ jobs:
       # Isolate the continuously animated platformer from the preceding large
       # examples and WebView lifecycle. A failure here still fails the workflow.
       - name: Cold boot dedicated Sunny Cluck native game
+        id: sunny_hardware
         if: always() && steps.package_apks.outcome == 'success' && steps.verify_apks.outcome == 'success'
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
@@ -361,6 +362,24 @@ jobs:
           emulator-options: -no-window -wipe-data -no-snapshot -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
           script: timeout --foreground 480s bash scripts/run-android-lab-emulator-smoke.sh sunny
+
+      # Diagnostic only: repeat the exact physical PLAY/frame assertions with
+      # the Android View's software Canvas layer. Keep the same emulator GPU
+      # backend so only the Aurora drawing path changes. A failed hardware
+      # step remains a workflow failure even if this software probe succeeds.
+      - name: Diagnose failed Sunny hardware Canvas using software Canvas
+        if: always() && steps.sunny_hardware.outcome == 'failure' && steps.package_apks.outcome == 'success' && steps.verify_apks.outcome == 'success'
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          avd-name: aurora-native-sunny-software-diagnostic
+          emulator-port: 5560
+          force-avd-creation: true
+          emulator-options: -no-window -wipe-data -no-snapshot -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: timeout --foreground 480s bash scripts/run-android-lab-emulator-smoke.sh sunny-software
 
       - name: Upload APKs and emulator results
         if: always()

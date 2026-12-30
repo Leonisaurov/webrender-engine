@@ -6,6 +6,7 @@ suite="${1:-regular}"
 case "$suite" in
   regular) prefix="lab" ;;
   sunny) prefix="sunny" ;;
+  sunny-software) prefix="sunny-software" ;;
   *) echo "Unknown native lab suite: $suite" >&2; exit 2 ;;
 esac
 artifact_prefix="$output_dir/$prefix"
@@ -28,7 +29,7 @@ cleanup() {
   timeout 10s adb exec-out screencap -p > "${artifact_prefix}-final-window.png" 2>/dev/null || true
   [[ -s "${artifact_prefix}-final-window.png" ]] || rm -f "${artifact_prefix}-final-window.png"
   find "$output_dir" -maxdepth 1 -name "${prefix}-popup-*.png" -size 0 -delete
-  { date -u; free -m; ps -eo pid,rss,comm | grep -E 'qemu-system|emulator|adb' || true; } \
+  { date -u; free -m; ps -eo pid,pcpu,stat,rss,comm | grep -E 'qemu-system|emulator|adb' || true; } \
     > "${artifact_prefix}-host-final.txt"
   printf 'Native lab script exit status=%d\n' "$status"
   exit "$status"
@@ -62,7 +63,7 @@ sleep 2
   ulimit -f 65536
   exec timeout --foreground 360s adb logcat -v threadtime -b main -b system -b crash \
     AuroraLabSmoke:V AuroraLab:V AuroraPreview:V AuroraBrowser:V AndroidRuntime:V ActivityManager:I ActivityTaskManager:I \
-    lowmemorykiller:V libc:F DEBUG:V '*:S'
+    lowmemorykiller:V SurfaceFlinger:W HWUI:W OpenGLRenderer:W EGL_emulation:W Vulkan:W libc:F DEBUG:V '*:S'
 ) > "${artifact_prefix}-logcat-live.txt" 2>&1 &
 logcat_pid=$!
 (
@@ -71,7 +72,7 @@ logcat_pid=$!
     timeout 5s adb get-state 2>&1 || true
     timeout 5s adb shell dumpsys meminfo dev.aurora.browser 2>&1 || true
     free -m
-    ps -eo pid,rss,comm | grep -E 'qemu-system|emulator|adb' || true
+    ps -eo pid,pcpu,stat,rss,comm | grep -E 'qemu-system|emulator|adb' || true
     sleep 10
   done
 ) > "${artifact_prefix}-watchdog.txt" 2>&1 &
@@ -99,7 +100,7 @@ echo "Aurora native lab: invoking native entry-point instrumentation"
         fi
       done
     done
-    if [[ "$suite" == sunny ]]; then
+    if [[ "$suite" == sunny || "$suite" == sunny-software ]]; then
       for phase in sunny-title-ready sunny-playing sunny-failed; do
         image="${artifact_prefix}-${phase}.png"
         if [[ ! -e "$image" ]] && grep -Fq "AURORA_ANDROID_LAB_PHASE $phase" "${artifact_prefix}-instrumentation.log" "${artifact_prefix}-logcat-live.txt"; then
@@ -118,7 +119,12 @@ timeout --foreground 300s adb shell am instrument -w -r -e suite "$suite" \
 # partial phase status or a killed emulator is never sufficient.
 grep -Fxq 'INSTRUMENTATION_CODE: -1' "${artifact_prefix}-instrumentation.log"
 if [[ "$suite" == sunny ]]; then
+  grep -Fq AURORA_ANDROID_SUNNY_HARDWARE_LAYER "${artifact_prefix}-instrumentation.log"
   grep -Fq AURORA_ANDROID_SUNNY_CLUCK_OK "${artifact_prefix}-instrumentation.log"
+elif [[ "$suite" == sunny-software ]]; then
+  grep -Fq AURORA_ANDROID_SUNNY_SOFTWARE_LAYER "${artifact_prefix}-instrumentation.log"
+  grep -Fq AURORA_ANDROID_SUNNY_SOFTWARE_OK "${artifact_prefix}-instrumentation.log"
+  echo "Software Canvas diagnostic passed; this does not qualify production hardware Canvas."
 else
   for marker in AURORA_ANDROID_CATALOG_RENDER_OK AURORA_ANDROID_BUILTIN_RUNE_TOUCH_OK AURORA_ANDROID_LAB_LUA_OK AURORA_ANDROID_COMPARISON_OK AURORA_ANDROID_COMPARISON_MODES_OK AURORA_ANDROID_COMPARISON_SCROLL_SYNC_OK AURORA_ANDROID_DIAGNOSTIC_DETAILS_OK AURORA_ANDROID_DEVTOOLS_OK AURORA_ANDROID_DEVTOOLS_BUBBLE_OK AURORA_ANDROID_LAB_INSTRUMENTATION_OK; do
     grep -Fq "$marker" "${artifact_prefix}-instrumentation.log"
