@@ -350,6 +350,20 @@ assert.ok(compositorReads.length >= 4 && compositorReads.length <= 64);
 assert.deepEqual(globalThis.AuroraAndroid.getPageErrors(), []);
 console.log('Android combined compositor fixture: bounded tiled raster path and display list passed');
 
+// The Android host has no browser DOM <video>/<audio> decoder. Native
+// controls must not cause an exception or pretend a source is playing.
+const mediaProbe = '<style>html,body{margin:0}video{display:block;width:180px;height:100px}audio{display:block;width:180px;height:40px}</style><video controls preload="none" src="/unqualified.mp4"></video><audio controls preload="none" src="/unqualified.mp3"></audio>';
+await globalThis.AuroraAndroid.load(mediaProbe, 320, 480, 'https://aurora.test/media');
+const mediaTap = globalThis.AuroraAndroid.tapAt(12, 85);
+assert.ok(mediaTap.startsWith('null\n') && JSON.parse(mediaTap.slice(5)).length > 0);
+const audioTap = globalThis.AuroraAndroid.tapAt(12, 125);
+assert.ok(audioTap.startsWith('null\n'));
+assert.ok(globalThis.AuroraAndroid.getPageConsole().some(e =>
+  e.level === 'warn' && e.source === 'engine' && e.message.includes('Android native media playback')));
+assert.equal(globalThis.AuroraAndroid.getPageConsole().filter(e => e.message.includes('Android native media playback')).length, 1);
+assert.deepEqual(globalThis.AuroraAndroid.getPageErrors(), []);
+console.log('Android unsupported native media: video/audio control taps remain safe with explicit diagnostic');
+
 const syncApi = globalThis.AuroraAndroid;
 const syncHtml = '<style>html,body{margin:0;padding:0}html{width:720px}#wide{width:720px;height:900px}</style><div id="wide">Scrollable</div>';
 await syncApi.load(syncHtml, 320, 480, 'https://aurora.test/sync');

@@ -941,6 +941,8 @@ host.AuroraAndroid = Object.freeze({
       viewport: { width, height },
       dpr: 1,
       textBackend,
+      mediaBackendFactory: null,
+      mediaUnavailableReason: 'Android native media playback and adaptive streaming are not yet supported; the media element is rendered without a decoder.',
       compositorPixelReadback: nativeCanvasRead ? CanvasRecorder.readCompositorPixels : undefined,
       scheduler,
       networkBackend,

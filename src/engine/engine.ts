@@ -402,7 +402,9 @@ function reverseContainerOperator(operator: string): string {
 }
 
 export interface EngineOptions {
-  mediaBackendFactory?: MediaBackendFactory;
+  /** Null explicitly disables playback on hosts without a native media backend. */
+  mediaBackendFactory?: MediaBackendFactory | null;
+  mediaUnavailableReason?: string;
   canvas: HTMLCanvasElement;
   viewport: { width: number; height: number };
   /** Platform-owned frame and task scheduling. Browser behavior is the default. */
@@ -620,7 +622,7 @@ export class RenderEngine {
     this.deferInitialPaint = opts.deferInitialPaint ?? false;
     this.storageManager = new EngineStorage('about:blank', opts.storageBackends ?? getBrowserStorageBackends());
     this.textBackend = opts.textBackend;
-    this.media = new MediaController(this, opts.mediaBackendFactory);
+    this.media = new MediaController(this, opts.mediaBackendFactory, opts.mediaUnavailableReason);
     this.scheduler = opts.scheduler ?? webSchedulerBackend;
     this.networkBackend = opts.networkBackend ?? browserFetchNetworkBackend;
     this.scriptRuntimeFactory = opts.scriptRuntimeFactory;
