@@ -87,6 +87,7 @@ try {
       calls.push({ url: url.href, credentials: init.credentials, redirect: init.redirect });
       if (url.pathname === '/app/mods/redirect.lua') {
         return {
+          status: 200,
           ok: true,
           url: 'https://host.app/private.lua',
           headers: { get: () => null, *entries() {} },
@@ -96,6 +97,7 @@ try {
       const source = moduleSources.get(url.pathname);
       if (source === undefined) throw new Error(`unexpected host request: ${url.href}`);
       return {
+        status: 200,
         ok: true,
         url: url.href,
         headers: { get: () => null, *entries() {} },
@@ -218,6 +220,7 @@ try {
         'https://virtual.test/app/after-cancel.html');
       const lateModuleRequestAborted = lateModuleSignal?.aborted === true;
       resolveLateFetch({
+        status: 200,
         ok: true,
         url: 'https://virtual.test/app/cancel/pending.lua',
         headers: { get: () => null, *entries() {} },

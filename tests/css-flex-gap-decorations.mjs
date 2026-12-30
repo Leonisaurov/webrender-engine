@@ -20,7 +20,7 @@ const markup = `<!doctype html><style>
 </style><div class="flex" id="flex">${items}</div>
 <div class="flex" id="scroller">${items}</div><div class="flex" id="vertical">${items}</div>
 <div class="flex" id="intersection">${items}</div>
-<div class="flex" id="sequence">${items}${'<div class="item"></div>'.repeat(3)}</div>`;
+<div class="flex" id="sequence">${items}${'<div class="item"></div>'.repeat(3)}</div><script>void 0</script>`;
 
 const browser = await pw.chromium.launch();
 try {
@@ -28,7 +28,6 @@ try {
   const doc = 'data:text/html;charset=utf-8,' + encodeURIComponent(markup);
   await page.goto(`${base}/?doc=${encodeURIComponent(doc)}&vw=${viewport.width}&vh=${viewport.height}`);
   await page.waitForFunction(() => window.__ENGINE__?.ready === true);
-  await page.evaluate(() => window.__ENGINE__.ensureScriptRuntime());
 
   const { image, cssom } = await page.evaluate(() => {
     const engine = window.__ENGINE__;

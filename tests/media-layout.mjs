@@ -68,7 +68,7 @@ try {
   const frame=await page.evaluate(()=>{const e=window.__ENGINE__,b=e.document.getElementById('intrinsicProbe')._primaryBox,c=e.canvas.getContext('2d'),d=e.dpr;e.flushLayout();e.paint();return {pixel:Array.from(c.getImageData(Math.round((b.contentX+80)*d),Math.round((b.contentY+45)*d),1,1).data),mutations:e.scriptRuntime.evalScript('frameMutations'),dirtyCanvas:e.dirtyCanvasNodes.size,fullDirty:e.dirtyPaint};});
   check('decoded frame repaint changes pixels without DOM mutation',red[0]>200&&frame.pixel[2]>180&&frame.pixel[0]<40&&frame.mutations===0, {red,frame});
 
-  const cleanup=await page.evaluate(async()=>{const e=window.__ENGINE__,old=e.document.getElementById('intrinsicProbe')._mediaSession.media,oldRuntime=e.scriptRuntime;await e.loadDocument('<body>replacement</body>',location.origin+'/media-layout-next');const nextRuntime=await e.ensureScriptRuntime();return {sessions:e.media.size,graphics:nextRuntime.graphicsStats,oldRuntimeDisposed:oldRuntime.ctx===null,oldSrc:old.src,oldPaused:old.paused};});
+  const cleanup=await page.evaluate(async()=>{const e=window.__ENGINE__,old=e.document.getElementById('intrinsicProbe')._mediaSession.media,oldRuntime=e.scriptRuntime;await e.loadDocument('<body>replacement</body><script>void 0</script>',location.origin+'/media-layout-next');return {sessions:e.media.size,graphics:e.scriptRuntime.graphicsStats,oldRuntimeDisposed:oldRuntime.ctx===null,oldSrc:old.src,oldPaused:old.paused};});
   check('document replacement independently disposes Media and Graphics',cleanup.sessions===0&&cleanup.graphics.contexts===0&&cleanup.oldRuntimeDisposed&&cleanup.oldSrc===''&&cleanup.oldPaused,cleanup);
   console.log(JSON.stringify(results,null,2));
 } finally { await browser.close(); }

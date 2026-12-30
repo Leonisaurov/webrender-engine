@@ -10,7 +10,6 @@ try{
  await page.goto(`${base}/?doc=/target/graphics-advanced.html&vw=${width}&vh=${height}`,{waitUntil:'domcontentloaded',timeout:15000});
  assert.ok((await page.evaluate(()=>location.href)).startsWith(base));
  await page.waitForFunction(()=>window.__ENGINE__?.ready===true,null,{timeout:60000});
- await page.evaluate(()=>window.__ENGINE__.ensureScriptRuntime());
  await page.waitForFunction(()=>window.__ENGINE__.document.getElementById('tile')?._loadedImage?.complete===true,null,{timeout:15000});
  await page.evaluate(code=>window.__ENGINE__.scriptRuntime.evalScript(code,'graphics-advanced.js'),code);
  try { await page.waitForFunction(()=>window.__ENGINE__.scriptRuntime.evalScript('typeof advancedChecks!=="undefined"&&(advancedChecks!==null||advancedFailure!==null)'),null,{timeout:15000}); }

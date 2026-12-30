@@ -322,7 +322,7 @@ try {
     };
   });
 
-  const html = `<!doctype html><style>html,body{margin:0}</style>${markup}`;
+  const html = `<!doctype html><style>html,body{margin:0}</style>${markup}<script>void 0</script>`;
   const fixture = `${base}/vertical-flex-fixture.html`;
   await page.send('Fetch.enable', { patterns: [{ urlPattern: fixture }] });
   const fulfilled = new Promise(resolve => {
@@ -336,7 +336,6 @@ try {
     { waitUntil: 'domcontentloaded', timeout: 30000 });
   await fulfilled;
   await page.waitForFunction(() => window.__ENGINE__?.ready === true, null, { timeout: 30000 });
-  await page.evaluate(() => window.__ENGINE__.ensureScriptRuntime());
   const actual = await page.evaluate(`(${collect})(window.__ENGINE__.document)`);
 
   const reference = await browser.newPage({ viewport: { width: 700, height: 1920 } });

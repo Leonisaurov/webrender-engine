@@ -247,7 +247,8 @@ const browser = await pw.chromium.launch();
 let failures = 0;
 try {
   for (const config of cases) {
-    const { markup, ids } = fixture(config);
+    const { markup: fixtureMarkup, ids } = fixture(config);
+    const markup = `${fixtureMarkup}<script>void 0</script>`;
     const documentUrl = 'data:text/html;charset=utf-8,' + encodeURIComponent(markup);
     const reference = await browser.newPage({ viewport });
     await reference.goto('about:blank');
@@ -260,7 +261,6 @@ try {
     const rendered = await browser.newPage({ viewport });
     await rendered.goto(`${base}/?doc=${encodeURIComponent(documentUrl)}&vw=${viewport.width}&vh=${viewport.height}`);
     await rendered.waitForFunction(() => window.__ENGINE__?.ready === true);
-    await rendered.evaluate(() => window.__ENGINE__.ensureScriptRuntime());
     const actual = await rendered.evaluate(auroraGeometry, ids);
     const actualOrder = await rendered.evaluate(() => [...window.__ENGINE__.document.querySelectorAll('.container > *')].map(element => element.id));
     const geometryMatches = JSON.stringify(actual.geometry.map(item => item.bounds)) ===
