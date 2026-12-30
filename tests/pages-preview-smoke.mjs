@@ -405,6 +405,27 @@ try{
   await page.waitForFunction(()=>Number(window.__ENGINE__.document.getElementById('stamina-label').textContent.split(' / ')[0])>=9,null,{timeout:10000});
   await timedSwing();
   console.log('PLAYGROUND_CLAVOPOLIS_EXHAUSTION_OK');
+  // Fresh built-in code and a deterministic guest RNG: buy critical chance,
+  // then verify two consecutive real critical hits double nail penetration.
+  await page.evaluate(()=>{document.getElementById('play-example').value='clavopolis';document.getElementById('play-load-example').click();});
+  await page.waitForFunction(()=>window.__ENGINE__?.ready && window.__ENGINE__.document?.getElementById('critical-info') && !document.getElementById('play-run').disabled,null,{timeout:30000});
+  await page.evaluate(()=>{
+    const field=document.getElementById('play-lua');
+    field.value='window.localStorage:setItem("aurora-clavopolis-v3","300,100,0,0,0,0,0,0,0,100,0,0,0,3,0,0,0,0,0")\nlocal originalRandom=math.random\nmath.random=function(a,b) if a==1 and b==100 then return 1 end return originalRandom(a,b) end\n'+field.value;
+    field.dispatchEvent(new Event('input',{bubbles:true}));document.getElementById('play-run').click();
+  });
+  await page.waitForFunction(()=>window.__ENGINE__?.ready && window.__ENGINE__.document?.getElementById('stock')?.textContent==='300' && !document.getElementById('play-run').disabled,null,{timeout:30000});
+  await page.waitForFunction(()=>window.__ENGINE__.document.getElementById('strike').getAttribute('data-swing')==='idle',null,{timeout:5000});
+  assert.equal(await stat('critical-price'),'20 clavos');
+  await gameClick('buy-critical');
+  await page.waitForFunction(()=>window.__ENGINE__.document.getElementById('critical-info').textContent.includes('3%'),null,{timeout:5000});
+  await timedSwing();
+  assert.equal(await stat('depth-progress'),'40 / 100');
+  assert.match(await stat('critical-status'),/Racha 1/);
+  await timedSwing();
+  assert.equal(await stat('depth-progress'),'80 / 100');
+  assert.match(await stat('critical-status'),/Racha 2/);
+  console.log('PLAYGROUND_CLAVOPOLIS_CRITICAL_OK');
   // Migrate a pre-upgrade user draft, preserve it while playing an example,
   // and fork subsequent edited examples to a different custom slot.
   const legacy={html:'<main id="private-draft">Mi borrador</main>',css:'main { color: gold; }',lua:'print("BORRADOR_LEGACY")'};
