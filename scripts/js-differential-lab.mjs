@@ -122,6 +122,10 @@ export function validateSelectionManifest(selection, fixtures, wptSelection, inv
   const capabilityIds = new Set((inventory?.members ?? []).map(item => item.id));
   if (!sourceSurfaceIds.size) throw new Error('Missing inventory source-surface register');
   for (const spec of fixtures.cases) {
+    if (spec.unsupportedPrerequisite) {
+      const cap = (inventory?.members ?? []).find(item => item.id === spec.unsupportedPrerequisite.capabilityId);
+      if (!cap || cap.web?.implementation !== 'absent' || !spec.unsupportedPrerequisite.reason) throw new Error(`Unsupported prerequisite lacks source-backed absence: ${spec.id}`);
+    }
     if (!Array.isArray(spec.sourceSurfaceIds) || !spec.sourceSurfaceIds.length || spec.sourceSurfaceIds.some(id => !sourceSurfaceIds.has(id))) throw new Error(`Fixture has missing or unknown source surface: ${spec.id}`);
     for (const assertion of spec.assertions) for (const id of assertion.inventoryCapabilityIds ?? []) if (!capabilityIds.has(id)) throw new Error(`Assertion references missing inventory capability: ${spec.id}.${assertion.id}.${id}`);
   }
@@ -258,10 +262,10 @@ async function runInputCase(spec, auroraPage, oraclePage, mountState, baseUrl) {
     const gx = canvasRect.left + (guestRect.value.x + guestRect.value.width/2) * canvasRect.width / canvasRect.viewport.width;
     const gy = canvasRect.top + (guestRect.value.y + guestRect.value.height/2) * canvasRect.height / canvasRect.viewport.height;
     await dispatchPointer(auroraPage, gxOutside, gyOutside);
-    const auroraNegativeControlCount = (await evalGuest(auroraPage, `globalThis.__js0cPointerEvents.length`)).value;
+    var auroraNegativeControlCount = (await evalGuest(auroraPage, `globalThis.__js0cPointerEvents.length`)).value;
     await dispatchPointer(auroraPage, gx, gy);
     await dispatchPointer(oraclePage, 5, 5);
-    const chromiumNegativeControlCount = await oraclePage.evaluate(() => globalThis.__js0cPointerEvents.length);
+    var chromiumNegativeControlCount = await oraclePage.evaluate(() => globalThis.__js0cPointerEvents.length);
     await dispatchPointer(oraclePage, nativeRect.x + nativeRect.width/2, nativeRect.y + nativeRect.height/2);
   } else {
     await evalGuest(auroraPage, `document.getElementById('target').blur()`);
@@ -414,7 +418,8 @@ export async function runLab(options = parseArgs()) {
       await oraclePage.goto(virtualUrl, { waitUntil: 'domcontentloaded', timeout: 60000 });
       await mountOracle(oraclePage, spec.fixtureHtml, options.baseUrl);
       let measured;
-      if (spec.mode === 'pointer' || spec.mode === 'keyboard') measured = await runInputCase(spec, auroraPage, oraclePage, auroraMount, options.baseUrl);
+      if (spec.unsupportedPrerequisite) measured = { guest: { ok:true, value:{} }, native: { ok:true, value:{} }, guestErrors:[], nativeErrors:[], unsupportedReason:spec.unsupportedPrerequisite.reason };
+      else if (spec.mode === 'pointer' || spec.mode === 'keyboard') measured = await runInputCase(spec, auroraPage, oraclePage, auroraMount, options.baseUrl);
       else if (spec.mode === 'network') measured = await runNetworkCase(spec, auroraPage, oraclePage);
       else {
         if (spec.setupSource) {
@@ -481,8 +486,10 @@ export async function runLab(options = parseArgs()) {
           chromiumValue = caseRecord.measurements.chromiumExceptionObserved;
         }
         if (guestValue === undefined || chromiumValue === undefined) {
-          caseRecord.executionStatus = 'EXECUTION_FAILURE';
-          caseRecord.guestExecutionError ??= `Missing measured value ${assertion.valueKey}`;
+          if (caseRecord.executionStatus === 'MEASURED') {
+            caseRecord.executionStatus = 'EXECUTION_FAILURE';
+            caseRecord.guestExecutionError ??= `Missing measured value ${assertion.valueKey}`;
+          }
         }
         const classified = classifyAssertion(assertion.expected, guestValue ?? null, chromiumValue ?? null, error);
         const measurementStatus = caseRecord.executionStatus !== 'MEASURED' ? caseRecord.executionStatus : (error || guestValue === undefined || chromiumValue === undefined ? 'EXECUTION_FAILURE' : 'MEASURED');
