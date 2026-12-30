@@ -325,5 +325,53 @@ await assert.rejects(
   'HTTPS to HTTP redirect failures are surfaced before loading a downgraded document',
 );
 
+const inspectorHtml = `<!doctype html><html><head><style>
+html,body { margin:0; padding:0; } #wrap { height:36px; }
+#selected { display:block; width:120px; height:32px; color:red; }
+</style></head><body><div id="wrap"><button id="selected" style="padding:2px">inspect me</button></div>
+<div id="many">${Array.from({ length: 70 }, (_, i) => '<span id="child' + i + '"></span>').join('')}</div>
+<div style="height:600px"></div><div id="below" style="height:60px">below</div></body></html>`;
+const inspectorApi = globalThis.AuroraAndroid;
+await inspectorApi.load(inspectorHtml, 320, 480, 'https://aurora.test/inspector');
+const inspectorTree = inspectorApi.inspectTree();
+assert.equal(inspectorTree.nodes.length, 1);
+assert.equal(inspectorTree.nodes[0].tag, 'html');
+const gen = inspectorTree.generation;
+const bodyNode = inspectorApi.inspectTree(gen, inspectorTree.nodes[0].id).nodes.find(n => n.tag === 'body');
+const bodyChildren = inspectorApi.inspectTree(gen, bodyNode.id).nodes;
+const container = bodyChildren.find(n => n.label === '<div#many>');
+const childrenPageOne = inspectorApi.inspectTree(gen, container.id, 0);
+assert.equal(childrenPageOne.nodes.length, 64);
+assert.equal(childrenPageOne.nextOffset, 64);
+assert.equal(childrenPageOne.total, 70);
+const childrenPageTwo = inspectorApi.inspectTree(gen, container.id, 64);
+assert.equal(childrenPageTwo.nodes[5].label, '<span#child69>');
+assert.equal(childrenPageTwo.nodes[5].index, 69);
+assert.equal(childrenPageTwo.nextOffset, null);
+const selected = inspectorApi.inspectAt(12, 12);
+assert.match(selected.selected.label, /#selected/);
+assert.deepEqual(selected.ancestors.map(n => n.tag), ['html', 'body', 'div']);
+assert.equal(selected.bounds.x, 0);
+assert.equal(selected.bounds.y, 0);
+assert.equal(selected.bounds.width, 120);
+assert.ok(selected.computed.some(d => d.name === 'width' && d.value === '120px'));
+assert.ok(selected.matched.some(r => r.selector === '#selected' && r.declarations.some(d => d.name === 'color')));
+assert.ok(selected.matched.some(r => r.selector === 'element.style' && r.declarations.some(d => d.name === 'padding')));
+assert.equal(inspectorApi.inspectAt(-1, 0), null);
+assert.equal(inspectorApi.inspectAt(999, 999), null);
+const below = bodyChildren.find(n => n.label === '<div#below>');
+const before = inspectorApi.inspectSelect(gen, below.id).bounds;
+inspectorApi.scrollAt(80, 120, 0, 180);
+const after = inspectorApi.inspectSelect(gen, below.id).bounds;
+assert.ok(after.y < before.y, 'Inspector highlight geometry follows root scroll');
+await inspectorApi.load('<p>replacement</p>', 320, 480, 'https://aurora.test/new');
+assert.equal(inspectorApi.inspectSelect(gen, selected.selected.id), null);
+assert.equal(inspectorApi.inspectTree(gen, 0), null);
+assert.notEqual(inspectorApi.inspectTree().generation, gen);
+inspectorApi.close();
+assert.equal(inspectorApi.inspectTree(), null);
+assert.deepEqual(inspectorApi.inspectConsole(), []);
+console.log('Android trusted Inspector: hit, ancestor path, viewport bounds, pagination, styles, stale generation, teardown passed');
+
 globalThis.AuroraAndroid.close();
 console.log('Android engine input: viewport scroll, fragment tap, and Java navigation callback passed');

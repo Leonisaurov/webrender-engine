@@ -406,6 +406,8 @@ try {
     ['navigator', 'object'], ['DOMException', 'function'], ['EventTarget', 'function'],
     ['AbortController', 'function'], ['AbortSignal', 'function'],
   ], 'QuickJS guest bootstrap must install page globals over its built-in read-only navigator');
+  assert.equal(evaluateQuickJs("typeof globalThis.AuroraAndroid + ':' + typeof globalThis.inspectAt + ':' + typeof globalThis.inspectConsole"),
+    'undefined:undefined:undefined', 'Trusted Android inspector API is not a guest JavaScript global');
   assert.equal(evaluateQuickJs(
     "(()=>{const controller=new AbortController(),reason=new DOMException('cancelled','AbortError');let events=0,target=false;"
       + "controller.signal.addEventListener('abort',event=>{events++;target=event instanceof Event&&event.target===controller.signal});"
