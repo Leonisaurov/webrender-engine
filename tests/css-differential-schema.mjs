@@ -18,7 +18,7 @@ const report = {
   execution: { status: 'COMPLETED', checkoutSha: 'a'.repeat(40), measurementCheckoutSha: 'a'.repeat(40) },
   provenance: { caseCorpusSha256: hash(corpusBytes), runnerSha256: hash(readFileSync(new URL('../scripts/css-differential-lab.mjs', import.meta.url))), lockfileSha256: hash(readFileSync(new URL('../bun.lock', import.meta.url))), sourceGroups: Object.fromEntries(manifest.groups.map(group => [group.id, group.fingerprint])) },
   environment: { chromium: { product: 'Chromium 158', executable: '/usr/bin/chromium' }, node: 'v22.0.0', viewport: corpus.viewport, font: { resolvedFamily: 'Test Sans', fileSha256: 'e'.repeat(64) } },
-  cases: corpus.cases.map(test => ({ id: test.id, assertionId: `${test.id}.measurement`, group: test.group, dimensions: test.dimensions, inventoryIds: test.inventoryIds, fixtureSha256: hash(test.html), normativeReferences: ['ref'], executionStatus: 'MEASURED', assertionStatus: test.comparison === 'exact' ? 'PASS' : 'UNASSERTED', discrepancyCategory: test.comparison === 'exact' ? 'NONE' : 'NOT_ASSERTED', comparison: { method: test.comparison, tolerance: test.comparison === 'exact' ? 0 : null }, oracleAgreement: true, measurements: { expected: test.expected, aurora: test.expected, chromium: test.expected }, artifacts: { auroraVisual: 'artifacts/schema-self-test.png', chromiumVisual: 'artifacts/schema-self-test.png', auroraVisualSha256: hash(artifact), chromiumVisualSha256: hash(artifact) } })),
+  cases: corpus.cases.map(test => ({ id: test.id, assertionId: `${test.id}.measurement`, group: test.group, dimensions: test.dimensions, inventoryIds: test.inventoryIds, fixtureSha256: hash(test.html), normativeReferences: ['ref'], executionStatus: 'MEASURED', assertionStatus: test.comparison === 'exact' ? 'PASS' : 'UNASSERTED', discrepancyCategory: test.comparison === 'exact' ? 'NONE' : 'NOT_ASSERTED', knownDiscrepancy: null, comparison: { method: test.comparison, tolerance: test.comparison === 'exact' ? 0 : null }, oracleAgreement: true, measurements: { expected: test.expected, aurora: test.expected, chromium: test.expected }, artifacts: { auroraVisual: 'artifacts/schema-self-test.png', chromiumVisual: 'artifacts/schema-self-test.png', auroraVisualSha256: hash(artifact), chromiumVisualSha256: hash(artifact) } })),
 };
 const normative = { references: [{ id: 'ref' }] };
 assert.deepEqual(validateLabReport(report, corpus, manifest, normative), { cases: 5, assertions: 5, groups: 1 });
@@ -47,7 +47,9 @@ rejects(duplicate, /duplicate assertion identifier/);
 const failedHarness = clone(report); failedHarness.execution.status = 'HARNESS_FAILURE';
 rejects(failedHarness, /did not complete/);
 const discrepancy = clone(report); discrepancy.cases[0].measurements.aurora = 'different'; discrepancy.cases[0].assertionStatus = 'FAIL'; discrepancy.cases[0].executionStatus = 'MEASURED_DISCREPANCY'; discrepancy.cases[0].discrepancyCategory = 'ENGINE_BEHAVIOR_DISCREPANCY'; discrepancy.cases[0].oracleAgreement = false;
-assert.equal(validateLabReport(discrepancy, corpus, manifest, normative).cases, 5, 'a completed discrepancy remains valid measurement evidence');
+const corpusWithFinding = clone(corpus); corpusWithFinding.cases[0].knownDiscrepancy = { id: 'CSS-0C-PARSE-001', category: 'confirmed-engine-semantic', severity: 'medium', targetPhase: 'CSS-1', productionSources: ['src/engine/css/styledecl.ts'], reason: 'Known test discrepancy.' };
+discrepancy.cases[0].knownDiscrepancy = corpusWithFinding.cases[0].knownDiscrepancy;
+assert.equal(validateLabReport(discrepancy, corpusWithFinding, manifest, normative).cases, 5, 'a completed, individually reviewed discrepancy remains valid measurement evidence');
 const unasserted = clone(report); unasserted.cases[4].measurements.expected = null;
 assert.equal(validateLabReport(unasserted, corpus, manifest, normative).assertions, 5);
 rmSync(artifactPath, { force: true });

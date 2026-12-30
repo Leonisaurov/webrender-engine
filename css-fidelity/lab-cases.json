@@ -12,7 +12,8 @@
       "measure": "(()=>{const e=document.getElementById('target'),s=getComputedStyle(e);return {supports:CSS.supports('width','calc(40px + 60px)'),width:s.width,color:s.color}})()",
       "expected": { "supports": true, "width": "100px", "color": "rgb(12, 34, 56)" },
       "comparison": "exact",
-      "normativeReferences": ["css-values-4", "css-cascade-5", "cssom"]
+      "normativeReferences": ["css-values-4", "css-cascade-5", "cssom"],
+      "knownDiscrepancy": { "id": "CSS-0C-PARSE-001", "category": "confirmed-engine-semantic", "severity": "medium", "targetPhase": "CSS-1", "productionSources": ["src/engine/css/styledecl.ts"], "reason": "An invalid trailing width declaration is retained as the computed width instead of being discarded while preserving the preceding valid declaration." }
     },
     {
       "id": "geometry-box-model",
@@ -48,7 +49,8 @@
       "measure": "(()=>{const s=getComputedStyle(document.getElementById('target'));return {width:s.width,color:s.color}})()",
       "expected": { "width": "100px", "color": "rgb(10, 20, 30)" },
       "comparison": "exact",
-      "normativeReferences": ["css-values-4", "css-cascade-5", "cssom"]
+      "normativeReferences": ["css-values-4", "css-cascade-5", "cssom"],
+      "knownDiscrepancy": { "id": "CSS-0C-COMPUTED-001", "category": "confirmed-engine-semantic", "severity": "medium", "targetPhase": "CSS-1", "productionSources": ["src/engine/css/cascade.ts", "src/engine/js/runtime.ts"], "reason": "A var()-substituted calc length is returned as calc() text by computed style instead of the resolved pixel value expected for width." }
     },
     {
       "id": "flex-formatting-gap",
@@ -105,7 +107,7 @@
       "inventoryIds": ["canonical-longhand:width"],
       "html": "<div id=target></div>",
       "setupScript": "document.getElementById('target').style.cssText='width:40px;height:20px'",
-      "measure": "(()=>{const e=document.getElementById('target');const before=e.getBoundingClientRect().width;e.classList.add('changed');const after=e.getBoundingClientRect().width;return {before,after,hasClass:e.classList.contains('changed')}})()",
+      "measure": "(()=>{const e=document.getElementById('target');const before=e.getBoundingClientRect().width;e.classList.add('changed');e.style.width='90px';const after=e.getBoundingClientRect().width;return {before,after,hasClass:e.classList.contains('changed')}})()",
       "measureBefore": "document.getElementById('target').getBoundingClientRect().width",
       "mutate": "document.getElementById('target').classList.add('changed');document.getElementById('target').style.width='90px'",
       "measureAfter": "(()=>{const e=document.getElementById('target');return {width:e.getBoundingClientRect().width,hasClass:e.classList.contains('changed')}})()",

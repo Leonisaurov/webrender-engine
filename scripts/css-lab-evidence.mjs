@@ -16,6 +16,8 @@ export function validateLabReport(report, corpus, manifest, normative, inventory
   if (report.provenance.caseCorpusSha256 !== hash(`${JSON.stringify(corpus, null, 2)}\n`) && report.provenance.caseCorpusSha256 !== hash(readFileSync(resolve('css-fidelity/lab-cases.json')))) throw new Error('Case corpus fingerprint mismatch');
   if (!report.environment?.chromium?.product || !report.environment?.chromium?.executable || report.environment.chromium.executable === 'unresolved' || !report.environment?.node || !report.environment?.font?.resolvedFamily || !/^[a-f0-9]{64}$/.test(report.environment.font.fileSha256 ?? '') || report.environment.viewport?.width !== corpus.viewport.width || report.environment.viewport?.height !== corpus.viewport.height || report.environment.viewport?.deviceScaleFactor !== corpus.viewport.deviceScaleFactor) throw new Error('Incomplete or mismatched environment manifest');
   const references = new Set(normative.references.map(item => item.id));
+  const sourcePaths = new Set(manifest.groups.flatMap(group => group.files.map(file => file.path)));
+  const knownFindingIds = new Set();
   const inventoryIds = new Set([...inventory.properties.map(item => `${item.category}:${item.name}`), ...inventory.nonPropertySurfaces.map(item => item.id)]);
   const dimensions = new Set(['parse-validation','css-supports','cascade-precedence','inheritance-defaults','computed-value','layout-geometry','painting','interaction-hit-testing','dynamic-behavior']);
   const caseIds = new Set();
@@ -29,6 +31,12 @@ export function validateLabReport(report, corpus, manifest, normative, inventory
     assertions.add(item.assertionId);
     if (!Array.isArray(item.inventoryIds) || !item.inventoryIds.length || item.inventoryIds.some(id => !inventoryIds.has(id)) || JSON.stringify(item.inventoryIds) !== JSON.stringify(spec.inventoryIds)) throw new Error(`Missing or unresolved inventory reference: ${item.id}`);
     if (!Array.isArray(item.dimensions) || !item.dimensions.length || item.dimensions.some(dimension => !dimensions.has(dimension)) || JSON.stringify(item.dimensions) !== JSON.stringify(spec.dimensions)) throw new Error(`Missing applicable fidelity dimension: ${item.id}`);
+    if (JSON.stringify(item.knownDiscrepancy ?? null) !== JSON.stringify(spec.knownDiscrepancy ?? null)) throw new Error(`Known discrepancy metadata mismatch: ${item.id}`);
+    if (item.knownDiscrepancy) {
+      const finding = item.knownDiscrepancy;
+      if (finding.category !== 'confirmed-engine-semantic' || !['low','medium','high'].includes(finding.severity) || !/^CSS-0C-[A-Z]+-\d{3}$/.test(finding.id ?? '') || knownFindingIds.has(finding.id) || finding.targetPhase !== 'CSS-1' || !finding.reason?.trim() || !Array.isArray(finding.productionSources) || !finding.productionSources.length || finding.productionSources.some(path => !sourcePaths.has(path))) throw new Error(`Invalid or untraceable known discrepancy: ${item.id}`);
+      knownFindingIds.add(finding.id);
+    }
     if (item.fixtureSha256 !== hash(spec.html)) throw new Error(`Fixture content fingerprint mismatch: ${item.id}`);
     if (!Array.isArray(item.normativeReferences) || item.normativeReferences.length !== spec.normativeReferences.length || item.normativeReferences.some(id => !references.has(id) || !spec.normativeReferences.includes(id))) throw new Error(`Missing or unknown normative association: ${item.id}`);
     if (JSON.stringify(item.upstream ?? null) !== JSON.stringify(spec.upstream ?? null)) throw new Error(`Upstream attribution mismatch: ${item.id}`);
@@ -51,6 +59,7 @@ export function validateLabReport(report, corpus, manifest, normative, inventory
       if ((item.assertionStatus === 'FAIL') !== (item.executionStatus === 'MEASURED_DISCREPANCY')) throw new Error(`Measurement and assertion status conflict: ${item.id}`);
       const category = JSON.stringify(m.expected) === JSON.stringify(m.aurora) ? (JSON.stringify(m.expected) === JSON.stringify(m.chromium) ? 'NONE' : 'CHROMIUM_DIVERGENCE_REVIEW') : (JSON.stringify(m.expected) === JSON.stringify(m.chromium) ? 'ENGINE_BEHAVIOR_DISCREPANCY' : 'UNRESOLVED_EXPECTATION_OR_ORACLE');
       if (item.discrepancyCategory !== category) throw new Error(`Discrepancy classification mismatch: ${item.id}`);
+      if ((category === 'ENGINE_BEHAVIOR_DISCREPANCY') !== Boolean(item.knownDiscrepancy)) throw new Error(`Engine discrepancy must have an individual reviewed finding: ${item.id}`);
       if (item.oracleAgreement !== (JSON.stringify(m.aurora) === JSON.stringify(m.chromium))) throw new Error(`Oracle agreement mismatch: ${item.id}`);
     } else if (item.assertionStatus !== 'UNASSERTED' || item.discrepancyCategory !== 'NOT_ASSERTED') throw new Error(`Record-only case falsely claims conformance: ${item.id}`);
   }
