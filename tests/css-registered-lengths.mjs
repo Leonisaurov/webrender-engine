@@ -5,6 +5,8 @@ const base = process.env.BASE_URL || 'http://127.0.0.1:3000';
 const viewport = { width: 640, height: 480 };
 const registrationCss = `
   @property --e-abs { syntax: "<length>"; inherits: false; initial-value: 1in }
+  @property --e-fractional { syntax: "<length>"; inherits: false; initial-value: 0.125in }
+  @property --e-zero { syntax: "<length>"; inherits: false; initial-value: 0px }
   @property --e-rel { syntax: "<length>"; inherits: true; initial-value: 1px }
   @property --e-noninherit { syntax: "<length>"; inherits: false; initial-value: 1px }
   @property --e-percent { syntax: "<percentage>"; inherits: false; initial-value: calc(10% + 20%) }
@@ -24,6 +26,8 @@ const setup = `(() => {
   const reset = make('reset', 'font-size:10px;width:var(--e-noninherit)', p);
   const local = make('local', 'font-size:10px;--e-rel:2em;--e-chain:var(--e-rel);width:var(--e-chain)', p);
   make('absolute', 'width:var(--e-abs)');
+  make('fractional', 'width:var(--e-fractional)');
+  make('zero', 'width:var(--e-zero)');
   const absVar = make('absolute-var', '--e-source:2.54cm;--e-abs:var(--e-source);width:var(--e-abs)');
   const relative = make('relative', 'font-size:18px;--e-rel:2em;width:var(--e-rel)');
   const rootRelative = make('root-relative', '--e-rel:2rem;width:var(--e-rel)');
@@ -34,7 +38,7 @@ const setup = `(() => {
   const lpParent = make('lp-parent', 'width:200px');
   const lp = make('length-percent', 'width:var(--e-lp)', lpParent);
   const unregistered = make('unregistered', 'font-size:18px;--e-raw:2em;width:var(--e-raw)');
-  return { ids: ['parent','inherited','reset','local','absolute','absolute-var','relative','root-relative','percent-a','percent-b','length-percent','unregistered'] };
+  return { ids: ['parent','inherited','reset','local','absolute','fractional','zero','absolute-var','relative','root-relative','percent-a','percent-b','length-percent','unregistered'] };
 })()`;
 
 const measure = `(() => {
@@ -42,7 +46,7 @@ const measure = `(() => {
     const el = document.getElementById(id), cs = getComputedStyle(el);
     const custom = name => cs.getPropertyValue(name);
     return { fontSize: cs.fontSize, specifiedAbs: el.style.getPropertyValue('--e-abs'),
-      rel: custom('--e-rel'), chain: custom('--e-chain'), noninherit: custom('--e-noninherit'), abs: custom('--e-abs'), percent: custom('--e-percent'),
+      rel: custom('--e-rel'), chain: custom('--e-chain'), noninherit: custom('--e-noninherit'), abs: custom('--e-abs'), fractional: custom('--e-fractional'), zero: custom('--e-zero'), percent: custom('--e-percent'),
       lp: custom('--e-lp'), raw: custom('--e-raw'), widthCssom: cs.width,
       width: el.getBoundingClientRect().width };
   };
@@ -85,6 +89,8 @@ try {
       parent: { rel: '40px', noninherit: '60px' }, inherited: { rel: '40px', widthCssom: '40px', width: 40 },
       reset: { rel: '40px', noninherit: '1px', widthCssom: '1px', width: 1 }, local: { rel: '20px', chain: '20px', widthCssom: '20px', width: 20 },
       absolute: { abs: '96px', widthCssom: '96px', width: 96 },
+      fractional: { fractional: '12.5px', widthCssom: '12.5px', width: 12.5 },
+      zero: { zero: '0px', widthCssom: '0px', width: 0 },
       'absolute-var': { abs: '96px', widthCssom: '96px', width: 96 },
       relative: { rel: '36px', widthCssom: '36px', width: 36 },
       'root-relative': { rel: '32px', widthCssom: '32px', width: 32 },

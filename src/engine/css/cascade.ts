@@ -2697,8 +2697,8 @@ function serializeRegisteredComputedValue(syntax: string, value: string, context
       };
       collect(length.expr);
       if (valid) {
-        if (Math.abs(percent) < 1e-12) return `${format(pixels)}px`;
-        if (Math.abs(pixels) < 1e-12) return `${format(percent)}%`;
+        if (percent === 0) return `${format(pixels)}px`;
+        if (pixels === 0) return `${format(percent)}%`;
         return `calc(${format(percent)}% + ${format(pixels)}px)`;
       }
     }
