@@ -33,7 +33,7 @@ timeout 20s adb shell getprop sys.boot_completed | tr -d '\r' | grep -Fxq 1
 (
   ulimit -f 65536
   exec timeout --foreground 360s adb logcat -v threadtime -b main -b system -b crash \
-    AuroraLabSmoke:V AuroraLab:V AuroraBrowser:V AndroidRuntime:V ActivityManager:I ActivityTaskManager:I \
+    AuroraLabSmoke:V AuroraLab:V AuroraPreview:V AuroraBrowser:V AndroidRuntime:V ActivityManager:I ActivityTaskManager:I \
     lowmemorykiller:V libc:F DEBUG:V '*:S'
 ) > "$output_dir/lab-logcat-live.txt" 2>&1 &
 logcat_pid=$!
@@ -62,7 +62,7 @@ timeout --foreground 250s adb shell am instrument -w -r \
 # Require the final native result code and every independent behavioral marker;
 # partial phase status or a killed emulator is never sufficient.
 grep -Fxq 'INSTRUMENTATION_CODE: -1' "$output_dir/lab-instrumentation.log"
-for marker in AURORA_ANDROID_CATALOG_RENDER_OK AURORA_ANDROID_LAB_LUA_OK AURORA_ANDROID_COMPARISON_OK AURORA_ANDROID_LAB_INSTRUMENTATION_OK; do
+for marker in AURORA_ANDROID_CATALOG_RENDER_OK AURORA_ANDROID_BUILTIN_RUNE_TOUCH_OK AURORA_ANDROID_LAB_LUA_OK AURORA_ANDROID_COMPARISON_OK AURORA_ANDROID_COMPARISON_MODES_OK AURORA_ANDROID_LAB_INSTRUMENTATION_OK; do
   grep -Fq "$marker" "$output_dir/lab-instrumentation.log"
 done
 echo "Aurora native lab: all entry-point evidence confirmed"
