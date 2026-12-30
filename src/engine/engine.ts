@@ -3229,6 +3229,18 @@ export class RenderEngine {
     const cs = el._computedStyle as ComputedStyle | undefined;
     if (!cs) return null;
     const box = (el as any)._primaryBox as Box | undefined;
+    // Style computation can register the same matched rule more than once.
+    // Preserve genuinely different rule objects (including identical selector
+    // text in different sheets/order) and distinct matching specificities.
+    const seenRules = new Map<StyleRule, Set<string>>();
+    const rules = (el._usedRules ?? []).flatMap((used, ruleIndex) => {
+      const specificity = used.specificity.join(',');
+      let seen = seenRules.get(used.rule);
+      if (!seen) { seen = new Set<string>(); seenRules.set(used.rule, seen); }
+      if (seen.has(specificity)) return [];
+      seen.add(specificity);
+      return [{ used, ruleIndex }];
+    });
     return {
       computed: cs.explicitProps(),
       box: box ? {
@@ -3237,7 +3249,8 @@ export class RenderEngine {
         padding: [box.paddingTop, box.paddingRight, box.paddingBottom, box.paddingLeft],
         border: [box.borders[0].width, box.borders[1].width, box.borders[2].width, box.borders[3].width],
       } : null,
-      rules: (el._usedRules ?? []).map(r => ({
+      rules: rules.map(({ used: r, ruleIndex }) => ({
+        ruleIndex,
         editable: this.styleSheets.some(sheet => sheet.rules.includes(r.rule)),
         selectorText: r.rule.selectorText,
         specificity: r.specificity,

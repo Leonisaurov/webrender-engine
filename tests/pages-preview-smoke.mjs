@@ -208,7 +208,7 @@ try{
   });
   await page.waitForFunction(()=>window.__ENGINE__.document.getElementById('count').textContent==='Invocaciones: 1',null,{timeout:10000});
   await page.evaluate(()=>{
-    const edits={html:'<main id="lab-outer"><section id="lab-middle"><div id="lab-inner"><h1 id="lab-result">Inicial</h1><p id="lab-para">Párrafo visible <em>anidado</em>.</p></div></section></main><script>document.getElementById("lab-result").textContent="JS ejecutado"</script>',css:'#lab-result { color: rgb(255, 0, 0); width: 200px; }',lua:'console_fixture = 41\ndocument:getElementById("lab-result").textContent = "Lua propio"\nprint("prueba de consola")'};
+    const edits={html:'<main id="lab-outer"><section id="lab-middle"><div id="lab-inner"><h1 id="lab-result">Inicial</h1><p id="lab-para">Párrafo visible <em>anidado</em>.</p></div></section></main><script>document.getElementById("lab-result").textContent="JS ejecutado"</script>',css:'#lab-result { color: rgb(255, 0, 0); width: 200px; } #lab-result { color: rgb(0, 128, 0); }',lua:'console_fixture = 41\ndocument:getElementById("lab-result").textContent = "Lua propio"\nprint("prueba de consola")'};
     for(const [key,value] of Object.entries(edits)){
       const input=document.getElementById('play-'+key);input.value=value;input.dispatchEvent(new Event('input',{bubbles:true}));
     }
@@ -249,6 +249,27 @@ try{
     document.querySelector('#dom-tree [data-uid="'+uid+'"]').click();
   });
   await page.evaluate(()=>document.querySelector('[data-tab="styles"]').click());
+  // Exact object identity, not selector spelling, is the dedup key.
+  const ruleIdentity = await page.evaluate(()=>{
+    const engine=window.__ENGINE__,el=engine.document.getElementById('lab-result');
+    engine.getComputedStyleInfo(el);
+    const used=el._usedRules.filter(entry=>entry.rule.selectorText==='#lab-result');
+    const identities=new Set(used.map(entry=>entry.rule));
+    const originalCount=el._usedRules.length;
+    // Exercise repeated registrations deterministically even on runs where the
+    // cascade happens to record only one entry per rule.
+    el._usedRules.push(used[0],used[0]);
+    try {
+      const info=engine.getComputedStyleInfo(el).rules.filter(rule=>rule.selectorText==='#lab-result');
+      return {raw:used.length,unique:identities.size,inspector:info.length,
+        originalIndexes:info.every(rule=>el._usedRules[rule.ruleIndex].rule.selectorText==='#lab-result')};
+    } finally {el._usedRules.length=originalCount;}
+  });
+  assert.equal(ruleIdentity.unique,2);
+  assert.equal(ruleIdentity.inspector,2);
+  assert.equal(ruleIdentity.originalIndexes,true);
+  assert.equal(await page.evaluate(()=>[...document.querySelectorAll('.rule-selector')].filter(node=>node.textContent==='#lab-result').length),2);
+  console.log('PLAYGROUND_RULE_IDENTITY_DEDUP_OK', JSON.stringify(ruleIdentity));
   const beforeEdit = await page.evaluate(()=>window.__ENGINE__.document.getElementById('lab-result')._primaryBox.width);
   await page.evaluate(()=>{
     const input=[...document.querySelectorAll('.rule input')].find(node=>node.getAttribute('aria-label')==='Editar width');

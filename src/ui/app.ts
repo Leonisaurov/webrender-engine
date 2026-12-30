@@ -491,7 +491,7 @@ function renderStyles(el: any) {
     empty.textContent = 'Ninguna regla coincide.';
     rulesCard.appendChild(empty);
   }
-  for (const [ruleIndex, rule] of (info.rules ?? []).entries()) {
+  for (const rule of info.rules ?? []) {
     const block = document.createElement('div');
     block.className = 'rule';
     const ruleHead = document.createElement('div');
@@ -513,7 +513,7 @@ function renderStyles(el: any) {
     for (const [declIndex, decl] of rule.declarations.entries()) {
       if (rule.editable) {
         block.appendChild(editField(decl.prop, decl.value + (decl.important ? ' !important' : ''),
-          value => findElementByUid(el.uid) === el && engine!.editInspectorRule(el, ruleIndex, declIndex, value)));
+          value => findElementByUid(el.uid) === el && engine!.editInspectorRule(el, rule.ruleIndex, declIndex, value)));
         continue;
       }
       const line = document.createElement('div');
