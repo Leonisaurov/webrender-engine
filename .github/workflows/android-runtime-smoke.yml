@@ -333,6 +333,7 @@ jobs:
       # A separate clean AVD prevents legacy touch/WebGL memory stress or its
       # accessibility session from contaminating the new UI qualification.
       - name: Cold boot native comparison and Lua playground
+        id: regular_hardware
         if: always() && steps.package_apks.outcome == 'success' && steps.verify_apks.outcome == 'success'
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
@@ -345,6 +346,23 @@ jobs:
           emulator-options: -no-window -wipe-data -no-snapshot -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
           script: timeout --foreground 480s bash scripts/run-android-lab-emulator-smoke.sh regular
+
+      # If a catalog game kills the hardware emulator, still qualify the actual
+      # custom Lua, native DevTools, diagnostics, comparison modes and two-way
+      # scroll on a clean hardware Canvas. This does not pardon regular failure.
+      - name: Isolate native comparison and diagnostics on hardware Canvas
+        if: always() && steps.regular_hardware.outcome == 'failure' && steps.package_apks.outcome == 'success' && steps.verify_apks.outcome == 'success'
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          avd-name: aurora-native-comparison-isolated
+          emulator-port: 5562
+          force-avd-creation: true
+          emulator-options: -no-window -wipe-data -no-snapshot -gpu swangle -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: timeout --foreground 480s bash scripts/run-android-lab-emulator-smoke.sh comparison
 
       # Isolate the continuously animated platformer from the preceding large
       # examples and WebView lifecycle. A failure here still fails the workflow.
@@ -362,6 +380,23 @@ jobs:
           emulator-options: -no-window -wipe-data -no-snapshot -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
           script: timeout --foreground 480s bash scripts/run-android-lab-emulator-smoke.sh sunny
+
+      # Android Emulator 36.4.9 deprecated swiftshader_indirect. Retry the
+      # identical hardware-accelerated View with a distinct documented ANGLE
+      # backend (swangle). The primary hardware result remains authoritative.
+      - name: Diagnose failed Sunny hardware Canvas on alternate ANGLE backend
+        if: always() && steps.sunny_hardware.outcome == 'failure' && steps.package_apks.outcome == 'success' && steps.verify_apks.outcome == 'success'
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          avd-name: aurora-native-sunny-angle-diagnostic
+          emulator-port: 5564
+          force-avd-creation: true
+          emulator-options: -no-window -wipe-data -no-snapshot -gpu swangle -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: timeout --foreground 480s bash scripts/run-android-lab-emulator-smoke.sh sunny-alt-hardware
 
       # Diagnostic only: repeat the exact physical PLAY/frame assertions with
       # the Android View's software Canvas layer. Keep the same emulator GPU

@@ -5,8 +5,10 @@ output_dir="android/runtime/build/runtime-smoke"
 suite="${1:-regular}"
 case "$suite" in
   regular) prefix="lab" ;;
+  comparison) prefix="comparison" ;;
   sunny) prefix="sunny" ;;
   sunny-software) prefix="sunny-software" ;;
+  sunny-alt-hardware) prefix="sunny-alt-hardware" ;;
   *) echo "Unknown native lab suite: $suite" >&2; exit 2 ;;
 esac
 artifact_prefix="$output_dir/$prefix"
@@ -100,7 +102,7 @@ echo "Aurora native lab: invoking native entry-point instrumentation"
         fi
       done
     done
-    if [[ "$suite" == sunny || "$suite" == sunny-software ]]; then
+    if [[ "$suite" == sunny || "$suite" == sunny-software || "$suite" == sunny-alt-hardware ]]; then
       for phase in sunny-title-ready sunny-playing sunny-failed; do
         image="${artifact_prefix}-${phase}.png"
         if [[ ! -e "$image" ]] && grep -Fq "AURORA_ANDROID_LAB_PHASE $phase" "${artifact_prefix}-instrumentation.log" "${artifact_prefix}-logcat-live.txt"; then
@@ -121,13 +123,27 @@ grep -Fxq 'INSTRUMENTATION_CODE: -1' "${artifact_prefix}-instrumentation.log"
 if [[ "$suite" == sunny ]]; then
   grep -Fq AURORA_ANDROID_SUNNY_HARDWARE_LAYER "${artifact_prefix}-instrumentation.log"
   grep -Fq AURORA_ANDROID_SUNNY_CLUCK_OK "${artifact_prefix}-instrumentation.log"
+elif [[ "$suite" == sunny-alt-hardware ]]; then
+  grep -Fq AURORA_ANDROID_SUNNY_ALT_HARDWARE_LAYER "${artifact_prefix}-instrumentation.log"
+  grep -Fq AURORA_ANDROID_SUNNY_ALT_HARDWARE_OK "${artifact_prefix}-instrumentation.log"
+  echo "Alternate emulator hardware Canvas passed; this does not pardon the primary hardware failure."
 elif [[ "$suite" == sunny-software ]]; then
   grep -Fq AURORA_ANDROID_SUNNY_SOFTWARE_LAYER "${artifact_prefix}-instrumentation.log"
   grep -Fq AURORA_ANDROID_SUNNY_SOFTWARE_OK "${artifact_prefix}-instrumentation.log"
   echo "Software Canvas diagnostic passed; this does not qualify production hardware Canvas."
 else
-  for marker in AURORA_ANDROID_CATALOG_RENDER_OK AURORA_ANDROID_BUILTIN_RUNE_TOUCH_OK AURORA_ANDROID_LAB_LUA_OK AURORA_ANDROID_COMPARISON_OK AURORA_ANDROID_COMPARISON_MODES_OK AURORA_ANDROID_COMPARISON_SCROLL_SYNC_OK AURORA_ANDROID_DIAGNOSTIC_DETAILS_OK AURORA_ANDROID_DEVTOOLS_OK AURORA_ANDROID_DEVTOOLS_BUBBLE_OK AURORA_ANDROID_LAB_INSTRUMENTATION_OK; do
+  for marker in AURORA_ANDROID_BUILTIN_RUNE_TOUCH_OK AURORA_ANDROID_LAB_LUA_OK AURORA_ANDROID_COMPARISON_OK AURORA_ANDROID_COMPARISON_MODES_OK AURORA_ANDROID_COMPARISON_SCROLL_SYNC_OK AURORA_ANDROID_DIAGNOSTIC_DETAILS_OK AURORA_ANDROID_DEVTOOLS_OK AURORA_ANDROID_DEVTOOLS_BUBBLE_OK; do
     grep -Fq "$marker" "${artifact_prefix}-instrumentation.log"
   done
+  if [[ "$suite" == comparison ]]; then
+    grep -Fq AURORA_ANDROID_COMPARISON_ISOLATION_OK "${artifact_prefix}-instrumentation.log"
+    if grep -Fq AURORA_ANDROID_CATALOG_RENDER_OK "${artifact_prefix}-instrumentation.log"; then
+      echo "Isolated suite incorrectly claimed full catalog qualification" >&2; exit 1
+    fi
+    echo "Independent hardware Canvas comparison/diagnostics passed; regular hardware catalog remains separately required."
+  else
+    grep -Fq AURORA_ANDROID_CATALOG_RENDER_OK "${artifact_prefix}-instrumentation.log"
+    grep -Fq AURORA_ANDROID_LAB_INSTRUMENTATION_OK "${artifact_prefix}-instrumentation.log"
+  fi
 fi
 echo "Aurora native lab ($suite): all entry-point evidence confirmed"

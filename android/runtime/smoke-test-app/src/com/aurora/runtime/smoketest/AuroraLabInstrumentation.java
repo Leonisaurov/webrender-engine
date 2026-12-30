@@ -43,8 +43,9 @@ public final class AuroraLabInstrumentation extends Instrumentation {
     }
 
     @Override public void onStart() {
-        if("sunny".equals(suite)||"sunny-software".equals(suite)){runSunnySuite();return;}
-        if(!"regular".equals(suite)){
+        if("sunny".equals(suite)||"sunny-software".equals(suite)||"sunny-alt-hardware".equals(suite)){runSunnySuite();return;}
+        final boolean comparisonOnly="comparison".equals(suite);
+        if(!"regular".equals(suite)&&!comparisonOnly){
             Bundle error=new Bundle();error.putString("failure","Unknown suite "+suite);finish(Activity.RESULT_CANCELED,error);return;
         }
         Bundle result = new Bundle();
@@ -70,6 +71,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             Spinner examples = view(lab, "Lua examples", Spinner.class);
             View surface = view(lab, "Aurora native renderer", View.class);
             require(surface != null && surface.getClass().getName().equals(PACKAGE + ".AuroraSurfaceView"), "Missing native surface");
+            if(comparisonOnly)onMainBounded(()->require(surface.getLayerType()==View.LAYER_TYPE_HARDWARE,"Comparison diagnostic must use hardware Canvas"));
             require(examples != null && examples.getCount() >= 8, "Missing shared examples or custom slot");
             Button initialExpand = view(lab, "Expand preview", Button.class);
             require(initialExpand != null, "Missing full preview toggle");
@@ -78,6 +80,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             phase("catalog-choose:Grimorio de runas");
             choose(examples, "Grimorio de runas");
             waitForSurface(surface, "El grimorio est", 25);
+            if(comparisonOnly)waitForUi("Native laboratory uses hardware-accelerated View",surface::isHardwareAccelerated);
             phase("catalog-rendered:Grimorio de runas");
             verifyBubbleEntry(lab,"BubbleLab");
             phase("bubble-lab-ok");
@@ -119,21 +122,27 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             waitForSurface(surface, "Invocaciones: 1", 15);
             phase("builtin-rune-click-ok");
             result.putString("builtinTouch", "AURORA_ANDROID_BUILTIN_RUNE_TOUCH_OK");
-            // Fresh native public catalog, including the full game sources.
-            for (String[] pair : new String[][] {
-                    {"Contador interactivo", "Contador Lua"},
-                    {"Tarjetas CSS Grid", "Constelaciones"},
-                    {"Clavópolis", "Clavópolis"},
-                    {"Pollito al rescate", "Pollito al rescate"},
-                    {"Buscaminas", "Buscaminas"},
-            }) {
-                memoryPhase("catalog-choose:" + pair[0]);
-                choose(examples, pair[0]);
-                phase("catalog-selection-dispatched:" + pair[0]);
-                waitForSurface(surface, pair[1], 40);
-                memoryPhase("catalog-rendered:" + pair[0]);
+            if(!comparisonOnly){
+                // Fresh native public catalog, including the full game sources.
+                for (String[] pair : new String[][] {
+                        {"Contador interactivo", "Contador Lua"},
+                        {"Tarjetas CSS Grid", "Constelaciones"},
+                        {"Clavópolis", "Clavópolis"},
+                        {"Pollito al rescate", "Pollito al rescate"},
+                        {"Buscaminas", "Buscaminas"},
+                }) {
+                    memoryPhase("catalog-choose:" + pair[0]);
+                    choose(examples, pair[0]);
+                    phase("catalog-selection-dispatched:" + pair[0]);
+                    waitForSurface(surface, pair[1], 40);
+                    memoryPhase("catalog-rendered:" + pair[0]);
+                }
+                result.putString("catalog", "AURORA_ANDROID_CATALOG_RENDER_OK 6 regular native examples; Sunny separately required");
+            }else{
+                // Independent cold hardware qualification of the remaining UI.
+                // The full catalog remains required in the regular suite.
+                phase("comparison-isolation-catalog-not-run");
             }
-            result.putString("catalog", "AURORA_ANDROID_CATALOG_RENDER_OK 6 regular native examples; Sunny separately required");
 
             phase("custom-choose");
             choose(examples, "Mi código");
@@ -218,7 +227,9 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             phase("comparison-opened");
             View canvas = view(comparison, "Aurora native renderer", View.class);
             require(canvas != null, "Missing native comparison surface");
+            if(comparisonOnly)onMainBounded(()->require(canvas.getLayerType()==View.LAYER_TYPE_HARDWARE,"Comparison surface must use hardware Canvas"));
             waitForSurface(canvas, "Aurora vs WebView", 25);
+            if(comparisonOnly)waitForUi("Comparison uses hardware-accelerated View",canvas::isHardwareAccelerated);
             require(view(comparison, "Android WebView reference", WebView.class) == null,
                     "Aurora-only mode must not instantiate the reference");
             phase("comparison-aurora-only-ok");
@@ -315,7 +326,9 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             result.putString("devtools","AURORA_ANDROID_DEVTOOLS_OK main/playground/comparison, actual visual pick, styles, console, no guest click");
             result.putString("modes", "AURORA_ANDROID_COMPARISON_MODES_OK Aurora/reference/split/wipe and physical divider drag");
             result.putString("comparison", "AURORA_ANDROID_COMPARISON_OK native Canvas and independent WebView fixture");
-            result.putString("result", "AURORA_ANDROID_LAB_INSTRUMENTATION_OK");
+            result.putString("result", comparisonOnly
+                    ? "AURORA_ANDROID_COMPARISON_ISOLATION_OK hardware Canvas; catalog separately required"
+                    : "AURORA_ANDROID_LAB_INSTRUMENTATION_OK");
         } catch (Throwable error) {
             phase("failed:" + error.getClass().getSimpleName() + ":" + error.getMessage());
             result.putString("failure", android.util.Log.getStackTraceString(error));
@@ -370,12 +383,14 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             View surface=view(lab,"Aurora native renderer",View.class);
             require(examples!=null&&surface!=null,"Missing native Sunny viewport");
             final boolean diagnosticSoftware = "sunny-software".equals(suite);
+            final boolean alternateHardware = "sunny-alt-hardware".equals(suite);
             onMainBounded(() -> {
                 if (diagnosticSoftware) surface.setLayerType(View.LAYER_TYPE_SOFTWARE, null);
                 int expected = diagnosticSoftware ? View.LAYER_TYPE_SOFTWARE : View.LAYER_TYPE_HARDWARE;
                 require(surface.getLayerType() == expected, "Unexpected Sunny Canvas layer type");
             });
-            phase(diagnosticSoftware ? "AURORA_ANDROID_SUNNY_SOFTWARE_LAYER" : "AURORA_ANDROID_SUNNY_HARDWARE_LAYER");
+            phase(diagnosticSoftware ? "AURORA_ANDROID_SUNNY_SOFTWARE_LAYER" : alternateHardware
+                    ? "AURORA_ANDROID_SUNNY_ALT_HARDWARE_LAYER" : "AURORA_ANDROID_SUNNY_HARDWARE_LAYER");
 
             Button expand=view(lab,"Expand preview",Button.class);
             require(expand!=null,"Missing preview expansion");
@@ -385,6 +400,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             memoryPhase("sunny-selection-dispatched");
             waitForSurface(surface,"Sunny Cluck",60);
             waitForSurface(surface,"PLAY",35);
+            if(alternateHardware)waitForUi("Sunny alternate hardware-accelerated View",surface::isHardwareAccelerated);
             memoryPhase("sunny-title-ready");
             tapRenderedText(surface,"PLAY");
             memoryPhase("sunny-play-touch-returned");
@@ -394,6 +410,8 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             memoryPhase("sunny-timer-frames");
             result.putString("sunny", diagnosticSoftware
                     ? "AURORA_ANDROID_SUNNY_SOFTWARE_OK diagnostic-only software Canvas; native title, physical PLAY touch, Lua-driven geometry frames"
+                    : alternateHardware
+                    ? "AURORA_ANDROID_SUNNY_ALT_HARDWARE_OK alternate emulator hardware Canvas; native title, physical PLAY touch, Lua-driven geometry frames"
                     : "AURORA_ANDROID_SUNNY_CLUCK_OK hardware Canvas; native title, physical PLAY touch, Lua-driven geometry frames");
         }catch(Throwable error){
             phase("sunny-failed:"+error.getClass().getSimpleName()+":"+error.getMessage());
