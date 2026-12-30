@@ -1,0 +1,76 @@
+{
+  "schemaVersion": 1,
+  "defectId": "JS0C1-CAND-CLASSIC-MICROTASK-LIFECYCLE-MICROTASK-PUMPED",
+  "caseId": "classic-microtask-lifecycle",
+  "assertionId": "classic-microtask-lifecycle.microtask-pumped",
+  "status": "production-fix-implemented; candidate-qualification-pending",
+  "baseline": {
+    "candidateSha": "0f9342eb4591d257583b9a9072b4f2c56f6cf773",
+    "workflowRun": 52817527741,
+    "job": 163494650870,
+    "artifact": 18269031094,
+    "expected": true,
+    "aurora": false,
+    "chromium": true,
+    "runtime": {
+      "layer": "aurora-quickjs-page-guest",
+      "wasmSha256": "105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232"
+    },
+    "observedSequence": {
+      "aurora": [
+        "classic"
+      ],
+      "chromium": [
+        "classic",
+        "microtask"
+      ]
+    },
+    "diagnostic": "The classic script TypeError was reported; the guest Promise reaction was not run at the script checkpoint."
+  },
+  "sourceDiagnosis": {
+    "path": "src/engine/js/runtime.ts",
+    "cause": [
+      "evalScript and callFunction only pumped jobs on successful unwrap paths.",
+      "The pump treated executePendingJobs as a number although quickjs-emscripten-core 0.32.0 returns a disposable success/error result object.",
+      "queueMicrotask queued guest callbacks through a host Promise, separating them from the QuickJS Promise job queue."
+    ],
+    "packageContract": "QuickJSRuntime.executePendingJobs(maxJobsToExecute?) returns DisposableResult<number, QuickJSHandle & { context: QuickJSContext }>; success.value is jobs executed; failure.error is the job exception handle; both results require disposal."
+  },
+  "candidateBehavior": {
+    "candidateSha": "pending-publication",
+    "expectedSequence": [
+      "classic",
+      "microtask",
+      "second"
+    ],
+    "focusedChecks": [
+      "exceptional classic script checkpoint",
+      "exceptional host-invoked callback checkpoint",
+      "Promise and queueMicrotask FIFO",
+      "nested microtask enqueue ordering",
+      "async/await continuation ordering",
+      "throwing microtask continuation and error reporting",
+      "recursive microtask interruption budget",
+      "disposed context does not invoke stale guest work"
+    ],
+    "resolvedGuestOperationContracts": [
+      {
+        "inventoryId": "global.queueMicrotask",
+        "consumer": "ScriptRuntime.pumpJobs -> QuickJSRuntime.executePendingJobs",
+        "argumentConversion": "Guest callable stays in QuickJS.",
+        "returnConversion": "undefined",
+        "exceptionPath": "Guest wrapper catches callback exception and forwards ctx.dump(error) to ScriptRuntime.onError.",
+        "taskBoundary": "One checkpoint after each outer guest execution or complete host DOM event; nested callbacks are not pumped reentrantly.",
+        "verification": "source-inspected; runtime qualification pending"
+      }
+    ],
+    "remainingUnresolvedCallbackConsumerCount": 76,
+    "internalLocalErrorReporter": "__auroraReportQueueMicrotaskError -> ScriptRuntime.onError (resolved-local)"
+  },
+  "specificationReferences": [
+    "HTML Standard: run a classic script and perform the corresponding microtask checkpoint",
+    "ECMAScript: PromiseJobs and host integration for JobCallback execution",
+    "HTML Standard: queue a microtask and perform a microtask checkpoint"
+  ],
+  "reproduction": "node tests/js0b-page-integration.mjs (in the pinned browser qualification workflow)"
+}

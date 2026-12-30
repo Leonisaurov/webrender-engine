@@ -184,6 +184,15 @@ function eventPath(target: DomNode): any[] {
  */
 export function dispatchEvent(target: DomNode, event: EngineEvent): boolean {
   if (!target) return true;
+  const ownerDocument = target.nodeType === 9 ? target as unknown as Document : target.ownerDocument;
+  const runtime = (ownerDocument as any)?._engine?.scriptRuntime;
+  if (typeof runtime?.runHostTask === 'function') {
+    return runtime.runHostTask(() => dispatchEventInTask(target, event));
+  }
+  return dispatchEventInTask(target, event);
+}
+
+function dispatchEventInTask(target: DomNode, event: EngineEvent): boolean {
   const path = eventPath(target);
   event._dispatchPath = path;
   const windowTarget = path[path.length - 1]?.__auroraWindowTarget ? path[path.length - 1] : null;

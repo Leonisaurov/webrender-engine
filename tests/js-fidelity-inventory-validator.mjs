@@ -98,6 +98,10 @@ test('web census preserves repeated member names under distinct owners', async (
   assert.ok(add.some(item => item.apiInterface === 'EventTarget'));
   assert.ok(add.length >= 1);
   assert.equal(manifest.webCallbackRoutes.length, 77);
+  assert.equal(manifest.reconciliation.webCallbackTerminalConsumersResolved, 1);
+  assert.equal(manifest.reconciliation.webCallbackTerminalConsumersUnresolved, 76);
+  assert.equal(manifest.webCallbackRoutes.find(item => item.callbackName === '__auroraReportQueueMicrotaskError').consumerContract.consumer, 'ScriptRuntime.onError');
+  assert.equal(manifest.webGuestOperationContracts.find(item => item.id === 'global.queueMicrotask').terminalConsumer.symbol, 'executePendingJobs');
 });
 test('rejects an omitted web callback route', async () => {
   const manifest = await coreManifest(); manifest.webCallbackRoutes.pop();

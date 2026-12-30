@@ -37,6 +37,16 @@ function findMethod(sf, name) {
   return result;
 }
 
+function findNode(rootNode, predicate) {
+  let found = null;
+  const visit = node => {
+    if (!found && predicate(node)) { found = node; return; }
+    if (!found) ts.forEachChild(node, visit);
+  };
+  visit(rootNode);
+  return found;
+}
+
 function findVariable(sf, name) {
   let result;
   const visit = node => {
@@ -221,7 +231,9 @@ function extractWebCallbackRoutes(sf, file) {
       callbackBody: callbackText,
       registration,
       classification: String(entry.name).startsWith('__') || String(registration.property ?? '').startsWith('__') || helperName ? 'internal-only' : 'guest-visible-callback',
-      consumerContract: { resolutionStatus: 'unresolved', reason: 'Host-call chains are identified, but terminal engine/service consumer contracts, conversion boundaries, and error/lifecycle behavior have not been source-linked end-to-end.' },
+      consumerContract: entry.name === '__auroraReportQueueMicrotaskError'
+        ? { resolutionStatus: 'resolved-local', consumer: 'ScriptRuntime.onError', argumentConversion: 'ctx.dump(error)', returnConversion: 'ctx.undefined', errorPath: 'Aurora error reporting receives the dumped guest error with source queueMicrotask', lifecycle: 'Callback is retained by the guest closure in the active QuickJS context and runs only while that context pumps Promise jobs.' }
+        : { resolutionStatus: 'unresolved', reason: 'Host-call chains are identified, but terminal engine/service consumer contracts, conversion boundaries, and error/lifecycle behavior have not been source-linked end-to-end.' },
       ...callbackConversions(entry.callback, sf),
     };
   });
@@ -733,6 +745,23 @@ export async function extractCoreSourceEvidence() {
     if (method?.body) webOwnerScopes.push(ownerRange(webSf, webFile, method, `ScriptRuntime.${name}`));
   }
   const webGlobals = [];
+  const webLines = webText.split(/\r?\n/);
+  const queueInstallIndex = webLines.findIndex(line => line.includes('globalThis.queueMicrotask ='));
+  const queueInstallLine = queueInstallIndex + 1;
+  const queueJobRelative = webLines.slice(Math.max(0, queueInstallIndex), queueInstallIndex + 12).findIndex(line => line.includes('Promise.resolve().then(() => {'));
+  const queueJobLine = queueJobRelative < 0 ? 0 : Math.max(0, queueInstallIndex) + queueJobRelative + 1;
+  const pumpJobsMethod = findMethod(webSf, 'pumpJobs');
+  const pendingJobsCall = pumpJobsMethod?.body && findNode(pumpJobsMethod.body, node => ts.isCallExpression(node) && node.expression.getText(webSf).endsWith('executePendingJobs'));
+  if (!queueInstallLine || !queueJobLine || !pendingJobsCall) throw new Error('Could not structurally resolve the guest queueMicrotask to the QuickJS pending-job pump');
+  const webGuestOperationContracts = [{
+    id: 'global.queueMicrotask', inventoryId: 'global.queueMicrotask', owner: 'GlobalThis', member: 'queueMicrotask',
+    installation: { path: webFile, line: queueInstallLine, owner: 'installGlobals embedded guest bootstrap', behavior: 'validates a callable and enqueues callback through guest Promise.resolve().then', guestJobLine: queueJobLine },
+    terminalConsumer: { path: webFile, line: lineAt(webSf, pendingJobsCall), owner: 'ScriptRuntime.pumpJobs', symbol: 'executePendingJobs', resultContract: 'DisposableResult<number, QuickJSHandle>; dispose every result and report failures' },
+    argumentConversion: 'Guest callable remains in QuickJS; no host-function argument conversion.',
+    returnConversion: 'undefined', exceptionPath: 'Callback exception is caught in the guest reaction and forwarded to ScriptRuntime.onError through ctx.dump.',
+    taskBoundary: 'Drained after the outer evalScript/callFunction task; nested guest calls do not pump recursively.',
+    platform: 'web', resolutionStatus: 'source-inspected',
+  }];
   const webFiles = [webFile, 'src/engine/js/traversal.ts', 'src/engine/js/geometry.ts', 'src/engine/js/selection.ts'];
   const sharedGuestSources = [];
   for (const file of webFiles) {
@@ -766,6 +795,7 @@ export async function extractCoreSourceEvidence() {
     webGuestSources,
     webMemberRegistrations,
     webGuestBindings: extractWebGuestBindings(webGuestSources),
+    webGuestOperationContracts,
     webOwnerScopes,
     sharedGuestSources,
     ranges: {
@@ -798,6 +828,8 @@ export function deriveCoreReconciliation(actual, inventory) {
     webRuntimeCallbackOccurrences: actual.webCallbackRoutes.length,
     webRuntimeCallbackPublic: actual.webCallbackRoutes.filter(item => item.classification === 'guest-visible-callback').length,
     webRuntimeCallbackInternal: actual.webCallbackRoutes.filter(item => item.classification === 'internal-only').length,
+    webCallbackTerminalConsumersResolved: actual.webCallbackRoutes.filter(item => item.consumerContract?.resolutionStatus === 'resolved-local').length,
+    webCallbackTerminalConsumersUnresolved: actual.webCallbackRoutes.filter(item => item.consumerContract?.resolutionStatus === 'unresolved').length,
     webCallbackUnlinkedRegistrations: callbackUnlinked.length,
     webCallbackAmbiguousOwners: callbackAmbiguous.length,
     webMemberRegistrationOccurrences: actual.webMemberRegistrations.length,
@@ -824,7 +856,8 @@ function expectedSurfaceState(actual, inventory) {
   if (reconciliation.webCallbackAmbiguousOwners) webUnresolved.push('web.callback.owner-or-member-ambiguous');
   if (reconciliation.webUnresolvedDynamicRegistries) webUnresolved.push('web.members.dynamic-registry-not-finite');
   if (reconciliation.webEmbeddedSourceParseFailures) webUnresolved.push('web.guest-source-parse-failure');
-  const rpcWeb = ['rpc.web.terminal-consumer-contracts-unresolved'];
+  const rpcWeb = [];
+  if (reconciliation.webCallbackTerminalConsumersUnresolved) rpcWeb.push('rpc.web.terminal-consumer-contracts-unresolved');
   if (reconciliation.webCallbackUnlinkedRegistrations) rpcWeb.push('rpc.web.callback-registration-unlinked');
   if (reconciliation.webCallbackAmbiguousOwners) rpcWeb.push('rpc.web.callback-owner-unresolved');
   return { webUnresolved, rpcWeb, androidUnresolved: ['android.member-prototype-accessor-indexed-prefix-factory-scope'], rpcAndroid: ['rpc.android-native-bridge-consumers-not-reconciled'] };
@@ -861,7 +894,7 @@ export async function validateCoreSourceManifest(manifest, inventory) {
   let actual;
   try { actual = await extractCoreSourceEvidence(); }
   catch (error) { return [...errors, `core source extraction failed: ${error.message}`]; }
-  for (const key of ['androidRpc', 'androidRpcOccurrences', 'androidHandlerOnly', 'androidGlobals', 'webGlobals', 'webCallbacks', 'webCallbackRoutes', 'webGuestSources', 'webMemberRegistrations', 'webGuestBindings', 'webOwnerScopes', 'sharedGuestSources', 'ranges']) {
+  for (const key of ['androidRpc', 'androidRpcOccurrences', 'androidHandlerOnly', 'androidGlobals', 'webGlobals', 'webCallbacks', 'webCallbackRoutes', 'webGuestSources', 'webMemberRegistrations', 'webGuestBindings', 'webGuestOperationContracts', 'webOwnerScopes', 'sharedGuestSources', 'ranges']) {
     if (JSON.stringify(manifest?.[key]) !== JSON.stringify(actual[key])) errors.push(`core census ${key} does not match current source extraction`);
   }
   const opIds = (manifest?.androidRpc ?? []).map(item => item.operation);
@@ -909,7 +942,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     if (reconciliation.webUnresolvedDynamicRegistries) webUnresolved.push('web.members.dynamic-registry-not-finite');
     if (reconciliation.webEmbeddedSourceParseFailures) webUnresolved.push('web.guest-source-parse-failure');
     const androidUnresolved = ['android.member-prototype-accessor-indexed-prefix-factory-scope'];
-    const rpcWebUnresolved = ['rpc.web.terminal-consumer-contracts-unresolved'];
+    const rpcWebUnresolved = [];
+    if (reconciliation.webCallbackTerminalConsumersUnresolved) rpcWebUnresolved.push('rpc.web.terminal-consumer-contracts-unresolved');
     if (reconciliation.webCallbackUnlinkedRegistrations) rpcWebUnresolved.push('rpc.web.callback-registration-unlinked');
     if (reconciliation.webCallbackAmbiguousOwners) rpcWebUnresolved.push('rpc.web.callback-owner-unresolved');
     const rpcAndroidUnresolved = ['rpc.android-native-bridge-consumers-not-reconciled'];

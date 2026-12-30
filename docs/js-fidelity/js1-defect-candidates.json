@@ -1,12 +1,81 @@
 {
   "schemaVersion": 1,
-  "status": "triage-required; no remediation started",
+  "status": "JS-1A remediation active; existing non-microtask candidates remain triage-required",
   "sourceRevision": "3bdf15a6e251c469fea90cc613486b84272785a7",
   "runtimeArtifactSha256": "105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232",
   "reproductionCommand": "node scripts/js-fidelity-test262-runner.mjs --corpus /path/to/pinned-test262 --wasm dist/engine-wasm/quickjs.wasm --output artifacts/js-fidelity/test262-results.json",
   "candidates": [
-    { "id": "JS1-CAND-ERROR-STACK", "cluster": "Error.prototype.stack own-property, descriptor and setter behavior", "examples": ["test/built-ins/Error/prototype/stack/instance-no-own-stack.js", "test/built-ins/Error/prototype/stack/instance-not-enumerable.js", "test/built-ins/Error/prototype/stack/prop-desc.js", "test/built-ins/Error/prototype/stack/setter-proxy-trap-throws.js", "test/built-ins/Error/prototype/stack/setter-receiver-is-proxy.js"], "observedVariants": 10, "expected": "Test262 Error stack property semantics", "observed": "assertion failures or TypeError before expected assertion", "origin": "QuickJS distribution or embedding; needs isolated upstream comparison in JS-0C", "phase": "JS-0C triage; no fix in JS-0B", "normativeReference": "ECMAScript Error.prototype and Error instance property requirements; exact Test262 assertions are retained in result artifacts" },
-    { "id": "JS1-CAND-NEWER-BUILTINS", "cluster": "Newer JSON raw JSON / reviver context and Uint8Array base64 APIs", "examples": ["test/built-ins/JSON/isRawJSON/length.js", "test/built-ins/JSON/parse/reviver-context-source-primitive-literal.js", "test/built-ins/JSON/rawJSON/bigint-raw-json-can-be-stringified.js", "test/built-ins/Uint8Array/prototype/setFromBase64/descriptor.js"], "observedVariants": 8, "expected": "Pinned-revision Test262 metadata and assertions", "observed": "TypeError or assertion failure on selected built-in requirements", "origin": "Unclassified; check Test262 feature metadata against frozen capability inventory before calling it an Aurora defect", "phase": "JS-0C scope disposition", "normativeReference": "Per-test Test262 frontmatter feature metadata and linked ECMAScript built-in specifications" },
-    { "id": "JS1-CAND-UNSUPPORTED-SYNTAX", "cluster": "Dynamic import defer, explicit resource management and staging async syntax", "examples": ["test/language/expressions/dynamic-import/syntax/valid/nested-with-import-defer-script-code-valid.js", "test/language/statements/using/global-use-before-initialization-in-declaration-statement.js", "test/language/statements/using/global-use-before-initialization-in-prior-statement.js", "test/staging/explicit-resource-management/await-using-in-async-function-call-with-await.js", "test/staging/sm/async-functions/async-contains-unicode-escape.js", "test/staging/sm/async-functions/await-in-arrow-parameters.js"], "observedVariants": 11, "expected": "Selected source parses or expected negative runtime outcome", "observed": "SyntaxError or assertion failure", "origin": "QuickJS parser/runtime or unsupported feature boundary; verify metadata before classification", "phase": "JS-0C scope disposition", "normativeReference": "Per-test Test262 frontmatter and applicable ECMAScript syntax clauses" }
+    {
+      "id": "JS1-CAND-ERROR-STACK",
+      "cluster": "Error.prototype.stack own-property, descriptor and setter behavior",
+      "examples": [
+        "test/built-ins/Error/prototype/stack/instance-no-own-stack.js",
+        "test/built-ins/Error/prototype/stack/instance-not-enumerable.js",
+        "test/built-ins/Error/prototype/stack/prop-desc.js",
+        "test/built-ins/Error/prototype/stack/setter-proxy-trap-throws.js",
+        "test/built-ins/Error/prototype/stack/setter-receiver-is-proxy.js"
+      ],
+      "observedVariants": 10,
+      "expected": "Test262 Error stack property semantics",
+      "observed": "assertion failures or TypeError before expected assertion",
+      "origin": "QuickJS distribution or embedding; needs isolated upstream comparison in JS-0C",
+      "phase": "JS-0C triage; no fix in JS-0B",
+      "normativeReference": "ECMAScript Error.prototype and Error instance property requirements; exact Test262 assertions are retained in result artifacts"
+    },
+    {
+      "id": "JS1-CAND-NEWER-BUILTINS",
+      "cluster": "Newer JSON raw JSON / reviver context and Uint8Array base64 APIs",
+      "examples": [
+        "test/built-ins/JSON/isRawJSON/length.js",
+        "test/built-ins/JSON/parse/reviver-context-source-primitive-literal.js",
+        "test/built-ins/JSON/rawJSON/bigint-raw-json-can-be-stringified.js",
+        "test/built-ins/Uint8Array/prototype/setFromBase64/descriptor.js"
+      ],
+      "observedVariants": 8,
+      "expected": "Pinned-revision Test262 metadata and assertions",
+      "observed": "TypeError or assertion failure on selected built-in requirements",
+      "origin": "Unclassified; check Test262 feature metadata against frozen capability inventory before calling it an Aurora defect",
+      "phase": "JS-0C scope disposition",
+      "normativeReference": "Per-test Test262 frontmatter feature metadata and linked ECMAScript built-in specifications"
+    },
+    {
+      "id": "JS1-CAND-UNSUPPORTED-SYNTAX",
+      "cluster": "Dynamic import defer, explicit resource management and staging async syntax",
+      "examples": [
+        "test/language/expressions/dynamic-import/syntax/valid/nested-with-import-defer-script-code-valid.js",
+        "test/language/statements/using/global-use-before-initialization-in-declaration-statement.js",
+        "test/language/statements/using/global-use-before-initialization-in-prior-statement.js",
+        "test/staging/explicit-resource-management/await-using-in-async-function-call-with-await.js",
+        "test/staging/sm/async-functions/async-contains-unicode-escape.js",
+        "test/staging/sm/async-functions/await-in-arrow-parameters.js"
+      ],
+      "observedVariants": 11,
+      "expected": "Selected source parses or expected negative runtime outcome",
+      "observed": "SyntaxError or assertion failure",
+      "origin": "QuickJS parser/runtime or unsupported feature boundary; verify metadata before classification",
+      "phase": "JS-0C scope disposition",
+      "normativeReference": "Per-test Test262 frontmatter and applicable ECMAScript syntax clauses"
+    },
+    {
+      "id": "JS0C1-CAND-CLASSIC-MICROTASK-LIFECYCLE-MICROTASK-PUMPED",
+      "cluster": "Classic script and callback microtask checkpoints",
+      "caseId": "classic-microtask-lifecycle",
+      "assertionId": "classic-microtask-lifecycle.microtask-pumped",
+      "expected": "Guest Promise reaction executes at the classic script completion checkpoint, including after an exception.",
+      "observedBefore": {
+        "candidateSha": "0f9342eb4591d257583b9a9072b4f2c56f6cf773",
+        "aurora": false,
+        "chromium": true
+      },
+      "rootCause": [
+        "QuickJS executePendingJobs DisposableResult was read as a number and therefore not drained.",
+        "Exception exits in evalScript and callFunction bypassed the normal pump.",
+        "queueMicrotask used a host Promise and did not share the QuickJS Promise job queue."
+      ],
+      "productionOwner": "src/engine/js/runtime.ts",
+      "phase": "JS-1A",
+      "status": "fix implemented; exact candidate qualification pending",
+      "normativeReference": "HTML script execution microtask checkpoint; HTML queue a microtask; ECMAScript PromiseJobs"
+    }
   ]
 }

@@ -107,6 +107,9 @@ export class ScriptRuntime {
   private listenerSeq = 1;
   private taskStartTime = 0;
   private taskBudgetMs = 2000;
+  private guestExecutionDepth = 0;
+  private pumpingGuestJobs = false;
+  private guestTaskActive = false;
   consoleSink: (level: string, args: any[]) => void = () => {};
   onError: (err: any, source: string) => void = () => {};
   hostFns: Map<string, any> = new Map();
@@ -188,18 +191,18 @@ export class ScriptRuntime {
   // -----------------------------------------------------------------------
   evalScript(code: string, filename = 'script.js'): any {
     if (!this.ctx) return undefined;
-    this.taskStartTime = performance.now();
-    try {
-      const result = this.ctx.evalCode(code, filename);
-      const unwrapped = this.ctx.unwrapResult(result);
-      const value = this.dumpValue(unwrapped);
-      if (unwrapped.alive) unwrapped.dispose();
-      this.pumpJobs();
-      return value;
-    } catch (err: any) {
-      this.onError(err, filename);
-      return undefined;
-    }
+    return this.withGuestExecution(() => {
+      try {
+        const result = this.ctx!.evalCode(code, filename);
+        const unwrapped = this.ctx!.unwrapResult(result);
+        const value = this.dumpValue(unwrapped);
+        if (unwrapped.alive) unwrapped.dispose();
+        return value;
+      } catch (err: any) {
+        this.onError(err, filename);
+        return undefined;
+      }
+    });
   }
 
   /** Los módulos ES no están soportados en la variante sync; se ejecutan como script. */
@@ -208,31 +211,78 @@ export class ScriptRuntime {
   }
 
   pumpJobs() {
-    if (!this.vm) return;
-    let guard = 0;
-    this.taskStartTime = performance.now();
-    while (guard++ < 10000) {
-      const result = this.vm.executePendingJobs();
-      if (typeof result !== 'number' || result <= 0) break;
-      if (performance.now() - this.taskStartTime > this.taskBudgetMs) break;
+    const vm = this.vm;
+    const ctx = this.ctx;
+    if (!vm || !ctx || this.guestExecutionDepth > 0 || this.pumpingGuestJobs) return;
+    // A pump requested by an existing task shares that task's interrupt
+    // deadline. Standalone host requests start one new, bounded checkpoint.
+    const ownsBudget = !this.guestTaskActive;
+    if (ownsBudget) {
+      this.taskStartTime = performance.now();
+      this.guestTaskActive = true;
+    }
+    this.pumpingGuestJobs = true;
+    let batches = 0;
+    try {
+      while (batches++ < 10000 && this.vm === vm && this.ctx === ctx) {
+        const result = vm.executePendingJobs(1000);
+        if (result.error) {
+          const diagnostic = result.error.context.dump(result.error);
+          result.dispose();
+          this.onError(diagnostic, 'microtask');
+          break;
+        }
+        const executed = result.value;
+        result.dispose();
+        if (executed <= 0 || performance.now() - this.taskStartTime > this.taskBudgetMs) break;
+      }
+    } finally {
+      this.pumpingGuestJobs = false;
+      if (ownsBudget) this.guestTaskActive = false;
     }
   }
 
   /** Llama a una función QuickJS (por handle) con argumentos host. */
   callFunction(fnHandle: QuickJSHandle, thisHandle: QuickJSHandle | null, args: QuickJSHandle[]): any {
     if (!this.ctx) return undefined;
-    this.taskStartTime = performance.now();
-    try {
-      const result = this.ctx.callFunction(fnHandle, thisHandle ?? this.ctx.undefined, args);
-      const unwrapped = this.ctx.unwrapResult(result);
-      const value = this.dumpValue(unwrapped);
-      if (unwrapped.alive) unwrapped.dispose();
-      this.pumpJobs();
-      return value;
-    } catch (err: any) {
-      this.onError(err, 'callback');
-      return undefined;
+    return this.withGuestExecution(() => {
+      try {
+        const result = this.ctx!.callFunction(fnHandle, thisHandle ?? this.ctx!.undefined, args);
+        const unwrapped = this.ctx!.unwrapResult(result);
+        const value = this.dumpValue(unwrapped);
+        if (unwrapped.alive) unwrapped.dispose();
+        return value;
+      } catch (err: any) {
+        this.onError(err, 'callback');
+        return undefined;
+      }
+    });
+  }
+
+  private withGuestExecution<T>(operation: () => T): T {
+    const ownsBudget = this.guestExecutionDepth === 0 && !this.pumpingGuestJobs;
+    if (ownsBudget) {
+      this.taskStartTime = performance.now();
+      this.guestTaskActive = true;
     }
+    this.guestExecutionDepth++;
+    try {
+      return operation();
+    } finally {
+      this.guestExecutionDepth--;
+      if (ownsBudget) {
+        try {
+          this.pumpJobs();
+        } finally {
+          this.guestTaskActive = false;
+        }
+      }
+    }
+  }
+
+  /** Bracket one host task/DOM event so listener callbacks share one guest checkpoint. */
+  runHostTask<T>(operation: () => T): T {
+    return this.withGuestExecution(operation);
   }
 
 
@@ -2030,15 +2080,30 @@ export class ScriptRuntime {
       if (h) { h.dispose(); this.timerHandles.delete(Number(id)); }
       return ctx.undefined;
     }));
-    ctx.setProp(global, 'queueMicrotask', ctx.newFunction('queueMicrotask', (...args) => {
-      const fn = args[0];
-      const stored = fn.dup();
-      Promise.resolve().then(() => {
-        this.callFunction(stored, ctx.undefined, []);
-        stored.dispose();
-      });
+    const reportMicrotaskError = ctx.newFunction('__auroraReportQueueMicrotaskError', error => {
+      this.onError(ctx.dump(error), 'queueMicrotask');
       return ctx.undefined;
-    }));
+    });
+    ctx.setProp(global, '__auroraReportQueueMicrotaskError', reportMicrotaskError);
+    reportMicrotaskError.dispose();
+    const queueMicrotaskInstall = ctx.evalCode(`(() => {
+      const reportError = globalThis.__auroraReportQueueMicrotaskError;
+      delete globalThis.__auroraReportQueueMicrotaskError;
+      globalThis.queueMicrotask = (...args) => {
+        const callback = args[0];
+        if (typeof callback !== 'function') throw new TypeError('queueMicrotask callback must be a function');
+        Promise.resolve().then(() => {
+          try { callback(); }
+          catch (error) { reportError(error); }
+        });
+      };
+    })()`, '<aurora-queueMicrotask-bootstrap>');
+    if (queueMicrotaskInstall.error) {
+      const diagnostic = ctx.dump(queueMicrotaskInstall.error);
+      queueMicrotaskInstall.dispose();
+      throw new Error(`Could not install guest queueMicrotask: ${String(diagnostic)}`);
+    }
+    queueMicrotaskInstall.dispose();
     ctx.setProp(global, 'requestAnimationFrame', ctx.newFunction('requestAnimationFrame', (...args) => {
       const fn = args[0];
       const id = this.timerSeq++;
@@ -3019,11 +3084,19 @@ export class ScriptRuntime {
 
   /** Dispara un evento a los listeners de window registrados por la página. */
   fireWindowEvent(ev: any, targetWindow = true, eventPhase: 1 | 2 | 3 = 2) {
+    if (this.guestExecutionDepth === 0 && !this.pumpingGuestJobs) {
+      this.withGuestExecution(() => this.dispatchWindowEvent(ev, targetWindow, eventPhase));
+      return;
+    }
     this.dispatchWindowEvent(ev, targetWindow, eventPhase);
   }
 
   /** Reevalúa las MediaQueryList registradas después de cambiar el viewport. */
   fireMediaQueryChanges() {
+    if (this.guestExecutionDepth === 0 && !this.pumpingGuestJobs) {
+      this.withGuestExecution(() => this.fireMediaQueryChanges());
+      return;
+    }
     const ctx = this.ctx;
     if (!ctx) return;
     for (const record of [...this.mediaQueryLists]) {

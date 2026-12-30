@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "status": "triage-required; no production remediation started",
+  "status": "Historical differential baseline preserved; JS-1A production remediation in progress.",
   "runtimeArtifactSha256": "105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232",
   "chromium": {
     "product": "Chrome/158.0.8127.88",
@@ -361,8 +361,9 @@
         "html-script-text"
       ],
       "reproductionCommand": "node scripts/js-differential-lab.mjs --wpt <checkout-at-542a238f92a317d1c6bb0e4a172f8d75904b3435> --output artifacts/js-fidelity/results.json",
-      "phase": "JS-1 triage; no remediation started",
-      "qualificationStatus": "exact-candidate CI confirmed by run 52696039490"
+      "phase": "JS-1A production correction",
+      "qualificationStatus": "Historical exact-candidate failure preserved; candidate correction awaits exact-SHA browser qualification.",
+      "productionDiagnosis": "executePendingJobs DisposableResult was treated as a number; exceptional evalScript/callFunction paths skipped pumping; queueMicrotask used the host Promise queue."
     },
     {
       "id": "JS0C1-CAND-REAL-POINTER-CLICK-POINTER-EVENT-SEQUENCE",
