@@ -10,17 +10,68 @@
     "artifactSha256": "105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232",
     "memoryLimitBytes": 268435456,
     "stackLimitBytes": 1048576,
-    "taskBudgetMs": 2000
+    "taskBudgetMs": 2000,
+    "artifactSizeBytes": 503134,
+    "artifactGitBlob": "1815757b9a01a3e9a2eac80fc6e6ef3a6db566b9",
+    "upstreamQuickJsVersionOrCommit": "not established by wrapper/distribution package version; pending provenance evidence",
+    "packageArtifactByteComparison": "not-run; dependencies unavailable; JS-0B pending"
   },
   "androidRuntime": {
     "quickjsNgCommit": "6ec23107805f2bec02cd06d70eceee037c6095b9",
     "source": "https://github.com/quickjs-ng/quickjs.git",
+    "genericJavaDefaults": {
+      "memoryBytes": 33554432,
+      "stackBytes": 524288,
+      "timeBudgetMs": 250
+    },
+    "browserEngine": {
+      "memoryBytes": 67108864,
+      "stackBytes": 524288,
+      "evaluationBudgetMs": 40000
+    },
+    "pageGuestDefaults": {
+      "memoryBytes": 16777216,
+      "stackBytes": 524288,
+      "timeBudgetMs": 250
+    },
     "nativeExecutionOnCandidate": "not-executed"
   },
   "corpora": {
-    "test262": {"repository":"https://github.com/tc39/test262.git","commit":"3bdf15a6e251c469fea90cc613486b84272785a7","selection":"pending; no cases selected or executed"},
-    "wpt": {"repository":"https://github.com/web-platform-tests/wpt.git","commit":"542a238f92a317d1c6bb0e4a172f8d75904b3435","selection":"pending; no cases selected or executed"}
+    "test262": {
+      "repository": "https://github.com/tc39/test262.git",
+      "commit": "3bdf15a6e251c469fea90cc613486b84272785a7",
+      "selection": "pending; no cases selected or executed"
+    },
+    "wpt": {
+      "repository": "https://github.com/web-platform-tests/wpt.git",
+      "commit": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "selection": "pending; no cases selected or executed"
+    }
   },
-  "environment": {"node":"22 (CI convention)","bun":"1.4.5 (CI convention)","chromium":"not pinned for this baseline","dependencyInstall":"bun install --frozen-lockfile"},
-  "evidence": {"candidateSha":null,"ciRuns":[],"test262Results":null,"wptResults":null,"differentialResults":null}
+  "environment": {
+    "node": "22 (CI convention)",
+    "bun": "1.4.5 (CI convention)",
+    "chromium": "not pinned for this baseline",
+    "dependencyInstall": "bun install --frozen-lockfile"
+  },
+  "evidence": {
+    "candidateSha": "pending-final-commit",
+    "ciRuns": [],
+    "js0aChecks": [
+      "node scripts/validate-js-fidelity-inventory.mjs",
+      "node --test tests/js-fidelity-inventory-validator.mjs",
+      "git diff --check"
+    ],
+    "test262Results": null,
+    "wptResults": null,
+    "differentialResults": null
+  },
+  "inventory": {
+    "schemaVersion": 2,
+    "members": 1745,
+    "interfaces": 61,
+    "generatedTables": 7,
+    "validator": "scripts/validate-js-fidelity-inventory.mjs",
+    "countsDerivedBy": "validator output"
+  }
 }
