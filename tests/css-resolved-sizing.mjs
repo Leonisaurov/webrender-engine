@@ -15,7 +15,7 @@ try {
       element.style.cssText = css; parent.appendChild(element); return element;
     };
     const parent = make('percent-parent', 'display:block;width:240px;height:200px');
-    make('direct', 'display:block;width:calc(40px + 60px);height:calc(20px + 30px);padding:10px;border:2px solid', parent);
+    make('direct', 'display:block;box-sizing:content-box;width:calc(40px + 60px);height:calc(20px + 30px);padding:10px;border:2px solid', parent);
     make('border-box', 'display:block;box-sizing:border-box;width:calc(40px + 60px);height:50px;padding:10px;border:2px solid', parent);
     const variable = make('variable', 'display:block;--size:calc(30px + 70px);width:var(--size);height:20px', parent);
     make('percentage', 'display:block;width:50%;height:25%', parent);
@@ -39,9 +39,8 @@ try {
     const ids = ['direct', 'border-box', 'variable', 'percentage', 'font-relative', 'viewport-relative', 'transformed', 'no-box', 'logical', 'min-constrained', 'max-constrained', 'fractional', 'contents', 'inline'];
     const values = Object.fromEntries(ids.map(id => [id, guest(`(() => { const e=document.getElementById('${id}'),s=getComputedStyle(e),r=e.getBoundingClientRect(); return {specified:e.style.width,inline:e.style.getPropertyValue('width'),computed:s.width,property:s.getPropertyValue('width'),height:s.height,minWidth:s.minWidth,maxWidth:s.maxWidth,inlineSize:s.inlineSize,inlineSizeProperty:s.getPropertyValue('inline-size'),blockSize:s.blockSize,blockSizeProperty:s.getPropertyValue('block-size'),rect:[r.width,r.height]}; })()`)]));
     const info = window.__ENGINE__.getComputedStyleInfo(window.__ENGINE__.document.getElementById('direct'));
-    return { values, rawDiagnostic: info?.computed?.width, directInfo: info };
+    return { values, rawDiagnostic: info?.computed?.width };
   });
-  console.log(`CSS_RESOLVED_SIZING=${JSON.stringify(result)}`);
 
   assert.equal(result.values.direct.specified, 'calc(40px + 60px)');
   assert.equal(result.values.direct.inline, 'calc(40px + 60px)');
