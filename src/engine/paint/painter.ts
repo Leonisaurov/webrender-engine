@@ -33,7 +33,7 @@ const SVG_FILTER_STYLE_PROPERTIES = [
 let decorationGraphemeSegmenter: any = null;
 
 function textDecorationGraphemes(text: string): string[] {
-  const Segmenter = (Intl as any).Segmenter;
+  const Segmenter = typeof Intl !== 'undefined' ? (Intl as any).Segmenter : undefined;
   if (!Segmenter) return Array.from(text);
   if (!decorationGraphemeSegmenter) decorationGraphemeSegmenter = new Segmenter(undefined, { granularity: 'grapheme' });
   return Array.from(decorationGraphemeSegmenter.segment(text), (part: any) => part.segment as string);

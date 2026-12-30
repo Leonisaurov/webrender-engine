@@ -210,26 +210,30 @@ export class ResourceLoader {
       const src = img.getAttribute('src');
       if (!src) continue;
       const url = this.resolveUrl(src, baseUrl);
-      jobs.push(
-        this.loadImage(url).then((loaded) => {
-          if (loaded) {
-            (img as any)._loadedImage = loaded;
-          } else {
-            (img as any)._imageFailed = true;
+      const settleRaster = () => this.loadImage(url).then(loaded => {
+        if (loaded) (img as any)._loadedImage = loaded;
+        else (img as any)._imageFailed = true;
+      });
+      const isExternalSvg = /\.svg(?:[?#]|$)/i.test(url);
+      const settleSvg = () => this.loadSvgDocument(url, { initiatorUrl: baseUrl }).then(svgDoc => {
+        if (svgDoc) {
+          if ((img as any)._svgDocument !== svgDoc) {
+            (img as any)._svgDocument = svgDoc;
+            (img as any)._svgVersion = ++svgVersionSeq;
+            try { this.onImageSettled?.(); } catch { /* Reflow is best effort. */ }
           }
-        }),
-      );
-      // SVG externo: parsear para renderizarlo con el motor propio
-      if (/\.svg(\?|$)/i.test(url)) {
-        jobs.push(
-          this.loadSvgDocument(url).then((svgDoc) => {
-            if (svgDoc) {
-              (img as any)._svgDocument = svgDoc;
-              // sella la versión: el pintor cachea el rasterizado del SVG
-              (img as any)._svgVersion = ++svgVersionSeq;
-            }
-          }),
-        );
+          (img as any)._imageFailed = false;
+        }
+        return svgDoc;
+      });
+      if (isExternalSvg && this.networkBackend.rasterizesExternalSvg === false) {
+        // Android BitmapFactory cannot rasterize SVG. Parse through Aurora
+        // once instead of downloading the same SVG into a doomed raster retry.
+        // Keep the raster fallback when the server mislabels a raster URL.
+        jobs.push(settleSvg().then(svgDoc => svgDoc ? undefined : settleRaster()));
+      } else {
+        jobs.push(settleRaster());
+        if (isExternalSvg) jobs.push(settleSvg().then(() => undefined));
       }
     }
     for (const video of doc.getElementsByTagName('video')) {

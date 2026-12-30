@@ -417,6 +417,11 @@ export interface EngineOptions {
   luaModuleFactory?: LuaModuleFactory;
   /** Optional platform-owned persistent storage implementation. */
   storageBackends?: StorageBackends;
+  /** Safe platform boundary after batches of completed style computations. */
+  styleBatchBoundary?: (visited: number, computed: number) => void;
+  layoutBatchBoundary?: () => void;
+  /** Native surfaces await the first complete frame rather than showing an intermediate paint. */
+  deferInitialPaint?: boolean;
   dpr?: number;
   showScrollbars?: boolean;
   mediaFeatures?: Partial<MediaFeatures>;
@@ -496,6 +501,8 @@ export class RenderEngine {
   readonly networkBackend: NetworkBackend;
   private readonly scriptRuntimeFactory?: EngineOptions['scriptRuntimeFactory'];
   readonly luaModuleFactory?: LuaModuleFactory;
+  private readonly styleBatchBoundary?: EngineOptions['styleBatchBoundary'];
+  private readonly deferInitialPaint: boolean;
   canvas: HTMLCanvasElement;
   ctx2d: CanvasRenderingContext2D;
   dpr: number;
@@ -607,6 +614,8 @@ export class RenderEngine {
 
   constructor(opts: EngineOptions) {
     this.luaModuleFactory = opts.luaModuleFactory;
+    this.styleBatchBoundary = opts.styleBatchBoundary;
+    this.deferInitialPaint = opts.deferInitialPaint ?? false;
     this.storageManager = new EngineStorage('about:blank', opts.storageBackends ?? getBrowserStorageBackends());
     this.textBackend = opts.textBackend;
     this.media = new MediaController(this, opts.mediaBackendFactory);
@@ -628,7 +637,7 @@ export class RenderEngine {
     const ctx = this.canvas.getContext('2d')!;
     this.ctx2d = ctx;
     this.uaSheet = parseStylesheet(UA_CSS_NORMALIZED, null);
-    this.layoutEngine = new LayoutEngine(this.viewport, opts.textBackend);
+    this.layoutEngine = new LayoutEngine(this.viewport, opts.textBackend, opts.layoutBatchBoundary);
     this.styleEngine = new StyleEngine({
       viewport: this.viewport,
       rootFontSize: 16,
@@ -759,7 +768,8 @@ export class RenderEngine {
       await this.loadDocument(text, res.url || url, { signal: options.signal });
     } catch (err: any) {
       if (options.signal?.aborted) return;
-      this.loadError = `No se pudo cargar el documento: ${err.message}`;
+      const detail = err?.message ?? (err === null ? 'Runtime rejected the document with null (possible memory exhaustion)' : String(err));
+      this.loadError = `No se pudo cargar el documento: ${detail}`;
       this.log(this.loadError, 'error', 'engine');
       if (err?.stack) this.log(String(err.stack).split('\n').slice(0, 40).join('\n'), 'error', 'engine');
       this.emit('load-error', this.loadError);
@@ -1028,14 +1038,19 @@ export class RenderEngine {
     console.log('[aurora] fuentes ok');
     this.status = 'calculando estilos';
     this.computeAllStyles();
+    // A deferred native surface already owns the completed initial cascade;
+    // subsequent actual DOM/CSS mutations mark the dirty flags independently.
+    if (this.deferInitialPaint) this.dirtyStyle = false;
     console.log('[aurora] estilos ok');
     this.status = 'calculando layout';
     this.layoutDocument();
     this.scrollToInitialFragment();
     console.log('[aurora] layout ok, docH=', Math.round(this.documentHeight));
     this.status = 'pintando';
-    this.paint();
-    console.log('[aurora] paint ok');
+    if (!this.deferInitialPaint) {
+      this.paint();
+      console.log('[aurora] paint ok');
+    }
 
     // 5. Scripts
     console.log('[aurora] fase: scripts');
@@ -1096,7 +1111,10 @@ export class RenderEngine {
     this.status = 'listo';
     // Registrar animaciones CSS (keyframes) ahora que hay estilos
     this.animationEngine.syncAnimations(this.collectElements(), this.scheduler.now());
-    this.invalidate('style');
+    // The Android host waits for the final frame; forcing another full
+    // cascade here duplicates live styles/layout boxes and transition
+    // snapshots under the native heap cap. Actual mutations still invalidate.
+    this.invalidate(this.deferInitialPaint ? 'paint' : 'style');
     this.emit('ready', null);
     this.emit('status-changed', this.status);
     this.emit('dom-changed', null);
@@ -1234,7 +1252,7 @@ export class RenderEngine {
   // -----------------------------------------------------------------------
   // Estilos
   // -----------------------------------------------------------------------
-  computeAllStyles(onStyleBatch?: (visited: number, computed: number) => void) {
+  computeAllStyles(onStyleBatch = this.styleBatchBoundary) {
     const doc = this.document;
     if (!doc?.documentElement) return;
     this.styleElementsVisited = 0;

@@ -1630,6 +1630,11 @@ static jstring quickjs_value_to_java(JNIEnv *env, JSContext *context, JSValue va
 
 static void throw_quickjs_exception(JNIEnv *env, AuroraRuntime *state) {
     JSValue exception = JS_GetException(state->context);
+    if (JS_IsNull(exception)) {
+        JS_FreeValue(state->context, exception);
+        throw_native_state(env, "QuickJS threw null (possible native engine heap exhaustion)");
+        return;
+    }
     jstring message = quickjs_value_to_java(env, state->context, exception);
     if (message == NULL) {
         throw_native_state(env, "QuickJS evaluation failed");
@@ -2128,6 +2133,12 @@ Java_com_aurora_runtime_NativeQuickJsRuntime_nativeEvaluate(JNIEnv *env, jclass 
             result = settled;
         } else if (promise_state == JS_PROMISE_REJECTED) {
             JSValue rejection = JS_PromiseResult(state->context, result);
+            if (JS_IsNull(rejection)) {
+                JS_FreeValue(state->context, rejection);
+                JS_FreeValue(state->context, result);
+                throw_native_state(env, "QuickJS page promise rejected with null (possible native engine heap exhaustion)");
+                return NULL;
+            }
             jstring message = quickjs_value_to_java(env, state->context, rejection);
             if (message != NULL) {
                 jclass exception_class = (*env)->FindClass(env, "java/lang/IllegalStateException");
@@ -2141,6 +2152,7 @@ Java_com_aurora_runtime_NativeQuickJsRuntime_nativeEvaluate(JNIEnv *env, jclass 
             }
             JS_FreeValue(state->context, rejection);
             JS_FreeValue(state->context, result);
+            if (!(*env)->ExceptionCheck(env)) throw_native_state(env, "QuickJS page promise rejected; diagnostic text could not be allocated");
             return NULL;
         } else {
             JS_FreeValue(state->context, result);
