@@ -122,6 +122,9 @@ export function acceptsSizingValue(property: string, source: string): boolean {
   const name = property.trim().toLowerCase();
   if (!sizingProperties.has(name)) return false;
   const value = source.trim().toLowerCase();
+  // parseLengthValue intentionally treats unitless numbers as pixels for a
+  // number of internal consumers. CSS sizing accepts the unitless zero only.
+  if (/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(value) && Number(value) !== 0) return false;
   const parsed = parseLengthValue(value);
   let nonNegativeLengthPercentage = false;
   if (parsed && (parsed.type === 'length' || parsed.type === 'percent')) nonNegativeLengthPercentage = parsed.num >= 0;

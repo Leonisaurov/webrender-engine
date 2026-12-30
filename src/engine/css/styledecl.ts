@@ -158,6 +158,7 @@ export class InlineStyleDeclaration {
 
   private _writeProperty(name: string, value: string, fromCssText = false): void {
     const important = /!\s*important\s*$/i.test(value);
+    if (fromCssText && isSizingProperty(name) && this.getPropertyPriority(name) && !important) return;
     if (name === 'gap') {
       if (fromCssText && !important && /!\s*important\s*$/i.test(this._props.get('gap') ?? '')) return;
       const raw = value.replace(/\s*!\s*important\s*$/i, '').trim();

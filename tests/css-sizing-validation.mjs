@@ -26,9 +26,8 @@ try {
     inline.setAttribute('style', 'display:block;width:100px;height:20px;width:invalid');
 
     const sheetTarget = make('stylesheet-target');
-    const sheet = document.createElement('style');
-    sheet.textContent = '#stylesheet-target{display:block;width:100px;height:20px;width:invalid}';
-    document.body.appendChild(sheet);
+    const sheet = window.__auroraParseCSS('#stylesheet-target{display:block;width:100px;height:20px;width:invalid}');
+    window.__ENGINE__.styleSheets.push(sheet);
 
     const cssom = make('cssom-target');
     cssom.style.cssText = 'display:block;width:100px;width:120px;height:20px';
@@ -56,9 +55,8 @@ try {
 
     const supportsTarget = make('supports-target');
     supportsTarget.style.cssText = 'display:block;width:100px;height:20px';
-    const supportsSheet = document.createElement('style');
-    supportsSheet.textContent = '@supports (width: calc(10px + 10%)) { #supports-target { height:30px } } @supports (width: invalid) { #supports-target { height:90px } }';
-    document.body.appendChild(supportsSheet);
+    const supportsSheet = window.__auroraParseCSS('@supports (width: calc(10px + 10%)) { #supports-target { height:30px } } @supports (width: invalid) { #supports-target { height:90px } }');
+    window.__ENGINE__.styleSheets.push(supportsSheet);
 
     return 'ready';
   })()`);
