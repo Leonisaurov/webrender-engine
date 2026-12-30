@@ -22,7 +22,7 @@ const setup = `(() => {
   p.style.width = '200px';
   const inherited = make('inherited', 'font-size:10px;width:var(--e-rel)', p);
   const reset = make('reset', 'font-size:10px;width:var(--e-noninherit)', p);
-  const local = make('local', 'font-size:10px;--e-rel:2em;width:var(--e-rel)', p);
+  const local = make('local', 'font-size:10px;--e-rel:2em;--e-chain:var(--e-rel);width:var(--e-chain)', p);
   make('absolute', 'width:var(--e-abs)');
   const absVar = make('absolute-var', '--e-source:2.54cm;--e-abs:var(--e-source);width:var(--e-abs)');
   const relative = make('relative', 'font-size:18px;--e-rel:2em;width:var(--e-rel)');
@@ -42,7 +42,7 @@ const measure = `(() => {
     const el = document.getElementById(id), cs = getComputedStyle(el);
     const custom = name => cs.getPropertyValue(name);
     return { fontSize: cs.fontSize, specifiedAbs: el.style.getPropertyValue('--e-abs'),
-      rel: custom('--e-rel'), abs: custom('--e-abs'), percent: custom('--e-percent'),
+      rel: custom('--e-rel'), chain: custom('--e-chain'), noninherit: custom('--e-noninherit'), abs: custom('--e-abs'), percent: custom('--e-percent'),
       lp: custom('--e-lp'), raw: custom('--e-raw'), widthCssom: cs.width,
       width: el.getBoundingClientRect().width };
   };
@@ -79,10 +79,11 @@ try {
   const report = { schemaVersion: 1, caseId: 'registered-typed-lengths-context', status: 'MEASURED', aurora, chromium,
     wpt: { revision: '542a238f92a317d1c6bb0e4a172f8d75904b3435', path: 'css/css-properties-values-api/registered-property-initial.html', mode: 'adapted' } };
   assert.ok(aurora && chromium, 'both production measurements must exist');
+  console.log('CSS_REGISTERED_LENGTHS_PROBE=' + JSON.stringify(report));
   if (process.argv.includes('--assert')) {
     const expected = {
-      parent: { rel: '40px' }, inherited: { rel: '40px', widthCssom: '40px', width: 40 },
-      reset: { rel: '1px', widthCssom: '1px', width: 1 }, local: { rel: '20px', widthCssom: '20px', width: 20 },
+      parent: { rel: '40px', noninherit: '60px' }, inherited: { rel: '40px', widthCssom: '40px', width: 40 },
+      reset: { rel: '40px', noninherit: '1px', widthCssom: '1px', width: 1 }, local: { rel: '20px', chain: '20px', widthCssom: '20px', width: 20 },
       absolute: { abs: '96px', widthCssom: '96px', width: 96 },
       'absolute-var': { abs: '96px', widthCssom: '96px', width: 96 },
       relative: { rel: '36px', widthCssom: '36px', width: 36 },
@@ -97,5 +98,4 @@ try {
       assert.equal(aurora[id][field], value, `Aurora ${id}.${field}`);
     }
   }
-  console.log('CSS_REGISTERED_LENGTHS_PROBE=' + JSON.stringify(report));
 } finally { await browser.close(); }
