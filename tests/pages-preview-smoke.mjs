@@ -279,6 +279,9 @@ try{
   const swing=async()=>{
     await gameClick('strike');
     await page.waitForFunction(()=>window.__ENGINE__.document.getElementById('strike').getAttribute('data-swing')==='idle',null,{timeout:4000});
+    // Completion is a DOM event, while geometry is committed by Aurora on a
+    // later frame. Observe the settled renderer, not the penultimate feed pose.
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>setTimeout(resolve,100)))));
     // Actual rendered rectangles agree: even the final slot must lie on wood.
     const onWood=await page.evaluate(()=>{
       const d=window.__ENGINE__.document,b=d.getElementById('board')._primaryBox,n=d.getElementById('nail')._primaryBox,x=n.x+n.width/2;
