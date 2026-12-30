@@ -57,7 +57,7 @@ try {
     parent.appendChild(deferred);
 
     const supportsTarget = make('supports-target');
-    supportsTarget.style.cssText = 'display:block;width:100px;height:20px';
+    supportsTarget.style.cssText = 'display:block;width:100px';
     return 'ready';
   })()`);
   await page.evaluate(() => { window.__ENGINE__.invalidate('style'); window.__ENGINE__.flushLayout(); window.__ENGINE__.paint(); });
