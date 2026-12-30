@@ -86,6 +86,7 @@ try {
       if (url.pathname.startsWith('/lua-wasm/')) return nativeFetch(input, init);
       calls.push({ url: url.href, credentials: init.credentials, redirect: init.redirect });
       if (url.pathname === '/app/mods/redirect.lua') {
+        if (init.redirect === 'error') throw new TypeError('redirect mode error');
         return {
           status: 200,
           ok: true,
