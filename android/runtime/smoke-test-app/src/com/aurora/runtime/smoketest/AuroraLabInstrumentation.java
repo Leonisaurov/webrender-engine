@@ -113,6 +113,10 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             waitForUi("Matched and computed rune styles",()->styles!=null&&styles.isShown()
                     &&uiTextContains(styles,"Reglas coincidentes")&&uiTextContains(styles,"background")
                     &&uiTextContains(styles,"Estilos calculados"));
+            phase("devtools-native-css-edit");
+            verifyNativeStyleEdit(labActivity,surface);
+            result.putString("nativeStyleEdit","AURORA_ANDROID_NATIVE_STYLE_EDIT_OK");
+            phase("devtools-native-css-edit-ok");
             tapView(view(lab,"DevTools Console",Button.class));
             View console=view(lab,"Console entries",View.class);
             waitForUi("Actual Lua console message",()->console!=null&&console.isShown()&&uiTextContains(console,"Grimorio listo"));
@@ -918,6 +922,90 @@ public final class AuroraLabInstrumentation extends Instrumentation {
         require(findType(panel,WebView.class)==null,"DevTools must be native, not WebView");
         tapView(view(owner,"Close Aurora DevTools",Button.class));
         waitForUi("Native DevTools panel closed",()->!panel.isShown());
+    }
+
+    /** Exercise the actual native authored-rule edit button, dialog value
+     * field and Apply button. Assertion reads the returned computed cascade;
+     * no engine mutation or callback is invoked directly by the test. */
+    private void verifyNativeStyleEdit(Activity lab,View surface) throws Exception {
+        final String original="#17162a", replacement="#123456";
+        final String[] before={null};
+        onMainBounded(()->{
+            before[0]=computedStyle(lab,"color");
+            require(before[0]!=null,"Button color missing before edit");
+            require(authoredStyle(lab,"button","color").equals(original),"Expected original authored rune button color");
+        });
+        android.app.UiAutomation automation=getUiAutomation(android.app.UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES);
+        applyNativeStyleDialog(lab,automation,"color",replacement);
+        waitForUi("Actual rule and computed color update",()->replacement.equals(authoredStyle(lab,"button","color"))
+                &&computedStyle(lab,"color")!=null&&!before[0].equals(computedStyle(lab,"color")));
+        String[] changed={null};
+        onMainBounded(()->changed[0]=computedStyle(lab,"color"));
+        require(changed[0]!=null&&!before[0].equals(changed[0]),"Computed color unchanged by actual edit");
+        applyNativeStyleDialog(lab,automation,"color",original);
+        waitForUi("Actual rule and computed color restoration",()->original.equals(authoredStyle(lab,"button","color"))
+                &&before[0].equals(computedStyle(lab,"color")));
+    }
+
+    private static org.json.JSONObject selectedStyle(Activity lab){
+        Object tools=reflectedField(lab,"devTools");
+        return (org.json.JSONObject)reflectedField(tools,"selection");
+    }
+    private static String computedStyle(Activity lab,String name) {
+        org.json.JSONObject selected=selectedStyle(lab);
+        org.json.JSONArray computed=selected==null?null:selected.optJSONArray("computed");
+        if(computed!=null)for(int i=0;i<computed.length();i++){
+            org.json.JSONObject declaration=computed.optJSONObject(i);
+            if(declaration!=null&&name.equals(declaration.optString("name")))return declaration.optString("value");
+        }
+        return null;
+    }
+    private static String authoredStyle(Activity lab,String selector,String name) {
+        org.json.JSONObject selected=selectedStyle(lab);
+        org.json.JSONArray matched=selected==null?null:selected.optJSONArray("matched");
+        if(matched!=null)for(int i=0;i<matched.length();i++){
+            org.json.JSONObject rule=matched.optJSONObject(i);
+            if(rule==null||!rule.optBoolean("editable")||!selector.equals(rule.optString("selector")))continue;
+            org.json.JSONArray declarations=rule.optJSONArray("declarations");
+            if(declarations!=null)for(int k=0;k<declarations.length();k++){
+                org.json.JSONObject d=declarations.optJSONObject(k);
+                if(d!=null&&name.equals(d.optString("name")))return d.optString("value");
+            }
+        }
+        return "";
+    }
+    private void applyNativeStyleDialog(Activity lab,android.app.UiAutomation automation,String property,String value) throws Exception {
+        Button edit=view(lab,"Edit CSS "+property,Button.class);
+        require(edit!=null,"Actual authored rule edit affordance absent");
+        // Use the visible native UI button's click event, opening the real AlertDialog.
+        onMainBounded(()->{require(edit.performClick(),"Native edit button did not respond");});
+        android.view.accessibility.AccessibilityNodeInfo field=awaitDialogNode(automation,"CSS value",false);
+        Bundle input=new Bundle();
+        input.putCharSequence(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,value);
+        require(field.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SET_TEXT,input),"Native dialog text input failed");
+        android.view.accessibility.AccessibilityNodeInfo apply=awaitDialogNode(automation,"Aplicar",true);
+        require(apply.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK),"Native dialog apply click failed");
+    }
+    private android.view.accessibility.AccessibilityNodeInfo awaitDialogNode(android.app.UiAutomation a,String label,boolean byText){
+        long deadline=SystemClock.uptimeMillis()+10_000;
+        while(SystemClock.uptimeMillis()<deadline){
+            android.view.accessibility.AccessibilityNodeInfo root=a.getRootInActiveWindow();
+            android.view.accessibility.AccessibilityNodeInfo found=findDialogNode(root,label,byText);
+            if(found!=null)return found;
+            SystemClock.sleep(100);
+        }
+        throw new AssertionError("Dialog control not accessible: "+label);
+    }
+    private static android.view.accessibility.AccessibilityNodeInfo findDialogNode(
+            android.view.accessibility.AccessibilityNodeInfo node,String label,boolean byText){
+        if(node==null)return null;
+        CharSequence value=byText?node.getText():node.getContentDescription();
+        if(label.contentEquals(value==null?"":value)&&node.isVisibleToUser())return node;
+        for(int i=0;i<node.getChildCount();i++){
+            android.view.accessibility.AccessibilityNodeInfo found=findDialogNode(node.getChild(i),label,byText);
+            if(found!=null)return found;
+        }
+        return null;
     }
 
     private static boolean uiTextContains(View tree,String marker) {
