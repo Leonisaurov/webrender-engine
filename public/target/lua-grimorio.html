@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>El grimorio de Aurora</title>
+<style>
+* { box-sizing: border-box; }
+body { margin: 0; background: #111324; color: #f5e5bf; font: 17px/1.5 system-ui, sans-serif; padding: 30px 15px; }
+main { max-width: 670px; margin: auto; border: 1px solid #9a784b; background: #202438; padding: 32px; border-radius: 16px; }
+small { color: #cba86d; letter-spacing: 2px; }
+h1 { font-size: 38px; margin: 8px 0; }
+p { color: #d6d0df; }
+.rune { background: #352d49; color: #ffe1a2; margin: 22px 0; padding: 24px; border-radius: 12px; text-align: center; font-size: 26px; }
+button { color: #151424; background: #eac485; padding: 12px 20px; border: 0; border-radius: 7px; font: inherit; font-weight: bold; }
+#count { color: #eac485; }
+code { color: #ecd0a3; }
+</style>
+<body>
+<main>
+<small>AURORA · POLYGLOT · LUA</small>
+<h1>El grimorio de Aurora</h1>
+<p>Has encontrado un libro encantado. Cada vez que lo abres, Lua despierta una nueva runa.</p>
+<div class="rune" id="rune">El grimorio duerme</div>
+<button id="summon" type="button">Invocar una runa</button>
+<p id="count">Invocaciones: 0</p>
+<p>HTML y CSS dibujados por Aurora. La interacción está escrita en <code>text/lua</code>; no contiene JavaScript de página.</p>
+</main>
+<script type="text/lua">
+local runes = {"Luz de la luna", "Llama carmesí", "Estrella de cristal", "Espada del guardián"}
+local count = 0
+local rune = document:getElementById("rune")
+local counter = document:getElementById("count")
+rune.textContent = "El grimorio está despierto"
+rune:setAttribute("data-ready", "yes")
+document:getElementById("summon"):addEventListener("click", function()
+  count = count + 1
+  rune.textContent = runes[(count - 1) % #runes + 1]
+  counter.textContent = "Invocaciones: " .. count
+end)
+</script>
+</body>
+</html>

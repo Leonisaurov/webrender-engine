@@ -1,0 +1,44 @@
+name: Aurora Pages preview
+on:
+  push:
+    branches: [preview/github-pages]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: aurora-pages
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.5'
+      - run: bun install --frozen-lockfile
+      - run: node scripts/build-pages-preview.mjs
+      - name: Verify the served Pages subpath and Lua interaction
+        run: |
+          export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
+          "$CHROMIUM_PATH" --version
+          node tests/pages-preview-smoke.mjs
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    steps:
+      - name: Deploy GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
