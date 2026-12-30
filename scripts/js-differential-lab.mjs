@@ -485,6 +485,10 @@ export async function runLab(options = parseArgs()) {
           guestValue = caseRecord.measurements.runtimeExceptionObserved;
           chromiumValue = caseRecord.measurements.chromiumExceptionObserved;
         }
+        if (assertion.valueKey === 'afterGuestPendingJobPumpHasMicrotask' && spec.id === 'classic-microtask-lifecycle') {
+          guestValue = guestMeasurement?.afterGuestPendingJobPumpHasMicrotask ?? null;
+          chromiumValue = nativeMeasurement?.afterHostTaskBoundaryHasMicrotask ?? null;
+        }
         if (guestValue === undefined || chromiumValue === undefined) {
           if (caseRecord.executionStatus === 'MEASURED') {
             caseRecord.executionStatus = 'EXECUTION_FAILURE';
