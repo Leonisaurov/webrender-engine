@@ -103,17 +103,36 @@ lua_source="${temporary_root}/lua-${LUA_VERSION}/src"
 patched_lua_string_source="${temporary_root}/lstrlib-budget.c"
 node "${script_dir}/patch-lua-string-budget.mjs" "${lua_source}/lstrlib.c" "$patched_lua_string_source"
 
+# The persistent test key is provisioned once via GitHub Actions Secrets.
+# Never publish its bytes or password. Untrusted/fork builds can still use an
+# explicitly labelled ephemeral key, but cannot claim update compatibility.
 keystore="${temporary_root}/aurora-smoke.p12"
-keytool -genkeypair -noprompt \
-  -storetype PKCS12 \
-  -keystore "$keystore" \
-  -storepass aurora-ci-only \
-  -keypass aurora-ci-only \
-  -alias aurora-ci \
-  -keyalg RSA \
-  -keysize 2048 \
-  -validity 10000 \
-  -dname 'CN=Aurora Runtime CI,O=Aurora Browser,C=US' >/dev/null 2>&1
+signing_mode="ephemeral"
+if [[ -n "${AURORA_ANDROID_KEYSTORE_B64:-}" || -n "${AURORA_ANDROID_KEYSTORE_PASSWORD:-}" ]]; then
+  [[ -n "${AURORA_ANDROID_KEYSTORE_B64:-}" && -n "${AURORA_ANDROID_KEYSTORE_PASSWORD:-}" ]] || fail 'both persistent signing secrets must be configured'
+  require_command base64
+  (umask 077; printf '%s' "$AURORA_ANDROID_KEYSTORE_B64" | base64 --decode > "$keystore") || fail 'invalid persistent keystore encoding'
+  export AURORA_ANDROID_KEYSTORE_PASSWORD
+  unset AURORA_ANDROID_KEYSTORE_B64
+  keytool -list -keystore "$keystore" -storepass:env AURORA_ANDROID_KEYSTORE_PASSWORD -alias aurora-ci >/dev/null 2>&1 || fail 'persistent test keystore or password invalid'
+  signing_mode="persistent"
+else
+  [[ "${AURORA_ANDROID_REQUIRE_STABLE_SIGNING:-0}" != 1 ]] || fail 'persistent signing required but secrets are unavailable'
+  export AURORA_ANDROID_KEYSTORE_PASSWORD="aurora-ci-only"
+  keytool -genkeypair -noprompt \
+    -storetype PKCS12 \
+    -keystore "$keystore" \
+    -storepass:env AURORA_ANDROID_KEYSTORE_PASSWORD \
+    -keypass:env AURORA_ANDROID_KEYSTORE_PASSWORD \
+    -alias aurora-ci \
+    -keyalg RSA \
+    -keysize 2048 \
+    -validity 10000 \
+    -dname 'CN=Aurora Runtime CI,O=Aurora Browser,C=US' >/dev/null 2>&1
+fi
+certificate_sha256="$(keytool -exportcert -alias aurora-ci -keystore "$keystore" -storepass:env AURORA_ANDROID_KEYSTORE_PASSWORD | sha256sum | awk '{print $1}')"
+[[ "$certificate_sha256" =~ ^[0-9a-f]{64}$ ]] || fail 'could not determine signing certificate identity'
+printf 'AURORA_ANDROID_SIGNING_MODE=%s\nAURORA_ANDROID_SIGNING_CERT_SHA256=%s\n' "$signing_mode" "$certificate_sha256"
 
 engine_bundle="${temporary_root}/aurora-engine.js"
 [[ -d "${repo_root}/node_modules/esbuild" ]] || fail 'install the pinned JavaScript dependencies (bun install --frozen-lockfile) before building the Android engine'
@@ -183,7 +202,7 @@ build_apk() {
       "$apkc_bin" build \
         --signer=go \
         --keystore "$keystore" \
-        --storepass aurora-ci-only \
+        --storepass "$AURORA_ANDROID_KEYSTORE_PASSWORD" \
         --keyalias aurora-ci
   )
   cp "${stage_root}/${project}/build/app.apk" "${temporary_artifacts}/${output_name}"
@@ -197,7 +216,9 @@ verify_apk() {
   local apk_name
   apk_name="$(basename "$apk")"
   unzip -t "$apk" >/dev/null
-  "$build_tools_root/apksigner" verify --verbose "$apk" >/dev/null
+  local observed_cert
+  observed_cert="$("$build_tools_root/apksigner" verify --print-certs "$apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | tr '[:upper:]' '[:lower:]')"
+  [[ "$observed_cert" == "$certificate_sha256" ]] || fail "${apk_name} signer certificate differs from selected keystore"
 
   local entries
   entries="$(unzip -Z1 "$apk")"
@@ -238,4 +259,5 @@ rm -rf "$output_root"
 mkdir -p "$output_root"
 cp "$temporary_artifacts/aurora-browser-smoke.apk" "$output_root/"
 cp "$temporary_artifacts/aurora-runtime-smoke-test.apk" "$output_root/"
+printf 'mode=%s\ncertificate_sha256=%s\n' "$signing_mode" "$certificate_sha256" > "$output_root/signing-identity.txt"
 printf 'Android runtime smoke APKs are ready in %s\n' "$output_root"

@@ -18,6 +18,7 @@ import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.Spinner;
+import android.widget.SeekBar;
 import android.widget.AdapterView;
 import android.widget.TextView;
 import android.content.Context;
@@ -26,7 +27,7 @@ import android.text.TextUtils;
 
 import java.util.ArrayList;
 
-/** Side-by-side/stacked native Aurora and Android WebView reference; neither renders the other's pixels. */
+/** Four native comparison modes corresponding to the Pages preview. */
 public final class ComparisonActivity extends Activity {
     private static final int SURFACE = Color.rgb(248, 247, 252);
     private static final String FIXTURE_URL = "https://aurora-comparison.invalid/";
@@ -42,6 +43,12 @@ public final class ComparisonActivity extends Activity {
 
     private AuroraPreview preview;
     private WebView reference;
+    private ComparisonStage stage;
+    private SeekBar divider;
+    private final Button[] modeButtons = new Button[4];
+    private TextView modeNote;
+    private int mode = ComparisonStage.AURORA;
+    private String catalogWarning = "";
     private TextView auroraStatus, referenceStatus;
     private EditText address;
     private Spinner picker;
@@ -65,14 +72,11 @@ public final class ComparisonActivity extends Activity {
         title.setText("Comparison"); title.setTextSize(21); title.setTypeface(null, Typeface.BOLD);
         header.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
         root.addView(header);
-        TextView note = new TextView(this);
-        note.setText("Aurora · Canvas nativo | Referencia · Android WebView\nMisma dirección y vista disponible; desplazamiento independiente.");
-        note.setTextSize(12); note.setPadding(dp(5), 0, dp(5), dp(3));
-        root.addView(note);
+
         final ArrayList<LabCatalog.Demo> demos = new ArrayList<>();
         demos.add(new LabCatalog.Demo("Ejemplo local (sin conexión)", ""));
         try { demos.addAll(LabCatalog.read(this).demos); }
-        catch (Exception error) { note.append("\nCatálogo no disponible: " + error.getMessage()); }
+        catch (Exception error) { catalogWarning = " · Catálogo no disponible: " + error.getMessage(); }
         picker = new Spinner(this);
         picker.setContentDescription("Comparison examples");
         ArrayAdapter<LabCatalog.Demo> adapter = new ArrayAdapter<>(this,
@@ -92,14 +96,39 @@ public final class ComparisonActivity extends Activity {
         navigation.addView(load, size(dp(72), dp(48)));
         root.addView(navigation);
 
-        LinearLayout panes = new LinearLayout(this);
-        boolean wide = getResources().getConfiguration().screenWidthDp >= 650;
-        panes.setOrientation(wide ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
-        LinearLayout auroraPane = column(), referencePane = column();
+        LinearLayout modes = row();
+        String[] labels = {"Aurora", "Referencia", "Lado a lado", "Deslizador"};
+        String[] descriptions = {"Comparison mode Aurora", "Comparison mode Reference",
+                "Comparison mode Side", "Comparison mode Slider"};
+        for (int i = 0; i < labels.length; i++) {
+            final int next = i;
+            Button b = button(labels[i], descriptions[i]);
+            b.setTextSize(12);
+            b.setMaxLines(2);
+            b.setOnClickListener(v -> setMode(next));
+            modeButtons[i] = b;
+            modes.addView(b, new LinearLayout.LayoutParams(0, dp(48), 1));
+        }
+        root.addView(modes, size(-1, -2));
+        modeNote = new TextView(this);
+        modeNote.setContentDescription("Comparison mode information");
+        modeNote.setTextSize(12); modeNote.setPadding(dp(5), 0, dp(5), dp(3));
+        root.addView(modeNote, size(-1, -2));
+
+        divider = new SeekBar(this);
+        divider.setMax(100);
+        divider.setProgress(state == null ? 50 : state.getInt("split", 50));
+        divider.setContentDescription("Separación Aurora y referencia");
+        divider.setVisibility(View.GONE);
+        root.addView(divider, size(-1, dp(38)));
+
+        LinearLayout statuses = row();
         auroraStatus = caption("Aurora · Canvas nativo");
         referenceStatus = caption("Referencia · WebView");
-        auroraPane.addView(auroraStatus, size(-1, -2));
-        referencePane.addView(referenceStatus, size(-1, -2));
+        statuses.addView(auroraStatus, new LinearLayout.LayoutParams(0, -2, 1));
+        statuses.addView(referenceStatus, new LinearLayout.LayoutParams(0, -2, 1));
+        root.addView(statuses, size(-1, -2));
+
         preview = new AuroraPreview(this, new AuroraPreview.Listener() {
             @Override public void onRendered() { auroraStatus.setText("Aurora · Listo"); }
             @Override public void onError(String error) { auroraStatus.setText("Aurora · " + error); }
@@ -108,7 +137,89 @@ public final class ComparisonActivity extends Activity {
                 else auroraStatus.setText("Aurora · dirección no compatible");
             }
         });
-        auroraPane.addView(preview.view, new LinearLayout.LayoutParams(-1, 0, 1));
+        stage = new ComparisonStage(this, preview.view);
+        stage.setSplit(divider.getProgress());
+        stage.setSplitListener(percent -> divider.setProgress(percent));
+        divider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                stage.setSplit(progress);
+            }
+            @Override public void onStartTrackingTouch(SeekBar seekBar) {}
+            @Override public void onStopTrackingTouch(SeekBar seekBar) {}
+        });
+        root.addView(stage, new LinearLayout.LayoutParams(-1, 0, 1));
+        setContentView(root);
+        root.setFocusableInTouchMode(true); root.requestFocus();
+
+        String oldUrl = state == null ? "" : state.getString("url", "");
+        restoringPicker = true;
+        int initialPosition = 0;
+        for (int i = 1; i < demos.size(); i++) {
+            if ((LabCatalog.PAGES_BASE + demos.get(i).path).equals(oldUrl)) initialPosition = i;
+        }
+        final int restoredPosition = initialPosition;
+        picker.setSelection(restoredPosition);
+        picker.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override public void onNothingSelected(AdapterView<?> parent) {}
+            @Override public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                if (restoringPicker) { restoringPicker = false; if (position == restoredPosition) return; }
+                String path = demos.get(position).path;
+                if (path.isEmpty()) loadFixture(); else loadAddress(LabCatalog.PAGES_BASE + path);
+            }
+        });
+        load.setOnClickListener(v -> requestNavigation());
+        address.setOnEditorActionListener((v, action, event) -> {
+            if (action != EditorInfo.IME_ACTION_GO) return false;
+            requestNavigation(); return true;
+        });
+        int initialMode = state == null ? ComparisonStage.AURORA : state.getInt("mode", ComparisonStage.AURORA);
+        setMode(initialMode);
+        if (safeAddress(oldUrl) && !oldUrl.equals(FIXTURE_URL)) loadAddress(oldUrl); else loadFixture();
+    }
+    private void setMode(int next) {
+        if (next < ComparisonStage.AURORA || next > ComparisonStage.WIPE) next = ComparisonStage.AURORA;
+        mode = next;
+        stage.setMode(next);
+        divider.setVisibility(next == ComparisonStage.WIPE ? View.VISIBLE : View.GONE);
+        auroraStatus.setVisibility(next == ComparisonStage.REFERENCE ? View.GONE : View.VISIBLE);
+        referenceStatus.setVisibility(next == ComparisonStage.AURORA ? View.GONE : View.VISIBLE);
+        for (int i = 0; i < modeButtons.length; i++) {
+            Button b = modeButtons[i];
+            b.setSelected(i == next);
+            b.setTextColor(i == next ? Color.WHITE : Color.rgb(45, 38, 65));
+            b.setTypeface(null, i == next ? Typeface.BOLD : Typeface.NORMAL);
+            b.setBackgroundTintList(android.content.res.ColorStateList.valueOf(
+                    i == next ? Color.rgb(103, 80, 164) : Color.rgb(229, 225, 240)));
+        }
+        preview.setActive(next != ComparisonStage.REFERENCE);
+        if (next == ComparisonStage.AURORA) {
+            releaseReference();
+        } else if (reference == null) {
+            createReference();
+            if (!loadedUrl.isEmpty()) loadCurrentReference();
+        }
+        updateModeNote();
+    }
+
+    private void updateModeNote() {
+        String message;
+        switch (mode) {
+            case ComparisonStage.REFERENCE:
+                message = "Solo Referencia · Android WebView. Aurora no está visible."; break;
+            case ComparisonStage.SIDE:
+                message = "Dos vistas del mismo documento · desplazamiento independiente."; break;
+            case ComparisonStage.WIPE:
+                message = "Arrastra la división: Aurora a la izquierda, WebView a la derecha. Desplazamiento independiente."; break;
+            default:
+                message = "Solo Aurora · Canvas nativo, sin WebView.";
+        }
+        if (mode != ComparisonStage.AURORA && loadedUrl.contains("/lua-")) {
+            message += "\nLa referencia convencional no ejecuta scripts Lua.";
+        }
+        modeNote.setText(message + catalogWarning);
+    }
+
+    private void createReference() {
         reference = new WebView(this);
         reference.setContentDescription("Android WebView reference");
         reference.setBackgroundColor(Color.WHITE);
@@ -127,48 +238,41 @@ public final class ComparisonActivity extends Activity {
                 return !safeAddress(url);
             }
             @Override public void onPageFinished(WebView view, String url) {
-                if (!closed && url.equals(view.getUrl()) && !referenceStatus.getText().toString().startsWith("WebView · Error"))
+                if (!closed && view == reference && url.equals(view.getUrl())
+                        && !referenceStatus.getText().toString().startsWith("WebView · Error"))
                     referenceStatus.setText("WebView · Listo");
             }
             @Override public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
-                if (!closed && request.isForMainFrame()) referenceStatus.setText("WebView · Error " + error.getDescription());
+                if (!closed && view == reference && request.isForMainFrame())
+                    referenceStatus.setText("WebView · Error " + error.getDescription());
             }
         });
-        referencePane.addView(reference, new LinearLayout.LayoutParams(-1, 0, 1));
-        LinearLayout.LayoutParams first = wide ? new LinearLayout.LayoutParams(0, -1, 1)
-                : new LinearLayout.LayoutParams(-1, 0, 1);
-        LinearLayout.LayoutParams second = wide ? new LinearLayout.LayoutParams(0, -1, 1)
-                : new LinearLayout.LayoutParams(-1, 0, 1);
-        if (wide) second.leftMargin = dp(6); else second.topMargin = dp(6);
-        panes.addView(auroraPane, first);
-        panes.addView(referencePane, second);
-        root.addView(panes, new LinearLayout.LayoutParams(-1, 0, 1));
-        setContentView(root);
-        root.setFocusableInTouchMode(true); root.requestFocus();
-
-        String oldUrl = state == null ? "" : state.getString("url", "");
-        restoringPicker = true;
-        picker.setSelection(0);
-        picker.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
-            @Override public void onNothingSelected(AdapterView<?> parent) {}
-            @Override public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
-                if (restoringPicker) { restoringPicker = false; if (position == 0) return; }
-                String path = demos.get(position).path;
-                if (path.isEmpty()) loadFixture(); else loadAddress(LabCatalog.PAGES_BASE + path);
-            }
-        });
-        load.setOnClickListener(v -> requestNavigation());
-        address.setOnEditorActionListener((v, action, event) -> {
-            if (action != EditorInfo.IME_ACTION_GO) return false;
-            requestNavigation(); return true;
-        });
-        if (safeAddress(oldUrl) && !oldUrl.equals(FIXTURE_URL)) loadAddress(oldUrl); else loadFixture();
+        stage.setReference(reference);
     }
+
+    private void releaseReference() {
+        WebView old = reference;
+        reference = null;
+        if (old == null) return;
+        old.stopLoading();
+        old.onPause();
+        stage.setReference(null);
+        old.destroy();
+    }
+
+    private void loadCurrentReference() {
+        if (reference == null) return;
+        referenceStatus.setText("WebView · Cargando…");
+        if (FIXTURE_URL.equals(loadedUrl))
+            reference.loadDataWithBaseURL(loadedUrl, FIXTURE_HTML, "text/html", "UTF-8", null);
+        else reference.loadUrl(loadedUrl);
+    }
+
     private void requestNavigation() {
         String candidate = address.getText().toString().trim();
-        if (candidate.isEmpty()) { auroraStatus.setText("Escribe una dirección HTTP o HTTPS"); return; }
+        if (candidate.isEmpty()) { modeNote.setText("Escribe una dirección HTTP o HTTPS"); return; }
         if (!candidate.matches("(?i)^https?://.*")) candidate = "https://" + candidate;
-        if (!safeAddress(candidate)) { auroraStatus.setText("Dirección HTTP(S) no válida"); return; }
+        if (!safeAddress(candidate)) { modeNote.setText("Dirección HTTP(S) no válida"); return; }
         View current = getCurrentFocus();
         if (current != null) {
             InputMethodManager ime = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
@@ -181,17 +285,17 @@ public final class ComparisonActivity extends Activity {
         loadedUrl = FIXTURE_URL;
         address.setText("");
         auroraStatus.setText("Aurora · Cargando…");
-        referenceStatus.setText("WebView · Cargando…");
         preview.loadHtml(FIXTURE_HTML, loadedUrl, false);
-        reference.loadDataWithBaseURL(loadedUrl, FIXTURE_HTML, "text/html", "UTF-8", null);
+        loadCurrentReference();
+        updateModeNote();
     }
     private void loadAddress(String url) {
         loadedUrl = url;
         address.setText(url);
         auroraStatus.setText("Aurora · Cargando…");
-        referenceStatus.setText("WebView · Cargando…");
         preview.loadAddress(url);
-        reference.loadUrl(url);
+        loadCurrentReference();
+        updateModeNote();
     }
     private static boolean safeAddress(String address) {
         if (address == null || address.isEmpty()) return false;
@@ -199,10 +303,15 @@ public final class ComparisonActivity extends Activity {
         return url.getHost() != null && !url.getHost().isEmpty() && url.getUserInfo() == null
                 && ("https".equalsIgnoreCase(url.getScheme()) || "http".equalsIgnoreCase(url.getScheme()));
     }
-    @Override protected void onSaveInstanceState(Bundle state) { state.putString("url", loadedUrl); super.onSaveInstanceState(state); }
+    @Override protected void onSaveInstanceState(Bundle state) {
+        state.putString("url", loadedUrl);
+        state.putInt("mode", mode);
+        state.putInt("split", divider.getProgress());
+        super.onSaveInstanceState(state);
+    }
     @Override protected void onResume() {
         super.onResume();
-        if (preview != null) preview.setActive(true);
+        if (preview != null) preview.setActive(mode != ComparisonStage.REFERENCE);
         if (reference != null) reference.onResume();
     }
     @Override protected void onPause() {
@@ -213,12 +322,7 @@ public final class ComparisonActivity extends Activity {
     @Override protected void onDestroy() {
         closed = true;
         if (preview != null) preview.close();
-        if (reference != null) {
-            reference.stopLoading();
-            android.view.ViewGroup parent = (android.view.ViewGroup) reference.getParent();
-            if (parent != null) parent.removeView(reference);
-            reference.destroy();
-        }
+        releaseReference();
         super.onDestroy();
     }
     private TextView caption(String label) {

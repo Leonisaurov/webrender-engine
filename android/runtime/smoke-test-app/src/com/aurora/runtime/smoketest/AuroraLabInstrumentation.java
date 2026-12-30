@@ -14,6 +14,7 @@ import android.webkit.WebView;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.Spinner;
+import android.widget.SeekBar;
 import android.widget.ListPopupWindow;
 import android.widget.ListView;
 import android.widget.TextView;
@@ -62,6 +63,12 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             choose(examples, "Grimorio de runas");
             waitForSurface(surface, "El grimorio est", 25);
             phase("catalog-rendered:Grimorio de runas");
+            phase("builtin-rune-physical-tap");
+            tapRenderedText(surface, "Invocar");
+            waitForSurface(surface, "Luz de la luna", 15);
+            waitForSurface(surface, "Invocaciones: 1", 15);
+            phase("builtin-rune-click-ok");
+            result.putString("builtinTouch", "AURORA_ANDROID_BUILTIN_RUNE_TOUCH_OK");
             // Fresh native public catalog, including the full game sources.
             for (String[] pair : new String[][] {
                     {"Contador interactivo", "Contador Lua"},
@@ -139,22 +146,74 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             comparison = openMenu(main, "Comparison", PACKAGE + ".ComparisonActivity");
             phase("comparison-opened");
             View canvas = view(comparison, "Aurora native renderer", View.class);
-            WebView web = view(comparison, "Android WebView reference", WebView.class);
-            require(canvas != null && web != null, "Missing separate native and reference renderers");
+            require(canvas != null, "Missing native comparison surface");
             waitForSurface(canvas, "Aurora vs WebView", 25);
-            phase("comparison-native-ok");
-            final String[] ref = {null};
+            require(view(comparison, "Android WebView reference", WebView.class) == null,
+                    "Aurora-only mode must not instantiate the reference");
+            phase("comparison-aurora-only-ok");
+
+            tapView(view(comparison, "Comparison mode Reference", Button.class));
+            final Activity comparisonActivity = comparison;
+            waitForUi("Reference-only mode", () -> {
+                WebView ref = view(comparisonActivity, "Android WebView reference", WebView.class);
+                return ref != null && ref.isShown() && !canvas.isShown();
+            });
+            WebView web = view(comparison, "Android WebView reference", WebView.class);
+            final String[] refText = {null};
             long deadline = SystemClock.uptimeMillis() + 15000;
             while (SystemClock.uptimeMillis() < deadline) {
                 CountDownLatch callback = new CountDownLatch(1);
                 runOnMainSync(() -> web.evaluateJavascript(
-                        "document.querySelector('h1')?.textContent ?? ''", value -> { ref[0] = value; callback.countDown(); }));
+                        "document.querySelector('h1')?.textContent ?? ''", value -> { refText[0] = value; callback.countDown(); }));
                 callback.await(2, TimeUnit.SECONDS);
-                if (ref[0] != null && ref[0].contains("Aurora vs WebView")) break;
+                if (refText[0] != null && refText[0].contains("Aurora vs WebView")) break;
                 SystemClock.sleep(100);
             }
-            require(ref[0] != null && ref[0].contains("Aurora vs WebView"), "WebView reference did not render identical local fixture");
-            phase("comparison-webview-ok");
+            require(refText[0] != null && refText[0].contains("Aurora vs WebView"), "WebView reference did not render identical local fixture");
+            phase("comparison-reference-only-ok");
+
+            tapView(view(comparison, "Comparison mode Side", Button.class));
+            waitForUi("Equal, independent side panes", () ->
+                    canvas.isShown() && web.isShown() && canvas.getWidth() == web.getWidth()
+                    && canvas.getHeight() == web.getHeight()
+                    && canvas.getWidth() > 0 && canvas.getHeight() > 0
+                    && ((canvas.getRight() <= web.getLeft()) || (canvas.getBottom() <= web.getTop()))
+                    && web.getClipBounds() == null);
+            phase("comparison-side-ok");
+
+            tapView(view(comparison, "Comparison mode Slider", Button.class));
+            SeekBar split = view(comparison, "Separación Aurora y referencia", SeekBar.class);
+            require(split != null, "Missing accessible native split slider");
+            waitForUi("Wipe overlay equal viewports", () ->
+                    canvas.isShown() && web.isShown() && split.isShown()
+                    && canvas.getLeft() == web.getLeft() && canvas.getTop() == web.getTop()
+                    && canvas.getWidth() == web.getWidth() && canvas.getHeight() == web.getHeight()
+                    && web.getClipBounds() != null
+                    && Math.abs(web.getClipBounds().left - web.getWidth() / 2) <= 2);
+            final float[] sweep = new float[4];
+            runOnMainSync(() -> {
+                int[] where = new int[2]; web.getLocationOnScreen(where);
+                sweep[0] = where[0] + web.getWidth() * 0.5f;
+                sweep[1] = where[1] + web.getHeight() * 0.5f;
+                sweep[2] = where[0] + web.getWidth() * 0.73f;
+                sweep[3] = sweep[1];
+            });
+            dragScreen(sweep[0], sweep[1], sweep[2], sweep[3]);
+            waitForUi("Wipe divider physical drag", () -> split.getProgress() >= 70 && split.getProgress() <= 76
+                    && web.getClipBounds() != null
+                    && Math.abs(web.getClipBounds().left - web.getWidth() * split.getProgress() / 100f) <= 2);
+            runOnMainSync(() -> split.setProgress(25));
+            waitForUi("Accessible slider changes wipe", () -> web.getClipBounds() != null
+                    && Math.abs(web.getClipBounds().left - web.getWidth() * 0.25f) <= 2);
+            phase("comparison-divider-ok");
+
+            tapView(view(comparison, "Comparison mode Aurora", Button.class));
+            waitForUi("Return to Aurora mode", () ->
+                    canvas.isShown() && !split.isShown() && view(comparisonActivity,
+                            "Android WebView reference", WebView.class) == null);
+            waitForSurface(canvas, "Aurora vs WebView", 25);
+            phase("comparison-modes-ok");
+            result.putString("modes", "AURORA_ANDROID_COMPARISON_MODES_OK Aurora/reference/split/wipe and physical divider drag");
             result.putString("comparison", "AURORA_ANDROID_COMPARISON_OK native Canvas and independent WebView fixture");
             result.putString("result", "AURORA_ANDROID_LAB_INSTRUMENTATION_OK");
         } catch (Throwable error) {
@@ -256,6 +315,78 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             up.setSource(InputDevice.SOURCE_TOUCHSCREEN);
             sendPointerSync(up);
         } finally { up.recycle(); }
+    }
+
+    private interface UiCheck { boolean ready(); }
+
+    private void waitForUi(String description, UiCheck condition) {
+        long deadline = SystemClock.uptimeMillis() + 10000;
+        final boolean[] ok = {false};
+        while (SystemClock.uptimeMillis() < deadline) {
+            runOnMainSync(() -> ok[0] = condition.ready());
+            if (ok[0]) return;
+            SystemClock.sleep(75);
+        }
+        throw new AssertionError(description);
+    }
+
+    private void tapView(View view) {
+        require(view != null, "Missing native comparison control");
+        Rect bounds = new Rect();
+        runOnMainSync(() -> setScreenBounds(view, bounds));
+        require(!bounds.isEmpty(), "Native comparison control has no screen bounds");
+        touchScreen(bounds.centerX(), bounds.centerY());
+    }
+
+    private void dragScreen(float x0, float y0, float x1, float y1) {
+        long downTime = SystemClock.uptimeMillis();
+        for (int i = 0; i <= 5; i++) {
+            int action = i == 0 ? MotionEvent.ACTION_DOWN : i == 5 ? MotionEvent.ACTION_UP : MotionEvent.ACTION_MOVE;
+            float t = i / 5f;
+            MotionEvent event = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), action,
+                    x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, 0);
+            try {
+                event.setSource(InputDevice.SOURCE_TOUCHSCREEN);
+                sendPointerSync(event);
+            } finally { event.recycle(); }
+            SystemClock.sleep(30);
+        }
+    }
+
+    /** Tap a real native screen location derived from the actual Canvas text, not a hardcoded viewport. */
+    private void tapRenderedText(View surface, String marker) {
+        final float[] hit = {Float.NaN, Float.NaN};
+        runOnMainSync(() -> {
+            try {
+                Object list = surface.getClass().getMethod("getDisplayList").invoke(surface);
+                if (list == null) return;
+                for (Object command : (Iterable<?>) list.getClass().getMethod("commands").invoke(list)) {
+                    Class<?> c = command.getClass();
+                    String text = (String) c.getField("text").get(command);
+                    if (text == null || !text.contains(marker)) continue;
+                    float x = c.getField("x").getFloat(command), y = c.getField("y").getFloat(command);
+                    float font = c.getField("fontSize").getFloat(command);
+                    String baseline = String.valueOf(c.getField("baseline").get(command));
+                    String align = String.valueOf(c.getField("align").get(command));
+                    if ("LEFT".equals(align)) x += font * 0.5f;
+                    else if ("RIGHT".equals(align)) x -= font * 0.5f;
+                    if ("top".equals(baseline) || "hanging".equals(baseline)) y += font * 0.5f;
+                    else if (!"middle".equals(baseline)) y -= font * 0.35f;
+                    float[] matrix = (float[]) c.getField("transform").get(command);
+                    float mappedX = matrix[0] * x + matrix[2] * y + matrix[4];
+                    float mappedY = matrix[1] * x + matrix[3] * y + matrix[5];
+                    float density = surface.getResources().getDisplayMetrics().density;
+                    int[] where = new int[2]; surface.getLocationOnScreen(where);
+                    if (mappedX * density <= 0 || mappedX * density >= surface.getWidth()
+                            || mappedY * density <= 0 || mappedY * density >= surface.getHeight()) continue;
+                    hit[0] = where[0] + mappedX * density; hit[1] = where[1] + mappedY * density;
+                    break;
+                }
+            } catch (ReflectiveOperationException error) { throw new RuntimeException(error); }
+        });
+        require(Float.isFinite(hit[0]) && Float.isFinite(hit[1]), "No visible rendered button text: " + marker);
+        phase("native-rendered-text-tap:" + marker + ":" + hit[0] + "," + hit[1]);
+        touchScreen(hit[0], hit[1]);
     }
 
     private void choose(Spinner spinner, String title) {

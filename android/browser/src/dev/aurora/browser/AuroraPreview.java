@@ -20,7 +20,6 @@ final class AuroraPreview implements AutoCloseable {
     private final AuroraNativePageLoader loader;
     private final Listener listener;
     private boolean closed;
-    private boolean editableTap;
     private long generation;
     private boolean pending;
     private String pendingHtml;
@@ -44,12 +43,17 @@ final class AuroraPreview implements AutoCloseable {
                 if (!closed) loader.scrollAt(x, y, dx, dy, wheel, moves, callback(false));
             }
             @Override public void onPointerEvent(String type, float x, float y, int buttons, String events) {
-                if (!closed) loader.pointerEvents(type, events, callback(false));
+                if (!closed) {
+                    if ("pointerdown".equals(type) && !view.hasFocus()) view.requestFocus();
+                    loader.pointerEvents(type, events, callback(false));
+                }
             }
             @Override public void onTap(float x, float y) {
                 if (!closed) {
-                    editableTap = true;
-                    loader.tapAt(x, y, callback(false));
+                    // Pointer-down/up callbacks may still be queued. Associate the
+                    // tap-specific IME and diagnostics with its own callback rather
+                    // than a shared flag that an earlier pointer response can consume.
+                    loader.tapAt(x, y, callback(false, true, x, y));
                 }
             }
             @Override public void onCommitText(String text) {
@@ -83,7 +87,6 @@ final class AuroraPreview implements AutoCloseable {
         pendingUrl = url;
         pendingLuaOnly = luaOnly;
         pending = true;
-        editableTap = false;
         try { view.setTextInputState("{\"editable\":false}"); }
         catch (JSONException impossible) { throw new AssertionError(impossible); }
         startPending();
@@ -99,6 +102,10 @@ final class AuroraPreview implements AutoCloseable {
     }
 
     private AuroraNativePageLoader.Callback callback(boolean notifyRendered) {
+        return callback(notifyRendered, false, 0, 0);
+    }
+
+    private AuroraNativePageLoader.Callback callback(boolean notifyRendered, boolean tap, float tapX, float tapY) {
         final long expected = generation;
         return new AuroraNativePageLoader.Callback() {
             private boolean notified;
@@ -129,8 +136,15 @@ final class AuroraPreview implements AutoCloseable {
             @Override public void onTextInputState(String json) {
                 ui(() -> {
                     boolean was = view.isTextInputActive();
-                    boolean tap = editableTap;
-                    editableTap = false;
+                    if (tap) {
+                        try {
+                            org.json.JSONObject state = new org.json.JSONObject(json);
+                            // Never log field values; only the engine's hit-test target.
+                            android.util.Log.d("AuroraPreview", "Native tap x=" + tapX + " y=" + tapY
+                                    + " target=" + safeDiagnostic(state.optString("lastTapTargetTag", ""))
+                                    + "#" + safeDiagnostic(state.optString("lastTapTargetId", "")));
+                        } catch (JSONException ignored) {}
+                    }
                     try { view.setTextInputState(json); }
                     catch (JSONException error) { listener.onError(error.getMessage()); return; }
                     boolean editable = view.isTextInputActive();
@@ -147,6 +161,11 @@ final class AuroraPreview implements AutoCloseable {
                 });
             }
         };
+    }
+
+    private static String safeDiagnostic(String value) {
+        String bounded = value.substring(0, Math.min(value.length(), 120));
+        return bounded.replace('\n', ' ').replace('\r', ' ');
     }
 
     void setActive(boolean active) {
