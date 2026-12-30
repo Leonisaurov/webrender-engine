@@ -39,6 +39,8 @@ public final class LabActivity extends Activity {
     private LinearLayout editorPanel;
     private Button toggle;
     private AuroraPreview preview;
+    private AuroraDevTools devTools;
+    private boolean editorCollapsedByTools;
     private boolean editorVisible = true;
     private int activeTab;
     private boolean ready;
@@ -128,6 +130,9 @@ public final class LabActivity extends Activity {
         revision.setText("Aurora nativo · " + shortRevision);
         revision.setTextSize(11); revision.setTextColor(Color.DKGRAY);
         actions.addView(revision, new LinearLayout.LayoutParams(0, -2, 1));
+        Button tools = button("DevTools", "Open Aurora DevTools");
+        tools.setOnClickListener(v -> { if (devTools != null) devTools.toggle(); });
+        actions.addView(tools, size(dp(82), dp(48)));
         Button run = button("▶ Ejecutar", "Run Lua example");
         run.setTextColor(Color.WHITE);
         run.setBackgroundTintList(android.content.res.ColorStateList.valueOf(ACCENT));
@@ -146,13 +151,18 @@ public final class LabActivity extends Activity {
             }
         });
         root.addView(preview.view, new LinearLayout.LayoutParams(-1, 0, 1.1f));
-        toggle.setOnClickListener(v -> {
-            editorVisible = !editorVisible;
-            editorPanel.setVisibility(editorVisible ? View.VISIBLE : View.GONE);
-            toggle.setText(editorVisible ? "Vista" : "Editar");
-            toggle.setContentDescription(editorVisible ? "Expand preview" : "Show editor");
-            if (!editorVisible) hideKeyboard();
+        devTools = new AuroraDevTools(this, preview.view, preview.getLoader());
+        root.addView(devTools.view,new LinearLayout.LayoutParams(-1,0,0.9f));
+        devTools.setVisibilityListener(open -> {
+            if (open) {
+                editorCollapsedByTools = editorVisible;
+                if (editorVisible) setEditorVisible(false);
+            } else {
+                if (editorCollapsedByTools && !editorVisible) setEditorVisible(true);
+                editorCollapsedByTools = false;
+            }
         });
+        toggle.setOnClickListener(v -> setEditorVisible(!editorVisible));
         run.setOnClickListener(v -> execute());
         root.setFocusableInTouchMode(true);
         root.requestFocus();
@@ -183,6 +193,14 @@ public final class LabActivity extends Activity {
         });
         ready = true;
         execute();
+    }
+
+    private void setEditorVisible(boolean show) {
+        editorVisible = show;
+        editorPanel.setVisibility(show ? View.VISIBLE : View.GONE);
+        toggle.setText(show ? "Vista" : "Editar");
+        toggle.setContentDescription(show ? "Expand preview" : "Show editor");
+        if (!show) hideKeyboard();
     }
 
     private void selectTab(int index) {
@@ -251,6 +269,7 @@ public final class LabActivity extends Activity {
         super.onSaveInstanceState(state);
     }
     @Override protected void onDestroy() {
+        if (devTools != null) devTools.dispose();
         if (preview != null) preview.close();
         super.onDestroy();
     }

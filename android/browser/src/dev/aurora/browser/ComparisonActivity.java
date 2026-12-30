@@ -42,6 +42,7 @@ public final class ComparisonActivity extends Activity {
             + "</main></body></html>";
 
     private AuroraPreview preview;
+    private AuroraDevTools devTools;
     private WebView reference;
     private ComparisonStage stage;
     private SeekBar divider;
@@ -71,6 +72,13 @@ public final class ComparisonActivity extends Activity {
         TextView title = new TextView(this);
         title.setText("Comparison"); title.setTextSize(21); title.setTypeface(null, Typeface.BOLD);
         header.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+        Button tools = button("DevTools", "Open Aurora DevTools");
+        tools.setOnClickListener(v -> {
+            if (devTools == null) return;
+            if (mode == ComparisonStage.REFERENCE) setMode(ComparisonStage.AURORA);
+            devTools.toggle();
+        });
+        header.addView(tools,size(dp(86),dp(44)));
         root.addView(header);
 
         final ArrayList<LabCatalog.Demo> demos = new ArrayList<>();
@@ -148,6 +156,18 @@ public final class ComparisonActivity extends Activity {
             @Override public void onStopTrackingTouch(SeekBar seekBar) {}
         });
         root.addView(stage, new LinearLayout.LayoutParams(-1, 0, 1));
+        devTools = new AuroraDevTools(this, preview.view, preview.getLoader());
+        root.addView(devTools.view,new LinearLayout.LayoutParams(-1,0,0.9f));
+        devTools.setVisibilityListener(open -> {
+            // On compact screens preserve room for renderer + DevTools rather
+            // than squeezing them below the four comparison controls.
+            int visibility=open?View.GONE:View.VISIBLE;
+            picker.setVisibility(visibility);
+            navigation.setVisibility(visibility);
+            modes.setVisibility(visibility);
+            modeNote.setVisibility(visibility);
+            divider.setVisibility(!open&&mode==ComparisonStage.WIPE?View.VISIBLE:View.GONE);
+        });
         setContentView(root);
         root.setFocusableInTouchMode(true); root.requestFocus();
 
@@ -178,6 +198,7 @@ public final class ComparisonActivity extends Activity {
     }
     private void setMode(int next) {
         if (next < ComparisonStage.AURORA || next > ComparisonStage.WIPE) next = ComparisonStage.AURORA;
+        if (next == ComparisonStage.REFERENCE && devTools != null) devTools.hide();
         mode = next;
         stage.setMode(next);
         divider.setVisibility(next == ComparisonStage.WIPE ? View.VISIBLE : View.GONE);
@@ -321,6 +342,7 @@ public final class ComparisonActivity extends Activity {
     }
     @Override protected void onDestroy() {
         closed = true;
+        if (devTools != null) devTools.dispose();
         if (preview != null) preview.close();
         releaseReference();
         super.onDestroy();

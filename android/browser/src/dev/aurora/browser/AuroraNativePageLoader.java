@@ -35,6 +35,16 @@ final class AuroraNativePageLoader implements AutoCloseable {
         default void onPageErrors(String json) {}
     }
 
+    interface InspectorCallback {
+        void onResult(String json);
+        void onError(String message);
+    }
+    interface InspectorLifecycle {
+        void onPageLoading();
+        void onPageReady();
+    }
+
+    private volatile InspectorLifecycle inspectorLifecycle;
     private static final long EVALUATION_BUDGET_MS = 40_000;
     private static final long PAGE_MEMORY_LIMIT_BYTES = 64L * 1024L * 1024L;
     private static final int MAX_ASSET_BYTES = 4 * 1024 * 1024;
@@ -152,6 +162,7 @@ final class AuroraNativePageLoader implements AutoCloseable {
             return;
         }
         final long generation = pageGeneration.incrementAndGet();
+        notifyInspectorLifecycle(false, generation);
         currentPageCallback = callback;
         pageViewportWidth = widthCssPx;
         pageViewportHeight = heightCssPx;
@@ -192,6 +203,7 @@ final class AuroraNativePageLoader implements AutoCloseable {
                             "AuroraAndroid.textInputState()", "android-text-input-state.js", EVALUATION_BUDGET_MS));
                     if (luaOnly) callback.onPageErrors(runtime.evaluate(
                             "JSON.stringify(AuroraAndroid.getPageErrors())", "android-lua-page-errors.js", EVALUATION_BUDGET_MS));
+                    notifyInspectorLifecycle(true, generation);
                 }
             } catch (Exception | LinkageError error) {
                 pageLoaded = false;
@@ -200,6 +212,76 @@ final class AuroraNativePageLoader implements AutoCloseable {
                 }
             }
         });
+    }
+
+    void setInspectorLifecycle(InspectorLifecycle listener) {
+        inspectorLifecycle = listener;
+    }
+
+    private void notifyInspectorLifecycle(boolean ready, long generation) {
+        mainHandler.post(() -> {
+            if (closed.get() || generation != pageGeneration.get()) return;
+            InspectorLifecycle listener = inspectorLifecycle;
+            if (listener != null) {
+                if (ready) listener.onPageReady(); else listener.onPageLoading();
+            }
+        });
+    }
+
+    void inspectRoot(InspectorCallback callback) {
+        queryInspector("AuroraAndroid.inspectTree()", callback);
+    }
+    void inspectChildren(long generation, long id, int offset, InspectorCallback callback) {
+        if (!inspectorNumber(generation) || !inspectorNumber(id) || offset < 0 || offset > 1_000_000) {
+            callback.onError("Invalid inspector tree cursor"); return;
+        }
+        queryInspector("AuroraAndroid.inspectTree(" + generation + "," + id + "," + offset + ")", callback);
+    }
+    void inspectSelect(long generation, long id, InspectorCallback callback) {
+        if (!inspectorNumber(generation) || !inspectorNumber(id)) {
+            callback.onError("Invalid inspector selection"); return;
+        }
+        queryInspector("AuroraAndroid.inspectSelect(" + generation + "," + id + ")", callback);
+    }
+    void inspectAt(float x, float y, InspectorCallback callback) {
+        queryInspector("AuroraAndroid.inspectAt(" + finiteJsCoordinate(x) + "," + finiteJsCoordinate(y) + ")", callback);
+    }
+    void inspectConsole(InspectorCallback callback) {
+        queryInspector("AuroraAndroid.inspectConsole()", callback);
+    }
+    void clearInspector(InspectorCallback callback) {
+        queryInspector("AuroraAndroid.inspectClear()", callback);
+    }
+    private static boolean inspectorNumber(long value) {
+        return value >= 0 && value <= 9_007_199_254_740_991L;
+    }
+
+    /** Only the fixed read-only inspector methods above may construct this expression. */
+    private void queryInspector(String expression, InspectorCallback callback) {
+        if (closed.get()) { callback.onError("Aurora bridge is closed"); return; }
+        long generation = pageGeneration.get();
+        try {
+            runtimeThread.execute(() -> {
+                if (closed.get() || generation != pageGeneration.get()) return;
+                try {
+                    if (!pageLoaded || runtime == null) throw new IllegalStateException("No Aurora page is loaded");
+                    String result = runtime.evaluate("JSON.stringify((" + expression + ") ?? null)",
+                            "android-inspector.js", 8_000);
+                    if (result == null || result.length() > 512_000)
+                        throw new IllegalStateException("Inspector response exceeds its limit");
+                    mainHandler.post(() -> {
+                        if (!closed.get() && generation == pageGeneration.get()) callback.onResult(result);
+                    });
+                } catch (Exception | LinkageError error) {
+                    String message = error.getMessage() == null ? error.getClass().getSimpleName() : error.getMessage();
+                    mainHandler.post(() -> {
+                        if (!closed.get() && generation == pageGeneration.get()) callback.onError(message);
+                    });
+                }
+            });
+        } catch (RejectedExecutionException rejected) {
+            callback.onError("Aurora is busy; try again");
+        }
     }
 
     void scrollAt(float x, float y, float deltaX, float deltaY, boolean dispatchWheel,
@@ -792,6 +874,7 @@ final class AuroraNativePageLoader implements AutoCloseable {
         pageGeneration.incrementAndGet();
         pageLoaded = false;
         currentPageCallback = null;
+        inspectorLifecycle = null;
         runOnMainThread(() -> {
             frameSchedulingEnabled = false;
             Choreographer choreographer = Choreographer.getInstance();
