@@ -8,6 +8,7 @@ on:
     paths:
       - 'docs/js-fidelity/**'
       - 'scripts/validate-js-fidelity-inventory.mjs'
+      - 'scripts/js-core-source-census.mjs'
       - 'tests/js-fidelity-inventory-validator.mjs'
       - '.github/workflows/js-fidelity-inventory-validation.yml'
 
@@ -22,6 +23,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.5'
+      - name: Install frozen dependencies
+        run: bun install --frozen-lockfile
       - name: Validate source inventory
         run: node scripts/validate-js-fidelity-inventory.mjs
       - name: Run inventory integrity tests
