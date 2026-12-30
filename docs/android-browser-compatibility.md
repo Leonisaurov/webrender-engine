@@ -42,19 +42,19 @@ The build must remain labeled experimental until those gates are satisfied. The 
 
 ## Phase XII integration status
 
-The Android files in this branch are being reconciled with the qualified Phase XI engine. Their presence is not evidence that the combined branch is qualified. Until an exact `integration/aurora-android` run passes its APK and emulator gates, use these status boundaries:
+The unified Android integration was qualified at `64b6b6da170b079e2f6d0f1eaf6cff9b6312f884` with exact-SHA APKC/native builds, APK archive and signature checks, and API 35 x86_64 emulator instrumentation. The complete evidence and counts are maintained in `/workspace/INT-005-continuation.md`. This qualification is for the recorded emulator configuration, not physical ARM devices or universal web-platform conformance. The final status table is:
 
 | Capability | Current status | Scope |
 | --- | --- | --- |
-| Aurora HTML, DOM, CSS and layout ownership | Implemented in the Android adapter; combined qualification pending | Android continues to instantiate Aurora `RenderEngine`; no Android WebView or alternate page renderer is used. |
-| JNI QuickJS-NG page guest and per-document disposal | Implemented in the original Android source; combined qualification pending | The native page guest is separate from the privileged Aurora engine context. |
-| Android CanvasRecorder and native DisplayList rasterization | Implemented in the original Android source; combined qualification pending | Native rasterization consumes Aurora paint commands; supported drawing operations are bounded. |
-| Android pointer/touch/IME adapters | Implemented in the original Android source; shared-geometry qualification pending | Fragment-aware hit targets, pointer capture and disposal still require Phase XII parity coverage. |
-| Native resource/network and URL-origin bridge | Implemented in the original Android source; combined security and lifecycle qualification pending | Existing allowlists and request limits remain part of the boundary. This is not a complete browser security model. |
-| Native text backend | Present in the original adapter; shared-engine wiring and qualification pending | Phase XI layout and painter must consume the injected backend before Android native text measurements can be claimed. |
+| Aurora HTML, DOM, CSS and layout ownership | Implemented and emulator-qualified | Android instantiates the shared Aurora `RenderEngine`; no Android WebView or alternate page renderer is used. |
+| JNI QuickJS-NG page guest and per-document disposal | Implemented and emulator-qualified | The native page guest is separate from the privileged Aurora engine context and uses bounded resources. |
+| Android CanvasRecorder and native DisplayList rasterization | Implemented and emulator-qualified | Native rasterization consumes Aurora paint commands; supported drawing operations are bounded and independently compared with Android Canvas references. |
+| Android pointer/touch/IME adapters | Implemented and emulator-qualified on API 35 x86_64 | Fragment-aware hit targets, pointer capture, stress input, and the recorded IME fixture passed. This is not physical-device qualification. |
+| Native resource/network and URL-origin bridge | Implemented and emulator-qualified for tested contracts | Allowlists, origin checks, and request limits remain in force. This is not a complete browser security model. |
+| Native text backend | Wired into shared layout and emulator-qualified | Android text measurement is supplied through the shared platform contract. |
 | Native Lua guest runtime | Unsupported in this Android adapter | Lua is disabled on Android. Browser-host Lua qualification does not imply Android Lua availability. |
-| Native WebGL and WebGPU | Deferred/unsupported | No native Android GL/GPU service is provided by this integration baseline. |
+| Native WebGL and WebGPU | Deferred/unsupported | No native Android GL/GPU service is provided by this integration. |
 | Native MSE and Web Audio | Deferred/unsupported | Browser-host Media qualification does not imply native Android MSE or physical audio playback. |
-| APKC packaging, ABI contents, emulator assertions | Unverified for the unified Phase XI-based branch | Requires passing exact-SHA Android build, signature and actual instrumentation checks. |
+| APKC packaging, ABI contents, emulator assertions | Qualified for the recorded build and API 35 x86_64 emulator | APK build, structure, signature, instrumentation, and stress checks passed at the recorded exact SHA. Physical ARM device execution remains unverified. |
 
 The table describes source availability and qualification boundaries. It does not claim universal Android browser or web-platform conformance.

@@ -2,6 +2,8 @@ name: Android native runtime smoke
 
 on:
   pull_request:
+    branches:
+      - main
     paths:
       - ".github/workflows/android-runtime-smoke.yml"
       - ".github/workflows/aurora-core-qualification.yml"
@@ -49,7 +51,7 @@ on:
       - "bun.lock"
   push:
     branches:
-      - integration/aurora-android
+      - main
     paths:
       - ".github/workflows/android-runtime-smoke.yml"
       - ".github/workflows/aurora-core-qualification.yml"
@@ -112,7 +114,14 @@ jobs:
 
       - name: Verify exact integration checkout
         shell: bash
-        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+        run: |
+          set -euo pipefail
+          actual="$(git rev-parse HEAD)"
+          test "$actual" = "$GITHUB_SHA"
+          echo "CHECKED_OUT_SHA=$actual"
+          echo "EVENT_SHA=$GITHUB_SHA"
+          echo "PR_HEAD_SHA=${{ github.event.pull_request.head.sha || 'none' }}"
+          echo "PR_BASE_SHA=${{ github.event.pull_request.base.sha || 'none' }}"
 
       - name: Checkout pinned APKC
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

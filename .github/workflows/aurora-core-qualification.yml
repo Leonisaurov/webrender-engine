@@ -1,14 +1,13 @@
 name: Aurora integration core qualification
 
 on:
+  pull_request:
+    branches:
+      - main
   push:
     branches:
-      - integration/aurora-core
-      - integration/aurora-geometry
-      - integration/aurora-lua
-      - integration/aurora-graphics
-      - integration/aurora-media
-      - integration/aurora-android
+      - main
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -29,6 +28,9 @@ jobs:
           actual="$(git rev-parse HEAD)"
           test "$actual" = "$GITHUB_SHA"
           echo "CHECKED_OUT_SHA=$actual"
+          echo "EVENT_SHA=$GITHUB_SHA"
+          echo "PR_HEAD_SHA=${{ github.event.pull_request.head.sha || 'none' }}"
+          echo "PR_BASE_SHA=${{ github.event.pull_request.base.sha || 'none' }}"
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -49,6 +51,9 @@ jobs:
           actual="$(git rev-parse HEAD)"
           test "$actual" = "$GITHUB_SHA"
           echo "CHECKED_OUT_SHA=$actual"
+          echo "EVENT_SHA=$GITHUB_SHA"
+          echo "PR_HEAD_SHA=${{ github.event.pull_request.head.sha || 'none' }}"
+          echo "PR_BASE_SHA=${{ github.event.pull_request.base.sha || 'none' }}"
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
