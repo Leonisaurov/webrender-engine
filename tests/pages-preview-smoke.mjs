@@ -277,7 +277,16 @@ try{
     await gameClick('strike');
     await page.waitForFunction(()=>window.__ENGINE__.document.getElementById('strike').getAttribute('data-swing')==='idle',null,{timeout:4000});
   };
-  let successes=0, misses=0;
+  // Observe actual Lua-driven poses, not merely the resulting score.
+  const beforePose=await page.evaluate(()=>window.__ENGINE__.document.getElementById('hammer').getAttribute('style'));
+  await gameClick('strike');
+  await page.waitForFunction(()=>window.__ENGINE__.document.getElementById('strike').getAttribute('data-swing')==='down',null,{timeout:4000});
+  await page.waitForFunction(()=>window.__ENGINE__.document.getElementById('strike').getAttribute('data-swing')==='impact',null,{timeout:4000});
+  const impactPose=await page.evaluate(()=>window.__ENGINE__.document.getElementById('hammer').getAttribute('style'));
+  assert.notEqual(beforePose,impactPose);
+  assert.match(impactPose,/rotate\(-90deg\)/);
+  await page.waitForFunction(()=>window.__ENGINE__.document.getElementById('strike').getAttribute('data-swing')==='idle',null,{timeout:4000});
+  let successes=(await stat('feedback')).includes('Fallaste')?0:1, misses=1-successes;
   for(let i=0;i<30&&Number(await stat('stock'))===0;i++){
     await swing();
     if((await stat('feedback')).includes('Fallaste'))misses++;
