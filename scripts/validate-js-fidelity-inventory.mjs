@@ -45,7 +45,7 @@ export async function validateInventory(inventory, options = {}) {
   for (const id of requiredSourceSurfaces) if (!surfaceIds.has(id)) fail(`missing required source surface ${id}`);
   try {
     const manifest = JSON.parse(await readFile(path.join(repo, 'docs/js-fidelity/core-bootstrap-census.json'), 'utf8'));
-    for (const error of await validateCoreSourceManifest(manifest)) fail(error);
+    for (const error of await validateCoreSourceManifest(manifest, inventory)) fail(error);
     const sourceEvidence = await extractCoreSourceEvidence();
     for (const name of coreGlobalNames(sourceEvidence)) {
       const member = inventory.members.find(row => row.id === `global.${name}` && row.interface === 'GlobalThis' && row.member === name);

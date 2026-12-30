@@ -90,3 +90,40 @@ test('keeps Node and EventTarget global exposure distinct by platform', async ()
   assert.equal(eventTarget.web.implementation,'absent');
   assert.equal(eventTarget.android.implementation,'implemented');
 });
+
+const coreManifest = async () => JSON.parse(await readCoreManifest(new URL('../docs/js-fidelity/core-bootstrap-census.json',import.meta.url),'utf8'));
+test('web census preserves repeated member names under distinct owners', async () => {
+  const manifest = await coreManifest();
+  const add = manifest.webMemberRegistrations.filter(item => item.member === 'addEventListener');
+  assert.ok(add.some(item => item.apiInterface === 'EventTarget'));
+  assert.ok(add.length >= 1);
+  assert.equal(manifest.webCallbackRoutes.length, 77);
+});
+test('rejects an omitted web callback route', async () => {
+  const manifest = await coreManifest(); manifest.webCallbackRoutes.pop();
+  assert.ok((await validateCoreSourceManifest(manifest, baseline)).some(error => error.includes('webCallbackRoutes does not match current source extraction')));
+});
+test('rejects an unexpected web member registration', async () => {
+  const manifest = await coreManifest(); manifest.webMemberRegistrations.push({...structuredClone(manifest.webMemberRegistrations[0]), member:'notInSource'});
+  assert.ok((await validateCoreSourceManifest(manifest, baseline)).some(error => error.includes('webMemberRegistrations does not match current source extraction')));
+});
+test('rejects a duplicate web callback registration record', async () => {
+  const manifest = await coreManifest(); manifest.webCallbackRoutes.push(structuredClone(manifest.webCallbackRoutes[0]));
+  assert.ok((await validateCoreSourceManifest(manifest, baseline)).some(error => error.includes('webCallbackRoutes does not match current source extraction')));
+});
+test('rejects incorrect web callback owner or consumer association', async () => {
+  const manifest = await coreManifest(); manifest.webCallbackRoutes[0].registration.ownerMethod='Navigator';
+  assert.ok((await validateCoreSourceManifest(manifest, baseline)).some(error => error.includes('webCallbackRoutes does not match current source extraction')));
+});
+test('rejects public classification for an internal callback adapter', async () => {
+  const manifest = await coreManifest(); const adapter=manifest.webCallbackRoutes.find(item=>item.callbackFactoryParameter); adapter.classification='guest-visible-callback';
+  assert.ok((await validateCoreSourceManifest(manifest, baseline)).some(error => error.includes('webCallbackRoutes does not match current source extraction')));
+});
+test('rejects contradictory web platform disposition', async () => {
+  const manifest = await coreManifest(); manifest.surfaces.find(item=>item.id==='JS0A-SURF-WEB-BOOTSTRAP').platformDispositions.web='closed';
+  assert.ok((await validateCoreSourceManifest(manifest, baseline)).some(error => error.includes('web platform disposition contradicts derived evidence')));
+});
+test('rejects a closed surface with unresolved required scopes', async () => {
+  const manifest = await coreManifest(); const surface=manifest.surfaces.find(item=>item.id==='JS0A-SURF-WEB-BOOTSTRAP'); surface.disposition='closed'; surface.platformDispositions.web='closed';
+  assert.ok((await validateCoreSourceManifest(manifest, baseline)).some(error => error.includes('disposition closed contradicts')));
+});

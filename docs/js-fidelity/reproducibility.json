@@ -557,13 +557,19 @@
     "coreQualification": {
       "runId": "52720706496",
       "candidateSha": "c61d67beb4968bcd92351c95527f2dc84eb0261f",
-      "jobs": 30,
-      "successfulJobs": 30,
+      "jobs": 31,
+      "successfulJobs": 31,
       "failedJobs": 0,
       "artifacts": [
         "18228121906",
         "18227782974"
-      ]
+      ],
+      "jobEvidence": {
+        "npm": {
+          "jobId": "163165743824",
+          "result": "152/152"
+        }
+      }
     },
     "graphics": {
       "runId": "52720706433",
@@ -577,6 +583,41 @@
       "conclusion": "success",
       "artifactId": "18227762541"
     },
-    "finalDisposition": "JS-0D.1 made measurable census progress but did not close JS0A-SURF-WEB-BOOTSTRAP, JS0A-SURF-ANDROID-BOOTSTRAP or JS0A-SURF-RPC. No production semantics changed."
+    "finalDisposition": "JS-0D.1 made measurable census progress but did not close JS0A-SURF-WEB-BOOTSTRAP, JS0A-SURF-ANDROID-BOOTSTRAP or JS0A-SURF-RPC. No production semantics changed.",
+    "latestCheckpointQualification": {
+      "runId": "52721903956",
+      "candidateSha": "9fbc4d4ddab74538f00b0580a83e25f50f877527",
+      "failedJobId": "163169644296",
+      "failedJobName": "css-clearance-margins",
+      "conclusion": "failure",
+      "classification": "infrastructure: Chromium DevTools was not exposed within the existing 20000 ms startup budget",
+      "diagnosticArtifactId": "18229326682",
+      "semanticRegressionClaimed": false
+    },
+    "webCensusStartingCheckpoint": {
+      "candidateSha": "9fbc4d4ddab74538f00b0580a83e25f50f877527",
+      "inventoryMemberRows": 1848,
+      "webGlobalNames": 67,
+      "androidRegistrationEntries": 165,
+      "androidUniqueRegistrationNames": 164,
+      "androidGuestRpcOperations": 119,
+      "webLiteralCallbackRegistrations": 53
+    },
+    "webCensusCurrent": {
+      "candidateSha": "pending-new-source-candidate",
+      "sourceFiles": [
+        "src/engine/js/runtime.ts",
+        "src/engine/js/traversal.ts",
+        "src/engine/js/geometry.ts",
+        "src/engine/js/selection.ts"
+      ],
+      "runtimeCallbackOccurrences": 77,
+      "installGlobalsCallbackOccurrences": 54,
+      "literalNamedInstallGlobalsCallbacks": 53,
+      "webMemberRegistrationOccurrences": 249,
+      "webGlobalRegistrationNames": 67,
+      "embeddedSourceParseFailures": 0,
+      "disposition": "partial; source-to-inventory mismatches and terminal callback consumer contracts remain"
+    }
   }
 }
