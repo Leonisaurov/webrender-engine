@@ -35,6 +35,7 @@ public final class MainActivity extends Activity {
     private AuroraSurfaceView surfaceView;
     private AuroraNativePageLoader pageLoader;
     private AuroraDevTools devTools;
+    private AuroraUpdates updates;
     private AuroraViewportFrame viewportFrame;
     private String surfaceFixtureResult;
     private String restoredAddress;
@@ -48,6 +49,7 @@ public final class MainActivity extends Activity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        updates=new AuroraUpdates(this);
         getWindow().setStatusBarColor(SURFACE);
         getWindow().setNavigationBarColor(SURFACE);
         getWindow().getDecorView().setSystemUiVisibility(
@@ -222,7 +224,7 @@ public final class MainActivity extends Activity {
         menu.setModal(true);
         menu.setInputMethodMode(ListPopupWindow.INPUT_METHOD_NOT_NEEDED);
         menu.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_list_item_1,
-                new String[] {"Comparison", "Lua Playground", "DevTools", viewportFrame.bubbleOption()}));
+                new String[] {"Comparison", "Lua Playground", "DevTools", viewportFrame.bubbleOption(), "Buscar actualizaciones"}));
         menu.setOnDismissListener(() -> {
             Log.d(LOG_TAG, "AURORA_SCREEN_MENU_DISMISSED");
             if (screenMenu == menu) screenMenu = null;
@@ -235,6 +237,7 @@ public final class MainActivity extends Activity {
             else if (position == 1) startActivity(new Intent(this, LabActivity.class));
             else if (position == 2 && devTools != null) devTools.toggle();
             else if (position == 3 && viewportFrame != null) viewportFrame.toggleBubbleEnabled();
+            else if (position == 4 && updates != null) updates.check(true);
         });
         menu.show();
         if (menu.getListView() != null) {
@@ -522,12 +525,14 @@ public final class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        if(updates!=null)updates.onResume();
         if (devTools != null) devTools.setHostActive(true);
         if (pageLoader != null) pageLoader.setFrameSchedulingEnabled(true);
     }
 
     @Override
     protected void onPause() {
+        if(updates!=null)updates.onPause();
         if (devTools != null) devTools.setHostActive(false);
         if (screenMenu != null) screenMenu.dismiss();
         if (pageLoader != null) pageLoader.setFrameSchedulingEnabled(false);
@@ -540,6 +545,7 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if(updates!=null)updates.close();
         if (screenMenu != null) screenMenu.dismiss();
         if (devTools != null) devTools.dispose();
         if (pageLoader != null) pageLoader.close();

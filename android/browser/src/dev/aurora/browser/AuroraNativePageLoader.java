@@ -373,6 +373,63 @@ final class AuroraNativePageLoader implements AutoCloseable {
     void clearInspector(InspectorCallback callback) {
         queryInspector("AuroraAndroid.inspectClear()", callback);
     }
+    void editInspectorStyle(long generation, long id, long rule, String name, String value, boolean important, InspectorCallback callback) {
+        if (!inspectorNumber(generation) || !inspectorNumber(id) || !inspectorNumber(rule)
+                || name == null || name.length() > 128 || value == null || value.length() > 4096) {
+            callback.onError("Declaración CSS inválida");return;
+        }
+        mutateInspector("AuroraAndroid.inspectEdit(" + generation + "," + id + "," + rule + ","
+                + JSONObject.quote(name) + "," + JSONObject.quote(value) + "," + important + ")",callback);
+    }
+    void evaluateInspector(String language, String source, InspectorCallback callback) {
+        if ((! "js".equals(language) && ! "lua".equals(language)) || source == null ||
+                source.trim().isEmpty() || source.length() > 16384) {
+            callback.onError("Comando de consola inválido");return;
+        }
+        mutateInspector("AuroraAndroid.inspectEvaluate(" + JSONObject.quote(language) + ","
+                + JSONObject.quote(source) + ")",callback);
+    }
+
+    /** Mutations are owner-thread operations; only fixed host methods can reach this channel.
+     * User commands are quoted data, evaluated in the isolated document language VM, never the host. */
+    private void mutateInspector(String expression, InspectorCallback callback) {
+        if (closed.get()) { callback.onError("Aurora bridge is closed");return; }
+        final long generation = pageGeneration.get();
+        try {
+            runtimeThread.execute(() -> {
+                if (closed.get() || generation != pageGeneration.get()) return;
+                try {
+                    if (!pageLoaded || runtime == null) throw new IllegalStateException("No Aurora page is loaded");
+                    String response = runtime.evaluateAwaitingPromise(
+                            "Promise.resolve(" + expression + ").then(value => JSON.stringify(value))",
+                            "android-inspector-mutation.js", EVALUATION_BUDGET_MS);
+                    if (response == null || response.length() > 2_000_000)
+                        throw new IllegalStateException("Inspector result exceeds its limit");
+                    JSONObject result = new JSONObject(response);
+                    Callback page = currentPageCallback;
+                    if (page != null && dispatchPendingNavigation(page)) return;
+                    String display = result.getString("display");
+                    result.remove("display");
+                    if (page != null && generation == pageGeneration.get()) {
+                        page.onDisplayList(DisplayList.parse(display));
+                        page.onTextInputState(runtime.evaluate("AuroraAndroid.textInputState()",
+                                "android-devtools-input-state.js",EVALUATION_BUDGET_MS));
+                        reportRootScroll(true,0);
+                    }
+                    final String raw=result.toString();
+                    mainHandler.post(() -> {
+                        if (!closed.get() && generation == pageGeneration.get()) callback.onResult(raw);
+                    });
+                } catch (Exception | LinkageError error) {
+                    String message=error.getMessage()==null?error.getClass().getSimpleName():error.getMessage();
+                    mainHandler.post(() -> {
+                        if (!closed.get() && generation == pageGeneration.get()) callback.onError(message);
+                    });
+                }
+            });
+        } catch (RejectedExecutionException rejected) { callback.onError("Aurora está ocupado; inténtalo de nuevo"); }
+    }
+
     private static boolean inspectorNumber(long value) {
         return value >= 0 && value <= 9_007_199_254_740_991L;
     }

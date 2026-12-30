@@ -1441,6 +1441,8 @@ static JSValue native_guest_eval(JSContext *context, JSValueConst this_value,
         if (module_origin != NULL) JS_FreeCString(context, module_origin);
         return JS_EXCEPTION;
     }
+    /* Trusted host console invocation: no new callable API in the page guest. */
+    const int console_mode = !module_mode && strcmp(filename, "<aurora-devtools-js>") == 0;
     const int bootstrap_mode = !module_mode &&
         filename_length == sizeof(bootstrap_filename) - 1 &&
         memcmp(filename, bootstrap_filename, sizeof(bootstrap_filename) - 1) == 0;
@@ -1543,6 +1545,25 @@ static JSValue native_guest_eval(JSContext *context, JSValueConst this_value,
         }
     }
     if (!failed && JS_IsJobPending(guest->runtime)) failed = 1;
+    JSValue console_result = JS_UNDEFINED;
+    if (console_mode && !failed) {
+        if (JS_IsString(result) || JS_IsNumber(result) || JS_IsBool(result) ||
+            JS_IsUndefined(result) || JS_IsNull(result)) {
+            size_t length = 0;
+            const char *value = JS_ToCStringLen2(guest->context, &length, result, 0);
+            if (value != NULL) {
+                console_result = JS_NewStringLen(context, value, length > 8192 ? 8192 : length);
+                JS_FreeCString(guest->context, value);
+            } else {
+                JSValue exception = JS_GetException(guest->context);
+                JS_FreeValue(guest->context, exception);
+                console_result = JS_NewString(context, "[unavailable]");
+            }
+        } else {
+            /* Never invoke guest getters or stringify arbitrary objects in the host. */
+            console_result = JS_NewString(context, "[object]");
+        }
+    }
     guest->interrupt_enabled = 0;
     guest->eval_active = 0;
     host->guest_eval_active = 0;
@@ -1583,7 +1604,7 @@ static JSValue native_guest_eval(JSContext *context, JSValueConst this_value,
         }
         return guest_eval_error_result(context, "Android guest script threw an exception");
     }
-    return JS_UNDEFINED;
+    return console_mode ? console_result : JS_UNDEFINED;
 }
 
 /* Disposal during guest-to-host RPC is deferred until the guest stack unwinds. */

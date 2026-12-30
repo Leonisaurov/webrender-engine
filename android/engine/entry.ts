@@ -1055,6 +1055,43 @@ host.AuroraAndroid = Object.freeze({
   inspectTree(generation?: number, parentId = 0, offset = 0) { return inspector.tree(generation, parentId, offset); },
   inspectClear() { return inspector.clear(); },
   inspectConsole() { return inspector.console(); },
+  inspectEdit(generation: number, nodeId: number, ruleId: number, name: string, value: string, important: boolean) {
+    if (!activeRecorder) throw new Error('No Aurora page is loaded');
+    const selection = inspector.edit(generation, nodeId, ruleId, name, value, important);
+    activeRecorder.resetCommands();
+    return { selection, display: repaintActivePage('DevTools style edit') };
+  },
+  async inspectEvaluate(language: string, source: string) {
+    const engine = activeEngine, generation = nativeDocumentGeneration;
+    if (!engine || !activeRecorder) throw new Error('No Aurora page is loaded');
+    if (typeof source !== 'string' || !source.trim() || source.length > 16384) throw new Error('Invalid console command');
+    if (language !== 'js' && language !== 'lua') throw new Error('Invalid console language');
+    const prefix = language === 'js' ? 'JS' : 'Lua';
+    engine.log('> ' + prefix + ' ' + source.slice(0, 2048), 'info', 'engine');
+    let success = false;
+    try {
+      let result: string;
+      if (language === 'js') {
+        if (typeof nativeGuestEval !== 'function' || typeof nativeGuestDispose !== 'function') throw new Error('JavaScript no disponible');
+        const runtime = await engine.ensureScriptRuntime(true);
+        if (!(runtime instanceof AndroidGuestScriptRuntime)) throw new Error('JavaScript no disponible');
+        if (engine !== activeEngine || generation !== nativeDocumentGeneration) throw new Error('Documento reemplazado');
+        result = runtime.evaluateConsole(source);
+      } else {
+        if (!engine.luaRuntime && !await engine.runLuaScript('', '<aurora-devtools-lua>')) throw new Error('Lua no disponible');
+        if (engine !== activeEngine || generation !== nativeDocumentGeneration || !engine.luaRuntime) throw new Error('Documento reemplazado');
+        result = engine.luaRuntime.evaluateConsole(source);
+      }
+      engine.log(prefix + ' ← ' + result, 'log', 'engine');
+      success = true;
+    } catch (error: any) {
+      engine.log(prefix + ' ! ' + String(error?.message ?? error).slice(0, 4096), 'error', 'engine');
+    }
+    if (engine !== activeEngine || generation !== nativeDocumentGeneration || !activeRecorder) return null;
+    activeRecorder.resetCommands();
+    return { success, display: repaintActivePage('DevTools console'), entries: inspector.console() };
+  },
+
   getResourceDiagnostics(): ResourceDiagnostic[] { return nativeResourceDiagnostics.slice(); },
   getPageErrors(): string[] {
     if (!activeEngine) return [];

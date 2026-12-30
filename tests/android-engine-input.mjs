@@ -338,7 +338,7 @@ const inspectorHtml = `<!doctype html><html><head><style>
 html,body { margin:0; padding:0; } #wrap { height:36px; }
 #selected { display:block; width:120px; height:32px; color:red; }
 </style></head><body><div id="wrap"><button id="selected" style="padding:2px">inspect me</button></div>
-<div id="many">${Array.from({ length: 70 }, (_, i) => '<span id="child' + i + '"></span>').join('')}</div>
+<h1 id="heading">Heading <span>nested</span> end</h1><p id="para">Paragraph</p><div id="many">${Array.from({ length: 70 }, (_, i) => '<span id="child' + i + '"></span>').join('')}</div>
 <div style="height:600px"></div><div id="below" style="height:60px">below</div></body></html>`;
 // Static equivalent of the published combined-damage fixture; the production
 // native instrumentation additionally exercises the original guest script.
@@ -399,6 +399,14 @@ assert.equal(inspectorTree.nodes[0].tag, 'html');
 const gen = inspectorTree.generation;
 const bodyNode = inspectorApi.inspectTree(gen, inspectorTree.nodes[0].id).nodes.find(n => n.tag === 'body');
 const bodyChildren = inspectorApi.inspectTree(gen, bodyNode.id).nodes;
+const heading = bodyChildren.find(n => n.label === '<h1#heading>');
+const textChildren = inspectorApi.inspectTree(gen, heading.id).nodes;
+assert.equal(textChildren[0].tag, '#text');
+assert.equal(textChildren[0].text, 'Heading ');
+assert.equal(textChildren[1].text, 'nested');
+assert.equal(textChildren[2].text, ' end');
+assert.equal(inspectorApi.inspectSelect(gen, textChildren[0].id).selected.tag, '#text');
+assert.equal(bodyChildren.find(n=>n.label==='<p#para>').text, 'Paragraph');
 const container = bodyChildren.find(n => n.label === '<div#many>');
 const childrenPageOne = inspectorApi.inspectTree(gen, container.id, 0);
 assert.equal(childrenPageOne.nodes.length, 64);
@@ -417,6 +425,15 @@ assert.equal(selected.bounds.width, 120);
 assert.ok(selected.computed.some(d => d.name === 'width' && d.value === '120px'));
 assert.ok(selected.matched.some(r => r.selector === '#selected' && r.declarations.some(d => d.name === 'color')));
 assert.ok(selected.matched.some(r => r.selector === 'element.style' && r.declarations.some(d => d.name === 'padding')));
+const authored=selected.matched.find(r=>r.selector==='#selected');
+assert.equal(authored.editable,true);
+const ruleEdit=inspectorApi.inspectEdit(gen,selected.selected.id,authored.ruleId,'width','160px',false);
+assert.equal(ruleEdit.selection.bounds.width,160);
+assert.ok(Array.isArray(JSON.parse(ruleEdit.display)));
+const inlineEdit=inspectorApi.inspectEdit(gen,selected.selected.id,0,'width','180px',true);
+assert.equal(inlineEdit.selection.bounds.width,180);
+assert.equal(inspectorApi.inspectEdit(gen,selected.selected.id,0,'width','',false).selection.bounds.width,160);
+assert.throws(()=>inspectorApi.inspectEdit(gen,selected.selected.id,authored.ruleId,'bad-property','garbage',false), /no compatible/);
 assert.equal(inspectorApi.inspectAt(-1, 0), null);
 assert.equal(inspectorApi.inspectAt(999, 999), null);
 const below = bodyChildren.find(n => n.label === '<div#below>');
@@ -426,6 +443,7 @@ const after = inspectorApi.inspectSelect(gen, below.id).bounds;
 assert.ok(after.y < before.y, 'Inspector highlight geometry follows root scroll');
 await inspectorApi.load('<p>replacement</p>', 320, 480, 'https://aurora.test/new');
 assert.equal(inspectorApi.inspectSelect(gen, selected.selected.id), null);
+assert.throws(()=>inspectorApi.inspectEdit(gen,selected.selected.id,0,'width','100px',false),/no disponible/);
 assert.equal(inspectorApi.inspectTree(gen, 0), null);
 assert.notEqual(inspectorApi.inspectTree().generation, gen);
 inspectorApi.close();

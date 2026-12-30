@@ -1272,6 +1272,22 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
     if (!this.disposed) this.evaluateGuest(String(code), String(filename), undefined, true);
   }
 
+  /** Direct global evaluation preserves JS variables and page bindings; native returns only bounded primitives. */
+  evaluateConsole(source: string): string {
+    if (this.disposed || this.evaluating) throw new Error('Android guest runtime is not ready');
+    this.evaluating = true;
+    try {
+      const outcome = this.nativeEval(source, '<aurora-devtools-js>', false, this.origin);
+      const failure = outcome && typeof outcome === 'object'
+        ? Object.getOwnPropertyDescriptor(outcome, '__auroraGuestError')?.value : undefined;
+      if (typeof failure === 'string') throw new Error(failure);
+      return typeof outcome === 'string' ? outcome : 'undefined';
+    } finally {
+      this.evaluating = false;
+      this.drainGuestCalls();
+    }
+  }
+
   setVisibilityState(state: 'visible' | 'hidden'): boolean {
     if (this.disposed || (state !== 'visible' && state !== 'hidden') || this.documentVisibilityState === state) return false;
     this.documentVisibilityState = state;

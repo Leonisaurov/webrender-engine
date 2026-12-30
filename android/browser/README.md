@@ -80,7 +80,7 @@ Native entry-point qualification is provided by `AuroraLabInstrumentation` in th
 
 ### Native developer tools
 
-Open **DevTools** from the main browser overflow, the Playground action bar, or the Comparison header (Aurora only). The same native panel has **Elementos**, **Estilos**, and **Consola** tabs, refresh and compact/expand controls. The visual selector briefly compacts the inspector to leave a larger page surface; touch an element to reveal its ancestor path, show the selected row and native box highlight, and inspect its actual engine-computed styles and matching CSS rules. Paged tree nodes are fetched from the actual document, not from a WebView or a copied HTML model. The native inspector reads bounded engine diagnostics and recent console messages; the Console tab updates while open and supports severity filtering. It is read-only, and selecting an element cannot dispatch a guest click/touch. Disable the selector to scroll or use the document normally. Closing DevTools removes its native highlight and stops console refresh. The Comparison panel always inspects Aurora's document, never the reference WebView.
+Open **DevTools** from the main browser overflow, the Playground action bar, or the Comparison header (Aurora only). The same native panel has **Elementos**, **Estilos**, and **Consola** tabs, refresh and compact/expand controls. The visual selector briefly compacts the inspector to leave a larger page surface; touch an element to reveal its ancestor path, show the selected row and native box highlight, and inspect its actual engine-computed styles and matching CSS rules. Paged tree nodes are fetched from the actual document, not from a WebView or a copied HTML model. The native inspector reads bounded engine diagnostics and recent console messages; the Console tab updates while open and supports severity filtering. Element rows include real text nodes, and selecting an element cannot dispatch a guest click/touch. Authored rules and inline declarations can be edited in separate cards (an empty value removes a property); changes immediately recompute styles and repaint the native view. User-agent rules remain read-only. The Console supports explicitly entered JS and Lua commands in the associated document VM with bounded results and command history; the Playground still suppresses automatic page JavaScript execution. Disable the selector to scroll or use the document normally. Closing DevTools removes its native highlight and stops console refresh. The Comparison panel always inspects Aurora's document, never the reference WebView.
 
 
 The **three-dot menu on each screen** has an explicit **Mostrar/Ocultar burbuja DevTools** setting. It is off by default and the user's choice is shared across screens. The compact in-app floating control can be dragged to either edge and its dock is remembered. Its own native menu opens DevTools as a viewport overlay, minimizes to only the bubble, expands/reduces the panel, switches to the normal docked panel and back, or removes the bubble. The usual DevTools entry remains available. Removing the bubble can always be reversed in the three-dot menu. The overlay never requires Android system overlay permission and stays inside the exposed Aurora region (including the clipped wipe mode); it hides in reference-only mode.
@@ -88,3 +88,19 @@ The **three-dot menu on each screen** has an explicit **Mostrar/Ocultar burbuja 
 Android CI tests the six regular bundled examples, developer tools, bubble menu/drag/mode actions, and comparison on one cold AVD. Sunny Cluck is qualified separately on another clean AVD using the exact same APK, with actual Play touch and subsequent distinct rendered geometry frames proving native game timer progression. Both fixtures require final instrumentation success. Hidden editors defer native text population while preserving the exact loaded source and per-example drafts, so large Lua games need not lay out invisible code editors.
 
 Android status errors are tappable for the bounded full diagnostic in a native dialog with selectable text and explicit Copy. URL query/fragment credentials and common secret fields are redacted. The native DevTools Console retains recent native load/input errors for the current document, including failures that occurred before an engine console could be queried.
+
+### Optional automatic update channel
+
+The testing APK uses a monotonically increasing manifest versionCode (currently 2, version 0.1.1).
+The browser checks the owner-controlled HTTPS Pages feed when foregrounded, at most once per six hours;
+**Buscar actualizaciones** checks manually. No feed or network connection means the current APK continues
+to work. A new version prompts for download and installation; Android's system installer always controls
+the installation. No background install or downgrade is permitted.
+
+The feed URL is `https://leonisaurov.github.io/webrender-engine/android/update.json`. Publish only an
+owner-authorized stable-signature APK under the same `/webrender-engine/android/` path, with a JSON payload:
+`{"schema":1,"package":"dev.aurora.browser","versionCode":2,"versionName":"0.1.1","size":123,"sha256":"<exact SHA-256 hex>","apk":"https://leonisaurov.github.io/webrender-engine/android/aurora-2.apk"}`.
+The size example must be replaced by the actual byte count. The consumer refuses redirects, wrong origin,
+size/digest mismatches, wrong package/version, and a signing certificate different from the installed APK.
+The feed and APK must be publicly readable for a signed-out device; an ephemeral CI signer must never be advertised.
+Future releases increment the manifest versionCode before publishing and retain the same testing certificate.

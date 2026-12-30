@@ -1128,8 +1128,10 @@ export class RenderEngine {
   }
 
   /** Explicitly create the page guest runtime for host tooling that executes guest code on a static document. */
-  async ensureScriptRuntime(): Promise<EngineScriptRuntime | null> {
-    if (!this.pageScripting.javascript) return null;
+  async ensureScriptRuntime(explicitConsole = false): Promise<EngineScriptRuntime | null> {
+    // The document script policy remains unchanged: only deliberate trusted host
+    // evaluation may initialize the guest when automatic scripts are disabled.
+    if (!this.pageScripting.javascript && !explicitConsole) return null;
     if (this.scriptRuntime) return this.scriptRuntime;
     if (this.scriptRuntimeInitialization) return this.scriptRuntimeInitialization;
     const generation = this.documentGeneration;

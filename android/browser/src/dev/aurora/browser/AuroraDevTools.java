@@ -1,6 +1,11 @@
 package dev.aurora.browser;
 
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.graphics.drawable.GradientDrawable;
+import android.text.InputType;
+import android.widget.CheckBox;
+import android.widget.EditText;
 import android.content.Context;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
@@ -36,7 +41,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 
-/** Read-only native developer tools for the actual Aurora engine, shared by all three screens. */
+/** Interactive native developer tools for the actual Aurora engine, shared by all three screens. */
 final class AuroraDevTools {
     interface VisibilityListener { void onVisibilityChanged(boolean visible); }
     private static final int ACCENT = Color.rgb(103, 80, 164);
@@ -61,7 +66,12 @@ final class AuroraDevTools {
     private final TreeAdapter treeAdapter = new TreeAdapter();
     private final ScrollView stylesScroll, consoleScroll;
     private final LinearLayout stylesContent, consoleContent, consolePane;
-    private final Spinner severity;
+    private final Spinner severity, language;
+    private final EditText command;
+    private final Button executeCommand;
+    private boolean commandRunning, editRunning;
+    private final ArrayList<String> commandHistory = new ArrayList<>();
+    private int historyCursor;
     private VisibilityListener visibilityListener;
     private AuroraViewportFrame bubbleFrame;
     private ViewGroup normalParent;
@@ -181,6 +191,32 @@ final class AuroraDevTools {
         });
         consoleScroll.addView(consoleContent, new ScrollView.LayoutParams(-1,-2));
         consolePane.addView(consoleScroll, new LinearLayout.LayoutParams(-1,0,1));
+        LinearLayout consoleToolbar=row();
+        language=new Spinner(activity);
+        language.setContentDescription("Console language");
+        ArrayAdapter<String> languages=new ArrayAdapter<>(activity,android.R.layout.simple_spinner_item,new String[]{"JS","Lua"});
+        languages.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        language.setAdapter(languages);
+        language.setSelection(activity instanceof LabActivity?1:0);
+        consoleToolbar.addView(language,size(dp(70),dp(42)));
+        Button previous=button("↑","Previous console command");
+        previous.setOnClickListener(v->navigateHistory(-1));
+        consoleToolbar.addView(previous,size(dp(34),dp(42)));
+        Button next=button("↓","Next console command");
+        next.setOnClickListener(v->navigateHistory(1));
+        consoleToolbar.addView(next,size(dp(34),dp(42)));
+        executeCommand=button("Ejecutar","Execute console command");
+        executeCommand.setOnClickListener(v->submitCommand());
+        consoleToolbar.addView(executeCommand,new LinearLayout.LayoutParams(0,dp(42),1));
+        consolePane.addView(consoleToolbar,size(-1,-2));
+        command=new EditText(activity);
+        command.setHint("Expresión o comando…");
+        command.setContentDescription("Console command");
+        command.setTypeface(Typeface.MONOSPACE);
+        command.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_MULTI_LINE|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        command.setTextSize(13);
+        command.setMinLines(1);command.setMaxLines(3);
+        consolePane.addView(command,size(-1,-2));
         body.addView(consolePane,new FrameLayout.LayoutParams(-1,-1));
         view.addView(body,new LinearLayout.LayoutParams(-1,0,1));
         selectTab(0);
@@ -337,7 +373,7 @@ final class AuroraDevTools {
         epoch++; selectionSerial++;
         generation = -1; selected = null; selection = null;
         pages.clear(); expanded.clear(); selectedPath.clear(); treeRequests.clear();
-        treeRunning = false; consoleRunning = false;
+        treeRunning = false; consoleRunning = false; commandRunning=false; editRunning=false; executeCommand.setEnabled(true);
         consoleEntries = new JSONArray(); consoleSnapshot = "";
         handler.removeCallbacks(pollConsole); handler.removeCallbacks(refreshBounds);
         surface.setInspectorBounds(null);
@@ -345,7 +381,7 @@ final class AuroraDevTools {
         rebuildTree(false); renderStyles(); renderConsole(false);
     }
     private void clearForNavigation() {
-        nativeErrors.clear();
+        nativeErrors.clear(); commandHistory.clear(); historyCursor=0; command.setText("");
         resetState();
         if (visible) status.setText("Cargando documento nuevo…");
     }
@@ -385,10 +421,10 @@ final class AuroraDevTools {
     }
 
     private static final class Node {
-        final long id; final int index; final String tag,label; final boolean hasChildren;
+        final long id; final int index; final String tag,label,text; final boolean hasChildren;
         Node(JSONObject json) {
             id=json.optLong("id",-1); index=Math.max(0,json.optInt("index",0));
-            tag=json.optString("tag","element"); label=json.optString("label",tag);
+            tag=json.optString("tag","element"); label=json.optString("label",tag); text=json.optString("text","");
             hasChildren=json.optBoolean("hasChildren",false);
         }
     }
@@ -500,7 +536,7 @@ final class AuroraDevTools {
         selected=new Node(json.getJSONObject("selected"));
         selection=json;
         if(compact && picking)setCompact(false);
-        selectedText.setText(selected.label);
+        selectedText.setText(selected.label + (selected.text.trim().isEmpty() || selected.tag.startsWith("#") ? "" : "  " + selected.text));
         selectedPath.clear();
         long parent=ROOT_ID;
         JSONArray ancestors=json.optJSONArray("ancestors");
@@ -596,7 +632,7 @@ final class AuroraDevTools {
             arrow.setEnabled(node.hasChildren);
             arrow.setOnClickListener(v->toggleNode(node));
             line.addView(arrow,size(dp(35),dp(34)));
-            TextView label=text(node.label,13,INK);
+            TextView label=text(node.label+(node.tag.startsWith("#")||node.text.trim().isEmpty()?"":"  "+node.text),13,node.tag.startsWith("#")?MUTED:INK);
             label.setTypeface(Typeface.MONOSPACE); label.setMaxLines(2); label.setGravity(Gravity.CENTER_VERTICAL);
             label.setContentDescription("Inspect "+node.label);
             label.setOnClickListener(v->selectNode(node));
@@ -622,15 +658,40 @@ final class AuroraDevTools {
         if(matched==null||matched.length()==0)stylesContent.addView(text("Sin reglas coincidentes.",12,MUTED));
         else for(int i=0;i<matched.length();i++) {
             JSONObject rule=matched.optJSONObject(i); if(rule==null)continue;
-            TextView selector=text(rule.optString("selector","")+"  ·  "+rule.optString("source",""),12,ACCENT);
+            LinearLayout card=column();
+            GradientDrawable border=new GradientDrawable();
+            border.setColor(Color.WHITE);border.setCornerRadius(dp(7));border.setStroke(dp(1),Color.rgb(211,204,228));
+            card.setBackground(border); card.setPadding(dp(8),dp(5),dp(8),dp(7));
+            LinearLayout.LayoutParams cardParams=size(-1,-2);
+            cardParams.setMargins(dp(2),dp(4),dp(2),dp(4));
+            stylesContent.addView(card,cardParams);
+            TextView selector=text(rule.optString("selector","")+" {",13,ACCENT);
             selector.setTypeface(Typeface.MONOSPACE,Typeface.BOLD); selector.setTextIsSelectable(true);
-            stylesContent.addView(selector);
+            card.addView(selector,size(-1,-2));
+            String source=rule.optString("source","");
+            TextView origin=text(source,10,MUTED);origin.setTextIsSelectable(true);
+            card.addView(origin,size(-1,-2));
             JSONArray declarations=rule.optJSONArray("declarations");
             if(declarations!=null)for(int j=0;j<declarations.length();j++) {
                 JSONObject declaration=declarations.optJSONObject(j); if(declaration==null)continue;
-                code(stylesContent,declaration.optString("name","")+": "+declaration.optString("value","")
-                        +(declaration.optBoolean("important")?" !important":"")+";");
+                LinearLayout property=row();
+                TextView value=text(declaration.optString("name","")+": "+declaration.optString("value","")
+                        +(declaration.optBoolean("important")?" !important":"")+";",12,INK);
+                value.setTypeface(Typeface.MONOSPACE);value.setTextIsSelectable(true);
+                property.addView(value,new LinearLayout.LayoutParams(0,-2,1));
+                if(rule.optBoolean("editable")) {
+                    Button edit=button("✎","Edit CSS "+declaration.optString("name"));
+                    edit.setOnClickListener(v->showDeclarationEditor(rule,declaration));
+                    property.addView(edit,size(dp(34),dp(34)));
+                }
+                card.addView(property,size(-1,-2));
             }
+            if(rule.optBoolean("editable")) {
+                Button add=button("+ Propiedad","Add CSS property to "+rule.optString("selector"));
+                add.setOnClickListener(v->showDeclarationEditor(rule,null));
+                card.addView(add,size(-1,dp(36)));
+            }
+            code(card,"}");
         }
         heading(stylesContent,"Estilos calculados");
         JSONArray computed=selection.optJSONArray("computed");
@@ -640,6 +701,85 @@ final class AuroraDevTools {
         if(selection.optBoolean("truncated"))code(stylesContent,"Algunos resultados se limitaron.");
     }
 
+    private void showDeclarationEditor(JSONObject rule,JSONObject declaration) {
+        if(selected==null||generation<0||editRunning)return;
+        final long document=generation, node=selected.id, ruleId=rule.optLong("ruleId",-1), token=epoch;
+        LinearLayout fields=column();fields.setPadding(dp(18),dp(8),dp(18),dp(8));
+        EditText property=new EditText(activity);
+        property.setSingleLine(true);property.setHint("Propiedad CSS");property.setContentDescription("CSS property");
+        property.setText(declaration==null?"":declaration.optString("name"));
+        property.setEnabled(declaration==null);fields.addView(property,size(-1,-2));
+        EditText value=new EditText(activity);value.setHint("Valor CSS");value.setContentDescription("CSS value");
+        value.setText(declaration==null?"":declaration.optString("value"));fields.addView(value,size(-1,-2));
+        CheckBox priority=new CheckBox(activity);priority.setText("!important");
+        priority.setChecked(declaration!=null&&declaration.optBoolean("important"));
+        fields.addView(priority,size(-1,-2));
+        AlertDialog dialog=new AlertDialog.Builder(activity).setTitle(rule.optString("selector"))
+                .setView(fields).setNegativeButton("Cancelar",null)
+                .setPositiveButton("Aplicar",null).create();
+        dialog.setOnShowListener(ignored->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            if(!current(token)||selected==null||selected.id!=node||generation!=document) {dialog.dismiss();return;}
+            editRunning=true;
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
+            loader.editInspectorStyle(document,node,ruleId,property.getText().toString(),value.getText().toString(),
+                    priority.isChecked(),new AuroraNativePageLoader.InspectorCallback(){
+                @Override public void onResult(String raw) {
+                    editRunning=false;
+                    if(!current(token)){dialog.dismiss();return;}
+                    try {
+                        JSONObject updated=new JSONObject(raw).getJSONObject("selection");
+                        if(selected!=null&&selected.id==node) applySelection(updated);
+                        status.setText("Estilos actualizados en la página");
+                        dialog.dismiss();
+                    } catch(Exception error){status.setText("CSS: "+error.getMessage());dialog.dismiss();}
+                }
+                @Override public void onError(String message) {
+                    editRunning=false;
+                    if(!current(token)){dialog.dismiss();return;}
+                    value.setError(message);
+                    dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);
+                }
+            });
+        }));
+        dialog.show();
+    }
+
+    private void navigateHistory(int direction) {
+        historyCursor=Math.max(0,Math.min(commandHistory.size(),historyCursor+direction));
+        command.setText(historyCursor==commandHistory.size()?"":commandHistory.get(historyCursor));
+        command.setSelection(command.length());
+    }
+
+    private void submitCommand() {
+        if(commandRunning||!visible||disposed||!hostActive)return;
+        String source=command.getText().toString();
+        if(source.trim().isEmpty())return;
+        if(source.length()>16384){command.setError("Comando demasiado largo");return;}
+        String mode=language.getSelectedItemPosition()==0?"js":"lua";
+        commandHistory.add(source);if(commandHistory.size()>64)commandHistory.remove(0);
+        historyCursor=commandHistory.size();
+        command.setText("");commandRunning=true;executeCommand.setEnabled(false);
+        status.setText("Ejecutando comando…");
+        final long token=epoch;
+        loader.evaluateInspector(mode,source,new AuroraNativePageLoader.InspectorCallback(){
+            @Override public void onResult(String raw) {
+                commandRunning=false;executeCommand.setEnabled(true);
+                if(!current(token))return;
+                try {
+                    JSONObject response=new JSONObject(raw);
+                    consoleEntries=response.getJSONArray("entries");consoleSnapshot=consoleEntries.toString();
+                    renderConsole(true);consoleScroll.post(()->consoleScroll.fullScroll(View.FOCUS_DOWN));
+                    status.setText(response.optBoolean("success")?"Comando ejecutado":"El comando produjo un error");
+                    // User commands can change the DOM; discard old tree pages, retain selection for refresh.
+                    pages.clear();treeRequests.clear();
+                } catch(Exception error){status.setText("Consola: "+error.getMessage());}
+            }
+            @Override public void onError(String message) {
+                commandRunning=false;executeCommand.setEnabled(true);
+                if(current(token)) {status.setText("Consola: "+message);recordPageError(message);}
+            }
+        });
+    }
     void onLinkedViewportScroll() {
         if(visible&&selected!=null){surface.setInspectorBounds(null);handler.removeCallbacks(refreshBounds);handler.postDelayed(refreshBounds,225);}
     }
@@ -656,7 +796,7 @@ final class AuroraDevTools {
         if(visible&&tab==2)renderConsole(true);
     }
     private void refreshConsole() {
-        if(!visible||disposed||!hostActive||consoleRunning)return;
+        if(!visible||disposed||!hostActive||consoleRunning||commandRunning)return;
         final long token=epoch;
         consoleRunning=true;
         loader.inspectConsole(new AuroraNativePageLoader.InspectorCallback() {

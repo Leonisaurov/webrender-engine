@@ -1,10 +1,11 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="dev.aurora.browser"
-    android:versionCode="1"
-    android:versionName="0.1.0">
+    android:versionCode="2"
+    android:versionName="0.1.1">
 
     <uses-sdk android:minSdkVersion="23" android:targetSdkVersion="35" />
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <application
         android:allowBackup="false"
@@ -12,6 +13,8 @@
         android:supportsRtl="true"
         android:theme="@style/AppTheme"
         android:usesCleartextTraffic="true">
+        <provider android:name=".AuroraUpdateProvider" android:authorities="dev.aurora.browser.updates"
+            android:exported="false" android:grantUriPermissions="true" />
         <activity android:name=".ComparisonActivity" android:exported="false"
             android:windowSoftInputMode="adjustResize" />
         <activity android:name=".LabActivity" android:exported="false"

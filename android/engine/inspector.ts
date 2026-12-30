@@ -1,5 +1,7 @@
 import type { RenderEngine } from '../../src/engine/engine';
 import type { DomNode, Element } from '../../src/engine/dom/nodes';
+import { parseStylesheet, type StyleRule } from '../../src/engine/css/parser';
+import { supportsEngineDeclaration } from '../../src/engine/css/supports';
 import type { ComputedStyle } from '../../src/engine/css/cascade';
 import { ClientRectGeometry, createGeometryBudgetContext } from '../../src/engine/layout/client-rects';
 
@@ -9,23 +11,30 @@ const MAX_DEPTH = 128;
 const MAX_STYLE_DECLARATIONS = 512;
 const MAX_STYLE_CHARS = 32768;
 
-type InspectorNode = { id: number; tag: string; label: string; hasChildren: boolean; index: number };
+type InspectorNode = { id: number; tag: string; label: string; hasChildren: boolean; index: number; text?: string };
 type Declaration = { name: string; value: string; important: boolean };
-type InspectorRule = { selector: string; source: string; declarations: Declaration[] };
+type InspectorRule = { selector: string; source: string; declarations: Declaration[]; ruleId: number; editable: boolean };
 const cut = (value: unknown, max = 256): string => typeof value === 'string' ? value.slice(0, max) : '';
 
-/** Trusted host projection only. No DOM wrappers, guest code evaluation, or persistent node references. */
+/** Trusted document projection and bounded CSS editing; never exposed as page globals. */
 export class AndroidInspector {
   private generation = 0;
+  private rules = new WeakMap<StyleRule, number>();
+  private nextRuleId = 1;
+  private ruleId(rule: StyleRule): number {
+    let id = this.rules.get(rule);
+    if (id === undefined) { id = this.nextRuleId++; this.rules.set(rule, id); }
+    return id;
+  }
   constructor(private readonly engine: () => RenderEngine | null) {}
-  reset(): void { this.generation++; }
+  reset(): void { this.generation++; this.rules = new WeakMap(); this.nextRuleId = 1; }
 
   private root(expected: number = this.generation): Element | null {
     if (!Number.isSafeInteger(expected) || expected !== this.generation) return null;
     return this.engine()?.document?.documentElement ?? null;
   }
 
-  private find(root: Element, id: number): Element | null {
+  private find(root: Element, id: number): DomNode | null {
     if (!Number.isSafeInteger(id) || id < 1) return null;
     // Iterative bounded walk; never serialize the whole DOM or retain dead nodes.
     const stack: Array<{ node: DomNode; child: number }> = [{ node: root, child: 0 }];
@@ -36,18 +45,30 @@ export class AndroidInspector {
       if (frame.child >= frame.node.childNodes.length) { stack.pop(); continue; }
       const child = frame.node.childNodes[frame.child++];
       visited++;
-      if (child.nodeType === 1 && child.uid === id) return child as Element;
+      if (child.uid === id) return child;
       if (child.childNodes.length && stack.length < MAX_DEPTH) stack.push({ node: child, child: 0 });
     }
     return null;
   }
 
-  private describe(el: Element, index: number): InspectorNode {
+  private describe(node: DomNode, index: number): InspectorNode {
+    if (node.nodeType !== 1) {
+      const tag = node.nodeType === 3 ? '#text' : node.nodeType === 8 ? '#comment' : '#node';
+      const text = cut(node.nodeValue, 512);
+      const label = tag + ' ' + JSON.stringify(text.length === 512 ? text + '…' : text);
+      return { id: node.uid, tag, label, text, hasChildren: node.childNodes.length > 0, index };
+    }
+    const el = node as Element;
+    let directText = '';
+    for (let i = 0; i < Math.min(el.childNodes.length, 64) && directText.length < 512; i++) {
+      const child = el.childNodes[i];
+      if (child.nodeType === 3) directText += cut(child.nodeValue, 512 - directText.length);
+    }
     const tag = cut(el.tagName, 64);
     const id = cut(el.id, 100);
     const classes = cut(el.getAttribute('class'), 128).trim().split(/\s+/).filter(Boolean).slice(0, 3);
     return { id: el.uid, tag, label: `<${tag}${id ? '#' + id : ''}${classes.length ? '.' + classes.join('.') : ''}>`,
-      hasChildren: el.children.length > 0, index };
+      hasChildren: el.childNodes.length > 0, index, text: directText };
   }
 
   tree(expected = this.generation, parentId = 0, offset = 0) {
@@ -55,7 +76,7 @@ export class AndroidInspector {
     if (!root || !Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(parentId)) return null;
     const parent = parentId === 0 ? null : this.find(root, parentId);
     if (parentId !== 0 && !parent) return null;
-    const children = parent ? parent.children : [root];
+    const children = parent ? parent.childNodes : [root];
     const nodes = children.slice(offset, offset + PAGE_SIZE).map((el, n) => this.describe(el, offset + n));
     return { generation: this.generation, parentId, offset, total: children.length, nodes,
       nextOffset: offset + nodes.length < children.length ? offset + nodes.length : null };
@@ -84,14 +105,15 @@ export class AndroidInspector {
 
   clear() { return { generation: this.generation }; }
 
-  private selection(engine: RenderEngine, root: Element, el: Element) {
-    if (!el.isConnected) return null;
+  private selection(engine: RenderEngine, root: Element, target: DomNode) {
+    if (!target.isConnected) return null;
+    const el = target.nodeType === 1 ? target as Element : null;
     const ancestors: InspectorNode[] = [];
-    let cursor: Element | null = el;
+    let cursor: DomNode | null = target;
     let selected: InspectorNode | null = null;
     for (let depth = 0; cursor && depth < MAX_DEPTH; depth++) {
-      const parent: Element | null = cursor.parentElement;
-      const node = this.describe(cursor, parent ? parent.children.indexOf(cursor) : 0);
+      const parent: DomNode | null = cursor.parentNode;
+      const node = this.describe(cursor, cursor === root ? 0 : parent ? parent.childNodes.indexOf(cursor) : 0);
       if (!selected) selected = node;
       else ancestors.push(node);
       if (cursor === root) break;
@@ -103,6 +125,7 @@ export class AndroidInspector {
     // Same viewport geometry used by the JS/Lua CSSOM APIs, including scroll and transforms.
     let bounds: { x: number; y: number; width: number; height: number } | null = null;
     try {
+      if (!el) throw new Error('No element box');
       const geometry = new ClientRectGeometry(engine);
       const budget = { maxWork: 32768, maxResults: 1024, operation: 'Android inspector geometry' };
       const accounting = createGeometryBudgetContext(budget);
@@ -128,24 +151,16 @@ export class AndroidInspector {
     // Inline declarations first; the engine's matching stylesheet rules follow. No claims
     // that every matched declaration wins: the separate computed list contains cascade results.
     const inline: Declaration[] = [];
-    for (const [name, value] of el.style?.entries?.() ?? []) {
-      const d = declaration(name, value, el.style.getPropertyPriority(name) === 'important');
+    for (const [name, value] of el?.style?.entries?.() ?? []) {
+      const d = declaration(name, el!.style.getPropertyValue(name), el!.style.getPropertyPriority(name) === 'important');
       if (!d) break;
       inline.push(d);
     }
-    if (inline.length) matched.push({ selector: 'element.style', source: 'inline', declarations: inline });
-    const cs = el._computedStyle as ComputedStyle | undefined;
-    if (cs) {
-      // Keep both authored and computed lists useful even for a very large rule.
-      let count = 0;
-      for (const [name, value] of cs.longhands) {
-        if (count++ >= 384) { truncated = true; break; }
-        const d = declaration(name, value);
-        if (!d) break;
-        computed.push({ name: d.name, value: d.value });
-      }
-    }
-    for (const entry of el._usedRules ?? []) {
+    if (el) matched.push({ selector: 'element.style', source: 'inline', declarations: inline, ruleId: 0, editable: true });
+    const seen = new Set<StyleRule>();
+    for (const entry of el?._usedRules ?? []) {
+      if (seen.has(entry.rule)) continue;
+      seen.add(entry.rule);
       if (matched.length >= 64 || chars >= MAX_STYLE_CHARS || declarations >= MAX_STYLE_DECLARATIONS) {
         truncated = true; break;
       }
@@ -157,9 +172,61 @@ export class AndroidInspector {
         if (!d) break;
         values.push(d);
       }
-      if (values.length) matched.push({ selector, source, declarations: values });
+      const editable = engine.styleSheets.some(sheet => sheet.rules.includes(entry.rule));
+      matched.push({ selector, source: editable ? source || 'stylesheet' : 'user agent', declarations: values, ruleId: this.ruleId(entry.rule), editable });
+    }
+    const cs = el?._computedStyle as ComputedStyle | undefined;
+    if (cs) {
+      // Keep both authored and computed lists useful even for a very large rule.
+      let count = 0;
+      for (const [name, value] of cs.longhands) {
+        if (count++ >= 384) { truncated = true; break; }
+        const d = declaration(name, value);
+        if (!d) break;
+        computed.push({ name: d.name, value: d.value });
+      }
     }
     return { generation: this.generation, selected, ancestors, bounds, computed, matched, truncated };
+  }
+
+  edit(expected: number, nodeId: number, ruleId: number, rawName: string, rawValue: string, important: boolean) {
+    const engine = this.engine(), root = this.root(expected);
+    const target = root && this.find(root, nodeId);
+    if (!engine || !target || target.nodeType !== 1) throw new Error('Elemento no disponible');
+    if (!Number.isSafeInteger(ruleId) || typeof rawName !== 'string' || typeof rawValue !== 'string' ||
+        rawName.length > 128 || rawValue.length > 4096 || typeof important !== 'boolean') {
+      throw new Error('Declaración inválida');
+    }
+    const name = rawName.trim().startsWith('--') ? rawName.trim() : rawName.trim().toLowerCase();
+    const value = rawValue.trim();
+    if (!/^(?:--[\w-]+|[a-z][a-z0-9-]*)$/.test(name) || (value && !supportsEngineDeclaration(name, value))) {
+      throw new Error('Propiedad o valor CSS no compatible');
+    }
+    const parsed = value ? parseStylesheet('.aurora-inspector { ' + name + ': ' + value +
+      (important ? ' !important' : '') + '; }', null).rules : [];
+    const candidate = parsed[0] as StyleRule | undefined;
+    if (value && (parsed.length !== 1 || candidate?.declarations?.length !== 1 ||
+        candidate.declarations[0].prop !== name || candidate.declarations[0].important !== important)) {
+      throw new Error('Introduce una única declaración CSS válida');
+    }
+    const el = target as Element;
+    engine.flushLayout();
+    if (ruleId === 0) {
+      if (value) el.style.setProperty(name, value, important ? 'important' : '');
+      else el.style.removeProperty(name);
+    } else {
+      const rule = el._usedRules?.find(entry => this.rules.get(entry.rule) === ruleId)?.rule as StyleRule | undefined;
+      if (!rule || !engine.styleSheets.some(sheet => sheet.rules.includes(rule))) {
+        throw new Error('Regla no editable o desactualizada. Actualiza la selección.');
+      }
+      const index = rule.declarations.findIndex(decl => decl.prop === name);
+      const next = rule.declarations.filter(decl => decl.prop !== name);
+      if (value) next.splice(index < 0 ? next.length : Math.min(index, next.length), 0, candidate!.declarations[0]);
+      rule.declarations = next;
+      engine.invalidate('style');
+    }
+    engine.flushLayout();
+    return this.selection(engine, root!, el);
   }
 
   console() {

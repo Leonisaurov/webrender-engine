@@ -57,6 +57,12 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             main = startActivitySync(new Intent().setClassName(PACKAGE, PACKAGE + ".MainActivity")
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             phase("main-started");
+            Class<?> updateFixtures=main.getClassLoader().loadClass(PACKAGE+".AuroraUpdateFixtureTest");
+            String updateResult=(String)updateFixtures.getMethod("run",android.content.Context.class,String.class)
+                    .invoke(null,main,getContext().getApplicationInfo().sourceDir);
+            require("AURORA_ANDROID_UPDATE_FIXTURES_OK".equals(updateResult),"Updater security fixture failed");
+            result.putString("updater",updateResult);
+            phase("update-fixtures-ok");
             require(view(main, "Web address", EditText.class) != null, "Missing existing address input");
             require(view(main, "Load the HTTP or HTTPS address with Aurora", Button.class) != null, "Missing existing Load");
             phase("devtools-main-open");
@@ -110,6 +116,22 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             tapView(view(lab,"DevTools Console",Button.class));
             View console=view(lab,"Console entries",View.class);
             waitForUi("Actual Lua console message",()->console!=null&&console.isShown()&&uiTextContains(console,"Grimorio listo"));
+            android.widget.EditText consoleCommand=view(lab,"Console command",android.widget.EditText.class);
+            Button executeConsole=view(lab,"Execute console command",Button.class);
+            require(consoleCommand!=null&&executeConsole!=null,"Interactive console controls absent");
+            onMainBounded(()->{consoleCommand.setText("answer = 41");executeConsole.performClick();});
+            waitForUi("Lua statement evaluated",()->uiTextContains(console,"Lua ←"));
+            onMainBounded(()->{consoleCommand.setText("answer+1");executeConsole.performClick();});
+            waitForUi("Lua persistent console expression",()->uiTextContains(console,"Lua ← 42"));
+            android.widget.Spinner consoleLanguage=view(lab,"Console language",android.widget.Spinner.class);
+            onMainBounded(()->{consoleLanguage.setSelection(0);consoleCommand.setText("var answer = 41");executeConsole.performClick();});
+            waitForUi("Guest JS statement evaluated",()->uiTextContains(console,"JS ←"));
+            onMainBounded(()->{consoleCommand.setText("answer+1");executeConsole.performClick();});
+            waitForUi("Guest JS persistent console expression",()->uiTextContains(console,"JS ← 42"));
+            onMainBounded(()->{consoleCommand.setText("document.getElementById('summon').textContent = 'DevTools OK'");executeConsole.performClick();});
+            waitForSurface(surface,"DevTools OK",15);
+            onMainBounded(()->{consoleCommand.setText("document.getElementById('summon').textContent = 'Invocar'");executeConsole.performClick();});
+            waitForSurface(surface,"Invocar",15);
             tapView(view(lab,"DevTools Elements",Button.class));
             tapView(view(lab,"Inspect element visually",Button.class)); // restore normal user input
             tapView(view(lab,"Close Aurora DevTools",Button.class));
