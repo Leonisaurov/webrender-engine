@@ -277,5 +277,33 @@ try{
   await page.waitForFunction(()=>window.__ENGINE__?.ready && window.__ENGINE__.document?.getElementById('power')?.textContent==='2' && window.__ENGINE__.document?.getElementById('rate')?.textContent==='1' && !document.getElementById('play-run').disabled,null,{timeout:30000});
   assert.equal(await page.evaluate(()=>window.__ENGINE__.consoleEntries.filter(e=>e.level==='error').length),0);
   console.log('PLAYGROUND_CLAVOPOLIS_OK');
+  // Migrate a pre-upgrade user draft, preserve it while playing an example,
+  // and fork subsequent edited examples to a different custom slot.
+  const legacy={html:'<main id="private-draft">Mi borrador</main>',css:'main { color: gold; }',lua:'print("BORRADOR_LEGACY")'};
+  await page.evaluate(legacy=>{
+    localStorage.removeItem('aurora-playground-workspace-v2');
+    localStorage.setItem('aurora-playground-draft-v1',JSON.stringify(legacy));
+  },legacy);
+  await page.goto(base+'playground.html?draft-test=migration',{waitUntil:'domcontentloaded',timeout:30000});
+  await page.waitForFunction(()=>window.__ENGINE__?.ready && !document.getElementById('play-run').disabled && document.getElementById('console-output').textContent.includes('BORRADOR_LEGACY'),null,{timeout:30000});
+  assert.equal(await page.evaluate(()=>document.getElementById('play-example').value),'custom-1');
+  assert.deepEqual(await page.evaluate(()=>Object.fromEntries(['html','css','lua'].map(key=>[key,document.getElementById('play-'+key).value]))),legacy);
+  await page.evaluate(()=>{document.getElementById('play-example').value='clavopolis';document.getElementById('play-load-example').click();});
+  await page.waitForFunction(()=>window.__ENGINE__?.ready && window.__ENGINE__.document?.getElementById('stock') && !document.getElementById('play-run').disabled,null,{timeout:30000});
+  assert.equal(await page.evaluate(()=>document.getElementById('play-example').value),'clavopolis');
+  await page.evaluate(()=>{document.getElementById('play-example').value='custom-1';document.getElementById('play-load-example').click();});
+  await page.waitForFunction(()=>window.__ENGINE__?.ready && window.__ENGINE__.document?.getElementById('private-draft') && !document.getElementById('play-run').disabled,null,{timeout:30000});
+  assert.deepEqual(await page.evaluate(()=>Object.fromEntries(['html','css','lua'].map(key=>[key,document.getElementById('play-'+key).value]))),legacy);
+  await page.evaluate(()=>{document.getElementById('play-example').value='counter';document.getElementById('play-load-example').click();});
+  await page.waitForFunction(()=>window.__ENGINE__?.ready && window.__ENGINE__.document?.getElementById('value') && !document.getElementById('play-run').disabled,null,{timeout:30000});
+  await page.evaluate(()=>{const field=document.getElementById('play-lua');field.value='print("SEGUNDO_BORRADOR")';field.dispatchEvent(new Event('input',{bubbles:true}));});
+  assert.equal(await page.evaluate(()=>document.getElementById('play-example').value),'custom-2');
+  await page.goto(base+'playground.html?draft-test=persistence',{waitUntil:'domcontentloaded',timeout:30000});
+  await page.waitForFunction(()=>window.__ENGINE__?.ready && !document.getElementById('play-run').disabled && document.getElementById('console-output').textContent.includes('SEGUNDO_BORRADOR'),null,{timeout:30000});
+  assert.equal(await page.evaluate(()=>document.getElementById('play-example').value),'custom-2');
+  await page.evaluate(()=>{document.getElementById('play-example').value='custom-1';document.getElementById('play-load-example').click();});
+  await page.waitForFunction(()=>window.__ENGINE__?.ready && window.__ENGINE__.document?.getElementById('private-draft') && !document.getElementById('play-run').disabled,null,{timeout:30000});
+  assert.deepEqual(await page.evaluate(()=>Object.fromEntries(['html','css','lua'].map(key=>[key,document.getElementById('play-'+key).value]))),legacy);
+  console.log('PLAYGROUND_CUSTOM_DRAFTS_OK');
   console.log('PAGES_PREVIEW_SMOKE_OK');
 }finally{await browser?.close();server.kill();await rm(root,{recursive:true,force:true});}

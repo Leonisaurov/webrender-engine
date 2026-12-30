@@ -5,7 +5,8 @@ const fields={html:document.getElementById('play-html'),css:document.getElementB
 const runButton=document.getElementById('play-run');
 const state=document.getElementById('play-state');
 const selection=document.getElementById('play-example');
-const storageKey='aurora-playground-draft-v1';
+const legacyStorageKey='aurora-playground-draft-v1';
+const workspaceKey='aurora-playground-workspace-v2';
 let codeEditor=null;
 const examples={
 clavopolis,
@@ -169,10 +170,89 @@ for id, name in pairs(names) do
 end
 print("Constelaciones listas")`}
 };
-function values(){ return {html:fields.html.value,css:fields.css.value,lua:fields.lua.value}; }
-function save(){try{localStorage.setItem(storageKey,JSON.stringify(values()));return true;}catch{return false;}}
-function restore(){try{const data=JSON.parse(localStorage.getItem(storageKey)||'null');if(data&&Object.keys(fields).every(k=>typeof data[k]==='string'&&data[k].length<=100000))return data;}catch{}return null;}
-function setValues(data){for(const key of Object.keys(fields))fields[key].value=data[key];codeEditor?.replaceAll();}
+function values(){return {html:fields.html.value,css:fields.css.value,lua:fields.lua.value};}
+const languages=Object.keys(fields);
+const validCode=data=>data&&languages.every(k=>typeof data[k]==='string'&&data[k].length<=100000);
+const sameCode=(a,b)=>!!a&&!!b&&languages.every(k=>a[k]===b[k]);
+const ownExample=id=>Object.prototype.hasOwnProperty.call(examples,id);
+let drafts=[];
+let active='runes';
+let switching=false;
+let draftsGroup=null;
+
+function readStorage(key){
+  try{return JSON.parse(localStorage.getItem(key)||'null');}catch{return null;}
+}
+function activeDraft(){return drafts.find(d=>d.id===active);}
+function addDraft(code){
+  // Fork an edited example into a separate slot: do not overwrite another draft.
+  const existing=new Set(drafts.map(d=>d.id));
+  let number=1;
+  while(existing.has('custom-'+number))number++;
+  const draft={id:'custom-'+number,code:{...code}};
+  drafts.push(draft);
+  return draft;
+}
+function refreshPicker(){
+  if(!draftsGroup){
+    draftsGroup=document.createElement('optgroup');
+    draftsGroup.label='Tus borradores';
+    selection.prepend(draftsGroup);
+  }
+  draftsGroup.replaceChildren();
+  for(const draft of drafts){
+    const option=document.createElement('option');
+    option.value=draft.id;
+    const number=draft.id.slice('custom-'.length);
+    option.textContent=number==='1'?'Mi código':'Mi código '+number;
+    draftsGroup.append(option);
+  }
+  if(!drafts.length){
+    const option=document.createElement('option');
+    option.value='custom-new';
+    option.textContent='Mi código (nuevo)';
+    draftsGroup.append(option);
+  }
+  selection.value=active;
+}
+function restore(){
+  const workspace=readStorage(workspaceKey);
+  if(workspace&&Array.isArray(workspace.drafts)){
+    const ids=new Set();
+    drafts=workspace.drafts.filter(d=>{
+      if(!d||!/^custom-[1-9][0-9]*$/.test(d.id)||ids.has(d.id)||!validCode(d.code))return false;
+      ids.add(d.id);
+      return true;
+    });
+    active=typeof workspace.active==='string'&&(ownExample(workspace.active)||ids.has(workspace.active))?workspace.active:'runes';
+    return activeDraft()?.code||examples[active];
+  }
+  // Older releases saved just one mutable draft. Migrate it without deleting
+  // or altering its original storage entry.
+  const legacy=readStorage(legacyStorageKey);
+  if(validCode(legacy)){
+    const example=Object.keys(examples).find(id=>sameCode(legacy,examples[id]));
+    if(example)active=example;
+    else active=addDraft(legacy).id;
+    return legacy;
+  }
+  return examples.runes;
+}
+function save(){
+  const code=values();
+  if(activeDraft())activeDraft().code=code;
+  else if(!ownExample(active)||!sameCode(code,examples[active])){
+    active=addDraft(code).id;
+    refreshPicker();
+  }
+  try{localStorage.setItem(workspaceKey,JSON.stringify({active,drafts}));return true;}
+  catch{return false;}
+}
+function setValues(data){
+  switching=true;
+  try{for(const key of languages)fields[key].value=data[key];codeEditor?.replaceAll();}
+  finally{switching=false;}
+}
 function compose() {
   const {html,css,lua}=values();
   // These editors are document fragments, not HTML injected into the host.
@@ -185,11 +265,11 @@ async function run(){
   if(running||typeof window.__auroraRunPlayground!=='function')return;
   let source;
   try{source=compose();}catch(error){state.textContent=error.message;return;}
-  running=true;runButton.disabled=true;state.textContent='Ejecutando…';save();
+  running=true;runButton.disabled=true;state.textContent='Ejecutando…';const persisted=save();
   try{
     await window.__auroraRunPlayground(source);
     const errors=window.__ENGINE__?.consoleEntries?.filter(entry=>entry.level==='error').length||0;
-    state.textContent=errors?'Consulta la consola':'Listo · Lua';
+    state.textContent=errors?'Consulta la consola':persisted?'Listo · Lua':'Listo · borradores en memoria';
   }catch(error){state.textContent=error.message||'Error';}
   finally{running=false;runButton.disabled=false;}
 }
@@ -204,14 +284,24 @@ function setTab(lang,focus=false){
 }
 const tabs=[...document.querySelectorAll('.play-tabs [data-language]')];
 for(const [index,button] of tabs.entries()){button.addEventListener('click',()=>setTab(button.dataset.language,true));button.addEventListener('keydown',event=>{const next=event.key==='ArrowLeft'?(index+tabs.length-1)%tabs.length:event.key==='ArrowRight'?(index+1)%tabs.length:event.key==='Home'?0:event.key==='End'?tabs.length-1:-1;if(next>=0){event.preventDefault();setTab(tabs[next].dataset.language);tabs[next].focus();}});}
-const changed=()=>{state.textContent=save()?'Borrador guardado':'Borrador en memoria';};
+const changed=()=>{if(!switching)state.textContent=save()?'Borrador guardado':'Borrador en memoria';};
 for(const [lang,field] of Object.entries(fields))field.addEventListener('input',()=>{codeEditor?.syncField(lang);changed();});
 document.addEventListener('keydown',event=>{if((event.ctrlKey||event.metaKey)&&event.key==='Enter'){event.preventDefault();void run();}});
 runButton.addEventListener('click',run);
 document.getElementById('play-load-example').addEventListener('click',()=>{
   if(running)return;
-  if(!confirm('¿Reemplazar los tres editores por este ejemplo? Puedes exportar tu borrador antes.'))return;
-  setValues(examples[selection.value]);save();void run();
+  const requested=selection.value;
+  // Save the active slot before opening another. Failed persistent storage
+  // never discards the in-memory draft.
+  save();
+  if(requested==='custom-new'){
+    active=addDraft({html:'<main>\n  <h1>Mi página</h1>\n</main>',css:'',lua:''}).id;
+  }else if(ownExample(requested)||drafts.some(d=>d.id===requested))active=requested;
+  else return;
+  setValues(activeDraft()?.code||examples[active]);
+  refreshPicker();
+  save();
+  void run();
 });
 document.getElementById('play-fit').addEventListener('click',()=>{
   window.__auroraFitPlayground?.();
@@ -222,7 +312,9 @@ document.getElementById('play-export').addEventListener('click',()=>{
     const a=document.createElement('a');a.href=url;a.download='aurora-playground.html';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
   }catch(error){state.textContent=error.message;}
 });
-setValues(restore()||examples.runes);
+setValues(restore());
+refreshPicker();
+save();
 codeEditor=setupCodeEditor({mount:document.getElementById('play-code-editor'),fields,onChange:changed,onRun:()=>void run()});
 setTab('html');
 window.__auroraFocusLuaLine=line=>{setTab('lua',true);codeEditor?.gotoLine(line);};
