@@ -32,6 +32,7 @@ final class AuroraNativePageLoader implements AutoCloseable {
         void onError(String message);
         default void onNavigationRequested(String address) {}
         default void onTextInputState(String json) {}
+        default void onPageErrors(String json) {}
     }
 
     private static final long EVALUATION_BUDGET_MS = 40_000;
@@ -189,6 +190,8 @@ final class AuroraNativePageLoader implements AutoCloseable {
                     callback.onDisplayList(displayList);
                     callback.onTextInputState(runtime.evaluate(
                             "AuroraAndroid.textInputState()", "android-text-input-state.js", EVALUATION_BUDGET_MS));
+                    if (luaOnly) callback.onPageErrors(runtime.evaluate(
+                            "JSON.stringify(AuroraAndroid.getPageErrors())", "android-lua-page-errors.js", EVALUATION_BUDGET_MS));
                 }
             } catch (Exception | LinkageError error) {
                 pageLoaded = false;

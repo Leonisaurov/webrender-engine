@@ -118,6 +118,14 @@ final class AuroraPreview implements AutoCloseable {
             }
             @Override public void onError(String error) { ui(() -> listener.onError(error)); }
             @Override public void onNavigationRequested(String url) { ui(() -> listener.onNavigation(url)); }
+            @Override public void onPageErrors(String json) {
+                ui(() -> {
+                    try {
+                        org.json.JSONArray errors = new org.json.JSONArray(json);
+                        if (errors.length() > 0) listener.onError(errors.getString(errors.length() - 1));
+                    } catch (JSONException error) { listener.onError("Invalid Lua diagnostics: " + error.getMessage()); }
+                });
+            }
             @Override public void onTextInputState(String json) {
                 ui(() -> {
                     boolean was = view.isTextInputActive();
