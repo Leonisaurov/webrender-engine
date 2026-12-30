@@ -1,12 +1,12 @@
 {
   "schemaVersion": 1,
-  "sourceDigest": "74b535f4f454c7cde545c3cc44a204a560b6416442a460d78b4d6cd047cdc337",
+  "sourceDigest": "14ceaa3bdc87c3d990bf0a4c91606dfec5b6a0bfc5d6bf781e08614630d4ed65",
   "groups": [
     {
       "id": "property-registry",
       "area": "Property declarations, defaults, shorthands, CSS.supports and gap aliases",
       "auditStatus": "reviewed-source-paths",
-      "notes": "Name and shorthand registry paths are inspected. Property-specific grammar dispatch remains distributed through supports.ts and styledecl.ts.",
+      "notes": "Name, shorthand, UA stylesheet and bidi support paths are fingerprinted. Property-specific grammar dispatch remains distributed through supports.ts and styledecl.ts.",
       "files": [
         {
           "path": "src/engine/css/cascade.ts",
@@ -27,20 +27,40 @@
           "path": "src/engine/css/supports.ts",
           "sha256": "106a308ba08beca39c1f7ac28d285df6a7e61560c8f9cb47a054ffe344e0c020",
           "bytes": 62102
+        },
+        {
+          "path": "src/engine/css/uasheet.ts",
+          "sha256": "bf129870f8c35874572de70e6d81910e552c79fbae179f64074e8dac892a74c6",
+          "bytes": 8596
+        },
+        {
+          "path": "src/engine/css/unicode-bidi.ts",
+          "sha256": "053368b116fadaa8310c54560088f28b13732f0ef73a114453488ae9a1c8716c",
+          "bytes": 8281
         }
       ],
-      "fingerprint": "a44672a31039db35cd0a03ce1fb470e7448e439579656726d1d0fad0009332fc"
+      "fingerprint": "9fb870b432aebd1e0f1eb089e85b811cb7b3ef626bef02b35dbcab465681fca9"
     },
     {
       "id": "tokenization-parsing-selectors",
       "area": "Tokenization, stylesheet/declaration parsing, selector parsing and matching",
       "auditStatus": "reviewed-primary-entry-points",
-      "notes": "Conditional and nested rule branches are enumerated. Attribute and functional selector grammar has further nested dispatch and is not exhaustively enumerated here.",
+      "notes": "Conditional/nested rule and language-range paths are fingerprinted. Attribute and functional selector grammar has further nested dispatch and is not exhaustively enumerated here.",
       "files": [
         {
           "path": "src/engine/css/counter-styles.ts",
           "sha256": "22179de31a6b62aaf6531b405556608f37bd865343114a41c70a7f3b71b3ffb6",
           "bytes": 16495
+        },
+        {
+          "path": "src/engine/css/language-registry.ts",
+          "sha256": "b705298e731ae91dcb5c97fecb6f648913fa69583b918c9370151e52333c8df1",
+          "bytes": 5628
+        },
+        {
+          "path": "src/engine/css/language.ts",
+          "sha256": "07230fa70f9b48efb16489558e4a8bcc4a85ccecf05fd49c6fbcee41d9b209bc",
+          "bytes": 8394
         },
         {
           "path": "src/engine/css/matcher.ts",
@@ -68,7 +88,7 @@
           "bytes": 5514
         }
       ],
-      "fingerprint": "732f1c0d550d80bfb2bdcf6419fec96f55fd81e0efa5bcf2f8d08fe44caffeaa"
+      "fingerprint": "2e0d3d7756d3ae4be4b47059a794b678bfeda06d25400e238ce7ef3653a7a22a"
     },
     {
       "id": "value-grammars",
@@ -97,6 +117,11 @@
           "bytes": 4326
         },
         {
+          "path": "src/engine/css/preserve-3d.ts",
+          "sha256": "846aa4b7043b94b1010472592a479034e2dac3e3e271ce95b4c6c0a29aa24032",
+          "bytes": 1117
+        },
+        {
           "path": "src/engine/css/shape-function.ts",
           "sha256": "540aac8abced124d7d6ce7f862cdb5c663750e0a438f079580eee4c5b3d489ed",
           "bytes": 10069
@@ -107,7 +132,7 @@
           "bytes": 121077
         }
       ],
-      "fingerprint": "9998f32bb268492afd7e70d03092b0fca954ef58c63446c77a17c3e36655ed29"
+      "fingerprint": "f6bc8ffdb56fd4af44d32a0554547307086376f3a953d4f839ea59b9f921adb3"
     },
     {
       "id": "cssom-registration-exposure",
@@ -170,6 +195,11 @@
           "bytes": 123029
         },
         {
+          "path": "src/engine/layout/inner-text.ts",
+          "sha256": "afa8fa11efcfa6bef5e4b76a1b87393bc5054d02c8e1efbb3fb13b5aa6e587f5",
+          "bytes": 7227
+        },
+        {
           "path": "src/engine/layout/layout.ts",
           "sha256": "15399c5c715ccdcafeabb37e78bc70fabe92fa4a0635ccffbae19ff951d03fdb",
           "bytes": 217214
@@ -190,7 +220,7 @@
           "bytes": 42625
         }
       ],
-      "fingerprint": "950b71d0d56ddc41cd3d0accc8e09512a527c5c82e5c691c20b0e9ffbcc287a8"
+      "fingerprint": "22b868caea92fbe5ebccc58c796deebf9eccbec682e877190ed55208afe5b202"
     },
     {
       "id": "painting-svg-consumers",

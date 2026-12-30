@@ -5,24 +5,24 @@
       "id": "property-registry",
       "area": "Property declarations, defaults, shorthands, CSS.supports and gap aliases",
       "auditStatus": "reviewed-source-paths",
-      "files": ["src/engine/css/cascade.ts", "src/engine/css/supports.ts", "src/engine/css/styledecl.ts", "src/engine/css/gap-rules.ts"],
-      "symbols": ["INITIAL_VALUES", "SHORTHANDS", "expandShorthand", "expandWideDeclaration", "hasSupportedProperty", "supportsDeclaration", "supportsEngineDeclaration", "canonicalGapProperty", "gapRuleShorthands"],
-      "notes": "Name and shorthand registry paths are inspected. Property-specific grammar dispatch remains distributed through supports.ts and styledecl.ts."
+      "files": ["src/engine/css/cascade.ts", "src/engine/css/supports.ts", "src/engine/css/styledecl.ts", "src/engine/css/gap-rules.ts", "src/engine/css/uasheet.ts", "src/engine/css/unicode-bidi.ts"],
+      "symbols": ["INITIAL_VALUES", "SHORTHANDS", "expandShorthand", "expandWideDeclaration", "hasSupportedProperty", "supportsDeclaration", "supportsEngineDeclaration", "canonicalGapProperty", "gapRuleShorthands", "UA_STYLESHEET_CSS", "strongBidiDirection"],
+      "notes": "Name, shorthand, UA stylesheet and bidi support paths are fingerprinted. Property-specific grammar dispatch remains distributed through supports.ts and styledecl.ts."
     },
     {
       "id": "tokenization-parsing-selectors",
       "area": "Tokenization, stylesheet/declaration parsing, selector parsing and matching",
       "auditStatus": "reviewed-primary-entry-points",
-      "files": ["src/engine/css/tokenizer.ts", "src/engine/css/parser.ts", "src/engine/css/counter-styles.ts", "src/engine/css/selector.ts", "src/engine/css/matcher.ts", "src/engine/css/supports.ts"],
-      "symbols": ["tokenizeCss", "parseStylesheet", "parseCounterStyleRule", "parseSelectorList", "parseComplex", "matchForStyle", "selectorPseudoClasses", "selectorPseudoElements"],
-      "notes": "Conditional and nested rule branches are enumerated. Attribute and functional selector grammar has further nested dispatch and is not exhaustively enumerated here."
+      "files": ["src/engine/css/tokenizer.ts", "src/engine/css/parser.ts", "src/engine/css/counter-styles.ts", "src/engine/css/selector.ts", "src/engine/css/matcher.ts", "src/engine/css/supports.ts", "src/engine/css/language-registry.ts", "src/engine/css/language.ts"],
+      "symbols": ["tokenizeCss", "parseStylesheet", "parseCounterStyleRule", "parseSelectorList", "parseComplex", "matchForStyle", "selectorPseudoClasses", "selectorPseudoElements", "parseCssLanguageRanges", "LANGUAGE_PREFERRED_VALUES"],
+      "notes": "Conditional/nested rule and language-range paths are fingerprinted. Attribute and functional selector grammar has further nested dispatch and is not exhaustively enumerated here."
     },
     {
       "id": "value-grammars",
       "area": "Value parsing, resolution, functions, units, colors, images and environment values",
       "auditStatus": "reviewed-primary-entry-points",
-      "files": ["src/engine/css/values.ts", "src/engine/css/environment.ts", "src/engine/css/image-functions.ts", "src/engine/css/image-set.ts", "src/engine/css/shape-function.ts", "src/engine/css/clip-path.ts"],
-      "symbols": ["parseLengthValue", "parseCalcExpression", "resolveLength", "resolveCalc", "parseColor", "parseGradient", "parseTransform", "parseTransformProperties", "environmentFunctions", "parseImageSet", "parseCssShapeFunction"],
+      "files": ["src/engine/css/values.ts", "src/engine/css/environment.ts", "src/engine/css/image-functions.ts", "src/engine/css/image-set.ts", "src/engine/css/shape-function.ts", "src/engine/css/clip-path.ts", "src/engine/css/preserve-3d.ts"],
+      "symbols": ["parseLengthValue", "parseCalcExpression", "resolveLength", "resolveCalc", "parseColor", "parseGradient", "parseTransform", "parseTransformProperties", "environmentFunctions", "parseImageSet", "parseCssShapeFunction", "hasPreserved3DContext"],
       "notes": "Grammar families and implementation dispatch entry points are recorded; every property-specific grammar branch and every color/image subfunction is not yet exhaustively indexed."
     },
     {
@@ -37,8 +37,8 @@
       "id": "layout-consumers",
       "area": "Layout and geometry consumers",
       "auditStatus": "path-inventoried-not-property-complete",
-      "files": ["src/engine/layout/layout.ts", "src/engine/layout/box.ts", "src/engine/layout/flexbox.ts", "src/engine/layout/grid.ts", "src/engine/layout/table.ts", "src/engine/layout/replaced.ts", "src/engine/css/containing-block.ts", "src/engine/layout/client-rects.ts", "src/engine/layout/scroll-anchoring.ts"],
-      "symbols": ["LayoutEngine", "layoutFlex", "layoutGrid", "ClientRectGeometry"],
+      "files": ["src/engine/layout/layout.ts", "src/engine/layout/box.ts", "src/engine/layout/flexbox.ts", "src/engine/layout/grid.ts", "src/engine/layout/table.ts", "src/engine/layout/replaced.ts", "src/engine/layout/inner-text.ts", "src/engine/css/containing-block.ts", "src/engine/layout/client-rects.ts", "src/engine/layout/scroll-anchoring.ts"],
+      "symbols": ["LayoutEngine", "layoutFlex", "layoutGrid", "ClientRectGeometry", "innerTextFor"],
       "notes": "Consumer modules are identified and fingerprinted. A complete property-to-consumer call graph has not been built."
     },
     {

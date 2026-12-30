@@ -2,19 +2,19 @@
   "schemaVersion": 2,
   "title": "Aurora CSS source inventory",
   "inventoryRevision": "source-derived-v2",
-  "sourceDigest": "74b535f4f454c7cde545c3cc44a204a560b6416442a460d78b4d6cd047cdc337",
+  "sourceDigest": "14ceaa3bdc87c3d990bf0a4c91606dfec5b6a0bfc5d6bf781e08614630d4ed65",
   "sourceGroups": [
     {
       "id": "property-registry",
-      "fingerprint": "a44672a31039db35cd0a03ce1fb470e7448e439579656726d1d0fad0009332fc"
+      "fingerprint": "9fb870b432aebd1e0f1eb089e85b811cb7b3ef626bef02b35dbcab465681fca9"
     },
     {
       "id": "tokenization-parsing-selectors",
-      "fingerprint": "732f1c0d550d80bfb2bdcf6419fec96f55fd81e0efa5bcf2f8d08fe44caffeaa"
+      "fingerprint": "2e0d3d7756d3ae4be4b47059a794b678bfeda06d25400e238ce7ef3653a7a22a"
     },
     {
       "id": "value-grammars",
-      "fingerprint": "9998f32bb268492afd7e70d03092b0fca954ef58c63446c77a17c3e36655ed29"
+      "fingerprint": "f6bc8ffdb56fd4af44d32a0554547307086376f3a953d4f839ea59b9f921adb3"
     },
     {
       "id": "cssom-registration-exposure",
@@ -22,7 +22,7 @@
     },
     {
       "id": "layout-consumers",
-      "fingerprint": "950b71d0d56ddc41cd3d0accc8e09512a527c5c82e5c691c20b0e9ffbcc287a8"
+      "fingerprint": "22b868caea92fbe5ebccc58c796deebf9eccbec682e877190ed55208afe5b202"
     },
     {
       "id": "painting-svg-consumers",
