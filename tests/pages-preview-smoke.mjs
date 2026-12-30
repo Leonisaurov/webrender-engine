@@ -277,6 +277,7 @@ try{
   await page.waitForFunction(()=>window.__ENGINE__.document.getElementById('strike').getAttribute('data-swing')==='idle',null,{timeout:5000});
   const stat=async id=>page.evaluate(id=>window.__ENGINE__.document.getElementById(id).textContent,id);
   const swing=async()=>{
+    await page.waitForFunction(()=>Number(window.__ENGINE__.document.getElementById('stamina-label').textContent.split(' / ')[0])>=9,null,{timeout:10000});
     await gameClick('strike');
     await page.waitForFunction(()=>window.__ENGINE__.document.getElementById('strike').getAttribute('data-swing')==='idle',null,{timeout:4000});
     // Completion is a DOM event, while geometry is committed by Aurora on a
@@ -348,6 +349,7 @@ try{
   console.log('PLAYGROUND_CLAVOPOLIS_CREW_COST_OK');
   // Measure actual Lua-driven swing duration at base and upgraded cadence.
   const timedSwing=async()=>{
+    await page.waitForFunction(()=>Number(window.__ENGINE__.document.getElementById('stamina-label').textContent.split(' / ')[0])>=9,null,{timeout:10000});
     const start=performance.now();
     await gameClick('strike');
     await page.waitForFunction(()=>window.__ENGINE__.document.getElementById('strike').getAttribute('data-swing')==='idle',null,{timeout:4000});
@@ -394,6 +396,14 @@ try{
   assert.equal(await stat('stamina-label'),'92 / 115');
   assert.match(await stat('feedback'),/Dedo golpeado · -23 resistencia/);
   console.log('PLAYGROUND_CLAVOPOLIS_MISS_PENALTY_OK');
+  for(let i=0;i<4;i++)await timedSwing();
+  assert.equal(await stat('stamina-label'),'0 / 115');
+  await gameClick('strike');
+  assert.equal(await page.evaluate(()=>window.__ENGINE__.document.getElementById('strike').getAttribute('data-swing')),'idle');
+  assert.match(await stat('feedback'),/Agotado/);
+  await page.waitForFunction(()=>Number(window.__ENGINE__.document.getElementById('stamina-label').textContent.split(' / ')[0])>=9,null,{timeout:10000});
+  await timedSwing();
+  console.log('PLAYGROUND_CLAVOPOLIS_EXHAUSTION_OK');
   // Migrate a pre-upgrade user draft, preserve it while playing an example,
   // and fork subsequent edited examples to a different custom slot.
   const legacy={html:'<main id="private-draft">Mi borrador</main>',css:'main { color: gold; }',lua:'print("BORRADOR_LEGACY")'};
