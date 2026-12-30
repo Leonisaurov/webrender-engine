@@ -39,11 +39,30 @@ public final class ComparisonActivity extends Activity {
             + ".grid div{background:#d3e5f8;padding:10px;border-radius:6px}</style></head>"
             + "<body><main><h1>Aurora vs WebView</h1><p>Local fixture · same HTML and CSS.</p>"
             + "<div class=\"grid\"><div>Grid A</div><div>Grid B</div><div>Grid C</div><div>Grid D</div></div>"
-            + "</main></body></html>";
+            + "</main><section id=\"scroll-proof\">" + fixtureRows() + "</section></body></html>";
+    private static String fixtureRows() {
+        StringBuilder rows=new StringBuilder();
+        for(int i=1;i<=30;i++)rows.append("<p style=\"height:52px;margin:0;padding:6px;border-bottom:1px solid #abc\">Scroll row ").append(i).append("</p>");
+        return rows.toString();
+    }
 
     private AuroraPreview preview;
     private AuroraDevTools devTools;
-    private WebView reference;
+    private AuroraViewportFrame viewportFrame;
+    private LinkedWebView reference;
+    private TextView scrollStatus;
+    private AuroraNativePageLoader.RootScrollPosition lastRootScroll;
+    private boolean activityResumed,linkAttached,referenceReady,applyingReference,referenceReflowing;
+    private int expectedRefX=Integer.MIN_VALUE,expectedRefY=Integer.MIN_VALUE;
+    private long referenceSerial,latestRequested,latestApplied;
+    private final Runnable referenceAfterLayout=()->{
+        referenceReflowing=false;
+        if(linkAttached&&referenceReady&&lastRootScroll!=null&&latestRequested<=latestApplied)applyReferencePosition(lastRootScroll);
+    };
+    private final AuroraNativePageLoader.RootScrollListener rootListener=new AuroraNativePageLoader.RootScrollListener(){
+        @Override public void onRootScroll(AuroraNativePageLoader.RootScrollPosition position,long serial){onAuroraRootScroll(position,serial);}
+        @Override public void onRootScrollError(String message){latestApplied=latestRequested;updateScrollStatus("No sincronizado: "+message);}
+    };
     private ComparisonStage stage;
     private SeekBar divider;
     private final Button[] modeButtons = new Button[4];
@@ -78,7 +97,11 @@ public final class ComparisonActivity extends Activity {
             if (mode == ComparisonStage.REFERENCE) setMode(ComparisonStage.AURORA);
             devTools.toggle();
         });
-        header.addView(tools,size(dp(86),dp(44)));
+        header.addView(tools,size(dp(80),dp(44)));
+        Button overflow=button("⋮","Aurora floating menu");
+        overflow.setTextSize(22);
+        overflow.setOnClickListener(v->{if(viewportFrame!=null)viewportFrame.showBubbleMenu(overflow);});
+        header.addView(overflow,size(dp(40),dp(44)));
         root.addView(header);
 
         final ArrayList<LabCatalog.Demo> demos = new ArrayList<>();
@@ -122,6 +145,11 @@ public final class ComparisonActivity extends Activity {
         modeNote.setContentDescription("Comparison mode information");
         modeNote.setTextSize(12); modeNote.setPadding(dp(5), 0, dp(5), dp(3));
         root.addView(modeNote, size(-1, -2));
+        scrollStatus=new TextView(this);
+        scrollStatus.setTextSize(11);scrollStatus.setLines(2);scrollStatus.setEllipsize(TextUtils.TruncateAt.END);scrollStatus.setTextColor(Color.DKGRAY);
+        scrollStatus.setContentDescription("Linked comparison scroll status");
+        scrollStatus.setVisibility(View.GONE);
+        root.addView(scrollStatus,size(-1,-2));
 
         divider = new SeekBar(this);
         divider.setMax(100);
@@ -138,14 +166,18 @@ public final class ComparisonActivity extends Activity {
         root.addView(statuses, size(-1, -2));
 
         preview = new AuroraPreview(this, new AuroraPreview.Listener() {
-            @Override public void onRendered() { auroraStatus.setText("Aurora · Listo"); }
-            @Override public void onError(String error) { auroraStatus.setText("Aurora · " + error); }
+            @Override public void onRendered() { AuroraErrorDetails.status(auroraStatus,"Aurora · Listo"); }
+            @Override public void onError(String error) {
+                AuroraErrorDetails.error(ComparisonActivity.this,auroraStatus,"Aurora · Error",error);
+                if(devTools!=null)devTools.recordPageError(error);
+            }
             @Override public void onNavigation(String url) {
                 if (safeAddress(url)) loadAddress(url);
                 else auroraStatus.setText("Aurora · dirección no compatible");
             }
         });
-        stage = new ComparisonStage(this, preview.view);
+        viewportFrame = new AuroraViewportFrame(this,preview.view);
+        stage = new ComparisonStage(this, viewportFrame);
         stage.setSplit(divider.getProgress());
         stage.setSplitListener(percent -> divider.setProgress(percent));
         divider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
@@ -157,6 +189,7 @@ public final class ComparisonActivity extends Activity {
         });
         root.addView(stage, new LinearLayout.LayoutParams(-1, 0, 1));
         devTools = new AuroraDevTools(this, preview.view, preview.getLoader());
+        devTools.attachBubble(viewportFrame);
         root.addView(devTools.view,new LinearLayout.LayoutParams(-1,0,0.9f));
         devTools.setVisibilityListener(open -> {
             // On compact screens preserve room for renderer + DevTools rather
@@ -166,6 +199,7 @@ public final class ComparisonActivity extends Activity {
             navigation.setVisibility(visibility);
             modes.setVisibility(visibility);
             modeNote.setVisibility(visibility);
+            scrollStatus.setVisibility(!open&&linkedMode()?View.VISIBLE:View.GONE);
             divider.setVisibility(!open&&mode==ComparisonStage.WIPE?View.VISIBLE:View.GONE);
         });
         setContentView(root);
@@ -200,6 +234,7 @@ public final class ComparisonActivity extends Activity {
         if (next < ComparisonStage.AURORA || next > ComparisonStage.WIPE) next = ComparisonStage.AURORA;
         if (next == ComparisonStage.REFERENCE && devTools != null) devTools.hide();
         mode = next;
+        referenceReflowing=true;
         stage.setMode(next);
         divider.setVisibility(next == ComparisonStage.WIPE ? View.VISIBLE : View.GONE);
         auroraStatus.setVisibility(next == ComparisonStage.REFERENCE ? View.GONE : View.VISIBLE);
@@ -219,7 +254,9 @@ public final class ComparisonActivity extends Activity {
             createReference();
             if (!loadedUrl.isEmpty()) loadCurrentReference();
         }
+        updateScrollLink();
         updateModeNote();
+        scheduleReferenceAlignment();
     }
 
     private void updateModeNote() {
@@ -228,9 +265,9 @@ public final class ComparisonActivity extends Activity {
             case ComparisonStage.REFERENCE:
                 message = "Solo Referencia · Android WebView. Aurora no está visible."; break;
             case ComparisonStage.SIDE:
-                message = "Dos vistas del mismo documento · desplazamiento independiente."; break;
+                message = "Dos vistas del mismo documento · desplazamiento sincronizado en píxeles CSS."; break;
             case ComparisonStage.WIPE:
-                message = "Arrastra la división: Aurora a la izquierda, WebView a la derecha. Desplazamiento independiente."; break;
+                message = "Arrastra la división: Aurora izquierda, WebView derecha. Desplazamiento sincronizado."; break;
             default:
                 message = "Solo Aurora · Canvas nativo, sin WebView.";
         }
@@ -241,7 +278,8 @@ public final class ComparisonActivity extends Activity {
     }
 
     private void createReference() {
-        reference = new WebView(this);
+        reference = new LinkedWebView(this);
+        referenceReady=false;
         reference.setContentDescription("Android WebView reference");
         reference.setBackgroundColor(Color.WHITE);
         reference.getSettings().setJavaScriptEnabled(true);
@@ -253,27 +291,43 @@ public final class ComparisonActivity extends Activity {
         reference.getSettings().setMixedContentMode(android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         reference.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-                return !safeAddress(request.getUrl().toString());
+                String url=request.getUrl().toString();
+                if(!safeAddress(url))return true;
+                if(linkedMode()&&request.isForMainFrame()&&request.hasGesture()){loadAddress(url);return true;}
+                return false;
             }
             @Override public boolean shouldOverrideUrlLoading(WebView view, String url) {
                 return !safeAddress(url);
             }
+            @Override public void onPageStarted(WebView view,String url,android.graphics.Bitmap icon) {
+                if(view==reference){referenceReady=false;updateScrollStatus(null);}
+            }
             @Override public void onPageFinished(WebView view, String url) {
                 if (!closed && view == reference && url.equals(view.getUrl())
-                        && !referenceStatus.getText().toString().startsWith("WebView · Error"))
-                    referenceStatus.setText("WebView · Listo");
+                        && !referenceStatus.getText().toString().startsWith("WebView · Error")) {
+                    AuroraErrorDetails.status(referenceStatus,"WebView · Listo");referenceReady=true;scheduleReferenceAlignment();
+                }
+            }
+            @Override public void onScaleChanged(WebView view,float oldScale,float newScale) {
+                if(view==reference)scheduleReferenceAlignment();
             }
             @Override public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
-                if (!closed && view == reference && request.isForMainFrame())
-                    referenceStatus.setText("WebView · Error " + error.getDescription());
+                if (!closed && view == reference && request.isForMainFrame()) {
+                    AuroraErrorDetails.error(ComparisonActivity.this,referenceStatus,"WebView · Error",String.valueOf(error.getDescription()));
+                    referenceReady=false;updateScrollStatus("Referencia no disponible");
+                }
             }
+        });
+        reference.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
+            if(r-l!=or-ol||b-t!=ob-ot)scheduleReferenceAlignment();
         });
         stage.setReference(reference);
     }
 
     private void releaseReference() {
         WebView old = reference;
-        reference = null;
+        reference = null;referenceReady=false;
+        stage.removeCallbacks(referenceAfterLayout);
         if (old == null) return;
         old.stopLoading();
         old.onPause();
@@ -283,10 +337,108 @@ public final class ComparisonActivity extends Activity {
 
     private void loadCurrentReference() {
         if (reference == null) return;
-        referenceStatus.setText("WebView · Cargando…");
+        referenceReady=false;expectedRefX=expectedRefY=Integer.MIN_VALUE;
+        AuroraErrorDetails.status(referenceStatus,"WebView · Cargando…");
         if (FIXTURE_URL.equals(loadedUrl))
             reference.loadDataWithBaseURL(loadedUrl, FIXTURE_HTML, "text/html", "UTF-8", null);
         else reference.loadUrl(loadedUrl);
+    }
+
+    private boolean linkedMode(){return mode==ComparisonStage.SIDE||mode==ComparisonStage.WIPE;}
+
+    /** Native WebView reports device-pixel scroll positions; the engine reports CSS pixels. */
+    private final class LinkedWebView extends WebView {
+        LinkedWebView(Context context){super(context);}
+        @Override protected void onScrollChanged(int x,int y,int oldX,int oldY){
+            super.onScrollChanged(x,y,oldX,oldY);
+            onReferenceScroll(this,x,y);
+        }
+        int maxX(){return Math.max(0,computeHorizontalScrollRange()-computeHorizontalScrollExtent());}
+        int maxY(){return Math.max(0,computeVerticalScrollRange()-computeVerticalScrollExtent());}
+        double cssScale(){
+            float scale=getScale();
+            return Float.isFinite(scale)&&scale>0?scale:Math.max(0.1,getResources().getDisplayMetrics().density);
+        }
+    }
+
+    private void updateScrollLink() {
+        if(preview==null||stage==null)return;
+        boolean next=linkedMode()&&activityResumed&&!closed;
+        if(next!=linkAttached){
+            linkAttached=next;
+            lastRootScroll=null;latestApplied=latestRequested=referenceSerial;
+            expectedRefX=expectedRefY=Integer.MIN_VALUE;
+            preview.getLoader().setRootScrollListener(next?rootListener:null);
+        }
+        if(scrollStatus!=null)scrollStatus.setVisibility(linkedMode()&&
+                (devTools==null||!devTools.isVisible()||devTools.isFloating())?View.VISIBLE:View.GONE);
+        updateScrollStatus(null);
+    }
+    private void resetScrollForNavigation() {
+        lastRootScroll=null;latestRequested=latestApplied=referenceSerial;
+        expectedRefX=expectedRefY=Integer.MIN_VALUE;referenceReady=false;
+        referenceReflowing=true;
+        updateScrollStatus(null);
+    }
+    private void scheduleReferenceAlignment() {
+        if(stage==null)return;
+        referenceReflowing=true;stage.removeCallbacks(referenceAfterLayout);
+        stage.postDelayed(referenceAfterLayout,125);
+    }
+    private void onAuroraRootScroll(AuroraNativePageLoader.RootScrollPosition position,long serial) {
+        if(!linkAttached||!linkedMode()||closed)return;
+        AuroraNativePageLoader.RootScrollPosition before=lastRootScroll;
+        if(before!=null&&before.generation!=position.generation){
+            latestApplied=latestRequested=referenceSerial;expectedRefX=expectedRefY=Integer.MIN_VALUE;
+        }
+        lastRootScroll=position;
+        if(serial>0)latestApplied=Math.max(latestApplied,serial);
+        if(devTools!=null&&before!=null&&(Math.abs(before.x-position.x)>0.1||Math.abs(before.y-position.y)>0.1))
+            devTools.onLinkedViewportScroll();
+        // Inertial WebView input may submit a newer scroll while Aurora is
+        // rendering an older one. Never drag the reference backward.
+        if(latestRequested>latestApplied){updateScrollStatus(null);return;}
+        if(referenceReady&&!referenceReflowing)applyReferencePosition(position);
+        else updateScrollStatus(null);
+    }
+    private void applyReferencePosition(AuroraNativePageLoader.RootScrollPosition position) {
+        LinkedWebView web=reference;
+        if(!linkAttached||web==null||!referenceReady||referenceReflowing)return;
+        double scale=web.cssScale();
+        int targetX=(int)Math.max(0,Math.min(web.maxX(),Math.round(position.x*scale)));
+        int targetY=(int)Math.max(0,Math.min(web.maxY(),Math.round(position.y*scale)));
+        expectedRefX=targetX;expectedRefY=targetY;
+        applyingReference=true;
+        try {if(web.getScrollX()!=targetX||web.getScrollY()!=targetY)web.scrollTo(targetX,targetY);}
+        finally {applyingReference=false;}
+        // A shorter reference clamps at its own end. Its actual position is
+        // the expected echo, not a new request to move Aurora backward.
+        expectedRefX=web.getScrollX();expectedRefY=web.getScrollY();
+        updateScrollStatus(null);
+    }
+    private void onReferenceScroll(LinkedWebView web,int x,int y) {
+        if(web!=reference||!linkAttached||!referenceReady||referenceReflowing||lastRootScroll==null)return;
+        if(applyingReference||(Math.abs((long)x-expectedRefX)<=1&&Math.abs((long)y-expectedRefY)<=1)){
+            updateScrollStatus(null);return;
+        }
+        expectedRefX=expectedRefY=Integer.MIN_VALUE;
+        double scale=web.cssScale();
+        long serial=++referenceSerial;latestRequested=serial;
+        preview.getLoader().setRootScroll(lastRootScroll.generation,x/scale,y/scale,serial);
+        updateScrollStatus(null);
+    }
+    private void updateScrollStatus(String error) {
+        if(scrollStatus==null||!linkedMode())return;
+        if(error!=null){scrollStatus.setText(error);return;}
+        if(lastRootScroll==null||reference==null||!referenceReady){
+            scrollStatus.setText("Esperando ambas vistas para sincronizar…");return;
+        }
+        double scale=reference.cssScale(),ry=reference.getScrollY()/scale,rx=reference.getScrollX()/scale;
+        boolean aligned=Math.abs(lastRootScroll.y-ry)<2&&Math.abs(lastRootScroll.x-rx)<2;
+        boolean clamped=reference.getScrollY()>=reference.maxY()-1&&lastRootScroll.y>ry+2
+                ||reference.getScrollX()>=reference.maxX()-1&&lastRootScroll.x>rx+2;
+        scrollStatus.setText((aligned?"Sincronizado":clamped?"Referencia al límite":"Sincronizando")
+                +" · Aurora Y: "+Math.round(lastRootScroll.y)+" px · Referencia Y: "+Math.round(ry)+" px");
     }
 
     private void requestNavigation() {
@@ -304,16 +456,18 @@ public final class ComparisonActivity extends Activity {
     }
     private void loadFixture() {
         loadedUrl = FIXTURE_URL;
+        resetScrollForNavigation();
         address.setText("");
-        auroraStatus.setText("Aurora · Cargando…");
+        AuroraErrorDetails.status(auroraStatus,"Aurora · Cargando…");
         preview.loadHtml(FIXTURE_HTML, loadedUrl, false);
         loadCurrentReference();
         updateModeNote();
     }
     private void loadAddress(String url) {
         loadedUrl = url;
+        resetScrollForNavigation();
         address.setText(url);
-        auroraStatus.setText("Aurora · Cargando…");
+        AuroraErrorDetails.status(auroraStatus,"Aurora · Cargando…");
         preview.loadAddress(url);
         loadCurrentReference();
         updateModeNote();
@@ -332,18 +486,22 @@ public final class ComparisonActivity extends Activity {
     }
     @Override protected void onResume() {
         super.onResume();
+        activityResumed=true;
         if (devTools != null) devTools.setHostActive(true);
         if (preview != null) preview.setActive(mode != ComparisonStage.REFERENCE);
         if (reference != null) reference.onResume();
+        updateScrollLink();
     }
     @Override protected void onPause() {
+        activityResumed=false;updateScrollLink();
+        if (viewportFrame != null) viewportFrame.dismissBubbleMenu();
         if (devTools != null) devTools.setHostActive(false);
         if (preview != null) preview.setActive(false);
         if (reference != null) reference.onPause();
         super.onPause();
     }
     @Override protected void onDestroy() {
-        closed = true;
+        closed = true;activityResumed=false;updateScrollLink();
         if (devTools != null) devTools.dispose();
         if (preview != null) preview.close();
         releaseReference();

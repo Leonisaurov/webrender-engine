@@ -67,6 +67,15 @@ globalThis.__auroraNativeResourceRequest = (url, destination, method) => {
 // when a particular document has no executable scripts and needs no guest.
 globalThis.__auroraNativeGuestEval = () => 'null';
 globalThis.__auroraNativeGuestDispose = () => {};
+const compositorReads = [];
+globalThis.__auroraNativeCanvasRead = (commands, x, y, width, height, canvasWidth, canvasHeight) => {
+  assert.ok(width * height <= 8192 && JSON.parse(commands).length > 0);
+  compositorReads.push({ x, y, width, height, canvasWidth, canvasHeight });
+  const pixels = Buffer.alloc(width * height * 4);
+  for (let i = 0; i < pixels.length; i += 4) pixels.fill(255, i, i + 4);
+  return pixels.toString('base64');
+};
+
 globalThis.__auroraNativeTextMeasure = requestJson => {
   const request = JSON.parse(requestJson);
   const size = request.size;
@@ -331,6 +340,57 @@ html,body { margin:0; padding:0; } #wrap { height:36px; }
 </style></head><body><div id="wrap"><button id="selected" style="padding:2px">inspect me</button></div>
 <div id="many">${Array.from({ length: 70 }, (_, i) => '<span id="child' + i + '"></span>').join('')}</div>
 <div style="height:600px"></div><div id="below" style="height:60px">below</div></body></html>`;
+// Static equivalent of the published combined-damage fixture; the production
+// native instrumentation additionally exercises the original guest script.
+const combinedDamageFixture = "<!doctype html><html><head><meta charset=\"utf-8\"><style>\nhtml,body{margin:0;width:100%;min-height:1600px;background:#eef2f5}#columns{height:210px;width:470px;column-width:145px;column-gap:12px;column-fill:auto;overflow:hidden;padding:6px;background:#dce5ec}.column-item{height:36px;margin:4px;background:#aebfce;border:1px solid #73889a}#scroller{position:absolute;left:10px;top:240px;width:180px;height:96px;overflow:auto;border:4px solid #556b7d}#inner{height:300px;background:linear-gradient(#fff,#abc)}#perspective{position:absolute;left:230px;top:240px;width:190px;height:150px;perspective:500px;transform:rotateY(8deg)}#clip{overflow:hidden;border-radius:18px;width:190px;height:150px;background:#cedce6}#scene{display:block;width:90px;height:74px;transform:rotate(4deg);background:#fff}#scene2{position:absolute;left:330px;top:250px;width:52px;height:52px;background:#fff}.fixed{position:fixed;right:10px;top:12px;width:24px;height:24px;background:#ac3456}\n</style></head><body><div id=\"columns\"><div class=\"column-item\">0</div><div class=\"column-item\">1</div><div class=\"column-item\">2</div><div class=\"column-item\">3</div><div class=\"column-item\">4</div><div class=\"column-item\">5</div><div class=\"column-item\">6</div><div class=\"column-item\">7</div><div class=\"column-item\">8</div><div class=\"column-item\">9</div><div class=\"column-item\">10</div><div class=\"column-item\">11</div><div class=\"column-item\">12</div><div class=\"column-item\">13</div><div class=\"column-item\">14</div><div class=\"column-item\">15</div><div class=\"column-item\">16</div><div class=\"column-item\">17</div><div class=\"column-item\">18</div><div class=\"column-item\">19</div><div class=\"column-item\">20</div><div class=\"column-item\">21</div><div class=\"column-item\">22</div><div class=\"column-item\">23</div><div class=\"column-item\">24</div><div class=\"column-item\">25</div><div class=\"column-item\">26</div><div class=\"column-item\">27</div><div class=\"column-item\">28</div><div class=\"column-item\">29</div></div><div id=\"scroller\"><div id=\"inner\"></div></div><div id=\"perspective\"><div id=\"clip\"><canvas id=\"scene\" width=\"90\" height=\"74\"></canvas></div></div><canvas id=\"scene2\" width=\"52\" height=\"52\"></canvas><div class=\"fixed\"></div><div style=\"height:1200px\"></div></body></html>";
+compositorReads.length = 0;
+const combinedDisplay = await globalThis.AuroraAndroid.load(combinedDamageFixture, 390, 750, 'https://aurora.test/compositor');
+assert.ok(combinedDisplay.length < 1_048_576 && combinedDisplay.includes('"op":"pixelData"'));
+assert.ok(compositorReads.length >= 4 && compositorReads.length <= 64);
+assert.deepEqual(globalThis.AuroraAndroid.getPageErrors(), []);
+console.log('Android combined compositor fixture: bounded tiled raster path and display list passed');
+
+// The Android host has no browser DOM <video>/<audio> decoder. Native
+// controls must not cause an exception or pretend a source is playing.
+const mediaProbe = '<style>html,body{margin:0}video{display:block;width:180px;height:100px}audio{display:block;width:180px;height:40px}</style><video controls preload="none" src="/unqualified.mp4"></video><audio controls preload="none" src="/unqualified.mp3"></audio>';
+await globalThis.AuroraAndroid.load(mediaProbe, 320, 480, 'https://aurora.test/media');
+const mediaTap = globalThis.AuroraAndroid.tapAt(12, 85);
+assert.ok(mediaTap.startsWith('null\n') && JSON.parse(mediaTap.slice(5)).length > 0);
+const audioTap = globalThis.AuroraAndroid.tapAt(12, 125);
+assert.ok(audioTap.startsWith('null\n'));
+assert.ok(globalThis.AuroraAndroid.getPageConsole().some(e =>
+  e.level === 'warn' && e.source === 'engine' && e.message.includes('Android native media playback')));
+assert.equal(globalThis.AuroraAndroid.getPageConsole().filter(e => e.message.includes('Android native media playback')).length, 1);
+assert.deepEqual(globalThis.AuroraAndroid.getPageErrors(), []);
+console.log('Android unsupported native media: video/audio control taps remain safe with explicit diagnostic');
+
+const syncApi = globalThis.AuroraAndroid;
+const syncHtml = '<style>html,body{margin:0;padding:0}html{width:720px}#wide{width:720px;height:900px}</style><div id="wide">Scrollable</div>';
+await syncApi.load(syncHtml, 320, 480, 'https://aurora.test/sync');
+const initialScroll = syncApi.getRootScroll();
+assert.equal(initialScroll.x, 0);
+assert.equal(initialScroll.y, 0);
+assert.equal(initialScroll.maxX, 400);
+assert.equal(initialScroll.maxY, 420);
+assert.ok(Array.isArray(JSON.parse(syncApi.setRootScroll(initialScroll.generation, 120, 80))));
+assert.deepEqual(syncApi.getRootScroll(), { ...initialScroll, x: 120, y: 80 });
+syncApi.scrollAt(80, 120, 30, 50);
+assert.deepEqual(syncApi.getRootScroll(), { ...initialScroll, x: 150, y: 130 });
+syncApi.setRootScroll(initialScroll.generation, 9999, 9999);
+assert.deepEqual(syncApi.getRootScroll(), { ...initialScroll, x: 400, y: 420 });
+syncApi.setRootScroll(initialScroll.generation, -100, -100);
+assert.deepEqual(syncApi.getRootScroll(), initialScroll);
+assert.equal(syncApi.setRootScroll(initialScroll.generation, NaN, 0), null);
+assert.equal(syncApi.setRootScroll(initialScroll.generation, 0, Infinity), null);
+await syncApi.load('<p>replacement</p>', 320, 480, 'https://aurora.test/sync-next');
+assert.notEqual(syncApi.getRootScroll().generation, initialScroll.generation);
+assert.equal(syncApi.setRootScroll(initialScroll.generation, 50, 50), null);
+assert.equal(syncApi.getRootScroll().y, 0);
+syncApi.close();
+assert.equal(syncApi.getRootScroll(), null);
+assert.equal(syncApi.setRootScroll(initialScroll.generation, 0, 0), null);
+console.log('Android comparison root scroll: CSS-pixel positions, user input, limits, stale generation, teardown passed');
+
 const inspectorApi = globalThis.AuroraAndroid;
 await inspectorApi.load(inspectorHtml, 320, 480, 'https://aurora.test/inspector');
 const inspectorTree = inspectorApi.inspectTree();

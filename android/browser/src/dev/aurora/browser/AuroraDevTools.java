@@ -63,6 +63,11 @@ final class AuroraDevTools {
     private final LinearLayout stylesContent, consoleContent, consolePane;
     private final Spinner severity;
     private VisibilityListener visibilityListener;
+    private AuroraViewportFrame bubbleFrame;
+    private ViewGroup normalParent;
+    private ViewGroup.LayoutParams normalParams;
+    private int normalIndex=-1;
+    private boolean floating,expandedPanel,hostAdjusted;
     private boolean visible, picking, disposed, treeRunning, consoleRunning;
     private boolean hostActive=true;
     private int tab, filter;
@@ -70,6 +75,7 @@ final class AuroraDevTools {
     private Node selected;
     private JSONObject selection;
     private JSONArray consoleEntries = new JSONArray();
+    private final ArrayList<JSONObject> nativeErrors=new ArrayList<>();
     private String consoleSnapshot = "";
     private final Map<Long, TreePage> pages = new HashMap<>();
     private final Set<Long> expanded = new HashSet<>();
@@ -188,9 +194,31 @@ final class AuroraDevTools {
         surface.addOnLayoutChangeListener(layoutListener);
     }
 
+    void attachBubble(AuroraViewportFrame frame) {
+        bubbleFrame=frame;
+        frame.setTools(this);
+        frame.setToolsOpen(visible);
+    }
     void setVisibilityListener(VisibilityListener listener) { visibilityListener = listener; }
     boolean isVisible() { return visible; }
-    void toggle() { if (visible) hide(); else show(); }
+    boolean isFloating() { return floating; }
+    boolean isExpanded() { return expandedPanel; }
+    void toggle() { if (visible) hide(); else {floating=false;show();} }
+    void showFloating() { floating=true;show(); }
+    void toggleExpandedFromBubble() {
+        if(!visible) {expandedPanel=true;showFloating();return;}
+        expandedPanel=!expandedPanel;setCompact(false);
+    }
+    void switchFloatingMode() {
+        if(!visible) {floating=!floating;show();return;}
+        if(bubbleFrame==null)return;
+        restoreHost();
+        floating=!floating;
+        movePanel();
+        adjustHost();
+        setCompact(false);
+        refreshCurrent();
+    }
     void setHostActive(boolean active) {
         if (disposed || hostActive==active) return;
         hostActive=active;
@@ -203,6 +231,8 @@ final class AuroraDevTools {
     void show() {
         if (disposed || visible) return;
         visible = true;
+        movePanel();
+        if(bubbleFrame!=null)bubbleFrame.setToolsOpen(true);
         view.setVisibility(View.VISIBLE);
         setCompact(false);
         View focused = activity.getCurrentFocus();
@@ -210,12 +240,13 @@ final class AuroraDevTools {
             InputMethodManager ime = (InputMethodManager) activity.getSystemService(Context.INPUT_METHOD_SERVICE);
             if (ime != null) ime.hideSoftInputFromWindow(focused.getWindowToken(),0);
         }
-        if (visibilityListener != null) visibilityListener.onVisibilityChanged(true);
+        adjustHost();
         refreshCurrent();
     }
     void hide() {
         if (!visible) return;
         visible = false;
+        if(bubbleFrame!=null)bubbleFrame.setToolsOpen(false);
         setPicking(false);
         setCompact(false);
         view.setVisibility(View.GONE);
@@ -224,11 +255,13 @@ final class AuroraDevTools {
             @Override public void onResult(String json) {}
             @Override public void onError(String message) {}
         });
-        if (visibilityListener != null) visibilityListener.onVisibilityChanged(false);
+        restoreHost();
+        if(floating)restoreNormalParent();
     }
     void dispose() {
         if (disposed) return;
         disposed = true; visible = false;
+        if(bubbleFrame!=null){bubbleFrame.detachFloatingPanel(view);bubbleFrame.setTools(null);bubbleFrame.setToolsOpen(false);bubbleFrame=null;}
         setPicking(false);
         resetState();
         surface.removeOnLayoutChangeListener(layoutListener);
@@ -246,8 +279,41 @@ final class AuroraDevTools {
             setCompact(true);
             status.setText("Toca un elemento. Desactiva el selector para desplazarte y usar la página.");
         } else if (visible) {
-            setCompact(false);
+            // Keep the viewport large when leaving a compact picker. The user
+            // can now scroll to an offscreen element without another reflow;
+            // the explicit expand button remains available for details.
             status.setText("Interacción normal · selector desactivado.");
+        }
+    }
+    private void adjustHost() {
+        if(!floating&&!hostAdjusted&&visibilityListener!=null){hostAdjusted=true;visibilityListener.onVisibilityChanged(true);}
+    }
+    private void restoreHost() {
+        if(hostAdjusted&&visibilityListener!=null){hostAdjusted=false;visibilityListener.onVisibilityChanged(false);}
+    }
+    private void rememberNormalParent() {
+        if(view.getParent() instanceof LinearLayout) {
+            normalParent=(ViewGroup)view.getParent();
+            normalIndex=normalParent.indexOfChild(view);
+            normalParams=view.getLayoutParams();
+        }
+    }
+    private void restoreNormalParent() {
+        if(normalParent==null||view.getParent()==normalParent)return;
+        if(bubbleFrame!=null)bubbleFrame.detachFloatingPanel(view);
+        if(view.getParent() instanceof ViewGroup)((ViewGroup)view.getParent()).removeView(view);
+        normalParent.addView(view,Math.min(normalIndex,normalParent.getChildCount()),normalParams);
+        view.setElevation(0);
+    }
+    private void movePanel() {
+        if(floating&&bubbleFrame!=null) {
+            rememberNormalParent();
+            if(view.getParent()!=bubbleFrame) {
+                if(view.getParent() instanceof ViewGroup)((ViewGroup)view.getParent()).removeView(view);
+                bubbleFrame.attachFloatingPanel(view,expandedPanel,compact);
+            }
+        } else {
+            floating=false;restoreNormalParent();
         }
     }
     private void setCompact(boolean next) {
@@ -255,8 +321,7 @@ final class AuroraDevTools {
         ViewGroup.LayoutParams raw=view.getLayoutParams();
         if(raw instanceof LinearLayout.LayoutParams) {
             LinearLayout.LayoutParams params=(LinearLayout.LayoutParams)raw;
-            if(next && params.weight>0)expandedWeight=params.weight;
-            params.weight=next?0:expandedWeight;
+            params.weight=next?0:(expandedPanel?expandedWeight*1.8f:expandedWeight);
             params.height=next?ViewGroup.LayoutParams.WRAP_CONTENT:0;
             view.setLayoutParams(params);
         }
@@ -265,6 +330,7 @@ final class AuroraDevTools {
         tabRow.setVisibility(next?View.GONE:View.VISIBLE);
         selectedText.setVisibility(next||tab==2?View.GONE:View.VISIBLE);
         body.setVisibility(next?View.GONE:View.VISIBLE);
+        if(floating&&bubbleFrame!=null)bubbleFrame.updateFloatingPanel(expandedPanel,next);
     }
 
     private void resetState() {
@@ -279,6 +345,7 @@ final class AuroraDevTools {
         rebuildTree(false); renderStyles(); renderConsole(false);
     }
     private void clearForNavigation() {
+        nativeErrors.clear();
         resetState();
         if (visible) status.setText("Cargando documento nuevo…");
     }
@@ -573,6 +640,21 @@ final class AuroraDevTools {
         if(selection.optBoolean("truncated"))code(stylesContent,"Algunos resultados se limitaron.");
     }
 
+    void onLinkedViewportScroll() {
+        if(visible&&selected!=null){surface.setInspectorBounds(null);handler.removeCallbacks(refreshBounds);handler.postDelayed(refreshBounds,225);}
+    }
+    void recordPageError(String message) {
+        String safe=AuroraErrorDetails.sanitize(message);
+        if(!nativeErrors.isEmpty()&&safe.equals(nativeErrors.get(nativeErrors.size()-1).optString("message")))return;
+        JSONObject entry=new JSONObject();
+        try {
+            entry.put("level","error");entry.put("source","Aurora Android");
+            entry.put("message",safe);entry.put("time",System.currentTimeMillis());
+        }catch(org.json.JSONException impossible){return;}
+        if(nativeErrors.size()>=24)nativeErrors.remove(0);
+        nativeErrors.add(entry);
+        if(visible&&tab==2)renderConsole(true);
+    }
     private void refreshConsole() {
         if(!visible||disposed||!hostActive||consoleRunning)return;
         final long token=epoch;
@@ -592,7 +674,7 @@ final class AuroraDevTools {
                 }catch(Exception error){status.setText("Consola: "+error.getMessage());}
             }
             @Override public void onError(String message) {
-                if(current(token)){consoleRunning=false;status.setText("Consola: "+message);}
+                if(current(token)){consoleRunning=false;renderConsole(true);status.setText(nativeErrors.isEmpty()?"Consola: "+message:"Consola nativa · errores de carga disponibles");}
             }
         });
     }
@@ -610,8 +692,10 @@ final class AuroraDevTools {
         boolean bottom=oldY+consoleScroll.getHeight()>=consoleContent.getHeight()-dp(30);
         consoleContent.removeAllViews();
         int shown=0;
-        for(int i=0;i<consoleEntries.length();i++) {
-            JSONObject entry=consoleEntries.optJSONObject(i);if(entry==null)continue;
+        ArrayList<JSONObject> all=new ArrayList<>();
+        for(int i=0;i<consoleEntries.length();i++)if(consoleEntries.optJSONObject(i)!=null)all.add(consoleEntries.optJSONObject(i));
+        all.addAll(nativeErrors);
+        for(JSONObject entry:all) {
             String level=entry.optString("level","log").toLowerCase(Locale.ROOT);
             if(!severityAllowed(level))continue;
             shown++;

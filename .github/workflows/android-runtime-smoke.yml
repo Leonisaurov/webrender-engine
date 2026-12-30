@@ -344,7 +344,23 @@ jobs:
           force-avd-creation: true
           emulator-options: -no-window -wipe-data -no-snapshot -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
-          script: timeout --foreground 420s bash scripts/run-android-lab-emulator-smoke.sh
+          script: timeout --foreground 480s bash scripts/run-android-lab-emulator-smoke.sh regular
+
+      # Isolate the continuously animated platformer from the preceding large
+      # examples and WebView lifecycle. A failure here still fails the workflow.
+      - name: Cold boot dedicated Sunny Cluck native game
+        if: always() && steps.package_apks.outcome == 'success' && steps.verify_apks.outcome == 'success'
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          avd-name: aurora-native-sunny
+          emulator-port: 5558
+          force-avd-creation: true
+          emulator-options: -no-window -wipe-data -no-snapshot -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: timeout --foreground 480s bash scripts/run-android-lab-emulator-smoke.sh sunny
 
       - name: Upload APKs and emulator results
         if: always()

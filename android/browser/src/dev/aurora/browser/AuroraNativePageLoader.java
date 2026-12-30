@@ -35,6 +35,41 @@ final class AuroraNativePageLoader implements AutoCloseable {
         default void onPageErrors(String json) {}
     }
 
+    static final class RootScrollPosition {
+        final long generation;
+        final double x,y,maxX,maxY;
+        RootScrollPosition(JSONObject json) throws org.json.JSONException {
+            generation=json.getLong("generation");
+            x=json.getDouble("x"); y=json.getDouble("y");
+            maxX=json.getDouble("maxX"); maxY=json.getDouble("maxY");
+            if(!inspectorNumber(generation)||!Double.isFinite(x)||!Double.isFinite(y)
+                    ||!Double.isFinite(maxX)||!Double.isFinite(maxY)||maxX<0||maxY<0)
+                throw new org.json.JSONException("Invalid root scroll position");
+        }
+        boolean same(RootScrollPosition other) {
+            return other!=null&&other.generation==generation&&Math.abs(other.x-x)<0.01
+                    &&Math.abs(other.y-y)<0.01&&Math.abs(other.maxX-maxX)<0.01&&Math.abs(other.maxY-maxY)<0.01;
+        }
+    }
+    interface RootScrollListener {
+        void onRootScroll(RootScrollPosition position,long referenceSerial);
+        default void onRootScrollError(String message) {}
+    }
+    private static final class RootScrollRequest {
+        final long page, epoch, generation, serial;
+        final double x,y;
+        RootScrollRequest(long page,long epoch,long generation,double x,double y,long serial) {
+            this.page=page;this.epoch=epoch;this.generation=generation;this.x=x;this.y=y;this.serial=serial;
+        }
+    }
+    private volatile RootScrollListener rootScrollListener;
+    private volatile long rootListenerEpoch;
+    private RootScrollPosition lastRootScrollPosition;
+    private long lastRootReadMs;
+    private final Object rootScrollLock=new Object();
+    private RootScrollRequest pendingRootScroll;
+    private long rootDrainGeneration=-1,rootDrainEpoch=-1;
+
     interface InspectorCallback {
         void onResult(String json);
         void onError(String message);
@@ -162,6 +197,7 @@ final class AuroraNativePageLoader implements AutoCloseable {
             return;
         }
         final long generation = pageGeneration.incrementAndGet();
+        synchronized(rootScrollLock){pendingRootScroll=null;rootDrainGeneration=-1;rootDrainEpoch=-1;}
         notifyInspectorLifecycle(false, generation);
         currentPageCallback = callback;
         pageViewportWidth = widthCssPx;
@@ -204,6 +240,7 @@ final class AuroraNativePageLoader implements AutoCloseable {
                     if (luaOnly) callback.onPageErrors(runtime.evaluate(
                             "JSON.stringify(AuroraAndroid.getPageErrors())", "android-lua-page-errors.js", EVALUATION_BUDGET_MS));
                     notifyInspectorLifecycle(true, generation);
+                    reportRootScroll(true,0);
                 }
             } catch (Exception | LinkageError error) {
                 pageLoaded = false;
@@ -212,6 +249,90 @@ final class AuroraNativePageLoader implements AutoCloseable {
                 }
             }
         });
+    }
+
+    void setRootScrollListener(RootScrollListener listener) {
+        synchronized(rootScrollLock){
+            rootScrollListener=listener;rootListenerEpoch++;
+            pendingRootScroll=null;rootDrainGeneration=-1;rootDrainEpoch=-1;
+        }
+        if(listener==null)return;
+        try { runtimeThread.execute(()->reportRootScroll(true,0)); }
+        catch(RejectedExecutionException error){rootScrollError("Aurora busy; waiting for next frame");}
+    }
+    /** Coalesce native reference scroll updates; never queue an unbounded event per pixel. */
+    void setRootScroll(long generation,double x,double y,long serial) {
+        if(closed.get()||rootScrollListener==null||!inspectorNumber(generation)
+                ||!Double.isFinite(x)||!Double.isFinite(y)||serial<=0)return;
+        long page=pageGeneration.get(),epoch=rootListenerEpoch;
+        boolean schedule=false;
+        synchronized(rootScrollLock){
+            if(rootScrollListener==null||epoch!=rootListenerEpoch)return;
+            pendingRootScroll=new RootScrollRequest(page,epoch,generation,Math.max(0,x),Math.max(0,y),serial);
+            if(rootDrainGeneration!=page||rootDrainEpoch!=epoch){rootDrainGeneration=page;rootDrainEpoch=epoch;schedule=true;}
+        }
+        if(schedule)scheduleRootDrain(page,epoch);
+    }
+    private void scheduleRootDrain(long page,long epoch) {
+        try {runtimeThread.execute(()->drainRootScroll(page,epoch));}
+        catch(RejectedExecutionException rejected){
+            synchronized(rootScrollLock){if(rootDrainGeneration==page&&rootDrainEpoch==epoch){rootDrainGeneration=-1;rootDrainEpoch=-1;pendingRootScroll=null;}}
+            rootScrollError("Aurora busy; reference scroll delayed");
+        }
+    }
+    private void drainRootScroll(long page,long epoch) {
+        RootScrollRequest request;
+        synchronized(rootScrollLock){
+            if(rootDrainGeneration!=page||rootDrainEpoch!=epoch)return;
+            request=pendingRootScroll;pendingRootScroll=null;
+        }
+        try {
+            if(request==null||request.page!=pageGeneration.get()||request.epoch!=rootListenerEpoch||closed.get()
+                    ||rootScrollListener==null||!pageLoaded||runtime==null)return;
+            String commands=runtime.evaluate("AuroraAndroid.setRootScroll("+request.generation+","+request.x+","+request.y+")",
+                    "android-comparison-set-scroll.js",EVALUATION_BUDGET_MS);
+            if(request.page==pageGeneration.get()&&request.epoch==rootListenerEpoch&&commands!=null&&commands.trim().startsWith("[")) {
+                Callback callback=currentPageCallback;
+                if(callback!=null)callback.onDisplayList(DisplayList.parse(commands));
+            }
+            // Even a clamped/no-op reference request must acknowledge its serial.
+            if(request.page==pageGeneration.get()&&request.epoch==rootListenerEpoch)reportRootScroll(true,request.serial);
+        }catch(Exception|LinkageError error){rootScrollError("Aurora scroll: "+error.getMessage());}
+        finally {
+            boolean again=false;
+            synchronized(rootScrollLock){
+                if(rootDrainGeneration==page&&rootDrainEpoch==epoch){
+                    if(pendingRootScroll!=null&&pendingRootScroll.page==page&&pendingRootScroll.epoch==epoch)again=true;
+                    else {rootDrainGeneration=-1;rootDrainEpoch=-1;}
+                }
+            }
+            if(again)scheduleRootDrain(page,epoch);
+        }
+    }
+    private void reportRootScroll(boolean force,long referenceSerial) {
+        RootScrollListener listener=rootScrollListener;
+        long epoch=rootListenerEpoch;
+        if(listener==null||closed.get()||!pageLoaded||runtime==null)return;
+        long now=android.os.SystemClock.uptimeMillis();
+        if(!force&&now-lastRootReadMs<80)return;
+        lastRootReadMs=now;
+        long page=pageGeneration.get();
+        try {
+            String raw=runtime.evaluate("JSON.stringify(AuroraAndroid.getRootScroll())","android-comparison-get-scroll.js",3_000);
+            if(raw==null||!raw.trim().startsWith("{")){if(force)rootScrollError("No active root scroll position");return;}
+            RootScrollPosition position=new RootScrollPosition(new JSONObject(raw));
+            if(!force&&position.same(lastRootScrollPosition))return;
+            lastRootScrollPosition=position;
+            mainHandler.post(()->{
+                if(!closed.get()&&page==pageGeneration.get()&&rootScrollListener==listener&&rootListenerEpoch==epoch)
+                    listener.onRootScroll(position,referenceSerial);
+            });
+        }catch(Exception|LinkageError error){if(force)rootScrollError("Aurora root scroll unavailable: "+error.getMessage());}
+    }
+    private void rootScrollError(String message) {
+        RootScrollListener listener=rootScrollListener;
+        long epoch=rootListenerEpoch;
+        if(listener!=null)mainHandler.post(()->{if(rootScrollListener==listener&&rootListenerEpoch==epoch&&!closed.get())listener.onRootScrollError(message);});
     }
 
     void setInspectorLifecycle(InspectorLifecycle listener) {
@@ -429,6 +550,7 @@ final class AuroraNativePageLoader implements AutoCloseable {
                 if (dispatchPendingNavigation(input.callback)) return;
                 DisplayList displayList = DisplayList.parse(result);
                 input.callback.onDisplayList(displayList);
+                reportRootScroll(true,0);
                 if (input.dispatchWheel) scrollFrameCount.incrementAndGet();
             } catch (Exception | LinkageError error) {
                 String message = withMemoryDiagnostic("android-scroll.js", error);
@@ -462,6 +584,7 @@ final class AuroraNativePageLoader implements AutoCloseable {
                 String result = runtime.evaluate(expression, "android-resize.js", EVALUATION_BUDGET_MS);
                 if (dispatchPendingNavigation(callback)) return;
                 callback.onDisplayList(DisplayList.parse(result));
+                reportRootScroll(true,0);
             } catch (Exception | LinkageError error) {
                 callback.onError(withMemoryDiagnostic("android-resize.js", error));
             }
@@ -588,6 +711,7 @@ final class AuroraNativePageLoader implements AutoCloseable {
                     callback.onDisplayList(DisplayList.parse(commands));
                     callback.onTextInputState(runtime.evaluate(
                             "AuroraAndroid.textInputState()", "android-text-input-state.js", EVALUATION_BUDGET_MS));
+                    reportRootScroll(true,0);
                     return;
                 }
                 if (result == null || !result.trim().startsWith("[")) {
@@ -596,6 +720,7 @@ final class AuroraNativePageLoader implements AutoCloseable {
                 callback.onDisplayList(DisplayList.parse(result));
                 callback.onTextInputState(runtime.evaluate(
                         "AuroraAndroid.textInputState()", "android-text-input-state.js", EVALUATION_BUDGET_MS));
+                reportRootScroll(true,0);
             } catch (Exception | LinkageError error) {
                 callback.onError(withMemoryDiagnostic(filename, error));
             }
@@ -719,6 +844,7 @@ final class AuroraNativePageLoader implements AutoCloseable {
             if (dispatchPendingNavigation(callback)) return;
             if (result != null && result.trim().startsWith("[")) {
                 callback.onDisplayList(DisplayList.parse(result));
+                reportRootScroll(false,0);
             }
         } catch (Exception | LinkageError error) {
             callback.onError(withMemoryDiagnostic("android-animation-frame.js", error));
@@ -763,6 +889,7 @@ final class AuroraNativePageLoader implements AutoCloseable {
             if (callback != null && dispatchPendingNavigation(callback)) return;
             if (callback != null && result != null && result.trim().startsWith("[")) {
                 callback.onDisplayList(DisplayList.parse(result));
+                reportRootScroll(false,0);
             }
         } catch (Exception | LinkageError error) {
             if (currentPageCallback != null) currentPageCallback.onError(withMemoryDiagnostic("android-page-timer.js", error));
@@ -875,6 +1002,8 @@ final class AuroraNativePageLoader implements AutoCloseable {
         pageLoaded = false;
         currentPageCallback = null;
         inspectorLifecycle = null;
+        rootScrollListener=null;
+        synchronized(rootScrollLock){pendingRootScroll=null;rootDrainGeneration=-1;rootDrainEpoch=-1;}
         runOnMainThread(() -> {
             frameSchedulingEnabled = false;
             Choreographer choreographer = Choreographer.getInstance();

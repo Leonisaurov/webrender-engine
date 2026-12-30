@@ -34,12 +34,15 @@ public final class LabActivity extends Activity {
     private ArrayList<LabCatalog.Example> examples;
     private SharedPreferences drafts;
     private LabCatalog.Example active;
+    private String[] currentCode;
+    private boolean editorsHydrated;
     private Spinner picker;
     private TextView status;
     private LinearLayout editorPanel;
     private Button toggle;
     private AuroraPreview preview;
     private AuroraDevTools devTools;
+    private AuroraViewportFrame viewportFrame;
     private boolean editorCollapsedByTools;
     private boolean editorVisible = true;
     private int activeTab;
@@ -62,7 +65,11 @@ public final class LabActivity extends Activity {
         title.setText("Lua Playground"); title.setTextSize(21); title.setTypeface(null, Typeface.BOLD);
         titleRow.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
         toggle = button("Vista", "Expand preview");
-        titleRow.addView(toggle, size(dp(80), dp(44)));
+        titleRow.addView(toggle, size(dp(70), dp(44)));
+        Button overflow=button("⋮","Aurora floating menu");
+        overflow.setTextSize(22);
+        overflow.setOnClickListener(v->{if(viewportFrame!=null)viewportFrame.showBubbleMenu(overflow);});
+        titleRow.addView(overflow,size(dp(40),dp(44)));
         root.addView(titleRow, size(-1, -2));
         status = new TextView(this);
         status.setTextSize(12);
@@ -142,16 +149,21 @@ public final class LabActivity extends Activity {
 
         preview = new AuroraPreview(this, new AuroraPreview.Listener() {
             @Override public void onRendered() {
-                status.setText("Listo · HTML, CSS y Lua en Aurora");
+                AuroraErrorDetails.status(status,"Listo · HTML, CSS y Lua en Aurora");
                 android.util.Log.i(TAG, "AURORA_LAB_RENDERED " + active.id);
             }
-            @Override public void onError(String message) { status.setText("Aurora: " + message); }
+            @Override public void onError(String message) {
+                AuroraErrorDetails.error(LabActivity.this,status,"Aurora · Error",message);
+                if(devTools!=null)devTools.recordPageError(message);
+            }
             @Override public void onNavigation(String url) {
                 status.setText("El laboratorio no navega a páginas externas. Usa el navegador.");
             }
         });
-        root.addView(preview.view, new LinearLayout.LayoutParams(-1, 0, 1.1f));
+        viewportFrame=new AuroraViewportFrame(this,preview.view);
+        root.addView(viewportFrame, new LinearLayout.LayoutParams(-1, 0, 1.1f));
         devTools = new AuroraDevTools(this, preview.view, preview.getLoader());
+        devTools.attachBubble(viewportFrame);
         root.addView(devTools.view,new LinearLayout.LayoutParams(-1,0,0.9f));
         devTools.setVisibilityListener(open -> {
             if (open) {
@@ -196,6 +208,7 @@ public final class LabActivity extends Activity {
     }
 
     private void setEditorVisible(boolean show) {
+        if(show)hydrateEditors();else collectEditorCode();
         editorVisible = show;
         editorPanel.setVisibility(show ? View.VISIBLE : View.GONE);
         toggle.setText(show ? "Vista" : "Editar");
@@ -214,13 +227,30 @@ public final class LabActivity extends Activity {
     }
     private String key(int index) { return active.id + "." + LANG[index]; }
     private void selectExample(LabCatalog.Example next) {
+        android.util.Log.d(TAG,"AURORA_LAB_SELECT_START "+next.id+" editorVisible="+editorVisible);
         active = next;
-        String[] original = {next.html, next.css, next.lua};
-        for (int i = 0; i < LANG.length; i++) {
-            editors[i].setText(drafts.getString(key(i), original[i]));
+        String[] original = {next.html,next.css,next.lua};
+        currentCode=new String[LANG.length];
+        for(int i=0;i<LANG.length;i++)currentCode[i]=drafts.getString(key(i),original[i]);
+        editorsHydrated=false;
+        // Do not lay out tens of thousands of characters in three hidden native
+        // editors when the user is playing. The exact draft source still runs.
+        if(editorVisible)hydrateEditors();
+        drafts.edit().putString("selected",active.id).apply();
+        android.util.Log.d(TAG,"AURORA_LAB_SELECT_READY "+next.id+" sourceChars="+
+                (currentCode[0].length()+currentCode[1].length()+currentCode[2].length()));
+    }
+    private void hydrateEditors() {
+        if(editorsHydrated||currentCode==null)return;
+        for(int i=0;i<LANG.length;i++) {
+            editors[i].setText(currentCode[i]);
             editors[i].setSelection(0);
         }
-        drafts.edit().putString("selected", active.id).apply();
+        editorsHydrated=true;
+    }
+    private void collectEditorCode() {
+        if(currentCode==null||!editorsHydrated)return;
+        for(int i=0;i<LANG.length;i++)currentCode[i]=editors[i].getText().toString();
     }
     private void restoreOriginal() {
         SharedPreferences.Editor changes = drafts.edit();
@@ -231,10 +261,11 @@ public final class LabActivity extends Activity {
     }
     private void saveDraft() {
         if (active == null || drafts == null) return;
+        collectEditorCode();
         SharedPreferences.Editor changes = drafts.edit().putString("selected", active.id);
         String[] original = {active.html, active.css, active.lua};
         for (int i = 0; i < LANG.length; i++) {
-            String code = editors[i].getText().toString();
+            String code = currentCode[i];
             if (code.equals(original[i])) changes.remove(key(i));
             else changes.putString(key(i), code);
         }
@@ -245,15 +276,19 @@ public final class LabActivity extends Activity {
         saveDraft();
         hideKeyboard();
         try {
-            String html = LabCatalog.compose(editors[0].getText().toString(),
-                    editors[1].getText().toString(), editors[2].getText().toString());
+            String html = LabCatalog.compose(currentCode[0],currentCode[1],currentCode[2]);
+            android.util.Log.d(TAG,"AURORA_LAB_EXECUTE "+active.id+" documentChars="+html.length());
             // Separate guest localStorage origins, including between two example games.
             String url = "https://" + active.id.toLowerCase(Locale.ROOT) + ".aurora-playground.invalid/";
-            status.setText("Ejecutando " + active.label + "…");
+            AuroraErrorDetails.status(status,"Ejecutando " + active.label + "…");
             preview.loadHtml(html, url, true);
-        } catch (IllegalArgumentException error) { status.setText(error.getMessage()); }
+        } catch (IllegalArgumentException error) {
+            AuroraErrorDetails.error(this,status,"Código no válido",error.getMessage());
+            if(devTools!=null)devTools.recordPageError(error.getMessage());
+        }
     }
     @Override protected void onPause() {
+        if (viewportFrame != null) viewportFrame.dismissBubbleMenu();
         if (devTools != null) devTools.setHostActive(false);
         saveDraft();
         if (preview != null) preview.setActive(false);

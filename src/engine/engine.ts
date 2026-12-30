@@ -402,13 +402,17 @@ function reverseContainerOperator(operator: string): string {
 }
 
 export interface EngineOptions {
-  mediaBackendFactory?: MediaBackendFactory;
+  /** Null explicitly disables playback on hosts without a native media backend. */
+  mediaBackendFactory?: MediaBackendFactory | null;
+  mediaUnavailableReason?: string;
   canvas: HTMLCanvasElement;
   viewport: { width: number; height: number };
   /** Platform-owned frame and task scheduling. Browser behavior is the default. */
   scheduler?: SchedulerBackend;
   /** Aurora-owned document/resource networking supplied by the platform. */
   networkBackend?: NetworkBackend;
+  /** Optional trusted platform compositor raster readback, separate from guest Canvas APIs. */
+  compositorPixelReadback?: (context: CanvasRenderingContext2D, width: number, height: number) => Uint8ClampedArray;
   /** Platform text measurement used by Aurora layout and paint geometry. */
   textBackend?: TextBackend;
   /** Creates a page guest isolated from the privileged engine host. */
@@ -618,7 +622,7 @@ export class RenderEngine {
     this.deferInitialPaint = opts.deferInitialPaint ?? false;
     this.storageManager = new EngineStorage('about:blank', opts.storageBackends ?? getBrowserStorageBackends());
     this.textBackend = opts.textBackend;
-    this.media = new MediaController(this, opts.mediaBackendFactory);
+    this.media = new MediaController(this, opts.mediaBackendFactory, opts.mediaUnavailableReason);
     this.scheduler = opts.scheduler ?? webSchedulerBackend;
     this.networkBackend = opts.networkBackend ?? browserFetchNetworkBackend;
     this.scriptRuntimeFactory = opts.scriptRuntimeFactory;
@@ -668,7 +672,7 @@ export class RenderEngine {
       void this.resources.loadSvgDocument(resolved).then(svgDocument => {
         if (svgDocument) this.invalidate('paint');
       });
-    }, opts.textBackend);
+    }, opts.textBackend, opts.compositorPixelReadback);
     // Autocuración en layout: si un elemento llega sin computed (carrera entre
     // la invalidación acotada y el frame), el layout lo resuelve en vez de
     // saltarlo (evita colapso del documento).

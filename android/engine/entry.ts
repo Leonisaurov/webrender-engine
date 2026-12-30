@@ -790,6 +790,7 @@ host.Image = AndroidRasterImage;
 host.window.Image = AndroidRasterImage;
 
 let activeEngine: RenderEngine | null = null;
+let nativeDocumentGeneration = 0;
 const inspector = new AndroidInspector(() => activeEngine);
 let activeRecorder: CanvasRecorder | null = null;
 let lastNativeTapTarget: { tag: string; id: string } | null = null;
@@ -803,6 +804,7 @@ function invalidateAndroidTextMeasurements(reflow: boolean): void {
 }
 
 function clearActivePage() {
+  nativeDocumentGeneration++;
   inspector.reset();
   disposingActivePage = true;
   try {
@@ -939,6 +941,9 @@ host.AuroraAndroid = Object.freeze({
       viewport: { width, height },
       dpr: 1,
       textBackend,
+      mediaBackendFactory: null,
+      mediaUnavailableReason: 'Android native media playback and adaptive streaming are not yet supported; the media element is rendered without a decoder.',
+      compositorPixelReadback: nativeCanvasRead ? CanvasRecorder.readCompositorPixels : undefined,
       scheduler,
       networkBackend,
       scriptRuntimeFactory: androidPageRuntime,
@@ -1019,6 +1024,31 @@ host.AuroraAndroid = Object.freeze({
         : '';
       throw new Error(`Android page load failed during ${loadPhase}${status}${styleProgress}${styleGc}: ${detail}`);
     }
+  },
+  // Native comparison synchronization exchanges only root CSS-pixel coordinates.
+  // It intentionally does not expose a guest RPC or synthesize wheel/touch events.
+  getRootScroll() {
+    const engine = activeEngine;
+    if (!engine?.document || !engine.rootBox) return null;
+    const maxX = Math.max(0, engine.documentWidth - engine.viewport.width);
+    const maxY = Math.max(0, engine.documentHeight - engine.viewport.height);
+    if (![engine.rootScroll.x, engine.rootScroll.y, maxX, maxY].every(Number.isFinite)) return null;
+    return { generation: nativeDocumentGeneration, x: engine.rootScroll.x, y: engine.rootScroll.y, maxX, maxY };
+  },
+  setRootScroll(generation: number, x: number, y: number): string | null {
+    const engine = activeEngine;
+    if (!engine?.document || !activeRecorder || !Number.isSafeInteger(generation) ||
+        generation !== nativeDocumentGeneration || !Number.isFinite(x) || !Number.isFinite(y)) return null;
+    engine.flushLayout();
+    const maxX = Math.max(0, engine.documentWidth - engine.viewport.width);
+    const maxY = Math.max(0, engine.documentHeight - engine.viewport.height);
+    if (!Number.isFinite(maxX) || !Number.isFinite(maxY)) return null;
+    const nx = Math.max(0, Math.min(maxX, x)), ny = Math.max(0, Math.min(maxY, y));
+    // Use the same root-scroll behavior as the web comparison (instant, scroll
+    // snapping and genuine scroll events). Never align by a percentage.
+    activeRecorder.resetCommands();
+    engine.setRootScroll(nx, ny, { behavior: 'instant', userInitiated: true });
+    return repaintActivePage('comparison scroll');
   },
   inspectAt(x: number, y: number) { return inspector.at(x, y); },
   inspectSelect(generation: number, id: number) { return inspector.select(generation, id); },

@@ -248,6 +248,7 @@ export class PaintEngine {
     resolveExternalSvgFilterDocument?: (url: string, baseUrl: string) => Element | null,
     requestExternalSvgFilterDocument?: (url: string, baseUrl: string) => void,
     textBackend?: TextBackend,
+    private readonly compositorPixelReadback?: (context: CanvasRenderingContext2D, width: number, height: number) => Uint8ClampedArray,
   ) {
     this.ctx = ctx;
     this.imageResolver = imageResolver;
@@ -974,7 +975,9 @@ export class PaintEngine {
       // avoids triangle seams and keeps translucent pixels from being blended
       // more than once. If the source is tainted by cross-origin content,
       // fall through to the Canvas mesh path below.
-      const sourcePixels = layerCtx.getImageData(0, 0, sourceWidth, sourceHeight).data;
+      const sourcePixels = this.compositorPixelReadback
+        ? this.compositorPixelReadback(layerCtx, sourceWidth, sourceHeight)
+        : layerCtx.getImageData(0, 0, sourceWidth, sourceHeight).data;
       const rasterScale = Math.max(0.5, Math.min(1, 1 / (pctx.opts.dpr || 1)));
       const rasterWidth = Math.max(1, Math.ceil(targetWidth * rasterScale));
       const rasterHeight = Math.max(1, Math.ceil(targetHeight * rasterScale));
