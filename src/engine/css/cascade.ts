@@ -1611,6 +1611,7 @@ export class StyleEngine {
       const base: CascadeCandidate = {
         value: '', important: d.important, origin: d.origin,
         spec: d.specificity, order: d.order, inlineOrder: d.inlineOrder, layerIndex: d.layerIndex,
+        hasVariableReference: findVarFunction(d.value, 0) !== null,
         scopeProximity: d.scopeProximity, sheetUrl: d.sheetUrl,
       };
       for (const [longhand, longhandValue] of expandWideDeclaration(d.prop, value, logicalFlow)) {
@@ -1674,7 +1675,7 @@ export class StyleEngine {
         value = INHERITED.has(prop) ? (parentStyle?.get(prop) ?? INITIAL_VALUES[prop] ?? '') : (INITIAL_VALUES[prop] ?? '');
       } else if (!CSS_WIDE_KEYWORDS.has(value)) {
         value = this.computeValue(prop, value, resolveCtx, computed, parentStyle);
-        if (findVarFunction(item.value, 0) &&
+        if (item.hasVariableReference &&
             (prop === 'color' || prop.endsWith('color')) &&
             parseColor(value, undefined, computed.get('color-scheme') ?? 'normal', prop) === null) {
           value = INHERITED.has(prop) ? (parentStyle?.get(prop) ?? INITIAL_VALUES[prop] ?? '') : (INITIAL_VALUES[prop] ?? '');
@@ -2406,6 +2407,7 @@ interface CascadeCandidate {
   order: number;
   inlineOrder: number;
   layerIndex: number | null;
+  hasVariableReference?: boolean;
   scopeProximity?: number;
   sheetUrl?: string | null;
 }
