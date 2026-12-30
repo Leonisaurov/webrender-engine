@@ -64,6 +64,7 @@ final class AuroraDevTools {
     private final Spinner severity;
     private VisibilityListener visibilityListener;
     private boolean visible, picking, disposed, treeRunning, consoleRunning;
+    private boolean hostActive=true;
     private int tab, filter;
     private long epoch, selectionSerial, generation = -1;
     private Node selected;
@@ -76,7 +77,7 @@ final class AuroraDevTools {
     private final ArrayDeque<TreeRequest> treeRequests = new ArrayDeque<>();
     private final Runnable pollConsole = new Runnable() {
         @Override public void run() {
-            if (disposed || !visible || tab != 2) return;
+            if (disposed || !visible || !hostActive || tab != 2) return;
             refreshConsole();
             handler.postDelayed(this, 2000);
         }
@@ -190,6 +191,15 @@ final class AuroraDevTools {
     void setVisibilityListener(VisibilityListener listener) { visibilityListener = listener; }
     boolean isVisible() { return visible; }
     void toggle() { if (visible) hide(); else show(); }
+    void setHostActive(boolean active) {
+        if (disposed || hostActive==active) return;
+        hostActive=active;
+        if (!active) {
+            epoch++; selectionSerial++; treeRunning=false; consoleRunning=false;
+            treeRequests.clear();
+            handler.removeCallbacks(pollConsole); handler.removeCallbacks(refreshBounds);
+        } else if (visible) refreshCurrent();
+    }
     void show() {
         if (disposed || visible) return;
         visible = true;
@@ -290,7 +300,7 @@ final class AuroraDevTools {
         if (next==2) { refreshConsole(); handler.postDelayed(pollConsole,2000); }
     }
     private void refreshCurrent() {
-        if (!visible || disposed) return;
+        if (!visible || disposed || !hostActive) return;
         if (tab==2) {
             refreshConsole();
             handler.removeCallbacks(pollConsole);
@@ -326,7 +336,7 @@ final class AuroraDevTools {
     }
 
     private void enqueueTree(long parent, int offset) {
-        if (!visible || disposed || offset<0) return;
+        if (!visible || disposed || !hostActive || offset<0) return;
         TreePage page = pages.get(parent);
         if (page != null && page.offsets.contains(offset)) return;
         for (TreeRequest pending : treeRequests)
@@ -335,7 +345,7 @@ final class AuroraDevTools {
         drainTree();
     }
     private void drainTree() {
-        if (!visible || disposed || treeRunning || treeRequests.isEmpty()) return;
+        if (!visible || disposed || !hostActive || treeRunning || treeRequests.isEmpty()) return;
         TreeRequest request=treeRequests.removeFirst();
         TreePage known=pages.get(request.parent);
         if (known!=null && known.offsets.contains(request.offset)) { drainTree(); return; }
@@ -380,16 +390,16 @@ final class AuroraDevTools {
         else loader.inspectChildren(generation,request.parent,request.offset,callback);
     }
 
-    private boolean current(long token) { return visible && !disposed && token==epoch; }
+    private boolean current(long token) { return visible && !disposed && hostActive && token==epoch; }
 
     private void inspectAt(float x,float y) {
-        if (!visible || disposed) return;
+        if (!visible || disposed || !hostActive) return;
         status.setText("Inspeccionando elemento…");
         surface.setInspectorBounds(null);
         loader.inspectAt(x,y,selectionCallback());
     }
     private void selectNode(Node node) {
-        if (!visible || disposed || generation<0 || node==null) return;
+        if (!visible || disposed || !hostActive || generation<0 || node==null) return;
         loader.inspectSelect(generation,node.id,selectionCallback());
     }
     private AuroraNativePageLoader.InspectorCallback selectionCallback() {
@@ -564,7 +574,7 @@ final class AuroraDevTools {
     }
 
     private void refreshConsole() {
-        if(!visible||disposed||consoleRunning)return;
+        if(!visible||disposed||!hostActive||consoleRunning)return;
         final long token=epoch;
         consoleRunning=true;
         loader.inspectConsole(new AuroraNativePageLoader.InspectorCallback() {

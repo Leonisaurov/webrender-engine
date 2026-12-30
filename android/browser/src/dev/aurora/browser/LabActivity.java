@@ -254,12 +254,14 @@ public final class LabActivity extends Activity {
         } catch (IllegalArgumentException error) { status.setText(error.getMessage()); }
     }
     @Override protected void onPause() {
+        if (devTools != null) devTools.setHostActive(false);
         saveDraft();
         if (preview != null) preview.setActive(false);
         super.onPause();
     }
     @Override protected void onResume() {
         super.onResume();
+        if (devTools != null) devTools.setHostActive(true);
         if (preview != null) preview.setActive(true);
     }
     @Override protected void onSaveInstanceState(Bundle state) {

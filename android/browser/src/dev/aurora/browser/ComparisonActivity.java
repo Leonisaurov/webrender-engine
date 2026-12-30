@@ -332,10 +332,12 @@ public final class ComparisonActivity extends Activity {
     }
     @Override protected void onResume() {
         super.onResume();
+        if (devTools != null) devTools.setHostActive(true);
         if (preview != null) preview.setActive(mode != ComparisonStage.REFERENCE);
         if (reference != null) reference.onResume();
     }
     @Override protected void onPause() {
+        if (devTools != null) devTools.setHostActive(false);
         if (preview != null) preview.setActive(false);
         if (reference != null) reference.onPause();
         super.onPause();

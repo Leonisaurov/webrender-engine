@@ -519,11 +519,13 @@ public final class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (devTools != null) devTools.setHostActive(true);
         if (pageLoader != null) pageLoader.setFrameSchedulingEnabled(true);
     }
 
     @Override
     protected void onPause() {
+        if (devTools != null) devTools.setHostActive(false);
         if (screenMenu != null) screenMenu.dismiss();
         if (pageLoader != null) pageLoader.setFrameSchedulingEnabled(false);
         super.onPause();
