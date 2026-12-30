@@ -236,7 +236,7 @@ export class ScriptRuntime {
         result.dispose();
         if (executed <= 0) break;
         if (performance.now() - this.taskStartTime > this.taskBudgetMs) {
-          this.onError(new Error(`guest microtask checkpoint exceeded the ${this.taskBudgetMs} ms execution budget`), 'microtask');
+          this.onError(new Error(`guest microtask checkpoint exceeded the ${this.taskBudgetMs} ms interrupt budget`), 'microtask');
           break;
         }
       }
