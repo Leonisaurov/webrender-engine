@@ -279,7 +279,9 @@ final class AuroraDevTools {
             setCompact(true);
             status.setText("Toca un elemento. Desactiva el selector para desplazarte y usar la página.");
         } else if (visible) {
-            setCompact(false);
+            // Keep the viewport large when leaving a compact picker. The user
+            // can now scroll to an offscreen element without another reflow;
+            // the explicit expand button remains available for details.
             status.setText("Interacción normal · selector desactivado.");
         }
     }

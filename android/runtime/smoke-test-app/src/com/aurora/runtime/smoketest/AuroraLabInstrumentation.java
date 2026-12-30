@@ -87,6 +87,9 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             View toolsPanel = waitDevTools(labActivity);
             tapView(view(lab,"Inspect element visually",Button.class));
             waitForSurface(surface,"Invocar",15);
+            // The display list may include text below the viewport, and a docked
+            // panel changes CSS layout asynchronously. Seek a real visible point.
+            ensureVisibleRuneForPick(labActivity,surface);
             tapRenderedText(surface,"Invocar");
             TextView selection=view(lab,"Inspector selection",TextView.class);
             require(selection!=null,"Inspector selection summary missing");
@@ -110,6 +113,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             waitForSurface(surface,"Invocaciones: 0",15); // inspection did not activate button
             phase("devtools-playground-ok");
             phase("builtin-rune-physical-tap");
+            revealRenderedText(surface,"Invocar");
             tapRenderedText(surface, "Invocar");
             waitForSurface(surface, "Luz de la luna", 15);
             waitForSurface(surface, "Invocaciones: 1", 15);
@@ -637,12 +641,15 @@ public final class AuroraLabInstrumentation extends Instrumentation {
     }
 
     /** Tap a real native screen location derived from the actual Canvas text, not a hardcoded viewport. */
-    private void tapRenderedText(View surface, String marker) {
-        final float[] hit = {Float.NaN, Float.NaN};
+    private float[] renderedTextLocation(View surface, String marker) {
+        // First pair is the actual visible screen point; third value describes
+        // the nearest offscreen text direction if a physical scroll is needed.
+        final float[] hit = {Float.NaN, Float.NaN, Float.NaN};
         onMainBounded(() -> {
             try {
                 Object list = surface.getClass().getMethod("getDisplayList").invoke(surface);
-                if (list == null) return;
+                if (list == null || !surface.isShown()) return;
+                Rect visible=new Rect();if(!surface.getLocalVisibleRect(visible)||visible.isEmpty())return;
                 for (Object command : (Iterable<?>) list.getClass().getMethod("commands").invoke(list)) {
                     Class<?> c = command.getClass();
                     String text = (String) c.getField("text").get(command);
@@ -660,16 +667,59 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                     float mappedY = matrix[1] * x + matrix[3] * y + matrix[5];
                     float density = surface.getResources().getDisplayMetrics().density;
                     int[] where = new int[2]; surface.getLocationOnScreen(where);
-                    if (mappedX * density <= 0 || mappedX * density >= surface.getWidth()
-                            || mappedY * density <= 0 || mappedY * density >= surface.getHeight()) continue;
-                    hit[0] = where[0] + mappedX * density; hit[1] = where[1] + mappedY * density;
+                    float px=mappedX*density,py=mappedY*density;
+                    if(px<=visible.left||px>=visible.right)continue;
+                    if(py<=visible.top||py>=visible.bottom){hit[2]=py<=visible.top?-1:1;continue;}
+                    hit[0] = where[0] + px; hit[1] = where[1] + py;
                     break;
                 }
             } catch (ReflectiveOperationException error) { throw new RuntimeException(error); }
         });
-        require(Float.isFinite(hit[0]) && Float.isFinite(hit[1]), "No visible rendered button text: " + marker);
-        phase("native-rendered-text-tap:" + marker + ":" + hit[0] + "," + hit[1]);
-        touchScreen(hit[0], hit[1]);
+        return hit;
+    }
+
+    private float[] awaitRenderedText(View surface,String marker,int seconds) {
+        long until=SystemClock.uptimeMillis()+seconds*1000L;
+        float[] previous={Float.NaN,Float.NaN,Float.NaN},hit=previous;
+        while(SystemClock.uptimeMillis()<until){
+            hit=renderedTextLocation(surface,marker);
+            if(Float.isFinite(hit[0])&&Float.isFinite(hit[1])&&Float.isFinite(previous[0])
+                    &&Math.abs(previous[0]-hit[0])<2&&Math.abs(previous[1]-hit[1])<2)return hit;
+            previous=hit;SystemClock.sleep(120);
+        }
+        return new float[]{Float.NaN,Float.NaN,hit[2]};
+    }
+
+    private void revealRenderedText(View surface,String marker) {
+        for(int attempt=0;attempt<5;attempt++){
+            float[] hit=awaitRenderedText(surface,marker,3);
+            if(Float.isFinite(hit[0])&&Float.isFinite(hit[1]))return;
+            if(attempt==4)break;
+            float direction=Float.isFinite(hit[2])?hit[2]:1;
+            phase("native-rendered-text-scroll:"+marker+":attempt="+attempt+":direction="+direction);
+            swipeViewport(surface,.55f,direction<0?.22f:.78f,direction<0?.78f:.22f);
+        }
+        throw new AssertionError("Cannot reveal native text by physical scrolling: "+marker);
+    }
+
+    private void ensureVisibleRuneForPick(Activity owner,View surface) {
+        float[] hit=awaitRenderedText(surface,"Invocar",3);
+        if(Float.isFinite(hit[0])&&Float.isFinite(hit[1]))return;
+        // Turn off picking without expanding the docked panel; scrolling remains
+        // normal native touch. Reenable picking only once the rune is visible.
+        Button pick=view(owner,"Inspect element visually",Button.class);
+        tapView(pick);
+        waitForUi("Inspect temporarily disabled for scrolling",()->!pick.isSelected());
+        revealRenderedText(surface,"Invocar");
+        tapView(pick);
+        waitForUi("Inspect restored after scrolling",pick::isSelected);
+    }
+
+    private void tapRenderedText(View surface,String marker) {
+        float[] hit=awaitRenderedText(surface,marker,15);
+        require(Float.isFinite(hit[0])&&Float.isFinite(hit[1]),"No stable visible rendered button text: "+marker+" (offscreen direction "+hit[2]+")");
+        phase("native-rendered-text-tap:"+marker+":"+hit[0]+","+hit[1]);
+        touchScreen(hit[0],hit[1]);
     }
 
     private View viewport(Activity owner)throws Exception {
