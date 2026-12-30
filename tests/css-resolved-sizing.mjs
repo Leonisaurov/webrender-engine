@@ -50,9 +50,9 @@ try {
   assert.deepEqual(result.values.direct.rect, [124, 74]);
   assert.equal(result.rawDiagnostic, 'calc(40px + 60px)', 'internal diagnostic retains the computed-style storage value');
 
-  assert.equal(result.values.border-box.computed, '100px');
-  assert.equal(result.values.border-box.height, '50px');
-  assert.deepEqual(result.values.border-box.rect, [100, 50]);
+  assert.equal(result.values['border-box'].computed, '100px');
+  assert.equal(result.values['border-box'].height, '50px');
+  assert.deepEqual(result.values['border-box'].rect, [100, 50]);
   assert.equal(result.values.variable.computed, '100px');
   assert.equal(result.values.variable.inline, 'var(--size)');
   assert.equal(result.values.percentage.computed, '120px');
