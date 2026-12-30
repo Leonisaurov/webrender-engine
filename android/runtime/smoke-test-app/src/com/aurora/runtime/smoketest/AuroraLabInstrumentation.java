@@ -183,6 +183,27 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             waitForSurface(surface, "LUA_RESTORED", 20);
             phase("custom-storage-ok");
             result.putString("lua", "AURORA_ANDROID_LAB_LUA_OK native touch, DOM, timer, storage reload, JavaScript disabled");
+            phase("diagnostic-dialog-test");
+            Button editAgain=view(lab,"Show editor",Button.class);
+            require(editAgain!=null,"Cannot reopen native editor for diagnostic probe");
+            onMainBounded(editAgain::performClick);
+            onMainBounded(()->{css.setText("</style>");execute.performClick();});
+            TextView labStatus=view(lab,"Playground status",TextView.class);
+            waitForUi("Native error status is tappable",()->labStatus!=null&&labStatus.isClickable()
+                    &&labStatus.getText().toString().contains("toca para detalles"));
+            tapView(labStatus);
+            waitForUi("Native diagnostic dialog owns focus",()->!labActivity.getWindow().getDecorView().hasWindowFocus());
+            sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK);
+            waitForUi("Diagnostic dialog closes normally",()->labActivity.getWindow().getDecorView().hasWindowFocus());
+            tapView(view(lab,"Open Aurora DevTools",Button.class));
+            View failurePanel=waitDevTools(labActivity);
+            tapView(view(lab,"DevTools Console",Button.class));
+            View errors=view(lab,"Console entries",View.class);
+            waitForUi("Native error retained in console",()->errors!=null&&errors.isShown()&&uiTextContains(errors,"etiquetas de cierre"));
+            tapView(view(lab,"Close Aurora DevTools",Button.class));
+            waitForUi("Diagnostic inspector closes",()->!failurePanel.isShown());
+            result.putString("diagnostics","AURORA_ANDROID_DIAGNOSTIC_DETAILS_OK native error dialog and retained console entry");
+
 
             phase("lab-close");
             final Activity closeLab = lab;
@@ -227,6 +248,11 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                     && ((canvas.getRight() <= web.getLeft()) || (canvas.getBottom() <= web.getTop()))
                     && web.getClipBounds() == null);
             phase("comparison-side-ok");
+            waitForUi("Linked side root position",()->Double.isFinite(auroraRootY(comparisonActivity)));
+            double sideBefore=readRootY(comparisonActivity);
+            swipeViewport(canvas,0.5f,0.78f,0.25f);
+            waitForUi("Aurora side scroll reaches reference",()->alignedAfter(comparisonActivity,web,sideBefore));
+            phase("comparison-side-scroll-sync-ok");
 
             tapView(view(comparison, "Comparison mode Slider", Button.class));
             SeekBar split = view(comparison, "Separación Aurora y referencia", SeekBar.class);
@@ -253,6 +279,19 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             waitForUi("Accessible slider changes wipe", () -> web.getClipBounds() != null
                     && Math.abs(web.getClipBounds().left - web.getWidth() * 0.25f) <= 2);
             phase("comparison-divider-ok");
+            onMainBounded(()->split.setProgress(50));
+            waitForUi("Centered wipe for two-way scroll",()->web.getClipBounds()!=null&&Math.abs(web.getClipBounds().left-web.getWidth()/2)<=2);
+            double auroraBefore=readRootY(comparisonActivity);
+            swipeViewport(canvas,0.30f,0.80f,0.28f);
+            waitForUi("Aurora wipe scroll reaches reference",()->alignedAfter(comparisonActivity,web,auroraBefore));
+            phase("comparison-wipe-aurora-scroll-ok");
+            double referenceBefore=readRootY(comparisonActivity);
+            swipeViewport(web,0.80f,0.80f,0.30f);
+            waitForUi("Reference wipe scroll reaches Aurora",()->alignedAfter(comparisonActivity,web,referenceBefore));
+            phase("comparison-wipe-reference-scroll-ok");
+            onMainBounded(()->web.scrollTo(0,0));
+            waitForUi("Reference resets linked root",()->Math.abs(auroraRootY(comparisonActivity))<2&&Math.abs(webCssRootY(web))<2);
+            result.putString("scrollSync","AURORA_ANDROID_COMPARISON_SCROLL_SYNC_OK side Aurora→reference and wipe both directions in CSS pixels");
 
             tapView(view(comparison, "Comparison mode Aurora", Button.class));
             waitForUi("Return to Aurora mode", () ->
@@ -546,6 +585,40 @@ public final class AuroraLabInstrumentation extends Instrumentation {
         onMainBounded(() -> setScreenBounds(view, bounds));
         require(!bounds.isEmpty(), "Native comparison control has no screen bounds");
         touchScreen(bounds.centerX(), bounds.centerY());
+    }
+
+    private double readRootY(Activity owner) {
+        final double[] value={Double.NaN};
+        onMainBounded(()->value[0]=auroraRootY(owner));
+        require(Double.isFinite(value[0]),"Missing engine root scroll snapshot");
+        return value[0];
+    }
+    private static double auroraRootY(Activity owner) {
+        try {
+            java.lang.reflect.Field field=owner.getClass().getDeclaredField("lastRootScroll");field.setAccessible(true);
+            Object scroll=field.get(owner);if(scroll==null)return Double.NaN;
+            java.lang.reflect.Field y=scroll.getClass().getDeclaredField("y");y.setAccessible(true);
+            return y.getDouble(scroll);
+        }catch(ReflectiveOperationException error){throw new RuntimeException(error);}
+    }
+    private static double webCssRootY(WebView web){
+        double scale=web.getScale();
+        if(!Double.isFinite(scale)||scale<=0)scale=web.getResources().getDisplayMetrics().density;
+        return web.getScrollY()/scale;
+    }
+    private static boolean alignedAfter(Activity owner,WebView web,double before){
+        double y=auroraRootY(owner),reference=webCssRootY(web);
+        return Double.isFinite(y)&&y>before+5&&reference>before+5&&Math.abs(y-reference)<3;
+    }
+    private void swipeViewport(View viewport,float xFraction,float y0,float y1){
+        final float[] points=new float[4];
+        onMainBounded(()->{
+            int[] where=new int[2];viewport.getLocationOnScreen(where);
+            points[0]=points[2]=where[0]+viewport.getWidth()*xFraction;
+            points[1]=where[1]+viewport.getHeight()*y0;
+            points[3]=where[1]+viewport.getHeight()*y1;
+        });
+        dragScreen(points[0],points[1],points[2],points[3]);
     }
 
     private void dragScreen(float x0, float y0, float x1, float y1) {

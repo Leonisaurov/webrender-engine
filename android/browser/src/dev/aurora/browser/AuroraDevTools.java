@@ -75,6 +75,7 @@ final class AuroraDevTools {
     private Node selected;
     private JSONObject selection;
     private JSONArray consoleEntries = new JSONArray();
+    private final ArrayList<JSONObject> nativeErrors=new ArrayList<>();
     private String consoleSnapshot = "";
     private final Map<Long, TreePage> pages = new HashMap<>();
     private final Set<Long> expanded = new HashSet<>();
@@ -342,6 +343,7 @@ final class AuroraDevTools {
         rebuildTree(false); renderStyles(); renderConsole(false);
     }
     private void clearForNavigation() {
+        nativeErrors.clear();
         resetState();
         if (visible) status.setText("Cargando documento nuevo…");
     }
@@ -636,6 +638,21 @@ final class AuroraDevTools {
         if(selection.optBoolean("truncated"))code(stylesContent,"Algunos resultados se limitaron.");
     }
 
+    void onLinkedViewportScroll() {
+        if(visible&&selected!=null){surface.setInspectorBounds(null);handler.removeCallbacks(refreshBounds);handler.postDelayed(refreshBounds,225);}
+    }
+    void recordPageError(String message) {
+        String safe=AuroraErrorDetails.sanitize(message);
+        if(!nativeErrors.isEmpty()&&safe.equals(nativeErrors.get(nativeErrors.size()-1).optString("message")))return;
+        JSONObject entry=new JSONObject();
+        try {
+            entry.put("level","error");entry.put("source","Aurora Android");
+            entry.put("message",safe);entry.put("time",System.currentTimeMillis());
+        }catch(org.json.JSONException impossible){return;}
+        if(nativeErrors.size()>=24)nativeErrors.remove(0);
+        nativeErrors.add(entry);
+        if(visible&&tab==2)renderConsole(true);
+    }
     private void refreshConsole() {
         if(!visible||disposed||!hostActive||consoleRunning)return;
         final long token=epoch;
@@ -655,7 +672,7 @@ final class AuroraDevTools {
                 }catch(Exception error){status.setText("Consola: "+error.getMessage());}
             }
             @Override public void onError(String message) {
-                if(current(token)){consoleRunning=false;status.setText("Consola: "+message);}
+                if(current(token)){consoleRunning=false;renderConsole(true);status.setText(nativeErrors.isEmpty()?"Consola: "+message:"Consola nativa · errores de carga disponibles");}
             }
         });
     }
@@ -673,8 +690,10 @@ final class AuroraDevTools {
         boolean bottom=oldY+consoleScroll.getHeight()>=consoleContent.getHeight()-dp(30);
         consoleContent.removeAllViews();
         int shown=0;
-        for(int i=0;i<consoleEntries.length();i++) {
-            JSONObject entry=consoleEntries.optJSONObject(i);if(entry==null)continue;
+        ArrayList<JSONObject> all=new ArrayList<>();
+        for(int i=0;i<consoleEntries.length();i++)if(consoleEntries.optJSONObject(i)!=null)all.add(consoleEntries.optJSONObject(i));
+        all.addAll(nativeErrors);
+        for(JSONObject entry:all) {
             String level=entry.optString("level","log").toLowerCase(Locale.ROOT);
             if(!severityAllowed(level))continue;
             shown++;

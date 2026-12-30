@@ -101,7 +101,7 @@ public final class MainActivity extends Activity {
         statusView.setPadding(dp(4), dp(6), dp(4), dp(8));
         surfaceFixtureResult = AuroraSurfaceFixtureTest.run();
         Log.i(LOG_TAG, "SURFACE_FIXTURE_TEST " + surfaceFixtureResult);
-        statusView.setText(surfaceFixtureResult
+        AuroraErrorDetails.status(statusView,surfaceFixtureResult
                 + " · loading the bundled Aurora fixture");
         root.addView(statusView, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
@@ -263,7 +263,7 @@ public final class MainActivity extends Activity {
         if (pageLoader == null || surfaceView == null) return;
         float width = surfaceView.getCssViewportWidth();
         float height = surfaceView.getCssViewportHeight();
-        statusView.setText("Loading the bundled HTML fixture in Aurora…");
+        AuroraErrorDetails.status(statusView,"Loading the bundled HTML fixture in Aurora…");
         pageLoader.loadBundledFixture(width, height, new AuroraNativePageLoader.Callback() {
             @Override
             public void onDisplayList(DisplayList displayList) {
@@ -281,7 +281,7 @@ public final class MainActivity extends Activity {
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed()) return;
                     surfaceView.setDisplayList(displayList);
-                    statusView.setText("Aurora fixture verified · " + surfaceFixtureResult);
+                    AuroraErrorDetails.status(statusView,"Aurora fixture verified · " + surfaceFixtureResult);
                     surfaceCaption.setText("Page pixels from Aurora commands on native Android Canvas");
                     Log.i(LOG_TAG, "AURORA_ENGINE_RENDER_OK " + report);
                 });
@@ -302,10 +302,15 @@ public final class MainActivity extends Activity {
         });
     }
 
+    private void showStatusError(String label,String message) {
+        AuroraErrorDetails.error(this,statusView,label,message);
+        if(devTools!=null)devTools.recordPageError(message);
+    }
+
     private void showRendererFallback(String reason) {
-        String shortReason = reason.length() > 240 ? reason.substring(0, 240) : reason;
-        Log.e(LOG_TAG, "AURORA_ENGINE_RENDER_FAILED " + shortReason);
-        statusView.setText("Aurora fixture load failed: " + shortReason);
+        String safe=AuroraErrorDetails.sanitize(reason);
+        Log.e(LOG_TAG, "AURORA_ENGINE_RENDER_FAILED " + safe.substring(0,Math.min(240,safe.length())));
+        showStatusError("Aurora fixture load failed:",reason);
         surfaceCaption.setText("Showing deterministic Canvas test fixture; no webpage is loaded");
     }
 
@@ -318,7 +323,7 @@ public final class MainActivity extends Activity {
     private void requestNavigation() {
         String candidate = addressField.getText().toString().trim();
         if (candidate.isEmpty()) {
-            statusView.setText("Enter an HTTP or HTTPS address.");
+            AuroraErrorDetails.status(statusView,"Enter an HTTP or HTTPS address.");
             return;
         }
 
@@ -329,7 +334,7 @@ public final class MainActivity extends Activity {
         if (scheme == null || host == null || host.isEmpty()
                 || !(scheme.equalsIgnoreCase("http") || scheme.equalsIgnoreCase("https"))
                 || uri.getUserInfo() != null) {
-            statusView.setText("Only valid HTTP or HTTPS addresses without user-info are accepted.");
+            AuroraErrorDetails.status(statusView,"Only valid HTTP or HTTPS addresses without user-info are accepted.");
             return;
         }
 
@@ -344,7 +349,7 @@ public final class MainActivity extends Activity {
         if (uri.getHost() == null || uri.getHost().isEmpty() || uri.getUserInfo() != null
                 || scheme == null
                 || !(scheme.equalsIgnoreCase("http") || scheme.equalsIgnoreCase("https"))) {
-            statusView.setText("This link uses an unsupported address.");
+            AuroraErrorDetails.status(statusView,"This link uses an unsupported address.");
             return;
         }
         loadAddress(uri.normalizeScheme().toString());
@@ -352,7 +357,7 @@ public final class MainActivity extends Activity {
 
     private void loadAddress(String normalized) {
         if (pageLoader == null || surfaceView == null) {
-            statusView.setText("Aurora navigation is not ready yet.");
+            AuroraErrorDetails.status(statusView,"Aurora navigation is not ready yet.");
             return;
         }
         showKeyboardAfterTap = false;
@@ -365,7 +370,7 @@ public final class MainActivity extends Activity {
         InputMethodManager manager = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
         if (manager != null) manager.restartInput(surfaceView);
         addressField.setText(normalized);
-        statusView.setText("Loading " + normalized + " with Aurora…");
+        AuroraErrorDetails.status(statusView,"Loading " + normalized + " with Aurora…");
         pageLoader.loadAddress(normalized, surfaceView.getCssViewportWidth(),
                 surfaceView.getCssViewportHeight(), navigationCallback(normalized));
     }
@@ -377,19 +382,16 @@ public final class MainActivity extends Activity {
                         runOnUiThread(() -> {
                             if (isFinishing() || isDestroyed()) return;
                             surfaceView.setDisplayList(displayList);
-                            statusView.setText("Aurora rendered " + address);
+                            AuroraErrorDetails.status(statusView,"Aurora rendered " + address);
                             surfaceCaption.setText("Page pixels from Aurora commands on native Android Canvas");
                         });
                     }
 
                     @Override
                     public void onError(String message) {
-                        // Keep bounded runtime diagnostics intact for native qualification.
-                        String shortReason = message.length() > 1024
-                                ? message.substring(0, 1024) : message;
                         runOnUiThread(() -> {
                             if (isFinishing() || isDestroyed()) return;
-                            statusView.setText("Navigation failed: " + shortReason);
+                            showStatusError("Navigation failed:",message);
                         });
                     }
                     @Override
@@ -427,16 +429,15 @@ public final class MainActivity extends Activity {
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed()) return;
                     surfaceView.setDisplayList(displayList);
-                    if (completionStatus != null) statusView.setText(completionStatus);
+                    if (completionStatus != null) AuroraErrorDetails.status(statusView,completionStatus);
                 });
             }
 
             @Override
             public void onError(String message) {
-                String shortReason = message.length() > 240 ? message.substring(0, 240) : message;
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed()) return;
-                    statusView.setText("Aurora input failed: " + shortReason);
+                    showStatusError("Aurora input failed:",message);
                 });
             }
 
@@ -463,7 +464,7 @@ public final class MainActivity extends Activity {
             try {
                 surfaceView.setTextInputState(json);
             } catch (org.json.JSONException error) {
-                statusView.setText("Aurora text input state failed: " + error.getMessage());
+                showStatusError("Aurora text input state failed:",error.getMessage());
                 return;
             }
             boolean editable = surfaceView.isTextInputActive();
@@ -495,8 +496,7 @@ public final class MainActivity extends Activity {
             public void onError(String message) {
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed()) return;
-                    String shortReason = message.length() > 180 ? message.substring(0, 180) : message;
-                    statusView.setText("Aurora resize failed: " + shortReason);
+                    showStatusError("Aurora resize failed:",message);
                 });
             }
         };

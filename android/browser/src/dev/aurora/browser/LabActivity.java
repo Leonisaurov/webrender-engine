@@ -149,10 +149,13 @@ public final class LabActivity extends Activity {
 
         preview = new AuroraPreview(this, new AuroraPreview.Listener() {
             @Override public void onRendered() {
-                status.setText("Listo · HTML, CSS y Lua en Aurora");
+                AuroraErrorDetails.status(status,"Listo · HTML, CSS y Lua en Aurora");
                 android.util.Log.i(TAG, "AURORA_LAB_RENDERED " + active.id);
             }
-            @Override public void onError(String message) { status.setText("Aurora: " + message); }
+            @Override public void onError(String message) {
+                AuroraErrorDetails.error(LabActivity.this,status,"Aurora · Error",message);
+                if(devTools!=null)devTools.recordPageError(message);
+            }
             @Override public void onNavigation(String url) {
                 status.setText("El laboratorio no navega a páginas externas. Usa el navegador.");
             }
@@ -277,9 +280,12 @@ public final class LabActivity extends Activity {
             android.util.Log.d(TAG,"AURORA_LAB_EXECUTE "+active.id+" documentChars="+html.length());
             // Separate guest localStorage origins, including between two example games.
             String url = "https://" + active.id.toLowerCase(Locale.ROOT) + ".aurora-playground.invalid/";
-            status.setText("Ejecutando " + active.label + "…");
+            AuroraErrorDetails.status(status,"Ejecutando " + active.label + "…");
             preview.loadHtml(html, url, true);
-        } catch (IllegalArgumentException error) { status.setText(error.getMessage()); }
+        } catch (IllegalArgumentException error) {
+            AuroraErrorDetails.error(this,status,"Código no válido",error.getMessage());
+            if(devTools!=null)devTools.recordPageError(error.getMessage());
+        }
     }
     @Override protected void onPause() {
         if (viewportFrame != null) viewportFrame.dismissBubbleMenu();
