@@ -20,3 +20,5 @@
 .canvas-wrap[data-comparison-mode="reference"] .compare-badge.reference{display:block}
 .canvas-wrap[data-reference-available="false"] .compare-badge.reference,.canvas-wrap[data-reference-available="false"] #comparison-divider{display:none}
 @media (max-width:600px){#comparison-toolbar{justify-content:flex-start}#comparison-note{text-align:left}}
+
+.canvas-wrap[data-reference-linked="true"]:is([data-comparison-mode="side"],[data-comparison-mode="wipe"]) #reference-frame{pointer-events:auto}

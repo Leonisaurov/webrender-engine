@@ -11,6 +11,50 @@ const available = new Set([...picker.options].map(o => o.value));
 const owned = new Set([...available].filter(v => /\/target\/[^?#]+\.html?$/i.test(v)));
 let mode = 'aurora', position = 50, loadedUrl = '', trusted = false, bridged = false, frameReady = false;
 let lastX = NaN, lastY = NaN, dragging = false, engine = null;
+let expectedRefX = NaN, expectedRefY = NaN, unbindNativeFrame = null;
+const linked = () => mode === 'wipe' || mode === 'side';
+function updateFrameLink() {
+  wrap.dataset.referenceLinked = String(linked() && frameReady && (trusted || bridged));
+  if (bridged && frameReady) frame.contentWindow?.postMessage({type:'aurora-reference-control',linked:linked()},'*');
+}
+function applyPosition(x, y) {
+  if (!linked() || !engine || !Number.isFinite(x) || !Number.isFinite(y)) return;
+  engine.setRootScroll(x, y, {behavior:'instant',userInitiated:true});
+  lastX=NaN;lastY=NaN;
+  syncScroll();
+}
+function applyDelta(dx,dy) {
+  if (!engine || !Number.isFinite(dx) || !Number.isFinite(dy)) return;
+  // Bound any externally bridged input; retain sign and pixel units.
+  const bound=v=>Math.max(-16384,Math.min(16384,v));
+  applyPosition(engine.rootScroll.x+bound(dx),engine.rootScroll.y+bound(dy));
+}
+function wheelDelta(event, height) {
+  const factor=event.deltaMode===1 ? 33 : event.deltaMode===2 ? height : 1;
+  return [event.deltaX*factor,event.deltaY*factor];
+}
+function bindNativeFrame() {
+  unbindNativeFrame?.();unbindNativeFrame=null;
+  if (!trusted) return;
+  try {
+    const win=frame.contentWindow;
+    const wheel=event=>{
+      if(!linked())return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      applyDelta(...wheelDelta(event,win.innerHeight));
+    };
+    const scroll=()=>{
+      if(!linked())return;
+      const x=win.scrollX,y=win.scrollY;
+      if(Math.abs(x-expectedRefX)<1 && Math.abs(y-expectedRefY)<1)return;
+      applyPosition(x,y);
+    };
+    win.addEventListener('wheel',wheel,{passive:false,capture:true});
+    win.addEventListener('scroll',scroll,{passive:true});
+    unbindNativeFrame=()=>{try{win.removeEventListener('wheel',wheel,true);win.removeEventListener('scroll',scroll);}catch{}};
+  }catch{}
+}
 
 function resizeReference() {
   const width = parseFloat(canvas.style.width) || canvas.getBoundingClientRect().width;
@@ -28,9 +72,9 @@ function setPosition(value) {
 function explain(url) {
   if (!url) return 'Carga una página HTTP(S) para compararla; los archivos y el portapapeles aún no tienen una URL de referencia.';
   if (/\/lua-(?:polyglot|grimorio)\.html$/.test(url.pathname)) return 'El navegador convencional no ejecuta scripts Lua de página: esa diferencia es intencional.';
-  if (bridged) return 'Desplazamiento sincronizado en píxeles con la copia aislada. Si una página es más corta, la otra conserva su posición.';
+  if (bridged) return 'Desplazamiento conjunto en ambas mitades; la referencia aislada sigue la misma coordenada. Si una página es más corta, se detiene en su límite.';
   if (!trusted) return 'Referencia aislada; algunos sitios bloquean iframes y el desplazamiento entre orígenes no puede sincronizarse. Usa Referencia ↗ si no carga.';
-  if (mode === 'wipe' || mode === 'side') return 'Desplázate en Aurora para sincronizar la referencia. Ambas vistas mantienen el mismo viewport.';
+  if (mode === 'wipe' || mode === 'side') return 'Desplázate sobre cualquiera de las dos mitades. Ambas siguen la misma posición en píxeles y el mismo viewport.';
   return 'Referencia interactiva del navegador anfitrión.';
 }
 function syncScroll() {
@@ -42,7 +86,12 @@ function syncScroll() {
     // The frame retains an opaque origin. Coordinates are the only transmitted data.
     frame.contentWindow?.postMessage({type:'aurora-reference-scroll',x,y},'*');
   } else {
-    try { frame.contentWindow.scrollTo({ left: x, top: y, behavior: 'instant' }); } catch {}
+    try {
+      const win=frame.contentWindow;
+      win.scrollTo({ left: x, top: y, behavior: 'instant' });
+      // A shorter reference clamps at its own end; do not echo that clamp back.
+      expectedRefX=win.scrollX;expectedRefY=win.scrollY;
+    } catch {}
   }
 }
 function syncDocument() {
@@ -57,7 +106,7 @@ function syncDocument() {
   bridged = !!url && url.origin === location.origin && available.has(url.pathname) && /\/target-sites\//.test(url.pathname);
   note.textContent = engine?.ready ? explain(url) : 'Esperando a que Aurora cargue el documento…';
   if (!url) {
-    frameReady=false;loadedUrl='';frame.hidden=true;frame.removeAttribute('src');
+    frameReady=false;loadedUrl='';frame.hidden=true;frame.removeAttribute('src');updateFrameLink();
     wrap.dataset.referenceAvailable='false';
     return;
   }
@@ -65,7 +114,7 @@ function syncDocument() {
   frame.hidden=false;
   refLink.href=url.href;
   if (loadedUrl !== url.href) {
-    frameReady=false;loadedUrl=url.href;
+    frameReady=false;loadedUrl=url.href;unbindNativeFrame?.();unbindNativeFrame=null;updateFrameLink();
     // Only repository-owned bundled fixtures are trusted for same-origin scroll access.
     frame.setAttribute('sandbox', trusted ? 'allow-scripts allow-same-origin' : 'allow-scripts');
     const referenceUrl = new URL(url.href);
@@ -74,16 +123,24 @@ function syncDocument() {
     frame.src=referenceUrl.href;
   }
   resizeReference();
+  updateFrameLink();
   syncScroll();
 }
 window.addEventListener('message', event => {
-  // Diagnostic acknowledgement only; never trust iframe content to drive Aurora.
-  if (!bridged || event.source !== frame.contentWindow || event.origin !== 'null' || event.data?.type !== 'aurora-reference-position') return;
-  if (Number.isFinite(event.data.y)) frame.dataset.scrollY = String(event.data.y);
+  // Only our current opaque reference copy can request bounded scroll changes.
+  if (!bridged || !frameReady || event.source !== frame.contentWindow || event.origin !== 'null') return;
+  const data=event.data;
+  if(data?.type==='aurora-reference-position' && Number.isFinite(data.y)) {
+    frame.dataset.scrollY = String(data.y);
+  } else if(linked() && data?.type==='aurora-reference-wheel') {
+    applyDelta(data.x,data.y);
+  } else if(linked() && data?.type==='aurora-reference-user-scroll') {
+    applyPosition(data.x,data.y);
+  }
 });
 frame.addEventListener('load', () => {
   if (!loadedUrl || mode === 'aurora') return;
-  frameReady=true;lastX=NaN;lastY=NaN;syncScroll();
+  frameReady=true;lastX=NaN;lastY=NaN;bindNativeFrame();updateFrameLink();syncScroll();
 });
 function setMode(next) {
   if (!['aurora','reference','side','wipe'].includes(next)) return;
@@ -95,7 +152,7 @@ function setMode(next) {
   divider.hidden=next!=='wipe';
   resizeReference();
   if (next==='aurora') {
-    frame.hidden=true;frameReady=false;loadedUrl='';frame.removeAttribute('src');
+    unbindNativeFrame?.();unbindNativeFrame=null;frame.hidden=true;frameReady=false;loadedUrl='';frame.removeAttribute('src');updateFrameLink();
     note.textContent='Solo Aurora; la referencia no consume recursos.';
   } else {
     lastX=NaN;lastY=NaN;
@@ -118,15 +175,14 @@ divider.addEventListener('pointermove', event => { if(dragging) dragPosition(eve
 for (const name of ['pointerup','pointercancel','lostpointercapture']) {
   divider.addEventListener(name, () => { dragging=false; });
 }
-divider.addEventListener('wheel', event => {
-  if (mode !== 'wipe' || !engine) return;
-  const rect = canvas.getBoundingClientRect();
-  const x = (event.clientX - rect.left) * engine.viewport.width / rect.width;
-  const y = (event.clientY - rect.top) * engine.viewport.height / rect.height;
-  const factor = event.deltaMode === 1 ? 33 : event.deltaMode === 2 ? 100 : 1;
-  engine.scrollAt(x, y, event.deltaX * factor, event.deltaY * factor);
+// Both halves and the divider use the same root scroll in comparison modes.
+// Capture before the canvas InputController can scroll a nested element.
+wrap.addEventListener('wheel', event => {
+  if (!linked() || !engine) return;
   event.preventDefault();
-}, { passive: false });
+  event.stopImmediatePropagation();
+  applyDelta(...wheelDelta(event,engine.viewport.height));
+}, { passive: false, capture: true });
 divider.addEventListener('keydown', event => {
   const step=event.shiftKey?10:2;
   if(event.key==='ArrowLeft')setPosition(position-step);

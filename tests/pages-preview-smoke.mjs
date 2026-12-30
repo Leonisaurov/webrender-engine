@@ -76,6 +76,25 @@ try{
   assert.ok(Math.abs(Number(await page.evaluate(()=>document.getElementById('comparison-divider').getAttribute('aria-valuenow')))-25)<=2);
   await page.evaluate(()=>window.__ENGINE__.setRootScroll(0,120,{behavior:'instant'}));
   await page.waitForFunction(()=>Math.abs(document.getElementById('reference-frame').contentWindow.scrollY-window.__ENGINE__.rootScroll.y)<2,null,{timeout:10000});
+  // Real wheel gestures on each visible half, rather than just setRootScroll.
+  const wheelHalf=async (half,delta,opaque=false)=>{
+    const state=await page.evaluate(half=>{
+      const rect=document.getElementById('document-canvas').getBoundingClientRect();
+      const x=rect.left+rect.width*(half==='aurora'?.12:.76),y=rect.top+Math.min(160,rect.height/3);
+      return {x,y,before:window.__ENGINE__.rootScroll.y,hit:document.elementFromPoint(x,y)?.id};
+    },half);
+    assert.equal(state.hit,half==='aurora'?'document-canvas':'reference-frame');
+    await page.send('Input.dispatchMouseEvent',{type:'mouseWheel',x:state.x,y:state.y,deltaX:0,deltaY:delta});
+    await page.waitForFunction(({before,delta,opaque})=>{
+      const e=window.__ENGINE__,f=document.getElementById('reference-frame'),y=e.rootScroll.y;
+      const ref=opaque?Number(f.dataset.scrollY):f.contentWindow.scrollY;
+      return (delta<0?y<before-5:y>before+5) && Math.abs(y-ref)<2;
+    },{before:state.before,delta,opaque},{timeout:15000});
+  };
+  await wheelHalf('aurora',110);
+  await wheelHalf('reference',110);
+  await wheelHalf('reference',-70);
+  console.log('BIDIRECTIONAL_NATIVE_WHEEL_OK');
   await mode('side');
   assert.ok(await page.evaluate(()=>document.getElementById('reference-frame').getBoundingClientRect().left>document.getElementById('document-canvas').getBoundingClientRect().right));
   await mode('reference');
@@ -105,6 +124,10 @@ try{
   });
   await page.waitForFunction(oldY=>window.__ENGINE__.rootScroll.y>oldY,oldY,{timeout:10000});
   await page.waitForFunction(()=>Math.abs(Number(document.getElementById('reference-frame').dataset.scrollY)-window.__ENGINE__.rootScroll.y)<2,null,{timeout:12000});
+  await wheelHalf('aurora',110,true);
+  await wheelHalf('reference',110,true);
+  await wheelHalf('reference',-70,true);
+  console.log('BIDIRECTIONAL_ISOLATED_WHEEL_OK');
   await mode('aurora');
   console.log('ISOLATED_REFERENCE_SCROLL_OK');
 
