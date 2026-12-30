@@ -9,7 +9,6 @@ const sheetText = '#sheet { --Size: 40px; --size: 80px; width: var(--Size); heig
 const htmlMarkup = '<main id=parent><div id=sheet></div><div id=inline></div><div id=css-text></div><div id=setter></div><div id=missing-fallback></div><div id=missing-invalid></div><div id=empty-fallback></div><div id=bad-value></div><div id=cycles></div><div id=cycle-fallback></div><div id=chain-forward></div><div id=chain-reverse></div><div id=inherited-parent><div id=inherited-child></div></div><div id=invalid-width></div><div id=invalid-color></div><div id=literal></div><div id=upper-var></div></main>';
 const auroraSetup = [
   'document.body.innerHTML = ' + JSON.stringify(htmlMarkup) + ';',
-  "const sheet = window.__auroraParseCSS(" + JSON.stringify(sheetText) + "); window.__ENGINE__.styleSheets.push(sheet);",
   "document.getElementById('inline').style.cssText = '--Size:40px;--size:80px;width:var(--Size);height:var(--size)';",
   "document.getElementById('css-text').style.cssText = '--Size:30px;--size:70px';",
   "const setter = document.getElementById('setter'); setter.style.setProperty('--Size','35px'); setter.style.setProperty('--size','75px'); setter.style.setProperty('WIDTH','55px');",
@@ -38,7 +37,9 @@ async function runAurora() {
   try {
     await page.goto(base + '/?vw=640&vh=480', { waitUntil: 'domcontentloaded', timeout: 60000 });
     await page.waitForFunction(() => window.__ENGINE__?.ready === true, null, { timeout: 60000 });
-    await page.evaluate(source => window.__ENGINE__.scriptRuntime.evalScript(source), auroraSetup);
+    await page.evaluate(source => window.__ENGINE__.scriptRuntime.evalScript(source), auroraSetup.split('\n')[0]);
+    await page.evaluate(css => { window.__ENGINE__.styleSheets.push(window.__auroraParseCSS(css)); }, sheetText);
+    await page.evaluate(source => window.__ENGINE__.scriptRuntime.evalScript(source), auroraSetup.split('\n').slice(1).join('\n'));
     await page.evaluate(() => { window.__ENGINE__.invalidate('style'); window.__ENGINE__.computeAllStyles(); window.__ENGINE__.layoutDocument(); window.__ENGINE__.paint(); });
     const result = await page.evaluate(source => JSON.parse(window.__ENGINE__.scriptRuntime.evalScript('JSON.stringify(' + source + ')')), measure);
     return result;
@@ -49,7 +50,7 @@ async function runChromium() {
   const page = await browser.newPage({ viewport, deviceScaleFactor: 1 });
   try {
     await page.goto('about:blank');
-    const setup = 'document.body.innerHTML = ' + JSON.stringify(htmlMarkup) + "; const style=document.createElement('style'); style.textContent=" + JSON.stringify(sheetText) + "; document.head.appendChild(style);" + auroraSetup.split('\n').slice(2).join('\n');
+    const setup = 'document.body.innerHTML = ' + JSON.stringify(htmlMarkup) + "; const style=document.createElement('style'); style.textContent=" + JSON.stringify(sheetText) + "; document.head.appendChild(style);" + auroraSetup.split('\n').slice(1).join('\n');
     await page.evaluate(source => (0, eval)(source), setup);
     const result = await page.evaluate(source => (0, eval)(source), measure);
     return result;
