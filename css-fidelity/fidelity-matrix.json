@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "sourceDigest": "5045cdfe7d40b2e2249e9be7a78642f4ea38246473ac4b53fc6fa00605b95e97",
-  "evidenceCaseCount": 15,
-  "assertionCount": 23,
+  "evidenceCaseCount": 18,
+  "assertionCount": 32,
   "dimensions": [
     "parse-validation",
     "css-supports",
@@ -550,15 +550,286 @@
       "dimension": "cascade-precedence",
       "status": "UNTESTED",
       "currentSubcases": [],
-      "historicalSubcases": [],
-      "staleSubcases": [],
-      "reasons": []
+      "historicalSubcases": [
+        {
+          "assertionId": "current.run-52721186893.custom-property-case-identity",
+          "caseId": "historical:run-52721186893:custom-property-resolution",
+          "status": "PARTIAL",
+          "historical": true,
+          "completeDimension": false,
+          "expected": {
+            "stylesheet": {
+              "--Size": "40px",
+              "--size": "80px",
+              "width": "40px"
+            },
+            "inline": {
+              "--Size": "40px",
+              "--size": "80px",
+              "width": "40px"
+            },
+            "cssText": "--Size: 30px; --size: 70px;",
+            "setRemove": {
+              "upper": "35px",
+              "lower": "75px",
+              "lowerAfterRemove": "75px"
+            },
+            "ordinaryPropertyNormalization": "55px"
+          },
+          "observed": {
+            "aurora": {
+              "stylesheet": {
+                "--Size": "40px",
+                "--size": "80px",
+                "width": "40px"
+              },
+              "inline": {
+                "--Size": "40px",
+                "--size": "80px",
+                "width": "40px"
+              },
+              "cssText": "--Size: 30px; --size: 70px;",
+              "setRemove": {
+                "upper": "35px",
+                "lower": "75px",
+                "lowerAfterRemove": "75px"
+              },
+              "ordinaryPropertyNormalization": "55px"
+            },
+            "chromium": {
+              "stylesheet": {
+                "--Size": "40px",
+                "--size": "80px",
+                "width": "40px"
+              },
+              "inline": {
+                "--Size": "40px",
+                "--size": "80px",
+                "width": "40px"
+              },
+              "cssText": "--Size: 30px; --size: 70px;",
+              "setRemove": {
+                "upper": "35px",
+                "lower": "75px",
+                "lowerAfterRemove": "75px"
+              },
+              "ordinaryPropertyNormalization": "55px"
+            }
+          },
+          "limitations": [
+            "Representative names and access paths only; not blanket CSSOM conformance."
+          ]
+        }
+      ],
+      "staleSubcases": [
+        {
+          "assertionId": "historical.run-52719120453.custom-property-case-identity",
+          "caseId": "historical:run-52719120453:custom-property-pre-fix",
+          "status": "FAIL",
+          "historical": true,
+          "completeDimension": false,
+          "expected": {
+            "--Size": "40px",
+            "--size": "80px",
+            "width": "40px",
+            "removeUpperPreservesLower": "75px"
+          },
+          "observed": {
+            "aurora": {
+              "--Size": "",
+              "--size": "80px",
+              "width": "240px",
+              "removeUpperPreservesLower": ""
+            },
+            "chromium": {
+              "--Size": "40px",
+              "--size": "80px",
+              "width": "40px",
+              "removeUpperPreservesLower": "75px"
+            }
+          },
+          "limitations": [
+            "Historical pre-fix measurement. The runner completed, but the original probe recorded measurements without assertions; Chromium values and the pinned CSS Variables/CSSOM rules supply the expected values."
+          ]
+        }
+      ],
+      "reasons": [],
+      "historicalStatus": "PARTIAL"
     },
     {
       "inventoryId": "api:CSSStyleDeclaration",
       "dimension": "computed-value",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52722800138.custom-property-production-paths",
+          "caseId": "current:run-52722800138:custom-property-resolution",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "names": {
+              "stylesheet": {
+                "upper": "40px",
+                "lower": "80px",
+                "width": "40px"
+              },
+              "inlineCssText": {
+                "upper": "40px",
+                "lower": "80px",
+                "width": "40px"
+              },
+              "cssText": "--Size: 30px; --size: 70px;",
+              "setRemove": {
+                "upper": "35px",
+                "lower": "75px",
+                "lowerAfterRemove": "75px"
+              },
+              "ordinaryName": "55px"
+            },
+            "cascade": {
+              "parent": {
+                "sheet": "30px",
+                "importantSheet": "20px",
+                "inlineAttribute": "25px"
+              },
+              "child": {
+                "override": "60px",
+                "unset": "40px",
+                "inherit": "50px",
+                "initial": ""
+              }
+            },
+            "emptyInvalid": {
+              "emptyVariableColor": "rgb(0, 0, 200)",
+              "invalidColorTokens": "rgb(0, 0, 200)",
+              "missingVarCalcWidth": "240px"
+            },
+            "dependencies": {
+              "selfCycleHeight": "12px",
+              "mutualCycleWidth": "3px",
+              "forwardChainWidth": "30px",
+              "reverseChainWidth": "30px",
+              "inheritedParent": "40px",
+              "inheritedChild": "40px",
+              "childBase": "80px"
+            },
+            "tokenization": {
+              "quotedText": "\"var(--missing)\"",
+              "uppercaseVarFunctionWidth": "45px"
+            }
+          },
+          "observed": {
+            "aurora": {
+              "names": {
+                "stylesheet": {
+                  "upper": "40px",
+                  "lower": "80px",
+                  "width": "40px"
+                },
+                "inlineCssText": {
+                  "upper": "40px",
+                  "lower": "80px",
+                  "width": "40px"
+                },
+                "cssText": "--Size: 30px; --size: 70px;",
+                "setRemove": {
+                  "upper": "35px",
+                  "lower": "75px",
+                  "lowerAfterRemove": "75px"
+                },
+                "ordinaryName": "55px"
+              },
+              "cascade": {
+                "parent": {
+                  "sheet": "30px",
+                  "importantSheet": "20px",
+                  "inlineAttribute": "25px"
+                },
+                "child": {
+                  "override": "60px",
+                  "unset": "40px",
+                  "inherit": "50px",
+                  "initial": ""
+                }
+              },
+              "emptyInvalid": {
+                "emptyVariableColor": "rgb(0, 0, 200)",
+                "invalidColorTokens": "rgb(0, 0, 200)",
+                "missingVarCalcWidth": "240px"
+              },
+              "dependencies": {
+                "selfCycleHeight": "12px",
+                "mutualCycleWidth": "3px",
+                "forwardChainWidth": "30px",
+                "reverseChainWidth": "30px",
+                "inheritedParent": "40px",
+                "inheritedChild": "40px",
+                "childBase": "80px"
+              },
+              "tokenization": {
+                "quotedText": "\"var(--missing)\"",
+                "uppercaseVarFunctionWidth": "45px"
+              }
+            },
+            "chromium": {
+              "names": {
+                "stylesheet": {
+                  "upper": "40px",
+                  "lower": "80px",
+                  "width": "40px"
+                },
+                "inlineCssText": {
+                  "upper": "40px",
+                  "lower": "80px",
+                  "width": "40px"
+                },
+                "cssText": "--Size: 30px; --size: 70px;",
+                "setRemove": {
+                  "upper": "35px",
+                  "lower": "75px",
+                  "lowerAfterRemove": "75px"
+                },
+                "ordinaryName": "55px"
+              },
+              "cascade": {
+                "parent": {
+                  "sheet": "30px",
+                  "importantSheet": "20px",
+                  "inlineAttribute": "25px"
+                },
+                "child": {
+                  "override": "60px",
+                  "unset": "40px",
+                  "inherit": "50px",
+                  "initial": ""
+                }
+              },
+              "emptyInvalid": {
+                "emptyVariableColor": "rgb(0, 0, 200)",
+                "invalidColorTokens": "rgb(0, 0, 200)",
+                "missingVarCalcWidth": "240px"
+              },
+              "dependencies": {
+                "selfCycleHeight": "12px",
+                "mutualCycleWidth": "3px",
+                "forwardChainWidth": "30px",
+                "reverseChainWidth": "30px",
+                "inheritedParent": "40px",
+                "inheritedChild": "40px",
+                "childBase": "80px"
+              },
+              "tokenization": {
+                "quotedText": "\"var(--missing)\"",
+                "uppercaseVarFunctionWidth": "45px"
+              }
+            }
+          },
+          "limitations": [
+            "Representative custom-property cases only; no blanket conformance claim, no cascade-layer qualification, and no direct or adapted WPT execution."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -7873,11 +8144,237 @@
     {
       "inventoryId": "canonical-longhand:color",
       "dimension": "computed-value",
-      "status": "UNTESTED",
-      "currentSubcases": [],
-      "historicalSubcases": [],
-      "staleSubcases": [],
-      "reasons": []
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52722800138.custom-property-production-paths",
+          "caseId": "current:run-52722800138:custom-property-resolution",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "names": {
+              "stylesheet": {
+                "upper": "40px",
+                "lower": "80px",
+                "width": "40px"
+              },
+              "inlineCssText": {
+                "upper": "40px",
+                "lower": "80px",
+                "width": "40px"
+              },
+              "cssText": "--Size: 30px; --size: 70px;",
+              "setRemove": {
+                "upper": "35px",
+                "lower": "75px",
+                "lowerAfterRemove": "75px"
+              },
+              "ordinaryName": "55px"
+            },
+            "cascade": {
+              "parent": {
+                "sheet": "30px",
+                "importantSheet": "20px",
+                "inlineAttribute": "25px"
+              },
+              "child": {
+                "override": "60px",
+                "unset": "40px",
+                "inherit": "50px",
+                "initial": ""
+              }
+            },
+            "emptyInvalid": {
+              "emptyVariableColor": "rgb(0, 0, 200)",
+              "invalidColorTokens": "rgb(0, 0, 200)",
+              "missingVarCalcWidth": "240px"
+            },
+            "dependencies": {
+              "selfCycleHeight": "12px",
+              "mutualCycleWidth": "3px",
+              "forwardChainWidth": "30px",
+              "reverseChainWidth": "30px",
+              "inheritedParent": "40px",
+              "inheritedChild": "40px",
+              "childBase": "80px"
+            },
+            "tokenization": {
+              "quotedText": "\"var(--missing)\"",
+              "uppercaseVarFunctionWidth": "45px"
+            }
+          },
+          "observed": {
+            "aurora": {
+              "names": {
+                "stylesheet": {
+                  "upper": "40px",
+                  "lower": "80px",
+                  "width": "40px"
+                },
+                "inlineCssText": {
+                  "upper": "40px",
+                  "lower": "80px",
+                  "width": "40px"
+                },
+                "cssText": "--Size: 30px; --size: 70px;",
+                "setRemove": {
+                  "upper": "35px",
+                  "lower": "75px",
+                  "lowerAfterRemove": "75px"
+                },
+                "ordinaryName": "55px"
+              },
+              "cascade": {
+                "parent": {
+                  "sheet": "30px",
+                  "importantSheet": "20px",
+                  "inlineAttribute": "25px"
+                },
+                "child": {
+                  "override": "60px",
+                  "unset": "40px",
+                  "inherit": "50px",
+                  "initial": ""
+                }
+              },
+              "emptyInvalid": {
+                "emptyVariableColor": "rgb(0, 0, 200)",
+                "invalidColorTokens": "rgb(0, 0, 200)",
+                "missingVarCalcWidth": "240px"
+              },
+              "dependencies": {
+                "selfCycleHeight": "12px",
+                "mutualCycleWidth": "3px",
+                "forwardChainWidth": "30px",
+                "reverseChainWidth": "30px",
+                "inheritedParent": "40px",
+                "inheritedChild": "40px",
+                "childBase": "80px"
+              },
+              "tokenization": {
+                "quotedText": "\"var(--missing)\"",
+                "uppercaseVarFunctionWidth": "45px"
+              }
+            },
+            "chromium": {
+              "names": {
+                "stylesheet": {
+                  "upper": "40px",
+                  "lower": "80px",
+                  "width": "40px"
+                },
+                "inlineCssText": {
+                  "upper": "40px",
+                  "lower": "80px",
+                  "width": "40px"
+                },
+                "cssText": "--Size: 30px; --size: 70px;",
+                "setRemove": {
+                  "upper": "35px",
+                  "lower": "75px",
+                  "lowerAfterRemove": "75px"
+                },
+                "ordinaryName": "55px"
+              },
+              "cascade": {
+                "parent": {
+                  "sheet": "30px",
+                  "importantSheet": "20px",
+                  "inlineAttribute": "25px"
+                },
+                "child": {
+                  "override": "60px",
+                  "unset": "40px",
+                  "inherit": "50px",
+                  "initial": ""
+                }
+              },
+              "emptyInvalid": {
+                "emptyVariableColor": "rgb(0, 0, 200)",
+                "invalidColorTokens": "rgb(0, 0, 200)",
+                "missingVarCalcWidth": "240px"
+              },
+              "dependencies": {
+                "selfCycleHeight": "12px",
+                "mutualCycleWidth": "3px",
+                "forwardChainWidth": "30px",
+                "reverseChainWidth": "30px",
+                "inheritedParent": "40px",
+                "inheritedChild": "40px",
+                "childBase": "80px"
+              },
+              "tokenization": {
+                "quotedText": "\"var(--missing)\"",
+                "uppercaseVarFunctionWidth": "45px"
+              }
+            }
+          },
+          "limitations": [
+            "Representative custom-property cases only; no blanket conformance claim, no cascade-layer qualification, and no direct or adapted WPT execution."
+          ]
+        }
+      ],
+      "historicalSubcases": [
+        {
+          "assertionId": "current.run-52721186893.custom-property-empty-invalid",
+          "caseId": "historical:run-52721186893:custom-property-resolution",
+          "status": "PARTIAL",
+          "historical": true,
+          "completeDimension": false,
+          "expected": {
+            "emptyVariable": "fallback is suppressed; inherited color rgb(0, 0, 200)",
+            "badColorTokens": "inherited color rgb(0, 0, 200)",
+            "missingVarInCalc": "auto used width 240px"
+          },
+          "observed": {
+            "aurora": {
+              "emptyVariableColor": "rgb(0, 0, 200)",
+              "badColorTokens": "rgb(0, 0, 200)",
+              "missingVarCalcWidth": "240px"
+            },
+            "chromium": {
+              "emptyVariableColor": "rgb(0, 0, 200)",
+              "badColorTokens": "rgb(0, 0, 200)",
+              "missingVarCalcWidth": "240px"
+            }
+          },
+          "limitations": [
+            "The missing-variable calculation is one sizing subcase; no broad value-grammar claim is made."
+          ]
+        }
+      ],
+      "staleSubcases": [
+        {
+          "assertionId": "historical.run-52719120453.custom-property-empty-and-invalid",
+          "caseId": "historical:run-52719120453:custom-property-pre-fix",
+          "status": "FAIL",
+          "historical": true,
+          "completeDimension": false,
+          "expected": {
+            "emptyCustomProperty": {
+              "specified": "--empty: ;",
+              "color": "rgb(0, 0, 200)"
+            },
+            "invalidSubstitutedColor": "rgb(0, 0, 200)"
+          },
+          "observed": {
+            "aurora": {
+              "emptyCustomProperty": "--empty was removed; fallback color rgb(7, 8, 9)",
+              "invalidSubstitutedColor": "12px"
+            },
+            "chromium": {
+              "emptyCustomProperty": "--empty: ;",
+              "invalidSubstitutedColor": "rgb(0, 0, 200)"
+            }
+          },
+          "limitations": [
+            "Historical pre-fix measurement; custom-property empty token sequence and computed-time invalidity were independently measured."
+          ]
+        }
+      ],
+      "reasons": [],
+      "historicalStatus": "PARTIAL"
     },
     {
       "inventoryId": "canonical-longhand:color",
@@ -25955,9 +26452,270 @@
           "limitations": [
             "This is not native Android runtime qualification; automatic Android instrumentation is a separate workflow gate."
           ]
+        },
+        {
+          "assertionId": "current.run-52722800138.custom-property-production-paths",
+          "caseId": "current:run-52722800138:custom-property-resolution",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "names": {
+              "stylesheet": {
+                "upper": "40px",
+                "lower": "80px",
+                "width": "40px"
+              },
+              "inlineCssText": {
+                "upper": "40px",
+                "lower": "80px",
+                "width": "40px"
+              },
+              "cssText": "--Size: 30px; --size: 70px;",
+              "setRemove": {
+                "upper": "35px",
+                "lower": "75px",
+                "lowerAfterRemove": "75px"
+              },
+              "ordinaryName": "55px"
+            },
+            "cascade": {
+              "parent": {
+                "sheet": "30px",
+                "importantSheet": "20px",
+                "inlineAttribute": "25px"
+              },
+              "child": {
+                "override": "60px",
+                "unset": "40px",
+                "inherit": "50px",
+                "initial": ""
+              }
+            },
+            "emptyInvalid": {
+              "emptyVariableColor": "rgb(0, 0, 200)",
+              "invalidColorTokens": "rgb(0, 0, 200)",
+              "missingVarCalcWidth": "240px"
+            },
+            "dependencies": {
+              "selfCycleHeight": "12px",
+              "mutualCycleWidth": "3px",
+              "forwardChainWidth": "30px",
+              "reverseChainWidth": "30px",
+              "inheritedParent": "40px",
+              "inheritedChild": "40px",
+              "childBase": "80px"
+            },
+            "tokenization": {
+              "quotedText": "\"var(--missing)\"",
+              "uppercaseVarFunctionWidth": "45px"
+            }
+          },
+          "observed": {
+            "aurora": {
+              "names": {
+                "stylesheet": {
+                  "upper": "40px",
+                  "lower": "80px",
+                  "width": "40px"
+                },
+                "inlineCssText": {
+                  "upper": "40px",
+                  "lower": "80px",
+                  "width": "40px"
+                },
+                "cssText": "--Size: 30px; --size: 70px;",
+                "setRemove": {
+                  "upper": "35px",
+                  "lower": "75px",
+                  "lowerAfterRemove": "75px"
+                },
+                "ordinaryName": "55px"
+              },
+              "cascade": {
+                "parent": {
+                  "sheet": "30px",
+                  "importantSheet": "20px",
+                  "inlineAttribute": "25px"
+                },
+                "child": {
+                  "override": "60px",
+                  "unset": "40px",
+                  "inherit": "50px",
+                  "initial": ""
+                }
+              },
+              "emptyInvalid": {
+                "emptyVariableColor": "rgb(0, 0, 200)",
+                "invalidColorTokens": "rgb(0, 0, 200)",
+                "missingVarCalcWidth": "240px"
+              },
+              "dependencies": {
+                "selfCycleHeight": "12px",
+                "mutualCycleWidth": "3px",
+                "forwardChainWidth": "30px",
+                "reverseChainWidth": "30px",
+                "inheritedParent": "40px",
+                "inheritedChild": "40px",
+                "childBase": "80px"
+              },
+              "tokenization": {
+                "quotedText": "\"var(--missing)\"",
+                "uppercaseVarFunctionWidth": "45px"
+              }
+            },
+            "chromium": {
+              "names": {
+                "stylesheet": {
+                  "upper": "40px",
+                  "lower": "80px",
+                  "width": "40px"
+                },
+                "inlineCssText": {
+                  "upper": "40px",
+                  "lower": "80px",
+                  "width": "40px"
+                },
+                "cssText": "--Size: 30px; --size: 70px;",
+                "setRemove": {
+                  "upper": "35px",
+                  "lower": "75px",
+                  "lowerAfterRemove": "75px"
+                },
+                "ordinaryName": "55px"
+              },
+              "cascade": {
+                "parent": {
+                  "sheet": "30px",
+                  "importantSheet": "20px",
+                  "inlineAttribute": "25px"
+                },
+                "child": {
+                  "override": "60px",
+                  "unset": "40px",
+                  "inherit": "50px",
+                  "initial": ""
+                }
+              },
+              "emptyInvalid": {
+                "emptyVariableColor": "rgb(0, 0, 200)",
+                "invalidColorTokens": "rgb(0, 0, 200)",
+                "missingVarCalcWidth": "240px"
+              },
+              "dependencies": {
+                "selfCycleHeight": "12px",
+                "mutualCycleWidth": "3px",
+                "forwardChainWidth": "30px",
+                "reverseChainWidth": "30px",
+                "inheritedParent": "40px",
+                "inheritedChild": "40px",
+                "childBase": "80px"
+              },
+              "tokenization": {
+                "quotedText": "\"var(--missing)\"",
+                "uppercaseVarFunctionWidth": "45px"
+              }
+            }
+          },
+          "limitations": [
+            "Representative custom-property cases only; no blanket conformance claim, no cascade-layer qualification, and no direct or adapted WPT execution."
+          ]
         }
       ],
-      "historicalSubcases": [],
+      "historicalSubcases": [
+        {
+          "assertionId": "current.run-52721186893.custom-property-empty-invalid",
+          "caseId": "historical:run-52721186893:custom-property-resolution",
+          "status": "PARTIAL",
+          "historical": true,
+          "completeDimension": false,
+          "expected": {
+            "emptyVariable": "fallback is suppressed; inherited color rgb(0, 0, 200)",
+            "badColorTokens": "inherited color rgb(0, 0, 200)",
+            "missingVarInCalc": "auto used width 240px"
+          },
+          "observed": {
+            "aurora": {
+              "emptyVariableColor": "rgb(0, 0, 200)",
+              "badColorTokens": "rgb(0, 0, 200)",
+              "missingVarCalcWidth": "240px"
+            },
+            "chromium": {
+              "emptyVariableColor": "rgb(0, 0, 200)",
+              "badColorTokens": "rgb(0, 0, 200)",
+              "missingVarCalcWidth": "240px"
+            }
+          },
+          "limitations": [
+            "The missing-variable calculation is one sizing subcase; no broad value-grammar claim is made."
+          ]
+        },
+        {
+          "assertionId": "current.run-52721186893.custom-property-cycles-inheritance",
+          "caseId": "historical:run-52721186893:custom-property-resolution",
+          "status": "PARTIAL",
+          "historical": true,
+          "completeDimension": false,
+          "expected": {
+            "selfCycle": "12px fallback",
+            "mutualCycle": "3px fallback",
+            "forwardChain": "30px",
+            "reverseChain": "30px",
+            "inheritedResolvedValue": {
+              "parent": "40px",
+              "child": "40px",
+              "childBase": "80px"
+            }
+          },
+          "observed": {
+            "aurora": {
+              "selfCycleHeight": "12px",
+              "mutualCycleWidth": "3px",
+              "forwardChainWidth": "30px",
+              "reverseChainWidth": "30px",
+              "inheritedParent": "40px",
+              "inheritedChild": "40px",
+              "childBase": "80px"
+            },
+            "chromium": {
+              "selfCycleHeight": "12px",
+              "mutualCycleWidth": "3px",
+              "forwardChainWidth": "30px",
+              "reverseChainWidth": "30px",
+              "inheritedParent": "40px",
+              "inheritedChild": "40px",
+              "childBase": "80px"
+            }
+          },
+          "limitations": [
+            "This exercises representative self/mutual cycles, declaration-order variants and inherited computed values; longer graphs remain untested."
+          ]
+        },
+        {
+          "assertionId": "current.run-52721186893.custom-property-tokenization",
+          "caseId": "historical:run-52721186893:custom-property-resolution",
+          "status": "PARTIAL",
+          "historical": true,
+          "completeDimension": false,
+          "expected": {
+            "quotedText": "\\\"var(--missing)\\\"",
+            "uppercaseVarFunctionWidth": "45px"
+          },
+          "observed": {
+            "aurora": {
+              "quotedText": "\"var(--missing)\"",
+              "uppercaseVarFunctionWidth": "45px"
+            },
+            "chromium": {
+              "quotedText": "\"var(--missing)\"",
+              "uppercaseVarFunctionWidth": "45px"
+            }
+          },
+          "limitations": [
+            "Function names are tested in ASCII case variants; escaped identifier forms are outside this increment."
+          ]
+        }
+      ],
       "staleSubcases": [
         {
           "assertionId": "current.run-52701404975.sizing.computed-width",
@@ -25994,9 +26752,67 @@
           "limitations": [
             "Variable-substituted computed-value resolution remains deferred to CSS-1B."
           ]
+        },
+        {
+          "assertionId": "historical.run-52719120453.custom-property-cycles",
+          "caseId": "historical:run-52719120453:custom-property-pre-fix",
+          "status": "FAIL",
+          "historical": true,
+          "completeDimension": false,
+          "expected": {
+            "selfCycleWidthFallback": "12px",
+            "mutualCycleWidthFallback": "3px",
+            "cycleProperties": "guaranteed-invalid"
+          },
+          "observed": {
+            "aurora": {
+              "selfCycleWidthFallback": "11px",
+              "mutualCycleWidthFallback": "1px",
+              "cycleProperties": {
+                "--a": "1px",
+                "--b": "1px"
+              }
+            },
+            "chromium": {
+              "selfCycleWidthFallback": "12px",
+              "mutualCycleWidthFallback": "3px",
+              "cycleProperties": {
+                "--a": "",
+                "--b": ""
+              }
+            }
+          },
+          "limitations": [
+            "The sample covers self and mutual cycles, including dependencies inside fallback arguments; it does not claim exhaustive graph-size coverage."
+          ]
+        },
+        {
+          "assertionId": "historical.run-52719120453.custom-property-token-scanning",
+          "caseId": "historical:run-52719120453:custom-property-pre-fix",
+          "status": "FAIL",
+          "historical": true,
+          "completeDimension": false,
+          "expected": {
+            "stringContent": "\\\"var(--missing)\\\"",
+            "uppercaseVarWidth": "45px"
+          },
+          "observed": {
+            "aurora": {
+              "stringContent": "\\\"\\\"",
+              "uppercaseVarWidth": "240px"
+            },
+            "chromium": {
+              "stringContent": "\\\"var(--missing)\\\"",
+              "uppercaseVarWidth": "45px"
+            }
+          },
+          "limitations": [
+            "Historical pre-fix measurement; this bounded set does not establish support for escaped var function identifiers."
+          ]
         }
       ],
-      "reasons": []
+      "reasons": [],
+      "historicalStatus": "PARTIAL"
     },
     {
       "inventoryId": "canonical-longhand:width",
@@ -27001,9 +27817,111 @@
       "dimension": "cascade-precedence",
       "status": "UNTESTED",
       "currentSubcases": [],
-      "historicalSubcases": [],
-      "staleSubcases": [],
-      "reasons": []
+      "historicalSubcases": [
+        {
+          "assertionId": "current.run-52721186893.custom-property-case-identity",
+          "caseId": "historical:run-52721186893:custom-property-resolution",
+          "status": "PARTIAL",
+          "historical": true,
+          "completeDimension": false,
+          "expected": {
+            "stylesheet": {
+              "--Size": "40px",
+              "--size": "80px",
+              "width": "40px"
+            },
+            "inline": {
+              "--Size": "40px",
+              "--size": "80px",
+              "width": "40px"
+            },
+            "cssText": "--Size: 30px; --size: 70px;",
+            "setRemove": {
+              "upper": "35px",
+              "lower": "75px",
+              "lowerAfterRemove": "75px"
+            },
+            "ordinaryPropertyNormalization": "55px"
+          },
+          "observed": {
+            "aurora": {
+              "stylesheet": {
+                "--Size": "40px",
+                "--size": "80px",
+                "width": "40px"
+              },
+              "inline": {
+                "--Size": "40px",
+                "--size": "80px",
+                "width": "40px"
+              },
+              "cssText": "--Size: 30px; --size: 70px;",
+              "setRemove": {
+                "upper": "35px",
+                "lower": "75px",
+                "lowerAfterRemove": "75px"
+              },
+              "ordinaryPropertyNormalization": "55px"
+            },
+            "chromium": {
+              "stylesheet": {
+                "--Size": "40px",
+                "--size": "80px",
+                "width": "40px"
+              },
+              "inline": {
+                "--Size": "40px",
+                "--size": "80px",
+                "width": "40px"
+              },
+              "cssText": "--Size: 30px; --size: 70px;",
+              "setRemove": {
+                "upper": "35px",
+                "lower": "75px",
+                "lowerAfterRemove": "75px"
+              },
+              "ordinaryPropertyNormalization": "55px"
+            }
+          },
+          "limitations": [
+            "Representative names and access paths only; not blanket CSSOM conformance."
+          ]
+        }
+      ],
+      "staleSubcases": [
+        {
+          "assertionId": "historical.run-52719120453.custom-property-case-identity",
+          "caseId": "historical:run-52719120453:custom-property-pre-fix",
+          "status": "FAIL",
+          "historical": true,
+          "completeDimension": false,
+          "expected": {
+            "--Size": "40px",
+            "--size": "80px",
+            "width": "40px",
+            "removeUpperPreservesLower": "75px"
+          },
+          "observed": {
+            "aurora": {
+              "--Size": "",
+              "--size": "80px",
+              "width": "240px",
+              "removeUpperPreservesLower": ""
+            },
+            "chromium": {
+              "--Size": "40px",
+              "--size": "80px",
+              "width": "40px",
+              "removeUpperPreservesLower": "75px"
+            }
+          },
+          "limitations": [
+            "Historical pre-fix measurement. The runner completed, but the original probe recorded measurements without assertions; Chromium values and the pinned CSS Variables/CSSOM rules supply the expected values."
+          ]
+        }
+      ],
+      "reasons": [],
+      "historicalStatus": "PARTIAL"
     },
     {
       "inventoryId": "custom-property-namespace",
@@ -27036,11 +27954,358 @@
           "limitations": [
             "This is one var()-substituted calc subcase."
           ]
+        },
+        {
+          "assertionId": "current.run-52722800138.custom-property-production-paths",
+          "caseId": "current:run-52722800138:custom-property-resolution",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "names": {
+              "stylesheet": {
+                "upper": "40px",
+                "lower": "80px",
+                "width": "40px"
+              },
+              "inlineCssText": {
+                "upper": "40px",
+                "lower": "80px",
+                "width": "40px"
+              },
+              "cssText": "--Size: 30px; --size: 70px;",
+              "setRemove": {
+                "upper": "35px",
+                "lower": "75px",
+                "lowerAfterRemove": "75px"
+              },
+              "ordinaryName": "55px"
+            },
+            "cascade": {
+              "parent": {
+                "sheet": "30px",
+                "importantSheet": "20px",
+                "inlineAttribute": "25px"
+              },
+              "child": {
+                "override": "60px",
+                "unset": "40px",
+                "inherit": "50px",
+                "initial": ""
+              }
+            },
+            "emptyInvalid": {
+              "emptyVariableColor": "rgb(0, 0, 200)",
+              "invalidColorTokens": "rgb(0, 0, 200)",
+              "missingVarCalcWidth": "240px"
+            },
+            "dependencies": {
+              "selfCycleHeight": "12px",
+              "mutualCycleWidth": "3px",
+              "forwardChainWidth": "30px",
+              "reverseChainWidth": "30px",
+              "inheritedParent": "40px",
+              "inheritedChild": "40px",
+              "childBase": "80px"
+            },
+            "tokenization": {
+              "quotedText": "\"var(--missing)\"",
+              "uppercaseVarFunctionWidth": "45px"
+            }
+          },
+          "observed": {
+            "aurora": {
+              "names": {
+                "stylesheet": {
+                  "upper": "40px",
+                  "lower": "80px",
+                  "width": "40px"
+                },
+                "inlineCssText": {
+                  "upper": "40px",
+                  "lower": "80px",
+                  "width": "40px"
+                },
+                "cssText": "--Size: 30px; --size: 70px;",
+                "setRemove": {
+                  "upper": "35px",
+                  "lower": "75px",
+                  "lowerAfterRemove": "75px"
+                },
+                "ordinaryName": "55px"
+              },
+              "cascade": {
+                "parent": {
+                  "sheet": "30px",
+                  "importantSheet": "20px",
+                  "inlineAttribute": "25px"
+                },
+                "child": {
+                  "override": "60px",
+                  "unset": "40px",
+                  "inherit": "50px",
+                  "initial": ""
+                }
+              },
+              "emptyInvalid": {
+                "emptyVariableColor": "rgb(0, 0, 200)",
+                "invalidColorTokens": "rgb(0, 0, 200)",
+                "missingVarCalcWidth": "240px"
+              },
+              "dependencies": {
+                "selfCycleHeight": "12px",
+                "mutualCycleWidth": "3px",
+                "forwardChainWidth": "30px",
+                "reverseChainWidth": "30px",
+                "inheritedParent": "40px",
+                "inheritedChild": "40px",
+                "childBase": "80px"
+              },
+              "tokenization": {
+                "quotedText": "\"var(--missing)\"",
+                "uppercaseVarFunctionWidth": "45px"
+              }
+            },
+            "chromium": {
+              "names": {
+                "stylesheet": {
+                  "upper": "40px",
+                  "lower": "80px",
+                  "width": "40px"
+                },
+                "inlineCssText": {
+                  "upper": "40px",
+                  "lower": "80px",
+                  "width": "40px"
+                },
+                "cssText": "--Size: 30px; --size: 70px;",
+                "setRemove": {
+                  "upper": "35px",
+                  "lower": "75px",
+                  "lowerAfterRemove": "75px"
+                },
+                "ordinaryName": "55px"
+              },
+              "cascade": {
+                "parent": {
+                  "sheet": "30px",
+                  "importantSheet": "20px",
+                  "inlineAttribute": "25px"
+                },
+                "child": {
+                  "override": "60px",
+                  "unset": "40px",
+                  "inherit": "50px",
+                  "initial": ""
+                }
+              },
+              "emptyInvalid": {
+                "emptyVariableColor": "rgb(0, 0, 200)",
+                "invalidColorTokens": "rgb(0, 0, 200)",
+                "missingVarCalcWidth": "240px"
+              },
+              "dependencies": {
+                "selfCycleHeight": "12px",
+                "mutualCycleWidth": "3px",
+                "forwardChainWidth": "30px",
+                "reverseChainWidth": "30px",
+                "inheritedParent": "40px",
+                "inheritedChild": "40px",
+                "childBase": "80px"
+              },
+              "tokenization": {
+                "quotedText": "\"var(--missing)\"",
+                "uppercaseVarFunctionWidth": "45px"
+              }
+            }
+          },
+          "limitations": [
+            "Representative custom-property cases only; no blanket conformance claim, no cascade-layer qualification, and no direct or adapted WPT execution."
+          ]
         }
       ],
-      "historicalSubcases": [],
-      "staleSubcases": [],
-      "reasons": []
+      "historicalSubcases": [
+        {
+          "assertionId": "current.run-52721186893.custom-property-empty-invalid",
+          "caseId": "historical:run-52721186893:custom-property-resolution",
+          "status": "PARTIAL",
+          "historical": true,
+          "completeDimension": false,
+          "expected": {
+            "emptyVariable": "fallback is suppressed; inherited color rgb(0, 0, 200)",
+            "badColorTokens": "inherited color rgb(0, 0, 200)",
+            "missingVarInCalc": "auto used width 240px"
+          },
+          "observed": {
+            "aurora": {
+              "emptyVariableColor": "rgb(0, 0, 200)",
+              "badColorTokens": "rgb(0, 0, 200)",
+              "missingVarCalcWidth": "240px"
+            },
+            "chromium": {
+              "emptyVariableColor": "rgb(0, 0, 200)",
+              "badColorTokens": "rgb(0, 0, 200)",
+              "missingVarCalcWidth": "240px"
+            }
+          },
+          "limitations": [
+            "The missing-variable calculation is one sizing subcase; no broad value-grammar claim is made."
+          ]
+        },
+        {
+          "assertionId": "current.run-52721186893.custom-property-cycles-inheritance",
+          "caseId": "historical:run-52721186893:custom-property-resolution",
+          "status": "PARTIAL",
+          "historical": true,
+          "completeDimension": false,
+          "expected": {
+            "selfCycle": "12px fallback",
+            "mutualCycle": "3px fallback",
+            "forwardChain": "30px",
+            "reverseChain": "30px",
+            "inheritedResolvedValue": {
+              "parent": "40px",
+              "child": "40px",
+              "childBase": "80px"
+            }
+          },
+          "observed": {
+            "aurora": {
+              "selfCycleHeight": "12px",
+              "mutualCycleWidth": "3px",
+              "forwardChainWidth": "30px",
+              "reverseChainWidth": "30px",
+              "inheritedParent": "40px",
+              "inheritedChild": "40px",
+              "childBase": "80px"
+            },
+            "chromium": {
+              "selfCycleHeight": "12px",
+              "mutualCycleWidth": "3px",
+              "forwardChainWidth": "30px",
+              "reverseChainWidth": "30px",
+              "inheritedParent": "40px",
+              "inheritedChild": "40px",
+              "childBase": "80px"
+            }
+          },
+          "limitations": [
+            "This exercises representative self/mutual cycles, declaration-order variants and inherited computed values; longer graphs remain untested."
+          ]
+        },
+        {
+          "assertionId": "current.run-52721186893.custom-property-tokenization",
+          "caseId": "historical:run-52721186893:custom-property-resolution",
+          "status": "PARTIAL",
+          "historical": true,
+          "completeDimension": false,
+          "expected": {
+            "quotedText": "\\\"var(--missing)\\\"",
+            "uppercaseVarFunctionWidth": "45px"
+          },
+          "observed": {
+            "aurora": {
+              "quotedText": "\"var(--missing)\"",
+              "uppercaseVarFunctionWidth": "45px"
+            },
+            "chromium": {
+              "quotedText": "\"var(--missing)\"",
+              "uppercaseVarFunctionWidth": "45px"
+            }
+          },
+          "limitations": [
+            "Function names are tested in ASCII case variants; escaped identifier forms are outside this increment."
+          ]
+        }
+      ],
+      "staleSubcases": [
+        {
+          "assertionId": "historical.run-52719120453.custom-property-empty-and-invalid",
+          "caseId": "historical:run-52719120453:custom-property-pre-fix",
+          "status": "FAIL",
+          "historical": true,
+          "completeDimension": false,
+          "expected": {
+            "emptyCustomProperty": {
+              "specified": "--empty: ;",
+              "color": "rgb(0, 0, 200)"
+            },
+            "invalidSubstitutedColor": "rgb(0, 0, 200)"
+          },
+          "observed": {
+            "aurora": {
+              "emptyCustomProperty": "--empty was removed; fallback color rgb(7, 8, 9)",
+              "invalidSubstitutedColor": "12px"
+            },
+            "chromium": {
+              "emptyCustomProperty": "--empty: ;",
+              "invalidSubstitutedColor": "rgb(0, 0, 200)"
+            }
+          },
+          "limitations": [
+            "Historical pre-fix measurement; custom-property empty token sequence and computed-time invalidity were independently measured."
+          ]
+        },
+        {
+          "assertionId": "historical.run-52719120453.custom-property-cycles",
+          "caseId": "historical:run-52719120453:custom-property-pre-fix",
+          "status": "FAIL",
+          "historical": true,
+          "completeDimension": false,
+          "expected": {
+            "selfCycleWidthFallback": "12px",
+            "mutualCycleWidthFallback": "3px",
+            "cycleProperties": "guaranteed-invalid"
+          },
+          "observed": {
+            "aurora": {
+              "selfCycleWidthFallback": "11px",
+              "mutualCycleWidthFallback": "1px",
+              "cycleProperties": {
+                "--a": "1px",
+                "--b": "1px"
+              }
+            },
+            "chromium": {
+              "selfCycleWidthFallback": "12px",
+              "mutualCycleWidthFallback": "3px",
+              "cycleProperties": {
+                "--a": "",
+                "--b": ""
+              }
+            }
+          },
+          "limitations": [
+            "The sample covers self and mutual cycles, including dependencies inside fallback arguments; it does not claim exhaustive graph-size coverage."
+          ]
+        },
+        {
+          "assertionId": "historical.run-52719120453.custom-property-token-scanning",
+          "caseId": "historical:run-52719120453:custom-property-pre-fix",
+          "status": "FAIL",
+          "historical": true,
+          "completeDimension": false,
+          "expected": {
+            "stringContent": "\\\"var(--missing)\\\"",
+            "uppercaseVarWidth": "45px"
+          },
+          "observed": {
+            "aurora": {
+              "stringContent": "\\\"\\\"",
+              "uppercaseVarWidth": "240px"
+            },
+            "chromium": {
+              "stringContent": "\\\"var(--missing)\\\"",
+              "uppercaseVarWidth": "45px"
+            }
+          },
+          "limitations": [
+            "Historical pre-fix measurement; this bounded set does not establish support for escaped var function identifiers."
+          ]
+        }
+      ],
+      "reasons": [],
+      "historicalStatus": "PARTIAL"
     },
     {
       "inventoryId": "custom-property-namespace",
