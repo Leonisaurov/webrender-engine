@@ -1,4 +1,4 @@
-// Lua page scripts execute in the official Lua 5.4.9 C VM compiled to Wasm.
+// Lua page scripts execute in the official Lua 5.4.9 C VM (Wasm or native).
 // The vendored Seis Tonos interpreter remains a differential reference only.
 import { EngineEvent, EngineHashChangeEvent, EnginePopStateEvent, dispatchEvent as dispatchDomEvent } from '../events/events';
 import { DomNode, Element } from '../dom/nodes';
@@ -34,7 +34,9 @@ import { collectFormDataEntries } from '../scripting/form-data';
 import { DEFAULT_GEOMETRY_BUDGET, type GeometryBudget } from '../layout/client-rects';
 import type { LuaValue } from './vendor/seis-tonos/luaValues';
 
-interface LuaWasmModule {
+/** Low-level VM ABI; native hosts use direct byte/string transfers, never exposed to pages. */
+export interface LuaWasmModule {
+  readonly native?: boolean;
   [name: string]: any;
   HEAPU8: Uint8Array;
   HEAPU32: Uint32Array;
@@ -43,12 +45,21 @@ interface LuaWasmModule {
   _aurora_lua_force_gc(state: number): number;
   _aurora_lua_begin_handle_gc_window(state: number, handleId: number): number;
   _aurora_lua_finish_handle_gc_window(state: number): number;
-  _aurora_lua_load_module_source(state: number, source: number, length: number, chunkName: number): number;
+  _aurora_lua_load_module_source(state: number, source: number, length: number, chunkName: number | string): number;
   _aurora_lua_push_caller_source(state: number): number;
   UTF8ToString(pointer: number, maxBytes?: number): string;
   stringToUTF8(value: string, pointer: number, maxBytes: number): void;
   lengthBytesUTF8(value: string): number;
 }
+
+export interface LuaHostCallbacks {
+  auroraWebDispatch(state: number, operation: number): number;
+  auroraWebIndex(state: number, interfaceId: number): number;
+  auroraWebNewIndex(state: number, interfaceId: number): number;
+  auroraRetainHandle(state: number, handleId: number): void;
+  auroraReleaseHandle(state: number, handleId: number): void;
+}
+export type LuaModuleFactory = (callbacks: LuaHostCallbacks) => LuaWasmModule | Promise<LuaWasmModule>;
 
 interface ListenerRecord {
   target: DomNode | LuaWindowFacade | LuaMediaQueryListFacade;
@@ -806,23 +817,32 @@ export class LuaScriptRuntime implements LuaBindingContext {
     }
   }
 
-  private async initialize(): Promise<void> {
+  private async createWasmModule(callbacks: LuaHostCallbacks): Promise<LuaWasmModule> {
     const nodeProcess = (globalThis as any).process;
     const wasmBase = nodeProcess?.cwd ? `${nodeProcess.cwd()}/public/lua-wasm/` : '/lua-wasm/';
     const moduleUrl = nodeProcess?.cwd
       ? `file://${nodeProcess.cwd().split('/').map((part: string) => encodeURIComponent(part)).join('/')}/public/lua-wasm/aurora-lua.js`
       : '/lua-wasm/aurora-lua.js';
     const imported = await import(moduleUrl);
-    const module = await (imported.default as any)({
+    return await (imported.default as any)({
       locateFile: (path: string) => path.endsWith('.wasm') ? `${wasmBase}${path}` : path,
+      ...callbacks,
+      print: () => {},
+      printErr: () => {},
+    }) as LuaWasmModule;
+  }
+
+  private async initialize(): Promise<void> {
+    const callbacks = {
       auroraWebDispatch: (state: number, operation: number) => this.dispatchHostCall(state, operation),
       auroraWebIndex: (state: number, interfaceId: number) => this.dispatchHostIndex(state, interfaceId),
       auroraWebNewIndex: (state: number, interfaceId: number) => this.dispatchHostNewIndex(state, interfaceId),
       auroraRetainHandle: (_state: number, handleId: number) => this.retainObjectHandle(handleId),
       auroraReleaseHandle: (_state: number, handleId: number) => this.releaseObjectHandle(handleId),
-      print: () => {},
-      printErr: () => {},
-    }) as LuaWasmModule;
+    };
+    const module = this.engine.luaModuleFactory
+      ? await this.engine.luaModuleFactory(callbacks) as LuaWasmModule
+      : await this.createWasmModule(callbacks);
     this.module = module;
     this.state = module._aurora_lua_create();
     if (!this.state) throw new Error('Lua 5.4.9 could not create a quota-limited state');
@@ -905,23 +925,16 @@ export class LuaScriptRuntime implements LuaBindingContext {
   private executeSource(source: string, filename: string): boolean {
     const module = this.module!;
     const bytes = new TextEncoder().encode(source);
-    const sourcePointer = module._malloc(bytes.length || 1);
-    if (!sourcePointer) throw new Error('Lua source allocation failed');
-    module.HEAPU8.set(bytes, sourcePointer);
-    let status = LUA_OK;
     try {
       const chunkName = filename.startsWith('@') || filename.startsWith('=') ? filename : `@${filename}`;
-      this.withCString(chunkName, (chunkNamePointer) => {
-        status = module._aurora_lua_execute(this.state, sourcePointer, bytes.length, chunkNamePointer);
-      });
+      const status = this.loadLuaBytes(this.state, bytes, chunkName, true);
       if (status !== LUA_OK) {
         const message = this.readLuaString(this.state, -1) ?? `Lua returned error status ${status}`;
-        this.reportLuaError(new Error(message), filename);
+        this.reportLuaError(nativeLuaError(message), filename);
         return false;
       }
       return true;
     } finally {
-      module._free(sourcePointer);
       module._lua_settop(this.state, 0);
     }
   }
@@ -1042,20 +1055,27 @@ export class LuaScriptRuntime implements LuaBindingContext {
 
     const module = this.module!;
     const top = module._lua_gettop(state);
+    const status = this.loadLuaBytes(state, bytes, `@${moduleId}`, false);
+    if (status !== LUA_OK) {
+      const message = this.readLuaString(state, -1) ?? `Lua returned error status ${status}`;
+      module._lua_settop(state, top);
+      throw new Error(`could not compile Lua module ${moduleId}: ${message}`);
+    }
+    return 1;
+  }
+
+  private loadLuaBytes(state: number, bytes: Uint8Array, chunkName: string, execute: boolean): number {
+    const module = this.module!;
+    if (module.native) {
+      return module._aurora_lua_load_bytes(state, bytes.buffer, chunkName, execute);
+    }
     const sourcePointer = module._malloc(bytes.length || 1);
-    if (!sourcePointer) throw new Error('Lua module source allocation failed');
+    if (!sourcePointer) throw new Error('Lua source allocation failed');
     try {
       if (bytes.length) module.HEAPU8.set(bytes, sourcePointer);
-      let status = LUA_OK;
-      this.withCString(`@${moduleId}`, (chunkName) => {
-        status = module._aurora_lua_load_module_source(state, sourcePointer, bytes.length, chunkName);
-      });
-      if (status !== LUA_OK) {
-        const message = this.readLuaString(state, -1) ?? `Lua returned error status ${status}`;
-        module._lua_settop(state, top);
-        throw new Error(`could not compile Lua module ${moduleId}: ${message}`);
-      }
-      return 1;
+      return this.withCString(chunkName, name => execute
+        ? module._aurora_lua_execute(state, sourcePointer, bytes.length, name)
+        : module._aurora_lua_load_module_source(state, sourcePointer, bytes.length, name));
     } finally {
       module._free(sourcePointer);
     }
@@ -1835,23 +1855,26 @@ export class LuaScriptRuntime implements LuaBindingContext {
         }
         argumentCount = 2;
       }
-      const resultCountPointer = module._malloc(4);
-      if (!resultCountPointer) {
-        module._lua_settop(task.thread, 0);
-        this.failTask(task, new Error('Lua coroutine result allocation failed'));
-        return;
-      }
-      module.HEAPU32[resultCountPointer >> 2] = 0;
       let status: number;
       let resultCount: number;
       task.running = true;
       try {
-        status = module._aurora_lua_resume(task.thread, this.state, argumentCount, resultCountPointer);
-        resultCount = module.HEAPU32[resultCountPointer >> 2];
-      } finally {
-        task.running = false;
-        module._free(resultCountPointer);
-      }
+        if (module.native) {
+          [status, resultCount] = module._aurora_lua_resume_native(task.thread, this.state, argumentCount);
+        } else {
+          const resultCountPointer = module._malloc(4);
+          if (!resultCountPointer) {
+            module._lua_settop(task.thread, 0);
+            this.failTask(task, new Error('Lua coroutine result allocation failed'));
+            return;
+          }
+          try {
+            module.HEAPU32[resultCountPointer >> 2] = 0;
+            status = module._aurora_lua_resume(task.thread, this.state, argumentCount, resultCountPointer);
+            resultCount = module.HEAPU32[resultCountPointer >> 2];
+          } finally { module._free(resultCountPointer); }
+        }
+      } finally { task.running = false; }
 
       if (task.cancelRequested) {
         // A self-cancel can only close the coroutine after lua_resume unwinds.
@@ -1880,7 +1903,7 @@ export class LuaScriptRuntime implements LuaBindingContext {
       } else {
         const message = this.readLuaString(task.thread, -1) ?? `Lua coroutine failed with status ${status}`;
         module._lua_settop(task.thread, 0);
-        this.failTask(task, new Error(message));
+        this.failTask(task, nativeLuaError(message));
       }
     });
   }
@@ -2229,9 +2252,14 @@ export class LuaScriptRuntime implements LuaBindingContext {
     if (module._lua_type(state, index) !== LUA_TUSERDATA) {
       throw new Error(`expected ${expectedInterface ?? 'Aurora'} userdata`);
     }
-    const pointer = module._lua_touserdata(state, index) as number;
-    if (!pointer) throw new Error('invalid Aurora userdata');
-    const handleId = module.HEAPU32[pointer >>> 2];
+    let handleId: number;
+    if (module.native) {
+      handleId = module._aurora_lua_handle_id(state, index);
+    } else {
+      const pointer = module._lua_touserdata(state, index) as number;
+      if (!pointer) throw new Error('invalid Aurora userdata');
+      handleId = module.HEAPU32[pointer >>> 2];
+    }
     const value = this.objectsByHandle.get(handleId);
     if (!value) throw new Error('Aurora userdata handle has expired');
     if (expectedInterface === 'Node' && !(value instanceof DomNode)) throw new Error('expected Node userdata');
@@ -2440,6 +2468,10 @@ export class LuaScriptRuntime implements LuaBindingContext {
 
   private readLuaString(state: number, index: number, maxBytes?: number): string | null {
     const module = this.module!;
+    if (module.native) {
+      const bytes = module._aurora_lua_read_bytes(state, index, maxBytes ?? 12 * 1024 * 1024) as ArrayBuffer | null;
+      return bytes === null ? null : new TextDecoder().decode(bytes);
+    }
     const lengthPointer = module._malloc(4);
     if (!lengthPointer) throw new Error('Lua string conversion allocation failed');
     try {
@@ -2464,6 +2496,10 @@ export class LuaScriptRuntime implements LuaBindingContext {
     }
     const bytes = new TextEncoder().encode(value);
     if (bytes.byteLength !== expectedBytes) throw new Error('host string UTF-8 length changed during conversion');
+    if (module.native) {
+      module._aurora_lua_push_bytes(state, bytes.buffer);
+      return;
+    }
     const pointer = module._malloc(bytes.length || 1);
     if (!pointer) throw new Error('Lua string allocation failed');
     try {
@@ -2551,7 +2587,7 @@ export class LuaScriptRuntime implements LuaBindingContext {
         const status = module._aurora_lua_pcall(this.state, args.length, 0);
         if (status !== LUA_OK) {
           const message = this.readLuaString(this.state, -1) ?? `Lua callback failed with status ${status}`;
-          this.reportLuaError(new Error(message), `lua:${source}`);
+          this.reportLuaError(nativeLuaError(message), `lua:${source}`);
         }
       } catch (error) {
         this.reportLuaError(error, `lua:${source}`);
@@ -2679,8 +2715,9 @@ export class LuaScriptRuntime implements LuaBindingContext {
     return this.module!._aurora_lua_registry_index();
   }
 
-  private withCString<T>(value: string, callback: (pointer: number) => T): T {
+  private withCString<T>(value: string, callback: (pointer: number | string) => T): T {
     const module = this.module!;
+    if (module.native) return callback(value);
     const length = module.lengthBytesUTF8(value);
     const pointer = module._malloc(length + 1);
     if (!pointer) throw new Error('Lua C string allocation failed');
@@ -2696,6 +2733,14 @@ export class LuaScriptRuntime implements LuaBindingContext {
     this.engine.reportError?.(error, source);
     if (!this.engine.reportError) this.engine.log?.(`[lua] ${String((error as Error)?.message ?? error)}`, 'error', 'page');
   }
+}
+
+// These errors originate inside Lua, not in the JavaScript embedding code.
+// Its native message may already include a real Lua traceback.
+function nativeLuaError(message: string): Error {
+  const error = new Error(message);
+  error.stack = '';
+  return error;
 }
 
 function findAllInterfaces(): WebIDLInterface[] {
