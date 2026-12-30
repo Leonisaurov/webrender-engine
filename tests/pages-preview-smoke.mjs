@@ -297,6 +297,13 @@ try{
   assert.ok(misses>=1,'Seeded game exercised a miss');
   for(let i=0;i<160&&Number(await stat('stock'))<4;i++)await swing();
   assert.ok(Number(await stat('stock'))>=4);
+  // The first project is assembled from six finished nails, not just taps.
+  for(let i=0;i<160&&Number((await stat('lifetime')).split(' ')[0])<6;i++)await swing();
+  assert.ok(Number((await stat('lifetime')).split(' ')[0])>=6);
+  assert.match(await stat('project-completed'),/1 de 7/);
+  await page.waitForFunction(()=>window.__ENGINE__.document.getElementById('project-title').textContent==='Casita de pájaros',null,{timeout:5000});
+  assert.match(await stat('project-part'),/Suelo/);
+  console.log('PLAYGROUND_CLAVOPOLIS_CONSTRUCTION_OK');
   await gameClick('buy-hammer');
   await page.waitForFunction(()=>window.__ENGINE__.document.getElementById('power').textContent==='22',null,{timeout:10000});
   // Restore and verify the changed game save; full game continues to use Lua.
