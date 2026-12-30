@@ -1072,6 +1072,8 @@ export class ComputedStyle {
       ? values : new DefaultingLonghands(values, INITIAL_VALUES);
   }
   customProps: Map<string, string>;
+  /** Registered properties after typed computed-value processing. */
+  registeredCustomProps: Map<string, string>;
   element: Element;
   containerType: string;
   queryContainerSizes: QueryContainerSizes | null = null;
@@ -1085,10 +1087,11 @@ export class ComputedStyle {
   /** Derivado de un estilo inline blockificado (layout flex/grid). */
   _blockified = false;
 
-  constructor(el: Element, longhands: Map<string, string>, customProps: Map<string, string>) {
+  constructor(el: Element, longhands: Map<string, string>, customProps: Map<string, string>, registeredCustomProps = customProps) {
     this.element = el;
     this.longhands = longhands;
     this.customProps = customProps;
+    this.registeredCustomProps = registeredCustomProps;
     this.containerType = (this.longhands.get('container-type') ?? 'normal').toLowerCase();
   }
 
@@ -1577,7 +1580,16 @@ export class StyleEngine {
   getComputedCustomPropertyValue(style: ComputedStyle, name: string): string {
     const value = style.customProps.get(name) ?? '';
     const registration = this.registeredProperties.get(name);
-    return registration ? serializeRegisteredComputedValue(registration.syntax, value) : value;
+    return registration ? style.registeredCustomProps.get(name) ?? serializeRegisteredComputedValue(registration.syntax, value) : value;
+  }
+
+  private customPropertiesForInheritance(style: ComputedStyle): Map<string, string> {
+    const inherited = new Map(style.customProps);
+    for (const name of this.registeredProperties.keys()) {
+      const computed = style.registeredCustomProps.get(name);
+      if (computed !== undefined) inherited.set(name, computed);
+    }
+    return inherited;
   }
 
   /**
@@ -1590,7 +1602,8 @@ export class StyleEngine {
     // 1. Recopilar declaraciones
     const decls = this.collectDeclarations(el, pseudo);
     // 2. Separar custom properties
-    const customProps = this.computeCustomProperties(decls, parentStyle?.customProps ?? new Map());
+    const customProps = this.computeCustomProperties(decls, parentStyle ? this.customPropertiesForInheritance(parentStyle) : new Map());
+    const registeredCustomProps = new Map(customProps);
     const normalDecls: CollectedDecl[] = [];
     for (const d of decls) {
       if (!d.prop.startsWith('--')) normalDecls.push(d);
@@ -1647,15 +1660,15 @@ export class StyleEngine {
     };
     for (const [name, value] of customProps) {
       const registration = this.registeredProperties.get(name);
-      if (registration) customProps.set(name, serializeRegisteredComputedValue(registration.syntax, value, registeredContext));
+      if (registration) registeredCustomProps.set(name, serializeRegisteredComputedValue(registration.syntax, value, registeredContext));
     }
     // Re-substitute consumers after registered typed values have reached their
     // computed representation. In particular, inherited em values must not be
     // reinterpreted using the consuming child's font size.
-    logicalFlow = this.logicalFlow(normalDecls, parentStyle, customProps);
+    logicalFlow = this.logicalFlow(normalDecls, parentStyle, registeredCustomProps);
     expandedCandidates.clear();
     for (const d of normalDecls) {
-      const value = this.resolveVars(d.value, customProps, new Set());
+      const value = this.resolveVars(d.value, registeredCustomProps, new Set());
       const base: CascadeCandidate = {
         value: '', important: d.important, origin: d.origin,
         spec: d.specificity, order: d.order, inlineOrder: d.inlineOrder, layerIndex: d.layerIndex,
@@ -1669,7 +1682,7 @@ export class StyleEngine {
       }
     }
     // 4b. Resolver el resto
-    const selfCs = new ComputedStyle(el, computed, customProps);
+    const selfCs = new ComputedStyle(el, computed, customProps, registeredCustomProps);
     selfCs._declaredProperties = new Set(decls.map(declaration => declaration.prop));
     selfCs.parentFontSize = parentFontSize;
     selfCs.parentWeight = parentWeight;

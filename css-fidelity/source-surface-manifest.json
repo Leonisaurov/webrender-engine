@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "sourceDigest": "4c9b362ac8b4eac7aaeef5a8baedda07fc232578e0f8950b99a02d2c1e4d3c7d",
+  "sourceDigest": "3fccb116a5be76b3154ff7df24e9ed0745cd029c6f26bed3f6da4004b15f28bb",
   "groups": [
     {
       "id": "property-registry",
@@ -10,8 +10,8 @@
       "files": [
         {
           "path": "src/engine/css/cascade.ts",
-          "sha256": "f905b7f804abe1c0608ff3b914cfc5581fbe0cfce86ca14e5d89edf5c9a346b4",
-          "bytes": 158157
+          "sha256": "8e43af57907a620085a09a93ec35fb96ab49daec46913e0613981e70a606163f",
+          "bytes": 158908
         },
         {
           "path": "src/engine/css/gap-rules.ts",
@@ -39,7 +39,7 @@
           "bytes": 8281
         }
       ],
-      "fingerprint": "1468989a824cd76bba649b904115c5545ad7d872558c13fb9373abd800952428"
+      "fingerprint": "c43d48d14d8048aa5c4cb084735801e98d72313e3ae3929186da0c782c0fbea4"
     },
     {
       "id": "tokenization-parsing-selectors",
