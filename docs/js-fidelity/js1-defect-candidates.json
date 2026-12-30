@@ -74,8 +74,15 @@
       ],
       "productionOwner": "src/engine/js/runtime.ts",
       "phase": "JS-1A",
-      "status": "fix implemented; exact candidate qualification pending",
-      "normativeReference": "HTML script execution microtask checkpoint; HTML queue a microtask; ECMAScript PromiseJobs"
+      "status": "fixed; production page guest dynamically verified on 21320c3dc1666641906bf8d45252b9765fb9ebfa",
+      "normativeReference": "HTML script execution microtask checkpoint; HTML queue a microtask; ECMAScript PromiseJobs",
+      "fixedCandidateSha": "21320c3dc1666641906bf8d45252b9765fb9ebfa",
+      "evidence": {
+        "run": 52829353987,
+        "job": 163534796652,
+        "artifact": 18273736111,
+        "assertion": "classic-microtask-lifecycle.microtask-pumped"
+      }
     }
   ]
 }

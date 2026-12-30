@@ -3,7 +3,7 @@
   "defectId": "JS0C1-CAND-CLASSIC-MICROTASK-LIFECYCLE-MICROTASK-PUMPED",
   "caseId": "classic-microtask-lifecycle",
   "assertionId": "classic-microtask-lifecycle.microtask-pumped",
-  "status": "production-fix-implemented; candidate-qualification-pending",
+  "status": "production-fix-dynamically-verified; unrelated baseline failures remain",
   "baseline": {
     "candidateSha": "0f9342eb4591d257583b9a9072b4f2c56f6cf773",
     "workflowRun": 52817527741,
@@ -38,7 +38,7 @@
     "packageContract": "QuickJSRuntime.executePendingJobs(maxJobsToExecute?) returns DisposableResult<number, QuickJSHandle & { context: QuickJSContext }>; success.value is jobs executed; failure.error is the job exception handle; both results require disposal."
   },
   "candidateBehavior": {
-    "candidateSha": "pending-publication",
+    "candidateSha": "21320c3dc1666641906bf8d45252b9765fb9ebfa",
     "expectedSequence": [
       "classic",
       "microtask",
@@ -66,7 +66,99 @@
       }
     ],
     "remainingUnresolvedCallbackConsumerCount": 76,
-    "internalLocalErrorReporter": "__auroraReportQueueMicrotaskError -> ScriptRuntime.onError (resolved-local)"
+    "internalLocalErrorReporter": "__auroraReportQueueMicrotaskError -> ScriptRuntime.onError (resolved-local)",
+    "observedSequence": {
+      "classic": [
+        "first",
+        "microtask",
+        "second"
+      ],
+      "nextClassicSaw": [
+        "first",
+        "microtask"
+      ],
+      "throwingCallback": [
+        "callback",
+        "reaction"
+      ],
+      "hostEvent": [
+        "listener-1",
+        "listener-2",
+        "microtask"
+      ],
+      "fifo": [
+        "promise-1",
+        "queue",
+        "promise-2"
+      ],
+      "nested": [
+        "outer",
+        "queued",
+        "nested"
+      ],
+      "asyncAwait": [
+        "await",
+        "promise"
+      ],
+      "afterThrow": [
+        "continued"
+      ],
+      "recursiveMicrotaskElapsedMs": 2000.7,
+      "interruptionReported": true
+    },
+    "qualification": {
+      "exactCandidateSha": "21320c3dc1666641906bf8d45252b9765fb9ebfa",
+      "pageIntegration": {
+        "run": 52829353987,
+        "job": 163534796652,
+        "artifact": 18273736111,
+        "passed": 14,
+        "failed": 0,
+        "existingPageIntegrationPassed": 7
+      },
+      "test262": {
+        "run": 52829353987,
+        "job": 163534796652,
+        "selectedFiles": 272,
+        "variants": 536,
+        "passed": 507,
+        "failed": 29,
+        "timeouts": 0,
+        "unexpectedOmissions": 0,
+        "conclusion": "historical conformance failures preserved; this workflow remains failing by design"
+      },
+      "differential": {
+        "run": 52829354061,
+        "job": 163536318233,
+        "artifact": 18273339725,
+        "casesSelected": 35,
+        "casesMeasured": 34,
+        "assertionsSelected": 120,
+        "assertionsMeasured": 119,
+        "auroraPassed": 101,
+        "auroraFailed": 18,
+        "chromiumNormativePassed": 119,
+        "unsupportedPrerequisites": 1,
+        "executionFailures": 0,
+        "timeouts": 0,
+        "omissions": 0,
+        "changedAssertion": {
+          "id": "classic-microtask-lifecycle.microtask-pumped",
+          "before": "failed",
+          "after": "passed"
+        }
+      },
+      "inventory": {
+        "run": 52829354110,
+        "conclusion": "success"
+      },
+      "core": {
+        "run": 52829354158,
+        "conclusion": "success",
+        "distinctJobs": 31,
+        "luaPolyglotRetryJob": 163538884865
+      }
+    }
   },
   "specificationReferences": [
     "HTML Standard: run a classic script and perform the corresponding microtask checkpoint",
