@@ -9,4 +9,7 @@
     <instrumentation
         android:name="com.aurora.runtime.smoketest.QuickJsInstrumentation"
         android:targetPackage="dev.aurora.browser" />
+    <instrumentation
+        android:name="com.aurora.runtime.smoketest.AuroraLabInstrumentation"
+        android:targetPackage="dev.aurora.browser" />
 </manifest>

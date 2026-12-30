@@ -123,7 +123,7 @@ final class AuroraNativePageLoader implements AutoCloseable {
     }
 
     void loadBundledFixture(float widthCssPx, float heightCssPx, Callback callback) {
-        loadPage(null, widthCssPx, heightCssPx, "https://aurora.local/", true, callback);
+        loadPage(null, widthCssPx, heightCssPx, "https://aurora.local/", true, false, callback);
     }
 
     void loadAddress(String address, float widthCssPx, float heightCssPx, Callback callback) {
@@ -131,11 +131,21 @@ final class AuroraNativePageLoader implements AutoCloseable {
             callback.onError("Only valid HTTP or HTTPS addresses without user-info are supported.");
             return;
         }
-        loadPage(null, widthCssPx, heightCssPx, address, false, callback);
+        loadPage(null, widthCssPx, heightCssPx, address, false, false, callback);
+    }
+
+    /** Local document text is rendered natively; luaOnly disables the page's JavaScript. */
+    void loadHtml(String html, float widthCssPx, float heightCssPx, String url,
+                  boolean luaOnly, Callback callback) {
+        if (html == null || html.length() > 300_000 || !isSafeHttpAddress(url)) {
+            callback.onError("Invalid or oversized local document");
+            return;
+        }
+        loadPage(html, widthCssPx, heightCssPx, url, false, luaOnly, callback);
     }
 
     private void loadPage(String html, float widthCssPx, float heightCssPx, String url,
-                          boolean bundledFixture, Callback callback) {
+                          boolean bundledFixture, boolean luaOnly, Callback callback) {
         if (closed.get()) {
             callback.onError("Aurora bridge is closed");
             return;
@@ -167,7 +177,7 @@ final class AuroraNativePageLoader implements AutoCloseable {
                 String htmlArgument = pageHtml == null ? "null" : JSONObject.quote(pageHtml);
                 String expression = "AuroraAndroid.load(" + htmlArgument + ","
                         + finiteJsNumber(widthCssPx) + "," + finiteJsNumber(heightCssPx) + ","
-                        + JSONObject.quote(url) + ")";
+                        + JSONObject.quote(url) + "," + luaOnly + ")";
                 String json = runtime.evaluateAwaitingPromise(expression, "load.html.js", EVALUATION_BUDGET_MS);
                 if (dispatchPendingNavigation(callback)) return;
                 if (json == null || !json.trim().startsWith("[")) {
