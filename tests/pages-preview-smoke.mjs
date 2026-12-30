@@ -26,5 +26,44 @@ try{
   });
   console.log(JSON.stringify(state));
   assert.equal(state.text,'Luz de la luna');assert.equal(state.count,'Invocaciones: 1');assert.equal(state.lua,true);assert.equal(state.js,false);assert.deepEqual(state.errors,[]);
+  // Actual canvas events: CSS cursor is projected onto the host cursor,
+  // including recomputation after :hover, inheritance and reset on leave.
+  await page.evaluate(async () => {
+    await window.__ENGINE__.loadDocument('<body style="margin:0"><a id="link" href="#fixture" style="display:block;width:150px;height:36px">Link</a><button id="button" style="display:block;width:150px;height:36px">Button</button><div id="custom" style="width:150px;height:40px;cursor:grab"><span id="nested">Inherited</span></div><div id="hover" style="width:150px;height:40px">Hover</div><style>#hover:hover {cursor:crosshair}</style><div id="plain" style="width:150px;height:40px">Plain</div><input id="text" type="text"></body>', window.__ENGINE__.currentUrl);
+  });
+  const move = async id => page.evaluate(id => {
+    const e=window.__ENGINE__, el=e.document.getElementById(id), b=el._primaryBox, rect=e.canvas.getBoundingClientRect(), dpr=e.dpr||1;
+    const x=b.x+b.width/2-e.rootScroll.x,y=b.y+b.height/2-e.rootScroll.y;
+    e.canvas.dispatchEvent(new MouseEvent('mousemove',{clientX:rect.left+x*rect.width*dpr/e.canvas.width,clientY:rect.top+y*rect.height*dpr/e.canvas.height,bubbles:true}));
+    return getComputedStyle(e.canvas).cursor;
+  },id);
+  assert.equal(await move('link'),'pointer');
+  assert.equal(await move('button'),'pointer');
+  assert.equal(await move('custom'),'grab');
+  await move('hover');
+  await page.waitForFunction(()=>getComputedStyle(window.__ENGINE__.canvas).cursor==='crosshair',null,{timeout:10000});
+  assert.equal(await move('text'),'text');
+  assert.equal(await move('plain'),'auto');
+  await page.evaluate(()=>window.__ENGINE__.canvas.dispatchEvent(new MouseEvent('mouseleave')));
+  assert.equal(await page.evaluate(()=>getComputedStyle(window.__ENGINE__.canvas).cursor),'auto');
+  console.log('CURSOR_SMOKE_OK');
+
+  // Reproduce Martín's exact mobile viewport failure through real canvas events.
+  await page.goto(base+'?doc=/webrender-engine/target/index.html%3Fstatic%3D1&vw=390&vh=844',{waitUntil:'domcontentloaded',timeout:30000});
+  await page.waitForFunction(()=>window.__ENGINE__?.ready===true,null,{timeout:30000});
+  const click = async selector => page.evaluate(selector=>{
+    const e=window.__ENGINE__, el=e.document.querySelector(selector), b=el._primaryBox, rect=e.canvas.getBoundingClientRect(), dpr=e.dpr||1;
+    if(!b)throw Error('Missing layout box: '+selector);
+    const x=b.x+b.width/2-e.rootScroll.x,y=b.y+Math.min(b.height/2,20)-e.rootScroll.y;
+    for(const [type,buttons] of [['mousedown',1],['mouseup',0]])e.canvas.dispatchEvent(new MouseEvent(type,{clientX:rect.left+x*rect.width*dpr/e.canvas.width,clientY:rect.top+y*rect.height*dpr/e.canvas.height,button:0,buttons,bubbles:true}));
+  },selector);
+  await click('#navBurger');
+  await page.waitForFunction(()=>window.__ENGINE__.document.getElementById('mainNav')._computedStyle?.get('display')==='block' && !!window.__ENGINE__.document.getElementById('dropdownTrigger')._primaryBox,null,{timeout:10000});
+  await click('#dropdownTrigger');
+  await page.waitForFunction(()=>window.__ENGINE__.document.getElementById('dropdownPanel')._computedStyle?.get('display')==='block',null,{timeout:10000});
+  assert.equal(await page.evaluate(()=>window.__ENGINE__.document.getElementById('mainNav').classList.contains('mobile-open')),true);
+  await click('.dropdown-item');
+  assert.equal(await page.evaluate(()=>window.__ENGINE__.document.getElementById('mainNav').classList.contains('mobile-open')),false);
+  console.log('MOBILE_SOLUTIONS_SMOKE_OK');
   console.log('PAGES_PREVIEW_SMOKE_OK');
 }finally{await browser?.close();server.kill();await rm(root,{recursive:true,force:true});}

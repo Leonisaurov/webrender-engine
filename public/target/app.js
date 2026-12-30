@@ -45,11 +45,12 @@
     burger.addEventListener('click', function () {
       nav.classList.toggle('mobile-open');
     });
-    // cerrar al pulsar un enlace
-    var navLinks = $all('.nav-link', nav);
+    // El botón «Soluciones» abre su submenú; solo los enlaces navegan y cierran.
+    var navLinks = $all('a.nav-link, a.dropdown-item', nav);
     for (var i = 0; i < navLinks.length; i++) {
       navLinks[i].addEventListener('click', function () {
         nav.classList.remove('mobile-open');
+        if (dropdownWrap) dropdownWrap.classList.remove('open');
       });
     }
   }

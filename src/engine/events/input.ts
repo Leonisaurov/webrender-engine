@@ -6,6 +6,16 @@ import { Element, ELEMENT_NODE } from '../dom/nodes';
 import { EngineEvent, dispatchEvent, hitTest, hitTestAll, isFocusable, HitResult } from './events';
 import { Box, ResizeControlGeometry, resizeControlGeometry } from '../layout/box';
 
+// Only standard cursor keywords cross the virtual-document/host boundary.
+const CURSOR_KEYWORDS = new Set([
+  'auto', 'default', 'none', 'context-menu', 'help', 'pointer', 'progress',
+  'wait', 'cell', 'crosshair', 'text', 'vertical-text', 'alias', 'copy',
+  'move', 'no-drop', 'not-allowed', 'grab', 'grabbing', 'all-scroll',
+  'col-resize', 'row-resize', 'n-resize', 'e-resize', 's-resize', 'w-resize',
+  'ne-resize', 'nw-resize', 'se-resize', 'sw-resize', 'ew-resize',
+  'ns-resize', 'nesw-resize', 'nwse-resize', 'zoom-in', 'zoom-out',
+]);
+
 type ActiveTouchPoint = {
   identifier: number; target: Element; screenX: number; screenY: number;
   clientX: number; clientY: number; pageX: number; pageY: number;
@@ -27,6 +37,11 @@ export class InputController {
   private readonly pendingPointerCaptureTargets = new Map<number, Element | null>();
   private readonly pointerDetails = new Map<number, { pointerType: string; isPrimary: boolean }>();
   private _detach: Array<() => void> = [];
+  private cursorPoint: { clientX: number; clientY: number } | null = null;
+  private cursorStyleVersion = -1;
+  private cursorRoot: Box | null = null;
+  private cursorScrollX = 0;
+  private cursorScrollY = 0;
   private resizeOutsideDetach: Array<() => void> = [];
   private resizeDrag: {
     element: Element; box: Box; startX: number; startY: number;
@@ -38,11 +53,17 @@ export class InputController {
     this.canvas = canvas;
     this.engine = engine;
     this.bind();
+    if (typeof this.engine.on === 'function') {
+      const unsubscribe = this.engine.on('painted', () => this.refreshCursorAfterPaint());
+      if (typeof unsubscribe === 'function') this._detach.push(unsubscribe);
+    }
   }
 
   detach() {
     for (const fn of this._detach) fn();
     this._detach = [];
+    this.cursorPoint = null;
+    this.setHostCursor('');
     this.resizeDrag = null;
     this.stopResizeOutsideTracking();
     this.activeTouchPoints.clear();
@@ -284,11 +305,12 @@ export class InputController {
     this.on(canvas, 'mousemove', (e: MouseEvent) => {
       const p = toDoc(e);
       this.lastPoint = { x: p.clientX, y: p.clientY };
+      this.cursorPoint = { clientX: p.clientX, clientY: p.clientY };
       if (this.resizeDrag) this.updateResizeDrag(p);
-      else this.updateResizeCursor(p);
       const hit = this.hit(p);
       const newHover = hit?.element ?? null;
       this.updateHover(newHover, p);
+      this.updatePointerCursor(p, hit);
       if (newHover) {
         const ev = new EngineEvent('mousemove', {
           clientX: p.clientX, clientY: p.clientY,
@@ -299,6 +321,12 @@ export class InputController {
         dispatchEvent(newHover, ev);
         this.engine.requestPaint();
       }
+    });
+
+    this.on(canvas, 'mouseleave', (e: MouseEvent) => {
+      this.cursorPoint = null;
+      this.updateHover(null, toDoc(e));
+      if (!this.resizeDrag) this.setHostCursor('');
     });
 
     this.on(canvas, 'mousedown', (e: MouseEvent) => {
@@ -367,7 +395,7 @@ export class InputController {
         this.downElement = null;
         this.engine.requestPaint();
       }
-      this.updateResizeCursor(p);
+      this.updatePointerCursor(p, hit);
       e.preventDefault();
     });
 
@@ -956,8 +984,42 @@ export class InputController {
     return null;
   }
 
-  private updateResizeCursor(p: { clientX: number; clientY: number; docX: number; docY: number }) {
-    this.canvas.style.cursor = this.findResizeTarget(p)?.handle.cursor ?? '';
+  private setHostCursor(cursor: string): void {
+    // Android's synthetic input surface may not expose a native CSS style.
+    if (this.canvas.style && this.canvas.style.cursor !== cursor) this.canvas.style.cursor = cursor;
+  }
+
+  private updatePointerCursor(p: { clientX: number; clientY: number; docX: number; docY: number }, hit = this.hit(p)): void {
+    this.cursorStyleVersion = this.engine.styleVersion ?? -1;
+    this.cursorRoot = this.engine.rootBox ?? null;
+    this.cursorScrollX = this.engine.rootScroll?.x ?? 0;
+    this.cursorScrollY = this.engine.rootScroll?.y ?? 0;
+    if (this.engine.inspectMode) { this.setHostCursor('crosshair'); return; }
+    const resize = this.resizeDrag?.handle ?? this.findResizeTarget(p)?.handle;
+    if (resize) { this.setHostCursor(resize.cursor); return; }
+    if (!hit) { this.setHostCursor(''); return; }
+    const cursor = String(hit.element._computedStyle?.get('cursor') ?? hit.box?.style?.get('cursor') ?? 'auto')
+      .split(',').pop()!.trim().toLowerCase();
+    // Never assign a virtual page's url(...) to the privileged host canvas.
+    if (CURSOR_KEYWORDS.has(cursor) && cursor !== 'auto') {
+      this.setHostCursor(cursor);
+      return;
+    }
+    const element = hit.element;
+    const type = (element.getAttribute('type') ?? 'text').toLowerCase();
+    const textInput = element.tagName === 'textarea' ||
+      (element.tagName === 'input' && ['text', 'search', 'email', 'url', 'tel', 'password', 'number'].includes(type));
+    this.setHostCursor(textInput && !element.disabled ? 'text' : '');
+  }
+
+  private refreshCursorAfterPaint(): void {
+    if (!this.cursorPoint || this.resizeDrag) return;
+    const scroll = this.engine.rootScroll;
+    if (this.cursorStyleVersion === (this.engine.styleVersion ?? -1) &&
+        this.cursorRoot === (this.engine.rootBox ?? null) &&
+        this.cursorScrollX === scroll.x && this.cursorScrollY === scroll.y) return;
+    const { clientX, clientY } = this.cursorPoint;
+    this.updatePointerCursor({ clientX, clientY, docX: clientX + scroll.x, docY: clientY + scroll.y });
   }
 
   private beginResizeDrag(hit: HitResult & { handle: ResizeControlGeometry },
