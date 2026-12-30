@@ -941,6 +941,7 @@ host.AuroraAndroid = Object.freeze({
       viewport: { width, height },
       dpr: 1,
       textBackend,
+      compositorPixelReadback: nativeCanvasRead ? CanvasRecorder.readCompositorPixels : undefined,
       scheduler,
       networkBackend,
       scriptRuntimeFactory: androidPageRuntime,

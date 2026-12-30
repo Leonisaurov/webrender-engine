@@ -56,6 +56,30 @@ const scheduler = {
   setInterval(callback) { const id = nextHandle++; scheduled.set(id, callback); return id; },
   clearInterval(id) { scheduled.delete(id); },
 };
+const compositorReads = [];
+const compositorRecorder = new CanvasRecorder(194, 154, (commands, x, y, width, height, canvasWidth, canvasHeight) => {
+  compositorReads.push({ x, y, width, height, canvasWidth, canvasHeight });
+  assert.equal(JSON.parse(commands)[0].op, 'rect');
+  assert.ok(width * height <= 8192);
+  const bytes = Buffer.alloc(width * height * 4);
+  for (let row = 0; row < height; row++) for (let column = 0; column < width; column++) {
+    const i = (row * width + column) * 4;
+    bytes[i] = y + row; bytes[i + 1] = column; bytes[i + 3] = 255;
+  }
+  return bytes.toString('base64');
+});
+compositorRecorder.context.fillRect(0, 0, 194, 154);
+assert.throws(() => compositorRecorder.context.getImageData(0, 0, 194, 154), /8192/);
+const tiled = CanvasRecorder.readCompositorPixels(compositorRecorder.context, 194, 154);
+assert.equal(tiled.length, 194 * 154 * 4);
+assert.deepEqual(compositorReads.map(r => [r.y, r.height]), [[0, 42], [42, 42], [84, 42], [126, 28]]);
+for (const [row, column] of [[0, 0], [41, 193], [42, 0], [84, 100], [153, 193]]) {
+  const i = (row * 194 + column) * 4;
+  assert.deepEqual([...tiled.slice(i, i + 4)], [row, column, 0, 255]);
+}
+assert.throws(() => CanvasRecorder.readCompositorPixels(compositorRecorder.context, 512, 512), /budget/);
+console.log('Android privileged compositor tiled readback preserves row coordinates and guest limits');
+
 const surface = new CanvasRecorder(160, 100);
 const engine = new RenderEngine({
   canvas: surface.canvas,

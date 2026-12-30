@@ -375,6 +375,32 @@ export class CanvasRecorder {
 
   private static readonly recorders = new WeakMap<object, CanvasRecorder>();
 
+  /** Trusted renderer-only raster readback. Reuse the same bounded Java Canvas
+   * rasterizer in tiles; never relax the page guest's single-read API limit.
+   * Each request remains <=8192 pixels, the assembled image remains <=512 KiB,
+   * and the JNI per-evaluation readback call budget still applies. */
+  static readCompositorPixels(context: CanvasRenderingContext2D, width: number, height: number): Uint8ClampedArray {
+    const recorder = CanvasRecorder.recorders.get(context.canvas);
+    if (!recorder?.nativePixelReadback || !recorder.originClean) {
+      throw new Error('Android compositor readback is unavailable for this surface');
+    }
+    if (!Number.isInteger(width) || !Number.isInteger(height) || width <= 0 || height <= 0 ||
+        width > 4096 || height > 4096 || width * height * 4 > CANVAS_PIXEL_DATA_MAX_BYTES) {
+      throw new RangeError('Android compositor readback exceeds its image budget');
+    }
+    const json = recorder.toJSON();
+    const result = new Uint8ClampedArray(width * height * 4);
+    const rowsPerTile = Math.max(1, Math.floor(8192 / width));
+    for (let y = 0; y < height; y += rowsPerTile) {
+      const rows = Math.min(rowsPerTile, height - y);
+      const base64 = recorder.nativePixelReadback(json, 0, y, width, rows,
+        recorder.canvas.width, recorder.canvas.height);
+      result.set(decodePixelBytes(base64, width * rows * 4), y * width * 4);
+    }
+    return result;
+  }
+
+
   resetCommands(): void {
     this.discardCommands();
   }

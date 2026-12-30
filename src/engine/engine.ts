@@ -409,6 +409,8 @@ export interface EngineOptions {
   scheduler?: SchedulerBackend;
   /** Aurora-owned document/resource networking supplied by the platform. */
   networkBackend?: NetworkBackend;
+  /** Optional trusted platform compositor raster readback, separate from guest Canvas APIs. */
+  compositorPixelReadback?: (context: CanvasRenderingContext2D, width: number, height: number) => Uint8ClampedArray;
   /** Platform text measurement used by Aurora layout and paint geometry. */
   textBackend?: TextBackend;
   /** Creates a page guest isolated from the privileged engine host. */
@@ -668,7 +670,7 @@ export class RenderEngine {
       void this.resources.loadSvgDocument(resolved).then(svgDocument => {
         if (svgDocument) this.invalidate('paint');
       });
-    }, opts.textBackend);
+    }, opts.textBackend, opts.compositorPixelReadback);
     // Autocuración en layout: si un elemento llega sin computed (carrera entre
     // la invalidación acotada y el frame), el layout lo resuelve en vez de
     // saltarlo (evita colapso del documento).
