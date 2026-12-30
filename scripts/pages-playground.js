@@ -1,4 +1,5 @@
 import { setupCodeEditor } from './pages-editor.js';
+import { clavopolis } from './pages-clavopolis.js';
 // Editor host UI only. All document rendering and Lua execution is performed by Aurora.
 const fields={html:document.getElementById('play-html'),css:document.getElementById('play-css'),lua:document.getElementById('play-lua')};
 const runButton=document.getElementById('play-run');
@@ -7,6 +8,7 @@ const selection=document.getElementById('play-example');
 const storageKey='aurora-playground-draft-v1';
 let codeEditor=null;
 const examples={
+clavopolis,
 runes:{html:`<main class="card">
   <small>AURORA / POLYGLOT</small>
   <h1>Grimorio de runas</h1>

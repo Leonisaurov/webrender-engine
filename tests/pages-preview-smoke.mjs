@@ -254,5 +254,28 @@ try{
   assert.equal(await page.evaluate(()=>document.getElementById('play-tab-lua').getAttribute('aria-selected')),'true');
   console.log('PLAYGROUND_READABLE_LUA_ERRORS_OK');
   console.log('PLAYGROUND_ERROR_CONSOLE_OK');
+  // The actual Lua game: manual production, combo, upgrade, passive income and save.
+  await page.evaluate(()=>{
+    window.confirm=()=>true;document.getElementById('play-example').value='clavopolis';document.getElementById('play-load-example').click();
+  });
+  await page.waitForFunction(()=>window.__ENGINE__?.ready && window.__ENGINE__.document?.getElementById('stock')?.textContent==='0' && !document.getElementById('play-run').disabled,null,{timeout:30000});
+  const gameClick=async id=>page.evaluate(id=>{
+    const e=window.__ENGINE__,button=e.document.getElementById(id),box=button._primaryBox,rect=e.canvas.getBoundingClientRect(),dpr=e.dpr||1;
+    const x=rect.left+(box.x+box.width/2-e.rootScroll.x)*rect.width*dpr/e.canvas.width,y=rect.top+(box.y+Math.min(box.height/2,18)-e.rootScroll.y)*rect.height*dpr/e.canvas.height;
+    for(const [type,buttons] of [['mousedown',1],['mouseup',0]])e.canvas.dispatchEvent(new MouseEvent(type,{clientX:x,clientY:y,button:0,buttons,bubbles:true}));
+  },id);
+  for(let i=0;i<10;i++)await gameClick('strike');
+  await page.waitForFunction(()=>window.__ENGINE__.document.getElementById('stock').textContent==='12',null,{timeout:10000});
+  await gameClick('buy-hammer');
+  await page.waitForFunction(()=>window.__ENGINE__.document.getElementById('power').textContent==='2',null,{timeout:10000});
+  for(let i=0;i<10;i++)await gameClick('strike');
+  await page.waitForFunction(()=>window.__ENGINE__.document.getElementById('stock').textContent==='24',null,{timeout:10000});
+  await gameClick('buy-helper');
+  await page.waitForFunction(()=>window.__ENGINE__.document.getElementById('rate').textContent==='1',null,{timeout:10000});
+  await page.waitForFunction(()=>Number(window.__ENGINE__.document.getElementById('stock').textContent)>=5,null,{timeout:10000});
+  await page.evaluate(()=>document.getElementById('play-run').click());
+  await page.waitForFunction(()=>window.__ENGINE__?.ready && window.__ENGINE__.document?.getElementById('power')?.textContent==='2' && window.__ENGINE__.document?.getElementById('rate')?.textContent==='1' && !document.getElementById('play-run').disabled,null,{timeout:30000});
+  assert.equal(await page.evaluate(()=>window.__ENGINE__.consoleEntries.filter(e=>e.level==='error').length),0);
+  console.log('PLAYGROUND_CLAVOPOLIS_OK');
   console.log('PAGES_PREVIEW_SMOKE_OK');
 }finally{await browser?.close();server.kill();await rm(root,{recursive:true,force:true});}
