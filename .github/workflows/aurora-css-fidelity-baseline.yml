@@ -15,7 +15,7 @@ on:
       - 'css-fidelity/**'
       - '.github/workflows/aurora-css-fidelity-baseline.yml'
   push:
-    branches: [main]
+    branches: [main, consolidation/css-fidelity]
     paths:
       - 'src/engine/css/**'
       - 'tests/**'
