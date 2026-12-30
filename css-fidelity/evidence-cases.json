@@ -628,6 +628,299 @@
         "value-grammars": "595561de1fca88be99eda4f01b2d56a5f1fcc8ee8acf509d3eb5c30932fc2f0e",
         "cssom-registration-exposure": "b417d3df054d52b1d48c7428d5c403e1b4f4bea13fe8cc7b5397d8b45cbbfd0c"
       }
+    },
+    {
+      "caseId": "current:run-52709492405:resolved-sizing-differential",
+      "fixture": "css-fidelity/lab-cases.json",
+      "fixtureRevision": "b51f51fffb8cc0cc8aa023acf4063d4f48bb76da",
+      "fixtureSha256": "3d89128948a7d2321a0e0d860d4a87d8d4f25b5df94cec80bdaa57fac01cb0d9",
+      "historical": false,
+      "execution": {
+        "runId": "52709492405",
+        "artifactId": "18223761040",
+        "checkoutSha": "b51f51fffb8cc0cc8aa023acf4063d4f48bb76da",
+        "browser": "Chromium 158.0.8127.0",
+        "outcome": "PASS"
+      },
+      "sourceGroups": [
+        "value-grammars",
+        "layout-consumers",
+        "cssom-registration-exposure"
+      ],
+      "assertions": [
+        {
+          "id": "current.run-52709492405.parse-computed-basic.resolved-width",
+          "inventoryIds": [
+            "canonical-longhand:width"
+          ],
+          "dimension": "computed-value",
+          "status": "PARTIAL",
+          "assertionExecuted": true,
+          "assertionPassed": true,
+          "expected": {
+            "width": "100px",
+            "widthProperty": "100px",
+            "layoutWidth": 100
+          },
+          "observed": {
+            "aurora": {
+              "width": "100px",
+              "widthProperty": "100px",
+              "layoutWidth": 100
+            },
+            "chromium": {
+              "width": "100px",
+              "widthProperty": "100px",
+              "layoutWidth": 100
+            }
+          },
+          "method": "Paired production guest getComputedStyle accessors and layout rectangle; exact strings and numeric geometry.",
+          "limitations": [
+            "This is one direct absolute-length calc subcase, not blanket qualification of width."
+          ]
+        },
+        {
+          "id": "current.run-52709492405.variables-inheritance-computed.resolved-width",
+          "inventoryIds": [
+            "canonical-longhand:width",
+            "custom-property-namespace"
+          ],
+          "dimension": "computed-value",
+          "status": "PARTIAL",
+          "assertionExecuted": true,
+          "assertionPassed": true,
+          "expected": {
+            "width": "100px",
+            "widthProperty": "100px",
+            "layoutWidth": 100
+          },
+          "observed": {
+            "aurora": {
+              "width": "100px",
+              "widthProperty": "100px",
+              "layoutWidth": 100
+            },
+            "chromium": {
+              "width": "100px",
+              "widthProperty": "100px",
+              "layoutWidth": 100
+            }
+          },
+          "method": "Paired production guest computed style after var() substitution and layout rectangle; exact strings and numeric geometry.",
+          "limitations": [
+            "This is one var()-substituted calc subcase."
+          ]
+        }
+      ],
+      "sourceFingerprints": {
+        "value-grammars": "1e375454b7fc60e50743e0b317fbbd55681c219d6834af32aefb6ec0f5153762",
+        "layout-consumers": "22b868caea92fbe5ebccc58c796deebf9eccbec682e877190ed55208afe5b202",
+        "cssom-registration-exposure": "d1f2ebbc642fcf8fbcce2eadf4c9cb15b2480e3ed821f14437ad62dc6a7f6ddf"
+      }
+    },
+    {
+      "caseId": "current:run-52709492405:resolved-sizing-production-fixture",
+      "fixture": "tests/css-resolved-sizing.mjs",
+      "fixtureRevision": "b51f51fffb8cc0cc8aa023acf4063d4f48bb76da",
+      "fixtureSha256": "4fd9c5d86e9b283d514b6e26dfe5749606b0c83319f32ad8a5c0d1a1d334c4a0",
+      "historical": false,
+      "execution": {
+        "runId": "52709492405",
+        "artifactId": "18223761040",
+        "checkoutSha": "b51f51fffb8cc0cc8aa023acf4063d4f48bb76da",
+        "browser": "Chromium 158.0.8127.0",
+        "outcome": "PASS"
+      },
+      "sourceGroups": [
+        "value-grammars",
+        "layout-consumers",
+        "cssom-registration-exposure",
+        "dynamic-animation-consumers"
+      ],
+      "assertions": [
+        {
+          "id": "current.run-52709492405.resolved-sizing.box-model",
+          "inventoryIds": [
+            "canonical-longhand:width",
+            "canonical-longhand:height"
+          ],
+          "dimension": "computed-value",
+          "status": "PARTIAL",
+          "assertionExecuted": true,
+          "assertionPassed": true,
+          "expected": {
+            "contentBox": [
+              "100px",
+              "50px"
+            ],
+            "borderBox": [
+              "100px",
+              "50px"
+            ],
+            "transformIndependent": "100px"
+          },
+          "observed": {
+            "aurora": {
+              "contentBox": [
+                "100px",
+                "50px"
+              ],
+              "borderBox": [
+                "100px",
+                "50px"
+              ],
+              "transformIndependent": "100px"
+            },
+            "chromium": {
+              "contentBox": [
+                "100px",
+                "50px"
+              ],
+              "borderBox": [
+                "100px",
+                "50px"
+              ],
+              "transformIndependent": "100px"
+            }
+          },
+          "method": "Guest CSSOM values compared with Aurora layout rectangles and Chromium differential geometry.",
+          "limitations": [
+            "Representative box-sizing and transformed-element subcases."
+          ]
+        },
+        {
+          "id": "current.run-52709492405.resolved-sizing.environment-units",
+          "inventoryIds": [
+            "canonical-longhand:width",
+            "canonical-longhand:height"
+          ],
+          "dimension": "computed-value",
+          "status": "PARTIAL",
+          "assertionExecuted": true,
+          "assertionPassed": true,
+          "expected": {
+            "percent": "120px",
+            "fontRelative": "30px",
+            "viewportRelative": "68px",
+            "fractional": "0.25px"
+          },
+          "observed": {
+            "aurora": {
+              "percent": "120px",
+              "fontRelative": "30px",
+              "viewportRelative": "68px",
+              "fractional": "0.25px"
+            },
+            "chromium": {
+              "percent": "120px",
+              "fontRelative": "30px",
+              "viewportRelative": "68px",
+              "fractional": "0.25px"
+            }
+          },
+          "method": "Guest computed-style serialization under fixed containing block, font, viewport, and DPR.",
+          "limitations": [
+            "Selected existing unit families only."
+          ]
+        },
+        {
+          "id": "current.run-52709492405.resolved-sizing.dynamic-recalculation",
+          "inventoryIds": [
+            "canonical-longhand:width",
+            "canonical-longhand:height"
+          ],
+          "dimension": "dynamic-behavior",
+          "status": "PARTIAL",
+          "assertionExecuted": true,
+          "assertionPassed": true,
+          "expected": {
+            "variableAfterMutation": "60px",
+            "percentAfterParentResize": "150px",
+            "viewportAfterResize": [
+              "84px",
+              "32px"
+            ]
+          },
+          "observed": {
+            "aurora": {
+              "variableAfterMutation": "60px",
+              "percentAfterParentResize": "150px",
+              "viewportAfterResize": [
+                "84px",
+                "32px"
+              ]
+            },
+            "chromium": {
+              "variableAfterMutation": "60px",
+              "percentAfterParentResize": "150px",
+              "viewportAfterResize": [
+                "84px",
+                "32px"
+              ]
+            }
+          },
+          "method": "Aurora guest style mutation and explicit invalidation/flush; values re-read through guest computed style.",
+          "limitations": [
+            "Bounded mutations and controlled viewport changes."
+          ]
+        }
+      ],
+      "sourceFingerprints": {
+        "value-grammars": "1e375454b7fc60e50743e0b317fbbd55681c219d6834af32aefb6ec0f5153762",
+        "layout-consumers": "22b868caea92fbe5ebccc58c796deebf9eccbec682e877190ed55208afe5b202",
+        "cssom-registration-exposure": "d1f2ebbc642fcf8fbcce2eadf4c9cb15b2480e3ed821f14437ad62dc6a7f6ddf",
+        "dynamic-animation-consumers": "b08f65764be60871ada00c04e0582178f8427e7ca2a6c019ccf08177248e0079"
+      }
+    },
+    {
+      "caseId": "current:run-52709492405:android-resolved-sizing-adapter",
+      "fixture": "tests/android-guest-runtime.mjs",
+      "fixtureRevision": "b51f51fffb8cc0cc8aa023acf4063d4f48bb76da",
+      "fixtureSha256": "18f34bc8cbb815771439c57e0ca96b47b52635571dfbe34e66500199d3e292d5",
+      "historical": false,
+      "execution": {
+        "runId": "52709492405",
+        "artifactId": "18223761040",
+        "checkoutSha": "b51f51fffb8cc0cc8aa023acf4063d4f48bb76da",
+        "browser": "Chromium 158.0.8127.0",
+        "outcome": "PASS"
+      },
+      "sourceGroups": [
+        "value-grammars",
+        "layout-consumers",
+        "cssom-registration-exposure"
+      ],
+      "assertions": [
+        {
+          "id": "current.run-52709492405.android.resolved-sizing-cssom",
+          "inventoryIds": [
+            "canonical-longhand:width"
+          ],
+          "dimension": "computed-value",
+          "status": "PARTIAL",
+          "assertionExecuted": true,
+          "assertionPassed": true,
+          "expected": {
+            "width": "100px",
+            "widthProperty": "100px"
+          },
+          "observed": {
+            "androidGuestRpcAdapter": {
+              "width": "100px",
+              "widthProperty": "100px"
+            }
+          },
+          "method": "Node host-contract test exercises the existing Android guest computedStyle.get RPC adapter delegating to the CSS-owned resolver.",
+          "limitations": [
+            "This is not native Android runtime qualification; automatic Android instrumentation is a separate workflow gate."
+          ]
+        }
+      ],
+      "sourceFingerprints": {
+        "value-grammars": "1e375454b7fc60e50743e0b317fbbd55681c219d6834af32aefb6ec0f5153762",
+        "layout-consumers": "22b868caea92fbe5ebccc58c796deebf9eccbec682e877190ed55208afe5b202",
+        "cssom-registration-exposure": "d1f2ebbc642fcf8fbcce2eadf4c9cb15b2480e3ed821f14437ad62dc6a7f6ddf"
+      }
     }
   ]
 }

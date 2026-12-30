@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "sourceDigest": "19bcda1fea99a5a9078d9310aa91bdec40c0af4a43688cd906777d660d0716fd",
-  "evidenceCaseCount": 12,
-  "assertionCount": 17,
+  "evidenceCaseCount": 15,
+  "assertionCount": 23,
   "dimensions": [
     "parse-validation",
     "css-supports",
@@ -12679,8 +12679,84 @@
     {
       "inventoryId": "canonical-longhand:height",
       "dimension": "computed-value",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52709492405.resolved-sizing.box-model",
+          "caseId": "current:run-52709492405:resolved-sizing-production-fixture",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "contentBox": [
+              "100px",
+              "50px"
+            ],
+            "borderBox": [
+              "100px",
+              "50px"
+            ],
+            "transformIndependent": "100px"
+          },
+          "observed": {
+            "aurora": {
+              "contentBox": [
+                "100px",
+                "50px"
+              ],
+              "borderBox": [
+                "100px",
+                "50px"
+              ],
+              "transformIndependent": "100px"
+            },
+            "chromium": {
+              "contentBox": [
+                "100px",
+                "50px"
+              ],
+              "borderBox": [
+                "100px",
+                "50px"
+              ],
+              "transformIndependent": "100px"
+            }
+          },
+          "limitations": [
+            "Representative box-sizing and transformed-element subcases."
+          ]
+        },
+        {
+          "assertionId": "current.run-52709492405.resolved-sizing.environment-units",
+          "caseId": "current:run-52709492405:resolved-sizing-production-fixture",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "percent": "120px",
+            "fontRelative": "30px",
+            "viewportRelative": "68px",
+            "fractional": "0.25px"
+          },
+          "observed": {
+            "aurora": {
+              "percent": "120px",
+              "fontRelative": "30px",
+              "viewportRelative": "68px",
+              "fractional": "0.25px"
+            },
+            "chromium": {
+              "percent": "120px",
+              "fontRelative": "30px",
+              "viewportRelative": "68px",
+              "fractional": "0.25px"
+            }
+          },
+          "limitations": [
+            "Selected existing unit families only."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -12710,8 +12786,45 @@
     {
       "inventoryId": "canonical-longhand:height",
       "dimension": "dynamic-behavior",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52709492405.resolved-sizing.dynamic-recalculation",
+          "caseId": "current:run-52709492405:resolved-sizing-production-fixture",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "variableAfterMutation": "60px",
+            "percentAfterParentResize": "150px",
+            "viewportAfterResize": [
+              "84px",
+              "32px"
+            ]
+          },
+          "observed": {
+            "aurora": {
+              "variableAfterMutation": "60px",
+              "percentAfterParentResize": "150px",
+              "viewportAfterResize": [
+                "84px",
+                "32px"
+              ]
+            },
+            "chromium": {
+              "variableAfterMutation": "60px",
+              "percentAfterParentResize": "150px",
+              "viewportAfterResize": [
+                "84px",
+                "32px"
+              ]
+            }
+          },
+          "limitations": [
+            "Bounded mutations and controlled viewport changes."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -25696,8 +25809,158 @@
     {
       "inventoryId": "canonical-longhand:width",
       "dimension": "computed-value",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52709492405.parse-computed-basic.resolved-width",
+          "caseId": "current:run-52709492405:resolved-sizing-differential",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "width": "100px",
+            "widthProperty": "100px",
+            "layoutWidth": 100
+          },
+          "observed": {
+            "aurora": {
+              "width": "100px",
+              "widthProperty": "100px",
+              "layoutWidth": 100
+            },
+            "chromium": {
+              "width": "100px",
+              "widthProperty": "100px",
+              "layoutWidth": 100
+            }
+          },
+          "limitations": [
+            "This is one direct absolute-length calc subcase, not blanket qualification of width."
+          ]
+        },
+        {
+          "assertionId": "current.run-52709492405.variables-inheritance-computed.resolved-width",
+          "caseId": "current:run-52709492405:resolved-sizing-differential",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "width": "100px",
+            "widthProperty": "100px",
+            "layoutWidth": 100
+          },
+          "observed": {
+            "aurora": {
+              "width": "100px",
+              "widthProperty": "100px",
+              "layoutWidth": 100
+            },
+            "chromium": {
+              "width": "100px",
+              "widthProperty": "100px",
+              "layoutWidth": 100
+            }
+          },
+          "limitations": [
+            "This is one var()-substituted calc subcase."
+          ]
+        },
+        {
+          "assertionId": "current.run-52709492405.resolved-sizing.box-model",
+          "caseId": "current:run-52709492405:resolved-sizing-production-fixture",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "contentBox": [
+              "100px",
+              "50px"
+            ],
+            "borderBox": [
+              "100px",
+              "50px"
+            ],
+            "transformIndependent": "100px"
+          },
+          "observed": {
+            "aurora": {
+              "contentBox": [
+                "100px",
+                "50px"
+              ],
+              "borderBox": [
+                "100px",
+                "50px"
+              ],
+              "transformIndependent": "100px"
+            },
+            "chromium": {
+              "contentBox": [
+                "100px",
+                "50px"
+              ],
+              "borderBox": [
+                "100px",
+                "50px"
+              ],
+              "transformIndependent": "100px"
+            }
+          },
+          "limitations": [
+            "Representative box-sizing and transformed-element subcases."
+          ]
+        },
+        {
+          "assertionId": "current.run-52709492405.resolved-sizing.environment-units",
+          "caseId": "current:run-52709492405:resolved-sizing-production-fixture",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "percent": "120px",
+            "fontRelative": "30px",
+            "viewportRelative": "68px",
+            "fractional": "0.25px"
+          },
+          "observed": {
+            "aurora": {
+              "percent": "120px",
+              "fontRelative": "30px",
+              "viewportRelative": "68px",
+              "fractional": "0.25px"
+            },
+            "chromium": {
+              "percent": "120px",
+              "fontRelative": "30px",
+              "viewportRelative": "68px",
+              "fractional": "0.25px"
+            }
+          },
+          "limitations": [
+            "Selected existing unit families only."
+          ]
+        },
+        {
+          "assertionId": "current.run-52709492405.android.resolved-sizing-cssom",
+          "caseId": "current:run-52709492405:android-resolved-sizing-adapter",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "width": "100px",
+            "widthProperty": "100px"
+          },
+          "observed": {
+            "androidGuestRpcAdapter": {
+              "width": "100px",
+              "widthProperty": "100px"
+            }
+          },
+          "limitations": [
+            "This is not native Android runtime qualification; automatic Android instrumentation is a separate workflow gate."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [
         {
@@ -25764,8 +26027,45 @@
     {
       "inventoryId": "canonical-longhand:width",
       "dimension": "dynamic-behavior",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52709492405.resolved-sizing.dynamic-recalculation",
+          "caseId": "current:run-52709492405:resolved-sizing-production-fixture",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "variableAfterMutation": "60px",
+            "percentAfterParentResize": "150px",
+            "viewportAfterResize": [
+              "84px",
+              "32px"
+            ]
+          },
+          "observed": {
+            "aurora": {
+              "variableAfterMutation": "60px",
+              "percentAfterParentResize": "150px",
+              "viewportAfterResize": [
+                "84px",
+                "32px"
+              ]
+            },
+            "chromium": {
+              "variableAfterMutation": "60px",
+              "percentAfterParentResize": "150px",
+              "viewportAfterResize": [
+                "84px",
+                "32px"
+              ]
+            }
+          },
+          "limitations": [
+            "Bounded mutations and controlled viewport changes."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -26717,8 +27017,36 @@
     {
       "inventoryId": "custom-property-namespace",
       "dimension": "computed-value",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52709492405.variables-inheritance-computed.resolved-width",
+          "caseId": "current:run-52709492405:resolved-sizing-differential",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "width": "100px",
+            "widthProperty": "100px",
+            "layoutWidth": 100
+          },
+          "observed": {
+            "aurora": {
+              "width": "100px",
+              "widthProperty": "100px",
+              "layoutWidth": 100
+            },
+            "chromium": {
+              "width": "100px",
+              "widthProperty": "100px",
+              "layoutWidth": 100
+            }
+          },
+          "limitations": [
+            "This is one var()-substituted calc subcase."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
