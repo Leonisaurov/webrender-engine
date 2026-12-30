@@ -48,7 +48,12 @@ final class AuroraViewportFrame extends FrameLayout implements SharedPreferences
         bubble.setMinWidth(0); bubble.setMinimumWidth(0);
         bubble.setMinHeight(0); bubble.setMinimumHeight(0);
         bubble.setPadding(0,0,0,0);
-        bubble.setElevation(dp(6));
+        // A platform Button has a state-list elevation animator. Its normal/
+        // focused state may reset elevation beneath our floating panel, covering
+        // the bubble and intercepting its next touch after opening DevTools.
+        bubble.setStateListAnimator(null);
+        bubble.setElevation(dp(12));
+        bubble.setTranslationZ(0);
         bubble.setFocusable(true); bubble.setClickable(true);
         setBubbleColor(false);
         bubble.setOnClickListener(v -> showActionMenu());
@@ -123,6 +128,7 @@ final class AuroraViewportFrame extends FrameLayout implements SharedPreferences
             addView(panel,indexOfChild(bubble),new FrameLayout.LayoutParams(dp(160),dp(120),Gravity.BOTTOM|Gravity.LEFT));
         }
         updateFloatingPanel(expanded,compact);
+        keepBubbleAbovePanel();
     }
     void updateFloatingPanel(boolean expanded,boolean compact) {
         panelExpanded=expanded;panelCompact=compact;refreshFloatingPanel();
@@ -177,9 +183,17 @@ final class AuroraViewportFrame extends FrameLayout implements SharedPreferences
     private void refreshBubble() {
         boolean canFit=allowedWidth()>=diameter+margin*2&&getHeight()>=diameter+margin*2;
         bubble.setVisibility(isBubbleEnabled()&&canFit?View.VISIBLE:View.GONE);
+        keepBubbleAbovePanel();
         if(!canFit||dragging)return;
         bubble.setTranslationX(dockRight?maxX():margin);
         bubble.setTranslationY(margin+clamp(vertical,0,1)*(maxY()-margin));
+    }
+    private void keepBubbleAbovePanel() {
+        // Both drawing order and Z matter: touch dispatch also sorts children
+        // by effective Z. Keep the actual interactive control foremost.
+        if(bubble.getElevation()!=dp(12))bubble.setElevation(dp(12));
+        if(bubble.getTranslationZ()!=0)bubble.setTranslationZ(0);
+        if(indexOfChild(bubble)!=getChildCount()-1)bubble.bringToFront();
     }
     private boolean touchBubble(MotionEvent event) {
         switch(event.getActionMasked()) {

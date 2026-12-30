@@ -43,7 +43,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
     }
 
     @Override public void onStart() {
-        if("sunny".equals(suite)){runSunnySuite();return;}
+        if("sunny".equals(suite)||"sunny-software".equals(suite)){runSunnySuite();return;}
         if(!"regular".equals(suite)){
             Bundle error=new Bundle();error.putString("failure","Unknown suite "+suite);finish(Activity.RESULT_CANCELED,error);return;
         }
@@ -369,6 +369,14 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             Spinner examples=view(lab,"Lua examples",Spinner.class);
             View surface=view(lab,"Aurora native renderer",View.class);
             require(examples!=null&&surface!=null,"Missing native Sunny viewport");
+            final boolean diagnosticSoftware = "sunny-software".equals(suite);
+            onMainBounded(() -> {
+                if (diagnosticSoftware) surface.setLayerType(View.LAYER_TYPE_SOFTWARE, null);
+                int expected = diagnosticSoftware ? View.LAYER_TYPE_SOFTWARE : View.LAYER_TYPE_HARDWARE;
+                require(surface.getLayerType() == expected, "Unexpected Sunny Canvas layer type");
+            });
+            phase(diagnosticSoftware ? "AURORA_ANDROID_SUNNY_SOFTWARE_LAYER" : "AURORA_ANDROID_SUNNY_HARDWARE_LAYER");
+
             Button expand=view(lab,"Expand preview",Button.class);
             require(expand!=null,"Missing preview expansion");
             onMainBounded(expand::performClick);
@@ -379,11 +387,14 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             waitForSurface(surface,"PLAY",35);
             memoryPhase("sunny-title-ready");
             tapRenderedText(surface,"PLAY");
+            memoryPhase("sunny-play-touch-returned");
             waitForSurfaceAbsent(surface,"PLAY","Sunny Cluck",35);
             memoryPhase("sunny-playing");
             waitForGeometryProgress(surface,30);
             memoryPhase("sunny-timer-frames");
-            result.putString("sunny","AURORA_ANDROID_SUNNY_CLUCK_OK native title, physical PLAY touch, Lua-driven geometry frames");
+            result.putString("sunny", diagnosticSoftware
+                    ? "AURORA_ANDROID_SUNNY_SOFTWARE_OK diagnostic-only software Canvas; native title, physical PLAY touch, Lua-driven geometry frames"
+                    : "AURORA_ANDROID_SUNNY_CLUCK_OK hardware Canvas; native title, physical PLAY touch, Lua-driven geometry frames");
         }catch(Throwable error){
             phase("sunny-failed:"+error.getClass().getSimpleName()+":"+error.getMessage());
             result.putString("failure",android.util.Log.getStackTraceString(error));code=Activity.RESULT_CANCELED;
