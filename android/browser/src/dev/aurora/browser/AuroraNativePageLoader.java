@@ -373,13 +373,14 @@ final class AuroraNativePageLoader implements AutoCloseable {
     void clearInspector(InspectorCallback callback) {
         queryInspector("AuroraAndroid.inspectClear()", callback);
     }
-    void editInspectorStyle(long generation, long id, long rule, String name, String value, boolean important, InspectorCallback callback) {
+    void editInspectorStyle(long generation, long id, long rule, String name, String value, boolean important, JSONObject original, InspectorCallback callback) {
         if (!inspectorNumber(generation) || !inspectorNumber(id) || !inspectorNumber(rule)
                 || name == null || name.length() > 128 || value == null || value.length() > 4096) {
             callback.onError("Declaración CSS inválida");return;
         }
         mutateInspector("AuroraAndroid.inspectEdit(" + generation + "," + id + "," + rule + ","
-                + JSONObject.quote(name) + "," + JSONObject.quote(value) + "," + important + ")",callback);
+                + JSONObject.quote(name) + "," + JSONObject.quote(value) + "," + important + ","
+                + (original == null ? "null" : "JSON.parse(" + JSONObject.quote(original.toString()) + ")") + ")",callback);
     }
     void evaluateInspector(String language, String source, InspectorCallback callback) {
         if ((! "js".equals(language) && ! "lua".equals(language)) || source == null ||

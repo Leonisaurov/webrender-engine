@@ -100,14 +100,27 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             // The display list may include text below the viewport, and a docked
             // panel changes CSS layout asynchronously. Seek a real visible point.
             ensureVisibleRuneForPick(labActivity,surface);
-            tapRenderedText(surface,"Invocar");
             TextView selection=view(lab,"Inspector selection",TextView.class);
             require(selection!=null,"Inspector selection summary missing");
-            waitForUi("Visual pick selected actual rune button", () ->
-                    selection.isShown() && selection.getText().toString().contains("summon"));
+            boolean selectedRune=false;
+            AssertionError pickFailure=null;
+            for(int attempt=0;attempt<3&&!selectedRune;attempt++){
+                ensureVisibleRuneForPick(labActivity,surface);
+                tapRenderedText(surface,"Invocar");
+                try {
+                    waitForUi("Visual pick selected actual rune button", () ->
+                            selection.isShown() && selection.getText().toString().contains("summon"));
+                    selectedRune=true;
+                }catch(AssertionError error){pickFailure=error;phase("devtools-pick-retry:"+attempt);}
+            }
+            if(!selectedRune)throw pickFailure;
+            require(selection.getText().toString().endsWith("Invocar runa</button>"),"Compact text-only button closing markup missing");
             View tree=view(lab,"Element tree",ListView.class);
             waitForUi("Selected rune row revealed in element tree",() -> tree!=null&&tree.isShown()&&uiTextContains(tree,"summon"));
             waitForUi("Native inspector highlight box",()->hasInspectorHighlight(surface));
+            waitForUi("Native compact heading and mixed closing node rows",
+                    ()->nativeTreeHas((ListView)tree,"<h1>Grimorio de runas</h1>")&&nativeTreeHas((ListView)tree,"</main>"));
+            phase("devtools-native-markup-ok");
             tapView(view(lab,"DevTools Styles",Button.class));
             View styles=view(lab,"Element styles",View.class);
             waitForUi("Matched and computed rune styles",()->styles!=null&&styles.isShown()
@@ -124,9 +137,13 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             Button executeConsole=view(lab,"Execute console command",Button.class);
             require(consoleCommand!=null&&executeConsole!=null,"Interactive console controls absent");
             onMainBounded(()->{consoleCommand.setText("answer = 41");executeConsole.performClick();});
-            waitForUi("Lua statement evaluated",()->uiTextContains(console,"Lua ←"));
+            waitForUi("Lua statement evaluated without artificial result",()->executeConsole.isEnabled()&&uiTextContains(console,"> Lua answer = 41")&&!uiTextContains(console,"Lua ← nil"));
+            onMainBounded(()->{consoleCommand.setText("print(\"line one\\nline two\")");executeConsole.performClick();});
+            waitForUi("Actual multiline Lua output and no artificial nil",()->executeConsole.isEnabled()&&uiTextContains(console,"line one\nline two")&&!uiTextContains(console,"Lua ← nil"));
             onMainBounded(()->{consoleCommand.setText("answer+1");executeConsole.performClick();});
             waitForUi("Lua persistent console expression",()->uiTextContains(console,"Lua ← 42"));
+            onMainBounded(()->{consoleCommand.setText("nil");executeConsole.performClick();});
+            waitForUi("Explicit nil remains an actual result",()->uiTextContains(console,"Lua ← nil"));
             android.widget.Spinner consoleLanguage=view(lab,"Console language",android.widget.Spinner.class);
             onMainBounded(()->{consoleLanguage.setSelection(0);consoleCommand.setText("var answer = 41");executeConsole.performClick();});
             waitForUi("Guest JS statement evaluated",()->uiTextContains(console,"JS ←"));
@@ -134,7 +151,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             waitForUi("Guest JS persistent console expression",()->uiTextContains(console,"JS ← 42"));
             onMainBounded(()->{consoleCommand.setText("document.getElementById('summon').textContent = 'DevTools OK'");executeConsole.performClick();});
             waitForSurface(surface,"DevTools OK",15);
-            onMainBounded(()->{consoleCommand.setText("document.getElementById('summon').textContent = 'Invocar'");executeConsole.performClick();});
+            onMainBounded(()->{consoleCommand.setText("document.getElementById('summon').textContent = 'Invocar runa'");executeConsole.performClick();});
             waitForSurface(surface,"Invocar",15);
             tapView(view(lab,"DevTools Elements",Button.class));
             tapView(view(lab,"Inspect element visually",Button.class)); // restore normal user input
@@ -928,23 +945,61 @@ public final class AuroraLabInstrumentation extends Instrumentation {
      * field and Apply button. Assertion reads the returned computed cascade;
      * no engine mutation or callback is invoked directly by the test. */
     private void verifyNativeStyleEdit(Activity lab,View surface) throws Exception {
-        final String original="#17162a", replacement="#123456";
-        final String[] before={null};
+        String authorSelector="button", original="#17162a", replacement="#123456";
+        final String[] before={null},uaSelector={null},uaDisplay={null};
         onMainBounded(()->{
             before[0]=computedStyle(lab,"color");
             require(before[0]!=null,"Button color missing before edit");
-            require(authoredStyle(lab,"button","color").equals(original),"Expected original authored rune button color");
+            require(authoredStyle(lab,authorSelector,"color").equals(original),"Expected original authored rune button color");
+            org.json.JSONArray rules=selectedStyle(lab).optJSONArray("matched");
+            boolean uaLoser=false;
+            for(int i=0;rules!=null&&i<rules.length();i++){
+                org.json.JSONObject rule=rules.optJSONObject(i);
+                if(rule==null||!rule.optString("source").startsWith("user agent"))continue;
+                org.json.JSONArray declarations=rule.optJSONArray("declarations");
+                for(int k=0;declarations!=null&&k<declarations.length();k++){
+                    org.json.JSONObject d=declarations.optJSONObject(k);
+                    if(d==null)continue;
+                    if("color".equals(d.optString("name"))&&"overridden".equals(d.optString("status"))){
+                        TextView crossed=view(lab,"Edit declaration color in "+rule.optString("selector"),TextView.class);
+                        require(crossed!=null&&(crossed.getPaintFlags()&android.graphics.Paint.STRIKE_THRU_TEXT_FLAG)!=0,
+                                "Actual overridden UA color must be crossed out");
+                        uaLoser=true;
+                    }
+                    if("display".equals(d.optString("name"))&&"winning".equals(d.optString("status"))){
+                        uaSelector[0]=rule.optString("selector");uaDisplay[0]=d.optString("value");
+                    }
+                }
+            }
+            require(uaLoser&&uaSelector[0]!=null,"UA losing color / winning display provenance missing");
         });
         android.app.UiAutomation automation=getUiAutomation(android.app.UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES);
-        applyNativeStyleDialog(lab,automation,"color",replacement);
-        waitForUi("Actual rule and computed color update",()->replacement.equals(authoredStyle(lab,"button","color"))
+        android.accessibilityservice.AccessibilityServiceInfo service=automation.getServiceInfo();
+        service.flags|=android.accessibilityservice.AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
+                |android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS;
+        automation.setServiceInfo(service);
+        applyNativeStyleDialog(lab,automation,"color in "+authorSelector,replacement);
+        waitForUi("Actual authored rule and computed color update",()->replacement.equals(authoredStyle(lab,authorSelector,"color"))
                 &&computedStyle(lab,"color")!=null&&!before[0].equals(computedStyle(lab,"color")));
-        String[] changed={null};
-        onMainBounded(()->changed[0]=computedStyle(lab,"color"));
-        require(changed[0]!=null&&!before[0].equals(changed[0]),"Computed color unchanged by actual edit");
-        applyNativeStyleDialog(lab,automation,"color",original);
-        waitForUi("Actual rule and computed color restoration",()->original.equals(authoredStyle(lab,"button","color"))
+        applyNativeStyleDialog(lab,automation,"color in "+authorSelector,original);
+        waitForUi("Actual authored rule and computed color restoration",()->original.equals(authoredStyle(lab,authorSelector,"color"))
                 &&before[0].equals(computedStyle(lab,"color")));
+        applyNativeStyleDialog(lab,automation,"display in "+uaSelector[0],"block");
+        waitForUi("Real document-local UA edit changes computed display",()->"block".equals(authoredStyle(lab,uaSelector[0],"display"))
+                &&"block".equals(computedStyle(lab,"display")));
+        applyNativeStyleDialog(lab,automation,"display in "+uaSelector[0],uaDisplay[0]);
+        waitForUi("UA rule and computed display restored",()->uaDisplay[0].equals(authoredStyle(lab,uaSelector[0],"display"))
+                &&uaDisplay[0].equals(computedStyle(lab,"display")));
+    }
+
+    private static boolean nativeTreeHas(ListView tree,String marker){
+        android.widget.ListAdapter adapter=tree.getAdapter();
+        if(adapter==null)return false;
+        for(int i=0;i<Math.min(250,adapter.getCount());i++){
+            View row=adapter.getView(i,null,tree);
+            if(uiTextContains(row,marker))return true;
+        }
+        return false;
     }
 
     private static org.json.JSONObject selectedStyle(Activity lab){
@@ -975,10 +1030,9 @@ public final class AuroraLabInstrumentation extends Instrumentation {
         return "";
     }
     private void applyNativeStyleDialog(Activity lab,android.app.UiAutomation automation,String property,String value) throws Exception {
-        Button edit=view(lab,"Edit CSS "+property,Button.class);
-        require(edit!=null,"Actual authored rule edit affordance absent");
-        // Use the visible native UI button's click event, opening the real AlertDialog.
-        onMainBounded(()->{require(edit.performClick(),"Native edit button did not respond");});
+        TextView edit=view(lab,"Edit declaration "+property,TextView.class);
+        require(edit!=null,"Actual direct rule edit affordance absent: "+property);
+        onMainBounded(()->{require(edit.performClick(),"Native declaration tap did not respond");});
         android.view.accessibility.AccessibilityNodeInfo field=awaitDialogNode(automation,"CSS value",false);
         Bundle input=new Bundle();
         input.putCharSequence(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,value);
@@ -992,6 +1046,10 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             android.view.accessibility.AccessibilityNodeInfo root=a.getRootInActiveWindow();
             android.view.accessibility.AccessibilityNodeInfo found=findDialogNode(root,label,byText);
             if(found!=null)return found;
+            for(android.view.accessibility.AccessibilityWindowInfo window:a.getWindows()){
+                found=findDialogNode(window.getRoot(),label,byText);
+                if(found!=null)return found;
+            }
             SystemClock.sleep(100);
         }
         throw new AssertionError("Dialog control not accessible: "+label);
@@ -1000,7 +1058,11 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             android.view.accessibility.AccessibilityNodeInfo node,String label,boolean byText){
         if(node==null)return null;
         CharSequence value=byText?node.getText():node.getContentDescription();
-        if(label.contentEquals(value==null?"":value)&&node.isVisibleToUser())return node;
+        if(node.isVisibleToUser()){
+            if(byText&&("android:id/button1".equals(node.getViewIdResourceName())
+                    ||label.equalsIgnoreCase(value==null?"":value.toString()))&&node.isClickable())return node;
+            if(!byText&&label.contentEquals(value==null?"":value))return node;
+        }
         for(int i=0;i<node.getChildCount();i++){
             android.view.accessibility.AccessibilityNodeInfo found=findDialogNode(node.getChild(i),label,byText);
             if(found!=null)return found;

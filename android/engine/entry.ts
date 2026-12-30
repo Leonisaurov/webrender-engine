@@ -1055,9 +1055,9 @@ host.AuroraAndroid = Object.freeze({
   inspectTree(generation?: number, parentId = 0, offset = 0) { return inspector.tree(generation, parentId, offset); },
   inspectClear() { return inspector.clear(); },
   inspectConsole() { return inspector.console(); },
-  inspectEdit(generation: number, nodeId: number, ruleId: number, name: string, value: string, important: boolean) {
+  inspectEdit(generation: number, nodeId: number, ruleId: number, name: string, value: string, important: boolean, original?: {index:number;name:string;value:string;important:boolean}) {
     if (!activeRecorder) throw new Error('No Aurora page is loaded');
-    const selection = inspector.edit(generation, nodeId, ruleId, name, value, important);
+    const selection = inspector.edit(generation, nodeId, ruleId, name, value, important, original);
     activeRecorder.resetCommands();
     return { selection, display: repaintActivePage('DevTools style edit') };
   },
@@ -1070,7 +1070,7 @@ host.AuroraAndroid = Object.freeze({
     engine.log('> ' + prefix + ' ' + source.slice(0, 2048), 'info', 'engine');
     let success = false;
     try {
-      let result: string;
+      let result: string | null;
       if (language === 'js') {
         if (typeof nativeGuestEval !== 'function' || typeof nativeGuestDispose !== 'function') throw new Error('JavaScript no disponible');
         const runtime = await engine.ensureScriptRuntime(true);
@@ -1082,7 +1082,7 @@ host.AuroraAndroid = Object.freeze({
         if (engine !== activeEngine || generation !== nativeDocumentGeneration || !engine.luaRuntime) throw new Error('Documento reemplazado');
         result = engine.luaRuntime.evaluateConsole(source);
       }
-      engine.log(prefix + ' ← ' + result, 'log', 'engine');
+      if (result !== null) engine.log(prefix + ' ← ' + result, 'log', 'engine');
       success = true;
     } catch (error: any) {
       engine.log(prefix + ' ! ' + String(error?.message ?? error).slice(0, 4096), 'error', 'engine');

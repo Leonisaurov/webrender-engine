@@ -421,12 +421,13 @@ final class AuroraDevTools {
     }
 
     private static final class Node {
-        final long id; final int index; final String tag,label,text; final boolean hasChildren;
+        final long id; final int index; final String tag,label,text; final boolean hasChildren,textOnly;
         Node(JSONObject json) {
             id=json.optLong("id",-1); index=Math.max(0,json.optInt("index",0));
             tag=json.optString("tag","element"); label=json.optString("label",tag); text=json.optString("text","");
-            hasChildren=json.optBoolean("hasChildren",false);
+            textOnly=json.optBoolean("textOnly",false);hasChildren=json.optBoolean("hasChildren",false)&&!textOnly;
         }
+        String markup() { return textOnly ? label + text + "</" + tag + ">" : label; }
     }
     private static final class TreePage {
         final TreeMap<Integer,Node> nodes = new TreeMap<>();
@@ -536,7 +537,7 @@ final class AuroraDevTools {
         selected=new Node(json.getJSONObject("selected"));
         selection=json;
         if(compact && picking)setCompact(false);
-        selectedText.setText(selected.label + (selected.text.trim().isEmpty() || selected.tag.startsWith("#") ? "" : "  " + selected.text));
+        selectedText.setText(selected.markup());
         selectedPath.clear();
         long parent=ROOT_ID;
         JSONArray ancestors=json.optJSONArray("ancestors");
@@ -570,9 +571,10 @@ final class AuroraDevTools {
         }
     }
     private static final class Row {
-        final Node node; final int depth; final long parent; final int offset; final String message;
-        Row(Node node,int depth){this.node=node;this.depth=depth;parent=0;offset=-1;message=null;}
-        Row(long parent,int offset,int depth,String message){node=null;this.depth=depth;this.parent=parent;this.offset=offset;this.message=message;}
+        final Node node; final int depth; final long parent; final int offset; final String message; final boolean closing;
+        Row(Node node,int depth){this.node=node;this.depth=depth;parent=0;offset=-1;message=null;closing=false;}
+        Row(long parent,int offset,int depth,String message){node=null;this.depth=depth;this.parent=parent;this.offset=offset;this.message=message;closing=false;}
+        Row(String close,int depth){node=null;this.depth=depth;parent=0;offset=-1;message=close;closing=true;}
     }
     private void appendChildren(ArrayList<Row> out,long parent,int depth) {
         if(depth>80||out.size()>5000)return;
@@ -591,7 +593,10 @@ final class AuroraDevTools {
                 out.add(new Row(parent,(previous+1)/PAGE_SIZE*PAGE_SIZE,depth,"… ver elementos anteriores"));
             Node node=entry.getValue();
             out.add(new Row(node,depth));
-            if(expanded.contains(node.id))appendChildren(out,node.id,depth+1);
+            if(expanded.contains(node.id)&&node.hasChildren){
+                appendChildren(out,node.id,depth+1);
+                if(!node.tag.startsWith("#"))out.add(new Row("</"+node.tag+">",depth));
+            }
             previous=entry.getKey();
             if(out.size()>5000)break;
         }
@@ -619,8 +624,9 @@ final class AuroraDevTools {
             line.setMinimumHeight(dp(34));
             line.setPadding(dp(Math.min(72,item.depth*10)),0,dp(2),0);
             if(item.node==null) {
-                TextView more=text(item.message,12,ACCENT); more.setPadding(dp(6),dp(7),dp(4),dp(7));
-                more.setOnClickListener(v->enqueueTree(item.parent,item.offset));
+                TextView more=text(item.message,12,item.closing?MUTED:ACCENT); more.setPadding(dp(item.closing?37:6),dp(7),dp(4),dp(7));
+                if(item.closing)more.setTypeface(Typeface.MONOSPACE);
+                else more.setOnClickListener(v->enqueueTree(item.parent,item.offset));
                 line.addView(more,new LinearLayout.LayoutParams(-1,-2));
                 return line;
             }
@@ -632,7 +638,7 @@ final class AuroraDevTools {
             arrow.setEnabled(node.hasChildren);
             arrow.setOnClickListener(v->toggleNode(node));
             line.addView(arrow,size(dp(35),dp(34)));
-            TextView label=text(node.label+(node.tag.startsWith("#")||node.text.trim().isEmpty()?"":"  "+node.text),13,node.tag.startsWith("#")?MUTED:INK);
+            TextView label=text(node.markup(),13,node.tag.startsWith("#")?MUTED:INK);
             label.setTypeface(Typeface.MONOSPACE); label.setMaxLines(2); label.setGravity(Gravity.CENTER_VERTICAL);
             label.setContentDescription("Inspect "+node.label);
             label.setOnClickListener(v->selectNode(node));
@@ -675,12 +681,26 @@ final class AuroraDevTools {
             if(declarations!=null)for(int j=0;j<declarations.length();j++) {
                 JSONObject declaration=declarations.optJSONObject(j); if(declaration==null)continue;
                 LinearLayout property=row();
+                String cascade=declaration.optString("status","unknown");
+                boolean overridden="overridden".equals(cascade),invalid="invalid".equals(cascade);
                 TextView value=text(declaration.optString("name","")+": "+declaration.optString("value","")
-                        +(declaration.optBoolean("important")?" !important":"")+";",12,INK);
-                value.setTypeface(Typeface.MONOSPACE);value.setTextIsSelectable(true);
-                property.addView(value,new LinearLayout.LayoutParams(0,-2,1));
-                if(rule.optBoolean("editable")) {
-                    Button edit=button("✎","Edit CSS "+declaration.optString("name"));
+                        +(declaration.optBoolean("important")?" !important":"")+";",12,overridden||invalid?MUTED:INK);
+                value.setTypeface(Typeface.MONOSPACE);
+                if(overridden||invalid)value.setPaintFlags(value.getPaintFlags()|android.graphics.Paint.STRIKE_THRU_TEXT_FLAG);
+                boolean editable=rule.optBoolean("editable")&&declaration.optBoolean("editable");
+                String title=declaration.optString("name")+" in "+rule.optString("selector");
+                if(editable) {
+                    value.setContentDescription("Edit declaration "+title);
+                    value.setOnClickListener(v->showDeclarationEditor(rule,declaration));
+                }else value.setTextIsSelectable(true);
+                LinearLayout propertyText=column();
+                propertyText.addView(value,size(-1,-2));
+                String badge="partial".equals(cascade)?"Parcial":"rollback".equals(cascade)?"Revert / revert-layer":
+                        invalid?"Inválido":"inherited".equals(cascade)?"Heredado":"initial".equals(cascade)?"Inicial":"";
+                if(!badge.isEmpty())propertyText.addView(text(badge,10,MUTED),size(-1,-2));
+                property.addView(propertyText,new LinearLayout.LayoutParams(0,-2,1));
+                if(editable) {
+                    Button edit=button("✎","Edit CSS "+title);
                     edit.setOnClickListener(v->showDeclarationEditor(rule,declaration));
                     property.addView(edit,size(dp(34),dp(34)));
                 }
@@ -708,7 +728,7 @@ final class AuroraDevTools {
         EditText property=new EditText(activity);
         property.setSingleLine(true);property.setHint("Propiedad CSS");property.setContentDescription("CSS property");
         property.setText(declaration==null?"":declaration.optString("name"));
-        property.setEnabled(declaration==null);fields.addView(property,size(-1,-2));
+        fields.addView(property,size(-1,-2));
         EditText value=new EditText(activity);value.setHint("Valor CSS");value.setContentDescription("CSS value");
         value.setText(declaration==null?"":declaration.optString("value"));fields.addView(value,size(-1,-2));
         CheckBox priority=new CheckBox(activity);priority.setText("!important");
@@ -722,7 +742,7 @@ final class AuroraDevTools {
             editRunning=true;
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
             loader.editInspectorStyle(document,node,ruleId,property.getText().toString(),value.getText().toString(),
-                    priority.isChecked(),new AuroraNativePageLoader.InspectorCallback(){
+                    priority.isChecked(),declaration,new AuroraNativePageLoader.InspectorCallback(){
                 @Override public void onResult(String raw) {
                     editRunning=false;
                     if(!current(token)){dialog.dismiss();return;}

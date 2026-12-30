@@ -515,7 +515,7 @@ export class LuaScriptRuntime implements LuaBindingContext {
   }
 
   /** Console commands use the existing document VM and ordinary instruction guards. */
-  evaluateConsole(source: string): string {
+  evaluateConsole(source: string): string | null {
     if (this.disposed || !this.module || !this.state) throw new Error('Lua runtime unavailable');
     if (!source.trim() || source.length > 16384) throw new Error('Lua console command exceeds its limit');
     return this.withVmCall(() => {
@@ -533,14 +533,15 @@ export class LuaScriptRuntime implements LuaBindingContext {
         if (status === LUA_OK) status = module._aurora_lua_pcall(state, 0, -1);
         if (status !== LUA_OK) throw new Error(this.readLuaString(state, -1, 8192) ?? 'Lua console error');
         const count = module._lua_gettop(state) - top;
+        if (count === 0) return null;
         const results: string[] = [];
         for (let index = 1; index <= Math.min(count, 8); index++) {
           const type = module._lua_type(state, top + index);
           results.push([LUA_TSTRING, LUA_TNUMBER, LUA_TBOOLEAN, LUA_TNIL].includes(type)
-            ? this.formatLuaValue(state, top + index, 2048)
+            ? (this.formatLuaValue(state, top + index, 2048) || '""')
             : type === LUA_TTABLE ? '[table]' : type === LUA_TFUNCTION ? '[function]' : '[value]');
         }
-        return results.join(', ') + (count > 8 ? ', …' : '') || (count ? '' : 'nil');
+        return results.join(', ') + (count > 8 ? ', …' : '');
       } finally {
         module._lua_settop(state, top);
       }

@@ -2,7 +2,7 @@ import type { RenderEngine } from '../../src/engine/engine';
 import type { DomNode, Element } from '../../src/engine/dom/nodes';
 import { parseStylesheet, type StyleRule } from '../../src/engine/css/parser';
 import { supportsEngineDeclaration } from '../../src/engine/css/supports';
-import type { ComputedStyle } from '../../src/engine/css/cascade';
+import type { ComputedStyle, InspectorCascadeTrace, InspectorDeclarationStatus } from '../../src/engine/css/cascade';
 import { ClientRectGeometry, createGeometryBudgetContext } from '../../src/engine/layout/client-rects';
 
 const PAGE_SIZE = 64;
@@ -11,8 +11,8 @@ const MAX_DEPTH = 128;
 const MAX_STYLE_DECLARATIONS = 512;
 const MAX_STYLE_CHARS = 32768;
 
-type InspectorNode = { id: number; tag: string; label: string; hasChildren: boolean; index: number; text?: string };
-type Declaration = { name: string; value: string; important: boolean };
+type InspectorNode = { id: number; tag: string; label: string; hasChildren: boolean; index: number; text?: string; textOnly?: boolean };
+type Declaration = { name: string; value: string; important: boolean; index: number; status: InspectorDeclarationStatus; editable: boolean };
 type InspectorRule = { selector: string; source: string; declarations: Declaration[]; ruleId: number; editable: boolean };
 const cut = (value: unknown, max = 256): string => typeof value === 'string' ? value.slice(0, max) : '';
 
@@ -64,11 +64,12 @@ export class AndroidInspector {
       const child = el.childNodes[i];
       if (child.nodeType === 3) directText += cut(child.nodeValue, 512 - directText.length);
     }
+    const textOnly = el.childNodes.length > 0 && el.childNodes.length <= 64 && el.childNodes.every(child => child.nodeType === 3);
     const tag = cut(el.tagName, 64);
     const id = cut(el.id, 100);
     const classes = cut(el.getAttribute('class'), 128).trim().split(/\s+/).filter(Boolean).slice(0, 3);
     return { id: el.uid, tag, label: `<${tag}${id ? '#' + id : ''}${classes.length ? '.' + classes.join('.') : ''}>`,
-      hasChildren: el.childNodes.length > 0, index, text: directText };
+      hasChildren: el.childNodes.length > 0, index, text: directText, textOnly };
   }
 
   tree(expected = this.generation, parentId = 0, offset = 0) {
@@ -138,21 +139,27 @@ export class AndroidInspector {
 
     const computed: Array<{ name: string; value: string }> = [];
     const matched: InspectorRule[] = [];
+    let trace: InspectorCascadeTrace | undefined;
+    if (el) {
+      try { trace = engine.styleEngine.inspectCascade(el, (el.parentElement?._computedStyle as ComputedStyle | undefined) ?? null); }
+      catch { /* An unavailable trace is marked unknown; never infer from value strings. */ }
+    }
     let chars = 0, declarations = 0, truncated = false;
-    const declaration = (name: unknown, value: unknown, important = false): Declaration | null => {
+    const declaration = (name: unknown, value: unknown, important = false, index = -1, status: InspectorDeclarationStatus = 'unknown', canEdit = false): Declaration | null => {
       const n = cut(name, 128), v = cut(value, 768);
       if (declarations >= MAX_STYLE_DECLARATIONS || chars + n.length + v.length > MAX_STYLE_CHARS) {
         truncated = true; return null;
       }
       if (typeof value === 'string' && value.length > v.length) truncated = true;
       declarations++; chars += n.length + v.length;
-      return { name: n, value: v, important };
+      return { name: n, value: v, important, index, status, editable: canEdit && typeof value === 'string' && value.length === v.length };
     };
     // Inline declarations first; the engine's matching stylesheet rules follow. No claims
     // that every matched declaration wins: the separate computed list contains cascade results.
     const inline: Declaration[] = [];
-    for (const [name, value] of el?.style?.entries?.() ?? []) {
-      const d = declaration(name, el!.style.getPropertyValue(name), el!.style.getPropertyPriority(name) === 'important');
+    let inlineIndex = 0;
+    for (const [name] of el?.style?.entries?.() ?? []) {
+      const d = declaration(name, el!.style.getPropertyValue(name), el!.style.getPropertyPriority(name) === 'important', inlineIndex++, trace?.status(name) ?? 'unknown', true);
       if (!d) break;
       inline.push(d);
     }
@@ -167,13 +174,15 @@ export class AndroidInspector {
       const selector = cut(entry.rule.selectorText, 256), source = cut(entry.rule.sheetUrl, 384);
       chars += selector.length + source.length;
       const values: Declaration[] = [];
+      const ua = engine.uaSheet.rules.includes(entry.rule);
+      const editable = ua || engine.styleSheets.some(sheet => sheet.rules.includes(entry.rule));
+      let ruleIndex = 0;
       for (const item of entry.rule.declarations ?? []) {
-        const d = declaration(item.prop, item.value, !!item.important);
+        const d = declaration(item.prop, item.value, !!item.important, ruleIndex++, trace?.status(item) ?? 'unknown', editable);
         if (!d) break;
         values.push(d);
       }
-      const editable = engine.styleSheets.some(sheet => sheet.rules.includes(entry.rule));
-      matched.push({ selector, source: editable ? source || 'stylesheet' : 'user agent', declarations: values, ruleId: this.ruleId(entry.rule), editable });
+      matched.push({ selector, source: ua ? 'user agent · documento actual' : source || 'stylesheet', declarations: values, ruleId: this.ruleId(entry.rule), editable });
     }
     const cs = el?._computedStyle as ComputedStyle | undefined;
     if (cs) {
@@ -189,7 +198,7 @@ export class AndroidInspector {
     return { generation: this.generation, selected, ancestors, bounds, computed, matched, truncated };
   }
 
-  edit(expected: number, nodeId: number, ruleId: number, rawName: string, rawValue: string, important: boolean) {
+  edit(expected: number, nodeId: number, ruleId: number, rawName: string, rawValue: string, important: boolean, original?: {index:number; name:string; value:string; important:boolean}) {
     const engine = this.engine(), root = this.root(expected);
     const target = root && this.find(root, nodeId);
     if (!engine || !target || target.nodeType !== 1) throw new Error('Elemento no disponible');
@@ -211,18 +220,40 @@ export class AndroidInspector {
     }
     const el = target as Element;
     engine.flushLayout();
+    if (original && (!Number.isSafeInteger(original.index) || original.index < 0 ||
+        typeof original.name !== 'string' || typeof original.value !== 'string' ||
+        typeof original.important !== 'boolean')) throw new Error('Declaración original inválida');
     if (ruleId === 0) {
-      if (value) el.style.setProperty(name, value, important ? 'important' : '');
-      else el.style.removeProperty(name);
+      if (original && (el.style.getPropertyValue(original.name) !== original.value ||
+          (el.style.getPropertyPriority(original.name) === 'important') !== original.important)) {
+        throw new Error('La declaración cambió; actualiza la selección');
+      }
+      // Apply the requested value before removing a renamed property.
+      if (value) {
+        el.style.setProperty(name, value, important ? 'important' : '');
+        if (!el.style.getPropertyValue(name)) throw new Error('El estilo inline no aceptó ese valor');
+      }
+      if (!value || original && original.name !== name) el.style.removeProperty(original?.name ?? name);
     } else {
       const rule = el._usedRules?.find(entry => this.rules.get(entry.rule) === ruleId)?.rule as StyleRule | undefined;
-      if (!rule || !engine.styleSheets.some(sheet => sheet.rules.includes(rule))) {
+      if (!rule || (!engine.uaSheet.rules.includes(rule) && !engine.styleSheets.some(sheet => sheet.rules.includes(rule)))) {
         throw new Error('Regla no editable o desactualizada. Actualiza la selección.');
       }
-      const index = rule.declarations.findIndex(decl => decl.prop === name);
-      const next = rule.declarations.filter(decl => decl.prop !== name);
-      if (value) next.splice(index < 0 ? next.length : Math.min(index, next.length), 0, candidate!.declarations[0]);
-      rule.declarations = next;
+      // A new Android page constructs a fresh per-engine UA sheet. Editing this
+      // exact rule preserves UA origin and cannot alter defaults in another document.
+      if (original) {
+        const item=rule.declarations[original.index];
+        if (!item || item.prop!==original.name || item.value!==original.value || !!item.important!==original.important)
+          throw new Error('La declaración cambió; actualiza la selección');
+        const next=[...rule.declarations];
+        next.splice(original.index,1,...(value?[candidate!.declarations[0]]:[]));
+        rule.declarations=next;
+      } else {
+        const index = rule.declarations.findIndex(decl => decl.prop === name);
+        const next = rule.declarations.filter(decl => decl.prop !== name);
+        if (value) next.splice(index < 0 ? next.length : Math.min(index, next.length), 0, candidate!.declarations[0]);
+        rule.declarations = next;
+      }
       engine.invalidate('style');
     }
     engine.flushLayout();

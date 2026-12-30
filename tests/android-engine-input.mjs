@@ -336,7 +336,7 @@ await assert.rejects(
 
 const inspectorHtml = `<!doctype html><html><head><style>
 html,body { margin:0; padding:0; } #wrap { height:36px; }
-#selected { display:block; width:120px; height:32px; color:red; }
+#selected { display:block; width:120px; height:32px; color:blue; color:red; }
 </style></head><body><div id="wrap"><button id="selected" style="padding:2px">inspect me</button></div>
 <h1 id="heading">Heading <span>nested</span> end</h1><p id="para">Paragraph</p><div id="many">${Array.from({ length: 70 }, (_, i) => '<span id="child' + i + '"></span>').join('')}</div>
 <div style="height:600px"></div><div id="below" style="height:60px">below</div></body></html>`;
@@ -407,6 +407,8 @@ assert.equal(textChildren[1].text, 'nested');
 assert.equal(textChildren[2].text, ' end');
 assert.equal(inspectorApi.inspectSelect(gen, textChildren[0].id).selected.tag, '#text');
 assert.equal(bodyChildren.find(n=>n.label==='<p#para>').text, 'Paragraph');
+assert.equal(bodyChildren.find(n=>n.label==='<p#para>').textOnly,true);
+assert.equal(heading.textOnly,false);
 const container = bodyChildren.find(n => n.label === '<div#many>');
 const childrenPageOne = inspectorApi.inspectTree(gen, container.id, 0);
 assert.equal(childrenPageOne.nodes.length, 64);
@@ -427,6 +429,18 @@ assert.ok(selected.matched.some(r => r.selector === '#selected' && r.declaration
 assert.ok(selected.matched.some(r => r.selector === 'element.style' && r.declarations.some(d => d.name === 'padding')));
 const authored=selected.matched.find(r=>r.selector==='#selected');
 assert.equal(authored.editable,true);
+const colors=authored.declarations.filter(d=>d.name==='color');
+assert.equal(colors.length,2);
+assert.deepEqual(colors.map(d=>d.status),['overridden','winning']);
+const exactEdit=inspectorApi.inspectEdit(gen,selected.selected.id,authored.ruleId,'color','green',false,colors[0]);
+assert.deepEqual(exactEdit.selection.matched.find(r=>r.selector==='#selected').declarations.filter(d=>d.name==='color').map(d=>[d.value,d.status]),[['green','overridden'],['red','winning']]);
+assert.throws(()=>inspectorApi.inspectEdit(gen,selected.selected.id,authored.ruleId,'color','blue',false,colors[0]),/cambió/);
+const uaRule=exactEdit.selection.matched.find(r=>r.source.startsWith('user agent')&&r.declarations.some(d=>d.name==='color'));
+assert.ok(uaRule?.editable);
+const uaColor=uaRule.declarations.find(d=>d.name==='color');
+assert.equal(uaColor.status,'overridden');
+const uaEdit=inspectorApi.inspectEdit(gen,selected.selected.id,uaRule.ruleId,'color','#123456',false,uaColor);
+assert.equal(uaEdit.selection.matched.find(r=>r.ruleId===uaRule.ruleId).declarations.find(d=>d.name==='color').status,'overridden');
 const ruleEdit=inspectorApi.inspectEdit(gen,selected.selected.id,authored.ruleId,'width','160px',false);
 assert.equal(ruleEdit.selection.bounds.width,160);
 assert.ok(Array.isArray(JSON.parse(ruleEdit.display)));
@@ -441,11 +455,17 @@ const before = inspectorApi.inspectSelect(gen, below.id).bounds;
 inspectorApi.scrollAt(80, 120, 0, 180);
 const after = inspectorApi.inspectSelect(gen, below.id).bounds;
 assert.ok(after.y < before.y, 'Inspector highlight geometry follows root scroll');
-await inspectorApi.load('<p>replacement</p>', 320, 480, 'https://aurora.test/new');
+await inspectorApi.load('<button id="replacement">replacement</button>', 320, 480, 'https://aurora.test/new');
 assert.equal(inspectorApi.inspectSelect(gen, selected.selected.id), null);
 assert.throws(()=>inspectorApi.inspectEdit(gen,selected.selected.id,0,'width','100px',false),/no disponible/);
 assert.equal(inspectorApi.inspectTree(gen, 0), null);
 assert.notEqual(inspectorApi.inspectTree().generation, gen);
+const replacementRoot=inspectorApi.inspectTree();
+const replacementBody=inspectorApi.inspectTree(replacementRoot.generation,replacementRoot.nodes[0].id).nodes.find(n=>n.tag==='body');
+const replacementButton=inspectorApi.inspectTree(replacementRoot.generation,replacementBody.id).nodes.find(n=>n.tag==='button');
+const replacementSelection=inspectorApi.inspectSelect(replacementRoot.generation,replacementButton.id);
+assert.ok(!replacementSelection.matched.some(r=>r.source.startsWith('user agent')&&r.declarations.some(d=>d.name==='color'&&d.value==='#123456')),
+  'document-local default style edits do not leak into later page');
 inspectorApi.close();
 assert.equal(inspectorApi.inspectTree(), null);
 assert.deepEqual(inspectorApi.inspectConsole(), []);
