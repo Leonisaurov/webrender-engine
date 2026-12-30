@@ -9,6 +9,7 @@ export function resolveAndroidResourceUrl(rawUrl: string, baseUrl: string): stri
   if (!match) return input;
   const origin = `${match[1]}://${match[2]}`;
   const basePath = match[3] || '/';
+  if (input === '') return `${origin}${basePath}${match[4] ?? ''}`;
   if (input.startsWith('//')) return `${match[1]}:${input}`;
   if (input.startsWith('#')) return `${origin}${basePath}${match[4] ?? ''}${input}`;
   if (input.startsWith('?')) return `${origin}${basePath}${input}`;
@@ -16,13 +17,22 @@ export function resolveAndroidResourceUrl(rawUrl: string, baseUrl: string): stri
   const inputPath = suffixAt < 0 ? input : input.slice(0, suffixAt);
   const suffix = suffixAt < 0 ? '' : input.slice(suffixAt);
   const joined = inputPath.startsWith('/') ? inputPath : `${basePath.slice(0, basePath.lastIndexOf('/') + 1)}${inputPath}`;
+  // Preserve empty path segments and the trailing slash of directory URLs.
+  // Dropping them changes server routes and the base of dependent resources.
+  const parts = joined.split('/');
   const segments: string[] = [];
-  for (const segment of joined.split('/')) {
-    if (!segment || segment === '.') continue;
-    if (segment === '..') segments.pop();
-    else segments.push(segment);
+  for (let index = 0; index < parts.length; index++) {
+    const segment = parts[index];
+    if (segment === '.') {
+      if (index === parts.length - 1) segments.push('');
+    } else if (segment === '..') {
+      if (segments.length > 1) segments.pop();
+      if (index === parts.length - 1) segments.push('');
+    } else {
+      segments.push(segment);
+    }
   }
-  return `${origin}/${segments.join('/')}${suffix}`;
+  return `${origin}${segments.join('/') || '/'}${suffix}`;
 }
 
 /** Parses the HTTP(S) origin without relying on a host-provided URL global. */

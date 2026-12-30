@@ -45,6 +45,7 @@ on:
       - "tests/text-backend.mjs"
       - "scripts/build-android-runtime-smoke.sh"
       - "scripts/run-android-emulator-smoke.sh"
+      - "scripts/run-android-lab-emulator-smoke.sh"
       - "scripts/android-fixture-server.py"
       - "scripts/build-android-engine.mjs"
       - "package.json"
@@ -93,6 +94,7 @@ on:
       - "tests/text-backend.mjs"
       - "scripts/build-android-runtime-smoke.sh"
       - "scripts/run-android-emulator-smoke.sh"
+      - "scripts/run-android-lab-emulator-smoke.sh"
       - "scripts/android-fixture-server.py"
       - "scripts/build-android-engine.mjs"
       - "package.json"
@@ -196,6 +198,10 @@ jobs:
         shell: bash
         env:
           APKC_SOURCE_DIR: ${{ github.workspace }}/apkc-source
+          AURORA_NATIVE_LUA_HOST_TEST: "1"
+          AURORA_ANDROID_KEYSTORE_B64: ${{ secrets.AURORA_ANDROID_KEYSTORE_B64 }}
+          AURORA_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.AURORA_ANDROID_KEYSTORE_PASSWORD }}
+          AURORA_ANDROID_REQUIRE_STABLE_SIGNING: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.AURORA_ANDROID_REQUIRE_STABLE_SIGNING || '0' }}
         run: bash scripts/build-android-runtime-smoke.sh
 
       - name: Verify APK archives and signatures
@@ -215,6 +221,7 @@ jobs:
           browser_apk=android/runtime/build/runtime-smoke/aurora-browser-smoke.apk
           entries="$(unzip -Z1 "$browser_apk")"
           grep -Fxq "assets/aurora-engine.js" <<< "$entries"
+          grep -Fxq "assets/aurora-lab-catalog.json" <<< "$entries"
           grep -Fxq "assets/fixtures/hello.html" <<< "$entries"
           grep -Fxq "assets/fixtures/network.html" <<< "$entries"
           grep -Fxq "assets/fixtures/network.css" <<< "$entries"
@@ -224,6 +231,18 @@ jobs:
           grep -Fxq "assets/fixtures/pixel.png" <<< "$entries"
           grep -Fxq "assets/fixtures/fetch.json" <<< "$entries"
 
+      # Provide an explicitly unqualified APK immediately after signature/ABI checks;
+      # the full result is still uploaded after every regression and native test.
+      - name: Upload compiled APK candidate (qualification pending)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: aurora-android-apk-candidate
+          path: |
+            android/runtime/build/runtime-smoke/aurora-browser-smoke.apk
+            android/runtime/build/runtime-smoke/signing-identity.txt
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Run Aurora browser regressions
         shell: bash
         run: |
@@ -231,7 +250,8 @@ jobs:
           mkdir -p "$RUNNER_TEMP/aurora-runtime-smoke"
           test -x "$(command -v google-chrome || command -v chromium || command -v chromium-browser || true)"
           export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
-          npm run typecheck 2>&1 | tee "$RUNNER_TEMP/aurora-runtime-smoke/engine-runtime-test.log"
+          node --test tests/android-playground-catalog.mjs 2>&1 | tee "$RUNNER_TEMP/aurora-runtime-smoke/engine-runtime-test.log"
+          npm run typecheck 2>&1 | tee -a "$RUNNER_TEMP/aurora-runtime-smoke/engine-runtime-test.log"
           npm run build 2>&1 | tee -a "$RUNNER_TEMP/aurora-runtime-smoke/engine-runtime-test.log"
           node scripts/serve.mjs --port 3000 --dir dist \
             > "$RUNNER_TEMP/aurora-runtime-smoke/dev-server.log" 2>&1 &
@@ -273,6 +293,7 @@ jobs:
           npm run test:android-engine-input 2>&1 | tee -a "$RUNNER_TEMP/aurora-runtime-smoke/engine-runtime-test.log"
           npm run test:android-pointer-events 2>&1 | tee -a "$RUNNER_TEMP/aurora-runtime-smoke/engine-runtime-test.log"
           npm run test:android-url-origin 2>&1 | tee -a "$RUNNER_TEMP/aurora-runtime-smoke/engine-runtime-test.log"
+          node tests/android-svg-resources.mjs 2>&1 | tee -a "$RUNNER_TEMP/aurora-runtime-smoke/engine-runtime-test.log"
           npm run test:android-text-backend 2>&1 | tee -a "$RUNNER_TEMP/aurora-runtime-smoke/engine-runtime-test.log"
           npm run test:css-text-justify 2>&1 | tee -a "$RUNNER_TEMP/aurora-runtime-smoke/engine-runtime-test.log"
 
@@ -308,6 +329,92 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
           script: timeout --foreground 480s bash scripts/run-android-emulator-smoke.sh
+
+      # A separate clean AVD prevents legacy touch/WebGL memory stress or its
+      # accessibility session from contaminating the new UI qualification.
+      - name: Cold boot native comparison and Lua playground
+        id: regular_hardware
+        if: always() && steps.package_apks.outcome == 'success' && steps.verify_apks.outcome == 'success'
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          avd-name: aurora-native-lab
+          emulator-port: 5556
+          force-avd-creation: true
+          emulator-options: -no-window -wipe-data -no-snapshot -gpu swangle -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: timeout --foreground 480s bash scripts/run-android-lab-emulator-smoke.sh regular
+
+      # If a catalog game kills the hardware emulator, still qualify the actual
+      # custom Lua, native DevTools, diagnostics, comparison modes and two-way
+      # scroll on a clean hardware Canvas. This does not pardon regular failure.
+      - name: Isolate native comparison and diagnostics on hardware Canvas
+        if: always() && steps.regular_hardware.outcome == 'failure' && steps.package_apks.outcome == 'success' && steps.verify_apks.outcome == 'success'
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          avd-name: aurora-native-comparison-isolated
+          emulator-port: 5562
+          force-avd-creation: true
+          emulator-options: -no-window -wipe-data -no-snapshot -gpu swangle -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: timeout --foreground 480s bash scripts/run-android-lab-emulator-smoke.sh comparison
+
+      # Isolate the continuously animated platformer from the preceding large
+      # examples and WebView lifecycle. A failure here still fails the workflow.
+      - name: Cold boot dedicated Sunny Cluck native game
+        id: sunny_hardware
+        if: always() && steps.package_apks.outcome == 'success' && steps.verify_apks.outcome == 'success'
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          avd-name: aurora-native-sunny
+          emulator-port: 5558
+          force-avd-creation: true
+          emulator-options: -no-window -wipe-data -no-snapshot -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: timeout --foreground 480s bash scripts/run-android-lab-emulator-smoke.sh sunny
+
+      # Android Emulator 36.4.9 deprecated swiftshader_indirect. Retry the
+      # identical hardware-accelerated View with a distinct documented ANGLE
+      # backend (swangle). The primary hardware result remains authoritative.
+      - name: Diagnose failed Sunny hardware Canvas on alternate ANGLE backend
+        if: always() && steps.sunny_hardware.outcome == 'failure' && steps.package_apks.outcome == 'success' && steps.verify_apks.outcome == 'success'
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          avd-name: aurora-native-sunny-angle-diagnostic
+          emulator-port: 5564
+          force-avd-creation: true
+          emulator-options: -no-window -wipe-data -no-snapshot -gpu swangle -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: timeout --foreground 480s bash scripts/run-android-lab-emulator-smoke.sh sunny-alt-hardware
+
+      # Diagnostic only: repeat the exact physical PLAY/frame assertions with
+      # the Android View's software Canvas layer. Keep the same emulator GPU
+      # backend so only the Aurora drawing path changes. A failed hardware
+      # step remains a workflow failure even if this software probe succeeds.
+      - name: Diagnose failed Sunny hardware Canvas using software Canvas
+        if: always() && steps.sunny_hardware.outcome == 'failure' && steps.package_apks.outcome == 'success' && steps.verify_apks.outcome == 'success'
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          avd-name: aurora-native-sunny-software-diagnostic
+          emulator-port: 5560
+          force-avd-creation: true
+          emulator-options: -no-window -wipe-data -no-snapshot -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: timeout --foreground 480s bash scripts/run-android-lab-emulator-smoke.sh sunny-software
 
       - name: Upload APKs and emulator results
         if: always()

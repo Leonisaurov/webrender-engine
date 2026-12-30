@@ -11,6 +11,8 @@
 
 #include "quickjs.h"
 
+int aurora_install_native_lua(JSContext *ctx, JSValueConst global);
+
 #define AURORA_MAX_JAVA_RESULT_BYTES (1024 * 1024)
 #define AURORA_MAX_TEXT_REQUEST_BYTES (16 * 1024)
 #define AURORA_MAX_TEXT_RESPONSE_BYTES 512
@@ -1439,6 +1441,8 @@ static JSValue native_guest_eval(JSContext *context, JSValueConst this_value,
         if (module_origin != NULL) JS_FreeCString(context, module_origin);
         return JS_EXCEPTION;
     }
+    /* Trusted host console invocation: no new callable API in the page guest. */
+    const int console_mode = !module_mode && strcmp(filename, "<aurora-devtools-js>") == 0;
     const int bootstrap_mode = !module_mode &&
         filename_length == sizeof(bootstrap_filename) - 1 &&
         memcmp(filename, bootstrap_filename, sizeof(bootstrap_filename) - 1) == 0;
@@ -1541,6 +1545,25 @@ static JSValue native_guest_eval(JSContext *context, JSValueConst this_value,
         }
     }
     if (!failed && JS_IsJobPending(guest->runtime)) failed = 1;
+    JSValue console_result = JS_UNDEFINED;
+    if (console_mode && !failed) {
+        if (JS_IsString(result) || JS_IsNumber(result) || JS_IsBool(result) ||
+            JS_IsUndefined(result) || JS_IsNull(result)) {
+            size_t length = 0;
+            const char *value = JS_ToCStringLen2(guest->context, &length, result, 0);
+            if (value != NULL) {
+                console_result = JS_NewStringLen(context, value, length > 8192 ? 8192 : length);
+                JS_FreeCString(guest->context, value);
+            } else {
+                JSValue exception = JS_GetException(guest->context);
+                JS_FreeValue(guest->context, exception);
+                console_result = JS_NewString(context, "[unavailable]");
+            }
+        } else {
+            /* Never invoke guest getters or stringify arbitrary objects in the host. */
+            console_result = JS_NewString(context, "[object]");
+        }
+    }
     guest->interrupt_enabled = 0;
     guest->eval_active = 0;
     host->guest_eval_active = 0;
@@ -1581,7 +1604,7 @@ static JSValue native_guest_eval(JSContext *context, JSValueConst this_value,
         }
         return guest_eval_error_result(context, "Android guest script threw an exception");
     }
-    return JS_UNDEFINED;
+    return console_mode ? console_result : JS_UNDEFINED;
 }
 
 /* Disposal during guest-to-host RPC is deferred until the guest stack unwinds. */
@@ -1628,6 +1651,11 @@ static jstring quickjs_value_to_java(JNIEnv *env, JSContext *context, JSValue va
 
 static void throw_quickjs_exception(JNIEnv *env, AuroraRuntime *state) {
     JSValue exception = JS_GetException(state->context);
+    if (JS_IsNull(exception)) {
+        JS_FreeValue(state->context, exception);
+        throw_native_state(env, "QuickJS threw null (possible native engine heap exhaustion)");
+        return;
+    }
     jstring message = quickjs_value_to_java(env, state->context, exception);
     if (message == NULL) {
         throw_native_state(env, "QuickJS evaluation failed");
@@ -2003,6 +2031,17 @@ Java_com_aurora_runtime_NativeQuickJsRuntime_nativeCreate(JNIEnv *env, jclass ty
         throw_java(env, "java/lang/IllegalStateException", "Unable to install Android guest disposal bridge");
         return 0;
     }
+    if (aurora_install_native_lua(state->context, global) < 0) {
+        JSValue exception = JS_GetException(state->context);
+        JS_FreeValue(state->context, exception);
+        JS_FreeValue(state->context, global);
+        JS_FreeContext(state->context);
+        JS_FreeRuntime(state->runtime);
+        (*env)->DeleteGlobalRef(env, state->runtime_class);
+        free(state);
+        throw_java(env, "java/lang/IllegalStateException", "Unable to install native Lua host bridge");
+        return 0;
+    }
     JS_FreeValue(state->context, global);
     return (jlong)(intptr_t)state;
 }
@@ -2115,6 +2154,12 @@ Java_com_aurora_runtime_NativeQuickJsRuntime_nativeEvaluate(JNIEnv *env, jclass 
             result = settled;
         } else if (promise_state == JS_PROMISE_REJECTED) {
             JSValue rejection = JS_PromiseResult(state->context, result);
+            if (JS_IsNull(rejection)) {
+                JS_FreeValue(state->context, rejection);
+                JS_FreeValue(state->context, result);
+                throw_native_state(env, "QuickJS page promise rejected with null (possible native engine heap exhaustion)");
+                return NULL;
+            }
             jstring message = quickjs_value_to_java(env, state->context, rejection);
             if (message != NULL) {
                 jclass exception_class = (*env)->FindClass(env, "java/lang/IllegalStateException");
@@ -2128,6 +2173,7 @@ Java_com_aurora_runtime_NativeQuickJsRuntime_nativeEvaluate(JNIEnv *env, jclass 
             }
             JS_FreeValue(state->context, rejection);
             JS_FreeValue(state->context, result);
+            if (!(*env)->ExceptionCheck(env)) throw_native_state(env, "QuickJS page promise rejected; diagnostic text could not be allocated");
             return NULL;
         } else {
             JS_FreeValue(state->context, result);

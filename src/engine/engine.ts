@@ -24,8 +24,8 @@ import { EngineEvent, dispatchEvent } from './events/events';
 import { ResourceLoader } from './resources/resources';
 import { AnimationEngine } from './animation/animation';
 import { ScriptRuntime } from './js/runtime';
-import { LuaScriptRuntime } from './lua/runtime';
-import { EngineStorage, StorageArea, getBrowserStorageBackends } from './scripting/storage';
+import { LuaScriptRuntime, type LuaModuleFactory } from './lua/runtime';
+import { EngineStorage, StorageArea, getBrowserStorageBackends, type StorageBackends } from './scripting/storage';
 import { resolveVirtualFetchResponseUrl, resolveVirtualFetchUrl } from './scripting/virtual-fetch-origin';
 
 const MAX_PRELOADED_LUA_MODULES = 64;
@@ -402,17 +402,30 @@ function reverseContainerOperator(operator: string): string {
 }
 
 export interface EngineOptions {
-  mediaBackendFactory?: MediaBackendFactory;
+  /** Null explicitly disables playback on hosts without a native media backend. */
+  mediaBackendFactory?: MediaBackendFactory | null;
+  mediaUnavailableReason?: string;
   canvas: HTMLCanvasElement;
   viewport: { width: number; height: number };
   /** Platform-owned frame and task scheduling. Browser behavior is the default. */
   scheduler?: SchedulerBackend;
   /** Aurora-owned document/resource networking supplied by the platform. */
   networkBackend?: NetworkBackend;
+  /** Optional trusted platform compositor raster readback, separate from guest Canvas APIs. */
+  compositorPixelReadback?: (context: CanvasRenderingContext2D, width: number, height: number) => Uint8ClampedArray;
   /** Platform text measurement used by Aurora layout and paint geometry. */
   textBackend?: TextBackend;
   /** Creates a page guest isolated from the privileged engine host. */
   scriptRuntimeFactory?: (engine: RenderEngine) => Promise<EngineScriptRuntime>;
+  /** Platform-owned official Lua VM (browser defaults to Wasm). */
+  luaModuleFactory?: LuaModuleFactory;
+  /** Optional platform-owned persistent storage implementation. */
+  storageBackends?: StorageBackends;
+  /** Safe platform boundary after batches of completed style computations. */
+  styleBatchBoundary?: (visited: number, computed: number) => void;
+  layoutBatchBoundary?: () => void;
+  /** Native surfaces await the first complete frame rather than showing an intermediate paint. */
+  deferInitialPaint?: boolean;
   dpr?: number;
   showScrollbars?: boolean;
   mediaFeatures?: Partial<MediaFeatures>;
@@ -491,6 +504,9 @@ export class RenderEngine {
   private readonly scheduler: SchedulerBackend;
   readonly networkBackend: NetworkBackend;
   private readonly scriptRuntimeFactory?: EngineOptions['scriptRuntimeFactory'];
+  readonly luaModuleFactory?: LuaModuleFactory;
+  private readonly styleBatchBoundary?: EngineOptions['styleBatchBoundary'];
+  private readonly deferInitialPaint: boolean;
   canvas: HTMLCanvasElement;
   ctx2d: CanvasRenderingContext2D;
   dpr: number;
@@ -519,7 +535,7 @@ export class RenderEngine {
   paintEngine: PaintEngine | null = null;
   animationEngine: AnimationEngine;
   resources: ResourceLoader;
-  readonly storageManager = new EngineStorage('about:blank', getBrowserStorageBackends());
+  readonly storageManager: EngineStorage;
   private luaModulePreloadController: AbortController | null = null;
   get localStorageArea(): StorageArea { return this.storageManager.localStorageArea; }
   get sessionStorageArea(): StorageArea { return this.storageManager.sessionStorageArea; }
@@ -601,8 +617,12 @@ export class RenderEngine {
   ]);
 
   constructor(opts: EngineOptions) {
+    this.luaModuleFactory = opts.luaModuleFactory;
+    this.styleBatchBoundary = opts.styleBatchBoundary;
+    this.deferInitialPaint = opts.deferInitialPaint ?? false;
+    this.storageManager = new EngineStorage('about:blank', opts.storageBackends ?? getBrowserStorageBackends());
     this.textBackend = opts.textBackend;
-    this.media = new MediaController(this, opts.mediaBackendFactory);
+    this.media = new MediaController(this, opts.mediaBackendFactory, opts.mediaUnavailableReason);
     this.scheduler = opts.scheduler ?? webSchedulerBackend;
     this.networkBackend = opts.networkBackend ?? browserFetchNetworkBackend;
     this.scriptRuntimeFactory = opts.scriptRuntimeFactory;
@@ -621,7 +641,7 @@ export class RenderEngine {
     const ctx = this.canvas.getContext('2d')!;
     this.ctx2d = ctx;
     this.uaSheet = parseStylesheet(UA_CSS_NORMALIZED, null);
-    this.layoutEngine = new LayoutEngine(this.viewport, opts.textBackend);
+    this.layoutEngine = new LayoutEngine(this.viewport, opts.textBackend, opts.layoutBatchBoundary);
     this.styleEngine = new StyleEngine({
       viewport: this.viewport,
       rootFontSize: 16,
@@ -652,7 +672,7 @@ export class RenderEngine {
       void this.resources.loadSvgDocument(resolved).then(svgDocument => {
         if (svgDocument) this.invalidate('paint');
       });
-    }, opts.textBackend);
+    }, opts.textBackend, opts.compositorPixelReadback);
     // Autocuración en layout: si un elemento llega sin computed (carrera entre
     // la invalidación acotada y el frame), el layout lo resuelve en vez de
     // saltarlo (evita colapso del documento).
@@ -752,7 +772,8 @@ export class RenderEngine {
       await this.loadDocument(text, res.url || url, { signal: options.signal });
     } catch (err: any) {
       if (options.signal?.aborted) return;
-      this.loadError = `No se pudo cargar el documento: ${err.message}`;
+      const detail = err?.message ?? (err === null ? 'Runtime rejected the document with null (possible memory exhaustion)' : String(err));
+      this.loadError = `No se pudo cargar el documento: ${detail}`;
       this.log(this.loadError, 'error', 'engine');
       if (err?.stack) this.log(String(err.stack).split('\n').slice(0, 40).join('\n'), 'error', 'engine');
       this.emit('load-error', this.loadError);
@@ -1021,14 +1042,19 @@ export class RenderEngine {
     console.log('[aurora] fuentes ok');
     this.status = 'calculando estilos';
     this.computeAllStyles();
+    // A deferred native surface already owns the completed initial cascade;
+    // subsequent actual DOM/CSS mutations mark the dirty flags independently.
+    if (this.deferInitialPaint) this.dirtyStyle = false;
     console.log('[aurora] estilos ok');
     this.status = 'calculando layout';
     this.layoutDocument();
     this.scrollToInitialFragment();
     console.log('[aurora] layout ok, docH=', Math.round(this.documentHeight));
     this.status = 'pintando';
-    this.paint();
-    console.log('[aurora] paint ok');
+    if (!this.deferInitialPaint) {
+      this.paint();
+      console.log('[aurora] paint ok');
+    }
 
     // 5. Scripts
     console.log('[aurora] fase: scripts');
@@ -1089,7 +1115,10 @@ export class RenderEngine {
     this.status = 'listo';
     // Registrar animaciones CSS (keyframes) ahora que hay estilos
     this.animationEngine.syncAnimations(this.collectElements(), this.scheduler.now());
-    this.invalidate('style');
+    // The Android host waits for the final frame; forcing another full
+    // cascade here duplicates live styles/layout boxes and transition
+    // snapshots under the native heap cap. Actual mutations still invalidate.
+    this.invalidate(this.deferInitialPaint ? 'paint' : 'style');
     this.emit('ready', null);
     this.emit('status-changed', this.status);
     this.emit('dom-changed', null);
@@ -1099,8 +1128,10 @@ export class RenderEngine {
   }
 
   /** Explicitly create the page guest runtime for host tooling that executes guest code on a static document. */
-  async ensureScriptRuntime(): Promise<EngineScriptRuntime | null> {
-    if (!this.pageScripting.javascript) return null;
+  async ensureScriptRuntime(explicitConsole = false): Promise<EngineScriptRuntime | null> {
+    // The document script policy remains unchanged: only deliberate trusted host
+    // evaluation may initialize the guest when automatic scripts are disabled.
+    if (!this.pageScripting.javascript && !explicitConsole) return null;
     if (this.scriptRuntime) return this.scriptRuntime;
     if (this.scriptRuntimeInitialization) return this.scriptRuntimeInitialization;
     const generation = this.documentGeneration;
@@ -1227,7 +1258,7 @@ export class RenderEngine {
   // -----------------------------------------------------------------------
   // Estilos
   // -----------------------------------------------------------------------
-  computeAllStyles(onStyleBatch?: (visited: number, computed: number) => void) {
+  computeAllStyles(onStyleBatch = this.styleBatchBoundary) {
     const doc = this.document;
     if (!doc?.documentElement) return;
     this.styleElementsVisited = 0;
@@ -3032,6 +3063,7 @@ export class RenderEngine {
     const old = this.focusedElement;
     if (old) {
       old._state.focus = false;
+      (old._state as any).focusVisible = false;
       const blurEv = new EngineEvent('blur', { bubbles: false });
       dispatchEvent(old, blurEv);
       const focusOutEv = new EngineEvent('focusout', { bubbles: true });

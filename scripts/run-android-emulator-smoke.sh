@@ -178,3 +178,4 @@ grep -Fq "AURORA_PHASE complete" "$output_dir/logcat.txt"
 grep -Fq "Aurora fixture verified" "$output_dir/activity-window.xml"
 grep -Fq "Canvas fixture, paths and curves, immediate transforms, clip, offscreen, gradient, pattern, pixel writeback and readback, filters, shadows, composite, image smoothing, line dash, text metrics, stroke text and maxWidth tests passed" \
   "$output_dir/activity-window.xml"
+

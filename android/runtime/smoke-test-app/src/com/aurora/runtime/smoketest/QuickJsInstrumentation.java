@@ -619,6 +619,25 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     scheduledFrames, scheduledTimers, "AURORA_CANVAS_EXPORT_DIAGNOSTIC", canvasReadbackDebugPage);
             result.putString("canvasReadbackDebug", canvasExportDiagnosticCompleted
                     ? lastScheduledPageText : displayListText(canvasReadbackDebugPage));
+            // Actual Android Java Canvas readback for the published combined
+            // compositor fixture (perspective, clipped subtree, nested canvas).
+            String combinedCompositorHtml = "<!doctype html><html><head><meta charset=\"utf-8\"><style>\nhtml,body{margin:0;width:100%;min-height:1600px;background:#eef2f5}#columns{height:210px;width:470px;column-width:145px;column-gap:12px;column-fill:auto;overflow:hidden;padding:6px;background:#dce5ec}.column-item{height:36px;margin:4px;background:#aebfce;border:1px solid #73889a}#scroller{position:absolute;left:10px;top:240px;width:180px;height:96px;overflow:auto;border:4px solid #556b7d}#inner{height:300px;background:linear-gradient(#fff,#abc)}#perspective{position:absolute;left:230px;top:240px;width:190px;height:150px;perspective:500px;transform:rotateY(8deg)}#clip{overflow:hidden;border-radius:18px;width:190px;height:150px;background:#cedce6}#scene{display:block;width:90px;height:74px;transform:rotate(4deg);background:#fff}#scene2{position:absolute;left:330px;top:250px;width:52px;height:52px;background:#fff}.fixed{position:fixed;right:10px;top:12px;width:24px;height:24px;background:#ac3456}\n</style></head><body><div id=\"columns\"></div><div id=\"scroller\"><div id=\"inner\"></div></div><div id=\"perspective\"><div id=\"clip\"><canvas id=\"scene\" width=\"90\" height=\"74\"></canvas></div></div><canvas id=\"scene2\" width=\"52\" height=\"52\"></canvas><div class=\"fixed\"></div><div style=\"height:1200px\"></div><script>for(let i=0;i<30;i++){const d=document.createElement('div');d.className='column-item';d.textContent=String(i);document.getElementById('columns').appendChild(d)}</script></body></html>\n";
+            try {
+                String combinedCompositorDisplay = runtime.evaluateAwaitingPromise(
+                        "AuroraAndroid.load(" + JSONObject.quote(combinedCompositorHtml)
+                                + ",390,750,'https://leonisaurov.github.io/webrender-engine/target/graphics-damage-combined.html')",
+                        "load-combined-compositor.js", 20_000);
+                int composedPixels = nontransparentCompositorPixels(new JSONArray(combinedCompositorDisplay));
+                if (composedPixels <= 0 || combinedCompositorDisplay.length() >= 1_048_576) {
+                    throw new IllegalStateException("Combined compositor did not produce bounded nontransparent raster pixels");
+                }
+                result.putString("combinedCompositor", "AURORA_COMBINED_COMPOSITOR_OK alphaPixels=" + composedPixels
+                        + " displayChars=" + combinedCompositorDisplay.length());
+            } catch (Exception error) {
+                String failure = "Combined compositor native raster qualification failed: " + error;
+                deferredFailures.add(failure);
+                result.putString("combinedCompositor", "AURORA_COMBINED_COMPOSITOR_FAIL " + failure);
+            }
             String imageBitmapDebugHtml = "<!doctype html><html><body><p id=image-bitmap-debug>pending</p><script>"
                     + "const bitmapResults=[],sourceCanvas=document.createElement('canvas');sourceCanvas.width=1;"
                     + "sourceCanvas.height=1;sourceCanvas.getContext('2d').fillRect(0,0,1,1);"
@@ -1626,6 +1645,22 @@ public final class QuickJsInstrumentation extends Instrumentation {
 
     private static synchronized String scheduledCallbackTrace() {
         return scheduledCallbackTrace.toString();
+    }
+
+    private static int nontransparentCompositorPixels(JSONArray commands) throws Exception {
+        int count = 0;
+        for (int i = 0; i < commands.length(); i++) {
+            JSONObject command = commands.getJSONObject(i);
+            if ("pixelData".equals(command.optString("op"))) {
+                byte[] rgba = android.util.Base64.decode(command.getString("pixels"), android.util.Base64.NO_WRAP);
+                for (int offset = 3; offset < rgba.length; offset += 4) {
+                    if (rgba[offset] != 0) count++;
+                }
+            }
+            JSONArray nested = command.optJSONArray("commands");
+            if (nested != null) count += nontransparentCompositorPixels(nested);
+        }
+        return count;
     }
 
     private static String displayListText(String json) throws Exception {

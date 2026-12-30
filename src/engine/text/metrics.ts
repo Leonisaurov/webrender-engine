@@ -624,7 +624,7 @@ let graphemeSegmenter: any = null;
 let wordSegmenter: any = null;
 
 function graphemesOf(text: string): string[] {
-  const Segmenter = (Intl as any).Segmenter;
+  const Segmenter = typeof Intl !== 'undefined' ? (Intl as any).Segmenter : undefined;
   if (!Segmenter) return Array.from(text);
   if (!graphemeSegmenter) graphemeSegmenter = new Segmenter(undefined, { granularity: 'grapheme' });
   return Array.from(graphemeSegmenter.segment(text), (part: any) => part.segment as string);
@@ -686,7 +686,7 @@ function emergencyBreaksFor(style: FontStyle): boolean {
 /** ICU's dictionary segmentation gives browser-like word opportunities in
  * Thai, Lao, Khmer and Myanmar, where ordinary text has no spaces. */
 function splitDictionaryWords(text: string): string[] {
-  const Segmenter = (Intl as any).Segmenter;
+  const Segmenter = typeof Intl !== 'undefined' ? (Intl as any).Segmenter : undefined;
   if (!Segmenter) return graphemesOf(text);
   if (!wordSegmenter) wordSegmenter = new Segmenter(undefined, { granularity: 'word' });
   const parts = Array.from(wordSegmenter.segment(text), (part: any) => part.segment as string);

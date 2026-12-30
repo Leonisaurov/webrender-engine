@@ -106,10 +106,25 @@ export class MediaController {
   readonly tracks:TextTrackRegistry;
   private sessions = new Map<Element, MediaSession>();
   private nextScan = 0;
-  constructor(private engine: RenderEngine, private factory: MediaBackendFactory = kind => new BrowserMediaBackend(kind)) {this.tracks=new TextTrackRegistry(engine);}
+  private unavailableReported = false;
+  constructor(private engine: RenderEngine,
+    private factory: MediaBackendFactory | null = kind => new BrowserMediaBackend(kind),
+    private unavailableReason = 'Media playback is unavailable on this renderer') {
+    this.tracks = new TextTrackRegistry(engine);
+  }
   get size() { return this.sessions.size; }
   get(node: Element, reset = false): MediaSession | null {
     if (!node.isConnected || node.ownerDocument !== this.engine.document || !['audio','video'].includes(node.tagName)) return null;
+    // A host without a decoder must not instantiate a browser HTMLMediaElement
+    // or expose fake playing controls. The poster/element remains renderable.
+    if (this.factory === null) {
+      if (!this.unavailableReported) {
+        this.unavailableReported = true;
+        this.engine.log(this.unavailableReason, 'warn', 'engine');
+      }
+      return null;
+    }
+
     const signature = JSON.stringify([node.getAttribute('src'), ...node.children.filter(n => n.tagName === 'source').map(n => [n.getAttribute('src'), n.getAttribute('type')])]);
     let session = this.sessions.get(node);
     let settings: { volume: number; muted: boolean; defaultPlaybackRate: number; playbackRate: number } | undefined;
@@ -139,5 +154,5 @@ export class MediaController {
     }
   }
   private remove(node: Element) { this.sessions.get(node)?.dispose(); this.sessions.delete(node); delete (node as any)._mediaSession; }
-  clear() { for (const node of this.sessions.keys()) this.remove(node); this.streams.clear(); this.audio.clear(); this.tracks.clear(); this.nextScan = 0; }
+  clear() { for (const node of this.sessions.keys()) this.remove(node); this.streams.clear(); this.audio.clear(); this.tracks.clear(); this.nextScan = 0; this.unavailableReported = false; }
 }

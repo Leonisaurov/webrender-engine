@@ -56,6 +56,23 @@ public final class AuroraSurfaceView extends View {
         void onKey(String key, String code);
     }
 
+    interface InspectorTapListener { void onInspectTap(float xCssPx, float yCssPx); }
+    private InspectorTapListener inspectorTapListener;
+    private boolean inspectorGesture, inspectorMoved;
+    private float inspectorDownX, inspectorDownY;
+    private RectF inspectorBounds;
+    private final Paint inspectorPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+    void setInspectorTapListener(InspectorTapListener listener) {
+        inspectorTapListener = listener;
+        if (listener == null) setInspectorBounds(null);
+    }
+
+    void setInspectorBounds(RectF bounds) {
+        inspectorBounds = bounds == null ? null : new RectF(bounds);
+        postInvalidateOnAnimation();
+    }
+
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
     private final float density;
     private final int touchSlop;
@@ -323,6 +340,7 @@ public final class AuroraSurfaceView extends View {
 
     @Override
     public boolean onTouchEvent(MotionEvent event) {
+        if (inspectorTapListener != null || inspectorGesture) return inspectTouch(event);
         InputListener listener = inputListener;
         if (listener == null) return super.onTouchEvent(event);
         switch (event.getActionMasked()) {
@@ -384,6 +402,43 @@ public final class AuroraSurfaceView extends View {
                 touchMoved = false;
                 primaryTouchId = -1;
                 multiTouchGesture = false;
+                if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(false);
+                return true;
+            default:
+                return true;
+        }
+    }
+
+    /** Inspector mode deliberately consumes the whole touch sequence: no guest
+     * pointer, touch, mouse, click or default activation is dispatched. */
+    private boolean inspectTouch(MotionEvent event) {
+        switch (event.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                inspectorGesture = true;
+                inspectorMoved = false;
+                inspectorDownX = event.getX();
+                inspectorDownY = event.getY();
+                if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
+                return true;
+            case MotionEvent.ACTION_POINTER_DOWN:
+                inspectorMoved = true;
+                return true;
+            case MotionEvent.ACTION_MOVE:
+                if (Math.hypot(event.getX() - inspectorDownX, event.getY() - inspectorDownY) > touchSlop)
+                    inspectorMoved = true;
+                return true;
+            case MotionEvent.ACTION_UP:
+                InspectorTapListener listener = inspectorTapListener;
+                if (inspectorGesture && !inspectorMoved && listener != null
+                        && Math.hypot(event.getX() - inspectorDownX, event.getY() - inspectorDownY) <= touchSlop) {
+                    listener.onInspectTap(event.getX() / density, event.getY() / density);
+                }
+                inspectorGesture = false;
+                if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(false);
+                return true;
+            case MotionEvent.ACTION_CANCEL:
+                inspectorGesture = false;
+                inspectorMoved = false;
                 if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(false);
                 return true;
             default:
@@ -460,6 +515,16 @@ public final class AuroraSurfaceView extends View {
         int save = canvas.save();
         canvas.scale(density, density);
         drawCommands(canvas, displayList, paint);
+        RectF highlight = inspectorBounds;
+        if (highlight != null && !highlight.isEmpty()) {
+            inspectorPaint.setStyle(Paint.Style.FILL);
+            inspectorPaint.setColor(0x403B82F6);
+            canvas.drawRect(highlight, inspectorPaint);
+            inspectorPaint.setStyle(Paint.Style.STROKE);
+            inspectorPaint.setStrokeWidth(1.5f);
+            inspectorPaint.setColor(0xFF2563EB);
+            canvas.drawRect(highlight, inspectorPaint);
+        }
         canvas.restoreToCount(save);
     }
 

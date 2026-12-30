@@ -67,6 +67,15 @@ globalThis.__auroraNativeResourceRequest = (url, destination, method) => {
 // when a particular document has no executable scripts and needs no guest.
 globalThis.__auroraNativeGuestEval = () => 'null';
 globalThis.__auroraNativeGuestDispose = () => {};
+const compositorReads = [];
+globalThis.__auroraNativeCanvasRead = (commands, x, y, width, height, canvasWidth, canvasHeight) => {
+  assert.ok(width * height <= 8192 && JSON.parse(commands).length > 0);
+  compositorReads.push({ x, y, width, height, canvasWidth, canvasHeight });
+  const pixels = Buffer.alloc(width * height * 4);
+  for (let i = 0; i < pixels.length; i += 4) pixels.fill(255, i, i + 4);
+  return pixels.toString('base64');
+};
+
 globalThis.__auroraNativeTextMeasure = requestJson => {
   const request = JSON.parse(requestJson);
   const size = request.size;
@@ -324,6 +333,143 @@ await assert.rejects(
   /HTTPS to HTTP redirects are blocked/,
   'HTTPS to HTTP redirect failures are surfaced before loading a downgraded document',
 );
+
+const inspectorHtml = `<!doctype html><html><head><style>
+html,body { margin:0; padding:0; } #wrap { height:36px; }
+#selected { display:block; width:120px; height:32px; color:blue; color:red; }
+</style></head><body><div id="wrap"><button id="selected" style="padding:2px">inspect me</button></div>
+<h1 id="heading">Heading <span>nested</span> end</h1><p id="para">Paragraph</p><div id="many">${Array.from({ length: 70 }, (_, i) => '<span id="child' + i + '"></span>').join('')}</div>
+<div style="height:600px"></div><div id="below" style="height:60px">below</div></body></html>`;
+// Static equivalent of the published combined-damage fixture; the production
+// native instrumentation additionally exercises the original guest script.
+const combinedDamageFixture = "<!doctype html><html><head><meta charset=\"utf-8\"><style>\nhtml,body{margin:0;width:100%;min-height:1600px;background:#eef2f5}#columns{height:210px;width:470px;column-width:145px;column-gap:12px;column-fill:auto;overflow:hidden;padding:6px;background:#dce5ec}.column-item{height:36px;margin:4px;background:#aebfce;border:1px solid #73889a}#scroller{position:absolute;left:10px;top:240px;width:180px;height:96px;overflow:auto;border:4px solid #556b7d}#inner{height:300px;background:linear-gradient(#fff,#abc)}#perspective{position:absolute;left:230px;top:240px;width:190px;height:150px;perspective:500px;transform:rotateY(8deg)}#clip{overflow:hidden;border-radius:18px;width:190px;height:150px;background:#cedce6}#scene{display:block;width:90px;height:74px;transform:rotate(4deg);background:#fff}#scene2{position:absolute;left:330px;top:250px;width:52px;height:52px;background:#fff}.fixed{position:fixed;right:10px;top:12px;width:24px;height:24px;background:#ac3456}\n</style></head><body><div id=\"columns\"><div class=\"column-item\">0</div><div class=\"column-item\">1</div><div class=\"column-item\">2</div><div class=\"column-item\">3</div><div class=\"column-item\">4</div><div class=\"column-item\">5</div><div class=\"column-item\">6</div><div class=\"column-item\">7</div><div class=\"column-item\">8</div><div class=\"column-item\">9</div><div class=\"column-item\">10</div><div class=\"column-item\">11</div><div class=\"column-item\">12</div><div class=\"column-item\">13</div><div class=\"column-item\">14</div><div class=\"column-item\">15</div><div class=\"column-item\">16</div><div class=\"column-item\">17</div><div class=\"column-item\">18</div><div class=\"column-item\">19</div><div class=\"column-item\">20</div><div class=\"column-item\">21</div><div class=\"column-item\">22</div><div class=\"column-item\">23</div><div class=\"column-item\">24</div><div class=\"column-item\">25</div><div class=\"column-item\">26</div><div class=\"column-item\">27</div><div class=\"column-item\">28</div><div class=\"column-item\">29</div></div><div id=\"scroller\"><div id=\"inner\"></div></div><div id=\"perspective\"><div id=\"clip\"><canvas id=\"scene\" width=\"90\" height=\"74\"></canvas></div></div><canvas id=\"scene2\" width=\"52\" height=\"52\"></canvas><div class=\"fixed\"></div><div style=\"height:1200px\"></div></body></html>";
+compositorReads.length = 0;
+const combinedDisplay = await globalThis.AuroraAndroid.load(combinedDamageFixture, 390, 750, 'https://aurora.test/compositor');
+assert.ok(combinedDisplay.length < 1_048_576 && combinedDisplay.includes('"op":"pixelData"'));
+assert.ok(compositorReads.length >= 4 && compositorReads.length <= 64);
+assert.deepEqual(globalThis.AuroraAndroid.getPageErrors(), []);
+console.log('Android combined compositor fixture: bounded tiled raster path and display list passed');
+
+// The Android host has no browser DOM <video>/<audio> decoder. Native
+// controls must not cause an exception or pretend a source is playing.
+const mediaProbe = '<style>html,body{margin:0}video{display:block;width:180px;height:100px}audio{display:block;width:180px;height:40px}</style><video controls preload="none" src="/unqualified.mp4"></video><audio controls preload="none" src="/unqualified.mp3"></audio>';
+await globalThis.AuroraAndroid.load(mediaProbe, 320, 480, 'https://aurora.test/media');
+const mediaTap = globalThis.AuroraAndroid.tapAt(12, 85);
+assert.ok(mediaTap.startsWith('null\n') && JSON.parse(mediaTap.slice(5)).length > 0);
+const audioTap = globalThis.AuroraAndroid.tapAt(12, 125);
+assert.ok(audioTap.startsWith('null\n'));
+assert.ok(globalThis.AuroraAndroid.getPageConsole().some(e =>
+  e.level === 'warn' && e.source === 'engine' && e.message.includes('Android native media playback')));
+assert.equal(globalThis.AuroraAndroid.getPageConsole().filter(e => e.message.includes('Android native media playback')).length, 1);
+assert.deepEqual(globalThis.AuroraAndroid.getPageErrors(), []);
+console.log('Android unsupported native media: video/audio control taps remain safe with explicit diagnostic');
+
+const syncApi = globalThis.AuroraAndroid;
+const syncHtml = '<style>html,body{margin:0;padding:0}html{width:720px}#wide{width:720px;height:900px}</style><div id="wide">Scrollable</div>';
+await syncApi.load(syncHtml, 320, 480, 'https://aurora.test/sync');
+const initialScroll = syncApi.getRootScroll();
+assert.equal(initialScroll.x, 0);
+assert.equal(initialScroll.y, 0);
+assert.equal(initialScroll.maxX, 400);
+assert.equal(initialScroll.maxY, 420);
+assert.ok(Array.isArray(JSON.parse(syncApi.setRootScroll(initialScroll.generation, 120, 80))));
+assert.deepEqual(syncApi.getRootScroll(), { ...initialScroll, x: 120, y: 80 });
+syncApi.scrollAt(80, 120, 30, 50);
+assert.deepEqual(syncApi.getRootScroll(), { ...initialScroll, x: 150, y: 130 });
+syncApi.setRootScroll(initialScroll.generation, 9999, 9999);
+assert.deepEqual(syncApi.getRootScroll(), { ...initialScroll, x: 400, y: 420 });
+syncApi.setRootScroll(initialScroll.generation, -100, -100);
+assert.deepEqual(syncApi.getRootScroll(), initialScroll);
+assert.equal(syncApi.setRootScroll(initialScroll.generation, NaN, 0), null);
+assert.equal(syncApi.setRootScroll(initialScroll.generation, 0, Infinity), null);
+await syncApi.load('<p>replacement</p>', 320, 480, 'https://aurora.test/sync-next');
+assert.notEqual(syncApi.getRootScroll().generation, initialScroll.generation);
+assert.equal(syncApi.setRootScroll(initialScroll.generation, 50, 50), null);
+assert.equal(syncApi.getRootScroll().y, 0);
+syncApi.close();
+assert.equal(syncApi.getRootScroll(), null);
+assert.equal(syncApi.setRootScroll(initialScroll.generation, 0, 0), null);
+console.log('Android comparison root scroll: CSS-pixel positions, user input, limits, stale generation, teardown passed');
+
+const inspectorApi = globalThis.AuroraAndroid;
+await inspectorApi.load(inspectorHtml, 320, 480, 'https://aurora.test/inspector');
+const inspectorTree = inspectorApi.inspectTree();
+assert.equal(inspectorTree.nodes.length, 1);
+assert.equal(inspectorTree.nodes[0].tag, 'html');
+const gen = inspectorTree.generation;
+const bodyNode = inspectorApi.inspectTree(gen, inspectorTree.nodes[0].id).nodes.find(n => n.tag === 'body');
+const bodyChildren = inspectorApi.inspectTree(gen, bodyNode.id).nodes;
+const heading = bodyChildren.find(n => n.label === '<h1#heading>');
+const textChildren = inspectorApi.inspectTree(gen, heading.id).nodes;
+assert.equal(textChildren[0].tag, '#text');
+assert.equal(textChildren[0].text, 'Heading ');
+assert.equal(textChildren[1].text, 'nested');
+assert.equal(textChildren[2].text, ' end');
+assert.equal(inspectorApi.inspectSelect(gen, textChildren[0].id).selected.tag, '#text');
+assert.equal(bodyChildren.find(n=>n.label==='<p#para>').text, 'Paragraph');
+assert.equal(bodyChildren.find(n=>n.label==='<p#para>').textOnly,true);
+assert.equal(heading.textOnly,false);
+const container = bodyChildren.find(n => n.label === '<div#many>');
+const childrenPageOne = inspectorApi.inspectTree(gen, container.id, 0);
+assert.equal(childrenPageOne.nodes.length, 64);
+assert.equal(childrenPageOne.nextOffset, 64);
+assert.equal(childrenPageOne.total, 70);
+const childrenPageTwo = inspectorApi.inspectTree(gen, container.id, 64);
+assert.equal(childrenPageTwo.nodes[5].label, '<span#child69>');
+assert.equal(childrenPageTwo.nodes[5].index, 69);
+assert.equal(childrenPageTwo.nextOffset, null);
+const selected = inspectorApi.inspectAt(12, 12);
+assert.match(selected.selected.label, /#selected/);
+assert.deepEqual(selected.ancestors.map(n => n.tag), ['html', 'body', 'div']);
+assert.equal(selected.bounds.x, 0);
+assert.equal(selected.bounds.y, 0);
+assert.equal(selected.bounds.width, 120);
+assert.ok(selected.computed.some(d => d.name === 'width' && d.value === '120px'));
+assert.ok(selected.matched.some(r => r.selector === '#selected' && r.declarations.some(d => d.name === 'color')));
+assert.ok(selected.matched.some(r => r.selector === 'element.style' && r.declarations.some(d => d.name === 'padding')));
+const authored=selected.matched.find(r=>r.selector==='#selected');
+assert.equal(authored.editable,true);
+const colors=authored.declarations.filter(d=>d.name==='color');
+assert.equal(colors.length,2);
+assert.deepEqual(colors.map(d=>d.status),['overridden','winning']);
+const exactEdit=inspectorApi.inspectEdit(gen,selected.selected.id,authored.ruleId,'color','green',false,colors[0]);
+assert.deepEqual(exactEdit.selection.matched.find(r=>r.selector==='#selected').declarations.filter(d=>d.name==='color').map(d=>[d.value,d.status]),[['green','overridden'],['red','winning']]);
+assert.throws(()=>inspectorApi.inspectEdit(gen,selected.selected.id,authored.ruleId,'color','blue',false,colors[0]),/cambió/);
+const uaRule=exactEdit.selection.matched.find(r=>r.source.startsWith('user agent')&&r.declarations.some(d=>d.name==='color'));
+assert.ok(uaRule?.editable);
+const uaColor=uaRule.declarations.find(d=>d.name==='color');
+assert.equal(uaColor.status,'overridden');
+const uaEdit=inspectorApi.inspectEdit(gen,selected.selected.id,uaRule.ruleId,'color','#123456',false,uaColor);
+assert.equal(uaEdit.selection.matched.find(r=>r.ruleId===uaRule.ruleId).declarations.find(d=>d.name==='color').status,'overridden');
+const ruleEdit=inspectorApi.inspectEdit(gen,selected.selected.id,authored.ruleId,'width','160px',false);
+assert.equal(ruleEdit.selection.bounds.width,160);
+assert.ok(Array.isArray(JSON.parse(ruleEdit.display)));
+const inlineEdit=inspectorApi.inspectEdit(gen,selected.selected.id,0,'width','180px',true);
+assert.equal(inlineEdit.selection.bounds.width,180);
+assert.equal(inspectorApi.inspectEdit(gen,selected.selected.id,0,'width','',false).selection.bounds.width,160);
+assert.throws(()=>inspectorApi.inspectEdit(gen,selected.selected.id,authored.ruleId,'bad-property','garbage',false), /no compatible/);
+assert.equal(inspectorApi.inspectAt(-1, 0), null);
+assert.equal(inspectorApi.inspectAt(999, 999), null);
+const below = bodyChildren.find(n => n.label === '<div#below>');
+const before = inspectorApi.inspectSelect(gen, below.id).bounds;
+inspectorApi.scrollAt(80, 120, 0, 180);
+const after = inspectorApi.inspectSelect(gen, below.id).bounds;
+assert.ok(after.y < before.y, 'Inspector highlight geometry follows root scroll');
+await inspectorApi.load('<button id="replacement">replacement</button>', 320, 480, 'https://aurora.test/new');
+assert.equal(inspectorApi.inspectSelect(gen, selected.selected.id), null);
+assert.throws(()=>inspectorApi.inspectEdit(gen,selected.selected.id,0,'width','100px',false),/no disponible/);
+assert.equal(inspectorApi.inspectTree(gen, 0), null);
+assert.notEqual(inspectorApi.inspectTree().generation, gen);
+const replacementRoot=inspectorApi.inspectTree();
+const replacementBody=inspectorApi.inspectTree(replacementRoot.generation,replacementRoot.nodes[0].id).nodes.find(n=>n.tag==='body');
+const replacementButton=inspectorApi.inspectTree(replacementRoot.generation,replacementBody.id).nodes.find(n=>n.tag==='button');
+const replacementSelection=inspectorApi.inspectSelect(replacementRoot.generation,replacementButton.id);
+assert.ok(!replacementSelection.matched.some(r=>r.source.startsWith('user agent')&&r.declarations.some(d=>d.name==='color'&&d.value==='#123456')),
+  'document-local default style edits do not leak into later page');
+inspectorApi.close();
+assert.equal(inspectorApi.inspectTree(), null);
+assert.deepEqual(inspectorApi.inspectConsole(), []);
+console.log('Android trusted Inspector: hit, ancestor path, viewport bounds, pagination, styles, stale generation, teardown passed');
 
 globalThis.AuroraAndroid.close();
 console.log('Android engine input: viewport scroll, fragment tap, and Java navigation callback passed');

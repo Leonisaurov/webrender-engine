@@ -1,3 +1,4 @@
+import { AndroidInspector } from './inspector';
 import { RenderEngine, EngineScriptRuntime } from '../../src/engine/engine';
 import { NetworkBackend, NetworkResponse, networkResponseOk, networkResponseText } from '../../src/engine/network';
 import { CanvasPath2D, CanvasRecorder } from './canvas-recorder';
@@ -5,15 +6,42 @@ import { AndroidNativeScheduler, createAndroidScheduler } from './scheduler';
 import { createAndroidTextBackend } from './text-backend';
 import { AndroidGuestScriptRuntime, createAndroidGuestRuntime } from './guest-runtime';
 import { androidHttpOrigin, resolveAndroidResourceUrl } from './http-origin';
+import { installAndroidLuaHostPrimitives, createAndroidLuaStorageBackend } from './lua-platform';
 import { traceSvgPathData } from '../../src/engine/svg/svgrender';
 import { invalidateTextMetrics } from '../../src/engine/text/metrics';
 
 declare const globalThis: any;
 
 const host = globalThis as any;
-const nativeResourceRequest = host.__auroraNativeResourceRequest;
-if (typeof nativeResourceRequest !== 'function') {
+const nativeResourceRequestBridge = host.__auroraNativeResourceRequest;
+if (typeof nativeResourceRequestBridge !== 'function') {
   throw new Error('Android native resource bridge was not installed');
+}
+type ResourceDiagnostic = { url: string; destination: string; status?: number; error?: string };
+const nativeResourceDiagnostics: ResourceDiagnostic[] = [];
+function nativeResourceRequest(url: string, destination: string, method: string): any {
+  // Never record localStorage JSON, upload data, or URL query parameters.
+  const reportable = /^https?:\/\//i.test(url) && destination !== 'storage';
+  const record = (detail: { status?: number; error?: string }) => {
+    if (!reportable) return;
+    const safeUrl = url.split(/[?#]/, 1)[0].replace(/^(https?:\/\/)[^/@]+@/i, '$1');
+    nativeResourceDiagnostics.push({
+      url: safeUrl.slice(0, 256), destination: destination.split('|', 1)[0].slice(0, 32), ...detail,
+    });
+    if (nativeResourceDiagnostics.length > 64) nativeResourceDiagnostics.shift();
+  };
+  try {
+    const result = nativeResourceRequestBridge(url, destination, method);
+    try { record({ status: Number(result?.status) || 0 }); } catch { /* Diagnostics' allocation must not change request semantics. */ }
+    return result;
+  } catch (error: any) {
+    // Do not copy arbitrary response bodies or user-controlled URLs into diagnostics.
+    try {
+      const message = String(error?.message ?? error).replace(/https?:\/\/[^\s)]+/gi, '[resource URL]');
+      record({ error: message.slice(0, 200) });
+    } catch { /* Preserve native errors even under heap pressure. */ }
+    throw error;
+  }
 }
 const nativeResourceStart = host.__auroraNativeResourceStart;
 const nativeResourcePoll = host.__auroraNativeResourcePoll;
@@ -56,6 +84,11 @@ if (typeof nativeTextDecoderDecode === 'function') delete host.__auroraNativeTex
 if (typeof nativeTextDecoderRelease === 'function') delete host.__auroraNativeTextDecoderRelease;
 let invalidateActiveTextBackend: () => void = () => {};
 let moduleScriptRequests = 0;
+const nativeLuaModuleFactory = host.__auroraNativeLuaModule;
+if (typeof nativeLuaModuleFactory === 'function') {
+  delete host.__auroraNativeLuaModule;
+  installAndroidLuaHostPrimitives(host);
+}
 const nativeGuestEval = host.__auroraNativeGuestEval;
 const nativeGuestDispose = host.__auroraNativeGuestDispose;
 if (typeof nativeGuestEval === 'function') delete host.__auroraNativeGuestEval;
@@ -619,12 +652,13 @@ const androidPageRuntime = async (engine: RenderEngine): Promise<EngineScriptRun
 };
 
 const networkBackend: NetworkBackend = {
+  rasterizesExternalSvg: false,
   resolveUrl(url, baseUrl) {
     return resolveAndroidResourceUrl(url, baseUrl || activeEngine?.currentUrl || '');
   },
   async request(request) {
     const page = activeEngine;
-    const url = resolveAndroidResourceUrl(request.url, page?.currentUrl ?? '');
+    const url = resolveAndroidResourceUrl(request.url, request.initiatorUrl || page?.currentUrl || '');
     if ((request.method ?? 'GET').toUpperCase() !== 'GET' || request.body != null ||
         Object.keys(request.headers ?? {}).length > 0) {
       throw new Error('Android resource bridge supports header-free GET requests only');
@@ -642,7 +676,7 @@ const networkBackend: NetworkBackend = {
       }
     }
     if (request.destination !== 'document' &&
-        /^https:/i.test(request.initiatorUrl ?? '') && /^http:/i.test(url)) {
+        /^https:/i.test(request.initiatorUrl || page?.currentUrl || '') && /^http:/i.test(url)) {
       throw new Error('HTTPS pages cannot load cleartext HTTP subresources');
     }
     return nativeResourceRequest(
@@ -756,6 +790,8 @@ host.Image = AndroidRasterImage;
 host.window.Image = AndroidRasterImage;
 
 let activeEngine: RenderEngine | null = null;
+let nativeDocumentGeneration = 0;
+const inspector = new AndroidInspector(() => activeEngine);
 let activeRecorder: CanvasRecorder | null = null;
 let lastNativeTapTarget: { tag: string; id: string } | null = null;
 let pendingNavigation: string | null = null;
@@ -768,6 +804,8 @@ function invalidateAndroidTextMeasurements(reflow: boolean): void {
 }
 
 function clearActivePage() {
+  nativeDocumentGeneration++;
+  inspector.reset();
   disposingActivePage = true;
   try {
     disposeStylesheetLoads();
@@ -779,6 +817,7 @@ function clearActivePage() {
     androidScheduler.dispose();
     activeEngine = null;
     activeRecorder = null;
+    invalidateActiveTextBackend = () => {};
     pendingNavigation = null;
   }
 }
@@ -871,12 +910,28 @@ function dispatchPointerInputs(type: string, pointerEvents: unknown, repaint = t
 }
 
 host.AuroraAndroid = Object.freeze({
-  async load(html: string | null, width: number, height: number, url: string): Promise<string> {
+  async load(html: string | null, width: number, height: number, url: string, luaOnly = false): Promise<string> {
     let loadPhase = 'page reset';
     let styleGcCollections = 0;
     let styleGcReclaimedBytes = 0;
     let styleGcLastDiagnostic = '';
+    const collectStyleGc = () => {
+      if (typeof nativeStyleGcBoundary !== 'function') return;
+      const collected = nativeStyleGcBoundary();
+      if (typeof collected === 'string') {
+        const memory = /^(\d+)>(\d+)\/(\d+)$/.exec(collected);
+        if (memory) {
+          styleGcCollections++;
+          styleGcReclaimedBytes += Math.max(0, Number(memory[1]) - Number(memory[2]));
+          styleGcLastDiagnostic = collected;
+        }
+      }
+    };
+    nativeResourceDiagnostics.length = 0;
     clearActivePage();
+    // The JNI evaluation-entry GC runs before the old document is detached.
+    // Reclaim it now, before allocating the next DOM/cascade.
+    collectStyleGc();
     moduleScriptRequests = 0;
     const recorder = new CanvasRecorder(Math.max(1, Math.ceil(width)), Math.max(1, Math.ceil(height)), nativeCanvasRead?.bind(host));
     const textBackend = createAndroidTextBackend(nativeTextMeasure);
@@ -886,15 +941,25 @@ host.AuroraAndroid = Object.freeze({
       viewport: { width, height },
       dpr: 1,
       textBackend,
+      mediaBackendFactory: null,
+      mediaUnavailableReason: 'Android native media playback and adaptive streaming are not yet supported; the media element is rendered without a decoder.',
+      compositorPixelReadback: nativeCanvasRead ? CanvasRecorder.readCompositorPixels : undefined,
       scheduler,
       networkBackend,
       scriptRuntimeFactory: androidPageRuntime,
+      styleBatchBoundary: collectStyleGc,
+      layoutBatchBoundary: collectStyleGc,
+      deferInitialPaint: true,
+      luaModuleFactory: typeof nativeLuaModuleFactory === 'function' ? nativeLuaModuleFactory.bind(host) : undefined,
+      storageBackends: typeof nativeLuaModuleFactory === 'function'
+        ? { local: createAndroidLuaStorageBackend(() => activeEngine?.currentUrl ?? url, androidStorageBridge) }
+        : undefined,
       pageScripting: {
-        javascript: typeof nativeGuestEval === 'function' && typeof nativeGuestDispose === 'function',
-        lua: false,
+        javascript: !luaOnly && typeof nativeGuestEval === 'function' && typeof nativeGuestDispose === 'function',
+        lua: typeof nativeLuaModuleFactory === 'function',
       },
       showScrollbars: false,
-      mediaFeatures: { pointer: 'coarse', anyPointer: ['coarse'], hover: 'none', anyHover: 'none', scripting: typeof nativeGuestEval === 'function' && typeof nativeGuestDispose === 'function' ? 'enabled' : 'none', displayMode: 'standalone' },
+      mediaFeatures: { pointer: 'coarse', anyPointer: ['coarse'], hover: 'none', anyHover: 'none', scripting: typeof nativeLuaModuleFactory === 'function' || (!luaOnly && typeof nativeGuestEval === 'function' && typeof nativeGuestDispose === 'function') ? 'enabled' : 'none', displayMode: 'standalone' },
     });
     lastNativeTapTarget = null;
     activeRecorder = recorder;
@@ -917,6 +982,10 @@ host.AuroraAndroid = Object.freeze({
       loadPhase = 'document request and parse';
       if (html === null) await engine.loadUrl(url);
       else await engine.loadDocument(html, url);
+      if (engine.loadError) {
+        loadPhase = 'document network request or initial rendering';
+        throw new Error(engine.loadError);
+      }
       engine.document?.addEventListener('mousedown', (event: any) => {
         const target = event?.target;
         lastNativeTapTarget = {
@@ -926,56 +995,117 @@ host.AuroraAndroid = Object.freeze({
       });
       if (engine.document) {
         loadPhase = 'document image loading';
-        await engine.resources.loadDocumentImages(engine.document, url);
+        await engine.resources.loadDocumentImages(engine.document, engine.currentUrl);
         recorder.resetCommands();
         loadPhase = 'initial layout';
         engine.flushLayout(phase => {
           loadPhase = phase === 'style' ? 'initial style computation' : 'initial layout';
-        }, () => {
-          if (typeof nativeStyleGcBoundary !== 'function') return;
-          const collected = nativeStyleGcBoundary();
-          if (typeof collected === 'string') {
-            const memory = /^(\d+)>(\d+)\/(\d+)$/.exec(collected);
-            if (memory) {
-              styleGcCollections++;
-              styleGcReclaimedBytes += Math.max(0, Number(memory[1]) - Number(memory[2]));
-              styleGcLastDiagnostic = collected;
-            }
-          }
-        });
+        }, collectStyleGc);
         loadPhase = 'initial paint';
         engine.paint();
-      }
-      if (engine.loadError) {
-        loadPhase = 'document network request';
-        throw new Error(engine.loadError);
       }
       loadPhase = 'display-list serialization';
       return recorder.toJSON();
     } catch (error: any) {
-      engine.destroy();
       if (activeEngine === engine) {
-        activeEngine = null;
-        activeRecorder = null;
+        try { clearActivePage(); } catch { /* Preserve the original load failure. */ }
       }
+      // A hard-cap allocation failure can surface as a null rejection.
+      // Re-arm the native collector before formatting diagnostics.
+      try { collectStyleGc(); } catch { /* The original error remains authoritative. */ }
       const detail = error instanceof Error
         ? `${error.name}: ${error.message}`
-        : error === null ? 'null rejection' : error === undefined ? 'undefined rejection' : String(error);
+        : error === null ? 'null rejection (possible native heap exhaustion)' : error === undefined ? 'undefined rejection' : String(error);
       const status = engine.status ? `; Aurora status=${engine.status}` : '';
       const styleProgress = engine.styleElementsVisited > 0
         ? `; style elements visited/computed=${engine.styleElementsVisited}/${engine.styleElementsComputed}` : '';
       const styleGc = styleGcCollections > 0
-        ? `; Android style GC collections=${styleGcCollections}, reclaimed=${styleGcReclaimedBytes}, last before/after/limit=${styleGcLastDiagnostic}`
+        ? `; Android platform GC collections=${styleGcCollections}, reclaimed=${styleGcReclaimedBytes}, last before/after/limit=${styleGcLastDiagnostic}`
         : '';
       throw new Error(`Android page load failed during ${loadPhase}${status}${styleProgress}${styleGc}: ${detail}`);
     }
   },
+  // Native comparison synchronization exchanges only root CSS-pixel coordinates.
+  // It intentionally does not expose a guest RPC or synthesize wheel/touch events.
+  getRootScroll() {
+    const engine = activeEngine;
+    if (!engine?.document || !engine.rootBox) return null;
+    const maxX = Math.max(0, engine.documentWidth - engine.viewport.width);
+    const maxY = Math.max(0, engine.documentHeight - engine.viewport.height);
+    if (![engine.rootScroll.x, engine.rootScroll.y, maxX, maxY].every(Number.isFinite)) return null;
+    return { generation: nativeDocumentGeneration, x: engine.rootScroll.x, y: engine.rootScroll.y, maxX, maxY };
+  },
+  setRootScroll(generation: number, x: number, y: number): string | null {
+    const engine = activeEngine;
+    if (!engine?.document || !activeRecorder || !Number.isSafeInteger(generation) ||
+        generation !== nativeDocumentGeneration || !Number.isFinite(x) || !Number.isFinite(y)) return null;
+    engine.flushLayout();
+    const maxX = Math.max(0, engine.documentWidth - engine.viewport.width);
+    const maxY = Math.max(0, engine.documentHeight - engine.viewport.height);
+    if (!Number.isFinite(maxX) || !Number.isFinite(maxY)) return null;
+    const nx = Math.max(0, Math.min(maxX, x)), ny = Math.max(0, Math.min(maxY, y));
+    // Use the same root-scroll behavior as the web comparison (instant, scroll
+    // snapping and genuine scroll events). Never align by a percentage.
+    activeRecorder.resetCommands();
+    engine.setRootScroll(nx, ny, { behavior: 'instant', userInitiated: true });
+    return repaintActivePage('comparison scroll');
+  },
+  inspectAt(x: number, y: number) { return inspector.at(x, y); },
+  inspectSelect(generation: number, id: number) { return inspector.select(generation, id); },
+  inspectTree(generation?: number, parentId = 0, offset = 0) { return inspector.tree(generation, parentId, offset); },
+  inspectClear() { return inspector.clear(); },
+  inspectConsole() { return inspector.console(); },
+  inspectEdit(generation: number, nodeId: number, ruleId: number, name: string, value: string, important: boolean, original?: {index:number;name:string;value:string;important:boolean}) {
+    if (!activeRecorder) throw new Error('No Aurora page is loaded');
+    const selection = inspector.edit(generation, nodeId, ruleId, name, value, important, original);
+    activeRecorder.resetCommands();
+    return { selection, display: repaintActivePage('DevTools style edit') };
+  },
+  async inspectEvaluate(language: string, source: string) {
+    const engine = activeEngine, generation = nativeDocumentGeneration;
+    if (!engine || !activeRecorder) throw new Error('No Aurora page is loaded');
+    if (typeof source !== 'string' || !source.trim() || source.length > 16384) throw new Error('Invalid console command');
+    if (language !== 'js' && language !== 'lua') throw new Error('Invalid console language');
+    const prefix = language === 'js' ? 'JS' : 'Lua';
+    engine.log('> ' + prefix + ' ' + source.slice(0, 2048), 'info', 'engine');
+    let success = false;
+    try {
+      let result: string | null;
+      if (language === 'js') {
+        if (typeof nativeGuestEval !== 'function' || typeof nativeGuestDispose !== 'function') throw new Error('JavaScript no disponible');
+        const runtime = await engine.ensureScriptRuntime(true);
+        if (!(runtime instanceof AndroidGuestScriptRuntime)) throw new Error('JavaScript no disponible');
+        if (engine !== activeEngine || generation !== nativeDocumentGeneration) throw new Error('Documento reemplazado');
+        result = runtime.evaluateConsole(source);
+      } else {
+        if (!engine.luaRuntime && !await engine.runLuaScript('', '<aurora-devtools-lua>')) throw new Error('Lua no disponible');
+        if (engine !== activeEngine || generation !== nativeDocumentGeneration || !engine.luaRuntime) throw new Error('Documento reemplazado');
+        result = engine.luaRuntime.evaluateConsole(source);
+      }
+      if (result !== null) engine.log(prefix + ' ← ' + result, 'log', 'engine');
+      success = true;
+    } catch (error: any) {
+      engine.log(prefix + ' ! ' + String(error?.message ?? error).slice(0, 4096), 'error', 'engine');
+    }
+    if (engine !== activeEngine || generation !== nativeDocumentGeneration || !activeRecorder) return null;
+    activeRecorder.resetCommands();
+    return { success, display: repaintActivePage('DevTools console'), entries: inspector.console() };
+  },
+
+  getResourceDiagnostics(): ResourceDiagnostic[] { return nativeResourceDiagnostics.slice(); },
   getPageErrors(): string[] {
     if (!activeEngine) return [];
     return activeEngine.consoleEntries
       .filter(entry => entry.level === 'error')
       .slice(-16)
       .map(entry => entry.parts.map(part => typeof part === 'string' ? part : String(part)).join(' ').slice(0, 4096));
+  },
+  getPageConsole(): Array<{ level: string; source: string; message: string }> {
+    if (!activeEngine) return [];
+    return activeEngine.consoleEntries.slice(-24).map(entry => ({
+      level: String(entry.level), source: String(entry.source),
+      message: entry.parts.map(part => typeof part === 'string' ? part : String(part)).join(' ').slice(0, 4096),
+    }));
   },
   getEngineWarnings(): string[] {
     if (!activeEngine) return [];

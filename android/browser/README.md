@@ -62,3 +62,45 @@ The list is bounded to 1 MiB and 10,000 commands while Aurora records it, before
 ## Manifest scope
 
 The manifest declares Internet access and a launcher Activity. There are no HTTP(S) intent filters, and the app does not claim to be the Android default browser. The address field accepts HTTP and HTTPS. If `aurora-engine.js` or the JNI library is missing, the startup status explicitly reports the fallback and the view labels the deterministic test fixture as non-page content.
+
+
+## Native comparison and Lua Playground
+
+The existing **Load** button remains the native browser smoke entry point. Its overflow menu opens **Comparison** and **Lua Playground** as independent Android Activities. Comparison offers the same four mode labels as Pages: **Aurora** (default, no reference WebView instantiated), **Referencia** (full reference), **Lado a lado** (equal-size horizontal panes on wide displays and stacked panes on narrow displays), and **Deslizador** (full-size overlapping views with the WebView clipped to the right of a draggable divider). The accessible native slider and in-view divider control the same split; the uncovered side receives its own touches. The local fixture works offline and both panes load the same selected Pages demo or HTTP(S) address. Both Lado a lado and Deslizador link absolute CSS root scroll positions in both directions; the Android reference converts between CSS pixels and its actual WebView scale, and a shorter document clamps independently without echoing its limit back into Aurora. Aurora-only and reference-only modes are independent. WebView is reference-only and does not execute Aurora Lua. Modes and divider position survive Activity recreation.
+
+The Playground has native HTML/CSS/Lua editors, saved per-example source drafts, an explicit run action, and expandable Aurora Canvas preview. JavaScript page execution is disabled for this screen. Built-in examples use distinct storage origins under `.aurora-playground.invalid`; their original source is restored with the source reset action (it does not erase gameplay storage).
+
+### Catalog synchronization
+
+`scripts/build-android-playground-catalog.mjs` generates the APK asset `aurora-lab-catalog.json` from the actual Pages catalog, not from hand-maintained copies. Its `SOURCE_COMMIT` pins the exact published Pages revision. The generator reads the original selector labels, static example declarations/game modules and comparison labels, and enumerates public demonstration HTML files from that Git tree. It accepts only literal data syntax; it never evaluates the preview host scripts. Shallow checkouts fetch the immutable revision from the Aurora repository if absent. A missing or incompatible source fails the build.
+
+When a new Pages catalog is published, update that pin and run `node --test tests/android-playground-catalog.mjs` before rebuilding. The revision shown in the Android lab identifies its source. Unedited examples refresh from the updated catalog; modified editor drafts remain local. The APK does not require network access to load its bundled Lua examples.
+
+Native entry-point qualification is provided by `AuroraLabInstrumentation` in the existing instrumentation APK. It opens both activities from MainActivity's overflow menu, checks all seven example renders, physically taps the rendered rune button and observes its Lua-driven update, exercises native touch/Lua callback and timer execution with guest JavaScript disabled, and verifies all four Canvas/WebView comparison modes including a physical divider drag.
+
+### Native developer tools
+
+Open **DevTools** from the main browser overflow, the Playground action bar, or the Comparison header (Aurora only). The same native panel has **Elementos**, **Estilos**, and **Consola** tabs, refresh and compact/expand controls. The visual selector briefly compacts the inspector to leave a larger page surface; touch an element to reveal its ancestor path, show the selected row and native box highlight, and inspect its actual engine-computed styles and matching CSS rules. Paged tree nodes are fetched from the actual document, not from a WebView or a copied HTML model. The native inspector reads bounded engine diagnostics and recent console messages; the Console tab updates while open and supports severity filtering. Element rows display text-only tags compactly with closing tags and include real text nodes for mixed children, and selecting an element cannot dispatch a guest click/touch. Authored rules and inline declarations can be edited in separate cards (an empty value removes a property); changes immediately recompute styles and repaint the native view. Editable user-agent rules preserve their origin and are scoped to the current document. Overridden declarations are crossed out using the actual winning cascade trace rather than comparing value strings. The Console supports explicitly entered JS and Lua commands in the associated document VM with bounded results and command history; the Playground still suppresses automatic page JavaScript execution. Disable the selector to scroll or use the document normally. Closing DevTools removes its native highlight and stops console refresh. The Comparison panel always inspects Aurora's document, never the reference WebView.
+
+
+The **three-dot menu on each screen** has an explicit **Mostrar/Ocultar burbuja DevTools** setting. It is off by default and the user's choice is shared across screens. The compact in-app floating control can be dragged to either edge and its dock is remembered. Its own native menu opens DevTools as a viewport overlay, minimizes to only the bubble, expands/reduces the panel, switches to the normal docked panel and back, or removes the bubble. The usual DevTools entry remains available. Removing the bubble can always be reversed in the three-dot menu. The overlay never requires Android system overlay permission and stays inside the exposed Aurora region (including the clipped wipe mode); it hides in reference-only mode.
+
+Android CI tests the six regular bundled examples, developer tools, bubble menu/drag/mode actions, and comparison on one cold AVD. Sunny Cluck is qualified separately on another clean AVD using the exact same APK, with actual Play touch and subsequent distinct rendered geometry frames proving native game timer progression. Both fixtures require final instrumentation success. Hidden editors defer native text population while preserving the exact loaded source and per-example drafts, so large Lua games need not lay out invisible code editors.
+
+Android status errors are tappable for the bounded full diagnostic in a native dialog with selectable text and explicit Copy. URL query/fragment credentials and common secret fields are redacted. The native DevTools Console retains recent native load/input errors for the current document, including failures that occurred before an engine console could be queried.
+
+### Optional automatic update channel
+
+The testing APK uses a monotonically increasing manifest versionCode (currently 3, version 0.1.2).
+The browser checks the owner-controlled HTTPS Pages feed when foregrounded, at most once per six hours;
+**Buscar actualizaciones** checks manually. No feed or network connection means the current APK continues
+to work. A new version prompts for download and installation; Android's system installer always controls
+the installation. No background install or downgrade is permitted.
+
+The feed URL is `https://leonisaurov.github.io/webrender-engine/android/update.json`. Publish only an
+owner-authorized stable-signature APK under the same `/webrender-engine/android/` path, with a JSON payload:
+`{"schema":1,"package":"dev.aurora.browser","versionCode":3,"versionName":"0.1.2","size":123,"sha256":"<exact SHA-256 hex>","apk":"https://leonisaurov.github.io/webrender-engine/android/aurora-3.apk"}`.
+The size example must be replaced by the actual byte count. The consumer refuses redirects, wrong origin,
+size/digest mismatches, wrong package/version, and a signing certificate different from the installed APK.
+The feed and APK must be publicly readable for a signed-out device; an ephemeral CI signer must never be advertised.
+Future releases increment the manifest versionCode before publishing and retain the same testing certificate.
