@@ -1,0 +1,69 @@
+name: Aurora Media Phase XI
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  media-xi:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify exact integration candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          actual="$(git rev-parse HEAD)"
+          test "$actual" = "$GITHUB_SHA"
+          echo "CHECKED_OUT_SHA=$actual"
+          echo "EVENT_SHA=$GITHUB_SHA"
+          echo "PR_HEAD_SHA=${{ github.event.pull_request.head.sha || 'none' }}"
+          echo "PR_BASE_SHA=${{ github.event.pull_request.base.sha || 'none' }}"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@v2
+      - name: Install frozen dependencies and fixture tooling
+        run: |
+          bun install --frozen-lockfile
+          sudo apt-get update -qq
+          sudo apt-get install -y ffmpeg
+      - name: Generate repository-owned media fixtures
+        run: bash tests/generate-media-fixtures.sh
+      - name: Typecheck and production build
+        run: npm run typecheck && npm run build
+      - name: Run real audio/video and lifecycle suites
+        run: |
+          set -euo pipefail
+          export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
+          node scripts/serve.mjs --port 3000 --dir dist > "$RUNNER_TEMP/aurora-media-server.log" 2>&1 &
+          echo "$!" > "$RUNNER_TEMP/aurora-media-server.pid"
+          ready=0
+          for i in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:3000/ >/dev/null; then ready=1; break; fi
+            sleep 1
+          done
+          if [ "$ready" -ne 1 ]; then cat "$RUNNER_TEMP/aurora-media-server.log"; exit 1; fi
+          BASE_URL=http://127.0.0.1:3000 MEDIA_OUT=tests/media-results node tests/fetch-binary.mjs
+          BASE_URL=http://127.0.0.1:3000 MEDIA_OUT=tests/media-results node tests/media-m1.mjs
+          BASE_URL=http://127.0.0.1:3000 MEDIA_OUT=tests/media-results node tests/media-lifecycle.mjs
+          BASE_URL=http://127.0.0.1:3000 MEDIA_OUT=tests/media-results node tests/media-layout.mjs
+          BASE_URL=http://127.0.0.1:3000 MEDIA_OUT=tests/media-results node tests/media-mse.mjs
+          failed=0
+          for suite in media-adaptive media-audio media-captions media-capabilities; do
+            if ! BASE_URL=http://127.0.0.1:3000 MEDIA_OUT=tests/media-results node "tests/$suite.mjs"; then failed=1; fi
+          done
+          exit "$failed"
+      - name: Preserve XI-A browser evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: aurora-media-xi-evidence
+          path: |
+            tests/media-results/
+            ${{ runner.temp }}/aurora-media-server.log
+          if-no-files-found: warn

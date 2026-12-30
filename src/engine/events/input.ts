@@ -6,19 +6,33 @@ import { Element, ELEMENT_NODE } from '../dom/nodes';
 import { EngineEvent, dispatchEvent, hitTest, hitTestAll, isFocusable, HitResult } from './events';
 import { Box, ResizeControlGeometry, resizeControlGeometry } from '../layout/box';
 
+type ActiveTouchPoint = {
+  identifier: number; target: Element; screenX: number; screenY: number;
+  clientX: number; clientY: number; pageX: number; pageY: number;
+  radiusX: number; radiusY: number; rotationAngle: number; force: number;
+};
+
 export class InputController {
+  private static readonly MAX_GET_FORM_ENTRIES = 1024;
+  private static readonly MAX_GET_FORM_URL_LENGTH = 65536;
   canvas: HTMLCanvasElement;
   engine: any;
   hoverElement: Element | null = null;
   downElement: Element | null = null;
   downPoint = { x: 0, y: 0 };
   lastPoint = { x: 0, y: 0 };
+  private readonly activeTouchPoints = new Map<number, ActiveTouchPoint>();
+  private readonly activePointers = new Set<number>();
+  private readonly pointerCaptureTargets = new Map<number, Element>();
+  private readonly pendingPointerCaptureTargets = new Map<number, Element | null>();
+  private readonly pointerDetails = new Map<number, { pointerType: string; isPrimary: boolean }>();
   private _detach: Array<() => void> = [];
   private resizeOutsideDetach: Array<() => void> = [];
   private resizeDrag: {
     element: Element; box: Box; startX: number; startY: number;
     startWidth: number; startHeight: number; handle: ResizeControlGeometry;
   } | null = null;
+  private composition: { target: Element; start: number; end: number } | null = null;
 
   constructor(canvas: HTMLCanvasElement, engine: any) {
     this.canvas = canvas;
@@ -31,6 +45,154 @@ export class InputController {
     this._detach = [];
     this.resizeDrag = null;
     this.stopResizeOutsideTracking();
+    this.activeTouchPoints.clear();
+    this.activePointers.clear();
+    this.pointerCaptureTargets.clear();
+    this.pendingPointerCaptureTargets.clear();
+    this.pointerDetails.clear();
+    this.composition = null;
+  }
+
+  private editableTarget(): Element | null {
+    const target = this.engine.focusedElement;
+    if (!target || (target.tagName !== 'input' && target.tagName !== 'textarea')
+      || target.disabled || target.readOnly) return null;
+    return target;
+  }
+
+  private replaceEditableRange(target: Element, start: number, end: number, text: string, inputType: string): number {
+    const value = String(target.value ?? '');
+    const from = Math.max(0, Math.min(value.length, Math.floor(start)));
+    const to = Math.max(from, Math.min(value.length, Math.floor(end)));
+    const next = value.slice(0, from) + text + value.slice(to);
+    target._setValueFromUserInput(next);
+    (target as any)._caret = from + text.length;
+    (target as any)._selectionStart = undefined;
+    (target as any)._selectionEnd = undefined;
+    dispatchEvent(target, new EngineEvent('input', {
+      data: text, inputType, isComposing: inputType === 'insertCompositionText',
+      bubbles: true, cancelable: false,
+    }));
+    this.engine.requestPaint();
+    return from + text.length;
+  }
+
+  setSelection(start: number, end: number): void {
+    const target = this.editableTarget();
+    if (!target) return;
+    const length = String(target.value ?? '').length;
+    const from = Math.max(0, Math.min(length, Math.floor(Number(start) || 0)));
+    const to = Math.max(0, Math.min(length, Math.floor(Number(end) || 0)));
+    (target as any)._selectionStart = Math.min(from, to);
+    (target as any)._selectionEnd = Math.max(from, to);
+    (target as any)._caret = to;
+    this.composition = null;
+  }
+
+  setComposingText(text: string): void {
+    const target = this.editableTarget();
+    if (!target) return;
+    const value = String(target.value ?? '');
+    const selectionStart = Number((target as any)._selectionStart);
+    const selectionEnd = Number((target as any)._selectionEnd);
+    const caret = Math.max(0, Math.min(value.length, Number((target as any)._caret) || 0));
+    const start = this.composition?.target === target ? this.composition.start
+      : Number.isFinite(selectionStart) && Number.isFinite(selectionEnd) ? Math.min(selectionStart, selectionEnd) : caret;
+    const end = this.composition?.target === target ? this.composition.end
+      : Number.isFinite(selectionStart) && Number.isFinite(selectionEnd) ? Math.max(selectionStart, selectionEnd) : caret;
+    const bounded = String(text).slice(0, 4096);
+    const nextCaret = this.replaceEditableRange(target, start, end, bounded, 'insertCompositionText');
+    this.composition = { target, start, end: nextCaret };
+  }
+
+  finishComposingText(): void {
+    this.composition = null;
+  }
+
+  commitText(text: string): void {
+    const target = this.editableTarget();
+    if (!target) return;
+    const value = String(target.value ?? '');
+    const selectionStart = Number((target as any)._selectionStart);
+    const selectionEnd = Number((target as any)._selectionEnd);
+    const caret = Math.max(0, Math.min(value.length, Number((target as any)._caret) || 0));
+    const start = this.composition?.target === target ? this.composition.start
+      : Number.isFinite(selectionStart) && Number.isFinite(selectionEnd) ? Math.min(selectionStart, selectionEnd) : caret;
+    const end = this.composition?.target === target ? this.composition.end
+      : Number.isFinite(selectionStart) && Number.isFinite(selectionEnd) ? Math.max(selectionStart, selectionEnd) : caret;
+    this.replaceEditableRange(target, start, end, String(text).slice(0, 4096), 'insertText');
+    this.composition = null;
+  }
+
+  deleteSurroundingText(beforeLength: number, afterLength: number): void {
+    const target = this.editableTarget();
+    if (!target) return;
+    const value = String(target.value ?? '');
+    const caret = Math.max(0, Math.min(value.length, Number((target as any)._caret) || 0));
+    const before = Math.max(0, Math.min(65_536, Math.floor(Number(beforeLength) || 0)));
+    const after = Math.max(0, Math.min(65_536, Math.floor(Number(afterLength) || 0)));
+    this.replaceEditableRange(target, Math.max(0, caret - before), Math.min(value.length, caret + after), '', 'deleteContent');
+    this.composition = null;
+  }
+
+  setPointerCapture(target: Element, pointerId: number): void {
+    const id = Number(pointerId);
+    if (!Number.isSafeInteger(id) || id < 0 || !this.activePointers.has(id)) {
+      throw Object.assign(new Error('The pointer is not active'), { name: 'NotFoundError' });
+    }
+    if (!target || target.nodeType !== 1 || target.ownerDocument !== this.engine.document || target.isConnected === false) {
+      throw Object.assign(new Error('Pointer capture requires a connected Element'), { name: 'InvalidStateError' });
+    }
+    this.pendingPointerCaptureTargets.set(id, target);
+  }
+
+  releasePointerCapture(target: Element, pointerId: number): void {
+    const id = Number(pointerId);
+    if (!Number.isSafeInteger(id) || id < 0 || !this.activePointers.has(id)) return;
+    const pendingTarget = this.pendingPointerCaptureTargets.has(id)
+      ? this.pendingPointerCaptureTargets.get(id)
+      : this.pointerCaptureTargets.get(id);
+    if (pendingTarget === target) this.pendingPointerCaptureTargets.set(id, null);
+  }
+
+  hasPointerCapture(target: Element, pointerId: number): boolean {
+    const id = Number(pointerId);
+    if (!Number.isSafeInteger(id) || id < 0 || !this.activePointers.has(id)) return false;
+    if (this.pendingPointerCaptureTargets.has(id)) return this.pendingPointerCaptureTargets.get(id) === target;
+    return this.pointerCaptureTargets.get(id) === target;
+  }
+
+  private dispatchPointerCaptureEvent(type: 'gotpointercapture' | 'lostpointercapture', target: Element,
+    pointerId: number, event: any): void {
+    const details = this.pointerDetails.get(pointerId);
+    dispatchEvent(target, new EngineEvent(type, {
+      pointerId,
+      pointerType: details?.pointerType ?? (typeof event.pointerType === 'string' ? event.pointerType : ''),
+      isPrimary: details?.isPrimary ?? !!event.isPrimary,
+      bubbles: true,
+      cancelable: false,
+    }));
+  }
+
+  private applyPendingPointerCapture(pointerId: number): void {
+    if (!this.pendingPointerCaptureTargets.has(pointerId)) {
+      if (this.pointerCaptureTargets.get(pointerId)?.isConnected === false) {
+        this.pendingPointerCaptureTargets.set(pointerId, null);
+      } else return;
+    }
+    let next = this.pendingPointerCaptureTargets.get(pointerId) ?? null;
+    if (next?.isConnected === false) next = null;
+    this.pendingPointerCaptureTargets.delete(pointerId);
+    const previous = this.pointerCaptureTargets.get(pointerId) ?? null;
+    if (previous === next) return;
+    if (previous) {
+      this.pointerCaptureTargets.delete(pointerId);
+      this.dispatchPointerCaptureEvent('lostpointercapture', previous, pointerId, {});
+    }
+    if (next && this.activePointers.has(pointerId)) {
+      this.pointerCaptureTargets.set(pointerId, next);
+      this.dispatchPointerCaptureEvent('gotpointercapture', next, pointerId, {});
+    }
   }
 
   private on(target: any, type: string, fn: (e: any) => void, opts?: any) {
@@ -43,11 +205,81 @@ export class InputController {
 
     const toDoc = (e: { clientX: number; clientY: number }) => {
       const rect = canvas.getBoundingClientRect();
-      const clientX = (e.clientX - rect.left) * (canvas.width / rect.width / (window.devicePixelRatio || 1));
-      const clientY = (e.clientY - rect.top) * (canvas.height / rect.height / (window.devicePixelRatio || 1));
+      const clientX = (e.clientX - rect.left) * (canvas.width / rect.width / (this.engine.dpr || window.devicePixelRatio || 1));
+      const clientY = (e.clientY - rect.top) * (canvas.height / rect.height / (this.engine.dpr || window.devicePixelRatio || 1));
       const scroll = this.engine.rootScroll;
       return { clientX, clientY, docX: clientX + scroll.x, docY: clientY + scroll.y };
     };
+
+    const dispatchPointer = (type: string, e: any) => {
+      const p = toDoc(e);
+      const pointerId = Number(e.pointerId);
+      const validPointerId = Number.isSafeInteger(pointerId) && pointerId >= 0;
+      if (type === 'pointerdown' && validPointerId) {
+        this.activePointers.add(pointerId);
+        this.pointerDetails.set(pointerId, {
+          pointerType: typeof e.pointerType === 'string' ? e.pointerType : '',
+          isPrimary: !!e.isPrimary,
+        });
+      } else if (validPointerId) this.applyPendingPointerCapture(pointerId);
+
+      const hit = this.hit(p);
+      const target = (validPointerId ? this.pointerCaptureTargets.get(pointerId) : null)
+        ?? hit?.element ?? this.engine.document?.documentElement ?? null;
+      if (!target) return;
+      const accepted = dispatchEvent(target, new EngineEvent(type, {
+        clientX: p.clientX, clientY: p.clientY, pageX: p.docX, pageY: p.docY,
+        pointerId: e.pointerId, pointerType: e.pointerType, isPrimary: e.isPrimary,
+        width: e.width, height: e.height, pressure: e.pressure,
+        tangentialPressure: e.tangentialPressure, tiltX: e.tiltX, tiltY: e.tiltY, twist: e.twist,
+        button: e.button, buttons: e.buttons,
+        altKey: e.altKey, ctrlKey: e.ctrlKey, shiftKey: e.shiftKey, metaKey: e.metaKey,
+        bubbles: true, cancelable: type === 'pointerdown' || type === 'pointerup',
+      }));
+      if (!accepted) e.preventDefault?.();
+
+      if ((type === 'pointerup' || type === 'pointercancel') && validPointerId) {
+        const captured = this.pointerCaptureTargets.get(pointerId);
+        this.pendingPointerCaptureTargets.delete(pointerId);
+        this.activePointers.delete(pointerId);
+        this.pointerDetails.delete(pointerId);
+        this.pointerCaptureTargets.delete(pointerId);
+        if (captured) this.dispatchPointerCaptureEvent('lostpointercapture', captured, pointerId, e);
+      }
+
+      if (e.pointerType !== 'touch' || !validPointerId) return;
+      const identifier = pointerId;
+      const previous = this.activeTouchPoints.get(identifier);
+      if (type !== 'pointerdown' && !previous) return;
+      const touchTarget = previous?.target ?? target;
+      const touch: ActiveTouchPoint = {
+        identifier, target: touchTarget,
+        screenX: Number(e.screenX) || 0, screenY: Number(e.screenY) || 0,
+        clientX: p.clientX, clientY: p.clientY, pageX: p.docX, pageY: p.docY,
+        radiusX: Math.max(0, Number(e.width) || 1) / 2,
+        radiusY: Math.max(0, Number(e.height) || 1) / 2,
+        rotationAngle: Number(e.twist) || 0,
+        force: Math.max(0, Math.min(1, Number(e.pressure) || 0)),
+      };
+      const touchType = type === 'pointerdown' ? 'touchstart'
+        : type === 'pointermove' ? 'touchmove'
+          : type === 'pointerup' ? 'touchend' : 'touchcancel';
+      if (type === 'pointerdown' || type === 'pointermove') this.activeTouchPoints.set(identifier, touch);
+      else this.activeTouchPoints.delete(identifier);
+      const touches = [...this.activeTouchPoints.values()].slice(0, 10);
+      const touchAccepted = dispatchEvent(touchTarget, new EngineEvent(touchType, {
+        clientX: p.clientX, clientY: p.clientY, pageX: p.docX, pageY: p.docY,
+        touches,
+        targetTouches: touches.filter(item => item.target === touchTarget),
+        changedTouches: [touch],
+        bubbles: true, cancelable: true,
+      }));
+      if (!touchAccepted) e.preventDefault?.();
+    };
+
+    for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) {
+      this.on(canvas, type, event => dispatchPointer(type, event));
+    }
 
     this.on(canvas, 'mousemove', (e: MouseEvent) => {
       const p = toDoc(e);
@@ -221,6 +453,24 @@ export class InputController {
         e.preventDefault();
         return;
       }
+      if (notPrevented && focused && (focused.tagName === 'video' || focused.tagName === 'audio') && focused.hasAttribute('controls')) {
+        const session = this.engine.media.get(focused);
+        if (session) {
+          const media = session.media;
+          let handled = true;
+          if (e.key === ' ' || e.key === 'Enter') {
+            if (media.paused) void session.play().catch(() => {}); else session.pause();
+          } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+            media.volume = Math.max(0, Math.min(1, media.volume + (e.key === 'ArrowUp' ? 0.1 : -0.1)));
+            media.muted = false;
+          } else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && Number.isFinite(media.duration)) {
+            media.currentTime = Math.max(0, Math.min(media.duration, media.currentTime + (e.key === 'ArrowRight' ? 5 : -5)));
+          } else if (e.key.toLowerCase() === 'm') {
+            media.muted = !media.muted;
+          } else handled = false;
+          if (handled) { e.preventDefault(); return; }
+        }
+      }
       // tecla /: foco a búsqueda (la página puede manejarla)
       if (notPrevented) {
         // acciones de teclado por defecto: espacio activa botón enfocado
@@ -247,7 +497,7 @@ export class InputController {
     canvas.tabIndex = 0;
     canvas.style.outline = 'none';
     this.on(canvas, 'mousedown', () => {
-      setTimeout(() => canvas.focus(), 0);
+      this.engine.scheduleTimeout(() => canvas.focus(), 0);
     });
   }
 
@@ -306,7 +556,7 @@ export class InputController {
 
     (input as any)._caret = caret;
     if (changed) {
-      input.value = value;
+      input._setValueFromUserInput(value);
       const inputEv = new EngineEvent('input', { data: e.key, inputType: 'insertText', bubbles: true, cancelable: false });
       dispatchEvent(input, inputEv);
     }
@@ -329,8 +579,23 @@ export class InputController {
 
   /** Acciones por defecto tras un click no prevenido. */
   defaultClickAction(el: Element, p: { clientX: number; clientY: number; docX: number; docY: number }) {
-    void p;
     const tag = el.tagName;
+    if ((tag === 'video' || tag === 'audio') && el.hasAttribute('controls')) {
+      const hit = this.hit(p);
+      if (hit?.element !== el || hit.localX === undefined || hit.localY === undefined) return;
+      const session = this.engine.media.get(el);
+      const box = hit.box;
+      if (session && box && hit.localY >= box.contentY + box.contentH - Math.min(40, box.contentH) && hit.localY <= box.contentY + box.contentH) {
+        const x = hit.localX - box.contentX, width = box.contentW;
+        if (x < 0 || x > width) return;
+        const media = session.media;
+        if (x < 35) { if (media.paused) void session.play().catch(() => {}); else session.pause(); }
+        else if (x >= width - 45) media.muted = !media.muted;
+        else if (width >= 150 && x >= width - 96) { media.volume = Math.max(0, Math.min(1, (x - (width - 96)) / 50)); media.muted = false; }
+        else if (Number.isFinite(media.duration) && width > 136) media.currentTime = Math.max(0, Math.min(1, (x - 35) / (width - 136))) * media.duration;
+      }
+      return;
+    }
     if (tag === 'a') {
       const href = el.getAttribute('href') ?? '';
       if (href.startsWith('#')) {
@@ -373,7 +638,7 @@ export class InputController {
     if (tag === 'button' || (tag === 'input' && ['button', 'submit', 'reset'].includes(el.type))) {
       // submit/reset implícitos
       if (el.type === 'submit' || (tag === 'button' && (!el.getAttribute('type') || el.getAttribute('type') === 'submit'))) {
-        this.submitFormOf(el);
+        this.submitFormOf(el, el);
       } else if (el.type === 'reset' || (tag === 'button' && el.getAttribute('type') === 'reset')) {
         const form = this.closestForm(el);
         if (form) {
@@ -416,22 +681,52 @@ export class InputController {
   }
 
   private closestForm(el: Element): Element | null {
+    const owner = el.form;
+    if (owner?.tagName === 'form') return owner;
     let p = el.parentElement;
     while (p && p.tagName !== 'form') p = p.parentElement;
     return p;
   }
 
-  private submitFormOf(el: Element) {
-    const form = this.closestForm(el);
+  requestSubmit(form: Element, submitter: Element | null = null): void {
+    if (form?.tagName !== 'form') throw new TypeError('requestSubmit requires a form element');
+    if (submitter) {
+      const type = String(submitter.getAttribute('type') ?? (submitter.tagName === 'button' ? 'submit' : 'text')).toLowerCase();
+      const isSubmitter = (submitter.tagName === 'button' && type === 'submit')
+        || (submitter.tagName === 'input' && (type === 'submit' || type === 'image'));
+      if (!isSubmitter || submitter.form !== form) {
+        const error = new Error('The submitter must be a submit button owned by this form');
+        error.name = 'InvalidStateError';
+        throw error;
+      }
+    }
+    this.submitFormOf(form, submitter);
+  }
+
+  submit(form: Element): void {
+    if (form?.tagName !== 'form') throw new TypeError('submit requires a form element');
+    this.submitFormOf(form, null, { dispatchSubmit: false, validate: false });
+  }
+
+  private formControls(form: Element, selector: string): Element[] {
+    const document = form.ownerDocument ?? this.engine.document;
+    return [...new Set([...document.querySelectorAll(selector), ...form.querySelectorAll(selector)])]
+      .filter(control => control.form === form);
+  }
+
+  private submitFormOf(
+    el: Element,
+    submitter: Element | null = null,
+    options: { dispatchSubmit?: boolean; validate?: boolean } = {},
+  ) {
+    const form = el.tagName === 'form' ? el : this.closestForm(el);
     if (!form) return;
-    const ev = new EngineEvent('submit', { bubbles: true, cancelable: true });
-    const notPrevented = dispatchEvent(form, ev);
-    if (!notPrevented) return;
-    // validación nativa si el form la pide
-    if (!form.hasAttribute('novalidate')) {
+    if (submitter && submitter.form !== form) submitter = null;
+    const skipValidation = form.hasAttribute('novalidate') || !!submitter?.hasAttribute('formnovalidate');
+    if (options.validate !== false && !skipValidation) {
       let firstInvalid: Element | null = null;
-      for (const input of form.querySelectorAll('input, textarea, select')) {
-        if (!input.checkValidity()) {
+      for (const input of this.formControls(form, 'input, textarea, select')) {
+        if (!this.isDisabledFormControl(input) && !input.checkValidity()) {
           if (!firstInvalid) firstInvalid = input;
           const invalidEv = new EngineEvent('invalid', {});
           dispatchEvent(input, invalidEv);
@@ -442,7 +737,99 @@ export class InputController {
         return;
       }
     }
-    this.engine.console?.log?.('[form] submit cancelado: no hay navegación en el motor', 'info');
+    if (options.dispatchSubmit !== false) {
+      const ev = new EngineEvent('submit', { bubbles: true, cancelable: true, submitter });
+      if (!dispatchEvent(form, ev)) return;
+    }
+    const rawMethod = submitter?.hasAttribute('formmethod') ? submitter.getAttribute('formmethod') : form.getAttribute('method');
+    if ((rawMethod ?? 'get').trim().toLowerCase() !== 'get') return;
+    const rawAction = submitter?.hasAttribute('formaction') ? submitter.getAttribute('formaction') : form.getAttribute('action');
+    const action = rawAction ? this.engine.resources.resolveUrl(rawAction, this.engine.currentUrl) : this.engine.currentUrl;
+    const entries = this.formEntries(form, submitter);
+    if (!entries) return;
+    const target = this.appendFormQuery(action || this.engine.currentUrl || '', entries);
+    if (target) this.engine.navigate(target);
+  }
+
+  private isDisabledFormControl(control: Element): boolean {
+    if (control.disabled) return true;
+    let parent = control.parentElement;
+    while (parent) {
+      if (parent.tagName === 'fieldset' && parent.disabled) {
+        const firstLegend = parent.children.find(child => child.tagName === 'legend');
+        if (!firstLegend?.contains(control)) return true;
+      }
+      parent = parent.parentElement;
+    }
+    return false;
+  }
+
+  private optionValue(option: Element): string {
+    const value = option.getAttribute('value');
+    return value === null ? (option.textContent ?? '').trim().replace(/\s+/g, ' ') : value;
+  }
+
+  private formEntries(form: Element, submitter: Element | null): Array<[string, string]> | null {
+    const entries: Array<[string, string]> = [];
+    const append = (name: string, value: string) => {
+      if (entries.length >= InputController.MAX_GET_FORM_ENTRIES) return false;
+      entries.push([name, value]); return true;
+    };
+    for (const control of this.formControls(form, 'input, textarea, select, button')) {
+      const name = control.getAttribute('name') ?? '';
+      if (!name || this.isDisabledFormControl(control)) continue;
+      if (control.tagName === 'button') {
+        if (control === submitter && (control.getAttribute('type') ?? 'submit').toLowerCase() === 'submit'
+          && !append(name, control.getAttribute('value') ?? '')) return null;
+        continue;
+      }
+      if (control.tagName === 'select') {
+        const options = control.querySelectorAll('option');
+        const selected = options.filter(option =>
+          (option.hasAttribute('selected') || control.value === this.optionValue(option))
+          && !option.disabled && !option.parentElement?.disabled);
+        const values = control.hasAttribute('multiple') ? selected : selected.slice(-1);
+        for (const option of values) if (!append(name, this.optionValue(option))) return null;
+        continue;
+      }
+      if (control.tagName === 'textarea') {
+        if (!append(name, String(control.value ?? '').replace(/\r\n|\r|\n/g, '\r\n'))) return null;
+        continue;
+      }
+      const type = control.type.toLowerCase();
+      if (type === 'submit') { if (control === submitter && !append(name, control.getAttribute('value') ?? '')) return null; continue; }
+      if (['button', 'reset', 'image', 'file'].includes(type)) continue;
+      if ((type === 'checkbox' || type === 'radio') && !control.checked) continue;
+      if (!append(name, String(control.value ?? ''))) return null;
+    }
+    return entries;
+  }
+
+  private appendFormQuery(action: string, entries: Array<[string, string]>): string {
+    const hashAt = action.indexOf('#');
+    const fragment = hashAt < 0 ? '' : action.slice(hashAt);
+    const head = hashAt < 0 ? action : action.slice(0, hashAt);
+    if (head.length + fragment.length > InputController.MAX_GET_FORM_URL_LENGTH) return '';
+    if (!entries.length) return action;
+    const queryAt = head.indexOf('?');
+    const existing = queryAt < 0 ? '' : head.slice(queryAt + 1);
+    const prefix = queryAt < 0 ? `${head}?` : `${head}${existing && !existing.endsWith('&') ? '&' : ''}`;
+    let totalLength = prefix.length + fragment.length;
+    const parts: string[] = [];
+    for (const [name, value] of entries) {
+      const encode = (input: string) => {
+        const wellFormed = Array.from(input, character => {
+          const point = character.codePointAt(0)!;
+          return point >= 0xd800 && point <= 0xdfff ? '\ufffd' : character;
+        }).join('');
+        return encodeURIComponent(wellFormed).replace(/[!'()*]/g, c => `%${c.charCodeAt(0).toString(16).toUpperCase()}`).replace(/%20/g, '+');
+      };
+      const part = `${encode(name)}=${encode(value)}`;
+      totalLength += part.length + (parts.length ? 1 : 0);
+      if (totalLength > InputController.MAX_GET_FORM_URL_LENGTH) return '';
+      parts.push(part);
+    }
+    return entries.length ? `${prefix}${parts.join('&')}${fragment}` : action;
   }
 
   private resetForm(form: Element) {

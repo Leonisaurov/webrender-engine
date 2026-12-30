@@ -13,7 +13,7 @@ import { parseGradient, parseLengthValue, resolveLength, parseColor, Color, Leng
 import { Box, BorderEdge, InlineFragment } from './box';
 import {
   measureText, fontMetrics, segmentText, applyTextTransform, alignedBaselineShift, inlineLineAdvance, lineStrutMetrics, FontStyle,
-  WhiteSpaceMode, layoutLines, LayoutItemInput, LineResult,
+  WhiteSpaceMode, layoutLines, LayoutItemInput, LineResult, TextBackend,
 } from '../text/metrics';
 import { computeWhiteSpaceTrimRanges, TrimmedTextRange } from '../text/white-space-trim';
 import { isTextTransformWordBoundary, parseTextTransform, transformTextCharacter } from '../text/text-transform';
@@ -68,7 +68,14 @@ function requestShapeImage(resources: any, element: Element, url: string) {
   requested.add(url);
   void resources.loadImage(url);
 }
-interface MultiColumnGeometry { count: number; columnWidth: number; gap: number }
+interface MultiColumnGeometry {
+  count: number;
+  columnWidth: number;
+  gap: number;
+  rowGap: number;
+  columnHeight: number | null;
+  wrap: boolean;
+}
 
 export const INTRINSIC_SENTINEL = 100000;
 
@@ -88,7 +95,7 @@ function transformedTextSourceMap(raw: string, transform: string, mode: WhiteSpa
   let source = '';
   const sourceRanges: Array<[number, number]> = [];
   for (let index = 0; index < raw.length;) {
-    if (mode === 'discard' && /[ \t\n\r]/.test(raw[index])) {
+    if (mode === 'discard' && /[ \t\n\r\f]/.test(raw[index])) {
       index++;
       continue;
     }
@@ -352,6 +359,10 @@ function parseAspectRatio(raw: string): number | null {
 }
 
 function intrinsicAspectRatio(el: Element): number | null {
+  if (el.tagName === 'video') {
+    const media = (el as any)._mediaSession;
+    return media?.width && media?.height ? media.width / media.height : 2;
+  }
   if (el.tagName === 'img') {
     const natural = (el as any)._loadedImage as HTMLImageElement | null;
     if (natural && natural.naturalWidth > 0 && natural.naturalHeight > 0) return natural.naturalWidth / natural.naturalHeight;
@@ -426,6 +437,7 @@ export interface FlowItems {
 }
 
 export class LayoutEngine {
+  readonly textBackend?: TextBackend;
   viewport: ViewportInfo;
   rootFontSize = 16;
   counterStyles = new Map<string, CounterStyleDefinition>();
@@ -445,8 +457,9 @@ export class LayoutEngine {
   /** elementos fixed con CB = viewport (colección raíz para pintar) */
   rootAbsoluteBoxes: Box[] = [];
 
-  constructor(viewport: ViewportInfo) {
+  constructor(viewport: ViewportInfo, textBackend?: TextBackend) {
     this.viewport = { ...viewport };
+    this.textBackend = textBackend;
   }
 
   whiteSpaceTrimRange(text: Text): TrimmedTextRange {
@@ -982,7 +995,7 @@ export class LayoutEngine {
     const verticalInlineFlow = hasVerticalWriting && !flow.seq.some(item => item.kind === 'block');
     const verticalInlineExtent = height0 ?? Math.max(0,
       (cb.availableHeight ?? cb.height ?? this.viewport.height) - padH - borderH);
-    const multiColumns = verticalInlineFlow ? null : this.multiColumnGeometry(cs, innerW);
+    const multiColumns = verticalInlineFlow ? null : this.multiColumnGeometry(cs, innerW, height0);
     const flowWidth = multiColumns?.columnWidth ?? (verticalInlineFlow ? verticalInlineExtent : innerW);
     const formattingContextRoot = opts?.isFormattingContextRoot || containerType !== 'normal' ||
       cs.hasContainment('layout') || !!multiColumns;
@@ -1012,7 +1025,7 @@ export class LayoutEngine {
         x: contentX, y: contentY, width: flowWidth, blockWidth: verticalInlineFlow ? innerW : undefined,
         cbHeight: ownDefiniteHeight, cb,
         lineRegion: verticalInlineFlow ? undefined : this.floatLineRegion(cb.floats ?? [], contentX, contentY, flowWidth,
-          cs.lineHeight ?? fontMetrics(this.fontStyleOf(cs)).lineHeight),
+          cs.lineHeight ?? fontMetrics(this.fontStyleOf(cs), this.textBackend).lineHeight),
       });
     } else {
       contentH = 0;
@@ -1029,7 +1042,7 @@ export class LayoutEngine {
     }
     // controles de formulario sin altura explícita: una línea de texto
     if (explicitH === null && (el.tagName === 'input' || el.tagName === 'select')) {
-      const fm = fontMetrics(this.fontStyleOf(cs));
+      const fm = fontMetrics(this.fontStyleOf(cs), this.textBackend);
       contentH = Math.max(contentH, fm.lineHeight);
     }
     // Un textarea vacío no tiene hijos DOM que le den altura. Su altura
@@ -1037,7 +1050,7 @@ export class LayoutEngine {
     if (explicitH === null && el.tagName === 'textarea') {
       const rawRows = parseInt(el.getAttribute('rows') ?? '2', 10);
       const rows = Number.isFinite(rawRows) ? Math.max(1, rawRows) : 2;
-      contentH = Math.max(contentH, rows * fontMetrics(this.fontStyleOf(cs)).lineHeight);
+      contentH = Math.max(contentH, rows * fontMetrics(this.fontStyleOf(cs), this.textBackend).lineHeight);
     }
 
     // Los márgenes inferiores pueden colapsar a través de bloques anidados
@@ -1055,6 +1068,8 @@ export class LayoutEngine {
       const ratioWidth = cs.boxSizing === 'border-box' ? width + padW + borderW : width;
       const ratioHeight = ratioWidth / preferredRatio;
       height = cs.boxSizing === 'border-box' ? Math.max(0, ratioHeight - padH - borderH) : ratioHeight;
+    } else if (el.tagName === 'audio') {
+      height = 54;
     } else if (el.tagName === 'img' && width > 0) {
       height = 0;
     } else {
@@ -1118,7 +1133,7 @@ export class LayoutEngine {
     // have a compact intrinsic size; treating an auto-width radio as a block
     // expanded it to the full line and inflated the surrounding label.
     if (tag === 'input') return true;
-    if (tag === 'img' || tag === 'canvas' || tag === 'video' || tag === 'textarea') return true;
+    if (tag === 'img' || tag === 'canvas' || tag === 'video' || tag === 'audio' || tag === 'textarea') return true;
     return false;
   }
 
@@ -1155,6 +1170,9 @@ export class LayoutEngine {
   shiftBox(box: Box, dx: number, dy: number) {
     box.x += dx;
     box.y += dy;
+    if (box.multiColumnFragments) {
+      for (const fragment of box.multiColumnFragments) { fragment.x += dx; fragment.y += dy; }
+    }
     for (const f of box.fragments) {
       f.x += dx; f.y += dy;
       if (f.inlineDecoration) {
@@ -1183,7 +1201,7 @@ export class LayoutEngine {
     return display === 'inline-block' || display === 'inline-flex' || display === 'inline-grid';
   }
   isReplaced(el: Element): boolean {
-    return ['img', 'canvas', 'video', 'svg', 'button', 'select', 'textarea', 'input'].includes(el.tagName);
+    return ['img', 'canvas', 'video', 'audio', 'svg', 'button', 'select', 'textarea', 'input'].includes(el.tagName);
   }
 
   flowItemsOf(el: Element): FlowItems {
@@ -1263,7 +1281,7 @@ export class LayoutEngine {
         continue;
       }
       inlineBuffer.push({ node: textNode, style: parentStyle, itemType: 'text' });
-      cursorX += measureText(applyTextTransform(text, parentStyle.textTransform), this.fontStyleOf(parentStyle));
+      cursorX += measureText(applyTextTransform(text, parentStyle.textTransform), this.fontStyleOf(parentStyle), false, this.textBackend);
     }
     flushInline(true);
     this.flowItemsCache.set(el, items);
@@ -1604,7 +1622,7 @@ export class LayoutEngine {
         anonBox.y = runY;
         anonBox.display = 'block';
         const lineRegion = this.floatLineRegion([...(geom.cb.floats ?? []), ...floatRects], geom.x, runY, geom.width,
-          parentCs.lineHeight ?? fontMetrics(this.fontStyleOf(parentCs)).lineHeight);
+          parentCs.lineHeight ?? fontMetrics(this.fontStyleOf(parentCs), this.textBackend).lineHeight);
         const nextBlock = flow.seq[seqIndex + 1];
         const runH = this.layoutInlineRun(anonBox, el, el._computedStyle as ComputedStyle, run, {
           x: geom.x, y: runY, width: geom.width, cbHeight: geom.cbHeight, cb: geom.cb,
@@ -1740,7 +1758,7 @@ export class LayoutEngine {
     return contentEnd - geom.y;
   }
 
-  private multiColumnGeometry(cs: ComputedStyle, contentWidth: number): MultiColumnGeometry | null {
+  private multiColumnGeometry(cs: ComputedStyle, contentWidth: number, containerHeight: number | null): MultiColumnGeometry | null {
     const countRaw = cs.get('column-count') || 'auto';
     const widthRaw = cs.get('column-width') || 'auto';
     if (countRaw === 'auto' && widthRaw === 'auto') return null;
@@ -1757,7 +1775,16 @@ export class LayoutEngine {
     const count = Math.min(1000, parsedCount === null ? widthBasedCount ?? 1
       : widthBasedCount === null ? parsedCount : Math.min(parsedCount, widthBasedCount));
     const columnWidth = Math.max(0, (contentWidth - gap * (count - 1)) / count);
-    return { count, columnWidth, gap };
+    const rowGapRaw = cs.get('row-gap') || 'normal';
+    // In multicol, `normal` resolves to 1em (unlike grid and flex).
+    const rowGap = rowGapRaw === 'normal' ? cs.fontSizePx
+      : Math.max(0, this.resolveLen(cs, rowGapRaw, contentWidth, containerHeight ?? undefined, 'y') ?? 0);
+    const columnHeightRaw = cs.get('column-height') || 'auto';
+    const columnHeight = columnHeightRaw === 'auto' ? containerHeight
+      : Math.max(0, this.resolveLen(cs, columnHeightRaw, contentWidth, containerHeight ?? undefined, 'y') ?? 0);
+    const columnWrap = cs.get('column-wrap') || 'auto';
+    const wrap = columnWrap === 'wrap' || columnWrap === 'auto' && columnHeightRaw !== 'auto';
+    return { count, columnWidth, gap, rowGap, columnHeight, wrap };
   }
 
   /** Distributes laid-out lines and block children through column fragmentainers. */
@@ -1765,7 +1792,7 @@ export class LayoutEngine {
     box: Box, contentX: number, contentY: number, contentWidth: number,
     columns: MultiColumnGeometry, contentHeight: number, explicitHeight: number | null, fill: string,
   ): number {
-    const { count, columnWidth, gap } = columns;
+    const { count, columnWidth, gap, rowGap } = columns;
     box.columns = { count, width: columnWidth, gap };
     box.columnRules = [];
     if (count < 2) return contentHeight;
@@ -1797,10 +1824,21 @@ export class LayoutEngine {
     if (fill !== 'auto' && explicitHeight === null && box.lines.length > 0) {
       targetHeight = balanceHeight(box.lineInfos.map(line => line.height), targetHeight);
     }
-    let rowY = contentY;
-    const defaultTargetHeight = targetHeight;
+    if (columns.columnHeight !== null) targetHeight = Math.min(targetHeight, Math.max(1, columns.columnHeight));
+    const rowColumnHeight = columns.columnHeight ?? targetHeight;
     const hasSpanner = box.children.some(child => child.style.get('column-span') === 'all');
-    const remainingHeight = () => explicitHeight === null ? Infinity : Math.max(0, explicitHeight - (rowY - contentY));
+    // Wrapped column sets may be separated by column spanners. A spanner
+    // closes the current row/set below; content after it starts a fresh set.
+    const wrapColumns = columns.wrap && count > 1;
+    // Keep the wrapped row's nominal geometry separate from the actual
+    // continuation point left by a spanner that crosses a row boundary.
+    // A later row can begin at rowY while its first fragment starts at
+    // flowCursor, so neither value can safely stand in for the other.
+    let rowY = contentY;
+    let flowCursor = contentY;
+    let lineStartY = contentY;
+    const defaultTargetHeight = targetHeight;
+    const remainingHeight = () => explicitHeight === null ? Infinity : Math.max(0, explicitHeight - (lineStartY - contentY));
     let column = 0;
     // `used` is the block-flow cursor inside each column. Floats do not move
     // that cursor; `extent` separately tracks their contribution to the
@@ -1812,7 +1850,17 @@ export class LayoutEngine {
     const ruleStyle = box.style.get('column-rule-style');
     const hasRule = ruleStyle !== 'none' && ruleStyle !== 'hidden' && ruleStyle !== '';
     const visibility = box.style.get('column-rule-visibility-items');
-    const occupancy = hasRule && visibility !== 'all' ? Array<number>(count).fill(0) : null;
+    const rowRuleStyle = box.style.get('row-rule-style');
+    const hasRowRule = rowRuleStyle !== 'none' && rowRuleStyle !== 'hidden' && rowRuleStyle !== '';
+    const rowVisibility = box.style.get('row-rule-visibility-items');
+    const occupancy = (hasRule && visibility !== 'all' || wrapColumns && hasRowRule && rowVisibility !== 'all')
+      ? Array<number>(count).fill(0) : null;
+    if (hasRowRule && wrapColumns) box.rowRules = [];
+    else box.rowRules = undefined;
+    const pendingRowRule: { current: { occupancy: number[]; y: number; index: number } | null } = { current: null };
+    let rowIndex = 0;
+    let hasSeenSpanner = false;
+    let previousSpannerCrossedRow = false;
     const continuous = hasRule && box.style.get('column-rule-break') === 'none';
     const lastRuleByGap = continuous ? new Map<number, Box['columnRules'][number]>() : null;
     const decorateOverflow = hasRule && hasSpanner && visibility === 'all';
@@ -1831,23 +1879,67 @@ export class LayoutEngine {
       box.columnRules.push(rule);
       lastRuleByGap?.set(index, rule);
     };
-    const recordRules = (height: number) => {
+    const recordRules = (height: number, startY = lineStartY) => {
       if (!hasRule || height <= 0) return;
       const gapCount = used.length - 1;
       if (decorateOverflow) overflowGapCount = Math.max(overflowGapCount, gapCount);
       const lineGapCount = decorateOverflow ? Math.min(gapCount, count - 1) : gapCount;
       for (let i = 0; i < lineGapCount; i++) {
-        if (occupancy) {
+        if (occupancy && visibility !== 'all') {
           const before = occupancy[i] > 0, after = occupancy[i + 1] > 0;
           if (visibility === 'around' ? !before && !after : !before || !after) continue;
         }
-        recordRule(i, rowY - box.y, height, gapCount);
+        recordRule(i, startY - box.y, height, gapCount);
+      }
+    };
+    const recordWrappedRowRules = (before: number[], after: number[], y: number, index: number) => {
+      if (!hasRowRule || !box.rowRules || rowGap <= 0 || !after.some(value => value > 0) && rowVisibility !== 'all') return;
+      if (box.rowRules.some(rule => !rule.vertical && Math.abs(rule.y - y) < 1e-7 && rule.index === index)) return;
+      // `all` decorates the complete row edge, including the column gaps.
+      // `around` and `between` remain item-aware: draw only the column-width
+      // segments adjacent to content in the corresponding columns.
+      const rule = { y, vertical: false, index, gapCount: Math.max(1, index + 1) };
+      if (rowVisibility === 'all') {
+        box.rowRules.push({
+          x: contentX - box.x,
+          ...rule,
+          length: count * columnWidth + Math.max(0, count - 1) * gap,
+        });
+        return;
+      }
+      for (let i = 0; i < count; i++) {
+        const occupiedBefore = before[i] > 0;
+        const occupiedAfter = after[i] > 0;
+        if (rowVisibility === 'around' && !occupiedBefore && !occupiedAfter) continue;
+        if (rowVisibility === 'between' && (!occupiedBefore || !occupiedAfter)) continue;
+        box.rowRules.push({
+          x: contentX - box.x + i * (columnWidth + gap),
+          ...rule,
+          length: columnWidth,
+        });
       }
     };
     const nextColumn = () => {
-      // A definite column height creates additional overflow columns after
-      // the requested count. The count sets the initial fragmentainer group;
-      // it is not a cap on how much content can be laid out horizontally.
+      if (column + 1 >= used.length && wrapColumns) {
+        const currentOccupancy = occupancy ? [...occupancy] : used.map(value => value > 0 ? 1 : 0);
+        if (maxUsed() > 0) recordRules(hasSeenSpanner ? Math.max(0, rowY + rowColumnHeight - lineStartY) : rowColumnHeight);
+        if (pendingRowRule.current) {
+          recordWrappedRowRules(pendingRowRule.current.occupancy, currentOccupancy, pendingRowRule.current.y, pendingRowRule.current.index);
+        }
+        pendingRowRule.current = { occupancy: currentOccupancy,
+          y: rowY - box.y + rowColumnHeight + rowGap / 2, index: rowIndex };
+        rowIndex++;
+        lastEnd = Math.max(lastEnd, rowY + rowColumnHeight);
+        rowY += rowColumnHeight + rowGap;
+        lineStartY = Math.max(rowY, flowCursor);
+        used = Array<number>(count).fill(0);
+        extent = Array<number>(count).fill(0);
+        floatExtent = Array<number>(count).fill(0);
+        occupancy?.fill(0);
+        column = 0;
+        return true;
+      }
+      // Without column wrapping, overflow columns remain in the same row.
       if (column + 1 >= used.length) {
         used.push(0);
         extent.push(0);
@@ -1859,6 +1951,23 @@ export class LayoutEngine {
     };
     const columnX = (index: number) => contentX + index * (columnWidth + gap);
     const avoidsColumnBreak = (value: string) => value === 'avoid' || value === 'avoid-column';
+    const wrappedLineHeight = (start: number) => {
+      let tallestFragment = 0;
+      for (let index = start; index < box.children.length; index++) {
+        const child = box.children[index];
+        if (child.style.get('column-span') === 'all') break;
+        if (child.lines.length > 0 && child.children.every(atomic => atomic.isAtomicInline)) {
+          tallestFragment = Math.max(tallestFragment,
+            ...child.lineInfos.map(line => line.height));
+        } else {
+          tallestFragment = Math.max(tallestFragment,
+            child.marginTop + child.height + child.marginBottom);
+        }
+      }
+      return Math.max(1, Math.min(remainingHeight(), rowColumnHeight,
+        defaultTargetHeight, tallestFragment || defaultTargetHeight));
+    };
+
     const columnLineHeight = (start: number) => {
       const heights: number[] = [];
       let total = 0, tallest = 0;
@@ -1905,44 +2014,69 @@ export class LayoutEngine {
       if (lineCount === 0) return;
       const originalY = owner.y;
       const runHeight = owner.lineInfos.slice(0, lineCount).reduce((sum, line) => sum + line.height, 0);
-      if (!avoidBreakBefore && used[column] > 0 && runHeight <= targetHeight && used[column] + runHeight > targetHeight) nextColumn();
-      const linesByColumn = Array<number>(used.length).fill(0);
-      const lineIndicesByColumn: number[][] = Array.from({ length: used.length }, () => []);
+      const widows = Math.max(1, Number.parseInt(owner.style.get('widows') || '2', 10) || 2);
+      const orphans = Math.max(1, Number.parseInt(owner.style.get('orphans') || '2', 10) || 2);
+      const orphanMinimumHeight = owner.lineInfos.slice(0, Math.min(orphans, lineCount))
+        .reduce((sum, line) => sum + line.height, 0);
+      // If the remaining space cannot hold the minimum first fragment, move
+      // the whole block before placing any line. Only blocks taller than a
+      // fragmentainer reach this check; short blocks still move as a unit.
+      const requiredStartHeight = runHeight <= targetHeight ? runHeight : orphanMinimumHeight;
+      if (!avoidBreakBefore && used[column] > 0 && used[column] + requiredStartHeight > targetHeight + 0.001) {
+        nextColumn();
+      }
+      let linesByColumn = Array<number>(used.length).fill(0);
+      let lineIndicesByColumn: number[][] = Array.from({ length: used.length }, () => []);
+      let trackedRowIndex = rowIndex;
+      const resetLineFragmentCounters = () => {
+        if (trackedRowIndex === rowIndex) return;
+        // `widows` and `orphans` constrain fragments within each column, not
+        // the same numbered column in a preceding wrapped row.
+        trackedRowIndex = rowIndex;
+        linesByColumn = Array<number>(used.length).fill(0);
+        lineIndicesByColumn = Array.from({ length: used.length }, () => []);
+      };
+      resetLineFragmentCounters();
       for (let lineIndex = 0; lineIndex < lineCount; lineIndex++) {
+        resetLineFragmentCounters();
         const info = owner.lineInfos[lineIndex];
         const lineHeight = info.height;
         const remaining = lineCount - lineIndex;
-        const widows = Math.max(1, Number.parseInt(owner.style.get('widows') || '2', 10) || 2);
-        const orphans = Math.max(1, Number.parseInt(owner.style.get('orphans') || '2', 10) || 2);
+
         const fits = used[column] + lineHeight <= targetHeight + 0.001;
         if (!fits && used[column] > 0) {
           if (lineIndex === 0 && avoidBreakBefore) {
             // Honor an avoided break before this block even if its first line overfills.
           } else if (lineIndex > 0 && remaining < widows) {
-            // Move the minimum number of already placed lines forward so the
-            // final fragment has enough widows, while preserving `orphans` in
-            // the current column whenever the constraints allow it.
+            // Move the minimum trailing lines before advancing. This matters
+            // when nextColumn() wraps: row occupancy/rules must be recorded
+            // after those lines have left the preceding row, not before.
             const sourceColumn = column;
             const moveCount = Math.min(widows - remaining,
               Math.max(0, lineIndicesByColumn[sourceColumn].length - orphans));
             if (moveCount > 0) {
-              nextColumn();
-              while (lineIndicesByColumn.length <= column) lineIndicesByColumn.push([]);
-              while (linesByColumn.length <= column) linesByColumn.push(0);
-              for (let moved = 0; moved < moveCount; moved++) {
-                const movedLineIndex = lineIndicesByColumn[sourceColumn].pop()!;
+              const movedLineIndices = lineIndicesByColumn[sourceColumn].splice(-moveCount);
+              linesByColumn[sourceColumn] -= moveCount;
+              for (const movedLineIndex of movedLineIndices) {
                 const movedHeight = owner.lineInfos[movedLineIndex].height;
-                const targetY = rowY + used[column];
-                shiftLine(owner, movedLineIndex, columnX(column) - columnX(sourceColumn),
-                  targetY - owner.lineInfos[movedLineIndex].y);
                 used[sourceColumn] = Math.max(0, used[sourceColumn] - movedHeight);
                 extent[sourceColumn] = Math.max(used[sourceColumn], floatExtent[sourceColumn]);
-                linesByColumn[sourceColumn]--;
+                if (occupancy) occupancy[sourceColumn] = Math.max(0, occupancy[sourceColumn] - 1);
+              }
+              nextColumn();
+              resetLineFragmentCounters();
+              while (lineIndicesByColumn.length <= column) lineIndicesByColumn.push([]);
+              while (linesByColumn.length <= column) linesByColumn.push(0);
+              for (const movedLineIndex of movedLineIndices) {
+                const movedHeight = owner.lineInfos[movedLineIndex].height;
+                const targetY = lineStartY + used[column];
+                shiftLine(owner, movedLineIndex, columnX(column) - columnX(sourceColumn),
+                  targetY - owner.lineInfos[movedLineIndex].y);
                 lineIndicesByColumn[column].push(movedLineIndex);
                 linesByColumn[column]++;
                 used[column] += movedHeight;
                 extent[column] = Math.max(extent[column], used[column]);
-                if (occupancy) { occupancy[sourceColumn]--; occupancy[column]++; }
+                if (occupancy) occupancy[column]++;
               }
             }
           } else if (linesByColumn[column] > 0 && linesByColumn[column] < orphans) {
@@ -1951,7 +2085,7 @@ export class LayoutEngine {
             nextColumn();
           }
         }
-        const targetY = rowY + used[column];
+        const targetY = lineStartY + used[column];
         const dx = columnX(column) - contentX;
         const dy = targetY - info.y;
         shiftLine(owner, lineIndex, dx, dy);
@@ -1963,7 +2097,7 @@ export class LayoutEngine {
         linesByColumn[column]++;
         lineIndicesByColumn[column].push(lineIndex);
       }
-      lastEnd = Math.max(lastEnd, rowY + maxUsed());
+      lastEnd = Math.max(lastEnd, lineStartY + maxUsed());
       if (owner !== box) {
         owner.x = contentX; owner.y = originalY;
         owner.width = columnWidth; owner.contentW = columnWidth;
@@ -1976,10 +2110,10 @@ export class LayoutEngine {
       // A text-only multicol container stores its own line boxes.
       moveInlineLines(box);
       const rowHeight = maxUsed();
-      recordRules(explicitHeight !== null ? Math.max(rowHeight, explicitHeight) : rowHeight);
-      lastEnd = Math.max(lastEnd, rowY + rowHeight);
+      recordRules(wrapColumns ? rowColumnHeight : explicitHeight !== null ? Math.max(rowHeight, explicitHeight) : rowHeight);
+      lastEnd = Math.max(lastEnd, lineStartY + rowHeight);
     } else {
-      if (hasSpanner) targetHeight = columnLineHeight(0);
+      if (hasSpanner && !wrapColumns) targetHeight = columnLineHeight(0);
       let avoidBreakAfterPrevious = false;
       for (const [childIndex, child] of box.children.entries()) {
         const childStyle = child.style;
@@ -1989,23 +2123,119 @@ export class LayoutEngine {
 
         if (childStyle.get('column-span') === 'all') {
           const filled = maxUsed();
-          recordRules(filled);
-          const spanY = rowY + filled + child.marginTop;
+          let spanY: number;
+          if (wrapColumns) {
+            const currentOccupancy = occupancy ? [...occupancy] : used.map(value => value > 0 ? 1 : 0);
+            const currentRowOccupied = currentOccupancy.some(value => value > 0) || filled > 0;
+            // A row boundary from the preceding row is real only when this
+            // row also contains content. Do not draw a row rule into the
+            // spanner line itself.
+            if (currentRowOccupied && pendingRowRule.current) {
+              recordWrappedRowRules(pendingRowRule.current.occupancy, currentOccupancy, pendingRowRule.current.y, pendingRowRule.current.index);
+            }
+            pendingRowRule.current = null;
+            // Keep a partial row's nominal end independent from the block
+            // continuation. A spanner stays in the current row when its
+            // margin box fits in the remaining column block-size; otherwise
+            // it begins after the row and its gap.
+            const rowEnd = rowY + rowColumnHeight;
+            const rowBoundary = rowEnd + rowGap;
+            const spannerOuterHeight = child.marginTop + child.height + child.marginBottom;
+            const occupiedEnd = lineStartY + filled;
+            const remainingInRow = Math.max(0, rowEnd - occupiedEnd);
+            const flowStart = currentRowOccupied ? occupiedEnd : Math.max(lineStartY, flowCursor);
+            const remainingForSpanner = Math.max(0, rowEnd - flowStart);
+            const spanStart = spannerOuterHeight <= remainingForSpanner + 0.001
+              ? flowStart : Math.max(rowBoundary, flowStart);
+            const spanEnd = spanStart + spannerOuterHeight;
+            const nextIsSpanner = box.children[childIndex + 1]?.style.get('column-span') === 'all';
+            if (currentRowOccupied) {
+              if (!hasSeenSpanner) {
+                const firstLineEnd = spanStart < rowBoundary - 0.001 &&
+                  spanEnd >= rowEnd - 0.001 && !nextIsSpanner ? rowBoundary : rowEnd;
+                recordRules(Math.max(0, firstLineEnd - lineStartY));
+              } else if (previousSpannerCrossedRow) {
+                if (rowGap === 0 && spanStart >= rowBoundary - 0.001) {
+                  recordRules(Math.max(0, rowEnd - lineStartY));
+                } else if (spanStart >= rowBoundary - 0.001) {
+                  recordRules(0);
+                } else if (spanEnd >= rowEnd - 0.001 && !nextIsSpanner) {
+                  recordRules(Math.max(0, rowBoundary - spanEnd), spanEnd);
+                } else {
+                  recordRules(0);
+                }
+              } else if (spanStart >= rowBoundary - 0.001) {
+                recordRules(Math.max(0, rowEnd - lineStartY));
+              } else {
+                const lineEnd = spanEnd >= rowEnd - 0.001 && !nextIsSpanner ? rowBoundary : rowEnd;
+                recordRules(Math.max(0, lineEnd - lineStartY));
+              }
+            }
+            spanY = spanStart + child.marginTop;
+          } else {
+            recordRules(filled);
+            spanY = rowY + filled + child.marginTop;
+          }
+          const nominalSpanStart = spanY - child.marginTop;
+          const rowBoundary = rowY + rowColumnHeight + rowGap;
+          const currentRowEnd = rowY + rowColumnHeight;
+          if (wrapColumns && hasSeenSpanner && hasRowRule && rowGap > 0 &&
+              (nominalSpanStart >= currentRowEnd - 0.001 || Math.abs(nominalSpanStart - rowY) < 0.001)) {
+            const occupied = occupancy ? [...occupancy] : used.map(value => value > 0 ? 1 : 0);
+            const boundaryY = nominalSpanStart >= currentRowEnd - 0.001
+              ? rowY + rowColumnHeight + rowGap / 2 : rowY - rowGap / 2;
+            recordWrappedRowRules(occupied, occupied, boundaryY - box.y, rowIndex);
+          }
+          if (wrapColumns && hasRowRule && rowVisibility === 'all' &&
+              nominalSpanStart >= rowBoundary - 0.001) {
+            recordWrappedRowRules(Array<number>(count).fill(0), Array<number>(count).fill(0),
+              rowY - box.y + rowColumnHeight + rowGap / 2, rowIndex);
+          }
           const dx = contentX - child.x;
           const dy = spanY - child.y;
           this.shiftBox(child, dx, dy);
           if (continuous) {
             const length = child.marginTop + child.height + child.marginBottom;
-            for (let i = 0; i < count - 1; i++) recordRule(i, rowY + filled - box.y, length, count - 1);
+            const ruleY = wrapColumns ? spanY - child.marginTop : rowY + filled;
+            for (let i = 0; i < count - 1; i++) recordRule(i, ruleY - box.y, length, count - 1);
           }
           used = Array<number>(count).fill(0);
           extent = Array<number>(count).fill(0);
           floatExtent = Array<number>(count).fill(0);
           if (occupancy) { occupancy.length = count; occupancy.fill(0); }
           column = 0;
-          rowY = spanY + child.height + child.marginBottom;
-          lastEnd = Math.max(lastEnd, rowY);
-          targetHeight = columnLineHeight(childIndex + 1);
+          const spanCrossedRowBoundary = wrapColumns &&
+            nominalSpanStart + child.marginTop + child.height + child.marginBottom >
+              rowY + rowColumnHeight + 0.001;
+          flowCursor = spanY + child.height + child.marginBottom;
+          if (wrapColumns) {
+            const rowStep = rowColumnHeight + rowGap;
+            if (rowStep > 0) {
+              const offset = Math.max(0, flowCursor - contentY);
+              const rowIndexAtCursor = Math.floor(offset / rowStep);
+              const rowOffset = offset - rowIndexAtCursor * rowStep;
+              rowY = contentY + rowIndexAtCursor * rowStep;
+              // Continuation in the inter-row gap belongs to the next row.
+              if (rowGap > 0 && rowOffset >= rowColumnHeight - 0.001) rowY += rowStep;
+            } else {
+              rowY = flowCursor;
+            }
+          } else {
+            rowY = flowCursor;
+          }
+          lineStartY = Math.max(rowY, flowCursor);
+          lastEnd = Math.max(lastEnd, flowCursor);
+          if (wrapColumns) {
+            // A new spanner starts a new column set, so its row sequence
+            // and pending gap decoration numbering restart here.
+            rowIndex = 0;
+            pendingRowRule.current = null;
+            targetHeight = wrappedLineHeight(childIndex + 1);
+          } else {
+            targetHeight = columnLineHeight(childIndex + 1);
+          }
+          previousSpannerCrossedRow = spanCrossedRowBoundary;
+          hasSeenSpanner = true;
           avoidBreakAfterPrevious = false;
           continue;
         }
@@ -2014,12 +2244,12 @@ export class LayoutEngine {
         if (floatSide === 'left' || floatSide === 'right') {
           const outerHeight = child.marginTop + child.height + child.marginBottom;
           if (!avoidBreakAtBoundary && used[column] > 0 && used[column] + outerHeight > targetHeight) nextColumn();
-          const targetY = rowY + used[column] + child.marginTop;
+          const targetY = lineStartY + used[column] + child.marginTop;
           this.shiftBox(child, columnX(column) - child.x, targetY - child.y);
           floatExtent[column] = Math.max(floatExtent[column], used[column] + outerHeight);
           extent[column] = Math.max(extent[column], floatExtent[column]);
           if (occupancy) occupancy[column]++;
-          lastEnd = Math.max(lastEnd, rowY + extent[column]);
+          lastEnd = Math.max(lastEnd, lineStartY + extent[column]);
           const breakAfter = childStyle.get('break-after');
           if ((breakAfter === 'column' || breakAfter === 'always') && used[column] > 0) nextColumn();
           avoidBreakAfterPrevious = avoidsColumnBreak(breakAfter);
@@ -2027,15 +2257,68 @@ export class LayoutEngine {
         }
 
         const breakInside = childStyle.get('break-inside');
+        const forcedFragmentHeight = child.marginTop + child.height + child.marginBottom;
+        // An unbreakable empty block may still be forced to fragment when a
+        // spanner leaves less block-size than the block's border box in the
+        // current wrapped row. Put each slice in the next column fragmentainer
+        // at that row's shared origin, then continue at the next wrapped row.
+        // This is the same forced-progress rule used for an item taller than a
+        // complete column; the ordinary keep-together path still wins whenever
+        // the item fits in the remaining row space.
+        const fragmentableEmptyBlock = child.children.length === 0 && child.lines.length === 0 &&
+          child.marginTop === 0 && child.marginBottom === 0;
+        if (wrapColumns && fragmentableEmptyBlock && used[column] > 0 && child.height <= targetHeight &&
+            forcedFragmentHeight > Math.min(targetHeight - used[column],
+              rowY + rowColumnHeight - lineStartY - used[column]) + 0.001) nextColumn();
+        if (wrapColumns && fragmentableEmptyBlock &&
+            forcedFragmentHeight > Math.min(targetHeight - used[column],
+              rowY + rowColumnHeight - lineStartY - used[column]) + 0.001) {
+          const fragments: Array<{ x: number; y: number; width: number; height: number }> = [];
+          let remaining = child.height;
+          let distributeOnRow = -1;
+          while (remaining > 0.001) {
+            const rowRemaining = rowY + rowColumnHeight - lineStartY - used[column];
+            const available = Math.min(targetHeight - used[column], rowRemaining);
+            if (available <= 0.001) {
+              const previousRow = rowIndex;
+              nextColumn();
+              if (rowIndex !== previousRow) distributeOnRow = rowIndex;
+              continue;
+            }
+            const columnsLeft = distributeOnRow === rowIndex ? used.length - column : 1;
+            const fragmentHeight = Math.min(remaining, available,
+              distributeOnRow === rowIndex ? remaining / Math.max(1, columnsLeft) : remaining);
+            const fragment = { x: columnX(column), y: lineStartY + used[column],
+              width: child.width, height: fragmentHeight };
+            fragments.push(fragment);
+            used[column] += fragmentHeight;
+            extent[column] = Math.max(extent[column], used[column]);
+            if (occupancy) occupancy[column]++;
+            lastEnd = Math.max(lastEnd, fragment.y + fragment.height);
+            remaining -= fragmentHeight;
+            if (remaining > 0.001) {
+              const previousRow = rowIndex;
+              nextColumn();
+              if (rowIndex !== previousRow) distributeOnRow = rowIndex;
+            }
+          }
+          const first = fragments[0];
+          this.shiftBox(child, first.x - child.x, first.y - child.y);
+          if (fragments.length > 1) child.multiColumnFragments = fragments;
+          const breakAfter = childStyle.get('break-after');
+          if ((breakAfter === 'column' || breakAfter === 'always') && used[column] > 0) nextColumn();
+          avoidBreakAfterPrevious = avoidsColumnBreak(breakAfter);
+          continue;
+        }
         if (avoidsColumnBreak(breakInside)) {
           const outerHeight = child.marginTop + child.height + child.marginBottom;
           if (!avoidBreakAtBoundary && used[column] > 0 && used[column] + outerHeight > targetHeight) nextColumn();
-          const targetY = rowY + used[column] + child.marginTop;
+          const targetY = lineStartY + used[column] + child.marginTop;
           this.shiftBox(child, columnX(column) - child.x, targetY - child.y);
           used[column] += outerHeight;
           extent[column] = Math.max(extent[column], used[column]);
           if (occupancy) occupancy[column]++;
-          lastEnd = Math.max(lastEnd, rowY + extent[column]);
+          lastEnd = Math.max(lastEnd, lineStartY + extent[column]);
           const breakAfter = childStyle.get('break-after');
           if ((breakAfter === 'column' || breakAfter === 'always') && used[column] > 0) nextColumn();
           avoidBreakAfterPrevious = avoidsColumnBreak(breakAfter);
@@ -2056,19 +2339,29 @@ export class LayoutEngine {
 
         const outerHeight = child.marginTop + child.height + child.marginBottom;
         if (!avoidBreakAtBoundary && used[column] > 0 && used[column] + outerHeight > targetHeight) nextColumn();
-        const targetY = rowY + used[column] + child.marginTop;
+        const targetY = lineStartY + used[column] + child.marginTop;
         this.shiftBox(child, columnX(column) - child.x, targetY - child.y);
         used[column] += outerHeight;
         extent[column] = Math.max(extent[column], used[column]);
         if (occupancy) occupancy[column]++;
-        lastEnd = Math.max(lastEnd, rowY + extent[column]);
+        lastEnd = Math.max(lastEnd, lineStartY + extent[column]);
         const breakAfter = childStyle.get('break-after');
         if ((breakAfter === 'column' || breakAfter === 'always') && used[column] > 0) nextColumn();
         avoidBreakAfterPrevious = avoidsColumnBreak(breakAfter);
       }
       const rowHeight = maxUsed();
-      recordRules(explicitHeight !== null ? Math.max(rowHeight, remainingHeight()) : rowHeight);
-      lastEnd = Math.max(lastEnd, rowY + rowHeight);
+      if (!wrapColumns || rowHeight > 0) {
+        const finalLineRuleHeight = Math.max(0, rowY + rowColumnHeight - lineStartY);
+        recordRules(wrapColumns ? finalLineRuleHeight : explicitHeight !== null ? Math.max(rowHeight, remainingHeight()) : rowHeight);
+      }
+      lastEnd = Math.max(lastEnd, rowY + (wrapColumns && rowHeight > 0
+        ? Math.max(rowHeight, rowColumnHeight) : rowHeight));
+    }
+    const finalPendingRowRule = pendingRowRule.current;
+    if (finalPendingRowRule) {
+      const currentOccupancy = occupancy ? [...occupancy] : used.map(value => value > 0 ? 1 : 0);
+      recordWrappedRowRules(finalPendingRowRule.occupancy, currentOccupancy,
+        finalPendingRowRule.y, finalPendingRowRule.index);
     }
     if (overflowGapCount > count - 1) {
       const length = Math.max(lastEnd - contentY, explicitHeight ?? 0);
@@ -2253,7 +2546,7 @@ export class LayoutEngine {
           const trimRange = this.whiteSpaceTrimRange(node);
           const mappedText = transformedTextSourceMap(node.data.slice(trimRange.start, trimRange.end), item.style.textTransform, ws, trimRange.start);
           const transformed = mappedText.text;
-          const words = segmentText(transformed, fontStyle, ws);
+          const words = segmentText(transformed, fontStyle, ws, this.textBackend);
           let sourceCursor = 0;
           for (const w of words) {
             const transformedStart = w.text ? transformed.indexOf(w.text, sourceCursor) : sourceCursor;
@@ -2292,8 +2585,8 @@ export class LayoutEngine {
                 const letterText = match[0];
                 const remainder = w.text.slice(letterText.length);
                 const firstFont = this.fontStyleOf(firstLetterStyle);
-                const firstWidth = measureText(letterText, firstFont);
-                w.width = firstWidth + measureText(remainder, fontStyle);
+                const firstWidth = measureText(letterText, firstFont, false, this.textBackend);
+                w.width = firstWidth + measureText(remainder, fontStyle, false, this.textBackend);
                 lineItem.firstLetter = {
                   text: letterText,
                   width: firstWidth,
@@ -2335,7 +2628,7 @@ export class LayoutEngine {
             if (childEl.tagName === 'input' && /^(text|search|email|url|tel|password|number)$/.test((childEl.getAttribute('type') || 'text').toLowerCase())) {
               // Los campos de texto nativos alinean su baseline con el texto
               // interior, unos píxeles por encima del borde inferior.
-              baselineOffset = Math.max(0, childBox.height - fontMetrics(this.fontStyleOf(childStyle)).descent) + childBox.marginBottom;
+              baselineOffset = Math.max(0, childBox.height - fontMetrics(this.fontStyleOf(childStyle), this.textBackend).descent) + childBox.marginBottom;
             }
           } else {
             // inline-block: baseline de la última línea propia si existe
@@ -2388,8 +2681,8 @@ export class LayoutEngine {
         // vertical-align super/sub del inline desplaza TODO su texto
         const va = childStyle.get('vertical-align');
         const childFont = this.fontStyleOf(childStyle);
-        const childShift = va === 'super' ? alignedBaselineShift(parentFont, childFont, 'super')
-          : va === 'sub' ? alignedBaselineShift(parentFont, childFont, 'sub')
+        const childShift = va === 'super' ? alignedBaselineShift(parentFont, childFont, 'super', this.textBackend)
+          : va === 'sub' ? alignedBaselineShift(parentFont, childFont, 'sub', this.textBackend)
           : 0;
         buildItems(innerRun, decorationSources, childEl, shift + childShift, childFont);
         const pa = (childEl as any)._pseudoAfter as Element | undefined;
@@ -2433,7 +2726,7 @@ export class LayoutEngine {
     const indentHanging = textIndentTokens.some(token => token.toLowerCase() === 'hanging');
     const indentEachLine = textIndentTokens.some(token => token.toLowerCase() === 'each-line');
     const strutStyle = this.fontStyleOf(cs);
-    const strutLineHeight = cs.lineHeight ?? fontMetrics(strutStyle).lineHeight;
+    const strutLineHeight = cs.lineHeight ?? fontMetrics(strutStyle, this.textBackend).lineHeight;
     const insideMarkerImage = cs.display === 'list-item' && cs.get('list-style-position') === 'inside'
       ? markerImageForElement(containerEl, cs)
       : null;
@@ -2443,7 +2736,7 @@ export class LayoutEngine {
     const markerStyle = (containerEl as any)._pseudoMarkerStyle as ComputedStyle | undefined;
     const markerFontStyle = markerStyle ? this.fontStyleOf(markerStyle) : strutStyle;
     const insideMarkerAdvance = insideMarkerImage ? insideMarkerImage.width + 4
-      : insideMarker ? measureText(insideMarker, markerFontStyle) + 4 : 0;
+      : insideMarker ? measureText(insideMarker, markerFontStyle, false, this.textBackend) + 4 : 0;
     const baseLineRegion = geom.lineRegion ? (index: number, yOffset: number) => geom.lineRegion!(yOffset) : undefined;
     const markerLineRegion = insideMarkerAdvance > 0
       ? (index: number, yOffset: number) => {
@@ -2472,12 +2765,12 @@ export class LayoutEngine {
         }
       : markerLineRegion;
     const needsStrutMetrics = lineItems.some(item => item.useMeasuredStrut);
-    const strutMetrics = needsStrutMetrics ? lineStrutMetrics(strutStyle, strutLineHeight) : null;
+    const strutMetrics = needsStrutMetrics ? lineStrutMetrics(strutStyle, strutLineHeight, this.textBackend) : null;
 
     const lineHeightPx = (item: LayoutItemInput): number => {
       if (item.kind === 'text') {
         const fontStyle = (item as any).style as FontStyle;
-        const fm = fontMetrics(fontStyle);
+        const fm = fontMetrics(fontStyle, this.textBackend);
         const lh = item.lineHeight ?? fm.lineHeight;
         const sameSize = Math.abs(fontStyle.size - strutStyle.size) < 0.01;
         // Different weights/styles should retain their own declared line-height.
@@ -2486,7 +2779,7 @@ export class LayoutEngine {
         // for this multiline case so the error does not accumulate per row.
         const sameFamily = fontStyle.family === strutStyle.family;
         if (containerEl.tagName === 'pre' && sameSize && !sameFamily && !(item as any).baselineShift) {
-          return inlineLineAdvance(strutStyle, fontStyle, strutLineHeight, lh) ?? lh;
+          return inlineLineAdvance(strutStyle, fontStyle, strutLineHeight, lh, this.textBackend) ?? lh;
         }
         return lh;
       }
@@ -2495,6 +2788,7 @@ export class LayoutEngine {
 
     const lines = layoutLines(lineItems as any, {
       maxWidth: geom.width,
+      textBackend: this.textBackend,
       lineRegion,
       textAlign: inlineReversed && (align === 'left' || align === 'right')
         ? (align === 'left' ? 'right' : 'left') : align,
@@ -2700,7 +2994,7 @@ export class LayoutEngine {
         if (item.kind === 'text' && item.word) {
           const text = item.word.text;
           const font = item.style ?? this.fontStyleOf(cs);
-          const metrics = fontMetrics(font);
+          const metrics = fontMetrics(font, this.textBackend);
           const orientation = orientationFor(text, font);
           const inlineY = inlinePosition(inlineOffset + item.x, item.width ?? item.word.width);
           const shift = (item as any).baselineShift ?? 0;
@@ -2792,7 +3086,7 @@ export class LayoutEngine {
       ] as [[number, number], [number, number], [number, number], [number, number]];
       const hasBorder = borders.some(edge => edge.width > 0 && edge.style !== 'none');
       if (leftEdge + rightEdge + topEdge + bottomEdge <= 0 && !hasBorder && style.backgroundColor.a <= 0) continue;
-      const metrics = fontMetrics(this.fontStyleOf(style));
+      const metrics = fontMetrics(this.fontStyleOf(style), this.textBackend);
       for (let index = 0; index < lineIndices.length; index++) {
         const fragments = byLine.get(lineIndices[index])!;
         const left = Math.min(...fragments.map(fragment => fragment.x));
@@ -2819,7 +3113,7 @@ export class LayoutEngine {
     const lines = [...new Set(sources.flatMap(source => source.textDecorationLine.split(/\s+/).filter(line => line && line !== 'none')))];
     const decoration = lines.join(' ') || 'none';
     const fontStyle = this.fontStyleOf(pStyle);
-    const words = segmentText(applyTextTransform(text, pStyle.textTransform), fontStyle, 'normal');
+    const words = segmentText(applyTextTransform(text, pStyle.textTransform), fontStyle, 'normal', this.textBackend);
     for (const w of words) {
       lineItems.push({ kind: 'text', word: w, style: fontStyle, paintStyle: pStyle, lineHeight: pStyle.lineHeight,
         decoration, decorationSources: sources, element: owner } as any);
@@ -2929,7 +3223,7 @@ export class LayoutEngine {
     if (!markerText && !markerImage) return box;
     const markerStyle = (el as any)._pseudoMarkerStyle as ComputedStyle | undefined;
     const font = this.fontStyleOf(markerStyle ?? cs);
-    const markerWidth = markerImage?.width ?? measureText(markerText, font);
+    const markerWidth = markerImage?.width ?? measureText(markerText, font, false, this.textBackend);
     const markerHeight = markerImage?.height ?? 0;
     const firstLine = box.lineInfos[0];
     const markerX = cs.get('list-style-position') === 'inside'
@@ -3106,8 +3400,10 @@ export class LayoutEngine {
       width = this.replacedIntrinsicWidth(el, style);
     } else if (el.tagName === 'svg') {
       width = this.svgIntrinsicWidth(el, style);
+    } else if (el.tagName === 'audio') {
+      width = 300;
     } else if (el.tagName === 'canvas' || el.tagName === 'video') {
-      const w = parseFloat(el.getAttribute('width') ?? '300');
+      const w = parseFloat(el.getAttribute('width') ?? String((el as any)._mediaSession?.width || 300));
       width = isNaN(w) ? 300 : w;
     } else if (el.tagName === 'button' && this.isFlexContainerStyle(style)) {
       // A button with `display:flex` measures its flex items (including
@@ -3149,7 +3445,7 @@ export class LayoutEngine {
     let pending = 0;
     for (const item of flow.inlineRun) {
       if (item.itemType === 'text') {
-        const words = segmentText(applyTextTransform((item.node as Text).data, style.textTransform), font, this.whiteSpaceMode(style));
+        const words = segmentText(applyTextTransform((item.node as Text).data, style.textTransform), font, this.whiteSpaceMode(style), this.textBackend);
         for (const w of words) {
           textW += Math.max(w.spaceBefore, pending) + w.width;
           pending = w.spaceAfter ?? 0;
@@ -3236,7 +3532,7 @@ export class LayoutEngine {
           }
           for (const item of s.run) {
             if (item.itemType === 'text') {
-              const words = segmentText(applyTextTransform((item.node as Text).data, ownerStyle.textTransform), font, this.whiteSpaceMode(ownerStyle));
+              const words = segmentText(applyTextTransform((item.node as Text).data, ownerStyle.textTransform), font, this.whiteSpaceMode(ownerStyle), this.textBackend);
               for (const w of words) {
                 if (w.spaceBefore > 0 || state.pending > 0) flushRun();
                 const wordBreak = ownerStyle.get('word-break');
@@ -3337,7 +3633,7 @@ export class LayoutEngine {
       let pending = 0;
       for (const item of flow.inlineRun) {
         if (item.itemType === 'text') {
-          const words = segmentText(applyTextTransform((item.node as Text).data, style.textTransform), font, this.whiteSpaceMode(style));
+          const words = segmentText(applyTextTransform((item.node as Text).data, style.textTransform), font, this.whiteSpaceMode(style), this.textBackend);
           let frag = 0;
           for (const w of words) {
             frag += Math.max(w.spaceBefore, pending) + w.width;
@@ -3356,7 +3652,7 @@ export class LayoutEngine {
         // sin items de flujo: usar textContent colapsado (value/label)
         const raw = input.tagName === 'input' ? (input.getAttribute('value') ?? '') : (input.textContent ?? '');
         const label = raw.replace(/[ \t\n\r\f]+/g, ' ').trim();
-        inner = measureText(label, font);
+          inner = measureText(label, font, false, this.textBackend);
       } else if (itemCount > 1) {
         const gap = this.resolveLen(style, style.get('column-gap'), undefined, undefined, 'x') ?? 0;
         inner += gap * (itemCount - 1);
@@ -3372,7 +3668,7 @@ export class LayoutEngine {
       const font = this.fontStyleOf(style);
       // Chrome's default text control is approximately 20ch plus its internal
       // control inset. Include author padding/border in the border-box size.
-      const contentW = measureText('0'.repeat(size), font) + font.size * 1.8;
+      const contentW = measureText('0'.repeat(size), font, false, this.textBackend) + font.size * 1.8;
       return contentW + padBorderW;
     }
     return 175 + padBorderW;
@@ -3409,7 +3705,13 @@ export class LayoutEngine {
     const walk = (parent: Box) => {
       for (const child of parent.children) {
         if (child.isOutOfFlow || child.positioned === 'absolute' || child.positioned === 'fixed') continue;
-        bottom = Math.max(bottom, child.y + child.height + child.marginBottom);
+        if (child.multiColumnFragments?.length) {
+          for (const fragment of child.multiColumnFragments) {
+            bottom = Math.max(bottom, fragment.y + fragment.height + child.marginBottom);
+          }
+        } else {
+          bottom = Math.max(bottom, child.y + child.height + child.marginBottom);
+        }
         if (!child.scroll && child.style.overflowX === 'visible' && child.style.overflowY === 'visible') walk(child);
       }
     };
@@ -3712,7 +4014,7 @@ export class LayoutEngine {
         let sum = 0;
         let pending = 0;
         const font = this.fontStyleOf(style);
-        const words = segmentText(applyTextTransform(text, style.textTransform), font, this.whiteSpaceMode(style));
+        const words = segmentText(applyTextTransform(text, style.textTransform), font, this.whiteSpaceMode(style), this.textBackend);
         for (const w of words) {
           sum += Math.max(w.spaceBefore, pending) + w.width;
           pending = w.spaceAfter ?? 0;
@@ -3750,7 +4052,7 @@ export class LayoutEngine {
       textBuf = '';
       if (text === null) return;
       const font = this.fontStyleOf(style);
-      const words = segmentText(applyTextTransform(text, style.textTransform), font, this.whiteSpaceMode(style));
+      const words = segmentText(applyTextTransform(text, style.textTransform), font, this.whiteSpaceMode(style), this.textBackend);
       const textRun = Math.max(...words.map(w => w.width), 0);
       if (textRun > 0) parts.push(textRun);
     };

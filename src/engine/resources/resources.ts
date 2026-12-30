@@ -9,9 +9,11 @@ import { ImageSetCandidate, orderImageSetImages, parseImageSet } from '../css/im
 import { BorderImageComponent, parseBorderImageComponent, parseBorderImageCrossFade } from '../css/image-functions';
 import { splitTopLevel } from '../css/values';
 import { invalidateTextMetrics } from '../text/metrics';
+import { NetworkBackend, browserFetchNetworkBackend, networkResponseOk, networkResponseText } from '../network';
 
 /** Versión global para invalidar la caché de rasterizado de SVG del pintor. */
 let svgVersionSeq = 0;
+const hostUrlConstructor = globalThis.URL;
 
 export class ResourceLoader {
   private imageCache = new Map<string, HTMLImageElement>();
@@ -22,11 +24,17 @@ export class ResourceLoader {
   private fontFaces: FontFace[] = [];
   engine: any;
 
+  constructor(private readonly networkBackend: NetworkBackend = browserFetchNetworkBackend) {}
+
   resolveUrl(url: string, baseUrl: string): string {
     if (!url) return url;
+    const platformResolved = this.networkBackend.resolveUrl?.(url, baseUrl);
+    if (platformResolved !== undefined) return platformResolved;
     if (url.startsWith('data:')) return url;
-    if (url.startsWith('http://') || url.startsWith('https://') || url.startsWith('//')) {
-      return url.startsWith('//') ? window.location.protocol + url : url;
+    if (url.startsWith('http://') || url.startsWith('https://')) return url;
+    if (url.startsWith('//')) {
+      const baseProtocol = /^https?:/i.exec(baseUrl)?.[0] ?? window.location.protocol;
+      return baseProtocol + url;
     }
     let absoluteBase = baseUrl;
     if (baseUrl.startsWith('/')) {
@@ -35,7 +43,7 @@ export class ResourceLoader {
       absoluteBase = window.location.origin + '/' + baseUrl.replace(/^\.\//, '');
     }
     try {
-      return new URL(url, absoluteBase).href;
+      return new hostUrlConstructor(url, absoluteBase).href;
     } catch {
       return url;
     }
@@ -53,6 +61,8 @@ export class ResourceLoader {
     if (this.pendingImages.has(url)) {
       return this.pendingImages.get(url)!;
     }
+    const ImageConstructor = (globalThis as typeof globalThis & { Image?: typeof Image }).Image;
+    if (typeof ImageConstructor !== 'function') return Promise.resolve(null);
     const promise = new Promise<HTMLImageElement | null>((resolve) => {
       const finish = (img: HTMLImageElement | null) => {
         this.pendingImages.delete(url);
@@ -60,7 +70,7 @@ export class ResourceLoader {
         try { this.onImageSettled?.(); } catch { /* noop */ }
         resolve(img);
       };
-      const img = new Image();
+      const img = new ImageConstructor();
       img.onload = () => {
         this.imageCache.set(url, img);
         finish(img);
@@ -70,7 +80,7 @@ export class ResourceLoader {
         // aunque contamine el canvas para exportación)
         if ((img as any).__retried) { finish(null); return; }
         (img as any).__retried = true;
-        const plain = new Image();
+        const plain = new ImageConstructor();
         plain.onload = () => { this.imageCache.set(url, plain); finish(plain); };
         plain.onerror = () => finish(null);
         plain.src = url;
@@ -91,11 +101,14 @@ export class ResourceLoader {
   }
 
   /** Carga el texto de una hoja de estilo. */
-  async loadStylesheetText(url: string): Promise<string | null> {
+  async loadStylesheetText(url: string, options: { signal?: AbortSignal; initiatorUrl?: string } = {}): Promise<string | null> {
     try {
-      const res = await fetch(url);
-      if (!res.ok) return null;
-      return await res.text();
+      const res = await this.networkBackend.request({
+        url, destination: 'stylesheet', signal: options.signal, initiatorUrl: options.initiatorUrl,
+      });
+      if (options.signal?.aborted) return null;
+      if (!networkResponseOk(res)) return null;
+      return networkResponseText(res);
     } catch {
       return null;
     }
@@ -106,7 +119,7 @@ export class ResourceLoader {
     return this.svgDocumentCache.get(url) ?? null;
   }
 
-  loadSvgDocument(url: string): Promise<Element | null> {
+  loadSvgDocument(url: string, options: { signal?: AbortSignal; initiatorUrl?: string } = {}): Promise<Element | null> {
     const cached = this.svgDocumentCache.get(url);
     if (cached) return Promise.resolve(cached);
     const pending = this.pendingSvgDocuments.get(url);
@@ -114,9 +127,12 @@ export class ResourceLoader {
     if (this.failedSvgDocuments.has(url)) return Promise.resolve(null);
     const request = (async () => {
       try {
-        const res = await fetch(url);
-        if (!res.ok) { this.failedSvgDocuments.add(url); return null; }
-        const text = await res.text();
+        const res = await this.networkBackend.request({
+          url, destination: 'svg', signal: options.signal, initiatorUrl: options.initiatorUrl,
+        });
+        if (options.signal?.aborted) return null;
+        if (!networkResponseOk(res)) { this.failedSvgDocuments.add(url); return null; }
+        const text = networkResponseText(res);
         // Buscar el elemento <svg> raíz
         const m = text.match(/<svg[\s\S]*<\/svg>/i);
         const svgText = m ? m[0] : text;
@@ -130,7 +146,7 @@ export class ResourceLoader {
         this.failedSvgDocuments.add(url);
         return null;
       } catch {
-        this.failedSvgDocuments.add(url);
+        if (!options.signal?.aborted) this.failedSvgDocuments.add(url);
         return null;
       }
     })();

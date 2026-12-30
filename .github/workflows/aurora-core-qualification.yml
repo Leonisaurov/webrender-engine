@@ -1,0 +1,241 @@
+name: Aurora integration core qualification
+
+on:
+  pull_request:
+    branches:
+      - main
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: aurora-core-qualification-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  typecheck:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify exact integration commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          actual="$(git rev-parse HEAD)"
+          test "$actual" = "$GITHUB_SHA"
+          echo "CHECKED_OUT_SHA=$actual"
+          echo "EVENT_SHA=$GITHUB_SHA"
+          echo "PR_HEAD_SHA=${{ github.event.pull_request.head.sha || 'none' }}"
+          echo "PR_BASE_SHA=${{ github.event.pull_request.base.sha || 'none' }}"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.5'
+      - run: bun install --frozen-lockfile
+      - run: npm run typecheck
+
+  production-build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify exact integration commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          actual="$(git rev-parse HEAD)"
+          test "$actual" = "$GITHUB_SHA"
+          echo "CHECKED_OUT_SHA=$actual"
+          echo "EVENT_SHA=$GITHUB_SHA"
+          echo "PR_HEAD_SHA=${{ github.event.pull_request.head.sha || 'none' }}"
+          echo "PR_BASE_SHA=${{ github.event.pull_request.base.sha || 'none' }}"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.5'
+      - run: bun install --frozen-lockfile
+      - run: npm run build
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: aurora-dist-${{ github.sha }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  lua-native:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify exact integration commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          actual="$(git rev-parse HEAD)"
+          test "$actual" = "$GITHUB_SHA"
+          echo "CHECKED_OUT_SHA=$actual"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build pinned official Lua CLI and native host harness
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/lua-reference"
+          mkdir -p "$work"
+          curl --fail --location --silent --show-error https://www.lua.org/ftp/lua-5.4.9.tar.gz --output "$work/lua.tar.gz"
+          printf '%s  %s\n' '2335b6c582a52654f94612bf10d2f4672805d05329aa6568b1d8cd9e5c6fb8e6' "$work/lua.tar.gz" | sha256sum --check --status
+          tar -xzf "$work/lua.tar.gz" -C "$work"
+          make -C "$work/lua-5.4.9" linux
+          LUA_SRC="$work/lua-5.4.9/src" npm run test:lua-native
+      - name: Run official Lua differential corpus
+        shell: bash
+        run: |
+          set -euo pipefail
+          LUA_BIN="$RUNNER_TEMP/lua-reference/lua-5.4.9/src/lua" npm run test:lua-differential
+      - name: Preserve Lua native diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lua-native-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/lua-reference
+          if-no-files-found: ignore
+          retention-days: 7
+  regression:
+    needs: production-build
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        include:
+          - suite: full-npm-unit-suite
+            command: npm test
+          - suite: cdp-lifecycle
+            command: node tests/cdp-shutdown.mjs
+          - suite: interactions
+            command: node tests/interactions.mjs
+          - suite: geometry-matrix
+            command: node tests/geometry-matrix.mjs
+          - suite: css-3d-camera-plane
+            command: node tests/css-3d-camera-plane.mjs
+          - suite: css-3d-flattened-geometry
+            command: node tests/css-3d-flattened-geometry.mjs
+          - suite: css-3d-transforms
+            command: node tests/css-3d-transforms.mjs
+          - suite: css-position-validation
+            command: node tests/css-position-validation.mjs
+          - suite: overflow-clip-margin
+            command: node tests/css-overflow-clip-margin.mjs
+          - suite: container-scroll-state
+            command: node tests/container-scroll-state.mjs
+          - suite: geometry-budget-contract
+            command: bun tests/geometry-budget.ts
+          - suite: geometry-budget-quickjs-errors
+            command: node tests/geometry-budget-guest.mjs
+          - suite: lua-engine-geometry-parity
+            command: node tests/lua-engine-geometry.mjs
+          - suite: lua-runtime
+            command: npm run test:lua-runtime
+          - suite: lua-bindings
+            command: npm run test:lua-bindings
+          - suite: lua-wasm-differential
+            command: npm run test:lua-wasm-differential
+          - suite: lua-element-actions
+            command: npm run test:lua-element-actions
+          - suite: lua-modules
+            command: npm run test:lua-modules
+          - suite: lua-polyglot-demo
+            command: npm run test:lua-polyglot-demo
+          - suite: lua-security-stress
+            command: npm run test:lua-security-stress
+          - suite: multicol-breaks
+            command: node tests/multicol-breaks.mjs
+          - suite: multicol-inline-widows-orphans
+            command: node tests/multicol-wrap-fragmentation.mjs
+          - suite: multicol-spanners
+            command: node tests/multicol-wrap-spanners.mjs
+          - suite: flex-gap-decorations
+            command: node tests/css-flex-gap-decorations.mjs
+          - suite: grid-gap-decorations
+            command: node tests/css-grid-gap-decorations.mjs
+          - suite: css-clearance-margins
+            command: node tests/css-clearance-margins.mjs
+          - suite: css-flex-vertical-writing
+            command: node tests/css-flex-vertical-writing.mjs
+          - suite: css-grid-vertical-writing
+            command: node tests/css-grid-vertical-writing.mjs
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify exact integration commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          actual="$(git rev-parse HEAD)"
+          test "$actual" = "$GITHUB_SHA"
+          echo "CHECKED_OUT_SHA=$actual"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.5'
+      - run: bun install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          name: aurora-dist-${{ github.sha }}
+          path: dist/
+      - name: Serve built site
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/serve.mjs --port 3000 --dir dist > "$RUNNER_TEMP/aurora-server.log" 2>&1 &
+          echo "$!" > "$RUNNER_TEMP/aurora-server.pid"
+          ready=0
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:3000/ >/dev/null; then ready=1; break; fi
+            sleep 1
+          done
+          if [ "$ready" -ne 1 ]; then
+            cat "$RUNNER_TEMP/aurora-server.log"
+            exit 1
+          fi
+      - name: Build official Lua for WASM differential suite
+        if: matrix.suite == 'lua-wasm-differential'
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/lua-differential"
+          mkdir -p "$work"
+          curl --fail --location --silent --show-error https://www.lua.org/ftp/lua-5.4.9.tar.gz --output "$work/lua.tar.gz"
+          printf '%s  %s\n' '2335b6c582a52654f94612bf10d2f4672805d05329aa6568b1d8cd9e5c6fb8e6' "$work/lua.tar.gz" | sha256sum --check --status
+          tar -xzf "$work/lua.tar.gz" -C "$work"
+          make -C "$work/lua-5.4.9" linux
+          echo "LUA_BIN=$work/lua-5.4.9/src/lua" >> "$GITHUB_ENV"
+      - name: Run independent suite
+        env:
+          BASE_URL: http://127.0.0.1:3000
+          SUITE_NAME: ${{ matrix.suite }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "SUITE=$SUITE_NAME SHA=$GITHUB_SHA COMMAND=${{ matrix.command }}"
+          ${{ matrix.command }}
+      - name: Preserve server and test diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: diagnostics-${{ matrix.suite }}-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/aurora-server.log
+            test-results/
+          if-no-files-found: ignore
+          retention-days: 7

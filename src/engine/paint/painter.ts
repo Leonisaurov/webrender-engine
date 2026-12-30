@@ -13,9 +13,11 @@ import { gapRuleLookup } from '../css/gap-rules';
 import { GradientImage, GradientStop, Matrix2D, Matrix4, IDENTITY4, matrix4Multiply, matrix4Translation, Color, colorToCss, isDarkColorScheme, mixColors, normalizedGradientStops, parseColor, parseGradient, parseLengthValue, resolveCssPosition, resolveCssTransformOrigin, resolveLength, splitTopLevel, splitWhitespaceTopLevel } from '../css/values';
 import { renderSvgElement, renderSvgMaskElement, renderSvgClipPathElement, svgNaturalSize } from '../svg/svgrender';
 import { roundRectPath } from '../svg/svgrender';
-import { applyCanvasFontProperties, applyTextTransform, measureText, fontMetrics, layoutLines, segmentText, tabularDigitAdvance, FontStyle } from '../text/metrics';
+import { applyCanvasFontProperties, applyTextTransform, measureText, fontMetrics, layoutLines, segmentText, tabularDigitAdvance, FontStyle, TextBackend } from '../text/metrics';
 import { applyBasicClipPath } from '../css/clip-path';
 import { cssReferenceBaseUrl, resolveSvgCssReference } from '../css/svg-reference';
+import { pageCanvasSurface } from '../graphics/canvas2d';
+import { touchesDamage, type Rect } from '../graphics/damage';
 import { hasPreserved3DContext } from '../css/preserve-3d';
 import { establishesFixedContainingBlock } from '../css/containing-block';
 
@@ -144,6 +146,7 @@ export interface PaintOptions {
   viewportWidth: number;
   viewportHeight: number;
   dpr: number;
+  damageRects?: readonly Rect[];
   /** resaltados de devtools */
   highlightElement?: Element | null;
   hoverElement?: Element | null;
@@ -183,11 +186,12 @@ interface TextPaintInfo {
 export class PaintEngine {
   private ctx: CanvasRenderingContext2D;
   private imageResolver: (url: string) => HTMLImageElement | null;
+  private readonly textBackend?: TextBackend;
   private paintingTopLayerDialog = false;
   private selectionRange: { start: number; end: number } | null = null;
   private selectionTextOffsets = new Map<object, number>();
   private paintedRunsWithStyle: PaintedRun[] = [];
-  stats = { boxes: 0, runs: 0, timeMs: 0 };
+  stats = { boxes: 0, runs: 0, timeMs: 0, partial: false, damagePixels: 0 };
   /** sondeo: qué cajas pintan sobre un punto dado (debug) */
   probePoint: { x: number; y: number } | null = null;
   /** caché de capas difuminadas (filter: blur) — key uid|w|h|blur|ver */
@@ -202,6 +206,8 @@ export class PaintEngine {
   private shadowScratch: HTMLCanvasElement | null = null;
   /** Reduced-resolution buffer for alpha-correct projective warps at high DPR. */
   private alphaWarpScratch: HTMLCanvasElement | null = null;
+  /** Reused device-pixel raster for canvas-only partial repaint. */
+  private damageScratch: HTMLCanvasElement | null = null;
   /**
    * Caché de rasterizado de SVG externos (<img src="x.svg">). Rasterizar un
    * SVG con el renderizador propio cuesta decenas de ms y el contenido no
@@ -232,6 +238,8 @@ export class PaintEngine {
   private isolationDepth = 0;
   /** Overflow clip geometry is shared by bounds rebuilding and painting within one frame. */
   private overflowClipCache = new WeakMap<Box, OverflowClipGeometry | null>();
+  private paintBoundsRoot: Box | null = null;
+  private paintBoundsVersion = -1;
   probeHits: string[] = [];
 
   constructor(
@@ -239,11 +247,22 @@ export class PaintEngine {
     imageResolver: (url: string) => HTMLImageElement | null,
     resolveExternalSvgFilterDocument?: (url: string, baseUrl: string) => Element | null,
     requestExternalSvgFilterDocument?: (url: string, baseUrl: string) => void,
+    textBackend?: TextBackend,
   ) {
     this.ctx = ctx;
     this.imageResolver = imageResolver;
     this.resolveExternalSvgFilterDocument = resolveExternalSvgFilterDocument ?? null;
     this.requestExternalSvgFilterDocument = requestExternalSvgFilterDocument ?? null;
+    this.textBackend = textBackend;
+  }
+
+  dispose() {
+    if (this.damageScratch) {
+      this.damageScratch.width = this.damageScratch.height = 0;
+      this.damageScratch = null;
+    }
+    this.paintBoundsRoot = null;
+    this.paintBoundsVersion = -1;
   }
 
   private ensureFilterMirrorDefs(): SVGDefsElement | null {
@@ -386,6 +405,56 @@ export class PaintEngine {
    * el scroll se aplica como traslación (fixed lo ignora).
    */
   paint(root: Box, opts: PaintOptions) {
+    const damage = opts.damageRects;
+    this.stats.partial = !!damage?.length;
+    this.stats.damagePixels = (damage?.length ? damage.reduce((sum, r) => sum + r.w * r.h, 0)
+      : opts.viewportWidth * opts.viewportHeight) * opts.dpr * opts.dpr;
+    if (!damage?.length) return this.paintFrame(root, opts);
+    const output = this.ctx;
+    const width = output.canvas.width, height = output.canvas.height;
+    const started = performance.now();
+    if (width * height > 8_388_608) {
+      this.stats.partial = false;
+      this.stats.damagePixels = width * height;
+      return this.paintFrame(root, { ...opts, damageRects: undefined });
+    }
+    let scratch: HTMLCanvasElement;
+    let raster: CanvasRenderingContext2D | null = null;
+    try {
+      scratch = this.damageScratch ??= document.createElement('canvas');
+      if (scratch.width !== width || scratch.height !== height) { scratch.width = width; scratch.height = height; }
+      raster = scratch.getContext('2d', output.getContextAttributes?.());
+    } catch {
+      this.stats.partial = false;
+      this.stats.damagePixels = width * height;
+      return this.paintFrame(root, { ...opts, damageRects: undefined });
+    }
+    if (!raster) {
+      this.stats.partial = false;
+      this.stats.damagePixels = width * height;
+      return this.paintFrame(root, { ...opts, damageRects: undefined });
+    }
+    this.ctx = raster;
+    try { this.paintFrame(root, opts); } finally { this.ctx = output; }
+    output.save();
+    try {
+      output.setTransform(1, 0, 0, 1, 0, 0);
+      output.globalAlpha = 1;
+      output.globalCompositeOperation = 'source-over';
+      output.filter = 'none';
+      output.shadowColor = 'transparent';
+      output.imageSmoothingEnabled = false;
+      for (const rect of damage) {
+        const x = Math.round(rect.x * opts.dpr), y = Math.round(rect.y * opts.dpr);
+        const w = Math.round(rect.w * opts.dpr), h = Math.round(rect.h * opts.dpr);
+        output.clearRect(x, y, w, h);
+        output.drawImage(scratch, x, y, w, h, x, y, w, h);
+      }
+    } finally { output.restore(); }
+    this.stats.timeMs = performance.now() - started;
+  }
+
+  private paintFrame(root: Box, opts: PaintOptions) {
     const start = performance.now();
     const ctx = this.ctx;
     const dpr = opts.dpr;
@@ -438,8 +507,12 @@ export class PaintEngine {
     };
     // límites de pintura (visual overflow) + marcas de fixed: una pasada O(n)
     // antes de pintar permite culling por viewport sin perder hijos escapados
-    this.overflowClipCache = new WeakMap();
-    this.rebuildPaintBounds(root);
+    if (!opts.damageRects || this.paintBoundsRoot !== root || this.paintBoundsVersion !== this.paintVersion) {
+      this.overflowClipCache = new WeakMap();
+      this.rebuildPaintBounds(root);
+      this.paintBoundsRoot = root;
+      this.paintBoundsVersion = this.paintVersion;
+    }
 
     // Contenido con scroll (los fixed se pintan aparte, sin scroll)
     ctx.save();
@@ -450,6 +523,11 @@ export class PaintEngine {
     // fixed anchored to the viewport and absolute boxes detached at the root
     for (const fb of (root as any)._rootAbsoluteBoxes ?? []) {
       if (this.isInsideContentVisibilityHidden(fb.element)) continue;
+      const bounds = (fb as any)._paintBounds as Rect | undefined;
+      if (opts.damageRects && bounds && !touchesDamage({
+        x: bounds.x - (fb.positioned === 'fixed' ? 0 : opts.scrollX),
+        y: bounds.y - (fb.positioned === 'fixed' ? 0 : opts.scrollY), w: bounds.w, h: bounds.h,
+      }, opts.damageRects, 2)) continue;
       ctx.save();
       // Absolute boxes without a containing block are painted from a detached
       // root list, but remain in document coordinates and scroll with the page.
@@ -1313,7 +1391,21 @@ export class PaintEngine {
 
     // 1. fondo y borde del propio box
     if (!pctx.skipHtmlBodyBg || !(box.element.tagName === 'body' || box.element.tagName === 'html')) {
-      this.paintBackgroundAndBorders(box, pctx);
+      if (box.multiColumnFragments?.length) {
+        const original = { x: box.x, y: box.y, width: box.width, height: box.height, contentH: box.contentH };
+        for (let index = 0; index < box.multiColumnFragments.length; index++) {
+          const fragment = box.multiColumnFragments[index];
+          box.x = fragment.x; box.y = fragment.y; box.width = fragment.width;
+          box.height = fragment.height; box.contentH = fragment.height;
+          this.paintBackgroundAndBorders(box, pctx, {
+            paintTopBorder: index === 0,
+            paintBottomBorder: index === box.multiColumnFragments.length - 1,
+          });
+        }
+        Object.assign(box, original);
+      } else {
+        this.paintBackgroundAndBorders(box, pctx);
+      }
     }
     if (this.probePoint) {
       const { x: px, y: py } = this.probePoint;
@@ -1327,7 +1419,19 @@ export class PaintEngine {
       this.paintImage(box, pctx);
     } else if (!hiddenContents && box.element.tagName === 'svg') {
       this.paintSvgInline(box, pctx);
-    } else if (!hiddenContents && box.element.tagName === 'video') {
+    } else if (!hiddenContents && box.element.tagName === 'canvas') {
+      const surface = pageCanvasSurface(box.element);
+      if (surface && surface.width && surface.height) {
+        ctx.save();
+        if (box.borderRadius.some(([rx, ry]) => rx > 0 && ry > 0)) {
+          ctx.beginPath(); roundedRectElliptical(ctx, box.x, box.y, box.width, box.height, box.borderRadius); ctx.clip();
+        }
+        ctx.beginPath(); ctx.rect(box.contentX, box.contentY, box.contentW, box.contentH); ctx.clip();
+        ctx.imageSmoothingEnabled = !/^(?:pixelated|crisp-edges)$/.test(box.style.get('image-rendering'));
+        const target = objectFitRect(box, surface.width, surface.height, pctx.opts);
+        ctx.drawImage(surface, target.x, target.y, target.width, target.height); ctx.restore();
+      }
+    } else if (!hiddenContents && (box.element.tagName === 'video' || box.element.tagName === 'audio')) {
       this.paintVideo(box, pctx);
     }
 
@@ -1775,6 +1879,7 @@ export class PaintEngine {
       let vy = fixedToViewport ? child.y : (pb ? pb.y : child.y) + pctx.scrollY;
       const vw = fixedToViewport ? child.width : (pb ? pb.w : child.width);
       const vh = fixedToViewport ? child.height : (pb ? pb.h : child.height);
+      if (pctx.opts.damageRects && pb && !touchesDamage({ x: vx, y: vy, w: vw, h: vh }, pctx.opts.damageRects, 2)) return;
       const M = 160;
       if (!perspective3D && (vx > pctx.opts.viewportWidth + M || vy > pctx.opts.viewportHeight + M ||
           vx + vw < -M || vy + vh < -M)) {
@@ -1904,14 +2009,18 @@ export class PaintEngine {
   // -----------------------------------------------------------------------
   // Fondo, borde, sombra
   // -----------------------------------------------------------------------
-  private paintBackgroundAndBorders(box: Box, pctx: PaintCtx) {
+  private paintBackgroundAndBorders(
+    box: Box,
+    pctx: PaintCtx,
+    fragmentEdges?: { paintTopBorder: boolean; paintBottomBorder: boolean },
+  ) {
     const ctx = pctx.ctx;
     const cs = box.style;
     const x = box.x, y = box.y, w = box.width, h = box.height;
     if (w <= 0 || h <= 0) return;
     if ((box as any)._hideEmptyCellPaint) return;
     this.paintBackdropFilter(box, pctx);
-    if (this.paintSolidBox(box, pctx)) return;
+    if (this.paintSolidBox(box, pctx, fragmentEdges)) return;
 
     // sombra exterior: se renderiza en un canvas fuera de pantalla para no
     // contaminar el contenido (blur + destination-out solo en el offscreen)
@@ -2223,20 +2332,30 @@ export class PaintEngine {
     this.paintInsetShadows(box, pctx, boxShadowList);
 
     // `border-image` reemplaza al borde normal una vez que la imagen está lista.
-    if (!this.paintBorderImage(box, pctx)) this.paintBorders(box, pctx);
+    if (!this.paintBorderImage(box, pctx)) this.paintBorders(box, pctx, fragmentEdges);
   }
 
-  private paintSolidBox(box: Box, pctx: PaintCtx): boolean {
+  private paintSolidBox(
+    box: Box,
+    pctx: PaintCtx,
+    fragmentEdges?: { paintTopBorder: boolean; paintBottomBorder: boolean },
+  ): boolean {
     const { style, borders, borderRadius } = box;
     if (box.transform || box.transform3D || borderRadius.some(([x, y]) => x && y) ||
         style.backgroundImages.length || style.boxShadowList.length ||
         style.get('background-clip') !== 'border-box' || style.get('border-image-source') !== 'none' ||
         style.get('filter') !== 'none') return false;
 
+    const fragmentBorders: typeof borders = [
+      fragmentEdges?.paintTopBorder === false ? { ...borders[0], width: 0 } : borders[0],
+      borders[1],
+      fragmentEdges?.paintBottomBorder === false ? { ...borders[2], width: 0 } : borders[2],
+      borders[3],
+    ];
     const background = (window as any).__noBg ? null : style.backgroundColor;
-    const border = (window as any).__noBorders ? undefined : borders.find(edge => edge.width > 0);
+    const border = (window as any).__noBorders ? undefined : fragmentBorders.find(edge => edge.width > 0);
     if (!border && !background?.a) return true;
-    if (border && borders.some(({ width, style, color }) => width > 0 && (style !== 'solid' ||
+    if (border && fragmentBorders.some(({ width, style, color }) => width > 0 && (style !== 'solid' ||
         color.r !== border.color.r || color.g !== border.color.g || color.b !== border.color.b ||
         color.a !== border.color.a))) return false;
 
@@ -2257,10 +2376,10 @@ export class PaintEngine {
       ctx.fillRect(left, top, right - left, bottom - top);
     }
     if (border) {
-      const innerLeft = Math.round(box.x + borders[3].width);
-      const innerTop = Math.round(box.y + borders[0].width);
-      const innerRight = Math.round(box.x + box.width - borders[1].width);
-      const innerBottom = Math.round(box.y + box.height - borders[2].width);
+      const innerLeft = Math.round(box.x + fragmentBorders[3].width);
+      const innerTop = Math.round(box.y + fragmentBorders[0].width);
+      const innerRight = Math.round(box.x + box.width - fragmentBorders[1].width);
+      const innerBottom = Math.round(box.y + box.height - fragmentBorders[2].width);
       ctx.beginPath();
       ctx.rect(left, top, right - left, bottom - top);
       if (innerRight > innerLeft && innerBottom > innerTop) {
@@ -3143,10 +3262,16 @@ export class PaintEngine {
     return true;
   }
 
-  private paintBorders(box: Box, pctx: PaintCtx) {
+  private paintBorders(
+    box: Box,
+    pctx: PaintCtx,
+    fragmentEdges?: { paintTopBorder: boolean; paintBottomBorder: boolean },
+  ) {
     const ctx = pctx.ctx;
     const { x, y, width: w, height: h } = box;
-    const [top, right, bottom, left] = box.borders;
+    const [originalTop, right, originalBottom, left] = box.borders;
+    const top = fragmentEdges?.paintTopBorder === false ? { ...originalTop, width: 0 } : originalTop;
+    const bottom = fragmentEdges?.paintBottomBorder === false ? { ...originalBottom, width: 0 } : originalBottom;
     if ((window as any).__noBorders || top.width <= 0 && right.width <= 0 && bottom.width <= 0 && left.width <= 0) return;
     const radii = normalizedCornerRadii(box.borderRadius, w, h);
     const [tl, tr, br, bl] = radii;
@@ -3261,8 +3386,8 @@ export class PaintEngine {
     };
     const start = first < 0 ? 0 : first;
     const end = last < first ? start : last + 1;
-    const textX = frag.x + measureText(frag.text.slice(0, start), fontStyle);
-    const textWidth = end > start ? measureText(frag.text.slice(start, end), fontStyle) : 0;
+    const textX = frag.x + measureText(frag.text.slice(0, start), fontStyle, false, this.textBackend);
+    const textWidth = end > start ? measureText(frag.text.slice(start, end), fontStyle, false, this.textBackend) : 0;
     const leadingWidth = leadingSelected ? Math.max(0, frag.leadingSpaceWidth ?? 0) : 0;
     const x = leadingWidth > 0 ? frag.x - leadingWidth : textX;
     const width = leadingWidth + textWidth;
@@ -3415,7 +3540,7 @@ export class PaintEngine {
       style: source.style.fontStyle,
       letterSpacing: source.letterSpacing,
       fontVariantNumeric: source.style.get('font-variant-numeric'),
-    });
+    }, false, this.textBackend);
     const fragmentsByLine = new Map<number, InlineFragment[]>();
     for (const fragment of box.fragments) {
       const fragments = fragmentsByLine.get(fragment.lineIndex);
@@ -3525,13 +3650,13 @@ export class PaintEngine {
       lineBreak: cs.get('line-break'),
     };
     const wrap = box.element.getAttribute('wrap')?.toLowerCase() !== 'off' && cs.get('text-wrap-mode') !== 'nowrap';
-    const lineHeight = cs.lineHeight ?? fontMetrics(font).lineHeight;
-    const words = segmentText(text, font, wrap ? 'pre-wrap' : 'pre');
+    const lineHeight = cs.lineHeight ?? fontMetrics(font, this.textBackend).lineHeight;
+    const words = segmentText(text, font, wrap ? 'pre-wrap' : 'pre', this.textBackend);
     const lines = layoutLines(words.map(word => word.text === '\n' ? { kind: 'break' } : {
       kind: 'text', word, style: font, lineHeight,
     }), {
       wrap, maxWidth: box.contentW, textAlign: cs.textAlign, textAlignLast: cs.get('text-align-last'),
-      direction: cs.get('direction'), lineHeightPx: () => lineHeight,
+      direction: cs.get('direction'), lineHeightPx: () => lineHeight, textBackend: this.textBackend,
     });
     // The stacking context has already translated the canvas by the scroll offset.
     const clipX = box.contentX + (box.scroll?.x ?? 0);
@@ -3755,7 +3880,7 @@ export class PaintEngine {
       applyTextFontProperties(ctx, cs);
       if (info.letterSpacing !== null && 'letterSpacing' in ctx) (ctx as any).letterSpacing = `${info.letterSpacing}px`;
       ctx.fillStyle = selectionStyle ? colorToCss(selectionStyle.color) : '#ffffff';
-      fillOrientedText(highlighted, frag.x + measureText(frag.text.slice(0, selected.start), fontStyle), frag.y);
+      fillOrientedText(highlighted, frag.x + measureText(frag.text.slice(0, selected.start), fontStyle, false, this.textBackend), frag.y);
       ctx.restore();
     }
     if (info.letterSpacing !== null && 'letterSpacing' in ctx) {
@@ -3775,7 +3900,7 @@ export class PaintEngine {
         weight: source.fontWeight,
         style: source.fontStyle,
         letterSpacing: source.letterSpacingPx,
-      });
+      }, this.textBackend);
       const colorValue = source.get('text-decoration-color');
       const color = colorValue === 'currentColor' ? source.color : parseColor(colorValue) ?? source.color;
       const thicknessValue = source.get('text-decoration-thickness');
@@ -3900,7 +4025,7 @@ export class PaintEngine {
   /** Canvas no expone font-variant-numeric; emula tnum igualando los avances de dígitos. */
   private fillTextWithTabularDigits(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, style: FontStyle) {
     if ('letterSpacing' in ctx) (ctx as any).letterSpacing = '0px';
-    const digitWidth = tabularDigitAdvance(style);
+    const digitWidth = tabularDigitAdvance(style, this.textBackend);
     const letterSpacing = style.letterSpacing ?? 0;
     let cursor = x;
     const chars = Array.from(text);
@@ -4062,11 +4187,23 @@ export class PaintEngine {
     const w = box.contentW, h = box.contentH;
     if (w <= 0 || h <= 0) return;
     ctx.save();
+    if (box.borderRadius.some(([rx, ry]) => rx > 0 && ry > 0)) {
+      ctx.beginPath();
+      roundedRectElliptical(ctx, box.x, box.y, box.width, box.height, box.borderRadius);
+      ctx.clip();
+    }
     ctx.beginPath();
     ctx.rect(x, y, w, h);
     ctx.clip();
     const poster = el._posterImage as HTMLImageElement | null;
-    if (poster?.complete && poster.naturalWidth > 0) {
+    const session = el._mediaSession;
+    const frame = session?.frame;
+    if (frame) {
+      ctx.fillStyle = '#000';
+      ctx.fillRect(x, y, w, h);
+      const target = objectFitRect(box, frame.width, frame.height, pctx.opts);
+      frame.paint(ctx, target.x, target.y, target.width, target.height);
+    } else if (poster?.complete && poster.naturalWidth > 0) {
       const target = objectFitRect(box, poster.naturalWidth, poster.naturalHeight, pctx.opts);
       ctx.drawImage(poster, target.x, target.y, target.width, target.height);
     } else if (el.hasAttribute('poster') && el._posterFailed) {
@@ -4089,7 +4226,42 @@ export class PaintEngine {
       ctx.fillStyle = '#000';
       ctx.fillRect(x, y, w, h);
     }
-    if (el.hasAttribute('controls')) {
+    if (session && el.tagName === 'video') {
+      const captions: string[] = session.engine.media.tracks.captions(el);
+      if (captions.length) {
+        const size = Math.max(12, Math.min(24, h * 0.085));
+        ctx.font = size + 'px Arial'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        const lines = captions.join('\n').split('\n').slice(-4);
+        let bottom = y + h - (el.hasAttribute('controls') ? Math.min(40, h) : 0) - 6;
+        for (const line of lines.reverse()) {
+          const width = Math.min(w, ctx.measureText(line).width + 12), height = size * 1.4;
+          ctx.fillStyle = 'rgba(0,0,0,.85)'; ctx.fillRect(x + (w - width) / 2, bottom - height, width, height);
+          ctx.fillStyle = '#fff'; ctx.fillText(line, x + w / 2, bottom - height / 2, Math.max(1, w - 12));
+          bottom -= height;
+        }
+        ctx.textAlign = 'start';
+      }
+    }
+    if (el.hasAttribute('controls') && session) {
+      const media = session.media;
+      const row = Math.min(40, h);
+      ctx.fillStyle = 'rgba(0,0,0,.82)';
+      ctx.fillRect(x, y + h - row, w, row);
+      ctx.fillStyle = '#fff';
+      ctx.font = '14px Arial';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(media.paused ? '▶' : 'Ⅱ', x + 8, y + h - row / 2);
+      ctx.fillText(media.muted ? 'Mute' : 'Vol', x + w - 38, y + h - row / 2);
+      const trackX = x + 35, trackWidth = Math.max(0, w - 136);
+      const volumeX = x + w - 96, volumeWidth = 50;
+      if (w >= 150) {
+        ctx.fillStyle = '#777'; ctx.fillRect(volumeX, y + h - 14, volumeWidth, 4);
+        ctx.fillStyle = '#eee'; ctx.fillRect(volumeX, y + h - 14, volumeWidth * (media.muted ? 0 : media.volume), 4);
+      }
+      ctx.fillStyle = '#777'; ctx.fillRect(trackX, y + h - 14, trackWidth, 4);
+      ctx.fillStyle = '#eee'; ctx.fillRect(trackX, y + h - 14, trackWidth * (Number.isFinite(media.duration) && media.duration > 0 ? media.currentTime / media.duration : 0), 4);
+      ctx.fillText(media.currentTime.toFixed(1) + 's', trackX, y + h - row + 10);
+    } else if (el.hasAttribute('controls')) {
       const scale = Math.min(1, Math.max(0.7, w / 260));
       const gradient = ctx.createLinearGradient(0, y + h * 0.58, 0, y + h);
       gradient.addColorStop(0, 'rgba(0,0,0,0)');
@@ -4266,7 +4438,7 @@ function objectFitRect(
     queryContainerH: box.style.queryContainerSizes?.height,
     queryContainerI: box.style.queryContainerSizes?.inline,
     queryContainerB: box.style.queryContainerSizes?.block,
-  }) ?? { x: freeX / 2, y: freeY / 2 };
+  }, true) ?? { x: freeX / 2, y: freeY / 2 };
   return {
     x: box.contentX + position.x,
     y: box.contentY + position.y,

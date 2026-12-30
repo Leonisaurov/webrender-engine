@@ -5,7 +5,10 @@
 // para layout y pintura.
 
 import { Element, Document } from '../dom/nodes';
-import { matchForStyle, matchesComplex } from './matcher';
+import {
+  createSelectorMatchBudget, chargeSelectorMatchBudget, MAX_DOM_SELECTOR_MATCH_WORK,
+  matchForStyle, matchesComplex, SelectorMatchBudgetExceededError, type SelectorMatchBudget,
+} from './matcher';
 import { BUILTIN_COUNTER_STYLES, isCustomCounterStyleName } from './counter-styles';
 import { ImageSetCandidate, parseImageSet } from './image-set';
 import { CrossFadeInput, parseBorderImageCrossFade } from './image-functions';
@@ -31,6 +34,8 @@ export interface StyleContext {
   queryContainerSizes?: (el: Element) => QueryContainerSizes;
   environmentValue?: (name: string) => string | null;
   colorSchemeDark?: boolean;
+  /** Shared selector work cap while the Engine performs a full recascade. */
+  selectorMatchBudget?: SelectorMatchBudget;
 }
 
 interface CollectedDecl {
@@ -129,7 +134,7 @@ export const INITIAL_VALUES: Record<string, string> = {
   'align-content': 'normal', 'flex-direction': 'row', 'flex-wrap': 'nowrap',
   'flex-grow': '0', 'flex-shrink': '1', 'flex-basis': 'auto', 'order': '0',
   'row-gap': 'normal', 'column-gap': 'normal',
-  'column-count': 'auto', 'column-width': 'auto', 'column-rule-color': 'currentColor',
+  'column-count': 'auto', 'column-width': 'auto', 'column-height': 'auto', 'column-wrap': 'auto', 'column-rule-color': 'currentColor',
   'column-rule-style': 'none', 'column-rule-width': '3px', 'column-span': 'none',
   'row-rule-color': 'currentColor', 'row-rule-style': 'none', 'row-rule-width': '3px',
   'column-rule-break': 'normal', 'row-rule-break': 'normal',
@@ -979,8 +984,93 @@ function expandBoxValues(s: string): [string, string, string, string] {
 // ---------------------------------------------------------------------------
 // ComputedStyle
 // ---------------------------------------------------------------------------
+/**
+ * Computed longhands share the immutable initial-value table. Store only
+ * overrides per element while keeping Map reads and enumeration complete.
+ * The style cascade constructs many default-valued properties for every DOM
+ * node; materializing each identical default in each Map dominated memory on
+ * large documents.
+ */
+class DefaultingLonghands extends Map<string, string> {
+  private readonly order: string[] = [];
+  private readonly orderSet = new Set<string>();
+
+  constructor(entries: Iterable<readonly [string, string]>, private readonly defaults: Record<string, string>) {
+    super();
+    for (const [key, value] of entries) {
+      this.order.push(key);
+      this.orderSet.add(key);
+      if (Object.prototype.hasOwnProperty.call(defaults, key) && defaults[key] === value) continue;
+      super.set(key, value);
+    }
+  }
+
+  override get(key: string): string | undefined {
+    return super.has(key) ? super.get(key) : this.defaults[key];
+  }
+
+  override has(key: string): boolean {
+    return super.has(key) || Object.prototype.hasOwnProperty.call(this.defaults, key);
+  }
+
+  override set(key: string, value: string): this {
+    if (!this.orderSet.has(key)) {
+      this.order.push(key);
+      this.orderSet.add(key);
+    }
+    if (Object.prototype.hasOwnProperty.call(this.defaults, key) && this.defaults[key] === value) {
+      super.delete(key);
+    } else {
+      super.set(key, value);
+    }
+    return this;
+  }
+
+  override get size(): number {
+    let size = 0;
+    for (const key of this.order) {
+      if (super.has(key) || Object.prototype.hasOwnProperty.call(this.defaults, key)) size++;
+    }
+    for (const key in this.defaults) {
+      if (!this.orderSet.has(key)) size++;
+    }
+    return size;
+  }
+
+  override *entries(): any {
+    for (const key of this.order) {
+      if (super.has(key)) yield [key, super.get(key)];
+      else if (Object.prototype.hasOwnProperty.call(this.defaults, key)) yield [key, this.defaults[key]];
+    }
+    for (const key in this.defaults) {
+      if (!this.orderSet.has(key)) yield [key, this.defaults[key]];
+    }
+  }
+
+  override *keys(): any {
+    for (const [key] of this.entries()) yield key;
+  }
+
+  override *values(): any {
+    for (const [, value] of this.entries()) yield value;
+  }
+
+  override [Symbol.iterator](): any {
+    return this.entries();
+  }
+
+  override forEach(callbackfn: (value: string, key: string, map: Map<string, string>) => void, thisArg?: any): void {
+    for (const [key, value] of this.entries()) callbackfn.call(thisArg, value, key, this);
+  }
+}
+
 export class ComputedStyle {
-  longhands: Map<string, string>;
+  private _longhands!: DefaultingLonghands;
+  get longhands(): Map<string, string> { return this._longhands; }
+  set longhands(values: Map<string, string>) {
+    this._longhands = values instanceof DefaultingLonghands
+      ? values : new DefaultingLonghands(values, INITIAL_VALUES);
+  }
   customProps: Map<string, string>;
   element: Element;
   containerType: string;
@@ -999,7 +1089,7 @@ export class ComputedStyle {
     this.element = el;
     this.longhands = longhands;
     this.customProps = customProps;
-    this.containerType = (longhands.get('container-type') ?? 'normal').toLowerCase();
+    this.containerType = (this.longhands.get('container-type') ?? 'normal').toLowerCase();
   }
 
   get(prop: string): string {
@@ -1596,15 +1686,6 @@ export class StyleEngine {
 
     // font-size computado
     computed.set('font-size', `${round2(fontSizePx)}px`);
-    // Valores que siempre deben existir
-    for (const [p, v] of Object.entries(INITIAL_VALUES)) {
-      if (!computed.has(p)) {
-        // defaults derivados del contexto
-        if (p === 'font-size') continue;
-        computed.set(p, v);
-      }
-    }
-
     selfCs.longhands = computed;
     selfCs.containerType = (computed.get('container-type') ?? 'normal').toLowerCase();
     selfCs._startingValues = this.collectStartingValues(el, parentStyle);
@@ -1849,7 +1930,8 @@ export class StyleEngine {
   }
 
   private ruleIndex() {
-    const sheets = this.ctx.sheets;
+    const sheets = this.ctx.sheets.filter(sheet => !sheet.disabled &&
+      (!sheet.mediaText?.trim() || this.ctx.mediaActive(parseMediaCondition(sheet.mediaText))));
     const fingerprint = (s: StyleSheet) => {
       const registrations = s.rules.filter((rule): rule is PropertyRule =>
         'type' in rule && rule.type === 'property').map(rule =>
@@ -1995,7 +2077,9 @@ export class StyleEngine {
    * pueden tenerlos, que en la práctica son casi todos.
    */
   hasPseudoRules(el: Element, kind: 'before' | 'after' | 'first-letter' | 'marker' | 'placeholder' | 'selection' | 'backdrop'): boolean {
+    const passBudget = this.ctx.selectorMatchBudget;
     for (const { rule, sel } of this.candidatesFor(el)) {
+      if (passBudget?.exceeded) return false;
       if (rule.startingStyle) continue;
       const complex = rule.selectors[sel];
       const last = complex.compounds[complex.compounds.length - 1];
@@ -2016,10 +2100,23 @@ export class StyleEngine {
       if (rule.media && !this.ctx.mediaActive(rule.media)) continue;
       if (rule.container && !this.ctx.containerActive(rule.container, el)) continue;
       const scopes = rule.scopes;
-      const scope = scopes?.length ? resolveRuleScope(el, scopes) : null;
+      const scope = scopes?.length ? resolveRuleScope(el, scopes, passBudget) : null;
+      if (passBudget?.exceeded) return false;
       if (scopes?.length && !scope) continue;
       const scopeRoot = scope?.root ?? ((el.ownerDocument as any)?.documentElement ?? el);
-      const res = matchForStyle(el, complex, scopeRoot, !!scopes?.length, rule.namespaces);
+      let res: string | null | false;
+      try {
+        const selectorBudget = passBudget
+          ? createSelectorMatchBudget(MAX_DOM_SELECTOR_MATCH_WORK, passBudget)
+          : undefined;
+        res = matchForStyle(el, complex, scopeRoot, !!scopes?.length, rule.namespaces, selectorBudget);
+      } catch (error) {
+        if (error instanceof SelectorMatchBudgetExceededError) {
+          if (passBudget?.exceeded) return false;
+          continue;
+        }
+        throw error;
+      }
       if (res === kind) return true;
     }
     return false;
@@ -2029,18 +2126,28 @@ export class StyleEngine {
     el: Element, pseudo: string | null, startingStyleOnly = false,
   ): Array<CollectedDecl & { pseudo: string | null }> {
     const out: Array<CollectedDecl & { pseudo: string | null }> = [];
+    const passBudget = this.ctx.selectorMatchBudget;
     // Reglas candidatas: UA primero y luego autor (el orden real de la cascada
     // lo fija `origin` + `order`, no el recorrido).
     for (const { rule, sel, origin } of this.candidatesFor(el)) {
+      if (passBudget?.exceeded) break;
       if (!!rule.startingStyle !== startingStyleOnly) continue;
       if (rule.media && !this.ctx.mediaActive(rule.media)) continue;
       if (rule.container && !this.ctx.containerActive(rule.container, el)) continue;
       const scopes = rule.scopes;
-      const scope = scopes?.length ? resolveRuleScope(el, scopes) : null;
+      const scope = scopes?.length ? resolveRuleScope(el, scopes, passBudget) : null;
+      if (passBudget?.exceeded) break;
       if (scopes?.length && !scope) continue;
       const scopeRoot = scope?.root ?? ((el.ownerDocument as any)?.documentElement ?? el);
-      this.matchRule(el, rule, origin, out, sel, pseudo, scopeRoot,
-        scope?.proximity ?? Number.MAX_SAFE_INTEGER);
+      try {
+        this.matchRule(el, rule, origin, out, sel, pseudo, scopeRoot,
+          scope?.proximity ?? Number.MAX_SAFE_INTEGER, passBudget);
+      } catch (error) {
+        if (!(error instanceof SelectorMatchBudgetExceededError)) throw error;
+        if (passBudget?.exceeded) break;
+        // A selector that reaches its own cap fails closed without aborting
+        // unrelated selectors in the same cascade.
+      }
     }
     if (!startingStyleOnly && pseudo === null && el.namespace === 'math' && el.tagName === 'mi') {
       out.push({
@@ -2162,9 +2269,13 @@ export class StyleEngine {
   private matchRule(
     el: Element, rule: StyleRule, origin: 'ua' | 'author', out: any[], selIndex: number,
     wantedPseudo: string | null, scopeRoot: Element, scopeProximity: number,
+    passBudget?: SelectorMatchBudget,
   ) {
     const complex = rule.selectors[selIndex];
-    const pe = matchForStyle(el, complex, scopeRoot, !!rule.scopes?.length, rule.namespaces);
+    const selectorBudget = passBudget
+      ? createSelectorMatchBudget(MAX_DOM_SELECTOR_MATCH_WORK, passBudget)
+      : undefined;
+    const pe = matchForStyle(el, complex, scopeRoot, !!rule.scopes?.length, rule.namespaces, selectorBudget);
     if (pe === false) return; // el selector no coincide con este elemento
     if (pe !== wantedPseudo) {
       // regla para otro pseudoelemento (o para el elemento cuando buscamos pseudo)
@@ -2565,7 +2676,7 @@ const LENGTH_PROPS = new Set([
   'border-top-left-radius', 'border-top-right-radius', 'border-bottom-right-radius', 'border-bottom-left-radius',
   'border-start-start-radius', 'border-start-end-radius', 'border-end-start-radius', 'border-end-end-radius',
   'text-indent', 'outline-width', 'outline-offset', 'top', 'right', 'bottom', 'left',
-  'row-gap', 'column-gap', 'flex-basis', 'column-width', 'column-rule-width', 'row-rule-width', 'border-spacing',
+  'row-gap', 'column-gap', 'flex-basis', 'column-width', 'column-height', 'column-rule-width', 'row-rule-width', 'border-spacing',
 ]);
 
 /** Caché de colores parseados (valor CSS → string rgba). */
@@ -2594,43 +2705,61 @@ function betterThan(a: CollectedDecl, b: CollectedDecl): boolean {
 function resolveRuleScope(
   el: Element,
   scopes: ScopeCondition[],
+  passBudget?: SelectorMatchBudget,
 ): { root: Element; proximity: number } | null {
   const documentRoot = (el.ownerDocument as any)?.documentElement as Element | undefined;
+  const budget = createSelectorMatchBudget(MAX_DOM_SELECTOR_MATCH_WORK, passBudget);
   let innermostRoot = documentRoot ?? el;
   let innermostDistance = 0;
   let enclosingRoot: Element | null = null;
-  for (const scope of scopes) {
-    let root: Element | null = null;
-    let distance = 0;
-    if (!scope.start) {
-      root = enclosingRoot ?? documentRoot ?? el;
-      let node: Element | null = el;
-      while (node && node !== root) { distance++; node = node.parentElement; }
-      if (node !== root) return null;
-    } else {
-      let node: Element | null = el;
-      while (node) {
-        if (scope.start.some(selector => matchesComplex(node!, selector, node!, false, scope.namespaces))) {
-          root = node;
-          break;
+  try {
+    for (const scope of scopes) {
+      let root: Element | null = null;
+      let distance = 0;
+      if (!scope.start) {
+        root = enclosingRoot ?? documentRoot ?? el;
+        let node: Element | null = el;
+        while (node && node !== root) {
+          chargeSelectorMatchBudget(budget);
+          distance++;
+          node = node.parentElement;
         }
-        if (node === enclosingRoot) break;
-        distance++;
-        node = node.parentElement;
+        if (node !== root) return null;
+      } else {
+        let node: Element | null = el;
+        while (node) {
+          chargeSelectorMatchBudget(budget);
+          for (const selector of scope.start) {
+            if (matchesComplex(node, selector, node, false, scope.namespaces, budget)) {
+              root = node;
+              break;
+            }
+          }
+          if (root || node === enclosingRoot) break;
+          distance++;
+          node = node.parentElement;
+        }
+        if (!root) return null;
       }
-      if (!root) return null;
-    }
 
-    if (scope.limit) {
-      let node: Element | null = el;
-      while (node && node !== root) {
-        if (scope.limit.some(selector => matchesComplex(node!, selector, root!, true, scope.namespaces))) return null;
-        node = node.parentElement;
+      if (scope.limit) {
+        let node: Element | null = el;
+        while (node && node !== root) {
+          chargeSelectorMatchBudget(budget);
+          for (const selector of scope.limit) {
+            if (matchesComplex(node, selector, root, true, scope.namespaces, budget)) return null;
+          }
+          node = node.parentElement;
+        }
       }
+
+      enclosingRoot = root;
+      innermostRoot = root;
+      innermostDistance = distance;
     }
-    enclosingRoot = root;
-    innermostRoot = root;
-    innermostDistance = distance;
+  } catch (error) {
+    if (error instanceof SelectorMatchBudgetExceededError) return null;
+    throw error;
   }
   return scopes.length ? { root: innermostRoot, proximity: innermostDistance } : null;
 }

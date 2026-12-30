@@ -25,6 +25,15 @@ import {
 import { SELECTION_API_SOURCE } from './selection';
 import { NODE_TRAVERSAL_API_SOURCE } from './traversal';
 import { DOM_MATRIX_API_SOURCE } from './geometry';
+import { ClientRectGeometry, DEFAULT_GEOMETRY_BUDGET, createGeometryBudgetContext, type GeometryBudget } from '../layout/client-rects';
+import { CanvasRegistry, bindPageCanvas, installCanvasGlobals } from '../graphics/canvas2d';
+import { installWebGPU } from '../graphics/webgpu.ts';
+import { installStreamBindings } from '../media/stream-bindings';
+import { installAudioBindings } from '../media/audio-bindings';
+import { installTrackBindings } from '../media/track-bindings';
+import { installMediaCapabilities } from '../media/capabilities';
+import { readBoundedBody } from '../media/transport';
+import { browserFetchNetworkBackend } from '../network';
 import RELEASE_SYNC from '@jitl/quickjs-wasmfile-release-sync';
 
 type MediaQueryListRecord = {
@@ -34,6 +43,16 @@ type MediaQueryListRecord = {
   listeners: Array<{ handle: QuickJSHandle; capture: boolean; once: boolean }>;
   onchange: QuickJSHandle | null;
 };
+
+const MAX_GUEST_NETWORK_BODY_BYTES = 16 * 1024 * 1024;
+
+function boundedNetworkResponseBytes(body: string | Uint8Array): Uint8Array {
+  const bytes = typeof body === 'string' ? new TextEncoder().encode(body) : body.slice();
+  if (bytes.byteLength > MAX_GUEST_NETWORK_BODY_BYTES) {
+    throw new DOMException('Response byte limit', 'QuotaExceededError');
+  }
+  return bytes;
+}
 
 const gapStyleProperties = new Set([
   'gap', 'row-gap', 'column-gap', ...gapPropertyAliases,
@@ -63,6 +82,11 @@ export class ScriptRuntime {
   vm: QJSRuntime | null = null;
   ctx: QuickJSContext | null = null;
   engine: any;
+  geometryBudget: GeometryBudget = { ...DEFAULT_GEOMETRY_BUDGET };
+  private graphics = new CanvasRegistry();
+  private gpuBridge: ReturnType<typeof installWebGPU> = null;
+  get graphicsStats() { return this.graphics.stats; }
+  get webgpuStats() { return this.graphics.gpu.stats; }
   private nodeWrappers = new Map<any, QuickJSHandle>();
   private nodeByUid = new Map<number, any>();
   private timerHandles = new Map<number, QuickJSHandle>();
@@ -74,7 +98,11 @@ export class ScriptRuntime {
   private mediaQueryEventFactory: QuickJSHandle | null = null;
   private mutationRecordFactory: QuickJSHandle | null = null;
   private mutationObserverHandles = new Map<number, { callback: QuickJSHandle; observer: QuickJSHandle }>();
+  private fetchAbortControllers = new Set<AbortController>();
   private domProxyFactories: QuickJSHandle | null = null;
+  private disposeStreamBindings: (() => void) | null = null;
+  private disposeAudioBindings: (() => void) | null = null;
+  private trackBindings: ReturnType<typeof installTrackBindings> | null = null;
   private timerSeq = 1;
   private listenerSeq = 1;
   private taskStartTime = 0;
@@ -112,6 +140,15 @@ export class ScriptRuntime {
   }
 
   dispose() {
+    for (const controller of this.fetchAbortControllers) controller.abort();
+    this.fetchAbortControllers.clear();
+    this.disposeStreamBindings?.(); this.disposeStreamBindings = null;
+    this.disposeAudioBindings?.(); this.disposeAudioBindings = null;
+    this.trackBindings?.dispose(); this.trackBindings = null;
+    this.gpuBridge?.dispose();
+    // Detached surfaces remain usable for the lifetime of this document realm.
+    // Release every guest-owned bitmap when its runtime is disposed.
+    this.graphics.clear();
     for (const id of [...this.listenerHandles.keys()]) this.releaseListener(id);
     for (const [id, handles] of this.mutationObserverHandles) {
       destroyMutationObserver(id);
@@ -156,7 +193,7 @@ export class ScriptRuntime {
       const result = this.ctx.evalCode(code, filename);
       const unwrapped = this.ctx.unwrapResult(result);
       const value = this.dumpValue(unwrapped);
-      unwrapped.dispose();
+      if (unwrapped.alive) unwrapped.dispose();
       this.pumpJobs();
       return value;
     } catch (err: any) {
@@ -189,7 +226,7 @@ export class ScriptRuntime {
       const result = this.ctx.callFunction(fnHandle, thisHandle ?? this.ctx.undefined, args);
       const unwrapped = this.ctx.unwrapResult(result);
       const value = this.dumpValue(unwrapped);
-      unwrapped.dispose();
+      if (unwrapped.alive) unwrapped.dispose();
       this.pumpJobs();
       return value;
     } catch (err: any) {
@@ -205,8 +242,8 @@ export class ScriptRuntime {
     const lenH = ctx.getProp(arr, 'length');
     const len = ctx.typeof(lenH) === 'number' ? ctx.getNumber(lenH) : 0;
     lenH.dispose();
-    ctx.setProp(arr, String(len), value);
-    value.dispose();
+    try { ctx.setProp(arr, String(len), value); }
+    finally { value.dispose(); }
   }
 
   /** Static NodeList/HTMLCollection snapshots retain Array behavior and item(). */
@@ -337,6 +374,11 @@ export class ScriptRuntime {
     this.nodeWrappers.set(node, obj);
     this.nodeByUid.set(node.uid, node);
     this.defineNodeProperties(node, obj);
+    if (node.tagName === 'canvas') bindPageCanvas(ctx, obj, node, this.engine, this.graphics, id => this.nodeByUid.get(id), this.gpuBridge?.canvasFactory ?? undefined);
+    if (node.tagName === 'img') {
+      for (const key of ['naturalWidth', 'naturalHeight']) ctx.defineProp(obj, key, { get: () => ctx.newNumber(node._loadedImage?.[key] ?? 0), enumerable: true });
+      ctx.defineProp(obj, 'complete', { get: () => node._loadedImage?.complete || node._imageFailed || !node.getAttribute('src') ? ctx.true : ctx.false, enumerable: true });
+    }
     return obj.dup();
   }
 
@@ -353,13 +395,14 @@ export class ScriptRuntime {
     const isDocument = node.nodeType === 9;
 
     // Métodos de estructura
-    const method = (name: string, fn: (thisPtr: QuickJSHandle, ...args: QuickJSHandle[]) => QuickJSHandle) => {
+    const method = (name: string, fn: (thisPtr: QuickJSHandle, ...args: QuickJSHandle[]) => QuickJSHandle | { error: QuickJSHandle }, propagateHostErrors = false) => {
       const handle = ctx.newFunction(name, (thisPtr, ...args) => {
         try {
           return fn(thisPtr, ...args);
         } catch (err: any) {
           console.error('[aurora-js] método ' + name + ' args=' + args.length + ' args0=' + (args[0] === undefined ? 'undef' : ctx.typeof(args[0])), err?.message ?? err);
           this.onError(err, name);
+          if (propagateHostErrors) return { error: ctx.newError({ name: err instanceof Error ? err.name : 'Error', message: err instanceof Error ? err.message : String(err) }) };
           return ctx.undefined;
         }
       });
@@ -564,11 +607,13 @@ export class ScriptRuntime {
       });
       method('setAttribute', (...args) => {
         node.setAttribute(ctx.getString(args[0]), ctx.getString(args[1]));
+        this.graphics.attributesChanged(node, ctx.getString(args[0]));
         this.engine.invalidate('layout');
         return ctx.undefined;
       });
       method('removeAttribute', (...args) => {
         node.removeAttribute(ctx.getString(args[0]));
+        this.graphics.attributesChanged(node, ctx.getString(args[0]));
         this.engine.invalidate('layout');
         return ctx.undefined;
       });
@@ -583,6 +628,7 @@ export class ScriptRuntime {
       // toggleAttribute(name, force?) — devuelve true si el atributo queda presente.
       method('toggleAttribute', (...args) => {
         const name = ctx.getString(args[0]);
+        const before = node.hasAttribute(name);
         const hasForce = args.length > 1 && ctx.typeof(args[1]) !== 'undefined';
         const force = hasForce ? this.toBoolean(args[1]) : undefined;
         const present = typeof node.toggleAttribute === 'function'
@@ -592,6 +638,7 @@ export class ScriptRuntime {
           if (present) node.setAttribute(name, '');
           else node.removeAttribute(name);
         }
+        if (before !== present) this.graphics.attributesChanged(node, name);
         // Los atributos booleanos cambian validación/estado: recascada completa.
         this.engine.invalidate('style');
         return present ? ctx.true : ctx.false;
@@ -615,22 +662,26 @@ export class ScriptRuntime {
         return found ? this.wrapNode(found) : ctx.null;
       });
       method('getBoundingClientRect', () => {
-        const rects = this.clientRectsFor(node);
-        if (rects.length === 0) return this.rectToJs(node);
-        const union = rects.reduce<{ left: number; top: number; right: number; bottom: number; width: number; height: number }>((u, r) => ({
-          left: Math.min(u.left, r.left), top: Math.min(u.top, r.top),
-          right: Math.max(u.right, r.left + r.width), bottom: Math.max(u.bottom, r.top + r.height),
-          width: Math.max(u.right, r.left + r.width) - Math.min(u.left, r.left),
-          height: Math.max(u.bottom, r.top + r.height) - Math.min(u.top, r.top),
-        }), { left: rects[0].left, top: rects[0].top, right: rects[0].left + rects[0].width,
-          bottom: rects[0].top + rects[0].height, width: rects[0].width, height: rects[0].height });
-        return this.rectToJs(node, union);
-      });
+        const geometry = new ClientRectGeometry(this.engine);
+        const budget = { ...this.geometryBudget, operation: 'Element.getBoundingClientRect' };
+        const context = createGeometryBudgetContext(budget);
+        const union = geometry.boundingClientRectFor(node, budget, context);
+        return this.rectToJs(union ? geometry.viewportRectFor(node, union, budget, context) : geometry.fallbackRectFor(node, budget, context));
+      }, true);
       method('getClientRects', () => {
+        const geometry = new ClientRectGeometry(this.engine);
+        const budget = { ...this.geometryBudget, operation: 'Element.getClientRects' };
+        const context = createGeometryBudgetContext(budget);
+        const rects = geometry.clientRectsFor(node, budget, context).map(rect => geometry.viewportRectFor(node, rect, budget, context));
         const arr = ctx.newArray();
-        for (const rect of this.clientRectsFor(node)) this.arrayPush(arr, this.rectToJs(node, rect));
-        return arr;
-      });
+        try {
+          for (const rect of rects) this.arrayPush(arr, this.rectToJs(rect));
+          return arr;
+        } catch (error) {
+          arr.dispose();
+          throw error;
+        }
+      }, true);
       const readScrollRequest = (args: QuickJSHandle[], currentX: number, currentY: number) => {
         let left = currentX, top = currentY, behavior = 'auto';
         const first = args[0];
@@ -950,6 +1001,109 @@ export class ScriptRuntime {
         node.textContent = ctx.getString(v);
       });
     }
+    if (node.nodeType === 1 && node.tagName === 'track') {
+      def('track', () => this.trackBindings?.wrap(this.engine.media.tracks.track(node), 'track') ?? ctx.null);
+      def('readyState', () => ctx.newNumber(this.engine.media.tracks.ready(node)));
+      for (const [key, value] of Object.entries({ NONE: 0, LOADING: 1, LOADED: 2, ERROR: 3 })) this.setPropD(obj, key, ctx.newNumber(value));
+    }
+    if (node.nodeType === 1 && (node.tagName === 'video' || node.tagName === 'audio')) {
+      def('textTracks', () => this.trackBindings?.wrap(this.engine.media.tracks.list(node), 'list') ?? ctx.null);
+      this.setPropD(obj, 'addTextTrack', ctx.newFunction('addTextTrack', (kind, label, language) => {
+        try {
+          const id = this.engine.media.tracks.list(node);
+          const track = this.engine.media.tracks.invoke(id, 'add', [ctx.getString(kind), label ? ctx.getString(label) : '', language ? ctx.getString(language) : '']);
+          return this.trackBindings?.wrap(track, 'track') ?? ctx.null;
+        } catch (error: any) { return { error: ctx.newError(error?.message ?? String(error)) }; }
+      }));
+      const session = () => this.engine.media.get(node);
+      const media = () => session()?.media;
+      for (const name of ['currentTime', 'volume', 'playbackRate', 'defaultPlaybackRate'] as const) {
+        def(name, () => ctx.newNumber(media()?.[name] ?? (name === 'currentTime' ? 0 : 1)), v => {
+          const m = media(); if (m) m[name] = ctx.getNumber(v);
+        });
+      }
+      for (const name of ['duration', 'readyState'] as const) {
+        def(name, () => ctx.newNumber(media()?.[name] ?? (name === 'duration' ? NaN : 0)));
+      }
+      def('networkState', () => ctx.newNumber(session()?.networkState ?? 0));
+      def('error', () => {
+        const error = session()?.error;
+        if (!error) return ctx.null;
+        const value = ctx.newObject();
+        this.setPropD(value, 'code', ctx.newNumber(error.code));
+        this.setPropD(value, 'message', ctx.newString(error.message));
+        return value;
+      });
+      for (const name of ['paused', 'ended', 'seeking'] as const) {
+        def(name, () => (media()?.[name] ?? name === 'paused') ? ctx.true : ctx.false);
+      }
+      for (const name of ['muted', 'loop', 'autoplay'] as const) {
+        def(name, () => (media()?.[name] ?? node.hasAttribute(name)) ? ctx.true : ctx.false, value => {
+          const enabled = this.toBoolean(value), m = media();
+          if (m) m[name] = enabled;
+          if (name !== 'muted') { if (enabled) node.setAttribute(name, ''); else node.removeAttribute(name); }
+        });
+      }
+      for (const name of ['src', 'preload', 'poster'] as const) {
+        def(name, () => {
+          const raw = node.getAttribute(name) ?? '';
+          return ctx.newString(raw && name !== 'preload' ? this.engine.resources.resolveUrl(raw, this.engine.baseUrl) : raw);
+        }, value => {
+          node.setAttribute(name, ctx.getString(value));
+          if (name === 'src') session();
+        });
+      }
+      def('defaultMuted', () => node.hasAttribute('muted') ? ctx.true : ctx.false, value => {
+        const enabled = this.toBoolean(value);
+        if (enabled) node.setAttribute('muted', ''); else node.removeAttribute('muted');
+        const m = media(); if (m) m.defaultMuted = enabled;
+      });
+      def('currentSrc', () => ctx.newString(session()?.currentSrc ?? ''));
+      def('videoWidth', () => ctx.newNumber(session()?.width ?? 0));
+      def('videoHeight', () => ctx.newNumber(session()?.height ?? 0));
+      def('controls', () => node.hasAttribute('controls') ? ctx.true : ctx.false, value => {
+        if (this.toBoolean(value)) node.setAttribute('controls', ''); else node.removeAttribute('controls');
+      });
+      for (const name of ['buffered', 'seekable', 'played'] as const) def(name, () => {
+        const ranges = media()?.[name];
+        const values = ranges ? Array.from({ length: ranges.length }, (_, i) => [ranges.start(i), ranges.end(i)]) : [];
+        const value = ctx.newObject();
+        this.setPropD(value, 'length', ctx.newNumber(values.length));
+        for (const [method, side] of [['start', 0], ['end', 1]] as const) {
+          this.setPropD(value, method, ctx.newFunction(method, index => {
+            const i = ctx.getNumber(index) >>> 0;
+            if (i >= values.length) {
+              const error = ctx.newError('TimeRanges index out of bounds');
+              this.setPropD(error, 'name', ctx.newString('IndexSizeError'));
+              return { error };
+            }
+            return ctx.newNumber(values[i][side]);
+          }));
+        }
+        return value;
+      });
+      for (const [key, value] of Object.entries({ NETWORK_EMPTY: 0, NETWORK_IDLE: 1, NETWORK_LOADING: 2, NETWORK_NO_SOURCE: 3,
+        HAVE_NOTHING: 0, HAVE_METADATA: 1, HAVE_CURRENT_DATA: 2, HAVE_FUTURE_DATA: 3, HAVE_ENOUGH_DATA: 4 })) {
+        this.setPropD(obj, key, ctx.newNumber(value));
+      }
+      this.setPropD(obj, 'pause', ctx.newFunction('pause', () => { session()?.pause(); }));
+      this.setPropD(obj, 'load', ctx.newFunction('load', () => { void this.engine.media.get(node, true)?.load().catch(() => {}); }));
+      this.setPropD(obj, 'canPlayType', ctx.newFunction('canPlayType', type => ctx.newString(media()?.canPlayType(ctx.getString(type)) ?? '')));
+      this.setPropD(obj, 'play', ctx.newFunction('play', () => {
+        const deferred = ctx.newPromise();
+        const play = session()?.play() ?? Promise.reject(new Error('Media unavailable'));
+        void play.then(() => {
+          if (this.ctx === ctx && ctx.alive) deferred.resolve(ctx.undefined);
+        }, error => {
+          if (this.ctx === ctx && ctx.alive) {
+            const handle = ctx.newError(error?.message || String(error));
+            this.setPropD(handle, 'name', ctx.newString(error?.name || 'Error'));
+            deferred.reject(handle); handle.dispose();
+          }
+        }).finally(() => { if (this.ctx === ctx && ctx.alive) this.pumpJobs(); });
+        return deferred.handle;
+      }));
+    }
     if (node.nodeType === 1 && ['input', 'textarea', 'select', 'option', 'button'].includes(node.tagName)) {
       def('value', () => ctx.newString(node.value ?? ''), (v) => {
         node.value = ctx.getString(v);
@@ -1099,240 +1253,49 @@ export class ScriptRuntime {
     }
   }
 
-  /** Rectángulos reales de caja; el contenido inline conserva uno por línea. */
-  private clientRectsFor(node: any): Array<{ left: number; top: number; width: number; height: number }> {
-    this.engine.flushLayout?.();
-    let box = (node as any)._primaryBox;
-    if (!box || box.display === 'inline') {
-      let ancestor = node;
-      const matches: Array<{ owner: any; line: any; fragment: any; ascent: number; descent: number }> = [];
-      while (ancestor) {
-        const candidate = (ancestor as any)._primaryBox;
-        if (candidate) {
-          const visit = (current: any) => {
-            for (const fragment of current.fragments ?? []) {
-              if (fragment.element === node) {
-                const style = fragment.style;
-                const metrics = style ? fontMetrics(this.engine.layoutEngine.fontStyleOf(style)) : null;
-                matches.push({
-                  owner: current,
-                  line: current.lineInfos?.[fragment.lineIndex],
-                  fragment,
-                  ascent: metrics?.ascent ?? 0,
-                  descent: metrics?.descent ?? 0,
-                });
-              }
-            }
-            for (const child of current.children ?? []) visit(child);
-          };
-          visit(candidate);
-          if (matches.length) break;
-        }
-        ancestor = ancestor.parentElement;
-      }
-      if (matches.length) {
-        const byLine = new Map<any, Map<number, { left: number; top: number; right: number; bottom: number }>>();
-        for (const { owner, line, fragment, ascent, descent } of matches) {
-          if (!line) continue;
-          let lines = byLine.get(owner);
-          if (!lines) { lines = new Map(); byLine.set(owner, lines); }
-          const current = lines.get(fragment.lineIndex);
-          // Inline element client rects bound the text run's font box. The
-          // containing line's leading belongs to the line box, not to the
-          // inline fragment returned by Range/getBoundingClientRect.
-          const decorated = fragment.inlineDecoration;
-          const top = decorated?.y ?? fragment.y - ascent;
-          const bottom = decorated ? decorated.y + decorated.height : fragment.y + descent;
-          const left = decorated?.x ?? fragment.x;
-          const right = decorated ? decorated.x + decorated.width : fragment.x + fragment.width;
-          const rect = { left, top, right, bottom };
-          if (!current) lines.set(fragment.lineIndex, rect);
-          else {
-            current.left = Math.min(current.left, rect.left); current.top = Math.min(current.top, rect.top);
-            current.right = Math.max(current.right, rect.right); current.bottom = Math.max(current.bottom, rect.bottom);
-          }
-        }
-        const rects: Array<{ left: number; top: number; width: number; height: number }> = [];
-        for (const lines of byLine.values()) for (const rect of lines.values()) {
-          rects.push({ left: rect.left, top: rect.top, width: rect.right - rect.left, height: rect.bottom - rect.top });
-        }
-        rects.sort((a, b) => a.top - b.top || a.left - b.left);
-        if (rects.length) return this.transformClientRects(node, rects);
-      }
-    }
-    if (!box || box.display === 'none') return [];
-    return this.transformClientRects(node, [{ left: box.x, top: box.y, width: box.width, height: box.height }]);
-  }
-
-  /** Aplica transforms de la caja y de sus ancestros, además del scroll interno. */
-  private transformClientRects(node: any, rects: Array<{ left: number; top: number; width: number; height: number }>): Array<{ left: number; top: number; width: number; height: number }> {
-    const chain: any[] = [];
-    let current = node;
-    while (current) {
-      const box = current._primaryBox;
-      if (box) chain.push({ box, isTarget: current === node });
-      current = current.parentElement;
-    }
-    if (!chain.some(item => item.box.transform3D || item.box.transform ||
-        (item.box.style?.get('perspective') ?? 'none') !== 'none' || (!item.isTarget && item.box.scroll))) return rects;
-
-    const transformPoint = (startX: number, startY: number) => {
-      let point = { x: startX, y: startY, z: 0, w: 1 };
-      const apply = (matrix: Matrix4) => {
-        const { x, y, z, w } = point;
-        point = {
-          x: matrix[0] * x + matrix[4] * y + matrix[8] * z + matrix[12] * w,
-          y: matrix[1] * x + matrix[5] * y + matrix[9] * z + matrix[13] * w,
-          z: matrix[2] * x + matrix[6] * y + matrix[10] * z + matrix[14] * w,
-          w: matrix[3] * x + matrix[7] * y + matrix[11] * z + matrix[15] * w,
-        };
-      };
-      // Child coordinates are transformed first, then each ancestor's
-      // perspective and transform are applied in paint order.
-      for (let index = 0; index < chain.length; index++) {
-        const { box, isTarget } = chain[index];
-        if (!isTarget && box.scroll) { point.x -= box.scroll.x * point.w; point.y -= box.scroll.y * point.w; }
-        if (index > 0) {
-          const perspective = this.perspectiveMatrixForBox(box);
-          if (perspective) apply(perspective);
-          // Descendant transforms are flattened into this element's plane
-          // before the element's own transform unless preserve-3d survives
-          // the CSS grouping-property rules.
-          if (!hasPreserved3DContext(box)) point.z = 0;
-        }
-        const local = (box.transform3D as Matrix4 | null) ?? (box.transform ? [
-          box.transform.a, box.transform.b, 0, 0,
-          box.transform.c, box.transform.d, 0, 0,
-          0, 0, 1, 0,
-          box.transform.e, box.transform.f, 0, 1,
-        ] as Matrix4 : null);
-        if (!local) continue;
-        const origin = this.transformOrigin3D(box);
-        const around = matrix4Multiply(
-          matrix4Translation(box.x + origin.x, box.y + origin.y, origin.z),
-          matrix4Multiply(local, matrix4Translation(-box.x - origin.x, -box.y - origin.y, -origin.z)),
-        );
-        apply(around);
-      }
-      if (!Number.isFinite(point.x + point.y + point.w) || Math.abs(point.w) < 1e-8) return null;
-      return { x: point.x / point.w, y: point.y / point.w };
-    };
-
-    return rects.map(rect => {
-      const corners = [
-        transformPoint(rect.left, rect.top),
-        transformPoint(rect.left + rect.width, rect.top),
-        transformPoint(rect.left, rect.top + rect.height),
-        transformPoint(rect.left + rect.width, rect.top + rect.height),
-      ].filter((point): point is { x: number; y: number } => point !== null);
-      if (!corners.length) return { left: rect.left, top: rect.top, width: 0, height: 0 };
-      const left = Math.min(...corners.map(point => point.x));
-      const top = Math.min(...corners.map(point => point.y));
-      const right = Math.max(...corners.map(point => point.x));
-      const bottom = Math.max(...corners.map(point => point.y));
-      return { left, top, width: right - left, height: bottom - top };
-    });
-  }
-
-  private transformOrigin3D(box: any): { x: number; y: number; z: number } {
-    const reference = box.transformReferenceBox?.() ?? { x: 0, y: 0, width: box.width, height: box.height };
-    const origin = resolveCssTransformOrigin(box.style?.get('transform-origin') ?? '50% 50%',
-      reference.width, reference.height, {
-        fontSize: box.style?.fontSizePx ?? 16,
-        rootFontSize: box.style?.rootFontSizeRef ?? 16,
-        viewportW: box.style?.viewportRef?.width ?? 1280,
-        viewportH: box.style?.viewportRef?.height ?? 800,
-        queryContainerW: box.style?.queryContainerSizes?.width,
-        queryContainerH: box.style?.queryContainerSizes?.height,
-        queryContainerI: box.style?.queryContainerSizes?.inline,
-        queryContainerB: box.style?.queryContainerSizes?.block,
-        containerW: reference.width, containerH: reference.height,
-      }) ?? { x: reference.width / 2, y: reference.height / 2, z: 0 };
-    return {
-      x: reference.x + origin.x,
-      y: reference.y + origin.y,
-      z: origin.z,
-    };
-  }
-
-  private perspectiveMatrixForBox(box: any): Matrix4 | null {
-    const raw = box.style?.get('perspective')?.trim();
-    if (!raw || raw === 'none') return null;
-    const value = parseLengthValue(raw);
-    if (!value || value.type === 'percent' || value.type === 'keyword') return null;
-    const context = {
-      fontSize: box.style?.fontSizePx ?? 16,
-      rootFontSize: box.style?.rootFontSizeRef ?? 16,
-      viewportW: box.style?.viewportRef?.width ?? 1280,
-      viewportH: box.style?.viewportRef?.height ?? 800,
-      queryContainerW: box.style?.queryContainerSizes?.width,
-      queryContainerH: box.style?.queryContainerSizes?.height,
-      queryContainerI: box.style?.queryContainerSizes?.inline,
-      queryContainerB: box.style?.queryContainerSizes?.block,
-      containerW: box.width, containerH: box.height,
-    };
-    const distance = resolveLength(value, context, 'x');
-    if (distance === null || distance <= 0) return null;
-    const origin = resolveCssPosition(box.style?.get('perspective-origin') ?? '50% 50%', box.width, box.height, context)
-      ?? { x: box.width / 2, y: box.height / 2 };
-    const projection: Matrix4 = [...IDENTITY4];
-    projection[11] = -1 / distance;
-    const ox = box.x + origin.x;
-    const oy = box.y + origin.y;
-    return matrix4Multiply(matrix4Translation(ox, oy, 0),
-      matrix4Multiply(projection, matrix4Translation(-ox, -oy, 0)));
-  }
-
-  private isViewportFixedSubtree(node: any): boolean {
-    let fixed = node;
-    while (fixed && fixed !== this.engine.document?.documentElement && fixed !== this.engine.document?.body) {
-      if (fixed._primaryBox?.positioned === 'fixed') break;
-      fixed = fixed.parentElement;
-    }
-    if (!fixed || fixed === this.engine.document?.documentElement || fixed === this.engine.document?.body) return false;
-    let ancestor = fixed.parentElement;
-    while (ancestor) {
-      if (establishesFixedContainingBlock(ancestor._primaryBox)) {
-        return this.isViewportFixedSubtree(ancestor);
-      }
-      if (ancestor === this.engine.document?.documentElement || ancestor === this.engine.document?.body) break;
-      ancestor = ancestor.parentElement;
-    }
-    return true;
-  }
-
-  private rectToJs(node: any, sourceRect?: { left: number; top: number; width: number; height: number; right?: number; bottom?: number }): QuickJSHandle {
+  private rectToJs(sourceRect: { left: number; top: number; width: number; height: number }): QuickJSHandle {
     const ctx = this.ctx!;
-    // asegurar layout fresco
-    this.engine.flushLayout?.();
-    const box = (node as any)._primaryBox;
-    const r = ctx.newObject();
-    if (!box && !sourceRect) {
-      for (const k of ['top', 'left', 'right', 'bottom', 'width', 'height', 'x', 'y']) {
-        ctx.setProp(r, k, ctx.newNumber(0));
-      }
-      return r;
-    }
-    const scroll = this.engine.rootScroll;
-    const source: { left: number; top: number; width: number; height: number; right?: number; bottom?: number } =
-      sourceRect ?? { left: box.x, top: box.y, width: box.width, height: box.height };
-    const viewportFixed = this.isViewportFixedSubtree(node);
-    const scrollX = viewportFixed ? 0 : scroll.x;
-    const scrollY = viewportFixed ? 0 : scroll.y;
     const rect = {
-      top: source.top - scrollY, left: source.left - scrollX,
-      right: (source.right ?? source.left + source.width) - scrollX,
-      bottom: (source.bottom ?? source.top + source.height) - scrollY,
-      width: source.width, height: source.height,
-      x: source.left - scrollX, y: source.top - scrollY,
+      top: sourceRect.top,
+      left: sourceRect.left,
+      right: sourceRect.left + sourceRect.width,
+      bottom: sourceRect.top + sourceRect.height,
+      width: sourceRect.width,
+      height: sourceRect.height,
     };
-    for (const [k, v] of Object.entries(rect)) ctx.setProp(r, k, ctx.newNumber(v));
-    ctx.setProp(r, 'toJSON', ctx.newFunction('toJSON', () => {
-      const o = ctx.newObject();
-      for (const [k2, v2] of Object.entries(rect)) ctx.setProp(o, k2, ctx.newNumber(v2));
-      return o;
-    }));
-    return r;
+    const values = { ...rect, x: rect.left, y: rect.top };
+    const setNumbers = (object: QuickJSHandle, properties: Record<string, number>) => {
+      for (const [key, value] of Object.entries(properties)) {
+        const number = ctx.newNumber(value);
+        try { ctx.setProp(object, key, number); }
+        finally { number.dispose(); }
+      }
+    };
+    const object = ctx.newObject();
+    try {
+      // Client rectangles are snapshots exposed as DOMRectReadOnly values.
+      // Keep each scalar enumerable while preventing guest code from mutating
+      // the geometry snapshot returned by the layout engine.
+      for (const [key, value] of Object.entries(values)) {
+        ctx.defineProp(object, key, {
+          get: () => ctx.newNumber(value),
+          set: undefined,
+          enumerable: true,
+          configurable: false,
+        });
+      }
+      const toJSON = ctx.newFunction('toJSON', () => {
+        const snapshot = ctx.newObject();
+        try { setNumbers(snapshot, values); return snapshot; }
+        catch (error) { snapshot.dispose(); throw error; }
+      });
+      try { ctx.setProp(object, 'toJSON', toJSON); }
+      finally { toJSON.dispose(); }
+      return object;
+    } catch (error) {
+      object.dispose();
+      throw error;
+    }
   }
 
   /** Texto legible por el usuario, siguiendo el flujo visible del árbol. */
@@ -1521,7 +1484,9 @@ export class ScriptRuntime {
     if (ev.relatedTarget) this.setPropD(obj, 'relatedTarget', this.wrapNode(ev.relatedTarget));
     const composedPath = ctx.newFunction('composedPath', () => {
       const path = ctx.newArray();
-      for (const target of ev.composedPath?.() ?? []) this.arrayPush(path, this.wrapNode(target));
+      for (const target of ev.composedPath?.() ?? []) {
+        this.arrayPush(path, target?.__auroraWindowTarget ? ctx.global.dup() : this.wrapNode(target));
+      }
       return path;
     });
     ctx.setProp(obj, 'composedPath', composedPath);
@@ -1645,6 +1610,7 @@ export class ScriptRuntime {
     const global = ctx.global;
     this.taskStartTime = performance.now();
     this.listenerEquals = ctx.unwrapResult(ctx.evalCode('(function(a, b) { return a === b; })', '<listener-identity>'));
+    installCanvasGlobals(ctx);
 
     const setProp = (obj: QuickJSHandle, name: string, value: QuickJSHandle) => {
       ctx.setProp(obj, name, value);
@@ -1904,7 +1870,9 @@ export class ScriptRuntime {
     setProp(nav, 'languages', (() => { const a = ctx.newArray(); this.arrayPush(a, ctx.newString('es')); return a; })());
     setProp(nav, 'platform', ctx.newString('AuroraSandbox'));
     ctx.setProp(nav, 'sendBeacon', ctx.newFunction('sendBeacon', () => ctx.newNumber(0)));
+    installMediaCapabilities(ctx, nav, () => this.pumpJobs());
     setProp(global, 'navigator', nav);
+    this.gpuBridge = installWebGPU(ctx, this.graphics.gpu, () => this.pumpJobs());
 
     });
     step('console', () => {
@@ -2268,29 +2236,44 @@ export class ScriptRuntime {
 
     });
     step('localstorage-stub-memoria', () => {
-    // localStorage stub (memoria)
-    const storage = ctx.newObject();
-    const store = new Map<string, string>();
-    ctx.setProp(storage, 'getItem', ctx.newFunction('getItem', (...args) => {
-      const v = store.get(ctx.getString(args[0]));
-      return v === undefined ? ctx.null : ctx.newString(v);
-    }));
-    ctx.setProp(storage, 'setItem', ctx.newFunction('setItem', (...args) => {
-      store.set(ctx.getString(args[0]), ctx.getString(args[1]));
-      return ctx.undefined;
-    }));
-    ctx.setProp(storage, 'removeItem', ctx.newFunction('removeItem', (...args) => {
-      store.delete(ctx.getString(args[0]));
-      return ctx.undefined;
-    }));
-    ctx.setProp(storage, 'clear', ctx.newFunction('clear', () => {
-      store.clear();
-      return ctx.undefined;
-    }));
-    setProp(global, 'localStorage', storage.dup());
-    setProp(global, 'sessionStorage', storage.dup());
-    storage.dispose();
-
+    // Both guest runtimes use the same Engine-owned, origin-scoped storage areas.
+    const createStorage = (area: {
+      getItem(key: string): string | null;
+      setItem(key: string, value: string): void;
+      removeItem(key: string): void;
+      clear(): void;
+      key(index: number): string | null;
+      readonly length: number;
+    }) => {
+      const storage = ctx.newObject();
+      ctx.setProp(storage, 'getItem', ctx.newFunction('getItem', (...args) => {
+        const value = area.getItem(ctx.getString(args[0]));
+        return value === null ? ctx.null : ctx.newString(value);
+      }));
+      ctx.setProp(storage, 'setItem', ctx.newFunction('setItem', (...args) => {
+        area.setItem(ctx.getString(args[0]), ctx.getString(args[1]));
+        return ctx.undefined;
+      }));
+      ctx.setProp(storage, 'removeItem', ctx.newFunction('removeItem', (...args) => {
+        area.removeItem(ctx.getString(args[0]));
+        return ctx.undefined;
+      }));
+      ctx.setProp(storage, 'clear', ctx.newFunction('clear', () => {
+        area.clear();
+        return ctx.undefined;
+      }));
+      ctx.setProp(storage, 'key', ctx.newFunction('key', (...args) => {
+        const value = area.key(ctx.getNumber(args[0]) >>> 0);
+        return value === null ? ctx.null : ctx.newString(value);
+      }));
+      return storage;
+    };
+    const localStorage = createStorage(this.engine.localStorageArea);
+    const sessionStorage = createStorage(this.engine.sessionStorageArea);
+    setProp(global, 'localStorage', localStorage.dup());
+    setProp(global, 'sessionStorage', sessionStorage.dup());
+    localStorage.dispose();
+    sessionStorage.dispose();
     });
     step('eventos-clases-event-mouseeven', () => {
     // Las clases deben vivir en QuickJS: las funciones host de QuickJS no son
@@ -2591,6 +2574,16 @@ export class ScriptRuntime {
       this.evalScript(guestSource, '<aurora-formdata>');
     });
 
+    step('media-source-bindings', () => {
+      if (this.engine.media?.streams) this.disposeStreamBindings = installStreamBindings(ctx, this.engine.media.streams, (fn, args) => this.callFunction(fn, null, args));
+    });
+    step('text-track-bindings', () => {
+      if (this.engine.media?.tracks) this.trackBindings = installTrackBindings(ctx, this.engine.media.tracks, (fn, args) => this.callFunction(fn, null, args));
+    });
+    step('web-audio-bindings', () => {
+      if (this.engine.media?.audio) this.disposeAudioBindings = installAudioBindings(ctx, this.engine.media.audio, (fn, args) => this.callFunction(fn, null, args), () => this.pumpJobs());
+    });
+
     step('alert-confirm-prompt-consola', () => {
     // alert/confirm/prompt → consola
     setProp(global, 'alert', ctx.newFunction('alert', (...args) => {
@@ -2615,6 +2608,7 @@ export class ScriptRuntime {
     // navegador host sigue aplicando CORS y las reglas de red.
     setProp(global, '__auroraFetchRaw', ctx.newFunction('__auroraFetchRaw', (urlHandle, initHandle) => {
       const deferred = ctx.newPromise();
+      const ownerDocument = this.engine.document;
       const rawUrl = ctx.getString(urlHandle);
       let init: any = {};
       try { init = JSON.parse(ctx.getString(initHandle)); } catch { /* init vacío */ }
@@ -2626,15 +2620,19 @@ export class ScriptRuntime {
           ? rawBase : new URL(rawBase, window.location.origin + '/').href;
         url = /^[a-z][a-z\d+.-]*:/i.test(rawUrl) ? new URL(rawUrl).href : new URL(rawUrl, base).href;
       } catch {
-        deferred.reject(ctx.newError('URL inválida en fetch(): ' + rawUrl));
+        const error = ctx.newError('URL inválida en fetch(): ' + rawUrl);
+        deferred.reject(error); error.dispose();
         deferred.settled.then(() => this.pumpJobs());
         return deferred.handle;
       }
       if (!/^(https?:|data:)/i.test(url)) {
-        deferred.reject(ctx.newError('Esquema no permitido en fetch(): ' + url.split(':')[0]));
+        const error = ctx.newError('Esquema no permitido en fetch(): ' + url.split(':')[0]);
+        deferred.reject(error); error.dispose();
         deferred.settled.then(() => this.pumpJobs());
         return deferred.handle;
       }
+      const controller = new AbortController();
+      this.fetchAbortControllers.add(controller);
       const requestInit: RequestInit = {
         method: String(init.method || 'GET').toUpperCase(),
         headers: Array.isArray(init.headers) ? init.headers : undefined,
@@ -2645,26 +2643,72 @@ export class ScriptRuntime {
         credentials: 'omit',
         redirect: init.redirect === 'manual' ? 'manual' : 'follow',
         cache: init.cache === 'no-store' ? 'no-store' : 'default',
+        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(20000)]),
       };
-      fetch(url, requestInit).then(async response => {
-        const body = await response.text();
-        if (body.length > 16 * 1024 * 1024) throw new Error('La respuesta supera el límite de texto de 16 MiB');
-        return JSON.stringify({
-          body, status: response.status, statusText: response.statusText,
+      const fetchThroughHost = async () => {
+        const backend = this.engine.networkBackend;
+        if (backend && backend !== browserFetchNetworkBackend) {
+          const response = await backend.request({
+            url,
+            destination: 'fetch',
+            initiatorUrl: ownerDocument === this.engine.document ? this.engine.currentUrl : undefined,
+            method: requestInit.method,
+            headers: Object.fromEntries(Array.isArray(init.headers) ? init.headers : []),
+            body: requestInit.body == null ? null : String(requestInit.body),
+            mode: 'cors',
+            credentials: 'omit',
+            redirect: init.redirect === 'manual' ? 'manual' : 'follow',
+            cache: init.cache === 'no-store' ? 'no-store' : 'default',
+            signal: requestInit.signal,
+          });
+          const bytes = boundedNetworkResponseBytes(response.body);
+          return { bytes, meta: JSON.stringify({
+            status: response.status, statusText: response.statusText,
+            ok: response.status >= 200 && response.status < 300,
+            url: response.url || url, redirected: response.redirected,
+            type: response.type, headers: Object.entries(response.headers),
+          }) };
+        }
+        const response = await fetch(url, requestInit);
+        const bytes = await readBoundedBody(response);
+        return { bytes, meta: JSON.stringify({
+          status: response.status, statusText: response.statusText,
           ok: response.ok, url: response.url || url, redirected: response.redirected,
           type: response.type, headers: Array.from(response.headers.entries()),
-        });
-      }).then(serialized => {
-        deferred.resolve(ctx.newString(serialized));
+        }) };
+      };
+      fetchThroughHost().then(({ bytes, meta }) => {
+        if (this.ctx !== ctx || !ctx.alive) return;
+        if (ownerDocument !== this.engine.document) throw new DOMException('Document navigated', 'AbortError');
+        const result = ctx.newObject();
+        this.setPropD(result, 'meta', ctx.newString(meta));
+        this.setPropD(result, 'bytes', ctx.newArrayBuffer(bytes.buffer));
+        deferred.resolve(result);
+        result.dispose();
       }).catch((error: any) => {
-        deferred.reject(ctx.newError(error?.message || 'Error de red en fetch()'));
+        if (this.ctx !== ctx || !ctx.alive) return;
+        const handle = ctx.newError(error?.message || 'Error de red en fetch()');
+        this.setPropD(handle, 'name', ctx.newString(error?.name || 'Error'));
+        deferred.reject(handle); handle.dispose();
       }).finally(() => {
-        deferred.settled.then(() => this.pumpJobs());
+        this.fetchAbortControllers.delete(controller);
+        if (this.ctx === ctx && ctx.alive) this.pumpJobs();
       });
       return deferred.handle;
     }));
+    setProp(global, '__auroraDecodeBody', ctx.newFunction('__auroraDecodeBody', handle => {
+      const data = ctx.getArrayBuffer(handle);
+      // QuickJS's host string bridge must not receive a leading NUL. JSON
+      // quoting keeps arbitrary decoded text intact across that boundary.
+      try { return ctx.newString(JSON.stringify(new TextDecoder().decode(data.value))); } finally { data.dispose(); }
+    }));
+    setProp(global, '__auroraEncodeBody', ctx.newFunction('__auroraEncodeBody', handle =>
+      ctx.newArrayBuffer(new TextEncoder().encode(ctx.getString(handle)).buffer)));
     this.evalScript(`
       (function () {
+        const decodeBodyRaw = globalThis.__auroraDecodeBody, encodeBody = globalThis.__auroraEncodeBody;
+        const decodeBody = bytes => JSON.parse(decodeBodyRaw(bytes));
+        delete globalThis.__auroraDecodeBody; delete globalThis.__auroraEncodeBody;
         class Headers {
           constructor(init) {
             this._map = new Map();
@@ -2703,7 +2747,9 @@ export class ScriptRuntime {
         class Response {
           constructor(body, init) {
             init = init || {};
-            this._body = body == null ? '' : String(body);
+            this._bytes = body instanceof ArrayBuffer ? body.slice(0) : ArrayBuffer.isView(body)
+              ? new Uint8Array(body.buffer, body.byteOffset, body.byteLength).slice().buffer : null;
+            this._body = this._bytes ? null : body == null ? '' : String(body);
             this.bodyUsed = false;
             this.status = init.status ?? 200;
             this.statusText = init.statusText ?? '';
@@ -2713,10 +2759,10 @@ export class ScriptRuntime {
             this.type = init.type ?? 'default';
             this.ok = this.status >= 200 && this.status < 300;
           }
-          text() { if (this.bodyUsed) return Promise.reject(new TypeError('El cuerpo ya fue leído')); this.bodyUsed = true; return Promise.resolve(this._body); }
+          text() { if (this.bodyUsed) return Promise.reject(new TypeError('El cuerpo ya fue leído')); this.bodyUsed = true; return Promise.resolve(this._bytes ? decodeBody(this._bytes) : this._body); }
           json() { return this.text().then(text => JSON.parse(text)); }
-          arrayBuffer() { return this.text().then(text => { const bytes = unescape(encodeURIComponent(text)); const out = new Uint8Array(bytes.length); for (let i = 0; i < bytes.length; i++) out[i] = bytes.charCodeAt(i); return out.buffer; }); }
-          clone() { if (this.bodyUsed) throw new TypeError('El cuerpo ya fue leído'); return new Response(this._body, { status: this.status, statusText: this.statusText, headers: this.headers, url: this.url, redirected: this.redirected, type: this.type }); }
+          arrayBuffer() { if (this.bodyUsed) return Promise.reject(new TypeError('El cuerpo ya fue leído')); this.bodyUsed = true; return Promise.resolve(this._bytes ? this._bytes.slice(0) : encodeBody(this._body)); }
+          clone() { if (this.bodyUsed) throw new TypeError('El cuerpo ya fue leído'); return new Response(this._bytes ?? this._body, { status: this.status, statusText: this.statusText, headers: this.headers, url: this.url, redirected: this.redirected, type: this.type }); }
           static error() { return new Response('', { status: 0, type: 'error' }); }
           static redirect(url, status) { return new Response('', { status: status ?? 302, headers: { location: new URL(url, location.href).href }, type: 'default' }); }
           static json(data, init) { init = init || {}; const headers = new Headers(init.headers); if (!headers.has('content-type')) headers.set('content-type', 'application/json'); return new Response(JSON.stringify(data), { ...init, headers }); }
@@ -2729,8 +2775,8 @@ export class ScriptRuntime {
           try { request = new Request(input, init); } catch (error) { return Promise.reject(error); }
           const payload = JSON.stringify({ method: request.method, headers: Array.from(request.headers.entries()), body: request.body == null ? null : String(request.body), redirect: request.redirect, cache: request.cache });
           return __auroraFetchRaw(request.url, payload).then(raw => {
-            const data = JSON.parse(raw);
-            return new Response(data.body, { status: data.status, statusText: data.statusText, headers: data.headers, url: data.url, redirected: data.redirected, type: data.type });
+            const data = JSON.parse(raw.meta);
+            return new Response(raw.bytes, { status: data.status, statusText: data.statusText, headers: data.headers, url: data.url, redirected: data.redirected, type: data.type });
           });
         };
 
@@ -2850,19 +2896,25 @@ export class ScriptRuntime {
               this.responseURL = response.url;
               this._responseHeaders = new Map(response.headers.entries());
               this._setState(2);
-              const text = this._method === 'HEAD' ? '' : await response.text();
+              const binary = this.responseType === 'arraybuffer';
+              const value = this._method === 'HEAD'
+                ? (binary ? new ArrayBuffer(0) : '')
+                : (binary ? await response.arrayBuffer() : await response.text());
               if (generation !== this._generation) return;
+              const text = binary ? '' : value;
+              const loaded = binary ? value.byteLength : text.length;
               this.responseText = text;
-              if (this.responseType === 'json') {
+              if (binary) this.response = value;
+              else if (this.responseType === 'json') {
                 try { this.response = text === '' ? null : JSON.parse(text); } catch { this.response = null; }
               } else this.response = text;
               this._setState(3);
-              this._fire('progress', { loaded: text.length, total: text.length, lengthComputable: true });
+              this._fire('progress', { loaded, total: loaded, lengthComputable: true });
               this._sendFlag = false;
               if (this._timeoutTimer) clearTimeout(this._timeoutTimer);
               this._setState(4);
-              this._fire('load', { loaded: text.length, total: text.length, lengthComputable: true });
-              this._fire('loadend', { loaded: text.length, total: text.length, lengthComputable: true });
+              this._fire('load', { loaded, total: loaded, lengthComputable: true });
+              this._fire('loadend', { loaded, total: loaded, lengthComputable: true });
             }).catch(() => {
               if (generation !== this._generation) return;
               this._sendFlag = false;
@@ -2966,8 +3018,8 @@ export class ScriptRuntime {
   }
 
   /** Dispara un evento a los listeners de window registrados por la página. */
-  fireWindowEvent(ev: any) {
-    this.dispatchWindowEvent(ev);
+  fireWindowEvent(ev: any, targetWindow = true, eventPhase: 1 | 2 | 3 = 2) {
+    this.dispatchWindowEvent(ev, targetWindow, eventPhase);
   }
 
   /** Reevalúa las MediaQueryList registradas después de cambiar el viewport. */
@@ -3060,27 +3112,31 @@ export class ScriptRuntime {
     record.object.dispose();
   }
 
-  private dispatchWindowEvent(ev: any): boolean {
+  private dispatchWindowEvent(ev: any, targetWindow = true, eventPhase: 1 | 2 | 3 = 2): boolean {
     const ctx = this.ctx;
     if (!ctx) return !ev.defaultPrevented;
     const list = this.windowListeners.get(ev.type);
     if (!list) return !ev.defaultPrevented;
     const evObj = this.engineEventToJs(ev, null);
-    this.setPropD(evObj, 'target', ctx.global.dup());
+    if (targetWindow) this.setPropD(evObj, 'target', ctx.global.dup());
     this.setPropD(evObj, 'currentTarget', ctx.global.dup());
-    ctx.setProp(evObj, 'eventPhase', ctx.newNumber(2));
+    ctx.setProp(evObj, 'eventPhase', ctx.newNumber(eventPhase));
     const thisArg = ctx.global.dup();
-    for (const entry of [...list]) {
-      if (!list.includes(entry)) continue;
-      try {
-        this.callFunction(entry.handle, thisArg, [evObj]);
-      } catch (err: any) {
-        this.onError(err, 'window:' + ev.type);
-      }
-      if (entry.once) {
-        const index = list.indexOf(entry);
-        if (index >= 0) list.splice(index, 1);
-        entry.handle.dispose();
+    const captureGroups = eventPhase === 2 ? [true, false] : [eventPhase === 1];
+    for (const capture of captureGroups) {
+      for (const entry of [...list]) {
+        if (!list.includes(entry) || entry.capture !== capture) continue;
+        try {
+          this.callFunction(entry.handle, thisArg, [evObj]);
+        } catch (err: any) {
+          this.onError(err, 'window:' + ev.type);
+        }
+        if (entry.once) {
+          const index = list.indexOf(entry);
+          if (index >= 0) list.splice(index, 1);
+          entry.handle.dispose();
+        }
+        if (ev.immediateStopped) break;
       }
       if (ev.immediateStopped) break;
     }

@@ -6,6 +6,7 @@ import { Element } from '../dom/nodes';
 import { environmentSyntax } from './environment';
 import { acceptsGapRuleValue, canonicalGapProperty, expandGapRuleShorthand, gapRuleShorthands,
   isGapRuleProperty, parseGap, serializeGapRuleShorthand } from './gap-rules';
+import { isCssPosition, isCssTransformOrigin, splitTopLevel } from './values';
 
 function camelToKebab(name: string): string {
   if (name.startsWith('--')) return name;
@@ -30,7 +31,21 @@ export function isValidDeclarationValue(property: string, value: string): boolea
     const gaps = parseGap(value);
     return gaps !== null && (property === 'gap' || gaps.length === 1);
   }
-  return property !== 'overflow-anchor' || environment === 'valid' || /\bvar\(/i.test(value) ||
+  const substituted = environment === 'valid' || /\bvar\(/i.test(value) ||
+    /^(inherit|initial|unset|revert|revert-layer)$/i.test(value.trim());
+  if (substituted) return true;
+  if (property === 'perspective-origin') return isCssPosition(value);
+  if (property === 'object-position') return isCssPosition(value);
+  if (property === 'transform-origin') return isCssTransformOrigin(value);
+  if (property === 'mask-position') {
+    const layers = splitTopLevel(value, ',', true);
+    return layers.length > 0 && layers.every(layer => layer.trim() !== '' && isCssPosition(layer));
+  }
+  if (property === 'background-position') {
+    const layers = splitTopLevel(value, ',', true);
+    return layers.length > 0 && layers.every(layer => layer.trim() !== '' && isCssPosition(layer, true));
+  }
+  return property !== 'overflow-anchor' ||
     /^(auto|none|inherit|initial|unset|revert|revert-layer)$/i.test(value.trim());
 }
 

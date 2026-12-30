@@ -20,6 +20,8 @@ export class EngineEvent {
   defaultPrevented = false;
   propagationStopped = false;
   immediateStopped = false;
+  /** Immutable-in-flight path snapshot, including Window for connected nodes. */
+  _dispatchPath: any[] | null = null;
   // propiedades de ratón/puntero
   clientX = 0;
   clientY = 0;
@@ -43,8 +45,23 @@ export class EngineEvent {
   // input
   data: string | null = null;
   inputType = '';
+  // Pointer Events
+  pointerId = 0;
+  pointerType = '';
+  isPrimary = false;
+  width = 1;
+  height = 1;
+  pressure = 0;
+  tangentialPressure = 0;
+  tiltX = 0;
+  tiltY = 0;
+  twist = 0;
   // form
   detail: any = null;
+  submitter: any = null;
+  touches: any[] = [];
+  targetTouches: any[] = [];
+  changedTouches: any[] = [];
 
   static bubbling = new Set([
     'click', 'dblclick', 'mousedown', 'mouseup', 'mousemove', 'mouseover', 'mouseout',
@@ -69,7 +86,14 @@ export class EngineEvent {
       key: init.key ?? '', code: init.code ?? '', repeat: init.repeat ?? false,
       deltaX: init.deltaX ?? 0, deltaY: init.deltaY ?? 0, deltaMode: init.deltaMode ?? 0,
       data: init.data ?? null, inputType: init.inputType ?? '', detail: init.detail ?? null,
-      relatedTarget: init.relatedTarget ?? null,
+      relatedTarget: init.relatedTarget ?? null, submitter: init.submitter ?? null,
+      pointerId: init.pointerId ?? 0, pointerType: init.pointerType ?? '',
+      isPrimary: init.isPrimary ?? false, width: init.width ?? 1, height: init.height ?? 1,
+      pressure: init.pressure ?? 0, tangentialPressure: init.tangentialPressure ?? 0,
+      tiltX: init.tiltX ?? 0, tiltY: init.tiltY ?? 0, twist: init.twist ?? 0,
+      touches: Array.isArray(init.touches) ? init.touches.slice(0, 10) : [],
+      targetTouches: Array.isArray(init.targetTouches) ? init.targetTouches.slice(0, 10) : [],
+      changedTouches: Array.isArray(init.changedTouches) ? init.changedTouches.slice(0, 10) : [],
     });
   }
 
@@ -83,27 +107,75 @@ export class EngineEvent {
     this.propagationStopped = true;
     this.immediateStopped = true;
   }
-  composedPath(): any[] {
+  composedPath(maxNodes?: number): any[] {
+    if (this._dispatchPath) {
+      if (maxNodes !== undefined && this._dispatchPath.length > maxNodes) {
+        throw new Error(`Event composedPath exceeds the ${maxNodes}-node limit`);
+      }
+      return [...this._dispatchPath];
+    }
     const path: any[] = [];
-    let node: DomNode | null = this.target;
+    let node: any = this.target;
     while (node) {
+      if (maxNodes !== undefined && path.length >= maxNodes) {
+        throw new Error(`Event composedPath exceeds the ${maxNodes}-node limit`);
+      }
       path.push(node);
-      node = node.parentNode;
+      node = node.parentNode ?? null;
     }
     return path;
   }
   get srcElement(): any { return this.target; }
 }
 
+export class EnginePopStateEvent extends EngineEvent {
+  readonly state: string | number | boolean | null;
+
+  constructor(type = 'popstate', init: { bubbles?: boolean; cancelable?: boolean; state?: string | number | boolean | null } = {}) {
+    super(type, {
+      bubbles: init.bubbles ?? false,
+      cancelable: init.cancelable ?? false,
+    });
+    const state = init.state ?? null;
+    if (state !== null && typeof state !== 'string' && typeof state !== 'boolean'
+      && (typeof state !== 'number' || !Number.isFinite(state))) {
+      throw new TypeError('PopStateEvent state supports only null, strings, booleans and finite numbers');
+    }
+    this.state = state;
+  }
+}
+
+/** Same-document fragment traversal event; URLs are kept as complete strings. */
+
+export class EngineHashChangeEvent extends EngineEvent {
+  readonly oldURL: string;
+  readonly newURL: string;
+
+  constructor(type = 'hashchange', init: { bubbles?: boolean; cancelable?: boolean; oldURL?: string; newURL?: string } = {}) {
+    super(type, {
+      bubbles: init.bubbles ?? false,
+      cancelable: init.cancelable ?? false,
+    });
+    this.oldURL = init.oldURL ?? '';
+    this.newURL = init.newURL ?? '';
+  }
+}
+
+
 /** Construye la ruta de captura/bubbling desde target hasta la raíz. */
-function eventPath(target: DomNode): DomNode[] {
-  const path: DomNode[] = [];
+function eventPath(target: DomNode): any[] {
+  const path: any[] = [];
   let node: DomNode | null = target;
   while (node) {
     path.push(node);
     node = node.parentNode;
   }
-  return path; // [target, ..., document]
+  const root = path[path.length - 1];
+  if (root instanceof Document) {
+    const engine = root._engine as any;
+    if (engine?.document === root && engine.windowEventTarget) path.push(engine.windowEventTarget);
+  }
+  return path; // [target, ..., document, window?]
 }
 
 /**
@@ -113,6 +185,10 @@ function eventPath(target: DomNode): DomNode[] {
 export function dispatchEvent(target: DomNode, event: EngineEvent): boolean {
   if (!target) return true;
   const path = eventPath(target);
+  event._dispatchPath = path;
+  const windowTarget = path[path.length - 1]?.__auroraWindowTarget ? path[path.length - 1] : null;
+  const document = windowTarget ? path[path.length - 2] as Document : null;
+  const engine = document?._engine as any;
   event.target = target;
   // A completed Event may be dispatched again. Propagation flags belong to
   // one dispatch; canceled/defaultPrevented state is intentionally retained.
@@ -127,7 +203,10 @@ export function dispatchEvent(target: DomNode, event: EngineEvent): boolean {
     for (let i = path.length - 1; i > 0; i--) {
       const node = path[i];
       event.currentTarget = node;
-      invokeListeners(node, event, true);
+      if (node?.__auroraWindowTarget) {
+        engine?.scriptRuntime?.fireWindowEvent(event, false, 1);
+        if (!event.immediateStopped) engine?.luaRuntime?.dispatchWindowEvent(event, false, 1, true);
+      } else invokeListeners(node, event, true);
       if (event.propagationStopped) { stoppedBeforeTarget = true; break; }
     }
     if (stoppedBeforeTarget) return !event.defaultPrevented;
@@ -146,7 +225,10 @@ export function dispatchEvent(target: DomNode, event: EngineEvent): boolean {
       for (let i = 1; i < path.length; i++) {
         const node = path[i];
         event.currentTarget = node;
-        invokeListeners(node, event, false);
+        if (node?.__auroraWindowTarget) {
+          engine?.scriptRuntime?.fireWindowEvent(event, false, 3);
+          if (!event.immediateStopped) engine?.luaRuntime?.dispatchWindowEvent(event, false, 3, true);
+        } else invokeListeners(node, event, false);
         if (event.propagationStopped) break;
       }
     }
@@ -154,6 +236,7 @@ export function dispatchEvent(target: DomNode, event: EngineEvent): boolean {
   } finally {
     event.currentTarget = null;
     event.eventPhase = 0;
+    event._dispatchPath = null;
   }
 }
 
@@ -195,6 +278,9 @@ export interface HitResult {
   clientX: number;
   clientY: number;
   box: any;
+  /** Point after inverse CSS transforms and scrolling, in box layout coordinates. */
+  localX?: number;
+  localY?: number;
 }
 
 interface HitCtx {
@@ -442,7 +528,11 @@ function hitWalk(
     if (svgClipHit === false || svgClipHit === null && pointInsideBasicClip(box, clipPath, px, py, bx, by) === false) return null;
   }
 
-  const inSelf = px >= bx && px <= bx + box.width && py >= by && py <= by + box.height;
+  const inSelf = box.multiColumnFragments?.length
+    ? box.multiColumnFragments.some((fragment: { x: number; y: number; width: number; height: number }) =>
+      px >= fragment.x && px <= fragment.x + fragment.width &&
+      py >= fragment.y && py <= fragment.y + fragment.height)
+    : px >= bx && px <= bx + box.width && py >= by && py <= by + box.height;
   const hiddenContents = box.style?.get('content-visibility') === 'hidden';
   const overflowClip = getOverflowClipGeometry(box);
   const insideOverflowClip = !overflowClip || pointInsideOverflowClip(overflowClip, px, py);
@@ -484,6 +574,7 @@ function hitWalk(
     return {
       element: el,
       docX, docY, clientX, clientY,
+      localX: px, localY: py,
       box,
     };
   };
@@ -545,6 +636,7 @@ function hitWalk(
 export function isFocusable(el: Element): boolean {
   if (el.hasAttribute('tabindex')) return true;
   const tag = el.tagName;
+  if ((tag === 'video' || tag === 'audio') && el.hasAttribute('controls')) return true;
   if (['input', 'textarea', 'select', 'button', 'a'].includes(tag)) {
     return !el.disabled && !(tag === 'a' && !el.hasAttribute('href'));
   }

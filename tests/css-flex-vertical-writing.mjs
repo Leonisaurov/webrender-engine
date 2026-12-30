@@ -322,7 +322,7 @@ try {
     };
   });
 
-  const html = `<!doctype html><style>html,body{margin:0}</style>${markup}`;
+  const html = `<!doctype html><style>html,body{margin:0}</style>${markup}<script>void 0</script>`;
   const fixture = `${base}/vertical-flex-fixture.html`;
   await page.send('Fetch.enable', { patterns: [{ urlPattern: fixture }] });
   const fulfilled = new Promise(resolve => {

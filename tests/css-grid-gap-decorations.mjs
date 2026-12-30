@@ -34,7 +34,7 @@ const markup = `<!doctype html><style>
 <div class="grid" id="collapsed"><div class="item" style="grid-row:1"></div>
 <div class="item" style="grid-row:4"></div></div>
 <div class="grid" id="around"><div class="item"></div></div>
-<div class="grid" id="between"><div class="item"></div><div class="item"></div></div>`;
+<div class="grid" id="between"><div class="item"></div><div class="item"></div></div><script>void 0</script>`;
 
 const browser = await pw.chromium.launch();
 try {

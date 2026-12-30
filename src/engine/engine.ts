@@ -5,7 +5,7 @@
 import { environmentKey } from './css/environment';
 import { Document, Element, elementWithStyle, DomNode, Text } from './dom/nodes';
 import { HTMLParser, serializeNode } from './html/parser';
-import { parseStylesheet, StyleSheet, FontFaceRule, KeyframesRule, ContainerCondition, StyleRule, PropertyRule, CounterStyleRule } from './css/parser';
+import { parseStylesheet, parseMediaCondition, StyleSheet, FontFaceRule, KeyframesRule, ContainerCondition, StyleRule, PropertyRule, CounterStyleRule } from './css/parser';
 import { CounterStyleDefinition } from './css/counter-styles';
 import { StyleEngine, ComputedStyle, evaluateMediaConditionString, evaluateMediaQuerySyntax, INITIAL_VALUES } from './css/cascade';
 import { containsContainerQueryUnit, parseLengthValue, QueryContainerSizes, resolveLength, splitWhitespaceTopLevel as splitCssWhitespaceTopLevel, splitTopLevel } from './css/values';
@@ -18,13 +18,28 @@ import { installReplacedLayout } from './layout/replaced';
 import { Box, findBox } from './layout/box';
 import { findScrollAnchor, scrollAnchorDelta } from './layout/scroll-anchoring';
 import { PaintEngine } from './paint/painter';
+import { canvasDamageRects, simpleDamageTree } from './graphics/damage';
 import { InputController } from './events/input';
 import { EngineEvent, dispatchEvent } from './events/events';
 import { ResourceLoader } from './resources/resources';
 import { AnimationEngine } from './animation/animation';
 import { ScriptRuntime } from './js/runtime';
+import { LuaScriptRuntime } from './lua/runtime';
+import { EngineStorage, StorageArea, getBrowserStorageBackends } from './scripting/storage';
+import { resolveVirtualFetchResponseUrl, resolveVirtualFetchUrl } from './scripting/virtual-fetch-origin';
+
+const MAX_PRELOADED_LUA_MODULES = 64;
+const MAX_PRELOADED_LUA_MODULE_BYTES = 4 * 1024 * 1024;
+type StylesheetReplacementOptions = {
+  signal?: AbortSignal;
+  loadStylesheetText?: (url: string, context: { signal?: AbortSignal; initiatorUrl?: string }) => Promise<string | null>;
+};
 import { isFocusable } from './events/events';
-import { measureText } from './text/metrics';
+import { measureText, TextBackend } from './text/metrics';
+import { SchedulerBackend, webSchedulerBackend } from './scheduler';
+import { NetworkBackend, browserFetchNetworkBackend, networkResponseOk, networkResponseText } from './network';
+import { MediaController } from './media/controller';
+import type { MediaBackendFactory } from './media/backend';
 
 function cssUrlArgument(value: string): string | null {
   const match = value.trim().match(/^url\(\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|([^)]*))\s*\)$/i);
@@ -387,13 +402,35 @@ function reverseContainerOperator(operator: string): string {
 }
 
 export interface EngineOptions {
+  mediaBackendFactory?: MediaBackendFactory;
   canvas: HTMLCanvasElement;
   viewport: { width: number; height: number };
+  /** Platform-owned frame and task scheduling. Browser behavior is the default. */
+  scheduler?: SchedulerBackend;
+  /** Aurora-owned document/resource networking supplied by the platform. */
+  networkBackend?: NetworkBackend;
+  /** Platform text measurement used by Aurora layout and paint geometry. */
+  textBackend?: TextBackend;
+  /** Creates a page guest isolated from the privileged engine host. */
+  scriptRuntimeFactory?: (engine: RenderEngine) => Promise<EngineScriptRuntime>;
   dpr?: number;
   showScrollbars?: boolean;
   mediaFeatures?: Partial<MediaFeatures>;
   /** CSS environment values such as safe-area insets or viewport segments. */
   environmentVariables?: Record<string, string | number>;
+  /** Per-document script policy. Omitted languages stay enabled for compatibility. */
+  pageScripting?: { javascript?: boolean; lua?: boolean };
+}
+
+/** Page-runtime surface shared by browser-host and native isolated guests. */
+export interface EngineScriptRuntime {
+  consoleSink: (level: string, args: any[]) => void;
+  onError: (error: any, source: string) => void;
+  evalScript(code: string, filename?: string): any;
+  evalModule(code: string, filename?: string): any;
+  fireWindowEvent(event: EngineEvent): void;
+  fireMediaQueryChanges(): void;
+  dispose(): void;
 }
 
 export interface MediaFeatures {
@@ -449,16 +486,26 @@ export interface ConsoleEntry {
 }
 
 export class RenderEngine {
+  readonly textBackend?: TextBackend;
+  readonly media: MediaController;
+  private readonly scheduler: SchedulerBackend;
+  readonly networkBackend: NetworkBackend;
+  private readonly scriptRuntimeFactory?: EngineOptions['scriptRuntimeFactory'];
   canvas: HTMLCanvasElement;
   ctx2d: CanvasRenderingContext2D;
   dpr: number;
   showScrollbars: boolean;
   viewport: { width: number; height: number };
   mediaFeatures: MediaFeatures;
+  pageScripting: { javascript: boolean; lua: boolean };
+  preloadedLuaModuleSources = new Map<string, string>();
+  private preloadedLuaModuleBytes = 0;
   private environmentVariables = new Map<string, string>();
   private mediaFeatureOverrides = new Set<keyof MediaFeatures>();
   private hostMediaFeatureListeners: Array<{ query: MediaQueryList; listener: (event: MediaQueryListEvent) => void }> = [];
   document: Document | null = null;
+  /** Shared internal event-path node; each guest maps it to its own Window. */
+  readonly windowEventTarget = Object.freeze({ __auroraLuaWindow: true as const, __auroraWindowTarget: true as const });
   rootBox: Box | null = null;
   documentHeight = 0;
   documentWidth = 0;
@@ -472,7 +519,17 @@ export class RenderEngine {
   paintEngine: PaintEngine | null = null;
   animationEngine: AnimationEngine;
   resources: ResourceLoader;
-  scriptRuntime: ScriptRuntime | null = null;
+  readonly storageManager = new EngineStorage('about:blank', getBrowserStorageBackends());
+  private luaModulePreloadController: AbortController | null = null;
+  get localStorageArea(): StorageArea { return this.storageManager.localStorageArea; }
+  get sessionStorageArea(): StorageArea { return this.storageManager.sessionStorageArea; }
+  scriptRuntime: EngineScriptRuntime | null = null;
+  private scriptRuntimeInitialization: Promise<EngineScriptRuntime | null> | null = null;
+  private documentGeneration = 0;
+  /** Classic script currently being evaluated, exposed to guest DOM bindings. */
+  currentScript: Element | null = null;
+  private reportingError = false;
+  luaRuntime: LuaScriptRuntime | null = null;
   input: InputController | null = null;
   events: InputController | null = null;
   focusedElement: Element | null = null;
@@ -484,6 +541,10 @@ export class RenderEngine {
   ready = false;
   loadError: string | null = null;
   status = '';
+  /** Bounded scalar diagnostics for a failed style pass; no DOM references retained. */
+  styleElementsVisited = 0;
+  styleElementsComputed = 0;
+  private dialogModalSequence = 0;
   private styleVersion = 0;
   private backdropRevision = 0;
   private fullCascade = true; // invalidate('style') fuerza recascada completa
@@ -497,11 +558,16 @@ export class RenderEngine {
   private dirtyStyle = false;
   private dirtyLayout = false;
   private dirtyPaint = false;
+  private dirtyCanvasNodes = new Set<Element>();
+  private canvasDamageEligibility: { root: Box; styleVersion: number; safe: boolean } | null = null;
+  /** Diagnostic switch; the complete Aurora painter remains the fallback. */
+  partialCanvasPaint = true;
   private pendingTransitionSnapshots: Map<Element, Map<string, string>> | null = null;
   private pendingTransitionSnapshotsComplete = false;
   private containerQueryRulesCache: StyleRule[] | null = null;
   private containerQuerySheetRefs: StyleSheet[] = [];
   private containerQueryRuleArrayRefs: Array<StyleSheet['rules']> = [];
+  private containerQuerySheetStateRefs: string[] = [];
   private containerConditionIds = new WeakMap<ContainerCondition, number>();
   private nextContainerConditionId = 1;
   private containerResultCache = new WeakMap<ContainerCondition, WeakMap<Element, {
@@ -521,6 +587,7 @@ export class RenderEngine {
   private scrollAnchorSuppressed = new Set<Element>();
   private lastFrameTime = 0;
   private running = false;
+  private frameHandle: unknown | null = null;
   private styleSnapshotPending = false;
   fps = 0;
   private frameCount = 0;
@@ -534,6 +601,11 @@ export class RenderEngine {
   ]);
 
   constructor(opts: EngineOptions) {
+    this.textBackend = opts.textBackend;
+    this.media = new MediaController(this, opts.mediaBackendFactory);
+    this.scheduler = opts.scheduler ?? webSchedulerBackend;
+    this.networkBackend = opts.networkBackend ?? browserFetchNetworkBackend;
+    this.scriptRuntimeFactory = opts.scriptRuntimeFactory;
     this.canvas = opts.canvas;
     this.viewport = { ...opts.viewport };
     for (const [name, value] of Object.entries(opts.environmentVariables ?? {})) {
@@ -541,13 +613,15 @@ export class RenderEngine {
       if (key) this.environmentVariables.set(key, String(value));
     }
     this.dpr = opts.dpr ?? (typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1);
+    this.pageScripting = { javascript: opts.pageScripting?.javascript ?? true, lua: opts.pageScripting?.lua ?? true };
     this.mediaFeatures = { ...detectMediaFeatures(), ...opts.mediaFeatures };
+    if (opts.mediaFeatures?.scripting === undefined) this.mediaFeatures.scripting = this.pageScripting.javascript || this.pageScripting.lua ? 'enabled' : 'none';
     for (const key of Object.keys(opts.mediaFeatures ?? {}) as Array<keyof MediaFeatures>) this.mediaFeatureOverrides.add(key);
     this.showScrollbars = opts.showScrollbars ?? true;
     const ctx = this.canvas.getContext('2d')!;
     this.ctx2d = ctx;
     this.uaSheet = parseStylesheet(UA_CSS_NORMALIZED, null);
-    this.layoutEngine = new LayoutEngine(this.viewport);
+    this.layoutEngine = new LayoutEngine(this.viewport, opts.textBackend);
     this.styleEngine = new StyleEngine({
       viewport: this.viewport,
       rootFontSize: 16,
@@ -560,7 +634,7 @@ export class RenderEngine {
     });
     this.animationEngine = new AnimationEngine();
     this.animationEngine.engine = this;
-    this.resources = new ResourceLoader();
+    this.resources = new ResourceLoader(this.networkBackend);
     this.resources.engine = this;
     // cuando una imagen termina de cargar el documento debe re-layoutarse
     // (el tamaño intrínseco modifica el flujo, como en un navegador real)
@@ -578,7 +652,7 @@ export class RenderEngine {
       void this.resources.loadSvgDocument(resolved).then(svgDocument => {
         if (svgDocument) this.invalidate('paint');
       });
-    });
+    }, opts.textBackend);
     // Autocuración en layout: si un elemento llega sin computed (carrera entre
     // la invalidación acotada y el frame), el layout lo resuelve en vez de
     // saltarlo (evita colapso del documento).
@@ -634,25 +708,50 @@ export class RenderEngine {
   }
 
   reportError(err: any, source: string) {
-    const message = err?.message ?? String(err);
-    const firstStack = String(err?.stack ?? '').split('\n').slice(0, 4).join('\n');
-    this.log(`[${source}] ${message}${firstStack ? '\n' + firstStack : ''}`, 'error', 'page');
-    if (this.document) {
-      const errorEvent = new EngineEvent('error', { bubbles: true });
-      dispatchEvent(this.document.documentElement ?? this.document, errorEvent);
-    }
+    if (this.reportingError) return;
+    this.reportingError = true;
+    try {
+      let message = 'Unknown error';
+      let firstStack = '';
+      try {
+        message = err?.message ?? String(err);
+        firstStack = String(err?.stack ?? '').split('\n').slice(0, 4).join('\n');
+      } catch { /* Hostile guest values must not escape error reporting. */ }
+      this.log(`[${source}] ${message}${firstStack ? '\n' + firstStack : ''}`, 'error', 'page');
+      if (this.document) {
+        const errorEvent = new EngineEvent('error', { bubbles: true });
+        dispatchEvent(this.document.documentElement ?? this.document, errorEvent);
+      }
+    } catch { /* Reporting an error must not recursively break the engine. */ }
+    finally { this.reportingError = false; }
   }
 
   // -----------------------------------------------------------------------
   // Carga de documentos
   // -----------------------------------------------------------------------
-  async loadUrl(url: string): Promise<void> {
+  showModal(dialog: Element): void {
+    if (dialog.tagName !== 'dialog' || dialog.hasAttribute('open')) return;
+    dialog.setAttribute('open', '');
+    dialog._state.modal = true;
+    dialog._state.modalOrder = ++this.dialogModalSequence;
+    this.invalidate('style');
+  }
+
+  async loadUrl(url: string, options: { signal?: AbortSignal } = {}): Promise<void> {
     try {
-      const res = await fetch(url);
-      if (!res.ok) throw new Error(`HTTP ${res.status} al cargar ${url}`);
-      const text = await res.text();
-      await this.loadDocument(text, url);
+      const res = await this.networkBackend.request({
+        url,
+        destination: 'document',
+        signal: options.signal,
+      });
+      // A host may resolve a request even after it has been aborted. Never
+      // replace the current document with bytes from that stale navigation.
+      if (options.signal?.aborted) return;
+      if (!networkResponseOk(res)) throw new Error(`HTTP ${res.status} al cargar ${url}`);
+      const text = networkResponseText(res);
+      await this.loadDocument(text, res.url || url, { signal: options.signal });
     } catch (err: any) {
+      if (options.signal?.aborted) return;
       this.loadError = `No se pudo cargar el documento: ${err.message}`;
       this.log(this.loadError, 'error', 'engine');
       if (err?.stack) this.log(String(err.stack).split('\n').slice(0, 40).join('\n'), 'error', 'engine');
@@ -662,12 +761,14 @@ export class RenderEngine {
 
   private async expandStylesheetImports(
     sheet: StyleSheet, importStack: Set<string>, depth = 0,
-  ): Promise<void> {
-    if (!sheet.rules.some(rule => 'type' in rule && rule.type === 'import')) return;
+    options: StylesheetReplacementOptions = {},
+  ): Promise<boolean> {
+    if (options.signal?.aborted) return false;
+    if (!sheet.rules.some(rule => 'type' in rule && rule.type === 'import')) return true;
     if (depth >= 16) {
       sheet.rules.splice(0, sheet.rules.length,
         ...sheet.rules.filter(rule => !('type' in rule) || rule.type !== 'import'));
-      return;
+      return true;
     }
     const pieces = await Promise.all(sheet.rules.map(async rule => {
       if (!('type' in rule) || rule.type !== 'import') {
@@ -677,7 +778,12 @@ export class RenderEngine {
       if (importStack.has(importedUrl)) {
         return { rules: [], layers: [] as string[], layerOrderIndex: rule.layerOrderIndex };
       }
-      const text = await this.resources.loadStylesheetText(importedUrl);
+      const text = options.loadStylesheetText
+        ? await options.loadStylesheetText(importedUrl, { signal: options.signal, initiatorUrl: sheet.url ?? this.currentUrl })
+        : await this.resources.loadStylesheetText(importedUrl, {
+          signal: options.signal, initiatorUrl: sheet.url ?? this.currentUrl,
+        });
+      if (options.signal?.aborted) return { rules: [], layers: [] as string[], layerOrderIndex: rule.layerOrderIndex };
       if (text === null) {
         this.log(`[css] no se pudo importar ${rule.url}`, 'warn', 'engine');
         return { rules: [], layers: [] as string[], layerOrderIndex: rule.layerOrderIndex };
@@ -685,7 +791,9 @@ export class RenderEngine {
       const imported = parseStylesheet(text, importedUrl);
       const nestedStack = new Set(importStack);
       nestedStack.add(importedUrl);
-      await this.expandStylesheetImports(imported, nestedStack, depth + 1);
+      if (!await this.expandStylesheetImports(imported, nestedStack, depth + 1, options)) {
+        return { rules: [], layers: [] as string[], layerOrderIndex: rule.layerOrderIndex };
+      }
       const rules = imported.rules.map(importedRule => {
         if ('media' in importedRule && rule.media) {
           importedRule.media = importedRule.media
@@ -706,6 +814,7 @@ export class RenderEngine {
         : imported.layerOrder;
       return { rules, layers, layerOrderIndex: rule.layerOrderIndex };
     }));
+    if (options.signal?.aborted) return false;
     const expanded = pieces.flatMap(piece => piece.rules);
     sheet.rules.splice(0, sheet.rules.length, ...expanded);
     const layerOrder = [...sheet.layerOrder];
@@ -719,11 +828,13 @@ export class RenderEngine {
       insertedLayers += additions.length;
     }
     sheet.layerOrder = layerOrder;
+    return true;
   }
 
   private async loadApplicableFontFaces(): Promise<void> {
     const fontRules: FontFaceRule[] = [];
     for (const sheet of this.styleSheets) {
+      if (!this.isStyleSheetActive(sheet)) continue;
       for (const rule of sheet.rules) {
         if ('family' in rule && evaluateMediaQuerySyntax(rule.media, this.mediaViewport())) {
           fontRules.push(rule);
@@ -744,8 +855,83 @@ export class RenderEngine {
     await load;
   }
 
-  async loadDocument(html: string, url: string = 'about:blank'): Promise<void> {
+  setStyleSheetDisabled(sheet: StyleSheet, disabled: boolean): boolean {
+    if (!this.styleSheets.includes(sheet)) return false;
+    const next = Boolean(disabled);
+    if (sheet.disabled !== next) {
+      sheet.disabled = next;
+      this.invalidate('style');
+    }
+    return true;
+  }
+
+  isStyleSheetActive(sheet: StyleSheet): boolean {
+    if (!this.styleSheets.includes(sheet) || sheet.disabled) return false;
+    const mediaText = sheet.mediaText?.trim();
+    return !mediaText || evaluateMediaQuerySyntax(parseMediaCondition(mediaText), this.mediaViewport());
+  }
+
+  setStyleSheetMedia(sheet: StyleSheet, mediaText: string): boolean {
+    if (!this.styleSheets.includes(sheet)) return false;
+    const next = String(mediaText ?? '').trim();
+    if (sheet.mediaText !== next) {
+      sheet.mediaText = next;
+      if (sheet.ownerNode) {
+        if (next) sheet.ownerNode.setAttribute('media', next);
+        else sheet.ownerNode.removeAttribute('media');
+      }
+      this.invalidate('style');
+    }
+    return true;
+  }
+
+  replaceStyleSheetRules(sheet: StyleSheet, cssText: string): boolean {
+    if (!this.styleSheets.includes(sheet)) return false;
+    const parsed = parseStylesheet(cssText, sheet.url);
+    sheet.rules.splice(0, sheet.rules.length,
+      ...parsed.rules.filter(rule => !('type' in rule && rule.type === 'import')));
+    sheet.layerOrder = parsed.layerOrder;
+    this.invalidate('style');
+    void this.loadApplicableFontFaces().then(() => {
+      if (this.styleSheets.includes(sheet)) this.invalidate('layout');
+    }).catch(() => undefined);
+    return true;
+  }
+
+  async replaceStyleSheetRulesAsync(
+    sheet: StyleSheet, cssText: string, options: StylesheetReplacementOptions = {},
+  ): Promise<boolean> {
+    if (!this.styleSheets.includes(sheet) || options.signal?.aborted) return false;
+    const replacement = parseStylesheet(cssText, sheet.url);
+    const importStack = new Set<string>();
+    if (replacement.url) importStack.add(replacement.url);
+    const expanded = await this.expandStylesheetImports(replacement, importStack, 0, options);
+    if (!expanded || options.signal?.aborted || !this.styleSheets.includes(sheet)) return false;
+    sheet.rules.splice(0, sheet.rules.length, ...replacement.rules);
+    sheet.layerOrder = replacement.layerOrder;
+    this.invalidate('style');
+    void this.loadApplicableFontFaces().then(() => {
+      if (this.styleSheets.includes(sheet)) this.invalidate('layout');
+    }).catch(() => undefined);
+    return true;
+  }
+
+  async loadDocument(html: string, url: string = 'about:blank', options: { signal?: AbortSignal } = {}): Promise<void> {
+    this.documentGeneration++;
+    this.scriptRuntimeInitialization = null;
+    this.media.clear();
+    this.luaModulePreloadController?.abort();
+    // The controller is only used to cancel preloaded Lua module requests.
+    // Native hosts with Lua disabled may not provide browser AbortController.
+    this.luaModulePreloadController = this.pageScripting.lua ? new AbortController() : null;
+    // Each parsed document owns distinct guest wrappers around its DOM. Dispose
+    // both runtimes before replacing the document so globals never retain old nodes.
+    this.scriptRuntime?.dispose();
+    this.scriptRuntime = null;
+    this.luaRuntime?.dispose();
+    this.luaRuntime = null;
     this.ready = false;
+    this.storageManager.beginDocument(url, this.currentUrl);
     this.currentUrl = url;
     this.baseUrl = url;
     this.rootScroll = { x: 0, y: 0 };
@@ -757,7 +943,8 @@ export class RenderEngine {
     this.focusedElement = null;
     this.selectionPaintRange = null;
     this.animationEngine.clearAll();
-    this.dirtyStyle = this.dirtyLayout = this.dirtyPaint = true;
+    this.dirtyStyle = this.dirtyLayout = true;
+    this.markFullPaint();
     this.fullCascade = true;
     this.activeFontFaceSignature = null;
     this.status = 'parseando';
@@ -798,7 +985,7 @@ export class RenderEngine {
         const href = source.getAttribute('href');
         if (!href) return;
         const resolved = this.resources.resolveUrl(href, url);
-        const text = await this.resources.loadStylesheetText(resolved);
+        const text = await this.resources.loadStylesheetText(resolved, { signal: options.signal, initiatorUrl: url });
         if (text === null) {
           this.log(`[css] no se pudo cargar ${href}`, 'warn', 'engine');
           return;
@@ -807,10 +994,13 @@ export class RenderEngine {
       }
       const importStack = new Set<string>();
       if (sheet.url) importStack.add(sheet.url);
-      await this.expandStylesheetImports(sheet, importStack);
+      await this.expandStylesheetImports(sheet, importStack, 0, { signal: options.signal });
+      sheet.ownerNode = source;
+      sheet.mediaText = (source.getAttribute('media') ?? '').trim();
       sheetsBySource.set(source, sheet);
     });
     await Promise.all(linkJobs);
+    if (options.signal?.aborted) return;
     // La cascada sigue el orden del árbol: links y bloques inline se
     // intercalan según su posición y los imports se expanden en su sitio.
     for (const source of styleSources) {
@@ -843,27 +1033,41 @@ export class RenderEngine {
     // 5. Scripts
     console.log('[aurora] fase: scripts');
     const scripts = this.document.getElementsByTagName('script');
+    await this.preloadLuaModules(scripts, url);
     this.status = 'ejecutando scripts';
-    if (!this.scriptRuntime) {
-      this.scriptRuntime = await ScriptRuntime.create(this);
-      this.scriptRuntime.consoleSink = (level, parts) => this.log(parts, level as any, 'page');
-      this.scriptRuntime.onError = (err, src) => this.reportError(err, src);
+    const hasJavaScriptScripts = scripts.some(script => {
+      const type = (script.getAttribute('type') ?? '').trim().toLowerCase();
+      return !type || ['text/javascript', 'application/javascript', 'module'].includes(type);
+    });
+    if (!this.pageScripting.javascript && hasJavaScriptScripts) {
+      this.log('[aurora] scripting está deshabilitado; se omiten scripts', 'info', 'engine');
     }
+    const hasExecutableJavaScript = this.pageScripting.javascript && hasJavaScriptScripts;
+    if (hasExecutableJavaScript) await this.ensureScriptRuntime();
     for (const script of scripts) {
-      const type = (script.getAttribute('type') ?? '').toLowerCase();
-      if (type && !['text/javascript', 'application/javascript', 'module', ''].includes(type)) continue;
+      const type = (script.getAttribute('type') ?? '').trim().toLowerCase();
+      const isLua = type === 'text/lua';
+      if (isLua && !this.pageScripting.lua) continue;
+      if (!isLua && (!this.pageScripting.javascript || (type && !['text/javascript', 'application/javascript', 'module', ''].includes(type)))) continue;
       const src = script.getAttribute('src');
       if (src) {
         const resolved = this.resources.resolveUrl(src, url);
         try {
-          const res = await fetch(resolved);
-          const code = await res.text();
-          this.runScript(code, resolved, type === 'module');
+          const res = await this.networkBackend.request({
+            url: resolved, destination: type === 'module' ? 'module' : 'script', initiatorUrl: url,
+            signal: options.signal,
+          });
+          if (options.signal?.aborted) return;
+          if (!networkResponseOk(res)) throw new Error(`HTTP ${res.status}`);
+          const code = networkResponseText(res);
+          if (isLua) await this.runLuaScript(code, resolved);
+          else this.runScript(code, resolved, type === 'module', script);
         } catch (err: any) {
           this.log(`[js] fallo al cargar script ${src}: ${err.message}`, 'error', 'engine');
         }
       } else {
-        this.runScript(script.textContent ?? '', url, type === 'module');
+        if (isLua) await this.runLuaScript(script.textContent ?? '', url);
+        else this.runScript(script.textContent ?? '', url, type === 'module', script);
       }
     }
 
@@ -871,7 +1075,6 @@ export class RenderEngine {
     this.document.readyState = 'interactive';
     const dclEvent = new EngineEvent('DOMContentLoaded', { bubbles: true });
     dispatchEvent(this.document, dclEvent);
-    this.scriptRuntime?.fireWindowEvent(dclEvent);
 
     // 7. Imágenes (async; cada carga invalida el layout)
     this.resources.loadDocumentImages(this.document, url).then(() => {
@@ -879,14 +1082,13 @@ export class RenderEngine {
       this.document!.readyState = 'complete';
       const loadEvent = new EngineEvent('load', { bubbles: true });
       dispatchEvent(this.document!, loadEvent);
-      this.scriptRuntime?.fireWindowEvent(loadEvent);
       this.emit('resources-loaded', null);
     });
 
     this.ready = true;
     this.status = 'listo';
     // Registrar animaciones CSS (keyframes) ahora que hay estilos
-    this.animationEngine.syncAnimations(this.collectElements(), performance.now());
+    this.animationEngine.syncAnimations(this.collectElements(), this.scheduler.now());
     this.invalidate('style');
     this.emit('ready', null);
     this.emit('status-changed', this.status);
@@ -896,12 +1098,102 @@ export class RenderEngine {
     this.events = this.input;
   }
 
-  runScript(code: string, filename: string, isModule: boolean) {
+  /** Explicitly create the page guest runtime for host tooling that executes guest code on a static document. */
+  async ensureScriptRuntime(): Promise<EngineScriptRuntime | null> {
+    if (!this.pageScripting.javascript) return null;
+    if (this.scriptRuntime) return this.scriptRuntime;
+    if (this.scriptRuntimeInitialization) return this.scriptRuntimeInitialization;
+    const generation = this.documentGeneration;
+    const initialization = (async (): Promise<EngineScriptRuntime | null> => {
+      const runtime = this.scriptRuntimeFactory
+        ? await this.scriptRuntimeFactory(this)
+        : await ScriptRuntime.create(this);
+      if (generation !== this.documentGeneration) {
+        runtime.dispose();
+        return null;
+      }
+      runtime.consoleSink = (level, parts) => this.log(parts, level as any, 'page');
+      runtime.onError = (err, src) => this.reportError(err, src);
+      this.scriptRuntime = runtime;
+      return runtime;
+    })();
+    this.scriptRuntimeInitialization = initialization;
+    try {
+      return await initialization;
+    } finally {
+      if (this.scriptRuntimeInitialization === initialization) this.scriptRuntimeInitialization = null;
+    }
+  }
+
+  getPreloadedLuaModule(url: string): string | null {
+    try { return this.preloadedLuaModuleSources.get(new URL(url).href) ?? null; }
+    catch { return null; }
+  }
+
+  private async preloadLuaModules(scripts: Element[], documentUrl: string): Promise<void> {
+    const controller = this.luaModulePreloadController;
+    this.preloadedLuaModuleSources.clear();
+    this.preloadedLuaModuleBytes = 0;
+    if (!this.pageScripting.lua) return;
+    const declarations = scripts.filter(script =>
+      (script.getAttribute('type') ?? '').trim().toLowerCase() === 'text/lua-module');
+    if (declarations.length > MAX_PRELOADED_LUA_MODULES) {
+      this.log(`Lua module declaration limit exceeded (${MAX_PRELOADED_LUA_MODULES})`, 'error', 'engine');
+    }
+    for (const script of declarations.slice(0, MAX_PRELOADED_LUA_MODULES)) {
+      if (!controller || controller.signal.aborted || controller !== this.luaModulePreloadController) return;
+      const src = script.getAttribute('src');
+      if (!src) { this.log('[lua] text/lua-module requires src', 'error', 'engine'); continue; }
+      const resolved = this.resources.resolveUrl(src, documentUrl);
+      try {
+        const requestUrl = resolveVirtualFetchUrl(documentUrl, resolved);
+        const response = await this.networkBackend.request({
+          url: requestUrl, destination: 'module', initiatorUrl: documentUrl,
+          credentials: 'omit', redirect: 'error', signal: controller.signal,
+        });
+        if (controller.signal.aborted || controller !== this.luaModulePreloadController) return;
+        if (!networkResponseOk(response)) throw new Error(`HTTP ${response.status}`);
+        const moduleUrl = new URL(resolveVirtualFetchResponseUrl(documentUrl, requestUrl, response.url || requestUrl));
+        const source = networkResponseText(response);
+        if (controller.signal.aborted || controller !== this.luaModulePreloadController) return;
+        const sourceBytes = new TextEncoder().encode(source).byteLength;
+        if (!['http:', 'https:'].includes(moduleUrl.protocol)) throw new Error('Lua modules require HTTP(S) URLs');
+        moduleUrl.hash = '';
+        const key = moduleUrl.href;
+        if (this.preloadedLuaModuleSources.has(key)) continue;
+        if (this.preloadedLuaModuleSources.size >= MAX_PRELOADED_LUA_MODULES ||
+            this.preloadedLuaModuleBytes + sourceBytes > MAX_PRELOADED_LUA_MODULE_BYTES) {
+          throw new Error(`preloaded Lua module budget exceeded (${MAX_PRELOADED_LUA_MODULE_BYTES} bytes)`);
+        }
+        this.preloadedLuaModuleSources.set(key, source);
+        this.preloadedLuaModuleBytes += sourceBytes;
+      } catch (error: any) {
+        if (controller.signal.aborted || controller !== this.luaModulePreloadController) return;
+        this.log(`[lua] failed to preload module ${src}: ${error?.message ?? error}`, 'error', 'engine');
+      }
+    }
+  }
+
+  async runLuaScript(code: string, filename: string): Promise<boolean> {
+    if (!this.pageScripting.lua) return false;
+    try {
+      this.luaRuntime ??= await LuaScriptRuntime.create(this);
+      return this.luaRuntime.execute(code, filename);
+    } catch (error: any) {
+      this.reportError(error, filename);
+      return false;
+    }
+  }
+
+  runScript(code: string, filename: string, isModule: boolean, script: Element | null = null) {
     if (!this.scriptRuntime) return;
-    if (isModule) {
-      this.scriptRuntime.evalModule(code, filename);
-    } else {
-      this.scriptRuntime.evalScript(code, filename);
+    const previousScript = this.currentScript;
+    this.currentScript = isModule ? null : script;
+    try {
+      if (isModule) this.scriptRuntime.evalModule(code, filename);
+      else this.scriptRuntime.evalScript(code, filename);
+    } finally {
+      this.currentScript = previousScript;
     }
   }
 
@@ -935,9 +1227,11 @@ export class RenderEngine {
   // -----------------------------------------------------------------------
   // Estilos
   // -----------------------------------------------------------------------
-  computeAllStyles() {
+  computeAllStyles(onStyleBatch?: (visited: number, computed: number) => void) {
     const doc = this.document;
     if (!doc?.documentElement) return;
+    this.styleElementsVisited = 0;
+    this.styleElementsComputed = 0;
     this.styleVersion++;
     this.layoutEngine.invalidateIntrinsicMeasurements();
     const engine = this.styleEngine;
@@ -971,6 +1265,7 @@ export class RenderEngine {
     // font-size raíz: html sin padre
     const htmlEl = doc.documentElement;
     const computeWalk = (el: Element, parentCs: ComputedStyle | null, parentChanged: boolean) => {
+      this.styleElementsVisited++;
       const cs = el._computedStyle as ComputedStyle | undefined;
       const need = full || parentChanged || !cs || (el as any)._cascadeDirty === true;
       let selfCs: ComputedStyle;
@@ -978,6 +1273,7 @@ export class RenderEngine {
       if (need) {
         const oldCs = cs;
         selfCs = engine.computeStyle(el, parentCs);
+        this.styleElementsComputed++;
         const oldPosition = anchoring
           ? oldCs?.position ?? (el as Element & { _primaryBox?: Box })._primaryBox?.style.position
           : undefined;
@@ -999,6 +1295,9 @@ export class RenderEngine {
         this.applyPseudoElements(el, selfCs);
         changedForChildren = !oldCs || inheritedChanged(oldCs, selfCs);
         (el as any)._cascadeDirty = false;
+        if (this.styleElementsComputed % 16 === 0) {
+          onStyleBatch?.(this.styleElementsVisited, this.styleElementsComputed);
+        }
       } else {
         selfCs = cs;
       }
@@ -1008,7 +1307,9 @@ export class RenderEngine {
     };
     // root font-size del html: calcular primero sin padre
     const htmlOld = htmlEl._computedStyle as ComputedStyle | undefined;
+    this.styleElementsVisited++;
     const htmlCs = engine.computeStyle(htmlEl, null);
+    this.styleElementsComputed++;
     htmlCs.viewportRef = this.viewport;
     htmlCs.rootFontSizeRef = htmlCs.fontSizePx;
     this.styleEngine.ctx.rootFontSize = htmlCs.fontSizePx;
@@ -1016,6 +1317,9 @@ export class RenderEngine {
     (htmlEl as any)._styleVersion = this.styleVersion;
     (htmlEl as any)._cascadeDirty = false;
     this.applyPseudoElements(htmlEl, htmlCs);
+    if (this.styleElementsComputed % 16 === 0) {
+      onStyleBatch?.(this.styleElementsVisited, this.styleElementsComputed);
+    }
     // html siempre se recalcula; sus hijos solo se propagan si cambió algo heredable
     const htmlChangedForKids = !htmlOld || inheritedChanged(htmlOld, htmlCs) || full;
     const bodyEl = doc.body;
@@ -1026,6 +1330,7 @@ export class RenderEngine {
     }
     this.activeCounterStyles = new Map<string, CounterStyleDefinition>();
     for (const sheet of this.styleSheets) {
+      if (!this.isStyleSheetActive(sheet)) continue;
       for (const rule of sheet.rules) {
         if ('type' in rule && rule.type === 'counter-style' && evaluateMediaQuerySyntax(rule.media, this.mediaViewport())) {
           this.activeCounterStyles.set(rule.name, rule as CounterStyleRule);
@@ -1037,6 +1342,7 @@ export class RenderEngine {
     // keyframes
     const kfLookup = new Map<string, Array<{ offset: number; declarations: Array<{ prop: string; value: string }> }>>();
     for (const sheet of this.styleSheets) {
+      if (!this.isStyleSheetActive(sheet)) continue;
       for (const rule of sheet.rules) {
         if ('frames' in rule) {
           const kfr = rule as KeyframesRule;
@@ -1502,7 +1808,7 @@ export class RenderEngine {
     this.documentHeight = result.documentHeight;
     this.documentWidth = result.documentWidth;
     this.dirtyLayout = false;
-    this.dirtyPaint = true;
+    this.markFullPaint();
     // scroll clamp
     const maxScroll = Math.max(0, this.documentHeight - this.viewport.height);
     const maxScrollX = Math.max(0, this.documentWidth - this.viewport.width);
@@ -1613,11 +1919,13 @@ export class RenderEngine {
     const stale = this.containerQueryRulesCache === null ||
       this.containerQuerySheetRefs.length !== this.styleSheets.length ||
       this.styleSheets.some((sheet, index) => sheet !== this.containerQuerySheetRefs[index] ||
-        sheet.rules !== this.containerQueryRuleArrayRefs[index]);
+        sheet.rules !== this.containerQueryRuleArrayRefs[index] ||
+        `${sheet.disabled ?? false}|${sheet.mediaText ?? ''}` !== this.containerQuerySheetStateRefs[index]);
     if (stale) {
       this.containerQuerySheetRefs = [...this.styleSheets];
       this.containerQueryRuleArrayRefs = this.styleSheets.map(sheet => sheet.rules);
-      this.containerQueryRulesCache = this.styleSheets.flatMap(sheet => sheet.rules)
+      this.containerQuerySheetStateRefs = this.styleSheets.map(sheet => `${sheet.disabled ?? false}|${sheet.mediaText ?? ''}`);
+      this.containerQueryRulesCache = this.styleSheets.filter(sheet => this.isStyleSheetActive(sheet)).flatMap(sheet => sheet.rules)
         .filter((rule): rule is StyleRule => 'selectorText' in rule && !!(rule as StyleRule).container);
     }
     return this.containerQueryRulesCache!;
@@ -1716,7 +2024,27 @@ export class RenderEngine {
 
   paint() {
     if (!this.rootBox || !this.paintEngine) return;
+    let damageRects: ReturnType<typeof canvasDamageRects> = null;
+    if (this.partialCanvasPaint && this.dirtyCanvasNodes.size && !this.dirtyStyle && !this.dirtyLayout &&
+        !this.smoothScroll && !this.highlightElement && !this.inspectMode && !this.selectionPaintRange &&
+        !this.paintEngine.probePoint && !this.animationEngine.hasRunningAnimations()) {
+      const prior = this.canvasDamageEligibility;
+      if (!prior || prior.root !== this.rootBox || prior.styleVersion !== this.styleVersion) {
+        this.canvasDamageEligibility = { root: this.rootBox, styleVersion: this.styleVersion, safe: simpleDamageTree(this.rootBox) };
+      }
+      if (this.canvasDamageEligibility?.safe) {
+        damageRects = canvasDamageRects(this.dirtyCanvasNodes, this.viewport.width, this.viewport.height,
+          this.dpr, this.rootScroll.x, this.rootScroll.y);
+      }
+    }
+    if (damageRects && !damageRects.length) {
+      Object.assign(this.paintEngine.stats, { boxes: 0, runs: 0, timeMs: 0, partial: true, damagePixels: 0 });
+      this.dirtyPaint = false;
+      this.dirtyCanvasNodes.clear();
+      return;
+    }
     this.paintEngine.paint(this.rootBox, {
+      damageRects: damageRects?.length ? damageRects : undefined,
       scrollX: this.rootScroll.x,
       scrollY: this.rootScroll.y,
       viewportWidth: this.viewport.width,
@@ -1731,15 +2059,21 @@ export class RenderEngine {
       selectionRange: this.selectionPaintRange,
     });
     this.dirtyPaint = false;
+    this.dirtyCanvasNodes.clear();
   }
 
-  flushLayout() {
+  flushLayout(
+    onPhase?: (phase: 'style' | 'layout') => void,
+    onStyleBatch?: (visited: number, computed: number) => void,
+  ) {
     if (this.dirtyStyle) {
-      this.computeAllStyles();
+      onPhase?.('style');
+      this.computeAllStyles(onStyleBatch);
       this.dirtyStyle = false;
       this.dirtyLayout = true;
     }
     if (this.dirtyLayout) {
+      onPhase?.('layout');
       this.layoutDocument();
     }
   }
@@ -1766,7 +2100,7 @@ export class RenderEngine {
       this.layoutEngine.invalidateIntrinsicMeasurements();
       this.dirtyLayout = true;
     }
-    this.dirtyPaint = true;
+    this.markFullPaint();
     this.backdropRevision++;
     this.ensureLoop();
   }
@@ -1859,13 +2193,28 @@ export class RenderEngine {
   invalidateScopedDom() {
     this.dirtyStyle = true;
     this.dirtyLayout = true;
+    this.markFullPaint();
+    this.backdropRevision++;
+    this.ensureLoop();
+  }
+
+  private markFullPaint() {
+    this.dirtyCanvasNodes.clear();
+    this.canvasDamageEligibility = null;
+    this.dirtyPaint = true;
+  }
+
+  requestCanvasPaint(node: Element) {
+    if (node.ownerDocument !== this.document || !node.isConnected) return;
+    // Keep canvas-only damage only if no full repaint is already pending.
+    if (!this.dirtyPaint || this.dirtyCanvasNodes.size) this.dirtyCanvasNodes.add(node);
     this.dirtyPaint = true;
     this.backdropRevision++;
     this.ensureLoop();
   }
 
   requestPaint() {
-    this.dirtyPaint = true;
+    this.markFullPaint();
     this.backdropRevision++;
     this.ensureLoop();
   }
@@ -1920,6 +2269,7 @@ export class RenderEngine {
     if (this.running) return;
     this.running = true;
     const loop = (t: number) => {
+      this.frameHandle = null;
       if (!this.running) return;
       this.frameCount++;
       if (t - this.fpsTime > 1000) {
@@ -1933,9 +2283,9 @@ export class RenderEngine {
       } catch (err: any) {
         this.reportError(err, 'frame');
       }
-      requestAnimationFrame(loop);
+      if (this.running) this.frameHandle = this.scheduler.requestFrame(loop);
     };
-    requestAnimationFrame(loop);
+    this.frameHandle = this.scheduler.requestFrame(loop);
   }
 
   private tick(t: number) {
@@ -1953,6 +2303,7 @@ export class RenderEngine {
   private _inTick = false;
 
   private tickInner(t: number) {
+    if (this.ready) this.media.tick(t);
     // scroll suave
     if (this.smoothScroll) {
       const s = this.smoothScroll;
@@ -1964,7 +2315,7 @@ export class RenderEngine {
       this.rootScroll.y = Math.max(0, Math.min(s.fromY + (s.toY - s.fromY) * eased, maxY));
       this.rootScroll.x = Math.max(0, Math.min(s.fromX + (s.toX - s.fromX) * eased, maxX));
       if (p >= 1) this.smoothScroll = null;
-      this.dirtyPaint = true;
+      this.markFullPaint();
       this.backdropRevision++;
       this.computeSticky();
       this.notifyScrollStateChanged(this.document?.documentElement ?? null, oldX, oldY, this.rootScroll.x, this.rootScroll.y, false);
@@ -1984,7 +2335,7 @@ export class RenderEngine {
       (element as any)._scrollY = box.scroll.y;
       if (p >= 1) this.smoothElementScrolls.delete(element);
       if (oldX !== box.scroll.x || oldY !== box.scroll.y) {
-        this.dirtyPaint = true;
+        this.markFullPaint();
         this.backdropRevision++;
         this.computeSticky();
         this.notifyScrollStateChanged(element, oldX, oldY, box.scroll.x, box.scroll.y, false);
@@ -2030,6 +2381,10 @@ export class RenderEngine {
         for (const [prop, value] of list) {
           cs.longhands.set(prop, value);
           cs._parsed.clear();
+          if (prop === 'opacity') {
+            const box = (el as any)._primaryBox as Box | undefined;
+            if (box) box.opacity = cs.opacity;
+          }
           if (!RenderEngine.PAINT_ONLY_ANIM_PROPS.has(prop)) layoutAffecting = true;
         }
       }
@@ -2039,7 +2394,7 @@ export class RenderEngine {
         }
         this.layoutDocument();
       } else if (animRunning || overrides.size > 0) {
-        this.dirtyPaint = true;
+        this.markFullPaint();
       }
     }
     if (this.dirtyPaint || (animRunning && this.rootBox)) {
@@ -2470,7 +2825,7 @@ export class RenderEngine {
       this.smoothScroll = null;
       this.rootScroll.x = nx;
       this.rootScroll.y = ny;
-      this.dirtyPaint = true;
+      this.markFullPaint();
       this.backdropRevision++;
       if (oldX !== nx || oldY !== ny) this.dispatchScrollEvent(this.document?.documentElement ?? null);
       // Los manejadores de scroll pueden alterar estilos o el layout. Calcular
@@ -2533,7 +2888,7 @@ export class RenderEngine {
         nestedScrollChanged = true;
         changedScrollStates.push({ element: scrollable.element, oldX, oldY, newX: s.x, newY: s.y, force: snap.stateChanged });
         if (oldY !== s.y || oldX !== s.x) {
-          this.dirtyPaint = true;
+          this.markFullPaint();
           this.backdropRevision++;
           this.dispatchScrollEvent(scrollable.element);
         }
@@ -2667,7 +3022,6 @@ export class RenderEngine {
     if (!node) return;
     const ev = new EngineEvent('scroll', { bubbles: true, cancelable: false });
     dispatchEvent(node, ev);
-    this.scriptRuntime?.fireWindowEvent(ev);
   }
 
   // -----------------------------------------------------------------------
@@ -2716,21 +3070,27 @@ export class RenderEngine {
   // -----------------------------------------------------------------------
   scheduleTimeout(fn: () => void, ms: number): number {
     const id = this.timerSeq++;
-    const handle = setTimeout(fn, ms);
+    const handle = this.scheduler.setTimeout(() => {
+      if (!this.timers.has(id)) return;
+      this.timers.delete(id);
+      fn();
+    }, ms);
     this.timers.set(id, handle);
     return id;
   }
   scheduleInterval(fn: () => void, ms: number): number {
     const id = this.timerSeq++;
-    const handle = setInterval(fn, ms);
+    const handle = this.scheduler.setInterval(() => {
+      if (this.timers.has(id)) fn();
+    }, ms);
     this.timers.set(id, handle);
     return id;
   }
   clearTimer(id: number) {
     const handle = this.timers.get(id);
     if (handle !== undefined) {
-      clearTimeout(handle);
-      clearInterval(handle);
+      this.scheduler.clearTimeout(handle);
+      this.scheduler.clearInterval(handle);
       this.timers.delete(id);
     }
   }
@@ -2758,9 +3118,10 @@ export class RenderEngine {
     }
     this.requestPaint();
     const resizeEv = new EngineEvent('resize', { bubbles: true });
-    if (this.document) dispatchEvent(this.document.documentElement ?? this.document, resizeEv);
     this.scriptRuntime?.fireWindowEvent(resizeEv);
+    this.luaRuntime?.dispatchWindowEvent(resizeEv, true);
     this.scriptRuntime?.fireMediaQueryChanges();
+    this.luaRuntime?.fireMediaQueryChanges();
   }
 
   setMediaFeatures(features: Partial<MediaFeatures>) {
@@ -2801,6 +3162,7 @@ export class RenderEngine {
     this.mediaFeatures = next;
     this.invalidate('style');
     this.scriptRuntime?.fireMediaQueryChanges();
+    this.luaRuntime?.fireMediaQueryChanges();
   }
 
   private listenForHostMediaFeatureChanges() {
@@ -2887,13 +3249,30 @@ export class RenderEngine {
   }
 
   destroy() {
+    this.documentGeneration++;
+    this.scriptRuntimeInitialization = null;
+    this.media.clear();
     this.running = false;
+    if (this.frameHandle !== null) {
+      this.scheduler.cancelFrame(this.frameHandle);
+      this.frameHandle = null;
+    }
+    for (const handle of this.timers.values()) {
+      this.scheduler.clearTimeout(handle);
+      this.scheduler.clearInterval(handle);
+    }
+    this.timers.clear();
+    this.rafCallbacks.clear();
+    this.paintEngine?.dispose();
     this.smoothScroll = null;
     this.smoothElementScrolls.clear();
     this.scrolledElements.clear();
     this.scrollAnchorSuppressed.clear();
     this.input?.detach();
     this.scriptRuntime?.dispose();
+    this.luaRuntime?.dispose();
+    this.scriptRuntime = null;
+    this.luaRuntime = null;
     for (const { query, listener } of this.hostMediaFeatureListeners) {
       query.removeEventListener?.('change', listener);
       if (!query.removeEventListener) query.removeListener(listener);

@@ -19,10 +19,14 @@ const additionalProperties = new Set([
   'backdrop-filter', '-webkit-backdrop-filter', 'clip-path',
 ]);
 
-const supportedProperties = new Set([
-  ...Object.keys(INITIAL_VALUES),
-  ...additionalProperties,
-]);
+let supportedProperties: Set<string> | null = null;
+
+function hasSupportedProperty(name: string): boolean {
+  // cascade.ts imports parser.ts, which imports this module. Build this set
+  // lazily so INITIAL_VALUES has completed initialization in that cycle.
+  supportedProperties ??= new Set([...Object.keys(INITIAL_VALUES), ...additionalProperties]);
+  return supportedProperties.has(name);
+}
 
 const displayValues = new Set([
   'none', 'contents', 'block', 'inline', 'inline-block', 'flow-root',
@@ -716,6 +720,13 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
       const length = parseLengthValue(value);
       return !!length && (length.type === 'calc' || length.type === 'length' && length.num > 0);
     }
+    case 'column-height': {
+      if (value === 'auto') return true;
+      const length = parseLengthValue(value);
+      return !!length && !value.includes('%') && (length.type === 'calc' ||
+        length.type === 'length' && length.num >= 0 || length.type === 'number' && length.num === 0);
+    }
+    case 'column-wrap': return /^(auto|nowrap|wrap)$/.test(value);
     case 'column-gap':
       return value === 'normal' || isNonNegativeLengthOrPercentage(value);
     case 'table-layout': return /^(auto|fixed)$/.test(value);
@@ -860,7 +871,8 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
     case 'transform-style': return /^(flat|preserve-3d)$/.test(value);
     case 'backface-visibility': return /^(visible|hidden)$/.test(value);
     case 'transform-box': return /^(content-box|border-box|fill-box|stroke-box|view-box)$/.test(value);
-    case 'perspective-origin': case 'object-position': return isCssPosition(value);
+    case 'perspective-origin': return isCssPosition(value);
+    case 'object-position': return isCssPosition(value);
     case 'transform-origin': return isCssTransformOrigin(value);
     case 'color':
     case 'background-color':
@@ -957,7 +969,7 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
     }
     case 'background-position': {
       const layers = splitNonEmptyCommaList(value);
-      return !!layers && layers.every(layer => isCssPosition(layer.trim()));
+      return !!layers && layers.every(layer => isCssPosition(layer.trim(), true));
     }
     case 'background-attachment':
       return value.split(',').every(layer => /^(?:scroll|fixed|local)$/.test(layer.trim()));
@@ -1010,7 +1022,7 @@ export function supportsDeclaration(property: string, rawValue: string): boolean
   const env = environmentSyntax(value);
   if (env === 'invalid') return false;
   if (name.startsWith('--')) return balancedValue(value);
-  if (!supportedProperties.has(name) && !isShorthand(name)) return false;
+  if (!hasSupportedProperty(name) && !isShorthand(name)) return false;
   if (env === 'valid') return balancedValue(value);
   // Keep engine-implemented grammars independent of the host browser's feature
   // version; these values are validated and rendered by this engine.
@@ -1037,6 +1049,19 @@ export function supportsDeclaration(property: string, rawValue: string): boolean
       !hostAcceptsDeclaration(name, value) &&
       name !== 'caption-side' &&
       !(name === 'outline-color' && value.toLowerCase() === 'invert')) return false;
+  return engineAcceptsValue(name, value);
+}
+
+/** Validates declarations using only Aurora's implemented CSS grammar. */
+export function supportsEngineDeclaration(property: string, rawValue: string): boolean {
+  const name = canonicalGapProperty(property.trim().toLowerCase());
+  const value = rawValue.trim();
+  if (!name || !value) return false;
+  const env = environmentSyntax(value);
+  if (env === 'invalid') return false;
+  if (name.startsWith('--')) return balancedValue(value);
+  if (!hasSupportedProperty(name) && !isShorthand(name)) return false;
+  if (env === 'valid') return balancedValue(value);
   return engineAcceptsValue(name, value);
 }
 

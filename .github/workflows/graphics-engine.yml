@@ -1,0 +1,67 @@
+name: Aurora Graphics Phase X-A/X-B/X-C/X-D
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  graphics:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify exact candidate commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          actual="$(git rev-parse HEAD)"
+          test "$actual" = "$GITHUB_SHA"
+          echo "CHECKED_OUT_SHA=$actual"
+          echo "EVENT_SHA=$GITHUB_SHA"
+          echo "PR_HEAD_SHA=${{ github.event.pull_request.head.sha || 'none' }}"
+          echo "PR_BASE_SHA=${{ github.event.pull_request.base.sha || 'none' }}"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.2.22'
+      - run: bun install --frozen-lockfile
+      - run: npm run typecheck && npm run build
+      - run: node --experimental-strip-types --test tests/graphics-canvas2d-unit.mjs tests/graphics-compositor-unit.mjs tests/graphics-webgl-unit.mjs tests/graphics-webgpu-unit.mjs
+      - name: Build pinned qualified Phase IX baseline
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/graphics-phase-ix" 9a316ada3c2488e855a97983df0790a429a8e3bb
+          cmp bun.lock "$RUNNER_TEMP/graphics-phase-ix/bun.lock"
+          ln -s "$GITHUB_WORKSPACE/node_modules" "$RUNNER_TEMP/graphics-phase-ix/node_modules"
+          cp public/target/graphics-boot.html "$RUNNER_TEMP/graphics-phase-ix/public/target/"
+          (cd "$RUNNER_TEMP/graphics-phase-ix" && node scripts/build.mjs)
+      - name: Build retained compositor browser fixture
+        run: node --input-type=module -e 'import {build} from "esbuild";await build({entryPoints:["tests/graphics-compositor-browser-entry.ts"],bundle:true,format:"esm",outfile:"dist/target/graphics-compositor-lab.js"})'
+      - name: Software rasterization, independent native reference and baseline
+        shell: bash
+        run: |
+          export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
+          test -x "$CHROMIUM_PATH"
+          mkdir -p artifacts/graphics-e1 artifacts/graphics-baseline
+          "$CHROMIUM_PATH" --version | tee artifacts/graphics-e1/chromium.txt
+          # Only trusted repository fixture; Chromium and both servers have loopback only.
+          sudo unshare --net -- bash -c 'ip link set lo up; exec runuser -u "$1" -- env PATH="$2" HOME="$3" CHROMIUM_PATH="$4" GRAPHICS_BASE_DIR="$5" bash scripts/graphics-ci.sh' _ "$USER" "$PATH" "$HOME" "$CHROMIUM_PATH" "$RUNNER_TEMP/graphics-phase-ix"
+      - name: Animation evidence
+        if: always()
+        run: |
+          if test -f artifacts/graphics-e1/frame-0.png && command -v ffmpeg; then ffmpeg -y -framerate 4 -i artifacts/graphics-e1/frame-%d.png -vf 'scale=960:640:flags=neighbor' -loop 0 artifacts/graphics-e1/animation.gif; fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: aurora-graphics-xa
+          path: |
+            artifacts/graphics-e1/
+            artifacts/graphics-baseline/
+          if-no-files-found: warn

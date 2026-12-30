@@ -1,0 +1,105 @@
+name: Aurora CSS supports baseline diagnostic
+
+on:
+  push:
+    branches:
+      - integration/aurora-geometry
+    paths:
+      - .github/workflows/aurora-css-supports-baseline.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: aurora-css-supports-baseline-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  css-3d-baseline:
+    name: css-3d-transforms / ${{ matrix.label }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: phase-vii-40287b2
+            target_sha: 40287b2e35974b0114c2149b467948bd6fa5f154
+          - label: phase-viii-86fa3b2
+            target_sha: 86fa3b2a869d5d4036340d20ec779de525df6eb6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.target_sha }}
+      - name: Verify immutable target
+        shell: bash
+        env:
+          TARGET_SHA: ${{ matrix.target_sha }}
+        run: |
+          set -euo pipefail
+          actual="$(git rev-parse HEAD)"
+          test "$actual" = "$TARGET_SHA"
+          echo "TARGET_SHA=$TARGET_SHA"
+          echo "CHECKED_OUT_SHA=$actual"
+          git show -s --format='TARGET_COMMIT=%H%nTARGET_SUBJECT=%s' HEAD
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.5'
+      - name: Record controlled browser and lock inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "RUNNER_IMAGE=ubuntu-24.04"
+          echo "NODE_VERSION=$(node --version)"
+          echo "BUN_VERSION=$(bun --version)"
+          echo "LOCK_BLOB=$(git rev-parse HEAD:bun.lock)"
+          echo "TEST_BLOB=$(git rev-parse HEAD:tests/css-3d-transforms.mjs)"
+          chrome="${CHROMIUM_PATH:-}"
+          if [ -z "$chrome" ]; then
+            for candidate in /usr/bin/chromium-headless-shell /usr/bin/chromium /usr/bin/chromium-browser /usr/bin/google-chrome; do
+              if [ -e "$candidate" ]; then chrome="$candidate"; break; fi
+            done
+          fi
+          test -n "$chrome"
+          echo "CHROMIUM_EXECUTABLE=$chrome"
+          "$chrome" --version
+      - run: bun install --frozen-lockfile
+      - name: Build target
+        run: npm run build
+      - name: Serve target
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/serve.mjs --port 3000 --dir dist > "$RUNNER_TEMP/aurora-server.log" 2>&1 &
+          echo "$!" > "$RUNNER_TEMP/aurora-server.pid"
+          ready=0
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:3000/ >/dev/null; then ready=1; break; fi
+            sleep 1
+          done
+          if [ "$ready" -ne 1 ]; then
+            cat "$RUNNER_TEMP/aurora-server.log"
+            exit 1
+          fi
+      - name: Run unchanged 3D test
+        env:
+          BASE_URL: http://127.0.0.1:3000
+          TARGET_SHA: ${{ matrix.target_sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "RUNNING_TEST_SHA=$TARGET_SHA TEST=tests/css-3d-transforms.mjs"
+          node tests/css-3d-transforms.mjs 2>&1 | tee "$RUNNER_TEMP/css-3d-transforms.log"
+      - name: Preserve baseline diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: css-3d-baseline-${{ matrix.label }}-${{ matrix.target_sha }}
+          path: |
+            ${{ runner.temp }}/css-3d-transforms.log
+            ${{ runner.temp }}/aurora-server.log
+            test-results/
+          if-no-files-found: ignore
+          retention-days: 14
