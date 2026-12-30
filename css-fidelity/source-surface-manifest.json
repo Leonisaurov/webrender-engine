@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "sourceDigest": "9eab33415caf93aa4cbd4208e977a6f322829eee53dcea358f2863d94064553b",
+  "sourceDigest": "74b535f4f454c7cde545c3cc44a204a560b6416442a460d78b4d6cd047cdc337",
   "groups": [
     {
       "id": "property-registry",
@@ -38,6 +38,11 @@
       "notes": "Conditional and nested rule branches are enumerated. Attribute and functional selector grammar has further nested dispatch and is not exhaustively enumerated here.",
       "files": [
         {
+          "path": "src/engine/css/counter-styles.ts",
+          "sha256": "22179de31a6b62aaf6531b405556608f37bd865343114a41c70a7f3b71b3ffb6",
+          "bytes": 16495
+        },
+        {
           "path": "src/engine/css/matcher.ts",
           "sha256": "7eeb7f94671fb00ec52dc60d8a3fdca282d2b1b3deb59c89df8c2650ebc566f1",
           "bytes": 24779
@@ -63,7 +68,7 @@
           "bytes": 5514
         }
       ],
-      "fingerprint": "bce4ed352be8ad419c6c6468bb84f7c159eda761be83b2e6fa52fd4b484e3758"
+      "fingerprint": "732f1c0d550d80bfb2bdcf6419fec96f55fd81e0efa5bcf2f8d08fe44caffeaa"
     },
     {
       "id": "value-grammars",

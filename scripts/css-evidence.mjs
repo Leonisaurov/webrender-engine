@@ -9,7 +9,35 @@ const hash = value => createHash('sha256').update(value).digest('hex');
 export const DIMENSIONS = ['parse-validation','css-supports','cascade-precedence','inheritance-defaults','computed-value','layout-geometry','painting','interaction-hit-testing','dynamic-behavior'];
 export const STATUSES = ['QUALIFIED','PARTIAL','FAIL','UNTESTED','NOT_APPLICABLE'];
 
+export function validateInputs(inventory, manifest) {
+  const entries = [...inventory.properties, ...inventory.nonPropertySurfaces];
+  const ids = [...inventory.properties.map(entry => `${entry.category}:${entry.name}`), ...inventory.nonPropertySurfaces.map(entry => entry.id)];
+  if (new Set(ids).size !== ids.length) throw new Error('Duplicate inventory identifiers');
+  if (inventory.counts.propertyRecords !== inventory.properties.length || inventory.counts.totalRecords !== entries.length) throw new Error('Inconsistent inventory category totals');
+  const categories = Object.fromEntries(entries.reduce((map,entry)=>map.set(entry.category,(map.get(entry.category)??0)+1),new Map()));
+  if (JSON.stringify(Object.fromEntries(Object.entries(inventory.categories).sort())) !== JSON.stringify(Object.fromEntries(Object.entries(categories).sort()))) throw new Error('Inconsistent inventory category totals');
+  if (!manifest.groups.length || new Set(manifest.groups.map(group=>group.id)).size !== manifest.groups.length) throw new Error('Missing or duplicate source declaration groups');
+  const sourcePaths = new Set();
+  for (const group of manifest.groups) {
+    if (!group.files.length || !/^[a-f0-9]{64}$/.test(group.fingerprint)) throw new Error(`Missing source declaration for group ${group.id}`);
+    for (const file of group.files) {
+      if (!file.path || !/^[a-f0-9]{64}$/.test(file.sha256)) throw new Error(`Invalid source declaration in ${group.id}`);
+      sourcePaths.add(file.path);
+    }
+  }
+  for (const entry of entries) {
+    const paths = entry.source?.paths ?? (entry.source?.path ? [entry.source.path] : []);
+    if (!paths.length || paths.some(path=>!sourcePaths.has(path))) throw new Error(`Missing source declaration for inventory entry ${entry.name ?? entry.id}`);
+  }
+  for (const group of inventory.sourceGroups) {
+    const match = manifest.groups.find(item=>item.id===group.id);
+    if (!match || match.fingerprint !== group.fingerprint) throw new Error(`Inventory source group drift: ${group.id}`);
+  }
+}
+
 export function deriveMatrix(inventory, manifest, ledger) {
+  if (!inventory.properties.length && !inventory.nonPropertySurfaces.length) throw new Error('Empty inventory selection');
+  validateInputs(inventory, manifest);
   const inventoryIds = new Set([
     ...inventory.properties.map(entry => `${entry.category}:${entry.name}`),
     ...inventory.nonPropertySurfaces.map(entry => entry.id),
@@ -52,7 +80,7 @@ export function deriveMatrix(inventory, manifest, ledger) {
       if (assertion.status === 'FAIL' && !(assertion.assertionExecuted && assertion.assertionPassed === false && assertion.expected && assertion.observed)) throw new Error(`FAIL lacks executed discrepancy evidence: ${assertion.id}`);
       for (const id of assertion.inventoryIds) {
         const row = rows.get(`${id}\0${assertion.dimension}`);
-        const evidence = { assertionId:assertion.id, caseId:record.caseId, status:assertion.status, historical:record.historical, expected:assertion.expected, observed:assertion.observed, limitations:assertion.limitations ?? [] };
+        const evidence = { assertionId:assertion.id, caseId:record.caseId, status:assertion.status, historical:record.historical, completeDimension:assertion.completeDimension === true, reason:assertion.reason, expected:assertion.expected, observed:assertion.observed, limitations:assertion.limitations ?? [] };
         if (stale) row.staleSubcases.push(evidence);
         else if (record.historical) row.historicalSubcases.push(evidence);
         else row.currentSubcases.push(evidence);

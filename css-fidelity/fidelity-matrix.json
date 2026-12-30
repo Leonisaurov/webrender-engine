@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "sourceDigest": "9eab33415caf93aa4cbd4208e977a6f322829eee53dcea358f2863d94064553b",
+  "sourceDigest": "74b535f4f454c7cde545c3cc44a204a560b6416442a460d78b4d6cd047cdc337",
   "evidenceCaseCount": 10,
   "assertionCount": 10,
   "dimensions": [
@@ -170,6 +170,7 @@
           "caseId": "current:run-52681659222:flex-gap-decoration",
           "status": "PARTIAL",
           "historical": false,
+          "completeDimension": false,
           "expected": "Encoded pixel samples, rule CSSOM values, geometry, hit testing and aliases match fixture expectations.",
           "observed": "Historical fixture reported PASS; detailed sampled values were not emitted on success.",
           "limitations": [
@@ -183,6 +184,7 @@
           "caseId": "historical:flex-gap-decoration",
           "status": "PARTIAL",
           "historical": true,
+          "completeDimension": false,
           "expected": "Encoded pixel samples, rule CSSOM values, geometry, hit testing and aliases match fixture expectations.",
           "observed": "Historical fixture reported PASS; detailed sampled values were not emitted on success.",
           "limitations": [
@@ -276,6 +278,7 @@
           "caseId": "current:run-52681659222:flex-gap-decoration",
           "status": "PARTIAL",
           "historical": false,
+          "completeDimension": false,
           "expected": "Encoded pixel samples, rule CSSOM values, geometry, hit testing and aliases match fixture expectations.",
           "observed": "Historical fixture reported PASS; detailed sampled values were not emitted on success.",
           "limitations": [
@@ -287,6 +290,7 @@
           "caseId": "current:run-52681659222:grid-gap-decoration",
           "status": "PARTIAL",
           "historical": false,
+          "completeDimension": false,
           "expected": "31 selected pixels match; encoded CSSOM, geometry, hit-test and alias checks pass.",
           "observed": "Exact branch run emitted 31/31 matching selected grid gap pixel samples and fixture PASS.",
           "limitations": [
@@ -300,6 +304,7 @@
           "caseId": "historical:flex-gap-decoration",
           "status": "PARTIAL",
           "historical": true,
+          "completeDimension": false,
           "expected": "Encoded pixel samples, rule CSSOM values, geometry, hit testing and aliases match fixture expectations.",
           "observed": "Historical fixture reported PASS; detailed sampled values were not emitted on success.",
           "limitations": [
@@ -311,6 +316,7 @@
           "caseId": "historical:grid-gap-decoration",
           "status": "PARTIAL",
           "historical": true,
+          "completeDimension": false,
           "expected": "31 selected pixels match; encoded CSSOM, geometry, hit-test and alias checks pass.",
           "observed": "CI emitted 31/31 matching grid gap pixel samples and fixture PASS.",
           "limitations": [
@@ -404,6 +410,7 @@
           "caseId": "current:run-52681659222:flex-gap-decoration",
           "status": "PARTIAL",
           "historical": false,
+          "completeDimension": false,
           "expected": "Encoded pixel samples, rule CSSOM values, geometry, hit testing and aliases match fixture expectations.",
           "observed": "Historical fixture reported PASS; detailed sampled values were not emitted on success.",
           "limitations": [
@@ -417,6 +424,7 @@
           "caseId": "historical:flex-gap-decoration",
           "status": "PARTIAL",
           "historical": true,
+          "completeDimension": false,
           "expected": "Encoded pixel samples, rule CSSOM values, geometry, hit testing and aliases match fixture expectations.",
           "observed": "Historical fixture reported PASS; detailed sampled values were not emitted on success.",
           "limitations": [
@@ -519,6 +527,7 @@
           "caseId": "current:run-52681659222:property-syntax",
           "status": "PARTIAL",
           "historical": false,
+          "completeDimension": false,
           "expected": "Valid registered typed values and supported mathematical forms are accepted; invalid typed values are rejected.",
           "observed": "Fixture reported PASS for combined @property and typed calc checks; exact individual values were not emitted in the retained log.",
           "limitations": [
@@ -532,6 +541,7 @@
           "caseId": "historical:property-syntax",
           "status": "PARTIAL",
           "historical": true,
+          "completeDimension": false,
           "expected": "Valid registered typed values and supported mathematical forms are accepted; invalid typed values are rejected.",
           "observed": "Fixture reported PASS for combined @property and typed calc checks; exact individual values were not emitted in the retained log.",
           "limitations": [
@@ -10003,6 +10013,7 @@
           "caseId": "current:run-52681659222:writing-mode-blocks",
           "status": "PARTIAL",
           "historical": false,
+          "completeDimension": false,
           "expected": "Nine selected vertical-writing block progression cases agree with Chromium within the fixture’s 1px bounds.",
           "observed": "Exact branch run emitted PASS for vertical writing block progression against Chromium.",
           "limitations": [
@@ -10016,6 +10027,7 @@
           "caseId": "historical:writing-mode-blocks",
           "status": "PARTIAL",
           "historical": true,
+          "completeDimension": false,
           "expected": "Nine selected vertical-writing block progression cases agree with Chromium within the fixture’s 1px bounds.",
           "observed": "Fixture reported PASS and emitted Aurora and Chromium rectangles; lineMetrics are calculated but not compared.",
           "limitations": [
@@ -12701,6 +12713,7 @@
           "caseId": "current:run-52681659222:writing-mode-blocks",
           "status": "PARTIAL",
           "historical": false,
+          "completeDimension": false,
           "expected": "Nine selected vertical-writing block progression cases agree with Chromium within the fixture’s 1px bounds.",
           "observed": "Exact branch run emitted PASS for vertical writing block progression against Chromium.",
           "limitations": [
@@ -12714,6 +12727,7 @@
           "caseId": "historical:writing-mode-blocks",
           "status": "PARTIAL",
           "historical": true,
+          "completeDimension": false,
           "expected": "Nine selected vertical-writing block progression cases agree with Chromium within the fixture’s 1px bounds.",
           "observed": "Fixture reported PASS and emitted Aurora and Chromium rectangles; lineMetrics are calculated but not compared.",
           "limitations": [
@@ -25443,6 +25457,7 @@
           "caseId": "current:run-52681659222:writing-mode-blocks",
           "status": "PARTIAL",
           "historical": false,
+          "completeDimension": false,
           "expected": "Nine selected vertical-writing block progression cases agree with Chromium within the fixture’s 1px bounds.",
           "observed": "Exact branch run emitted PASS for vertical writing block progression against Chromium.",
           "limitations": [
@@ -25456,6 +25471,7 @@
           "caseId": "historical:writing-mode-blocks",
           "status": "PARTIAL",
           "historical": true,
+          "completeDimension": false,
           "expected": "Nine selected vertical-writing block progression cases agree with Chromium within the fixture’s 1px bounds.",
           "observed": "Fixture reported PASS and emitted Aurora and Chromium rectangles; lineMetrics are calculated but not compared.",
           "limitations": [
@@ -25792,6 +25808,7 @@
           "caseId": "current:run-52681659222:writing-mode-blocks",
           "status": "PARTIAL",
           "historical": false,
+          "completeDimension": false,
           "expected": "Nine selected vertical-writing block progression cases agree with Chromium within the fixture’s 1px bounds.",
           "observed": "Exact branch run emitted PASS for vertical writing block progression against Chromium.",
           "limitations": [
@@ -25805,6 +25822,7 @@
           "caseId": "historical:writing-mode-blocks",
           "status": "PARTIAL",
           "historical": true,
+          "completeDimension": false,
           "expected": "Nine selected vertical-writing block progression cases agree with Chromium within the fixture’s 1px bounds.",
           "observed": "Fixture reported PASS and emitted Aurora and Chromium rectangles; lineMetrics are calculated but not compared.",
           "limitations": [
@@ -26402,6 +26420,7 @@
           "caseId": "current:run-52681659222:property-syntax",
           "status": "PARTIAL",
           "historical": false,
+          "completeDimension": false,
           "expected": "Valid registered typed values and supported mathematical forms are accepted; invalid typed values are rejected.",
           "observed": "Fixture reported PASS for combined @property and typed calc checks; exact individual values were not emitted in the retained log.",
           "limitations": [
@@ -26415,6 +26434,7 @@
           "caseId": "historical:property-syntax",
           "status": "PARTIAL",
           "historical": true,
+          "completeDimension": false,
           "expected": "Valid registered typed values and supported mathematical forms are accepted; invalid typed values are rejected.",
           "observed": "Fixture reported PASS for combined @property and typed calc checks; exact individual values were not emitted in the retained log.",
           "limitations": [
@@ -28596,6 +28616,7 @@
           "caseId": "current:run-52681659222:multicol-breaks",
           "status": "PARTIAL",
           "historical": false,
+          "completeDimension": false,
           "expected": "Encoded break/fragment geometry and selected Chromium pixel comparisons match.",
           "observed": "Exact branch run emitted three selected Chromium comparisons with 0 differing pixels, plus the selected float/break geometry fixture PASS.",
           "limitations": [
@@ -28609,6 +28630,7 @@
           "caseId": "historical:multicol-breaks",
           "status": "PARTIAL",
           "historical": true,
+          "completeDimension": false,
           "expected": "Encoded break/fragment geometry and selected Chromium pixel comparisons match.",
           "observed": "Fixture reported multiple PASS comparisons, including reported zero differing pixels in selected comparisons.",
           "limitations": [
@@ -28702,6 +28724,7 @@
           "caseId": "current:run-52681659222:multicol-breaks",
           "status": "PARTIAL",
           "historical": false,
+          "completeDimension": false,
           "expected": "Encoded break/fragment geometry and selected Chromium pixel comparisons match.",
           "observed": "Exact branch run emitted three selected Chromium comparisons with 0 differing pixels, plus the selected float/break geometry fixture PASS.",
           "limitations": [
@@ -28715,6 +28738,7 @@
           "caseId": "historical:multicol-breaks",
           "status": "PARTIAL",
           "historical": true,
+          "completeDimension": false,
           "expected": "Encoded break/fragment geometry and selected Chromium pixel comparisons match.",
           "observed": "Fixture reported multiple PASS comparisons, including reported zero differing pixels in selected comparisons.",
           "limitations": [
@@ -34973,6 +34997,7 @@
           "caseId": "current:run-52681659222:flex-gap-decoration",
           "status": "PARTIAL",
           "historical": false,
+          "completeDimension": false,
           "expected": "Encoded pixel samples, rule CSSOM values, geometry, hit testing and aliases match fixture expectations.",
           "observed": "Historical fixture reported PASS; detailed sampled values were not emitted on success.",
           "limitations": [
@@ -34984,6 +35009,7 @@
           "caseId": "current:run-52681659222:grid-gap-decoration",
           "status": "PARTIAL",
           "historical": false,
+          "completeDimension": false,
           "expected": "31 selected pixels match; encoded CSSOM, geometry, hit-test and alias checks pass.",
           "observed": "Exact branch run emitted 31/31 matching selected grid gap pixel samples and fixture PASS.",
           "limitations": [
@@ -34997,6 +35023,7 @@
           "caseId": "historical:flex-gap-decoration",
           "status": "PARTIAL",
           "historical": true,
+          "completeDimension": false,
           "expected": "Encoded pixel samples, rule CSSOM values, geometry, hit testing and aliases match fixture expectations.",
           "observed": "Historical fixture reported PASS; detailed sampled values were not emitted on success.",
           "limitations": [
@@ -35008,6 +35035,7 @@
           "caseId": "historical:grid-gap-decoration",
           "status": "PARTIAL",
           "historical": true,
+          "completeDimension": false,
           "expected": "31 selected pixels match; encoded CSSOM, geometry, hit-test and alias checks pass.",
           "observed": "CI emitted 31/31 matching grid gap pixel samples and fixture PASS.",
           "limitations": [
@@ -35092,6 +35120,7 @@
           "caseId": "current:run-52681659222:multicol-breaks",
           "status": "PARTIAL",
           "historical": false,
+          "completeDimension": false,
           "expected": "Encoded break/fragment geometry and selected Chromium pixel comparisons match.",
           "observed": "Exact branch run emitted three selected Chromium comparisons with 0 differing pixels, plus the selected float/break geometry fixture PASS.",
           "limitations": [
@@ -35105,6 +35134,7 @@
           "caseId": "historical:multicol-breaks",
           "status": "PARTIAL",
           "historical": true,
+          "completeDimension": false,
           "expected": "Encoded break/fragment geometry and selected Chromium pixel comparisons match.",
           "observed": "Fixture reported multiple PASS comparisons, including reported zero differing pixels in selected comparisons.",
           "limitations": [
@@ -37475,6 +37505,7 @@
           "caseId": "current:run-52681659222:flex-gap-decoration",
           "status": "PARTIAL",
           "historical": false,
+          "completeDimension": false,
           "expected": "Encoded pixel samples, rule CSSOM values, geometry, hit testing and aliases match fixture expectations.",
           "observed": "Historical fixture reported PASS; detailed sampled values were not emitted on success.",
           "limitations": [
@@ -37486,6 +37517,7 @@
           "caseId": "current:run-52681659222:grid-gap-decoration",
           "status": "PARTIAL",
           "historical": false,
+          "completeDimension": false,
           "expected": "31 selected pixels match; encoded CSSOM, geometry, hit-test and alias checks pass.",
           "observed": "Exact branch run emitted 31/31 matching selected grid gap pixel samples and fixture PASS.",
           "limitations": [
@@ -37499,6 +37531,7 @@
           "caseId": "historical:flex-gap-decoration",
           "status": "PARTIAL",
           "historical": true,
+          "completeDimension": false,
           "expected": "Encoded pixel samples, rule CSSOM values, geometry, hit testing and aliases match fixture expectations.",
           "observed": "Historical fixture reported PASS; detailed sampled values were not emitted on success.",
           "limitations": [
@@ -37510,6 +37543,7 @@
           "caseId": "historical:grid-gap-decoration",
           "status": "PARTIAL",
           "historical": true,
+          "completeDimension": false,
           "expected": "31 selected pixels match; encoded CSSOM, geometry, hit-test and alias checks pass.",
           "observed": "CI emitted 31/31 matching grid gap pixel samples and fixture PASS.",
           "limitations": [

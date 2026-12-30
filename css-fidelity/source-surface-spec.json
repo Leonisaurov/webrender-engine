@@ -13,8 +13,8 @@
       "id": "tokenization-parsing-selectors",
       "area": "Tokenization, stylesheet/declaration parsing, selector parsing and matching",
       "auditStatus": "reviewed-primary-entry-points",
-      "files": ["src/engine/css/tokenizer.ts", "src/engine/css/parser.ts", "src/engine/css/selector.ts", "src/engine/css/matcher.ts", "src/engine/css/supports.ts"],
-      "symbols": ["tokenizeCss", "parseStylesheet", "parseSelectorList", "parseComplex", "matchForStyle", "selectorPseudoClasses", "selectorPseudoElements"],
+      "files": ["src/engine/css/tokenizer.ts", "src/engine/css/parser.ts", "src/engine/css/counter-styles.ts", "src/engine/css/selector.ts", "src/engine/css/matcher.ts", "src/engine/css/supports.ts"],
+      "symbols": ["tokenizeCss", "parseStylesheet", "parseCounterStyleRule", "parseSelectorList", "parseComplex", "matchForStyle", "selectorPseudoClasses", "selectorPseudoElements"],
       "notes": "Conditional and nested rule branches are enumerated. Attribute and functional selector grammar has further nested dispatch and is not exhaustively enumerated here."
     },
     {

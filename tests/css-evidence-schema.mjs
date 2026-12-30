@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { deriveMatrix } from '../scripts/css-evidence.mjs';
+import { deriveMatrix, validateInputs } from '../scripts/css-evidence.mjs';
 
 const inventory = JSON.parse(readFileSync(new URL('../css-fidelity/inventory.json', import.meta.url)));
 const manifest = JSON.parse(readFileSync(new URL('../css-fidelity/source-surface-manifest.json', import.meta.url)));
@@ -19,6 +19,12 @@ assert.ok(matrix.rows.some(row => row.historicalSubcases.some(item => item.asser
 assert.ok(matrix.rows.some(row => row.currentSubcases.some(item => item.assertionId === 'current.run-52681659222.grid-gap-decoration.pixels' && row.status === 'PARTIAL')));
 
 rejects(() => deriveMatrix({...inventory,properties:[],nonPropertySurfaces:[]},manifest,ledger), /Empty inventory/);
+const duplicateInventory=clone(inventory); duplicateInventory.properties.push(clone(duplicateInventory.properties[0]));
+rejects(() => deriveMatrix(duplicateInventory,manifest,ledger), /Duplicate inventory identifiers/);
+const inconsistentTotals=clone(inventory); inconsistentTotals.counts.totalRecords++;
+rejects(() => validateInputs(inconsistentTotals,manifest), /Inconsistent inventory category totals/);
+const missingSource=clone(manifest); missingSource.groups=missingSource.groups.filter(group=>group.id!=='layout-consumers');
+rejects(() => validateInputs(inventory,missingSource), /source group drift|Missing source declaration/);
 rejects(() => deriveMatrix(inventory,manifest,{records:[]}), /Empty evidence case/);
 const duplicate = clone(ledger); duplicate.records.push(clone(duplicate.records[0]));
 rejects(() => deriveMatrix(inventory,manifest,duplicate), /Duplicate case/);
@@ -49,4 +55,4 @@ const before = readFileSync(new URL('../css-fidelity/evidence-cases.json', impor
 execFileSync(process.execPath, ['scripts/css-inventory.mjs'], { cwd: new URL('..', import.meta.url) });
 const after = readFileSync(new URL('../css-fidelity/evidence-cases.json', import.meta.url), 'utf8');
 assert.equal(after, before, 'inventory regeneration must preserve behavioral evidence');
-console.log('PASS CSS evidence schema and failure-injection checks (14 cases)');
+console.log('PASS CSS evidence schema and failure-injection checks (17 cases)');
