@@ -5,7 +5,7 @@ const base = process.env.BASE_URL || 'http://127.0.0.1:3000';
 const viewport = { width: 640, height: 480 };
 const registrationCss = `
   @property --e-abs { syntax: "<length>"; inherits: false; initial-value: 1in }
-  @property --e-fractional { syntax: "<length>"; inherits: false; initial-value: 0.125in }
+  @property --e-fractional { syntax: "<length>"; inherits: false; initial-value: 0.1in }
   @property --e-zero { syntax: "<length>"; inherits: false; initial-value: 0px }
   @property --e-rel { syntax: "<length>"; inherits: true; initial-value: 1px }
   @property --e-noninherit { syntax: "<length>"; inherits: false; initial-value: 1px }
@@ -89,7 +89,7 @@ try {
       parent: { rel: '40px', noninherit: '60px' }, inherited: { rel: '40px', widthCssom: '40px', width: 40 },
       reset: { rel: '40px', noninherit: '1px', widthCssom: '1px', width: 1 }, local: { rel: '20px', chain: '20px', widthCssom: '20px', width: 20 },
       absolute: { abs: '96px', widthCssom: '96px', width: 96 },
-      fractional: { fractional: '12.5px', widthCssom: '12.5px', width: 12.5 },
+      fractional: { fractional: '9.6px', widthCssom: '9.6px', width: 9.6 },
       zero: { zero: '0px', widthCssom: '0px', width: 0 },
       'absolute-var': { abs: '96px', widthCssom: '96px', width: 96 },
       relative: { rel: '36px', widthCssom: '36px', width: 36 },
