@@ -54,13 +54,15 @@ try {
   await oracle.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }, { name: 'prefers-color-scheme', value: 'light' }] });
   for (const test of corpus.cases) {
     const fixtureSha256 = hash(test.html);
-    const setup = `document.body.innerHTML=${JSON.stringify(`<style>html,body{margin:0}</style>${test.html}`)};`;
+    const setup = `document.body.innerHTML=${JSON.stringify(test.html)};document.body.style.margin='0px';`;
     await oracle.goto(`data:text/html;charset=utf-8,${encodeURIComponent(`<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><style>html,body{margin:0}</style>${test.html}`)}`, { timeout: 30000 });
+    if (test.setupScript) await oracle.evaluate(`(()=>{${test.setupScript};return true})()`);
     const nativeObserved = await oracle.evaluate(test.measure);
     const auroraObserved = await aurora.evaluate(script => {
       const engine = window.__ENGINE__;
       const setupResult = engine.scriptRuntime.evalScript(script.setup);
       if (setupResult && typeof setupResult === 'string' && setupResult.startsWith('Error')) throw new Error(setupResult);
+      if (script.setupScript) engine.scriptRuntime.evalScript(`(()=>{${script.setupScript};return true})()`);
       engine.invalidate('style'); engine.flushLayout(); engine.paint();
       if (script.measureBefore) {
         const before = JSON.parse(engine.scriptRuntime.evalScript(`JSON.stringify(${script.measureBefore})`));
@@ -71,7 +73,7 @@ try {
       }
       const measured = engine.scriptRuntime.evalScript(`JSON.stringify(${script.measure})`);
       return JSON.parse(measured);
-    }, { setup, measure: test.measure, measureBefore: test.measureBefore, mutate: test.mutate, measureAfter: test.measureAfter });
+    }, { setup, setupScript: test.setupScript, measure: test.measure, measureBefore: test.measureBefore, mutate: test.mutate, measureAfter: test.measureAfter });
     const paired = { expected: test.expected, aurora: auroraObserved, chromium: nativeObserved };
     const cmp = test.comparison === 'record-only' ? { passed: null, method: 'record-only', tolerance: null } : compare(test.expected, auroraObserved, test.comparison);
     const oracleComparison = test.comparison === 'record-only' ? null : compare(nativeObserved, auroraObserved, 'exact').passed;
