@@ -28,7 +28,7 @@ try {
     const sheetTarget = make('stylesheet-target');
     const sheet = document.createElement('style');
     sheet.textContent = '#stylesheet-target{display:block;width:100px;height:20px;width:invalid}';
-    document.head.appendChild(sheet);
+    document.body.appendChild(sheet);
 
     const cssom = make('cssom-target');
     cssom.style.cssText = 'display:block;width:100px;width:120px;height:20px';
@@ -58,7 +58,7 @@ try {
     supportsTarget.style.cssText = 'display:block;width:100px;height:20px';
     const supportsSheet = document.createElement('style');
     supportsSheet.textContent = '@supports (width: calc(10px + 10%)) { #supports-target { height:30px } } @supports (width: invalid) { #supports-target { height:90px } }';
-    document.head.appendChild(supportsSheet);
+    document.body.appendChild(supportsSheet);
 
     return 'ready';
   })()`);
