@@ -42,6 +42,7 @@ try {
   const doc = 'data:text/html;charset=utf-8,' + encodeURIComponent(markup);
   await page.goto(`${base}/?doc=${encodeURIComponent(doc)}&vw=${viewport.width}&vh=${viewport.height}`);
   await page.waitForFunction(() => window.__ENGINE__?.ready === true);
+  await page.evaluate(() => window.__ENGINE__.ensureScriptRuntime());
   const { image, hit, geometry, rules, aliases } = await page.evaluate(() => {
     const engine = window.__ENGINE__;
     engine.showScrollbars = false;

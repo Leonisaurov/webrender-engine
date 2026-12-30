@@ -14,6 +14,7 @@ try {
  await page.goto(`${base}/?doc=/target/graphics-boot.html&vw=${width}&vh=${height}`,{waitUntil:'domcontentloaded',timeout:15000});
  assert.ok((await page.evaluate(()=>location.href)).startsWith(base),'Chromium navigation blocked or redirected');
  await page.waitForFunction(()=>window.__ENGINE__?.ready===true,null,{timeout:60000});
+ await page.evaluate(()=>window.__ENGINE__.ensureScriptRuntime());
  const before=await page.evaluate(()=>{const e=window.__ENGINE__;e.flushLayout();e.paint();const times=[];for(let i=0;i<60;i++){e.paint();times.push(e.paintEngine.stats.timeMs);} return {ctx:e.scriptRuntime.evalScript("typeof document.getElementById('scene').getContext"), image:e.canvas.toDataURL(),times};});
  await writeFile(`${out}/blank-paint.json`,JSON.stringify({guestGetContext:before.ctx,paintMs:before.times},null,2));
  if(process.env.GRAPHICS_BASELINE){await writeFile(`${out}/baseline.png`,Buffer.from(before.image.split(',')[1],'base64'));console.log(JSON.stringify({guestGetContext:before.ctx}));process.exitCode=before.ctx==='undefined'?0:1;} else {

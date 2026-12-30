@@ -260,6 +260,7 @@ try {
     const rendered = await browser.newPage({ viewport });
     await rendered.goto(`${base}/?doc=${encodeURIComponent(documentUrl)}&vw=${viewport.width}&vh=${viewport.height}`);
     await rendered.waitForFunction(() => window.__ENGINE__?.ready === true);
+    await rendered.evaluate(() => window.__ENGINE__.ensureScriptRuntime());
     const actual = await rendered.evaluate(auroraGeometry, ids);
     const actualOrder = await rendered.evaluate(() => [...window.__ENGINE__.document.querySelectorAll('.container > *')].map(element => element.id));
     const geometryMatches = JSON.stringify(actual.geometry.map(item => item.bounds)) ===

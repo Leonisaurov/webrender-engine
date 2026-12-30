@@ -359,13 +359,13 @@ for (let index = 0; index < MAX_DOM_TRAVERSAL_NODES; index++) {
 const equalityByteBoundaryLeft = document.createTextNode('x'.repeat(MAX_DOM_EQUALITY_STRING_BYTES - '#text'.length));
 const equalityByteBoundaryRight = document.createTextNode('x'.repeat(MAX_DOM_EQUALITY_STRING_BYTES - '#text'.length));
 const equalityByteOverflow = document.createTextNode('x'.repeat(MAX_DOM_EQUALITY_STRING_BYTES - '#text'.length + 1));
-const equalityAttributePrefixLeft = document.createElementNS('urn:elements', 'left:root');
-const equalityAttributePrefixRight = document.createElementNS('urn:elements', 'right:root');
+const equalityAttributePrefixLeft = document.createElementNS('urn:elements', 'root');
+const equalityAttributePrefixRight = document.createElementNS('urn:elements', 'root');
 equalityAttributePrefixLeft._attrs.set('first:label', 'value');
 equalityAttributePrefixLeft._attributeNamespaces.set('first:label', 'urn:attributes');
 equalityAttributePrefixRight._attrs.set('second:label', 'value');
 equalityAttributePrefixRight._attributeNamespaces.set('second:label', 'urn:attributes');
-const equalityAttributeNamespaceMismatch = document.createElementNS('urn:elements', 'other:root');
+const equalityAttributeNamespaceMismatch = document.createElementNS('urn:elements', 'root');
 equalityAttributeNamespaceMismatch._attrs.set('other:label', 'value');
 equalityAttributeNamespaceMismatch._attributeNamespaces.set('other:label', 'urn:other-attributes');
 const equalityDuplicateAttributesLeft = document.createElementNS('urn:elements', 'root');

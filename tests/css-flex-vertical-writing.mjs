@@ -336,6 +336,7 @@ try {
     { waitUntil: 'domcontentloaded', timeout: 30000 });
   await fulfilled;
   await page.waitForFunction(() => window.__ENGINE__?.ready === true, null, { timeout: 30000 });
+  await page.evaluate(() => window.__ENGINE__.ensureScriptRuntime());
   const actual = await page.evaluate(`(${collect})(window.__ENGINE__.document)`);
 
   const reference = await browser.newPage({ viewport: { width: 700, height: 1920 } });

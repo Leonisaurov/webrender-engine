@@ -89,7 +89,7 @@ try {
         return {
           ok: true,
           url: 'https://host.app/private.lua',
-          headers: { get: () => null },
+          headers: { get: () => null, *entries() {} },
           text: async () => { redirectedBodyReads++; return moduleSources.get(url.pathname); },
         };
       }
@@ -98,7 +98,7 @@ try {
       return {
         ok: true,
         url: url.href,
-        headers: { get: () => null },
+        headers: { get: () => null, *entries() {} },
         text: async () => source,
       };
     };
@@ -220,7 +220,7 @@ try {
       resolveLateFetch({
         ok: true,
         url: 'https://virtual.test/app/cancel/pending.lua',
-        headers: { get: () => null },
+        headers: { get: () => null, *entries() {} },
         text: async () => {
           lateModuleBodyReads++;
           return 'late_module_execution_count = (late_module_execution_count or 0) + 1';
