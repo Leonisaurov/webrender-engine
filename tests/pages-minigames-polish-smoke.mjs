@@ -35,12 +35,14 @@ export async function smokeMiniGamesPolish(page) {
     local function setup()
       reset();first=false;state="playing"
       for i,c in ipairs(cells) do c.mine=false;c.n=0 end
-      cells[2].mine=true
+      for _,i in ipairs({2,17,18,19,20,21,22,23,24,25}) do cells[i].mine=true end
       for i,c in ipairs(cells) do for _,v in ipairs(around(i)) do if cells[v].mine then c.n=c.n+1 end end end
       reveal(1)
     end
     setup();local before=opened;dig(1);assert(opened==before)
-    flag(2);dig(1);assert(opened>before and state=="playing")
+    flag(2);dig(1);assert(opened>before and (state=="playing" or state=="won"))
+    setup();for _,i in ipairs({2,17,18,19,20,21,22,23,24,25}) do flag(i) end
+    assert(state=="playing" and flags==mines and opened==1)
     setup();flag(9);dig(1);assert(state=="lost" and node(2):getAttribute("class")=="cell blast")
     assert(node(9):getAttribute("class")=="cell wrong")
     choose("large");assert(rows==12 and #cells==144 and flags==0 and state=="ready")
