@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { readdir, readFile, writeFile, rm, cp, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { existsSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { build } from 'esbuild';
 const commit = execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim();
 const version = commit.slice(0,12);
@@ -158,7 +159,25 @@ await mkdir('dist/reference', { recursive: true });
 await cp('dist/target-sites', 'dist/reference/target-sites', { recursive: true });
 // Android update feed and immutable owner-qualified APKs are copied as binary
 // assets, without text rewriting or adding a generated release when absent.
-if (existsSync('public/android')) await cp('public/android', 'dist/android', { recursive: true });
+if (existsSync('public/android')) {
+  await cp('public/android', 'dist/android', { recursive: true });
+  const feed = JSON.parse(await readFile('dist/android/update.json','utf8'));
+  const apkUrl = new URL(feed.apk);
+  const expectedPath = '/webrender-engine/android/aurora-' + feed.versionCode + '.apk';
+  if (feed.schema !== 1 || feed.package !== 'dev.aurora.browser' ||
+      !Number.isSafeInteger(feed.versionCode) || feed.versionCode < 1 ||
+      typeof feed.versionName !== 'string' || !feed.versionName ||
+      !Number.isSafeInteger(feed.size) || feed.size < 1 || feed.size > 32 * 1024 * 1024 ||
+      !/^[0-9a-f]{64}$/.test(feed.sha256) || apkUrl.protocol !== 'https:' ||
+      apkUrl.host !== 'leonisaurov.github.io' || apkUrl.pathname !== expectedPath ||
+      apkUrl.search || apkUrl.hash || apkUrl.username || apkUrl.password) {
+    throw new Error('Android update feed failed schema, size or immutable URL validation');
+  }
+  const apk = await readFile('dist/android/aurora-' + feed.versionCode + '.apk');
+  const sha = createHash('sha256').update(apk).digest('hex');
+  if (apk.length !== feed.size || sha !== feed.sha256) throw new Error('Android APK byte count or SHA-256 mismatch');
+  console.log('ANDROID_UPDATE_ASSET_BYTES_OK', feed.versionCode, apk.length, sha);
+}
 await writeFile('dist/.nojekyll', '');
 await writeFile('dist/preview-build.json', JSON.stringify({
   commit,
