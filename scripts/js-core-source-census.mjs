@@ -51,10 +51,16 @@ function ownerRange(sf, file, node, owner) {
   return { path: file, startLine: lineAt(sf, node), endLine: sf.getLineAndCharacterOfPosition(node.getEnd()).line + 1, owner };
 }
 
+function guestSourceRange(sf, file, node, owner) {
+  const range = ownerRange(sf, file, node, owner);
+  range.guestContentStartLine = sf.getLineAndCharacterOfPosition(Math.min(node.getEnd(), node.getStart(sf) + 1)).line + 1;
+  range.mapping = ts.isTemplateExpression(node) || ts.isNoSubstitutionTemplateLiteral(node) ? 'template-literal-physical-lines' : 'string-literal-owner-range';
+  return range;
+}
+
 function staticText(node, sf) {
   if (!node) return undefined;
   if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) return node.text;
-  if (ts.isIdentifier(node)) return node.text;
   return undefined;
 }
 
@@ -63,6 +69,22 @@ function arrayLiteralValues(node, sf) {
   while (current && (ts.isAsExpression(current) || ts.isParenthesizedExpression(current) || ts.isTypeAssertionExpression(current))) current = current.expression;
   if (!current || !ts.isArrayLiteralExpression(current)) return [];
   return current.elements.map(item => staticText(item, sf)).filter(value => value !== undefined);
+}
+
+function finiteMemberNamesForLoop(node, sf) {
+  let expression = node;
+  while (expression && (ts.isAsExpression(expression) || ts.isParenthesizedExpression(expression) || ts.isTypeAssertionExpression(expression))) expression = expression.expression;
+  if (expression && ts.isCallExpression(expression) && ts.isPropertyAccessExpression(expression.expression) && expression.expression.name.text === 'entries' && expression.arguments[0] && ts.isObjectLiteralExpression(expression.arguments[0])) {
+    return expression.arguments[0].properties.map(property => property.name ? staticText(property.name, sf) ?? property.name.getText(sf).replace(/^['"]|['"]$/g, '') : null).filter(Boolean);
+  }
+  if (expression && ts.isArrayLiteralExpression(expression)) {
+    return expression.elements.map(item => {
+      if (ts.isStringLiteral(item) || ts.isNoSubstitutionTemplateLiteral(item)) return item.text;
+      if (ts.isArrayLiteralExpression(item) && item.elements[0] && (ts.isStringLiteral(item.elements[0]) || ts.isNoSubstitutionTemplateLiteral(item.elements[0]))) return item.elements[0].text;
+      return null;
+    }).filter(Boolean);
+  }
+  return [];
 }
 
 function propertyChain(node, sf) {
@@ -83,10 +105,26 @@ function enclosingMethod(node, sf) {
 function branchConditions(node, sf) {
   const conditions = [];
   for (let current = node.parent; current; current = current.parent) {
-    if (ts.isIfStatement(current)) conditions.unshift(current.expression.getText(sf));
-    if (ts.isConditionalExpression(current)) conditions.unshift(current.condition.getText(sf));
+    if (ts.isIfStatement(current)) {
+      let expression = current.expression;
+      let polarity = true;
+      if (ts.isPrefixUnaryExpression(expression) && expression.operator === ts.SyntaxKind.ExclamationToken) {
+        expression = expression.operand;
+        polarity = false;
+      }
+      if (current.elseStatement && node.getStart(sf) >= current.elseStatement.getStart(sf)) polarity = !polarity;
+      conditions.unshift({ expression: expression.getText(sf), polarity, kind: 'if' });
+    }
+    if (ts.isConditionalExpression(current)) {
+      const inFalse = node.getStart(sf) >= current.whenFalse.getStart(sf);
+      conditions.unshift({ expression: current.condition.getText(sf), polarity: !inFalse, kind: 'conditional' });
+    }
   }
   return conditions;
+}
+
+function hasCondition(conditions, needle, polarity = true) {
+  return conditions.some(condition => condition.polarity === polarity && condition.expression.includes(needle));
 }
 
 function callbackConversions(callback, sf) {
@@ -183,6 +221,7 @@ function extractWebCallbackRoutes(sf, file) {
       callbackBody: callbackText,
       registration,
       classification: String(entry.name).startsWith('__') || String(registration.property ?? '').startsWith('__') || helperName ? 'internal-only' : 'guest-visible-callback',
+      consumerContract: { resolutionStatus: 'unresolved', reason: 'Host-call chains are identified, but terminal engine/service consumer contracts, conversion boundaries, and error/lifecycle behavior have not been source-linked end-to-end.' },
       ...callbackConversions(entry.callback, sf),
     };
   });
@@ -192,7 +231,7 @@ function sourceMemberKind(member) {
   if (ts.isConstructorDeclaration(member)) return 'constructor';
   if (ts.isGetAccessor(member)) return 'accessor-get';
   if (ts.isSetAccessor(member)) return 'accessor-set';
-  if (ts.isMethodDeclaration(member)) return 'static-method';
+  if (ts.isMethodDeclaration(member)) return 'method';
   if (ts.isPropertyDeclaration(member)) return 'property';
   return 'other';
 }
@@ -206,7 +245,19 @@ function extractGuestClassDeclarations(code, file, sourceRange, sourceLabel) {
   const descriptorTables = [];
   const objectFactoryMethods = [];
   const proxyRules = [];
+  const exposedLocalAliases = new Map();
+  const collectAliases = node => {
+    if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken && ts.isPropertyAccessExpression(node.left) && node.left.expression.getText(guest) === 'globalThis' && ts.isIdentifier(node.right)) exposedLocalAliases.set(node.right.text, node.left.name.text);
+    ts.forEachChild(node, collectAliases);
+  };
+  collectAliases(guest);
   const visit = node => {
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && exposedLocalAliases.has(node.name.text) && node.initializer && ts.isCallExpression(node.initializer) && ts.isPropertyAccessExpression(node.initializer.expression) && node.initializer.expression.name.text === 'freeze' && node.initializer.arguments[0] && ts.isObjectLiteralExpression(node.initializer.arguments[0])) {
+      for (const property of node.initializer.arguments[0].properties) {
+        const name = property.name ? staticText(property.name, guest) ?? property.name.getText(guest).replace(/^['"]|['"]$/g, '') : null;
+        if (name) objectPrototypeMembers.push({ owner: exposedLocalAliases.get(node.name.text), member: name, mechanism: 'Object.freeze global constant table', line: guest.getLineAndCharacterOfPosition(property.getStart(guest)).line + 1, constant: true });
+      }
+    }
     if (ts.isClassDeclaration(node) || ts.isClassExpression(node)) {
       const name = node.name?.text ?? '<anonymous>';
       const extendsClause = node.heritageClauses?.find(item => item.token === ts.SyntaxKind.ExtendsKeyword)?.types?.[0]?.getText(guest) ?? null;
@@ -214,7 +265,7 @@ function extractGuestClassDeclarations(code, file, sourceRange, sourceLabel) {
         name: member.name ? member.name.getText(guest).replace(/^['"]|['"]$/g, '') : (ts.isConstructorDeclaration(member) ? 'constructor' : '<computed>'),
         kind: sourceMemberKind(member),
         static: !!member.modifiers?.some(modifier => modifier.kind === ts.SyntaxKind.StaticKeyword),
-        visibility: member.name?.getText(guest).replace(/^['"]|['"]$/g, '').startsWith('_') ? 'internal-helper' : 'guest-public-candidate',
+        visibility: member.name?.getText(guest).replace(/^['"]|['"]$/g, '').startsWith('#') ? 'private-field' : 'guest-public-candidate',
         range: [guest.getLineAndCharacterOfPosition(member.getStart(guest)).line + 1, guest.getLineAndCharacterOfPosition(member.getEnd()).line + 1],
       }));
       const constructor = node.members.find(ts.isConstructorDeclaration);
@@ -223,7 +274,7 @@ function extractGuestClassDeclarations(code, file, sourceRange, sourceLabel) {
       if (constructor?.body) {
         const scanConstructor = current => {
           if (ts.isBinaryExpression(current) && current.operatorToken.kind === ts.SyntaxKind.EqualsToken && ts.isPropertyAccessExpression(current.left) && current.left.expression.getText(guest) === 'this') {
-            instanceAssignments.push({ name: current.left.name.text, line: guest.getLineAndCharacterOfPosition(current.getStart(guest)).line + 1, visibility: current.left.name.text.startsWith('_') ? 'internal-helper' : 'guest-public-candidate' });
+            instanceAssignments.push({ name: current.left.name.text, line: guest.getLineAndCharacterOfPosition(current.getStart(guest)).line + 1, visibility: current.left.name.text.startsWith('#') ? 'private-field' : 'guest-public-candidate' });
           }
           if (ts.isElementAccessExpression(current) && ts.isIdentifier(current.expression) && current.expression.text === 'this' && current.argumentExpression) {
             const loop = findAncestor(current, ts.isForOfStatement);
@@ -245,12 +296,16 @@ function extractGuestClassDeclarations(code, file, sourceRange, sourceLabel) {
       if (ts.isPropertyAccessExpression(left) && left.name.text === 'prototype' && ts.isPropertyAccessExpression(node.left)) objectPrototypeMembers.push({ owner: left.expression.getText(guest), member: '<prototype-object>', line: guest.getLineAndCharacterOfPosition(node.getStart(guest)).line + 1 });
     }
     if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === 'defineProperty' && node.arguments.length >= 3) {
-      const target = node.arguments[0].getText(guest);
+      const targetExpression = node.arguments[0].getText(guest);
+      const targetClass = findAncestor(node, item => ts.isClassDeclaration(item) || ts.isClassExpression(item));
+      const target = targetExpression === 'this' && targetClass ? targetClass.name?.text ?? '<anonymous>' : targetExpression;
       const key = staticText(node.arguments[1], guest);
       if (key) objectPrototypeMembers.push({ owner: target, member: key, mechanism: 'Object.defineProperty', line: guest.getLineAndCharacterOfPosition(node.getStart(guest)).line + 1 });
     }
     if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === 'defineProperties' && node.arguments.length >= 2 && ts.isObjectLiteralExpression(node.arguments[1])) {
-      const target = node.arguments[0].getText(guest);
+      const targetExpression = node.arguments[0].getText(guest);
+      const targetClass = findAncestor(node, item => ts.isClassDeclaration(item) || ts.isClassExpression(item));
+      const target = targetExpression === 'this' && targetClass ? targetClass.name?.text ?? '<anonymous>' : targetExpression;
       for (const property of node.arguments[1].properties) {
         const key = property.name ? staticText(property.name, guest) ?? property.name.getText(guest).replace(/^['"]|['"]$/g, '') : null;
         if (!key) continue;
@@ -285,9 +340,9 @@ function extractRuntimeGuestSources(sf, file) {
   const sources = [];
   const add = (node, label, kind) => {
     if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
-      sources.push(extractGuestClassDeclarations(templateSource(node), file, ownerRange(sf, file, node, label), label));
+      sources.push(extractGuestClassDeclarations(templateSource(node), file, guestSourceRange(sf, file, node, label), label));
     } else if (ts.isTemplateExpression(node) && node.templateSpans.length === 0) {
-    sources.push(extractGuestClassDeclarations(templateSource(node.head), file, ownerRange(sf, file, node, label), label));
+    sources.push(extractGuestClassDeclarations(templateSource(node.head), file, guestSourceRange(sf, file, node, label), label));
     }
   };
   const directVariables = new Set();
@@ -314,27 +369,34 @@ function extractWebMemberRegistrations(sf, file) {
     if (!dynamicMember || String(dynamicMember).startsWith('__')) return;
     const conditions = branchConditions(node, sf);
     let apiInterface = 'UnknownGuestOwner';
-    if (owner === 'defineNodeProperties') {
-      apiInterface = ownerExpression === 'classListTarget' ? 'DOMTokenList'
-        : ownerExpression === 'style' ? 'CSSStyleDeclaration'
-        : conditions.some(item => item.includes("node.tagName === 'video'") || item.includes("node.tagName === 'audio'")) ? 'HTMLMediaElement'
-        : conditions.some(item => item.includes("['input', 'textarea', 'select', 'option', 'button']")) ? 'HTMLFormControlElement'
-        : conditions.some(item => item.includes("node.tagName === 'img'")) ? 'HTMLImageElement'
-        : conditions.some(item => item.includes('isDocument')) ? 'Document'
-        : conditions.some(item => item.includes('isElement') || item.includes('nodeType === 1')) ? 'Element' : 'Node';
+    if (extra.helper === 'clMethod' || ownerExpression === 'classListTarget') apiInterface = 'DOMTokenList';
+    else if (extra.helper === 'styleMethod' || ownerExpression === 'styleObj') apiInterface = 'CSSStyleDeclaration';
+    else if (owner === 'defineNodeProperties') {
+      apiInterface = hasCondition(conditions, "node.tagName === 'video'") || hasCondition(conditions, "node.tagName === 'audio'") ? 'HTMLMediaElement'
+        : hasCondition(conditions, "node.tagName === 'track'") ? 'HTMLTrackElement'
+        : hasCondition(conditions, "['input', 'textarea', 'select', 'option', 'button']") ? 'HTMLFormControlElement'
+        : hasCondition(conditions, "['input', 'option']") ? 'HTMLFormControlElement'
+        : hasCondition(conditions, "node.tagName === 'img'") ? 'HTMLImageElement'
+        : hasCondition(conditions, 'isDocument') ? 'Document'
+        : hasCondition(conditions, 'isDocument', false) ? 'Node'
+        : hasCondition(conditions, 'isElement') || hasCondition(conditions, 'nodeType === 1') ? 'Element' : 'Node';
     } else if (owner === 'defineEventMethods') apiInterface = 'EventTarget';
     else if (owner === 'engineEventToJs') apiInterface = 'Event';
     else if (owner === 'wrapNodeList') apiInterface = 'NodeList';
     else if (owner === 'rectToJs') apiInterface = 'DOMRect';
     else if (extra.helper === 'styleMethod' || owner === 'wrapComputedStyle') apiInterface = 'CSSStyleDeclaration';
-    else if (extra.helper === 'clMethod') apiInterface = 'DOMTokenList';
     else if (owner === 'installGlobals') {
       apiInterface = ({ global: 'GlobalThis', globalThis: 'GlobalThis', loc: 'Location', nav: 'Navigator', consoleObj: 'Console', storage: 'Storage', mq: 'MediaQueryList', perf: 'Performance', h: 'History', doc: 'Document' })[ownerExpression] ?? (ownerExpression.includes('wrapNode') ? 'Document' : ownerExpression === 'css' ? 'CSS' : 'UnknownGuestOwner');
     } else if (owner === 'fireMediaQueryChanges') apiInterface = 'MediaQueryList';
+    const installationOwner = owner === 'defineNodeProperties' && ['querySelector', 'querySelectorAll'].includes(dynamicMember)
+      ? hasCondition(conditions, 'isDocument') ? 'Document' : hasCondition(conditions, 'isElement') ? 'Element' : null
+      : null;
+    if (installationOwner) apiInterface = 'ParentNode';
     result.push({
       sourceId: `${file}:${lineAt(sf, node)}:${owner}:${mechanism}:${String(dynamicMember)}`,
       owner,
       apiInterface,
+      ...(installationOwner ? { installationOwner, contractKind: 'shared-mixin-member' } : {}),
       member: dynamicMember,
       kind,
       mechanism,
@@ -342,7 +404,7 @@ function extractWebMemberRegistrations(sf, file) {
       path: file,
       sourceRange: [lineAt(sf, node), sf.getLineAndCharacterOfPosition(node.getEnd()).line + 1],
       conditions,
-      publicClassification: String(dynamicMember).startsWith('_') ? 'internal-only' : 'public-member-candidate',
+      publicClassification: String(dynamicMember).startsWith('__') || String(dynamicMember).startsWith('#') ? 'internal-only' : 'public-member-candidate',
       ...extra,
     });
   };
@@ -356,8 +418,9 @@ function extractWebMemberRegistrations(sf, file) {
           const kind = callName === 'method' || callName === 'clMethod' || callName === 'styleMethod' ? 'method' : 'accessor';
           const table = node.arguments[0] && ts.isIdentifier(node.arguments[0]) ? node.arguments[0].text : null;
           const loop = findAncestor(node, ts.isForOfStatement);
-          const finiteNames = loop ? arrayLiteralValues(loop.expression, sf) : [];
-          add(node, methodOwner, node.arguments[0], kind, `${callName}-helper`, 'QuickJS wrapper object', { dynamic: !ts.isStringLiteral(node.arguments[0]) && !ts.isNoSubstitutionTemplateLiteral(node.arguments[0]), dynamicTableVariable: table, finiteNames, helper: callName });
+          const finiteNames = loop ? finiteMemberNamesForLoop(loop.expression, sf) : [];
+          const helperTarget = callName === 'clMethod' ? 'classListTarget' : callName === 'styleMethod' ? 'styleObj' : 'obj';
+          add(node, methodOwner, node.arguments[0], kind, `${callName}-helper`, helperTarget, { dynamic: !ts.isStringLiteral(node.arguments[0]) && !ts.isNoSubstitutionTemplateLiteral(node.arguments[0]), dynamicTableVariable: table, finiteNames, helper: callName });
         }
         if (['setProp', 'setPropD', 'defineProp'].includes(callName) && node.arguments.length >= 2) {
           const ownerExpression = node.arguments[0].getText(sf);
@@ -368,7 +431,7 @@ function extractWebMemberRegistrations(sf, file) {
             const innerFunction = node.arguments.slice(2).some(arg => arg.getText(sf).includes('newFunction'));
             const dynamic = !staticText(memberNode, sf);
             const loop = findAncestor(node, ts.isForOfStatement);
-            const finiteNames = loop ? arrayLiteralValues(loop.expression, sf) : [];
+            const finiteNames = loop ? finiteMemberNamesForLoop(loop.expression, sf) : [];
             if (!dynamic || finiteNames.length) add(node, methodOwner, memberNode, callName === 'defineProp' ? 'accessor-or-property' : innerFunction ? 'method' : 'property', callName, ownerExpression, { dynamic, finiteNames, descriptorKeys: descriptor });
           }
         }
@@ -402,28 +465,35 @@ function extractWebGuestBindings(sources) {
   const objectFactoryMethods = [];
   const proxyRules = [];
   for (const source of sources) {
+    const sourceLocator = guestRange => {
+      const range = Array.isArray(guestRange) ? guestRange : null;
+      const contentStart = source.sourceRange.guestContentStartLine;
+      return { path: source.sourceRange.path, owner: source.sourceRange.owner, ownerRange: [source.sourceRange.startLine, source.sourceRange.endLine], guestRange: range, ...(range && Number.isInteger(contentStart) ? { repositoryRange: [contentStart + range[0] - 1, contentStart + range[1] - 1] } : {}), mapping: source.sourceRange.mapping ?? 'owner-qualified-source-scope' };
+    };
     objectFactoryMethods.push(...(source.objectFactoryMethods ?? []).map(item => ({ ...item, source: source.source })));
     proxyRules.push(...(source.proxyRules ?? []).map(item => ({ ...item, source: source.source })));
     for (const cls of source.classes ?? []) {
       inheritance.push({ interface: cls.name, extends: cls.extends, source: source.source, range: cls.range });
-      if (cls.name !== '<anonymous>') globalRegistrations.push(...(source.globals ?? []).filter(item => item.value === cls.name).map(item => ({ name: item.name, source: source.source, guestLine: item.line, kind: item.mechanism ?? 'globalThis-assignment' })));
+      if (cls.name !== '<anonymous>') globalRegistrations.push(...(source.globals ?? []).filter(item => item.value === cls.name).map(item => ({ name: item.name, source: source.source, guestLine: item.line, sourceLocator: sourceLocator([item.line, item.line]), kind: item.mechanism ?? 'globalThis-assignment', visibility: item.name.startsWith('__aurora') ? 'internal-temporary-bootstrap-helper' : 'public-global-candidate' })));
       for (const member of cls.members ?? []) {
         if (member.kind === 'constructor' || member.name === '<computed>') continue;
-        bindings.push({ interface: cls.name, member: member.name, kind: member.kind, static: member.static, visibility: member.visibility, source: source.source, guestRange: member.range, installation: 'class declaration / prototype installation' });
+        bindings.push({ interface: cls.name, member: member.name, kind: member.kind, static: member.static, visibility: member.visibility, source: source.source, sourceLocator: sourceLocator(member.range), guestRange: member.range, installation: 'class declaration / prototype installation' });
       }
-      for (const field of cls.instanceAssignments ?? []) bindings.push({ interface: cls.name, member: field.name, kind: 'property', static: false, visibility: field.visibility, source: source.source, guestRange: [field.line, field.line], installation: 'constructor instance assignment' });
+      for (const field of cls.instanceAssignments ?? []) bindings.push({ interface: cls.name, member: field.name, kind: 'property', static: false, visibility: field.visibility, source: source.source, sourceLocator: sourceLocator([field.line, field.line]), guestRange: [field.line, field.line], installation: 'constructor instance assignment' });
       for (const rule of cls.dynamicRules ?? []) dynamicRules.push({ interface: cls.name, source: source.source, ...rule });
     }
     for (const descriptor of source.descriptorTables ?? []) {
-      const owner = descriptor.owner.replace(/\.prototype$/, '').replace(/^.*\./, '');
-      bindings.push({ interface: owner, member: descriptor.member, kind: /get\s*:/.test(descriptor.descriptor) || /set\s*:/.test(descriptor.descriptor) ? 'accessor' : 'property', static: !descriptor.owner.endsWith('.prototype'), visibility: descriptor.member.startsWith('_') ? 'internal-helper' : 'guest-public-candidate', source: source.source, guestRange: [descriptor.line, descriptor.line], installation: descriptor.mechanism });
+      const ownerRaw = descriptor.owner.replace(/\.prototype$/, '').replace(/^.*\./, '');
+      const owner = ({ doc: 'Document', globalThis: 'GlobalThis' })[ownerRaw] ?? ownerRaw;
+      bindings.push({ interface: owner, member: descriptor.member, kind: /get\s*:/.test(descriptor.descriptor) || /set\s*:/.test(descriptor.descriptor) ? 'accessor' : 'property', static: !descriptor.owner.endsWith('.prototype'), visibility: descriptor.member.startsWith('#') ? 'private-field' : 'guest-public-candidate', source: source.source, sourceLocator: sourceLocator([descriptor.line, descriptor.line]), guestRange: [descriptor.line, descriptor.line], installation: descriptor.mechanism });
     }
     for (const member of source.objectPrototypeMembers ?? []) {
-      const owner = member.owner.replace(/\.prototype$/, '').replace(/^.*\./, '');
+      const ownerRaw = member.owner.replace(/\.prototype$/, '').replace(/^.*\./, '');
+      const owner = ({ doc: 'Document', globalThis: 'GlobalThis' })[ownerRaw] ?? ownerRaw;
       if (member.member === '<prototype-object>') continue;
-      bindings.push({ interface: owner, member: member.member, kind: 'property', static: !member.owner.endsWith('.prototype'), visibility: member.member.startsWith('_') ? 'internal-helper' : 'guest-public-candidate', source: source.source, guestRange: [member.line, member.line], installation: member.mechanism });
+      bindings.push({ interface: owner, member: member.member, kind: member.constant ? 'constant' : 'property', static: !member.owner.endsWith('.prototype'), visibility: member.member.startsWith('#') ? 'private-field' : 'guest-public-candidate', source: source.source, sourceLocator: sourceLocator([member.line, member.line]), guestRange: [member.line, member.line], installation: member.mechanism });
     }
-    for (const global of source.globals ?? []) if (!globalRegistrations.some(item => item.name === global.name && item.source === source.source && item.guestLine === global.line)) globalRegistrations.push({ name: global.name, source: source.source, guestLine: global.line, kind: global.mechanism ?? 'globalThis-assignment' });
+    for (const global of source.globals ?? []) if (!globalRegistrations.some(item => item.name === global.name && item.source === source.source && item.guestLine === global.line)) globalRegistrations.push({ name: global.name, source: source.source, guestLine: global.line, kind: global.mechanism ?? 'globalThis-assignment', visibility: global.name.startsWith('__aurora') ? 'internal-temporary-bootstrap-helper' : 'public-global-candidate' });
   }
   return { bindings, inheritance, dynamicRules, globalRegistrations, objectFactoryMethods, proxyRules };
 }
@@ -432,20 +502,50 @@ function reconcileWebInventory(evidence, inventory) {
   if (!inventory?.members) return { candidateMembers: 0, missingInventoryRows: [], sourcePresentButWebAbsent: [], ownerAmbiguities: [], unexpectedInventoryRows: [] };
   const guest = extractWebGuestBindings(evidence.webGuestSources);
   const candidates = [];
+  const internalMemberRationales = new Map([
+    ['Event.__auroraStopped', 'Internal event-dispatch flag read and written by the host event bridge.'],
+    ['Event.__auroraImmediateStopped', 'Internal event-dispatch flag read and written by the host event bridge.'],
+    ['MutationObserver._auroraId', 'Private observer handle used only to address the native observer registry.'],
+    ['Headers._map', 'Private backing map used by the Headers wrapper implementation.'],
+    ['Response._bytes', 'Private response byte backing storage used by Response methods.'],
+    ['Response._body', 'Private response body bookkeeping used by Response methods.'],
+    ['XMLHttpRequest._fire', 'Private event dispatch helper used by XMLHttpRequest methods.'],
+    ['XMLHttpRequest._setState', 'Private ready-state transition helper used by XMLHttpRequest methods.'],
+    ...['_method','_url','_async','_sendFlag','_generation','_requestHeaders','_responseHeaders','_listeners','_timeoutTimer','_overrideMime'].map(member => [`XMLHttpRequest.${member}`, 'Private XMLHttpRequest transport and lifecycle state.']),
+    ['Range._validate', 'Private validation helper called by public Range operations.'],
+    ['Range._fullyContains', 'Private range containment helper called by public Range operations.'],
+    ['Range._intersectsNode', 'Private range intersection helper called by public Range operations.'],
+    ['TreeWalker._child', 'Guest-visible internal traversal helper; retained as an explicit nonstandard inventory row.'],
+    ['TreeWalker._sibling', 'Guest-visible internal traversal helper; retained as an explicit nonstandard inventory row.'],
+  ]);
+  const internalDispositions = [];
+  const inheritedContractOwner = (owner, member) => {
+    if (owner === 'Element' && ['cloneNode', 'getRootNode'].includes(member)) return 'Node';
+    if (owner === 'Element' && ['append', 'prepend', 'replaceChildren', 'querySelector', 'querySelectorAll'].includes(member)) return 'ParentNode';
+    if (owner === 'Element' && ['remove', 'replaceWith'].includes(member)) return 'ChildNode';
+    if (owner === 'Document' && member === 'nodeName') return 'Node';
+    if (owner === 'Element' && member === 'nodeName') return 'Node';
+    if (owner === 'XMLHttpRequest' && ['addEventListener', 'removeEventListener'].includes(member)) return 'EventTarget';
+    if (owner === 'MediaQueryList' && ['addEventListener', 'removeEventListener'].includes(member)) return 'EventTarget';
+    return owner;
+  };
   for (const binding of [...evidence.webMemberRegistrations, ...guest.bindings]) {
-    if (binding.publicClassification === 'internal-only' || binding.visibility === 'internal-helper') continue;
+    if (binding.publicClassification === 'internal-only' || binding.visibility === 'internal-helper' || binding.visibility === 'private-field') continue;
     const names = binding.finiteNames?.length ? binding.finiteNames : [binding.member];
     for (const member of names) {
-      const owner = binding.apiInterface ?? binding.interface;
+      const sourceOwner = binding.apiInterface ?? binding.interface;
+      const owner = inheritedContractOwner(sourceOwner, member);
     if (!owner || owner === 'UnknownGuestOwner' || owner === '<anonymous>') continue;
-      candidates.push({ owner, member, kind: binding.kind, source: binding.path ?? binding.source, sourceRange: binding.sourceRange ?? binding.guestRange, installation: binding.mechanism ?? binding.installation, conditions: binding.conditions ?? [] });
+      const internalRationale = internalMemberRationales.get(`${sourceOwner}.${member}`) ?? internalMemberRationales.get(`${owner}.${member}`);
+      const classification = internalRationale ? 'internal-only' : 'public-candidate';
+      candidates.push({ owner, member, sourceOwner, kind: binding.kind, static: binding.static ?? false, classification, ...(internalRationale ? { dispositionRationale: internalRationale } : {}), source: binding.path ?? binding.sourceLocator ?? binding.source, sourceRange: binding.sourceRange ?? binding.guestRange, installation: binding.mechanism ?? binding.installation, ...(binding.installationOwner ? { installationOwner: binding.installationOwner } : sourceOwner !== owner ? { installationOwner: sourceOwner } : {}), ...(binding.contractKind ? { contractKind: binding.contractKind } : {}), conditions: binding.conditions ?? [] });
     }
   }
   for (const registration of evidence.webGlobals) {
     if (registration.name === 'globalThis' || registration.name.startsWith('__')) continue;
-    candidates.push({ owner: 'GlobalThis', member: registration.name, kind: 'constructor-or-global', source: registration.path, sourceRange: [registration.line, registration.line], installation: registration.mechanism, conditions: [] });
+    candidates.push({ owner: 'GlobalThis', member: registration.name, kind: 'constructor-or-global', classification: 'public-candidate', source: registration.path, sourceRange: [registration.line, registration.line], installation: registration.mechanism, conditions: [] });
   }
-  for (const item of guest.globalRegistrations) candidates.push({ owner: 'GlobalThis', member: item.name, kind: 'constructor-or-global', source: item.source, sourceRange: [item.guestLine, item.guestLine], installation: item.kind, conditions: [] });
+  for (const item of guest.globalRegistrations) if (item.visibility !== 'internal-temporary-bootstrap-helper') candidates.push({ owner: 'GlobalThis', member: item.name, kind: 'constructor-or-global', classification: 'public-candidate', source: item.sourceLocator ?? item.source, sourceRange: [item.guestLine, item.guestLine], installation: item.kind, conditions: [] });
   const unique = new Map();
   for (const candidate of candidates) {
     const key = `${candidate.owner}\0${candidate.member}`;
@@ -461,8 +561,10 @@ function reconcileWebInventory(evidence, inventory) {
     const rows = inventory.members.filter(row => row.interface === candidate.owner && row.member === candidate.member);
     if (rows.length > 1) ownerAmbiguities.push({ owner: candidate.owner, member: candidate.member, ids: rows.map(row => row.id) });
     const row = rows[0];
-    if (!row) missingInventoryRows.push({ owner: candidate.owner, member: candidate.member, kind: candidate.kind, source: candidate.source, sourceRange: candidate.sourceRange, installation: candidate.installation });
-    else {
+    if (candidate.classification === 'internal-only') internalDispositions.push({ owner: candidate.owner, member: candidate.member, rationale: candidate.dispositionRationale, inventoryId: row?.id ?? null, sourceOccurrences: candidate.sourceOccurrences });
+    if (!row) {
+      if (candidate.classification !== 'internal-only') missingInventoryRows.push({ owner: candidate.owner, member: candidate.member, sourceOwner: candidate.sourceOwner, kind: candidate.kind, source: candidate.source, sourceRange: candidate.sourceRange, installation: candidate.installation, installationOwner: candidate.installationOwner ?? null, contractKind: candidate.contractKind ?? null });
+    } else {
       reconciled.push({ owner: candidate.owner, member: candidate.member, id: row.id, webImplementation: row.web.implementation, occurrenceCount: candidate.sourceOccurrences.length });
       if (row.web.implementation === 'absent') sourcePresentButWebAbsent.push({ owner: candidate.owner, member: candidate.member, id: row.id, sourceOccurrences: candidate.sourceOccurrences });
     }
@@ -478,6 +580,8 @@ function reconcileWebInventory(evidence, inventory) {
   const unexpectedInventoryRows = webRowsInOwnedRanges.filter(row => !candidateKeys.has(`${row.interface}\0${row.member}`)).map(row => ({ id: row.id, owner: row.interface, member: row.member, source: row.web.source.filter(ref => ref.path === 'src/engine/js/runtime.ts') }));
   return {
     candidateMembers: unique.size,
+    publicCandidateMembers: [...unique.values()].filter(item => item.classification !== 'internal-only').length,
+    internalOnlyMemberDispositions: internalDispositions,
     sourceOccurrences: candidates.length,
     reconciledInventoryMembers: reconciled.length,
     missingInventoryRows,
@@ -620,7 +724,7 @@ export async function extractCoreSourceEvidence() {
     const name = file.endsWith('/traversal.ts') ? 'NODE_TRAVERSAL_API_SOURCE' : file.endsWith('/geometry.ts') ? 'DOM_MATRIX_API_SOURCE' : 'SELECTION_API_SOURCE';
     const declaration = findRawTemplate(sf, name);
     if (!declaration) throw new Error(`Could not locate guest bootstrap source ${name} in ${file}`);
-    webGuestSources.push(extractGuestClassDeclarations(templateSource(declaration), file, ownerRange(sf, file, declaration, name), name));
+    webGuestSources.push(extractGuestClassDeclarations(templateSource(declaration), file, guestSourceRange(sf, file, declaration, name), name));
   }
   const webMemberRegistrations = extractWebMemberRegistrations(webSf, webFile);
   const webOwnerScopes = [];
@@ -720,7 +824,7 @@ function expectedSurfaceState(actual, inventory) {
   if (reconciliation.webCallbackAmbiguousOwners) webUnresolved.push('web.callback.owner-or-member-ambiguous');
   if (reconciliation.webUnresolvedDynamicRegistries) webUnresolved.push('web.members.dynamic-registry-not-finite');
   if (reconciliation.webEmbeddedSourceParseFailures) webUnresolved.push('web.guest-source-parse-failure');
-  const rpcWeb = [];
+  const rpcWeb = ['rpc.web.terminal-consumer-contracts-unresolved'];
   if (reconciliation.webCallbackUnlinkedRegistrations) rpcWeb.push('rpc.web.callback-registration-unlinked');
   if (reconciliation.webCallbackAmbiguousOwners) rpcWeb.push('rpc.web.callback-owner-unresolved');
   return { webUnresolved, rpcWeb, androidUnresolved: ['android.member-prototype-accessor-indexed-prefix-factory-scope'], rpcAndroid: ['rpc.android-native-bridge-consumers-not-reconciled'] };
@@ -805,7 +909,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     if (reconciliation.webUnresolvedDynamicRegistries) webUnresolved.push('web.members.dynamic-registry-not-finite');
     if (reconciliation.webEmbeddedSourceParseFailures) webUnresolved.push('web.guest-source-parse-failure');
     const androidUnresolved = ['android.member-prototype-accessor-indexed-prefix-factory-scope'];
-    const rpcWebUnresolved = [];
+    const rpcWebUnresolved = ['rpc.web.terminal-consumer-contracts-unresolved'];
     if (reconciliation.webCallbackUnlinkedRegistrations) rpcWebUnresolved.push('rpc.web.callback-registration-unlinked');
     if (reconciliation.webCallbackAmbiguousOwners) rpcWebUnresolved.push('rpc.web.callback-owner-unresolved');
     const rpcAndroidUnresolved = ['rpc.android-native-bridge-consumers-not-reconciled'];

@@ -110,7 +110,7 @@ export async function validateInventory(inventory, options = {}) {
       if ((p.source?.length ?? 0) !== 0 && !(p.source ?? []).every(ref => ref?.evidenceType === 'absence-proof')) fail(`${owner}: absent/not-applicable source must be explicitly tagged absence-proof`);
       if (p.verification === 'source-inspected' || p.verification === 'dynamically-verified') fail(`${owner}: absent/not-applicable contradicts verification status`);
     }
-    if (p?.implementation !== 'absent' && p?.implementation !== 'not-applicable' && (p?.source?.length ?? 0) === 0) fail(`${owner}: implemented/partial/conditional/unknown needs source evidence`);
+    if (p?.implementation !== 'absent' && p?.implementation !== 'not-applicable' && (p?.source?.length ?? 0) === 0 && !(p?.implementation === 'unknown' && typeof p?.statusRationale === 'string' && p.statusRationale.trim())) fail(`${owner}: implemented/partial/conditional needs source evidence; unknown without source requires statusRationale`);
     if (p?.verification === 'dynamically-verified' && !(p?.tests ?? []).some(t => t?.evidenceId && t?.candidateSha && t?.outcome && t?.runtimeIdentity)) fail(`${owner}: dynamically-verified requires execution evidenceId, candidateSha, outcome, and runtimeIdentity`);
     if (p?.verification === 'historical-evidence' && !(p?.tests ?? []).some(t => t?.sourceSha)) fail(`${owner}: historical-evidence requires the sourceSha to which it applies`);
     if (p?.verification === 'observed-failure' && !(p?.tests ?? []).some(t => t?.evidenceId && t?.candidateSha && t?.outcome && t?.runtimeIdentity)) fail(`${owner}: observed-failure requires execution evidenceId, candidateSha, outcome, and runtimeIdentity`);

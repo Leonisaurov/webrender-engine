@@ -120,10 +120,37 @@ test('rejects public classification for an internal callback adapter', async () 
   assert.ok((await validateCoreSourceManifest(manifest, baseline)).some(error => error.includes('webCallbackRoutes does not match current source extraction')));
 });
 test('rejects contradictory web platform disposition', async () => {
-  const manifest = await coreManifest(); manifest.surfaces.find(item=>item.id==='JS0A-SURF-WEB-BOOTSTRAP').platformDispositions.web='closed';
+  const manifest = await coreManifest(); manifest.surfaces.find(item=>item.id==='JS0A-SURF-WEB-BOOTSTRAP').platformDispositions.web='partial';
   assert.ok((await validateCoreSourceManifest(manifest, baseline)).some(error => error.includes('web platform disposition contradicts derived evidence')));
 });
 test('rejects a closed surface with unresolved required scopes', async () => {
-  const manifest = await coreManifest(); const surface=manifest.surfaces.find(item=>item.id==='JS0A-SURF-WEB-BOOTSTRAP'); surface.disposition='closed'; surface.platformDispositions.web='closed';
+  const manifest = await coreManifest(); const surface=manifest.surfaces.find(item=>item.id==='JS0A-SURF-RPC'); surface.disposition='closed'; surface.platformDispositions.web='closed';
   assert.ok((await validateCoreSourceManifest(manifest, baseline)).some(error => error.includes('disposition closed contradicts')));
+});
+
+test('classList helper registrations are owned by DOMTokenList', async () => {
+  const evidence = await extractCoreSourceEvidence();
+  for (const name of ['add','remove','toggle','contains','replace','item','forEach']) {
+    assert.ok(evidence.webMemberRegistrations.some(item => item.member === name && item.apiInterface === 'DOMTokenList'), `${name} must resolve through classListTarget`);
+    assert.equal(evidence.webMemberRegistrations.some(item => item.member === name && item.apiInterface === 'Element' && item.ownerExpression === 'classListTarget'), false);
+  }
+});
+
+test('negated document wrapper condition keeps ownerDocument on Node', async () => {
+  const evidence = await extractCoreSourceEvidence();
+  const registration = evidence.webMemberRegistrations.find(item => item.member === 'ownerDocument' && item.owner === 'defineNodeProperties');
+  assert.ok(registration);
+  assert.equal(registration.apiInterface, 'Node');
+  assert.ok(registration.conditions.some(condition => condition.expression.includes('isDocument') && condition.polarity === false));
+});
+
+test('web RPC cannot close while terminal consumer contracts are unresolved', async () => {
+  const manifest = await coreManifest();
+  const rpc = manifest.surfaces.find(item => item.id === 'JS0A-SURF-RPC');
+  assert.ok(rpc.unresolvedScopes.includes('rpc.web.terminal-consumer-contracts-unresolved'));
+  rpc.unresolvedScopes = rpc.unresolvedScopes.filter(scope => scope !== 'rpc.web.terminal-consumer-contracts-unresolved');
+  rpc.remaining = [...rpc.unresolvedScopes];
+  rpc.disposition = 'closed';
+  rpc.platformDispositions.web = 'closed';
+  assert.ok((await validateCoreSourceManifest(manifest, baseline)).some(error => error.includes('unresolved scopes do not match independently derived source evidence')));
 });
