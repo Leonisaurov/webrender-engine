@@ -363,6 +363,16 @@ try{
   const fastSwing=await timedSwing();
   assert.ok(fastSwing < baseSwing*0.9,JSON.stringify({baseSwing,fastSwing}));
   console.log('PLAYGROUND_CLAVOPOLIS_CADENCE_OK',JSON.stringify({baseSwing,fastSwing}));
+  // An uninterrupted burst spends stamina even at high cadence, but a rest
+  // refills it. Observe the actual guest state rather than a formula alone.
+  const energyNow=async()=>Number((await stat('stamina-label')).split(' / ')[0]);
+  const beforeBurst=await energyNow();
+  await timedSwing();
+  await timedSwing();
+  const afterBurst=await energyNow();
+  assert.ok(afterBurst<=beforeBurst-18,JSON.stringify({beforeBurst,afterBurst}));
+  await page.waitForFunction(after=>Number(window.__ENGINE__.document.getElementById('stamina-label').textContent.split(' / ')[0])>after,afterBurst,{timeout:5000});
+  console.log('PLAYGROUND_CLAVOPOLIS_STAMINA_OK');
   // Migrate a pre-upgrade user draft, preserve it while playing an example,
   // and fork subsequent edited examples to a different custom slot.
   const legacy={html:'<main id="private-draft">Mi borrador</main>',css:'main { color: gold; }',lua:'print("BORRADOR_LEGACY")'};
