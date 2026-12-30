@@ -96,7 +96,7 @@ try {
   assert.equal(microtasks.disposedCall, undefined, 'a disposed context cannot invoke a stale guest callback');
   assert.equal(microtasks.recursiveLoopBounded, true, 'recursive guest microtasks stay within a bounded production execution budget');
   assert.equal(microtasks.interruptionReported, true, 'recursive guest microtask interruption is reported');
-  console.log('JS1A_PAGE_MICROTASKS .*passed: 14, failed: 0, result: microtasks }));
+  console.log('JS1A_PAGE_MICROTASKS ' + JSON.stringify({ passed: 14, failed: 0, result: microtasks }));
   console.log('JS0B_PAGE_INTEGRATION ' + JSON.stringify({ passed: 7, failed: 0, result }));
 } finally {
   await browser.close();
