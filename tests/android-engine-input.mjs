@@ -331,6 +331,33 @@ html,body { margin:0; padding:0; } #wrap { height:36px; }
 </style></head><body><div id="wrap"><button id="selected" style="padding:2px">inspect me</button></div>
 <div id="many">${Array.from({ length: 70 }, (_, i) => '<span id="child' + i + '"></span>').join('')}</div>
 <div style="height:600px"></div><div id="below" style="height:60px">below</div></body></html>`;
+const syncApi = globalThis.AuroraAndroid;
+const syncHtml = '<style>html,body{margin:0;padding:0}html{width:720px}#wide{width:720px;height:900px}</style><div id="wide">Scrollable</div>';
+await syncApi.load(syncHtml, 320, 480, 'https://aurora.test/sync');
+const initialScroll = syncApi.getRootScroll();
+assert.equal(initialScroll.x, 0);
+assert.equal(initialScroll.y, 0);
+assert.equal(initialScroll.maxX, 400);
+assert.equal(initialScroll.maxY, 420);
+assert.ok(Array.isArray(JSON.parse(syncApi.setRootScroll(initialScroll.generation, 120, 80))));
+assert.deepEqual(syncApi.getRootScroll(), { ...initialScroll, x: 120, y: 80 });
+syncApi.scrollAt(80, 120, 30, 50);
+assert.deepEqual(syncApi.getRootScroll(), { ...initialScroll, x: 150, y: 130 });
+syncApi.setRootScroll(initialScroll.generation, 9999, 9999);
+assert.deepEqual(syncApi.getRootScroll(), { ...initialScroll, x: 400, y: 420 });
+syncApi.setRootScroll(initialScroll.generation, -100, -100);
+assert.deepEqual(syncApi.getRootScroll(), initialScroll);
+assert.equal(syncApi.setRootScroll(initialScroll.generation, NaN, 0), null);
+assert.equal(syncApi.setRootScroll(initialScroll.generation, 0, Infinity), null);
+await syncApi.load('<p>replacement</p>', 320, 480, 'https://aurora.test/sync-next');
+assert.notEqual(syncApi.getRootScroll().generation, initialScroll.generation);
+assert.equal(syncApi.setRootScroll(initialScroll.generation, 50, 50), null);
+assert.equal(syncApi.getRootScroll().y, 0);
+syncApi.close();
+assert.equal(syncApi.getRootScroll(), null);
+assert.equal(syncApi.setRootScroll(initialScroll.generation, 0, 0), null);
+console.log('Android comparison root scroll: CSS-pixel positions, user input, limits, stale generation, teardown passed');
+
 const inspectorApi = globalThis.AuroraAndroid;
 await inspectorApi.load(inspectorHtml, 320, 480, 'https://aurora.test/inspector');
 const inspectorTree = inspectorApi.inspectTree();
