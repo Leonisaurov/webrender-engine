@@ -22,3 +22,6 @@
 @media (max-width:600px){#comparison-toolbar{justify-content:flex-start}#comparison-note{text-align:left}}
 
 .canvas-wrap[data-reference-linked="true"]:is([data-comparison-mode="side"],[data-comparison-mode="wipe"]) #reference-frame{pointer-events:auto}
+
+#comparison-scroll-status{flex-basis:100%;text-align:center;font:11px/1.4 system-ui;color:var(--muted);font-variant-numeric:tabular-nums}
+#comparison-scroll-status[hidden]{display:none}

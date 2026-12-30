@@ -1,6 +1,8 @@
 import { execFileSync } from 'node:child_process';
 import { readdir, readFile, writeFile, rm, cp, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
+const commit = execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim();
+const version = commit.slice(0,12);
 
 const base = process.env.AURORA_PAGES_BASE || '/webrender-engine/';
 if (!/^\/[A-Za-z0-9._-]+\/$/.test(base)) throw new Error('Expected a project Pages base path');
@@ -106,6 +108,7 @@ html = html.replace(wrapMarkup, `<div id="comparison-toolbar" aria-label="Modo d
             <button type="button" class="ghost" data-compare-mode="side" aria-pressed="false">Lado a lado</button>
             <button type="button" class="ghost" data-compare-mode="wipe" aria-pressed="false">Deslizador</button>
             <span id="comparison-note" role="status"></span>
+            <output id="comparison-scroll-status" data-build="${version}" hidden></output>
           </div>
           <div class="canvas-wrap" data-comparison-mode="aurora">
             <canvas id="document-canvas"></canvas>
@@ -118,6 +121,8 @@ html = html.replace('</head>', '<link rel="stylesheet" href="assets/pages-compar
 html = html.replace('</body>', '<script type="module" src="assets/pages-comparison.js"></script>\n  </body>');
 await writeFile('dist/assets/pages-comparison.css', await readFile('scripts/pages-comparison.css'));
 await writeFile('dist/assets/pages-comparison.js', await readFile('scripts/pages-comparison.js'));
+// Version all preview host assets together so the HTML, controller, styles and bridge cannot mix revisions.
+html = html.replace(/((?:src|href)="assets\/(?:app\.js|demo-picker\.js|pages-comparison\.(?:js|css)))"/g, '$1?v=' + version + '"');
 await writeFile('dist/index.html', html);
 async function rewrite(dir) {
   for (const entry of await readdir(dir, { withFileTypes: true })) {
@@ -139,12 +144,12 @@ await writeFile('dist/assets/pages-reference-scroll.js', await readFile('scripts
 for (const source of available.filter(path => path.startsWith('target-sites/'))) {
   const path = 'dist/reference/' + source;
   let html = await readFile(path, 'utf8');
-  const bridge = '<script src="' + base + 'assets/pages-reference-scroll.js"></script>';
+  const bridge = '<script src="' + base + 'assets/pages-reference-scroll.js?v=' + version + '"></script>';
   html = /<\/body\s*>/i.test(html) ? html.replace(/<\/body\s*>/i, bridge + '$&') : html + bridge;
   await writeFile(path, html);
 }
 await writeFile('dist/.nojekyll', '');
 await writeFile('dist/preview-build.json', JSON.stringify({
-  commit: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
+  commit,
   variant: 'experimental-pages-preview',
 }, null, 2));

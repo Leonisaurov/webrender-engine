@@ -88,12 +88,14 @@ try{
     await page.waitForFunction(({before,delta,opaque})=>{
       const e=window.__ENGINE__,f=document.getElementById('reference-frame'),y=e.rootScroll.y;
       const ref=opaque?Number(f.dataset.scrollY):f.contentWindow.scrollY;
-      return (delta<0?y<before-5:y>before+5) && Math.abs(y-ref)<2;
+      const status=document.getElementById('comparison-scroll-status');
+      return (delta<0?y<before-5:y>before+5) && Math.abs(y-ref)<2 && status.textContent.includes('Sincronizado') && status.textContent.includes('Aurora Y: '+Math.round(y)+' px') && status.textContent.includes('Referencia Y: '+Math.round(ref)+' px');
     },{before:state.before,delta,opaque},{timeout:15000});
   };
   await wheelHalf('aurora',110);
   await wheelHalf('reference',110);
   await wheelHalf('reference',-70);
+  assert.match(await page.evaluate(()=>document.getElementById('comparison-scroll-status').textContent), /Entrada: Referencia/);
   console.log('BIDIRECTIONAL_NATIVE_WHEEL_OK');
   await mode('side');
   assert.ok(await page.evaluate(()=>document.getElementById('reference-frame').getBoundingClientRect().left>document.getElementById('document-canvas').getBoundingClientRect().right));
@@ -115,7 +117,8 @@ try{
   });
   assert.equal(sandbox.sandbox,'allow-scripts');
   assert.equal(sandbox.opaque,true);
-  assert.match(sandbox.url,/reference\/target-sites\/wiki\.html$/);
+  assert.match(new URL(sandbox.url).pathname,/reference\/target-sites\/wiki\.html$/);
+  assert.ok(new URL(sandbox.url).searchParams.get('aurora-preview'));
   const oldY=await page.evaluate(()=>{
     const divider=document.getElementById('comparison-divider'),rect=divider.getBoundingClientRect();
     const before=window.__ENGINE__.rootScroll.y;

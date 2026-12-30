@@ -5,6 +5,9 @@ const frame = document.getElementById('reference-frame');
 const divider = document.getElementById('comparison-divider');
 const toolbar = document.getElementById('comparison-toolbar');
 const note = document.getElementById('comparison-note');
+const status = document.getElementById('comparison-scroll-status');
+const build = status?.dataset.build || '';
+let referenceY = NaN, bridgeAck = false, nativeBound = false, lastSource = '—', controlSent = null;
 const refLink = document.getElementById('reference-link');
 const picker = document.getElementById('demo-picker');
 const available = new Set([...picker.options].map(o => o.value));
@@ -13,28 +16,44 @@ let mode = 'aurora', position = 50, loadedUrl = '', trusted = false, bridged = f
 let lastX = NaN, lastY = NaN, dragging = false, engine = null;
 let expectedRefX = NaN, expectedRefY = NaN, unbindNativeFrame = null;
 const linked = () => mode === 'wipe' || mode === 'side';
-function updateFrameLink() {
-  wrap.dataset.referenceLinked = String(linked() && frameReady && (trusted || bridged));
-  if (bridged && frameReady) frame.contentWindow?.postMessage({type:'aurora-reference-control',linked:linked()},'*');
+function updateStatus() {
+  if (!status) return;
+  status.hidden = !linked();
+  if (!linked()) return;
+  const a = engine?.rootScroll?.y;
+  const ref = Number.isFinite(referenceY) ? Math.round(referenceY) : '—';
+  const state = !trusted && !bridged ? 'No sincronizable (origen externo)' : !frameReady ? 'Cargando referencia' : bridged && !bridgeAck ? 'Esperando comunicación de referencia' : trusted && !nativeBound ? 'Referencia no accesible' : Number.isFinite(a) && Number.isFinite(referenceY) && Math.abs(a-referenceY)<2 ? 'Sincronizado' : 'Posiciones distintas';
+  const value = `${state} · Aurora Y: ${Number.isFinite(a)?Math.round(a):'—'} px · Referencia Y: ${ref} px · Entrada: ${lastSource} · ${build}`;
+  if(status.textContent!==value) status.textContent=value;
 }
-function applyPosition(x, y) {
+function updateFrameLink() {
+  const enabled=linked() && frameReady && (trusted && nativeBound || bridged && bridgeAck);
+  wrap.dataset.referenceLinked = String(enabled);
+  if (bridged && frameReady && controlSent!==linked()) {
+    controlSent=linked();
+    frame.contentWindow?.postMessage({type:'aurora-reference-control',linked:linked()},'*');
+  }
+  updateStatus();
+}
+function applyPosition(x, y, source='Aurora') {
   if (!linked() || !engine || !Number.isFinite(x) || !Number.isFinite(y)) return;
+  lastSource=source;
   engine.setRootScroll(x, y, {behavior:'instant',userInitiated:true});
   lastX=NaN;lastY=NaN;
-  syncScroll();
+  syncScroll();updateStatus();
 }
-function applyDelta(dx,dy) {
+function applyDelta(dx,dy,source='Aurora') {
   if (!engine || !Number.isFinite(dx) || !Number.isFinite(dy)) return;
   // Bound any externally bridged input; retain sign and pixel units.
   const bound=v=>Math.max(-16384,Math.min(16384,v));
-  applyPosition(engine.rootScroll.x+bound(dx),engine.rootScroll.y+bound(dy));
+  applyPosition(engine.rootScroll.x+bound(dx),engine.rootScroll.y+bound(dy),source);
 }
 function wheelDelta(event, height) {
   const factor=event.deltaMode===1 ? 33 : event.deltaMode===2 ? height : 1;
   return [event.deltaX*factor,event.deltaY*factor];
 }
 function bindNativeFrame() {
-  unbindNativeFrame?.();unbindNativeFrame=null;
+  unbindNativeFrame?.();unbindNativeFrame=null;nativeBound=false;
   if (!trusted) return;
   try {
     const win=frame.contentWindow;
@@ -42,16 +61,17 @@ function bindNativeFrame() {
       if(!linked())return;
       event.preventDefault();
       event.stopImmediatePropagation();
-      applyDelta(...wheelDelta(event,win.innerHeight));
+      applyDelta(...wheelDelta(event,win.innerHeight),'Referencia');
     };
     const scroll=()=>{
       if(!linked())return;
-      const x=win.scrollX,y=win.scrollY;
+      const x=win.scrollX,y=win.scrollY;referenceY=y;updateStatus();
       if(Math.abs(x-expectedRefX)<1 && Math.abs(y-expectedRefY)<1)return;
-      applyPosition(x,y);
+      applyPosition(x,y,'Referencia');
     };
     win.addEventListener('wheel',wheel,{passive:false,capture:true});
     win.addEventListener('scroll',scroll,{passive:true});
+    nativeBound=true;
     unbindNativeFrame=()=>{try{win.removeEventListener('wheel',wheel,true);win.removeEventListener('scroll',scroll);}catch{}};
   }catch{}
 }
@@ -80,7 +100,7 @@ function explain(url) {
 function syncScroll() {
   if (!frameReady || (!trusted && !bridged) || !engine || (mode !== 'wipe' && mode !== 'side')) return;
   const {x,y} = engine.rootScroll;
-  if (x === lastX && y === lastY) return;
+  if (x === lastX && y === lastY) {updateStatus();return;}
   lastX=x;lastY=y;
   if (bridged) {
     // The frame retains an opaque origin. Coordinates are the only transmitted data.
@@ -90,9 +110,10 @@ function syncScroll() {
       const win=frame.contentWindow;
       win.scrollTo({ left: x, top: y, behavior: 'instant' });
       // A shorter reference clamps at its own end; do not echo that clamp back.
-      expectedRefX=win.scrollX;expectedRefY=win.scrollY;
+      expectedRefX=win.scrollX;expectedRefY=win.scrollY;referenceY=expectedRefY;
     } catch {}
   }
+  updateStatus();
 }
 function syncDocument() {
   if (mode === 'aurora') return;
@@ -114,11 +135,11 @@ function syncDocument() {
   frame.hidden=false;
   refLink.href=url.href;
   if (loadedUrl !== url.href) {
-    frameReady=false;loadedUrl=url.href;unbindNativeFrame?.();unbindNativeFrame=null;updateFrameLink();
+    frameReady=false;bridgeAck=false;nativeBound=false;referenceY=NaN;controlSent=null;lastSource='—';loadedUrl=url.href;unbindNativeFrame?.();unbindNativeFrame=null;updateFrameLink();
     // Only repository-owned bundled fixtures are trusted for same-origin scroll access.
     frame.setAttribute('sandbox', trusted ? 'allow-scripts allow-same-origin' : 'allow-scripts');
     const referenceUrl = new URL(url.href);
-    if (bridged) referenceUrl.pathname = referenceUrl.pathname.replace('/target-sites/', '/reference/target-sites/');
+    if (bridged) {referenceUrl.pathname = referenceUrl.pathname.replace('/target-sites/', '/reference/target-sites/'); if(build)referenceUrl.searchParams.set('aurora-preview',build);}
     delete frame.dataset.scrollY;
     frame.src=referenceUrl.href;
   }
@@ -131,16 +152,16 @@ window.addEventListener('message', event => {
   if (!bridged || !frameReady || event.source !== frame.contentWindow || event.origin !== 'null') return;
   const data=event.data;
   if(data?.type==='aurora-reference-position' && Number.isFinite(data.y)) {
-    frame.dataset.scrollY = String(data.y);
+    frame.dataset.scrollY = String(data.y);referenceY=data.y;bridgeAck=true;updateFrameLink();
   } else if(linked() && data?.type==='aurora-reference-wheel') {
-    applyDelta(data.x,data.y);
+    applyDelta(data.x,data.y,'Referencia');
   } else if(linked() && data?.type==='aurora-reference-user-scroll') {
-    applyPosition(data.x,data.y);
+    applyPosition(data.x,data.y,'Referencia');
   }
 });
 frame.addEventListener('load', () => {
   if (!loadedUrl || mode === 'aurora') return;
-  frameReady=true;lastX=NaN;lastY=NaN;bindNativeFrame();updateFrameLink();syncScroll();
+  frameReady=true;controlSent=null;lastX=NaN;lastY=NaN;bindNativeFrame();updateFrameLink();syncScroll();
 });
 function setMode(next) {
   if (!['aurora','reference','side','wipe'].includes(next)) return;
@@ -152,7 +173,7 @@ function setMode(next) {
   divider.hidden=next!=='wipe';
   resizeReference();
   if (next==='aurora') {
-    unbindNativeFrame?.();unbindNativeFrame=null;frame.hidden=true;frameReady=false;loadedUrl='';frame.removeAttribute('src');updateFrameLink();
+    unbindNativeFrame?.();unbindNativeFrame=null;frame.hidden=true;frameReady=false;bridgeAck=false;nativeBound=false;referenceY=NaN;controlSent=null;loadedUrl='';frame.removeAttribute('src');updateFrameLink();
     note.textContent='Solo Aurora; la referencia no consume recursos.';
   } else {
     lastX=NaN;lastY=NaN;
@@ -181,7 +202,7 @@ wrap.addEventListener('wheel', event => {
   if (!linked() || !engine) return;
   event.preventDefault();
   event.stopImmediatePropagation();
-  applyDelta(...wheelDelta(event,engine.viewport.height));
+  applyDelta(...wheelDelta(event,engine.viewport.height),'Aurora');
 }, { passive: false, capture: true });
 divider.addEventListener('keydown', event => {
   const step=event.shiftKey?10:2;
