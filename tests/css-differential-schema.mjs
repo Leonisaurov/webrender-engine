@@ -69,7 +69,27 @@ const wrongKnownValue = clone(discrepancy); wrongKnownValue.cases[0].measurement
 assert.throws(() => validateLabReport(wrongKnownValue, corpusWithFinding, manifest, normative), /Known discrepancy outcome changed/);
 const unrelatedKnownValue = clone(discrepancy); unrelatedKnownValue.cases[0].measurements.aurora.color = 'rgb(9, 9, 9)';
 assert.throws(() => validateLabReport(unrelatedKnownValue, corpusWithFinding, manifest, normative), /unreviewed or missing measurement field/);
+const repeatedFinding = clone(discrepancy), repeatedCorpus = clone(corpusWithFinding);
+const secondFinding = clone(corpusWithFinding.cases[0].knownDiscrepancy);
+secondFinding.allowedDifferences = [{ field: 'width', expected: '100px', aurora: 'calc(40px + 60px)', chromium: '100px' }];
+repeatedCorpus.cases[1].expected = { width: '100px', color: 'rgb(1, 2, 3)' };
+repeatedCorpus.cases[1].knownDiscrepancy = secondFinding;
+repeatedFinding.cases[1].knownDiscrepancy = secondFinding;
+repeatedFinding.cases[1].measurements = {
+  expected: { width: '100px', color: 'rgb(1, 2, 3)' },
+  aurora: { width: 'calc(40px + 60px)', color: 'rgb(1, 2, 3)' },
+  chromium: { width: '100px', color: 'rgb(1, 2, 3)' },
+};
+repeatedFinding.cases[1].assertionStatus = 'FAIL';
+repeatedFinding.cases[1].executionStatus = 'MEASURED_DISCREPANCY';
+repeatedFinding.cases[1].discrepancyCategory = 'ENGINE_BEHAVIOR_DISCREPANCY';
+repeatedFinding.cases[1].oracleAgreement = false;
+assert.equal(validateLabReport(repeatedFinding, repeatedCorpus, manifest, normative).cases, 5, 'one reviewed finding may cover multiple exact case outcomes');
+const conflictingFinding = clone(repeatedFinding);
+conflictingFinding.cases[1].knownDiscrepancy.reason = 'Conflicting finding identity.';
+repeatedCorpus.cases[1].knownDiscrepancy.reason = 'Conflicting finding identity.';
+assert.throws(() => validateLabReport(conflictingFinding, repeatedCorpus, manifest, normative), /Conflicting metadata for known discrepancy/);
 const unasserted = clone(report); unasserted.cases[4].measurements.expected = null;
 assert.equal(validateLabReport(unasserted, corpus, manifest, normative).assertions, 5);
 rmSync(artifactPath, { force: true });
-console.log('PASS CSS differential evidence schema and failure-injection checks (16 cases)');
+console.log('PASS CSS differential evidence schema and failure-injection checks (18 cases)');

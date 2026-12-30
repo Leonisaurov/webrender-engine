@@ -17,7 +17,7 @@ export function validateLabReport(report, corpus, manifest, normative, inventory
   if (!report.environment?.chromium?.product || !report.environment?.chromium?.executable || report.environment.chromium.executable === 'unresolved' || !report.environment?.node || !report.environment?.font?.resolvedFamily || !/^[a-f0-9]{64}$/.test(report.environment.font.fileSha256 ?? '') || report.environment.viewport?.width !== corpus.viewport.width || report.environment.viewport?.height !== corpus.viewport.height || report.environment.viewport?.deviceScaleFactor !== corpus.viewport.deviceScaleFactor) throw new Error('Incomplete or mismatched environment manifest');
   const references = new Set(normative.references.map(item => item.id));
   const sourcePaths = new Set(manifest.groups.flatMap(group => group.files.map(file => file.path)));
-  const knownFindingIds = new Set();
+  const knownFindings = new Map();
   const inventoryIds = new Set([...inventory.properties.map(item => `${item.category}:${item.name}`), ...inventory.nonPropertySurfaces.map(item => item.id)]);
   const dimensions = new Set(['parse-validation','css-supports','cascade-precedence','inheritance-defaults','computed-value','layout-geometry','painting','interaction-hit-testing','dynamic-behavior']);
   const caseIds = new Set();
@@ -34,13 +34,16 @@ export function validateLabReport(report, corpus, manifest, normative, inventory
     if (JSON.stringify(item.knownDiscrepancy ?? null) !== JSON.stringify(spec.knownDiscrepancy ?? null)) throw new Error(`Known discrepancy metadata mismatch: ${item.id}`);
     if (item.knownDiscrepancy) {
       const finding = item.knownDiscrepancy;
-      if (finding.category !== 'confirmed-engine-semantic' || !['low','medium','high'].includes(finding.severity) || !/^CSS-0C-[A-Z]+-\d{3}$/.test(finding.id ?? '') || knownFindingIds.has(finding.id) || finding.targetPhase !== 'CSS-1' || !finding.reason?.trim() || !Array.isArray(finding.productionSources) || !finding.productionSources.length || finding.productionSources.some(path => !sourcePaths.has(path)) || !Array.isArray(finding.allowedDifferences) || !finding.allowedDifferences.length) throw new Error(`Invalid or untraceable known discrepancy: ${item.id}`);
+      if (finding.category !== 'confirmed-engine-semantic' || !['low','medium','high'].includes(finding.severity) || !/^CSS-0C-[A-Z]+-\d{3}$/.test(finding.id ?? '') || finding.targetPhase !== 'CSS-1' || !finding.reason?.trim() || !Array.isArray(finding.productionSources) || !finding.productionSources.length || finding.productionSources.some(path => !sourcePaths.has(path)) || !Array.isArray(finding.allowedDifferences) || !finding.allowedDifferences.length) throw new Error(`Invalid or untraceable known discrepancy: ${item.id}`);
+      const findingIdentity = JSON.stringify({ id: finding.id, category: finding.category, severity: finding.severity, targetPhase: finding.targetPhase, productionSources: finding.productionSources, reason: finding.reason });
+      const previousIdentity = knownFindings.get(finding.id);
+      if (previousIdentity && previousIdentity !== findingIdentity) throw new Error(`Conflicting metadata for known discrepancy: ${finding.id}`);
       const fields = new Set();
       for (const difference of finding.allowedDifferences) {
         if (!difference || typeof difference.field !== 'string' || fields.has(difference.field) || !owns(difference, 'expected') || !owns(difference, 'aurora') || !owns(difference, 'chromium')) throw new Error(`Known discrepancy needs unique typed field outcomes: ${item.id}`);
         fields.add(difference.field);
       }
-      knownFindingIds.add(finding.id);
+      knownFindings.set(finding.id, findingIdentity);
     }
     if (item.fixtureSha256 !== hash(spec.html)) throw new Error(`Fixture content fingerprint mismatch: ${item.id}`);
     if (!Array.isArray(item.normativeReferences) || item.normativeReferences.length !== spec.normativeReferences.length || item.normativeReferences.some(id => !references.has(id) || !spec.normativeReferences.includes(id))) throw new Error(`Missing or unknown normative association: ${item.id}`);
