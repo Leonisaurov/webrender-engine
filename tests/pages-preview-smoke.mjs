@@ -381,6 +381,19 @@ try{
   await page.waitForFunction(()=>window.__ENGINE__.document.getElementById('recovery-info').textContent==='Nivel 1 · 10/s descansando',null,{timeout:5000});
   assert.ok((await stat('stamina-label')).endsWith(' / 115'));
   console.log('PLAYGROUND_CLAVOPOLIS_RECOVERY_UPGRADE_OK');
+  // Force a real miss against a higher maximum reserve (115), not 100.
+  await page.evaluate(()=>{
+    const field=document.getElementById('play-lua');
+    const body=field.value.replace(/^window\.localStorage:setItem[^\n]*\n/,'');
+    field.value='window.localStorage:setItem("aurora-clavopolis-v3","100,100,0,0,0,0,0,1,0,115,0,0,0,3,0,0,0,0")\nlocal originalRandom=math.random\nmath.random=function(a,b) if a==1 and b==100 then return 100 end return originalRandom(a,b) end\n'+body;
+    field.dispatchEvent(new Event('input',{bubbles:true}));document.getElementById('play-run').click();
+  });
+  await page.waitForFunction(()=>window.__ENGINE__?.ready && window.__ENGINE__.document?.getElementById('stamina-label')?.textContent==='115 / 115' && !document.getElementById('play-run').disabled,null,{timeout:30000});
+  await page.waitForFunction(()=>window.__ENGINE__.document.getElementById('strike').getAttribute('data-swing')==='idle',null,{timeout:5000});
+  await timedSwing();
+  assert.equal(await stat('stamina-label'),'92 / 115');
+  assert.match(await stat('feedback'),/Dedo golpeado · -23 resistencia/);
+  console.log('PLAYGROUND_CLAVOPOLIS_MISS_PENALTY_OK');
   // Migrate a pre-upgrade user draft, preserve it while playing an example,
   // and fork subsequent edited examples to a different custom slot.
   const legacy={html:'<main id="private-draft">Mi borrador</main>',css:'main { color: gold; }',lua:'print("BORRADOR_LEGACY")'};
