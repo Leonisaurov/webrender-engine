@@ -43,6 +43,7 @@ public final class ComparisonActivity extends Activity {
 
     private AuroraPreview preview;
     private AuroraDevTools devTools;
+    private AuroraViewportFrame viewportFrame;
     private WebView reference;
     private ComparisonStage stage;
     private SeekBar divider;
@@ -78,7 +79,11 @@ public final class ComparisonActivity extends Activity {
             if (mode == ComparisonStage.REFERENCE) setMode(ComparisonStage.AURORA);
             devTools.toggle();
         });
-        header.addView(tools,size(dp(86),dp(44)));
+        header.addView(tools,size(dp(80),dp(44)));
+        Button overflow=button("⋮","Aurora floating menu");
+        overflow.setTextSize(22);
+        overflow.setOnClickListener(v->{if(viewportFrame!=null)viewportFrame.showBubbleMenu(overflow);});
+        header.addView(overflow,size(dp(40),dp(44)));
         root.addView(header);
 
         final ArrayList<LabCatalog.Demo> demos = new ArrayList<>();
@@ -145,7 +150,8 @@ public final class ComparisonActivity extends Activity {
                 else auroraStatus.setText("Aurora · dirección no compatible");
             }
         });
-        stage = new ComparisonStage(this, preview.view);
+        viewportFrame = new AuroraViewportFrame(this,preview.view);
+        stage = new ComparisonStage(this, viewportFrame);
         stage.setSplit(divider.getProgress());
         stage.setSplitListener(percent -> divider.setProgress(percent));
         divider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
@@ -157,6 +163,7 @@ public final class ComparisonActivity extends Activity {
         });
         root.addView(stage, new LinearLayout.LayoutParams(-1, 0, 1));
         devTools = new AuroraDevTools(this, preview.view, preview.getLoader());
+        devTools.attachBubble(viewportFrame);
         root.addView(devTools.view,new LinearLayout.LayoutParams(-1,0,0.9f));
         devTools.setVisibilityListener(open -> {
             // On compact screens preserve room for renderer + DevTools rather
@@ -337,6 +344,7 @@ public final class ComparisonActivity extends Activity {
         if (reference != null) reference.onResume();
     }
     @Override protected void onPause() {
+        if (viewportFrame != null) viewportFrame.dismissBubbleMenu();
         if (devTools != null) devTools.setHostActive(false);
         if (preview != null) preview.setActive(false);
         if (reference != null) reference.onPause();

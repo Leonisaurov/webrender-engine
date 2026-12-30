@@ -63,6 +63,11 @@ final class AuroraDevTools {
     private final LinearLayout stylesContent, consoleContent, consolePane;
     private final Spinner severity;
     private VisibilityListener visibilityListener;
+    private AuroraViewportFrame bubbleFrame;
+    private ViewGroup normalParent;
+    private ViewGroup.LayoutParams normalParams;
+    private int normalIndex=-1;
+    private boolean floating,expandedPanel,hostAdjusted;
     private boolean visible, picking, disposed, treeRunning, consoleRunning;
     private boolean hostActive=true;
     private int tab, filter;
@@ -188,9 +193,31 @@ final class AuroraDevTools {
         surface.addOnLayoutChangeListener(layoutListener);
     }
 
+    void attachBubble(AuroraViewportFrame frame) {
+        bubbleFrame=frame;
+        frame.setTools(this);
+        frame.setToolsOpen(visible);
+    }
     void setVisibilityListener(VisibilityListener listener) { visibilityListener = listener; }
     boolean isVisible() { return visible; }
-    void toggle() { if (visible) hide(); else show(); }
+    boolean isFloating() { return floating; }
+    boolean isExpanded() { return expandedPanel; }
+    void toggle() { if (visible) hide(); else {floating=false;show();} }
+    void showFloating() { floating=true;show(); }
+    void toggleExpandedFromBubble() {
+        if(!visible) {expandedPanel=true;showFloating();return;}
+        expandedPanel=!expandedPanel;setCompact(false);
+    }
+    void switchFloatingMode() {
+        if(!visible) {floating=!floating;show();return;}
+        if(bubbleFrame==null)return;
+        restoreHost();
+        floating=!floating;
+        movePanel();
+        adjustHost();
+        setCompact(false);
+        refreshCurrent();
+    }
     void setHostActive(boolean active) {
         if (disposed || hostActive==active) return;
         hostActive=active;
@@ -203,6 +230,8 @@ final class AuroraDevTools {
     void show() {
         if (disposed || visible) return;
         visible = true;
+        movePanel();
+        if(bubbleFrame!=null)bubbleFrame.setToolsOpen(true);
         view.setVisibility(View.VISIBLE);
         setCompact(false);
         View focused = activity.getCurrentFocus();
@@ -210,12 +239,13 @@ final class AuroraDevTools {
             InputMethodManager ime = (InputMethodManager) activity.getSystemService(Context.INPUT_METHOD_SERVICE);
             if (ime != null) ime.hideSoftInputFromWindow(focused.getWindowToken(),0);
         }
-        if (visibilityListener != null) visibilityListener.onVisibilityChanged(true);
+        adjustHost();
         refreshCurrent();
     }
     void hide() {
         if (!visible) return;
         visible = false;
+        if(bubbleFrame!=null)bubbleFrame.setToolsOpen(false);
         setPicking(false);
         setCompact(false);
         view.setVisibility(View.GONE);
@@ -224,11 +254,13 @@ final class AuroraDevTools {
             @Override public void onResult(String json) {}
             @Override public void onError(String message) {}
         });
-        if (visibilityListener != null) visibilityListener.onVisibilityChanged(false);
+        restoreHost();
+        if(floating)restoreNormalParent();
     }
     void dispose() {
         if (disposed) return;
         disposed = true; visible = false;
+        if(bubbleFrame!=null){bubbleFrame.detachFloatingPanel(view);bubbleFrame.setTools(null);bubbleFrame.setToolsOpen(false);bubbleFrame=null;}
         setPicking(false);
         resetState();
         surface.removeOnLayoutChangeListener(layoutListener);
@@ -250,13 +282,43 @@ final class AuroraDevTools {
             status.setText("Interacción normal · selector desactivado.");
         }
     }
+    private void adjustHost() {
+        if(!floating&&!hostAdjusted&&visibilityListener!=null){hostAdjusted=true;visibilityListener.onVisibilityChanged(true);}
+    }
+    private void restoreHost() {
+        if(hostAdjusted&&visibilityListener!=null){hostAdjusted=false;visibilityListener.onVisibilityChanged(false);}
+    }
+    private void rememberNormalParent() {
+        if(view.getParent() instanceof LinearLayout) {
+            normalParent=(ViewGroup)view.getParent();
+            normalIndex=normalParent.indexOfChild(view);
+            normalParams=view.getLayoutParams();
+        }
+    }
+    private void restoreNormalParent() {
+        if(normalParent==null||view.getParent()==normalParent)return;
+        if(bubbleFrame!=null)bubbleFrame.detachFloatingPanel(view);
+        if(view.getParent() instanceof ViewGroup)((ViewGroup)view.getParent()).removeView(view);
+        normalParent.addView(view,Math.min(normalIndex,normalParent.getChildCount()),normalParams);
+        view.setElevation(0);
+    }
+    private void movePanel() {
+        if(floating&&bubbleFrame!=null) {
+            rememberNormalParent();
+            if(view.getParent()!=bubbleFrame) {
+                if(view.getParent() instanceof ViewGroup)((ViewGroup)view.getParent()).removeView(view);
+                bubbleFrame.attachFloatingPanel(view,expandedPanel,compact);
+            }
+        } else {
+            floating=false;restoreNormalParent();
+        }
+    }
     private void setCompact(boolean next) {
         compact=next;
         ViewGroup.LayoutParams raw=view.getLayoutParams();
         if(raw instanceof LinearLayout.LayoutParams) {
             LinearLayout.LayoutParams params=(LinearLayout.LayoutParams)raw;
-            if(next && params.weight>0)expandedWeight=params.weight;
-            params.weight=next?0:expandedWeight;
+            params.weight=next?0:(expandedPanel?expandedWeight*1.8f:expandedWeight);
             params.height=next?ViewGroup.LayoutParams.WRAP_CONTENT:0;
             view.setLayoutParams(params);
         }
@@ -265,6 +327,7 @@ final class AuroraDevTools {
         tabRow.setVisibility(next?View.GONE:View.VISIBLE);
         selectedText.setVisibility(next||tab==2?View.GONE:View.VISIBLE);
         body.setVisibility(next?View.GONE:View.VISIBLE);
+        if(floating&&bubbleFrame!=null)bubbleFrame.updateFloatingPanel(expandedPanel,next);
     }
 
     private void resetState() {

@@ -14,7 +14,7 @@ final class ComparisonStage extends ViewGroup {
     static final int AURORA = 0, REFERENCE = 1, SIDE = 2, WIPE = 3;
     interface SplitListener { void onSplitChanged(int percent); }
 
-    private final View aurora;
+    private final AuroraViewportFrame aurora;
     private View reference;
     private int mode = AURORA, split = 50;
     private SplitListener listener;
@@ -22,7 +22,7 @@ final class ComparisonStage extends ViewGroup {
     private boolean dragging;
     private View wipeTouchTarget;
 
-    ComparisonStage(Context context, View aurora) {
+    ComparisonStage(Context context, AuroraViewportFrame aurora) {
         super(context);
         this.aurora = aurora;
         setClipChildren(true);
@@ -70,6 +70,7 @@ final class ComparisonStage extends ViewGroup {
     private int dp(int n) { return Math.round(n * getResources().getDisplayMetrics().density); }
     private int dividerX() { return Math.round(getWidth() * split / 100f); }
     private void applyClip() {
+        aurora.setExposedWidth(mode==REFERENCE?0:mode==WIPE?dividerX():aurora.getWidth());
         if (reference == null) return;
         reference.setClipBounds(mode == WIPE
                 ? new Rect(dividerX(), 0, getWidth(), getHeight()) : null);

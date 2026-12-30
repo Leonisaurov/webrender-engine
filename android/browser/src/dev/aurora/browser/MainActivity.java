@@ -35,6 +35,7 @@ public final class MainActivity extends Activity {
     private AuroraSurfaceView surfaceView;
     private AuroraNativePageLoader pageLoader;
     private AuroraDevTools devTools;
+    private AuroraViewportFrame viewportFrame;
     private String surfaceFixtureResult;
     private String restoredAddress;
     private volatile boolean showKeyboardAfterTap;
@@ -115,8 +116,8 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams surfaceParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1);
         surfaceParams.topMargin = dp(4);
-        surfaceView.setLayoutParams(surfaceParams);
-        root.addView(surfaceView);
+        viewportFrame = new AuroraViewportFrame(this,surfaceView);
+        root.addView(viewportFrame,surfaceParams);
 
         surfaceCaption = new TextView(this);
         surfaceCaption.setText("Native Canvas fixture · waiting for the Aurora bridge");
@@ -138,6 +139,7 @@ public final class MainActivity extends Activity {
         });
         pageLoader = new AuroraNativePageLoader(this);
         devTools = new AuroraDevTools(this, surfaceView, pageLoader);
+        devTools.attachBubble(viewportFrame);
         root.addView(devTools.view, new LinearLayout.LayoutParams(-1,0,0.9f));
         surfaceView.setViewportListener((widthCssPx, heightCssPx, density) -> {
             if (pageLoader != null && widthCssPx > 0 && heightCssPx > 0) {
@@ -220,7 +222,7 @@ public final class MainActivity extends Activity {
         menu.setModal(true);
         menu.setInputMethodMode(ListPopupWindow.INPUT_METHOD_NOT_NEEDED);
         menu.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_list_item_1,
-                new String[] {"Comparison", "Lua Playground", "DevTools"}));
+                new String[] {"Comparison", "Lua Playground", "DevTools", viewportFrame.bubbleOption()}));
         menu.setOnDismissListener(() -> {
             Log.d(LOG_TAG, "AURORA_SCREEN_MENU_DISMISSED");
             if (screenMenu == menu) screenMenu = null;
@@ -232,6 +234,7 @@ public final class MainActivity extends Activity {
             if (position == 0) startActivity(new Intent(this, ComparisonActivity.class));
             else if (position == 1) startActivity(new Intent(this, LabActivity.class));
             else if (position == 2 && devTools != null) devTools.toggle();
+            else if (position == 3 && viewportFrame != null) viewportFrame.toggleBubbleEnabled();
         });
         menu.show();
         if (menu.getListView() != null) {

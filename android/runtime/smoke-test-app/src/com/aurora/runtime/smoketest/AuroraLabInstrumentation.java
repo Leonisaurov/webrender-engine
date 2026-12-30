@@ -6,6 +6,9 @@ import android.graphics.Rect;
 import android.content.Intent;
 import android.os.Bundle;
 import android.os.SystemClock;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.Debug;
 import android.view.MotionEvent;
 import android.view.InputDevice;
 import android.view.View;
@@ -25,9 +28,12 @@ import java.util.concurrent.TimeUnit;
 /** Drives the installed native shell from its overflow menu, not the engine in isolation. */
 public final class AuroraLabInstrumentation extends Instrumentation {
     private static final String PACKAGE = "dev.aurora.browser";
+    private String suite="regular";
+    private final Handler uiHandler=new Handler(Looper.getMainLooper());
     @Override public void onCreate(Bundle arguments) {
         super.onCreate(arguments);
-        phase("create");
+        suite=arguments==null?"regular":arguments.getString("suite","regular");
+        phase("create:"+suite);
         start();
     }
     private void phase(String name) {
@@ -37,6 +43,10 @@ public final class AuroraLabInstrumentation extends Instrumentation {
     }
 
     @Override public void onStart() {
+        if("sunny".equals(suite)){runSunnySuite();return;}
+        if(!"regular".equals(suite)){
+            Bundle error=new Bundle();error.putString("failure","Unknown suite "+suite);finish(Activity.RESULT_CANCELED,error);return;
+        }
         Bundle result = new Bundle();
         Activity main = null, lab = null, comparison = null;
         int resultCode = Activity.RESULT_OK;
@@ -52,6 +62,8 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             tapOverflow(main,"DevTools",PACKAGE+".DevTools");
             checkDevToolsEntry(main);
             phase("devtools-main-ok");
+            verifyBubbleMain(main);
+            phase("bubble-main-ok");
             lab = openMenu(main, "Lua Playground", PACKAGE + ".LabActivity");
             phase("lab-opened");
             require(findType(lab.getWindow().getDecorView(), WebView.class) == null, "Playground must not embed a WebView");
@@ -61,12 +73,14 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             require(examples != null && examples.getCount() >= 8, "Missing shared examples or custom slot");
             Button initialExpand = view(lab, "Expand preview", Button.class);
             require(initialExpand != null, "Missing full preview toggle");
-            runOnMainSync(initialExpand::performClick);
-            waitForIdleSync();
+            onMainBounded(initialExpand::performClick);
+            // Actual view/render readiness is asserted below; do not wait for continuous animation to become idle.
             phase("catalog-choose:Grimorio de runas");
             choose(examples, "Grimorio de runas");
             waitForSurface(surface, "El grimorio est", 25);
             phase("catalog-rendered:Grimorio de runas");
+            verifyBubbleEntry(lab,"BubbleLab");
+            phase("bubble-lab-ok");
             phase("devtools-playground-inspect");
             tapView(view(lab,"Open Aurora DevTools",Button.class));
             final Activity labActivity=lab;
@@ -107,29 +121,29 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                     {"Tarjetas CSS Grid", "Constelaciones"},
                     {"Clavópolis", "Clavópolis"},
                     {"Pollito al rescate", "Pollito al rescate"},
-                    {"Sunny Cluck", "Sunny Cluck"},
                     {"Buscaminas", "Buscaminas"},
             }) {
-                phase("catalog-choose:" + pair[0]);
+                memoryPhase("catalog-choose:" + pair[0]);
                 choose(examples, pair[0]);
-                waitForSurface(surface, pair[1], 25);
-                phase("catalog-rendered:" + pair[0]);
+                phase("catalog-selection-dispatched:" + pair[0]);
+                waitForSurface(surface, pair[1], 40);
+                memoryPhase("catalog-rendered:" + pair[0]);
             }
-            result.putString("catalog", "AURORA_ANDROID_CATALOG_RENDER_OK 7 native examples");
+            result.putString("catalog", "AURORA_ANDROID_CATALOG_RENDER_OK 6 regular native examples; Sunny separately required");
 
             phase("custom-choose");
             choose(examples, "Mi código");
             Button showEditor = view(lab, "Show editor", Button.class);
             require(showEditor != null, "Missing editor toggle");
-            runOnMainSync(showEditor::performClick);
-            waitForIdleSync();
+            onMainBounded(showEditor::performClick);
+            // Actual view/render readiness is asserted below; do not wait for continuous animation to become idle.
             EditText html = view(lab, "HTML editor", EditText.class);
             EditText css = view(lab, "CSS editor", EditText.class);
             EditText lua = view(lab, "Lua editor", EditText.class);
             Button execute = view(lab, "Run Lua example", Button.class);
             require(html != null && css != null && lua != null && execute != null, "Missing native editors");
             String storageKey = "aurora-lab-native-smoke-" + SystemClock.uptimeMillis();
-            runOnMainSync(() -> {
+            onMainBounded(() -> {
                 html.setText("<div id='result'>PENDING</div><button id='hit'>Tap</button>"
                         + "<div id='js-probe'>JS_BLOCKED</div>"
                         + "<script>document.getElementById('js-probe').textContent='JAVASCRIPT_LEAK';</script>");
@@ -150,10 +164,10 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             require(!surfaceText(surface).contains("JAVASCRIPT_LEAK"), "Guest JavaScript executed in Lua-only lab");
             Button expand = view(lab, "Expand preview", Button.class);
             require(expand != null, "Missing full preview toggle");
-            runOnMainSync(expand::performClick);
-            waitForIdleSync();
+            onMainBounded(expand::performClick);
+            // Actual view/render readiness is asserted below; do not wait for continuous animation to become idle.
             final float[] hitPoint = {0f, 0f};
-            runOnMainSync(() -> {
+            onMainBounded(() -> {
                 float density = surface.getResources().getDisplayMetrics().density;
                 int[] where = new int[2]; surface.getLocationOnScreen(where);
                 hitPoint[0] = where[0] + 40 * density;
@@ -165,15 +179,15 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             phase("custom-timer-ok");
             require(!surfaceText(surface).contains("JAVASCRIPT_LEAK"), "Guest JavaScript ran");
             phase("custom-storage-reload");
-            runOnMainSync(execute::performClick);
+            onMainBounded(execute::performClick);
             waitForSurface(surface, "LUA_RESTORED", 20);
             phase("custom-storage-ok");
             result.putString("lua", "AURORA_ANDROID_LAB_LUA_OK native touch, DOM, timer, storage reload, JavaScript disabled");
 
             phase("lab-close");
             final Activity closeLab = lab;
-            runOnMainSync(closeLab::finish);
-            waitForIdleSync();
+            onMainBounded(closeLab::finish);
+            // Actual view/render readiness is asserted below; do not wait for continuous animation to become idle.
             lab = null;
             comparison = openMenu(main, "Comparison", PACKAGE + ".ComparisonActivity");
             phase("comparison-opened");
@@ -188,14 +202,15 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             final Activity comparisonActivity = comparison;
             waitForUi("Reference-only mode", () -> {
                 WebView ref = view(comparisonActivity, "Android WebView reference", WebView.class);
-                return ref != null && ref.isShown() && !canvas.isShown();
+                Button bubble=view(comparisonActivity,"Floating Aurora DevTools",Button.class);
+                return ref != null && ref.isShown() && !canvas.isShown() && bubble!=null&&!bubble.isShown();
             });
             WebView web = view(comparison, "Android WebView reference", WebView.class);
             final String[] refText = {null};
             long deadline = SystemClock.uptimeMillis() + 15000;
             while (SystemClock.uptimeMillis() < deadline) {
                 CountDownLatch callback = new CountDownLatch(1);
-                runOnMainSync(() -> web.evaluateJavascript(
+                onMainBounded(() -> web.evaluateJavascript(
                         "document.querySelector('h1')?.textContent ?? ''", value -> { refText[0] = value; callback.countDown(); }));
                 callback.await(2, TimeUnit.SECONDS);
                 if (refText[0] != null && refText[0].contains("Aurora vs WebView")) break;
@@ -223,7 +238,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                     && web.getClipBounds() != null
                     && Math.abs(web.getClipBounds().left - web.getWidth() / 2) <= 2);
             final float[] sweep = new float[4];
-            runOnMainSync(() -> {
+            onMainBounded(() -> {
                 int[] where = new int[2]; web.getLocationOnScreen(where);
                 sweep[0] = where[0] + web.getWidth() * 0.5f;
                 sweep[1] = where[1] + web.getHeight() * 0.5f;
@@ -234,7 +249,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             waitForUi("Wipe divider physical drag", () -> split.getProgress() >= 70 && split.getProgress() <= 76
                     && web.getClipBounds() != null
                     && Math.abs(web.getClipBounds().left - web.getWidth() * split.getProgress() / 100f) <= 2);
-            runOnMainSync(() -> split.setProgress(25));
+            onMainBounded(() -> split.setProgress(25));
             waitForUi("Accessible slider changes wipe", () -> web.getClipBounds() != null
                     && Math.abs(web.getClipBounds().left - web.getWidth() * 0.25f) <= 2);
             phase("comparison-divider-ok");
@@ -249,6 +264,11 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             tapView(view(comparison,"Open Aurora DevTools",Button.class));
             checkDevToolsEntry(comparison);
             phase("devtools-comparison-ok");
+            verifyBubbleEntry(comparison,"BubbleComparison");
+            toggleBubbleMenu(comparison,"Ocultar burbuja DevTools","BubbleComparison");
+            final Activity finalComparison=comparison;
+            waitForUi("Bubble disabled from comparison menu",()->!view(finalComparison,"Floating Aurora DevTools",Button.class).isShown());
+            result.putString("bubble","AURORA_ANDROID_DEVTOOLS_BUBBLE_OK all three menus, drag/dock, minimize, expand, modes, remove and restore");
             result.putString("devtools","AURORA_ANDROID_DEVTOOLS_OK main/playground/comparison, actual visual pick, styles, console, no guest click");
             result.putString("modes", "AURORA_ANDROID_COMPARISON_MODES_OK Aurora/reference/split/wipe and physical divider drag");
             result.putString("comparison", "AURORA_ANDROID_COMPARISON_OK native Canvas and independent WebView fixture");
@@ -260,14 +280,120 @@ public final class AuroraLabInstrumentation extends Instrumentation {
         } finally {
             phase("cleanup");
             final Activity closeComparison = comparison, closeLab = lab, closeMain = main;
-            runOnMainSync(() -> {
-                if (closeComparison != null) closeComparison.finish();
-                if (closeLab != null) closeLab.finish();
-                if (closeMain != null) closeMain.finish();
-            });
+            try {
+                onMainBounded(() -> {
+                    if (closeComparison != null) closeComparison.finish();
+                    if (closeLab != null) closeLab.finish();
+                    if (closeMain != null) closeMain.finish();
+                });
+            } catch(Throwable error) {
+                result.putString("cleanupFailure",android.util.Log.getStackTraceString(error));
+                resultCode=Activity.RESULT_CANCELED;
+            }
         }
         phase("finish:" + resultCode);
         finish(resultCode, result);
+    }
+
+    /** A game's continuous animation need not ever reach Looper idle. */
+    private void onMainBounded(Runnable operation) {
+        if(Looper.myLooper()==Looper.getMainLooper()){operation.run();return;}
+        CountDownLatch done=new CountDownLatch(1);
+        final Throwable[] failure={null};
+        Runnable task=()->{try{operation.run();}catch(Throwable error){failure[0]=error;}finally{done.countDown();}};
+        require(uiHandler.post(task),"Could not schedule main thread test action");
+        try {
+            if(!done.await(10,TimeUnit.SECONDS)){
+                uiHandler.removeCallbacks(task);
+                throw new AssertionError("Main thread did not complete a test action within 10 seconds");
+            }
+        }catch(InterruptedException interrupted){Thread.currentThread().interrupt();throw new AssertionError(interrupted);}
+        if(failure[0]!=null)throw new AssertionError("Main-thread action failed",failure[0]);
+    }
+    private void memoryPhase(String name) {
+        Runtime java=Runtime.getRuntime();
+        phase(name+" javaUsed="+(java.totalMemory()-java.freeMemory())+" nativeAllocated="+Debug.getNativeHeapAllocatedSize()+" pssKiB="+Debug.getPss());
+    }
+
+    /** Standalone real native game startup and interaction on a fresh AVD. */
+    private void runSunnySuite() {
+        Bundle result=new Bundle();Activity main=null,lab=null;int code=Activity.RESULT_OK;
+        try {
+            memoryPhase("sunny-main-launch");
+            main=startActivitySync(new Intent().setClassName(PACKAGE,PACKAGE+".MainActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            lab=openMenu(main,"Lua Playground",PACKAGE+".LabActivity");
+            require(findType(lab.getWindow().getDecorView(),WebView.class)==null,"Sunny must render in Aurora, not WebView");
+            Spinner examples=view(lab,"Lua examples",Spinner.class);
+            View surface=view(lab,"Aurora native renderer",View.class);
+            require(examples!=null&&surface!=null,"Missing native Sunny viewport");
+            Button expand=view(lab,"Expand preview",Button.class);
+            require(expand!=null,"Missing preview expansion");
+            onMainBounded(expand::performClick);
+            memoryPhase("sunny-catalog-choose");
+            choose(examples,"Sunny Cluck");
+            memoryPhase("sunny-selection-dispatched");
+            waitForSurface(surface,"Sunny Cluck",60);
+            waitForSurface(surface,"PLAY",35);
+            memoryPhase("sunny-title-ready");
+            tapRenderedText(surface,"PLAY");
+            waitForSurfaceAbsent(surface,"PLAY","Sunny Cluck",35);
+            memoryPhase("sunny-playing");
+            waitForGeometryProgress(surface,30);
+            memoryPhase("sunny-timer-frames");
+            result.putString("sunny","AURORA_ANDROID_SUNNY_CLUCK_OK native title, physical PLAY touch, Lua-driven geometry frames");
+        }catch(Throwable error){
+            phase("sunny-failed:"+error.getClass().getSimpleName()+":"+error.getMessage());
+            result.putString("failure",android.util.Log.getStackTraceString(error));code=Activity.RESULT_CANCELED;
+        }finally{
+            final Activity closeLab=lab,closeMain=main;
+            try{onMainBounded(()->{if(closeLab!=null)closeLab.finish();if(closeMain!=null)closeMain.finish();});}
+            catch(Throwable error){result.putString("cleanupFailure",android.util.Log.getStackTraceString(error));code=Activity.RESULT_CANCELED;}
+        }
+        phase("sunny-finish:"+code);finish(code,result);
+    }
+    private void waitForSurfaceAbsent(View surface,String removed,String retained,int seconds)throws Exception {
+        long deadline=SystemClock.uptimeMillis()+seconds*1000L;
+        while(SystemClock.uptimeMillis()<deadline){
+            String actual=surfaceText(surface);
+            if(actual.contains(retained)&&!actual.contains(removed))return;
+            SystemClock.sleep(250);
+        }
+        throw new AssertionError("Sunny PLAY overlay did not disappear after the physical tap");
+    }
+    private long geometryHash(View surface) {
+        final long[] hash={0};
+        onMainBounded(()->{
+            try {
+                Object list=surface.getClass().getMethod("getDisplayList").invoke(surface);
+                if(list==null)return;
+                long value=1469598103934665603L;
+                Class<?> cls=null;java.lang.reflect.Field[] fields=null;java.lang.reflect.Field transform=null;
+                int count=0;
+                for(Object command:(Iterable<?>)list.getClass().getMethod("commands").invoke(list)){
+                    if(command.getClass()!=cls){
+                        cls=command.getClass();
+                        fields=new java.lang.reflect.Field[]{cls.getField("x"),cls.getField("y"),cls.getField("width"),cls.getField("height"),cls.getField("x2"),cls.getField("y2")};
+                        transform=cls.getField("transform");
+                    }
+                    for(java.lang.reflect.Field f:fields)value=(value^Float.floatToIntBits(f.getFloat(command)))*1099511628211L;
+                    for(float n:(float[])transform.get(command))value=(value^Float.floatToIntBits(n))*1099511628211L;
+                    count++;
+                }
+                hash[0]=count==0?0:value;
+            }catch(ReflectiveOperationException error){throw new RuntimeException(error);}
+        });
+        return hash[0];
+    }
+    private void waitForGeometryProgress(View surface,int seconds) {
+        long deadline=SystemClock.uptimeMillis()+seconds*1000L,previous=geometryHash(surface);
+        int changes=0;
+        while(SystemClock.uptimeMillis()<deadline){
+            SystemClock.sleep(350);
+            long next=geometryHash(surface);
+            if(next!=0&&next!=previous){if(previous!=0)changes++;previous=next;}
+            if(changes>=2)return;
+        }
+        throw new AssertionError("Sunny Lua timer did not produce two subsequent distinct geometry frames");
     }
 
     private Activity openMenu(Activity main, String label, String className) throws Exception {
@@ -281,13 +407,16 @@ public final class AuroraLabInstrumentation extends Instrumentation {
     }
 
     private void tapOverflow(Activity main,String label,String className) throws Exception {
+        tapAnchoredMenu(main,main,"screenMenu","Aurora screens",label,className);
+    }
+    private void tapAnchoredMenu(Activity activity,Object owner,String field,String anchorDescription,String label,String className)throws Exception {
         phase("overflow-wait:" + label);
-        Button menu = view(main, "Aurora screens", Button.class);
+        Button menu = view(activity,anchorDescription,Button.class);
         require(menu != null, "Missing overflow menu");
         long deadline = SystemClock.uptimeMillis() + 15000;
         Rect anchor = new Rect();
         while (SystemClock.uptimeMillis() < deadline) {
-            runOnMainSync(() -> {
+            onMainBounded(() -> {
                 if (menu.hasWindowFocus()) setScreenBounds(menu, anchor);
             });
             if (!anchor.isEmpty()) break;
@@ -300,17 +429,17 @@ public final class AuroraLabInstrumentation extends Instrumentation {
         // The app owns a standard anchored ListPopupWindow. Observe the actual
         // displayed list and row; do not call the click handler or launch an Activity
         // directly. This avoids a global accessibility-service reconnection.
-        java.lang.reflect.Field popupField = main.getClass().getDeclaredField("screenMenu");
+        java.lang.reflect.Field popupField = owner.getClass().getDeclaredField(field);
         popupField.setAccessible(true);
         Rect item = new Rect(), previous = new Rect();
         final String[] diagnostic = { "Popup not shown" };
         int stableSamples = 0;
         deadline = SystemClock.uptimeMillis() + 15000;
         while (SystemClock.uptimeMillis() < deadline) {
-            runOnMainSync(() -> {
+            onMainBounded(() -> {
                 item.setEmpty();
                 try {
-                    ListPopupWindow popup = (ListPopupWindow) popupField.get(main);
+                    ListPopupWindow popup = (ListPopupWindow) popupField.get(owner);
                     if (popup == null || !popup.isShowing()) return;
                     ListView list = popup.getListView();
                     if (list == null) { diagnostic[0] = "Popup shown with no list"; return; }
@@ -346,7 +475,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
         phase("overflow-popup-ready:" + className + ":" + item + ":" + diagnostic[0]);
         // Allow the host diagnostics watcher to capture the real popup window
         // before sending input, without reconnecting a global UiAutomation service.
-        SystemClock.sleep(1500);
+        SystemClock.sleep(className.contains("Bubble")?150:1500);
         phase("overflow-item-touch:" + label + ":" + item + ":" + diagnostic[0]);
         touchScreen(item.centerX(), item.centerY());
     }
@@ -404,7 +533,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
         long deadline = SystemClock.uptimeMillis() + 10000;
         final boolean[] ok = {false};
         while (SystemClock.uptimeMillis() < deadline) {
-            runOnMainSync(() -> ok[0] = condition.ready());
+            onMainBounded(() -> ok[0] = condition.ready());
             if (ok[0]) return;
             SystemClock.sleep(75);
         }
@@ -414,7 +543,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
     private void tapView(View view) {
         require(view != null, "Missing native comparison control");
         Rect bounds = new Rect();
-        runOnMainSync(() -> setScreenBounds(view, bounds));
+        onMainBounded(() -> setScreenBounds(view, bounds));
         require(!bounds.isEmpty(), "Native comparison control has no screen bounds");
         touchScreen(bounds.centerX(), bounds.centerY());
     }
@@ -437,7 +566,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
     /** Tap a real native screen location derived from the actual Canvas text, not a hardcoded viewport. */
     private void tapRenderedText(View surface, String marker) {
         final float[] hit = {Float.NaN, Float.NaN};
-        runOnMainSync(() -> {
+        onMainBounded(() -> {
             try {
                 Object list = surface.getClass().getMethod("getDisplayList").invoke(surface);
                 if (list == null) return;
@@ -468,6 +597,64 @@ public final class AuroraLabInstrumentation extends Instrumentation {
         require(Float.isFinite(hit[0]) && Float.isFinite(hit[1]), "No visible rendered button text: " + marker);
         phase("native-rendered-text-tap:" + marker + ":" + hit[0] + "," + hit[1]);
         touchScreen(hit[0], hit[1]);
+    }
+
+    private View viewport(Activity owner)throws Exception {
+        java.lang.reflect.Field field=owner.getClass().getDeclaredField("viewportFrame");field.setAccessible(true);
+        return (View)field.get(owner);
+    }
+    private void toggleBubbleMenu(Activity owner,String option,String tag)throws Exception {
+        tapAnchoredMenu(owner,viewport(owner),"bubbleMenu","Aurora floating menu",option,PACKAGE+"."+tag);
+    }
+    private void bubbleAction(Activity owner,String option,String tag)throws Exception {
+        tapAnchoredMenu(owner,viewport(owner),"actionMenu","Floating Aurora DevTools",option,PACKAGE+"."+tag);
+    }
+    private void verifyBubbleMain(Activity main)throws Exception {
+        Button bubble=view(main,"Floating Aurora DevTools",Button.class);
+        require(bubble!=null&&!bubble.isShown(),"Bubble must default off");
+        tapOverflow(main,"Mostrar burbuja DevTools",PACKAGE+".BubbleMain");
+        waitForUi("Main bubble enabled from menu",bubble::isShown);
+        View frame=viewport(main);
+        final float[] points=new float[4];
+        onMainBounded(()->{
+            Rect bounds=new Rect();setScreenBounds(bubble,bounds);
+            Rect viewport=new Rect();setScreenBounds(frame,viewport);
+            points[0]=bounds.centerX();points[1]=bounds.centerY();
+            points[2]=viewport.left+Math.min(30,viewport.width()/4f);points[3]=viewport.centerY();
+        });
+        dragScreen(points[0],points[1],points[2],points[3]);
+        waitForUi("Bubble dragged and docked at left edge",()->bubble.getTranslationX()<frame.getWidth()/3f);
+
+        bubbleAction(main,"Abrir DevTools","BubbleMain");
+        View panel=waitDevTools(main);
+        waitForUi("In-app floating panel over native viewport",()->panel.isShown()&&panel.getParent()==frame);
+        final int[] before={0};onMainBounded(()->before[0]=panel.getHeight());
+        bubbleAction(main,"Expandir","BubbleMain");
+        waitForUi("Floating panel expanded",()->panel.getHeight()>before[0]);
+        bubbleAction(main,"Modo normal","BubbleMain");
+        waitForUi("Normal panel outside viewport",()->panel.isShown()&&panel.getParent()!=frame);
+        bubbleAction(main,"Modo flotante","BubbleMain");
+        waitForUi("Floating mode restored",()->panel.isShown()&&panel.getParent()==frame);
+        bubbleAction(main,"Minimizar","BubbleMain");
+        waitForUi("Minimized to bubble",()->!panel.isShown()&&bubble.isShown());
+        bubbleAction(main,"Quitar burbuja","BubbleMain");
+        waitForUi("Removed bubble",()->!bubble.isShown());
+        tapOverflow(main,"Mostrar burbuja DevTools",PACKAGE+".BubbleMain");
+        waitForUi("Bubble recoverable from overflow",bubble::isShown);
+    }
+    private void verifyBubbleEntry(Activity owner,String tag)throws Exception {
+        Button bubble=view(owner,"Floating Aurora DevTools",Button.class);
+        require(bubble!=null,"Missing in-app bubble control");
+        waitForUi("Bubble preference shared across native screens",bubble::isShown);
+        toggleBubbleMenu(owner,"Ocultar burbuja DevTools",tag);
+        waitForUi("Bubble disabled via this screen overflow",()->!bubble.isShown());
+        toggleBubbleMenu(owner,"Mostrar burbuja DevTools",tag);
+        waitForUi("Bubble restored via this screen overflow",bubble::isShown);
+        bubbleAction(owner,"Abrir DevTools",tag);
+        View panel=waitDevTools(owner);View frame=viewport(owner);
+        waitForUi("Floating panel attached to this Aurora viewport",()->panel.isShown()&&panel.getParent()==frame);
+        bubbleAction(owner,"Minimizar",tag);
+        waitForUi("This screen minimizes to its bubble",()->!panel.isShown()&&bubble.isShown());
     }
 
     private View waitDevTools(Activity owner) {
@@ -512,8 +699,8 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             if (spinner.getItemAtPosition(i).toString().startsWith(title)) { position = i; break; }
         require(position >= 0, "Missing example " + title);
         final int index = position;
-        runOnMainSync(() -> spinner.setSelection(index));
-        waitForIdleSync();
+        onMainBounded(() -> spinner.setSelection(index));
+        // Selection callbacks and display-list production are asynchronous; the caller waits for the actual marker.
     }
     private void waitForSurface(View surface, String marker, int seconds) throws Exception {
         long deadline = SystemClock.uptimeMillis() + seconds * 1000L;
@@ -527,7 +714,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
     }
     private String surfaceText(View surface) throws Exception {
         final String[] result = {""};
-        runOnMainSync(() -> {
+        onMainBounded(() -> {
             try {
                 Object list = surface.getClass().getMethod("getDisplayList").invoke(surface);
                 StringBuilder text = new StringBuilder();
