@@ -19,7 +19,85 @@ let html = await readFile('dist/index.html', 'utf8');
 html = html.replaceAll('"/target/index.html"', '"' + base + 'target/index.html"');
 const anchor = 'Referencia ↗\n        </a>';
 if (!html.includes(anchor)) throw new Error('Preview links anchor missing');
-html = html.replace(anchor, anchor + '\n        <a class="ghost" href="?doc=' + base + 'target/lua-grimorio.html">Grimorio Lua</a>\n        <a class="ghost" href="?doc=' + base + 'target/lua-polyglot.html">Demo Lua</a>');
+const labels = {
+  'target/index.html': 'Nebula Labs',
+  'target/lua-grimorio.html': 'Grimorio Lua',
+  'target/lua-polyglot.html': 'Ritual de enfoque (Lua)',
+  'target/graphics-advanced.html': 'Canvas 2D avanzado',
+  'target/graphics-boot.html': 'Inicio de gráficos',
+  'target/graphics-compositor-lab.html': 'Laboratorio de compositor',
+  'target/graphics-damage-combined.html': 'Compositor: cambios combinados',
+  'target/graphics-damage.html': 'Compositor: regiones de cambio',
+  'target/graphics-demo.html': 'Canvas 2D',
+  'target/graphics-webgl.html': 'WebGL',
+  'target/graphics-webgpu.html': 'WebGPU',
+  'target/media-test/index.html': 'Reproducción multimedia',
+  'target/media-test/audio.html': 'Web Audio',
+  'target/media-test/captions.html': 'Subtítulos',
+  'target/media-test/mse.html': 'Media Source Extensions',
+  'target/media-test/adaptive-hls.html': 'HLS adaptativo',
+  'target/media-test/adaptive-dash.html': 'DASH adaptativo',
+  'target-sites/cern.html': 'CERN',
+  'target-sites/example.html': 'Example',
+  'target-sites/hn.html': 'Hacker News',
+  'target-sites/wiki.html': 'Wikipedia',
+  'target-sites/wiki-raw.html': 'Wikipedia (sin adaptar)',
+};
+async function htmlDocuments(dir) {
+  const paths = [];
+  for (const item of await readdir(dir, { withFileTypes: true })) {
+    const path = join(dir, item.name);
+    if (item.isDirectory()) paths.push(...await htmlDocuments(path));
+    else if (/\.html?$/i.test(item.name)) paths.push(path.replace(/^dist\//, ''));
+  }
+  return paths.sort();
+}
+const available = [...await htmlDocuments('dist/target'), ...await htmlDocuments('dist/target-sites')];
+const escapeHtml = text => String(text).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const groupFor = path => path.startsWith('target-sites/') ? 'Sitios de referencia'
+  : path.startsWith('target/media-test/') ? 'Multimedia'
+  : path.startsWith('target/graphics-') ? 'Gráficos'
+  : path.startsWith('target/lua-') ? 'Lua'
+  : 'Demostraciones';
+const groups = ['Demostraciones','Lua','Gráficos','Multimedia','Sitios de referencia'];
+const options = groups.map(group => {
+  const items = available.filter(p => groupFor(p) === group);
+  if (!items.length) return '';
+  return '<optgroup label="' + escapeHtml(group) + '">' + items.map(p =>
+    '<option value="' + escapeHtml(base + p) + '"' + (p === 'target/index.html' ? ' selected' : '') + '>'
+    + escapeHtml(labels[p] || p) + '</option>').join('') + '</optgroup>';
+}).join('');
+html = html.replace(anchor, anchor + '\n        <select id="demo-picker" class="ghost" aria-label="Elegir demostración" title="Elegir demostración" style="max-width:220px;min-width:135px;cursor:pointer"><option value="">Elegir demo…</option>' + options + '</select>');
+const bootScript = '<script type="module" src="assets/app.js"></script>';
+if (!html.includes(bootScript)) throw new Error('Preview app boot script missing');
+html = html.replace(bootScript, bootScript + '\n    <script type="module" src="assets/demo-picker.js"></script>');
+await writeFile('dist/assets/demo-picker.js', `
+const picker = document.getElementById('demo-picker');
+const input = document.getElementById('document-url');
+const form = document.getElementById('load-form');
+const reference = document.getElementById('reference-link');
+const choices = new Set(Array.from(picker.options, option => option.value));
+function syncPicker(value) {
+  try {
+    const url = new URL(value, location.href);
+    picker.value = url.origin === location.origin && choices.has(url.pathname) ? url.pathname : '';
+  } catch { picker.value = ''; }
+}
+syncPicker(new URL(location.href).searchParams.get('doc') || input.value);
+picker.addEventListener('change', () => {
+  const selected = picker.value;
+  if (!selected || !choices.has(selected)) return;
+  const next = new URL(location.href);
+  next.searchParams.set('doc', selected);
+  if (!window.__ENGINE__) { location.assign(next.href); return; }
+  history.replaceState(null, '', next.href);
+  input.value = selected;
+  reference.href = selected;
+  form.requestSubmit();
+});
+form.addEventListener('submit', () => syncPicker(input.value));
+`);
+console.log('Pages preview: ' + available.length + ' selectable HTML documents');
 await writeFile('dist/index.html', html);
 async function rewrite(dir) {
   for (const entry of await readdir(dir, { withFileTypes: true })) {

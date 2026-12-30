@@ -16,8 +16,30 @@ try{
   await page.goto(base,{waitUntil:'domcontentloaded',timeout:30000});
   await page.waitForFunction(()=>window.__ENGINE__?.ready===true,null,{timeout:30000});
   assert.equal(await page.evaluate(()=>window.__ENGINE__.currentUrl),base+'target/index.html');
-  await page.goto(base+'?doc=/webrender-engine/target/lua-grimorio.html',{waitUntil:'domcontentloaded',timeout:30000});
+  const pickerState=await page.evaluate(()=>{
+    const picker=document.getElementById('demo-picker');
+    return {value:picker.value, options:Array.from(picker.options, option => option.value)};
+  });
+  assert.equal(pickerState.value,'/webrender-engine/target/index.html');
+  assert.ok(pickerState.options.includes('/webrender-engine/target/lua-grimorio.html'));
+  assert.ok(pickerState.options.includes('/webrender-engine/target/lua-polyglot.html'));
+  assert.ok(pickerState.options.includes('/webrender-engine/target/graphics-webgl.html'));
+  assert.ok(pickerState.options.includes('/webrender-engine/target/media-test/index.html'));
+  assert.ok(pickerState.options.includes('/webrender-engine/target-sites/cern.html'));
+  for(const path of pickerState.options.filter(Boolean)){
+    assert.equal((await fetch('http://127.0.0.1:18387'+path)).status,200,path);
+  }
+  const beforeViewport=await page.evaluate(()=>JSON.stringify(window.__ENGINE__.viewport));
+  const selectDemo=async value=>page.evaluate(value=>{
+    const picker=document.getElementById('demo-picker');
+    picker.value=value;
+    picker.dispatchEvent(new Event('change',{bubbles:true}));
+  },value);
+  await selectDemo('/webrender-engine/target/lua-grimorio.html');
   await page.waitForFunction(()=>window.__ENGINE__?.document?.getElementById('rune')?.getAttribute('data-ready')==='yes',null,{timeout:30000});
+  assert.equal(await page.evaluate(()=>JSON.stringify(window.__ENGINE__.viewport)),beforeViewport);
+  assert.equal(await page.evaluate(()=>new URL(location.href).searchParams.get('doc')),'/webrender-engine/target/lua-grimorio.html');
+  assert.equal(await page.evaluate(()=>document.getElementById('document-url').value),'/webrender-engine/target/lua-grimorio.html');
   const state=await page.evaluate(()=>{
     const e=window.__ENGINE__, button=e.document.getElementById('summon'), box=button._primaryBox, rect=e.canvas.getBoundingClientRect(), dpr=window.devicePixelRatio||1;
     const clientX=rect.left+(box.x+box.width/2)*rect.width*dpr/e.canvas.width,clientY=rect.top+(box.y+box.height/2)*rect.height*dpr/e.canvas.height;
@@ -26,6 +48,11 @@ try{
   });
   console.log(JSON.stringify(state));
   assert.equal(state.text,'Luz de la luna');assert.equal(state.count,'Invocaciones: 1');assert.equal(state.lua,true);assert.equal(state.js,false);assert.deepEqual(state.errors,[]);
+  await selectDemo('/webrender-engine/target/index.html');
+  await page.waitForFunction(()=>window.__ENGINE__?.ready && window.__ENGINE__?.currentUrl?.endsWith('/target/index.html') && !!window.__ENGINE__.document?.getElementById('navBurger'),null,{timeout:30000});
+  assert.equal(await page.evaluate(()=>JSON.stringify(window.__ENGINE__.viewport)),beforeViewport);
+  console.log('DEMO_PICKER_SMOKE_OK', pickerState.options.length-1, 'documents');
+
   // Actual canvas events: CSS cursor is projected onto the host cursor,
   // including recomputation after :hover, inheritance and reset on leave.
   await page.evaluate(async () => {
