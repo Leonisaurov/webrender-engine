@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "baseSha": "8fcc3f17b4af3e30f375fb623f7a76d5a68f193a",
+  "webRuntime": {
+    "quickjsEmscripten": "0.32.0",
+    "quickjsEmscriptenCore": "0.32.0",
+    "wasmPackage": "@jitl/quickjs-wasmfile-release-sync@0.32.0",
+    "variant": "RELEASE_SYNC",
+    "artifact": "public/engine-wasm/quickjs.wasm",
+    "artifactSha256": "105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232",
+    "memoryLimitBytes": 268435456,
+    "stackLimitBytes": 1048576,
+    "taskBudgetMs": 2000
+  },
+  "androidRuntime": {
+    "quickjsNgCommit": "6ec23107805f2bec02cd06d70eceee037c6095b9",
+    "source": "https://github.com/quickjs-ng/quickjs.git",
+    "nativeExecutionOnCandidate": "not-executed"
+  },
+  "corpora": {
+    "test262": {"repository":"https://github.com/tc39/test262.git","commit":"3bdf15a6e251c469fea90cc613486b84272785a7","selection":"pending; no cases selected or executed"},
+    "wpt": {"repository":"https://github.com/web-platform-tests/wpt.git","commit":"542a238f92a317d1c6bb0e4a172f8d75904b3435","selection":"pending; no cases selected or executed"}
+  },
+  "environment": {"node":"22 (CI convention)","bun":"1.4.5 (CI convention)","chromium":"not pinned for this baseline","dependencyInstall":"bun install --frozen-lockfile"},
+  "evidence": {"candidateSha":null,"ciRuns":[],"test262Results":null,"wptResults":null,"differentialResults":null}
+}
