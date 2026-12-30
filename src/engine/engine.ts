@@ -1099,8 +1099,8 @@ export class RenderEngine {
   }
 
   /** Explicitly create the page guest runtime for host tooling that executes guest code on a static document. */
-  async ensureScriptRuntime(): Promise<EngineScriptRuntime | null> {
-    if (!this.pageScripting.javascript) return null;
+  async ensureScriptRuntime(allowManualConsole = false): Promise<EngineScriptRuntime | null> {
+    if (!this.pageScripting.javascript && !allowManualConsole) return null;
     if (this.scriptRuntime) return this.scriptRuntime;
     if (this.scriptRuntimeInitialization) return this.scriptRuntimeInitialization;
     const generation = this.documentGeneration;
@@ -1182,6 +1182,28 @@ export class RenderEngine {
     } catch (error: any) {
       this.reportError(error, filename);
       return false;
+    }
+  }
+
+  /** Explicit console evaluation stays in the isolated page guest and respects document policy. */
+  async evaluateConsole(language: 'javascript' | 'lua', source: string, allowManualJs = false): Promise<void> {
+    if (!this.ready || (!this.pageScripting[language] && !(language === 'javascript' && allowManualJs))) throw new Error('Runtime no disponible para este documento.');
+    const generation = this.documentGeneration;
+    if (language === 'javascript') {
+      const runtime = await this.ensureScriptRuntime(allowManualJs);
+      if (!runtime || generation !== this.documentGeneration) return;
+      const result = runtime.evalScript(source, 'devtools-console.js');
+      // Existing evalScript reports errors through the normal engine console.
+      if (result !== undefined) this.log([result], 'info', 'engine');
+    } else {
+      let runtime = this.luaRuntime;
+      if (!runtime) {
+        runtime = await LuaScriptRuntime.create(this);
+        if (generation !== this.documentGeneration) { runtime.dispose(); return; }
+        if (this.luaRuntime) { runtime.dispose(); runtime = this.luaRuntime; }
+        else this.luaRuntime = runtime;
+      }
+      if (runtime.executeConsole(source)) this.log('Lua: ejecución completada', 'info', 'engine');
     }
   }
 
@@ -3216,6 +3238,7 @@ export class RenderEngine {
         border: [box.borders[0].width, box.borders[1].width, box.borders[2].width, box.borders[3].width],
       } : null,
       rules: (el._usedRules ?? []).map(r => ({
+        editable: this.styleSheets.some(sheet => sheet.rules.includes(r.rule)),
         selectorText: r.rule.selectorText,
         specificity: r.specificity,
         sheetUrl: r.rule.sheetUrl,
@@ -3224,11 +3247,32 @@ export class RenderEngine {
     };
   }
 
+  /** Change a declaration from a matched author rule, not a fabricated inline override.
+   * Rule identity must still belong to the live document's sheets. */
+  editInspectorRule(el: Element, ruleIndex: number, declarationIndex: number, text: string): boolean {
+    const used = el._usedRules?.[ruleIndex];
+    if (!used || !this.styleSheets.some(sheet => sheet.rules.includes(used.rule))) return false;
+    const old = used.rule.declarations[declarationIndex];
+    if (!old) return false;
+    if (!text.trim()) {
+      used.rule.declarations.splice(declarationIndex, 1);
+    } else {
+      const parsed = parseStylesheet('x{' + old.prop + ':' + text + '}', null);
+      const rule = parsed.rules[0];
+      if (parsed.rules.length !== 1 || !rule || !('declarations' in rule) ||
+          rule.declarations.length !== 1 || rule.declarations[0].prop !== old.prop) return false;
+      used.rule.declarations.splice(declarationIndex, 1, rule.declarations[0]);
+    }
+    this.invalidate('style');
+    return true;
+  }
+
   serializeDom(): any {
     const walk = (node: DomNode): any => {
+      if (!node) return null;
       if (node.nodeType === 3) {
-        const text = (node as any).data.trim();
-        return text ? { type: 'text', text } : null;
+        const text = String((node as any).data);
+        return text.trim() ? { type: 'text', text } : null;
       }
       if (node.nodeType !== 1) return null;
       const el = node as Element;

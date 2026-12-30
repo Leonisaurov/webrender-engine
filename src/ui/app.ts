@@ -4,6 +4,7 @@
 
 import { RenderEngine } from '../engine/engine';
 import { parseStylesheet } from '../engine/css/parser';
+import { isValidDeclarationValue } from '../engine/css/styledecl';
 
 interface ConsoleEntry {
   level: 'log' | 'info' | 'warn' | 'error';
@@ -155,17 +156,74 @@ function appendConsole(entry: ConsoleEntry) {
     appendPlaygroundError(message, raw);
   } else message.textContent = raw;
   line.append(time, source, message);
-  const scroller = isPlayground ? $('#tab-console') : consoleOutput;
+  const scroller = consoleOutput;
   const follow = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 36;
   consoleOutput.appendChild(line);
   while (consoleOutput.childElementCount > 400) consoleOutput.firstElementChild?.remove();
-  if (follow || !isPlayground) scroller.scrollTop = scroller.scrollHeight;
+  if (follow) scroller.scrollTop = scroller.scrollHeight;
   updateConsoleCount();
 }
 
 function updateConsoleCount() {
   consoleCount.textContent = `${entries.length} mensaje${entries.length === 1 ? '' : 's'}`;
 }
+
+const consoleForm = $<HTMLFormElement>('#console-command-form');
+const consoleLanguage = $<HTMLSelectElement>('#console-language');
+const consoleCommand = $<HTMLTextAreaElement>('#console-command');
+const consoleRun = $<HTMLButtonElement>('#console-execute');
+const consoleJsOptIn = $<HTMLInputElement>('#console-js-opt-in');
+const consoleHistory: string[] = [];
+let historyPosition = 0;
+function updateConsolePolicy() {
+  if (!engine) return;
+  $('#console-js-opt-in-label').hidden = !isPlayground || engine.pageScripting.javascript;
+  for (const option of consoleLanguage.options) {
+    option.disabled = !engine.pageScripting[option.value as 'javascript' | 'lua'] && !(option.value === 'javascript' && isPlayground && consoleJsOptIn.checked);
+  }
+  if (consoleLanguage.selectedOptions[0]?.disabled) {
+    consoleLanguage.value = [...consoleLanguage.options].find(option => !option.disabled)?.value ?? '';
+  }
+  $('#console-runtime-note').textContent = isPlayground && !engine.pageScripting.javascript
+    ? (consoleJsOptIn.checked ? 'JS manual en el documento Aurora; los scripts de página siguen desactivados.' : 'Laboratorio Lua: JavaScript de página desactivado.')
+    : 'Se ejecuta en el documento Aurora, no en el navegador anfitrión.';
+}
+consoleJsOptIn.addEventListener('change', updateConsolePolicy);
+consoleForm.addEventListener('submit', async event => {
+  event.preventDefault();
+  const source = consoleCommand.value;
+  if (!source.trim() || !engine || consoleRun.disabled) return;
+  const language = consoleLanguage.value as 'javascript' | 'lua';
+  consoleRun.disabled = true;
+  appendConsole({level:'info', parts:[language === 'lua' ? 'Lua >' : 'JS >', source], source:'engine', time:Date.now()});
+  consoleOutput.scrollTop = consoleOutput.scrollHeight;
+  consoleHistory.push(source);
+  if (consoleHistory.length > 100) consoleHistory.shift();
+  historyPosition = consoleHistory.length;
+  consoleCommand.value = '';
+  try {
+    await engine.evaluateConsole(language, source, isPlayground && consoleJsOptIn.checked);
+    if (selectedUid !== null && currentTab === 'styles') {
+      const element = findElementByUid(selectedUid);
+      if (element) renderStyles(element);
+    }
+  } catch (error: any) {
+    appendConsole({level:'error', parts:[error?.message ?? String(error)], source:'engine', time:Date.now()});
+  } finally {
+    consoleRun.disabled = false;
+    consoleOutput.scrollTop = consoleOutput.scrollHeight;
+    consoleCommand.focus();
+  }
+});
+consoleCommand.addEventListener('keydown', event => {
+  if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+    event.preventDefault(); consoleForm.requestSubmit();
+  } else if ((event.key === 'ArrowUp' || event.key === 'ArrowDown') && event.altKey) {
+    event.preventDefault();
+    historyPosition = Math.max(0, Math.min(consoleHistory.length, historyPosition + (event.key === 'ArrowUp' ? -1 : 1)));
+    consoleCommand.value = consoleHistory[historyPosition] ?? '';
+  }
+});
 
 // ---------------------------------------------------------------------------
 // Árbol DOM
@@ -223,7 +281,8 @@ function buildTree() {
       row.style.paddingLeft = `${6 + depth * 12}px`;
       const text = document.createElement('span');
       text.className = 'tree-text';
-      text.textContent = `"${String(node.text).slice(0, 42)}"`;
+      text.textContent = JSON.stringify(String(node.text));
+      row.classList.add('tree-text-row');
       row.appendChild(text);
       domTreeEl.appendChild(row);
       return;
@@ -259,6 +318,18 @@ function buildTree() {
       row.appendChild(cls);
     }
     row.appendChild(close);
+    // Text-only elements reveal their contents without an extra expansion click.
+    const preview = !expanded.has(node.uid) && hasKids && node.children.every((child: any) => child.type === 'text');
+    if (preview) {
+      const text = document.createElement('span');
+      text.className = 'tree-text';
+      text.textContent = node.children.map((child: any) => child.text).join('');
+      text.title = text.textContent ?? '';
+      const endTag = document.createElement('span');
+      endTag.className = 'tree-tag';
+      endTag.textContent = '</' + String(node.tag).toLowerCase() + '>';
+      row.append(text, endTag);
+    }
     if (node.box) {
       const box = document.createElement('span');
       box.className = 'tree-box';
@@ -333,6 +404,82 @@ function renderStyles(el: any) {
     stylesOutput.appendChild(card);
   }
 
+  // Inline styles are directly editable in the live Aurora document. Computed
+  // values remain read-only because they are outputs of the cascade.
+  const inlineCard = document.createElement('div');
+  inlineCard.className = 'style-card';
+  const inlineTitle = document.createElement('h4');
+  inlineTitle.textContent = 'element.style';
+  inlineCard.appendChild(inlineTitle);
+  const editStatus = document.createElement('div');
+  editStatus.className = 'style-edit-status';
+  editStatus.setAttribute('role', 'status');
+  const refreshStyles = () => {
+    const scrollTop = $('#tab-styles').scrollTop;
+    renderStyles(el);
+    $('#tab-styles').scrollTop = scrollTop;
+  };
+  const editField = (name: string, initial: string, save: (input: string) => boolean) => {
+    const row = document.createElement('label');
+    row.className = 'decl';
+    const property = document.createElement('span');
+    property.className = 'decl-prop';
+    property.textContent = name + ':';
+    const value = document.createElement('input');
+    value.className = 'decl-value decl-edit';
+    value.setAttribute('aria-label', 'Editar ' + name);
+    value.value = initial;
+    value.spellcheck = false;
+    const commit = () => {
+      if (value.value === initial) return;
+      if (save(value.value)) refreshStyles();
+      else {
+        value.setAttribute('aria-invalid', 'true');
+        editStatus.textContent = 'No se pudo aplicar esta declaración. Corrige el valor e inténtalo de nuevo.';
+      }
+    };
+    value.addEventListener('change', commit);
+    value.addEventListener('keydown', event => {
+      if (event.key === 'Enter') { event.preventDefault(); value.blur(); }
+      if (event.key === 'Escape') { value.value = initial; value.blur(); }
+    });
+    row.append(property, value);
+    return row;
+  };
+  const saveInline = (name: string, raw: string) => {
+    if (findElementByUid(el.uid) !== el || !/^--[\w-]+$|^-?[a-zA-Z][\w-]*$/.test(name)) return false;
+    const important = /!\s*important\s*$/i.test(raw);
+    const value = raw.replace(/!\s*important\s*$/i, '').trim();
+    if (value && !isValidDeclarationValue(name, value)) return false;
+    if (value) el.style.setProperty(name, value, important ? 'important' : '');
+    else el.style.removeProperty(name);
+    return true;
+  };
+  for (const [name, initial] of el.style.entries() as Array<[string,string]>) {
+    inlineCard.appendChild(editField(name, initial, value => saveInline(name, value)));
+  }
+  const add = document.createElement('form');
+  add.className = 'decl decl-add';
+  const newName = document.createElement('input');
+  newName.placeholder = 'propiedad';
+  newName.setAttribute('aria-label', 'Nueva propiedad CSS');
+  const newValue = document.createElement('input');
+  newValue.placeholder = 'valor';
+  newValue.setAttribute('aria-label', 'Nuevo valor CSS');
+  const addButton = document.createElement('button');
+  addButton.type = 'submit';
+  addButton.className = 'ghost';
+  addButton.textContent = '+';
+  addButton.setAttribute('aria-label', 'Añadir declaración');
+  add.append(newName, newValue, addButton);
+  add.addEventListener('submit', event => {
+    event.preventDefault();
+    if (newValue.value.trim() && saveInline(newName.value.trim(), newValue.value)) refreshStyles();
+    else editStatus.textContent = 'Escribe una propiedad y un valor CSS válidos.';
+  });
+  inlineCard.append(add, editStatus);
+  stylesOutput.appendChild(inlineCard);
+
   const rulesCard = document.createElement('div');
   rulesCard.className = 'style-card';
   const rulesTitle = document.createElement('h4');
@@ -344,7 +491,7 @@ function renderStyles(el: any) {
     empty.textContent = 'Ninguna regla coincide.';
     rulesCard.appendChild(empty);
   }
-  for (const rule of info.rules ?? []) {
+  for (const [ruleIndex, rule] of (info.rules ?? []).entries()) {
     const block = document.createElement('div');
     block.className = 'rule';
     const ruleHead = document.createElement('div');
@@ -363,7 +510,12 @@ function renderStyles(el: any) {
       sheet.textContent = rule.sheetUrl;
       block.appendChild(sheet);
     }
-    for (const decl of rule.declarations) {
+    for (const [declIndex, decl] of rule.declarations.entries()) {
+      if (rule.editable) {
+        block.appendChild(editField(decl.prop, decl.value + (decl.important ? ' !important' : ''),
+          value => findElementByUid(el.uid) === el && engine!.editInspectorRule(el, ruleIndex, declIndex, value)));
+        continue;
+      }
       const line = document.createElement('div');
       line.className = 'decl';
       const prop = document.createElement('span');
@@ -641,6 +793,8 @@ async function boot() {
   engine.on('console', (entry: ConsoleEntry) => appendConsole(entry));
   engine.on('status-changed', (s: string) => setStatus(s));
   engine.on('ready', () => {
+    consoleJsOptIn.checked = false;
+    updateConsolePolicy();
     setStatus('listo');
     setLoading(false);
     buildTree();
@@ -668,6 +822,7 @@ async function boot() {
   renderPresetOptions(initialWidth, initialHeight);
   applyViewport(initialWidth, initialHeight);
   updateConsoleCount();
+  updateConsolePolicy();
   updateConsoleLoop();
   if (isPlayground) {
     (window as any).__auroraFitPlayground = () => {const space=playgroundViewportSpace();applyViewport(space.width,space.height);};

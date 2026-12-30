@@ -503,6 +503,36 @@ export class LuaScriptRuntime implements LuaBindingContext {
     return this.withVmCall(() => this.executeSource(source, filename));
   }
 
+  /** Interactive host tooling: compile-check expressions without executing them twice.
+   * Uses the same sandboxed Lua state, source budget and error path as document scripts. */
+  executeConsole(source: string, filename = 'devtools-console.lua'): boolean {
+    if (this.disposed || !this.module || !this.state) return false;
+    if (source.length > 100_000) {
+      this.reportLuaError(new Error('Lua console command exceeds the source limit'), filename);
+      return false;
+    }
+    return this.withVmCall(() => {
+      const module = this.module!;
+      const expression = source.trim().replace(/^return\s+/, '').replace(/;\s*$/, '');
+      const expressionChunk = 'return ' + expression;
+      const bytes = new TextEncoder().encode(expressionChunk);
+      const pointer = module._malloc(bytes.length || 1);
+      if (!pointer) throw new Error('Lua console source allocation failed');
+      const top = module._lua_gettop(this.state);
+      let expressionValid = false;
+      try {
+        module.HEAPU8.set(bytes, pointer);
+        this.withCString('@' + filename, chunkName => {
+          expressionValid = module._aurora_lua_load_module_source(this.state, pointer, bytes.length, chunkName) === LUA_OK;
+        });
+      } finally {
+        module._lua_settop(this.state, top);
+        module._free(pointer);
+      }
+      return this.executeSource(expressionValid ? 'print(' + expression + '\n)' : source, filename);
+    });
+  }
+
   dispatchWindowEvent(
     event: EngineEvent,
     targetWindow = false,

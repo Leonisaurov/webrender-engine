@@ -208,7 +208,7 @@ try{
   });
   await page.waitForFunction(()=>window.__ENGINE__.document.getElementById('count').textContent==='Invocaciones: 1',null,{timeout:10000});
   await page.evaluate(()=>{
-    const edits={html:'<main id="lab-outer"><section id="lab-middle"><div id="lab-inner"><h1 id="lab-result">Inicial</h1></div></section></main><script>document.getElementById("lab-result").textContent="JS ejecutado"</script>',css:'#lab-result { color: rgb(255, 0, 0); }',lua:'document:getElementById("lab-result").textContent = "Lua propio"\nprint("prueba de consola")'};
+    const edits={html:'<main id="lab-outer"><section id="lab-middle"><div id="lab-inner"><h1 id="lab-result">Inicial</h1><p id="lab-para">Párrafo visible <em>anidado</em>.</p></div></section></main><script>document.getElementById("lab-result").textContent="JS ejecutado"</script>',css:'#lab-result { color: rgb(255, 0, 0); width: 200px; }',lua:'console_fixture = 41\ndocument:getElementById("lab-result").textContent = "Lua propio"\nprint("prueba de consola")'};
     for(const [key,value] of Object.entries(edits)){
       const input=document.getElementById('play-'+key);input.value=value;input.dispatchEvent(new Event('input',{bubbles:true}));
     }
@@ -235,6 +235,59 @@ try{
   assert.deepEqual(inspected,[true,true,true,true]);
   await page.evaluate(()=>{document.getElementById('inspect-button').click();document.querySelector('[data-tab="console"]').click();});
   console.log('PLAYGROUND_INSPECT_REVEAL_OK');
+  // Contents are actual Aurora DOM text, not the host page's text.
+  await page.evaluate(()=>document.querySelector('[data-tab="elements"]').click());
+  await page.waitForFunction(()=>document.querySelector('#dom-tree .tree-text-row')?.parentNode.textContent.includes('Lua propio'),null,{timeout:5000});
+  await page.evaluate(()=>{
+    const uid=window.__ENGINE__.document.getElementById('lab-para').uid;
+    document.querySelector('#dom-tree [data-uid="'+uid+'"]').click();
+    document.querySelector('[data-tab="elements"]').click();
+  });
+  assert.match(await page.evaluate(()=>document.getElementById('dom-tree').textContent),/Párrafo visible/);
+  await page.evaluate(()=>{
+    const uid=window.__ENGINE__.document.getElementById('lab-result').uid;
+    document.querySelector('#dom-tree [data-uid="'+uid+'"]').click();
+  });
+  await page.evaluate(()=>document.querySelector('[data-tab="styles"]').click());
+  const beforeEdit = await page.evaluate(()=>window.__ENGINE__.document.getElementById('lab-result')._primaryBox.width);
+  await page.evaluate(()=>{
+    const input=[...document.querySelectorAll('.rule input')].find(node=>node.getAttribute('aria-label')==='Editar width');
+    if(!input) throw Error('Missing live author rule editor');
+    input.value='160px'; input.dispatchEvent(new Event('change',{bubbles:true}));
+  });
+  await page.waitForFunction(()=>window.__ENGINE__.document.getElementById('lab-result')._primaryBox.width===160,null,{timeout:5000});
+  assert.equal(beforeEdit,200);
+  await page.evaluate(()=>{
+    document.querySelector('[data-tab="elements"]').click();
+    const uid=window.__ENGINE__.document.getElementById('lab-result').uid;
+    document.querySelector('#dom-tree [data-uid="'+uid+'"]').click();
+  });
+  assert.equal(await page.evaluate(()=>[...document.querySelectorAll('.rule input')].find(node=>node.getAttribute('aria-label')==='Editar width').value),'160px');
+  await page.evaluate(()=>{
+    document.querySelector('[aria-label="Nueva propiedad CSS"]').value='padding-left';
+    document.querySelector('[aria-label="Nuevo valor CSS"]').value='12px';
+    document.querySelector('[aria-label="Añadir declaración"]').click();
+  });
+  assert.equal(await page.evaluate(()=>window.__ENGINE__.document.getElementById('lab-result').style.getPropertyValue('padding-left')),'12px');
+  await page.evaluate(()=>document.querySelector('[data-tab="console"]').click());
+  const command = async (language,source)=>page.evaluate(({language,source})=>{
+    document.getElementById('console-language').value=language;
+    document.getElementById('console-command').value=source;
+    document.getElementById('console-command-form').requestSubmit();
+  },{language,source});
+  await command('lua','console_fixture + 1');
+  await page.waitForFunction(()=>[...document.querySelectorAll('#console-output .console-line')].some(line=>/42$/.test(line.textContent)),null,{timeout:10000});
+  await command('lua','error("devtools-lua-error")');
+  await page.waitForFunction(()=>[...document.querySelectorAll('#console-output .console-line.error')].some(line=>line.textContent.includes('devtools-lua-error')),null,{timeout:10000});
+  assert.equal(await page.evaluate(()=>!!window.__ENGINE__.scriptRuntime),false);
+  await page.evaluate(()=>{
+    const opt=document.getElementById('console-js-opt-in');opt.checked=true;opt.dispatchEvent(new Event('change',{bubbles:true}));
+  });
+  await command('javascript','document.getElementById("lab-result").textContent = "JS manual"; document.getElementById("console-output") === null');
+  await page.waitForFunction(()=>window.__ENGINE__.document.getElementById('lab-result').textContent==='JS manual'&&document.getElementById('console-output').textContent.includes('true'),null,{timeout:10000});
+  assert.equal(await page.evaluate(()=>window.__ENGINE__.pageScripting.javascript),false);
+  assert.equal(await page.evaluate(()=>window.__ENGINE__.document.getElementById('lab-result').style.getPropertyValue('padding-left')),'12px');
+  console.log('PLAYGROUND_INTERACTIVE_DEVTOOLS_OK');
   // A real editor with independent language states, syntax styles and line numbers.
   await page.waitForFunction(()=>!!document.querySelector('#play-code-editor .cm-lineNumbers') && !!document.querySelector('#play-code-editor .cm-content'),null,{timeout:10000});
   assert.equal(await page.evaluate(()=>document.getElementById('play-run').closest('#play-editor')!==null),true);

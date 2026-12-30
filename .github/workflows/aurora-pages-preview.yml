@@ -1,12 +1,12 @@
 name: Aurora Pages preview
 on:
   push:
-    branches: [preview/github-pages]
+    branches: [preview/github-pages, preview/devtools-qualification]
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: aurora-pages
+  group: aurora-pages-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   build:
@@ -44,6 +44,7 @@ jobs:
             sudo apt-get install --no-install-recommends -y ffmpeg
           fi
           bash tests/generate-media-fixtures.sh
+      - run: bun run typecheck
       - run: node scripts/build-pages-preview.mjs
       - name: Verify the served Pages subpath and Lua interaction
         run: |
@@ -51,10 +52,12 @@ jobs:
           "$CHROMIUM_PATH" --version
           node tests/pages-preview-smoke.mjs
           node tests/pages-sunny-cluck-polish-smoke.mjs
-      - uses: actions/upload-pages-artifact@v3
+      - if: github.ref == 'refs/heads/preview/github-pages'
+        uses: actions/upload-pages-artifact@v3
         with:
           path: dist
   deploy:
+    if: github.ref == 'refs/heads/preview/github-pages'
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
