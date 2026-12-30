@@ -15,6 +15,10 @@ function camelToKebab(name: string): string {
 function kebabToCamel(name: string): string {
   return name.replace(/-([a-z])/g, (_, c) => c.toUpperCase());
 }
+function normalizePropertyName(name: string): string {
+  const trimmed = name.trim();
+  return canonicalGapProperty(trimmed.startsWith('--') ? trimmed : trimmed.toLowerCase());
+}
 
 const gapLonghands = ['row-gap', 'column-gap'] as const;
 const cssWide = /^(inherit|initial|unset|revert|revert-layer)$/i;
@@ -66,12 +70,12 @@ export class InlineStyleDeclaration {
     for (const decl of splitDeclarations(text)) {
       const idx = decl.indexOf(':');
       if (idx > 0) {
-        const name = canonicalGapProperty(decl.slice(0, idx).trim().toLowerCase());
+        const name = normalizePropertyName(decl.slice(0, idx));
         const value = decl.slice(idx + 1).trim();
         const grammarValue = isSizingProperty(name) || name === 'overflow-anchor' || isGapRuleProperty(name) ||
           name === 'gap' || name === 'row-gap' || name === 'column-gap'
           ? value.replace(importantSuffix, '') : value;
-        if (name && value && isValidDeclarationValue(name, grammarValue)) {
+        if (name && (value || name.startsWith('--')) && isValidDeclarationValue(name, grammarValue)) {
           this._writeProperty(name, value, true);
         }
       }
@@ -87,14 +91,14 @@ export class InlineStyleDeclaration {
   get length(): number { return this._props.size; }
   item(i: number): string { return [...this._props.keys()][i] ?? ''; }
   getPropertyValue(name: string): string {
-    return (this._rawProperty(name.toLowerCase()) ?? '').replace(/\s*!\s*important\s*$/i, '');
+    return (this._rawProperty(normalizePropertyName(name)) ?? '').replace(/\s*!\s*important\s*$/i, '');
   }
   getPropertyPriority(name: string): string {
-    return /!\s*important\s*$/i.test(this._rawProperty(name.toLowerCase()) ?? '') ? 'important' : '';
+    return /!\s*important\s*$/i.test(this._rawProperty(normalizePropertyName(name)) ?? '') ? 'important' : '';
   }
   setProperty(name: string, value: string | null, priority = ''): void {
     const previous = this.cssText;
-    const norm = canonicalGapProperty(name.toLowerCase());
+    const norm = normalizePropertyName(name);
     if (value === null || value === undefined || value === '') this._deleteProperty(norm);
     else if (priority.trim() && priority.trim().toLowerCase() !== 'important' ||
              !isValidDeclarationValue(norm, isSizingProperty(norm) ? String(value).replace(importantSuffix, '') : String(value))) return;
@@ -102,7 +106,7 @@ export class InlineStyleDeclaration {
     this._invalidate(previous);
   }
   removeProperty(name: string): string {
-    const key = canonicalGapProperty(name.toLowerCase());
+    const key = normalizePropertyName(name);
     const prev = this.getPropertyValue(key);
     const previous = this.cssText;
     this._deleteProperty(key);

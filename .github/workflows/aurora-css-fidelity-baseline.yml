@@ -115,10 +115,10 @@ jobs:
               exit "$status"
             fi
           done
-      - name: Capture paired custom-property pre-fix measurements
+      - name: Run custom-property production-path regressions
         env:
           BASE_URL: http://127.0.0.1:3000
-        run: node tests/css-custom-properties.mjs --probe | tee -a css-fidelity/case-results.log
+        run: node tests/css-custom-properties.mjs | tee -a css-fidelity/case-results.log
       - name: Run controlled Aurora and Chromium differential cases
         shell: bash
         env:

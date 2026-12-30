@@ -1674,6 +1674,11 @@ export class StyleEngine {
         value = INHERITED.has(prop) ? (parentStyle?.get(prop) ?? INITIAL_VALUES[prop] ?? '') : (INITIAL_VALUES[prop] ?? '');
       } else if (!CSS_WIDE_KEYWORDS.has(value)) {
         value = this.computeValue(prop, value, resolveCtx, computed, parentStyle);
+        if (findVarFunction(item.value, 0) &&
+            (prop === 'color' || prop.endsWith('color')) &&
+            parseColor(value, undefined, computed.get('color-scheme') ?? 'normal', prop) === null) {
+          value = INHERITED.has(prop) ? (parentStyle?.get(prop) ?? INITIAL_VALUES[prop] ?? '') : (INITIAL_VALUES[prop] ?? '');
+        }
       } else {
         // A rollback with no lower-origin/layer declaration behaves as if the
         // property had no declaration here: inherited values stay inherited
@@ -1771,34 +1776,25 @@ export class StyleEngine {
 
   private substituteVariables(source: string, customProps: Map<string, string>, seen: Set<string>): string | null {
     const value = this.resolveEnvironment(source, customProps, seen);
-    if (value === null || !value.includes('var(')) return value;
+    if (value === null) return null;
     let out = '';
     let i = 0;
     while (i < value.length) {
-      const idx = value.indexOf('var(', i);
-      if (idx < 0) { out += value.slice(i); break; }
-      out += value.slice(i, idx);
-      // Encontrar el paréntesis de cierre
-      let depth = 0;
-      let j = idx + 4;
-      for (; j < value.length; j++) {
-        if (value[j] === '(') depth++;
-        else if (value[j] === ')') {
-          if (depth === 0) break;
-          depth--;
-        }
-      }
-      const inner = value.slice(idx + 4, j);
+      const call = findVarFunction(value, i);
+      if (!call) { out += value.slice(i); break; }
+      out += value.slice(i, call.start);
+      const inner = value.slice(call.open + 1, call.close);
       const commaIdx = findTopLevelComma(inner);
       const name = (commaIdx >= 0 ? inner.slice(0, commaIdx) : inner).trim();
       const fallback = commaIdx >= 0 ? inner.slice(commaIdx + 1).trim() : null;
+      if (!name.startsWith('--')) return null;
       const candidate = !seen.has(name) ? customProps.get(name) : undefined;
       const nextSeen = new Set([...seen, name]);
       let replacement = candidate === undefined ? null : this.substituteVariables(candidate, customProps, nextSeen);
       if (replacement === null && fallback !== null) replacement = this.substituteVariables(fallback, customProps, nextSeen);
-      if (replacement === null && (candidate !== undefined || fallback !== null)) return null;
-      out += replacement ?? '';
-      i = j + 1;
+      if (replacement === null) return null;
+      out += replacement;
+      i = call.close + 1;
     }
     return out;
   }
@@ -2257,9 +2253,18 @@ export class StyleEngine {
       }
     }
 
-    for (const [name, value] of [...customProps]) {
-      const resolved = this.substituteVariables(value, customProps, new Set());
+    const rawValues = new Map(customProps);
+    const cyclic = cyclicCustomPropertyNames(rawValues);
+    for (const name of cyclic) rawValues.delete(name);
+    const resolvedValues = new Map<string, string>();
+    for (const [name, value] of rawValues) {
+      const resolved = this.substituteVariables(value, rawValues, new Set());
       const result = resolved ?? this.registeredProperties.get(name)?.initialValue;
+      if (result != null) resolvedValues.set(name, result);
+    }
+    for (const name of customProps.keys()) {
+      if (cyclic.has(name)) { customProps.delete(name); continue; }
+      const result = resolvedValues.get(name) ?? this.registeredProperties.get(name)?.initialValue;
       if (result == null) customProps.delete(name);
       else customProps.set(name, result);
     }
@@ -2789,12 +2794,79 @@ export const SHORTHANDS = new Set([
 
 function findTopLevelComma(s: string): number {
   let depth = 0;
+  let quote = '';
+  let escaped = false;
   for (let i = 0; i < s.length; i++) {
+    if (escaped) { escaped = false; continue; }
+    if (s[i] === '\\') { escaped = true; continue; }
+    if (quote) { if (s[i] === quote) quote = ''; continue; }
+    if (s[i] === '"' || s[i] === "'") { quote = s[i]; continue; }
     if (s[i] === '(') depth++;
     else if (s[i] === ')') depth--;
     else if (s[i] === ',' && depth === 0) return i;
   }
   return -1;
+}
+
+function findVarFunction(source: string, from: number): { start: number; open: number; close: number } | null {
+  let quote = '';
+  let escaped = false;
+  for (let i = from; i < source.length; i++) {
+    const ch = source[i];
+    if (escaped) { escaped = false; continue; }
+    if (ch === '\\') { escaped = true; continue; }
+    if (quote) { if (ch === quote) quote = ''; continue; }
+    if (ch === '"' || ch === "'") { quote = ch; continue; }
+    if (source.slice(i, i + 4).toLowerCase() !== 'var(') continue;
+    if (i > 0 && /[\w-]/.test(source[i - 1])) continue;
+    let depth = 0, innerQuote = '', innerEscape = false;
+    for (let j = i + 4; j < source.length; j++) {
+      const inner = source[j];
+      if (innerEscape) { innerEscape = false; continue; }
+      if (inner === '\\') { innerEscape = true; continue; }
+      if (innerQuote) { if (inner === innerQuote) innerQuote = ''; continue; }
+      if (inner === '"' || inner === "'") { innerQuote = inner; continue; }
+      if (inner === '(') depth++;
+      else if (inner === ')') {
+        if (depth === 0) return { start: i, open: i + 3, close: j };
+        depth--;
+      }
+    }
+    return null;
+  }
+  return null;
+}
+
+function cyclicCustomPropertyNames(values: Map<string, string>): Set<string> {
+  const edges = new Map<string, Set<string>>();
+  for (const [name, value] of values) {
+    const refs = new Set<string>();
+    let cursor = 0;
+    while (true) {
+      const call = findVarFunction(value, cursor);
+      if (!call) break;
+      const inner = value.slice(call.open + 1, call.close);
+      const comma = findTopLevelComma(inner);
+      const ref = (comma < 0 ? inner : inner.slice(0, comma)).trim();
+      if (values.has(ref)) refs.add(ref);
+      cursor = call.start + 4;
+    }
+    edges.set(name, refs);
+  }
+  const cyclic = new Set<string>();
+  const active: string[] = [];
+  const done = new Set<string>();
+  const visit = (name: string) => {
+    if (done.has(name)) return;
+    const at = active.indexOf(name);
+    if (at >= 0) { for (const member of active.slice(at)) cyclic.add(member); return; }
+    active.push(name);
+    for (const dep of edges.get(name) ?? []) visit(dep);
+    active.pop();
+    done.add(name);
+  };
+  for (const name of values.keys()) visit(name);
+  return cyclic;
 }
 
 function rgbaStr(c: Color): string {

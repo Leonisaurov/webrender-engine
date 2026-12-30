@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "sourceDigest": "19bcda1fea99a5a9078d9310aa91bdec40c0af4a43688cd906777d660d0716fd",
+  "sourceDigest": "bf5c0d3e7e322734df9e061aedb7693364d7e9d872ee2547ab2d7a706ce0a00c",
   "groups": [
     {
       "id": "property-registry",
@@ -10,8 +10,8 @@
       "files": [
         {
           "path": "src/engine/css/cascade.ts",
-          "sha256": "39702a356013ee3438be479378ae895a9c3098d7dc3b763618865fbced1a9efd",
-          "bytes": 147121
+          "sha256": "9e13dc14416c8f96f9c50893aabc0e6e9857cc0c83773e54db13924fb6ccfdbc",
+          "bytes": 150207
         },
         {
           "path": "src/engine/css/gap-rules.ts",
@@ -20,8 +20,8 @@
         },
         {
           "path": "src/engine/css/styledecl.ts",
-          "sha256": "67f6e31507f8e5c80db51a1eb69f663371e68294c578e114b3485a04fccd07db",
-          "bytes": 10886
+          "sha256": "86bd77a5ef49d5aaddea0041387e6c3946e5ce6158872e412c2de5a40276aa21",
+          "bytes": 11064
         },
         {
           "path": "src/engine/css/supports.ts",
@@ -39,7 +39,7 @@
           "bytes": 8281
         }
       ],
-      "fingerprint": "6f0225f533583437fdfd5234cefbd0f4240fca9d46461ea114c892f4babf7efe"
+      "fingerprint": "2f09215a51ae7e186b971f79a801ddb216962299e6a26035b4b14d27aba269da"
     },
     {
       "id": "tokenization-parsing-selectors",
@@ -69,8 +69,8 @@
         },
         {
           "path": "src/engine/css/parser.ts",
-          "sha256": "4eea8c0a9be09b83dc28b5e96c69704f89d370bbed0d8626cb0cb156635138bc",
-          "bytes": 41337
+          "sha256": "894346062b1fc60c9440904c1c29f86aa0b2c6c75e16c18c3801ddf059004a2a",
+          "bytes": 41448
         },
         {
           "path": "src/engine/css/selector.ts",
@@ -88,7 +88,7 @@
           "bytes": 5514
         }
       ],
-      "fingerprint": "2e34369aa6184419fb54b7a8a1d473e0be9db3ba5dbbf2ff4f150ce96c95c7c2"
+      "fingerprint": "d215973c9d2be08fe7e31b88129e2d5d4eebe035fab68c1e50cb2c4739382c74"
     },
     {
       "id": "value-grammars",
@@ -303,8 +303,8 @@
       "files": [
         {
           "path": "src/engine/css/parser.ts",
-          "sha256": "4eea8c0a9be09b83dc28b5e96c69704f89d370bbed0d8626cb0cb156635138bc",
-          "bytes": 41337
+          "sha256": "894346062b1fc60c9440904c1c29f86aa0b2c6c75e16c18c3801ddf059004a2a",
+          "bytes": 41448
         },
         {
           "path": "src/engine/paint/painter.ts",
@@ -327,7 +327,7 @@
           "bytes": 7630
         }
       ],
-      "fingerprint": "9c1e202af3f7e23f5a5eba406dd4e0e880a65484e4e8832a084329397ea00df2"
+      "fingerprint": "b1378f200b50b5fa4d122fbf432fb27bc99560e52ab4047aa6c7b72638510c70"
     }
   ],
   "coverageVerdict": "partial: primary parse, selector, property, value and API entry points are identified; per-property consumer paths and some nested grammar branches remain unaudited"

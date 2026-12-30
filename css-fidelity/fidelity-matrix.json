@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "sourceDigest": "19bcda1fea99a5a9078d9310aa91bdec40c0af4a43688cd906777d660d0716fd",
+  "sourceDigest": "bf5c0d3e7e322734df9e061aedb7693364d7e9d872ee2547ab2d7a706ce0a00c",
   "evidenceCaseCount": 15,
   "assertionCount": 23,
   "dimensions": [
@@ -10024,8 +10024,22 @@
     {
       "inventoryId": "canonical-longhand:direction",
       "dimension": "layout-geometry",
-      "status": "PARTIAL",
-      "currentSubcases": [
+      "status": "UNTESTED",
+      "currentSubcases": [],
+      "historicalSubcases": [],
+      "staleSubcases": [
+        {
+          "assertionId": "writing-mode.block-progression",
+          "caseId": "historical:writing-mode-blocks",
+          "status": "PARTIAL",
+          "historical": true,
+          "completeDimension": false,
+          "expected": "Nine selected vertical-writing block progression cases agree with Chromium within the fixture’s 1px bounds.",
+          "observed": "Fixture reported PASS and emitted Aurora and Chromium rectangles; lineMetrics are calculated but not compared.",
+          "limitations": [
+            "This evidence concerns block rectangles only; it does not qualify text line metrics or all writing modes."
+          ]
+        },
         {
           "assertionId": "current.run-52681659222.writing-mode.block-progression",
           "caseId": "current:run-52681659222:writing-mode-blocks",
@@ -10039,23 +10053,7 @@
           ]
         }
       ],
-      "historicalSubcases": [
-        {
-          "assertionId": "writing-mode.block-progression",
-          "caseId": "historical:writing-mode-blocks",
-          "status": "PARTIAL",
-          "historical": true,
-          "completeDimension": false,
-          "expected": "Nine selected vertical-writing block progression cases agree with Chromium within the fixture’s 1px bounds.",
-          "observed": "Fixture reported PASS and emitted Aurora and Chromium rectangles; lineMetrics are calculated but not compared.",
-          "limitations": [
-            "This evidence concerns block rectangles only; it does not qualify text line metrics or all writing modes."
-          ]
-        }
-      ],
-      "staleSubcases": [],
-      "reasons": [],
-      "historicalStatus": "PARTIAL"
+      "reasons": []
     },
     {
       "inventoryId": "canonical-longhand:direction",
@@ -12850,8 +12848,22 @@
     {
       "inventoryId": "canonical-longhand:height",
       "dimension": "layout-geometry",
-      "status": "PARTIAL",
-      "currentSubcases": [
+      "status": "UNTESTED",
+      "currentSubcases": [],
+      "historicalSubcases": [],
+      "staleSubcases": [
+        {
+          "assertionId": "writing-mode.block-progression",
+          "caseId": "historical:writing-mode-blocks",
+          "status": "PARTIAL",
+          "historical": true,
+          "completeDimension": false,
+          "expected": "Nine selected vertical-writing block progression cases agree with Chromium within the fixture’s 1px bounds.",
+          "observed": "Fixture reported PASS and emitted Aurora and Chromium rectangles; lineMetrics are calculated but not compared.",
+          "limitations": [
+            "This evidence concerns block rectangles only; it does not qualify text line metrics or all writing modes."
+          ]
+        },
         {
           "assertionId": "current.run-52681659222.writing-mode.block-progression",
           "caseId": "current:run-52681659222:writing-mode-blocks",
@@ -12865,23 +12877,7 @@
           ]
         }
       ],
-      "historicalSubcases": [
-        {
-          "assertionId": "writing-mode.block-progression",
-          "caseId": "historical:writing-mode-blocks",
-          "status": "PARTIAL",
-          "historical": true,
-          "completeDimension": false,
-          "expected": "Nine selected vertical-writing block progression cases agree with Chromium within the fixture’s 1px bounds.",
-          "observed": "Fixture reported PASS and emitted Aurora and Chromium rectangles; lineMetrics are calculated but not compared.",
-          "limitations": [
-            "This evidence concerns block rectangles only; it does not qualify text line metrics or all writing modes."
-          ]
-        }
-      ],
-      "staleSubcases": [],
-      "reasons": [],
-      "historicalStatus": "PARTIAL"
+      "reasons": []
     },
     {
       "inventoryId": "canonical-longhand:height",
@@ -26091,22 +26087,10 @@
     {
       "inventoryId": "canonical-longhand:width",
       "dimension": "layout-geometry",
-      "status": "PARTIAL",
-      "currentSubcases": [
-        {
-          "assertionId": "current.run-52681659222.writing-mode.block-progression",
-          "caseId": "current:run-52681659222:writing-mode-blocks",
-          "status": "PARTIAL",
-          "historical": false,
-          "completeDimension": false,
-          "expected": "Nine selected vertical-writing block progression cases agree with Chromium within the fixture’s 1px bounds.",
-          "observed": "Exact branch run emitted PASS for vertical writing block progression against Chromium.",
-          "limitations": [
-            "This evidence concerns block rectangles only; it does not qualify text line metrics or all writing modes."
-          ]
-        }
-      ],
-      "historicalSubcases": [
+      "status": "UNTESTED",
+      "currentSubcases": [],
+      "historicalSubcases": [],
+      "staleSubcases": [
         {
           "assertionId": "writing-mode.block-progression",
           "caseId": "historical:writing-mode-blocks",
@@ -26118,9 +26102,19 @@
           "limitations": [
             "This evidence concerns block rectangles only; it does not qualify text line metrics or all writing modes."
           ]
-        }
-      ],
-      "staleSubcases": [
+        },
+        {
+          "assertionId": "current.run-52681659222.writing-mode.block-progression",
+          "caseId": "current:run-52681659222:writing-mode-blocks",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": "Nine selected vertical-writing block progression cases agree with Chromium within the fixture’s 1px bounds.",
+          "observed": "Exact branch run emitted PASS for vertical writing block progression against Chromium.",
+          "limitations": [
+            "This evidence concerns block rectangles only; it does not qualify text line metrics or all writing modes."
+          ]
+        },
         {
           "assertionId": "current.run-52701404975.sizing.layout-width",
           "caseId": "current:run-52701404975:sizing-invalid-declaration-recovery",
@@ -26134,8 +26128,7 @@
           ]
         }
       ],
-      "reasons": [],
-      "historicalStatus": "PARTIAL"
+      "reasons": []
     },
     {
       "inventoryId": "canonical-longhand:width",
@@ -26468,8 +26461,22 @@
     {
       "inventoryId": "canonical-longhand:writing-mode",
       "dimension": "layout-geometry",
-      "status": "PARTIAL",
-      "currentSubcases": [
+      "status": "UNTESTED",
+      "currentSubcases": [],
+      "historicalSubcases": [],
+      "staleSubcases": [
+        {
+          "assertionId": "writing-mode.block-progression",
+          "caseId": "historical:writing-mode-blocks",
+          "status": "PARTIAL",
+          "historical": true,
+          "completeDimension": false,
+          "expected": "Nine selected vertical-writing block progression cases agree with Chromium within the fixture’s 1px bounds.",
+          "observed": "Fixture reported PASS and emitted Aurora and Chromium rectangles; lineMetrics are calculated but not compared.",
+          "limitations": [
+            "This evidence concerns block rectangles only; it does not qualify text line metrics or all writing modes."
+          ]
+        },
         {
           "assertionId": "current.run-52681659222.writing-mode.block-progression",
           "caseId": "current:run-52681659222:writing-mode-blocks",
@@ -26483,23 +26490,7 @@
           ]
         }
       ],
-      "historicalSubcases": [
-        {
-          "assertionId": "writing-mode.block-progression",
-          "caseId": "historical:writing-mode-blocks",
-          "status": "PARTIAL",
-          "historical": true,
-          "completeDimension": false,
-          "expected": "Nine selected vertical-writing block progression cases agree with Chromium within the fixture’s 1px bounds.",
-          "observed": "Fixture reported PASS and emitted Aurora and Chromium rectangles; lineMetrics are calculated but not compared.",
-          "limitations": [
-            "This evidence concerns block rectangles only; it does not qualify text line metrics or all writing modes."
-          ]
-        }
-      ],
-      "staleSubcases": [],
-      "reasons": [],
-      "historicalStatus": "PARTIAL"
+      "reasons": []
     },
     {
       "inventoryId": "canonical-longhand:writing-mode",

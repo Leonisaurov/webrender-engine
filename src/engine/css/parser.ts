@@ -522,7 +522,8 @@ export function parseStylesheet(
     for (const raw of splitDeclarations(block)) {
       const idx = raw.indexOf(':');
       if (idx <= 0) continue;
-      const prop = canonicalGapProperty(raw.slice(0, idx).trim().toLowerCase());
+      const rawProperty = raw.slice(0, idx).trim();
+      const prop = canonicalGapProperty(rawProperty.startsWith('--') ? rawProperty : rawProperty.toLowerCase());
       let value = raw.slice(idx + 1).trim();
       let important = false;
       const impMatch = value.match(/!\s*important\s*$/i);
@@ -530,7 +531,7 @@ export function parseStylesheet(
         important = true;
         value = value.slice(0, impMatch.index).trim();
       }
-      if (prop && value && isValidDeclarationValue(prop, value)) decls.push({ prop, value, important });
+      if (prop && (value || prop.startsWith('--')) && isValidDeclarationValue(prop, value)) decls.push({ prop, value, important });
     }
     return decls;
   }

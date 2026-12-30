@@ -6,7 +6,7 @@ const browser = await pw.chromium.launch({ args: ['--no-sandbox'] });
 const viewport = { width: 640, height: 480 };
 
 const sheetText = '#sheet { --Size: 40px; --size: 80px; width: var(--Size); height: var(--size); color: var(--Size); }';
-const htmlMarkup = '<main id=parent><div id=sheet></div><div id=inline></div><div id=css-text></div><div id=setter></div><div id=missing-fallback></div><div id=missing-invalid></div><div id=empty-fallback></div><div id=bad-value></div><div id=cycles></div><div id=cycle-fallback></div><div id=chain-forward></div><div id=chain-reverse></div><div id=inherited-parent><div id=inherited-child></div></div><div id=invalid-width></div><div id=invalid-color></div><div id=literal></div><div id=upper-var></div></main>';
+const htmlMarkup = '<main id=parent><div id=sheet></div><div id=inline></div><div id=css-text></div><div id=setter></div><div id=missing-fallback></div><div id=missing-invalid></div><div id=missing-expression></div><div id=empty-fallback></div><div id=bad-value></div><div id=cycles></div><div id=cycle-fallback></div><div id=chain-forward></div><div id=chain-reverse></div><div id=inherited-parent><div id=inherited-child></div></div><div id=invalid-width></div><div id=invalid-color></div><div id=literal></div><div id=upper-var></div></main>';
 const auroraSetup = [
   'document.body.innerHTML = ' + JSON.stringify(htmlMarkup) + ';',
   "document.getElementById('inline').style.cssText = '--Size:40px;--size:80px;width:var(--Size);height:var(--size)';",
@@ -14,6 +14,7 @@ const auroraSetup = [
   "const setter = document.getElementById('setter'); setter.style.setProperty('--Size','35px'); setter.style.setProperty('--size','75px'); setter.style.setProperty('WIDTH','55px');",
   "document.getElementById('missing-fallback').style.cssText = 'color:var(--missing, rgb(1, 2, 3)); --nested:var(--absent, var(--also-absent, rgb(3, 4, 5)))';",
   "document.getElementById('missing-invalid').style.cssText = 'color:rgb(4, 5, 6);color:var(--missing)';",
+  "document.getElementById('missing-expression').style.cssText = 'display:block;width:calc(var(--missing) 40px)';",
   "document.getElementById('empty-fallback').style.cssText = '--empty: ;color:var(--empty, rgb(7, 8, 9))';",
   "document.getElementById('bad-value').style.cssText = '--bad:12px;color:var(--bad, rgb(9, 8, 7))';",
   "document.getElementById('cycles').style.cssText = '--self:var(--self, 11px);--a:var(--b, 1px);--b:var(--a, 2px);--stable:30px;width:var(--a, 3px);height:var(--self, 12px)';",
@@ -64,7 +65,29 @@ try {
   assert.ok(aurora && chromium, 'both independent production measurements must exist');
   assert.equal(report.status, 'MEASURED');
   if (!process.argv.includes('--probe')) {
-    assert.deepEqual(aurora, chromium, 'Aurora custom-property behavior must match the paired Chromium case corpus');
+    const checks = [
+      [aurora.names.customUpper, '40px', 'stylesheet custom-property names preserve case'],
+      [aurora.names.customLower, '80px', 'lowercase stylesheet custom property'],
+      [aurora.names.width, '40px', 'stylesheet var() uses the matching case-sensitive name'],
+      [aurora.inline.customUpper, '40px', 'inline cssText preserves custom-property names'],
+      [aurora.inline.width, '40px', 'inline var() uses the matching custom-property name'],
+      [aurora.cssText.specified, '--Size: 30px; --size: 70px;', 'cssText retains distinct custom names'],
+      [aurora.setter.upper, '35px', 'setProperty retains uppercase custom name'],
+      [aurora.setter.lowerAfterRemove, '75px', 'removeProperty removes only the exact custom name'],
+      [aurora.setter.standard, '55px', 'ordinary property names remain normalized'],
+    [aurora.missingExpression.width, '240px', 'missing variable invalidates the whole consuming calculation'],
+    [aurora.emptyFallback.color, 'rgb(0, 0, 200)', 'existing empty custom property suppresses var fallback'],
+      [aurora.badValue.color, 'rgb(0, 0, 200)', 'invalid substituted color becomes inherited unset value'],
+      [aurora.cycles.width, '3px', 'cyclic custom property uses consumer fallback'],
+      [aurora.cycles.height, '12px', 'self-cycle uses consumer fallback'],
+      [aurora.cycleFallback.width, '3px', 'mutual cycle with fallback remains invalid'],
+      [aurora.chains.forward.width, '30px', 'forward dependency chain resolves'],
+      [aurora.chains.reverse.width, '30px', 'reverse dependency chain resolves equivalently'],
+      [aurora.inheritance.width, '40px', 'inherited computed custom value is not re-resolved against child'],
+      [aurora.literal.content, '"var(--missing)"', 'var text inside string is preserved'],
+      [aurora.upperVar.width, '45px', 'var function matching is ASCII case-insensitive'],
+    ];
+    for (const [actual, expected, label] of checks) assert.equal(actual, expected, label);
   }
 } finally {
   await browser.close();

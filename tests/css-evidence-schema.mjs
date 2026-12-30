@@ -15,7 +15,9 @@ assert.equal(matrix.assertionCount, ledger.records.reduce((count, record) => cou
 assert.equal(matrix.rows.length, (inventory.properties.length + inventory.nonPropertySurfaces.length) * matrix.dimensions.length);
 assert.ok(matrix.rows.some(row => row.currentSubcases.length || row.staleSubcases.length || row.historicalSubcases.length));
 assert.ok(matrix.rows.some(row => row.staleSubcases.some(item => item.assertionId === 'grid-gap-decoration.pixels')));
-assert.ok(matrix.rows.some(row => row.currentSubcases.some(item => item.assertionId === 'current.run-52681659222.writing-mode.block-progression' && row.status === 'PARTIAL')));
+assert.ok(matrix.rows.some(row => [...row.currentSubcases, ...row.staleSubcases].some(item =>
+  item.assertionId === 'current.run-52681659222.writing-mode.block-progression' && item.status === 'PARTIAL')),
+  'prior writing-mode evidence remains visible when a shared source fingerprint changes');
 assert.ok(matrix.rows.some(row => row.inventoryId === 'canonical-longhand:width' && row.dimension === 'computed-value' &&
   [...row.currentSubcases, ...row.staleSubcases, ...row.historicalSubcases].some(item =>
     item.assertionId.includes('run-52701404975.parse-computed-basic') && item.status === 'FAIL')),
