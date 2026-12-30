@@ -117,6 +117,12 @@ export async function smokeLuaMiniGames(page) {
   assert.equal((await state('mine-count')).text,'10');
   await click('mine-reset');
   assert.equal(await page.evaluate(()=>window.__ENGINE__.document.getElementById('mine-board').getAttribute('data-opened')),'0');
+  // Reset moves focus off the previously clicked squares. The old
+  // focusVisible bit must not accumulate on multiple guest DOM elements.
+  const focusedCells=await page.evaluate(()=>Array.from({length:64},(_,i)=>window.__ENGINE__.document.getElementById('mine-'+(i+1))).filter(n=>n._state.focusVisible||n._state.focus).length);
+  assert.equal(focusedCells,0);
+  assert.equal(await page.evaluate(()=>window.__ENGINE__.document.getElementById('mine-reset')._state.focusVisible),true);
+  console.log('PLAYGROUND_BUSCAMINAS_FOCUS_RESET_OK');
   assert.equal(await page.evaluate(()=>window.__ENGINE__.consoleEntries.filter(e=>e.level==='error').length),0);
   // Difficulty and victory controls are visible, while flags remain hints.
   await click('mine-large');
