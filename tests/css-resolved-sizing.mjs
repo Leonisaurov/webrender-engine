@@ -39,8 +39,9 @@ try {
     const ids = ['direct', 'border-box', 'variable', 'percentage', 'font-relative', 'viewport-relative', 'transformed', 'no-box', 'logical', 'min-constrained', 'max-constrained', 'fractional', 'contents', 'inline'];
     const values = Object.fromEntries(ids.map(id => [id, guest(`(() => { const e=document.getElementById('${id}'),s=getComputedStyle(e),r=e.getBoundingClientRect(); return {specified:e.style.width,inline:e.style.getPropertyValue('width'),computed:s.width,property:s.getPropertyValue('width'),height:s.height,minWidth:s.minWidth,maxWidth:s.maxWidth,inlineSize:s.inlineSize,inlineSizeProperty:s.getPropertyValue('inline-size'),blockSize:s.blockSize,blockSizeProperty:s.getPropertyValue('block-size'),rect:[r.width,r.height]}; })()`)]));
     const info = window.__ENGINE__.getComputedStyleInfo(window.__ENGINE__.document.getElementById('direct'));
-    return { values, rawDiagnostic: info?.computed?.width };
+    return { values, rawDiagnostic: info?.computed?.width, directInfo: info };
   });
+  console.log(`CSS_RESOLVED_SIZING=${JSON.stringify(result)}`);
 
   assert.equal(result.values.direct.specified, 'calc(40px + 60px)');
   assert.equal(result.values.direct.inline, 'calc(40px + 60px)');
