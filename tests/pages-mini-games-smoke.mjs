@@ -79,7 +79,8 @@ export async function smokeLuaMiniGames(page) {
   }
   const fit=()=>page.evaluate(()=>{
     const d=window.__ENGINE__.document,b=d.getElementById('mine-board')._primaryBox;
-    const cells=Array.from({length:64},(_,i)=>d.getElementById('mine-'+(i+1))._primaryBox);
+    const size=Number(d.getElementById('mine-board').getAttribute('data-size'));
+    const cells=Array.from({length:size*size},(_,i)=>d.getElementById('mine-'+(i+1))._primaryBox);
     return {board:{x:b.x,y:b.y,w:b.width,h:b.height},minX:Math.min(...cells.map(c=>c.x)),maxX:Math.max(...cells.map(c=>c.x+c.width)),minY:Math.min(...cells.map(c=>c.y)),maxY:Math.max(...cells.map(c=>c.y+c.height))};
   });
   const assertFit=async()=>{const f=await fit();assert.ok(f.minX>=f.board.x+3&&f.maxX<=f.board.x+f.board.w-3&&f.minY>=f.board.y+3&&f.maxY<=f.board.y+f.board.h-3,JSON.stringify(f));};
@@ -94,13 +95,14 @@ export async function smokeLuaMiniGames(page) {
   console.log('PLAYGROUND_BUSCAMINAS_GRID_OK');
   await click('mine-1');
   assert.ok((await state('mine-1')).cls.includes('open'));
-  assert.ok(parseInt((await state('mine-safe')).text)>=4,'First mine and its neighbors are safe; flood opens them');
+  assert.ok(Number(await page.evaluate(()=>window.__ENGINE__.document.getElementById('mine-board').getAttribute('data-opened')))>=4,'First mine and its neighbors are safe; flood opens them');
   const closed=await page.evaluate(()=>Array.from({length:64},(_,i)=>i+1).find(i=>window.__ENGINE__.document.getElementById('mine-'+i).getAttribute('class').includes('closed')));
   assert.ok(closed,'There must be closed cells after first reveal');
   // Right click toggles a flag even while the dig mode is active.
   await click('mine-'+closed,2);
   assert.ok((await state('mine-'+closed)).cls.includes('flagged'));
-  assert.equal((await state('mine-count')).text,'9');
+  assert.equal((await state('mine-count')).text,'10');
+  assert.equal(await page.evaluate(()=>window.__ENGINE__.document.getElementById('mine-board').getAttribute('data-flags')),'1');
   await click('mine-'+closed,2);
   assert.ok((await state('mine-'+closed)).cls.includes('closed'));
   assert.equal((await state('mine-count')).text,'10');
@@ -108,12 +110,37 @@ export async function smokeLuaMiniGames(page) {
   await click('mine-flag');
   await click('mine-'+closed);
   assert.ok((await state('mine-'+closed)).cls.includes('flagged'));
-  assert.equal((await state('mine-count')).text,'9');
+  assert.equal((await state('mine-count')).text,'10');
+  assert.equal(await page.evaluate(()=>window.__ENGINE__.document.getElementById('mine-board').getAttribute('data-flags')),'1');
   await click('mine-'+closed);
   assert.ok((await state('mine-'+closed)).cls.includes('closed'));
   assert.equal((await state('mine-count')).text,'10');
   await click('mine-reset');
-  assert.equal((await state('mine-safe')).text,'0 / 54');
+  assert.equal(await page.evaluate(()=>window.__ENGINE__.document.getElementById('mine-board').getAttribute('data-opened')),'0');
   assert.equal(await page.evaluate(()=>window.__ENGINE__.consoleEntries.filter(e=>e.level==='error').length),0);
+  // Difficulty and victory controls are visible, while flags remain hints.
+  await click('mine-large');
+  await page.waitForFunction(()=>window.__ENGINE__.document.getElementById('mine-board').getAttribute('data-size')==='12' && window.__ENGINE__.document.getElementById('mine-144')._primaryBox,null,{timeout:5000});
+  await page.evaluate(()=>new Promise(resolve=>setTimeout(resolve,350)));
+  await assertFit();
+  assert.equal((await state('mine-count')).text,'25');
+  await page.evaluate(()=>{const field=document.getElementById('play-lua');field.value='math.random=function(a,b) return a end\n'+field.value;field.dispatchEvent(new Event('input',{bubbles:true}));document.getElementById('play-run').click();});
+  await page.waitForFunction(()=>window.__ENGINE__?.ready&&window.__ENGINE__.document?.getElementById('mine-board')?.getAttribute('data-size')==='8'&&!document.getElementById('play-run').disabled,null,{timeout:30000});
+  await click('mine-small');
+  await page.waitForFunction(()=>window.__ENGINE__.document.getElementById('mine-board').getAttribute('data-size')==='6',null,{timeout:5000});
+  await page.evaluate(()=>new Promise(resolve=>setTimeout(resolve,350)));
+  await assertFit();
+  assert.equal((await state('mine-count')).text,'5');
+  await click('mine-1');
+  const mineIndices=[3,4,5,6,9];
+  for(const i of mineIndices)await click('mine-'+i,2);
+  assert.equal(await page.evaluate(()=>window.__ENGINE__.document.getElementById('mine-board').getAttribute('data-state')),'playing');
+  for(let i=1;i<=36;i++)if(!mineIndices.includes(i)&&(await state('mine-'+i)).cls.includes('closed'))await click('mine-'+i);
+  await page.waitForFunction(()=>window.__ENGINE__.document.getElementById('mine-board').getAttribute('data-state')==='won',null,{timeout:5000});
+  assert.match((await state('mine-status')).text,/GANASTE/);
+  assert.equal(await page.evaluate(()=>window.__ENGINE__.document.getElementById('mine-reset').getAttribute('data-state')),'won');
+  await click('mine-replay');
+  assert.equal(await page.evaluate(()=>window.__ENGINE__.document.getElementById('mine-board').getAttribute('data-state')),'ready');
+  console.log('PLAYGROUND_BUSCAMINAS_DIFFICULTY_WIN_OK');
   console.log('PLAYGROUND_BUSCAMINAS_OK');
 }
