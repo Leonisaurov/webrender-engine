@@ -14,12 +14,12 @@ node "$repo/scripts/patch-lua-string-budget.mjs" "$lua/lstrlib.c" "$work/lstrlib
 mapfile -t lua_sources < <(find "$lua" -maxdepth 1 -type f -name '*.c' ! -name lua.c ! -name luac.c ! -name ltests.c ! -name onelua.c ! -name lstrlib.c | sort)
 sources=("${lua_sources[@]}" "$work/lstrlib-budget.c" "$quickjs/quickjs.c" "$quickjs/libregexp.c" "$quickjs/libunicode.c" "$quickjs/dtoa.c" "$repo/android/runtime/native/lua_host.c")
 for source in "${sources[@]}"; do
-  "$cc" -std=gnu11 -D_GNU_SOURCE -DLUA_COMPAT_5_3 -O0 -I"$lua" -I"$quickjs" -I"$repo/src/engine/lua/wasm" \
+  "$cc" -std=gnu11 -D_GNU_SOURCE -DLUA_COMPAT_5_3 -DAURORA_NATIVE_LUA_TEST=1 -O0 -I"$lua" -I"$quickjs" -I"$repo/src/engine/lua/wasm" \
     -c "$source" -o "$work/$(basename "$source").o"
 done
 ar rcs "$work/libnative-lua-smoke.a" "$work"/*.o
 for test in lua-native-host-smoke lua-native-engine-smoke; do
-  "$cc" -std=gnu11 -I"$quickjs" "$repo/scripts/$test.c" "$work/libnative-lua-smoke.a" \
+  "$cc" -std=gnu11 -DAURORA_NATIVE_LUA_TEST=1 -I"$quickjs" "$repo/scripts/$test.c" "$work/libnative-lua-smoke.a" \
     -lm -lpthread -ldl -o "$work/$test"
 done
 "$work/lua-native-host-smoke"

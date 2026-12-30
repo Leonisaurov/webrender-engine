@@ -5,14 +5,17 @@
 #include <stdlib.h>
 #include <string.h>
 int aurora_install_native_lua(JSContext *ctx, JSValueConst global);
+#ifdef AURORA_NATIVE_LUA_TEST
+int aurora_native_lua_test_tagged_handles(JSContext *ctx);
+#endif
 
 static const char program[] =
 "const assert = (value, message) => { if (!value) throw Error(message); };\n"
 "const bytes = source => Uint8Array.from([...source].map(ch => ch.charCodeAt(0))).buffer;\n"
-"let module, retains = 0, releases = 0, title = 'native';\n"
+"let module, retains = 0, releases = 0, title = 'native', callbackStates = [];\n"
 "const callbacks = {\n"
 "  auroraWebDispatch(state, op) {\n"
-"    if (op === 2) throw Error('native host error');\n"
+"    if (op === 2) throw Error('native host error'); callbackStates.push(state); assert(Number.isSafeInteger(state) && state>0,'opaque callback token');\n"
 "    assert(module._lua_tointegerx(state, 1, 0) === 9223372036854775807n, 'integer ABI');\n"
 "    module._lua_pushinteger(state, 13n); return 1;\n"
 "  },\n"
@@ -28,7 +31,7 @@ static const char program[] =
 "  auroraReleaseHandle(state, id) { assert(id === 7, 'release id'); releases++; },\n"
 "};\n"
 "module = __auroraNativeLuaModule(callbacks);\n"
-"const L = module._aurora_lua_create(); assert(L > 0, 'native state');\n"
+"const L = module._aurora_lua_create(); assert(L === 1, 'opaque native state ID');\n"
 "assert(module._aurora_lua_register_interface(L, 'Element', 1), 'element interface');\n"
 "assert(module._aurora_lua_push_object(L, 7, 'Element'), 'element wrapper');\n"
 "module._lua_setglobal(L, 'element');\n"
@@ -37,10 +40,10 @@ static const char program[] =
 "module._aurora_lua_register_global(L, 'hostFail', 2);\n"
 "const run = source => module._aurora_lua_load_bytes(L, bytes(source), '@native-smoke.lua', 1);\n"
 "const err = () => String.fromCharCode(...new Uint8Array(module._aurora_lua_read_bytes(L, -1, 4096)));\n"
-"const status = run('assert(_VERSION == \"Lua 5.4\"); assert(os == nil and io == nil and debug == nil and loadfile == nil); assert(element == same); assert(element.textContent == \"native\"); element.textContent = \"updated\"; assert(element.textContent == \"updated\"); assert(hostCall(9223372036854775807) == 13); local ok,e = pcall(hostFail); assert(not ok and tostring(e):find(\"native host error\",1,true))');\n"
+"const status = run('assert(_VERSION == \"Lua 5.4\"); assert(os == nil and io == nil and debug == nil and loadfile == nil); assert(element == same); assert(element.textContent == \"native\"); element.textContent = \"updated\"; assert(element.textContent == \"updated\"); assert(hostCall(9223372036854775807) == 13); coroutine.wrap(function() assert(hostCall(9223372036854775807) == 13) end)(); local ok,e = pcall(hostFail); assert(not ok and tostring(e):find(\"native host error\",1,true))');\n"
 "assert(status === 0, 'Lua host binding: ' + (status ? err() : '')); assert(title === 'updated' && retains === 1, 'identity and mutation');\n"
-"const T = module._lua_newthread(L); const ref = module._aurora_lua_reference(L, -1); module._lua_settop(L, 0);\n"
-"assert(module._aurora_lua_load_bytes(T, bytes('coroutine.yield(77); return 88'), '@task.lua', 0) === 0, 'thread load');\n"
+"let expiredCallback=false; try{module._lua_gettop(callbackStates[1]);}catch{expiredCallback=true;} assert(callbackStates[0]===L && expiredCallback,'transient coroutine token lifetime'); const T = module._lua_newthread(L); assert(T > L && T !== callbackStates[1], 'opaque coroutine ID'); const ref = module._aurora_lua_reference(L, -1); module._lua_settop(L, 0);\n"
+"assert(module._aurora_lua_load_bytes(T, bytes('assert(hostCall(9223372036854775807) == 13); coroutine.yield(77); return 88'), '@task.lua', 0) === 0, 'thread load');\n"
 "const first = module._aurora_lua_resume_native(T, L, 0); assert(first[0] === 1 && first[1] === 1 && module._lua_tointegerx(T, -1, 0) === 77n, 'coroutine yield');\n"
 "module._lua_settop(T, 0); const second = module._aurora_lua_resume_native(T, L, 0); assert(second[0] === 0 && module._lua_tointegerx(T, -1, 0) === 88n, 'coroutine resume');\n"
 "module._aurora_lua_unref(L, ref); assert(run('element=nil; same=nil') === 0, 'release source');\n"
@@ -49,13 +52,20 @@ static const char program[] =
 "assert(run('while true do end') !== 0 && err().includes('Lua instruction budget exceeded'), 'instruction budget');\n"
 "assert(run('local s = string.rep(\"x\", 13*1024*1024)') !== 0, 'memory quota');\n"
 "assert(run('assert(2+2==4)') === 0, 'runtime recovery after Lua errors');\n"
-"module._aurora_lua_close(L); assert(module._aurora_lua_create() > 0, 'fresh state');\n"
+"module._aurora_lua_close(L); const reopened=module._aurora_lua_create(); assert(reopened > T, 'fresh nonreused state ID'); let stale=false; try{module._lua_gettop(L);}catch{stale=true;} assert(stale,'expired state rejected');\n"
 "module = null; 1;\n";
 
 int main(void) {
     JSRuntime *rt = JS_NewRuntime();
     JSContext *ctx = rt ? JS_NewContext(rt) : NULL;
     if (!ctx) return 1;
+#ifdef AURORA_NATIVE_LUA_TEST
+    if (!aurora_native_lua_test_tagged_handles(ctx)) {
+        fprintf(stderr, "Synthetic tagged native Lua state/function identity roundtrip failed\n");
+        JS_FreeContext(ctx); JS_FreeRuntime(rt); return 1;
+    }
+    puts("ANDROID_NATIVE_LUA_TAGGED_POINTER_OK");
+#endif
     JS_SetMemoryLimit(rt, 32 * 1024 * 1024);
     JS_SetMaxStackSize(rt, 1024 * 1024);
     JSValue global = JS_GetGlobalObject(ctx);

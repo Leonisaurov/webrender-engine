@@ -80,7 +80,7 @@ interface TimerRecord {
 
 interface LuaFunctionToken {
   readonly __auroraLuaFunction: true;
-  readonly pointer: number;
+  readonly pointer: number | bigint;
   readonly reference: number;
   activeCalls: number;
   retainedUses: number;
@@ -447,7 +447,7 @@ export class LuaScriptRuntime implements LuaBindingContext {
   private readonly objectHandles = new WeakMap<object, number>();
   private readonly objectsByHandle = new Map<number, object>();
   private readonly objectHandleReferences = new Map<number, number>();
-  private readonly functionTokens = new Map<number, LuaFunctionToken>();
+  private readonly functionTokens = new Map<number | bigint, LuaFunctionToken>();
   private readonly listenerRecords = new Set<ListenerRecord>();
   private readonly activeMediaQueryLists = new Set<LuaMediaQueryListFacade>();
   private readonly mutationObservers = new Map<number, LuaMutationObserverRecord>();
@@ -2275,7 +2275,7 @@ export class LuaScriptRuntime implements LuaBindingContext {
 
   private getFunctionToken(state: number, index: number): LuaFunctionToken {
     const module = this.module!;
-    const pointer = Number(module._lua_topointer(state, index));
+    const pointer = module._lua_topointer(state, index) as number | bigint;
     if (!pointer) throw new Error('invalid Lua function reference');
     let token = this.functionTokens.get(pointer);
     if (!token) {

@@ -19,61 +19,128 @@
 
 typedef struct ActiveLuaCall {
     lua_State *L;
+    uint32_t id;
     struct ActiveLuaCall *previous;
 } ActiveLuaCall;
+
+typedef struct {
+    lua_State *L;
+    uint32_t id;
+} NativeLuaThread;
 
 typedef struct {
     JSContext *ctx;
     JSValue callbacks;
     lua_State *main;
-    lua_State *threads[MAX_NATIVE_LUA_THREADS];
+    uint32_t main_id;
+    uint32_t next_state_id;
+    NativeLuaThread threads[MAX_NATIVE_LUA_THREADS];
     ActiveLuaCall *active;
     int calls;
 } NativeLuaModule;
 
 
 static intptr_t lua_address(lua_State *L) { return (intptr_t)(uintptr_t)L; }
-static JSValue pointer_value(JSContext *ctx, const void *ptr) {
-    uintptr_t address = (uintptr_t)ptr;
-    if (address > UINT64_C(9007199254740991))
-        return JS_ThrowRangeError(ctx, "Native Lua pointer exceeds exact host integer range");
-    return JS_NewInt64(ctx, (int64_t)address);
+/* Android AArch64 may return top-byte-tagged heap pointers. Never mask the
+ * tag or send a raw address as a JS Number. State IDs are opaque, per-module,
+ * monotonic and never reused; only the trusted native table retains pointers. */
+static uint32_t next_state_id(NativeLuaModule *module) {
+    if (module->next_state_id >= INT32_MAX) return 0;
+    return ++module->next_state_id;
 }
-
-static int state_allowed(NativeLuaModule *module, lua_State *L) {
+static uint32_t lookup_state_id(NativeLuaModule *module, lua_State *L) {
     if (!L || !module->main) return 0;
-    if (L == module->main) return 1;
+    if (L == module->main) return module->main_id;
     for (size_t i = 0; i < MAX_NATIVE_LUA_THREADS; i++)
-        if (module->threads[i] == L) return 1;
+        if (module->threads[i].L == L) return module->threads[i].id;
     for (ActiveLuaCall *call = module->active; call; call = call->previous)
-        if (call->L == L) return 1;
+        if (call->L == L) return call->id;
     return 0;
 }
-
+static lua_State *state_from_id(NativeLuaModule *module, uint32_t id) {
+    if (!id || !module->main) return NULL;
+    if (module->main_id == id) return module->main;
+    for (size_t i = 0; i < MAX_NATIVE_LUA_THREADS; i++)
+        if (module->threads[i].id == id) return module->threads[i].L;
+    for (ActiveLuaCall *call = module->active; call; call = call->previous)
+        if (call->id == id) return call->L;
+    return NULL;
+}
 static lua_State *read_state(JSContext *ctx, NativeLuaModule *module, JSValueConst value) {
-    uint64_t address;
-    if (JS_ToIndex(ctx, &address, value) < 0) return NULL;
-    lua_State *L = (lua_State *)(uintptr_t)address;
-    if (!state_allowed(module, L)) {
-        JS_ThrowTypeError(ctx, "Unknown or expired native Lua state");
-        return NULL;
+    // State IDs are always provided by this module, not page Lua.
+    uint64_t id;
+    if (!JS_IsNumber(value)) {
+        JS_ThrowTypeError(ctx, "Invalid native Lua state token"); return NULL;
     }
+    if (JS_ToIndex(ctx, &id, value) < 0) return NULL;
+    lua_State *L = id <= INT32_MAX ? state_from_id(module, (uint32_t)id) : NULL;
+    if (!L) JS_ThrowTypeError(ctx, "Unknown or expired native Lua state");
     return L;
 }
-
-static int remember_thread(NativeLuaModule *module, lua_State *thread) {
+static uint32_t remember_thread(NativeLuaModule *module, lua_State *thread) {
+    size_t available = MAX_NATIVE_LUA_THREADS;
     for (size_t i = 0; i < MAX_NATIVE_LUA_THREADS; i++) {
-        if (module->threads[i] == thread) return 1;
-        if (!module->threads[i]) { module->threads[i] = thread; return 1; }
+        if (module->threads[i].L == thread) return module->threads[i].id;
+        if (!module->threads[i].L && available == MAX_NATIVE_LUA_THREADS) available = i;
     }
-    return 0;
+    if (available == MAX_NATIVE_LUA_THREADS) return 0;
+    uint32_t id = next_state_id(module);
+    if (!id) return 0;
+    module->threads[available] = (NativeLuaThread){ thread, id };
+    return id;
 }
-
 static void forget_thread(NativeLuaModule *module, lua_State *thread) {
     if (!thread) return;
     for (size_t i = 0; i < MAX_NATIVE_LUA_THREADS; i++)
-        if (module->threads[i] == thread) module->threads[i] = NULL;
+        if (module->threads[i].L == thread) module->threads[i] = (NativeLuaThread){NULL, 0};
 }
+
+/* Function identity remains an exact unsigned BigInt in the privileged
+ * shared Lua runtime (never visible to a Lua or JavaScript guest). */
+static JSValue function_identity(JSContext *ctx, const void *pointer) {
+    return JS_NewBigUint64(ctx, (uint64_t)(uintptr_t)pointer);
+}
+
+#ifdef AURORA_NATIVE_LUA_TEST
+/* Synthetic high-bit tags exercise the exact native map, not a dereference.
+ * They also exercise the exact function BigInt boundary used by production. */
+int aurora_native_lua_test_tagged_handles(JSContext *ctx) {
+#if UINTPTR_MAX > UINT32_MAX
+    uintptr_t main_bits = UINT64_C(0xab00000012345678);
+    uintptr_t thread_bits = UINT64_C(0xcd00000012345678);
+    lua_State *main = (lua_State *)main_bits;
+    lua_State *thread = (lua_State *)thread_bits;
+    NativeLuaModule fake = {0};
+    fake.main = main;
+    fake.main_id = next_state_id(&fake);
+    uint32_t id = remember_thread(&fake, thread);
+    if (!id || id == fake.main_id ||
+        (uintptr_t)state_from_id(&fake, fake.main_id) != main_bits ||
+        (uintptr_t)state_from_id(&fake, id) != thread_bits ||
+        lookup_state_id(&fake, thread) != id) return 0;
+    forget_thread(&fake, thread);
+    if (state_from_id(&fake, id) || lookup_state_id(&fake, thread)) return 0;
+    uint32_t next = remember_thread(&fake, thread);
+    if (!next || next == id || (uintptr_t)state_from_id(&fake, next) != thread_bits) return 0;
+    // Test transient coroutine IDs and reuse rejection without touching memory.
+    lua_State *transient = (lua_State *)(uintptr_t)UINT64_C(0xef00000011223344);
+    ActiveLuaCall active = { transient, next_state_id(&fake), NULL };
+    fake.active = &active;
+    if (state_from_id(&fake, active.id) != transient || lookup_state_id(&fake, transient) != active.id) return 0;
+    fake.active = NULL;
+    if (state_from_id(&fake, active.id)) return 0;
+    JSValue identity = function_identity(ctx, thread);
+    int64_t recovered = 0;
+    int valid = JS_IsBigInt(identity) && JS_ToBigInt64(ctx, &recovered, identity) == 0 &&
+        (uint64_t)recovered == (uint64_t)thread_bits;
+    JS_FreeValue(ctx, identity);
+    return valid;
+#else
+    (void)ctx;
+    return 1; // Non-Android 32-bit host lacks top-byte tags.
+#endif
+}
+#endif
 
 /* JS exceptions are consumed before producing a Lua error. In particular,
  * no JS temporary or callback frame is live when lua_error may longjmp. */
@@ -84,10 +151,16 @@ static int invoke_host(lua_State *L, const char *name, int operation, int result
         return 0;
     }
     JSContext *ctx = module->ctx;
-    ActiveLuaCall active = { L, module->active };
+    uint32_t id = lookup_state_id(module, L);
+    if (!id) id = next_state_id(module);
+    if (!id) {
+        if (result_count) return luaL_error(L, "Native Lua state token space exhausted");
+        return 0;
+    }
+    ActiveLuaCall active = { L, id, module->active };
     module->active = &active;
     JSValue fn = JS_GetPropertyStr(ctx, module->callbacks, name);
-    JSValue args[] = { pointer_value(ctx, L), JS_NewInt32(ctx, operation) };
+    JSValue args[] = { JS_NewInt32(ctx, (int32_t)id), JS_NewInt32(ctx, operation) };
     JSValue result = JS_IsException(fn) || JS_IsException(args[0])
         ? JS_EXCEPTION : JS_Call(ctx, fn, JS_UNDEFINED, 2, args);
     JS_FreeValue(ctx, fn);
@@ -140,6 +213,7 @@ static void close_module_state(NativeLuaModule *module) {
          * all handles. Never run JS callbacks during QuickJS GC. */
         lua_State *L = module->main;
         module->main = NULL;
+        module->main_id = 0;
         memset(module->threads, 0, sizeof(module->threads));
         aurora_lua_set_native_host(lua_address(L), NULL);
         aurora_lua_close(lua_address(L));
@@ -244,7 +318,6 @@ static void perform_operation(lua_State *L, void *opaque) {
     int i = a->ints[1], j = a->ints[2];
     if (!lua_checkstack(L, 32)) luaL_error(L, "Lua stack limit exceeded");
 #define RETURN_INT(value) a->result = JS_NewInt64(ctx, (int64_t)(value)); return
-#define RETURN_PTR(value) a->result = pointer_value(ctx, (value)); return
     switch (a->op) {
         case OP_FORCE_GC: RETURN_INT(aurora_lua_force_gc(state));
         case OP_BEGIN_GC: RETURN_INT(aurora_lua_begin_handle_gc_window(state, (uint32_t)i));
@@ -308,8 +381,8 @@ static void perform_operation(lua_State *L, void *opaque) {
             uint32_t *handle = lua_touserdata(L, i);
             RETURN_INT(handle && lua_rawlen(L, i) == sizeof(*handle) ? *handle : 0);
         }
-        case OP_TOTHREAD: RETURN_PTR(lua_tothread(L, i));
-        case OP_TOPOINTER: RETURN_PTR(lua_topointer(L, i));
+        case OP_TOTHREAD: RETURN_INT(lookup_state_id(a->module, lua_tothread(L, i)));
+        case OP_TOPOINTER: a->result = function_identity(ctx, lua_topointer(L, i)); return;
         case OP_GETGLOBAL: RETURN_INT(lua_getglobal(L, a->strings[1]));
         case OP_SETGLOBAL: lua_setglobal(L, a->strings[1]); return;
         case OP_PUSHNIL: lua_pushnil(L); return;
@@ -327,15 +400,15 @@ static void perform_operation(lua_State *L, void *opaque) {
         case OP_RAWGET: RETURN_INT(lua_rawget(L, i));
         case OP_NEWTHREAD: {
             lua_State *thread = lua_newthread(L);
-            if (!remember_thread(a->module, thread)) luaL_error(L, "Native Lua task limit exceeded");
-            RETURN_PTR(thread);
+            uint32_t id = remember_thread(a->module, thread);
+            if (!id) luaL_error(L, "Native Lua task limit exceeded");
+            RETURN_INT(id);
         }
         case OP_XMOVE:
             if (j < 0 || !lua_checkstack(a->other, j)) luaL_error(L, "Lua coroutine stack limit exceeded");
             lua_xmove(L, a->other, j); return;
         default: a->result = JS_ThrowInternalError(ctx, "Unknown native Lua operation"); return;
     }
-#undef RETURN_PTR
 #undef RETURN_INT
 }
 
@@ -349,12 +422,15 @@ static JSValue native_lua_operation(JSContext *ctx, JSValueConst this_val,
     if ((size_t)argc < strlen(signature)) return JS_ThrowTypeError(ctx, "Missing native Lua arguments");
     if (op == OP_CREATE) {
         if (module->main) return JS_ThrowTypeError(ctx, "Native Lua state is already initialized");
+        uint32_t id = next_state_id(module);
+        if (!id) return JS_ThrowRangeError(ctx, "Native Lua state token space exhausted");
         intptr_t state = aurora_lua_create();
         if (state) {
             module->main = (lua_State *)(uintptr_t)state;
+            module->main_id = id;
             aurora_lua_set_native_host(state, module);
         }
-        return pointer_value(ctx, module->main);
+        return JS_NewInt32(ctx, state ? (int32_t)id : 0);
     }
     if (op == OP_REGISTRY_INDEX) return JS_NewInt32(ctx, LUA_REGISTRYINDEX);
     if (op == OP_INSTRUCTION_LIMIT) return JS_NewInt32(ctx, aurora_lua_instruction_limit());
