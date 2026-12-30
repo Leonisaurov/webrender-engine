@@ -1,44 +1,60 @@
-# JS-0A capability summary
+# JS-0A source inventory summary
 
-All counts are derived from `docs/js-fidelity/inventory.json` by `scripts/validate-js-fidelity-inventory.mjs`.
+All totals below are derived from `inventory.json` by `scripts/validate-js-fidelity-inventory.mjs`. The row count is an inventory record count, not a count of independent supported Web APIs. CSS property accessors, constants and wrapper rows are included.
 
 | Dimension | Count |
 | --- | ---: |
-| Parent families | 7 |
+| Families | 7 |
 | Interface groups | 61 |
-| Individual member rows | 1,745 |
-| Implemented on both platforms | 977 |
-| Web-only implemented | 501 |
-| Android-only implemented | 132 |
-| Conditional or partial platform rows | 134 |
-| Absent on both platforms | 1 |
-| Member rows with an existing test reference | 11 |
-| Implemented member/platform pairs without dynamic execution evidence | 2,754 |
-| Generated binding tables | 7 |
+| Member rows | 1,750 |
+| Canonical methods | 435 |
+| Canonical accessors | 835 |
+| Constants | 329 |
+| Other member/property/global-function rows | 71 |
+| Aliases explicitly marked | 0 |
+| Constructors | 80 |
+| CSSStyleDeclaration accessor rows | 685 |
+| Conditional member rows | 134 |
+| Publicly exposed on at least one platform by source classification | 1,750 |
+| Explicitly internal-only member rows | 0 |
+| Rows with an existing test reference | 11 |
+| Member/platform records pending dynamic execution | 2,759 |
+| Generated binding table declarations | 7 |
+| Generated tables currently source-reconciled by validator | 1 (Canvas, four platform registries) |
 
-## Per-family counts
+`Other member/property/global-function rows` is the disjoint sum of `member`, `property`, and `global function` kinds. `Publicly exposed` includes implemented, partial and conditional installation on either platform. `Member/platform records pending dynamic execution` counts each source-present web or Android row separately; it is not a member count. No aliases are currently identified as aliases in the schema; that does not prove that the source has no semantic alias relationships.
 
-| Family | Members | Web implemented | Web conditional | Android implemented | Android conditional | Android absent | Existing-test referenced members |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Runtime and ECMAScript | 61 | 33 | 0 | 59 | 0 | 2 | 1 |
-| DOM and document | 182 | 109 | 0 | 177 | 1 | 4 | 4 |
-| Events and interaction | 25 | 20 | 0 | 25 | 0 | 0 | 2 |
-| CSSOM and geometry | 726 | 726 | 0 | 726 | 0 | 0 | 2 |
-| Network, resources and state | 46 | 32 | 0 | 45 | 0 | 1 | 2 |
-| Graphics | 567 | 554 | 0 | 72 | 0 | 495 | 0 |
-| Media | 138 | 15 | 123 | 5 | 32 | 101 | 0 |
+## Implementation totals by family
 
-`absent` is a source disposition for the inspected guest path, not a runtime failure. `conditional` means installation depends on a subsystem or host capability. `source-inspected` does not prove descriptor fidelity or standards conformance. The test-reference count includes only rows with a concrete existing test path and assertion locator; it is not an assertion that all semantics of those rows are covered.
+Numbers are implemented member rows, web / Android. Conditional and absent rows are reported separately in the JSON summary.
 
-## Generated surfaces
+| Family | Members | Web implemented | Android implemented | Conditional rows (either platform) | Existing-test referenced rows |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Runtime and ECMAScript | 61 | 33 | 59 | 0 | 1 |
+| DOM and document | 182 | 109 | 177 | 1 | 4 |
+| Events and interaction | 25 | 20 | 25 | 0 | 2 |
+| CSSOM and geometry | 726 | 726 | 726 | 0 | 2 |
+| Network, resources and state | 51 | 32 | 51 | 0 | 2 |
+| Graphics | 567 | 554 | 71 | 0 | 0 |
+| Media | 138 | 15 | 5 | 134 | 0 |
 
-- CSSStyleDeclaration camelCase and kebab-case accessors expand from the exact source universe in `cssPropsForBindings()`: `INITIAL_VALUES`, `SHORTHANDS`, explicit additions, and `gapPropertyAliases`. Both platform guest exposure paths are linked.
-- CanvasRenderingContext2D members are expanded from the web `METHODS`/`PROPS` sets and reconciled against Android `canvasMethods`/`canvasProperties`.
-- WebGL methods and constants are expanded from `GL_METHODS`, the `plain`, `create`, `objectMethods`, `specials`, and `constants` source registries, including `TEXTURE0` through `TEXTURE31`.
-- WebGPU wrapper methods and usage constants are individually listed.
-- Media rows cover direct media-element fields plus stream, track, audio and capability registrations. Conditional installers and the member-level gap are documented in findings.
-- Android DOM presence names are expanded from the `nodeHas` source table. Dynamic `on*` handler properties remain a prefix rule.
+Across platforms, 976 rows are implemented on both, 502 are web-only, 138 Android-only, and 134 have conditional/partial platform status. These categories are not a universal partition because conditional rows can overlap with a status on the other platform. No row is absent on both platforms.
 
-## Current universe limits
+## Inventory changes from checkpoint bd52854
 
-This inventory captures source-backed public registration/forwarding paths and does not claim exhaustive inherited descriptors, all options/return/error semantics, or runtime verification. Remaining unaudited source surfaces are explicitly listed in `findings.md`; those omissions block JS-0A completion. ECMAScript intrinsic capabilities are kept in the JS-0B execution register rather than fabricated from a spec list.
+- Expanded the prior 1,745 rows to 1,750 (+5) by adding source-present Android Request/Response body methods (`bytes`, `blob`, `formData`) that were missing from the member universe.
+- Added an explicit coverage disposition to every row: 11 `assertion-referenced`, 1,734 `no-known-coverage`.
+- Corrected `XMLHttpRequest.open` and `.send` locators to owner-qualified class ranges on both platforms. The prior locators pointed at dialog `open` attribute logic and `navigator.sendBeacon`.
+- Reclassified Android `CanvasRenderingContext2D.direction` from implemented to absent based on the source guest property allowlist. This changes shared implemented from 977 to 976 and web-only from 501 to 502.
+- Corrected the existing `Response.blob()` row: Android implements it at guest bootstrap line 908; web does not. Android-only implemented rises from 132 to 138 after adding five Android body methods and correcting blob.
+- Added four source registry extraction descriptors for Canvas and stricter execution-evidence validation.
+
+## Generated source surfaces
+
+Canvas web methods/properties and Android methods/properties are parsed from their exact source sets and checked against platform-specific inventory membership. Other generated table declarations remain an audit register; their prior expansion descriptions are not machine-verified. See the stable dispositions in `findings.md`. In particular, CSS source-universe membership, WebGL/WebGPU/media sets, Android nodeHas property names and its dynamic handler prefix still need reproducible source-derived manifests and validation.
+
+## Static versus dynamic evidence
+
+`source-inspected` says a registration/forwarding source path was inspected. It does not assert that descriptors, inheritance, options, coercion, errors or execution conform. No member is dynamically verified in this inventory. The exact candidate/runtime identity and outcome are required by the validator before a future `dynamically-verified` claim can be accepted.
+
+JS-0A remains incomplete because explicit web/Android bootstrap, WebGPU, Media, RPC and generated-table census surfaces remain open. The remaining list and stable IDs are in `findings.md`.

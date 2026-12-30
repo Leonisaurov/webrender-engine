@@ -1,48 +1,37 @@
-# Aurora Phase XVI-JS ledger
+# Aurora Phase XVI-JS engineering ledger
 
-## JS-0 baseline snapshot
+## JS-0A source-census checkpoint
 
-Status: **JS-0A partial source inventory; not complete**.
+- Qualified base/current main: `8fcc3f17b4af3e30f375fb623f7a76d5a68f193a`.
+- Previous accepted source-inventory checkpoint: `bd52854b8e3577ed743653b405f7064bc43b7a18`.
+- Current working branch: `consolidation/js-fidelity`.
+- CSS branch is separate and read-only for this task. Its ref was fetched before work; no checkout, merge or edits were made to it.
+- Branch history is preserved and changes are additive. No force push is used.
 
-The working branch starts at `8fcc3f17b4af3e30f375fb623f7a76d5a68f193a`, which is both the verified `origin/main` and the exact source SHA specified for this assignment. The requested branch did not exist at preflight. The checkout was clean, and no JS-fidelity pull request was found. Phase XV consolidation commit `b6b613f258edab8553f4340fafb2b23284ee8f9c` is the second parent of the qualified merge.
+## Scope and verdict
 
-The preliminary seven-row taxonomy has been extended to 1,745 member rows, 61 interface groups and seven generated-table registrations. Runtime facts and known assertion locations are recorded, and a validator with seven negative self-tests has been added. This remains a partial source inventory: the full Android bootstrap, WebGPU object fields, all Media guest members, exact descriptors, and complete member-to-test mapping are not fully enumerated. See `findings.md` for the exact audit gaps. No Test262, WPT, differential, native Android or candidate-SHA regression baseline has run; those are later qualification work, separate from the remaining JS-0A source audit.
+**JS-0A is incomplete.** This increment fixes the verified XMLHttpRequest provenance errors, adds owner-qualified evidence and negative regressions, reconciles the four Canvas method/property source tables, makes the Android Canvas `direction` omission explicit, adds per-member coverage dispositions, and gives every known census surface a stable ID/disposition. The remaining explicitly enumerable source surfaces are still listed as open in `findings.md`; static completion cannot be claimed.
 
-## Verified source facts
+The inventory now has 7 families, 61 interface groups and 1,750 member rows (up five from 1,745). Totals in `inventory.json` are validator-derived. The five additions are Android Request/Response body methods `bytes`, `blob`, and `formData`; the prior Response.blob row was corrected to Android implemented/web absent. Android `CanvasRenderingContext2D.direction` is absent because the guest property proxy allowlist omits it. Shared implemented is now 976, web-only 502, Android-only 138.
 
-| Area | Evidence | Status |
-| --- | --- | --- |
-| Web QuickJS wrapper | `quickjs-emscripten` and `@jitl/quickjs-wasmfile-release-sync` resolve to 0.32.0 in `bun.lock` | Source/lockfile verified |
-| Web variant | `RELEASE_SYNC`; WASM loaded from `/engine-wasm/quickjs.wasm` | Source verified |
-| Web limits | 256 MiB memory, 1 MiB stack, 2,000 ms interrupt budget | Source verified |
-| Web lifecycle | Runtime and context created lazily; `dispose()` aborts fetches and disposes bindings, handles, and VM | Source inspection only |
-| ES modules | `evalModule()` delegates to script evaluation; ES module imports are not supported by this variant | Source verified |
-| Android QuickJS-NG | Smoke script pins `6ec23107805f2bec02cd06d70eceee037c6095b9` | Script pin verified |
-| Android build flags | CMake disables libc, examples, CLI, install; static library is linked into JNI | Source verified |
-| Android native conformance | Existing instrumentation evidence is historical base evidence only; this branch has not run native instrumentation | Pending |
-| WASM provenance | Shipped artifact SHA-256 is recorded in `runtime-provenance.md`; build path selects `@jitl/quickjs-wasmfile-release-sync` | Distribution match/upstream revision not established |
+## Source-backed fixes
 
-## JS-0A source-inventory blockers
+- `XMLHttpRequest.open`: web `src/engine/js/runtime.ts:2837`, Android `android/engine/guest-runtime.ts:935`.
+- `XMLHttpRequest.send`: web `src/engine/js/runtime.ts:2872`, Android `android/engine/guest-runtime.ts:938`.
+- The prior web `open` reference pointed at dialog attribute logic; prior web/Android `send` references pointed at `navigator.sendBeacon`.
+- Validator provenance now supports owner, exact member key, class source range and installation route. Network Headers/Request/Response/XMLHttpRequest member references are scoped to their class ranges. Candidate negative tests reject each erroneous XMLHttpRequest locator.
+- Dynamic verification requires evidence ID, candidate SHA, outcome and runtime identity; historical evidence requires its source SHA.
 
-1. Android bootstrap class/prototype members, WebGPU object fields, and full Media wrapper members remain incompletely enumerated.
-2. Web constructor/bootstrap descriptors and all RPC-to-guest mappings need source-level reconciliation.
-3. Existing assertion mapping is incomplete beyond 11 member rows.
+## Generated sources and validation
 
-## Later qualification blockers
+The four Canvas registries are extracted from their exact source declarations. The validator reports missing inventory names, unexpected source names and duplicate names separately. Other generated table declarations are explicitly open; the manifest descriptions do not substitute for reproducible extraction.
 
-1. No executable Test262 harness or selected Test262 cases have been added or run against Aurora's guest runtime.
-2. No WPT selection, runner, or Aurora-versus-pinned-Chromium differential has been executed.
-3. No structured network/lifecycle fixture baseline or harness-integrity fault injection has been run.
-4. Member descriptors and behavior still require execution-backed inventory checks, including the additional source census gaps above.
-5. No JS-0 candidate-SHA cumulative Core/Lua workflow has run, and no CI evidence exists for this branch.
-6. Android-native execution for this candidate remains pending.
-7. No JS-1 defects have been qualified with reproducible baseline results; the candidate register is intentionally empty pending execution evidence.
+The source-surface register is required by validator and checked against stable required IDs, so recomputing summary totals cannot hide a missing register entry. Each member must state `assertion-referenced` or `no-known-coverage`. Those dispositions describe known source evidence only and are not execution results.
 
-## Next qualification sequence
+Focused local checks use Node without Bun install, browser, build or Android emulator. The dedicated CI workflow is `.github/workflows/js-fidelity-inventory-validation.yml`, Node 22, and runs on this branch. Run and job identifiers plus checked-out SHA are to be recorded after observing the actual Actions result; no CI claim is made before then.
 
-1. Implement and fault-inject the bounded guest-runtime Test262/WPT runners and evidence schema.
-2. Expand `inventory.json` from the current family-level map using source scans and controlled guest probes, retaining explicit omissions.
-3. Execute every selected case on the candidate commit in bounded CI and preserve artifacts even for conformance failures.
-4. Run the required existing web regressions on the exact candidate source SHA; allow existing required workflows, including Android, to run unchanged.
-5. Record CI run/job IDs, artifacts, counts, failures, and exact checked-out SHAs before deciding whether the evidence is stable enough for a draft PR.
+## Preserved provenance and later work
 
+Runtime limits, package pins, WASM SHA/size/Git blob, QuickJS upstream identity gap, Android-native status and Test262/WPT revisions are maintained in `runtime-provenance.md` and `reproducibility.json`. Test262 and WPT revisions remain pinned. No corpus, native candidate runtime, JS-0B, JS-0C or JS-1 work was started.
+
+Required outstanding census groups have stable IDs and explicit dispositions in `findings.md`: web and Android bootstrap members, WebGPU fields/overloads, Media GUEST registrations, scripting/Android RPC ownership, CSS and other generated registries, broad common-name source audit, and mapping all already-identified assertion blocks. Dynamic descriptor, coercion, error, async, platform-parity and intrinsic probes are separately listed there for later subdivisions.

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { validateInventory } from '../scripts/validate-js-fidelity-inventory.mjs';
+import { reconcileGeneratedMembers, validateInventory } from '../scripts/validate-js-fidelity-inventory.mjs';
 
 const baseline = JSON.parse(await readFile(new URL('../docs/js-fidelity/inventory.json', import.meta.url), 'utf8'));
 const copy = () => structuredClone(baseline);
@@ -23,5 +23,14 @@ test('rejects missing source files', async () => rejects(x => { x.members[0].web
 test('rejects nonexistent test references', async () => rejects(x => { x.members[0].web.tests = [{ path: 'tests/not-a-real-test.mjs', line: 1, coverage: 'direct-assertion', assertion: 'invented' }]; }, 'missing test path'));
 test('rejects invalid status values', async () => rejects(x => { x.members[0].web.implementation = 'verified-ish'; }, 'invalid/missing implementation status'));
 test('rejects missing required fields', async () => rejects(x => { delete x.members[0].normative; }, 'missing required field normative'));
-test('rejects unsupported verification claims without test evidence', async () => rejects(x => { x.members[0].web.verification = 'dynamically-verified'; x.members[0].web.tests = []; }, 'dynamically-verified requires a real test/evidence reference'));
+test('rejects unsupported verification claims without execution evidence', async () => rejects(x => { x.members[0].web.verification = 'dynamically-verified'; x.members[0].web.tests = [{ path: 'tests/features.mjs', line: 1, coverage: 'direct-assertion', assertion: 'source exists' }]; }, 'dynamically-verified requires execution evidenceId'));
+test('rejects XMLHttpRequest.open provenance at the unrelated dialog open attribute', async () => rejects(x => { const m=x.members.find(m=>m.id==='network.xmlhttprequest.open'); const r=m.web.source[0]; r.line=802; r.binding.range=[802,802]; }, 'owner-qualified binding key XMLHttpRequest.open not found'));
+test('rejects XMLHttpRequest.send provenance at navigator.sendBeacon on web and Android', async () => rejects(x => { const m=x.members.find(m=>m.id==='network.xmlhttprequest.send'); m.web.source[0].line=1872; m.web.source[0].binding.range=[1872,1872]; m.android.source[0].line=725; m.android.source[0].binding.range=[725,725]; }, 'owner-qualified binding key XMLHttpRequest.send not found'));
+test('rejects missing required source-surface coverage', async () => rejects(x => { x.sourceSurfaces=x.sourceSurfaces.filter(s=>s.id!=='JS0A-SURF-RPC'); }, 'missing required source surface JS0A-SURF-RPC'));
+test('rejects generated registry members not represented in inventory', async () => rejects(x => { const m=x.members.find(m=>m.interface==='CanvasRenderingContext2D'&&m.member==='save'&&m.web.implementation==='implemented'); m.web.implementation='absent'; m.web.source=[]; m.web.verification='not-executed'; m.web.limitations=['negative validator fixture']; }, 'unexpected source members: save'));
+test('generated-table reconciliation reports missing, unexpected, and duplicate names independently', () => {
+  assert.deepEqual(reconcileGeneratedMembers(['known','known','source-only'], ['known','inventory-only']), {
+    duplicates:['known'], missing:['inventory-only'], unexpected:['source-only'],
+  });
+});
 test('rejects inconsistent summary totals', async () => rejects(x => { x.summary.counts.members++; }, 'inconsistent totals: summary.counts.members'));

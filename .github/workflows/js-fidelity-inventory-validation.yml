@@ -1,0 +1,30 @@
+name: JS fidelity inventory validation
+
+on:
+  push:
+    branches: [consolidation/js-fidelity]
+  pull_request:
+    branches: [main]
+    paths:
+      - 'docs/js-fidelity/**'
+      - 'scripts/validate-js-fidelity-inventory.mjs'
+      - 'tests/js-fidelity-inventory-validator.mjs'
+      - '.github/workflows/js-fidelity-inventory-validation.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  inventory:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate source inventory
+        run: node scripts/validate-js-fidelity-inventory.mjs
+      - name: Run inventory integrity tests
+        run: node --test tests/js-fidelity-inventory-validator.mjs
+      - name: Check whitespace errors
+        run: git diff --check

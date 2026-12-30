@@ -1,36 +1,45 @@
-# JS-0A source findings and open inventory work
+# JS-0A final source census findings
 
-## Corrected facts
+## Corrected source provenance
 
-- Android guest stack is 512 KiB (`NativeQuickJsRuntime.DEFAULT_GUEST_STACK_LIMIT_BYTES`), not 256 KiB.
-- Generic Java defaults are 32 MiB/512 KiB/250 ms. `AuroraNativePageLoader` creates the browser engine runtime with 64 MiB and the generic 512 KiB stack, then uses a 40,000 ms evaluation budget. The JNI page guest is configured from 16 MiB/512 KiB/250 ms defaults, subject to native caps. These values reach different consumers.
-- `tests/js-idl-bindings.mjs` does not exist and is no longer referenced as a test.
-- Network implementation is `src/engine/network.ts`, with binary/resource transport in `src/engine/media/transport.ts`; no `src/engine/network/` directory exists.
-- The package lock resolves QuickJS wrapper/core/distribution packages to 0.32.0. This does not identify the embedded upstream QuickJS revision.
+- `network.xmlhttprequest.open`: web source is the `open(method, url, async)` method at `src/engine/js/runtime.ts:2837`; Android is `android/engine/guest-runtime.ts:935`. Both now carry owner-qualified `XMLHttpRequest` class ranges.
+- `network.xmlhttprequest.send`: web source is the `send(body)` method at `src/engine/js/runtime.ts:2872`; Android is `android/engine/guest-runtime.ts:938`. Both now carry owner-qualified `XMLHttpRequest` class ranges.
+- The old web locator at line 802 was dialog `show()` logic checking the `open` attribute. The old web line 1872 and Android line 725 are `navigator.sendBeacon` registrations.
+- A Canvas table cross-check found `CanvasRenderingContext2D.direction` listed in Android inventory evidence even though the Android `canvasProperties` guest allowlist omits it. Android is now `absent`, with an `absence-proof` reference to the allowlist and a limitation explaining proxy behavior.
+- Reconciliation of Android `Request`/`Response` guest classes found the existing `Response.blob()` row incorrectly absent on Android and five omitted source members: `Request.bytes/blob/formData` and `Response.bytes/formData`. These five were added as Android-only methods with owner-qualified class ranges. No production files changed.
 
-## Artifact provenance
+## Stable source-surface register
 
-`public/engine-wasm/quickjs.wasm` rehashes to SHA-256 `105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232`, 503,134 bytes, Git blob `1815757b9a01a3e9a2eac80fc6e6ef3a6db566b9`. `scripts/build.mjs` copies it to `dist/engine-wasm/quickjs.wasm`. Separately, the installed package's `dist/emscripten-module.wasm` is copied to `dist/assets/emscripten-module.wasm` if present. Dependencies are absent here, so the package/artifact byte comparison is pending JS-0B. No provenance match is claimed.
+| ID | Surface | Disposition | Evidence / remaining work |
+| --- | --- | --- | --- |
+| JS0A-SURF-ANDROID-BOOTSTRAP | Android guest classes, prototypes, collections, CSSOM, observers, parser, Blob/File/streams and event constructors | **open: explicitly enumerable members remain unaudited** | `android/engine/guest-runtime.ts` contains embedded bootstrap source, many one-line class declarations and descriptor/factory paths. Existing interface rows do not exhaust these owner/member scopes. Needs a dedicated extraction pass with owner ranges and complete per-interface member tables. |
+| JS0A-SURF-WEB-BOOTSTRAP | Web constructors and bootstrap prototypes/accessors/constants | **open: explicit registration reconciliation incomplete** | `src/engine/js/runtime.ts` and injected source modules have separate host registrations, guest code, accessors and constructor assignments. Existing rows do not provide exhaustive owner-qualified routes or inheritance. |
+| JS0A-SURF-WEBGPU | WebGPU object fields and factory-returned wrappers | **open: fields/overloads not fully enumerated** | `src/engine/graphics/webgpu.ts` GUEST wrapper and host `GPURegistry`/RPC implementation require member-by-member reconciliation for adapter/device, buffer/texture, queue, encoders, passes, pipelines and factory return objects. |
+| JS0A-SURF-MEDIA | Audio, stream, track and media capability bindings | **open: full GUEST surfaces not reconciled** | `src/engine/media/audio-bindings.ts`, `stream-bindings.ts`, `track-bindings.ts` and installers need exhaustive methods/accessors, inherited EventTarget, indexes, event handlers, conditions and host operation mappings. |
+| JS0A-SURF-RPC | Scripting and Android host RPC dispatch | **open: guest-to-host operation map incomplete** | `src/engine/scripting/` and `android/engine/entry.ts` require a complete mapping of public registrations to consumers, separate from internal services and Lua-shared contracts. |
+| JS0A-SURF-GEN-CSS | CSSStyleDeclaration generated property universe | **partially accounted; not machine-reconciled** | Existing table documents INITIAL_VALUES, SHORTHANDS, explicit additions and gap aliases; exact source-derived manifest is not yet checked by the validator. CSS implementation registry remains owned by the CSS workstream. |
+| JS0A-SURF-GEN-CANVAS | CanvasRenderingContext2D METHODS/PROPS and Android equivalents | **closed for the four explicit registries** | Validator parses the source set literals separately for web methods/properties and Android methods/properties, then checks missing and unexpected member names against platform inventory status. Duplicate source names fail. |
+| JS0A-SURF-GEN-OTHER | WebGL, WebGPU, Media and Android nodeHas generated/prefix tables | **open: source-to-row reconciliation incomplete** | Existing rows describe registries, but the validator does not yet reproduce each source set and separately reject missing, unexpected and duplicate members. Dynamic on* prefix is source-backed but needs its own rule schema. |
+| JS0A-SURF-COLLISION | Common member names and source ownership | **partially corrected; audit remains open** | XHR open/send regressions now reject unrelated dialog and sendBeacon lines. Generic first-match evidence for other recurring names is not globally converted to owner-qualified binding context. |
+| JS0A-SURF-COVERAGE | Existing test assertion mapping | **honest coverage disposition present; mapping incomplete** | Every member row says `assertion-referenced` or `no-known-coverage`. Eleven rows have exact test references. The coverage document identifies additional assertion blocks that have not all been projected to individual rows. |
 
-## Audited and enumerated surfaces
+## Generated table reconciliation results
 
-- Web's explicit `defineNodeProperties()` method, accessor and structural-reference registrations.
-- Android's explicit `nodeMethods` guest RPC allowlist and `nodeHas` property-name table, including its `on*` dynamic prefix rule.
-- Public guest globals and constructors found in the web and Android bootstrap paths.
-- CSSStyleDeclaration property accessors generated from the full `cssPropsForBindings()` source universe: `INITIAL_VALUES`, `SHORTHANDS`, explicit additions and gap aliases, in kebab and camel forms.
-- Canvas 2D source `METHODS`/`PROPS`, reconciled with Android `canvasMethods`/`canvasProperties`.
-- WebGL method and constant tables, including generated texture units, and WebGPU wrapper methods/usage constants.
-- Selected EventTarget/Event, MutationObserver, Range/Selection, tree traversal, fetch/storage/URL, media stream/track/audio/capability interfaces. Conditional subsystem install is represented separately from member existence.
+The validator currently performs exact extraction for the four Canvas registries: web `METHODS`, web `PROPS`, Android `canvasMethods`, and Android `canvasProperties`. For each it checks actual source names against implemented/partial/conditional member names on the corresponding platform; it emits separate missing and unexpected lists and rejects duplicate names. The inventory now records these extraction descriptors in `generatedTables[].sourceRegistries`.
 
-## Remaining source-census gaps blocking JS-0A
+The other six generated table entries do not yet have source-derived manifests enforced by the validator. Their current expansion descriptions must not be interpreted as proof of full reconciliation. This is a JS-0A source-census blocker.
 
-1. The entire Android guest bootstrap class/prototype surface is not yet enumerated member-by-member. This includes detailed members/descriptors/options for DOM collections, CSSOM rule/stylesheet facades, ResizeObserver/IntersectionObserver, DOMParser, Blob/File/streams, and all event constructor prototypes. The direct globals and DOM proxy tables are inventoried, but that is not a complete class-member census.
-2. WebGPU object fields and all device/pass/encoder wrapper properties need a final source-by-source reconciliation against the bundled `GUEST` source; the current method/constant rows do not represent every object field or overload.
-3. Media member rows identify key registries, but the full `GUEST_AUDIO_SOURCE`, stream and track surfaces need exhaustive member extraction, including inherited EventTarget members, indexed accessors and event handler attributes.
-4. The Web runtime's constructor/class bootstrap members and direct descriptors need the same exhaustive enumeration as Android. Source method/accessor rows do not imply descriptor parity.
-5. `src/engine/scripting/` host contracts and `android/engine/entry.ts` native RPC services are linked for Fetch and summarized in shared contracts, but the full RPC operation/member-to-guest mapping has not been inventoried.
-6. Exact member-to-assertion coverage is sparse: 11 rows currently have existing-test references. The coverage document records other real assertion blocks by file/line but those have not all been projected onto member rows.
+## Dynamic probe register for JS-0B/JS-0C
 
-These are source-audit gaps, not reasons to wait for Test262/WPT execution. They mean JS-0A is still incomplete. The validator currently proves schema, IDs, parent families, source/test paths and line references, allowed statuses, evidence rules, generated count consistency, and required family presence. It does not prove semantic completeness of the source census.
+| Probe ID | Runtime-dependent category | Required execution evidence |
+| --- | --- | --- |
+| JS0-DYN-DESCRIPTORS | Property descriptors and constructor/prototype ownership | On each real WASM/Android guest: own names, descriptors, enumerability, writability, configurability, prototype identity and constructor relationships for each inventoried interface. |
+| JS0-DYN-COERCION | Coercion, option dictionaries and overload dispatch | Positive and negative argument matrices, omitted/default arguments, primitive/object coercion, supported overload and option cases, with exact outcomes and exception name. |
+| JS0-DYN-ERRORS | Exception types, state guards and resource limits | Invalid receiver/state/argument cases, exact error classes/names, and boundary values for source-documented limits. |
+| JS0-DYN-ASYNC | Promise, observer, event and fetch completion/order | Bounded host-controlled fixtures recording completion, callback/event order, cancellation and teardown. |
+| JS0-DYN-PARITY | Web/Android guest differences and conditional installers | Same fixture and assertions on actual WASM and native Android runtime; record only source-declared platform differences as expected. |
+| JS0-DYN-INTRINSICS | Effective ECMAScript intrinsic set | Run selected pinned Test262 cases in Aurora's actual QuickJS WASM guest, with harness includes, strictness, negative phase, async completion and realm prerequisites recorded per case. |
 
-No production behavior was changed. No Test262 or WPT execution was attempted. Native Android verification remains pending for later qualification.
+## Completion boundary
+
+Static analysis legitimately leaves descriptor values, runtime prototype identity, coercion/exception behavior and language conformance for later execution. The explicitly enumerable source surfaces listed as open above are different: they still require source audit, so JS-0A remains incomplete. No production semantics, QuickJS artifacts, or resource limits were changed. Test262/WPT/native candidate execution has not started.
