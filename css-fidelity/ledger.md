@@ -417,3 +417,97 @@ CSS-1C is complete for the scoped findings and representative cases above. CSS-1
 The next bounded CSS-1E work should first measure and then address the remaining registered typed computed-value serialization cases (relative and absolute non-pixel lengths, percentage/length-percentage calculations, and other already-supported typed syntax), while reconciling the `cascade.ts`, web `runtime.ts`, and Android guest-runtime overlaps with the active JS branch. Do not broaden registration grammar or start CSS-2 layout work in that increment.
 
 CSS-1D is complete for the listed measured findings and selected behavior. The exact branch-checkout CSS run is `52818022471` on `0aa048e`; cumulative PR synthetic qualification is `0aa4cc45a0a8f6b1108caf60efa156d301b241b8` with all five controls successful. No CSS-1E or CSS-2 implementation work is included.
+
+### CSS-1D qualification count correction
+
+The final CSS-1D cumulative PR qualification recorded above was Core/Lua run `52819654088`, with **31/31 jobs passed**, not 30. The complete job-name set was checked against CSS-1C and no job was missing. The full npm suite passed **152/152**. Android run `52819654142` emitted `QUICKJS_INSTRUMENTATION_OK`; artifact `18269746946` preserves its result. This corrects the preceding checkpoint's count and does not replace its historical text.
+
+## Phase XVI-CSS-1E — Registered typed length computation and shared CSSOM contracts
+
+### Checkpoint and verified source state
+
+- Common foundation: `8fcc3f17b4af3e30f375fb623f7a76d5a68f193a`.
+- Starting branch head: `cc7f860ddbda6e09162c60c99011677a9302d31c`.
+- Starting CSS-1D executable candidate: `0aa048eb52d96aeb57a482139e95d4d33f5eeb5d`.
+- CSS-1D final evidence head: `cc7f860ddbda6e09162c60c99011677a9302d31c`.
+- CSS-1D final synthetic PR checkout: `e3ef927568a6af3daf1d12177e4fbaa3deb039e0`.
+- CSS-1D candidate and final-head CSS qualification were `52818022471` / artifact `18269226588`, and `52819640255` / artifact `18268059649` respectively. Its final PR controls were CSS `52819654069`, Core/Lua `52819654088` (31/31 jobs; npm 152/152), Graphics `52819654282`, Media `52819654729`, and Android `52819654142` (artifact `18269746946`). All five controls passed. Android output included `QUICKJS_INSTRUMENTATION_OK`.
+- Initial remote main remained `8fcc3f17b4af3e30f375fb623f7a76d5a68f193a`. The JavaScript branch was rechecked at `0f9342eb4591d257583b9a9072b4f2c56f6cf773`; no files were modified on that branch.
+
+### Findings and production correction
+
+Pre-fix paired production-path measurements were captured by CSS run `52824753077`, artifact `18271807107`, checkout `e80e3fd8157caf1114d0a4d10497335787d527a5`. The measurement-only fixture completed on Aurora and independent Chromium pages. It recorded these concrete differences:
+
+- Registered `<length>` `1in` and a `var()`-substituted `2.54cm` exposed their authored units in Aurora (`1in`, `2.54cm`) while Chromium exposed `96px`; their ordinary width consumers already laid out at `96px`.
+- A registered `2em` on a 20px-font parent exposed `2em` in Aurora. On a 10px-font child the inherited token was reinterpreted as `20px` for width, while Chromium inherited the parent's computed `40px` and used `40px`.
+- Registered `<percentage>` values were retained and produced the expected different used widths in 200px and 400px containing blocks. A mixed `calc(10px + 25%)` already produced the correct 60px used width in a 200px block, but Aurora preserved authored operand order in its computed CSSOM string while Chromium serialized `calc(25% + 10px)`.
+- The unregistered `2em` control correctly remained a raw token value and resolved against its consuming element.
+
+The root cause was that registered serialization lacked an element `ResolveContext`, and the engine had one raw custom-property map serving both internal diagnostics and typed computed values. `computeCustomProperties()` ran before the element font size was known, so typed relative values could not be frozen in their declaration element's context and an inherited raw `em` could be consumed in the child's context.
+
+CSS now keeps `ComputedStyle.customProps` as the raw/internal diagnostic map and stores registered typed computed values separately in `registeredCustomProps`. A context-aware serializer reuses Aurora's existing `resolveLength()` for already-supported length units; it simplifies additive registered percentage and length-percentage expressions while preserving unresolved percentages. Inheriting registered values are carried from the parent's computed map, and normal-property declarations are re-substituted after the registered typed map is ready. The shared `StyleEngine.getComputedCustomPropertyValue(style, name)` exposes the registered computed representation through the existing web and Android adapters. Unregistered token serialization remains separate.
+
+No production source changes were made to web `runtime.ts` or Android `guest-runtime.ts`; both CSS-branch adapters already delegate custom-property reads to the CSS-owned helper. The existing internal `customProps` calc diagnostic expectation remains unchanged.
+
+### Paired regression and WPT evidence
+
+The new fixture `tests/css-registered-lengths.mjs` measures Aurora and Chromium at a 640x480 viewport and DPR 1, using local elements and controlled font-size values. Its 37 field assertions cover:
+
+- `1in` initial value and `2.54cm` through `var()`, both computed as `96px` and consumed as 96px width.
+- `em` and `rem`, local override, a registered value referencing another registered relative value, inherited value across differing parent/child font sizes, and a non-inheriting registration.
+- An unregistered `2em` control retained as `2em` and consumed at the element's font size.
+- Registered `calc(10% + 20%)` computed as `30%`, consumed as 60px and 120px under 200px and 400px containing blocks.
+- Registered initial `calc(1in + 10% + 4px)` computed as `calc(10% + 100px)` and consumed as 120px under a 200px containing block.
+
+All 37 new field assertions passed in both Aurora and Chromium on the exact candidate. Expected/Aurora/Chromium values are retained in case-level evidence. The adapted upstream cases are pinned to WPT commit `542a238f92a317d1c6bb0e4a172f8d75904b3435`, path `css/css-properties-values-api/registered-property-initial.html`, and cover the upstream initial-value assertions for `1in`, `calc(10% + 20%)`, and `calc(1in + 10% + 4px)`. The test is an Aurora guest-visible adaptation, not direct full-file WPT execution. The pinned CSS Properties and Values API, CSS Values and Units, CSS Custom Properties, CSSOM resolved-values, and CSS Sizing references are recorded in `normative-references.json`.
+
+The previous 11-case differential corpus remains intact and passed. The prior `tests/property-syntax.mjs`, sizing validation, resolved sizing, custom-property, registered-property, gap decoration, multicolumn, and vertical writing fixtures also passed on the final exact CSS candidate. Existing CSS-1A/1B/1C/1D assertions were not weakened.
+
+### Evidence accounting and reproducibility
+
+- Inventory scope remains **538 records**: 376 property records and 162 non-property records. The property census remains 297 canonical longhands, 2 draft properties, 73 shorthands, 3 aliases, and 1 additional recognition key. No property or value family was added.
+- The persistent evidence ledger now contains **21 case records and 41 assertion groups** across 4,842 matrix rows. The three new current assertion groups are scoped `PARTIAL`; the pre-fix diagnostic is preserved as historical, measurement-only evidence and is not misrepresented as an executed failing assertion. The derived matrix currently has 3 PARTIAL rows and 4,839 UNTESTED rows. It has 105 stale source-linked subcases, including retained historical records whose source groups changed; none are promoted to current qualification.
+- `npm run inventory:css`, `npm run check:css-inventory`, `npm run derive:css-evidence`, `npm run check:css-evidence`, `npm run test:css-evidence` (17 checks), `npm run test:css-differential-schema` (18 checks), `node --check tests/css-registered-lengths.mjs`, and `git diff --check` passed locally. The CSS workflow performed the production build, typecheck through applicable cumulative controls, focused browser fixtures, and the differential run.
+- An intermediate candidate `158312936e5411d87db80b38d2870992b28fae90` failed the existing property-syntax test because the first implementation overwrote the raw internal `customProps` diagnostic with the typed value. The correction separated the maps and the existing test passed on the next candidate.
+- Candidate `68793dc222ebcdce141410f415ce59c1482cc671` reached the new fixture but failed its test assertion because the report read inherited `--e-rel` where it intended to inspect the non-inheriting property. The fixture was corrected to measure `--e-noninherit` separately; this was a harness expectation error, not an engine discrepancy.
+- Candidate `911f1eba2428a366900e478665df135e515547c6` failed deterministic inventory validation because the generated README text was manually edited without updating its generator. The wording was moved into `scripts/css-inventory.mjs`, inventory outputs were regenerated, and the next exact candidate passed deterministic validation.
+
+### JavaScript integration handoff
+
+The inspected JavaScript branch at `0f9342eb4591d257583b9a9072b4f2c56f6cf773` retained foundation versions of `cascade.ts`, `runtime.ts`, `android/engine/guest-runtime.ts`, `styledecl.ts`, and `parser.ts`; it did not independently edit these shared files. The CSS-owned computed map and helper are documented in `docs/css-fidelity/js-integration-handoff-1e.md`, along with expected adapter ordering and post-integration regression requirements. This increment did not modify, rebase, cherry-pick into, or push the JavaScript branch. Joint integration remains a later gate.
+
+### Qualification identities and acceptance verdict
+
+- Exact executable/evidence candidate: `16cc2bd8192b7167215f1ca777ab34661775dbb9`.
+- Exact branch CSS workflow: run `52825958469`, success, artifact `18271948389` (SHA-256 `68de274d749063aa584f5c3a84036099b1ee3bd74f39631585b9a06f5dccd213`). Checkout and measurement target were the exact candidate SHA above. The case report records Chromium `158.0.8127.0`, Node `v22.23.5`, Bun `1.4.5`, viewport 640x480, and DPR 1.
+- PR CSS run `52825970976` passed on synthetic merge checkout `a192548be378e2fbe720a8a4719a2df65f102f53`, associated with PR head `16cc2bd8192b7167215f1ca777ab34661775dbb9`; artifact `18270769727`.
+- Core/Lua run `52825970954` passed, with 31/31 jobs successful and the npm suite at 152/152. Graphics `52825971088` and Media `52825971011` passed on the same PR head. Android run `52825971053` is still running at this checkpoint; CSS-1E closure remains pending its outcome.
+
+Acceptance status at this checkpoint:
+
+1. Source hypotheses: measured through actual Aurora guest and separate Chromium paths; absolute non-pixel serialization, relative context/inheritance, and mixed-expression CSSOM differences were confirmed. Selected percentage used behavior was already correct.
+2. Confirmed typed length/percentage defects: corrected for the tested paths using existing engine-owned value resolution.
+3. Selected absolute, relative, percentage, and additive length-percentage values: pass.
+4. Registered inheritance and unregistered token-stream behavior: pass for selected cases.
+5. CSSOM and ordinary width consumers: agree for selected cases, including two percentage bases.
+6. Previous CSS-1A through CSS-1D controls and both registration entry points: focused controls pass; no expectations were weakened.
+7. Shared web/Android adapter contract: existing helper contract preserved; Android host and native integration result is pending.
+8. Before/after, normative, and WPT adaptation provenance: recorded.
+9. Inventory scope and persistent evidence: preserved; current evidence remains scoped PARTIAL, not blanket qualified.
+10. Exact-candidate CSS and all non-Android cumulative controls: pass. Final CSS-1E closure awaits automatic Android completion.
+
+Remaining limitations: nonlinear registered length-percentage functions and untested accepted math-function serialization remain unchanged; registered values used to compute the element's own `font-size` are not re-evaluated after typed normalization; pseudo-element registered relative values and broader font/container-dependent cases are untested. These are not claimed as conformant. The next bounded CSS-1 increment should measure those dependencies before implementation; no CSS-1F or CSS-2 work is included here.
+
+### CSS-1E final candidate evidence correction
+
+The exact executable candidate is `93566943979cd23a5f23a01376c0b17aceade721`. Its direct branch CSS run `52827823641` passed and published artifact `18271398761`. The run built Aurora, validated the inventory/evidence, ran existing focused fixtures and all 11 controlled differential cases, measured registered typed lengths, checked the Android guest computed-style adapter, required the evidence files, and uploaded the artifact. Checkout identity and measurement target are the candidate SHA above. The PR synthetic checkout was `99e6526a813bdd03bfcfb01f5e3f789e82079a66`, associated with PR head `93566943979cd23a5f23a01376c0b17aceade721`. PR CSS `52827833840` passed (artifact `18271783594`), Core/Lua `52827833795` passed (31/31 jobs), Graphics `52827833796` passed, Media `52827833839` passed, and Android `52827833984` passed (artifact `18273637035`). Android logs report 152/152 browser regressions and `QUICKJS_INSTRUMENTATION_OK`.
+
+The exact candidate's registered-length probe independently measured matching Aurora/Chromium registered custom-property values: `1in` and `var()`-substituted `2.54cm` resolve to `96px`; `0.1in` resolves to `9.6px`; zero remains `0px`; the inherited 2em value computed on a 20px-font parent is `40px` and remains `40px` on a 10px-font child; a child-local 2em resolves to `20px`; `rem` resolves to `32px`; registered `30%` remains `30%` and produces 60px/120px under 200px/400px containing blocks; and `calc(1in + 10% + 4px)` resolves to `calc(10% + 100px)` and a 120px used width under the 200px block. The unregistered 2em control remains raw and resolves at its consuming element. The three current evidence groups for computed values, relative/inherited consumers, and percentage consumers are `PARTIAL` because they cover selected subcases only.
+
+The fixture also observed the fractional geometry pair Aurora 9.6px versus Chromium 9.59375px, while both registered custom-property computed values are 9.6px. The 1/64px layout discrepancy is preserved as a separate `UNTESTED` normative geometry diagnostic; it is not declared a conformance pass or failure because this phase did not establish a normative tolerance for the layout comparison. It does not invalidate the matching registered computed-value assertion.
+
+The persistent ledger now has **22 case records and 45 assertion groups** across **4,842 matrix rows**. Inventory remains 538 records (376 property records and 162 non-property surfaces), with 297 canonical longhands, 2 draft properties, 73 shorthands, 3 aliases, and 1 additional recognition key. The derived matrix has 3 current `PARTIAL` rows and 4,839 `UNTESTED` rows; source-linked stale records remain retained and excluded from current aggregation (110 stale subcases). The prior passing run `52825958469` remains retained as historical evidence and is not silently relabeled current after fixture/source provenance changed.
+
+Local validation passed: `npm run inventory:css`, `npm run check:css-inventory`, `npm run derive:css-evidence`, `npm run check:css-evidence`, `npm run test:css-evidence` (17 checks), `npm run test:css-differential-schema` (18 checks), `node --check tests/css-registered-lengths.mjs`, and `git diff --check`. The direct run reported 11/11 differential cases measured, 10 asserted `PASS`, 1 `UNASSERTED`, 0 failed assertions, 0 skips, and 0 harness failures. The registered-length production fixture completed its paired Aurora/Chromium measurements and assertions; the fractional geometry observation remains separately untested for normative status.
+
+The implementation and evidence requirements are complete for the selected registered length, relative inheritance, percentage, and additive length-percentage paths. This does not establish full registered typed-value conformance. The JavaScript handoff was updated to point at the candidate and preserves the independently verified JavaScript branch revision `0f9342eb4591d257583b9a9072b4f2c56f6cf773`; no JavaScript or Android production adapter file was modified. Joint integration remains an explicit later gate. CSS-1E candidate qualification passed. If an evidence-only commit advances branch HEAD, do not describe that revision as an independently requalified executable candidate unless its own workflow proves that identity.

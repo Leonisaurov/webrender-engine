@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "sourceDigest": "07de9265f0f019e75b56faed613834346404832720990be52cc14186e4c962b3",
-  "evidenceCaseCount": 21,
-  "assertionCount": 41,
+  "evidenceCaseCount": 22,
+  "assertionCount": 45,
   "dimensions": [
     "parse-validation",
     "css-supports",
@@ -26952,8 +26952,104 @@
     {
       "inventoryId": "canonical-longhand:width",
       "dimension": "layout-geometry",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52827823641.registered-relative-inheritance-consumers",
+          "caseId": "current:run-52827823641:registered-typed-lengths-context",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "inheritedChildWidth": "40px",
+            "localRelativeWidth": "20px",
+            "relativeWidth": "36px",
+            "rootRelativeWidth": "32px",
+            "unregisteredRaw": "2em",
+            "unregisteredWidth": "36px"
+          },
+          "observed": {
+            "aurora": {
+              "inheritedChildWidth": "40px",
+              "localRelativeWidth": "20px",
+              "relativeWidth": "36px",
+              "rootRelativeWidth": "32px",
+              "unregisteredRaw": "2em",
+              "unregisteredWidth": "36px"
+            },
+            "chromium": {
+              "inheritedChildWidth": "40px",
+              "localRelativeWidth": "20px",
+              "relativeWidth": "36px",
+              "rootRelativeWidth": "32px",
+              "unregisteredRaw": "2em",
+              "unregisteredWidth": "36px"
+            }
+          },
+          "limitations": [
+            "Selected width consumers and font contexts only."
+          ]
+        },
+        {
+          "assertionId": "current.run-52827823641.registered-percentage-consumers",
+          "caseId": "current:run-52827823641:registered-typed-lengths-context",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "percentage": "30%",
+            "width200": "60px",
+            "width400": "120px",
+            "lengthPercentage": "calc(10% + 100px)",
+            "mixedWidth": "120px"
+          },
+          "observed": {
+            "aurora": {
+              "percentage": "30%",
+              "width200": "60px",
+              "width400": "120px",
+              "lengthPercentage": "calc(10% + 100px)",
+              "mixedWidth": "120px"
+            },
+            "chromium": {
+              "percentage": "30%",
+              "width200": "60px",
+              "width400": "120px",
+              "lengthPercentage": "calc(10% + 100px)",
+              "mixedWidth": "120px"
+            }
+          },
+          "limitations": [
+            "Only tested percentage and additive length-percentage expressions are covered."
+          ]
+        },
+        {
+          "assertionId": "current.run-52827823641.fractional-layout-quantization-diagnostic",
+          "caseId": "current:run-52827823641:registered-typed-lengths-context",
+          "status": "UNTESTED",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "registeredComputedValue": "9.6px",
+            "normativeLayoutRelation": "not established by this diagnostic"
+          },
+          "observed": {
+            "aurora": {
+              "registeredComputedValue": "9.6px",
+              "widthCssom": "9.6px",
+              "layoutWidth": 9.6
+            },
+            "chromium": {
+              "registeredComputedValue": "9.6px",
+              "widthCssom": "9.59375px",
+              "layoutWidth": 9.59375
+            }
+          },
+          "limitations": [
+            "No normative layout tolerance is established for this fractional geometry pair; this does not invalidate matching registered custom-property computed values."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [
         {
@@ -27053,7 +27149,7 @@
           "assertionId": "current.run-52825958469.registered-relative-inheritance-consumers",
           "caseId": "current:run-52825958469:registered-typed-lengths-context",
           "status": "PARTIAL",
-          "historical": false,
+          "historical": true,
           "completeDimension": false,
           "expected": {
             "inheritedChildWidth": "40px",
@@ -27089,7 +27185,7 @@
           "assertionId": "current.run-52825958469.registered-percentage-consumers",
           "caseId": "current:run-52825958469:registered-typed-lengths-context",
           "status": "PARTIAL",
-          "historical": false,
+          "historical": true,
           "completeDimension": false,
           "expected": {
             "percentage": "30%",
@@ -28099,8 +28195,39 @@
     {
       "inventoryId": "custom-property-namespace",
       "dimension": "computed-value",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52827823641.registered-typed-length-cssom",
+          "caseId": "current:run-52827823641:registered-typed-lengths-context",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "absolute": "96px",
+            "fractional": "9.6px",
+            "zero": "0px",
+            "absoluteVar": "96px"
+          },
+          "observed": {
+            "aurora": {
+              "absolute": "96px",
+              "fractional": "9.6px",
+              "zero": "0px",
+              "absoluteVar": "96px"
+            },
+            "chromium": {
+              "absolute": "96px",
+              "fractional": "9.6px",
+              "zero": "0px",
+              "absoluteVar": "96px"
+            }
+          },
+          "limitations": [
+            "Selected registered length values only; other typed syntax families remain unqualified."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [
         {
@@ -28662,7 +28789,7 @@
           "assertionId": "current.run-52825958469.registered-typed-value-cssom",
           "caseId": "current:run-52825958469:registered-typed-lengths-context",
           "status": "PARTIAL",
-          "historical": false,
+          "historical": true,
           "completeDimension": false,
           "expected": {
             "parent": {
@@ -28904,8 +29031,104 @@
     {
       "inventoryId": "custom-property-namespace",
       "dimension": "layout-geometry",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52827823641.registered-relative-inheritance-consumers",
+          "caseId": "current:run-52827823641:registered-typed-lengths-context",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "inheritedChildWidth": "40px",
+            "localRelativeWidth": "20px",
+            "relativeWidth": "36px",
+            "rootRelativeWidth": "32px",
+            "unregisteredRaw": "2em",
+            "unregisteredWidth": "36px"
+          },
+          "observed": {
+            "aurora": {
+              "inheritedChildWidth": "40px",
+              "localRelativeWidth": "20px",
+              "relativeWidth": "36px",
+              "rootRelativeWidth": "32px",
+              "unregisteredRaw": "2em",
+              "unregisteredWidth": "36px"
+            },
+            "chromium": {
+              "inheritedChildWidth": "40px",
+              "localRelativeWidth": "20px",
+              "relativeWidth": "36px",
+              "rootRelativeWidth": "32px",
+              "unregisteredRaw": "2em",
+              "unregisteredWidth": "36px"
+            }
+          },
+          "limitations": [
+            "Selected width consumers and font contexts only."
+          ]
+        },
+        {
+          "assertionId": "current.run-52827823641.registered-percentage-consumers",
+          "caseId": "current:run-52827823641:registered-typed-lengths-context",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "percentage": "30%",
+            "width200": "60px",
+            "width400": "120px",
+            "lengthPercentage": "calc(10% + 100px)",
+            "mixedWidth": "120px"
+          },
+          "observed": {
+            "aurora": {
+              "percentage": "30%",
+              "width200": "60px",
+              "width400": "120px",
+              "lengthPercentage": "calc(10% + 100px)",
+              "mixedWidth": "120px"
+            },
+            "chromium": {
+              "percentage": "30%",
+              "width200": "60px",
+              "width400": "120px",
+              "lengthPercentage": "calc(10% + 100px)",
+              "mixedWidth": "120px"
+            }
+          },
+          "limitations": [
+            "Only tested percentage and additive length-percentage expressions are covered."
+          ]
+        },
+        {
+          "assertionId": "current.run-52827823641.fractional-layout-quantization-diagnostic",
+          "caseId": "current:run-52827823641:registered-typed-lengths-context",
+          "status": "UNTESTED",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "registeredComputedValue": "9.6px",
+            "normativeLayoutRelation": "not established by this diagnostic"
+          },
+          "observed": {
+            "aurora": {
+              "registeredComputedValue": "9.6px",
+              "widthCssom": "9.6px",
+              "layoutWidth": 9.6
+            },
+            "chromium": {
+              "registeredComputedValue": "9.6px",
+              "widthCssom": "9.59375px",
+              "layoutWidth": 9.59375
+            }
+          },
+          "limitations": [
+            "No normative layout tolerance is established for this fractional geometry pair; this does not invalidate matching registered custom-property computed values."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [
         {
@@ -28969,7 +29192,7 @@
           "assertionId": "current.run-52825958469.registered-relative-inheritance-consumers",
           "caseId": "current:run-52825958469:registered-typed-lengths-context",
           "status": "PARTIAL",
-          "historical": false,
+          "historical": true,
           "completeDimension": false,
           "expected": {
             "inheritedChildWidth": "40px",
@@ -29005,7 +29228,7 @@
           "assertionId": "current.run-52825958469.registered-percentage-consumers",
           "caseId": "current:run-52825958469:registered-typed-lengths-context",
           "status": "PARTIAL",
-          "historical": false,
+          "historical": true,
           "completeDimension": false,
           "expected": {
             "percentage": "30%",

@@ -2,7 +2,7 @@
 
 ## Revisions inspected
 
-- CSS workstream: `consolidation/css-fidelity` at `68793dc222ebcdce141410f415ce59c1482cc671` (typed-length fix candidate; qualification pending at the time of this handoff).
+- CSS workstream: `consolidation/css-fidelity` at `93566943979cd23a5f23a01376c0b17aceade721` (CSS-1E executable candidate; exact CSS qualification passed in run `52827823641`, artifact `18271398761`).
 - JavaScript workstream: `consolidation/js-fidelity` at `0f9342eb4591d257583b9a9072b4f2c56f6cf773`.
 - Common foundation: `8fcc3f17b4af3e30f375fb623f7a76d5a68f193a`.
 
@@ -39,4 +39,4 @@ The CSS branch's web `computedStyleValue()` orders `resolvedSizingCssomValue()` 
 
 Run `tests/css-registered-lengths.mjs --assert`, `tests/css-registered-custom-properties.mjs --assert`, `tests/css-resolved-sizing.mjs`, `tests/css-sizing-validation.mjs`, `tests/property-syntax.mjs`, and `tests/android-guest-runtime.mjs` after integration. Also run exact CSS fidelity and the normal cumulative web/Android controls. The Node Android guest host-contract test is not a substitute for native Android instrumentation.
 
-This handoff describes the integration requirements; no JavaScript branch files were modified, rebased, cherry-picked, or pushed for CSS-1E.
+This handoff describes the integration requirements; no JavaScript branch files were modified, rebased, cherry-picked, or pushed for CSS-1E. The latest candidate passed the CSS workflow's web and Android guest adapter checks. The independent JavaScript branch remains at the separately verified revision above; joint integration remains a later gate.
