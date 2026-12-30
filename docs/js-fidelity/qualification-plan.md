@@ -1,4 +1,4 @@
-# JS-0B / JS-0C qualification plan (not started)
+# JS-0B execution baseline and later JS-0C plan
 
 Corpus pins remain unchanged: Test262 `3bdf15a6e251c469fea90cc613486b84272785a7`; WPT `542a238f92a317d1c6bb0e4a172f8d75904b3435`.
 
@@ -22,4 +22,4 @@ Native-only register: execute selected Android cases in the existing native Quic
 
 Reuse the existing exact-base Core/Lua, JS-related web regressions, network, scheduler, forms, binary Fetch, geometry and Lua interoperability suites. Do not rerun the old qualified base merely to restate its result. Run candidate source SHA gates in CI and record source HEAD, PR head/base and merge-ref separately.
 
-This plan is preparatory only. No corpus execution results are claimed and JS-0B/JS-0C have not started.
+JS-0B now has a frozen 272-file selection and an executable intrinsic runtime runner; see `test262-selection.json`, `test262-runner.md`, and `test262-baseline.md`. The current local baseline is 536 executed variants with 29 failures retained. The exact candidate-SHA CI run is authoritative for delivery. JS-0C remains unstarted. The nine open/partial JS-0A source census findings remain mandatory and unchanged.

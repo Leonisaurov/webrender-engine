@@ -69,6 +69,7 @@ export async function validateInventory(inventory, options = {}) {
       if (typeof b.owner !== 'string' || typeof b.member !== 'string' || !Array.isArray(b.range) || b.range.length !== 2 || !b.range.every(Number.isInteger) || b.range[0] < 1 || b.range[1] < b.range[0] || b.range[1] > lines.length || typeof b.registration !== 'string') {
         fail(`${owner}: binding provenance requires owner, member, valid source range, and registration`);
       } else {
+        if (ref.line < b.range[0] || ref.line > b.range[1]) fail(`${owner}: source line ${ref.line} is outside owner-qualified binding range ${b.range[0]}-${b.range[1]}`);
         const body = lines.slice(b.range[0] - 1, b.range[1]).join('\n');
         if (!body.includes(b.owner)) fail(`${owner}: binding owner ${b.owner} is outside its declared source range`);
         const escaped = b.member.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

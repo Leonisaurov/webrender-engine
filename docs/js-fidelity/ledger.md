@@ -35,3 +35,17 @@ Focused local checks use Node without Bun install, browser, build or Android emu
 Runtime limits, package pins, WASM SHA/size/Git blob, QuickJS upstream identity gap, Android-native status and Test262/WPT revisions are maintained in `runtime-provenance.md` and `reproducibility.json`. Test262 and WPT revisions remain pinned. No corpus, native candidate runtime, JS-0B, JS-0C or JS-1 work was started.
 
 Required outstanding census groups have stable IDs and explicit dispositions in `findings.md`: web and Android bootstrap members, WebGPU fields/overloads, Media GUEST registrations, scripting/Android RPC ownership, CSS and other generated registries, broad common-name source audit, and mapping all already-identified assertion blocks. Dynamic descriptor, coercion, error, async, platform-parity and intrinsic probes are separately listed there for later subdivisions.
+
+## JS-0B execution baseline (JS-0A remains incomplete)
+
+The coordinator authorized JS-0B runtime execution before closure of the nine source-census findings. Those findings in `findings.md` remain open/partial; this work did not edit their dispositions or change production semantics.
+
+- Authoritative JS-0B starting candidate: `90bb9594e5faa29f674da03dd2e3bcaa3601cace`; qualified base: `8fcc3f17b4af3e30f375fb623f7a76d5a68f193a`.
+- Test262 is pinned to `3bdf15a6e251c469fea90cc613486b84272785a7`. The frozen deterministic manifest selects 272 source files and expands to 536 strict/sloppy variants.
+- Actual local WASM execution: 536/536 variants executed, 507 pass, 29 fail, zero timeouts, interruptions, unsupported requirements or omissions. Failures are preserved for later scope/defect triage; no conformance claim is made.
+- Harness integrity: 15/15 guest-executed checks pass, including assertion failure, thrown exception, parse/runtime negative cases, async success/failure/timeout, unsupported include, zero counts, missing records and actual guest identity.
+- Aurora built page-runtime fixture: 7/7 checks pass, covering classic scripts, exception reporting, Promise and async completion, independent contexts, disposal and the production interrupt budget.
+- Provenance: the local `RELEASE_SYNC` WASM loaded through the same `getQuickJSModule()` effective path is byte-identical across shipped public, installed package, effective build and secondary build copy. SHA-256 `105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232`, size 503,134 bytes, source blob `1815757b9a01a3e9a2eac80fc6e6ef3a6db566b9`. Package README records upstream QuickJS commit `f1139494d18a2053630c5ed3384a42bb70db3c53`.
+- Candidate-SHA workflow and CI evidence are pending publication of this increment. The JS-0B verdict remains provisional until those real runs and artifacts are recorded.
+
+Persistent deliverables: `test262-selection.json`, `test262-execution-results.schema.json`, `test262-runner.md`, `test262-baseline.md`, `js1-defect-candidates.json`, `runtime-provenance.md`, `reproducibility.json`, and `.github/workflows/js-fidelity-test262.yml`.

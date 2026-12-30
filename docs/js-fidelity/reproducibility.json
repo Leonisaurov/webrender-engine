@@ -13,8 +13,8 @@
     "taskBudgetMs": 2000,
     "artifactSizeBytes": 503134,
     "artifactGitBlob": "1815757b9a01a3e9a2eac80fc6e6ef3a6db566b9",
-    "upstreamQuickJsVersionOrCommit": "not established by wrapper/distribution package version; pending provenance evidence",
-    "packageArtifactByteComparison": "not-run; dependencies unavailable; JS-0B pending"
+    "upstreamQuickJsVersionOrCommit": "2025-09-13+f1139494; f1139494d18a2053630c5ed3384a42bb70db3c53 (installed pinned distribution README provenance)",
+    "packageArtifactByteComparison": "local and candidate-CI script compare public, package-distribution and built artifacts byte-for-byte; local checkout: identical"
   },
   "androidRuntime": {
     "quickjsNgCommit": "6ec23107805f2bec02cd06d70eceee037c6095b9",
@@ -40,7 +40,7 @@
     "test262": {
       "repository": "https://github.com/tc39/test262.git",
       "commit": "3bdf15a6e251c469fea90cc613486b84272785a7",
-      "selection": "pending; no cases selected or executed"
+      "selection": "docs/js-fidelity/test262-selection.json; deterministic stratified selection frozen before execution"
     },
     "wpt": {
       "repository": "https://github.com/web-platform-tests/wpt.git",
@@ -56,16 +56,49 @@
   },
   "evidence": {
     "candidateSha": null,
-    "ciRuns": [],
+    "ciRuns": [
+      {
+        "workflow": "JS fidelity Test262 WASM baseline",
+        "status": "pending candidate push"
+      }
+    ],
     "js0aChecks": [
       "node scripts/validate-js-fidelity-inventory.mjs",
       "node --test tests/js-fidelity-inventory-validator.mjs",
       "git diff --check"
     ],
-    "test262Results": null,
+    "test262Results": {
+      "localStartingCandidate": "90bb9594e5faa29f674da03dd2e3bcaa3601cace",
+      "counts": {
+        "selectedSourceFiles": 272,
+        "expandedTestVariants": 536,
+        "executedVariants": 536,
+        "passedVariants": 507,
+        "failedVariants": 29,
+        "timedOutVariants": 0,
+        "interruptedVariants": 0,
+        "unsupportedHarnessVariants": 0,
+        "outOfScopeVariants": 0,
+        "unexpectedOmissions": 0
+      },
+      "candidateCi": "pending push and exact-SHA workflow run; uploaded artifact is authoritative"
+    },
     "wptResults": null,
     "differentialResults": null,
-    "candidateShaStatus": "No runtime candidate was designated or executed in JS-0A."
+    "candidateShaStatus": "Local runtime baseline executed against the actual effective WASM artifact. Candidate-SHA CI must complete before delivery; JS-0A census remains incomplete.",
+    "pageIntegration": {
+      "test": "tests/js0b-page-integration.mjs",
+      "local": "7 passed, 0 failed",
+      "checks": [
+        "classic script",
+        "exception propagation",
+        "Promise completion",
+        "async/await completion",
+        "separate-context isolation",
+        "disposal",
+        "production interrupt"
+      ]
+    }
   },
   "inventory": {
     "schemaVersion": 2,
