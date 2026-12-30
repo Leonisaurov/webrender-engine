@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Aurora">
+  <defs><linearGradient id="aurora" x1="0" y1="1" x2="1" y2="0" gradientUnits="objectBoundingBox"><stop stop-color="#63f4c6"/><stop offset="0.55" stop-color="#60baff"/><stop offset="1" stop-color="#b49bff"/></linearGradient></defs>
+  <rect width="64" height="64" rx="13" fill="#101527"/>
+  <path d="M12 49 30 13c.9-1.8 3.1-1.8 4 0l18 36h-8l-5.5-11.5H25.5L20 49zm17-19h6l-3-6.5z" fill="url(#aurora)"/>
+  <path d="M22 49c10-9 20-10 29-5" fill="none" stroke="#d6ffd9" stroke-width="2.6" stroke-linecap="round"/>
+</svg>
