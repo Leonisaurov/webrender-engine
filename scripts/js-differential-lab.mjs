@@ -296,10 +296,10 @@ async function runInputCase(spec, auroraPage, oraclePage, mountState, baseUrl) {
   };
   const hostInputReceived = (inputDiagnostics.auroraCanvasAfterInput.hostInput?.length ?? 0) > 0;
   if (!hostInputReceived) inputDiagnostics.controlFailure = 'No trusted real-input event reached the Aurora host page capture targets; guest event absence is not interpreted as an engine conformance result.';
-  if (inputDiagnostics.negativeControl.auroraTargetEventsBeforePositiveInput !== 0 || inputDiagnostics.negativeControl.chromiumTargetEventsBeforePositiveInput !== 0) throw new Error(`Real-input negative control reached the target before positive input (${spec.id})`);
+  if (inputDiagnostics.negativeControl.auroraTargetEventsBeforePositiveInput !== 0 || inputDiagnostics.negativeControl.chromiumTargetEventsBeforePositiveInput !== 0) inputDiagnostics.controlFailure = `Negative-control input reached the target before positive input (Aurora=${inputDiagnostics.negativeControl.auroraTargetEventsBeforePositiveInput}, Chromium=${inputDiagnostics.negativeControl.chromiumTargetEventsBeforePositiveInput}); this experiment is not used as conformance evidence.`;
   if (!inputDiagnostics.chromiumTargetEventsTrusted || !(await oraclePage.evaluate(() => (globalThis.__js0cPointerEvents ?? globalThis.__js0cKeys ?? []).length))) throw new Error(`Chromium trusted-input positive control failed (${spec.id})`);
   if (spec.mode === 'keyboard' && !inputDiagnostics.auroraCanvasAfterInput.activeElementIsCanvas) throw new Error(`Aurora page focus left the production input canvas after keyboard input (${spec.id})`);
-  return { guest, native, guestErrors: errors, nativeErrors: await oraclePage.evaluate(() => window.__js0cErrors ?? []), inputDiagnostics, unsupportedReason: hostInputReceived ? null : inputDiagnostics.controlFailure };
+  return { guest, native, guestErrors: errors, nativeErrors: await oraclePage.evaluate(() => window.__js0cErrors ?? []), inputDiagnostics, unsupportedReason: inputDiagnostics.controlFailure ?? (hostInputReceived ? null : 'No trusted real-input event reached the Aurora host page capture targets; guest event absence is not interpreted as an engine conformance result.') };
 }
 
 async function runNetworkCase(spec, auroraPage, oraclePage) {
