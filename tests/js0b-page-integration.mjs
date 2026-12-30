@@ -49,6 +49,7 @@ try {
     });
     const engine = create();
     await engine.loadDocument('<html><body><script>globalThis.__js1Order=["first"];Promise.resolve().then(()=>__js1Order.push("microtask"));throw new TypeError("js1 classic throw")</script><script>globalThis.__js1SecondSaw=__js1Order.slice();__js1Order.push("second")</script></body></html>', 'https://js1.invalid/classic');
+    await engine.ensureScriptRuntime();
     const runtime = engine.scriptRuntime;
     const order = JSON.parse(runtime.evalScript('JSON.stringify({order:__js1Order,secondSaw:__js1SecondSaw})'));
 
@@ -73,6 +74,7 @@ try {
     const disposedCall = runtime.evalScript('globalThis.__js1Order.push("stale")');
     const loopEngine = create();
     await loopEngine.loadDocument('<html><body><p>microtask limit</p></body></html>', 'https://js1.invalid/loop');
+    await loopEngine.ensureScriptRuntime();
     const loopRuntime = loopEngine.scriptRuntime;
     const loopStart = performance.now();
     loopRuntime.evalScript('globalThis.__js1Loop=()=>queueMicrotask(__js1Loop);queueMicrotask(__js1Loop)', 'js1-recursive-microtasks.js');
