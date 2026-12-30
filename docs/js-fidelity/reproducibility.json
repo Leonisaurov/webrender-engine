@@ -60,7 +60,7 @@
     "dependencyInstall": "bun install --frozen-lockfile"
   },
   "evidence": {
-    "candidateSha": "cf96a0ce48baa081824d77be6371a88c0bd66063",
+    "candidateSha": "1523d45d23d00c191c4e1d8e2b0823598d5965c4",
     "ciRuns": [
       {
         "workflow": "JS fidelity inventory validation",
@@ -94,6 +94,31 @@
         "candidateSha": "cf96a0ce48baa081824d77be6371a88c0bd66063",
         "conclusion": "conformance-failure; 29 observed failures; infrastructure, harness, and integration passed",
         "artifactId": "18215707228"
+      },
+      {
+        "workflow": "JS fidelity inventory validation",
+        "runId": "52696039434",
+        "jobId": "163083955837",
+        "candidateSha": "1523d45d23d00c191c4e1d8e2b0823598d5965c4",
+        "conclusion": "success",
+        "tests": "inventory validator 15 passed"
+      },
+      {
+        "workflow": "JS fidelity Test262 WASM baseline",
+        "runId": "52696039424",
+        "jobId": "163083956037",
+        "candidateSha": "1523d45d23d00c191c4e1d8e2b0823598d5965c4",
+        "conclusion": "conformance-failure; 29 observed failures; 536 variants executed; harness, page integration and artifact upload passed",
+        "artifactId": "18217518821"
+      },
+      {
+        "workflow": "JS fidelity Web API differential baseline",
+        "runId": "52696039490",
+        "jobId": "163083956234",
+        "candidateSha": "1523d45d23d00c191c4e1d8e2b0823598d5965c4",
+        "conclusion": "conformance-failure; 19 Aurora assertion failures preserved; Chromium normative expectations and harness integrity passed",
+        "artifactId": "18218331171",
+        "artifactSha256": "8a865f2392b0e4af73f62350741ef0c8d4506996e75144c871bfaa2ef951ede2"
       }
     ],
     "js0aChecks": [
@@ -116,16 +141,49 @@
         "unexpectedOmissions": 0
       },
       "candidateCi": {
-        "runId": "52689699036",
-        "jobId": "163063265753",
-        "artifactId": "18215707228",
-        "candidateSha": "cf96a0ce48baa081824d77be6371a88c0bd66063",
-        "url": "https://github.com/Leonisaurov/webrender-engine/actions/runs/52689699036",
-        "artifactDownload": "https://github.com/Leonisaurov/webrender-engine/actions/runs/52689699036/artifacts/18215707228",
-        "status": "complete; conformance verdict failed with all 29 failures preserved"
+        "runId": "52696039424",
+        "jobId": "163083956037",
+        "artifactId": "18217518821",
+        "candidateSha": "1523d45d23d00c191c4e1d8e2b0823598d5965c4",
+        "url": "https://github.com/Leonisaurov/webrender-engine/actions/runs/52696039424",
+        "artifactDownload": "https://github.com/Leonisaurov/webrender-engine/actions/runs/52696039424/artifacts/18217518821",
+        "status": "complete; 536 variants executed; 507 passed, 29 failed; failures preserved"
       }
     },
-    "wptResults": null,
+    "wptResults": {
+      "repository": "https://github.com/web-platform-tests/wpt.git",
+      "revision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "selectedSourceFiles": 14,
+      "wptDerivedAdaptations": 14,
+      "unmodifiedUpstreamFilePasses": 0,
+      "casesSelected": 15,
+      "casesExecuted": 15,
+      "assertionsSelected": 57,
+      "assertionsExecuted": 57,
+      "auroraAssertionsPassed": 38,
+      "auroraAssertionsFailed": 19,
+      "chromiumAssertionsPassed": 57,
+      "chromiumAssertionsFailed": 0,
+      "exactAuroraChromiumAgreement": 38,
+      "timeouts": 0,
+      "unsupported": 0,
+      "unexpectedOmissions": 0,
+      "harnessIntegrity": "19/19",
+      "existingRegressions": {
+        "features": "187/187",
+        "interactions": "13/13",
+        "scriptRuntimeLazy": "passed"
+      },
+      "inventoryReconciliation": {
+        "capabilityIdsObserved": 23,
+        "rowsAllLinkedAssertionsPass": 18,
+        "rowsWithObservedFailure": 5,
+        "unrepresentedRuntimeCandidates": 8,
+        "sourceSurfacesMeasured": [
+          "JS0A-SURF-WEB-BOOTSTRAP"
+        ]
+      }
+    },
     "differentialResults": {
       "selectionManifest": "docs/js-fidelity/web-api-selection.json",
       "fixtureManifest": "docs/js-fidelity/differential-fixtures.json",
@@ -148,12 +206,22 @@
         "chromiumVersion": "Chrome/158.0.8127.88",
         "chromiumRevision": "@0cefb18236a23db1ebb6b2bc040fbbaf8cbe759e",
         "chromiumArchiveSha256": "59e3b43f8b3aaa292238fbdcfb36a93127debd53e212510dcdc2cc8812b4b57e",
-        "result": "conformance-failure; local measurement only, not CI evidence",
+        "result": "prepublication exploratory run; superseded by exact-candidate CI record",
         "selectedWptSourceFiles": 14,
         "selectedWptDerivedAdaptations": 14,
         "selectionRationale": "Core corpus; added explicit same-target event propagation and timer cancellation from exact pinned WPT sources before candidate-SHA CI execution."
       },
-      "candidateCi": null,
+      "candidateCi": {
+        "runId": "52696039490",
+        "jobId": "163083956234",
+        "artifactId": "18218331171",
+        "artifactName": "js-fidelity-differential-1523d45d23d00c191c4e1d8e2b0823598d5965c4",
+        "artifactSha256": "8a865f2392b0e4af73f62350741ef0c8d4506996e75144c871bfaa2ef951ede2",
+        "candidateSha": "1523d45d23d00c191c4e1d8e2b0823598d5965c4",
+        "url": "https://github.com/Leonisaurov/webrender-engine/actions/runs/52696039490",
+        "artifactDownload": "https://github.com/Leonisaurov/webrender-engine/actions/runs/52696039490/artifacts/18218331171",
+        "outcome": "completed result and evidence validation; conformance step intentionally failed on 19 Aurora assertions"
+      },
       "integritySelfTests": 19,
       "cssCoordination": {
         "latestFetchedRemoteHead": "5b9ee1cd5609fcf6e572d1c3131959c6a9fcc85c",
@@ -162,7 +230,7 @@
         "disposition": "CSS branch inspected read-only; JS uses the same Chrome 158 major line with a different patch version. Preserve independent oracle identities until coordinator chooses a cumulative shared pin."
       }
     },
-    "candidateShaStatus": "cf96a0ce48baa081824d77be6371a88c0bd66063 passed exact-SHA inventory validation and completed the JS-0B workflow. WASM provenance, frozen manifest, 15/15 harness integrity and 7/7 Aurora page integration passed. The Test262 conformance step observed 29 failures; it preserved all results and uploaded the artifact.",
+    "candidateShaStatus": "1523d45d23d00c191c4e1d8e2b0823598d5965c4 passed inventory validation, the differential evidence integrity validator and all 19/19 differential integrity checks. The matched corpus completed 15/15 cases and 57/57 assertions; Aurora had 19 conformance failures and Chromium had 0 normative mismatches. Existing browser regressions passed in exact-SHA CI. The unchanged Test262 workflow also ran automatically: 536 variants executed, 507 passed and 29 failed, with artifacts retained.",
     "pageIntegration": {
       "test": "tests/js0b-page-integration.mjs",
       "local": "7 passed, 0 failed",

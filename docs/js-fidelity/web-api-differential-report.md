@@ -12,7 +12,7 @@ The oracle is Chrome for Testing 158.0.8127.88, revision `1727472`, archive SHA-
 
 A local execution of the selected corpus completed all 15 cases and all 57 assertions. Aurora matched the pinned normative expectations for 38 assertions and failed 19. Chromium matched all 57. There were no timeouts, unsupported prerequisites, omitted cases, omitted assertions, or harness execution failures. The timer cancellation case confirms a guest timeout callback is canceled and both timer globals are present. The 19 mismatches remain a failing conformance result and are not hidden by the oracle. The standalone integrity suite has 19 executable checks; the differential runner also performs actual QuickJS guest assertion, exception-capture and guest/host isolation checks before corpus execution.
 
-The candidate selection was frozen before exact-SHA CI execution. Preliminary local exploration found an incorrect expected value for capture-phase `stopPropagation()`; the pinned WPT source `Event-stopPropagation-cancel-bubbling.html` and DOM event dispatch algorithm were inspected, and the expected value was corrected with no cases removed. The added timer cancellation fixture came from the required lifecycle coverage audit. These refinements are disclosed here; the preliminary run is not represented as exact-SHA evidence. The exact-SHA CI run and uploaded artifact are recorded in `reproducibility.json` after qualification.
+The candidate selection was frozen before exact-SHA CI execution. Preliminary local exploration found an incorrect expected value for capture-phase `stopPropagation()`; the pinned WPT source `Event-stopPropagation-cancel-bubbling.html` and DOM event dispatch algorithm were inspected, and the expected value was corrected with no cases removed. The added timer cancellation fixture came from the required lifecycle coverage audit. These refinements are disclosed here; the preliminary run is not represented as exact-SHA evidence. The exact-SHA CI run and uploaded artifact are recorded below and in `reproducibility.json`.
 
 ## Observed Aurora discrepancies
 
@@ -28,7 +28,7 @@ The result artifact contains each exact expected, Aurora, and Chromium value plu
 
 ## Guest exposure reconciliation
 
-`guest-exposure-reconciliation.json` links execution assertions to the existing web inventory capability IDs. Only member rows with explicit assertion links receive execution statuses; the report does not mark a whole interface verified from an exposure probe. Constructor/prototype candidates that lack exact inventory rows remain in the selection's unrepresented-candidate list. The inventory source-census findings for CSSOM, WebGPU, Media, Android, and other unselected surfaces remain open.
+The exact-CI `guest-exposure-reconciliation.json` links 23 observed inventory capability IDs across the one selected web-bootstrap source surface: 18 rows have all linked assertions pass and 5 rows have at least one observed failure. Eight runtime exposure candidates have no exact inventory row and remain unrepresented. These counts describe only the linked assertion scope. The sidecar links execution assertions to the existing web inventory capability IDs. Only member rows with explicit assertion links receive execution statuses; the report does not mark a whole interface verified from an exposure probe. Constructor/prototype candidates that lack exact inventory rows remain in the selection's unrepresented-candidate list. The inventory source-census findings for CSSOM, WebGPU, Media, Android, and other unselected surfaces remain open.
 
 ## Test262 failure dispositions
 
@@ -48,3 +48,12 @@ node --test tests/js-differential-lab.test.mjs
 ```
 
 A nonzero laboratory exit is expected when Aurora conformance assertions fail. The completed result and sidecar artifacts are still written and uploaded by CI.
+
+
+## Exact candidate-SHA CI evidence
+
+Candidate `1523d45d23d00c191c4e1d8e2b0823598d5965c4` ran workflow `52696039490`, job `163083956234`. The workflow completed 15/15 cases and 57/57 assertions: 38 Aurora passes, 19 Aurora failures, 57 Chromium expected-result passes, zero timeouts, zero unsupported cases, and zero omissions. The runner’s conformance step failed on the observed Aurora results as designed; the evidence integrity validator passed and the 19/19 harness integrity suite passed. The full artifact is `18218331171`, named `js-fidelity-differential-1523d45d23d00c191c4e1d8e2b0823598d5965c4`, SHA-256 `8a865f2392b0e4af73f62350741ef0c8d4506996e75144c871bfaa2ef951ede2`.
+
+The same candidate’s CI provenance comparison found all four artifacts byte-identical using `Buffer.equals`: shipped public WASM, installed package distribution, effective `dist/engine-wasm/quickjs.wasm`, and secondary production copy. Each is 503,134 bytes with SHA-256 `105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232` and Git blob `1815757b9a01a3e9a2eac80fc6e6ef3a6db566b9`. Package README provenance identifies QuickJS `2025-09-13+f1139494`, commit `f1139494d18a2053630c5ed3384a42bb70db3c53`; that is distribution metadata provenance, not a binary reconstruction claim. Production limits remained 256 MiB memory, 1 MiB stack, and 2,000 ms interrupt budget.
+
+The same candidate passed inventory validation in run `52696039434`, job `163083955837`, with 15/15 tests. The unchanged Test262 workflow ran automatically after push: run `52696039424`, job `163083956037`, artifact `18217518821`; it preserved the 536-variant baseline at 507 pass and 29 fail, with its page integration and artifact upload successful. Existing exact-candidate browser regression checks passed: `features.mjs` 187/187, `interactions.mjs` 13/13, and `script-runtime-lazy.mjs` passed.

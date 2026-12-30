@@ -7,7 +7,7 @@
     "revision": "@0cefb18236a23db1ebb6b2bc040fbbaf8cbe759e",
     "expectedChromeForTestingRevision": "1727472",
     "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
-    "executable": "/workspace/js0c-chrome/chrome-linux64/chrome",
+    "executable": "/home/runner/work/_temp/js0c-chrome-158/chrome-linux64/chrome",
     "executableSha256": "1ce7865c612bd8a55b4a07b2df89350e408d603a52763b5902b48143b8033903",
     "executableMode": "0755",
     "archiveUrl": "https://storage.googleapis.com/chrome-for-testing-public/158.0.8127.88/linux64/chrome-linux64.zip",
@@ -22,8 +22,7 @@
       "upstreamWptPath": "dom/events/EventTarget-constructible.any.js",
       "upstreamWptRevision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
       "fixtureSha256": "ad84e242d67f70322434877f4134bdda665ee0871ee4951ccb50adaf70281569",
-      "candidateSha": null,
-      "prepublicationCandidateBase": "cf96a0ce48baa081824d77be6371a88c0bd66063",
+      "candidateSha": "1523d45d23d00c191c4e1d8e2b0823598d5965c4",
       "expected": "function",
       "observedAurora": "undefined",
       "observedChromium": "function",
@@ -38,7 +37,7 @@
       ],
       "reproductionCommand": "node scripts/js-differential-lab.mjs --wpt <checkout-at-542a238f92a317d1c6bb0e4a172f8d75904b3435> --output artifacts/js-fidelity/results.json",
       "phase": "JS-1 triage; no remediation started",
-      "qualificationStatus": "prepublication measurement; exact-candidate CI confirmation pending"
+      "qualificationStatus": "exact-candidate CI confirmed by run 52696039490"
     },
     {
       "id": "JS0C1-CAND-WEBIDL-EVENTTARGET-NODE-GLOBAL",
@@ -47,8 +46,7 @@
       "upstreamWptPath": "dom/events/EventTarget-constructible.any.js",
       "upstreamWptRevision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
       "fixtureSha256": "ad84e242d67f70322434877f4134bdda665ee0871ee4951ccb50adaf70281569",
-      "candidateSha": null,
-      "prepublicationCandidateBase": "cf96a0ce48baa081824d77be6371a88c0bd66063",
+      "candidateSha": "1523d45d23d00c191c4e1d8e2b0823598d5965c4",
       "expected": "function",
       "observedAurora": "undefined",
       "observedChromium": "function",
@@ -63,7 +61,7 @@
       ],
       "reproductionCommand": "node scripts/js-differential-lab.mjs --wpt <checkout-at-542a238f92a317d1c6bb0e4a172f8d75904b3435> --output artifacts/js-fidelity/results.json",
       "phase": "JS-1 triage; no remediation started",
-      "qualificationStatus": "prepublication measurement; exact-candidate CI confirmation pending"
+      "qualificationStatus": "exact-candidate CI confirmed by run 52696039490"
     },
     {
       "id": "JS0C1-CAND-WEBIDL-EVENTTARGET-ADD-LISTENER-DESCRIPTOR",
@@ -72,8 +70,7 @@
       "upstreamWptPath": "dom/events/EventTarget-constructible.any.js",
       "upstreamWptRevision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
       "fixtureSha256": "ad84e242d67f70322434877f4134bdda665ee0871ee4951ccb50adaf70281569",
-      "candidateSha": null,
-      "prepublicationCandidateBase": "cf96a0ce48baa081824d77be6371a88c0bd66063",
+      "candidateSha": "1523d45d23d00c191c4e1d8e2b0823598d5965c4",
       "expected": "function",
       "observedAurora": "undefined",
       "observedChromium": "function",
@@ -88,7 +85,7 @@
       ],
       "reproductionCommand": "node scripts/js-differential-lab.mjs --wpt <checkout-at-542a238f92a317d1c6bb0e4a172f8d75904b3435> --output artifacts/js-fidelity/results.json",
       "phase": "JS-1 triage; no remediation started",
-      "qualificationStatus": "prepublication measurement; exact-candidate CI confirmation pending"
+      "qualificationStatus": "exact-candidate CI confirmed by run 52696039490"
     },
     {
       "id": "JS0C1-CAND-WEBIDL-EVENTTARGET-ADD-LISTENER-ENUMERABLE",
@@ -97,8 +94,7 @@
       "upstreamWptPath": "dom/events/EventTarget-constructible.any.js",
       "upstreamWptRevision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
       "fixtureSha256": "ad84e242d67f70322434877f4134bdda665ee0871ee4951ccb50adaf70281569",
-      "candidateSha": null,
-      "prepublicationCandidateBase": "cf96a0ce48baa081824d77be6371a88c0bd66063",
+      "candidateSha": "1523d45d23d00c191c4e1d8e2b0823598d5965c4",
       "expected": true,
       "observedAurora": null,
       "observedChromium": true,
@@ -113,7 +109,7 @@
       ],
       "reproductionCommand": "node scripts/js-differential-lab.mjs --wpt <checkout-at-542a238f92a317d1c6bb0e4a172f8d75904b3435> --output artifacts/js-fidelity/results.json",
       "phase": "JS-1 triage; no remediation started",
-      "qualificationStatus": "prepublication measurement; exact-candidate CI confirmation pending"
+      "qualificationStatus": "exact-candidate CI confirmed by run 52696039490"
     },
     {
       "id": "JS0C1-CAND-WEBIDL-EVENTTARGET-APPEND-CHILD-DESCRIPTOR",
@@ -122,8 +118,7 @@
       "upstreamWptPath": "dom/events/EventTarget-constructible.any.js",
       "upstreamWptRevision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
       "fixtureSha256": "ad84e242d67f70322434877f4134bdda665ee0871ee4951ccb50adaf70281569",
-      "candidateSha": null,
-      "prepublicationCandidateBase": "cf96a0ce48baa081824d77be6371a88c0bd66063",
+      "candidateSha": "1523d45d23d00c191c4e1d8e2b0823598d5965c4",
       "expected": "function",
       "observedAurora": "undefined",
       "observedChromium": "function",
@@ -138,7 +133,7 @@
       ],
       "reproductionCommand": "node scripts/js-differential-lab.mjs --wpt <checkout-at-542a238f92a317d1c6bb0e4a172f8d75904b3435> --output artifacts/js-fidelity/results.json",
       "phase": "JS-1 triage; no remediation started",
-      "qualificationStatus": "prepublication measurement; exact-candidate CI confirmation pending"
+      "qualificationStatus": "exact-candidate CI confirmed by run 52696039490"
     },
     {
       "id": "JS0C1-CAND-WEBIDL-EVENTTARGET-APPEND-CHILD-ENUMERABLE",
@@ -147,8 +142,7 @@
       "upstreamWptPath": "dom/events/EventTarget-constructible.any.js",
       "upstreamWptRevision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
       "fixtureSha256": "ad84e242d67f70322434877f4134bdda665ee0871ee4951ccb50adaf70281569",
-      "candidateSha": null,
-      "prepublicationCandidateBase": "cf96a0ce48baa081824d77be6371a88c0bd66063",
+      "candidateSha": "1523d45d23d00c191c4e1d8e2b0823598d5965c4",
       "expected": true,
       "observedAurora": null,
       "observedChromium": true,
@@ -163,7 +157,7 @@
       ],
       "reproductionCommand": "node scripts/js-differential-lab.mjs --wpt <checkout-at-542a238f92a317d1c6bb0e4a172f8d75904b3435> --output artifacts/js-fidelity/results.json",
       "phase": "JS-1 triage; no remediation started",
-      "qualificationStatus": "prepublication measurement; exact-candidate CI confirmation pending"
+      "qualificationStatus": "exact-candidate CI confirmed by run 52696039490"
     },
     {
       "id": "JS0C1-CAND-NODE-APPEND-NULL-THROWS-TYPEERROR",
@@ -172,8 +166,7 @@
       "upstreamWptPath": "dom/nodes/Node-appendChild.html",
       "upstreamWptRevision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
       "fixtureSha256": "00ea4843f8e8a15f0cf24940d538502f1a464fed63b306c5befc5d903a4fda7d",
-      "candidateSha": null,
-      "prepublicationCandidateBase": "cf96a0ce48baa081824d77be6371a88c0bd66063",
+      "candidateSha": "1523d45d23d00c191c4e1d8e2b0823598d5965c4",
       "expected": "TypeError",
       "observedAurora": null,
       "observedChromium": "TypeError",
@@ -189,7 +182,7 @@
       ],
       "reproductionCommand": "node scripts/js-differential-lab.mjs --wpt <checkout-at-542a238f92a317d1c6bb0e4a172f8d75904b3435> --output artifacts/js-fidelity/results.json",
       "phase": "JS-1 triage; no remediation started",
-      "qualificationStatus": "prepublication measurement; exact-candidate CI confirmation pending"
+      "qualificationStatus": "exact-candidate CI confirmed by run 52696039490"
     },
     {
       "id": "JS0C1-CAND-NODE-REMOVE-MISSING-CHILD",
@@ -198,8 +191,7 @@
       "upstreamWptPath": "dom/nodes/Node-removeChild.html",
       "upstreamWptRevision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
       "fixtureSha256": "d228cd11cd6345823228b1f6cf38b52258cbf0227157c40b603330e02154dafd",
-      "candidateSha": null,
-      "prepublicationCandidateBase": "cf96a0ce48baa081824d77be6371a88c0bd66063",
+      "candidateSha": "1523d45d23d00c191c4e1d8e2b0823598d5965c4",
       "expected": "NotFoundError",
       "observedAurora": null,
       "observedChromium": "NotFoundError",
@@ -214,7 +206,7 @@
       ],
       "reproductionCommand": "node scripts/js-differential-lab.mjs --wpt <checkout-at-542a238f92a317d1c6bb0e4a172f8d75904b3435> --output artifacts/js-fidelity/results.json",
       "phase": "JS-1 triage; no remediation started",
-      "qualificationStatus": "prepublication measurement; exact-candidate CI confirmation pending"
+      "qualificationStatus": "exact-candidate CI confirmed by run 52696039490"
     },
     {
       "id": "JS0C1-CAND-NODE-REMOVE-NON-NODE-ARGUMENT",
@@ -223,8 +215,7 @@
       "upstreamWptPath": "dom/nodes/Node-removeChild.html",
       "upstreamWptRevision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
       "fixtureSha256": "d228cd11cd6345823228b1f6cf38b52258cbf0227157c40b603330e02154dafd",
-      "candidateSha": null,
-      "prepublicationCandidateBase": "cf96a0ce48baa081824d77be6371a88c0bd66063",
+      "candidateSha": "1523d45d23d00c191c4e1d8e2b0823598d5965c4",
       "expected": "TypeError",
       "observedAurora": null,
       "observedChromium": "TypeError",
@@ -240,7 +231,7 @@
       ],
       "reproductionCommand": "node scripts/js-differential-lab.mjs --wpt <checkout-at-542a238f92a317d1c6bb0e4a172f8d75904b3435> --output artifacts/js-fidelity/results.json",
       "phase": "JS-1 triage; no remediation started",
-      "qualificationStatus": "prepublication measurement; exact-candidate CI confirmation pending"
+      "qualificationStatus": "exact-candidate CI confirmed by run 52696039490"
     },
     {
       "id": "JS0C1-CAND-EVENT-DISPATCH-UNINITIALIZED-EVENT",
@@ -249,8 +240,7 @@
       "upstreamWptPath": "dom/events/EventTarget-dispatchEvent.html",
       "upstreamWptRevision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
       "fixtureSha256": "cb0274eab542bb669c192672112f8f1f377f2c1d14d5f483301c7453e4c9005c",
-      "candidateSha": null,
-      "prepublicationCandidateBase": "cf96a0ce48baa081824d77be6371a88c0bd66063",
+      "candidateSha": "1523d45d23d00c191c4e1d8e2b0823598d5965c4",
       "expected": "InvalidStateError",
       "observedAurora": null,
       "observedChromium": "InvalidStateError",
@@ -265,7 +255,7 @@
       ],
       "reproductionCommand": "node scripts/js-differential-lab.mjs --wpt <checkout-at-542a238f92a317d1c6bb0e4a172f8d75904b3435> --output artifacts/js-fidelity/results.json",
       "phase": "JS-1 triage; no remediation started",
-      "qualificationStatus": "prepublication measurement; exact-candidate CI confirmation pending"
+      "qualificationStatus": "exact-candidate CI confirmed by run 52696039490"
     },
     {
       "id": "JS0C1-CAND-EVENT-DISPATCH-NULL-DISPATCH",
@@ -274,8 +264,7 @@
       "upstreamWptPath": "dom/events/EventTarget-dispatchEvent.html",
       "upstreamWptRevision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
       "fixtureSha256": "cb0274eab542bb669c192672112f8f1f377f2c1d14d5f483301c7453e4c9005c",
-      "candidateSha": null,
-      "prepublicationCandidateBase": "cf96a0ce48baa081824d77be6371a88c0bd66063",
+      "candidateSha": "1523d45d23d00c191c4e1d8e2b0823598d5965c4",
       "expected": "TypeError",
       "observedAurora": null,
       "observedChromium": "TypeError",
@@ -291,7 +280,7 @@
       ],
       "reproductionCommand": "node scripts/js-differential-lab.mjs --wpt <checkout-at-542a238f92a317d1c6bb0e4a172f8d75904b3435> --output artifacts/js-fidelity/results.json",
       "phase": "JS-1 triage; no remediation started",
-      "qualificationStatus": "prepublication measurement; exact-candidate CI confirmation pending"
+      "qualificationStatus": "exact-candidate CI confirmed by run 52696039490"
     },
     {
       "id": "JS0C1-CAND-EVENT-PROPAGATION-STOP-PROPAGATION",
@@ -300,8 +289,7 @@
       "upstreamWptPath": "dom/events/Event-stopPropagation-cancel-bubbling.html",
       "upstreamWptRevision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
       "fixtureSha256": "d6f64889f77da4bbf9e9fd0f4a3b47040ec797ad0db1a0fe1411de0f2bca7be9",
-      "candidateSha": null,
-      "prepublicationCandidateBase": "cf96a0ce48baa081824d77be6371a88c0bd66063",
+      "candidateSha": "1523d45d23d00c191c4e1d8e2b0823598d5965c4",
       "expected": [
         "ancestor-capture",
         "target-capture"
@@ -326,7 +314,7 @@
       ],
       "reproductionCommand": "node scripts/js-differential-lab.mjs --wpt <checkout-at-542a238f92a317d1c6bb0e4a172f8d75904b3435> --output artifacts/js-fidelity/results.json",
       "phase": "JS-1 triage; no remediation started",
-      "qualificationStatus": "prepublication measurement; exact-candidate CI confirmation pending"
+      "qualificationStatus": "exact-candidate CI confirmed by run 52696039490"
     },
     {
       "id": "JS0C1-CAND-RANGE-SET-RANGE-INVALID-OFFSET",
@@ -335,8 +323,7 @@
       "upstreamWptPath": "dom/ranges/Range-set.html",
       "upstreamWptRevision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
       "fixtureSha256": "726adebf6c11e7006767e1c539475930dd9a02414bd5fc5b516c8ef75ef47f57",
-      "candidateSha": null,
-      "prepublicationCandidateBase": "cf96a0ce48baa081824d77be6371a88c0bd66063",
+      "candidateSha": "1523d45d23d00c191c4e1d8e2b0823598d5965c4",
       "expected": "IndexSizeError",
       "observedAurora": "RangeError",
       "observedChromium": "IndexSizeError",
@@ -351,7 +338,7 @@
       ],
       "reproductionCommand": "node scripts/js-differential-lab.mjs --wpt <checkout-at-542a238f92a317d1c6bb0e4a172f8d75904b3435> --output artifacts/js-fidelity/results.json",
       "phase": "JS-1 triage; no remediation started",
-      "qualificationStatus": "prepublication measurement; exact-candidate CI confirmation pending"
+      "qualificationStatus": "exact-candidate CI confirmed by run 52696039490"
     },
     {
       "id": "JS0C1-CAND-CLASSIC-MICROTASK-LIFECYCLE-MICROTASK-PUMPED",
@@ -360,8 +347,7 @@
       "upstreamWptPath": "html/semantics/scripting-1/the-script-element/script-text.html",
       "upstreamWptRevision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
       "fixtureSha256": "aed87a9ec10e8bb9ecf0fbb81f7d4c47774b000b2a3241f81f078ad8cb690b78",
-      "candidateSha": null,
-      "prepublicationCandidateBase": "cf96a0ce48baa081824d77be6371a88c0bd66063",
+      "candidateSha": "1523d45d23d00c191c4e1d8e2b0823598d5965c4",
       "expected": true,
       "observedAurora": false,
       "observedChromium": true,
@@ -376,7 +362,7 @@
       ],
       "reproductionCommand": "node scripts/js-differential-lab.mjs --wpt <checkout-at-542a238f92a317d1c6bb0e4a172f8d75904b3435> --output artifacts/js-fidelity/results.json",
       "phase": "JS-1 triage; no remediation started",
-      "qualificationStatus": "prepublication measurement; exact-candidate CI confirmation pending"
+      "qualificationStatus": "exact-candidate CI confirmed by run 52696039490"
     },
     {
       "id": "JS0C1-CAND-REAL-POINTER-CLICK-POINTER-EVENT-SEQUENCE",
@@ -385,8 +371,7 @@
       "upstreamWptPath": "pointerevents/pointerevent_click_is_a_pointerevent.html",
       "upstreamWptRevision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
       "fixtureSha256": "ec02566b4957e39e158c495f6c1807c2b8c69346280a872a674c86ef13c34eab",
-      "candidateSha": null,
-      "prepublicationCandidateBase": "cf96a0ce48baa081824d77be6371a88c0bd66063",
+      "candidateSha": "1523d45d23d00c191c4e1d8e2b0823598d5965c4",
       "expected": [
         "pointerdown",
         "pointerup",
@@ -409,7 +394,7 @@
       ],
       "reproductionCommand": "node scripts/js-differential-lab.mjs --wpt <checkout-at-542a238f92a317d1c6bb0e4a172f8d75904b3435> --output artifacts/js-fidelity/results.json",
       "phase": "JS-1 triage; no remediation started",
-      "qualificationStatus": "prepublication measurement; exact-candidate CI confirmation pending"
+      "qualificationStatus": "exact-candidate CI confirmed by run 52696039490"
     },
     {
       "id": "JS0C1-CAND-REAL-POINTER-CLICK-CLICK-POINTER-CLASS",
@@ -418,8 +403,7 @@
       "upstreamWptPath": "pointerevents/pointerevent_click_is_a_pointerevent.html",
       "upstreamWptRevision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
       "fixtureSha256": "ec02566b4957e39e158c495f6c1807c2b8c69346280a872a674c86ef13c34eab",
-      "candidateSha": null,
-      "prepublicationCandidateBase": "cf96a0ce48baa081824d77be6371a88c0bd66063",
+      "candidateSha": "1523d45d23d00c191c4e1d8e2b0823598d5965c4",
       "expected": "PointerEvent",
       "observedAurora": null,
       "observedChromium": "PointerEvent",
@@ -434,7 +418,7 @@
       ],
       "reproductionCommand": "node scripts/js-differential-lab.mjs --wpt <checkout-at-542a238f92a317d1c6bb0e4a172f8d75904b3435> --output artifacts/js-fidelity/results.json",
       "phase": "JS-1 triage; no remediation started",
-      "qualificationStatus": "prepublication measurement; exact-candidate CI confirmation pending"
+      "qualificationStatus": "exact-candidate CI confirmed by run 52696039490"
     },
     {
       "id": "JS0C1-CAND-REAL-POINTER-CLICK-CLICK-POINTER-ID",
@@ -443,8 +427,7 @@
       "upstreamWptPath": "pointerevents/pointerevent_click_is_a_pointerevent.html",
       "upstreamWptRevision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
       "fixtureSha256": "ec02566b4957e39e158c495f6c1807c2b8c69346280a872a674c86ef13c34eab",
-      "candidateSha": null,
-      "prepublicationCandidateBase": "cf96a0ce48baa081824d77be6371a88c0bd66063",
+      "candidateSha": "1523d45d23d00c191c4e1d8e2b0823598d5965c4",
       "expected": true,
       "observedAurora": false,
       "observedChromium": true,
@@ -459,7 +442,7 @@
       ],
       "reproductionCommand": "node scripts/js-differential-lab.mjs --wpt <checkout-at-542a238f92a317d1c6bb0e4a172f8d75904b3435> --output artifacts/js-fidelity/results.json",
       "phase": "JS-1 triage; no remediation started",
-      "qualificationStatus": "prepublication measurement; exact-candidate CI confirmation pending"
+      "qualificationStatus": "exact-candidate CI confirmed by run 52696039490"
     },
     {
       "id": "JS0C1-CAND-REAL-KEYPRESS-SEQUENCE-PLAIN-KEYPRESS",
@@ -468,8 +451,7 @@
       "upstreamWptPath": "uievents/keyboard/keypress-not-fired-for-modifier-shortcuts.html",
       "upstreamWptRevision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
       "fixtureSha256": "e1d52be39bc8031d356eaa272a5c3ca306678cf65a82c85109fc0e7fb1899223",
-      "candidateSha": null,
-      "prepublicationCandidateBase": "cf96a0ce48baa081824d77be6371a88c0bd66063",
+      "candidateSha": "1523d45d23d00c191c4e1d8e2b0823598d5965c4",
       "expected": true,
       "observedAurora": false,
       "observedChromium": true,
@@ -484,7 +466,7 @@
       ],
       "reproductionCommand": "node scripts/js-differential-lab.mjs --wpt <checkout-at-542a238f92a317d1c6bb0e4a172f8d75904b3435> --output artifacts/js-fidelity/results.json",
       "phase": "JS-1 triage; no remediation started",
-      "qualificationStatus": "prepublication measurement; exact-candidate CI confirmation pending"
+      "qualificationStatus": "exact-candidate CI confirmed by run 52696039490"
     },
     {
       "id": "JS0C1-CAND-REAL-KEYPRESS-SEQUENCE-REAL-KEY-EVENTS",
@@ -493,8 +475,7 @@
       "upstreamWptPath": "uievents/keyboard/keypress-not-fired-for-modifier-shortcuts.html",
       "upstreamWptRevision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
       "fixtureSha256": "e1d52be39bc8031d356eaa272a5c3ca306678cf65a82c85109fc0e7fb1899223",
-      "candidateSha": null,
-      "prepublicationCandidateBase": "cf96a0ce48baa081824d77be6371a88c0bd66063",
+      "candidateSha": "1523d45d23d00c191c4e1d8e2b0823598d5965c4",
       "expected": [
         "keydown",
         "keypress",
@@ -525,7 +506,7 @@
       ],
       "reproductionCommand": "node scripts/js-differential-lab.mjs --wpt <checkout-at-542a238f92a317d1c6bb0e4a172f8d75904b3435> --output artifacts/js-fidelity/results.json",
       "phase": "JS-1 triage; no remediation started",
-      "qualificationStatus": "prepublication measurement; exact-candidate CI confirmation pending"
+      "qualificationStatus": "exact-candidate CI confirmed by run 52696039490"
     }
   ]
 }
