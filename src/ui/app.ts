@@ -68,38 +68,70 @@ function setLoading(loading: boolean, message = 'Analizando documento…') {
 // Consola
 // ---------------------------------------------------------------------------
 function appendPlaygroundError(container: HTMLElement, raw: string) {
-  const first = raw.split(/\r?\n/, 1)[0];
+  const lines = raw.split(/\r?\n/);
+  const first = lines[0];
   const tag = first.match(/^\[([^\]]+)\]\s*/);
   const source = tag?.[1] ?? '';
   const body = tag ? first.slice(tag[0].length) : first;
   const location = body.match(/^(?:.*?playground\.html|lua):(\d+):\s*(.*)$/i);
-  const lineNumber = location ? Number(location[1]) : null;
-  const message = document.createElement('span');
-  message.className = 'play-console-error-message';
-  // Preserve the runtime's original wording; only shorten the editor source name.
-  if (location && lineNumber && Number.isSafeInteger(lineNumber)) {
-    if (source) message.append(document.createTextNode(`[${source}] `));
+  const isLua = !!location || /^lua(?::|$)/i.test(source) || /playground\.html/i.test(source);
+  const heading = document.createElement('div');
+  heading.className = 'play-console-error-head';
+  const title = document.createElement('strong');
+  title.textContent = isLua ? (/^lua:/.test(source) ? `[${source}]` : '[lua]') : 'Error del motor';
+  heading.append(title);
+  container.append(heading);
+  const lineLink = (lineNumber: number) => {
     const jump = document.createElement('button');
     jump.type = 'button';
     jump.className = 'play-console-line-link';
     jump.textContent = `lua:${lineNumber}`;
     jump.title = `Ir a la línea ${lineNumber} en el editor Lua`;
     jump.addEventListener('click', () => (window as any).__auroraFocusLuaLine?.(lineNumber));
-    message.append(jump, document.createTextNode(`: ${location[2]}`));
+    return jump;
+  };
+  const message = document.createElement('div');
+  message.className = 'play-console-error-message';
+  if (location && Number.isSafeInteger(Number(location[1])) && Number(location[1]) > 0) {
+    message.append(lineLink(Number(location[1])), document.createTextNode(`: ${location[2]}`));
   } else {
-    message.textContent = first;
+    message.textContent = body;
   }
   container.append(message);
-  if (raw !== message.textContent) {
-    const details = document.createElement('details');
-    details.className = 'play-console-error-details';
-    const summary = document.createElement('summary');
-    summary.textContent = 'Detalles técnicos';
-    const stack = document.createElement('pre');
-    stack.textContent = raw;
-    details.append(summary, stack);
-    container.append(details);
+  // Native luaL_traceback lists the actual VM frames, unlike Error.stack.
+  // These frames begin with a tab. Stop at any host JS stack or duplicated error.
+  const traceIndex = lines.findIndex(line => line === 'stack traceback:');
+  if (isLua && traceIndex >= 0) {
+    const trace = document.createElement('div');
+    trace.className = 'play-console-lua-trace';
+    const label = document.createElement('div');
+    label.className = 'play-console-trace-label';
+    label.textContent = 'Stack trace · Lua';
+    trace.append(label);
+    for (let i = traceIndex + 1; i < lines.length && /^\s+/.test(lines[i]); i++) {
+      const frame = lines[i].trim();
+      if (!frame || /^at\s/.test(frame)) break;
+      if (/<aurora-/.test(frame)) continue;
+      const row = document.createElement('div');
+      row.className = 'play-console-trace-frame';
+      const cleaned = frame.replace(/(?:[^\s<>]*\/)?playground\.html(?=:\d+)/gi, 'lua');
+      const frameLocation = cleaned.match(/^lua:(\d+)(.*)$/);
+      if (frameLocation && Number(frameLocation[1]) > 0) {
+        row.append(lineLink(Number(frameLocation[1])), document.createTextNode(frameLocation[2]));
+      } else row.textContent = cleaned;
+      trace.append(row);
+    }
+    if (trace.childElementCount > 1) container.append(trace);
   }
+  // Retain the complete original diagnostic for engine debugging only.
+  const details = document.createElement('details');
+  details.className = 'play-console-error-details';
+  const summary = document.createElement('summary');
+  summary.textContent = 'Detalles técnicos';
+  const stack = document.createElement('pre');
+  stack.textContent = raw;
+  details.append(summary, stack);
+  container.append(details);
 }
 
 function appendConsole(entry: ConsoleEntry) {

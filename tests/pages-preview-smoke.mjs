@@ -228,10 +228,10 @@ try{
   assert.equal(await page.evaluate(()=>document.querySelector('.play-console-error-details')?.open),false);
   assert.match(await page.evaluate(()=>document.querySelector('.play-console-line-link')?.textContent),/lua:1/);
   assert.match(await page.evaluate(()=>document.querySelector('.play-console-error-message')?.textContent),/prueba-error-lua/);
-  // Real callback error on the fourth line of the Lua editor.
+  // Real nested anonymous callback error on line five of the Lua editor.
   await page.evaluate(()=>{
     const field=document.getElementById('play-lua');
-    field.value=['local label = "Total"','local value = 1','document:getElementById("plus"):addEventListener("click", function()','  print(label + value)','end)'].join('\n');
+    field.value=['local label = "Total"','local value = 1','document:getElementById("plus"):addEventListener("click", function()','  (function()','    print(label + value)','  end)()','end)'].join('\n');
     field.dispatchEvent(new Event('input',{bubbles:true}));document.getElementById('play-run').click();
   });
   await page.waitForFunction(()=>window.__ENGINE__?.ready && !document.getElementById('play-run').disabled,null,{timeout:30000});
@@ -241,10 +241,15 @@ try{
     for(const [type,buttons] of [['mousedown',1],['mouseup',0]])e.canvas.dispatchEvent(new MouseEvent(type,{clientX:x,clientY:y,button:0,buttons,bubbles:true}));
   });
   await page.waitForFunction(()=>document.querySelector('.play-console-error-message')?.textContent.includes("attempt to add a 'string' with a 'number'"),null,{timeout:10000});
-  assert.equal(await page.evaluate(()=>document.querySelector('.play-console-line-link')?.textContent),'lua:4');
-  assert.equal(await page.evaluate(()=>document.querySelector('.play-console-error-message')?.textContent),"[lua:event:click] lua:4: attempt to add a 'string' with a 'number'");
+  assert.equal(await page.evaluate(()=>document.querySelector('.play-console-line-link')?.textContent),'lua:5');
+  assert.equal(await page.evaluate(()=>document.querySelector('.play-console-error-message')?.textContent),"lua:5: attempt to add a 'string' with a 'number'");
+  assert.equal(await page.evaluate(()=>document.querySelector('.play-console-error-head strong')?.textContent),'[lua:event:click]');
+  const frames=await page.evaluate(()=>Array.from(document.querySelectorAll('.play-console-trace-frame'),node=>node.textContent));
+  assert.ok(frames.some(frame=>frame.startsWith('lua:5:')),JSON.stringify(frames));
+  assert.ok(frames.some(frame=>frame.startsWith('lua:6:')),JSON.stringify(frames));
+  assert.ok(frames.every(frame=>!frame.includes('playground.html')&&!frame.includes('withVmCall')),JSON.stringify(frames));
   assert.equal(await page.evaluate(()=>document.querySelector('.play-console-error-details')?.open),false);
-  assert.match(await page.evaluate(()=>document.querySelector('.play-console-error-details pre')?.textContent),/attempt to add a 'string' with a 'number'/);
+  assert.match(await page.evaluate(()=>document.querySelector('.play-console-error-details pre')?.textContent),/stack traceback:/);
   await page.evaluate(()=>document.querySelector('.play-console-line-link').click());
   assert.equal(await page.evaluate(()=>document.getElementById('play-tab-lua').getAttribute('aria-selected')),'true');
   console.log('PLAYGROUND_READABLE_LUA_ERRORS_OK');

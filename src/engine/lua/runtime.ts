@@ -916,7 +916,7 @@ export class LuaScriptRuntime implements LuaBindingContext {
       });
       if (status !== LUA_OK) {
         const message = this.readLuaString(this.state, -1) ?? `Lua returned error status ${status}`;
-        this.reportLuaError(new Error(message), filename);
+        this.reportLuaError(nativeLuaError(message), filename);
         return false;
       }
       return true;
@@ -1880,7 +1880,7 @@ export class LuaScriptRuntime implements LuaBindingContext {
       } else {
         const message = this.readLuaString(task.thread, -1) ?? `Lua coroutine failed with status ${status}`;
         module._lua_settop(task.thread, 0);
-        this.failTask(task, new Error(message));
+        this.failTask(task, nativeLuaError(message));
       }
     });
   }
@@ -2551,7 +2551,7 @@ export class LuaScriptRuntime implements LuaBindingContext {
         const status = module._aurora_lua_pcall(this.state, args.length, 0);
         if (status !== LUA_OK) {
           const message = this.readLuaString(this.state, -1) ?? `Lua callback failed with status ${status}`;
-          this.reportLuaError(new Error(message), `lua:${source}`);
+          this.reportLuaError(nativeLuaError(message), `lua:${source}`);
         }
       } catch (error) {
         this.reportLuaError(error, `lua:${source}`);
@@ -2696,6 +2696,14 @@ export class LuaScriptRuntime implements LuaBindingContext {
     this.engine.reportError?.(error, source);
     if (!this.engine.reportError) this.engine.log?.(`[lua] ${String((error as Error)?.message ?? error)}`, 'error', 'page');
   }
+}
+
+// These errors originate inside Lua, not in the JavaScript embedding code.
+// Its native message may already include a real Lua traceback.
+function nativeLuaError(message: string): Error {
+  const error = new Error(message);
+  error.stack = '';
+  return error;
 }
 
 function findAllInterfaces(): WebIDLInterface[] {

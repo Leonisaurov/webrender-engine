@@ -282,6 +282,26 @@ EMSCRIPTEN_KEEPALIVE int aurora_lua_finish_handle_gc_window(int state) {
   return status;
 }
 
+/* Capture the Lua call stack while it still exists, before a protected call
+   unwinds it. This is host-only; the guest still has no debug library. */
+static int aurora_traceback_handler(lua_State *L) {
+  AuroraLuaSandbox *sandbox = aurora_sandbox(L);
+  if (lua_type(L, 1) != LUA_TSTRING ||
+      (sandbox != NULL && sandbox->budget.instruction_limit_hit)) return 1;
+  luaL_traceback(L, L, lua_tostring(L, 1), 1);
+  return 1;
+}
+
+static int aurora_pcall_with_traceback(lua_State *L, int nargs, int nresults) {
+  int function_index = lua_gettop(L) - nargs;
+  if (!lua_checkstack(L, 1)) return lua_pcall(L, nargs, nresults, 0);
+  lua_pushcfunction(L, aurora_traceback_handler);
+  lua_insert(L, function_index);
+  int status = lua_pcall(L, nargs, nresults, function_index);
+  lua_remove(L, function_index);
+  return status;
+}
+
 EMSCRIPTEN_KEEPALIVE int aurora_lua_execute(int state, const char *source,
                                              size_t source_length,
                                              const char *chunk_name) {
@@ -292,7 +312,7 @@ EMSCRIPTEN_KEEPALIVE int aurora_lua_execute(int state, const char *source,
   sandbox->budget.instruction_limit_hit = 0;
   lua_settop(L, 0);
   int status = luaL_loadbufferx(L, source, source_length, chunk_name, "t");
-  if (status == LUA_OK) status = lua_pcall(L, 0, 0, 0);
+  if (status == LUA_OK) status = aurora_pcall_with_traceback(L, 0, 0);
   return status;
 }
 
@@ -333,7 +353,7 @@ EMSCRIPTEN_KEEPALIVE int aurora_lua_pcall(int state, int argument_count,
   AuroraLuaSandbox *sandbox = aurora_sandbox(L);
   sandbox->budget.instructions_remaining = AURORA_INSTRUCTION_LIMIT;
   sandbox->budget.instruction_limit_hit = 0;
-  return lua_pcall(L, argument_count, result_count, 0);
+  return aurora_pcall_with_traceback(L, argument_count, result_count);
 }
 
 EMSCRIPTEN_KEEPALIVE int aurora_lua_register_interface(int state,
@@ -490,6 +510,12 @@ EMSCRIPTEN_KEEPALIVE size_t aurora_lua_memory_remaining(int state) {
   return sandbox->bytes_limit - sandbox->bytes_used;
 }
 
+static int aurora_coroutine_traceback(lua_State *L) {
+  lua_State *thread = (lua_State *)lua_touserdata(L, 1);
+  luaL_traceback(L, thread, lua_tostring(thread, -1), 0);
+  return 1;
+}
+
 EMSCRIPTEN_KEEPALIVE int aurora_lua_resume(int thread, int from,
                                             int argument_count,
                                             int *result_count) {
@@ -498,8 +524,21 @@ EMSCRIPTEN_KEEPALIVE int aurora_lua_resume(int thread, int from,
   AuroraLuaSandbox *sandbox = aurora_sandbox(L);
   sandbox->budget.instructions_remaining = AURORA_INSTRUCTION_LIMIT;
   sandbox->budget.instruction_limit_hit = 0;
-  return lua_resume(L, (lua_State *)(uintptr_t)from, argument_count,
-                    result_count);
+  lua_State *caller = (lua_State *)(uintptr_t)from;
+  int status = lua_resume(L, caller, argument_count, result_count);
+  if (status == LUA_ERRRUN && !sandbox->budget.instruction_limit_hit &&
+      caller != NULL && caller != L && lua_type(L, -1) == LUA_TSTRING &&
+      lua_checkstack(caller, 2) && lua_checkstack(L, 1)) {
+    int top = lua_gettop(caller);
+    lua_pushcfunction(caller, aurora_coroutine_traceback);
+    lua_pushlightuserdata(caller, L);
+    if (lua_pcall(caller, 1, 1, 0) == LUA_OK) {
+      lua_xmove(caller, L, 1);
+      lua_replace(L, -2);
+    }
+    lua_settop(caller, top);
+  }
+  return status;
 }
 
 EMSCRIPTEN_KEEPALIVE int aurora_lua_close_thread(int thread, int from) {

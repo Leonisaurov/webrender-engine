@@ -59,7 +59,9 @@ body[data-aurora-playground="true"] .play-source textarea{display:none}
 .play-console-error-head{display:flex;align-items:center;gap:9px;flex-wrap:wrap;color:#ff8da2}
 .play-console-error-head strong{font-size:12px}
 .play-console-error-message{color:#f5d8de;margin:4px 0;font-size:12px;overflow-wrap:anywhere}
-.play-console-error-hint{color:#d6c8ab;font-size:11px;margin-top:4px}
+.play-console-lua-trace{border-left:2px solid #654953;margin:6px 0;padding:4px 0 4px 9px;color:#bfb6d3;font:11px/1.5 var(--mono)}
+.play-console-trace-label{color:#d6c8ab;font:11px system-ui;margin-bottom:4px}
+.play-console-trace-frame{overflow-wrap:anywhere;padding:2px 0}
 .play-console-line-link{border:1px solid #654953;color:#ffbfcb;border-radius:5px;background:#2a1c27;font:11px var(--mono);padding:2px 6px;text-decoration:underline;text-underline-offset:2px}
 .play-console-line-link:focus-visible,.play-console-error-details summary:focus-visible{outline:2px solid #b6a5f8;outline-offset:2px}
 .play-console-error-details{margin:5px 0;color:#aaa3bc}
