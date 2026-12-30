@@ -11,6 +11,8 @@
 
 #include "quickjs.h"
 
+int aurora_install_native_lua(JSContext *ctx, JSValueConst global);
+
 #define AURORA_MAX_JAVA_RESULT_BYTES (1024 * 1024)
 #define AURORA_MAX_TEXT_REQUEST_BYTES (16 * 1024)
 #define AURORA_MAX_TEXT_RESPONSE_BYTES 512
@@ -2001,6 +2003,17 @@ Java_com_aurora_runtime_NativeQuickJsRuntime_nativeCreate(JNIEnv *env, jclass ty
         (*env)->DeleteGlobalRef(env, state->runtime_class);
         free(state);
         throw_java(env, "java/lang/IllegalStateException", "Unable to install Android guest disposal bridge");
+        return 0;
+    }
+    if (aurora_install_native_lua(state->context, global) < 0) {
+        JSValue exception = JS_GetException(state->context);
+        JS_FreeValue(state->context, exception);
+        JS_FreeValue(state->context, global);
+        JS_FreeContext(state->context);
+        JS_FreeRuntime(state->runtime);
+        (*env)->DeleteGlobalRef(env, state->runtime_class);
+        free(state);
+        throw_java(env, "java/lang/IllegalStateException", "Unable to install native Lua host bridge");
         return 0;
     }
     JS_FreeValue(state->context, global);

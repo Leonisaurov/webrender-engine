@@ -24,8 +24,8 @@ import { EngineEvent, dispatchEvent } from './events/events';
 import { ResourceLoader } from './resources/resources';
 import { AnimationEngine } from './animation/animation';
 import { ScriptRuntime } from './js/runtime';
-import { LuaScriptRuntime } from './lua/runtime';
-import { EngineStorage, StorageArea, getBrowserStorageBackends } from './scripting/storage';
+import { LuaScriptRuntime, type LuaModuleFactory } from './lua/runtime';
+import { EngineStorage, StorageArea, getBrowserStorageBackends, type StorageBackends } from './scripting/storage';
 import { resolveVirtualFetchResponseUrl, resolveVirtualFetchUrl } from './scripting/virtual-fetch-origin';
 
 const MAX_PRELOADED_LUA_MODULES = 64;
@@ -413,6 +413,10 @@ export interface EngineOptions {
   textBackend?: TextBackend;
   /** Creates a page guest isolated from the privileged engine host. */
   scriptRuntimeFactory?: (engine: RenderEngine) => Promise<EngineScriptRuntime>;
+  /** Platform-owned official Lua VM (browser defaults to Wasm). */
+  luaModuleFactory?: LuaModuleFactory;
+  /** Optional platform-owned persistent storage implementation. */
+  storageBackends?: StorageBackends;
   dpr?: number;
   showScrollbars?: boolean;
   mediaFeatures?: Partial<MediaFeatures>;
@@ -491,6 +495,7 @@ export class RenderEngine {
   private readonly scheduler: SchedulerBackend;
   readonly networkBackend: NetworkBackend;
   private readonly scriptRuntimeFactory?: EngineOptions['scriptRuntimeFactory'];
+  readonly luaModuleFactory?: LuaModuleFactory;
   canvas: HTMLCanvasElement;
   ctx2d: CanvasRenderingContext2D;
   dpr: number;
@@ -519,7 +524,7 @@ export class RenderEngine {
   paintEngine: PaintEngine | null = null;
   animationEngine: AnimationEngine;
   resources: ResourceLoader;
-  readonly storageManager = new EngineStorage('about:blank', getBrowserStorageBackends());
+  readonly storageManager: EngineStorage;
   private luaModulePreloadController: AbortController | null = null;
   get localStorageArea(): StorageArea { return this.storageManager.localStorageArea; }
   get sessionStorageArea(): StorageArea { return this.storageManager.sessionStorageArea; }
@@ -601,6 +606,8 @@ export class RenderEngine {
   ]);
 
   constructor(opts: EngineOptions) {
+    this.luaModuleFactory = opts.luaModuleFactory;
+    this.storageManager = new EngineStorage('about:blank', opts.storageBackends ?? getBrowserStorageBackends());
     this.textBackend = opts.textBackend;
     this.media = new MediaController(this, opts.mediaBackendFactory);
     this.scheduler = opts.scheduler ?? webSchedulerBackend;

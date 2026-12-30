@@ -2,6 +2,8 @@
 set -Eeuo pipefail
 
 readonly APKC_COMMIT="e7bfd01bdd76f829fe6a714dabb0749298efb629"
+readonly LUA_VERSION="5.4.9"
+readonly LUA_SHA256="2335b6c582a52654f94612bf10d2f4672805d05329aa6568b1d8cd9e5c6fb8e6"
 readonly QUICKJS_NG_COMMIT="6ec23107805f2bec02cd06d70eceee037c6095b9"
 readonly BUILD_TOOLS_VERSION="36.1.0"
 readonly ANDROID_API_LEVEL="36"
@@ -26,7 +28,7 @@ require_command() {
   command -v "$1" >/dev/null 2>&1 || fail "required command '$1' is not on PATH"
 }
 
-for command_name in git java javac keytool unzip node npm; do
+for command_name in git java javac keytool unzip node npm curl sha256sum tar; do
   require_command "$command_name"
 done
 
@@ -93,6 +95,14 @@ actual_quickjs_commit="$(git -C "$quickjs_source" rev-parse HEAD)"
 [[ "$actual_quickjs_commit" == "$QUICKJS_NG_COMMIT" ]] || fail "expected QuickJS-NG commit ${QUICKJS_NG_COMMIT}, found ${actual_quickjs_commit}"
 [[ -f "${quickjs_source}/quickjs.h" && -f "${quickjs_source}/LICENSE" ]] || fail 'the pinned QuickJS-NG source is incomplete'
 
+lua_archive="${temporary_root}/lua-${LUA_VERSION}.tar.gz"
+curl --fail --location --silent --show-error "https://www.lua.org/ftp/lua-${LUA_VERSION}.tar.gz" --output "$lua_archive"
+printf '%s  %s\n' "$LUA_SHA256" "$lua_archive" | sha256sum --check --status || fail 'official Lua source checksum mismatch'
+tar -xzf "$lua_archive" -C "$temporary_root"
+lua_source="${temporary_root}/lua-${LUA_VERSION}/src"
+patched_lua_string_source="${temporary_root}/lstrlib-budget.c"
+node "${script_dir}/patch-lua-string-budget.mjs" "${lua_source}/lstrlib.c" "$patched_lua_string_source"
+
 keystore="${temporary_root}/aurora-smoke.p12"
 keytool -genkeypair -noprompt \
   -storetype PKCS12 \
@@ -109,6 +119,9 @@ engine_bundle="${temporary_root}/aurora-engine.js"
 [[ -d "${repo_root}/node_modules/esbuild" ]] || fail 'install the pinned JavaScript dependencies (bun install --frozen-lockfile) before building the Android engine'
 npm run build:android-engine -- "$engine_bundle"
 [[ -s "$engine_bundle" ]] || fail 'the Android engine build did not produce a non-empty bundle'
+if [[ "${AURORA_NATIVE_LUA_HOST_TEST:-0}" == 1 ]]; then
+  bash "${script_dir}/test-android-native-lua-host.sh" "$quickjs_source" "$lua_source" "$engine_bundle"
+fi
 
 stage_root="${temporary_root}/projects"
 mkdir -p "${stage_root}/browser/src" "${stage_root}/browser/res" "${stage_root}/browser/assets"
@@ -118,6 +131,7 @@ cp -R "${browser_root}/res/." "${stage_root}/browser/res/"
 cp -R "${browser_root}/src/." "${stage_root}/browser/src/"
 cp -R "${browser_root}/assets/fixtures" "${stage_root}/browser/assets/"
 cp "$engine_bundle" "${stage_root}/browser/assets/aurora-engine.js"
+node "${script_dir}/build-android-playground-catalog.mjs" "${stage_root}/browser/assets/aurora-lab-catalog.json"
 cp -R "${runtime_root}/smoke-test-app/." "${stage_root}/smoke-test-app/"
 # The JNI library is compiled against API 23, so advertise the same lower bound.
 sed -i 's/android:minSdkVersion="21"/android:minSdkVersion="23"/' "${stage_root}/browser/AndroidManifest.xml"
@@ -131,7 +145,9 @@ for abi in arm64-v8a x86_64; do
     -DANDROID_ABI="$abi" \
     -DANDROID_PLATFORM="android-${MIN_ANDROID_API_LEVEL}" \
     -DCMAKE_BUILD_TYPE=MinSizeRel \
-    -DQUICKJS_NG_SOURCE_DIR="$quickjs_source"
+    -DQUICKJS_NG_SOURCE_DIR="$quickjs_source" \
+    -DLUA_SOURCE_DIR="$lua_source" \
+    -DLUA_PATCHED_STRING_SOURCE="$patched_lua_string_source"
   "$cmake_path" --build "$native_build" --target aurora_qjs_jni --parallel 2
 
   native_library="${native_build}/libaurora_qjs_jni.so"
@@ -152,6 +168,7 @@ for project in browser smoke-test-app; do
   mkdir -p "${stage_root}/${project}/assets/licenses"
   cp "${quickjs_source}/LICENSE" \
     "${stage_root}/${project}/assets/licenses/QUICKJS-NG-MIT.txt"
+  cp "${script_dir}/lua-license.txt" "${stage_root}/${project}/assets/licenses/LUA-LICENSE.txt"
 done
 
 temporary_artifacts="${temporary_root}/artifacts"
@@ -189,12 +206,14 @@ verify_apk() {
     classes.dex \
     lib/arm64-v8a/libaurora_qjs_jni.so \
     lib/x86_64/libaurora_qjs_jni.so \
-    assets/licenses/QUICKJS-NG-MIT.txt; do
+    assets/licenses/QUICKJS-NG-MIT.txt \
+    assets/licenses/LUA-LICENSE.txt; do
     grep -Fxq "$expected" <<<"$entries" || fail "${apk_name} is missing ${expected}"
   done
   if [[ "$apk_name" == aurora-browser-smoke.apk ]]; then
     for expected in \
       assets/aurora-engine.js \
+      assets/aurora-lab-catalog.json \
       assets/fixtures/hello.html \
       assets/fixtures/image.html \
       assets/fixtures/animation.html \

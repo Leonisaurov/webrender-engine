@@ -196,6 +196,7 @@ jobs:
         shell: bash
         env:
           APKC_SOURCE_DIR: ${{ github.workspace }}/apkc-source
+          AURORA_NATIVE_LUA_HOST_TEST: "1"
         run: bash scripts/build-android-runtime-smoke.sh
 
       - name: Verify APK archives and signatures

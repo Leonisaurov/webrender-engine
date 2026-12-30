@@ -5,6 +5,7 @@ import { AndroidNativeScheduler, createAndroidScheduler } from './scheduler';
 import { createAndroidTextBackend } from './text-backend';
 import { AndroidGuestScriptRuntime, createAndroidGuestRuntime } from './guest-runtime';
 import { androidHttpOrigin, resolveAndroidResourceUrl } from './http-origin';
+import { installAndroidLuaHostPrimitives, createAndroidLuaStorageBackend } from './lua-platform';
 import { traceSvgPathData } from '../../src/engine/svg/svgrender';
 import { invalidateTextMetrics } from '../../src/engine/text/metrics';
 
@@ -56,6 +57,11 @@ if (typeof nativeTextDecoderDecode === 'function') delete host.__auroraNativeTex
 if (typeof nativeTextDecoderRelease === 'function') delete host.__auroraNativeTextDecoderRelease;
 let invalidateActiveTextBackend: () => void = () => {};
 let moduleScriptRequests = 0;
+const nativeLuaModuleFactory = host.__auroraNativeLuaModule;
+if (typeof nativeLuaModuleFactory === 'function') {
+  delete host.__auroraNativeLuaModule;
+  installAndroidLuaHostPrimitives(host);
+}
 const nativeGuestEval = host.__auroraNativeGuestEval;
 const nativeGuestDispose = host.__auroraNativeGuestDispose;
 if (typeof nativeGuestEval === 'function') delete host.__auroraNativeGuestEval;
@@ -871,7 +877,7 @@ function dispatchPointerInputs(type: string, pointerEvents: unknown, repaint = t
 }
 
 host.AuroraAndroid = Object.freeze({
-  async load(html: string | null, width: number, height: number, url: string): Promise<string> {
+  async load(html: string | null, width: number, height: number, url: string, luaOnly = false): Promise<string> {
     let loadPhase = 'page reset';
     let styleGcCollections = 0;
     let styleGcReclaimedBytes = 0;
@@ -889,12 +895,16 @@ host.AuroraAndroid = Object.freeze({
       scheduler,
       networkBackend,
       scriptRuntimeFactory: androidPageRuntime,
+      luaModuleFactory: typeof nativeLuaModuleFactory === 'function' ? nativeLuaModuleFactory.bind(host) : undefined,
+      storageBackends: typeof nativeLuaModuleFactory === 'function'
+        ? { local: createAndroidLuaStorageBackend(() => activeEngine?.currentUrl ?? url, androidStorageBridge) }
+        : undefined,
       pageScripting: {
-        javascript: typeof nativeGuestEval === 'function' && typeof nativeGuestDispose === 'function',
-        lua: false,
+        javascript: !luaOnly && typeof nativeGuestEval === 'function' && typeof nativeGuestDispose === 'function',
+        lua: typeof nativeLuaModuleFactory === 'function',
       },
       showScrollbars: false,
-      mediaFeatures: { pointer: 'coarse', anyPointer: ['coarse'], hover: 'none', anyHover: 'none', scripting: typeof nativeGuestEval === 'function' && typeof nativeGuestDispose === 'function' ? 'enabled' : 'none', displayMode: 'standalone' },
+      mediaFeatures: { pointer: 'coarse', anyPointer: ['coarse'], hover: 'none', anyHover: 'none', scripting: typeof nativeLuaModuleFactory === 'function' || (!luaOnly && typeof nativeGuestEval === 'function' && typeof nativeGuestDispose === 'function') ? 'enabled' : 'none', displayMode: 'standalone' },
     });
     lastNativeTapTarget = null;
     activeRecorder = recorder;
@@ -976,6 +986,13 @@ host.AuroraAndroid = Object.freeze({
       .filter(entry => entry.level === 'error')
       .slice(-16)
       .map(entry => entry.parts.map(part => typeof part === 'string' ? part : String(part)).join(' ').slice(0, 4096));
+  },
+  getPageConsole(): Array<{ level: string; source: string; message: string }> {
+    if (!activeEngine) return [];
+    return activeEngine.consoleEntries.slice(-24).map(entry => ({
+      level: String(entry.level), source: String(entry.source),
+      message: entry.parts.map(part => typeof part === 'string' ? part : String(part)).join(' ').slice(0, 4096),
+    }));
   },
   getEngineWarnings(): string[] {
     if (!activeEngine) return [];

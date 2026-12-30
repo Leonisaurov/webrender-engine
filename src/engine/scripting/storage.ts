@@ -1,6 +1,11 @@
 const HOST_STORAGE_NAMESPACE = '__aurora_polyglot_storage_v1__:';
 const MAX_HOST_STORAGE_KEYS = 16_384;
 
+/** Shared key namespace for platform-backed virtual-origin storage. */
+export function storagePersistencePrefix(kind: 'local' | 'session', origin: string): string {
+  return `${HOST_STORAGE_NAMESPACE}${kind}:${encodeURIComponent(origin)}:`;
+}
+
 /** The synchronous subset of the browser Storage interface used by Aurora. */
 export interface StorageBackend {
   readonly length: number;
@@ -283,7 +288,7 @@ export class EngineStorage {
 
   private persistencePrefix(kind: 'local' | 'session'): string {
     if (!this.backends[kind] || this.originKey.startsWith('opaque:')) return '';
-    return `${HOST_STORAGE_NAMESPACE}${kind}:${encodeURIComponent(this.originKey)}:`;
+    return storagePersistencePrefix(kind, this.originKey);
   }
 
   private evictEmptyOrigin(): void {
