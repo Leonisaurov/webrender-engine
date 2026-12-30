@@ -18,6 +18,12 @@ try {
     return value;
   };
 
+  await page.evaluate(() => {
+    const engine = window.__ENGINE__;
+    engine.styleSheets.push(window.__auroraParseCSS('#stylesheet-target{display:block;width:100px;height:20px;width:invalid}'));
+    engine.styleSheets.push(window.__auroraParseCSS('@supports (width: calc(10px + 10%)) { #supports-target { height:30px } } @supports (width: invalid) { #supports-target { height:90px } }'));
+  });
+
   await executeGuest(`(() => {
     document.body.innerHTML = '';
     const make = id => { const e = document.createElement('div'); e.id = id; document.body.appendChild(e); return e; };
@@ -26,9 +32,6 @@ try {
     inline.setAttribute('style', 'display:block;width:100px;height:20px;width:invalid');
 
     const sheetTarget = make('stylesheet-target');
-    const sheet = window.__auroraParseCSS('#stylesheet-target{display:block;width:100px;height:20px;width:invalid}');
-    window.__ENGINE__.styleSheets.push(sheet);
-
     const cssom = make('cssom-target');
     cssom.style.cssText = 'display:block;width:100px;width:120px;height:20px';
     cssom.style.setProperty('width', 'invalid');
@@ -55,9 +58,6 @@ try {
 
     const supportsTarget = make('supports-target');
     supportsTarget.style.cssText = 'display:block;width:100px;height:20px';
-    const supportsSheet = window.__auroraParseCSS('@supports (width: calc(10px + 10%)) { #supports-target { height:30px } } @supports (width: invalid) { #supports-target { height:90px } }');
-    window.__ENGINE__.styleSheets.push(supportsSheet);
-
     return 'ready';
   })()`);
   await page.evaluate(() => { window.__ENGINE__.invalidate('style'); window.__ENGINE__.flushLayout(); window.__ENGINE__.paint(); });
