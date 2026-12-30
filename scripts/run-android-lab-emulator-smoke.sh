@@ -5,11 +5,13 @@ output_dir="android/runtime/build/runtime-smoke"
 mkdir -p "$output_dir"
 logcat_pid=""
 watchdog_pid=""
+screenshot_pid=""
 
 cleanup() {
   status=$?
   trap - EXIT
   if [[ -n "$watchdog_pid" ]]; then kill "$watchdog_pid" 2>/dev/null || true; fi
+  if [[ -n "$screenshot_pid" ]]; then kill "$screenshot_pid" 2>/dev/null || true; fi
   if [[ -n "$logcat_pid" ]]; then kill "$logcat_pid" 2>/dev/null || true; fi
   # Preserve diagnostics when a timeout/disconnect happens. A disconnected
   # emulator must never turn this test into a success.
@@ -18,6 +20,7 @@ cleanup() {
   timeout 10s adb shell dumpsys meminfo dev.aurora.browser > "$output_dir/lab-meminfo-final.txt" 2>&1 || true
   timeout 10s adb exec-out screencap -p > "$output_dir/lab-final-window.png" 2>/dev/null || true
   [[ -s "$output_dir/lab-final-window.png" ]] || rm -f "$output_dir/lab-final-window.png"
+  find "$output_dir" -maxdepth 1 -name 'lab-popup-*.png' -size 0 -delete
   { date -u; free -m; ps -eo pid,rss,comm | grep -E 'qemu-system|emulator|adb' || true; } \
     > "$output_dir/lab-host-final.txt"
   printf 'Native lab script exit status=%d\n' "$status"
@@ -56,6 +59,25 @@ timeout 15s adb shell pm list instrumentation > "$output_dir/lab-instrumentation
 grep -Eq '^instrumentation:com\.aurora\.runtime\.smoketest/(com\.aurora\.runtime\.smoketest)?\.AuroraLabInstrumentation \(target=dev\.aurora\.browser\)$' \
   "$output_dir/lab-instrumentation-components.txt"
 echo "Aurora native lab: invoking native entry-point instrumentation"
+# Capture the real popup and failure screen while it still exists. The test
+# emits a phase marker and briefly pauses; no global accessibility service is
+# needed for screenshots and cleanup cannot race away the popup.
+: > "$output_dir/lab-instrumentation.log"
+(
+  for attempt in $(seq 1 500); do
+    for activity in LabActivity ComparisonActivity; do
+      for phase in popup-ready failure; do
+        image="$output_dir/lab-popup-${activity}-${phase}.png"
+        if [[ ! -e "$image" ]] && grep -Fq "AURORA_ANDROID_LAB_PHASE overflow-${phase}:dev.aurora.browser.${activity}" \
+          "$output_dir/lab-instrumentation.log" "$output_dir/lab-logcat-live.txt"; then
+          timeout 4s adb exec-out screencap -p > "$image" 2>/dev/null || true
+        fi
+      done
+    done
+    sleep 0.5
+  done
+) &
+screenshot_pid=$!
 timeout --foreground 250s adb shell am instrument -w -r \
   com.aurora.runtime.smoketest/com.aurora.runtime.smoketest.AuroraLabInstrumentation \
   2>&1 | tee "$output_dir/lab-instrumentation.log"

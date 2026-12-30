@@ -246,7 +246,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             if (!anchor.isEmpty()) break;
             SystemClock.sleep(75);
         }
-        require(!anchor.isEmpty(), "Overflow anchor never became attached, visible and focused");
+        if (anchor.isEmpty()) menuFailure(className, "Overflow anchor never became attached, visible and focused");
         ActivityMonitor monitor = addMonitor(className, null, false);
         phase("overflow-touch:" + label + ":" + anchor);
         touchScreen(anchor.centerX(), anchor.centerY());
@@ -256,50 +256,90 @@ public final class AuroraLabInstrumentation extends Instrumentation {
         // directly. This avoids a global accessibility-service reconnection.
         java.lang.reflect.Field popupField = main.getClass().getDeclaredField("screenMenu");
         popupField.setAccessible(true);
-        Rect item = new Rect();
+        Rect item = new Rect(), previous = new Rect();
         final String[] diagnostic = { "Popup not shown" };
+        int stableSamples = 0;
         deadline = SystemClock.uptimeMillis() + 15000;
         while (SystemClock.uptimeMillis() < deadline) {
             runOnMainSync(() -> {
+                item.setEmpty();
                 try {
                     ListPopupWindow popup = (ListPopupWindow) popupField.get(main);
                     if (popup == null || !popup.isShowing()) return;
                     ListView list = popup.getListView();
                     if (list == null) { diagnostic[0] = "Popup shown with no list"; return; }
                     diagnostic[0] = "Popup shown: " + list.getCount() + " items, "
-                            + list.getChildCount() + " visible rows, windowFocus=" + list.hasWindowFocus();
+                            + list.getChildCount() + " visible rows; " + describeBounds(list);
+                    // Android first posts the PopupWindow's view traversal and
+                    // then registers its input window. A row can have dimensions
+                    // while the old Activity still owns input focus.
+                    if (!list.isAttachedToWindow() || !list.isShown() || !list.hasWindowFocus()
+                            || list.isLayoutRequested()) return;
                     for (int i = 0; i < list.getCount(); i++) {
                         if (!label.equals(String.valueOf(list.getItemAtPosition(i)))) continue;
                         int rowIndex = i - list.getFirstVisiblePosition();
                         if (rowIndex < 0 || rowIndex >= list.getChildCount()) continue;
                         View row = list.getChildAt(rowIndex);
                         if (row instanceof TextView && label.contentEquals(((TextView) row).getText())) {
-                            setScreenBounds(row, item);
+                            diagnostic[0] += "; row " + describeBounds(row);
+                            if (row.hasWindowFocus() && !row.isLayoutRequested()) setScreenBounds(row, item);
                         }
                     }
                 } catch (ReflectiveOperationException error) { throw new RuntimeException(error); }
             });
-            if (!item.isEmpty()) break;
-            SystemClock.sleep(75);
+            if (!item.isEmpty()) {
+                stableSamples = item.equals(previous) ? stableSamples + 1 : 1;
+                previous.set(item);
+                if (stableSamples >= 3) break;
+            } else { stableSamples = 0; previous.setEmpty(); }
+            SystemClock.sleep(100);
         }
-        require(!item.isEmpty(), "Could not locate visible menu item " + label + ": " + diagnostic[0]);
+        if (item.isEmpty() || stableSamples < 3) {
+            menuFailure(className, "Focused popup row did not stabilize: " + diagnostic[0]);
+        }
+        phase("overflow-popup-ready:" + className + ":" + item + ":" + diagnostic[0]);
+        // Allow the host diagnostics watcher to capture the real popup window
+        // before sending input, without reconnecting a global UiAutomation service.
+        SystemClock.sleep(1500);
         phase("overflow-item-touch:" + label + ":" + item + ":" + diagnostic[0]);
         touchScreen(item.centerX(), item.centerY());
         Activity activity = waitForMonitorWithTimeout(monitor, 15000);
         removeMonitor(monitor);
-        require(activity != null, "Menu did not open " + className);
+        if (activity == null) menuFailure(className, "Menu did not open " + className + "; " + diagnostic[0]);
         phase("overflow-activity:" + className);
         return activity;
     }
 
+    private void menuFailure(String className, String reason) {
+        phase("overflow-failure:" + className + ":" + reason);
+        // The host captures the still-visible Android screen at this phase.
+        SystemClock.sleep(2000);
+        throw new AssertionError(reason);
+    }
+
+    private static String describeBounds(View view) {
+        Rect bounds = new Rect(); setScreenBounds(view, bounds);
+        int[] global = new int[2], window = new int[2];
+        view.getLocationOnScreen(global); view.getLocationInWindow(window);
+        Rect frame = new Rect(); view.getWindowVisibleDisplayFrame(frame);
+        return view.getClass().getSimpleName() + " screen=" + global[0] + "," + global[1]
+                + " window=" + window[0] + "," + window[1] + " bounds=" + bounds
+                + " displayFrame=" + frame + " attached=" + view.isAttachedToWindow()
+                + " shown=" + view.isShown() + " focus=" + view.hasWindowFocus()
+                + " layoutRequested=" + view.isLayoutRequested();
+    }
+
     private static void setScreenBounds(View view, Rect bounds) {
+        bounds.setEmpty();
         if (view == null || !view.isShown() || !view.isAttachedToWindow()
                 || view.getWidth() <= 0 || view.getHeight() <= 0) return;
-        Rect visible = new Rect();
-        if (!view.getGlobalVisibleRect(visible)) return;
+        Rect localVisible = new Rect();
+        if (!view.getLocalVisibleRect(localVisible)) return;
         int[] location = new int[2]; view.getLocationOnScreen(location);
-        bounds.set(location[0], location[1], location[0] + view.getWidth(),
-                location[1] + view.getHeight());
+        // Convert the visible local rectangle into true physical screen pixels.
+        // getGlobalVisibleRect alone is relative to the popup view root.
+        bounds.set(localVisible);
+        bounds.offset(location[0], location[1]);
     }
 
     private void touchScreen(float x, float y) {

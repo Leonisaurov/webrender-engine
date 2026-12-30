@@ -219,16 +219,36 @@ public final class MainActivity extends Activity {
         menu.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_list_item_1,
                 new String[] {"Comparison", "Lua Playground"}));
         menu.setOnDismissListener(() -> {
+            Log.d(LOG_TAG, "AURORA_SCREEN_MENU_DISMISSED");
             if (screenMenu == menu) screenMenu = null;
         });
         menu.setOnItemClickListener((parent, view, position, id) -> {
+            // Menu entries are fixed public labels, not document content.
+            Log.i(LOG_TAG, "AURORA_SCREEN_MENU_SELECTED " + position + " " + parent.getItemAtPosition(position));
             menu.dismiss();
             if (position == 0) startActivity(new Intent(this, ComparisonActivity.class));
             else if (position == 1) startActivity(new Intent(this, LabActivity.class));
         });
         menu.show();
         if (menu.getListView() != null) {
-            menu.getListView().setContentDescription("Aurora screen choices");
+            android.widget.ListView list = menu.getListView();
+            list.setContentDescription("Aurora screen choices");
+            list.setOnTouchListener((view, event) -> {
+                int action = event.getActionMasked();
+                if (action == android.view.MotionEvent.ACTION_DOWN || action == android.view.MotionEvent.ACTION_UP
+                        || action == android.view.MotionEvent.ACTION_CANCEL) {
+                    int position = list.pointToPosition((int) event.getX(), (int) event.getY());
+                    Log.d(LOG_TAG, "AURORA_SCREEN_MENU_TOUCH action=" + action + " position=" + position
+                            + " x=" + event.getX() + " y=" + event.getY() + " focus=" + list.hasWindowFocus());
+                }
+                return false; // Stock ListView performs selection and click handling.
+            });
+            list.post(() -> {
+                int[] screen = new int[2]; list.getLocationOnScreen(screen);
+                Log.d(LOG_TAG, "AURORA_SCREEN_MENU_SHOWN x=" + screen[0] + " y=" + screen[1]
+                        + " width=" + list.getWidth() + " height=" + list.getHeight()
+                        + " focus=" + list.hasWindowFocus());
+            });
         }
     }
 
