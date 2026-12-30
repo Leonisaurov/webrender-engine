@@ -66,28 +66,31 @@ try {
   assert.equal(report.status, 'MEASURED');
   if (!process.argv.includes('--probe')) {
     const checks = [
-      [aurora.names.customUpper, '40px', 'stylesheet custom-property names preserve case'],
-      [aurora.names.customLower, '80px', 'lowercase stylesheet custom property'],
-      [aurora.names.width, '40px', 'stylesheet var() uses the matching case-sensitive name'],
-      [aurora.inline.customUpper, '40px', 'inline cssText preserves custom-property names'],
-      [aurora.inline.width, '40px', 'inline var() uses the matching custom-property name'],
-      [aurora.cssText.specified, '--Size: 30px; --size: 70px;', 'cssText retains distinct custom names'],
-      [aurora.setter.upper, '35px', 'setProperty retains uppercase custom name'],
-      [aurora.setter.lowerAfterRemove, '75px', 'removeProperty removes only the exact custom name'],
-      [aurora.setter.standard, '55px', 'ordinary property names remain normalized'],
-    [aurora.missingExpression.width, '240px', 'missing variable invalidates the whole consuming calculation'],
-    [aurora.emptyFallback.color, 'rgb(0, 0, 200)', 'existing empty custom property suppresses var fallback'],
-      [aurora.badValue.color, 'rgb(0, 0, 200)', 'invalid substituted color becomes inherited unset value'],
-      [aurora.cycles.width, '3px', 'cyclic custom property uses consumer fallback'],
-      [aurora.cycles.height, '12px', 'self-cycle uses consumer fallback'],
-      [aurora.cycleFallback.width, '3px', 'mutual cycle with fallback remains invalid'],
-      [aurora.chains.forward.width, '30px', 'forward dependency chain resolves'],
-      [aurora.chains.reverse.width, '30px', 'reverse dependency chain resolves equivalently'],
-      [aurora.inheritance.width, '40px', 'inherited computed custom value is not re-resolved against child'],
-      [aurora.literal.content, '"var(--missing)"', 'var text inside string is preserved'],
-      [aurora.upperVar.width, '45px', 'var function matching is ASCII case-insensitive'],
+      [aurora.names.computedUpper, chromium.names.computedUpper, '40px', 'stylesheet custom-property names preserve case'],
+      [aurora.names.computedLower, chromium.names.computedLower, '80px', 'lowercase stylesheet custom property'],
+      [aurora.names.width, chromium.names.width, '40px', 'stylesheet var() uses the matching case-sensitive name'],
+      [aurora.inline.customUpper, chromium.inline.customUpper, '40px', 'inline cssText preserves custom-property names'],
+      [aurora.inline.width, chromium.inline.width, '40px', 'inline var() uses the matching custom-property name'],
+      [aurora.cssText.specified, chromium.cssText.specified, '--Size: 30px; --size: 70px;', 'cssText retains distinct custom names'],
+      [aurora.setter.upper, chromium.setter.upper, '35px', 'setProperty retains uppercase custom name'],
+      [aurora.setter.lowerAfterRemove, chromium.setter.lowerAfterRemove, '75px', 'removeProperty removes only the exact custom name'],
+      [aurora.setter.standard, chromium.setter.standard, '55px', 'ordinary property names remain normalized'],
+      [aurora.missingExpression.width, chromium.missingExpression.width, '240px', 'missing variable invalidates the whole consuming calculation'],
+      [aurora.emptyFallback.color, chromium.emptyFallback.color, 'rgb(0, 0, 200)', 'existing empty custom property suppresses var fallback'],
+      [aurora.badValue.color, chromium.badValue.color, 'rgb(0, 0, 200)', 'invalid substituted color becomes inherited unset value'],
+      [aurora.cycles.width, chromium.cycles.width, '3px', 'cyclic custom property uses consumer fallback'],
+      [aurora.cycles.height, chromium.cycles.height, '12px', 'self-cycle uses consumer fallback'],
+      [aurora.cycleFallback.width, chromium.cycleFallback.width, '3px', 'mutual cycle with fallback remains invalid'],
+      [aurora.chains.forward.width, chromium.chains.forward.width, '30px', 'forward dependency chain resolves'],
+      [aurora.chains.reverse.width, chromium.chains.reverse.width, '30px', 'reverse dependency chain resolves equivalently'],
+      [aurora.inheritance.width, chromium.inheritance.width, '40px', 'inherited computed custom value is not re-resolved against child'],
+      [aurora.literal.content, chromium.literal.content, '"var(--missing)"', 'var text inside string is preserved'],
+      [aurora.upperVar.width, chromium.upperVar.width, '45px', 'var function matching is ASCII case-insensitive'],
     ];
-    for (const [actual, expected, label] of checks) assert.equal(actual, expected, label);
+    for (const [actual, oracle, expected, label] of checks) {
+      assert.equal(oracle, expected, `${label}: pinned Chromium expectation`);
+      assert.equal(actual, expected, `${label}: Aurora production measurement`);
+    }
   }
 } finally {
   await browser.close();
