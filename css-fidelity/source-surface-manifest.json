@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "sourceDigest": "cfe4d56b557ded248e74b7cb4ded9854bca71c40496bf36010fa01d9a903c317",
+  "sourceDigest": "19bcda1fea99a5a9078d9310aa91bdec40c0af4a43688cd906777d660d0716fd",
   "groups": [
     {
       "id": "property-registry",
@@ -94,7 +94,7 @@
       "id": "value-grammars",
       "area": "Value parsing, resolution, functions, units, colors, images and environment values",
       "auditStatus": "reviewed-primary-entry-points",
-      "notes": "Grammar families and implementation dispatch entry points are recorded; every property-specific grammar branch and every color/image subfunction is not yet exhaustively indexed.",
+      "notes": "Grammar families and implementation dispatch entry points are recorded; CSSOM resolved sizing delegates to resolvedSizingCssomValue. Every property-specific grammar branch and every color/image subfunction is not yet exhaustively indexed.",
       "files": [
         {
           "path": "src/engine/css/clip-path.ts",
@@ -122,6 +122,11 @@
           "bytes": 1117
         },
         {
+          "path": "src/engine/css/resolved-sizing.ts",
+          "sha256": "915a8c8a3066d1925c3cc098e028b6729bf0d5eecd073907b2f967a59dd85769",
+          "bytes": 3596
+        },
+        {
           "path": "src/engine/css/shape-function.ts",
           "sha256": "540aac8abced124d7d6ce7f862cdb5c663750e0a438f079580eee4c5b3d489ed",
           "bytes": 10069
@@ -132,14 +137,19 @@
           "bytes": 123951
         }
       ],
-      "fingerprint": "595561de1fca88be99eda4f01b2d56a5f1fcc8ee8acf509d3eb5c30932fc2f0e"
+      "fingerprint": "1e375454b7fc60e50743e0b317fbbd55681c219d6834af32aefb6ec0f5153762"
     },
     {
       "id": "cssom-registration-exposure",
       "area": "CSSOM exposure, registered custom properties and engine style entry points",
       "auditStatus": "reviewed-primary-entry-points",
-      "notes": "CSSStyleDeclaration IDL and CSS.registerProperty entry points are indexed. Runtime method wiring and invalidation have additional dynamic dispatch.",
+      "notes": "CSSStyleDeclaration IDL and CSS.registerProperty entry points are indexed. Web and Android computed-style adapters delegate sizing CSSOM resolution to the CSS-owned helper; descriptors, RPC request keys, and raw engine diagnostics remain unchanged. Runtime method wiring and invalidation have additional dynamic dispatch.",
       "files": [
+        {
+          "path": "android/engine/guest-runtime.ts",
+          "sha256": "28d6f40c2bc3fb6a6c42df9af27b1524e901f1becce5d642f8c9c1ca32e4551d",
+          "bytes": 412942
+        },
         {
           "path": "src/engine/dom/nodes.ts",
           "sha256": "b5124f872eded6a89bff7d89cbd97bd049355e8efec213e1c203088993d3d9aa",
@@ -152,8 +162,8 @@
         },
         {
           "path": "src/engine/js/runtime.ts",
-          "sha256": "2f7e0111889bf66c3a1879b50acde0f6eaf5d6dae3c4d39b1b26104d51a39c46",
-          "bytes": 162727
+          "sha256": "a44c6346650a32d84e3b8f2e96f850a3eb50a358aab98befeb140e4fa52c0872",
+          "bytes": 162942
         },
         {
           "path": "src/engine/scripting/web-idl.ts",
@@ -161,7 +171,7 @@
           "bytes": 29550
         }
       ],
-      "fingerprint": "b417d3df054d52b1d48c7428d5c403e1b4f4bea13fe8cc7b5397d8b45cbbfd0c"
+      "fingerprint": "d1f2ebbc642fcf8fbcce2eadf4c9cb15b2480e3ed821f14437ad62dc6a7f6ddf"
     },
     {
       "id": "layout-consumers",

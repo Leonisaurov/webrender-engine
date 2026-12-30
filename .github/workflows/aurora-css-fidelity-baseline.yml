@@ -105,7 +105,7 @@ jobs:
           BASE_URL: http://127.0.0.1:3000
         run: |
           set -euo pipefail
-          for test_file in tests/property-syntax.mjs tests/css-sizing-validation.mjs tests/css-flex-gap-decorations.mjs tests/css-grid-gap-decorations.mjs tests/multicol-breaks.mjs tests/css-writing-mode-blocks.mjs; do
+          for test_file in tests/property-syntax.mjs tests/css-sizing-validation.mjs tests/css-resolved-sizing.mjs tests/css-flex-gap-decorations.mjs tests/css-grid-gap-decorations.mjs tests/multicol-breaks.mjs tests/css-writing-mode-blocks.mjs; do
             echo "CASE=$test_file" | tee -a css-fidelity/case-results.log
             if node "$test_file" 2>&1 | tee -a css-fidelity/case-results.log; then
               echo "OUTCOME=PASS CASE=$test_file" | tee -a css-fidelity/case-results.log
@@ -122,6 +122,8 @@ jobs:
         run: |
           set -euo pipefail
           npm run css:differential 2>&1 | tee css-fidelity/differential-lab.log
+      - name: Check Android guest computed-style adapter
+        run: npm run test:android-guest-runtime
       - name: Require baseline evidence files
         if: always()
         shell: bash
@@ -143,7 +145,7 @@ jobs:
           test -s css-fidelity/artifacts/differential-matrix.json
           test -s css-fidelity/artifacts/discrepancy-report.json
           test -s css-fidelity/differential-lab.log
-          node -e "const r=require('./css-fidelity/artifacts/differential-results.json'); if(r.execution.status!=='COMPLETED'||r.cases.length!==10||new Set(r.cases.map(c=>c.group)).size!==5||r.cases.some(c=>!c.measurements||!c.artifacts?.auroraVisual||!c.artifacts?.chromiumVisual))process.exit(1)"
+          node -e "const r=require('./css-fidelity/artifacts/differential-results.json'); if(r.execution.status!=='COMPLETED'||r.cases.length!==11||new Set(r.cases.map(c=>c.group)).size!==5||r.cases.some(c=>!c.measurements||!c.artifacts?.auroraVisual||!c.artifacts?.chromiumVisual))process.exit(1)"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

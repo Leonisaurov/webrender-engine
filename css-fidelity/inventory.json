@@ -2,7 +2,7 @@
   "schemaVersion": 2,
   "title": "Aurora CSS source inventory",
   "inventoryRevision": "source-derived-v2",
-  "sourceDigest": "cfe4d56b557ded248e74b7cb4ded9854bca71c40496bf36010fa01d9a903c317",
+  "sourceDigest": "19bcda1fea99a5a9078d9310aa91bdec40c0af4a43688cd906777d660d0716fd",
   "sourceGroups": [
     {
       "id": "property-registry",
@@ -14,11 +14,11 @@
     },
     {
       "id": "value-grammars",
-      "fingerprint": "595561de1fca88be99eda4f01b2d56a5f1fcc8ee8acf509d3eb5c30932fc2f0e"
+      "fingerprint": "1e375454b7fc60e50743e0b317fbbd55681c219d6834af32aefb6ec0f5153762"
     },
     {
       "id": "cssom-registration-exposure",
-      "fingerprint": "b417d3df054d52b1d48c7428d5c403e1b4f4bea13fe8cc7b5397d8b45cbbfd0c"
+      "fingerprint": "d1f2ebbc642fcf8fbcce2eadf4c9cb15b2480e3ed821f14437ad62dc6a7f6ddf"
     },
     {
       "id": "layout-consumers",

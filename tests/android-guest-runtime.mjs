@@ -585,6 +585,24 @@ runtime.evalScript(`
 assert.equal(vm.runInContext('computedStyleApiResult', context),
   'true|display|display|||rgb(1, 2, 3)|rgb(1, 2, 3)|true|[object CSSStyleDeclaration]|rgb(1, 2, 3)',
   'getComputedStyle exposes Aurora property enumeration, indexed names, priority reads and read-only computed values');
+card._computedStyle = {
+  get(property) { return property === 'width' ? 'calc(40px + 60px)' : ''; },
+  boxSizing: 'content-box', fontSizePx: 16, rootFontSizeRef: 16,
+  viewportRef: { width: 320, height: 600 }, queryContainerSizes: null,
+};
+card._primaryBox = {
+  width: 100, height: 20, contentW: 100, contentH: 20,
+  display: 'block', positioned: 'static', isAtomicInline: false,
+};
+const originalComputedInfoForSizing = engine.getComputedStyleInfo;
+engine.getComputedStyleInfo = element => element === card
+  ? { computed: { width: element._computedStyle.get('width') } }
+  : originalComputedInfoForSizing(element);
+runtime.evalScript(`globalThis.androidResolvedSizingResult = [getComputedStyle(card).width,
+  getComputedStyle(card).getPropertyValue('width')].join('|');`);
+assert.equal(vm.runInContext('androidResolvedSizingResult', context), '100px|100px',
+  'Android guest computedStyle.get delegates sizing resolution to the CSS-owned boundary');
+engine.getComputedStyleInfo = originalComputedInfoForSizing;
 runtime.evalScript(`
   const sheets = document.styleSheets;
   const sheet = sheets.item(0);

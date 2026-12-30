@@ -15,6 +15,7 @@ import { DOM_MATRIX_API_SOURCE } from '../../src/engine/js/geometry';
 import { NODE_TRAVERSAL_API_SOURCE } from '../../src/engine/js/traversal';
 import { SELECTION_API_SOURCE } from '../../src/engine/js/selection';
 import { supportsCondition, supportsDeclaration, supportsEngineDeclaration } from '../../src/engine/css/supports';
+import { resolvedSizingCssomValue } from '../../src/engine/css/resolved-sizing';
 import { parseStylesheet } from '../../src/engine/css/parser';
 import { HTMLParser } from '../../src/engine/html/parser';
 import { androidHttpOrigin, resolveAndroidResourceUrl } from './http-origin';
@@ -4404,6 +4405,10 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
     if (node.nodeType !== 1 || typeof key !== 'string' || key.length > 256) throw new Error('Invalid computed style request');
     const info = this.engine.getComputedStyleInfo(node);
     const property = cssName(key);
+    const resolvedSizing = node._computedStyle
+      ? resolvedSizingCssomValue(node._computedStyle, property, (node as any)._primaryBox)
+      : null;
+    if (resolvedSizing !== null) return resolvedSizing;
     const reported = info?.computed?.[property] ?? info?.computed?.[key];
     if (reported !== undefined && reported !== null) return String(reported);
     const computed = node._computedStyle;
