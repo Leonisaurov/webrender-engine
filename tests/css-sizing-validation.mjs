@@ -55,7 +55,7 @@ try {
     supportsSheet.textContent = '@supports (width: calc(10px + 10%)) { #supports-target { height:30px } } @supports (width: invalid) { #supports-target { height:90px } }';
     document.head.appendChild(supportsSheet);
 
-    return 'ready';
+    return JSON.stringify('ready');
   })()`);
   await page.evaluate(() => { window.__ENGINE__.invalidate('style'); window.__ENGINE__.flushLayout(); window.__ENGINE__.paint(); });
 
