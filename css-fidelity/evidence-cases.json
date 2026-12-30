@@ -440,6 +440,194 @@
         "layout-consumers": "22b868caea92fbe5ebccc58c796deebf9eccbec682e877190ed55208afe5b202",
         "font-and-text-consumers": "9c1e202af3f7e23f5a5eba406dd4e0e880a65484e4e8832a084329397ea00df2"
       }
+    },
+    {
+      "caseId": "current:run-52701404975:sizing-invalid-declaration-recovery",
+      "fixture": "tests/css-sizing-validation.mjs",
+      "fixtureRevision": "e84039a4adc13fc97da2cc88394af9f79ab758df",
+      "fixtureSha256": "e1f109f071876c9e36bfbac50b1b4298eccb953b4170b474c01a467e69fdc183",
+      "historical": false,
+      "execution": {
+        "runId": "52701404975",
+        "artifactId": "18220306746",
+        "checkoutSha": "e84039a4adc13fc97da2cc88394af9f79ab758df",
+        "browser": "Chromium 158.0.8127.0",
+        "outcome": "PASS"
+      },
+      "sourceGroups": [
+        "property-registry",
+        "tokenization-parsing-selectors",
+        "value-grammars"
+      ],
+      "assertions": [
+        {
+          "id": "current.run-52701404975.sizing.invalid-recovery",
+          "inventoryIds": [
+            "canonical-longhand:width",
+            "canonical-longhand:height",
+            "canonical-longhand:inline-size",
+            "canonical-longhand:block-size",
+            "canonical-longhand:min-width",
+            "canonical-longhand:min-height",
+            "canonical-longhand:min-inline-size",
+            "canonical-longhand:min-block-size",
+            "canonical-longhand:max-width",
+            "canonical-longhand:max-height",
+            "canonical-longhand:max-inline-size",
+            "canonical-longhand:max-block-size"
+          ],
+          "dimension": "parse-validation",
+          "status": "PARTIAL",
+          "assertionExecuted": true,
+          "assertionPassed": true,
+          "expected": "For all 12 sizing properties, invalid declarations are rejected and do not replace the preexisting valid value; valid zero, percentages, calc(), intrinsic sizes, and supported CSS-wide values remain accepted.",
+          "observed": "All 12 physical/logical property checks passed: invalid and malformed math values left the prior value intact; zero, percentages, calc(), intrinsic sizing keywords, and CSS-wide keywords were accepted.",
+          "method": "Guest-visible CSSStyleDeclaration writes through the Aurora production engine.",
+          "limitations": [
+            "One aggregate fixture assertion covers the listed per-property checks; no property-wide conformance claim is made."
+          ]
+        },
+        {
+          "id": "current.run-52701404975.sizing.supports",
+          "inventoryIds": [
+            "canonical-longhand:width",
+            "canonical-longhand:height",
+            "canonical-longhand:inline-size",
+            "canonical-longhand:block-size",
+            "canonical-longhand:min-width",
+            "canonical-longhand:min-height",
+            "canonical-longhand:min-inline-size",
+            "canonical-longhand:min-block-size",
+            "canonical-longhand:max-width",
+            "canonical-longhand:max-height",
+            "canonical-longhand:max-inline-size",
+            "canonical-longhand:max-block-size"
+          ],
+          "dimension": "css-supports",
+          "status": "PARTIAL",
+          "assertionExecuted": true,
+          "assertionPassed": true,
+          "expected": "Invalid keywords, prohibited negatives, nonzero unitless values, malformed math, and malformed var() are unsupported; valid math, var(), env(), CSS-wide values, and existing sizing keywords are supported according to each property grammar.",
+          "observed": "CSS.supports checks passed for all 12 sizing properties with those valid/invalid categories, including the ordinary/min/max auto/none distinction.",
+          "method": "Aurora guest-visible CSS.supports using the engine-owned sizing grammar.",
+          "limitations": [
+            "Assertions cover a bounded representative value set, not every grammar branch."
+          ]
+        },
+        {
+          "id": "current.run-52701404975.sizing.cascade-precedence",
+          "inventoryIds": [
+            "canonical-longhand:width"
+          ],
+          "dimension": "cascade-precedence",
+          "status": "PARTIAL",
+          "assertionExecuted": true,
+          "assertionPassed": true,
+          "expected": "A trailing invalid width does not replace 100px; a valid later width replaces an earlier invalid value; an earlier important width resists a later normal width.",
+          "observed": "Inline and stylesheet recovery retained 100px; invalid CSSOM writes retained the previous valid value; a valid later width produced 120px; 100px !important remained over later 120px.",
+          "method": "Guest-visible inline style attribute, parsed Aurora stylesheet, cssText, setProperty(), and camelCase property assignment.",
+          "limitations": [
+            "Only the width property and selected declaration sequences are covered."
+          ]
+        },
+        {
+          "id": "current.run-52701404975.sizing.computed-width",
+          "inventoryIds": [
+            "canonical-longhand:width"
+          ],
+          "dimension": "computed-value",
+          "status": "PARTIAL",
+          "assertionExecuted": true,
+          "assertionPassed": true,
+          "expected": "After invalid trailing declaration recovery, computed width is 100px.",
+          "observed": "Aurora getComputedStyle(target).width returned 100px for the isolated width:100px;width:invalid case.",
+          "method": "Guest-visible Aurora computed style after production cascade and style flush.",
+          "limitations": [
+            "The original direct calc() computed serialization discrepancy is separately recorded as CSS-0C-COMPUTED-001."
+          ]
+        },
+        {
+          "id": "current.run-52701404975.sizing.layout-width",
+          "inventoryIds": [
+            "canonical-longhand:width"
+          ],
+          "dimension": "layout-geometry",
+          "status": "PARTIAL",
+          "assertionExecuted": true,
+          "assertionPassed": true,
+          "expected": "The isolated recovered width lays out at 100 CSS pixels.",
+          "observed": "Aurora getBoundingClientRect().width returned 100.",
+          "method": "Aurora production layout rectangle.",
+          "limitations": [
+            "One block fixture and viewport only."
+          ]
+        }
+      ],
+      "sourceFingerprints": {
+        "property-registry": "6f0225f533583437fdfd5234cefbd0f4240fca9d46461ea114c892f4babf7efe",
+        "tokenization-parsing-selectors": "2e34369aa6184419fb54b7a8a1d473e0be9db3ba5dbbf2ff4f150ce96c95c7c2",
+        "value-grammars": "595561de1fca88be99eda4f01b2d56a5f1fcc8ee8acf509d3eb5c30932fc2f0e"
+      }
+    },
+    {
+      "caseId": "current:run-52701404975:differential-computed-width-findings",
+      "fixture": "css-fidelity/lab-cases.json",
+      "fixtureRevision": "e84039a4adc13fc97da2cc88394af9f79ab758df",
+      "fixtureSha256": "72bd43954f615ff9c3c7f0a37dd336496502a46454933beb6d1a4bbad4a30f38",
+      "historical": false,
+      "execution": {
+        "runId": "52701404975",
+        "artifactId": "18220306746",
+        "checkoutSha": "e84039a4adc13fc97da2cc88394af9f79ab758df",
+        "browser": "Chromium 158.0.8127.0",
+        "outcome": "PASS"
+      },
+      "sourceGroups": [
+        "property-registry",
+        "value-grammars",
+        "cssom-registration-exposure"
+      ],
+      "assertions": [
+        {
+          "id": "current.run-52701404975.parse-computed-basic.computed-width",
+          "findingId": "CSS-0C-COMPUTED-001",
+          "inventoryIds": [
+            "canonical-longhand:width"
+          ],
+          "dimension": "computed-value",
+          "status": "FAIL",
+          "assertionExecuted": true,
+          "assertionPassed": false,
+          "expected": "100px",
+          "observed": "Aurora: calc(40px + 60px); Chromium 158.0.8127.0: 100px.",
+          "method": "Paired guest-visible getComputedStyle().width after CSSStyleDeclaration cssText parsing; exact string comparison.",
+          "limitations": [
+            "The trailing invalid width declaration was discarded; the remaining mismatch is computed calc serialization, not declaration recovery."
+          ]
+        },
+        {
+          "id": "current.run-52701404975.variables-inheritance-computed.width",
+          "findingId": "CSS-0C-COMPUTED-001",
+          "inventoryIds": [
+            "canonical-longhand:width"
+          ],
+          "dimension": "computed-value",
+          "status": "FAIL",
+          "assertionExecuted": true,
+          "assertionPassed": false,
+          "expected": "100px",
+          "observed": "Aurora: calc(30px + 70px); Chromium 158.0.8127.0: 100px.",
+          "method": "Paired guest-visible computed width after var() substitution; exact string comparison.",
+          "limitations": [
+            "Variable-substituted computed-value resolution remains deferred to CSS-1B."
+          ]
+        }
+      ],
+      "sourceFingerprints": {
+        "property-registry": "6f0225f533583437fdfd5234cefbd0f4240fca9d46461ea114c892f4babf7efe",
+        "value-grammars": "595561de1fca88be99eda4f01b2d56a5f1fcc8ee8acf509d3eb5c30932fc2f0e",
+        "cssom-registration-exposure": "b417d3df054d52b1d48c7428d5c403e1b4f4bea13fe8cc7b5397d8b45cbbfd0c"
+      }
     }
   ]
 }

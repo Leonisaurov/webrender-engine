@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "sourceDigest": "cfe4d56b557ded248e74b7cb4ded9854bca71c40496bf36010fa01d9a903c317",
-  "evidenceCaseCount": 10,
-  "assertionCount": 10,
+  "evidenceCaseCount": 12,
+  "assertionCount": 17,
   "dimensions": [
     "parse-validation",
     "css-supports",
@@ -3806,8 +3806,21 @@
     {
       "inventoryId": "canonical-longhand:block-size",
       "dimension": "css-supports",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52701404975.sizing.supports",
+          "caseId": "current:run-52701404975:sizing-invalid-declaration-recovery",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": "Invalid keywords, prohibited negatives, nonzero unitless values, malformed math, and malformed var() are unsupported; valid math, var(), env(), CSS-wide values, and existing sizing keywords are supported according to each property grammar.",
+          "observed": "CSS.supports checks passed for all 12 sizing properties with those valid/invalid categories, including the ordinary/min/max auto/none distinction.",
+          "limitations": [
+            "Assertions cover a bounded representative value set, not every grammar branch."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -3860,8 +3873,21 @@
     {
       "inventoryId": "canonical-longhand:block-size",
       "dimension": "parse-validation",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52701404975.sizing.invalid-recovery",
+          "caseId": "current:run-52701404975:sizing-invalid-declaration-recovery",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": "For all 12 sizing properties, invalid declarations are rejected and do not replace the preexisting valid value; valid zero, percentages, calc(), intrinsic sizes, and supported CSS-wide values remain accepted.",
+          "observed": "All 12 physical/logical property checks passed: invalid and malformed math values left the prior value intact; zero, percentages, calc(), intrinsic sizing keywords, and CSS-wide keywords were accepted.",
+          "limitations": [
+            "One aggregate fixture assertion covers the listed per-property checks; no property-wide conformance claim is made."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -12662,8 +12688,21 @@
     {
       "inventoryId": "canonical-longhand:height",
       "dimension": "css-supports",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52701404975.sizing.supports",
+          "caseId": "current:run-52701404975:sizing-invalid-declaration-recovery",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": "Invalid keywords, prohibited negatives, nonzero unitless values, malformed math, and malformed var() are unsupported; valid math, var(), env(), CSS-wide values, and existing sizing keywords are supported according to each property grammar.",
+          "observed": "CSS.supports checks passed for all 12 sizing properties with those valid/invalid categories, including the ordinary/min/max auto/none distinction.",
+          "limitations": [
+            "Assertions cover a bounded representative value set, not every grammar branch."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -12743,8 +12782,21 @@
     {
       "inventoryId": "canonical-longhand:height",
       "dimension": "parse-validation",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52701404975.sizing.invalid-recovery",
+          "caseId": "current:run-52701404975:sizing-invalid-declaration-recovery",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": "For all 12 sizing properties, invalid declarations are rejected and do not replace the preexisting valid value; valid zero, percentages, calc(), intrinsic sizes, and supported CSS-wide values remain accepted.",
+          "observed": "All 12 physical/logical property checks passed: invalid and malformed math values left the prior value intact; zero, percentages, calc(), intrinsic sizing keywords, and CSS-wide keywords were accepted.",
+          "limitations": [
+            "One aggregate fixture assertion covers the listed per-property checks; no property-wide conformance claim is made."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -12851,8 +12903,21 @@
     {
       "inventoryId": "canonical-longhand:inline-size",
       "dimension": "css-supports",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52701404975.sizing.supports",
+          "caseId": "current:run-52701404975:sizing-invalid-declaration-recovery",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": "Invalid keywords, prohibited negatives, nonzero unitless values, malformed math, and malformed var() are unsupported; valid math, var(), env(), CSS-wide values, and existing sizing keywords are supported according to each property grammar.",
+          "observed": "CSS.supports checks passed for all 12 sizing properties with those valid/invalid categories, including the ordinary/min/max auto/none distinction.",
+          "limitations": [
+            "Assertions cover a bounded representative value set, not every grammar branch."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -12905,8 +12970,21 @@
     {
       "inventoryId": "canonical-longhand:inline-size",
       "dimension": "parse-validation",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52701404975.sizing.invalid-recovery",
+          "caseId": "current:run-52701404975:sizing-invalid-declaration-recovery",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": "For all 12 sizing properties, invalid declarations are rejected and do not replace the preexisting valid value; valid zero, percentages, calc(), intrinsic sizes, and supported CSS-wide values remain accepted.",
+          "observed": "All 12 physical/logical property checks passed: invalid and malformed math values left the prior value intact; zero, percentages, calc(), intrinsic sizing keywords, and CSS-wide keywords were accepted.",
+          "limitations": [
+            "One aggregate fixture assertion covers the listed per-property checks; no property-wide conformance claim is made."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -15686,8 +15764,21 @@
     {
       "inventoryId": "canonical-longhand:max-block-size",
       "dimension": "css-supports",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52701404975.sizing.supports",
+          "caseId": "current:run-52701404975:sizing-invalid-declaration-recovery",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": "Invalid keywords, prohibited negatives, nonzero unitless values, malformed math, and malformed var() are unsupported; valid math, var(), env(), CSS-wide values, and existing sizing keywords are supported according to each property grammar.",
+          "observed": "CSS.supports checks passed for all 12 sizing properties with those valid/invalid categories, including the ordinary/min/max auto/none distinction.",
+          "limitations": [
+            "Assertions cover a bounded representative value set, not every grammar branch."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -15740,8 +15831,21 @@
     {
       "inventoryId": "canonical-longhand:max-block-size",
       "dimension": "parse-validation",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52701404975.sizing.invalid-recovery",
+          "caseId": "current:run-52701404975:sizing-invalid-declaration-recovery",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": "For all 12 sizing properties, invalid declarations are rejected and do not replace the preexisting valid value; valid zero, percentages, calc(), intrinsic sizes, and supported CSS-wide values remain accepted.",
+          "observed": "All 12 physical/logical property checks passed: invalid and malformed math values left the prior value intact; zero, percentages, calc(), intrinsic sizing keywords, and CSS-wide keywords were accepted.",
+          "limitations": [
+            "One aggregate fixture assertion covers the listed per-property checks; no property-wide conformance claim is made."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -15767,8 +15871,21 @@
     {
       "inventoryId": "canonical-longhand:max-height",
       "dimension": "css-supports",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52701404975.sizing.supports",
+          "caseId": "current:run-52701404975:sizing-invalid-declaration-recovery",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": "Invalid keywords, prohibited negatives, nonzero unitless values, malformed math, and malformed var() are unsupported; valid math, var(), env(), CSS-wide values, and existing sizing keywords are supported according to each property grammar.",
+          "observed": "CSS.supports checks passed for all 12 sizing properties with those valid/invalid categories, including the ordinary/min/max auto/none distinction.",
+          "limitations": [
+            "Assertions cover a bounded representative value set, not every grammar branch."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -15821,8 +15938,21 @@
     {
       "inventoryId": "canonical-longhand:max-height",
       "dimension": "parse-validation",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52701404975.sizing.invalid-recovery",
+          "caseId": "current:run-52701404975:sizing-invalid-declaration-recovery",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": "For all 12 sizing properties, invalid declarations are rejected and do not replace the preexisting valid value; valid zero, percentages, calc(), intrinsic sizes, and supported CSS-wide values remain accepted.",
+          "observed": "All 12 physical/logical property checks passed: invalid and malformed math values left the prior value intact; zero, percentages, calc(), intrinsic sizing keywords, and CSS-wide keywords were accepted.",
+          "limitations": [
+            "One aggregate fixture assertion covers the listed per-property checks; no property-wide conformance claim is made."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -15848,8 +15978,21 @@
     {
       "inventoryId": "canonical-longhand:max-inline-size",
       "dimension": "css-supports",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52701404975.sizing.supports",
+          "caseId": "current:run-52701404975:sizing-invalid-declaration-recovery",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": "Invalid keywords, prohibited negatives, nonzero unitless values, malformed math, and malformed var() are unsupported; valid math, var(), env(), CSS-wide values, and existing sizing keywords are supported according to each property grammar.",
+          "observed": "CSS.supports checks passed for all 12 sizing properties with those valid/invalid categories, including the ordinary/min/max auto/none distinction.",
+          "limitations": [
+            "Assertions cover a bounded representative value set, not every grammar branch."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -15902,8 +16045,21 @@
     {
       "inventoryId": "canonical-longhand:max-inline-size",
       "dimension": "parse-validation",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52701404975.sizing.invalid-recovery",
+          "caseId": "current:run-52701404975:sizing-invalid-declaration-recovery",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": "For all 12 sizing properties, invalid declarations are rejected and do not replace the preexisting valid value; valid zero, percentages, calc(), intrinsic sizes, and supported CSS-wide values remain accepted.",
+          "observed": "All 12 physical/logical property checks passed: invalid and malformed math values left the prior value intact; zero, percentages, calc(), intrinsic sizing keywords, and CSS-wide keywords were accepted.",
+          "limitations": [
+            "One aggregate fixture assertion covers the listed per-property checks; no property-wide conformance claim is made."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -15929,8 +16085,21 @@
     {
       "inventoryId": "canonical-longhand:max-width",
       "dimension": "css-supports",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52701404975.sizing.supports",
+          "caseId": "current:run-52701404975:sizing-invalid-declaration-recovery",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": "Invalid keywords, prohibited negatives, nonzero unitless values, malformed math, and malformed var() are unsupported; valid math, var(), env(), CSS-wide values, and existing sizing keywords are supported according to each property grammar.",
+          "observed": "CSS.supports checks passed for all 12 sizing properties with those valid/invalid categories, including the ordinary/min/max auto/none distinction.",
+          "limitations": [
+            "Assertions cover a bounded representative value set, not every grammar branch."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -15983,8 +16152,21 @@
     {
       "inventoryId": "canonical-longhand:max-width",
       "dimension": "parse-validation",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52701404975.sizing.invalid-recovery",
+          "caseId": "current:run-52701404975:sizing-invalid-declaration-recovery",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": "For all 12 sizing properties, invalid declarations are rejected and do not replace the preexisting valid value; valid zero, percentages, calc(), intrinsic sizes, and supported CSS-wide values remain accepted.",
+          "observed": "All 12 physical/logical property checks passed: invalid and malformed math values left the prior value intact; zero, percentages, calc(), intrinsic sizing keywords, and CSS-wide keywords were accepted.",
+          "limitations": [
+            "One aggregate fixture assertion covers the listed per-property checks; no property-wide conformance claim is made."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -16010,8 +16192,21 @@
     {
       "inventoryId": "canonical-longhand:min-block-size",
       "dimension": "css-supports",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52701404975.sizing.supports",
+          "caseId": "current:run-52701404975:sizing-invalid-declaration-recovery",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": "Invalid keywords, prohibited negatives, nonzero unitless values, malformed math, and malformed var() are unsupported; valid math, var(), env(), CSS-wide values, and existing sizing keywords are supported according to each property grammar.",
+          "observed": "CSS.supports checks passed for all 12 sizing properties with those valid/invalid categories, including the ordinary/min/max auto/none distinction.",
+          "limitations": [
+            "Assertions cover a bounded representative value set, not every grammar branch."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -16064,8 +16259,21 @@
     {
       "inventoryId": "canonical-longhand:min-block-size",
       "dimension": "parse-validation",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52701404975.sizing.invalid-recovery",
+          "caseId": "current:run-52701404975:sizing-invalid-declaration-recovery",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": "For all 12 sizing properties, invalid declarations are rejected and do not replace the preexisting valid value; valid zero, percentages, calc(), intrinsic sizes, and supported CSS-wide values remain accepted.",
+          "observed": "All 12 physical/logical property checks passed: invalid and malformed math values left the prior value intact; zero, percentages, calc(), intrinsic sizing keywords, and CSS-wide keywords were accepted.",
+          "limitations": [
+            "One aggregate fixture assertion covers the listed per-property checks; no property-wide conformance claim is made."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -16091,8 +16299,21 @@
     {
       "inventoryId": "canonical-longhand:min-height",
       "dimension": "css-supports",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52701404975.sizing.supports",
+          "caseId": "current:run-52701404975:sizing-invalid-declaration-recovery",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": "Invalid keywords, prohibited negatives, nonzero unitless values, malformed math, and malformed var() are unsupported; valid math, var(), env(), CSS-wide values, and existing sizing keywords are supported according to each property grammar.",
+          "observed": "CSS.supports checks passed for all 12 sizing properties with those valid/invalid categories, including the ordinary/min/max auto/none distinction.",
+          "limitations": [
+            "Assertions cover a bounded representative value set, not every grammar branch."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -16145,8 +16366,21 @@
     {
       "inventoryId": "canonical-longhand:min-height",
       "dimension": "parse-validation",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52701404975.sizing.invalid-recovery",
+          "caseId": "current:run-52701404975:sizing-invalid-declaration-recovery",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": "For all 12 sizing properties, invalid declarations are rejected and do not replace the preexisting valid value; valid zero, percentages, calc(), intrinsic sizes, and supported CSS-wide values remain accepted.",
+          "observed": "All 12 physical/logical property checks passed: invalid and malformed math values left the prior value intact; zero, percentages, calc(), intrinsic sizing keywords, and CSS-wide keywords were accepted.",
+          "limitations": [
+            "One aggregate fixture assertion covers the listed per-property checks; no property-wide conformance claim is made."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -16172,8 +16406,21 @@
     {
       "inventoryId": "canonical-longhand:min-inline-size",
       "dimension": "css-supports",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52701404975.sizing.supports",
+          "caseId": "current:run-52701404975:sizing-invalid-declaration-recovery",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": "Invalid keywords, prohibited negatives, nonzero unitless values, malformed math, and malformed var() are unsupported; valid math, var(), env(), CSS-wide values, and existing sizing keywords are supported according to each property grammar.",
+          "observed": "CSS.supports checks passed for all 12 sizing properties with those valid/invalid categories, including the ordinary/min/max auto/none distinction.",
+          "limitations": [
+            "Assertions cover a bounded representative value set, not every grammar branch."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -16226,8 +16473,21 @@
     {
       "inventoryId": "canonical-longhand:min-inline-size",
       "dimension": "parse-validation",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52701404975.sizing.invalid-recovery",
+          "caseId": "current:run-52701404975:sizing-invalid-declaration-recovery",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": "For all 12 sizing properties, invalid declarations are rejected and do not replace the preexisting valid value; valid zero, percentages, calc(), intrinsic sizes, and supported CSS-wide values remain accepted.",
+          "observed": "All 12 physical/logical property checks passed: invalid and malformed math values left the prior value intact; zero, percentages, calc(), intrinsic sizing keywords, and CSS-wide keywords were accepted.",
+          "limitations": [
+            "One aggregate fixture assertion covers the listed per-property checks; no property-wide conformance claim is made."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -16253,8 +16513,21 @@
     {
       "inventoryId": "canonical-longhand:min-width",
       "dimension": "css-supports",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52701404975.sizing.supports",
+          "caseId": "current:run-52701404975:sizing-invalid-declaration-recovery",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": "Invalid keywords, prohibited negatives, nonzero unitless values, malformed math, and malformed var() are unsupported; valid math, var(), env(), CSS-wide values, and existing sizing keywords are supported according to each property grammar.",
+          "observed": "CSS.supports checks passed for all 12 sizing properties with those valid/invalid categories, including the ordinary/min/max auto/none distinction.",
+          "limitations": [
+            "Assertions cover a bounded representative value set, not every grammar branch."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -16307,8 +16580,21 @@
     {
       "inventoryId": "canonical-longhand:min-width",
       "dimension": "parse-validation",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52701404975.sizing.invalid-recovery",
+          "caseId": "current:run-52701404975:sizing-invalid-declaration-recovery",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": "For all 12 sizing properties, invalid declarations are rejected and do not replace the preexisting valid value; valid zero, percentages, calc(), intrinsic sizes, and supported CSS-wide values remain accepted.",
+          "observed": "All 12 physical/logical property checks passed: invalid and malformed math values left the prior value intact; zero, percentages, calc(), intrinsic sizing keywords, and CSS-wide keywords were accepted.",
+          "limitations": [
+            "One aggregate fixture assertion covers the listed per-property checks; no property-wide conformance claim is made."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -25388,8 +25674,21 @@
     {
       "inventoryId": "canonical-longhand:width",
       "dimension": "cascade-precedence",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52701404975.sizing.cascade-precedence",
+          "caseId": "current:run-52701404975:sizing-invalid-declaration-recovery",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": "A trailing invalid width does not replace 100px; a valid later width replaces an earlier invalid value; an earlier important width resists a later normal width.",
+          "observed": "Inline and stylesheet recovery retained 100px; invalid CSSOM writes retained the previous valid value; a valid later width produced 120px; 100px !important remained over later 120px.",
+          "limitations": [
+            "Only the width property and selected declaration sequences are covered."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -25397,8 +25696,45 @@
     {
       "inventoryId": "canonical-longhand:width",
       "dimension": "computed-value",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "FAIL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52701404975.sizing.computed-width",
+          "caseId": "current:run-52701404975:sizing-invalid-declaration-recovery",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": "After invalid trailing declaration recovery, computed width is 100px.",
+          "observed": "Aurora getComputedStyle(target).width returned 100px for the isolated width:100px;width:invalid case.",
+          "limitations": [
+            "The original direct calc() computed serialization discrepancy is separately recorded as CSS-0C-COMPUTED-001."
+          ]
+        },
+        {
+          "assertionId": "current.run-52701404975.parse-computed-basic.computed-width",
+          "caseId": "current:run-52701404975:differential-computed-width-findings",
+          "status": "FAIL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": "100px",
+          "observed": "Aurora: calc(40px + 60px); Chromium 158.0.8127.0: 100px.",
+          "limitations": [
+            "The trailing invalid width declaration was discarded; the remaining mismatch is computed calc serialization, not declaration recovery."
+          ]
+        },
+        {
+          "assertionId": "current.run-52701404975.variables-inheritance-computed.width",
+          "caseId": "current:run-52701404975:differential-computed-width-findings",
+          "status": "FAIL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": "100px",
+          "observed": "Aurora: calc(30px + 70px); Chromium 158.0.8127.0: 100px.",
+          "limitations": [
+            "Variable-substituted computed-value resolution remains deferred to CSS-1B."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -25406,8 +25742,21 @@
     {
       "inventoryId": "canonical-longhand:width",
       "dimension": "css-supports",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52701404975.sizing.supports",
+          "caseId": "current:run-52701404975:sizing-invalid-declaration-recovery",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": "Invalid keywords, prohibited negatives, nonzero unitless values, malformed math, and malformed var() are unsupported; valid math, var(), env(), CSS-wide values, and existing sizing keywords are supported according to each property grammar.",
+          "observed": "CSS.supports checks passed for all 12 sizing properties with those valid/invalid categories, including the ordinary/min/max auto/none distinction.",
+          "limitations": [
+            "Assertions cover a bounded representative value set, not every grammar branch."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -25455,6 +25804,18 @@
           "limitations": [
             "This evidence concerns block rectangles only; it does not qualify text line metrics or all writing modes."
           ]
+        },
+        {
+          "assertionId": "current.run-52701404975.sizing.layout-width",
+          "caseId": "current:run-52701404975:sizing-invalid-declaration-recovery",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": "The isolated recovered width lays out at 100 CSS pixels.",
+          "observed": "Aurora getBoundingClientRect().width returned 100.",
+          "limitations": [
+            "One block fixture and viewport only."
+          ]
         }
       ],
       "historicalSubcases": [
@@ -25487,8 +25848,21 @@
     {
       "inventoryId": "canonical-longhand:width",
       "dimension": "parse-validation",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52701404975.sizing.invalid-recovery",
+          "caseId": "current:run-52701404975:sizing-invalid-declaration-recovery",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": "For all 12 sizing properties, invalid declarations are rejected and do not replace the preexisting valid value; valid zero, percentages, calc(), intrinsic sizes, and supported CSS-wide values remain accepted.",
+          "observed": "All 12 physical/logical property checks passed: invalid and malformed math values left the prior value intact; zero, percentages, calc(), intrinsic sizing keywords, and CSS-wide keywords were accepted.",
+          "limitations": [
+            "One aggregate fixture assertion covers the listed per-property checks; no property-wide conformance claim is made."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
