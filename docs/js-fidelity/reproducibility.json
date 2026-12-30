@@ -475,5 +475,108 @@
       "ambiguousRoutes": 0,
       "disposition": "web, Android and RPC source surfaces remain partial"
     }
+  },
+  "js0d1": {
+    "startingCandidateSha": "0cf386e359b11f0d53fd69fe9eac0c9ac9ad06af",
+    "sourceCandidateSha": "4e9b61dea34f454d03e1394ab29397720c544e71",
+    "finalExecutableCandidateSha": "c61d67beb4968bcd92351c95527f2dc84eb0261f",
+    "evidenceOnlyWorkflowCorrection": "c61d67beb4968bcd92351c95527f2dc84eb0261f differs from source candidate only by installing locked TypeScript parser dependency in inventory CI",
+    "localValidation": {
+      "command": "node --test tests/js-fidelity-inventory-validator.mjs tests/js-differential-lab.test.mjs",
+      "tests": 50,
+      "passed": 50,
+      "failed": 0,
+      "inventoryValidator": "JS-FIDELITY-INVENTORY_OK; 1,848 members; 64 interfaces; 7 families; 9 open source surfaces",
+      "diffCheck": "passed"
+    },
+    "inventoryCiInitialAttempt": {
+      "runId": "52720514171",
+      "jobId": "163164828257",
+      "candidateSha": "4e9b61dea34f454d03e1394ab29397720c544e71",
+      "conclusion": "failure before validator",
+      "reason": "Node-only inventory job had no installed typescript package required by source extractor"
+    },
+    "inventoryCiCorrected": {
+      "runId": "52720706409",
+      "jobId": "163165485808",
+      "candidateSha": "c61d67beb4968bcd92351c95527f2dc84eb0261f",
+      "conclusion": "success",
+      "validatorAndTests": "25/25 inventory integrity tests passed",
+      "artifact": "none; workflow retained results in job log"
+    },
+    "differentialCi": {
+      "runId": "52720514142",
+      "jobId": "163164828893",
+      "artifactId": "18227942531",
+      "candidateSha": "4e9b61dea34f454d03e1394ab29397720c544e71",
+      "conclusion": "completed with measured conformance failure",
+      "casesSelected": 35,
+      "casesExecuted": 35,
+      "casesMeasured": 34,
+      "assertionsSelected": 120,
+      "assertionsMeasured": 119,
+      "auroraPassed": 100,
+      "auroraFailed": 19,
+      "chromiumNormativePassed": 119,
+      "unsupported": 1,
+      "timeouts": 0,
+      "omissions": 0,
+      "casesWithAuroraConformanceFailure": 9,
+      "exactMeasuredAgreement": 100,
+      "harnessIntegrity": "25/25",
+      "artifactUrl": "https://github.com/Leonisaurov/webrender-engine/actions/runs/52720514142/artifacts/18227942531"
+    },
+    "test262AutomaticRuns": [
+      {
+        "runId": "52720514007",
+        "jobId": "163164827983",
+        "artifactId": "18227757844",
+        "candidateSha": "4e9b61dea34f454d03e1394ab29397720c544e71",
+        "selectedSourceFiles": 272,
+        "expandedAndExecutedVariants": 536,
+        "passed": 507,
+        "failed": 29,
+        "harnessIntegrity": "15/15",
+        "pageIntegration": "7/7",
+        "conclusion": "conformance failure; artifacts uploaded"
+      },
+      {
+        "runId": "52720706398",
+        "jobId": "163165639913",
+        "artifactId": "18227059945",
+        "candidateSha": "c61d67beb4968bcd92351c95527f2dc84eb0261f",
+        "selectedSourceFiles": 272,
+        "expandedAndExecutedVariants": 536,
+        "passed": 507,
+        "failed": 29,
+        "harnessIntegrity": "15/15",
+        "pageIntegration": "7/7",
+        "conclusion": "automatic duplicate after inventory workflow correction; same frozen source selection and outcome"
+      }
+    ],
+    "coreQualification": {
+      "runId": "52720706496",
+      "candidateSha": "c61d67beb4968bcd92351c95527f2dc84eb0261f",
+      "jobs": 30,
+      "successfulJobs": 30,
+      "failedJobs": 0,
+      "artifacts": [
+        "18228121906",
+        "18227782974"
+      ]
+    },
+    "graphics": {
+      "runId": "52720706433",
+      "candidateSha": "c61d67beb4968bcd92351c95527f2dc84eb0261f",
+      "conclusion": "success",
+      "artifactId": "18229040333"
+    },
+    "media": {
+      "runId": "52720706523",
+      "candidateSha": "c61d67beb4968bcd92351c95527f2dc84eb0261f",
+      "conclusion": "success",
+      "artifactId": "18227762541"
+    },
+    "finalDisposition": "JS-0D.1 made measurable census progress but did not close JS0A-SURF-WEB-BOOTSTRAP, JS0A-SURF-ANDROID-BOOTSTRAP or JS0A-SURF-RPC. No production semantics changed."
   }
 }
