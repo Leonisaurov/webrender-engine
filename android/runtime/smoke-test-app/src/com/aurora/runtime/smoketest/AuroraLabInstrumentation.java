@@ -583,11 +583,25 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                 || view.getWidth() <= 0 || view.getHeight() <= 0) return;
         Rect localVisible = new Rect();
         if (!view.getLocalVisibleRect(localVisible)) return;
+        // Local visible rectangles are in the view's scrolled content
+        // coordinates. WebView's current scroll offset must not be added to
+        // its physical screen origin (e.g. y315 + document scroll206).
+        localVisible.offset(-view.getScrollX(),-view.getScrollY());
+        if(!localVisible.intersect(0,0,view.getWidth(),view.getHeight()))return;
+        Rect clip=view.getClipBounds();
+        if(clip!=null&&!localVisible.intersect(clip))return;
         int[] location = new int[2]; view.getLocationOnScreen(location);
-        // Convert the visible local rectangle into true physical screen pixels.
+        // Convert the physical local rectangle into true screen pixels.
         // getGlobalVisibleRect alone is relative to the popup view root.
         bounds.set(localVisible);
         bounds.offset(location[0], location[1]);
+        Rect window=new Rect();view.getWindowVisibleDisplayFrame(window);
+        if(!window.isEmpty()&&!bounds.intersect(window)){bounds.setEmpty();return;}
+        android.view.Display display=view.getDisplay();
+        if(display!=null){
+            android.graphics.Point size=new android.graphics.Point();display.getRealSize(size);
+            if(size.x>0&&size.y>0&&!bounds.intersect(0,0,size.x,size.y))bounds.setEmpty();
+        }
     }
 
     private void touchScreen(float x, float y) {
@@ -703,11 +717,11 @@ public final class AuroraLabInstrumentation extends Instrumentation {
     private void swipeViewport(View viewport,float xFraction,float y0,float y1){
         final float[] points=new float[4];
         onMainBounded(()->{
-            int[] where=new int[2];viewport.getLocationOnScreen(where);
-            Rect visible=new Rect();require(viewport.getLocalVisibleRect(visible)&&!visible.isEmpty(),"Cannot swipe a hidden viewport");
-            points[0]=points[2]=where[0]+visible.left+visible.width()*xFraction;
-            points[1]=where[1]+visible.top+visible.height()*y0;
-            points[3]=where[1]+visible.top+visible.height()*y1;
+            Rect visible=new Rect();setScreenBounds(viewport,visible);
+            require(!visible.isEmpty(),"Cannot swipe a hidden or fully clipped viewport");
+            points[0]=points[2]=visible.left+visible.width()*xFraction;
+            points[1]=visible.top+visible.height()*y0;
+            points[3]=visible.top+visible.height()*y1;
         });
         phase("native-swipe:"+points[0]+","+points[1]+"→"+points[2]+","+points[3]);
         dragScreen(points[0],points[1],points[2],points[3]);
