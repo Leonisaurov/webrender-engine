@@ -279,6 +279,12 @@ try{
   const swing=async()=>{
     await gameClick('strike');
     await page.waitForFunction(()=>window.__ENGINE__.document.getElementById('strike').getAttribute('data-swing')==='idle',null,{timeout:4000});
+    // Actual rendered rectangles agree: even the final slot must lie on wood.
+    const onWood=await page.evaluate(()=>{
+      const d=window.__ENGINE__.document,b=d.getElementById('board').getBoundingClientRect(),n=d.getElementById('nail').getBoundingClientRect(),x=n.left+n.width/2;
+      return {left:b.left,right:b.right,x};
+    });
+    assert.ok(onWood.x>onWood.left+5&&onWood.x<onWood.right-5,JSON.stringify(onWood));
   };
   // Observe actual Lua-driven poses, not merely the resulting score.
   const beforePose=await page.evaluate(()=>window.__ENGINE__.document.getElementById('hammer').getAttribute('style'));
