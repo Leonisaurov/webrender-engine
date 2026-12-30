@@ -10,11 +10,13 @@ const clone = value => structuredClone(value);
 const rejects = (fn, pattern) => assert.throws(fn, pattern);
 
 const matrix = deriveMatrix(inventory, manifest, ledger);
-assert.equal(matrix.evidenceCaseCount, 5);
-assert.equal(matrix.assertionCount, 5);
+assert.equal(matrix.evidenceCaseCount, 10);
+assert.equal(matrix.assertionCount, 10);
 assert.equal(matrix.rows.length, (inventory.properties.length + inventory.nonPropertySurfaces.length) * matrix.dimensions.length);
-assert.ok(matrix.rows.every(row => row.status === 'UNTESTED'));
+assert.equal(matrix.rows.filter(row => row.status === 'PARTIAL').length, 14);
+assert.equal(matrix.rows.filter(row => row.status === 'UNTESTED').length, 4842 - 14);
 assert.ok(matrix.rows.some(row => row.historicalSubcases.some(item => item.assertionId === 'grid-gap-decoration.pixels')));
+assert.ok(matrix.rows.some(row => row.currentSubcases.some(item => item.assertionId === 'current.run-52681659222.grid-gap-decoration.pixels' && row.status === 'PARTIAL')));
 
 rejects(() => deriveMatrix({...inventory,properties:[],nonPropertySurfaces:[]},manifest,ledger), /Empty inventory/);
 rejects(() => deriveMatrix(inventory,manifest,{records:[]}), /Empty evidence case/);

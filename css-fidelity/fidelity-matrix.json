@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "sourceDigest": "9eab33415caf93aa4cbd4208e977a6f322829eee53dcea358f2863d94064553b",
-  "evidenceCaseCount": 5,
-  "assertionCount": 5,
+  "evidenceCaseCount": 10,
+  "assertionCount": 10,
   "dimensions": [
     "parse-validation",
     "css-supports",
@@ -163,8 +163,20 @@
     {
       "inventoryId": "alias:grid-column-gap",
       "dimension": "painting",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52681659222.flex-gap-decoration.compound",
+          "caseId": "current:run-52681659222:flex-gap-decoration",
+          "status": "PARTIAL",
+          "historical": false,
+          "expected": "Encoded pixel samples, rule CSSOM values, geometry, hit testing and aliases match fixture expectations.",
+          "observed": "Historical fixture reported PASS; detailed sampled values were not emitted on success.",
+          "limitations": [
+            "One compound assertion reports a single result; the historical log does not retain each sampled pixel."
+          ]
+        }
+      ],
       "historicalSubcases": [
         {
           "assertionId": "flex-gap-decoration.compound",
@@ -257,8 +269,31 @@
     {
       "inventoryId": "alias:grid-gap",
       "dimension": "painting",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52681659222.flex-gap-decoration.compound",
+          "caseId": "current:run-52681659222:flex-gap-decoration",
+          "status": "PARTIAL",
+          "historical": false,
+          "expected": "Encoded pixel samples, rule CSSOM values, geometry, hit testing and aliases match fixture expectations.",
+          "observed": "Historical fixture reported PASS; detailed sampled values were not emitted on success.",
+          "limitations": [
+            "One compound assertion reports a single result; the historical log does not retain each sampled pixel."
+          ]
+        },
+        {
+          "assertionId": "current.run-52681659222.grid-gap-decoration.pixels",
+          "caseId": "current:run-52681659222:grid-gap-decoration",
+          "status": "PARTIAL",
+          "historical": false,
+          "expected": "31 selected pixels match; encoded CSSOM, geometry, hit-test and alias checks pass.",
+          "observed": "Exact branch run emitted 31/31 matching selected grid gap pixel samples and fixture PASS.",
+          "limitations": [
+            "Pixel comparison covers selected coordinates and fixture configurations only."
+          ]
+        }
+      ],
       "historicalSubcases": [
         {
           "assertionId": "flex-gap-decoration.compound",
@@ -362,8 +397,20 @@
     {
       "inventoryId": "alias:grid-row-gap",
       "dimension": "painting",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52681659222.flex-gap-decoration.compound",
+          "caseId": "current:run-52681659222:flex-gap-decoration",
+          "status": "PARTIAL",
+          "historical": false,
+          "expected": "Encoded pixel samples, rule CSSOM values, geometry, hit testing and aliases match fixture expectations.",
+          "observed": "Historical fixture reported PASS; detailed sampled values were not emitted on success.",
+          "limitations": [
+            "One compound assertion reports a single result; the historical log does not retain each sampled pixel."
+          ]
+        }
+      ],
       "historicalSubcases": [
         {
           "assertionId": "flex-gap-decoration.compound",
@@ -465,8 +512,20 @@
     {
       "inventoryId": "api:CSS.registerProperty",
       "dimension": "parse-validation",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52681659222.property-syntax.register-typed-values",
+          "caseId": "current:run-52681659222:property-syntax",
+          "status": "PARTIAL",
+          "historical": false,
+          "expected": "Valid registered typed values and supported mathematical forms are accepted; invalid typed values are rejected.",
+          "observed": "Fixture reported PASS for combined @property and typed calc checks; exact individual values were not emitted in the retained log.",
+          "limitations": [
+            "Combined console result does not preserve per-value outcomes; helper-only assertions are not guest-visible CSSOM evidence."
+          ]
+        }
+      ],
       "historicalSubcases": [
         {
           "assertionId": "property-syntax.register-typed-values",
@@ -9937,8 +9996,20 @@
     {
       "inventoryId": "canonical-longhand:direction",
       "dimension": "layout-geometry",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52681659222.writing-mode.block-progression",
+          "caseId": "current:run-52681659222:writing-mode-blocks",
+          "status": "PARTIAL",
+          "historical": false,
+          "expected": "Nine selected vertical-writing block progression cases agree with Chromium within the fixture’s 1px bounds.",
+          "observed": "Exact branch run emitted PASS for vertical writing block progression against Chromium.",
+          "limitations": [
+            "This evidence concerns block rectangles only; it does not qualify text line metrics or all writing modes."
+          ]
+        }
+      ],
       "historicalSubcases": [
         {
           "assertionId": "writing-mode.block-progression",
@@ -12623,8 +12694,20 @@
     {
       "inventoryId": "canonical-longhand:height",
       "dimension": "layout-geometry",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52681659222.writing-mode.block-progression",
+          "caseId": "current:run-52681659222:writing-mode-blocks",
+          "status": "PARTIAL",
+          "historical": false,
+          "expected": "Nine selected vertical-writing block progression cases agree with Chromium within the fixture’s 1px bounds.",
+          "observed": "Exact branch run emitted PASS for vertical writing block progression against Chromium.",
+          "limitations": [
+            "This evidence concerns block rectangles only; it does not qualify text line metrics or all writing modes."
+          ]
+        }
+      ],
       "historicalSubcases": [
         {
           "assertionId": "writing-mode.block-progression",
@@ -25353,8 +25436,20 @@
     {
       "inventoryId": "canonical-longhand:width",
       "dimension": "layout-geometry",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52681659222.writing-mode.block-progression",
+          "caseId": "current:run-52681659222:writing-mode-blocks",
+          "status": "PARTIAL",
+          "historical": false,
+          "expected": "Nine selected vertical-writing block progression cases agree with Chromium within the fixture’s 1px bounds.",
+          "observed": "Exact branch run emitted PASS for vertical writing block progression against Chromium.",
+          "limitations": [
+            "This evidence concerns block rectangles only; it does not qualify text line metrics or all writing modes."
+          ]
+        }
+      ],
       "historicalSubcases": [
         {
           "assertionId": "writing-mode.block-progression",
@@ -25690,8 +25785,20 @@
     {
       "inventoryId": "canonical-longhand:writing-mode",
       "dimension": "layout-geometry",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52681659222.writing-mode.block-progression",
+          "caseId": "current:run-52681659222:writing-mode-blocks",
+          "status": "PARTIAL",
+          "historical": false,
+          "expected": "Nine selected vertical-writing block progression cases agree with Chromium within the fixture’s 1px bounds.",
+          "observed": "Exact branch run emitted PASS for vertical writing block progression against Chromium.",
+          "limitations": [
+            "This evidence concerns block rectangles only; it does not qualify text line metrics or all writing modes."
+          ]
+        }
+      ],
       "historicalSubcases": [
         {
           "assertionId": "writing-mode.block-progression",
@@ -26288,8 +26395,20 @@
     {
       "inventoryId": "custom-property-namespace",
       "dimension": "parse-validation",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52681659222.property-syntax.register-typed-values",
+          "caseId": "current:run-52681659222:property-syntax",
+          "status": "PARTIAL",
+          "historical": false,
+          "expected": "Valid registered typed values and supported mathematical forms are accepted; invalid typed values are rejected.",
+          "observed": "Fixture reported PASS for combined @property and typed calc checks; exact individual values were not emitted in the retained log.",
+          "limitations": [
+            "Combined console result does not preserve per-value outcomes; helper-only assertions are not guest-visible CSSOM evidence."
+          ]
+        }
+      ],
       "historicalSubcases": [
         {
           "assertionId": "property-syntax.register-typed-values",
@@ -28470,8 +28589,20 @@
     {
       "inventoryId": "draft-property:column-height",
       "dimension": "layout-geometry",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52681659222.multicol.break-wrap-geometry-paint",
+          "caseId": "current:run-52681659222:multicol-breaks",
+          "status": "PARTIAL",
+          "historical": false,
+          "expected": "Encoded break/fragment geometry and selected Chromium pixel comparisons match.",
+          "observed": "Exact branch run emitted three selected Chromium comparisons with 0 differing pixels, plus the selected float/break geometry fixture PASS.",
+          "limitations": [
+            "Success output does not include exact geometry values for every passing subcase; evidence is scoped to the fixture’s selected cases."
+          ]
+        }
+      ],
       "historicalSubcases": [
         {
           "assertionId": "multicol.break-wrap-geometry-paint",
@@ -28564,8 +28695,20 @@
     {
       "inventoryId": "draft-property:column-wrap",
       "dimension": "layout-geometry",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52681659222.multicol.break-wrap-geometry-paint",
+          "caseId": "current:run-52681659222:multicol-breaks",
+          "status": "PARTIAL",
+          "historical": false,
+          "expected": "Encoded break/fragment geometry and selected Chromium pixel comparisons match.",
+          "observed": "Exact branch run emitted three selected Chromium comparisons with 0 differing pixels, plus the selected float/break geometry fixture PASS.",
+          "limitations": [
+            "Success output does not include exact geometry values for every passing subcase; evidence is scoped to the fixture’s selected cases."
+          ]
+        }
+      ],
       "historicalSubcases": [
         {
           "assertionId": "multicol.break-wrap-geometry-paint",
@@ -34823,8 +34966,31 @@
     {
       "inventoryId": "shorthand:column-rule",
       "dimension": "painting",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52681659222.flex-gap-decoration.compound",
+          "caseId": "current:run-52681659222:flex-gap-decoration",
+          "status": "PARTIAL",
+          "historical": false,
+          "expected": "Encoded pixel samples, rule CSSOM values, geometry, hit testing and aliases match fixture expectations.",
+          "observed": "Historical fixture reported PASS; detailed sampled values were not emitted on success.",
+          "limitations": [
+            "One compound assertion reports a single result; the historical log does not retain each sampled pixel."
+          ]
+        },
+        {
+          "assertionId": "current.run-52681659222.grid-gap-decoration.pixels",
+          "caseId": "current:run-52681659222:grid-gap-decoration",
+          "status": "PARTIAL",
+          "historical": false,
+          "expected": "31 selected pixels match; encoded CSSOM, geometry, hit-test and alias checks pass.",
+          "observed": "Exact branch run emitted 31/31 matching selected grid gap pixel samples and fixture PASS.",
+          "limitations": [
+            "Pixel comparison covers selected coordinates and fixture configurations only."
+          ]
+        }
+      ],
       "historicalSubcases": [
         {
           "assertionId": "flex-gap-decoration.compound",
@@ -34919,8 +35085,20 @@
     {
       "inventoryId": "shorthand:columns",
       "dimension": "layout-geometry",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52681659222.multicol.break-wrap-geometry-paint",
+          "caseId": "current:run-52681659222:multicol-breaks",
+          "status": "PARTIAL",
+          "historical": false,
+          "expected": "Encoded break/fragment geometry and selected Chromium pixel comparisons match.",
+          "observed": "Exact branch run emitted three selected Chromium comparisons with 0 differing pixels, plus the selected float/break geometry fixture PASS.",
+          "limitations": [
+            "Success output does not include exact geometry values for every passing subcase; evidence is scoped to the fixture’s selected cases."
+          ]
+        }
+      ],
       "historicalSubcases": [
         {
           "assertionId": "multicol.break-wrap-geometry-paint",
@@ -37290,8 +37468,31 @@
     {
       "inventoryId": "shorthand:row-rule",
       "dimension": "painting",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52681659222.flex-gap-decoration.compound",
+          "caseId": "current:run-52681659222:flex-gap-decoration",
+          "status": "PARTIAL",
+          "historical": false,
+          "expected": "Encoded pixel samples, rule CSSOM values, geometry, hit testing and aliases match fixture expectations.",
+          "observed": "Historical fixture reported PASS; detailed sampled values were not emitted on success.",
+          "limitations": [
+            "One compound assertion reports a single result; the historical log does not retain each sampled pixel."
+          ]
+        },
+        {
+          "assertionId": "current.run-52681659222.grid-gap-decoration.pixels",
+          "caseId": "current:run-52681659222:grid-gap-decoration",
+          "status": "PARTIAL",
+          "historical": false,
+          "expected": "31 selected pixels match; encoded CSSOM, geometry, hit-test and alias checks pass.",
+          "observed": "Exact branch run emitted 31/31 matching selected grid gap pixel samples and fixture PASS.",
+          "limitations": [
+            "Pixel comparison covers selected coordinates and fixture configurations only."
+          ]
+        }
+      ],
       "historicalSubcases": [
         {
           "assertionId": "flex-gap-decoration.compound",
