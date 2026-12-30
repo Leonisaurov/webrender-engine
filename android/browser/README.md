@@ -62,3 +62,18 @@ The list is bounded to 1 MiB and 10,000 commands while Aurora records it, before
 ## Manifest scope
 
 The manifest declares Internet access and a launcher Activity. There are no HTTP(S) intent filters, and the app does not claim to be the Android default browser. The address field accepts HTTP and HTTPS. If `aurora-engine.js` or the JNI library is missing, the startup status explicitly reports the fallback and the view labels the deterministic test fixture as non-page content.
+
+
+## Native comparison and Lua Playground
+
+The existing **Load** button remains the native browser smoke entry point. Its overflow menu opens **Comparison** and **Lua Playground** as independent Android Activities. Comparison displays Aurora's Canvas output and a separate Android WebView reference using equal-size panes; the local fixture works offline and both panes load the same selected Pages demo or HTTP(S) address. Scrolling is independent and WebView is reference-only. WebView does not execute Aurora Lua.
+
+The Playground has native HTML/CSS/Lua editors, saved per-example source drafts, an explicit run action, and expandable Aurora Canvas preview. JavaScript page execution is disabled for this screen. Built-in examples use distinct storage origins under `.aurora-playground.invalid`; their original source is restored with the source reset action (it does not erase gameplay storage).
+
+### Catalog synchronization
+
+`scripts/build-android-playground-catalog.mjs` generates the APK asset `aurora-lab-catalog.json` from the actual Pages catalog, not from hand-maintained copies. Its `SOURCE_COMMIT` pins the exact published Pages revision. The generator reads the original selector labels, static example declarations/game modules and comparison labels, and enumerates public demonstration HTML files from that Git tree. It accepts only literal data syntax; it never evaluates the preview host scripts. Shallow checkouts fetch the immutable revision from the Aurora repository if absent. A missing or incompatible source fails the build.
+
+When a new Pages catalog is published, update that pin and run `node --test tests/android-playground-catalog.mjs` before rebuilding. The revision shown in the Android lab identifies its source. Unedited examples refresh from the updated catalog; modified editor drafts remain local. The APK does not require network access to load its bundled Lua examples.
+
+Native entry-point qualification is provided by `AuroraLabInstrumentation` in the existing instrumentation APK. It opens both activities from MainActivity's overflow menu, checks all seven example renders, exercises native touch/Lua callback and timer execution with guest JavaScript disabled, and compares the independent Canvas/WebView fixture.

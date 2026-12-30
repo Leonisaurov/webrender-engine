@@ -2,6 +2,8 @@ package dev.aurora.browser;
 
 import android.app.Activity;
 import android.content.Context;
+import android.content.Intent;
+import android.widget.PopupMenu;
 import android.graphics.Color;
 import android.os.Bundle;
 import android.util.Log;
@@ -74,6 +76,26 @@ public final class MainActivity extends Activity {
         loadButton.setBackgroundTintList(android.content.res.ColorStateList.valueOf(ACCENT));
         loadButton.setContentDescription("Load the HTTP or HTTPS address with Aurora");
         addressRow.addView(loadButton, new LinearLayout.LayoutParams(dp(88), dp(48)));
+        Button overflow = new Button(this);
+        overflow.setText("⋮");
+        overflow.setTextSize(25);
+        overflow.setContentDescription("Aurora screens");
+        overflow.setMinWidth(0);
+        overflow.setMinimumWidth(0);
+        overflow.setPadding(0, 0, 0, 0);
+        overflow.setOnClickListener(view -> {
+            PopupMenu menu = new PopupMenu(this, overflow);
+            menu.getMenu().add(0, 1, 0, "Comparison");
+            menu.getMenu().add(0, 2, 1, "Lua Playground");
+            menu.setOnMenuItemClickListener(item -> {
+                if (item.getItemId() == 1) startActivity(new Intent(this, ComparisonActivity.class));
+                else if (item.getItemId() == 2) startActivity(new Intent(this, LabActivity.class));
+                else return false;
+                return true;
+            });
+            menu.show();
+        });
+        addressRow.addView(overflow, new LinearLayout.LayoutParams(dp(44), dp(48)));
         root.addView(addressRow, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
