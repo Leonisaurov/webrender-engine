@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "sourceDigest": "6d03e53b31e8c03cd1bd0213745041ae553abbd98a4128a2f763558c0b47a855",
-  "evidenceCaseCount": 18,
-  "assertionCount": 32,
+  "evidenceCaseCount": 19,
+  "assertionCount": 35,
   "dimensions": [
     "parse-validation",
     "css-supports",
@@ -657,8 +657,42 @@
     {
       "inventoryId": "api:CSSStyleDeclaration",
       "dimension": "computed-value",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52818022471.registration-cssom",
+          "caseId": "current:run-52818022471:registered-custom-property-computed",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "apiRegistration": "registered",
+            "invalidInitial": "SyntaxError",
+            "calc": "6px",
+            "number": "5",
+            "color": "rgb(20, 40, 60)"
+          },
+          "observed": {
+            "aurora": {
+              "apiRegistration": "registered",
+              "invalidInitial": "SyntaxError",
+              "calc": "6px",
+              "number": "5",
+              "color": "rgb(20, 40, 60)"
+            },
+            "chromium": {
+              "apiRegistration": "registered",
+              "invalidInitial": "SyntaxError",
+              "calc": "6px",
+              "number": "5",
+              "color": "rgb(20, 40, 60)"
+            }
+          },
+          "limitations": [
+            "Selected registration controls and typed values only."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [
         {
@@ -26895,8 +26929,39 @@
     {
       "inventoryId": "canonical-longhand:width",
       "dimension": "layout-geometry",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52818022471.registered-value-consumers",
+          "caseId": "current:run-52818022471:registered-custom-property-computed",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "widthFromRegisteredVar": "12px",
+            "widthFromApiRegisteredVar": "22px",
+            "widthFromCalc": "6px",
+            "mixedCycleFallbackWidth": "33px"
+          },
+          "observed": {
+            "aurora": {
+              "widthFromRegisteredVar": "12px",
+              "widthFromApiRegisteredVar": "22px",
+              "widthFromCalc": "6px",
+              "mixedCycleFallbackWidth": "33px"
+            },
+            "chromium": {
+              "widthFromRegisteredVar": "12px",
+              "widthFromApiRegisteredVar": "22px",
+              "widthFromCalc": "6px",
+              "mixedCycleFallbackWidth": "33px"
+            }
+          },
+          "limitations": [
+            "Selected width consumers only; no blanket sizing-property conformance claim."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [
         {
@@ -27916,8 +27981,145 @@
     {
       "inventoryId": "custom-property-namespace",
       "dimension": "computed-value",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52818022471.registered-computation-and-inheritance",
+          "caseId": "current:run-52818022471:registered-custom-property-computed",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "values": {
+              "validSubstitution": "12px",
+              "invalidWinning": "3px",
+              "stylesheetInvalidCascade": "3px",
+              "stylesheetValidCascade": "12px",
+              "invalidSubstitutionType": "3px",
+              "fallback": "14px",
+              "emptySubstitution": "6px",
+              "apiSubstitution": "22px",
+              "inheritedInvalidChild": "20px",
+              "inheritedValidChild": "22px",
+              "initial": "4px",
+              "inherit": "20px",
+              "unset": "20px",
+              "selfCycle": "2px",
+              "mutualCycleA": "1px",
+              "mutualCycleB": "2px",
+              "mixedCycleRegistered": "1px",
+              "mixedCycleUnregistered": "",
+              "calcCssom": "6px",
+              "calcConsumerWidth": "6px",
+              "numberCssom": "5",
+              "colorCssom": "rgb(20, 40, 60)",
+              "colorConsumer": "rgb(20, 40, 60)",
+              "widthConsumer": "12px",
+              "apiWidthConsumer": "22px",
+              "mixedCycleWidth": "33px",
+              "rootInheritedInitial": "4px",
+              "apiRegistration": "registered",
+              "badInitial": "SyntaxError"
+            }
+          },
+          "observed": {
+            "aurora": {
+              "validSubstitution": "12px",
+              "invalidWinning": "3px",
+              "stylesheetInvalidCascade": "3px",
+              "stylesheetValidCascade": "12px",
+              "invalidSubstitutionType": "3px",
+              "fallback": "14px",
+              "emptySubstitution": "6px",
+              "apiSubstitution": "22px",
+              "inheritedInvalidChild": "20px",
+              "inheritedValidChild": "22px",
+              "initial": "4px",
+              "inherit": "20px",
+              "unset": "20px",
+              "selfCycle": "2px",
+              "mutualCycleA": "1px",
+              "mutualCycleB": "2px",
+              "mixedCycleRegistered": "1px",
+              "mixedCycleUnregistered": "",
+              "calcCssom": "6px",
+              "calcConsumerWidth": "6px",
+              "numberCssom": "5",
+              "colorCssom": "rgb(20, 40, 60)",
+              "colorConsumer": "rgb(20, 40, 60)",
+              "widthConsumer": "12px",
+              "apiWidthConsumer": "22px",
+              "mixedCycleWidth": "33px"
+            },
+            "chromium": {
+              "validSubstitution": "12px",
+              "invalidWinning": "3px",
+              "stylesheetInvalidCascade": "3px",
+              "stylesheetValidCascade": "12px",
+              "invalidSubstitutionType": "3px",
+              "fallback": "14px",
+              "emptySubstitution": "6px",
+              "apiSubstitution": "22px",
+              "inheritedInvalidChild": "20px",
+              "inheritedValidChild": "22px",
+              "initial": "4px",
+              "inherit": "20px",
+              "unset": "20px",
+              "selfCycle": "2px",
+              "mutualCycleA": "1px",
+              "mutualCycleB": "2px",
+              "mixedCycleRegistered": "1px",
+              "mixedCycleUnregistered": "",
+              "calcCssom": "6px",
+              "calcConsumerWidth": "6px",
+              "numberCssom": "5",
+              "colorCssom": "rgb(20, 40, 60)",
+              "colorConsumer": "rgb(20, 40, 60)",
+              "widthConsumer": "12px",
+              "apiWidthConsumer": "22px",
+              "mixedCycleWidth": "33px"
+            }
+          },
+          "limitations": [
+            "Representative selected cases only; this does not qualify all registered syntaxes or values.",
+            "The pinned WPT paths are reference-only and were not directly or adaptively executed.",
+            "Relative and non-pixel length serialization, length-percentage simplification, and transform typed serialization remain untested."
+          ]
+        },
+        {
+          "assertionId": "current.run-52818022471.registration-cssom",
+          "caseId": "current:run-52818022471:registered-custom-property-computed",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "apiRegistration": "registered",
+            "invalidInitial": "SyntaxError",
+            "calc": "6px",
+            "number": "5",
+            "color": "rgb(20, 40, 60)"
+          },
+          "observed": {
+            "aurora": {
+              "apiRegistration": "registered",
+              "invalidInitial": "SyntaxError",
+              "calc": "6px",
+              "number": "5",
+              "color": "rgb(20, 40, 60)"
+            },
+            "chromium": {
+              "apiRegistration": "registered",
+              "invalidInitial": "SyntaxError",
+              "calc": "6px",
+              "number": "5",
+              "color": "rgb(20, 40, 60)"
+            }
+          },
+          "limitations": [
+            "Selected registration controls and typed values only."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [
         {
@@ -28333,8 +28535,39 @@
     {
       "inventoryId": "custom-property-namespace",
       "dimension": "layout-geometry",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52818022471.registered-value-consumers",
+          "caseId": "current:run-52818022471:registered-custom-property-computed",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "widthFromRegisteredVar": "12px",
+            "widthFromApiRegisteredVar": "22px",
+            "widthFromCalc": "6px",
+            "mixedCycleFallbackWidth": "33px"
+          },
+          "observed": {
+            "aurora": {
+              "widthFromRegisteredVar": "12px",
+              "widthFromApiRegisteredVar": "22px",
+              "widthFromCalc": "6px",
+              "mixedCycleFallbackWidth": "33px"
+            },
+            "chromium": {
+              "widthFromRegisteredVar": "12px",
+              "widthFromApiRegisteredVar": "22px",
+              "widthFromCalc": "6px",
+              "mixedCycleFallbackWidth": "33px"
+            }
+          },
+          "limitations": [
+            "Selected width consumers only; no blanket sizing-property conformance claim."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -44038,8 +44271,112 @@
     {
       "inventoryId": "value-family:environment",
       "dimension": "computed-value",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52818022471.registered-computation-and-inheritance",
+          "caseId": "current:run-52818022471:registered-custom-property-computed",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "values": {
+              "validSubstitution": "12px",
+              "invalidWinning": "3px",
+              "stylesheetInvalidCascade": "3px",
+              "stylesheetValidCascade": "12px",
+              "invalidSubstitutionType": "3px",
+              "fallback": "14px",
+              "emptySubstitution": "6px",
+              "apiSubstitution": "22px",
+              "inheritedInvalidChild": "20px",
+              "inheritedValidChild": "22px",
+              "initial": "4px",
+              "inherit": "20px",
+              "unset": "20px",
+              "selfCycle": "2px",
+              "mutualCycleA": "1px",
+              "mutualCycleB": "2px",
+              "mixedCycleRegistered": "1px",
+              "mixedCycleUnregistered": "",
+              "calcCssom": "6px",
+              "calcConsumerWidth": "6px",
+              "numberCssom": "5",
+              "colorCssom": "rgb(20, 40, 60)",
+              "colorConsumer": "rgb(20, 40, 60)",
+              "widthConsumer": "12px",
+              "apiWidthConsumer": "22px",
+              "mixedCycleWidth": "33px",
+              "rootInheritedInitial": "4px",
+              "apiRegistration": "registered",
+              "badInitial": "SyntaxError"
+            }
+          },
+          "observed": {
+            "aurora": {
+              "validSubstitution": "12px",
+              "invalidWinning": "3px",
+              "stylesheetInvalidCascade": "3px",
+              "stylesheetValidCascade": "12px",
+              "invalidSubstitutionType": "3px",
+              "fallback": "14px",
+              "emptySubstitution": "6px",
+              "apiSubstitution": "22px",
+              "inheritedInvalidChild": "20px",
+              "inheritedValidChild": "22px",
+              "initial": "4px",
+              "inherit": "20px",
+              "unset": "20px",
+              "selfCycle": "2px",
+              "mutualCycleA": "1px",
+              "mutualCycleB": "2px",
+              "mixedCycleRegistered": "1px",
+              "mixedCycleUnregistered": "",
+              "calcCssom": "6px",
+              "calcConsumerWidth": "6px",
+              "numberCssom": "5",
+              "colorCssom": "rgb(20, 40, 60)",
+              "colorConsumer": "rgb(20, 40, 60)",
+              "widthConsumer": "12px",
+              "apiWidthConsumer": "22px",
+              "mixedCycleWidth": "33px"
+            },
+            "chromium": {
+              "validSubstitution": "12px",
+              "invalidWinning": "3px",
+              "stylesheetInvalidCascade": "3px",
+              "stylesheetValidCascade": "12px",
+              "invalidSubstitutionType": "3px",
+              "fallback": "14px",
+              "emptySubstitution": "6px",
+              "apiSubstitution": "22px",
+              "inheritedInvalidChild": "20px",
+              "inheritedValidChild": "22px",
+              "initial": "4px",
+              "inherit": "20px",
+              "unset": "20px",
+              "selfCycle": "2px",
+              "mutualCycleA": "1px",
+              "mutualCycleB": "2px",
+              "mixedCycleRegistered": "1px",
+              "mixedCycleUnregistered": "",
+              "calcCssom": "6px",
+              "calcConsumerWidth": "6px",
+              "numberCssom": "5",
+              "colorCssom": "rgb(20, 40, 60)",
+              "colorConsumer": "rgb(20, 40, 60)",
+              "widthConsumer": "12px",
+              "apiWidthConsumer": "22px",
+              "mixedCycleWidth": "33px"
+            }
+          },
+          "limitations": [
+            "Representative selected cases only; this does not qualify all registered syntaxes or values.",
+            "The pinned WPT paths are reference-only and were not directly or adaptively executed.",
+            "Relative and non-pixel length serialization, length-percentage simplification, and transform typed serialization remain untested."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []

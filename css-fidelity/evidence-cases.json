@@ -1510,6 +1510,230 @@
         "tokenization-parsing-selectors": "d215973c9d2be08fe7e31b88129e2d5d4eebe035fab68c1e50cb2c4739382c74",
         "cssom-registration-exposure": "d1f2ebbc642fcf8fbcce2eadf4c9cb15b2480e3ed821f14437ad62dc6a7f6ddf"
       }
+    },
+    {
+      "caseId": "current:run-52818022471:registered-custom-property-computed",
+      "fixture": "tests/css-registered-custom-properties.mjs",
+      "fixtureRevision": "0aa048eb52d96aeb57a482139e95d4d33f5eeb5d",
+      "fixtureSha256": "02ff7ff834f03d753d31a1b2de9148a2199fe21a4c11a8a47da8ca778814444a",
+      "historical": false,
+      "execution": {
+        "runId": "52818022471",
+        "artifactId": "18269226588",
+        "checkoutSha": "0aa048eb52d96aeb57a482139e95d4d33f5eeb5d",
+        "browser": "Chromium 158.0.8127.0; Node v22.23.5; Bun 1.4.5; independent Aurora guest and Chromium CDP pages",
+        "outcome": "PASS"
+      },
+      "sourceGroups": [
+        "property-registry",
+        "tokenization-parsing-selectors",
+        "value-grammars",
+        "cssom-registration-exposure",
+        "layout-consumers"
+      ],
+      "normativeReferences": [
+        "css-properties-values-api-computed",
+        "css-variables-1",
+        "css-cascade-5",
+        "cssom",
+        "wpt-registered-property-initial",
+        "wpt-registered-property-cycles",
+        "wpt-registered-property-var-invalidation",
+        "wpt-registered-property-color-computation"
+      ],
+      "assertions": [
+        {
+          "id": "current.run-52818022471.registered-computation-and-inheritance",
+          "inventoryIds": [
+            "custom-property-namespace",
+            "value-family:environment"
+          ],
+          "dimension": "computed-value",
+          "status": "PARTIAL",
+          "assertionExecuted": true,
+          "assertionPassed": true,
+          "expected": {
+            "values": {
+              "validSubstitution": "12px",
+              "invalidWinning": "3px",
+              "stylesheetInvalidCascade": "3px",
+              "stylesheetValidCascade": "12px",
+              "invalidSubstitutionType": "3px",
+              "fallback": "14px",
+              "emptySubstitution": "6px",
+              "apiSubstitution": "22px",
+              "inheritedInvalidChild": "20px",
+              "inheritedValidChild": "22px",
+              "initial": "4px",
+              "inherit": "20px",
+              "unset": "20px",
+              "selfCycle": "2px",
+              "mutualCycleA": "1px",
+              "mutualCycleB": "2px",
+              "mixedCycleRegistered": "1px",
+              "mixedCycleUnregistered": "",
+              "calcCssom": "6px",
+              "calcConsumerWidth": "6px",
+              "numberCssom": "5",
+              "colorCssom": "rgb(20, 40, 60)",
+              "colorConsumer": "rgb(20, 40, 60)",
+              "widthConsumer": "12px",
+              "apiWidthConsumer": "22px",
+              "mixedCycleWidth": "33px",
+              "rootInheritedInitial": "4px",
+              "apiRegistration": "registered",
+              "badInitial": "SyntaxError"
+            }
+          },
+          "observed": {
+            "aurora": {
+              "validSubstitution": "12px",
+              "invalidWinning": "3px",
+              "stylesheetInvalidCascade": "3px",
+              "stylesheetValidCascade": "12px",
+              "invalidSubstitutionType": "3px",
+              "fallback": "14px",
+              "emptySubstitution": "6px",
+              "apiSubstitution": "22px",
+              "inheritedInvalidChild": "20px",
+              "inheritedValidChild": "22px",
+              "initial": "4px",
+              "inherit": "20px",
+              "unset": "20px",
+              "selfCycle": "2px",
+              "mutualCycleA": "1px",
+              "mutualCycleB": "2px",
+              "mixedCycleRegistered": "1px",
+              "mixedCycleUnregistered": "",
+              "calcCssom": "6px",
+              "calcConsumerWidth": "6px",
+              "numberCssom": "5",
+              "colorCssom": "rgb(20, 40, 60)",
+              "colorConsumer": "rgb(20, 40, 60)",
+              "widthConsumer": "12px",
+              "apiWidthConsumer": "22px",
+              "mixedCycleWidth": "33px"
+            },
+            "chromium": {
+              "validSubstitution": "12px",
+              "invalidWinning": "3px",
+              "stylesheetInvalidCascade": "3px",
+              "stylesheetValidCascade": "12px",
+              "invalidSubstitutionType": "3px",
+              "fallback": "14px",
+              "emptySubstitution": "6px",
+              "apiSubstitution": "22px",
+              "inheritedInvalidChild": "20px",
+              "inheritedValidChild": "22px",
+              "initial": "4px",
+              "inherit": "20px",
+              "unset": "20px",
+              "selfCycle": "2px",
+              "mutualCycleA": "1px",
+              "mutualCycleB": "2px",
+              "mixedCycleRegistered": "1px",
+              "mixedCycleUnregistered": "",
+              "calcCssom": "6px",
+              "calcConsumerWidth": "6px",
+              "numberCssom": "5",
+              "colorCssom": "rgb(20, 40, 60)",
+              "colorConsumer": "rgb(20, 40, 60)",
+              "widthConsumer": "12px",
+              "apiWidthConsumer": "22px",
+              "mixedCycleWidth": "33px"
+            }
+          },
+          "method": "Twenty-seven independent expected-value groups, each checked against an isolated Aurora production guest and an independent Chromium page. The cases cover typed substitution, computed-time invalidity, fallback, empty values, CSS-wide values, inheritance, cycles, registered initial values, and registered number/length/color serialization.",
+          "normativeReference": "CSS Properties and Values API Level 1; CSS Variables Level 1; CSS Cascade Level 5; CSSOM.",
+          "limitations": [
+            "Representative selected cases only; this does not qualify all registered syntaxes or values.",
+            "The pinned WPT paths are reference-only and were not directly or adaptively executed.",
+            "Relative and non-pixel length serialization, length-percentage simplification, and transform typed serialization remain untested."
+          ]
+        },
+        {
+          "id": "current.run-52818022471.registered-value-consumers",
+          "inventoryIds": [
+            "custom-property-namespace",
+            "canonical-longhand:width"
+          ],
+          "dimension": "layout-geometry",
+          "status": "PARTIAL",
+          "assertionExecuted": true,
+          "assertionPassed": true,
+          "expected": {
+            "widthFromRegisteredVar": "12px",
+            "widthFromApiRegisteredVar": "22px",
+            "widthFromCalc": "6px",
+            "mixedCycleFallbackWidth": "33px"
+          },
+          "observed": {
+            "aurora": {
+              "widthFromRegisteredVar": "12px",
+              "widthFromApiRegisteredVar": "22px",
+              "widthFromCalc": "6px",
+              "mixedCycleFallbackWidth": "33px"
+            },
+            "chromium": {
+              "widthFromRegisteredVar": "12px",
+              "widthFromApiRegisteredVar": "22px",
+              "widthFromCalc": "6px",
+              "mixedCycleFallbackWidth": "33px"
+            }
+          },
+          "method": "Guest-visible computed width and used geometry were measured after registered custom-property substitution, including an ordinary width consumer and a mixed registered/unregistered cycle fallback.",
+          "normativeReference": "CSS Properties and Values API Level 1; CSS Variables Level 1; CSS Sizing Level 3.",
+          "limitations": [
+            "Selected width consumers only; no blanket sizing-property conformance claim."
+          ]
+        },
+        {
+          "id": "current.run-52818022471.registration-cssom",
+          "inventoryIds": [
+            "custom-property-namespace",
+            "api:CSSStyleDeclaration"
+          ],
+          "dimension": "computed-value",
+          "status": "PARTIAL",
+          "assertionExecuted": true,
+          "assertionPassed": true,
+          "expected": {
+            "apiRegistration": "registered",
+            "invalidInitial": "SyntaxError",
+            "calc": "6px",
+            "number": "5",
+            "color": "rgb(20, 40, 60)"
+          },
+          "observed": {
+            "aurora": {
+              "apiRegistration": "registered",
+              "invalidInitial": "SyntaxError",
+              "calc": "6px",
+              "number": "5",
+              "color": "rgb(20, 40, 60)"
+            },
+            "chromium": {
+              "apiRegistration": "registered",
+              "invalidInitial": "SyntaxError",
+              "calc": "6px",
+              "number": "5",
+              "color": "rgb(20, 40, 60)"
+            }
+          },
+          "method": "CSS.registerProperty, registration rejection, and getComputedStyle custom-property serialization were exercised through the production guest and compared with Chromium.",
+          "normativeReference": "CSS Properties and Values API Level 1; CSSOM.",
+          "limitations": [
+            "Selected registration controls and typed values only."
+          ]
+        }
+      ],
+      "sourceFingerprints": {
+        "property-registry": "eb78035d43cb2b1948038b3594ae4f48ad627a07df471ddfbfd538ec498adfe4",
+        "tokenization-parsing-selectors": "d215973c9d2be08fe7e31b88129e2d5d4eebe035fab68c1e50cb2c4739382c74",
+        "value-grammars": "1e375454b7fc60e50743e0b317fbbd55681c219d6834af32aefb6ec0f5153762",
+        "cssom-registration-exposure": "9da741e66e8ac18c5879f4e2392ddd169be77e5f944a23e2f92582da5fc8993e",
+        "layout-consumers": "22b868caea92fbe5ebccc58c796deebf9eccbec682e877190ed55208afe5b202"
+      }
     }
   ]
 }
