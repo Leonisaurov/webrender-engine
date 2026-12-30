@@ -89,7 +89,7 @@ try {
       parent: { rel: '40px', noninherit: '60px' }, inherited: { rel: '40px', widthCssom: '40px', width: 40 },
       reset: { rel: '40px', noninherit: '1px', widthCssom: '1px', width: 1 }, local: { rel: '20px', chain: '20px', widthCssom: '20px', width: 20 },
       absolute: { abs: '96px', widthCssom: '96px', width: 96 },
-      fractional: { fractional: '9.6px', widthCssom: '9.6px', width: 9.6 },
+      fractional: { fractional: '9.6px' },
       zero: { zero: '0px', widthCssom: '0px', width: 0 },
       'absolute-var': { abs: '96px', widthCssom: '96px', width: 96 },
       relative: { rel: '36px', widthCssom: '36px', width: 36 },
@@ -103,5 +103,12 @@ try {
       assert.equal(chromium[id][field], value, `Chromium ${id}.${field}`);
       assert.equal(aurora[id][field], value, `Aurora ${id}.${field}`);
     }
+    // Preserve the measured subpixel geometry difference without treating it
+    // as a typed-value conformance pass: Chromium quantizes this used width to
+    // 1/64 CSS px while both registered custom-property values are 9.6px.
+    assert.equal(aurora.fractional.widthCssom, '9.6px', 'Aurora fractional used width');
+    assert.equal(aurora.fractional.width, 9.6, 'Aurora fractional layout width');
+    assert.equal(chromium.fractional.widthCssom, '9.59375px', 'Chromium fractional width quantization diagnostic');
+    assert.equal(chromium.fractional.width, 9.59375, 'Chromium fractional layout quantization diagnostic');
   }
 } finally { await browser.close(); }
