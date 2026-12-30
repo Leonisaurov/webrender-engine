@@ -65,7 +65,7 @@ echo "Aurora native lab: invoking native entry-point instrumentation"
 : > "$output_dir/lab-instrumentation.log"
 (
   for attempt in $(seq 1 500); do
-    for activity in LabActivity ComparisonActivity; do
+    for activity in DevTools LabActivity ComparisonActivity; do
       for phase in popup-ready failure; do
         image="$output_dir/lab-popup-${activity}-${phase}.png"
         if [[ ! -e "$image" ]] && grep -Fq "AURORA_ANDROID_LAB_PHASE overflow-${phase}:dev.aurora.browser.${activity}" \
@@ -84,7 +84,7 @@ timeout --foreground 250s adb shell am instrument -w -r \
 # Require the final native result code and every independent behavioral marker;
 # partial phase status or a killed emulator is never sufficient.
 grep -Fxq 'INSTRUMENTATION_CODE: -1' "$output_dir/lab-instrumentation.log"
-for marker in AURORA_ANDROID_CATALOG_RENDER_OK AURORA_ANDROID_BUILTIN_RUNE_TOUCH_OK AURORA_ANDROID_LAB_LUA_OK AURORA_ANDROID_COMPARISON_OK AURORA_ANDROID_COMPARISON_MODES_OK AURORA_ANDROID_LAB_INSTRUMENTATION_OK; do
+for marker in AURORA_ANDROID_CATALOG_RENDER_OK AURORA_ANDROID_BUILTIN_RUNE_TOUCH_OK AURORA_ANDROID_LAB_LUA_OK AURORA_ANDROID_COMPARISON_OK AURORA_ANDROID_COMPARISON_MODES_OK AURORA_ANDROID_DEVTOOLS_OK AURORA_ANDROID_LAB_INSTRUMENTATION_OK; do
   grep -Fq "$marker" "$output_dir/lab-instrumentation.log"
 done
 echo "Aurora native lab: all entry-point evidence confirmed"

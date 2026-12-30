@@ -1,3 +1,4 @@
+import { AndroidInspector } from './inspector';
 import { RenderEngine, EngineScriptRuntime } from '../../src/engine/engine';
 import { NetworkBackend, NetworkResponse, networkResponseOk, networkResponseText } from '../../src/engine/network';
 import { CanvasPath2D, CanvasRecorder } from './canvas-recorder';
@@ -789,6 +790,7 @@ host.Image = AndroidRasterImage;
 host.window.Image = AndroidRasterImage;
 
 let activeEngine: RenderEngine | null = null;
+const inspector = new AndroidInspector(() => activeEngine);
 let activeRecorder: CanvasRecorder | null = null;
 let lastNativeTapTarget: { tag: string; id: string } | null = null;
 let pendingNavigation: string | null = null;
@@ -801,6 +803,7 @@ function invalidateAndroidTextMeasurements(reflow: boolean): void {
 }
 
 function clearActivePage() {
+  inspector.reset();
   disposingActivePage = true;
   try {
     disposeStylesheetLoads();
@@ -1017,6 +1020,11 @@ host.AuroraAndroid = Object.freeze({
       throw new Error(`Android page load failed during ${loadPhase}${status}${styleProgress}${styleGc}: ${detail}`);
     }
   },
+  inspectAt(x: number, y: number) { return inspector.at(x, y); },
+  inspectSelect(generation: number, id: number) { return inspector.select(generation, id); },
+  inspectTree(generation?: number, parentId = 0, offset = 0) { return inspector.tree(generation, parentId, offset); },
+  inspectClear() { return inspector.clear(); },
+  inspectConsole() { return inspector.console(); },
   getResourceDiagnostics(): ResourceDiagnostic[] { return nativeResourceDiagnostics.slice(); },
   getPageErrors(): string[] {
     if (!activeEngine) return [];

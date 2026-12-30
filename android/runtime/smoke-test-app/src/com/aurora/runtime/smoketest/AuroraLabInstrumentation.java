@@ -48,6 +48,10 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             phase("main-started");
             require(view(main, "Web address", EditText.class) != null, "Missing existing address input");
             require(view(main, "Load the HTTP or HTTPS address with Aurora", Button.class) != null, "Missing existing Load");
+            phase("devtools-main-open");
+            tapOverflow(main,"DevTools",PACKAGE+".DevTools");
+            checkDevToolsEntry(main);
+            phase("devtools-main-ok");
             lab = openMenu(main, "Lua Playground", PACKAGE + ".LabActivity");
             phase("lab-opened");
             require(findType(lab.getWindow().getDecorView(), WebView.class) == null, "Playground must not embed a WebView");
@@ -63,6 +67,34 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             choose(examples, "Grimorio de runas");
             waitForSurface(surface, "El grimorio est", 25);
             phase("catalog-rendered:Grimorio de runas");
+            phase("devtools-playground-inspect");
+            tapView(view(lab,"Open Aurora DevTools",Button.class));
+            final Activity labActivity=lab;
+            View toolsPanel = waitDevTools(labActivity);
+            tapView(view(lab,"Inspect element visually",Button.class));
+            waitForSurface(surface,"Invocar",15);
+            tapRenderedText(surface,"Invocar");
+            TextView selection=view(lab,"Inspector selection",TextView.class);
+            require(selection!=null,"Inspector selection summary missing");
+            waitForUi("Visual pick selected actual rune button", () ->
+                    selection.isShown() && selection.getText().toString().contains("summon"));
+            View tree=view(lab,"Element tree",ListView.class);
+            waitForUi("Selected rune row revealed in element tree",() -> tree!=null&&tree.isShown()&&uiTextContains(tree,"summon"));
+            waitForUi("Native inspector highlight box",()->hasInspectorHighlight(surface));
+            tapView(view(lab,"DevTools Styles",Button.class));
+            View styles=view(lab,"Element styles",View.class);
+            waitForUi("Matched and computed rune styles",()->styles!=null&&styles.isShown()
+                    &&uiTextContains(styles,"Reglas coincidentes")&&uiTextContains(styles,"background")
+                    &&uiTextContains(styles,"Estilos calculados"));
+            tapView(view(lab,"DevTools Console",Button.class));
+            View console=view(lab,"Console entries",View.class);
+            waitForUi("Actual Lua console message",()->console!=null&&console.isShown()&&uiTextContains(console,"Grimorio listo"));
+            tapView(view(lab,"DevTools Elements",Button.class));
+            tapView(view(lab,"Inspect element visually",Button.class)); // restore normal user input
+            tapView(view(lab,"Close Aurora DevTools",Button.class));
+            waitForUi("DevTools closed",()->!toolsPanel.isShown());
+            waitForSurface(surface,"Invocaciones: 0",15); // inspection did not activate button
+            phase("devtools-playground-ok");
             phase("builtin-rune-physical-tap");
             tapRenderedText(surface, "Invocar");
             waitForSurface(surface, "Luz de la luna", 15);
@@ -213,6 +245,11 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                             "Android WebView reference", WebView.class) == null);
             waitForSurface(canvas, "Aurora vs WebView", 25);
             phase("comparison-modes-ok");
+            phase("devtools-comparison-open");
+            tapView(view(comparison,"Open Aurora DevTools",Button.class));
+            checkDevToolsEntry(comparison);
+            phase("devtools-comparison-ok");
+            result.putString("devtools","AURORA_ANDROID_DEVTOOLS_OK main/playground/comparison, actual visual pick, styles, console, no guest click");
             result.putString("modes", "AURORA_ANDROID_COMPARISON_MODES_OK Aurora/reference/split/wipe and physical divider drag");
             result.putString("comparison", "AURORA_ANDROID_COMPARISON_OK native Canvas and independent WebView fixture");
             result.putString("result", "AURORA_ANDROID_LAB_INSTRUMENTATION_OK");
@@ -234,6 +271,16 @@ public final class AuroraLabInstrumentation extends Instrumentation {
     }
 
     private Activity openMenu(Activity main, String label, String className) throws Exception {
+        ActivityMonitor monitor=addMonitor(className,null,false);
+        tapOverflow(main,label,className);
+        Activity activity=waitForMonitorWithTimeout(monitor,15000);
+        removeMonitor(monitor);
+        if(activity==null)menuFailure(className,"Menu did not open "+className);
+        phase("overflow-activity:"+className);
+        return activity;
+    }
+
+    private void tapOverflow(Activity main,String label,String className) throws Exception {
         phase("overflow-wait:" + label);
         Button menu = view(main, "Aurora screens", Button.class);
         require(menu != null, "Missing overflow menu");
@@ -247,7 +294,6 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             SystemClock.sleep(75);
         }
         if (anchor.isEmpty()) menuFailure(className, "Overflow anchor never became attached, visible and focused");
-        ActivityMonitor monitor = addMonitor(className, null, false);
         phase("overflow-touch:" + label + ":" + anchor);
         touchScreen(anchor.centerX(), anchor.centerY());
 
@@ -303,11 +349,6 @@ public final class AuroraLabInstrumentation extends Instrumentation {
         SystemClock.sleep(1500);
         phase("overflow-item-touch:" + label + ":" + item + ":" + diagnostic[0]);
         touchScreen(item.centerX(), item.centerY());
-        Activity activity = waitForMonitorWithTimeout(monitor, 15000);
-        removeMonitor(monitor);
-        if (activity == null) menuFailure(className, "Menu did not open " + className + "; " + diagnostic[0]);
-        phase("overflow-activity:" + className);
-        return activity;
     }
 
     private void menuFailure(String className, String reason) {
@@ -427,6 +468,42 @@ public final class AuroraLabInstrumentation extends Instrumentation {
         require(Float.isFinite(hit[0]) && Float.isFinite(hit[1]), "No visible rendered button text: " + marker);
         phase("native-rendered-text-tap:" + marker + ":" + hit[0] + "," + hit[1]);
         touchScreen(hit[0], hit[1]);
+    }
+
+    private View waitDevTools(Activity owner) {
+        waitForUi("Native DevTools panel opened",()->{
+            View panel=view(owner,"Aurora native DevTools",View.class);
+            View tree=view(owner,"Element tree",ListView.class);
+            return panel!=null&&panel.isShown()&&tree!=null&&uiTextContains(tree,"html");
+        });
+        return view(owner,"Aurora native DevTools",View.class);
+    }
+
+    private void checkDevToolsEntry(Activity owner) {
+        View panel=waitDevTools(owner);
+        require(findType(panel,WebView.class)==null,"DevTools must be native, not WebView");
+        tapView(view(owner,"Close Aurora DevTools",Button.class));
+        waitForUi("Native DevTools panel closed",()->!panel.isShown());
+    }
+
+    private static boolean uiTextContains(View tree,String marker) {
+        if(tree==null)return false;
+        if(tree instanceof TextView&&((TextView)tree).getText().toString().contains(marker))return true;
+        if(tree.getContentDescription()!=null&&tree.getContentDescription().toString().contains(marker))return true;
+        if(tree instanceof ViewGroup) {
+            ViewGroup group=(ViewGroup)tree;
+            for(int i=0;i<group.getChildCount();i++)if(uiTextContains(group.getChildAt(i),marker))return true;
+        }
+        return false;
+    }
+
+    private static boolean hasInspectorHighlight(View surface) {
+        try {
+            java.lang.reflect.Field field=surface.getClass().getDeclaredField("inspectorBounds");
+            field.setAccessible(true);
+            android.graphics.RectF bounds=(android.graphics.RectF)field.get(surface);
+            return bounds!=null&&!bounds.isEmpty();
+        }catch(ReflectiveOperationException error){throw new RuntimeException(error);}
     }
 
     private void choose(Spinner spinner, String title) {

@@ -34,6 +34,7 @@ public final class MainActivity extends Activity {
     private TextView surfaceCaption;
     private AuroraSurfaceView surfaceView;
     private AuroraNativePageLoader pageLoader;
+    private AuroraDevTools devTools;
     private String surfaceFixtureResult;
     private String restoredAddress;
     private volatile boolean showKeyboardAfterTap;
@@ -136,6 +137,8 @@ public final class MainActivity extends Activity {
             return false;
         });
         pageLoader = new AuroraNativePageLoader(this);
+        devTools = new AuroraDevTools(this, surfaceView, pageLoader);
+        root.addView(devTools.view, new LinearLayout.LayoutParams(-1,0,0.9f));
         surfaceView.setViewportListener((widthCssPx, heightCssPx, density) -> {
             if (pageLoader != null && widthCssPx > 0 && heightCssPx > 0) {
                 pageLoader.setViewport(widthCssPx, heightCssPx, viewportCallback());
@@ -217,7 +220,7 @@ public final class MainActivity extends Activity {
         menu.setModal(true);
         menu.setInputMethodMode(ListPopupWindow.INPUT_METHOD_NOT_NEEDED);
         menu.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_list_item_1,
-                new String[] {"Comparison", "Lua Playground"}));
+                new String[] {"Comparison", "Lua Playground", "DevTools"}));
         menu.setOnDismissListener(() -> {
             Log.d(LOG_TAG, "AURORA_SCREEN_MENU_DISMISSED");
             if (screenMenu == menu) screenMenu = null;
@@ -228,6 +231,7 @@ public final class MainActivity extends Activity {
             menu.dismiss();
             if (position == 0) startActivity(new Intent(this, ComparisonActivity.class));
             else if (position == 1) startActivity(new Intent(this, LabActivity.class));
+            else if (position == 2 && devTools != null) devTools.toggle();
         });
         menu.show();
         if (menu.getListView() != null) {
@@ -515,11 +519,13 @@ public final class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (devTools != null) devTools.setHostActive(true);
         if (pageLoader != null) pageLoader.setFrameSchedulingEnabled(true);
     }
 
     @Override
     protected void onPause() {
+        if (devTools != null) devTools.setHostActive(false);
         if (screenMenu != null) screenMenu.dismiss();
         if (pageLoader != null) pageLoader.setFrameSchedulingEnabled(false);
         super.onPause();
@@ -532,6 +538,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         if (screenMenu != null) screenMenu.dismiss();
+        if (devTools != null) devTools.dispose();
         if (pageLoader != null) pageLoader.close();
         super.onDestroy();
     }

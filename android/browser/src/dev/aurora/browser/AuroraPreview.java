@@ -77,6 +77,8 @@ final class AuroraPreview implements AutoCloseable {
         });
     }
 
+    AuroraNativePageLoader getLoader() { return loader; }
+
     void loadAddress(String url) { queue(null, url, false); }
     void loadHtml(String html, String url, boolean luaOnly) { queue(html, url, luaOnly); }
 
