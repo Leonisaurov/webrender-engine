@@ -53,6 +53,38 @@ try{
   assert.equal(await page.evaluate(()=>JSON.stringify(window.__ENGINE__.viewport)),beforeViewport);
   console.log('DEMO_PICKER_SMOKE_OK', pickerState.options.length-1, 'documents');
 
+  // Reference is opt-in and does not replace the rendering canvas.
+  assert.equal(await page.evaluate(()=>document.getElementById('reference-frame').hidden),true);
+  const mode=async name=>page.evaluate(name=>document.querySelector('[data-compare-mode="'+name+'"]').click(),name);
+  await mode('wipe');
+  await page.waitForFunction(()=>document.getElementById('reference-frame').contentDocument?.getElementById('navBurger')!==null && !!document.getElementById('reference-frame').contentDocument?.getElementById('navBurger'),null,{timeout:30000});
+  const dims=await page.evaluate(()=>{
+    const canvas=document.getElementById('document-canvas'),frame=document.getElementById('reference-frame');
+    return {canvas:[canvas.clientWidth,canvas.clientHeight],frame:[frame.clientWidth,frame.clientHeight],inner:[frame.contentWindow.innerWidth,frame.contentWindow.innerHeight],clip:getComputedStyle(frame).clipPath};
+  });
+  assert.deepEqual(dims.canvas,dims.frame);
+  assert.deepEqual(dims.canvas,dims.inner);
+  assert.match(dims.clip,/50%/);
+  const drag=await page.evaluate(()=>{
+    const wrap=document.querySelector('.canvas-wrap').getBoundingClientRect(),handle=document.getElementById('comparison-divider').getBoundingClientRect();
+    return {start:handle.left+handle.width/2,end:wrap.left+wrap.width*.25,y:handle.top+handle.height/2};
+  });
+  await page.send('Input.dispatchMouseEvent',{type:'mouseMoved',x:drag.start,y:drag.y});
+  await page.send('Input.dispatchMouseEvent',{type:'mousePressed',x:drag.start,y:drag.y,button:'left',buttons:1,clickCount:1});
+  await page.send('Input.dispatchMouseEvent',{type:'mouseMoved',x:drag.end,y:drag.y,button:'left',buttons:1});
+  await page.send('Input.dispatchMouseEvent',{type:'mouseReleased',x:drag.end,y:drag.y,button:'left',clickCount:1});
+  assert.ok(Math.abs(Number(await page.evaluate(()=>document.getElementById('comparison-divider').getAttribute('aria-valuenow')))-25)<=2);
+  await page.evaluate(()=>window.__ENGINE__.setRootScroll(0,120,{behavior:'instant'}));
+  await page.waitForFunction(()=>Math.abs(document.getElementById('reference-frame').contentWindow.scrollY-window.__ENGINE__.rootScroll.y)<2,null,{timeout:10000});
+  await mode('side');
+  assert.ok(await page.evaluate(()=>document.getElementById('reference-frame').getBoundingClientRect().left>document.getElementById('document-canvas').getBoundingClientRect().right));
+  await mode('reference');
+  assert.equal(await page.evaluate(()=>getComputedStyle(document.getElementById('document-canvas')).visibility),'hidden');
+  await mode('aurora');
+  assert.equal(await page.evaluate(()=>document.getElementById('reference-frame').hidden && !document.getElementById('reference-frame').hasAttribute('src')),true);
+  assert.equal(await page.evaluate(()=>getComputedStyle(document.getElementById('document-canvas')).visibility),'visible');
+  console.log('VISUAL_COMPARISON_SMOKE_OK');
+
   // Actual canvas events: CSS cursor is projected onto the host cursor,
   // including recomputation after :hover, inheritance and reset on leave.
   await page.evaluate(async () => {

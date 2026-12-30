@@ -98,6 +98,26 @@ picker.addEventListener('change', () => {
 form.addEventListener('submit', () => syncPicker(input.value));
 `);
 console.log('Pages preview: ' + available.length + ' selectable HTML documents');
+const wrapMarkup = '<div class="canvas-wrap">\n            <canvas id="document-canvas"></canvas>\n          </div>';
+if (!html.includes(wrapMarkup)) throw new Error('Reference comparison mount missing');
+html = html.replace(wrapMarkup, `<div id="comparison-toolbar" aria-label="Modo de visualización">
+            <button type="button" class="ghost" data-compare-mode="aurora" aria-pressed="true">Aurora</button>
+            <button type="button" class="ghost" data-compare-mode="reference" aria-pressed="false">Referencia</button>
+            <button type="button" class="ghost" data-compare-mode="side" aria-pressed="false">Lado a lado</button>
+            <button type="button" class="ghost" data-compare-mode="wipe" aria-pressed="false">Deslizador</button>
+            <span id="comparison-note" role="status"></span>
+          </div>
+          <div class="canvas-wrap" data-comparison-mode="aurora">
+            <canvas id="document-canvas"></canvas>
+            <iframe id="reference-frame" title="Referencia del navegador anfitrión" referrerpolicy="no-referrer" sandbox="allow-scripts" hidden></iframe>
+            <span class="compare-badge aurora">Aurora</span>
+            <span class="compare-badge reference">Referencia</span>
+            <div id="comparison-divider" tabindex="0" role="slider" aria-label="Separación Aurora y referencia" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50" aria-orientation="horizontal" hidden><span>↔</span></div>
+          </div>`);
+html = html.replace('</head>', '<link rel="stylesheet" href="assets/pages-comparison.css" />\n  </head>');
+html = html.replace('</body>', '<script type="module" src="assets/pages-comparison.js"></script>\n  </body>');
+await writeFile('dist/assets/pages-comparison.css', await readFile('scripts/pages-comparison.css'));
+await writeFile('dist/assets/pages-comparison.js', await readFile('scripts/pages-comparison.js'));
 await writeFile('dist/index.html', html);
 async function rewrite(dir) {
   for (const entry of await readdir(dir, { withFileTypes: true })) {
