@@ -38,7 +38,7 @@ try {
     const guest = source => JSON.parse(window.__ENGINE__.scriptRuntime.evalScript(`JSON.stringify(${source})`));
     const ids = ['direct', 'border-box', 'variable', 'percentage', 'font-relative', 'viewport-relative', 'transformed', 'no-box', 'logical', 'min-constrained', 'max-constrained', 'fractional', 'contents', 'inline'];
     const values = Object.fromEntries(ids.map(id => [id, guest(`(() => { const e=document.getElementById('${id}'),s=getComputedStyle(e),r=e.getBoundingClientRect(); return {specified:e.style.width,inline:e.style.getPropertyValue('width'),computed:s.width,property:s.getPropertyValue('width'),height:s.height,minWidth:s.minWidth,maxWidth:s.maxWidth,inlineSize:s.inlineSize,inlineSizeProperty:s.getPropertyValue('inline-size'),blockSize:s.blockSize,blockSizeProperty:s.getPropertyValue('block-size'),rect:[r.width,r.height]}; })()`)]));
-    const info = window.__ENGINE__.getComputedStyleInfo(document.getElementById('direct'));
+    const info = window.__ENGINE__.getComputedStyleInfo(window.__ENGINE__.document.getElementById('direct'));
     return { values, rawDiagnostic: info?.computed?.width };
   });
 
