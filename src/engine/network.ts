@@ -71,6 +71,10 @@ export const browserFetchNetworkBackend: NetworkBackend = {
       redirect: request.redirect,
       cache: request.cache,
     });
+    // Fetch normally rejects an aborted request itself, but a response can
+    // arrive just as its owner is disposed. Do not consume its body after the
+    // document/resource lifetime has ended.
+    signal?.throwIfAborted();
     return {
       status: response.status,
       statusText: response.statusText,
