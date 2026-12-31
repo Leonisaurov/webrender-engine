@@ -408,7 +408,6 @@ const BOOTSTRAP = [
   '    return String(value);',
   '  };',
   '  const nodeCache = new Map();',
-  '  const classListCache = new Map();',
   '  let documentProxy = null;',
   '  let documentId = 0;',
   '  function documentNodeId() { if (!documentId) documentId = rpc({ op: "document.get", key: "__auroraNodeId" }); return documentId; }',
@@ -1239,7 +1238,7 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
     };
     try {
       const sharedBootstrap = BOOTSTRAP.replace('__AURORA_SHARED_DOM_TOKEN_LIST_FACADE__',
-        `${DOM_TOKEN_LIST_GUEST_FACADE_SOURCE}\nfunction classList(id) { if (classListCache.has(id)) return classListCache.get(id); const list = createAuroraDomTokenList(Object.create(null), { get: key => rpc({ op: 'classList.get', id, key }), set: value => rpc({ op: 'classList.set', id, value }), call: (method, args) => rpc({ op: 'classList.call', id, method, args: args.map(encode) }) }, { iterableHelpers: false, reflectTarget: false, toStringFallback: true }); classListCache.set(id, list); return list; }`);
+        `${DOM_TOKEN_LIST_GUEST_FACADE_SOURCE}\nconst classListCache = new Map();\nfunction classList(id) { if (classListCache.has(id)) return classListCache.get(id); const list = createAuroraDomTokenList(Object.create(null), { get: key => rpc({ op: 'classList.get', id, key }), set: value => rpc({ op: 'classList.set', id, value }), call: (method, args) => rpc({ op: 'classList.call', id, method, args: args.map(encode) }) }, { iterableHelpers: false, reflectTarget: false, toStringFallback: true }); classListCache.set(id, list); return list; }`);
       this.evaluateGuest([sharedBootstrap, NODE_TRAVERSAL_API_SOURCE, DOM_MATRIX_API_SOURCE, SELECTION_API_SOURCE].join('\n;\n'), bootstrapFilename);
     } finally {
       this.onError = previousOnError;

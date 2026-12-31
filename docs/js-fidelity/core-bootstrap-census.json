@@ -165,8 +165,8 @@
         },
         {
           "path": "android/engine/entry.ts",
-          "startLine": 1170,
-          "endLine": 1173,
+          "startLine": 1168,
+          "endLine": 1171,
           "owner": "Android entry dispatchGuestRpc bridge to activeGuestRuntime"
         },
         {
@@ -29009,8 +29009,8 @@
     },
     "androidRpcEntry": {
       "path": "android/engine/entry.ts",
-      "startLine": 1170,
-      "endLine": 1173,
+      "startLine": 1168,
+      "endLine": 1171,
       "owner": "Android entry dispatchGuestRpc bridge to activeGuestRuntime"
     },
     "webInstallGlobals": {
