@@ -1184,6 +1184,12 @@ public final class QuickJsInstrumentation extends Instrumentation {
             measurement.put("frames", measuredFrames);
             result.putString("graphicsMeasurement", measurement.toString());
             phase("native-frame-measurement-complete frames=" + measuredFrames.length());
+            runOnMainSync(() -> {
+                address.setText(activityUrl);
+                load.performClick();
+            });
+            assertEquals("Aurora rendered " + activityUrl,
+                    waitForStatus(status, "Aurora rendered " + activityUrl, 120));
             phase("activity-visibility-start");
             runOnMainSync(() -> callActivityOnPause(browserActivity));
             boolean activityHidden = waitForSurfaceText(surface,
