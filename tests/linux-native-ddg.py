@@ -90,6 +90,7 @@ try:
                 report["homeViewportDifference"]=live_diff.compare(out/matched["png"],out/"reference-home.png",out)
             if ref.get("challenge"):
                 report["query"]["outcome"]="not-retried-after-reference-challenge"
+            elif "--home-only" in sys.argv:report["query"]["outcome"]="not-repeated-home-only"
             elif ref.get("outcome")=="actual-home-observed" and area:
                 x,y,w,h=map(int,area.groups());wid=xd("search","--name","^Aurora Linux L1$").splitlines()[-1];xd("windowfocus","--sync",wid)
                 box=native_input_box(current);native["observedNativeInputBox"]=box

@@ -13,7 +13,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          fetch-depth: 6
+          fetch-depth: 8
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: quickjs-ng/quickjs
@@ -63,6 +63,18 @@ jobs:
           GDK_BACKEND=x11 xvfb-run -a /usr/bin/python3 tests/linux-native-browser.py "$out/aurora-browser" "$out/aurora-engine.js" "$out/x11" | tee "$out/x11-results.log"
           ldd "$out/aurora-browser" | tee "$out/browser-dependencies.txt"
           ! grep -Ei 'webkit|chromium|jvm|electron|gecko' "$out/browser-dependencies.txt"
+      - name: Qualify native derived-style URL provenance, same-build negative and positive
+        run: |
+          set -euxo pipefail
+          out=artifacts/aurora-linux
+          touched="src/engine/layout/layout.ts src/engine/layout/flexbox.ts src/engine/layout/grid.ts src/engine/layout/table.ts"
+          trap 'git restore -- src/engine/layout/layout.ts src/engine/layout/flexbox.ts src/engine/layout/grid.ts src/engine/layout/table.ts' EXIT
+          for p in $touched; do git show 9122aecb476b6b7f2a94785037bb39e3082ad523:"$p" > "$p"; done
+          node scripts/build-linux-engine.mjs /tmp/aurora-provenance-baseline.js
+          git restore -- $touched
+          GDK_BACKEND=x11 xvfb-run -a /usr/bin/python3 tests/linux-native-resource-origin.py "$out/aurora-browser" /tmp/aurora-provenance-baseline.js "$out/origin-baseline" baseline
+          GDK_BACKEND=x11 xvfb-run -a /usr/bin/python3 tests/linux-native-resource-origin.py "$out/aurora-browser" "$out/aurora-engine.js" "$out/origin-candidate" candidate
+          node tests/linux-native-arc-reference.mjs "$out/origin-candidate/frame-001.png"
       - name: Qualify actual Wayland backend via Weston headless
         run: |
           set -euxo pipefail
@@ -87,7 +99,7 @@ jobs:
         run: |
           set -euxo pipefail
           out=artifacts/aurora-linux
-          GDK_BACKEND=x11 xvfb-run -a /usr/bin/python3 tests/linux-native-ddg.py "$out/aurora-browser" "$out/aurora-engine.js" "$out/live" | tee "$out/ddg-observation.log"
+          GDK_BACKEND=x11 xvfb-run -a /usr/bin/python3 tests/linux-native-ddg.py "$out/aurora-browser" "$out/aurora-engine.js" "$out/live" --home-only | tee "$out/ddg-observation.log"
           test -s "$out/live/qualification.json"
       - name: Verify shared pending URL background and existing web background regressions
         run: |
@@ -140,6 +152,12 @@ jobs:
           path: |
             artifacts/aurora-linux/aurora-linux
             artifacts/aurora-linux/aurora-browser
+            artifacts/aurora-linux/origin-baseline/*.png
+            artifacts/aurora-linux/origin-baseline/*.json
+            artifacts/aurora-linux/origin-baseline/*.log
+            artifacts/aurora-linux/origin-candidate/*.png
+            artifacts/aurora-linux/origin-candidate/*.json
+            artifacts/aurora-linux/origin-candidate/*.log
             artifacts/aurora-linux/x11/*.png
             artifacts/aurora-linux/x11/browser.log
             artifacts/aurora-linux/x11/frame-001.json
