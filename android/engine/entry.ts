@@ -1,6 +1,6 @@
 import { AndroidInspector } from './inspector';
 import { RenderEngine, EngineScriptRuntime } from '../../src/engine/engine';
-import { findBox } from '../../src/engine/layout/box';
+import { ClientRectGeometry, createGeometryBudgetContext } from '../../src/engine/layout/client-rects';
 import { NetworkBackend, NetworkResponse, networkResponseOk, networkResponseText } from '../../src/engine/network';
 import { CanvasPath2D, CanvasRecorder } from './canvas-recorder';
 import { AndroidNativeScheduler, createAndroidScheduler } from './scheduler';
@@ -1161,21 +1161,31 @@ host.AuroraAndroid = Object.freeze({
     const submitControls = [...inputs.filter(input => ['submit','image'].includes((input.getAttribute('type') ?? '').toLowerCase())),
       ...(doc?.getElementsByTagName('button') ?? []).filter(button => (button.getAttribute('type') ?? 'submit').toLowerCase() === 'submit')];
     const controlSummary = (element: typeof inputs[number] | undefined) => {
-      const box = element && activeEngine?.rootBox ? findBox(activeEngine.rootBox,element) : null;
-      if (!box) return null;
-      const background = (box.style.backgroundImages ?? []).filter(img => img.type === 'url').map(img => {
-        const url = activeEngine!.resources.resolveUrl(img.url,activeEngine!.currentUrl);
-        const resource = activeEngine!.resources.getCachedImage(url);
-        return { ready: !!resource?.complete && resource.naturalWidth > 0 && resource.naturalHeight > 0,
-          width: resource?.naturalWidth ?? 0, height: resource?.naturalHeight ?? 0 };
-      });
-      return { x: box.x, y: box.y, width: box.width, height: box.height,
-        visibility: box.style.get('visibility') ?? 'visible', background };
+      if (!element || !activeEngine) return null;
+      try {
+        const geometry = new ClientRectGeometry(activeEngine);
+        const budget = { maxWork: 32768, maxResults: 1024, operation: 'Android compatibility geometry' };
+        const accounting = createGeometryBudgetContext(budget);
+        const union = geometry.boundingClientRectFor(element,budget,accounting);
+        const rect = union ? geometry.viewportRectFor(element,union,budget,accounting) : null;
+        if (!rect || ![rect.left,rect.top,rect.width,rect.height].every(Number.isFinite)) return null;
+        const style = element._computedStyle;
+        const background = (style?.backgroundImages ?? []).filter(img => img.type === 'url').map(img => {
+          const url = activeEngine!.resources.resolveUrl(img.url,activeEngine!.currentUrl);
+          const resource = activeEngine!.resources.getCachedImage(url);
+          return { ready: !!resource?.complete && resource.naturalWidth > 0 && resource.naturalHeight > 0,
+            width: resource?.naturalWidth ?? 0, height: resource?.naturalHeight ?? 0 };
+        });
+        return { x: rect.left, y: rect.top, width: rect.width, height: rect.height,
+          visibility: style?.get('visibility') ?? 'visible', background };
+      } catch { return null; }
     };
     const images = doc?.getElementsByTagName('img') ?? [];
     const links = doc?.getElementsByTagName('a') ?? [];
     return {
       hasDocument: !!doc,
+      viewportWidth: activeEngine?.viewport.width ?? 0,
+      viewportHeight: activeEngine?.viewport.height ?? 0,
       formCount: doc?.getElementsByTagName('form').length ?? 0,
       searchInputCount: searchInputs.length,
       submitControlCount: submitControls.length,

@@ -164,6 +164,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             tapView(view(lab,"DevTools Elements",Button.class));
             tapView(view(lab,"Close Aurora DevTools",Button.class));
             waitForUi("DevTools closed",()->!toolsPanel.isShown());
+            waitForNativeViewportMatch(labActivity,surface);
             waitForSurface(surface,"Invocaciones: 0",15); // inspection did not activate button
             phase("devtools-playground-ok");
             phase("builtin-rune-physical-tap");
@@ -406,6 +407,29 @@ public final class AuroraLabInstrumentation extends Instrumentation {
         }
         phase("finish:" + resultCode);
         finish(resultCode, result);
+    }
+
+    /** Native frame resize must have reached the actual engine before physical hit testing. */
+    private void waitForNativeViewportMatch(Activity owner,View surface) throws Exception {
+        java.lang.reflect.Method width=surface.getClass().getMethod("getCssViewportWidth");
+        java.lang.reflect.Method height=surface.getClass().getMethod("getCssViewportHeight");
+        long deadline=SystemClock.uptimeMillis()+15000;
+        int consecutive=0;
+        while(SystemClock.uptimeMillis()<deadline) {
+            org.json.JSONObject actual=compatibilityFacts(owner);
+            final double[] measured={0,0};
+            onMainBounded(()->{try{measured[0]=((Number)width.invoke(surface)).doubleValue();measured[1]=((Number)height.invoke(surface)).doubleValue();}
+                catch(ReflectiveOperationException e){throw new RuntimeException(e);}});
+            boolean same=actual!=null && Math.abs(actual.optDouble("viewportWidth")-measured[0])<1.1 &&
+                Math.abs(actual.optDouble("viewportHeight")-measured[1])<1.1;
+            if(same && ++consecutive>=2) {
+                phase("native-viewport-ready:"+measured[0]+"x"+measured[1]);
+                return;
+            }
+            if(!same)consecutive=0;
+            SystemClock.sleep(120);
+        }
+        throw new AssertionError("Native engine viewport did not match the actual Surface after DevTools closed");
     }
 
     private org.json.JSONObject compatibilityFacts(Activity owner) throws Exception {
