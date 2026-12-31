@@ -142,14 +142,12 @@ public final class QuickJsInstrumentation extends Instrumentation {
                 throw new AssertionError("Guest exception result was not masked at the host boundary: " + guestException);
             }
             String guestJobsAfterThrow = runtime.evaluate(
-                    "const outcome=__auroraNativeGuestEval("
-                            + JSONObject.quote("globalThis.__js1dJobsAfterThrow=false;Promise.resolve().then(()=>{globalThis.__js1dJobsAfterThrow=true});throw new Error('expected')")
+                    "globalThis.rpcCapture='';const outcome=__auroraNativeGuestEval("
+                            + JSONObject.quote("Promise.resolve().then(()=>__auroraGuestRpc(JSON.stringify({kind:'after-throw'})));throw new Error('expected')")
                             + ",'guest-throw-with-jobs.js');"
-                            + "const observed=__auroraNativeGuestEval('String(globalThis.__js1dJobsAfterThrow)','guest-read-after-throw.js');"
-                            + "(outcome&&outcome.__auroraGuestError||'missing-error')+'|'"
-                            + "+(observed&&observed.__auroraGuestError||observed)",
+                            + "globalThis.rpcCapture+'|' +(outcome&&outcome.__auroraGuestError||'missing-error')",
                     "guest-throw-with-jobs-host.js", 2_000);
-            if (!guestJobsAfterThrow.contains("Android guest script threw an exception|true")) {
+            if (!guestJobsAfterThrow.contains("{\"kind\":\"after-throw\"}|Android guest script threw an exception (Error)")) {
                 throw new AssertionError("Pending guest Promise job did not run after a throwing guest script: "
                         + guestJobsAfterThrow);
             }
