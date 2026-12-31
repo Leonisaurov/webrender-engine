@@ -24,6 +24,9 @@ second=b'''<!doctype html><html><head><title>Second page</title></head><body sty
 responsive=b'''<!doctype html><style>html,body{margin:0;background:#14213d}#switch{position:absolute;left:4px;top:4px;width:32px;height:32px;background:url(/responsive-mobile.png) no-repeat 0 0/32px 32px}@media(min-height:420px){#switch{background-image:url(/responsive-desktop.svg)}}</style><div id="switch"></div>'''
 form=b'''<!doctype html><title>Native form submission</title><style>html,body{margin:0;background:#14213d;color:white;font-family:sans-serif}input{position:absolute;left:12px;top:16px;width:230px;height:38px;background:white;color:black}button{position:absolute;left:12px;top:70px;width:150px;height:36px}#hidden{left:300px;top:16px;width:50px;height:50px;background:#ff0000}</style><form action="../result" method="get"><input id="query" name="q" required><input type="hidden" id="hidden" name="token" value="fixed"><button type="submit" name="source" value="native">Search</button></form><a href="../second" style="position:absolute;left:12px;top:135px;color:white">Second</a><script>throw Error("guest script must not run")</script>'''
 result=b'''<!doctype html><title>GET result</title><style>html,body{margin:0;background:#225533;color:white}</style><h1>GET result</h1><a href="/forms/start">Search again</a>'''
+title_escaped='<!doctype html><html><head><title>  Native   &lt;b&gt; title \u202e </title></head><body><p>Metadata test</p></body></html>'.encode("utf-8")
+title_empty=b'<!doctype html><html><head><title> </title></head><body><title>Body-only title</title><svg><title>SVG title</title></svg><p>Untitled test</p></body></html>'
+title_malformed=b'<!doctype html><html><body><div><head><title>Nested invalid head</title></head></div><svg><title>SVG title</title></svg><title>Body title</title><p>Malformed metadata test</p></body></html>'
 slow_started=threading.Event()
 form_delayed=threading.Event()
 received_forms=[]
@@ -39,7 +42,7 @@ class Server(BaseHTTPRequestHandler):
         if path=="/redirect": self.send_response(302);self.send_header("Location","/second");self.end_headers();return
         if path=="/unsafe": self.send_response(302);self.send_header("Location","file:///etc/passwd");self.end_headers();return
         if path=="/slow": slow_started.set();time.sleep(5);path="/first"
-        data,mime={"/first":(first,"text/html"),"/forms/start":(form,"text/html"),"/result":(result,"text/html"),"/second":(second,"text/html"),"/styles.css":(css,"text/css"),"/pixel.png":(png,"image/png"),"/vector.svg":(vector,"image/svg+xml"),"/pattern.svg":(pattern,"image/svg+xml"),"/clip.svg":(clip_svg,"image/svg+xml"),"/responsive":(responsive,"text/html"),"/responsive-mobile.png":(png,"image/png"),"/responsive-desktop.svg":(vector,"image/svg+xml")}.get(path,(None,None))
+        data,mime={"/first":(first,"text/html"),"/forms/start":(form,"text/html"),"/title-escaped":(title_escaped,"text/html"),"/title-empty":(title_empty,"text/html"),"/title-malformed":(title_malformed,"text/html"),"/result":(result,"text/html"),"/second":(second,"text/html"),"/styles.css":(css,"text/css"),"/pixel.png":(png,"image/png"),"/vector.svg":(vector,"image/svg+xml"),"/pattern.svg":(pattern,"image/svg+xml"),"/clip.svg":(clip_svg,"image/svg+xml"),"/responsive":(responsive,"text/html"),"/responsive-mobile.png":(png,"image/png"),"/responsive-desktop.svg":(vector,"image/svg+xml")}.get(path,(None,None))
         if data is None:self.send_error(404);return
         self.send_response(200);self.send_header("Content-Type",mime);self.send_header("Content-Length",str(len(data)));self.end_headers()
         try:self.wfile.write(data)
@@ -168,6 +171,9 @@ try:
     # The same native address remains reachable and usable after narrowing.
     before=frame_num();goto(base+"/second");wait(lambda:latest_action("navigate",base+"/second",before),"narrow address navigation")
     assert xd("getwindowname",wid)=="Aurora — Second page"
+    for path,expected_title in [("/title-escaped","Native <b> title"),("/title-empty","Untitled document"),("/title-malformed","Untitled document")]:
+        before=frame_num();goto(base+path);wait(lambda:latest_action("navigate",base+path,before),"title fixture "+path)
+        assert xd("getwindowname",wid)=="Aurora — "+expected_title,(path,xd("getwindowname",wid))
     print("LINUX_NATIVE_CHROME_DARK_TITLE_NARROW_SEARCH_HTTPS_OK",flush=True)
     # Restore large geometry before the existing responsive characterization.
     before=frame_num();xd("windowsize","--sync",wid,760,540);wait(lambda:next((f for f in reversed(frames()) if int(f[0])>before and f[1]=="resize" and int(f[3])==760),None),"restore wide window")

@@ -41,7 +41,10 @@ RenderEngine.prototype.loadDocument = async function (this: RenderEngine, ...arg
   // The current parser may not assign doc.head for an explicit head tag.
   // Read the corresponding HTML title in the already-parsed tree instead;
   // do not use arbitrary body or SVG title elements.
-  const documentTitle = this.document?.title || this.document?.querySelector('head > title')?.textContent || '';
+  const doc = this.document;
+  const misplacedHead = !doc?.head ? doc?.body?.children[0] : undefined;
+  const misplacedTitle = misplacedHead?.tagName === 'head' ? misplacedHead.children.find(child => child.tagName === 'title')?.textContent : '';
+  const documentTitle = doc?.title || misplacedTitle || '';
   pageTitle = documentTitle.replace(/[\s\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]+/gu, ' ').trim().slice(0, 160);
 };
 Object.defineProperty(globalThis, '__auroraLinuxPageTitle', {value: () => pageTitle, configurable: true});
