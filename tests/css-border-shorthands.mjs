@@ -13,8 +13,9 @@ try {
 
   const measure = `(() => {
     document.body.innerHTML = '';
-    const make = (css = '') => {
+    const make = (css = '', id = '') => {
       const e = document.createElement('div');
+      if (id) e.id = id;
       e.style.cssText = 'display:block;position:absolute;width:80px;height:30px;font-size:20px;' + css;
       document.body.appendChild(e);
       return e;
@@ -30,10 +31,10 @@ try {
     const valid = make('border:2pt solid red');
     const validOrder = make('border:blue dashed .125in');
     const validSide = make('border-top:3em dotted blue');
-    const stylesheet = document.createElement('div'); stylesheet.id = 'border-sheet'; document.body.appendChild(stylesheet);
+    const stylesheet = make('', 'border-sheet');
     const widths = {};
     for (let n = 1; n <= 5; n++) {
-      const e = make('border-width:' + ['1px','2px','3px','4px','5px'].slice(0,n).join(' '));
+      const e = make('border-style:solid;border-width:' + ['1px','2px','3px','4px','5px'].slice(0,n).join(' '));
       const s = getComputedStyle(e);
       widths[n] = ['Top','Right','Bottom','Left'].map(side => s['border' + side + 'Width']);
     }
@@ -45,7 +46,7 @@ try {
     const sourceOrder = make('border:1px solid red;border-top:2px dashed blue;border:3px double green');
     const important = make('border:1px solid red;border-top:2px dashed blue !important;border:3px double green');
     const longhandOrder = make('border-width:1px 2px 3px 4px;border-top-width:6px;border-width:7px');
-    const invalidLonghands = make('border-width:8px');
+    const invalidLonghands = make('border-style:solid;border-width:8px');
     invalidLonghands.style.setProperty('border-width', '1px 2px 3px 4px 5px');
     const image = make('border-image-source:linear-gradient(red,blue);border-image-slice:25%;border-image-width:2;border-image-outset:3;border-image-repeat:round;border:2px solid red');
     const imageWide = make('border-image-source:linear-gradient(red,blue);border-image-slice:25%;border:initial');
@@ -69,7 +70,7 @@ try {
     };
     const imageValues = e => {
       const s = getComputedStyle(e);
-      return {source:s.borderImageSource,slice:s.borderImageSlice,width:s.borderImageWidth,outset:s.borderImageOutset,repeat:s.borderImageRepeat};
+      return {declared:{source:e.style.getPropertyValue('border-image-source'),slice:e.style.getPropertyValue('border-image-slice'),width:e.style.getPropertyValue('border-image-width'),outset:e.style.getPropertyValue('border-image-outset'),repeat:e.style.getPropertyValue('border-image-repeat')},cssText:e.style.cssText,computed:{source:s.borderImageSource,slice:s.borderImageSlice,width:s.borderImageWidth,outset:s.borderImageOutset,repeat:s.borderImageRepeat}};
     };
     return {
       valid:{value:valid.style.getPropertyValue('border'), sides:sides(valid), rect:[valid.getBoundingClientRect().width,valid.getBoundingClientRect().height]},
@@ -88,6 +89,7 @@ try {
       variables:{declared:vars.style.getPropertyValue('border'),sides:sides(vars)},validVariables:{declared:validVars.style.getPropertyValue('border'),sides:sides(validVars)},
       cssText:{value:cssText.style.cssText,sides:sides(cssText)},
       removal:{returned:removedBorderWidth,cssText:removed.style.cssText,sides:sides(removed)},
+      inlineReads:{border:valid.style.getPropertyValue('border'),borderWidth:valid.style.getPropertyValue('border-width'),top:valid.style.getPropertyValue('border-top'),topWidth:valid.style.getPropertyValue('border-top-width'),camelTopWidth:valid.style.borderTopWidth},
       supports,
     };
   })()`;
