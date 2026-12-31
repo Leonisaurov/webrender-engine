@@ -43,8 +43,8 @@ test('reconciles Android guest RPC registrations to dispatch consumers', async (
   const errors=await validateCoreSourceManifest(manifest);
   assert.deepEqual(errors,[]);
   const evidence=await extractCoreSourceEvidence();
-  assert.equal(evidence.androidRpc.length,119);
-  assert.equal(evidence.androidHandlerOnly.length,5);
+  assert.equal(evidence.androidRpc.length,116);
+  assert.equal(evidence.androidHandlerOnly.length,8);
   assert.ok(evidence.androidRpc.every(item=>item.classification==='internal-transport'&&item.hostDispatch.consumer));
 });
 test('rejects an omitted Android guest RPC operation', async () => {

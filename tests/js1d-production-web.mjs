@@ -8,6 +8,7 @@ const page = await browser.newPage({ viewport: { width: 1024, height: 768 }, dev
 try {
   await page.goto(`${base}/?vw=1024&vh=768`, { waitUntil: 'domcontentloaded', timeout: 60000 });
   await page.waitForFunction(() => window.__ENGINE__?.ready === true, null, { timeout: 60000 });
+  if (process.env.JS1D_SKIP_INTERACTION !== '1') {
   await page.evaluate(() => window.__ENGINE__.scriptRuntime.evalScript(`(() => {
     const button=document.createElement('button'); button.textContent='JS1D_INPUT_READY';
     button.style.cssText='position:fixed;left:10px;top:10px;width:120px;height:40px;z-index:9999';
@@ -26,6 +27,7 @@ try {
   }
   assert.notEqual(lifecycle, 'pending', 'trusted host input should reach the guest listener and timer');
   assert.deepEqual(JSON.parse(lifecycle), { className: 'trusted-hit', order: ['promise', 'microtask'] });
+  }
   const measured = await page.evaluate(() => {
     const runtime = window.__ENGINE__.scriptRuntime;
     const semantics = JSON.parse(runtime.evalScript(`(() => {

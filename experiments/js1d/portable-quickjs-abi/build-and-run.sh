@@ -24,7 +24,7 @@ cc -std=c11 -D_GNU_SOURCE -DQJS_NG -I"$qjs_ng_dir" "$repo_root/experiments/js1d/
 if command -v emcc >/dev/null 2>&1; then
   for variant in quickjs quickjs-ng; do
     if [[ "$variant" == quickjs ]]; then src="$qjs_dir"; define=; extra=(cutils.c); else src="$qjs_ng_dir"; define=-DQJS_NG; extra=(); fi
-    emcc -O2 -std=c11 -D_GNU_SOURCE $define -I"$src" \
+    emcc -O2 -std=c11 -D_GNU_SOURCE -DCONFIG_VERSION=\"2025-09-13\" -DJS1D_WASM_BUILD $define -I"$src" \
       "$repo_root/experiments/js1d/portable-quickjs-abi/abi-poc.c" \
       "$src/quickjs.c" "$src/dtoa.c" "$src/libregexp.c" "$src/libunicode.c" "${extra[@]/#/$src/}" \
       -lm -sENVIRONMENT=node -sEXIT_RUNTIME=1 -sALLOW_MEMORY_GROWTH=1 \

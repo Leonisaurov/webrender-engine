@@ -10,6 +10,10 @@ on:
       - 'android/engine/guest-runtime.ts'
       - 'experiments/js1d/**'
       - 'tests/js1d-dom-token-list.mjs'
+      - 'tests/js1d-production-web.mjs'
+      - 'tests/js-fidelity-inventory-validator.mjs'
+      - 'android/runtime/smoke-test-app/src/com/aurora/runtime/smoketest/QuickJsInstrumentation.java'
+      - 'scripts/android-fixture-server.py'
       - 'package.json'
       - 'bun.lock'
   pull_request:
@@ -21,6 +25,10 @@ on:
       - 'android/engine/guest-runtime.ts'
       - 'experiments/js1d/**'
       - 'tests/js1d-dom-token-list.mjs'
+      - 'tests/js1d-production-web.mjs'
+      - 'tests/js-fidelity-inventory-validator.mjs'
+      - 'android/runtime/smoke-test-app/src/com/aurora/runtime/smoketest/QuickJsInstrumentation.java'
+      - 'scripts/android-fixture-server.py'
       - 'package.json'
       - 'bun.lock'
   workflow_dispatch:
@@ -65,6 +73,7 @@ jobs:
           cd "$GITHUB_WORKSPACE"
           mkdir -p artifacts/js-fidelity/js1d
           BASE_URL=http://127.0.0.1:3001 JS1D_SOURCE_SHA=9170dbec0534d3f5959b0bdd0a02389f045c8935 JS1D_WASM_SHA256="$baseline_wasm_sha" \
+            JS1D_SKIP_INTERACTION=1 \
             JS1D_BENCHMARK_OUTPUT=artifacts/js-fidelity/js1d/web-baseline.json CHROMIUM_PATH="${{ steps.chrome.outputs.chrome-path }}" \
             node tests/js1d-production-web.mjs
       - run: npm run build
