@@ -3,6 +3,7 @@
 // superficie de pintura; los paneles son vistas del estado del motor.
 
 import { RenderEngine } from '../engine/engine';
+import { readWispSettings, installWispSettings, makeWispBackend } from './wisp-settings';
 import { parseStylesheet } from '../engine/css/parser';
 import { isValidDeclarationValue } from '../engine/css/styledecl';
 import { HTMLParser } from '../engine/html/parser';
@@ -32,6 +33,8 @@ const $ = <T extends HTMLElement = HTMLElement>(selector: string): T =>
 
 const canvas = $<HTMLCanvasElement>('#document-canvas');
 const isPlayground = document.body.dataset.auroraPlayground === 'true';
+const wispSettings = isPlayground ? null : readWispSettings();
+let wispNavigation: AbortController | null = null;
 const statusEl = $('#status');
 const consoleOutput = $('#console-output');
 const consoleLines = $('#console-lines');
@@ -1383,6 +1386,7 @@ viewportHeight.addEventListener('change', () => applyViewport(engine?.viewport.w
 // ---------------------------------------------------------------------------
 function comparisonScriptPolicy(value: string): { javascript: boolean; lua: boolean } | undefined {
   if (isPlayground) return undefined;
+  if (wispSettings) return { javascript: false, lua: false };
   try {
     const url = new URL(value, location.href);
     const fixture = document.body.dataset.auroraComparisonDefault;
@@ -1408,7 +1412,8 @@ function loadUrl() {
     engine.mediaFeatures.scripting = policy.javascript || policy.lua ? 'enabled' : 'none';
     updateConsolePolicy();
   }
-  engine.loadUrl(value);
+  if(wispSettings){wispNavigation?.abort();wispNavigation=new AbortController();engine.loadUrl(value,{signal:wispNavigation.signal});}
+  else engine.loadUrl(value);
 }
 
 $<HTMLFormElement>('#load-form').addEventListener('submit', (event) => {
@@ -1422,7 +1427,8 @@ $('#reload-button').addEventListener('click', () => {
   consoleLines.replaceChildren();
   updateConsoleCount();
   setLoading(true, 'Recargando documento…');
-  engine.reloadDocument();
+  if(wispSettings){wispNavigation?.abort();wispNavigation=new AbortController();engine.loadUrl(engine.currentUrl,{signal:wispNavigation.signal});}
+  else engine.reloadDocument();
 });
 
 $<HTMLInputElement>('#file-input').addEventListener('change', async (event) => {
@@ -1509,8 +1515,10 @@ async function boot() {
   (window as any).__auroraSetViewport = (w: number, h: number) => applyViewport(w, h);
   const docParam = params.get('doc');
   const docUrl = isPlayground ? 'about:blank' : docParam || document.body.dataset.auroraComparisonDefault || '/target/index.html';
+  if(!isPlayground) installWispSettings(wispSettings);
   engine = new RenderEngine({
     canvas,
+    networkBackend: makeWispBackend(wispSettings),
     viewport: { width: initialWidth, height: initialHeight },
     dpr,
     pageScripting: isPlayground ? { javascript: false, lua: true } : comparisonScriptPolicy(docUrl),

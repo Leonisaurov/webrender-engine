@@ -1,0 +1,144 @@
+import { browserFetchNetworkBackend, type NetworkBackend, type NetworkRequest, type NetworkResponse } from './network';
+
+export interface WispSettings { relay: string; hosts: string[]; }
+const maxHosts=16, maxConcurrent=2, maxQueued=32, maxPost=64*1024, maxBody=8*1024*1024;
+const timeoutMs=45000;
+const allowedDestinations=new Set(['document','stylesheet','svg','image']);
+const DNS=/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/i;
+function validHost(host:string):boolean {
+  return host.length<=253 && DNS.test(host) && !/^\d+(?:\.\d+)+$/.test(host) &&
+    !/\.(?:localhost|local|internal|home|lan|arpa)$/i.test(host);
+}
+export function validateWispSettings(raw:WispSettings):WispSettings {
+  if(typeof raw?.relay!=='string'||!Array.isArray(raw.hosts)||raw.hosts.length<1||raw.hosts.length>maxHosts)
+    throw new Error('Configura un relay y entre 1 y 16 hosts permitidos');
+  const relay=new URL(raw.relay);
+  if(relay.protocol!=='wss:'||relay.username||relay.password||relay.search||relay.hash||relay.pathname!=='/wisp-general/'||raw.relay.includes('?')||raw.relay.includes('#'))
+    throw new Error('El relay debe ser WSS /wisp-general/ sin credenciales ni parámetros');
+  const hosts=[...new Set(raw.hosts.map(h=>{
+    if(typeof h!=='string'||!validHost(h.trim()))throw new Error('Host no válido; usa nombres DNS públicos exactos');
+    return h.trim().toLowerCase();
+  }))];
+  return {relay:relay.href,hosts};
+}
+
+interface WorkerReply {status:number;statusText:string;headers:Record<string,string>;body:Uint8Array;url:string;}
+function transfer(settings:WispSettings, url:URL, method:string, body:Uint8Array, signal?:AbortSignal):Promise<WorkerReply> {
+  return new Promise((resolve,reject)=>{
+    if(signal?.aborted){reject(new DOMException('Carga cancelada','AbortError'));return;}
+    // A worker isolates the Go bridge, callbacks, socket, certificate store and
+    // resource buffers from the document/guest. It is terminated on all exits.
+    const worker=new Worker(new URL('assets/wisp-worker.js',location.href));
+    let done=false;
+    let timeout:number|undefined;
+    const settle=(error?:Error,value?:WorkerReply)=>{
+      if(done)return;done=true;
+      if(timeout!==undefined)clearTimeout(timeout);
+      signal?.removeEventListener('abort',abort);
+      worker.terminate();
+      if(error)reject(error);else resolve(value!);
+    };
+    const abort=()=>settle(new DOMException('Carga cancelada','AbortError'));
+    signal?.addEventListener('abort',abort,{once:true});
+    if(signal?.aborted){abort();return;}
+    timeout=window.setTimeout(()=>settle(new Error('WISP: tiempo de espera agotado')),timeoutMs);
+    worker.onerror=()=>settle(new Error('WISP: no se pudo iniciar el transporte'));
+    worker.onmessageerror=()=>settle(new Error('WISP: respuesta inválida'));
+    worker.onmessage=({data})=>{
+      if(typeof data?.error==='string'){settle(new Error(data.error));return;}
+      const result=data?.result as WorkerReply|undefined;
+      if(!result||!Number.isInteger(result.status)||result.status<200||result.status>599||
+         !(result.body instanceof Uint8Array)||result.body.byteLength>maxBody||
+         typeof result.headers!=='object'||typeof result.statusText!=='string'||result.url!==url.href){
+        settle(new Error('WISP: respuesta inválida'));return;
+      }
+      settle(undefined,result);
+    };
+    worker.postMessage({relay:settings.relay,url:url.href,method,body});
+  });
+}
+
+/** The browser's own fetch remains the only guest fetch/XHR/script/module
+ * backend. This optional host-only transport is for explicit renderer
+ * navigation and admitted static resources, not a CORS bypass for guest code. */
+export class WispNetworkBackend implements NetworkBackend {
+  readonly settings:WispSettings;
+  private active=0;
+  private waiting:Array<()=>void>=[];
+  private navigation:AbortController|null=null;
+  constructor(settings:WispSettings){this.settings=validateWispSettings(settings);}
+  private external(url:string):boolean {
+    try{const u=new URL(url,location.href);return (u.protocol==='http:'||u.protocol==='https:')&&u.origin!==location.origin;}catch{return false;}
+  }
+  // Also true for denied remote images: no silent <img src=...> fallback.
+  imageViaNetwork = (url:string) => this.external(url);
+  private admitted(url:URL):URL {
+    if(url.protocol!=='https:' || url.port && url.port!=='443' || url.username || url.password ||
+      !validHost(url.hostname)||!this.settings.hosts.includes(url.hostname.toLowerCase()))
+      throw new Error('WISP: destino HTTPS no autorizado');
+    url.hash='';
+    return url;
+  }
+  private async slot(signal:AbortSignal|undefined,fn:()=>Promise<WorkerReply>):Promise<WorkerReply> {
+    if(signal?.aborted)throw new DOMException('Carga cancelada','AbortError');
+    if(this.active>=maxConcurrent){
+      if(this.waiting.length>=maxQueued)throw new Error('WISP: límite de cola alcanzado');
+      await new Promise<void>((resolve,reject)=>{
+        const remove=()=>{const i=this.waiting.indexOf(next);if(i>=0)this.waiting.splice(i,1);};
+        const abort=()=>{remove();reject(new DOMException('Carga cancelada','AbortError'));};
+        const next=()=>{signal?.removeEventListener('abort',abort);resolve();};
+        this.waiting.push(next);
+        signal?.addEventListener('abort',abort,{once:true});
+        if(signal?.aborted)abort();
+      });
+      // Slot transferred by prior request; balance release even if aborted.
+    }else this.active++;
+    try{signal?.throwIfAborted();return await fn();}
+    finally{
+      const next=this.waiting.shift();
+      if(next)next();else this.active--;
+    }
+  }
+  async request(request:NetworkRequest):Promise<NetworkResponse>{
+    // Requests explicitly marked as guest Fetch/CORS never take this path.
+    // Their existing browser adapter and virtual origin policy are unmodified.
+    if(request.destination==='document'&&request.mode===undefined){
+      this.navigation?.abort();
+      this.navigation=new AbortController();
+    }
+    if(!this.external(request.url)||!allowedDestinations.has(request.destination)||request.mode!==undefined)
+      return browserFetchNetworkBackend.request(request);
+    let url=this.admitted(new URL(request.url,location.href));
+    const originalUrl=url.href;
+    let method=(request.method??'GET').toUpperCase();
+    if(!['GET','HEAD','POST'].includes(method))throw new Error('WISP: método HTTP no admitido');
+    if(request.destination!=='document'&&method!=='GET'&&method!=='HEAD')throw new Error('WISP: solo lectura para recursos');
+    let body=typeof request.body==='string'?new TextEncoder().encode(request.body):request.body??new Uint8Array();
+    if(body.byteLength>maxPost||(method!=='POST'&&body.byteLength))throw new Error('WISP: cuerpo HTTP no admitido');
+    if(request.headers&&Object.keys(request.headers).length)throw new Error('WISP: cabeceras personalizadas no admitidas');
+    if(request.credentials&&request.credentials!=='omit')throw new Error('WISP: no se admiten credenciales');
+    // Abort the entire admitted navigation's pending resources on replacement.
+    const signals=[request.signal,this.navigation?.signal].filter((v):v is AbortSignal=>!!v);
+    const combined=signals.length>0?new AbortController():null;
+    const abort=()=>combined?.abort();
+    for(const s of signals){s.addEventListener('abort',abort,{once:true});if(s.aborted)abort();}
+    try{
+      for(let i=0;i<=5;i++){
+        const signal=combined?.signal;
+        const response=await this.slot(signal,()=>transfer(this.settings,url,method,body,signal));
+        const redirect = [301,302,303,307,308].includes(response.status)&&response.headers.location;
+        if(!redirect||request.redirect==='manual'){
+          return {...response,redirected:url.href!==originalUrl,type:'basic'};
+        }
+        if(request.redirect==='error'||i===5)throw new Error('WISP: redirección rechazada');
+        url=this.admitted(new URL(response.headers.location,url));
+        if((response.status===303&&method!=='HEAD')||((response.status===301||response.status===302)&&method==='POST')) {
+          method='GET';body=new Uint8Array();
+        } else if(method==='POST' && url.origin!==new URL(originalUrl).origin){
+          throw new Error('WISP: no se reenvía POST a otro origen');
+        }
+      }
+      throw new Error('WISP: redirección rechazada');
+    }finally{for(const s of signals)s.removeEventListener('abort',abort);}
+  }
+}

@@ -1,0 +1,159 @@
+#!/usr/bin/env python3
+"""CI-only, fixed-host WISP v1 fixture. Not a public proxy or a production server.
+The outer WebSocket is WSS and the inner TLS connection is passed through raw.
+Only origin-aurora.example and wrong-aurora.example map to this isolated TLS fixture.
+All listeners bind loopback; all other destinations, paths and origins are refused.
+"""
+import argparse, base64, hashlib, http.server, json, os, socket, socketserver, ssl, struct, threading, time
+from pathlib import Path
+
+args = argparse.ArgumentParser()
+args.add_argument('--cert', required=True)
+args.add_argument('--key', required=True)
+args.add_argument('--origin', required=True)
+args.add_argument('--record', required=True)
+args.add_argument('--ready', required=True)
+args=args.parse_args()
+log_lock=threading.Lock()
+def log(event, **fields):
+    with log_lock:
+        with open(args.record,'a',encoding='utf8') as f:
+            f.write(json.dumps(dict(event=event,**fields))+'\n')
+
+def png():
+    # Real deterministic RGB PNG produced from primitive bytes with stdlib.
+    import zlib
+    def chunk(kind,data):
+        return struct.pack('!I',len(data))+kind+data+struct.pack('!I',zlib.crc32(kind+data)&0xffffffff)
+    return b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('!IIBBBBB',40,40,8,2,0,0,0))+chunk(b'IDAT',zlib.compress((b'\x00'+bytes([6,194,80])*40)*40))+chunk(b'IEND',b'')
+class Page(http.server.BaseHTTPRequestHandler):
+    protocol_version='HTTP/1.1'
+    def respond(self,status,body=b'',typ='text/plain',extra=None):
+        self.send_response(status)
+        self.send_header('Content-Type',typ);self.send_header('Content-Length',str(len(body)))
+        self.send_header('Connection','close')
+        for k,v in (extra or {}).items():self.send_header(k,v)
+        self.end_headers()
+        if self.command!='HEAD':self.wfile.write(body)
+        self.close_connection=True
+    def do_GET(self):
+        log('target',method='GET',path=self.path,host=self.headers.get('Host'),authorization=self.headers.get('Authorization'),cookie=self.headers.get('Cookie'))
+        if self.path=='/start':
+            self.respond(302,extra={'Location':'/actual/index.html'});return
+        if self.path=='/actual/index.html':
+            self.respond(200,b'<!doctype html><html><head><link rel="stylesheet" href="styles.css"></head><body><h1 id="verified">WISP TLS target</h1><img id="actual-image" src="patch.png" width="40" height="40"><script>document.body.innerHTML="guest executed"</script><img src="https://not-authorized.example/refused.png"></body></html>','text/html');return
+        if self.path=='/actual/styles.css':
+            self.respond(200,b'body{background:#f6f8fa;color:#0b2134} h1{font-size:32px;color:rgb(23,40,81)} img{display:block;margin:12px}','text/css');return
+        if self.path=='/actual/patch.png':
+            self.respond(200,png(),'image/png');return
+        if self.path=='/denied-redirect':
+            self.respond(302,extra={'Location':'https://not-authorized.example/private'});return
+        if self.path=='/status':
+            self.respond(429,b'busy','text/plain',{'Retry-After':'30','X-Fixture':'status'});return
+        if self.path=='/slow':
+            time.sleep(10)
+            try:self.respond(200,b'late')
+            except (BrokenPipeError,ssl.SSLError,ConnectionResetError):pass
+            return
+        if self.path=='/large':
+            self.respond(200,b'X'*(8*1024*1024+1),'application/octet-stream');return
+        self.respond(404,b'not found')
+    def do_POST(self):
+        n=int(self.headers.get('Content-Length','0'))
+        body=self.rfile.read(n)
+        log('target',method='POST',path=self.path,body=body.decode('utf8'),content_type=self.headers.get('Content-Type'))
+        self.respond(201,body,'application/octet-stream',{'X-Fixture':'post'})
+    def log_message(self,*_):pass
+target=http.server.ThreadingHTTPServer(('127.0.0.1',0),Page)
+ctx=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER);ctx.load_cert_chain(args.cert,args.key)
+target.socket=ctx.wrap_socket(target.socket,server_side=True)
+threading.Thread(target=target.serve_forever,daemon=True).start()
+
+def exact(sock,n):
+    out=bytearray()
+    while len(out)<n:
+        got=sock.recv(n-len(out))
+        if not got:raise EOFError()
+        out.extend(got)
+    return bytes(out)
+class Relay(socketserver.BaseRequestHandler):
+    def handle(self):
+        ws=self.request
+        buffers=bytearray()
+        while not buffers.endswith(b'\r\n\r\n'):
+            if len(buffers)>=16384:return
+            buffers.extend(exact(ws,1))
+        request=buffers.decode('ascii').split('\r\n')
+        headers={k.strip().lower():v.strip() for k,v in (line.split(':',1) for line in request[1:] if ':' in line)}
+        if request[0]!='GET /wisp-general/ HTTP/1.1' or headers.get('origin')!=args.origin or headers.get('upgrade','').lower()!='websocket':
+            ws.sendall(b'HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n')
+            log('origin-refused');return
+        key=headers['sec-websocket-key']
+        accept=base64.b64encode(hashlib.sha1((key+'258EAFA5-E914-47DA-95CA-C5AB0DC85B11').encode()).digest())
+        ws.sendall(b'HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: '+accept+b'\r\n\r\n')
+        log('wss-open',origin=headers['origin'])
+        streams={}
+        sendlock=threading.Lock()
+        def frame(payload,op=2):
+            n=len(payload)
+            head=bytes([0x80|op,n]) if n<126 else bytes([0x80|op,126])+struct.pack('!H',n) if n<65536 else bytes([0x80|op,127])+struct.pack('!Q',n)
+            with sendlock:ws.sendall(head+payload)
+        def packet(kind,id,body):frame(bytes([kind])+struct.pack('<I',id)+body)
+        def pump(id,peer):
+            try:
+                while True:
+                    data=peer.recv(16384)
+                    if not data:break
+                    packet(2,id,data)
+                packet(4,id,b'\x02')
+            except (OSError,ssl.SSLError):pass
+        packet(3,0,struct.pack('<I',64))
+        try:
+            while True:
+                h=exact(ws,2)
+                if not h[0]&0x80 or not h[1]&0x80:return
+                n=h[1]&127
+                if n==126:n=struct.unpack('!H',exact(ws,2))[0]
+                elif n==127:n=struct.unpack('!Q',exact(ws,8))[0]
+                if n>1<<20:return
+                mask=exact(ws,4)
+                content=bytes(v^mask[i%4] for i,v in enumerate(exact(ws,n)))
+                op=h[0]&15
+                if op==8:break
+                if op==9:frame(content,10);continue
+                if op!=2 or len(content)<5:return
+                kind,id=content[0],struct.unpack_from('<I',content,1)[0]
+                body=content[5:]
+                if kind==1:
+                    if len(body)<4:return
+                    host=body[3:].decode('ascii');port=struct.unpack_from('<H',body,1)[0]
+                    log('connect',host=host,port=port,scheme='TCP')
+                    if body[0]!=1 or port!=443 or host not in ('origin-aurora.example','wrong-aurora.example') or streams:
+                        packet(4,id,b'\x48');continue
+                    peer=socket.create_connection(('127.0.0.1',target.server_address[1]),timeout=20)
+                    streams[id]=peer
+                    threading.Thread(target=pump,args=(id,peer),daemon=True).start()
+                elif kind==2 and id in streams:
+                    streams[id].sendall(body)
+                    packet(3,id,struct.pack('<I',64))
+                elif kind==4 and id in streams:
+                    streams.pop(id).close()
+                elif kind==3:pass
+                else:return
+        except (OSError,ssl.SSLError,EOFError):pass
+        finally:
+            for stream in streams.values():
+                try:stream.shutdown(socket.SHUT_RDWR)
+                except OSError:pass
+                stream.close()
+            log('wss-close')
+class Server(socketserver.ThreadingTCPServer):
+    daemon_threads=True
+    allow_reuse_address=True
+    def get_request(self):
+        conn,addr=super().get_request()
+        try:return ctx.wrap_socket(conn,server_side=True),addr
+        except ssl.SSLError:conn.close();raise OSError('TLS rejected')
+relay=Server(('127.0.0.1',0),Relay)
+Path(args.ready).write_text(str(relay.server_address[1]))
+relay.serve_forever()
