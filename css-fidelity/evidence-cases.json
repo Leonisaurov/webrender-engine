@@ -3354,6 +3354,291 @@
           ]
         }
       ]
+    },
+    {
+      "caseId": "current:run-53046352288:font-shorthand",
+      "fixture": "tests/css-font-shorthand.mjs",
+      "fixtureRevision": "85abc2515df9ecf47e959730d998b46b907df638",
+      "fixtureSha256": "3bb97a8034a0b40e79763f2424854e0aea8ce9b192d4f104542194a9c7f77eea",
+      "historical": false,
+      "execution": {
+        "runId": "53046352288",
+        "artifactId": "18363079232",
+        "checkoutSha": "85abc2515df9ecf47e959730d998b46b907df638",
+        "browser": "Chromium 158.0.8127.0",
+        "outcome": "PASS"
+      },
+      "sourceGroups": [
+        "tokenization-parsing-selectors",
+        "value-grammars",
+        "cssom-registration-exposure"
+      ],
+      "normativeReferences": [
+        "css-fonts-4-font-shorthand-css1j",
+        "css-cascade-5",
+        "css-syntax-3",
+        "css-variables-1",
+        "cssom",
+        "wpt-font-invalid-css1j",
+        "wpt-font-valid-css1j",
+        "wpt-style-font-shorthand-css1j"
+      ],
+      "assertions": [
+        {
+          "id": "CSS1J-FONT-GRAMMAR-001",
+          "inventoryIds": [
+            "shorthand:font",
+            "canonical-longhand:font-style",
+            "canonical-longhand:font-weight",
+            "canonical-longhand:font-stretch",
+            "canonical-longhand:font-size",
+            "canonical-longhand:line-height",
+            "canonical-longhand:font-family"
+          ],
+          "dimension": "parse-validation",
+          "status": "PARTIAL",
+          "assertionExecuted": true,
+          "assertionPassed": true,
+          "expected": {
+            "supportedComponentPermutations": true,
+            "spaceAroundSlashPreserved": true,
+            "calculationTokenBoundariesPreserved": true,
+            "quotedFamilyBoundariesPreserved": true
+          },
+          "observed": {
+            "aurora": {
+              "permuted": [
+                "italic",
+                "700",
+                "16px",
+                "serif"
+              ],
+              "stretchWeightStyle": [
+                "italic",
+                "700",
+                "condensed",
+                "16px",
+                "serif"
+              ],
+              "slashForms": [
+                "16px/1.5 serif",
+                "16px / 1.5 serif",
+                "16px /1.5 serif",
+                "16px/ 1.5 serif"
+              ],
+              "calcSizeFamily": [
+                "16px",
+                "serif"
+              ],
+              "quotedFamilies": [
+                "Example Font, serif",
+                "Example, Font, monospace"
+              ]
+            },
+            "chromium": {
+              "sameSelectedGrammarAndFamilies": true
+            }
+          },
+          "method": "Production-path paired Aurora guest and independent Chromium CSSOM/computed-style measurements in CSS workflow 53046352288; viewport 640x480, DPR 1.",
+          "limitations": [
+            "Selected supported grammar only; system-font keywords, oblique angles, newer variation axes and unsupported components were not added.",
+            "font-stretch serializes as normal/condensed in Aurora and 100%/75% in Chromium; selected values were treated as equivalent keywords.",
+            "Unitless line-height remains unitless in Aurora resolved CSSOM while Chromium reports pixel-resolved values in the selected cases."
+          ]
+        },
+        {
+          "id": "CSS1J-FONT-INVALID-002",
+          "inventoryIds": [
+            "shorthand:font",
+            "canonical-longhand:font-family",
+            "canonical-longhand:font-size",
+            "canonical-longhand:font-style",
+            "canonical-longhand:font-weight",
+            "canonical-longhand:line-height"
+          ],
+          "dimension": "parse-validation",
+          "status": "PARTIAL",
+          "assertionExecuted": true,
+          "assertionPassed": true,
+          "expected": {
+            "missingMandatorySizeOrFamilyRejected": true,
+            "duplicateOptionalAndUnknownTokensRejected": true,
+            "invalidSizeAndSlashRejected": true,
+            "invalidDeclarationAtomic": true
+          },
+          "observed": {
+            "aurora": {
+              "supportsFalseForAllSelectedInvalids": true,
+              "priorSeedValuesPreserved": true
+            },
+            "chromium": {
+              "supportsFalseForAllSelectedInvalids": true,
+              "priorSeedValuesPreserved": true
+            }
+          },
+          "method": "Selected missing-component, duplicate, unknown, negative-size, malformed-slash and mixed CSS-wide declarations were measured through inline CSSOM setProperty, CSS.supports, and computed longhand reads.",
+          "limitations": [
+            "The selected invalid set does not cover the complete Fonts grammar or all parser recovery positions."
+          ]
+        },
+        {
+          "id": "CSS1J-FONT-RESET-003",
+          "inventoryIds": [
+            "shorthand:font",
+            "canonical-longhand:font-kerning",
+            "canonical-longhand:font-stretch",
+            "canonical-longhand:font-variant-caps",
+            "canonical-longhand:font-variant-numeric",
+            "canonical-longhand:font-size",
+            "canonical-longhand:line-height",
+            "canonical-longhand:font-family"
+          ],
+          "dimension": "computed-value",
+          "status": "PARTIAL",
+          "assertionExecuted": true,
+          "assertionPassed": true,
+          "expected": {
+            "ordinaryShorthandResetsExistingResetOnlyLonghands": true,
+            "cssWideInitialInheritUnsetCoverAllExistingFontTargets": true
+          },
+          "observed": {
+            "aurora": {
+              "fontKerning": "auto",
+              "fontVariantCaps": "normal",
+              "fontVariantNumeric": "normal",
+              "cssWideValuesUseInitialOrParentValues": true
+            },
+            "chromium": {
+              "sameResetSemantics": true
+            }
+          },
+          "method": "Seeded existing font longhands were followed by valid shorthand, initial, inherit, unset, invalid shorthand and invalid substituted shorthand. Paired computed values were collected for every existing target.",
+          "limitations": [
+            "Computed serialization differs for system initial font-family, font-stretch and line-height; no font selection or glyph output was compared.",
+            "No absent font reset property was introduced."
+          ]
+        },
+        {
+          "id": "CSS1J-FONT-CASCADE-004",
+          "inventoryIds": [
+            "shorthand:font",
+            "canonical-longhand:font-size",
+            "canonical-longhand:font-style",
+            "canonical-longhand:font-weight",
+            "canonical-longhand:line-height"
+          ],
+          "dimension": "cascade-precedence",
+          "status": "PARTIAL",
+          "assertionExecuted": true,
+          "assertionPassed": true,
+          "expected": {
+            "longhandAfterShorthandWins": true,
+            "shorthandAfterLonghandWins": true,
+            "importantShorthandWins": true,
+            "stylesheetExpansionMatches": true
+          },
+          "observed": {
+            "aurora": {
+              "longhandAfterSize": "22px",
+              "shorthandAfterSize": "18px",
+              "importantSize": "18px",
+              "stylesheet": {
+                "size": "22px",
+                "style": "italic",
+                "weight": "700",
+                "family": "serif"
+              }
+            },
+            "chromium": {
+              "sameSelectedCascadeAndStylesheetValues": true
+            }
+          },
+          "method": "Inline declarations used CSSStyleDeclaration.cssText order and !important; a parsed author stylesheet used window.__auroraParseCSS and the engine stylesheet list, paired with Chromium addStyleTag.",
+          "limitations": [
+            "Only selected single-origin source-order and priority cases were measured; cascade layers and revert behavior remain outside this fixture."
+          ]
+        },
+        {
+          "id": "CSS1J-FONT-VARIABLES-005",
+          "inventoryIds": [
+            "shorthand:font",
+            "canonical-longhand:font-size",
+            "canonical-longhand:font-family",
+            "canonical-longhand:font-style",
+            "canonical-longhand:font-variant-numeric",
+            "custom-property-namespace"
+          ],
+          "dimension": "computed-value",
+          "status": "PARTIAL",
+          "assertionExecuted": true,
+          "assertionPassed": true,
+          "expected": {
+            "validVariableAndFallbackExpand": true,
+            "invalidSubstitutionUnsetsAllFontTargets": true
+          },
+          "observed": {
+            "aurora": {
+              "validAndFallback": [
+                "italic",
+                "16px",
+                "serif"
+              ],
+              "invalidSubstitutionParentValues": [
+                "normal",
+                "24px",
+                "monospace",
+                "normal"
+              ]
+            },
+            "chromium": {
+              "sameSelectedComputedValues": true
+            }
+          },
+          "method": "Custom properties supplied complete shorthand tokens or invalid tokens; CSS.supports, declared values and all selected computed constituent/reset-only properties were read in Aurora and independent Chromium.",
+          "limitations": [
+            "Only selected registered/unregistered variable cases and one fallback were measured; variable dependency cycles and registered font-size cycles were not expanded."
+          ]
+        },
+        {
+          "id": "CSS1J-FONT-CSSOM-006",
+          "inventoryIds": [
+            "shorthand:font",
+            "canonical-longhand:font-size",
+            "canonical-longhand:font-family",
+            "canonical-longhand:font-style",
+            "canonical-longhand:font-weight",
+            "canonical-longhand:line-height"
+          ],
+          "dimension": "css-supports",
+          "status": "PARTIAL",
+          "assertionExecuted": true,
+          "assertionPassed": true,
+          "expected": {
+            "shorthandOverwritesEarlierLonghandReads": true,
+            "partialConstituentRemovalReturnsValue": true,
+            "priorityReadable": true,
+            "stylesheetComputedValuesAvailable": true
+          },
+          "observed": {
+            "aurora": {
+              "quotedFamilyRead": "\\\"Example Font\\\", serif",
+              "fontSizeRead": "16px",
+              "removeFontSizeReturns": "18px",
+              "priority": "important",
+              "stylesheet": true
+            },
+            "chromium": {
+              "sameSelectedSemanticValues": true,
+              "serializationMayNormalize": true
+            }
+          },
+          "method": "Guest-visible style attributes/cssText, setProperty, getPropertyValue, getPropertyPriority, removeProperty, CSS.supports and getComputedStyle were paired with Chromium; stylesheet rule was parsed through the production engine stylesheet API.",
+          "limitations": [
+            "Shorthand cssText normalization differs for slash whitespace and partial constituent removal emits a different but equivalent set of existing longhands.",
+            "The inline CSSOM stores shorthand-derived longhand reads but does not claim every Chromium shorthand serialization form."
+          ]
+        }
+      ]
     }
   ]
 }

@@ -711,3 +711,52 @@ Earlier malformed guest-script attempts in workflows `53035918411` and `53035926
 At the moment of this checkpoint, the automatic PR controls for `e38000be813c1f133ae27e2590bfe99d2fcaca64` were still running: CSS `53039526120`, Android `53039526117`, and Core/Lua `53039526133`; Media `53039526125` and Graphics `53039526127` had passed. These are PR-event controls associated with the candidate head; their synthetic checkout identities and eventual outcomes must be recorded separately from direct branch run `53039518798`. No cumulative pass is claimed while they are pending.
 
 CSS-1I closes only the selected background token-boundary and existing grammar follow-up. It does not claim full background conformance, image decoding/loading, rendering, or CSS-1 completion. The next proposed bounded increment is font shorthand grammar, reset semantics and cascade behavior; it has not started.
+
+## CSS-1J — Font shorthand grammar, reset semantics and cascade fidelity
+
+### Checkpoints and paired measurements
+
+The starting CSS branch checkpoint was `4bba9429dbe5f9556b3fa4700669b846bac1510e`, descended from common foundation `8fcc3f17b4af3e30f375fb623f7a76d5a68f193a`. The pre-fix fixture and workflow-only commit was `6c424a5de16e87c44bc3b47c0e68324707117f0f`; production source was unchanged from the starting checkpoint. Its direct CSS workflow `53042961264` passed as a measurement harness and uploaded artifact `18362486452`. It measured 29 paired cases using Chromium `158.0.8127.0` at 640x480, DPR 1.
+
+Confirmed pre-fix findings:
+
+- `font: 700 italic 16px serif` and `font: condensed 700 italic 16px serif` were accepted but Aurora treated `16px serif` as the family, retained a 24px inherited size, and omitted italic style. Chromium computed italic, weight 700, size 16px and family serif.
+- `16px / 1.5 serif`, `16px /1.5 serif` and `16px/ 1.5 serif` split around the shorthand separator incorrectly; Aurora exposed slash/line-height tokens as family text or retained normal line-height. Whitespace in a `calc()` size or line-height also crossed the same token boundary.
+- Missing mandatory components, duplicate optional components, unknown tokens and malformed values could be rejected by `CSS.supports()` yet still enter CSSOM and partially alter computed font values. Chromium discarded the invalid declaration and retained the preceding seeded values.
+- A valid ordinary shorthand reset `font-kerning`, `font-stretch` and `font-variant-caps` but left seeded `font-variant-numeric: tabular-nums`. `font: initial` also left stale reset-only values.
+- An invalid `var()`-substituted shorthand retained seeded child font values in Aurora; Chromium treated the shorthand longhands as unset.
+- After a valid shorthand followed seeded longhands, Aurora CSSOM longhand reads returned stale pre-shorthand `font-size` and `font-family` values.
+
+The paired measurements disproved the quoted-family boundary hypothesis for the selected corpus: quoted family names with spaces and quoted commas computed correctly before the fix. The already-supported canonical order, basic size/family form, and valid variable/fallback examples also matched on their selected semantic values. No new grammar family was inferred from Chromium-only features.
+
+### Production changes
+
+The final executable candidate is `85abc2515df9ecf47e959730d998b46b907df638`. `src/engine/css/font-shorthand.ts` now owns the bounded parser used by stylesheet expansion, inline declaration validation and `CSS.supports()`. It recognizes the existing supported style, weight, stretch, caps, size, line-height and family forms in permitted order, preserves top-level slash boundaries, and rejects missing mandatory size/family and duplicate or unknown components atomically. It does not add system-font keywords, oblique-angle values, variation axes or absent properties.
+
+`src/engine/css/cascade.ts` expands valid shorthand values to the existing constituent and reset-only targets, including font-kerning, font-stretch, font-variant-caps and font-variant-numeric. CSS-wide shorthand values use the same complete existing target set. Invalid substituted shorthand tokens expand to `unset` for those targets at computed-value time.
+
+`src/engine/css/styledecl.ts` validates the font shorthand through the shared parser, prevents invalid values from being stored, exposes shorthand-derived longhand reads, supports removal of a constituent from a static shorthand, and clears earlier lower-priority font longhands when a shorthand is written. Existing important declarations remain protected. `src/engine/css/supports.ts` uses the same parser for static font values and defers variable-dependent values.
+
+`tests/css-font-shorthand.mjs` is a separate 30-case paired production-path fixture; it does not change the existing 13-case differential denominator. It exercises CSSOM and `CSS.supports()`, stylesheet parsing with `window.__auroraParseCSS`, selected cascade order and priority, resets, invalid recovery, variables and constituent removal. Its measured expectations are assertions; it does not compare glyph appearance.
+
+### Final candidate result
+
+Exact direct CSS workflow `53046352288` passed on checkout `85abc2515df9ecf47e959730d998b46b907df638`, with artifact `18363079232`. The artifact manifest records Node `v22.23.5`, Bun `1.4.5`, Chromium `158.0.8127.0`, viewport 640x480 and DPR 1. The font fixture reported 30 paired cases and `PASS CSS font shorthand production-path assertions`. The unchanged differential corpus measured 13/13 cases with 0 failed assertions. Existing focused production-path CSS controls, the Android guest adapter and required evidence/artifact checks passed in that run.
+
+After correction, the component-order cases computed family serif, size 16px, italic style and weight 700 in both engines. All four selected slash-spacing forms retained family serif and their selected line-height. `calc(10px + 6px)` as a size computed to 16px; the selected length calculation as line-height computed to 16px in both. Quoted family and quoted-comma cases remained intact. Selected missing, duplicate, unknown, negative-size, malformed-slash and mixed CSS-wide declarations were rejected and preserved prior seeded values. The reset-only values became auto/normal, including numeric variants. Valid and fallback variables expanded correctly; invalid substitution returned the child to its parent font values. Stylesheet source order, inline source order, selected important priority and constituent CSSOM reads/removal passed.
+
+Observed serialization differences remain: Aurora returns `normal`/`condensed` for font-stretch where Chromium returns `100%`/`75%`; Aurora retains unitless line-height values where Chromium’s resolved CSSOM output is pixel-based; and system initial font-family strings differ. The fixture records these rather than claiming byte-identical serialization. `font` shorthand serialization after longhand overrides and partial removal can also differ while selected computed values match.
+
+### WPT, inventory and incidents
+
+CSS Fonts Level 4 is pinned in `normative-references.json` to CSSWG revision `af9dbf9145b90082c69d4f2becfdd2a6dda8a59c`, path `css-fonts-4/Overview.bs`, anchor `#font-prop` and the selected constituent-property anchors. WPT revision `542a238f92a317d1c6bb0e4a172f8d75904b3435` records `css/css-fonts/parsing/font-invalid.html` (blob `4262750b0ee5f8fc579731e39ed1b4934ff908e4`), `font-valid.html` (blob `9b9f360e7bf8d25100b978193ffe8efed6fe7279`) and `css/cssom/style-font-shorthand.html` (blob `36a5840456a55faecd8cff978e260ac018a5fa36`) as adapted executions. Selected assertions were re-expressed in the Aurora fixture and paired with Chromium; the upstream WPT testharness was not directly run.
+
+The inventory remains frozen at 538 records: 376 property records, 162 non-property records and 4,842 matrix rows. No property was added. The evidence corpus now has 27 cases and 69 assertion groups; all six new font groups are `PARTIAL`. Regeneration retains prior historical findings and records 260 stale source-linked subcases, including the existing 222 from CSS-1I. Text/SVG remains record-only; this font grammar work does not establish font metrics or text pixel fidelity.
+
+Local `node --check tests/css-font-shorthand.mjs`, `git diff --check`, inventory checks, evidence derivation/checks, the CSS evidence schema (17 checks) and differential schema (18 checks) passed. Local `npm run typecheck` could not run because `tsc` is not installed in this workspace; the exact GitHub workflow build passed. No local browser or heavy build was used.
+
+Retained workflow incidents: `53043751099`, `53043890062`, `53045181676` and `53045263896` stopped at stale generated inventory; inventory was then regenerated. `53043991845` exposed the existing multicol float first-line mismatch before the font step; it was not suppressed, and subsequent candidate runs passed that fixture. `53044263484` exposed measured parser/fixture assertions subsequently corrected. `53045313824` failed because the guest had no `document.head`; `53045435535` failed the new stylesheet summary shape check; `53045610355` measured the DOM style-node route but failed because that route did not register a guest stylesheet. The fixture was changed to the established engine stylesheet parser and passed in `53045897910`; that successful run preceded the final CSSOM longhand-read correction. The final candidate is the later successful run `53046352288`.
+
+On candidate head `85abc2515df9ecf47e959730d998b46b907df638`, cumulative PR CSS `53046357814`, Graphics `53046357734` and Media `53046357743` passed. At this ledger update, Core/Lua `53046357771` was queued and Android `53046357712` was running; their eventual outcomes must be reported from GitHub. These PR-event controls are distinct from the direct candidate run.
+
+CSS-1J closes only the selected shorthand grammar, reset, cascade and CSSOM cases described here. It does not qualify the full font family, font selection, loading, fallback, shaping, glyph metrics, rasterization, text layout or CSS-1 conformance. Keep PR #7 open and draft. A proposed next bounded increment is CSS-1K: pin CSSOM/CSS Fonts expectations for computed font-stretch and inherited unitless versus length line-height serialization, then add paired measurements for those values only. Do not start it as part of CSS-1J.
