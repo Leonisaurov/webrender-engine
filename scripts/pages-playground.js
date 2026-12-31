@@ -267,7 +267,7 @@ function updateProjectControls(){
   convertButton.disabled=converting||running||importing||projectRuntime!=='plain';
   strategySelect.disabled=convertButton.disabled;
   const hint=strategySelect.value==='readable'?'Legible: código directo sin adaptador, solo si se puede demostrar su equivalencia. Si no, se conserva el original.':'Fidelidad: lógica, DOM básico, Canvas 2D y JS→Lua async/timers/fetch limitado, con adaptador. Las APIs no admitidas generan un diagnóstico.';
-  const note=projectRuntime!=='plain'?('Código de fidelidad · necesita '+(projectRuntime==='jsrt-async'?'JSRT Lua async':projectRuntime==='jsrt'?'JSRT Lua':'LuaHost JS')+' (incluido al ejecutar/exportar).'):projectStrategy==='readable'?'Copia legible · sin adaptador. '+hint:hint;
+  const note=projectRuntime!=='plain'?('Código de fidelidad · necesita '+(projectRuntime==='jsrt-async'?'JSRT Lua async':projectRuntime==='jsrt'?'JSRT Lua':'LuaHost JS')+' (incluido al ejecutar/exportar).'):projectStrategy==='readable'?(strategySelect.value==='readable'?'Copia legible · código directo sin adaptador. Si una reconversión no se puede demostrar, se conserva el original.':'Copia legible · sin adaptador. '+hint):hint;
   if(convertNote.textContent!==note)convertNote.textContent=note;
   if(document.querySelector('.play-tabs [aria-selected="true"][hidden]'))setTab(projectLanguage);
 }

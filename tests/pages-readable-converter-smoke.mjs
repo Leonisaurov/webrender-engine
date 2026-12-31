@@ -110,11 +110,14 @@ try{
  const narrow=await page.evaluate(()=>{
    const host=document.querySelector('.play-converter'),bounds=host.getBoundingClientRect();
    const children=[...host.querySelectorAll('select,button')].map(e=>e.getBoundingClientRect());
-   return {width:host.clientWidth,scrollWidth:host.scrollWidth,fit:children.every(r=>r.width>50&&r.left>=bounds.left-1&&r.right<=bounds.right+1),
-     label:document.querySelector('label[for="play-convert-strategy"]').textContent};
+   const editor=document.getElementById('play-code-editor').getBoundingClientRect(),section=document.getElementById('play-editor').getBoundingClientRect();
+   const scroller=document.querySelector('#play-code-editor .cm-scroller').getBoundingClientRect();
+   return {width:host.clientWidth,scrollWidth:host.scrollWidth,editorWidth:editor.width,editorHeight:editor.height,scrollerHeight:scroller.height,
+     editorInsideSection:editor.top>=section.top&&editor.bottom<=section.bottom&&editor.left>=section.left&&editor.right<=section.right,
+     fit:children.every(r=>r.width>50&&r.left>=bounds.left-1&&r.right<=bounds.right+1),label:document.querySelector('label[for="play-convert-strategy"]').textContent};
  });
- assert.ok(narrow.fit&&narrow.scrollWidth<=narrow.width+1,JSON.stringify(narrow));assert.equal(narrow.label,'Modo');
+ assert.ok(narrow.fit&&narrow.scrollWidth<=narrow.width+1&&narrow.editorHeight>=220&&narrow.scrollerHeight>=200&&narrow.editorWidth>=200&&narrow.editorInsideSection,JSON.stringify(narrow));assert.equal(narrow.label,'Modo');
  await page.evaluate(()=>document.querySelector('.play-converter').scrollIntoView({block:'center'}));
  await page.screenshot({path:'artifacts/readable-converter/readable-narrow.png'});
- console.log('READABLE_UI_REFUSAL_SOURCE_PRESERVATION_NARROW_SELECTOR_OK');
+ console.log('READABLE_UI_REFUSAL_SOURCE_PRESERVATION_NARROW_SELECTOR_OK',JSON.stringify(narrow));
 }finally{await browser?.close();server.kill();await rm(root,{recursive:true,force:true});}

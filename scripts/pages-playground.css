@@ -79,3 +79,11 @@ body[data-aurora-playground="true"] .play-source textarea{display:none}
 .play-converter-field select{max-width:100%;color-scheme:dark}
 .play-converter select:focus-visible,.play-converter button:focus-visible{outline:2px solid #bcb5fc;outline-offset:2px}
 @media(pointer:coarse){.play-converter select,.play-converter button{min-height:48px;font-size:16px}}
+
+/* On a narrow host the toolbars may wrap and diagnostics grow. Let the
+   editor section occupy its natural height in the existing outer scroller;
+   never squeeze the actual code editor to zero to preserve a fixed panel. */
+@media(max-width:760px){
+  #play-editor{flex:0 0 auto;min-height:0}
+  .play-source{flex:0 0 auto;height:clamp(240px,30vh,360px);height:clamp(240px,30dvh,360px);min-height:240px}
+}
