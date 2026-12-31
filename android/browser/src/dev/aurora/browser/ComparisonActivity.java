@@ -90,6 +90,7 @@ public final class ComparisonActivity extends Activity {
         header.addView(back, size(dp(44), dp(46)));
         TextView title = new TextView(this);
         title.setText("Comparison"); title.setTextSize(21); title.setTypeface(null, Typeface.BOLD);
+        title.setSingleLine(true);title.setEllipsize(TextUtils.TruncateAt.END);
         header.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
         Button tools = button("DevTools", "Open Aurora DevTools");
         tools.setOnClickListener(v -> {
@@ -202,6 +203,7 @@ public final class ComparisonActivity extends Activity {
             scrollStatus.setVisibility(!open&&linkedMode()?View.VISIBLE:View.GONE);
             divider.setVisibility(!open&&mode==ComparisonStage.WIPE?View.VISIBLE:View.GONE);
         });
+        AuroraTheme.installSafeInsets(this,root);
         setContentView(root);
         root.setFocusableInTouchMode(true); root.requestFocus();
 

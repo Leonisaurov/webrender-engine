@@ -941,7 +941,28 @@ public final class AuroraLabInstrumentation extends Instrumentation {
     }
 
     private void checkDarkAppearance(Activity owner,View panel,String name) {
+        waitForUi("Theme activity visible",()->owner.getWindow().getDecorView().hasWindowFocus());
+        SystemClock.sleep(150);
         onMainBounded(()->{
+            if(android.os.Build.VERSION.SDK_INT>=30){
+                android.view.WindowInsets insets=owner.getWindow().getDecorView().getRootWindowInsets();
+                require(insets!=null,"Window insets delivered");
+                android.graphics.Insets safe=insets.getInsets(android.view.WindowInsets.Type.systemBars()|android.view.WindowInsets.Type.displayCutout()|android.view.WindowInsets.Type.ime());
+                android.view.ViewGroup content=owner.findViewById(android.R.id.content);
+                View root=content.getChildAt(0);
+                float density=owner.getResources().getDisplayMetrics().density;
+                int baseTop=Math.round((owner.getClass().getSimpleName().equals("MainActivity")?8:4)*density);
+                require(root.getPaddingTop()==baseTop+safe.top,"Safe top inset exactly once: "+name+" root="+root.getPaddingTop()+" safe="+safe.top);
+            }
+            if(panel!=null){
+                TextView heading=view(owner,"DevTools heading",TextView.class);
+                require(heading!=null&&heading.isShown()&&heading.getLineCount()==1,"Single-line DevTools title");
+                Button bubble=view(owner,"Floating Aurora DevTools",Button.class);
+                if(panel.getParent()==viewport(owner)&&bubble!=null&&bubble.isShown()){
+                    Rect panelBounds=new Rect(),bubbleBounds=new Rect();setScreenBounds(panel,panelBounds);setScreenBounds(bubble,bubbleBounds);
+                    require(!Rect.intersects(panelBounds,bubbleBounds),"Floating bubble must not obscure DevTools toolbar or controls");
+                }
+            }
             require((owner.getWindow().getDecorView().getSystemUiVisibility()&
                 (View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR))==0,"Dark system bar icons");
             if(panel!=null)require(panel.getBackground() instanceof android.graphics.drawable.ColorDrawable &&

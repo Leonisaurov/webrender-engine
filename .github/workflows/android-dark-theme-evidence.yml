@@ -1,7 +1,7 @@
 name: Android dark theme screenshot evidence
 on:
   push:
-    branches: [test/android-dark-theme-evidence]
+    branches: [test/android-dark-theme-evidence, feat/android-dark-chrome-polish]
   workflow_dispatch:
 
 permissions:

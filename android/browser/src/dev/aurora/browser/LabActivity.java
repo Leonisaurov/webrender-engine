@@ -63,6 +63,7 @@ public final class LabActivity extends Activity {
         titleRow.addView(back, size(dp(44), dp(44)));
         TextView title = new TextView(this);
         title.setText("Lua Playground"); title.setTextSize(21); title.setTypeface(null, Typeface.BOLD);
+        title.setSingleLine(true);title.setEllipsize(TextUtils.TruncateAt.END);
         titleRow.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
         toggle = button("Vista", "Expand preview");
         titleRow.addView(toggle, size(dp(70), dp(44)));
@@ -77,6 +78,7 @@ public final class LabActivity extends Activity {
         status.setEllipsize(TextUtils.TruncateAt.END);
         status.setContentDescription("Playground status");
         status.setPadding(dp(4), dp(4), dp(4), dp(4));
+        AuroraTheme.installSafeInsets(this,root);
         setContentView(root);
 
         final LabCatalog catalog;

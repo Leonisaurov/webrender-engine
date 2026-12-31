@@ -134,22 +134,28 @@ final class AuroraViewportFrame extends FrameLayout implements SharedPreferences
         panelExpanded=expanded;panelCompact=compact;refreshFloatingPanel();
     }
     void detachFloatingPanel(View panel) {
-        if(floatingPanel==panel) { removeView(panel);floatingPanel=null;panel.setElevation(0); }
+        if(floatingPanel==panel) { removeView(panel);floatingPanel=null;panel.setElevation(0);refreshBubble(); }
     }
     private void refreshFloatingPanel() {
         View panel=floatingPanel;
         if(panel==null)return;
         int availableW=allowedWidth()-margin*2,availableH=getHeight()-margin*2;
-        boolean fits=availableW>=dp(140)&&availableH>=dp(135);
+        // Reserve a visible rail above the floating panel so the bubble cannot
+        // cover its title or action buttons on a narrow display.
+        int panelSpace=availableH-diameter-margin;
+        boolean fits=availableW>=dp(140)&&panelSpace>=dp(108);
         panel.setVisibility(fits?View.VISIBLE:View.GONE);
-        if(!fits)return;
+        if(!fits){refreshBubble();return;}
         int w=Math.min(availableW,dp(panelExpanded?540:390));
-        int h=panelCompact?Math.min(dp(108),availableH):Math.max(Math.min(availableH,dp(205)),Math.round(availableH*(panelExpanded?0.90f:0.62f)));
+        int desired=panelCompact?dp(108):panelExpanded?panelSpace:
+            Math.max(dp(108),Math.min(Math.round(panelSpace*0.75f),Math.max(dp(205),Math.round(availableH*0.62f))));
+        int h=Math.min(panelSpace,desired);
         FrameLayout.LayoutParams params=(FrameLayout.LayoutParams)panel.getLayoutParams();
         if(params.width!=w||params.height!=h||params.leftMargin!=margin||params.bottomMargin!=margin) {
             params.width=w;params.height=h;params.leftMargin=margin;params.bottomMargin=margin;
             panel.setLayoutParams(params);
         }
+        refreshBubble();
     }
 
     @Override protected void onAttachedToWindow() {
@@ -179,6 +185,11 @@ final class AuroraViewportFrame extends FrameLayout implements SharedPreferences
     private int allowedWidth() { return exposedWidth<0?getWidth():Math.min(getWidth(),exposedWidth); }
     private float maxX() { return Math.max(margin,allowedWidth()-diameter-margin); }
     private float maxY() { return Math.max(margin,getHeight()-diameter-margin); }
+    private float bubbleMaxY(){
+        if(floatingPanel==null||floatingPanel.getVisibility()!=View.VISIBLE)return maxY();
+        int height=floatingPanel.getLayoutParams().height;
+        return Math.max(margin,Math.min(maxY(),getHeight()-margin-height-diameter-margin));
+    }
     private float clamp(float value,float low,float high) { return Math.max(low,Math.min(high,value)); }
     private void refreshBubble() {
         boolean canFit=allowedWidth()>=diameter+margin*2&&getHeight()>=diameter+margin*2;
@@ -186,7 +197,7 @@ final class AuroraViewportFrame extends FrameLayout implements SharedPreferences
         keepBubbleAbovePanel();
         if(!canFit||dragging)return;
         bubble.setTranslationX(dockRight?maxX():margin);
-        bubble.setTranslationY(margin+clamp(vertical,0,1)*(maxY()-margin));
+        bubble.setTranslationY(Math.min(bubbleMaxY(),margin+clamp(vertical,0,1)*(maxY()-margin)));
     }
     private void keepBubbleAbovePanel() {
         // Both drawing order and Z matter: touch dispatch also sorts children
@@ -210,7 +221,7 @@ final class AuroraViewportFrame extends FrameLayout implements SharedPreferences
                 if(dragging) {
                     bubble.setPressed(false);
                     bubble.setTranslationX(clamp(startX+dx,margin,maxX()));
-                    bubble.setTranslationY(clamp(startY+dy,margin,maxY()));
+                    bubble.setTranslationY(clamp(startY+dy,margin,bubbleMaxY()));
                 }
                 return true;
             case MotionEvent.ACTION_UP:

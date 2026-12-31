@@ -130,6 +130,7 @@ public final class MainActivity extends Activity {
         root.addView(surfaceCaption, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
+        AuroraTheme.installSafeInsets(this,root);
         setContentView(root);
         loadButton.setOnClickListener(view -> requestNavigation());
         addressField.setOnEditorActionListener((textView, actionId, event) -> {

@@ -119,12 +119,15 @@ final class AuroraDevTools {
         view.setVisibility(View.GONE);
 
         LinearLayout toolbar = row();
-        TextView title = text("DevTools", 17, INK);
+        TextView title = text("DevTools", 15, INK);
+        title.setSingleLine(true);title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        title.setContentDescription("DevTools heading");
         title.setTypeface(null, Typeface.BOLD);
         toolbar.addView(title, new LinearLayout.LayoutParams(0,-2,1));
         pick = button("Seleccionar", "Inspect element visually");
         pick.setOnClickListener(v -> setPicking(!picking));
-        toolbar.addView(pick, size(dp(100),dp(42)));
+        pick.setSingleLine(true);pick.setTextSize(12);pick.setPadding(dp(4),0,dp(4),0);
+        toolbar.addView(pick, size(dp(88),dp(42)));
         collapse = button("▾", "Collapse DevTools details");
         collapse.setOnClickListener(v -> setCompact(!compact));
         toolbar.addView(collapse,size(dp(36),dp(42)));
