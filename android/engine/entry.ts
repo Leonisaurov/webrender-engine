@@ -7,6 +7,7 @@ import { AndroidGuestScriptRuntime, createAndroidGuestRuntime } from './guest-ru
 import { androidHttpOrigin, resolveAndroidResourceUrl } from './http-origin';
 import { traceSvgPathData } from '../../src/engine/svg/svgrender';
 import { invalidateTextMetrics } from '../../src/engine/text/metrics';
+import { tryEncodeRecorder } from '../../src/engine/graphics/portable-recorder-admission';
 
 declare const globalThis: any;
 
@@ -784,15 +785,35 @@ function clearActivePage() {
 }
 
 let graphicsFrameId = 0;
-function measuredDisplayList(layoutNs: number, paintNs: number): string {
+const GRAPHICS_BINARY_MAGIC = 0x46424741; // AGBF, followed by an AGDL/1 command frame.
+function measuredDisplayList(layoutNs: number, paintNs: number): string | ArrayBuffer {
+  if (!activeEngine!.currentUrl.includes('__aurora_graphics_measure=1')) return activeRecorder!.toJSON();
+  const frameId = ++graphicsFrameId;
+  if (activeEngine.currentUrl.includes('__aurora_graphics_transport=binary')) {
+    const started = performance.now();
+    const admission = tryEncodeRecorder(activeRecorder!.commands, frameId,
+      Math.max(1, Math.round(activeRecorder!.canvas.width)), Math.max(1, Math.round(activeRecorder!.canvas.height)));
+    if (admission.kind !== 'portable') throw new Error('AGDL native pilot rejected frame: ' + admission.reason);
+    const output = new Uint8Array(32 + admission.bytes.byteLength);
+    const header = new DataView(output.buffer);
+    header.setUint32(0, GRAPHICS_BINARY_MAGIC, true);
+    header.setUint32(4, 1, true);
+    header.setUint32(8, output.byteLength, true);
+    header.setUint32(12, frameId, true);
+    header.setUint32(16, layoutNs, true);
+    header.setUint32(20, paintNs, true);
+    header.setUint32(24, 0, true);
+    header.setUint32(28, activeRecorder!.commands.length, true);
+    output.set(admission.bytes, 32);
+    header.setUint32(24, Math.max(1, Math.round((performance.now() - started) * 1000000)), true);
+    return output.buffer;
+  }
   const started = performance.now();
   const commands = activeRecorder!.toJSON();
-  if (!activeEngine!.currentUrl.includes('__aurora_graphics_measure=1')) return commands;
-  const frameId = ++graphicsFrameId;
-  const encodeNs = Math.max(0, Math.round((performance.now() - started) * 1000000));
+  const encodeNs = Math.max(1, Math.round((performance.now() - started) * 1000000));
   return JSON.stringify({__auroraGraphicsFrame:{id:frameId,layoutNs,paintNs,encodeNs},commands:JSON.parse(commands)});
 }
-function repaintActivePage(operation: string): string {
+function repaintActivePage(operation: string): string | ArrayBuffer {
   if (!activeEngine || !activeRecorder) throw new Error('No Aurora page is loaded');
   let phase = operation + ' layout';
   let layoutNs = 0, paintNs = 0;

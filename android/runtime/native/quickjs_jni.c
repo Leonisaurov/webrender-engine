@@ -2007,11 +2007,13 @@ Java_com_aurora_runtime_NativeQuickJsRuntime_nativeCreate(JNIEnv *env, jclass ty
     return (jlong)(intptr_t)state;
 }
 
-JNIEXPORT jstring JNICALL
+JNIEXPORT jobject JNICALL
 Java_com_aurora_runtime_NativeQuickJsRuntime_nativeEvaluate(JNIEnv *env, jclass type, jlong handle,
                                                              jstring source, jstring filename,
                                                              jlong time_budget_ms,
-                                                             jboolean await_promise) {
+                                                             jboolean await_promise,
+                                                             jboolean binary_result,
+                                                             jboolean instrumented) {
     (void)type;
     AuroraRuntime *state = runtime_for_owner_thread(env, handle);
     if (state == NULL) return NULL;
@@ -2049,6 +2051,7 @@ Java_com_aurora_runtime_NativeQuickJsRuntime_nativeEvaluate(JNIEnv *env, jclass 
     state->current_env = env;
     state->text_measure_calls = 0;
     state->canvas_read_calls = 0;
+    const int64_t evaluation_started_ns = monotonic_now_ns();
     JSValue result = JS_Eval(state->context, source_utf8, source_length, filename_utf8, JS_EVAL_TYPE_GLOBAL);
     int jobs = 0;
     JSContext *failed_job_context = NULL;
@@ -2135,12 +2138,54 @@ Java_com_aurora_runtime_NativeQuickJsRuntime_nativeEvaluate(JNIEnv *env, jclass 
             return NULL;
         }
     }
-    jstring output = quickjs_value_to_java(env, state->context, result);
+    const int64_t evaluation_ended_ns = monotonic_now_ns();
+    int64_t extraction_started_ns = monotonic_now_ns();
+    int64_t extraction_ended_ns = extraction_started_ns;
+    int64_t transfer_started_ns = -1;
+    int64_t transfer_ended_ns = -1;
+    jobject output = NULL;
+    if (binary_result) {
+        size_t result_length = 0;
+        uint8_t *result_bytes = JS_GetArrayBuffer(state->context, &result_length, result);
+        extraction_ended_ns = monotonic_now_ns();
+        if (result_bytes == NULL || result_length < 32 || result_length > AURORA_MAX_JAVA_RESULT_BYTES + 32) {
+            JS_FreeValue(state->context, result);
+            throw_native_state(env, "QuickJS binary graphics result is not a bounded ArrayBuffer");
+            return NULL;
+        }
+        transfer_started_ns = monotonic_now_ns();
+        jbyteArray bytes = (*env)->NewByteArray(env, (jsize)result_length);
+        if (bytes == NULL) {
+            JS_FreeValue(state->context, result);
+            return NULL;
+        }
+        (*env)->SetByteArrayRegion(env, bytes, 0, (jsize)result_length, (const jbyte *)result_bytes);
+        transfer_ended_ns = monotonic_now_ns();
+        if (!(*env)->ExceptionCheck(env)) output = bytes;
+    } else {
+        output = quickjs_value_to_java(env, state->context, result);
+        extraction_ended_ns = monotonic_now_ns();
+    }
     JS_FreeValue(state->context, result);
     if (output == NULL && !(*env)->ExceptionCheck(env)) {
         throw_java(env, "java/lang/OutOfMemoryError", "Unable to convert QuickJS result");
     }
-    return output;
+    if (!instrumented || output == NULL || (*env)->ExceptionCheck(env)) return output;
+    jclass object_class = (*env)->FindClass(env, "java/lang/Object");
+    jclass long_array_class = (*env)->FindClass(env, "[J");
+    jobjectArray traced = object_class == NULL ? NULL : (*env)->NewObjectArray(env, 2, object_class, NULL);
+    jlongArray stages = long_array_class == NULL ? NULL : (*env)->NewLongArray(env, 7);
+    if (traced == NULL || stages == NULL) return NULL;
+    jlong values[7] = {
+        (jlong)evaluation_started_ns, (jlong)evaluation_ended_ns,
+        (jlong)extraction_started_ns, (jlong)extraction_ended_ns,
+        (jlong)transfer_started_ns, (jlong)transfer_ended_ns,
+        (jlong)monotonic_now_ns()
+    };
+    (*env)->SetLongArrayRegion(env, stages, 0, 7, values);
+    (*env)->SetObjectArrayElement(env, traced, 0, output);
+    (*env)->SetObjectArrayElement(env, traced, 1, stages);
+    return traced;
 }
 
 JNIEXPORT void JNICALL

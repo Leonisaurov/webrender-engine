@@ -8,7 +8,7 @@ export const AGDL = Object.freeze({
   maxSegments: 4096, maxTotalSegments: 16_384, maxDimension: 4096,
   maxPixels: 8_388_608, coordinate: 1_000_000,
 });
-export const Op = Object.freeze({ Define: 1, Release: 2, Clear: 3, Rect: 4, Fill: 5, Clip: 6, Save: 7, Restore: 8, Surface: 9, Image: 10, LinearGradient: 11, SurfacePattern: 12 });
+export const Op = Object.freeze({ Define: 1, Release: 2, Clear: 3, Rect: 4, Fill: 5, Clip: 6, Save: 7, Restore: 8, Surface: 9, Image: 10, LinearGradient: 11, SurfacePattern: 12, Stroke: 13 });
 /** V2 is opt-in. V1 bytes and decoder remain unchanged. All coordinates in
  * V2 are binary64; resource scopes are local to each frame. */
 export const AGDL2 = Object.freeze({ version: 2, maxSurfaceDepth: 8, maxTotalSurfaces: 256,
@@ -26,6 +26,7 @@ export type Cmd =
   | { op: 'clear'; rect: Rect; matrix: Matrix }
   | { op: 'rect'; id: number; generation: number; rect: Rect; matrix: Matrix }
   | { op: 'fill'; id: number; generation: number; rule: 'nonzero' | 'evenodd'; segments: readonly Segment[] }
+  | { op: 'stroke'; id:number; generation:number; width:number; cap:'butt'|'round'|'square'; join:'miter'|'round'|'bevel'; miterLimit:number; dashOffset:number; dash:readonly number[]; segments:readonly Segment[] }
   | { op: 'clip'; rule: 'nonzero' | 'evenodd'; segments: readonly Segment[] }
   | { op: 'save' | 'restore' };
 export type Frame = { generation: number; width: number; height: number; commands: readonly Cmd[] };
@@ -104,6 +105,12 @@ function encodeVersion(frame:FrameV2,version:1|2,scratch?:Uint8Array):Uint8Array
           for(const n of c.rect)f(n);for(const n of c.matrix)f(n);break;
         case 'fill':case 'clip':
           u(c.op==='fill'?Op.Fill:Op.Clip);u(0);if(c.op==='fill'){u(c.id);u(c.generation);}u(ruleWord(c.rule));path(c.segments);break;
+        case 'stroke':
+          u(Op.Stroke);u(0);u(c.id);u(c.generation);f(c.width);
+          {const cap=['butt','round','square'].indexOf(c.cap),join=['miter','round','bevel'].indexOf(c.join);
+          if(cap<0||join<0)fail('stroke cap/join');u(cap);u(join);f(c.miterLimit);f(c.dashOffset);
+          integer(c.dash.length,0,256);u(c.dash.length);for(const d of c.dash){if(d<0)fail('negative stroke dash');f(d);}}
+          path(c.segments);break;
         case 'save':case 'restore':u(c.op==='save'?Op.Save:Op.Restore);u(0);break;
         case 'surface':
           if(version!==2)fail('surface requires version 2');
@@ -198,6 +205,10 @@ function decodeVersion(bytes:Uint8Array,generation:number,width:number,height:nu
           commands.push(r?{op:'rect',...r,rect,matrix}:{op:'clear',rect,matrix});break;}
         case Op.Fill:case Op.Clip:{const r=op===Op.Fill?resource('paint'):null,rule=decodeRule(u()),segments=readPath();
           commands.push(r?{op:'fill',...r,rule,segments}:{op:'clip',rule,segments});break;}
+        case Op.Stroke:{const r=resource('paint'),width=f(),cap=['butt','round','square'][integer(u(),0,2)] as 'butt'|'round'|'square',
+          join=['miter','round','bevel'][integer(u(),0,2)] as 'miter'|'round'|'bevel',miterLimit=f(),dashOffset=f(),dashCount=integer(u(),0,256);
+          const dash=Array.from({length:dashCount},()=>f());if(width<=0||miterLimit<=0||dash.some(d=>d<0))fail('invalid stroke state');
+          commands.push({op:'stroke',...r,width,cap,join,miterLimit,dashOffset,dash,segments:readPath()});break;}
         case Op.Save:if(++depth>AGDL.maxDepth)fail('save depth');commands.push({op:'save'});break;
         case Op.Restore:if(--depth<0)fail('restore underflow');commands.push({op:'restore'});break;
         case Op.Surface:{

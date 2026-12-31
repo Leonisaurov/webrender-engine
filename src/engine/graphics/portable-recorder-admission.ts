@@ -67,9 +67,33 @@ export function tryEncodeRecorder(
           allow(c, ['op', 'x', 'y', 'width', 'height', 'color', 'transform', 'alpha', 'compositeOperation']);
           drawing(c); commands.push({ op: 'rect', ...colorRef(c.color), rect: rect(c), matrix: matrix(c) }); break;
         case 'path':
-          allow(c, ['op', 'mode', 'segments', 'fillRule', 'color', 'alpha', 'compositeOperation']);
-          drawing(c); if (c.mode !== 'fill') return unsupported('only filled paths admitted');
-          commands.push({ op: 'fill', ...colorRef(c.color), rule: rule(c), segments: c.segments as Segment[] }); break;
+          allow(c, ['op', 'mode', 'segments', 'fillRule', 'color', 'alpha', 'compositeOperation',
+            'width', 'lineCap', 'lineJoin', 'lineDash', 'lineDashOffset', 'miterLimit']);
+          drawing(c);
+          if (c.mode === 'fill') {
+            if (c.width !== undefined || c.lineCap !== undefined || c.lineJoin !== undefined ||
+                c.lineDash !== undefined || c.lineDashOffset !== undefined || c.miterLimit !== undefined) {
+              return unsupported('fill path contains stroke state');
+            }
+            commands.push({ op: 'fill', ...colorRef(c.color), rule: rule(c), segments: c.segments as Segment[] });
+          } else if (c.mode === 'stroke') {
+            const caps = ['butt','round','square'], joins = ['miter','round','bevel'];
+            const cap = c.lineCap === undefined ? 'butt' : c.lineCap as string;
+            const join = c.lineJoin === undefined ? 'miter' : c.lineJoin as string;
+            const dash = c.lineDash === undefined ? [] : c.lineDash as number[];
+            const width = c.width as number;
+            const miterLimit = c.miterLimit === undefined ? 10 : c.miterLimit as number;
+            const dashOffset = c.lineDashOffset === undefined ? 0 : c.lineDashOffset as number;
+            if (!caps.includes(cap) || !joins.includes(join) || !Array.isArray(dash) || dash.length > 256 ||
+                !Number.isFinite(width) || width <= 0 || !Number.isFinite(miterLimit) || miterLimit <= 0 ||
+                !Number.isFinite(dashOffset) || dash.some(value => !Number.isFinite(value) || value < 0)) {
+              return unsupported('invalid stroke geometry');
+            }
+            commands.push({ op:'stroke', ...colorRef(c.color), width, cap: cap as 'butt'|'round'|'square',
+              join: join as 'miter'|'round'|'bevel', miterLimit, dashOffset, dash,
+              segments: c.segments as Segment[] });
+          } else return unsupported('unsupported path mode');
+          break;
         case 'clip':
           allow(c, ['op', 'segments', 'fillRule']);
           commands.push({ op: 'clip', rule: rule(c), segments: c.segments as Segment[] }); break;

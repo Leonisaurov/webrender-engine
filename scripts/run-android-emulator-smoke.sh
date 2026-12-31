@@ -144,56 +144,113 @@ timeout 30s adb shell dumpsys meminfo dev.aurora.browser > "$output_dir/browser-
 echo "Aurora smoke: welcome page verified, capturing screenshot"
 timeout 30s adb exec-out screencap -p > "$output_dir/aurora-welcome-emulator.png"
 
-echo "Aurora smoke: running isolated native graphics qualification"
-timeout --foreground 180s adb shell am instrument -w -r -e mode graphics-only \
+echo "Aurora smoke: running matched native JSON/binary graphics A/B"
+if ! timeout --foreground 240s adb shell am instrument -w -r -e mode graphics-ab \
   com.aurora.runtime.smoketest/com.aurora.runtime.smoketest.QuickJsInstrumentation \
-  2>&1 | tee "$output_dir/graphics-only-instrumentation.log"
-grep -Fq "AURORA_GRAPHICS_MEASUREMENT_OK" "$output_dir/graphics-only-instrumentation.log"
-python3 - "$output_dir/graphics-only-instrumentation.log" "$output_dir/aurora-native-frame-measurement.json" "${GITHUB_SHA:-unknown}" <<'PY'
+  2>&1 | tee "$output_dir/graphics-ab-instrumentation.log"; then
+  python3 - "$output_dir/graphics-ab-instrumentation.log" "$output_dir/aurora-native-graphics-ab-failure.json" "${GITHUB_SHA:-unknown}" <<'PY'
+import json,sys
+from pathlib import Path
+log=Path(sys.argv[1]).read_text(encoding='utf-8')
+failure=next((line.split('INSTRUMENTATION_RESULT: failure=',1)[1] for line in log.splitlines() if 'INSTRUMENTATION_RESULT: failure=' in line),'graphics A/B instrumentation failed before exporting a result')
+Path(sys.argv[2]).write_text(json.dumps({'schema':'aurora-native-graphics-ab-failure-v1','sourceCommit':sys.argv[3],'failure':failure,'rawLog':'graphics-ab-instrumentation.log'},indent=2)+'\n',encoding='utf-8')
+PY
+  exit 1
+fi
+grep -Fq "AURORA_GRAPHICS_AB_OK" "$output_dir/graphics-ab-instrumentation.log"
+python3 - "$output_dir/graphics-ab-instrumentation.log" "$output_dir/aurora-native-graphics-ab.json" "$output_dir/aurora-native-graphics-ab.csv" "$output_dir/aurora-native-graphics-ab-summary.json" "$output_dir/graphics-ab-run-links.txt" "${GITHUB_SHA:-unknown}" "${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY:-Leonisaurov/webrender-engine}/actions/runs/${GITHUB_RUN_ID:-unknown}" <<'PY'
 import json
+import csv
 import sys
 from pathlib import Path
 
 log = Path(sys.argv[1]).read_text(encoding="utf-8")
-prefix = "INSTRUMENTATION_RESULT: graphicsMeasurement="
-line = next((line for line in log.splitlines() if line.startswith(prefix)), None)
+prefix = "INSTRUMENTATION_RESULT: graphicsAb="
+line = next((line for line in log.splitlines() if prefix in line), None)
 if line is None:
-    raise SystemExit("graphics-only instrumentation did not export its measurement")
-report = json.loads(line[len(prefix):])
+    raise SystemExit("graphics A/B instrumentation did not export its measurement")
+report = json.loads(line.split(prefix,1)[1])
 frames = report.get("frames", [])
-warmups = [frame for frame in frames if frame.get("warmup")]
-measured = [frame for frame in frames if not frame.get("warmup")]
-if len(warmups) != 10 or len(measured) != 30 or report.get("acceptedFrames") != 40:
-    raise SystemExit("Expected 10 warmups and 30 measured accepted frames")
-if report.get("refusedFrames") != 0:
-    raise SystemExit("A graphics frame was refused")
+if len(frames) != 100 or report.get("measuredFramesPerArm") != 30 or report.get("acceptedFramesPerArm") != 50:
+    raise SystemExit("Expected 4 alternating blocks, 20 warmups and 30 measured frames per arm")
+if report.get("blockOrder") != ["json","binary","json","binary"]:
+    raise SystemExit("A/B arms did not alternate in the requested schedule")
+if report.get("droppedFrames") != 0 or report.get("refusedFrames") != 0:
+    raise SystemExit("A/B frame was dropped or refused")
+if sum(frame.get("portableGuardRejections",0) for frame in frames) != 3:
+    raise SystemExit("Malformed/truncated/stale binary guard probes did not all reject")
+if len(report.get("equivalence",[])) != 2:
+    raise SystemExit("Both matched JSON/binary equivalence checks are required")
 if any(not frame.get("reachedCanvas") for frame in frames):
-    raise SystemExit("A correlated graphics frame did not reach Canvas")
-measured_ids = [frame["frameId"] for frame in measured]
-if any(right != left + 1 for left, right in zip(measured_ids, measured_ids[1:])):
-    raise SystemExit("Frame ID gap detected in the measured graphics sample")
-observed_drops = [right for left, right in zip([0] + [frame["frameId"] for frame in frames],
-                                                [frame["frameId"] for frame in frames])
-                  for right in range(left + 1, right)]
-if report.get("droppedFrameIds", []) != observed_drops or report.get("droppedFrames") != len(observed_drops):
-    raise SystemExit("Reported dropped frame IDs do not match the observed frame ID gaps")
-keys = ("layoutNs", "paintNs", "encodeNs", "bridgeRoundTripNs", "parseNs", "canvasDrawNs", "payloadBytes", "commandCount")
-for key in keys:
-    if any(frame.get(key, 0) <= 0 for frame in frames):
-        raise SystemExit(f"Missing positive raw measurement: {key}")
-report["sourceCommit"] = sys.argv[3]
-report["copyAccounting"] = {"isolatedJniCopyNs": None, "note": "Not observable separately; bridgeRoundTripNs includes QuickJS execution and JNI String return"}
-report["summary"] = {}
-for key in keys:
-    values = sorted(frame[key] for frame in measured)
-    report["summary"][key] = {
-        "p50": values[(len(values) - 1) // 2],
-        "p95": values[min(len(values) - 1, int((len(values) - 1) * 0.95 + 0.5))],
-    }
-Path(sys.argv[2]).write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    raise SystemExit("A JSON/binary correlated frame did not reach the real Canvas path")
+for block in range(4):
+    measured = [f for f in frames if f.get("block")==block and not f.get("warmup")]
+    if len(measured) != 15 or any(b["frameId"] != a["frameId"]+1 for a,b in zip(measured,measured[1:])):
+        raise SystemExit(f"Measured frame ID gap/count in alternating block {block}")
+if set(report["viewport"].keys()) != {"widthCssPx","heightCssPx"}:
+    raise SystemExit("Viewport identity is incomplete")
+keys=("layoutNs","paintNs","encodeNs","quickJsEvaluationNs","quickJsResidualNs","nativeResultExtractionNs",
+      "jniAllocationTransferNs","bridgeRoundTripNs","parseNs","canvasDrawNs","javaReceiptToParseStartNs",
+      "parseEndToCanvasStartNs","payloadBytes","commandCount")
+zero_allowed={"quickJsResidualNs","nativeReturnToJavaReceiptNs","javaReceiptToParseStartNs","parseEndToCanvasStartNs"}
+for frame in frames:
+    for key in keys:
+        if frame.get(key) is None and key=="jniAllocationTransferNs" and frame.get("arm")=="json": continue
+        minimum=0 if key in zero_allowed else 1
+        if not isinstance(frame.get(key),(int,float)) or frame[key] < minimum:
+            raise SystemExit(f"Missing valid correlated {frame.get('arm')} measurement: {key}")
+    if frame.get("arm")=="binary" and frame.get("jniAllocationTransferNs") is None:
+        raise SystemExit("Binary JNI allocation/transfer interval is unavailable")
+report["sourceCommit"] = sys.argv[6]
+report["runUrl"] = sys.argv[7]
+report["comparisonMethod"] = "4 alternating blocks; same Activity/fixture/viewport and stage boundary; per-arm metrics use 30 measured frames"
+report["stageNotes"] = {
+ "quickJsEvaluationNs":"Native monotonic duration from JS_Eval through promise settlement; contains layoutNs, paintNs and encodeNs",
+ "quickJsResidualNs":"quickJsEvaluationNs minus nested layoutNs, paintNs and encodeNs; residual includes other QuickJS/native page work and is not JNI-only",
+ "nativeResultExtractionNs":"Binary JS ArrayBuffer extraction, or JSON QuickJS-to-UTF-8/JNI string conversion (inclusive) as named by nativeResultConversionKind",
+ "jniAllocationTransferNs":"Binary-only NewByteArray plus SetByteArrayRegion duration; allocation and copy are not separated",
+ "bridgeRoundTripNs":"Java call start through Java receipt, inclusive of QuickJS evaluation and result return; not pure JNI transfer",
+ "javaReceiptToParseStartNs":"Java receipt to start of DisplayList parse",
+ "parseEndToCanvasStartNs":"Native parse end to synchronous AuroraSurfaceView Canvas work start; scheduling/idle gap",
+ "gpuAndPresentation":"N/A: neither GPU completion nor display presentation is observable at Canvas submission"
+}
+def percentile(values,p):
+    v=sorted(values); return v[min(len(v)-1,int((len(v)-1)*p+0.5))]
+arms={}
+for arm in ("json","binary"):
+    sample=report["arms"][arm]
+    if len(sample)!=30 or any(f.get("arm")!=arm or f.get("warmup") for f in sample):
+        raise SystemExit(f"Invalid measured sample for {arm}")
+    metrics={}
+    for key in keys:
+        values=[f[key] for f in sample if isinstance(f.get(key),(int,float))]
+        metrics[key]={"p50":percentile(values,.5),"p95":percentile(values,.95)} if values else None
+    arms[arm]={"measuredFrames":len(sample),"metrics":metrics}
+common=["layoutNs","paintNs","encodeNs","quickJsEvaluationNs","quickJsResidualNs","nativeResultExtractionNs",
+        "bridgeRoundTripNs","parseNs","canvasDrawNs","javaReceiptToParseStartNs","parseEndToCanvasStartNs","payloadBytes","commandCount"]
+deltas={}
+for key in common:
+    j=arms["json"]["metrics"][key]["p50"]; b=arms["binary"]["metrics"][key]["p50"]
+    deltas[key]={"binaryMinusJsonP50":b-j,"percentVsJsonP50":None if j==0 else (b-j)*100/j}
+summary={"schema":"aurora-native-graphics-ab-summary-v1","sourceCommit":sys.argv[6],"runUrl":sys.argv[7],
+ "device":report["device"],"os":report["os"],"fingerprint":report["fingerprint"],"runtime":report["runtime"],
+ "viewport":report["viewport"],"blockOrder":report["blockOrder"],"warmupFramesPerArm":report["warmupFramesPerArm"],
+ "measuredFramesPerArm":report["measuredFramesPerArm"],"acceptedFramesPerArm":report["acceptedFramesPerArm"],
+ "droppedFrames":report["droppedFrames"],"refusedFrames":report["refusedFrames"],"arms":arms,"binaryMinusJsonP50":deltas,
+ "memory":report["memory"],"equivalence":report["equivalence"],"portableMalformedRejected":report["portableMalformedRejected"]}
+report["summary"]=summary
+Path(sys.argv[2]).write_text(json.dumps(report,indent=2)+"\n",encoding="utf-8")
+Path(sys.argv[4]).write_text(json.dumps(summary,indent=2)+"\n",encoding="utf-8")
+csv_path=Path(sys.argv[3]); columns=["arm","block","frameId","warmup","reachedCanvas"]+list(keys)
+with csv_path.open("w",newline="",encoding="utf-8") as out:
+    writer=csv.DictWriter(out,fieldnames=columns);writer.writeheader()
+    for f in frames:writer.writerow({key:f.get(key) for key in columns})
+Path(sys.argv[5]).write_text(sys.argv[7]+"\n",encoding="utf-8")
 PY
-sha256sum "$output_dir/aurora-native-frame-measurement.json" > "$output_dir/aurora-native-frame-measurement.json.sha256"
-sha256sum -c "$output_dir/aurora-native-frame-measurement.json.sha256"
+sha256sum "$output_dir/aurora-native-graphics-ab.json" "$output_dir/aurora-native-graphics-ab.csv" \
+  "$output_dir/aurora-native-graphics-ab-summary.json" "$output_dir/graphics-ab-run-links.txt" \
+  > "$output_dir/aurora-native-graphics-ab.sha256"
+sha256sum -c "$output_dir/aurora-native-graphics-ab.sha256"
 
 echo "Aurora smoke: starting instrumentation"
 timeout --foreground 240s adb shell am instrument -w -r \

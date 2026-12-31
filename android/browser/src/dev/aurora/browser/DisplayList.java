@@ -23,6 +23,9 @@ import org.json.JSONObject;
 import org.json.JSONTokener;
 
 import java.util.ArrayList;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
@@ -411,6 +414,23 @@ public final class DisplayList {
     public volatile long bridgeNs = -1;
     public volatile long parseNs = -1;
     public volatile long drawNs = -1;
+    public volatile long quickJsEvaluationNs = -1;
+    public volatile long quickJsResidualNs = -1;
+    public volatile long nativeResultExtractionNs = -1;
+    public volatile long jniAllocationTransferNs = -1;
+    public volatile long javaCallStartMonotonicNs = -1;
+    public volatile long javaReceiptMonotonicNs = -1;
+    public volatile long nativeReturnMonotonicNs = -1;
+    public volatile String nativeResultConversionKind = "unavailable";
+    public volatile long javaParseStartMonotonicNs = -1;
+    public volatile long javaParseEndMonotonicNs = -1;
+    public volatile long nativeEvaluationStartMonotonicNs = -1;
+    public volatile long nativeEvaluationEndMonotonicNs = -1;
+    public volatile long nativeExtractionStartMonotonicNs = -1;
+    public volatile long nativeExtractionEndMonotonicNs = -1;
+    public volatile long jniTransferStartMonotonicNs = -1;
+    public volatile long jniTransferEndMonotonicNs = -1;
+    public volatile int portableGuardRejections;
     public volatile long bridgeStartMonotonicNs = -1;
     public volatile long bridgeEndMonotonicNs = -1;
     public volatile long parseStartMonotonicNs = -1;
@@ -455,6 +475,81 @@ public final class DisplayList {
     static DisplayList parsePortableForTest(byte[] bytes, int generation, int width, int height) {
         List<PortableDisplayListFormat.Record> records =
                 PortableDisplayListFormat.decode(bytes, generation, width, height);
+        return buildPortableList(records, 0, -1, -1, -1, bytes.length);
+    }
+
+    /** Query-gated AGBF metadata envelope followed by an unchanged AGDL/1 frame. */
+    static DisplayList parsePortableFrame(byte[] bytes, int expectedWidth, int expectedHeight) {
+        if (bytes == null || bytes.length < 64 || bytes.length > 1_048_608) {
+            throw new IllegalArgumentException("AGBF: bounded frame size");
+        }
+        ByteBuffer header = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN);
+        if (header.getInt() != 0x46424741 || header.getInt() != 1 || header.getInt() != bytes.length) {
+            throw new IllegalArgumentException("AGBF: header/version/length");
+        }
+        int frameId = header.getInt();
+        long layoutNs = Integer.toUnsignedLong(header.getInt());
+        long paintNs = Integer.toUnsignedLong(header.getInt());
+        long encodeNs = Integer.toUnsignedLong(header.getInt());
+        int expectedCommands = header.getInt();
+        if (frameId <= 0 || layoutNs <= 0 || paintNs <= 0 || encodeNs <= 0 || expectedCommands < 0) {
+            throw new IllegalArgumentException("AGBF: invalid frame metadata");
+        }
+        List<PortableDisplayListFormat.Record> records = PortableDisplayListFormat.decode(bytes, 32,
+                bytes.length - 32, frameId, expectedWidth, expectedHeight);
+        DisplayList parsed = buildPortableList(records, frameId, layoutNs, paintNs, encodeNs, bytes.length);
+        if (parsed.commands().size() != expectedCommands) {
+            parsed.recycleTransientResources();
+            throw new IllegalArgumentException("AGBF: command count mismatch");
+        }
+        return parsed;
+    }
+
+    /** Instrumentation-only malformed transport probes against the exact Activity payload. */
+    static int verifyPortableFrameRejections(byte[] bytes, int width, int height) {
+        if (bytes == null || bytes.length < 64) throw new AssertionError("Missing live AGDL frame for guard probes");
+        int rejected = 0;
+        byte[] truncated = Arrays.copyOf(bytes, bytes.length - 1);
+        if (portableRejects(truncated, width, height)) rejected++; else throw new AssertionError("Truncated AGBF admitted");
+        byte[] stale = bytes.clone();
+        ByteBuffer.wrap(stale).order(ByteOrder.LITTLE_ENDIAN).putInt(12, 0x7ffffffe);
+        if (portableRejects(stale, width, height)) rejected++; else throw new AssertionError("Stale AGBF/AGDL generation admitted");
+        byte[] duplicateResource = bytes.clone();
+        ByteBuffer duplicateView = ByteBuffer.wrap(duplicateResource).order(ByteOrder.LITTLE_ENDIAN);
+        int recordCount = duplicateView.getInt(44);
+        int cursor = 64;
+        int firstResourceId = -1;
+        boolean changed = false;
+        for (int index = 0; index < recordCount; index++) {
+            int operation = duplicateView.getInt(cursor);
+            int payloadWords = duplicateView.getInt(cursor + 4);
+            if (operation == PortableDisplayListFormat.DEFINE && payloadWords == 3) {
+                if (firstResourceId < 0) firstResourceId = duplicateView.getInt(cursor + 8);
+                else {
+                    duplicateView.putInt(cursor + 8, firstResourceId);
+                    changed = true;
+                    break;
+                }
+            }
+            cursor += 8 + payloadWords * 4;
+        }
+        if (changed && portableRejects(duplicateResource, width, height)) rejected++;
+        else throw new AssertionError("Duplicate AGDL resource ID admitted");
+        return rejected;
+    }
+
+    private static boolean portableRejects(byte[] bytes, int width, int height) {
+        try {
+            DisplayList parsed = parsePortableFrame(bytes, width, height);
+            parsed.recycleTransientResources();
+            return false;
+        } catch (IllegalArgumentException expected) {
+            return true;
+        }
+    }
+
+    private static DisplayList buildPortableList(List<PortableDisplayListFormat.Record> records, int frameId,
+                                                  long layoutNs, long paintNs, long encodeNs, int payloadBytes) {
         List<Command> output = new ArrayList<>();
         Map<Integer, Integer> colors = new HashMap<>();
         String[] verbs = {"M", "L", "Q", "C", "Z"};
@@ -495,11 +590,30 @@ public final class DisplayList {
                             r.u(start) == 1 ? Path.FillType.EVEN_ODD : Path.FillType.WINDING,
                             Paint.Cap.BUTT, Paint.Join.MITER, null, 0, 0, 0, 0, 0, 0, null);
                     break;
+                case PortableDisplayListFormat.STROKE: {
+                    int dashCount = r.u(7), pathAt = 8 + dashCount;
+                    List<PathSegment> path = new ArrayList<>();
+                    for (int i = 0; i < r.u(pathAt); i++) {
+                        int p = pathAt + 1 + i * 7;
+                        path.add(new PathSegment(verbs[r.u(p)], r.f(p+1), r.f(p+2), r.f(p+3),
+                                r.f(p+4), r.f(p+5), r.f(p+6)));
+                    }
+                    float[] dash = new float[dashCount];
+                    for (int i = 0; i < dashCount; i++) dash[i] = r.f(8 + i);
+                    Paint.Cap cap = r.u(3) == 1 ? Paint.Cap.ROUND : r.u(3) == 2 ? Paint.Cap.SQUARE : Paint.Cap.BUTT;
+                    Paint.Join join = r.u(4) == 1 ? Paint.Join.ROUND : r.u(4) == 2 ? Paint.Join.BEVEL : Paint.Join.MITER;
+                    command = new Command(Operation.PATH, 0, 0, r.f(2), 0, 0, 0, 1, colors.get(r.u(0)),
+                            null, 0, null, 400, false, Paint.Align.LEFT, "alphabetic", false, false, path, true,
+                            Path.FillType.WINDING, cap, join, null, 0, 0, 0, 0, 0, 0, null, null,
+                            dash, r.f(6));
+                    command.miterLimit = r.f(5);
+                    break;
+                }
                 default: throw new AssertionError("validated AGDL opcode");
             }
             output.add(command);
         }
-        return new DisplayList(output);
+        return new DisplayList(output, frameId, layoutNs, paintNs, encodeNs, payloadBytes);
     }
 
     /** Parse one JSON array. The bridge should call this once per frame, not per command. */

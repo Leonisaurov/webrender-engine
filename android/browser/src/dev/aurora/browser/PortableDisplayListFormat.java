@@ -10,7 +10,7 @@ import java.util.Set;
 
 /** AGDL/1 experimental wire decoder. No Android, JNI, QuickJS, or Canvas dependencies. */
 final class PortableDisplayListFormat {
-    static final int DEFINE = 1, RELEASE = 2, CLEAR = 3, RECT = 4, FILL = 5, CLIP = 6, SAVE = 7, RESTORE = 8;
+    static final int DEFINE = 1, RELEASE = 2, CLEAR = 3, RECT = 4, FILL = 5, CLIP = 6, SAVE = 7, RESTORE = 8, STROKE = 13;
     private static final int[] ARITY = {2, 2, 4, 6, 0};
     private static final int MAX_BYTES = 1_048_576, MAX_RECORDS = 10_000, MAX_RESOURCES = 1024;
     private static final int MAX_PATH_SEGMENTS = 4096, MAX_TOTAL_SEGMENTS = 16_384, MAX_DEPTH = 128;
@@ -44,11 +44,16 @@ final class PortableDisplayListFormat {
     }
     /** The caller provides the live document/surface generation and exact target dimensions. */
     static List<Record> decode(byte[] bytes, int generation, int width, int height) {
+        return decode(bytes, 0, bytes == null ? 0 : bytes.length, generation, width, height);
+    }
+    /** Decode an owned subrange without creating an intermediate byte-array copy. */
+    static List<Record> decode(byte[] bytes, int offset, int length, int generation, int width, int height) {
         require(generation > 0 && width > 0 && width <= 4096 && height > 0 && height <= 4096
                 && (long)width * height <= 8_388_608L, "target");
-        require(bytes != null && bytes.length >= 32 && bytes.length <= MAX_BYTES && bytes.length % 4 == 0, "frame size");
-        ByteBuffer b = ByteBuffer.wrap(bytes.clone()).order(ByteOrder.LITTLE_ENDIAN);
-        require(b.getInt() == 0x4c444741 && b.getInt() == 1 && b.getInt() == bytes.length / 4, "header");
+        require(bytes != null && offset >= 0 && length >= 32 && length <= MAX_BYTES
+                && offset <= bytes.length - length && length % 4 == 0, "frame size");
+        ByteBuffer b = ByteBuffer.wrap(bytes, offset, length).slice().asReadOnlyBuffer().order(ByteOrder.LITTLE_ENDIAN);
+        require(b.getInt() == 0x4c444741 && b.getInt() == 1 && b.getInt() == length / 4, "header");
         int count = b.getInt();
         require(count >= 0 && count <= MAX_RECORDS && b.getInt() == generation
                 && b.getInt() == width && b.getInt() == height && b.getInt() == 0, "header target/count");
@@ -95,6 +100,31 @@ final class PortableDisplayListFormat {
                         }
                     }
                     break;
+                case STROKE: {
+                    require(n >= 16, "stroke length"); ref(r, generation);
+                    require(live.contains(r.u(0)), "released/undefined stroke paint");
+                    float width = r.f(2), miterLimit = r.f(5), dashOffset = r.f(6);
+                    int cap = r.u(3), join = r.u(4), dashCount = r.u(7);
+                    require(Float.isFinite(width) && width > 0 && Float.isFinite(miterLimit) && miterLimit > 0
+                            && Float.isFinite(dashOffset) && cap <= 2 && join <= 2 && dashCount <= 256, "stroke state");
+                    for (int i = 0; i < dashCount; i++) {
+                        float dash = r.f(8 + i); require(Float.isFinite(dash) && dash >= 0, "stroke dash");
+                    }
+                    int pathAt = 8 + dashCount;
+                    int segments = r.u(pathAt);
+                    require(segments >= 1 && segments <= MAX_PATH_SEGMENTS
+                            && n == 9 + dashCount + segments * 7, "stroke path length");
+                    total += segments; require(total <= MAX_TOTAL_SEGMENTS, "total path budget");
+                    for (int i = 0; i < segments; i++) {
+                        int offset = pathAt + 1 + i * 7, verb = r.u(offset);
+                        require(verb >= 0 && verb < ARITY.length && (i != 0 || verb == 0), "stroke path verb");
+                        for (int j = 0; j < 6; j++) {
+                            if (j < ARITY[verb]) coordinate(r.f(offset + 1 + j));
+                            else require(r.u(offset + 1 + j) == 0, "reserved stroke path word");
+                        }
+                    }
+                    break;
+                }
                 case SAVE: require(n == 0 && ++depth <= MAX_DEPTH, "save depth"); break;
                 case RESTORE: require(n == 0 && --depth >= 0, "restore underflow"); break;
                 default: throw new IllegalArgumentException("AGDL/1: unknown opcode");

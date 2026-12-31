@@ -5,6 +5,7 @@ import android.graphics.Color;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.Arrays;
+import java.util.List;
 
 /** Explicit instrumentation-only native Canvas comparison of the same AGDL fixture as Chromium. */
 public final class PortableGraphicsFixture {
@@ -75,4 +76,40 @@ public final class PortableGraphicsFixture {
                 +" jsonDecodeNs="+Arrays.toString(jsonDecode)+" binaryDecodeNs="+Arrays.toString(binaryDecode)
                 +" jsonReplayNs="+Arrays.toString(jsonReplay)+" binaryReplayNs="+Arrays.toString(binaryReplay);
     }
+
+    /** Compare the two real Activity display lists by command geometry and Android Canvas pixels. */
+    public static String compareMeasuredFrames(DisplayList json, DisplayList binary, int width, int height) {
+        require(json != null && binary != null, "matched JSON/binary Activity display lists are present");
+        List<DisplayList.Command> left = json.commands(), right = binary.commands();
+        require(left.size() == right.size(), "matched command counts");
+        for (int index = 0; index < left.size(); index++) {
+            DisplayList.Command a = left.get(index), b = right.get(index);
+            require(a.operation == b.operation && a.color == b.color, "draw order/op/color at " + index);
+            require(near(a.x,b.x) && near(a.y,b.y) && near(a.width,b.width) && near(a.height,b.height)
+                    && near(a.alpha,b.alpha), "geometry/alpha at " + index);
+            require(Arrays.equals(a.transform,b.transform), "transform at " + index);
+            require(a.pathSegments.size() == b.pathSegments.size(), "path segment count at " + index);
+            for (int segment = 0; segment < a.pathSegments.size(); segment++) {
+                DisplayList.PathSegment p = a.pathSegments.get(segment), q = b.pathSegments.get(segment);
+                require(p.verb.equals(q.verb) && near(p.x1,q.x1) && near(p.y1,q.y1)
+                        && near(p.x2,q.x2) && near(p.y2,q.y2) && near(p.x3,q.x3) && near(p.y3,q.y3),
+                        "path segment at " + index + "/" + segment);
+            }
+        }
+        Bitmap jsonBitmap = null, binaryBitmap = null;
+        try {
+            jsonBitmap = AuroraSurfaceView.renderForFixtureTest(json, width, height);
+            binaryBitmap = AuroraSurfaceView.renderForFixtureTest(binary, width, height);
+            int[] a = new int[width * height], b = new int[width * height];
+            jsonBitmap.getPixels(a,0,width,0,0,width,height);
+            binaryBitmap.getPixels(b,0,width,0,0,width,height);
+            require(Arrays.equals(a,b), "matched native Canvas pixels");
+        } finally {
+            if (jsonBitmap != null) jsonBitmap.recycle();
+            if (binaryBitmap != null) binaryBitmap.recycle();
+        }
+        return "AGDL_ACTIVITY_AB_EQUIVALENT commands=" + left.size() + " pixels=" + width * height;
+    }
+
+    private static boolean near(float a, float b) { return Math.abs(a-b) <= 0.00001f; }
 }

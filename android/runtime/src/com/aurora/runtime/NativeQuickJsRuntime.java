@@ -408,14 +408,43 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
     public String evaluate(String source, String filename, long timeBudgetMs) {
         requireOwnerAndOpen();
         if (source == null) throw new NullPointerException("source");
-        return nativeEvaluate(handle, source, filename == null ? "<page>" : filename, timeBudgetMs, false);
+        return (String) nativeEvaluate(handle, source, filename == null ? "<page>" : filename,
+                timeBudgetMs, false, false, false);
     }
 
     /** Evaluates source and drains QuickJS jobs until its returned Promise settles. */
     public String evaluateAwaitingPromise(String source, String filename, long timeBudgetMs) {
         requireOwnerAndOpen();
         if (source == null) throw new NullPointerException("source");
-        return nativeEvaluate(handle, source, filename == null ? "<page>" : filename, timeBudgetMs, true);
+        return (String) nativeEvaluate(handle, source, filename == null ? "<page>" : filename,
+                timeBudgetMs, true, false, false);
+    }
+
+    public static final class MeasuredEvaluation {
+        public final Object value;
+        public final long javaCallStartNs;
+        public final long javaReceiptNs;
+        public final long[] nativeStages;
+        MeasuredEvaluation(Object value, long javaCallStartNs, long javaReceiptNs, long[] nativeStages) {
+            this.value = value;
+            this.javaCallStartNs = javaCallStartNs;
+            this.javaReceiptNs = javaReceiptNs;
+            this.nativeStages = nativeStages;
+        }
+    }
+
+    /** Query-gated Android frame path with monotonic JNI/QuickJS attribution. */
+    public MeasuredEvaluation evaluateMeasured(String source, String filename, long timeBudgetMs, boolean binary) {
+        requireOwnerAndOpen();
+        if (source == null) throw new NullPointerException("source");
+        long started = System.nanoTime();
+        Object[] traced = (Object[]) nativeEvaluate(handle, source, filename == null ? "<page>" : filename,
+                timeBudgetMs, true, binary, true);
+        long received = System.nanoTime();
+        if (traced == null || traced.length != 2 || !(traced[1] instanceof long[])) {
+            throw new IllegalStateException("Native graphics timing envelope is missing");
+        }
+        return new MeasuredEvaluation(traced[0], started, received, (long[]) traced[1]);
     }
 
     public String evaluate(String source) {
@@ -1795,7 +1824,8 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
     private static native long nativeCreate(long memoryLimitBytes, long stackLimitBytes,
                                            long guestMemoryLimitBytes, long guestStackLimitBytes,
                                            long guestTimeBudgetMs);
-    private static native String nativeEvaluate(long handle, String source, String filename, long timeBudgetMs, boolean awaitPromise);
+    private static native Object nativeEvaluate(long handle, String source, String filename, long timeBudgetMs,
+                                                boolean awaitPromise, boolean binaryResult, boolean instrumented);
     private static native String nativeMemoryUsage(long handle);
     private static native void nativeDestroy(long handle);
 }
