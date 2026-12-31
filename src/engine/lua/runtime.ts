@@ -4,7 +4,7 @@ import { LuaCanvas2DState } from './canvas2d';
 import { LuaTextTrackState, LuaTextTrack } from './text-tracks';
 import {HOST_REGEX_MAX_UTF8_BYTES} from '../scripting/host-regex-profile';
 import { LuaRawMediaBytes,MAX_BASE64_LOOP_UTF8_BYTES } from './base64-loop';
-import { LuaAudioState,LuaAudioAwait } from './audio';
+import { LuaAudioState,LuaAudioAwait,LuaAudioEventTarget } from './audio';
 import { LuaMediaStreamState, LuaMediaStreamEventTarget, MAX_LUA_MEDIA_APPEND_BYTES } from './media-streams';
 import { LUA_CANVAS_MAX_PIXEL_SEQUENCE } from '../graphics/lua-canvas2d-profile';
 import { EngineEvent, EngineHashChangeEvent, EnginePopStateEvent, dispatchEvent as dispatchDomEvent } from '../events/events';
@@ -58,7 +58,7 @@ interface LuaWasmModule {
 }
 
 interface ListenerRecord {
-  target: DomNode | LuaWindowFacade | LuaMediaQueryListFacade | LuaTextTrack | LuaMediaStreamEventTarget;
+  target: DomNode | LuaWindowFacade | LuaMediaQueryListFacade | LuaTextTrack | LuaMediaStreamEventTarget | LuaAudioEventTarget;
   type: string;
   callback: LuaFunctionToken;
   capture: boolean;
@@ -863,7 +863,7 @@ export class LuaScriptRuntime implements LuaBindingContext {
     }
     this.retainFunction(fn);
     const record: ListenerRecord = {
-      target: target as DomNode | LuaWindowFacade | LuaMediaQueryListFacade | LuaTextTrack | LuaMediaStreamEventTarget,
+      target: target as DomNode | LuaWindowFacade | LuaMediaQueryListFacade | LuaTextTrack | LuaMediaStreamEventTarget | LuaAudioEventTarget,
       type,
       callback: fn,
       capture,
@@ -892,15 +892,15 @@ export class LuaScriptRuntime implements LuaBindingContext {
       if (target instanceof DomNode) {
         attachAttempted = true;
         target.addEventListener(type, record.wrapper, options);
-      } else if((target instanceof LuaTextTrack || target instanceof LuaMediaStreamEventTarget)){attachAttempted=true;target.addEventListener(type,record.wrapper);}
+      } else if((target instanceof LuaTextTrack || target instanceof LuaMediaStreamEventTarget || target instanceof LuaAudioEventTarget)){attachAttempted=true;target.addEventListener(type,record.wrapper);}
       this.listenerRecords.add(record);
       if (target instanceof LuaMediaQueryListFacade && !this.activeMediaQueryLists.has(target)) {
         target.lastMatches = this.engine.evaluateMediaQuery(target.media);
         this.activeMediaQueryLists.add(target);
       }
     } catch (error) {
-      if (attachAttempted && (target instanceof DomNode || (target instanceof LuaTextTrack || target instanceof LuaMediaStreamEventTarget))) {
-        try { (target instanceof LuaTextTrack || target instanceof LuaMediaStreamEventTarget)?target.removeEventListener(type,record.wrapper):target.removeEventListener(type, record.wrapper, { capture }); } catch { /* Preserve the registration failure. */ }
+      if (attachAttempted && (target instanceof DomNode || (target instanceof LuaTextTrack || target instanceof LuaMediaStreamEventTarget || target instanceof LuaAudioEventTarget))) {
+        try { (target instanceof LuaTextTrack || target instanceof LuaMediaStreamEventTarget || target instanceof LuaAudioEventTarget)?target.removeEventListener(type,record.wrapper):target.removeEventListener(type, record.wrapper, { capture }); } catch { /* Preserve the registration failure. */ }
       }
       this.listenerRecords.delete(record);
       this.releaseFunction(fn);
@@ -2690,6 +2690,7 @@ export class LuaScriptRuntime implements LuaBindingContext {
       && !(value instanceof DomNode)
       && !(value instanceof LuaTextTrack)
       && !(value instanceof LuaMediaStreamEventTarget)
+      && !(value instanceof LuaAudioEventTarget)
       && !(value && typeof value === 'object' && '__auroraLuaWindow' in value)) {
       throw new Error('expected EventTarget userdata');
     }
@@ -3094,7 +3095,7 @@ export class LuaScriptRuntime implements LuaBindingContext {
     try {
       if (record.target instanceof DomNode) {
         record.target.removeEventListener(record.type, record.wrapper, { capture: record.capture });
-      }else if((record.target instanceof LuaTextTrack || record.target instanceof LuaMediaStreamEventTarget))record.target.removeEventListener(record.type,record.wrapper);
+      }else if((record.target instanceof LuaTextTrack || record.target instanceof LuaMediaStreamEventTarget || record.target instanceof LuaAudioEventTarget))record.target.removeEventListener(record.type,record.wrapper);
     } finally {
       this.releaseFunction(record.callback);
     }

@@ -43,7 +43,7 @@ const argumentTypes = new Set<WebIDLTypeName>([
   'EventListener?', 'EventListenerOptions?', 'MutationObserverOptions?', 'sequence<Node>', 'sequence<Element>',
 ]);
 const expectedParents: Record<string, string | undefined> = {
-  AudioContext:undefined, AudioNode:undefined, AudioParam:undefined, AudioBuffer:undefined,
+  AudioContext:undefined, AudioNode:undefined, AudioParam:undefined, AudioBuffer:undefined, OfflineAudioCompletionEvent:'Event',
   Base64LoopResult:undefined,
   MediaSource:undefined,SourceBuffer:undefined,SourceBufferList:undefined,MediaTimeRanges:undefined,
   HTMLMediaElement:'Element',MediaError:undefined,TextTrackList:undefined,TextTrack:undefined,TextTrackCueList:undefined,TextTrackCue:undefined,

@@ -520,10 +520,11 @@ export const AURORA_WEB_IDL: readonly WebIDLInterface[] = [
       attr('currentTime','double','AudioContext.currentTime'),attr('sampleRate','double','AudioContext.sampleRate'),
       attr('state','DOMString','AudioContext.state'),attr('contextType','DOMString','AudioContext.contextType'),attr('destination','AudioNode','AudioContext.destination'),
     ],operations:[
-      op('createGain','AudioContext.createGain','AudioNode'),op('createOscillator','AudioContext.createOscillator','AudioNode'),op('createBufferSource','AudioContext.createBufferSource','AudioNode'),
+      op('createAnalyser','AudioContext.createAnalyser','AudioNode'),op('createGain','AudioContext.createGain','AudioNode'),op('createOscillator','AudioContext.createOscillator','AudioNode'),op('createBufferSource','AudioContext.createBufferSource','AudioNode'),
       op('createBuffer','AudioContext.createBuffer','AudioBuffer',arg('channels','unsigned long'),arg('length','unsigned long'),arg('sampleRate','double')),
       op('startRendering','AudioContext.startRendering','AudioAwaitable'),op('decodeAudioData','AudioContext.decodeAudioData','AudioAwaitable',arg('bytes','AudioPCMBytes')),
       ...['resume','suspend','close'].map(name=>op(name,'AudioContext.'+name,'AudioAwaitable')),
+      ...['addEventListener','removeEventListener'].map(name=>op(name,'AudioContext.'+name,'void',arg('type','DOMString'),arg('callback','EventListener?'),arg('options','EventListenerOptions?',true))),
     ],
   },
   {
@@ -531,13 +532,19 @@ export const AURORA_WEB_IDL: readonly WebIDLInterface[] = [
       attr('context','AudioContext','AudioNode.context'),attr('nodeType','DOMString','AudioNode.nodeType'),
       attr('type','DOMString','AudioNode.type','AudioNode.type'),attr('gain','AudioParam','AudioNode.gain'),attr('frequency','AudioParam','AudioNode.frequency'),attr('detune','AudioParam','AudioNode.detune'),attr('playbackRate','AudioParam','AudioNode.playbackRate'),
       attr('buffer','AudioBuffer?','AudioNode.buffer','AudioNode.buffer'),
+      attr('fftSize','unsigned long','AudioNode.fftSize','AudioNode.fftSize'),attr('smoothingTimeConstant','double','AudioNode.smoothingTimeConstant','AudioNode.smoothingTimeConstant'),attr('frequencyBinCount','unsigned long','AudioNode.frequencyBinCount'),
     ],operations:[
       op('connect','AudioNode.connect','AudioNode',arg('destination','AudioNode'),arg('output','unsigned long',true),arg('input','unsigned long',true)),
       op('disconnect','AudioNode.disconnect','void'),op('start','AudioNode.start','void',arg('when','double',true),arg('offset','double',true),arg('duration','double',true)),
       op('stop','AudioNode.stop','void',arg('when','double',true)),
+      op('getByteFrequencyBytes','AudioNode.getByteFrequencyBytes','AudioPCMBytes',arg('length','unsigned long')),
+      op('getFloatTimeDomainBytes','AudioNode.getFloatTimeDomainBytes','AudioPCMBytes',arg('length','unsigned long')),
+      ...['addEventListener','removeEventListener'].map(name=>op(name,'AudioNode.'+name,'void',arg('type','DOMString'),arg('callback','EventListener?'),arg('options','EventListenerOptions?',true))),
     ],
   },
   {
+    name:'OfflineAudioCompletionEvent',inherits:'Event',attributes:[attr('renderedBuffer','AudioBuffer','OfflineAudioCompletionEvent.renderedBuffer')],operations:[],
+  },{
     name:'AudioParam',attributes:[attr('value','double','AudioParam.value','AudioParam.value'),attr('defaultValue','double','AudioParam.defaultValue')],operations:[
       ...['setValueAtTime','linearRampToValueAtTime','exponentialRampToValueAtTime'].map(name=>op(name,'AudioParam.'+name,'AudioParam',arg('value','double'),arg('time','double'))),
     ],

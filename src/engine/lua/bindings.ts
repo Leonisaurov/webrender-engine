@@ -31,7 +31,7 @@ type DOMRectReadOnlySnapshot = ClientRect & { x?: number; y?: number; top?: numb
 import { innerTextFor } from '../layout/inner-text';
 import { LuaCanvas2DContext, LuaCanvasGradient, LuaCanvasImageData, LuaCanvasPixelData, LuaCanvasMatrix, type LuaCanvas2DState } from './canvas2d';
 import { LuaBase64LoopResult, type Base64LoopProfile } from './base64-loop';
-import { LuaAudioContext,LuaAudioNode,LuaAudioParam,LuaAudioBuffer,type LuaAudioState } from './audio';
+import { LuaAudioContext,LuaAudioNode,LuaAudioParam,LuaAudioBuffer,LuaAudioCompletionEvent,type LuaAudioState } from './audio';
 import { LuaMediaSource, LuaSourceBuffer, LuaSourceBufferList, LuaMediaTimeRanges, type LuaMediaStreamState } from './media-streams';
 import { LuaTextTrackList, LuaTextTrack, LuaTextTrackCueList, LuaTextTrackCue, type LuaTextTrackState } from './text-tracks';
 import { CANVAS_METHODS, CANVAS_PROPS } from '../graphics/lua-canvas2d-profile';
@@ -438,6 +438,7 @@ export function interfaceForHost(value: unknown): WebIDLInterface | undefined {
   if (value instanceof LuaURLFacade) return findInterface('URL');
   if (value instanceof EngineHashChangeEvent) return findInterface('HashChangeEvent');
   if (value instanceof EnginePopStateEvent) return findInterface('PopStateEvent');
+  if (value instanceof LuaAudioCompletionEvent) return findInterface('OfflineAudioCompletionEvent');
   if (value instanceof EngineEvent) return findInterface('Event');
   if (value instanceof DomNode) return findInterface('Node');
   if (value && typeof value === 'object' && '__auroraLuaWindow' in value) return findInterface('Window');
@@ -1222,6 +1223,7 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
   'AudioContext.createGain':target=>(target as LuaAudioContext).createGain(),
   'AudioContext.createOscillator':target=>(target as LuaAudioContext).createOscillator(),
   'AudioContext.createBufferSource':target=>(target as LuaAudioContext).createBufferSource(),
+  'AudioContext.createAnalyser':target=>(target as LuaAudioContext).createAnalyser(),
   'AudioContext.createBuffer':(target,args)=>(target as LuaAudioContext).createBuffer(Number(args[0]),Number(args[1]),Number(args[2])),
   'AudioContext.startRendering':target=>(target as LuaAudioContext).startRendering(),
   'AudioContext.decodeAudioData':(target,args)=>(target as LuaAudioContext).decodeAudioData(args[0] as Uint8Array<ArrayBuffer>),
@@ -1229,6 +1231,16 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
   ...Object.fromEntries(['context','nodeType','gain','frequency','detune','playbackRate'].map(name=>['AudioNode.'+name,(target:any)=>target[name]])),
   'AudioNode.type':(target,args)=>args.length?(target.type=String(args[0])):target.type,
   'AudioNode.buffer':(target,args)=>args.length?(target.buffer=args[0]):target.buffer,
+  'AudioNode.fftSize':(target,args)=>args.length?(target.fftSize=Number(args[0])):target.fftSize,
+  'AudioNode.smoothingTimeConstant':(target,args)=>args.length?(target.smoothingTimeConstant=Number(args[0])):target.smoothingTimeConstant,
+  'AudioNode.frequencyBinCount':target=>target.frequencyBinCount,
+  'AudioNode.getByteFrequencyBytes':(target,args)=>target.getByteFrequencyBytes(Number(args[0])),
+  'AudioNode.getFloatTimeDomainBytes':(target,args)=>target.getFloatTimeDomainBytes(Number(args[0])),
+  'OfflineAudioCompletionEvent.renderedBuffer':target=>target.renderedBuffer,
+  ...Object.fromEntries(['AudioContext','AudioNode'].flatMap(iface=>[
+    [iface+'.addEventListener',(target:any,args:unknown[],context:LuaBindingContext)=>context.addEventListener(target,String(args[0]),(args[1]??null) as LuaValue|null,args[2])],
+    [iface+'.removeEventListener',(target:any,args:unknown[],context:LuaBindingContext)=>context.removeEventListener(target,String(args[0]),(args[1]??null) as LuaValue|null,args[2])],
+  ])),
   'AudioNode.connect':(target,args)=>(target as LuaAudioNode).connect(args[0] as LuaAudioNode,args[1] as number|undefined,args[2] as number|undefined),
   'AudioNode.disconnect':target=>(target as LuaAudioNode).disconnect(),
   'AudioNode.start':(target,args)=>(target as LuaAudioNode).start(args[0] as number|undefined,args[1] as number|undefined,args[2] as number|undefined),

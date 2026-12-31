@@ -3,6 +3,7 @@
  * This initial slice covers offline render/decode, buffer identity, gain and
  * oscillator/buffer-source graph operations. It does not claim live events or
  * the complete Web Audio DOM interface. */
+import { EngineEvent } from '../events/events';
 import type { AudioRegistry } from '../media/audio';
 import { LuaRawMediaBytes } from './base64-loop';
 export class LuaAudioAwait {
@@ -11,6 +12,7 @@ export class LuaAudioAwait {
 export class LuaAudioState {
   private readonly document:object;
   private disposed=false;
+  private unsubscribe?:()=>void;
   private readonly contexts=new Map<number,LuaAudioContext>();
   private readonly nodes=new Map<number,LuaAudioNode>();
   private readonly params=new Map<number,LuaAudioParam>();
@@ -20,6 +22,11 @@ export class LuaAudioState {
   private registry():AudioRegistry{
     this.assertActive();const r=this.engine.media?.audio as AudioRegistry|undefined;
     if(!r?.available)throw new Error('Web Audio unavailable on this platform');
+    this.unsubscribe??=r.subscribe((id,event)=>{
+      if(this.disposed||this.engine.document!==this.document)return;
+      if(event==='reset'){this.contexts.clear();this.nodes.clear();this.params.clear();this.buffers.clear();return;}
+      (this.contexts.get(id)??this.nodes.get(id))?.emit(event);
+    });
     return r;
   }
   invoke(id:number,method:string,args:unknown[]=[],bytes?:Uint8Array<ArrayBuffer>){return this.registry().invoke(id,method,args,bytes);}
@@ -42,14 +49,35 @@ export class LuaAudioState {
   node(id:number){let obj=this.nodes.get(id);if(!obj){obj=new LuaAudioNode(this,id);this.nodes.set(id,obj)}return obj;}
   param(id:number){let obj=this.params.get(id);if(!obj){obj=new LuaAudioParam(this,id);this.params.set(id,obj)}return obj;}
   buffer(id:number){let obj=this.buffers.get(id);if(!obj){obj=new LuaAudioBuffer(this,id);this.buffers.set(id,obj)}return obj;}
-  dispose(){this.disposed=true;this.contexts.clear();this.nodes.clear();this.params.clear();this.buffers.clear();}
+  dispose(){this.disposed=true;this.unsubscribe?.();this.unsubscribe=undefined;this.contexts.clear();this.nodes.clear();this.params.clear();this.buffers.clear();}
 }
 abstract class LuaAudioObject {
   constructor(protected readonly state:LuaAudioState,protected readonly id:number){}
   identity(state:LuaAudioState){this.state.assertActive();if(state!==this.state)throw new Error('Audio object belongs to another Lua runtime');return this.id;}
   protected call(method:string,args:unknown[]=[],bytes?:Uint8Array<ArrayBuffer>){return this.state.invoke(this.id,method,args,bytes);}
 }
-export class LuaAudioContext extends LuaAudioObject {
+export class LuaAudioCompletionEvent extends EngineEvent {
+  constructor(readonly renderedBuffer:LuaAudioBuffer){super('complete',{bubbles:false,cancelable:false})}
+}
+export class LuaAudioEventTarget extends LuaAudioObject {
+  private readonly listeners=new Map<string,Set<(event:EngineEvent)=>void>>();
+  constructor(state:LuaAudioState,id:number,private readonly eventNames:ReadonlySet<string>){super(state,id);}
+  addEventListener(type:string,callback:(event:EngineEvent)=>void){
+    this.state.assertActive();if(!this.eventNames.has(type))throw new Error('Web Audio event outside native profile: '+type);
+    let group=this.listeners.get(type);if(!group){group=new Set();this.listeners.set(type,group);}group.add(callback);
+  }
+  removeEventListener(type:string,callback:(event:EngineEvent)=>void){this.listeners.get(type)?.delete(callback);}
+  emit(type:string,completed?:LuaAudioBuffer){
+    if(!this.eventNames.has(type))return;
+    const group=this.listeners.get(type);if(!group?.size)return;
+    const event=completed?new LuaAudioCompletionEvent(completed):new EngineEvent(type,{bubbles:false,cancelable:false});
+    event.target=this;event.currentTarget=this;event.eventPhase=2;
+    try{for(const callback of [...group]){if(event.immediateStopped)break;if(group.has(callback))callback(event);}}
+    finally{event.currentTarget=null;event.eventPhase=0;}
+  }
+}
+export class LuaAudioContext extends LuaAudioEventTarget {
+  constructor(state:LuaAudioState,id:number){super(state,id,new Set(['statechange','complete']));}
   get currentTime(){return this.call('currentTime')}
   get sampleRate(){return this.call('sampleRate')}
   get stateName(){return this.call('state')}
@@ -58,12 +86,14 @@ export class LuaAudioContext extends LuaAudioObject {
   createGain(){return this.state.node(this.call('createGain') as number)}
   createOscillator(){return this.state.node(this.call('createOscillator') as number)}
   createBufferSource(){return this.state.node(this.call('createBufferSource') as number)}
+  createAnalyser(){return this.state.node(this.call('createAnalyser') as number)}
   createBuffer(channels:number,length:number,sampleRate:number){return this.state.createBuffer(channels,length,sampleRate)}
-  startRendering(){return new LuaAudioAwait(async()=>this.state.buffer(await this.state.asyncInvoke(this.id,'startRendering') as number))}
+  startRendering(){return new LuaAudioAwait(async()=>{const b=this.state.buffer(await this.state.asyncInvoke(this.id,'startRendering') as number);this.emit('complete',b);return b;})}
   decodeAudioData(bytes:Uint8Array<ArrayBuffer>){return new LuaAudioAwait(async()=>this.state.buffer(await this.state.asyncInvoke(this.id,'decodeAudioData',[],bytes) as number))}
   lifecycle(method:'resume'|'suspend'|'close'){return new LuaAudioAwait(()=>this.state.asyncInvoke(this.id,method))}
 }
-export class LuaAudioNode extends LuaAudioObject {
+export class LuaAudioNode extends LuaAudioEventTarget {
+  constructor(state:LuaAudioState,id:number){super(state,id,new Set(['ended']));}
   get context(){return this.state.context(this.call('context') as number)}
   get nodeType(){return this.call('nodeType')}
   get type():string{return this.call('type') as string}
@@ -72,6 +102,13 @@ export class LuaAudioNode extends LuaAudioObject {
   get frequency(){return this.state.param(this.call('frequency') as number)}
   get detune(){return this.state.param(this.call('detune') as number)}
   get playbackRate(){return this.state.param(this.call('playbackRate') as number)}
+  get fftSize():number{return this.call('fftSize') as number}
+  set fftSize(v:number){this.call('set:fftSize',[v]);}
+  get smoothingTimeConstant():number{return this.call('smoothingTimeConstant') as number}
+  set smoothingTimeConstant(v:number){this.call('set:smoothingTimeConstant',[v]);}
+  get frequencyBinCount(){return this.call('frequencyBinCount') as number;}
+  getByteFrequencyBytes(length:number){return new LuaRawMediaBytes(this.state.array(this.id,'getByteFrequencyData',[length]));}
+  getFloatTimeDomainBytes(length:number){return new LuaRawMediaBytes(this.state.array(this.id,'getFloatTimeDomainData',[length]));}
   get buffer(){const id=this.call('buffer') as number|null;return id===null?null:this.state.buffer(id)}
   set buffer(value:LuaAudioBuffer|null){
     if(value!==null&&!(value instanceof LuaAudioBuffer))throw new Error('Expected AudioBuffer');this.call('setBuffer',[value===null?null:value.identity(this.state)])

@@ -17,6 +17,12 @@ export class AudioRegistry {
   private identity=new WeakMap<object,number>();
   private sequence=0; private generation=0;private reserved=0;private samples=0;
   private sink:((id:number,event:string)=>void)|null=null;
+  private readonly subscribers=new Set<(id:number,event:string)=>void>();
+  subscribe(listener:(id:number,event:string)=>void){this.subscribers.add(listener);return ()=>this.subscribers.delete(listener);}
+  private notify(id:number,event:string){
+    this.sink?.(id,event);
+    for(const listener of [...this.subscribers])if(this.subscribers.has(listener))listener(id,event);
+  }
   private portableWavDecodes=0;private platformDecodes=0;
   get decodeStats(){return {portableWav:this.portableWavDecodes,platform:this.platformDecodes};}
   get available(){return typeof AudioContext!=='undefined'&&typeof OfflineAudioContext!=='undefined'}
@@ -26,7 +32,7 @@ export class AudioRegistry {
     const old=this.identity.get(value);if(old!==undefined&&this.entries.has(old))return old;
     const id=++this.sequence,rec:RecordEntry={kind,value,context,type,cleanup:[]};this.entries.set(id,rec);this.identity.set(value,id);
     const event=kind==='context'?'statechange':kind==='node'&&(type==='OscillatorNode'||type==='AudioBufferSourceNode')?'ended':null;
-    if(event){const target=value as EventTarget;const fn=()=>{if(this.entries.has(id))this.sink?.(id,event)};target.addEventListener(event,fn);rec.cleanup.push(()=>target.removeEventListener(event,fn))}
+    if(event){const target=value as EventTarget;const fn=()=>{if(this.entries.has(id))this.notify(id,event)};target.addEventListener(event,fn);rec.cleanup.push(()=>target.removeEventListener(event,fn))}
     return id;
   }
   private buffer(value:AudioBuffer,reserved=0){
@@ -203,6 +209,6 @@ export class AudioRegistry {
     for(const rec of this.entries.values())if(rec.kind==='context'&&rec.type==='AudioContext'){
       const c=rec.value as AudioContext;if(c.state!=='closed')void c.close().catch(()=>{});
     }
-    this.entries.clear();this.identity=new WeakMap();this.samples=0;this.reserved=0;this.portableWavDecodes=0;this.platformDecodes=0;this.sink?.(0,'reset');
+    this.entries.clear();this.identity=new WeakMap();this.samples=0;this.reserved=0;this.portableWavDecodes=0;this.platformDecodes=0;this.notify(0,'reset');
   }
 }
