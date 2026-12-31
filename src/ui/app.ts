@@ -1373,12 +1373,17 @@ async function boot() {
     const observer=new ResizeObserver(fitPlaygroundDisplay);
     observer.observe($('#stage'));
     window.addEventListener('beforeunload', () => observer.disconnect(), {once:true});
-    (window as any).__auroraRunPlayground = async (source: string) => {
+    (window as any).__auroraRunPlayground = async (source: string, mode: 'lua'|'javascript'|'static' = 'lua') => {
+      if (mode !== 'lua' && mode !== 'javascript' && mode !== 'static') throw new Error('Modo de proyecto inválido.');
+      engine!.pageScripting = {javascript:mode==='javascript',lua:mode==='lua'};
+      engine!.mediaFeatures.scripting = mode==='static'?'none':'enabled';
+      consoleLanguage.value=mode==='javascript'?'javascript':'lua';
+      updateConsolePolicy();
       entries.length = 0;
       consoleLines.replaceChildren();
       updateConsoleCount();
       selectElement(null);
-      setLoading(true, 'Ejecutando HTML, CSS y Lua…');
+      setLoading(true, mode==='static'?'Preparando vista sin scripts…':mode==='lua'?'Ejecutando HTML, CSS y Lua…':'Ejecutando HTML, CSS y JavaScript…');
       try {
         await engine!.loadDocument(source, new URL('playground.html', window.location.href).href);
       } catch (error: any) {

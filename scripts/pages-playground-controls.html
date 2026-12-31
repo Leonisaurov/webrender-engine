@@ -1,16 +1,19 @@
 <section id="play-editor" aria-label="Editores del laboratorio">
-  <div class="play-intro"><span class="play-kicker">AURORA / POLYGLOT LAB</span><h1>Forja de páginas</h1><p>Escribe HTML, CSS y Lua. Aurora dibuja el resultado con su propio motor. JavaScript de página está desactivado.</p></div>
+  <div class="play-intro"><span class="play-kicker">AURORA / POLYGLOT LAB</span><h1>Forja de páginas</h1><p>Escribe HTML, CSS y Lua o JavaScript. Aurora ejecuta los scripts con sus propios motores invitados.</p></div>
   <div class="play-examples"><label for="play-example">Ejemplo</label><select id="play-example"><option value="runes">Grimorio de runas</option><option value="counter">Contador interactivo</option><option value="grid">Tarjetas CSS Grid</option><option value="clavopolis">Clavópolis · juego incremental</option><option value="pollito">Pollito al rescate · plataformas</option><option value="sunnyCluck">Sunny Cluck · plataformas (Antigravity)</option><option value="buscaminas">Buscaminas · puzzle</option></select><button type="button" id="play-load-example" class="ghost">Cargar</button><button type="button" id="play-import" class="ghost" title="Importar ZIP o archivos HTML, CSS y Lua">Importar ↥</button><input id="play-import-files" type="file" accept=".zip,.html,.htm,.css,.lua" multiple hidden></div><p id="play-import-note" role="status" class="play-import-note">Arrastra aquí un ZIP o archivos HTML, CSS y Lua.</p>
+  <div class="play-converter"><label for="play-script-language">Proyecto</label><select id="play-script-language"><option value="lua">Lua</option><option value="javascript">JavaScript</option></select><button type="button" id="play-convert" class="ghost">Convertir a JavaScript</button></div><p id="play-convert-note" class="play-import-note" role="status"></p>
   <div class="play-editor-bar"><div class="play-tabs" role="tablist" aria-label="Lenguajes">
     <button role="tab" id="play-tab-html" aria-controls="play-code-editor" aria-selected="true" data-language="html">HTML</button>
     <button role="tab" id="play-tab-css" aria-controls="play-code-editor" aria-selected="false" data-language="css">CSS</button>
     <button role="tab" id="play-tab-lua" aria-controls="play-code-editor" aria-selected="false" data-language="lua">Lua</button>
-  </div><button type="button" class="primary" id="play-run" title="Ejecutar HTML, CSS y Lua (Ctrl+Enter)">▶ Ejecutar</button></div>
+    <button role="tab" id="play-tab-javascript" aria-controls="play-code-editor" aria-selected="false" data-language="javascript" hidden>JS</button>
+  </div><button type="button" class="primary" id="play-run" title="Ejecutar el proyecto en Aurora (Ctrl+Enter)">▶ Ejecutar</button></div>
   <div class="play-source">
     <div id="play-code-editor" role="tabpanel" aria-labelledby="play-tab-html"></div>
     <textarea id="play-html" hidden aria-label="HTML (contenido de body)" aria-labelledby="play-tab-html" spellcheck="false" maxlength="100000" autocomplete="off"></textarea>
     <textarea id="play-css" hidden aria-label="CSS" aria-labelledby="play-tab-css" spellcheck="false" maxlength="100000" autocomplete="off"></textarea>
     <textarea id="play-lua" hidden aria-label="Lua" aria-labelledby="play-tab-lua" spellcheck="false" maxlength="100000" autocomplete="off"></textarea>
+    <textarea id="play-javascript" hidden aria-label="JavaScript" aria-labelledby="play-tab-javascript" spellcheck="false" maxlength="100000" autocomplete="off"></textarea>
   </div>
   <p class="play-hint">Ctrl+Enter ejecuta · Ctrl+Espacio completa · Tab indenta · borradores locales</p>
 </section>

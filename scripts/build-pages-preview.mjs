@@ -131,8 +131,8 @@ await writeFile('dist/index.html', html);
 const playgroundControls = await readFile('scripts/pages-playground-controls.html','utf8');
 let playground = playgroundBase
   .replace('<body>', '<body data-aurora-playground="true">')
-  .replace('<title>Aurora — motor de renderizado propio</title>', '<title>Aurora · Laboratorio Lua</title>')
-  .replace('<span>motor de renderizado propio</span>', '<span>laboratorio HTML · CSS · Lua</span>')
+  .replace('<title>Aurora — motor de renderizado propio</title>', '<title>Aurora · Laboratorio políglota</title>')
+  .replace('<span>motor de renderizado propio</span>', '<span>laboratorio HTML · CSS · Lua / JS</span>')
   .replace('</header>', '<a class="ghost" href="index.html">← Comparador</a><button type="button" class="ghost" id="play-fit">Ajustar vista</button><button type="button" class="ghost" id="play-export">Exportar HTML</button><span id="play-state" role="status">Preparando…</span></header>')
   .replace('<section id="stage"', playgroundControls + '<section id="stage"')
   .replace('</head>', '<link rel="stylesheet" href="assets/pages-playground.css?v=' + version + '" /></head>')
@@ -141,6 +141,12 @@ let playground = playgroundBase
 await writeFile('dist/playground.html',playground);
 await writeFile('dist/assets/pages-playground.css',await readFile('scripts/pages-playground.css'));
 await build({entryPoints:['scripts/pages-playground.js'],outfile:'dist/assets/pages-playground.js',bundle:true,format:'esm',platform:'browser',target:'es2020',minify:true,legalComments:'linked'});
+await build({entryPoints:['scripts/converter/worker.ts'],outfile:'dist/assets/pages-converter-worker.js',bundle:true,format:'esm',platform:'browser',target:'es2020',minify:true,legalComments:'none'});
+await build({entryPoints:['scripts/converter/guest-js-runtime.ts'],outfile:'dist/assets/pages-converter-guest.js',bundle:true,format:'iife',platform:'browser',target:'es2020',minify:true,legalComments:'none'});
+const converterLicense=await readFile('scripts/converter/vendor/LICENSE','utf8');
+for(const file of ['pages-converter-worker.js','pages-converter-guest.js'])await writeFile('dist/assets/'+file,'/*\n'+converterLicense+'\n*/\n'+await readFile('dist/assets/'+file,'utf8'));
+await writeFile('dist/assets/pages-converter-guest.lua','--[[\n'+converterLicense+'\n]]\n'+(await readFile('scripts/converter/vendor/jsrt.lua','utf8'))+'\n'+(await readFile('scripts/converter/guest-lua-adapter.lua','utf8')));
+await cp('scripts/converter/vendor/LICENSE','dist/assets/seis-tonos-converter-LICENSE.txt');
 async function rewrite(dir) {
   for (const entry of await readdir(dir, { withFileTypes: true })) {
     const path = join(dir, entry.name);

@@ -1,7 +1,7 @@
 name: Aurora Pages preview
 on:
   push:
-    branches: [preview/github-pages, preview/devtools-qualification]
+    branches: [preview/github-pages, preview/devtools-qualification, preview/converter-qualification]
   workflow_dispatch:
 permissions:
   contents: read
@@ -52,6 +52,7 @@ jobs:
           "$CHROMIUM_PATH" --version
           node tests/pages-preview-smoke.mjs
           node tests/pages-sunny-cluck-polish-smoke.mjs
+          node tests/pages-converter-smoke.mjs
       - if: github.ref == 'refs/heads/preview/github-pages'
         uses: actions/upload-pages-artifact@v3
         with:

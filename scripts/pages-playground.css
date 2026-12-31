@@ -71,3 +71,5 @@ body[data-aurora-playground="true"] .play-source textarea{display:none}
 .play-import-note{margin:0;color:#9b9cad;font-size:11px;line-height:1.35}
 #play-editor.play-import-drag{outline:2px dashed #a9a6fa;outline-offset:-5px;background:#252139}
 #play-import{white-space:nowrap;flex-shrink:0}
+
+.play-converter{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:12px}.play-converter select{min-width:80px;padding:6px;border:1px solid #454359;border-radius:6px;color:#eee;background:#222233}.play-converter button{min-height:28px}.play-tabs button[hidden]{display:none}#play-convert-note{margin:0;line-height:1.25}

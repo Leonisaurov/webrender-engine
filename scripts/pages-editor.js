@@ -4,6 +4,7 @@ import { keymap } from '@codemirror/view';
 import { StreamLanguage, HighlightStyle, syntaxHighlighting } from '@codemirror/language';
 import { html } from '@codemirror/lang-html';
 import { css } from '@codemirror/lang-css';
+import { javascript } from '@codemirror/lang-javascript';
 import { lua } from '@codemirror/legacy-modes/mode/lua';
 import { autocompletion, completionStatus, acceptCompletion } from '@codemirror/autocomplete';
 import { indentWithTab } from '@codemirror/commands';
@@ -55,7 +56,7 @@ function luaComplete(context){
   return {from:word?.from??context.pos,options:names.map(label=>({label,type:luaGlobals.includes(label)?'keyword':'variable'})),validFor:/^\w*$/};
 }
 export function setupCodeEditor({mount,fields,onChange,onRun}){
-  const languages={html:html(),css:css(),lua:StreamLanguage.define(lua)};
+  const languages={html:html(),css:css(),lua:StreamLanguage.define(lua),javascript:javascript()};
   const states={}; let active='html',view;
   function extensions(lang){return [basicSetup,theme,syntaxHighlighting(palette),EditorView.lineWrapping,languages[lang],...(lang==='lua'?[autocompletion({override:[luaComplete]})]:[]),EditorView.contentAttributes.of({'aria-label':`Editor ${lang.toUpperCase()}`,'spellcheck':'false'}),Prec.highest(keymap.of([{key:'Mod-Enter',run:()=>{onRun();return true;}},{key:'Tab',run:v=>completionStatus(v.state)==='active'?acceptCompletion(v):indentWithTab.run(v)}, {key:'Shift-Tab',run:indentWithTab.shift}])),EditorView.updateListener.of(update=>{if(update.docChanged){fields[lang].value=update.state.doc.toString();onChange();}})];}
   function make(lang){return EditorState.create({doc:fields[lang].value,extensions:extensions(lang)});}
