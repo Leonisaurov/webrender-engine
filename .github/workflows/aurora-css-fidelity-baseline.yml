@@ -105,7 +105,7 @@ jobs:
           BASE_URL: http://127.0.0.1:3000
         run: |
           set -euo pipefail
-          for test_file in tests/property-syntax.mjs tests/css-sizing-validation.mjs tests/css-resolved-sizing.mjs tests/css-flex-gap-decorations.mjs tests/css-grid-gap-decorations.mjs tests/multicol-breaks.mjs tests/css-writing-mode-blocks.mjs; do
+          for test_file in tests/property-syntax.mjs tests/css-sizing-validation.mjs tests/css-resolved-sizing.mjs tests/css-box-shorthands.mjs tests/css-flex-gap-decorations.mjs tests/css-grid-gap-decorations.mjs tests/multicol-breaks.mjs tests/css-writing-mode-blocks.mjs; do
             echo "CASE=$test_file" | tee -a css-fidelity/case-results.log
             if node "$test_file" 2>&1 | tee -a css-fidelity/case-results.log; then
               echo "OUTCOME=PASS CASE=$test_file" | tee -a css-fidelity/case-results.log
