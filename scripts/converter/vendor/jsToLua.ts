@@ -757,7 +757,7 @@ class Traductor {
     // iterable» y `for (const x of o.M())` «o.M is not a function or its return
     // value is not iterable», como el `CallPrinter` de V8.
     const textoSujeto = modo === "of" ? `, ${this.cadenaLua(textoDeLlamada(s.right))}, "protocolo"` : "";
-    this.linea(`local ${coleccion} = ${modo === "of" ? `J.iterador(${fuente}${textoSujeto})` : `J.claves(${fuente})`};`);
+    this.linea(`local ${coleccion} = ${modo === "of" ? `(J.iteradorForOf or J.iterador)(${fuente}${textoSujeto})` : `J.claves(${fuente})`};`);
     const ctx = this.entraBucle(null);
     this.linea(`for ${i} = 0, J.largo(${coleccion}) - 1 do`);
     this.nivel++;
@@ -1801,6 +1801,19 @@ class Traductor {
       Number: "J.Number", String: "J.String", Boolean: "J.t", isNaN: "J.isNaN",
       isFinite: "J.isFinite", parseInt: "J.parseInt", parseFloat: "J.parseFloat",
     };
+    // Direct native Error constructors are callable as well as constructible.
+    // Only scope-proven global names qualify; lexical shadows keep ordinary
+    // call lowering. Read the actual binding once so global reassignment is
+    // not silently ignored. Error cause/options and spreads are not modeled.
+    if (!e.optional && callee.k === "name" && this.globales.has(callee) &&
+        ["Error", "TypeError", "RangeError", "SyntaxError", "ReferenceError", "EvalError", "URIError"].includes(callee.name)) {
+      if (e.args.length > 1 || e.args.some(a => a.spread)) {
+        throw new TraductorError("opciones/cause o spread de constructor Error todavía no soportados", e.line);
+      }
+      const f = this.nueva("errorCtor");
+      const args = this.invoc(e.args);
+      return `(function() local ${f} = ${this.expr(callee)}; if ${f} == J.${callee.name} then return J.nuevo(${f}${e.args.length ? ", " + args : ""}) end; if type(${f}) ~= "function" then return J.noEsFuncion(${this.cadenaLua(callee.name)}) end; return ${f}(${args}) end)()`;
+    }
     if (callee.k === "name" && directo[callee.name]) {
       return `${directo[callee.name]}(${this.invoc(e.args)})`;
     }

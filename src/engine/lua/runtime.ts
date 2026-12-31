@@ -3,6 +3,8 @@
 import { LuaCanvas2DState } from './canvas2d';
 import { LuaTextTrackState, LuaTextTrack } from './text-tracks';
 import {HOST_REGEX_MAX_UTF8_BYTES} from '../scripting/host-regex-profile';
+import { LuaRawMediaBytes,MAX_BASE64_LOOP_UTF8_BYTES } from './base64-loop';
+import { LuaMediaStreamState, LuaMediaStreamEventTarget, MAX_LUA_MEDIA_APPEND_BYTES } from './media-streams';
 import { LUA_CANVAS_MAX_PIXEL_SEQUENCE } from '../graphics/lua-canvas2d-profile';
 import { EngineEvent, EngineHashChangeEvent, EnginePopStateEvent, dispatchEvent as dispatchDomEvent } from '../events/events';
 import { DomNode, Element } from '../dom/nodes';
@@ -55,7 +57,7 @@ interface LuaWasmModule {
 }
 
 interface ListenerRecord {
-  target: DomNode | LuaWindowFacade | LuaMediaQueryListFacade | LuaTextTrack;
+  target: DomNode | LuaWindowFacade | LuaMediaQueryListFacade | LuaTextTrack | LuaMediaStreamEventTarget;
   type: string;
   callback: LuaFunctionToken;
   capture: boolean;
@@ -427,6 +429,7 @@ export class LuaScriptRuntime implements LuaBindingContext {
   readonly engine: any;
   readonly canvas2d: LuaCanvas2DState;
   readonly textTracks: LuaTextTrackState;
+  readonly mediaStreams: LuaMediaStreamState;
   geometryBudget: GeometryBudget = { ...DEFAULT_GEOMETRY_BUDGET };
   readonly windowFacade: LuaWindowFacade;
   readonly locationFacade: LuaLocationFacade;
@@ -470,6 +473,7 @@ export class LuaScriptRuntime implements LuaBindingContext {
     this.engine = engine;
     this.canvas2d = new LuaCanvas2DState(engine);
     this.textTracks = new LuaTextTrackState(engine);
+    this.mediaStreams = new LuaMediaStreamState(engine);
     if (!engine.windowEventTarget) {
       engine.windowEventTarget = Object.freeze({ __auroraLuaWindow: true as const, __auroraWindowTarget: true as const });
     }
@@ -661,7 +665,7 @@ export class LuaScriptRuntime implements LuaBindingContext {
     }
     this.retainFunction(fn);
     const record: ListenerRecord = {
-      target: target as DomNode | LuaWindowFacade | LuaMediaQueryListFacade | LuaTextTrack,
+      target: target as DomNode | LuaWindowFacade | LuaMediaQueryListFacade | LuaTextTrack | LuaMediaStreamEventTarget,
       type,
       callback: fn,
       capture,
@@ -690,15 +694,15 @@ export class LuaScriptRuntime implements LuaBindingContext {
       if (target instanceof DomNode) {
         attachAttempted = true;
         target.addEventListener(type, record.wrapper, options);
-      } else if(target instanceof LuaTextTrack){attachAttempted=true;target.addEventListener(type,record.wrapper);}
+      } else if((target instanceof LuaTextTrack || target instanceof LuaMediaStreamEventTarget)){attachAttempted=true;target.addEventListener(type,record.wrapper);}
       this.listenerRecords.add(record);
       if (target instanceof LuaMediaQueryListFacade && !this.activeMediaQueryLists.has(target)) {
         target.lastMatches = this.engine.evaluateMediaQuery(target.media);
         this.activeMediaQueryLists.add(target);
       }
     } catch (error) {
-      if (attachAttempted && (target instanceof DomNode || target instanceof LuaTextTrack)) {
-        try { target instanceof LuaTextTrack?target.removeEventListener(type,record.wrapper):target.removeEventListener(type, record.wrapper, { capture }); } catch { /* Preserve the registration failure. */ }
+      if (attachAttempted && (target instanceof DomNode || (target instanceof LuaTextTrack || target instanceof LuaMediaStreamEventTarget))) {
+        try { (target instanceof LuaTextTrack || target instanceof LuaMediaStreamEventTarget)?target.removeEventListener(type,record.wrapper):target.removeEventListener(type, record.wrapper, { capture }); } catch { /* Preserve the registration failure. */ }
       }
       this.listenerRecords.delete(record);
       this.releaseFunction(fn);
@@ -801,6 +805,7 @@ export class LuaScriptRuntime implements LuaBindingContext {
     this.disposed = true;
     this.canvas2d.dispose();
     this.textTracks.dispose();
+    this.mediaStreams.dispose();
     this.engine.cancelPlatformMicrotasks?.(this);
     for (const record of [...this.pendingMicrotasks]) this.releaseQueuedMicrotask(record);
     let timerCleanupError: unknown;
@@ -2211,6 +2216,13 @@ export class LuaScriptRuntime implements LuaBindingContext {
       case 'HostRegexText':
         if(luaType!==LUA_TSTRING)throw new Error('Host regex profile requires a string');
         return this.readLuaString(state,index,HOST_REGEX_MAX_UTF8_BYTES,true)??'';
+      case 'BinaryMediaString':
+        if(luaType!==LUA_TSTRING)throw new Error('SourceBuffer append requires an exact raw Lua byte string');
+        return this.readLuaBinaryString(state,index,MAX_LUA_MEDIA_APPEND_BYTES);
+      case 'Base64LoopText':
+        if(luaType!==LUA_TSTRING)throw new Error('Base64 loop requires a string');
+        return new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(this.readLuaBinaryString(state,index,MAX_BASE64_LOOP_UTF8_BYTES));
+      case 'SourceBuffer':return this.readHostObject(state,index,'SourceBuffer');
       case 'CanvasStyle':
         if(luaType===LUA_TSTRING)return this.readLuaString(state,index,8192)??'';
         return this.readHostObject(state,index,'CanvasGradient');
@@ -2373,13 +2385,14 @@ export class LuaScriptRuntime implements LuaBindingContext {
     const value = this.objectsByHandle.get(handleId);
     if (!value) throw new Error('Aurora userdata handle has expired');
     if(expectedInterface==='LocalTimeSnapshot'&&interfaceForHost(value)?.name!==expectedInterface)throw new Error('expected LocalTimeSnapshot userdata');
-    if(expectedInterface&&['HTMLCanvasElement','CanvasRenderingContext2D','CanvasGradient','CanvasImageData','CanvasPixelData','CanvasMatrix','HTMLMediaElement','TextTrackList','TextTrack','TextTrackCueList','TextTrackCue'].includes(expectedInterface)&&interfaceForHost(value)?.name!==expectedInterface)throw new Error('expected '+expectedInterface+' userdata');
+    if(expectedInterface&&['HTMLCanvasElement','CanvasRenderingContext2D','CanvasGradient','CanvasImageData','CanvasPixelData','CanvasMatrix','HTMLMediaElement','TextTrackList','TextTrack','TextTrackCueList','TextTrackCue','MediaSource','SourceBuffer','SourceBufferList','MediaTimeRanges','Base64LoopResult'].includes(expectedInterface)&&interfaceForHost(value)?.name!==expectedInterface)throw new Error('expected '+expectedInterface+' userdata');
     if (expectedInterface === 'Node' && !(value instanceof DomNode)) throw new Error('expected Node userdata');
     if (expectedInterface === 'Element' && !(value instanceof Element)) throw new Error('expected Element userdata');
     if (expectedInterface === 'Event' && !(value instanceof EngineEvent)) throw new Error('expected Event userdata');
     if (expectedInterface === 'EventTarget'
       && !(value instanceof DomNode)
       && !(value instanceof LuaTextTrack)
+      && !(value instanceof LuaMediaStreamEventTarget)
       && !(value && typeof value === 'object' && '__auroraLuaWindow' in value)) {
       throw new Error('expected EventTarget userdata');
     }
@@ -2458,6 +2471,7 @@ export class LuaScriptRuntime implements LuaBindingContext {
   }
 
   private checkHostTransferLimits(value: unknown, budget: LuaHostTransferBudget, depth = 0): void {
+    if(value instanceof LuaRawMediaBytes){const n=value.bytes.byteLength;if(n>MAX_LUA_MEDIA_APPEND_BYTES||budget.stringBytes+n>MAX_LUA_HOST_TRANSFER_BYTES)throw new Error('Lua raw byte transfer budget exceeded');budget.stringBytes+=n;return;}
     if (depth > 16) throw new Error('Lua host value exceeds the nested sequence depth limit');
     if (value instanceof LuaDOMRectJSONSnapshot) return;
     if (typeof value === 'string') {
@@ -2490,6 +2504,7 @@ export class LuaScriptRuntime implements LuaBindingContext {
   }
 
   private pushHostValueUnchecked(state: number, value: unknown): void {
+    if(value instanceof LuaRawMediaBytes){const bytes=value.bytes,module=this.module!,ptr=module._malloc(bytes.length||1);if(!ptr)throw new Error('Lua raw byte allocation failed');try{if(bytes.length)module.HEAPU8.set(bytes,ptr);module._lua_pushlstring(state,ptr,bytes.length);}finally{module._free(ptr);}return;}
     const module = this.module!;
     if (value === null || value === undefined) {
       module._lua_pushnil(state);
@@ -2577,6 +2592,11 @@ export class LuaScriptRuntime implements LuaBindingContext {
     } finally {
       this.hostToVmStringConversionDepth--;
     }
+  }
+
+  private readLuaBinaryString(state:number,index:number,maxBytes:number):Uint8Array<ArrayBuffer> {
+    const module=this.module!,lengthPointer=module._malloc(4);if(!lengthPointer)throw new Error('Lua byte conversion allocation failed');
+    try{module.HEAPU32[lengthPointer>>>2]=0;const ptr=module._lua_tolstring(state,index,lengthPointer) as number;const n=module.HEAPU32[lengthPointer>>>2];if(!ptr||n>maxBytes)throw new Error('Lua binary string transfer budget exceeded');return new Uint8Array(module.HEAPU8.slice(ptr,ptr+n));}finally{module._free(lengthPointer)}
   }
 
   private readLuaString(state: number, index: number, maxBytes?: number, strictUtf8=false): string | null {
@@ -2772,7 +2792,7 @@ export class LuaScriptRuntime implements LuaBindingContext {
     try {
       if (record.target instanceof DomNode) {
         record.target.removeEventListener(record.type, record.wrapper, { capture: record.capture });
-      }else if(record.target instanceof LuaTextTrack)record.target.removeEventListener(record.type,record.wrapper);
+      }else if((record.target instanceof LuaTextTrack || record.target instanceof LuaMediaStreamEventTarget))record.target.removeEventListener(record.type,record.wrapper);
     } finally {
       this.releaseFunction(record.callback);
     }
