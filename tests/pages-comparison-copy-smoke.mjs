@@ -16,9 +16,9 @@ try {
  for(let i=0;i<50;i++){try{if((await fetch(base)).ok)break;}catch{}await new Promise(r=>setTimeout(r,100));}
  const manifest=await (await fetch(base+'assets/pages-comparison-projects.json')).json();
  assert.equal(manifest.schema,1);assert.equal(manifest.entries.length,22);
- assert.deepEqual(manifest.entries.filter(x=>x.status==='copy').map(x=>x.path),['target/graphics-damage-combined.html','target/graphics-demo.html','target/index.html','target/lua-grimorio.html','target/lua-polyglot.html','target/media-test/adaptive-dash.html','target/media-test/adaptive-hls.html','target/media-test/audio.html','target/media-test/captions.html','target/media-test/index.html','target/media-test/mse.html']);
+ assert.deepEqual(manifest.entries.filter(x=>x.status==='copy').map(x=>x.path),['target/graphics-damage-combined.html','target/graphics-demo.html','target/graphics-webgl.html','target/index.html','target/lua-grimorio.html','target/lua-polyglot.html','target/media-test/adaptive-dash.html','target/media-test/adaptive-hls.html','target/media-test/audio.html','target/media-test/captions.html','target/media-test/index.html','target/media-test/mse.html']);
  assert.equal(manifest.entries.filter(x=>x.status==='static').length,8);
- assert.equal(manifest.entries.filter(x=>x.status==='blocked').length,3);
+ assert.equal(manifest.entries.filter(x=>x.status==='blocked').length,2);
  for(const row of manifest.entries){
    const source=await (await fetch(base+row.path)).text();assert.equal(sha(source),row.sha256,row.path);
    if(row.status==='copy'){
@@ -204,7 +204,7 @@ try {
  }
 
  const before=(await stat()).drafts.length;
- const blocked=await link('target/graphics-webgl.html');await page.goto(blocked,{waitUntil:'domcontentloaded'});await staticReady();const st=await stat();assert.equal(st.drafts.length,before);assert.match(st.note,/WebGL.*bindings nativos/);assert.deepEqual(st.mode,{lua:false,javascript:false});
+ const blocked=await link('target/graphics-webgpu.html');await page.goto(blocked,{waitUntil:'domcontentloaded'});await staticReady();const st=await stat();assert.equal(st.drafts.length,before);assert.match(st.note,/WebGPU.*bindings nativos/);assert.deepEqual(st.mode,{lua:false,javascript:false});
  const unknown=base+'playground.html?comparison='+encodeURIComponent('https://example.invalid/foreign.html');await page.goto(unknown,{waitUntil:'domcontentloaded'});await staticReady();assert.match((await stat()).note,/no pertenece al inventario/);assert.equal((await stat()).drafts.length,before);
  console.log('COMPARISON_22_PAGE_INVENTORY_SOURCE_BYTES_PRESERVED_BLOCKED_NO_AUTORUN_OK');
 } finally {await browser?.close();server.kill();await rm(root,{recursive:true,force:true});}

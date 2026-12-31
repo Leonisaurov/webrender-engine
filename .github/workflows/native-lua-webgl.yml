@@ -53,12 +53,14 @@ jobs:
           set -o pipefail
           node tests/lua-bindings.mjs 2>&1 | tee artifacts/native-lua-webgl/idl.log
           node tests/pages-native-lua-webgl-smoke.mjs 2>&1 | tee artifacts/native-lua-webgl/log.txt
+          node tests/pages-webgl-converter-smoke.mjs 2>&1 | tee artifacts/native-lua-webgl/comparison.log
           node tests/pages-native-lua-canvas-smoke.mjs
           node tests/pages-native-lua-canvas-objects-smoke.mjs
           node tests/pages-native-lua-audio-smoke.mjs
           node tests/pages-audio-converter-smoke.mjs
           node tests/pages-native-lua-mediastreams-smoke.mjs
           node tests/pages-native-lua-texttracks-smoke.mjs
+          node tests/pages-comparison-copy-smoke.mjs
       - if: always()
         uses: actions/upload-artifact@v4
         with:

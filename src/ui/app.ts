@@ -1558,9 +1558,10 @@ async function boot() {
       if (documentUrl.origin !== root.origin || !documentUrl.pathname.startsWith(root.pathname)) throw new Error('Origen de comparación inválido.');
       if(luaSources&&(comparison!=='target/lua-polyglot.html'||mode!=='lua'))throw new Error('Fuentes externas no autorizadas para este proyecto.');
       if(jsSources&&comparison==='target/media-test/mse.html'&&(Object.keys(jsSources).length!==1||typeof jsSources['mse-fixture.js']!=='string'))throw new Error('Fixture MSE local no autorizado.');
+      if(jsSources&&comparison==='target/graphics-webgl.html'&&(Object.keys(jsSources).length!==1||typeof jsSources['graphics-webgl.js']!=='string'))throw new Error('Script WebGL local no autorizado.');
       const adaptivePages=['target/media-test/adaptive-dash.html','target/media-test/adaptive-hls.html'];
       if(jsSources&&adaptivePages.includes(comparison??'')&&(Object.keys(jsSources).length!==1||typeof jsSources['adaptive-player.js']!=='string'))throw new Error('Script adaptativo local no autorizado.');
-      if(jsSources&&(!['target/graphics-demo.html','target/index.html','target/media-test/mse.html',...adaptivePages].includes(comparison??'')||mode!=='javascript'))throw new Error('Fuentes externas no autorizadas para este proyecto.');
+      if(jsSources&&(!['target/graphics-demo.html','target/graphics-webgl.html','target/index.html','target/media-test/mse.html',...adaptivePages].includes(comparison??'')||mode!=='javascript'))throw new Error('Fuentes externas no autorizadas para este proyecto.');
       engine!.pageScripting = {javascript:mode==='javascript',lua:mode==='lua'};
       engine!.mediaFeatures.scripting = mode==='static'?'none':'enabled';
       consoleLanguage.value=mode==='javascript'?'javascript':'lua';

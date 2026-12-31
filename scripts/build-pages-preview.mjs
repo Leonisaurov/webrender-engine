@@ -157,8 +157,9 @@ const luaAdapter=(await readFile('scripts/converter/guest-lua-adapter.lua','utf8
 await writeFile('dist/assets/pages-converter-guest.lua','--[[\n'+converterLicense+'\n]]\n'+(await readFile('scripts/converter/vendor/jsrt.lua','utf8'))+'\n'+luaAdapter);
 await writeFile('dist/assets/pages-converter-guest.async.lua','--[[\n'+converterLicense+'\n]]\n'+(await readFile('scripts/converter/vendor/jsrt.lua','utf8'))+'\n'+(await readFile('scripts/converter/vendor/jsrt-async.lua','utf8'))+'\n'+(await readFile('scripts/converter/vendor/jsrt-aurora-host.lua','utf8'))+'\n'+luaAdapter);
 const binaryRuntime=await readFile('scripts/converter/vendor/jsrt-binary.lua','utf8');
-await writeFile('dist/assets/pages-converter-guest.binary.lua','--[[\n'+converterLicense+'\n]]\n'+(await readFile('scripts/converter/vendor/jsrt.lua','utf8'))+'\n'+binaryRuntime+'\n'+luaAdapter);
-await writeFile('dist/assets/pages-converter-guest.async-binary.lua','--[[\n'+converterLicense+'\n]]\n'+(await readFile('scripts/converter/vendor/jsrt.lua','utf8'))+'\n'+binaryRuntime+'\n'+(await readFile('scripts/converter/vendor/jsrt-async.lua','utf8'))+'\n'+(await readFile('scripts/converter/vendor/jsrt-aurora-host.lua','utf8'))+'\n'+luaAdapter+'\n'+await readFile('scripts/converter/guest-lua-audio.lua','utf8'));
+const glAdapter=await readFile('scripts/converter/guest-lua-webgl.lua','utf8');
+await writeFile('dist/assets/pages-converter-guest.binary.lua','--[[\n'+converterLicense+'\n]]\n'+(await readFile('scripts/converter/vendor/jsrt.lua','utf8'))+'\n'+binaryRuntime+'\n'+luaAdapter+'\n'+glAdapter);
+await writeFile('dist/assets/pages-converter-guest.async-binary.lua','--[[\n'+converterLicense+'\n]]\n'+(await readFile('scripts/converter/vendor/jsrt.lua','utf8'))+'\n'+binaryRuntime+'\n'+(await readFile('scripts/converter/vendor/jsrt-async.lua','utf8'))+'\n'+(await readFile('scripts/converter/vendor/jsrt-aurora-host.lua','utf8'))+'\n'+luaAdapter+'\n'+await readFile('scripts/converter/guest-lua-audio.lua','utf8')+'\n'+glAdapter);
 await cp('scripts/converter/vendor/LICENSE','dist/assets/seis-tonos-converter-LICENSE.txt');
 async function rewrite(dir) {
   for (const entry of await readdir(dir, { withFileTypes: true })) {
