@@ -1,7 +1,7 @@
 name: Media query token boundary qualification
 on:
   push:
-    branches: [preview/ddg-media-boundary-baseline, preview/ddg-media-boundary-qualification, preview/wisp-media-ddg-cumulative-qualification]
+    branches: [preview/ddg-media-boundary-baseline, preview/ddg-media-boundary-qualification, preview/wisp-media-ddg-cumulative-qualification, preview/google-web-intrinsic-break]
 permissions:
   contents: read
 jobs:

@@ -1,7 +1,7 @@
 name: Signed SVG arc and hidden input web qualification
 on:
   push:
-    branches: [preview/ddg-arc-control-qualification, preview/ddg-media-boundary-qualification, preview/wisp-media-ddg-cumulative-qualification]
+    branches: [preview/ddg-arc-control-qualification, preview/ddg-media-boundary-qualification, preview/wisp-media-ddg-cumulative-qualification, preview/google-web-intrinsic-break]
 permissions:
   contents: read
 jobs:
