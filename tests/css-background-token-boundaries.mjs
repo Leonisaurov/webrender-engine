@@ -18,23 +18,28 @@ try {
       invalidDimension: 'background-size: calc(1deg + 2px)',
       positionThree: 'background: none top 10px right',
       positionFour: 'background: none right 10px bottom 20px',
-      nestedUrl: 'background-image: url("data:text/plain,a,(b),var(,c)/d\\\"e")',
-      mixedLayers: 'background-image: none, url("data:text/plain,a,(b),var(,c)/d\\\"e")',
+      nestedUrl: "background-image: url('data:text/plain,a,(b),var(,c)/d\"e')",
+      mixedLayers: "background-image: none, url('data:text/plain,a,(b),var(,c)/d\"e')",
       malformedAfterValid: 'background-size: 20px 30px; background: none center / calc(10px + ) auto',
     };
     const result = {};
     for (const [id, declaration] of Object.entries(declarations)) {
       const element = document.createElement('div');
       element.style.cssText = declaration;
+      document.body.appendChild(element);
       const style = getComputedStyle(element);
+      const separator = declaration.indexOf(':');
+      const property = declaration.slice(0, separator).trim().split(';').at(-1).trim();
+      const value = declaration.slice(separator + 1).trim();
       result[id] = {
         input: declaration,
         specified: element.style.cssText,
         image: style.backgroundImage,
         position: style.backgroundPosition,
         size: style.backgroundSize,
-        supports: CSS.supports(...(declaration.includes(':') ? [declaration.slice(0, declaration.indexOf(':')), declaration.slice(declaration.indexOf(':') + 1).split(';')[0].trim()] : ['background', declaration])),
+        supports: CSS.supports(property, value),
       };
+      element.remove();
     }
     return result;
   })()`;
