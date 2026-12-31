@@ -118,8 +118,8 @@
     "coreLua": {
       "runId": 52882472366,
       "conclusion": "success-after-single-bounded-failed-job-rerun",
-      "expectedJobs": 30,
-      "successfulJobs": 30,
+      "expectedJobs": 31,
+      "successfulJobs": 31,
       "npmJobId": 163716581147,
       "npm": "152/152",
       "retriedGeometryParityJobId": 163716582386
@@ -153,5 +153,119 @@
       "rerunConclusion": "success",
       "workflowConclusion": "success after one bounded retry"
     }
-  }
+  },
+  "assertions": [
+    {
+      "id": "js1b.timer.timeout-once-arguments-window-receiver",
+      "test": "timeout fires once with arguments and Window receiver",
+      "capabilityIds": [
+        "global.setTimeout"
+      ],
+      "candidateSha": "b70e2834de0b671b5bb3a1cfd181370f04f4265f",
+      "runId": 52882472340,
+      "jobId": 163714314865,
+      "artifactId": 18295886191,
+      "outcome": "passed"
+    },
+    {
+      "id": "js1b.timer.timeout-handle-release",
+      "test": "timeout callback arguments are released after delivery",
+      "capabilityIds": [
+        "global.setTimeout"
+      ],
+      "candidateSha": "b70e2834de0b671b5bb3a1cfd181370f04f4265f",
+      "runId": 52882472340,
+      "jobId": 163714314865,
+      "artifactId": 18295886191,
+      "outcome": "passed"
+    },
+    {
+      "id": "js1b.timer.cancel-guest-by-id",
+      "test": "clearTimeout maps to the guest registration",
+      "capabilityIds": [
+        "global.clearTimeout",
+        "global.clearInterval"
+      ],
+      "candidateSha": "b70e2834de0b671b5bb3a1cfd181370f04f4265f",
+      "runId": 52882472340,
+      "jobId": 163714314865,
+      "artifactId": 18295886191,
+      "outcome": "passed"
+    },
+    {
+      "id": "js1b.timer.timeout-interval-shared-cancel",
+      "test": "timeout and interval cancellation share one namespace",
+      "capabilityIds": [
+        "global.clearTimeout",
+        "global.clearInterval"
+      ],
+      "candidateSha": "b70e2834de0b671b5bb3a1cfd181370f04f4265f",
+      "runId": 52882472340,
+      "jobId": 163714314865,
+      "artifactId": 18295886191,
+      "outcome": "passed"
+    },
+    {
+      "id": "js1b.timer.interval-self-cancel",
+      "test": "interval self-cancellation releases its registration",
+      "capabilityIds": [
+        "global.setInterval",
+        "global.clearTimeout",
+        "global.clearInterval"
+      ],
+      "candidateSha": "b70e2834de0b671b5bb3a1cfd181370f04f4265f",
+      "runId": 52882472340,
+      "jobId": 163714314865,
+      "artifactId": 18295886191,
+      "outcome": "passed"
+    },
+    {
+      "id": "js1b.raf.host-guest-id-divergence",
+      "test": "rAF host and guest IDs diverge",
+      "capabilityIds": [
+        "global.requestAnimationFrame"
+      ],
+      "candidateSha": "b70e2834de0b671b5bb3a1cfd181370f04f4265f",
+      "runId": 52882472340,
+      "jobId": 163714314865,
+      "artifactId": 18295886191,
+      "outcome": "passed"
+    },
+    {
+      "id": "js1b.raf.cancel-independent",
+      "test": "cancelAnimationFrame maps independently",
+      "capabilityIds": [
+        "global.cancelAnimationFrame"
+      ],
+      "candidateSha": "b70e2834de0b671b5bb3a1cfd181370f04f4265f",
+      "runId": 52882472340,
+      "jobId": 163714314865,
+      "artifactId": 18295886191,
+      "outcome": "passed"
+    },
+    {
+      "id": "js1b.raf.cancel-during-delivery",
+      "test": "cancellation during frame delivery is honored",
+      "capabilityIds": [
+        "global.cancelAnimationFrame"
+      ],
+      "candidateSha": "b70e2834de0b671b5bb3a1cfd181370f04f4265f",
+      "runId": 52882472340,
+      "jobId": 163714314865,
+      "artifactId": 18295886191,
+      "outcome": "passed"
+    },
+    {
+      "id": "js1b.raf.next-frame-order-timestamp",
+      "test": "new rAF callbacks run on a later frame with the supplied timestamp",
+      "capabilityIds": [
+        "global.requestAnimationFrame"
+      ],
+      "candidateSha": "b70e2834de0b671b5bb3a1cfd181370f04f4265f",
+      "runId": 52882472340,
+      "jobId": 163714314865,
+      "artifactId": 18295886191,
+      "outcome": "passed"
+    }
+  ]
 }

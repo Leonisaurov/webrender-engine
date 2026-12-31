@@ -98,10 +98,23 @@ test('web census preserves repeated member names under distinct owners', async (
   assert.ok(add.some(item => item.apiInterface === 'EventTarget'));
   assert.ok(add.length >= 1);
   assert.equal(manifest.webCallbackRoutes.length, 77);
-  assert.equal(manifest.reconciliation.webCallbackTerminalConsumersResolved, 1);
-  assert.equal(manifest.reconciliation.webCallbackTerminalConsumersUnresolved, 76);
+  assert.equal(manifest.reconciliation.webCallbackTerminalConsumersResolved, 7);
+  assert.equal(manifest.reconciliation.webCallbackTerminalConsumersUnresolved, 70);
   assert.equal(manifest.webCallbackRoutes.find(item => item.callbackName === '__auroraReportQueueMicrotaskError').consumerContract.consumer, 'ScriptRuntime.onError');
   assert.equal(manifest.webGuestOperationContracts.find(item => item.id === 'global.queueMicrotask').terminalConsumer.symbol, 'executePendingJobs');
+  for (const id of ['global.setTimeout','global.clearTimeout','global.setInterval','global.clearInterval','global.requestAnimationFrame','global.cancelAnimationFrame']) {
+    const route=manifest.webCallbackRoutes.find(item=>item.consumerContract?.inventoryId===id);
+    assert.ok(route, `${id} must have an extracted terminal consumer contract`);
+    assert.ok(route.consumerContract.hostConsumers.length >= 3);
+    assert.ok(route.consumerContract.dynamicEvidence.length > 0);
+  }
+});
+test('rejects timer contract with incorrect terminal consumer or dynamic assertion', async () => {
+  const manifest = await coreManifest();
+  const route = manifest.webCallbackRoutes.find(item=>item.consumerContract?.inventoryId==='global.setTimeout');
+  route.consumerContract.hostConsumers[0].owner = 'RenderEngine.unrelated';
+  route.consumerContract.dynamicEvidence[0].id = 'invented.assertion';
+  assert.ok((await validateCoreSourceManifest(manifest, baseline)).some(error => error.includes('webCallbackRoutes does not match current source extraction')));
 });
 test('rejects an omitted web callback route', async () => {
   const manifest = await coreManifest(); manifest.webCallbackRoutes.pop();

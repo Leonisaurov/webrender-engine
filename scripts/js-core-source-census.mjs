@@ -721,6 +721,53 @@ export async function extractCoreSourceEvidence() {
   const install = findMethod(webSf, 'installGlobals');
   if (!install?.body) throw new Error('Could not locate ScriptRuntime.installGlobals owner');
   const webCallbackRoutes = extractWebCallbackRoutes(webSf, webFile);
+  const timerEvidence = JSON.parse(await readFile(path.join(root, 'docs/js-fidelity/js1b-timer-lifecycle-evidence.json'), 'utf8'));
+  const engineFile = 'src/engine/engine.ts';
+  const engineSf = parse(engineFile, await sourceText(engineFile));
+  const timerRouteSpecs = {
+    setTimeout: { inventoryId: 'global.setTimeout', runtimeMethods: ['deliverGuestTimer', 'releaseTimerRecord'], engineMethods: ['scheduleTimeout'], assertionIds: ['js1b.timer.timeout-once-arguments-window-receiver', 'js1b.timer.timeout-handle-release'] },
+    clearTimeout: { inventoryId: 'global.clearTimeout', runtimeMethods: ['cancelGuestTimer', 'releaseTimerRecord'], engineMethods: ['clearTimer'], assertionIds: ['js1b.timer.cancel-guest-by-id', 'js1b.timer.timeout-interval-shared-cancel'] },
+    setInterval: { inventoryId: 'global.setInterval', runtimeMethods: ['deliverGuestTimer', 'releaseTimerRecord'], engineMethods: ['scheduleInterval'], assertionIds: ['js1b.timer.interval-self-cancel', 'js1b.timer.timeout-interval-shared-cancel'] },
+    clearInterval: { inventoryId: 'global.clearInterval', runtimeMethods: ['cancelGuestTimer', 'releaseTimerRecord'], engineMethods: ['clearTimer'], assertionIds: ['js1b.timer.cancel-guest-by-id', 'js1b.timer.interval-self-cancel'] },
+    requestAnimationFrame: { inventoryId: 'global.requestAnimationFrame', runtimeMethods: ['deliverGuestTimer', 'releaseTimerRecord'], engineMethods: ['scheduleRaf'], assertionIds: ['js1b.raf.host-guest-id-divergence', 'js1b.raf.next-frame-order-timestamp'] },
+    cancelAnimationFrame: { inventoryId: 'global.cancelAnimationFrame', runtimeMethods: ['cancelGuestTimer', 'releaseTimerRecord'], engineMethods: ['cancelRaf'], assertionIds: ['js1b.raf.cancel-independent', 'js1b.raf.cancel-during-delivery'] },
+  };
+  const evidenceById = new Map((timerEvidence.assertions ?? []).map(assertion => [assertion.id, assertion]));
+  for (const route of webCallbackRoutes) {
+    const spec = timerRouteSpecs[route.registration.property];
+    if (!spec || route.registration.target !== 'global' || route.ownerMethod !== 'installGlobals' || !route.callbackNameLiteral) continue;
+    const runtimeConsumers = spec.runtimeMethods.map(name => {
+      const method = findMethod(webSf, name);
+      if (!method) throw new Error(`Timer contract ${route.registration.property} cannot resolve ScriptRuntime.${name}`);
+      return ownerRange(webSf, webFile, method, `ScriptRuntime.${name}`);
+    });
+    const engineConsumers = spec.engineMethods.map(name => {
+      const method = findMethod(engineSf, name);
+      if (!method) throw new Error(`Timer contract ${route.registration.property} cannot resolve RenderEngine.${name}`);
+      return ownerRange(engineSf, engineFile, method, `RenderEngine.${name}`);
+    });
+    const evidence = spec.assertionIds.map(id => evidenceById.get(id));
+    if (evidence.some(item => !item || item.candidateSha !== timerEvidence.afterFixRuns.at(-1)?.checkedOutSha || item.outcome !== 'passed')) {
+      throw new Error(`Timer contract ${route.registration.property} lacks passing exact-candidate JS-1B assertions`);
+    }
+    route.consumerContract = {
+      resolutionStatus: 'resolved-local',
+      inventoryId: spec.inventoryId,
+      guestRegistration: { path: route.source.path, startLine: route.source.startLine, endLine: route.source.endLine, owner: 'ScriptRuntime.installGlobals', property: route.registration.property },
+      callbackBody: { path: route.callbackRange.path, startLine: route.callbackRange.startLine, endLine: route.callbackRange.endLine, owner: route.callbackRange.owner },
+      hostConsumers: [...runtimeConsumers, ...engineConsumers],
+      argumentConversion: route.registration.property === 'setTimeout' || route.registration.property === 'setInterval'
+        ? 'callback and extra QuickJS handles are duplicated and retained; numeric delay is read with ctx.getNumber, otherwise zero; interval delay is clamped by RenderEngine scheduleInterval'
+        : 'guest numeric identifier is converted with Number(ctx.getNumber(...)); timeout/interval cancellation shares the timer namespace; rAF cancellation uses the independent frame namespace',
+      returnConversion: ['setTimeout', 'setInterval', 'requestAnimationFrame'].includes(route.registration.property)
+        ? 'guest-visible monotonically allocated ID; distinct from the host scheduler ID'
+        : 'ctx.undefined',
+      delivery: 'RenderEngine scheduler callback enters ScriptRuntime.deliverGuestTimer, invokes the retained guest callback with extra args or the frame timestamp, and uses the bounded callFunction/microtask task path',
+      errorPath: 'guest callback exceptions are reported through ScriptRuntime.onError; scheduling failures release the acquired guest handles and rethrow; callback completion/cancellation/disposal release handles exactly once',
+      lifecycle: 'registration is owned by one ScriptRuntime/document generation; cancellation detaches the actual host scheduler registration; disposal prevents stale delivery and releases pending handles',
+      dynamicEvidence: evidence.map(item => ({ id: item.id, test: item.test, candidateSha: item.candidateSha, runId: item.runId, jobId: item.jobId, artifactId: item.artifactId, outcome: item.outcome })),
+    };
+  }
   const webCallbacks = webCallbackRoutes.filter(item => item.ownerMethod === 'installGlobals' && item.callbackNameLiteral).map(item => ({
     name: item.callbackName,
     path: webFile,

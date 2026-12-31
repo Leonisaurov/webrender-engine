@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "phase": "JS-1B",
-  "status": "prior Android instrumentation failure triaged; candidate native comparison in progress",
+  "status": "prior Android instrumentation failure preserved with both instrumentation marker and outer workflow failure; later JS-1B candidate native run passed",
   "historicalFailure": {
     "runId": 52830932799,
     "jobId": 163540198208,
@@ -53,5 +53,19 @@
     "evidence": "https://github.com/Leonisaurov/webrender-engine/actions/runs/52882476408",
     "observed": "APK build, archive/signature verification, browser regressions and Android instrumentation passed. The native output reported Android frame/timer scheduler lifecycle checks and isolated guest DOM/event/timer/navigation/RPC boundary checks passed. The prior page-probe budget exhaustion and subsequent timer/rAF TypeErrors were not observed."
   },
-  "historicalFailureDisposition": "The earlier failure remains preserved with unresolved internal causality, but it did not reproduce on the JS-1B candidate integration checkout. This candidate comparison provides no evidence that JS-1B introduced the earlier failure."
+  "historicalFailureDisposition": "The earlier failure remains preserved with unresolved internal causality, but it did not reproduce on the JS-1B candidate integration checkout. This candidate comparison provides no evidence that JS-1B introduced the earlier failure.",
+  "intermediateRun52881150275": {
+    "runId": 52881150275,
+    "jobId": 163709915823,
+    "artifactId": 18295561596,
+    "instrumentationMarker": "QUICKJS_INSTRUMENTATION_OK",
+    "outerWorkflowConclusion": "failure",
+    "outerShellExitCode": 255,
+    "precedingAdbDiagnostics": [
+      "device offline",
+      "adb command exited 1"
+    ],
+    "disposition": "Instrumentation emitted its success marker, but the outer job failed after adb errors. Do not count this run as a successful workflow or infer that the marker proves the whole job passed.",
+    "evidence": "https://github.com/Leonisaurov/webrender-engine/actions/runs/52881150275"
+  }
 }

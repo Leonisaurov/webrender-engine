@@ -433,6 +433,8 @@ export interface EngineScriptRuntime {
   dispose(): void;
 }
 
+type DocumentLoadOptions = { signal?: AbortSignal; navigationGeneration?: number };
+
 export interface MediaFeatures {
   colorScheme: 'light' | 'dark';
   reducedMotion: 'no-preference' | 'reduce';
@@ -526,6 +528,8 @@ export class RenderEngine {
   scriptRuntime: EngineScriptRuntime | null = null;
   private scriptRuntimeInitialization: Promise<EngineScriptRuntime | null> | null = null;
   private documentGeneration = 0;
+  private navigationGeneration = 0;
+  private luaRuntimeInitialization: Promise<LuaScriptRuntime | null> | null = null;
   /** Classic script currently being evaluated, exposed to guest DOM bindings. */
   currentScript: Element | null = null;
   private reportingError = false;
@@ -738,6 +742,7 @@ export class RenderEngine {
   }
 
   async loadUrl(url: string, options: { signal?: AbortSignal } = {}): Promise<void> {
+    const navigationGeneration = ++this.navigationGeneration;
     try {
       const res = await this.networkBackend.request({
         url,
@@ -746,12 +751,12 @@ export class RenderEngine {
       });
       // A host may resolve a request even after it has been aborted. Never
       // replace the current document with bytes from that stale navigation.
-      if (options.signal?.aborted) return;
+      if (options.signal?.aborted || navigationGeneration !== this.navigationGeneration) return;
       if (!networkResponseOk(res)) throw new Error(`HTTP ${res.status} al cargar ${url}`);
       const text = networkResponseText(res);
-      await this.loadDocument(text, res.url || url, { signal: options.signal });
+      await this.loadDocument(text, res.url || url, { signal: options.signal, navigationGeneration });
     } catch (err: any) {
-      if (options.signal?.aborted) return;
+      if (options.signal?.aborted || navigationGeneration !== this.navigationGeneration) return;
       this.loadError = `No se pudo cargar el documento: ${err.message}`;
       this.log(this.loadError, 'error', 'engine');
       if (err?.stack) this.log(String(err.stack).split('\n').slice(0, 40).join('\n'), 'error', 'engine');
@@ -916,9 +921,14 @@ export class RenderEngine {
     return true;
   }
 
-  async loadDocument(html: string, url: string = 'about:blank', options: { signal?: AbortSignal } = {}): Promise<void> {
+  async loadDocument(html: string, url: string = 'about:blank', options: DocumentLoadOptions = {}): Promise<void> {
+    const navigationGeneration = options.navigationGeneration ?? ++this.navigationGeneration;
+    if (navigationGeneration !== this.navigationGeneration) return;
     this.documentGeneration++;
+    const documentGeneration = this.documentGeneration;
+    const isCurrentDocument = () => documentGeneration === this.documentGeneration;
     this.scriptRuntimeInitialization = null;
+    this.luaRuntimeInitialization = null;
     this.media.clear();
     this.luaModulePreloadController?.abort();
     // The controller is only used to cancel preloaded Lua module requests.
@@ -986,6 +996,7 @@ export class RenderEngine {
         if (!href) return;
         const resolved = this.resources.resolveUrl(href, url);
         const text = await this.resources.loadStylesheetText(resolved, { signal: options.signal, initiatorUrl: url });
+        if (!isCurrentDocument()) return;
         if (text === null) {
           this.log(`[css] no se pudo cargar ${href}`, 'warn', 'engine');
           return;
@@ -995,12 +1006,13 @@ export class RenderEngine {
       const importStack = new Set<string>();
       if (sheet.url) importStack.add(sheet.url);
       await this.expandStylesheetImports(sheet, importStack, 0, { signal: options.signal });
+      if (!isCurrentDocument()) return;
       sheet.ownerNode = source;
       sheet.mediaText = (source.getAttribute('media') ?? '').trim();
       sheetsBySource.set(source, sheet);
     });
     await Promise.all(linkJobs);
-    if (options.signal?.aborted) return;
+    if (options.signal?.aborted || !isCurrentDocument()) return;
     // La cascada sigue el orden del árbol: links y bloques inline se
     // intercalan según su posición y los imports se expanden en su sitio.
     for (const source of styleSources) {
@@ -1016,6 +1028,7 @@ export class RenderEngine {
     // 3. Fuentes @font-face
     this.status = 'cargando fuentes';
     await this.loadApplicableFontFaces();
+    if (options.signal?.aborted || !isCurrentDocument()) return;
 
     // 4. Estilos + layout + primer paint
     console.log('[aurora] fuentes ok');
@@ -1034,6 +1047,7 @@ export class RenderEngine {
     console.log('[aurora] fase: scripts');
     const scripts = this.document.getElementsByTagName('script');
     await this.preloadLuaModules(scripts, url);
+    if (options.signal?.aborted || !isCurrentDocument()) return;
     this.status = 'ejecutando scripts';
     const hasJavaScriptScripts = scripts.some(script => {
       const type = (script.getAttribute('type') ?? '').trim().toLowerCase();
@@ -1043,7 +1057,14 @@ export class RenderEngine {
       this.log('[aurora] scripting está deshabilitado; se omiten scripts', 'info', 'engine');
     }
     const hasExecutableJavaScript = this.pageScripting.javascript && hasJavaScriptScripts;
-    if (hasExecutableJavaScript) await this.ensureScriptRuntime();
+    if (hasExecutableJavaScript) {
+      try { await this.ensureScriptRuntime(); }
+      catch (error) {
+        if (!isCurrentDocument()) return;
+        this.reportError(error, url);
+      }
+    }
+    if (options.signal?.aborted || !isCurrentDocument()) return;
     for (const script of scripts) {
       const type = (script.getAttribute('type') ?? '').trim().toLowerCase();
       const isLua = type === 'text/lua';
@@ -1057,34 +1078,42 @@ export class RenderEngine {
             url: resolved, destination: type === 'module' ? 'module' : 'script', initiatorUrl: url,
             signal: options.signal,
           });
-          if (options.signal?.aborted) return;
+          if (options.signal?.aborted || !isCurrentDocument()) return;
           if (!networkResponseOk(res)) throw new Error(`HTTP ${res.status}`);
           const code = networkResponseText(res);
-          if (isLua) await this.runLuaScript(code, resolved);
-          else this.runScript(code, resolved, type === 'module', script);
+          if (isLua) await this.runLuaScript(code, resolved, documentGeneration);
+          else this.runScript(code, resolved, type === 'module', script, documentGeneration);
+          if (options.signal?.aborted || !isCurrentDocument()) return;
         } catch (err: any) {
+          if (options.signal?.aborted || !isCurrentDocument()) return;
           this.log(`[js] fallo al cargar script ${src}: ${err.message}`, 'error', 'engine');
         }
       } else {
-        if (isLua) await this.runLuaScript(script.textContent ?? '', url);
-        else this.runScript(script.textContent ?? '', url, type === 'module', script);
+        if (isLua) await this.runLuaScript(script.textContent ?? '', url, documentGeneration);
+        else this.runScript(script.textContent ?? '', url, type === 'module', script, documentGeneration);
+        if (options.signal?.aborted || !isCurrentDocument()) return;
       }
     }
 
     // 6. DOMContentLoaded
-    this.document.readyState = 'interactive';
+    if (!isCurrentDocument()) return;
+    const loadedDocument = this.document;
+    loadedDocument.readyState = 'interactive';
     const dclEvent = new EngineEvent('DOMContentLoaded', { bubbles: true });
-    dispatchEvent(this.document, dclEvent);
+    dispatchEvent(loadedDocument, dclEvent);
+    if (!isCurrentDocument()) return;
 
     // 7. Imágenes (async; cada carga invalida el layout)
-    this.resources.loadDocumentImages(this.document, url).then(() => {
+    this.resources.loadDocumentImages(loadedDocument, url).then(() => {
+      if (!isCurrentDocument()) return;
       this.invalidate('layout');
-      this.document!.readyState = 'complete';
+      loadedDocument.readyState = 'complete';
       const loadEvent = new EngineEvent('load', { bubbles: true });
-      dispatchEvent(this.document!, loadEvent);
-      this.emit('resources-loaded', null);
+      dispatchEvent(loadedDocument, loadEvent);
+      if (isCurrentDocument()) this.emit('resources-loaded', null);
     });
 
+    if (!isCurrentDocument()) return;
     this.ready = true;
     this.status = 'listo';
     // Registrar animaciones CSS (keyframes) ahora que hay estilos
@@ -1112,8 +1141,16 @@ export class RenderEngine {
         runtime.dispose();
         return null;
       }
-      runtime.consoleSink = (level, parts) => this.log(parts, level as any, 'page');
-      runtime.onError = (err, src) => this.reportError(err, src);
+      runtime.consoleSink = (level, parts) => {
+        if (generation === this.documentGeneration) {
+          this.log(parts, level as any, 'page');
+        }
+      };
+      runtime.onError = (err, src) => {
+        if (generation === this.documentGeneration) {
+          this.reportError(err, src);
+        }
+      };
       this.scriptRuntime = runtime;
       return runtime;
     })();
@@ -1174,24 +1211,49 @@ export class RenderEngine {
     }
   }
 
-  async runLuaScript(code: string, filename: string): Promise<boolean> {
-    if (!this.pageScripting.lua) return false;
+  async runLuaScript(code: string, filename: string, generation = this.documentGeneration): Promise<boolean> {
+    const isCurrent = () => generation === this.documentGeneration;
+    if (!this.pageScripting.lua || !isCurrent()) return false;
     try {
-      this.luaRuntime ??= await LuaScriptRuntime.create(this);
-      return this.luaRuntime.execute(code, filename);
+      let runtime = this.luaRuntime;
+      if (!runtime) {
+        let initialization = this.luaRuntimeInitialization;
+        if (!initialization) {
+          initialization = (async () => {
+            const created = await LuaScriptRuntime.create(this);
+            if (!isCurrent()) {
+              created.dispose();
+              return null;
+            }
+            if (!this.luaRuntime) this.luaRuntime = created;
+            else if (this.luaRuntime !== created) created.dispose();
+            return this.luaRuntime;
+          })();
+          this.luaRuntimeInitialization = initialization;
+          void initialization.then(
+            () => { if (this.luaRuntimeInitialization === initialization) this.luaRuntimeInitialization = null; },
+            () => { if (this.luaRuntimeInitialization === initialization) this.luaRuntimeInitialization = null; },
+          );
+        }
+        runtime = await initialization;
+      }
+      if (!runtime || !isCurrent() || runtime !== this.luaRuntime) return false;
+      return runtime.execute(code, filename);
     } catch (error: any) {
-      this.reportError(error, filename);
+      if (isCurrent()) this.reportError(error, filename);
       return false;
     }
   }
 
-  runScript(code: string, filename: string, isModule: boolean, script: Element | null = null) {
-    if (!this.scriptRuntime) return;
+  runScript(code: string, filename: string, isModule: boolean, script: Element | null = null,
+    generation = this.documentGeneration) {
+    if (!this.scriptRuntime || generation !== this.documentGeneration) return;
+    const runtime = this.scriptRuntime;
     const previousScript = this.currentScript;
     this.currentScript = isModule ? null : script;
     try {
-      if (isModule) this.scriptRuntime.evalModule(code, filename);
-      else this.scriptRuntime.evalScript(code, filename);
+      if (isModule) runtime.evalModule(code, filename);
+      else runtime.evalScript(code, filename);
     } finally {
       this.currentScript = previousScript;
     }
@@ -3255,7 +3317,11 @@ export class RenderEngine {
 
   destroy() {
     this.documentGeneration++;
+    this.navigationGeneration++;
     this.scriptRuntimeInitialization = null;
+    this.luaRuntimeInitialization = null;
+    this.luaModulePreloadController?.abort();
+    this.luaModulePreloadController = null;
     this.media.clear();
     this.running = false;
     if (this.frameHandle !== null) {

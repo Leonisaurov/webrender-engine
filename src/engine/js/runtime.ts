@@ -131,29 +131,41 @@ export class ScriptRuntime {
   static async create(engine: any): Promise<ScriptRuntime> {
     const rt = new ScriptRuntime();
     rt.engine = engine;
-    const Module = await getQuickJSModule();
-    console.log('[aurora-js] runtime creado');
-    const vm = Module.newRuntime();
-    rt.vm = vm;
-    // límites de recursos
-    vm.setMemoryLimit?.(256 * 1024 * 1024);
-    vm.setMaxStackSize?.(1024 * 1024);
-    vm.setInterruptHandler(() => {
-      return performance.now() - rt.taskStartTime > rt.taskBudgetMs;
-    });
-    rt.ctx = vm.newContext();
-    console.log('[aurora-js] contexto creado');
-    // El runtime puede empezar después de cargar CSS, fuentes e imágenes. Si
-    // el reloj sigue en cero, una página lenta interrumpe el primer eval.
-    rt.taskStartTime = performance.now();
+    rt.onError = (error, source) => {
+      if (typeof engine?.reportError === 'function') engine.reportError(error, source);
+      else console.error(`[aurora-js] ${source}:`, error);
+    };
     try {
+      const Module = await getQuickJSModule();
+      console.log('[aurora-js] runtime creado');
+      const vm = Module.newRuntime();
+      rt.vm = vm;
+      // límites de recursos
+      vm.setMemoryLimit?.(256 * 1024 * 1024);
+      vm.setMaxStackSize?.(1024 * 1024);
+      vm.setInterruptHandler(() => {
+        return performance.now() - rt.taskStartTime > rt.taskBudgetMs;
+      });
+      rt.ctx = vm.newContext();
+      console.log('[aurora-js] contexto creado');
+      // El runtime puede empezar después de cargar CSS, fuentes e imágenes. Si
+      // el reloj sigue en cero, una página lenta interrumpe el primer eval.
+      rt.taskStartTime = performance.now();
       rt.installGlobals();
       console.log('[aurora-js] globals instalados');
     } catch (err: any) {
-      console.error('[aurora-js] fallo installGlobals:', err?.stack ?? err);
+      console.error('[aurora-js] fallo inicialización:', err?.stack ?? err);
+      try { rt.dispose(); }
+      catch (cleanupError) { rt.reportCleanupFailure('partial runtime initialization', cleanupError); }
       throw err;
     }
     return rt;
+  }
+
+  private reportCleanupFailure(owner: string, error: unknown): void {
+    const diagnostic = new Error(`QuickJS cleanup failed in ${owner}: ${String((error as any)?.message ?? error)}`);
+    try { this.onError(diagnostic, 'runtime-dispose'); }
+    catch (reportError) { console.error('[aurora-js] runtime disposal diagnostic failed:', reportError, diagnostic); }
   }
 
   dispose() {
@@ -217,7 +229,9 @@ export class ScriptRuntime {
     this.domProxyFactories = null;
     try {
       this.vm?.dispose();
-    } catch { /* noop */ }
+    } catch (error) {
+      this.reportCleanupFailure('QuickJSRuntime.dispose', error);
+    }
     this.vm = null;
     this.ctx = null;
     this.nodeWrappers.clear();
