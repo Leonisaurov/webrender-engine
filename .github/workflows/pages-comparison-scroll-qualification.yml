@@ -1,0 +1,39 @@
+name: Pages comparison scroll qualification
+on:
+  push:
+    branches: [preview/comparison-scroll-qualification, preview/comparison-painter-qualification]
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.5'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: bun install --frozen-lockfile
+      - run: node scripts/build-pages-preview.mjs
+      - name: Install pinned actual browser engines
+        run: |
+          npm install --prefix "$RUNNER_TEMP/aurora-playwright" --no-package-lock --no-save playwright@1.58.2
+          "$RUNNER_TEMP/aurora-playwright/node_modules/.bin/playwright" install --with-deps chromium firefox
+      - name: Run actual Chromium and Firefox comparison geometry/input
+        run: |
+          mkdir -p "$RUNNER_TEMP/comparison-site"
+          ln -s "$PWD/dist" "$RUNNER_TEMP/comparison-site/webrender-engine"
+          python3 -m http.server 18402 --bind 127.0.0.1 --directory "$RUNNER_TEMP/comparison-site" > "$RUNNER_TEMP/comparison-server.log" 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" || true' EXIT
+          for i in $(seq 1 40); do curl -fsS http://127.0.0.1:18402/webrender-engine/ >/dev/null 2>&1 && break; sleep 0.2; done
+          PW_DIR="$RUNNER_TEMP/aurora-playwright/node_modules/playwright" node tests/pages-comparison-scroll-qualification.mjs
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: comparison-scroll-evidence
+          path: artifacts/comparison-scroll
+          if-no-files-found: warn

@@ -1,7 +1,7 @@
 name: Native translated async guest qualification
 on:
   push:
-    branches: [preview/seis-async-converter-qualification, preview/async-readable-qualification]
+    branches: [preview/seis-async-converter-qualification, preview/async-readable-qualification, preview/comparison-painter-qualification]
   workflow_dispatch:
 permissions:
   contents: read

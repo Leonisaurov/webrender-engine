@@ -1,7 +1,7 @@
 name: Aurora Pages preview
 on:
   push:
-    branches: [preview/github-pages, preview/devtools-qualification, preview/converter-qualification, preview/native-lua-canvas-qualification, preview/canvas-converter-qualification, preview/readable-converter-qualification, preview/async-readable-qualification]
+    branches: [preview/github-pages, preview/devtools-qualification, preview/converter-qualification, preview/native-lua-canvas-qualification, preview/canvas-converter-qualification, preview/readable-converter-qualification, preview/async-readable-qualification, preview/comparison-scroll-qualification, preview/nebula-filter-qualification, preview/comparison-painter-qualification]
   workflow_dispatch:
 permissions:
   contents: read
@@ -56,6 +56,9 @@ jobs:
           trap 'kill "$server_pid" || true' EXIT
           for i in $(seq 1 40); do curl -fsS "$BASE_URL/" >/dev/null 2>&1 && break; sleep 0.2; done
           node tests/graphics-canvas2d.mjs
+          node tests/graphics-damage.mjs
+          node tests/css-svg-filters.mjs
+          node tests/css-svg-filter-primitive-styles.mjs
       - run: node scripts/build-pages-preview.mjs
         id: pages_build
       - name: Readable conversion in actual Playground guests

@@ -192,6 +192,8 @@ export class PaintEngine {
   private selectionTextOffsets = new Map<object, number>();
   private paintedRunsWithStyle: PaintedRun[] = [];
   stats = { boxes: 0, runs: 0, timeMs: 0, partial: false, damagePixels: 0 };
+  /** Last-frame diagnostic: the cropped scratch never exceeds the legacy viewport allocation. */
+  readonly isolatedBlurStats = { croppedGroups: 0, sourcePixels: 0, fullPixels: 0 };
   /** sondeo: qué cajas pintan sobre un punto dado (debug) */
   probePoint: { x: number; y: number } | null = null;
   /** caché de capas difuminadas (filter: blur) — key uid|w|h|blur|ver */
@@ -455,6 +457,7 @@ export class PaintEngine {
   }
 
   private paintFrame(root: Box, opts: PaintOptions) {
+    this.isolatedBlurStats.croppedGroups = this.isolatedBlurStats.sourcePixels = this.isolatedBlurStats.fullPixels = 0;
     const start = performance.now();
     const ctx = this.ctx;
     const dpr = opts.dpr;
@@ -692,13 +695,88 @@ export class PaintEngine {
     return true;
   }
 
+  /**
+   * A transformed, background-only leaf with a single blur has a bounded
+   * source raster. Preserve the old full-surface path whenever any content
+   * dependency or effect can extend outside that border box. This is a
+   * per-frame crop, NOT a cached or downsampled filtered bitmap: transform,
+   * style, scroll, DPR and geometry are therefore reflected immediately.
+   */
+  private isolatedLeafBlurCrop(
+    box: Box, pctx: PaintCtx, filterRaw: string, isRoot: boolean,
+    maskAlreadyApplied: boolean, mixBlendMode: string,
+    parentPerspective: Matrix4 | null, transform3DAlreadyApplied: boolean,
+  ): { left: number; top: number; width: number; height: number } | null {
+    const filter = /^blur\(\s*([+]?(?:\d+(?:\.\d*)?|\.\d+))px\s*\)$/i.exec(filterRaw.trim());
+    const blur = filter ? Number(filter[1]) : 0;
+    if (!(blur > 0 && blur <= 256) || isRoot || maskAlreadyApplied ||
+      mixBlendMode !== 'normal' || parentPerspective || transform3DAlreadyApplied ||
+      (box.transform3D && matrixHas3DComponent(box.transform3D))) return null;
+    if (!['span','div'].includes(box.element.tagName) ||
+      box.element.childNodes.length || box.children.length || box.fragments.length ||
+      box.multiColumnFragments?.length || box.scroll ||
+      !(box.width > 0 && box.height > 0)) return null;
+    const style = box.style;
+    const nonNone = (name: string) => {
+      const value = (style.get(name) || 'none').trim();
+      return value !== 'none';
+    };
+    if (style.boxShadowList.length || style.textShadowList.length ||
+      outlinePaintOutset(style) > 0 || this.borderImageOutsets(box).some(n => n > 0) ||
+      nonNone('border-image-source') || nonNone('mask-image') || nonNone('-webkit-mask-image') ||
+      nonNone('clip-path') || nonNone('backdrop-filter') || nonNone('-webkit-backdrop-filter') ||
+      style.get('background-clip') === 'text' ||
+      !['','scroll','none'].includes(style.get('background-attachment') || '')) return null;
+    const bg = (style.get('background-image') || 'none').trim();
+    // Only solid color or a single built-in gradient, no image/resource
+    // resolution, CSS crossfade, SVG or element() dependency.
+    if (bg !== 'none' && (!/^(?:repeating-)?(?:linear|radial)-gradient\(/i.test(bg) ||
+      splitTopLevel(bg, ',').length !== 1)) return null;
+    const original = pctx.ctx, fullW = original.canvas.width, fullH = original.canvas.height;
+    // An inherited filter or shadow can enlarge the source raster.
+    if (original.filter !== 'none' || original.globalCompositeOperation !== 'source-over' ||
+      original.shadowBlur !== 0 || original.shadowOffsetX !== 0 || original.shadowOffsetY !== 0) return null;
+    const m = original.getTransform(), t = box.transform;
+    const origin = t ? this.transformOrigin(box) : {x:0,y:0};
+    const ox = box.x + origin.x, oy = box.y + origin.y;
+    // Match paintStackingContext's transform order exactly; the outer
+    // context includes scroll, ancestor transforms and device pixel ratio.
+    const project = (x: number, y: number) => {
+      if (t) {
+        const dx = x - ox, dy = y - oy;
+        x = ox + t.a * dx + t.c * dy + t.e;
+        y = oy + t.b * dx + t.d * dy + t.f;
+      }
+      return [m.a * x + m.c * y + m.e, m.b * x + m.d * y + m.f];
+    };
+    const corners = [project(box.x,box.y),project(box.x+box.width,box.y),
+      project(box.x,box.y+box.height),project(box.x+box.width,box.y+box.height)];
+    if (corners.some(point => point.some(n => !Number.isFinite(n)))) return null;
+    const xs = corners.map(point => point[0]), ys = corners.map(point => point[1]);
+    // Transparent guard at least the same three-sigma blur support already
+    // used for effect bounds, plus antialiasing space. Align to whole physical
+    // pixels, bucket dimensions to avoid reallocating scratch on every tick.
+    const pad = Math.ceil(blur * 3 * Math.max(1, pctx.opts.dpr || 1) + 2), bucket = 32;
+    const left = Math.max(0,Math.floor((Math.min(...xs)-pad)/bucket)*bucket);
+    const top = Math.max(0,Math.floor((Math.min(...ys)-pad)/bucket)*bucket);
+    const right = Math.min(fullW,Math.ceil((Math.max(...xs)+pad)/bucket)*bucket);
+    const bottom = Math.min(fullH,Math.ceil((Math.max(...ys)+pad)/bucket)*bucket);
+    const width = right-left, height = bottom-top;
+    if (!(width > 0 && height > 0) || width*height >= fullW*fullH*.9) return null;
+    return {left,top,width,height};
+  }
+
   private paintIsolatedGroup(
     box: Box, pctx: PaintCtx, isRoot: boolean, maskAlreadyApplied: boolean, mixBlendMode: string,
     parentPerspective: Matrix4 | null, transform3DAlreadyApplied: boolean, filterRaw = 'none',
   ): boolean {
     const original = pctx.ctx;
-    const width = original.canvas.width, height = original.canvas.height;
-    if (width <= 0 || height <= 0 || width * height > 32_000_000) return false;
+    const fullWidth = original.canvas.width, fullHeight = original.canvas.height;
+    if (fullWidth <= 0 || fullHeight <= 0 || fullWidth * fullHeight > 32_000_000) return false;
+    const crop = this.isolatedLeafBlurCrop(box,pctx,filterRaw,isRoot,maskAlreadyApplied,mixBlendMode,parentPerspective,transform3DAlreadyApplied);
+    const left = crop?.left ?? 0, top = crop?.top ?? 0;
+    const width = crop?.width ?? fullWidth, height = crop?.height ?? fullHeight;
+    if (crop) { this.isolatedBlurStats.croppedGroups++; this.isolatedBlurStats.sourcePixels += width*height; this.isolatedBlurStats.fullPixels += fullWidth*fullHeight; }
     let layer = this.isolationCanvasPool[this.isolationDepth];
     if (!layer) {
       layer = document.createElement('canvas');
@@ -717,7 +795,7 @@ export class PaintEngine {
       layerCtx.globalCompositeOperation = 'source-over';
       layerCtx.filter = 'none';
       layerCtx.clearRect(0, 0, width, height);
-      layerCtx.setTransform(transform.a, transform.b, transform.c, transform.d, transform.e, transform.f);
+      layerCtx.setTransform(transform.a, transform.b, transform.c, transform.d, transform.e-left, transform.f-top);
       try { layerCtx.filter = original.filter; } catch { /* CanvasFilter may be unavailable */ }
       if (filterRaw !== 'none') pctx.filterIsolationRoot = box;
       pctx.ctx = layerCtx;
@@ -737,7 +815,7 @@ export class PaintEngine {
       try { original.filter = this.resolveFilterUrlReferences(filterRaw, box.element); }
       catch { /* CanvasFilter no disponible */ }
     }
-    original.drawImage(layer, 0, 0);
+    original.drawImage(layer, left, top);
     original.restore();
     return true;
   }
