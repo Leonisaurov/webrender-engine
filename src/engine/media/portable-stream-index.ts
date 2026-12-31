@@ -1,6 +1,7 @@
 /** Strict finite contiguous segment index, independent of host APIs. */
+import {validateByteRange,type HttpByteRange} from './portable-media-byte-range.ts';
 import {mediaTimeUs} from './fragmented-avc-decode.ts';
-export type PortableSegment=Readonly<{init:string;uri:string;videoStartUs:number;videoEndUs:number;audioStartTick:number;audioEndTick:number}>;
+export type PortableSegment=Readonly<{init:string;uri:string;videoStartUs:number;videoEndUs:number;audioStartTick:number;audioEndTick:number;initRange?:HttpByteRange;range?:HttpByteRange}>;
 export type PortableStreamIndex=Readonly<{sampleRate:number;segments:readonly PortableSegment[]}>;
 const MAX_INDEX=16384;
 const check=(ok:unknown,message:string)=>{if(!ok)throw new RangeError('Portable stream index: '+message);};
@@ -16,7 +17,7 @@ export function validatePortableStreamIndex(raw:PortableStreamIndex):PortableStr
   // and bounded skew between the audio and video fragment boundaries.
   check(Math.abs(s.videoStartUs-mediaTimeUs(s.audioStartTick,raw.sampleRate))<=250000&&Math.abs(s.videoEndUs-mediaTimeUs(s.audioEndTick,raw.sampleRate))<=250000,'fragment clocks too far apart');
   check(i===raw.segments.length-1||(s.audioEndTick-a)%1024===0,'partial AAC before final segment');
-  v=s.videoEndUs;a=s.audioEndTick;return Object.freeze({...s});
+  v=s.videoEndUs;a=s.audioEndTick;return Object.freeze({...s,...(s.initRange?{initRange:validateByteRange(s.initRange)}:{}),...(s.range?{range:validateByteRange(s.range)}:{})});
  });
  return Object.freeze({sampleRate:raw.sampleRate,segments:Object.freeze(segments)});
 }

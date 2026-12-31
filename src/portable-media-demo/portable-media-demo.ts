@@ -42,7 +42,7 @@ async function start(){
  let opened:ManifestPortableStreamingPlayback|undefined;
  try{
   const kind=format.value==='dash'?'dash':'hls';
-  opened=await ManifestPortableStreamingPlayback.open(canvas,new URL(kind==='hls'?'./fixtures/master.m3u8':'./fixtures/adaptive.mpd',location.href).href,kind,{},(uri,signal)=>fetchBoundedStreamResource(uri,AbortSignal.any([signal,controller.signal])));
+  opened=await ManifestPortableStreamingPlayback.open(canvas,new URL(kind==='hls'?'./fixtures/master.m3u8':'./fixtures/adaptive.mpd',location.href).href,kind,{},(uri,signal,range)=>fetchBoundedStreamResource(uri,AbortSignal.any([signal,controller.signal]),range));
   if(current!==epoch){await opened.dispose();return;}
   player=opened;duration=opened.renditions[0].segments.reduce((n,s)=>n+s.durationUs,0)/1e6;slider.max=String(duration);seektime.max=String(Math.floor(duration*10)/10);
   await opened.loadNext(choice(0));if(current!==epoch)return;

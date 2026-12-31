@@ -1,10 +1,12 @@
 /** Strict, platform-independent VOD manifest subset for muxed AVC/AAC-LC fMP4.
  * Declared durations are approximate selection metadata, never sample clocks.
  * Only explicit relative resources are admitted; no templates, encryption,
- * byte ranges, discontinuities, entities, external tracks or live updates.
+ * discontinuities, entities, external tracks or live updates. Explicit
+ * non-overlapping byte ranges are supported; implicit offsets are refused.
  */
-export type ManifestSegment=Readonly<{uri:string;durationUs:number}>;
-export type ManifestRendition=Readonly<{id:string;bandwidth:number;width:number;height:number;codec:string;init:string;segments:readonly ManifestSegment[]}>;
+import {parseHlsByteRange,parseDashByteRange,type HttpByteRange} from './portable-media-byte-range.ts';
+export type ManifestSegment=Readonly<{uri:string;durationUs:number;range?:HttpByteRange}>;
+export type ManifestRendition=Readonly<{id:string;bandwidth:number;width:number;height:number;codec:string;init:string;initRange?:HttpByteRange;segments:readonly ManifestSegment[]}>;
 export type ManifestMaster=Readonly<{id:string;bandwidth:number;width:number;height:number;codec:string;playlist:string}>;
 const LIMIT=256*1024,MAX_SEGMENTS=4096,MAX_RENDITIONS=8;
 const bad=(s:string):never=>{throw new RangeError('Portable manifest: '+s);};
@@ -16,7 +18,17 @@ function seconds(s:string){check(/^\d+(?:\.\d{1,6})?$/.test(s),'invalid duration
 function codec(s:string|undefined){check(s!==undefined&&/^avc1\.[0-9a-fA-F]{6},\s*mp4a\.40\.2$/.test(s),'unsupported codec list');return s.split(',')[0].toLowerCase();}
 function attributes(s:string){const a:Record<string,string>=Object.create(null);let p=0;while(p<s.length){const m=/^([A-Z0-9-]+)=("[^"\r\n]*"|[^,"\r\n]+)(,|$)/.exec(s.slice(p));check(m&&!Object.hasOwn(a,m[1]),'malformed or repeated attribute');a[m[1]]=m[2].startsWith('"')?m[2].slice(1,-1):m[2];p+=m[0].length;check(!(p===s.length&&m[3]),'trailing attribute separator');}return a;}
 function keys(a:Record<string,string>,allowed:string[]){check(Object.keys(a).every(k=>allowed.includes(k)),'unsupported attribute');}
-function lines(s:string){const l=bounded(s).split(/\r?\n/).filter(Boolean);check(l.shift()==='#EXTM3U','not HLS');check(l.length<=MAX_SEGMENTS*2+32,'line budget');return l;}
+function lines(s:string){const l=bounded(s).split(/\r?\n/).filter(Boolean);check(l.shift()==='#EXTM3U','not HLS');check(l.length<=MAX_SEGMENTS*3+32,'line budget');return l;}
+function validateResources(init:string,initRange:HttpByteRange|undefined,segments:readonly ManifestSegment[]){
+ const byUri=new Map<string,(HttpByteRange|undefined)[]>();
+ for(const x of [{uri:init,range:initRange},...segments]){
+  const a=byUri.get(x.uri)??[];a.push(x.range);byUri.set(x.uri,a);
+ }
+ for(const [,ranges] of byUri){if(ranges.length===1)continue;check(ranges.every(Boolean),'duplicate full resource or mixed full/range URI');
+  const sorted=(ranges as HttpByteRange[]).slice().sort((a,b)=>a.start-b.start);
+  for(let i=1;i<sorted.length;i++)check(sorted[i].start>sorted[i-1].end,'overlapping byte ranges');
+ }
+}
 export function parseHlsMaster(source:string,base:string):ManifestMaster[]{
  const l=lines(source),out:ManifestMaster[]=[];let v=false,independent=false;
  for(let i=0;i<l.length;i++){const line=l[i];if(line==='#EXT-X-VERSION:7'&&!v){v=true;continue;}if(line==='#EXT-X-INDEPENDENT-SEGMENTS'&&!independent){independent=true;continue;}
@@ -25,15 +37,15 @@ export function parseHlsMaster(source:string,base:string):ManifestMaster[]{
  check(v&&independent&&out.length>0,'master version/independence required');return out;
 }
 export function parseHlsMedia(source:string,master:ManifestMaster):ManifestRendition{
- const l=lines(source),segments:ManifestSegment[]=[];let init='',version=false,target=0,sequence=false,vod=false,independent=false,end=false;
+ const l=lines(source),segments:ManifestSegment[]=[];let init='',initRange:HttpByteRange|undefined,version=false,target=0,sequence=false,vod=false,independent=false,end=false;
  for(let i=0;i<l.length;i++){const line=l[i];check(!end,'content after ENDLIST');
  if(line==='#EXT-X-VERSION:7'&&!version){version=true;continue;}if(line.startsWith('#EXT-X-TARGETDURATION:')&&!target){target=integer(line.slice(22),2);continue;}
  if(line==='#EXT-X-MEDIA-SEQUENCE:0'&&!sequence){sequence=true;continue;}if(line==='#EXT-X-PLAYLIST-TYPE:VOD'&&!vod){vod=true;continue;}if(line==='#EXT-X-INDEPENDENT-SEGMENTS'&&!independent){independent=true;continue;}
- if(line.startsWith('#EXT-X-MAP:')&&!init&&!segments.length){const a=attributes(line.slice(11));keys(a,['URI']);check(a.URI,'missing MAP URI');init=uri(master.playlist,a.URI);continue;}
+ if(line.startsWith('#EXT-X-MAP:')&&!init&&!segments.length){const a=attributes(line.slice(11));keys(a,['URI','BYTERANGE']);check(a.URI,'missing MAP URI');init=uri(master.playlist,a.URI);if(a.BYTERANGE!==undefined)initRange=parseHlsByteRange(a.BYTERANGE);continue;}
  if(line==='#EXT-X-ENDLIST'){end=true;continue;}
- const m=/^#EXTINF:(\d+(?:\.\d{1,6})?),[^\r\n]*$/.exec(line);check(m&&i+1<l.length&&init&&target,'unsupported HLS media tag');const durationUs=seconds(m[1]);check(Math.round(durationUs/1e6)<=target,'target duration mismatch');const resource=uri(master.playlist,l[++i]);check(!segments.some(s=>s.uri===resource),'duplicate media URI');segments.push({uri:resource,durationUs});check(segments.length<=MAX_SEGMENTS,'segment budget');
+ const m=/^#EXTINF:(\d+(?:\.\d{1,6})?),[^\r\n]*$/.exec(line);check(m&&i+1<l.length&&init&&target,'unsupported HLS media tag');const durationUs=seconds(m[1]);check(Math.round(durationUs/1e6)<=target,'target duration mismatch');let range:HttpByteRange|undefined;if(l[i+1].startsWith('#EXT-X-BYTERANGE:')){range=parseHlsByteRange(l[++i].slice(17));check(i+1<l.length,'missing byte-range URI');}const resource=uri(master.playlist,l[++i]);segments.push({uri:resource,durationUs,...(range?{range}:{})});check(segments.length<=MAX_SEGMENTS,'segment budget');
  }
- check(version&&target&&sequence&&vod&&end&&segments.length>0,'incomplete VOD playlist');return {id:master.id,bandwidth:master.bandwidth,width:master.width,height:master.height,codec:master.codec,init,segments};
+ check(version&&target&&sequence&&vod&&end&&segments.length>0,'incomplete VOD playlist');validateResources(init,initRange,segments);return {id:master.id,bandwidth:master.bandwidth,width:master.width,height:master.height,codec:master.codec,init,...(initRange?{initRange}:{}),segments};
 }
 type X={name:string;a:Record<string,string>;children:X[]};
 /** Tiny deliberately restricted XML tokenizer: no entities, DTD, comments,
@@ -59,11 +71,12 @@ export function parseDashManifest(source:string,base:string):ManifestRendition[]
  const adaptation=only(period,'AdaptationSet');keys(adaptation.a,['mimeType','segmentAlignment','codecs']);check(adaptation.a.mimeType==='video/mp4'&&adaptation.a.segmentAlignment==='true','unsupported adaptation');
  const c=codec(adaptation.a.codecs),out:ManifestRendition[]=[];
  for(const rep of adaptation.children){check(rep.name==='Representation','unsupported adaptation child');keys(rep.a,['id','bandwidth','width','height']);check(rep.a.id&&!out.some(r=>r.id===rep.a.id),'invalid representation id');const list=only(rep,'SegmentList');keys(list.a,['timescale']);const scale=integer(list.a.timescale,1000000);
- const [timeline,initial,...urls]=list.children;check(timeline?.name==='SegmentTimeline'&&initial?.name==='Initialization'&&urls.length>0&&urls.length<=MAX_SEGMENTS,'SegmentList structure');keys(timeline.a,[]);keys(initial.a,['sourceURL']);none(initial);check(initial.a.sourceURL,'missing initialization');
+ const [timeline,initial,...urls]=list.children;check(timeline?.name==='SegmentTimeline'&&initial?.name==='Initialization'&&urls.length>0&&urls.length<=MAX_SEGMENTS,'SegmentList structure');keys(timeline.a,[]);keys(initial.a,['sourceURL','range']);none(initial);check(initial.a.sourceURL,'missing initialization');
  const durations:number[]=[];for(const s of timeline.children){check(s.name==='S','unsupported timeline entry');keys(s.a,['d','r']);none(s);const dur=integer(s.a.d),repeat=s.a.r===undefined?0:integer(s.a.r,MAX_SEGMENTS);const us=dur*1e6/scale;check(Number.isSafeInteger(us)&&us>0&&us<=2e6&&durations.length+repeat+1<=MAX_SEGMENTS,'timeline budget');for(let i=0;i<=repeat;i++)durations.push(us);}
  check(durations.length===urls.length&&Math.abs(durations.reduce((a,b)=>a+b,0)-total)<=1,'MPD duration mismatch');
- const segments=urls.map((s,i)=>{check(s.name==='SegmentURL','unsupported segment element');keys(s.a,['media']);none(s);check(s.a.media,'missing media URI');return {uri:uri(base,s.a.media),durationUs:durations[i]};});check(new Set(segments.map(s=>s.uri)).size===segments.length,'duplicate media URI');
- out.push({id:rep.a.id,bandwidth:integer(rep.a.bandwidth),width:integer(rep.a.width,4096),height:integer(rep.a.height,4096),codec:c,init:uri(base,initial.a.sourceURL),segments});check(out.length<=MAX_RENDITIONS,'rendition budget');
+ const segments=urls.map((s,i)=>{check(s.name==='SegmentURL','unsupported segment element');keys(s.a,['media','mediaRange']);none(s);check(s.a.media,'missing media URI');const range=s.a.mediaRange===undefined?undefined:parseDashByteRange(s.a.mediaRange);return {uri:uri(base,s.a.media),durationUs:durations[i],...(range?{range}:{})};});
+ const init=uri(base,initial.a.sourceURL),initRange=initial.a.range===undefined?undefined:parseDashByteRange(initial.a.range);validateResources(init,initRange,segments);
+ out.push({id:rep.a.id,bandwidth:integer(rep.a.bandwidth),width:integer(rep.a.width,4096),height:integer(rep.a.height,4096),codec:c,init,...(initRange?{initRange}:{}),segments});check(out.length<=MAX_RENDITIONS,'rendition budget');
  }return validateManifestAlignment(out);
 }
 export function validateManifestAlignment(r:ManifestRendition[]){

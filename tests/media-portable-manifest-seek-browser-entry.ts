@@ -1,3 +1,4 @@
+import {fetchBoundedStreamResource} from '../src/engine/media/indexed-portable-streaming-playback.ts';
 import {ManifestPortableStreamingPlayback} from '../src/engine/media/manifest-portable-streaming-playback.ts';
 import {locatePortableSeek,streamEndTick,type PortableStreamIndex} from '../src/engine/media/portable-stream-index.ts';
 const wait=async(f:()=>boolean,label:string,ms=8000)=>{const until=performance.now()+ms;while(!f()){if(performance.now()>until)throw Error('Timeout '+label);await new Promise(r=>setTimeout(r,16));}};
@@ -124,4 +125,16 @@ const sleep=(ms:number)=>new Promise(r=>setTimeout(r,ms));
   player.pause();const rows=await Promise.all(hashes),index=player.verifiedIndex;await player.dispose();
   return {events,frames:rows,stats:[...stats.entries()],staleRejected,staleCallbacks,index,disposed:player.status};
  }finally{await player.dispose();}
+};
+
+
+(globalThis as any).runPortableRangeRefusals=async()=>{
+ const signal=AbortSignal.timeout(5000),range={start:2,end:5};
+ const valid=Array.from(await fetchBoundedStreamResource('/range-proof-valid',signal,range));
+ const errors:Record<string,string>={};
+ for(const k of ['ignored','wrong-start','unknown-total','short','long','wrong-length','encoded','unexpected-partial']){
+  try{await fetchBoundedStreamResource('/range-proof-'+k,signal,k==='unexpected-partial'?undefined:range);}
+  catch(e){errors[k]=String(e);}
+ }
+ return {valid,errors};
 };
