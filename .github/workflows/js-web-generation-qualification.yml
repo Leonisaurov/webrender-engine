@@ -1,0 +1,60 @@
+name: JS-1C web document generation isolation
+on:
+  push:
+    branches: [preview/js1c-web-generation-qualification]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  web-generation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.5'
+      - run: bun install --frozen-lockfile
+      - run: bun run typecheck
+      - name: Reproduce stale script, stylesheet and document against exact cumulative baseline
+        run: |
+          set -euo pipefail
+          export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
+          mkdir -p artifacts/js-web-generation
+          baseline="$RUNNER_TEMP/js-web-baseline"
+          git worktree add --detach "$baseline" 7e8a9dafdee0ecfeb46805fde15e929e72ec6bad
+          test "$(git -C "$baseline" rev-parse HEAD)" = 7e8a9dafdee0ecfeb46805fde15e929e72ec6bad
+          cp tests/js-web-generation-isolation.mjs "$baseline/tests/"
+          ln -s "$GITHUB_WORKSPACE/node_modules" "$baseline/node_modules"
+          cd "$baseline"
+          node scripts/build.mjs --minify
+          node scripts/serve.mjs --port 18467 --dir dist > "$RUNNER_TEMP/js-generation-before-server.log" 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 60); do curl --fail --silent http://127.0.0.1:18467/ >/dev/null && break; sleep 1; done
+          JS_GENERATION_BASELINE=1 BASE_URL=http://127.0.0.1:18467 timeout 120s node tests/js-web-generation-isolation.mjs | tee "$GITHUB_WORKSPACE/artifacts/js-web-generation/before.log"
+          cp artifacts/js-web-generation/before.json "$GITHUB_WORKSPACE/artifacts/js-web-generation/"
+      - name: Qualify exact candidate generation ownership and existing runtime lifecycle
+        run: |
+          set -euo pipefail
+          export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
+          node scripts/build.mjs --minify
+          node scripts/serve.mjs --port 18468 --dir dist > artifacts/js-web-generation/after-server.log 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 60); do curl --fail --silent http://127.0.0.1:18468/ >/dev/null && break; sleep 1; done
+          export BASE_URL=http://127.0.0.1:18468
+          timeout 120s node tests/js-web-generation-isolation.mjs | tee artifacts/js-web-generation/after.log
+          timeout 120s node tests/js1b-timer-lifecycle.mjs | tee artifacts/js-web-generation/js1b.log
+          timeout 120s node tests/script-runtime-lazy.mjs | tee artifacts/js-web-generation/lazy.log
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: js-web-generation-evidence
+          path: artifacts/js-web-generation
+          if-no-files-found: warn
