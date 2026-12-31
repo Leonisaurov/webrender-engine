@@ -2,7 +2,7 @@ import fs from 'node:fs';import path from 'node:path';import {build} from 'esbui
 const nativeFile=process.argv[2],out=path.dirname(nativeFile),svg=fs.readFileSync('linux/native/arc-opacity-contract.svg','utf8');
 const bundle=await build({stdin:{contents:"import {HTMLParser} from './src/engine/html/parser.ts';import {renderSvgElement} from './src/engine/svg/svgrender.ts';globalThis.svgFixture={HTMLParser,renderSvgElement};",resolveDir:process.cwd()},bundle:true,format:'iife',platform:'browser',write:false,logLevel:'silent'});
 const browser=await pw.chromium.launch();const size=[240,120],n=size[0]*size[1];
-const a=PNG.sync.read(fs.readFileSync(nativeFile)),native=new PNG({width:size[0],height:size[1]});PNG.bitblt(a,native,16,80,size[0],size[1],0,0);fs.writeFileSync(path.join(out,'arc-native.png'),PNG.sync.write(native));
+const a=PNG.sync.read(fs.readFileSync(nativeFile)),native=new PNG({width:size[0],height:size[1]});PNG.bitblt(a,native,16,160,size[0],size[1],0,0);fs.writeFileSync(path.join(out,'arc-native.png'),PNG.sync.write(native));
 function compare(ours,ref,name){
   const d=new PNG({width:size[0],height:size[1]});let exact=0,gt16=0,gt64=0,interior=0,interiorGt16=0,sum=0;const samples=[];
   const pixel=(p,x,y)=>p.data.subarray(4*(y*size[0]+x),4*(y*size[0]+x)+4);
@@ -18,7 +18,7 @@ function compare(ours,ref,name){
 try{
   const page=await browser.newPage({viewport:{width:240,height:120}});await page.goto('about:blank');await page.evaluate(bundle.outputFiles[0].text);
   const result=await page.evaluate(async(svg)=>{
-    const c=()=>{const canvas=document.createElement('canvas');canvas.width=240;canvas.height=120;const ctx=canvas.getContext('2d');ctx.fillStyle='#14213d';ctx.fillRect(0,0,240,120);return {canvas,ctx};};
+    const c=()=>{const canvas=document.createElement('canvas');canvas.width=240;canvas.height=120;const ctx=canvas.getContext('2d');ctx.fillStyle='#ffffff';ctx.fillRect(0,0,240,120);return {canvas,ctx};};
     const native=c(),web=c();const image=new Image();image.src='data:image/svg+xml,'+encodeURIComponent(svg);await image.decode();native.ctx.drawImage(image,0,0,240,120);
     const root=globalThis.svgFixture.HTMLParser.parseFragment(svg).childNodes.find(n=>n.nodeType===1&&n.tagName==='svg');
     globalThis.svgFixture.renderSvgElement(root,web.ctx,0,0,240,120);
