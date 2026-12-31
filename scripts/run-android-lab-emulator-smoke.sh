@@ -29,6 +29,16 @@ cleanup() {
   timeout 10s adb logcat -d -t 5000 > "${artifact_prefix}-logcat-final.txt" 2>&1 || true
   timeout 10s adb shell dumpsys meminfo dev.aurora.browser > "${artifact_prefix}-meminfo-final.txt" 2>&1 || true
   timeout 10s adb exec-out screencap -p > "${artifact_prefix}-final-window.png" 2>/dev/null || true
+  # Preserve valid captures from successful phases even if a later gate fails.
+  if [[ "$suite" == regular || "$suite" == comparison ]]; then
+    for name in main playground comparison MainActivity-docked ComparisonActivity-docked LabActivity-docked main-floating BubbleLab-floating BubbleComparison-floating; do
+      target="${artifact_prefix}-dark-${name}.png"
+      [[ -s "$target" ]] && continue
+      if timeout 10s adb pull "/data/local/tmp/aurora-dark-${name}.png" "$target" >/dev/null 2>&1; then
+        python3 scripts/verify-android-theme-png.py "$target" || rm -f "$target"
+      else rm -f "$target"; fi
+    done
+  fi
   [[ -s "${artifact_prefix}-final-window.png" ]] || rm -f "${artifact_prefix}-final-window.png"
   find "$output_dir" -maxdepth 1 -name "${prefix}-popup-*.png" -size 0 -delete
   { date -u; free -m; ps -eo pid,pcpu,stat,rss,comm | grep -E 'qemu-system|emulator|adb' || true; } \

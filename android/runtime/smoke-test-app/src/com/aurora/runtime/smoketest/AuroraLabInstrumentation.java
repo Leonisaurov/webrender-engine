@@ -133,6 +133,8 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             verifyNativeStyleEdit(labActivity,surface);
             result.putString("nativeStyleEdit","AURORA_ANDROID_NATIVE_STYLE_EDIT_OK");
             phase("devtools-native-css-edit-ok");
+            Button consolePick=view(lab,"Inspect element visually",Button.class);
+            if(consolePick.isSelected()){tapView(consolePick);waitForUi("Normal native touch before console",()->!consolePick.isSelected());}
             tapView(view(lab,"DevTools Console",Button.class));
             View console=view(lab,"Console entries",View.class);
             waitForUi("Actual Lua console message",()->console!=null&&console.isShown()&&uiTextContains(console,"Grimorio listo"));
@@ -154,20 +156,11 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             waitForUi("Guest JS persistent console expression",()->uiTextContains(console,"JS ← 42"));
             onMainBounded(()->{consoleCommand.setText("document.getElementById('summon').textContent = 'DevTools OK'");executeConsole.performClick();});
             waitForUi("JS document edit completed",executeConsole::isEnabled);
-            // The small safe-area viewport can be shorter than the authored
-            // button while console is docked. Use the real public compact toggle.
-            tapView(view(lab,"Collapse DevTools details",Button.class));
-            revealInspectorText(labActivity,surface,"DevTools OK");
-            waitForSurface(surface,"DevTools OK",15);
-            tapView(view(lab,"Expand DevTools details",Button.class));
+            assertConsoleMutation(labActivity,surface,consoleCommand,executeConsole,"DevTools OK");
             onMainBounded(()->{consoleCommand.setText("document.getElementById('summon').textContent = 'Invocar runa'");executeConsole.performClick();});
             waitForUi("JS document edit restored",executeConsole::isEnabled);
-            tapView(view(lab,"Collapse DevTools details",Button.class));
-            revealInspectorText(labActivity,surface,"Invocar");
-            waitForSurface(surface,"Invocar",15);
-            tapView(view(lab,"Expand DevTools details",Button.class));
+            assertConsoleMutation(labActivity,surface,consoleCommand,executeConsole,"Invocar runa");
             tapView(view(lab,"DevTools Elements",Button.class));
-            tapView(view(lab,"Inspect element visually",Button.class)); // restore normal user input
             tapView(view(lab,"Close Aurora DevTools",Button.class));
             waitForUi("DevTools closed",()->!toolsPanel.isShown());
             waitForSurface(surface,"Invocaciones: 0",15); // inspection did not activate button
@@ -861,6 +854,60 @@ public final class AuroraLabInstrumentation extends Instrumentation {
         throw new AssertionError("Cannot reveal native text by physical scrolling: "+marker);
     }
 
+    private org.json.JSONObject consoleGeometryProbe(Activity lab,View surface,EditText command,Button execute,String label) {
+        Object tools=reflectedField(lab,"devTools");
+        final String[] diagnostic={null};
+        onMainBounded(()->{
+            diagnostic[0]="tab="+reflectedField(tools,"tab")+" generation="+reflectedField(tools,"generation")+
+                " viewport="+surface.getWidth()+"x"+surface.getHeight()+" entries="+reflectedField(tools,"consoleEntries");
+            command.setText("JSON.stringify({probe:'"+label+"',text:document.getElementById('summon').textContent,y:window.scrollY,"+
+                "height:window.innerHeight,top:document.getElementById('summon').getBoundingClientRect().top,bottom:document.getElementById('summon').getBoundingClientRect().bottom})");
+            execute.performClick();
+        });
+        phase("console-before-probe:"+label+":"+diagnostic[0].substring(0,Math.min(1800,diagnostic[0].length())));
+        final String[] message={null};
+        waitForUi("Actual JS geometry probe result "+label,()->{
+            org.json.JSONArray entries=(org.json.JSONArray)reflectedField(tools,"consoleEntries");
+            for(int i=entries.length()-1;i>=0;i--){
+                org.json.JSONObject entry=entries.optJSONObject(i);
+                if(entry==null)continue;String value=entry.optString("message");
+                if(value.startsWith("JS ←")&&value.contains(label)){message[0]=value;return execute.isEnabled();}
+            }return false;
+        });
+        phase("console-geometry:"+label+":"+message[0]);
+        try{
+            String raw=message[0].substring("JS ←".length()).trim();
+            if(raw.startsWith("\""))raw=(String)new org.json.JSONTokener(raw).nextValue();
+            return new org.json.JSONObject(raw);
+        }catch(Exception error){throw new AssertionError("Geometry result is not authentic JSON: "+message[0],error);}
+    }
+    private void assertConsoleMutation(Activity lab,View surface,EditText command,Button execute,String expected) {
+        String label=expected.equals("DevTools OK")?"edit":"restore";
+        org.json.JSONObject before=consoleGeometryProbe(lab,surface,command,execute,label+"-before");
+        require(expected.equals(before.optString("text")),"Native JS mutation did not update actual DOM: "+before);
+        // Preserve full docked rendering and physical scroll whenever possible.
+        for(int attempt=0;attempt<5;attempt++){
+            float[] hit=awaitRenderedText(surface,expected,2);
+            if(Float.isFinite(hit[0])&&Float.isFinite(hit[1])){phase("console-native-visible:"+label+":"+attempt);return;}
+            double y=before.optDouble("y"),top=before.optDouble("top"),bottom=before.optDouble("bottom");
+            double height=before.optDouble("height");
+            require(Double.isFinite(y)&&Double.isFinite(top)&&Double.isFinite(bottom)&&Double.isFinite(height),"Native geometry incomplete");
+            // The marker may lie above the viewport after layout changes. Use
+            // actual document rect rather than guessing downward from a culled display list.
+            boolean above=bottom<=0;
+            swipeViewport(surface,.55f,above?.22f:.78f,above?.78f:.22f);
+            org.json.JSONObject after=consoleGeometryProbe(lab,surface,command,execute,label+"-touch-"+attempt);
+            require(expected.equals(after.optString("text")),"Mutation lost after real touch");
+            phase("console-physical-scroll:"+label+":before="+y+":after="+after.optDouble("y")+":top="+top+":newTop="+after.optDouble("top"));
+            before=after;
+        }
+        // Actual user compact control is a documented short-window fallback,
+        // not a claim of full docked parity. Record separate geometry.
+        tapView(view(lab,"Collapse DevTools details",Button.class));
+        phase("console-compact-viewport:"+label+":"+surface.getWidth()+"x"+surface.getHeight());
+        revealRenderedText(surface,expected);
+        tapView(view(lab,"Expand DevTools details",Button.class));
+    }
     private void ensureVisibleRuneForPick(Activity owner,View surface) {
         revealInspectorText(owner,surface,"Invocar");
     }
