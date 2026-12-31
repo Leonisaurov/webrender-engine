@@ -18,6 +18,7 @@ import {
 
 const interfacesByName = new Map(AURORA_WEB_IDL.map(iface => [iface.name, iface]));
 const knownTypes = new Set<WebIDLTypeName>([
+  'HTMLCanvasElement','CanvasRenderingContext2D?','CanvasStyle','CanvasGradient','CanvasImageData','CanvasPixelData','CanvasMatrix','CanvasPixelSequence','sequence<unsigned long>',
   'void', 'any', 'boolean', 'byte', 'unsigned short', 'unsigned long', 'long', 'double', 'Function',
   'DOMString', 'DOMString?', 'Node', 'Node?', 'NodeOrDOMString', 'Element', 'Element?', 'Document', 'Document?', 'DocumentFragment', 'DOMTokenList',
   'DOMRectReadOnly', 'DOMStringMap',
@@ -27,6 +28,7 @@ const knownTypes = new Set<WebIDLTypeName>([
   'sequence<DOMRectReadOnly>', 'sequence<DOMString>', 'sequence<sequence<DOMString>>',
 ]);
 const argumentTypes = new Set<WebIDLTypeName>([
+  'HTMLCanvasElement','CanvasImageData','CanvasGradient','CanvasStyle','CanvasPixelSequence',
   'any', 'boolean', 'byte', 'unsigned short', 'unsigned long', 'long', 'double', 'Function',
   'DOMString', 'DOMString?', 'Node', 'Node?', 'NodeOrDOMString', 'Element', 'Element?', 'Event', 'Event?',
   'EventListener?', 'EventListenerOptions?', 'MutationObserverOptions?', 'sequence<Node>', 'sequence<Element>',
@@ -59,6 +61,7 @@ const expectedParents: Record<string, string | undefined> = {
   MediaQueryList: 'EventTarget',
   MediaQueryListEvent: 'Event',
   Console: undefined,
+  HTMLCanvasElement:'Element', CanvasRenderingContext2D:undefined, CanvasGradient:undefined, CanvasImageData:undefined, CanvasPixelData:undefined, CanvasMatrix:undefined,
 };
 const declaredImplementations = new Set<string>();
 assert.equal(interfacesByName.size, AURORA_WEB_IDL.length, 'interface names are unique');

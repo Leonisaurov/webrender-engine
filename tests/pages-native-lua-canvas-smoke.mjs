@@ -26,7 +26,9 @@ assert(not pcall(function() c.width=999999 end))
 assert(c.width==96)
 assert(not pcall(function() g:fillRect(1,2,3) end))
 assert(not pcall(function() g.fillStyle=7 end))
-assert(not pcall(function() g:drawImage(c,0,0) end))
+-- drawImage itself is now supported; invalid receiver and arity remain rejected.
+assert(not pcall(function() g:drawImage(document,0,0) end))
+assert(not pcall(function() g:drawImage(c,0) end))
 g.fillStyle="#ff0000"
 g:fillRect(0,0,96,64)
 g:save(); g:translate(12,12); g.fillStyle="#00ff00"

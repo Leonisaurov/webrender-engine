@@ -9,7 +9,7 @@ import { CANVAS_METHODS, CANVAS_PROPS } from '../graphics/lua-canvas2d-profile';
 export type WebIDLTypeName =
   | 'void' | 'any' | 'boolean' | 'byte' | 'unsigned short' | 'unsigned long' | 'long' | 'double' | 'Function'
   | 'DOMString' | 'DOMString?' | 'Node' | 'Node?' | 'NodeOrDOMString' | 'Element' | 'Element?' | 'DocumentFragment'
-  | 'Document' | 'Document?' | 'HTMLCanvasElement' | 'CanvasRenderingContext2D?' | 'DOMRectReadOnly' | 'DOMTokenList' | 'DOMStringMap' | 'CSSStyleDeclaration' | 'Storage' | 'Location' | 'URL' | 'URLSearchParams' | 'FormData' | 'ValidityState' | 'Performance' | 'MediaQueryList'
+  | 'Document' | 'Document?' | 'HTMLCanvasElement' | 'CanvasRenderingContext2D?' | 'CanvasStyle' | 'CanvasGradient' | 'CanvasImageData' | 'CanvasPixelData' | 'CanvasMatrix' | 'CanvasPixelSequence' | 'sequence<unsigned long>' | 'DOMRectReadOnly' | 'DOMTokenList' | 'DOMStringMap' | 'CSSStyleDeclaration' | 'Storage' | 'Location' | 'URL' | 'URLSearchParams' | 'FormData' | 'ValidityState' | 'Performance' | 'MediaQueryList'
   | 'MediaQueryListEvent' | 'History' | 'Navigator' | 'PopStateEvent' | 'HashChangeEvent'
   | 'EventTarget' | 'EventTarget?' | 'Event' | 'Event?' | 'EventListener?' | 'EventListenerOptions?'
   | 'MutationObserverOptions?' | 'MutationRecord' | 'sequence<Node>' | 'sequence<Element>' | 'sequence<MutationRecord>'
@@ -539,17 +539,35 @@ export const AURORA_WEB_IDL: readonly WebIDLInterface[] = [
     ],
     operations: [
       op('getContext','HTMLCanvasElement.getContext','CanvasRenderingContext2D?',arg('args','any',false,true)),
+      op('toDataURL','HTMLCanvasElement.toDataURL','DOMString',arg('args','any',false,true)),
     ],
   },
   {
     name: 'CanvasRenderingContext2D',
     attributes: [
       attr('canvas','HTMLCanvasElement','CanvasRenderingContext2D.canvas'),
-      ...Object.keys(CANVAS_PROPS).map(name => attr(name,'any','CanvasRenderingContext2D.'+name,'CanvasRenderingContext2D.'+name)),
+      ...Object.keys(CANVAS_PROPS).map(name => attr(name,name==='fillStyle'||name==='strokeStyle'?'CanvasStyle':'any','CanvasRenderingContext2D.'+name,'CanvasRenderingContext2D.'+name)),
     ],
-    operations: Object.keys(CANVAS_METHODS).map(name =>
-      op(name,'CanvasRenderingContext2D.'+name,'void',arg('args','any',false,true))),
+    operations: [
+      ...Object.keys(CANVAS_METHODS).map(name =>op(name,'CanvasRenderingContext2D.'+name,'void',arg('args','any',false,true))),
+      op('createLinearGradient','CanvasRenderingContext2D.createLinearGradient','CanvasGradient',arg('args','any',false,true)),
+      op('createRadialGradient','CanvasRenderingContext2D.createRadialGradient','CanvasGradient',arg('args','any',false,true)),
+      op('drawImage','CanvasRenderingContext2D.drawImage','void',arg('source','HTMLCanvasElement'),arg('args','any',false,true)),
+      op('createImageData','CanvasRenderingContext2D.createImageData','CanvasImageData',arg('args','any',false,true)),
+      op('getImageData','CanvasRenderingContext2D.getImageData','CanvasImageData',arg('args','any',false,true)),
+      op('putImageData','CanvasRenderingContext2D.putImageData','void',arg('image','CanvasImageData'),arg('args','any',false,true)),
+      op('getTransform','CanvasRenderingContext2D.getTransform','CanvasMatrix',arg('args','any',false,true)),
+    ],
   },
+  {name:'CanvasGradient',attributes:[],operations:[op('addColorStop','CanvasGradient.addColorStop','void',arg('offset','any'),arg('color','any'))]},
+  {name:'CanvasImageData',attributes:[attr('width','unsigned long','CanvasImageData.width'),attr('height','unsigned long','CanvasImageData.height'),attr('data','CanvasPixelData','CanvasImageData.data')],operations:[]},
+  {name:'CanvasPixelData',attributes:[attr('length','unsigned long','CanvasPixelData.length')],operations:[
+    op('get','CanvasPixelData.get','any',arg('index','any')),
+    op('setAt','CanvasPixelData.setAt','void',arg('index','any'),arg('value','any')),
+    op('set','CanvasPixelData.set','void',arg('values','CanvasPixelSequence'),arg('offset','any',true)),
+    op('toArray','CanvasPixelData.toArray','sequence<unsigned long>',arg('start','any',true),arg('count','any',true)),
+  ]},
+  {name:'CanvasMatrix',attributes:[...['a','b','c','d','e','f'].map(name=>attr(name,'double','CanvasMatrix.'+name)),attr('is2D','boolean','CanvasMatrix.is2D')],operations:[]},
 ];
 
 export type ScriptLanguage = 'javascript' | 'lua';
