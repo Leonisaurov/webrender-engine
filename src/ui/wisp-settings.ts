@@ -19,15 +19,15 @@ export function installWispSettings(active:WispSettings|null):void {
   header.append(toggle);
   const dialog=document.createElement('dialog');
   dialog.setAttribute('aria-labelledby','wisp-heading');
-  dialog.style.cssText='max-width:min(520px,90vw);background:#222;border:1px solid #666;color:white;padding:18px;border-radius:10px';
+  dialog.id='wisp-settings-dialog';
   const heading=document.createElement('h2');heading.id='wisp-heading';heading.textContent='Transporte WISP experimental';
   const explain=document.createElement('p');explain.textContent='Solo un relay propio autorizado; WSS y TLS del destino se verifican por separado. Aurora no envía cookies ni contraseñas; los scripts de todas las páginas y las fuentes remotas se desconectan durante esta sesión. Las referencias del navegador anfitrión conservan sus restricciones.';
   const form=document.createElement('form');form.method='dialog';
   const label=document.createElement('label');label.textContent='Relay WSS autorizado ';
-  const relay=document.createElement('input');relay.id='wisp-relay';relay.type='url';relay.required=true;relay.placeholder='wss://relay.example/wisp-general/';relay.value=active?.relay??DEFAULT_RELAY;relay.style.cssText='display:block;width:100%;margin:6px 0';
+  const relay=document.createElement('input');relay.id='wisp-relay';relay.type='url';relay.required=true;relay.placeholder='wss://relay.example/wisp-general/';relay.value=active?.relay??DEFAULT_RELAY;
   label.append(relay);
   const hostsLabel=document.createElement('label');hostsLabel.textContent='Hosts HTTPS permitidos (separados por comas) ';
-  const hosts=document.createElement('input');hosts.id='wisp-hosts';hosts.required=true;hosts.placeholder='example.com, static.example.com';hosts.value=active?.hosts.join(', ')??'';hosts.style.cssText='display:block;width:100%;margin:6px 0';hostsLabel.append(hosts);
+  const hosts=document.createElement('input');hosts.id='wisp-hosts';hosts.required=true;hosts.placeholder='example.com, static.example.com';hosts.value=active?.hosts.join(', ')??'';hostsLabel.append(hosts);
   const consentLabel=document.createElement('label');
   const consent=document.createElement('input');consent.id='wisp-consent';consent.type='checkbox';consent.required=true;
   consentLabel.append(consent,' Confío en este relay y autorizo estos destinos; el relay debe tener su propio control de acceso.');

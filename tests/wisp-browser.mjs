@@ -30,6 +30,43 @@ try{
  await page.goto(base,{waitUntil:'domcontentloaded',timeout:30000});
  await page.waitForFunction(()=>window.__ENGINE__?.ready===true,null,{timeout:30000});
  assert.equal((await events()).filter(x=>x.event==='wss-open').length,0,'default must be offline');
+ const contrast=await page.evaluate(()=>{
+  document.querySelector('#wisp-settings').click();
+  const dialog=document.querySelector('#wisp-settings-dialog');
+  const luminance=color=>{
+   const values=color.match(/\d+(?:\.\d+)?/g).slice(0,3).map(Number);
+   return values.map(v=>v/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4)
+    .reduce((sum,v,i)=>sum+v*[.2126,.7152,.0722][i],0);
+  };
+  const ratio=(a,b)=>{const vals=[luminance(a),luminance(b)].sort((a,b)=>b-a);return (vals[0]+.05)/(vals[1]+.05);};
+  const surrounding=getComputedStyle(dialog).backgroundColor;
+  const fields=['wisp-relay','wisp-hosts'].map(id=>{
+   const el=document.getElementById(id);el.focus();
+   const cs=getComputedStyle(el),placeholder=getComputedStyle(el,'::placeholder');
+   return {id,text:cs.color,background:cs.backgroundColor,placeholder:placeholder.color,
+    placeholderOpacity:placeholder.opacity,textRatio:ratio(cs.color,cs.backgroundColor),
+    placeholderRatio:ratio(placeholder.color,cs.backgroundColor),
+    outline:cs.outlineColor,outlineWidth:cs.outlineWidth,outlineOffset:cs.outlineOffset,
+    outlineStyle:cs.outlineStyle,focus:document.activeElement===el,
+    focusFieldRatio:ratio(cs.outlineColor,cs.backgroundColor),
+    focusSurroundingRatio:ratio(cs.outlineColor,surrounding)};
+  });
+  document.querySelector('#wisp-relay').focus();
+  const rect=dialog.getBoundingClientRect();
+  return {fields,surrounding,clip:{x:rect.x,y:rect.y,width:rect.width,height:rect.height}};
+ });
+ for(const field of contrast.fields){
+  assert.ok(field.textRatio>=4.5,field.id+' text contrast');
+  assert.equal(field.placeholderOpacity,'1');
+  assert.ok(field.placeholderRatio>=4.5,field.id+' placeholder contrast');
+  assert.equal(field.focus,true);assert.equal(field.outlineStyle,'solid');
+  assert.ok(parseFloat(field.outlineWidth)>=2&&parseFloat(field.outlineOffset)>=2);
+  assert.ok(field.focusFieldRatio>=3&&field.focusSurroundingRatio>=3,field.id+' focus contrast');
+ }
+ await page.screenshot({path:dir+'/wisp-dark-settings.png',clip:contrast.clip});
+ console.log('WISP_DARK_FIELD_CONTRAST_OK',JSON.stringify(contrast));
+ await page.evaluate(()=>document.querySelector('#wisp-settings-dialog').close());
+ assert.equal(createdSockets.length,0,'opening/focusing settings must not connect');
  const suggestion=await page.evaluate(()=>{
   const settings=document.querySelector('#wisp-settings');
   settings.click();
@@ -144,7 +181,7 @@ try{
   return result;
  }),{relay:liveRelay,hosts:'',consent:false},'disable restores unapproved suggestion');
  assert.ok(createdSockets.every(url=>url===relay),'only the controlled fixture relay may be contacted');
- await writeFile(dir+'/measurement.json',JSON.stringify({suggestion,createdSockets,render,httpResult,aborted,events:await events()},null,2));
+ await writeFile(dir+'/measurement.json',JSON.stringify({contrast,suggestion,createdSockets,render,httpResult,aborted,events:await events()},null,2));
  console.log('WISP_TLS_ACTUAL_UI_OK',JSON.stringify({render,httpResult,aborted}));
 }catch(e){console.error(await events());throw e;}
 finally{await browser.close();}
