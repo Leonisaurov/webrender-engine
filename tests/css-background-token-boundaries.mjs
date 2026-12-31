@@ -21,6 +21,7 @@ try {
       nestedUrl: "background-image: url('data:text/plain,a,(b),var(,c)/d')",
       mixedLayers: "background-image: none, url('data:text/plain,a,(b),var(,c)/d')",
       escapedQuoteLayer: '',
+      quotedVarValid: "background: url('data:text/plain,var(')",
       quotedVarBadToken: "background: url('data:text/plain,var(') nonsense",
       malformedAfterValid: 'background-size: 20px 30px; background: none center / calc(10px + ) auto',
     };
@@ -44,6 +45,8 @@ try {
         image: style.backgroundImage,
         position: style.backgroundPosition,
         size: style.backgroundSize,
+        inlineImage: element.style.getPropertyValue('background-image'),
+        shorthandRead: element.style.getPropertyValue('background'),
         supports,
       };
       element.remove();
@@ -68,6 +71,7 @@ try {
     if (!aurora.positionThree.specified || !aurora.positionThree.supports) failures.push('three-component-position');
     if (!aurora.positionFour.specified || !aurora.positionFour.supports) failures.push('four-component-position');
     if (aurora.invalidDimension.specified || aurora.invalidDimension.supports) failures.push('invalid-calc-dimension-recovery');
+    if (!aurora.quotedVarValid.specified || !aurora.quotedVarValid.supports || !aurora.quotedVarValid.inlineImage) failures.push('quoted-var-url-cssom-component');
     if (aurora.quotedVarBadToken.specified || aurora.quotedVarBadToken.supports) failures.push('quoted-var-token-is-not-substitution');
     if (aurora.malformedAfterValid.size !== '20px 30px') failures.push('malformed-calc-declaration-recovery');
     if (!aurora.nestedUrl.specified || !aurora.nestedUrl.supports || !aurora.mixedLayers.specified || !aurora.mixedLayers.supports || !aurora.escapedQuoteLayer.specified || !aurora.escapedQuoteLayer.supports) failures.push('quoted-url-boundary-preservation');
