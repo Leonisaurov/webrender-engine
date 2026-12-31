@@ -95,7 +95,7 @@ jobs:
       - name: Record candidate and artifact identities
         run: |
           mkdir -p artifacts/js-fidelity/js1d
-          node --input-type=module -e 'import{createHash}from"node:crypto";import{readFileSync,writeFileSync}from"node:fs";const p="dist/engine-wasm/quickjs.wasm",b=readFileSync(p);writeFileSync("artifacts/js-fidelity/js1d/web-candidate.json",JSON.stringify({schemaVersion:1,checkedOutSha:process.env.GITHUB_SHA,wasmPath:p,wasmBytes:b.length,wasmSha256:createHash("sha256").update(b).digest("hex"),node:process.version,platform:process.platform,arch:process.arch},null,2)+"\n")'
+          node --input-type=module -e 'import{createHash}from"node:crypto";import{readFileSync,writeFileSync}from"node:fs";const p="dist/engine-wasm/quickjs.wasm",b=readFileSync(p);writeFileSync("artifacts/js-fidelity/js1d/web-artifact-identity.json",JSON.stringify({schemaVersion:1,checkedOutSha:process.env.GITHUB_SHA,wasmPath:p,wasmBytes:b.length,wasmSha256:createHash("sha256").update(b).digest("hex"),node:process.version,platform:process.platform,arch:process.arch},null,2)+"\n")'
       - if: always()
         uses: actions/upload-artifact@v4
         with:

@@ -8,9 +8,12 @@ const page = await browser.newPage({ viewport: { width: 1024, height: 768 }, dev
 try {
   await page.goto(`${base}/?vw=1024&vh=768`, { waitUntil: 'domcontentloaded', timeout: 60000 });
   await page.waitForFunction(() => window.__ENGINE__?.ready === true, null, { timeout: 60000 });
+  let trustedInputFailure = null;
+  let inputDiagnostic = null;
+  let inputContext = null;
   if (process.env.JS1D_SKIP_INTERACTION !== '1') {
   await page.evaluate(() => window.__ENGINE__.scriptRuntime.evalScript(`(() => {
-    const button=document.createElement('button'); button.textContent='JS1D_INPUT_READY';
+    const button=document.createElement('button'); button.id='js1d-input-button'; button.textContent='JS1D_INPUT_READY';
     button.style.cssText='position:fixed;left:10px;top:10px;width:120px;height:40px;z-index:9999';
     document.body.appendChild(button); globalThis.__js1dButton=button;globalThis.__js1dOrder=[]; globalThis.__js1dResult='pending';
     button.addEventListener('pointerdown',()=>{globalThis.__js1dPointerSeen=true;button.classList.add('trusted-hit');globalThis.__js1dClassMutationSeen=button.classList.contains('trusted-hit'); Promise.resolve().then(()=>__js1dOrder.push('promise'));
@@ -19,12 +22,17 @@ try {
   })()`));
   assert.equal(await page.evaluate(() => window.__ENGINE__.scriptRuntime.evalScript('globalThis.__js1dResult')), 'pending',
     'the guest listener must remain idle before trusted input');
-  const inputContext = await page.evaluate(() => {
-    const e=window.__ENGINE__,rect=e.canvas.getBoundingClientRect();
+  inputContext = await page.evaluate(() => {
+    const e=window.__ENGINE__;
+    e.flushLayout();
+    const rect=e.canvas.getBoundingClientRect();
     globalThis.__js1dHostInputEvents=[];
     for(const type of ['pointerdown','pointerup','mousedown','mouseup']) e.canvas.addEventListener(type,event=>globalThis.__js1dHostInputEvents.push({type,isTrusted:event.isTrusted,x:event.clientX,y:event.clientY}),{once:true});
-    const scroll=e.rootScroll,hit=e.input.hit({clientX:30,clientY:25,docX:30+scroll.x,docY:25+scroll.y});
-    return {point:{x:rect.left+30*rect.width/e.viewport.width,y:rect.top+25*rect.height/e.viewport.height},canvas:{left:rect.left,top:rect.top,width:rect.width,height:rect.height,backingWidth:e.canvas.width,backingHeight:e.canvas.height},viewport:e.viewport,hit:hit?.element?.id??null};
+    const target=e.document.getElementById('js1d-input-button'),box=target?._primaryBox;
+    if(!box) throw new Error('JS1D input target has no production layout box');
+    const x=box.contentX+box.contentWidth/2,y=box.contentY+box.contentHeight/2,scroll=e.rootScroll;
+    const hit=e.input.hit({clientX:x,clientY:y,docX:x+scroll.x,docY:y+scroll.y});
+    return {point:{x:rect.left+x*rect.width/e.viewport.width,y:rect.top+y*rect.height/e.viewport.height},enginePoint:{x,y},targetBox:{contentX:box.contentX,contentY:box.contentY,contentWidth:box.contentWidth,contentHeight:box.contentHeight},canvas:{left:rect.left,top:rect.top,width:rect.width,height:rect.height,backingWidth:e.canvas.width,backingHeight:e.canvas.height},viewport:e.viewport,hit:hit?.element?.id??null};
   });
   const point = inputContext.point;
   await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...point, button: 'left', clickCount: 1 });
@@ -34,9 +42,10 @@ try {
     await page.waitForTimeout(25);
     lifecycle = await page.evaluate(() => window.__ENGINE__.scriptRuntime.evalScript('globalThis.__js1dResult'));
   }
-  const inputDiagnostic = await page.evaluate(() => JSON.stringify({ seen: window.__ENGINE__.scriptRuntime.evalScript('globalThis.__js1dPointerSeen===true'), classMutation: window.__ENGINE__.scriptRuntime.evalScript('globalThis.__js1dClassMutationSeen===true'), className: window.__ENGINE__.scriptRuntime.evalScript('globalThis.__js1dButton?.className ?? null'), hostEvents: globalThis.__js1dHostInputEvents }));
-  assert.notEqual(lifecycle, 'pending', `trusted host input should reach the guest listener and timer; input=${inputDiagnostic}; geometry=${JSON.stringify(inputContext)}`);
-  assert.deepEqual(JSON.parse(lifecycle), { className: 'trusted-hit', order: ['promise', 'microtask'] });
+  inputDiagnostic = await page.evaluate(() => JSON.stringify({ seen: window.__ENGINE__.scriptRuntime.evalScript('globalThis.__js1dPointerSeen===true'), classMutation: window.__ENGINE__.scriptRuntime.evalScript('globalThis.__js1dClassMutationSeen===true'), className: window.__ENGINE__.scriptRuntime.evalScript('globalThis.__js1dButton?.className ?? null'), hostEvents: globalThis.__js1dHostInputEvents }));
+  trustedInputFailure = lifecycle === 'pending' || inputContext.hit !== 'js1d-input-button'
+    ? `trusted host input should hit and reach the guest listener and timer; input=${inputDiagnostic}; geometry=${JSON.stringify(inputContext)}` : null;
+  if (!trustedInputFailure) assert.deepEqual(JSON.parse(lifecycle), { className: 'trusted-hit', order: ['promise', 'microtask'] });
   }
   const skipSharedAssertions = process.env.JS1D_SKIP_SHARED_ASSERTIONS === '1';
   const measured = await page.evaluate((skipAssertions) => {
@@ -76,11 +85,13 @@ try {
   const sorted = [...measured.samples].sort((a, b) => a - b);
   const summary = { schemaVersion: 1, sourceSha: process.env.JS1D_SOURCE_SHA ?? 'unrecorded', runtimeLayer: 'production RenderEngine + configured QuickJS WASM page guest',
     wasmSha256: process.env.JS1D_WASM_SHA256 ?? 'unrecorded', viewport: [1024, 768], dpr: 1,
-    iterationsPerSample: 80, samples: measured.samples, p50Ms: sorted[4], p95Ms: sorted[8], coldSampleMs: measured.samples[0] };
+    iterationsPerSample: 80, samples: measured.samples, p50Ms: sorted[4], p95Ms: sorted[8], coldSampleMs: measured.samples[0],
+    trustedInput: process.env.JS1D_SKIP_INTERACTION === '1' ? { status: 'not-run-baseline' } : { status: trustedInputFailure ? 'failed' : 'passed', failure: trustedInputFailure, diagnostic: inputDiagnostic, geometry: inputContext } };
   const output = process.env.JS1D_BENCHMARK_OUTPUT ?? 'artifacts/js-fidelity/js1d/web-production-benchmark.json';
   mkdirSync(output.slice(0, output.lastIndexOf('/')), { recursive: true });
   writeFileSync(output, JSON.stringify(summary, null, 2) + '\n');
-  console.log(`JS1D_WEB_PRODUCTION_OK sharedAssertions=${process.env.JS1D_SKIP_SHARED_ASSERTIONS === '1' ? 'skipped-baseline' : 'passed'} trustedInput=${process.env.JS1D_SKIP_INTERACTION === '1' ? 'skipped-baseline' : 'passed'} benchmarkSamples=${measured.samples.length} p50Ms=${summary.p50Ms.toFixed(3)} p95Ms=${summary.p95Ms.toFixed(3)}`);
+  console.log(`JS1D_WEB_PRODUCTION_RESULT sharedAssertions=${process.env.JS1D_SKIP_SHARED_ASSERTIONS === '1' ? 'skipped-baseline' : 'passed'} trustedInput=${process.env.JS1D_SKIP_INTERACTION === '1' ? 'skipped-baseline' : trustedInputFailure ? 'failed' : 'passed'} benchmarkSamples=${measured.samples.length} p50Ms=${summary.p50Ms.toFixed(3)} p95Ms=${summary.p95Ms.toFixed(3)}`);
+  if (trustedInputFailure) assert.fail(trustedInputFailure);
 } finally {
   await browser.close();
 }
