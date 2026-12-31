@@ -89,9 +89,6 @@ function measureFont() {
     removedSize: removal.style.removeProperty('font-size'),
     afterSizeRemoval: removal.style.cssText,
   };
-  const sheet = document.createElement('style');
-  sheet.textContent = '.font-sheet-case { font: 700 italic 16px serif; font-size: 22px; }';
-  document.body.appendChild(sheet);
   const sheetElement = document.createElement('div');
   sheetElement.className = 'font-sheet-case';
   document.body.appendChild(sheetElement);
@@ -102,7 +99,6 @@ function measureFont() {
     fontWeight: sheetComputed.fontWeight,
     fontFamily: sheetComputed.fontFamily,
   };
-  sheet.remove();
   sheetElement.remove();
   return result;
 }
@@ -112,6 +108,11 @@ try {
   const auroraPage = await browser.newPage({ viewport: { width: 640, height: 480 }, deviceScaleFactor: 1 });
   await auroraPage.goto(`${base}/?vw=640&vh=480`, { waitUntil: 'domcontentloaded', timeout: 60000 });
   await auroraPage.waitForFunction(() => window.__ENGINE__?.ready === true, null, { timeout: 60000 });
+  await auroraPage.evaluate(() => {
+    window.__ENGINE__.styleSheets.push(window.__auroraParseCSS(
+      '.font-sheet-case { font: 700 italic 16px serif; font-size: 22px; }',
+    ));
+  });
   const aurora = await auroraPage.evaluate(source => {
     const result = window.__ENGINE__.scriptRuntime.evalScript(
       `JSON.stringify((()=>{try{return (${source})}catch(error){return {__guestError:String(error)}}})())`,
@@ -123,6 +124,7 @@ try {
 
   const chromiumPage = await browser.newPage({ viewport: { width: 640, height: 480 }, deviceScaleFactor: 1 });
   await chromiumPage.goto('about:blank');
+  await chromiumPage.addStyleTag({ content: '.font-sheet-case { font: 700 italic 16px serif; font-size: 22px; }' });
   const chromium = await chromiumPage.evaluate(measure);
   const keys = Object.keys(aurora ?? {});
   if (keys.length < 20 || JSON.stringify(keys) !== JSON.stringify(Object.keys(chromium ?? {}))) {
