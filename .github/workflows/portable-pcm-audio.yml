@@ -1,7 +1,7 @@
 name: Portable PCM audio qualification
 on:
   push:
-    branches: [preview/portable-audio-qualification]
+    branches: [preview/portable-audio-qualification, preview/native-lua-audio-qualification]
   workflow_dispatch:
 permissions:
   contents: read
