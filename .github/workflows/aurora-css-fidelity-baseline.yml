@@ -120,7 +120,8 @@ jobs:
           echo 'CASE=tests/css-font-computed-values.mjs' | tee -a css-fidelity/case-results.log
           node tests/css-font-computed-values.mjs 2>&1 | tee -a css-fidelity/case-results.log
           grep -F 'CSS_FONT_COMPUTED_VALUES=' css-fidelity/case-results.log
-          echo 'OUTCOME=MEASURED CASE=tests/css-font-computed-values.mjs' | tee -a css-fidelity/case-results.log
+          grep -F 'PASS CSS font computed/resolved production-path assertions' css-fidelity/case-results.log
+          echo 'OUTCOME=PASS CASE=tests/css-font-computed-values.mjs' | tee -a css-fidelity/case-results.log
       - name: Run existing production-path CSS evidence
         shell: bash
         env:

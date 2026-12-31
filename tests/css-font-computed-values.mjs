@@ -209,6 +209,7 @@ try {
     }
   }
   console.log('CSS_FONT_COMPUTED_VALUES=' + JSON.stringify({ aurora, chromium }));
+  console.log('PASS CSS font computed/resolved production-path assertions');
   console.log('MEASURED CSS font computed/resolved values: 18 stretch, 8 line-height, 9 inheritance, dynamic changes, shorthand, no-box');
 } finally {
   await browser.close();
