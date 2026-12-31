@@ -233,15 +233,15 @@ static gboolean pattern_rect(cairo_t*cr,JsonObject*o,Host*h,unsigned level,unsig
 }
 static gboolean replay_level(cairo_t *cr,JsonArray *a,Host *host,unsigned level,unsigned *commands,uint64_t *pixels){
     guint ncommands=json_array_get_length(a);
-    if(level>6||ncommands>*commands)return FALSE;
+    if(level>6||ncommands>*commands){fprintf(stderr,"Replay command/depth budget level=%u count=%u remaining=%u\n",level,ncommands,*commands);return FALSE;}
     *commands-=ncommands;
     unsigned depth=0;
     for(guint i=0;i<json_array_get_length(a);i++){
-        JsonNode*n=json_array_get_element(a,i);if(!JSON_NODE_HOLDS_OBJECT(n))return FALSE;
+        JsonNode*n=json_array_get_element(a,i);if(!JSON_NODE_HOLDS_OBJECT(n)){fprintf(stderr,"Replay non-object at level=%u index=%u\n",level,i);return FALSE;}
         JsonObject*o=json_node_get_object(n);const char*op=str(o,"op","");
-        if(!strcmp(op,"save")){if(++depth>128)return FALSE;cairo_save(cr);continue;}
-        if(!strcmp(op,"restore")){if(!depth)return FALSE;depth--;cairo_restore(cr);continue;}
-        if(!strcmp(op,"clip")){if(!path(cr,o))return FALSE;cairo_set_fill_rule(cr,!strcmp(str(o,"fillRule",""),"evenodd")?CAIRO_FILL_RULE_EVEN_ODD:CAIRO_FILL_RULE_WINDING);cairo_clip(cr);continue;}
+        if(!strcmp(op,"save")){if(++depth>128){fprintf(stderr,"Replay save overflow level=%u index=%u\n",level,i);return FALSE;}cairo_save(cr);continue;}
+        if(!strcmp(op,"restore")){if(!depth){fprintf(stderr,"Replay restore underflow level=%u index=%u\n",level,i);return FALSE;}depth--;cairo_restore(cr);continue;}
+        if(!strcmp(op,"clip")){if(!path(cr,o)){fprintf(stderr,"Replay invalid clip level=%u index=%u\n",level,i);return FALSE;}cairo_set_fill_rule(cr,!strcmp(str(o,"fillRule",""),"evenodd")?CAIRO_FILL_RULE_EVEN_ODD:CAIRO_FILL_RULE_WINDING);cairo_clip(cr);continue;}
         cairo_save(cr);gboolean ok=transform(cr,o);
         if(json_object_has_member(o,"canvasFilter")||num(o,"shadowBlur",0)!=0||num(o,"shadowOffsetX",0)!=0||num(o,"shadowOffsetY",0)!=0)ok=FALSE;
         if(strcmp(str(o,"compositeOperation","source-over"),"source-over")&&strcmp(str(o,"compositeOperation","source-over"),""))ok=FALSE;
@@ -290,6 +290,7 @@ static gboolean replay_level(cairo_t *cr,JsonArray *a,Host *host,unsigned level,
         cairo_restore(cr);
         if(!ok||cairo_status(cr)!=CAIRO_STATUS_SUCCESS){JsonNode*gn=json_object_get_member(o,"gradient");if(gn&&JSON_NODE_HOLDS_OBJECT(gn))fprintf(stderr,"Gradient metadata: type=%s\n",str(json_node_get_object(gn),"type","unknown"));fprintf(stderr,"Unsupported or malformed paint command %u: %s [pattern=%d gradient=%d filter=%d shadow=%g composite=%s]\n",i,op,json_object_has_member(o,"pattern"),json_object_has_member(o,"gradient"),json_object_has_member(o,"canvasFilter"),num(o,"shadowBlur",0),str(o,"compositeOperation","source-over"));return FALSE;}
     }
+    if(depth)fprintf(stderr,"Replay unbalanced save depth level=%u depth=%u\n",level,depth);
     return depth==0;
 }
 static gboolean replay(cairo_t *cr,JsonArray *a,Host *host){unsigned commands=MAX_COMMANDS;uint64_t pixels=16u*1024u*1024u;return replay_level(cr,a,host,0,&commands,&pixels);}

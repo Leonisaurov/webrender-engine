@@ -30,6 +30,29 @@ def full_window(name):
     wid=xd("search","--name","^Aurora Linux L1$").splitlines()[-1]
     subprocess.run(["import","-window",wid,str(out/name)],check=True,timeout=8)
     return wid
+def native_input_box(frame):
+    im=Image.open(out/f"frame-{int(frame[0]):03}.png").convert("RGB")
+    w,h=im.size;pix=im.load();runs=[]
+    # Locate the actual long near-white input interior against the gray home
+    # background. Coordinates are observed from Aurora's own frame, not the
+    # Chromium reference or an assumed DOM position.
+    for y in range(60,int(h*.75)):
+        longest=(0,0);start=None
+        for x in range(w+1):
+            bright=x<w and min(pix[x,y])>=250
+            if bright and start is None:start=x
+            elif not bright and start is not None:
+                if x-start>longest[1]-longest[0]:longest=(start,x)
+                start=None
+        if w*.3<=longest[1]-longest[0]<=w*.9:runs.append((y,*longest))
+    groups=[]
+    for y,left,right in runs:
+        if not groups or y!=groups[-1][-1][0]+1:groups.append([])
+        groups[-1].append((y,left,right))
+    if not groups:return None
+    g=max(groups,key=len)
+    if len(g)<15:return None
+    mid=g[len(g)//2];return {"x":mid[1],"y":g[0][0],"width":mid[2]-mid[1],"height":len(g)}
 def count():return max((int(f[0]) for f in frames()),default=0)
 def after(n,action):return next((f for f in reversed(frames()) if int(f[0])>n and f[1]==action),None)
 def finish():
@@ -49,6 +72,8 @@ try:
     else:
         area=wait(lambda:re.search(r"^AREA (\d+) (\d+) (\d+) (\d+)$",logs(),re.M))
         current=frames()[-1]
+        if area:
+            aw,ah=map(int,area.groups()[2:]);current=wait(lambda:next((f for f in reversed(frames()) if int(f[3])==aw and int(f[4])==ah),None),5) or current
         native=evidence(current);report["native"]=native;native["outcome"]="actual-native-frame-observed"
         full_window("native-home-window.png")
         native["challenge"]=native["challenge"] or bool(re.search(r"^DOCUMENT_HTTP .*challenge=1$",logs(),re.M))
@@ -63,12 +88,12 @@ try:
                 report["query"]["outcome"]="not-retried-after-reference-challenge"
             elif ref.get("outcome")=="actual-home-observed" and area:
                 x,y,w,h=map(int,area.groups());wid=xd("search","--name","^Aurora Linux L1$").splitlines()[-1];xd("windowfocus","--sync",wid)
-                box=(ref.get("input") or {}).get("box")
+                box=native_input_box(current);native["observedNativeInputBox"]=box
                 if box and box["width"]>0 and box["height"]>0:
-                    n=count();xd("mousemove","--window",wid,int(x+box["x"]+box["width"]/2),int(y+box["y"]+box["height"]/2),"click",1)
+                    n=count();xd("mousemove","--window",wid,int(x+box["x"]+min(40,box["width"]/4)),int(y+box["y"]+box["height"]/2),"click",1)
                     focused=wait(lambda:after(n,"tap"),4)
                     if focused:
-                        state=json.loads(focused[11]);native["searchInputAtReferencePosition"]=state
+                        state=json.loads(focused[11]);native["searchInputAtObservedNativePosition"]=state
                         if state.get("editable"):
                             n=count();xd("type","Pango Cairo");typed=wait(lambda:next((f for f in reversed(frames()) if int(f[0])>n and f[1]=="text" and json.loads(f[11]).get("value")=="Pango Cairo"),None),6);native["nativeInputTextVerified"]=bool(typed)
                     else:native["searchInputAtReferencePosition"]="no tap frame"
@@ -84,7 +109,7 @@ try:
                         n=count();xd("mousemove","--window",wid,x+w//2,y+h//2,"click","--repeat",5,5)
                         scrolled=wait(lambda:after(n,"scroll"),5)
                         if scrolled: q["scroll"]=evidence(scrolled);q["pixelsChangedOnScroll"]=q["scroll"]["pngSHA256"]!=q["pngSHA256"]
-                        else:q["scroll"]="no frame"
+                        else:q["scroll"]="no frame";q["scrollErrors"]=re.findall(r"^(?:ERROR action=scroll|Raster |Replay |Unsupported or malformed paint command).*",logs(),re.M)[-15:]
             else:report["query"]["outcome"]="not-run-unverified-home"
 finally:
     if process.poll() is None:process.terminate()

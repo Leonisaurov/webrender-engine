@@ -142,7 +142,10 @@ fail:page_free(p);return NULL;
 }
 static cairo_surface_t *raster(Page*p,const char*display,unsigned*commands){
     JsonParser*parser=json_parser_new();cairo_surface_t*image=NULL;
-    if(strlen(display)>MAX_DISPLAY||!json_parser_load_from_data(parser,display,-1,NULL)||!JSON_NODE_HOLDS_ARRAY(json_parser_get_root(parser)))goto done;
+    gsize bytes=strlen(display);GError*parse_error=NULL;
+    if(bytes>MAX_DISPLAY){fprintf(stderr,"Raster input exceeds display budget: %zu bytes\n",bytes);goto done;}
+    if(!json_parser_load_from_data(parser,display,-1,&parse_error)){fprintf(stderr,"Raster JSON parse failed bytes=%zu reason=%s\n",bytes,parse_error?parse_error->message:"unknown");g_clear_error(&parse_error);goto done;}
+    if(!JSON_NODE_HOLDS_ARRAY(json_parser_get_root(parser))){fprintf(stderr,"Raster expected array bytes=%zu\n",bytes);goto done;}
     JsonArray*a=json_node_get_array(json_parser_get_root(parser));*commands=json_array_get_length(a);
     image=cairo_image_surface_create(CAIRO_FORMAT_ARGB32,p->width,p->height);cairo_t*cr=cairo_create(image);
     gboolean ok=replay(cr,a,&p->host);cairo_destroy(cr);if(!ok||cairo_surface_status(image)!=CAIRO_STATUS_SUCCESS){cairo_surface_destroy(image);image=NULL;}
