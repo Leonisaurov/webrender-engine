@@ -753,10 +753,11 @@ export class PaintEngine {
       project(box.x,box.y+box.height),project(box.x+box.width,box.y+box.height)];
     if (corners.some(point => point.some(n => !Number.isFinite(n)))) return null;
     const xs = corners.map(point => point[0]), ys = corners.map(point => point[1]);
-    // Transparent guard at least the same three-sigma blur support already
-    // used for effect bounds, plus antialiasing space. Align to whole physical
-    // pixels, bucket dimensions to avoid reallocating scratch on every tick.
-    const pad = Math.ceil(blur * 3 * Math.max(1, pctx.opts.dpr || 1) + 2), bucket = 32;
+    // The source contains only the pre-filter background geometry. The
+    // native filter expands the destination after drawImage, so transparent
+    // padding needs to cover the source antialiasing, not the output blur
+    // radius. Whole device-pixel origins and buckets preserve sample phase.
+    const pad = 4, bucket = 32;
     const left = Math.max(0,Math.floor((Math.min(...xs)-pad)/bucket)*bucket);
     const top = Math.max(0,Math.floor((Math.min(...ys)-pad)/bucket)*bucket);
     const right = Math.min(fullW,Math.ceil((Math.max(...xs)+pad)/bucket)*bucket);
