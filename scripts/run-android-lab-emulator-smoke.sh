@@ -41,7 +41,7 @@ cleanup() {
     done
   fi
   if [[ "$suite" == ddg ]]; then
-    for name in ddg-native-home ddg-live-side ddg-offline-side ddg-offline-slider ddg-shared-fixture ddg-private-import-fixture ddg-svg-native; do
+    for name in ddg-native-home ddg-live-side ddg-live-query ddg-offline-side ddg-offline-slider ddg-shared-fixture ddg-private-import-fixture ddg-svg-native; do
       target="${artifact_prefix}-dark-${name}.png"
       [[ -s "$target" ]] && continue
       if timeout 10s adb pull "/data/local/tmp/aurora-dark-${name}.png" "$target" >/dev/null 2>&1; then

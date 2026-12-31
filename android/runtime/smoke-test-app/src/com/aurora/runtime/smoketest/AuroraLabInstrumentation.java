@@ -408,6 +408,34 @@ public final class AuroraLabInstrumentation extends Instrumentation {
         finish(resultCode, result);
     }
 
+    private org.json.JSONObject compatibilityFacts(Activity owner) throws Exception {
+        Object holder=owner; String field=owner.getClass().getSimpleName().equals("MainActivity")?"pageLoader":"preview";
+        java.lang.reflect.Field accessor=holder.getClass().getDeclaredField(field);accessor.setAccessible(true);
+        Object loader=accessor.get(holder);
+        if("preview".equals(field)) {
+            java.lang.reflect.Method getter=loader.getClass().getDeclaredMethod("getLoader");getter.setAccessible(true);loader=getter.invoke(loader);
+        }
+        Class<?> callback=owner.getClassLoader().loadClass(PACKAGE+".AuroraNativePageLoader$InspectorCallback");
+        java.lang.reflect.Method inspect=loader.getClass().getDeclaredMethod("inspectCompatibility",callback);inspect.setAccessible(true);
+        CountDownLatch finished=new CountDownLatch(1);final String[] json={null};
+        Object listener=java.lang.reflect.Proxy.newProxyInstance(owner.getClassLoader(),new Class<?>[]{callback},(proxy,method,args)->{
+            if("onResult".equals(method.getName()))json[0]=(String)args[0];
+            finished.countDown();return null;
+        });
+        inspect.invoke(loader,listener);
+        if(!finished.await(10,TimeUnit.SECONDS)||json[0]==null)return null;
+        return new org.json.JSONObject(json[0]);
+    }
+
+    private static boolean visibleControl(org.json.JSONObject box) {
+        return box!=null && box.optDouble("width")>0 && box.optDouble("height")>0 &&
+            !"hidden".equals(box.optString("visibility")) && !"collapse".equals(box.optString("visibility"));
+    }
+    private static boolean visibleSubmit(org.json.JSONArray boxes) {
+        if(boxes==null)return false;
+        for(int i=0;i<boxes.length();i++) if(visibleControl(boxes.optJSONObject(i))) return true;
+        return false;
+    }
     private String comparisonStatus(Activity owner, String field) throws Exception {
         java.lang.reflect.Field f=owner.getClass().getDeclaredField(field); f.setAccessible(true);
         TextView status=(TextView)f.get(owner); final String[] value={""};
@@ -430,6 +458,10 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             TextView nativeStatus=view(owner,"Aurora status",TextView.class);
             while(SystemClock.uptimeMillis()<deadline && nativeStatus.getText().toString().startsWith("Loading"))SystemClock.sleep(200);
             result.putString("liveHomeStatus",nativeStatus.getText().toString());
+            if(nativeStatus.getText().toString().startsWith("Aurora rendered")) {
+                org.json.JSONObject homeFacts=compatibilityFacts(owner);
+                if(homeFacts!=null) result.putString("liveHomeDocument",homeFacts.toString());
+            }
             checkDarkAppearance(main,null,"ddg-native-home");
             comparison=openMenu(main,"Comparison",PACKAGE+".ComparisonActivity");
             final Activity screen=comparison;
@@ -439,6 +471,13 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             require(canvas!=null && examples!=null && address!=null,"Comparison controls");
             require(home.equals(address.getText().toString()) && examples.getSelectedItemPosition()==0,"DDG must be the comparison default");
             require(view(screen,"Android WebView reference",WebView.class)==null,"Native-only comparison cannot embed WebView");
+            waitForUi("Comparison mode button has physical bounds",()->{
+                Button side=view(screen,"Comparison mode Side",Button.class);
+                Rect bounds=new Rect();
+                if(side==null||!side.isShown())return false;
+                setScreenBounds(side,bounds);
+                return !bounds.isEmpty();
+            });
             tapView(view(screen,"Comparison mode Side",Button.class));
             waitForUi("Reference instantiated for comparison only",()->view(screen,"Android WebView reference",WebView.class)!=null);
             WebView liveRef=view(screen,"Android WebView reference",WebView.class);
@@ -456,9 +495,34 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             result.putString("liveReference",refResult);
             result.putString("liveNativeBrand",String.valueOf(expectedText));
             result.putString("liveNativeChallenge",String.valueOf(challenge));
-            result.putString("liveQualification","EXTERNAL_OBSERVED_ONLY: search/interaction not yet established");
+            org.json.JSONObject facts = nativeResult.contains("Listo") ? compatibilityFacts(screen) : null;
+            if(facts!=null)result.putString("liveNativeDocument",facts.toString());
+            boolean homepage=facts!=null && facts.optBoolean("hasDocument") && facts.optInt("searchInputCount")>0 &&
+                facts.optInt("formCount")>0 && facts.optInt("submitControlCount")>0 &&
+                facts.optInt("stylesheetCount")>0 && facts.optInt("scriptEvaluations")==0 &&
+                visibleControl(facts.optJSONObject("searchInput")) && visibleSubmit(facts.optJSONArray("submitControls"));
+            result.putString("liveQualification",homepage && !challenge && refResult.contains("Listo")
+                ? "REAL_NATIVE_HTML_HOMEPAGE_STRUCTURE_OBSERVED (no visual parity claim)"
+                : "EXTERNAL_OBSERVED_ONLY: search homepage not yet established");
             checkDarkAppearance(screen,null,"ddg-live-side");
             phase("ddg-live-observed");
+            if(homepage && !challenge && refResult.contains("Listo")) {
+                // One ordinary public GET query; do not retry or challenge-bypass.
+                onMainBounded(()->address.setText("https://html.duckduckgo.com/html/?q=aurora%20browser"));
+                onMainBounded(()->view(screen,"Compare address",Button.class).performClick());
+                deadline=SystemClock.uptimeMillis()+35000;
+                while(SystemClock.uptimeMillis()<deadline &&
+                    (comparisonStatus(screen,"auroraStatus").contains("Cargando") || comparisonStatus(screen,"referenceStatus").contains("Cargando")))SystemClock.sleep(250);
+                result.putString("liveQueryNative",comparisonStatus(screen,"auroraStatus"));
+                result.putString("liveQueryReference",comparisonStatus(screen,"referenceStatus"));
+                if(comparisonStatus(screen,"auroraStatus").contains("Listo")) {
+                    org.json.JSONObject queryFacts=compatibilityFacts(screen);
+                    if(queryFacts!=null)result.putString("liveQueryDocument",queryFacts.toString());
+                    result.putString("liveQueryQualification",queryFacts!=null && queryFacts.optInt("resultLinkCount")>0
+                        ? "NATIVE_SEARCH_RESULT_LINKS_OBSERVED" : "EXTERNAL_UNQUALIFIED");
+                }
+                checkDarkAppearance(screen,null,"ddg-live-query");
+            }
             // Select the separately labelled, original local document. Never substitute it for the external result.
             tapView(view(screen,"Comparison mode Aurora",Button.class));
             onMainBounded(()->examples.setSelection(2));
@@ -545,7 +609,8 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                 String document="<!doctype html><meta name='viewport' content='width=device-width,initial-scale=1'>"
                     +"<style>body{margin:0;padding:4px;background:#fff}h1{font-size:16px;margin:0}"
                     +".logo{width:64px;height:64px;background-image:url('/logo.svg');background-size:64px 64px;background-repeat:no-repeat}</style>"
-                    +"<h1>Native SVG background check</h1><div class='logo'></div><img width='64' height='64' src='/logo.svg'>";
+                    +"<h1>Native SVG background check</h1><form><input name='q' type='search' placeholder='Search fixture'>"
+                    +"<input class='logo' type='submit' value='' aria-label='Submit fixture'></form><img width='64' height='64' src='/logo.svg'>";
                 String image="<svg xmlns='http://www.w3.org/2000/svg' width='64' height='64' viewBox='0 0 64 64'><rect width='64' height='64' fill='#ff00ff'/><circle cx='32' cy='32' r='8' fill='#002244'/></svg>";
                 if(svg)svgRequests.incrementAndGet();
                 byte[] payload=(svg?image:document).getBytes(java.nio.charset.StandardCharsets.UTF_8);
@@ -568,7 +633,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                 for(int x=Math.max(0,bounds.left);x<Math.min(snapshot.getWidth(),bounds.right);x++)
                     if((snapshot.getPixel(x,y)&0xffffff)==0xff00ff)magenta++;
             snapshot.recycle();
-            // CSS background and <img> occupy two distinct 64px squares; a single
+            // CSS submit-control background and <img> occupy two distinct 64px squares; a single
             // source alone cannot supply ~7,000 visible CSS-pixel color samples.
             float density=screen.getResources().getDisplayMetrics().density;
             require(magenta>Math.round(4500*density*density),"Both SVG background and img must reach native Canvas, pixels="+magenta);

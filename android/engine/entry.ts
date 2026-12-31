@@ -1,5 +1,6 @@
 import { AndroidInspector } from './inspector';
 import { RenderEngine, EngineScriptRuntime } from '../../src/engine/engine';
+import { findBox } from '../../src/engine/layout/box';
 import { NetworkBackend, NetworkResponse, networkResponseOk, networkResponseText } from '../../src/engine/network';
 import { CanvasPath2D, CanvasRecorder } from './canvas-recorder';
 import { AndroidNativeScheduler, createAndroidScheduler } from './scheduler';
@@ -1150,6 +1151,45 @@ host.AuroraAndroid = Object.freeze({
       loadedFaces: faces.filter(face => face.status === 'loaded').length };
   },
   getImageDecodeDiagnostics() { return activeGuestRuntime?.imageDecodeDiagnostics() ?? []; },
+  getCompatibilityDiagnostics() {
+    const doc = activeEngine?.document;
+    const inputs = doc?.getElementsByTagName('input') ?? [];
+    const searchInputs = inputs.filter(input => {
+      const type = (input.getAttribute('type') ?? 'text').toLowerCase();
+      return input.getAttribute('name') === 'q' && (type === 'search' || type === 'text');
+    });
+    const submitControls = [...inputs.filter(input => ['submit','image'].includes((input.getAttribute('type') ?? '').toLowerCase())),
+      ...(doc?.getElementsByTagName('button') ?? []).filter(button => (button.getAttribute('type') ?? 'submit').toLowerCase() === 'submit')];
+    const controlSummary = (element: typeof inputs[number] | undefined) => {
+      const box = element && activeEngine?.rootBox ? findBox(activeEngine.rootBox,element) : null;
+      if (!box) return null;
+      const background = (box.style.backgroundImages ?? []).filter(img => img.type === 'url').map(img => {
+        const url = activeEngine!.resources.resolveUrl(img.url,activeEngine!.currentUrl);
+        const resource = activeEngine!.resources.getCachedImage(url);
+        return { ready: !!resource?.complete && resource.naturalWidth > 0 && resource.naturalHeight > 0,
+          width: resource?.naturalWidth ?? 0, height: resource?.naturalHeight ?? 0 };
+      });
+      return { x: box.x, y: box.y, width: box.width, height: box.height,
+        visibility: box.style.get('visibility') ?? 'visible', background };
+    };
+    const images = doc?.getElementsByTagName('img') ?? [];
+    const links = doc?.getElementsByTagName('a') ?? [];
+    return {
+      hasDocument: !!doc,
+      formCount: doc?.getElementsByTagName('form').length ?? 0,
+      searchInputCount: searchInputs.length,
+      submitControlCount: submitControls.length,
+      searchInput: controlSummary(searchInputs[0]),
+      submitControls: submitControls.slice(0,4).map(controlSummary),
+      stylesheetCount: activeEngine?.styleSheets.length ?? 0,
+      documentImageCount: images.length,
+      loadedDocumentImageCount: images.filter(image => !!(image as any)._loadedImage || !!(image as any)._svgDocument).length,
+      linkCount: links.length,
+      resultLinkCount: links.filter(link => (link.getAttribute('class') ?? '').split(/\s+/).includes('result__a')).length,
+      scriptEvaluations: activeEngine?.scriptEvaluations ?? 0,
+      moduleEvaluations: activeEngine?.moduleScriptEvaluations ?? 0,
+    };
+  },
   getModuleDiagnostics(): { scriptTags: number; moduleTags: number; externalModuleTags: number; moduleRequests: number; scriptEvaluations: number; moduleEvaluations: number } {
     const scripts = activeEngine?.document?.getElementsByTagName('script') ?? [];
     const modules = scripts.filter(script => (script.getAttribute('type') ?? '').trim().toLowerCase() === 'module');
