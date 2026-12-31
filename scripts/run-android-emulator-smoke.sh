@@ -33,7 +33,8 @@ path.write_text(json.dumps(report,indent=2)+"\n",encoding="utf-8")
 PY
   local files=()
   for file in aurora-native-graphics-ab.json aurora-native-graphics-ab.csv aurora-native-graphics-ab-summary.json \
-      aurora-native-graphics-ab-failure.json aurora-native-graphics-ab-failure.csv graphics-ab-run-links.txt; do
+      aurora-native-graphics-ab-failure.json aurora-native-graphics-ab-failure.csv graphics-ab-run-links.txt \
+      aurora-native-json-candidate-ab.json aurora-native-json-candidate-ab.csv graphics-json-ab-instrumentation.log; do
     [[ -f "$output_dir/$file" ]] && files+=("$output_dir/$file")
   done
   if ((${#files[@]})); then sha256sum "${files[@]}" > "$output_dir/aurora-native-graphics-ab.sha256" || true; fi
@@ -343,8 +344,52 @@ with csv_path.open("w",newline="",encoding="utf-8") as out:
     for f in frames:writer.writerow({key:f.get(key) for key in columns})
 Path(sys.argv[5]).write_text(sys.argv[7]+"\n",encoding="utf-8")
 PY
+echo "Aurora smoke: running counterbalanced production JSON candidate A/B on the animated fixture"
+timeout --foreground 240s adb shell am instrument -w -r -e mode graphics-json-ab \
+  com.aurora.runtime.smoketest/com.aurora.runtime.smoketest.QuickJsInstrumentation \
+  2>&1 | tee "$output_dir/graphics-json-ab-instrumentation.log"
+grep -Fq "AURORA_GRAPHICS_JSON_AB_OK" "$output_dir/graphics-json-ab-instrumentation.log"
+python3 - "$output_dir/graphics-json-ab-instrumentation.log" "$output_dir/aurora-native-json-candidate-ab.json" "$output_dir/aurora-native-json-candidate-ab.csv" <<'PY'
+import csv,json,math,sys
+from pathlib import Path
+log=Path(sys.argv[1]).read_text(encoding="utf-8")
+prefix="INSTRUMENTATION_RESULT: graphicsJsonAb="
+line=next((x for x in log.splitlines() if prefix in x),None)
+if line is None:
+    count=next((int(x.split("INSTRUMENTATION_RESULT: graphicsJsonAbChunkCount=",1)[1]) for x in log.splitlines() if "INSTRUMENTATION_RESULT: graphicsJsonAbChunkCount=" in x),0)
+    chunks={}
+    for x in log.splitlines():
+        marker="INSTRUMENTATION_RESULT: graphicsJsonAbChunk"
+        if x.startswith(marker) and "=" in x:
+            key,value=x[len("INSTRUMENTATION_RESULT: "):].split("=",1)
+            suffix=key[len("graphicsJsonAbChunk"):]
+            if suffix.isdigit(): chunks[int(suffix)]=value
+    if count and len(chunks)==count: line=prefix+"".join(chunks[i] for i in range(count))
+if line is None: raise SystemExit("JSON candidate A/B report was not exported")
+report=json.loads(line.split(prefix,1)[1]); frames=report.get("frames",[])
+if len(frames)!=100 or report.get("measuredFramesPerArm")!=30 or len(report.get("equivalence",[]))!=2:
+    raise SystemExit("JSON candidate A/B frame or matched-pixel evidence is incomplete")
+if report.get("blockOrder") != ["legacy","candidate","candidate","legacy"]:
+    raise SystemExit("JSON candidate A/B order was not counterbalanced")
+for arm in ("legacy","candidate"):
+    values=[f for f in report["arms"][arm] if not f.get("warmup")]
+    if len(values)!=30 or any(not f.get("reachedCanvas") for f in values): raise SystemExit("A measured JSON frame missed native Canvas")
+    if any(f.get("idGapBefore",0) for f in values): raise SystemExit("A measured JSON frame ID was skipped")
+    for field in ("layoutNs","paintNs","encodeNs","serializedCommandsNs","sceneListAppendNs","sceneListAppendCount","quickJsEvaluationNs","quickJsResidualNs","parseNs","canvasDrawNs","payloadBytes","commandCount"):
+        if any(not isinstance(f.get(field),(int,float)) or f[field] < 0 for f in values): raise SystemExit(f"Missing JSON candidate stage: {field}")
+    metrics={}
+    for field in ("layoutNs","paintNs","encodeNs","serializedCommandsNs","sceneListAppendNs","quickJsEvaluationNs","quickJsResidualNs","parseNs","canvasDrawNs","bridgeRoundTripNs"):
+        sample=sorted(f[field] for f in values)
+        metrics[field]={"p50":(sample[14]+sample[15])/2,"p95":sample[math.ceil(.95*len(sample))-1]}
+    report["arms"][arm+"Summary"]={"measuredFrames":len(values),"metrics":metrics}
+Path(sys.argv[2]).write_text(json.dumps(report,indent=2)+"\n",encoding="utf-8")
+columns=list(dict.fromkeys(k for f in frames for k in f))
+with Path(sys.argv[3]).open("w",newline="",encoding="utf-8") as out:
+    writer=csv.DictWriter(out,fieldnames=columns);writer.writeheader();writer.writerows(frames)
+PY
 sha256sum "$output_dir/aurora-native-graphics-ab.json" "$output_dir/aurora-native-graphics-ab.csv" \
   "$output_dir/aurora-native-graphics-ab-summary.json" "$output_dir/graphics-ab-run-links.txt" \
+  "$output_dir/aurora-native-json-candidate-ab.json" "$output_dir/aurora-native-json-candidate-ab.csv" \
   > "$output_dir/aurora-native-graphics-ab.sha256"
 sha256sum -c "$output_dir/aurora-native-graphics-ab.sha256"
 

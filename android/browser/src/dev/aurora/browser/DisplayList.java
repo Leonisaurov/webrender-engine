@@ -410,6 +410,9 @@ public final class DisplayList {
     public final long layoutNs;
     public final long paintNs;
     public final long encodeNs;
+    public volatile long serializedCommandsNs = -1;
+    public volatile long sceneListAppendNs = -1;
+    public volatile long sceneListAppendCount = -1;
     public final int payloadBytes;
     public volatile long bridgeNs = -1;
     public volatile long parseNs = -1;
@@ -658,9 +661,13 @@ public final class DisplayList {
                 throw new JSONException("Measured frame envelope is invalid");
             }
             DisplayList parsed = parseArray(commands, 0, new ParseBudget());
-            return new DisplayList(parsed.commands, timing.optLong("id", 0),
+            DisplayList measured = new DisplayList(parsed.commands, timing.optLong("id", 0),
                     timing.optLong("layoutNs", -1), timing.optLong("paintNs", -1),
                     timing.optLong("encodeNs", -1), json.getBytes(StandardCharsets.UTF_8).length);
+            measured.serializedCommandsNs = timing.optLong("serializedCommandsNs", -1);
+            measured.sceneListAppendNs = timing.optLong("sceneListAppendNs", -1);
+            measured.sceneListAppendCount = timing.optLong("sceneListAppendCount", -1);
+            return measured;
         }
         if (!(value instanceof JSONArray) || tokener.nextClean() != 0) {
             throw new JSONException("Display list must be a single JSON array");

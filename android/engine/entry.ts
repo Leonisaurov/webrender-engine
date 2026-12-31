@@ -811,11 +811,28 @@ function measuredDisplayList(layoutNs: number, paintNs: number): string | ArrayB
   }
   const started = performance.now();
   const commands = activeRecorder!.toJSON();
+  const serializedCommandsNs = Math.max(1, Math.round((performance.now() - started) * 1000000));
+  const metadata = `{"__auroraGraphicsFrame":{"id":${frameId},"layoutNs":${layoutNs},"paintNs":${paintNs},"encodeNs":1,"serializedCommandsNs":${serializedCommandsNs},"sceneListAppendNs":${activeRecorder!.appendTimingNs},"sceneListAppendCount":${activeRecorder!.appendTimingCount}},"commands":`;
+  let output: string;
+  if (activeEngine!.currentUrl.includes('__aurora_graphics_json_candidate=1')) {
+    // The command array is already valid JSON. Avoid rebuilding its object graph
+    // only to serialize it again inside the measured frame envelope.
+    output = metadata + commands + '}';
+  } else {
+    output = JSON.stringify({__auroraGraphicsFrame:{id:frameId,layoutNs,paintNs,encodeNs:1,
+      serializedCommandsNs,sceneListAppendNs:activeRecorder!.appendTimingNs,
+      sceneListAppendCount:activeRecorder!.appendTimingCount},commands:JSON.parse(commands)});
+  }
   const encodeNs = Math.max(1, Math.round((performance.now() - started) * 1000000));
-  return JSON.stringify({__auroraGraphicsFrame:{id:frameId,layoutNs,paintNs,encodeNs},commands:JSON.parse(commands)});
+  // Patch the placeholder after measuring the complete envelope construction.
+  output = output.replace('"encodeNs":1', `"encodeNs":${encodeNs}`);
+  return output;
 }
 function repaintActivePage(operation: string): string | ArrayBuffer {
   if (!activeEngine || !activeRecorder) throw new Error('No Aurora page is loaded');
+  activeRecorder.measureAppendTiming = activeEngine.currentUrl.includes('__aurora_graphics_measure=1');
+  activeRecorder.appendTimingNs = 0;
+  activeRecorder.appendTimingCount = 0;
   let phase = operation + ' layout';
   let layoutNs = 0, paintNs = 0;
   try {
@@ -973,6 +990,9 @@ host.AuroraAndroid = Object.freeze({
         });
         const layoutNs = Math.round((performance.now() - layoutStarted) * 1000000);
         loadPhase = 'initial paint';
+        recorder.measureAppendTiming = url.includes('__aurora_graphics_measure=1');
+        recorder.appendTimingNs = 0;
+        recorder.appendTimingCount = 0;
         const paintStarted = performance.now();
         engine.paint();
         const paintNs = Math.round((performance.now() - paintStarted) * 1000000);

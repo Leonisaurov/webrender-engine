@@ -74,6 +74,10 @@ public final class QuickJsInstrumentation extends Instrumentation {
             runGraphicsAb(result);
             return;
         }
+        if (instrumentationArguments != null && "graphics-json-ab".equals(instrumentationArguments.getString("mode"))) {
+            runGraphicsJsonAb(result);
+            return;
+        }
         NativeQuickJsRuntime.setLocalStorageContext(getTargetContext());
         result.putString("platformMemoryBeforeStandalone", NativeQuickJsRuntime.platformCacheDiagnostics()
                 + "; dalvik=" + dalvikHeapDiagnostics());
@@ -1793,6 +1797,80 @@ public final class QuickJsInstrumentation extends Instrumentation {
         }
     }
 
+    private void runGraphicsJsonAb(Bundle result) {
+        try {
+            Activity activity = startActivitySync(new Intent().setClassName("dev.aurora.browser",
+                    "dev.aurora.browser.MainActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            if (activity == null) throw new AssertionError("Aurora Activity did not start for JSON A/B");
+            EditText address = findView(activity.getWindow().getDecorView(), "Web address", EditText.class);
+            Button load = findView(activity.getWindow().getDecorView(),
+                    "Load the HTTP or HTTPS address with Aurora", Button.class);
+            View surface = findView(activity.getWindow().getDecorView(), "Native Android Canvas surface", View.class);
+            if (address == null || load == null || surface == null) throw new AssertionError("JSON A/B Activity controls are missing");
+            final String[] order = {"legacy", "candidate", "candidate", "legacy"};
+            final JSONArray frames = new JSONArray();
+            final JSONArray[] arms = {new JSONArray(), new JSONArray()};
+            long previousId = 0;
+            Object legacyFirst = null, candidateFirst = null, candidateSecond = null;
+            final JSONArray equivalence = new JSONArray();
+            final int warmups = 10, measured = 15;
+            for (int block = 0; block < order.length; block++) {
+                String arm = order[block];
+                int armIndex = "legacy".equals(arm) ? 0 : 1;
+                for (int index = 0; index < warmups + measured; index++) {
+                    String url = "http://127.0.0.1:4174/animation.html?__aurora_graphics_measure=1"
+                            + (armIndex == 1 ? "&__aurora_graphics_json_candidate=1" : "");
+                    final String loadUrl = url;
+                    runOnMainSync(() -> { address.setText(loadUrl); load.performClick(); });
+                    JSONObject frame = waitForNativeMeasuredFrame(surface, previousId, 200);
+                    long frameId = frame.getLong("frameId");
+                    int gap = (int) Math.max(0, frameId - previousId - 1);
+                    if (index >= warmups && gap != 0) throw new AssertionError("JSON A/B measured frame gap in " + arm);
+                    previousId = frameId;
+                    frame.put("arm", arm); frame.put("block", block); frame.put("warmup", index < warmups);
+                    frame.put("idGapBefore", gap); frames.put(frame);
+                    if (index >= warmups) arms[armIndex].put(frame);
+                }
+                Object current = surface.getClass().getMethod("getDisplayList").invoke(surface);
+                if (block == 0) legacyFirst = current;
+                else if (block == 1) {
+                    candidateFirst = current;
+                    equivalence.put(compareGraphicsPair(legacyFirst, candidateFirst, surface));
+                } else if (block == 2) candidateSecond = current;
+                else equivalence.put(compareGraphicsPair(candidateSecond, current, surface));
+            }
+            if (arms[0].length() != 30 || arms[1].length() != 30) throw new AssertionError("Incomplete JSON A/B frames");
+            JSONObject report = new JSONObject();
+            report.put("schema", "aurora-native-json-candidate-ab-v1");
+            report.put("sourceScene", "existing /animation.html CSS opacity animation fixture");
+            report.put("blockOrder", new JSONArray().put("legacy").put("candidate").put("candidate").put("legacy"));
+            report.put("warmupsPerBlock", warmups); report.put("measuredPerBlock", measured);
+            report.put("measuredFramesPerArm", 30); report.put("acceptedFrames", frames.length());
+            report.put("viewport", new JSONObject().put("widthPx", surface.getWidth()).put("heightPx", surface.getHeight()));
+            report.put("queueOverflow", JSONObject.NULL);
+            report.put("queueOverflowNote", "N/A: no bounded native display-list queue is exposed");
+            report.put("presentation", JSONObject.NULL);
+            report.put("presentationNote", "N/A: Canvas submission has no frame presentation callback");
+            report.put("stageAccounting", new JSONArray()
+                    .put("layoutNs and paintNs are nested inside QuickJS evaluation; paint includes scene traversal and recorder bookkeeping")
+                    .put("sceneListAppendNs is the summed recorder append/bookkeeping interval and overlaps paintNs")
+                    .put("serializedCommandsNs is recorder projection plus command-array JSON encoding")
+                    .put("encodeNs is inclusive serialization from recorder output through final envelope; it is nested in QuickJS evaluation")
+                    .put("quickJsResidualNs includes engine admission, guest eval, native scheduling and extraction beyond measured nested stages")
+                    .put("Java receipt-to-parse and parse-to-Canvas gaps are reported separately; no queue or presentation values are inferred"));
+            report.put("frames", frames);
+            report.put("arms", new JSONObject().put("legacy", arms[0]).put("candidate", arms[1]));
+            report.put("equivalence", equivalence);
+            putChunkedResult(result, "graphicsJsonAb", report.toString());
+            result.putString("result", "AURORA_GRAPHICS_JSON_AB_OK");
+            finish(Activity.RESULT_OK, result);
+        } catch (Throwable failure) {
+            result.putString("result", "AURORA_GRAPHICS_JSON_AB_FAILED");
+            result.putString("failure", failure.toString());
+            finish(Activity.RESULT_CANCELED, result);
+        }
+    }
+
     // Instrumentation result lines are truncated by some emulator/runner combinations near 32 KiB.
     // Keep each Bundle string comfortably below that limit and let the host exporter reassemble it.
     private static void putChunkedResult(Bundle result, String key, String value) {
@@ -2067,6 +2145,9 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     frame.put("layoutNs", type.getField("layoutNs").getLong(displayList));
                     frame.put("paintNs", type.getField("paintNs").getLong(displayList));
                     frame.put("encodeNs", type.getField("encodeNs").getLong(displayList));
+                    frame.put("serializedCommandsNs", type.getField("serializedCommandsNs").getLong(displayList));
+                    frame.put("sceneListAppendNs", type.getField("sceneListAppendNs").getLong(displayList));
+                    frame.put("sceneListAppendCount", type.getField("sceneListAppendCount").getLong(displayList));
                     frame.put("bridgeRoundTripNs", type.getField("bridgeNs").getLong(displayList));
                     frame.put("quickJsEvaluationNs", type.getField("quickJsEvaluationNs").getLong(displayList));
                     frame.put("quickJsResidualNs", type.getField("quickJsResidualNs").getLong(displayList));
