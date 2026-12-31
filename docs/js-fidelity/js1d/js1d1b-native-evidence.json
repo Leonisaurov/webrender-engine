@@ -1,0 +1,133 @@
+{
+  "schemaVersion": 1,
+  "scope": "JS-1D.1b Android native lifecycle follow-up",
+  "commonFoundation": "8fcc3f17b4af3e30f375fb623f7a76d5a68f193a",
+  "startingCheckpoint": "5fc35e211e08d65aa378fe63d88aa9de904e0ed2",
+  "productionSourceCandidate": "53fef853cbbd06975a66d7c3b03cc954244c9d77",
+  "latestEvidenceOnlyCandidate": "db3cc05ae4d26447ad37b87fdbb2adf33a4de4bd",
+  "nativeRun": {
+    "workflowRun": 53044131551,
+    "job": 164250494377,
+    "artifact": 18363420494,
+    "checkedOutSha": "53fef853cbbd06975a66d7c3b03cc954244c9d77",
+    "workflowConclusion": "failure",
+    "apkBuildAndSignatureChecks": "passed",
+    "browserRegressionStep": "passed",
+    "instrumentationConclusion": "failed in unrelated existing page API probes",
+    "js1dLifecycleAssertions": {
+      "classListCanonicalIdentity": "passed",
+      "trustedPointerCallback": "passed",
+      "classMutationVisibleAfterReacquisition": "passed",
+      "promiseThenQueueMicrotaskOrder": ["promise", "microtask"],
+      "timerCallbackAndRepaint": "passed",
+      "timerCrossCancellation": "passed; cancelled callback did not run",
+      "documentReplacement": "passed; new guest callback ran and stale timeout was suppressed"
+    },
+    "rawGuestWarmSamplesMs": [33, 33, 29, 40, 28, 23, 14, 17, 22],
+    "p50Ms": 28,
+    "p95Ms": 40,
+    "pairedBaselineCandidate": false,
+    "unavailableMeasurements": [
+      "paired native baseline",
+      "CPU time",
+      "end-to-end wall time",
+      "guest-host crossings",
+      "copies and transferred bytes",
+      "retained guest references",
+      "APK and native-library hashes in a downloadable evidence record"
+    ],
+    "boundedTraceObserved": [
+      "timer request, registration, due, queued dispatch, start, and result",
+      "timer ID and document generation on each traced event",
+      "monotonic nanosecond timestamps",
+      "cancellation of a pending timer",
+      "document generation change and frame cancellation"
+    ],
+    "failureDisposition": "Do not count the aggregate Android workflow as passed. JS-1D assertions emitted success records, but unrelated existing Android API probes failed later in the same instrumentation run. The collector then failed with IndexError because it read capture group seven from a six-group expression; no benchmark JSON was produced."
+  },
+  "benchmarkCollectionFix": {
+    "commit": "6501ad07616e078e6e82bd1f9390a1891a4d1cdf",
+    "change": "Collect an emitted JS-1D sample record before propagating the instrumentation failure status.",
+    "shellSyntax": "passed locally",
+    "exactCandidateRun": {
+      "workflowRun": 53045844517,
+      "checkedOutSha": "6501ad07616e078e6e82bd1f9390a1891a4d1cdf",
+      "job": 164256144389,
+      "conclusion": "failure",
+      "collectorResult": "failed: IndexError: no such group",
+      "artifact": 18363865756,
+      "js1dWarmGuestSamplesMs": [11, 8, 10, 7, 10, 7, 7, 7, 7],
+      "js1dP50Ms": 7,
+      "js1dP95Ms": 11,
+      "js1dLifecycleRecords": "passed: canonical wrapper, trusted pointer, mutation/reacquisition, Promise/microtask order, timer, cancellation and replacement lifecycle"
+    }
+  },
+  "collectorParserCorrection": {
+    "commit": "db3cc05ae4d26447ad37b87fdbb2adf33a4de4bd",
+    "change": "Use named regex groups for sample JSON, ordering, cold timing, reacquisition and cancellation fields.",
+    "localRegression": "3 assertions passed",
+    "exactCandidateRun": {
+      "workflowRun": 53047188596,
+      "event": "workflow_dispatch",
+      "checkedOutSha": "db3cc05ae4d26447ad37b87fdbb2adf33a4de4bd",
+      "job": 164260562851,
+      "artifact": 18362374929,
+      "conclusion": "failure: existing Android API probes and scheduler completion assertion",
+      "js1dWarmGuestSamplesMs": [8, 10, 6, 8, 8, 10, 7, 7, 8],
+      "js1dP50Ms": 8,
+      "js1dP95Ms": 10,
+      "collectorResult": "passed: JS1D_ANDROID_BENCHMARK_JSON_OK samples=9 p50Ms=8.0 p95Ms=10.0 paired=false",
+      "js1dLifecycleRecords": "passed: canonical wrapper, trusted pointer, mutation/reacquisition, Promise/microtask order, timer, cancellation and replacement lifecycle"
+    },
+    "duplicatePullRequestRun": {
+      "workflowRun": 53047189557,
+      "disposition": "cancelled to avoid duplicate Android qualification"
+    },
+    "unrelatedAutomaticAbiRun": {
+      "workflowRun": 53047189605,
+      "disposition": "cancelled; no portable ABI source changed"
+    }
+  },
+  "historicalAndroidFailure": {
+    "workflowRun": 53035843561,
+    "job": 164223162047,
+    "artifact": 18358793009,
+    "observation": "CLASSLIST_READY | JS1D_TIMER_QUEUED with no visible JS1D_NATIVE_CLASSLIST marker",
+    "rootCause": "Scheduled guest callback mutated page state, but the timer path serialized only the command delta after resetting the recorder rather than flushing layout and repainting the page."
+  },
+  "cumulativePreserved": {
+    "test262": "507 passed, 29 failed across 536 variants",
+    "webDifferential": "101 passed, 18 failed across 119 measured assertions; 120 selected; one unsupported prerequisite",
+    "previousQualifiedCoreRun": {
+      "workflowRun": 53041584850,
+      "distinctSuccessfulJobs": 31,
+      "npm": "152/152"
+    },
+    "inventoryRun": {
+      "workflowRun": 53047189649,
+      "job": 164260560753,
+      "conclusion": "success"
+    },
+    "coreRun": {
+      "workflowRun": 53047184821,
+      "checkedOutSha": "db3cc05ae4d26447ad37b87fdbb2adf33a4de4bd",
+      "conclusion": "success",
+      "distinctSuccessfulJobs": 31,
+      "npmJob": 164261441954,
+      "npm": "152/152"
+    },
+    "test262Run": {
+      "workflowRun": 53047184838,
+      "job": 164260545538,
+      "conclusion": "failure; retained expected frozen baseline",
+      "variants": 536,
+      "passed": 507,
+      "failed": 29
+    },
+    "graphicsRun": {"workflowRun": 53047184816, "job": 164260545356, "conclusion": "success"},
+    "mediaRun": {"workflowRun": 53047184873, "job": 164260546022, "conclusion": "success"},
+    "js1cRun": {"workflowRun": 53047189548, "conclusion": "success"},
+    "portableAbi": "No matrix was repeated. Four previous build/run combinations do not qualify slot reuse/ABA, stale context reuse, explicit execution budgets or bounded job draining."
+  },
+  "verdict": "incomplete: native JS-1D lifecycle assertions and candidate-only JSON benchmark evidence passed, and exact-candidate cumulative suites completed; paired baseline/candidate native benchmark measurements and the requested counters remain missing. The broader Android instrumentation workflow retains existing unrelated probe failures."
+}
