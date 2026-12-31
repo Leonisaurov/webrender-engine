@@ -1208,6 +1208,16 @@ public final class QuickJsInstrumentation extends Instrumentation {
             result.putString("js1dAndroidLifecycle", "JS1D_DOCUMENT_REPLACEMENT_OK new-guest-callback-ran stale-timeout-suppressed");
             result.putString("js1dAndroidReplacementEvidence", replacementSummary);
             phase("js1d-document-replacement-complete");
+            // The replacement fixture owns the active guest at this point. Activity
+            // visibility assertions intentionally exercise the original network page,
+            // so navigate back before delivering pause/resume to its document.
+            runOnMainSync(() -> { address.setText(activityUrl); load.performClick(); });
+            activityStatus = waitForStatus(status, "Aurora rendered " + activityUrl, 120);
+            assertEquals("Aurora rendered " + activityUrl, activityStatus);
+            if (!waitForSurfaceText(surface, "VISIBILITY_START:visible:false", 20)) {
+                throw new AssertionError("Activity visibility fixture did not become ready after restoring network page: "
+                        + surfaceTextSummary(surface));
+            }
             phase("activity-visibility-start");
             runOnMainSync(() -> callActivityOnPause(browserActivity));
             boolean activityHidden = waitForSurfaceText(surface,
