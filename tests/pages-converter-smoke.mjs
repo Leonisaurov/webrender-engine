@@ -48,7 +48,9 @@ try{
  // New qualified single-direction capability: JS async becomes native Lua with real host scheduling.
  await setFields({html:'<button id="async-go">Go</button><p id="async-out">pending</p>',css:'button{padding:15px}',javascript:'document.getElementById("async-go").addEventListener("click",async function(){await new Promise(resolve=>setTimeout(resolve,20));document.getElementById("async-out").textContent="resolved";});'});
  const asyncSource=await state();await click('play-convert');
- await wait(()=>!document.getElementById('play-run').disabled&&document.getElementById('play-state').textContent.includes('pulsa Ejecutar'));
+ await wait(()=>!document.getElementById('play-run').disabled&&document.getElementById('play-state').textContent!=='Convirtiendo…');
+ assert.match((await state()).status,/pulsa Ejecutar/,'Existing native async event conversion must not silently refuse');
+ await wait(()=>window.__ENGINE__?.ready);
  const asyncConverted=await state();assert.equal(asyncConverted.language,'lua');assert.notEqual(asyncConverted.selection,asyncSource.selection);
  assert.deepEqual(asyncConverted.mode,{lua:false,javascript:false});assert.match(asyncConverted.lua,/J.installAuroraAsyncHost/);
  await click('play-run');await wait(()=>window.__ENGINE__?.luaRuntime&&document.getElementById('play-state').textContent.startsWith('Listo'));await guestClick('async-go');await wait(()=>window.__ENGINE__?.document?.getElementById('async-out')?.textContent==='resolved');

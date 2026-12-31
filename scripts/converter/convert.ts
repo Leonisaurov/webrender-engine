@@ -309,7 +309,7 @@ function checkJs(program:JProgram){
         let objectArg=-1;
         if(kind==='track'&&key==='addEventListener'){const cb=args[1];count(2);if(literal(args[0])!=='cuechange'||cb?.k!=='fn'||cb.params.length||cb.generator||cb.async||cb.usaThis||cb.usaArguments)fail('TextTrack requiere callback cuechange síncrono sin argumentos.',x.line);}
         else if(isDomEvent){
-          const cb=args[1];if(args.length!==2||!cb||cb.k!=='fn'&&cb.k!=='name'||cb.k==='fn'&&(cb.params.length>1||cb.params.some((p:any)=>p.k!=='name')||cb.generator||cb.async||cb.usaThis||cb.usaArguments))fail('Evento DOM requiere callback síncrono, sin opciones.',x.line);
+          const cb=args[1];if(args.length!==2||!cb||cb.k!=='fn'&&cb.k!=='name'||cb.k==='fn'&&(cb.params.length>1||cb.params.some((p:any)=>p.k!=='name')||cb.generator||cb.usaThis||cb.usaArguments))fail('Evento DOM requiere función con hasta un parámetro, sin generador, this, arguments ni opciones.',x.line);
         }else if(['element','document','other'].includes(kind)&&['querySelector','querySelectorAll','getElementById'].includes(key)){count(1);}
         else if(['element','other'].includes(kind)&&['focus','reset','getBoundingClientRect'].includes(key)){count(0);}
         else if(['event','other'].includes(kind)&&['preventDefault','stopPropagation'].includes(key)){count(0);}
