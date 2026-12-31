@@ -28,8 +28,8 @@ try {
     const duplicateImage = make('background-image: linear-gradient(black, white); background: linear-gradient(red, blue) linear-gradient(green, black);');
     const duplicateRepeat = make('background: linear-gradient(red, blue) repeat no-repeat space;');
     const invalidBoxes = make('background: linear-gradient(red, blue) border-box padding-box content-box;');
-    const cssText = make('');
-    cssText.style.cssText = 'background-color:red;background-image:linear-gradient(red,blue);background-position:left top;background-size:20px 30px;background-repeat:no-repeat';
+    const cssTextElement = document.createElement('div');
+    cssTextElement.style.cssText = 'background-color:red;background-image:linear-gradient(red,blue);background-position:left top;background-size:20px 30px;background-repeat:no-repeat';
     const supports = {
       noneMixed: CSS.supports('background-image','none, linear-gradient(red, blue)'),
       imageOnlyNone: CSS.supports('background-image','none'),
@@ -38,7 +38,7 @@ try {
       badToken: CSS.supports('background','linear-gradient(red, blue) nonsense'),
       nonFinalColor: CSS.supports('background','red, linear-gradient(blue, green)'),
     };
-    return {layersNoneFirst,layersNoneLast,twoImages,explicitAuto,repeatPair,prior,unknown,duplicateImage,duplicateRepeat,invalidBoxes,cssText:{specified:cssText.style.cssText,read:cssText.style.background,position:cssText.style.backgroundPosition,size:cssText.style.backgroundSize,repeat:cssText.style.backgroundRepeat},supports};
+    return {layersNoneFirst,layersNoneLast,twoImages,explicitAuto,repeatPair,prior,unknown,duplicateImage,duplicateRepeat,invalidBoxes,cssText:{specified:cssTextElement.style.cssText,read:cssTextElement.style.background,position:cssTextElement.style.backgroundPosition,size:cssTextElement.style.backgroundSize,repeat:cssTextElement.style.backgroundRepeat},supports};
   })()`;
   const auroraRaw = await page.evaluate(source => {
     const result = window.__ENGINE__.scriptRuntime.evalScript(`JSON.stringify((()=>{try{return (${source})}catch(error){return {__guestError:String(error)}}})())`);
