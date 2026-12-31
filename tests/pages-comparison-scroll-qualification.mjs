@@ -23,7 +23,7 @@ for (const type of [chromium,firefox]) {
     });
     const contained=g=>{
       assert.equal(g.overflow,'clip');
-      assert.deepEqual(g.stageScroll,[0,0]);assert.deepEqual(g.outerScroll,[0,0]);
+      assert.deepEqual(g.stageScroll,[0,0],JSON.stringify(g));assert.deepEqual(g.outerScroll,[0,0],JSON.stringify(g));
       assert.ok(g.stageSize[2]<=g.stageSize[0]+1 && g.stageSize[3]<=g.stageSize[1]+1,JSON.stringify(g));
       assert.ok(g.docSize[2]<=g.docSize[0]+1 && g.docSize[3]<=g.docSize[1]+1,JSON.stringify(g));
       assert.ok(g.wrap.left>=g.stage.left-1 && g.wrap.right<=g.stage.right+1 && g.wrap.top>=g.toolbar.bottom-1 && g.wrap.bottom<=g.stage.bottom+1,JSON.stringify(g));
@@ -51,7 +51,7 @@ for (const type of [chromium,firefox]) {
     };
     await page.goto(url,{waitUntil:'domcontentloaded'});await wait(()=>window.__ENGINE__?.ready===true);
     await sleep(150);
-    const start=await geom();contained(start);
+    const start=await geom();await writeFile(`artifacts/comparison-scroll/${kind}-start.json`,JSON.stringify(start,null,2));await page.screenshot({path:`artifacts/comparison-scroll/${kind}-start.png`});contained(start);
     assert.equal(start.viewport.width,1440);assert.equal(start.viewport.height,900);
     const input=[await wheel('aurora',130,false)];
     // A real wheel outside the rendered surface must never shift panel/native scroll.

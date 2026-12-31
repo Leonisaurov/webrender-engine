@@ -5,6 +5,7 @@
    viewport and native reference viewport stay independent of CSS scaling. */
 .app:has(#comparison-toolbar){height:100dvh;max-width:100%;min-width:0}
 .app:has(#comparison-toolbar) .subbar{flex-wrap:wrap}
+.app:has(#comparison-toolbar) ~ #aria-live{position:fixed;inset:0 auto auto 0}
 #stage:has(> #comparison-toolbar){overflow:hidden;overflow:clip;min-height:0;min-width:0}
 #stage:has(> #comparison-toolbar) .stage-caption{flex:0 0 auto;max-width:100%;text-align:center;overflow-wrap:anywhere}
 #comparison-toolbar{max-width:100%;min-width:0}
