@@ -204,7 +204,7 @@ for block in range(4):
 if set(report["viewport"].keys()) != {"widthCssPx","heightCssPx"}:
     raise SystemExit("Viewport identity is incomplete")
 keys=("layoutNs","paintNs","encodeNs","quickJsEvaluationNs","quickJsResidualNs","nativeResultExtractionNs",
-      "jniAllocationTransferNs","bridgeRoundTripNs","parseNs","canvasDrawNs","javaReceiptToParseStartNs",
+      "jniAllocationTransferNs","nativeReturnToJavaReceiptNs","bridgeRoundTripNs","parseNs","canvasDrawNs","javaReceiptToParseStartNs",
       "parseEndToCanvasStartNs","payloadBytes","commandCount")
 zero_allowed={"quickJsResidualNs","nativeReturnToJavaReceiptNs","javaReceiptToParseStartNs","parseEndToCanvasStartNs"}
 for frame in frames:
@@ -239,7 +239,8 @@ for arm in ("json","binary"):
         metrics[key]={"p50":percentile(values,.5),"p95":percentile(values,.95)} if values else None
     arms[arm]={"measuredFrames":len(sample),"metrics":metrics}
 common=["layoutNs","paintNs","encodeNs","quickJsEvaluationNs","quickJsResidualNs","nativeResultExtractionNs",
-        "bridgeRoundTripNs","parseNs","canvasDrawNs","javaReceiptToParseStartNs","parseEndToCanvasStartNs","payloadBytes","commandCount"]
+        "nativeReturnToJavaReceiptNs","bridgeRoundTripNs","parseNs","canvasDrawNs",
+        "javaReceiptToParseStartNs","parseEndToCanvasStartNs","payloadBytes","commandCount"]
 deltas={}
 for key in common:
     j=arms["json"]["metrics"][key]["p50"]; b=arms["binary"]["metrics"][key]["p50"]
