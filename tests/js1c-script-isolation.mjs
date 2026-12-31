@@ -151,7 +151,7 @@ try {
       else if (runtimeGates.length === 2) signalSecondRuntime();
     }) });
     const makeStubRuntime = label => ({ label, disposed: false, consoleSink: null, onError: null,
-      evalScript() {}, evalModule() {}, dispose() { this.disposed = true; } });
+      evalScript() {}, evalModule() {}, fireWindowEvent() {}, dispose() { this.disposed = true; } });
     const loadGateA = gatedEngine.loadDocument('<html><body><script>globalThis.__gatedA=true</script></body></html>', 'https://js1c.invalid/gated-a');
     await firstRuntimeStarted;
     const loadGateB = gatedEngine.loadDocument('<html><body><script>globalThis.__gatedB=true</script></body></html>', 'https://js1c.invalid/gated-b');
