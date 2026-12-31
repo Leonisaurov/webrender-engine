@@ -87,9 +87,13 @@ try {
     const disposeErrors = [];
     disposalRuntime.onError = (error, source) => disposeErrors.push({ message: String(error?.message ?? error), source });
     const nativeVm = disposalRuntime.vm;
-    disposalRuntime.vm = { dispose() {
-      throw new Error('JS1C injected disposal diagnostic');
-    } };
+    disposalRuntime.vm = new Proxy(nativeVm, {
+      get(target, property) {
+        if (property === 'dispose') return () => { throw new Error('JS1C injected disposal diagnostic'); };
+        const value = Reflect.get(target, property, target);
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    });
     disposal.engine.destroy();
     nativeVm.dispose();
     const disposalFailureReported = disposeErrors.some(error => error.source === 'runtime-dispose' && error.message.includes('JS1C injected disposal diagnostic'));

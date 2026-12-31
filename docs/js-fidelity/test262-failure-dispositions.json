@@ -12,11 +12,11 @@
     "failed": 29
   },
   "dispositionCounts": {
-    "owner-decision-required-proposal-scope": 10,
+    "deferred-stage-3-proposal-scope": 10,
     "outside-initial-advertised-capability-boundary": 8,
     "outside-documented-module-boundary": 1,
     "outside-initial-advertised-language-scope": 6,
-    "owner-decision-required-staging-scope": 4
+    "deferred-staging-discrepancy": 4
   },
   "failures": [
     {
@@ -43,8 +43,8 @@
         "diagnostic": "Error: Error: hasOwnProperty(\"stack\") is false Expected SameValue(\u00abtrue\u00bb, \u00abfalse\u00bb) to be true",
         "runtimeArtifactSha256": "105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232"
       },
-      "classification": "owner-decision-required-proposal-scope",
-      "rationale": "The pinned Test262 row is tagged error-stack-accessor, but the proposal repository README at reviewed head 94c19a433fd9690b2d9c1da4105e01f817dbff5e identifies the proposal as Stage 1. Error.prototype.stack is therefore not a normative ECMAScript requirement at that reviewed proposal revision. The pinned QuickJS WASM intrinsic run reproduced this exact failed assertion. Aurora documentation says ES2020+ but does not explicitly promise this non-standardized browser-compatibility behavior. Preserve the raw failure and request an owner decision on whether Error.stack compatibility is in scope; no embedding defect is demonstrated.",
+      "classification": "deferred-stage-3-proposal-scope",
+      "rationale": "The pinned Test262 feature is error-stack-accessor and tests the specific TC39 Error Stack Accessor proposal, not the broader Error Stacks proposal. The specific proposal README at reviewed head 4d0a932d27eb45dd44e416c33b26eb4d555f1e22 identifies Stage 3. The 14-case focused QuickJS WASM rerun reproduced this raw failure. Per coordinator scope decision, defer these 10 variants from current consolidation and retain them in the language compatibility backlog; do not change QuickJS or add a polyfill in JS-1C.",
       "normativeReferences": [
         "https://tc39.es/ecma262/#sec-get-error.prototype-stack",
         "https://tc39.es/ecma262/#sec-properties-of-error-instances"
@@ -53,8 +53,9 @@
         "error-stack-accessor"
       ],
       "inventoryDisposition": "No exact capability row for the feature-specific member/syntax being asserted; baseline JSON/Error/typed-array rows do not imply the newer member or syntax.",
-      "ownerDecisionRequired": "Should Aurora include the Stage 1 Error.prototype.stack browser-compatibility behavior in its advertised language scope?",
-      "focusedQuickJsResult": "same failure reproduced in docs/js-fidelity/js1c-test262-focused-review.json on the exact shipped WASM identity"
+      "ownerDecisionRequired": null,
+      "focusedQuickJsResult": "same failure reproduced in docs/js-fidelity/js1c-test262-focused-review.json on the exact shipped WASM identity",
+      "scopeDisposition": "deferred-current-consolidation; raw fail retained"
     },
     {
       "executionId": "test/built-ins/Error/prototype/stack/instance-no-own-stack.js#strict",
@@ -80,8 +81,8 @@
         "diagnostic": "Error: Error: hasOwnProperty(\"stack\") is false Expected SameValue(\u00abtrue\u00bb, \u00abfalse\u00bb) to be true",
         "runtimeArtifactSha256": "105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232"
       },
-      "classification": "owner-decision-required-proposal-scope",
-      "rationale": "The pinned Test262 row is tagged error-stack-accessor, but the proposal repository README at reviewed head 94c19a433fd9690b2d9c1da4105e01f817dbff5e identifies the proposal as Stage 1. Error.prototype.stack is therefore not a normative ECMAScript requirement at that reviewed proposal revision. The pinned QuickJS WASM intrinsic run reproduced this exact failed assertion. Aurora documentation says ES2020+ but does not explicitly promise this non-standardized browser-compatibility behavior. Preserve the raw failure and request an owner decision on whether Error.stack compatibility is in scope; no embedding defect is demonstrated.",
+      "classification": "deferred-stage-3-proposal-scope",
+      "rationale": "The pinned Test262 feature is error-stack-accessor and tests the specific TC39 Error Stack Accessor proposal, not the broader Error Stacks proposal. The specific proposal README at reviewed head 4d0a932d27eb45dd44e416c33b26eb4d555f1e22 identifies Stage 3. The 14-case focused QuickJS WASM rerun reproduced this raw failure. Per coordinator scope decision, defer these 10 variants from current consolidation and retain them in the language compatibility backlog; do not change QuickJS or add a polyfill in JS-1C.",
       "normativeReferences": [
         "https://tc39.es/ecma262/#sec-get-error.prototype-stack",
         "https://tc39.es/ecma262/#sec-properties-of-error-instances"
@@ -90,8 +91,9 @@
         "error-stack-accessor"
       ],
       "inventoryDisposition": "No exact capability row for the feature-specific member/syntax being asserted; baseline JSON/Error/typed-array rows do not imply the newer member or syntax.",
-      "ownerDecisionRequired": "Should Aurora include the Stage 1 Error.prototype.stack browser-compatibility behavior in its advertised language scope?",
-      "focusedQuickJsResult": "same failure reproduced in docs/js-fidelity/js1c-test262-focused-review.json on the exact shipped WASM identity"
+      "ownerDecisionRequired": null,
+      "focusedQuickJsResult": "same failure reproduced in docs/js-fidelity/js1c-test262-focused-review.json on the exact shipped WASM identity",
+      "scopeDisposition": "deferred-current-consolidation; raw fail retained"
     },
     {
       "executionId": "test/built-ins/Error/prototype/stack/instance-not-enumerable.js#sloppy",
@@ -117,8 +119,8 @@
         "diagnostic": "Error: Error: getOwnPropertyNames does not include \"stack\" Expected SameValue(\u00ab1\u00bb, \u00ab-1\u00bb) to be true",
         "runtimeArtifactSha256": "105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232"
       },
-      "classification": "owner-decision-required-proposal-scope",
-      "rationale": "The pinned Test262 row is tagged error-stack-accessor, but the proposal repository README at reviewed head 94c19a433fd9690b2d9c1da4105e01f817dbff5e identifies the proposal as Stage 1. Error.prototype.stack is therefore not a normative ECMAScript requirement at that reviewed proposal revision. The pinned QuickJS WASM intrinsic run reproduced this exact failed assertion. Aurora documentation says ES2020+ but does not explicitly promise this non-standardized browser-compatibility behavior. Preserve the raw failure and request an owner decision on whether Error.stack compatibility is in scope; no embedding defect is demonstrated.",
+      "classification": "deferred-stage-3-proposal-scope",
+      "rationale": "The pinned Test262 feature is error-stack-accessor and tests the specific TC39 Error Stack Accessor proposal, not the broader Error Stacks proposal. The specific proposal README at reviewed head 4d0a932d27eb45dd44e416c33b26eb4d555f1e22 identifies Stage 3. The 14-case focused QuickJS WASM rerun reproduced this raw failure. Per coordinator scope decision, defer these 10 variants from current consolidation and retain them in the language compatibility backlog; do not change QuickJS or add a polyfill in JS-1C.",
       "normativeReferences": [
         "https://tc39.es/ecma262/#sec-get-error.prototype-stack",
         "https://tc39.es/ecma262/#sec-properties-of-error-instances"
@@ -127,8 +129,9 @@
         "error-stack-accessor"
       ],
       "inventoryDisposition": "No exact capability row for the feature-specific member/syntax being asserted; baseline JSON/Error/typed-array rows do not imply the newer member or syntax.",
-      "ownerDecisionRequired": "Should Aurora include the Stage 1 Error.prototype.stack browser-compatibility behavior in its advertised language scope?",
-      "focusedQuickJsResult": "same failure reproduced in docs/js-fidelity/js1c-test262-focused-review.json on the exact shipped WASM identity"
+      "ownerDecisionRequired": null,
+      "focusedQuickJsResult": "same failure reproduced in docs/js-fidelity/js1c-test262-focused-review.json on the exact shipped WASM identity",
+      "scopeDisposition": "deferred-current-consolidation; raw fail retained"
     },
     {
       "executionId": "test/built-ins/Error/prototype/stack/instance-not-enumerable.js#strict",
@@ -154,8 +157,8 @@
         "diagnostic": "Error: Error: getOwnPropertyNames does not include \"stack\" Expected SameValue(\u00ab1\u00bb, \u00ab-1\u00bb) to be true",
         "runtimeArtifactSha256": "105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232"
       },
-      "classification": "owner-decision-required-proposal-scope",
-      "rationale": "The pinned Test262 row is tagged error-stack-accessor, but the proposal repository README at reviewed head 94c19a433fd9690b2d9c1da4105e01f817dbff5e identifies the proposal as Stage 1. Error.prototype.stack is therefore not a normative ECMAScript requirement at that reviewed proposal revision. The pinned QuickJS WASM intrinsic run reproduced this exact failed assertion. Aurora documentation says ES2020+ but does not explicitly promise this non-standardized browser-compatibility behavior. Preserve the raw failure and request an owner decision on whether Error.stack compatibility is in scope; no embedding defect is demonstrated.",
+      "classification": "deferred-stage-3-proposal-scope",
+      "rationale": "The pinned Test262 feature is error-stack-accessor and tests the specific TC39 Error Stack Accessor proposal, not the broader Error Stacks proposal. The specific proposal README at reviewed head 4d0a932d27eb45dd44e416c33b26eb4d555f1e22 identifies Stage 3. The 14-case focused QuickJS WASM rerun reproduced this raw failure. Per coordinator scope decision, defer these 10 variants from current consolidation and retain them in the language compatibility backlog; do not change QuickJS or add a polyfill in JS-1C.",
       "normativeReferences": [
         "https://tc39.es/ecma262/#sec-get-error.prototype-stack",
         "https://tc39.es/ecma262/#sec-properties-of-error-instances"
@@ -164,8 +167,9 @@
         "error-stack-accessor"
       ],
       "inventoryDisposition": "No exact capability row for the feature-specific member/syntax being asserted; baseline JSON/Error/typed-array rows do not imply the newer member or syntax.",
-      "ownerDecisionRequired": "Should Aurora include the Stage 1 Error.prototype.stack browser-compatibility behavior in its advertised language scope?",
-      "focusedQuickJsResult": "same failure reproduced in docs/js-fidelity/js1c-test262-focused-review.json on the exact shipped WASM identity"
+      "ownerDecisionRequired": null,
+      "focusedQuickJsResult": "same failure reproduced in docs/js-fidelity/js1c-test262-focused-review.json on the exact shipped WASM identity",
+      "scopeDisposition": "deferred-current-consolidation; raw fail retained"
     },
     {
       "executionId": "test/built-ins/Error/prototype/stack/prop-desc.js#sloppy",
@@ -191,8 +195,8 @@
         "diagnostic": "Error: Error.prototype.stack getter should be a function Expected SameValue(\u00ab\"undefined\"\u00bb, \u00ab\"function\"\u00bb) to be true",
         "runtimeArtifactSha256": "105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232"
       },
-      "classification": "owner-decision-required-proposal-scope",
-      "rationale": "The pinned Test262 row is tagged error-stack-accessor, but the proposal repository README at reviewed head 94c19a433fd9690b2d9c1da4105e01f817dbff5e identifies the proposal as Stage 1. Error.prototype.stack is therefore not a normative ECMAScript requirement at that reviewed proposal revision. The pinned QuickJS WASM intrinsic run reproduced this exact failed assertion. Aurora documentation says ES2020+ but does not explicitly promise this non-standardized browser-compatibility behavior. Preserve the raw failure and request an owner decision on whether Error.stack compatibility is in scope; no embedding defect is demonstrated.",
+      "classification": "deferred-stage-3-proposal-scope",
+      "rationale": "The pinned Test262 feature is error-stack-accessor and tests the specific TC39 Error Stack Accessor proposal, not the broader Error Stacks proposal. The specific proposal README at reviewed head 4d0a932d27eb45dd44e416c33b26eb4d555f1e22 identifies Stage 3. The 14-case focused QuickJS WASM rerun reproduced this raw failure. Per coordinator scope decision, defer these 10 variants from current consolidation and retain them in the language compatibility backlog; do not change QuickJS or add a polyfill in JS-1C.",
       "normativeReferences": [
         "https://tc39.es/ecma262/#sec-get-error.prototype-stack",
         "https://tc39.es/ecma262/#sec-properties-of-error-instances"
@@ -201,8 +205,9 @@
         "error-stack-accessor"
       ],
       "inventoryDisposition": "No exact capability row for the feature-specific member/syntax being asserted; baseline JSON/Error/typed-array rows do not imply the newer member or syntax.",
-      "ownerDecisionRequired": "Should Aurora include the Stage 1 Error.prototype.stack browser-compatibility behavior in its advertised language scope?",
-      "focusedQuickJsResult": "same failure reproduced in docs/js-fidelity/js1c-test262-focused-review.json on the exact shipped WASM identity"
+      "ownerDecisionRequired": null,
+      "focusedQuickJsResult": "same failure reproduced in docs/js-fidelity/js1c-test262-focused-review.json on the exact shipped WASM identity",
+      "scopeDisposition": "deferred-current-consolidation; raw fail retained"
     },
     {
       "executionId": "test/built-ins/Error/prototype/stack/prop-desc.js#strict",
@@ -228,8 +233,8 @@
         "diagnostic": "Error: Error.prototype.stack getter should be a function Expected SameValue(\u00ab\"undefined\"\u00bb, \u00ab\"function\"\u00bb) to be true",
         "runtimeArtifactSha256": "105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232"
       },
-      "classification": "owner-decision-required-proposal-scope",
-      "rationale": "The pinned Test262 row is tagged error-stack-accessor, but the proposal repository README at reviewed head 94c19a433fd9690b2d9c1da4105e01f817dbff5e identifies the proposal as Stage 1. Error.prototype.stack is therefore not a normative ECMAScript requirement at that reviewed proposal revision. The pinned QuickJS WASM intrinsic run reproduced this exact failed assertion. Aurora documentation says ES2020+ but does not explicitly promise this non-standardized browser-compatibility behavior. Preserve the raw failure and request an owner decision on whether Error.stack compatibility is in scope; no embedding defect is demonstrated.",
+      "classification": "deferred-stage-3-proposal-scope",
+      "rationale": "The pinned Test262 feature is error-stack-accessor and tests the specific TC39 Error Stack Accessor proposal, not the broader Error Stacks proposal. The specific proposal README at reviewed head 4d0a932d27eb45dd44e416c33b26eb4d555f1e22 identifies Stage 3. The 14-case focused QuickJS WASM rerun reproduced this raw failure. Per coordinator scope decision, defer these 10 variants from current consolidation and retain them in the language compatibility backlog; do not change QuickJS or add a polyfill in JS-1C.",
       "normativeReferences": [
         "https://tc39.es/ecma262/#sec-get-error.prototype-stack",
         "https://tc39.es/ecma262/#sec-properties-of-error-instances"
@@ -238,8 +243,9 @@
         "error-stack-accessor"
       ],
       "inventoryDisposition": "No exact capability row for the feature-specific member/syntax being asserted; baseline JSON/Error/typed-array rows do not imply the newer member or syntax.",
-      "ownerDecisionRequired": "Should Aurora include the Stage 1 Error.prototype.stack browser-compatibility behavior in its advertised language scope?",
-      "focusedQuickJsResult": "same failure reproduced in docs/js-fidelity/js1c-test262-focused-review.json on the exact shipped WASM identity"
+      "ownerDecisionRequired": null,
+      "focusedQuickJsResult": "same failure reproduced in docs/js-fidelity/js1c-test262-focused-review.json on the exact shipped WASM identity",
+      "scopeDisposition": "deferred-current-consolidation; raw fail retained"
     },
     {
       "executionId": "test/built-ins/Error/prototype/stack/setter-proxy-trap-throws.js#sloppy",
@@ -264,8 +270,8 @@
         "diagnostic": "TypeError: cannot read property 'set' of undefined",
         "runtimeArtifactSha256": "105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232"
       },
-      "classification": "owner-decision-required-proposal-scope",
-      "rationale": "The pinned Test262 row is tagged error-stack-accessor, but the proposal repository README at reviewed head 94c19a433fd9690b2d9c1da4105e01f817dbff5e identifies the proposal as Stage 1. Error.prototype.stack is therefore not a normative ECMAScript requirement at that reviewed proposal revision. The pinned QuickJS WASM intrinsic run reproduced this exact failed assertion. Aurora documentation says ES2020+ but does not explicitly promise this non-standardized browser-compatibility behavior. Preserve the raw failure and request an owner decision on whether Error.stack compatibility is in scope; no embedding defect is demonstrated.",
+      "classification": "deferred-stage-3-proposal-scope",
+      "rationale": "The pinned Test262 feature is error-stack-accessor and tests the specific TC39 Error Stack Accessor proposal, not the broader Error Stacks proposal. The specific proposal README at reviewed head 4d0a932d27eb45dd44e416c33b26eb4d555f1e22 identifies Stage 3. The 14-case focused QuickJS WASM rerun reproduced this raw failure. Per coordinator scope decision, defer these 10 variants from current consolidation and retain them in the language compatibility backlog; do not change QuickJS or add a polyfill in JS-1C.",
       "normativeReferences": [
         "https://tc39.es/ecma262/#sec-get-error.prototype-stack",
         "https://tc39.es/ecma262/#sec-properties-of-error-instances"
@@ -274,8 +280,9 @@
         "error-stack-accessor"
       ],
       "inventoryDisposition": "No exact capability row for the feature-specific member/syntax being asserted; baseline JSON/Error/typed-array rows do not imply the newer member or syntax.",
-      "ownerDecisionRequired": "Should Aurora include the Stage 1 Error.prototype.stack browser-compatibility behavior in its advertised language scope?",
-      "focusedQuickJsResult": "same failure reproduced in docs/js-fidelity/js1c-test262-focused-review.json on the exact shipped WASM identity"
+      "ownerDecisionRequired": null,
+      "focusedQuickJsResult": "same failure reproduced in docs/js-fidelity/js1c-test262-focused-review.json on the exact shipped WASM identity",
+      "scopeDisposition": "deferred-current-consolidation; raw fail retained"
     },
     {
       "executionId": "test/built-ins/Error/prototype/stack/setter-proxy-trap-throws.js#strict",
@@ -300,8 +307,8 @@
         "diagnostic": "TypeError: cannot read property 'set' of undefined",
         "runtimeArtifactSha256": "105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232"
       },
-      "classification": "owner-decision-required-proposal-scope",
-      "rationale": "The pinned Test262 row is tagged error-stack-accessor, but the proposal repository README at reviewed head 94c19a433fd9690b2d9c1da4105e01f817dbff5e identifies the proposal as Stage 1. Error.prototype.stack is therefore not a normative ECMAScript requirement at that reviewed proposal revision. The pinned QuickJS WASM intrinsic run reproduced this exact failed assertion. Aurora documentation says ES2020+ but does not explicitly promise this non-standardized browser-compatibility behavior. Preserve the raw failure and request an owner decision on whether Error.stack compatibility is in scope; no embedding defect is demonstrated.",
+      "classification": "deferred-stage-3-proposal-scope",
+      "rationale": "The pinned Test262 feature is error-stack-accessor and tests the specific TC39 Error Stack Accessor proposal, not the broader Error Stacks proposal. The specific proposal README at reviewed head 4d0a932d27eb45dd44e416c33b26eb4d555f1e22 identifies Stage 3. The 14-case focused QuickJS WASM rerun reproduced this raw failure. Per coordinator scope decision, defer these 10 variants from current consolidation and retain them in the language compatibility backlog; do not change QuickJS or add a polyfill in JS-1C.",
       "normativeReferences": [
         "https://tc39.es/ecma262/#sec-get-error.prototype-stack",
         "https://tc39.es/ecma262/#sec-properties-of-error-instances"
@@ -310,8 +317,9 @@
         "error-stack-accessor"
       ],
       "inventoryDisposition": "No exact capability row for the feature-specific member/syntax being asserted; baseline JSON/Error/typed-array rows do not imply the newer member or syntax.",
-      "ownerDecisionRequired": "Should Aurora include the Stage 1 Error.prototype.stack browser-compatibility behavior in its advertised language scope?",
-      "focusedQuickJsResult": "same failure reproduced in docs/js-fidelity/js1c-test262-focused-review.json on the exact shipped WASM identity"
+      "ownerDecisionRequired": null,
+      "focusedQuickJsResult": "same failure reproduced in docs/js-fidelity/js1c-test262-focused-review.json on the exact shipped WASM identity",
+      "scopeDisposition": "deferred-current-consolidation; raw fail retained"
     },
     {
       "executionId": "test/built-ins/Error/prototype/stack/setter-receiver-is-proxy.js#sloppy",
@@ -339,8 +347,8 @@
         "diagnostic": "TypeError: cannot read property 'set' of undefined",
         "runtimeArtifactSha256": "105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232"
       },
-      "classification": "owner-decision-required-proposal-scope",
-      "rationale": "The pinned Test262 row is tagged error-stack-accessor, but the proposal repository README at reviewed head 94c19a433fd9690b2d9c1da4105e01f817dbff5e identifies the proposal as Stage 1. Error.prototype.stack is therefore not a normative ECMAScript requirement at that reviewed proposal revision. The pinned QuickJS WASM intrinsic run reproduced this exact failed assertion. Aurora documentation says ES2020+ but does not explicitly promise this non-standardized browser-compatibility behavior. Preserve the raw failure and request an owner decision on whether Error.stack compatibility is in scope; no embedding defect is demonstrated.",
+      "classification": "deferred-stage-3-proposal-scope",
+      "rationale": "The pinned Test262 feature is error-stack-accessor and tests the specific TC39 Error Stack Accessor proposal, not the broader Error Stacks proposal. The specific proposal README at reviewed head 4d0a932d27eb45dd44e416c33b26eb4d555f1e22 identifies Stage 3. The 14-case focused QuickJS WASM rerun reproduced this raw failure. Per coordinator scope decision, defer these 10 variants from current consolidation and retain them in the language compatibility backlog; do not change QuickJS or add a polyfill in JS-1C.",
       "normativeReferences": [
         "https://tc39.es/ecma262/#sec-get-error.prototype-stack",
         "https://tc39.es/ecma262/#sec-properties-of-error-instances"
@@ -349,8 +357,9 @@
         "error-stack-accessor"
       ],
       "inventoryDisposition": "No exact capability row for the feature-specific member/syntax being asserted; baseline JSON/Error/typed-array rows do not imply the newer member or syntax.",
-      "ownerDecisionRequired": "Should Aurora include the Stage 1 Error.prototype.stack browser-compatibility behavior in its advertised language scope?",
-      "focusedQuickJsResult": "same failure reproduced in docs/js-fidelity/js1c-test262-focused-review.json on the exact shipped WASM identity"
+      "ownerDecisionRequired": null,
+      "focusedQuickJsResult": "same failure reproduced in docs/js-fidelity/js1c-test262-focused-review.json on the exact shipped WASM identity",
+      "scopeDisposition": "deferred-current-consolidation; raw fail retained"
     },
     {
       "executionId": "test/built-ins/Error/prototype/stack/setter-receiver-is-proxy.js#strict",
@@ -378,8 +387,8 @@
         "diagnostic": "TypeError: cannot read property 'set' of undefined",
         "runtimeArtifactSha256": "105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232"
       },
-      "classification": "owner-decision-required-proposal-scope",
-      "rationale": "The pinned Test262 row is tagged error-stack-accessor, but the proposal repository README at reviewed head 94c19a433fd9690b2d9c1da4105e01f817dbff5e identifies the proposal as Stage 1. Error.prototype.stack is therefore not a normative ECMAScript requirement at that reviewed proposal revision. The pinned QuickJS WASM intrinsic run reproduced this exact failed assertion. Aurora documentation says ES2020+ but does not explicitly promise this non-standardized browser-compatibility behavior. Preserve the raw failure and request an owner decision on whether Error.stack compatibility is in scope; no embedding defect is demonstrated.",
+      "classification": "deferred-stage-3-proposal-scope",
+      "rationale": "The pinned Test262 feature is error-stack-accessor and tests the specific TC39 Error Stack Accessor proposal, not the broader Error Stacks proposal. The specific proposal README at reviewed head 4d0a932d27eb45dd44e416c33b26eb4d555f1e22 identifies Stage 3. The 14-case focused QuickJS WASM rerun reproduced this raw failure. Per coordinator scope decision, defer these 10 variants from current consolidation and retain them in the language compatibility backlog; do not change QuickJS or add a polyfill in JS-1C.",
       "normativeReferences": [
         "https://tc39.es/ecma262/#sec-get-error.prototype-stack",
         "https://tc39.es/ecma262/#sec-properties-of-error-instances"
@@ -388,8 +397,9 @@
         "error-stack-accessor"
       ],
       "inventoryDisposition": "No exact capability row for the feature-specific member/syntax being asserted; baseline JSON/Error/typed-array rows do not imply the newer member or syntax.",
-      "ownerDecisionRequired": "Should Aurora include the Stage 1 Error.prototype.stack browser-compatibility behavior in its advertised language scope?",
-      "focusedQuickJsResult": "same failure reproduced in docs/js-fidelity/js1c-test262-focused-review.json on the exact shipped WASM identity"
+      "ownerDecisionRequired": null,
+      "focusedQuickJsResult": "same failure reproduced in docs/js-fidelity/js1c-test262-focused-review.json on the exact shipped WASM identity",
+      "scopeDisposition": "deferred-current-consolidation; raw fail retained"
     },
     {
       "executionId": "test/built-ins/JSON/isRawJSON/length.js#sloppy",
@@ -956,15 +966,16 @@
         "diagnostic": "Error: Expected a SyntaxError to be thrown but no exception was thrown at all",
         "runtimeArtifactSha256": "105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232"
       },
-      "classification": "owner-decision-required-staging-scope",
-      "rationale": "The two pinned files are under test/staging/sm/async-functions, have esid: pending and no Test262 feature metadata. Their four strict/sloppy variants expect syntax rejection for async/await identifier or parameter forms, but they do not cite an adopted normative clause. The pinned QuickJS WASM intrinsic run reproduced the same failures. Preserve these failures and request an owner decision on whether this staging-only parser behavior is part of Aurora language scope; do not treat Test262 staging as normative conformance.",
+      "classification": "deferred-staging-discrepancy",
+      "rationale": "The pinned files are under test/staging/sm/async-functions, have esid: pending and no Test262 feature metadata. Their four variants expect syntax rejection for async/await identifier or parameter forms, but the frozen source does not cite an adopted normative clause. The focused QuickJS WASM rerun reproduced the same raw failures. Per coordinator scope decision, defer these staging discrepancies from current consolidation, preserve the failures and revisit only with an established normative requirement.",
       "normativeReferences": [
         "Test262 frontmatter esid: pending; no stable normative clause identified"
       ],
       "featureBoundary": [],
       "inventoryDisposition": "No exact capability row for the feature-specific member/syntax being asserted; baseline JSON/Error/typed-array rows do not imply the newer member or syntax.",
-      "ownerDecisionRequired": "Should these Test262 staging/sm async syntax assertions be a required compatibility target?",
-      "focusedQuickJsResult": "same failure reproduced in docs/js-fidelity/js1c-test262-focused-review.json on the exact shipped WASM identity"
+      "ownerDecisionRequired": null,
+      "focusedQuickJsResult": "same failure reproduced in docs/js-fidelity/js1c-test262-focused-review.json on the exact shipped WASM identity",
+      "scopeDisposition": "deferred-staging-discrepancy; raw fail retained"
     },
     {
       "executionId": "test/staging/sm/async-functions/async-contains-unicode-escape.js#strict",
@@ -986,15 +997,16 @@
         "diagnostic": "Error: Expected a SyntaxError to be thrown but no exception was thrown at all",
         "runtimeArtifactSha256": "105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232"
       },
-      "classification": "owner-decision-required-staging-scope",
-      "rationale": "The two pinned files are under test/staging/sm/async-functions, have esid: pending and no Test262 feature metadata. Their four strict/sloppy variants expect syntax rejection for async/await identifier or parameter forms, but they do not cite an adopted normative clause. The pinned QuickJS WASM intrinsic run reproduced the same failures. Preserve these failures and request an owner decision on whether this staging-only parser behavior is part of Aurora language scope; do not treat Test262 staging as normative conformance.",
+      "classification": "deferred-staging-discrepancy",
+      "rationale": "The pinned files are under test/staging/sm/async-functions, have esid: pending and no Test262 feature metadata. Their four variants expect syntax rejection for async/await identifier or parameter forms, but the frozen source does not cite an adopted normative clause. The focused QuickJS WASM rerun reproduced the same raw failures. Per coordinator scope decision, defer these staging discrepancies from current consolidation, preserve the failures and revisit only with an established normative requirement.",
       "normativeReferences": [
         "Test262 frontmatter esid: pending; no stable normative clause identified"
       ],
       "featureBoundary": [],
       "inventoryDisposition": "No exact capability row for the feature-specific member/syntax being asserted; baseline JSON/Error/typed-array rows do not imply the newer member or syntax.",
-      "ownerDecisionRequired": "Should these Test262 staging/sm async syntax assertions be a required compatibility target?",
-      "focusedQuickJsResult": "same failure reproduced in docs/js-fidelity/js1c-test262-focused-review.json on the exact shipped WASM identity"
+      "ownerDecisionRequired": null,
+      "focusedQuickJsResult": "same failure reproduced in docs/js-fidelity/js1c-test262-focused-review.json on the exact shipped WASM identity",
+      "scopeDisposition": "deferred-staging-discrepancy; raw fail retained"
     },
     {
       "executionId": "test/staging/sm/async-functions/await-in-arrow-parameters.js#sloppy",
@@ -1016,15 +1028,16 @@
         "diagnostic": "Error: AsyncFunction:(a = (b = await/r/g) => {}) => {} Expected a SyntaxError to be thrown but no exception was thrown at all",
         "runtimeArtifactSha256": "105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232"
       },
-      "classification": "owner-decision-required-staging-scope",
-      "rationale": "The two pinned files are under test/staging/sm/async-functions, have esid: pending and no Test262 feature metadata. Their four strict/sloppy variants expect syntax rejection for async/await identifier or parameter forms, but they do not cite an adopted normative clause. The pinned QuickJS WASM intrinsic run reproduced the same failures. Preserve these failures and request an owner decision on whether this staging-only parser behavior is part of Aurora language scope; do not treat Test262 staging as normative conformance.",
+      "classification": "deferred-staging-discrepancy",
+      "rationale": "The pinned files are under test/staging/sm/async-functions, have esid: pending and no Test262 feature metadata. Their four variants expect syntax rejection for async/await identifier or parameter forms, but the frozen source does not cite an adopted normative clause. The focused QuickJS WASM rerun reproduced the same raw failures. Per coordinator scope decision, defer these staging discrepancies from current consolidation, preserve the failures and revisit only with an established normative requirement.",
       "normativeReferences": [
         "Test262 frontmatter esid: pending; no stable normative clause identified"
       ],
       "featureBoundary": [],
       "inventoryDisposition": "No exact capability row for the feature-specific member/syntax being asserted; baseline JSON/Error/typed-array rows do not imply the newer member or syntax.",
-      "ownerDecisionRequired": "Should these Test262 staging/sm async syntax assertions be a required compatibility target?",
-      "focusedQuickJsResult": "same failure reproduced in docs/js-fidelity/js1c-test262-focused-review.json on the exact shipped WASM identity"
+      "ownerDecisionRequired": null,
+      "focusedQuickJsResult": "same failure reproduced in docs/js-fidelity/js1c-test262-focused-review.json on the exact shipped WASM identity",
+      "scopeDisposition": "deferred-staging-discrepancy; raw fail retained"
     },
     {
       "executionId": "test/staging/sm/async-functions/await-in-arrow-parameters.js#strict",
@@ -1046,15 +1059,16 @@
         "diagnostic": "Error: AsyncFunction:(a = (b = await/r/g) => {}) => {} Expected a SyntaxError to be thrown but no exception was thrown at all",
         "runtimeArtifactSha256": "105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232"
       },
-      "classification": "owner-decision-required-staging-scope",
-      "rationale": "The two pinned files are under test/staging/sm/async-functions, have esid: pending and no Test262 feature metadata. Their four strict/sloppy variants expect syntax rejection for async/await identifier or parameter forms, but they do not cite an adopted normative clause. The pinned QuickJS WASM intrinsic run reproduced the same failures. Preserve these failures and request an owner decision on whether this staging-only parser behavior is part of Aurora language scope; do not treat Test262 staging as normative conformance.",
+      "classification": "deferred-staging-discrepancy",
+      "rationale": "The pinned files are under test/staging/sm/async-functions, have esid: pending and no Test262 feature metadata. Their four variants expect syntax rejection for async/await identifier or parameter forms, but the frozen source does not cite an adopted normative clause. The focused QuickJS WASM rerun reproduced the same raw failures. Per coordinator scope decision, defer these staging discrepancies from current consolidation, preserve the failures and revisit only with an established normative requirement.",
       "normativeReferences": [
         "Test262 frontmatter esid: pending; no stable normative clause identified"
       ],
       "featureBoundary": [],
       "inventoryDisposition": "No exact capability row for the feature-specific member/syntax being asserted; baseline JSON/Error/typed-array rows do not imply the newer member or syntax.",
-      "ownerDecisionRequired": "Should these Test262 staging/sm async syntax assertions be a required compatibility target?",
-      "focusedQuickJsResult": "same failure reproduced in docs/js-fidelity/js1c-test262-focused-review.json on the exact shipped WASM identity"
+      "ownerDecisionRequired": null,
+      "focusedQuickJsResult": "same failure reproduced in docs/js-fidelity/js1c-test262-focused-review.json on the exact shipped WASM identity",
+      "scopeDisposition": "deferred-staging-discrepancy; raw fail retained"
     }
   ],
   "js1cFocusedReview": "docs/js-fidelity/js1c-test262-focused-review.json"

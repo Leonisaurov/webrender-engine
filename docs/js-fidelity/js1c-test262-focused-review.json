@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "phase": "JS-1C focused Test262 review",
-  "candidateSha": "69ca8b65721c3fc37070384542ee112424429c90",
+  "candidateSha": "4489582b1379aa2eb9bd3151e5f96ee080c4d2fa",
   "selection": {
     "sourceRevision": "3bdf15a6e251c469fea90cc613486b84272785a7",
     "sourceFiles": 7,
@@ -34,10 +34,10 @@
     "evidence": "installed @jitl/quickjs-wasmfile-release-sync@0.32.0 README and quickjs-emscripten-core@0.32.0 README"
   },
   "proposalEvidence": {
-    "repository": "https://github.com/tc39/proposal-error-stacks",
-    "reviewedHead": "94c19a433fd9690b2d9c1da4105e01f817dbff5e",
-    "observedStage": 1,
-    "meaning": "Error.prototype.stack is not a current normative ECMAScript requirement at the reviewed proposal revision; maintainers may still choose browser-compatibility scope."
+    "repository": "https://github.com/tc39/proposal-error-stack-accessor",
+    "reviewedHead": "4d0a932d27eb45dd44e416c33b26eb4d555f1e22",
+    "observedStage": 3,
+    "meaning": "This is the specific Error.prototype.stack accessor proposal cited by the pinned Test262 feature. It is distinct from the broader Error Stacks proposal. Stage 3 is not yet an adopted normative ECMAScript requirement."
   },
   "counts": {
     "selectedSourceFiles": 7,
@@ -63,7 +63,7 @@
       "exceptionPhase": "runtime",
       "exceptionType": "Error",
       "diagnostic": "Error: Error: hasOwnProperty(\"stack\") is false Expected SameValue(\u00abtrue\u00bb, \u00abfalse\u00bb) to be true",
-      "elapsedMs": 11.823
+      "elapsedMs": 9.189
     },
     {
       "executionId": "test/built-ins/Error/prototype/stack/instance-no-own-stack.js#strict",
@@ -75,7 +75,7 @@
       "exceptionPhase": "runtime",
       "exceptionType": "Error",
       "diagnostic": "Error: Error: hasOwnProperty(\"stack\") is false Expected SameValue(\u00abtrue\u00bb, \u00abfalse\u00bb) to be true",
-      "elapsedMs": 17.723
+      "elapsedMs": 3.006
     },
     {
       "executionId": "test/built-ins/Error/prototype/stack/instance-not-enumerable.js#sloppy",
@@ -87,7 +87,7 @@
       "exceptionPhase": "runtime",
       "exceptionType": "Error",
       "diagnostic": "Error: Error: getOwnPropertyNames does not include \"stack\" Expected SameValue(\u00ab1\u00bb, \u00ab-1\u00bb) to be true",
-      "elapsedMs": 3.797
+      "elapsedMs": 4.99
     },
     {
       "executionId": "test/built-ins/Error/prototype/stack/instance-not-enumerable.js#strict",
@@ -99,7 +99,7 @@
       "exceptionPhase": "runtime",
       "exceptionType": "Error",
       "diagnostic": "Error: Error: getOwnPropertyNames does not include \"stack\" Expected SameValue(\u00ab1\u00bb, \u00ab-1\u00bb) to be true",
-      "elapsedMs": 5.562
+      "elapsedMs": 2.987
     },
     {
       "executionId": "test/built-ins/Error/prototype/stack/prop-desc.js#sloppy",
@@ -111,7 +111,7 @@
       "exceptionPhase": "runtime",
       "exceptionType": "Error",
       "diagnostic": "Error: Error.prototype.stack getter should be a function Expected SameValue(\u00ab\"undefined\"\u00bb, \u00ab\"function\"\u00bb) to be true",
-      "elapsedMs": 10.197
+      "elapsedMs": 6.811
     },
     {
       "executionId": "test/built-ins/Error/prototype/stack/prop-desc.js#strict",
@@ -123,7 +123,7 @@
       "exceptionPhase": "runtime",
       "exceptionType": "Error",
       "diagnostic": "Error: Error.prototype.stack getter should be a function Expected SameValue(\u00ab\"undefined\"\u00bb, \u00ab\"function\"\u00bb) to be true",
-      "elapsedMs": 8.935
+      "elapsedMs": 5.992
     },
     {
       "executionId": "test/built-ins/Error/prototype/stack/setter-proxy-trap-throws.js#sloppy",
@@ -135,7 +135,7 @@
       "exceptionPhase": "runtime",
       "exceptionType": "TypeError",
       "diagnostic": "TypeError: cannot read property 'set' of undefined",
-      "elapsedMs": 2.123
+      "elapsedMs": 4.867
     },
     {
       "executionId": "test/built-ins/Error/prototype/stack/setter-proxy-trap-throws.js#strict",
@@ -147,7 +147,7 @@
       "exceptionPhase": "runtime",
       "exceptionType": "TypeError",
       "diagnostic": "TypeError: cannot read property 'set' of undefined",
-      "elapsedMs": 4.541
+      "elapsedMs": 2.614
     },
     {
       "executionId": "test/built-ins/Error/prototype/stack/setter-receiver-is-proxy.js#sloppy",
@@ -159,7 +159,7 @@
       "exceptionPhase": "runtime",
       "exceptionType": "TypeError",
       "diagnostic": "TypeError: cannot read property 'set' of undefined",
-      "elapsedMs": 5.52
+      "elapsedMs": 6.669
     },
     {
       "executionId": "test/built-ins/Error/prototype/stack/setter-receiver-is-proxy.js#strict",
@@ -171,7 +171,7 @@
       "exceptionPhase": "runtime",
       "exceptionType": "TypeError",
       "diagnostic": "TypeError: cannot read property 'set' of undefined",
-      "elapsedMs": 2.886
+      "elapsedMs": 3.584
     },
     {
       "executionId": "test/staging/sm/async-functions/async-contains-unicode-escape.js#sloppy",
@@ -183,7 +183,7 @@
       "exceptionPhase": "runtime",
       "exceptionType": "Error",
       "diagnostic": "Error: Expected a SyntaxError to be thrown but no exception was thrown at all",
-      "elapsedMs": 5.06
+      "elapsedMs": 3.52
     },
     {
       "executionId": "test/staging/sm/async-functions/async-contains-unicode-escape.js#strict",
@@ -195,7 +195,7 @@
       "exceptionPhase": "runtime",
       "exceptionType": "Error",
       "diagnostic": "Error: Expected a SyntaxError to be thrown but no exception was thrown at all",
-      "elapsedMs": 2.363
+      "elapsedMs": 2.942
     },
     {
       "executionId": "test/staging/sm/async-functions/await-in-arrow-parameters.js#sloppy",
@@ -207,7 +207,7 @@
       "exceptionPhase": "runtime",
       "exceptionType": "Error",
       "diagnostic": "Error: AsyncFunction:(a = (b = await/r/g) => {}) => {} Expected a SyntaxError to be thrown but no exception was thrown at all",
-      "elapsedMs": 5.037
+      "elapsedMs": 5.506
     },
     {
       "executionId": "test/staging/sm/async-functions/await-in-arrow-parameters.js#strict",
@@ -219,7 +219,7 @@
       "exceptionPhase": "runtime",
       "exceptionType": "Error",
       "diagnostic": "Error: AsyncFunction:(a = (b = await/r/g) => {}) => {} Expected a SyntaxError to be thrown but no exception was thrown at all",
-      "elapsedMs": 4.372
+      "elapsedMs": 6.733
     }
   ],
   "integrity": {
@@ -236,6 +236,13 @@
     "The 14 focused results corroborate baseline failures but do not replace or edit the historical 536-variant result."
   ],
   "executionContext": {
-    "workingTreeAtRun": "The runner and shipped WASM were unchanged by JS-1C edits; source files were subsequently committed as f3a7bc860e4a1429857c69d2651b484c2f35e69e. This direct intrinsic run did not load RenderEngine or page bootstrap code."
+    "workingTreeAtRun": "4489582b1379aa2eb9bd3151e5f96ee080c4d2fa",
+    "executionLayer": "direct pinned QuickJS WASM intrinsic; the command did not load RenderEngine or browser page bootstrap code"
+  },
+  "scopeDisposition": {
+    "decision": "Deferred from current consolidation scope by coordinator instruction; retain raw failures and backlog entries.",
+    "errorStackAccessor10": "Do not implement the Stage 3 Error Stack Accessor proposal during JS-1C; revisit by explicit owner decision in a later language compatibility phase.",
+    "asyncSyntax4": "Keep as staging discrepancies with esid pending and no feature metadata; no normative requirement established.",
+    "closureEffect": "These two deferred groups do not block JS-1C closure if all other acceptance criteria pass."
   }
 }

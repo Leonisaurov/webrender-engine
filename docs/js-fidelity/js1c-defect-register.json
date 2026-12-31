@@ -74,15 +74,16 @@
       "id": "JS1C-SCOPE-ERROR-STACK",
       "failedVariants": 10,
       "evidence": "docs/js-fidelity/js1c-test262-focused-review.json",
-      "question": "Should Aurora advertise the Stage 1 Error.prototype.stack browser-compatibility behavior as part of its language scope?",
-      "status": "owner-decision-required"
+      "proposal": "tc39/proposal-error-stack-accessor",
+      "proposalHead": "4d0a932d27eb45dd44e416c33b26eb4d555f1e22",
+      "observedStage": 3,
+      "status": "deferred-from-current-consolidation; backlog-retained; does-not-block-JS-1C-closure"
     },
     {
       "id": "JS1C-SCOPE-STAGING-ASYNC-SYNTAX",
       "failedVariants": 4,
       "evidence": "docs/js-fidelity/js1c-test262-focused-review.json",
-      "question": "Should Test262 staging/sm async syntax cases with esid: pending and no feature metadata be a required compatibility target?",
-      "status": "owner-decision-required"
+      "status": "deferred-staging-discrepancy; raw failures retained; no established normative requirement"
     }
   ],
   "scopeBoundaries": [
