@@ -22,9 +22,19 @@ try{
  for(let i=0;i<150&&!ready;i++)await sleep(100);
  const root=(await page.send('DOM.getDocument',{depth:-1,pierce:false})).root;
  const nodes=[];function visit(n){nodes.push(n);for(const c of n.children??[])visit(c)}visit(root);
- const words=nodes.filter(n=>n.nodeType===3).map(n=>n.nodeValue).join(' ');
+ // The DOM includes script text, hidden templates and metadata. Inspect rendered text only.
+ const snap=await page.send('DOMSnapshot.captureSnapshot',{computedStyles:['visibility','display','opacity'],includeDOMRects:true});
+ const visibleWords=[];
+ for(const doc of snap.documents){const l=doc.layout;
+   for(let i=0;i<l.nodeIndex.length;i++){
+     const bounds=l.bounds[i], style=(l.styles[i]??[]).map(k=>snap.strings[k]);
+     if(bounds?.[2]>0&&bounds?.[3]>0&&style[0]!=='hidden'&&style[0]!=='collapse'&&style[1]!=='none'&&style[2]!=='0'&&l.text[i]>=0)visibleWords.push(snap.strings[l.text[i]]);
+   }
+ }
+ const words=visibleWords.join(' ');
+ const challengeForm=nodes.some(n=>n.nodeName==='FORM'&&/\/sorry(?:\/|$)/.test(attrs(n).action??''));
  const frame=(await page.send('Page.getFrameTree')).frameTree.frame;result.finalURL=clean(frame.url);result.loadEvent=ready;
- const challenge=/unusual traffic|not a robot|verify (?:that )?you(?: are|.re) human|verify your browser|captcha/i.test(words)||/\/sorry(?:\/|$)/.test(result.finalURL);
+ const challenge=challengeForm||/unusual traffic|not a robot|verify (?:that )?you(?: are|.re) human|verify your browser|complete (?:the )?captcha/i.test(words)||/\/sorry(?:\/|$)/.test(result.finalURL);
  const consent=/consent\.google\./i.test(result.finalURL)||/before you continue to google|antes de ir a google|avant d.accéder à google|bevor sie zu google/i.test(words);
  const denied=result.documents.some(x=>[401,403,429].includes(x.status));
  const auth=/accounts\.google\./.test(result.finalURL);
