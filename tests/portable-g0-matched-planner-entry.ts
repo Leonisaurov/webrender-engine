@@ -16,6 +16,26 @@ function canvas(width:number,height:number){
   const el=document.createElement('canvas');el.width=width;el.height=height;
   return el.getContext('2d')!;
 }
+// Mirror android/engine/entry.ts's recorder-backed host document during
+// the recorded paint only. Mixing native HTMLCanvas scratch with a recorder
+// silently drops drawImage in the existing recorder; fail closed in the lab.
+function makeRecorder(width:number,height:number){
+  const value=new CanvasRecorder(width,height);
+  const ctx=value.context,draw=ctx.drawImage;
+  ctx.drawImage=function(source:any,...args:number[]){
+    const known=source&&typeof source==='object'&&(CanvasRecorder as any).recorders.has(source);
+    if(!known&&typeof source?.__auroraAndroidImageId!=='string')throw new Error('Unrepresented host scratch image');
+    return draw.call(this,source,...args);
+  };
+  return value;
+}
+function withRecorderSurfaces<T>(fn:()=>T):T {
+  const create=document.createElement;
+  (document as any).createElement=function(tag:string,...args:any[]){
+    return tag.toLowerCase()==='canvas'?makeRecorder(1,1).canvas:(create as any).call(document,tag,...args);
+  };
+  try{return fn();}finally{(document as any).createElement=create;}
+}
 function delta(a:Uint8ClampedArray,b:Uint8ClampedArray){
   let changed=0,max=0;for(let i=0;i<a.length;i+=4){let d=0;for(let j=0;j<4;j++)d=Math.max(d,Math.abs(a[i+j]-b[i+j]));if(d)changed++;max=Math.max(max,d);}return {pixels:a.length/4,changed,max};
 }
@@ -49,10 +69,10 @@ const timing=(samples:number[])=>{const v=[...samples].sort((a,b)=>a-b);return {
        let admitted=false;
        const paintDirect=()=>{let t=now();directPainter.paint(root,opts);directMs=now()-t;};
        const paintRecorded=()=>{
-         const begin=now();const recorder=new CanvasRecorder(width,height);
+         const begin=now();const recorder=makeRecorder(width,height);
          const painter=new PaintEngine(recorder.context,()=>null);
          try{
-           painter.paint(root,opts);recordMs=now()-begin;commands=recorder.commands.length;
+           withRecorderSurfaces(()=>painter.paint(root,opts));recordMs=now()-begin;commands=recorder.commands.length;
            let t=now();let json=recorder.toJSON();legacyEncodeMs=now()-t;legacyBytes=new TextEncoder().encode(json).length;
            t=now();const route=tryEncodeRecorder(recorder.commands,generation,width,height,scratch);admissionEncodeMs=now()-t;
            if(route.kind!=='portable'){binaryReason=route.reason;return;}
@@ -75,9 +95,9 @@ const timing=(samples:number[])=>{const v=[...samples].sort((a,b)=>a-b);return {
        engine.invalidate('style');engine.flushLayout();
        const opts:PaintOptions={scrollX:0,scrollY:phase%3===0?72:0,viewportWidth:W,viewportHeight:H,dpr,showScrollbars:false,styleVersion:generation,backdropRevision:generation};
        const root=engine.rootBox!;directPainter.paint(root,opts);
-       const recorder=new CanvasRecorder(width,height),painter=new PaintEngine(recorder.context,()=>null);
+       const recorder=makeRecorder(width,height),painter=new PaintEngine(recorder.context,()=>null);
        try{
-         painter.paint(root,opts);
+         withRecorderSurfaces(()=>painter.paint(root,opts));
          const route=tryEncodeRecorder(recorder.commands,generation,width,height,scratch);
          if(route.kind==='legacy'){parity.push({phase,admitted:false,reason:route.reason});continue;}
          replayPortableCanvas2D(replayed,route.bytes,generation);

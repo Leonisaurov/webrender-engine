@@ -17,7 +17,8 @@ for(const browserName of ['chromium','firefox']){
   await writeFile(dir+'/'+browserName+'.json',JSON.stringify(result,null,2));
   for(const f of result.fixtures){
     const bad=f.parity.filter(p=>p.admitted&&p.changed!==0);
-    const okay=f.kind==='unsupported'?f.admitted===0&&f.parity.every(p=>!p.admitted):f.kind==='solid'?f.admitted===24&&f.parity.length===4&&f.parity.every(p=>p.admitted&&p.changed===0):bad.length===0;
+    const refusal=p=>!p.admitted&&/unrepresented (operation|field)|unsupported paint state|color outside opaque RGB pilot/.test(p.reason??'');
+    const okay=f.parity.length===4&&(f.kind==='unsupported'?f.admitted===0&&f.parity.every(refusal):f.kind==='solid'?f.admitted===24&&f.parity.every(p=>p.admitted&&p.changed===0):bad.length===0&&f.parity.every(p=>p.admitted||refusal(p)));
     if(!okay){failures++;console.error('AGDL_G0_MATCHED_FIXTURE_FAIL',browserName,JSON.stringify({kind:f.kind,count:f.count,dpr:f.dpr,admitted:f.admitted,parity:f.parity,sample:f.samples[0]}));}
     console.log('AGDL_G0_MATCHED_FIXTURE',JSON.stringify({browserName,kind:f.kind,count:f.count,dpr:f.dpr,admitted:f.admitted,summary:f.summary,parity:f.parity,sample:f.samples[0]}));
   }
