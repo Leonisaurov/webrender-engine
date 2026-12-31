@@ -37,8 +37,9 @@ b:copyToChannelBytes(string.pack('<f',0.25)..string.pack('<f',-0.5),0,1)
 local raw=b:getChannelBytes(0)
 assert(#raw==32 and string.unpack('<f',raw,5)==0.25 and string.unpack('<f',raw,9)==-0.5)
 local src=c:createBufferSource(); src.buffer=b; assert(src.buffer==b)
-src.buffer=nil;assert(src.buffer==nil);src.buffer=b;src:connect(g)
-src:addEventListener('ended',function(e)assert(e.target==src and e.type=='ended');ended=ended+1 end,{once=true});src:start(0)
+src.buffer=nil;assert(src.buffer==nil)
+local playingSource=c:createBufferSource();playingSource.buffer=b;playingSource:connect(g)
+playingSource:addEventListener('ended',function(e)assert(e.target==playingSource and e.type=='ended');ended=ended+1 end,{once=true});playingSource:start(0)
 o:start(0);o:stop(1)
 assert(not pcall(function() c:startRendering() end))
 mark('admitted','yes')
@@ -76,11 +77,11 @@ task.spawn(function()
   mark('ready','yes')
 end)`;
   await page.evaluate(html=>window.__auroraRunPlayground(html,'lua'),'<p id="result">Native Lua audio contracts</p><script type="text/lua">'+luaCode+'</script>');
-  await wait(()=>window.__ENGINE__.document.getElementById('result')?.getAttribute('data-ready')==='yes');
+  await wait(()=>{const e=window.__ENGINE__;return e.document.getElementById('result')?.getAttribute('data-ready')==='yes'||e.consoleEntries.some(x=>x.level==='error')});
   const result=await page.evaluate(()=>{const e=window.__ENGINE__,r=e.document.getElementById('result');return{offline:Number(r.getAttribute('data-offline')),wav:Number(r.getAttribute('data-wav')),events:r.getAttribute('data-events'),peak:Number(r.getAttribute('data-peak')),liveRms:Number(r.getAttribute('data-live-rms')),nativeLua:!!e.luaRuntime,guestJS:!!e.scriptRuntime,stats:e.media.audio.stats,decode:e.media.audio.decodeStats,requests:e.luaRuntime.hostRequests.size,errors:e.consoleEntries.filter(x=>x.level==='error').map(x=>x.parts.map(String).join(' '))}});
   assert.equal(result.events,'1,1');assert.ok(result.peak>840&&result.peak<940);assert.equal(result.nativeLua,true);assert.equal(result.guestJS,false);assert.deepEqual(result.decode,{portableWav:1,platform:0});assert.equal(result.requests,0);assert.deepEqual(result.errors,[]);
   const teardown=await page.evaluate(async()=>{const e=window.__ENGINE__,lua=e.luaRuntime;await e.loadDocument('<p>new document</p>',location.href);return{disposed:lua.disposed,stats:e.media.audio.stats,requests:lua.hostRequests.size,decode:e.media.audio.decodeStats}});
   assert.equal(teardown.disposed,true);assert.equal(teardown.requests,0);assert.deepEqual(teardown.stats,{contexts:0,nodes:0,buffers:0,params:0,samples:0,reserved:0});assert.deepEqual(teardown.decode,{portableWav:0,platform:0});
   console.log('NATIVE_LUA_AUDIO_OFFLINE_LIVE_ANALYSER_EVENTS_PCM_IDENTITY_TEARDOWN_OK',JSON.stringify({result,teardown}));
-}catch(error){console.error('NATIVE_LUA_AUDIO_FAILURE',page?await page.evaluate(()=>({logs:window.__ENGINE__?.consoleEntries?.slice(-20),stats:window.__ENGINE__?.media?.audio?.stats})).catch(()=>null):null);throw error;}
+}catch(error){console.error('NATIVE_LUA_AUDIO_FAILURE',JSON.stringify(page?await page.evaluate(()=>({logs:window.__ENGINE__?.consoleEntries?.slice(-20).map(x=>({level:x.level,parts:x.parts.map(String)})),stats:window.__ENGINE__?.media?.audio?.stats,attrs:['admitted','offline','wav','events','peak','live-rms','ready'].map(k=>[k,window.__ENGINE__?.document.getElementById('result')?.getAttribute('data-'+k)])})).catch(()=>null):null));throw error;}
 finally{await browser?.close();server.kill();await rm(root,{recursive:true,force:true})}
