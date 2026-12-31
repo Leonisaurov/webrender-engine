@@ -8,7 +8,8 @@ and adds `jsrt-async.lua`, `jsrt-aurora-host.lua` from exact qualified
 The separate JSRT async runtime uses Aurora's real microtask/timer and
 policy-constrained buffered fetch bridge, not arbitrary Fetch streaming,
 AbortSignal, advanced Promise combinators or network timing equivalence.
-The separate synchronous JSRT runtime is unchanged.
+The separate synchronous JSRT runtime differs from the original pin only by
+the bounded prefix implementation noted below.
 
 Optional readable conversion adds/replaces `readable.ts`, `lexer.ts`,
 `jsLexer.ts`, and `parser.ts` verbatim from exact qualified [Seis tonos 1ab96e3](https://github.com/Leonisaurov/seis-tonos/tree/1ab96e33213285fb32196ffd57a92cf3401df0f2).
@@ -42,3 +43,5 @@ independent.
 - Fidelity Lua-to-JS mixed integer/float comparison: upstream `5caa77b71ff5cd215d7a0af2e719c850ccd2ed85` (`src/luaOps.ts`) distinguishes fractional floats from the integer equal to their floor.
 
 - Optional explicitly bounded Aurora module/task wait source: upstream exact `9a115294c73f40f12ac05e0598924442337dc51c` (`src/emit.ts`, `src/emitYield.ts`, `src/luaHost.ts`). Requires explicit native host task adapter and ordered source bundle; default compiler unchanged. No arbitrary module network loading.
+
+- Fidelity JS-to-Lua runtime bounded `startsWith` prefix walk: upstream exact `883dc37039603d0437544c2f36bf4e9e06d9da6b` (`lua/jsrt.lua`, byte-identical blob `f23c7054921fde7deb6c74fb71163281cab5020a`). The existing codepoint/malformed-byte contract is preserved; the native instruction and memory limits are unchanged. The actual Canvas 2D comparison PNG prefix query no longer scans the whole image string.
