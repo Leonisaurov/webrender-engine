@@ -165,8 +165,8 @@
         },
         {
           "path": "android/engine/entry.ts",
-          "startLine": 1168,
-          "endLine": 1171,
+          "startLine": 1166,
+          "endLine": 1169,
           "owner": "Android entry dispatchGuestRpc bridge to activeGuestRuntime"
         },
         {
@@ -8430,8 +8430,8 @@
           },
           {
             "path": "src/engine/engine.ts",
-            "startLine": 3138,
-            "endLine": 3147,
+            "startLine": 3148,
+            "endLine": 3157,
             "owner": "RenderEngine.scheduleTimeout"
           }
         ],
@@ -8549,8 +8549,8 @@
           },
           {
             "path": "src/engine/engine.ts",
-            "startLine": 3148,
-            "endLine": 3155,
+            "startLine": 3158,
+            "endLine": 3165,
             "owner": "RenderEngine.scheduleInterval"
           }
         ],
@@ -8668,8 +8668,8 @@
           },
           {
             "path": "src/engine/engine.ts",
-            "startLine": 3156,
-            "endLine": 3163,
+            "startLine": 3166,
+            "endLine": 3173,
             "owner": "RenderEngine.clearTimer"
           }
         ],
@@ -8777,8 +8777,8 @@
           },
           {
             "path": "src/engine/engine.ts",
-            "startLine": 3156,
-            "endLine": 3163,
+            "startLine": 3166,
+            "endLine": 3173,
             "owner": "RenderEngine.clearTimer"
           }
         ],
@@ -8933,8 +8933,8 @@
           },
           {
             "path": "src/engine/engine.ts",
-            "startLine": 3164,
-            "endLine": 3169,
+            "startLine": 3174,
+            "endLine": 3179,
             "owner": "RenderEngine.scheduleRaf"
           }
         ],
@@ -9048,8 +9048,8 @@
           },
           {
             "path": "src/engine/engine.ts",
-            "startLine": 3170,
-            "endLine": 3172,
+            "startLine": 3180,
+            "endLine": 3182,
             "owner": "RenderEngine.cancelRaf"
           }
         ],
@@ -29009,8 +29009,8 @@
     },
     "androidRpcEntry": {
       "path": "android/engine/entry.ts",
-      "startLine": 1168,
-      "endLine": 1171,
+      "startLine": 1166,
+      "endLine": 1169,
       "owner": "Android entry dispatchGuestRpc bridge to activeGuestRuntime"
     },
     "webInstallGlobals": {
