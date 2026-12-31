@@ -1,0 +1,28 @@
+name: Wispd orderly EOF source diagnostic
+on:
+  push:
+    branches: [diagnostic/wispd-orderly-eof]
+permissions:
+  contents: read
+jobs:
+  actual-source:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: Leonisaurov/apkc-web
+          ref: 1cc3344fd46bcdc3f5aa994e4f2433fe0f3a52be
+          path: apkc-source
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.0'
+          cache: false
+      - name: Verify exact relay source and reproduce loss without live traffic
+        run: |
+          test "$(git -C apkc-source hash-object tools/wispd/relay.go)" = d15e7f4b51ffd52a68844d7dce425e4cfdda2210
+          cp tests/wispd-eof-loss-probe.go apkc-source/tools/wispd/aurora_eof_diagnostic_test.go
+          cd apkc-source/tools/wispd
+          go test -race -count=20 -timeout=50s -v -run '^TestAuroraWispdOrderlyEOFDiagnostic$'
