@@ -1,0 +1,31 @@
+name: Portable PCM audio qualification
+on:
+  push:
+    branches: [preview/portable-audio-qualification]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Exact synthetic fixture and independent PCM oracle
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y ffmpeg
+          mkdir -p artifacts/portable-pcm
+          ffmpeg -hide_banner -loglevel error -y -f lavfi -i sine=frequency=440:duration=3 -c:a pcm_s16le artifacts/portable-pcm/tone.wav
+          ffmpeg -hide_banner -loglevel error -y -i artifacts/portable-pcm/tone.wav -ar 48000 -f f32le -c:a pcm_f32le artifacts/portable-pcm/oracle.f32
+      - name: Portable decoder and resampler contracts
+        run: |
+          set -o pipefail
+          node tests/portable-pcm-wave.mjs artifacts/portable-pcm/tone.wav artifacts/portable-pcm/oracle.f32 | tee artifacts/portable-pcm/result.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: portable-pcm-oracle
+          path: artifacts/portable-pcm
