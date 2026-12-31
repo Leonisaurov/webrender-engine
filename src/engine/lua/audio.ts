@@ -33,6 +33,13 @@ export class LuaAudioState {
   array(id:number,method:string,args:unknown[]=[]){try{return this.registry().array(id,method,args);}catch(error){const e=error as Error;if(e?.name&&e.name!=='Error')throw new Error(e.name+': '+e.message);throw error;}}
   asyncInvoke(id:number,method:string,args:unknown[]=[],bytes?:Uint8Array<ArrayBuffer>){return this.registry().asyncInvoke(id,method,args,bytes);}
   available(){this.assertActive();return !!this.engine.media?.audio?.available;}
+  analyzeFloat32(bytes:Uint8Array<ArrayBuffer>,start:number,end:number,mode:string){
+    this.assertActive();if(bytes.byteLength%4||bytes.byteLength>8*1024*1024||!Number.isInteger(start)||!Number.isInteger(end)||start<0||end<start||end>bytes.byteLength/4)throw new RangeError('Invalid PCM analysis bounds');
+    const data=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
+    if(mode==='rms'){let sum=0;for(let i=start;i<end;i++){const v=data.getFloat32(i*4,true);sum+=v*v;}return Math.sqrt(sum/(end-start));}
+    if(mode==='crossings'){let n=0;for(let i=start+1;i<end;i++)if(data.getFloat32((i-1)*4,true)<0&&data.getFloat32(i*4,true)>=0)n++;return n;}
+    throw new Error('Unknown PCM analysis mode');
+  }
   createOffline(channels:number,length:number,sampleRate:number){
     const id=this.invoke(0,'createContext',[true,{numberOfChannels:channels,length,sampleRate}]) as number;
     return this.context(id);

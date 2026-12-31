@@ -1212,6 +1212,7 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
   'LocalTimeSnapshot.minutes': target=>requireLocalTime(target).minutes,
   'LocalTimeSnapshot.seconds': target=>requireLocalTime(target).seconds,
   'Window.isWebAudioAvailable':(_target,_args,context)=>context.audio.available(),
+  'Window.analyzeAudioFloat32':(_target,args,context)=>context.audio.analyzeFloat32(args[0] as Uint8Array<ArrayBuffer>,Number(args[1]),Number(args[2]),String(args[3])),
   'Window.createOfflineAudioContext':(_target,args,context)=>context.audio.createOffline(Number(args[0]),Number(args[1]),Number(args[2])),
   'Window.createAudioContext':(_target,args,context)=>context.audio.createLive(args[0]===undefined?undefined:Number(args[0])),
   'Window.createAudioBuffer':(_target,args,context)=>context.audio.createBuffer(Number(args[0]),Number(args[1]),Number(args[2])),

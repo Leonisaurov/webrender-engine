@@ -161,6 +161,12 @@ do
     return oldInstance(o,C)
   end
   J.instanceof=J.instanceOf;J.put=J.escribe
+  local function analyze(a,start,finish,mode)
+    if not J.instanceOf(a,Float32Array)or type(start)~='number'or type(finish)~='number'or start%1~=0 or finish%1~=0 or start<0 or finish<start or finish>J.prop(a,'length')then return J.NULO end
+    return nativeWindow:analyzeAudioFloat32(J.bufferBytes(a),start,finish,mode)
+  end
+  _G.__AuroraAudioRms=J.sinReceptor(function(a,start,finish)return analyze(a,start,finish,'rms')end)
+  _G.__AuroraAudioCrossings=J.sinReceptor(function(a,start,finish)return analyze(a,start,finish,'crossings')end)
   _G.__AuroraDecodeAudioFixture=J.sinReceptor(function(input)
     local result=nativeWindow:decodeBase64Loop('pcm-base64-loop-v1',input)
     return J.bufferFromBytes(result.bytes:sub(1,result.length))
