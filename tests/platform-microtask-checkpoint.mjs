@@ -111,3 +111,23 @@ test('owner cancellation and dispose release strict handles without executing th
   await hostTurn();
   assert.deepEqual(trace,['discard a','b','timer','discard dispose','discard new']);
 });
+
+test('canceling an unexecuted strict owner does not abort retained ordinary observer fairness',async()=>{
+  const errors=[];
+  const queue=new PlatformMicrotaskQueue({now:slowClock(),maxCallbacksPerDrain:3,onCheckpointError:e=>errors.push(e.message)});
+  const owner={};
+  let calls=0,countAtTimer=-1,discarded=0,finish;
+  const done=new Promise(resolve=>finish=resolve);
+  const timer=hostTurn(()=>countAtTimer=calls);
+  const observer=()=>{if(++calls<7)queue.enqueue(observer);else finish();};
+  queue.enqueue(observer);
+  queue.enqueue(()=>assert.fail('cancelled strict callback executed'),{...strict,owner,onDiscard:()=>discarded++});
+  queue.cancelOwner(owner);
+  await timer;
+  // Ensure a regression does not hang the test process if the observer was
+  // dropped instead of completing.
+  await Promise.race([done,new Promise(resolve=>setTimeout(resolve,50))]);
+  assert.ok(countAtTimer>0&&countAtTimer<7);
+  assert.equal(calls,7);assert.equal(discarded,1);
+  assert.deepEqual(errors,[]);
+});

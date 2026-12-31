@@ -83,6 +83,7 @@ export class PlatformMicrotaskQueue {
   private draining = false;
   private disposed = false;
   private strictCheckpoint = false;
+  private strictJobExecuted = false;
   private checkpointCallbacks = 0;
   private rejectingCheckpoint = false;
   private yieldTimer: ReturnType<typeof setTimeout> | null = null;
@@ -132,6 +133,7 @@ export class PlatformMicrotaskQueue {
       else retained.push(entry);
     }
     this.entries = [...retained, ...this.entries];
+    this.reconsiderStrictCheckpoint();
     if (this.entries.length === 0) {
       this.invalidateWakeup();
       if (!this.draining) this.resetCheckpoint();
@@ -192,13 +194,19 @@ export class PlatformMicrotaskQueue {
             isCurrent = entry.isCurrent();
           } catch (error) {
             this.discard(entry);
+            if (entry.strictCheckpoint) this.reconsiderStrictCheckpoint();
             void Promise.resolve().then(() => { throw error; });
             continue;
           }
         }
         if (!isCurrent) {
           this.discard(entry);
+          if (entry.strictCheckpoint) this.reconsiderStrictCheckpoint();
           continue;
+        }
+        if (entry.strictCheckpoint) {
+          this.strictCheckpoint = true;
+          this.strictJobExecuted = true;
         }
         try {
           entry.callback();
@@ -222,8 +230,17 @@ export class PlatformMicrotaskQueue {
     }
   }
 
+  private reconsiderStrictCheckpoint(): void {
+    // Cancelled/stale strict jobs that never executed must not turn an
+    // otherwise ordinary observer chain into a strict budget failure.
+    if (!this.strictJobExecuted && !this.entries.some(entry => entry.strictCheckpoint)) {
+      this.strictCheckpoint = false;
+    }
+  }
+
   private resetCheckpoint(): void {
     this.strictCheckpoint = false;
+    this.strictJobExecuted = false;
     this.checkpointCallbacks = 0;
   }
 
