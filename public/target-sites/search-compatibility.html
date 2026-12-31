@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prueba local de búsqueda HTML</title>
+<style>
+* { box-sizing: border-box; }
+html { color-scheme: light; background: #f8fafc; color: #17243b; }
+body { margin: 0; font: 16px/1.5 sans-serif; }
+header { padding: 16px 24px; border-bottom: 1px solid #cbd5e1; background: #fff; }
+header strong { color: #315a91; }
+main { width: min(100% - 32px, 660px); margin: 64px auto; }
+h1 { text-align: center; font-size: 2rem; }
+form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 24px 0; }
+label { width: 100%; font-weight: bold; }
+input { flex: 1 1 180px; min-width: 0; border: 1px solid #8393a7; border-radius: 5px; padding: 10px; font: inherit; color: #17243b; background: white; }
+button { border: 1px solid #244b7c; border-radius: 5px; padding: 10px 18px; font: inherit; background: #315a91; color: white; }
+section { border-top: 1px solid #cbd5e1; padding: 16px 0; }
+a { color: #234c86; }
+footer { color: #46576d; border-top: 1px solid #cbd5e1; text-align: center; padding: 20px; }
+</style>
+</head>
+<body>
+<header><strong>Aurora</strong> | Compatibilidad de búsqueda HTML</header>
+<main>
+<h1 id="search-title">Búsqueda sin JavaScript</h1>
+<p id="fixture-notice">Prueba local original de Aurora. No es DuckDuckGo ni reproduce su página oficial.</p>
+<form id="search-form" method="get" action="search-compatibility.html">
+<label for="search-query">Consulta de prueba</label>
+<input id="search-query" name="q" type="search" placeholder="Escribe una consulta" required>
+<button id="search-submit" type="submit">Buscar</button>
+</form>
+<p>El formulario permite comprobar la navegación GET. El contenido siguiente es estático; no se consulta un buscador.</p>
+<section id="sample-result-one">
+<h2><a href="#sample-result-one">Resultado de ejemplo</a></h2>
+<p>Texto original para comprobar el tamaño de línea, los enlaces y el salto de palabras en una pantalla estrecha.</p>
+</section>
+<section id="sample-result-two">
+<h2><a href="#sample-result-two">Otra referencia local</a></h2>
+<p>Contenido de prueba para verificar la disposición de bloques y el desplazamiento del documento.</p>
+</section>
+</main>
+<footer>Prueba reproducible sin scripts ni recursos de terceros.</footer>
+</body>
+</html>

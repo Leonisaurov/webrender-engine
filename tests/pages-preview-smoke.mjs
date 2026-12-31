@@ -18,7 +18,7 @@ try{
   browser=await pw.chromium.launch();
   const page=await browser.newPage({viewport:{width:1280,height:900}});
   const base='http://127.0.0.1:18387/webrender-engine/';
-  await page.goto(base,{waitUntil:'domcontentloaded',timeout:30000});
+  await page.goto(base+'?doc='+encodeURIComponent('/webrender-engine/target/index.html'),{waitUntil:'domcontentloaded',timeout:30000});
   await page.waitForFunction(()=>window.__ENGINE__?.ready===true,null,{timeout:30000});
   assert.equal(await page.evaluate(()=>window.__ENGINE__.currentUrl),base+'target/index.html');
   const pickerState=await page.evaluate(()=>{

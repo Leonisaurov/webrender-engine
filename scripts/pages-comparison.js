@@ -141,7 +141,20 @@ function setPosition(value) {
   wrap.style.setProperty('--comparison-position', position + '%');
   divider.setAttribute('aria-valuenow', String(position));
 }
+const officialDdg = url => url?.origin === 'https://html.duckduckgo.com' && /^\/html\/?$/.test(url.pathname);
+const localSearch = url => url?.origin === location.origin && url.pathname === document.body.dataset.auroraComparisonDefault;
+const localSearchNote = 'Objetivo: DuckDuckGo HTML oficial. Su servidor bloquea la carga externa y la referencia incrustada; se muestra una prueba local original sin scripts, no una copia ni una prueba visual del sitio oficial.';
+function auroraOnlyNote() {
+  try {
+    const url = new URL(engine?.currentUrl || document.getElementById('document-url').value, location.href);
+    if (localSearch(url)) return localSearchNote;
+    if (officialDdg(url)) return 'DuckDuckGo HTML: la carga y la referencia externas pueden estar bloqueadas por el sitio. Abre el enlace oficial.';
+  } catch {}
+  return 'Solo Aurora; la referencia no consume recursos.';
+}
 function explain(url) {
+  if (officialDdg(url)) return 'DuckDuckGo HTML oficial no permite la referencia incrustada. Abre el enlace oficial; esta página no es una comparación.';
+  if (localSearch(url)) return localSearchNote;
   if (!url) return 'Carga una página HTTP(S) para compararla; los archivos y el portapapeles aún no tienen una URL de referencia.';
   if (/\/lua-(?:polyglot|grimorio)\.html$/.test(url.pathname)) return 'El navegador convencional no ejecuta scripts Lua de página: esa diferencia es intencional.';
   if (staticSnapshot) return 'Desplazamiento conjunto en ambas mitades. La copia estática no ejecuta scripts; la referencia sigue la misma coordenada hasta su límite.';
@@ -173,7 +186,7 @@ function syncDocument() {
   trusted = !!url && url.origin === location.origin && owned.has(url.pathname);
   staticSnapshot = !!url && url.origin === location.origin && available.has(url.pathname) && /\/target-sites\//.test(url.pathname);
   note.textContent = engine?.ready ? explain(url) : 'Esperando a que Aurora cargue el documento…';
-  if (!url) {
+  if (!url || officialDdg(url)) {
     frameReady=false;loadedUrl='';frame.hidden=true;frame.removeAttribute('src');updateFrameLink();
     wrap.dataset.referenceAvailable='false';
     return;
@@ -211,7 +224,7 @@ function setMode(next) {
   resizeReference();
   if (next==='aurora') {
     unbindNativeFrame?.();unbindNativeFrame=null;frame.hidden=true;frameReady=false;nativeBound=false;referenceY=NaN;loadedUrl='';frame.removeAttribute('src');updateFrameLink();
-    note.textContent='Solo Aurora; la referencia no consume recursos.';
+    note.textContent=auroraOnlyNote();
   } else {
     lastX=NaN;lastY=NaN;
     syncDocument();
@@ -277,7 +290,7 @@ function bindEngine() {
   engine=window.__ENGINE__;
   if (!engine) { if (++tries < 300) requestAnimationFrame(bindEngine); return; }
   resizeReference();
-  engine.on('ready', () => { resizeReference(); if (mode!=='aurora') syncDocument(); });
+  engine.on('ready', () => { resizeReference(); if (mode!=='aurora') syncDocument(); else note.textContent=auroraOnlyNote(); });
   engine.on('painted', () => { if (mode!=='aurora') syncScroll(); });
   if(mode!=='aurora') syncDocument();
 }

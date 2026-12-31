@@ -24,6 +24,9 @@ await rm('dist/assets/app.js.map', { force: true });
 let html = await readFile('dist/index.html', 'utf8');
 html = html.replaceAll('"/target/index.html"', '"' + base + 'target/index.html"');
 const playgroundBase = html;
+const searchFixture = 'target-sites/search-compatibility.html';
+html = html.replaceAll('"' + base + 'target/index.html"', '"' + base + searchFixture + '"');
+html = html.replace('<body>', '<body data-aurora-comparison-default="' + base + searchFixture + '">');
 const anchor = 'Referencia ↗\n        </a>';
 if (!html.includes(anchor)) throw new Error('Preview links anchor missing');
 const labels = {
@@ -44,6 +47,7 @@ const labels = {
   'target/media-test/mse.html': 'Media Source Extensions',
   'target/media-test/adaptive-hls.html': 'HLS adaptativo',
   'target/media-test/adaptive-dash.html': 'DASH adaptativo',
+  'target-sites/search-compatibility.html': 'Búsqueda HTML (prueba local; objetivo DuckDuckGo)',
   'target-sites/cern.html': 'CERN',
   'target-sites/example.html': 'Example',
   'target-sites/hn.html': 'Hacker News',
@@ -61,20 +65,20 @@ async function htmlDocuments(dir) {
 }
 const available = [...await htmlDocuments('dist/target'), ...await htmlDocuments('dist/target-sites')];
 const escapeHtml = text => String(text).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const groupFor = path => path.startsWith('target-sites/') ? 'Sitios de referencia'
+const groupFor = path => path === searchFixture ? 'Compatibilidad por defecto' : path.startsWith('target-sites/') ? 'Sitios de referencia'
   : path.startsWith('target/media-test/') ? 'Multimedia'
   : path.startsWith('target/graphics-') ? 'Gráficos'
   : path.startsWith('target/lua-') ? 'Lua'
   : 'Demostraciones';
-const groups = ['Demostraciones','Lua','Gráficos','Multimedia','Sitios de referencia'];
+const groups = ['Compatibilidad por defecto','Demostraciones','Lua','Gráficos','Multimedia','Sitios de referencia'];
 const options = groups.map(group => {
   const items = available.filter(p => groupFor(p) === group);
   if (!items.length) return '';
   return '<optgroup label="' + escapeHtml(group) + '">' + items.map(p =>
-    '<option value="' + escapeHtml(base + p) + '"' + (p === 'target/index.html' ? ' selected' : '') + '>'
+    '<option value="' + escapeHtml(base + p) + '"' + (p === searchFixture ? ' selected' : '') + '>'
     + escapeHtml(labels[p] || p) + '</option>').join('') + '</optgroup>';
 }).join('');
-html = html.replace(anchor, anchor + '\n        <select id="demo-picker" class="ghost" aria-label="Elegir demostración" title="Elegir demostración" style="max-width:220px;min-width:135px;cursor:pointer"><option value="">Elegir demo…</option>' + options + '</select>\n        <a class="ghost" href="playground.html" title="Laboratorio de HTML, CSS y Lua">Laboratorio Lua ↗</a><a id="comparison-copy-link" class="ghost" href="playground.html" hidden>Convertir página ↗</a>');
+html = html.replace(anchor, anchor + '\n        <select id="demo-picker" class="ghost" aria-label="Elegir demostración" title="Elegir demostración" style="max-width:220px;min-width:135px;cursor:pointer"><option value="">Elegir demo…</option>' + options + '</select>\n        <a class="ghost" href="playground.html" title="Laboratorio de HTML, CSS y Lua">Laboratorio Lua ↗</a><a id="comparison-copy-link" class="ghost" href="playground.html" hidden>Convertir página ↗</a><a id="ddg-live-link" class="ghost" href="https://html.duckduckgo.com/html" target="_blank" rel="noopener noreferrer" title="Página oficial sin JavaScript: el sitio no permite incrustación externa">DuckDuckGo HTML oficial ↗</a>');
 const bootScript = '<script type="module" src="assets/app.js"></script>';
 if (!html.includes(bootScript)) throw new Error('Preview app boot script missing');
 html = html.replace(bootScript, bootScript + '\n    <script type="module" src="assets/demo-picker.js"></script>');

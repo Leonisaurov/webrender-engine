@@ -1381,6 +1381,16 @@ viewportHeight.addEventListener('change', () => applyViewport(engine?.viewport.w
 // ---------------------------------------------------------------------------
 // Carga de documentos
 // ---------------------------------------------------------------------------
+function comparisonScriptPolicy(value: string): { javascript: boolean; lua: boolean } | undefined {
+  if (isPlayground) return undefined;
+  try {
+    const url = new URL(value, location.href);
+    const fixture = document.body.dataset.auroraComparisonDefault;
+    const noScripts = (fixture && url.origin === location.origin && url.pathname === fixture) ||
+      (url.origin === 'https://html.duckduckgo.com' && /^\/html\/?$/.test(url.pathname));
+    return { javascript: !noScripts, lua: !noScripts };
+  } catch { return undefined; }
+}
 function loadUrl() {
   if (!engine) return;
   entries.length = 0;
@@ -1391,7 +1401,14 @@ function loadUrl() {
   consoleLines.appendChild(empty);
   updateConsoleCount();
   setLoading(true, 'Cargando documento…');
-  engine.loadUrl(documentUrl.value.trim() || '/target/index.html');
+  const value = documentUrl.value.trim() || document.body.dataset.auroraComparisonDefault || '/target/index.html';
+  const policy = comparisonScriptPolicy(value);
+  if (policy) {
+    engine.pageScripting = policy;
+    engine.mediaFeatures.scripting = policy.javascript || policy.lua ? 'enabled' : 'none';
+    updateConsolePolicy();
+  }
+  engine.loadUrl(value);
 }
 
 $<HTMLFormElement>('#load-form').addEventListener('submit', (event) => {
@@ -1490,11 +1507,13 @@ async function boot() {
   const initialHeight = Number.isFinite(paramH) ? paramH : fit ? Math.max(200, Math.min(900, fit.height)) : Math.min(900, Math.max(400, window.innerHeight - 130));
   // Expuesto para pruebas y automatización (CDP).
   (window as any).__auroraSetViewport = (w: number, h: number) => applyViewport(w, h);
+  const docParam = params.get('doc');
+  const docUrl = isPlayground ? 'about:blank' : docParam || document.body.dataset.auroraComparisonDefault || '/target/index.html';
   engine = new RenderEngine({
     canvas,
     viewport: { width: initialWidth, height: initialHeight },
     dpr,
-    pageScripting: isPlayground ? { javascript: false, lua: true } : undefined,
+    pageScripting: isPlayground ? { javascript: false, lua: true } : comparisonScriptPolicy(docUrl),
   });
   (window as any).__ENGINE__ = engine;
 
@@ -1534,8 +1553,6 @@ async function boot() {
     engine?.log(msg, 'error', 'engine');
   });
 
-  const docParam = new URLSearchParams(window.location.search).get('doc');
-  const docUrl = isPlayground ? 'about:blank' : docParam || '/target/index.html';
   documentUrl.value = docUrl;
   $('#reference-link').setAttribute('href', docUrl);
 
