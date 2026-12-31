@@ -23,13 +23,14 @@ try {
       malformedAfterValid: 'background-size: 20px 30px; background: none center / calc(10px + ) auto',
     };
     const result = {};
-    for (const [id, declaration] of Object.entries(declarations)) {
+    for (const id in declarations) {
+      const declaration = declarations[id];
       const element = document.createElement('div');
       element.style.cssText = declaration;
       document.body.appendChild(element);
       const style = getComputedStyle(element);
       const separator = declaration.indexOf(':');
-      const property = declaration.slice(0, separator).trim().split(';').at(-1).trim();
+      const property = declaration.slice(0, separator).trim().split(';').pop().trim();
       const value = declaration.slice(separator + 1).trim();
       result[id] = {
         input: declaration,
