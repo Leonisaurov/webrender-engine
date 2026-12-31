@@ -1806,7 +1806,14 @@ public final class QuickJsInstrumentation extends Instrumentation {
             Button load = findView(activity.getWindow().getDecorView(),
                     "Load the HTTP or HTTPS address with Aurora", Button.class);
             View surface = findView(activity.getWindow().getDecorView(), "Native Android Canvas surface", View.class);
-            if (address == null || load == null || surface == null) throw new AssertionError("JSON A/B Activity controls are missing");
+            TextView status = findView(activity.getWindow().getDecorView(), "Aurora status", TextView.class);
+            if (address == null || load == null || surface == null || status == null) throw new AssertionError("JSON A/B Activity controls are missing");
+            Class<?> portableFixture = getTargetContext().getClassLoader().loadClass(
+                    "dev.aurora.browser.PortableGraphicsFixture");
+            String portableContractResult = (String) portableFixture.getMethod("run").invoke(null);
+            if (!portableContractResult.startsWith("AGDL_NATIVE_CANVAS_OK")) {
+                throw new AssertionError("Portable drawing guard failed before JSON A/B: " + portableContractResult);
+            }
             final String[] order = {"legacy", "candidate", "candidate", "legacy"};
             final JSONArray frames = new JSONArray();
             final JSONArray[] arms = {new JSONArray(), new JSONArray()};
@@ -1822,6 +1829,10 @@ public final class QuickJsInstrumentation extends Instrumentation {
                             + (armIndex == 1 ? "&__aurora_graphics_json_candidate=1" : "");
                     final String loadUrl = url;
                     runOnMainSync(() -> { address.setText(loadUrl); load.performClick(); });
+                    String pageStatus = waitForStatus(status, "Aurora rendered " + url, 120);
+                    if (!pageStatus.equals("Aurora rendered " + url)) {
+                        throw new AssertionError("JSON A/B Activity failed to load fixture: " + pageStatus);
+                    }
                     JSONObject frame = waitForNativeMeasuredFrame(surface, previousId, 200);
                     long frameId = frame.getLong("frameId");
                     int gap = (int) Math.max(0, frameId - previousId - 1);
@@ -1843,6 +1854,7 @@ public final class QuickJsInstrumentation extends Instrumentation {
             JSONObject report = new JSONObject();
             report.put("schema", "aurora-native-json-candidate-ab-v1");
             report.put("sourceScene", "existing /animation.html CSS opacity animation fixture");
+            report.put("portableContractResult", portableContractResult);
             report.put("blockOrder", new JSONArray().put("legacy").put("candidate").put("candidate").put("legacy"));
             report.put("warmupsPerBlock", warmups); report.put("measuredPerBlock", measured);
             report.put("measuredFramesPerArm", 20); report.put("acceptedFrames", frames.length());
