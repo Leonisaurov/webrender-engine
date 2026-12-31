@@ -80,8 +80,23 @@ try{
  await click('play-run');await ready();st=await state();
  assert.deepEqual(st.mode,{lua:true,javascript:false});assert.match(st.console,/8\s+8\s+10/);assert.equal(st.errors.length,0);assert.equal(st.preludes,0);
  console.log('READABLE_UI_BIDIRECTIONAL_NATIVE_RUN_NO_PRELUDE_NO_AUTORUN_OK');
+ // Exact-valued index proof may not remove side effects. Run the
+ // source-independent converted copies in each real guest and verify order/count.
+ await load(original.selection);await ready();
+ await setFields({lua:'local function idx() print("index evaluated") return 1 end\nlocal a={9,10}\nprint(a[idx()])'});
+ await choose('play-convert-strategy','readable');
+ const sideJs=await convert();assert.match(sideJs.javascript,/idx\(\)\s*-\s*1/);
+ await click('play-run');await ready();st=await state();
+ assert.equal((st.console.match(/index evaluated/g)||[]).length,1);
+ assert.match(st.console,/index evaluated[\s\S]*9/);
+ const sideLua=await convert();assert.match(sideLua.lua,/idx\(\)/);
+ await click('play-run');await ready();st=await state();
+ assert.equal((st.console.match(/index evaluated/g)||[]).length,1);
+ assert.match(st.console,/index evaluated[\s\S]*9/);assert.equal(st.errors.length,0);
+ console.log('READABLE_UI_INDEX_EVALUATION_ONCE_BOTH_GUESTS_OK');
  // Refusal must preserve original draft and never fall back automatically.
- await load(original.selection);await ready();assert.equal((await state()).lua,example);
+ await load(original.selection);await ready();
+ await setFields({lua:example});assert.equal((await state()).lua,example);
  await setFields({lua:'local node = document:getElementById("unknown")'});
  await choose('play-convert-strategy','readable');const before=await state();
  await click('play-convert');

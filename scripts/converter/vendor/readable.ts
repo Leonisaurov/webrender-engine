@@ -208,7 +208,9 @@ class Emitter {
       if (i.lo < offset || i.hi-offset >= obj.fact.items.length) this.error("index-bounds","Array index is not proved in range.");
       const facts = obj.fact.items.slice(i.lo-offset,i.hi-offset+1);
       let fact = facts[0]; for (const f of facts.slice(1)) fact = merge(fact,f);
-      const sub = i.lo === i.hi ? String(i.lo + (this.js ? -1 : 1)) : `(${prop.code} ${this.js ? "-" : "+"} 1)`;
+      // A proven exact value does not imply a pure expression: e.g. f()
+      // may print before returning a constant. Fold only an actual literal.
+      const sub = i.lo === i.hi && /^-?\d+$/.test(prop.code) ? String(i.lo + (this.js ? -1 : 1)) : `(${prop.code} ${this.js ? "-" : "+"} 1)`;
       // Parenthesize literal collections before indexing in both languages.
       return this.val(`${ident.test(obj.code)?obj.code:`(${obj.code})`}[${sub}]`,fact);
     }
