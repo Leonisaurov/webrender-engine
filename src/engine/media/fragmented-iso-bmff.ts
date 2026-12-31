@@ -12,11 +12,12 @@ const MAX_BOXES=65536, MAX_SAMPLES=100000, MAX_BYTES=64*1024*1024;
 function reject(reason:string):never{throw new RangeError('Portable fMP4: '+reason);}
 function safe(n:number,reason:string){if(!Number.isSafeInteger(n))reject(reason);return n;}
 class Reader {
- readonly d:DataView; boxesRead=0;
- constructor(readonly bytes:Uint8Array){if(bytes.byteLength>MAX_BYTES)reject('input exceeds byte budget');this.d=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);}
+ readonly d:DataView; readonly bytes:Uint8Array; boxesRead=0;
+ constructor(bytes:Uint8Array){this.bytes=bytes;if(bytes.byteLength>MAX_BYTES)reject('input exceeds byte budget');this.d=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);}
  need(p:number,n:number,end=this.bytes.length){if(!Number.isSafeInteger(p)||!Number.isSafeInteger(n)||p<0||n<0||p+n>end)reject('truncated box or field');}
  u8(p:number,end?:number){this.need(p,1,end);return this.d.getUint8(p);}
  u32(p:number,end?:number){this.need(p,4,end);return this.d.getUint32(p);}
+ u16(p:number,end?:number){this.need(p,2,end);return this.d.getUint16(p);}
  i32(p:number,end?:number){this.need(p,4,end);return this.d.getInt32(p);}
  u64(p:number,end?:number){this.need(p,8,end);const v=this.d.getBigUint64(p);if(v>BigInt(Number.MAX_SAFE_INTEGER))reject('64-bit field exceeds exact number range');return Number(v);}
  type(p:number,end?:number){this.need(p,4,end);return String.fromCharCode(...this.bytes.subarray(p,p+4));}
@@ -33,6 +34,18 @@ class Reader {
  kids(b:Box){return this.boxes(b.body,b.end);}
  one(boxes:Box[],type:string,optional=false):Box|undefined{const matches=boxes.filter(b=>b.type===type);if(matches.length>1||!optional&&matches.length!==1)reject('missing or repeated '+type);return matches[0];}
  full(b:Box){const n=this.u32(b.body,b.end);return {version:n>>>24,flags:n&0xffffff,p:b.body+4};}
+}
+function descriptors(r:Reader,start:number,end:number){
+ const out:{tag:number;body:number;end:number}[]=[];let p=start;
+ while(p<end){if(out.length>=64)reject('descriptor count budget');const tag=r.u8(p++,end);let size=0,complete=false;for(let i=0;i<4;i++){const v=r.u8(p++,end);size=size*128+(v&127);if(!(v&128)){complete=true;break;}}if(!complete||size>end-p)reject('invalid MPEG-4 descriptor length');out.push({tag,body:p,end:p+size});p+=size;}
+ return out;
+}
+function aacConfiguration(r:Reader,entry:Box):Uint8Array{
+ r.need(entry.body,28,entry.end);if(r.u16(entry.body+8,entry.end)!==0)reject('unsupported audio sample entry version');
+ const esds=r.one(r.boxes(entry.body+28,entry.end),'esds')!,f=r.full(esds);if(f.version!==0||f.flags!==0)reject('unsupported esds full box');
+ const es=descriptors(r,f.p,esds.end).filter(d=>d.tag===3);if(es.length!==1)reject('missing or repeated ES descriptor');let p=es[0].body;r.need(p,3,es[0].end);p+=2;const fl=r.u8(p++,es[0].end);if(fl&128)p+=2;if(fl&64){const n=r.u8(p++,es[0].end);p+=n;}if(fl&32)p+=2;r.need(p,0,es[0].end);
+ const dc=descriptors(r,p,es[0].end).filter(d=>d.tag===4);if(dc.length!==1)reject('missing or repeated decoder config');r.need(dc[0].body,13,dc[0].end);if(r.u8(dc[0].body,dc[0].end)!==0x40)reject('unsupported non-AAC decoder object type');
+ const asc=descriptors(r,dc[0].body+13,dc[0].end).filter(d=>d.tag===5);if(asc.length!==1||asc[0].end-asc[0].body<2||asc[0].end-asc[0].body>64)reject('invalid AAC decoder specific config');return r.bytes.slice(asc[0].body,asc[0].end);
 }
 export function parseFragmentedInit(bytes:Uint8Array):FragmentedInit{
  const r=new Reader(bytes),top=r.boxes(),moov=r.one(top,'moov')!,root=r.kids(moov),mvex=r.one(root,'mvex')!;
@@ -52,7 +65,7 @@ export function parseFragmentedInit(bytes:Uint8Array):FragmentedInit{
   const codec=entry[0].type;if(handler==='vide'&&codec!=='avc1'||handler==='soun'&&codec!=='mp4a')reject('unsupported or encrypted sample description '+codec);
   const d=defaults.get(id);if(!d)reject('missing fragment defaults');
   let configuration:Uint8Array|undefined;
-  if(codec==='avc1'){r.need(entry[0].body,78,entry[0].end);const avcc=r.one(r.boxes(entry[0].body+78,entry[0].end),'avcC')!;configuration=bytes.slice(avcc.body,avcc.end);if(!configuration.length)reject('empty AVC configuration');}
+  if(codec==='avc1'){r.need(entry[0].body,78,entry[0].end);const avcc=r.one(r.boxes(entry[0].body+78,entry[0].end),'avcC')!;configuration=bytes.slice(avcc.body,avcc.end);if(!configuration.length)reject('empty AVC configuration');}else configuration=aacConfiguration(r,entry[0]);
   tracks.set(id,Object.freeze({id,timescale,handler,codec:codec as 'avc1'|'mp4a',configuration,...d}));
  }
  if(!tracks.size||tracks.size!==defaults.size)reject('track/default mismatch');return Object.freeze({tracks});
