@@ -1,0 +1,54 @@
+name: Qualified CSS background slice integration
+on:
+  push:
+    branches: [preview/css-background-integration-baseline, preview/css-background-integration]
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.5'
+      - run: bun install --frozen-lockfile
+      - run: bun run typecheck
+      - run: node scripts/build.mjs --minify
+      - name: Upstream qualified CSS-1H/I tests against actual Aurora and Chromium
+        run: |
+          set -euo pipefail
+          export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
+          export BASE_URL=http://127.0.0.1:18472
+          mkdir -p artifacts/css-background-slice
+          node scripts/serve.mjs --port 18472 --dir dist > artifacts/css-background-slice/server.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for i in $(seq 1 100); do curl -fsS "$BASE_URL/" >/dev/null && break; sleep .1; done
+          if [ "${{ github.ref_name }}" = "preview/css-background-integration-baseline" ]; then
+            AURORA_BACKGROUND_SLICE_EXPECT_BASELINE=1 node tests/pages-background-grammar-visual.mjs
+            set +e
+            CSS_BACKGROUND_ASSERT=1 node tests/css-background-shorthand.mjs > artifacts/css-background-slice/shorthand.log 2>&1
+            s=$?
+            CSS_BACKGROUND_BOUNDARY_ASSERT=1 node tests/css-background-token-boundaries.mjs > artifacts/css-background-slice/tokens.log 2>&1
+            t=$?
+            set -e
+            cat artifacts/css-background-slice/shorthand.log artifacts/css-background-slice/tokens.log
+            test "$s" = 1
+            test "$t" = 1
+            grep -q 'CSS_BACKGROUND_ASSERTIONS_FAILED=' artifacts/css-background-slice/shorthand.log
+            grep -q 'CSS_BACKGROUND_BOUNDARY_ASSERTIONS_FAILED=' artifacts/css-background-slice/tokens.log
+          else
+            node tests/pages-background-grammar-visual.mjs
+            CSS_BACKGROUND_ASSERT=1 node tests/css-background-shorthand.mjs 2>&1 | tee artifacts/css-background-slice/shorthand.log
+            CSS_BACKGROUND_BOUNDARY_ASSERT=1 node tests/css-background-token-boundaries.mjs 2>&1 | tee artifacts/css-background-slice/tokens.log
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: css-background-slice-evidence
+          path: artifacts/css-background-slice
+          if-no-files-found: warn
