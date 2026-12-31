@@ -2289,6 +2289,9 @@ class Traductor {
       case "call":
         return this.aplicPistaDeLlamada(e.callee);
       case "new":
+        // XHR is a guest host facade, not a plain Lua property map. Reads
+        // must pass through J.prop for status, response and identity.
+        if(e.callee.k==="name"&&e.callee.name==="XMLHttpRequest"&&this.globales.has(e.callee))return "?";
         return "obj";
       default:
         return "?";

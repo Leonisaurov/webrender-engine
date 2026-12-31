@@ -7,6 +7,7 @@ import { resolve, extname } from 'node:path';
 import pw from './cdp.mjs';
 import { parseJs } from '../scripts/converter/vendor/jsParser.ts';
 import { traducir } from '../scripts/converter/vendor/jsToLua.ts';
+import { GLOBALES_JS } from '../scripts/converter/vendor/jsScopes.ts';
 
 const source = `
 async function main() {
@@ -167,7 +168,10 @@ try{
    await page.send('Input.dispatchMouseEvent',{type:'mouseReleased',...point,button:'left',clickCount:1});
  };
  const binaryGuestPrelude=await readFile('dist/assets/pages-converter-guest.async-binary.lua','utf8');
- const translatedXHR=traducir(parseJs(xhrSource),{hostAsync:true});
+ // Use the same explicit global admission as the Playground converter.
+ let translatedXHR;const hadDocument=GLOBALES_JS.has('document');
+ try{GLOBALES_JS.add('document');translatedXHR=traducir(parseJs(xhrSource),{hostAsync:true});}
+ finally{if(!hadDocument)GLOBALES_JS.delete('document');}
  assert.equal(translatedXHR.requiereHostAsync,true);
  for(const language of ['javascript','lua']){
    await load(language==='lua'?binaryGuestPrelude+'\nJ.installAuroraAsyncHost()\n'+translatedXHR.lua:xhrSource,language);
