@@ -1826,9 +1826,15 @@ public final class QuickJsInstrumentation extends Instrumentation {
                 int armIndex = "legacy".equals(arm) ? 0 : 1;
                 for (int index = 0; index < warmups + measured; index++) {
                     String url = "http://127.0.0.1:4174/graphics-measure.html?__aurora_graphics_measure=1"
+                            + "&__aurora_graphics_action=" + index
                             + (armIndex == 1 ? "&__aurora_graphics_json_candidate=1" : "");
                     final String loadUrl = url;
-                    runOnMainSync(() -> { address.setText(loadUrl); load.performClick(); });
+                    final String waitingStatus = "AURORA_JSON_AB_WAITING_" + block + "_" + index;
+                    runOnMainSync(() -> {
+                        status.setText(waitingStatus);
+                        address.setText(loadUrl);
+                        load.performClick();
+                    });
                     String pageStatus = waitForStatus(status, "Aurora rendered " + url, 120);
                     if (!pageStatus.equals("Aurora rendered " + url)) {
                         throw new AssertionError("JSON A/B Activity failed to load fixture: " + pageStatus);
