@@ -6,7 +6,7 @@ import { Element } from '../dom/nodes';
 import { environmentSyntax } from './environment';
 import { acceptsGapRuleValue, canonicalGapProperty, expandGapRuleShorthand, gapRuleShorthands,
   isGapRuleProperty, parseGap, serializeGapRuleShorthand } from './gap-rules';
-import { acceptsPhysicalBoxValue, acceptsSizingValue, isCssPosition, isCssTransformOrigin, isSizingProperty, isValidVarSubstitutionSyntax, splitTopLevel, splitWhitespaceTopLevel } from './values';
+import { acceptsPhysicalBorderValue, acceptsPhysicalBoxValue, acceptsSizingValue, expandPhysicalBorderValue, isCssPosition, isCssTransformOrigin, isPhysicalBorderProperty, isSizingProperty, isValidVarSubstitutionSyntax, splitTopLevel, splitWhitespaceTopLevel } from './values';
 
 function camelToKebab(name: string): string {
   if (name.startsWith('--')) return name;
@@ -27,6 +27,13 @@ const physicalBoxProperties = new Set([
   'margin', 'padding', 'inset', 'margin-top', 'margin-right', 'margin-bottom', 'margin-left',
   'padding-top', 'padding-right', 'padding-bottom', 'padding-left', 'top', 'right', 'bottom', 'left',
 ]);
+const physicalDeclarationProperties = new Set([...physicalBoxProperties, ...[
+  'border', 'border-width', 'border-style', 'border-color',
+  'border-top', 'border-right', 'border-bottom', 'border-left',
+  'border-top-width', 'border-right-width', 'border-bottom-width', 'border-left-width',
+  'border-top-style', 'border-right-style', 'border-bottom-style', 'border-left-style',
+  'border-top-color', 'border-right-color', 'border-bottom-color', 'border-left-color',
+]]);
 
 export function isValidDeclarationValue(property: string, value: string): boolean {
   const environment = environmentSyntax(value);
@@ -39,6 +46,7 @@ export function isValidDeclarationValue(property: string, value: string): boolea
     const gaps = parseGap(value);
     return gaps !== null && (property === 'gap' || gaps.length === 1);
   }
+  if (isPhysicalBorderProperty(property)) return environment === 'valid' || acceptsPhysicalBorderValue(property, value);
   if (physicalBoxProperties.has(property)) return environment === 'valid' || acceptsPhysicalBoxValue(property, value);
   if (isSizingProperty(property) && /\bvar\(/i.test(value)) return isValidVarSubstitutionSyntax(value);
   const substituted = environment === 'valid' || /\bvar\(/i.test(value) ||
@@ -77,7 +85,7 @@ export class InlineStyleDeclaration {
       if (idx > 0) {
         const name = normalizePropertyName(decl.slice(0, idx));
         const value = decl.slice(idx + 1).trim();
-        const grammarValue = isSizingProperty(name) || physicalBoxProperties.has(name) || name === 'overflow-anchor' || isGapRuleProperty(name) ||
+        const grammarValue = isSizingProperty(name) || physicalDeclarationProperties.has(name) || name === 'overflow-anchor' || isGapRuleProperty(name) ||
           name === 'gap' || name === 'row-gap' || name === 'column-gap'
           ? value.replace(importantSuffix, '') : value;
         if (name && (value || name.startsWith('--')) && isValidDeclarationValue(name, grammarValue)) {
@@ -112,7 +120,8 @@ export class InlineStyleDeclaration {
   }
   removeProperty(name: string): string {
     const key = normalizePropertyName(name);
-    const prev = this.getPropertyValue(key);
+    const prev = isPhysicalBorderProperty(key)
+      ? (this._props.get(key) ?? '').replace(importantSuffix, '') : this.getPropertyValue(key);
     const previous = this.cssText;
     this._deleteProperty(key);
     this._invalidate(previous);
@@ -143,6 +152,21 @@ export class InlineStyleDeclaration {
 
   private _rawProperty(name: string): string | undefined {
     name = canonicalGapProperty(name);
+    if (isPhysicalBorderProperty(name) && !this._props.has(name)) {
+      const directLonghand = /^(border-(top|right|bottom|left)-(width|style|color))$/.test(name);
+      if (directLonghand) return this._borderLonghandValue(name);
+      if (name === 'border-width' || name === 'border-style' || name === 'border-color') {
+        const kind = name.slice('border-'.length);
+        const values = ['top', 'right', 'bottom', 'left'].map(side => this._borderLonghandValue(`border-${side}-${kind}`));
+        return this._serializeBorderComponents(values);
+      }
+      if (/^border-(top|right|bottom|left)$/.test(name)) {
+        const side = name.slice('border-'.length);
+        return this._serializeBorderComponents([
+          this._borderLonghandValue(`${name}-width`), this._borderLonghandValue(`${name}-style`), this._borderLonghandValue(`${name}-color`),
+        ], true);
+      }
+    }
     const boxGroups: Record<string, { shorthand: string; longhands: string[] }> = {
       'margin-top': { shorthand: 'margin', longhands: ['margin-top','margin-right','margin-bottom','margin-left'] },
       'margin-right': { shorthand: 'margin', longhands: ['margin-top','margin-right','margin-bottom','margin-left'] },
@@ -220,9 +244,40 @@ export class InlineStyleDeclaration {
     return winner ? winner.value + (winner.important ? ' !important' : '') : undefined;
   }
 
+  private _borderLonghandValue(name: string): string | undefined {
+    let winner: { value: string; important: boolean } | undefined;
+    for (const [property, source] of this._props) {
+      const important = importantSuffix.test(source);
+      const raw = source.replace(importantSuffix, '').trim();
+      let component: string | undefined;
+      if (property === name) component = raw;
+      else if (isPhysicalBorderProperty(property) && property !== name && !/\bvar\s*\(/i.test(raw)) {
+        component = expandPhysicalBorderValue(property, raw)?.find(([longhand]) => longhand === name)?.[1];
+      }
+      if (component === undefined) continue;
+      if (!winner || important && !winner.important || important === winner.important) winner = { value: component, important };
+    }
+    return winner ? winner.value + (winner.important ? ' !important' : '') : undefined;
+  }
+
+  private _serializeBorderComponents(values: Array<string | undefined>, side = false): string | undefined {
+    if (values.some(value => value === undefined)) return undefined;
+    const important = values.map(value => importantSuffix.test(value!));
+    if (important.some(value => value !== important[0])) return undefined;
+    const raw = values.map(value => value!.replace(importantSuffix, '').trim());
+    if (side) {
+      const priority = important[0] ? ' !important' : '';
+      return raw.join(' ') + priority;
+    }
+    const compact = raw[0] === raw[2] && raw[1] === raw[3]
+      ? raw[0] === raw[1] ? [raw[0]] : [raw[0], raw[1]]
+        : raw[1] === raw[3] ? [raw[0], raw[1], raw[2]] : raw;
+    return compact.join(' ') + (important[0] ? ' !important' : '');
+  }
+
   private _writeProperty(name: string, value: string, fromCssText = false): void {
     const important = /!\s*important\s*$/i.test(value);
-    if (fromCssText && (isSizingProperty(name) || physicalBoxProperties.has(name)) && this.getPropertyPriority(name) && !important) return;
+    if (fromCssText && (isSizingProperty(name) || physicalDeclarationProperties.has(name)) && this.getPropertyPriority(name) && !important) return;
     const boxLonghands: Record<string, string[]> = {
       margin: ['margin-top','margin-right','margin-bottom','margin-left'],
       padding: ['padding-top','padding-right','padding-bottom','padding-left'],
@@ -275,11 +330,43 @@ export class InlineStyleDeclaration {
     }
     // A later box shorthand must move after declarations whose physical
     // longhands it can override (Map.set alone retains the old insertion spot).
-    if (physicalBoxProperties.has(name)) this._props.delete(name);
+    if (physicalDeclarationProperties.has(name)) this._props.delete(name);
     this._props.set(name, value);
   }
 
   private _deleteProperty(name: string): void {
+    if (isPhysicalBorderProperty(name)) {
+      if (name === 'border') {
+        this._props.delete(name);
+        return;
+      }
+      const targets = new Set<string>();
+      if (name === 'border-width' || name === 'border-style' || name === 'border-color') {
+        const kind = name.slice('border-'.length);
+        for (const side of ['top', 'right', 'bottom', 'left']) targets.add(`border-${side}-${kind}`);
+      } else if (/^border-(top|right|bottom|left)$/.test(name)) {
+        for (const kind of ['width', 'style', 'color']) targets.add(`${name}-${kind}`);
+      } else targets.add(name);
+      const before = [...this._props.entries()];
+      const next: Array<[string, string]> = [];
+      for (const [property, source] of before) {
+        if (property === name) continue;
+        const raw = source.replace(importantSuffix, '').trim();
+        if (!isPhysicalBorderProperty(property) || /\bvar\s*\(/i.test(raw)) {
+          if (!targets.has(property)) next.push([property, source]);
+          continue;
+        }
+        const expanded = expandPhysicalBorderValue(property, raw);
+        if (!expanded?.some(([longhand]) => targets.has(longhand))) {
+          next.push([property, source]);
+          continue;
+        }
+        const priority = importantSuffix.test(source) ? ' !important' : '';
+        for (const [longhand, component] of expanded) if (!targets.has(longhand)) next.push([longhand, component + priority]);
+      }
+      this._props = new Map(next);
+      return;
+    }
     const boxLonghands: Record<string, string[]> = {
       margin: ['margin-top','margin-right','margin-bottom','margin-left'],
       padding: ['padding-top','padding-right','padding-bottom','padding-left'],

@@ -17,7 +17,8 @@ import { environmentFunctions } from './environment';
 import { acceptsGapRuleValue, expandGapRuleShorthand, gapRuleShorthands, isGapRuleProperty, parseGap, parseGapRuleLonghand, serializeGapRuleList } from './gap-rules';
 import { StyleRule, StyleSheet, Declaration, MediaCondition, ContainerCondition, ScopeCondition, PropertyRule, parseMediaCondition } from './parser';
 import {
-  parseLengthValue, acceptsPhysicalBoxValue, containsContainerQueryUnit, QueryContainerSizes, LengthNode, CalcNode, parseCalcExpression,
+  parseLengthValue, acceptsPhysicalBoxValue, expandPhysicalBorderValue, isPhysicalBorderProperty,
+  containsContainerQueryUnit, QueryContainerSizes, LengthNode, CalcNode, parseCalcExpression,
   parseColor, colorToCss, normalizeColorScheme, normalizeAppearance, Color, parseTransform, parseTransformProperties, parseTransformProperties4D,
   Matrix2D, Matrix4, parseGradient, GradientImage, IDENTITY,
   resolveLength, resolveCalc, ResolveContext,
@@ -202,6 +203,19 @@ const BOX_SIDES = ['top', 'right', 'bottom', 'left'] as const;
 export function expandShorthand(prop: string, value: string): Array<[string, string]> {
   const out: Array<[string, string]> = [];
   const s = value.trim();
+  if (isPhysicalBorderProperty(prop)) {
+    const expanded = expandPhysicalBorderValue(prop, s);
+    if (expanded) return expanded;
+    const affected = prop === 'border'
+      ? [...BOX_SIDES.flatMap(side => [`border-${side}-width`, `border-${side}-style`, `border-${side}-color`]),
+          'border-image-source', 'border-image-slice', 'border-image-width', 'border-image-outset', 'border-image-repeat']
+      : prop === 'border-width' || prop === 'border-style' || prop === 'border-color'
+        ? BOX_SIDES.map(side => `border-${side}-${prop.slice('border-'.length)}`)
+        : /^border-(top|right|bottom|left)$/.test(prop)
+          ? [`${prop}-width`, `${prop}-style`, `${prop}-color`]
+          : [prop];
+    return affected.map(longhand => [longhand, 'unset']);
+  }
   if (prop === 'margin' || prop === 'padding' || prop === 'inset') {
     const names = prop === 'margin' ? ['margin-top', 'margin-right', 'margin-bottom', 'margin-left']
       : prop === 'padding' ? ['padding-top', 'padding-right', 'padding-bottom', 'padding-left']
@@ -322,41 +336,6 @@ export function expandShorthand(prop: string, value: string): Array<[string, str
     case 'inset': {
       const parts = expandBoxValues(s);
       BOX_SIDES.forEach((side, i) => out.push([side, parts[i]]));
-      break;
-    }
-    case 'border': {
-      let width = 'medium', style = 'none', color = 'currentColor';
-      const toks = splitWhitespaceTopLevel(s);
-      for (const t of toks) {
-        if (/^(none|hidden|dotted|dashed|solid|double|groove|ridge|inset|outset)$/i.test(t)) style = t;
-        else if (/^(thin|medium|thick)$/i.test(t) || /^(?:0|(?:\d+(?:\.\d*)?|\.\d+)(?:px|em|rem))$/i.test(t)) width = t;
-        else if (/^#|^rgb|^hsl/i.test(t) || /^[a-z]+$/i.test(t)) color = t;
-      }
-      for (const side of BOX_SIDES) {
-        out.push([`border-${side}-width`, width]);
-        out.push([`border-${side}-style`, style]);
-        out.push([`border-${side}-color`, color]);
-      }
-      break;
-    }
-    case 'border-width': case 'border-style': case 'border-color': {
-      const kind = prop.split('-')[1];
-      const parts = expandBoxValues(s);
-      BOX_SIDES.forEach((side, i) => out.push([`border-${side}-${kind}`, parts[i]]));
-      break;
-    }
-    case 'border-top': case 'border-right': case 'border-bottom': case 'border-left': {
-      const side = prop.split('-')[1];
-      const toks = splitWhitespaceTopLevel(s);
-      let width = 'medium', style = 'none', color = 'currentColor';
-      for (const t of toks) {
-        if (/^(none|hidden|dotted|dashed|solid|double|groove|ridge|inset|outset)$/i.test(t)) style = t;
-        else if (/^(thin|medium|thick)$/i.test(t) || /^(?:0|(?:\d+(?:\.\d*)?|\.\d+)(?:px|em|rem))$/i.test(t)) width = t;
-        else color = t;
-      }
-      out.push([`border-${side}-width`, width]);
-      out.push([`border-${side}-style`, style]);
-      out.push([`border-${side}-color`, color]);
       break;
     }
     case 'border-radius': {
@@ -905,7 +884,8 @@ function expandWideDeclaration(prop: string, value: string, flow: LogicalFlow = 
     margin: ['margin-top', 'margin-right', 'margin-bottom', 'margin-left'],
     padding: ['padding-top', 'padding-right', 'padding-bottom', 'padding-left'],
     inset: ['top', 'right', 'bottom', 'left'],
-    border: BOX_SIDES.flatMap(side => [`border-${side}-width`, `border-${side}-style`, `border-${side}-color`]),
+    border: [...BOX_SIDES.flatMap(side => [`border-${side}-width`, `border-${side}-style`, `border-${side}-color`]),
+      'border-image-source', 'border-image-slice', 'border-image-width', 'border-image-outset', 'border-image-repeat'],
     'border-width': BOX_SIDES.map(side => `border-${side}-width`),
     'border-style': BOX_SIDES.map(side => `border-${side}-style`),
     'border-color': BOX_SIDES.map(side => `border-${side}-color`),

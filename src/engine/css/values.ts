@@ -143,6 +143,132 @@ const physicalBoxLonghands = new Set([
   'top', 'right', 'bottom', 'left',
 ]);
 
+const borderSides = ['top', 'right', 'bottom', 'left'] as const;
+const borderStyles = new Set(['none', 'hidden', 'dotted', 'dashed', 'solid', 'double', 'groove', 'ridge', 'inset', 'outset']);
+const borderImageResetLonghands = [
+  'border-image-source', 'border-image-slice', 'border-image-width', 'border-image-outset', 'border-image-repeat',
+] as const;
+const physicalBorderProperties = new Set([
+  'border', 'border-width', 'border-style', 'border-color',
+  'border-top', 'border-right', 'border-bottom', 'border-left',
+  ...borderSides.flatMap(side => [
+    `border-${side}-width`, `border-${side}-style`, `border-${side}-color`,
+  ]),
+]);
+
+/** Whether a property belongs to the existing physical border family. */
+export function isPhysicalBorderProperty(property: string): boolean {
+  return physicalBorderProperties.has(property.trim().toLowerCase());
+}
+
+function acceptsBorderWidthToken(source: string): boolean {
+  const value = source.trim().toLowerCase();
+  if (value === 'thin' || value === 'medium' || value === 'thick') return true;
+  const parsed = parseLengthValue(value);
+  if (!parsed) return false;
+  if (parsed.type === 'number') return parsed.num === 0;
+  if (parsed.type === 'length') return parsed.num >= 0;
+  return parsed.type === 'calc' && calcDimension(parsed.expr) === 'length';
+}
+
+function acceptsBorderStyleToken(source: string): boolean {
+  return borderStyles.has(source.trim().toLowerCase());
+}
+
+function acceptsBorderColorToken(source: string): boolean {
+  const value = source.trim();
+  return /^currentcolor$/i.test(value) || parseColor(value) !== null;
+}
+
+/**
+ * Validate and expand an already-supported physical border declaration.
+ * `null` means that the concrete token sequence is invalid. A value that
+ * still contains var() is accepted by validation but intentionally left for
+ * cascade-time substitution before expansion.
+ */
+export function expandPhysicalBorderValue(property: string, source: string): Array<[string, string]> | null {
+  const name = property.trim().toLowerCase();
+  if (!physicalBorderProperties.has(name)) return null;
+  const value = source.trim();
+  if (!value) return null;
+  if (/^(inherit|initial|unset|revert|revert-layer)$/i.test(value)) {
+    const properties = name === 'border'
+      ? [...borderSides.flatMap(side => [`border-${side}-width`, `border-${side}-style`, `border-${side}-color`]), ...borderImageResetLonghands]
+      : name === 'border-width' || name === 'border-style' || name === 'border-color'
+        ? borderSides.map(side => `border-${side}-${name.slice('border-'.length)}`)
+        : /^border-(top|right|bottom|left)$/.test(name)
+          ? [`${name}-width`, `${name}-style`, `${name}-color`]
+          : [name];
+    return properties.map(propertyName => [propertyName, value]);
+  }
+  if (/\bvar\s*\(/i.test(value)) return null;
+
+  const componentKind = name === 'border-width' ? 'width'
+    : name === 'border-style' ? 'style'
+      : name === 'border-color' ? 'color'
+        : /-width$/.test(name) ? 'width'
+          : /-style$/.test(name) ? 'style'
+            : /-color$/.test(name) ? 'color' : null;
+  const parts = splitWhitespaceTopLevel(value);
+  if (!parts.length) return null;
+  if (componentKind) {
+    const shorthand = name === 'border-width' || name === 'border-style' || name === 'border-color';
+    const max = shorthand ? 4 : 1;
+    if (parts.length > max) return null;
+    const accepts = componentKind === 'width' ? acceptsBorderWidthToken
+      : componentKind === 'style' ? acceptsBorderStyleToken : acceptsBorderColorToken;
+    if (!parts.every(accepts)) return null;
+    if (!shorthand) return [[name, parts[0]]];
+    const expanded = parts.length === 1 ? [parts[0], parts[0], parts[0], parts[0]]
+      : parts.length === 2 ? [parts[0], parts[1], parts[0], parts[1]]
+        : parts.length === 3 ? [parts[0], parts[1], parts[2], parts[1]] : parts;
+    return borderSides.map((side, index) => [`border-${side}-${componentKind}`, expanded[index]]);
+  }
+
+  const isAllSides = name === 'border';
+  const sideMatch = name.match(/^border-(top|right|bottom|left)$/);
+  if (!isAllSides && !sideMatch) return null;
+  let width = 'medium', style = 'none', color = 'currentColor';
+  let sawWidth = false, sawStyle = false, sawColor = false;
+  for (const part of parts) {
+    let kind: 'width' | 'style' | 'color' | null = null;
+    if (acceptsBorderWidthToken(part)) kind = 'width';
+    else if (acceptsBorderStyleToken(part)) kind = 'style';
+    else if (acceptsBorderColorToken(part)) kind = 'color';
+    if (!kind) return null;
+    if (kind === 'width') {
+      if (sawWidth) return null;
+      sawWidth = true; width = part;
+    } else if (kind === 'style') {
+      if (sawStyle) return null;
+      sawStyle = true; style = part;
+    } else {
+      if (sawColor) return null;
+      sawColor = true; color = part;
+    }
+  }
+  const sides = isAllSides ? borderSides : [sideMatch![1] as typeof borderSides[number]];
+  const out: Array<[string, string]> = sides.flatMap(side => [
+    [`border-${side}-width`, width] as [string, string],
+    [`border-${side}-style`, style] as [string, string],
+    [`border-${side}-color`, color] as [string, string],
+  ]);
+  if (isAllSides) for (const reset of borderImageResetLonghands) out.push([reset, reset === 'border-image-source' ? 'none'
+    : reset === 'border-image-slice' ? '100%' : reset === 'border-image-width' ? '1'
+      : reset === 'border-image-outset' ? '0' : 'stretch']);
+  return out;
+}
+
+/** Validate the selected physical border grammar and its component count. */
+export function acceptsPhysicalBorderValue(property: string, source: string): boolean {
+  const name = property.trim().toLowerCase();
+  if (!physicalBorderProperties.has(name)) return false;
+  const value = source.trim();
+  if (/^(inherit|initial|unset|revert|revert-layer)$/i.test(value)) return true;
+  if (/\bvar\s*\(/i.test(value)) return isValidVarSubstitutionSyntax(value);
+  return expandPhysicalBorderValue(name, value) !== null;
+}
+
 /** Validate the existing physical margin, padding, and inset grammars. */
 export function acceptsPhysicalBoxValue(property: string, source: string): boolean {
   const name = property.trim().toLowerCase();

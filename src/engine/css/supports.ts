@@ -4,7 +4,7 @@ import { BUILTIN_COUNTER_STYLES, isCustomCounterStyleName } from './counter-styl
 import { parseImageSet } from './image-set';
 import { parseBorderImageCrossFade } from './image-functions';
 import { parseCssShapeFunction } from './shape-function';
-import { acceptsSizingValue, isCssPosition, isCssTransformOrigin, isSizingProperty, isValidVarSubstitutionSyntax, normalizeAppearance, normalizeColorScheme, parseColor, parseGradient, parseLengthValue, parseTransform, parseTransformMatrix4, resolveLength, splitTopLevel, splitWhitespaceTopLevel } from './values';
+import { acceptsPhysicalBorderValue, acceptsSizingValue, isCssPosition, isCssTransformOrigin, isPhysicalBorderProperty, isSizingProperty, isValidVarSubstitutionSyntax, normalizeAppearance, normalizeColorScheme, parseColor, parseGradient, parseLengthValue, parseTransform, parseTransformMatrix4, resolveLength, splitTopLevel, splitWhitespaceTopLevel } from './values';
 import { tokenizeCss } from './tokenizer';
 import { environmentSyntax } from './environment';
 import { isValidDeclarationValue } from './styledecl';
@@ -1015,6 +1015,7 @@ export function supportsDeclaration(property: string, rawValue: string): boolean
   if (name.startsWith('--')) return balancedValue(value);
   if (!hasSupportedProperty(name) && !isShorthand(name)) return false;
   if (env === 'valid') return balancedValue(value);
+  if (isPhysicalBorderProperty(name)) return balancedValue(value) && acceptsPhysicalBorderValue(name, value);
   if (['margin','padding','inset','margin-top','margin-right','margin-bottom','margin-left','padding-top','padding-right','padding-bottom','padding-left','top','right','bottom','left'].includes(name)) {
     return isValidDeclarationValue(name, value);
   }
@@ -1059,6 +1060,7 @@ export function supportsEngineDeclaration(property: string, rawValue: string): b
   if (name.startsWith('--')) return balancedValue(value);
   if (!hasSupportedProperty(name) && !isShorthand(name)) return false;
   if (env === 'valid') return balancedValue(value);
+  if (isPhysicalBorderProperty(name)) return balancedValue(value) && acceptsPhysicalBorderValue(name, value);
   if (['margin','padding','inset','margin-top','margin-right','margin-bottom','margin-left','padding-top','padding-right','padding-bottom','padding-left','top','right','bottom','left'].includes(name)) {
     return isValidDeclarationValue(name, value);
   }

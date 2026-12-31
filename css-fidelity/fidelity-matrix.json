@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "sourceDigest": "d9f263fc0f5680d738c08abe1575a6fe35e5e16f970057dcd4e84dd68e041da8",
+  "sourceDigest": "b0bd76c6ff24fb3ca6470f6cb31f630391e5ef00a26b16746fe4cccf55c4f564",
   "evidenceCaseCount": 23,
   "assertionCount": 50,
   "dimensions": [
@@ -15489,8 +15489,10 @@
     {
       "inventoryId": "canonical-longhand:margin-top",
       "dimension": "cascade-precedence",
-      "status": "PARTIAL",
-      "currentSubcases": [
+      "status": "UNTESTED",
+      "currentSubcases": [],
+      "historicalSubcases": [],
+      "staleSubcases": [
         {
           "assertionId": "current.run-52886749700.physical-box-cascade",
           "caseId": "current:run-52886749700:physical-box-shorthands",
@@ -15526,15 +15528,15 @@
           ]
         }
       ],
-      "historicalSubcases": [],
-      "staleSubcases": [],
       "reasons": []
     },
     {
       "inventoryId": "canonical-longhand:margin-top",
       "dimension": "computed-value",
-      "status": "PARTIAL",
-      "currentSubcases": [
+      "status": "UNTESTED",
+      "currentSubcases": [],
+      "historicalSubcases": [],
+      "staleSubcases": [
         {
           "assertionId": "current.run-52886749700.physical-box-computed-time-invalidation",
           "caseId": "current:run-52886749700:physical-box-shorthands",
@@ -15604,15 +15606,15 @@
           ]
         }
       ],
-      "historicalSubcases": [],
-      "staleSubcases": [],
       "reasons": []
     },
     {
       "inventoryId": "canonical-longhand:margin-top",
       "dimension": "css-supports",
-      "status": "PARTIAL",
-      "currentSubcases": [
+      "status": "UNTESTED",
+      "currentSubcases": [],
+      "historicalSubcases": [],
+      "staleSubcases": [
         {
           "assertionId": "current.run-52886749700.physical-box-css-supports",
           "caseId": "current:run-52886749700:physical-box-shorthands",
@@ -15644,8 +15646,6 @@
           ]
         }
       ],
-      "historicalSubcases": [],
-      "staleSubcases": [],
       "reasons": []
     },
     {
@@ -15696,8 +15696,10 @@
     {
       "inventoryId": "canonical-longhand:margin-top",
       "dimension": "parse-validation",
-      "status": "PARTIAL",
-      "currentSubcases": [
+      "status": "UNTESTED",
+      "currentSubcases": [],
+      "historicalSubcases": [],
+      "staleSubcases": [
         {
           "assertionId": "current.run-52886749700.physical-box-declaration-validation",
           "caseId": "current:run-52886749700:physical-box-shorthands",
@@ -15725,8 +15727,6 @@
           ]
         }
       ],
-      "historicalSubcases": [],
-      "staleSubcases": [],
       "reasons": []
     },
     {
@@ -19180,8 +19180,10 @@
     {
       "inventoryId": "canonical-longhand:padding-left",
       "dimension": "cascade-precedence",
-      "status": "PARTIAL",
-      "currentSubcases": [
+      "status": "UNTESTED",
+      "currentSubcases": [],
+      "historicalSubcases": [],
+      "staleSubcases": [
         {
           "assertionId": "current.run-52886749700.physical-box-cascade",
           "caseId": "current:run-52886749700:physical-box-shorthands",
@@ -19217,15 +19219,15 @@
           ]
         }
       ],
-      "historicalSubcases": [],
-      "staleSubcases": [],
       "reasons": []
     },
     {
       "inventoryId": "canonical-longhand:padding-left",
       "dimension": "computed-value",
-      "status": "PARTIAL",
-      "currentSubcases": [
+      "status": "UNTESTED",
+      "currentSubcases": [],
+      "historicalSubcases": [],
+      "staleSubcases": [
         {
           "assertionId": "current.run-52886749700.physical-box-computed-time-invalidation",
           "caseId": "current:run-52886749700:physical-box-shorthands",
@@ -19295,15 +19297,15 @@
           ]
         }
       ],
-      "historicalSubcases": [],
-      "staleSubcases": [],
       "reasons": []
     },
     {
       "inventoryId": "canonical-longhand:padding-left",
       "dimension": "css-supports",
-      "status": "PARTIAL",
-      "currentSubcases": [
+      "status": "UNTESTED",
+      "currentSubcases": [],
+      "historicalSubcases": [],
+      "staleSubcases": [
         {
           "assertionId": "current.run-52886749700.physical-box-css-supports",
           "caseId": "current:run-52886749700:physical-box-shorthands",
@@ -19335,8 +19337,6 @@
           ]
         }
       ],
-      "historicalSubcases": [],
-      "staleSubcases": [],
       "reasons": []
     },
     {
@@ -19387,8 +19387,10 @@
     {
       "inventoryId": "canonical-longhand:padding-left",
       "dimension": "parse-validation",
-      "status": "PARTIAL",
-      "currentSubcases": [
+      "status": "UNTESTED",
+      "currentSubcases": [],
+      "historicalSubcases": [],
+      "staleSubcases": [
         {
           "assertionId": "current.run-52886749700.physical-box-declaration-validation",
           "caseId": "current:run-52886749700:physical-box-shorthands",
@@ -19416,8 +19418,6 @@
           ]
         }
       ],
-      "historicalSubcases": [],
-      "staleSubcases": [],
       "reasons": []
     },
     {
@@ -25174,8 +25174,10 @@
     {
       "inventoryId": "canonical-longhand:top",
       "dimension": "cascade-precedence",
-      "status": "PARTIAL",
-      "currentSubcases": [
+      "status": "UNTESTED",
+      "currentSubcases": [],
+      "historicalSubcases": [],
+      "staleSubcases": [
         {
           "assertionId": "current.run-52886749700.physical-box-cascade",
           "caseId": "current:run-52886749700:physical-box-shorthands",
@@ -25211,15 +25213,15 @@
           ]
         }
       ],
-      "historicalSubcases": [],
-      "staleSubcases": [],
       "reasons": []
     },
     {
       "inventoryId": "canonical-longhand:top",
       "dimension": "computed-value",
-      "status": "PARTIAL",
-      "currentSubcases": [
+      "status": "UNTESTED",
+      "currentSubcases": [],
+      "historicalSubcases": [],
+      "staleSubcases": [
         {
           "assertionId": "current.run-52886749700.physical-box-computed-time-invalidation",
           "caseId": "current:run-52886749700:physical-box-shorthands",
@@ -25289,15 +25291,15 @@
           ]
         }
       ],
-      "historicalSubcases": [],
-      "staleSubcases": [],
       "reasons": []
     },
     {
       "inventoryId": "canonical-longhand:top",
       "dimension": "css-supports",
-      "status": "PARTIAL",
-      "currentSubcases": [
+      "status": "UNTESTED",
+      "currentSubcases": [],
+      "historicalSubcases": [],
+      "staleSubcases": [
         {
           "assertionId": "current.run-52886749700.physical-box-css-supports",
           "caseId": "current:run-52886749700:physical-box-shorthands",
@@ -25329,8 +25331,6 @@
           ]
         }
       ],
-      "historicalSubcases": [],
-      "staleSubcases": [],
       "reasons": []
     },
     {
@@ -25381,8 +25381,10 @@
     {
       "inventoryId": "canonical-longhand:top",
       "dimension": "parse-validation",
-      "status": "PARTIAL",
-      "currentSubcases": [
+      "status": "UNTESTED",
+      "currentSubcases": [],
+      "historicalSubcases": [],
+      "staleSubcases": [
         {
           "assertionId": "current.run-52886749700.physical-box-declaration-validation",
           "caseId": "current:run-52886749700:physical-box-shorthands",
@@ -25410,8 +25412,6 @@
           ]
         }
       ],
-      "historicalSubcases": [],
-      "staleSubcases": [],
       "reasons": []
     },
     {
@@ -39390,8 +39390,10 @@
     {
       "inventoryId": "shorthand:inset",
       "dimension": "cascade-precedence",
-      "status": "PARTIAL",
-      "currentSubcases": [
+      "status": "UNTESTED",
+      "currentSubcases": [],
+      "historicalSubcases": [],
+      "staleSubcases": [
         {
           "assertionId": "current.run-52886749700.physical-box-cascade",
           "caseId": "current:run-52886749700:physical-box-shorthands",
@@ -39427,15 +39429,15 @@
           ]
         }
       ],
-      "historicalSubcases": [],
-      "staleSubcases": [],
       "reasons": []
     },
     {
       "inventoryId": "shorthand:inset",
       "dimension": "computed-value",
-      "status": "PARTIAL",
-      "currentSubcases": [
+      "status": "UNTESTED",
+      "currentSubcases": [],
+      "historicalSubcases": [],
+      "staleSubcases": [
         {
           "assertionId": "current.run-52886749700.physical-box-computed-time-invalidation",
           "caseId": "current:run-52886749700:physical-box-shorthands",
@@ -39505,15 +39507,15 @@
           ]
         }
       ],
-      "historicalSubcases": [],
-      "staleSubcases": [],
       "reasons": []
     },
     {
       "inventoryId": "shorthand:inset",
       "dimension": "css-supports",
-      "status": "PARTIAL",
-      "currentSubcases": [
+      "status": "UNTESTED",
+      "currentSubcases": [],
+      "historicalSubcases": [],
+      "staleSubcases": [
         {
           "assertionId": "current.run-52886749700.physical-box-css-supports",
           "caseId": "current:run-52886749700:physical-box-shorthands",
@@ -39545,8 +39547,6 @@
           ]
         }
       ],
-      "historicalSubcases": [],
-      "staleSubcases": [],
       "reasons": []
     },
     {
@@ -39597,8 +39597,10 @@
     {
       "inventoryId": "shorthand:inset",
       "dimension": "parse-validation",
-      "status": "PARTIAL",
-      "currentSubcases": [
+      "status": "UNTESTED",
+      "currentSubcases": [],
+      "historicalSubcases": [],
+      "staleSubcases": [
         {
           "assertionId": "current.run-52886749700.physical-box-declaration-validation",
           "caseId": "current:run-52886749700:physical-box-shorthands",
@@ -39626,8 +39628,6 @@
           ]
         }
       ],
-      "historicalSubcases": [],
-      "staleSubcases": [],
       "reasons": []
     },
     {
@@ -39876,8 +39876,10 @@
     {
       "inventoryId": "shorthand:margin",
       "dimension": "cascade-precedence",
-      "status": "PARTIAL",
-      "currentSubcases": [
+      "status": "UNTESTED",
+      "currentSubcases": [],
+      "historicalSubcases": [],
+      "staleSubcases": [
         {
           "assertionId": "current.run-52886749700.physical-box-cascade",
           "caseId": "current:run-52886749700:physical-box-shorthands",
@@ -39913,15 +39915,15 @@
           ]
         }
       ],
-      "historicalSubcases": [],
-      "staleSubcases": [],
       "reasons": []
     },
     {
       "inventoryId": "shorthand:margin",
       "dimension": "computed-value",
-      "status": "PARTIAL",
-      "currentSubcases": [
+      "status": "UNTESTED",
+      "currentSubcases": [],
+      "historicalSubcases": [],
+      "staleSubcases": [
         {
           "assertionId": "current.run-52886749700.physical-box-computed-time-invalidation",
           "caseId": "current:run-52886749700:physical-box-shorthands",
@@ -39991,15 +39993,15 @@
           ]
         }
       ],
-      "historicalSubcases": [],
-      "staleSubcases": [],
       "reasons": []
     },
     {
       "inventoryId": "shorthand:margin",
       "dimension": "css-supports",
-      "status": "PARTIAL",
-      "currentSubcases": [
+      "status": "UNTESTED",
+      "currentSubcases": [],
+      "historicalSubcases": [],
+      "staleSubcases": [
         {
           "assertionId": "current.run-52886749700.physical-box-css-supports",
           "caseId": "current:run-52886749700:physical-box-shorthands",
@@ -40031,8 +40033,6 @@
           ]
         }
       ],
-      "historicalSubcases": [],
-      "staleSubcases": [],
       "reasons": []
     },
     {
@@ -40083,8 +40083,10 @@
     {
       "inventoryId": "shorthand:margin",
       "dimension": "parse-validation",
-      "status": "PARTIAL",
-      "currentSubcases": [
+      "status": "UNTESTED",
+      "currentSubcases": [],
+      "historicalSubcases": [],
+      "staleSubcases": [
         {
           "assertionId": "current.run-52886749700.physical-box-declaration-validation",
           "caseId": "current:run-52886749700:physical-box-shorthands",
@@ -40112,8 +40114,6 @@
           ]
         }
       ],
-      "historicalSubcases": [],
-      "staleSubcases": [],
       "reasons": []
     },
     {
@@ -40605,8 +40605,10 @@
     {
       "inventoryId": "shorthand:padding",
       "dimension": "cascade-precedence",
-      "status": "PARTIAL",
-      "currentSubcases": [
+      "status": "UNTESTED",
+      "currentSubcases": [],
+      "historicalSubcases": [],
+      "staleSubcases": [
         {
           "assertionId": "current.run-52886749700.physical-box-cascade",
           "caseId": "current:run-52886749700:physical-box-shorthands",
@@ -40642,15 +40644,15 @@
           ]
         }
       ],
-      "historicalSubcases": [],
-      "staleSubcases": [],
       "reasons": []
     },
     {
       "inventoryId": "shorthand:padding",
       "dimension": "computed-value",
-      "status": "PARTIAL",
-      "currentSubcases": [
+      "status": "UNTESTED",
+      "currentSubcases": [],
+      "historicalSubcases": [],
+      "staleSubcases": [
         {
           "assertionId": "current.run-52886749700.physical-box-computed-time-invalidation",
           "caseId": "current:run-52886749700:physical-box-shorthands",
@@ -40720,15 +40722,15 @@
           ]
         }
       ],
-      "historicalSubcases": [],
-      "staleSubcases": [],
       "reasons": []
     },
     {
       "inventoryId": "shorthand:padding",
       "dimension": "css-supports",
-      "status": "PARTIAL",
-      "currentSubcases": [
+      "status": "UNTESTED",
+      "currentSubcases": [],
+      "historicalSubcases": [],
+      "staleSubcases": [
         {
           "assertionId": "current.run-52886749700.physical-box-css-supports",
           "caseId": "current:run-52886749700:physical-box-shorthands",
@@ -40760,8 +40762,6 @@
           ]
         }
       ],
-      "historicalSubcases": [],
-      "staleSubcases": [],
       "reasons": []
     },
     {
@@ -40812,8 +40812,10 @@
     {
       "inventoryId": "shorthand:padding",
       "dimension": "parse-validation",
-      "status": "PARTIAL",
-      "currentSubcases": [
+      "status": "UNTESTED",
+      "currentSubcases": [],
+      "historicalSubcases": [],
+      "staleSubcases": [
         {
           "assertionId": "current.run-52886749700.physical-box-declaration-validation",
           "caseId": "current:run-52886749700:physical-box-shorthands",
@@ -40841,8 +40843,6 @@
           ]
         }
       ],
-      "historicalSubcases": [],
-      "staleSubcases": [],
       "reasons": []
     },
     {
