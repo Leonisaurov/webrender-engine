@@ -72,6 +72,22 @@ do
       if s.kind == "buffer" then return bytes(s,0,s.n) end
       return bytes(states[s.buffer],s.offset,s.size)
     end
+    -- Exact, bounded shortcut for a proved pure Uint8Array comparison.
+    -- Return JS null for other receivers or large buffers; the translated
+    -- original loop is still executed in that case. No host calls, no copies.
+    _G.__AuroraEqualArrayBuffers=J.sinReceptor(function(a,b)
+      local x,y=states[a],states[b]
+      if not x or not y or x.kind~="buffer" or y.kind~="buffer" or math.max(x.n,y.n)>1024*1024 then return J.NULO end
+      if x.n~=y.n then return false end
+      if a==b then return true end
+      for offset=0,x.n-1,PAGE do
+        local p,n=offset//PAGE,math.min(PAGE,x.n-offset)
+        local left,right=x.pages[p] or ZERO,y.pages[p] or ZERO
+        if n==PAGE then if left~=right then return false end
+        elseif left:sub(1,n)~=right:sub(1,n) then return false end
+      end
+      return true
+    end)
     -- Native readback into existing array/buffer: relative byte offset; never
     -- writes outside a view, preserving aliasing of underlying memory.
     function J.bufferWriteBytes(v,raw,offset)
@@ -108,6 +124,12 @@ do
       local s=state(v,"typed")
       if i<0 or i>=s.n or i%1~=0 then return nil end
       local w=s.spec[2]
+      if w==1 then
+        local offset=s.offset+i;local raw=states[s.buffer].pages[offset//PAGE] or ZERO
+        local value=raw:byte(offset%PAGE+1)
+        if s.name=="Int8Array" and value>=128 then return value-256 end
+        return value
+      end
       return decode(s.spec,bytes(states[s.buffer],s.offset+i*w,w),true)
     end
     local function write(v,i,x)

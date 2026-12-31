@@ -244,7 +244,32 @@ try{
  assert.equal(result.ok,true,result.message);
  assert.equal(result.runtime,'seis-js-lua-async-binary-v1');
  assert.match(result.code,/J.installAuroraAsyncHost/);
- for(const extra of ['\neval("1")','\nvar denied={__proto__:1}','\nvar denied=new RegExp(".*")','\nsecretGlobal=3']){
+ // The original pure equality loop is actually lowered, never a guessed
+ // equality for arbitrary receivers or modified source.
+ assert.match(result.code,/__AuroraEqualArrayBuffers/);
+ const modified=await workerConvert(adaptiveSource.replace('if(x[i]!==y[i])return false','if(x[i]===y[i])return false'));
+ assert.equal(modified.ok,true,modified.message);
+ assert.doesNotMatch(modified.code,/__AuroraEqualArrayBuffers/);
+ await load(binaryGuestPrelude+'\n'+String.raw`
+ local equal=__AuroraEqualArrayBuffers
+ local zero=J.nuevo(ArrayBuffer,513)
+ local another=J.bufferFromBytes(string.rep("\0",513))
+ assert(equal(zero,another)==true)
+ J.bufferWriteBytes(another,string.char(255),512)
+ assert(equal(zero,another)==false)
+ assert(equal(zero,J.nuevo(ArrayBuffer,512))==false)
+ assert(equal(zero,J.nuevo(Uint8Array,513))==J.NULO)
+ assert(equal(zero,zero)==true)
+ local typed=J.nuevo(Uint8Array,another)
+ assert(J.prop(typed,512)==255 and J.prop(typed,511)==0)
+ local signed=J.nuevo(Int8Array,another)
+ assert(J.prop(signed,512)==-1)
+ print("BINARY_EQUALITY_EXACT_BOUNDED_OK")
+ `,'lua');
+ await page.waitForFunction(()=>window.__ENGINE__.consoleEntries.some(e=>e.parts.map(String).join(' ').includes('BINARY_EQUALITY_EXACT_BOUNDED_OK')),null,{timeout:10000});
+ assert.deepEqual((await logs()).filter(x=>x.level==='error'),[]);
+
+ for(const extra of ['\neval("1")','\nvar denied={__proto__:1}','\nvar denied=new RegExp(".*")','\nsecretGlobal=3','\nvar __AuroraEqualArrayBuffers=0']){
    assert.equal((await workerConvert(adaptiveSource+extra)).ok,false,'adaptive profile must refuse '+extra);
  }
  const stats=()=>page.evaluate(()=>{

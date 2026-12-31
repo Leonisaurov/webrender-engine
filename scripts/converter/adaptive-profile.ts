@@ -1,7 +1,7 @@
 /** Bounded, editable manifest/media profile, separate from the general host
  * preflight. This admits the same native media APIs in both guest VMs;
  * the Lua bridge enforces every host access and rejects unsupported patterns. */
-import type {JProgram} from './vendor/jsParser.ts';
+import {parseJs,type JProgram} from './vendor/jsParser.ts';
 import {GLOBALES_JS,marcarAmbitos} from './vendor/jsScopes.ts';
 import {resolveHostRegexLiteral} from './vendor/hostRegexProfile.ts';
 import {traducir} from './vendor/jsToLua.ts';
@@ -11,6 +11,29 @@ const keys=new Set('addEventListener addSourceBuffer appendBuffer apply arrayBuf
 const nodes=new Set('decl name str call member null arr bool num fn expr assign un new bin return cond seqTag if throw regex forof block obj paren for upd logic try empty break continue'.split(' '));
 function walk(x:any,fn:(x:any)=>void){if(!x||typeof x!=='object')return;if(Array.isArray(x)){x.forEach(v=>walk(v,fn));return;}fn(x);for(const [key,value] of Object.entries(x))if(key!=='src'&&key!=='fuente')walk(value,fn);}
 function refuse(reason:string,line=0):never{throw new Error('Perfil de manifest multimedia: '+reason+(line?' (línea '+line+')':''));}
+
+const fastHelper='__AuroraEqualArrayBuffers';
+const equality='(a,b)=>{if(a.byteLength!==b.byteLength)return false;var x=new Uint8Array(a),y=new Uint8Array(b);for(var i=0;i<x.length;i++)if(x[i]!==y[i])return false;return true}';
+const metadata=new Set(['line','raw','src','fuente','pos','end']);
+function normalize(x:any):any{
+ if(Array.isArray(x))return x.map(normalize);
+ if(x&&typeof x==='object')return Object.fromEntries(Object.entries(x).filter(([k])=>!metadata.has(k)).sort(([a],[b])=>a.localeCompare(b)).map(([k,v])=>[k,normalize(v)]));
+ return x;
+}
+const parseEquality=(source:string)=>(parseJs('var equal='+source+';').body[0] as any).decls[0].init;
+const exactEquality=JSON.stringify(normalize(parseEquality(equality)));
+function lowerPureByteEquality(program:JProgram){
+ // Preserve the original function and non-ArrayBuffer path. Only the proven
+ // pure Uint8Array equality loop gets the bounded byte-page comparison.
+ // User code cannot bind or call the injected intrinsic.
+ walk(program,node=>{
+   if(node.k!=='fn'||JSON.stringify(normalize(node))!==exactEquality)return;
+   const prefix='var __auroraFastBufferEquality='+fastHelper+'(a,b);if(__auroraFastBufferEquality!==null)return __auroraFastBufferEquality;';
+   const fast=parseEquality(equality.replace('=>{','=>{'+prefix));
+   node.body=fast.body;
+ });
+}
+
 export function hasAdaptiveManifestProfile(program:JProgram):boolean{
  let found=false;walk(program,x=>{if(x.k==='regex'&&resolveHostRegexLiteral(profile,x.src,x.flags))found=true;});return found;
 }
@@ -24,6 +47,7 @@ export function translateAdaptiveManifest(program:JProgram){
  const index=(x:any)=>x?.k==='num'&&Number.isSafeInteger(x.v)&&x.v>=0&&x.v<=1_000_000||x?.k==='name'&&declaredIndices.get(x.name)===true||x?.k==='upd'&&['++','--'].includes(x.op)&&x.e?.k==='name'&&declaredIndices.get(x.e.name)===true;
  walk(program,x=>{
   if(!x.k)return;
+  if((x.k==='name'||x.k==='fn')&&x.name===fastHelper)refuse('Nombre reservado para optimización interna.',x.line);
   if(!nodes.has(x.k)||x.k==='seqTag'&&x.tag!=='await')refuse('Construcción no incluida: '+(x.tag||x.k),x.line);
   if(x.k==='fn'&&(x.generator||x.usaThis||x.usaArguments||x.name&&globals.has(x.name)))refuse('Función no admitida.',x.line);
   if(x.k==='regex'&&!resolveHostRegexLiteral(profile,x.src,x.flags))refuse('Literal RegExp no admitido.',x.line);
@@ -55,6 +79,7 @@ export function translateAdaptiveManifest(program:JProgram){
   const marks=marcarAmbitos(program.body,new Set<object>(),undefined,writes);
   if(writes.size)refuse('Escritura a otros globales no admitida.');
   for(const [node,mark] of marks)if(mark==='noDeclerada')refuse('Global no admitido: '+(node as any).name,(node as any).line);
+  lowerPureByteEquality(program);GLOBALES_JS.add(fastHelper);
   return traducir(program,{hostAsync:true,hostFunctionScope:true,hostRegexProfile:profile});
  }finally{GLOBALES_JS.clear();old.forEach(n=>GLOBALES_JS.add(n));}
 }
