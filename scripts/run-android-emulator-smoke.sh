@@ -7,7 +7,7 @@ rm -f "$output_dir/aurora-native-graphics-ab.json" "$output_dir/aurora-native-gr
   "$output_dir/aurora-native-graphics-ab-summary.json" "$output_dir/graphics-ab-run-links.txt" \
   "$output_dir/aurora-native-graphics-ab.sha256"
 finish_graphics_artifacts() {
-  local status=$?
+  local status="${1:-$?}"
   python3 - "$output_dir/aurora-native-graphics-ab-summary.json" "$status" "${GITHUB_SHA:-unknown}" \
     "${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY:-Leonisaurov/webrender-engine}/actions/runs/${GITHUB_RUN_ID:-unknown}" <<'PY'
 import json,sys
@@ -26,7 +26,6 @@ PY
   if ((${#files[@]})); then sha256sum "${files[@]}" > "$output_dir/aurora-native-graphics-ab.sha256" || true; fi
   return "$status"
 }
-trap finish_graphics_artifacts EXIT
 fixture_root="$output_dir/http-fixtures"
 rm -rf "$fixture_root"
 mkdir -p "$fixture_root"
@@ -91,6 +90,7 @@ cleanup() {
   timeout 30s adb logcat -d -t 20000 > "$output_dir/logcat-on-exit.txt" 2>&1 || true
   kill "$fixture_server_pid" 2>/dev/null || true
   kill "$cors_server_pid" 2>/dev/null || true
+  finish_graphics_artifacts "$status" || true
   exit "$status"
 }
 trap cleanup EXIT
