@@ -40,7 +40,7 @@ def main() -> int:
                    for line in log.splitlines() if "js1dAndroidBenchmark=" in line), None)
     if record is None:
         raise SystemExit("instrumentation output has no js1dAndroidBenchmark result")
-    match = re.search(r"JS1D_NATIVE_CLASSLIST:([^:]+):([^:]*):(\[[^\]]*\]):COLD_MS=([0-9.eE+-]+):CANCELLED_TIMER_RAN=(true|false)", record)
+    match = re.search(r"JS1D_NATIVE_CLASSLIST:([^:]+):([^:]*):(\[[^\]]*\]):COLD_MS=([0-9.eE+-]+):REACQUIRED_CLASSLIST_OK=(true|false):CANCELLED_TIMER_RAN=(true|false)", record)
     if not match:
         raise SystemExit("native benchmark result did not match the expected fixture schema")
     raw = [float(value) for value in json.loads(match.group(3))]
@@ -75,7 +75,8 @@ def main() -> int:
             "inputFixtureSha256": sha256(fixture_bytes),
             "classListIdentity": "js1dClassListIdentity=JS1D_CLASSLIST_IDENTITY_OK" in log,
             "promiseAndMicrotaskOrder": match.group(2),
-            "cancelledTimerRan": match.group(5) == "true",
+            "reacquiredClassListSawMutation": match.group(6) == "true",
+            "cancelledTimerRan": match.group(7) == "true",
         },
         "samples": {
             "coldMs": float(match.group(4)),

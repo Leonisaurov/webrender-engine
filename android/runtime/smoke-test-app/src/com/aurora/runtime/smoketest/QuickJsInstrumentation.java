@@ -1179,6 +1179,7 @@ public final class QuickJsInstrumentation extends Instrumentation {
             if (!domTokenSummary.contains("JS1D_NATIVE_CLASSLIST:hit")
                     || !domTokenSummary.contains("promise,microtask:")
                     || !domTokenSummary.contains("js1d-bench")
+                    || !domTokenSummary.contains("REACQUIRED_CLASSLIST_OK=true")
                     || !domTokenSummary.contains("CANCELLED_TIMER_RAN=false")) {
                 throw new AssertionError("JS-1D native classList mutation, Promise/queueMicrotask order or benchmark evidence was missing: " + domTokenSummary);
             }

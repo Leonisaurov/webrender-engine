@@ -41,7 +41,7 @@ class AuroraFixtureHandler(SimpleHTTPRequestHandler):
                 b'Promise.resolve().then(()=>order.push("promise"));queueMicrotask(()=>order.push("microtask"));out.textContent="JS1D_JOBS_QUEUED";'
                 b'const cancelled=setTimeout(()=>order.push("cancelled"),1000);setTimeout(function(){clearTimeout(cancelled);const samples=[];for(let batch=0;batch<9;batch++){const start=performance.now();'
                 b'for(let i=0;i<80;i++)tokens.toggle("js1d-bench",Boolean(i&1));button.getBoundingClientRect();samples.push(performance.now()-start);}'
-                b'out.textContent="JS1D_NATIVE_CLASSLIST:"+tokens.value+":"+order.join(",")+":"+JSON.stringify(samples)+":COLD_MS="+coldClassListMs+":CANCELLED_TIMER_RAN="+order.includes("cancelled");},0);out.textContent="JS1D_TIMER_QUEUED";'
+                b'out.textContent="JS1D_NATIVE_CLASSLIST:"+button.classList.value+":"+order.join(",")+":"+JSON.stringify(samples)+":COLD_MS="+coldClassListMs+":REACQUIRED_CLASSLIST_OK="+button.classList.contains("hit")+":CANCELLED_TIMER_RAN="+order.includes("cancelled");},0);out.textContent="JS1D_TIMER_QUEUED";'
                 b'}catch(error){out.textContent="JS1D_SETUP_ERROR:"+error.name+":"+error.message;throw error;}throw new Error("expected callback diagnostic");},{once:true});})();</script>'
                 b'</body></html>'
             )
