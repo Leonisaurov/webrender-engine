@@ -184,36 +184,139 @@ let historyDraft = '';
 const completions = $('#console-completions');
 let suggestionItems: string[] = [];
 let suggestionIndex = 0;
-let suggestionRange = {start: 0, end: 0};
+let suggestionRange = {start:0,end:0};
+type SuggestionToken = {
+  owner:RenderEngine; doc:unknown; language:'javascript'|'lua'; path:string[]; pathKey:string;
+  prefix:string; value:string; caret:number; start:number; end:number; revision:number;
+};
 let suggestionRequest = 0;
 let suggestionTimer: number | undefined;
+let suggestionToken: SuggestionToken | null = null;
+let queuedSuggestion: SuggestionToken | null = null;
+let queryInFlight = false;
+let optionSerial = 0;
+let popupWidth = 126;
+let popupSide: 'up'|'down'|null = null;
+const suggestionCache = new Map<string,string[]>();
 const activeHistory = () => consoleHistory[consoleLanguage.value as 'javascript' | 'lua'];
-function closeSuggestions() {
-  suggestionRequest++;
-  window.clearTimeout(suggestionTimer);
-  suggestionItems = [];
-  completions.hidden = true;
+function hideSuggestionList() {
+  suggestionItems=[];
+  suggestionIndex=0;
+  if(!completions.hidden)completions.hidden=true;
   completions.replaceChildren();
+  completions.removeAttribute('aria-busy');
   consoleCommand.setAttribute('aria-expanded','false');
   consoleCommand.removeAttribute('aria-activedescendant');
+}
+function closeSuggestions() {
+  suggestionRequest++;
+  window.clearTimeout(suggestionTimer);suggestionTimer=undefined;
+  suggestionToken=null;queuedSuggestion=null;
+  suggestionCache.clear();popupWidth=126;popupSide=null;
+  hideSuggestionList();
+}
+function sameSuggestionScope(a:SuggestionToken,b:SuggestionToken) {
+  return a.owner===b.owner && a.doc===b.doc && a.language===b.language &&
+    a.pathKey===b.pathKey && a.start===b.start;
+}
+function suggestionIsCurrent(token:SuggestionToken) {
+  return suggestionToken===token && token.revision===suggestionRequest && token.owner===engine &&
+    token.doc===engine?.document && engine.ready && !consoleRun.disabled &&
+    token.value===consoleCommand.value && token.caret===consoleCommand.selectionStart &&
+    token.caret===consoleCommand.selectionEnd && token.language===consoleLanguage.value &&
+    document.activeElement===consoleCommand &&
+    (token.language!=='javascript'||engine.pageScripting.javascript||hasManualJs());
 }
 function selectSuggestion(index: number) {
   if (!suggestionItems.length) return;
   suggestionIndex = (index + suggestionItems.length) % suggestionItems.length;
-  [...completions.children].forEach((node, i) => node.setAttribute('aria-selected', String(i === suggestionIndex)));
+  [...completions.children].forEach((node, i) => {
+    const selected=String(i===suggestionIndex);
+    if(node.getAttribute('aria-selected')!==selected)node.setAttribute('aria-selected',selected);
+  });
   const selected = completions.children[suggestionIndex] as HTMLElement;
-  consoleCommand.setAttribute('aria-activedescendant',selected.id);
+  if(consoleCommand.getAttribute('aria-activedescendant')!==selected.id)
+    consoleCommand.setAttribute('aria-activedescendant',selected.id);
   const itemBox=selected.getBoundingClientRect(), listBox=completions.getBoundingClientRect();
   if(itemBox.top<listBox.top)completions.scrollTop-=listBox.top-itemBox.top;
   else if(itemBox.bottom>listBox.bottom)completions.scrollTop+=itemBox.bottom-listBox.bottom;
 }
 function acceptSuggestion(index = suggestionIndex) {
-  const name = suggestionItems[index];
-  if (!name) return;
-  consoleCommand.setRangeText(name,suggestionRange.start,suggestionRange.end,'end');
+  const name = suggestionItems[index],token=suggestionToken;
+  if (!name||!token||!suggestionIsCurrent(token)||!name.startsWith(token.prefix))return;
+  consoleCommand.setRangeText(name,token.start,token.end,'end');
   closeSuggestions();
   resizePrompt();
   consoleCommand.focus();
+}
+// Keep option DOM identity, selection and scroll while the guest lookup catches
+// up. Only show names actually returned by safe guest introspection.
+function renderSuggestions(items:string[],pending=false) {
+  const previous=suggestionItems[suggestionIndex];
+  const oldScroll=completions.scrollTop;
+  suggestionItems=items;
+  const existing=new Map([...completions.querySelectorAll<HTMLElement>('[data-completion]')]
+    .map(node=>[node.dataset.completion!,node]));
+  for(const [name,node] of existing)if(!items.includes(name))node.remove();
+  const pendingNode=completions.querySelector('.completion-pending');
+  if(items.length)pendingNode?.remove();
+  for(const [index,item] of items.entries()){
+    let option=existing.get(item);
+    if(!option){
+      option=document.createElement('div');option.id='console-suggestion-'+(++optionSerial);
+      option.dataset.completion=item;option.setAttribute('role','option');option.textContent=item;
+      option.addEventListener('pointerdown',event=>event.preventDefault());
+      option.addEventListener('pointermove',()=>{const i=suggestionItems.indexOf(item);if(i>=0)selectSuggestion(i);});
+      option.addEventListener('click',()=>{const i=suggestionItems.indexOf(item);if(i>=0)acceptSuggestion(i);});
+    }
+    if(completions.children[index]!==option)completions.insertBefore(option,completions.children[index]??null);
+  }
+  if(!items.length){
+    if(!pending||completions.hidden){hideSuggestionList();return;}
+    // A bounded previous lookup can omit names for a narrower prefix. Keep the
+    // existing surface, but never present an unrelated/stale option as valid.
+    if(!pendingNode){
+      const message=document.createElement('div');message.className='completion-pending';
+      message.setAttribute('role','option');message.setAttribute('aria-disabled','true');
+      message.textContent='Buscando…';completions.append(message);
+    }
+    consoleCommand.removeAttribute('aria-activedescendant');
+  }
+  if(completions.hidden)completions.hidden=false;
+  if(consoleCommand.getAttribute('aria-expanded')!=='true')consoleCommand.setAttribute('aria-expanded','true');
+  if(pending){if(completions.getAttribute('aria-busy')!=='true')completions.setAttribute('aria-busy','true');}
+  else completions.removeAttribute('aria-busy');
+  positionSuggestions();
+  completions.scrollTop=oldScroll;
+  if(items.length)selectSuggestion(Math.max(0,items.indexOf(previous)));
+}
+function cachedMatches(prefix:string):string[]{
+  return [...new Set([...suggestionCache.values()].flat().filter(name=>name.startsWith(prefix)))]
+    .sort().slice(0,40);
+}
+async function flushSuggestionQuery(){
+  if(queryInFlight||!queuedSuggestion)return;
+  const token=queuedSuggestion;queuedSuggestion=null;
+  if(!suggestionIsCurrent(token))return;
+  queryInFlight=true;
+  try{
+    const names=await token.owner.completeConsole(token.language,token.path,token.prefix,isPlayground&&hasManualJs());
+    if(!suggestionIsCurrent(token))return;
+    const safe=names.filter(name=>name.startsWith(token.prefix));
+    suggestionCache.set(token.prefix,safe);
+    while(suggestionCache.size>8)suggestionCache.delete(suggestionCache.keys().next().value!);
+    // Exact identifiers are valid completion choices, never implicit execution.
+    renderSuggestions(safe.slice(0,40));
+  }catch{
+    if(suggestionIsCurrent(token)){
+      const cached=cachedMatches(token.prefix);
+      renderSuggestions(cached);
+    }
+  }finally{
+    queryInFlight=false;
+    // Only one guest query runs at once; the latest pending token wins.
+    if(queuedSuggestion&&suggestionTimer===undefined)void flushSuggestionQuery();
+  }
 }
 function resizePrompt() {
   consoleCommand.style.height = 'auto';
@@ -221,7 +324,7 @@ function resizePrompt() {
 }
 // Caret geometry mirrors only the host textarea's own text, not the guest DOM.
 function positionSuggestions() {
-  if (completions.hidden || !suggestionItems.length) return;
+  if (completions.hidden) return;
   const field = consoleCommand.getBoundingClientRect();
   const scroll = consoleOutput.getBoundingClientRect();
   if (field.bottom <= scroll.top || field.top >= scroll.bottom || !field.width) {
@@ -250,11 +353,14 @@ function positionSuggestions() {
   const vw=viewport?.width??window.innerWidth, vh=viewport?.height??window.innerHeight;
   const vx=viewport?.offsetLeft??0, vy=viewport?.offsetTop??0;
   const gap=4, availableWidth=Math.max(80,vw-2*gap);
-  const desiredWidth=Math.max(126,Math.min(300,Math.max(...suggestionItems.map(i=>i.length))*7.1+28));
-  completions.style.width=Math.min(availableWidth,desiredWidth)+'px';
+  popupWidth=Math.max(popupWidth,Math.min(300,Math.max(0,...suggestionItems.map(i=>i.length))*7.1+28));
+  completions.style.width=Math.min(availableWidth,popupWidth)+'px';
   const above=top-vy-gap, below=vy+vh-bottom-gap;
-  const desiredHeight=Math.min(194,suggestionItems.length*22+8);
-  const upward=below<desiredHeight && above>below;
+  const desiredHeight=Math.min(194,Math.max(1,suggestionItems.length)*22+8);
+  // Keep the side stable while a token is refined, unless it no longer fits.
+  const upward=popupSide==='up'?(above>=Math.min(desiredHeight,40)||above>=below):
+    popupSide==='down'?!(below>=Math.min(desiredHeight,40)||below>=above):below<desiredHeight&&above>below;
+  popupSide=upward?'up':'down';
   completions.style.maxHeight=Math.max(24,Math.min(desiredHeight,upward?above:below))+'px';
   const box=completions.getBoundingClientRect();
   completions.style.left=Math.max(vx+gap,Math.min(left,vx+vw-box.width-gap))+'px';
@@ -265,49 +371,40 @@ window.addEventListener('resize',positionSuggestions);
 window.visualViewport?.addEventListener('resize',positionSuggestions);
 window.visualViewport?.addEventListener('scroll',positionSuggestions);
 
-function requestSuggestions(immediate = false) {
-  closeSuggestions();
-  if (!engine || !consoleLanguage.value || consoleRun.disabled || consoleCommand.selectionStart !== consoleCommand.selectionEnd) return;
-  const before = consoleCommand.value.slice(0,consoleCommand.selectionStart);
-  // Only complete identifier/member tokens, not arbitrary expressions.
-  const match = before.match(/(?:^|[^\w.$:])((?:[$a-zA-Z_][\w$]*[.:])*)([$a-zA-Z_][\w$]*|)$/);
-  if (!match || (!match[1] && !match[2] && !immediate)) return;
-  const path = match[1].split(/[.:]/).filter(Boolean);
-  const prefix = match[2] || '';
-  if (path.length > 4 || before.length > 100000) return;
-  const start = consoleCommand.selectionStart - prefix.length;
-  const tail = consoleCommand.value.slice(consoleCommand.selectionStart).match(/^[\w$]*/)?.[0] ?? '';
-  const end = consoleCommand.selectionStart + tail.length;
-  const language = consoleLanguage.value as 'javascript' | 'lua';
-  if(language==='javascript' && !engine.pageScripting.javascript && !hasManualJs())return;
-  const owner = engine, value = consoleCommand.value, caret=consoleCommand.selectionStart, request = ++suggestionRequest;
-  const run = async () => {
-    try {
-      const items = await owner.completeConsole(language,path,prefix,isPlayground && hasManualJs());
-      if (request !== suggestionRequest || owner !== engine || value !== consoleCommand.value || caret!==consoleCommand.selectionStart || caret!==consoleCommand.selectionEnd || language !== consoleLanguage.value || document.activeElement !== consoleCommand) return;
-      suggestionItems = items.filter(item => item !== prefix).slice(0,40);
-      suggestionRange = {start,end};
-      if (!suggestionItems.length) return;
-      for (const [index,item] of suggestionItems.entries()) {
-        const option = document.createElement('div');
-        option.id = 'console-suggestion-' + index;
-        option.setAttribute('role','option');
-        option.textContent = item;
-        option.addEventListener('pointerdown',event => event.preventDefault());
-        option.addEventListener('pointermove',() => selectSuggestion(index));
-        option.addEventListener('click',() => acceptSuggestion(index));
-        completions.append(option);
-      }
-      completions.hidden = false;
-      consoleCommand.setAttribute('aria-expanded','true');
-      positionSuggestions();
-      selectSuggestion(0);
-    } catch { /* Completion never emits errors or evaluates a command. */ }
+function requestSuggestions(immediate=false) {
+  if(!engine?.ready||!consoleLanguage.value||consoleRun.disabled||consoleCommand.selectionStart!==consoleCommand.selectionEnd||
+      document.activeElement!==consoleCommand){closeSuggestions();return;}
+  const value=consoleCommand.value,caret=consoleCommand.selectionStart,before=value.slice(0,caret);
+  // Only complete identifier/member tokens; never evaluate the typed expression.
+  const match=before.match(/(?:^|[^\w.$:])((?:[$a-zA-Z_][\w$]*[.:])*)([$a-zA-Z_][\w$]*|)$/);
+  if(!match||(!match[1]&&!match[2]&&!immediate)){closeSuggestions();return;}
+  const path=match[1].split(/[.:]/).filter(Boolean),prefix=match[2]||'';
+  const language=consoleLanguage.value as 'javascript'|'lua';
+  if(path.length>4||before.length>100000||prefix.length>80||
+      (language==='javascript'&&!engine.pageScripting.javascript&&!hasManualJs())){
+    closeSuggestions();return;
+  }
+  const token:SuggestionToken={
+    owner:engine,doc:engine.document,language,path,pathKey:match[1],prefix,value,caret,start:caret-prefix.length,
+    end:caret+(value.slice(caret).match(/^[\w$]*/)?.[0].length??0),revision:suggestionRequest+1
   };
-  if (immediate) void run();
-  else suggestionTimer = window.setTimeout(run,100);
+  const previous=suggestionToken;
+  const sameScope=!!previous&&sameSuggestionScope(previous,token);
+  if(sameScope&&previous.value===value&&previous.caret===caret&&!immediate){positionSuggestions();return;}
+  if(!sameScope)closeSuggestions();
+  token.revision=++suggestionRequest;
+  suggestionToken=token;suggestionRange={start:token.start,end:token.end};
+  window.clearTimeout(suggestionTimer);suggestionTimer=undefined;
+  const cached=cachedMatches(prefix);
+  if(cached.length||!completions.hidden)renderSuggestions(cached,true);
+  queuedSuggestion=token;
+  if(immediate)void flushSuggestionQuery();
+  else suggestionTimer=window.setTimeout(()=>{
+    suggestionTimer=undefined;void flushSuggestionQuery();
+  },80);
 }
 consoleCommand.addEventListener('input',event => { resizePrompt(); historyPosition=activeHistory()?.length ?? 0; if(!(event as InputEvent).isComposing)requestSuggestions(); });
+consoleCommand.addEventListener('compositionstart',closeSuggestions);
 consoleCommand.addEventListener('compositionend',()=>requestSuggestions());
 consoleCommand.addEventListener('click',()=>requestSuggestions());
 consoleCommand.addEventListener('keyup',event=>{if(['ArrowLeft','ArrowRight','Home','End'].includes(event.key)&&!event.isComposing)requestSuggestions();});
@@ -379,10 +476,17 @@ consoleCommand.addEventListener('keydown', event => {
   if (event.isComposing) return;
   if (event.key === 'Escape') { closeSuggestions(); return; }
   if (event.ctrlKey && event.code === 'Space') { event.preventDefault(); requestSuggestions(true); return; }
-  if (suggestionItems.length && !event.altKey && !event.shiftKey) {
+  if (!completions.hidden && !event.altKey && !event.shiftKey) {
     if (event.key === 'ArrowUp' || event.key === 'ArrowDown') { event.preventDefault(); selectSuggestion(suggestionIndex + (event.key==='ArrowUp'?-1:1)); return; }
-    if (event.key === 'Tab' || event.key === 'Enter') { event.preventDefault(); acceptSuggestion(); return; }
+    if (event.key === 'Tab' || event.key === 'Enter') {
+      event.preventDefault();
+      if(suggestionItems.length)acceptSuggestion();
+      // A visible pending list is still a completion interaction, not Run.
+      // Prevent a held Enter key from accidentally submitting after accepting.
+      return;
+    }
   }
+  if(event.key==='Enter'&&event.repeat&&!event.shiftKey){event.preventDefault();return;}
   if (event.key === 'Enter' && !event.shiftKey) {
     event.preventDefault(); consoleForm.requestSubmit();
   } else if ((event.key === 'ArrowUp' || event.key === 'ArrowDown') &&

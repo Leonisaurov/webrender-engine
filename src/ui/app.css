@@ -464,3 +464,5 @@ textarea.tree-inline-editor { white-space:pre-wrap; overflow-wrap:anywhere; }
 
 body[data-aurora-playground=true] #tab-styles .rule-head,
 body[data-aurora-playground=true] #tab-styles .decl-add:not([hidden]) { flex-wrap:nowrap; }
+
+#console-completions .completion-pending { color:var(--muted); cursor:default; }

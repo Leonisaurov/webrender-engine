@@ -221,6 +221,16 @@ try{
         controls:actions.right<=panel.right&&field.width>90};
     });
     assert.deepEqual(layout,{bounded:true,near:true,controls:true});
+    const narrowExact=await page.evaluate(()=>{
+      const f=document.getElementById('console-command'),l=document.getElementById('console-completions');
+      const original=[...l.querySelectorAll('[role="option"]')].find(e=>e.textContent==='abs');
+      for(const text of ['math.a','math.ab','math.abs']){
+        f.value=text;f.setSelectionRange(text.length,text.length);f.dispatchEvent(new Event('input',{bubbles:true}));
+        if(l.hidden||![...l.querySelectorAll('[role="option"]')].includes(original))return false;
+      }
+      return original.textContent==='abs'&&original.isConnected;
+    });
+    assert.equal(narrowExact,true);
     console.log('PLAYGROUND_NARROW_DEVTOOLS_POPUP_OK');
   }finally{
     await page.evaluate(()=>{const field=document.getElementById('console-command');field.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));field.value='';field.blur();});
@@ -461,6 +471,91 @@ try{
   });
   assert.deepEqual(popup,{fixed:true,unchanged:true,bounded:true,anchored:true,changed:true,accepted:true});
   console.log('PLAYGROUND_REPL_POPUP_LAYOUT_OK');
+  await page.evaluate(()=>{
+    const f=document.getElementById('console-command');f.focus();f.value='math.';f.setSelectionRange(f.value.length,f.value.length);f.dispatchEvent(new Event('input',{bubbles:true}));
+  });
+  await page.waitForFunction(()=>document.querySelectorAll('#console-completions [data-completion]').length>2,null,{timeout:5000});
+  const preservedHighlight=await page.evaluate(()=>{
+    const f=document.getElementById('console-command'),l=document.getElementById('console-completions');
+    f.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true}));
+    const selected=l.querySelector('[aria-selected="true"]');
+    f.value='math.a';f.setSelectionRange(f.value.length,f.value.length);f.dispatchEvent(new Event('input',{bubbles:true}));
+    const preserved=l.querySelector('[aria-selected="true"]')===selected&&f.getAttribute('aria-activedescendant')===selected.id;
+    selected.click();return preserved&&f.value==='math.'+selected.textContent&&l.hidden;
+  });
+  assert.equal(preservedHighlight,true);
+  // Genuine character-by-character CDP input, including the fully typed name.
+  // Mutation observation rejects hide/reopen even between sampled frames.
+  await page.evaluate(()=>{
+    const field=document.getElementById('console-command');field.focus();field.value='pr';field.setSelectionRange(2,2);
+    field.dispatchEvent(new Event('input',{bubbles:true}));
+  });
+  await page.waitForFunction(()=>[...document.querySelectorAll('#console-completions [role="option"]')].some(e=>e.textContent==='print'),null,{timeout:5000});
+  await page.evaluate(()=>{
+    const list=document.getElementById('console-completions'),field=document.getElementById('console-command');
+    window.__completionProbe={node:[...list.querySelectorAll('[role="option"]')].find(e=>e.textContent==='print'),hidden:0,collapsed:0,logs:document.getElementById('console-lines').childElementCount};
+    const probe=window.__completionProbe;
+    probe.observer=new MutationObserver(records=>{for(const r of records){
+      if(r.target===list&&r.attributeName==='hidden')probe.hidden++;
+      if(r.target===field&&r.attributeName==='aria-expanded'&&r.oldValue==='true'&&field.getAttribute('aria-expanded')==='false')probe.collapsed++;
+    }});
+    probe.observer.observe(list,{attributes:true,attributeFilter:['hidden'],attributeOldValue:true});
+    probe.observer.observe(field,{attributes:true,attributeFilter:['aria-expanded'],attributeOldValue:true});
+  });
+  for(const letter of ['i','n','t']){
+    await page.send('Input.insertText',{text:letter});
+    assert.equal(await page.evaluate(()=>{
+      const l=document.getElementById('console-completions'),p=window.__completionProbe;
+      return !l.hidden&&p.node.isConnected&&p.node===Array.from(l.querySelectorAll('[role="option"]')).find(e=>e.textContent==='print');
+    }),true);
+  }
+  await new Promise(r=>setTimeout(r,150));
+  const exact=await page.evaluate(()=>{
+    const p=window.__completionProbe,l=document.getElementById('console-completions'),f=document.getElementById('console-command');
+    p.observer.disconnect();
+    return {value:f.value,hidden:p.hidden,collapsed:p.collapsed,stable:p.node.isConnected&&l.contains(p.node),
+      selected:f.getAttribute('aria-activedescendant')===p.node.id,visible:!l.hidden};
+  });
+  assert.deepEqual(exact,{value:'print',hidden:0,collapsed:0,stable:true,selected:true,visible:true});
+  await page.send('Input.dispatchKeyEvent',{type:'keyDown',key:'Enter',code:'Enter'});
+  await page.send('Input.dispatchKeyEvent',{type:'keyUp',key:'Enter',code:'Enter'});
+  assert.equal(await page.evaluate(()=>{
+    const p=window.__completionProbe,f=document.getElementById('console-command');
+    return f.value==='print'&&document.getElementById('console-completions').hidden&&document.getElementById('console-lines').childElementCount===p.logs;
+  }),true);
+  // Hold actual guest queries at an asynchronous gate to force stale ordering.
+  // The original native completer still supplies every result.
+  await page.evaluate(()=>{
+    const e=window.__ENGINE__,original=e.completeConsole;
+    window.__completionGate={original,calls:[],releases:[]};
+    e.completeConsole=async function(...args){
+      const g=window.__completionGate;g.calls.push([args[1].join('.'),args[2]]);
+      await new Promise(resolve=>g.releases.push(resolve));
+      return original.apply(this,args);
+    };
+  });
+  const setCompletion=source=>page.evaluate(source=>{
+    const field=document.getElementById('console-command');field.focus();field.value=source;field.setSelectionRange(source.length,source.length);field.dispatchEvent(new Event('input',{bubbles:true}));
+  },source);
+  await setCompletion('math.');
+  await page.waitForFunction(()=>window.__completionGate.calls.length===1,null,{timeout:5000});
+  await setCompletion('math.a');await setCompletion('math.ab');
+  await new Promise(r=>setTimeout(r,130));
+  assert.equal(await page.evaluate(()=>window.__completionGate.calls.length),1);
+  await page.evaluate(()=>window.__completionGate.releases.shift()());
+  await page.waitForFunction(()=>window.__completionGate.calls.length===2,null,{timeout:5000});
+  assert.deepEqual(await page.evaluate(()=>window.__completionGate.calls),[['math',''],['math','ab']]);
+  assert.equal(await page.evaluate(()=>document.getElementById('console-completions').hidden),true);
+  await page.evaluate(()=>window.__completionGate.releases.shift()());
+  await page.waitForFunction(()=>document.querySelector('[data-completion="abs"]')!==null,null,{timeout:5000});
+  await setCompletion('math.abs');
+  assert.equal(await page.evaluate(()=>!document.getElementById('console-completions').hidden&&document.querySelector('[data-completion="abs"]').getAttribute('aria-selected')==='true'),true);
+  await page.waitForFunction(()=>window.__completionGate.calls.length===3,null,{timeout:5000});
+  await page.evaluate(()=>{const f=document.getElementById('console-command');f.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));window.__completionGate.releases.shift()();});
+  await new Promise(r=>setTimeout(r,130));
+  assert.equal(await page.evaluate(()=>document.getElementById('console-completions').hidden),true);
+  await page.evaluate(()=>{window.__ENGINE__.completeConsole=window.__completionGate.original;delete window.__completionGate;delete window.__completionProbe;});
+  console.log('PLAYGROUND_REPL_STABLE_EXACT_COMPLETION_OK');
   await suggest('lua','console_fi','console_fixture');
   await suggest('lua','math.ab','abs');
   await suggest('lua','document:getElementBy','getElementById');
