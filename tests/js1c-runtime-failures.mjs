@@ -90,7 +90,6 @@ try {
     disposalRuntime.vm = new Proxy(nativeVm, {
       get(target, property) {
         if (property === 'dispose') return () => {
-          target.dispose();
           throw new Error('JS1C injected disposal diagnostic');
         };
         const value = Reflect.get(target, property, target);
@@ -100,6 +99,10 @@ try {
     disposal.engine.destroy();
     const disposalFailureReported = disposeErrors.some(error => error.source === 'runtime-dispose' && error.message.includes('JS1C injected disposal diagnostic'));
     const disposalStateCleared = disposalRuntime.ctx === null && disposalRuntime.vm === null;
+    // The injected failure occurs before native cleanup. Release the real VM
+    // after verifying that ScriptRuntime reported the failure and cleared its
+    // ownership fields, so this fault-injection test does not leak QuickJS.
+    nativeVm.dispose();
 
     return {
       initialization: { initializationFailure, failedRuntimeStayedUnpublished, initializationRecovered },
@@ -109,7 +112,7 @@ try {
         afterHeap, attributedException: attributedException?.message ?? null, attributedSource: attributedException?.source ?? null,
         liveBeforeDestroy, failedRuntimeDisposed, hostSchedulerEmpty, independentGuest, languageScopeObservation,
       },
-      disposal: { disposalFailureReported, disposalStateCleared },
+      disposal: { disposalFailureReported, disposalStateCleared, nativeVmReleased: true },
     };
   });
 
