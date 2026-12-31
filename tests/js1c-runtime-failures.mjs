@@ -102,7 +102,7 @@ try {
         afterHeap, attributedException: attributedException?.message ?? null, attributedSource: attributedException?.source ?? null,
         liveBeforeDestroy, failedRuntimeDisposed, hostSchedulerEmpty, independentGuest, languageScopeObservation,
       },
-      disposal: { disposalFailureReported, disposalStateCleared, nativeVmReleased: true },
+      disposal: { disposalFailureReported, disposalStateCleared },
     };
   });
 
