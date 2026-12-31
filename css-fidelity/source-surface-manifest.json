@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "sourceDigest": "fde89809f47fbc85a19af6e0d0062f9e86eea673f213ed895fb4a52be8fe3040",
+  "sourceDigest": "8b47b661c14678a14f82750a667e593eb4ab23fb00f7d9293260fd4f08decd27",
   "groups": [
     {
       "id": "property-registry",
@@ -17,6 +17,11 @@
           "path": "src/engine/css/cascade.ts",
           "sha256": "ef78894e3e69596de2967202e755ab9c0fe8355f5513cebdb03f1428dd966f4a",
           "bytes": 155023
+        },
+        {
+          "path": "src/engine/css/font-shorthand.ts",
+          "sha256": "0b5726a7dea15798da359b09de8e9c8786cc3f333aebce95b2859b71cb2ed8e6",
+          "bytes": 6159
         },
         {
           "path": "src/engine/css/gap-rules.ts",
@@ -44,7 +49,7 @@
           "bytes": 8281
         }
       ],
-      "fingerprint": "6baeae4597eaf93207bdcf0e4c1d26402e2841103d133cc5616510f46b86e3f6"
+      "fingerprint": "a3d71a9b9fb93c4aca6c3aae60e09461fb2d283a686de4f64c157343f2a31832"
     },
     {
       "id": "tokenization-parsing-selectors",
@@ -117,6 +122,11 @@
           "bytes": 2486
         },
         {
+          "path": "src/engine/css/font-shorthand.ts",
+          "sha256": "0b5726a7dea15798da359b09de8e9c8786cc3f333aebce95b2859b71cb2ed8e6",
+          "bytes": 6159
+        },
+        {
           "path": "src/engine/css/image-functions.ts",
           "sha256": "760044dac931ed5665d9b9e51231eb6555fe1e7d56c080d288ec2557624c893d",
           "bytes": 3330
@@ -147,7 +157,7 @@
           "bytes": 131706
         }
       ],
-      "fingerprint": "d15540c506c8ce3027ef57d39a51574acd6492e520c34acf847e696c8ae15a66"
+      "fingerprint": "55c39a0db7132ebd20dcf0d8fc66cb0ceddb3a7dc51a26f9b51a5b3bd25f6962"
     },
     {
       "id": "cssom-registration-exposure",

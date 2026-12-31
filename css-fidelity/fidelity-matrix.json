@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "sourceDigest": "fde89809f47fbc85a19af6e0d0062f9e86eea673f213ed895fb4a52be8fe3040",
+  "sourceDigest": "8b47b661c14678a14f82750a667e593eb4ab23fb00f7d9293260fd4f08decd27",
   "evidenceCaseCount": 27,
   "assertionCount": 69,
   "dimensions": [
@@ -13882,10 +13882,8 @@
     {
       "inventoryId": "canonical-longhand:font-family",
       "dimension": "computed-value",
-      "status": "UNTESTED",
-      "currentSubcases": [],
-      "historicalSubcases": [],
-      "staleSubcases": [
+      "status": "PARTIAL",
+      "currentSubcases": [
         {
           "assertionId": "CSS1J-FONT-RESET-003",
           "caseId": "current:run-53046352288:font-shorthand",
@@ -13945,15 +13943,15 @@
           ]
         }
       ],
+      "historicalSubcases": [],
+      "staleSubcases": [],
       "reasons": []
     },
     {
       "inventoryId": "canonical-longhand:font-family",
       "dimension": "css-supports",
-      "status": "UNTESTED",
-      "currentSubcases": [],
-      "historicalSubcases": [],
-      "staleSubcases": [
+      "status": "PARTIAL",
+      "currentSubcases": [
         {
           "assertionId": "CSS1J-FONT-CSSOM-006",
           "caseId": "current:run-53046352288:font-shorthand",
@@ -13985,6 +13983,8 @@
           ]
         }
       ],
+      "historicalSubcases": [],
+      "staleSubcases": [],
       "reasons": []
     },
     {
@@ -14035,10 +14035,8 @@
     {
       "inventoryId": "canonical-longhand:font-family",
       "dimension": "parse-validation",
-      "status": "UNTESTED",
-      "currentSubcases": [],
-      "historicalSubcases": [],
-      "staleSubcases": [
+      "status": "PARTIAL",
+      "currentSubcases": [
         {
           "assertionId": "CSS1J-FONT-GRAMMAR-001",
           "caseId": "current:run-53046352288:font-shorthand",
@@ -14118,6 +14116,8 @@
           ]
         }
       ],
+      "historicalSubcases": [],
+      "staleSubcases": [],
       "reasons": []
     },
     {
@@ -14132,10 +14132,8 @@
     {
       "inventoryId": "canonical-longhand:font-kerning",
       "dimension": "computed-value",
-      "status": "UNTESTED",
-      "currentSubcases": [],
-      "historicalSubcases": [],
-      "staleSubcases": [
+      "status": "PARTIAL",
+      "currentSubcases": [
         {
           "assertionId": "CSS1J-FONT-RESET-003",
           "caseId": "current:run-53046352288:font-shorthand",
@@ -14163,6 +14161,8 @@
           ]
         }
       ],
+      "historicalSubcases": [],
+      "staleSubcases": [],
       "reasons": []
     },
     {
@@ -14231,10 +14231,8 @@
     {
       "inventoryId": "canonical-longhand:font-size",
       "dimension": "cascade-precedence",
-      "status": "UNTESTED",
-      "currentSubcases": [],
-      "historicalSubcases": [],
-      "staleSubcases": [
+      "status": "PARTIAL",
+      "currentSubcases": [
         {
           "assertionId": "CSS1J-FONT-CASCADE-004",
           "caseId": "current:run-53046352288:font-shorthand",
@@ -14268,15 +14266,15 @@
           ]
         }
       ],
+      "historicalSubcases": [],
+      "staleSubcases": [],
       "reasons": []
     },
     {
       "inventoryId": "canonical-longhand:font-size",
       "dimension": "computed-value",
-      "status": "UNTESTED",
-      "currentSubcases": [],
-      "historicalSubcases": [],
-      "staleSubcases": [
+      "status": "PARTIAL",
+      "currentSubcases": [
         {
           "assertionId": "CSS1J-FONT-RESET-003",
           "caseId": "current:run-53046352288:font-shorthand",
@@ -14336,15 +14334,15 @@
           ]
         }
       ],
+      "historicalSubcases": [],
+      "staleSubcases": [],
       "reasons": []
     },
     {
       "inventoryId": "canonical-longhand:font-size",
       "dimension": "css-supports",
-      "status": "UNTESTED",
-      "currentSubcases": [],
-      "historicalSubcases": [],
-      "staleSubcases": [
+      "status": "PARTIAL",
+      "currentSubcases": [
         {
           "assertionId": "CSS1J-FONT-CSSOM-006",
           "caseId": "current:run-53046352288:font-shorthand",
@@ -14376,6 +14374,8 @@
           ]
         }
       ],
+      "historicalSubcases": [],
+      "staleSubcases": [],
       "reasons": []
     },
     {
@@ -14426,10 +14426,8 @@
     {
       "inventoryId": "canonical-longhand:font-size",
       "dimension": "parse-validation",
-      "status": "UNTESTED",
-      "currentSubcases": [],
-      "historicalSubcases": [],
-      "staleSubcases": [
+      "status": "PARTIAL",
+      "currentSubcases": [
         {
           "assertionId": "CSS1J-FONT-GRAMMAR-001",
           "caseId": "current:run-53046352288:font-shorthand",
@@ -14509,6 +14507,8 @@
           ]
         }
       ],
+      "historicalSubcases": [],
+      "staleSubcases": [],
       "reasons": []
     },
     {
@@ -14523,10 +14523,8 @@
     {
       "inventoryId": "canonical-longhand:font-stretch",
       "dimension": "computed-value",
-      "status": "UNTESTED",
-      "currentSubcases": [],
-      "historicalSubcases": [],
-      "staleSubcases": [
+      "status": "PARTIAL",
+      "currentSubcases": [
         {
           "assertionId": "CSS1J-FONT-RESET-003",
           "caseId": "current:run-53046352288:font-shorthand",
@@ -14554,6 +14552,8 @@
           ]
         }
       ],
+      "historicalSubcases": [],
+      "staleSubcases": [],
       "reasons": []
     },
     {
@@ -14613,10 +14613,8 @@
     {
       "inventoryId": "canonical-longhand:font-stretch",
       "dimension": "parse-validation",
-      "status": "UNTESTED",
-      "currentSubcases": [],
-      "historicalSubcases": [],
-      "staleSubcases": [
+      "status": "PARTIAL",
+      "currentSubcases": [
         {
           "assertionId": "CSS1J-FONT-GRAMMAR-001",
           "caseId": "current:run-53046352288:font-shorthand",
@@ -14670,15 +14668,15 @@
           ]
         }
       ],
+      "historicalSubcases": [],
+      "staleSubcases": [],
       "reasons": []
     },
     {
       "inventoryId": "canonical-longhand:font-style",
       "dimension": "cascade-precedence",
-      "status": "UNTESTED",
-      "currentSubcases": [],
-      "historicalSubcases": [],
-      "staleSubcases": [
+      "status": "PARTIAL",
+      "currentSubcases": [
         {
           "assertionId": "CSS1J-FONT-CASCADE-004",
           "caseId": "current:run-53046352288:font-shorthand",
@@ -14712,15 +14710,15 @@
           ]
         }
       ],
+      "historicalSubcases": [],
+      "staleSubcases": [],
       "reasons": []
     },
     {
       "inventoryId": "canonical-longhand:font-style",
       "dimension": "computed-value",
-      "status": "UNTESTED",
-      "currentSubcases": [],
-      "historicalSubcases": [],
-      "staleSubcases": [
+      "status": "PARTIAL",
+      "currentSubcases": [
         {
           "assertionId": "CSS1J-FONT-VARIABLES-005",
           "caseId": "current:run-53046352288:font-shorthand",
@@ -14754,15 +14752,15 @@
           ]
         }
       ],
+      "historicalSubcases": [],
+      "staleSubcases": [],
       "reasons": []
     },
     {
       "inventoryId": "canonical-longhand:font-style",
       "dimension": "css-supports",
-      "status": "UNTESTED",
-      "currentSubcases": [],
-      "historicalSubcases": [],
-      "staleSubcases": [
+      "status": "PARTIAL",
+      "currentSubcases": [
         {
           "assertionId": "CSS1J-FONT-CSSOM-006",
           "caseId": "current:run-53046352288:font-shorthand",
@@ -14794,6 +14792,8 @@
           ]
         }
       ],
+      "historicalSubcases": [],
+      "staleSubcases": [],
       "reasons": []
     },
     {
@@ -14844,10 +14844,8 @@
     {
       "inventoryId": "canonical-longhand:font-style",
       "dimension": "parse-validation",
-      "status": "UNTESTED",
-      "currentSubcases": [],
-      "historicalSubcases": [],
-      "staleSubcases": [
+      "status": "PARTIAL",
+      "currentSubcases": [
         {
           "assertionId": "CSS1J-FONT-GRAMMAR-001",
           "caseId": "current:run-53046352288:font-shorthand",
@@ -14927,6 +14925,8 @@
           ]
         }
       ],
+      "historicalSubcases": [],
+      "staleSubcases": [],
       "reasons": []
     },
     {
@@ -14941,10 +14941,8 @@
     {
       "inventoryId": "canonical-longhand:font-variant-caps",
       "dimension": "computed-value",
-      "status": "UNTESTED",
-      "currentSubcases": [],
-      "historicalSubcases": [],
-      "staleSubcases": [
+      "status": "PARTIAL",
+      "currentSubcases": [
         {
           "assertionId": "CSS1J-FONT-RESET-003",
           "caseId": "current:run-53046352288:font-shorthand",
@@ -14972,6 +14970,8 @@
           ]
         }
       ],
+      "historicalSubcases": [],
+      "staleSubcases": [],
       "reasons": []
     },
     {
@@ -15049,10 +15049,8 @@
     {
       "inventoryId": "canonical-longhand:font-variant-numeric",
       "dimension": "computed-value",
-      "status": "UNTESTED",
-      "currentSubcases": [],
-      "historicalSubcases": [],
-      "staleSubcases": [
+      "status": "PARTIAL",
+      "currentSubcases": [
         {
           "assertionId": "CSS1J-FONT-RESET-003",
           "caseId": "current:run-53046352288:font-shorthand",
@@ -15112,6 +15110,8 @@
           ]
         }
       ],
+      "historicalSubcases": [],
+      "staleSubcases": [],
       "reasons": []
     },
     {
@@ -15180,10 +15180,8 @@
     {
       "inventoryId": "canonical-longhand:font-weight",
       "dimension": "cascade-precedence",
-      "status": "UNTESTED",
-      "currentSubcases": [],
-      "historicalSubcases": [],
-      "staleSubcases": [
+      "status": "PARTIAL",
+      "currentSubcases": [
         {
           "assertionId": "CSS1J-FONT-CASCADE-004",
           "caseId": "current:run-53046352288:font-shorthand",
@@ -15217,6 +15215,8 @@
           ]
         }
       ],
+      "historicalSubcases": [],
+      "staleSubcases": [],
       "reasons": []
     },
     {
@@ -15231,10 +15231,8 @@
     {
       "inventoryId": "canonical-longhand:font-weight",
       "dimension": "css-supports",
-      "status": "UNTESTED",
-      "currentSubcases": [],
-      "historicalSubcases": [],
-      "staleSubcases": [
+      "status": "PARTIAL",
+      "currentSubcases": [
         {
           "assertionId": "CSS1J-FONT-CSSOM-006",
           "caseId": "current:run-53046352288:font-shorthand",
@@ -15266,6 +15264,8 @@
           ]
         }
       ],
+      "historicalSubcases": [],
+      "staleSubcases": [],
       "reasons": []
     },
     {
@@ -15316,10 +15316,8 @@
     {
       "inventoryId": "canonical-longhand:font-weight",
       "dimension": "parse-validation",
-      "status": "UNTESTED",
-      "currentSubcases": [],
-      "historicalSubcases": [],
-      "staleSubcases": [
+      "status": "PARTIAL",
+      "currentSubcases": [
         {
           "assertionId": "CSS1J-FONT-GRAMMAR-001",
           "caseId": "current:run-53046352288:font-shorthand",
@@ -15399,6 +15397,8 @@
           ]
         }
       ],
+      "historicalSubcases": [],
+      "staleSubcases": [],
       "reasons": []
     },
     {
@@ -17619,10 +17619,8 @@
     {
       "inventoryId": "canonical-longhand:line-height",
       "dimension": "cascade-precedence",
-      "status": "UNTESTED",
-      "currentSubcases": [],
-      "historicalSubcases": [],
-      "staleSubcases": [
+      "status": "PARTIAL",
+      "currentSubcases": [
         {
           "assertionId": "CSS1J-FONT-CASCADE-004",
           "caseId": "current:run-53046352288:font-shorthand",
@@ -17656,15 +17654,15 @@
           ]
         }
       ],
+      "historicalSubcases": [],
+      "staleSubcases": [],
       "reasons": []
     },
     {
       "inventoryId": "canonical-longhand:line-height",
       "dimension": "computed-value",
-      "status": "UNTESTED",
-      "currentSubcases": [],
-      "historicalSubcases": [],
-      "staleSubcases": [
+      "status": "PARTIAL",
+      "currentSubcases": [
         {
           "assertionId": "CSS1J-FONT-RESET-003",
           "caseId": "current:run-53046352288:font-shorthand",
@@ -17692,15 +17690,15 @@
           ]
         }
       ],
+      "historicalSubcases": [],
+      "staleSubcases": [],
       "reasons": []
     },
     {
       "inventoryId": "canonical-longhand:line-height",
       "dimension": "css-supports",
-      "status": "UNTESTED",
-      "currentSubcases": [],
-      "historicalSubcases": [],
-      "staleSubcases": [
+      "status": "PARTIAL",
+      "currentSubcases": [
         {
           "assertionId": "CSS1J-FONT-CSSOM-006",
           "caseId": "current:run-53046352288:font-shorthand",
@@ -17732,6 +17730,8 @@
           ]
         }
       ],
+      "historicalSubcases": [],
+      "staleSubcases": [],
       "reasons": []
     },
     {
@@ -17782,10 +17782,8 @@
     {
       "inventoryId": "canonical-longhand:line-height",
       "dimension": "parse-validation",
-      "status": "UNTESTED",
-      "currentSubcases": [],
-      "historicalSubcases": [],
-      "staleSubcases": [
+      "status": "PARTIAL",
+      "currentSubcases": [
         {
           "assertionId": "CSS1J-FONT-GRAMMAR-001",
           "caseId": "current:run-53046352288:font-shorthand",
@@ -17865,6 +17863,8 @@
           ]
         }
       ],
+      "historicalSubcases": [],
+      "staleSubcases": [],
       "reasons": []
     },
     {
@@ -31871,8 +31871,41 @@
     {
       "inventoryId": "custom-property-namespace",
       "dimension": "computed-value",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1J-FONT-VARIABLES-005",
+          "caseId": "current:run-53046352288:font-shorthand",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "validVariableAndFallbackExpand": true,
+            "invalidSubstitutionUnsetsAllFontTargets": true
+          },
+          "observed": {
+            "aurora": {
+              "validAndFallback": [
+                "italic",
+                "16px",
+                "serif"
+              ],
+              "invalidSubstitutionParentValues": [
+                "normal",
+                "24px",
+                "monospace",
+                "normal"
+              ]
+            },
+            "chromium": {
+              "sameSelectedComputedValues": true
+            }
+          },
+          "limitations": [
+            "Only selected registered/unregistered variable cases and one fallback were measured; variable dependency cycles and registered font-size cycles were not expanded."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [
         {
@@ -32662,38 +32695,6 @@
           },
           "limitations": [
             "Selected registered length values only; other typed syntax families remain unqualified."
-          ]
-        },
-        {
-          "assertionId": "CSS1J-FONT-VARIABLES-005",
-          "caseId": "current:run-53046352288:font-shorthand",
-          "status": "PARTIAL",
-          "historical": false,
-          "completeDimension": false,
-          "expected": {
-            "validVariableAndFallbackExpand": true,
-            "invalidSubstitutionUnsetsAllFontTargets": true
-          },
-          "observed": {
-            "aurora": {
-              "validAndFallback": [
-                "italic",
-                "16px",
-                "serif"
-              ],
-              "invalidSubstitutionParentValues": [
-                "normal",
-                "24px",
-                "monospace",
-                "normal"
-              ]
-            },
-            "chromium": {
-              "sameSelectedComputedValues": true
-            }
-          },
-          "limitations": [
-            "Only selected registered/unregistered variable cases and one fallback were measured; variable dependency cycles and registered font-size cycles were not expanded."
           ]
         }
       ],
@@ -43125,10 +43126,8 @@
     {
       "inventoryId": "shorthand:font",
       "dimension": "cascade-precedence",
-      "status": "UNTESTED",
-      "currentSubcases": [],
-      "historicalSubcases": [],
-      "staleSubcases": [
+      "status": "PARTIAL",
+      "currentSubcases": [
         {
           "assertionId": "CSS1J-FONT-CASCADE-004",
           "caseId": "current:run-53046352288:font-shorthand",
@@ -43162,15 +43161,15 @@
           ]
         }
       ],
+      "historicalSubcases": [],
+      "staleSubcases": [],
       "reasons": []
     },
     {
       "inventoryId": "shorthand:font",
       "dimension": "computed-value",
-      "status": "UNTESTED",
-      "currentSubcases": [],
-      "historicalSubcases": [],
-      "staleSubcases": [
+      "status": "PARTIAL",
+      "currentSubcases": [
         {
           "assertionId": "CSS1J-FONT-RESET-003",
           "caseId": "current:run-53046352288:font-shorthand",
@@ -43230,15 +43229,15 @@
           ]
         }
       ],
+      "historicalSubcases": [],
+      "staleSubcases": [],
       "reasons": []
     },
     {
       "inventoryId": "shorthand:font",
       "dimension": "css-supports",
-      "status": "UNTESTED",
-      "currentSubcases": [],
-      "historicalSubcases": [],
-      "staleSubcases": [
+      "status": "PARTIAL",
+      "currentSubcases": [
         {
           "assertionId": "CSS1J-FONT-CSSOM-006",
           "caseId": "current:run-53046352288:font-shorthand",
@@ -43270,6 +43269,8 @@
           ]
         }
       ],
+      "historicalSubcases": [],
+      "staleSubcases": [],
       "reasons": []
     },
     {
@@ -43320,10 +43321,8 @@
     {
       "inventoryId": "shorthand:font",
       "dimension": "parse-validation",
-      "status": "UNTESTED",
-      "currentSubcases": [],
-      "historicalSubcases": [],
-      "staleSubcases": [
+      "status": "PARTIAL",
+      "currentSubcases": [
         {
           "assertionId": "CSS1J-FONT-GRAMMAR-001",
           "caseId": "current:run-53046352288:font-shorthand",
@@ -43403,6 +43402,8 @@
           ]
         }
       ],
+      "historicalSubcases": [],
+      "staleSubcases": [],
       "reasons": []
     },
     {

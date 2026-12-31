@@ -3369,6 +3369,7 @@
         "outcome": "PASS"
       },
       "sourceGroups": [
+        "property-registry",
         "tokenization-parsing-selectors",
         "value-grammars",
         "cssom-registration-exposure"
@@ -3638,7 +3639,13 @@
             "The inline CSSOM stores shorthand-derived longhand reads but does not claim every Chromium shorthand serialization form."
           ]
         }
-      ]
+      ],
+      "sourceFingerprints": {
+        "property-registry": "a3d71a9b9fb93c4aca6c3aae60e09461fb2d283a686de4f64c157343f2a31832",
+        "tokenization-parsing-selectors": "4ab3055e51e5538c8d1ab5baa32eb211de30f0ec7ddc88fad9035240779743d1",
+        "value-grammars": "55c39a0db7132ebd20dcf0d8fc66cb0ceddb3a7dc51a26f9b51a5b3bd25f6962",
+        "cssom-registration-exposure": "9da741e66e8ac18c5879f4e2392ddd169be77e5f944a23e2f92582da5fc8993e"
+      }
     }
   ]
 }
