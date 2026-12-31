@@ -227,6 +227,84 @@ try{
 
 
 
+
+ // Convert the actual distributed adaptive player through the production Worker,
+ // not a rewritten mini-demo, and execute on the genuine native Lua guest.
+ const adaptiveSource=await readFile('dist/target/media-test/adaptive-player.js','utf8');
+ const workerConvert=source=>page.evaluate(async source=>{
+   const w=new Worker('assets/pages-converter-worker.js',{type:'module'});
+   return await new Promise((resolve,reject)=>{
+     const id=setTimeout(()=>{w.terminate();reject(Error('Adaptive converter timed out'))},15000);
+     w.onerror=e=>{clearTimeout(id);w.terminate();reject(Error(e.message))};
+     w.onmessage=e=>{clearTimeout(id);w.terminate();resolve(e.data)};
+     w.postMessage({source,from:'javascript',strategy:'fidelity'});
+   });
+ },source);
+ const result=await workerConvert(adaptiveSource);
+ assert.equal(result.ok,true,result.message);
+ assert.equal(result.runtime,'seis-js-lua-async-binary-v1');
+ assert.match(result.code,/J.installAuroraAsyncHost/);
+ for(const extra of ['\neval("1")','\nvar denied={__proto__:1}','\nvar denied=new RegExp(".*")','\nsecretGlobal=3']){
+   assert.equal((await workerConvert(adaptiveSource+extra)).ok,false,'adaptive profile must refuse '+extra);
+ }
+ const stats=()=>page.evaluate(()=>{
+   const e=window.__ENGINE__,v=e.document.getElementById('adaptive-video'),m=v?._mediaSession?.media;
+   return {status:e.document.getElementById('adaptive-log')?.textContent,media:m?{width:m.videoWidth,time:m.currentTime,paused:m.paused,error:m.error?.message??null}:null,stats:e.media.streams.stats,errors:e.consoleEntries.filter(x=>x.level==='error').map(x=>x.parts.map(String).join(' '))};
+ });
+ const guestJS=source=>page.evaluate(source=>window.__ENGINE__.scriptRuntime.evalScript(source),source);
+ const guestLua=source=>page.evaluate(source=>window.__ENGINE__.luaRuntime.execute(source,'adaptive-converter-acceptance.lua'),source);
+ const guestState=async language=>{
+   if(language==='javascript')return JSON.parse(await guestJS('JSON.stringify({ready:adaptiveReady,done:adaptiveDone,fault:adaptiveFault,checks:binaryChecks,bytes:bytesFetched,events:adaptiveEvents})'));
+   const n=await page.evaluate(()=>window.__ENGINE__.consoleEntries.length);
+   assert.equal(await guestLua('print("ADAPTIVE_STATE:"..J.JSON.stringify(J.obj("ready",adaptiveReady,"done",adaptiveDone,"fault",adaptiveFault,"checks",binaryChecks,"bytes",bytesFetched,"events",adaptiveEvents)))'),true);
+   const line=await page.evaluate(n=>window.__ENGINE__.consoleEntries.slice(n).map(e=>e.parts.map(String).join(' ')).find(s=>s.startsWith('ADAPTIVE_STATE:')),n);
+   assert.ok(line,'Lua adaptive guest state missing');
+   return JSON.parse(line.slice('ADAPTIVE_STATE:'.length));
+ };
+ const waitAdaptive=async(language,predicate)=>{
+   for(let i=0;i<160;i++){
+     const host=await stats();if(host.errors.length||host.media?.error)throw Error('Adaptive native failure: '+JSON.stringify(host));
+     const guest=await guestState(language);
+     if(guest.fault)throw Error('Adaptive guest fault: '+guest.fault);
+     if(predicate(guest,host))return {guest,host};
+     await page.waitForTimeout(100);
+   }
+   throw Error('Adaptive wait timed out '+JSON.stringify(await stats()));
+ };
+ const seekAdaptive=async t=>{
+   await page.evaluate(t=>{const m=window.__ENGINE__.document.getElementById('adaptive-video')._mediaSession.media;m.pause();m.currentTime=t},t);
+   await page.waitForFunction(t=>{const m=window.__ENGINE__.document.getElementById('adaptive-video')._mediaSession.media;return !m.seeking&&Math.abs(m.currentTime-t)<.03},t,{timeout:12000});
+   await page.waitForTimeout(150);
+   return page.evaluate(()=>{const e=window.__ENGINE__,b=e.document.getElementById('adaptive-video')._primaryBox;e.paint();return Array.from(e.canvas.getContext('2d').getImageData(Math.round((b.contentX+40-e.rootScroll.x)*e.dpr),Math.round((b.contentY+40-e.rootScroll.y)*e.dpr),1,1).data)});
+ };
+ for(const mode of ['hls','dash']){
+   const path='target/media-test/adaptive-'+mode+'.html';
+   const original=await readFile('dist/'+path,'utf8');
+   assert.ok(original.includes('<script src="adaptive-player.js"></script>'));
+   let oracle;
+   for(const language of ['javascript','lua']){
+     const script=language==='javascript'?adaptiveSource:binaryGuestPrelude+'\n'+result.code;
+     const content=original.replace('<script src="adaptive-player.js"></script>',()=>'<script'+(language==='lua'?' type="text/lua"':'')+'>'+script+'\n</script>');
+     await page.evaluate(({content,language,path})=>window.__auroraRunPlayground(content,language,path),{content,language,path});
+     const low=await waitAdaptive(language,(g,h)=>g.ready&&h.media?.width===160);
+     assert.equal(low.guest.checks.magic,'ftyp');assert.equal(low.guest.checks.segmentMagic,'moof');
+     for(const k of ['clone','xhr','used'])assert.equal(low.guest.checks[k],true);
+     const red=await seekAdaptive(.25);assert.ok(red[0]>180&&red[1]<70&&red[2]<70,JSON.stringify(red));
+     if(language==='javascript')await guestJS('void switchHigh().catch(e=>adaptiveFault=e.name+":"+e.message)');
+     else assert.equal(await guestLua('switchHigh()'),true);
+     const done=await waitAdaptive(language,(g,h)=>g.done&&h.stats.appendedBytes===g.bytes);
+     const green=await seekAdaptive(1.25),blue=await seekAdaptive(2.25);
+     assert.ok(green[1]>180&&green[0]<70&&green[2]<70,JSON.stringify(green));
+     assert.ok(blue[2]>180&&blue[0]<70&&blue[1]<70,JSON.stringify(blue));
+     assert.equal((await stats()).media.width,320);
+     assert.equal(done.guest.events.filter(e=>e==='updateend').length,5);
+     const observed={checks:done.guest.checks,bytes:done.guest.bytes,events:done.guest.events,pixels:[red,green,blue]};
+     if(language==='javascript')oracle=observed;else assert.deepEqual(observed,oracle);
+     assert.deepEqual((await stats()).errors,[]);
+   }
+   console.log('ACTUAL_ADAPTIVE_WORKER_NATIVE_'+mode.toUpperCase()+'_OK',JSON.stringify(oracle));
+ }
+
  // Reproduce the slow-clock race deterministically in actual guest VMs.
  // Taking >8ms for a slice is not permission to let an earlier timer overtake
  // pending strict jobs. Override only the scheduler's test clock, not guards,

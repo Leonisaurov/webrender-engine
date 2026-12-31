@@ -1694,7 +1694,7 @@ class Traductor {
       // Sólo `obj` y `arr`: una FUNCIÓN de Lua no se puede indexar
       // (`g.name` → «attempt to index a function value»), y con pista `?` no se
       // sabe qué hay: `J.prop` conoce las cajas de cadena, número y booleano.
-      const crudo = pista === "obj" || pista === "arr";
+      const crudo = this.hostRegexProfile!=="aurora-manifest-v1" && (pista === "obj" || pista === "arr");
       // `5.length` no es Lua (el lexer lee `5.l` como número malformado): un
       // receptor que es un literal numérico va entre paréntesis.
       const receptor = /^-?\d/.test(obj.trim()) ? `(${obj})` : obj;

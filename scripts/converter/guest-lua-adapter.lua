@@ -217,6 +217,11 @@ do
     end
     if binaryMedia and ((kind=='sourceBuffer' and k=='updating') or (kind=='mediaSource' and k=='readyState')) then return o[k] end
     if type(o)~='userdata' then return origProp(o,k) end
+    if binaryMedia and kind=='element' and k=='error' then
+      local tag=tostring(o.tagName):lower();if tag~='video' and tag~='audio' then error('error requiere elemento multimedia conocido.') end
+      local e=o.error;if e==nil then return J.NULO end;return remember(e,'mediaError')
+    end
+    if binaryMedia and kind=='mediaError' and (k=='code' or k=='message') then return o[k] end
     if kind=='element' and k=='textTracks' then
       local tag=tostring(o.tagName):lower();if tag~='video' and tag~='audio' then error('textTracks requiere elemento multimedia conocido.') end
       return remember(o.textTracks,'trackList')

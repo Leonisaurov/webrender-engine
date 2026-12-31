@@ -1,3 +1,4 @@
+import {hasAdaptiveManifestProfile,translateAdaptiveManifest} from './adaptive-profile.ts';
 import {parseMediaBundle,type JsBundleEntry} from './media-bundle.ts';
 // Browser-side compilation only; no dynamic eval or page execution.
 import {transpile} from './vendor/emit.ts';
@@ -400,9 +401,11 @@ export function convert(source:string,from:Language,strategy:Strategy='fidelity'
     code='// Generado por Seis tonos · necesita el runtime LuaHost de Aurora.\n(()=>{\n'+output.replace(signature,'function main(')+'\n__AuroraConvertedLuaRun(main);\n})();\n';
     language='javascript';runtime='seis-lua-js-v1';
   }else if(from==='javascript'){
-    const result=checkJs(parseJs(source));
-    code='-- Generado por Seis tonos · necesita el prelude J de Aurora.\n'+(result.requiereAsync?'J.installAuroraAsyncHost()\n':'')+result.lua;
-    language='lua';runtime=result.requiereAsync?'seis-js-lua-async-v1':'seis-js-lua-v1';
+    const program=parseJs(source),adaptive=hasAdaptiveManifestProfile(program);
+    const result=adaptive?translateAdaptiveManifest(program):checkJs(program);
+    const async=result.requiereAsync||adaptive&&result.requiereHostAsync;
+    code='-- Generado por Seis tonos · necesita el prelude J de Aurora.\n'+(async?'J.installAuroraAsyncHost()\n':'')+result.lua;
+    language='lua';runtime=adaptive?(async?'seis-js-lua-async-binary-v1':'seis-js-lua-binary-v1'):(async?'seis-js-lua-async-v1':'seis-js-lua-v1');
   }else fail('Lenguaje no admitido.');
   if(code.length>(from==='lua'?LUA_FIDELITY_RESULT_LIMIT:RESULT_LIMIT)||/<\/script\b/i.test(code))fail('La salida no cabe en un script seguro de la vista.');
   return {code,language,runtime,strategy};

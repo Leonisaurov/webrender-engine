@@ -76,6 +76,11 @@ export class LuaLocationFacade {
   constructor(readonly engine: any) {}
 }
 
+class LuaMediaErrorFacade {
+  constructor(readonly code:number,readonly message:string) {}
+}
+const luaMediaErrors=new WeakMap<object,LuaMediaErrorFacade>();
+
 export class LuaPerformanceFacade {
   constructor(readonly now: () => number) {}
 }
@@ -398,6 +403,7 @@ export function interfaceForHost(value: unknown): WebIDLInterface | undefined {
   if (value instanceof LuaMediaSource) return findInterface('MediaSource');
   if (value instanceof LuaSourceBuffer) return findInterface('SourceBuffer');
   if (value instanceof LuaSourceBufferList) return findInterface('SourceBufferList');
+  if (value instanceof LuaMediaErrorFacade) return findInterface('MediaError');
   if (value instanceof LuaMediaTimeRanges) return findInterface('MediaTimeRanges');
   if (value instanceof LuaTextTrackList) return findInterface('TextTrackList');
   if (value instanceof LuaTextTrack) return findInterface('TextTrack');
@@ -509,6 +515,9 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
   'MediaTimeRanges.start':(target,args)=>(target as LuaMediaTimeRanges).at(args[0] as number,0),
   'MediaTimeRanges.end':(target,args)=>(target as LuaMediaTimeRanges).at(args[0] as number,1),
   'HTMLMediaElement.textTracks':(target,args,context)=>context.textTracks.list(target),
+  'HTMLMediaElement.error':(target,args,context)=>{const e=context.engine.media.get(target)?.error;if(!e)return null;let facade=luaMediaErrors.get(e);if(!facade){facade=new LuaMediaErrorFacade(e.code,e.message);luaMediaErrors.set(e,facade);}return facade;},
+  'MediaError.code':target=>(target as LuaMediaErrorFacade).code,
+  'MediaError.message':target=>(target as LuaMediaErrorFacade).message,
   'TextTrackList.length':target=>(target as LuaTextTrackList).length,
   'TextTrackList.item':(target,args)=>(target as LuaTextTrackList).item(args[0] as number),
   ...Object.fromEntries(['id','kind','label','language'].map(name=>['TextTrack.'+name,(target:unknown)=>(target as LuaTextTrack).info()[name as 'id'|'kind'|'label'|'language']])),

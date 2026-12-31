@@ -9,7 +9,7 @@ import { CANVAS_METHODS, CANVAS_PROPS } from '../graphics/lua-canvas2d-profile';
 export type WebIDLTypeName =
   | 'void' | 'any' | 'boolean' | 'byte' | 'unsigned short' | 'unsigned long' | 'long' | 'double' | 'Function'
   | 'DOMString' | 'DOMString?' | 'Node' | 'Node?' | 'NodeOrDOMString' | 'Element' | 'Element?' | 'DocumentFragment'
-  | 'Document' | 'Document?' | 'HTMLMediaElement' | 'MediaSource' | 'SourceBuffer' | 'SourceBuffer?' | 'SourceBufferList' | 'MediaTimeRanges' | 'BinaryMediaString' | 'Base64LoopText' | 'Base64LoopResult' | 'TextTrackList' | 'TextTrack?' | 'TextTrackCueList?' | 'TextTrackCue?' | 'HTMLCanvasElement' | 'CanvasRenderingContext2D?' | 'LocalTimeSnapshot' | 'HostRegexText' | 'CanvasStyle' | 'CanvasGradient' | 'CanvasImageData' | 'CanvasPixelData' | 'CanvasMatrix' | 'CanvasPixelSequence' | 'sequence<unsigned long>' | 'DOMRectReadOnly' | 'DOMTokenList' | 'DOMStringMap' | 'CSSStyleDeclaration' | 'Storage' | 'Location' | 'URL' | 'URLSearchParams' | 'FormData' | 'ValidityState' | 'Performance' | 'MediaQueryList'
+  | 'Document' | 'Document?' | 'HTMLMediaElement' | 'MediaError?' | 'MediaSource' | 'SourceBuffer' | 'SourceBuffer?' | 'SourceBufferList' | 'MediaTimeRanges' | 'BinaryMediaString' | 'Base64LoopText' | 'Base64LoopResult' | 'TextTrackList' | 'TextTrack?' | 'TextTrackCueList?' | 'TextTrackCue?' | 'HTMLCanvasElement' | 'CanvasRenderingContext2D?' | 'LocalTimeSnapshot' | 'HostRegexText' | 'CanvasStyle' | 'CanvasGradient' | 'CanvasImageData' | 'CanvasPixelData' | 'CanvasMatrix' | 'CanvasPixelSequence' | 'sequence<unsigned long>' | 'DOMRectReadOnly' | 'DOMTokenList' | 'DOMStringMap' | 'CSSStyleDeclaration' | 'Storage' | 'Location' | 'URL' | 'URLSearchParams' | 'FormData' | 'ValidityState' | 'Performance' | 'MediaQueryList'
   | 'MediaQueryListEvent' | 'History' | 'Navigator' | 'PopStateEvent' | 'HashChangeEvent'
   | 'EventTarget' | 'EventTarget?' | 'Event' | 'Event?' | 'EventListener?' | 'EventListenerOptions?'
   | 'MutationObserverOptions?' | 'MutationRecord' | 'sequence<Node>' | 'sequence<Element>' | 'sequence<MutationRecord>'
@@ -566,7 +566,10 @@ export const AURORA_WEB_IDL: readonly WebIDLInterface[] = [
     name:'MediaTimeRanges',attributes:[attr('length','unsigned long','MediaTimeRanges.length')],operations:[op('start','MediaTimeRanges.start','double',arg('index','unsigned long')),op('end','MediaTimeRanges.end','double',arg('index','unsigned long'))],
   },
   {
-    name:'HTMLMediaElement',inherits:'Element',attributes:[attr('textTracks','TextTrackList','HTMLMediaElement.textTracks')],operations:[],
+    name:'HTMLMediaElement',inherits:'Element',attributes:[attr('textTracks','TextTrackList','HTMLMediaElement.textTracks'),attr('error','MediaError?','HTMLMediaElement.error')],operations:[],
+  },
+  {
+    name:'MediaError',attributes:[attr('code','unsigned long','MediaError.code'),attr('message','DOMString','MediaError.message')],operations:[],
   },
   {
     name:'TextTrackList',attributes:[attr('length','unsigned long','TextTrackList.length')],operations:[op('item','TextTrackList.item','TextTrack?',arg('index','unsigned long'))],
