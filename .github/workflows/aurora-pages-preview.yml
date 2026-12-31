@@ -1,7 +1,7 @@
 name: Aurora Pages preview
 on:
   push:
-    branches: [preview/github-pages, preview/devtools-qualification, preview/converter-qualification, preview/native-lua-canvas-qualification, preview/canvas-converter-qualification, preview/readable-converter-qualification, preview/async-readable-qualification, preview/comparison-scroll-qualification, preview/nebula-filter-qualification, preview/comparison-painter-qualification, preview/readable-methods-qualification, preview/readable-parameters-qualification, preview/readable-signed64-qualification, preview/readable-game-semantics-qualification, preview/game-converter-cumulative-qualification, preview/comparison-project-copy-qualification, preview/comparison-media-event-qualification, preview/comparison-bundle-cumulative-qualification, preview/comparison-canvas-cumulative-qualification, preview/comparison-dom-cumulative-qualification, preview/comparison-mse-cumulative-qualification, preview/fidelity-mode-draft-dedup-qualification, preview/playground-assets-qualification, preview/native-raw-network-qualification, preview/portable-audio-qualification, preview/native-lua-audio-qualification, preview/native-lua-webgl-qualification, preview/native-lua-webgpu-qualification, preview/ddg-web-comparison, preview/ddg-private-capture-qualification]
+    branches: [preview/github-pages, preview/devtools-qualification, preview/converter-qualification, preview/native-lua-canvas-qualification, preview/canvas-converter-qualification, preview/readable-converter-qualification, preview/async-readable-qualification, preview/comparison-scroll-qualification, preview/nebula-filter-qualification, preview/comparison-painter-qualification, preview/readable-methods-qualification, preview/readable-parameters-qualification, preview/readable-signed64-qualification, preview/readable-game-semantics-qualification, preview/game-converter-cumulative-qualification, preview/comparison-project-copy-qualification, preview/comparison-media-event-qualification, preview/comparison-bundle-cumulative-qualification, preview/comparison-canvas-cumulative-qualification, preview/comparison-dom-cumulative-qualification, preview/comparison-mse-cumulative-qualification, preview/fidelity-mode-draft-dedup-qualification, preview/playground-assets-qualification, preview/native-raw-network-qualification, preview/portable-audio-qualification, preview/native-lua-audio-qualification, preview/native-lua-webgl-qualification, preview/native-lua-webgpu-qualification, preview/ddg-web-comparison, preview/ddg-private-capture-qualification, preview/portable-media-demo-integration, preview/portable-media-demo-integration-v2]
   workflow_dispatch:
 permissions:
   contents: read
@@ -44,6 +44,9 @@ jobs:
             sudo apt-get install --no-install-recommends -y ffmpeg
           fi
           bash tests/generate-media-fixtures.sh
+          export PORTABLE_LONG_FIXTURE_DIR="$RUNNER_TEMP/portable-media-fixtures"
+          bash tests/generate-portable-long-stream-fixtures.sh
+          echo "PORTABLE_LONG_FIXTURE_DIR=$PORTABLE_LONG_FIXTURE_DIR" >> "$GITHUB_ENV"
       - run: bun run typecheck
       - name: Verify existing Canvas 2D unit and browser lifecycle
         run: |
@@ -88,6 +91,18 @@ jobs:
         with:
           name: aurora-ddg-data-background-regression
           path: artifacts/ddg-background-regression
+          if-no-files-found: warn
+      - name: Opt-in portable multimedia UI at the production Pages subpath
+        if: ${{ !cancelled() && steps.pages_build.outcome == 'success' }}
+        run: |
+          export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
+          PORTABLE_DEMO_PAGES_DIR=dist node tests/media-portable-demo-ui.mjs
+      - name: Retain portable media demo evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: aurora-portable-media-ui-evidence
+          path: artifacts/portable-fmp4/portable-media-demo-*
           if-no-files-found: warn
       - name: DuckDuckGo HTML compatibility fallback default and visual modes
         if: ${{ !cancelled() && steps.pages_build.outcome == 'success' }}

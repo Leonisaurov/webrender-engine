@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';
+import {validatePortableStreamIndex,locatePortableSeek,streamEndTick} from '../src/engine/media/portable-stream-index.ts';
+const rate=48000,segments=Array.from({length:12},(_,i)=>({init:'/init',uri:'/seg-'+i,videoStartUs:i*1024000,videoEndUs:(i+1)*1024000,audioStartTick:i*49152,audioEndTick:(i+1)*49152}));
+const index=validatePortableStreamIndex({sampleRate:rate,segments});
+assert.equal(streamEndTick(index),12*49152);
+assert.deepEqual(locatePortableSeek(index,0),{first:0,last:0,targetTick:0,clockUs:0});
+assert.deepEqual(locatePortableSeek(index,3500000),{first:2,last:3,targetTick:168000,clockUs:3500000});
+assert.deepEqual(locatePortableSeek(index,1024000),{first:0,last:1,targetTick:49152,clockUs:1024000});
+assert.throws(()=>locatePortableSeek(index,-1),/invalid seek/);
+assert.throws(()=>locatePortableSeek(index,12288000),/outside/);
+const bad=segments.map(s=>({...s}));bad[3].videoStartUs++;
+assert.throws(()=>validatePortableStreamIndex({sampleRate:rate,segments:bad}),/noncontiguous/);
+const badAudio=segments.map(s=>({...s}));badAudio[1].audioEndTick--;
+assert.throws(()=>validatePortableStreamIndex({sampleRate:rate,segments:badAudio}),/partial AAC|noncontiguous/);
+console.log('PORTABLE_SEGMENT_INDEX_BOUNDARIES_PREROLL_OK');

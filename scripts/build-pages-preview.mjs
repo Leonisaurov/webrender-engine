@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
-import { readdir, readFile, writeFile, rm, cp, mkdir } from 'node:fs/promises';
+import { readdir, readFile, writeFile, rm, cp, mkdir, mkdtemp } from 'node:fs/promises';
 import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 import { existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { build } from 'esbuild';
@@ -11,6 +12,16 @@ const version = commit.slice(0,12);
 const base = process.env.AURORA_PAGES_BASE || '/webrender-engine/';
 if (!/^\/[A-Za-z0-9._-]+\/$/.test(base)) throw new Error('Expected a project Pages base path');
 execFileSync(process.execPath, ['scripts/build.mjs', '--minify'], { stdio: 'inherit' });
+// Standalone opt-in media lab; not a comparison document and never uses the production MSE path.
+const temporaryPortableFixtures=!process.env.PORTABLE_LONG_FIXTURE_DIR;
+const portableFixtureDir=process.env.PORTABLE_LONG_FIXTURE_DIR||await mkdtemp(join(tmpdir(),'aurora-portable-fixtures-'));
+const portableEnv={...process.env,PORTABLE_LONG_FIXTURE_DIR:portableFixtureDir};
+try {
+  if(temporaryPortableFixtures)execFileSync('bash',['tests/generate-portable-long-stream-fixtures.sh'],{stdio:'inherit',env:portableEnv});
+  execFileSync(process.execPath,['scripts/build-portable-media-demo.mjs','dist/portable-media-demo'],{stdio:'inherit',env:portableEnv});
+} finally {if(temporaryPortableFixtures)await rm(portableFixtureDir,{recursive:true,force:true});}
+const portableHtml='dist/portable-media-demo/index.html';
+await writeFile(portableHtml,(await readFile(portableHtml,'utf8')).replace('src="./portable-media-demo.js"','src="./portable-media-demo.js?v='+version+'"'));
 const appFile = 'dist/assets/app.js';
 let app = await readFile(appFile, 'utf8');
 for (const path of ['/target/index.html', '/engine-wasm/quickjs.wasm', '/lua-wasm/', '/lua-wasm/aurora-lua.js']) {
@@ -83,6 +94,9 @@ const options = groups.map(group => {
     + escapeHtml(labels[p] || p) + '</option>').join('') + '</optgroup>';
 }).join('');
 html = html.replace(anchor, anchor + '\n        <select id="demo-picker" class="ghost" aria-label="Elegir demostración" title="Elegir demostración" style="max-width:220px;min-width:135px;cursor:pointer"><option value="">Elegir demo…</option>' + options + '</select>\n        <a class="ghost" href="playground.html" title="Laboratorio de HTML, CSS y Lua">Laboratorio Lua ↗</a><a id="comparison-copy-link" class="ghost" href="playground.html" hidden>Convertir página ↗</a><a id="ddg-live-link" class="ghost" href="https://html.duckduckgo.com/html" target="_blank" rel="noopener noreferrer" title="Página oficial sin JavaScript: el sitio no permite incrustación externa">DuckDuckGo HTML oficial ↗</a><label class="ghost" for="ddg-capture-input" title="Comparar el archivo de captura privada verificada sin subirlo a un servidor">Comparar captura privada</label><input type="file" id="ddg-capture-input" accept=".html,text/html" aria-label="Comparar captura privada HTML verificada" style="max-width:160px"/>');
+const portableAnchor='Laboratorio Lua ↗</a>';
+if(!html.includes(portableAnchor))throw new Error('Portable media navigation anchor missing');
+html=html.replace(portableAnchor,portableAnchor+'<a id="portable-media-link" class="ghost" href="portable-media-demo/" title="Reproductor experimental de Aurora sin MediaSource">Multimedia portátil ↗</a>');
 const bootScript = '<script type="module" src="assets/app.js"></script>';
 if (!html.includes(bootScript)) throw new Error('Preview app boot script missing');
 html = html.replace(bootScript, bootScript + '\n    <script type="module" src="assets/demo-picker.js"></script>');
