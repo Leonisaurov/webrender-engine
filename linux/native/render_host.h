@@ -111,11 +111,44 @@ static JSValue blocked(JSContext *ctx,JSValueConst self,int argc,JSValueConst *a
     (void)self;(void)argc;(void)argv;Host*h=JS_GetContextOpaque(ctx);h->requested++;
     return JS_ThrowTypeError(ctx,"External resources disabled in Linux fixture prototype");
 }
+static gboolean rgba(const char*s,GdkRGBA*v){
+    if(!strcmp(s,"transparent")){*v=(GdkRGBA){0,0,0,0};return TRUE;}
+    return gdk_rgba_parse(v,s);
+}
+/* CanvasRecorder captures gradient coordinates in canvas space at creation.
+ * For rect/text commands with a subsequent CTM, use that matrix as Cairo's
+ * user-to-pattern map so already transformed endpoints are not transformed
+ * twice. Path command coordinates are already in canvas space (identity CTM). */
+static gboolean gradient_color(cairo_t*cr,JsonObject*o){
+    JsonNode*n=json_object_get_member(o,"gradient");if(!n||!JSON_NODE_HOLDS_OBJECT(n))return FALSE;
+    JsonObject*g=json_node_get_object(n);const char*type=str(g,"type","");
+    JsonNode*an=json_object_get_member(g,"args"),*sn=json_object_get_member(g,"stops");
+    if(!an||!sn||!JSON_NODE_HOLDS_ARRAY(an)||!JSON_NODE_HOLDS_ARRAY(sn))return FALSE;
+    JsonArray*a=json_node_get_array(an),*stops=json_node_get_array(sn);
+    gboolean linear=!strcmp(type,"linear"),radial=!strcmp(type,"radial");unsigned len=json_array_get_length(a),count=json_array_get_length(stops);
+    if((!linear&&!radial)||(linear&&len!=4)||(radial&&len!=6)||count>256)return FALSE;
+    double v[6]={0};for(unsigned i=0;i<len;i++){v[i]=json_array_get_double_element(a,i);if(!isfinite(v[i])||fabs(v[i])>1000000)return FALSE;}
+    if(radial&&(v[2]<0||v[5]<0))return FALSE;
+    if(!count||(linear&&v[0]==v[2]&&v[1]==v[3])||(radial&&v[0]==v[3]&&v[1]==v[4]&&v[2]==v[5])){
+        cairo_set_source_rgba(cr,0,0,0,0);return TRUE;
+    }
+    cairo_pattern_t*p=linear?cairo_pattern_create_linear(v[0],v[1],v[2],v[3]):cairo_pattern_create_radial(v[0],v[1],v[2],v[3],v[4],v[5]);
+    gboolean ok=TRUE;double last=-1,alpha=CLAMP(num(o,"alpha",1),0,1);
+    for(unsigned i=0;i<count;i++){
+        JsonNode*s=json_array_get_element(stops,i);if(!JSON_NODE_HOLDS_OBJECT(s)){ok=FALSE;break;}
+        JsonObject*stop=json_node_get_object(s);double offset=num(stop,"offset",-1);GdkRGBA c;
+        if(offset<0||offset>1||offset<last||!rgba(str(stop,"color",""),&c)){ok=FALSE;break;}last=offset;
+        cairo_pattern_add_color_stop_rgba(p,offset,c.red,c.green,c.blue,c.alpha*alpha);
+        if(count==1){cairo_pattern_add_color_stop_rgba(p,0,c.red,c.green,c.blue,c.alpha*alpha);cairo_pattern_add_color_stop_rgba(p,1,c.red,c.green,c.blue,c.alpha*alpha);}
+    }
+    cairo_matrix_t current;cairo_get_matrix(cr,&current);cairo_pattern_set_matrix(p,&current);
+    cairo_pattern_set_extend(p,CAIRO_EXTEND_PAD);
+    ok=ok&&cairo_pattern_status(p)==CAIRO_STATUS_SUCCESS;if(ok)cairo_set_source(cr,p);cairo_pattern_destroy(p);return ok;
+}
 static gboolean color(cairo_t *cr,JsonObject *o) {
-    if(json_object_has_member(o,"gradient")||json_object_has_member(o,"pattern"))return FALSE;
-    const char *s=str(o,"color","#000");GdkRGBA v;
-    if(!strcmp(s,"transparent"))v=(GdkRGBA){0,0,0,0};
-    else if(!gdk_rgba_parse(&v,s))return FALSE;
+    if(json_object_has_member(o,"pattern"))return FALSE;
+    if(json_object_has_member(o,"gradient"))return gradient_color(cr,o);
+    GdkRGBA v;if(!rgba(str(o,"color","#000"),&v))return FALSE;
     cairo_set_source_rgba(cr,v.red,v.green,v.blue,v.alpha*CLAMP(num(o,"alpha",1),0,1));return TRUE;
 }
 static void rectangle(cairo_t *cr,JsonObject *o) {
@@ -255,7 +288,7 @@ static gboolean replay_level(cairo_t *cr,JsonArray *a,Host *host,unsigned level,
             }else ok=FALSE;
         }else ok=FALSE;
         cairo_restore(cr);
-        if(!ok||cairo_status(cr)!=CAIRO_STATUS_SUCCESS){fprintf(stderr,"Unsupported or malformed paint command %u: %s [pattern=%d gradient=%d filter=%d shadow=%g composite=%s]\n",i,op,json_object_has_member(o,"pattern"),json_object_has_member(o,"gradient"),json_object_has_member(o,"canvasFilter"),num(o,"shadowBlur",0),str(o,"compositeOperation","source-over"));return FALSE;}
+        if(!ok||cairo_status(cr)!=CAIRO_STATUS_SUCCESS){JsonNode*gn=json_object_get_member(o,"gradient");if(gn&&JSON_NODE_HOLDS_OBJECT(gn))fprintf(stderr,"Gradient metadata: type=%s\n",str(json_node_get_object(gn),"type","unknown"));fprintf(stderr,"Unsupported or malformed paint command %u: %s [pattern=%d gradient=%d filter=%d shadow=%g composite=%s]\n",i,op,json_object_has_member(o,"pattern"),json_object_has_member(o,"gradient"),json_object_has_member(o,"canvasFilter"),num(o,"shadowBlur",0),str(o,"compositeOperation","source-over"));return FALSE;}
     }
     return depth==0;
 }
