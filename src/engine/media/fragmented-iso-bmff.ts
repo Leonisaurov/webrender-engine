@@ -45,7 +45,7 @@ function aacConfiguration(r:Reader,entry:Box):Uint8Array{
  const esds=r.one(r.boxes(entry.body+28,entry.end),'esds')!,f=r.full(esds);if(f.version!==0||f.flags!==0)reject('unsupported esds full box');
  const es=descriptors(r,f.p,esds.end).filter(d=>d.tag===3);if(es.length!==1)reject('missing or repeated ES descriptor');let p=es[0].body;r.need(p,3,es[0].end);p+=2;const fl=r.u8(p++,es[0].end);if(fl&128)p+=2;if(fl&64){const n=r.u8(p++,es[0].end);p+=n;}if(fl&32)p+=2;r.need(p,0,es[0].end);
  const dc=descriptors(r,p,es[0].end).filter(d=>d.tag===4);if(dc.length!==1)reject('missing or repeated decoder config');r.need(dc[0].body,13,dc[0].end);if(r.u8(dc[0].body,dc[0].end)!==0x40)reject('unsupported non-AAC decoder object type');
- const asc=descriptors(r,dc[0].body+13,dc[0].end).filter(d=>d.tag===5);if(asc.length!==1||asc[0].end-asc[0].body<2||asc[0].end-asc[0].body>64)reject('invalid AAC decoder specific config');return r.bytes.slice(asc[0].body,asc[0].end);
+ const asc=descriptors(r,dc[0].body+13,dc[0].end).filter(d=>d.tag===5);if(asc.length!==1||asc[0].end-asc[0].body<2||asc[0].end-asc[0].body>64)reject('invalid AAC decoder specific config');return new Uint8Array(r.bytes.subarray(asc[0].body,asc[0].end));
 }
 export function parseFragmentedInit(bytes:Uint8Array):FragmentedInit{
  const r=new Reader(bytes),top=r.boxes(),moov=r.one(top,'moov')!,root=r.kids(moov),mvex=r.one(root,'mvex')!;
@@ -65,7 +65,7 @@ export function parseFragmentedInit(bytes:Uint8Array):FragmentedInit{
   const codec=entry[0].type;if(handler==='vide'&&codec!=='avc1'||handler==='soun'&&codec!=='mp4a')reject('unsupported or encrypted sample description '+codec);
   const d=defaults.get(id);if(!d)reject('missing fragment defaults');
   let configuration:Uint8Array|undefined;
-  if(codec==='avc1'){r.need(entry[0].body,78,entry[0].end);const avcc=r.one(r.boxes(entry[0].body+78,entry[0].end),'avcC')!;configuration=bytes.slice(avcc.body,avcc.end);if(!configuration.length)reject('empty AVC configuration');}else configuration=aacConfiguration(r,entry[0]);
+  if(codec==='avc1'){r.need(entry[0].body,78,entry[0].end);const avcc=r.one(r.boxes(entry[0].body+78,entry[0].end),'avcC')!;configuration=new Uint8Array(bytes.subarray(avcc.body,avcc.end));if(!configuration.length)reject('empty AVC configuration');}else configuration=aacConfiguration(r,entry[0]);
   tracks.set(id,Object.freeze({id,timescale,handler,codec:codec as 'avc1'|'mp4a',configuration,...d}));
  }
  if(!tracks.size||tracks.size!==defaults.size)reject('track/default mismatch');return Object.freeze({tracks});
