@@ -15,7 +15,7 @@ const dark=[20,33,61,255],red=[210,25,60,255],blue=[18,100,215,255],green=[25,17
 const uri=c=>'data:image/png;base64,'+colorPng(c).toString('base64');
 const narrowData=uri(red),wideData=uri(yellow);
 const requests={};let held={};const released=new Set();
-const assets={'/narrow.png':blue,'/wide.png':green,'/late.png':pink};
+const assets={'/narrow.png':blue,'/wide.png':green,'/late.png':pink,'/shared.png':[100,75,205,255]};
 const server=createServer((req,res)=>{
   const path=new URL(req.url,'http://localhost').pathname;
   if(path in assets){
@@ -92,6 +92,14 @@ try{
     const after=await state();assert.deepEqual(after.pixels,replacement.pixels);assert.equal(after.currentUrl,base+'/replacement.html');assert.equal(after.events,2);
     assert.equal(after.invalidations,replacement.invalidations,'old adaptive request must not invalidate replacement document');
     assert.equal(after.readyState,'complete');evidence.states.replacementBefore=replacement;evidence.states.replacementAfter=after;
+    // A normal caller joining a pending adaptive-only URL still receives the
+    // original shared global settlement, with exactly one network request.
+    const joined=await page.evaluate(base=>{const e=globalThis.bgEngine;const a=e.resources.loadImage(base+'/shared.png',false),b=e.resources.loadImage(base+'/shared.png');globalThis.shared=Promise.all([a,b]);return {same:a===b,invalidations:globalThis.invalidations};},base);
+    assert.equal(joined.same,true);for(let i=0;i<100&&!requests['/shared.png'];i++)await sleep(25);
+    assert.equal(requests['/shared.png'],1);release('/shared.png');
+    const settled=await page.evaluate(async()=>{const [a,b]=await globalThis.shared;return {same:a===b,ready:a?.complete,invalidations:globalThis.invalidations};});
+    assert.equal(settled.same,true);assert.equal(settled.ready,true);assert.equal(settled.invalidations,joined.invalidations+1);
+    evidence.states.sharedSettlement={joined,settled};
     await page.screenshot({path:out+'/replacement-after-old-settlement.png'});
   }
   evidence.requests=requests;
