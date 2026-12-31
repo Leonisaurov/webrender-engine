@@ -1,0 +1,28 @@
+name: Portable fragmented media demux qualification
+on:
+  push:
+    branches: [preview/portable-fmp4-qualification]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  demux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: |
+          if ! command -v ffmpeg >/dev/null; then
+            sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+          bash tests/generate-media-fixtures.sh
+          node tests/media-fragmented-iso-bmff.mjs
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: portable-fmp4-proof
+          path: artifacts/portable-fmp4
+          if-no-files-found: warn
