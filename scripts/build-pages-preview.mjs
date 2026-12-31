@@ -26,7 +26,11 @@ html = html.replaceAll('"/target/index.html"', '"' + base + 'target/index.html"'
 const playgroundBase = html;
 const searchFixture = 'target-sites/search-compatibility.html';
 html = html.replaceAll('"' + base + 'target/index.html"', '"' + base + searchFixture + '"');
-html = html.replace('<body>', '<body data-aurora-comparison-default="' + base + searchFixture + '">');
+const localFixtureDigest = createHash('sha256').update(await readFile('dist/' + searchFixture)).digest('hex');
+// The authentic capture is a separately delivered private file, never an asset in Pages.
+// Only byte-exact reviewed offline documents (including the original local fixture) can enter this import path.
+const privateCaptureDigest = '1ac8e417890ab9c01e7bdd9a1f4d3a92311569e3df13378d529283ac747d9288';
+html = html.replace('<body>', '<body data-aurora-comparison-default="' + base + searchFixture + '" data-aurora-local-fixture-sha256="' + localFixtureDigest + '" data-aurora-private-capture-sha256="' + privateCaptureDigest + '">');
 const anchor = 'Referencia ↗\n        </a>';
 if (!html.includes(anchor)) throw new Error('Preview links anchor missing');
 const labels = {
@@ -78,7 +82,7 @@ const options = groups.map(group => {
     '<option value="' + escapeHtml(base + p) + '"' + (p === searchFixture ? ' selected' : '') + '>'
     + escapeHtml(labels[p] || p) + '</option>').join('') + '</optgroup>';
 }).join('');
-html = html.replace(anchor, anchor + '\n        <select id="demo-picker" class="ghost" aria-label="Elegir demostración" title="Elegir demostración" style="max-width:220px;min-width:135px;cursor:pointer"><option value="">Elegir demo…</option>' + options + '</select>\n        <a class="ghost" href="playground.html" title="Laboratorio de HTML, CSS y Lua">Laboratorio Lua ↗</a><a id="comparison-copy-link" class="ghost" href="playground.html" hidden>Convertir página ↗</a><a id="ddg-live-link" class="ghost" href="https://html.duckduckgo.com/html" target="_blank" rel="noopener noreferrer" title="Página oficial sin JavaScript: el sitio no permite incrustación externa">DuckDuckGo HTML oficial ↗</a>');
+html = html.replace(anchor, anchor + '\n        <select id="demo-picker" class="ghost" aria-label="Elegir demostración" title="Elegir demostración" style="max-width:220px;min-width:135px;cursor:pointer"><option value="">Elegir demo…</option>' + options + '</select>\n        <a class="ghost" href="playground.html" title="Laboratorio de HTML, CSS y Lua">Laboratorio Lua ↗</a><a id="comparison-copy-link" class="ghost" href="playground.html" hidden>Convertir página ↗</a><a id="ddg-live-link" class="ghost" href="https://html.duckduckgo.com/html" target="_blank" rel="noopener noreferrer" title="Página oficial sin JavaScript: el sitio no permite incrustación externa">DuckDuckGo HTML oficial ↗</a><label class="ghost" for="ddg-capture-input" title="Comparar el archivo de captura privada verificada sin subirlo a un servidor">Comparar captura privada</label><input type="file" id="ddg-capture-input" accept=".html,text/html" aria-label="Comparar captura privada HTML verificada" style="max-width:160px"/>');
 const bootScript = '<script type="module" src="assets/app.js"></script>';
 if (!html.includes(bootScript)) throw new Error('Preview app boot script missing');
 html = html.replace(bootScript, bootScript + '\n    <script type="module" src="assets/demo-picker.js"></script>');

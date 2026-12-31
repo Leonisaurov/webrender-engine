@@ -67,6 +67,22 @@ try {
     evidence.modes[mode]=result;
     await page.screenshot({path:out+'/'+mode+'.png'});
   }
+  // The real private bytes are intentionally absent from the public repository.
+  // Exercise the same exact-hash path using the original, allowlisted fixture.
+  await page.send('DOM.enable');
+  const {root:domRoot}=await page.send('DOM.getDocument');
+  const {nodeId}=await page.send('DOM.querySelector',{nodeId:domRoot.nodeId,selector:'#ddg-capture-input'});
+  await page.send('DOM.setFileInputFiles',{nodeId,files:[resolve('dist/target-sites/search-compatibility.html')]});
+  await page.waitForFunction(()=>window.__ENGINE__?.ready&&window.__ENGINE__.currentUrl==='file:///aurora-private-search-capture.html' &&
+    !!document.getElementById('reference-frame').getAttribute('srcdoc') &&
+    !!document.getElementById('reference-frame').contentDocument?.getElementById('search-form'),null,{timeout:30000});
+  assert.deepEqual(await page.evaluate(()=>window.__ENGINE__.pageScripting),{javascript:false,lua:false});
+  assert.equal(await page.evaluate(()=>document.getElementById('reference-frame').getAttribute('sandbox')),'allow-same-origin');
+  await page.screenshot({path:out+'/verified-local-import.png'});
+  // Invalid file bytes must be rejected before use, preserving existing rendered document.
+  await page.send('DOM.setFileInputFiles',{nodeId,files:[resolve('dist/target/index.html')]});
+  await page.waitForFunction(()=>document.getElementById('comparison-note').textContent.includes('Archivo no reconocido'),null,{timeout:10000});
+  assert.equal(await page.evaluate(()=>window.__ENGINE__.currentUrl),'file:///aurora-private-search-capture.html');
   // The previous default and all other demos remain selectable; policy is restored.
   await page.evaluate(()=>{const picker=document.getElementById('demo-picker');picker.value='/webrender-engine/target/index.html';picker.dispatchEvent(new Event('change'));});
   await page.waitForFunction(()=>window.__ENGINE__?.ready&&window.__ENGINE__.currentUrl.endsWith('/target/index.html'),null,{timeout:30000});

@@ -143,8 +143,13 @@ function setPosition(value) {
 }
 const officialDdg = url => url?.origin === 'https://html.duckduckgo.com' && /^\/html\/?$/.test(url.pathname);
 const localSearch = url => url?.origin === location.origin && url.pathname === document.body.dataset.auroraComparisonDefault;
+const captureInput = document.getElementById('ddg-capture-input');
+const captureUrl = 'file:///aurora-private-search-capture.html';
+let privateCapture = null;
+const captureNote = 'Captura estática local verificada de DuckDuckGo HTML (no en vivo): sin scripts, sin envío del formulario, sin subida al servidor.';
 const localSearchNote = 'Objetivo: DuckDuckGo HTML oficial. Su servidor bloquea la carga externa y la referencia incrustada; se muestra una prueba local original sin scripts, no una copia ni una prueba visual del sitio oficial.';
 function auroraOnlyNote() {
+  if (privateCapture && engine?.currentUrl === captureUrl) return privateCapture.note;
   try {
     const url = new URL(engine?.currentUrl || document.getElementById('document-url').value, location.href);
     if (localSearch(url)) return localSearchNote;
@@ -178,6 +183,19 @@ function syncScroll() {
 function syncDocument() {
   if (mode === 'aurora') return;
   const value = engine?.currentUrl;
+  if (privateCapture && value === captureUrl) {
+    trusted=false;staticSnapshot=true;
+    note.textContent=privateCapture.note;
+    wrap.dataset.referenceAvailable='true';frame.hidden=false;
+    refLink.href='https://html.duckduckgo.com/html';
+    if (loadedUrl!==captureUrl || !frame.hasAttribute('srcdoc')) {
+      frameReady=false;nativeBound=false;referenceY=NaN;loadedUrl=captureUrl;unbindNativeFrame?.();unbindNativeFrame=null;
+      frame.removeAttribute('src');frame.setAttribute('sandbox','allow-same-origin');
+      frame.srcdoc=privateCapture.html;
+    }
+    resizeReference();updateFrameLink();syncScroll();return;
+  }
+  if (frame.hasAttribute('srcdoc')) frame.removeAttribute('srcdoc');
   let url = null;
   try {
     const candidate = new URL(value || '', location.href);
@@ -223,7 +241,7 @@ function setMode(next) {
   divider.hidden=next!=='wipe';
   resizeReference();
   if (next==='aurora') {
-    unbindNativeFrame?.();unbindNativeFrame=null;frame.hidden=true;frameReady=false;nativeBound=false;referenceY=NaN;loadedUrl='';frame.removeAttribute('src');updateFrameLink();
+    unbindNativeFrame?.();unbindNativeFrame=null;frame.hidden=true;frameReady=false;nativeBound=false;referenceY=NaN;loadedUrl='';frame.removeAttribute('src');frame.removeAttribute('srcdoc');updateFrameLink();
     note.textContent=auroraOnlyNote();
   } else {
     lastX=NaN;lastY=NaN;
@@ -295,6 +313,31 @@ function bindEngine() {
   if(mode!=='aurora') syncDocument();
 }
 document.getElementById('reload-button').addEventListener('click', () => { if(mode!=='aurora'){loadedUrl='';frameReady=false;} });
+captureInput?.addEventListener('change',async () => {
+  const file=captureInput.files?.[0];
+  if(!file||!engine)return;
+  const previous=privateCapture;
+  try {
+    if(file.size>2_000_000)throw new Error('El archivo excede el límite de 2 MB.');
+    if(!globalThis.crypto?.subtle)throw new Error('La verificación del archivo necesita un origen seguro.');
+    const bytes=await file.arrayBuffer();
+    const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),v=>v.toString(16).padStart(2,'0')).join('');
+    const isReal=hash===document.body.dataset.auroraPrivateCaptureSha256;
+    const isLocal=hash===document.body.dataset.auroraLocalFixtureSha256;
+    if(!isReal&&!isLocal)throw new Error('Archivo no reconocido; usa la captura privada exacta entregada o la prueba local original. No se ejecutó ni cargó su contenido.');
+    privateCapture={html:new TextDecoder('utf-8',{fatal:true}).decode(bytes),note:isReal?captureNote:localSearchNote};
+    engine.pageScripting={javascript:false,lua:false};engine.mediaFeatures.scripting='none';
+    document.getElementById('document-url').value=captureUrl;picker.value='';
+    document.getElementById('comparison-copy-link').hidden=true;
+    refLink.href='https://html.duckduckgo.com/html';
+    loadedUrl='';frameReady=false;
+    await engine.loadDocument(privateCapture.html,captureUrl);
+    if(mode==='aurora')note.textContent=privateCapture.note;else syncDocument();
+  } catch(error){
+    privateCapture=previous;
+    note.textContent='Captura privada no cargada: '+error.message;
+  } finally {captureInput.value='';}
+});
 setPosition(50);
 setMode('aurora');
 bindEngine();
