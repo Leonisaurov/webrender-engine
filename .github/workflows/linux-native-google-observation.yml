@@ -1,7 +1,5 @@
 name: Linux native Google homepage observation
 on:
-  push:
-    branches: [preview/google-home-qualification]
   workflow_dispatch:
 permissions:
   contents: read
