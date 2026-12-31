@@ -17,6 +17,13 @@ jobs:
         with:
           node-version: '22'
       - run: bun install --frozen-lockfile
+      - name: Generate source-matched synthetic multimedia fixtures
+        run: |
+          if ! command -v ffmpeg >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install --no-install-recommends -y ffmpeg
+          fi
+          bash tests/generate-media-fixtures.sh
       - run: node scripts/build-pages-preview.mjs
       - name: Install pinned actual browser engines
         run: |

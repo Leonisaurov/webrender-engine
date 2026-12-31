@@ -24,6 +24,13 @@ jobs:
         with:
           ref: f7553c832263096fe742885a9057a91ed639462a
           path: revisions/f7553c8
+      - name: Generate source-matched synthetic multimedia fixtures
+        run: |
+          if ! command -v ffmpeg >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install --no-install-recommends -y ffmpeg
+          fi
+          bash tests/generate-media-fixtures.sh
       - name: Build exact reference and candidate Pages
         run: |
           cd "$GITHUB_WORKSPACE/revisions/f7553c8"
