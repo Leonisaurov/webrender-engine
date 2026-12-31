@@ -369,10 +369,12 @@ if line is None:
 if line is None: raise SystemExit("JSON candidate A/B report was not exported")
 report=json.loads(line.split(prefix,1)[1]); frames=report.get("frames",[])
 report["sourceCommit"]=sys.argv[4]; report["runUrl"]=sys.argv[5]
-if len(frames)!=60 or report.get("measuredFramesPerArm")!=20 or len(report.get("equivalence",[]))!=2:
-    raise SystemExit("JSON candidate A/B frame or matched-pixel evidence is incomplete")
+if len(frames)!=60 or report.get("measuredFramesPerArm")!=20 or len(report.get("equivalence",[]))!=20:
+    raise SystemExit("JSON candidate A/B frame or per-action matched-pixel evidence is incomplete")
 if report.get("blockOrder") != ["legacy","candidate","candidate","legacy"]:
     raise SystemExit("JSON candidate A/B order was not counterbalanced")
+if "animated" not in report.get("sourceScene","").lower():
+    raise SystemExit("Paired measurement did not use the animated scene")
 for arm in ("legacy","candidate"):
     values=[f for f in frames if f.get("arm")==arm and not f.get("warmup")]
     if len(values)!=20 or any(not f.get("reachedCanvas") for f in values): raise SystemExit("A measured JSON frame missed native Canvas")
@@ -386,6 +388,15 @@ for arm in ("legacy","candidate"):
         metrics[field]={"p50":(sample[middle-1]+sample[middle])/2 if len(sample)%2==0 else sample[middle],
                         "p95":sample[math.ceil(.95*len(sample))-1]}
     report.setdefault("armSummary",{})[arm]={"measuredFrames":len(values),"metrics":metrics}
+for legacy_block,candidate_block in ((0,1),(3,2)):
+    legacy={f["actionIndex"]:f for f in frames if f.get("block")==legacy_block and not f.get("warmup")}
+    candidate={f["actionIndex"]:f for f in frames if f.get("block")==candidate_block and not f.get("warmup")}
+    if legacy.keys()!=candidate.keys() or len(legacy)!=10:
+        raise SystemExit("Counterbalanced arms did not execute identical per-frame actions")
+    if any(legacy[i]["commandCount"]!=candidate[i]["commandCount"] for i in legacy):
+        raise SystemExit("Paired animated frame command counts differed")
+if any("AGDL_ACTIVITY_AB_EQUIVALENT" not in item for item in report["equivalence"]):
+    raise SystemExit("At least one paired animated frame did not match commands and visible pixels")
 paired={}
 for field in ("layoutNs","paintNs","sceneListAppendNs","serializedCommandsNs","encodeNs",
               "quickJsEvaluationNs","quickJsResidualNs","bridgeRoundTripNs","parseNs","canvasDrawNs"):

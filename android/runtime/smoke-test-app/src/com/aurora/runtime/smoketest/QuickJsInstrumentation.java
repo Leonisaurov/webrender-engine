@@ -1817,8 +1817,8 @@ public final class QuickJsInstrumentation extends Instrumentation {
             final String[] order = {"legacy", "candidate", "candidate", "legacy"};
             final JSONArray frames = new JSONArray();
             final JSONArray[] arms = {new JSONArray(), new JSONArray()};
+            final Object[][] measuredDisplayListsByBlock = new Object[4][10];
             long previousId = 0;
-            Object legacyFirst = null, candidateFirst = null, candidateSecond = null;
             final JSONArray equivalence = new JSONArray();
             final int warmups = 5, measured = 10;
             for (int block = 0; block < order.length; block++) {
@@ -1854,15 +1854,24 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     frame.put("actionIndex", index);
                     frame.put("action", "reload-frozen-animated-scene");
                     frame.put("idGapBefore", gap); frames.put(frame);
-                    if (index >= warmups) arms[armIndex].put(frame);
+                    if (index >= warmups) {
+                        arms[armIndex].put(frame);
+                        Object current = surface.getClass().getMethod("getDisplayList").invoke(surface);
+                        int actionIndex = index - warmups;
+                        measuredDisplayListsByBlock[block][actionIndex] = current;
+                        int matchingBlock = block == 1 ? 0 : (block == 3 ? 2 : -1);
+                        if (matchingBlock >= 0) {
+                            Object matching = measuredDisplayListsByBlock[matchingBlock][actionIndex];
+                            if (matching == null) throw new AssertionError("Missing counterbalanced frame for action " + actionIndex);
+                            long earlierId = matching.getClass().getField("frameId").getLong(matching);
+                            long legacyId = block == 1 ? earlierId : frameId;
+                            long candidateId = block == 1 ? frameId : earlierId;
+                            equivalence.put("repetition=" + (block == 1 ? 0 : 1) + " actionIndex=" + actionIndex
+                                    + " legacyFrameId=" + legacyId + " candidateFrameId=" + candidateId + " "
+                                    + compareGraphicsPair(matching, current, surface));
+                        }
+                    }
                 }
-                Object current = surface.getClass().getMethod("getDisplayList").invoke(surface);
-                if (block == 0) legacyFirst = current;
-                else if (block == 1) {
-                    candidateFirst = current;
-                    equivalence.put(compareGraphicsPair(legacyFirst, candidateFirst, surface));
-                } else if (block == 2) candidateSecond = current;
-                else equivalence.put(compareGraphicsPair(candidateSecond, current, surface));
             }
             if (arms[0].length() != 20 || arms[1].length() != 20) throw new AssertionError("Incomplete JSON A/B frames");
             JSONObject report = new JSONObject();
@@ -1886,7 +1895,7 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     .put("Java receipt-to-parse and parse-to-Canvas gaps are reported separately; no queue or presentation values are inferred"));
             report.put("frames", frames);
             report.put("equivalence", equivalence);
-            report.put("actionSequence", "Each block performs 5 warmup then 10 measured Activity reloads of the same frozen animated fixture at the same viewport; actionIndex correlates legacy/candidate reloads, while frameId is the native accepted frame identity.");
+            report.put("actionSequence", "Each block performs 5 warmup then 10 measured Activity reloads of the same frozen animated fixture at the same viewport; actionIndex correlates legacy/candidate reloads, while frameId is the native accepted frame identity. Every paired measured action is raster/command compared.");
             putChunkedResult(result, "graphicsJsonAb", report.toString());
             result.putString("result", "AURORA_GRAPHICS_JSON_AB_OK");
             finish(Activity.RESULT_OK, result);
