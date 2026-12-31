@@ -143,6 +143,15 @@
       "executionBudgetFailure": "not observed",
       "timerOrRafTypeErrors": "not observed"
     },
-    "androidArtifactUrl": "https://github.com/Leonisaurov/webrender-engine/actions/runs/52882476408/artifacts/18296336394"
+    "androidArtifactUrl": "https://github.com/Leonisaurov/webrender-engine/actions/runs/52882476408/artifacts/18296336394",
+    "prMergeCoreRetry": {
+      "runId": 52882476494,
+      "mergeCheckoutSha": "6d7a922f407555a543843438fe5fed458a60de02",
+      "initialFailedJobId": 163714435709,
+      "initialFailure": "Chromium DevTools unavailable within existing 20000 ms startup budget",
+      "rerunJobId": 163720069963,
+      "rerunConclusion": "success",
+      "workflowConclusion": "success after one bounded retry"
+    }
   }
 }
