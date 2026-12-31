@@ -13,7 +13,15 @@ await mkdir(out,{recursive:true});
 const changes=[["  let co = Math.sqrt(Math.max(0, sign * numerator / denom));","  const co = denom > 0 ? sign * Math.sqrt(Math.max(0, numerator / denom)) : 0;"],["  const coefficient = Math.sqrt(Math.max(0, sign * numerator / denominator));","  const coefficient = denominator > 0 ? sign * Math.sqrt(Math.max(0, numerator / denominator)) : 0;"],["  const coefficient = denominator > 0 ? Math.sqrt(Math.max(0, sign * numerator / denominator)) : 0;","  const coefficient = denominator > 0 ? sign * Math.sqrt(Math.max(0, numerator / denominator)) : 0;"]];
 const source=await readFile('src/engine/svg/svgrender.ts','utf8');
 let old=source;
-for(const [before,after] of changes){assert.equal(old.split(after).length,2);old=old.replace(after,before);}
+const functions=['drawArc','svgArcPoints','svgArcEndpointTangents'];
+for(const [i,[before,after]] of changes.entries()){
+  const start=old.indexOf('function '+functions[i]+'(');
+  const end=old.indexOf('\nfunction ',start+1);
+  const at=old.indexOf(after,start);
+  assert.ok(start>=0&&at>start&&(end<0||at<end),functions[i]);
+  assert.ok(end<0||old.indexOf(after,at+after.length)<0||old.indexOf(after,at+after.length)>=end,functions[i]);
+  old=old.slice(0,at)+before+old.slice(at+after.length);
+}
 const size=[240,120];
 const results={};
 function compare(ours,reference){
