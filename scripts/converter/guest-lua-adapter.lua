@@ -50,8 +50,29 @@ do
   end
   local DateToken={}
   _G.Date=DateToken
+  local binaryMedia=type(J.bufferFromBytes)=='function' and type(J.bufferBytes)=='function'
+  local sourceEvents={sourceopen=true,sourceended=true,sourceclose=true}
+  local bufferEvents={updatestart=true,update=true,updateend=true,error=true,abort=true}
+  local ownURLs={}
+  local MediaSourceToken=function() error('MediaSource requiere new.') end
+  local URLToken={}
+  if binaryMedia then
+    _G.MediaSource=MediaSourceToken;_G.URL=URLToken
+    _G.__AuroraDecodeBase64=J.sinReceptor(function(input,profile)
+      if profile~='mp4-base64-loop-v1' or type(input)~='string' then error('Perfil de decodificación MSE inválido.') end
+      local ok,result=pcall(function() return nativeWindow:decodeBase64Loop(profile,input) end)
+      if not ok then
+        if tostring(result):find('bad base64',1,true) then J.lanza(J.nuevo(J.Error,'bad base64')) end
+        error(result)
+      end
+      local buffer=J.bufferFromBytes(result.bytes)
+      local view=J.nuevo(Uint8Array,buffer)
+      return J.aplica(J.met(view,'subarray'),view,0,result.length)
+    end)
+  end
   local origNew=J.nuevo
   function J.nuevo(C,...)
+    if binaryMedia and C==MediaSourceToken then if select('#',...)~=0 then error('MediaSource no acepta argumentos.') end;return remember(nativeWindow:createMediaSource(),'mediaSource') end
     if C~=DateToken then return origNew(C,...) end
     if select('#',...)~=0 then error('Solo new Date() sin argumentos está incluido.') end
     local now=nativeWindow:localTime()
@@ -65,6 +86,7 @@ do
       if type(k)=='number' and k%1==0 then return o[k+1] end
       error('Propiedad NodeList fuera del perfil: '..tostring(k))
     end
+    if binaryMedia and ((kind=='sourceBuffer' and k=='updating') or (kind=='mediaSource' and k=='readyState')) then return o[k] end
     if type(o)~='userdata' then return origProp(o,k) end
     if kind=='element' and k=='textTracks' then
       local tag=tostring(o.tagName):lower();if tag~='video' and tag~='audio' then error('textTracks requiere elemento multimedia conocido.') end
@@ -122,6 +144,7 @@ do
   end
   function J.escribe(o,k,v)
     if known[o]=='list' then error('NodeList no editable.') end
+    if binaryMedia and known[o]=='element' and k=='src' then local tag=tostring(o.tagName):lower();if not ownURLs[v] or (tag~='video' and tag~='audio') then error('src requiere URL MSE de este documento y elemento multimedia.') end;o:setAttribute('src',v);return v end
     if type(o)~='userdata' then return origWrite(o,k,v) end
     if known[o]=='element' and (k=='hidden' or k=='disabled' or k=='checked') then o[k]=J.t(v);return v end
     if known[o]=='style' and k=='width' then o:setProperty('width',stringValue(v));return v end
@@ -149,6 +172,17 @@ do
       end
     end
     if known[o]=='list' then error('Método NodeList fuera del perfil.') end
+    if binaryMedia and o==MediaSourceToken and k=='isTypeSupported' then return function(self,value) return nativeWindow:isMediaSourceTypeSupported(stringArg(value)) end end
+    if binaryMedia and o==URLToken and k=='createObjectURL' then return function(self,source) if known[source]~='mediaSource' then error('createObjectURL requiere MediaSource conocido.') end;local value=source:createObjectURL();ownURLs[value]=true;return value end end
+    if binaryMedia and known[o]=='mediaSource' then
+      if k=='addSourceBuffer' then return function(self,codec) return remember(self:addSourceBuffer(stringArg(codec)),'sourceBuffer') end end
+      if k=='endOfStream' then return function(self) self:endOfStream() end end
+    end
+    if binaryMedia and known[o]=='sourceBuffer' then
+      if k=='appendBuffer' then return function(self,view) self:appendBufferBytes(J.bufferBytes(view)) end end
+      if k=='remove' then return function(self,start,finish) self:remove(canvasValue(start,'number'),canvasValue(finish,'number')) end end
+      if k=='abort' then return function(self) self:abort() end end
+    end
     if type(o)~='userdata' then return origMet(o,k) end
     local kind=known[o]
     if kind=='document' and k=='getElementById' then return function(self,id) return remember(self:getElementById(stringArg(id))) end end
@@ -223,9 +257,10 @@ do
         self:addEventListener(name,function() J.aplica(callback,self) end)
       end
     end
-    if (kind=='element' or kind=='document' or kind=='window') and (k=='addEventListener' or k=='removeEventListener') then
+    if (kind=='element' or kind=='document' or kind=='window' or binaryMedia and (kind=='mediaSource' or kind=='sourceBuffer')) and (k=='addEventListener' or k=='removeEventListener') then
       return function(self,name,callback,...)
-        if not domEvents[name] or select('#',...)>0 then error('Evento fuera del perfil de conversión.') end
+        local allowed=kind=='mediaSource' and sourceEvents or kind=='sourceBuffer' and bufferEvents or domEvents
+        if not allowed[name] or select('#',...)>0 then error('Evento fuera del perfil de conversión.') end
         if type(callback)~='function' then error('Callback JavaScript convertido inválido.') end
         local byName=registrations[self];if not byName then byName={};registrations[self]=byName end
         local callbacks=byName[name];if not callbacks then callbacks={};byName[name]=callbacks end

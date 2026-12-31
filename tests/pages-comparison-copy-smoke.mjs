@@ -16,19 +16,19 @@ try {
  for(let i=0;i<50;i++){try{if((await fetch(base)).ok)break;}catch{}await new Promise(r=>setTimeout(r,100));}
  const manifest=await (await fetch(base+'assets/pages-comparison-projects.json')).json();
  assert.equal(manifest.schema,1);assert.equal(manifest.entries.length,22);
- assert.deepEqual(manifest.entries.filter(x=>x.status==='copy').map(x=>x.path),['target/graphics-damage-combined.html','target/graphics-demo.html','target/index.html','target/lua-grimorio.html','target/lua-polyglot.html','target/media-test/captions.html','target/media-test/index.html']);
+ assert.deepEqual(manifest.entries.filter(x=>x.status==='copy').map(x=>x.path),['target/graphics-damage-combined.html','target/graphics-demo.html','target/index.html','target/lua-grimorio.html','target/lua-polyglot.html','target/media-test/captions.html','target/media-test/index.html','target/media-test/mse.html']);
  assert.equal(manifest.entries.filter(x=>x.status==='static').length,8);
- assert.equal(manifest.entries.filter(x=>x.status==='blocked').length,7);
+ assert.equal(manifest.entries.filter(x=>x.status==='blocked').length,6);
  for(const row of manifest.entries){
    const source=await (await fetch(base+row.path)).text();assert.equal(sha(source),row.sha256,row.path);
    if(row.status==='copy'){
      const p=row.project;
      let original=p.html;
      if(p.bundle){
-       assert.equal(row.scripts.length,3);assert.equal(p.bundle.length,3);
+       assert.equal(row.scripts.length,p.language==='javascript'?2:3);assert.equal(p.bundle.length,row.scripts.length);
        for(let i=0;i<p.bundle.length;i++){
          const entry=p.bundle[i];assert.equal(sha(entry.source),row.scripts[i].sha256);
-         const tag=entry.kind==='lua-inline'?'<script type="text/lua">'+entry.source+'</script>':entry.kind==='lua-module'?'<script type="text/lua-module" src="'+entry.path+'"></script>':'<script type="text/lua" src="'+entry.path+'" defer></script>';
+         const tag=entry.kind==='js-external'?'<script src="'+entry.path+'"></script>':entry.kind==='js-inline'?'<script>'+entry.source+'</script>':entry.kind==='lua-inline'?'<script type="text/lua">'+entry.source+'</script>':entry.kind==='lua-module'?'<script type="text/lua-module" src="'+entry.path+'"></script>':'<script type="text/lua" src="'+entry.path+'" defer></script>';
          if(entry.path){const file=await (await fetch(new URL(entry.path,base+row.path))).text();assert.equal(file,entry.source);}
          original=original.replace(entry.slot,()=>tag);
        }

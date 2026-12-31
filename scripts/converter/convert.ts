@@ -1,3 +1,4 @@
+import {parseMediaBundle,type JsBundleEntry} from './media-bundle.ts';
 // Browser-side compilation only; no dynamic eval or page execution.
 import {transpile} from './vendor/emit.ts';
 import {translateReadable} from './vendor/readable.ts';
@@ -12,7 +13,7 @@ import {CANVAS_METHODS,CANVAS_PROPS} from '../../src/engine/graphics/lua-canvas2
 export type Language='lua'|'javascript';
 export type Strategy='fidelity'|'readable';
 export const SOURCE_LIMIT=48000, RESULT_LIMIT=100000;
-type HostKind='document'|'element'|'context'|'other'|'event'|'gradient'|'imageData'|'pixelData'|'matrix'|'window'|'location'|'classlist'|'style'|'list'|'rect'|'date'|'dateConstructor'|'trackList'|'track'|'cueList'|'cue';
+type HostKind='document'|'element'|'context'|'other'|'event'|'gradient'|'imageData'|'pixelData'|'matrix'|'window'|'location'|'classlist'|'style'|'list'|'rect'|'date'|'dateConstructor'|'trackList'|'track'|'cueList'|'cue'|'mediaSource'|'sourceBuffer'|'mediaSourceConstructor'|'urlConstructor';
 const extendedCanvasMethods=new Set(['createLinearGradient','createRadialGradient','drawImage','getImageData','createImageData','putImageData','getTransform']);
 const frameGlobals=new Set(['requestAnimationFrame','cancelAnimationFrame']);
 const jsDomGlobals=new Set(['window','location','Date']);
@@ -211,7 +212,12 @@ function checkLua(ast:Stat[], modules?:ReadonlySet<string>){
 
 // JS AST preflight, plus lexically valid names from the actual upstream scope
 // analyzer. DOM aliases are intentionally limited to direct initializers.
-function checkJs(program:JProgram){
+function checkJs(program:JProgram,media=false){
+  const globals=media?new Set([...jsGlobals,'MediaSource','URL','__AuroraDecodeBase64']):jsGlobals;
+  const mediaKinds=new Set<HostKind>(['mediaSource','sourceBuffer','mediaSourceConstructor','urlConstructor']);
+  const sourceEvents=new Set(['sourceopen','sourceended','sourceclose']),bufferEvents=new Set(['updatestart','update','updateend','error','abort']);
+  const typedMediaAliases=new Set<string>(),mediaCatchReads=new WeakSet<object>();
+  const mediaMethods=(kind:HostKind,key:string)=>media&&(kind==='mediaSourceConstructor'&&key==='isTypeSupported'||kind==='urlConstructor'&&key==='createObjectURL'||kind==='mediaSource'&&['addSourceBuffer','endOfStream','addEventListener','removeEventListener','readyState'].includes(key)||kind==='sourceBuffer'&&['appendBuffer','addEventListener','removeEventListener','updating','abort','remove'].includes(key));
   let requiresRegexProfile=false;
   const declared=new Set<string>(),hostKinds=new Map<string,HostKind>(),loopValues=new Map<string,string[]>(),declarationCounts=new Map<string,number>(),opened2D=new Set<string>(),incompatibleWebGL=new WeakSet<object>(),canvasAliases=new Set<string>(),gradientOwners=new Map<string,string>(),regexUsage=new WeakSet<object>();
   const scan=(x:any,visit:(v:any)=>void)=>{
@@ -221,13 +227,15 @@ function checkJs(program:JProgram){
     for(const [k,v] of Object.entries(x)){if(k!=='src'&&k!=='fuente')scan(v,visit);}
   };
   const kindExpr=(e:any):HostKind=>{
-    if(!e)return 'other';
-    if(e.k==='name')return e.name==='document'?'document':e.name==='window'?'window':e.name==='location'?'location':e.name==='Date'?'dateConstructor':hostKinds.get(e.name)||'other';
+    if(!e||mediaCatchReads.has(e))return 'other';
+    if(e.k==='name')return e.name==='document'?'document':e.name==='window'?'window':e.name==='location'?'location':e.name==='Date'?'dateConstructor':media&&e.name==='MediaSource'?'mediaSourceConstructor':media&&e.name==='URL'?'urlConstructor':hostKinds.get(e.name)||'other';
     if(e.k==='paren')return kindExpr(e.e);
     if(e.k==='new'&&e.callee?.k==='name'&&e.callee.name==='Date')return 'date';
+    if(media&&e.k==='new'&&e.callee?.k==='name'&&e.callee.name==='MediaSource')return 'mediaSource';
     if(e.k==='member'){const recv=kindExpr(e.obj),key=e.prop?.v;if(recv==='list'&&e.computed)return 'element';if(recv==='trackList'&&e.computed)return 'track';if(recv==='cueList'&&e.computed)return 'cue';if(!e.computed){if(recv==='element'&&key==='textTracks')return 'trackList';if(recv==='track'&&['activeCues','cues'].includes(key))return 'cueList';if(key==='target'&&recv==='event')return 'element';if(key==='data'&&recv==='imageData')return 'pixelData';if(recv==='document'&&['body','documentElement','activeElement'].includes(key))return 'element';if(recv==='element'&&key==='parentElement')return 'element';if(recv==='element'&&key==='classList')return 'classlist';if(recv==='element'&&key==='style')return 'style';if(recv==='window'&&key==='location')return 'location';}}
     if(e.k==='call'&&e.callee?.k==='member'){
       const receiver=kindExpr(e.callee.obj),method=e.callee.prop?.v;
+      if(media&&receiver==='mediaSource'&&method==='addSourceBuffer')return 'sourceBuffer';
       if((receiver==='document'||receiver==='element')&&(docMethods.has(method)||method==='createElement'))return 'element';
       if((receiver==='document'||receiver==='element')&&method==='querySelectorAll')return 'list';
       if(receiver==='element'&&method==='getBoundingClientRect')return 'rect';
@@ -243,6 +251,7 @@ function checkJs(program:JProgram){
       if(x.callee.prop?.v==='test'&&x.callee.obj?.k==='regex'&&x.args.length===1&&x.callee.obj.flags===''&&regexLiterals.has(x.callee.obj.src+'\n'))regexUsage.add(x.callee.obj);
       if(x.callee.prop?.v==='replace'&&x.args.length===2&&x.args[0]?.e?.k==='regex'&&x.args[0].e.flags==='g'&&regexLiterals.has(x.args[0].e.src+'\ng')&&x.args[1]?.e?.k==='str'&&x.args[1].e.v==='.')regexUsage.add(x.args[0].e);
     }
+    if(media&&x.k==='assign'&&x.target?.k==='name'&&declared.has(x.target.name)){const kind=kindExpr(x.value);if((kind==='mediaSource'||kind==='sourceBuffer')&&declarationCounts.get(x.target.name)===1){const prev=hostKinds.get(x.target.name);if(prev&&prev!==kind)fail('Alias multimedia ambiguo.',x.line);hostKinds.set(x.target.name,kind);typedMediaAliases.add(x.target.name);}}
     if(x.k==='forof'&&x.left?.k==='decl'&&x.left.decls.length===1&&x.left.decls[0].id.k==='name'&&x.right?.k==='arr'&&x.right.items.length>0&&x.right.items.every((a:any)=>!a.spread&&!a.hueco)){
       const n=x.left.decls[0].id.name,items=x.right.items.map((a:any)=>a.e);
       if(items.every((a:any)=>kindExpr(a)==='element'))hostKinds.set(n,'element');
@@ -250,24 +259,25 @@ function checkJs(program:JProgram){
     }
     if(x.k==='call'&&x.callee?.k==='member'&&x.callee.prop?.v==='addEventListener'){
       const name=x.args[0]?.e,cb=x.args[1]?.e;const values=name?.k==='str'?[name.v]:name?.k==='name'?loopValues.get(name.name):undefined;
-      if(values?.length&&values.every(v=>domEvents.has(v))&&cb?.k==='fn'&&cb.params.length===1&&cb.params[0].k==='name')hostKinds.set(cb.params[0].name,'event');
+      if(values?.length&&values.every(v=>domEvents.has(v)||media&&(sourceEvents.has(v)||bufferEvents.has(v)))&&cb?.k==='fn'&&cb.params.length===1&&cb.params[0].k==='name')hostKinds.set(cb.params[0].name,'event');
     }
     if(x.k==='decl'){
       for(const d of x.decls){
         if(d.id.k!=='name')fail('Desestructuración no incluida en el perfil',x.line);
-        const n=d.id.name;if(n==='document'||n==='Date'||unsupported.has(n))fail('Nombre reservado en el perfil: '+n,x.line);
+        const n=d.id.name;if(n==='document'||n==='Date'||media&&['MediaSource','URL','__AuroraDecodeBase64'].includes(n)||unsupported.has(n))fail('Nombre reservado en el perfil: '+n,x.line);
         declared.add(n);declarationCounts.set(n,(declarationCounts.get(n)||0)+1);const kind=kindExpr(d.init);if(d.init?.k==='call'&&d.init.callee?.k==='member'){const call=d.init.callee,recv=kindExpr(call.obj),key=call.prop?.v;if(recv==='document'&&key==='createElement'&&d.init.args[0]?.e?.v==='canvas')canvasAliases.add(n);if(recv==='context'&&['createLinearGradient','createRadialGradient'].includes(key)&&call.obj.k==='name')gradientOwners.set(n,call.obj.name);}if(kind!=='other'){if(hostKinds.has(n)&&hostKinds.get(n)!==kind)fail('Alias DOM/Canvas ambiguo: '+n,x.line);hostKinds.set(n,kind);}
       }
     }
     if(x.k==='try'&&x.handler?.param){
       if(x.handler.param.k!=='name'||unsupported.has(x.handler.param.name))fail('Parámetro catch no incluido en el perfil',x.line);
       declared.add(x.handler.param.name);
+      if(media){scan(x.handler.body,(e:any)=>{if(e.k==='member'&&e.obj?.k==='name'&&e.obj.name===x.handler.param.name&&!e.computed&&['name','message'].includes(e.prop?.v))mediaCatchReads.add(e.obj);});}
     }
     if(x.k==='fn'){
       const f=x.fn||x;
       if(f.name){if(unsupported.has(f.name))fail('Nombre reservado en el perfil: '+f.name,f.line);declared.add(f.name);}
       if(f.params?.some((p:any)=>p.k!=='name'))fail('Parámetros complejos no incluidos en el perfil',f.line);
-      for(const p of f.params||[]){if(p.name==='document'||p.name==='Date'||unsupported.has(p.name))fail('Nombre reservado en el perfil: '+p.name,f.line);declared.add(p.name);}
+      for(const p of f.params||[]){if(p.name==='document'||p.name==='Date'||media&&['MediaSource','URL','__AuroraDecodeBase64'].includes(p.name)||unsupported.has(p.name))fail('Nombre reservado en el perfil: '+p.name,f.line);declared.add(p.name);}
     }
   });
   // getContext("webgl") on a canvas already opened as 2D is deterministically
@@ -284,7 +294,7 @@ function checkJs(program:JProgram){
     if(!x.k)return;
     if(!allowed.has(x.k)||x.k==='seqTag'&&x.tag!=='await')fail('Construcción JavaScript fuera del perfil: '+(x.tag||x.k),x.line);
     if(x.k==='name'&&unsupported.has(x.name)&&!jsAsyncGlobals.has(x.name)&&!frameGlobals.has(x.name)&&!jsDomGlobals.has(x.name))fail('API JavaScript no convertible: '+x.name,x.line);
-    if(x.k==='name'&&!declared.has(x.name)&&!jsGlobals.has(x.name))fail('Global JavaScript no convertible: '+x.name,x.line);
+    if(x.k==='name'&&!declared.has(x.name)&&!globals.has(x.name))fail('Global JavaScript no convertible: '+x.name,x.line);
     if(x.k==='regex'){if(!regexLiterals.has(x.src+'\n'+x.flags)||!regexUsage.has(x))fail('Expresión regular fuera del perfil literal de Nebula.',x.line);requiresRegexProfile=true;}
     if(x.k==='call'&&x.callee?.k==='name'&&x.callee.name==='Date')fail('Solo new Date() sin argumentos está incluido.',x.line);
     if(x.k==='fn'&&(x.generator||x.usaThis||x.usaArguments))fail('Generadores, this o arguments no incluidos',x.line);
@@ -295,7 +305,7 @@ function checkJs(program:JProgram){
       const indexedTrack=(kind==='trackList'||kind==='cueList')&&x.computed&&x.prop?.k==='num'&&Number.isInteger(key)&&key>=0&&key<=512;
       const trackRead=!x.computed&&(kind==='element'&&key==='textTracks'||kind==='track'&&['id','kind','label','language','mode','cues','activeCues','addEventListener'].includes(key)||(kind==='trackList'||kind==='cueList')&&key==='length'||kind==='cue'&&['id','startTime','endTime','text'].includes(key));
       if(x.optional&&!(kind==='cueList'&&indexedTrack||kind==='cue'&&trackRead)||x.computed&&kind!=='list'&&!indexedTrack||!x.computed&&typeof key!=='string')fail('Acceso DOM/Canvas dinámico u opcional fuera del perfil',x.line);
-      if(!x.computed&&!trackRead&&!jsHostMethod(kind,key)&&!jsHostProperty(kind,key))fail('Propiedad DOM/Canvas no convertible: '+key,x.line);
+      if(!x.computed&&!trackRead&&!mediaMethods(kind,key)&&!(media&&kind==='element'&&key==='src')&&!jsHostMethod(kind,key)&&!jsHostProperty(kind,key))fail('Propiedad DOM/Canvas no convertible: '+key,x.line);
     }
     if(x.k==='call'&&x.callee?.k==='member'){
       const kind=kindExpr(x.callee.obj),key=x.callee.prop?.v;
@@ -307,7 +317,13 @@ function checkJs(program:JProgram){
         const literal=(a:any)=>a?.k==='str'?a.v:null;
         const count=(...n:number[])=>{if(!n.includes(args.length))fail('Número de argumentos fuera del perfil: '+key,x.line);};
         let objectArg=-1;
-        if(kind==='track'&&key==='addEventListener'){const cb=args[1];count(2);if(literal(args[0])!=='cuechange'||cb?.k!=='fn'||cb.params.length||cb.generator||cb.async||cb.usaThis||cb.usaArguments)fail('TextTrack requiere callback cuechange síncrono sin argumentos.',x.line);}
+        if(media&&mediaKinds.has(kind)){
+          if(!mediaMethods(kind,key))fail('Operación multimedia fuera del perfil: '+key,x.line);
+          if(kind==='mediaSourceConstructor'||key==='addSourceBuffer'||key==='appendBuffer')count(1);
+          else if(kind==='urlConstructor'){count(1);if(kindExpr(args[0])!=='mediaSource')fail('createObjectURL requiere MediaSource conocido.',x.line);objectArg=0;}
+          else if(key==='endOfStream'||key==='abort')count(0);else if(key==='remove')count(2);
+          else if(['addEventListener','removeEventListener'].includes(key)){count(2);const allowed=kind==='mediaSource'?sourceEvents:bufferEvents,cb=args[1];if(!eventValues?.length||eventValues.some(n=>!allowed.has(n))||!cb||cb.k!=='fn'&&cb.k!=='name'||cb.k==='fn'&&(cb.params.length>1||cb.params.some((p:any)=>p.k!=='name')||cb.generator||cb.async||cb.usaThis||cb.usaArguments))fail('Evento multimedia fuera del perfil.',x.line);}
+        }else if(kind==='track'&&key==='addEventListener'){const cb=args[1];count(2);if(literal(args[0])!=='cuechange'||cb?.k!=='fn'||cb.params.length||cb.generator||cb.async||cb.usaThis||cb.usaArguments)fail('TextTrack requiere callback cuechange síncrono sin argumentos.',x.line);}
         else if(isDomEvent){
           const cb=args[1];if(args.length!==2||!cb||cb.k!=='fn'&&cb.k!=='name'||cb.k==='fn'&&(cb.params.length>1||cb.params.some((p:any)=>p.k!=='name')||cb.generator||cb.usaThis||cb.usaArguments))fail('Evento DOM requiere función con hasta un parámetro, sin generador, this, arguments ni opciones.',x.line);
         }else if(['element','document','other'].includes(kind)&&['querySelector','querySelectorAll','getElementById'].includes(key)){count(1);}
@@ -341,18 +357,18 @@ function checkJs(program:JProgram){
     if(x.k==='assign'||x.k==='upd'){
       const target=x.k==='assign'?x.target:x.e;
       if(x.k==='assign'&&target?.k==='member'&&kindExpr(target.obj)==='context'&&['fillStyle','strokeStyle'].includes(target.prop?.v)&&kindExpr(x.value)==='gradient'){if(target.obj.k!=='name'||x.value.k!=='name'||gradientOwners.get(x.value.name)!==target.obj.name)fail('Gradiente de otro contexto no incluido.',x.line);}
-      if(target?.k==='name'&&(!declared.has(target.name)||hostKinds.has(target.name)||loopValues.has(target.name)))fail('Reasignación global o de nodo DOM no incluida: '+target.name,x.line);
-      if(target?.k==='member'&&kindExpr(target.obj)!=='other'&&(['event','imageData','matrix','pixelData','document','window','location','list','rect','classlist','date','dateConstructor','trackList','track','cueList','cue'].includes(kindExpr(target.obj))||!jsHostProperty(kindExpr(target.obj),target.prop?.v)))fail('Propiedad DOM no editable',x.line);
+      if(target?.k==='name'&&(!declared.has(target.name)||(hostKinds.has(target.name)&&!(media&&typedMediaAliases.has(target.name)&&x.k==='assign'&&x.op==='='&&kindExpr(x.value)===hostKinds.get(target.name)))||loopValues.has(target.name)))fail('Reasignación global o de nodo DOM no incluida: '+target.name,x.line);
+      if(target?.k==='member'&&kindExpr(target.obj)!=='other'&&(['event','imageData','matrix','pixelData','document','window','location','list','rect','classlist','date','dateConstructor','trackList','track','cueList','cue'].includes(kindExpr(target.obj))||(!jsHostProperty(kindExpr(target.obj),target.prop?.v)&&!(media&&kindExpr(target.obj)==='element'&&target.prop?.v==='src'))))fail('Propiedad DOM no editable',x.line);
     }
-    if(x.k==='new'&&(x.callee?.k!=='name'||!['Promise','Error','TypeError','RangeError','ReferenceError','Date'].includes(x.callee.name)))fail('Constructor JavaScript no incluido',x.line);
-    if(x.k==='new'&&x.callee?.name==='Date'&&x.args.length)fail('Solo new Date() sin argumentos está incluido.',x.line);
+    if(x.k==='new'&&(x.callee?.k!=='name'||!['Promise','Error','TypeError','RangeError','ReferenceError','Date',...(media?['MediaSource']:[])].includes(x.callee.name)))fail('Constructor JavaScript no incluido',x.line);
+    if(x.k==='new'&&['Date','MediaSource'].includes(x.callee?.name)&&x.args.length)fail('Solo new Date() sin argumentos está incluido.',x.line);
     if(x.k==='this'||x.k==='super')fail('Construcción JavaScript no incluida',x.line);
   });
   // A Worker owns this one conversion, so the restricted global set cannot leak
   // to a different document or the original transpiler. Restore nevertheless.
   const saved=[...GLOBALES_JS];
   try{
-    GLOBALES_JS.clear();for(const name of jsGlobals)GLOBALES_JS.add(name);
+    GLOBALES_JS.clear();for(const name of globals)GLOBALES_JS.add(name);
     const marks=marcarAmbitos(program.body);
     for(const [node,mark] of marks){
       if(mark==='noDeclerada')fail('Global JavaScript no convertible: '+(node as any).name,(node as any).line);
@@ -423,4 +439,11 @@ export function convertLuaBundle(entries:LuaBundleEntry[]):{code:string,language
   const code='// Paquete Lua convertido, módulos locales y scripts explícitos.\n(()=>{\n'+chunks.join('\n')+'\n__AuroraConvertedLuaRunBundle(['+moduleDefs.join(',')+'],['+scriptDefs.join(',')+']);\n})();\n';
   if(code.length>LUA_FIDELITY_RESULT_LIMIT||/<\/script\b/i.test(code))fail('El paquete convertido no cabe en un script seguro.');
   return {code,language:'javascript',runtime:'seis-lua-js-v1',strategy:'fidelity'};
+}
+
+export function convertJsBundle(entries:JsBundleEntry[]){
+  const program=parseMediaBundle(entries),result=checkJs(program,true);
+  const code='-- Seis tonos: paquete MSE original; el bucle Base64 demostrado usa un decodificador nativo de bytes exactos.\n'+(result.requiereAsync?'J.installAuroraAsyncHost()\n':'')+result.lua;
+  if(code.length>RESULT_LIMIT||/<\/script\b/i.test(code))fail('Salida MSE excede límite.');
+  return {code,language:'lua' as const,runtime:result.requiereAsync?'seis-js-lua-async-binary-v1':'seis-js-lua-binary-v1',strategy:'fidelity' as const};
 }

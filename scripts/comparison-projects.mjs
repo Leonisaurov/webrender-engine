@@ -80,6 +80,22 @@ export async function buildComparisonInventory(available,labels,base,dist='dist'
      entry.status='copy';entry.note=graphics?'Copia editable del script externo original, Canvas 2D ampliado en Fidelidad; WebGL/WebGPU no se convierten.':'Copia editable del script externo y sus rutas de recursos originales; Fidelidad incluye las operaciones DOM, temporizadores y patrones literales acotados de esta demostración.';
      entry.project={html:html.slice(0,m.index)+SCRIPT_SLOT+html.slice(m.index+m[0].length),css:'',lua:'',javascript:code,language:'javascript',runtime:'plain',strategy:'original',comparison:path,externalScript:script};
    }
+   else if(path==='target/media-test/mse.html'){
+     const matches=[...html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script\s*>/gi)];
+     if(matches.length!==2||model.scripts.length!==2||model.outside.length||html.includes('<!-- AURORA_COMPARISON_BUNDLE_'))throw new Error('MSE source declaration shape changed.');
+     const external=model.scripts[0],inline=model.scripts[1];
+     if(Object.keys(external.attrs).length!==1||external.attrs.src!=='mse-fixture.js'||external.body!==''||Object.keys(inline.attrs).length||matches[1][1]!==inline.body)throw new Error('MSE script declaration changed.');
+     const ref=staticLocal('mse-fixture.js',path,base);if(!ref)throw new Error('MSE fixture source path invalid.');
+     const fixture=await readFile(dist+'/'+ref,'utf8'),bundle=[
+       {kind:'js-external',path:'mse-fixture.js',source:fixture,slot:'<!-- AURORA_COMPARISON_BUNDLE_0 -->'},
+       {kind:'js-inline',source:inline.body,slot:'<!-- AURORA_COMPARISON_BUNDLE_1 -->'}
+     ];
+     let result='',offset=0;
+     for(let i=0;i<2;i++){result+=html.slice(offset,matches[i].index)+bundle[i].slot;offset=matches[i].index+matches[i][0].length;}
+     result+=html.slice(offset);
+     entry.status='copy';entry.note='Copia editable de fixture binario y script MSE, conserva su orden. Fidelidad usa MediaSource real y bytes exactos; Legible todavía no admite estos objetos.';
+     entry.project={html:result,css:'',lua:'',javascript:fixture,language:'javascript',runtime:'plain',strategy:'original',comparison:path,bundle};
+   }
    else if(path==='target/lua-polyglot.html'){
      const matches=[...html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script\s*>/gi)];
      const expected=[{kind:'lua-inline',type:'text/lua',src:null},{kind:'lua-module',type:'text/lua-module',src:'lua-polyglot-model.lua'},{kind:'lua-defer',type:'text/lua',src:'lua-polyglot.lua'}];
