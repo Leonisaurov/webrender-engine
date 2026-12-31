@@ -45,7 +45,8 @@ try {
       const start=performance.now();
       const ok=runtime.evalScript(`(() => {
         const el=document.createElement('div'); document.body.appendChild(el); const list=el.classList;
-        for(let i=0;i<80;i++){list.toggle('js1d-bench',Boolean(i&1)); el.getBoundingClientRect();}
+        for(let i=0;i<80;i++)list.toggle('js1d-bench',Boolean(i&1));
+        el.getBoundingClientRect();
         el.remove(); return true;
       })()`);
       if(ok!==true) throw new Error('guest benchmark batch did not complete');

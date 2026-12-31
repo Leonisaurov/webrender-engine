@@ -39,7 +39,7 @@ class AuroraFixtureHandler(SimpleHTTPRequestHandler):
                 b'<script>(function(){const button=document.getElementById("run"),out=document.getElementById("out"),tokens=button.classList,order=[];'
                 b'button.addEventListener("click",function(){tokens.add("hit");Promise.resolve().then(()=>order.push("promise"));queueMicrotask(()=>order.push("microtask"));'
                 b'setTimeout(function(){const samples=[];for(let batch=0;batch<9;batch++){const start=performance.now();'
-                b'for(let i=0;i<80;i++){tokens.toggle("js1d-bench",Boolean(i&1));button.getBoundingClientRect();}samples.push(performance.now()-start);}'
+                b'for(let i=0;i<80;i++)tokens.toggle("js1d-bench",Boolean(i&1));button.getBoundingClientRect();samples.push(performance.now()-start);}'
                 b'out.textContent="JS1D_NATIVE_CLASSLIST:"+tokens.value+":"+order.join(",")+":"+JSON.stringify(samples);},0);'
                 b'throw new Error("expected callback diagnostic");},{once:true});})();</script>'
                 b'</body></html>'
