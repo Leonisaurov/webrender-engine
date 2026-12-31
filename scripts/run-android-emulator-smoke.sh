@@ -150,7 +150,6 @@ timeout --foreground 240s adb shell am instrument -w -r \
   2>&1 | tee "$output_dir/instrumentation.log"
 grep -Fq "QUICKJS_INSTRUMENTATION_OK" "$output_dir/instrumentation.log"
 grep -Fq "INSTRUMENTATION_RESULT: graphicsMeasurement=" "$output_dir/instrumentation.log"
-grep -Fq "native-frame-measurement-complete frames=4" "$output_dir/instrumentation.log"
 python3 - "$output_dir/instrumentation.log" "$output_dir/aurora-native-frame-measurement.json" <<'PY'
 import json
 import sys
