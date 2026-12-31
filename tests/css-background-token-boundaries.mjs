@@ -51,6 +51,15 @@ try {
       };
       element.remove();
     }
+    const rejectedSetter = document.createElement('div');
+    rejectedSetter.style.setProperty('background', "url('data:text/plain,var(') nonsense");
+    const rejectedAttribute = document.createElement('div');
+    rejectedAttribute.setAttribute('style', "background: url('data:text/plain,var(') nonsense");
+    result.rejectedEntrypoints = {
+      setProperty: rejectedSetter.style.cssText,
+      styleAttribute: rejectedAttribute.style.cssText,
+      cssSupports: CSS.supports('background', "url('data:text/plain,var(') nonsense"),
+    };
     return result;
   })()`;
   const aurora = await page.evaluate(source => {
@@ -73,6 +82,7 @@ try {
     if (aurora.invalidDimension.specified || aurora.invalidDimension.supports) failures.push('invalid-calc-dimension-recovery');
     if (!aurora.quotedVarValid.specified || !aurora.quotedVarValid.supports || !aurora.quotedVarValid.inlineImage) failures.push('quoted-var-url-cssom-component');
     if (aurora.quotedVarBadToken.specified || aurora.quotedVarBadToken.supports) failures.push('quoted-var-token-is-not-substitution');
+    if (aurora.rejectedEntrypoints.setProperty || aurora.rejectedEntrypoints.styleAttribute || aurora.rejectedEntrypoints.cssSupports) failures.push('quoted-var-invalid-declaration-entrypoint-consistency');
     if (aurora.malformedAfterValid.size !== '20px 30px') failures.push('malformed-calc-declaration-recovery');
     if (!aurora.nestedUrl.specified || !aurora.nestedUrl.supports || !aurora.mixedLayers.specified || !aurora.mixedLayers.supports || !aurora.escapedQuoteLayer.specified || !aurora.escapedQuoteLayer.supports) failures.push('quoted-url-boundary-preservation');
     if (failures.length) { console.error('CSS_BACKGROUND_BOUNDARY_ASSERTIONS_FAILED=' + JSON.stringify(failures)); process.exitCode = 1; }

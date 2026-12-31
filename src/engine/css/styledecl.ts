@@ -3,7 +3,7 @@
 // y provoca invalidación del render en el motor.
 
 import { Element } from '../dom/nodes';
-import { acceptsBackgroundValue, expandBackgroundShorthand, serializeBackgroundShorthand, type BackgroundLonghand } from './background';
+import { acceptsBackgroundValue, containsBackgroundVarFunction, expandBackgroundShorthand, serializeBackgroundShorthand, type BackgroundLonghand } from './background';
 import { environmentSyntax } from './environment';
 import { acceptsGapRuleValue, canonicalGapProperty, expandGapRuleShorthand, gapRuleShorthands,
   isGapRuleProperty, parseGap, serializeGapRuleShorthand } from './gap-rules';
@@ -44,7 +44,7 @@ export function isValidDeclarationValue(property: string, value: string): boolea
   const environment = environmentSyntax(value);
   if (environment === 'invalid') return false;
   if (backgroundDeclarationProperties.has(property)) {
-    if (environment === 'valid' || /\bvar\s*\(/i.test(value)) return isValidVarSubstitutionSyntax(value);
+    if (environment === 'valid' || containsBackgroundVarFunction(value)) return isValidVarSubstitutionSyntax(value);
     return acceptsBackgroundValue(property, value);
   }
   if (isGapRuleProperty(property)) {
@@ -191,7 +191,7 @@ export class InlineStyleDeclaration {
         if (property !== 'background') continue;
         const important = importantSuffix.test(source);
         const raw = source.replace(importantSuffix, '').trim();
-        if (/\bvar\s*\(/i.test(raw)) continue;
+        if (containsBackgroundVarFunction(raw)) continue;
         const component = expandBackgroundShorthand(raw)?.find(([longhand]) => longhand === name)?.[1];
         if (component === undefined) continue;
         if (!winner || important && !winner.important || important === winner.important) winner = { value: component, important };
@@ -409,7 +409,7 @@ export class InlineStyleDeclaration {
       for (const [property, source] of prior) {
         if (property === name) continue;
         const raw = source.replace(importantSuffix, '').trim();
-        if (property !== 'background' || /\bvar\s*\(/i.test(raw)) {
+        if (property !== 'background' || containsBackgroundVarFunction(raw)) {
           next.push([property, source]);
           continue;
         }

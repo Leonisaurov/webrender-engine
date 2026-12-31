@@ -103,7 +103,7 @@ function splitBackgroundLayers(source: string, keepEmpty = false): string[] {
   return out;
 }
 
-function hasVarFunction(value: string): boolean {
+export function containsBackgroundVarFunction(value: string): boolean {
   return tokenizeCss(value).some(token => token.type === 'function' && token.value.toLowerCase() === 'var');
 }
 
@@ -244,7 +244,7 @@ export function acceptsBackgroundValue(property: string, raw: string): boolean {
   const value = raw.trim();
   if (!value || !balanced(value)) return false;
   if (cssWide.test(value)) return true;
-  if (hasVarFunction(value)) return isValidVarSubstitutionSyntax(value);
+  if (containsBackgroundVarFunction(value)) return isValidVarSubstitutionSyntax(value);
   if (property === 'background') return expandBackgroundShorthand(value) !== null;
   const entries = splitBackgroundLayers(value, true);
   if (!entries.length || entries.some(entry => !entry)) return false;
@@ -270,7 +270,7 @@ export function acceptsBackgroundValue(property: string, raw: string): boolean {
 }
 
 export function serializeBackgroundShorthand(values: Record<BackgroundLonghand, string>): string | null {
-  if (Object.values(values).some(value => !value || cssWide.test(value) || hasVarFunction(value))) return null;
+  if (Object.values(values).some(value => !value || cssWide.test(value) || containsBackgroundVarFunction(value))) return null;
   const listProperties: Array<Exclude<BackgroundLonghand, 'background-color'>> = ['background-image', 'background-position', 'background-size', 'background-repeat',
     'background-attachment', 'background-origin', 'background-clip'];
   const lists = Object.fromEntries(listProperties.map(property => [property, splitBackgroundLayers(values[property], true)])) as

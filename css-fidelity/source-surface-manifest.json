@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "sourceDigest": "e4617ecc45bd684fb74c99a1a06306418ec44f41fd4926d43cff0fa7026657be",
+  "sourceDigest": "139422dbcd6cbec2826780c71d1e3a3932bcab3bdb90062179d502961a6f78c2",
   "groups": [
     {
       "id": "property-registry",
@@ -10,8 +10,8 @@
       "files": [
         {
           "path": "src/engine/css/background.ts",
-          "sha256": "bd9cf08fb0a047f8fb21b85a0f67b54698e1a75a21b8033e5013070124059744",
-          "bytes": 12807
+          "sha256": "319fb30cffa2384ec0a18371d284ae0f8f1c827214859650b3789f4da621f0d4",
+          "bytes": 12859
         },
         {
           "path": "src/engine/css/cascade.ts",
@@ -25,8 +25,8 @@
         },
         {
           "path": "src/engine/css/styledecl.ts",
-          "sha256": "1c73185c45175ccbee047659d941d21e28daa95732f435f11015f582cc3f0da6",
-          "bytes": 27907
+          "sha256": "e56b9b4cb51c85eefbc61b75dda08e2407131b5e4d2e62510ca7151393cb9c92",
+          "bytes": 27971
         },
         {
           "path": "src/engine/css/supports.ts",
@@ -44,7 +44,7 @@
           "bytes": 8281
         }
       ],
-      "fingerprint": "6e2fe248f9a08b7a2e5a8d99c94a6d28f90296aad1e019cb3d07c32c9cc9d147"
+      "fingerprint": "bc2eb06b1cd6e8b992899acee546d284f4b64fe083130c60618064712e794cc1"
     },
     {
       "id": "tokenization-parsing-selectors",
@@ -103,8 +103,8 @@
       "files": [
         {
           "path": "src/engine/css/background.ts",
-          "sha256": "bd9cf08fb0a047f8fb21b85a0f67b54698e1a75a21b8033e5013070124059744",
-          "bytes": 12807
+          "sha256": "319fb30cffa2384ec0a18371d284ae0f8f1c827214859650b3789f4da621f0d4",
+          "bytes": 12859
         },
         {
           "path": "src/engine/css/clip-path.ts",
@@ -147,7 +147,7 @@
           "bytes": 131706
         }
       ],
-      "fingerprint": "83c5720d2a08c06bb286ef4199d4769780fba8bb8ee39043d1f2c1f1b8d1a70b"
+      "fingerprint": "d15540c506c8ce3027ef57d39a51574acd6492e520c34acf847e696c8ae15a66"
     },
     {
       "id": "cssom-registration-exposure",
