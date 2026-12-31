@@ -203,18 +203,18 @@ try{
   assert.equal(lab.lua,true);assert.equal(lab.js,false);assert.equal(lab.jsAllowed,false);assert.match(lab.console,/Grimorio listo/);assert.deepEqual(lab.tabs,['console','elements','styles']);
   // Narrow host viewport (not merely the guest preset): the overlay must
   // remain in the visual viewport and leave the prompt in the transcript.
-  const narrow=await browser.newPage({viewport:{width:414,height:896}});
+  const desktopViewport=await page.evaluate(()=>({width:innerWidth,height:innerHeight,guestWidth:window.__ENGINE__.viewport.width,guestHeight:window.__ENGINE__.viewport.height}));
   try{
-    await narrow.goto(base+'playground.html',{waitUntil:'domcontentloaded',timeout:30000});
-    await narrow.waitForFunction(()=>window.__ENGINE__?.ready&&window.__ENGINE__.luaRuntime,null,{timeout:30000});
-    await narrow.evaluate(()=>{
+    await page.send('Emulation.setDeviceMetricsOverride',{width:414,height:896,deviceScaleFactor:1,mobile:false});
+    await page.waitForFunction(()=>innerWidth===414&&window.__ENGINE__?.ready,null,{timeout:5000});
+    await page.evaluate(()=>{
       document.querySelector('.panel').scrollIntoView({block:'center'});
       const field=document.getElementById('console-command');field.scrollIntoView({block:'nearest'});
       field.focus();field.value='math.';field.setSelectionRange(field.value.length,field.value.length);
       field.dispatchEvent(new Event('input',{bubbles:true}));
     });
-    await narrow.waitForFunction(()=>document.querySelectorAll('#console-completions [role=option]').length>3,null,{timeout:5000});
-    const layout=await narrow.evaluate(()=>{
+    await page.waitForFunction(()=>document.querySelectorAll('#console-completions [role=option]').length>3,null,{timeout:5000});
+    const layout=await page.evaluate(()=>{
       const list=document.getElementById('console-completions').getBoundingClientRect(),field=document.getElementById('console-command').getBoundingClientRect(),actions=document.querySelector('.console-actions').getBoundingClientRect(),panel=document.querySelector('.panel').getBoundingClientRect();
       return {bounded:list.left>=0&&list.top>=0&&list.right<=innerWidth+1&&list.bottom<=innerHeight+1,
         near:Math.min(Math.abs(list.bottom-field.top),Math.abs(list.top-field.bottom))<34,
@@ -222,7 +222,12 @@ try{
     });
     assert.deepEqual(layout,{bounded:true,near:true,controls:true});
     console.log('PLAYGROUND_NARROW_DEVTOOLS_POPUP_OK');
-  }finally{await narrow.close();}
+  }finally{
+    await page.evaluate(()=>{const field=document.getElementById('console-command');field.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));field.value='';field.blur();});
+    await page.send('Emulation.setDeviceMetricsOverride',{width:desktopViewport.width,height:desktopViewport.height,deviceScaleFactor:1,mobile:false});
+    await page.waitForFunction(width=>innerWidth===width,desktopViewport.width,{timeout:5000});
+    await page.evaluate(({guestWidth,guestHeight})=>{document.querySelector('.body').scrollTop=0;window.__auroraSetViewport(guestWidth,guestHeight);},desktopViewport);
+  }
   // The actual Grimorio example: text-only H1 is one authentic markup row;
   // author and UA declarations are directly editable in the live document.
   await page.evaluate(()=>{
