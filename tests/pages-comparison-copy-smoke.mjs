@@ -15,9 +15,9 @@ try {
  for(let i=0;i<50;i++){try{if((await fetch(base)).ok)break;}catch{}await new Promise(r=>setTimeout(r,100));}
  const manifest=await (await fetch(base+'assets/pages-comparison-projects.json')).json();
  assert.equal(manifest.schema,1);assert.equal(manifest.entries.length,22);
- assert.deepEqual(manifest.entries.filter(x=>x.status==='copy').map(x=>x.path),['target/graphics-damage-combined.html','target/lua-grimorio.html']);
+ assert.deepEqual(manifest.entries.filter(x=>x.status==='copy').map(x=>x.path),['target/graphics-damage-combined.html','target/lua-grimorio.html','target/media-test/index.html']);
  assert.equal(manifest.entries.filter(x=>x.status==='static').length,8);
- assert.equal(manifest.entries.filter(x=>x.status==='blocked').length,12);
+ assert.equal(manifest.entries.filter(x=>x.status==='blocked').length,11);
  for(const row of manifest.entries){
    const source=await (await fetch(base+row.path)).text();assert.equal(sha(source),row.sha256,row.path);
    if(row.status==='copy'){
@@ -27,7 +27,7 @@ try {
      assert.equal(original,source,'exact source reconstruction '+row.path);
    }else assert.ok(!row.project&&row.note);
  }
- browser=await pw.chromium.launch();const page=await browser.newPage({viewport:{width:1300,height:920}});
+ browser=await pw.chromium.launch({args:['--autoplay-policy=no-user-gesture-required']});const page=await browser.newPage({viewport:{width:1300,height:920}});
  const wait=(fn,arg=null)=>page.waitForFunction(fn,arg,{timeout:30000});
  const go=path=>page.goto(base+path,{waitUntil:'domcontentloaded',timeout:30000});
  const link=async path=>{
@@ -73,6 +73,32 @@ try {
  await go('playground.html');await staticReady();assert.deepEqual(await countColumns(),[]);assert.equal((await stat()).selection,lua.selection);
  await compareRun('javascript');await click('play-run');await ready();assert.deepEqual(await countColumns(),expected);
  console.log('COMPARISON_EXACT_COLUMNS_30_NODES_NATIVE_BOTH_DIRECTIONS_OK');
+ // Same exact original media program, not rewritten in Lua. Real video/audio
+ // sources remain relative to the owned comparison URL and real media events
+ // cross the native Lua callback bridge into the generated J source.
+ const media='target/media-test/index.html',mediaUrl=await link(media);
+ const mediaState=()=>page.evaluate(()=>{const e=window.__ENGINE__,v=e.document.getElementById('v'),a=e.document.getElementById('a'),vm=v?._mediaSession,am=a?._mediaSession;return {v:vm?.currentSrc,a:am?.currentSrc,vr:vm?.media.readyState,ar:am?.media.readyState,vPaused:vm?.media.paused,aPaused:am?.media.paused,time:vm?.media.currentTime,log:e.document.getElementById('log')?.textContent};});
+ const mediaReady=()=>wait(()=>{const e=window.__ENGINE__,v=e?.document.getElementById('v')?._mediaSession,a=e?.document.getElementById('a')?._mediaSession;return v?.media.readyState>=2&&a?.media.readyState>=2;});
+ await mediaReady();const originalMedia=await mediaState();
+ assert.equal(originalMedia.v,base+'target/media-test/clip.webm');assert.equal(originalMedia.a,base+'target/media-test/tone.wav');
+ await page.goto(mediaUrl,{waitUntil:'domcontentloaded'});await staticReady();assert.equal((await stat()).base,base+media);assert.equal(await val('log'),'events');
+ await choose('play-convert-strategy','fidelity');await click('play-convert');await staticReady();const convertedMedia=await stat();
+ assert.equal(convertedMedia.language,'lua');assert.deepEqual(convertedMedia.mode,{lua:false,javascript:false});
+ assert.equal(convertedMedia.base,base+media);assert.equal(await val('log'),'events');assert.match(convertedMedia.lua,/J\.met\(item, "addEventListener"\)/);
+ await click('play-run');await ready();await mediaReady();
+ let m=await mediaState();assert.equal(m.v,originalMedia.v);assert.equal(m.a,originalMedia.a);
+ await wait(()=>window.__ENGINE__.document.getElementById('log').textContent.includes('v:loaded')&&window.__ENGINE__.document.getElementById('log').textContent.includes('a:loaded'));
+ const clickMedia=async(id,x,y)=>{const point=await page.evaluate(({id,x,y})=>{const e=window.__ENGINE__;e.flushLayout();e.paint();const b=e.document.getElementById(id)._primaryBox,r=e.canvas.getBoundingClientRect();return {x:r.left+(b.contentX+x-e.rootScroll.x)*r.width/e.viewport.width,y:r.top+(b.contentY+y-e.rootScroll.y)*r.height/e.viewport.height};},{id,x,y});await page.send('Input.dispatchMouseEvent',{type:'mousePressed',...point,button:'left',clickCount:1});await page.send('Input.dispatchMouseEvent',{type:'mouseReleased',...point,button:'left',clickCount:1});};
+ await clickMedia('v',12,160);
+ await wait(()=>!window.__ENGINE__.document.getElementById('v')._mediaSession.media.paused&&window.__ENGINE__.document.getElementById('v')._mediaSession.media.currentTime>0.15&&window.__ENGINE__.document.getElementById('log').textContent.includes('v:playing'));
+ await clickMedia('v',12,160);await wait(()=>window.__ENGINE__.document.getElementById('v')._mediaSession.media.paused&&window.__ENGINE__.document.getElementById('log').textContent.includes('v:pause'));
+ assert.deepEqual((await stat()).errors,[]);m=await mediaState();assert.ok(m.time>0.15);await page.screenshot({path:proof+'/comparison-media-lua.png'});
+ console.log('COMPARISON_EXACT_MEDIA_FIDELITY_NATIVE_EVENTS_AND_ASSETS_OK',JSON.stringify(m));
+ // The event capability is restricted to proven literal event enumerations
+ // and does not approve arbitrary user-computed event API access.
+ const rejected=await page.evaluate(()=>new Promise(resolve=>{const w=new Worker('assets/pages-converter-worker.js',{type:'module'});w.onmessage=e=>{w.terminate();resolve(e.data);};w.postMessage({from:'javascript',strategy:'fidelity',source:"var v=document.getElementById('v'); for(var name of ['play','unverified']) v.addEventListener(name,function(e){console.log(e.type)})"});}));
+ assert.equal(rejected.ok,false);assert.match(rejected.message,/click|evento|perfil/i);
+
  const before=(await stat()).drafts.length;
  const blocked=await link('target/lua-polyglot.html');await page.goto(blocked,{waitUntil:'domcontentloaded'});await staticReady();const st=await stat();assert.equal(st.drafts.length,before);assert.match(st.note,/require.*metatables.*task\.wait/);assert.deepEqual(st.mode,{lua:false,javascript:false});
  const unknown=base+'playground.html?comparison='+encodeURIComponent('https://example.invalid/foreign.html');await page.goto(unknown,{waitUntil:'domcontentloaded'});await staticReady();assert.match((await stat()).note,/no pertenece al inventario/);assert.equal((await stat()).drafts.length,before);

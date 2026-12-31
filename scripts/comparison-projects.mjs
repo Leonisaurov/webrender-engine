@@ -4,7 +4,7 @@ import {readFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import {build} from 'esbuild';
 export const SCRIPT_SLOT='<!-- AURORA_COMPARISON_SCRIPT_SLOT -->';
-const sourceCandidates=new Set(['target/lua-grimorio.html','target/graphics-damage-combined.html']);
+const sourceCandidates=new Set(['target/lua-grimorio.html','target/graphics-damage-combined.html','target/media-test/index.html']);
 const sha=s=>createHash('sha256').update(s).digest('hex');
 const pagePath=/^target(?:-sites)?\/(?:[\w-]+\/)*[\w.-]+\.html?$/i;
 const nativeLanguages=new Map([['','javascript'],['text/javascript','javascript'],['application/javascript','javascript'],['text/lua','lua']]);
@@ -74,11 +74,11 @@ export async function buildComparisonInventory(available,labels,base,dist='dist'
      // Restrict exact byte extraction to a single verified inline tail script.
      // The actual HTML tokenizer independently checks the regex's one match,
      // language, text, attribute shape and lack of other executable handlers.
-     const matches=[...html.matchAll(/<script(?:\s+type=["']text\/lua["'])?\s*>([\s\S]*?)<\/script\s*>(?=\s*<\/body\s*>\s*<\/html\s*>)/gi)];
+     const matches=[...html.matchAll(/<script(?:\s+type=["']text\/lua["'])?\s*>([\s\S]*?)<\/script\s*>(?=\s*(?:<\/body\s*>\s*<\/html\s*>)?\s*$)/gi)];
      const item=model.scripts[0],m=matches[0],kind=item&&nativeLanguages.get((item.attrs.type||'').toLowerCase().trim());
      if(!kind||model.scripts.length!==1||matches.length!==1||model.outside.length||Object.keys(item.attrs).some(key=>key!=='type')||m[1]!==item.body||html.includes(SCRIPT_SLOT))throw new Error('Comparison source-copy structure changed: '+path);
      const source=html.slice(0,m.index)+SCRIPT_SLOT+html.slice(m.index+m[0].length);
-     entry.status='copy';entry.note='Copia editable; conserva el HTML y la posición del script original. Pulsa Ejecutar explícitamente.';
+     entry.status='copy';entry.note='Copia editable; conserva el HTML y la posición del script original. Pulsa Ejecutar explícitamente.'+(path==='target/media-test/index.html'?' Conversión Fidelidad calificada para los eventos de reproducción; Legible todavía no admite este programa.':'');
      entry.project={html:source,css:'',lua:kind==='lua'?item.body:'',javascript:kind==='javascript'?item.body:'',language:kind,runtime:'plain',strategy:'original',comparison:path};
    }
    entries.push(entry);

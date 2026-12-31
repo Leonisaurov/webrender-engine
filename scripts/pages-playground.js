@@ -305,7 +305,7 @@ async function compose(execute=true,code=values()) {
     let result=html;
     if(css.trim()){
       const headEnd=result.toLowerCase().indexOf('</head>'),bodyStart=result.toLowerCase().indexOf('<body');
-      const insert=headEnd>=0?headEnd:bodyStart;
+      const insert=headEnd>=0?headEnd:bodyStart>=0?bodyStart:result.indexOf(comparisonSlot);
       if(insert<0)throw new Error('No se encontró head ni body para añadir CSS.');
       result=result.slice(0,insert)+'<style>\n'+css+'\n</style>'+result.slice(insert);
     }

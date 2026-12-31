@@ -14,6 +14,7 @@ do
   local function scalar(v) local t=type(v); if t=='string' or t=='boolean' or t=='number' and v==v and v~=math.huge and v~=-math.huge then return v end; error('Canvas requiere argumentos escalares finitos.') end
   local function canvasValue(v,expected) local n=scalar(v); if type(n)~=expected then error('Tipo de propiedad Canvas incompatible: '..expected) end; return n end
   local listeners=0
+  local mediaEvents={loadedmetadata=true,loadeddata=true,play=true,playing=true,pause=true,seeking=true,seeked=true,ended=true,volumechange=true,error=true}
   local function attr(o,k)
     if type(k)~='string' or not(k=='id' or k=='class' or k=='title' or ((k=='width' or k=='height') and isCanvas(o)) or k:match('^data%-[%w_-]+$') or k:match('^aria%-[%w_-]+$')) then
       error('Atributo DOM fuera del perfil de conversión: '..tostring(k))
@@ -35,6 +36,19 @@ do
   end
   function J.prop(o,k)
     if type(o)~='userdata' then return origProp(o,k) end
+    if known[o]=='event' then
+      if k=='type' then return o.type end
+      if k=='target' then
+        local target=o.target
+        if target==nil then return J.NULO end
+        if known[target]~='element' then
+          local ok,tag=pcall(function() return target.tagName end)
+          if not ok or type(tag)~='string' or tag=='' then error('Destino de evento fuera del perfil.') end
+          known[target]='element'
+        end
+        return target
+      end
+    end
     if known[o]=='context' and canvasProps[k] then return o[k] end
     if known[o]=='element' and (readable[k] or isCanvas(o) and (k=='width' or k=='height')) then return o[k] end
     error('Propiedad DOM fuera del perfil de conversión: '..tostring(k))
@@ -72,10 +86,16 @@ do
     end
     if kind=='element' and k=='addEventListener' then
       return function(self, name, callback, ...)
-        if name~='click' or select('#',...)>0 then error('Perfil de conversión: solo click sin opciones.') end
+        if name~='click' and not mediaEvents[name] or select('#',...)>0 then error('Evento fuera del perfil de conversión.') end
         if type(callback)~='function' then error('Callback JavaScript convertido inválido.') end
         listeners=listeners+1; if listeners>32 then error('Límite de eventos de la conversión.') end
-        self:addEventListener('click',function() callback() end)
+        if name=='click' then self:addEventListener('click',function() callback() end)
+        else
+          self:addEventListener(name,function(event)
+            known[event]='event'
+            callback(event)
+          end)
+        end
       end
     end
     error('Método DOM fuera del perfil de conversión: '..tostring(k))

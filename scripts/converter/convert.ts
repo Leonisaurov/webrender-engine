@@ -12,7 +12,8 @@ import {CANVAS_METHODS,CANVAS_PROPS} from '../../src/engine/graphics/lua-canvas2
 export type Language='lua'|'javascript';
 export type Strategy='fidelity'|'readable';
 export const SOURCE_LIMIT=48000, RESULT_LIMIT=100000;
-type HostKind='document'|'element'|'context'|'other';
+type HostKind='document'|'element'|'context'|'other'|'event';
+const mediaEvents=new Set(['loadedmetadata','loadeddata','play','playing','pause','seeking','seeked','ended','volumechange','error']);
 const canvasMethods=new Set(Object.keys(CANVAS_METHODS));
 const canvasProps=new Set(Object.keys(CANVAS_PROPS));
 const canvasDimensions=new Set(['width','height']);
@@ -30,7 +31,7 @@ class ConversionError extends Error {
 function fail(message:string,line=0):never{throw new ConversionError(message,line);}
 function literalLua(e:Expr|undefined){return e?.k==='string'?e.v:null;}
 function hostMethod(kind:HostKind,method:string){return kind==='document'?docMethods.has(method):kind==='element'?domMethods.has(method)&&!docMethods.has(method):kind==='context'?canvasMethods.has(method):false;}
-function hostProperty(kind:HostKind,key:string){return kind==='element'?(domProps.has(key)||canvasDimensions.has(key)):kind==='context'?canvasProps.has(key):false;}
+function hostProperty(kind:HostKind,key:string){return kind==='event'?['type','target'].includes(key):kind==='element'?(domProps.has(key)||canvasDimensions.has(key)):kind==='context'?canvasProps.has(key):false;}
 function validateHostCall(kind:HostKind,method:string,args:any[],line:number,lua:boolean){
   if(!hostMethod(kind,method)) fail('Método '+kind+' no convertible: '+method,line);
   if(kind==='context'){
@@ -171,7 +172,7 @@ function checkLua(ast:Stat[]){
 // JS AST preflight, plus lexically valid names from the actual upstream scope
 // analyzer. DOM aliases are intentionally limited to direct initializers.
 function checkJs(program:JProgram){
-  const declared=new Set<string>(),hostKinds=new Map<string,HostKind>();
+  const declared=new Set<string>(),hostKinds=new Map<string,HostKind>(),loopValues=new Map<string,string[]>(),declarationCounts=new Map<string,number>();
   const scan=(x:any,visit:(v:any)=>void)=>{
     if(!x||typeof x!=='object')return;
     if(Array.isArray(x)){x.forEach(v=>scan(v,visit));return;}
@@ -182,6 +183,7 @@ function checkJs(program:JProgram){
     if(!e)return 'other';
     if(e.k==='name')return e.name==='document'?'document':hostKinds.get(e.name)||'other';
     if(e.k==='paren')return kindExpr(e.e);
+    if(e.k==='member'&&!e.computed&&e.prop?.v==='target'&&kindExpr(e.obj)==='event')return 'element';
     if(e.k==='call'&&e.callee?.k==='member'){
       const receiver=kindExpr(e.callee.obj),method=e.callee.prop?.v;
       if(receiver==='document'&&docMethods.has(method))return 'element';
@@ -190,11 +192,20 @@ function checkJs(program:JProgram){
     return 'other';
   };
   scan(program,x=>{
+    if(x.k==='forof'&&x.left?.k==='decl'&&x.left.decls.length===1&&x.left.decls[0].id.k==='name'&&x.right?.k==='arr'&&x.right.items.length>0&&x.right.items.every((a:any)=>!a.spread&&!a.hueco)){
+      const n=x.left.decls[0].id.name,items=x.right.items.map((a:any)=>a.e);
+      if(items.every((a:any)=>kindExpr(a)==='element'))hostKinds.set(n,'element');
+      if(items.every((a:any)=>a.k==='str'))loopValues.set(n,items.map((a:any)=>a.v));
+    }
+    if(x.k==='call'&&x.callee?.k==='member'&&x.callee.prop?.v==='addEventListener'&&kindExpr(x.callee.obj)==='element'){
+      const name=x.args[0]?.e,cb=x.args[1]?.e;const values=name?.k==='str'?[name.v]:name?.k==='name'?loopValues.get(name.name):undefined;
+      if(values?.length&&values.every(v=>mediaEvents.has(v))&&cb?.k==='fn'&&cb.params.length===1&&cb.params[0].k==='name')hostKinds.set(cb.params[0].name,'event');
+    }
     if(x.k==='decl'){
       for(const d of x.decls){
         if(d.id.k!=='name')fail('Desestructuración no incluida en el perfil',x.line);
         const n=d.id.name;if(n==='document'||unsupported.has(n))fail('Nombre reservado en el perfil: '+n,x.line);
-        declared.add(n);const kind=kindExpr(d.init);if(kind!=='other'){if(hostKinds.has(n)&&hostKinds.get(n)!==kind)fail('Alias DOM/Canvas ambiguo: '+n,x.line);hostKinds.set(n,kind);}
+        declared.add(n);declarationCounts.set(n,(declarationCounts.get(n)||0)+1);const kind=kindExpr(d.init);if(kind!=='other'){if(hostKinds.has(n)&&hostKinds.get(n)!==kind)fail('Alias DOM/Canvas ambiguo: '+n,x.line);hostKinds.set(n,kind);}
       }
     }
     if(x.k==='try'&&x.handler?.param){
@@ -208,6 +219,7 @@ function checkJs(program:JProgram){
       for(const p of f.params||[]){if(p.name==='document'||unsupported.has(p.name))fail('Nombre reservado en el perfil: '+p.name,f.line);declared.add(p.name);}
     }
   });
+  for(const n of loopValues.keys())if(declarationCounts.get(n)!==1)fail('Variable de evento ambigua: '+n);
   const allowed=new Set(['decl','expr','block','if','while','dowhile','for','forof','forin','return','break','continue','fn','empty','name','num','str','tmpl','bool','arr','obj','member','call','un','bin','logic','cond','assign','upd','seq','paren','try','throw','new','null','seqTag']);
   scan(program,x=>{
     if(!x.k)return;
@@ -227,14 +239,18 @@ function checkJs(program:JProgram){
       if(kind!=='other'||domMethods.has(key)||canvasMethods.has(key)){
         if(kind==='other'||x.optional||x.args.some((a:any)=>a.spread))fail('Llamada DOM/Canvas no reconocida o con argumentos dinámicos',x.line);
         const args=x.args.map((a:any)=>a.e);
-        validateHostCall(kind,key,args,x.line,false);
+        const eventValues=args[0]?.k==='str'?[args[0].v]:args[0]?.k==='name'?loopValues.get(args[0].name):undefined;
+        const isMedia=kind==='element'&&key==='addEventListener'&&eventValues?.length&&eventValues.every(n=>mediaEvents.has(n));
+        if(isMedia){
+          const cb=args[1];if(args.length!==2||cb?.k!=='fn'||cb.params.length!==1||cb.params[0].k!=='name'||cb.generator||cb.async||cb.usaThis||cb.usaArguments)fail('Eventos multimedia requieren callback síncrono con un parámetro de evento.',x.line);
+        }else validateHostCall(kind,key,args,x.line,false);
         if(args.some((arg:any)=>kindExpr(arg)!=='other'))fail('Argumento de objeto DOM/Canvas no incluido',x.line);
       }
     }
     if(x.k==='assign'||x.k==='upd'){
       const target=x.k==='assign'?x.target:x.e;
-      if(target?.k==='name'&&(!declared.has(target.name)||hostKinds.has(target.name)))fail('Reasignación global o de nodo DOM no incluida: '+target.name,x.line);
-      if(target?.k==='member'&&kindExpr(target.obj)!=='other'&&!hostProperty(kindExpr(target.obj),target.prop?.v))fail('Propiedad DOM no editable',x.line);
+      if(target?.k==='name'&&(!declared.has(target.name)||hostKinds.has(target.name)||loopValues.has(target.name)))fail('Reasignación global o de nodo DOM no incluida: '+target.name,x.line);
+      if(target?.k==='member'&&kindExpr(target.obj)!=='other'&&(kindExpr(target.obj)==='event'||!hostProperty(kindExpr(target.obj),target.prop?.v)))fail('Propiedad DOM no editable',x.line);
     }
     if(x.k==='new'&&(x.callee?.k!=='name'||!['Promise','Error','TypeError','RangeError','ReferenceError'].includes(x.callee.name)))fail('Constructor JavaScript no incluido',x.line);
     if(x.k==='this'||x.k==='super')fail('Construcción JavaScript no incluida',x.line);
