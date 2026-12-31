@@ -13,7 +13,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          fetch-depth: 8
+          fetch-depth: 10
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: quickjs-ng/quickjs
@@ -40,6 +40,15 @@ jobs:
           git restore -- src/engine/svg/svgrender.ts src/engine/svg/path-bounds.ts
           test "$baseline_rc" != 0
           grep -m1 "compact SVG path must match explicit-spaced geometry" /tmp/aurora-svg-baseline.log
+          node tests/linux-native-svg-arc-centers.mjs
+          git show 088181951160821f033a2c2aca1c4a18acf104d1:src/engine/svg/svgrender.ts > src/engine/svg/svgrender.ts
+          set +e
+          node tests/linux-native-svg-arc-centers.mjs > /tmp/aurora-arc-baseline.log 2>&1
+          arc_rc=$?
+          set -e
+          git restore -- src/engine/svg/svgrender.ts
+          test "$arc_rc" != 0
+          grep -m1 "signed arc center flags" /tmp/aurora-arc-baseline.log
       - run: |
           QUICKJS_NG_SOURCE_DIR="$PWD/quickjs-source" bash scripts/build-linux-native.sh
       - run: |
@@ -68,13 +77,19 @@ jobs:
           set -euxo pipefail
           out=artifacts/aurora-linux
           touched="src/engine/layout/layout.ts src/engine/layout/flexbox.ts src/engine/layout/grid.ts src/engine/layout/table.ts"
-          trap 'git restore -- src/engine/layout/layout.ts src/engine/layout/flexbox.ts src/engine/layout/grid.ts src/engine/layout/table.ts' EXIT
+          trap 'git restore -- src/engine/layout/layout.ts src/engine/layout/flexbox.ts src/engine/layout/grid.ts src/engine/layout/table.ts src/engine/svg/svgrender.ts' EXIT
           for p in $touched; do git show 9122aecb476b6b7f2a94785037bb39e3082ad523:"$p" > "$p"; done
           node scripts/build-linux-engine.mjs /tmp/aurora-provenance-baseline.js
           git restore -- $touched
           GDK_BACKEND=x11 xvfb-run -a /usr/bin/python3 tests/linux-native-resource-origin.py "$out/aurora-browser" /tmp/aurora-provenance-baseline.js "$out/origin-baseline" baseline
           GDK_BACKEND=x11 xvfb-run -a /usr/bin/python3 tests/linux-native-resource-origin.py "$out/aurora-browser" "$out/aurora-engine.js" "$out/origin-candidate" candidate
           node tests/linux-native-arc-reference.mjs "$out/origin-candidate/frame-001.png"
+          git show 088181951160821f033a2c2aca1c4a18acf104d1:src/engine/svg/svgrender.ts > src/engine/svg/svgrender.ts
+          node scripts/build-linux-engine.mjs /tmp/aurora-arc-baseline.js
+          GDK_BACKEND=x11 xvfb-run -a /usr/bin/python3 tests/linux-native-resource-origin.py "$out/aurora-browser" /tmp/aurora-arc-baseline.js "$out/arc-baseline" candidate
+          node tests/linux-native-arc-reference.mjs "$out/arc-baseline/frame-001.png"
+          git restore -- src/engine/svg/svgrender.ts
+          python3 tests/linux-native-arc-matched.py "$out/arc-baseline/arc-comparison.json" "$out/origin-candidate/arc-comparison.json"
       - name: Qualify actual Wayland backend via Weston headless
         run: |
           set -euxo pipefail
@@ -152,6 +167,9 @@ jobs:
           path: |
             artifacts/aurora-linux/aurora-linux
             artifacts/aurora-linux/aurora-browser
+            artifacts/aurora-linux/arc-baseline/*.png
+            artifacts/aurora-linux/arc-baseline/*.json
+            artifacts/aurora-linux/arc-baseline/*.log
             artifacts/aurora-linux/origin-baseline/*.png
             artifacts/aurora-linux/origin-baseline/*.json
             artifacts/aurora-linux/origin-baseline/*.log

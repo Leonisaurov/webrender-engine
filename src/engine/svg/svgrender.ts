@@ -3627,7 +3627,7 @@ function drawArc(ctx: CanvasRenderingContext2D, x1: number, y1: number, rx: numb
   let sign = largeArc !== sweep ? 1 : -1;
   let numerator = rx * rx * ry * ry - rx * rx * y1p * y1p - ry * ry * x1p * x1p;
   let denom = rx * rx * y1p * y1p + ry * ry * x1p * x1p;
-  let co = Math.sqrt(Math.max(0, sign * numerator / denom));
+  const co = denom > 0 ? sign * Math.sqrt(Math.max(0, numerator / denom)) : 0;
   const cxp = (co * rx * y1p) / ry;
   const cyp = (-co * ry * x1p) / rx;
   const cx = cosPhi * cxp - sinPhi * cyp + (x1 + x2) / 2;
@@ -3658,7 +3658,7 @@ function svgArcPoints(x1: number, y1: number, rx: number, ry: number, angleDeg: 
   const sign = largeArc !== sweep ? 1 : -1;
   const numerator = rx * rx * ry * ry - rx * rx * y1p * y1p - ry * ry * x1p * x1p;
   const denominator = rx * rx * y1p * y1p + ry * ry * x1p * x1p;
-  const coefficient = Math.sqrt(Math.max(0, sign * numerator / denominator));
+  const coefficient = denominator > 0 ? sign * Math.sqrt(Math.max(0, numerator / denominator)) : 0;
   const cxp = coefficient * rx * y1p / ry, cyp = -coefficient * ry * x1p / rx;
   const cx = cosPhi * cxp - sinPhi * cyp + (x1 + x2) / 2;
   const cy = sinPhi * cxp + cosPhi * cyp + (y1 + y2) / 2;
@@ -3785,7 +3785,7 @@ function svgArcEndpointTangents(x1: number, y1: number, rx: number, ry: number, 
   const sign = largeArc !== sweep ? 1 : -1;
   const numerator = rx * rx * ry * ry - rx * rx * yp * yp - ry * ry * xp * xp;
   const denominator = rx * rx * yp * yp + ry * ry * xp * xp;
-  const coefficient = denominator > 0 ? Math.sqrt(Math.max(0, sign * numerator / denominator)) : 0;
+  const coefficient = denominator > 0 ? sign * Math.sqrt(Math.max(0, numerator / denominator)) : 0;
   const cxp = coefficient * rx * yp / ry, cyp = -coefficient * ry * xp / rx;
   const cx = cos * cxp - sin * cyp + (x1 + x2) / 2, cy = sin * cxp + cos * cyp + (y1 + y2) / 2;
   const theta1 = Math.atan2((yp - cyp) / ry, (xp - cxp) / rx);
