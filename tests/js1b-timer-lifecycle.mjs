@@ -23,17 +23,17 @@ try {
       };
       return scheduler;
     };
-    const makeEngine = async () => {
+    const makeEngine = async (options = {}) => {
       const scheduler = makeScheduler();
       const engine = new window.__ENGINE__.constructor({
-        canvas: document.createElement('canvas'), viewport: { width: 320, height: 240 }, scheduler,
+        canvas: document.createElement('canvas'), viewport: { width: 320, height: 240 }, scheduler, ...options,
       });
       await engine.loadDocument('<html><body><div id="probe"></div></body></html>', 'https://js1b.invalid/first');
       const runtime = await engine.ensureScriptRuntime();
       return { engine, runtime, scheduler };
     };
     const fireTimerFor = (engine, scheduler, guestId) => {
-      const guestRecord = runtime.timerHandles.get(guestId);
+      const guestRecord = engine.scriptRuntime?.timerHandles.get(guestId);
       const engineTimer = guestRecord ? engine.timers.get(guestRecord.schedulerId) : undefined;
       const handle = engineTimer?.handle;
       const callback = scheduler.timers.get(handle) ?? scheduler.intervals.get(handle);
@@ -59,16 +59,28 @@ try {
     // A live timeout executes once, receives extra args, and sees Window as this.
     runtime.evalScript('globalThis.__js1bTimeout=[]; globalThis.__js1bOnce=setTimeout(function(a,b){__js1bTimeout.push([a,b,this===globalThis])},0,"alpha",7)');
     const onceId = runtime.evalScript('__js1bOnce');
+    const onceRecord = runtime.timerHandles.get(onceId);
+    const retainedExtraArgsBeforeDelivery = onceRecord?.extraArgs.length ?? -1;
     const timeoutDidFire = fireTimerFor(engine, scheduler, onceId);
     fireTimerFor(engine, scheduler, onceId);
-    result.timeoutOnce = { timeoutDidFire, calls: JSON.parse(runtime.evalScript('JSON.stringify(__js1bTimeout)')) };
+    result.timeoutOnce = { timeoutDidFire, calls: JSON.parse(runtime.evalScript('JSON.stringify(__js1bTimeout)')),
+      retainedExtraArgsBeforeDelivery, retainedTimerRecordsAfterDelivery: runtime.timerHandles.size };
+
+    runtime.evalScript('globalThis.__js1bReverseCross=0; globalThis.__js1bReverseId=setTimeout(()=>__js1bReverseCross++,1000); clearInterval(__js1bReverseId)');
+    const reverseCrossId = runtime.evalScript('__js1bReverseId');
+    const reverseCrossCallbackFired = fireTimerFor(engine, scheduler, reverseCrossId);
+    result.crossCancelBothWays = { callbackFired: reverseCrossCallbackFired,
+      value: runtime.evalScript('__js1bReverseCross'), retainedTimerRecords: runtime.timerHandles.size };
 
     // clearTimeout and clearInterval share the timer namespace; interval can clear itself.
     runtime.evalScript('globalThis.__js1bCross=[]; globalThis.__js1bInterval=setInterval(function(){__js1bCross.push("tick");clearTimeout(__js1bInterval)},10)');
     const intervalId = runtime.evalScript('__js1bInterval');
+    const intervalRecord = runtime.timerHandles.get(intervalId);
+    const intervalSchedulerId = intervalRecord?.schedulerId;
     fireTimerFor(engine, scheduler, intervalId);
     const intervalStillRegistered = runtime.timerHandles.has(intervalId);
-    result.intervalSelfCancel = { sequence: JSON.parse(runtime.evalScript('JSON.stringify(__js1bCross)')), stillRegistered: intervalStillRegistered };
+    result.intervalSelfCancel = { sequence: JSON.parse(runtime.evalScript('JSON.stringify(__js1bCross)')), stillRegistered: intervalStillRegistered,
+      schedulerStillRegistered: scheduler.intervals.has(engine.timers.get(intervalSchedulerId)?.handle) };
 
     // rAF cancellation is separate from timers even when host and guest IDs diverge.
     let hostFrame = 0;
@@ -119,6 +131,61 @@ try {
       replacementValue: replacementRuntime.evalScript('globalThis.__js1bReplacement === true'),
       liveHostTimers: scheduler.timers.size + scheduler.intervals.size,
     };
+
+    // Repeated allocation/cancellation leaves no callback records or scheduler registrations.
+    replacementRuntime.evalScript('globalThis.__js1bStress=[]; for(let i=0;i<128;i++){__js1bStress.push(setTimeout(()=>{},60000, i)); __js1bStress.push(setInterval(()=>{},60000, i)); __js1bStress.push(requestAnimationFrame(()=>{}))} for(const id of __js1bStress){clearTimeout(id);clearInterval(id);cancelAnimationFrame(id)}');
+    result.repeatedCancellation = { iterations: 128, retainedGuestRecords: replacementRuntime.timerHandles.size,
+      engineTimers: engine.timers.size, engineFrames: engine.rafCallbacks.size,
+      hostTimeouts: scheduler.timers.size, hostIntervals: scheduler.intervals.size };
+
+    // Engine instances own separate timer IDs and scheduler registrations.
+    const peer = await makeEngine();
+    peer.runtime.evalScript('globalThis.__js1bPeer=0;globalThis.__js1bPeerId=setTimeout(()=>__js1bPeer++,0)');
+    replacementRuntime.evalScript('globalThis.__js1bLocal=0;globalThis.__js1bLocalId=setTimeout(()=>__js1bLocal++,0)');
+    const peerGuestId = peer.runtime.evalScript('__js1bPeerId');
+    const localGuestId = replacementRuntime.evalScript('__js1bLocalId');
+    fireTimerFor(engine, scheduler, localGuestId);
+    fireTimerFor(peer.engine, peer.scheduler, peerGuestId);
+    result.multipleEngines = { local: replacementRuntime.evalScript('__js1bLocal'), peer: peer.runtime.evalScript('__js1bPeer'),
+      separateSchedulers: scheduler !== peer.scheduler };
+    peer.engine.destroy();
+    peer.engine.destroy();
+
+    // A real browser scheduler still drives the production QuickJS callback.
+    const real = new window.__ENGINE__.constructor({ canvas: document.createElement('canvas'), viewport: { width: 320, height: 240 } });
+    await real.loadDocument('<html><body></body></html>', 'https://js1b.invalid/real-scheduler');
+    const realRuntime = await real.ensureScriptRuntime();
+    realRuntime.evalScript('globalThis.__js1bRealTimer="pending";setTimeout(()=>__js1bRealTimer="delivered",0)');
+    const deadline = Date.now() + 1000;
+    while (Date.now() < deadline && realRuntime.evalScript('__js1bRealTimer') !== 'delivered') {
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+    result.realScheduler = realRuntime.evalScript('__js1bRealTimer');
+    real.destroy();
+
+    const navigationScheduler = makeScheduler();
+    const navigating = new window.__ENGINE__.constructor({
+      canvas: document.createElement('canvas'), viewport: { width: 320, height: 240 }, scheduler: navigationScheduler,
+      networkBackend: { async request(request) { return { status: 200, statusText: 'OK', headers: {}, body: '<html><body><script>globalThis.__js1bNavigated=true</script></body></html>', url: request.url }; } },
+    });
+    await navigating.loadDocument('<html><body><p>old page</p></body></html>', 'https://js1b.invalid/navigate-from-callback');
+    const navigatingRuntime = await navigating.ensureScriptRuntime();
+    const preNavigationDocument = navigating.document;
+    navigatingRuntime.evalScript('globalThis.__js1bNever=0;setTimeout(()=>__js1bNever++,1000);globalThis.__js1bNavigationId=setTimeout(()=>location.reload(),0)');
+    const navigationGuestId = navigatingRuntime.evalScript('__js1bNavigationId');
+    fireTimerFor(navigating, navigationScheduler, navigationGuestId);
+    const navigationDeadline = Date.now() + 1500;
+    while (Date.now() < navigationDeadline && navigating.document === preNavigationDocument) {
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+    const afterNavigationRuntime = await navigating.ensureScriptRuntime();
+    result.navigationFromCallback = { url: navigating.currentUrl, replaced: navigating.document !== preNavigationDocument,
+      oldRuntimeDisposed: navigatingRuntime.ctx === null, oldTimerRecords: navigatingRuntime.timerHandles.size,
+      replacementExecuted: afterNavigationRuntime?.evalScript('globalThis.__js1bNavigated === true') === true,
+      pendingHostTimers: navigationScheduler.timers.size + navigationScheduler.intervals.size };
+    navigating.destroy();
+
+    engine.destroy();
     engine.destroy();
     return { result, diagnostics: { hostTimerMaps: scheduler.timers.size + scheduler.intervals.size, hostFrameMap: scheduler.frames.size,
       engineTimers: engine.timers.size, engineFrames: engine.rafCallbacks.size, oldTimerHandleType: typeof oldTimerHandle,
@@ -129,13 +196,19 @@ try {
     ['host/guest identifier divergence', observed.result.hostAndGuestIdsDiverged],
     ['clearTimeout maps to the guest registration', observed.result.crossIdClear.hostOnly === 1 && observed.result.crossIdClear.cancelledGuest === 0],
     ['timeout fires once with arguments and Window receiver', observed.result.timeoutOnce.timeoutDidFire && JSON.stringify(observed.result.timeoutOnce.calls) === '[["alpha",7,true]]'],
-    ['interval self-cancellation releases its registration', observed.result.intervalSelfCancel.sequence.length === 1 && !observed.result.intervalSelfCancel.stillRegistered],
+    ['timeout callback arguments are released after delivery', observed.result.timeoutOnce.retainedExtraArgsBeforeDelivery === 2 && observed.result.timeoutOnce.retainedTimerRecordsAfterDelivery === 0],
+    ['timeout and interval cancellation share one namespace', !observed.result.crossCancelBothWays.callbackFired && observed.result.crossCancelBothWays.value === 0 && observed.result.crossCancelBothWays.retainedTimerRecords === 0],
+    ['interval self-cancellation releases its registration', observed.result.intervalSelfCancel.sequence.length === 1 && !observed.result.intervalSelfCancel.stillRegistered && !observed.result.intervalSelfCancel.schedulerStillRegistered],
     ['rAF host and guest IDs diverge', observed.result.rafIdsDiverged],
     ['cancelAnimationFrame maps independently', observed.result.rafCancelByGuestId.hostFrame === 1 && observed.result.rafCancelByGuestId.guest.length === 0],
     ['cancellation during frame delivery is honored', JSON.stringify(observed.result.cancelDuringFrame) === '["first"]'],
     ['new rAF callbacks run on a later frame with the supplied timestamp', JSON.stringify(observed.result.nextFrame) === '{"afterFirstFrame":[["first",300.5]],"afterSecondFrame":[["first",300.5],["second",316.75]]}'],
     ['throwing timer still pumps its guest microtask', JSON.stringify(observed.result.throwThenMicrotask) === '["microtask"]' && observed.result.timerExceptionReported],
     ['navigation detaches stale document timers and frames', !observed.result.documentIsolation.oldTimerStillOwned && !observed.result.documentIsolation.oldFrameStillOwned && observed.result.documentIsolation.replacementValue && observed.result.documentIsolation.liveHostTimers === 0 && observed.result.documentIsolation.oldDocumentText === ''],
+    ['repeated cancellation releases guest and host records', observed.result.repeatedCancellation.iterations === 128 && observed.result.repeatedCancellation.retainedGuestRecords === 0 && observed.result.repeatedCancellation.engineTimers === 0 && observed.result.repeatedCancellation.engineFrames === 0 && observed.result.repeatedCancellation.hostTimeouts === 0 && observed.result.repeatedCancellation.hostIntervals === 0],
+    ['multiple engines keep callback delivery isolated', observed.result.multipleEngines.local === 1 && observed.result.multipleEngines.peer === 1 && observed.result.multipleEngines.separateSchedulers],
+    ['real host scheduler delivers into the QuickJS guest', observed.result.realScheduler === 'delivered'],
+    ['navigation initiated from a timer callback tears down its old realm', observed.result.navigationFromCallback.replaced && observed.result.navigationFromCallback.oldRuntimeDisposed && observed.result.navigationFromCallback.oldTimerRecords === 0 && observed.result.navigationFromCallback.replacementExecuted && observed.result.navigationFromCallback.pendingHostTimers === 0],
   ];
   const failed = checks.filter(([, ok]) => !ok);
   console.log('JS1B_TIMER_LIFECYCLE ' + JSON.stringify({ passed: checks.length - failed.length, failed: failed.length, checks, observed }));
