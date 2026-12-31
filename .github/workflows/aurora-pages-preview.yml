@@ -1,7 +1,7 @@
 name: Aurora Pages preview
 on:
   push:
-    branches: [preview/github-pages, preview/devtools-qualification, preview/converter-qualification, preview/native-lua-canvas-qualification, preview/canvas-converter-qualification, preview/readable-converter-qualification, preview/async-readable-qualification, preview/comparison-scroll-qualification, preview/nebula-filter-qualification, preview/comparison-painter-qualification, preview/readable-methods-qualification, preview/readable-parameters-qualification, preview/readable-signed64-qualification, preview/readable-game-semantics-qualification, preview/game-converter-cumulative-qualification, preview/comparison-project-copy-qualification, preview/comparison-media-event-qualification, preview/comparison-bundle-cumulative-qualification, preview/comparison-canvas-cumulative-qualification, preview/comparison-dom-cumulative-qualification, preview/comparison-mse-cumulative-qualification, preview/fidelity-mode-draft-dedup-qualification, preview/playground-assets-qualification, preview/native-raw-network-qualification, preview/portable-audio-qualification, preview/native-lua-audio-qualification, preview/native-lua-webgl-qualification, preview/native-lua-webgpu-qualification, preview/ddg-web-comparison, preview/ddg-private-capture-qualification, preview/portable-media-demo-integration, preview/portable-media-demo-integration-v2, preview/wisp-transport, preview/aurora-wisp-media-integration, preview/ddg-integrated-adaptive-origin-qualification, preview/ddg-arc-control-qualification, preview/wisp-default-relay-qualification, preview/portable-byte-range-integration, preview/wisp-input-contrast-qualification, preview/ddg-media-boundary-qualification, preview/wisp-media-ddg-cumulative-qualification, preview/google-web-intrinsic-break]
+    branches: [preview/github-pages, preview/devtools-qualification, preview/converter-qualification, preview/native-lua-canvas-qualification, preview/canvas-converter-qualification, preview/readable-converter-qualification, preview/async-readable-qualification, preview/comparison-scroll-qualification, preview/nebula-filter-qualification, preview/comparison-painter-qualification, preview/readable-methods-qualification, preview/readable-parameters-qualification, preview/readable-signed64-qualification, preview/readable-game-semantics-qualification, preview/game-converter-cumulative-qualification, preview/comparison-project-copy-qualification, preview/comparison-media-event-qualification, preview/comparison-bundle-cumulative-qualification, preview/comparison-canvas-cumulative-qualification, preview/comparison-dom-cumulative-qualification, preview/comparison-mse-cumulative-qualification, preview/fidelity-mode-draft-dedup-qualification, preview/playground-assets-qualification, preview/native-raw-network-qualification, preview/portable-audio-qualification, preview/native-lua-audio-qualification, preview/native-lua-webgl-qualification, preview/native-lua-webgpu-qualification, preview/ddg-web-comparison, preview/ddg-private-capture-qualification, preview/portable-media-demo-integration, preview/portable-media-demo-integration-v2, preview/wisp-transport, preview/aurora-wisp-media-integration, preview/ddg-integrated-adaptive-origin-qualification, preview/ddg-arc-control-qualification, preview/wisp-default-relay-qualification, preview/portable-byte-range-integration, preview/wisp-input-contrast-qualification, preview/ddg-media-boundary-qualification, preview/wisp-media-ddg-cumulative-qualification, preview/google-web-intrinsic-break, preview/css-background-integration]
   workflow_dispatch:
 permissions:
   contents: read
@@ -70,6 +70,20 @@ jobs:
           node tests/css-svg-group-opacity.mjs
           node tests/svg-markers.mjs
           node tests/svg-marker-hit-testing.mjs
+          set -o pipefail
+          mkdir -p artifacts/css-background-slice
+          CSS_BACKGROUND_ASSERT=1 node tests/css-background-shorthand.mjs 2>&1 | tee artifacts/css-background-slice/shorthand.log
+          CSS_BACKGROUND_BOUNDARY_ASSERT=1 node tests/css-background-token-boundaries.mjs 2>&1 | tee artifacts/css-background-slice/tokens.log
+          node tests/pages-background-grammar-visual.mjs
+          node tests/css-background-position-three-values.mjs
+          node tests/css-image-set-background.mjs
+      - name: Retain CSS master background slice evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: aurora-css-background-slice
+          path: artifacts/css-background-slice
+          if-no-files-found: warn
       - run: node scripts/build-pages-preview.mjs
         id: pages_build
         env:

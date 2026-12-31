@@ -73,6 +73,39 @@ export function parseLengthValue(raw: string): LengthNode | null {
   return node;
 }
 
+/** Balanced component values are required before deferring var() to cascade. */
+export function isValidVarSubstitutionSyntax(source: string): boolean {
+  let depth = 0;
+  let quote = '';
+  for (let i = 0; i < source.length; i++) {
+    const ch = source[i];
+    if (ch === '\\') { i++; continue; }
+    if (quote) {
+      if (ch === quote) quote = '';
+    } else if (ch === '"' || ch === "'") {
+      quote = ch;
+    } else if (ch === '(') {
+      depth++;
+    } else if (ch === ')') {
+      if (--depth < 0) return false;
+    }
+  }
+  if (quote || depth !== 0) return false;
+
+  const tokens = tokenizeCss(source);
+  const nonWhitespace = tokens.filter(token => token.type !== 'whitespace' && token.type !== 'eof');
+  for (let index = 0; index < nonWhitespace.length; index++) {
+    const token = nonWhitespace[index];
+    if (token.type !== 'function' || token.value.toLowerCase() !== 'var') continue;
+    if (nonWhitespace[index + 1]?.type !== 'parenOpen') return false;
+    const argument = nonWhitespace[index + 2];
+    if (argument?.type !== 'ident' || !/^--[-_a-zA-Z0-9\u0080-\uFFFF]/.test(argument.value)) return false;
+    const afterName = nonWhitespace[index + 3];
+    if (afterName?.type !== 'comma' && afterName?.type !== 'parenClose') return false;
+  }
+  return true;
+}
+
 function parseLengthValueUncached(raw: string): LengthNode | null {
   const s = raw.trim();
   if (s === '') return null;

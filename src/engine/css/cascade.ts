@@ -13,6 +13,7 @@ import { BUILTIN_COUNTER_STYLES, isCustomCounterStyleName } from './counter-styl
 import { ImageSetCandidate, parseImageSet } from './image-set';
 import { CrossFadeInput, parseBorderImageCrossFade } from './image-functions';
 import { tokenizeCss } from './tokenizer';
+import { expandBackgroundShorthand } from './background';
 import { environmentFunctions } from './environment';
 import { acceptsGapRuleValue, expandGapRuleShorthand, gapRuleShorthands, isGapRuleProperty, parseGap, parseGapRuleLonghand, serializeGapRuleList } from './gap-rules';
 import { StyleRule, StyleSheet, Declaration, MediaCondition, ContainerCondition, ScopeCondition, PropertyRule, parseMediaCondition } from './parser';
@@ -593,63 +594,11 @@ export function expandShorthand(prop: string, value: string): Array<[string, str
       break;
     }
     case 'background': {
-      // background: color? image? position/size? repeat? … — por capas.
-      // Los gradientes con funciones anidadas (rgba, calc) requieren
-      // extracción con paréntesis balanceados.
-      const layers = splitTopLevelSafe(s);
-      const images: string[] = [];
-      const repeats: string[] = [];
-      const positions: string[] = [];
-      const sizes: string[] = [];
-      const attachments: string[] = [];
-      const origins: string[] = [];
-      const clips: string[] = [];
-      let color = 'rgba(0, 0, 0, 0)';
-      for (let li = 0; li < layers.length; li++) {
-        const layer = layers[li];
-        const fnMatch = matchBalancedImageFn(layer);
-        let rest = layer;
-        if (fnMatch) {
-          images.push(fnMatch);
-          rest = layer.replace(fnMatch, ' ').trim();
-        }
-        const isLast = li === layers.length - 1;
-        let position = '0% 0%';
-        let size = 'auto';
-        let repeat = 'repeat';
-        let attachment = 'scroll';
-        const visualBoxes: string[] = [];
-        let foundSize = false;
-        const restToks = splitWhitespaceTopLevel(rest.replace(/\s*\/\s*/g, ' / '));
-        for (const t of restToks) {
-          if (/^(repeat|repeat-x|repeat-y|no-repeat|space|round)$/.test(t)) repeat = t;
-          else if (/^(scroll|fixed|local)$/.test(t)) attachment = t;
-          else if (/^(border|padding|content)-box$/.test(t)) visualBoxes.push(t);
-          else if (t === '/') { foundSize = true; }
-          else if (/^(cover|contain)$/.test(t) || (foundSize && /^auto$/.test(t))) { size = t; foundSize = true; }
-          else if (foundSize && (/^[\d.]+(px|%|em|rem|vw|vh|vmin|vmax)$/.test(t) || /^calc\(/.test(t) || /^auto$/.test(t))) { size = size === 'auto' ? t : size + ' ' + t; }
-          else if (['top', 'bottom', 'left', 'right', 'center'].includes(t) || /^-?[\d.]+(px|%|em|rem|vw|vh|vmin|vmax)?$/.test(t) || /^calc\(/.test(t)) {
-            position = position === '0% 0%' ? t : position + ' ' + t;
-          } else if (isLast && isColorToken(t)) { color = t; }
-        }
-        const origin = visualBoxes[0] ? visualBoxes[0].replace('-box', '') + '-box' : 'padding-box';
-        const clip = visualBoxes[1] ? visualBoxes[1] : visualBoxes[0] ?? 'border-box';
-        origins.push(origin);
-        clips.push(clip);
-        attachments.push(attachment);
-        repeats.push(repeat);
-        positions.push(position);
-        sizes.push(size);
-      }
-      out.push(['background-color', color]);
-      out.push(['background-image', images.length > 0 ? images.join(', ') : 'none']);
-      out.push(['background-repeat', repeats.join(', ')]);
-      out.push(['background-position', positions.join(', ')]);
-      out.push(['background-size', sizes.join(', ')]);
-      out.push(['background-attachment', attachments.join(', ')]);
-      out.push(['background-origin', origins.join(', ')]);
-      out.push(['background-clip', clips.join(', ')]);
-      break;
+      return expandBackgroundShorthand(s) ?? [
+        ['background-color', 'unset'], ['background-image', 'unset'], ['background-position', 'unset'],
+        ['background-size', 'unset'], ['background-repeat', 'unset'], ['background-attachment', 'unset'],
+        ['background-origin', 'unset'], ['background-clip', 'unset'],
+      ];
     }
     case 'transition': {
       const entries = splitTopLevel(s, ',').map(entry => {
@@ -1022,11 +971,6 @@ function isTimingFunction(t: string): boolean {
 
 function isCssTime(token: string): boolean {
   return /^-?(?:\d+(?:\.\d*)?|\.\d+)(?:ms|s)$/i.test(token);
-}
-
-function isColorToken(t: string): boolean {
-  return /^#|^rgb|^rgba|^hsl|^hsla|^transparent$|^currentColor$|^[a-z]+$/i.test(t) &&
-    !/^(none|inherit|initial|unset|repeat|no-repeat|repeat-x|repeat-y|cover|contain|auto|solid|dashed|dotted|top|bottom|left|right|center|normal|scroll|fixed|local|border-box|padding-box|content-box|round|space)$/.test(t);
 }
 
 /** top right bottom left → 1-4 valores CSS */
@@ -1872,34 +1816,25 @@ export class StyleEngine {
 
   private substituteVariables(source: string, customProps: Map<string, string>, seen: Set<string>): string | null {
     const value = this.resolveEnvironment(source, customProps, seen);
-    if (value === null || !value.includes('var(')) return value;
+    if (value === null) return null;
     let out = '';
     let i = 0;
     while (i < value.length) {
-      const idx = value.indexOf('var(', i);
-      if (idx < 0) { out += value.slice(i); break; }
-      out += value.slice(i, idx);
-      // Encontrar el paréntesis de cierre
-      let depth = 0;
-      let j = idx + 4;
-      for (; j < value.length; j++) {
-        if (value[j] === '(') depth++;
-        else if (value[j] === ')') {
-          if (depth === 0) break;
-          depth--;
-        }
-      }
-      const inner = value.slice(idx + 4, j);
+      const call = findVarFunction(value, i);
+      if (!call) { out += value.slice(i); break; }
+      out += value.slice(i, call.start);
+      const inner = value.slice(call.open + 1, call.close);
       const commaIdx = findTopLevelComma(inner);
       const name = (commaIdx >= 0 ? inner.slice(0, commaIdx) : inner).trim();
       const fallback = commaIdx >= 0 ? inner.slice(commaIdx + 1).trim() : null;
+      if (!name.startsWith('--')) return null;
       const candidate = !seen.has(name) ? customProps.get(name) : undefined;
       const nextSeen = new Set([...seen, name]);
       let replacement = candidate === undefined ? null : this.substituteVariables(candidate, customProps, nextSeen);
       if (replacement === null && fallback !== null) replacement = this.substituteVariables(fallback, customProps, nextSeen);
-      if (replacement === null && (candidate !== undefined || fallback !== null)) return null;
-      out += replacement ?? '';
-      i = j + 1;
+      if (replacement === null) return null;
+      out += replacement;
+      i = call.close + 1;
     }
     return out;
   }
@@ -2899,12 +2834,47 @@ export const SHORTHANDS = new Set([
 
 function findTopLevelComma(s: string): number {
   let depth = 0;
+  let quote = '';
+  let escaped = false;
   for (let i = 0; i < s.length; i++) {
+    if (escaped) { escaped = false; continue; }
+    if (s[i] === '\\') { escaped = true; continue; }
+    if (quote) { if (s[i] === quote) quote = ''; continue; }
+    if (s[i] === '"' || s[i] === "'") { quote = s[i]; continue; }
     if (s[i] === '(') depth++;
     else if (s[i] === ')') depth--;
     else if (s[i] === ',' && depth === 0) return i;
   }
   return -1;
+}
+
+function findVarFunction(source: string, from: number): { start: number; open: number; close: number } | null {
+  let quote = '';
+  let escaped = false;
+  for (let i = from; i < source.length; i++) {
+    const ch = source[i];
+    if (escaped) { escaped = false; continue; }
+    if (ch === '\\') { escaped = true; continue; }
+    if (quote) { if (ch === quote) quote = ''; continue; }
+    if (ch === '"' || ch === "'") { quote = ch; continue; }
+    if (source.slice(i, i + 4).toLowerCase() !== 'var(') continue;
+    if (i > 0 && /[\w-]/.test(source[i - 1])) continue;
+    let depth = 0, innerQuote = '', innerEscape = false;
+    for (let j = i + 4; j < source.length; j++) {
+      const inner = source[j];
+      if (innerEscape) { innerEscape = false; continue; }
+      if (inner === '\\') { innerEscape = true; continue; }
+      if (innerQuote) { if (inner === innerQuote) innerQuote = ''; continue; }
+      if (inner === '"' || inner === "'") { innerQuote = inner; continue; }
+      if (inner === '(') depth++;
+      else if (inner === ')') {
+        if (depth === 0) return { start: i, open: i + 3, close: j };
+        depth--;
+      }
+    }
+    return null;
+  }
+  return null;
 }
 
 function rgbaStr(c: Color): string {
@@ -3106,18 +3076,3 @@ export function evaluateMediaQueryString(query: string, viewport: MediaViewport)
 export const evaluateMediaQuerySyntax = evaluateMedia;
 export const evaluateMediaConditionString = evaluateMediaQueryString;
 
-/** Busca una función de imagen (gradiente/url) con paréntesis balanceados. */
-function matchBalancedImageFn(s: string): string | null {
-  const re = /(?:repeating-)?(?:linear|radial|conic)-gradient\(|image\(|(?:-webkit-)?image-set\(|(?:-webkit-)?cross-fade\(|url\(/i;
-  const m = re.exec(s);
-  if (!m) return null;
-  let depth = 0;
-  for (let i = m.index; i < s.length; i++) {
-    if (s[i] === '(') depth++;
-    else if (s[i] === ')') {
-      depth--;
-      if (depth === 0) return s.slice(m.index, i + 1);
-    }
-  }
-  return null;
-}
