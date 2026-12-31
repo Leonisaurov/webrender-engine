@@ -51,3 +51,9 @@ jobs:
           export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
           "$CHROMIUM_PATH" --version
           node tests/pages-async-host-smoke.mjs
+      - name: Existing preview and converter regression smoke
+        run: |
+          export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
+          node tests/pages-preview-smoke.mjs
+          node tests/pages-sunny-cluck-polish-smoke.mjs
+          node tests/pages-converter-smoke.mjs

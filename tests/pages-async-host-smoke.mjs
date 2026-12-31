@@ -1,6 +1,7 @@
 /** Real Aurora guest differential: native QuickJS versus native Lua+translated host bridge. */
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
+import { spawn } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { resolve, extname } from 'node:path';
 import pw from './cdp.mjs';
@@ -97,15 +98,24 @@ try{
  }
  assert.equal(posts,2,'both real native guests made actual POST through Aurora policy');
  const slow='fetch("async-fixture/slow").then(()=>console.log("ASYNC:BAD late network"));setTimeout(()=>console.log("ASYNC:BAD late timer"),1500);';
- await load(translate(slow),'lua');
- for(let i=0;i<50&&slowStarted===0;i++) await new Promise(r=>setTimeout(r,50));
- assert.equal(slowStarted,1,'real host request started before teardown');
- await page.evaluate(()=>window.__auroraRunPlayground('<p id="new">new document</p>','static'));
- for(let i=0;i<30&&slowClosed===0;i++) await new Promise(r=>setTimeout(r,50));
- assert.equal(slowClosed,1,'document replacement aborted pending native fetch');
- await new Promise(r=>setTimeout(r,1600));
- assert.equal((await markers()).some(x=>x.includes('BAD')),false,'no late callbacks after replacement');
- console.log('NATIVE_ASYNC_HOST_TEARDOWN_OK');
+ for(const language of ['javascript','lua']){
+   const beforeStarted=slowStarted,beforeClosed=slowClosed;
+   await load(language==='lua'?translate(slow):slow,language);
+   for(let i=0;i<50&&slowStarted===beforeStarted;i++) await new Promise(r=>setTimeout(r,50));
+   assert.equal(slowStarted,beforeStarted+1,language+' real host request started before teardown');
+   await page.evaluate(()=>window.__auroraRunPlayground('<p id="new">new document</p>','static'));
+   for(let i=0;i<30&&slowClosed===beforeClosed;i++) await new Promise(r=>setTimeout(r,50));
+   assert.equal(slowClosed,beforeClosed+1,language+' document replacement aborted pending native fetch');
+   await new Promise(r=>setTimeout(r,1600));
+   assert.equal((await markers()).some(x=>x.includes('BAD')),false,language+' no late callbacks after replacement');
+   assert.deepEqual((await logs()).filter(x=>x.level==='error'),[],language+' no stale guest error');
+   console.log('NATIVE_ASYNC_HOST_TEARDOWN_'+language.toUpperCase()+'_OK');
+ }
+ // Re-run the exact previously qualified JS-1B timer lifecycle corpus on this isolated preview.
+ await new Promise((resolve,reject)=>{
+   const p=spawn(process.execPath,['tests/js1b-timer-lifecycle.mjs'],{stdio:'inherit',env:{...process.env,BASE_URL:base.replace(/\/$/,'')}});
+   p.once('error',reject);p.once('exit',code=>code===0?resolve():reject(Error('JS-1B timer lifecycle exit '+code)));
+ });
 }finally{
  await browser?.close();
  await new Promise(r=>server.close(r));
