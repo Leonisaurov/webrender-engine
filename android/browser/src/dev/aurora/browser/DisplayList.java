@@ -23,12 +23,16 @@ import org.json.JSONObject;
 import org.json.JSONTokener;
 
 import java.util.ArrayList;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Matcher;
+import java.nio.charset.StandardCharsets;
 import android.os.Build;
 
 /** Immutable, versioned draw commands that a native surface can consume as one frame. */
@@ -402,9 +406,54 @@ public final class DisplayList {
     }
 
     private final List<Command> commands;
+    public final long frameId;
+    public final long layoutNs;
+    public final long paintNs;
+    public final long encodeNs;
+    public volatile long serializedCommandsNs = -1;
+    public volatile long sceneListAppendNs = -1;
+    public volatile long sceneListAppendCount = -1;
+    public final int payloadBytes;
+    public volatile long bridgeNs = -1;
+    public volatile long parseNs = -1;
+    public volatile long drawNs = -1;
+    public volatile long quickJsEvaluationNs = -1;
+    public volatile long quickJsResidualNs = -1;
+    public volatile long nativeResultExtractionNs = -1;
+    public volatile long jniAllocationTransferNs = -1;
+    public volatile long javaCallStartMonotonicNs = -1;
+    public volatile long javaReceiptMonotonicNs = -1;
+    public volatile long nativeReturnMonotonicNs = -1;
+    public volatile String nativeResultConversionKind = "unavailable";
+    public volatile long javaParseStartMonotonicNs = -1;
+    public volatile long javaParseEndMonotonicNs = -1;
+    public volatile long nativeEvaluationStartMonotonicNs = -1;
+    public volatile long nativeEvaluationEndMonotonicNs = -1;
+    public volatile long nativeExtractionStartMonotonicNs = -1;
+    public volatile long nativeExtractionEndMonotonicNs = -1;
+    public volatile long jniTransferStartMonotonicNs = -1;
+    public volatile long jniTransferEndMonotonicNs = -1;
+    public volatile int portableGuardRejections;
+    public volatile long bridgeStartMonotonicNs = -1;
+    public volatile long bridgeEndMonotonicNs = -1;
+    public volatile long parseStartMonotonicNs = -1;
+    public volatile long parseEndMonotonicNs = -1;
+    public volatile long drawStartMonotonicNs = -1;
+    public volatile long drawEndMonotonicNs = -1;
+    public volatile boolean reachedCanvas;
 
     private DisplayList(List<Command> commands) {
+        this(commands, 0, -1, -1, -1, -1);
+    }
+
+    private DisplayList(List<Command> commands, long frameId, long layoutNs, long paintNs,
+                        long encodeNs, int payloadBytes) {
         this.commands = Collections.unmodifiableList(new ArrayList<>(commands));
+        this.frameId = frameId;
+        this.layoutNs = layoutNs;
+        this.paintNs = paintNs;
+        this.encodeNs = encodeNs;
+        this.payloadBytes = payloadBytes;
     }
 
     public List<Command> commands() {
@@ -422,6 +471,180 @@ public final class DisplayList {
         }
     }
 
+    /**
+     * Experimental test-only AGDL/1 admission. Preflight completes before any native draw
+     * command is constructed. The normal frame bridge remains the JSON implementation.
+     */
+    static DisplayList parsePortableForTest(byte[] bytes, int generation, int width, int height) {
+        List<PortableDisplayListFormat.Record> records =
+                PortableDisplayListFormat.decode(bytes, generation, width, height);
+        return buildPortableList(records, 0, -1, -1, -1, bytes.length);
+    }
+
+    /** Query-gated AGBF timing metadata followed by a bounded AGDL/1 or AGDL/2 command frame. */
+    static DisplayList parsePortableFrame(byte[] bytes, int expectedWidth, int expectedHeight) {
+        if (bytes == null || bytes.length < 64 || bytes.length > 1_048_608) {
+            throw new IllegalArgumentException("AGBF: bounded frame size");
+        }
+        ByteBuffer header = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN);
+        if (header.getInt() != 0x46424741 || header.getInt() != 1 || header.getInt() != bytes.length) {
+            throw new IllegalArgumentException("AGBF: header/version/length");
+        }
+        int frameId = header.getInt();
+        long layoutNs = Integer.toUnsignedLong(header.getInt());
+        long paintNs = Integer.toUnsignedLong(header.getInt());
+        long encodeNs = Integer.toUnsignedLong(header.getInt());
+        int expectedCommands = header.getInt();
+        if (frameId <= 0 || layoutNs <= 0 || paintNs <= 0 || encodeNs <= 0 || expectedCommands < 0) {
+            throw new IllegalArgumentException("AGBF: invalid frame metadata");
+        }
+        List<PortableDisplayListFormat.Record> records = PortableDisplayListFormat.decode(bytes, 32,
+                bytes.length - 32, frameId, expectedWidth, expectedHeight);
+        DisplayList parsed = buildPortableList(records, frameId, layoutNs, paintNs, encodeNs, bytes.length);
+        if (parsed.commands().size() != expectedCommands) {
+            parsed.recycleTransientResources();
+            throw new IllegalArgumentException("AGBF: command count mismatch");
+        }
+        return parsed;
+    }
+
+    /** Instrumentation-only malformed transport probes against the exact Activity payload. */
+    static int verifyPortableFrameRejections(byte[] bytes, int width, int height) {
+        if (bytes == null || bytes.length < 64) throw new AssertionError("Missing live AGDL frame for guard probes");
+        int rejected = 0;
+        byte[] truncated = Arrays.copyOf(bytes, bytes.length - 1);
+        if (portableRejects(truncated, width, height)) rejected++; else throw new AssertionError("Truncated AGBF admitted");
+        byte[] stale = bytes.clone();
+        ByteBuffer.wrap(stale).order(ByteOrder.LITTLE_ENDIAN).putInt(12, 0x7ffffffe);
+        if (portableRejects(stale, width, height)) rejected++; else throw new AssertionError("Stale AGBF/AGDL generation admitted");
+        byte[] duplicateResource = bytes.clone();
+        ByteBuffer duplicateView = ByteBuffer.wrap(duplicateResource).order(ByteOrder.LITTLE_ENDIAN);
+        int recordCount = duplicateView.getInt(44);
+        int cursor = 64;
+        int firstResourceId = -1;
+        boolean changed = false;
+        for (int index = 0; index < recordCount; index++) {
+            int operation = duplicateView.getInt(cursor);
+            int payloadWords = duplicateView.getInt(cursor + 4);
+            if ((operation == PortableDisplayListFormat.DEFINE && payloadWords == 3)
+                    || (operation == PortableDisplayListFormat.SURFACE && payloadWords >= 12)) {
+                if (firstResourceId < 0) firstResourceId = duplicateView.getInt(cursor + 8);
+                else {
+                    duplicateView.putInt(cursor + 8, firstResourceId);
+                    changed = true;
+                    break;
+                }
+            }
+            cursor += 8 + payloadWords * 4;
+        }
+        if (changed && portableRejects(duplicateResource, width, height)) rejected++;
+        else throw new AssertionError("Duplicate AGDL resource ID admitted");
+        return rejected;
+    }
+
+    private static boolean portableRejects(byte[] bytes, int width, int height) {
+        try {
+            DisplayList parsed = parsePortableFrame(bytes, width, height);
+            parsed.recycleTransientResources();
+            return false;
+        } catch (IllegalArgumentException expected) {
+            return true;
+        }
+    }
+
+    private static DisplayList buildPortableList(List<PortableDisplayListFormat.Record> records, int frameId,
+                                                  long layoutNs, long paintNs, long encodeNs, int payloadBytes) {
+        List<Command> output = new ArrayList<>();
+        Map<Integer, Integer> colors = new HashMap<>();
+        Map<Integer, DisplayList> surfaces = new HashMap<>();
+        Map<Integer, int[]> surfaceDimensions = new HashMap<>();
+        String[] verbs = {"M", "L", "Q", "C", "Z"};
+        for (PortableDisplayListFormat.Record r : records) {
+            Command command;
+            switch (r.op) {
+                case PortableDisplayListFormat.DEFINE:
+                    colors.put(r.u(0), r.u(2)); continue;
+                case PortableDisplayListFormat.RELEASE:
+                    colors.remove(r.u(0)); surfaces.remove(r.u(0)); surfaceDimensions.remove(r.u(0)); continue;
+                case PortableDisplayListFormat.SAVE:
+                case PortableDisplayListFormat.RESTORE:
+                    command = command(r.op == PortableDisplayListFormat.SAVE ? Operation.SAVE : Operation.RESTORE,
+                            0, 0, 0, 0, 0, 0, 1, Color.BLACK, null, 0, null, 400, false, Paint.Align.LEFT, "alphabetic");
+                    break;
+                case PortableDisplayListFormat.CLEAR:
+                case PortableDisplayListFormat.RECT:
+                    boolean clear = r.op == PortableDisplayListFormat.CLEAR;
+                    int at = clear ? 0 : 2;
+                    command = new Command(clear ? Operation.CLEAR : Operation.RECT,
+                            r.f(at), r.f(at+1), r.f(at+2), r.f(at+3), 0, 0, 1,
+                            clear ? Color.TRANSPARENT : colors.get(r.u(0)), null, 0, null, 400, false,
+                            Paint.Align.LEFT, "alphabetic", clear, clear);
+                    command.transform = new float[] {r.f(at+4), r.f(at+5), r.f(at+6), r.f(at+7), r.f(at+8), r.f(at+9)};
+                    break;
+                case PortableDisplayListFormat.FILL:
+                case PortableDisplayListFormat.CLIP:
+                    boolean clip = r.op == PortableDisplayListFormat.CLIP;
+                    int start = clip ? 0 : 2;
+                    List<PathSegment> path = new ArrayList<>();
+                    for (int i = 0; i < r.u(start + 1); i++) {
+                        int p = start + 2 + i * 7;
+                        path.add(new PathSegment(verbs[r.u(p)], r.f(p+1), r.f(p+2), r.f(p+3), r.f(p+4), r.f(p+5), r.f(p+6)));
+                    }
+                    command = new Command(clip ? Operation.CLIP : Operation.PATH, 0, 0, 0, 0, 0, 0, 1,
+                            clip ? Color.BLACK : colors.get(r.u(0)), null, 0, null, 400, false, Paint.Align.LEFT,
+                            "alphabetic", false, false, path, false,
+                            r.u(start) == 1 ? Path.FillType.EVEN_ODD : Path.FillType.WINDING,
+                            Paint.Cap.BUTT, Paint.Join.MITER, null, 0, 0, 0, 0, 0, 0, null);
+                    break;
+                case PortableDisplayListFormat.STROKE: {
+                    int dashCount = r.u(7), pathAt = 8 + dashCount;
+                    List<PathSegment> strokePath = new ArrayList<>();
+                    for (int i = 0; i < r.u(pathAt); i++) {
+                        int p = pathAt + 1 + i * 7;
+                        strokePath.add(new PathSegment(verbs[r.u(p)], r.f(p+1), r.f(p+2), r.f(p+3),
+                                r.f(p+4), r.f(p+5), r.f(p+6)));
+                    }
+                    float[] dash = new float[dashCount];
+                    for (int i = 0; i < dashCount; i++) dash[i] = r.f(8 + i);
+                    Paint.Cap cap = r.u(3) == 1 ? Paint.Cap.ROUND : r.u(3) == 2 ? Paint.Cap.SQUARE : Paint.Cap.BUTT;
+                    Paint.Join join = r.u(4) == 1 ? Paint.Join.ROUND : r.u(4) == 2 ? Paint.Join.BEVEL : Paint.Join.MITER;
+                    command = new Command(Operation.PATH, 0, 0, r.f(2), 0, 0, 0, 1, colors.get(r.u(0)),
+                            null, 0, null, 400, false, Paint.Align.LEFT, "alphabetic", false, false, strokePath, true,
+                            Path.FillType.WINDING, cap, join, null, 0, 0, 0, 0, 0, 0, null, null,
+                            dash, r.f(6));
+                    command.miterLimit = r.f(5);
+                    break;
+                }
+                case 9: {
+                    DisplayList nested = buildPortableList(r.nested, 0, -1, -1, -1, 0);
+                    surfaces.put(r.u(0), nested);
+                    surfaceDimensions.put(r.u(0), new int[] {r.u(2), r.u(3)});
+                    continue;
+                }
+                case 10: {
+                    DisplayList nested = surfaces.get(r.u(0));
+                    int[] dimensions = surfaceDimensions.get(r.u(0));
+                    if (nested == null || dimensions == null) throw new IllegalArgumentException("AGDL/2 image references a missing surface");
+                    float sourceX = r.f(2), sourceY = r.f(3), sourceWidth = r.f(4), sourceHeight = r.f(5);
+                    float destX = r.f(6), destY = r.f(7), destWidth = r.f(8), destHeight = r.f(9);
+                    float[] transform = new float[] {r.f(10), r.f(11), r.f(12), r.f(13), r.f(14), r.f(15)};
+                    float alpha = r.f(16);
+                    command = new Command(Operation.IMAGE, destX, destY, destWidth, destHeight, 0, 0, alpha,
+                            Color.WHITE, null, 0, null, 400, false, Paint.Align.LEFT, "alphabetic", false, false,
+                            Collections.emptyList(), false, Path.FillType.WINDING, Paint.Cap.BUTT, Paint.Join.MITER,
+                            nested, sourceX, sourceY, sourceWidth, sourceHeight, dimensions[0], dimensions[1],
+                            new Gradient("none", new float[0], new int[0], new float[0], PorterDuff.Mode.SRC_OVER),
+                            null, new float[0], 0f, 0f, 1f, r.u(17) != 0);
+                    command.transform = transform;
+                    break;
+                }
+                default: throw new AssertionError("validated AGDL opcode");
+            }
+            output.add(command);
+        }
+        return new DisplayList(output, frameId, layoutNs, paintNs, encodeNs, payloadBytes);
+    }
+
     /** Parse one JSON array. The bridge should call this once per frame, not per command. */
     public static DisplayList parse(String json) throws JSONException {
         if (json == null || json.length() > MAX_JSON_CHARS) {
@@ -430,6 +653,22 @@ public final class DisplayList {
 
         JSONTokener tokener = new JSONTokener(json);
         Object value = tokener.nextValue();
+        if (value instanceof JSONObject) {
+            JSONObject envelope = (JSONObject) value;
+            JSONObject timing = envelope.optJSONObject("__auroraGraphicsFrame");
+            JSONArray commands = envelope.optJSONArray("commands");
+            if (timing == null || commands == null || tokener.nextClean() != 0) {
+                throw new JSONException("Measured frame envelope is invalid");
+            }
+            DisplayList parsed = parseArray(commands, 0, new ParseBudget());
+            DisplayList measured = new DisplayList(parsed.commands, timing.optLong("id", 0),
+                    timing.optLong("layoutNs", -1), timing.optLong("paintNs", -1),
+                    timing.optLong("encodeNs", -1), json.getBytes(StandardCharsets.UTF_8).length);
+            measured.serializedCommandsNs = timing.optLong("serializedCommandsNs", -1);
+            measured.sceneListAppendNs = timing.optLong("sceneListAppendNs", -1);
+            measured.sceneListAppendCount = timing.optLong("sceneListAppendCount", -1);
+            return measured;
+        }
         if (!(value instanceof JSONArray) || tokener.nextClean() != 0) {
             throw new JSONException("Display list must be a single JSON array");
         }

@@ -1,0 +1,42 @@
+name: Portable graphics G0 matched web planner
+on:
+  push:
+    branches: [diagnostic/portable-graphics-g0-web]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  matched-planner:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.2.22'
+      - name: Exact source and frozen dependencies
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          bun install --frozen-lockfile
+          npm run typecheck
+          node --experimental-transform-types --test tests/portable-graphics-contract.mjs
+      - name: Install pinned Chromium and Firefox
+        run: |
+          npm install --prefix "$RUNNER_TEMP/aurora-playwright" --no-package-lock --no-save playwright@1.58.2
+          "$RUNNER_TEMP/aurora-playwright/node_modules/.bin/playwright" install --with-deps chromium firefox
+      - name: Compare actual production planner with bounded AGDL route
+        env:
+          PW_DIR: ${{ runner.temp }}/aurora-playwright/node_modules/playwright
+        run: node tests/portable-g0-matched-planner.mjs
+      - name: Retain raw stage timings and pixel evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: portable-graphics-g0-web
+          path: artifacts/portable-graphics-g0-web/
+          if-no-files-found: warn

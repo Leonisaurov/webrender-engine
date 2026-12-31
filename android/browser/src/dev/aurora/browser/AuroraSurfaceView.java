@@ -20,6 +20,7 @@ import android.text.SpannableStringBuilder;
 import android.view.KeyEvent;
 import android.util.AttributeSet;
 import android.util.Base64;
+import android.util.Log;
 import android.view.MotionEvent;
 import android.view.ViewConfiguration;
 import android.view.View;
@@ -456,11 +457,23 @@ public final class AuroraSurfaceView extends View {
 
     @Override
     protected void onDraw(Canvas canvas) {
+        long started = System.nanoTime();
         super.onDraw(canvas);
+        DisplayList frame = displayList;
+        long canvasStarted = System.nanoTime();
         int save = canvas.save();
         canvas.scale(density, density);
-        drawCommands(canvas, displayList, paint);
+        drawCommands(canvas, frame, paint);
         canvas.restoreToCount(save);
+        if (frame.frameId > 0) {
+            frame.drawStartMonotonicNs = canvasStarted;
+            frame.drawEndMonotonicNs = System.nanoTime();
+            frame.drawNs = frame.drawEndMonotonicNs - canvasStarted;
+            frame.reachedCanvas = true;
+            Log.i("AURORA_SURFACE_FRAME_TRACE", "draw frameId=" + frame.frameId
+                    + " view=" + System.identityHashCode(this)
+                    + " width=" + getWidth() + " height=" + getHeight());
+        }
     }
 
     private static void drawCommands(Canvas canvas, DisplayList list, Paint paint) {

@@ -165,15 +165,89 @@ final class AuroraNativePageLoader implements AutoCloseable {
                 applyPageVisibility();
                 String pageHtml = bundledFixture ? readAsset("fixtures/hello.html") : html;
                 String htmlArgument = pageHtml == null ? "null" : JSONObject.quote(pageHtml);
+                boolean graphicsMeasured = url.contains("__aurora_graphics_measure=1");
+                boolean binaryTransport = graphicsMeasured && url.contains("__aurora_graphics_transport=binary");
+                String frameOutputMode = !graphicsMeasured ? "normal" : binaryTransport ? "binary"
+                        : url.contains("__aurora_graphics_json_candidate=1") ? "json-candidate" : "json";
                 String expression = "AuroraAndroid.load(" + htmlArgument + ","
                         + finiteJsNumber(widthCssPx) + "," + finiteJsNumber(heightCssPx) + ","
-                        + JSONObject.quote(url) + ")";
-                String json = runtime.evaluateAwaitingPromise(expression, "load.html.js", EVALUATION_BUDGET_MS);
-                if (dispatchPendingNavigation(callback)) return;
-                if (json == null || !json.trim().startsWith("[")) {
-                    throw new IllegalStateException("Aurora returned no JSON display-list array");
+                        + JSONObject.quote(url) + "," + JSONObject.quote(frameOutputMode) + ")";
+                long bridgeStarted = -1;
+                long bridgeEnded = -1;
+                NativeQuickJsRuntime.MeasuredEvaluation evaluation = graphicsMeasured
+                        ? runtime.evaluateMeasured(expression, "load.html.js", EVALUATION_BUDGET_MS, binaryTransport)
+                        : null;
+                String json = evaluation == null
+                        ? runtime.evaluateAwaitingPromise(expression, "load.html.js", EVALUATION_BUDGET_MS)
+                        : binaryTransport ? null : (String) evaluation.value;
+                if (graphicsMeasured && !binaryTransport
+                        && (json == null || !json.trim().startsWith("{\"__auroraGraphicsFrame\""))) {
+                    String prefix = json == null ? "null" : json.substring(0, Math.min(96, json.length()));
+                    throw new IllegalStateException("Measured JSON mode " + frameOutputMode
+                            + " returned no correlated frame envelope; payloadPrefix=" + prefix);
                 }
-                DisplayList displayList = DisplayList.parse(json);
+                if (evaluation != null) {
+                    bridgeStarted = evaluation.javaCallStartNs;
+                    bridgeEnded = evaluation.javaReceiptNs;
+                }
+                if (dispatchPendingNavigation(callback)) return;
+                long parseStarted = System.nanoTime();
+                DisplayList displayList;
+                if (binaryTransport) {
+                    if (!(evaluation.value instanceof byte[])) {
+                        throw new IllegalStateException("Binary graphics pilot returned no JNI byte array");
+                    }
+                    displayList = DisplayList.parsePortableFrame((byte[]) evaluation.value,
+                            Math.round(widthCssPx), Math.round(heightCssPx));
+                    if (url.contains("__aurora_graphics_guard=1")) {
+                        displayList.portableGuardRejections = DisplayList.verifyPortableFrameRejections(
+                                (byte[]) evaluation.value, Math.round(widthCssPx), Math.round(heightCssPx));
+                    }
+                } else {
+                    if (json == null || !(json.trim().startsWith("[") || json.trim().startsWith("{"))) {
+                        throw new IllegalStateException("Aurora returned no JSON display-list payload");
+                    }
+                    displayList = DisplayList.parse(json);
+                    if (graphicsMeasured) {
+                        String prefix = json.substring(0, Math.min(160, json.length()));
+                        android.util.Log.i("AURORA_GRAPHICS_JSON_TRACE", "mode=" + frameOutputMode
+                                + " parsedFrameId=" + displayList.frameId + " payloadPrefix=" + prefix);
+                    }
+                    if (graphicsMeasured && displayList.frameId <= 0) {
+                        String prefix = json.substring(0, Math.min(160, json.length()));
+                        throw new IllegalStateException("Measured JSON mode " + frameOutputMode
+                                + " parsed frameId=" + displayList.frameId + "; payloadPrefix=" + prefix);
+                    }
+                }
+                long parseEnded = System.nanoTime();
+                if (displayList.frameId > 0) {
+                    displayList.bridgeNs = bridgeEnded - bridgeStarted;
+                    displayList.parseNs = parseEnded - parseStarted;
+                    displayList.bridgeStartMonotonicNs = bridgeStarted;
+                    displayList.bridgeEndMonotonicNs = bridgeEnded;
+                    displayList.parseStartMonotonicNs = parseStarted;
+                    displayList.parseEndMonotonicNs = parseEnded;
+                    displayList.javaParseStartMonotonicNs = parseStarted;
+                    displayList.javaParseEndMonotonicNs = parseEnded;
+                    if (evaluation != null) {
+                        long[] stages = evaluation.nativeStages;
+                        displayList.quickJsEvaluationNs = stages[1] - stages[0];
+                        displayList.quickJsResidualNs = Math.max(0, displayList.quickJsEvaluationNs
+                                - displayList.layoutNs - displayList.paintNs - displayList.encodeNs);
+                        displayList.nativeResultExtractionNs = stages[3] - stages[2];
+                        displayList.jniAllocationTransferNs = stages[4] < 0 ? -1 : stages[5] - stages[4];
+                        displayList.javaCallStartMonotonicNs = evaluation.javaCallStartNs;
+                        displayList.javaReceiptMonotonicNs = evaluation.javaReceiptNs;
+                        displayList.nativeReturnMonotonicNs = stages[6];
+                        displayList.nativeEvaluationStartMonotonicNs = stages[0];
+                        displayList.nativeEvaluationEndMonotonicNs = stages[1];
+                        displayList.nativeExtractionStartMonotonicNs = stages[2];
+                        displayList.nativeExtractionEndMonotonicNs = stages[3];
+                        displayList.jniTransferStartMonotonicNs = stages[4];
+                        displayList.jniTransferEndMonotonicNs = stages[5];
+                        displayList.nativeResultConversionKind = binaryTransport ? "arraybuffer" : "utf8-string";
+                    }
+                }
                 pageLoaded = true;
                 if (generation == pageGeneration.get()) {
                     callback.onDisplayList(displayList);

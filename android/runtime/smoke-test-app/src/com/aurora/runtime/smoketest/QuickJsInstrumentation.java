@@ -38,6 +38,7 @@ import java.util.concurrent.ConcurrentSkipListMap;
 
 public final class QuickJsInstrumentation extends Instrumentation {
     private static final String TAG = "AuroraSmoke";
+    private Bundle instrumentationArguments;
 
     private static final class ScheduledTimer {
         final long delayMs;
@@ -54,6 +55,7 @@ public final class QuickJsInstrumentation extends Instrumentation {
     @Override
     public void onCreate(Bundle arguments) {
         super.onCreate(arguments);
+        instrumentationArguments = arguments;
         phase("create");
         start();
     }
@@ -64,6 +66,18 @@ public final class QuickJsInstrumentation extends Instrumentation {
         phase("start");
         Bundle result = new Bundle();
         List<String> deferredFailures = new ArrayList<>();
+        if (instrumentationArguments != null && "graphics-only".equals(instrumentationArguments.getString("mode"))) {
+            runGraphicsOnly(result);
+            return;
+        }
+        if (instrumentationArguments != null && "graphics-ab".equals(instrumentationArguments.getString("mode"))) {
+            runGraphicsAb(result);
+            return;
+        }
+        if (instrumentationArguments != null && "graphics-json-ab".equals(instrumentationArguments.getString("mode"))) {
+            runGraphicsJsonAb(result);
+            return;
+        }
         NativeQuickJsRuntime.setLocalStorageContext(getTargetContext());
         result.putString("platformMemoryBeforeStandalone", NativeQuickJsRuntime.platformCacheDiagnostics()
                 + "; dalvik=" + dalvikHeapDiagnostics());
@@ -1094,6 +1108,15 @@ public final class QuickJsInstrumentation extends Instrumentation {
             android.app.Activity browserActivity = startActivitySync(launch);
             phase("activity-launch-complete");
             if (browserActivity == null) throw new AssertionError("Aurora Activity did not start");
+            // The binary drawing pilot is invoked only by this instrumentation APK.
+            // Reflection loads the real renderer from the browser APK, not a host stub.
+            Class<?> portableFixture = Class.forName("dev.aurora.browser.PortableGraphicsFixture", true,
+                    browserActivity.getClassLoader());
+            String portableGraphics = (String) portableFixture.getMethod("run").invoke(null);
+            if (!portableGraphics.startsWith("AGDL_NATIVE_CANVAS_OK")) {
+                throw new AssertionError("Portable graphics comparison failed: " + portableGraphics);
+            }
+            result.putString("portableGraphics", portableGraphics);
             EditText address = findView(browserActivity.getWindow().getDecorView(), "Web address", EditText.class);
             Button load = findView(browserActivity.getWindow().getDecorView(),
                     "Load the HTTP or HTTPS address with Aurora", Button.class);
@@ -1131,6 +1154,56 @@ public final class QuickJsInstrumentation extends Instrumentation {
             View surface = findView(browserActivity.getWindow().getDecorView(),
                     "Native Android Canvas surface", View.class);
             if (surface == null) throw new AssertionError("Aurora Canvas surface is missing");
+            phase("native-frame-measurement-start");
+            String measurementUrl = "http://127.0.0.1:4174/graphics-measure.html?__aurora_graphics_measure=1";
+            JSONArray measuredFrames = new JSONArray();
+            long pssBeforeMeasurementKb = android.os.Debug.getPss();
+            long previousFrameId = 0;
+            for (int iteration = 0; iteration < 5; iteration++) {
+                final int frameIteration = iteration;
+                runOnMainSync(() -> {
+                    address.setText(measurementUrl);
+                    load.performClick();
+                });
+                String measuredStatus = waitForStatus(status, "Aurora rendered " + measurementUrl, 120);
+                assertEquals("Aurora rendered " + measurementUrl, measuredStatus);
+                JSONObject nativeFrame = waitForNativeMeasuredFrame(surface, previousFrameId, 120);
+                long frameId = nativeFrame.getLong("frameId");
+                if (frameId <= previousFrameId) {
+                    throw new AssertionError("Measured frame IDs did not increase: " + frameId);
+                }
+                previousFrameId = frameId;
+                nativeFrame.put("warmup", frameIteration == 0);
+                if (frameIteration > 0) measuredFrames.put(nativeFrame);
+            }
+            if (measuredFrames.length() == 0) throw new AssertionError("No measured Canvas frames were collected");
+            JSONObject measurement = new JSONObject();
+            measurement.put("schema", "aurora-native-frame-measurement-v1");
+            measurement.put("runtime", "QuickJS-NG/JNI");
+            measurement.put("device", android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL);
+            measurement.put("os", android.os.Build.VERSION.RELEASE + " (API " + android.os.Build.VERSION.SDK_INT + ")");
+            measurement.put("fingerprint", android.os.Build.FINGERPRINT);
+            measurement.put("viewport", new JSONObject().put("widthCssPx", surface.getWidth() / getTargetContext().getResources().getDisplayMetrics().density)
+                    .put("heightCssPx", surface.getHeight() / getTargetContext().getResources().getDisplayMetrics().density));
+            measurement.put("presentationCallback", JSONObject.NULL);
+            measurement.put("presentationCallbackNote", "N/A: Android Canvas submission does not expose a per-frame presentation callback here");
+            measurement.put("measurementNotes", new JSONArray()
+                    .put("bridgeRoundTripNs spans the QuickJS evaluation call through the JNI String return; isolated byte-copy time is not exposed")
+                    .put("canvasDrawNs measures synchronous Android Canvas calls; GPU completion and display presentation are unobserved"));
+            measurement.put("warmupFrames", 1);
+            measurement.put("measuredFrames", measuredFrames.length());
+            measurement.put("memory", new JSONObject().put("available", true)
+                    .put("processPssBeforeMeasurementKb", pssBeforeMeasurementKb)
+                    .put("processPssAfterMeasurementKb", android.os.Debug.getPss()));
+            measurement.put("frames", measuredFrames);
+            result.putString("graphicsMeasurement", measurement.toString());
+            phase("native-frame-measurement-complete frames=" + measuredFrames.length());
+            runOnMainSync(() -> {
+                address.setText(activityUrl);
+                load.performClick();
+            });
+            assertEquals("Aurora rendered " + activityUrl,
+                    waitForStatus(status, "Aurora rendered " + activityUrl, 120));
             phase("activity-visibility-start");
             runOnMainSync(() -> callActivityOnPause(browserActivity));
             boolean activityHidden = waitForSurfaceText(surface,
@@ -1490,6 +1563,407 @@ public final class QuickJsInstrumentation extends Instrumentation {
         System.out.flush();
     }
 
+    private void runGraphicsOnly(Bundle result) {
+        try {
+            Intent launch = new Intent().setClassName("dev.aurora.browser", "dev.aurora.browser.MainActivity")
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            Activity activity = startActivitySync(launch);
+            if (activity == null) throw new AssertionError("Aurora Activity did not start for graphics measurement");
+            EditText address = findView(activity.getWindow().getDecorView(), "Web address", EditText.class);
+            Button load = findView(activity.getWindow().getDecorView(),
+                    "Load the HTTP or HTTPS address with Aurora", Button.class);
+            TextView status = findView(activity.getWindow().getDecorView(), "Aurora status", TextView.class);
+            View surface = findView(activity.getWindow().getDecorView(),
+                    "Native Android Canvas surface", View.class);
+            if (address == null || load == null || status == null || surface == null) {
+                throw new AssertionError("Graphics measurement Activity controls or Canvas surface are missing");
+            }
+            String url = "http://127.0.0.1:4174/graphics-measure.html?__aurora_graphics_measure=1";
+            long pssBefore = android.os.Debug.getPss();
+            JSONArray frames = new JSONArray();
+            JSONArray droppedFrameIds = new JSONArray();
+            long previousFrameId = 0;
+            int warmups = 10;
+            int samples = 30;
+            for (int index = 0; index < warmups + samples; index++) {
+                runOnMainSync(() -> { address.setText(url); load.performClick(); });
+                JSONObject frame = waitForNativeMeasuredFrame(surface, previousFrameId, 160);
+                long frameId = frame.getLong("frameId");
+                for (long missingFrameId = previousFrameId + 1; missingFrameId < frameId; missingFrameId++) {
+                    droppedFrameIds.put(missingFrameId);
+                }
+                if (index >= warmups && frameId != previousFrameId + 1) {
+                    throw new AssertionError("A measured native frame ID was skipped: expected "
+                            + (previousFrameId + 1) + " but received " + frameId);
+                }
+                previousFrameId = frameId;
+                frame.put("warmup", index < warmups);
+                frames.put(frame);
+            }
+            JSONObject measurement = new JSONObject();
+            measurement.put("schema", "aurora-native-frame-measurement-v1");
+            measurement.put("runtime", "QuickJS-NG/JNI; engine process in dev.aurora.browser");
+            measurement.put("device", android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL);
+            measurement.put("os", android.os.Build.VERSION.RELEASE + " (API " + android.os.Build.VERSION.SDK_INT + ")");
+            measurement.put("fingerprint", android.os.Build.FINGERPRINT);
+            float density = getTargetContext().getResources().getDisplayMetrics().density;
+            measurement.put("viewport", new JSONObject().put("widthCssPx", surface.getWidth() / density)
+                    .put("heightCssPx", surface.getHeight() / density));
+            measurement.put("warmupFrames", warmups);
+            measurement.put("measuredFrames", samples);
+            measurement.put("acceptedFrames", warmups + samples);
+            measurement.put("droppedFrames", droppedFrameIds.length());
+            measurement.put("droppedFrameIds", droppedFrameIds);
+            measurement.put("refusedFrames", 0);
+            measurement.put("overflowObservability", "No bounded native frame queue is exposed by the Canvas path");
+            measurement.put("presentationCallback", JSONObject.NULL);
+            measurement.put("presentationNote", "N/A: per-frame presentation callback is not exposed by this Android Canvas path");
+            measurement.put("measurementNotes", new JSONArray()
+                    .put("bridgeRoundTripNs includes QuickJS execution and JNI String return; isolated JNI transfer/copy time is not observable")
+                    .put("canvasDrawNs is synchronous Canvas work; GPU completion and presentation are unobserved"));
+            measurement.put("memory", new JSONObject().put("available", true)
+                    .put("processPssBeforeMeasurementKb", pssBefore)
+                    .put("processPssAfterMeasurementKb", android.os.Debug.getPss())
+                    .put("perFrameAttributionAvailable", false));
+            measurement.put("frames", frames);
+            result.putString("graphicsMeasurement", measurement.toString());
+            result.putString("result", "AURORA_GRAPHICS_MEASUREMENT_OK");
+            finish(Activity.RESULT_OK, result);
+        } catch (Throwable failure) {
+            result.putString("result", "AURORA_GRAPHICS_MEASUREMENT_FAILED");
+            result.putString("failure", failure.toString());
+            finish(Activity.RESULT_CANCELED, result);
+        }
+    }
+
+    private void runGraphicsAb(Bundle result) {
+        JSONArray allFrames = new JSONArray();
+        JSONArray[] armFrames = {new JSONArray(), new JSONArray()};
+        Activity activity = null;
+        View surface = null;
+        TextView activityStatus = null;
+        String currentArm = "unstarted";
+        int currentBlock = -1, currentIndex = -1;
+        try {
+            Intent launch = new Intent().setClassName("dev.aurora.browser", "dev.aurora.browser.MainActivity")
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            activity = startActivitySync(launch);
+            if (activity == null) throw new AssertionError("Aurora Activity did not start for graphics A/B");
+            EditText address = findView(activity.getWindow().getDecorView(), "Web address", EditText.class);
+            Button load = findView(activity.getWindow().getDecorView(),
+                    "Load the HTTP or HTTPS address with Aurora", Button.class);
+            surface = findView(activity.getWindow().getDecorView(), "Native Android Canvas surface", View.class);
+            activityStatus = findView(activity.getWindow().getDecorView(), "Aurora status", TextView.class);
+            if (address == null || load == null || surface == null || activityStatus == null) {
+                throw new AssertionError("Graphics A/B Activity controls or Canvas surface are missing");
+            }
+            Class<?> portableFixture = getTargetContext().getClassLoader().loadClass(
+                    "dev.aurora.browser.PortableGraphicsFixture");
+            String portableContractResult = (String) portableFixture.getMethod("run").invoke(null);
+            if (!portableContractResult.startsWith("AGDL_NATIVE_CANVAS_OK")) {
+                throw new AssertionError("Portable command/lifecycle guard failed: " + portableContractResult);
+            }
+            final int warmupsPerBlock = 10, measuredPerBlock = 15;
+            final String[] order = {"json", "binary", "json", "binary"};
+            long[] pssBefore = {-1, -1}, pssAfter = {-1, -1};
+            int droppedFrames = 0, portableGuardRejections = 0;
+            long previousFrameId = 0;
+            Object jsonFirst = null, binaryFirst = null, jsonSecond = null, binarySecond = null;
+            JSONArray equivalence = new JSONArray();
+            for (int block = 0; block < order.length; block++) {
+                String arm = order[block];
+                int armIndex = "json".equals(arm) ? 0 : 1;
+                if (pssBefore[armIndex] < 0) pssBefore[armIndex] = android.os.Debug.getPss();
+                for (int index = 0; index < warmupsPerBlock + measuredPerBlock; index++) {
+                    currentArm = arm;
+                    currentBlock = block;
+                    currentIndex = index;
+                    String url = "http://127.0.0.1:4174/graphics-measure.html?__aurora_graphics_measure=1"
+                            + ("binary".equals(arm) ? "&__aurora_graphics_transport=binary" : "");
+                    if (block == 1 && index == 0) url += "&__aurora_graphics_guard=1";
+                    final String loadUrl = url;
+                    runOnMainSync(() -> { address.setText(loadUrl); load.performClick(); });
+                    JSONObject frame;
+                    try {
+                        frame = waitForNativeMeasuredFrame(surface, previousFrameId, 200);
+                    } catch (Throwable frameFailure) {
+                        final String[] visibleStatus = {"unavailable"};
+                        final TextView observedStatus = activityStatus;
+                        runOnMainSync(() -> visibleStatus[0] = observedStatus.getText().toString());
+                        throw new AssertionError("A/B " + arm + " block=" + block + " index=" + index
+                                + " after frame=" + previousFrameId + " failed Canvas admission; Activity status="
+                                + visibleStatus[0], frameFailure);
+                    }
+                    long frameId = frame.getLong("frameId");
+                    int gap = (int) Math.max(0, frameId - previousFrameId - 1);
+                    if (index >= warmupsPerBlock && gap != 0) {
+                        throw new AssertionError("Measured " + arm + " frame ID gap in block " + block
+                                + ": previous=" + previousFrameId + " current=" + frameId);
+                    }
+                    droppedFrames += gap;
+                    previousFrameId = frameId;
+                    boolean warmup = index < warmupsPerBlock;
+                    frame.put("arm", arm);
+                    frame.put("block", block);
+                    frame.put("warmup", warmup);
+                    frame.put("idGapBefore", gap);
+                    allFrames.put(frame);
+                    if (!warmup) armFrames[armIndex].put(frame);
+                    portableGuardRejections += frame.optInt("portableGuardRejections", 0);
+                }
+                Object list = surface.getClass().getMethod("getDisplayList").invoke(surface);
+                if (block == 0) jsonFirst = list;
+                if (block == 1) {
+                    binaryFirst = list;
+                    equivalence.put(compareGraphicsPair(jsonFirst, binaryFirst, surface));
+                }
+                if (block == 2) jsonSecond = list;
+                if (block == 3) {
+                    binarySecond = list;
+                    equivalence.put(compareGraphicsPair(jsonSecond, binarySecond, surface));
+                }
+                pssAfter[armIndex] = android.os.Debug.getPss();
+            }
+            if (armFrames[0].length() != 30 || armFrames[1].length() != 30 || portableGuardRejections != 3) {
+                throw new AssertionError("Graphics A/B sample/guard counts are incomplete: json="
+                        + armFrames[0].length() + " binary=" + armFrames[1].length()
+                        + " malformedRejected=" + portableGuardRejections);
+            }
+            float density = getTargetContext().getResources().getDisplayMetrics().density;
+            JSONObject measurement = new JSONObject();
+            measurement.put("schema", "aurora-native-graphics-ab-v1");
+            measurement.put("binaryContract", "AGBF/1 test metadata + AGDL/2 nested-surface command stream");
+            measurement.put("runtime", "QuickJS-NG 6ec23107805f2bec02cd06d70eceee037c6095b9 + Aurora JNI");
+            measurement.put("quickJsNgCommit", "6ec23107805f2bec02cd06d70eceee037c6095b9");
+            measurement.put("abi", android.os.Build.SUPPORTED_ABIS.length == 0 ? "unknown" : android.os.Build.SUPPORTED_ABIS[0]);
+            measurement.put("device", android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL);
+            measurement.put("os", android.os.Build.VERSION.RELEASE + " (API " + android.os.Build.VERSION.SDK_INT + ")");
+            measurement.put("fingerprint", android.os.Build.FINGERPRINT);
+            measurement.put("viewport", new JSONObject().put("widthCssPx", surface.getWidth() / density)
+                    .put("heightCssPx", surface.getHeight() / density));
+            measurement.put("surfacePixels", new JSONObject().put("widthPx", surface.getWidth())
+                    .put("heightPx", surface.getHeight()).put("density", density)
+                    .put("densityDpi", getTargetContext().getResources().getDisplayMetrics().densityDpi));
+            measurement.put("blockOrder", new JSONArray().put("json").put("binary").put("json").put("binary"));
+            measurement.put("warmupsPerBlockPerArm", warmupsPerBlock);
+            measurement.put("measuredPerBlockPerArm", measuredPerBlock);
+            measurement.put("warmupFramesPerArm", 20);
+            measurement.put("measuredFramesPerArm", 30);
+            measurement.put("acceptedFramesPerArm", 50);
+            measurement.put("droppedFrames", droppedFrames);
+            measurement.put("refusedFrames", 0);
+            measurement.put("portableMalformedRejected", portableGuardRejections);
+            measurement.put("portableContractResult", portableContractResult);
+            measurement.put("portableContractTestMode", "parser/pixel/resource lifecycle guard only; excluded from Activity A/B timings");
+            measurement.put("equivalence", equivalence);
+            measurement.put("overflowObservability", "No bounded native frame queue is exposed by this Canvas path");
+            measurement.put("presentationCallback", JSONObject.NULL);
+            measurement.put("presentationNote", "N/A: Canvas submission exposes no per-frame presentation callback");
+            measurement.put("stageAccounting", new JSONArray()
+                    .put("quickJsEvaluationNs includes measured layout/paint/encode; quickJsResidualNs subtracts those nested stages")
+                    .put("jniAllocationTransferNs is measured only for the actual binary byte-array copy; JSON conversion is reported as nativeResultExtractionNs")
+                    .put("bridgeRoundTripNs is the inclusive Java call interval and is not pure JNI copy time")
+                    .put("parseEndToCanvasStartNs is a scheduling/idle gap, not drawing work")
+                    .put("Canvas timing is synchronous Java Canvas only; GPU completion and display presentation are unobserved"));
+            measurement.put("memory", new JSONObject()
+                    .put("jsonPssBeforeKb", pssBefore[0]).put("jsonPssAfterKb", pssAfter[0])
+                    .put("binaryPssBeforeKb", pssBefore[1]).put("binaryPssAfterKb", pssAfter[1])
+                    .put("perFrameAttributionAvailable", false));
+            measurement.put("arms", new JSONObject().put("json", armFrames[0]).put("binary", armFrames[1]));
+            measurement.put("frames", allFrames);
+            putChunkedResult(result, "graphicsAb", measurement.toString());
+            result.putString("result", "AURORA_GRAPHICS_AB_OK");
+            finish(Activity.RESULT_OK, result);
+        } catch (Throwable failure) {
+            result.putString("result", "AURORA_GRAPHICS_AB_FAILED");
+            result.putString("failure", failure.toString());
+            try {
+                JSONObject partial = new JSONObject().put("schema", "aurora-native-graphics-ab-partial-v1")
+                        .put("frames", allFrames).put("jsonAcceptedFrames", armFrames[0].length())
+                        .put("binaryAcceptedFrames", armFrames[1].length()).put("failedArm", currentArm)
+                        .put("failedBlock", currentBlock).put("failedIndex", currentIndex)
+                        .put("requestedFrameReachedCanvas", false).put("failure", failure.toString());
+                putChunkedResult(result, "graphicsAbPartial", partial.toString());
+                if (activityStatus != null) {
+                    final String[] visibleStatus = {"unavailable"};
+                    final TextView observedStatus = activityStatus;
+                    runOnMainSync(() -> visibleStatus[0] = observedStatus.getText().toString());
+                    result.putString("activityStatus", visibleStatus[0]);
+                }
+            } catch (Throwable ignored) {
+                putChunkedResult(result, "graphicsAbPartial", "{\"frames\":" + allFrames.toString() + "}");
+            }
+            finish(Activity.RESULT_CANCELED, result);
+        }
+    }
+
+    private void runGraphicsJsonAb(Bundle result) {
+        try {
+            Activity activity = startActivitySync(new Intent().setClassName("dev.aurora.browser",
+                    "dev.aurora.browser.MainActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            if (activity == null) throw new AssertionError("Aurora Activity did not start for JSON A/B");
+            EditText address = findView(activity.getWindow().getDecorView(), "Web address", EditText.class);
+            Button load = findView(activity.getWindow().getDecorView(),
+                    "Load the HTTP or HTTPS address with Aurora", Button.class);
+            View surface = findView(activity.getWindow().getDecorView(), "Native Android Canvas surface", View.class);
+            TextView status = findView(activity.getWindow().getDecorView(), "Aurora status", TextView.class);
+            if (address == null || load == null || surface == null || status == null) throw new AssertionError("JSON A/B Activity controls are missing");
+            Class<?> portableFixture = getTargetContext().getClassLoader().loadClass(
+                    "dev.aurora.browser.PortableGraphicsFixture");
+            String portableContractResult = (String) portableFixture.getMethod("run").invoke(null);
+            if (!portableContractResult.startsWith("AGDL_NATIVE_CANVAS_OK")) {
+                throw new AssertionError("Portable drawing guard failed before JSON A/B: " + portableContractResult);
+            }
+            boolean initialActivityReady = false;
+            for (int attempt = 0; attempt < 240; attempt++) {
+                final String[] initialStatus = {""};
+                runOnMainSync(() -> initialStatus[0] = status.getText().toString());
+                boolean settledStatus = initialStatus[0].startsWith("Aurora fixture verified")
+                        || initialStatus[0].startsWith("Aurora rendered ");
+                boolean laidOut = surface.isLaidOut() && surface.getWidth() > 0 && surface.getHeight() > 0;
+                if (settledStatus && laidOut) {
+                    initialActivityReady = true;
+                    break;
+                }
+                Thread.sleep(25);
+            }
+            if (!initialActivityReady) {
+                throw new AssertionError("Initial Activity surface did not settle layout before measured navigation: status="
+                        + status.getText() + "; width=" + surface.getWidth() + "; height=" + surface.getHeight()
+                        + "; laidOut=" + surface.isLaidOut());
+            }
+            final String[] order = {"legacy", "candidate", "candidate", "legacy"};
+            final JSONArray frames = new JSONArray();
+            final JSONArray[] arms = {new JSONArray(), new JSONArray()};
+            final Object[][] measuredDisplayListsByBlock = new Object[4][10];
+            long previousId = 0;
+            final JSONArray equivalence = new JSONArray();
+            final int warmups = 5, measured = 10;
+            for (int block = 0; block < order.length; block++) {
+                String arm = order[block];
+                int armIndex = "legacy".equals(arm) ? 0 : 1;
+                for (int index = 0; index < warmups + measured; index++) {
+                    String url = "http://127.0.0.1:4174/graphics-measure.html?__aurora_graphics_measure=1"
+                            + (armIndex == 1 ? "&__aurora_graphics_json_candidate=1" : "");
+                    final String loadUrl = url;
+                    final String waitingStatus = "AURORA_JSON_AB_WAITING_" + block + "_" + index;
+                    runOnMainSync(() -> {
+                        status.setText(waitingStatus);
+                        address.setText(loadUrl);
+                        load.performClick();
+                    });
+                    String pageStatus = waitForStatus(status, "Aurora rendered " + url, 120);
+                    if (!pageStatus.equals("Aurora rendered " + url)) {
+                        throw new AssertionError("JSON A/B Activity failed to load fixture: " + pageStatus);
+                    }
+                    JSONObject frame;
+                    try {
+                        frame = waitForNativeMeasuredFrame(surface, previousId, 200);
+                    } catch (Throwable frameFailure) {
+                        Object current = surface.getClass().getMethod("getDisplayList").invoke(surface);
+                        long observedId = current == null ? -1 : current.getClass().getField("frameId").getLong(current);
+                        boolean observedDraw = current != null && current.getClass().getField("reachedCanvas").getBoolean(current);
+                        throw new AssertionError("JSON A/B frame admission failed: status=" + pageStatus
+                                + "; frameId=" + observedId + "; reachedCanvas=" + observedDraw
+                                + "; surfaceIdentity=" + System.identityHashCode(surface)
+                                + "; attached=" + surface.isAttachedToWindow() + "; shown=" + surface.isShown()
+                                + "; visibility=" + surface.getVisibility(), frameFailure);
+                    }
+                    long frameId = frame.getLong("frameId");
+                    int gap = (int) Math.max(0, frameId - previousId - 1);
+                    if (index >= warmups && gap != 0) throw new AssertionError("JSON A/B measured frame gap in " + arm);
+                    previousId = frameId;
+                    frame.put("arm", arm); frame.put("block", block); frame.put("warmup", index < warmups);
+                    frame.put("repetition", block == 0 || block == 1 ? 0 : 1);
+                    frame.put("actionIndex", index);
+                    frame.put("action", "reload-frozen-animated-scene");
+                    frame.put("idGapBefore", gap); frames.put(frame);
+                    if (index >= warmups) {
+                        arms[armIndex].put(frame);
+                        Object current = surface.getClass().getMethod("getDisplayList").invoke(surface);
+                        int actionIndex = index - warmups;
+                        measuredDisplayListsByBlock[block][actionIndex] = current;
+                        int matchingBlock = block == 1 ? 0 : (block == 3 ? 2 : -1);
+                        if (matchingBlock >= 0) {
+                            Object matching = measuredDisplayListsByBlock[matchingBlock][actionIndex];
+                            if (matching == null) throw new AssertionError("Missing counterbalanced frame for action " + actionIndex);
+                            long earlierId = matching.getClass().getField("frameId").getLong(matching);
+                            long legacyId = block == 1 ? earlierId : frameId;
+                            long candidateId = block == 1 ? frameId : earlierId;
+                            equivalence.put("repetition=" + (block == 1 ? 0 : 1) + " actionIndex=" + actionIndex
+                                    + " legacyFrameId=" + legacyId + " candidateFrameId=" + candidateId + " "
+                                    + compareGraphicsPair(matching, current, surface));
+                        }
+                    }
+                }
+            }
+            if (arms[0].length() != 20 || arms[1].length() != 20) throw new AssertionError("Incomplete JSON A/B frames");
+            JSONObject report = new JSONObject();
+            report.put("schema", "aurora-native-json-candidate-ab-v1");
+            report.put("sourceScene", "existing /graphics-measure.html real-Activity animated scene with deterministic paused CSS bar animation");
+            report.put("runtime", "QuickJS-NG 6ec23107805f2bec02cd06d70eceee037c6095b9 + Aurora JNI");
+            report.put("quickJsNgCommit", "6ec23107805f2bec02cd06d70eceee037c6095b9");
+            report.put("abi", android.os.Build.SUPPORTED_ABIS.length == 0 ? "unknown" : android.os.Build.SUPPORTED_ABIS[0]);
+            report.put("device", android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL);
+            report.put("os", android.os.Build.VERSION.RELEASE + " (API " + android.os.Build.VERSION.SDK_INT + ")");
+            report.put("fingerprint", android.os.Build.FINGERPRINT);
+            report.put("portableContractResult", portableContractResult);
+            report.put("blockOrder", new JSONArray().put("legacy").put("candidate").put("candidate").put("legacy"));
+            report.put("warmupsPerBlock", warmups); report.put("measuredPerBlock", measured);
+            report.put("measuredFramesPerArm", 20); report.put("acceptedFrames", frames.length());
+            report.put("viewport", new JSONObject().put("widthPx", surface.getWidth()).put("heightPx", surface.getHeight()));
+            float density = getTargetContext().getResources().getDisplayMetrics().density;
+            report.put("surfacePixels", new JSONObject().put("widthPx", surface.getWidth())
+                    .put("heightPx", surface.getHeight()).put("density", density)
+                    .put("densityDpi", getTargetContext().getResources().getDisplayMetrics().densityDpi));
+            report.put("queueOverflow", JSONObject.NULL);
+            report.put("queueOverflowNote", "N/A: no bounded native display-list queue is exposed");
+            report.put("presentation", JSONObject.NULL);
+            report.put("presentationNote", "N/A: Canvas submission has no frame presentation callback");
+            report.put("stageAccounting", new JSONArray()
+                    .put("layoutNs and paintNs are nested inside QuickJS evaluation; paint includes scene traversal and recorder bookkeeping")
+                    .put("sceneListAppendNs is the summed recorder append/bookkeeping interval and overlaps paintNs")
+                    .put("serializedCommandsNs is recorder projection plus command-array JSON encoding")
+                    .put("encodeNs is inclusive serialization from recorder output through final envelope; it is nested in QuickJS evaluation")
+                    .put("quickJsResidualNs includes engine admission, guest eval, native scheduling and extraction beyond measured nested stages")
+                    .put("Java receipt-to-parse and parse-to-Canvas gaps are reported separately; no queue or presentation values are inferred"));
+            report.put("frames", frames);
+            report.put("equivalence", equivalence);
+            report.put("actionSequence", "Each block performs 5 warmup then 10 measured Activity reloads of the same frozen animated fixture at the same viewport; actionIndex correlates legacy/candidate reloads, while frameId is the native accepted frame identity. Every paired measured action is raster/command compared.");
+            putChunkedResult(result, "graphicsJsonAb", report.toString());
+            result.putString("result", "AURORA_GRAPHICS_JSON_AB_OK");
+            finish(Activity.RESULT_OK, result);
+        } catch (Throwable failure) {
+            result.putString("result", "AURORA_GRAPHICS_JSON_AB_FAILED");
+            result.putString("failure", failure.toString());
+            finish(Activity.RESULT_CANCELED, result);
+        }
+    }
+
+    // Instrumentation result lines are truncated by some emulator/runner combinations near 32 KiB.
+    // Keep each Bundle string comfortably below that limit and let the host exporter reassemble it.
+    private static void putChunkedResult(Bundle result, String key, String value) {
+        final int chunkSize = 6000;
+        int count = Math.max(1, (value.length() + chunkSize - 1) / chunkSize);
+        result.putInt(key + "ChunkCount", count);
+        for (int i = 0; i < count; i++) {
+            int start = i * chunkSize;
+            result.putString(key + "Chunk" + String.format(java.util.Locale.ROOT, "%03d", i),
+                    value.substring(start, Math.min(value.length(), start + chunkSize)));
+        }
+    }
+
+    private String compareGraphicsPair(Object json, Object binary, View surface) throws Exception {
+        if (json == null || binary == null) throw new AssertionError("A/B equivalence is missing an Activity frame");
+        ClassLoader loader = getTargetContext().getClassLoader();
+        Class<?> displayList = Class.forName("dev.aurora.browser.DisplayList", true, loader);
+        Class<?> fixture = Class.forName("dev.aurora.browser.PortableGraphicsFixture", true, loader);
+        float density = getTargetContext().getResources().getDisplayMetrics().density;
+        int width = Math.round(surface.getWidth() / density), height = Math.round(surface.getHeight() / density);
+        return (String) fixture.getMethod("compareMeasuredFrames", displayList, displayList, int.class, int.class)
+                .invoke(null, json, binary, width, height);
+    }
+
     private static void assertEquals(String expected, String actual) {
         if (!expected.equals(actual)) {
             throw new AssertionError("expected <" + expected + "> but was <" + actual + ">");
@@ -1715,6 +2189,77 @@ public final class QuickJsInstrumentation extends Instrumentation {
             }
         }
         return null;
+    }
+
+    private JSONObject waitForNativeMeasuredFrame(View surface, long previousFrameId, int attempts) throws Exception {
+        java.lang.reflect.Method getDisplayList = surface.getClass().getMethod("getDisplayList");
+        for (int attempt = 0; attempt < attempts; attempt++) {
+            Object displayList = getDisplayList.invoke(surface);
+            if (displayList != null) {
+                Class<?> type = displayList.getClass();
+                long frameId = type.getField("frameId").getLong(displayList);
+                boolean reachedCanvas = type.getField("reachedCanvas").getBoolean(displayList);
+                long drawNs = type.getField("drawNs").getLong(displayList);
+                long bridgeNs = type.getField("bridgeNs").getLong(displayList);
+                long parseNs = type.getField("parseNs").getLong(displayList);
+                long bridgeStartNs = type.getField("bridgeStartMonotonicNs").getLong(displayList);
+                long bridgeEndNs = type.getField("bridgeEndMonotonicNs").getLong(displayList);
+                long parseStartNs = type.getField("parseStartMonotonicNs").getLong(displayList);
+                long parseEndNs = type.getField("parseEndMonotonicNs").getLong(displayList);
+                if (frameId > previousFrameId && reachedCanvas && drawNs > 0
+                        && bridgeNs > 0 && parseNs > 0 && bridgeStartNs > 0 && bridgeEndNs > bridgeStartNs
+                        && parseStartNs > 0 && parseEndNs > parseStartNs) {
+                    JSONObject frame = new JSONObject();
+                    frame.put("frameId", frameId);
+                    frame.put("layoutNs", type.getField("layoutNs").getLong(displayList));
+                    frame.put("paintNs", type.getField("paintNs").getLong(displayList));
+                    frame.put("encodeNs", type.getField("encodeNs").getLong(displayList));
+                    frame.put("serializedCommandsNs", type.getField("serializedCommandsNs").getLong(displayList));
+                    frame.put("sceneListAppendNs", type.getField("sceneListAppendNs").getLong(displayList));
+                    frame.put("sceneListAppendCount", type.getField("sceneListAppendCount").getLong(displayList));
+                    frame.put("bridgeRoundTripNs", type.getField("bridgeNs").getLong(displayList));
+                    frame.put("quickJsEvaluationNs", type.getField("quickJsEvaluationNs").getLong(displayList));
+                    frame.put("quickJsResidualNs", type.getField("quickJsResidualNs").getLong(displayList));
+                    frame.put("nativeResultExtractionNs", type.getField("nativeResultExtractionNs").getLong(displayList));
+                    long transferNs = type.getField("jniAllocationTransferNs").getLong(displayList);
+                    frame.put("jniAllocationTransferNs", transferNs < 0 ? JSONObject.NULL : transferNs);
+                    frame.put("nativeReturnToJavaReceiptNs", type.getField("javaReceiptMonotonicNs").getLong(displayList)
+                            - type.getField("nativeReturnMonotonicNs").getLong(displayList));
+                    frame.put("javaReceiptToParseStartNs", type.getField("javaParseStartMonotonicNs").getLong(displayList)
+                            - type.getField("javaReceiptMonotonicNs").getLong(displayList));
+                    frame.put("parseEndToCanvasStartNs", type.getField("drawStartMonotonicNs").getLong(displayList)
+                            - type.getField("javaParseEndMonotonicNs").getLong(displayList));
+                    frame.put("nativeResultConversionKind", type.getField("nativeResultConversionKind").get(displayList));
+                    frame.put("nativeEvaluationStartMonotonicNs", type.getField("nativeEvaluationStartMonotonicNs").getLong(displayList));
+                    frame.put("nativeEvaluationEndMonotonicNs", type.getField("nativeEvaluationEndMonotonicNs").getLong(displayList));
+                    frame.put("nativeExtractionStartMonotonicNs", type.getField("nativeExtractionStartMonotonicNs").getLong(displayList));
+                    frame.put("nativeExtractionEndMonotonicNs", type.getField("nativeExtractionEndMonotonicNs").getLong(displayList));
+                    long transferStartNs = type.getField("jniTransferStartMonotonicNs").getLong(displayList);
+                    long transferEndNs = type.getField("jniTransferEndMonotonicNs").getLong(displayList);
+                    frame.put("jniTransferStartMonotonicNs", transferStartNs < 0 ? JSONObject.NULL : transferStartNs);
+                    frame.put("jniTransferEndMonotonicNs", transferEndNs < 0 ? JSONObject.NULL : transferEndNs);
+                    frame.put("nativeReturnMonotonicNs", type.getField("nativeReturnMonotonicNs").getLong(displayList));
+                    frame.put("javaReceiptMonotonicNs", type.getField("javaReceiptMonotonicNs").getLong(displayList));
+                    frame.put("javaParseStartMonotonicNs", type.getField("javaParseStartMonotonicNs").getLong(displayList));
+                    frame.put("javaParseEndMonotonicNs", type.getField("javaParseEndMonotonicNs").getLong(displayList));
+                    frame.put("portableGuardRejections", type.getField("portableGuardRejections").getInt(displayList));
+                    frame.put("parseNs", type.getField("parseNs").getLong(displayList));
+                    frame.put("canvasDrawNs", drawNs);
+                    frame.put("bridgeStartMonotonicNs", type.getField("bridgeStartMonotonicNs").getLong(displayList));
+                    frame.put("bridgeEndMonotonicNs", type.getField("bridgeEndMonotonicNs").getLong(displayList));
+                    frame.put("parseStartMonotonicNs", type.getField("parseStartMonotonicNs").getLong(displayList));
+                    frame.put("parseEndMonotonicNs", type.getField("parseEndMonotonicNs").getLong(displayList));
+                    frame.put("drawStartMonotonicNs", type.getField("drawStartMonotonicNs").getLong(displayList));
+                    frame.put("drawEndMonotonicNs", type.getField("drawEndMonotonicNs").getLong(displayList));
+                    frame.put("payloadBytes", type.getField("payloadBytes").getInt(displayList));
+                    frame.put("commandCount", ((java.util.List<?>) type.getMethod("commands").invoke(displayList)).size());
+                    frame.put("reachedCanvas", reachedCanvas);
+                    return frame;
+                }
+            }
+            Thread.sleep(25);
+        }
+        throw new AssertionError("Measured frame " + previousFrameId + " never reached AuroraSurfaceView.onDraw/Canvas");
     }
 
     private String waitForStatus(TextView status, String expected, int attempts) {

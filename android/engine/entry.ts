@@ -7,6 +7,7 @@ import { AndroidGuestScriptRuntime, createAndroidGuestRuntime } from './guest-ru
 import { androidHttpOrigin, resolveAndroidResourceUrl } from './http-origin';
 import { traceSvgPathData } from '../../src/engine/svg/svgrender';
 import { invalidateTextMetrics } from '../../src/engine/text/metrics';
+import { negotiatePortableRecorder } from '../../src/engine/graphics/portable-recorder-admission';
 
 declare const globalThis: any;
 
@@ -760,6 +761,8 @@ let activeRecorder: CanvasRecorder | null = null;
 let lastNativeTapTarget: { tag: string; id: string } | null = null;
 let pendingNavigation: string | null = null;
 let disposingActivePage = false;
+type AndroidFrameOutputMode = 'normal' | 'json' | 'json-candidate' | 'binary';
+let activeFrameOutputMode: AndroidFrameOutputMode = 'normal';
 
 function invalidateAndroidTextMeasurements(reflow: boolean): void {
   invalidateActiveTextBackend();
@@ -779,24 +782,69 @@ function clearActivePage() {
     androidScheduler.dispose();
     activeEngine = null;
     activeRecorder = null;
+    activeFrameOutputMode = 'normal';
     pendingNavigation = null;
   }
 }
 
-function repaintActivePage(operation: string): string {
-  if (!activeEngine || !activeRecorder) throw new Error('No Aurora page is loaded');
-  let phase = `${operation} layout`;
-  try {
-    activeEngine.flushLayout();
-    phase = `${operation} paint`;
-    activeEngine.paint();
-    phase = `${operation} serialization`;
-    return activeRecorder.toJSON();
-  } catch (error: any) {
-    throw new Error(`Android ${phase} failed: ${error?.message ?? String(error)}`);
+let graphicsFrameId = 0;
+const GRAPHICS_BINARY_MAGIC = 0x46424741; // AGBF, followed by an AGDL/1 command frame.
+function measuredDisplayList(layoutNs: number, paintNs: number,
+    outputMode: AndroidFrameOutputMode = activeFrameOutputMode): string | ArrayBuffer {
+  if (outputMode === 'normal') return activeRecorder!.toJSON();
+  const frameId = ++graphicsFrameId;
+  if (outputMode === 'binary') {
+    const started = performance.now();
+    const admission = negotiatePortableRecorder(activeRecorder!.commands, frameId,
+      Math.max(1, Math.round(activeRecorder!.canvas.width)), Math.max(1, Math.round(activeRecorder!.canvas.height)),
+      {versions:[2],nestedSurfaces:true,linearGradients:true,surfacePatterns:true});
+    if (admission.kind !== 'portable') throw new Error('AGDL native pilot rejected frame: ' + admission.reason);
+    const output = new Uint8Array(32 + admission.bytes.byteLength);
+    const header = new DataView(output.buffer);
+    header.setUint32(0, GRAPHICS_BINARY_MAGIC, true);
+    header.setUint32(4, 1, true);
+    header.setUint32(8, output.byteLength, true);
+    header.setUint32(12, frameId, true);
+    header.setUint32(16, layoutNs, true);
+    header.setUint32(20, paintNs, true);
+    header.setUint32(24, 0, true);
+    header.setUint32(28, activeRecorder!.commands.length, true);
+    output.set(admission.bytes, 32);
+    header.setUint32(24, Math.max(1, Math.round((performance.now() - started) * 1000000)), true);
+    return output.buffer;
   }
+  const started = performance.now();
+  const commands = activeRecorder!.toJSON();
+  const serializedCommandsNs = Math.max(1, Math.round((performance.now() - started) * 1000000));
+  const metadata = `{"__auroraGraphicsFrame":{"id":${frameId},"layoutNs":${layoutNs},"paintNs":${paintNs},"encodeNs":1,"serializedCommandsNs":${serializedCommandsNs},"sceneListAppendNs":${activeRecorder!.appendTimingNs},"sceneListAppendCount":${activeRecorder!.appendTimingCount}},"commands":`;
+  let output: string;
+  if (outputMode === 'json-candidate') {
+    // The command array is already valid JSON. Avoid rebuilding its object graph
+    // only to serialize it again inside the measured frame envelope.
+    output = metadata + commands + '}';
+  } else {
+    output = JSON.stringify({__auroraGraphicsFrame:{id:frameId,layoutNs,paintNs,encodeNs:1,
+      serializedCommandsNs,sceneListAppendNs:activeRecorder!.appendTimingNs,
+      sceneListAppendCount:activeRecorder!.appendTimingCount},commands:JSON.parse(commands)});
+  }
+  const encodeNs = Math.max(1, Math.round((performance.now() - started) * 1000000));
+  // Patch the placeholder after measuring the complete envelope construction.
+  output = output.replace('"encodeNs":1', `"encodeNs":${encodeNs}`);
+  return output;
 }
-
+function repaintActivePage(operation: string): string | ArrayBuffer {
+  if (!activeEngine || !activeRecorder) throw new Error('No Aurora page is loaded');
+  activeRecorder.measureAppendTiming = activeFrameOutputMode !== 'normal';
+  activeRecorder.appendTimingNs = 0;
+  activeRecorder.appendTimingCount = 0;
+  let phase = operation + ' layout';
+  let layoutNs = 0, paintNs = 0;
+  try {
+    let started = performance.now(); activeEngine.flushLayout(); layoutNs = Math.round((performance.now()-started)*1000000);
+    phase = operation + ' paint'; started = performance.now(); activeEngine.paint(); paintNs = Math.round((performance.now()-started)*1000000);
+    return measuredDisplayList(layoutNs,paintNs);
+  } catch (error: any) { throw new Error('Android '+phase+' failed: '+(error?.message ?? String(error))); }
+}
 function getTextInputState(): string {
   const focused = activeEngine?.focusedElement;
   const supportedTypes = ['text', 'search', 'email', 'url', 'tel', 'number', 'password'];
@@ -871,12 +919,21 @@ function dispatchPointerInputs(type: string, pointerEvents: unknown, repaint = t
 }
 
 host.AuroraAndroid = Object.freeze({
-  async load(html: string | null, width: number, height: number, url: string): Promise<string> {
+  async load(html: string | null, width: number, height: number, url: string,
+      requestedOutputMode = ''): Promise<string> {
     let loadPhase = 'page reset';
     let styleGcCollections = 0;
     let styleGcReclaimedBytes = 0;
     let styleGcLastDiagnostic = '';
     clearActivePage();
+    const frameOutputMode: AndroidFrameOutputMode = requestedOutputMode === 'json'
+        || requestedOutputMode === 'json-candidate' || requestedOutputMode === 'binary'
+      ? requestedOutputMode
+      : url.includes('__aurora_graphics_measure=1')
+        ? url.includes('__aurora_graphics_transport=binary') ? 'binary'
+          : url.includes('__aurora_graphics_json_candidate=1') ? 'json-candidate' : 'json'
+        : 'normal';
+    activeFrameOutputMode = frameOutputMode;
     moduleScriptRequests = 0;
     const recorder = new CanvasRecorder(Math.max(1, Math.ceil(width)), Math.max(1, Math.ceil(height)), nativeCanvasRead?.bind(host));
     const textBackend = createAndroidTextBackend(nativeTextMeasure);
@@ -929,6 +986,7 @@ host.AuroraAndroid = Object.freeze({
         await engine.resources.loadDocumentImages(engine.document, url);
         recorder.resetCommands();
         loadPhase = 'initial layout';
+        const layoutStarted = performance.now();
         engine.flushLayout(phase => {
           loadPhase = phase === 'style' ? 'initial style computation' : 'initial layout';
         }, () => {
@@ -943,15 +1001,21 @@ host.AuroraAndroid = Object.freeze({
             }
           }
         });
+        const layoutNs = Math.round((performance.now() - layoutStarted) * 1000000);
         loadPhase = 'initial paint';
+        recorder.measureAppendTiming = frameOutputMode !== 'normal';
+        recorder.appendTimingNs = 0;
+        recorder.appendTimingCount = 0;
+        const paintStarted = performance.now();
         engine.paint();
+        const paintNs = Math.round((performance.now() - paintStarted) * 1000000);
+        loadPhase = 'display-list serialization';
+        return measuredDisplayList(layoutNs, paintNs, frameOutputMode);
       }
       if (engine.loadError) {
         loadPhase = 'document network request';
         throw new Error(engine.loadError);
       }
-      loadPhase = 'display-list serialization';
-      return recorder.toJSON();
     } catch (error: any) {
       engine.destroy();
       if (activeEngine === engine) {

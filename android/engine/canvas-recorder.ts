@@ -256,6 +256,9 @@ export class CanvasRecorder {
   private static readonly MAX_SAVE_DEPTH = 128;
   private static readonly MAX_NESTED_DEPTH = 12;
   readonly commands: Array<Record<string, unknown>> = [];
+  appendTimingNs = 0;
+  appendTimingCount = 0;
+  measureAppendTiming = false;
   readonly canvas: any;
   readonly context: any;
   /** Optional page-canvas invalidation callback; the main surface leaves this unset. */
@@ -381,6 +384,8 @@ export class CanvasRecorder {
 
   private discardCommands(): void {
     this.commands.length = 0;
+    this.appendTimingNs = 0;
+    this.appendTimingCount = 0;
     this.serializedBytes = 2;
     this.totalCommands = 0;
     this.mutationVersion++;
@@ -585,6 +590,7 @@ export class CanvasRecorder {
   }
 
   private append(command: Record<string, unknown>) {
+    const appendStarted = this.measureAppendTiming ? performance.now() : 0;
     const snapshot = (command as any).__sourceSnapshot as CanvasSnapshot | undefined;
     const pattern = (command as any).pattern as CanvasPatternLike | undefined;
     if ((command.op === 'image' && ((command as any).imageId || snapshot?.originClean === false))
@@ -633,6 +639,10 @@ export class CanvasRecorder {
     this.cachedSnapshot = null;
     this.cachedSnapshotVersion = -1;
     this.onChange?.();
+    if (this.measureAppendTiming) {
+      this.appendTimingNs += Math.round((performance.now() - appendStarted) * 1000000);
+      this.appendTimingCount++;
+    }
   }
 
   private static utf8ByteLength(value: string): number {
