@@ -1550,12 +1550,13 @@ async function boot() {
     const observer=new ResizeObserver(fitPlaygroundDisplay);
     observer.observe($('#stage'));
     window.addEventListener('beforeunload', () => observer.disconnect(), {once:true});
-    (window as any).__auroraRunPlayground = async (source: string, mode: 'lua'|'javascript'|'static' = 'lua', comparison: string | null = null) => {
+    (window as any).__auroraRunPlayground = async (source: string, mode: 'lua'|'javascript'|'static' = 'lua', comparison: string | null = null, luaSources: Readonly<Record<string,string>> | null = null) => {
       if (mode !== 'lua' && mode !== 'javascript' && mode !== 'static') throw new Error('Modo de proyecto inválido.');
       const root = new URL('.', window.location.href);
       if (comparison !== null && !/^target\/(?:[\w-]+\/)*[\w.-]+\.html?$/i.test(comparison)) throw new Error('Origen de comparación inválido.');
       const documentUrl = new URL(comparison ?? 'playground.html', root);
       if (documentUrl.origin !== root.origin || !documentUrl.pathname.startsWith(root.pathname)) throw new Error('Origen de comparación inválido.');
+      if(luaSources&&(comparison!=='target/lua-polyglot.html'||mode!=='lua'))throw new Error('Fuentes externas no autorizadas para este proyecto.');
       engine!.pageScripting = {javascript:mode==='javascript',lua:mode==='lua'};
       engine!.mediaFeatures.scripting = mode==='static'?'none':'enabled';
       consoleLanguage.value=mode==='javascript'?'javascript':'lua';
@@ -1566,7 +1567,7 @@ async function boot() {
       selectElement(null);
       setLoading(true, mode==='static'?'Preparando vista sin scripts…':mode==='lua'?'Ejecutando HTML, CSS y Lua…':'Ejecutando HTML, CSS y JavaScript…');
       try {
-        await engine!.loadDocument(source, documentUrl.href);
+        await engine!.loadDocument(source, documentUrl.href, luaSources?{luaSourceOverrides:luaSources}:{});
       } catch (error: any) {
         engine!.log(error?.message ?? String(error), 'error', 'engine');
         setStatus('error de ejecución');

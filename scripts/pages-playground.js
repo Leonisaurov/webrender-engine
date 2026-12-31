@@ -16,6 +16,14 @@ let codeEditor=null;
 let projectLanguage='lua',projectRuntime='plain',projectStrategy='original',projectComparison=null,converting=false;
 const comparisonPath=/^target\/(?:[\w-]+\/)*[\w.-]+\.html?$/i;
 const comparisonSlot='<!-- AURORA_COMPARISON_SCRIPT_SLOT -->';
+const bundleFile=document.getElementById('play-bundle-file'),bundleWrap=document.getElementById('play-bundle-wrap');
+let projectBundle=null,bundleIndex=0;
+const sourceName=/^[\w-]+\.lua$/i;
+function cloneBundle(entries){return entries==null?null:entries.map(e=>({...e}));}
+function validBundle(entries){return entries===null||Array.isArray(entries)&&entries.length>0&&entries.length<=16&&entries.reduce((size,e)=>size+(typeof e?.source==='string'?e.source.length:50000),0)<=48000&&entries.every((e,i)=>e&&['lua-inline','lua-module','lua-defer'].includes(e.kind)&&typeof e.source==='string'&&e.slot==='<!-- AURORA_COMPARISON_BUNDLE_'+i+' -->'&&(e.kind==='lua-inline'?!e.path:sourceName.test(e.path??''))&&(e.kind==='lua-module'?e.moduleName==='./'+e.path.replace(/\.lua$/,''):!e.moduleName))&&new Set(entries.filter(e=>e.path).map(e=>e.path)).size===entries.filter(e=>e.path).length;}
+function currentBundle(){const entries=cloneBundle(projectBundle);if(entries)entries[bundleIndex].source=fields.lua.value;return entries;}
+function refreshBundleFiles(){bundleWrap.hidden=!projectBundle;bundleFile.replaceChildren();if(projectBundle)projectBundle.forEach((e,i)=>{const option=document.createElement('option');option.value=String(i);option.textContent=e.path||'Script inline '+(i+1);bundleFile.append(option);});bundleFile.value=String(bundleIndex);}
+function singleSlotHtml(code){if(!code.bundle)return code.html;let html=code.html;for(const e of code.bundle){if(html.split(e.slot).length!==2)throw new Error('Falta una posición original de script.');html=html.replace(e.slot,'');}const end=html.toLowerCase().lastIndexOf('</body>');if(end<0)throw new Error('La página de varios scripts requiere body.');return html.slice(0,end)+comparisonSlot+html.slice(end);}
 const strategySelect=document.getElementById('play-convert-strategy');
 const languageSelect=document.getElementById('play-script-language'),convertButton=document.getElementById('play-convert'),convertNote=document.getElementById('play-convert-note');
 const examples={
@@ -185,10 +193,10 @@ end
 print("Constelaciones listas")`}
 };
 const languages=Object.keys(fields);
-function normalized(data){const runtime=data.runtime??'plain';return {html:data.html,css:data.css,lua:data.lua??'',javascript:data.javascript??'',language:data.language??'lua',runtime,strategy:data.strategy??(runtime==='plain'?'original':'fidelity'),comparison:data.comparison??null};}
-function values(){return {...Object.fromEntries(languages.map(k=>[k,fields[k].value])),language:projectLanguage,runtime:projectRuntime,strategy:projectStrategy,comparison:projectComparison};}
-const validCode=data=>{if(!data)return false;const n=normalized(data);return languages.every(k=>typeof n[k]==='string'&&n[k].length<=(k==='javascript'&&n.runtime==='luahost'&&n.strategy==='fidelity'&&n.language==='javascript'?LUA_FIDELITY_RESULT_LIMIT:100000))&&(n.comparison===null||typeof n.comparison==='string'&&comparisonPath.test(n.comparison))&&['lua','javascript'].includes(n.language)&&((n.runtime==='plain'&&['original','readable'].includes(n.strategy))||(n.strategy==='fidelity'&&(n.language==='lua'?['jsrt','jsrt-async'].includes(n.runtime):n.runtime==='luahost')));};
-const sameCode=(a,b)=>!!a&&!!b&&[...languages,'language','runtime','strategy','comparison'].every(k=>normalized(a)[k]===normalized(b)[k]);
+function normalized(data){const runtime=data.runtime??'plain';return {html:data.html,css:data.css,lua:data.lua??'',javascript:data.javascript??'',language:data.language??'lua',runtime,strategy:data.strategy??(runtime==='plain'?'original':'fidelity'),comparison:data.comparison??null,bundle:Array.isArray(data.bundle)?cloneBundle(data.bundle):data.bundle??null};}
+function values(){const bundle=currentBundle();return {...Object.fromEntries(languages.map(k=>[k,fields[k].value])),...(bundle?{lua:bundle[0].source}:{}),language:projectLanguage,runtime:projectRuntime,strategy:projectStrategy,comparison:projectComparison,bundle};}
+const validCode=data=>{if(!data)return false;const n=normalized(data);return languages.every(k=>typeof n[k]==='string'&&n[k].length<=(k==='javascript'&&n.runtime==='luahost'&&n.strategy==='fidelity'&&n.language==='javascript'?LUA_FIDELITY_RESULT_LIMIT:100000))&&validBundle(n.bundle)&&(n.bundle===null||n.language==='lua'&&n.runtime==='plain'&&n.strategy==='original'&&n.comparison==='target/lua-polyglot.html'&&n.lua===n.bundle[0].source&&n.javascript==='')&&(n.comparison===null||typeof n.comparison==='string'&&comparisonPath.test(n.comparison))&&['lua','javascript'].includes(n.language)&&((n.runtime==='plain'&&['original','readable'].includes(n.strategy))||(n.strategy==='fidelity'&&(n.language==='lua'?['jsrt','jsrt-async'].includes(n.runtime):n.runtime==='luahost')));};
+const sameCode=(a,b)=>!!a&&!!b&&[...languages,'language','runtime','strategy','comparison'].every(k=>normalized(a)[k]===normalized(b)[k])&&JSON.stringify(normalized(a).bundle)===JSON.stringify(normalized(b).bundle);
 const ownExample=id=>Object.prototype.hasOwnProperty.call(examples,id);
 let drafts=[];
 let active='runes';
@@ -268,7 +276,7 @@ function updateProjectControls(){
   for(const lang of ['lua','javascript'])document.getElementById('play-tab-'+lang).hidden=lang!==projectLanguage;
   convertButton.textContent='Convertir a '+(projectLanguage==='lua'?'JavaScript':'Lua');
   convertButton.disabled=converting||running||importing||projectRuntime!=='plain';
-  strategySelect.disabled=convertButton.disabled;
+  strategySelect.disabled=convertButton.disabled;bundleFile.disabled=running||importing||converting;
   const hint=strategySelect.value==='readable'?'Legible: código directo sin adaptador oculto; añade ayudas semánticas visibles al final cuando Lua y JS difieren. Si no se puede convertir, conserva el original.':'Fidelidad: lógica, DOM básico, Canvas 2D y JS→Lua async/timers/fetch limitado, con adaptador. Las APIs no admitidas generan un diagnóstico.';
   const explicitHelpers=projectStrategy==='readable'&&projectLanguage==='javascript'&&fields.javascript.value.includes('// Seis tonos · ayudas semánticas explícitas:');
   const note=explicitHelpers?'Copia legible · programa editable primero; ayudas semánticas explícitas de Lua al final, sin adaptador oculto.':projectRuntime!=='plain'?('Código de fidelidad · necesita '+(projectRuntime==='jsrt-async'?'JSRT Lua async':projectRuntime==='jsrt'?'JSRT Lua':'LuaHost JS')+' (incluido al ejecutar/exportar).'):projectStrategy==='readable'?(strategySelect.value==='readable'?'Copia legible · código directo sin adaptador. Si una reconversión no se puede demostrar, se conserva el original.':'Copia legible · sin adaptador. '+hint):hint;
@@ -277,8 +285,8 @@ function updateProjectControls(){
 }
 function setValues(data){
   const n=normalized(data);
-  switching=true;projectLanguage=n.language;projectRuntime=n.runtime;projectStrategy=n.strategy;projectComparison=n.comparison;
-  try{for(const key of languages)fields[key].value=n[key];codeEditor?.replaceAll();if(codeEditor)updateProjectControls();}
+  switching=true;projectLanguage=n.language;projectRuntime=n.runtime;projectStrategy=n.strategy;projectComparison=n.comparison;projectBundle=cloneBundle(n.bundle);bundleIndex=0;
+  try{for(const key of languages)fields[key].value=n[key];if(projectBundle)fields.lua.value=projectBundle[0].source;refreshBundleFiles();codeEditor?.replaceAll();if(codeEditor)updateProjectControls();}
   finally{switching=false;}
 }
 let running=false;
@@ -287,9 +295,16 @@ const asset=name=>{const url=new URL(name,import.meta.url);url.search=new URL(im
 async function compose(execute=true,code=values()) {
   const {html,css,language,runtime}=code,script=code[language];
   if(/<\/style\b/i.test(css)||/<\/script\b/i.test(script))throw new Error('No incluyas etiquetas de cierre </style> o </script> en CSS o scripts.');
-  if(html.length+css.length+script.length>250000)throw new Error('El documento excede el límite del laboratorio.');
+  if(html.length+css.length+(code.bundle?code.bundle.reduce((n,e)=>n+e.source.length,0):script.length)>250000)throw new Error('El documento excede el límite del laboratorio.');
   const scriptTag=s=>'<script'+(language==='lua'?' type="text/lua"':'')+'>'+s+'\n</script>';
   let scripts='',prelude='';
+  if(code.bundle){
+    if(!validBundle(code.bundle)||/<script\b|\bon[a-z]+\s*=/i.test(html)||code.bundle.some(e=>/<\/script\b/i.test(e.source)))throw new Error('Fuentes del proyecto de varios scripts inválidas.');
+    let result=html;
+    if(css.trim()){const end=result.toLowerCase().indexOf('</head>');if(end<0)throw new Error('Falta head para añadir CSS.');result=result.slice(0,end)+'<style>\n'+css+'\n</style>'+result.slice(end);}
+    for(const e of code.bundle){if(result.split(e.slot).length!==2)throw new Error('Falta una posición original de script.');const tag=e.kind==='lua-inline'?'<script type="text/lua">'+e.source+'</script>':e.kind==='lua-module'?'<script type="text/lua-module" src="'+e.path+'"></script>':'<script type="text/lua" src="'+e.path+'" defer></script>';result=result.replace(e.slot,()=>execute?tag:'');}
+    return result;
+  }
   if(execute){
     if(runtime!=='plain'){
       const response=await fetch(asset('pages-converter-guest.'+(runtime==='jsrt-async'?'async.lua':runtime==='jsrt'?'lua':'js')));
@@ -324,7 +339,8 @@ async function render(execute){
   state.textContent=execute?'Ejecutando…':'Preparando vista sin scripts…';const persisted=save(),code=values();
   try{
     const source=await compose(execute,code);
-    await window.__auroraRunPlayground(source,execute?code.language:'static',code.comparison);
+    const overrides=execute&&code.bundle?Object.fromEntries(code.bundle.filter(e=>e.path).map(e=>[e.path,e.source])):null;
+    await window.__auroraRunPlayground(source,execute?code.language:'static',code.comparison,overrides);
     const errors=window.__ENGINE__?.consoleEntries?.filter(entry=>entry.level==='error').length||0;
     state.textContent=errors?'Consulta la consola':!execute?'Vista sin scripts · pulsa Ejecutar':persisted?'Listo · '+(code.language==='lua'?'Lua':'JavaScript'):'Listo · borradores en memoria';
   }catch(error){state.textContent=error.message||'Error';}
@@ -335,6 +351,7 @@ const loadPreview=()=>render(projectLanguage==='lua'&&projectRuntime==='plain'&&
 async function convertProject(){
   if(running||importing||converting||projectRuntime!=='plain')return;
   save();const source=values(),slot=active,requestedStrategy=strategySelect.value;
+  if(source.bundle&&requestedStrategy!=='fidelity'){state.textContent='El módulo y task.wait aún requieren Fidelidad. Original intacto.';return;}
   // Converter translates only the explicit script editor, never hidden HTML scripts.
   if(/<script\b|\bon[a-z]+\s*=/i.test(source.html)){state.textContent='La conversión requiere HTML sin scripts ni atributos de eventos.';return;}
   converting=true;runButton.disabled=true;languageSelect.disabled=true;updateProjectControls();state.textContent='Convirtiendo…';
@@ -344,7 +361,7 @@ async function convertProject(){
       worker=new Worker(asset('pages-converter-worker.js'),{type:'module'});
       timer=setTimeout(()=>reject(new Error('Tiempo de conversión agotado.')),5000);
       worker.onmessage=event=>resolve(event.data);worker.onerror=()=>reject(new Error('No se pudo iniciar el conversor.'));
-      worker.postMessage({source:source[source.language],from:source.language,strategy:requestedStrategy});
+      worker.postMessage({...(source.bundle?{luaBundle:source.bundle.map(({slot,...entry})=>entry)}:{source:source[source.language]}),from:source.language,strategy:requestedStrategy});
     });
     if(!result?.ok)throw new Error(result?.message||'No se pudo convertir.');
     if(active!==slot||!sameCode(values(),source))throw new Error('El proyecto cambió durante la conversión; vuelve a intentarlo.');
@@ -352,7 +369,7 @@ async function convertProject(){
     const expectedRuntimes=requestedStrategy==='readable'?['plain']:language==='lua'?['seis-js-lua-v1','seis-js-lua-async-v1']:['seis-lua-js-v1'];
     if(result.strategy!==requestedStrategy||result.language!==language||!expectedRuntimes.includes(result.runtime)||typeof result.code!=='string')throw new Error('Respuesta inesperada del conversor; original intacto.');
     const runtime=requestedStrategy==='readable'?'plain':language==='lua'?(result.runtime==='seis-js-lua-async-v1'?'jsrt-async':'jsrt'):'luahost';
-    const code={html:source.html,css:source.css,lua:'',javascript:'',language,runtime,strategy:requestedStrategy,comparison:source.comparison,[language]:result.code};
+    const code={html:singleSlotHtml(source),css:source.css,lua:'',javascript:'',language,runtime,strategy:requestedStrategy,comparison:source.comparison,[language]:result.code};
     if(!validCode(code))throw new Error('Código generado excede el límite del editor.');
     active=addDraft(code,(selection.selectedOptions[0]?.textContent||'Proyecto')+' · '+(language==='lua'?'Lua':'JS')+(requestedStrategy==='readable'?' legible':' convertido')).id;
     setValues(code);refreshPicker();save();setTab(language,true);
@@ -363,10 +380,11 @@ async function convertProject(){
 languageSelect.addEventListener('change',()=>{
   if(running||importing||converting){languageSelect.value=projectLanguage;return;}
   const target=languageSelect.value;if(target===projectLanguage)return;
-  save();const old=values();
-  active=addDraft({html:old.html,css:old.css,lua:'',javascript:'',language:target,runtime:'plain',comparison:old.comparison},'Proyecto '+(target==='lua'?'Lua':'JavaScript')).id;
+  save();const old=values();let nextHtml;try{nextHtml=singleSlotHtml(old);}catch(error){languageSelect.value=projectLanguage;state.textContent=error.message;return;}
+  active=addDraft({html:nextHtml,css:old.css,lua:'',javascript:'',language:target,runtime:'plain',comparison:old.comparison},'Proyecto '+(target==='lua'?'Lua':'JavaScript')).id;
   setValues(activeDraft().code);refreshPicker();save();setTab(target,true);void render(false);
 });
+bundleFile.addEventListener('change',()=>{if(!projectBundle||running||importing||converting){bundleFile.value=String(bundleIndex);return;}const next=Number(bundleFile.value);if(!Number.isInteger(next)||!projectBundle[next])return;projectBundle[bundleIndex].source=fields.lua.value;bundleIndex=next;fields.lua.value=projectBundle[next].source;codeEditor?.replaceAll();setTab('lua',true);save();});
 strategySelect.addEventListener('change',updateProjectControls);
 convertButton.addEventListener('click',convertProject);
 function setTab(lang,focus=false){
@@ -441,6 +459,7 @@ document.getElementById('play-fit').addEventListener('click',()=>{
 });
 document.getElementById('play-export').addEventListener('click',async()=>{
   try {
+    if(projectBundle)throw new Error('El proyecto tiene archivos externos editables. Convierte la copia antes de exportar un único HTML.');
     const url=URL.createObjectURL(new Blob([await compose()],{type:'text/html'}));
     const a=document.createElement('a');a.href=url;a.download='aurora-playground.html';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
   }catch(error){state.textContent=error.message;}
@@ -470,7 +489,7 @@ async function start(){
     note.textContent=entry.label+' · '+entry.note+(detail?' Scripts: '+detail:'');
     if(entry.status!=='copy'||!entry.project){await render(false);return;}
     const code=entry.project;
-    if(code.comparison!==entry.path||!validCode(code)||code.html.split(comparisonSlot).length!==2)throw Error('El origen de la copia no pudo validarse.');
+    if(code.comparison!==entry.path||!validCode(code)||(code.bundle?code.bundle.some(e=>code.html.split(e.slot).length!==2):code.html.split(comparisonSlot).length!==2))throw Error('El origen de la copia no pudo validarse.');
     // Reopen an existing unmodified imported source rather than creating a
     // duplicate on reload. Copies with local edits stay independent.
     save();

@@ -927,7 +927,25 @@ export class RenderEngine {
     return true;
   }
 
-  async loadDocument(html: string, url: string = 'about:blank', options: { signal?: AbortSignal } = {}): Promise<void> {
+  async loadDocument(html: string, url: string = 'about:blank', options: { signal?: AbortSignal; luaSourceOverrides?: Readonly<Record<string,string>> } = {}): Promise<void> {
+    // Host-supplied editable comparison sources only. No guest API can set
+    // these overrides, and normal navigation/Android loading uses none.
+    const overrides = new Map<string,string>();
+    if (options.luaSourceOverrides) {
+      if (!this.pageScripting.lua || !/^https?:$/.test(new URL(url).protocol)) throw new Error('Lua source overrides require an explicit native Lua document.');
+      const rows=Object.entries(options.luaSourceOverrides);
+      if(rows.length>16)throw new Error('Lua source override count exceeded.');
+      const root=new URL('.',url);
+      let bytes=0;
+      for(const [name,source] of rows){
+        if(!/^[\w-]+\.lua$/i.test(name)||typeof source!=='string')throw new Error('Invalid Lua source override path.');
+        const resolved=new URL(name,root);
+        if(resolved.origin!==root.origin||!resolved.pathname.startsWith(root.pathname))throw new Error('Lua source override escaped the document directory.');
+        bytes+=new TextEncoder().encode(source).byteLength;
+        if(bytes>192000)throw new Error('Lua source override size exceeded.');
+        overrides.set(resolved.href,source);
+      }
+    }
     this.documentGeneration++;
     this.platformMicrotasks.advanceGeneration();
     this.scriptRuntimeInitialization = null;
@@ -1048,7 +1066,7 @@ export class RenderEngine {
     // 5. Scripts
     console.log('[aurora] fase: scripts');
     const scripts = this.document.getElementsByTagName('script');
-    await this.preloadLuaModules(scripts, url);
+    await this.preloadLuaModules(scripts, url, overrides);
     this.status = 'ejecutando scripts';
     const hasJavaScriptScripts = scripts.some(script => {
       const type = (script.getAttribute('type') ?? '').trim().toLowerCase();
@@ -1068,6 +1086,10 @@ export class RenderEngine {
       if (src) {
         const resolved = this.resources.resolveUrl(src, url);
         try {
+          if (isLua && overrides.has(resolved)) {
+            await this.runLuaScript(overrides.get(resolved)!, resolved);
+            continue;
+          }
           const res = await this.networkBackend.request({
             url: resolved, destination: type === 'module' ? 'module' : 'script', initiatorUrl: url,
             signal: options.signal,
@@ -1145,7 +1167,7 @@ export class RenderEngine {
     catch { return null; }
   }
 
-  private async preloadLuaModules(scripts: Element[], documentUrl: string): Promise<void> {
+  private async preloadLuaModules(scripts: Element[], documentUrl: string, overrides: ReadonlyMap<string,string>): Promise<void> {
     const controller = this.luaModulePreloadController;
     this.preloadedLuaModuleSources.clear();
     this.preloadedLuaModuleBytes = 0;
@@ -1162,14 +1184,20 @@ export class RenderEngine {
       const resolved = this.resources.resolveUrl(src, documentUrl);
       try {
         const requestUrl = resolveVirtualFetchUrl(documentUrl, resolved);
-        const response = await this.networkBackend.request({
-          url: requestUrl, destination: 'module', initiatorUrl: documentUrl,
-          credentials: 'omit', redirect: 'error', signal: controller.signal,
-        });
-        if (controller.signal.aborted || controller !== this.luaModulePreloadController) return;
-        if (!networkResponseOk(response)) throw new Error(`HTTP ${response.status}`);
-        const moduleUrl = new URL(resolveVirtualFetchResponseUrl(documentUrl, requestUrl, response.url || requestUrl));
-        const source = networkResponseText(response);
+        let moduleUrl: URL,source: string;
+        if (overrides.has(resolved)) {
+          moduleUrl=new URL(resolved);
+          source=overrides.get(resolved)!;
+        } else {
+          const response = await this.networkBackend.request({
+            url: requestUrl, destination: 'module', initiatorUrl: documentUrl,
+            credentials: 'omit', redirect: 'error', signal: controller.signal,
+          });
+          if (controller.signal.aborted || controller !== this.luaModulePreloadController) return;
+          if (!networkResponseOk(response)) throw new Error(`HTTP ${response.status}`);
+          moduleUrl = new URL(resolveVirtualFetchResponseUrl(documentUrl, requestUrl, response.url || requestUrl));
+          source = networkResponseText(response);
+        }
         if (controller.signal.aborted || controller !== this.luaModulePreloadController) return;
         const sourceBytes = new TextEncoder().encode(source).byteLength;
         if (!['http:', 'https:'].includes(moduleUrl.protocol)) throw new Error('Lua modules require HTTP(S) URLs');

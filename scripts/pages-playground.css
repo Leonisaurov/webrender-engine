@@ -87,3 +87,6 @@ body[data-aurora-playground="true"] .play-source textarea{display:none}
   #play-editor{flex:0 0 auto;min-height:0}
   .play-source{flex:0 0 auto;height:clamp(240px,30vh,360px);height:clamp(240px,30dvh,360px);min-height:240px}
 }
+
+#play-bundle-wrap[hidden]{display:none!important}
+#play-bundle-wrap{max-width:100%;font-size:12px;flex:0 1 auto}#play-bundle-wrap label{white-space:nowrap}#play-bundle-file{min-width:0;max-width:100%;text-overflow:ellipsis}

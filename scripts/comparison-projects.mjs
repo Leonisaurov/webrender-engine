@@ -70,6 +70,25 @@ export async function buildComparisonInventory(available,labels,base,dist='dist'
    const entry={path,label:labels[path]||path,sha256:sha(html),scripts,resources:model.resources,status:'blocked',note:notes[path]||'Todavía no se ha calificado este proyecto completo.'};
    if(!scripts.length){entry.status='static';entry.note='Documento estático: no contiene scripts de página que convertir.';}
    else if(scripts.every(s=>s.noop)){entry.status='static';entry.note='Solo contiene un marcador de prueba sin efecto; no hay programa de página que convertir.';}
+   else if(path==='target/lua-polyglot.html'){
+     const matches=[...html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script\s*>/gi)];
+     const expected=[{kind:'lua-inline',type:'text/lua',src:null},{kind:'lua-module',type:'text/lua-module',src:'lua-polyglot-model.lua'},{kind:'lua-defer',type:'text/lua',src:'lua-polyglot.lua'}];
+     if(matches.length!==expected.length||model.scripts.length!==expected.length||model.outside.length||html.includes('<!-- AURORA_COMPARISON_BUNDLE_'))throw new Error('Ritual source declaration shape changed.');
+     const bundle=[];let source='',position=0;
+     for(let i=0;i<expected.length;i++){
+       const item=model.scripts[i],want=expected[i],m=matches[i],a=item.attrs;
+       if(a.type!==want.type||(a.src??null)!==want.src||Object.keys(a).some(k=>!['type','src','defer'].includes(k))||('defer'in a)!==(want.kind==='lua-defer')||m[1]!==item.body)throw new Error('Ritual source declaration changed at '+i);
+       const slot='<!-- AURORA_COMPARISON_BUNDLE_'+i+' -->';
+       const ref=want.src?staticLocal(want.src,path,base):null;
+       if(want.src&&!ref)throw new Error('Ritual source path invalid');
+       const code=ref?await readFile(dist+'/'+ref,'utf8'):item.body;
+       bundle.push({kind:want.kind,source:code,...(want.src?{path:want.src}:{}),...(want.kind==='lua-module'?{moduleName:'./'+want.src.replace(/\.lua$/,'')}:{}),slot});
+       source+=html.slice(position,m.index)+slot;position=m.index+m[0].length;
+     }
+     source+=html.slice(position);
+     entry.status='copy';entry.note='Copia editable de tres scripts con el módulo y su orden originales. Fidelidad convierte el conjunto; Legible todavía no admite el módulo y task.wait.';
+     entry.project={html:source,css:'',lua:bundle[0].source,javascript:'',language:'lua',runtime:'plain',strategy:'original',comparison:path,bundle};
+   }
    else if(sourceCandidates.has(path)){
      // Restrict exact byte extraction to a single verified inline tail script.
      // The actual HTML tokenizer independently checks the regex's one match,

@@ -109,6 +109,8 @@ export interface EmitOptions {
   chunkName?: string;
   debugFrames?: boolean;
   dynamicCompile?: boolean;
+  /** An explicit host-provided task.wait has the same suspension contract as task.await. */
+  hostTaskWait?: boolean;
 }
 
 /** Bloque de sentencias durante el análisis de `goto`. */
@@ -1369,7 +1371,7 @@ export function transpile(source: string, options: EmitOptions = {}): string {
   // línea, igual que cuando falta una traducción exacta.
   let ces: Cesiones;
   try {
-    ces = analizarCesiones(ast);
+    ces = analizarCesiones(ast, options.hostTaskWait ?? false);
   } catch (err) {
     if (err instanceof CesionRechazo) throw new EmitError(err.message, err.linea);
     throw err;
