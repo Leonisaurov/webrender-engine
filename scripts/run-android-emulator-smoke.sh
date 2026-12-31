@@ -3,6 +3,10 @@ set -euo pipefail
 
 output_dir="android/runtime/build/runtime-smoke"
 mkdir -p "$output_dir"
+rm -f "$output_dir/aurora-native-graphics-ab.json" "$output_dir/aurora-native-graphics-ab.csv" \
+  "$output_dir/aurora-native-graphics-ab-summary.json" "$output_dir/graphics-ab-run-links.txt" \
+  "$output_dir/aurora-native-graphics-ab.sha256"
+trap 'files=(); for file in aurora-native-graphics-ab.json aurora-native-graphics-ab.csv aurora-native-graphics-ab-summary.json graphics-ab-run-links.txt; do [[ -f "$output_dir/$file" ]] && files+=("$output_dir/$file"); done; if ((${#files[@]})); then sha256sum "${files[@]}" > "$output_dir/aurora-native-graphics-ab.sha256" || true; fi' EXIT
 fixture_root="$output_dir/http-fixtures"
 rm -rf "$fixture_root"
 mkdir -p "$fixture_root"
@@ -171,6 +175,16 @@ if line is None:
     raise SystemExit("graphics A/B instrumentation did not export its measurement")
 report = json.loads(line.split(prefix,1)[1])
 frames = report.get("frames", [])
+report["sourceCommit"] = sys.argv[6]
+report["runUrl"] = sys.argv[7]
+raw_json = Path(sys.argv[2])
+raw_json.write_text(json.dumps(report,indent=2)+"\n",encoding="utf-8")
+raw_csv = Path(sys.argv[3])
+raw_columns = list(dict.fromkeys(key for frame in frames for key in frame.keys()))
+if raw_columns:
+    with raw_csv.open("w",newline="",encoding="utf-8") as out:
+        writer=csv.DictWriter(out,fieldnames=raw_columns);writer.writeheader();writer.writerows(frames)
+Path(sys.argv[5]).write_text(sys.argv[7]+"\n",encoding="utf-8")
 if len(frames) != 100 or report.get("measuredFramesPerArm") != 30 or report.get("acceptedFramesPerArm") != 50:
     raise SystemExit("Expected 4 alternating blocks, 20 warmups and 30 measured frames per arm")
 if report.get("blockOrder") != ["json","binary","json","binary"]:
@@ -201,8 +215,6 @@ for frame in frames:
             raise SystemExit(f"Missing valid correlated {frame.get('arm')} measurement: {key}")
     if frame.get("arm")=="binary" and frame.get("jniAllocationTransferNs") is None:
         raise SystemExit("Binary JNI allocation/transfer interval is unavailable")
-report["sourceCommit"] = sys.argv[6]
-report["runUrl"] = sys.argv[7]
 report["comparisonMethod"] = "4 alternating blocks; same Activity/fixture/viewport and stage boundary; per-arm metrics use 30 measured frames"
 report["stageNotes"] = {
  "quickJsEvaluationNs":"Native monotonic duration from JS_Eval through promise settlement; contains layoutNs, paintNs and encodeNs",
