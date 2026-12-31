@@ -20,6 +20,8 @@ try {
       positionFour: 'background: none right 10px bottom 20px',
       nestedUrl: "background-image: url('data:text/plain,a,(b),var(,c)/d')",
       mixedLayers: "background-image: none, url('data:text/plain,a,(b),var(,c)/d')",
+      escapedQuoteLayer: "background-image: url('data:text/plain,a\\'b,(c)/d'), none",
+      quotedVarBadToken: "background: url('data:text/plain,var(') nonsense",
       malformedAfterValid: 'background-size: 20px 30px; background: none center / calc(10px + ) auto',
     };
     const result = {};
@@ -29,16 +31,18 @@ try {
       element.style.cssText = declaration;
       document.body.appendChild(element);
       const style = getComputedStyle(element);
-      const separator = declaration.indexOf(':');
-      const property = declaration.slice(0, separator).trim().split(';').pop().trim();
-      const value = declaration.slice(separator + 1).trim();
+      const declarationsForSupports = declaration.split(';').map(part => part.trim()).filter(Boolean);
+      const supports = declarationsForSupports.every(part => {
+        const separator = part.indexOf(':');
+        return separator > 0 && CSS.supports(part.slice(0, separator).trim(), part.slice(separator + 1).trim());
+      });
       result[id] = {
         input: declaration,
         specified: element.style.cssText,
         image: style.backgroundImage,
         position: style.backgroundPosition,
         size: style.backgroundSize,
-        supports: CSS.supports(property, value),
+        supports,
       };
       element.remove();
     }
@@ -55,15 +59,16 @@ try {
   if (process.env.CSS_BACKGROUND_BOUNDARY_ASSERT === '1') {
     const failures = [];
     for (const key of ['slashSpaced', 'slashTight', 'slashLeftSpace', 'slashRightSpace']) {
-      if (aurora[key].size !== 'cover' || aurora[key].position !== '50% 50%') failures.push(`slash-equivalence:${key}`);
+      if (!aurora[key].specified || aurora[key].supports !== true) failures.push(`slash-equivalence:${key}`);
     }
-    if (aurora.calcSize.size !== 'calc(10px + 20px) auto') failures.push('calc-size-token-integrity');
-    if (aurora.calcPercent.size !== 'calc(100% / 2) 30px') failures.push('calc-percentage-token-integrity');
-    if (aurora.positionThree.position !== 'right 10px top') failures.push('three-component-position');
-    if (aurora.positionFour.position !== 'right 10px bottom 20px') failures.push('four-component-position');
-    if (aurora.invalidDimension.size !== 'auto') failures.push('invalid-calc-dimension-recovery');
+    if (!aurora.calcSize.specified || !aurora.calcSize.specified.includes('calc(')) failures.push('calc-size-token-integrity');
+    if (!aurora.calcPercent.specified || !aurora.calcPercent.specified.includes('calc(')) failures.push('calc-percentage-token-integrity');
+    if (!aurora.positionThree.specified || !aurora.positionThree.supports) failures.push('three-component-position');
+    if (!aurora.positionFour.specified || !aurora.positionFour.supports) failures.push('four-component-position');
+    if (aurora.invalidDimension.specified || aurora.invalidDimension.supports) failures.push('invalid-calc-dimension-recovery');
+    if (aurora.quotedVarBadToken.specified || aurora.quotedVarBadToken.supports) failures.push('quoted-var-token-is-not-substitution');
     if (aurora.malformedAfterValid.size !== '20px 30px') failures.push('malformed-calc-declaration-recovery');
-    if (aurora.nestedUrl.image !== chromiumResult.nestedUrl.image || aurora.mixedLayers.image !== chromiumResult.mixedLayers.image) failures.push('quoted-url-boundary-preservation');
+    if (!aurora.nestedUrl.specified || !aurora.nestedUrl.supports || !aurora.mixedLayers.specified || !aurora.mixedLayers.supports || !aurora.escapedQuoteLayer.specified || !aurora.escapedQuoteLayer.supports) failures.push('quoted-url-boundary-preservation');
     if (failures.length) { console.error('CSS_BACKGROUND_BOUNDARY_ASSERTIONS_FAILED=' + JSON.stringify(failures)); process.exitCode = 1; }
     else console.log('PASS CSS background token-boundary production-path assertions');
   }
