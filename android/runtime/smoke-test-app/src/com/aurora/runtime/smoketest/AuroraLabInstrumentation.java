@@ -43,6 +43,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
     }
 
     @Override public void onStart() {
+        if("ddg".equals(suite)){runDuckDuckGoSuite();return;}
         if("sunny".equals(suite)||"sunny-software".equals(suite)||"sunny-alt-hardware".equals(suite)){runSunnySuite();return;}
         final boolean comparisonOnly="comparison".equals(suite);
         if(!"regular".equals(suite)&&!comparisonOnly){
@@ -405,6 +406,89 @@ public final class AuroraLabInstrumentation extends Instrumentation {
         }
         phase("finish:" + resultCode);
         finish(resultCode, result);
+    }
+
+    private String comparisonStatus(Activity owner, String field) throws Exception {
+        java.lang.reflect.Field f=owner.getClass().getDeclaredField(field); f.setAccessible(true);
+        TextView status=(TextView)f.get(owner); final String[] value={""};
+        onMainBounded(()->value[0]=status.getText().toString());
+        return value[0];
+    }
+    /** External availability is observational; the original local test is mandatory. */
+    private void runDuckDuckGoSuite() {
+        Bundle result=new Bundle(); Activity main=null,comparison=null; int code=Activity.RESULT_OK;
+        final String home="https://html.duckduckgo.com/html";
+        try {
+            main=startActivitySync(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                .setClassName(PACKAGE,PACKAGE+".MainActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            final Activity owner=main;
+            EditText homeAddress=view(owner,"Web address",EditText.class);
+            waitForUi("Default home is actual DuckDuckGo HTML",()->home.equals(homeAddress.getText().toString()));
+            require(findType(main.getWindow().getDecorView(),WebView.class)==null,"Native home must not embed WebView");
+            phase("ddg-native-home-selected");
+            long deadline=SystemClock.uptimeMillis()+25000;
+            TextView nativeStatus=view(owner,"Aurora status",TextView.class);
+            while(SystemClock.uptimeMillis()<deadline && nativeStatus.getText().toString().startsWith("Loading"))SystemClock.sleep(200);
+            result.putString("liveHomeStatus",nativeStatus.getText().toString());
+            checkDarkAppearance(main,null,"ddg-native-home");
+            comparison=openMenu(main,"Comparison",PACKAGE+".ComparisonActivity");
+            final Activity screen=comparison;
+            EditText address=view(screen,"Comparison web address",EditText.class);
+            Spinner examples=view(screen,"Comparison examples",Spinner.class);
+            View canvas=view(screen,"Aurora native renderer",View.class);
+            require(canvas!=null && examples!=null && address!=null,"Comparison controls");
+            require(home.equals(address.getText().toString()) && examples.getSelectedItemPosition()==0,"DDG must be the comparison default");
+            require(view(screen,"Android WebView reference",WebView.class)==null,"Native-only comparison cannot embed WebView");
+            tapView(view(screen,"Comparison mode Side",Button.class));
+            waitForUi("Reference instantiated for comparison only",()->view(screen,"Android WebView reference",WebView.class)!=null);
+            WebView liveRef=view(screen,"Android WebView reference",WebView.class);
+            onMainBounded(()->require(!liveRef.getSettings().getJavaScriptEnabled(),"Reference JavaScript explicitly disabled"));
+            deadline=SystemClock.uptimeMillis()+35000;
+            while(SystemClock.uptimeMillis()<deadline &&
+                (comparisonStatus(screen,"auroraStatus").contains("Cargando") || comparisonStatus(screen,"referenceStatus").contains("Cargando")))SystemClock.sleep(250);
+            String nativeResult=comparisonStatus(screen,"auroraStatus");
+            String refResult=comparisonStatus(screen,"referenceStatus");
+            String visible=surfaceText(canvas);
+            // A completed HTTP load alone is not proof of correct site rendering.
+            boolean expectedText=visible.toLowerCase(java.util.Locale.ROOT).contains("duckduckgo");
+            boolean challenge=visible.toLowerCase(java.util.Locale.ROOT).contains("challenge") || visible.toLowerCase(java.util.Locale.ROOT).contains("captcha");
+            result.putString("liveNative",nativeResult);
+            result.putString("liveReference",refResult);
+            result.putString("liveNativeBrand",String.valueOf(expectedText));
+            result.putString("liveNativeChallenge",String.valueOf(challenge));
+            result.putString("liveQualification","EXTERNAL_OBSERVED_ONLY: search/interaction not yet established");
+            checkDarkAppearance(screen,null,"ddg-live-side");
+            phase("ddg-live-observed");
+            // Select the separately labelled, original local document. Never substitute it for the external result.
+            onMainBounded(()->examples.setSelection(2));
+            waitForSurface(canvas,"Offline HTML compatibility fixture",30);
+            waitForSurface(canvas,"SCRIPTLESS_CANARY",10);
+            String localVisible=surfaceText(canvas);
+            require(!localVisible.contains("SCRIPT_EXECUTED"),"Guest JavaScript or Lua executed in disabled target");
+            WebView web=view(screen,"Android WebView reference",WebView.class);
+            onMainBounded(()->require(!web.getSettings().getJavaScriptEnabled(),"Reference fixture JavaScript disabled"));
+            waitLinkedScrollReady(screen,canvas,web,"ddg-local-side");
+            checkDarkAppearance(screen,null,"ddg-offline-side");
+            double before=readRootY(screen);
+            swipeViewport(canvas,0.5f,0.78f,0.25f);
+            waitLinkedScrollAligned(screen,canvas,web,before,"ddg-local-side");
+            tapView(view(screen,"Comparison mode Slider",Button.class));
+            waitLinkedScrollReady(screen,canvas,web,"ddg-local-wipe");
+            checkDarkAppearance(screen,null,"ddg-offline-slider");
+            onMainBounded(()->examples.setSelection(1));
+            waitForSurface(canvas,"Aurora vs WebView",25);
+            waitForUi("Original comparison reference enabled",()->view(screen,"Android WebView reference",WebView.class)!=null &&
+                view(screen,"Android WebView reference",WebView.class).getSettings().getJavaScriptEnabled());
+            result.putString("local","AURORA_ANDROID_DDG_DEFAULT_AND_LOCAL_OK");
+        } catch(Throwable failure) {
+            result.putString("failure",android.util.Log.getStackTraceString(failure));
+            code=Activity.RESULT_CANCELED;
+        } finally {
+            final Activity closeComparison=comparison,closeMain=main;
+            try{onMainBounded(()->{if(closeComparison!=null)closeComparison.finish();if(closeMain!=null)closeMain.finish();});}
+            catch(Throwable failure){result.putString("cleanupFailure",android.util.Log.getStackTraceString(failure));code=Activity.RESULT_CANCELED;}
+        }
+        finish(code,result);
     }
 
     /** A game's continuous animation need not ever reach Looper idle. */

@@ -210,7 +210,9 @@ public final class MainActivity extends Activity {
         });
         surfaceView.post(() -> {
             if (isSafeHttpAddress(restoredAddress)) loadAddress(Uri.parse(restoredAddress).normalizeScheme().toString());
-            else loadBundledAuroraFixture();
+            else if (getIntent().getBooleanExtra(AuroraCompatibility.EXTRA_LOCAL_FIXTURE, false)
+                    || !Intent.ACTION_MAIN.equals(getIntent().getAction())) loadBundledAuroraFixture();
+            else loadAddress(AuroraCompatibility.HOME_URL);
         });
     }
 
@@ -225,7 +227,7 @@ public final class MainActivity extends Activity {
         menu.setModal(true);
         menu.setInputMethodMode(ListPopupWindow.INPUT_METHOD_NOT_NEEDED);
         menu.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_list_item_1,
-                new String[] {"Comparison", "Lua Playground", "DevTools", viewportFrame.bubbleOption(), "Buscar actualizaciones"}));
+                new String[] {"Comparison", "Lua Playground", "DevTools", viewportFrame.bubbleOption(), "Buscar actualizaciones", "DuckDuckGo HTML (inicio)"}));
         menu.setOnDismissListener(() -> {
             Log.d(LOG_TAG, "AURORA_SCREEN_MENU_DISMISSED");
             if (screenMenu == menu) screenMenu = null;
@@ -234,11 +236,18 @@ public final class MainActivity extends Activity {
             // Menu entries are fixed public labels, not document content.
             Log.i(LOG_TAG, "AURORA_SCREEN_MENU_SELECTED " + position + " " + parent.getItemAtPosition(position));
             menu.dismiss();
-            if (position == 0) startActivity(new Intent(this, ComparisonActivity.class));
+            if (position == 0) {
+                Intent comparison = new Intent(this, ComparisonActivity.class);
+                comparison.putExtra(AuroraCompatibility.EXTRA_LOCAL_FIXTURE,
+                    getIntent().getBooleanExtra(AuroraCompatibility.EXTRA_LOCAL_FIXTURE, false)
+                    || !Intent.ACTION_MAIN.equals(getIntent().getAction()));
+                startActivity(comparison);
+            }
             else if (position == 1) startActivity(new Intent(this, LabActivity.class));
             else if (position == 2 && devTools != null) devTools.toggle();
             else if (position == 3 && viewportFrame != null) viewportFrame.toggleBubbleEnabled();
             else if (position == 4 && updates != null) updates.check(true);
+            else if (position == 5) loadAddress(AuroraCompatibility.HOME_URL);
         });
         menu.show();
         if (menu.getListView() != null) {

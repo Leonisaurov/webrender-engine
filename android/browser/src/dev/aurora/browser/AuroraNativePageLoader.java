@@ -225,7 +225,7 @@ final class AuroraNativePageLoader implements AutoCloseable {
                 String htmlArgument = pageHtml == null ? "null" : JSONObject.quote(pageHtml);
                 String expression = "AuroraAndroid.load(" + htmlArgument + ","
                         + finiteJsNumber(widthCssPx) + "," + finiteJsNumber(heightCssPx) + ","
-                        + JSONObject.quote(url) + "," + luaOnly + ")";
+                        + JSONObject.quote(url) + "," + luaOnly + "," + AuroraCompatibility.scriptsDisabled(url) + ")";
                 String json = runtime.evaluateAwaitingPromise(expression, "load.html.js", EVALUATION_BUDGET_MS);
                 if (dispatchPendingNavigation(callback)) return;
                 if (json == null || !json.trim().startsWith("[")) {

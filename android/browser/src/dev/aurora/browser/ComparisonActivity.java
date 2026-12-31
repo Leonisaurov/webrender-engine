@@ -106,7 +106,9 @@ public final class ComparisonActivity extends Activity {
         root.addView(header);
 
         final ArrayList<LabCatalog.Demo> demos = new ArrayList<>();
+        demos.add(new LabCatalog.Demo("DuckDuckGo HTML · sin JavaScript", AuroraCompatibility.HOME_URL));
         demos.add(new LabCatalog.Demo("Ejemplo local (sin conexión)", ""));
+        demos.add(new LabCatalog.Demo("Prueba HTML sin scripts · local", AuroraCompatibility.OFFLINE_URL));
         try { demos.addAll(LabCatalog.read(this).demos); }
         catch (Exception error) { catalogWarning = " · Catálogo no disponible: " + error.getMessage(); }
         picker = new Spinner(this);
@@ -207,11 +209,12 @@ public final class ComparisonActivity extends Activity {
         setContentView(root);
         root.setFocusableInTouchMode(true); root.requestFocus();
 
-        String oldUrl = state == null ? "" : state.getString("url", "");
+        String oldUrl = state == null ? (getIntent().getBooleanExtra(AuroraCompatibility.EXTRA_LOCAL_FIXTURE, false)
+                ? FIXTURE_URL : AuroraCompatibility.HOME_URL) : state.getString("url", AuroraCompatibility.HOME_URL);
         restoringPicker = true;
         int initialPosition = 0;
-        for (int i = 1; i < demos.size(); i++) {
-            if ((LabCatalog.PAGES_BASE + demos.get(i).path).equals(oldUrl)) initialPosition = i;
+        for (int i = 0; i < demos.size(); i++) {
+            if (demoUrl(demos.get(i).path).equals(oldUrl)) initialPosition = i;
         }
         final int restoredPosition = initialPosition;
         picker.setSelection(restoredPosition);
@@ -220,7 +223,7 @@ public final class ComparisonActivity extends Activity {
             @Override public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
                 if (restoringPicker) { restoringPicker = false; if (position == restoredPosition) return; }
                 String path = demos.get(position).path;
-                if (path.isEmpty()) loadFixture(); else loadAddress(LabCatalog.PAGES_BASE + path);
+                loadTarget(demoUrl(path));
             }
         });
         load.setOnClickListener(v -> requestNavigation());
@@ -230,7 +233,7 @@ public final class ComparisonActivity extends Activity {
         });
         int initialMode = state == null ? ComparisonStage.AURORA : state.getInt("mode", ComparisonStage.AURORA);
         setMode(initialMode);
-        if (safeAddress(oldUrl) && !oldUrl.equals(FIXTURE_URL)) loadAddress(oldUrl); else loadFixture();
+        loadTarget(safeAddress(oldUrl) ? oldUrl : AuroraCompatibility.HOME_URL);
     }
     private void setMode(int next) {
         if (next < ComparisonStage.AURORA || next > ComparisonStage.WIPE) next = ComparisonStage.AURORA;
@@ -276,6 +279,8 @@ public final class ComparisonActivity extends Activity {
         if (mode != ComparisonStage.AURORA && loadedUrl.contains("/lua-")) {
             message += "\nLa referencia convencional no ejecuta scripts Lua.";
         }
+        if (AuroraCompatibility.scriptsDisabled(loadedUrl)) message += "\nJavaScript y Lua desactivados.";
+        if (AuroraCompatibility.OFFLINE_URL.equals(loadedUrl)) message += " Prueba local, no DuckDuckGo.";
         modeNote.setText(message + catalogWarning);
     }
 
@@ -284,8 +289,8 @@ public final class ComparisonActivity extends Activity {
         referenceReady=false;
         reference.setContentDescription("Android WebView reference");
         reference.setBackgroundColor(Color.WHITE);
-        reference.getSettings().setJavaScriptEnabled(true);
-        reference.getSettings().setDomStorageEnabled(true);
+        reference.getSettings().setJavaScriptEnabled(!AuroraCompatibility.scriptsDisabled(loadedUrl));
+        reference.getSettings().setDomStorageEnabled(!AuroraCompatibility.scriptsDisabled(loadedUrl));
         reference.getSettings().setAllowFileAccess(false);
         reference.getSettings().setAllowContentAccess(false);
         reference.getSettings().setJavaScriptCanOpenWindowsAutomatically(false);
@@ -315,6 +320,12 @@ public final class ComparisonActivity extends Activity {
             @Override public void onScaleChanged(WebView view,float oldScale,float newScale) {
                 if(view==reference)scheduleReferenceAlignment();
             }
+            @Override public void onReceivedHttpError(WebView view, WebResourceRequest request, android.webkit.WebResourceResponse error) {
+                if (!closed && view == reference && request.isForMainFrame()) {
+                    AuroraErrorDetails.error(ComparisonActivity.this,referenceStatus,"WebView · Error","HTTP "+error.getStatusCode());
+                    referenceReady=false;updateScrollStatus("Referencia no disponible");
+                }
+            }
             @Override public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
                 if (!closed && view == reference && request.isForMainFrame()) {
                     AuroraErrorDetails.error(ComparisonActivity.this,referenceStatus,"WebView · Error",String.valueOf(error.getDescription()));
@@ -341,6 +352,12 @@ public final class ComparisonActivity extends Activity {
 
     private void loadCurrentReference() {
         if (reference == null) return;
+        reference.stopLoading();
+        boolean enabled = !AuroraCompatibility.scriptsDisabled(loadedUrl);
+        if (reference.getSettings().getJavaScriptEnabled() != enabled) {
+            releaseReference();
+            createReference();
+        }
         referenceReady=false;expectedRefX=expectedRefY=Integer.MIN_VALUE;
         AuroraErrorDetails.status(referenceStatus,"WebView · Cargando…");
         if (FIXTURE_URL.equals(loadedUrl))
@@ -348,6 +365,8 @@ public final class ComparisonActivity extends Activity {
             // null history URL can expose about:blank as the current entry,
             // defeating the main-frame completion guard used by scroll linking.
             reference.loadDataWithBaseURL(loadedUrl, FIXTURE_HTML, "text/html", "UTF-8", loadedUrl);
+        else if (AuroraCompatibility.OFFLINE_URL.equals(loadedUrl))
+            reference.loadDataWithBaseURL(loadedUrl, AuroraCompatibility.offlineHtml(), "text/html", "UTF-8", loadedUrl);
         else reference.loadUrl(loadedUrl);
     }
 
@@ -466,6 +485,20 @@ public final class ComparisonActivity extends Activity {
             current.clearFocus();
         }
         loadAddress(Uri.parse(candidate).normalizeScheme().toString());
+    }
+    private static String demoUrl(String path) {
+        if (path.isEmpty()) return FIXTURE_URL;
+        if (AuroraCompatibility.HOME_URL.equals(path) || AuroraCompatibility.OFFLINE_URL.equals(path)) return path;
+        return LabCatalog.PAGES_BASE + path;
+    }
+    private void loadTarget(String url) {
+        if (FIXTURE_URL.equals(url)) loadFixture();
+        else if (AuroraCompatibility.OFFLINE_URL.equals(url)) {
+            loadedUrl=url; resetScrollForNavigation(); address.setText("");
+            AuroraErrorDetails.status(auroraStatus,"Aurora · Cargando…");
+            preview.loadHtml(AuroraCompatibility.offlineHtml(), loadedUrl, false);
+            loadCurrentReference(); updateModeNote();
+        } else loadAddress(url);
     }
     private void loadFixture() {
         loadedUrl = FIXTURE_URL;

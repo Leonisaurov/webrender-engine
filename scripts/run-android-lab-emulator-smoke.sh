@@ -5,6 +5,7 @@ output_dir="android/runtime/build/runtime-smoke"
 suite="${1:-regular}"
 case "$suite" in
   regular) prefix="lab" ;;
+  ddg) prefix="ddg" ;;
   comparison) prefix="comparison" ;;
   sunny) prefix="sunny" ;;
   sunny-software) prefix="sunny-software" ;;
@@ -145,7 +146,14 @@ if [[ "$suite" == regular || "$suite" == comparison ]]; then
     timeout 10s adb shell rm "/data/local/tmp/aurora-dark-${name}.png"
   done
 fi
-if [[ "$suite" == sunny ]]; then
+if [[ "$suite" == ddg ]]; then
+  grep -Fq AURORA_ANDROID_DDG_DEFAULT_AND_LOCAL_OK "${artifact_prefix}-instrumentation.log"
+  for name in ddg-native-home ddg-live-side ddg-offline-side ddg-offline-slider; do
+    target="${artifact_prefix}-dark-${name}.png"
+    timeout 15s adb pull "/data/local/tmp/aurora-dark-${name}.png" "$target"
+    python3 scripts/verify-android-theme-png.py "$target"
+  done
+elif [[ "$suite" == sunny ]]; then
   grep -Fq AURORA_ANDROID_SUNNY_HARDWARE_LAYER "${artifact_prefix}-instrumentation.log"
   grep -Fq AURORA_ANDROID_SUNNY_CLUCK_OK "${artifact_prefix}-instrumentation.log"
 elif [[ "$suite" == sunny-alt-hardware ]]; then

@@ -910,7 +910,7 @@ function dispatchPointerInputs(type: string, pointerEvents: unknown, repaint = t
 }
 
 host.AuroraAndroid = Object.freeze({
-  async load(html: string | null, width: number, height: number, url: string, luaOnly = false): Promise<string> {
+  async load(html: string | null, width: number, height: number, url: string, luaOnly = false, scriptless = false): Promise<string> {
     let loadPhase = 'page reset';
     let styleGcCollections = 0;
     let styleGcReclaimedBytes = 0;
@@ -955,11 +955,11 @@ host.AuroraAndroid = Object.freeze({
         ? { local: createAndroidLuaStorageBackend(() => activeEngine?.currentUrl ?? url, androidStorageBridge) }
         : undefined,
       pageScripting: {
-        javascript: !luaOnly && typeof nativeGuestEval === 'function' && typeof nativeGuestDispose === 'function',
-        lua: typeof nativeLuaModuleFactory === 'function',
+        javascript: !scriptless && !luaOnly && typeof nativeGuestEval === 'function' && typeof nativeGuestDispose === 'function',
+        lua: !scriptless && typeof nativeLuaModuleFactory === 'function',
       },
       showScrollbars: false,
-      mediaFeatures: { pointer: 'coarse', anyPointer: ['coarse'], hover: 'none', anyHover: 'none', scripting: typeof nativeLuaModuleFactory === 'function' || (!luaOnly && typeof nativeGuestEval === 'function' && typeof nativeGuestDispose === 'function') ? 'enabled' : 'none', displayMode: 'standalone' },
+      mediaFeatures: { pointer: 'coarse', anyPointer: ['coarse'], hover: 'none', anyHover: 'none', scripting: !scriptless && (typeof nativeLuaModuleFactory === 'function' || (!luaOnly && typeof nativeGuestEval === 'function' && typeof nativeGuestDispose === 'function')) ? 'enabled' : 'none', displayMode: 'standalone' },
     });
     lastNativeTapTarget = null;
     activeRecorder = recorder;
