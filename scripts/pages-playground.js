@@ -12,7 +12,8 @@ const selection=document.getElementById('play-example');
 const legacyStorageKey='aurora-playground-draft-v1';
 const workspaceKey='aurora-playground-workspace-v2';
 let codeEditor=null;
-let projectLanguage='lua',projectRuntime='plain',converting=false;
+let projectLanguage='lua',projectRuntime='plain',projectStrategy='original',converting=false;
+const strategySelect=document.getElementById('play-convert-strategy');
 const languageSelect=document.getElementById('play-script-language'),convertButton=document.getElementById('play-convert'),convertNote=document.getElementById('play-convert-note');
 const examples={
 clavopolis,
@@ -181,10 +182,10 @@ end
 print("Constelaciones listas")`}
 };
 const languages=Object.keys(fields);
-function normalized(data){return {html:data.html,css:data.css,lua:data.lua??'',javascript:data.javascript??'',language:data.language??'lua',runtime:data.runtime??'plain'};}
-function values(){return {...Object.fromEntries(languages.map(k=>[k,fields[k].value])),language:projectLanguage,runtime:projectRuntime};}
-const validCode=data=>{if(!data)return false;const n=normalized(data);return languages.every(k=>typeof n[k]==='string'&&n[k].length<=100000)&&['lua','javascript'].includes(n.language)&&(n.runtime==='plain'||(n.language==='lua'?['jsrt','jsrt-async'].includes(n.runtime):n.runtime==='luahost'));};
-const sameCode=(a,b)=>!!a&&!!b&&[...languages,'language','runtime'].every(k=>normalized(a)[k]===normalized(b)[k]);
+function normalized(data){const runtime=data.runtime??'plain';return {html:data.html,css:data.css,lua:data.lua??'',javascript:data.javascript??'',language:data.language??'lua',runtime,strategy:data.strategy??(runtime==='plain'?'original':'fidelity')};}
+function values(){return {...Object.fromEntries(languages.map(k=>[k,fields[k].value])),language:projectLanguage,runtime:projectRuntime,strategy:projectStrategy};}
+const validCode=data=>{if(!data)return false;const n=normalized(data);return languages.every(k=>typeof n[k]==='string'&&n[k].length<=100000)&&['lua','javascript'].includes(n.language)&&((n.runtime==='plain'&&['original','readable'].includes(n.strategy))||(n.strategy==='fidelity'&&(n.language==='lua'?['jsrt','jsrt-async'].includes(n.runtime):n.runtime==='luahost')));};
+const sameCode=(a,b)=>!!a&&!!b&&[...languages,'language','runtime','strategy'].every(k=>normalized(a)[k]===normalized(b)[k]);
 const ownExample=id=>Object.prototype.hasOwnProperty.call(examples,id);
 let drafts=[];
 let active='runes';
@@ -264,12 +265,15 @@ function updateProjectControls(){
   for(const lang of ['lua','javascript'])document.getElementById('play-tab-'+lang).hidden=lang!==projectLanguage;
   convertButton.textContent='Convertir a '+(projectLanguage==='lua'?'JavaScript':'Lua');
   convertButton.disabled=converting||running||importing||projectRuntime!=='plain';
-  convertNote.textContent=projectRuntime==='plain'?'Conversión experimental: lógica, DOM básico, Canvas 2D y JS→Lua async/timers/fetch (limitado). API no admitida: diagnóstico.':('Código generado · necesita '+(projectRuntime==='jsrt-async'?'JSRT Lua async':projectRuntime==='jsrt'?'JSRT Lua':'LuaHost JS')+' (incluido al ejecutar/exportar).');
+  strategySelect.disabled=convertButton.disabled;
+  const hint=strategySelect.value==='readable'?'Legible: código directo sin adaptador, solo si se puede demostrar su equivalencia. Si no, se conserva el original.':'Fidelidad: lógica, DOM básico, Canvas 2D y JS→Lua async/timers/fetch limitado, con adaptador. Las APIs no admitidas generan un diagnóstico.';
+  const note=projectRuntime!=='plain'?('Código de fidelidad · necesita '+(projectRuntime==='jsrt-async'?'JSRT Lua async':projectRuntime==='jsrt'?'JSRT Lua':'LuaHost JS')+' (incluido al ejecutar/exportar).'):projectStrategy==='readable'?'Copia legible · sin adaptador. '+hint:hint;
+  if(convertNote.textContent!==note)convertNote.textContent=note;
   if(document.querySelector('.play-tabs [aria-selected="true"][hidden]'))setTab(projectLanguage);
 }
 function setValues(data){
   const n=normalized(data);
-  switching=true;projectLanguage=n.language;projectRuntime=n.runtime;
+  switching=true;projectLanguage=n.language;projectRuntime=n.runtime;projectStrategy=n.strategy;
   try{for(const key of languages)fields[key].value=n[key];codeEditor?.replaceAll();if(codeEditor)updateProjectControls();}
   finally{switching=false;}
 }
@@ -311,10 +315,10 @@ async function render(execute){
   finally{running=false;runButton.disabled=false;languageSelect.disabled=false;updateProjectControls();}
 }
 const run=()=>render(true);
-const loadPreview=()=>render(projectLanguage==='lua'&&projectRuntime==='plain');
+const loadPreview=()=>render(projectLanguage==='lua'&&projectRuntime==='plain'&&projectStrategy!=='readable');
 async function convertProject(){
   if(running||importing||converting||projectRuntime!=='plain')return;
-  save();const source=values(),slot=active;
+  save();const source=values(),slot=active,requestedStrategy=strategySelect.value;
   // Converter translates only the explicit script editor, never hidden HTML scripts.
   if(/<script\b|\bon[a-z]+\s*=/i.test(source.html)){state.textContent='La conversión requiere HTML sin scripts ni atributos de eventos.';return;}
   converting=true;runButton.disabled=true;languageSelect.disabled=true;updateProjectControls();state.textContent='Convirtiendo…';
@@ -324,14 +328,17 @@ async function convertProject(){
       worker=new Worker(asset('pages-converter-worker.js'),{type:'module'});
       timer=setTimeout(()=>reject(new Error('Tiempo de conversión agotado.')),5000);
       worker.onmessage=event=>resolve(event.data);worker.onerror=()=>reject(new Error('No se pudo iniciar el conversor.'));
-      worker.postMessage({source:source[source.language],from:source.language});
+      worker.postMessage({source:source[source.language],from:source.language,strategy:requestedStrategy});
     });
     if(!result?.ok)throw new Error(result?.message||'No se pudo convertir.');
     if(active!==slot||!sameCode(values(),source))throw new Error('El proyecto cambió durante la conversión; vuelve a intentarlo.');
     const language=source.language==='lua'?'javascript':'lua';
-    const code={html:source.html,css:source.css,lua:'',javascript:'',language,runtime:language==='lua'?(result.runtime==='seis-js-lua-async-v1'?'jsrt-async':'jsrt'):'luahost',[language]:result.code};
+    const expectedRuntimes=requestedStrategy==='readable'?['plain']:language==='lua'?['seis-js-lua-v1','seis-js-lua-async-v1']:['seis-lua-js-v1'];
+    if(result.strategy!==requestedStrategy||result.language!==language||!expectedRuntimes.includes(result.runtime)||typeof result.code!=='string')throw new Error('Respuesta inesperada del conversor; original intacto.');
+    const runtime=requestedStrategy==='readable'?'plain':language==='lua'?(result.runtime==='seis-js-lua-async-v1'?'jsrt-async':'jsrt'):'luahost';
+    const code={html:source.html,css:source.css,lua:'',javascript:'',language,runtime,strategy:requestedStrategy,[language]:result.code};
     if(!validCode(code))throw new Error('Código generado excede el límite del editor.');
-    active=addDraft(code,(selection.selectedOptions[0]?.textContent||'Proyecto')+' · '+(language==='lua'?'Lua':'JS')+' convertido').id;
+    active=addDraft(code,(selection.selectedOptions[0]?.textContent||'Proyecto')+' · '+(language==='lua'?'Lua':'JS')+(requestedStrategy==='readable'?' legible':' convertido')).id;
     setValues(code);refreshPicker();save();setTab(language,true);
     converted=true;state.textContent='Copia convertida · pulsa Ejecutar';
   }catch(error){state.textContent=error.message||'Error de conversión';}
@@ -344,6 +351,7 @@ languageSelect.addEventListener('change',()=>{
   active=addDraft({html:old.html,css:old.css,lua:'',javascript:'',language:target,runtime:'plain'},'Proyecto '+(target==='lua'?'Lua':'JavaScript')).id;
   setValues(activeDraft().code);refreshPicker();save();setTab(target,true);void render(false);
 });
+strategySelect.addEventListener('change',updateProjectControls);
 convertButton.addEventListener('click',convertProject);
 function setTab(lang,focus=false){
   if(!fields[lang]||document.getElementById('play-tab-'+lang).hidden) return;

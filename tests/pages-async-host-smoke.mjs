@@ -124,13 +124,35 @@ try{
    }
  },source);
  const original=await page.evaluate(()=>document.getElementById('play-example').value);
- await page.evaluate(()=>document.getElementById('play-convert').click());
+ // Async/host APIs are supported only by the fidelity profile. The readable
+ // mode must refuse the identical source without a copy, run, or fallback.
+ await page.evaluate(()=>{
+   const mode=document.getElementById('play-convert-strategy');
+   if(mode.value!=='fidelity')throw Error('Fidelity must be the default strategy');
+   mode.value='readable';mode.dispatchEvent(new Event('change',{bubbles:true}));
+   document.getElementById('play-convert').click();
+ });
+ await page.waitForFunction(()=>!document.getElementById('play-convert').disabled&&document.getElementById('play-state').textContent.includes('Original intacto'),null,{timeout:30000});
+ const refused=await page.evaluate(()=>({id:document.getElementById('play-example').value,code:document.getElementById('play-javascript').value,language:document.getElementById('play-script-language').value,policy:window.__ENGINE__.pageScripting}));
+ assert.equal(refused.id,original);assert.equal(refused.code,source);assert.equal(refused.language,'javascript');
+ assert.deepEqual(refused.policy,{lua:false,javascript:false});assert.equal(posts,2,'Readable refusal cannot perform network work');
+ console.log('READABLE_ASYNC_REFUSAL_NO_FALLBACK_OR_EXECUTION_OK');
+ await page.evaluate(()=>{
+   const mode=document.getElementById('play-convert-strategy');mode.value='fidelity';mode.dispatchEvent(new Event('change',{bubbles:true}));
+   document.getElementById('play-convert').click();
+ });
  try{await page.waitForFunction(()=>!document.getElementById('play-run').disabled&&document.getElementById('play-state').textContent!=='Convirtiendo…',null,{timeout:30000});}
  catch(error){console.error('Converter state',await page.evaluate(()=>({state:document.getElementById('play-state').textContent,run:document.getElementById('play-run').disabled,convert:document.getElementById('play-convert').disabled,language:document.getElementById('play-script-language').value})));throw error;}
  const generated=await page.evaluate(()=>({state:document.getElementById('play-state').textContent,code:document.getElementById('play-lua').value,selection:document.getElementById('play-example').value,language:document.getElementById('play-script-language').value,policy:window.__ENGINE__.pageScripting}));
  assert.equal(generated.language,'lua',generated.state);
  assert.notEqual(generated.selection,original);assert.match(generated.code,/J.installAuroraAsyncHost/);
- assert.deepEqual(generated.policy,{lua:false,javascript:false});
+ assert.deepEqual(generated.policy,{lua:false,javascript:false});assert.equal(posts,2);
+ // A saved fidelity async copy must remain static when the document is reopened.
+ await page.goto(base+'playground.html',{waitUntil:'domcontentloaded',timeout:30000});
+ await page.waitForFunction(()=>!document.getElementById('play-run').disabled&&window.__ENGINE__?.ready&&document.getElementById('play-state').textContent.includes('pulsa Ejecutar'),null,{timeout:30000});
+ const reopened=await page.evaluate(()=>{const work=JSON.parse(localStorage.getItem('aurora-playground-workspace-v2'));return {id:document.getElementById('play-example').value,policy:window.__ENGINE__.pageScripting,code:work.drafts.find(d=>d.id===work.active)?.code};});
+ assert.equal(reopened.id,generated.selection);assert.equal(reopened.code.runtime,'jsrt-async');assert.equal(reopened.code.strategy,'fidelity');
+ assert.deepEqual(reopened.policy,{lua:false,javascript:false});assert.equal(posts,2,'No native network execution before Run');
  await page.evaluate(()=>document.getElementById('play-run').click());
  try{await page.waitForFunction(()=>window.__ENGINE__.consoleEntries.some(e=>e.parts.map(String).join(' ').includes('ASYNC:done')),null,{timeout:30000});}
  catch(error){console.error('Worker converted guest',await logs());throw error;}

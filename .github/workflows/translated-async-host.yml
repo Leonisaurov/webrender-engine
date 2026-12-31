@@ -1,7 +1,7 @@
 name: Native translated async guest qualification
 on:
   push:
-    branches: [preview/seis-async-converter-qualification]
+    branches: [preview/seis-async-converter-qualification, preview/async-readable-qualification]
   workflow_dispatch:
 permissions:
   contents: read
@@ -45,19 +45,45 @@ jobs:
           fi
           bash tests/generate-media-fixtures.sh
       - run: bun run typecheck
+      - name: Verify existing Canvas 2D unit and served legacy browser lifecycle
+        run: |
+          node --test tests/graphics-canvas2d-unit.mjs
+          node scripts/build.mjs --minify
+          export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
+          export BASE_URL=http://127.0.0.1:18390 GRAPHICS_OUT=artifacts/canvas-converter/legacy-js
+          python3 -m http.server 18390 --bind 127.0.0.1 --directory dist > "$RUNNER_TEMP/canvas-server.log" 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" || true' EXIT
+          for i in $(seq 1 40); do curl -fsS "$BASE_URL/" >/dev/null 2>&1 && break; sleep 0.2; done
+          node tests/graphics-canvas2d.mjs
       - run: node scripts/build-pages-preview.mjs
+        id: pages_build
       - name: Native guest comparison and policy-constrained local network
+        if: ${{ !cancelled() && steps.pages_build.outcome == 'success' }}
         run: |
           export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
           "$CHROMIUM_PATH" --version
           node tests/pages-async-host-smoke.mjs
+      - name: Readable conversion in actual Playground guests
+        if: ${{ !cancelled() && steps.pages_build.outcome == 'success' }}
+        run: |
+          export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
+          node tests/pages-readable-converter-smoke.mjs
       - name: Existing preview and converter regression smoke
+        if: ${{ !cancelled() && steps.pages_build.outcome == 'success' }}
         run: |
           export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
           node tests/pages-preview-smoke.mjs
           node tests/pages-sunny-cluck-polish-smoke.mjs
           node tests/pages-converter-smoke.mjs
-          node --test tests/graphics-canvas2d-unit.mjs
-          node tests/graphics-canvas2d.mjs
           node tests/pages-native-lua-canvas-smoke.mjs
           node tests/pages-canvas-converter-smoke.mjs
+      - name: Retain exact combined UI and Canvas evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: aurora-async-readable-node24-evidence
+          path: |
+            artifacts/readable-converter
+            artifacts/canvas-converter
+          if-no-files-found: warn

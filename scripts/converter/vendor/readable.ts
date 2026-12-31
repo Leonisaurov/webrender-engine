@@ -1,0 +1,491 @@
+/**
+ * Optional, deliberately conservative source-to-source emitter.
+ * It does not replace the exact emitters or their runtimes. Every direct
+ * conversion must prove its operands/variables stay within the common domain.
+ * Unknown semantics fail the ENTIRE conversion, never emit partial code.
+ */
+import { Parser, type Expr, type Stat } from "./parser.ts";
+import { parseJs, type JExpr, type JStat, type JFn } from "./jsParser.ts";
+import { tokenize, fromBytes, toBytes, type SourceComment } from "./lexer.ts";
+import { tokenizeJs } from "./jsLexer.ts";
+
+export type ReadableLanguage = "lua" | "javascript";
+export type ReadableResult =
+  | { ok: true; code: string; strategy: "readable"; diagnostics: [] }
+  | { ok: false; code: null; strategy: "readable"; diagnostics: { code: string; line: number; message: string }[] };
+
+type Int = { k: "int"; lo: number; hi: number };
+type Fact = Int | { k: "bool" } | { k: "str"; ascii: boolean }
+  | { k: "array"; items: Fact[] } | { k: "record"; fields: Map<string, Fact> }
+  | { k: "fn"; result: Fact };
+type Val = { code: string; fact: Fact };
+type Binding = { fact: Fact; constant: boolean };
+const INT = (n: number): Int => range(n, n);
+const BOOL: Fact = { k: "bool" };
+const jsReserved = new Set(("await break case catch class const continue debugger default delete do else enum export extends false finally for function if implements import in instanceof interface let new null package private protected public return static super switch this throw true try typeof var void while with yield eval arguments").split(" "));
+const luaReserved = new Set(("and break do else elseif end false for function goto if in local nil not or repeat return then true until while _ENV").split(" "));
+const reserved = new Set([...jsReserved, ...luaReserved, "print", "console", "Math", "io", "tostring", "undefined", "NaN", "Infinity"]);
+const protoKeys = new Set(["__proto__", "prototype", "constructor", "__index", "__newindex", "__len", "__metatable"]);
+const ident = /^[A-Za-z_][A-Za-z0-9_]*$/;
+class Refusal extends Error {
+  code: string;
+  line: number;
+  constructor(code: string, line: number, message: string) {
+    super(message); this.code = code; this.line = line;
+  }
+}
+function refuse(code: string, message: string, line = 1): never {
+  throw new Refusal(code, line, message);
+}
+function range(lo: number, hi: number): Int {
+  if (!Number.isSafeInteger(lo) || !Number.isSafeInteger(hi) || lo > hi)
+    refuse("integer-precision", "Integer range is not provably exact in both runtimes.");
+  return { k: "int", lo, hi };
+}
+function asInt(f: Fact): Int {
+  if (f.k !== "int") refuse("numeric-coercion", "Only proven safe integers can use direct numeric operators.");
+  return f;
+}
+function asBool(f: Fact): void {
+  if (f.k !== "bool") refuse("truthiness", "Conditions and logical operators require actual booleans; Lua and JavaScript truthiness differ.");
+}
+function keyName(name: string): string {
+  if (protoKeys.has(name)) refuse("prototype-metatable", "Prototype and metatable-related properties are not directly portable.");
+  return name;
+}
+function luaString(text: string): string {
+  // JSON escapes for controls like NUL are not Lua escapes. Use Lua hexadecimal.
+  return '"' + text.replace(/[\x00-\x1f\x7f"\\]/g, c => c === '"' || c === "\\" ? "\\" + c :
+    c === "\n" ? "\\n" : c === "\r" ? "\\r" : c === "\t" ? "\\t" :
+      "\\x" + c.charCodeAt(0).toString(16).padStart(2, "0")) + '"';
+}
+function validString(s: string): Fact {
+  if (new TextDecoder().decode(new TextEncoder().encode(s)) !== s) refuse("string-encoding", "Unpaired surrogate or binary string is not portable as Unicode text.");
+  return { k: "str", ascii: /^[\x00-\x7f]*$/.test(s) };
+}
+function merge(a: Fact, b: Fact): Fact {
+  if (a.k === "int" && b.k === "int") return range(Math.min(a.lo, b.lo), Math.max(a.hi, b.hi));
+  if (a.k === "str" && b.k === "str") return { k: "str", ascii: a.ascii && b.ascii };
+  if (a.k === "bool" && b.k === "bool") return BOOL;
+  if (a === b) return a;
+  refuse("branch-types", "Branches assign incompatible or unproven values to a binding.");
+}
+function arithmetic(op: string, a: Fact, b: Fact): Int {
+  const x = asInt(a), y = asInt(b);
+  if (op === "+") return range(x.lo + y.lo, x.hi + y.hi);
+  if (op === "-") return range(x.lo - y.hi, x.hi - y.lo);
+  if (op === "*") {
+    if ((x.lo <= 0 && x.hi >= 0 && y.lo < 0) || (y.lo <= 0 && y.hi >= 0 && x.lo < 0))
+      refuse("negative-zero", "Multiplication might produce JavaScript negative zero.");
+    const vals = [x.lo*y.lo,x.lo*y.hi,x.hi*y.lo,x.hi*y.hi];
+    return range(Math.min(...vals),Math.max(...vals));
+  }
+  if (op === "%") {
+    if (x.lo < 0 || y.lo <= 0) refuse("remainder", "Negative operands and zero divisors have different remainder semantics.");
+    return range(0, Math.min(x.hi, y.hi-1));
+  }
+  refuse("numeric-operation", "Division, exponentiation, and bitwise operations need the fidelity runtime.");
+}
+function comparison(op: string, a: Fact, b: Fact): Fact {
+  const primitives = ["int", "str", "bool"];
+  if (!primitives.includes(a.k) || !primitives.includes(b.k))
+    refuse("identity", "Object/table identity, nil and cross-runtime coercions require fidelity.");
+  if (["==", "~=", "===", "!=="].includes(op)) return BOOL;
+  if (a.k === "int" && b.k === "int") return BOOL;
+  if (a.k === "str" && b.k === "str" && a.ascii && b.ascii) return BOOL;
+  refuse("comparison", "Ordered comparisons require integers or ASCII strings; byte and Unicode ordering differ.");
+}
+
+class Emitter {
+  target: ReadableLanguage;
+  comments: SourceComment[];
+  private positions?: WeakMap<Stat, number>;
+  private commentIndex = 0;
+  private lines: string[] = [];
+  private scopes: Map<string, Binding>[] = [new Map()];
+  // In a function body, immutable captured locals are permitted; mutable
+  // captures cannot be assigned a reliable range at unknown call times.
+  private captureDepth: number | null = null;
+  private line = 1;
+  private loopDepth = 0;
+  private functionReturns: Fact | null = null;
+  private returnAllowed = false;
+  constructor(target: ReadableLanguage, comments: SourceComment[], positions?: WeakMap<Stat, number>) {
+    this.target = target; this.comments = comments; this.positions = positions;
+  }
+  private get js() { return this.target === "javascript"; }
+  private put(line: string) { this.lines.push("  ".repeat(this.scopes.length - 1) + line); }
+  private commentThrough(line: number) {
+    while (this.commentIndex < this.comments.length && this.comments[this.commentIndex].line <= line) {
+      const c = this.comments[this.commentIndex++];
+      for (const row of c.text.split(/\r\n|[\n\r\u2028\u2029]/)) this.put((this.js ? "//" : "--") + (row.startsWith(" ") || row === "" ? row : " " + row));
+    }
+  }
+  private at(line?: number) { if (line !== undefined) this.line = line; this.commentThrough(this.line); }
+  private error(code: string, msg: string): never { return refuse(code,msg,this.line); }
+  private push() { this.scopes.push(new Map()); }
+  private pop() { this.scopes.pop(); }
+  private block(body: () => void) { this.push(); body(); this.pop(); }
+  private lookup(name: string): Binding {
+    for (let i = this.scopes.length - 1; i >= 0; i--) {
+      const binding = this.scopes[i].get(name);
+      if (binding) {
+        if (this.captureDepth !== null && i < this.captureDepth && !binding.constant)
+          this.error("mutable-closure", "A mutable closure capture needs fidelity mode.");
+        return binding;
+      }
+    }
+    return this.error("unknown-global", `Unknown or host-specific name "${name}"; use fidelity mode for APIs.`);
+  }
+  private name(name: string) {
+    if (!ident.test(name) || reserved.has(name)) this.error("binding-name", `Binding "${name}" would shadow a helper or is not valid in both languages.`);
+    if (this.scopes.some(scope => scope.has(name))) this.error("shadowing", `Shadowing/redeclaration of "${name}" needs the fidelity scope model.`);
+  }
+  private bind(name: string, fact: Fact, constant: boolean) {
+    this.name(name);
+    this.scopes.at(-1)!.set(name, { fact, constant });
+  }
+  private writable(name: string): Binding {
+    const b = this.lookup(name);
+    if (b.constant || b.fact.k === "fn") this.error("constant-write", `Cannot directly reassign "${name}".`);
+    if (this.loopDepth && !this.scopes.at(-1)!.has(name))
+      this.error("loop-state", "Mutation of outer state in a loop needs range analysis beyond this direct mode.");
+    return b;
+  }
+  private val(code: string, fact: Fact): Val { return { code, fact }; }
+  private str(text: string): Val { return this.val(this.js ? JSON.stringify(text) : luaString(text), validString(text)); }
+  private scalar(v: Val) {
+    if (v.fact.k === "fn") this.error("escaping-function", "Function values may only be called directly in readable mode.");
+    return v;
+  }
+  private unary(op: string, v: Val): Val {
+    if (op === "not" || op === "!") {
+      asBool(v.fact);
+      return this.val(this.js ? `(!${v.code})` : `(not ${v.code})`, BOOL);
+    }
+    if (op === "-" ) {
+      const n = asInt(v.fact);
+      if (n.lo <= 0 && n.hi >= 0) this.error("negative-zero", "JavaScript negative zero is not a Lua integer.");
+      return this.val(`(-${v.code})`,range(-n.hi,-n.lo));
+    }
+    if (op === "#" && v.fact.k === "array") return this.val(`(${v.code}).length`,INT(v.fact.items.length));
+    return this.error("unary", "Unary operator is not in the proven common domain.");
+  }
+  private binary(op: string, a: Val, b: Val): Val {
+    if (op === "and" || op === "or" || op === "&&" || op === "||") {
+      asBool(a.fact); asBool(b.fact);
+      const and = op === "and" || op === "&&";
+      return this.val(`(${a.code} ${this.js ? and ? "&&" : "||" : and ? "and" : "or"} ${b.code})`,BOOL);
+    }
+    if ((op === ".." || op === "+") && a.fact.k === "str" && b.fact.k === "str") {
+      return this.val(`(${a.code} ${this.js ? "+" : ".."} ${b.code})`,{ k:"str", ascii:a.fact.ascii && b.fact.ascii });
+    }
+    if (["+", "-", "*", "%"].includes(op)) return this.val(`(${a.code} ${op} ${b.code})`,arithmetic(op,a.fact,b.fact));
+    if (["==", "~=", "===", "!==", "<", "<=", ">", ">="].includes(op)) {
+      if (!this.js && (op === "==" || op === "~=")) this.error("loose-equality","JavaScript loose equality needs fidelity.");
+      const mapped = this.js ? op === "==" ? "===" : op === "~=" ? "!==" : op : op === "===" ? "==" : op === "!==" ? "~=" : op;
+      return this.val(`(${a.code} ${mapped} ${b.code})`,comparison(op,a.fact,b.fact));
+    }
+    return this.error("operator", `Operator "${op}" requires fidelity mode.`);
+  }
+  private collection(items: Val[], fields?: [string, Val][]): Val {
+    if (fields) {
+      const map = new Map<string,Fact>();
+      const code = fields.map(([k, v]) => {
+        keyName(k); if (map.has(k)) this.error("duplicate-key","Duplicate object/table key.");
+        map.set(k,this.scalar(v).fact);
+        const quoted = this.str(k).code;
+        return ident.test(k)&&!jsReserved.has(k)&&!luaReserved.has(k) ? `${k}${this.js?": ":" = "}${v.code}` : this.js ? `[${quoted}]: ${v.code}` : `[${quoted}] = ${v.code}`;
+      });
+      return this.val(`{ ${code.join(", ")} }`,{k:"record", fields:map});
+    }
+    return this.val(this.js ? `[${items.map(v=>this.scalar(v).code).join(", ")}]` : `{ ${items.map(v=>this.scalar(v).code).join(", ")} }`,{k:"array",items:items.map(v=>v.fact)});
+  }
+  private access(obj: Val, prop: Val, key?: string): Val {
+    if (obj.fact.k === "array") {
+      if (!this.js && key === "length") return this.val(`#(${obj.code})`,INT(obj.fact.items.length));
+      const i = asInt(prop.fact), offset = this.js ? 1 : 0;
+      if (i.lo < offset || i.hi-offset >= obj.fact.items.length) this.error("index-bounds","Array index is not proved in range.");
+      const facts = obj.fact.items.slice(i.lo-offset,i.hi-offset+1);
+      let fact = facts[0]; for (const f of facts.slice(1)) fact = merge(fact,f);
+      // A proven exact value does not imply a pure expression: e.g. f()
+      // may print before returning a constant. Fold only an actual literal.
+      const sub = i.lo === i.hi && /^-?\d+$/.test(prop.code) ? String(i.lo + (this.js ? -1 : 1)) : `(${prop.code} ${this.js ? "-" : "+"} 1)`;
+      // Parenthesize literal collections before indexing in both languages.
+      return this.val(`${ident.test(obj.code)?obj.code:`(${obj.code})`}[${sub}]`,fact);
+    }
+    if (obj.fact.k === "record" && key !== undefined) {
+      const fact = obj.fact.fields.get(keyName(key));
+      if (!fact) this.error("missing-key","Unknown record key; missing properties differ between runtimes.");
+      const base=ident.test(obj.code)?obj.code:`(${obj.code})`;
+      return this.val(ident.test(key)&&!jsReserved.has(key)&&!luaReserved.has(key)?`${base}.${key}`:`${base}[${this.str(key).code}]`,fact);
+    }
+    return this.error("table-index","Only dense arrays and statically known data-record fields are directly portable.");
+  }
+  private directCall(name: string, args: Val[]): Val {
+    const f = this.lookup(name).fact;
+    if (f.k !== "fn" || args.length) this.error("unknown-call","Only locally proven zero-argument single-return functions can be called directly.");
+    return this.val(`${name}()`,f.result);
+  }
+  private print(args: Val[]): string {
+    // Native print has tab separators; console.log has spaces and formatter
+    // semantics. Build exactly one argument for multiple values; no coercion of
+    // unknown/user-defined objects. Single-argument output is natural.
+    for (const v of args) if (!["int","str","bool"].includes(v.fact.k)) this.error("print-value","Printing a non-scalar requires fidelity.");
+    if (!args.length) return this.js ? 'console.log("");' : 'print("")';
+    if (this.js) {
+      if (args.length === 1) return `console.log(${args[0].code});`;
+      return `console.log([${args.map(v=>v.code).join(", ")}].join("\\t"));`;
+    }
+    if (args.length === 1) return `print(${args[0].code})`;
+    if (args[0].fact.k === "str") this.error("console-format","JavaScript console format strings can interpret later arguments; use fidelity.");
+    return `print(${args.map(v=>`tostring(${v.code})`).join(' .. " " .. ')})`;
+  }
+  private luaExpr(e: Expr): Val {
+    switch (e.k) {
+      case "number":
+        if (typeof e.v !== "bigint" || !Number.isSafeInteger(Number(e.v))) this.error("integer-precision","Lua floats and integers outside JS's safe range require fidelity.");
+        return this.val(String(e.v),INT(Number(e.v)));
+      case "string": {
+        const s = fromBytes(e.v);
+        if (toBytes(s) !== e.v) this.error("string-encoding","Non-UTF8 Lua byte string needs fidelity.");
+        return this.str(s);
+      }
+      case "true": case "false": return this.val(e.k,BOOL);
+      case "var": return this.val(e.name,this.lookup(e.name).fact);
+      case "paren": { const v = this.luaExpr(e.e); return this.val(`(${v.code})`,v.fact); }
+      case "un": return this.unary(e.op,this.luaExpr(e.e));
+      case "bin": return this.binary(e.op,this.luaExpr(e.l),this.luaExpr(e.r));
+      case "and": case "or": return this.binary(e.k,this.luaExpr(e.l),this.luaExpr(e.r));
+      case "table": {
+        if (e.items.every(x=>x.key === null)) return this.collection(e.items.map(x=>this.luaExpr(x.value)));
+        if (e.items.every(x=>x.key?.k === "string")) return this.collection([],e.items.map(x=>[fromBytes((x.key as Extract<Expr,{k:"string"}>).v),this.luaExpr(x.value)]));
+        return this.error("table-shape","Mixed, sparse or dynamic-key Lua tables require fidelity.");
+      }
+      case "index": return this.access(this.luaExpr(e.obj),this.luaExpr(e.key),e.key.k === "string" ? fromBytes(e.key.v) : undefined);
+      case "call":
+        if (e.fn.k === "var") return this.directCall(e.fn.name,e.args.map(v=>this.luaExpr(v)));
+        return this.error("unknown-call","Dynamic and host function calls require fidelity.");
+      default: return this.error("lua-expression",`Lua expression "${e.k}" needs fidelity (nil, varargs, multiple returns, methods and functions are not guessed).`);
+    }
+  }
+  private jsExpr(e: JExpr): Val {
+    switch (e.k) {
+      case "num": return this.val(String(e.v),INT(e.v));
+      case "str": return this.str(e.v);
+      case "bool": return this.val(String(e.v),BOOL);
+      case "name": return this.val(e.name,this.lookup(e.name).fact);
+      case "paren": { const v = this.jsExpr(e.e); return this.val(`(${v.code})`,v.fact); }
+      case "un": return this.unary(e.op,this.jsExpr(e.e));
+      case "bin": case "logic": return this.binary(e.op,this.jsExpr(e.l),this.jsExpr(e.r));
+      case "arr":
+        if (e.items.some(x=>x.spread || x.hueco)) this.error("array-holes","Sparse arrays and spreads require fidelity.");
+        return this.collection(e.items.map(x=>this.jsExpr(x.e)));
+      case "obj": {
+        const fields: [string,Val][] = [];
+        for (const p of e.props) {
+          if (p.kind !== "prop" || p.computed || p.key.k !== "str") this.error("object-shape","Accessors, computed keys, methods and nonliteral keys need fidelity.");
+          fields.push([p.key.v,this.jsExpr(p.value)]);
+        }
+        return this.collection([],fields);
+      }
+      case "member":
+        if (e.optional) this.error("optional-chain","Optional chaining needs fidelity.");
+        return this.access(this.jsExpr(e.obj),e.computed ? this.jsExpr(e.prop) : this.str(e.prop.k === "str" ? e.prop.v : ""),e.prop.k === "str" ? e.prop.v : undefined);
+      case "call":
+        if (!e.optional && e.callee.k === "name" && !e.args.some(x=>x.spread)) return this.directCall(e.callee.name,e.args.map(x=>this.jsExpr(x.e)));
+        return this.error("unknown-call","Host calls, receivers, callbacks and async require fidelity.");
+      default: return this.error("js-expression",`JS expression "${e.k}" needs fidelity (null/undefined, BigInt, coercion, async and APIs are not guessed).`);
+    }
+  }
+  private snapshot() { return this.scopes.map(scope=>new Map([...scope].map(([k,b])=>[k,{...b}]))); }
+  private branch(condition: Val, consequent: () => void, alternate: (() => void) | null) {
+    asBool(condition.fact);
+    const before = this.snapshot();
+    this.put(this.js ? `if (${condition.code}) {` : `if ${condition.code} then`);
+    this.block(consequent);
+    const yes = this.snapshot();
+    this.scopes = before.map(s=>new Map([...s].map(([k,b])=>[k,{...b}])));
+    if (alternate) { this.put(this.js ? "} else {" : "else"); this.block(alternate); }
+    const no = this.snapshot();
+    this.put(this.js ? "}" : "end");
+    for (let i=0;i<this.scopes.length;i++) for (const [k,b] of this.scopes[i]) b.fact = merge(yes[i].get(k)!.fact,no[i].get(k)!.fact);
+  }
+  private write(names: string[], values: Val[]) {
+    if (names.length!==values.length || new Set(names).size!==names.length) this.error("multi-assignment","Unequal or repeated assignment targets need fidelity.");
+    const binds=names.map(n=>this.writable(n));
+    values.forEach((v,i)=>binds[i].fact=this.scalar(v).fact);
+    this.put(this.js ? names.length===1 ? `${names[0]} = ${values[0].code};` : `[${names.join(", ")}] = [${values.map(v=>v.code).join(", ")}];` :
+      `${names.join(", ")} = ${values.map(v=>v.code).join(", ")}`);
+  }
+  private decl(names: string[], values: Val[], constants: boolean[]) {
+    if (names.length!==values.length || new Set(names).size!==names.length) this.error("multi-return","Missing values or multiple-return expansion needs fidelity.");
+    names.forEach((n,i)=>this.bind(n,this.scalar(values[i]).fact,constants[i]));
+    if (this.js) {
+      // Destructuring keeps simultaneous evaluation, not sequential JS binding init.
+      if (constants.some(c=>c !== constants[0])) this.error("mixed-const","Mixed const/mutable declaration requires fidelity.");
+      this.put(names.length===1 ? `${constants[0]?"const":"let"} ${names[0]} = ${values[0].code};` :
+        `${constants[0]?"const":"let"} [${names.join(", ")}] = [${values.map(v=>v.code).join(", ")}];`);
+    } else this.put(`local ${names.map((n,i)=>n+(constants[i]?" <const>":"")).join(", ")} = ${values.map(v=>v.code).join(", ")}`);
+  }
+  private numericLoop(name: string, start: Val, end: Val, step: number, body: () => void) {
+    const a=asInt(start.fact), b=asInt(end.fact);
+    if (a.lo !== a.hi || b.lo !== b.hi || !Number.isSafeInteger(step) || step === 0) this.error("loop-range","Loop bounds and step must be exact integers.");
+    const finish = b.hi + step;
+    if (!Number.isSafeInteger(finish) || Math.abs(b.hi-a.lo) > 1000000) this.error("loop-range","Loop counter range is too large or might lose integer precision.");
+    this.name(name);
+    // Bounds must be literals in generated JS to preserve Lua's once-only evaluations;
+    // the proven exact values are substituted only when not already literal.
+    if (this.js) this.put(`for (let ${name} = ${start.code}; ${name} ${step>0?"<=":">="} ${b.hi}; ${name}${step===1?"++":step===-1?"--":step>0?` += ${step}`:` -= ${-step}`}) {`);
+    else this.put(`for ${name} = ${start.code}, ${end.code}${step===1?"":`, ${step}`} do`);
+    this.loopDepth++;
+    this.block(()=>{ this.bind(name,range(Math.min(a.lo,b.lo),Math.max(a.hi,b.hi)),true); body(); });
+    this.loopDepth--;
+    this.put(this.js?"}":"end");
+  }
+  private luaStat(s: Stat) {
+    this.at(this.positions?.get(s) ?? ("line" in s ? s.line : undefined));
+    switch (s.k) {
+      case "local":
+        if (s.attribs.some(a=>a==="close")) this.error("to-be-closed","<close> requires fidelity.");
+        if (s.exprs.length===1 && s.exprs[0].k==="func" && s.names.length===1) {
+          const f=s.exprs[0]; if (f.params.length||f.vararg) this.error("function-parameters","Parameters/varargs are not proven scalar.");
+          this.functionDecl(s.names[0],()=>f.body.forEach(x=>this.luaStat(x)),f.body.at(-1)?.k==="return"); return;
+        }
+        this.decl(s.names,s.exprs.map(e=>this.luaExpr(e)),s.attribs.map(a=>a==="const")); return;
+      case "assign":
+        if (s.targets.some(e=>e.k!=="var")) this.error("mutation","Indexed/table mutation needs alias analysis.");
+        this.write(s.targets.map(e=>(e as Extract<Expr,{k:"var"}>).name),s.exprs.map(e=>this.luaExpr(e))); return;
+      case "call":
+        if (s.e.k==="call" && s.e.fn.k==="var" && s.e.fn.name==="print") { this.put(this.print(s.e.args.map(e=>this.luaExpr(e)))); return; }
+        this.put(this.luaExpr(s.e).code+";"); return;
+      case "do": this.put("{"); this.block(()=>s.body.forEach(e=>this.luaStat(e))); this.put("}"); return;
+      case "if": {
+        const visit=(i:number):void=>{const b=s.branches[i];this.branch(this.luaExpr(b.cond),()=>b.body.forEach(x=>this.luaStat(x)),i+1<s.branches.length?()=>visit(i+1):s.orelse?()=>s.orelse!.forEach(x=>this.luaStat(x)):null);}; visit(0);return;
+      }
+      case "fornum": {
+        const literal=(e:Expr)=>e.k==="number"||(e.k==="un"&&e.op==="-"&&e.e.k==="number");
+        if(!literal(s.to)||(s.step&&!literal(s.step)))this.error("loop-range","Lua bound and step must be literal to preserve once-only evaluation.");
+        const step=s.step?asInt(this.luaExpr(s.step).fact):INT(1);
+        if(step.lo!==step.hi)this.error("loop-range","Variable loop step requires fidelity.");
+        this.numericLoop(s.name,this.luaExpr(s.from),this.luaExpr(s.to),step.lo,()=>s.body.forEach(x=>this.luaStat(x))); return;
+      }
+      case "break": if(!this.loopDepth)this.error("break","Break must be in a loop."); this.put("break;");return;
+      case "return":
+        if(s.exprs.length!==1 || !this.returnAllowed)this.error("multiple-return","Only direct single-return functions are supported.");
+        this.returnValue(this.luaExpr(s.exprs[0]));return;
+      default: this.error("lua-statement",`Statement "${s.k}" requires fidelity.`);
+    }
+  }
+  private functionDecl(name:string,body:()=>void,endsReturn:boolean) {
+    if(!endsReturn || this.captureDepth!==null || this.loopDepth) this.error("function-shape","Only standalone zero-argument functions ending in one return are direct.");
+    this.name(name);
+    const oldDepth=this.captureDepth, oldReturn=this.functionReturns, oldAllowed=this.returnAllowed;
+    this.put(this.js?`const ${name} = function() {`:`local ${name} <const> = function()`);
+    this.captureDepth=this.scopes.length; this.functionReturns=null; this.returnAllowed=true;
+    this.block(body);
+    const result=this.functionReturns;
+    this.captureDepth=oldDepth;this.functionReturns=oldReturn;this.returnAllowed=oldAllowed;
+    if(!result)this.error("function-return","Function lacks a proven return.");
+    this.put(this.js?"};":"end");
+    this.bind(name,{k:"fn",result},true);
+  }
+  private returnValue(v:Val) {
+    if(!this.returnAllowed || this.scopes.length!==this.captureDepth!+1 || this.functionReturns)
+      this.error("function-return","Nested/branch/multiple returns require fidelity.");
+    this.functionReturns=this.scalar(v).fact;
+    this.put(`return ${v.code}${this.js?";":""}`);
+  }
+  private jsFunction(name:string,f:JFn) {
+    if(f.async||f.generator||f.params.length||f.usaThis||f.usaArguments||f.method||f.name&&f.name!==name) this.error("function-shape","Async, generators, receivers and parameter functions need fidelity.");
+    const b=f.body;
+    this.functionDecl(name,()=>{if(Array.isArray(b))b.forEach(x=>this.jsStat(x));else this.returnValue(this.jsExpr(b));},!Array.isArray(b)||b.at(-1)?.k==="return");
+  }
+  private jsStat(s:JStat) {
+    this.at(s.line);
+    switch(s.k) {
+      case "decl": {
+        if(s.kind==="var")this.error("hoisting","var hoisting needs fidelity.");
+        if(s.decls.length===1&&s.decls[0].id.k==="name"&&s.decls[0].init?.k==="fn") {
+          if(s.kind!=="const")this.error("function-binding","Mutable function binding needs fidelity.");
+          this.jsFunction(s.decls[0].id.name,s.decls[0].init);return;
+        }
+        // The JS grammar initializes separate declarations sequentially.
+        // Emit separate locals to retain that order.
+        for(const d of s.decls) {
+          if(d.id.k==="arr"&&d.init?.k==="arr"&&d.id.items.every(x=>x?.k==="name")&&!d.init.items.some(x=>x.spread||x.hueco)&&d.id.items.length===d.init.items.length) {
+            this.decl(d.id.items.map(x=>(x as {k:"name";name:string}).name),d.init.items.map(x=>this.jsExpr(x.e)),d.id.items.map(()=>s.kind==="const"));continue;
+          }
+          if(d.id.k!=="name"||!d.init)this.error("binding-pattern","Uninitialized, rest/object or dynamic destructuring needs fidelity.");
+          this.decl([d.id.name],[this.jsExpr(d.init)],[s.kind==="const"]);
+        } return;
+      }
+      case "expr": {
+        const e=s.e;
+        if(e.k==="assign"&&e.target.k==="name"&&e.op==="="){this.write([e.target.name],[this.jsExpr(e.value)]);return;}
+        if(e.k==="assign"&&e.target.k==="name"&&["+=","-=","*=","%="].includes(e.op)) {this.write([e.target.name],[this.binary(e.op[0],this.jsExpr(e.target),this.jsExpr(e.value))]);return;}
+        if(e.k==="upd"&&e.e.k==="name"){this.write([e.e.name],[this.binary(e.op==="++"?"+":"-",this.jsExpr(e.e),this.val("1",INT(1)))]);return;}
+        if(e.k==="call"&&!e.optional&&!e.args.some(x=>x.spread)&&e.callee.k==="member"&&!e.callee.optional&&!e.callee.computed&&e.callee.obj.k==="name"&&e.callee.obj.name==="console"&&e.callee.prop.k==="str"&&e.callee.prop.v==="log"){
+          this.put(this.print(e.args.map(x=>this.jsExpr(x.e))));return;
+        }
+        if(e.k!=="call")this.error("expression-statement","Only assignment and known calls can be direct statements.");
+        this.put(this.jsExpr(e).code);return;
+      }
+      case "block": this.put("do");this.block(()=>s.body.forEach(x=>this.jsStat(x)));this.put("end");return;
+      case "if": this.branch(this.jsExpr(s.c),()=>this.jsBody(s.then),s.alt?()=>this.jsBody(s.alt!):null);return;
+      case "for": {
+        const d=s.init,t=s.test,u=s.update;
+        if(d?.k!=="decl"||d.kind!=="let"||d.decls.length!==1||d.decls[0].id.k!=="name"||!d.decls[0].init||t?.k!=="bin"||t.l.k!=="name"||u?.k!=="upd"||u.e.k!=="name")this.error("loop-shape","Only bounded canonical for loops are direct.");
+        const n=d.decls[0].id.name;
+        if(t.l.name!==n||u.e.name!==n||!["<","<=",">",">="].includes(t.op))this.error("loop-shape","Loop counter and bounds do not match.");
+        const step=u.op==="++"?1:-1;
+        if((step>0)!==t.op.startsWith("<"))this.error("loop-shape","Loop direction is not finite.");
+        const end=this.jsExpr(t.r), bound=asInt(end.fact);
+        // Only constant numeric literal bounds, not dynamic values that the loop could change.
+        if(t.r.k!=="num"||bound.lo!==bound.hi)this.error("loop-range","JS loop bound must be a literal, since Lua evaluates once.");
+        const adjust=t.op==="<"?-1:t.op===">"?1:0;
+        this.numericLoop(n,this.jsExpr(d.decls[0].init),this.val(String(bound.lo+adjust),INT(bound.lo+adjust)),step,()=>this.jsBody(s.body));return;
+      }
+      case "break": if(s.label||!this.loopDepth)this.error("break","Labeled break or break outside loop needs fidelity.");this.put("break");return;
+      case "return":
+        if(!s.value||!this.returnAllowed)this.error("function-return","Only direct single-return functions supported.");this.returnValue(this.jsExpr(s.value));return;
+      case "empty": return;
+      // Hoisted declarations are not approximated using Lua local functions.
+      default: this.error("js-statement",`Statement "${s.k}" requires fidelity.`);
+    }
+  }
+  private jsBody(s:JStat) { if(s.k==="block")s.body.forEach(x=>this.jsStat(x));else if(s.k==="decl")this.error("scope","Lexical declaration outside JS block is invalid.");else this.jsStat(s); }
+  runLua(stats:Stat[]) { stats.forEach(s=>this.luaStat(s));return this.finish(); }
+  runJS(stats:JStat[]) { stats.forEach(s=>this.jsStat(s));return this.finish(); }
+  private finish() { this.commentThrough(Infinity);return this.lines.join("\n")+(this.lines.length?"\n":""); }
+  diagnose(e:unknown): never {
+    if(e instanceof Refusal) {if(e.line===1)e.line=this.line;throw e;}
+    throw e;
+  }
+}
+
+/** No evaluation of source; callers may offer fidelity as an explicit fallback. */
+export function translateReadable(source:string, from:ReadableLanguage):ReadableResult {
+  const comments:SourceComment[]=[];
+  let emitter:Emitter|undefined;
+  try {
+    if(source.startsWith("#!"))refuse("shebang","Executable shebang cannot be ported without an explicit host.");
+    if(source.length>262144)refuse("source-limit","Readable input exceeds 256 KiB.");
+    if(from==="lua") {
+      // The fidelity lexer represents byte strings; raw byte escapes and line
+      // terminator normalization cannot be recovered from cooked AST values.
+      if(/\\(?:x[0-9a-fA-F]|[0-9])/.test(source)||source.includes("\r"))refuse("string-encoding","Lua byte escapes and CR normalization require fidelity.");
+      tokenize(source,comments);
+      const positions=new WeakMap<Stat,number>();
+      emitter=new Emitter("javascript",comments,positions);
+      return {ok:true,code:emitter.runLua(new Parser(source,positions).parseChunk()),strategy:"readable",diagnostics:[]};
+    }
+    tokenizeJs(source,comments);
+    emitter=new Emitter("lua",comments);
+    return {ok:true,code:emitter.runJS(parseJs(source).body),strategy:"readable",diagnostics:[]};
+  }catch(e) {
+    try{emitter?.diagnose(e);}catch(x){e=x;}
+    const line=e instanceof Refusal?e.line:typeof e==="object"&&e!==null&&"line" in e?Number(e.line)||1:1;
+    return {ok:false,code:null,strategy:"readable",diagnostics:[{code:e instanceof Refusal?e.code:"parse-error",line,message:e instanceof Error?e.message:String(e)}]};
+  }
+}

@@ -963,7 +963,20 @@ try{
   await page.waitForFunction(()=>window.__ENGINE__.document.getElementById('training-info').textContent.startsWith('Nivel 1'),null,{timeout:5000});
   assert.equal(await stat('training-price'),'234 clavos');
   console.log('PLAYGROUND_CLAVOPOLIS_CREW_COST_OK');
-  // Measure actual Lua-driven swing duration at base and upgraded cadence.
+  // The previous uncontrolled wall-clock ratio was not reproducible: the
+  // exact same game source on two independently staged branches measured
+  // 577.79/584.23ms and 615.49/562.25ms with a trained crew running. Separate
+  // gameplay cadence from worker render/save and host timer-delivery delay.
+  // Use a fresh deterministic non-completing stroke fixture, with precision
+  // maxed and no workers, while retaining the real speed purchase sequence.
+  await page.evaluate(()=>{
+    const field=document.getElementById('play-lua');
+    const body=field.value.replace(/^window\.localStorage:setItem[^\n]*\n/,'');
+    field.value='window.localStorage:setItem("aurora-clavopolis-v3","5000,100,0,0,0,0,20,0,0,100,0,0,0,3,0,0,0,0,0")\n'+body;
+    field.dispatchEvent(new Event('input',{bubbles:true}));document.getElementById('play-run').click();
+  });
+  await page.waitForFunction(()=>window.__ENGINE__?.ready&&window.__ENGINE__.document?.getElementById('accuracy')?.textContent==='100%'&&window.__ENGINE__.document?.getElementById('worker-count')?.textContent==='Sin contratar'&&!document.getElementById('play-run').disabled,null,{timeout:30000});
+  assert.equal(await stat('depth-progress'),'0 / 100');assert.equal(await stat('power'),'20');
   const timedSwing=async()=>{
     await page.waitForFunction(()=>Number(window.__ENGINE__.document.getElementById('stamina-label').textContent.split(' / ')[0])>=9,null,{timeout:10000});
     const start=performance.now();
@@ -971,16 +984,58 @@ try{
     await page.waitForFunction(()=>window.__ENGINE__.document.getElementById('strike').getAttribute('data-swing')==='idle',null,{timeout:4000});
     return performance.now()-start;
   };
+  // Observe the real engine scheduler, not an edited game or simulated timer.
+  // Each native Lua timeout is still delivered through its original callback.
+  const tracedSwing=async(expectedDelays)=>{
+    await page.evaluate(()=>{
+      const e=window.__ENGINE__;
+      const original=e.scheduleTimeout,trace=[];
+      e.__cadenceTrace={original,trace,hadOwn:Object.prototype.hasOwnProperty.call(e,'scheduleTimeout')};
+      e.scheduleTimeout=function(fn,delay){
+        const node=e.document.getElementById('strike'),phase=node?.getAttribute('data-swing');
+        if(!['windup','down','impact','return'].includes(phase))return original.call(this,fn,delay);
+        const row={phase,delay,scheduled:performance.now(),fired:null,finished:null,endPhase:null};
+        trace.push(row);
+        return original.call(this,()=>{
+          row.fired=performance.now();
+          try{return fn();}
+          finally{row.finished=performance.now();row.endPhase=node.getAttribute('data-swing');}
+        },delay);
+      };
+    });
+    try{
+      const wallMs=await timedSwing();
+      const trace=await page.evaluate(()=>window.__ENGINE__.__cadenceTrace.trace);
+      assert.deepEqual(trace.map(x=>x.delay),expectedDelays,'Actual native timeout delays for one stroke');
+      assert.deepEqual(trace.map(x=>x.phase),['windup','windup','down','down','down','down','impact','return','return','return']);
+      assert.deepEqual(trace.map(x=>x.endPhase),['windup','down','down','down','down','impact','return','return','return','idle']);
+      assert.ok(trace.every(x=>Number.isFinite(x.fired)&&Number.isFinite(x.finished)&&x.fired>=x.scheduled&&x.finished>=x.fired),'All real native callbacks were delivered once and completed');
+      const programmedMs=trace.reduce((sum,x)=>sum+x.delay,0);
+      const deliveryLatenessMs=trace.reduce((sum,x)=>sum+Math.max(0,x.fired-x.scheduled-x.delay),0);
+      const observedSpanMs=trace.at(-1).finished-trace[0].scheduled;
+      const lagAdjustedDiagnosticMs=observedSpanMs-deliveryLatenessMs;
+      // Raw wall-clock and observed span are reported as measurements. The
+      // diagnostic subtracts only observed timer-delivery lag, and is not
+      // claimed to be end-to-end performance or used as a manufactured pass.
+      return {wallMs,programmedMs,observedSpanMs,deliveryLatenessMs,lagAdjustedDiagnosticMs,delays:trace.map(x=>x.delay),callbackCount:trace.length};
+    }finally{
+      await page.evaluate(()=>{const e=window.__ENGINE__,t=e.__cadenceTrace;if(t){if(t.hadOwn)e.scheduleTimeout=t.original;else delete e.scheduleTimeout;delete e.__cadenceTrace;}});
+    }
+  };
   await page.waitForFunction(()=>window.__ENGINE__.document.getElementById('strike').getAttribute('data-swing')==='idle',null,{timeout:5000});
-  const baseSwing=await timedSwing();
+  const baseSwing=await tracedSwing([45,45,42,42,42,42,100,45,45,45]);
+  assert.equal(await stat('depth-progress'),'20 / 100');
   for(let i=1;i<=6;i++){
     assert.equal(await stat('speed-price'),Math.round(8*2.1**(i-1))+' clavos');
     await gameClick('buy-speed');
     await page.waitForFunction(i=>window.__ENGINE__.document.getElementById('speed-info').textContent.startsWith('Nivel '+i+' ·'),i,{timeout:5000});
   }
-  const fastSwing=await timedSwing();
-  assert.ok(fastSwing < baseSwing*0.9,JSON.stringify({baseSwing,fastSwing}));
-  console.log('PLAYGROUND_CLAVOPOLIS_CADENCE_OK',JSON.stringify({baseSwing,fastSwing}));
+  const fastSwing=await tracedSwing([26,26,24,24,24,24,58,26,26,26]);
+  assert.equal(await stat('depth-progress'),'40 / 100','Both comparison strokes were non-completing hits');
+  assert.equal(baseSwing.programmedMs,493);assert.equal(fastSwing.programmedMs,284);
+  assert.ok(fastSwing.programmedMs<baseSwing.programmedMs*0.9);
+  console.log('PLAYGROUND_CLAVOPOLIS_CADENCE_OK',JSON.stringify({baseSwing,fastSwing,rawWallRatio:fastSwing.wallMs/baseSwing.wallMs}));
+
   // An uninterrupted burst spends stamina even at high cadence, but a rest
   // refills it. Observe the actual guest state rather than a formula alone.
   const energyNow=async()=>Number((await stat('stamina-label')).split(' / ')[0]);

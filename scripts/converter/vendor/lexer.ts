@@ -9,6 +9,8 @@
 
 export type TokKind = "name" | "number" | "string" | "keyword" | "op" | "eof";
 
+export interface SourceComment { line: number; text: string }
+
 export interface Token {
   kind: TokKind;
   text: string;
@@ -130,7 +132,9 @@ export class Lexer {
   line = 1;
   tokens: Token[] = [];
 
-  constructor(src: string) {
+  private comments?: SourceComment[];
+  constructor(src: string, comments?: SourceComment[]) {
+    this.comments = comments;
     // Un `#!` inicial se ignora, como en el intérprete oficial.
     this.src = src.startsWith("#!") ? src.replace(/^#![^\n]*/, "") : src;
   }
@@ -325,10 +329,13 @@ export class Lexer {
         this.advance(2);
         const level = this.longBracketLevel();
         if (level >= 0) {
-          this.readLongString(level, line);
+          const text = this.readLongString(level, line);
+          this.comments?.push({ line, text });
           continue;
         }
+        const start = this.pos;
         while (this.peek() !== "" && this.peek() !== "\n") this.advance();
+        this.comments?.push({ line, text: this.src.slice(start, this.pos) });
         continue;
       }
 
@@ -390,6 +397,6 @@ function parseHexFloat(text: string): number {
   return (intPart + frac) * 2 ** exp;
 }
 
-export function tokenize(src: string): Token[] {
-  return new Lexer(src).tokenize();
+export function tokenize(src: string, comments?: SourceComment[]): Token[] {
+  return new Lexer(src, comments).tokenize();
 }

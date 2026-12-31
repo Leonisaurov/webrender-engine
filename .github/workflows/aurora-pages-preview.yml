@@ -1,7 +1,7 @@
 name: Aurora Pages preview
 on:
   push:
-    branches: [preview/github-pages, preview/devtools-qualification, preview/converter-qualification, preview/native-lua-canvas-qualification, preview/canvas-converter-qualification]
+    branches: [preview/github-pages, preview/devtools-qualification, preview/converter-qualification, preview/native-lua-canvas-qualification, preview/canvas-converter-qualification, preview/readable-converter-qualification, preview/async-readable-qualification]
   workflow_dispatch:
 permissions:
   contents: read
@@ -57,7 +57,19 @@ jobs:
           for i in $(seq 1 40); do curl -fsS "$BASE_URL/" >/dev/null 2>&1 && break; sleep 0.2; done
           node tests/graphics-canvas2d.mjs
       - run: node scripts/build-pages-preview.mjs
+        id: pages_build
+      - name: Readable conversion in actual Playground guests
+        if: ${{ !cancelled() && steps.pages_build.outcome == 'success' }}
+        run: |
+          export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
+          node tests/pages-readable-converter-smoke.mjs
+      - name: Native translated async guests, Worker and JS1B lifecycle
+        if: ${{ !cancelled() && steps.pages_build.outcome == 'success' }}
+        run: |
+          export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
+          node tests/pages-async-host-smoke.mjs
       - name: Verify the served Pages subpath and Lua interaction
+        if: ${{ !cancelled() && steps.pages_build.outcome == 'success' }}
         run: |
           export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
           "$CHROMIUM_PATH" --version
@@ -72,6 +84,13 @@ jobs:
         with:
           name: aurora-canvas-converter-evidence
           path: artifacts/canvas-converter
+          if-no-files-found: warn
+      - name: Retain readable conversion UI evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: aurora-readable-converter-evidence
+          path: artifacts/readable-converter
           if-no-files-found: warn
       - if: github.ref == 'refs/heads/preview/github-pages'
         uses: actions/upload-pages-artifact@v3
