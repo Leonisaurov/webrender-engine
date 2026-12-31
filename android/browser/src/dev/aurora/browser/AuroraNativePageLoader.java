@@ -208,6 +208,11 @@ final class AuroraNativePageLoader implements AutoCloseable {
                         throw new IllegalStateException("Aurora returned no JSON display-list payload");
                     }
                     displayList = DisplayList.parse(json);
+                    if (graphicsMeasured) {
+                        String prefix = json.substring(0, Math.min(160, json.length()));
+                        android.util.Log.i("AURORA_GRAPHICS_JSON_TRACE", "mode=" + frameOutputMode
+                                + " parsedFrameId=" + displayList.frameId + " payloadPrefix=" + prefix);
+                    }
                     if (graphicsMeasured && displayList.frameId <= 0) {
                         String prefix = json.substring(0, Math.min(160, json.length()));
                         throw new IllegalStateException("Measured JSON mode " + frameOutputMode
