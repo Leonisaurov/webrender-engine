@@ -1138,6 +1138,9 @@ public final class QuickJsInstrumentation extends Instrumentation {
             if (!waitForSurfaceText(surface, "CLASSLIST_READY", 20)) {
                 throw new AssertionError("JS-1D DOMTokenList native input fixture did not become ready: " + surfaceTextSummary(surface));
             }
+            if (!surfaceTextSummary(surface).contains("CLASSLIST_READY | idle")) {
+                throw new AssertionError("JS-1D negative input control fired before MotionEvent: " + surfaceTextSummary(surface));
+            }
             float domTokenDensity = surface.getResources().getDisplayMetrics().density;
             long domTokenInputTime = android.os.SystemClock.uptimeMillis();
             runOnMainSync(() -> {

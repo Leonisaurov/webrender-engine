@@ -13,10 +13,12 @@ try {
     const button=document.createElement('button'); button.textContent='JS1D_INPUT_READY';
     button.style.cssText='position:fixed;left:10px;top:10px;width:120px;height:40px;z-index:9999';
     document.body.appendChild(button); globalThis.__js1dOrder=[]; globalThis.__js1dResult='pending';
-    button.addEventListener('click',()=>{button.classList.add('trusted-hit'); Promise.resolve().then(()=>__js1dOrder.push('promise'));
+    button.addEventListener('pointerdown',()=>{button.classList.add('trusted-hit'); Promise.resolve().then(()=>__js1dOrder.push('promise'));
       queueMicrotask(()=>__js1dOrder.push('microtask')); setTimeout(()=>{__js1dResult=JSON.stringify({className:button.className,order:__js1dOrder});},0);
       throw new Error('JS1D expected callback diagnostic');},{once:true});
   })()`));
+  assert.equal(await page.evaluate(() => window.__ENGINE__.scriptRuntime.evalScript('globalThis.__js1dResult')), 'pending',
+    'the guest listener must remain idle before trusted input');
   const point = await page.evaluate(() => { const e=window.__ENGINE__,rect=e.canvas.getBoundingClientRect(); return {x:rect.left+30*rect.width/e.viewport.width,y:rect.top+25*rect.height/e.viewport.height}; });
   await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...point, button: 'left', clickCount: 1 });
   await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...point, button: 'left', clickCount: 1 });
