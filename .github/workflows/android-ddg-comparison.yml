@@ -9,7 +9,11 @@ permissions:
 
 jobs:
   quickjs-native:
-    name: Build and instrument QuickJS-NG APKs
+    name: Build and instrument QuickJS-NG APKs (${{ matrix.suite }})
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [ddg, regular]
     runs-on: ubuntu-24.04
     timeout-minutes: 45
 
@@ -143,8 +147,8 @@ jobs:
           sudo udevadm trigger --name-match=kvm
           test -e /dev/kvm
 
-      - name: Cold boot DDG and native comparison
-        id: regular_hardware
+      - name: Cold boot native ${{ matrix.suite }} suite
+        id: hardware
         if: always() && steps.package_apks.outcome == 'success' && steps.verify_apks.outcome == 'success'
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
@@ -156,28 +160,13 @@ jobs:
           force-avd-creation: true
           emulator-options: -no-window -wipe-data -no-snapshot -gpu swangle -noaudio -no-boot-anim -camera-back none
           disable-animations: true
-          script: timeout --foreground 480s bash scripts/run-android-lab-emulator-smoke.sh ddg
-
-      - name: Cold boot full existing Android Playground and Comparison regression
-        id: existing_regular_hardware
-        if: always() && steps.package_apks.outcome == 'success' && steps.verify_apks.outcome == 'success'
-        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
-        with:
-          api-level: 35
-          target: google_apis
-          arch: x86_64
-          avd-name: aurora-native-lab-regression
-          emulator-port: 5556
-          force-avd-creation: true
-          emulator-options: -no-window -wipe-data -no-snapshot -gpu swangle -noaudio -no-boot-anim -camera-back none
-          disable-animations: true
-          script: timeout --foreground 480s bash scripts/run-android-lab-emulator-smoke.sh regular
+          script: timeout --foreground 480s bash scripts/run-android-lab-emulator-smoke.sh ${{ matrix.suite }}
 
       - name: Upload emulator evidence (no APKs)
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: aurora-android-ddg-evidence
+          name: aurora-android-ddg-evidence-${{ matrix.suite }}
           path: |
             android/runtime/build/runtime-smoke/ddg-*.png
             android/runtime/build/runtime-smoke/ddg-*.txt

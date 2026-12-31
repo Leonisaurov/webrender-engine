@@ -485,6 +485,8 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             if(nativeStatus.getText().toString().startsWith("Aurora rendered")) {
                 org.json.JSONObject homeFacts=compatibilityFacts(owner);
                 if(homeFacts!=null) result.putString("liveHomeDocument",homeFacts.toString());
+                View homeCanvas=(View)reflectedField(owner,"surfaceView");
+                if(homeCanvas!=null)result.putString("liveHomeImageCommands",nativeImageTrace(homeCanvas).toString());
             }
             checkDarkAppearance(main,null,"ddg-native-home");
             comparison=openMenu(main,"Comparison",PACKAGE+".ComparisonActivity");
@@ -521,6 +523,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             result.putString("liveNativeChallenge",String.valueOf(challenge));
             org.json.JSONObject facts = nativeResult.contains("Listo") ? compatibilityFacts(screen) : null;
             if(facts!=null)result.putString("liveNativeDocument",facts.toString());
+            result.putString("liveSideImageCommands",nativeImageTrace(canvas).toString());
             boolean homepage=facts!=null && facts.optBoolean("hasDocument") && facts.optInt("searchInputCount")>0 &&
                 facts.optInt("formCount")>0 && facts.optInt("submitControlCount")>0 &&
                 facts.optInt("stylesheetCount")>0 && facts.optInt("scriptEvaluations")==0 &&
@@ -616,11 +619,61 @@ public final class AuroraLabInstrumentation extends Instrumentation {
         finish(code,result);
     }
 
+    private org.json.JSONArray nativeImageTrace(View surface) throws Exception {
+        final org.json.JSONArray result=new org.json.JSONArray();
+        final RuntimeException[] error={null};
+        onMainBounded(()->{
+            try {
+                Object list=surface.getClass().getMethod("getDisplayList").invoke(surface);
+                collectImageTrace(list,0,result,new int[]{0});
+            }catch(Exception failure){error[0]=new RuntimeException(failure);}
+        });
+        if(error[0]!=null)throw error[0];
+        return result;
+    }
+    private void collectImageTrace(Object list,int depth,org.json.JSONArray out,int[] work) throws Exception {
+        if(list==null || depth>10 || out.length()>=40)return;
+        for(Object command:(Iterable<?>)list.getClass().getMethod("commands").invoke(list)){
+            if(++work[0]>10000 || out.length()>=40)return;
+            Class<?> cls=command.getClass();
+            if(!"IMAGE".equals(String.valueOf(cls.getField("operation").get(command))))continue;
+            org.json.JSONObject item=new org.json.JSONObject();item.put("depth",depth);
+            for(String key:new String[]{"x","y","width","height","sourceX","sourceY","sourceWidth","sourceHeight","canvasWidth","canvasHeight","alpha"})
+                item.put(key,cls.getField(key).getFloat(command));
+            Object nested=cls.getField("imageCommands").get(command);
+            item.put("raster",cls.getField("imageId").get(command)!=null);
+            item.put("nested",nested!=null);
+            org.json.JSONArray matrix=new org.json.JSONArray();
+            for(float n:(float[])cls.getField("transform").get(command))matrix.put(n);
+            item.put("transform",matrix);
+            if(nested!=null){
+                int clips=0,paths=0,evenOdd=0,clears=0,commands=0;
+                for(Object child:(Iterable<?>)nested.getClass().getMethod("commands").invoke(nested)){
+                    commands++;Class<?> childClass=child.getClass();String op=String.valueOf(childClass.getField("operation").get(child));
+                    if("CLIP".equals(op))clips++;
+                    if("PATH".equals(op)){paths++;if("EVEN_ODD".equals(String.valueOf(childClass.getField("pathFillType").get(child))))evenOdd++;}
+                    if("CLEAR".equals(op))clears++;
+                }
+                item.put("commands",commands);item.put("paths",paths);item.put("clips",clips);item.put("evenodd",evenOdd);item.put("clears",clears);
+            }
+            out.put(item);
+            if(nested!=null)collectImageTrace(nested,depth+1,out,work);
+        }
+    }
+
     private void verifyNativeSvgBackground(Activity screen,EditText address,View canvas,Bundle result) throws Exception {
         // Deterministic real production HTTP path, without relying on third-party access.
         final java.net.ServerSocket server=new java.net.ServerSocket(0,4,java.net.InetAddress.getByName("127.0.0.1"));
         server.setSoTimeout(500);
         java.util.concurrent.atomic.AtomicInteger svgRequests=new java.util.concurrent.atomic.AtomicInteger();
+        java.util.concurrent.atomic.AtomicInteger pngRequests=new java.util.concurrent.atomic.AtomicInteger();
+        android.graphics.Bitmap icon=android.graphics.Bitmap.createBitmap(21,21,android.graphics.Bitmap.Config.ARGB_8888);
+        android.graphics.Canvas iconCanvas=new android.graphics.Canvas(icon);
+        android.graphics.Paint iconPaint=new android.graphics.Paint();iconPaint.setColor(0xff00aadd);
+        iconPaint.setStyle(android.graphics.Paint.Style.STROKE);iconPaint.setStrokeWidth(3);
+        iconCanvas.drawCircle(9,9,6,iconPaint);iconCanvas.drawLine(13,13,19,19,iconPaint);
+        java.io.ByteArrayOutputStream pngBytes=new java.io.ByteArrayOutputStream();icon.compress(android.graphics.Bitmap.CompressFormat.PNG,100,pngBytes);icon.recycle();
+        final byte[] pngPayload=pngBytes.toByteArray();
         java.util.concurrent.atomic.AtomicBoolean stopped=new java.util.concurrent.atomic.AtomicBoolean();
         Thread host=new Thread(()->{
             while(!stopped.get())try(java.net.Socket socket=server.accept()){
@@ -629,17 +682,31 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                 String line=in.readLine(); if(line==null)continue;
                 String[] parts=line.split(" "); String path=parts.length>=2?parts[1]:"";
                 for(int i=0;i<32;i++){String header=in.readLine();if(header==null||header.isEmpty())break;}
-                boolean svg="/logo.svg".equals(path);
+                boolean svg="/logo.svg".equals(path), png="/icon.png".equals(path), complex="/complex.svg".equals(path);
                 String document="<!doctype html><meta name='viewport' content='width=device-width,initial-scale=1'>"
                     +"<style>body{margin:0;padding:4px;background:#fff}h1{font-size:16px;margin:0}"
                     +".logo{width:64px;height:64px;background-image:url('/logo.svg');background-size:64px 64px;background-repeat:no-repeat}</style>"
                     +"<h1>Native SVG background check</h1><form><input name='q' type='search' placeholder='Search fixture'>"
                     +"<input class='logo' type='submit' value='' aria-label='Submit fixture'></form><img width='64' height='64' src='/logo.svg'>";
+                String pngDocument="<!doctype html><meta name='viewport' content='width=device-width,initial-scale=1'>"
+                    +"<style>body{margin:0;background:#fff}h1{font-size:16px;margin:0;height:24px}"
+                    +".q{position:absolute;left:12px;top:26px;width:140px;height:40px;box-sizing:border-box}"
+                    +".submit{position:absolute;left:170px;top:26px;width:49px;height:40px;box-sizing:border-box;border:0;background:transparent url('/icon.png') no-repeat 50% 50%;background-size:auto}"
+                    +"img{position:absolute;left:20px;top:82px}</style><h1>Native PNG icon check</h1>"
+                    +"<form><input class='q' name='q' placeholder='Search fixture'><input class='submit' type='submit' value=''></form>"
+                    +"<img width='21' height='21' src='/icon.png'>";
+                String complexDocument="<!doctype html><meta name='viewport' content='width=device-width,initial-scale=1'>"
+                    +"<style>body{margin:0;background:#14213d;color:white}h1{font-size:16px;margin:0;height:24px}"
+                    +".logo{position:absolute;left:0;top:26px;width:275px;height:62px;background:no-repeat center/100% url('/complex.svg'),linear-gradient(transparent,transparent)}"
+                    +".small{top:94px;width:220px;height:49.6px}</style><h1>Native clipped SVG check</h1><div class='logo'></div><div class='logo small'></div>";
+                // Original common Linux/Android clip/opacity fixture; no third-party SVG.
+                String complexImage="<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 275 62'><defs><clipPath id='clip'><path clip-rule='evenodd' d='M0 0H275V62H0Z M100 16H175V46H100Z'/></clipPath></defs><g clip-path='url(#clip)'><path fill='#2040d0' fill-rule='evenodd' d='M0 0H275V62H0Z M20 12H70V50H20Z'/><path fill='#f04020' d='M90 8H185V54H90Z'/><g opacity='.8'><path fill='#20d040' d='M185 8H260V50H185Z'/><path fill='#e0c020' d='M205 15H270V55H205Z'/></g></g></svg>";
                 String image="<svg xmlns='http://www.w3.org/2000/svg' width='64' height='64' viewBox='0 0 64 64'><rect width='64' height='64' fill='#ff00ff'/><circle cx='32' cy='32' r='8' fill='#002244'/></svg>";
-                if(svg)svgRequests.incrementAndGet();
-                byte[] payload=(svg?image:document).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                if(svg||complex)svgRequests.incrementAndGet();
+                if(png)pngRequests.incrementAndGet();
+                byte[] payload=png?pngPayload:(complex?complexImage:svg?image:("/complex.html".equals(path)?complexDocument:"/png.html".equals(path)?pngDocument:document)).getBytes(java.nio.charset.StandardCharsets.UTF_8);
                 java.io.OutputStream out=socket.getOutputStream();
-                out.write(("HTTP/1.1 200 OK\r\nContent-Type: "+(svg?"image/svg+xml":"text/html")+"\r\nContent-Length: "+payload.length+"\r\nConnection: close\r\n\r\n").getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+                out.write(("HTTP/1.1 200 OK\r\nContent-Type: "+(png?"image/png":(svg||complex)?"image/svg+xml":"text/html")+"\r\nContent-Length: "+payload.length+"\r\nConnection: close\r\n\r\n").getBytes(java.nio.charset.StandardCharsets.US_ASCII));
                 out.write(payload);out.flush();
             }catch(java.net.SocketTimeoutException wait){}catch(java.io.IOException failure){if(!stopped.get())android.util.Log.w("AuroraLabSmoke","Local SVG fixture host unavailable",failure);}
         },"aurora-svg-fixture");
@@ -663,7 +730,54 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             require(magenta>Math.round(4500*density*density),"Both SVG background and img must reach native Canvas, pixels="+magenta);
             require(svgRequests.get()>0 && svgRequests.get()<=3,"Bounded raw SVG fetch count");
             result.putString("nativeSvg","AURORA_ANDROID_NATIVE_STATIC_SVG_OK magentaPixels="+magenta+" svgRequests="+svgRequests.get());
+            onMainBounded(()->address.setText("http://127.0.0.1:"+server.getLocalPort()+"/png.html"));
+            onMainBounded(()->view(screen,"Compare address",Button.class).performClick());
+            waitForSurface(canvas,"Native PNG icon check",30);
+            checkDarkAppearance(screen,null,"ddg-png-native");
+            result.putString("pngFixtureCommands",nativeImageTrace(canvas).toString());
+            android.graphics.Bitmap pngShot=getUiAutomation().takeScreenshot();
+            Rect pngBounds=new Rect();onMainBounded(()->setScreenBounds(canvas,pngBounds));
+            int submitPixels=countColorInCssRect(pngShot,pngBounds,density,170,26,49,40,0x00aadd);
+            int imagePixels=countColorInCssRect(pngShot,pngBounds,density,20,82,21,21,0x00aadd);
+            pngShot.recycle();
+            require(submitPixels>20 && imagePixels>20 && pngRequests.get()>0,"Native PNG background/IMG pixels: "+submitPixels+"/"+imagePixels+" requests="+pngRequests.get());
+            result.putString("nativePng","AURORA_ANDROID_NATIVE_PNG_SUBMIT_OK submitPixels="+submitPixels+" imgPixels="+imagePixels+" pngRequests="+pngRequests.get());
+            onMainBounded(()->address.setText("http://127.0.0.1:"+server.getLocalPort()+"/complex.html"));
+            onMainBounded(()->view(screen,"Compare address",Button.class).performClick());
+            waitForSurface(canvas,"Native clipped SVG check",30);
+            checkDarkAppearance(screen,null,"ddg-clipped-svg-native");
+            result.putString("clippedSvgCommands",nativeImageTrace(canvas).toString());
+            android.graphics.Bitmap clipShot=getUiAutomation().takeScreenshot();
+            Rect clipBounds=new Rect();onMainBounded(()->setScreenBounds(canvas,clipBounds));
+            int[] expected={0x2040d0,0x14213d,0x14213d,0xf04020,0x20b35d,0xbaa643};
+            int[][] probes={{10,5},{40,30},{130,30},{92,10},{190,20},{220,25}};
+            org.json.JSONArray nativeSamples=new org.json.JSONArray();
+            boolean match=true;
+            for(int row=0;row<2;row++)for(int i=0;i<probes.length;i++){
+                float factor=row==0?1f:.8f;
+                int px=clipBounds.left+Math.round(probes[i][0]*factor*density);
+                int py=clipBounds.top+Math.round(((row==0?26:94)+probes[i][1]*factor)*density);
+                int actual=clipShot.getPixel(px,py)&0xffffff;nativeSamples.put(String.format(java.util.Locale.ROOT,"%06x",actual));
+                match &= closeRgb(actual,expected[i],2);
+            }
+            clipShot.recycle();
+            result.putString("clippedSvgPixels",nativeSamples.toString());
+            require(match,"Native clipped/viewBox-only opacity/evenodd SVG mismatch: "+nativeSamples.toString());
+            result.putString("nativeComplexSvg","AURORA_ANDROID_NATIVE_CLIPPED_SVG_OK 12 interior pixels at natural/downscaled sizes");
         } finally {stopped.set(true);server.close();host.join(1500);}
+    }
+
+    private static boolean closeRgb(int actual,int expected,int tolerance) {
+        return Math.abs((actual>>>16&255)-(expected>>>16&255))<=tolerance &&
+            Math.abs((actual>>>8&255)-(expected>>>8&255))<=tolerance &&
+            Math.abs((actual&255)-(expected&255))<=tolerance;
+    }
+    private static int countColorInCssRect(android.graphics.Bitmap image,Rect bounds,float density,int x,int y,int w,int h,int rgb) {
+        int count=0;
+        for(int py=Math.max(0,bounds.top+Math.round(y*density));py<Math.min(image.getHeight(),bounds.top+Math.round((y+h)*density));py++)
+            for(int px=Math.max(0,bounds.left+Math.round(x*density));px<Math.min(image.getWidth(),bounds.left+Math.round((x+w)*density));px++)
+                if((image.getPixel(px,py)&0xffffff)==rgb)count++;
+        return count;
     }
 
     /** A game's continuous animation need not ever reach Looper idle. */

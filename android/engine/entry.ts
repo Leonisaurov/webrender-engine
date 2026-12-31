@@ -1177,7 +1177,12 @@ host.AuroraAndroid = Object.freeze({
             width: resource?.naturalWidth ?? 0, height: resource?.naturalHeight ?? 0 };
         });
         return { x: rect.left, y: rect.top, width: rect.width, height: rect.height,
-          visibility: style?.get('visibility') ?? 'visible', background };
+          visibility: style?.get('visibility') ?? 'visible',
+          display: style?.get('display') ?? '', opacity: style?.get('opacity') ?? '',
+          backgroundPosition: style?.get('background-position') ?? '',
+          backgroundSize: style?.get('background-size') ?? '',
+          backgroundRepeat: style?.get('background-repeat') ?? '',
+          appearance: style?.get('appearance') ?? '', background };
       } catch { return null; }
     };
     const images = doc?.getElementsByTagName('img') ?? [];
