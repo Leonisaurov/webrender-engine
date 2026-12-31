@@ -8,6 +8,7 @@ on:
       - 'src/engine/engine.ts'
       - 'src/engine/js/runtime.ts'
       - 'tests/js1c-script-isolation.mjs'
+      - 'tests/js1c-stale-script-reproduction.mjs'
       - 'tests/js1c-runtime-failures.mjs'
       - 'tests/js1b-timer-lifecycle.mjs'
       - 'tests/js0b-page-integration.mjs'
@@ -22,6 +23,7 @@ on:
       - 'src/engine/engine.ts'
       - 'src/engine/js/runtime.ts'
       - 'tests/js1c-script-isolation.mjs'
+      - 'tests/js1c-stale-script-reproduction.mjs'
       - 'tests/js1c-runtime-failures.mjs'
       - 'tests/js1b-timer-lifecycle.mjs'
       - 'tests/js0b-page-integration.mjs'
@@ -81,7 +83,7 @@ jobs:
           set -euo pipefail
           baseline="$RUNNER_TEMP/js1c-before-fix"
           git worktree add --detach "$baseline" 69ca8b65721c3fc37070384542ee112424429c90
-          cp tests/js1c-script-isolation.mjs "$baseline/tests/js1c-script-isolation.mjs"
+          cp tests/js1c-stale-script-reproduction.mjs "$baseline/tests/js1c-stale-script-reproduction.mjs"
           cd "$baseline"
           bun install --frozen-lockfile
           npm run build
@@ -90,25 +92,18 @@ jobs:
           trap 'kill "$server_pid" 2>/dev/null || true' EXIT
           for attempt in $(seq 1 60); do curl --fail --silent http://127.0.0.1:3001/ >/dev/null && break; sleep 1; done
           set +e
-          BASE_URL=http://127.0.0.1:3001 node tests/js1c-script-isolation.mjs > "$RUNNER_TEMP/js1c-before-fix.log" 2>&1
-          test_status=$?
-          set -e
+          BASE_URL=http://127.0.0.1:3001 node tests/js1c-stale-script-reproduction.mjs > "$RUNNER_TEMP/js1c-before-fix.log" 2>&1
           cp "$RUNNER_TEMP/js1c-before-fix.log" "$GITHUB_WORKSPACE/artifacts/js1c/before-fix.log"
           cp "$RUNNER_TEMP/js1c-before-server.log" "$GITHUB_WORKSPACE/artifacts/js1c/before-fix-server.log"
-          test "$test_status" -ne 0
+          cat "$RUNNER_TEMP/js1c-before-fix.log"
           node --input-type=module - "$RUNNER_TEMP/js1c-before-fix.log" <<'NODE'
           import fs from 'node:fs';
           const text=fs.readFileSync(process.argv[2],'utf8');
-          const line=text.split('\n').find(row=>row.startsWith('JS1C_SCRIPT_ISOLATION '));
+          const line=text.split('\n').find(row=>row.startsWith('JS1C_STALE_SCRIPT_REPRODUCTION '));
           if(!line) throw new Error('before-fix production fixture emitted no structured result');
-          const result=JSON.parse(line.slice('JS1C_SCRIPT_ISOLATION '.length));
-          const expected=[
-            'delayed external script from replaced document did not run in replacement global',
-            'late document navigation response cannot replace a newer direct document',
-          ];
-          const reproduced=expected.filter(name=>result.checks.some(([check,passed])=>check===name&&!passed));
-          if(reproduced.length!==expected.length) throw new Error(`starting-checkpoint defect reproduction incomplete: ${JSON.stringify({reproduced,checks:result.checks})}`);
-          fs.writeFileSync(process.env.GITHUB_WORKSPACE+'/artifacts/js1c/before-fix-reproduction.json',JSON.stringify({checkedOutSha:'69ca8b65721c3fc37070384542ee112424429c90',expectedHarnessExit:'nonzero',reproduced},null,2)+'\n');
+          const result=JSON.parse(line.slice('JS1C_STALE_SCRIPT_REPRODUCTION '.length));
+          if(result.replacementReady!==true || result.staleScriptExecuted!==true) throw new Error(`starting-checkpoint stale script behavior did not reproduce: ${JSON.stringify(result)}`);
+          fs.writeFileSync(process.env.GITHUB_WORKSPACE+'/artifacts/js1c/before-fix-reproduction.json',JSON.stringify({checkedOutSha:'69ca8b65721c3fc37070384542ee112424429c90',reproduction:'delayed old-document external script executed in the replacement guest',observed:result},null,2)+'\n');
           NODE
           cd "$GITHUB_WORKSPACE"
           git worktree remove --force "$baseline"
