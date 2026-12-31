@@ -1,7 +1,7 @@
 name: Portable fragmented media demux qualification
 on:
   push:
-    branches: [preview/portable-fmp4-qualification, preview/portable-media-demo-integration, preview/portable-media-demo-integration-v2, preview/aurora-wisp-media-integration]
+    branches: [preview/portable-fmp4-qualification, preview/portable-media-demo-integration, preview/portable-media-demo-integration-v2, preview/aurora-wisp-media-integration, preview/ddg-integrated-adaptive-origin-qualification]
   workflow_dispatch:
 permissions:
   contents: read

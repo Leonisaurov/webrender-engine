@@ -1,7 +1,7 @@
 name: Aurora opt-in WISP transport qualification
 on:
   push:
-    branches: [preview/wisp-transport, preview/aurora-wisp-media-integration]
+    branches: [preview/wisp-transport, preview/aurora-wisp-media-integration, preview/ddg-integrated-adaptive-origin-qualification]
   workflow_dispatch:
 permissions:
   contents: read

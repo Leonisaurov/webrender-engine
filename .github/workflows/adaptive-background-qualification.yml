@@ -1,0 +1,31 @@
+name: Adaptive CSS image lifecycle qualification
+on:
+  push:
+    branches: [preview/ddg-adaptive-background-baseline, preview/ddg-adaptive-background-qualification, preview/ddg-integrated-adaptive-origin-qualification]
+permissions:
+  contents: read
+jobs:
+  characterize:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.5'
+      - run: bun install --frozen-lockfile
+      - name: Adaptive CSS URL lifecycle in browser-hosted Aurora
+        run: |
+          export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
+          if [ "${{ github.ref_name }}" = "preview/ddg-adaptive-background-baseline" ]; then
+            export AURORA_ADAPTIVE_EXPECT_BASELINE=1
+          fi
+          node tests/pages-adaptive-background-lifecycle.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: adaptive-background-lifecycle-evidence
+          path: artifacts/adaptive-background
+          if-no-files-found: warn
