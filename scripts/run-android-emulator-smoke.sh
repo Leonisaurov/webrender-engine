@@ -242,8 +242,8 @@ report["comparisonMethod"] = "4 alternating blocks; same Activity/fixture/viewpo
 report["stageNotes"] = {
  "quickJsEvaluationNs":"Native monotonic duration from JS_Eval through promise settlement; contains layoutNs, paintNs and encodeNs",
  "quickJsResidualNs":"quickJsEvaluationNs minus nested layoutNs, paintNs and encodeNs; residual includes other QuickJS/native page work and is not JNI-only",
- "nativeResultExtractionNs":"Binary JS ArrayBuffer extraction, or JSON QuickJS-to-UTF-8/JNI string conversion (inclusive) as named by nativeResultConversionKind",
  "jniAllocationTransferNs":"Binary-only NewByteArray plus SetByteArrayRegion duration; allocation and copy are not separated",
+ "nativeResultExtractionNs":"Per-arm raw values are reported; JSON string conversion and binary ArrayBuffer pointer extraction have different operations and are not delta-compared",
  "bridgeRoundTripNs":"Java call start through Java receipt, inclusive of QuickJS evaluation and result return; not pure JNI transfer",
  "javaReceiptToParseStartNs":"Java receipt to start of DisplayList parse",
  "parseEndToCanvasStartNs":"Native parse end to synchronous AuroraSurfaceView Canvas work start; scheduling/idle gap",
@@ -263,7 +263,7 @@ for arm in ("json","binary"):
         values=[f[key] for f in sample if isinstance(f.get(key),(int,float))]
         metrics[key]={"p50":percentile(values,.5),"p95":percentile(values,.95)} if values else None
     arms[arm]={"measuredFrames":len(sample),"metrics":metrics}
-common=["layoutNs","paintNs","encodeNs","quickJsEvaluationNs","quickJsResidualNs","nativeResultExtractionNs",
+common=["layoutNs","paintNs","encodeNs","quickJsEvaluationNs","quickJsResidualNs",
         "nativeReturnToJavaReceiptNs","bridgeRoundTripNs","parseNs","canvasDrawNs",
         "javaReceiptToParseStartNs","parseEndToCanvasStartNs","payloadBytes","commandCount"]
 deltas={}
@@ -277,7 +277,8 @@ summary={"schema":"aurora-native-graphics-ab-summary-v1","sourceCommit":sys.argv
  "measuredFramesPerArm":report["measuredFramesPerArm"],"acceptedFramesPerArm":report["acceptedFramesPerArm"],
  "droppedFrames":report["droppedFrames"],"refusedFrames":report["refusedFrames"],"arms":arms,"binaryMinusJsonP50":deltas,
  "memory":report["memory"],"equivalence":report["equivalence"],"portableMalformedRejected":report["portableMalformedRejected"],
- "portableContractResult":report["portableContractResult"],"portableContractTestMode":report["portableContractTestMode"]}
+ "portableContractResult":report["portableContractResult"],"portableContractTestMode":report["portableContractTestMode"],
+ "nonComparableStages":{"nativeResultExtractionNs":"JSON string conversion and binary ArrayBuffer extraction are measured separately; no cross-arm delta."}}
 report["summary"]=summary
 Path(sys.argv[2]).write_text(json.dumps(report,indent=2)+"\n",encoding="utf-8")
 Path(sys.argv[4]).write_text(json.dumps(summary,indent=2)+"\n",encoding="utf-8")
