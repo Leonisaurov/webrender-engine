@@ -466,3 +466,24 @@ body[data-aurora-playground=true] #tab-styles .rule-head,
 body[data-aurora-playground=true] #tab-styles .decl-add:not([hidden]) { flex-wrap:nowrap; }
 
 #console-completions .completion-pending { color:var(--muted); cursor:default; }
+
+/* Lexical color layer uses the real native textarea for typing, focus, selection,
+   and the combobox. It cannot receive input or intercept clicks. */
+.console-input-wrap { position:relative; }
+.console-draft-highlight { position:absolute; inset:0 auto 0 0; box-sizing:border-box; pointer-events:none; user-select:none; overflow:hidden; border:1px solid transparent; padding:2px 4px; font:11px/1.5 var(--mono); white-space:pre-wrap; overflow-wrap:break-word; word-break:normal; tab-size:2; color:var(--text); }
+#console-command { position:relative; z-index:1; color:transparent; caret-color:var(--text); white-space:pre-wrap; overflow-wrap:break-word; word-break:normal; tab-size:2; }
+#console-command::placeholder { color:var(--muted); }
+#console-command::selection { color:transparent; background:#9785f060; }
+.console-command-code { color:var(--text); white-space:pre-wrap; overflow-wrap:anywhere; }
+.console-syntax-keyword { color:#c5a5ff; }
+.console-syntax-string { color:#a7e3bd; }
+.console-syntax-comment { color:#aaa3bd; }
+.console-syntax-number,.console-syntax-literal { color:#f4b989; }
+.console-syntax-call { color:#9cdded; }
+.console-syntax-punctuation { color:#bfb7e0; }
+@media(forced-colors:active){.console-draft-highlight{display:none}#console-command{color:CanvasText}#console-command::selection{color:HighlightText;background:Highlight}}
+/* Explicit newlines expand into indented content between opening/closing tags. */
+.tree-content-row { white-space:normal; overflow-wrap:anywhere; }
+.tree-multiline .tree-block-text,.tree-row.multiline-edit .tree-edit-token.multiline { display:block; margin-inline-start:2.5ch; white-space:pre-wrap; overflow-wrap:anywhere; }
+.tree-multiline .tree-end-tag,.tree-row.multiline-edit .tree-end-tag { margin-inline-start:1.5ch; }
+.tree-row.multiline-edit .tree-edit-token.multiline textarea { min-width:min(12ch,100%); height:auto; vertical-align:top; }

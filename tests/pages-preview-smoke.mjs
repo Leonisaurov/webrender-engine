@@ -201,6 +201,44 @@ try{
   await page.waitForFunction(()=>window.__ENGINE__?.ready && window.__ENGINE__.document?.getElementById('rune')?.getAttribute('data-ready')==='yes',null,{timeout:40000});
   const lab=await page.evaluate(()=>({lua:!!window.__ENGINE__.luaRuntime,js:!!window.__ENGINE__.scriptRuntime,jsAllowed:window.__ENGINE__.pageScripting.javascript,console:document.getElementById('console-output').textContent,tabs:[...document.querySelectorAll('.tabs [data-tab]')].map(x=>x.dataset.tab)}));
   assert.equal(lab.lua,true);assert.equal(lab.js,false);assert.equal(lab.jsAllowed,false);assert.match(lab.console,/Grimorio listo/);assert.deepEqual(lab.tabs,['console','elements','styles']);
+  async function verifyMultilineDiv(){
+    const original=await page.evaluate(()=>window.__ENGINE__.document.getElementById('rune').textContent);
+    await page.evaluate(()=>{
+      const e=window.__ENGINE__,n=e.document.getElementById('rune'),b=n._primaryBox,r=e.canvas.getBoundingClientRect(),d=e.dpr||1;
+      if(!e.inspectMode)document.getElementById('inspect-button').click();
+      const x=r.left+(b.x+b.width/2-e.rootScroll.x)*r.width*d/e.canvas.width,y=r.top+(b.y+b.height/2-e.rootScroll.y)*r.height*d/e.canvas.height;
+      e.canvas.dispatchEvent(new MouseEvent('click',{clientX:x,clientY:y,button:0,bubbles:true}));
+      document.querySelector('[data-tab="elements"]').click();
+    });
+    await page.waitForFunction(()=>!!document.querySelector('#dom-tree [data-uid="'+window.__ENGINE__.document.getElementById('rune').uid+'"] .tree-text'),null,{timeout:5000});
+    await page.evaluate(()=>{
+      const row=document.querySelector('#dom-tree [data-uid="'+window.__ENGINE__.document.getElementById('rune').uid+'"]');
+      row.querySelector('.tree-text').dispatchEvent(new MouseEvent('dblclick',{bubbles:true}));
+      const f=row.querySelector('.tree-inline-editor');f.setSelectionRange(0,0);
+    });
+    await page.send('Input.dispatchKeyEvent',{type:'keyDown',key:'Enter',code:'Enter',modifiers:8,text:'\r',windowsVirtualKeyCode:13,nativeVirtualKeyCode:13});
+    await page.send('Input.dispatchKeyEvent',{type:'keyUp',key:'Enter',code:'Enter',modifiers:8,windowsVirtualKeyCode:13});
+    await page.waitForFunction(()=>document.querySelector('.tree-inline-editor')?.value.startsWith('\n'),null,{timeout:5000});
+    const during=await page.evaluate(()=>{
+      const f=document.querySelector('.tree-inline-editor'),r=f.closest('.tree-row'),end=r.querySelector('.tree-end-tag').getBoundingClientRect(),editor=f.getBoundingClientRect(),opening=r.querySelector('.tree-tag').getBoundingClientRect();
+      return {expanded:r.classList.contains('multiline-edit'),ordered:opening.bottom<=editor.top+1&&editor.bottom<=end.top+2,bounded:editor.right<=r.getBoundingClientRect().right+1,height:editor.height>30};
+    });
+    assert.deepEqual(during,{expanded:true,ordered:true,bounded:true,height:true});
+    await page.send('Input.dispatchKeyEvent',{type:'keyDown',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
+    await page.send('Input.dispatchKeyEvent',{type:'keyUp',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
+    assert.equal(await page.evaluate(()=>window.__ENGINE__.document.getElementById('rune').textContent),'\n'+original);
+    assert.equal(await page.evaluate(()=>{
+      const row=document.querySelector('#dom-tree [data-uid="'+window.__ENGINE__.document.getElementById('rune').uid+'"]');
+      return row.classList.contains('tree-multiline')&&row.querySelector('.tree-block-text').getBoundingClientRect().bottom<=row.querySelector('.tree-end-tag').getBoundingClientRect().top+2;
+    }),true);
+    await page.evaluate(value=>{
+      const row=document.querySelector('#dom-tree [data-uid="'+window.__ENGINE__.document.getElementById('rune').uid+'"]');
+      row.querySelector('.tree-text').dispatchEvent(new MouseEvent('dblclick',{bubbles:true}));
+      const f=row.querySelector('.tree-inline-editor');f.value=value;f.dispatchEvent(new Event('input',{bubbles:true}));f.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
+      if(window.__ENGINE__.inspectMode)document.getElementById('inspect-button').click();
+      document.querySelector('[data-tab="console"]').click();
+    },original);
+  }
   // Narrow host viewport (not merely the guest preset): the overlay must
   // remain in the visual viewport and leave the prompt in the transcript.
   const desktopViewport=await page.evaluate(()=>({width:innerWidth,height:innerHeight,guestWidth:window.__ENGINE__.viewport.width,guestHeight:window.__ENGINE__.viewport.height}));
@@ -232,12 +270,17 @@ try{
     });
     assert.equal(narrowExact,true);
     console.log('PLAYGROUND_NARROW_DEVTOOLS_POPUP_OK');
+    await page.evaluate(()=>{const f=document.getElementById('console-command');f.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));});
+    await verifyMultilineDiv();
+    console.log('PLAYGROUND_NARROW_MULTILINE_TREE_OK');
   }finally{
     await page.evaluate(()=>{const field=document.getElementById('console-command');field.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));field.value='';field.blur();});
     await page.send('Emulation.setDeviceMetricsOverride',{width:desktopViewport.width,height:desktopViewport.height,deviceScaleFactor:1,mobile:false});
     await page.waitForFunction(width=>innerWidth===width,desktopViewport.width,{timeout:5000});
     await page.evaluate(({guestWidth,guestHeight})=>{document.querySelector('.body').scrollTop=0;window.__auroraSetViewport(guestWidth,guestHeight);},desktopViewport);
   }
+  await verifyMultilineDiv();
+  console.log('PLAYGROUND_MULTILINE_TREE_OK');
   // The actual Grimorio example: text-only H1 is one authentic markup row;
   // author and UA declarations are directly editable in the live document.
   await page.evaluate(()=>{
@@ -556,6 +599,48 @@ try{
   assert.equal(await page.evaluate(()=>document.getElementById('console-completions').hidden),true);
   await page.evaluate(()=>{window.__ENGINE__.completeConsole=window.__completionGate.original;delete window.__completionGate;delete window.__completionProbe;});
   console.log('PLAYGROUND_REPL_STABLE_EXACT_COMPLETION_OK');
+  for(const language of ['lua','javascript']){
+    await page.evaluate(language=>{
+      const l=document.getElementById('console-language');l.value=language;l.dispatchEvent(new Event('change'));
+      const f=document.getElementById('console-command');f.focus();f.value='';f.setSelectionRange(0,0);f.dispatchEvent(new Event('input',{bubbles:true}));
+    },language);
+    for(const char of ['(','[','{'])await page.send('Input.insertText',{text:char});
+    assert.deepEqual(await page.evaluate(()=>{
+      const f=document.getElementById('console-command');return [f.value,f.selectionStart];
+    }),['([{}])',3]);
+    for(const char of ['}',']',')'])await page.send('Input.insertText',{text:char});
+    assert.deepEqual(await page.evaluate(()=>{
+      const f=document.getElementById('console-command');return [f.value,f.selectionStart];
+    }),['([{}])',6]);
+  }
+  await page.evaluate(()=>{
+    const l=document.getElementById('console-language');l.value='lua';l.dispatchEvent(new Event('change'));
+    const f=document.getElementById('console-command');f.focus();f.value='print';f.setSelectionRange(5,5);f.dispatchEvent(new Event('input',{bubbles:true}));
+  });
+  await page.send('Input.insertText',{text:'('});
+  await page.send('Input.insertText',{text:'pr'});
+  await page.waitForFunction(()=>!!document.querySelector('[data-completion="print"]'),null,{timeout:5000});
+  await page.evaluate(()=>document.querySelector('[data-completion="print"]').click());
+  assert.deepEqual(await page.evaluate(()=>{
+    const f=document.getElementById('console-command');return [f.value,f.selectionStart];
+  }),['print(print)',11]);
+  console.log('PLAYGROUND_REPL_PAIR_NESTED_OK');
+  for(const [language,source,keyword] of [['lua','local colored = 12; print("color") -- note','local'],['javascript','var colored = 12; console.log("color") // note','var']]){
+    await page.evaluate(({language,source})=>{
+      const l=document.getElementById('console-language');l.value=language;l.dispatchEvent(new Event('change'));
+      const f=document.getElementById('console-command');f.focus();f.value=source;f.setSelectionRange(source.length,source.length);f.dispatchEvent(new Event('input',{bubbles:true}));
+    },{language,source});
+    const tokens=await page.evaluate(()=>{
+      const h=document.querySelector('.console-draft-highlight');return {text:h.textContent,keyword:h.querySelector('.console-syntax-keyword')?.textContent,number:h.querySelector('.console-syntax-number')?.textContent,string:h.querySelector('.console-syntax-string')?.textContent,comment:!!h.querySelector('.console-syntax-comment')};
+    });
+    assert.deepEqual(tokens,{text:source,keyword,number:'12',string:'"color"',comment:true});
+    await command(language,source);
+    assert.equal(await page.evaluate(({source,keyword})=>{
+      const log=[...document.querySelectorAll('.console-command-code')].find(e=>e.textContent===source);
+      return log?.querySelector('.console-syntax-keyword')?.textContent===keyword&&!!log.querySelector('.console-syntax-comment');
+    },{source,keyword}),true);
+  }
+  console.log('PLAYGROUND_REPL_SYNTAX_HIGHLIGHT_OK');
   await suggest('lua','console_fi','console_fixture');
   await suggest('lua','math.ab','abs');
   await suggest('lua','document:getElementBy','getElementById');
@@ -610,18 +695,47 @@ try{
   await page.evaluate(()=>{
     const uid=window.__ENGINE__.document.getElementById('lab-result').uid,row=document.querySelector('#dom-tree [data-uid="'+uid+'"]');
     row.querySelector('[data-attribute="id"]').dispatchEvent(new MouseEvent('dblclick',{bubbles:true}));
-    const field=row.querySelector('.tree-inline-editor');const token=field.parentElement;
-    if(field.getBoundingClientRect().width>180||!token.textContent.includes('id="'))throw Error('Attribute edit is not token-sized');
-    field.value='renamed-title';field.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
+    const field=row.querySelector('.tree-inline-editor');
+    if(field.getBoundingClientRect().width>180||field.value!=='id="lab-result"')throw Error('Attribute edit is not token-sized or complete');
+    field.value='id="renamed-title"';field.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
   });
   assert.equal(await page.evaluate(()=>window.__ENGINE__.document.getElementById('renamed-title').textContent),'Edición viva');
+  const fullAttr=await page.evaluate(()=>{
+    const engine=window.__ENGINE__,el=engine.document.getElementById('renamed-title'),uid=el.uid;
+    const edit=(name,value)=>{
+      const row=document.querySelector('#dom-tree [data-uid="'+uid+'"]');
+      row.querySelector('[data-attribute="'+name+'"]').dispatchEvent(new MouseEvent('dblclick',{bubbles:true}));
+      const f=row.querySelector('.tree-inline-editor');f.value=value;f.dispatchEvent(new Event('input',{bubbles:true}));f.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
+    };
+    edit('id','data-probe="a &amp; b"');
+    const renamed=!el.hasAttribute('id')&&el.getAttribute('data-probe')==='a & b';
+    edit('data-probe','onclick="window.__badAttribute=true"');
+    const rejected=el.getAttribute('data-probe')==='a & b'&&!el.hasAttribute('onclick');
+    edit('data-probe','data-ready');
+    const boolean=el.getAttribute('data-ready')===''&&!el.hasAttribute('data-probe');
+    edit('data-ready','id="renamed-title"');
+    return {renamed,rejected,boolean,restored:el.getAttribute('id')==='renamed-title'&&!el.hasAttribute('data-ready')};
+  });
+  assert.deepEqual(fullAttr,{renamed:true,rejected:true,boolean:true,restored:true});
+  console.log('PLAYGROUND_WHOLE_ATTRIBUTE_EDIT_OK');
   await page.evaluate(()=>{
     const uid=window.__ENGINE__.document.getElementById('renamed-title').uid,row=document.querySelector('#dom-tree [data-uid="'+uid+'"]');
     row.querySelector('[data-attribute="id"]').dispatchEvent(new MouseEvent('dblclick',{bubbles:true}));
-    const field=row.querySelector('.tree-inline-editor');field.value='lab-result';field.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
+    const field=row.querySelector('.tree-inline-editor');field.value='id="lab-result"';field.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
     document.querySelector('[data-tab="styles"]').click();
   });
   assert.equal(await page.evaluate(()=>document.getElementById('computed-styles').open),false);
+  await page.evaluate(()=>{
+    const el=window.__ENGINE__.document.getElementById('lab-result');el.setAttribute('data-removable','true');
+    document.querySelector('[data-tab="elements"]').click();
+  });
+  await page.waitForFunction(()=>document.querySelector('#dom-tree [data-attribute="data-removable"]')!==null,null,{timeout:5000});
+  await page.evaluate(()=>{
+    const t=document.querySelector('#dom-tree [data-attribute="data-removable"]'),row=t.closest('.tree-row');t.dispatchEvent(new MouseEvent('dblclick',{bubbles:true}));
+    const f=row.querySelector('.tree-inline-editor');f.value='';f.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
+    document.querySelector('[data-tab="styles"]').click();
+  });
+  assert.equal(await page.evaluate(()=>window.__ENGINE__.document.getElementById('lab-result').hasAttribute('data-removable')),false);
   await page.evaluate(()=>{
     document.querySelector('#computed-styles summary').click();
     const form=[...document.querySelectorAll('form.decl-add')].find(e=>e.getAttribute('aria-label')==='Añadir CSS a #lab-result');
