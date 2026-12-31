@@ -75,6 +75,7 @@ try {
       missingDiagnostic: scriptEngine.consoleEntries.some(entry => JSON.stringify(entry.parts).includes('missing.js')),
       oldRuntimeDisposed: oldRuntime?.ctx === null,
     };
+    console.log('JS1C_PHASE external-script-replacement ' + JSON.stringify({ staleRan: scriptAfterRelease.staleRan, oldRuntimeDisposed: scriptAfterRelease.oldRuntimeDisposed }));
     scriptEngine.destroy();
 
     let holdDocument;
@@ -100,6 +101,7 @@ try {
       staleDocumentRan: navigationEngine.scriptRuntime?.evalScript('globalThis.__js1cNavigationA === true'),
       bodyText: navigationEngine.document?.body.textContent,
     };
+    console.log('JS1C_PHASE navigation-supersession ' + JSON.stringify(staleNavigation));
     navigationEngine.destroy();
 
     let releaseImageA;
@@ -125,6 +127,7 @@ try {
       currentUrl: imageEngine.currentUrl,
       bReadyBeforeOldImage,
     };
+    console.log('JS1C_PHASE image-completion ' + JSON.stringify(staleImageCompletion));
     imageEngine.destroy();
 
     const disabled = createEngine({ pageScripting: { javascript: false, lua: false } });
@@ -132,6 +135,7 @@ try {
     const scriptingDisabled = { runtimeAbsent: disabled.scriptRuntime === null, documentReady: disabled.ready,
       scriptSourceRetained: disabled.document?.getElementsByTagName('script')[0]?.textContent.includes('__js1cDisabledRan') === true };
     disabled.destroy();
+    console.log('JS1C_PHASE scripting-disabled ' + JSON.stringify(scriptingDisabled));
 
     const runtimeGates = [];
     let signalFirstRuntime, signalSecondRuntime;
@@ -155,6 +159,7 @@ try {
     await loadGateA;
     const initializationRace = { replacementRuntimeOwnsEngine: gatedEngine.scriptRuntime === gatedB,
       staleRuntimeDisposed: gatedA.disposed, replacementRuntimeLive: !gatedB.disposed, currentUrl: gatedEngine.currentUrl };
+    console.log('JS1C_PHASE runtime-initialization-race ' + JSON.stringify(initializationRace));
     gatedEngine.destroy();
 
     return { scriptAfterRelease, beforeRelease, staleNavigation, staleImageCompletion, scriptingDisabled, initializationRace };

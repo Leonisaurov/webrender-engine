@@ -25,8 +25,8 @@
     },
     "layer": "intrinsic-quickjs-wasm",
     "test262Revision": "3bdf15a6e251c469fea90cc613486b84272785a7",
-    "selectionManifest": "../../tmp/js1c-test262-focused.json",
-    "artifactByteForByteComparison": "See runtime-provenance-comparison.json; runner loaded the exact effective dist artifact returned by getQuickJSModule locateFile."
+    "selectionManifest": "temporary seven-source subset derived from the preserved failure disposition register; not the frozen 272-source selection manifest",
+    "artifactByteForByteComparison": "This focused command loaded public/engine-wasm/quickjs.wasm directly. Its SHA-256 and size match the established shipped artifact identity; this run did not independently compare it with the installed package or dist copy."
   },
   "quickjsUpstreamRevision": {
     "version": "2025-09-13+f1139494",
@@ -234,5 +234,8 @@
   "limitations": [
     "This is the direct pinned QuickJS WASM intrinsic layer, not an independent Aurora page-environment run. The JS-1C browser CI records page-guest Error/grammar observations separately.",
     "The 14 focused results corroborate baseline failures but do not replace or edit the historical 536-variant result."
-  ]
+  ],
+  "executionContext": {
+    "workingTreeAtRun": "The runner and shipped WASM were unchanged by JS-1C edits; source files were subsequently committed as f3a7bc860e4a1429857c69d2651b484c2f35e69e. This direct intrinsic run did not load RenderEngine or page bootstrap code."
+  }
 }

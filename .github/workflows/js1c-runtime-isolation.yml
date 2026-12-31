@@ -93,6 +93,8 @@ jobs:
           BASE_URL=http://127.0.0.1:3001 node tests/js1c-script-isolation.mjs > "$RUNNER_TEMP/js1c-before-fix.log" 2>&1
           test_status=$?
           set -e
+          cp "$RUNNER_TEMP/js1c-before-fix.log" "$GITHUB_WORKSPACE/artifacts/js1c/before-fix.log"
+          cp "$RUNNER_TEMP/js1c-before-server.log" "$GITHUB_WORKSPACE/artifacts/js1c/before-fix-server.log"
           test "$test_status" -ne 0
           node --input-type=module - "$RUNNER_TEMP/js1c-before-fix.log" <<'NODE'
           import fs from 'node:fs';
