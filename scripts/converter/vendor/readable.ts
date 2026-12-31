@@ -8,13 +8,16 @@ import { Parser, type Expr, type Stat } from "./parser.ts";
 import { parseJs, type JExpr, type JStat, type JFn } from "./jsParser.ts";
 import { tokenize, fromBytes, toBytes, type SourceComment } from "./lexer.ts";
 import { tokenizeJs } from "./jsLexer.ts";
+import {translateGameLua} from "./readableGame.ts";
+import {isGameReadableSource,reverseGameJavascript} from "./readableGameReverse.ts";
+import {gameHelperStart} from "./readableGameHelpers.ts";
 
 export type ReadableLanguage = "lua" | "javascript";
 export type ReadableResult =
-  | { ok: true; code: string; strategy: "readable"; diagnostics: [] }
+  | { ok: true; code: string; strategy: "readable"; diagnostics: []; helpers?:string[] }
   | { ok: false; code: null; strategy: "readable"; diagnostics: { code: string; line: number; message: string }[] };
 
-export type ReadableOptions = { profile?: "portable" | "aurora" };
+export type ReadableOptions = { profile?: "portable" | "aurora"; localizedHelpers?:boolean };
 type HostKind="document"|"element"|"canvas"|"context"|"tokens"|"style";
 type Host={k:"host";kind:HostKind;nullable:boolean};
 type Int = { k: "int"; lo: number; hi: number };
@@ -813,7 +816,20 @@ class Emitter {
 }
 
 /** No evaluation of source; callers may offer fidelity as an explicit fallback. */
-export function translateReadable(source:string, from:ReadableLanguage,options:ReadableOptions={}):ReadableResult {
+export function translateReadable(source:string,from:ReadableLanguage,options:ReadableOptions={}):ReadableResult{
+  const assisted=options.profile==="aurora"&&options.localizedHelpers===true;
+  if(assisted&&from==="javascript"&&(isGameReadableSource(source)||source.includes(gameHelperStart.trim()))){
+    const r=reverseGameJavascript(source);return r.ok?{ok:true,code:r.code,strategy:"readable",diagnostics:[],helpers:r.helpers}:{ok:false,code:null,strategy:"readable",diagnostics:[{code:"localized-helper-reverse",line:r.line,message:r.message}]};
+  }
+  const direct=translateDirectReadable(source,from,options);
+  if(!direct.ok&&assisted&&from==="lua"){
+    const r=translateGameLua(source);
+    if(r.ok)return {ok:true,code:r.code,strategy:"readable",diagnostics:[],helpers:r.helpers};
+    return {ok:false,code:null,strategy:"readable",diagnostics:[{code:"localized-helper-refusal",line:r.line,message:r.message}]};
+  }
+  return direct;
+}
+function translateDirectReadable(source:string, from:ReadableLanguage,options:ReadableOptions={}):ReadableResult {
   const comments:SourceComment[]=[];
   let emitter:Emitter|undefined;
   try {

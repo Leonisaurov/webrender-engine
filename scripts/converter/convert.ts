@@ -1,6 +1,7 @@
 // Browser-side compilation only; no dynamic eval or page execution.
 import {transpile} from './vendor/emit.ts';
 import {translateReadable} from './vendor/readable.ts';
+import {isGameReadableSource} from './vendor/readableGameReverse.ts';
 import {parse, type Expr, type Stat} from './vendor/parser.ts';
 import {parseJs, type JProgram} from './vendor/jsParser.ts';
 import {traducir} from './vendor/jsToLua.ts';
@@ -221,20 +222,20 @@ function checkJs(program:JProgram){
     return traducir(program,{hostAsync:true});
   }finally{GLOBALES_JS.clear();saved.forEach(n=>GLOBALES_JS.add(n));}
 }
-export function convert(source:string,from:Language,strategy:Strategy='fidelity'):{code:string,language:Language,runtime:string,strategy:Strategy}{
+export function convert(source:string,from:Language,strategy:Strategy='fidelity'):{code:string,language:Language,runtime:string,strategy:Strategy,helpers?:string[]}{
   if(typeof source!=='string'||!source.trim())fail('Escribe código antes de convertir.');
-  if(source.length>SOURCE_LIMIT)fail('La conversión experimental admite hasta 48.000 caracteres de código.');
+  if(source.length>SOURCE_LIMIT&&!(strategy==='readable'&&from==='javascript'&&source.length<=RESULT_LIMIT&&isGameReadableSource(source)))fail('La conversión admite hasta 48.000 caracteres de origen, o una copia legible con sus ayudas auténticas de hasta 100.000 caracteres.');
   if(/<\/script\b/i.test(source))fail('No se admiten etiquetas de cierre de script dentro del editor.');
   if(from!=='lua'&&from!=='javascript')fail('Lenguaje no admitido.');
   if(strategy!=='fidelity'&&strategy!=='readable')fail('Modo de conversión no admitido.');
   if(strategy==='readable'){
-    const result=translateReadable(source,from,{profile:"aurora"});
+    const result=translateReadable(source,from,{profile:"aurora",localizedHelpers:true});
     if(!result.ok){
       const first=result.diagnostics[0];
-      fail('Modo legible: '+first.message+' Original intacto; puedes elegir Fidelidad.',first.line);
+      fail('Modo legible: '+first.message+' Original intacto; no se hizo una conversión parcial. Puedes probar Fidelidad.',first.line);
     }
     if(result.code.length>RESULT_LIMIT||/<\/script\b/i.test(result.code))fail('La salida no cabe en un script seguro de la vista.');
-    return {code:result.code,language:from==='lua'?'javascript':'lua',runtime:'plain',strategy};
+    return {code:result.code,language:from==='lua'?'javascript':'lua',runtime:'plain',strategy,...(result.helpers?.length?{helpers:result.helpers}:{})};
   }
   let code:string,language:Language,runtime:string;
   if(from==='lua'){

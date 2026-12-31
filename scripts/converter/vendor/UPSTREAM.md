@@ -34,3 +34,5 @@ independent.
 - Aurora-readable bounded parameter/cyclic-state/Canvas expression extension: upstream `e388adaa131604d66f178e1d7c06eb991da40d94` (`src/readable.ts`).
 
 - Aurora-readable signed64 capture/positive modulo/scalar text/index proof: upstream `7e258c7f11e9cc9408a958002cefaefcf4e53c18` (`src/readable.ts`).
+
+- Explicit localized game semantics (direct program first, named helpers at end; structured inverse): upstream `389861d2ac097ff397d0882c0311fe3208b4ef30`, `src/readable.ts`, `readableGame.ts`, `readableGameReverse.ts`, `readableGameHelpers.ts`.

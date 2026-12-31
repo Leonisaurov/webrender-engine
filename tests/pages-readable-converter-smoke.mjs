@@ -258,15 +258,16 @@ end)`});
      worker.postMessage({source,from,strategy});
    }),{source,from,strategy});
    const readableResult=await runWorker(original.lua,'lua','readable'),fidelityResult=await runWorker(original.lua,'lua','fidelity');
-   const summarize=r=>({ok:r.ok,elapsedMs:r.elapsedMs,...r.ok?{chars:r.code.length}:{message:r.message}});
+   const summarize=r=>({ok:r.ok,elapsedMs:r.elapsedMs,...r.ok?{chars:r.code.length,helpers:r.helpers??[]}:{message:r.message}});
    const row={id,sourceChars:original.lua.length,readable:summarize(readableResult),fidelity:summarize(fidelityResult)};
+   if(['clavopolis','pollito','buscaminas','sunnyCluck'].includes(id))assert.ok(readableResult.helpers?.length>0);else assert.equal(readableResult.helpers?.length??0,0);
    if(readableResult.ok){const reverse=await runWorker(readableResult.code,'javascript','readable');row.reverse=summarize(reverse);assert.ok(reverse.ok,JSON.stringify(row));}
    // Both 37K genuine scripts must now reach real analysis, not a size-only refusal.
    if(id==='clavopolis'||id==='sunnyCluck'){assert.ok(row.sourceChars>32000&&row.sourceChars<=48000);assert.doesNotMatch(row.readable.message??'',/48\.000 caracteres/);}
    assert.equal((await state()).selection,id);assert.equal((await state()).lua,original.lua);
    inventory.push(row);
  }
- assert.deepEqual(inventory.filter(x=>x.readable.ok).map(x=>x.id),['canvasLab','runes','counter','grid']);
+ assert.deepEqual(inventory.filter(x=>x.readable.ok).map(x=>x.id),['clavopolis','pollito','buscaminas','sunnyCluck','canvasLab','runes','counter','grid']);
  await writeFile('artifacts/readable-converter/project-inventory.json',JSON.stringify(inventory,null,2));
  console.log('READABLE_PRODUCTION_WORKER_EIGHT_PROJECT_INVENTORY',JSON.stringify(inventory));
  // Refusal must preserve original draft and never fall back automatically.

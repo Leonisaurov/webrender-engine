@@ -1,7 +1,7 @@
 name: Aurora Pages preview
 on:
   push:
-    branches: [preview/github-pages, preview/devtools-qualification, preview/converter-qualification, preview/native-lua-canvas-qualification, preview/canvas-converter-qualification, preview/readable-converter-qualification, preview/async-readable-qualification, preview/comparison-scroll-qualification, preview/nebula-filter-qualification, preview/comparison-painter-qualification, preview/readable-methods-qualification, preview/readable-parameters-qualification, preview/readable-signed64-qualification]
+    branches: [preview/github-pages, preview/devtools-qualification, preview/converter-qualification, preview/native-lua-canvas-qualification, preview/canvas-converter-qualification, preview/readable-converter-qualification, preview/async-readable-qualification, preview/comparison-scroll-qualification, preview/nebula-filter-qualification, preview/comparison-painter-qualification, preview/readable-methods-qualification, preview/readable-parameters-qualification, preview/readable-signed64-qualification, preview/readable-game-semantics-qualification]
   workflow_dispatch:
 permissions:
   contents: read
@@ -66,6 +66,7 @@ jobs:
         run: |
           export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
           node tests/pages-readable-converter-smoke.mjs
+          node tests/pages-readable-games-smoke.mjs
       - name: Native translated async guests, Worker and JS1B lifecycle
         if: ${{ !cancelled() && steps.pages_build.outcome == 'success' }}
         run: |
@@ -93,7 +94,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: aurora-readable-converter-evidence
-          path: artifacts/readable-converter
+          path: |
+            artifacts/readable-converter
+            artifacts/readable-games
           if-no-files-found: warn
       - if: github.ref == 'refs/heads/preview/github-pages'
         uses: actions/upload-pages-artifact@v3
