@@ -1825,7 +1825,7 @@ public final class QuickJsInstrumentation extends Instrumentation {
                 String arm = order[block];
                 int armIndex = "legacy".equals(arm) ? 0 : 1;
                 for (int index = 0; index < warmups + measured; index++) {
-                    String url = "http://127.0.0.1:4174/animation.html?__aurora_graphics_measure=1"
+                    String url = "http://127.0.0.1:4174/graphics-measure.html?__aurora_graphics_measure=1"
                             + (armIndex == 1 ? "&__aurora_graphics_json_candidate=1" : "");
                     final String loadUrl = url;
                     runOnMainSync(() -> { address.setText(loadUrl); load.performClick(); });
@@ -1833,7 +1833,18 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     if (!pageStatus.equals("Aurora rendered " + url)) {
                         throw new AssertionError("JSON A/B Activity failed to load fixture: " + pageStatus);
                     }
-                    JSONObject frame = waitForNativeMeasuredFrame(surface, previousId, 200);
+                    JSONObject frame;
+                    try {
+                        frame = waitForNativeMeasuredFrame(surface, previousId, 200);
+                    } catch (Throwable frameFailure) {
+                        Object current = surface.getClass().getMethod("getDisplayList").invoke(surface);
+                        long observedId = current == null ? -1 : current.getClass().getField("frameId").getLong(current);
+                        boolean observedDraw = current != null && current.getClass().getField("reachedCanvas").getBoolean(current);
+                        throw new AssertionError("JSON A/B frame admission failed: status=" + pageStatus
+                                + "; frameId=" + observedId + "; reachedCanvas=" + observedDraw
+                                + "; attached=" + surface.isAttachedToWindow() + "; shown=" + surface.isShown()
+                                + "; visibility=" + surface.getVisibility(), frameFailure);
+                    }
                     long frameId = frame.getLong("frameId");
                     int gap = (int) Math.max(0, frameId - previousId - 1);
                     if (index >= warmups && gap != 0) throw new AssertionError("JSON A/B measured frame gap in " + arm);
@@ -1853,7 +1864,7 @@ public final class QuickJsInstrumentation extends Instrumentation {
             if (arms[0].length() != 20 || arms[1].length() != 20) throw new AssertionError("Incomplete JSON A/B frames");
             JSONObject report = new JSONObject();
             report.put("schema", "aurora-native-json-candidate-ab-v1");
-            report.put("sourceScene", "existing /animation.html CSS opacity animation fixture");
+            report.put("sourceScene", "existing /graphics-measure.html real-Activity geometry fixture");
             report.put("portableContractResult", portableContractResult);
             report.put("blockOrder", new JSONArray().put("legacy").put("candidate").put("candidate").put("legacy"));
             report.put("warmupsPerBlock", warmups); report.put("measuredPerBlock", measured);
