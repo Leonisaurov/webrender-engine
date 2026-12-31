@@ -6,6 +6,7 @@ import { RenderEngine } from '../engine/engine';
 import { parseStylesheet } from '../engine/css/parser';
 import { isValidDeclarationValue } from '../engine/css/styledecl';
 import { HTMLParser } from '../engine/html/parser';
+import { DocumentFragment, elementWithStyle } from '../engine/dom/nodes';
 
 interface ConsoleEntry {
   level: 'log' | 'info' | 'warn' | 'error';
@@ -222,7 +223,7 @@ function requestSuggestions(immediate = false) {
   const before = consoleCommand.value.slice(0,consoleCommand.selectionStart);
   // Only complete identifier/member tokens, not arbitrary expressions.
   const match = before.match(/(?:^|[^\w.$:])((?:[$a-zA-Z_][\w$]*[.:])*)([$a-zA-Z_][\w$]*|)$/);
-  if (!match || (!match[1] && !match[2])) return;
+  if (!match || (!match[1] && !match[2] && !immediate)) return;
   const path = match[1].split(/[.:]/).filter(Boolean);
   const prefix = match[2] || '';
   if (path.length > 4 || before.length > 100000) return;
@@ -437,15 +438,21 @@ function editTreeAttribute(span:HTMLElement,el:any,name:string) {
 // markup via innerHTML. Active metadata/scripts are edited in the source editor.
 function checkedFragment(source:string):any {
   if(source.length>100000)throw Error('HTML demasiado largo.');
-  const fragment=HTMLParser.parseFragment(source);
+  // Parse against a detached context: the document-mode fragment path can
+  // relocate head elements into a separate implicit document. Inspect the
+  // exact detached tree before touching a live node.
+  const context=elementWithStyle('div');
+  HTMLParser.parseFragment(source,context);
   let visited=0;
-  for(const node of fragment.descendants()){
+  for(const node of context.descendants()){
     if(++visited>4000)throw Error('Demasiados nodos para una edición en vivo.');
-    if(!passiveTag(node))throw Error('Usa el editor de código para scripts, hojas de estilo o metadatos.');
+    if(!passiveTag(node)|| (node.nodeType===1 && ['html','head','body','title'].includes(String((node as any).tagName).toLowerCase())))throw Error('Usa el editor de código para scripts, hojas de estilo o metadatos.');
     if(node.nodeType===1){
       for(const [key,value] of (node as any)._attrs)if(/^on/i.test(key)||(/^(href|src|action|formaction|xlink:href)$/i.test(key)&&/^\s*javascript:/i.test(value)))throw Error('No se insertan controladores ni URL JavaScript desde el inspector.');
     }
   }
+  const fragment=new DocumentFragment(null);
+  for(const child of [...context.childNodes]) fragment.appendChild(child);
   return fragment;
 }
 function markupDialog(title:string,initial:string,save:(value:string)=>void) {
@@ -465,7 +472,7 @@ function markupDialog(title:string,initial:string,save:(value:string)=>void) {
 function selectorFor(el:any):string {
   const path:string[]=[];
   for(let node=el;node;node=node.parentElement){
-    if(node.id && engine?.document?.getElementById(node.id)===node){path.unshift('#'+CSS.escape(node.id));break;}
+    if(node.id && engine?.document?.querySelectorAll('#'+CSS.escape(node.id)).length===1){path.unshift('#'+CSS.escape(node.id));break;}
     let same=0,index=0;for(const child of node.parentElement?.children??[]){if(child.tagName===node.tagName){same++;if(child===node)index=same;}}
     path.unshift(CSS.escape(String(node.tagName).toLowerCase())+(same>1?':nth-of-type('+index+')':''));
   }
@@ -512,9 +519,26 @@ function showTreeMenu(el:any,x:number,y:number,attribute?:string) {
     checked();if(attribute)applyAttribute(el,attribute,value);else{const i=value.indexOf('=');if(i<1)throw Error('Usa nombre=valor.');applyAttribute(el,value.slice(0,i).trim(),value.slice(i+1));}updateDomSelection(el);
   }),mutable);
   if(attribute) action('Eliminar atributo '+attribute,()=>{checked();el.removeAttribute(attribute);updateDomSelection(el);},mutable);
+  action('Editar clases…',()=>markupDialog('Editar clases',el.getAttribute('class')??'',value=>{checked();applyAttribute(el,'class',value);updateDomSelection(el);}),mutable);
+  if(attribute)action('Copiar valor de '+attribute,()=>copy(el.getAttribute(attribute)??''));
+  action('Copiar atributos',()=>copy([...el._attrs].map(([name,value]:[string,string])=>name+'="'+value.replace(/&/g,'&amp;').replace(/"/g,'&quot;')+'"').join(' ')));
   action('Copiar HTML interior',()=>copy(el.innerHTMLBounded(4000,100000)));
   action('Copiar HTML exterior',()=>copy(el.outerHTMLBounded(4000,100000)));
   action('Copiar selector CSS',()=>copy(selectorFor(el)));
+  const paste=async(where:'inner'|'outer'|'before'|'after'|'child')=>{
+    const markup=await navigator.clipboard.readText();checked();const fragment=checkedFragment(markup);
+    const parent=el.parentNode,first=fragment.firstChild;
+    if(where==='inner')el.replaceChildren(fragment);
+    else if(where==='child')el.appendChild(fragment);
+    else if(where==='outer')parent.replaceChild(fragment,el);
+    else parent.insertBefore(fragment,where==='before'?el:el.nextSibling);
+    expanded.add(el.uid);updateDomSelection(where==='outer'?(first?.nodeType===1?first:parent):el);
+  };
+  action('Pegar HTML interior',()=>paste('inner'),canContain);
+  action('Pegar HTML exterior',()=>paste('outer'),mutable&&!rootProtected);
+  action('Pegar antes',()=>paste('before'),!rootProtected);
+  action('Pegar después',()=>paste('after'),!rootProtected);
+  action('Pegar como último hijo',()=>paste('child'),canContain);
   action('Desplazar hasta el nodo',()=>{engine!.flushLayout();engine!.scrollElementIntoView(el,{block:'center',inline:'nearest',behavior:'instant'});});
   action('Usar en consola',async()=>{
     const language=consoleLanguage.value as 'javascript'|'lua';
@@ -591,16 +615,16 @@ function buildTree() {
     close.className = 'tree-tag';
     close.textContent = '>';
     row.append(caret, tag);
-    if (node.id) {
+    if (node.id !== undefined) {
       const id = document.createElement('span');
       id.className = 'tree-id';
       id.textContent = ' id="' + markupText(String(node.id)).replace(/"/g,'&quot;') + '"';
       id.dataset.attribute='id';row.appendChild(id);
     }
-    if (node.classes?.length) {
+    if (node.classValue !== undefined) {
       const cls = document.createElement('span');
       cls.className = 'tree-class';
-      cls.textContent = ' class="' + markupText(node.classes.join(' ')).replace(/"/g,'&quot;') + '"';
+      cls.textContent = ' class="' + markupText(String(node.classValue)).replace(/"/g,'&quot;') + '"';
       cls.dataset.attribute='class';row.appendChild(cls);
     }
     for (const attr of node.attrs ?? []) {

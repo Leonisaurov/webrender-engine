@@ -214,12 +214,13 @@ export class ScriptRuntime {
     this.taskStartTime=performance.now();
     this.consoleTools = ctx.unwrapResult(ctx.evalCode(`(() => {
       const global=globalThis, names=Object.getOwnPropertyNames, desc=Object.getOwnPropertyDescriptor,
-        define=Object.defineProperty, starts=Function.call.bind(String.prototype.startsWith);
+        define=Object.defineProperty, starts=Function.call.bind(String.prototype.startsWith),
+        has=Function.call.bind(Object.prototype.hasOwnProperty);
       const snapshot=[];
       const available=['console','document','Math','JSON','Object','Array','String','Number','Promise','Reflect','CSS','performance','location','navigator','localStorage','sessionStorage'];
       for (let i=0;i<available.length;i++){
         const name=available[i], d=desc(global,name);
-        if (d && 'value' in d && d.value !== null && (typeof d.value==='object'||typeof d.value==='function')) {
+        if (d && has(d,'value') && d.value !== null && (typeof d.value==='object'||typeof d.value==='function')) {
           snapshot[snapshot.length]=[name,d.value,names(d.value)];
         }
       }
@@ -233,13 +234,13 @@ export class ScriptRuntime {
         let keys=[];
         if (!root || root==='window' || root==='globalThis') keys=names(global);
         else if(root==='$0') {
-          const d=desc(global,'$0');if(d&&'value' in d&&d.value===selected) keys=selectedNames;
+          const d=desc(global,'$0');if(d&&has(d,'value')&&d.value===selected) keys=selectedNames;
         } else {
           for(let i=0;i<snapshot.length;i++){
             const entry=snapshot[i];
             if(entry[0]!==root) continue;
             const d=desc(global,root);
-            if(d&&'value' in d&&d.value===entry[1]) keys=entry[2];
+            if(d&&has(d,'value')&&d.value===entry[1]) keys=entry[2];
             break;
           }
         }

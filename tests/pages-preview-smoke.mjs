@@ -398,15 +398,20 @@ try{
   // User-defined globals are discovered on the active realm. Arbitrary JS
   // proxies and getters are never reflected/walked. Lua table metatables are
   // not invoked by raw-key discovery.
-  await command('javascript','var liveCompletionMarker = 123; var completionTraps = 0; var completionProbe = new Proxy({}, {ownKeys(){completionTraps++;return ["danger"]}}); Object.defineProperty(globalThis,"getterCompletionProbe",{get(){completionTraps++;return {}},configurable:true});');
+  await command('javascript','var liveCompletionMarker = 123; var completionTraps = 0; var completionProbe = new Proxy({}, {ownKeys(){completionTraps++;return ["danger"]}}); Object.defineProperty(globalThis,"getterCompletionProbe",{get(){completionTraps++;return {}},configurable:true}); 0');
   await suggest('javascript','liveCompletionM','liveCompletionMarker');
   const safeJs=await page.evaluate(async()=>{
     const e=window.__ENGINE__;
     const keys=await e.completeConsole('javascript',[],'getterCompletion',true);
     const members=await e.completeConsole('javascript',['completionProbe'],'d',true);
-    return {keys,members,traps:e.scriptRuntime.evalScript('completionTraps')};
+    // A known built-in replaced by an accessor must be ignored, even if the
+    // guest polluted Object.prototype.value.
+    e.scriptRuntime.evalScript('var prevMath=Math; Object.defineProperty(globalThis,"Math",{get(){completionTraps++;return prevMath},configurable:true}); Object.defineProperty(Object.prototype,"value",{get(){completionTraps++;return prevMath},configurable:true}); 0');
+    const replaced=await e.completeConsole('javascript',['Math'],'a',true);
+    e.scriptRuntime.evalScript('delete Object.prototype.value; Object.defineProperty(globalThis,"Math",{value:prevMath,writable:true,configurable:true}); 0');
+    return {keys,members,replaced,traps:e.scriptRuntime.evalScript('completionTraps')};
   });
-  assert.deepEqual(safeJs,{keys:['getterCompletionProbe'],members:[],traps:0});
+  assert.deepEqual(safeJs,{keys:['getterCompletionProbe'],members:[],replaced:[],traps:0});
   await command('lua','completion_hits = 0; completion_table = setmetatable({alpha=1},{__index=function() completion_hits=completion_hits+1 end,__pairs=function() completion_hits=completion_hits+1 end})');
   const safeLua=await page.evaluate(async()=>window.__ENGINE__.completeConsole('lua',['completion_table'],'a'));
   assert.deepEqual(safeLua,['alpha']);

@@ -1209,17 +1209,19 @@ export class RenderEngine {
       // Existing evalScript reports errors through the normal engine console.
       if (result !== undefined) this.log([result], 'info', 'engine');
     } else {
-      let runtime = this.luaRuntime;
-      if (!runtime) {
-        runtime = await LuaScriptRuntime.create(this);
-        if (generation !== this.documentGeneration) { runtime.dispose(); return; }
-        if (this.luaRuntime) { runtime.dispose(); runtime = this.luaRuntime; }
-        else this.luaRuntime = runtime;
-      }
-      runtime.executeConsole(source);
+      const runtime = await this.ensureConsoleLuaRuntime(generation);
+      runtime?.executeConsole(source);
     }
   }
 
+  private async ensureConsoleLuaRuntime(generation: number): Promise<LuaScriptRuntime | null> {
+    if(this.luaRuntime)return this.luaRuntime;
+    const runtime=await LuaScriptRuntime.create(this);
+    if(generation!==this.documentGeneration){runtime.dispose();return null;}
+    if(this.luaRuntime){runtime.dispose();return this.luaRuntime;}
+    this.luaRuntime=runtime;
+    return runtime;
+  }
   /** Bounded guest introspection; never execute the typed expression. */
   async completeConsole(language: 'javascript' | 'lua', path: string[], prefix: string, allowManualJs = false): Promise<string[]> {
     if (!this.ready || (!this.pageScripting[language] && !(language === 'javascript' && allowManualJs))) return [];
@@ -1229,8 +1231,9 @@ export class RenderEngine {
       const runtime = await this.ensureScriptRuntime(allowManualJs);
       return generation === this.documentGeneration ? (runtime?.completeConsole?.(path,prefix) ?? []) : [];
     }
-    // The existing Lua state is authoritative; do not start a second VM merely for suggestions.
-    return this.luaRuntime?.completeConsole(path,prefix) ?? [];
+    // Reuse the document VM, lazily initializing it only when it does not yet exist.
+    const runtime=await this.ensureConsoleLuaRuntime(generation);
+    return runtime?.completeConsole(path,prefix) ?? [];
   }
 
   /** Expose the actual selected wrapper to the explicitly chosen guest, not host DOM. */
@@ -1239,12 +1242,13 @@ export class RenderEngine {
     const generation = this.documentGeneration;
     if (language === 'javascript') {
       const runtime = await this.ensureScriptRuntime(allowManualJs);
-      if (generation !== this.documentGeneration || !runtime?.setConsoleSelection) return false;
+      if (generation !== this.documentGeneration || !runtime?.setConsoleSelection || !el.isConnected || el.ownerDocument!==this.document) return false;
       runtime.setConsoleSelection(el);
       return true;
     }
-    if (!this.luaRuntime) return false;
-    this.luaRuntime.setConsoleSelection(el);
+    const runtime=await this.ensureConsoleLuaRuntime(generation);
+    if(!runtime||generation!==this.documentGeneration||!el.isConnected||el.ownerDocument!==this.document)return false;
+    runtime.setConsoleSelection(el);
     return true;
   }
 
@@ -3347,6 +3351,7 @@ export class RenderEngine {
         tag: el.tagName,
         id: el.getAttribute('id') ?? undefined,
         classes: el.classList.value ? el.classList.value.split(' ') : [],
+        classValue: el.getAttribute('class') ?? undefined,
         attrs: [...el._attrs.entries()].filter(([k]) => !['class', 'id'].includes(k)).map(([k, v]) => ({ name: k, value: v })),
         children,
         box: (el as any)._primaryBox ? {
