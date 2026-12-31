@@ -23,6 +23,7 @@ import {
   type MutationOptions,
   type MutationRecordSnapshot,
 } from '../dom/mutation';
+import {testHostRegex,replaceHostRegex} from '../scripting/host-regex-profile';
 import { AURORA_WEB_IDL, type WebIDLInterface } from '../scripting/web-idl';
 import type { LuaValue } from './vendor/seis-tonos/luaValues';
 import { ClientRectGeometry, createGeometryBudgetContext, DEFAULT_GEOMETRY_BUDGET, type ClientRect, type GeometryBudget } from '../layout/client-rects';
@@ -374,7 +375,16 @@ export class LuaDOMRectJSONSnapshot {
   }
 }
 
+// One browser-local Date snapshot, no parser, setter, arbitrary time source,
+// or platform object exported to Lua.
+export class LuaLocalTimeSnapshot {
+  readonly hours:number;readonly minutes:number;readonly seconds:number;
+  constructor(){const now=new Date();this.hours=now.getHours();this.minutes=now.getMinutes();this.seconds=now.getSeconds();Object.freeze(this);}
+}
+function requireLocalTime(target:unknown):LuaLocalTimeSnapshot{if(!(target instanceof LuaLocalTimeSnapshot))throw new Error('expected LocalTimeSnapshot userdata');return target;}
+function requireWindowDataProfile(target:unknown){if(!target||typeof target!=='object'||!('__auroraLuaWindow'in target))throw new Error('expected Window userdata');}
 export function interfaceForHost(value: unknown): WebIDLInterface | undefined {
+  if(value instanceof LuaLocalTimeSnapshot)return findInterface('LocalTimeSnapshot');
   if (value instanceof Document) return findInterface('Document');
   if (value instanceof DocumentFragment) return findInterface('DocumentFragment');
   if (value instanceof LuaDOMStringMapFacade) return findInterface('DOMStringMap');
@@ -1106,6 +1116,12 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
   'Window.history': (_target, _args, context) => context.engine.sessionHistory,
   'Window.navigator': (_target, _args, context) => context.engine.navigator,
   'Window.performance': (_target, _args, context) => context.performanceFacade,
+  'Window.localTime': target=>{requireWindowDataProfile(target);return new LuaLocalTimeSnapshot();},
+  'Window.regexTest': (target,args)=>{requireWindowDataProfile(target);return testHostRegex(args[0],args[1]);},
+  'Window.regexReplace': (target,args)=>{requireWindowDataProfile(target);return replaceHostRegex(args[0],args[1],args[2]);},
+  'LocalTimeSnapshot.hours': target=>requireLocalTime(target).hours,
+  'LocalTimeSnapshot.minutes': target=>requireLocalTime(target).minutes,
+  'LocalTimeSnapshot.seconds': target=>requireLocalTime(target).seconds,
   'Window.setTimeout': (_target, args, context) => context.scheduleTimeout(args[0] as LuaValue, Number(args[1] ?? 0)),
   'Window.setInterval': (_target, args, context) => context.scheduleInterval(args[0] as LuaValue, Number(args[1] ?? 0)),
   'Window.queueMicrotask': (_target, args, context) => context.scheduleMicrotask(args[0] as LuaValue),
