@@ -119,6 +119,14 @@ try {
  assert.equal(ritualOriginal.base,base+ritual);assert.deepEqual(ritualOriginal.mode,{lua:false,javascript:false});assert.equal(await attr('app','data-ready'),null);
  const ritualRow=manifest.entries.find(x=>x.path===ritual);
  assert.equal(await page.evaluate(()=>document.getElementById('play-bundle-file').options.length),3);
+ await page.send('Emulation.setDeviceMetricsOverride',{width:414,height:896,deviceScaleFactor:1,mobile:false});await wait(()=>innerWidth===414);
+ const bundleNarrow=await page.evaluate(()=>{const host=document.querySelector('.play-converter'),bounds=host.getBoundingClientRect(),children=[...host.querySelectorAll('select,button')].filter(e=>e.getClientRects().length>0).map(e=>e.getBoundingClientRect());const editor=document.getElementById('play-code-editor').getBoundingClientRect(),section=document.getElementById('play-editor').getBoundingClientRect(),scroller=document.querySelector('#play-code-editor .cm-scroller').getBoundingClientRect();
+   return {visible:children.length,bundleVisible:!document.getElementById('play-bundle-wrap').hidden&&document.getElementById('play-bundle-file').getClientRects().length>0,width:host.clientWidth,scrollWidth:host.scrollWidth,fit:children.every(r=>r.width>50&&r.left>=bounds.left-1&&r.right<=bounds.right+1),editorWidth:editor.width,editorHeight:editor.height,scrollerHeight:scroller.height,inside:editor.top>=section.top&&editor.bottom<=section.bottom&&editor.left>=section.left&&editor.right<=section.right};});
+ assert.ok(bundleNarrow.visible===4&&bundleNarrow.bundleVisible&&bundleNarrow.fit&&bundleNarrow.scrollWidth<=bundleNarrow.width+1&&bundleNarrow.editorHeight>=220&&bundleNarrow.scrollerHeight>=200&&bundleNarrow.editorWidth>=200&&bundleNarrow.inside,JSON.stringify(bundleNarrow));
+ await page.screenshot({path:proof+'/comparison-ritual-narrow.png'});
+ await page.send('Emulation.setDeviceMetricsOverride',{width:1300,height:920,deviceScaleFactor:1,mobile:false});await wait(()=>innerWidth===1300);
+ console.log('COMPARISON_RITUAL_NARROW_VISIBLE_FOUR_CONTROLS_OK',JSON.stringify(bundleNarrow));
+
  for(let i=0;i<3;i++){await choose('play-bundle-file',String(i));assert.equal((await stat()).lua,ritualRow.project.bundle[i].source);}
  await choose('play-bundle-file','1');
  const edited=ritualRow.project.bundle[1].source.replace('Buen comienzo. Cierra un paso más para preparar tu bloque.','Edición de prueba del módulo local.');
