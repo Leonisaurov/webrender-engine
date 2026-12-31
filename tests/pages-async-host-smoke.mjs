@@ -125,7 +125,8 @@ try{
  },source);
  const original=await page.evaluate(()=>document.getElementById('play-example').value);
  await page.evaluate(()=>document.getElementById('play-convert').click());
- await page.waitForFunction(()=>!document.getElementById('play-convert').disabled&&document.getElementById('play-state').textContent!=='Convirtiendo…',null,{timeout:30000});
+ try{await page.waitForFunction(()=>!document.getElementById('play-run').disabled&&document.getElementById('play-state').textContent!=='Convirtiendo…',null,{timeout:30000});}
+ catch(error){console.error('Converter state',await page.evaluate(()=>({state:document.getElementById('play-state').textContent,run:document.getElementById('play-run').disabled,convert:document.getElementById('play-convert').disabled,language:document.getElementById('play-script-language').value})));throw error;}
  const generated=await page.evaluate(()=>({state:document.getElementById('play-state').textContent,code:document.getElementById('play-lua').value,selection:document.getElementById('play-example').value,language:document.getElementById('play-script-language').value,policy:window.__ENGINE__.pageScripting}));
  assert.equal(generated.language,'lua',generated.state);
  assert.notEqual(generated.selection,original);assert.match(generated.code,/J.installAuroraAsyncHost/);
