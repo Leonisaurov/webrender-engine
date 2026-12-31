@@ -1,0 +1,31 @@
+name: External CSS background origin qualification
+on:
+  push:
+    branches: [preview/ddg-web-origin-baseline, preview/ddg-integrated-adaptive-origin-qualification]
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.5'
+      - run: bun install --frozen-lockfile
+      - name: Two-origin CSS background source and used style test
+        run: |
+          export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
+          if [ "${{ github.ref_name }}" = "preview/ddg-web-origin-baseline" ]; then
+            export AURORA_CSS_ORIGIN_EXPECT_BASELINE=1
+          fi
+          node tests/pages-css-background-origin.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: css-background-origin-evidence
+          path: artifacts/css-background-origin
+          if-no-files-found: warn
