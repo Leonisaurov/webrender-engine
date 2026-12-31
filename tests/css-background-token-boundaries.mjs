@@ -20,10 +20,12 @@ try {
       positionFour: 'background: none right 10px bottom 20px',
       nestedUrl: "background-image: url('data:text/plain,a,(b),var(,c)/d')",
       mixedLayers: "background-image: none, url('data:text/plain,a,(b),var(,c)/d')",
-      escapedQuoteLayer: "background-image: url('data:text/plain,a\\'b,(c)/d'), none",
+      escapedQuoteLayer: '',
       quotedVarBadToken: "background: url('data:text/plain,var(') nonsense",
       malformedAfterValid: 'background-size: 20px 30px; background: none center / calc(10px + ) auto',
     };
+    const backslash = String.fromCharCode(92);
+    declarations.escapedQuoteLayer = "background-image: url('data:text/plain,a" + backslash + "'b,(c)/d'), none";
     const result = {};
     for (const id in declarations) {
       const declaration = declarations[id];
