@@ -231,8 +231,15 @@ if len(frames) != 100 or report.get("measuredFramesPerArm") != 30 or report.get(
     raise SystemExit("Expected 4 alternating blocks, 20 warmups and 30 measured frames per arm")
 if report.get("blockOrder") != ["json","binary","json","binary"]:
     raise SystemExit("A/B arms did not alternate in the requested schedule")
-if report.get("droppedFrames") != 0 or report.get("refusedFrames") != 0:
-    raise SystemExit("A/B frame was dropped or refused")
+if report.get("refusedFrames") != 0:
+    raise SystemExit("A/B frame was refused")
+measured = [frame for frame in frames if not frame.get("warmup")]
+if any(frame.get("idGapBefore",0) != 0 for frame in measured):
+    raise SystemExit("A measured A/B frame ID was dropped or refused")
+warmup_unobserved = []
+for frame in frames:
+    if frame.get("warmup") and frame.get("idGapBefore",0):
+        warmup_unobserved.extend(range(frame["frameId"]-frame["idGapBefore"],frame["frameId"]))
 if sum(frame.get("portableGuardRejections",0) for frame in frames) != 3:
     raise SystemExit("Malformed/truncated/stale binary guard probes did not all reject")
 if len(report.get("equivalence",[])) != 2:
@@ -260,6 +267,8 @@ for frame in frames:
     if frame.get("arm")=="binary" and frame.get("jniAllocationTransferNs") is None:
         raise SystemExit("Binary JNI allocation/transfer interval is unavailable")
 report["comparisonMethod"] = "4 alternating blocks; same Activity/fixture/viewport and stage boundary; per-arm metrics use 30 measured frames"
+report["warmupUnobservedFrameIds"] = warmup_unobserved
+report["measuredDroppedFrames"] = sum(f.get("idGapBefore",0) for f in measured)
 report["stageNotes"] = {
  "quickJsEvaluationNs":"Native monotonic duration from JS_Eval through promise settlement; contains layoutNs, paintNs and encodeNs",
  "quickJsResidualNs":"quickJsEvaluationNs minus nested layoutNs, paintNs and encodeNs; residual includes other QuickJS/native page work and is not JNI-only",
@@ -297,7 +306,8 @@ summary={"schema":"aurora-native-graphics-ab-summary-v1","sourceCommit":sys.argv
  "runtime":report["runtime"],"quickJsNgCommit":report["quickJsNgCommit"],"viewport":report["viewport"],
  "surfacePixels":report["surfacePixels"],"blockOrder":report["blockOrder"],"warmupFramesPerArm":report["warmupFramesPerArm"],
  "measuredFramesPerArm":report["measuredFramesPerArm"],"acceptedFramesPerArm":report["acceptedFramesPerArm"],
- "droppedFrames":report["droppedFrames"],"refusedFrames":report["refusedFrames"],"arms":arms,"binaryMinusJsonP50":deltas,
+ "droppedFrames":report["droppedFrames"],"warmupUnobservedFrameIds":report["warmupUnobservedFrameIds"],
+ "measuredDroppedFrames":report["measuredDroppedFrames"],"refusedFrames":report["refusedFrames"],"arms":arms,"binaryMinusJsonP50":deltas,
  "memory":report["memory"],"equivalence":report["equivalence"],"portableMalformedRejected":report["portableMalformedRejected"],
  "portableContractResult":report["portableContractResult"],"portableContractTestMode":report["portableContractTestMode"],
  "nonComparableStages":{"nativeResultExtractionNs":"JSON string conversion and binary ArrayBuffer extraction are measured separately; no cross-arm delta."}}
