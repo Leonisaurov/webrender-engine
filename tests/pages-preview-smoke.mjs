@@ -336,6 +336,7 @@ try{
     document.querySelector('[data-tab="elements"]').click();
     const uid=window.__ENGINE__.document.getElementById('lab-result').uid;
     document.querySelector('#dom-tree [data-uid="'+uid+'"]').click();
+    document.querySelector('[data-tab="styles"]').click();
   });
   assert.equal(await page.evaluate(()=>[...document.querySelectorAll('.rule input')].find(node=>node.getAttribute('aria-label')==='Editar width').value),'160px');
   await page.evaluate(()=>{
@@ -345,11 +346,16 @@ try{
   });
   assert.equal(await page.evaluate(()=>window.__ENGINE__.document.getElementById('lab-result').style.getPropertyValue('padding-left')),'12px');
   await page.evaluate(()=>document.querySelector('[data-tab="console"]').click());
-  const command = async (language,source)=>page.evaluate(({language,source})=>{
-    document.getElementById('console-language').value=language;
-    document.getElementById('console-command').value=source;
-    document.getElementById('console-command-form').requestSubmit();
-  },{language,source});
+  const command = async (language,source)=>{
+    await page.waitForFunction(()=>!document.getElementById('console-execute').disabled,null,{timeout:10000});
+    await page.evaluate(({language,source})=>{
+      const select=document.getElementById('console-language');
+      if(select.value!==language){select.value=language;select.dispatchEvent(new Event('change'));}
+      document.getElementById('console-command').value=source;
+      document.getElementById('console-command-form').requestSubmit();
+    },{language,source});
+    await page.waitForFunction(()=>!document.getElementById('console-execute').disabled,null,{timeout:10000});
+  };
   await command('lua','console_fixture + 1');
   await page.waitForFunction(()=>[...document.querySelectorAll('#console-output .console-line')].some(line=>/42$/.test(line.textContent)),null,{timeout:10000});
   await command('lua','error("devtools-lua-error")');
@@ -363,6 +369,133 @@ try{
   assert.equal(await page.evaluate(()=>window.__ENGINE__.pageScripting.javascript),false);
   assert.equal(await page.evaluate(()=>window.__ENGINE__.document.getElementById('lab-result').style.getPropertyValue('padding-left')),'12px');
   console.log('PLAYGROUND_INTERACTIVE_DEVTOOLS_OK');
+  // User-facing REPL prompt is a real sibling of outputs in the common scroller.
+  assert.equal(await page.evaluate(()=>{
+    const output=document.getElementById('console-output'), form=document.getElementById('console-command-form');
+    return form.parentElement===output && form.previousElementSibling.id==='console-lines' &&
+      getComputedStyle(form).position!=='fixed' && getComputedStyle(form).backgroundColor===getComputedStyle(output).backgroundColor;
+  }),true);
+  async function suggest(language,source,expected){
+    await page.evaluate(({language,source})=>{
+      const lang=document.getElementById('console-language');lang.value=language;lang.dispatchEvent(new Event('change'));
+      const field=document.getElementById('console-command');field.focus();field.value=source;
+      field.setSelectionRange(source.length,source.length);field.dispatchEvent(new Event('input',{bubbles:true}));
+    },{language,source});
+    await page.waitForFunction(expected=>[...document.querySelectorAll('#console-completions [role=option]')].some(e=>e.textContent===expected),expected,{timeout:6000});
+    await page.evaluate(expected=>{
+      const field=document.getElementById('console-command');
+      const option=[...document.querySelectorAll('#console-completions [role=option]')].find(e=>e.textContent===expected);
+      option.click();
+      if(field.getAttribute('aria-expanded')!=='false')throw Error('Completion list did not close');
+    },expected);
+    assert.ok((await page.evaluate(()=>document.getElementById('console-command').value)).endsWith(expected));
+  }
+  await suggest('lua','console_fi','console_fixture');
+  await suggest('lua','math.ab','abs');
+  await suggest('lua','document:getElementBy','getElementById');
+  await suggest('javascript','console.lo','log');
+  await suggest('javascript','document.getElementBy','getElementById');
+  // User-defined globals are discovered on the active realm. Arbitrary JS
+  // proxies and getters are never reflected/walked. Lua table metatables are
+  // not invoked by raw-key discovery.
+  await command('javascript','var liveCompletionMarker = 123; var completionTraps = 0; var completionProbe = new Proxy({}, {ownKeys(){completionTraps++;return ["danger"]}}); Object.defineProperty(globalThis,"getterCompletionProbe",{get(){completionTraps++;return {}},configurable:true});');
+  await suggest('javascript','liveCompletionM','liveCompletionMarker');
+  const safeJs=await page.evaluate(async()=>{
+    const e=window.__ENGINE__;
+    const keys=await e.completeConsole('javascript',[],'getterCompletion',true);
+    const members=await e.completeConsole('javascript',['completionProbe'],'d',true);
+    return {keys,members,traps:e.scriptRuntime.evalScript('completionTraps')};
+  });
+  assert.deepEqual(safeJs,{keys:['getterCompletionProbe'],members:[],traps:0});
+  await command('lua','completion_hits = 0; completion_table = setmetatable({alpha=1},{__index=function() completion_hits=completion_hits+1 end,__pairs=function() completion_hits=completion_hits+1 end})');
+  const safeLua=await page.evaluate(async()=>window.__ENGINE__.completeConsole('lua',['completion_table'],'a'));
+  assert.deepEqual(safeLua,['alpha']);
+  await command('lua','print("Completion traps:",completion_hits)');
+  await page.waitForFunction(()=>document.getElementById('console-lines').textContent.includes('Completion traps:')&&[...document.querySelectorAll('#console-lines .console-line')].some(x=>/Completion traps:.*0$/.test(x.textContent)&&!x.textContent.includes("Lua >")),null,{timeout:5000});
+  await page.evaluate(()=>{
+    const field=document.getElementById('console-command');field.value='';field.focus();
+    field.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowUp',altKey:true,bubbles:true}));
+  });
+  assert.equal(await page.evaluate(()=>document.getElementById('console-command').value),'print("Completion traps:",completion_hits)');
+  console.log('PLAYGROUND_REPL_COMPLETION_OK');
+
+  // Direct live markup and CSS interactions in the same custom document.
+  await page.evaluate(()=>{document.querySelector('[data-tab="elements"]').click();});
+  const h1row=()=>page.evaluate(()=>document.querySelector('#dom-tree [data-uid="'+window.__ENGINE__.document.getElementById('lab-result').uid+'"]')?.textContent);
+  assert.match(await h1row(),/JS manual/);
+  await page.evaluate(()=>{
+    const uid=window.__ENGINE__.document.getElementById('lab-result').uid,row=document.querySelector('#dom-tree [data-uid="'+uid+'"]');
+    row.querySelector('.tree-text').dispatchEvent(new MouseEvent('dblclick',{bubbles:true}));
+    const field=row.querySelector('.tree-inline-editor');field.value='Edición viva';field.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
+  });
+  assert.equal(await page.evaluate(()=>window.__ENGINE__.document.getElementById('lab-result').textContent),'Edición viva');
+  assert.match(await h1row(),/Edición viva/);
+  await page.evaluate(()=>{
+    const uid=window.__ENGINE__.document.getElementById('lab-result').uid,row=document.querySelector('#dom-tree [data-uid="'+uid+'"]');
+    row.querySelector('[data-attribute="id"]').dispatchEvent(new MouseEvent('dblclick',{bubbles:true}));
+    const field=row.querySelector('.tree-inline-editor');field.value='renamed-title';field.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
+  });
+  assert.equal(await page.evaluate(()=>window.__ENGINE__.document.getElementById('renamed-title').textContent),'Edición viva');
+  await page.evaluate(()=>{
+    const uid=window.__ENGINE__.document.getElementById('renamed-title').uid,row=document.querySelector('#dom-tree [data-uid="'+uid+'"]');
+    row.querySelector('[data-attribute="id"]').dispatchEvent(new MouseEvent('dblclick',{bubbles:true}));
+    const field=row.querySelector('.tree-inline-editor');field.value='lab-result';field.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
+    document.querySelector('[data-tab="styles"]').click();
+  });
+  assert.equal(await page.evaluate(()=>document.getElementById('computed-styles').open),false);
+  await page.evaluate(()=>{
+    document.querySelector('#computed-styles summary').click();
+    const form=[...document.querySelectorAll('form.decl-add')].find(e=>e.getAttribute('aria-label')==='Añadir CSS a #lab-result');
+    form.querySelector('input[aria-label^="Nueva propiedad"]').value='padding-right';form.querySelector('input[aria-label^="Nuevo valor"]').value='8px';
+    form.requestSubmit();
+  });
+  assert.equal(await page.evaluate(()=>window.__ENGINE__.getComputedStyleInfo(window.__ENGINE__.document.getElementById('lab-result')).rules.find(r=>r.selectorText==='#lab-result').declarations.some(d=>d.prop==='padding-right'&&d.value==='8px')),true);
+  assert.equal(await page.evaluate(()=>window.__ENGINE__.document.getElementById('lab-result')._computedStyle.get('padding-right')),'8px');
+  assert.equal(await page.evaluate(()=>document.getElementById('computed-styles').open),true);
+  await page.evaluate(()=>{
+    const form=document.querySelector('.rule[data-origin="ua"] form.decl-add');
+    form.querySelector('input[aria-label^="Nueva propiedad"]').value='font-style';form.querySelector('input[aria-label^="Nuevo valor"]').value='italic';form.requestSubmit();
+  });
+  assert.equal(await page.evaluate(()=>window.__ENGINE__.document.getElementById('lab-result')._computedStyle.get('font-style')),'italic');
+  console.log('PLAYGROUND_CSS_ADD_RULE_OK');
+
+  const menuAction=async(id,label)=>page.evaluate(({id,label})=>{
+    const uid=window.__ENGINE__.document.getElementById(id).uid,row=document.querySelector('#dom-tree [data-uid="'+uid+'"]');
+    row.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,clientX:420,clientY:300}));
+    const button=[...document.querySelectorAll('.tree-context-menu button')].find(e=>e.textContent===label);
+    if(!button||button.disabled)throw Error('Action unavailable '+label);button.click();
+  },{id,label});
+  const applyMarkup=async(markup)=>page.evaluate(markup=>{
+    const dialog=document.querySelector('.tree-editor-dialog');dialog.querySelector('textarea').value=markup;dialog.querySelector('form').requestSubmit();
+  },markup);
+  await page.evaluate(()=>document.querySelector('[data-tab="elements"]').click());
+  await menuAction('lab-result','Editar HTML interior');
+  await applyMarkup('<em id="menu-child">HTML editado</em>');
+  assert.equal(await page.evaluate(()=>window.__ENGINE__.document.getElementById('menu-child').textContent),'HTML editado');
+  await menuAction('lab-result','Añadir nodo hijo…');
+  await applyMarkup('<span id="menu-added">Nuevo</span>');
+  assert.equal(await page.evaluate(()=>window.__ENGINE__.document.getElementById('menu-added').textContent),'Nuevo');
+  await menuAction('menu-added','Duplicar nodo');
+  assert.equal(await page.evaluate(()=>window.__ENGINE__.document.getElementById('lab-result').children.filter(e=>e.id==='menu-added').length),2);
+  await menuAction('menu-added','Eliminar nodo');
+  assert.equal(await page.evaluate(()=>window.__ENGINE__.document.getElementById('lab-result').children.filter(e=>e.id==='menu-added').length),1);
+  await menuAction('lab-result','Editar HTML interior');
+  await applyMarkup('<script>window.__badInspectorExecution = true</script>');
+  assert.equal(await page.evaluate(()=>document.querySelector('.tree-editor-dialog').open),true);
+  assert.equal(await page.evaluate(()=>window.__ENGINE__.document.getElementById('menu-child').textContent),'HTML editado');
+  await page.evaluate(()=>document.querySelector('.tree-editor-dialog button[type="button"]').click());
+  await page.evaluate(()=>{const lang=document.getElementById('console-language');lang.value='javascript';lang.dispatchEvent(new Event('change'));});
+  await menuAction('lab-result','Usar en consola');
+  await page.waitForFunction(()=>document.getElementById('console-command').value==='$0',null,{timeout:5000});
+  await command('javascript','$0.id');
+  await page.waitForFunction(()=>[...document.querySelectorAll('#console-lines .console-line')].some(e=>/lab-result$/.test(e.textContent)),null,{timeout:5000});
+  await page.evaluate(()=>{document.querySelector('[data-tab="elements"]').click();const lang=document.getElementById('console-language');lang.value='lua';lang.dispatchEvent(new Event('change'));});
+  await menuAction('lab-result','Usar en consola');
+  await page.waitForFunction(()=>document.getElementById('console-command').value==='selectedElement',null,{timeout:5000});
+  await command('lua','selectedElement.id');
+  await page.waitForFunction(()=>[...document.querySelectorAll('#console-lines .console-line')].some(e=>/lab-result$/.test(e.textContent)),null,{timeout:5000});
+  console.log('PLAYGROUND_LIVE_DOM_MENU_OK');
+
   // A real editor with independent language states, syntax styles and line numbers.
   await page.waitForFunction(()=>!!document.querySelector('#play-code-editor .cm-lineNumbers') && !!document.querySelector('#play-code-editor .cm-content'),null,{timeout:10000});
   assert.equal(await page.evaluate(()=>document.getElementById('play-run').closest('#play-editor')!==null),true);

@@ -452,6 +452,7 @@ export class LuaScriptRuntime implements LuaBindingContext {
   private nextTimerId = 1;
   private nextFetchRequestId = 1;
   private taskStarterReference: number | null = null;
+  private consoleCompleterReference: number | null = null;
   private running = false;
   private hostToVmStringConversionDepth = 0;
   private synchronousEventDispatchDepth = 0;
@@ -825,6 +826,8 @@ export class LuaScriptRuntime implements LuaBindingContext {
       this.module._aurora_lua_unref(this.state, this.taskStarterReference);
     }
     this.taskStarterReference = null;
+    if (this.module && this.state && this.consoleCompleterReference !== null) this.module._aurora_lua_unref(this.state,this.consoleCompleterReference);
+    this.consoleCompleterReference = null;
     if (this.module && this.state) this.module._aurora_lua_close(this.state);
     this.state = 0;
     this.module = null;
@@ -878,6 +881,86 @@ export class LuaScriptRuntime implements LuaBindingContext {
     module._lua_settop(this.state, 0);
     module._lua_pushnil(this.state);
     this.withCString('__aurora_task_start', (name) => module._lua_setglobal(this.state, name));
+    this.installConsoleCompleter();
+  }
+
+  /** Store a private closure using pristine raw table primitives. It inspects only
+   * own string keys: no __index, __pairs, tostring, user callbacks or source eval. */
+  private installConsoleCompleter(): void {
+    const module=this.module!, state=this.state;
+    const source=`
+      local env, next0, rawget0, type0, sub0, select0 = _G, next, rawget, type, string.sub, select
+      return function(prefix, ...)
+        local value=env
+        for i=1,select0('#',...) do
+          if type0(value)~='table' then return {} end
+          value=rawget0(value,select0(i,...))
+        end
+        local out={}
+        if type0(value)~='table' then return out end
+        local key, count, seen = nil, 0, 0
+        repeat
+          key=next0(value,key)
+          seen=seen+1
+          if type0(key)=='string' and #key<=80 and sub0(key,1,#prefix)==prefix and sub0(key,1,8)~='__aurora' then
+            count=count+1;out[count]=key
+          end
+        until key==nil or count>=80 or seen>=4096
+        return out
+      end
+    `;
+    const bytes=new TextEncoder().encode(source), pointer=module._malloc(bytes.length);
+    if (!pointer) return;
+    const top=module._lua_gettop(state);
+    try {
+      module.HEAPU8.set(bytes,pointer);
+      const status=this.withCString('@<aurora-console-completion>',name=>module._aurora_lua_load_module_source(state,pointer,bytes.length,name));
+      if(status!==LUA_OK || module._aurora_lua_pcall(state,0,1)!==LUA_OK) return;
+      const reference=module._aurora_lua_reference(state,-1);
+      if(reference>=0) this.consoleCompleterReference=reference;
+    } finally { module._lua_settop(state,top);module._free(pointer); }
+  }
+
+  completeConsole(path: string[], prefix: string): string[] {
+    if (this.disposed || this.running || !this.module || !this.state || this.consoleCompleterReference===null) return [];
+    const module=this.module, state=this.state, top=module._lua_gettop(state);
+    const result: string[]=[];
+    try {
+      // For engine-owned userdata, inspect its actual binding's members without
+      // calling any of its getters. Raw lookups are side-effect free.
+      module._lua_rawgeti(state,this.registryIndex(),2n);
+      for(const key of path) {
+        if(module._lua_type(state,-1)!==LUA_TTABLE) break;
+        this.pushLuaString(state,key);module._lua_rawget(state,-2);
+      }
+      if (path.length === 1 && module._lua_type(state,-1)===LUA_TUSERDATA) {
+        const iface=interfaceForHost(this.readHostObject(state,-1));
+        if(iface) return [...new Set([...inheritedAttributes(iface).keys(),...inheritedOperations(iface).keys()])].filter(key=>key.startsWith(prefix)).sort().slice(0,60);
+      }
+      module._lua_settop(state,top);
+      module._aurora_lua_push_reference(state,this.consoleCompleterReference);
+      this.pushLuaString(state,prefix);
+      for(const key of path) this.pushLuaString(state,key);
+      if(module._aurora_lua_pcall(state,path.length+1,1)!==LUA_OK || module._lua_type(state,-1)!==LUA_TTABLE) return [];
+      const index=module._lua_gettop(state);
+      for(let i=1; i<=Math.min(80,Number(module._lua_rawlen(state,index))); i++){
+        module._lua_rawgeti(state,index,BigInt(i));
+        const name=this.readLuaString(state,-1,80);
+        if(name && /^[a-zA-Z_][\w]*$/.test(name)) result.push(name);
+        module._lua_settop(state,index);
+      }
+      return result.sort().slice(0,60);
+    } catch { return []; }
+    finally {module._lua_settop(state,top);}
+  }
+
+  setConsoleSelection(element: Element): void {
+    if (!this.module || !this.state || this.disposed || this.running) return;
+    const m=this.module, s=this.state, top=m._lua_gettop(s);
+    try {
+      m._lua_rawgeti(s,this.registryIndex(),2n);
+      this.pushLuaString(s,'selectedElement');this.pushHostValue(s,element);m._lua_rawset(s,-3);
+    } finally {m._lua_settop(s,top);}
   }
 
   private installGlobals(): void {

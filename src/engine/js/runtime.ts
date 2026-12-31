@@ -100,6 +100,7 @@ export class ScriptRuntime {
   private mutationObserverHandles = new Map<number, { callback: QuickJSHandle; observer: QuickJSHandle }>();
   private fetchAbortControllers = new Set<AbortController>();
   private domProxyFactories: QuickJSHandle | null = null;
+  private consoleTools: QuickJSHandle | null = null;
   private disposeStreamBindings: (() => void) | null = null;
   private disposeAudioBindings: (() => void) | null = null;
   private trackBindings: ReturnType<typeof installTrackBindings> | null = null;
@@ -131,6 +132,7 @@ export class ScriptRuntime {
     rt.taskStartTime = performance.now();
     try {
       rt.installGlobals();
+      rt.installConsoleTools();
       console.log('[aurora-js] globals instalados');
     } catch (err: any) {
       console.error('[aurora-js] fallo installGlobals:', err?.stack ?? err);
@@ -172,6 +174,8 @@ export class ScriptRuntime {
     this.mediaQueryEventFactory = null;
     this.mutationRecordFactory?.dispose();
     this.mutationRecordFactory = null;
+    this.consoleTools?.dispose();
+    this.consoleTools = null;
     try {
       this.vm?.dispose();
     } catch { /* noop */ }
@@ -200,6 +204,76 @@ export class ScriptRuntime {
       this.onError(err, filename);
       return undefined;
     }
+  }
+
+  // Capture intrinsic functions and trusted built-in member names before any
+  // document script runs. Never evaluate a user's partial expression, invoke
+  // getters, or reflect on arbitrary user objects/proxies for completion.
+  private installConsoleTools() {
+    const ctx = this.ctx!;
+    this.taskStartTime=performance.now();
+    this.consoleTools = ctx.unwrapResult(ctx.evalCode(`(() => {
+      const global=globalThis, names=Object.getOwnPropertyNames, desc=Object.getOwnPropertyDescriptor,
+        define=Object.defineProperty, starts=Function.call.bind(String.prototype.startsWith);
+      const snapshot=[];
+      const available=['console','document','Math','JSON','Object','Array','String','Number','Promise','Reflect','CSS','performance','location','navigator','localStorage','sessionStorage'];
+      for (let i=0;i<available.length;i++){
+        const name=available[i], d=desc(global,name);
+        if (d && 'value' in d && d.value !== null && (typeof d.value==='object'||typeof d.value==='function')) {
+          snapshot[snapshot.length]=[name,d.value,names(d.value)];
+        }
+      }
+      let selected=null, selectedNames=[];
+      return (mode, root, prefix, node) => {
+        if (mode==='store') {
+          selected=node; selectedNames=names(node);
+          define(global,'$0',{value:node,writable:true,enumerable:true,configurable:true});
+          return '';
+        }
+        let keys=[];
+        if (!root || root==='window' || root==='globalThis') keys=names(global);
+        else if(root==='$0') {
+          const d=desc(global,'$0');if(d&&'value' in d&&d.value===selected) keys=selectedNames;
+        } else {
+          for(let i=0;i<snapshot.length;i++){
+            const entry=snapshot[i];
+            if(entry[0]!==root) continue;
+            const d=desc(global,root);
+            if(d&&'value' in d&&d.value===entry[1]) keys=entry[2];
+            break;
+          }
+        }
+        let result='', count=0;
+        for(let i=0;i<keys.length && i<4096 && count<80;i++){
+          const key=keys[i];
+          if(key.length>80 || starts(key,'__aurora') || !starts(key,prefix)) continue;
+          result+=key+'\\n';count++;
+        }
+        return result;
+      };
+    })()`, '<aurora-console-tools>'));
+  }
+
+  completeConsole(path: string[], prefix: string): string[] {
+    const ctx = this.ctx;
+    if (!ctx || !this.consoleTools || path.length > 1) return [];
+    this.taskStartTime = performance.now();
+    const args = [ctx.newString('complete'),ctx.newString(path[0] ?? ''),ctx.newString(prefix)];
+    try {
+      const result = ctx.unwrapResult(ctx.callFunction(this.consoleTools,ctx.undefined,args));
+      try { return ctx.getString(result).split('\n').filter(key=>/^[$a-zA-Z_][\w$]*$/.test(key)).sort().slice(0,60); }
+      finally { result.dispose(); }
+    } catch { return []; }
+    finally { for (const arg of args) arg.dispose(); }
+  }
+
+  setConsoleSelection(element: any): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.consoleTools) return;
+    this.taskStartTime=performance.now();
+    const args=[ctx.newString('store'),ctx.newString(''),ctx.newString(''),this.wrapNode(element)];
+    try { ctx.unwrapResult(ctx.callFunction(this.consoleTools,ctx.undefined,args)).dispose(); }
+    finally { for (const arg of args) arg.dispose(); }
   }
 
   /** Los módulos ES no están soportados en la variante sync; se ejecutan como script. */

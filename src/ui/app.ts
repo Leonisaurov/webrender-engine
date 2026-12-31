@@ -5,6 +5,7 @@
 import { RenderEngine } from '../engine/engine';
 import { parseStylesheet } from '../engine/css/parser';
 import { isValidDeclarationValue } from '../engine/css/styledecl';
+import { HTMLParser } from '../engine/html/parser';
 
 interface ConsoleEntry {
   level: 'log' | 'info' | 'warn' | 'error';
@@ -29,6 +30,7 @@ const canvas = $<HTMLCanvasElement>('#document-canvas');
 const isPlayground = document.body.dataset.auroraPlayground === 'true';
 const statusEl = $('#status');
 const consoleOutput = $('#console-output');
+const consoleLines = $('#console-lines');
 const consoleCount = $('#console-count');
 const domTreeEl = $('#dom-tree');
 const stylesOutput = $('#styles-output');
@@ -139,7 +141,7 @@ function appendPlaygroundError(container: HTMLElement, raw: string) {
 function appendConsole(entry: ConsoleEntry) {
   entries.push(entry);
   if (entries.length > 400) entries.shift();
-  const empty = consoleOutput.querySelector('.empty');
+  const empty = consoleLines.querySelector('.empty');
   if (empty) empty.remove();
   const line = document.createElement('div');
   line.className = `console-line ${entry.level}`;
@@ -158,8 +160,8 @@ function appendConsole(entry: ConsoleEntry) {
   line.append(time, source, message);
   const scroller = consoleOutput;
   const follow = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 36;
-  consoleOutput.appendChild(line);
-  while (consoleOutput.childElementCount > 400) consoleOutput.firstElementChild?.remove();
+  consoleLines.appendChild(line);
+  while (consoleLines.childElementCount > 400) consoleLines.firstElementChild?.remove();
   if (follow) scroller.scrollTop = scroller.scrollHeight;
   updateConsoleCount();
 }
@@ -173,8 +175,91 @@ const consoleLanguage = $<HTMLSelectElement>('#console-language');
 const consoleCommand = $<HTMLTextAreaElement>('#console-command');
 const consoleRun = $<HTMLButtonElement>('#console-execute');
 const consoleJsOptIn = $<HTMLInputElement>('#console-js-opt-in');
-const consoleHistory: string[] = [];
+const consoleHistory: Record<'javascript' | 'lua', string[]> = { javascript: [], lua: [] };
 let historyPosition = 0;
+let historyDraft = '';
+const completions = $('#console-completions');
+let suggestionItems: string[] = [];
+let suggestionIndex = 0;
+let suggestionRange = {start: 0, end: 0};
+let suggestionRequest = 0;
+let suggestionTimer: number | undefined;
+const activeHistory = () => consoleHistory[consoleLanguage.value as 'javascript' | 'lua'];
+function closeSuggestions() {
+  suggestionRequest++;
+  window.clearTimeout(suggestionTimer);
+  suggestionItems = [];
+  completions.hidden = true;
+  completions.replaceChildren();
+  consoleCommand.setAttribute('aria-expanded','false');
+  consoleCommand.removeAttribute('aria-activedescendant');
+}
+function selectSuggestion(index: number) {
+  if (!suggestionItems.length) return;
+  suggestionIndex = (index + suggestionItems.length) % suggestionItems.length;
+  [...completions.children].forEach((node, i) => node.setAttribute('aria-selected', String(i === suggestionIndex)));
+  const selected = completions.children[suggestionIndex] as HTMLElement;
+  consoleCommand.setAttribute('aria-activedescendant',selected.id);
+  const itemBox=selected.getBoundingClientRect(), listBox=completions.getBoundingClientRect();
+  if(itemBox.top<listBox.top)completions.scrollTop-=listBox.top-itemBox.top;
+  else if(itemBox.bottom>listBox.bottom)completions.scrollTop+=itemBox.bottom-listBox.bottom;
+}
+function acceptSuggestion(index = suggestionIndex) {
+  const name = suggestionItems[index];
+  if (!name) return;
+  consoleCommand.setRangeText(name,suggestionRange.start,suggestionRange.end,'end');
+  closeSuggestions();
+  resizePrompt();
+  consoleCommand.focus();
+}
+function resizePrompt() {
+  consoleCommand.style.height = 'auto';
+  consoleCommand.style.height = Math.min(consoleCommand.scrollHeight,160) + 'px';
+}
+function requestSuggestions(immediate = false) {
+  closeSuggestions();
+  if (!engine || !consoleLanguage.value || consoleRun.disabled || consoleCommand.selectionStart !== consoleCommand.selectionEnd) return;
+  const before = consoleCommand.value.slice(0,consoleCommand.selectionStart);
+  // Only complete identifier/member tokens, not arbitrary expressions.
+  const match = before.match(/(?:^|[^\w.$:])((?:[$a-zA-Z_][\w$]*[.:])*)([$a-zA-Z_][\w$]*|)$/);
+  if (!match || (!match[1] && !match[2])) return;
+  const path = match[1].split(/[.:]/).filter(Boolean);
+  const prefix = match[2] || '';
+  if (path.length > 4 || before.length > 100000) return;
+  const start = consoleCommand.selectionStart - prefix.length;
+  const tail = consoleCommand.value.slice(consoleCommand.selectionStart).match(/^[\w$]*/)?.[0] ?? '';
+  const end = consoleCommand.selectionStart + tail.length;
+  const language = consoleLanguage.value as 'javascript' | 'lua';
+  const owner = engine, value = consoleCommand.value, request = ++suggestionRequest;
+  const run = async () => {
+    try {
+      const items = await owner.completeConsole(language,path,prefix,isPlayground && consoleJsOptIn.checked);
+      if (request !== suggestionRequest || owner !== engine || value !== consoleCommand.value || language !== consoleLanguage.value || document.activeElement !== consoleCommand) return;
+      suggestionItems = items.filter(item => item !== prefix).slice(0,40);
+      suggestionRange = {start,end};
+      if (!suggestionItems.length) return;
+      for (const [index,item] of suggestionItems.entries()) {
+        const option = document.createElement('div');
+        option.id = 'console-suggestion-' + index;
+        option.setAttribute('role','option');
+        option.textContent = item;
+        option.addEventListener('pointerdown',event => event.preventDefault());
+        option.addEventListener('click',() => acceptSuggestion(index));
+        completions.append(option);
+      }
+      completions.hidden = false;
+      consoleCommand.setAttribute('aria-expanded','true');
+      selectSuggestion(0);
+      if (consoleOutput.scrollHeight-consoleOutput.scrollTop-consoleOutput.clientHeight < 180) consoleOutput.scrollTop=consoleOutput.scrollHeight;
+    } catch { /* Completion never emits errors or evaluates a command. */ }
+  };
+  if (immediate) void run();
+  else suggestionTimer = window.setTimeout(run,100);
+}
+consoleCommand.addEventListener('input',() => { resizePrompt(); historyPosition=activeHistory()?.length ?? 0; requestSuggestions(); });
+consoleCommand.addEventListener('blur',closeSuggestions);
+consoleLanguage.addEventListener('change',() => { closeSuggestions(); historyPosition=activeHistory()?.length ?? 0; historyDraft=''; });
+
 function updateConsolePolicy() {
   if (!engine) return;
   $('#console-js-opt-in-label').hidden = !isPlayground || engine.pageScripting.javascript;
@@ -192,15 +277,19 @@ consoleJsOptIn.addEventListener('change', updateConsolePolicy);
 consoleForm.addEventListener('submit', async event => {
   event.preventDefault();
   const source = consoleCommand.value;
-  if (!source.trim() || !engine || consoleRun.disabled) return;
+  if (!source.trim() || !engine || !consoleLanguage.value || consoleRun.disabled) return;
   const language = consoleLanguage.value as 'javascript' | 'lua';
   consoleRun.disabled = true;
   appendConsole({level:'info', parts:[language === 'lua' ? 'Lua >' : 'JS >', source], source:'engine', time:Date.now()});
   consoleOutput.scrollTop = consoleOutput.scrollHeight;
-  consoleHistory.push(source);
-  if (consoleHistory.length > 100) consoleHistory.shift();
-  historyPosition = consoleHistory.length;
+  closeSuggestions();
+  const history = consoleHistory[language];
+  history.push(source);
+  if (history.length > 100) history.shift();
+  historyPosition = history.length;
+  historyDraft = '';
   consoleCommand.value = '';
+  resizePrompt();
   try {
     await engine.evaluateConsole(language, source, isPlayground && consoleJsOptIn.checked);
     if (selectedUid !== null && currentTab === 'styles') {
@@ -216,22 +305,37 @@ consoleForm.addEventListener('submit', async event => {
   }
 });
 consoleCommand.addEventListener('keydown', event => {
-  if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+  if (event.isComposing) return;
+  if (event.key === 'Escape') { closeSuggestions(); return; }
+  if (event.ctrlKey && event.code === 'Space') { event.preventDefault(); requestSuggestions(true); return; }
+  if (suggestionItems.length && !event.altKey && !event.shiftKey) {
+    if (event.key === 'ArrowUp' || event.key === 'ArrowDown') { event.preventDefault(); selectSuggestion(suggestionIndex + (event.key==='ArrowUp'?-1:1)); return; }
+    if (event.key === 'Tab' || event.key === 'Enter') { event.preventDefault(); acceptSuggestion(); return; }
+  }
+  if (event.key === 'Enter' && !event.shiftKey) {
     event.preventDefault(); consoleForm.requestSubmit();
-  } else if ((event.key === 'ArrowUp' || event.key === 'ArrowDown') && event.altKey) {
+  } else if ((event.key === 'ArrowUp' || event.key === 'ArrowDown') &&
+      (event.altKey || (!consoleCommand.value.includes('\n') && consoleCommand.selectionStart === consoleCommand.selectionEnd))) {
+    const history = activeHistory();
+    if (!history?.length) return;
     event.preventDefault();
-    historyPosition = Math.max(0, Math.min(consoleHistory.length, historyPosition + (event.key === 'ArrowUp' ? -1 : 1)));
-    consoleCommand.value = consoleHistory[historyPosition] ?? '';
+    closeSuggestions();
+    if (historyPosition === history.length) historyDraft = consoleCommand.value;
+    historyPosition = Math.max(0, Math.min(history.length, historyPosition + (event.key === 'ArrowUp' ? -1 : 1)));
+    consoleCommand.value = history[historyPosition] ?? historyDraft;
+    consoleCommand.setSelectionRange(consoleCommand.value.length,consoleCommand.value.length);
+    resizePrompt();
   }
 });
 
 // ---------------------------------------------------------------------------
 // Árbol DOM
 // ---------------------------------------------------------------------------
-function selectElement(uid: number | null) {
+function selectElement(uid: number | null, stayInElements = false) {
   selectedUid = uid;
   selectedPath.clear();
   if (uid === null) {
+    if(engine){engine.highlightElement=null;engine.requestPaint();}
     for (const row of domTreeEl.querySelectorAll<HTMLElement>('.tree-row.selected')) {
       row.classList.remove('selected'); row.removeAttribute('aria-current');
     }
@@ -239,31 +343,203 @@ function selectElement(uid: number | null) {
     return;
   }
   const el = findElementByUid(uid);
-  if (!el) return;
+  if (!el) {selectElement(null,stayInElements);return;}
   // Reveal the complete ancestor chain, including paths deeper than the
   // ordinary browsing cap. Preserve unrelated branches and the Styles tab.
   for (let node = el; node; node = node.parentElement) {
     selectedPath.add(node.uid);
     expanded.add(node.uid);
   }
-  buildTree();
+  if (stayInElements) {
+    for (const row of domTreeEl.querySelectorAll<HTMLElement>('.tree-row[data-uid]')) {
+      const active = row.dataset.uid === String(uid);
+      row.classList.toggle('selected',active);
+      if(active) row.setAttribute('aria-current','true');else row.removeAttribute('aria-current');
+    }
+  } else buildTree();
   engine!.highlightElement = el;
   engine!.requestPaint();
   renderStyles(el);
-  setTab('styles');
+  if (!stayInElements) setTab('styles');
   announce(`Seleccionado ${el.tagName.toLowerCase()}${el.id ? ` ${el.id}` : ''}`);
 }
 
-function findElementByUid(uid: number): any {
-  const doc: any = engine?.document;
-  if (!doc) return null;
-  const root = doc.documentElement;
+function findNodeByUid(uid: number): any {
+  const root: any = engine?.document?.documentElement;
+  if (!root) return null;
   if (root.uid === uid) return root;
   for (const d of root.descendants()) if (d.uid === uid) return d;
   return null;
 }
+function findElementByUid(uid: number): any {
+  const node = findNodeByUid(uid);
+  return node?.nodeType === 1 ? node : null;
+}
+const treeStatus = document.createElement('div');
+treeStatus.className='tree-edit-status';
+treeStatus.setAttribute('role','status');
+domTreeEl.before(treeStatus);
+const liveNode = (node:any) => !!node && findNodeByUid(node.uid) === node;
+const passiveTag = (node:any) => node?.nodeType!==1 || !['script','style','link','meta','base','iframe','object','embed'].includes(String(node.tagName).toLowerCase());
+function updateDomSelection(node:any) {
+  treeStatus.textContent='';
+  engine?.flushLayout();
+  const selected=node?.nodeType===1?node:node?.parentElement;
+  if(liveNode(selected)) selectElement(selected.uid,true);
+  else selectElement(null,true);
+  buildTree();
+}
+function applyAttribute(el:any,name:string,value:string) {
+  if(!liveNode(el)||!passiveTag(el)) throw Error('El nodo ya no está disponible o requiere el editor de código.');
+  if(!/^[a-zA-Z_:][\w:.-]{0,127}$/.test(name)||/^on/i.test(name)||
+      (/^(href|src|formaction|action|xlink:href)$/i.test(name)&&/^\s*javascript:/i.test(value))) throw Error('Atributo no apto para una edición segura en vivo.');
+  if(value.length>100000) throw Error('El atributo supera el límite de edición.');
+  el.setAttribute(name,value);
+}
+function inlineTreeEdit(span:HTMLElement, initial:string, label:string, apply:(value:string)=>void) {
+  if(domTreeEl.querySelector('.tree-inline-editor')) return;
+  const row=span.closest<HTMLElement>('.tree-row')!;
+  const input=document.createElement('input');input.className='tree-inline-editor';
+  input.value=initial;input.spellcheck=false;input.setAttribute('aria-label',label);
+  row.classList.add('editing');row.removeAttribute('role');row.removeAttribute('tabindex');
+  span.replaceWith(input);
+  let done=false;
+  const finish=(save:boolean)=>{
+    if(done)return;done=true;
+    try {if(save && input.value!==initial) apply(input.value);treeStatus.textContent='';}
+    catch(e:any){treeStatus.textContent=e?.message??String(e);}
+    input.replaceWith(span);row.classList.remove('editing');row.setAttribute('role','button');row.tabIndex=0;
+    buildTree();
+    if(selectedUid!==null){const selected=findElementByUid(selectedUid);if(selected)renderStyles(selected);}
+  };
+  input.addEventListener('click',event=>event.stopPropagation());
+  input.addEventListener('dblclick',event=>event.stopPropagation());
+  input.addEventListener('keydown',event=>{
+    if(event.isComposing)return;
+    if(event.key==='Enter'||event.key==='Escape'){event.preventDefault();event.stopPropagation();finish(event.key==='Enter');}
+  });
+  input.addEventListener('blur',()=>finish(true));
+  input.focus();input.select();
+}
+function editTreeText(span:HTMLElement,node:any) {
+  inlineTreeEdit(span,String(node.textContent),'Editar contenido de texto',value=>{
+    if(!liveNode(node)||!passiveTag(node.nodeType===1?node:node.parentElement))throw Error('No es un nodo de texto editable.');
+    if(value.length>100000)throw Error('Texto demasiado largo.');
+    node.textContent=value;engine?.flushLayout();
+  });
+}
+function editTreeAttribute(span:HTMLElement,el:any,name:string) {
+  inlineTreeEdit(span,el.getAttribute(name)??'','Editar atributo '+name,value=>{
+    applyAttribute(el,name,value);engine?.flushLayout();
+  });
+}
+// Explicit, bounded edit in the engine's DOM. The host never receives this
+// markup via innerHTML. Active metadata/scripts are edited in the source editor.
+function checkedFragment(source:string):any {
+  if(source.length>100000)throw Error('HTML demasiado largo.');
+  const fragment=HTMLParser.parseFragment(source);
+  let visited=0;
+  for(const node of fragment.descendants()){
+    if(++visited>4000)throw Error('Demasiados nodos para una edición en vivo.');
+    if(!passiveTag(node))throw Error('Usa el editor de código para scripts, hojas de estilo o metadatos.');
+    if(node.nodeType===1){
+      for(const [key,value] of (node as any)._attrs)if(/^on/i.test(key)||(/^(href|src|action|formaction|xlink:href)$/i.test(key)&&/^\s*javascript:/i.test(value)))throw Error('No se insertan controladores ni URL JavaScript desde el inspector.');
+    }
+  }
+  return fragment;
+}
+function markupDialog(title:string,initial:string,save:(value:string)=>void) {
+  const dialog=document.createElement('dialog');dialog.className='tree-editor-dialog';dialog.setAttribute('aria-labelledby','tree-dialog-title');
+  const form=document.createElement('form');
+  const heading=document.createElement('h3');heading.id='tree-dialog-title';heading.textContent=title;
+  const field=document.createElement('textarea');field.rows=8;field.value=initial;field.spellcheck=false;field.setAttribute('aria-label',title);
+  const status=document.createElement('p');status.setAttribute('role','status');status.className='tree-edit-status';
+  const controls=document.createElement('div');controls.className='tree-dialog-controls';
+  const cancel=document.createElement('button');cancel.type='button';cancel.className='ghost';cancel.textContent='Cancelar';cancel.onclick=()=>dialog.close();
+  const apply=document.createElement('button');apply.type='submit';apply.className='ghost';apply.textContent='Aplicar';
+  controls.append(cancel,apply);form.append(heading,field,status,controls);dialog.append(form);
+  form.addEventListener('submit',event=>{event.preventDefault();try{save(field.value);dialog.close();}catch(e:any){status.textContent=e?.message??String(e);}});
+  dialog.addEventListener('close',()=>dialog.remove(),{once:true});
+  document.body.append(dialog);dialog.showModal();field.focus();
+}
+function selectorFor(el:any):string {
+  const path:string[]=[];
+  for(let node=el;node;node=node.parentElement){
+    if(node.id && engine?.document?.getElementById(node.id)===node){path.unshift('#'+CSS.escape(node.id));break;}
+    let same=0,index=0;for(const child of node.parentElement?.children??[]){if(child.tagName===node.tagName){same++;if(child===node)index=same;}}
+    path.unshift(CSS.escape(String(node.tagName).toLowerCase())+(same>1?':nth-of-type('+index+')':''));
+  }
+  return path.join(' > ');
+}
+let openTreeMenu:HTMLDivElement|null=null;
+function closeTreeMenu(restore=true) {
+  const menu=openTreeMenu;if(!menu)return;
+  openTreeMenu=null;
+  const row=menu.dataset.returnUid?domTreeEl.querySelector<HTMLElement>('[data-uid="'+menu.dataset.returnUid+'"]'):null;
+  menu.remove();
+  if(restore)row?.focus();
+}
+document.addEventListener('pointerdown',event=>{if(openTreeMenu&&!openTreeMenu.contains(event.target as Node))closeTreeMenu(false);});
+document.addEventListener('scroll',event=>{ if(openTreeMenu && !openTreeMenu.contains(event.target as Node)) closeTreeMenu(false); },true);
+function showTreeMenu(el:any,x:number,y:number,attribute?:string) {
+  if(!liveNode(el))return;
+  closeTreeMenu(false);
+  selectElement(el.uid,true);
+  const menu=document.createElement('div');menu.className='tree-context-menu';menu.setAttribute('role','menu');menu.setAttribute('aria-label','Acciones del elemento');menu.dataset.returnUid=String(el.uid);
+  const rootProtected=el===engine?.document?.documentElement||['head','body'].includes(String(el.tagName).toLowerCase());
+  const mutable=passiveTag(el);
+  const canContain=mutable&&!['area','base','br','col','embed','hr','img','input','link','meta','param','source','track','wbr'].includes(String(el.tagName).toLowerCase());
+  const checked=()=>{if(!liveNode(el))throw Error('El elemento ya no está disponible.');};
+  const action=(label:string,run:()=>void|Promise<void>,enabled=true)=>{
+    const button=document.createElement('button');button.type='button';button.setAttribute('role','menuitem');button.textContent=label;button.disabled=!enabled;
+    button.addEventListener('click',async()=>{closeTreeMenu();try{checked();await run();}catch(e:any){treeStatus.textContent=e?.message??String(e);}});
+    menu.append(button);
+  };
+  const copy=async(value:string)=>{await navigator.clipboard.writeText(value);treeStatus.textContent='Copiado al portapapeles.';};
+  action('Editar como HTML',()=>markupDialog('Editar como HTML',el.outerHTMLBounded(4000,100000),value=>{
+    checked();const parent=el.parentNode,fragment=checkedFragment(value),first=fragment.firstChild;parent.replaceChild(fragment,el);updateDomSelection(first?.nodeType===1?first:parent);
+  }),mutable&&!rootProtected);
+  action('Editar HTML interior',()=>markupDialog('Editar HTML interior',el.innerHTMLBounded(4000,100000),value=>{
+    checked();const fragment=checkedFragment(value);el.replaceChildren(fragment);expanded.add(el.uid);updateDomSelection(el);
+  }),canContain);
+  action('Editar texto',()=>markupDialog('Editar texto',el.textContent,value=>{checked();if(value.length>100000)throw Error('Texto demasiado largo.');el.textContent=value;updateDomSelection(el);}),canContain);
+  action('Añadir nodo hijo…',()=>markupDialog('Añadir nodo hijo','<div></div>',value=>{
+    checked();const fragment=checkedFragment(value);el.appendChild(fragment);expanded.add(el.uid);updateDomSelection(el);
+  }),canContain);
+  action('Duplicar nodo',()=>{checked();checkedFragment(el.outerHTMLBounded(4000,100000));const clone=el.cloneNode(true);el.parentNode.insertBefore(clone,el.nextSibling);updateDomSelection(clone);},mutable&&!rootProtected);
+  action('Eliminar nodo',()=>{checked();const parent=el.parentNode;parent.removeChild(el);updateDomSelection(parent);},mutable&&!rootProtected);
+  action(attribute?'Editar atributo '+attribute:'Añadir atributo…',()=>markupDialog(attribute?'Editar atributo '+attribute:'Añadir atributo (nombre=valor)',attribute?(el.getAttribute(attribute)??''):'class=',value=>{
+    checked();if(attribute)applyAttribute(el,attribute,value);else{const i=value.indexOf('=');if(i<1)throw Error('Usa nombre=valor.');applyAttribute(el,value.slice(0,i).trim(),value.slice(i+1));}updateDomSelection(el);
+  }),mutable);
+  if(attribute) action('Eliminar atributo '+attribute,()=>{checked();el.removeAttribute(attribute);updateDomSelection(el);},mutable);
+  action('Copiar HTML interior',()=>copy(el.innerHTMLBounded(4000,100000)));
+  action('Copiar HTML exterior',()=>copy(el.outerHTMLBounded(4000,100000)));
+  action('Copiar selector CSS',()=>copy(selectorFor(el)));
+  action('Desplazar hasta el nodo',()=>{engine!.flushLayout();engine!.scrollElementIntoView(el,{block:'center',inline:'nearest',behavior:'instant'});});
+  action('Usar en consola',async()=>{
+    const language=consoleLanguage.value as 'javascript'|'lua';
+    if(!await engine!.storeConsoleSelection(language,el,isPlayground&&consoleJsOptIn.checked))throw Error('Selecciona un runtime disponible en la consola.');
+    setTab('console');consoleCommand.value=language==='lua'?'selectedElement':'$0';resizePrompt();consoleCommand.focus();
+    consoleOutput.scrollTop=consoleOutput.scrollHeight;
+  });
+  action('Expandir subárbol',()=>{expanded.add(el.uid);let count=0;for(const node of el.descendants()){if(++count>900)break;if(node.nodeType===1)expanded.add(node.uid);}buildTree();});
+  action('Contraer subárbol',()=>{expanded.delete(el.uid);for(const node of el.descendants())expanded.delete(node.uid);buildTree();});
+  const limitations=document.createElement('small');limitations.textContent='Breakpoints, estados forzados y captura de nodo: aún no disponibles.';menu.append(limitations);
+  menu.addEventListener('keydown',event=>{
+    const buttons=[...menu.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')];
+    if(event.key==='Escape'||event.key==='Tab'){closeTreeMenu();if(event.key==='Escape')event.preventDefault();return;}
+    if(['ArrowUp','ArrowDown','Home','End'].includes(event.key)){
+      event.preventDefault();const i=buttons.indexOf(document.activeElement as HTMLButtonElement);
+      buttons[event.key==='Home'?0:event.key==='End'?buttons.length-1:(i+(event.key==='ArrowDown'?1:-1)+buttons.length)%buttons.length]?.focus();
+    }
+  });
+  menu.style.left='0';menu.style.top='0';document.body.append(menu);openTreeMenu=menu;
+  const box=menu.getBoundingClientRect();menu.style.left=Math.max(4,Math.min(x,window.innerWidth-box.width-4))+'px';menu.style.top=Math.max(4,Math.min(y,window.innerHeight-box.height-4))+'px';
+  menu.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus();
+}
 
 function buildTree() {
+  if(domTreeEl.querySelector('.tree-inline-editor')||openTreeMenu)return;
   const tree = engine?.serializeDom();
   domTreeEl.replaceChildren();
   if (!tree) {
@@ -285,12 +561,16 @@ function buildTree() {
       text.className = 'tree-text';
       text.textContent = markupText(String(node.text));
       row.classList.add('tree-text-row');
+      row.dataset.textUid=String(node.uid);
+      row.tabIndex=0;row.setAttribute('role','button');row.setAttribute('aria-label','Editar texto');
+      const edit=()=>{const live=findNodeByUid(node.uid);if(live)editTreeText(text,live);};
+      row.addEventListener('dblclick',edit);row.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();edit();}});
       row.appendChild(text);
       domTreeEl.appendChild(row);
       return;
     }
-    const row = document.createElement('button');
-    row.type = 'button';
+    const row = document.createElement('div');
+    row.tabIndex=0;row.setAttribute('role','button');
     row.className = 'tree-row';
     row.dataset.uid = String(node.uid);
     if (node.uid === selectedUid) { row.classList.add('selected'); row.setAttribute('aria-current', 'true'); }
@@ -315,19 +595,19 @@ function buildTree() {
       const id = document.createElement('span');
       id.className = 'tree-id';
       id.textContent = ' id="' + markupText(String(node.id)).replace(/"/g,'&quot;') + '"';
-      row.appendChild(id);
+      id.dataset.attribute='id';row.appendChild(id);
     }
     if (node.classes?.length) {
       const cls = document.createElement('span');
       cls.className = 'tree-class';
       cls.textContent = ' class="' + markupText(node.classes.join(' ')).replace(/"/g,'&quot;') + '"';
-      row.appendChild(cls);
+      cls.dataset.attribute='class';row.appendChild(cls);
     }
     for (const attr of node.attrs ?? []) {
       const attribute = document.createElement('span');
       attribute.className = 'tree-class';
       attribute.textContent = ' ' + attr.name + '="' + markupText(String(attr.value)).replace(/"/g,'&quot;') + '"';
-      row.appendChild(attribute);
+      attribute.dataset.attribute=attr.name;row.appendChild(attribute);
     }
     row.appendChild(close);
     const endTag = () => {
@@ -345,6 +625,7 @@ function buildTree() {
       const full = markupText(node.children.map((child: any) => child.text).join(''));
       text.textContent = full.length > 240 ? full.slice(0,240) + '…' : full;
       text.title = full;
+      text.dataset.editText='true';
       row.append(text, endTag());
     } else if (!isVoid && (!expandable || !expanded.has(node.uid))) {
       if (expandable) {
@@ -366,7 +647,24 @@ function buildTree() {
         return;
       }
       if (expandable) expanded.add(node.uid);
-      selectElement(node.uid);
+      selectElement(node.uid,true);
+    });
+    row.addEventListener('dblclick',event=>{
+      const target=event.target as HTMLElement,el=findElementByUid(node.uid);
+      if(!el)return;
+      if(target.dataset.attribute){event.stopPropagation();editTreeAttribute(target,el,target.dataset.attribute);}
+      else if(target.dataset.editText){event.stopPropagation();editTreeText(target,el);}
+    });
+    row.addEventListener('contextmenu',event=>{
+      event.preventDefault();const el=findElementByUid(node.uid);if(el)showTreeMenu(el,event.clientX,event.clientY,(event.target as HTMLElement).dataset.attribute);
+    });
+    row.addEventListener('keydown',event=>{
+      if(event.target!==row)return;
+      if(event.key==='ContextMenu'||(event.shiftKey&&event.key==='F10')){
+        event.preventDefault();const el=findElementByUid(node.uid),rect=row.getBoundingClientRect();if(el)showTreeMenu(el,rect.left,rect.bottom);
+      }else if(event.key==='Enter'||event.key===' '){event.preventDefault();selectElement(node.uid,true);}
+      else if(event.key==='ArrowRight'&&expandable){expanded.add(node.uid);buildTree();domTreeEl.querySelector<HTMLElement>('[data-uid="'+node.uid+'"]')?.focus();}
+      else if(event.key==='ArrowLeft'&&expandable){expanded.delete(node.uid);buildTree();domTreeEl.querySelector<HTMLElement>('[data-uid="'+node.uid+'"]')?.focus();}
     });
     domTreeEl.appendChild(row);
     if (expandable && expanded.has(node.uid)) {
@@ -389,6 +687,7 @@ function buildTree() {
 // ---------------------------------------------------------------------------
 function renderStyles(el: any) {
   const info = engine!.getComputedStyleInfo(el);
+  const computedWasOpen = !!stylesOutput.querySelector<HTMLDetailsElement>('#computed-styles')?.open;
   stylesOutput.replaceChildren();
   if (!info) {
     stylesOutput.innerHTML = '<div class="empty">Sin información de estilos.</div>';
@@ -439,7 +738,7 @@ function renderStyles(el: any) {
   const inlineCard = document.createElement('div');
   inlineCard.className = 'style-card';
   const inlineTitle = document.createElement('h4');
-  inlineTitle.textContent = 'element.style';
+  inlineTitle.textContent = 'element.style {';
   inlineCard.appendChild(inlineTitle);
   const editStatus = document.createElement('div');
   editStatus.className = 'style-edit-status';
@@ -514,27 +813,42 @@ function renderStyles(el: any) {
       return true;
     }));
   }
-  const add = document.createElement('form');
-  add.className = 'decl decl-add';
-  const newName = document.createElement('input');
-  newName.placeholder = 'propiedad';
-  newName.setAttribute('aria-label', 'Nueva propiedad CSS');
-  const newValue = document.createElement('input');
-  newValue.placeholder = 'valor';
-  newValue.setAttribute('aria-label', 'Nuevo valor CSS');
-  const addButton = document.createElement('button');
-  addButton.type = 'submit';
-  addButton.className = 'ghost';
-  addButton.textContent = '+';
-  addButton.setAttribute('aria-label', 'Añadir declaración');
-  add.append(newName, newValue, addButton);
-  add.addEventListener('submit', event => {
-    event.preventDefault();
-    if (newValue.value.trim() && saveInline(newName.value.trim(), newValue.value)) refreshStyles();
-    else editStatus.textContent = 'Escribe una propiedad y un valor CSS válidos.';
-  });
-  inlineCard.append(add, editStatus);
-  stylesOutput.appendChild(inlineCard);
+  const addDeclaration = (selector: string, save: (property:string,value:string)=>boolean) => {
+    const add = document.createElement('form');
+    add.className = 'decl decl-add';
+    add.setAttribute('aria-label','Añadir CSS a ' + selector);
+    const newName = document.createElement('input');
+    const suffix = selector === 'element.style' ? '' : ' en ' + selector;
+    newName.placeholder = 'propiedad';
+    newName.setAttribute('aria-label', 'Nueva propiedad CSS' + suffix);
+    newName.spellcheck = false;
+    const colon=document.createElement('span');colon.className='decl-colon';colon.textContent=':';
+    const newValue = document.createElement('input');
+    newValue.placeholder = 'valor';
+    newValue.setAttribute('aria-label', 'Nuevo valor CSS' + suffix);
+    newValue.spellcheck = false;
+    const semi=document.createElement('span');semi.className='decl-colon';semi.textContent=';';
+    const addButton = document.createElement('button');
+    addButton.type = 'submit';
+    addButton.className = 'ghost';
+    addButton.textContent = '+';
+    addButton.setAttribute('aria-label', 'Añadir declaración' + suffix);
+    add.append(newName, colon, newValue, semi, addButton);
+    add.addEventListener('submit', event => {
+      event.preventDefault();
+      if (newValue.value.trim() && save(newName.value.trim(), newValue.value)) refreshStyles();
+      else {
+        newValue.setAttribute('aria-invalid','true');
+        editStatus.textContent = 'Escribe una propiedad y un valor CSS válidos.';
+      }
+    });
+    newValue.addEventListener('input',()=>newValue.removeAttribute('aria-invalid'));
+    return add;
+  };
+  const closingBrace=()=>{const brace=document.createElement('span');brace.className='rule-brace';brace.textContent='}';return brace;};
+  inlineCard.classList.add('inline-rule');
+  inlineCard.append(addDeclaration('element.style',saveInline),closingBrace());
+  stylesOutput.append(inlineCard,editStatus);
 
   const rulesCard = document.createElement('div');
   rulesCard.className = 'style-card';
@@ -558,7 +872,8 @@ function renderStyles(el: any) {
     const specificity = document.createElement('span');
     specificity.className = 'rule-specificity';
     specificity.textContent = rule.specificity.join(',');
-    ruleHead.append(selector, specificity);
+    const brace=document.createElement('span');brace.className='rule-brace';brace.textContent='{';
+    ruleHead.append(selector,brace,specificity);
     block.appendChild(ruleHead);
     const sheet = document.createElement('div');
     sheet.className = 'rule-sheet';
@@ -568,7 +883,7 @@ function renderStyles(el: any) {
     for (const [declIndex, decl] of rule.declarations.entries()) {
       if (rule.editable) {
         block.appendChild(editField(decl.prop, decl.value + (decl.important ? ' !important' : ''), decl.status,
-          (property,value) => findElementByUid(el.uid) === el && engine!.editInspectorRule(el, rule.ruleIndex, declIndex, value, property)));
+          (property,value) => findElementByUid(el.uid) === el && engine!.editInspectorRule(el, rule.ruleIndex, declIndex, value, property, rule.identity)));
         continue;
       }
       const line = document.createElement('div');
@@ -583,13 +898,18 @@ function renderStyles(el: any) {
       markStatus(line,decl.status);
       block.appendChild(line);
     }
+    if(rule.editable) block.append(addDeclaration(rule.selectorText,(property,value)=>
+      findElementByUid(el.uid) === el && engine!.editInspectorRule(el,rule.ruleIndex,rule.declarations.length,value,property,rule.identity,true)));
+    block.append(closingBrace());
     rulesCard.appendChild(block);
   }
   stylesOutput.appendChild(rulesCard);
 
-  const computedCard = document.createElement('div');
+  const computedCard = document.createElement('details');
+  computedCard.id = 'computed-styles';
+  computedCard.open = computedWasOpen;
   computedCard.className = 'style-card';
-  const computedTitle = document.createElement('h4');
+  const computedTitle = document.createElement('summary');
   computedTitle.textContent = 'Estilos computados';
   computedCard.appendChild(computedTitle);
   for (const [prop, value] of info.computed ?? []) {
@@ -611,6 +931,8 @@ function renderStyles(el: any) {
 // Pestañas y panel
 // ---------------------------------------------------------------------------
 function setTab(tab: 'console' | 'elements' | 'styles') {
+  closeTreeMenu(false);
+  if(tab!=='console')closeSuggestions();
   currentTab = tab;
   for (const button of document.querySelectorAll<HTMLButtonElement>('.tabs button[data-tab]')) {
     const active = button.dataset.tab === tab;
@@ -619,6 +941,7 @@ function setTab(tab: 'console' | 'elements' | 'styles') {
   $('#tab-console').hidden = tab !== 'console';
   $('#tab-elements').hidden = tab !== 'elements';
   $('#tab-styles').hidden = tab !== 'styles';
+  if (tab==='styles' && selectedUid!==null) { const el=findElementByUid(selectedUid); if(el)renderStyles(el); }
   if (tab === 'elements') {
     buildTree();
     requestAnimationFrame(() => {
@@ -726,11 +1049,11 @@ viewportHeight.addEventListener('change', () => applyViewport(engine?.viewport.w
 function loadUrl() {
   if (!engine) return;
   entries.length = 0;
-  consoleOutput.replaceChildren();
+  consoleLines.replaceChildren();
   const empty = document.createElement('div');
   empty.className = 'empty';
   empty.textContent = 'Sin mensajes todavía.';
-  consoleOutput.appendChild(empty);
+  consoleLines.appendChild(empty);
   updateConsoleCount();
   setLoading(true, 'Cargando documento…');
   engine.loadUrl(documentUrl.value.trim() || '/target/index.html');
@@ -744,7 +1067,7 @@ $<HTMLFormElement>('#load-form').addEventListener('submit', (event) => {
 $('#reload-button').addEventListener('click', () => {
   if (!engine) return;
   entries.length = 0;
-  consoleOutput.replaceChildren();
+  consoleLines.replaceChildren();
   updateConsoleCount();
   setLoading(true, 'Recargando documento…');
   engine.reloadDocument();
@@ -755,7 +1078,7 @@ $<HTMLInputElement>('#file-input').addEventListener('change', async (event) => {
   if (!file || !engine) return;
   const text = await file.text();
   entries.length = 0;
-  consoleOutput.replaceChildren();
+  consoleLines.replaceChildren();
   updateConsoleCount();
   await engine.loadDocument(text, `file://${file.name}`);
 });
@@ -765,7 +1088,7 @@ $('#paste-button').addEventListener('click', async () => {
     const text = await navigator.clipboard.readText();
     if (text && engine) {
       entries.length = 0;
-      consoleOutput.replaceChildren();
+      consoleLines.replaceChildren();
       updateConsoleCount();
       await engine.loadDocument(text, 'clipboard://html');
     }
@@ -776,11 +1099,11 @@ $('#paste-button').addEventListener('click', async () => {
 
 $('#clear-console').addEventListener('click', () => {
   entries.length = 0;
-  consoleOutput.replaceChildren();
+  consoleLines.replaceChildren();
   const empty = document.createElement('div');
   empty.className = 'empty';
   empty.textContent = 'Consola limpia.';
-  consoleOutput.appendChild(empty);
+  consoleLines.appendChild(empty);
   updateConsoleCount();
 });
 
@@ -850,6 +1173,11 @@ async function boot() {
   engine.on('status-changed', (s: string) => setStatus(s));
   engine.on('ready', () => {
     consoleJsOptIn.checked = false;
+    domTreeEl.replaceChildren();
+    closeTreeMenu(false);
+    closeSuggestions();
+    historyPosition = activeHistory()?.length ?? 0;
+    selectElement(null);
     updateConsolePolicy();
     setStatus('listo');
     setLoading(false);
@@ -887,7 +1215,7 @@ async function boot() {
     window.addEventListener('beforeunload', () => observer.disconnect(), {once:true});
     (window as any).__auroraRunPlayground = async (source: string) => {
       entries.length = 0;
-      consoleOutput.replaceChildren();
+      consoleLines.replaceChildren();
       updateConsoleCount();
       selectElement(null);
       setLoading(true, 'Ejecutando HTML, CSS y Lua…');

@@ -427,6 +427,8 @@ export interface EngineScriptRuntime {
   consoleSink: (level: string, args: any[]) => void;
   onError: (error: any, source: string) => void;
   evalScript(code: string, filename?: string): any;
+  completeConsole?(path: string[], prefix: string): string[];
+  setConsoleSelection?(element: Element): void;
   evalModule(code: string, filename?: string): any;
   fireWindowEvent(event: EngineEvent): void;
   fireMediaQueryChanges(): void;
@@ -514,6 +516,13 @@ export class RenderEngine {
   private selectionPaintRange: { start: number; end: number } | null = null;
   styleSheets: StyleSheet[] = [];
   uaSheet: StyleSheet;
+  private inspectorRuleIdentities = new WeakMap<StyleRule,number>();
+  private nextInspectorRuleIdentity = 1;
+  private inspectorRuleIdentity(rule: StyleRule): number {
+    let id=this.inspectorRuleIdentities.get(rule);
+    if(id===undefined){id=this.nextInspectorRuleIdentity++;this.inspectorRuleIdentities.set(rule,id);}
+    return id;
+  }
   private inspectorUaOriginals = new Map<StyleRule, StyleRule['declarations']>();
   styleEngine: StyleEngine;
   layoutEngine: LayoutEngine;
@@ -1209,6 +1218,34 @@ export class RenderEngine {
       }
       runtime.executeConsole(source);
     }
+  }
+
+  /** Bounded guest introspection; never execute the typed expression. */
+  async completeConsole(language: 'javascript' | 'lua', path: string[], prefix: string, allowManualJs = false): Promise<string[]> {
+    if (!this.ready || (!this.pageScripting[language] && !(language === 'javascript' && allowManualJs))) return [];
+    if (path.length > 4 || !path.every(p => /^[$a-zA-Z_][\w$]{0,79}$/.test(p)) || !/^[$\w]{0,80}$/.test(prefix)) return [];
+    const generation = this.documentGeneration;
+    if (language === 'javascript') {
+      const runtime = await this.ensureScriptRuntime(allowManualJs);
+      return generation === this.documentGeneration ? (runtime?.completeConsole?.(path,prefix) ?? []) : [];
+    }
+    // The existing Lua state is authoritative; do not start a second VM merely for suggestions.
+    return this.luaRuntime?.completeConsole(path,prefix) ?? [];
+  }
+
+  /** Expose the actual selected wrapper to the explicitly chosen guest, not host DOM. */
+  async storeConsoleSelection(language: 'javascript' | 'lua', el: Element, allowManualJs = false): Promise<boolean> {
+    if (!this.ready || (!this.pageScripting[language] && !(language === 'javascript' && allowManualJs))) return false;
+    const generation = this.documentGeneration;
+    if (language === 'javascript') {
+      const runtime = await this.ensureScriptRuntime(allowManualJs);
+      if (generation !== this.documentGeneration || !runtime?.setConsoleSelection) return false;
+      runtime.setConsoleSelection(el);
+      return true;
+    }
+    if (!this.luaRuntime) return false;
+    this.luaRuntime.setConsoleSelection(el);
+    return true;
   }
 
   runScript(code: string, filename: string, isModule: boolean, script: Element | null = null) {
@@ -3257,6 +3294,7 @@ export class RenderEngine {
       } : null,
       rules: rules.map(({ used: r, ruleIndex }) => ({
         ruleIndex,
+        identity: this.inspectorRuleIdentity(r.rule),
         origin: this.uaSheet.rules.includes(r.rule) ? 'ua' : 'author',
         editable: this.uaSheet.rules.includes(r.rule) || this.styleSheets.some(sheet => sheet.rules.includes(r.rule)),
         selectorText: r.rule.selectorText,
@@ -3269,14 +3307,15 @@ export class RenderEngine {
 
   /** Change a declaration from a matched author rule, not a fabricated inline override.
    * Rule identity must still belong to the live document's sheets. */
-  editInspectorRule(el: Element, ruleIndex: number, declarationIndex: number, text: string, property?: string): boolean {
+  editInspectorRule(el: Element, ruleIndex: number, declarationIndex: number, text: string, property?: string, expectedRule?: number, appendOnly = false): boolean {
     const used = el._usedRules?.[ruleIndex];
-    if (!used) return false;
+    if (!used || (expectedRule !== undefined && this.inspectorRuleIdentity(used.rule) !== expectedRule)) return false;
     const ua = this.uaSheet.rules.includes(used.rule);
     if (!ua && !this.styleSheets.some(sheet => sheet.rules.includes(used.rule))) return false;
     const old = used.rule.declarations[declarationIndex];
-    if (!old) return false;
-    const name = (property ?? old.prop).trim();
+    const append = declarationIndex === used.rule.declarations.length && Boolean(property) && Boolean(text.trim());
+    if ((appendOnly && !append) || (!old && !append)) return false;
+    const name = (property ?? old!.prop).trim();
     if (!/^--[\w-]+$|^-?[a-zA-Z][\w-]*$/.test(name)) return false;
     let replacement: StyleRule['declarations'][number] | undefined;
     if (text.trim()) {
@@ -3298,7 +3337,7 @@ export class RenderEngine {
       if (!node) return null;
       if (node.nodeType === 3) {
         const text = String((node as any).data);
-        return text.trim() ? { type: 'text', text } : null;
+        return text.trim() ? { type: 'text', uid: node.uid, text } : null;
       }
       if (node.nodeType !== 1) return null;
       const el = node as Element;
