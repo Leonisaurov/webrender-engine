@@ -29,7 +29,7 @@ L1 adds a GTK4 address bar, home/back/forward/reload/stop, native click/wheel/ke
 and viewport controls. A dedicated worker owns each QuickJS context. Browser
 controls remain responsive while the bounded HTTP(S) transport executes.
 Only GET HTML (UTF-8), linked CSS, small PNGs and bounded SVG text resources are admitted; native
-Pango system fonts provide text metrics. SVG bytes are parsed by Aurora’s existing SVG renderer; nested offscreen display lists are replayed by Cairo with a six-level recursion cap, shared command limit and 16 Mi-pixel cumulative offscreen budget. Remote fonts, other images,
+Pango system fonts provide text metrics. SVG bytes are parsed by Aurora’s existing SVG renderer, including CSS background resources through a privileged bounded native image decoder (active SVG and external references refused). Nested offscreen display lists are replayed by Cairo with a six-level recursion cap, shared command limit and 16 Mi-pixel cumulative offscreen budget. Remote fonts, other images,
 animations, downloads, clipboard/IME, page JavaScript/Lua, cookies, credentials,
 and complete browser-grade security are not supported. The native renderer's
 existing Android platform bridge is reused without a second page API runtime.
@@ -54,3 +54,5 @@ artifacts/aurora-linux/aurora-browser artifacts/aurora-linux/aurora-engine.js
 The homepage is https://html.duckduckgo.com/html (DuckDuckGo's official non-JavaScript HTML service). Home/Alt+Home takes you there. Explicit addresses still work; the address bar also accepts an explicit `? search terms` request, constructing a GET URL for the HTML endpoint. Plain text does not silently become a web query. No system default browser settings change. Shared form submission supports GET only and intentionally refuses POST rather than disguising it as GET. Native search form POST and unsupported image/font/paint features remain real limitations; this is not a claim of full DuckDuckGo compatibility.
 
 Hosted qualification retains the deterministic fixture first, including actual GTK window capture. The separate live observation records genuine native Cairo output, reference Chromium screenshots and DOM/network metadata, and reports unavailable endpoints or challenges without retries. Chromium is test-only, never part of the native product. Use the resulting qualification.json for actual live outcome; a successful CI fixture is not proof the external website was reachable. Never use evidence capture on a private website.
+
+Private downloaded site snapshots can be served from an isolated directory with `python3 -m http.server 8765 --bind 127.0.0.1 --directory /path/to/snapshot-folder` and opened at `http://127.0.0.1:8765/index.html`. Keep real local relative assets in that directory; file: and data: image URLs remain unsupported. Snapshot bytes are not bundled or published by this repository and should not be confused with live-site qualification.

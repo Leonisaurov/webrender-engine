@@ -69,7 +69,7 @@ jobs:
           address="$(head -n1 "$out/wayland-server.log")/first"
           GDK_BACKEND=wayland WAYLAND_DISPLAY=aurora-test "$out/aurora-browser" "$out/aurora-engine.js" "$address" "$out/wayland" --smoke | tee "$out/wayland-results.log"
           grep -q 'GTK_NATIVE_DRAW backend=GdkWaylandDisplay' "$out/wayland-results.log"
-          grep -q 'images=1' "$out/wayland-results.log"
+          grep -q 'images=2' "$out/wayland-results.log"
       - name: Observe actual DuckDuckGo HTML (external, separate from deterministic qualification)
         if: success()
         timeout-minutes: 4

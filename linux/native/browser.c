@@ -6,7 +6,7 @@
 
 typedef struct { int id; gint64 due; } Timer;
 typedef struct { int id; JSValue value; } Pending;
-typedef struct { Host host; JSValue engine; GArray *timers,*pending; char *url; unsigned next_request,total_bytes; int width,height; } Page;
+typedef struct { Host host; JSValue engine,svg_decoder; GArray *timers,*pending; char *url; unsigned next_request,total_bytes; int width,height; } Page;
 typedef enum { NAV,BACK,FORWARD,RELOAD,TAP,SCROLL,KEY,TEXT,RESIZE,QUIT } Kind;
 typedef struct { Kind type; gint epoch; int w,h; double x,y,dx,dy; char *text; } Command;
 typedef struct App App;
@@ -26,6 +26,28 @@ static JSValue invoke(Page*p,const char *method,int argc,JSValue *args){
     JS_FreeValue(c,fn);for(int i=0;i<argc;i++)JS_FreeValue(c,args[i]);return v;
 }
 static char* js_string(JSContext*c,JSValue v){size_t n;const char*s=JS_ToCStringLen(c,&n,v);if(!s)return NULL;char*r=n<=MAX_DISPLAY?g_strndup(s,n):NULL;JS_FreeCString(c,s);return r;}
+/* Decode a genuine SVG into an offscreen Cairo image by calling the same
+ * Aurora SVG parser/painter. No browser engine or OS SVG renderer is used. */
+static char* svg_descriptor(Page*p,NetResponse*r){
+    Host*h=&p->host;JSContext*c=h->ctx;char*id=g_compute_checksum_for_data(G_CHECKSUM_SHA256,r->body->data,r->body->len);
+    cairo_surface_t*cached=g_hash_table_lookup(h->images,id);
+    if(cached){char*d=g_strdup_printf("{\"id\":\"%s\",\"width\":%d,\"height\":%d}",id,cairo_image_surface_get_width(cached),cairo_image_surface_get_height(cached));g_free(id);return d;}
+    if(g_hash_table_size(h->images)>=4||JS_IsUndefined(p->svg_decoder)||!g_utf8_validate((const char*)r->body->data,r->body->len,NULL)){g_free(id);return NULL;}
+    JSValue in=JS_NewStringLen(c,(const char*)r->body->data,r->body->len),v=JS_Call(c,p->svg_decoder,JS_UNDEFINED,1,&in);JS_FreeValue(c,in);
+    if(JS_IsException(v)){JSValue e=JS_GetException(c);JS_FreeValue(c,e);g_free(id);return NULL;}
+    char*raw=js_string(c,v);JS_FreeValue(c,v);if(!raw){g_free(id);return NULL;}
+    JsonParser*parser=json_parser_new();char*descriptor=NULL;
+    if(json_parser_load_from_data(parser,raw,-1,NULL)&&JSON_NODE_HOLDS_OBJECT(json_parser_get_root(parser))){
+        JsonObject*o=json_node_get_object(json_parser_get_root(parser));double width=num(o,"width",0),height=num(o,"height",0);
+        JsonNode*n=json_object_get_member(o,"commands");
+        if(width>=1&&height>=1&&width<=1024&&height<=1024&&floor(width)==width&&floor(height)==height&&n&&JSON_NODE_HOLDS_ARRAY(n)){
+            cairo_surface_t*image=cairo_image_surface_create(CAIRO_FORMAT_ARGB32,(int)width,(int)height);cairo_t*cr=cairo_create(image);
+            gboolean ok=replay(cr,json_node_get_array(n),h)&&cairo_surface_status(image)==CAIRO_STATUS_SUCCESS;cairo_destroy(cr);
+            if(ok){g_hash_table_insert(h->images,g_strdup(id),image);descriptor=g_strdup_printf("{\"id\":\"%s\",\"width\":%d,\"height\":%d}",id,(int)width,(int)height);}else cairo_surface_destroy(image);
+        }
+    }
+    g_object_unref(parser);g_free(raw);g_free(id);return descriptor;
+}
 static JSValue request(JSContext*c,JSValueConst self,int argc,JSValueConst*argv){
     (void)self;Page*p=((Host*)JS_GetContextOpaque(c))->browser;
     if(argc<3)return JS_ThrowTypeError(c,"Resource arguments");
@@ -34,7 +56,7 @@ static JSValue request(JSContext*c,JSValueConst self,int argc,JSValueConst*argv)
     if(!url||!dest||!method||strcmp(method,"GET")|| (strcmp(dest,"stylesheet")&&strcmp(dest,"image")&&strcmp(dest,"svg"))){err=g_strdup("Resource kind not supported");goto done;}
     r=fetch_url(&p->host,url,FALSE,p->url,&err);if(!r)goto done;
     if(r->body->len>NET_LIMIT_PAGE-p->total_bytes){err=g_strdup("Page byte budget exceeded");goto done;}p->total_bytes+=r->body->len;
-    if(!strcmp(dest,"image")){descriptor=png_descriptor(&p->host,r);if(!descriptor){err=g_strdup("Unsupported or oversized raster image");goto done;}}
+    if(!strcmp(dest,"image")){descriptor=!g_ascii_strncasecmp(r->mime,"image/svg+xml",13)?svg_descriptor(p,r):png_descriptor(&p->host,r);if(!descriptor){err=g_strdup("Unsupported or oversized image");goto done;}}
     else if(!g_utf8_validate((const char*)r->body->data,r->body->len,NULL)){err=g_strdup("Text resource is not UTF-8");goto done;}
     else if(!strcmp(dest,"svg")&&g_ascii_strncasecmp(r->mime,"image/svg+xml",13)){err=g_strdup("SVG resource requires image/svg+xml");goto done;}
     result=JS_NewObject(c);JS_SetPropertyStr(c,result,"status",JS_NewInt32(c,(int)r->status));JS_SetPropertyStr(c,result,"statusText",JS_NewString(c,"OK"));
@@ -86,11 +108,11 @@ static JSValue await_value(Page*p,JSValue v,char**error){
 }
 static void page_free(Page*p){
     if(!p)return;Host*h=&p->host;
-    if(h->ctx){for(guint i=0;i<p->pending->len;i++)JS_FreeValue(h->ctx,g_array_index(p->pending,Pending,i).value);JS_FreeValue(h->ctx,p->engine);JS_FreeContext(h->ctx);}
+    if(h->ctx){for(guint i=0;i<p->pending->len;i++)JS_FreeValue(h->ctx,g_array_index(p->pending,Pending,i).value);JS_FreeValue(h->ctx,p->engine);JS_FreeValue(h->ctx,p->svg_decoder);JS_FreeContext(h->ctx);}
     if(h->rt)JS_FreeRuntime(h->rt);if(h->images)g_hash_table_unref(h->images);g_array_unref(p->pending);g_array_unref(p->timers);g_free(p->url);g_free(p);
 }
 static Page *page_new(App*a,Command*cmd,const char*url,char**error,char**display){
-    Page*p=g_new0(Page,1);Host*h=&p->host;p->engine=JS_UNDEFINED;p->timers=g_array_new(FALSE,FALSE,sizeof(Timer));p->pending=g_array_new(FALSE,FALSE,sizeof(Pending));
+    Page*p=g_new0(Page,1);Host*h=&p->host;p->engine=JS_UNDEFINED;p->svg_decoder=JS_UNDEFINED;p->timers=g_array_new(FALSE,FALSE,sizeof(Timer));p->pending=g_array_new(FALSE,FALSE,sizeof(Pending));
     h->browser=p;h->cancel_epoch=&a->epoch;h->epoch=cmd->epoch;h->deadline=g_get_monotonic_time()+18000000;
     h->images=g_hash_table_new_full(g_str_hash,g_str_equal,g_free,(GDestroyNotify)cairo_surface_destroy);
     p->width=cmd->w;p->height=cmd->h;
@@ -108,7 +130,7 @@ static Page *page_new(App*a,Command*cmd,const char*url,char**error,char**display
     for(gsize i=0;i<G_N_ELEMENTS(funcs);i++)JS_SetPropertyStr(c,global,funcs[i].name,JS_NewCFunction(c,funcs[i].func,funcs[i].name,funcs[i].count));
     JSValue eval=JS_Eval(c,a->bundle,strlen(a->bundle),"aurora-engine.js",JS_EVAL_TYPE_GLOBAL);
     if(JS_IsException(eval)){*error=js_error(c);JS_FreeValue(c,global);net_free(r);goto fail;}JS_FreeValue(c,eval);
-    p->engine=JS_GetPropertyStr(c,global,"AuroraAndroid");JS_FreeValue(c,global);
+    p->engine=JS_GetPropertyStr(c,global,"AuroraAndroid");p->svg_decoder=JS_GetPropertyStr(c,global,"__auroraLinuxDecodeSvg");JSAtom svg_atom=JS_NewAtom(c,"__auroraLinuxDecodeSvg");JS_DeleteProperty(c,global,svg_atom,0);JS_FreeAtom(c,svg_atom);JS_FreeValue(c,global);
     JSValue args[]={JS_NewStringLen(c,(const char*)r->body->data,r->body->len),JS_NewInt32(c,p->width),JS_NewInt32(c,p->height),JS_NewString(c,p->url)};
     net_free(r);JSValue v=await_value(p,invoke(p,"load",4,args),error);if(JS_IsException(v))goto fail;
     *display=js_string(c,v);JS_FreeValue(c,v);if(!*display){*error=g_strdup("Invalid display list");goto fail;}
