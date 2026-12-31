@@ -8,7 +8,8 @@
     "state": "open",
     "draft": true,
     "baseSha": "8fcc3f17b4af3e30f375fb623f7a76d5a68f193a",
-    "headSha": "0d6424a39f282f4f5f4476f78b818fc8d5d1919c"
+    "headSha": "0d6424a39f282f4f5f4476f78b818fc8d5d1919c",
+    "headShaAtExecutableRun": "0d6424a39f282f4f5f4476f78b818fc8d5d1919c"
   },
   "integrationCheckout": {
     "sha": "3decf230dde4785f60ed39419b28b94b41038d91",
@@ -180,7 +181,54 @@
       "timeouts": 0,
       "omissions": 0
     },
-    "webApiDifferential": "retained prior frozen result: 101 passed, 18 failed across 119 measured assertions; no new run-specific result recorded"
+    "webApiDifferential": "retained prior frozen result: 101 passed, 18 failed across 119 measured assertions; no new run-specific result recorded",
+    "exactJobsAndArtifacts": {
+      "android": {
+        "run": 53052758327,
+        "job": 164278833202,
+        "artifact": 18367315254
+      },
+      "js1d": {
+        "run": 53052758325,
+        "contractsAndWebJob": 164279838134,
+        "webArtifact": 18367130001,
+        "portableAbiJob": 164279838431,
+        "portableAbiArtifact": 18366775941
+      },
+      "inventory": {
+        "run": 53052758374,
+        "job": 164278833270,
+        "artifact": "none emitted"
+      },
+      "coreLua": {
+        "run": 53052758364,
+        "luaNativeJob": 164278865501,
+        "npmUnitJob": 164279876158,
+        "representativeBuildArtifact": 18366297168,
+        "passedJobs": 30,
+        "failedJobs": 0
+      },
+      "js1c": {
+        "run": 53052758373,
+        "job": 164279015658,
+        "artifact": 18366880090
+      },
+      "graphics": {
+        "run": 53052758300,
+        "job": 164278833351,
+        "artifact": 18366257083
+      },
+      "media": {
+        "run": 53052758319,
+        "job": 164278833479,
+        "artifact": 18366771954
+      },
+      "test262": {
+        "run": 53052758393,
+        "job": 164279239806,
+        "artifact": 18365962123
+      }
+    }
   },
   "remaining": [
     "Coordinator disposition for the standalone IntersectionObserver callback failure: guest observer implementation versus frame-to-observer integration in the standalone harness.",
@@ -188,5 +236,8 @@
     "Native host wall time, CPU, crossings separated into guest-host and JNI, copies/bytes, memory/PSS, and live reference/scheduler counters.",
     "Expanded web paired measurements for CPU, memory, transport, copies/bytes, and reference ownership."
   ],
-  "verdict": "incomplete: the Activity visibility sequencing defect is corrected and confirmed in the production Activity path; JS-1D lifecycle assertions pass. Progress instrumentation shows 11 grouped async operations completed successfully while three IntersectionObserver callbacks remained undelivered despite repeated standalone frame delivery. Paired native benchmarking and required resource measurements remain absent."
+  "verdict": "incomplete: the Activity visibility sequencing defect is corrected and confirmed in the production Activity path; JS-1D lifecycle assertions pass. Progress instrumentation shows 11 grouped async operations completed successfully while three IntersectionObserver callbacks remained undelivered despite repeated standalone frame delivery. Paired native benchmarking and required resource measurements remain absent.",
+  "documentationSuccessorCommits": [
+    "55f64b7f2b1ef7a2b7daab701043f6525e319fc5"
+  ]
 }
