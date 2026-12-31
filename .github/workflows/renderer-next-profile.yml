@@ -1,0 +1,42 @@
+name: Renderer baseline browser profile
+on:
+  push:
+    branches: [diagnostic/renderer-next-profile]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: renderer-profile-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  browser-ab:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.5'
+      - name: Build exact baseline Pages
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          bun install --frozen-lockfile
+          node scripts/build-pages-preview.mjs
+      - name: Install pinned Chromium and Firefox
+        run: |
+          npm install --prefix "$RUNNER_TEMP/aurora-playwright" --no-package-lock --no-save playwright@1.58.2
+          "$RUNNER_TEMP/aurora-playwright/node_modules/.bin/playwright" install --with-deps chromium firefox
+      - name: Measure live renderer and game timing
+        env:
+          PW_DIR: ${{ runner.temp }}/aurora-playwright/node_modules/playwright
+        run: node scripts/profile-renderer-next.mjs
+      - name: Retain full A/B metrics and PNG evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: renderer-profile
+          path: artifacts/renderer-profile
+          if-no-files-found: warn
