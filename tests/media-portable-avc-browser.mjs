@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {readFileSync,writeFileSync,mkdirSync} from 'node:fs';
+import {createHash} from 'node:crypto';
 import {createServer} from 'node:http';
 import {execFileSync} from 'node:child_process';
 import {build} from 'esbuild';
@@ -21,20 +22,25 @@ try{
  assert.deepEqual(result.frames.map(f=>({generation:f.generation,timestamp:f.timestamp})),result.expected);
  assert.ok(result.closed&&result.aborted&&result.consumerFailure&&result.failedClosed,'borrowed frame lifecycle and cancellation');
  const references=[['fragmented.mp4',160,90],['fragmented-high.mp4',320,180]].map(([file,w,h])=>({
-   w,h,bytes:execFileSync('ffmpeg',['-hide_banner','-loglevel','error','-i',dir+file,'-an','-pix_fmt','rgb24','-f','rawvideo','-'],{maxBuffer:32*1024*1024})
+   w,h,bytes:execFileSync('ffmpeg',['-hide_banner','-loglevel','error','-i',dir+file,'-an','-fps_mode','passthrough','-pix_fmt','yuv420p','-f','rawvideo','-'],{maxBuffer:32*1024*1024})
  }));
- let compared=0,maxDelta=0;
+ writeFileSync(out+'/decoded-avc-raw.json',JSON.stringify({...result,mosaic:undefined},null,2));
+ let compared=0,exactFrames=0,exactYuvBytes=0;
  for(const [i,f] of result.frames.entries()){
    const ref=references[f.generation===2?1:0];assert.equal(f.width,ref.w);assert.equal(f.height,ref.h);
-   let p=0;for(const y of [.125,.5,.875])for(const x of [.125,.5,.875]){
-     const index=(i*ref.w*ref.h+Math.floor(ref.h*y)*ref.w+Math.floor(ref.w*x))*3;assert.ok(index+2<ref.bytes.length);
-     const pixel=f.pixels[p++];assert.equal(pixel[3],255);
-     for(let c=0;c<3;c++){const delta=Math.abs(pixel[c]-ref.bytes[index+c]);maxDelta=Math.max(maxDelta,delta);assert.ok(delta<=8,'pixel difference '+JSON.stringify({i,p,c,delta,pixel,ref:[...ref.bytes.subarray(index,index+3)]}));}
+   const frameSize=ref.w*ref.h*3/2,raw=ref.bytes.subarray(i*frameSize,(i+1)*frameSize);
+   assert.equal(raw.length,frameSize);
+   assert.equal(f.yuvDigest,createHash('sha256').update(raw).digest('hex'),'exact decoded YUV planes frame '+i);
+   exactFrames++;exactYuvBytes+=frameSize;
+   const dominant=f.generation-1;
+   for(const pixel of f.pixels){
+     assert.equal(pixel[3],255);
+     assert.ok(pixel[dominant]>180&&pixel.every((v,c)=>c===3||c===dominant||v<65),'display primary color '+JSON.stringify({i,pixel}));
      compared++;
    }
  }
  writeFileSync(out+'/decoded-avc-mosaic.png',Buffer.from(result.mosaic.split(',')[1],'base64'));delete result.mosaic;
- const report={...result,comparedPixels:compared,maxRgbDelta:maxDelta};
+ const report={...result,comparedPixels:compared,exactFrames,exactYuvBytes};
  writeFileSync(out+'/decoded-avc.json',JSON.stringify(report,null,2));
- console.log(JSON.stringify({stats:report.stats,comparedPixels:compared,maxRgbDelta:maxDelta,closed:result.closed,aborted:result.aborted,consumerFailure:result.consumerFailure,failedClosed:result.failedClosed}));
+ console.log(JSON.stringify({stats:report.stats,comparedPixels:compared,exactFrames,exactYuvBytes,closed:result.closed,aborted:result.aborted,consumerFailure:result.consumerFailure,failedClosed:result.failedClosed}));
 }finally{try{if(browser)await browser.close();}finally{server.close();}}
