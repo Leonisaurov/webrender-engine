@@ -137,16 +137,18 @@ jobs:
           node tests/css-background-shorthand.mjs 2>&1 | tee -a css-fidelity/case-results.log
           grep -F 'PASS CSS background shorthand production-path assertions' css-fidelity/case-results.log
           echo 'OUTCOME=PASS CASE=tests/css-background-shorthand.mjs' | tee -a css-fidelity/case-results.log
-      - name: Capture background token-boundary pre-fix measurements
+      - name: Qualify background token-boundary production paths
         shell: bash
         env:
           BASE_URL: http://127.0.0.1:3000
+          CSS_BACKGROUND_BOUNDARY_ASSERT: '1'
         run: |
           set -euo pipefail
-          echo 'CASE=tests/css-background-token-boundaries.mjs MODE=DIAGNOSTIC' | tee -a css-fidelity/case-results.log
+          echo 'CASE=tests/css-background-token-boundaries.mjs' | tee -a css-fidelity/case-results.log
           node tests/css-background-token-boundaries.mjs 2>&1 | tee -a css-fidelity/case-results.log
           grep -F 'CSS_BACKGROUND_TOKEN_BOUNDARIES=' css-fidelity/case-results.log
-          echo 'OUTCOME=MEASURED CASE=tests/css-background-token-boundaries.mjs' | tee -a css-fidelity/case-results.log
+          grep -F 'PASS CSS background token-boundary production-path assertions' css-fidelity/case-results.log
+          echo 'OUTCOME=PASS CASE=tests/css-background-token-boundaries.mjs' | tee -a css-fidelity/case-results.log
       - name: Run custom-property production-path regressions
         env:
           BASE_URL: http://127.0.0.1:3000

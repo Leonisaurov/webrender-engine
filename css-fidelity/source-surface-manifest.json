@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "sourceDigest": "00f3ba53238492b98aecfff15b5b03bec7e45f95bdf02c45412eac56a7b0cc81",
+  "sourceDigest": "e4617ecc45bd684fb74c99a1a06306418ec44f41fd4926d43cff0fa7026657be",
   "groups": [
     {
       "id": "property-registry",
@@ -10,8 +10,8 @@
       "files": [
         {
           "path": "src/engine/css/background.ts",
-          "sha256": "1a0b45136d8a7618995503e9f16eb644221219e1c1647766d86e4cd7d571de85",
-          "bytes": 10646
+          "sha256": "bd9cf08fb0a047f8fb21b85a0f67b54698e1a75a21b8033e5013070124059744",
+          "bytes": 12807
         },
         {
           "path": "src/engine/css/cascade.ts",
@@ -44,7 +44,7 @@
           "bytes": 8281
         }
       ],
-      "fingerprint": "21ab94d9a357f4af57b9633facc2bc1e0bf9fe384edf6820eba9ad71fabcdcb2"
+      "fingerprint": "6e2fe248f9a08b7a2e5a8d99c94a6d28f90296aad1e019cb3d07c32c9cc9d147"
     },
     {
       "id": "tokenization-parsing-selectors",
@@ -103,8 +103,8 @@
       "files": [
         {
           "path": "src/engine/css/background.ts",
-          "sha256": "1a0b45136d8a7618995503e9f16eb644221219e1c1647766d86e4cd7d571de85",
-          "bytes": 10646
+          "sha256": "bd9cf08fb0a047f8fb21b85a0f67b54698e1a75a21b8033e5013070124059744",
+          "bytes": 12807
         },
         {
           "path": "src/engine/css/clip-path.ts",
@@ -147,7 +147,7 @@
           "bytes": 131706
         }
       ],
-      "fingerprint": "a45c0b32b65cbc03b4c6f4914047df0516d7c7dc6f1f8e0f947c5f4d913dc79e"
+      "fingerprint": "83c5720d2a08c06bb286ef4199d4769780fba8bb8ee39043d1f2c1f1b8d1a70b"
     },
     {
       "id": "cssom-registration-exposure",

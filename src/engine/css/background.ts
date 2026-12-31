@@ -1,6 +1,7 @@
 import { parseBorderImageCrossFade } from './image-functions';
 import { parseImageSet } from './image-set';
-import { isCssPosition, isValidVarSubstitutionSyntax, parseColor, parseGradient, parseLengthValue, splitTopLevel, splitWhitespaceTopLevel } from './values';
+import { calcDimension, isCssPosition, isValidVarSubstitutionSyntax, parseColor, parseGradient, parseLengthValue, splitWhitespaceTopLevel } from './values';
+import { tokenizeCss } from './tokenizer';
 
 export type BackgroundLonghand = 'background-color' | 'background-image' | 'background-position' |
   'background-size' | 'background-repeat' | 'background-attachment' | 'background-origin' | 'background-clip';
@@ -26,6 +27,86 @@ function balanced(source: string): boolean {
   return depth === 0 && !quote;
 }
 
+/** Split one layer at top-level whitespace and `/`, preserving nested tokens. */
+function splitLayerTokens(source: string): string[] {
+  const out: string[] = [];
+  let start = -1;
+  let depth = 0;
+  let quote = '';
+  const flush = (end: number) => {
+    if (start >= 0) out.push(source.slice(start, end));
+    start = -1;
+  };
+  for (let index = 0; index < source.length; index++) {
+    const ch = source[index];
+    if (ch === '\\') {
+      if (start < 0) start = index;
+      index++;
+      continue;
+    }
+    if (quote) {
+      if (ch === quote) quote = '';
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      if (start < 0) start = index;
+      quote = ch;
+      continue;
+    }
+    if (ch === '(' || ch === '[') {
+      if (start < 0) start = index;
+      depth++;
+      continue;
+    }
+    if (ch === ')' || ch === ']') {
+      depth--;
+      continue;
+    }
+    if (depth === 0 && ch === '/') {
+      flush(index);
+      out.push('/');
+      continue;
+    }
+    if (depth === 0 && /\s/.test(ch)) {
+      flush(index);
+      continue;
+    }
+    if (start < 0) start = index;
+  }
+  flush(source.length);
+  return out;
+}
+
+function splitBackgroundLayers(source: string, keepEmpty = false): string[] {
+  const out: string[] = [];
+  let depth = 0;
+  let quote = '';
+  let start = 0;
+  for (let index = 0; index < source.length; index++) {
+    const ch = source[index];
+    if (ch === '\\') { index++; continue; }
+    if (quote) {
+      if (ch === quote) quote = '';
+      continue;
+    }
+    if (ch === '"' || ch === "'") { quote = ch; continue; }
+    if (ch === '(' || ch === '[') { depth++; continue; }
+    if (ch === ')' || ch === ']') { depth--; continue; }
+    if (ch === ',' && depth === 0) {
+      const part = source.slice(start, index).trim();
+      if (keepEmpty || part) out.push(part);
+      start = index + 1;
+    }
+  }
+  const tail = source.slice(start).trim();
+  if (keepEmpty || tail) out.push(tail);
+  return out;
+}
+
+function hasVarFunction(value: string): boolean {
+  return tokenizeCss(value).some(token => token.type === 'function' && token.value.toLowerCase() === 'var');
+}
+
 function isImage(value: string): boolean {
   const source = value.trim();
   return source.toLowerCase() === 'none' ||
@@ -41,14 +122,14 @@ function isColor(value: string): boolean {
 function isSize(value: string): boolean {
   if (/^(?:auto|cover|contain)$/i.test(value)) return true;
   const parsed = parseLengthValue(value);
-  return !!parsed && (parsed.type === 'calc' || parsed.type === 'length' && parsed.num >= 0 ||
+  return !!parsed && (parsed.type === 'calc' && ['length', 'percentage', 'length-percentage'].includes(calcDimension(parsed.expr)) || parsed.type === 'length' && parsed.num >= 0 ||
     parsed.type === 'percent' && parsed.num >= 0 || parsed.type === 'number' && parsed.num === 0);
 }
 
 function parseLayer(source: string, finalLayer: boolean): {
   image: string; position: string; size: string; repeat: string; attachment: string; origin: string; clip: string; color?: string;
 } | null {
-  const tokens = splitWhitespaceTopLevel(source);
+  const tokens = splitLayerTokens(source);
   if (!tokens.length) return null;
   let image = 'none';
   let positionTokens: string[] = [];
@@ -113,7 +194,7 @@ function parseLayer(source: string, finalLayer: boolean): {
           /^(?:left|right|top|bottom|center)$/i.test(token)) {
         if (position !== null) return null;
         positionTokens.push(token);
-        if (positionTokens.length > 4 || !isCssPosition(positionTokens.join(' '), true) && positionTokens.length >= 2) return null;
+        if (positionTokens.length > 4) return null;
       } else return null;
     }
   }
@@ -125,7 +206,7 @@ function parseLayer(source: string, finalLayer: boolean): {
     position = positionTokens.join(' ') || '0% 0%';
     if (!isCssPosition(position, true)) return null;
   } else if (positionTokens.length) return null;
-  if (size && !size.split(/\s+/).every(isSize)) return null;
+  if (sizeTokens.length && !sizeTokens.every(isSize)) return null;
   if (repeatTokens.length) repeat = repeatTokens.join(' ');
   const origin = boxes[0] ?? 'padding-box';
   const clip = boxes[1] ?? boxes[0] ?? 'border-box';
@@ -142,7 +223,7 @@ export function expandBackgroundShorthand(raw: string): BackgroundExpansion | nu
       ['background-size', value], ['background-repeat', value], ['background-attachment', value],
       ['background-origin', value], ['background-clip', value]];
   }
-  const layers = splitTopLevel(source, ',', true);
+  const layers = splitBackgroundLayers(source, true);
   if (!layers.length || layers.some(layer => !layer)) return null;
   const parsed = layers.map((layer, index) => parseLayer(layer, index === layers.length - 1));
   if (parsed.some(layer => layer === null)) return null;
@@ -163,9 +244,9 @@ export function acceptsBackgroundValue(property: string, raw: string): boolean {
   const value = raw.trim();
   if (!value || !balanced(value)) return false;
   if (cssWide.test(value)) return true;
-  if (/\bvar\s*\(/i.test(value)) return isValidVarSubstitutionSyntax(value);
+  if (hasVarFunction(value)) return isValidVarSubstitutionSyntax(value);
   if (property === 'background') return expandBackgroundShorthand(value) !== null;
-  const entries = splitTopLevel(value, ',', true);
+  const entries = splitBackgroundLayers(value, true);
   if (!entries.length || entries.some(entry => !entry)) return false;
   switch (property) {
     case 'background-color': return entries.length === 1 && isColor(entries[0]);
@@ -189,10 +270,10 @@ export function acceptsBackgroundValue(property: string, raw: string): boolean {
 }
 
 export function serializeBackgroundShorthand(values: Record<BackgroundLonghand, string>): string | null {
-  if (Object.values(values).some(value => !value || cssWide.test(value) || /\bvar\s*\(/i.test(value))) return null;
+  if (Object.values(values).some(value => !value || cssWide.test(value) || hasVarFunction(value))) return null;
   const listProperties: Array<Exclude<BackgroundLonghand, 'background-color'>> = ['background-image', 'background-position', 'background-size', 'background-repeat',
     'background-attachment', 'background-origin', 'background-clip'];
-  const lists = Object.fromEntries(listProperties.map(property => [property, splitTopLevel(values[property], ',', true)])) as
+  const lists = Object.fromEntries(listProperties.map(property => [property, splitBackgroundLayers(values[property], true)])) as
     Record<Exclude<BackgroundLonghand, 'background-color'>, string[]>;
   const count = lists['background-image'].length;
   if (!count || listProperties.some(property => lists[property].length !== count || lists[property].some(value => !value))) return null;
