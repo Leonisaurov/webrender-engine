@@ -30,3 +30,14 @@ const decodeSvg = (source: string): string => {
   return JSON.stringify({width,height,commands:JSON.parse(recorder.toJSON())});
 };
 Object.defineProperty(globalThis,'__auroraLinuxDecodeSvg',{value:decodeSvg,configurable:true});
+
+// Capture title from the document already parsed by the shared RenderEngine.
+// This is a privileged Linux-only host hook; no guest API or second parse.
+import { RenderEngine } from '../../src/engine/engine';
+let pageTitle = '';
+const loadDocument = RenderEngine.prototype.loadDocument;
+RenderEngine.prototype.loadDocument = async function (...args: Parameters<RenderEngine['loadDocument']>) {
+  await loadDocument.apply(this, args);
+  pageTitle = (this.document?.title ?? '').replace(/[\s\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]+/gu, ' ').trim().slice(0, 160);
+};
+Object.defineProperty(globalThis, '__auroraLinuxPageTitle', {value: () => pageTitle, configurable: true});

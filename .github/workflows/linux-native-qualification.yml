@@ -108,6 +108,8 @@ jobs:
           GDK_BACKEND=wayland WAYLAND_DISPLAY=aurora-test "$out/aurora-browser" "$out/aurora-engine.js" "$address" "$out/wayland" --smoke | tee "$out/wayland-results.log"
           grep -q 'GTK_NATIVE_DRAW backend=GdkWaylandDisplay' "$out/wayland-results.log"
           grep -q 'images=4' "$out/wayland-results.log"
+          grep -q 'GTK_WIDGET_CAPTURE backend=GdkWaylandDisplay' "$out/wayland-results.log"
+          /usr/bin/python3 -c 'from PIL import Image; import sys; im=Image.open(sys.argv[1]).convert("RGB"); assert im.width==640 and im.height>400 and (23,35,55) in im.getdata(), im.size; print("WAYLAND_GTK_CHROME_PIXELS_OK",im.size)' "$out/wayland/gtk-widget.png"
       - name: Observe actual DuckDuckGo HTML (external, separate from deterministic qualification)
         if: success()
         timeout-minutes: 4

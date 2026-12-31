@@ -28,7 +28,7 @@ def evidence(f):
             "png":png.name,"pngSHA256":hashlib.sha256(png.read_bytes()).hexdigest(),"pixelColors":len(Image.open(png).convert("RGB").getcolors(maxcolors=2**24))}
 def xd(*args):return subprocess.check_output(["xdotool",*map(str,args)],text=True).strip()
 def full_window(name):
-    wid=xd("search","--name","^Aurora Linux L1$").splitlines()[-1]
+    wid=xd("search","--name","^Aurora — ").splitlines()[-1]
     subprocess.run(["import","-window",wid,str(out/name)],check=True,timeout=8)
     return wid
 def native_input_box(frame):
@@ -92,7 +92,7 @@ try:
                 report["query"]["outcome"]="not-retried-after-reference-challenge"
             elif "--home-only" in sys.argv:report["query"]["outcome"]="not-repeated-home-only"
             elif ref.get("outcome")=="actual-home-observed" and area:
-                x,y,w,h=map(int,area.groups());wid=xd("search","--name","^Aurora Linux L1$").splitlines()[-1];xd("windowfocus","--sync",wid)
+                x,y,w,h=map(int,area.groups());wid=xd("search","--name","^Aurora — ").splitlines()[-1];xd("windowfocus","--sync",wid)
                 box=native_input_box(current);native["observedNativeInputBox"]=box
                 if box and box["width"]>0 and box["height"]>0:
                     n=count();xd("mousemove","--window",wid,int(x+box["x"]+min(40,box["width"]/4)),int(y+box["y"]+box["height"]/2),"click",1)

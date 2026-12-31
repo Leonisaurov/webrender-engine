@@ -9,7 +9,7 @@ from PIL import Image
 
 binary,bundle,output=map(Path,sys.argv[1:4]);binary=binary.resolve();bundle=bundle.resolve();output.mkdir(parents=True,exist_ok=True)
 color=Image.new("RGB",(32,32),(45,220,180));buf=BytesIO();color.save(buf,"PNG");png=buf.getvalue()
-first=b'''<!doctype html><html><head><link rel="stylesheet" href="/styles.css"></head><body>
+first=b'''<!doctype html><html><head><title>Native CSS and input fixture</title><link rel="stylesheet" href="/styles.css"></head><body>
 <a id="link" href="/second">Open second page</a><input id="q" type="text" value="">
 <img src="/pixel.png" id="image" alt="native PNG"><img src="/vector.svg" id="vector" alt="Aurora SVG"><div id="svg-bg"></div><div id="png-bg"></div><div id="pattern"></div><div id="pattern-x"></div><div id="pattern-y"></div><div id="linear"></div><div id="radial"></div><img id="clip-svg" src="/clip.svg" alt="original SVG clipping contract"><svg id="compact" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 40"><path fill="#f2c14e" d="M5.5.5L25.5.5 25.5 20.5 5.5 20.5Z m28.5.5a8 8 0 0116 0 8 8 0 01-16 0z"/></svg><svg id="spaced" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 40"><path fill="#f2c14e" d="M 5.5 .5 L 25.5 .5 25.5 20.5 5.5 20.5 Z m 28.5 .5 a 8 8 0 0 1 16 0 8 8 0 0 1 -16 0 z"/></svg><div id="below">Scroll target</div><div id="axisclip"><div></div></div>
 <script>throw new Error("script must not run")</script></body></html>'''
@@ -20,10 +20,10 @@ img{position:absolute;left:8px;top:110px;width:32px;height:32px}#vector{left:56p
 vector=b'''<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32"><rect width="32" height="32" fill="#522ae8"/></svg>'''
 clip_svg=(Path(__file__).resolve().parents[1]/'linux/native/clip-contract.svg').read_bytes()
 pattern=b'''<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="4" height="8" fill="#d02030"/><rect x="4" width="4" height="8" fill="#3040d0"/></svg>'''
-second=b'''<!doctype html><html><body style="margin:0;background:#bc4b51;color:#fff;font-family:sans-serif"><h1>Second page</h1><a href="/first">Return</a></body></html>'''
+second=b'''<!doctype html><html><head><title>Second page</title></head><body style="margin:0;background:#bc4b51;color:#fff;font-family:sans-serif"><h1>Second page</h1><a href="/first">Return</a></body></html>'''
 responsive=b'''<!doctype html><style>html,body{margin:0;background:#14213d}#switch{position:absolute;left:4px;top:4px;width:32px;height:32px;background:url(/responsive-mobile.png) no-repeat 0 0/32px 32px}@media(min-height:420px){#switch{background-image:url(/responsive-desktop.svg)}}</style><div id="switch"></div>'''
-form=b'''<!doctype html><style>html,body{margin:0;background:#14213d;color:white;font-family:sans-serif}input{position:absolute;left:12px;top:16px;width:230px;height:38px;background:white;color:black}button{position:absolute;left:12px;top:70px;width:150px;height:36px}#hidden{left:300px;top:16px;width:50px;height:50px;background:#ff0000}</style><form action="../result" method="get"><input id="query" name="q" required><input type="hidden" id="hidden" name="token" value="fixed"><button type="submit" name="source" value="native">Search</button></form><a href="../second" style="position:absolute;left:12px;top:135px;color:white">Second</a><script>throw Error("guest script must not run")</script>'''
-result=b'''<!doctype html><style>html,body{margin:0;background:#225533;color:white}</style><h1>GET result</h1><a href="/forms/start">Search again</a>'''
+form=b'''<!doctype html><title>Native form submission</title><style>html,body{margin:0;background:#14213d;color:white;font-family:sans-serif}input{position:absolute;left:12px;top:16px;width:230px;height:38px;background:white;color:black}button{position:absolute;left:12px;top:70px;width:150px;height:36px}#hidden{left:300px;top:16px;width:50px;height:50px;background:#ff0000}</style><form action="../result" method="get"><input id="query" name="q" required><input type="hidden" id="hidden" name="token" value="fixed"><button type="submit" name="source" value="native">Search</button></form><a href="../second" style="position:absolute;left:12px;top:135px;color:white">Second</a><script>throw Error("guest script must not run")</script>'''
+result=b'''<!doctype html><title>GET result</title><style>html,body{margin:0;background:#225533;color:white}</style><h1>GET result</h1><a href="/forms/start">Search again</a>'''
 slow_started=threading.Event()
 form_delayed=threading.Event()
 received_forms=[]
@@ -83,7 +83,10 @@ trusted=False;trust_path="/usr/local/share/ca-certificates/aurora-l1-ci.crt"
 try:
     first_frame=wait(lambda:latest_action("navigate",base+"/first"),"first navigation")
     area=wait(lambda:re.search(r"^AREA (\d+) (\d+) (\d+) (\d+)$",logs(),re.M),"native draw bounds")
-    x,y,w,h=map(int,area.groups());wid=xd("search","--name","^Aurora Linux L1$").splitlines()[-1];xd("windowfocus","--sync",wid)
+    x,y,w,h=map(int,area.groups());wid=xd("search","--name","^Aurora — ").splitlines()[-1];xd("windowfocus","--sync",wid)
+    assert "PAGE_TITLE Native CSS and input fixture" in logs(),logs()
+    assert xd("getwindowname",wid)=="Aurora — Native CSS and input fixture"
+    assert (int(first_frame[3]),int(first_frame[4]))==(640,400),first_frame
     assert int(first_frame[7])==4 and int(first_frame[6])>=4,first_frame
     im=snap(first_frame);assert im.getpixel((12,115))==(45,220,180),im.getpixel((12,115));assert im.getpixel((15,12))==(11,132,109),im.getpixel((15,12));assert im.getpixel((64,118))==(82,42,232),im.getpixel((64,118));assert im.getpixel((112,118))==(82,42,232),im.getpixel((112,118));assert im.getpixel((160,118))==(45,220,180),im.getpixel((160,118))
     for point,expected in {"repeat-start":((203,113),(208,32,48)),"repeat-next":((211,121),(208,32,48)),"repeat-blue":((208,113),(48,64,208)),"repeat-x":((243,118),(208,32,48)),"repeat-x-blue":((248,118),(48,64,208)),"repeat-x-out":((243,130),(20,33,61)),"repeat-y":((287,115),(208,32,48)),"repeat-y-blue":((292,123),(48,64,208)),"repeat-y-out":((281,115),(20,33,61))}.items():
@@ -92,6 +95,12 @@ try:
     assert im.getpixel((376,126))==(240,160,32),im.getpixel((376,126));assert im.getpixel((362,112))==(32,48,240),im.getpixel((362,112))
     compact=im.crop((16,270,76,310));spaced=im.crop((96,270,156,310));assert compact.tobytes()==spaced.tobytes(),"native compact path pixels differ";assert (242,193,78) in compact.getdata(),"compact SVG path did not draw"
     subprocess.run(["import","-window",wid,str(output/"native-window.png")],check=True,timeout=8)
+    ui=Image.open(output/"native-window.png").convert("RGB")
+    assert sum(1 for p in ui.crop((0,0,ui.width,y)).getdata() if p==(23,35,55))>500,"dark toolbar palette missing"
+    assert ui.getpixel((10,y+115))==im.getpixel((10,115)),"native page paint changed"
+    xd("key","ctrl+k");wait(lambda:"SEARCH_EDIT_READY ? " in logs(),"explicit search shortcut")
+    xd("type","not submitted");subprocess.run(["import","-window",wid,str(output/"native-search-mode.png")],check=True,timeout=8)
+    xd("key","Escape");assert not any("not submitted" in f[2] for f in frames()),"draft unexpectedly navigated"
     commands=json.loads((output/f"frame-{int(first_frame[0]):03}.json").read_text());assert any((c.get("op")=="line" and c.get("y1")==c.get("y2")) or (c.get("op")=="path" and c.get("mode")=="stroke" and len(c.get("segments",[]))==2 and c["segments"][0][0]=="M" and c["segments"][1][0]=="L" and c["segments"][0][2]==c["segments"][1][2]) for c in commands),"missing actual text-decoration line"
     assert any(r>200 and b>200 and g<100 for r,g,b in im.crop((8,8,188,44)).getdata()),"missing native magenta underline"
     assert any(c.get("op")=="image" and c.get("commands") for c in commands),"missing shared renderer nested SVG display list"
@@ -110,13 +119,14 @@ try:
     before=frame_num();xd("windowsize","--sync",wid,760,540);resized=wait(lambda:next((f for f in reversed(frames()) if int(f[0])>before and f[1]=="resize" and int(f[3])>=750),None),"resize")
     assert snap(resized).size==(int(resized[3]),int(resized[4]))
     before=frame_num();goto(base+"/slow");assert slow_started.wait(8),"slow server was never reached";xd("key","Escape");wait(lambda:"STOP_REQUESTED" in logs() and "STALE_RESULT_DISCARDED" in logs(),"cancel");assert not latest_action("navigate",base+"/slow",before)
-    goto("file:///etc/passwd");wait(lambda:"URL scheme or credentials rejected" in logs(),"scheme refusal")
+    goto("file:///etc/passwd");wait(lambda:"CHROME_STATUS error URL scheme or credentials rejected" in logs(),"scheme refusal")
+    subprocess.run(["import","-window",wid,str(output/"native-error-window.png")],check=True,timeout=8)
     goto(base+"/unsafe");wait(lambda:"Redirect violates scheme or TLS policy" in logs(),"redirect refusal")
     goto(tls_base+"/second");wait(lambda:re.search(r"ERROR action=navigate .*certificate",logs(),re.I),"untrusted TLS")
     if os.getenv("GITHUB_ACTIONS")=="true":
         subprocess.run(["sudo","install","-m","0644",str(output/"tls.crt"),trust_path],check=True);trusted=True
         subprocess.run(["sudo","update-ca-certificates"],check=True,stdout=subprocess.DEVNULL)
-        before=frame_num();goto(tls_base+"/second");wait(lambda:latest_action("navigate",tls_base+"/second",before),"system-trusted TLS")
+        before=frame_num();goto(tls_base.removeprefix("https://")+"/second");wait(lambda:latest_action("navigate",tls_base+"/second",before),"bare host defaults to system-trusted HTTPS")
     # GET forms use the actual shared renderer input path (not address-bar queries).
     before=frame_num();goto(base+"/forms/start");form_frame=wait(lambda:latest_action("navigate",base+"/forms/start",before),"form page")
     form_im=snap(form_frame);assert form_im.getpixel((325,40))==(20,33,61),"hidden input painted"
@@ -128,6 +138,7 @@ try:
     keyed=wait(lambda:latest_action("key",expected,before),"Enter GET navigation")
     assert received_forms[-1]=={"q":["Pango & Cairo"],"token":["fixed"],"source":["native"]},received_forms
     assert "ADDRESS "+expected+"\n" in logs(),"keyboard navigation left old address"
+    assert xd("getwindowname",wid)=="Aurora — GET result"
     subprocess.run(["import","-window",wid,str(output/"native-form-get-window.png")],check=True,timeout=8)
     before=frame_num();xd("key","ctrl+r");reloaded=wait(lambda:latest_action("reload",expected,before),"GET reload")
     assert reloaded[8:10]==keyed[8:10],"reload added a history entry"
@@ -148,6 +159,18 @@ try:
     before=frame_num();click(x+60,y+32);xd("type","fresh")
     wait(lambda:next((f for f in reversed(frames()) if int(f[0])>before and f[1]=="text" and json.loads(f[11]).get("value")=="fresh"),None),"new page input remains functional")
     print("LINUX_NATIVE_GET_FORM_HISTORY_ADDRESS_AND_DOCUMENT_ADMISSION_OK",flush=True)
+    before=frame_num();xd("windowsize","--sync",wid,420,340)
+    narrow=wait(lambda:next((f for f in reversed(frames()) if int(f[0])>before and f[1]=="resize" and int(f[3])==420),None),"narrow native viewport")
+    subprocess.run(["import","-window",wid,str(output/"native-narrow-window.png")],check=True,timeout=8)
+    small=Image.open(output/"native-narrow-window.png").convert("RGB")
+    assert small.size==(420,340),small.size
+    assert sum(1 for p in small.crop((0,0,420,y)).getdata() if p==(23,35,55))>300,"narrow dark toolbar missing"
+    # The same native address remains reachable and usable after narrowing.
+    before=frame_num();goto(base+"/second");wait(lambda:latest_action("navigate",base+"/second",before),"narrow address navigation")
+    assert xd("getwindowname",wid)=="Aurora — Second page"
+    print("LINUX_NATIVE_CHROME_DARK_TITLE_NARROW_SEARCH_HTTPS_OK",flush=True)
+    # Restore large geometry before the existing responsive characterization.
+    before=frame_num();xd("windowsize","--sync",wid,760,540);wait(lambda:next((f for f in reversed(frames()) if int(f[0])>before and f[1]=="resize" and int(f[3])==760),None),"restore wide window")
     # Characterize the separate responsive resource lifecycle: real distinct
     # media-query-selected URLs, not already cached by the ordinary fixture.
     before=frame_num();xd("windowsize","--sync",wid,640,451)
