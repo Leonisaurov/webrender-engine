@@ -1,0 +1,106 @@
+#!/usr/bin/env python3
+"""Hosted real X11 keyboard, mouse, wheel, navigation, resize, TLS gates."""
+import json, os, re, socket, ssl, subprocess, sys, threading, time, shutil
+from pathlib import Path
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from io import BytesIO
+from PIL import Image
+
+binary,bundle,output=map(Path,sys.argv[1:4]);binary=binary.resolve();bundle=bundle.resolve();output.mkdir(parents=True,exist_ok=True)
+color=Image.new("RGB",(32,32),(45,220,180));buf=BytesIO();color.save(buf,"PNG");png=buf.getvalue()
+first=b'''<!doctype html><html><head><link rel="stylesheet" href="/styles.css"></head><body>
+<a id="link" href="/second">Open second page</a><input id="q" type="text" value="">
+<img src="/pixel.png" id="image" alt="native PNG"><div id="below">Scroll target</div>
+<script>throw new Error("script must not run")</script></body></html>'''
+css=b'''*{box-sizing:border-box}html,body{margin:0;padding:0;background:#14213d;color:#fff;font-family:sans-serif;height:1400px}
+a{display:block;position:absolute;left:8px;top:8px;width:180px;height:36px;color:#fff;background:#0b846d;padding:8px}
+input{position:absolute;left:8px;top:60px;width:180px;height:32px;border:1px solid #fff;border-radius:0;background:#fff;color:#111;padding:4px}
+img{position:absolute;left:8px;top:110px;width:32px;height:32px}#below{position:absolute;left:0;top:800px;width:100%;height:120px;background:#f2c14e;color:#14213d;padding:8px}'''
+second=b'''<!doctype html><html><body style="margin:0;background:#bc4b51;color:#fff;font-family:sans-serif"><h1>Second page</h1><a href="/first">Return</a></body></html>'''
+slow_started=threading.Event()
+class Server(BaseHTTPRequestHandler):
+    def log_message(self,*a): pass
+    def do_GET(self):
+        path=self.path
+        if path=="/redirect": self.send_response(302);self.send_header("Location","/second");self.end_headers();return
+        if path=="/unsafe": self.send_response(302);self.send_header("Location","file:///etc/passwd");self.end_headers();return
+        if path=="/slow": slow_started.set();time.sleep(5);path="/first"
+        data,mime={"/first":(first,"text/html"),"/second":(second,"text/html"),"/styles.css":(css,"text/css"),"/pixel.png":(png,"image/png")}.get(path,(None,None))
+        if data is None:self.send_error(404);return
+        self.send_response(200);self.send_header("Content-Type",mime);self.send_header("Content-Length",str(len(data)));self.end_headers()
+        try:self.wfile.write(data)
+        except (BrokenPipeError,ConnectionResetError):pass
+
+def start_server(tls=False):
+    server=ThreadingHTTPServer(("127.0.0.1",0),Server)
+    if tls:
+        ctx=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER);ctx.load_cert_chain(output/"tls.crt",output/"tls.key");server.socket=ctx.wrap_socket(server.socket,server_side=True)
+    threading.Thread(target=server.serve_forever,daemon=True).start();return server,f'{"https" if tls else "http"}://127.0.0.1:{server.server_port}'
+http,base=start_server()
+if len(sys.argv)>4 and sys.argv[4]=="--serve":
+    print(base,flush=True)
+    try:
+        while True:time.sleep(1)
+    except KeyboardInterrupt:sys.exit(0)
+
+subprocess.run(["openssl","req","-x509","-nodes","-newkey","rsa:2048","-days","1","-keyout",str(output/"tls.key"),"-out",str(output/"tls.crt"),"-subj","/CN=Aurora-L1-CI","-addext","subjectAltName=IP:127.0.0.1","-addext","basicConstraints=critical,CA:TRUE"],check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+tls,tls_base=start_server(True)
+log=output/"browser.log";process=subprocess.Popen([str(binary),str(bundle),base+"/first",str(output)],stdout=log.open("w"),stderr=subprocess.STDOUT)
+def logs():return log.read_text(errors="replace")
+def wait(predicate,label,timeout=25):
+    end=time.monotonic()+timeout
+    while time.monotonic()<end:
+        res=predicate()
+        if res:return res
+        if process.poll() is not None:raise RuntimeError("App exited: "+logs())
+        time.sleep(.08)
+    raise RuntimeError("Timeout "+label+"\n"+logs())
+def frames():return re.findall(r"^FRAME (\d+) action=(\w+) url=(\S+) size=(\d+)x(\d+) commands=(\d+) requests=(\d+) images=(\d+) history=(\d+)/(\d+) ms=(\d+) input=(.*)$",logs(),re.M)
+def latest_action(action,url=None,after=0): 
+    found=[f for f in frames() if int(f[0])>after and f[1]==action and (url is None or f[2]==url)]
+    return found[-1] if found else None
+def xd(*args): return subprocess.check_output(["xdotool",*map(str,args)],text=True).strip()
+def snap(frame):return Image.open(output/f"frame-{int(frame[0]):03}.png").convert("RGB")
+def goto(url):
+    xd("key","ctrl+l");xd("type","--clearmodifiers",url);xd("key","Return")
+def frame_num():return max([int(f[0]) for f in frames()],default=0)
+def click(x,y):xd("mousemove","--window",wid,x,y,"click",1)
+trusted=False;trust_path="/usr/local/share/ca-certificates/aurora-l1-ci.crt"
+try:
+    first_frame=wait(lambda:latest_action("navigate",base+"/first"),"first navigation")
+    area=wait(lambda:re.search(r"^AREA (\d+) (\d+) (\d+) (\d+)$",logs(),re.M),"native draw bounds")
+    x,y,w,h=map(int,area.groups());wid=xd("search","--name","^Aurora Linux L1$").splitlines()[-1];xd("windowfocus","--sync",wid)
+    assert int(first_frame[7])==1 and int(first_frame[6])>=3,first_frame
+    im=snap(first_frame);assert im.getpixel((12,115))==(45,220,180),im.getpixel((12,115));assert im.getpixel((15,12))==(11,132,109),im.getpixel((15,12))
+    click(x+45,y+75);xd("type","Aurora")
+    typed=wait(lambda:next((f for f in reversed(frames()) if f[1]=="text" and json.loads(f[11]).get("value")=="Aurora"),None),"native typing")
+    before=frame_num();xd("mousemove","--window",wid,x+300,y+200,"click","--repeat",7,5)
+    scrolled=wait(lambda:next((f for f in reversed(frames()) if int(f[0])>before and f[1]=="scroll" and (242,193,78) in snap(f).getdata()),None),"native scroll")
+    xd("mousemove","--window",wid,x+300,y+200,"click","--repeat",10,4);time.sleep(.4)
+    before=frame_num();click(x+40,y+20);second_frame=wait(lambda:latest_action("tap",base+"/second",before),"link click")
+    assert second_frame[8:10]==("2","2"),second_frame
+    before=frame_num();xd("key","alt+Left");wait(lambda:latest_action("back",base+"/first",before),"back")
+    before=frame_num();xd("key","alt+Right");wait(lambda:latest_action("forward",base+"/second",before),"forward")
+    before=frame_num();goto(base+"/redirect");redir=wait(lambda:latest_action("navigate",base+"/second",before),"redirect");assert redir[8:10]==("3","3"),redir
+    before=frame_num();xd("windowsize","--sync",wid,760,540);resized=wait(lambda:next((f for f in reversed(frames()) if int(f[0])>before and f[1]=="resize" and int(f[3])>=750),None),"resize")
+    assert snap(resized).size==(int(resized[3]),int(resized[4]))
+    before=frame_num();goto(base+"/slow");assert slow_started.wait(8),"slow server was never reached";xd("key","Escape");wait(lambda:"STOP_REQUESTED" in logs() and "STALE_RESULT_DISCARDED" in logs(),"cancel");assert not latest_action("navigate",base+"/slow",before)
+    goto("file:///etc/passwd");wait(lambda:"URL scheme or credentials rejected" in logs(),"scheme refusal")
+    goto(base+"/unsafe");wait(lambda:"Redirect violates scheme or TLS policy" in logs(),"redirect refusal")
+    goto(tls_base+"/second");wait(lambda:re.search(r"ERROR action=navigate .*certificate",logs(),re.I),"untrusted TLS")
+    if os.getenv("GITHUB_ACTIONS")=="true":
+        subprocess.run(["sudo","install","-m","0644",str(output/"tls.crt"),trust_path],check=True);trusted=True
+        subprocess.run(["sudo","update-ca-certificates"],check=True,stdout=subprocess.DEVNULL)
+        before=frame_num();goto(tls_base+"/second");wait(lambda:latest_action("navigate",tls_base+"/second",before),"system-trusted TLS")
+    xd("key","ctrl+q");assert process.wait(timeout=15)==0,"graceful GTK shutdown failed"
+    print("LINUX_X11_INPUT_NAV_HISTORY_RESIZE_PNG_CSS_TLS_CANCEL_OK",flush=True)
+    print("EVIDENCE_INITIAL",first_frame[0],"TYPED",typed[0],"SCROLLED",scrolled[0],"RESIZED",resized[0],flush=True)
+finally:
+    if process.poll() is None:process.terminate()
+    try:process.wait(timeout=5)
+    except subprocess.TimeoutExpired:process.kill();process.wait()
+    if trusted:
+        subprocess.run(["sudo","rm","-f",trust_path],check=True);subprocess.run(["sudo","update-ca-certificates"],check=True,stdout=subprocess.DEVNULL)
+    for p in [output/"tls.key",output/"tls.crt"]:
+        if p.exists():p.unlink()
+    http.shutdown();tls.shutdown()

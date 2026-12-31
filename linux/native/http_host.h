@@ -1,0 +1,76 @@
+/* Bounded HTTP(S) GET transport used only by the native renderer host.
+ * Manual redirects preserve protocol policy across every hop. No cookies,
+ * credentials, proxy environment, scripting, or arbitrary file resources.
+ */
+#include <curl/curl.h>
+#define NET_LIMIT (2u*1024u*1024u)
+#define NET_MAX_REQUESTS 32u
+#define NET_LIMIT_PAGE (8u*1024u*1024u)
+typedef struct { GByteArray *body; char *url,*mime; long status; gboolean redirected; } NetResponse;
+typedef struct { Host *host; GByteArray *body; gboolean too_large; } Transfer;
+static void net_free(NetResponse *r){if(!r)return;if(r->body)g_byte_array_unref(r->body);g_free(r->url);g_free(r->mime);g_free(r);}
+static gboolean cancelled(Host*h){return g_get_monotonic_time()>h->deadline || (h->cancel_epoch&&g_atomic_int_get(h->cancel_epoch)!=h->epoch);}
+static size_t net_write(char *p,size_t size,size_t nmemb,void *opaque){
+    Transfer*t=opaque;if(size&&nmemb>G_MAXSIZE/size)return 0;gsize n=size*nmemb;
+    if(n>NET_LIMIT-t->body->len||cancelled(t->host)){t->too_large=TRUE;return 0;}
+    g_byte_array_append(t->body,(const guint8*)p,(guint)n);return n;
+}
+static int net_progress(void *opaque,curl_off_t a,curl_off_t b,curl_off_t c,curl_off_t d){
+    (void)a;(void)b;(void)c;(void)d;return cancelled(opaque);
+}
+static gboolean network_url(const char *url){
+    if(!url||strlen(url)>4096||strpbrk(url,"\r\n\t "))return FALSE;
+    GUri*u=g_uri_parse(url,G_URI_FLAGS_ENCODED,NULL);if(!u)return FALSE;
+    const char*scheme=g_uri_get_scheme(u);gboolean ok=scheme&&(!g_ascii_strcasecmp(scheme,"http")||!g_ascii_strcasecmp(scheme,"https"))&&g_uri_get_host(u)&&*g_uri_get_host(u)&&!g_uri_get_userinfo(u);
+    g_uri_unref(u);return ok;
+}
+static gboolean secure_url(const char*url){return !g_ascii_strncasecmp(url,"https:",6);}
+static NetResponse *fetch_url(Host*h,const char*input,gboolean document,const char*origin,char **err){
+    if(!network_url(input)){*err=g_strdup("URL scheme or credentials rejected");return NULL;}
+    if(origin&&secure_url(origin)&&!secure_url(input)){*err=g_strdup("Mixed content rejected");return NULL;}
+    char *url=g_strdup(input);gboolean redirected=FALSE;
+    for(int hop=0;hop<=5;hop++){
+        if(cancelled(h)){*err=g_strdup("Request cancelled or deadline reached");break;}
+        if(++h->requested>NET_MAX_REQUESTS){*err=g_strdup("Request budget exceeded");break;}
+        CURL*c=curl_easy_init();if(!c){*err=g_strdup("HTTP initialization failed");break;}
+        Transfer t={h,g_byte_array_new(),FALSE};
+        curl_easy_setopt(c,CURLOPT_URL,url);curl_easy_setopt(c,CURLOPT_PROTOCOLS_STR,"http,https");
+        curl_easy_setopt(c,CURLOPT_FOLLOWLOCATION,0L);curl_easy_setopt(c,CURLOPT_SSL_VERIFYPEER,1L);curl_easy_setopt(c,CURLOPT_SSL_VERIFYHOST,2L);
+        curl_easy_setopt(c,CURLOPT_PROXY,"");curl_easy_setopt(c,CURLOPT_NOSIGNAL,1L);curl_easy_setopt(c,CURLOPT_NETRC,CURL_NETRC_IGNORED);
+        curl_easy_setopt(c,CURLOPT_CONNECTTIMEOUT_MS,3000L);
+        long remain=(long)MAX(1,(h->deadline-g_get_monotonic_time())/1000);
+        curl_easy_setopt(c,CURLOPT_TIMEOUT_MS,MIN(remain,6000));curl_easy_setopt(c,CURLOPT_MAXFILESIZE_LARGE,(curl_off_t)NET_LIMIT);
+        curl_easy_setopt(c,CURLOPT_WRITEFUNCTION,net_write);curl_easy_setopt(c,CURLOPT_WRITEDATA,&t);
+        curl_easy_setopt(c,CURLOPT_NOPROGRESS,0L);curl_easy_setopt(c,CURLOPT_XFERINFOFUNCTION,net_progress);curl_easy_setopt(c,CURLOPT_XFERINFODATA,h);
+        curl_easy_setopt(c,CURLOPT_USERAGENT,"Aurora-Linux-L1");curl_easy_setopt(c,CURLOPT_ACCEPT_ENCODING,"");
+        CURLcode code=curl_easy_perform(c);long status=0;char *effective=NULL,*redirect=NULL,*mime=NULL;
+        curl_easy_getinfo(c,CURLINFO_RESPONSE_CODE,&status);curl_easy_getinfo(c,CURLINFO_EFFECTIVE_URL,&effective);curl_easy_getinfo(c,CURLINFO_REDIRECT_URL,&redirect);curl_easy_getinfo(c,CURLINFO_CONTENT_TYPE,&mime);
+        if(code!=CURLE_OK||cancelled(h)){*err=g_strdup(cancelled(h)?"Request cancelled or deadline reached":t.too_large?"Response exceeds byte budget":curl_easy_strerror(code));curl_easy_cleanup(c);g_byte_array_unref(t.body);break;}
+        if(hop<5&&status>=300&&status<400&&redirect){
+            char*next=g_strdup(redirect);gboolean allowed=network_url(next)&&(!secure_url(url)||secure_url(next))&&(!origin||!secure_url(origin)||secure_url(next));
+            curl_easy_cleanup(c);g_byte_array_unref(t.body);if(!allowed){g_free(next);*err=g_strdup("Redirect violates scheme or TLS policy");break;}
+            g_free(url);url=next;redirected=TRUE;continue;
+        }
+        if(status<200||status>=300){*err=g_strdup_printf("HTTP status %ld",status);curl_easy_cleanup(c);g_byte_array_unref(t.body);break;}
+        if(document&&(!mime||g_ascii_strncasecmp(mime,"text/html",9))){*err=g_strdup("Navigation requires text/html");curl_easy_cleanup(c);g_byte_array_unref(t.body);break;}
+        NetResponse*r=g_new0(NetResponse,1);r->body=t.body;r->url=g_strdup(effective?effective:url);r->mime=g_strdup(mime?mime:"");r->status=status;r->redirected=redirected;curl_easy_cleanup(c);g_free(url);return r;
+    }
+    g_free(url);return NULL;
+}
+typedef struct {const guint8*p;gsize len,at;} PngInput;
+static cairo_status_t png_read(void*opaque,unsigned char *out,unsigned int n){PngInput*s=opaque;if(n>s->len-s->at)return CAIRO_STATUS_READ_ERROR;memcpy(out,s->p+s->at,n);s->at+=n;return CAIRO_STATUS_SUCCESS;}
+static uint32_t big32(const guint8*p){return ((uint32_t)p[0]<<24)|((uint32_t)p[1]<<16)|((uint32_t)p[2]<<8)|p[3];}
+static char *png_descriptor(Host*h,NetResponse*r){
+    const guint8*p=r->body->data;gsize n=r->body->len;
+    if(n<24||memcmp(p,"\x89PNG\r\n\x1a\n",8)||memcmp(p+12,"IHDR",4))return NULL;
+    uint32_t w=big32(p+16),height=big32(p+20);
+    if(!w||!height||w>1024||height>1024||(uint64_t)w*height>1024*1024)return NULL;
+    char*id=g_compute_checksum_for_data(G_CHECKSUM_SHA256,p,n);
+    if(!g_hash_table_contains(h->images,id)){
+        if(g_hash_table_size(h->images)>=4){g_free(id);return NULL;}
+        PngInput input={p,n,0};cairo_surface_t*s=cairo_image_surface_create_from_png_stream(png_read,&input);
+        if(cairo_surface_status(s)!=CAIRO_STATUS_SUCCESS){cairo_surface_destroy(s);g_free(id);return NULL;}
+        g_hash_table_insert(h->images,g_strdup(id),s);
+    }
+    char*desc=g_strdup_printf("{\"id\":\"%s\",\"width\":%u,\"height\":%u}",id,w,height);g_free(id);return desc;
+}
