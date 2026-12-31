@@ -934,6 +934,7 @@ host.AuroraAndroid = Object.freeze({
         await engine.resources.loadDocumentImages(engine.document, url);
         recorder.resetCommands();
         loadPhase = 'initial layout';
+        const layoutStarted = performance.now();
         engine.flushLayout(phase => {
           loadPhase = phase === 'style' ? 'initial style computation' : 'initial layout';
         }, () => {
@@ -948,15 +949,18 @@ host.AuroraAndroid = Object.freeze({
             }
           }
         });
+        const layoutNs = Math.round((performance.now() - layoutStarted) * 1000000);
         loadPhase = 'initial paint';
+        const paintStarted = performance.now();
         engine.paint();
+        const paintNs = Math.round((performance.now() - paintStarted) * 1000000);
+        loadPhase = 'display-list serialization';
+        return measuredDisplayList(layoutNs, paintNs);
       }
       if (engine.loadError) {
         loadPhase = 'document network request';
         throw new Error(engine.loadError);
       }
-      loadPhase = 'display-list serialization';
-      return recorder.toJSON();
     } catch (error: any) {
       engine.destroy();
       if (activeEngine === engine) {

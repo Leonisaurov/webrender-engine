@@ -29,6 +29,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Matcher;
+import java.nio.charset.StandardCharsets;
 import android.os.Build;
 
 /** Immutable, versioned draw commands that a native surface can consume as one frame. */
@@ -402,9 +403,34 @@ public final class DisplayList {
     }
 
     private final List<Command> commands;
+    public final long frameId;
+    public final long layoutNs;
+    public final long paintNs;
+    public final long encodeNs;
+    public final int payloadBytes;
+    public volatile long bridgeNs = -1;
+    public volatile long parseNs = -1;
+    public volatile long drawNs = -1;
+    public volatile long bridgeStartMonotonicNs = -1;
+    public volatile long bridgeEndMonotonicNs = -1;
+    public volatile long parseStartMonotonicNs = -1;
+    public volatile long parseEndMonotonicNs = -1;
+    public volatile long drawStartMonotonicNs = -1;
+    public volatile long drawEndMonotonicNs = -1;
+    public volatile boolean reachedCanvas;
 
     private DisplayList(List<Command> commands) {
+        this(commands, 0, -1, -1, -1, -1);
+    }
+
+    private DisplayList(List<Command> commands, long frameId, long layoutNs, long paintNs,
+                        long encodeNs, int payloadBytes) {
         this.commands = Collections.unmodifiableList(new ArrayList<>(commands));
+        this.frameId = frameId;
+        this.layoutNs = layoutNs;
+        this.paintNs = paintNs;
+        this.encodeNs = encodeNs;
+        this.payloadBytes = payloadBytes;
     }
 
     public List<Command> commands() {
@@ -484,6 +510,18 @@ public final class DisplayList {
 
         JSONTokener tokener = new JSONTokener(json);
         Object value = tokener.nextValue();
+        if (value instanceof JSONObject) {
+            JSONObject envelope = (JSONObject) value;
+            JSONObject timing = envelope.optJSONObject("__auroraGraphicsFrame");
+            JSONArray commands = envelope.optJSONArray("commands");
+            if (timing == null || commands == null || tokener.nextClean() != 0) {
+                throw new JSONException("Measured frame envelope is invalid");
+            }
+            DisplayList parsed = parseArray(commands, 0, new ParseBudget());
+            return new DisplayList(parsed.commands, timing.optLong("id", 0),
+                    timing.optLong("layoutNs", -1), timing.optLong("paintNs", -1),
+                    timing.optLong("encodeNs", -1), json.getBytes(StandardCharsets.UTF_8).length);
+        }
         if (!(value instanceof JSONArray) || tokener.nextClean() != 0) {
             throw new JSONException("Display list must be a single JSON array");
         }

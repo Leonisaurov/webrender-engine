@@ -149,6 +149,35 @@ timeout --foreground 240s adb shell am instrument -w -r \
   com.aurora.runtime.smoketest/com.aurora.runtime.smoketest.QuickJsInstrumentation \
   2>&1 | tee "$output_dir/instrumentation.log"
 grep -Fq "QUICKJS_INSTRUMENTATION_OK" "$output_dir/instrumentation.log"
+grep -Fq "INSTRUMENTATION_RESULT: graphicsMeasurement=" "$output_dir/instrumentation.log"
+grep -Fq "native-frame-measurement-complete frames=4" "$output_dir/instrumentation.log"
+python3 - "$output_dir/instrumentation.log" "$output_dir/aurora-native-frame-measurement.json" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+log = Path(sys.argv[1]).read_text(encoding="utf-8")
+prefix = "INSTRUMENTATION_RESULT: graphicsMeasurement="
+line = next((line for line in log.splitlines() if line.startswith(prefix)), None)
+if line is None:
+    raise SystemExit("Android instrumentation did not export graphicsMeasurement")
+report = json.loads(line[len(prefix):])
+frames = report.get("frames", [])
+if len(frames) != 4 or any(not frame.get("reachedCanvas") for frame in frames):
+    raise SystemExit("Expected four measured frames that reached the real Canvas path")
+for key in ("layoutNs", "paintNs", "encodeNs", "bridgeRoundTripNs", "parseNs", "canvasDrawNs", "payloadBytes", "commandCount"):
+    if any(frame.get(key, 0) <= 0 for frame in frames):
+        raise SystemExit(f"Missing nonzero correlated measurement: {key}")
+for key in ("layoutNs", "paintNs", "encodeNs", "bridgeRoundTripNs", "parseNs", "canvasDrawNs", "payloadBytes", "commandCount"):
+    values = sorted(frame[key] for frame in frames)
+    report.setdefault("summaryNs", {})[key] = {
+        "p50": values[(len(values) - 1) // 2],
+        "p95": values[min(len(values) - 1, int((len(values) - 1) * 0.95 + 0.5))],
+    }
+report["memory"]["perFrameAttributionAvailable"] = False
+report["memory"]["note"] = "Process PSS snapshots are available; per-frame allocation attribution is not exposed by this Android Canvas path"
+Path(sys.argv[2]).write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+PY
 grep -Fq "AURORA_HTTP_NAVIGATION_OK" "$output_dir/instrumentation.log"
 grep -Fq "INSTRUMENTATION_STATUS: webFont=AURORA_WEB_FONT_OK CSS and guest/local FontFace, FontFaceSet events" "$output_dir/instrumentation.log"
 grep -Fq "INSTRUMENTATION_STATUS: cssom=AURORA_CSSOM_OK sheet/rule mutation, media and replace" "$output_dir/instrumentation.log"

@@ -168,12 +168,25 @@ final class AuroraNativePageLoader implements AutoCloseable {
                 String expression = "AuroraAndroid.load(" + htmlArgument + ","
                         + finiteJsNumber(widthCssPx) + "," + finiteJsNumber(heightCssPx) + ","
                         + JSONObject.quote(url) + ")";
+                long bridgeStarted = System.nanoTime();
                 String json = runtime.evaluateAwaitingPromise(expression, "load.html.js", EVALUATION_BUDGET_MS);
+                long bridgeEnded = System.nanoTime();
+                long bridgeNs = bridgeEnded - bridgeStarted;
                 if (dispatchPendingNavigation(callback)) return;
-                if (json == null || !json.trim().startsWith("[")) {
-                    throw new IllegalStateException("Aurora returned no JSON display-list array");
+                if (json == null || !(json.trim().startsWith("[") || json.trim().startsWith("{"))) {
+                    throw new IllegalStateException("Aurora returned no JSON display-list payload");
                 }
+                long parseStarted = System.nanoTime();
                 DisplayList displayList = DisplayList.parse(json);
+                long parseEnded = System.nanoTime();
+                if (displayList.frameId > 0) {
+                    displayList.bridgeNs = bridgeNs;
+                    displayList.parseNs = parseEnded - parseStarted;
+                    displayList.bridgeStartMonotonicNs = bridgeStarted;
+                    displayList.bridgeEndMonotonicNs = bridgeEnded;
+                    displayList.parseStartMonotonicNs = parseStarted;
+                    displayList.parseEndMonotonicNs = parseEnded;
+                }
                 pageLoaded = true;
                 if (generation == pageGeneration.get()) {
                     callback.onDisplayList(displayList);

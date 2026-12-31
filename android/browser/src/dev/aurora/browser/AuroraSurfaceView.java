@@ -456,11 +456,20 @@ public final class AuroraSurfaceView extends View {
 
     @Override
     protected void onDraw(Canvas canvas) {
+        long started = System.nanoTime();
         super.onDraw(canvas);
+        DisplayList frame = displayList;
+        long canvasStarted = System.nanoTime();
         int save = canvas.save();
         canvas.scale(density, density);
-        drawCommands(canvas, displayList, paint);
+        drawCommands(canvas, frame, paint);
         canvas.restoreToCount(save);
+        if (frame.frameId > 0) {
+            frame.drawStartMonotonicNs = canvasStarted;
+            frame.drawEndMonotonicNs = System.nanoTime();
+            frame.drawNs = frame.drawEndMonotonicNs - canvasStarted;
+            frame.reachedCanvas = true;
+        }
     }
 
     private static void drawCommands(Canvas canvas, DisplayList list, Paint paint) {
