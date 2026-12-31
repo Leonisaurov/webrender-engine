@@ -2,15 +2,15 @@
   "schemaVersion": 2,
   "title": "Aurora CSS source inventory",
   "inventoryRevision": "source-derived-v2",
-  "sourceDigest": "139422dbcd6cbec2826780c71d1e3a3932bcab3bdb90062179d502961a6f78c2",
+  "sourceDigest": "ea72262adc3df164f90b716ab4d5f4efba5a758b78ad3ad4bd51e9fa98613171",
   "sourceGroups": [
     {
       "id": "property-registry",
-      "fingerprint": "bc2eb06b1cd6e8b992899acee546d284f4b64fe083130c60618064712e794cc1"
+      "fingerprint": "de0f54e56f3a4f168825b7caf427815a74ed156d09087d617f3a3877c1b090b6"
     },
     {
       "id": "tokenization-parsing-selectors",
-      "fingerprint": "87a3b09ac546051e09b9799e082c79e0595a8810ebe5bd54d50e5aa4f35ce2ab"
+      "fingerprint": "4ab3055e51e5538c8d1ab5baa32eb211de30f0ec7ddc88fad9035240779743d1"
     },
     {
       "id": "value-grammars",
@@ -4830,6 +4830,10 @@
         "targets": [
           "font-style",
           "font-weight",
+          "font-stretch",
+          "font-kerning",
+          "font-variant-caps",
+          "font-variant-numeric",
           "font-size",
           "line-height",
           "font-family"

@@ -5,8 +5,7 @@
 import { Element } from '../dom/nodes';
 import { acceptsBackgroundValue, containsBackgroundVarFunction, expandBackgroundShorthand, serializeBackgroundShorthand, type BackgroundLonghand } from './background';
 import { environmentSyntax } from './environment';
-import { acceptsFontShorthand } from './font-shorthand';
-import { parseFontShorthand } from './font-shorthand';
+import { acceptsFontShorthand, parseFontShorthand } from './font-shorthand';
 import { acceptsGapRuleValue, canonicalGapProperty, expandGapRuleShorthand, gapRuleShorthands,
   isGapRuleProperty, parseGap, serializeGapRuleShorthand } from './gap-rules';
 import { acceptsPhysicalBorderValue, acceptsPhysicalBoxValue, acceptsSizingValue, expandPhysicalBorderValue, isCssPosition, isCssTransformOrigin, isPhysicalBorderProperty, isSizingProperty, isValidVarSubstitutionSyntax, splitTopLevel, splitWhitespaceTopLevel } from './values';
