@@ -1,6 +1,8 @@
 import { WispNetworkBackend, validateWispSettings, type WispSettings } from '../engine/wisp-network';
 
 const KEY='aurora/experimental-wisp-session-v1';
+// Suggested endpoint only: no activation, allowlist or network request is implied.
+const DEFAULT_RELAY='wss://wisp.dolci-vita.link/wisp-general/';
 export function readWispSettings():WispSettings|null {
   try{
     const raw=sessionStorage.getItem(KEY);
@@ -22,7 +24,7 @@ export function installWispSettings(active:WispSettings|null):void {
   const explain=document.createElement('p');explain.textContent='Solo un relay propio autorizado; WSS y TLS del destino se verifican por separado. Aurora no envía cookies ni contraseñas; los scripts de todas las páginas y las fuentes remotas se desconectan durante esta sesión. Las referencias del navegador anfitrión conservan sus restricciones.';
   const form=document.createElement('form');form.method='dialog';
   const label=document.createElement('label');label.textContent='Relay WSS autorizado ';
-  const relay=document.createElement('input');relay.id='wisp-relay';relay.type='url';relay.required=true;relay.placeholder='wss://relay.example/wisp-general/';relay.value=active?.relay??'';relay.style.cssText='display:block;width:100%;margin:6px 0';
+  const relay=document.createElement('input');relay.id='wisp-relay';relay.type='url';relay.required=true;relay.placeholder='wss://relay.example/wisp-general/';relay.value=active?.relay??DEFAULT_RELAY;relay.style.cssText='display:block;width:100%;margin:6px 0';
   label.append(relay);
   const hostsLabel=document.createElement('label');hostsLabel.textContent='Hosts HTTPS permitidos (separados por comas) ';
   const hosts=document.createElement('input');hosts.id='wisp-hosts';hosts.required=true;hosts.placeholder='example.com, static.example.com';hosts.value=active?.hosts.join(', ')??'';hosts.style.cssText='display:block;width:100%;margin:6px 0';hostsLabel.append(hosts);

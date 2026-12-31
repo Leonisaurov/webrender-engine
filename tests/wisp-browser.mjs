@@ -20,9 +20,35 @@ async function waitFor(test,ms=12000){
 const browser=await pw.chromium.launch();
 try{
  const page=await browser.newPage({viewport:{width:1100,height:800},deviceScaleFactor:1});
+ const liveRelay='wss://wisp.dolci-vita.link/wisp-general/';
+ const createdSockets=[];
+ await page.send('Network.enable');
+ // Defense in depth: no contact with the owner's live server even if a
+ // regression accidentally tries to use the suggested URL.
+ await page.send('Network.setBlockedURLs',{urls:['*://wisp.dolci-vita.link/*']});
+ page.on('Network.webSocketCreated',e=>createdSockets.push(e.url));
  await page.goto(base,{waitUntil:'domcontentloaded',timeout:30000});
  await page.waitForFunction(()=>window.__ENGINE__?.ready===true,null,{timeout:30000});
  assert.equal((await events()).filter(x=>x.event==='wss-open').length,0,'default must be offline');
+ const suggestion=await page.evaluate(()=>{
+  const settings=document.querySelector('#wisp-settings');
+  settings.click();
+  const form=document.querySelector('#wisp-enable').form;
+  const prefill={button:settings.textContent,
+   relay:document.querySelector('#wisp-relay').value,
+   hosts:document.querySelector('#wisp-hosts').value,
+   consent:document.querySelector('#wisp-consent').checked,
+   valid:form.checkValidity(),
+   session:sessionStorage.getItem('aurora/experimental-wisp-session-v1')};
+  document.querySelector('#wisp-enable').click();
+  prefill.stillOpen=form.closest('dialog').open;
+  [...form.querySelectorAll('button')].find(b=>b.textContent==='Cancelar').click();
+  return prefill;
+ });
+ assert.deepEqual(suggestion,{button:'Red WISP…',relay:liveRelay,hosts:'',consent:false,
+  valid:false,session:null,stillOpen:true},'suggestion is not an activation');
+ assert.equal(await page.evaluate(()=>sessionStorage.getItem('aurora/experimental-wisp-session-v1')),null);
+ assert.equal(createdSockets.length,0,'opening/cancelling settings cannot start a relay');
  await page.evaluate((relay)=>{
   document.querySelector('#wisp-settings').click();
   document.querySelector('#wisp-relay').value=relay;
@@ -32,6 +58,12 @@ try{
  },relay);
  await page.waitForFunction(()=>document.querySelector('#wisp-settings')?.textContent.includes('activa')&&window.__ENGINE__?.ready===true,null,{timeout:30000});
  assert.equal((await events()).filter(x=>x.event==='wss-open').length,0,'consent alone must not open a socket');
+ assert.deepEqual(await page.evaluate(()=>{
+  document.querySelector('#wisp-settings').click();
+  const actual={relay:document.querySelector('#wisp-relay').value,consent:document.querySelector('#wisp-consent').checked};
+  document.querySelector('#wisp-enable').form.closest('dialog').close();
+  return actual;
+ }),{relay,consent:false},'custom relay wins over suggested default');
  await page.evaluate(()=>{
   document.querySelector('#document-url').value='https://origin-aurora.example/start';
   document.querySelector('#load-form').requestSubmit();
@@ -105,7 +137,14 @@ try{
  await page.evaluate(()=>{document.querySelector('#wisp-settings').click();document.querySelector('#wisp-disable').click();});
  await page.waitForFunction(()=>document.querySelector('#wisp-settings')?.textContent==='Red WISP…'&&window.__ENGINE__?.ready===true,null,{timeout:30000});
  assert.equal(await page.evaluate(()=>sessionStorage.getItem('aurora/experimental-wisp-session-v1')),null,'disable clears session');
- await writeFile(dir+'/measurement.json',JSON.stringify({render,httpResult,aborted,events:await events()},null,2));
+ assert.deepEqual(await page.evaluate(()=>{
+  document.querySelector('#wisp-settings').click();
+  const result={relay:document.querySelector('#wisp-relay').value,hosts:document.querySelector('#wisp-hosts').value,consent:document.querySelector('#wisp-consent').checked};
+  document.querySelector('#wisp-enable').form.closest('dialog').close();
+  return result;
+ }),{relay:liveRelay,hosts:'',consent:false},'disable restores unapproved suggestion');
+ assert.ok(createdSockets.every(url=>url===relay),'only the controlled fixture relay may be contacted');
+ await writeFile(dir+'/measurement.json',JSON.stringify({suggestion,createdSockets,render,httpResult,aborted,events:await events()},null,2));
  console.log('WISP_TLS_ACTUAL_UI_OK',JSON.stringify({render,httpResult,aborted}));
 }catch(e){console.error(await events());throw e;}
 finally{await browser.close();}
