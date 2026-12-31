@@ -629,7 +629,8 @@ public final class DisplayList {
                     command = new Command(Operation.IMAGE, destX, destY, destWidth, destHeight, 0, 0, alpha,
                             Color.WHITE, null, 0, null, 400, false, Paint.Align.LEFT, "alphabetic", false, false,
                             Collections.emptyList(), false, Path.FillType.WINDING, Paint.Cap.BUTT, Paint.Join.MITER,
-                            nested, sourceX, sourceY, sourceWidth, sourceHeight, dimensions[0], dimensions[1], null,
+                            nested, sourceX, sourceY, sourceWidth, sourceHeight, dimensions[0], dimensions[1],
+                            new Gradient("none", new float[0], new int[0], new float[0], PorterDuff.Mode.SRC_OVER),
                             null, new float[0], 0f, 0f, 1f, r.u(17) != 0);
                     command.transform = transform;
                     break;
