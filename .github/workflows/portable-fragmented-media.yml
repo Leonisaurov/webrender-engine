@@ -57,6 +57,11 @@ jobs:
           set -euo pipefail
           export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
           node tests/media-portable-manifest-browser.mjs
+      - name: Qualify lazy exact indexed seeks from actual long HLS and DASH manifests
+        run: |
+          set -euo pipefail
+          export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
+          node tests/media-portable-manifest-seek-browser.mjs
       - if: always()
         uses: actions/upload-artifact@v4
         with:
