@@ -1814,6 +1814,24 @@ public final class QuickJsInstrumentation extends Instrumentation {
             if (!portableContractResult.startsWith("AGDL_NATIVE_CANVAS_OK")) {
                 throw new AssertionError("Portable drawing guard failed before JSON A/B: " + portableContractResult);
             }
+            boolean initialActivityDrawn = false;
+            for (int attempt = 0; attempt < 120; attempt++) {
+                final String[] initialStatus = {""};
+                runOnMainSync(() -> initialStatus[0] = status.getText().toString());
+                Object initialList = surface.getClass().getMethod("getDisplayList").invoke(surface);
+                boolean initialReachedCanvas = initialList != null
+                        && initialList.getClass().getField("reachedCanvas").getBoolean(initialList);
+                boolean settledStatus = initialStatus[0].startsWith("Aurora fixture verified")
+                        || initialStatus[0].startsWith("Aurora rendered ");
+                if (settledStatus && initialReachedCanvas) {
+                    initialActivityDrawn = true;
+                    break;
+                }
+                Thread.sleep(25);
+            }
+            if (!initialActivityDrawn) {
+                throw new AssertionError("Initial Activity fixture did not settle on Canvas before measured navigation");
+            }
             final String[] order = {"legacy", "candidate", "candidate", "legacy"};
             final JSONArray frames = new JSONArray();
             final JSONArray[] arms = {new JSONArray(), new JSONArray()};
