@@ -216,6 +216,8 @@ if sum(frame.get("portableGuardRejections",0) for frame in frames) != 3:
     raise SystemExit("Malformed/truncated/stale binary guard probes did not all reject")
 if len(report.get("equivalence",[])) != 2:
     raise SystemExit("Both matched JSON/binary equivalence checks are required")
+if not report.get("portableContractResult","").startswith("AGDL_NATIVE_CANVAS_OK"):
+    raise SystemExit("Portable resource lifecycle/pixel guard did not pass")
 if any(not frame.get("reachedCanvas") for frame in frames):
     raise SystemExit("A JSON/binary correlated frame did not reach the real Canvas path")
 for block in range(4):
@@ -273,7 +275,8 @@ summary={"schema":"aurora-native-graphics-ab-summary-v1","sourceCommit":sys.argv
  "viewport":report["viewport"],"blockOrder":report["blockOrder"],"warmupFramesPerArm":report["warmupFramesPerArm"],
  "measuredFramesPerArm":report["measuredFramesPerArm"],"acceptedFramesPerArm":report["acceptedFramesPerArm"],
  "droppedFrames":report["droppedFrames"],"refusedFrames":report["refusedFrames"],"arms":arms,"binaryMinusJsonP50":deltas,
- "memory":report["memory"],"equivalence":report["equivalence"],"portableMalformedRejected":report["portableMalformedRejected"]}
+ "memory":report["memory"],"equivalence":report["equivalence"],"portableMalformedRejected":report["portableMalformedRejected"],
+ "portableContractResult":report["portableContractResult"],"portableContractTestMode":report["portableContractTestMode"]}
 report["summary"]=summary
 Path(sys.argv[2]).write_text(json.dumps(report,indent=2)+"\n",encoding="utf-8")
 Path(sys.argv[4]).write_text(json.dumps(summary,indent=2)+"\n",encoding="utf-8")

@@ -1645,6 +1645,12 @@ public final class QuickJsInstrumentation extends Instrumentation {
             if (address == null || load == null || surface == null) {
                 throw new AssertionError("Graphics A/B Activity controls or Canvas surface are missing");
             }
+            Class<?> portableFixture = getTargetContext().getClassLoader().loadClass(
+                    "dev.aurora.browser.PortableGraphicsFixture");
+            String portableContractResult = (String) portableFixture.getMethod("run").invoke(null);
+            if (!portableContractResult.startsWith("AGDL_NATIVE_CANVAS_OK")) {
+                throw new AssertionError("Portable command/lifecycle guard failed: " + portableContractResult);
+            }
             final int warmupsPerBlock = 10, measuredPerBlock = 15;
             final String[] order = {"json", "binary", "json", "binary"};
             JSONArray allFrames = new JSONArray();
@@ -1718,6 +1724,8 @@ public final class QuickJsInstrumentation extends Instrumentation {
             measurement.put("droppedFrames", droppedFrames);
             measurement.put("refusedFrames", 0);
             measurement.put("portableMalformedRejected", portableGuardRejections);
+            measurement.put("portableContractResult", portableContractResult);
+            measurement.put("portableContractTestMode", "parser/pixel/resource lifecycle guard only; excluded from Activity A/B timings");
             measurement.put("equivalence", equivalence);
             measurement.put("overflowObservability", "No bounded native frame queue is exposed by this Canvas path");
             measurement.put("presentationCallback", JSONObject.NULL);
