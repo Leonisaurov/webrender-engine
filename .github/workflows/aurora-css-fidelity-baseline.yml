@@ -111,6 +111,16 @@ jobs:
           grep -F 'CSS_FONT_SHORTHAND_BASELINE=' css-fidelity/case-results.log
           grep -F 'PASS CSS font shorthand production-path assertions' css-fidelity/case-results.log
           echo 'OUTCOME=PASS CASE=tests/css-font-shorthand.mjs' | tee -a css-fidelity/case-results.log
+      - name: Measure font computed and resolved values
+        shell: bash
+        env:
+          BASE_URL: http://127.0.0.1:3000
+        run: |
+          set -euo pipefail
+          echo 'CASE=tests/css-font-computed-values.mjs' | tee -a css-fidelity/case-results.log
+          node tests/css-font-computed-values.mjs 2>&1 | tee -a css-fidelity/case-results.log
+          grep -F 'CSS_FONT_COMPUTED_VALUES=' css-fidelity/case-results.log
+          echo 'OUTCOME=MEASURED CASE=tests/css-font-computed-values.mjs' | tee -a css-fidelity/case-results.log
       - name: Run existing production-path CSS evidence
         shell: bash
         env:
