@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync,mkdirSync,writeFileSync} from 'node:fs';
 import {FragmentedMediaTimeline} from '../src/engine/media/fragmented-media-timeline.ts';
+import {planAacDecode,aacLcConfiguration} from '../src/engine/media/fragmented-aac-decode.ts';
 import {mediaTimeUs,avcCodecString,planAvcDecode} from '../src/engine/media/fragmented-avc-decode.ts';
 function split(bytes){
  const starts=[];for(let p=0;p<bytes.length;){const n=bytes.readUInt32BE(p);assert.ok(n>=8&&p+n<=bytes.length);if(bytes.toString('ascii',p+4,p+8)==='moof')starts.push(p);p+=n;}
@@ -31,5 +32,13 @@ assert.equal(mediaTimeUs(-1,3),-333333);
 assert.equal(mediaTimeUs(-1,128),-7812);
 assert.throws(()=>mediaTimeUs(Number.MAX_SAFE_INTEGER,1),/overflow/);
 assert.throws(()=>mediaTimeUs(1,0),/invalid track time/);
-const summary={generations:batches.map(b=>({generation:b.generation,codec:b.codec,packets:b.packets.length})),packets:packets.length,first:packets[0].timestamp,last:packets.at(-1).timestamp};
+const aac=planAacDecode(timeline,2);
+const lowOnly=new FragmentedMediaTimeline();lowOnly.setInit(lo.init);for(const segment of lo.segments.slice(0,3))lowOnly.append(segment);
+const reference=planAacDecode(lowOnly,2);
+assert.equal(aac.sampleRate,44100);assert.equal(aac.numberOfChannels,1);assert.equal(aac.packets.length,131);
+assert.deepEqual(aac,reference,'audio bytes and timestamps unchanged across video rendition changes');
+assert.throws(()=>planAacDecode(timeline,1),/AAC configuration/);
+assert.throws(()=>aacLcConfiguration(new Uint8Array([0x2a,0x08])),/unsupported AAC/);
+assert.throws(()=>aacLcConfiguration(new Uint8Array([0x12])),/truncated/);
+const summary={audio:{sampleRate:aac.sampleRate,channels:aac.numberOfChannels,packets:aac.packets.length,first:aac.packets[0].timestamp,last:aac.packets.at(-1).timestamp,identicalAcrossVideoSwitch:true},generations:batches.map(b=>({generation:b.generation,codec:b.codec,packets:b.packets.length})),packets:packets.length,first:packets[0].timestamp,last:packets.at(-1).timestamp};
 mkdirSync('artifacts/portable-fmp4',{recursive:true});writeFileSync('artifacts/portable-fmp4/avc-plan.json',JSON.stringify(summary,null,2));console.log(JSON.stringify(summary));

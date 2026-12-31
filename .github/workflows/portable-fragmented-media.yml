@@ -27,7 +27,7 @@ jobs:
           node tests/media-fragmented-iso-bmff.mjs
           node tests/media-fragmented-timeline.mjs
           node tests/media-fragmented-avc-decode.mjs
-      - name: Decode adaptive AVC through WebCodecs without MediaSource
+      - name: Decode adaptive AVC and AAC through WebCodecs without MediaSource
         run: |
           set -euo pipefail
           export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
