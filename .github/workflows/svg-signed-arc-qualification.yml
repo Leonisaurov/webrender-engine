@@ -1,4 +1,4 @@
-name: Signed SVG arc geometry and web Canvas qualification
+name: Signed SVG arc and hidden input web qualification
 on:
   push:
     branches: [preview/ddg-arc-control-qualification]
@@ -20,9 +20,12 @@ jobs:
         run: |
           export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
           node tests/pages-svg-signed-arc.mjs
+          node tests/pages-hidden-input-ua.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: svg-signed-arc-evidence
-          path: artifacts/svg-signed-arc
+          name: svg-arc-and-hidden-input-evidence
+          path: |
+            artifacts/svg-signed-arc
+            artifacts/hidden-input-ua
           if-no-files-found: warn

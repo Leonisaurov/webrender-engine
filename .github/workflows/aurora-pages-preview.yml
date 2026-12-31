@@ -104,6 +104,18 @@ jobs:
             artifacts/adaptive-background
             artifacts/css-background-origin
           if-no-files-found: warn
+      - name: Hidden input UA rule before and after layout and form controls
+        if: ${{ !cancelled() && steps.pages_build.outcome == 'success' }}
+        run: |
+          export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
+          node tests/pages-hidden-input-ua.mjs
+      - name: Retain hidden input UA comparison evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: aurora-hidden-input-ua
+          path: artifacts/hidden-input-ua
+          if-no-files-found: warn
       - name: Exact signed SVG arc coefficient baseline and corrected Canvas
         if: ${{ !cancelled() && steps.pages_build.outcome == 'success' }}
         run: |
