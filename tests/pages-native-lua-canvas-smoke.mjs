@@ -19,8 +19,8 @@ try{
  const script=`
 local c=document:getElementById("scene")
 assert(c.width==96 and c.height==64)
-assert(c:getContext("webgl")==nil)
 local g=c:getContext("2d")
+assert(c:getContext("webgl")==nil)
 assert(g==c:getContext("2d") and g.canvas==c)
 assert(not pcall(function() c.width=999999 end))
 assert(c.width==96)

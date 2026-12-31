@@ -29,6 +29,7 @@ import type { LuaValue } from './vendor/seis-tonos/luaValues';
 import { ClientRectGeometry, createGeometryBudgetContext, DEFAULT_GEOMETRY_BUDGET, type ClientRect, type GeometryBudget } from '../layout/client-rects';
 type DOMRectReadOnlySnapshot = ClientRect & { x?: number; y?: number; top?: number; right?: number; bottom?: number; left?: number };
 import { innerTextFor } from '../layout/inner-text';
+import {LuaGLContext,LuaGLResource,type LuaGLArg} from './webgl';
 import { LuaCanvas2DContext, LuaCanvasGradient, LuaCanvasImageData, LuaCanvasPixelData, LuaCanvasMatrix, type LuaCanvas2DState } from './canvas2d';
 import { LuaBase64LoopResult, type Base64LoopProfile } from './base64-loop';
 import { LuaAudioContext,LuaAudioNode,LuaAudioParam,LuaAudioBuffer,LuaAudioCompletionEvent,type LuaAudioState } from './audio';
@@ -415,6 +416,8 @@ export function interfaceForHost(value: unknown): WebIDLInterface | undefined {
   if (value instanceof LuaTextTrack) return findInterface('TextTrack');
   if (value instanceof LuaTextTrackCueList) return findInterface('TextTrackCueList');
   if (value instanceof LuaTextTrackCue) return findInterface('TextTrackCue');
+  if (value instanceof LuaGLContext) return findInterface('WebGLContext');
+  if (value instanceof LuaGLResource) return findInterface('WebGLResource');
   if (value instanceof LuaCanvas2DContext) return findInterface('CanvasRenderingContext2D');
   if (value instanceof LuaCanvasGradient) return findInterface('CanvasGradient');
   if (value instanceof LuaCanvasImageData) return findInterface('CanvasImageData');
@@ -495,6 +498,14 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
   'HTMLCanvasElement.width': (target,args,context)=>context.canvas2d.dimension(target,'width',args),
   'HTMLCanvasElement.height': (target,args,context)=>context.canvas2d.dimension(target,'height',args),
   'HTMLCanvasElement.getContext': (target,args,context)=>context.canvas2d.getContext(target,args),
+  'WebGLContext.mode':target=>target.mode,
+  'WebGLContext.canvas':target=>target.canvas,
+  'WebGLContext.drawingBufferWidth':target=>target.drawingBufferWidth,
+  'WebGLContext.drawingBufferHeight':target=>target.drawingBufferHeight,
+  'WebGLContext.getConstant':(target,args)=>target.getConstant(String(args[0])),
+  'WebGLContext.hasMethod':(target,args)=>target.hasMethod(String(args[0])),
+  'WebGLContext.invoke':(target,args)=>target.invoke(String(args[0]),args.slice(1) as LuaGLArg[]),
+  'WebGLResource.kind':target=>target.kind,
   'HTMLCanvasElement.toDataURL': (target,args,context)=>context.canvas2d.export(target,args),
   'Base64LoopResult.bytes':target=>(target as LuaBase64LoopResult).bytes,
   'Base64LoopResult.length':target=>(target as LuaBase64LoopResult).length,

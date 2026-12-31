@@ -1,6 +1,7 @@
 // Lua page scripts execute in the official Lua 5.4.9 C VM compiled to Wasm.
 // The vendored Seis Tonos interpreter remains a differential reference only.
 import { LuaCanvas2DState } from './canvas2d';
+import {LuaGLTypedData,LUA_GL_MAX_BYTES} from './webgl';
 import { LuaTextTrackState, LuaTextTrack } from './text-tracks';
 import {HOST_REGEX_MAX_UTF8_BYTES} from '../scripting/host-regex-profile';
 import { LuaRawMediaBytes,MAX_BASE64_LOOP_UTF8_BYTES } from './base64-loop';
@@ -2486,7 +2487,7 @@ export class LuaScriptRuntime implements LuaBindingContext {
     const type = nullable ? rawType.slice(0, -1) : rawType;
     const luaType = module._lua_type(state, index);
     if (luaType === LUA_TNIL) {
-      if (nullable || type === 'any' || type === 'EventListener' || type === 'Function') {
+      if (nullable || type === 'any' || type === 'WebGLArgument' || type === 'EventListener' || type === 'Function') {
         return null;
       }
       throw new Error(`nil is not valid for Web IDL type ${rawType}`);
@@ -2509,6 +2510,29 @@ export class LuaScriptRuntime implements LuaBindingContext {
       case 'HostRegexText':
         if(luaType!==LUA_TSTRING)throw new Error('Host regex profile requires a string');
         return this.readLuaString(state,index,HOST_REGEX_MAX_UTF8_BYTES,true)??'';
+      case 'WebGLArgument': {
+        if(luaType===LUA_TUSERDATA)return this.readHostObject(state,index,'WebGLResource');
+        if(luaType===LUA_TBOOLEAN)return !!module._lua_toboolean(state,index);
+        if(luaType===LUA_TNUMBER){const n=Number(module._lua_tonumberx(state,index,0));if(!Number.isFinite(n))throw new Error('WebGL requires finite values');return n;}
+        if(luaType===LUA_TSTRING)return this.readLuaString(state,index,8192,true)??'';
+        if(luaType!==LUA_TTABLE)throw new Error('Invalid native Lua WebGL argument');
+        const top=module._lua_gettop(state),tableIndex=index>0?index:top+index+1;
+        try{
+          this.pushLuaString(state,'type');module._lua_rawget(state,tableIndex);
+          if(module._lua_type(state,-1)!==LUA_TNIL){
+            if(module._lua_type(state,-1)!==LUA_TSTRING)throw new Error('WebGL typed array requires a type name');
+            const name=this.readLuaString(state,-1,32,true)??'';module._lua_settop(state,top);
+            this.pushLuaString(state,'bytes');module._lua_rawget(state,tableIndex);
+            if(module._lua_type(state,-1)!==LUA_TSTRING)throw new Error('WebGL typed array requires raw bytes');
+            return new LuaGLTypedData(name,this.readLuaBinaryString(state,-1,LUA_GL_MAX_BYTES));
+          }
+          module._lua_settop(state,top);
+          const length=module._lua_rawlen(state,tableIndex),values:number[]=[];
+          if(length>4096)throw new Error('WebGL numeric list budget exceeded');
+          for(let i=1;i<=length;i++){module._lua_rawgeti(state,tableIndex,BigInt(i));if(module._lua_type(state,-1)!==LUA_TNUMBER)throw new Error('WebGL requires a dense numeric list');const n=Number(module._lua_tonumberx(state,-1,0));if(!Number.isFinite(n))throw new Error('WebGL requires finite numeric list');values.push(n);module._lua_settop(state,top);}
+          return values;
+        }finally{module._lua_settop(state,top);}
+      }
       case 'AudioPCMBytes':
         if(luaType!==LUA_TSTRING)throw new Error('Audio operation requires exact raw PCM or encoded byte string');
         return this.readLuaBinaryString(state,index,MAX_LUA_MEDIA_APPEND_BYTES);
@@ -2682,7 +2706,7 @@ export class LuaScriptRuntime implements LuaBindingContext {
     const value = this.objectsByHandle.get(handleId);
     if (!value) throw new Error('Aurora userdata handle has expired');
     if(expectedInterface==='LocalTimeSnapshot'&&interfaceForHost(value)?.name!==expectedInterface)throw new Error('expected LocalTimeSnapshot userdata');
-    if(expectedInterface&&['HTMLCanvasElement','CanvasRenderingContext2D','CanvasGradient','CanvasImageData','CanvasPixelData','CanvasMatrix','HTMLMediaElement','TextTrackList','TextTrack','TextTrackCueList','TextTrackCue','MediaSource','SourceBuffer','SourceBufferList','MediaTimeRanges','Base64LoopResult','AudioNode','AudioBuffer','AudioContext','AudioParam'].includes(expectedInterface)&&interfaceForHost(value)?.name!==expectedInterface)throw new Error('expected '+expectedInterface+' userdata');
+    if(expectedInterface&&['HTMLCanvasElement','CanvasRenderingContext2D','CanvasGradient','CanvasImageData','CanvasPixelData','CanvasMatrix','HTMLMediaElement','TextTrackList','TextTrack','TextTrackCueList','TextTrackCue','MediaSource','SourceBuffer','SourceBufferList','MediaTimeRanges','Base64LoopResult','AudioNode','AudioBuffer','AudioContext','AudioParam','WebGLResource','WebGLContext'].includes(expectedInterface)&&interfaceForHost(value)?.name!==expectedInterface)throw new Error('expected '+expectedInterface+' userdata');
     if (expectedInterface === 'Node' && !(value instanceof DomNode)) throw new Error('expected Node userdata');
     if (expectedInterface === 'Element' && !(value instanceof Element)) throw new Error('expected Element userdata');
     if (expectedInterface === 'Event' && !(value instanceof EngineEvent)) throw new Error('expected Event userdata');

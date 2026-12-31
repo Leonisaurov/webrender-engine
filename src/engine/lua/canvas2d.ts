@@ -1,10 +1,11 @@
 // Bounded official Lua 5.4 host bindings; delegate drawing only to Aurora's
 // existing CanvasRegistry RPC backend. Actual VM sees only typed userdata.
+import {LuaGLContext,type GLDescription} from './webgl';
 import { Element } from '../dom/nodes';
 import { acquireDocumentCanvasRegistry, type CanvasRegistry } from '../graphics/canvas2d';
 import { CANVAS_METHODS, CANVAS_PROPS, LUA_CANVAS_MAX_IMAGE_PIXELS, LUA_CANVAS_MAX_IMAGE_BYTES, LUA_CANVAS_MAX_PIXEL_SEQUENCE } from '../graphics/lua-canvas2d-profile';
 
-type CanvasRequest = {op:string; key?:string; value?:unknown; method?:string; args?:unknown[]; id?:number; offset?:number; color?:string};
+type CanvasRequest = {op:string; key?:string; value?:unknown; method?:string; args?:unknown[]; id?:number; offset?:number; color?:string;mode?:string;options?:{antialias?:boolean;preserveDrawingBuffer?:boolean}};
 const finite = (value:unknown):value is number => typeof value === 'number' && Number.isFinite(value) && Math.abs(value) <= 1e7;
 function own(object: object, key: string) { return Object.prototype.hasOwnProperty.call(object, key); }
 function numbers(args:unknown[],counts:number[],label:string):number[]{if(!counts.includes(args.length)||!args.every(finite))throw new Error('Invalid Lua Canvas '+label+' arguments');return args as number[];}
@@ -16,6 +17,7 @@ export class LuaCanvas2DState {
   private readonly document: object;
   private lease?: { registry: CanvasRegistry; release():void };
   private readonly contexts = new WeakMap<Element, LuaCanvas2DContext>();
+  private readonly glContexts=new WeakMap<Element,LuaGLContext>();
   private disposed = false;
   private imageBytes=0;
   constructor(private readonly engine:any) { this.document = engine.document; }
@@ -34,8 +36,16 @@ export class LuaCanvas2DState {
     return reply.value;
   }
   getContext(node:Element, args:unknown[]) {
-    if (args.length !== 1 || typeof args[0] !== 'string') throw new Error('getContext requires exactly one string; context options are not supported by Lua');
-    if (args[0] !== '2d') return null;
+    if(typeof args[0]!=='string')throw new Error('getContext requires a context mode');
+    const mode=args[0]==='experimental-webgl'?'webgl':args[0];
+    if(mode==='webgl'||mode==='webgl2'){
+      if(typeof document==='undefined'||typeof document.createElement!=='function')return null;
+      if(args.length>3||args.slice(1).some(v=>typeof v!=='boolean'))throw new Error('Lua WebGL options are optional antialias/preserveDrawingBuffer booleans');
+      const desc=this.rpc(node,{op:'glOpen',mode,options:{...(args.length>=2?{antialias:args[1] as boolean}:{}),...(args.length>=3?{preserveDrawingBuffer:args[2] as boolean}:{})}}) as GLDescription|null;
+      if(!desc)return null;let gl=this.glContexts.get(node);if(!gl){gl=new LuaGLContext(this,node,desc);this.glContexts.set(node,gl);}return gl;
+    }
+    if (args.length !== 1) throw new Error('getContext requires exactly one string for non-WebGL modes');
+    if (mode !== '2d') return null;
     if (!this.rpc(node,{op:'open'})) return null;
     let ctx = this.contexts.get(node);
     if (!ctx) { ctx = new LuaCanvas2DContext(this,node); this.contexts.set(node,ctx); }

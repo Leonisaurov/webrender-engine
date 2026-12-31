@@ -8,6 +8,7 @@ import { CANVAS_METHODS, CANVAS_PROPS } from '../graphics/lua-canvas2d-profile';
 
 export type WebIDLTypeName =
   | 'AudioContext' | 'AudioNode' | 'AudioParam' | 'AudioBuffer' | 'AudioBuffer?' | 'AudioAwaitable' | 'AudioPCMBytes'
+  | 'CanvasContext?' | 'WebGLContext' | 'WebGLResource' | 'WebGLArgument'
   | 'void' | 'any' | 'boolean' | 'byte' | 'unsigned short' | 'unsigned long' | 'long' | 'double' | 'Function'
   | 'DOMString' | 'DOMString?' | 'Node' | 'Node?' | 'NodeOrDOMString' | 'Element' | 'Element?' | 'DocumentFragment'
   | 'Document' | 'Document?' | 'HTMLMediaElement' | 'MediaError?' | 'MediaSource' | 'SourceBuffer' | 'SourceBuffer?' | 'SourceBufferList' | 'MediaTimeRanges' | 'BinaryMediaString' | 'Base64LoopText' | 'Base64LoopResult' | 'TextTrackList' | 'TextTrack?' | 'TextTrackCueList?' | 'TextTrackCue?' | 'HTMLCanvasElement' | 'CanvasRenderingContext2D?' | 'LocalTimeSnapshot' | 'HostRegexText' | 'CanvasStyle' | 'CanvasGradient' | 'CanvasImageData' | 'CanvasPixelData' | 'CanvasMatrix' | 'CanvasPixelSequence' | 'sequence<unsigned long>' | 'DOMRectReadOnly' | 'DOMTokenList' | 'DOMStringMap' | 'CSSStyleDeclaration' | 'Storage' | 'Location' | 'URL' | 'URLSearchParams' | 'FormData' | 'ValidityState' | 'Performance' | 'MediaQueryList'
@@ -645,11 +646,13 @@ export const AURORA_WEB_IDL: readonly WebIDLInterface[] = [
       attr('height','any','HTMLCanvasElement.height','HTMLCanvasElement.height'),
     ],
     operations: [
-      op('getContext','HTMLCanvasElement.getContext','CanvasRenderingContext2D?',arg('args','any',false,true)),
+      op('getContext','HTMLCanvasElement.getContext','CanvasContext?',arg('args','any',false,true)),
       op('toDataURL','HTMLCanvasElement.toDataURL','DOMString',arg('args','any',false,true)),
     ],
   },
   {
+    name:'WebGLContext',attributes:[attr('canvas','HTMLCanvasElement','WebGLContext.canvas'),attr('mode','DOMString','WebGLContext.mode'),attr('drawingBufferWidth','unsigned long','WebGLContext.drawingBufferWidth'),attr('drawingBufferHeight','unsigned long','WebGLContext.drawingBufferHeight')],operations:[op('getConstant','WebGLContext.getConstant','any',arg('name','DOMString')),op('hasMethod','WebGLContext.hasMethod','boolean',arg('name','DOMString')),op('invoke','WebGLContext.invoke','any',arg('method','DOMString'),arg('args','WebGLArgument',false,true))],
+  },{name:'WebGLResource',attributes:[attr('kind','DOMString','WebGLResource.kind')],operations:[]},{
     name: 'CanvasRenderingContext2D',
     attributes: [
       attr('canvas','HTMLCanvasElement','CanvasRenderingContext2D.canvas'),

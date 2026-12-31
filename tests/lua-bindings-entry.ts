@@ -18,6 +18,7 @@ import {
 
 const interfacesByName = new Map(AURORA_WEB_IDL.map(iface => [iface.name, iface]));
 const knownTypes = new Set<WebIDLTypeName>([
+  'CanvasContext?','WebGLContext','WebGLResource','WebGLArgument',
   'AudioContext','AudioNode','AudioParam','AudioBuffer','AudioBuffer?','AudioAwaitable','AudioPCMBytes',
   'Base64LoopResult','Base64LoopText',
   'MediaSource','SourceBuffer','SourceBuffer?','SourceBufferList','MediaTimeRanges','BinaryMediaString',
@@ -33,6 +34,7 @@ const knownTypes = new Set<WebIDLTypeName>([
   'sequence<DOMRectReadOnly>', 'sequence<DOMString>', 'sequence<sequence<DOMString>>',
 ]);
 const argumentTypes = new Set<WebIDLTypeName>([
+  'WebGLArgument',
   'AudioNode','AudioBuffer?','AudioPCMBytes',
   'HostRegexText',
   'Base64LoopText',
@@ -43,6 +45,7 @@ const argumentTypes = new Set<WebIDLTypeName>([
   'EventListener?', 'EventListenerOptions?', 'MutationObserverOptions?', 'sequence<Node>', 'sequence<Element>',
 ]);
 const expectedParents: Record<string, string | undefined> = {
+  WebGLContext:undefined,WebGLResource:undefined,
   AudioContext:undefined, AudioNode:undefined, AudioParam:undefined, AudioBuffer:undefined, OfflineAudioCompletionEvent:'Event',
   Base64LoopResult:undefined,
   MediaSource:undefined,SourceBuffer:undefined,SourceBufferList:undefined,MediaTimeRanges:undefined,
