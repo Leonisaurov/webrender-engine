@@ -12,14 +12,18 @@ try {
   let inputDiagnostic = null;
   let inputContext = null;
   if (process.env.JS1D_SKIP_INTERACTION !== '1') {
-  await page.evaluate(() => window.__ENGINE__.scriptRuntime.evalScript(`(() => {
+  const guestInputPosition = await page.evaluate(() => {
+    const rect = window.__ENGINE__.canvas.getBoundingClientRect();
+    return { left: 32 - rect.left, top: 140 - rect.top };
+  });
+  await page.evaluate(({ left, top }) => window.__ENGINE__.scriptRuntime.evalScript(`(() => {
     const button=document.createElement('button'); button.id='js1d-input-button'; button.textContent='JS1D_INPUT_READY';
-    button.style.cssText='position:fixed;left:10px;top:10px;width:120px;height:40px;z-index:9999';
+    button.style.cssText='position:fixed;left:${left}px;top:${top}px;width:120px;height:40px;z-index:9999';
     document.body.appendChild(button); globalThis.__js1dButton=button;globalThis.__js1dOrder=[]; globalThis.__js1dResult='pending';
     button.addEventListener('pointerdown',()=>{globalThis.__js1dPointerSeen=true;button.classList.add('trusted-hit');globalThis.__js1dClassMutationSeen=button.classList.contains('trusted-hit'); Promise.resolve().then(()=>__js1dOrder.push('promise'));
       queueMicrotask(()=>__js1dOrder.push('microtask')); setTimeout(()=>{__js1dResult=JSON.stringify({className:button.className,order:__js1dOrder});},0);
       throw new Error('JS1D expected callback diagnostic');},{once:true});
-  })()`));
+  })()`), guestInputPosition);
   assert.equal(await page.evaluate(() => window.__ENGINE__.scriptRuntime.evalScript('globalThis.__js1dResult')), 'pending',
     'the guest listener must remain idle before trusted input');
   inputContext = await page.evaluate(() => {
