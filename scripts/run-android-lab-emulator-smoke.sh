@@ -41,7 +41,7 @@ cleanup() {
     done
   fi
   if [[ "$suite" == ddg ]]; then
-    for name in ddg-native-home ddg-live-side ddg-live-query ddg-offline-side ddg-offline-slider ddg-shared-fixture ddg-private-import-fixture ddg-svg-native ddg-png-native ddg-clipped-svg-native ddg-compact-svg-native; do
+    for name in ddg-native-home ddg-live-side ddg-live-query ddg-offline-side ddg-offline-slider ddg-shared-fixture ddg-private-import-fixture ddg-svg-native ddg-png-native ddg-clipped-svg-native ddg-compact-svg-native ddg-css-origin-native ddg-css-origin-reference; do
       target="${artifact_prefix}-dark-${name}.png"
       [[ -s "$target" ]] && continue
       if timeout 10s adb pull "/data/local/tmp/aurora-dark-${name}.png" "$target" >/dev/null 2>&1; then
@@ -162,7 +162,8 @@ if [[ "$suite" == ddg ]]; then
   grep -Fq AURORA_ANDROID_NATIVE_PNG_SUBMIT_OK "${artifact_prefix}-instrumentation.log"
   grep -Fq AURORA_ANDROID_NATIVE_CLIPPED_SVG_OK "${artifact_prefix}-instrumentation.log"
   grep -Fq AURORA_ANDROID_NATIVE_COMPACT_SVG_OK "${artifact_prefix}-instrumentation.log"
-  for name in ddg-native-home ddg-live-side ddg-offline-side ddg-offline-slider ddg-shared-fixture ddg-private-import-fixture ddg-svg-native ddg-png-native ddg-clipped-svg-native ddg-compact-svg-native; do
+  grep -Fq AURORA_ANDROID_STYLESHEET_ORIGIN_OK "${artifact_prefix}-instrumentation.log"
+  for name in ddg-native-home ddg-live-side ddg-offline-side ddg-offline-slider ddg-shared-fixture ddg-private-import-fixture ddg-svg-native ddg-png-native ddg-clipped-svg-native ddg-compact-svg-native ddg-css-origin-native ddg-css-origin-reference; do
     target="${artifact_prefix}-dark-${name}.png"
     timeout 15s adb pull "/data/local/tmp/aurora-dark-${name}.png" "$target"
     python3 scripts/verify-android-theme-png.py "$target"

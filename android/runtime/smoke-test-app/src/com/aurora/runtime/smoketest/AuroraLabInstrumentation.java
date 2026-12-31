@@ -29,10 +29,12 @@ import java.util.concurrent.TimeUnit;
 public final class AuroraLabInstrumentation extends Instrumentation {
     private static final String PACKAGE = "dev.aurora.browser";
     private String suite="regular";
+    private boolean liveQueryRequested;
     private final Handler uiHandler=new Handler(Looper.getMainLooper());
     @Override public void onCreate(Bundle arguments) {
         super.onCreate(arguments);
         suite=arguments==null?"regular":arguments.getString("suite","regular");
+        liveQueryRequested=arguments!=null&&"true".equalsIgnoreCase(arguments.getString("liveQuery","false"));
         phase("create:"+suite);
         start();
     }
@@ -533,7 +535,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                 : "EXTERNAL_OBSERVED_ONLY: search homepage not yet established");
             checkDarkAppearance(screen,null,"ddg-live-side");
             phase("ddg-live-observed");
-            if(homepage && !challenge && refResult.contains("Listo")) {
+            if(liveQueryRequested && homepage && !challenge && refResult.contains("Listo")) {
                 // One ordinary public GET query; do not retry or challenge-bypass.
                 onMainBounded(()->address.setText("https://html.duckduckgo.com/html/?q=aurora%20browser"));
                 onMainBounded(()->view(screen,"Compare address",Button.class).performClick());
@@ -549,7 +551,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                         ? "NATIVE_SEARCH_RESULT_LINKS_OBSERVED" : "EXTERNAL_UNQUALIFIED");
                 }
                 checkDarkAppearance(screen,null,"ddg-live-query");
-            }
+            }else if(!liveQueryRequested)result.putString("liveQueryQualification","NOT_RUN: explicit opt-in only after previously observed external response without qualified results");
             // Select the separately labelled, original local document. Never substitute it for the external result.
             tapView(view(screen,"Comparison mode Aurora",Button.class));
             onMainBounded(()->examples.setSelection(2));
@@ -607,6 +609,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                 } finally { removeMonitor(pickerMonitor); }
             } finally { if(!importFile.delete())importFile.deleteOnExit(); }
             verifyNativeSvgBackground(screen,address,canvas,result);
+            verifyStylesheetResourceOrigin(screen,address,canvas,result);
             result.putString("local","AURORA_ANDROID_DDG_DEFAULT_AND_LOCAL_OK");
         } catch(Throwable failure) {
             result.putString("failure",android.util.Log.getStackTraceString(failure));
@@ -793,6 +796,114 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             require(pngPass,"Native PNG background/IMG pixels: "+submitPixels+"/"+imagePixels+" requests="+pngRequests.get());
             require(match,"Native clipped/viewBox-only opacity/evenodd SVG mismatch: "+nativeSamples.toString());
         } finally {stopped.set(true);server.close();host.join(1500);}
+    }
+
+    private static final class LocalReply {
+        final String mime;final byte[] bytes;
+        LocalReply(String mime,byte[] bytes){this.mime=mime;this.bytes=bytes;}
+        LocalReply(String mime,String text){this(mime,text.getBytes(java.nio.charset.StandardCharsets.UTF_8));}
+    }
+    private static Thread localFixtureHost(java.net.ServerSocket server,java.util.concurrent.atomic.AtomicBoolean stopped,
+            java.util.function.Function<String,LocalReply> responder) throws Exception {
+        server.setSoTimeout(500);
+        Thread host=new Thread(()->{
+            while(!stopped.get())try(java.net.Socket socket=server.accept()){
+                socket.setSoTimeout(2000);
+                java.io.BufferedReader in=new java.io.BufferedReader(new java.io.InputStreamReader(socket.getInputStream(),java.nio.charset.StandardCharsets.US_ASCII));
+                String line=in.readLine();if(line==null)continue;
+                String[] fields=line.split(" ");String path=fields.length>=2?fields[1]:"";
+                for(int i=0;i<32;i++){String header=in.readLine();if(header==null||header.isEmpty())break;}
+                LocalReply reply=responder.apply(path);
+                String status=reply==null?"404 Not Found":"200 OK";
+                if(reply==null)reply=new LocalReply("text/plain","");
+                java.io.OutputStream out=socket.getOutputStream();
+                out.write(("HTTP/1.1 "+status+"\r\nContent-Type: "+reply.mime+"\r\nContent-Length: "+reply.bytes.length+
+                    "\r\nConnection: close\r\n\r\n").getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+                out.write(reply.bytes);out.flush();
+            }catch(java.net.SocketTimeoutException wait){}catch(java.io.IOException failure){if(!stopped.get())android.util.Log.w("AuroraLabSmoke","Local stylesheet-origin fixture host unavailable",failure);}
+        },"aurora-stylesheet-origin-host");
+        host.setDaemon(true);host.start();return host;
+    }
+    private static byte[] solidPng(int color) {
+        android.graphics.Bitmap bitmap=android.graphics.Bitmap.createBitmap(21,21,android.graphics.Bitmap.Config.ARGB_8888);
+        bitmap.eraseColor(color);java.io.ByteArrayOutputStream bytes=new java.io.ByteArrayOutputStream();
+        bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG,100,bytes);bitmap.recycle();return bytes.toByteArray();
+    }
+    private void verifyStylesheetResourceOrigin(Activity screen,EditText address,View canvas,Bundle result)throws Exception{
+        java.net.InetAddress loopback=java.net.InetAddress.getByName("127.0.0.1");
+        java.net.ServerSocket documentServer=new java.net.ServerSocket(0,4,loopback),cssServer=new java.net.ServerSocket(0,4,loopback);
+        java.util.concurrent.atomic.AtomicBoolean stopped=new java.util.concurrent.atomic.AtomicBoolean();
+        java.util.concurrent.atomic.AtomicInteger wrongRequests=new java.util.concurrent.atomic.AtomicInteger(),correctRequests=new java.util.concurrent.atomic.AtomicInteger();
+        byte[] correct=solidPng(0xff00aadd),wrong=solidPng(0xffff0033);
+        String url="http://127.0.0.1:"+documentServer.getLocalPort()+"/page.html";
+        String css="http://127.0.0.1:"+cssServer.getLocalPort()+"/style.css";
+        String document="<!doctype html><meta name='viewport' content='width=device-width,initial-scale=1'>"
+            +"<link rel='stylesheet' href='"+css+"'><h1>Cross-origin stylesheet source check</h1>"
+            +"<form class='search'><input class='query' name='q'><input class='submit icon' type='submit' value=''></form>"
+            +"<div class='normal icon'></div><div class='flex'><span class='icon'></span></div>"
+            +"<div class='grid'><span class='icon'></span></div><table class='table'><tr><td class='icon'></td></tr></table>";
+        String styles="body{margin:0;background:white}h1{font-size:16px;margin:0;height:24px}"
+            +".icon{background-image:url('/origin.png');background-repeat:no-repeat;background-position:50% 50%;background-size:auto}"
+            +".search{position:absolute;left:10px;top:26px;width:272px;height:40px;box-sizing:border-box;border:1px solid #aaa;border-radius:4px}"
+            +".query{position:absolute;left:12px;top:0;width:140px;height:38px;box-sizing:border-box;appearance:none;border:none}"
+            +".submit{appearance:none;display:block;position:absolute;top:0;bottom:0;right:2px;width:1em;min-width:26px;height:auto;min-height:1.8em;box-sizing:content-box;border:none;font-size:20px;padding:0 .64em;margin:auto;margin-top:-1px;margin-bottom:-1px;margin-right:-3px;border-radius:0 4px 4px 0;background-color:transparent}"
+            +".normal{margin:58px 0 0 10px;width:32px;height:32px}.flex,.grid,.table{position:absolute;top:84px;width:40px;height:40px}"
+            +".flex{left:65px;display:flex}.flex span{flex:1}.grid{left:120px;display:grid;grid-template-columns:1fr;grid-template-rows:1fr}"
+            +".table{left:175px;border-collapse:collapse;border:1px solid #ddd}td{padding:3px}";
+        Thread docHost=localFixtureHost(documentServer,stopped,path->{
+            if("/page.html".equals(path))return new LocalReply("text/html",document);
+            if("/origin.png".equals(path)){wrongRequests.incrementAndGet();return new LocalReply("image/png",wrong);}
+            return null;
+        });
+        Thread styleHost=localFixtureHost(cssServer,stopped,path->{
+            if("/style.css".equals(path))return new LocalReply("text/css",styles);
+            if("/origin.png".equals(path)){correctRequests.incrementAndGet();return new LocalReply("image/png",correct);}
+            return null;
+        });
+        try{
+            tapView(view(screen,"Comparison mode Aurora",Button.class));
+            onMainBounded(()->address.setText(url));
+            onMainBounded(()->view(screen,"Compare address",Button.class).performClick());
+            waitForSurface(canvas,"Cross-origin stylesheet source check",30);
+            checkDarkAppearance(screen,null,"ddg-css-origin-native");
+            org.json.JSONObject facts=compatibilityFacts(screen);
+            if(facts!=null)result.putString("stylesheetOriginNativeFacts",facts.toString());
+            result.putString("stylesheetOriginNativeImages",nativeImageTrace(canvas).toString());
+            Rect bounds=new Rect();onMainBounded(()->setScreenBounds(canvas,bounds));
+            float density=screen.getResources().getDisplayMetrics().density;
+            android.graphics.Bitmap shot=getUiAutomation().takeScreenshot();
+            int[][] regions={{160,24,125,44},{10,80,32,40},{65,84,40,40},{120,84,40,40},{175,84,40,40}};
+            org.json.JSONArray actual=new org.json.JSONArray();
+            boolean nativeOk=true;
+            for(int[] region:regions){
+                int good=countColorInCssRect(shot,bounds,density,region[0],region[1],region[2],region[3],0x00aadd);
+                int bad=countColorInCssRect(shot,bounds,density,region[0],region[1],region[2],region[3],0xff0033);
+                actual.put(good);actual.put(bad);nativeOk &= good>100&&bad==0;
+            }
+            shot.recycle();
+            result.putString("stylesheetOriginNativePixels",actual.toString());
+            tapView(view(screen,"Comparison mode Reference",Button.class));
+            long deadline=SystemClock.uptimeMillis()+20000;
+            while(SystemClock.uptimeMillis()<deadline&&!comparisonStatus(screen,"referenceStatus").contains("Listo"))SystemClock.sleep(150);
+            require(comparisonStatus(screen,"referenceStatus").contains("Listo"),"Stylesheet origin reference unavailable");
+            WebView reference=view(screen,"Android WebView reference",WebView.class);
+            checkDarkAppearance(screen,null,"ddg-css-origin-reference");
+            Rect referenceBounds=new Rect();onMainBounded(()->setScreenBounds(reference,referenceBounds));
+            android.graphics.Bitmap oracle=getUiAutomation().takeScreenshot();
+            org.json.JSONArray refColors=new org.json.JSONArray();boolean referenceOk=true;
+            for(int[] region:regions){
+                int good=countColorInCssRect(oracle,referenceBounds,density,region[0],region[1],region[2],region[3],0x00aadd);
+                int bad=countColorInCssRect(oracle,referenceBounds,density,region[0],region[1],region[2],region[3],0xff0033);
+                refColors.put(good);refColors.put(bad);referenceOk &= good>100&&bad==0;
+            }
+            oracle.recycle();
+            result.putString("stylesheetOriginReferencePixels",refColors.toString());
+            result.putString("stylesheetOriginRequests","stylesheet="+correctRequests.get()+" documentDecoy="+wrongRequests.get());
+            require(referenceOk,"Controlled stylesheet-origin oracle mismatch "+refColors);
+            require(nativeOk && correctRequests.get()>0 && wrongRequests.get()==0,
+                "Native external stylesheet origin lost: native="+actual+" reference="+refColors+" requests="+correctRequests+"/"+wrongRequests);
+            result.putString("stylesheetOrigin","AURORA_ANDROID_STYLESHEET_ORIGIN_OK five native layout cases and independent WebView, no decoy requests");
+        }finally{stopped.set(true);documentServer.close();cssServer.close();docHost.join(1500);styleHost.join(1500);}
     }
 
     private static boolean closeRgb(int actual,int expected,int tolerance) {
