@@ -56,6 +56,18 @@ do
   local ownURLs={}
   local MediaSourceToken=function() error('MediaSource requiere new.') end
   local URLToken={}
+  local NativeXHR=XMLHttpRequest
+  local XHRToken=function() error('XMLHttpRequest requiere new.') end
+  local xhrStates=setmetatable({}, {__mode='k'})
+  local xhrEvents={load=true,error=true,abort=true,timeout=true,loadend=true,loadstart=true,readystatechange=true,progress=true}
+  local xhrReadable={readyState=true,status=true,statusText=true,responseURL=true,responseType=true,timeout=true,withCredentials=true}
+  local xhrCallbacks={}
+  for name in pairs(xhrEvents) do xhrCallbacks['on'..name]=true end
+  local function xhrEvent(wrapper,event)
+    return J.obj('type',event.type,'target',wrapper,'currentTarget',wrapper,'loaded',event.loaded,'total',event.total,'lengthComputable',event.lengthComputable)
+  end
+  local function resetXHR(state) state.rawResponse=nil;state.buffer=nil end
+  if binaryMedia and type(NativeXHR)=='table' and type(NativeXHR.new)=='function' then _G.XMLHttpRequest=XHRToken end
   if binaryMedia then
     _G.MediaSource=MediaSourceToken;_G.URL=URLToken
     _G.__AuroraDecodeBase64=J.sinReceptor(function(input,profile)
@@ -72,6 +84,12 @@ do
   end
   local origNew=J.nuevo
   function J.nuevo(C,...)
+    if binaryMedia and C==XHRToken then
+      if select('#',...)~=0 then return J._lanzaTypeError('XMLHttpRequest no acepta argumentos') end
+      local wrapper=J.obj()
+      xhrStates[wrapper]={native=NativeXHR.new(),callbacks={}}
+      return wrapper
+    end
     if binaryMedia and C==MediaSourceToken then if select('#',...)~=0 then error('MediaSource no acepta argumentos.') end;return remember(nativeWindow:createMediaSource(),'mediaSource') end
     if C~=DateToken then return origNew(C,...) end
     if select('#',...)~=0 then error('Solo new Date() sin argumentos está incluido.') end
@@ -80,6 +98,23 @@ do
     return J.obj('getHours',J.sinReceptor(function() return hours end),'getMinutes',J.sinReceptor(function() return minutes end),'getSeconds',J.sinReceptor(function() return seconds end))
   end
   function J.prop(o,k)
+    local state=xhrStates[o]
+    if state then
+      local x=state.native
+      if xhrReadable[k] then return x[k] end
+      if xhrCallbacks[k] then return state.callbacks[k] or J.NULO end
+      if k=='responseText' then
+        if x.responseType~='' and x.responseType~='text' then return J._lanzaTypeError('responseText requiere una respuesta textual') end
+        return x.responseText
+      end
+      if k=='response' then
+        if x.response==nil then return J.NULO end
+        if x.responseType~='arraybuffer' then return x.response end
+        if state.buffer==nil or state.rawResponse~=x.response then state.rawResponse=x.response;state.buffer=J.bufferFromBytes(x.response) end
+        return state.buffer
+      end
+      return J._lanzaTypeError('Propiedad XMLHttpRequest fuera del perfil: '..tostring(k))
+    end
     local kind=known[o]
     if kind=='list' then
       if k=='length' then return #o end
@@ -143,6 +178,24 @@ do
     error('Propiedad DOM fuera del perfil de conversión: '..tostring(k))
   end
   function J.escribe(o,k,v)
+    local state=xhrStates[o]
+    if state then
+      local x=state.native
+      if k=='responseType' then
+        if v~='' and v~='text' and v~='arraybuffer' then return J._lanzaTypeError('responseType fuera del perfil XMLHttpRequest') end
+        x.responseType=v;resetXHR(state);return v
+      end
+      if k=='timeout' then
+        local ms=J.num(v);if ms~=ms or ms<0 or ms>2147483647 then return J._lanzaTypeError('timeout XMLHttpRequest fuera de rango') end
+        x.timeout=math.floor(ms);return v
+      end
+      if xhrCallbacks[k] then
+        if v==nil or v==J.NULO then state.callbacks[k]=nil;x[k]=nil;return v end
+        if type(v)~='function' then return J._lanzaTypeError('Callback XMLHttpRequest inválido') end
+        state.callbacks[k]=v;x[k]=function(event) J.aplica(v,o,xhrEvent(o,event)) end;return v
+      end
+      return J._lanzaTypeError('Propiedad XMLHttpRequest no editable: '..tostring(k))
+    end
     if known[o]=='list' then error('NodeList no editable.') end
     if binaryMedia and known[o]=='element' and k=='src' then local tag=tostring(o.tagName):lower();if not ownURLs[v] or (tag~='video' and tag~='audio') then error('src requiere URL MSE de este documento y elemento multimedia.') end;o:setAttribute('src',v);return v end
     if type(o)~='userdata' then return origWrite(o,k,v) end
@@ -157,6 +210,21 @@ do
     error('Propiedad DOM no editable en el perfil: '..tostring(k))
   end
   function J.met(o,k)
+    if xhrStates[o] then
+      if k=='open' then return function(self,method,url,async,...)
+        if select('#',...)~=0 or async==false or async==J.NULO then return J._lanzaTypeError('XMLHttpRequest requiere modo asíncrono sin credenciales') end
+        local state=xhrStates[self];resetXHR(state);state.native:open(stringArg(method),stringArg(url),true)
+      end end
+      if k=='send' then return function(self,body,...)
+        if select('#',...)~=0 or body~=nil and body~=J.NULO and type(body)~='string' then return J._lanzaTypeError('Cuerpo XMLHttpRequest fuera del perfil') end
+        local state=xhrStates[self];resetXHR(state);state.native:send(body~=J.NULO and body or nil)
+      end end
+      if k=='abort' then return function(self) local state=xhrStates[self];resetXHR(state);state.native:abort() end end
+      if k=='setRequestHeader' then return function(self,name,value) xhrStates[self].native:setRequestHeader(stringArg(name),stringArg(value)) end end
+      if k=='getResponseHeader' then return function(self,name) return xhrStates[self].native:getResponseHeader(stringArg(name)) or J.NULO end end
+      if k=='getAllResponseHeaders' then return function(self) return xhrStates[self].native:getAllResponseHeaders() end end
+      return J._lanzaTypeError('Método XMLHttpRequest fuera del perfil: '..tostring(k))
+    end
     if regexKinds[o] then
       if k=='test' and regexKinds[o]=='nebula-email-v1' then return function(self,input) return nativeWindow:regexTest(regexKinds[self],J.String(input)) end end
       error('Operación RegExp fuera del perfil.')
@@ -260,15 +328,28 @@ do
     if (kind=='element' or kind=='document' or kind=='window' or binaryMedia and (kind=='mediaSource' or kind=='sourceBuffer')) and (k=='addEventListener' or k=='removeEventListener') then
       return function(self,name,callback,...)
         local allowed=kind=='mediaSource' and sourceEvents or kind=='sourceBuffer' and bufferEvents or domEvents
-        if not allowed[name] or select('#',...)>0 then error('Evento fuera del perfil de conversión.') end
+        if not allowed[name] or select('#',...)>1 then error('Evento fuera del perfil de conversión.') end
         if type(callback)~='function' then error('Callback JavaScript convertido inválido.') end
+        local options=select(1,...)
+        local once=false
+        if options~=nil and options~=J.NULO and options~=false then
+          if type(options)~='table' then error('Solo se admite capture=false u opción once.') end
+          for _,key in J.it(J.claves(options)) do if key~='once' then error('Opción de evento fuera del perfil: '..tostring(key)) end end
+          once=J.t(J.prop(options,'once'))
+        end
         local byName=registrations[self];if not byName then byName={};registrations[self]=byName end
         local callbacks=byName[name];if not callbacks then callbacks={};byName[name]=callbacks end
         local previous=callbacks[callback]
         if k=='removeEventListener' then if previous then self:removeEventListener(name,previous);callbacks[callback]=nil;listeners=listeners-1 end;return end
         if previous then return end
         if listeners>=512 then error('Límite de eventos de la conversión.') end
-        local wrapper=function(event) known[event]='event';J.aplica(callback,self,event) end
+        local wrapper
+        wrapper=function(event)
+          if callbacks[callback]~=wrapper then return end
+          if once then callbacks[callback]=nil;listeners=listeners-1;self:removeEventListener(name,wrapper) end
+          if event~=nil then known[event]='event' end
+          J.aplica(callback,self,event)
+        end
         self:addEventListener(name,wrapper);callbacks[callback]=wrapper;listeners=listeners+1
       end
     end

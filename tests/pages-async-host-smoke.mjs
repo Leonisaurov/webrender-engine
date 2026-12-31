@@ -130,6 +130,59 @@ try{
  assert.equal(binaryGets,2,'native clone does not repeat the network request');
  console.log('NATIVE_TRANSLATED_BINARY_FETCH_CLONE_CONSUME_ALIAS_OK',binaryExpected.length,binaryGets);
 
+ const xhrSource=`
+ async function getBytes(){
+   let loaded=0;
+   const result=await new Promise((resolve,reject)=>{
+     const x=new XMLHttpRequest();
+     x.open("GET","async-fixture/binary");
+     x.responseType="arraybuffer";
+     x.onload=e=>{loaded++;console.log("XHR:load:"+x.status+":"+(e.target===x));console.log("XHR:identity:"+(x.response===x.response));resolve(x.response)};
+     x.onerror=reject;
+     x.send();
+   });
+   const b=new Uint8Array(result);
+   console.log("XHR:bytes:"+b.length+":"+b[0]+":"+b[1]+":"+b[2]+":"+b[3]+":"+b[4]+":"+b[5]+":"+loaded);
+   const p=document.getElementById("probe");let persistent=0;
+   p.addEventListener("click",()=>console.log("ONCE:once"),{once:true});
+   p.addEventListener("click",()=>console.log("ONCE:ordinary:"+(++persistent)));
+   console.log("XHR:done");
+ }
+ getBytes();
+ `;
+ const xhrExpected=['XHR:load:200:true','XHR:identity:true','XHR:bytes:6:0:255:128:65:0:254:1','XHR:done'];
+ const guestClick=async id=>{
+   const point=await page.evaluate(id=>{
+     const e=window.__ENGINE__;e.flushLayout();e.paint();
+     const n=e.document.getElementById(id),b=n._primaryBox,r=e.canvas.getBoundingClientRect(),d=e.dpr;
+     for(const fy of [.5,.2,.8])for(const fx of [.5,.2,.8]){
+       const docX=b.x+b.width*fx,docY=b.y+b.height*fy,clientX=docX-e.rootScroll.x,clientY=docY-e.rootScroll.y;
+       if(clientX<0||clientY<0||clientX>=e.viewport.width||clientY>=e.viewport.height)continue;
+       if(e.input.hit({docX,docY,clientX,clientY})?.element===n)return {x:r.left+clientX*r.width*d/e.canvas.width,y:r.top+clientY*r.height*d/e.canvas.height};
+     }
+     return null;
+   },id);
+   assert.ok(point,"Expected visible native Aurora hit region for "+id);
+   await page.send('Input.dispatchMouseEvent',{type:'mousePressed',...point,button:'left',clickCount:1});
+   await page.send('Input.dispatchMouseEvent',{type:'mouseReleased',...point,button:'left',clickCount:1});
+ };
+ const binaryGuestPrelude=await readFile('dist/assets/pages-converter-guest.async-binary.lua','utf8');
+ const translatedXHR=traducir(parseJs(xhrSource),{hostAsync:true});
+ assert.equal(translatedXHR.requiereHostAsync,true);
+ for(const language of ['javascript','lua']){
+   await load(language==='lua'?binaryGuestPrelude+'\nJ.installAuroraAsyncHost()\n'+translatedXHR.lua:xhrSource,language);
+   try{await page.waitForFunction(()=>window.__ENGINE__.consoleEntries.some(e=>e.parts.map(String).join(' ').includes('XHR:done')),null,{timeout:30000});}
+   catch(error){console.error(language,await logs());throw error;}
+   assert.deepEqual((await logs()).filter(e=>e.message.includes('XHR:')).map(e=>e.message.slice(e.message.indexOf('XHR:'))),xhrExpected,language+' XHR trace');
+   await guestClick('probe');await guestClick('probe');
+   await page.waitForFunction(()=>window.__ENGINE__.consoleEntries.some(e=>e.parts.map(String).join(' ').includes('ONCE:ordinary:2')),null,{timeout:30000});
+   assert.deepEqual((await logs()).filter(e=>e.message.includes('ONCE:')).map(e=>e.message.slice(e.message.indexOf('ONCE:'))),['ONCE:once','ONCE:ordinary:1','ONCE:ordinary:2'],language+' native once listeners');
+   assert.deepEqual((await logs()).filter(x=>x.level==='error'),[],language+' XHR/once errors');
+ }
+ assert.equal(binaryGets,4,'each native guest makes one XHR request');
+ console.log('NATIVE_TRANSLATED_XHR_BINARY_CALLBACK_IDENTITY_OK',xhrExpected.length,binaryGets);
+
+
  // Reproduce the slow-clock race deterministically in actual guest VMs.
  // Taking >8ms for a slice is not permission to let an earlier timer overtake
  // pending strict jobs. Override only the scheduler's test clock, not guards,
