@@ -41,22 +41,23 @@ for(const r of reps){const i=r.id;routes.set('/init-'+i+'.mp4',['video/mp4',file
 }
 const mpd='<?xml version="1.0" encoding="UTF-8"?><MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" mediaPresentationDuration="PT'+duration.toFixed(3)+'S" minBufferTime="PT1S" profiles="urn:mpeg:dash:profile:isoff-main:2011"><Period start="PT0S"><AdaptationSet mimeType="video/mp4" segmentAlignment="true" codecs="'+codecs[0]+'">'+reps.map(r=>'<Representation id="'+r.id+'" bandwidth="'+r.bandwidth+'" width="'+r.width+'" height="'+r.height+'"><SegmentList timescale="1000"><SegmentTimeline><S d="1000" r="'+(n-2)+'"/><S d="1024"/></SegmentTimeline><Initialization sourceURL="init-'+r.id+'.mp4"/>'+Array.from({length:n},(_,j)=>'<SegmentURL media="segment-'+r.id+'-'+j+'.m4s"/>').join('')+'</SegmentList></Representation>').join('')+'</AdaptationSet></Period></MPD>';
 routes.set('/adaptive.mpd',['application/dash+xml',Buffer.from(mpd)]);
-const requestLog=[],counts=new Map();
+const requestLog=[],counts=new Map();let early=false;
 const server=createServer((req,res)=>{
  const item=routes.get(req.url);if(!item){res.writeHead(404).end();return;}
  const ordinal=(counts.get(req.url)??0)+1;counts.set(req.url,ordinal);
  const event={url:req.url,ordinal,requestMs:Date.now(),sentMs:0,bytes:item[1].length,aborted:false};requestLog.push(event);
  res.on('close',()=>{if(!res.writableEnded)event.aborted=true;});
- const send=()=>{if(res.destroyed){event.aborted=true;return;}event.sentMs=Date.now();const payload=ordinal===3&&req.url===segments[3].uri?Buffer.from(item[1]):item[1];if(payload!==item[1]){payload[payload.length-1]^=1;event.mutated=true;}res.writeHead(200,{'Content-Type':item[0],'Cache-Control':'no-store'}).end(payload);};
- if(ordinal===1&&(req.url===segments[2].uri||req.url===segments[7].uri))setTimeout(send,1450);
- else if(ordinal===2&&req.url===segments[5].uri)setTimeout(send,900);
+ const send=()=>{if(res.destroyed){event.aborted=true;return;}event.sentMs=Date.now();const payload=!early&&ordinal===3&&req.url===segments[3].uri?Buffer.from(item[1]):item[1];if(payload!==item[1]){payload[payload.length-1]^=1;event.mutated=true;}res.writeHead(200,{'Content-Type':item[0],'Cache-Control':'no-store'}).end(payload);};
+ if(early&&ordinal===1&&req.url==='/segment-0-3.m4s')setTimeout(send,900);
+ else if(!early&&ordinal===1&&(req.url===segments[2].uri||req.url===segments[7].uri))setTimeout(send,1450);
+ else if(!early&&ordinal===2&&req.url===segments[5].uri)setTimeout(send,900);
  else send();
 });
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
 let browser;
 try{
  browser=await pw.chromium.launch({args:['--no-proxy-server','--autoplay-policy=no-user-gesture-required']});
- for(const kind of ['hls','dash']){requestLog.length=0;counts.clear();
+ for(const kind of ['hls','dash']){early=false;requestLog.length=0;counts.clear();
  const page=await browser.newPage();await page.goto('http://127.0.0.1:'+server.address().port+'/');await page.waitForFunction(()=>typeof window.runManifestLongSeek==='function');
  const r=await page.evaluate(kind=>window.runManifestLongSeek(kind),kind);
  writeFileSync(out+'/portable-manifest-'+kind+'-seek-mosaic.png',Buffer.from(r.mosaic.split(',')[1],'base64'));delete r.mosaic;
@@ -92,5 +93,22 @@ try{
  assert.ok(req.some(q=>q.url===segments[r.seekPos.first].uri&&q.ordinal===2),'evicted seek refetched preroll');
  assert.ok(req.some(q=>q.url===segments[r.againPos.first].uri&&q.ordinal===2),'second evicted seek refetched preroll');
  console.log('PORTABLE_MANIFEST_'+kind.toUpperCase()+'_INDEXED_SEEK_OK '+JSON.stringify({seconds:programEndTick/44100,fragments:segments.length,fullFrames:frameOrdinal,exactFrames:r.frames.length,exactBytes,pcmFull:s1.count,pcmMaxError:s1.maxError,seekPCMChecked:[s2.checked,s3.checked],seekPCMMaxError:[s2.maxError,s3.maxError],prerollMaxError:[s2.prerollMaxError,s3.prerollMaxError],peakFrames:r.ended.highFrames,peakPCM:r.ended.highPcmTicks,evictedFrames:r.ended.evictedFrames,waits:r.ended.waits,resumes:r.ended.resumes,refetches:r.again.refetches,retainedSeeks:r.again.retainedSeeks,staleRejected:r.staleRejected,maxFrameAgeUs:r.ended.maxFrameAgeUs}));
- await page.close();}
+ await page.close();
+ early=true;requestLog.length=0;counts.clear();
+ const ep=await browser.newPage();await ep.goto('http://127.0.0.1:'+server.address().port+'/');await ep.waitForFunction(()=>typeof window.runEarlyManifestSeek==='function');
+ const er=await ep.evaluate(kind=>window.runEarlyManifestSeek(kind),kind);
+ er.requestLog=requestLog;writeFileSync(out+'/portable-manifest-'+kind+'-early-seek.json',JSON.stringify(er,null,2));
+ const ee=label=>er.events.find(e=>e.label===label);
+ for(const [label,us,epoch] of [['early forward',8400000,2],['superseding forward',10400000,4],['backward',4400000,5]]){assert.equal(ee(label).positionUs,us);assert.equal(ee(label).epoch,epoch);assert.ok(ee(label).exactDisplay);}
+ for(const label of ['initial live','early forward live','superseding live','backward live'])assert.ok(ee(label).rms>.01&&ee(label).exactDisplay,label);
+ assert.ok(er.staleRejected);assert.equal(er.staleCallbacks,0);assert.equal(er.index,null);assert.equal(er.disposed.state,'disposed');assert.equal(er.disposed.audioState,'closed');assert.equal(er.disposed.decoderState,'closed');assert.equal(er.disposed.framesHeld,0);assert.equal(er.disposed.pcmTicksHeld,0);assert.equal(er.disposed.sources,0);
+ assert.deepEqual(er.stats.map(([epoch])=>epoch),[1,2,4,5]);for(const [epoch,s] of er.stats){assert.equal(s.maxError,0,'exact PCM after seek '+epoch);assert.ok(s.checked>1000);}
+ assert.equal(ee('adaptive continuation').generations,3);assert.equal(ee('adaptive continuation').decoderEpochs,1);
+ assert.ok(er.events.every(e=>e.highFrames<=45&&e.highPcmTicks<=44100*3));
+ let earlyBytes=0;for(const f of er.frames){const idx=frameIndex.get(f.timestamp);assert.ok(idx);const ref=refs[f.w===320?1:0],size=ref.w*ref.h*3/2;assert.equal(f.digest,createHash('sha256').update(ref.bytes.subarray(idx.ordinal*size,(idx.ordinal+1)*size)).digest('hex'));earlyBytes+=size;}
+ const earlyRequests=requestLog.filter(x=>x.url.startsWith('/segment-'));
+ assert.deepEqual(earlyRequests.map(x=>x.url),['/segment-0-0.m4s','/segment-1-7.m4s','/segment-1-8.m4s','/segment-0-3.m4s','/segment-1-9.m4s','/segment-1-10.m4s','/segment-0-3.m4s','/segment-0-4.m4s','/segment-1-5.m4s']);
+ assert.ok(earlyRequests[3].aborted);assert.ok(earlyRequests[1].requestMs-earlyRequests[0].sentMs>=200);
+ console.log('PORTABLE_MANIFEST_'+kind.toUpperCase()+'_EARLY_SPARSE_SEEK_OK '+JSON.stringify({frames:er.frames.length,bytes:earlyBytes,epochs:er.stats.map(([e,s])=>({epoch:e,checked:s.checked,maxError:s.maxError,prerollMaxError:s.prerollMaxError})),staleRejected:er.staleRejected,staleCallbacks:er.staleCallbacks,knownSegments:er.disposed.knownSegments,peakFrames:Math.max(...er.events.map(e=>e.highFrames)),peakPCM:Math.max(...er.events.map(e=>e.highPcmTicks)),requestLog:earlyRequests}));
+ await ep.close();}
 }finally{try{if(browser)await browser.close();}finally{server.close();}}
