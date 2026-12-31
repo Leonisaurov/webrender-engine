@@ -962,16 +962,26 @@ public final class AuroraLabInstrumentation extends Instrumentation {
         // Do not require run-as, root, storage permission or debuggable app.
         require(name.matches("[A-Za-z0-9-]+"),"Fixed screenshot identifier");
         if(android.os.Build.VERSION.SDK_INT<31)throw new AssertionError("Theme evidence shell pipe requires API 31");
-        android.os.ParcelFileDescriptor[] pipes=getUiAutomation().executeShellCommandRw(
-            "cat > /data/local/tmp/aurora-dark-"+name+".png && printf ok");
+        String path="/data/local/tmp/aurora-dark-"+name+".png";
         try{
+            java.io.ByteArrayOutputStream png=new java.io.ByteArrayOutputStream();
+            require(image.compress(android.graphics.Bitmap.CompressFormat.PNG,100,png),"Encode native screenshot");
+            byte[] encoded=png.toByteArray();
+            // executeShellCommandRw executes a command directly, not a shell
+            // expression; dd's of= argument avoids shell redirection syntax.
+            android.os.ParcelFileDescriptor[] pipes=getUiAutomation().executeShellCommandRw("dd of="+path);
             try(java.io.OutputStream out=new android.os.ParcelFileDescriptor.AutoCloseOutputStream(pipes[1])){
-                require(image.compress(android.graphics.Bitmap.CompressFormat.PNG,100,out),"Write native screenshot");
+                out.write(encoded);
             }
             try(java.io.InputStream in=new android.os.ParcelFileDescriptor.AutoCloseInputStream(pipes[0])){
+                while(in.read()!=-1){} // wait for dd exit and flush
+            }
+            android.os.ParcelFileDescriptor count=getUiAutomation().executeShellCommand("wc -c "+path);
+            try(java.io.InputStream in=new android.os.ParcelFileDescriptor.AutoCloseInputStream(count)){
                 java.io.ByteArrayOutputStream reply=new java.io.ByteArrayOutputStream();
-                for(int b;(b=in.read())!=-1;)reply.write(b);
-                require("ok".equals(reply.toString("UTF-8")),"Shell screenshot transfer acknowledged");
+                for(int octet;(octet=in.read())!=-1;)reply.write(octet);
+                String size=reply.toString("UTF-8").trim().split("\\s+")[0];
+                require(Integer.parseInt(size)==encoded.length,"Shell screenshot exact byte count");
             }
         }catch(java.io.IOException error){throw new AssertionError(error);}finally{image.recycle();}
         phase("dark-theme:"+name+":dark="+dark+":accent="+accent);
