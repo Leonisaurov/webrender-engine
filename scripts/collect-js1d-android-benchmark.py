@@ -40,10 +40,15 @@ def main() -> int:
                    for line in log.splitlines() if "js1dAndroidBenchmark=" in line), None)
     if record is None:
         raise SystemExit("instrumentation output has no js1dAndroidBenchmark result")
-    match = re.search(r"JS1D_NATIVE_CLASSLIST:([^:]+):([^:]*):(\[[^\]]*\]):COLD_MS=([0-9.eE+-]+):REACQUIRED_CLASSLIST_OK=(true|false):CANCELLED_TIMER_RAN=(true|false)", record)
+    match = re.search(
+        r"JS1D_NATIVE_CLASSLIST:(?P<class_list>[^:]+):(?P<order>[^:]*):(?P<samples>\[[^\]]*\])"
+        r":COLD_MS=(?P<cold_ms>[0-9.eE+-]+):REACQUIRED_CLASSLIST_OK=(?P<reacquired>true|false)"
+        r":CANCELLED_TIMER_RAN=(?P<cancelled>true|false)",
+        record,
+    )
     if not match:
         raise SystemExit("native benchmark result did not match the expected fixture schema")
-    raw = [float(value) for value in json.loads(match.group(3))]
+    raw = [float(value) for value in json.loads(match.group("samples"))]
     if len(raw) != 9:
         raise SystemExit(f"expected 9 native guest samples, received {len(raw)}")
     apk_path = Path(os.environ.get("JS1D_ANDROID_BROWSER_APK", "android/runtime/build/runtime-smoke/aurora-browser-smoke.apk"))
@@ -74,12 +79,12 @@ def main() -> int:
             "sampleCount": len(raw),
             "inputFixtureSha256": sha256(fixture_bytes),
             "classListIdentity": "js1dClassListIdentity=JS1D_CLASSLIST_IDENTITY_OK" in log,
-            "promiseAndMicrotaskOrder": match.group(2),
-            "reacquiredClassListSawMutation": match.group(6) == "true",
-            "cancelledTimerRan": match.group(7) == "true",
+            "promiseAndMicrotaskOrder": match.group("order"),
+            "reacquiredClassListSawMutation": match.group("reacquired") == "true",
+            "cancelledTimerRan": match.group("cancelled") == "true",
         },
         "samples": {
-            "coldMs": float(match.group(4)),
+            "coldMs": float(match.group("cold_ms")),
             "warmMs": sum(raw) / len(raw),
             "p50Ms": percentile(raw, 0.50),
             "p95Ms": percentile(raw, 0.95),
