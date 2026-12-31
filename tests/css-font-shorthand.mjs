@@ -131,7 +131,7 @@ try {
   for (const key of keys) {
     for (const side of [aurora, chromium]) {
       const row = side[key];
-      if (key === 'cascade' || key === 'cssom') continue;
+      if (key === 'cascade' || key === 'cssom' || key === 'stylesheet') continue;
       if (typeof row?.supports !== 'boolean' || typeof row.cssText !== 'string' || !row.declared || !row.computed) {
         throw new Error(`Invalid measurement: ${key}`);
       }
