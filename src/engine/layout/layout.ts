@@ -3452,7 +3452,7 @@ export class LayoutEngine {
         if (item.itemType === 'text') {
           const mode = this.whiteSpaceMode(item.style);
           return (mode === 'pre' || mode === 'pre-wrap' || mode === 'pre-line' || mode === 'break-spaces')
-            && /[\\r\\n]/.test((item.node as Text).data);
+            && /[\r\n]/.test((item.node as Text).data);
         }
         return item.itemType === 'element' && containsHardBoundary(item.node as Element);
       });
@@ -3471,7 +3471,7 @@ export class LayoutEngine {
           } else if (item.itemType === 'text') {
             const words = segmentText(applyTextTransform((item.node as Text).data, ownerStyle.textTransform), font, this.whiteSpaceMode(ownerStyle), this.textBackend);
             for (const w of words) {
-              if (w.text === '\\n') { finishLine(); continue; }
+              if (w.text === '\n') { finishLine(); continue; }
               lineW += Math.max(w.spaceBefore, pending) + w.width;
               pending = w.spaceAfter ?? 0;
             }
