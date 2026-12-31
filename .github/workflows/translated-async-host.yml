@@ -1,7 +1,7 @@
 name: Native translated async guest qualification
 on:
   push:
-    branches: [preview/seis-async-converter-qualification, preview/async-readable-qualification, preview/comparison-painter-qualification, preview/readable-methods-qualification, preview/readable-parameters-qualification, preview/readable-signed64-qualification, preview/readable-game-semantics-qualification, preview/game-converter-cumulative-qualification, preview/comparison-project-copy-qualification, preview/comparison-media-event-qualification, preview/comparison-bundle-cumulative-qualification, preview/comparison-canvas-cumulative-qualification, preview/comparison-dom-cumulative-qualification]
+    branches: [preview/seis-async-converter-qualification, preview/async-readable-qualification, preview/comparison-painter-qualification, preview/readable-methods-qualification, preview/readable-parameters-qualification, preview/readable-signed64-qualification, preview/readable-game-semantics-qualification, preview/game-converter-cumulative-qualification, preview/comparison-project-copy-qualification, preview/comparison-media-event-qualification, preview/comparison-bundle-cumulative-qualification, preview/comparison-canvas-cumulative-qualification, preview/comparison-dom-cumulative-qualification, preview/fidelity-mode-draft-dedup-qualification]
   workflow_dispatch:
 permissions:
   contents: read
