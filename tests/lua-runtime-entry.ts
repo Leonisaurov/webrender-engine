@@ -1229,7 +1229,7 @@ try {
   engine.enqueuePlatformMicrotask = () => { throw new Error('simulated fetch resume microtask scheduling failure'); };
   resolveFetchBeforeFailedResume?.({
     status: 200, ok: true, url: 'https://aurora.test/resume-schedule-failure', body: null,
-    text: async () => 'ok',
+    statusText: 'OK', headers: new Headers(), arrayBuffer: async () => new TextEncoder().encode('ok').buffer,
   } as Response);
   for (let turn = 0; turn < 8; turn++) await Promise.resolve();
 } finally {
@@ -1283,7 +1283,7 @@ assert.deepEqual(hostFetchCalls[0], {
 assert.ok(hostFetchCalls[0]?.init.signal instanceof AbortSignal);
 resolveFetch?.({
   status: 201, ok: true, url: 'https://aurora.test/final', body: null,
-  text: async () => 'server says hi',
+  statusText: 'OK', headers: new Headers(), arrayBuffer: async () => new TextEncoder().encode('server says hi').buffer,
 } as Response);
 for (let turn = 0; turn < 8; turn++) await Promise.resolve();
 runNextTimer();
@@ -1294,7 +1294,7 @@ engine.currentUrl = 'https://virtual.test/page';
 let blockedNetworkCalls = 0;
 globalThis.fetch = (async () => {
   blockedNetworkCalls++;
-  return { status: 200, ok: true, url: 'https://aurora.test/private', text: async () => 'secret' } as Response;
+  return { status: 200, ok: true, url: 'https://aurora.test/private', statusText: 'OK', headers: new Headers(), arrayBuffer: async () => new TextEncoder().encode('secret').buffer } as Response;
 }) as typeof fetch;
 assert.equal(await runtime.execute(`
   task.spawn(function()
@@ -1313,7 +1313,7 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   redirectFetchCalls.push({ url: String(input), redirect: init?.redirect });
   return {
     status: 200, ok: true, url: 'https://attacker.test/redirected', body: null,
-    text: async () => { redirectBodyReads++; return 'must not be exposed'; },
+    statusText: 'OK', headers: new Headers(), arrayBuffer: async () => { redirectBodyReads++; return new TextEncoder().encode('must not be exposed').buffer; },
   } as Response;
 }) as typeof fetch;
 assert.equal(await runtime.execute(`
@@ -1341,7 +1341,7 @@ runNextTimer();
 runNextTimer();
 assert.equal(blockedNetworkCalls, beforeOpaqueFetch, 'opaque documents cannot initiate HTTP(S) requests');
 globalThis.fetch = (async (input: RequestInfo | URL) => ({
-  status: 200, ok: true, url: String(input), body: null, text: async () => 'data is local',
+  status: 200, ok: true, url: String(input), body: null, statusText: 'OK', headers: new Headers(), arrayBuffer: async () => new TextEncoder().encode('data is local').buffer,
 }) as Response) as typeof fetch;
 assert.equal(await runtime.execute(`
   task.spawn(function()
@@ -1372,7 +1372,7 @@ assert.equal(await runtime.execute(`
 runNextTimer();
 resolveJsonFetch?.({
   status: 200, ok: true, url: 'https://aurora.test/json', body: null,
-  text: async () => '{"message":"hola","count":2,"ready":true,"optional":null,"items":[3,null,"fin"],"nul\\u0000key":7,"__proto__":"plain"}',
+  statusText: 'OK', headers: new Headers(), arrayBuffer: async () => new TextEncoder().encode('{"message":"hola","count":2,"ready":true,"optional":null,"items":[3,null,"fin"],"nul\\u0000key":7,"__proto__":"plain"}').buffer,
 } as Response);
 for (let turn = 0; turn < 8; turn++) await Promise.resolve();
 runNextTimer();
@@ -1380,7 +1380,7 @@ assert.equal(errors.length, 0, errors.map((e) => describeLuaError(e.error)).join
 
 globalThis.fetch = (async () => ({
   status: 200, ok: true, url: 'https://aurora.test/invalid-json', body: null,
-  text: async () => '{invalid json',
+  statusText: 'OK', headers: new Headers(), arrayBuffer: async () => new TextEncoder().encode('{invalid json').buffer,
 }) as Response) as typeof fetch;
 assert.equal(await runtime.execute(`
   task.spawn(function()
@@ -1398,7 +1398,7 @@ assert.equal(errors.length, 0, errors.map((e) => describeLuaError(e.error)).join
 async function assertJsonLimitError(path: string, body: string, expectedMessage: string): Promise<void> {
   globalThis.fetch = (async () => ({
     status: 200, ok: true, url: `https://aurora.test/${path}`, body: null,
-    text: async () => body,
+    statusText: 'OK', headers: new Headers(), arrayBuffer: async () => new TextEncoder().encode(body).buffer,
   }) as Response) as typeof fetch;
   assert.equal(await runtime.execute(`
     task.spawn(function()
@@ -1476,7 +1476,7 @@ assert.equal(errors.length, 0, 'self-cancellation does not close an active Lua c
 
 globalThis.fetch = (async () => ({
   status: 200, ok: true, url: 'https://aurora.test/large', body: null,
-  text: async () => 'x'.repeat(1024 * 1024 + 1),
+  statusText: 'OK', headers: new Headers(), arrayBuffer: async () => new TextEncoder().encode('x'.repeat(1024 * 1024 + 1)).buffer,
 }) as Response) as typeof fetch;
 assert.equal(await runtime.execute('task.spawn(function() task.await(fetch("/large")) end)', 'fetch-size-limit.lua'), true);
 runNextTimer();
@@ -1507,7 +1507,7 @@ assert.ok(headroomRemaining < 1024 * 1024 + 64 * 1024,
   `test setup should leave less Lua memory than the response plus the protected margin (remaining=${headroomRemaining})`);
 finishHeadroomFetch?.({
   status: 200, ok: true, url: 'https://aurora.test/headroom', body: null,
-  text: async () => 'x'.repeat(1024 * 1024),
+  statusText: 'OK', headers: new Headers(), arrayBuffer: async () => new TextEncoder().encode('x'.repeat(1024 * 1024)).buffer,
 } as Response);
 for (let turn = 0; turn < 8; turn++) await Promise.resolve();
 runNextTimer();
@@ -2334,7 +2334,7 @@ assert.equal(button.textContent, buttonBeforeListenerDisposal, 'disposal detache
 assert.equal(disposedSignal?.aborted, true, 'runtime disposal aborts outstanding host requests');
 resolveDisposedFetch?.({
   status: 200, ok: true, url: 'https://aurora.test/dispose', body: null,
-  text: async () => 'stale-resumed',
+  statusText: 'OK', headers: new Headers(), arrayBuffer: async () => new TextEncoder().encode('stale-resumed').buffer,
 } as Response);
 for (let turn = 0; turn < 8; turn++) await Promise.resolve();
 assert.equal(button.textContent, 'still-before-late-response', 'a fetch resolving after disposal cannot resume its Lua task');

@@ -97,7 +97,9 @@ interface LuaFetchResponse {
   status: number;
   ok: boolean;
   url: string;
-  body: string;
+  body: Uint8Array;
+  statusText: string;
+  headers: Array<[string, string]>;
 }
 
 type LuaFetchSettlement =
@@ -214,6 +216,7 @@ const OP_GLOBAL_WHEEL_EVENT_CONSTRUCTOR = -1021;
 const OP_GLOBAL_INPUT_EVENT_CONSTRUCTOR = -1022;
 const OP_GLOBAL_POPSTATE_EVENT_CONSTRUCTOR = -1023;
 const OP_GLOBAL_HASHCHANGE_EVENT_CONSTRUCTOR = -1024;
+const OP_GLOBAL_FETCH_DECODE = -1025;
 
 const INSTRUCTION_GUARD_SOURCE = `
 do
@@ -258,7 +261,9 @@ local module_type, module_next, module_rawset = type, next, rawset
 local module_getmetatable, module_setmetatable = getmetatable, setmetatable
 local json_null = setmetatable({}, { __tostring = function() return "json.null" end })
 local json_decode = __aurora_json_decode
+local decode_fetch_body = __aurora_fetch_decode
 __aurora_json_decode = nil
+__aurora_fetch_decode = nil
 json = { null = json_null }
 
 local resolve_lua_module = __aurora_resolve_lua_module
@@ -393,22 +398,203 @@ task.await = function(promise)
     request = promise,
   })
   if not fulfilled then error(value, 2) end
-  local body = value.body
-  local response
-  local function consume_body()
-    if response.bodyUsed then error("response body has already been consumed", 2) end
-    response.bodyUsed = true
-    return body
+  local function create_response()
+    local response
+    local used = false
+    local function consume_body()
+      if used then error("response body has already been consumed", 2) end
+      used = true
+      response.bodyUsed = true
+      return value.body
+    end
+    -- Independent read state; the underlying Lua byte string is immutable.
+    local headers = {}
+    local values = {}
+    for _, pair in ipairs(value.headers) do values[pair[1]] = pair[2] end
+    function headers.get(self, name)
+      if name == nil then name = self end
+      return values[string.lower(tostring(name))]
+    end
+    function headers.has(self, name) return headers.get(self, name) ~= nil end
+    function headers.entries()
+      local items = {}
+      for i,pair in ipairs(value.headers) do items[i] = { pair[1], pair[2] } end
+      return items
+    end
+    response = {
+      status = value.status,
+      statusText = value.statusText,
+      ok = value.ok,
+      url = value.url,
+      headers = headers,
+      bodyUsed = false,
+      text = function() return decode_fetch_body(consume_body()) end,
+      json = function() return json_decode(decode_fetch_body(consume_body()), json_null) end,
+      arrayBuffer = function() return consume_body() end,
+      clone = function()
+        if used then error("response body has already been consumed", 2) end
+        return create_response()
+      end,
+    }
+    return response
   end
-  response = {
-    status = value.status,
-    ok = value.ok,
-    url = value.url,
-    bodyUsed = false,
-    text = function() return consume_body() end,
-    json = function() return json_decode(consume_body(), json_null) end,
-  }
-  return response
+  return create_response()
+end
+
+-- Buffered asynchronous XHR over the same origin/CSP-constrained fetch path.
+-- No streaming, synchronous XHR, upload events, or credentials in this profile.
+do
+  local XHR = { UNSENT=0, OPENED=1, HEADERS_RECEIVED=2, LOADING=3, DONE=4 }
+  local methods = {}
+  local function reset_response(x)
+    x.status=0; x.statusText=""; x.responseURL=""; x.response=nil; x.responseText=""
+    x._headers=nil
+  end
+  local function invoke(cb, event)
+    local ok, err = pcall(cb, event)
+    if not ok then queueMicrotask(function() error(err, 0) end) end
+  end
+  local function fire(x, name, loaded)
+    local event={type=name,target=x,currentTarget=x,loaded=loaded or 0,total=loaded or 0,lengthComputable=loaded~=nil}
+    function event.preventDefault() end
+    function event.stopPropagation() end
+    function event.stopImmediatePropagation() event._stop=true end
+    local handler=x["on"..name]
+    local snapshot={}
+    for i, item in ipairs(x._listeners[name] or {}) do snapshot[i]=item end
+    if type(handler)=="function" then invoke(handler,event) end
+    for _,item in ipairs(snapshot) do
+      if event._stop then break end
+      if item.active then
+        if item.once then methods.removeEventListener(x,name,item.callback) end
+        invoke(item.callback,event)
+      end
+    end
+  end
+  local function state(x, n)
+    x.readyState=n
+    fire(x,"readystatechange")
+  end
+  local function cancel(x)
+    if x._timer then clearTimeout(x._timer); x._timer=nil end
+    if x._task then task.cancel(x._task); x._task=nil end
+    x._sending=false
+    x._generation=x._generation+1
+  end
+  local function fail(x, kind)
+    cancel(x); reset_response(x)
+    local gen=x._generation
+    state(x,4)
+    if gen~=x._generation then return end
+    fire(x,kind)
+    if gen==x._generation then fire(x,"loadend") end
+  end
+  function XHR.new()
+    local x={readyState=0,responseType="",timeout=0,withCredentials=false,_generation=0,_sending=false,_listeners={},_requestHeaders={}}
+    reset_response(x)
+    return setmetatable(x,{__index=methods})
+  end
+  function methods:addEventListener(name,callback,options)
+    if type(callback)~="function" then return end
+    name=tostring(name)
+    local list=self._listeners[name] or {}
+    self._listeners[name]=list
+    for _,item in ipairs(list) do if item.active and item.callback==callback then return end end
+    if #list>=256 then error("XHR listener limit exceeded",2) end
+    list[#list+1]={callback=callback,once=type(options)=="table" and options.once==true,active=true}
+  end
+  function methods:removeEventListener(name,callback)
+    local list=self._listeners[tostring(name)] or {}
+    for i=#list,1,-1 do
+      if list[i].callback==callback then list[i].active=false; table.remove(list,i) end
+    end
+  end
+  function methods:open(method,url,async)
+    if async==false then error("synchronous XMLHttpRequest is not supported",2) end
+    method=string.upper(tostring(method))
+    if not string.match(method,"^[%w!#$%%&'*+.^_\`|~-]+$") or method=="CONNECT" or method=="TRACE" or method=="TRACK" then
+      error("invalid XMLHttpRequest method",2)
+    end
+    cancel(self); reset_response(self)
+    self._method=method; self._url=tostring(url); self._requestHeaders={}
+    state(self,1)
+  end
+  function methods:setRequestHeader(name,value)
+    if self.readyState~=1 or self._sending then error("setRequestHeader requires an opened request",2) end
+    name=string.lower(tostring(name)); value=tostring(value)
+    if not string.match(name,"^[%w!#$%%&'*+.^_\`|~-]+$") or string.find(value,"[\\r\\n%z]") then error("invalid request header",2) end
+    value=string.match(value,"^%s*(.-)%s*$")
+    for _,pair in ipairs(self._requestHeaders) do
+      if pair[1]==name then pair[2]=pair[2]..", "..value; return end
+    end
+    if #self._requestHeaders>=64 then error("XHR request header limit exceeded",2) end
+    self._requestHeaders[#self._requestHeaders+1]={name,value}
+  end
+  function methods:getResponseHeader(name)
+    return self._headers and self._headers.get(name) or nil
+  end
+  function methods:getAllResponseHeaders()
+    local out={}
+    if self._headers then for _,pair in ipairs(self._headers.entries()) do out[#out+1]=pair[1]..": "..pair[2].."\\r\\n" end end
+    return table.concat(out)
+  end
+  function methods:send(body)
+    if self.readyState~=1 or self._sending then error("send requires an opened request",2) end
+    if self.withCredentials then error("credentialed XMLHttpRequest is not supported",2) end
+    if body~=nil and type(body)~="string" then error("XHR request body must be a string",2) end
+    if self._method=="GET" or self._method=="HEAD" then body=nil end
+    if self.responseType~="" and self.responseType~="text" and self.responseType~="arraybuffer" and self.responseType~="json" then
+      error("unsupported XMLHttpRequest responseType",2)
+    end
+    local timeout=tonumber(self.timeout) or 0
+    self._sending=true; self._generation=self._generation+1
+    local gen=self._generation
+    local function active() return self._sending and gen==self._generation end
+    fire(self,"loadstart")
+    if not active() then return end
+    self._task=task.spawn(function()
+      local ok,r=pcall(function() return task.await(fetch(self._url,{method=self._method,headers=self._requestHeaders,body=body})) end)
+      if not active() then return end
+      if not ok then fail(self,"error"); return end
+      self.status=r.status; self.statusText=r.statusText; self.responseURL=r.url; self._headers=r.headers
+      state(self,2)
+      if not active() then return end
+      local raw=r.arrayBuffer()
+      local mode=self.responseType
+      if mode=="arraybuffer" then self.response=raw
+      else
+        local decoded,text=pcall(decode_fetch_body,raw)
+        if not decoded then fail(self,"error"); return end
+        if mode=="json" then
+          local parsed,value=pcall(json_decode,text,json_null)
+          self.response=parsed and value or nil
+        else self.response=text; self.responseText=text end
+      end
+      state(self,3)
+      if not active() then return end
+      fire(self,"progress",#raw)
+      if not active() then return end
+      if self._timer then clearTimeout(self._timer); self._timer=nil end
+      self._task=nil; self._sending=false
+      state(self,4)
+      if self._generation~=gen then return end
+      fire(self,"load",#raw)
+      if self._generation==gen then fire(self,"loadend",#raw) end
+    end)
+    if timeout>0 then
+      self._timer=setTimeout(function() if active() then fail(self,"timeout") end end,timeout)
+    end
+  end
+  function methods:abort()
+    if self._sending then
+      local before=self._generation
+      fail(self,"abort")
+      if self._generation==before+1 then self.readyState=0 end
+    else
+      cancel(self); reset_response(self); self.readyState=0
+    end
+  end
+  XMLHttpRequest=XHR
 end
 
 __aurora_task_start = function(callback, ...)
@@ -989,6 +1175,7 @@ export class LuaScriptRuntime implements LuaBindingContext {
     this.registerGlobal('queueMicrotask', OP_GLOBAL_QUEUE_MICROTASK);
     this.registerGlobal('fetch', OP_GLOBAL_FETCH);
     this.registerGlobal('__aurora_json_decode', OP_GLOBAL_JSON_DECODE);
+    this.registerGlobal('__aurora_fetch_decode', OP_GLOBAL_FETCH_DECODE);
     this.registerGlobal('__aurora_resolve_lua_module', OP_GLOBAL_RESOLVE_LUA_MODULE);
     this.registerGlobal('__aurora_load_lua_module', OP_GLOBAL_LOAD_LUA_MODULE);
     this.registerGlobal('MutationObserver', OP_GLOBAL_MUTATION_OBSERVER);
@@ -1078,6 +1265,7 @@ export class LuaScriptRuntime implements LuaBindingContext {
         }
         if (operationId === OP_GLOBAL_FETCH) return this.dispatchFetch(state);
         if (operationId === OP_GLOBAL_JSON_DECODE) return this.dispatchJsonDecode(state);
+        if (operationId === OP_GLOBAL_FETCH_DECODE) return this.dispatchFetchDecode(state);
         if (operationId === OP_GLOBAL_RESOLVE_LUA_MODULE) return this.dispatchResolveLuaModule(state);
         if (operationId === OP_GLOBAL_LOAD_LUA_MODULE) return this.dispatchLoadLuaModule(state);
         if (operationId === OP_GLOBAL_MUTATION_OBSERVER) return this.dispatchCreateMutationObserver(state);
@@ -1548,6 +1736,17 @@ export class LuaScriptRuntime implements LuaBindingContext {
     return 1;
   }
 
+  private dispatchFetchDecode(state: number): number {
+    const body = this.readLuaString(state, 1, MAX_FETCH_RESPONSE_BYTES);
+    if (body === null) throw new Error('response text requires a byte string');
+    const bytes = measureUtf8BytesAtMost(body, MAX_LUA_HOST_STRING_BYTES);
+    if (bytes === null || this.module!._aurora_lua_memory_remaining(state) < bytes + FETCH_RESUME_MEMORY_MARGIN) {
+      throw new Error('Lua memory limit leaves insufficient room for decoded fetch text');
+    }
+    this.pushLuaString(state, body);
+    return 1;
+  }
+
   private dispatchJsonDecode(state: number): number {
     const module = this.module!;
     if (module._lua_type(state, 1) !== LUA_TSTRING) {
@@ -1756,8 +1955,19 @@ export class LuaScriptRuntime implements LuaBindingContext {
     void (async () => {
       const response = await hostFetch(url, init);
       const responseUrl = resolveVirtualFetchResponseUrl(documentUrl, url, response.url || url);
-      const body = await readFetchTextWithLimit(response, MAX_FETCH_RESPONSE_BYTES);
-      return { status: response.status, ok: response.ok, url: responseUrl, body };
+      const headers: Array<[string, string]> = [];
+      let metadataBytes = 0;
+      for (const [name, value] of response.headers.entries()) {
+        if (/^set-cookie2?$/i.test(name)) continue;
+        metadataBytes += new TextEncoder().encode(name + value).byteLength;
+        if (metadataBytes > 32 * 1024 || headers.length >= 128) {
+          try { await response.body?.cancel(); } catch { /* Preserve metadata error. */ }
+          throw new Error('Lua fetch response headers exceed their bounded limit');
+        }
+        headers.push([name.toLowerCase(), value]);
+      }
+      const body = await readFetchBytesWithLimit(response, MAX_FETCH_RESPONSE_BYTES);
+      return { status: response.status, ok: response.ok, url: responseUrl, body, statusText: response.statusText, headers };
     })().then(
       (response) => this.settleFetchRequest(request, { fulfilled: true, response }),
       (error: unknown) => this.settleFetchRequest(request, {
@@ -1784,8 +1994,10 @@ export class LuaScriptRuntime implements LuaBindingContext {
       const queued = this.enqueuePlatformMicrotask(() => {
         if (this.disposed || this.tasks.get(task.thread) !== task) return;
         this.runTask(task);
+      }, () => {
+        if (this.tasks.get(task.thread) === task) this.closeTask(task);
       });
-      if (!queued) this.failTask(task, new Error('The Engine microtask queue is disposed'));
+      if (!queued && this.tasks.get(task.thread) === task) this.failTask(task, new Error('The Engine microtask queue is disposed'));
     } catch (error) {
       this.failTask(task, error);
     }
@@ -1939,8 +2151,11 @@ export class LuaScriptRuntime implements LuaBindingContext {
         argumentCount = 1;
       } else if (resumeValue?.kind === 'fetch') {
         if (resumeValue.fulfilled) {
-          const responseBytes = new TextEncoder().encode(resumeValue.response.body).byteLength
-            + new TextEncoder().encode(resumeValue.response.url).byteLength;
+          const response = resumeValue.response;
+          const responseBytes = response.body.byteLength
+            + new TextEncoder().encode(response.url + response.statusText).byteLength
+            + response.headers.reduce((n, [name, value]) =>
+              n + new TextEncoder().encode(name + value).byteLength + 192, 0);
           const remainingBytes = module._aurora_lua_memory_remaining(task.thread);
           if (remainingBytes < responseBytes + FETCH_RESUME_MEMORY_MARGIN) {
             this.failTask(task, new Error('Lua memory limit leaves insufficient room for the fetch response'));
@@ -1951,15 +2166,28 @@ export class LuaScriptRuntime implements LuaBindingContext {
         if (!resumeValue.fulfilled) {
           this.pushLuaString(task.thread, resumeValue.error);
         } else {
-          module._lua_createtable(task.thread, 0, 4);
+          module._lua_createtable(task.thread, 0, 6);
           module._lua_pushinteger(task.thread, BigInt(resumeValue.response.status));
           this.withCString('status', (name) => module._lua_setfield(task.thread, -2, name));
           module._lua_pushboolean(task.thread, resumeValue.response.ok ? 1 : 0);
           this.withCString('ok', (name) => module._lua_setfield(task.thread, -2, name));
           this.pushLuaString(task.thread, resumeValue.response.url);
           this.withCString('url', (name) => module._lua_setfield(task.thread, -2, name));
-          this.pushLuaString(task.thread, resumeValue.response.body);
+          this.pushLuaBytes(task.thread, resumeValue.response.body);
           this.withCString('body', (name) => module._lua_setfield(task.thread, -2, name));
+          this.pushLuaString(task.thread, resumeValue.response.statusText);
+          this.withCString('statusText', (name) => module._lua_setfield(task.thread, -2, name));
+          const headers = resumeValue.response.headers;
+          module._lua_createtable(task.thread, headers.length, 0);
+          for (let i = 0; i < headers.length; i++) {
+            module._lua_createtable(task.thread, 2, 0);
+            this.pushLuaString(task.thread, headers[i]![0]);
+            module._lua_rawseti(task.thread, -2, 1n);
+            this.pushLuaString(task.thread, headers[i]![1]);
+            module._lua_rawseti(task.thread, -2, 2n);
+            module._lua_rawseti(task.thread, -2, BigInt(i + 1));
+          }
+          this.withCString('headers', (name) => module._lua_setfield(task.thread, -2, name));
         }
         argumentCount = 2;
       }
@@ -2618,13 +2846,18 @@ export class LuaScriptRuntime implements LuaBindingContext {
   }
 
   private pushLuaString(state: number, value: string): void {
-    const module = this.module!;
     const expectedBytes = measureUtf8BytesAtMost(value, MAX_LUA_HOST_STRING_BYTES);
     if (expectedBytes === null) {
       throw new Error(`Lua host string exceeds the ${MAX_LUA_HOST_STRING_BYTES}-byte limit`);
     }
     const bytes = new TextEncoder().encode(value);
     if (bytes.byteLength !== expectedBytes) throw new Error('host string UTF-8 length changed during conversion');
+    this.pushLuaBytes(state, bytes);
+  }
+
+  private pushLuaBytes(state: number, bytes: Uint8Array): void {
+    const module = this.module!;
+    if (bytes.byteLength > MAX_LUA_HOST_STRING_BYTES) throw new Error('Lua host byte string exceeds transfer limit');
     const pointer = module._malloc(bytes.length || 1);
     if (!pointer) throw new Error('Lua string allocation failed');
     try {
@@ -2871,14 +3104,14 @@ function findAllInterfaces(): WebIDLInterface[] {
   return [...AURORA_WEB_IDL];
 }
 
-async function readFetchTextWithLimit(response: Response, maximumBytes: number): Promise<string> {
+async function readFetchBytesWithLimit(response: Response, maximumBytes: number): Promise<Uint8Array> {
   const reader = response.body?.getReader?.();
   if (!reader) {
-    const text = await response.text();
-    if (new TextEncoder().encode(text).byteLength > maximumBytes) {
-      throw new Error('La respuesta supera el límite de texto de 1 MiB');
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    if (bytes.byteLength > maximumBytes) {
+      throw new Error('La respuesta supera el límite de 1 MiB');
     }
-    return text;
+    return bytes;
   }
 
   const chunks: Uint8Array[] = [];
@@ -2891,7 +3124,7 @@ async function readFetchTextWithLimit(response: Response, maximumBytes: number):
       totalBytes += value.byteLength;
       if (totalBytes > maximumBytes) {
         try { await reader.cancel(); } catch { /* Preserve the response size error. */ }
-        throw new Error('La respuesta supera el límite de texto de 1 MiB');
+        throw new Error('La respuesta supera el límite de 1 MiB');
       }
       chunks.push(value);
     }
@@ -2904,7 +3137,7 @@ async function readFetchTextWithLimit(response: Response, maximumBytes: number):
     bytes.set(chunk, offset);
     offset += chunk.byteLength;
   }
-  return new TextDecoder().decode(bytes);
+  return bytes;
 }
 
 function monotonicNow(): number {
