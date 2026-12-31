@@ -887,10 +887,21 @@ public final class AuroraLabInstrumentation extends Instrumentation {
         require(expected.equals(before.optString("text")),"Native JS mutation did not update actual DOM: "+before);
         // Preserve full docked rendering and physical scroll whenever possible.
         for(int attempt=0;attempt<5;attempt++){
-            float[] hit=awaitRenderedText(surface,expected,2);
-            if(Float.isFinite(hit[0])&&Float.isFinite(hit[1])){phase("console-native-visible:"+label+":"+attempt);return;}
             double y=before.optDouble("y"),top=before.optDouble("top"),bottom=before.optDouble("bottom");
             double height=before.optDouble("height");
+            // A label can span multiple actual text draw commands. Preserve the
+            // original joined-display-list assertion, with the real element rect
+            // inside the viewport and physical scroll verified independently.
+            if(top>=0&&bottom<=height){
+                try{
+                    String rendered=surfaceText(surface);
+                    phase("console-draw-commands:"+label+":"+rendered);
+                    waitForSurface(surface,expected,5);
+                    phase("console-native-visible:"+label+":"+attempt);
+                    checkDarkAppearance(lab,view(lab,"Aurora native DevTools",View.class),"console-"+label);
+                    return;
+                }catch(Exception error){throw new AssertionError("Native visible element lacks expected joined draw commands: "+before,error);}
+            }
             require(Double.isFinite(y)&&Double.isFinite(top)&&Double.isFinite(bottom)&&Double.isFinite(height),"Native geometry incomplete");
             // The marker may lie above the viewport after layout changes. Use
             // actual document rect rather than guessing downward from a culled display list.
@@ -905,7 +916,8 @@ public final class AuroraLabInstrumentation extends Instrumentation {
         // not a claim of full docked parity. Record separate geometry.
         tapView(view(lab,"Collapse DevTools details",Button.class));
         phase("console-compact-viewport:"+label+":"+surface.getWidth()+"x"+surface.getHeight());
-        revealRenderedText(surface,expected);
+        // Preserve original rendered marker check after documented fallback.
+        try{waitForSurface(surface,expected,10);checkDarkAppearance(lab,view(lab,"Aurora native DevTools",View.class),"console-"+label);}catch(Exception error){throw new AssertionError(error);}
         tapView(view(lab,"Expand DevTools details",Button.class));
     }
     private void ensureVisibleRuneForPick(Activity owner,View surface) {
