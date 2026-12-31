@@ -29,6 +29,7 @@ jobs:
           node tests/media-fragmented-avc-decode.mjs
           node tests/media-portable-playback-clock.mjs
           node tests/media-portable-index.mjs
+          node tests/media-portable-manifest.mjs
       - name: Decode adaptive AVC and AAC through WebCodecs without MediaSource
         run: |
           set -euo pipefail
@@ -51,6 +52,11 @@ jobs:
           export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
           bash tests/generate-portable-long-stream-fixtures.sh
           node tests/media-portable-long-browser.mjs
+      - name: Qualify actual HLS and DASH manifest-driven forward playback
+        run: |
+          set -euo pipefail
+          export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
+          node tests/media-portable-manifest-browser.mjs
       - if: always()
         uses: actions/upload-artifact@v4
         with:
