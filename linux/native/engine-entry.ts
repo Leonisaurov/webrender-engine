@@ -36,8 +36,12 @@ Object.defineProperty(globalThis,'__auroraLinuxDecodeSvg',{value:decodeSvg,confi
 import { RenderEngine } from '../../src/engine/engine';
 let pageTitle = '';
 const loadDocument = RenderEngine.prototype.loadDocument;
-RenderEngine.prototype.loadDocument = async function (...args: Parameters<RenderEngine['loadDocument']>) {
+RenderEngine.prototype.loadDocument = async function (this: RenderEngine, ...args: Parameters<RenderEngine['loadDocument']>) {
   await loadDocument.apply(this, args);
-  pageTitle = (this.document?.title ?? '').replace(/[\s\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]+/gu, ' ').trim().slice(0, 160);
+  // The current parser may not assign doc.head for an explicit head tag.
+  // Read the corresponding HTML title in the already-parsed tree instead;
+  // do not use arbitrary body or SVG title elements.
+  const documentTitle = this.document?.title || this.document?.querySelector('head > title')?.textContent || '';
+  pageTitle = documentTitle.replace(/[\s\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]+/gu, ' ').trim().slice(0, 160);
 };
 Object.defineProperty(globalThis, '__auroraLinuxPageTitle', {value: () => pageTitle, configurable: true});
