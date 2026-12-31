@@ -73,7 +73,7 @@ function cmpIntFloat(i: bigint, f: number): number | null {
   const ic = BigInt.asIntN(64, i);
   if (ic < b) return -1;
   if (ic > b) return 1;
-  return 0;
+  return f === floor ? 0 : -1;
 }
 
 /** Texto de un valor en una concatenación, o null si no es convertible. */

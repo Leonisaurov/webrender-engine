@@ -65,7 +65,16 @@ jobs:
         if: ${{ !cancelled() && steps.pages_build.outcome == 'success' }}
         run: |
           export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
-          node tests/pages-fidelity-games-smoke.mjs
+          mkdir -p artifacts/fidelity-games
+          set -o pipefail
+          node tests/pages-fidelity-games-smoke.mjs 2>&1 | tee artifacts/fidelity-games/log.txt
+      - name: Retain focused fidelity game diagnostics immediately
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: aurora-fidelity-games
+          path: artifacts/fidelity-games
+          if-no-files-found: warn
       - name: Readable conversion in actual Playground guests
         if: ${{ !cancelled() && steps.pages_build.outcome == 'success' }}
         run: |

@@ -7,16 +7,16 @@ import {join,resolve} from 'node:path';
 const root=await mkdtemp(join(tmpdir(),'aurora-fidelity-games-'));
 await symlink(resolve('dist'),join(root,'webrender-engine'));
 const server=spawn('python3',['-m','http.server','18392','--bind','127.0.0.1','--directory',root],{stdio:'ignore'});
-let browser;
+let browser, page;
 try{
  const base='http://127.0.0.1:18392/webrender-engine/';
  for(let i=0;i<50;i++){try{if((await fetch(base)).ok)break;}catch{}await new Promise(r=>setTimeout(r,100));}
  browser=await pw.chromium.launch();
- const page=await browser.newPage({viewport:{width:1280,height:900}});
+ page=await browser.newPage({viewport:{width:1280,height:900}});
  const wait=(fn,arg,t=15000)=>page.waitForFunction(fn,arg??null,{timeout:t});
  const uiClick=id=>page.evaluate(id=>document.getElementById(id).click(),id);
  const choose=(id,value)=>page.evaluate(({id,value})=>{const el=document.getElementById(id);el.value=value;el.dispatchEvent(new Event('change',{bubbles:true}));},{id,value});
- const state=()=>page.evaluate(()=>({status:document.getElementById('play-state').textContent,mode:window.__ENGINE__.pageScripting,selection:document.getElementById('play-example').value,language:document.getElementById('play-script-language').value,html:document.getElementById('play-html').value,css:document.getElementById('play-css').value,lua:document.getElementById('play-lua').value,javascript:document.getElementById('play-javascript').value,errors:window.__ENGINE__.consoleEntries.filter(x=>x.level==='error').map(x=>String(x.message))}));
+ const state=()=>page.evaluate(()=>({status:document.getElementById('play-state').textContent,mode:window.__ENGINE__.pageScripting,selection:document.getElementById('play-example').value,language:document.getElementById('play-script-language').value,html:document.getElementById('play-html').value,css:document.getElementById('play-css').value,lua:document.getElementById('play-lua').value,javascript:document.getElementById('play-javascript').value,errors:window.__ENGINE__.consoleEntries.filter(x=>x.level==='error').map(x=>x.parts.map(String).join(' '))}));
  const ready=async()=>{
    await wait(()=>window.__ENGINE__?.ready&&!document.getElementById('play-run').disabled&&!/Preparando|Ejecutando|Convirtiendo/.test(document.getElementById('play-state').textContent),null,30000);
    const s=await state();assert.ok(s.status.startsWith('Listo'),JSON.stringify({status:s.status,errors:s.errors}));assert.deepEqual(s.errors,[]);
@@ -123,6 +123,20 @@ try{
  const y=await page.evaluate(()=>parseInt(window.__ENGINE__.document.getElementById('player').getAttribute('style').match(/top:(-?\d+)/)[1]));
  await guestClick('btn-jump');await wait(y=>parseInt(window.__ENGINE__.document.getElementById('player').getAttribute('style').match(/top:(-?\d+)/)[1])<y-8,y);
  await guestClick('btn-restart');await wait(()=>window.__ENGINE__.document.getElementById('hud-score').textContent==='0'&&parseInt(window.__ENGINE__.document.getElementById('player').getAttribute('style').match(/left:(-?\d+)/)[1])<=34);
+ // Actual Chromium CDP touch input traverses the Aurora pointer→touch
+ // path. The converted native event object must support preventDefault().
+ const touchPoint=await page.evaluate(()=>{
+   const e=window.__ENGINE__,b=e.document.getElementById('btn-right')._primaryBox,r=e.canvas.getBoundingClientRect(),d=e.dpr||1;
+   return {x:r.left+(b.x+b.width/2-e.rootScroll.x)*r.width*d/e.canvas.width,y:r.top+(b.y+b.height/2-e.rootScroll.y)*r.height*d/e.canvas.height,id:1};
+ });
+ const touchBefore=await page.evaluate(()=>parseInt(window.__ENGINE__.document.getElementById('player').getAttribute('style').match(/left:(-?\d+)/)[1]));
+ await page.send('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:1});
+ try{
+   await page.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[touchPoint]});
+   await wait(x=>parseInt(window.__ENGINE__.document.getElementById('player').getAttribute('style').match(/left:(-?\d+)/)[1])>x+8,touchBefore);
+   await page.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+ }finally{await page.send('Emulation.setTouchEmulationEnabled',{enabled:false});}
+ console.log('FIDELITY_SUNNY_CLUCK_NATIVE_CDP_TOUCH_OK');
  assert.deepEqual((await state()).errors,[]);
  await load('sunnyCluck');assert.equal((await state()).lua,sunny.lua);
  console.log('FIDELITY_SUNNY_CLUCK_NATIVE_EVENTS_TIMERS_OK');
@@ -143,4 +157,12 @@ try{
  await new Promise(r=>setTimeout(r,1600));assert.equal(await val('rune'),'El grimorio está despierto');assert.deepEqual((await state()).errors,[]);
  assert.doesNotMatch(await page.evaluate(()=>document.getElementById('console-output').textContent),/BAD_LATE/);
  console.log('FIDELITY_GAME_BRIDGE_CAPABILITY_GUARDS_AND_TIMER_CANCEL_OK');
-}finally{await browser?.close();server.kill();await rm(root,{recursive:true,force:true});}
+ }catch(error){
+   if(page){
+     try{
+       const diag=await page.evaluate(()=>({status:document.getElementById('play-state')?.textContent,selection:document.getElementById('play-example')?.value,stageStyle:window.__ENGINE__?.document?.getElementById("stage")?.getAttribute("style"),viewport:window.__ENGINE__?.viewport,console:window.__ENGINE__?.consoleEntries?.slice(-30).map(e=>({level:e.level,parts:e.parts.map(String)}))}));
+       console.error('FIDELITY_FAILURE_DIAGNOSTIC',JSON.stringify(diag));
+     }catch{/* original exception remains authoritative */}
+   }
+   throw error;
+ }finally{await browser?.close();server.kill();await rm(root,{recursive:true,force:true});}
