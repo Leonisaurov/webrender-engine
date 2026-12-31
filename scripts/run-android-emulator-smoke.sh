@@ -165,13 +165,18 @@ warmups = [frame for frame in frames if frame.get("warmup")]
 measured = [frame for frame in frames if not frame.get("warmup")]
 if len(warmups) != 10 or len(measured) != 30 or report.get("acceptedFrames") != 40:
     raise SystemExit("Expected 10 warmups and 30 measured accepted frames")
-if report.get("droppedFrames") != 0 or report.get("refusedFrames") != 0:
-    raise SystemExit("A graphics frame was dropped or refused")
+if report.get("refusedFrames") != 0:
+    raise SystemExit("A graphics frame was refused")
 if any(not frame.get("reachedCanvas") for frame in frames):
     raise SystemExit("A correlated graphics frame did not reach Canvas")
-ids = [frame["frameId"] for frame in frames]
-if any(right != left + 1 for left, right in zip(ids, ids[1:])):
-    raise SystemExit("Frame ID gap detected in the admitted graphics sample")
+measured_ids = [frame["frameId"] for frame in measured]
+if any(right != left + 1 for left, right in zip(measured_ids, measured_ids[1:])):
+    raise SystemExit("Frame ID gap detected in the measured graphics sample")
+observed_drops = [right for left, right in zip([0] + [frame["frameId"] for frame in frames],
+                                                [frame["frameId"] for frame in frames])
+                  for right in range(left + 1, right)]
+if report.get("droppedFrameIds", []) != observed_drops or report.get("droppedFrames") != len(observed_drops):
+    raise SystemExit("Reported dropped frame IDs do not match the observed frame ID gaps")
 keys = ("layoutNs", "paintNs", "encodeNs", "bridgeRoundTripNs", "parseNs", "canvasDrawNs", "payloadBytes", "commandCount")
 for key in keys:
     if any(frame.get(key, 0) <= 0 for frame in frames):

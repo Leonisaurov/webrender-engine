@@ -1573,13 +1573,22 @@ public final class QuickJsInstrumentation extends Instrumentation {
             String url = "http://127.0.0.1:4174/graphics-measure.html?__aurora_graphics_measure=1";
             long pssBefore = android.os.Debug.getPss();
             JSONArray frames = new JSONArray();
+            JSONArray droppedFrameIds = new JSONArray();
             long previousFrameId = 0;
             int warmups = 10;
             int samples = 30;
             for (int index = 0; index < warmups + samples; index++) {
                 runOnMainSync(() -> { address.setText(url); load.performClick(); });
                 JSONObject frame = waitForNativeMeasuredFrame(surface, previousFrameId, 160);
-                previousFrameId = frame.getLong("frameId");
+                long frameId = frame.getLong("frameId");
+                for (long missingFrameId = previousFrameId + 1; missingFrameId < frameId; missingFrameId++) {
+                    droppedFrameIds.put(missingFrameId);
+                }
+                if (index >= warmups && frameId != previousFrameId + 1) {
+                    throw new AssertionError("A measured native frame ID was skipped: expected "
+                            + (previousFrameId + 1) + " but received " + frameId);
+                }
+                previousFrameId = frameId;
                 frame.put("warmup", index < warmups);
                 frames.put(frame);
             }
@@ -1595,8 +1604,10 @@ public final class QuickJsInstrumentation extends Instrumentation {
             measurement.put("warmupFrames", warmups);
             measurement.put("measuredFrames", samples);
             measurement.put("acceptedFrames", warmups + samples);
-            measurement.put("droppedFrames", 0);
+            measurement.put("droppedFrames", droppedFrameIds.length());
+            measurement.put("droppedFrameIds", droppedFrameIds);
             measurement.put("refusedFrames", 0);
+            measurement.put("overflowObservability", "No bounded native frame queue is exposed by the Canvas path");
             measurement.put("presentationCallback", JSONObject.NULL);
             measurement.put("presentationNote", "N/A: per-frame presentation callback is not exposed by this Android Canvas path");
             measurement.put("measurementNotes", new JSONArray()
