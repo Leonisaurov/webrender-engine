@@ -783,20 +783,25 @@ function clearActivePage() {
   }
 }
 
+let graphicsFrameId = 0;
+function measuredDisplayList(layoutNs: number, paintNs: number): string {
+  const started = performance.now();
+  const commands = activeRecorder!.toJSON();
+  if (!activeEngine!.currentUrl.includes('__aurora_graphics_measure=1')) return commands;
+  const frameId = ++graphicsFrameId;
+  const encodeNs = Math.max(0, Math.round((performance.now() - started) * 1000000));
+  return JSON.stringify({__auroraGraphicsFrame:{id:frameId,layoutNs,paintNs,encodeNs},commands:JSON.parse(commands)});
+}
 function repaintActivePage(operation: string): string {
   if (!activeEngine || !activeRecorder) throw new Error('No Aurora page is loaded');
-  let phase = `${operation} layout`;
+  let phase = operation + ' layout';
+  let layoutNs = 0, paintNs = 0;
   try {
-    activeEngine.flushLayout();
-    phase = `${operation} paint`;
-    activeEngine.paint();
-    phase = `${operation} serialization`;
-    return activeRecorder.toJSON();
-  } catch (error: any) {
-    throw new Error(`Android ${phase} failed: ${error?.message ?? String(error)}`);
-  }
+    let started = performance.now(); activeEngine.flushLayout(); layoutNs = Math.round((performance.now()-started)*1000000);
+    phase = operation + ' paint'; started = performance.now(); activeEngine.paint(); paintNs = Math.round((performance.now()-started)*1000000);
+    return measuredDisplayList(layoutNs,paintNs);
+  } catch (error: any) { throw new Error('Android '+phase+' failed: '+(error?.message ?? String(error))); }
 }
-
 function getTextInputState(): string {
   const focused = activeEngine?.focusedElement;
   const supportedTypes = ['text', 'search', 'email', 'url', 'tel', 'number', 'password'];
