@@ -14,11 +14,11 @@ const breaks=[
  ['multipleBR',atom(100)+'<br>'+atom(50)+'<br>'+atom(75),'white-space:nowrap'],
  ['nestedBR',atom(20)+'<span>'+atom(60)+'<br>'+atom(40)+'</span>'+atom(30),'white-space:nowrap'],
  ['decoratedBR',atom(20)+'<span style="padding:0 2px;border:1px solid #303030">'+atom(60)+'<br>'+atom(40)+'</span>'+atom(30),'white-space:nowrap'],
- ['preservedLF',atom(100)+'\\n'+atom(50),'white-space:pre'],
+ ['preservedLF',atom(100)+'\n'+atom(50),'white-space:pre'],
  ['wordBreakNoBR',atom(100)+atom(50),'word-break:break-all;white-space:nowrap'],
  ['normalBR',atom(100)+'<br>'+atom(50),'white-space:normal']
 ];
-const breakHTML='<style>html,body{margin:0;background:white;font:12px/14px sans-serif}table{border-spacing:0;margin:0 0 4px;background:#e8eef4}td{padding:0}</style><p>Original intrinsic line probe</p>'+breaks.map(([id,mark,style])=>'<table id="'+id+'"><tr><td style="'+style+'">'+mark.replace(/\\\\n/g,'\\n')+'</td></tr></table>').join('');
+const breakHTML='<style>html,body{margin:0;background:white;font:12px/14px sans-serif}table{border-spacing:0;margin:0 0 4px;background:#e8eef4}td{padding:0}</style><p>Original intrinsic line probe</p>'+breaks.map(([id,mark,style])=>'<table id="'+id+'"><tr><td style="'+style+'">'+mark+'</td></tr></table>').join('');
 
 const fixtures=[
  ['standards','<!doctype html>'+matrix,kinds.map(x=>x[0])],
