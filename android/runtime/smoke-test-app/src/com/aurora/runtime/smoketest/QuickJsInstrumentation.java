@@ -1633,16 +1633,24 @@ public final class QuickJsInstrumentation extends Instrumentation {
     }
 
     private void runGraphicsAb(Bundle result) {
+        JSONArray allFrames = new JSONArray();
+        JSONArray[] armFrames = {new JSONArray(), new JSONArray()};
+        Activity activity = null;
+        View surface = null;
+        TextView activityStatus = null;
+        String currentArm = "unstarted";
+        int currentBlock = -1, currentIndex = -1;
         try {
             Intent launch = new Intent().setClassName("dev.aurora.browser", "dev.aurora.browser.MainActivity")
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            Activity activity = startActivitySync(launch);
+            activity = startActivitySync(launch);
             if (activity == null) throw new AssertionError("Aurora Activity did not start for graphics A/B");
             EditText address = findView(activity.getWindow().getDecorView(), "Web address", EditText.class);
             Button load = findView(activity.getWindow().getDecorView(),
                     "Load the HTTP or HTTPS address with Aurora", Button.class);
-            View surface = findView(activity.getWindow().getDecorView(), "Native Android Canvas surface", View.class);
-            if (address == null || load == null || surface == null) {
+            surface = findView(activity.getWindow().getDecorView(), "Native Android Canvas surface", View.class);
+            activityStatus = findView(activity.getWindow().getDecorView(), "Aurora status", TextView.class);
+            if (address == null || load == null || surface == null || activityStatus == null) {
                 throw new AssertionError("Graphics A/B Activity controls or Canvas surface are missing");
             }
             Class<?> portableFixture = getTargetContext().getClassLoader().loadClass(
@@ -1653,8 +1661,6 @@ public final class QuickJsInstrumentation extends Instrumentation {
             }
             final int warmupsPerBlock = 10, measuredPerBlock = 15;
             final String[] order = {"json", "binary", "json", "binary"};
-            JSONArray allFrames = new JSONArray();
-            JSONArray[] armFrames = {new JSONArray(), new JSONArray()};
             long[] pssBefore = {-1, -1}, pssAfter = {-1, -1};
             int droppedFrames = 0, portableGuardRejections = 0;
             long previousFrameId = 0;
@@ -1665,12 +1671,25 @@ public final class QuickJsInstrumentation extends Instrumentation {
                 int armIndex = "json".equals(arm) ? 0 : 1;
                 if (pssBefore[armIndex] < 0) pssBefore[armIndex] = android.os.Debug.getPss();
                 for (int index = 0; index < warmupsPerBlock + measuredPerBlock; index++) {
+                    currentArm = arm;
+                    currentBlock = block;
+                    currentIndex = index;
                     String url = "http://127.0.0.1:4174/graphics-measure.html?__aurora_graphics_measure=1"
                             + ("binary".equals(arm) ? "&__aurora_graphics_transport=binary" : "");
                     if (block == 1 && index == 0) url += "&__aurora_graphics_guard=1";
                     final String loadUrl = url;
                     runOnMainSync(() -> { address.setText(loadUrl); load.performClick(); });
-                    JSONObject frame = waitForNativeMeasuredFrame(surface, previousFrameId, 200);
+                    JSONObject frame;
+                    try {
+                        frame = waitForNativeMeasuredFrame(surface, previousFrameId, 200);
+                    } catch (Throwable frameFailure) {
+                        final String[] visibleStatus = {"unavailable"};
+                        final TextView observedStatus = activityStatus;
+                        runOnMainSync(() -> visibleStatus[0] = observedStatus.getText().toString());
+                        throw new AssertionError("A/B " + arm + " block=" + block + " index=" + index
+                                + " after frame=" + previousFrameId + " failed Canvas admission; Activity status="
+                                + visibleStatus[0], frameFailure);
+                    }
                     long frameId = frame.getLong("frameId");
                     int gap = (int) Math.max(0, frameId - previousFrameId - 1);
                     if (index >= warmupsPerBlock && gap != 0) {
@@ -1753,6 +1772,22 @@ public final class QuickJsInstrumentation extends Instrumentation {
         } catch (Throwable failure) {
             result.putString("result", "AURORA_GRAPHICS_AB_FAILED");
             result.putString("failure", failure.toString());
+            try {
+                JSONObject partial = new JSONObject().put("schema", "aurora-native-graphics-ab-partial-v1")
+                        .put("frames", allFrames).put("jsonAcceptedFrames", armFrames[0].length())
+                        .put("binaryAcceptedFrames", armFrames[1].length()).put("failedArm", currentArm)
+                        .put("failedBlock", currentBlock).put("failedIndex", currentIndex)
+                        .put("requestedFrameReachedCanvas", false).put("failure", failure.toString());
+                result.putString("graphicsAbPartial", partial.toString());
+                if (activityStatus != null) {
+                    final String[] visibleStatus = {"unavailable"};
+                    final TextView observedStatus = activityStatus;
+                    runOnMainSync(() -> visibleStatus[0] = observedStatus.getText().toString());
+                    result.putString("activityStatus", visibleStatus[0]);
+                }
+            } catch (Throwable ignored) {
+                result.putString("graphicsAbPartial", new JSONObject().put("frames", allFrames).toString());
+            }
             finish(Activity.RESULT_CANCELED, result);
         }
     }

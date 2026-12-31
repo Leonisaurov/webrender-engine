@@ -3,12 +3,24 @@ set -euo pipefail
 
 output_dir="android/runtime/build/runtime-smoke"
 mkdir -p "$output_dir"
+source_commit="${GITHUB_SHA:-unknown}"
+if [[ -n "${GITHUB_EVENT_PATH:-}" && -f "$GITHUB_EVENT_PATH" ]]; then
+  pr_head_sha="$(python3 - "$GITHUB_EVENT_PATH" <<'PY'
+import json,sys
+from pathlib import Path
+event=json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+print((event.get("pull_request") or {}).get("head",{}).get("sha", ""))
+PY
+)"
+  [[ -z "$pr_head_sha" ]] || source_commit="$pr_head_sha"
+fi
 rm -f "$output_dir/aurora-native-graphics-ab.json" "$output_dir/aurora-native-graphics-ab.csv" \
   "$output_dir/aurora-native-graphics-ab-summary.json" "$output_dir/graphics-ab-run-links.txt" \
+  "$output_dir/aurora-native-graphics-ab-failure.json" "$output_dir/aurora-native-graphics-ab-failure.csv" \
   "$output_dir/aurora-native-graphics-ab.sha256"
 finish_graphics_artifacts() {
   local status="${1:-$?}"
-  python3 - "$output_dir/aurora-native-graphics-ab-summary.json" "$status" "${GITHUB_SHA:-unknown}" \
+  python3 - "$output_dir/aurora-native-graphics-ab-summary.json" "$status" "$source_commit" \
     "${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY:-Leonisaurov/webrender-engine}/actions/runs/${GITHUB_RUN_ID:-unknown}" <<'PY'
 import json,sys
 from pathlib import Path
@@ -20,7 +32,8 @@ report["overallJobStatus"]="passed" if sys.argv[2]=="0" else "failed"
 path.write_text(json.dumps(report,indent=2)+"\n",encoding="utf-8")
 PY
   local files=()
-  for file in aurora-native-graphics-ab.json aurora-native-graphics-ab.csv aurora-native-graphics-ab-summary.json graphics-ab-run-links.txt; do
+  for file in aurora-native-graphics-ab.json aurora-native-graphics-ab.csv aurora-native-graphics-ab-summary.json \
+      aurora-native-graphics-ab-failure.json aurora-native-graphics-ab-failure.csv graphics-ab-run-links.txt; do
     [[ -f "$output_dir/$file" ]] && files+=("$output_dir/$file")
   done
   if ((${#files[@]})); then sha256sum "${files[@]}" > "$output_dir/aurora-native-graphics-ab.sha256" || true; fi
@@ -172,17 +185,25 @@ echo "Aurora smoke: running matched native JSON/binary graphics A/B"
 if ! timeout --foreground 240s adb shell am instrument -w -r -e mode graphics-ab \
   com.aurora.runtime.smoketest/com.aurora.runtime.smoketest.QuickJsInstrumentation \
   2>&1 | tee "$output_dir/graphics-ab-instrumentation.log"; then
-  python3 - "$output_dir/graphics-ab-instrumentation.log" "$output_dir/aurora-native-graphics-ab-failure.json" "${GITHUB_SHA:-unknown}" <<'PY'
-import json,sys
+  python3 - "$output_dir/graphics-ab-instrumentation.log" "$output_dir/aurora-native-graphics-ab-failure.json" "$source_commit" <<'PY'
+import csv,json,sys
 from pathlib import Path
 log=Path(sys.argv[1]).read_text(encoding='utf-8')
 failure=next((line.split('INSTRUMENTATION_RESULT: failure=',1)[1] for line in log.splitlines() if 'INSTRUMENTATION_RESULT: failure=' in line),'graphics A/B instrumentation failed before exporting a result')
-Path(sys.argv[2]).write_text(json.dumps({'schema':'aurora-native-graphics-ab-failure-v1','sourceCommit':sys.argv[3],'failure':failure,'rawLog':'graphics-ab-instrumentation.log'},indent=2)+'\n',encoding='utf-8')
+partial_line=next((line.split('INSTRUMENTATION_RESULT: graphicsAbPartial=',1)[1] for line in log.splitlines() if 'INSTRUMENTATION_RESULT: graphicsAbPartial=' in line),None)
+partial=json.loads(partial_line) if partial_line else None
+Path(sys.argv[2]).write_text(json.dumps({'schema':'aurora-native-graphics-ab-failure-v1','sourceCommit':sys.argv[3],
+ 'failure':failure,'activityStatus':next((line.split('INSTRUMENTATION_RESULT: activityStatus=',1)[1] for line in log.splitlines() if 'INSTRUMENTATION_RESULT: activityStatus=' in line),None),
+ 'partialMeasurement':partial,'rawLog':'graphics-ab-instrumentation.log'},indent=2)+'\n',encoding='utf-8')
+if partial:
+    frames=partial.get('frames',[]); columns=list(dict.fromkeys(key for frame in frames for key in frame.keys()))
+    with Path(sys.argv[2]).with_suffix('.csv').open('w',newline='',encoding='utf-8') as out:
+        writer=csv.DictWriter(out,fieldnames=columns or ['arm','block','frameId','warmup','reachedCanvas']); writer.writeheader(); writer.writerows(frames)
 PY
   exit 1
 fi
 grep -Fq "AURORA_GRAPHICS_AB_OK" "$output_dir/graphics-ab-instrumentation.log"
-python3 - "$output_dir/graphics-ab-instrumentation.log" "$output_dir/aurora-native-graphics-ab.json" "$output_dir/aurora-native-graphics-ab.csv" "$output_dir/aurora-native-graphics-ab-summary.json" "$output_dir/graphics-ab-run-links.txt" "${GITHUB_SHA:-unknown}" "${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY:-Leonisaurov/webrender-engine}/actions/runs/${GITHUB_RUN_ID:-unknown}" <<'PY'
+python3 - "$output_dir/graphics-ab-instrumentation.log" "$output_dir/aurora-native-graphics-ab.json" "$output_dir/aurora-native-graphics-ab.csv" "$output_dir/aurora-native-graphics-ab-summary.json" "$output_dir/graphics-ab-run-links.txt" "$source_commit" "${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY:-Leonisaurov/webrender-engine}/actions/runs/${GITHUB_RUN_ID:-unknown}" <<'PY'
 import json
 import csv
 import math
