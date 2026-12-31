@@ -1,7 +1,7 @@
 name: Portable fragmented media demux qualification
 on:
   push:
-    branches: [preview/portable-fmp4-qualification, preview/portable-media-demo-integration, preview/portable-media-demo-integration-v2, preview/aurora-wisp-media-integration, preview/ddg-integrated-adaptive-origin-qualification, preview/ddg-arc-control-qualification]
+    branches: [preview/portable-fmp4-qualification, preview/portable-media-demo-integration, preview/portable-media-demo-integration-v2, preview/aurora-wisp-media-integration, preview/ddg-integrated-adaptive-origin-qualification, preview/ddg-arc-control-qualification, preview/portable-byte-range-qualification]
   workflow_dispatch:
 permissions:
   contents: read
@@ -62,6 +62,11 @@ jobs:
           set -euo pipefail
           export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
           node tests/media-portable-manifest-seek-browser.mjs
+      - name: Qualify HLS and DASH single-file byte range transport and sparse seeks
+        run: |
+          set -euo pipefail
+          export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
+          node tests/media-portable-manifest-seek-browser.mjs --byte-range
       - name: Qualify actual opt-in portable media demo controls
         run: |
           set -euo pipefail

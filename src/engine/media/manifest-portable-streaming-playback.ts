@@ -9,7 +9,8 @@ import {parseFragmentedInit,parseFragmentedMedia} from './fragmented-iso-bmff.ts
 import {avcCodecString,mediaTimeUs} from './fragmented-avc-decode.ts';
 import {validatePortableStreamIndex,locatePortableSeek,type PortableSegment,type PortableStreamIndex} from './portable-stream-index.ts';
 import {PortableStreamingPlayback,type StreamingDiagnostics,type StreamingStart} from './portable-streaming-playback.ts';
-type Fetcher=(uri:string,signal:AbortSignal)=>Promise<Uint8Array>;
+import {rangeKey,type HttpByteRange} from './portable-media-byte-range.ts';
+type Fetcher=(uri:string,signal:AbortSignal,range?:HttpByteRange)=>Promise<Uint8Array>;
 function fail(s:string):never{throw new RangeError('Portable manifest stream: '+s);}
 const digest=async(b:Uint8Array)=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new Uint8Array(b))),n=>n.toString(16).padStart(2,'0')).join('');
 const toleranceUs=100000;
@@ -55,10 +56,11 @@ export class ManifestPortableStreamingPlayback {
  private async fetchAt(i:number,rendition:number,epoch:number):Promise<Fetched>{
   this.verify(epoch);const signal=AbortSignal.any([this.controller.signal,AbortSignal.timeout(20000)]),r=this.renditions[rendition],entry=r?.segments[i];
   if(!entry)fail('invalid segment or rendition');
-  const [init,bytes]=await Promise.all([this.fetcher(r.init,signal),this.fetcher(entry.uri,signal)]);signal.throwIfAborted();this.verify(epoch);
+  const [init,bytes]=await Promise.all([this.fetcher(r.init,signal,r.initRange),this.fetcher(entry.uri,signal,entry.range)]);signal.throwIfAborted();this.verify(epoch);
   if(init.length+bytes.length>4*1024*1024)fail('encoded fragment budget');
   const [ih,bh]=await Promise.all([digest(init),digest(bytes)]);signal.throwIfAborted();this.verify(epoch);
-  if((this.hashes.has(r.init)&&this.hashes.get(r.init)!==ih)||(this.hashes.has(entry.uri)&&this.hashes.get(entry.uri)!==bh))fail('refetched resource differs from verified VOD bytes');
+  const ik=rangeKey(r.init,r.initRange),bk=rangeKey(entry.uri,entry.range);
+  if((this.hashes.has(ik)&&this.hashes.get(ik)!==ih)||(this.hashes.has(bk)&&this.hashes.get(bk)!==bh))fail('refetched resource differs from verified VOD bytes');
   const info=parseFragmentedInit(init),video=info.tracks.get(1),audio=info.tracks.get(2);
   if(info.tracks.size!==2||video?.handler!=='vide'||audio?.handler!=='soun'||!video.configuration||!audio.configuration||avcCodecString(video.configuration)!==r.codec||audio.configuration[0]>>3!==2)fail('Advertised AVC/AAC-LC codec mismatch');
   const samples=parseFragmentedMedia(bytes,info),v=samples.filter(s=>s.trackId===1),a=samples.filter(s=>s.trackId===2);
@@ -68,7 +70,7 @@ export class ManifestPortableStreamingPlayback {
   const audioStart=mediaTimeUs(audioStartTick,rate),audioEnd=mediaTimeUs(audioEndTick,rate),begin=i?this.ends[i-1]:0,end=this.ends[i];
   if(Math.abs(videoStartUs-begin)>toleranceUs||Math.abs(audioStart-begin)>toleranceUs||Math.abs(videoEndUs-end)>toleranceUs||Math.abs(audioEnd-end)>toleranceUs)fail('advertised timeline disagrees with actual fragment timestamps');
   if(videoEndUs<=videoStartUs||videoEndUs-videoStartUs>2e6||audioEndTick<=audioStartTick||audioEndTick-audioStartTick>rate*3||rate<7350||rate>96000||(this.rate&&rate!==this.rate))fail('unsupported fragment timing');
-  const observed={init:r.init,uri:entry.uri,videoStartUs,videoEndUs,audioStartTick,audioEndTick};
+  const observed={init:r.init,uri:entry.uri,videoStartUs,videoEndUs,audioStartTick,audioEndTick,...(r.initRange?{initRange:r.initRange}:{}),...(entry.range?{range:entry.range}:{})};
   // Validate against any already known neighbours; do not fabricate skipped origins.
   const prev=this.known.get(i-1)?.info,next=this.known.get(i+1)?.info,existing=this.known.get(i)?.info;
   if((prev&&(prev.videoEndUs!==videoStartUs||prev.audioEndTick!==audioStartTick))||(next&&(next.videoStartUs!==videoEndUs||next.audioStartTick!==audioEndTick))||(existing&&(existing.videoStartUs!==videoStartUs||existing.videoEndUs!==videoEndUs||existing.audioStartTick!==audioStartTick||existing.audioEndTick!==audioEndTick)))fail('fragment discontinuity with observed timeline');
@@ -81,7 +83,7 @@ export class ManifestPortableStreamingPlayback {
   if(result.sampleRate!==f.rate||result.videoEndUs!==f.info.videoEndUs||result.validAudioTicks!==f.info.audioEndTick)fail('decoded clock disagrees with fragment');
   this.rate=f.rate;const old=this.known.get(i);
   if(!old)this.known.set(i,{info:f.info,rendition:f.rendition});
-  this.hashes.set(f.info.init,f.ih);this.hashes.set(f.info.uri,f.bh);
+  this.hashes.set(rangeKey(f.info.init,f.info.initRange),f.ih);this.hashes.set(rangeKey(f.info.uri,f.info.range),f.bh);
   this.lastRendition=f.rendition;this.next=i+1;this.admittedCount++;
   // Only forward first admissions are logged; metadata bounded by manifest.
   if(!old)this.admitted.push({uri:f.info.uri,declaredEndUs:this.ends[i],videoEndUs:f.info.videoEndUs,audioEndUs:mediaTimeUs(f.info.audioEndTick,f.rate)});

@@ -7,18 +7,22 @@
 import {mediaTimeUs} from './fragmented-avc-decode.ts';
 import {PortableStreamingPlayback,type StreamingDiagnostics} from './portable-streaming-playback.ts';
 import {validatePortableStreamIndex,locatePortableSeek,type PortableStreamIndex} from './portable-stream-index.ts';
-const MAX_RESOURCE=4*1024*1024;
-export async function fetchBoundedStreamResource(uri:string,signal:AbortSignal):Promise<Uint8Array>{
+import {MAX_PORTABLE_RESOURCE as MAX_RESOURCE,validateByteRange,validateContentRange,type HttpByteRange} from './portable-media-byte-range.ts';
+export async function fetchBoundedStreamResource(uri:string,signal:AbortSignal,range?:HttpByteRange):Promise<Uint8Array>{
  const url=new URL(uri,location.href);if(url.origin!==location.origin||!['http:','https:'].includes(url.protocol)||url.username||url.password)throw new Error('Cross-origin or non-HTTP stream resource');
- const r=await fetch(url,{signal,redirect:'error',credentials:'same-origin'});if(!r.ok||!r.body)throw Error('Stream resource fetch failed '+r.status);
- const len=r.headers.get('Content-Length');if(len!==null&&(!/^\d+$/.test(len)||Number(len)>MAX_RESOURCE)){await r.body.cancel();throw new RangeError('Stream resource too large');}
+ const requested=range?validateByteRange(range):undefined;
+ const r=await fetch(url,{signal,redirect:'error',credentials:'same-origin',...(requested?{headers:{Range:'bytes='+requested.start+'-'+requested.end}}:{})});
+ if(!r.body||r.status!==(requested?206:200)){await r.body?.cancel();throw Error('Stream resource fetch failed: expected '+(requested?206:200)+', got '+r.status);}
+ let expected:number|undefined;try{if(requested){const encoding=r.headers.get('Content-Encoding');if(encoding&&encoding!=='identity')throw new RangeError('Encoded range response refused');expected=validateContentRange(r.headers.get('Content-Range'),requested);}
+ const len=r.headers.get('Content-Length');if(len!==null&&(!/^\d+$/.test(len)||Number(len)>MAX_RESOURCE||(expected!==undefined&&Number(len)!==expected)))throw new RangeError('Stream resource length mismatch or too large');}catch(e){await r.body.cancel();throw e;}
  const reader=r.body.getReader(),parts:Uint8Array[]=[];let size=0;
  try{
-  for(;;){signal.throwIfAborted();const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>MAX_RESOURCE)throw new RangeError('Stream resource too large');parts.push(value);}
+  for(;;){signal.throwIfAborted();const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>MAX_RESOURCE||(expected!==undefined&&size>expected))throw new RangeError('Stream resource too large');parts.push(value);}
  }catch(e){await reader.cancel(e).catch(()=>{});throw e;}finally{reader.releaseLock();}
+ if(expected!==undefined&&size!==expected)throw new RangeError('Truncated stream byte range');
  const out=new Uint8Array(size);let off=0;for(const part of parts){out.set(part,off);off+=part.length;}return out;
 }
-type Fetcher=(uri:string,signal:AbortSignal)=>Promise<Uint8Array>;
+type Fetcher=(uri:string,signal:AbortSignal,range?:HttpByteRange)=>Promise<Uint8Array>;
 const stale=()=>new DOMException('Superseded stream seek','AbortError');
 export class IndexedPortableStreamingPlayback{
  readonly index:PortableStreamIndex;
@@ -36,7 +40,7 @@ export class IndexedPortableStreamingPlayback{
  private async loadAt(i:number,epoch:number){
   this.verify(epoch);const entry=this.index.segments[i],player=this.player,signal=AbortSignal.any([this.controller.signal,AbortSignal.timeout(20000)]);
   try{
-   const [init,segment]=await Promise.all([this.fetcher(entry.init,signal),this.fetcher(entry.uri,signal)]);this.verify(epoch);
+   const [init,segment]=await Promise.all([this.fetcher(entry.init,signal,entry.initRange),this.fetcher(entry.uri,signal,entry.range)]);this.verify(epoch);
    const status=await player.append(init,segment,i===this.index.segments.length-1);this.verify(epoch);
    if(status.validAudioTicks!==entry.audioEndTick||status.videoEndUs!==entry.videoEndUs||status.sampleRate!==this.index.sampleRate){await player.dispose();throw new RangeError('Manifest does not match decoded index');}
    this.cursor=i+1;this.admitted++;return status;

@@ -30,3 +30,23 @@ const rejects=[
 ];
 for(const reject of rejects)assert.throws(reject,RangeError);
 console.log('PORTABLE_ADAPTIVE_MANIFEST_PARSE_OK '+JSON.stringify({representations:hls.length,segments:hls[0].segments.length,rejected:rejects.length}));
+
+import {parseDashByteRange,parseHlsByteRange,validateContentRange} from '../src/engine/media/portable-media-byte-range.ts';
+const rangedLow=low.replace('#EXT-X-MAP:URI="low-init.mp4"','#EXT-X-MAP:URI="single.mp4",BYTERANGE="100@0"').replace(/low-(\d)\.m4s/g,(_,i)=>'#EXT-X-BYTERANGE:100@'+(Number(i)*100)+'\nsingle.mp4');
+const ranged=parseHlsMedia(rangedLow,reps[0]);assert.deepEqual(ranged.initRange,{start:0,end:99});assert.deepEqual(ranged.segments.map(s=>s.range),[{start:100,end:199},{start:200,end:299},{start:300,end:399}]);
+const rangedMpd=dash.replace(/sourceURL="(low|high)-init.mp4"/g,(_,id)=>'sourceURL="'+id+'-single.mp4" range="0-99"').replace(/media="(low|high)-(\d).m4s"/g,(_,id,i)=>'media="'+id+'-single.mp4" mediaRange="'+Number(i)*100+'-'+(Number(i)*100+99)+'"');
+const rangedDash=parseDashManifest(rangedMpd,base+'adaptive.mpd');assert.deepEqual(rangedDash[0].segments.map(s=>s.range),ranged.segments.map(s=>s.range));
+assert.equal(validateContentRange('bytes 2-5/16',{start:2,end:5}),4);
+const invalidRanges=[
+ ()=>parseHlsByteRange('100'),()=>parseHlsByteRange('0@0'),()=>parseHlsByteRange('4194305@0'),()=>parseHlsByteRange('20@9007199254740990'),
+ ()=>parseDashByteRange('10-9'),()=>parseDashByteRange('0-4194304'),()=>parseDashByteRange('-1-5'),
+ ()=>parseHlsMedia(rangedLow.replace('100@200','100@150'),reps[0]),
+ ()=>parseHlsMedia(rangedLow.replace('100@100','100@0'),reps[0]),
+ ()=>parseHlsMedia(rangedLow.replace('#EXT-X-BYTERANGE:100@200\n',''),reps[0]),
+ ()=>parseDashManifest(rangedMpd.replace('mediaRange="200-299"','mediaRange="150-249"'),base+'adaptive.mpd'),
+ ()=>parseDashManifest(rangedMpd.replace('mediaRange="100-199"','mediaRange="0-99"'),base+'adaptive.mpd'),
+ ()=>parseDashManifest(rangedMpd.replace(' mediaRange="200-299"',''),base+'adaptive.mpd'),
+ ()=>validateContentRange('bytes 2-5/*',{start:2,end:5}),()=>validateContentRange('bytes 2-5/5',{start:2,end:5}),()=>validateContentRange('bytes 2-6/16',{start:2,end:5}),
+];
+for(const reject of invalidRanges)assert.throws(reject,RangeError);
+console.log('PORTABLE_MANIFEST_BYTE_RANGE_PARSE_OK '+JSON.stringify({hls:ranged.segments.length,dash:rangedDash[0].segments.length,rejected:invalidRanges.length}));
