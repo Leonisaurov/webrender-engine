@@ -19,7 +19,14 @@ try {
   })()`));
   assert.equal(await page.evaluate(() => window.__ENGINE__.scriptRuntime.evalScript('globalThis.__js1dResult')), 'pending',
     'the guest listener must remain idle before trusted input');
-  const point = await page.evaluate(() => { const e=window.__ENGINE__,rect=e.canvas.getBoundingClientRect(); return {x:rect.left+30*rect.width/e.viewport.width,y:rect.top+25*rect.height/e.viewport.height}; });
+  const inputContext = await page.evaluate(() => {
+    const e=window.__ENGINE__,rect=e.canvas.getBoundingClientRect();
+    globalThis.__js1dHostInputEvents=[];
+    for(const type of ['pointerdown','pointerup','mousedown','mouseup']) e.canvas.addEventListener(type,event=>globalThis.__js1dHostInputEvents.push({type,isTrusted:event.isTrusted,x:event.clientX,y:event.clientY}),{once:true});
+    const scroll=e.rootScroll,hit=e.input.hit({clientX:30,clientY:25,docX:30+scroll.x,docY:25+scroll.y});
+    return {point:{x:rect.left+30*rect.width/e.viewport.width,y:rect.top+25*rect.height/e.viewport.height},canvas:{left:rect.left,top:rect.top,width:rect.width,height:rect.height,backingWidth:e.canvas.width,backingHeight:e.canvas.height},viewport:e.viewport,hit:hit?.element?.id??null};
+  });
+  const point = inputContext.point;
   await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...point, button: 'left', clickCount: 1 });
   await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...point, button: 'left', clickCount: 1 });
   let lifecycle = 'pending';
@@ -27,8 +34,8 @@ try {
     await page.waitForTimeout(25);
     lifecycle = await page.evaluate(() => window.__ENGINE__.scriptRuntime.evalScript('globalThis.__js1dResult'));
   }
-  const inputDiagnostic = await page.evaluate(() => JSON.stringify({ seen: window.__ENGINE__.scriptRuntime.evalScript('globalThis.__js1dPointerSeen===true'), classMutation: window.__ENGINE__.scriptRuntime.evalScript('globalThis.__js1dClassMutationSeen===true'), className: window.__ENGINE__.scriptRuntime.evalScript('globalThis.__js1dButton?.className ?? null') }));
-  assert.notEqual(lifecycle, 'pending', `trusted host input should reach the guest listener and timer; input=${inputDiagnostic}`);
+  const inputDiagnostic = await page.evaluate(() => JSON.stringify({ seen: window.__ENGINE__.scriptRuntime.evalScript('globalThis.__js1dPointerSeen===true'), classMutation: window.__ENGINE__.scriptRuntime.evalScript('globalThis.__js1dClassMutationSeen===true'), className: window.__ENGINE__.scriptRuntime.evalScript('globalThis.__js1dButton?.className ?? null'), hostEvents: globalThis.__js1dHostInputEvents }));
+  assert.notEqual(lifecycle, 'pending', `trusted host input should reach the guest listener and timer; input=${inputDiagnostic}; geometry=${JSON.stringify(inputContext)}`);
   assert.deepEqual(JSON.parse(lifecycle), { className: 'trusted-hit', order: ['promise', 'microtask'] });
   }
   const skipSharedAssertions = process.env.JS1D_SKIP_SHARED_ASSERTIONS === '1';
