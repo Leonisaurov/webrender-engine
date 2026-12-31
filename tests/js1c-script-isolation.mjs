@@ -6,7 +6,8 @@ const browser = await pw.chromium.launch();
 try {
   const page = await browser.newPage({ viewport: { width: 640, height: 480 } });
   page.on('console', message => {
-    if (message.text().startsWith('JS1C_PHASE ')) console.log(message.text());
+    const text = typeof message.text === 'function' ? message.text() : message.text;
+    if (typeof text === 'string' && text.startsWith('JS1C_PHASE ')) console.log(text);
   });
   await page.goto(`${baseUrl}/`, { waitUntil: 'domcontentloaded', timeout: 60000 });
   await page.waitForFunction(() => window.__ENGINE__?.ready === true, null, { timeout: 60000 });
