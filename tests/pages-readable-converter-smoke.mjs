@@ -197,6 +197,54 @@ end)`});
  await page.screenshot({path:'artifacts/readable-converter/horizons-roundtrip.png'});
  console.log('READABLE_ACTUAL_HORIZONS_THREE_SCENE_HASH_ROUNDTRIP_OK',JSON.stringify(baselineScenes));
  await load('canvasLab');await ready();assert.equal((await state()).lua,horizonsSource.lua);
+
+ // Complete original Count and Grimorio examples, with real authored UI
+ // interactions in native Lua, converted QuickJS, and reconverted native Lua.
+ const counterCheck=async()=>{
+   for(const [id,value] of [['plus','1'],['plus','2'],['minus','1'],['minus','0'],['minus','-1'],['plus','0']]){
+     await guestClick(id);await wait(value=>window.__ENGINE__.document.getElementById('value').textContent===value,value);
+   }
+   assert.equal((await state()).errors.length,0);
+ };
+ const runeCheck=async()=>{
+   const names=['Luz de la luna','Llama carmesí','Estrella de cristal','Luz de la luna','Llama carmesí'];
+   for(let i=0;i<names.length;i++){
+     await guestClick('summon');
+     await wait(({name,i})=>window.__ENGINE__.document.getElementById('rune').textContent===name&&window.__ENGINE__.document.getElementById('count').textContent==='Invocaciones: '+(i+1),{name:names[i],i});
+   }
+   assert.equal((await state()).errors.length,0);
+ };
+ for(const [id,check] of [['counter',counterCheck],['runes',runeCheck]]){
+   await load(id);await ready();const source=await state();await check();
+   await choose('play-convert-strategy','readable');const jsCopy=await convert();
+   assert.match(jsCopy.javascript,/BigInt\.asIntN\(64/);assert.doesNotMatch(jsCopy.javascript,/__AuroraConvertedLuaRun|\bH\./);
+   assert.deepEqual(jsCopy.mode,{lua:false,javascript:false});
+   await click('play-run');await ready();await check();
+   const luaCopy=await convert();assert.doesNotMatch(luaCopy.lua,/\bJ\./);
+   await click('play-run');await ready();await check();
+   await page.screenshot({path:'artifacts/readable-converter/'+id+'-roundtrip.png'});
+   await load(id);await ready();assert.equal((await state()).lua,source.lua);
+   console.log('READABLE_ACTUAL_'+id.toUpperCase()+'_ROUNDTRIP_INTERACTION_OK');
+ }
+ // Native guests must actually agree at signed64 wrap, not merely compile
+ // small counts. Check precise displayed string on each physical click.
+ await setFields({html:'<button id="step">Step</button><p id="wide">0</p>',css:'body{padding:16px}',
+ lua:`local n=9223372036854775807
+local wide=document:getElementById("wide")
+wide.textContent=tostring(n)
+document:getElementById("step"):addEventListener("click",function()
+  n=n+1
+  wide.textContent=tostring(n)
+end)`});
+ const boundaryCheck=async()=>{
+   await wait(()=>window.__ENGINE__.document.getElementById('wide').textContent==='9223372036854775807');
+   for(const value of ['-9223372036854775808','-9223372036854775807']){await guestClick('step');await wait(value=>window.__ENGINE__.document.getElementById('wide').textContent===value,value);}
+   assert.equal((await state()).errors.length,0);
+ };
+ await click('play-run');await ready();await boundaryCheck();
+ await choose('play-convert-strategy','readable');await convert();await click('play-run');await ready();await boundaryCheck();
+ await convert();await click('play-run');await ready();await boundaryCheck();
+ console.log('READABLE_ACTUAL_SIGNED64_WRAP_BOTH_GUESTS_OK');
  // Full actual Playground catalogue via production Worker. Report changes to
  // support as diagnostics, rather than claiming unsuccessful scripts convert.
  const inventory=[];
@@ -218,7 +266,7 @@ end)`});
    assert.equal((await state()).selection,id);assert.equal((await state()).lua,original.lua);
    inventory.push(row);
  }
- assert.deepEqual(inventory.filter(x=>x.readable.ok).map(x=>x.id),['canvasLab','grid']);
+ assert.deepEqual(inventory.filter(x=>x.readable.ok).map(x=>x.id),['canvasLab','runes','counter','grid']);
  await writeFile('artifacts/readable-converter/project-inventory.json',JSON.stringify(inventory,null,2));
  console.log('READABLE_PRODUCTION_WORKER_EIGHT_PROJECT_INVENTORY',JSON.stringify(inventory));
  // Refusal must preserve original draft and never fall back automatically.

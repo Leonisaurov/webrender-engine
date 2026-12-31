@@ -19,18 +19,19 @@ type HostKind="document"|"element"|"canvas"|"context"|"tokens"|"style";
 type Host={k:"host";kind:HostKind;nullable:boolean};
 type Int = { k: "int"; lo: number; hi: number };
 type Float={k:"float"; value:number};
-type Fact = Int | Float | { k: "bool" } | { k: "str"; ascii: boolean }
+type Fact = Int | Float | {k:"i64"} | { k: "bool" } | { k: "str"; ascii: boolean }
   | { k: "array"; items: Fact[] } | { k: "record"; fields: Map<string, Fact> }
   | { k: "fn"; result: Fact; params?:Fact[] } | Host | {k:"null"} | {k:"maybe-str"} | {k:"void"} | {k:"callback"};
-type Val = { code: string; fact: Fact };
-type Binding = { fact: Fact; constant: boolean; stable?:Int };
+type Val = { code: string; fact: Fact; shift?:{base:string;delta:number} };
+type Binding = { fact: Fact; constant: boolean; stable?:Int; wide?:boolean };
 const INT = (n: number): Int => range(n, n);
 const BOOL: Fact = { k: "bool" };
-const STR: Fact={k:"str",ascii:false}, NULL:Fact={k:"null"}, VOID:Fact={k:"void"};
+const STR: Fact={k:"str",ascii:false}, NULL:Fact={k:"null"}, VOID:Fact={k:"void"}, I64:Fact={k:"i64"};
 const host=(kind:HostKind,nullable=false):Host=>({k:"host",kind,nullable});
 const jsReserved = new Set(("await break case catch class const continue debugger default delete do else enum export extends false finally for function if implements import in instanceof interface let new null package private protected public return static super switch this throw true try typeof var void while with yield eval arguments").split(" "));
 const luaReserved = new Set(("and break do else elseif end false for function goto if in local nil not or repeat return then true until while _ENV").split(" "));
-const reserved = new Set([...jsReserved, ...luaReserved, "print", "console", "Math", "Object", "String", "pairs", "ipairs", "io", "tostring", "undefined", "NaN", "Infinity"]);
+const reserved = new Set([...jsReserved, ...luaReserved, "print", "console", "Math", "io", "tostring", "undefined", "NaN", "Infinity"]);
+const auroraReserved=new Set(["document","Object","String","BigInt","Number","table","pairs","ipairs"]);
 const protoKeys = new Set(["__proto__", "prototype", "constructor", "__index", "__newindex", "__len", "__metatable"]);
 const ident = /^[A-Za-z_][A-Za-z0-9_]*$/;
 class Refusal extends Error {
@@ -73,6 +74,7 @@ function merge(a: Fact, b: Fact, structural=false): Fact {
   if (a.k === "int" && b.k === "int") return range(Math.min(a.lo, b.lo), Math.max(a.hi, b.hi));
   if (a.k === "str" && b.k === "str") return { k: "str", ascii: a.ascii && b.ascii };
   if (a.k === "bool" && b.k === "bool") return BOOL;
+  if(a.k==="i64"&&b.k==="i64")return I64;
   if(structural&&a.k==="array"&&b.k==="array"&&a.items.length===b.items.length)return {k:"array",items:a.items.map((f,i)=>merge(f,b.items[i],true))};
   if(structural&&a.k==="record"&&b.k==="record"&&a.fields.size===b.fields.size&&[...a.fields.keys()].every(k=>b.fields.has(k)))return {k:"record",fields:new Map([...a.fields].map(([k,f])=>[k,merge(f,b.fields.get(k)!,true)]))};
   if (a === b) return a;
@@ -121,6 +123,7 @@ class Emitter {
   private aurora:boolean;
   private inferenceBudget=1200;
   private writes=new Map<string,unknown[]>();
+  private capturedWrites=new Set<string>();
   constructor(target: ReadableLanguage, comments: SourceComment[], positions?: WeakMap<Stat, number>, options:ReadableOptions={}) {
     this.target = target; this.comments = comments; this.positions = positions; this.aurora=options.profile==="aurora";
   }
@@ -141,7 +144,7 @@ class Emitter {
     for (let i = this.scopes.length - 1; i >= 0; i--) {
       const binding = this.scopes[i].get(name);
       if (binding) {
-        if (this.captureDepth !== null && i < this.captureDepth && !binding.constant&&!binding.stable)
+        if (this.captureDepth !== null && i < this.captureDepth && !binding.constant&&!binding.stable&&!binding.wide)
           this.error("mutable-closure", "A mutable closure capture needs fidelity mode.");
         return binding;
       }
@@ -149,7 +152,7 @@ class Emitter {
     return this.error("unknown-global", `Unknown or host-specific name "${name}"; use fidelity mode for APIs.`);
   }
   private name(name: string) {
-    if (!ident.test(name) || reserved.has(name) || this.aurora && name==="document") this.error("binding-name", `Binding "${name}" would shadow a helper or is not valid in both languages.`);
+    if (!ident.test(name) || reserved.has(name) || this.aurora && auroraReserved.has(name)) this.error("binding-name", `Binding "${name}" would shadow a helper or is not valid in both languages.`);
     if (this.scopes.some(scope => scope.has(name))) this.error("shadowing", `Shadowing/redeclaration of "${name}" needs the fidelity scope model.`);
   }
   private bind(name: string, fact: Fact, constant: boolean) {
@@ -159,7 +162,7 @@ class Emitter {
   private writable(name: string): Binding {
     const b = this.lookup(name);
     if (b.constant || b.fact.k === "fn") this.error("constant-write", `Cannot directly reassign "${name}".`);
-    if (this.loopDepth && !this.scopes.at(-1)!.has(name)&&!b.stable)
+    if (this.loopDepth && !this.scopes.at(-1)!.has(name)&&!b.stable&&!b.wide)
       this.error("loop-state", "Mutation of outer state in a loop needs range analysis beyond this direct mode.");
     return b;
   }
@@ -177,6 +180,7 @@ class Emitter {
       return this.val(this.js ? `(!${v.code})` : `(not ${v.code})`, BOOL);
     }
     if (op === "-" ) {
+      if(this.aurora&&this.js&&v.fact.k==="i64")return this.val(`BigInt.asIntN(64, -(${v.code}))`,I64);
       if(this.aurora&&v.fact.k==="float")return this.val(`(-${v.code})`,{k:"float",value:-v.fact.value});
       const n = asInt(v.fact);
       if (n.lo <= 0 && n.hi >= 0) this.error("negative-zero", "JavaScript negative zero is not a Lua integer.");
@@ -185,7 +189,33 @@ class Emitter {
     if (op === "#" && v.fact.k === "array") return this.val(`(${v.code}).length`,INT(v.fact.items.length));
     return this.error("unary", "Unary operator is not in the proven common domain.");
   }
+  private bigCode(v:Val):string{
+    if(v.fact.k==="i64")return v.code;
+    if(v.fact.k!=="int")this.error("wide-integer","Cannot coerce noninteger to signed Lua integer.");
+    return /^-?\d+$/.test(v.code)?v.code+"n":`BigInt(${v.code})`;
+  }
+  private pureLength(code:string):boolean{return /^-?\d+$/.test(code)||/^\(?[A-Za-z_][A-Za-z0-9_]*\)?\.length$/.test(code);}
   private binary(op: string, a: Val, b: Val): Val {
+    if(this.aurora&&this.js&&(a.fact.k==="i64"||b.fact.k==="i64")){
+      if(op===".."&&["str","int","i64"].includes(a.fact.k)&&["str","int","i64"].includes(b.fact.k)){
+        const aa=a.fact.k==="str"?a.code:`String(${a.code})`,bb=b.fact.k==="str"?b.code:`String(${b.code})`;
+        return this.val(`(${aa} + ${bb})`,STR);
+      }
+      if(!["int","i64"].includes(a.fact.k)||!["int","i64"].includes(b.fact.k))this.error("wide-integer","Wide Lua integers require a proven integer counterpart.");
+      const left=this.bigCode(a),right=this.bigCode(b);
+      if(["+","-","*"].includes(op))return this.val(`BigInt.asIntN(64, ${left} ${op} ${right})`,I64);
+      if(op==="%"&&b.fact.k==="int"&&b.fact.lo===b.fact.hi&&b.fact.lo>0&&this.pureLength(b.code)){
+        return this.val(`Number(((${left} % ${right}) + ${right}) % ${right})`,range(0,b.fact.hi-1));
+      }
+      if(["==","~=","<","<=",">",">="].includes(op))return this.val(`(${left} ${op==="=="?"===":op==="~="?"!==":op} ${right})`,BOOL);
+      return this.error("wide-integer","Only signed 64-bit wrap arithmetic, integer comparison, and positive exact modulo are direct.");
+    }
+    if(this.aurora&&!this.js&&(a.fact.k==="i64"||b.fact.k==="i64")){
+      if(op==="+"&&[a.fact.k,b.fact.k].includes("str"))this.error("wide-integer","JavaScript BigInt/strings require explicit String conversion.");
+      if(a.fact.k==="i64"&&b.fact.k==="i64"&&["===","!==","<","<=",">",">="].includes(op))
+        return this.val(`(${a.code} ${op==="==="?"==":op==="!=="?"~=":op} ${b.code})`,BOOL);
+      return this.error("wide-integer","Unbounded JavaScript BigInt arithmetic requires explicit signed 64-bit normalization.");
+    }
     if(this.aurora&&(a.fact.k==="float"||b.fact.k==="float")&&["+","-","*","/"].includes(op)){
       const val=(f:Fact)=>f.k==="float"?f.value:f.k==="int"&&f.lo===f.hi?f.lo:NaN;
       const x=val(a.fact),y=val(b.fact),n=op==="+"?x+y:op==="-"?x-y:op==="*"?x*y:x/y;
@@ -208,7 +238,14 @@ class Emitter {
     if ((op === ".." || op === "+") && a.fact.k === "str" && b.fact.k === "str") {
       return this.val(`(${a.code} ${this.js ? "+" : ".."} ${b.code})`,{ k:"str", ascii:a.fact.ascii && b.fact.ascii });
     }
-    if (["+", "-", "*", "%"].includes(op)) return this.val(`(${a.code} ${op} ${b.code})`,arithmetic(op,a.fact,b.fact));
+    if (["+", "-", "*", "%"].includes(op)) {
+      const v=this.val(`(${a.code} ${op} ${b.code})`,arithmetic(op,a.fact,b.fact));
+      if(this.aurora&&(op==="+"||op==="-")&&b.fact.k==="int"&&b.fact.lo===b.fact.hi&&/^-?\d+$/.test(b.code)){
+        const delta=(a.shift?.delta??0)+(op==="+"?b.fact.lo:-b.fact.lo);
+        if(Number.isSafeInteger(delta))v.shift={base:a.shift?.base??a.code,delta};
+      }
+      return v;
+    }
     if (["==", "~=", "===", "!==", "<", "<=", ">", ">="].includes(op)) {
       if (!this.js && (op === "==" || op === "~=")) this.error("loose-equality","JavaScript loose equality needs fidelity.");
       const mapped = this.js ? op === "==" ? "===" : op === "~=" ? "!==" : op : op === "===" ? "==" : op === "!==" ? "~=" : op;
@@ -240,7 +277,7 @@ class Emitter {
       let fact = facts[0]; for (const f of facts.slice(1)) fact = merge(fact,f,this.aurora);
       // A proven exact value does not imply a pure expression: e.g. f()
       // may print before returning a constant. Fold only an actual literal.
-      const sub = i.lo === i.hi && /^-?\d+$/.test(prop.code) ? String(i.lo + (this.js ? -1 : 1)) : `(${prop.code} ${this.js ? "-" : "+"} 1)`;
+      const sub = prop.shift?.delta===(this.js?1:-1)?prop.shift.base:i.lo === i.hi && /^-?\d+$/.test(prop.code) ? String(i.lo + (this.js ? -1 : 1)) : `(${prop.code} ${this.js ? "-" : "+"} 1)`;
       // Parenthesize literal collections before indexing in both languages.
       return this.val(`${ident.test(obj.code)?obj.code:`(${obj.code})`}[${sub}]`,fact);
     }
@@ -350,8 +387,12 @@ class Emitter {
   }
 
   private directCall(name: string, args: Val[]): Val {
+    if(this.aurora&&!this.js&&name==="BigInt"){
+      if(args.length!==1||!["int","i64"].includes(args[0].fact.k))this.error("wide-integer","BigInt requires a proven integer.");
+      return this.val(args[0].code,I64);
+    }
     if(this.aurora&&name===(this.js?"tostring":"String")){
-      if(args.length!==1||!["int","str","bool"].includes(args[0].fact.k))this.error("string-coercion","Only proven scalar values can be explicitly converted to text.");
+      if(args.length!==1||!["int","i64","str","bool"].includes(args[0].fact.k))this.error("string-coercion","Only proven scalar values can be explicitly converted to text.");
       const v=args[0];return this.val(`${this.js?"String":"tostring"}(${v.code})`,{k:"str",ascii:v.fact.k==="str"?v.fact.ascii:true});
     }
     const f = this.lookup(name).fact;
@@ -366,12 +407,13 @@ class Emitter {
     // Native print has tab separators; console.log has spaces and formatter
     // semantics. Build exactly one argument for multiple values; no coercion of
     // unknown/user-defined objects. Single-argument output is natural.
-    for (const v of args) if (!["int","str","bool"].includes(v.fact.k)) this.error("print-value","Printing a non-scalar requires fidelity.");
+    for (const v of args) if (!["int","i64","str","bool"].includes(v.fact.k)) this.error("print-value","Printing a non-scalar requires fidelity.");
     if (!args.length) return this.js ? 'console.log("");' : 'print("")';
     if (this.js) {
-      if (args.length === 1) return `console.log(${args[0].code});`;
+      if (args.length === 1) return `console.log(${args[0].fact.k==="i64"?`String(${args[0].code})`:args[0].code});`;
       return `console.log([${args.map(v=>v.code).join(", ")}].join("\\t"));`;
     }
+    if(args.some(v=>v.fact.k==="i64"))this.error("console-bigint","Use explicit String/array join before logging BigInt values to preserve console formatting.");
     if (args.length === 1) return `print(${args[0].code})`;
     if (args[0].fact.k === "str") this.error("console-format","JavaScript console format strings can interpret later arguments; use fidelity.");
     return `print(${args.map(v=>`tostring(${v.code})`).join(' .. " " .. ')})`;
@@ -380,6 +422,7 @@ class Emitter {
     switch (e.k) {
       case "number":
         if(this.aurora&&typeof e.v==="number"&&Number.isFinite(e.v))return this.val(Object.is(e.v,-0)?"-0.0":String(e.v),{k:"float",value:e.v});
+        if(this.aurora&&typeof e.v==="bigint"&&!Number.isSafeInteger(Number(e.v)))return this.val(String(e.v)+"n",I64);
         if (typeof e.v !== "bigint" || !Number.isSafeInteger(Number(e.v))) this.error("integer-precision","Lua floats and integers outside JS's safe range require fidelity.");
         return this.val(String(e.v),INT(Number(e.v)));
       case "string": {
@@ -391,7 +434,7 @@ class Emitter {
       case "var": return this.val(e.name,this.aurora&&e.name==="document"?host("document"):this.lookup(e.name).fact);
       case "nil": if(this.aurora)return this.val("null",NULL);break;
       case "method": if(this.aurora)return this.hostCall(this.luaExpr(e.obj),e.name,e.args.map((v,i)=>this.luaArg(v,e.name==="addEventListener"&&i===1)));break;
-      case "paren": { const v = this.luaExpr(e.e); return this.val(`(${v.code})`,v.fact); }
+      case "paren": { const v = this.luaExpr(e.e); return {...v,code:`(${v.code})`}; }
       case "un": return this.unary(e.op,this.luaExpr(e.e));
       case "bin": return this.binary(e.op,this.luaExpr(e.l),this.luaExpr(e.r));
       case "and": case "or": return this.binary(e.k,this.luaExpr(e.l),this.luaExpr(e.r));
@@ -408,15 +451,43 @@ class Emitter {
     }
     return this.error("lua-expression",`Lua expression "${e.k}" needs fidelity (nil, varargs, multiple returns, methods and functions are not guessed).`);
   }
+  private unparen(e:JExpr):JExpr{return e.k==="paren"?this.unparen(e.e):e;}
+  private positiveModulo(e:JExpr):Val|undefined{
+    const outer=this.unparen(e);
+    if(outer.k!=="bin"||outer.op!=="%")return;
+    const add=this.unparen(outer.l),d3=this.unparen(outer.r);
+    if(add.k!=="bin"||add.op!=="+")return;
+    const rem=this.unparen(add.l),d2=this.unparen(add.r);
+    if(rem.k!=="bin"||rem.op!=="%")return;
+    const d1=this.unparen(rem.r);
+    const den=(x:JExpr):Val|undefined=>{
+      if(x.k==="bigint"){let n:bigint;try{n=BigInt(x.v)}catch{return;} if(n<=0n||n>BigInt(Number.MAX_SAFE_INTEGER))return;return this.val(String(n),INT(Number(n)));}
+      if(x.k!=="call"||x.optional||x.callee.k!=="name"||x.callee.name!=="BigInt"||x.args.length!==1||x.args[0].spread)return;
+      const arg=this.unparen(x.args[0].e);
+      const pure=arg.k==="num"||arg.k==="member"&&!arg.computed&&!arg.optional&&this.unparen(arg.obj).k==="name"&&arg.prop.k==="str"&&arg.prop.v==="length";
+      if(!pure)return;
+      const v=this.jsExpr(x.args[0].e);
+      if(v.fact.k!=="int"||v.fact.lo!==v.fact.hi||v.fact.lo<=0)return;
+      
+      return v;
+    };
+    const x=den(d1),y=den(d2),z=den(d3);
+    if(!x||!y||!z||x.code!==y.code||x.code!==z.code)return;
+    const a=this.jsExpr(rem.l);
+    if(a.fact.k!=="i64"||x.fact.k!=="int")return;
+    return this.val(`(${a.code} % ${x.code})`,range(0,x.fact.hi-1));
+  }
   private jsExpr(e: JExpr): Val {
     switch (e.k) {
+      case "bigint": if(this.aurora){const n=BigInt(e.v);if(n<-(1n<<63n)||n>(1n<<63n)-1n)this.error("wide-integer","BigInt literal exceeds signed Lua integer range.");return this.val(String(n),I64);}break;
       case "num": if(this.aurora&&Number.isFinite(e.v)&&!Number.isInteger(e.v))return this.val(String(e.v),{k:"float",value:e.v});return this.val(String(e.v),INT(e.v));
       case "str": return this.str(e.v);
       case "bool": return this.val(String(e.v),BOOL);
       case "name": return this.val(e.name,this.aurora&&e.name==="document"?host("document"):this.lookup(e.name).fact);
       case "null": if(this.aurora)return this.val("nil",NULL);break;
-      case "paren": { const v = this.jsExpr(e.e); return this.val(`(${v.code})`,v.fact); }
-      case "un": return this.unary(e.op,this.jsExpr(e.e));
+      case "paren": { const v = this.jsExpr(e.e); return {...v,code:`(${v.code})`}; }
+      case "un": if(this.aurora&&e.op==="-"&&e.e.k==="bigint"){const n=-BigInt(e.e.v);if(n<-(1n<<63n)||n>(1n<<63n)-1n)this.error("wide-integer","BigInt literal exceeds signed Lua integer range.");return this.val(n===-(1n<<63n)?"(-9223372036854775807 - 1)":String(n),I64);}
+        return this.unary(e.op,this.jsExpr(e.e));
       case "bin": case "logic": return this.binary(e.op,this.jsExpr(e.l),this.jsExpr(e.r));
       case "arr":
         if (e.items.some(x=>x.spread || x.hueco)) this.error("array-holes","Sparse arrays and spreads require fidelity.");
@@ -434,6 +505,23 @@ class Emitter {
         if (e.optional) this.error("optional-chain","Optional chaining needs fidelity.");
         return this.access(this.jsExpr(e.obj),e.computed ? this.jsExpr(e.prop) : this.str(e.prop.k === "str" ? e.prop.v : ""),e.prop.k === "str" ? e.prop.v : undefined);
       case "call":
+        if(this.aurora&&!e.optional&&e.callee.k==="member"&&!e.callee.optional&&!e.callee.computed&&e.callee.obj.k==="name"&&e.callee.obj.name==="BigInt"&&e.callee.prop.k==="str"&&e.callee.prop.v==="asIntN"&&e.args.length===2&&!e.args.some(a=>a.spread)&&e.args[0].e.k==="num"&&e.args[0].e.v===64){
+          const inner=this.unparen(e.args[1].e);
+          if(inner.k==="un"&&inner.op==="-"){const v=this.jsExpr(inner.e);if(v.fact.k!=="i64")this.error("wide-integer","Normalized negation requires BigInt.");return this.val(`(-(${v.code}))`,I64);}
+          if(inner.k!=="bin"||!["+","-","*"].includes(inner.op))this.error("wide-integer","Only signed-64 normalization of a proven integer binary operation is direct.");
+          const a=this.jsExpr(inner.l),b=this.jsExpr(inner.r);
+          if(a.fact.k!=="i64"||b.fact.k!=="i64")this.error("wide-integer","Normalized arithmetic requires BigInt operands.");
+          return this.val(`(${a.code} ${inner.op} ${b.code})`,I64);
+        }
+        if(this.aurora&&!e.optional&&e.callee.k==="name"&&e.callee.name==="Number"&&e.args.length===1&&!e.args[0].spread){
+          const v=this.positiveModulo(e.args[0].e);if(v)return v;
+          this.error("wide-integer","Number conversion is only direct for a proven normalized positive BigInt modulo.");
+        }
+        if(this.aurora&&!e.optional&&e.callee.k==="member"&&!e.callee.optional&&!e.callee.computed&&e.callee.obj.k==="arr"&&e.callee.prop.k==="str"&&e.callee.prop.v==="join"&&e.args.length===1&&!e.args[0].spread&&e.args[0].e.k==="str"&&!e.callee.obj.items.some(a=>a.spread||a.hueco)){
+          const a=e.callee.obj.items.map(x=>this.jsExpr(x.e));
+          if(a.some(v=>!["int","i64","str","bool"].includes(v.fact.k)))this.error("join-value","Only proven scalar array joins are direct.");
+          return this.val(`table.concat({ ${a.map(v=>`tostring(${v.code})`).join(", ")} }, ${this.str(e.args[0].e.v).code})`,STR);
+        }
         if(this.aurora&&!e.optional&&!e.args.some(x=>x.spread)&&e.callee.k==="member"&&!e.callee.optional&&!e.callee.computed&&e.callee.prop.k==="str"){const key=e.callee.prop.v;return this.hostCall(this.jsExpr(e.callee.obj),key,e.args.map((v,i)=>this.jsArg(v.e,key==="addEventListener"&&i===1)));}
         if (!e.optional && e.callee.k === "name" && !e.args.some(x=>x.spread)) return this.directCall(e.callee.name,e.args.map(x=>this.jsExpr(x.e)));
         return this.error("unknown-call","Host calls, receivers, callbacks and async require fidelity.");
@@ -459,7 +547,11 @@ class Emitter {
     if (names.length!==values.length || new Set(names).size!==names.length) this.error("multi-assignment","Unequal or repeated assignment targets need fidelity.");
     const binds=names.map(n=>this.writable(n));
     values.forEach((v,i)=>{if(this.aurora&&["host","maybe-str"].includes(v.fact.k))this.error("host-binding","Bind host receivers in an immutable local declaration.");const f=this.scalar(v).fact,b=binds[i];
-      if(b.stable){
+      if(b.wide){
+        if(f.k!=="i64"&&!(this.js&&f.k==="int"))this.error("wide-integer","Wide integer binding changed numeric domain.");
+        if(this.js&&f.k==="int")values[i]=this.val(this.bigCode(v),I64);
+        b.fact=I64;
+      }else if(b.stable){
         if(f.k!=="int"||f.lo<b.stable.lo||f.hi>b.stable.hi)this.error("capture-invariant","Assignment exceeds the proved captured integer invariant.");
         b.fact=b.stable;
       }else b.fact=f;});
@@ -470,9 +562,13 @@ class Emitter {
     if (names.length!==values.length || new Set(names).size!==names.length) this.error("multi-return","Missing values or multiple-return expansion needs fidelity.");
     names.forEach((n,i)=>{
       this.bind(n,this.scalar(values[i]).fact,constants[i]||values[i].fact.k==="host"||values[i].fact.k==="maybe-str");
+      if(this.aurora&&values[i].fact.k==="i64"){const b=this.scopes.at(-1)!.get(n)!;b.wide=true;}
       if(this.aurora&&!constants[i]&&values[i].fact.k==="int"){
         const invariant=this.cyclicInvariant(n,values[i].fact as Int);
         if(invariant){const b=this.scopes.at(-1)!.get(n)!;b.stable=invariant;b.fact=invariant;}
+        else if(this.js&&this.scopes.length===1&&this.capturedWrites.has(n)){
+          const b=this.scopes.at(-1)!.get(n)!;b.wide=true;b.fact=I64;values[i]=this.val(this.bigCode(values[i]),I64);
+        }
       }
     });
     if (this.js) {
@@ -672,14 +768,15 @@ class Emitter {
   private jsBody(s:JStat) { if(s.k==="block")s.body.forEach(x=>this.jsStat(x));else if(s.k==="decl")this.error("scope","Lexical declaration outside JS block is invalid.");else this.jsStat(s); }
   private scanWrites(root:unknown){
     if(!this.aurora)return;
-    const add=(name:string,value:unknown)=>{let a=this.writes.get(name);if(!a)this.writes.set(name,a=[]);a.push(value);};
-    const walk=(x:any)=>{
+    const add=(name:string,value:unknown,depth:number)=>{let a=this.writes.get(name);if(!a)this.writes.set(name,a=[]);a.push(value);if(depth>0)this.capturedWrites.add(name);};
+    const walk=(x:any,depth=0)=>{
       if(!x||typeof x!=="object")return;
+      if(x.k==="func"||x.k==="fn")depth++;
       if(x.k==="assign"){
-        if(Array.isArray(x.targets))x.targets.forEach((t:any,i:number)=>{if(t.k==="var")add(t.name,x.targets.length===x.exprs.length?x.exprs[i]:null);});
-        else if(x.target?.k==="name")add(x.target.name,x.op==="="?x.value:null);
-      }else if(x.k==="upd"&&x.e?.k==="name")add(x.e.name,null);
-      for(const child of Object.values(x))walk(child);
+        if(Array.isArray(x.targets))x.targets.forEach((t:any,i:number)=>{if(t.k==="var")add(t.name,x.targets.length===x.exprs.length?x.exprs[i]:null,depth);});
+        else if(x.target?.k==="name")add(x.target.name,x.op==="="?x.value:null,depth);
+      }else if(x.k==="upd"&&x.e?.k==="name")add(x.e.name,null,depth);
+      for(const child of Object.values(x))walk(child,depth);
     };
     walk(root);
   }

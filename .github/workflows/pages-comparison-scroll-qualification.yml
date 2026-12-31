@@ -1,7 +1,7 @@
 name: Pages comparison scroll qualification
 on:
   push:
-    branches: [preview/comparison-scroll-qualification, preview/comparison-painter-qualification, preview/readable-methods-qualification, preview/readable-parameters-qualification]
+    branches: [preview/comparison-scroll-qualification, preview/comparison-painter-qualification, preview/readable-methods-qualification, preview/readable-parameters-qualification, preview/readable-signed64-qualification]
 permissions:
   contents: read
 jobs:

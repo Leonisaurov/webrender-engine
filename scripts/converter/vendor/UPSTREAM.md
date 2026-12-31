@@ -32,3 +32,5 @@ independent.
 - Optional Aurora-specific readable method/profile source: upstream `c19959a5eac8692c7d4197ec5e264944cd516b29` (`src/readable.ts`), preserving existing async/fidelity pins.
 
 - Aurora-readable bounded parameter/cyclic-state/Canvas expression extension: upstream `e388adaa131604d66f178e1d7c06eb991da40d94` (`src/readable.ts`).
+
+- Aurora-readable signed64 capture/positive modulo/scalar text/index proof: upstream `7e258c7f11e9cc9408a958002cefaefcf4e53c18` (`src/readable.ts`).
