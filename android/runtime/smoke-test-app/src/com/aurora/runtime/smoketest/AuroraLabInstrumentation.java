@@ -460,11 +460,14 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             checkDarkAppearance(screen,null,"ddg-live-side");
             phase("ddg-live-observed");
             // Select the separately labelled, original local document. Never substitute it for the external result.
+            tapView(view(screen,"Comparison mode Aurora",Button.class));
             onMainBounded(()->examples.setSelection(2));
             waitForSurface(canvas,"Offline HTML compatibility fixture",30);
             waitForSurface(canvas,"SCRIPTLESS_CANARY",10);
             String localVisible=surfaceText(canvas);
             require(!localVisible.contains("SCRIPT_EXECUTED"),"Guest JavaScript or Lua executed in disabled target");
+            tapView(view(screen,"Comparison mode Side",Button.class));
+            waitForUi("Local reference present",()->view(screen,"Android WebView reference",WebView.class)!=null);
             WebView web=view(screen,"Android WebView reference",WebView.class);
             onMainBounded(()->require(!web.getSettings().getJavaScriptEnabled(),"Reference fixture JavaScript disabled"));
             waitLinkedScrollReady(screen,canvas,web,"ddg-local-side");
@@ -484,6 +487,34 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             WebView shared=view(screen,"Android WebView reference",WebView.class);
             onMainBounded(()->require(!shared.getSettings().getJavaScriptEnabled(),"Shared fixture scripts disabled"));
             checkDarkAppearance(screen,null,"ddg-shared-fixture");
+            // Intercept only the platform file-picker result, as an explicitly selected
+            // local synthetic HTML file. The real Activity result, ContentResolver stream,
+            // worker parsing, native rendering and reference policy remain exercised.
+            java.io.File importFile=java.io.File.createTempFile("aurora-html-import-", ".html",screen.getCacheDir());
+            try {
+                try(java.io.FileOutputStream out=new java.io.FileOutputStream(importFile)) {
+                    out.write(("<!doctype html><meta name='viewport' content='width=device-width,initial-scale=1'>"
+                        +"<h1>Private HTML import fixture</h1><p id='marker'>IMPORT_SCRIPTLESS</p>"
+                        +"<script>document.getElementById('marker').textContent='IMPORT_LEAK'</script>")
+                        .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                }
+                android.content.IntentFilter filter=new android.content.IntentFilter(Intent.ACTION_OPEN_DOCUMENT);
+                filter.addCategory(Intent.CATEGORY_OPENABLE);
+                filter.addDataType("text/html");
+                ActivityMonitor pickerMonitor=addMonitor(filter,new ActivityResult(Activity.RESULT_OK,
+                    new Intent().setData(android.net.Uri.fromFile(importFile))),true);
+                try {
+                    onMainBounded(()->examples.setSelection(4));
+                    waitForSurface(canvas,"Private HTML import fixture",30);
+                    require(pickerMonitor.getHits()==1,"HTML picker must be invoked exactly once");
+                    waitForSurface(canvas,"IMPORT_SCRIPTLESS",10);
+                    require(!surfaceText(canvas).contains("IMPORT_LEAK"),"Imported HTML page script executed");
+                    WebView imported=view(screen,"Android WebView reference",WebView.class);
+                    onMainBounded(()->require(!imported.getSettings().getJavaScriptEnabled(),"Imported reference scripts disabled"));
+                    checkDarkAppearance(screen,null,"ddg-private-import-fixture");
+                    result.putString("privateImport","AURORA_ANDROID_PRIVATE_HTML_IMPORT_OK (synthetic local file, external picker result intercepted)");
+                } finally { removeMonitor(pickerMonitor); }
+            } finally { if(!importFile.delete())importFile.deleteOnExit(); }
             result.putString("local","AURORA_ANDROID_DDG_DEFAULT_AND_LOCAL_OK");
         } catch(Throwable failure) {
             result.putString("failure",android.util.Log.getStackTraceString(failure));

@@ -40,6 +40,15 @@ cleanup() {
       else rm -f "$target"; fi
     done
   fi
+  if [[ "$suite" == ddg ]]; then
+    for name in ddg-native-home ddg-live-side ddg-offline-side ddg-offline-slider ddg-shared-fixture ddg-private-import-fixture; do
+      target="${artifact_prefix}-dark-${name}.png"
+      [[ -s "$target" ]] && continue
+      if timeout 10s adb pull "/data/local/tmp/aurora-dark-${name}.png" "$target" >/dev/null 2>&1; then
+        python3 scripts/verify-android-theme-png.py "$target" || rm -f "$target"
+      else rm -f "$target"; fi
+    done
+  fi
   [[ -s "${artifact_prefix}-final-window.png" ]] || rm -f "${artifact_prefix}-final-window.png"
   find "$output_dir" -maxdepth 1 -name "${prefix}-popup-*.png" -size 0 -delete
   { date -u; free -m; ps -eo pid,pcpu,stat,rss,comm | grep -E 'qemu-system|emulator|adb' || true; } \
@@ -148,7 +157,8 @@ if [[ "$suite" == regular || "$suite" == comparison ]]; then
 fi
 if [[ "$suite" == ddg ]]; then
   grep -Fq AURORA_ANDROID_DDG_DEFAULT_AND_LOCAL_OK "${artifact_prefix}-instrumentation.log"
-  for name in ddg-native-home ddg-live-side ddg-offline-side ddg-offline-slider ddg-shared-fixture; do
+  grep -Fq AURORA_ANDROID_PRIVATE_HTML_IMPORT_OK "${artifact_prefix}-instrumentation.log"
+  for name in ddg-native-home ddg-live-side ddg-offline-side ddg-offline-slider ddg-shared-fixture ddg-private-import-fixture; do
     target="${artifact_prefix}-dark-${name}.png"
     timeout 15s adb pull "/data/local/tmp/aurora-dark-${name}.png" "$target"
     python3 scripts/verify-android-theme-png.py "$target"
