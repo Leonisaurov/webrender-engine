@@ -149,6 +149,16 @@ jobs:
           grep -F 'CSS_BACKGROUND_TOKEN_BOUNDARIES=' css-fidelity/case-results.log
           grep -F 'PASS CSS background token-boundary production-path assertions' css-fidelity/case-results.log
           echo 'OUTCOME=PASS CASE=tests/css-background-token-boundaries.mjs' | tee -a css-fidelity/case-results.log
+      - name: Measure font shorthand production paths
+        shell: bash
+        env:
+          BASE_URL: http://127.0.0.1:3000
+        run: |
+          set -euo pipefail
+          echo 'CASE=tests/css-font-shorthand.mjs' | tee -a css-fidelity/case-results.log
+          node tests/css-font-shorthand.mjs 2>&1 | tee -a css-fidelity/case-results.log
+          grep -F 'CSS_FONT_SHORTHAND_BASELINE=' css-fidelity/case-results.log
+          echo 'OUTCOME=MEASURED CASE=tests/css-font-shorthand.mjs' | tee -a css-fidelity/case-results.log
       - name: Run custom-property production-path regressions
         env:
           BASE_URL: http://127.0.0.1:3000

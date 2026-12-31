@@ -1,0 +1,129 @@
+import pw from './cdp.mjs';
+
+const base = process.env.BASE_URL || 'http://127.0.0.1:3000';
+const browser = await pw.chromium.launch({ args: ['--no-sandbox'] });
+
+function measureFont() {
+  const properties = [
+    'font', 'font-family', 'font-size', 'font-style', 'font-weight', 'font-stretch',
+    'font-kerning', 'font-variant-caps', 'font-variant-numeric', 'line-height',
+  ];
+  const cases = {
+    basic: '16px serif',
+    ordered: 'italic 700 16px serif',
+    permuted: '700 italic 16px serif',
+    stretchWeightStyle: 'condensed 700 italic 16px serif',
+    explicitNormal: 'normal normal normal 16px serif',
+    slashTight: '16px/1.5 serif',
+    slashSpaced: '16px / 1.5 serif',
+    slashLeft: '16px /1.5 serif',
+    slashRight: '16px/ 1.5 serif',
+    calcSize: 'calc(10px + 6px)/1.5 serif',
+    calcLineHeight: '16px/calc(1 + .5) serif',
+    quotedFamily: '16px "Example Font", serif',
+    quotedComma: '16px "Example, Font", monospace',
+    missingFamily: '16px',
+    missingSize: 'italic serif',
+    duplicateStyle: 'italic oblique 16px serif',
+    duplicateWeight: '700 800 16px serif',
+    unknownBeforeSize: 'bogus 16px serif',
+    invalidSize: '-16px serif',
+    malformedSlash: '16px//1.5 serif',
+    mixedWide: 'italic inherit 16px serif',
+    initial: 'initial',
+    inherit: 'inherit',
+    unset: 'unset',
+    validVariable: 'var(--font-valid)',
+    invalidVariable: 'var(--font-invalid)',
+    missingVariableWithFallback: 'var(--font-missing, italic 16px serif)',
+  };
+  const seed = [
+    'font-size:20px', 'font-family:serif', 'font-style:normal', 'font-weight:400',
+    'font-stretch:condensed', 'font-kerning:none', 'font-variant-caps:small-caps',
+    'font-variant-numeric:tabular-nums', 'line-height:1.4',
+    '--font-valid:italic 16px serif', '--font-invalid:invalid-font-value',
+  ].join(';');
+  const result = {};
+  for (const [id, value] of Object.entries(cases)) {
+    const parent = document.createElement('div');
+    parent.style.cssText = 'font-size:24px;font-family:monospace;line-height:1.5';
+    const element = document.createElement('div');
+    parent.appendChild(element);
+    document.body.appendChild(parent);
+    element.style.cssText = seed;
+    element.style.setProperty('font', value);
+    const style = getComputedStyle(element);
+    const declared = {}, computed = {};
+    for (const property of properties) {
+      declared[property] = element.style.getPropertyValue(property);
+      computed[property] = style.getPropertyValue(property);
+    }
+    result[id] = { input: value, supports: CSS.supports('font', value), cssText: element.style.cssText, declared, computed };
+    parent.remove();
+  }
+
+  const sourceOrder = document.createElement('div');
+  sourceOrder.style.cssText = 'font:italic 700 18px/1.2 serif;font-size:22px';
+  const reverseOrder = document.createElement('div');
+  reverseOrder.style.cssText = 'font-size:22px;font:italic 700 18px/1.2 serif';
+  const priority = document.createElement('div');
+  priority.style.cssText = 'font:italic 700 18px/1.2 serif !important;font-size:22px';
+  for (const element of [sourceOrder, reverseOrder, priority]) document.body.appendChild(element);
+  const summary = element => {
+    const style = getComputedStyle(element);
+    return {
+      cssText: element.style.cssText,
+      priority: element.style.getPropertyPriority('font'),
+      fontSize: style.fontSize,
+      fontStyle: style.fontStyle,
+      fontWeight: style.fontWeight,
+      lineHeight: style.lineHeight,
+    };
+  };
+  result.cascade = { longhandAfter: summary(sourceOrder), shorthandAfter: summary(reverseOrder), important: summary(priority) };
+  const removal = document.createElement('div');
+  removal.style.cssText = 'font:italic 700 18px/1.2 serif';
+  result.cssom = {
+    before: removal.style.cssText,
+    fontRead: removal.style.getPropertyValue('font'),
+    removedSize: removal.style.removeProperty('font-size'),
+    afterSizeRemoval: removal.style.cssText,
+  };
+  return result;
+}
+
+const measure = `(${measureFont.toString()})()`;
+try {
+  const auroraPage = await browser.newPage({ viewport: { width: 640, height: 480 }, deviceScaleFactor: 1 });
+  await auroraPage.goto(`${base}/?vw=640&vh=480`, { waitUntil: 'domcontentloaded', timeout: 60000 });
+  await auroraPage.waitForFunction(() => window.__ENGINE__?.ready === true, null, { timeout: 60000 });
+  const aurora = await auroraPage.evaluate(source => {
+    const result = window.__ENGINE__.scriptRuntime.evalScript(
+      `JSON.stringify((()=>{try{return (${source})}catch(error){return {__guestError:String(error)}}})())`,
+    );
+    if (typeof result !== 'string') throw new Error('Aurora guest returned no JSON result');
+    return JSON.parse(result);
+  }, measure);
+  if (aurora?.__guestError) throw new Error(`Aurora guest failed: ${aurora.__guestError}`);
+
+  const chromiumPage = await browser.newPage({ viewport: { width: 640, height: 480 }, deviceScaleFactor: 1 });
+  await chromiumPage.goto('about:blank');
+  const chromium = await chromiumPage.evaluate(measure);
+  const keys = Object.keys(aurora ?? {});
+  if (keys.length < 20 || JSON.stringify(keys) !== JSON.stringify(Object.keys(chromium ?? {}))) {
+    throw new Error('Incomplete paired font measurements');
+  }
+  for (const key of keys) {
+    for (const side of [aurora, chromium]) {
+      const row = side[key];
+      if (key === 'cascade' || key === 'cssom') continue;
+      if (typeof row?.supports !== 'boolean' || typeof row.cssText !== 'string' || !row.declared || !row.computed) {
+        throw new Error(`Invalid measurement: ${key}`);
+      }
+    }
+  }
+  console.log('CSS_FONT_SHORTHAND_BASELINE=' + JSON.stringify({ aurora, chromium }));
+  console.log(`MEASURED CSS font shorthand: ${keys.length} paired cases`);
+} finally {
+  await browser.close();
+}
