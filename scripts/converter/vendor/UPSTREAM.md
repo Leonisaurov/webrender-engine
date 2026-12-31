@@ -30,3 +30,5 @@ and can be edited/reconverted when supported. Original source projects remain
 independent.
 
 - Optional Aurora-specific readable method/profile source: upstream `c19959a5eac8692c7d4197ec5e264944cd516b29` (`src/readable.ts`), preserving existing async/fidelity pins.
+
+- Fidelity Lua-to-JS emitter and math library: upstream `1b762ea011a42ad28e8362fe89da1c10207f430e` (`src/emit.ts` and `src/luaLibs.ts`): mutable parameter/loop-local bindings, native integer/float `math.abs` channels. Other pinned sources are unchanged.

@@ -968,7 +968,7 @@ class Translator {
         this.emit(
           this.debugFrames
             ? `const ${id} = { value: ${st}.i, identity: {} };`
-            : `const ${id} = ${st}.i;`,
+            : `let ${id} = ${st}.i;`,
         );
         this.statsConAmbito(s.body);
         this.closeScope();
@@ -1013,7 +1013,7 @@ class Translator {
           this.emit(
             this.debugFrames
               ? `const ${id} = { value: ${value}, identity: {} };`
-              : `const ${id} = ${value};`,
+              : `let ${id} = ${value};`,
           );
         });
         this.statsConAmbito(s.body);
@@ -1307,7 +1307,7 @@ class Translator {
       this.emit(
         this.debugFrames
           ? `const ${id} = { value: _$a[${i}] ?? null, identity: {} };`
-          : `const ${id} = _$a[${i}] ?? null;`,
+          : `let ${id} = _$a[${i}] ?? null;`,
       );
     });
     this.stats(f.body);
