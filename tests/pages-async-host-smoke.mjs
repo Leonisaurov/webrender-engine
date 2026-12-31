@@ -43,6 +43,7 @@ const expected = [
 const root=resolve('dist');
 const mime={'.html':'text/html','.js':'text/javascript','.css':'text/css','.wasm':'application/wasm','.json':'application/json','.svg':'image/svg+xml','.lua':'text/plain','.woff2':'font/woff2','.png':'image/png'};
 let posts=0, slowStarted=0, slowClosed=0;
+let binaryGets=0;
 const route='/webrender-engine/';
 const server=createServer(async(req,res)=>{
   try{
@@ -51,6 +52,9 @@ const server=createServer(async(req,res)=>{
       let body='';for await(const chunk of req)body+=chunk;
       assert.equal(req.method,'POST');assert.equal(req.headers['x-test'],'ok');assert.equal(body,'payload');posts++;
       res.writeHead(200,{'Content-Type':'application/json'});res.end('{"answer":42}');return;
+    }
+    if(pathname===route+'async-fixture/binary'){
+      binaryGets++;res.writeHead(200,{'Content-Type':'application/octet-stream'});res.end(Buffer.from([0,255,128,65,0,254]));return;
     }
     if(pathname===route+'async-fixture/missing'){res.writeHead(404,{'Content-Type':'text/plain'});res.end('missing');return;}
     if(pathname===route+'async-fixture/slow'){
@@ -67,10 +71,12 @@ await new Promise(r=>server.listen(0,'127.0.0.1',r));
 const base='http://127.0.0.1:'+server.address().port+route;
 const vendor='scripts/converter/vendor/';
 const prelude=await Promise.all(['jsrt.lua','jsrt-async.lua','jsrt-aurora-host.lua'].map(x=>readFile(vendor+x,'utf8')));
-const translate=js=>{
+const binaryPrelude=await readFile(vendor+'jsrt-binary.lua','utf8');
+const translate=(js,binary=false)=>{
  const t=traducir(parseJs(js),{hostAsync:true});
  assert.equal(t.requiereHostAsync,true);
- return prelude.join('\n')+'\nJ.installAuroraAsyncHost()\n'+t.lua;
+ const parts=binary?[prelude[0],binaryPrelude,...prelude.slice(1)]:prelude;
+ return parts.join('\n')+'\nJ.installAuroraAsyncHost()\n'+t.lua;
 };
 const html=(script,lang)=>'<!doctype html><html><head><meta charset="utf-8"></head><body><p id="probe">async probe</p><script'+(lang==='lua'?' type="text/lua"':'')+'>'+script+'\n</script></body></html>';
 let browser;
@@ -97,6 +103,33 @@ try{
    console.log('NATIVE_ASYNC_HOST_'+language.toUpperCase()+'_OK',expected.length,'markers');
  }
  assert.equal(posts,2,'both real native guests made actual POST through Aurora policy');
+
+ const binarySource=`
+ async function runBinary(){
+   const r=await fetch("async-fixture/binary"),c=r.clone();
+   console.log("BINARY:initial:"+r.bodyUsed+":"+c.bodyUsed);
+   const a=await r.arrayBuffer(),b=await c.arrayBuffer();
+   const x=new Uint8Array(a),y=new Uint8Array(b);
+   console.log("BINARY:bytes:"+a.byteLength+":"+x[0]+":"+x[1]+":"+x[2]+":"+x[3]+":"+x[4]+":"+x[5]);
+   x[1]=7;
+   console.log("BINARY:clone:"+b.byteLength+":"+y[1]+":"+r.bodyUsed+":"+c.bodyUsed);
+   try{r.clone()}catch(e){console.log("BINARY:clone after consume:"+e.name)}
+   try{await c.text()}catch(e){console.log("BINARY:read after consume:"+e.name)}
+   console.log("BINARY:done");
+ }
+ runBinary();
+ `;
+ const binaryExpected=['BINARY:initial:false:false','BINARY:bytes:6:0:255:128:65:0:254','BINARY:clone:6:255:true:true','BINARY:clone after consume:TypeError','BINARY:read after consume:TypeError','BINARY:done'];
+ for(const language of ['javascript','lua']){
+   await load(language==='lua'?translate(binarySource,true):binarySource,language);
+   try{await page.waitForFunction(()=>window.__ENGINE__.consoleEntries.some(e=>e.parts.map(String).join(' ').includes('BINARY:done')),null,{timeout:30000});}
+   catch(error){console.error(language,await logs());throw error;}
+   assert.deepEqual((await logs()).filter(e=>e.message.includes('BINARY:')).map(e=>e.message.slice(e.message.indexOf('BINARY:'))),binaryExpected,language+' binary trace');
+   assert.deepEqual((await logs()).filter(x=>x.level==='error'),[],language+' binary errors');
+ }
+ assert.equal(binaryGets,2,'native clone does not repeat the network request');
+ console.log('NATIVE_TRANSLATED_BINARY_FETCH_CLONE_CONSUME_ALIAS_OK',binaryExpected.length,binaryGets);
+
  // Reproduce the slow-clock race deterministically in actual guest VMs.
  // Taking >8ms for a slice is not permission to let an earlier timer overtake
  // pending strict jobs. Override only the scheduler's test clock, not guards,

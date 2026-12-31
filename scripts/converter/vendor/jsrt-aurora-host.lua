@@ -8,6 +8,15 @@ function J.installAuroraAsyncHost()
   local clear = assert(clearTimeout)
   local spawn, await, cancel = assert(task.spawn), assert(task.await), assert(task.cancel)
   local nativeFetch = assert(fetch)
+  -- Keep the native buffered Response behind closures. Binary readback does
+  -- not eagerly decode arbitrary media bytes as UTF-8 or refetch on clone.
+  local function wrapResponse(r)
+    local raw={status=r.status, statusText=r.statusText, ok=r.ok, url=r.url,
+      readText=function() return r.text() end}
+    if type(r.arrayBuffer)=="function" then raw.readBytes=function() return r.arrayBuffer() end end
+    if type(r.clone)=="function" then raw.cloneResponse=function() return wrapResponse(r.clone()) end end
+    return raw
+  end
   local function opciones(o)
     if o == nil or o == J.NULO then return nil end
     if type(o) ~= "table" then error("fetch options must be an object", 0) end
@@ -56,7 +65,7 @@ function J.installAuroraAsyncHost()
       return spawn(function()
         local ok, result = pcall(function()
           local r = await(nativeFetch(url, opts))
-          return { status = r.status, ok = r.ok, url = r.url, body = r.text() }
+          return wrapResponse(r)
         end)
         settle(ok, result)
       end)

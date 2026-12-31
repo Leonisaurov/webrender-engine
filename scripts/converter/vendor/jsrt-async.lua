@@ -322,20 +322,33 @@
   end
   local function response(raw)
     local r = J.obj("status", raw.status, "ok", raw.ok, "url", raw.url, "bodyUsed", false)
-    local function consumir(decoder)
+    if raw.statusText~=nil then r.statusText=raw.statusText end
+    local consumed=false
+    local readText=raw.readText or function() return raw.body end
+    local function consumir(reader,decoder)
       local p = nueva()
-      if r.bodyUsed then
+      if consumed then
         local _, err = pcall(J._lanzaTypeError, "body has already been consumed")
         terminar(p, false, err)
       else
-        r.bodyUsed = true
-        local ok, value = pcall(decoder, raw.body)
+        consumed,r.bodyUsed=true,true
+        local ok, value = pcall(function() return decoder(reader()) end)
         if ok then resolve(p, value) else terminar(p, false, J.errorAJS(value)) end
       end
       return p
     end
-    r.text = J.sinReceptor(function() return consumir(function(x) return x end) end)
-    r.json = J.sinReceptor(function() return consumir(J.JSON.parse) end)
+    local function identity(x) return x end
+    r.text = J.sinReceptor(function() return consumir(readText,identity) end)
+    r.json = J.sinReceptor(function() return consumir(readText,J.JSON.parse) end)
+    if type(raw.readBytes)=="function" and type(J.bufferFromBytes)=="function" then
+      r.arrayBuffer=J.sinReceptor(function() return consumir(raw.readBytes,J.bufferFromBytes) end)
+    end
+    if type(raw.cloneResponse)=="function" then
+      r.clone=J.sinReceptor(function()
+        if consumed then return J._lanzaTypeError("body has already been consumed") end
+        return response(raw.cloneResponse())
+      end)
+    end
     return r
   end
   local function request(url, options)
