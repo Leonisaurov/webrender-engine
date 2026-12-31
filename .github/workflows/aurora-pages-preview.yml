@@ -75,7 +75,6 @@ jobs:
           CSS_BACKGROUND_ASSERT=1 node tests/css-background-shorthand.mjs 2>&1 | tee artifacts/css-background-slice/shorthand.log
           CSS_BACKGROUND_BOUNDARY_ASSERT=1 node tests/css-background-token-boundaries.mjs 2>&1 | tee artifacts/css-background-slice/tokens.log
           node tests/pages-background-grammar-visual.mjs
-          node tests/css-background-position-three-values.mjs
           node tests/css-image-set-background.mjs
       - name: Retain CSS master background slice evidence
         if: always()

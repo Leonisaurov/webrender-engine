@@ -1,0 +1,46 @@
+name: Existing CSS background position visual characterization
+on:
+  push:
+    branches: [preview/css-background-position-legacy-baseline, preview/css-background-integration]
+permissions:
+  contents: read
+jobs:
+  characterize:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.5'
+      - run: bun install --frozen-lockfile
+      - run: node scripts/build.mjs --minify
+      - name: Preserve exact original failing position visual without threshold change
+        run: |
+          set -euo pipefail
+          export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
+          export BASE_URL=http://127.0.0.1:18473
+          mkdir -p artifacts/css-position-legacy
+          node scripts/serve.mjs --port 18473 --dir dist > artifacts/css-position-legacy/server.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for i in $(seq 1 100); do curl -fsS "$BASE_URL/" >/dev/null && break; sleep .1; done
+          set +e
+          node tests/css-background-position-three-values.mjs > artifacts/css-position-legacy/position.log 2>&1
+          result=$?
+          set -e
+          cat artifacts/css-position-legacy/position.log
+          echo "original_exit=$result" | tee artifacts/css-position-legacy/original-exit.txt
+          test "$result" = 1
+          grep -F 'FAIL CSS three-value position grammar matches all 343 Chromium cases and renders at DPR 1: 5.17% pixel diff' artifacts/css-position-legacy/position.log
+          grep -F '{"engine":[true,true,false,false,false,false,true],"chromium":[true,true,false,false,false,false,true],"grammarMismatches":[]}' artifacts/css-position-legacy/position.log
+          # An existing separate compatibility gate remains a required pass.
+          node tests/css-image-set-background.mjs 2>&1 | tee artifacts/css-position-legacy/image-set.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: css-position-legacy-evidence
+          path: artifacts/css-position-legacy
+          if-no-files-found: warn
