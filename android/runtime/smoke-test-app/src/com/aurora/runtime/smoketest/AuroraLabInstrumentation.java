@@ -610,6 +610,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             } finally { if(!importFile.delete())importFile.deleteOnExit(); }
             verifyNativeSvgBackground(screen,address,canvas,result);
             verifyStylesheetResourceOrigin(screen,address,canvas,result);
+            verifySignedSvgArcs(screen,address,canvas,result);
             result.putString("local","AURORA_ANDROID_DDG_DEFAULT_AND_LOCAL_OK");
         } catch(Throwable failure) {
             result.putString("failure",android.util.Log.getStackTraceString(failure));
@@ -904,6 +905,78 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                 "Native external stylesheet origin lost: native="+actual+" reference="+refColors+" requests="+correctRequests+"/"+wrongRequests);
             result.putString("stylesheetOrigin","AURORA_ANDROID_STYLESHEET_ORIGIN_OK five native layout cases and independent WebView, no decoy requests");
         }finally{stopped.set(true);documentServer.close();cssServer.close();docHost.join(1500);styleHost.join(1500);}
+    }
+
+    private static int colorDelta(int a,int b) {
+        return Math.max(Math.abs((a>>>16&255)-(b>>>16&255)),Math.max(Math.abs((a>>>8&255)-(b>>>8&255)),Math.abs((a&255)-(b&255))));
+    }
+    private int[] arcCrop(Activity owner,View surface, float density) throws Exception {
+        Rect bounds=new Rect();onMainBounded(()->setScreenBounds(surface,bounds));
+        int width=Math.round(240*density),height=Math.round(120*density);
+        int x=bounds.left+Math.round(16*density),y=bounds.top+Math.round(32*density);
+        android.graphics.Bitmap shot=getUiAutomation().takeScreenshot();
+        require(x>=0&&y>=0&&x+width<=shot.getWidth()&&y+height<=shot.getHeight()
+            &&x+width<=bounds.right&&y+height<=bounds.bottom,"SVG oracle crop must fit actual viewport");
+        int[] pixels=new int[width*height];shot.getPixels(pixels,0,width,x,y,width,height);shot.recycle();return pixels;
+    }
+    private void verifySignedSvgArcs(Activity screen,EditText address,View canvas,Bundle result)throws Exception {
+        // Exact original Linux synthetic controls, never actual DuckDuckGo artwork.
+        final String flags="<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 240 120\"><defs><marker id=\"arrow\" markerWidth=\"8\" markerHeight=\"8\" refX=\"7\" refY=\"4\" orient=\"auto\" markerUnits=\"userSpaceOnUse\"><path d=\"M0 0L8 4 0 8Z\" fill=\"#e03040\"/></marker></defs>\n<g fill=\"#3040d0\"><path d=\"M30 20 A18 18 0 0 0 12 38Z\"/></g><g transform=\"translate(55 0)\" fill=\"#45dcb4\"><path d=\"M30 20 A18 18 0 0 1 12 38Z\"/></g><g transform=\"translate(110 0)\" fill=\"#e03040\"><path d=\"M30 20 A18 18 0 1 0 12 38Z\"/></g><g transform=\"translate(165 0)\" fill=\"#f2c14e\"><path d=\"M30 20 A18 18 0 1 1 12 38Z\"/></g>\n<path d=\"M20 82 A22 12 35 0 0 66 85\" fill=\"none\" stroke=\"#3040d0\" stroke-width=\"4\" marker-end=\"url(#arrow)\"/>\n<path d=\"M86 82 A22 12 -35 0 1 132 85\" fill=\"none\" stroke=\"#45dcb4\" stroke-width=\"4\" marker-end=\"url(#arrow)\"/>\n<path d=\"M108 110 A0 10 0 0 1 152 110\" fill=\"none\" stroke=\"#3040d0\" stroke-width=\"3\"/><path d=\"M150 70 A12 10 0 1 1 150 70\" fill=\"none\" stroke=\"#e03040\" stroke-width=\"3\"/>\n<path d=\"M170 82 A8 5 35 0 1 224 90L224 106 170 106Z\" fill=\"#a0e020\"/>\n</svg>";
+        final String opacity="<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 240 120\"><defs><clipPath id=\"window\"><path clip-rule=\"evenodd\" d=\"M0 0H240V120H0Z M102 48H138V72H102Z\"/></clipPath></defs><g clip-path=\"url(#window)\"><path fill=\"#f2c14e\" fill-rule=\"evenodd\" d=\"M15 8 C40 4 46 50 74 25 S105 12 110 35 Q95 62 65 52 T15 45 Z M25 20 C38 12 44 30 33 36 Z\"/><path fill=\"#45dcb4\" d=\"M140 12 a22 12 30 0 1 42 20 22 12 30 0 1 -42 -20Z M165 10a12 18 -25 1 0 24 0 12 18 -25 1 0 -24 0Z\"/><g opacity=\".8\"><path fill=\"#3040d0\" d=\"M15 75C45 58 72 70 90 105L15 112Z\"/><path fill=\"#e03040\" d=\"M42 75a28 10 15 1 1 52 12a28 10 15 1 1 -52 -12Z\"/></g><path fill=\"#fff\" d=\"M145 65a18 18 0 1 0 36 0 18 18 0 1 0 -36 0Z\"/><path fill=\"#14213d\" d=\"M149 65a14 14 0 1 0 28 0 14 14 0 1 0 -28 0Z\"/><path fill=\"#a0e020\" d=\"M194.5 76.5c12.3.4 26.5-5.2 30.5.5s-3.5 16.5-15.5 23.5l-16.5 6.5z m5.2-.6a4.5 4.5 0 014.5 4.5 4.5 4.5 0 01-4.5-4.5z\"/></g></svg>";
+        java.net.ServerSocket hostSocket=new java.net.ServerSocket(0,4,java.net.InetAddress.getByName("127.0.0.1"));
+        java.util.concurrent.atomic.AtomicBoolean stopped=new java.util.concurrent.atomic.AtomicBoolean();
+        Thread host=localFixtureHost(hostSocket,stopped,path->{
+            if("/flags.svg".equals(path))return new LocalReply("image/svg+xml",flags);
+            if("/opacity.svg".equals(path))return new LocalReply("image/svg+xml",opacity);
+            if("/flags.html".equals(path)||"/opacity.html".equals(path)){
+                String fixture=path.startsWith("/flags")?"flags":"opacity";
+                return new LocalReply("text/html","<!doctype html><meta name='viewport' content='width=device-width,initial-scale=1'>"
+                    +"<style>body{margin:0;background:white}h1{font-size:16px;margin:0;height:24px}"
+                    +".arc{position:absolute;left:16px;top:32px;width:240px;height:120px;background:#fff url('/"+fixture+".svg') no-repeat center/100%}</style>"
+                    +"<h1>Native signed arc "+fixture+"</h1><div class='arc'></div>");
+            }
+            return null;
+        });
+        try{
+            float density=screen.getResources().getDisplayMetrics().density;
+            int width=Math.round(240*density),height=Math.round(120*density);
+            org.json.JSONArray reports=new org.json.JSONArray();
+            for(String fixture:new String[]{"flags","opacity"}){
+                tapView(view(screen,"Comparison mode Aurora",Button.class));
+                onMainBounded(()->address.setText("http://127.0.0.1:"+hostSocket.getLocalPort()+"/"+fixture+".html"));
+                onMainBounded(()->view(screen,"Compare address",Button.class).performClick());
+                waitForSurface(canvas,"Native signed arc "+fixture,30);
+                checkDarkAppearance(screen,null,"ddg-arc-"+fixture+"-native");
+                int[] actual=arcCrop(screen,canvas,density);
+                tapView(view(screen,"Comparison mode Reference",Button.class));
+                long deadline=SystemClock.uptimeMillis()+20000;
+                while(SystemClock.uptimeMillis()<deadline&&!comparisonStatus(screen,"referenceStatus").contains("Listo"))SystemClock.sleep(150);
+                require(comparisonStatus(screen,"referenceStatus").contains("Listo"),"Signed arc WebView oracle unavailable");
+                WebView reference=view(screen,"Android WebView reference",WebView.class);
+                checkDarkAppearance(screen,null,"ddg-arc-"+fixture+"-reference");
+                int[] expected=arcCrop(screen,reference,density);
+                int severe=0,interior=0,interiorErrors=0,actualColored=0,expectedColored=0;
+                for(int y=0;y<height;y++)for(int x=0;x<width;x++){
+                    int at=y*width+x,delta=colorDelta(actual[at],expected[at]);
+                    if(delta>64)severe++;
+                    if(colorDelta(actual[at],0xffffffff)>64)actualColored++;
+                    if(colorDelta(expected[at],0xffffffff)>64)expectedColored++;
+                    if(x<2||y<2||x+2>=width||y+2>=height)continue;
+                    boolean flat=true;
+                    for(int dy=-2;dy<=2&&flat;dy++)for(int dx=-2;dx<=2;dx++)
+                        if(colorDelta(expected[at],expected[(y+dy)*width+x+dx])>8){flat=false;break;}
+                    if(flat){interior++;if(delta>16)interiorErrors++;}
+                }
+                org.json.JSONObject metric=new org.json.JSONObject();
+                metric.put("fixture",fixture);metric.put("pixels",actual.length);metric.put("severeGt64",severe);
+                metric.put("flatInterior",interior);metric.put("interiorGt16",interiorErrors);
+                metric.put("actualColored",actualColored);metric.put("referenceColored",expectedColored);reports.put(metric);
+                result.putString("nativeArcReport",reports.toString());
+                require(actualColored>2000&&expectedColored>2000&&interior>10000,"Signed arc fixture must contain real geometry and independent oracle");
+                require(interiorErrors<=2 && severe<300,"Native signed arc differs from independent SVG oracle: "+metric);
+            }
+            result.putString("nativeSignedArcs","AURORA_ANDROID_NATIVE_SIGNED_ARCS_OK "+reports);
+        }finally{stopped.set(true);hostSocket.close();host.join(1500);}
     }
 
     private static boolean closeRgb(int actual,int expected,int tolerance) {
