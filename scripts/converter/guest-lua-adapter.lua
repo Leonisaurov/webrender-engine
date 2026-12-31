@@ -168,7 +168,9 @@ do
     end)
   end
   local origNew=J.nuevo
+  local ImageDataToken={};if type(J.bufferBytes)=='function'then _G.ImageData=ImageDataToken end
   function J.nuevo(C,...)
+    if C==ImageDataToken then local data,w,h=...;if select('#',...)~=3 or not J.instanceOf(data,Uint8ClampedArray) then return J._lanzaTypeError('ImageData requiere Uint8ClampedArray, ancho y alto')end;return remember(nativeWindow:createCanvasImageDataBytes(J.num(w),J.num(h),J.bufferBytes(data)),'imageData')end
     if binaryMedia and C==RegExpToken then
       local pattern,flags=...
       if type(pattern)~='string' or flags~=nil and flags~='' or select('#',...)>2 then return J._lanzaTypeError('RegExp fuera del perfil de manifest') end

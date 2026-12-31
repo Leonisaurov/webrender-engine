@@ -65,6 +65,7 @@ export class LuaCanvas2DState {
     return this.rpc(node,{op:'export'});
   }
   checkImageBytes(bytes:number){this.assertActive();if(bytes<4||this.imageBytes+bytes>LUA_CANVAS_MAX_IMAGE_BYTES)throw new Error('Lua document ImageData allocation budget exceeded');}
+  imageDataBytes(w:number,h:number,bytes:Uint8Array<ArrayBuffer>){const length=imageLength(w,h);this.checkImageBytes(length);if(bytes.byteLength!==length)throw new RangeError('ImageData RGBA byte length mismatch');const data=new LuaCanvasImageData(this,w,h,Uint8ClampedArray.from(bytes));this.imageBytes+=length;return data;}
   imageData(w:number,h:number,values?:number[]){const length=imageLength(w,h);this.checkImageBytes(length);if(values&&(values.length!==length||!values.every(v=>Number.isInteger(v)&&v>=0&&v<=255)))throw new Error('Canvas backend returned invalid RGBA data');const data=new LuaCanvasImageData(this,w,h,values?Uint8ClampedArray.from(values):new Uint8ClampedArray(length));this.imageBytes+=length;return data;}
 }
 

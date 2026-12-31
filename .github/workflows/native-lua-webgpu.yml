@@ -53,6 +53,7 @@ jobs:
           set -o pipefail
           node tests/lua-bindings.mjs 2>&1 | tee artifacts/native-lua-webgpu/idl.log
           node tests/pages-native-lua-webgpu-smoke.mjs 2>&1 | tee artifacts/native-lua-webgpu/log.txt
+          node tests/pages-webgpu-converter-smoke.mjs 2>&1 | tee artifacts/native-lua-webgpu/converter.log
           node tests/pages-native-lua-webgl-smoke.mjs
           node tests/pages-webgl-converter-smoke.mjs 2>&1 | tee artifacts/native-lua-webgpu/gl-comparison.log
           node tests/pages-native-lua-canvas-smoke.mjs

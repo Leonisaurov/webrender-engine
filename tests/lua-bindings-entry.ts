@@ -18,7 +18,7 @@ import {
 
 const interfacesByName = new Map(AURORA_WEB_IDL.map(iface => [iface.name, iface]));
 const knownTypes = new Set<WebIDLTypeName>([
-  'CanvasContext?','WebGLContext','WebGLResource','WebGLArgument','WebGPUResource',
+  'CanvasContext?','WebGLContext','WebGLResource','WebGLArgument','WebGPUResource','CanvasRGBABytes',
   'AudioContext','AudioNode','AudioParam','AudioBuffer','AudioBuffer?','AudioAwaitable','AudioPCMBytes',
   'Base64LoopResult','Base64LoopText',
   'MediaSource','SourceBuffer','SourceBuffer?','SourceBufferList','MediaTimeRanges','BinaryMediaString',
@@ -34,7 +34,7 @@ const knownTypes = new Set<WebIDLTypeName>([
   'sequence<DOMRectReadOnly>', 'sequence<DOMString>', 'sequence<sequence<DOMString>>',
 ]);
 const argumentTypes = new Set<WebIDLTypeName>([
-  'WebGLArgument','WebGPUResource',
+  'WebGLArgument','WebGPUResource','CanvasRGBABytes',
   'AudioNode','AudioBuffer?','AudioPCMBytes',
   'HostRegexText',
   'Base64LoopText',

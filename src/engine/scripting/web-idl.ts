@@ -8,7 +8,7 @@ import { CANVAS_METHODS, CANVAS_PROPS } from '../graphics/lua-canvas2d-profile';
 
 export type WebIDLTypeName =
   | 'AudioContext' | 'AudioNode' | 'AudioParam' | 'AudioBuffer' | 'AudioBuffer?' | 'AudioAwaitable' | 'AudioPCMBytes'
-  | 'CanvasContext?' | 'WebGLContext' | 'WebGLResource' | 'WebGLArgument' | 'WebGPUResource'
+  | 'CanvasContext?' | 'WebGLContext' | 'WebGLResource' | 'WebGLArgument' | 'WebGPUResource' | 'CanvasRGBABytes'
   | 'void' | 'any' | 'boolean' | 'byte' | 'unsigned short' | 'unsigned long' | 'long' | 'double' | 'Function'
   | 'DOMString' | 'DOMString?' | 'Node' | 'Node?' | 'NodeOrDOMString' | 'Element' | 'Element?' | 'DocumentFragment'
   | 'Document' | 'Document?' | 'HTMLMediaElement' | 'MediaError?' | 'MediaSource' | 'SourceBuffer' | 'SourceBuffer?' | 'SourceBufferList' | 'MediaTimeRanges' | 'BinaryMediaString' | 'Base64LoopText' | 'Base64LoopResult' | 'TextTrackList' | 'TextTrack?' | 'TextTrackCueList?' | 'TextTrackCue?' | 'HTMLCanvasElement' | 'CanvasRenderingContext2D?' | 'LocalTimeSnapshot' | 'HostRegexText' | 'CanvasStyle' | 'CanvasGradient' | 'CanvasImageData' | 'CanvasPixelData' | 'CanvasMatrix' | 'CanvasPixelSequence' | 'sequence<unsigned long>' | 'DOMRectReadOnly' | 'DOMTokenList' | 'DOMStringMap' | 'CSSStyleDeclaration' | 'Storage' | 'Location' | 'URL' | 'URLSearchParams' | 'FormData' | 'ValidityState' | 'Performance' | 'MediaQueryList'
@@ -506,6 +506,7 @@ export const AURORA_WEB_IDL: readonly WebIDLInterface[] = [
       op('localTime','Window.localTime','LocalTimeSnapshot'),
       op('regexTest','Window.regexTest','boolean',arg('profile','HostRegexText'),arg('input','HostRegexText')),
       op('regexReplace','Window.regexReplace','DOMString',arg('profile','HostRegexText'),arg('input','HostRegexText'),arg('replacement','HostRegexText')),
+      op('createCanvasImageDataBytes','Window.createCanvasImageDataBytes','CanvasImageData',arg('width','unsigned long'),arg('height','unsigned long'),arg('bytes','CanvasRGBABytes')),
       op('getWebGPU','Window.getWebGPU','WebGPUResource'),
       op('isWebAudioAvailable','Window.isWebAudioAvailable','boolean'),
       op('analyzeAudioFloat32','Window.analyzeAudioFloat32','double',arg('bytes','AudioPCMBytes'),arg('start','unsigned long'),arg('end','unsigned long'),arg('mode','DOMString')),

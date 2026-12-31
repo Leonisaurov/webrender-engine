@@ -2533,6 +2533,9 @@ export class LuaScriptRuntime implements LuaBindingContext {
           return values;
         }finally{module._lua_settop(state,top);}
       }
+      case 'CanvasRGBABytes':
+        if(luaType!==LUA_TSTRING)throw new Error('ImageData requires raw RGBA bytes');
+        return this.readLuaBinaryString(state,index,MAX_LUA_MEDIA_APPEND_BYTES);
       case 'AudioPCMBytes':
         if(luaType!==LUA_TSTRING)throw new Error('Audio operation requires exact raw PCM or encoded byte string');
         return this.readLuaBinaryString(state,index,MAX_LUA_MEDIA_APPEND_BYTES);

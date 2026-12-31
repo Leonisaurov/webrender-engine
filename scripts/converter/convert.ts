@@ -1,3 +1,4 @@
+import {hasWebGPUProfile,translateWebGPU} from './webgpu-profile.ts';
 import {hasWebGLProfile,translateWebGL} from './webgl-profile.ts';
 import {convertAudioBundle} from './audio-profile.ts';
 import {hasAdaptiveManifestProfile,translateAdaptiveManifest} from './adaptive-profile.ts';
@@ -403,11 +404,11 @@ export function convert(source:string,from:Language,strategy:Strategy='fidelity'
     code='// Generado por Seis tonos · necesita el runtime LuaHost de Aurora.\n(()=>{\n'+output.replace(signature,'function main(')+'\n__AuroraConvertedLuaRun(main);\n})();\n';
     language='javascript';runtime='seis-lua-js-v1';
   }else if(from==='javascript'){
-    const program=parseJs(source),adaptive=hasAdaptiveManifestProfile(program),webgl=hasWebGLProfile(program);
-    const result=webgl?translateWebGL(program):adaptive?translateAdaptiveManifest(program):checkJs(program);
+    const program=parseJs(source),adaptive=hasAdaptiveManifestProfile(program),webgl=hasWebGLProfile(program),webgpu=hasWebGPUProfile(program);
+    const result=webgpu?translateWebGPU(program):webgl?translateWebGL(program):adaptive?translateAdaptiveManifest(program):checkJs(program);
     const async=result.requiereAsync||adaptive&&result.requiereHostAsync;
     code='-- Generado por Seis tonos · necesita el prelude J de Aurora.\n'+(async?'J.installAuroraAsyncHost()\n':'')+result.lua;
-    language='lua';runtime=(adaptive||webgl)?(async?'seis-js-lua-async-binary-v1':'seis-js-lua-binary-v1'):(async?'seis-js-lua-async-v1':'seis-js-lua-v1');
+    language='lua';runtime=(adaptive||webgl||webgpu)?(async?'seis-js-lua-async-binary-v1':'seis-js-lua-binary-v1'):(async?'seis-js-lua-async-v1':'seis-js-lua-v1');
   }else fail('Lenguaje no admitido.');
   if(code.length>(from==='lua'?LUA_FIDELITY_RESULT_LIMIT:RESULT_LIMIT)||/<\/script\b/i.test(code))fail('La salida no cabe en un script seguro de la vista.');
   return {code,language,runtime,strategy};

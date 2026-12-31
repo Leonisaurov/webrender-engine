@@ -1229,6 +1229,7 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
   'LocalTimeSnapshot.hours': target=>requireLocalTime(target).hours,
   'LocalTimeSnapshot.minutes': target=>requireLocalTime(target).minutes,
   'LocalTimeSnapshot.seconds': target=>requireLocalTime(target).seconds,
+  'Window.createCanvasImageDataBytes':(_target,args,context)=>context.canvas2d.imageDataBytes(Number(args[0]),Number(args[1]),args[2] as Uint8Array<ArrayBuffer>),
   'Window.getWebGPU':(_target,_args,context)=>context.canvas2d.gpu().root,
   'Window.isWebAudioAvailable':(_target,_args,context)=>context.audio.available(),
   'Window.analyzeAudioFloat32':(_target,args,context)=>context.audio.analyzeFloat32(args[0] as Uint8Array<ArrayBuffer>,Number(args[1]),Number(args[2]),String(args[3])),
