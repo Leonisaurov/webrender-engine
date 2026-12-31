@@ -3950,12 +3950,19 @@ end
 
 function MET_STR.startsWith(s, t, pos)
   t = J.str(t)
-  local n = cpLen(s)
   local f = enteroInf(pos)
-  if f == -INF then f = 0 end
+  if #t == 0 then return true end
+  if f == INF then return false end
   if f < 0 then f = 0 end
-  if f > n then f = n end
-  return cpSub(s, math.floor(f), math.floor(f) + cpLen(t)) == t
+  -- Walk only to the requested codepoint, then compare the exact prefix.
+  -- Preserve malformed-byte segmentation at the endpoint; a partial UTF-8
+  -- codepoint is not a match. Never build a table of the entire receiver.
+  local i, n = 1, #s
+  while f > 0 and i <= n do i = i + largoSec(s, i); f = f - 1 end
+  local fin = i + #t
+  if fin > n + 1 or string.sub(s, i, fin - 1) ~= t then return false end
+  while i < fin do i = i + largoSec(s, i) end
+  return i == fin
 end
 
 function MET_STR.endsWith(s, t, hasta)
