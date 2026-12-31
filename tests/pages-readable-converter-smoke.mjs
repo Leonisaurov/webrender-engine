@@ -203,10 +203,10 @@ end)`});
  for(const id of ['clavopolis','pollito','buscaminas','sunnyCluck','canvasLab','runes','counter','grid']){
    await load(id);await ready();const original=await state();
    const runWorker=(source,from,strategy)=>page.evaluate(({source,from,strategy})=>new Promise((resolve,reject)=>{
-     const start=performance.now(),worker=new Worker(new URL('pages-converter-worker.js',location.href),{type:'module'});
+     const start=performance.now(),worker=new Worker(new URL('assets/pages-converter-worker.js',location.href),{type:'module'});
      const timer=setTimeout(()=>{worker.terminate();reject(Error('Worker exceeded 5 second compilation budget'));},5000);
      worker.onmessage=e=>{clearTimeout(timer);worker.terminate();resolve({...e.data,elapsedMs:performance.now()-start});};
-     worker.onerror=e=>{clearTimeout(timer);worker.terminate();reject(Error(e.message));};
+     worker.onerror=e=>{clearTimeout(timer);worker.terminate();reject(Error('Production Worker load failed: '+(e.message||e.filename||'no browser error detail')));};
      worker.postMessage({source,from,strategy});
    }),{source,from,strategy});
    const readableResult=await runWorker(original.lua,'lua','readable'),fidelityResult=await runWorker(original.lua,'lua','fidelity');
