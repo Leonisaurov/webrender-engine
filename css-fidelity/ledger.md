@@ -565,3 +565,48 @@ Local lightweight checks passed: inventory generation/check, evidence regenerati
 - Preserve the earlier Android instrumentation failure and same-checkout retry from CSS-1E-Q (workflow `52829601406`, retry job `163709331780`, artifact `18294699311`) separately; a successful later gate does not establish its root cause or erase the incident.
 
 No new CSS property, value family, API, or logical shorthand behavior was introduced. Existing CSS-1A through CSS-1E behavior remains covered by the successful exact candidate. CSS-1F is bounded to the selected physical box families; border/background/font/grid and broad cascade consolidation remain later work. Do not claim complete shorthand or CSS conformance.
+
+## Phase XVI-CSS-1G — Physical border shorthand and longhand fidelity
+
+### Checkpoint and branch coordination
+
+- Foundation/main: `8fcc3f17b4af3e30f375fb623f7a76d5a68f193a`.
+- Starting CSS branch head: `ac7c9063c6996ddc14e5dffff61c9a90757869b6`; PR #7 was open, draft, and based on `main`.
+- The current JavaScript branch was independently observed at `b717da4c7645c20dcb26b33c4bb9424c6e736ca2`; no JavaScript branch or runtime adapter was modified. CSS changes are in `values.ts`, `styledecl.ts`, `supports.ts`, and `cascade.ts`; they do not change public signatures or guest wrapper contracts.
+- Qualified executable candidate: `00d608c34c8cc660d906bbaac1b1e96fb06006b4`.
+- Evidence-only follow-up pending: this ledger/evidence update. The candidate above is the exact source revision measured by CSS workflow `52893569121`.
+
+### Production findings and corrections
+
+The pre-fix paired baseline was run `52890747002`, artifact `18299297012`, on checkout `1d8c2941ff63a463277fd3a418c84fd9769931c5`. The fixture used the Aurora production guest and a separate Chromium 158 page. It confirmed the following source hypotheses:
+
+- Unknown tokens were ignored by the physical `border` component loop, so an invalid later `border` replaced a prior valid declaration. Side shorthands treated arbitrary unrecognized tokens as color.
+- Duplicate width/style/color components were accepted and the later token overwrote the prior component.
+- Width parsing recognized only a small unit list: `2pt` was measured as `3px` in Aurora versus `2px` in Chromium; `.125in` was `3px` versus `12px`.
+- Invalid five-component border width was retained and expanded through a generic fallback rather than rejected.
+- Replacing a `Map` entry did not move it to its later declaration position; `border` followed by `border-top` followed by `border` left the top side at the earlier side shorthand in Aurora.
+- The all-sides `border` shorthand did not reset existing `border-image-*` longhands. Individual side, width, style, and color shorthands correctly preserve border-image and remain controls.
+- CSSOM synthesized border reads and static shorthand component removal were incomplete.
+
+The selected physical border family now shares CSS-owned recognition and expansion in `values.ts`; stylesheet validation, `InlineStyleDeclaration`, and both CSS.supports dispatch paths use that grammar. It validates width/style/color categories with the existing length and color machinery, rejects unknown and duplicate components atomically, expands one-to-four component subshorthands, retains deferred var() values for computed-time validation, and applies border-image initial values only for `border` (including CSS-wide `border` values). Inline declaration writes move existing physical declaration keys to the later source-order position. CSSOM component reads and static width/side removal decompose existing border declarations while preserving the unaffected components.
+
+The first post-fix run found another confirmed baseline defect: physical border-width initial values were set to `0px`, while the normative initial is `medium`. With a visible style, Chromium resolves this to `3px`; Aurora returned `0px` after an invalid declaration or width removal. The physical border-width initial values are now `medium`. Focused tests confirm invalid 5-component declarations preserve an earlier `8px`; after removing explicit width from a solid border, computed width is `3px`; removing one side resets that side while preserving other sides.
+
+### Case evidence and normative sources
+
+The corrected exact-candidate CSS run `52893569121` passed on checkout `00d608c34c8cc660d906bbaac1b1e96fb06006b4` and published artifact `18300770800`. It built Aurora, passed deterministic inventory and evidence checks, ran the existing CSS regression fixtures, executed `tests/css-border-shorthands.mjs` with required assertions, and ran the 13-case paired differential corpus. The new case `physical-border-shorthand-validation-cascade` measured matching typed expected/Aurora/Chromium values for invalid declaration recovery, supported physical width units, later shorthand source order, border-image reset, CSS.supports, and invalid five-component recovery. The focused border fixture passed its component arity, invalid-value, cascade, priority, CSSOM, reset, variable, and support assertions. The final runner reported 13 measured cases: 12 `PASS`, one existing text/SVG case `UNASSERTED`, zero `FAIL`, zero skips, and zero harness failures.
+
+The pre-fix measurements remain in workflow `52890747002` and its log/artifact. The first post-fix attempts are retained in Actions history and were not semantic conformance results: `52892272447` exposed the initial-width defect and fixture assumptions; `52892523588` stopped at generated README digest drift; `52892685508` measured all cases but had an incorrect expected value for invalid five-component width following valid `8px`; `52892966374` measured all cases but its new matrix dimension was not in the supported dimension schema; `52893252368` measured all cases but the workflow artifact guard still expected 12 instead of 13. These issues were corrected without suppressing runner or artifact checks. The successful exact-candidate run above includes the repaired expectations, supported dimensions, and 13-case artifact guard.
+
+Normative reference: CSS Backgrounds and Borders Level 3, pinned CSSWG revision `af9dbf9145b90082c69d4f2becfdd2a6dda8a59c`, `#border-shorthands` and `#border-width`. Pinned WPT revision `542a238f92a317d1c6bb0e4a172f8d75904b3435`: `css/css-borders/parsing/border-invalid.html`, `border-width-invalid.html`, `border-width-shorthand.html`, and `css/css-borders/border-image-slice-shorthand-reset.html` are faithfully adapted in the Aurora production-path fixture; `border-shorthand.html` was consulted as reference only. No upstream WPT testharness file is claimed as directly executed. WPT attribution/license terms remain in the generated README.
+
+Persistent evidence is now **24 cases and 55 assertion groups** across the unchanged **4,842 matrix rows**. Inventory remains **538 records**: 376 property records and 162 non-property surfaces (297 canonical longhands, 73 shorthands, 3 aliases, 2 draft properties, and 1 extra recognition key). The derived matrix contains 28 scoped `PARTIAL` rows and 4,814 `UNTESTED` rows, with 147 stale source-linked subcases; no full border family is promoted to `QUALIFIED`. The new evidence record `current:run-52893569121:physical-border-shorthands` records typed after measurements and representative before/after findings. The existing text/SVG unasserted and fractional geometry diagnostic remain intact.
+
+### Cumulative controls and retained incidents
+
+- CSS-1F follow-up workflows `52888037924` (Core/Lua, 31/31 jobs) and `52888037944` (Android) completed successfully after the earlier coordinator checkpoint; preserve the separate historical Chromium startup and Android instrumentation incidents described above.
+- CSS-1G exact candidate CSS: `52893569121`, artifact `18300770800`, checkout `00d608c34c8cc660d906bbaac1b1e96fb06006b4`.
+- PR synthetic checkout: `d628594f82b641eda6e954404a211a5857e16ae0`, associated with candidate head `00d608c34c8cc660d906bbaac1b1e96fb06006b4`. PR CSS `52893575981`, Graphics `52893576014`, and Media `52893576068` passed. Core/Lua `52893575970` completed with 31/31 jobs successful, including typecheck and production build. Android `52893575992` completed successfully on the same synthetic checkout; its artifact is `18301285916`, browser regressions reported 152/152 passing, and native instrumentation emitted `QUICKJS_INSTRUMENTATION_OK`.
+- Do not treat the later ledger/evidence revision as the independently qualified executable candidate unless its own workflow proves that checkout. No CSS source or test expectation was changed after the successful candidate run.
+
+CSS-1G is complete for the selected physical border declarations. Remaining work belongs in later phases: border-radius, standalone border-image parsing/painting, full logical-border consolidation, advanced painting, and broader shorthand/cascade coverage. No property, API, or value family was added.

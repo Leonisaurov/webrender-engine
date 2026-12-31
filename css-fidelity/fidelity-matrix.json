@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "sourceDigest": "e377d55f6d71fc9dcb2f1756d8ba3b77b41254496d6007923383ee98334ca999",
-  "evidenceCaseCount": 23,
-  "assertionCount": 50,
+  "evidenceCaseCount": 24,
+  "assertionCount": 55,
   "dimensions": [
     "parse-validation",
     "css-supports",
@@ -5340,8 +5340,61 @@
     {
       "inventoryId": "canonical-longhand:border-image-outset",
       "dimension": "computed-value",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52893569121.physical-border-image-reset",
+          "caseId": "current:run-52893569121:physical-border-shorthands",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "borderResets": {
+              "source": "none",
+              "slice": "100%",
+              "width": "1",
+              "outset": "0",
+              "repeat": "stretch"
+            },
+            "borderInitialResetsSource": "none",
+            "sideAndComponentShorthandsPreserveSource": true,
+            "invalidBorderPreservesPriorImage": true
+          },
+          "observed": {
+            "before": {
+              "borderAfterImageDeclaration": "Aurora retained gradient source and slice=25%",
+              "chromium": "initial border-image values"
+            },
+            "aurora": {
+              "borderResets": {
+                "source": "none",
+                "slice": "100%",
+                "width": "1",
+                "outset": "0",
+                "repeat": "stretch"
+              },
+              "borderInitialResetsSource": "none",
+              "sideAndComponentShorthandsPreserveSource": true,
+              "invalidBorderPreservesPriorImage": true
+            },
+            "chromium": {
+              "borderResets": {
+                "source": "none",
+                "slice": "100%",
+                "width": "1",
+                "outset": "0",
+                "repeat": "stretch"
+              },
+              "borderInitialResetsSource": "none",
+              "sideAndComponentShorthandsPreserveSource": true,
+              "invalidBorderPreservesPriorImage": true
+            }
+          },
+          "limitations": [
+            "Does not qualify independent border-image parsing or painting."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -5421,8 +5474,61 @@
     {
       "inventoryId": "canonical-longhand:border-image-repeat",
       "dimension": "computed-value",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52893569121.physical-border-image-reset",
+          "caseId": "current:run-52893569121:physical-border-shorthands",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "borderResets": {
+              "source": "none",
+              "slice": "100%",
+              "width": "1",
+              "outset": "0",
+              "repeat": "stretch"
+            },
+            "borderInitialResetsSource": "none",
+            "sideAndComponentShorthandsPreserveSource": true,
+            "invalidBorderPreservesPriorImage": true
+          },
+          "observed": {
+            "before": {
+              "borderAfterImageDeclaration": "Aurora retained gradient source and slice=25%",
+              "chromium": "initial border-image values"
+            },
+            "aurora": {
+              "borderResets": {
+                "source": "none",
+                "slice": "100%",
+                "width": "1",
+                "outset": "0",
+                "repeat": "stretch"
+              },
+              "borderInitialResetsSource": "none",
+              "sideAndComponentShorthandsPreserveSource": true,
+              "invalidBorderPreservesPriorImage": true
+            },
+            "chromium": {
+              "borderResets": {
+                "source": "none",
+                "slice": "100%",
+                "width": "1",
+                "outset": "0",
+                "repeat": "stretch"
+              },
+              "borderInitialResetsSource": "none",
+              "sideAndComponentShorthandsPreserveSource": true,
+              "invalidBorderPreservesPriorImage": true
+            }
+          },
+          "limitations": [
+            "Does not qualify independent border-image parsing or painting."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -5502,8 +5608,61 @@
     {
       "inventoryId": "canonical-longhand:border-image-slice",
       "dimension": "computed-value",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52893569121.physical-border-image-reset",
+          "caseId": "current:run-52893569121:physical-border-shorthands",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "borderResets": {
+              "source": "none",
+              "slice": "100%",
+              "width": "1",
+              "outset": "0",
+              "repeat": "stretch"
+            },
+            "borderInitialResetsSource": "none",
+            "sideAndComponentShorthandsPreserveSource": true,
+            "invalidBorderPreservesPriorImage": true
+          },
+          "observed": {
+            "before": {
+              "borderAfterImageDeclaration": "Aurora retained gradient source and slice=25%",
+              "chromium": "initial border-image values"
+            },
+            "aurora": {
+              "borderResets": {
+                "source": "none",
+                "slice": "100%",
+                "width": "1",
+                "outset": "0",
+                "repeat": "stretch"
+              },
+              "borderInitialResetsSource": "none",
+              "sideAndComponentShorthandsPreserveSource": true,
+              "invalidBorderPreservesPriorImage": true
+            },
+            "chromium": {
+              "borderResets": {
+                "source": "none",
+                "slice": "100%",
+                "width": "1",
+                "outset": "0",
+                "repeat": "stretch"
+              },
+              "borderInitialResetsSource": "none",
+              "sideAndComponentShorthandsPreserveSource": true,
+              "invalidBorderPreservesPriorImage": true
+            }
+          },
+          "limitations": [
+            "Does not qualify independent border-image parsing or painting."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -5583,8 +5742,61 @@
     {
       "inventoryId": "canonical-longhand:border-image-source",
       "dimension": "computed-value",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52893569121.physical-border-image-reset",
+          "caseId": "current:run-52893569121:physical-border-shorthands",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "borderResets": {
+              "source": "none",
+              "slice": "100%",
+              "width": "1",
+              "outset": "0",
+              "repeat": "stretch"
+            },
+            "borderInitialResetsSource": "none",
+            "sideAndComponentShorthandsPreserveSource": true,
+            "invalidBorderPreservesPriorImage": true
+          },
+          "observed": {
+            "before": {
+              "borderAfterImageDeclaration": "Aurora retained gradient source and slice=25%",
+              "chromium": "initial border-image values"
+            },
+            "aurora": {
+              "borderResets": {
+                "source": "none",
+                "slice": "100%",
+                "width": "1",
+                "outset": "0",
+                "repeat": "stretch"
+              },
+              "borderInitialResetsSource": "none",
+              "sideAndComponentShorthandsPreserveSource": true,
+              "invalidBorderPreservesPriorImage": true
+            },
+            "chromium": {
+              "borderResets": {
+                "source": "none",
+                "slice": "100%",
+                "width": "1",
+                "outset": "0",
+                "repeat": "stretch"
+              },
+              "borderInitialResetsSource": "none",
+              "sideAndComponentShorthandsPreserveSource": true,
+              "invalidBorderPreservesPriorImage": true
+            }
+          },
+          "limitations": [
+            "Does not qualify independent border-image parsing or painting."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -5664,8 +5876,61 @@
     {
       "inventoryId": "canonical-longhand:border-image-width",
       "dimension": "computed-value",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52893569121.physical-border-image-reset",
+          "caseId": "current:run-52893569121:physical-border-shorthands",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "borderResets": {
+              "source": "none",
+              "slice": "100%",
+              "width": "1",
+              "outset": "0",
+              "repeat": "stretch"
+            },
+            "borderInitialResetsSource": "none",
+            "sideAndComponentShorthandsPreserveSource": true,
+            "invalidBorderPreservesPriorImage": true
+          },
+          "observed": {
+            "before": {
+              "borderAfterImageDeclaration": "Aurora retained gradient source and slice=25%",
+              "chromium": "initial border-image values"
+            },
+            "aurora": {
+              "borderResets": {
+                "source": "none",
+                "slice": "100%",
+                "width": "1",
+                "outset": "0",
+                "repeat": "stretch"
+              },
+              "borderInitialResetsSource": "none",
+              "sideAndComponentShorthandsPreserveSource": true,
+              "invalidBorderPreservesPriorImage": true
+            },
+            "chromium": {
+              "borderResets": {
+                "source": "none",
+                "slice": "100%",
+                "width": "1",
+                "outset": "0",
+                "repeat": "stretch"
+              },
+              "borderInitialResetsSource": "none",
+              "sideAndComponentShorthandsPreserveSource": true,
+              "invalidBorderPreservesPriorImage": true
+            }
+          },
+          "limitations": [
+            "Does not qualify independent border-image parsing or painting."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -6951,8 +7216,64 @@
     {
       "inventoryId": "canonical-longhand:border-top-color",
       "dimension": "cascade-precedence",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52893569121.physical-border-cascade",
+          "caseId": "current:run-52893569121:physical-border-shorthands",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "laterBorderOverridesEarlierSide": {
+              "width": "3px",
+              "style": "double",
+              "color": "rgb(0, 128, 0)"
+            },
+            "importantSideWins": {
+              "width": "2px",
+              "style": "dashed"
+            },
+            "invalidFiveAfterValidWidth": "8px"
+          },
+          "observed": {
+            "before": {
+              "laterBorderLeftTopWas": {
+                "width": "2px",
+                "style": "dashed"
+              },
+              "fiveComponentBorderWidthOverwrote": "8px"
+            },
+            "aurora": {
+              "laterBorderOverridesEarlierSide": {
+                "width": "3px",
+                "style": "double",
+                "color": "rgb(0, 128, 0)"
+              },
+              "importantSideWins": {
+                "width": "2px",
+                "style": "dashed"
+              },
+              "invalidFiveAfterValidWidth": "8px"
+            },
+            "chromium": {
+              "laterBorderOverridesEarlierSide": {
+                "width": "3px",
+                "style": "double",
+                "color": "rgb(0, 128, 0)"
+              },
+              "importantSideWins": {
+                "width": "2px",
+                "style": "dashed"
+              },
+              "invalidFiveAfterValidWidth": "8px"
+            }
+          },
+          "limitations": [
+            "No general cascade layer or shorthand-family qualification."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -6960,8 +7281,84 @@
     {
       "inventoryId": "canonical-longhand:border-top-color",
       "dimension": "computed-value",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52893569121.physical-border-cssom",
+          "caseId": "current:run-52893569121:physical-border-shorthands",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "inlineReads": {
+              "border": "2pt solid red",
+              "borderWidth": "2pt",
+              "borderTop": "2pt solid red",
+              "borderTopWidth": "2pt",
+              "camelCase": "2pt"
+            },
+            "removeBorderWidth": {
+              "returned": "",
+              "remainingWidth": "3px",
+              "remainingStyle": "solid"
+            },
+            "removeBorderTop": {
+              "topWidth": "0px",
+              "topStyle": "none",
+              "rightWidth": "1px"
+            }
+          },
+          "observed": {
+            "before": {
+              "borderWidthRead": "",
+              "borderTopRead": "",
+              "borderTopWidthRead": "3px",
+              "removeBorderWidthLeftTheOriginalShorthand": true
+            },
+            "aurora": {
+              "inlineReads": {
+                "border": "2pt solid red",
+                "borderWidth": "2pt",
+                "borderTop": "2pt solid red",
+                "borderTopWidth": "2pt",
+                "camelCase": "2pt"
+              },
+              "removeBorderWidth": {
+                "returned": "",
+                "remainingWidth": "3px",
+                "remainingStyle": "solid"
+              },
+              "removeBorderTop": {
+                "topWidth": "0px",
+                "topStyle": "none",
+                "rightWidth": "1px"
+              }
+            },
+            "chromium": {
+              "inlineReads": {
+                "border": "2pt solid red",
+                "borderWidth": "2pt",
+                "borderTop": "2pt solid red",
+                "borderTopWidth": "2pt",
+                "camelCase": "2pt"
+              },
+              "removeBorderWidth": {
+                "returned": "",
+                "remainingWidth": "3px",
+                "remainingStyle": "solid"
+              },
+              "removeBorderTop": {
+                "topWidth": "0px",
+                "topStyle": "none",
+                "rightWidth": "1px"
+              }
+            }
+          },
+          "limitations": [
+            "Only static, selected declarations and removals; deferred CSSOM shorthand synthesis remains limited."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -7023,8 +7420,52 @@
     {
       "inventoryId": "canonical-longhand:border-top-color",
       "dimension": "parse-validation",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52893569121.physical-border-declaration-validation",
+          "caseId": "current:run-52893569121:physical-border-shorthands",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "invalidTrailingBorderPreservesPrior": "7px solid red",
+            "invalidSidePreservesPrior": "7px solid red",
+            "fiveComponentLonghandsRejected": true,
+            "duplicateGrammarComponentsRejected": true,
+            "negativeBorderWidthRejected": true,
+            "unitWidths": {
+              "2pt": "2px",
+              ".125in": "12px",
+              "3em": "60px",
+              "calc(1px + 2px)": "3px"
+            }
+          },
+          "observed": {
+            "before": {
+              "invalidTrailingBorder": "2px definitely-not-a-color",
+              "invalidSide": "3px solid definitely-not-a-color",
+              "duplicate": "accepted as 2px dashed blue",
+              "fiveComponentBorderWidth": "five values retained and expanded as 0px"
+            },
+            "afterAurora": {
+              "invalidTrailingBorder": "7px solid red",
+              "invalidSide": "7px solid red",
+              "duplicate": "declaration discarded",
+              "fiveComponentBorderWidth": "invalid declaration discarded; valid earlier value retained"
+            },
+            "afterChromium": {
+              "invalidTrailingBorder": "7px solid red",
+              "invalidSide": "7px solid red",
+              "duplicate": "declaration discarded",
+              "fiveComponentBorderWidth": "invalid declaration discarded; valid earlier value retained"
+            }
+          },
+          "limitations": [
+            "Selected physical border grammar and listed values only; no blanket border family qualification."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -7194,8 +7635,64 @@
     {
       "inventoryId": "canonical-longhand:border-top-style",
       "dimension": "cascade-precedence",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52893569121.physical-border-cascade",
+          "caseId": "current:run-52893569121:physical-border-shorthands",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "laterBorderOverridesEarlierSide": {
+              "width": "3px",
+              "style": "double",
+              "color": "rgb(0, 128, 0)"
+            },
+            "importantSideWins": {
+              "width": "2px",
+              "style": "dashed"
+            },
+            "invalidFiveAfterValidWidth": "8px"
+          },
+          "observed": {
+            "before": {
+              "laterBorderLeftTopWas": {
+                "width": "2px",
+                "style": "dashed"
+              },
+              "fiveComponentBorderWidthOverwrote": "8px"
+            },
+            "aurora": {
+              "laterBorderOverridesEarlierSide": {
+                "width": "3px",
+                "style": "double",
+                "color": "rgb(0, 128, 0)"
+              },
+              "importantSideWins": {
+                "width": "2px",
+                "style": "dashed"
+              },
+              "invalidFiveAfterValidWidth": "8px"
+            },
+            "chromium": {
+              "laterBorderOverridesEarlierSide": {
+                "width": "3px",
+                "style": "double",
+                "color": "rgb(0, 128, 0)"
+              },
+              "importantSideWins": {
+                "width": "2px",
+                "style": "dashed"
+              },
+              "invalidFiveAfterValidWidth": "8px"
+            }
+          },
+          "limitations": [
+            "No general cascade layer or shorthand-family qualification."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -7203,8 +7700,84 @@
     {
       "inventoryId": "canonical-longhand:border-top-style",
       "dimension": "computed-value",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52893569121.physical-border-cssom",
+          "caseId": "current:run-52893569121:physical-border-shorthands",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "inlineReads": {
+              "border": "2pt solid red",
+              "borderWidth": "2pt",
+              "borderTop": "2pt solid red",
+              "borderTopWidth": "2pt",
+              "camelCase": "2pt"
+            },
+            "removeBorderWidth": {
+              "returned": "",
+              "remainingWidth": "3px",
+              "remainingStyle": "solid"
+            },
+            "removeBorderTop": {
+              "topWidth": "0px",
+              "topStyle": "none",
+              "rightWidth": "1px"
+            }
+          },
+          "observed": {
+            "before": {
+              "borderWidthRead": "",
+              "borderTopRead": "",
+              "borderTopWidthRead": "3px",
+              "removeBorderWidthLeftTheOriginalShorthand": true
+            },
+            "aurora": {
+              "inlineReads": {
+                "border": "2pt solid red",
+                "borderWidth": "2pt",
+                "borderTop": "2pt solid red",
+                "borderTopWidth": "2pt",
+                "camelCase": "2pt"
+              },
+              "removeBorderWidth": {
+                "returned": "",
+                "remainingWidth": "3px",
+                "remainingStyle": "solid"
+              },
+              "removeBorderTop": {
+                "topWidth": "0px",
+                "topStyle": "none",
+                "rightWidth": "1px"
+              }
+            },
+            "chromium": {
+              "inlineReads": {
+                "border": "2pt solid red",
+                "borderWidth": "2pt",
+                "borderTop": "2pt solid red",
+                "borderTopWidth": "2pt",
+                "camelCase": "2pt"
+              },
+              "removeBorderWidth": {
+                "returned": "",
+                "remainingWidth": "3px",
+                "remainingStyle": "solid"
+              },
+              "removeBorderTop": {
+                "topWidth": "0px",
+                "topStyle": "none",
+                "rightWidth": "1px"
+              }
+            }
+          },
+          "limitations": [
+            "Only static, selected declarations and removals; deferred CSSOM shorthand synthesis remains limited."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -7266,8 +7839,52 @@
     {
       "inventoryId": "canonical-longhand:border-top-style",
       "dimension": "parse-validation",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52893569121.physical-border-declaration-validation",
+          "caseId": "current:run-52893569121:physical-border-shorthands",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "invalidTrailingBorderPreservesPrior": "7px solid red",
+            "invalidSidePreservesPrior": "7px solid red",
+            "fiveComponentLonghandsRejected": true,
+            "duplicateGrammarComponentsRejected": true,
+            "negativeBorderWidthRejected": true,
+            "unitWidths": {
+              "2pt": "2px",
+              ".125in": "12px",
+              "3em": "60px",
+              "calc(1px + 2px)": "3px"
+            }
+          },
+          "observed": {
+            "before": {
+              "invalidTrailingBorder": "2px definitely-not-a-color",
+              "invalidSide": "3px solid definitely-not-a-color",
+              "duplicate": "accepted as 2px dashed blue",
+              "fiveComponentBorderWidth": "five values retained and expanded as 0px"
+            },
+            "afterAurora": {
+              "invalidTrailingBorder": "7px solid red",
+              "invalidSide": "7px solid red",
+              "duplicate": "declaration discarded",
+              "fiveComponentBorderWidth": "invalid declaration discarded; valid earlier value retained"
+            },
+            "afterChromium": {
+              "invalidTrailingBorder": "7px solid red",
+              "invalidSide": "7px solid red",
+              "duplicate": "declaration discarded",
+              "fiveComponentBorderWidth": "invalid declaration discarded; valid earlier value retained"
+            }
+          },
+          "limitations": [
+            "Selected physical border grammar and listed values only; no blanket border family qualification."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -7275,8 +7892,64 @@
     {
       "inventoryId": "canonical-longhand:border-top-width",
       "dimension": "cascade-precedence",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52893569121.physical-border-cascade",
+          "caseId": "current:run-52893569121:physical-border-shorthands",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "laterBorderOverridesEarlierSide": {
+              "width": "3px",
+              "style": "double",
+              "color": "rgb(0, 128, 0)"
+            },
+            "importantSideWins": {
+              "width": "2px",
+              "style": "dashed"
+            },
+            "invalidFiveAfterValidWidth": "8px"
+          },
+          "observed": {
+            "before": {
+              "laterBorderLeftTopWas": {
+                "width": "2px",
+                "style": "dashed"
+              },
+              "fiveComponentBorderWidthOverwrote": "8px"
+            },
+            "aurora": {
+              "laterBorderOverridesEarlierSide": {
+                "width": "3px",
+                "style": "double",
+                "color": "rgb(0, 128, 0)"
+              },
+              "importantSideWins": {
+                "width": "2px",
+                "style": "dashed"
+              },
+              "invalidFiveAfterValidWidth": "8px"
+            },
+            "chromium": {
+              "laterBorderOverridesEarlierSide": {
+                "width": "3px",
+                "style": "double",
+                "color": "rgb(0, 128, 0)"
+              },
+              "importantSideWins": {
+                "width": "2px",
+                "style": "dashed"
+              },
+              "invalidFiveAfterValidWidth": "8px"
+            }
+          },
+          "limitations": [
+            "No general cascade layer or shorthand-family qualification."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -7284,8 +7957,84 @@
     {
       "inventoryId": "canonical-longhand:border-top-width",
       "dimension": "computed-value",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52893569121.physical-border-cssom",
+          "caseId": "current:run-52893569121:physical-border-shorthands",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "inlineReads": {
+              "border": "2pt solid red",
+              "borderWidth": "2pt",
+              "borderTop": "2pt solid red",
+              "borderTopWidth": "2pt",
+              "camelCase": "2pt"
+            },
+            "removeBorderWidth": {
+              "returned": "",
+              "remainingWidth": "3px",
+              "remainingStyle": "solid"
+            },
+            "removeBorderTop": {
+              "topWidth": "0px",
+              "topStyle": "none",
+              "rightWidth": "1px"
+            }
+          },
+          "observed": {
+            "before": {
+              "borderWidthRead": "",
+              "borderTopRead": "",
+              "borderTopWidthRead": "3px",
+              "removeBorderWidthLeftTheOriginalShorthand": true
+            },
+            "aurora": {
+              "inlineReads": {
+                "border": "2pt solid red",
+                "borderWidth": "2pt",
+                "borderTop": "2pt solid red",
+                "borderTopWidth": "2pt",
+                "camelCase": "2pt"
+              },
+              "removeBorderWidth": {
+                "returned": "",
+                "remainingWidth": "3px",
+                "remainingStyle": "solid"
+              },
+              "removeBorderTop": {
+                "topWidth": "0px",
+                "topStyle": "none",
+                "rightWidth": "1px"
+              }
+            },
+            "chromium": {
+              "inlineReads": {
+                "border": "2pt solid red",
+                "borderWidth": "2pt",
+                "borderTop": "2pt solid red",
+                "borderTopWidth": "2pt",
+                "camelCase": "2pt"
+              },
+              "removeBorderWidth": {
+                "returned": "",
+                "remainingWidth": "3px",
+                "remainingStyle": "solid"
+              },
+              "removeBorderTop": {
+                "topWidth": "0px",
+                "topStyle": "none",
+                "rightWidth": "1px"
+              }
+            }
+          },
+          "limitations": [
+            "Only static, selected declarations and removals; deferred CSSOM shorthand synthesis remains limited."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -7347,8 +8096,52 @@
     {
       "inventoryId": "canonical-longhand:border-top-width",
       "dimension": "parse-validation",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52893569121.physical-border-declaration-validation",
+          "caseId": "current:run-52893569121:physical-border-shorthands",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "invalidTrailingBorderPreservesPrior": "7px solid red",
+            "invalidSidePreservesPrior": "7px solid red",
+            "fiveComponentLonghandsRejected": true,
+            "duplicateGrammarComponentsRejected": true,
+            "negativeBorderWidthRejected": true,
+            "unitWidths": {
+              "2pt": "2px",
+              ".125in": "12px",
+              "3em": "60px",
+              "calc(1px + 2px)": "3px"
+            }
+          },
+          "observed": {
+            "before": {
+              "invalidTrailingBorder": "2px definitely-not-a-color",
+              "invalidSide": "3px solid definitely-not-a-color",
+              "duplicate": "accepted as 2px dashed blue",
+              "fiveComponentBorderWidth": "five values retained and expanded as 0px"
+            },
+            "afterAurora": {
+              "invalidTrailingBorder": "7px solid red",
+              "invalidSide": "7px solid red",
+              "duplicate": "declaration discarded",
+              "fiveComponentBorderWidth": "invalid declaration discarded; valid earlier value retained"
+            },
+            "afterChromium": {
+              "invalidTrailingBorder": "7px solid red",
+              "invalidSide": "7px solid red",
+              "duplicate": "declaration discarded",
+              "fiveComponentBorderWidth": "invalid declaration discarded; valid earlier value retained"
+            }
+          },
+          "limitations": [
+            "Selected physical border grammar and listed values only; no blanket border family qualification."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -36481,6 +37274,257 @@
     {
       "inventoryId": "shorthand:border",
       "dimension": "cascade-precedence",
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52893569121.physical-border-cascade",
+          "caseId": "current:run-52893569121:physical-border-shorthands",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "laterBorderOverridesEarlierSide": {
+              "width": "3px",
+              "style": "double",
+              "color": "rgb(0, 128, 0)"
+            },
+            "importantSideWins": {
+              "width": "2px",
+              "style": "dashed"
+            },
+            "invalidFiveAfterValidWidth": "8px"
+          },
+          "observed": {
+            "before": {
+              "laterBorderLeftTopWas": {
+                "width": "2px",
+                "style": "dashed"
+              },
+              "fiveComponentBorderWidthOverwrote": "8px"
+            },
+            "aurora": {
+              "laterBorderOverridesEarlierSide": {
+                "width": "3px",
+                "style": "double",
+                "color": "rgb(0, 128, 0)"
+              },
+              "importantSideWins": {
+                "width": "2px",
+                "style": "dashed"
+              },
+              "invalidFiveAfterValidWidth": "8px"
+            },
+            "chromium": {
+              "laterBorderOverridesEarlierSide": {
+                "width": "3px",
+                "style": "double",
+                "color": "rgb(0, 128, 0)"
+              },
+              "importantSideWins": {
+                "width": "2px",
+                "style": "dashed"
+              },
+              "invalidFiveAfterValidWidth": "8px"
+            }
+          },
+          "limitations": [
+            "No general cascade layer or shorthand-family qualification."
+          ]
+        }
+      ],
+      "historicalSubcases": [],
+      "staleSubcases": [],
+      "reasons": []
+    },
+    {
+      "inventoryId": "shorthand:border",
+      "dimension": "computed-value",
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52893569121.physical-border-image-reset",
+          "caseId": "current:run-52893569121:physical-border-shorthands",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "borderResets": {
+              "source": "none",
+              "slice": "100%",
+              "width": "1",
+              "outset": "0",
+              "repeat": "stretch"
+            },
+            "borderInitialResetsSource": "none",
+            "sideAndComponentShorthandsPreserveSource": true,
+            "invalidBorderPreservesPriorImage": true
+          },
+          "observed": {
+            "before": {
+              "borderAfterImageDeclaration": "Aurora retained gradient source and slice=25%",
+              "chromium": "initial border-image values"
+            },
+            "aurora": {
+              "borderResets": {
+                "source": "none",
+                "slice": "100%",
+                "width": "1",
+                "outset": "0",
+                "repeat": "stretch"
+              },
+              "borderInitialResetsSource": "none",
+              "sideAndComponentShorthandsPreserveSource": true,
+              "invalidBorderPreservesPriorImage": true
+            },
+            "chromium": {
+              "borderResets": {
+                "source": "none",
+                "slice": "100%",
+                "width": "1",
+                "outset": "0",
+                "repeat": "stretch"
+              },
+              "borderInitialResetsSource": "none",
+              "sideAndComponentShorthandsPreserveSource": true,
+              "invalidBorderPreservesPriorImage": true
+            }
+          },
+          "limitations": [
+            "Does not qualify independent border-image parsing or painting."
+          ]
+        },
+        {
+          "assertionId": "current.run-52893569121.physical-border-cssom",
+          "caseId": "current:run-52893569121:physical-border-shorthands",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "inlineReads": {
+              "border": "2pt solid red",
+              "borderWidth": "2pt",
+              "borderTop": "2pt solid red",
+              "borderTopWidth": "2pt",
+              "camelCase": "2pt"
+            },
+            "removeBorderWidth": {
+              "returned": "",
+              "remainingWidth": "3px",
+              "remainingStyle": "solid"
+            },
+            "removeBorderTop": {
+              "topWidth": "0px",
+              "topStyle": "none",
+              "rightWidth": "1px"
+            }
+          },
+          "observed": {
+            "before": {
+              "borderWidthRead": "",
+              "borderTopRead": "",
+              "borderTopWidthRead": "3px",
+              "removeBorderWidthLeftTheOriginalShorthand": true
+            },
+            "aurora": {
+              "inlineReads": {
+                "border": "2pt solid red",
+                "borderWidth": "2pt",
+                "borderTop": "2pt solid red",
+                "borderTopWidth": "2pt",
+                "camelCase": "2pt"
+              },
+              "removeBorderWidth": {
+                "returned": "",
+                "remainingWidth": "3px",
+                "remainingStyle": "solid"
+              },
+              "removeBorderTop": {
+                "topWidth": "0px",
+                "topStyle": "none",
+                "rightWidth": "1px"
+              }
+            },
+            "chromium": {
+              "inlineReads": {
+                "border": "2pt solid red",
+                "borderWidth": "2pt",
+                "borderTop": "2pt solid red",
+                "borderTopWidth": "2pt",
+                "camelCase": "2pt"
+              },
+              "removeBorderWidth": {
+                "returned": "",
+                "remainingWidth": "3px",
+                "remainingStyle": "solid"
+              },
+              "removeBorderTop": {
+                "topWidth": "0px",
+                "topStyle": "none",
+                "rightWidth": "1px"
+              }
+            }
+          },
+          "limitations": [
+            "Only static, selected declarations and removals; deferred CSSOM shorthand synthesis remains limited."
+          ]
+        }
+      ],
+      "historicalSubcases": [],
+      "staleSubcases": [],
+      "reasons": []
+    },
+    {
+      "inventoryId": "shorthand:border",
+      "dimension": "css-supports",
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52893569121.physical-border-css-supports",
+          "caseId": "current:run-52893569121:physical-border-shorthands",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "invalidColorToken": false,
+            "duplicateWidth": false,
+            "fiveWidthComponents": false,
+            "negativeWidth": false,
+            "percentageWidth": false,
+            "validCalc": true,
+            "validVar": true
+          },
+          "observed": {
+            "aurora": {
+              "invalidColorToken": false,
+              "duplicateWidth": false,
+              "fiveWidthComponents": false,
+              "negativeWidth": false,
+              "percentageWidth": false,
+              "validCalc": true,
+              "validVar": true
+            },
+            "chromium": {
+              "invalidColorToken": false,
+              "duplicateWidth": false,
+              "fiveWidthComponents": false,
+              "negativeWidth": false,
+              "percentageWidth": false,
+              "validCalc": true,
+              "validVar": true
+            }
+          },
+          "limitations": [
+            "Selected parsing cases only; computed-time substituted validity is recorded separately."
+          ]
+        }
+      ],
+      "historicalSubcases": [],
+      "staleSubcases": [],
+      "reasons": []
+    },
+    {
+      "inventoryId": "shorthand:border",
+      "dimension": "dynamic-behavior",
       "status": "UNTESTED",
       "currentSubcases": [],
       "historicalSubcases": [],
@@ -36489,33 +37533,6 @@
     },
     {
       "inventoryId": "shorthand:border",
-      "dimension": "computed-value",
-      "status": "UNTESTED",
-      "currentSubcases": [],
-      "historicalSubcases": [],
-      "staleSubcases": [],
-      "reasons": []
-    },
-    {
-      "inventoryId": "shorthand:border",
-      "dimension": "css-supports",
-      "status": "UNTESTED",
-      "currentSubcases": [],
-      "historicalSubcases": [],
-      "staleSubcases": [],
-      "reasons": []
-    },
-    {
-      "inventoryId": "shorthand:border",
-      "dimension": "dynamic-behavior",
-      "status": "UNTESTED",
-      "currentSubcases": [],
-      "historicalSubcases": [],
-      "staleSubcases": [],
-      "reasons": []
-    },
-    {
-      "inventoryId": "shorthand:border",
       "dimension": "inheritance-defaults",
       "status": "UNTESTED",
       "currentSubcases": [],
@@ -36553,8 +37570,52 @@
     {
       "inventoryId": "shorthand:border",
       "dimension": "parse-validation",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52893569121.physical-border-declaration-validation",
+          "caseId": "current:run-52893569121:physical-border-shorthands",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "invalidTrailingBorderPreservesPrior": "7px solid red",
+            "invalidSidePreservesPrior": "7px solid red",
+            "fiveComponentLonghandsRejected": true,
+            "duplicateGrammarComponentsRejected": true,
+            "negativeBorderWidthRejected": true,
+            "unitWidths": {
+              "2pt": "2px",
+              ".125in": "12px",
+              "3em": "60px",
+              "calc(1px + 2px)": "3px"
+            }
+          },
+          "observed": {
+            "before": {
+              "invalidTrailingBorder": "2px definitely-not-a-color",
+              "invalidSide": "3px solid definitely-not-a-color",
+              "duplicate": "accepted as 2px dashed blue",
+              "fiveComponentBorderWidth": "five values retained and expanded as 0px"
+            },
+            "afterAurora": {
+              "invalidTrailingBorder": "7px solid red",
+              "invalidSide": "7px solid red",
+              "duplicate": "declaration discarded",
+              "fiveComponentBorderWidth": "invalid declaration discarded; valid earlier value retained"
+            },
+            "afterChromium": {
+              "invalidTrailingBorder": "7px solid red",
+              "invalidSide": "7px solid red",
+              "duplicate": "declaration discarded",
+              "fiveComponentBorderWidth": "invalid declaration discarded; valid earlier value retained"
+            }
+          },
+          "limitations": [
+            "Selected physical border grammar and listed values only; no blanket border family qualification."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -37138,8 +38199,84 @@
     {
       "inventoryId": "shorthand:border-color",
       "dimension": "computed-value",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52893569121.physical-border-cssom",
+          "caseId": "current:run-52893569121:physical-border-shorthands",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "inlineReads": {
+              "border": "2pt solid red",
+              "borderWidth": "2pt",
+              "borderTop": "2pt solid red",
+              "borderTopWidth": "2pt",
+              "camelCase": "2pt"
+            },
+            "removeBorderWidth": {
+              "returned": "",
+              "remainingWidth": "3px",
+              "remainingStyle": "solid"
+            },
+            "removeBorderTop": {
+              "topWidth": "0px",
+              "topStyle": "none",
+              "rightWidth": "1px"
+            }
+          },
+          "observed": {
+            "before": {
+              "borderWidthRead": "",
+              "borderTopRead": "",
+              "borderTopWidthRead": "3px",
+              "removeBorderWidthLeftTheOriginalShorthand": true
+            },
+            "aurora": {
+              "inlineReads": {
+                "border": "2pt solid red",
+                "borderWidth": "2pt",
+                "borderTop": "2pt solid red",
+                "borderTopWidth": "2pt",
+                "camelCase": "2pt"
+              },
+              "removeBorderWidth": {
+                "returned": "",
+                "remainingWidth": "3px",
+                "remainingStyle": "solid"
+              },
+              "removeBorderTop": {
+                "topWidth": "0px",
+                "topStyle": "none",
+                "rightWidth": "1px"
+              }
+            },
+            "chromium": {
+              "inlineReads": {
+                "border": "2pt solid red",
+                "borderWidth": "2pt",
+                "borderTop": "2pt solid red",
+                "borderTopWidth": "2pt",
+                "camelCase": "2pt"
+              },
+              "removeBorderWidth": {
+                "returned": "",
+                "remainingWidth": "3px",
+                "remainingStyle": "solid"
+              },
+              "removeBorderTop": {
+                "topWidth": "0px",
+                "topStyle": "none",
+                "rightWidth": "1px"
+              }
+            }
+          },
+          "limitations": [
+            "Only static, selected declarations and removals; deferred CSSOM shorthand synthesis remains limited."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -37147,8 +38284,48 @@
     {
       "inventoryId": "shorthand:border-color",
       "dimension": "css-supports",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52893569121.physical-border-css-supports",
+          "caseId": "current:run-52893569121:physical-border-shorthands",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "invalidColorToken": false,
+            "duplicateWidth": false,
+            "fiveWidthComponents": false,
+            "negativeWidth": false,
+            "percentageWidth": false,
+            "validCalc": true,
+            "validVar": true
+          },
+          "observed": {
+            "aurora": {
+              "invalidColorToken": false,
+              "duplicateWidth": false,
+              "fiveWidthComponents": false,
+              "negativeWidth": false,
+              "percentageWidth": false,
+              "validCalc": true,
+              "validVar": true
+            },
+            "chromium": {
+              "invalidColorToken": false,
+              "duplicateWidth": false,
+              "fiveWidthComponents": false,
+              "negativeWidth": false,
+              "percentageWidth": false,
+              "validCalc": true,
+              "validVar": true
+            }
+          },
+          "limitations": [
+            "Selected parsing cases only; computed-time substituted validity is recorded separately."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -37201,8 +38378,52 @@
     {
       "inventoryId": "shorthand:border-color",
       "dimension": "parse-validation",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52893569121.physical-border-declaration-validation",
+          "caseId": "current:run-52893569121:physical-border-shorthands",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "invalidTrailingBorderPreservesPrior": "7px solid red",
+            "invalidSidePreservesPrior": "7px solid red",
+            "fiveComponentLonghandsRejected": true,
+            "duplicateGrammarComponentsRejected": true,
+            "negativeBorderWidthRejected": true,
+            "unitWidths": {
+              "2pt": "2px",
+              ".125in": "12px",
+              "3em": "60px",
+              "calc(1px + 2px)": "3px"
+            }
+          },
+          "observed": {
+            "before": {
+              "invalidTrailingBorder": "2px definitely-not-a-color",
+              "invalidSide": "3px solid definitely-not-a-color",
+              "duplicate": "accepted as 2px dashed blue",
+              "fiveComponentBorderWidth": "five values retained and expanded as 0px"
+            },
+            "afterAurora": {
+              "invalidTrailingBorder": "7px solid red",
+              "invalidSide": "7px solid red",
+              "duplicate": "declaration discarded",
+              "fiveComponentBorderWidth": "invalid declaration discarded; valid earlier value retained"
+            },
+            "afterChromium": {
+              "invalidTrailingBorder": "7px solid red",
+              "invalidSide": "7px solid red",
+              "duplicate": "declaration discarded",
+              "fiveComponentBorderWidth": "invalid declaration discarded; valid earlier value retained"
+            }
+          },
+          "limitations": [
+            "Selected physical border grammar and listed values only; no blanket border family qualification."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -38029,8 +39250,84 @@
     {
       "inventoryId": "shorthand:border-style",
       "dimension": "computed-value",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52893569121.physical-border-cssom",
+          "caseId": "current:run-52893569121:physical-border-shorthands",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "inlineReads": {
+              "border": "2pt solid red",
+              "borderWidth": "2pt",
+              "borderTop": "2pt solid red",
+              "borderTopWidth": "2pt",
+              "camelCase": "2pt"
+            },
+            "removeBorderWidth": {
+              "returned": "",
+              "remainingWidth": "3px",
+              "remainingStyle": "solid"
+            },
+            "removeBorderTop": {
+              "topWidth": "0px",
+              "topStyle": "none",
+              "rightWidth": "1px"
+            }
+          },
+          "observed": {
+            "before": {
+              "borderWidthRead": "",
+              "borderTopRead": "",
+              "borderTopWidthRead": "3px",
+              "removeBorderWidthLeftTheOriginalShorthand": true
+            },
+            "aurora": {
+              "inlineReads": {
+                "border": "2pt solid red",
+                "borderWidth": "2pt",
+                "borderTop": "2pt solid red",
+                "borderTopWidth": "2pt",
+                "camelCase": "2pt"
+              },
+              "removeBorderWidth": {
+                "returned": "",
+                "remainingWidth": "3px",
+                "remainingStyle": "solid"
+              },
+              "removeBorderTop": {
+                "topWidth": "0px",
+                "topStyle": "none",
+                "rightWidth": "1px"
+              }
+            },
+            "chromium": {
+              "inlineReads": {
+                "border": "2pt solid red",
+                "borderWidth": "2pt",
+                "borderTop": "2pt solid red",
+                "borderTopWidth": "2pt",
+                "camelCase": "2pt"
+              },
+              "removeBorderWidth": {
+                "returned": "",
+                "remainingWidth": "3px",
+                "remainingStyle": "solid"
+              },
+              "removeBorderTop": {
+                "topWidth": "0px",
+                "topStyle": "none",
+                "rightWidth": "1px"
+              }
+            }
+          },
+          "limitations": [
+            "Only static, selected declarations and removals; deferred CSSOM shorthand synthesis remains limited."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -38038,8 +39335,48 @@
     {
       "inventoryId": "shorthand:border-style",
       "dimension": "css-supports",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52893569121.physical-border-css-supports",
+          "caseId": "current:run-52893569121:physical-border-shorthands",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "invalidColorToken": false,
+            "duplicateWidth": false,
+            "fiveWidthComponents": false,
+            "negativeWidth": false,
+            "percentageWidth": false,
+            "validCalc": true,
+            "validVar": true
+          },
+          "observed": {
+            "aurora": {
+              "invalidColorToken": false,
+              "duplicateWidth": false,
+              "fiveWidthComponents": false,
+              "negativeWidth": false,
+              "percentageWidth": false,
+              "validCalc": true,
+              "validVar": true
+            },
+            "chromium": {
+              "invalidColorToken": false,
+              "duplicateWidth": false,
+              "fiveWidthComponents": false,
+              "negativeWidth": false,
+              "percentageWidth": false,
+              "validCalc": true,
+              "validVar": true
+            }
+          },
+          "limitations": [
+            "Selected parsing cases only; computed-time substituted validity is recorded separately."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -38092,8 +39429,52 @@
     {
       "inventoryId": "shorthand:border-style",
       "dimension": "parse-validation",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52893569121.physical-border-declaration-validation",
+          "caseId": "current:run-52893569121:physical-border-shorthands",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "invalidTrailingBorderPreservesPrior": "7px solid red",
+            "invalidSidePreservesPrior": "7px solid red",
+            "fiveComponentLonghandsRejected": true,
+            "duplicateGrammarComponentsRejected": true,
+            "negativeBorderWidthRejected": true,
+            "unitWidths": {
+              "2pt": "2px",
+              ".125in": "12px",
+              "3em": "60px",
+              "calc(1px + 2px)": "3px"
+            }
+          },
+          "observed": {
+            "before": {
+              "invalidTrailingBorder": "2px definitely-not-a-color",
+              "invalidSide": "3px solid definitely-not-a-color",
+              "duplicate": "accepted as 2px dashed blue",
+              "fiveComponentBorderWidth": "five values retained and expanded as 0px"
+            },
+            "afterAurora": {
+              "invalidTrailingBorder": "7px solid red",
+              "invalidSide": "7px solid red",
+              "duplicate": "declaration discarded",
+              "fiveComponentBorderWidth": "invalid declaration discarded; valid earlier value retained"
+            },
+            "afterChromium": {
+              "invalidTrailingBorder": "7px solid red",
+              "invalidSide": "7px solid red",
+              "duplicate": "declaration discarded",
+              "fiveComponentBorderWidth": "invalid declaration discarded; valid earlier value retained"
+            }
+          },
+          "limitations": [
+            "Selected physical border grammar and listed values only; no blanket border family qualification."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -38182,8 +39563,64 @@
     {
       "inventoryId": "shorthand:border-width",
       "dimension": "cascade-precedence",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52893569121.physical-border-cascade",
+          "caseId": "current:run-52893569121:physical-border-shorthands",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "laterBorderOverridesEarlierSide": {
+              "width": "3px",
+              "style": "double",
+              "color": "rgb(0, 128, 0)"
+            },
+            "importantSideWins": {
+              "width": "2px",
+              "style": "dashed"
+            },
+            "invalidFiveAfterValidWidth": "8px"
+          },
+          "observed": {
+            "before": {
+              "laterBorderLeftTopWas": {
+                "width": "2px",
+                "style": "dashed"
+              },
+              "fiveComponentBorderWidthOverwrote": "8px"
+            },
+            "aurora": {
+              "laterBorderOverridesEarlierSide": {
+                "width": "3px",
+                "style": "double",
+                "color": "rgb(0, 128, 0)"
+              },
+              "importantSideWins": {
+                "width": "2px",
+                "style": "dashed"
+              },
+              "invalidFiveAfterValidWidth": "8px"
+            },
+            "chromium": {
+              "laterBorderOverridesEarlierSide": {
+                "width": "3px",
+                "style": "double",
+                "color": "rgb(0, 128, 0)"
+              },
+              "importantSideWins": {
+                "width": "2px",
+                "style": "dashed"
+              },
+              "invalidFiveAfterValidWidth": "8px"
+            }
+          },
+          "limitations": [
+            "No general cascade layer or shorthand-family qualification."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -38191,8 +39628,84 @@
     {
       "inventoryId": "shorthand:border-width",
       "dimension": "computed-value",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52893569121.physical-border-cssom",
+          "caseId": "current:run-52893569121:physical-border-shorthands",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "inlineReads": {
+              "border": "2pt solid red",
+              "borderWidth": "2pt",
+              "borderTop": "2pt solid red",
+              "borderTopWidth": "2pt",
+              "camelCase": "2pt"
+            },
+            "removeBorderWidth": {
+              "returned": "",
+              "remainingWidth": "3px",
+              "remainingStyle": "solid"
+            },
+            "removeBorderTop": {
+              "topWidth": "0px",
+              "topStyle": "none",
+              "rightWidth": "1px"
+            }
+          },
+          "observed": {
+            "before": {
+              "borderWidthRead": "",
+              "borderTopRead": "",
+              "borderTopWidthRead": "3px",
+              "removeBorderWidthLeftTheOriginalShorthand": true
+            },
+            "aurora": {
+              "inlineReads": {
+                "border": "2pt solid red",
+                "borderWidth": "2pt",
+                "borderTop": "2pt solid red",
+                "borderTopWidth": "2pt",
+                "camelCase": "2pt"
+              },
+              "removeBorderWidth": {
+                "returned": "",
+                "remainingWidth": "3px",
+                "remainingStyle": "solid"
+              },
+              "removeBorderTop": {
+                "topWidth": "0px",
+                "topStyle": "none",
+                "rightWidth": "1px"
+              }
+            },
+            "chromium": {
+              "inlineReads": {
+                "border": "2pt solid red",
+                "borderWidth": "2pt",
+                "borderTop": "2pt solid red",
+                "borderTopWidth": "2pt",
+                "camelCase": "2pt"
+              },
+              "removeBorderWidth": {
+                "returned": "",
+                "remainingWidth": "3px",
+                "remainingStyle": "solid"
+              },
+              "removeBorderTop": {
+                "topWidth": "0px",
+                "topStyle": "none",
+                "rightWidth": "1px"
+              }
+            }
+          },
+          "limitations": [
+            "Only static, selected declarations and removals; deferred CSSOM shorthand synthesis remains limited."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -38200,8 +39713,48 @@
     {
       "inventoryId": "shorthand:border-width",
       "dimension": "css-supports",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52893569121.physical-border-css-supports",
+          "caseId": "current:run-52893569121:physical-border-shorthands",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "invalidColorToken": false,
+            "duplicateWidth": false,
+            "fiveWidthComponents": false,
+            "negativeWidth": false,
+            "percentageWidth": false,
+            "validCalc": true,
+            "validVar": true
+          },
+          "observed": {
+            "aurora": {
+              "invalidColorToken": false,
+              "duplicateWidth": false,
+              "fiveWidthComponents": false,
+              "negativeWidth": false,
+              "percentageWidth": false,
+              "validCalc": true,
+              "validVar": true
+            },
+            "chromium": {
+              "invalidColorToken": false,
+              "duplicateWidth": false,
+              "fiveWidthComponents": false,
+              "negativeWidth": false,
+              "percentageWidth": false,
+              "validCalc": true,
+              "validVar": true
+            }
+          },
+          "limitations": [
+            "Selected parsing cases only; computed-time substituted validity is recorded separately."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -38254,8 +39807,52 @@
     {
       "inventoryId": "shorthand:border-width",
       "dimension": "parse-validation",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52893569121.physical-border-declaration-validation",
+          "caseId": "current:run-52893569121:physical-border-shorthands",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "invalidTrailingBorderPreservesPrior": "7px solid red",
+            "invalidSidePreservesPrior": "7px solid red",
+            "fiveComponentLonghandsRejected": true,
+            "duplicateGrammarComponentsRejected": true,
+            "negativeBorderWidthRejected": true,
+            "unitWidths": {
+              "2pt": "2px",
+              ".125in": "12px",
+              "3em": "60px",
+              "calc(1px + 2px)": "3px"
+            }
+          },
+          "observed": {
+            "before": {
+              "invalidTrailingBorder": "2px definitely-not-a-color",
+              "invalidSide": "3px solid definitely-not-a-color",
+              "duplicate": "accepted as 2px dashed blue",
+              "fiveComponentBorderWidth": "five values retained and expanded as 0px"
+            },
+            "afterAurora": {
+              "invalidTrailingBorder": "7px solid red",
+              "invalidSide": "7px solid red",
+              "duplicate": "declaration discarded",
+              "fiveComponentBorderWidth": "invalid declaration discarded; valid earlier value retained"
+            },
+            "afterChromium": {
+              "invalidTrailingBorder": "7px solid red",
+              "invalidSide": "7px solid red",
+              "duplicate": "declaration discarded",
+              "fiveComponentBorderWidth": "invalid declaration discarded; valid earlier value retained"
+            }
+          },
+          "limitations": [
+            "Selected physical border grammar and listed values only; no blanket border family qualification."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []

@@ -2600,6 +2600,353 @@
         "value-grammars": "78f2a7369d4bbd7ce34a351dbc965f1313ea2dfb426cc0b64bccc5b0032e7150",
         "cssom-registration-exposure": "9da741e66e8ac18c5879f4e2392ddd169be77e5f944a23e2f92582da5fc8993e"
       }
+    },
+    {
+      "caseId": "current:run-52893569121:physical-border-shorthands",
+      "fixture": "tests/css-border-shorthands.mjs",
+      "fixtureRevision": "00d608c34c8cc660d906bbaac1b1e96fb06006b4",
+      "fixtureSha256": "9cc003254cebe227edfca8b25c9488a067b694b01641809f25680acf6aa6078f",
+      "historical": false,
+      "execution": {
+        "runId": "52893569121",
+        "artifactId": "18300770800",
+        "checkoutSha": "00d608c34c8cc660d906bbaac1b1e96fb06006b4",
+        "browser": "Chromium 158.0.8127.0; Node v22.23.5; Bun 1.4.5; 640x480 CSS viewport, DPR 1; Aurora guest and independent Chromium CDP page",
+        "outcome": "PASS"
+      },
+      "sourceGroups": [
+        "tokenization-parsing-selectors",
+        "value-grammars",
+        "cssom-registration-exposure",
+        "layout-consumers"
+      ],
+      "normativeReferences": [
+        "css-backgrounds-3-border-shorthands",
+        "css-syntax-3",
+        "css-cascade-5",
+        "css-values-4",
+        "cssom",
+        "wpt-border-invalid",
+        "wpt-border-width-invalid",
+        "wpt-border-width-shorthand",
+        "wpt-border-image-shorthand-reset"
+      ],
+      "assertions": [
+        {
+          "id": "current.run-52893569121.physical-border-declaration-validation",
+          "inventoryIds": [
+            "shorthand:border",
+            "shorthand:border-width",
+            "shorthand:border-style",
+            "shorthand:border-color",
+            "canonical-longhand:border-top-width",
+            "canonical-longhand:border-top-style",
+            "canonical-longhand:border-top-color"
+          ],
+          "dimension": "parse-validation",
+          "status": "PARTIAL",
+          "assertionExecuted": true,
+          "assertionPassed": true,
+          "expected": {
+            "invalidTrailingBorderPreservesPrior": "7px solid red",
+            "invalidSidePreservesPrior": "7px solid red",
+            "fiveComponentLonghandsRejected": true,
+            "duplicateGrammarComponentsRejected": true,
+            "negativeBorderWidthRejected": true,
+            "unitWidths": {
+              "2pt": "2px",
+              ".125in": "12px",
+              "3em": "60px",
+              "calc(1px + 2px)": "3px"
+            }
+          },
+          "observed": {
+            "before": {
+              "invalidTrailingBorder": "2px definitely-not-a-color",
+              "invalidSide": "3px solid definitely-not-a-color",
+              "duplicate": "accepted as 2px dashed blue",
+              "fiveComponentBorderWidth": "five values retained and expanded as 0px"
+            },
+            "afterAurora": {
+              "invalidTrailingBorder": "7px solid red",
+              "invalidSide": "7px solid red",
+              "duplicate": "declaration discarded",
+              "fiveComponentBorderWidth": "invalid declaration discarded; valid earlier value retained"
+            },
+            "afterChromium": {
+              "invalidTrailingBorder": "7px solid red",
+              "invalidSide": "7px solid red",
+              "duplicate": "declaration discarded",
+              "fiveComponentBorderWidth": "invalid declaration discarded; valid earlier value retained"
+            }
+          },
+          "method": "Production Aurora guest CSSStyleDeclaration and stylesheet parser, paired with separate Chromium page; focused fixture assertions run under CSS_BORDER_ASSERT=1.",
+          "limitations": [
+            "Selected physical border grammar and listed values only; no blanket border family qualification."
+          ]
+        },
+        {
+          "id": "current.run-52893569121.physical-border-css-supports",
+          "inventoryIds": [
+            "shorthand:border",
+            "shorthand:border-width",
+            "shorthand:border-style",
+            "shorthand:border-color"
+          ],
+          "dimension": "css-supports",
+          "status": "PARTIAL",
+          "assertionExecuted": true,
+          "assertionPassed": true,
+          "expected": {
+            "invalidColorToken": false,
+            "duplicateWidth": false,
+            "fiveWidthComponents": false,
+            "negativeWidth": false,
+            "percentageWidth": false,
+            "validCalc": true,
+            "validVar": true
+          },
+          "observed": {
+            "aurora": {
+              "invalidColorToken": false,
+              "duplicateWidth": false,
+              "fiveWidthComponents": false,
+              "negativeWidth": false,
+              "percentageWidth": false,
+              "validCalc": true,
+              "validVar": true
+            },
+            "chromium": {
+              "invalidColorToken": false,
+              "duplicateWidth": false,
+              "fiveWidthComponents": false,
+              "negativeWidth": false,
+              "percentageWidth": false,
+              "validCalc": true,
+              "validVar": true
+            }
+          },
+          "method": "Guest CSS.supports and declaration acceptance assertions; separate Chromium oracle.",
+          "limitations": [
+            "Selected parsing cases only; computed-time substituted validity is recorded separately."
+          ]
+        },
+        {
+          "id": "current.run-52893569121.physical-border-cascade",
+          "inventoryIds": [
+            "shorthand:border",
+            "shorthand:border-width",
+            "canonical-longhand:border-top-width",
+            "canonical-longhand:border-top-style",
+            "canonical-longhand:border-top-color"
+          ],
+          "dimension": "cascade-precedence",
+          "status": "PARTIAL",
+          "assertionExecuted": true,
+          "assertionPassed": true,
+          "expected": {
+            "laterBorderOverridesEarlierSide": {
+              "width": "3px",
+              "style": "double",
+              "color": "rgb(0, 128, 0)"
+            },
+            "importantSideWins": {
+              "width": "2px",
+              "style": "dashed"
+            },
+            "invalidFiveAfterValidWidth": "8px"
+          },
+          "observed": {
+            "before": {
+              "laterBorderLeftTopWas": {
+                "width": "2px",
+                "style": "dashed"
+              },
+              "fiveComponentBorderWidthOverwrote": "8px"
+            },
+            "aurora": {
+              "laterBorderOverridesEarlierSide": {
+                "width": "3px",
+                "style": "double",
+                "color": "rgb(0, 128, 0)"
+              },
+              "importantSideWins": {
+                "width": "2px",
+                "style": "dashed"
+              },
+              "invalidFiveAfterValidWidth": "8px"
+            },
+            "chromium": {
+              "laterBorderOverridesEarlierSide": {
+                "width": "3px",
+                "style": "double",
+                "color": "rgb(0, 128, 0)"
+              },
+              "importantSideWins": {
+                "width": "2px",
+                "style": "dashed"
+              },
+              "invalidFiveAfterValidWidth": "8px"
+            }
+          },
+          "method": "Inline declaration source-order and priority production-path checks, paired for selected cascade case.",
+          "limitations": [
+            "No general cascade layer or shorthand-family qualification."
+          ]
+        },
+        {
+          "id": "current.run-52893569121.physical-border-image-reset",
+          "inventoryIds": [
+            "shorthand:border",
+            "canonical-longhand:border-image-source",
+            "canonical-longhand:border-image-slice",
+            "canonical-longhand:border-image-width",
+            "canonical-longhand:border-image-outset",
+            "canonical-longhand:border-image-repeat"
+          ],
+          "dimension": "computed-value",
+          "status": "PARTIAL",
+          "assertionExecuted": true,
+          "assertionPassed": true,
+          "expected": {
+            "borderResets": {
+              "source": "none",
+              "slice": "100%",
+              "width": "1",
+              "outset": "0",
+              "repeat": "stretch"
+            },
+            "borderInitialResetsSource": "none",
+            "sideAndComponentShorthandsPreserveSource": true,
+            "invalidBorderPreservesPriorImage": true
+          },
+          "observed": {
+            "before": {
+              "borderAfterImageDeclaration": "Aurora retained gradient source and slice=25%",
+              "chromium": "initial border-image values"
+            },
+            "aurora": {
+              "borderResets": {
+                "source": "none",
+                "slice": "100%",
+                "width": "1",
+                "outset": "0",
+                "repeat": "stretch"
+              },
+              "borderInitialResetsSource": "none",
+              "sideAndComponentShorthandsPreserveSource": true,
+              "invalidBorderPreservesPriorImage": true
+            },
+            "chromium": {
+              "borderResets": {
+                "source": "none",
+                "slice": "100%",
+                "width": "1",
+                "outset": "0",
+                "repeat": "stretch"
+              },
+              "borderInitialResetsSource": "none",
+              "sideAndComponentShorthandsPreserveSource": true,
+              "invalidBorderPreservesPriorImage": true
+            }
+          },
+          "method": "Aurora computed border-image longhands and paired Chromium values after border, side, component, invalid, and CSS-wide declarations.",
+          "limitations": [
+            "Does not qualify independent border-image parsing or painting."
+          ]
+        },
+        {
+          "id": "current.run-52893569121.physical-border-cssom",
+          "inventoryIds": [
+            "shorthand:border",
+            "shorthand:border-width",
+            "shorthand:border-style",
+            "shorthand:border-color",
+            "canonical-longhand:border-top-width",
+            "canonical-longhand:border-top-style",
+            "canonical-longhand:border-top-color"
+          ],
+          "dimension": "computed-value",
+          "status": "PARTIAL",
+          "assertionExecuted": true,
+          "assertionPassed": true,
+          "expected": {
+            "inlineReads": {
+              "border": "2pt solid red",
+              "borderWidth": "2pt",
+              "borderTop": "2pt solid red",
+              "borderTopWidth": "2pt",
+              "camelCase": "2pt"
+            },
+            "removeBorderWidth": {
+              "returned": "",
+              "remainingWidth": "3px",
+              "remainingStyle": "solid"
+            },
+            "removeBorderTop": {
+              "topWidth": "0px",
+              "topStyle": "none",
+              "rightWidth": "1px"
+            }
+          },
+          "observed": {
+            "before": {
+              "borderWidthRead": "",
+              "borderTopRead": "",
+              "borderTopWidthRead": "3px",
+              "removeBorderWidthLeftTheOriginalShorthand": true
+            },
+            "aurora": {
+              "inlineReads": {
+                "border": "2pt solid red",
+                "borderWidth": "2pt",
+                "borderTop": "2pt solid red",
+                "borderTopWidth": "2pt",
+                "camelCase": "2pt"
+              },
+              "removeBorderWidth": {
+                "returned": "",
+                "remainingWidth": "3px",
+                "remainingStyle": "solid"
+              },
+              "removeBorderTop": {
+                "topWidth": "0px",
+                "topStyle": "none",
+                "rightWidth": "1px"
+              }
+            },
+            "chromium": {
+              "inlineReads": {
+                "border": "2pt solid red",
+                "borderWidth": "2pt",
+                "borderTop": "2pt solid red",
+                "borderTopWidth": "2pt",
+                "camelCase": "2pt"
+              },
+              "removeBorderWidth": {
+                "returned": "",
+                "remainingWidth": "3px",
+                "remainingStyle": "solid"
+              },
+              "removeBorderTop": {
+                "topWidth": "0px",
+                "topStyle": "none",
+                "rightWidth": "1px"
+              }
+            }
+          },
+          "method": "Guest CSSStyleDeclaration reads, camelCase access, removeProperty, and computed physical longhand measurements.",
+          "limitations": [
+            "Only static, selected declarations and removals; deferred CSSOM shorthand synthesis remains limited."
+          ]
+        }
+      ],
+      "sourceFingerprints": {
+        "tokenization-parsing-selectors": "57549d7a011ba58b1f1edcd5c1763a9e66826fc66e403c3b42ebaabd5ad03c79",
+        "value-grammars": "8c78f2c7fbc8f2b2b3f4527b2e17ef0bebf4f7277edfaaee8b49723b2ccfe5d5",
+        "cssom-registration-exposure": "9da741e66e8ac18c5879f4e2392ddd169be77e5f944a23e2f92582da5fc8993e",
+        "layout-consumers": "22b868caea92fbe5ebccc58c796deebf9eccbec682e877190ed55208afe5b202"
+      }
     }
   ]
 }
