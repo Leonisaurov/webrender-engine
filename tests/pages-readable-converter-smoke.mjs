@@ -267,6 +267,7 @@ end)`});
    assert.equal((await state()).selection,id);assert.equal((await state()).lua,original.lua);
    inventory.push(row);
  }
+ assert.deepEqual(inventory.filter(x=>x.fidelity.ok).map(x=>x.id),['clavopolis','pollito','buscaminas','sunnyCluck','canvasLab','runes','counter','grid']);
  assert.deepEqual(inventory.filter(x=>x.readable.ok).map(x=>x.id),['clavopolis','pollito','buscaminas','sunnyCluck','canvasLab','runes','counter','grid']);
  await writeFile('artifacts/readable-converter/project-inventory.json',JSON.stringify(inventory,null,2));
  console.log('READABLE_PRODUCTION_WORKER_EIGHT_PROJECT_INVENTORY',JSON.stringify(inventory));

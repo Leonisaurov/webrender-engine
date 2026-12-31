@@ -40,8 +40,10 @@ export function installMath(I: LuaHost): LuaTable {
   seedRandom(randomState, BigInt(Date.now()), BigInt(I.tableSeq));
 
   put("abs", (args) => {
-    const n = checkInteger(args, 1, "abs", I);
-    return [typeof n === "bigint" ? (n < 0n ? intVal(-n) : n) : Math.abs(n)];
+    // Only an actual Lua integer takes the integer path. Floats and
+    // numeric strings use luaL_checknumber, including nonintegral values.
+    const n = args[0];
+    return [typeof n === "bigint" ? (n < 0n ? intVal(-n) : n) : Math.abs(checkNumber(args, 1, "abs", I))];
   });
   put("ceil", (args) => [floatToIntResult(Math.ceil(checkNumber(args, 1, "ceil", I)))]);
   put("floor", (args) => [floatToIntResult(Math.floor(checkNumber(args, 1, "floor", I)))]);

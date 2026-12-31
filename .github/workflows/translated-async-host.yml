@@ -1,7 +1,7 @@
 name: Native translated async guest qualification
 on:
   push:
-    branches: [preview/seis-async-converter-qualification, preview/async-readable-qualification, preview/comparison-painter-qualification, preview/readable-methods-qualification, preview/readable-parameters-qualification, preview/readable-signed64-qualification, preview/readable-game-semantics-qualification]
+    branches: [preview/seis-async-converter-qualification, preview/async-readable-qualification, preview/comparison-painter-qualification, preview/readable-methods-qualification, preview/readable-parameters-qualification, preview/readable-signed64-qualification, preview/readable-game-semantics-qualification, preview/game-converter-cumulative-qualification]
   workflow_dispatch:
 permissions:
   contents: read
@@ -70,6 +70,7 @@ jobs:
           export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
           node tests/pages-readable-converter-smoke.mjs
           node tests/pages-readable-games-smoke.mjs
+          node tests/pages-fidelity-games-smoke.mjs
       - name: Existing preview and converter regression smoke
         if: ${{ !cancelled() && steps.pages_build.outcome == 'success' }}
         run: |
@@ -87,5 +88,6 @@ jobs:
           path: |
             artifacts/readable-converter
             artifacts/readable-games
+            artifacts/fidelity-games
             artifacts/canvas-converter
           if-no-files-found: warn

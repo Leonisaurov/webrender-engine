@@ -1,3 +1,4 @@
+import {LUA_FIDELITY_RESULT_LIMIT} from './converter/game-host-profile.ts';
 import { setupCodeEditor } from './pages-editor.js';
 import { importPlaygroundFiles } from './pages-import.js';
 import { clavopolis } from './pages-clavopolis.js';
@@ -184,7 +185,7 @@ print("Constelaciones listas")`}
 const languages=Object.keys(fields);
 function normalized(data){const runtime=data.runtime??'plain';return {html:data.html,css:data.css,lua:data.lua??'',javascript:data.javascript??'',language:data.language??'lua',runtime,strategy:data.strategy??(runtime==='plain'?'original':'fidelity')};}
 function values(){return {...Object.fromEntries(languages.map(k=>[k,fields[k].value])),language:projectLanguage,runtime:projectRuntime,strategy:projectStrategy};}
-const validCode=data=>{if(!data)return false;const n=normalized(data);return languages.every(k=>typeof n[k]==='string'&&n[k].length<=100000)&&['lua','javascript'].includes(n.language)&&((n.runtime==='plain'&&['original','readable'].includes(n.strategy))||(n.strategy==='fidelity'&&(n.language==='lua'?['jsrt','jsrt-async'].includes(n.runtime):n.runtime==='luahost')));};
+const validCode=data=>{if(!data)return false;const n=normalized(data);return languages.every(k=>typeof n[k]==='string'&&n[k].length<=(k==='javascript'&&n.runtime==='luahost'&&n.strategy==='fidelity'&&n.language==='javascript'?LUA_FIDELITY_RESULT_LIMIT:100000))&&['lua','javascript'].includes(n.language)&&((n.runtime==='plain'&&['original','readable'].includes(n.strategy))||(n.strategy==='fidelity'&&(n.language==='lua'?['jsrt','jsrt-async'].includes(n.runtime):n.runtime==='luahost')));};
 const sameCode=(a,b)=>!!a&&!!b&&[...languages,'language','runtime','strategy'].every(k=>normalized(a)[k]===normalized(b)[k]);
 const ownExample=id=>Object.prototype.hasOwnProperty.call(examples,id);
 let drafts=[];
