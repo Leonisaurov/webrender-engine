@@ -201,6 +201,28 @@ try{
   await page.waitForFunction(()=>window.__ENGINE__?.ready && window.__ENGINE__.document?.getElementById('rune')?.getAttribute('data-ready')==='yes',null,{timeout:40000});
   const lab=await page.evaluate(()=>({lua:!!window.__ENGINE__.luaRuntime,js:!!window.__ENGINE__.scriptRuntime,jsAllowed:window.__ENGINE__.pageScripting.javascript,console:document.getElementById('console-output').textContent,tabs:[...document.querySelectorAll('.tabs [data-tab]')].map(x=>x.dataset.tab)}));
   assert.equal(lab.lua,true);assert.equal(lab.js,false);assert.equal(lab.jsAllowed,false);assert.match(lab.console,/Grimorio listo/);assert.deepEqual(lab.tabs,['console','elements','styles']);
+  // Narrow host viewport (not merely the guest preset): the overlay must
+  // remain in the visual viewport and leave the prompt in the transcript.
+  const narrow=await browser.newPage({viewport:{width:414,height:896}});
+  try{
+    await narrow.goto(base+'playground.html',{waitUntil:'domcontentloaded',timeout:30000});
+    await narrow.waitForFunction(()=>window.__ENGINE__?.ready&&window.__ENGINE__.luaRuntime,null,{timeout:30000});
+    await narrow.evaluate(()=>{
+      document.querySelector('.panel').scrollIntoView({block:'center'});
+      const field=document.getElementById('console-command');field.scrollIntoView({block:'nearest'});
+      field.focus();field.value='math.';field.setSelectionRange(field.value.length,field.value.length);
+      field.dispatchEvent(new Event('input',{bubbles:true}));
+    });
+    await narrow.waitForFunction(()=>document.querySelectorAll('#console-completions [role=option]').length>3,null,{timeout:5000});
+    const layout=await narrow.evaluate(()=>{
+      const list=document.getElementById('console-completions').getBoundingClientRect(),field=document.getElementById('console-command').getBoundingClientRect(),actions=document.querySelector('.console-actions').getBoundingClientRect(),panel=document.querySelector('.panel').getBoundingClientRect();
+      return {bounded:list.left>=0&&list.top>=0&&list.right<=innerWidth+1&&list.bottom<=innerHeight+1,
+        near:Math.min(Math.abs(list.bottom-field.top),Math.abs(list.top-field.bottom))<34,
+        controls:actions.right<=panel.right&&field.width>90};
+    });
+    assert.deepEqual(layout,{bounded:true,near:true,controls:true});
+    console.log('PLAYGROUND_NARROW_DEVTOOLS_POPUP_OK');
+  }finally{await narrow.close();}
   // The actual Grimorio example: text-only H1 is one authentic markup row;
   // author and UA declarations are directly editable in the live document.
   await page.evaluate(()=>{
@@ -527,7 +549,15 @@ try{
     if(!button||button.disabled)throw Error('Action unavailable '+label);button.click();
   },{id,label});
   const applyMarkup=async(markup)=>page.evaluate(markup=>{
-    const dialog=document.querySelector('.tree-editor-dialog');dialog.querySelector('textarea').value=markup;dialog.querySelector('form').requestSubmit();
+    const dialogs=[...document.querySelectorAll('.tree-editor-dialog')],dialog=dialogs.find(d=>d.open);
+    if(dialogs.length!==1||!dialog)throw Error('Stale or missing active inspector dialog');
+    dialog.querySelector('textarea').value=markup;const form=dialog.querySelector('form');form.requestSubmit();
+    if(!dialog.open){
+      if(dialog.isConnected)throw Error('Closed dialog retained in live DOM');
+      const children=window.__ENGINE__.document.getElementById('lab-result')?.children.length;
+      form.requestSubmit(); // A stale form cannot mutate an already-closed target.
+      if(window.__ENGINE__.document.getElementById('lab-result')?.children.length!==children)throw Error('Detached inspector form reapplied');
+    }
   },markup);
   await page.evaluate(()=>document.querySelector('[data-tab="elements"]').click());
   await menuAction('lab-result','Editar HTML interior');

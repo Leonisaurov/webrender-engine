@@ -563,10 +563,18 @@ function markupDialog(title:string,initial:string,save:(value:string)=>void) {
   const field=document.createElement('textarea');field.rows=8;field.value=initial;field.spellcheck=false;field.setAttribute('aria-label',title);
   const status=document.createElement('p');status.setAttribute('role','status');status.className='tree-edit-status';
   const controls=document.createElement('div');controls.className='tree-dialog-controls';
-  const cancel=document.createElement('button');cancel.type='button';cancel.className='ghost';cancel.textContent='Cancelar';cancel.onclick=()=>dialog.close();
+  // close events are queued by browsers: remove synchronously on explicit
+  // submit/cancel so the next menu action cannot encounter a stale dialog/form.
+  const dismiss=()=>{if(dialog.open)dialog.close();dialog.remove();};
+  const cancel=document.createElement('button');cancel.type='button';cancel.className='ghost';cancel.textContent='Cancelar';cancel.onclick=dismiss;
   const apply=document.createElement('button');apply.type='submit';apply.className='ghost';apply.textContent='Aplicar';
   controls.append(cancel,apply);form.append(heading,field,status,controls);dialog.append(form);
-  form.addEventListener('submit',event=>{event.preventDefault();try{save(field.value);dialog.close();}catch(e:any){status.textContent=e?.message??String(e);}});
+  form.addEventListener('submit',event=>{
+    event.preventDefault();
+    if(!dialog.open||!dialog.isConnected)return;
+    try{save(field.value);dismiss();}catch(e:any){status.textContent=e?.message??String(e);}
+  });
+  dialog.addEventListener('cancel',event=>{event.preventDefault();dismiss();});
   dialog.addEventListener('close',()=>dialog.remove(),{once:true});
   document.body.append(dialog);dialog.showModal();field.focus();
 }
