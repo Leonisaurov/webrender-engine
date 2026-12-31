@@ -1,7 +1,7 @@
 name: Aurora Pages preview
 on:
   push:
-    branches: [preview/github-pages, preview/devtools-qualification, preview/converter-qualification, preview/native-lua-canvas-qualification, preview/canvas-converter-qualification, preview/readable-converter-qualification, preview/async-readable-qualification, preview/comparison-scroll-qualification, preview/nebula-filter-qualification, preview/comparison-painter-qualification, preview/readable-methods-qualification, preview/readable-parameters-qualification, preview/readable-signed64-qualification, preview/readable-game-semantics-qualification, preview/game-converter-cumulative-qualification, preview/comparison-project-copy-qualification, preview/comparison-media-event-qualification, preview/comparison-bundle-cumulative-qualification, preview/comparison-canvas-cumulative-qualification, preview/comparison-dom-cumulative-qualification]
+    branches: [preview/github-pages, preview/devtools-qualification, preview/converter-qualification, preview/native-lua-canvas-qualification, preview/canvas-converter-qualification, preview/readable-converter-qualification, preview/async-readable-qualification, preview/comparison-scroll-qualification, preview/nebula-filter-qualification, preview/comparison-painter-qualification, preview/readable-methods-qualification, preview/readable-parameters-qualification, preview/readable-signed64-qualification, preview/readable-game-semantics-qualification, preview/game-converter-cumulative-qualification, preview/comparison-project-copy-qualification, preview/comparison-media-event-qualification, preview/comparison-bundle-cumulative-qualification, preview/comparison-canvas-cumulative-qualification, preview/comparison-dom-cumulative-qualification, preview/comparison-mse-cumulative-qualification]
   workflow_dispatch:
 permissions:
   contents: read
@@ -61,6 +61,26 @@ jobs:
           node tests/css-svg-filter-primitive-styles.mjs
       - run: node scripts/build-pages-preview.mjs
         id: pages_build
+      - name: Exact bounded MP4/WAV decoder and native MediaSource converter
+        if: ${{ !cancelled() && steps.pages_build.outcome == 'success' }}
+        run: |
+          export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
+          mkdir -p artifacts/mse-converter artifacts/native-base64-loop
+          set -o pipefail
+          node --test tests/base64-loop-unit.mjs tests/media-bundle-unit.mjs
+          node tests/pages-native-lua-mediastreams-smoke.mjs
+          node tests/pages-native-lua-base64-loop-smoke.mjs
+          node tests/pages-mse-converter-smoke.mjs 2>&1 | tee artifacts/mse-converter/log.txt
+      - name: Retain MSE real playback evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: aurora-mse-native-evidence
+          path: |
+            artifacts/mse-converter
+            artifacts/native-base64-loop
+            artifacts/native-mediastreams
+          if-no-files-found: warn
       - name: Fidelity conversion in all four actual Playground games
         if: ${{ !cancelled() && steps.pages_build.outcome == 'success' }}
         run: |
