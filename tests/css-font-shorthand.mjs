@@ -91,7 +91,7 @@ function measureFont() {
   };
   const sheet = document.createElement('style');
   sheet.textContent = '.font-sheet-case { font: 700 italic 16px serif; font-size: 22px; }';
-  document.head.appendChild(sheet);
+  document.body.appendChild(sheet);
   const sheetElement = document.createElement('div');
   sheetElement.className = 'font-sheet-case';
   document.body.appendChild(sheetElement);
