@@ -398,6 +398,19 @@ export class InlineStyleDeclaration {
         }
       }
     }
+    if (name === 'font') {
+      if (fromCssText && !important && fontLonghands.some(longhand => importantSuffix.test(this._props.get(longhand) ?? ''))) {
+        for (const longhand of fontLonghands) {
+          const old = this._props.get(longhand);
+          if (old !== undefined && !importantSuffix.test(old)) this._props.delete(longhand);
+        }
+      } else {
+        for (const longhand of fontLonghands) {
+          const old = this._props.get(longhand);
+          if (old !== undefined && (important || !importantSuffix.test(old))) this._props.delete(longhand);
+        }
+      }
+    }
     if (name === 'gap') {
       if (fromCssText && !important && /!\s*important\s*$/i.test(this._props.get('gap') ?? '')) return;
       const raw = value.replace(/\s*!\s*important\s*$/i, '').trim();

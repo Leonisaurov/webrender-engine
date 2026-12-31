@@ -162,6 +162,8 @@ try {
       if (aurora[id].computed['font-kerning'] !== 'auto' || aurora[id].computed['font-variant-caps'] !== 'normal' ||
           aurora[id].computed['font-variant-numeric'] !== 'normal') failures.push(`font-reset:${id}`);
     }
+    if (aurora.quotedFamily.declared['font-family'] !== '"Example Font", serif' ||
+        aurora.quotedFamily.declared['font-size'] !== '16px') failures.push('cssom-shorthand-longhand-reads');
     if (aurora.cascade.longhandAfter.fontSize !== '22px' || aurora.cascade.shorthandAfter.fontSize !== '18px' ||
         aurora.cascade.important.fontSize !== '18px') failures.push('cascade-order-priority');
     if (aurora.invalidVariable.computed['font-size'] !== '24px' ||
