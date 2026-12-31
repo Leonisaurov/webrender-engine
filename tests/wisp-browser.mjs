@@ -106,6 +106,25 @@ try{
   document.querySelector('#load-form').requestSubmit();
  });
  await page.waitForFunction(()=>window.__ENGINE__?.ready&&window.__ENGINE__.currentUrl==='https://origin-aurora.example/actual/index.html'&&window.__ENGINE__.resources.getCachedImage('https://origin-aurora.example/actual/patch.png'),null,{timeout:120000});
+ // Cache settlement invalidates layout and schedules an actual render frame.
+ // Do not sample between cache insert and the next painted canvas. No forced
+ // paint or source mutation: wait on the exact expected production pixels.
+ const initialGreen=await page.evaluate(()=>{
+  const c=document.querySelector('#document-canvas'),a=c.getContext('2d').getImageData(0,0,c.width,c.height).data;
+  let green=0;for(let i=0;i<a.length;i+=4)if(a[i]===6&&a[i+1]===194&&a[i+2]===80&&a[i+3]===255)green++;
+  return green;
+ });
+ const paintWaitStarted=Date.now();
+ await page.waitForFunction(()=>{
+  const e=window.__ENGINE__,c=document.querySelector('#document-canvas');
+  if(!e.ready||e.currentUrl!=='https://origin-aurora.example/actual/index.html')return false;
+  const a=c.getContext('2d').getImageData(0,0,c.width,c.height).data;
+  let green=0;
+  for(let i=0;i<a.length;i+=4)if(a[i]===6&&a[i+1]===194&&a[i+2]===80&&a[i+3]===255)green++;
+  return green===1600;
+ },null,{timeout:30000});
+ const paintWaitMs=Date.now()-paintWaitStarted;
+ console.log('WISP_IMAGE_PAINT_SETTLED',JSON.stringify({initialGreen,paintWaitMs,expected:1600}));
  const render=await page.evaluate(()=>{
   const e=window.__ENGINE__,c=document.querySelector('#document-canvas'),ctx=c.getContext('2d');
   const colors=ctx.getImageData(0,0,c.width,c.height).data;
@@ -117,7 +136,7 @@ try{
  assert.ok(render.body.includes('WISP TLS target'));
  assert.equal(render.scripting.javascript,false);assert.equal(render.scripting.lua,false);
  assert.match(render.color,/23.*40.*81|#172851/i);
- assert.equal(render.image,40);assert.ok(render.green>=1400,'actual canvas image pixels: '+render.green);
+ assert.equal(render.image,40);assert.equal(render.green,1600,'actual canvas image pixels');
  await page.screenshot({path:dir+'/aurora-real-wisp.png'});
  let logs=await events();
  assert.deepEqual(logs.filter(x=>x.event==='target').map(x=>x.path).sort(),['/actual/index.html','/actual/patch.png','/actual/styles.css','/start']);
@@ -181,7 +200,7 @@ try{
   return result;
  }),{relay:liveRelay,hosts:'',consent:false},'disable restores unapproved suggestion');
  assert.ok(createdSockets.every(url=>url===relay),'only the controlled fixture relay may be contacted');
- await writeFile(dir+'/measurement.json',JSON.stringify({contrast,suggestion,createdSockets,render,httpResult,aborted,events:await events()},null,2));
+ await writeFile(dir+'/measurement.json',JSON.stringify({contrast,suggestion,createdSockets,initialGreen,paintWaitMs,render,httpResult,aborted,events:await events()},null,2));
  console.log('WISP_TLS_ACTUAL_UI_OK',JSON.stringify({render,httpResult,aborted}));
 }catch(e){console.error(await events());throw e;}
 finally{await browser.close();}
