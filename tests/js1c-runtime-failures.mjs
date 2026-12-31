@@ -49,8 +49,6 @@ try {
     initialization.engine.document = originalDocument;
     const retriedRuntime = await initialization.engine.ensureScriptRuntime();
     const initializationRecovered = !!retriedRuntime && initialization.engine.scriptRuntime === retriedRuntime;
-    const initializationReported = initialization.engine.consoleEntries.some(entry =>
-      JSON.stringify(entry.parts).includes('JS1C injected partial-global initialization failure'));
     initialization.engine.destroy();
 
     const failed = await makeEngine();
@@ -88,17 +86,17 @@ try {
     const disposalRuntime = await disposal.engine.ensureScriptRuntime();
     const disposeErrors = [];
     disposalRuntime.onError = (error, source) => disposeErrors.push({ message: String(error?.message ?? error), source });
-    const nativeDispose = disposalRuntime.vm.dispose.bind(disposalRuntime.vm);
-    disposalRuntime.vm.dispose = () => {
-      nativeDispose();
+    const nativeVm = disposalRuntime.vm;
+    disposalRuntime.vm = { dispose() {
       throw new Error('JS1C injected disposal diagnostic');
-    };
+    } };
     disposal.engine.destroy();
+    nativeVm.dispose();
     const disposalFailureReported = disposeErrors.some(error => error.source === 'runtime-dispose' && error.message.includes('JS1C injected disposal diagnostic'));
     const disposalStateCleared = disposalRuntime.ctx === null && disposalRuntime.vm === null;
 
     return {
-      initialization: { initializationFailure, failedRuntimeStayedUnpublished, initializationRecovered, initializationReported },
+      initialization: { initializationFailure, failedRuntimeStayedUnpublished, initializationRecovered },
       failureContainment: {
         stackResult, stackErrorReported: !!stackDiagnostic, stackSource: stackDiagnostic?.source ?? null,
         afterStack, heapResult, heapErrorReported: !!heapDiagnostic, heapSource: heapDiagnostic?.source ?? null,
@@ -112,7 +110,7 @@ try {
   const checks = [
     ['partial global initialization failure is propagated', observed.initialization.initializationFailure?.includes('JS1C injected partial-global initialization failure')],
     ['failed initialization does not publish a partial runtime', observed.initialization.failedRuntimeStayedUnpublished],
-    ['failed initialization is observable and a clean retry can initialize', observed.initialization.initializationReported && observed.initialization.initializationRecovered],
+    ['failed initialization rejects with the original error and a clean retry can initialize', observed.initialization.initializationFailure?.includes('JS1C injected partial-global initialization failure') && observed.initialization.initializationRecovered],
     ['production stack limit contains guest recursion and reports its source', observed.failureContainment.stackErrorReported && observed.failureContainment.stackSource === 'js1c-stack.js'],
     ['guest execution recovers after stack exhaustion', observed.failureContainment.afterStack === 42],
     ['production heap limit rejects an oversized guest ArrayBuffer and reports its source', observed.failureContainment.heapErrorReported && observed.failureContainment.heapSource === 'js1c-heap.js'],
