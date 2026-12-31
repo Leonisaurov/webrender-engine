@@ -25,7 +25,7 @@ is not claimed by this gate. The PNG is the actual Cairo output, not a mockup.
 artifacts/aurora-linux/aurora-browser artifacts/aurora-linux/aurora-engine.js https://example.org/
 ```
 
-L1 adds a GTK4 address bar, back/forward/reload/stop, native click/wheel/keyboard
+L1 adds a GTK4 address bar, home/back/forward/reload/stop, native click/wheel/keyboard
 and viewport controls. A dedicated worker owns each QuickJS context. Browser
 controls remain responsive while the bounded HTTP(S) transport executes.
 Only GET HTML (UTF-8), linked CSS and small PNGs are admitted; native
@@ -37,8 +37,20 @@ HTTP/HTTPS redirects reject non-web schemes and HTTPS downgrade, and TLS uses
 libcurl system trust. Do not consider this a hardened general-purpose browser.
 A diagnostic directory is optional (fixture testing only; it records page input
 and rendered frames, so never use for private pages). Ctrl+L focuses the address,
-Alt+Left/Right navigates history, Ctrl+R reloads, Esc stops, Ctrl+Q closes.
+Alt+Left/Right navigates history, Alt+Home goes to the homepage, Ctrl+R reloads, Esc stops, Ctrl+Q closes.
+A missing global Intl in the pinned QuickJS-NG privileged renderer is represented by an empty object; existing engine code then uses its code-point fallback when Intl.Segmenter is absent. It does not polyfill grapheme segmentation or expose any page scripting API. Decoration rendering is checked with a colored underline, not claimed pixel/segmentation parity.
 
 L0 qualification remains mandatory; L1 adds hosted Xvfb/X11 mouse/keyboard/
 scroll/resize and local HTTP/TLS tests, plus native GTK Wayland presentation
 under Weston headless. No claims regarding actual physical desktop GPUs.
+
+## L1 live website target
+Launch without an explicit URL for the official DuckDuckGo HTML homepage:
+
+```sh
+artifacts/aurora-linux/aurora-browser artifacts/aurora-linux/aurora-engine.js
+```
+
+The homepage is https://html.duckduckgo.com/html (DuckDuckGo's official non-JavaScript HTML service). Home/Alt+Home takes you there. Explicit addresses still work; the address bar also accepts an explicit `? search terms` request, constructing a GET URL for the HTML endpoint. Plain text does not silently become a web query. No system default browser settings change. Shared form submission supports GET only and intentionally refuses POST rather than disguising it as GET. Native search form POST and unsupported image/font/paint features remain real limitations; this is not a claim of full DuckDuckGo compatibility.
+
+Hosted qualification retains the deterministic fixture first, including actual GTK window capture. The separate live observation records genuine native Cairo output, reference Chromium screenshots and DOM/network metadata, and reports unavailable endpoints or challenges without retries. Chromium is test-only, never part of the native product. Use the resulting qualification.json for actual live outcome; a successful CI fixture is not proof the external website was reachable. Never use evidence capture on a private website.
