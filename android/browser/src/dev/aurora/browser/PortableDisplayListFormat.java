@@ -92,35 +92,35 @@ final class PortableDisplayListFormat {
                             && n == at + 2 + segments * 7, "path rule/length");
                     total += segments; require(total <= MAX_TOTAL_SEGMENTS, "total path budget");
                     for (int i = 0; i < segments; i++) {
-                        int offset = at + 2 + i * 7, verb = r.u(offset);
+                        int recordOffset = at + 2 + i * 7, verb = r.u(recordOffset);
                         require(verb >= 0 && verb < ARITY.length && (i != 0 || verb == 0), "path verb");
                         for (int j = 0; j < 6; j++) {
-                            if (j < ARITY[verb]) coordinate(r.f(offset + 1 + j));
-                            else require(r.u(offset + 1 + j) == 0, "reserved path word");
+                            if (j < ARITY[verb]) coordinate(r.f(recordOffset + 1 + j));
+                            else require(r.u(recordOffset + 1 + j) == 0, "reserved path word");
                         }
                     }
                     break;
                 case STROKE: {
                     require(n >= 16, "stroke length"); ref(r, generation);
                     require(live.contains(r.u(0)), "released/undefined stroke paint");
-                    float width = r.f(2), miterLimit = r.f(5), dashOffset = r.f(6);
+                    float strokeWidth = r.f(2), miterLimit = r.f(5), dashOffset = r.f(6);
                     int cap = r.u(3), join = r.u(4), dashCount = r.u(7);
-                    require(Float.isFinite(width) && width > 0 && Float.isFinite(miterLimit) && miterLimit > 0
+                    require(Float.isFinite(strokeWidth) && strokeWidth > 0 && Float.isFinite(miterLimit) && miterLimit > 0
                             && Float.isFinite(dashOffset) && cap <= 2 && join <= 2 && dashCount <= 256, "stroke state");
                     for (int i = 0; i < dashCount; i++) {
                         float dash = r.f(8 + i); require(Float.isFinite(dash) && dash >= 0, "stroke dash");
                     }
                     int pathAt = 8 + dashCount;
-                    int segments = r.u(pathAt);
-                    require(segments >= 1 && segments <= MAX_PATH_SEGMENTS
-                            && n == 9 + dashCount + segments * 7, "stroke path length");
-                    total += segments; require(total <= MAX_TOTAL_SEGMENTS, "total path budget");
-                    for (int i = 0; i < segments; i++) {
-                        int offset = pathAt + 1 + i * 7, verb = r.u(offset);
+                    int segmentCount = r.u(pathAt);
+                    require(segmentCount >= 1 && segmentCount <= MAX_PATH_SEGMENTS
+                            && n == 9 + dashCount + segmentCount * 7, "stroke path length");
+                    total += segmentCount; require(total <= MAX_TOTAL_SEGMENTS, "total path budget");
+                    for (int i = 0; i < segmentCount; i++) {
+                        int recordOffset = pathAt + 1 + i * 7, verb = r.u(recordOffset);
                         require(verb >= 0 && verb < ARITY.length && (i != 0 || verb == 0), "stroke path verb");
                         for (int j = 0; j < 6; j++) {
-                            if (j < ARITY[verb]) coordinate(r.f(offset + 1 + j));
-                            else require(r.u(offset + 1 + j) == 0, "reserved stroke path word");
+                            if (j < ARITY[verb]) coordinate(r.f(recordOffset + 1 + j));
+                            else require(r.u(recordOffset + 1 + j) == 0, "reserved stroke path word");
                         }
                     }
                     break;

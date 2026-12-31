@@ -592,10 +592,10 @@ public final class DisplayList {
                     break;
                 case PortableDisplayListFormat.STROKE: {
                     int dashCount = r.u(7), pathAt = 8 + dashCount;
-                    List<PathSegment> path = new ArrayList<>();
+                    List<PathSegment> strokePath = new ArrayList<>();
                     for (int i = 0; i < r.u(pathAt); i++) {
                         int p = pathAt + 1 + i * 7;
-                        path.add(new PathSegment(verbs[r.u(p)], r.f(p+1), r.f(p+2), r.f(p+3),
+                        strokePath.add(new PathSegment(verbs[r.u(p)], r.f(p+1), r.f(p+2), r.f(p+3),
                                 r.f(p+4), r.f(p+5), r.f(p+6)));
                     }
                     float[] dash = new float[dashCount];
@@ -603,7 +603,7 @@ public final class DisplayList {
                     Paint.Cap cap = r.u(3) == 1 ? Paint.Cap.ROUND : r.u(3) == 2 ? Paint.Cap.SQUARE : Paint.Cap.BUTT;
                     Paint.Join join = r.u(4) == 1 ? Paint.Join.ROUND : r.u(4) == 2 ? Paint.Join.BEVEL : Paint.Join.MITER;
                     command = new Command(Operation.PATH, 0, 0, r.f(2), 0, 0, 0, 1, colors.get(r.u(0)),
-                            null, 0, null, 400, false, Paint.Align.LEFT, "alphabetic", false, false, path, true,
+                            null, 0, null, 400, false, Paint.Align.LEFT, "alphabetic", false, false, strokePath, true,
                             Path.FillType.WINDING, cap, join, null, 0, 0, 0, 0, 0, 0, null, null,
                             dash, r.f(6));
                     command.miterLimit = r.f(5);
