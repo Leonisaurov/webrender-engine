@@ -12,7 +12,7 @@ import {avcCodecString,mediaTimeUs} from './fragmented-avc-decode.ts';
 import {validatePortableStreamIndex,locatePortableSeek,type PortableSegment,type PortableStreamIndex} from './portable-stream-index.ts';
 import {PortableStreamingPlayback,type StreamingDiagnostics} from './portable-streaming-playback.ts';
 type Fetcher=(uri:string,signal:AbortSignal)=>Promise<Uint8Array>;
-const fail=(s:string):never=>{throw new RangeError('Portable manifest stream: '+s);};
+function fail(s:string):never{throw new RangeError('Portable manifest stream: '+s);}
 const digest=async(b:Uint8Array)=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new Uint8Array(b))),n=>n.toString(16).padStart(2,'0')).join('');
 const toleranceUs=100000; // bounded fixture profile permits one frame + AAC rounding
 export class ManifestPortableStreamingPlayback {
