@@ -41,14 +41,16 @@ try {
       JSON.stringify({same,before,seen,replaced,toggled,live});
     })()`));
     const samples=[];
-    const benchmark=runtime.evalScript(`(() => {
-      const el=document.createElement('div'); document.body.appendChild(el); const list=el.classList;
-      const samples=[]; for(let batch=0;batch<9;batch++){const start=performance.now();
+    for(let batch=0;batch<9;batch++){
+      const start=performance.now();
+      const ok=runtime.evalScript(`(() => {
+        const el=document.createElement('div'); document.body.appendChild(el); const list=el.classList;
         for(let i=0;i<80;i++){list.toggle('js1d-bench',Boolean(i&1)); el.getBoundingClientRect();}
-        samples.push(performance.now()-start);
-      } el.remove(); return JSON.stringify(samples);
-    })()`);
-    samples.push(...JSON.parse(benchmark));
+        el.remove(); return true;
+      })()`);
+      if(ok!==true) throw new Error('guest benchmark batch did not complete');
+      samples.push(performance.now()-start);
+    }
     return { semantics, samples, engineReady: window.__ENGINE__.ready, wasmPath: '/engine-wasm/quickjs.wasm' };
   }, skipSharedAssertions);
   assert.equal(measured.engineReady, true);
