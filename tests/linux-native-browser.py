@@ -4,6 +4,7 @@ import json, os, re, socket, ssl, subprocess, sys, threading, time, shutil
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from io import BytesIO
+from urllib.parse import urlsplit, parse_qs
 from PIL import Image
 
 binary,bundle,output=map(Path,sys.argv[1:4]);binary=binary.resolve();bundle=bundle.resolve();output.mkdir(parents=True,exist_ok=True)
@@ -21,15 +22,24 @@ clip_svg=(Path(__file__).resolve().parents[1]/'linux/native/clip-contract.svg').
 pattern=b'''<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="4" height="8" fill="#d02030"/><rect x="4" width="4" height="8" fill="#3040d0"/></svg>'''
 second=b'''<!doctype html><html><body style="margin:0;background:#bc4b51;color:#fff;font-family:sans-serif"><h1>Second page</h1><a href="/first">Return</a></body></html>'''
 responsive=b'''<!doctype html><style>html,body{margin:0;background:#14213d}#switch{position:absolute;left:4px;top:4px;width:32px;height:32px;background:url(/responsive-mobile.png) no-repeat 0 0/32px 32px}@media(min-height:420px){#switch{background-image:url(/responsive-desktop.svg)}}</style><div id="switch"></div>'''
+form=b'''<!doctype html><style>html,body{margin:0;background:#14213d;color:white;font-family:sans-serif}input{position:absolute;left:12px;top:16px;width:230px;height:38px;background:white;color:black}button{position:absolute;left:12px;top:70px;width:150px;height:36px}#hidden{left:300px;top:16px;width:50px;height:50px;background:#ff0000}</style><form action="../result" method="get"><input id="query" name="q" required><input type="hidden" id="hidden" name="token" value="fixed"><button type="submit" name="source" value="native">Search</button></form><a href="../second" style="position:absolute;left:12px;top:135px;color:white">Second</a><script>throw Error("guest script must not run")</script>'''
+result=b'''<!doctype html><style>html,body{margin:0;background:#225533;color:white}</style><h1>GET result</h1><a href="/forms/start">Search again</a>'''
 slow_started=threading.Event()
+form_delayed=threading.Event()
+received_forms=[]
+
 class Server(BaseHTTPRequestHandler):
     def log_message(self,*a): pass
     def do_GET(self):
         path=self.path
+        parts=urlsplit(path)
+        if parts.path=="/result":
+            received_forms.append(parse_qs(parts.query));path="/result"
+        if path=="/forms/delayed":form_delayed.set();time.sleep(1.7);path="/forms/start"
         if path=="/redirect": self.send_response(302);self.send_header("Location","/second");self.end_headers();return
         if path=="/unsafe": self.send_response(302);self.send_header("Location","file:///etc/passwd");self.end_headers();return
         if path=="/slow": slow_started.set();time.sleep(5);path="/first"
-        data,mime={"/first":(first,"text/html"),"/second":(second,"text/html"),"/styles.css":(css,"text/css"),"/pixel.png":(png,"image/png"),"/vector.svg":(vector,"image/svg+xml"),"/pattern.svg":(pattern,"image/svg+xml"),"/clip.svg":(clip_svg,"image/svg+xml"),"/responsive":(responsive,"text/html"),"/responsive-mobile.png":(png,"image/png"),"/responsive-desktop.svg":(vector,"image/svg+xml")}.get(path,(None,None))
+        data,mime={"/first":(first,"text/html"),"/forms/start":(form,"text/html"),"/result":(result,"text/html"),"/second":(second,"text/html"),"/styles.css":(css,"text/css"),"/pixel.png":(png,"image/png"),"/vector.svg":(vector,"image/svg+xml"),"/pattern.svg":(pattern,"image/svg+xml"),"/clip.svg":(clip_svg,"image/svg+xml"),"/responsive":(responsive,"text/html"),"/responsive-mobile.png":(png,"image/png"),"/responsive-desktop.svg":(vector,"image/svg+xml")}.get(path,(None,None))
         if data is None:self.send_error(404);return
         self.send_response(200);self.send_header("Content-Type",mime);self.send_header("Content-Length",str(len(data)));self.end_headers()
         try:self.wfile.write(data)
@@ -107,6 +117,37 @@ try:
         subprocess.run(["sudo","install","-m","0644",str(output/"tls.crt"),trust_path],check=True);trusted=True
         subprocess.run(["sudo","update-ca-certificates"],check=True,stdout=subprocess.DEVNULL)
         before=frame_num();goto(tls_base+"/second");wait(lambda:latest_action("navigate",tls_base+"/second",before),"system-trusted TLS")
+    # GET forms use the actual shared renderer input path (not address-bar queries).
+    before=frame_num();goto(base+"/forms/start");form_frame=wait(lambda:latest_action("navigate",base+"/forms/start",before),"form page")
+    form_im=snap(form_frame);assert form_im.getpixel((325,40))==(20,33,61),"hidden input painted"
+    click(x+60,y+32);xd("key","Return");time.sleep(.3);assert not received_forms,"required empty form submitted"
+    xd("type","Pango & Cairo")
+    wait(lambda:next((f for f in reversed(frames()) if f[1]=="text" and json.loads(f[11]).get("value")=="Pango & Cairo"),None),"form input")
+    before=frame_num();xd("key","Return")
+    expected=base+"/result?q=Pango+%26+Cairo&token=fixed&source=native"
+    keyed=wait(lambda:latest_action("key",expected,before),"Enter GET navigation")
+    assert received_forms[-1]=={"q":["Pango & Cairo"],"token":["fixed"],"source":["native"]},received_forms
+    assert "ADDRESS "+expected+"\n" in logs(),"keyboard navigation left old address"
+    subprocess.run(["import","-window",wid,str(output/"native-form-get-window.png")],check=True,timeout=8)
+    before=frame_num();xd("key","ctrl+r");reloaded=wait(lambda:latest_action("reload",expected,before),"GET reload")
+    assert reloaded[8:10]==keyed[8:10],"reload added a history entry"
+    before=frame_num();xd("key","alt+Left");form_back=wait(lambda:latest_action("back",base+"/forms/start",before),"GET history back")
+    assert int(form_back[8])+1==int(form_back[9]),form_back
+    click(x+60,y+32);xd("type","native click");wait(lambda:next((f for f in reversed(frames()) if f[1]=="text" and json.loads(f[11]).get("value")=="native click"),None),"click form input")
+    before=frame_num();click(x+60,y+88);clicked=wait(lambda:latest_action("tap",base+"/result?q=native+click&token=fixed&source=native",before),"button GET navigation")
+    assert received_forms[-1]=={"q":["native click"],"token":["fixed"],"source":["native"]},received_forms
+    assert clicked[8]==clicked[9]==keyed[9],"new navigation did not replace forward history"
+    before=frame_num();xd("key","alt+Right");time.sleep(.35);assert frame_num()==before,"forward at end should be a no-op"
+    # Deliberately click stale viewport coordinates during a slow explicit navigation.
+    # Once the next page commits, those commands must not act on its input field.
+    before=frame_num();goto(base+"/forms/delayed");assert form_delayed.wait(8)
+    click(x+60,y+32);xd("type","stale")
+    delayed=wait(lambda:latest_action("navigate",base+"/forms/delayed",before),"delayed form")
+    wait(lambda:"STALE_INPUT_DISCARDED action=tap" in logs(),"stale page click rejected")
+    assert json.loads(delayed[11]).get("value","")=="" and not any(f[2]==base+"/forms/delayed" and f[1]=="text" and "stale" in f[11] for f in frames()),"stale text reached new document"
+    before=frame_num();click(x+60,y+32);xd("type","fresh")
+    wait(lambda:next((f for f in reversed(frames()) if int(f[0])>before and f[1]=="text" and json.loads(f[11]).get("value")=="fresh"),None),"new page input remains functional")
+    print("LINUX_NATIVE_GET_FORM_HISTORY_ADDRESS_AND_DOCUMENT_ADMISSION_OK",flush=True)
     # Characterize the separate responsive resource lifecycle: real distinct
     # media-query-selected URLs, not already cached by the ordinary fixture.
     before=frame_num();xd("windowsize","--sync",wid,640,451)
