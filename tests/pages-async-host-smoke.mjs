@@ -97,6 +97,86 @@ try{
    console.log('NATIVE_ASYNC_HOST_'+language.toUpperCase()+'_OK',expected.length,'markers');
  }
  assert.equal(posts,2,'both real native guests made actual POST through Aurora policy');
+ // Reproduce the slow-clock race deterministically in actual guest VMs.
+ // Taking >8ms for a slice is not permission to let an earlier timer overtake
+ // pending strict jobs. Override only the scheduler's test clock, not guards,
+ // callback order, wall timers, or the production Lua/QuickJS code paths.
+ const ordering=`
+setTimeout(()=>console.log("ASYNC:zero"),0);
+queueMicrotask(()=>{console.log("ASYNC:micro");Promise.resolve().then(()=>console.log("ASYNC:nested promise"))});
+Promise.resolve().then(()=>{console.log("ASYNC:promise");queueMicrotask(()=>console.log("ASYNC:nested"))});
+console.log("ASYNC:sync");
+`;
+ const orderingExpected=['ASYNC:sync','ASYNC:micro','ASYNC:promise','ASYNC:nested promise','ASYNC:nested','ASYNC:zero'];
+ await page.evaluate(()=>{
+   const q=window.__ENGINE__.platformMicrotasks;
+   window.__oldCheckpointClock=q.now;
+   let clock=0;q.now=()=>clock+=9;
+ });
+ try{
+   for(const language of ['javascript','lua']){
+     for(let iteration=0;iteration<12;iteration++){
+       await load(language==='lua'?translate(ordering):ordering,language);
+       await page.waitForFunction(()=>window.__ENGINE__.consoleEntries.some(e=>e.parts.join(' ').includes('ASYNC:zero')),null,{timeout:30000});
+       assert.deepEqual(await markers(),orderingExpected,language+' slow checkpoint iteration '+iteration);
+       assert.deepEqual((await logs()).filter(x=>x.level==='error'),[],language+' slow checkpoint errors');
+     }
+     console.log('NATIVE_SLOW_CHECKPOINT_'+language.toUpperCase()+'_OK',12,'exact traces');
+   }
+   // Actual native MutationObserver is ordinary co-operative work. The same
+   // FIFO becomes strict when explicit jobs are queued, including nested work.
+   await load(`
+local target=document:getElementById("probe")
+local observer=MutationObserver(function()
+  print("ASYNC:observer")
+  queueMicrotask(function() print("ASYNC:nested observer") end)
+end)
+observer:observe(target,{attributes=true})
+setTimeout(function() print("ASYNC:mixed timer") end,0)
+target:setAttribute("data-probe","changed")
+queueMicrotask(function() print("ASYNC:explicit") end)
+`,'lua');
+   await page.waitForFunction(()=>window.__ENGINE__.consoleEntries.some(e=>e.parts.join(' ').includes('ASYNC:mixed timer')),null,{timeout:30000});
+   assert.deepEqual(await markers(),['ASYNC:observer','ASYNC:explicit','ASYNC:nested observer','ASYNC:mixed timer']);
+   console.log('NATIVE_MIXED_OBSERVER_STRICT_CHECKPOINT_OK');
+   // Strict unbounded guest chains cannot starve the host forever or silently
+   // continue after a timer. The retained continuation must be discarded and
+   // a meaningful Engine diagnostic emitted at the existing 1024-job cap.
+   await load(`
+local count=0
+local function pump()
+  count=count+1
+  queueMicrotask(pump)
+end
+setTimeout(function() print("ASYNC:budget timer:"..count) end,0)
+queueMicrotask(pump)
+`,'lua');
+   await page.waitForFunction(()=>window.__ENGINE__.consoleEntries.some(e=>e.parts.join(' ').includes('ASYNC:budget timer:')),null,{timeout:30000});
+   assert.deepEqual(await markers(),['ASYNC:budget timer:1024']);
+   const budgetErrors=(await logs()).filter(x=>x.level==='error');
+   assert.equal(budgetErrors.filter(x=>x.message.includes('Platform microtask checkpoint exceeded 1024 callbacks; remaining jobs discarded')).length,1,JSON.stringify(budgetErrors));
+   assert.equal(await page.evaluate(()=>window.__ENGINE__.luaRuntime.pendingMicrotasks.size),0);
+   console.log('NATIVE_STRICT_CHECKPOINT_BUDGET_OK');
+ }finally{
+   await page.evaluate(()=>{window.__ENGINE__.platformMicrotasks.now=window.__oldCheckpointClock;delete window.__oldCheckpointClock;});
+ }
+ // A real retained native Lua microtask must be released on replacement before
+ // the host checkpoint begins. execute() is synchronous; loadDocument advances
+ // the generation immediately in the same host turn.
+ await load('print("ASYNC:old realm ready")','lua');
+ const replaced=await page.evaluate(async()=>{
+   const previous=window.__ENGINE__.luaRuntime;
+   const ok=previous.execute('queueMicrotask(function() print("ASYNC:BAD stale job") end)','strict-replacement.lua');
+   const before=previous.pendingMicrotasks.size;
+   await window.__auroraRunPlayground('<p id="new">replacement</p>','static');
+   return {ok,before,after:previous.pendingMicrotasks.size,disposed:previous.disposed};
+ });
+ assert.deepEqual(replaced,{ok:true,before:1,after:0,disposed:true});
+ await page.evaluate(()=>new Promise(resolve=>setTimeout(resolve,0)));
+ assert.equal((await markers()).some(x=>x.includes('BAD')),false);
+ assert.deepEqual((await logs()).filter(x=>x.level==='error'),[]);
+ console.log('NATIVE_STRICT_CHECKPOINT_REPLACEMENT_OK');
+
  const slow='fetch("async-fixture/slow").then(()=>console.log("ASYNC:BAD late network"));setTimeout(()=>console.log("ASYNC:BAD late timer"),1500);';
  for(const language of ['javascript','lua']){
    const beforeStarted=slowStarted,beforeClosed=slowClosed;

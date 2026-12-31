@@ -1,7 +1,7 @@
 name: Native translated async guest qualification
 on:
   push:
-    branches: [preview/seis-async-converter-qualification, preview/async-readable-qualification, preview/comparison-painter-qualification, preview/readable-methods-qualification, preview/readable-parameters-qualification, preview/readable-signed64-qualification, preview/readable-game-semantics-qualification, preview/game-converter-cumulative-qualification, preview/comparison-project-copy-qualification, preview/comparison-media-event-qualification, preview/comparison-bundle-cumulative-qualification, preview/comparison-canvas-cumulative-qualification]
+    branches: [preview/seis-async-converter-qualification, preview/async-readable-qualification, preview/comparison-painter-qualification, preview/readable-methods-qualification, preview/readable-parameters-qualification, preview/readable-signed64-qualification, preview/readable-game-semantics-qualification, preview/game-converter-cumulative-qualification, preview/comparison-project-copy-qualification, preview/comparison-media-event-qualification, preview/comparison-bundle-cumulative-qualification, preview/comparison-canvas-cumulative-qualification, preview/strict-microtask-qualification]
   workflow_dispatch:
 permissions:
   contents: read
@@ -45,6 +45,10 @@ jobs:
           fi
           bash tests/generate-media-fixtures.sh
       - run: bun run typecheck
+      - name: Strict checkpoint unit and existing Lua fairness regression
+        run: |
+          node --test tests/platform-microtask-checkpoint.mjs
+          node tests/lua-security-stress.mjs
       - name: Verify existing Canvas 2D unit and served legacy browser lifecycle
         run: |
           node --test tests/graphics-canvas2d-unit.mjs

@@ -44,6 +44,9 @@ export interface PlatformMicrotaskOptions {
   onDiscard?: () => void;
   /** Additional lifetime check, for example the owning document generation. */
   isCurrent?: () => boolean;
+  /** Explicit queueMicrotask/Promise jobs require a task-atomic checkpoint.
+   * Co-operative native observers keep the legacy bounded task-yield policy. */
+  strictCheckpoint?: boolean;
 }
 
 interface QueuedPlatformMicrotask extends PlatformMicrotaskOptions {
@@ -55,14 +58,21 @@ export interface PlatformMicrotaskQueueOptions {
   maxCallbacksPerDrain?: number;
   maxDrainMs?: number;
   now?: () => number;
+  /** A strict checkpoint cannot yield to a timer and silently reorder jobs.
+   * Report exhaustion of its existing callback budget, discarding pending work. */
+  onCheckpointError?: (error: Error) => void;
 }
 
 /**
  * A FIFO microtask queue owned by one Engine.
  *
- * It drains on the host microtask queue, but yields to a timer after a bounded
- * batch so callbacks that continually enqueue more work cannot starve input,
- * paint, or timers. Runtime owners and document generations make pending VM
+ * Ordinary observer work yields to a timer after a bounded batch. An explicit
+ * queueMicrotask taints its current FIFO checkpoint as strict: time slicing
+ * continues via host microtasks (never a timer), preserving task order.
+ * The same callback cap bounds the entire strict checkpoint; exhaustion is
+ * reported and remaining entries discarded instead of silently reordered.
+ * This deliberately fails closed rather than letting an infinite guest chain
+ * starve input, paint or timers. Runtime owners and document generations make pending VM
  * callbacks inert and release their retained handles on disposal/navigation.
  */
 export class PlatformMicrotaskQueue {
@@ -72,15 +82,20 @@ export class PlatformMicrotaskQueue {
   private scheduleTicket = 0;
   private draining = false;
   private disposed = false;
+  private strictCheckpoint = false;
+  private checkpointCallbacks = 0;
+  private rejectingCheckpoint = false;
   private yieldTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly maxCallbacksPerDrain: number;
   private readonly maxDrainMs: number;
   private readonly now: () => number;
+  private readonly onCheckpointError?: (error: Error) => void;
 
   constructor(options: PlatformMicrotaskQueueOptions = {}) {
     this.maxCallbacksPerDrain = Math.max(1, Math.trunc(options.maxCallbacksPerDrain ?? 1024));
     this.maxDrainMs = Math.max(0, options.maxDrainMs ?? 8);
     this.now = options.now ?? (() => globalThis.performance?.now?.() ?? Date.now());
+    this.onCheckpointError = options.onCheckpointError;
   }
 
   get pendingCount(): number {
@@ -88,11 +103,17 @@ export class PlatformMicrotaskQueue {
   }
 
   enqueue(callback: () => void, options: PlatformMicrotaskOptions = {}): boolean {
-    if (this.disposed) {
+    if (this.disposed || this.rejectingCheckpoint) {
       this.discard({ callback, generation: this.generation, ...options });
       return false;
     }
     this.entries.push({ callback, generation: this.generation, ...options });
+    if (options.strictCheckpoint) {
+      this.strictCheckpoint = true;
+      // An ordinary slice may already have scheduled a task wake-up. A new
+      // strict job must not be parked behind that timer.
+      if (this.yieldTimer !== null) this.invalidateWakeup();
+    }
     if (!this.draining) this.schedule(false);
     return true;
   }
@@ -100,7 +121,7 @@ export class PlatformMicrotaskQueue {
   /** Discard only the callbacks retained by one runtime. */
   cancelOwner(owner: object): void {
     if (this.entries.length === 0) {
-      if (!this.draining) this.invalidateWakeup();
+      if (!this.draining) { this.invalidateWakeup(); this.resetCheckpoint(); }
       return;
     }
     const pending = this.entries;
@@ -111,14 +132,17 @@ export class PlatformMicrotaskQueue {
       else retained.push(entry);
     }
     this.entries = [...retained, ...this.entries];
-    if (this.entries.length === 0) this.invalidateWakeup();
-    else this.schedule(false);
+    if (this.entries.length === 0) {
+      this.invalidateWakeup();
+      if (!this.draining) this.resetCheckpoint();
+    } else this.schedule(false);
   }
 
   /** Invalidate every queued callback from the previous document. */
   advanceGeneration(): void {
     this.generation++;
     this.invalidateWakeup();
+    this.resetCheckpoint();
     this.discardAll();
   }
 
@@ -126,6 +150,7 @@ export class PlatformMicrotaskQueue {
     if (this.disposed) return;
     this.disposed = true;
     this.invalidateWakeup();
+    this.resetCheckpoint();
     this.discardAll();
   }
 
@@ -156,9 +181,11 @@ export class PlatformMicrotaskQueue {
     this.draining = true;
     try {
       while (this.entries.length > 0 && processed < this.maxCallbacksPerDrain) {
+        if (this.strictCheckpoint && this.checkpointCallbacks >= this.maxCallbacksPerDrain) break;
         if (processed > 0 && this.now() - started >= this.maxDrainMs) break;
         const entry = this.entries.shift()!;
         processed++;
+        this.checkpointCallbacks++;
         let isCurrent = entry.generation === this.generation;
         if (isCurrent && entry.isCurrent) {
           try {
@@ -184,10 +211,37 @@ export class PlatformMicrotaskQueue {
     } finally {
       this.draining = false;
     }
-    if (this.entries.length > 0) {
-      // Always yield after reaching either drain limit; another host
-      // microtask here could still starve rendering under a self-feeding queue.
-      this.schedule(true);
+    if (this.entries.length === 0) {
+      this.resetCheckpoint();
+    } else if (this.strictCheckpoint) {
+      if (this.checkpointCallbacks >= this.maxCallbacksPerDrain) this.rejectStrictCheckpoint();
+      else this.schedule(false); // wall-clock slice, still the same host task
+    } else {
+      this.resetCheckpoint();
+      this.schedule(true); // legacy ordinary observer fairness
+    }
+  }
+
+  private resetCheckpoint(): void {
+    this.strictCheckpoint = false;
+    this.checkpointCallbacks = 0;
+  }
+
+  private rejectStrictCheckpoint(): void {
+    // Keep the same existing callback bound, but do not let a timer overtake
+    // a half-drained JS-style checkpoint. There is no faithful continuation
+    // beyond the resource limit, so make the failure observable and release
+    // every still-pending native handle.
+    this.rejectingCheckpoint = true;
+    this.invalidateWakeup();
+    try {
+      this.discardAll();
+      const error = new Error(`Platform microtask checkpoint exceeded ${this.maxCallbacksPerDrain} callbacks; remaining jobs discarded`);
+      if (this.onCheckpointError) this.onCheckpointError(error);
+      else void Promise.resolve().then(() => { throw error; });
+    } finally {
+      this.resetCheckpoint();
+      this.rejectingCheckpoint = false;
     }
   }
 

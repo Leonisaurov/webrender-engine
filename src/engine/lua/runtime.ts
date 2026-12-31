@@ -734,7 +734,7 @@ export class LuaScriptRuntime implements LuaBindingContext {
         } finally {
           release();
         }
-      }, release);
+      }, release, true);
       if (!accepted) throw new Error('The Engine microtask queue is disposed');
     } catch (error) {
       release();
@@ -1781,9 +1781,9 @@ export class LuaScriptRuntime implements LuaBindingContext {
     }
   }
 
-  private enqueuePlatformMicrotask(callback: () => void, onDiscard?: () => void): boolean {
+  private enqueuePlatformMicrotask(callback: () => void, onDiscard?: () => void, strictCheckpoint = false): boolean {
     if (typeof this.engine.enqueuePlatformMicrotask === 'function') {
-      return this.engine.enqueuePlatformMicrotask(callback, this, onDiscard);
+      return this.engine.enqueuePlatformMicrotask(callback, this, onDiscard, strictCheckpoint);
     }
     // Legacy embedders without an Engine queue retain their former timer-based
     // task wakeup. Production Aurora Engines always use the bounded queue.

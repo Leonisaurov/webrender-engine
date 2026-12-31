@@ -536,7 +536,9 @@ export class RenderEngine {
   scriptRuntime: EngineScriptRuntime | null = null;
   private scriptRuntimeInitialization: Promise<EngineScriptRuntime | null> | null = null;
   private documentGeneration = 0;
-  private readonly platformMicrotasks = new PlatformMicrotaskQueue();
+  private readonly platformMicrotasks = new PlatformMicrotaskQueue({
+    onCheckpointError: error => this.reportError(error, 'microtask checkpoint'),
+  });
   /** Classic script currently being evaluated, exposed to guest DOM bindings. */
   currentScript: Element | null = null;
   private reportingError = false;
@@ -3184,8 +3186,8 @@ export class RenderEngine {
   // -----------------------------------------------------------------------
   // Timers / rAF (API para el runtime JS)
   // -----------------------------------------------------------------------
-  enqueuePlatformMicrotask(callback: () => void, owner?: object, onDiscard?: () => void): boolean {
-    return this.platformMicrotasks.enqueue(callback, { owner, onDiscard });
+  enqueuePlatformMicrotask(callback: () => void, owner?: object, onDiscard?: () => void, strictCheckpoint = false): boolean {
+    return this.platformMicrotasks.enqueue(callback, { owner, onDiscard, strictCheckpoint });
   }
   cancelPlatformMicrotasks(owner: object): void {
     this.platformMicrotasks.cancelOwner(owner);
