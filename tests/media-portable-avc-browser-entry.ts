@@ -40,9 +40,9 @@ function split(bytes:Uint8Array){
  const abort=new AbortController();abort.abort();let aborted=false,consumerFailure=false;let failedFrame:VideoFrame|undefined;
  try{await decodeAvcBatches(batches,()=>{throw Error('unexpected output');},abort.signal);}catch(e){aborted=(e as Error).name==='AbortError';}
  try{await decodeAvcBatches(batches,(frame)=>{failedFrame=frame;throw Error('intentional consumer failure');});}catch(e){consumerFailure=(e as Error).message==='intentional consumer failure';}
- const plan=planAacDecode(timeline,2),pcm:Float32Array[]=[];const audioTimestamps:number[]=[];let borrowed:DecodedAudioData|undefined;
- const audioStats=await decodeAacPlan(plan,data=>{
-   borrowed=data;audioTimestamps.push(data.timestamp);
+ const plan=planAacDecode(timeline,2),pcm:Float32Array[]=[];const audioTimestamps:number[]=[],hostAudioTimestamps:number[]=[];let borrowed:DecodedAudioData|undefined;
+ const audioStats=await decodeAacPlan(plan,(data,canonicalTimestamp)=>{
+   borrowed=data;audioTimestamps.push(canonicalTimestamp);hostAudioTimestamps.push(data.timestamp);
    const chunk=new Float32Array(data.numberOfFrames);data.copyTo(chunk,{planeIndex:0,format:'f32-planar'});pcm.push(chunk);
  });
  const refResponse=await fetch('/audio-reference.pcm');if(!refResponse.ok)throw Error('PCM oracle fetch failed');
@@ -59,6 +59,6 @@ function split(bytes:Uint8Array){
  try{await decodeAacPlan(plan,()=>{throw Error('unexpected audio output');},abort.signal);}catch(e){audioAbort=(e as Error).name==='AbortError';}
  try{await decodeAacPlan(plan,data=>{failedAudio=data;throw Error('intentional AAC consumer failure');});}catch(e){audioConsumerFailure=(e as Error).message==='intentional AAC consumer failure';}
  const audio={stats:audioStats,refSamples,actualSamples:i,maxDelta,rmsDelta:Math.sqrt(sumSquared/Math.min(i,refSamples)),frequency:crossings*audioStats.sampleRate/(i-4096-2048),
-   timestamps:audioTimestamps,expectedTimestamps:plan.packets.map(p=>p.timestamp),closed:borrowed?.format===null,aborted:audioAbort,consumerFailure:audioConsumerFailure,failedClosed:failedAudio?.format===null};
+   timestamps:audioTimestamps,hostTimestamps:hostAudioTimestamps,expectedTimestamps:plan.packets.map(p=>p.timestamp),closed:borrowed?.format===null,aborted:audioAbort,consumerFailure:audioConsumerFailure,failedClosed:failedAudio?.format===null};
  return {audio,stats,frames,closed,aborted,consumerFailure,failedClosed:failedFrame?.codedWidth===0&&failedFrame?.codedHeight===0,expected:batches.flatMap(b=>b.packets.map(p=>({generation:b.generation,timestamp:p.timestamp}))),mosaic:mosaic.toDataURL(),userAgent:navigator.userAgent};
 };

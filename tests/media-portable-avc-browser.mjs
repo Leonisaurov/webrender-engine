@@ -21,12 +21,13 @@ try{
  await page.waitForFunction(()=>typeof window.runPortableAvc==='function');
  const result=await page.evaluate(()=>window.runPortableAvc());
  writeFileSync(out+'/decoded-avc-raw.json',JSON.stringify({...result,mosaic:undefined},null,2));
- const audio=result.audio;console.log('AAC_OBSERVED',JSON.stringify({...audio,timestamps:undefined,expectedTimestamps:undefined}));
+ const audio=result.audio;console.log('AAC_OBSERVED',JSON.stringify({...audio,timestamps:undefined,hostTimestamps:undefined,expectedTimestamps:undefined}));
  assert.equal(audio.stats.packets,131);assert.equal(audio.stats.sampleRate,44100);assert.equal(audio.stats.channels,1);assert.ok(audio.stats.peakQueue<=8);
  assert.equal(audio.actualSamples,audio.refSamples,'decoded PCM count vs native ffmpeg');
  assert.ok(audio.maxDelta<=2e-4&&audio.rmsDelta<=1e-5,'PCM error '+JSON.stringify({max:audio.maxDelta,rms:audio.rmsDelta}));
  assert.ok(Math.abs(audio.frequency-440)<2,'440Hz tone');
- assert.deepEqual(audio.timestamps,audio.expectedTimestamps,'AAC packet and output timestamps');
+ assert.deepEqual(audio.timestamps,audio.expectedTimestamps,'AAC canonical source clock timestamps');
+ assert.ok(audio.stats.maxTimestampDeltaUs<=1&&audio.hostTimestamps.every((t,i)=>Math.abs(t-audio.timestamps[i])<=1),'host rounding bounded to one microsecond');
  assert.ok(audio.closed&&audio.aborted&&audio.consumerFailure&&audio.failedClosed,'AAC lifecycle');
  assert.equal(result.stats.frames,45);assert.equal(result.stats.packets,45);assert.equal(result.stats.generations,3);assert.ok(result.stats.peakQueue<=8);
  assert.deepEqual(result.frames.map(f=>({generation:f.generation,timestamp:f.timestamp})),result.expected);
