@@ -33,6 +33,8 @@ public final class MainActivity extends Activity {
     private String surfaceFixtureResult;
     private String restoredAddress;
     private volatile boolean showKeyboardAfterTap;
+    // Keep uncorrelated startup/viewport results from replacing a measured native frame.
+    private volatile boolean nativeMeasuredGraphicsNavigation;
     private volatile String lastInputNavigationRequest = "";
     private volatile int inputTapCount;
     private volatile float lastInputTapX;
@@ -214,7 +216,7 @@ public final class MainActivity extends Activity {
                 }
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed()) return;
-                    surfaceView.setDisplayList(displayList);
+                    presentDisplayList(displayList);
                     statusView.setText("Aurora fixture verified · " + surfaceFixtureResult);
                     surfaceCaption.setText("Page pixels from Aurora commands on native Android Canvas");
                     Log.i(LOG_TAG, "AURORA_ENGINE_RENDER_OK " + report);
@@ -289,6 +291,7 @@ public final class MainActivity extends Activity {
             statusView.setText("Aurora navigation is not ready yet.");
             return;
         }
+        nativeMeasuredGraphicsNavigation = normalized.contains("__aurora_graphics_measure=1");
         showKeyboardAfterTap = false;
         hideKeyboard();
         try {
@@ -304,13 +307,18 @@ public final class MainActivity extends Activity {
                 surfaceView.getCssViewportHeight(), navigationCallback(normalized));
     }
 
+    private void presentDisplayList(DisplayList displayList) {
+        if (nativeMeasuredGraphicsNavigation && displayList.frameId <= 0) return;
+        surfaceView.setDisplayList(displayList);
+    }
+
     private AuroraNativePageLoader.Callback navigationCallback(String address) {
         return new AuroraNativePageLoader.Callback() {
                     @Override
                     public void onDisplayList(DisplayList displayList) {
                         runOnUiThread(() -> {
                             if (isFinishing() || isDestroyed()) return;
-                            surfaceView.setDisplayList(displayList);
+                            presentDisplayList(displayList);
                             statusView.setText("Aurora rendered " + address);
                             surfaceCaption.setText("Page pixels from Aurora commands on native Android Canvas");
                         });
@@ -360,7 +368,7 @@ public final class MainActivity extends Activity {
             public void onDisplayList(DisplayList displayList) {
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed()) return;
-                    surfaceView.setDisplayList(displayList);
+                    presentDisplayList(displayList);
                     if (completionStatus != null) statusView.setText(completionStatus);
                 });
             }
@@ -421,7 +429,7 @@ public final class MainActivity extends Activity {
             public void onDisplayList(DisplayList displayList) {
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed()) return;
-                    surfaceView.setDisplayList(displayList);
+                    presentDisplayList(displayList);
                 });
             }
 
