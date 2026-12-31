@@ -492,7 +492,12 @@ export function expandShorthand(prop: string, value: string): Array<[string, str
     }
     case 'font': {
       const parsed = parseFontShorthand(s);
-      if (!parsed) return [];
+      // A shorthand containing var() is parsed after substitution. If the
+      // substituted token stream is invalid, CSS treats each shorthand
+      // longhand as unset at computed-value time.
+      if (!parsed) return ['font-style', 'font-weight', 'font-stretch', 'font-kerning',
+        'font-variant-caps', 'font-variant-numeric', 'font-size', 'line-height', 'font-family']
+        .map(property => [property, 'unset']);
       out.push(['font-style', parsed.style], ['font-weight', parsed.weight], ['font-stretch', parsed.stretch],
         ['font-kerning', 'auto'], ['font-variant-caps', parsed.variantCaps], ['font-variant-numeric', 'normal'],
         ['font-size', parsed.size], ['line-height', parsed.lineHeight], ['font-family', parsed.family]);

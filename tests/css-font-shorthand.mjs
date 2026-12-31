@@ -147,6 +147,9 @@ try {
     }
     if (aurora.cascade.longhandAfter.fontSize !== '22px' || aurora.cascade.shorthandAfter.fontSize !== '18px' ||
         aurora.cascade.important.fontSize !== '18px') failures.push('cascade-order-priority');
+    if (aurora.invalidVariable.computed['font-size'] !== '24px' ||
+        aurora.invalidVariable.computed['font-family'] !== 'monospace' ||
+        aurora.invalidVariable.computed['font-variant-numeric'] !== 'normal') failures.push('invalid-variable-unset');
     if (aurora.cssom.removedSize !== '18px' || !aurora.cssom.afterSizeRemoval.includes('font-style: italic') ||
         aurora.cssom.afterSizeRemoval.includes('font:')) failures.push('cssom-constituent-removal');
     if (failures.length) {
