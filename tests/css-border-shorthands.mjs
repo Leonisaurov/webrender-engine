@@ -6,10 +6,13 @@ try {
   const page = await browser.newPage({ viewport: { width: 640, height: 480 } });
   await page.goto(`${base}/?vw=640&vh=480`, { waitUntil: 'domcontentloaded', timeout: 60000 });
   await page.waitForFunction(() => window.__ENGINE__?.ready === true, null, { timeout: 60000 });
-  await page.evaluate(() => window.__ENGINE__.styleSheets.push(window.__auroraParseCSS(
-    '#border-sheet { border: 6px solid green; border: 2px definitely-not-a-color; }',
-  )));
-  await page.addStyleTag({ content: '#border-sheet { border: 6px solid green; border: 2px definitely-not-a-color; }' });
+  const parsedSheet = await page.evaluate(() => {
+    const sheet = window.__auroraParseCSS('#border-sheet { margin-top: 11px; border: 6px solid green; border: 2px definitely-not-a-color; }');
+    window.__ENGINE__.styleSheets.push(sheet);
+    return sheet.rules.map(rule => ({ selector: rule.selectorText, declarations: rule.declarations }));
+  });
+  console.log('CSS_BORDER_STYLESHEET_PARSE=' + JSON.stringify(parsedSheet));
+  await page.addStyleTag({ content: '#border-sheet { margin-top: 11px; border: 6px solid green; border: 2px definitely-not-a-color; }' });
 
   const measure = `(() => {
     document.body.innerHTML = '';
@@ -76,7 +79,7 @@ try {
       valid:{value:valid.style.getPropertyValue('border'), sides:sides(valid), rect:[valid.getBoundingClientRect().width,valid.getBoundingClientRect().height]},
       validOrder:{value:validOrder.style.getPropertyValue('border'),sides:sides(validOrder)},
       validSide:{value:validSide.style.getPropertyValue('border-top'),sides:sides(validSide)},
-      stylesheet:{sides:sides(stylesheet)},
+      stylesheet:{marginTop:getComputedStyle(stylesheet).marginTop,sides:sides(stylesheet)},
       borderWidthArities:widths,
       unknown:{declared:unknown.style.getPropertyValue('border'),sides:sides(unknown)},
       invalidSide:{declared:invalidSide.style.getPropertyValue('border-top'),sides:sides(invalidSide)},
