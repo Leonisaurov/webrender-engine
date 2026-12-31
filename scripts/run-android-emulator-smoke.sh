@@ -144,6 +144,52 @@ timeout 30s adb shell dumpsys meminfo dev.aurora.browser > "$output_dir/browser-
 echo "Aurora smoke: welcome page verified, capturing screenshot"
 timeout 30s adb exec-out screencap -p > "$output_dir/aurora-welcome-emulator.png"
 
+echo "Aurora smoke: running isolated native graphics qualification"
+timeout --foreground 180s adb shell am instrument -w -r -e mode graphics-only \
+  com.aurora.runtime.smoketest/com.aurora.runtime.smoketest.QuickJsInstrumentation \
+  2>&1 | tee "$output_dir/graphics-only-instrumentation.log"
+grep -Fq "AURORA_GRAPHICS_MEASUREMENT_OK" "$output_dir/graphics-only-instrumentation.log"
+python3 - "$output_dir/graphics-only-instrumentation.log" "$output_dir/aurora-native-frame-measurement.json" "${GITHUB_SHA:-unknown}" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+log = Path(sys.argv[1]).read_text(encoding="utf-8")
+prefix = "INSTRUMENTATION_RESULT: graphicsMeasurement="
+line = next((line for line in log.splitlines() if line.startswith(prefix)), None)
+if line is None:
+    raise SystemExit("graphics-only instrumentation did not export its measurement")
+report = json.loads(line[len(prefix):])
+frames = report.get("frames", [])
+warmups = [frame for frame in frames if frame.get("warmup")]
+measured = [frame for frame in frames if not frame.get("warmup")]
+if len(warmups) != 10 or len(measured) != 30 or report.get("acceptedFrames") != 40:
+    raise SystemExit("Expected 10 warmups and 30 measured accepted frames")
+if report.get("droppedFrames") != 0 or report.get("refusedFrames") != 0:
+    raise SystemExit("A graphics frame was dropped or refused")
+if any(not frame.get("reachedCanvas") for frame in frames):
+    raise SystemExit("A correlated graphics frame did not reach Canvas")
+ids = [frame["frameId"] for frame in frames]
+if any(right != left + 1 for left, right in zip(ids, ids[1:])):
+    raise SystemExit("Frame ID gap detected in the admitted graphics sample")
+keys = ("layoutNs", "paintNs", "encodeNs", "bridgeRoundTripNs", "parseNs", "canvasDrawNs", "payloadBytes", "commandCount")
+for key in keys:
+    if any(frame.get(key, 0) <= 0 for frame in frames):
+        raise SystemExit(f"Missing positive raw measurement: {key}")
+report["sourceCommit"] = sys.argv[3]
+report["copyAccounting"] = {"isolatedJniCopyNs": None, "note": "Not observable separately; bridgeRoundTripNs includes QuickJS execution and JNI String return"}
+report["summary"] = {}
+for key in keys:
+    values = sorted(frame[key] for frame in measured)
+    report["summary"][key] = {
+        "p50": values[(len(values) - 1) // 2],
+        "p95": values[min(len(values) - 1, int((len(values) - 1) * 0.95 + 0.5))],
+    }
+Path(sys.argv[2]).write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+PY
+sha256sum "$output_dir/aurora-native-frame-measurement.json" > "$output_dir/aurora-native-frame-measurement.json.sha256"
+sha256sum -c "$output_dir/aurora-native-frame-measurement.json.sha256"
+
 echo "Aurora smoke: starting instrumentation"
 timeout --foreground 240s adb shell am instrument -w -r \
   com.aurora.runtime.smoketest/com.aurora.runtime.smoketest.QuickJsInstrumentation \

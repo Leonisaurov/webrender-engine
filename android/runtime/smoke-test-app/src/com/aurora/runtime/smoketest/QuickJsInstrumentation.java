@@ -64,6 +64,11 @@ public final class QuickJsInstrumentation extends Instrumentation {
         phase("start");
         Bundle result = new Bundle();
         List<String> deferredFailures = new ArrayList<>();
+        Bundle arguments = getArguments();
+        if (arguments != null && "graphics-only".equals(arguments.getString("mode"))) {
+            runGraphicsOnly(result);
+            return;
+        }
         NativeQuickJsRuntime.setLocalStorageContext(getTargetContext());
         result.putString("platformMemoryBeforeStandalone", NativeQuickJsRuntime.platformCacheDiagnostics()
                 + "; dalvik=" + dalvikHeapDiagnostics());
@@ -1547,6 +1552,68 @@ public final class QuickJsInstrumentation extends Instrumentation {
         Log.i("AuroraInstrumentation", message);
         System.out.println(message);
         System.out.flush();
+    }
+
+    private void runGraphicsOnly(Bundle result) {
+        try {
+            Intent launch = new Intent().setClassName("dev.aurora.browser", "dev.aurora.browser.MainActivity")
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            Activity activity = startActivitySync(launch);
+            if (activity == null) throw new AssertionError("Aurora Activity did not start for graphics measurement");
+            EditText address = findView(activity.getWindow().getDecorView(), "Web address", EditText.class);
+            Button load = findView(activity.getWindow().getDecorView(),
+                    "Load the HTTP or HTTPS address with Aurora", Button.class);
+            TextView status = findView(activity.getWindow().getDecorView(), "Aurora status", TextView.class);
+            View surface = findView(activity.getWindow().getDecorView(),
+                    "Native Android Canvas surface", View.class);
+            if (address == null || load == null || status == null || surface == null) {
+                throw new AssertionError("Graphics measurement Activity controls or Canvas surface are missing");
+            }
+            String url = "http://127.0.0.1:4174/graphics-measure.html?__aurora_graphics_measure=1";
+            long pssBefore = android.os.Debug.getPss();
+            JSONArray frames = new JSONArray();
+            long previousFrameId = 0;
+            int warmups = 10;
+            int samples = 30;
+            for (int index = 0; index < warmups + samples; index++) {
+                runOnMainSync(() -> { address.setText(url); load.performClick(); });
+                JSONObject frame = waitForNativeMeasuredFrame(surface, previousFrameId, 160);
+                previousFrameId = frame.getLong("frameId");
+                frame.put("warmup", index < warmups);
+                frames.put(frame);
+            }
+            JSONObject measurement = new JSONObject();
+            measurement.put("schema", "aurora-native-frame-measurement-v1");
+            measurement.put("runtime", "QuickJS-NG/JNI; engine process in dev.aurora.browser");
+            measurement.put("device", android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL);
+            measurement.put("os", android.os.Build.VERSION.RELEASE + " (API " + android.os.Build.VERSION.SDK_INT + ")");
+            measurement.put("fingerprint", android.os.Build.FINGERPRINT);
+            float density = getTargetContext().getResources().getDisplayMetrics().density;
+            measurement.put("viewport", new JSONObject().put("widthCssPx", surface.getWidth() / density)
+                    .put("heightCssPx", surface.getHeight() / density));
+            measurement.put("warmupFrames", warmups);
+            measurement.put("measuredFrames", samples);
+            measurement.put("acceptedFrames", warmups + samples);
+            measurement.put("droppedFrames", 0);
+            measurement.put("refusedFrames", 0);
+            measurement.put("presentationCallback", JSONObject.NULL);
+            measurement.put("presentationNote", "N/A: per-frame presentation callback is not exposed by this Android Canvas path");
+            measurement.put("measurementNotes", new JSONArray()
+                    .put("bridgeRoundTripNs includes QuickJS execution and JNI String return; isolated JNI transfer/copy time is not observable")
+                    .put("canvasDrawNs is synchronous Canvas work; GPU completion and presentation are unobserved"));
+            measurement.put("memory", new JSONObject().put("available", true)
+                    .put("processPssBeforeMeasurementKb", pssBefore)
+                    .put("processPssAfterMeasurementKb", android.os.Debug.getPss())
+                    .put("perFrameAttributionAvailable", false));
+            measurement.put("frames", frames);
+            result.putString("graphicsMeasurement", measurement.toString());
+            result.putString("result", "AURORA_GRAPHICS_MEASUREMENT_OK");
+            finish(Activity.RESULT_OK, result);
+        } catch (Throwable failure) {
+            result.putString("result", "AURORA_GRAPHICS_MEASUREMENT_FAILED");
+            result.putString("failure", failure.toString());
+            finish(Activity.RESULT_CANCELED, result);
+        }
     }
 
     private static void assertEquals(String expected, String actual) {
