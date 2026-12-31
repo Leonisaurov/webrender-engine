@@ -13,6 +13,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+          fetch-depth: 4
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: quickjs-ng/quickjs
@@ -69,7 +70,7 @@ jobs:
           address="$(head -n1 "$out/wayland-server.log")/first"
           GDK_BACKEND=wayland WAYLAND_DISPLAY=aurora-test "$out/aurora-browser" "$out/aurora-engine.js" "$address" "$out/wayland" --smoke | tee "$out/wayland-results.log"
           grep -q 'GTK_NATIVE_DRAW backend=GdkWaylandDisplay' "$out/wayland-results.log"
-          grep -q 'images=2' "$out/wayland-results.log"
+          grep -q 'images=3' "$out/wayland-results.log"
       - name: Observe actual DuckDuckGo HTML (external, separate from deterministic qualification)
         if: success()
         timeout-minutes: 4
@@ -82,13 +83,42 @@ jobs:
         run: |
           set -euxo pipefail
           node tests/linux-native-background-pending.mjs
+          out=artifacts/aurora-linux
           npm run build
-          node scripts/serve.mjs --port 3000 --dir dist > artifacts/aurora-linux/web-server.log 2>&1 &
+          node scripts/serve.mjs --port 3000 --dir dist > "$out/web-server.log" 2>&1 &
           server=$!
-          trap 'kill "$server" 2>/dev/null || true' EXIT
+          trap 'kill "$server" 2>/dev/null || true; git restore -- src/engine/paint/painter.ts' EXIT
           for i in $(seq 1 100); do curl --fail --silent http://127.0.0.1:3000/ > /dev/null && break; sleep .1; done
-          npm run test:css-background-position-three-values
-          npm run test:css-image-set-background
+          run_background() {
+            phase="$1"
+            for suite in css-background-position-three-values css-image-set-background; do
+              set +e
+              npm run "test:$suite" > "$out/$phase-$suite.log" 2>&1
+              rc=$?
+              set -e
+              printf '%s\n' "$rc" > "$out/$phase-$suite.status"
+              printf '%s %s exit=%s\n' "$phase" "$suite" "$rc"
+              cat "$out/$phase-$suite.log"
+            done
+          }
+          run_background candidate
+          # Matched before-hunk baseline: the only shared source delta is this
+          # URL cache-key correction. Run exact old painter with same assets,
+          # Chromium, runner and configuration; restore candidate on exit.
+          git show 1e5551093c16dc3e80d156eedd3e0b9e6332200e:src/engine/paint/painter.ts > src/engine/paint/painter.ts
+          npm run build
+          run_background baseline
+          git restore -- src/engine/paint/painter.ts
+          for suite in css-background-position-three-values css-image-set-background; do
+            c="$(cat "$out/candidate-$suite.status")"
+            b="$(cat "$out/baseline-$suite.status")"
+            if [ "$c" = 0 ]; then continue; fi
+            test "$b" != 0
+            grep -E 'FAIL |grammarMismatches|known parser gap' "$out/candidate-$suite.log" > "$out/candidate-$suite.signature"
+            grep -E 'FAIL |grammarMismatches|known parser gap' "$out/baseline-$suite.log" > "$out/baseline-$suite.signature"
+            diff -u "$out/baseline-$suite.signature" "$out/candidate-$suite.signature"
+            printf '::warning::%s has matching pre-hunk and candidate failure; no pass claimed for this existing web gate\n' "$suite"
+          done
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:

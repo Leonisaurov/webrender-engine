@@ -148,6 +148,56 @@ static gboolean transform(cairo_t*cr,JsonObject*o){
 /* Offscreen canvases are emitted as nested display lists by the same shared
  * CanvasRecorder, including native Aurora's own rasterized SVG. They are
  * replayed into bounded Cairo surfaces, not decoded by another browser. */
+/* Repeated CSS image backgrounds arrive as a rect with a CanvasPattern
+ * source (often another bounded renderer display list). Preserve transform
+ * and repeat axes; no fallback that silently omits the image. */
+static gboolean replay_level(cairo_t*,JsonArray*,Host*,unsigned,unsigned*,uint64_t*);
+static gboolean matrix_field(JsonObject*o,const char*name,cairo_matrix_t*m){
+    JsonNode*n=json_object_get_member(o,name);if(!n||!JSON_NODE_HOLDS_ARRAY(n))return FALSE;
+    JsonArray*a=json_node_get_array(n);if(json_array_get_length(a)!=6)return FALSE;
+    double v[6];for(int i=0;i<6;i++){v[i]=json_array_get_double_element(a,i);if(!isfinite(v[i])||fabs(v[i])>1000000)return FALSE;}
+    cairo_matrix_init(m,v[0],v[1],v[2],v[3],v[4],v[5]);return TRUE;
+}
+static cairo_surface_t *pattern_image(JsonObject*o,Host*h,unsigned level,unsigned*commands,uint64_t*pixels){
+    const char*id=str(o,"imageId","");JsonNode*n=json_object_get_member(o,"commands");
+    double w=num(o,"width",0),height=num(o,"height",0);
+    if(w<1||height<1||w>2048||height>2048||floor(w)!=w||floor(height)!=height)return NULL;
+    if(*id&&!n){cairo_surface_t*s=h->images?g_hash_table_lookup(h->images,id):NULL;return s?cairo_surface_reference(s):NULL;}
+    if(*id||!n||!JSON_NODE_HOLDS_ARRAY(n)||level>=6)return NULL;
+    uint64_t area=(uint64_t)w*(uint64_t)height;if(area>*pixels)return NULL;*pixels-=area;
+    cairo_surface_t*s=cairo_image_surface_create(CAIRO_FORMAT_ARGB32,(int)w,(int)height);cairo_t*c=cairo_create(s);
+    gboolean ok=replay_level(c,json_node_get_array(n),h,level+1,commands,pixels)&&cairo_surface_status(s)==CAIRO_STATUS_SUCCESS;cairo_destroy(c);
+    if(!ok){cairo_surface_destroy(s);return NULL;}return s;
+}
+static gboolean pattern_rect(cairo_t*cr,JsonObject*o,Host*h,unsigned level,unsigned*commands,uint64_t*pixels){
+    JsonNode*n=json_object_get_member(o,"pattern");if(!n||!JSON_NODE_HOLDS_OBJECT(n))return FALSE;
+    JsonObject*p=json_node_get_object(n);const char*repeat=str(p,"repetition","");
+    gboolean rx=!strcmp(repeat,"repeat-x"),ry=!strcmp(repeat,"repeat-y"),both=!strcmp(repeat,"repeat"),none=!strcmp(repeat,"no-repeat");
+    if(!rx&&!ry&&!both&&!none)return FALSE;
+    cairo_matrix_t forward,inv;if(!matrix_field(p,"transform",&forward))return FALSE;inv=forward;
+    if(cairo_matrix_invert(&inv)!=CAIRO_STATUS_SUCCESS)return FALSE;
+    cairo_surface_t*image=pattern_image(p,h,level,commands,pixels);if(!image)return FALSE;
+    double w=cairo_image_surface_get_width(image),ht=cairo_image_surface_get_height(image);
+    if(w!=num(p,"width",0)||ht!=num(p,"height",0)){cairo_surface_destroy(image);return FALSE;}
+    rectangle(cr,o);cairo_clip(cr);
+    if(rx||ry){
+        /* Cairo repeat is both-axis; clip to exactly one tile along the
+         * non-repeating pattern-space axis, transformed to user space. */
+        double x0,y0,x1,y1;cairo_clip_extents(cr,&x0,&y0,&x1,&y1);
+        double px[4]={x0,x1,x1,x0},py[4]={y0,y0,y1,y1};
+        double minx=G_MAXDOUBLE,maxx=-G_MAXDOUBLE,miny=G_MAXDOUBLE,maxy=-G_MAXDOUBLE;
+        for(int i=0;i<4;i++){cairo_matrix_transform_point(&inv,&px[i],&py[i]);minx=fmin(minx,px[i]);maxx=fmax(maxx,px[i]);miny=fmin(miny,py[i]);maxy=fmax(maxy,py[i]);}
+        if(!isfinite(minx)||!isfinite(maxx)||!isfinite(miny)||!isfinite(maxy)||fabs(minx)>1000000||fabs(maxx)>1000000||fabs(miny)>1000000||fabs(maxy)>1000000){cairo_surface_destroy(image);return FALSE;}
+        if(rx){miny=0;maxy=ht;}else{minx=0;maxx=w;}
+        double ux[4]={minx,maxx,maxx,minx},uy[4]={miny,miny,maxy,maxy};cairo_new_path(cr);
+        for(int i=0;i<4;i++){cairo_matrix_transform_point(&forward,&ux[i],&uy[i]);if(i)cairo_line_to(cr,ux[i],uy[i]);else cairo_move_to(cr,ux[i],uy[i]);}
+        cairo_close_path(cr);cairo_clip(cr);
+    }
+    cairo_pattern_t*pat=cairo_pattern_create_for_surface(image);cairo_pattern_set_matrix(pat,&inv);
+    cairo_pattern_set_extend(pat,none?CAIRO_EXTEND_NONE:CAIRO_EXTEND_REPEAT);cairo_pattern_set_filter(pat,CAIRO_FILTER_BILINEAR);
+    gboolean ok=cairo_pattern_status(pat)==CAIRO_STATUS_SUCCESS;if(ok){cairo_set_source(cr,pat);cairo_paint_with_alpha(cr,CLAMP(num(o,"alpha",1),0,1));}
+    cairo_pattern_destroy(pat);cairo_surface_destroy(image);return ok;
+}
 static gboolean replay_level(cairo_t *cr,JsonArray *a,Host *host,unsigned level,unsigned *commands,uint64_t *pixels){
     guint ncommands=json_array_get_length(a);
     if(level>6||ncommands>*commands)return FALSE;
@@ -164,6 +214,8 @@ static gboolean replay_level(cairo_t *cr,JsonArray *a,Host *host,unsigned level,
         if(strcmp(str(o,"compositeOperation","source-over"),"source-over")&&strcmp(str(o,"compositeOperation","source-over"),""))ok=FALSE;
         if(ok&&!strcmp(op,"clear")){
             cairo_set_operator(cr,CAIRO_OPERATOR_CLEAR);rectangle(cr,o);cairo_fill(cr);
+        }else if(ok&&!strcmp(op,"rect")&&json_object_has_member(o,"pattern")){
+            ok=pattern_rect(cr,o,host,level,commands,pixels);
         }else if(ok&&color(cr,o)){
             if(!strcmp(op,"rect")){rectangle(cr,o);cairo_fill(cr);}
             else if(!strcmp(op,"line")){cairo_move_to(cr,num(o,"x1",0),num(o,"y1",0));cairo_line_to(cr,num(o,"x2",0),num(o,"y2",0));cairo_set_line_width(cr,fmax(num(o,"width",1),0.01));cairo_stroke(cr);}
@@ -203,7 +255,7 @@ static gboolean replay_level(cairo_t *cr,JsonArray *a,Host *host,unsigned level,
             }else ok=FALSE;
         }else ok=FALSE;
         cairo_restore(cr);
-        if(!ok||cairo_status(cr)!=CAIRO_STATUS_SUCCESS){fprintf(stderr,"Unsupported or malformed paint command %u: %s\n",i,op);return FALSE;}
+        if(!ok||cairo_status(cr)!=CAIRO_STATUS_SUCCESS){fprintf(stderr,"Unsupported or malformed paint command %u: %s [pattern=%d gradient=%d filter=%d shadow=%g composite=%s]\n",i,op,json_object_has_member(o,"pattern"),json_object_has_member(o,"gradient"),json_object_has_member(o,"canvasFilter"),num(o,"shadowBlur",0),str(o,"compositeOperation","source-over"));return FALSE;}
     }
     return depth==0;
 }
