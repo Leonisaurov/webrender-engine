@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "sourceDigest": "6583177185a3ba68c09f5a5c00802e9718261ad1027994c7ea564d3c4ffcd3dd",
+  "sourceDigest": "00f3ba53238492b98aecfff15b5b03bec7e45f95bdf02c45412eac56a7b0cc81",
   "groups": [
     {
       "id": "property-registry",
@@ -25,8 +25,8 @@
         },
         {
           "path": "src/engine/css/styledecl.ts",
-          "sha256": "f7b0d5cadb27b817b12ae52d51b5825259c44531596f7ae2a77015bb7ca4c28b",
-          "bytes": 27758
+          "sha256": "1c73185c45175ccbee047659d941d21e28daa95732f435f11015f582cc3f0da6",
+          "bytes": 27907
         },
         {
           "path": "src/engine/css/supports.ts",
@@ -44,7 +44,7 @@
           "bytes": 8281
         }
       ],
-      "fingerprint": "3dac28c787af534b8e1d14195012daba031007581af7686f2cdad3de9ed1cf81"
+      "fingerprint": "21ab94d9a357f4af57b9633facc2bc1e0bf9fe384edf6820eba9ad71fabcdcb2"
     },
     {
       "id": "tokenization-parsing-selectors",

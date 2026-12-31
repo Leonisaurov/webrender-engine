@@ -131,7 +131,10 @@ export class InlineStyleDeclaration {
   removeProperty(name: string): string {
     const key = normalizePropertyName(name);
     const prev = isPhysicalBorderProperty(key)
-      ? (this._props.get(key) ?? '').replace(importantSuffix, '') : this.getPropertyValue(key);
+      ? (this._props.get(key) ?? '').replace(importantSuffix, '')
+      : backgroundDeclarationProperties.has(key) && key !== 'background'
+        ? (this._props.get(key) ?? '').replace(importantSuffix, '')
+        : this.getPropertyValue(key);
     const previous = this.cssText;
     this._deleteProperty(key);
     this._invalidate(previous);
