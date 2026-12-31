@@ -5,11 +5,8 @@ html,body{margin:0;width:100%;height:100%;background:#f4f6fb}
 main{position:relative;width:100%;height:100%;background:#f4f6fb}
 .panel{position:absolute;left:12px;top:12px;width:220px;height:120px;background:#ffffff;border:2px solid #6750a4;border-radius:12px}
 .bar{position:absolute;left:20px;top:24px;width:132px;height:14px;background:#4f46e5;border-radius:7px;
- animation:measure-bar 1200ms ease-in-out infinite alternate}
+ animation:measure-bar 1200ms ease-in-out infinite alternate paused;animation-delay:-600ms}
 @keyframes measure-bar{from{width:112px}to{width:172px}}
-.measurement .bar{animation-play-state:paused;animation-delay:-600ms}
 .tile{position:absolute;left:20px;top:54px;width:52px;height:52px;background:#14b8a6;border-radius:8px}
 .tile.two{left:82px;background:#f59e0b}.tile.three{left:144px;background:#ef4444}
-</style></head><body><main><div class="panel"><i class="bar"></i><i class="tile"></i><i class="tile two"></i><i class="tile three"></i></div></main>
-<script>if(location.search.includes('__aurora_graphics_measure=1'))document.documentElement.classList.add('measurement')</script>
-</body></html>
+</style></head><body><main><div class="panel"><i class="bar"></i><i class="tile"></i><i class="tile two"></i><i class="tile three"></i></div></main></body></html>
