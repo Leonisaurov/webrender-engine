@@ -17,7 +17,8 @@ type ChunkConstructor={new(init:{type:'key';timestamp:number;duration:number;dat
 type PCM={start:number;end:number;channels:Float32Array[]};
 type Frame={frame:VideoFrame;generation:number;timestamp:number;pixels:number};
 type State='paused'|'playing'|'waiting'|'ended'|'failed'|'disposed';
-type Diagnostics={audio?:(start:number,channels:readonly Float32Array[])=>void;video?:(frame:VideoFrame,generation:number)=>void};
+export type StreamingDiagnostics={audio?:(start:number,channels:readonly Float32Array[])=>void;video?:(frame:VideoFrame,generation:number)=>void};
+export type StreamingStart=Readonly<{audioTick:number;videoUs:number;targetTick:number}>;
 const MAX_ENCODED_BYTES=4*1024*1024,MAX_PACKETS=512,MAX_FRAMES=120,MAX_PIXELS=8_000_000;
 const eq=(a:Uint8Array,b:Uint8Array)=>a.length===b.length&&a.every((v,i)=>v===b[i]);
 const assert=(ok:unknown,message:string)=>{if(!ok)throw new RangeError('Portable streaming: '+message);};
@@ -29,6 +30,7 @@ export class PortableStreamingPlayback{
  private pcm:PCM[]=[];private frames:Frame[]=[];private sources=new Map<AudioBufferSourceNode,number>();
  private state:State='paused';private wanted=false;private busy=false;private final=false;
  private rate=0;private generation=0;private nextAudioTick=0;private decodedTicks=0;
+ private readonly audioOriginTick:number;
  private videoEndUs=0;private available=0;private position=0;private scheduled=0;
  private anchorTick=0;private anchorTime=0;private animation:number|null=null;
  private failure:unknown;private lastFrame:{timestampUs:number;generation:number;width:number;height:number;clockUs:number}|null=null;
@@ -36,8 +38,10 @@ export class PortableStreamingPlayback{
  private encodedPeak=0;private decoderEpochs=0;private peakQueue=0;
  private totalAudioPackets=0;private totalVideoFrames=0;private totalScheduledTicks=0;private waits=0;private resumes=0;
  private lastDecoderDelta=0;private presented=0;private maxFrameAgeUs=0;
- constructor(canvas:HTMLCanvasElement,private readonly diagnostics:Diagnostics={}){
+ constructor(canvas:HTMLCanvasElement,private readonly diagnostics:StreamingDiagnostics={},start:StreamingStart={audioTick:0,videoUs:0,targetTick:0}){
   const ctx=canvas.getContext('2d');if(!ctx)throw new Error('Canvas 2D unavailable');this.ctx=ctx;
+  assert(Number.isSafeInteger(start.audioTick)&&start.audioTick>=0&&Number.isSafeInteger(start.videoUs)&&start.videoUs>=0&&Number.isSafeInteger(start.targetTick)&&start.targetTick>=start.audioTick,'invalid stream seek origin');
+  this.audioOriginTick=start.audioTick;this.nextAudioTick=start.audioTick;this.decodedTicks=start.audioTick;this.videoEndUs=start.videoUs;this.position=start.targetTick;this.available=start.audioTick;
  }
  private check(){this.controller.signal.throwIfAborted();if(this.failure!==undefined)throw this.failure;}
  private alive(){if(this.state==='failed'||this.state==='disposed'||this.state==='ended')throw new Error('Streaming playback '+this.state);}
@@ -54,7 +58,7 @@ export class PortableStreamingPlayback{
     if(this.controller.signal.aborted||this.failure!==undefined)return;
     assert(data.sampleRate===this.rate&&data.numberOfChannels===cfg.numberOfChannels&&data.numberOfFrames>0&&data.numberOfFrames<=4096,'invalid AAC output');
     const start=this.decodedTicks,end=start+data.numberOfFrames;
-    assert(end<=this.totalAudioPackets*1024,'unexpected decoded audio output');
+    assert(end<=this.audioOriginTick+this.totalAudioPackets*1024,'unexpected decoded audio output');
     const delta=Math.abs(data.timestamp-mediaTimeUs(start,this.rate));assert(delta<=1,'AAC clock mismatch');this.lastDecoderDelta=Math.max(this.lastDecoderDelta,delta);
     const channels:Float32Array[]=[];for(let c=0;c<cfg.numberOfChannels;c++){const samples=new Float32Array(data.numberOfFrames);data.copyTo(samples,{planeIndex:c,format:'f32-planar'});channels.push(samples);}
     assert(this.retainedPcm()+data.numberOfFrames<=this.rate*4,'PCM storage budget');
@@ -75,7 +79,7 @@ export class PortableStreamingPlayback{
   while(this.pcm.length&&this.pcm[0].end<=this.position){const p=this.pcm.shift()!;this.evictedPcmTicks+=p.end-p.start;}
  }
  private render(){
-  if(!this.rate)return;const clockUs=mediaTimeUs(this.position,this.rate);
+  if(!this.rate||this.available<this.position)return;const clockUs=mediaTimeUs(this.position,this.rate);
   let frame:Frame|undefined;for(const f of this.frames){if(f.timestamp>clockUs)break;frame=f;}
   if(frame&&frame.timestamp!==this.lastFrame?.timestampUs){
    const v=frame.frame;this.ctx.drawImage(v,0,0,this.ctx.canvas.width,this.ctx.canvas.height);
@@ -134,10 +138,24 @@ export class PortableStreamingPlayback{
  pause(){
   this.alive();this.wanted=false;this.updatePosition();this.stopSources();this.cancelAnimation();this.state='paused';this.render();this.evict();
  }
+ /** Retained-window seek never changes the decoder epoch. Outside the
+  * retained window the owner must reconstruct from a checked manifest.
+  */
+ canSeekRetained(tick:number){
+  if(this.state==='playing')this.tick();
+  if(!Number.isSafeInteger(tick)||!this.rate||this.busy||this.state==='failed'||this.state==='ended'||this.state==='disposed'||tick<0||tick>=this.available)return false;
+  const first=this.frames[0],pcm=this.pcm[0];return !!first&&!!pcm&&tick>=pcm.start&&mediaTimeUs(tick,this.rate)>=first.timestamp;
+ }
+ seekRetained(tick:number){
+  if(!this.canSeekRetained(tick))throw new RangeError('Seek outside retained A/V window');
+  this.stopSources();this.cancelAnimation();this.position=tick;this.scheduled=tick;this.state='paused';this.render();this.evict();
+  if(this.wanted)this.start();
+  return this.status;
+ }
  get status(){
   if(this.state==='playing')this.tick();
   return {state:this.state,positionUs:this.rate?mediaTimeUs(this.position,this.rate):0,availableUs:this.rate?mediaTimeUs(this.available,this.rate):0,positionTick:this.position,availableTick:this.available,frame:this.lastFrame,
-   generations:this.generation,decodedTicks:this.decodedTicks,validAudioTicks:this.nextAudioTick,decoderEpochs:this.decoderEpochs,totalAudioPackets:this.totalAudioPackets,totalVideoFrames:this.totalVideoFrames,totalScheduledTicks:this.totalScheduledTicks,
+   generations:this.generation,sampleRate:this.rate,audioOriginTick:this.audioOriginTick,videoEndUs:this.videoEndUs,decodedTicks:this.decodedTicks,validAudioTicks:this.nextAudioTick,decoderEpochs:this.decoderEpochs,totalAudioPackets:this.totalAudioPackets,totalVideoFrames:this.totalVideoFrames,totalScheduledTicks:this.totalScheduledTicks,
    waits:this.waits,resumes:this.resumes,framesHeld:this.frames.length,pcmTicksHeld:this.retainedPcm(),sources:this.sources.size,highFrames:this.highFrames,highPixels:this.highPixels,highPcmTicks:this.highPcmTicks,encodedPeak:this.encodedPeak,evictedFrames:this.evictedFrames,evictedPcmTicks:this.evictedPcmTicks,peakQueue:this.peakQueue,maxTimestampDeltaUs:this.lastDecoderDelta,presented:this.presented,maxFrameAgeUs:this.maxFrameAgeUs,audioState:this.audio?.state??'absent',decoderState:this.decoder?.state??'absent'};
  }
  audioRms(){if(!this.analyser)return 0;const data=new Float32Array(this.analyser.fftSize);this.analyser.getFloatTimeDomainData(data);return Math.sqrt(data.reduce((s,x)=>s+x*x,0)/data.length);}
@@ -181,7 +199,7 @@ export class PortableStreamingPlayback{
     this.peakQueue=Math.max(this.peakQueue,decoder.decodeQueueSize);
    }
    if(final){await abortable(decoder.flush(),signal);this.check();decoder.close();}
-   const target=this.totalAudioPackets*1024;
+   const target=this.audioOriginTick+this.totalAudioPackets*1024;
    // This bounded prototype requires all packets in an independent fragment
    // to produce output without flush. Delayed-output codecs fail explicitly.
    while(this.decodedTicks<target){await delay(signal);this.check();}
@@ -191,6 +209,7 @@ export class PortableStreamingPlayback{
    this.highPixels=Math.max(this.highPixels,this.frames.reduce((n,f)=>n+f.pixels,0));
    this.videoEndUs=videoEnd;this.nextAudioTick+=validTicks;
    this.available=Math.min(this.nextAudioTick,Math.floor(videoEnd*this.rate/1e6));this.final=final;
+   if(this.position>this.available&&final)throw new RangeError('Seek beyond final A/V edge');
    if(this.state==='playing')this.schedule();else if(this.wanted)this.start();else this.render();
    return this.status;
   }catch(e){for(const f of newFrames)f.frame.close();this.fail(e);throw e;}
