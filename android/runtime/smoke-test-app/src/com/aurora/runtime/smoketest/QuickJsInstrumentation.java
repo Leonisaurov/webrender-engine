@@ -1900,7 +1900,7 @@ public final class QuickJsInstrumentation extends Instrumentation {
             if (arms[0].length() != 20 || arms[1].length() != 20) throw new AssertionError("Incomplete JSON A/B frames");
             JSONObject report = new JSONObject();
             report.put("schema", "aurora-native-json-candidate-ab-v1");
-            report.put("sourceScene", "existing /graphics-measure.html real-Activity scene with deterministic paused CSS bar animation");
+            report.put("sourceScene", "existing /graphics-measure.html real-Activity animated scene with deterministic paused CSS bar animation");
             report.put("runtime", "QuickJS-NG 6ec23107805f2bec02cd06d70eceee037c6095b9 + Aurora JNI");
             report.put("quickJsNgCommit", "6ec23107805f2bec02cd06d70eceee037c6095b9");
             report.put("abi", android.os.Build.SUPPORTED_ABIS.length == 0 ? "unknown" : android.os.Build.SUPPORTED_ABIS[0]);
