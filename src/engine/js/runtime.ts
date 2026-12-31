@@ -44,6 +44,17 @@ type MediaQueryListRecord = {
   onchange: QuickJSHandle | null;
 };
 
+type GuestTimerRecord = {
+  kind: 'timeout' | 'interval' | 'raf';
+  callback: QuickJSHandle;
+  extraArgs: QuickJSHandle[];
+  schedulerId: number | null;
+  running: boolean;
+  cancelled: boolean;
+  released: boolean;
+  releasePending: boolean;
+};
+
 const MAX_GUEST_NETWORK_BODY_BYTES = 16 * 1024 * 1024;
 
 function boundedNetworkResponseBytes(body: string | Uint8Array): Uint8Array {
@@ -89,7 +100,7 @@ export class ScriptRuntime {
   get webgpuStats() { return this.graphics.gpu.stats; }
   private nodeWrappers = new Map<any, QuickJSHandle>();
   private nodeByUid = new Map<number, any>();
-  private timerHandles = new Map<number, QuickJSHandle>();
+  private timerHandles = new Map<number, GuestTimerRecord>();
   private windowListeners = new Map<string, Array<{ handle: QuickJSHandle; capture: boolean; once: boolean }>>();
   private mediaQueryLists = new Set<MediaQueryListRecord>();
   private listenerHandles = new Map<number, { handle: QuickJSHandle; node: any; type: string; capture: boolean; wrapper: (ev: any) => void }>();
@@ -110,6 +121,9 @@ export class ScriptRuntime {
   private guestExecutionDepth = 0;
   private pumpingGuestJobs = false;
   private guestTaskActive = false;
+  private disposed = false;
+  private disposePending = false;
+  private disposeFinalized = false;
   consoleSink: (level: string, args: any[]) => void = () => {};
   onError: (err: any, source: string) => void = () => {};
   hostFns: Map<string, any> = new Map();
@@ -143,6 +157,30 @@ export class ScriptRuntime {
   }
 
   dispose() {
+    if (this.disposed) return;
+    this.disposed = true;
+    // Cancel host registrations before releasing any guest handles. The host
+    // callback also checks the record identity, so a callback already queued
+    // by the platform becomes inert as soon as ownership is removed.
+    for (const [id, record] of [...this.timerHandles]) {
+      this.timerHandles.delete(id);
+      record.cancelled = true;
+      if (record.schedulerId !== null) {
+        if (record.kind === 'raf') this.engine.cancelRaf(record.schedulerId);
+        else this.engine.clearTimer(record.schedulerId);
+      }
+      this.releaseTimerRecord(record);
+    }
+    if (this.guestExecutionDepth > 0 || this.pumpingGuestJobs) {
+      this.disposePending = true;
+      return;
+    }
+    this.finalizeDispose();
+  }
+
+  private finalizeDispose() {
+    if (this.disposeFinalized || this.guestExecutionDepth > 0 || this.pumpingGuestJobs) return;
+    this.disposeFinalized = true;
     for (const controller of this.fetchAbortControllers) controller.abort();
     this.fetchAbortControllers.clear();
     this.disposeStreamBindings?.(); this.disposeStreamBindings = null;
@@ -175,6 +213,8 @@ export class ScriptRuntime {
     this.mediaQueryEventFactory = null;
     this.mutationRecordFactory?.dispose();
     this.mutationRecordFactory = null;
+    this.domProxyFactories?.dispose();
+    this.domProxyFactories = null;
     try {
       this.vm?.dispose();
     } catch { /* noop */ }
@@ -182,15 +222,15 @@ export class ScriptRuntime {
     this.ctx = null;
     this.nodeWrappers.clear();
     this.nodeByUid.clear();
-    this.domProxyFactories?.dispose();
-    this.domProxyFactories = null;
+    this.timerHandles.clear();
+    this.disposePending = false;
   }
 
   // -----------------------------------------------------------------------
   // Ejecución
   // -----------------------------------------------------------------------
   evalScript(code: string, filename = 'script.js'): any {
-    if (!this.ctx) return undefined;
+    if (!this.ctx || this.disposed) return undefined;
     return this.withGuestExecution(() => {
       try {
         const result = this.ctx!.evalCode(code, filename);
@@ -213,7 +253,7 @@ export class ScriptRuntime {
   pumpJobs() {
     const vm = this.vm;
     const ctx = this.ctx;
-    if (!vm || !ctx || this.guestExecutionDepth > 0 || this.pumpingGuestJobs) return;
+    if (this.disposed || !vm || !ctx || this.guestExecutionDepth > 0 || this.pumpingGuestJobs) return;
     // A pump requested by an existing task shares that task's interrupt
     // deadline. Standalone host requests start one new, bounded checkpoint.
     const ownsBudget = !this.guestTaskActive;
@@ -246,12 +286,13 @@ export class ScriptRuntime {
     } finally {
       this.pumpingGuestJobs = false;
       if (ownsBudget) this.guestTaskActive = false;
+      if (this.disposePending && this.guestExecutionDepth === 0) this.finalizeDispose();
     }
   }
 
   /** Llama a una función QuickJS (por handle) con argumentos host. */
   callFunction(fnHandle: QuickJSHandle, thisHandle: QuickJSHandle | null, args: QuickJSHandle[]): any {
-    if (!this.ctx) return undefined;
+    if (!this.ctx || this.disposed) return undefined;
     return this.withGuestExecution(() => {
       try {
         const result = this.ctx!.callFunction(fnHandle, thisHandle ?? this.ctx!.undefined, args);
@@ -279,11 +320,12 @@ export class ScriptRuntime {
       this.guestExecutionDepth--;
       if (ownsBudget) {
         try {
-          this.pumpJobs();
+          if (!this.disposed) this.pumpJobs();
         } finally {
           this.guestTaskActive = false;
         }
       }
+      if (this.disposePending && this.guestExecutionDepth === 0 && !this.pumpingGuestJobs) this.finalizeDispose();
     }
   }
 
@@ -2045,46 +2087,46 @@ export class ScriptRuntime {
       const fn = args[0];
       const ms = args[1] && ctx.typeof(args[1]) === 'number' ? ctx.getNumber(args[1]) : 0;
       const id = this.timerSeq++;
-      const stored = fn.dup();
-      this.timerHandles.set(id, stored);
-      const extraArgs = args.slice(2).map(a => a.dup());
-      this.engine.scheduleTimeout(() => {
+      const record: GuestTimerRecord = {
+        kind: 'timeout', callback: fn.dup(), extraArgs: args.slice(2).map(a => a.dup()),
+        schedulerId: null, running: false, cancelled: false, released: false, releasePending: false,
+      };
+      this.timerHandles.set(id, record);
+      try {
+        record.schedulerId = this.engine.scheduleTimeout(() => this.deliverGuestTimer(id, record), Math.max(0, ms));
+      } catch (error) {
         this.timerHandles.delete(id);
-        const evArgs = extraArgs.map(a => a.dup());
-        this.callFunction(stored, ctx.undefined, evArgs);
-        for (const a of evArgs) a.dispose();
-        stored.dispose();
-        this.engine.requestPaint();
-      }, Math.max(0, ms));
+        record.cancelled = true;
+        this.releaseTimerRecord(record);
+        throw error;
+      }
       return ctx.newNumber(id);
     }));
     ctx.setProp(global, 'setInterval', ctx.newFunction('setInterval', (...args) => {
       const fn = args[0];
       const ms = args[1] && ctx.typeof(args[1]) === 'number' ? ctx.getNumber(args[1]) : 0;
       const id = this.timerSeq++;
-      const stored = fn.dup();
-      const extraArgs = args.slice(2).map(a => a.dup());
-      this.engine.scheduleInterval(() => {
-        const evArgs = extraArgs.map(a => a.dup());
-        this.callFunction(stored, ctx.undefined, evArgs);
-        for (const a of evArgs) a.dispose();
-        this.engine.requestPaint();
-      }, Math.max(10, ms));
-      this.timerHandles.set(id, stored);
+      const record: GuestTimerRecord = {
+        kind: 'interval', callback: fn.dup(), extraArgs: args.slice(2).map(a => a.dup()),
+        schedulerId: null, running: false, cancelled: false, released: false, releasePending: false,
+      };
+      this.timerHandles.set(id, record);
+      try {
+        record.schedulerId = this.engine.scheduleInterval(() => this.deliverGuestTimer(id, record), Math.max(10, ms));
+      } catch (error) {
+        this.timerHandles.delete(id);
+        record.cancelled = true;
+        this.releaseTimerRecord(record);
+        throw error;
+      }
       return ctx.newNumber(id);
     }));
     ctx.setProp(global, 'clearTimeout', ctx.newFunction('clearTimeout', (...args) => {
-      const id = ctx.getNumber(args[0]);
-      this.engine.clearTimer(Number(id));
-      const h = this.timerHandles.get(Number(id));
-      if (h) { h.dispose(); this.timerHandles.delete(Number(id)); }
+      this.cancelGuestTimer(Number(ctx.getNumber(args[0])), 'timer');
       return ctx.undefined;
     }));
     ctx.setProp(global, 'clearInterval', ctx.newFunction('clearInterval', (...args) => {
-      const id = ctx.getNumber(args[0]);
-      this.engine.clearTimer(Number(id));
-      const h = this.timerHandles.get(Number(id));
-      if (h) { h.dispose(); this.timerHandles.delete(Number(id)); }
+      this.cancelGuestTimer(Number(ctx.getNumber(args[0])), 'timer');
       return ctx.undefined;
     }));
     const reportMicrotaskError = ctx.newFunction('__auroraReportQueueMicrotaskError', error => {
@@ -2114,22 +2156,23 @@ export class ScriptRuntime {
     ctx.setProp(global, 'requestAnimationFrame', ctx.newFunction('requestAnimationFrame', (...args) => {
       const fn = args[0];
       const id = this.timerSeq++;
-      const stored = fn.dup();
-      this.timerHandles.set(id, stored);
-      this.engine.scheduleRaf((timestamp: number) => {
+      const record: GuestTimerRecord = {
+        kind: 'raf', callback: fn.dup(), extraArgs: [], schedulerId: null,
+        running: false, cancelled: false, released: false, releasePending: false,
+      };
+      this.timerHandles.set(id, record);
+      try {
+        record.schedulerId = this.engine.scheduleRaf((timestamp: number) => this.deliverGuestTimer(id, record, timestamp));
+      } catch (error) {
         this.timerHandles.delete(id);
-        const tsH = ctx.newNumber(timestamp);
-        this.callFunction(stored, ctx.undefined, [tsH]);
-        tsH.dispose();
-        stored.dispose();
-      });
+        record.cancelled = true;
+        this.releaseTimerRecord(record);
+        throw error;
+      }
       return ctx.newNumber(id);
     }));
     ctx.setProp(global, 'cancelAnimationFrame', ctx.newFunction('cancelAnimationFrame', (...args) => {
-      this.engine.cancelRaf(ctx.getNumber(args[0]));
-      const id = Number(ctx.getNumber(args[0]));
-      const h = this.timerHandles.get(id);
-      if (h) { h.dispose(); this.timerHandles.delete(id); }
+      this.cancelGuestTimer(Number(ctx.getNumber(args[0])), 'raf');
       return ctx.undefined;
     }));
     setProp(global, 'getComputedStyle', ctx.newFunction('getComputedStyle', (...args) => {
@@ -3086,6 +3129,66 @@ export class ScriptRuntime {
         ctx.setProp(wrapper, 'eventPhase', ctx.newNumber(0));
         return allowed ? ctx.true : ctx.false;
       }));
+    });
+  }
+
+  private releaseTimerRecord(record: GuestTimerRecord) {
+    if (record.released) return;
+    if (record.running) {
+      record.releasePending = true;
+      return;
+    }
+    record.released = true;
+    record.releasePending = false;
+    for (const arg of record.extraArgs) if (arg.alive) arg.dispose();
+    record.extraArgs.length = 0;
+    if (record.callback.alive) record.callback.dispose();
+  }
+
+  private cancelGuestTimer(id: number, requestedKind: 'timer' | 'raf') {
+    const record = this.timerHandles.get(id);
+    if (!record || (requestedKind === 'timer' ? record.kind === 'raf' : record.kind !== 'raf')) return;
+    this.timerHandles.delete(id);
+    record.cancelled = true;
+    if (record.schedulerId !== null) {
+      if (record.kind === 'raf') this.engine.cancelRaf(record.schedulerId);
+      else this.engine.clearTimer(record.schedulerId);
+    }
+    this.releaseTimerRecord(record);
+  }
+
+  private deliverGuestTimer(id: number, record: GuestTimerRecord, timestamp?: number) {
+    if (this.disposed || this.timerHandles.get(id) !== record) return;
+    if (record.kind === 'timeout' || record.kind === 'raf') this.timerHandles.delete(id);
+    const ctx = this.ctx;
+    if (!ctx) {
+      record.cancelled = true;
+      this.releaseTimerRecord(record);
+      return;
+    }
+    this.withGuestExecution(() => {
+      if (this.disposed || (record.kind === 'interval' && this.timerHandles.get(id) !== record)) {
+        record.cancelled = true;
+        this.releaseTimerRecord(record);
+        return;
+      }
+      record.running = true;
+      const callbackArgs = record.kind === 'raf'
+        ? [ctx.newNumber(timestamp ?? 0)]
+        : record.extraArgs.map(arg => arg.dup());
+      const receiver = ctx.global.dup();
+      try {
+        this.callFunction(record.callback, receiver, callbackArgs);
+      } finally {
+        for (const arg of callbackArgs) if (arg.alive) arg.dispose();
+        receiver.dispose();
+        record.running = false;
+        if (record.kind !== 'interval' || record.cancelled || this.disposed || record.releasePending) {
+          this.timerHandles.delete(id);
+          this.releaseTimerRecord(record);
+        }
+        if (!this.disposed) this.engine.requestPaint();
+      }
     });
   }
 

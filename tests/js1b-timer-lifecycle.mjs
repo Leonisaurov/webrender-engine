@@ -33,8 +33,9 @@ try {
       return { engine, runtime, scheduler };
     };
     const fireTimerFor = (engine, scheduler, guestId) => {
-      const engineTimerId = engine.timers.get(guestId);
-      const handle = typeof engineTimerId === 'object' ? engineTimerId.handle : engineTimerId;
+      const guestRecord = runtime.timerHandles.get(guestId);
+      const engineTimer = guestRecord ? engine.timers.get(guestRecord.schedulerId) : undefined;
+      const handle = engineTimer?.handle;
       const callback = scheduler.timers.get(handle) ?? scheduler.intervals.get(handle);
       if (!callback) return false;
       if (scheduler.timers.has(handle)) scheduler.timers.delete(handle);
@@ -49,9 +50,8 @@ try {
     const hostId = engine.scheduleTimeout(() => { hostOnly++; }, 1000);
     runtime.evalScript('globalThis.__js1bCancelledGuest = 0; globalThis.__js1bClearId = setTimeout(() => __js1bCancelledGuest++, 1000); clearTimeout(__js1bClearId)');
     const guestId = runtime.evalScript('__js1bClearId');
-    const hostHandle = engine.timers.get(hostId);
-    const guestHandle = engine.timers.get(guestId);
-    result.hostAndGuestIdsDiverged = hostId !== guestId && hostHandle !== guestHandle;
+    const guestHandle = runtime.timerHandles.get(guestId)?.schedulerId;
+    result.hostAndGuestIdsDiverged = hostId !== guestHandle;
     for (const [handle, callback] of [...scheduler.timers]) { scheduler.timers.delete(handle); callback(); }
     cancelledGuest = runtime.evalScript('__js1bCancelledGuest');
     result.crossIdClear = { hostOnly, cancelledGuest };
@@ -67,7 +67,7 @@ try {
     runtime.evalScript('globalThis.__js1bCross=[]; globalThis.__js1bInterval=setInterval(function(){__js1bCross.push("tick");clearTimeout(__js1bInterval)},10)');
     const intervalId = runtime.evalScript('__js1bInterval');
     fireTimerFor(engine, scheduler, intervalId);
-    const intervalStillRegistered = engine.timers.has(intervalId);
+    const intervalStillRegistered = runtime.timerHandles.has(intervalId);
     result.intervalSelfCancel = { sequence: JSON.parse(runtime.evalScript('JSON.stringify(__js1bCross)')), stillRegistered: intervalStillRegistered };
 
     // rAF cancellation is separate from timers even when host and guest IDs diverge.
@@ -81,7 +81,7 @@ try {
     result.rafCancelByGuestId = { hostFrame, guest: JSON.parse(runtime.evalScript('JSON.stringify(__js1bRaf)')) };
 
     // Cancellation during delivery must prevent later callbacks from the same frame snapshot.
-    runtime.evalScript('globalThis.__js1bFrameOrder=[]; globalThis.__js1bSecondFrame=requestAnimationFrame(()=>__js1bFrameOrder.push("second")); requestAnimationFrame(()=>{__js1bFrameOrder.push("first");cancelAnimationFrame(__js1bSecondFrame)})');
+    runtime.evalScript('globalThis.__js1bFrameOrder=[]; globalThis.__js1bSecondFrame=0; requestAnimationFrame(()=>{__js1bFrameOrder.push("first");cancelAnimationFrame(__js1bSecondFrame)}); __js1bSecondFrame=requestAnimationFrame(()=>__js1bFrameOrder.push("second"))');
     engine.tick(200.25);
     result.cancelDuringFrame = JSON.parse(runtime.evalScript('JSON.stringify(__js1bFrameOrder)'));
 
@@ -93,10 +93,9 @@ try {
     result.nextFrame = { afterFirstFrame, afterSecondFrame: JSON.parse(runtime.evalScript('JSON.stringify(__js1bFrameTurns)')) };
 
     // Timer callback exceptions still get the JS-1A guest task checkpoint.
-    runtime.evalScript('globalThis.__js1bThrowOrder=[]; setTimeout(()=>{Promise.resolve().then(()=>__js1bThrowOrder.push("microtask"));throw new Error("timer throw")},0)');
-    const throwId = runtime.evalScript('__js1bThrowOrder.length');
-    const pendingTimerId = [...engine.timers.keys()].find(id => id > 0);
-    if (pendingTimerId !== undefined) fireTimerFor(engine, scheduler, pendingTimerId);
+    runtime.evalScript('globalThis.__js1bThrowOrder=[]; globalThis.__js1bThrowId=setTimeout(()=>{Promise.resolve().then(()=>__js1bThrowOrder.push("microtask"));throw new Error("timer throw")},0)');
+    const throwId = runtime.evalScript('__js1bThrowId');
+    fireTimerFor(engine, scheduler, throwId);
     result.throwThenMicrotask = JSON.parse(runtime.evalScript('JSON.stringify(__js1bThrowOrder)'));
     result.timerExceptionReported = engine.consoleEntries.some(entry => entry.parts.join(' ').includes('timer throw'));
 
@@ -104,17 +103,18 @@ try {
     runtime.evalScript('globalThis.__js1bStale=0; globalThis.__js1bPending=setTimeout(()=>{__js1bStale++;document.querySelector("#probe").textContent="stale"},1000); globalThis.__js1bPendingFrame=requestAnimationFrame(()=>{__js1bStale++;document.querySelector("#probe").textContent="stale"})');
     const oldGuestTimerId = runtime.evalScript('__js1bPending');
     const oldGuestFrameId = runtime.evalScript('__js1bPendingFrame');
-    const oldTimerRecord = engine.timers.get(oldGuestTimerId);
-    const oldTimerHandle = typeof oldTimerRecord === 'object' ? oldTimerRecord.handle : oldTimerRecord;
+    const oldTimerRecord = runtime.timerHandles.get(oldGuestTimerId);
+    const oldTimerHandle = engine.timers.get(oldTimerRecord?.schedulerId)?.handle;
     const oldTimerCallback = scheduler.timers.get(oldTimerHandle);
-    const oldFrameCallback = engine.rafCallbacks.get(oldGuestFrameId);
+    const oldFrameRecord = runtime.timerHandles.get(oldGuestFrameId);
+    const oldFrameCallback = engine.rafCallbacks.get(oldFrameRecord?.schedulerId);
     const oldProbe = engine.document.querySelector('#probe');
     await engine.loadDocument('<html><body><script>globalThis.__js1bReplacement=true</script></body></html>', 'https://js1b.invalid/second');
     const replacementRuntime = await engine.ensureScriptRuntime();
     oldTimerCallback?.(); oldFrameCallback?.(400);
     result.documentIsolation = {
-      oldTimerStillOwned: engine.timers.has(oldGuestTimerId),
-      oldFrameStillOwned: engine.rafCallbacks.has(oldGuestFrameId),
+      oldTimerStillOwned: runtime.timerHandles.has(oldGuestTimerId),
+      oldFrameStillOwned: runtime.timerHandles.has(oldGuestFrameId),
       oldDocumentText: oldProbe?.textContent,
       replacementValue: replacementRuntime.evalScript('globalThis.__js1bReplacement === true'),
       liveHostTimers: scheduler.timers.size + scheduler.intervals.size,
