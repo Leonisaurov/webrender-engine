@@ -2,11 +2,11 @@
   "schemaVersion": 2,
   "title": "Aurora CSS source inventory",
   "inventoryRevision": "source-derived-v2",
-  "sourceDigest": "b0bd76c6ff24fb3ca6470f6cb31f630391e5ef00a26b16746fe4cccf55c4f564",
+  "sourceDigest": "e377d55f6d71fc9dcb2f1756d8ba3b77b41254496d6007923383ee98334ca999",
   "sourceGroups": [
     {
       "id": "property-registry",
-      "fingerprint": "824a4a5c6dedb72696a450d648eace6dcd19e22e7b35f7ef203a24dea1a19de5"
+      "fingerprint": "85fdea0e29feddcf186889f82ba08923c511299a3bee64b210cf0876164e4197"
     },
     {
       "id": "tokenization-parsing-selectors",
@@ -598,7 +598,7 @@
     {
       "name": "border-bottom-width",
       "category": "canonical-longhand",
-      "initialValue": "0px",
+      "initialValue": "medium",
       "inherited": false,
       "source": {
         "path": "src/engine/css/cascade.ts",
@@ -819,7 +819,7 @@
     {
       "name": "border-left-width",
       "category": "canonical-longhand",
-      "initialValue": "0px",
+      "initialValue": "medium",
       "inherited": false,
       "source": {
         "path": "src/engine/css/cascade.ts",
@@ -858,7 +858,7 @@
     {
       "name": "border-right-width",
       "category": "canonical-longhand",
-      "initialValue": "0px",
+      "initialValue": "medium",
       "inherited": false,
       "source": {
         "path": "src/engine/css/cascade.ts",
@@ -962,7 +962,7 @@
     {
       "name": "border-top-width",
       "category": "canonical-longhand",
-      "initialValue": "0px",
+      "initialValue": "medium",
       "inherited": false,
       "source": {
         "path": "src/engine/css/cascade.ts",

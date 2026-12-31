@@ -71,7 +71,7 @@ export const INITIAL_VALUES: Record<string, string> = {
   'padding-inline-start': '0px', 'padding-inline-end': '0px',
   'inset-block-start': 'auto', 'inset-block-end': 'auto',
   'inset-inline-start': 'auto', 'inset-inline-end': 'auto',
-  'border-top-width': '0px', 'border-right-width': '0px', 'border-bottom-width': '0px', 'border-left-width': '0px',
+  'border-top-width': 'medium', 'border-right-width': 'medium', 'border-bottom-width': 'medium', 'border-left-width': 'medium',
   'border-block-start-width': '0px', 'border-block-end-width': '0px',
   'border-inline-start-width': '0px', 'border-inline-end-width': '0px',
   'border-top-style': 'none', 'border-right-style': 'none', 'border-bottom-style': 'none', 'border-left-style': 'none',

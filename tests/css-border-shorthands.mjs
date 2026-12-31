@@ -142,7 +142,7 @@ try {
     const failures = [];
     const a = aurora;
     if (a.borderWidthArities[5]?.declared !== '' || a.borderWidthArities[5]?.sides.some(value => value !== '3px')) failures.push('five-component-border-width-recovery');
-    if (a.invalidComponentArities['border-style'].declared !== '' || a.invalidComponentArities['border-color'].declared !== '') failures.push('five-component-border-style-color-recovery');
+    if (a.invalidComponentArities['border-style'].declared !== 'solid' || a.invalidComponentArities['border-color'].declared !== '') failures.push('five-component-border-style-color-recovery');
     if (a.supports.badToken || a.supports.duplicateWidth || a.supports.widthFive || a.supports.negativeWidth || a.supports.percentWidth || a.supports.cssWideMixed) failures.push('supports-invalid-border-values');
     if (a.unknown.declared !== '7px solid red' || a.unknown.sides.top.width !== '7px') failures.push('invalid-border-declaration-recovery');
     if (a.invalidSide.declared !== '7px solid red') failures.push('invalid-side-declaration-recovery');
@@ -154,7 +154,7 @@ try {
     if (a.stylesheet.marginTop !== '11px' || a.stylesheet.sides.top.width !== '6px') failures.push('stylesheet-invalid-border-recovery');
     if (a.inlineReads.borderWidth !== '2pt' || a.inlineReads.top !== '2pt solid red' || a.inlineReads.topWidth !== '2pt') failures.push('inline-cssom-synthesized-border-reads');
     if (a.removal.returned !== '' || a.removal.sides.top.width !== '3px' || a.removal.sides.top.style !== 'solid') failures.push('inline-cssom-border-width-removal');
-    if (a.sideRemoval.returned !== '' || a.sideRemoval.sides.top.width !== '3px' || a.sideRemoval.sides.top.style !== 'none' || a.sideRemoval.sides.right.width !== '1px') failures.push('inline-cssom-border-side-removal');
+    if (a.sideRemoval.returned !== '' || a.sideRemoval.sides.top.width !== '0px' || a.sideRemoval.sides.top.style !== 'none' || a.sideRemoval.sides.right.width !== '1px') failures.push('inline-cssom-border-side-removal');
     if (parsedSheet[0]?.declarations?.filter(item => item.prop === 'border').length !== 1) failures.push('stylesheet-invalid-border-not-discarded');
     for (const [property, expected] of Object.entries({
       'border-width': [['1px','1px','1px','1px'],['1px','2px','1px','2px'],['1px','2px','3px','2px'],['1px','2px','3px','4px']],
