@@ -35,7 +35,7 @@ def reduced_frame(f):
     n=int(f[0]);rows=json.loads((temp/f"frame-{n:03}.json").read_text());png=temp/f"frame-{n:03}.png"
     words=' '.join(str(x.get("text","")) for x in rows if x.get("op")=="text")
     u=clean_url(f[2])
-    challenge=bool(re.search(r"unusual traffic|not a robot|verify (?:that )?you(?: are|.re) human|verify your browser|captcha",words,re.I) or re.search(r"/sorry(?:/|$)",u))
+    challenge=bool(re.search(r"unusual traffic|not a robot|verify (?:that )?you(?: are|.re) human|verify your browser|complete (?:the )?captcha",words,re.I) or re.search(r"/sorry(?:/|$)",u))
     consent=bool(re.search(r"consent\.google\.|before you continue to google|antes de ir a google|avant d.accéder à google|bevor sie zu google",u+" "+words,re.I))
     native={"url":u,"size":[int(f[3]),int(f[4])],"commands":int(f[5]),"requests":int(f[6]),"images":int(f[7]),"ms":int(f[10]),"challenge":challenge,"consent":consent,
       "imageCommands":sum(x.get("op")=="image" for x in rows),"textCommands":sum(x.get("op")=="text" for x in rows),
@@ -53,7 +53,8 @@ try:
       native=reduced_frame(first)
       native["documentHTTP"]=report["native"]["documentHTTP"]
       native["diagnostics"]=[{k:v.get(k) for k in ("getModuleDiagnostics","getEngineFontDiagnostics")} for v in (json.loads(x) for x in re.findall(r"^PAGE_DIAGNOSTICS (.*)$",logs(),re.M))]
-      native["outcome"]="blocked-challenge" if native["challenge"] else "blocked-consent" if native["consent"] else "actual-native-frame-observed"
+      denied=any(re.search(r"\bstatus=(401|403|429)\b",x) for x in native["documentHTTP"])
+      native["outcome"]="blocked-challenge" if native["challenge"] else "blocked-consent" if native["consent"] else "http-access-denied" if denied else "authentication-required" if "accounts.google." in native["url"] else "actual-native-frame-observed"
       report["native"]=native
       if native["outcome"]=="actual-native-frame-observed" and native["size"]==[640,400]:
         report["homeViewportDifference"]=diff.compare(out/"native-home.png",out/"reference-home.png",out)
