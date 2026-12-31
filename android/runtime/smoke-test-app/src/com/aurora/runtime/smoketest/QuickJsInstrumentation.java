@@ -1786,7 +1786,7 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     result.putString("activityStatus", visibleStatus[0]);
                 }
             } catch (Throwable ignored) {
-                result.putString("graphicsAbPartial", new JSONObject().put("frames", allFrames).toString());
+                result.putString("graphicsAbPartial", "{\"frames\":" + allFrames.toString() + "}");
             }
             finish(Activity.RESULT_CANCELED, result);
         }
