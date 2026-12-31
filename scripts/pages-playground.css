@@ -90,3 +90,9 @@ body[data-aurora-playground="true"] .play-source textarea{display:none}
 
 #play-bundle-wrap[hidden]{display:none!important}
 #play-bundle-wrap{max-width:100%;font-size:12px;flex:0 1 auto}#play-bundle-wrap label{white-space:nowrap}#play-bundle-file{min-width:0;max-width:100%;text-overflow:ellipsis}
+
+/* Inactive conversion controls must look inactive. The accompanying status
+   and enclosing field expose the cause without relying on color alone. */
+.play-converter select:disabled,.play-converter button:disabled{opacity:1;color:#858796;background:#1b1c26;border-color:#555563;cursor:not-allowed}
+.play-converter-field:has(select:disabled){cursor:not-allowed}
+#play-convert-note[data-blocked="true"]{color:#e3ca90}

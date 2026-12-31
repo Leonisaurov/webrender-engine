@@ -43,6 +43,28 @@ try{
  assert.deepEqual(fidelity.mode,{lua:false,javascript:false});assert.equal(fidelity.html,html);assert.equal(fidelity.css,css);
  await mkdir('artifacts/readable-converter',{recursive:true});
  await page.screenshot({path:'artifacts/readable-converter/fidelity-example.png'});
+ // A new Fidelity copy retains its exact plain source and the idle selector
+ // remains usable. Conversion uses that source, not the generated adapter.
+ assert.equal(await page.evaluate(()=>document.getElementById('play-convert-strategy').disabled),false);
+ await setFields({javascript:fidelity.javascript+'\n// preserve edited Fidelity copy'});
+ await page.evaluate(()=>document.getElementById('play-convert-strategy').focus());
+ await page.send('Input.dispatchKeyEvent',{type:'keyDown',key:'End',code:'End',windowsVirtualKeyCode:35});
+ await page.send('Input.dispatchKeyEvent',{type:'keyUp',key:'End',code:'End',windowsVirtualKeyCode:35});
+ await wait(()=>document.getElementById('play-convert-strategy').value==='readable');
+ const sibling=await convert();assert.equal(sibling.javascript,expected);
+ assert.equal(sibling.draft.runtime,'plain');assert.notEqual(sibling.selection,fidelity.selection);
+ assert.equal(await page.evaluate(id=>JSON.parse(localStorage.getItem('aurora-playground-workspace-v2')).drafts.find(d=>d.id===id).code.javascript,fidelity.selection),fidelity.javascript+'\n// preserve edited Fidelity copy');
+ // A legacy Fidelity draft without verified source remains intact and clearly
+ // explains why the native controls are disabled, including a hover title.
+ await load(fidelity.selection);await staticReady();
+ await page.evaluate(id=>{const key='aurora-playground-workspace-v2',saved=JSON.parse(localStorage.getItem(key));delete saved.drafts.find(d=>d.id===id).origin;localStorage.setItem(key,JSON.stringify(saved));},fidelity.selection);
+ await go();await staticReady();
+ const disabled=await page.evaluate(()=>{const mode=document.getElementById('play-convert-strategy'),button=document.getElementById('play-convert'),note=document.getElementById('play-convert-note');return {mode:mode.disabled,button:button.disabled,reason:mode.parentElement.title,aria:mode.getAttribute('aria-describedby'),note:note.textContent,cursor:getComputedStyle(mode).cursor,background:getComputedStyle(mode).backgroundColor};});
+ assert.equal(disabled.mode,true);assert.equal(disabled.button,true);assert.equal(disabled.aria,'play-convert-note');
+ assert.match(disabled.reason,/fuente original|proyecto original/);assert.match(disabled.note,/proyecto original/);
+ assert.equal(disabled.cursor,'not-allowed');assert.equal(disabled.background,'rgb(27, 28, 38)');
+ assert.equal((await state()).javascript,fidelity.javascript+'\n// preserve edited Fidelity copy');
+ console.log('FIDELITY_SOURCE_SIBLING_AND_LEGACY_DISABLED_EXPLANATION_OK');
  await load(original.selection);await ready();
  assert.equal((await state()).lua,example);
  // Real key input on the native select. Selection alone cannot convert/run.
@@ -200,10 +222,16 @@ end)`});
  assert.notEqual(oldDraft,horizonsLua.lua,'old generated nested parentheses fixture');
  await setFields({lua:oldDraft});
  const horizonsJS2=await convert();assert.equal(horizonsJS2.javascript,horizonsJS.javascript);
+ assert.equal(horizonsJS2.selection,horizonsJS.selection,'identical reconversion reuses existing draft');
+ assert.equal(horizonsJS2.draftCount,horizonsLua.draftCount,'no duplicate JS draft created');
  await click('play-run');await ready();assert.deepEqual(await sceneCheck(),baselineScenes);
  const horizonsLua2=await convert();assert.equal(horizonsLua2.lua,horizonsLua.lua);
+ assert.notEqual(horizonsLua2.selection,horizonsLua.selection,'edited Lua draft is preserved separately');
+ assert.equal(await page.evaluate(id=>JSON.parse(localStorage.getItem('aurora-playground-workspace-v2')).drafts.find(d=>d.id===id).code.lua,horizonsLua.selection),oldDraft);
  await click('play-run');await ready();assert.deepEqual(await sceneCheck(),baselineScenes);
  const horizonsJS3=await convert();assert.equal(horizonsJS3.javascript,horizonsJS.javascript);
+ assert.equal(horizonsJS3.selection,horizonsJS.selection);
+ assert.equal(horizonsJS3.draftCount,horizonsLua2.draftCount,'stable reconversion does not grow draft list');
  await click('play-run');await ready();assert.deepEqual(await sceneCheck(),baselineScenes);
  console.log('READABLE_ACTUAL_HORIZONS_REPEATED_ROUNDTRIP_SAME_SCENES_NO_GROWTH');
  await page.screenshot({path:'artifacts/readable-converter/horizons-roundtrip.png'});

@@ -207,14 +207,38 @@ function readStorage(key){
   try{return JSON.parse(localStorage.getItem(key)||'null');}catch{return null;}
 }
 function activeDraft(){return drafts.find(d=>d.id===active);}
-function addDraft(code,label){
+function addDraft(code,label,origin=null){
   // Fork an edited example into a separate slot: do not overwrite another draft.
   const existing=new Set(drafts.map(d=>d.id));
   let number=1;
   while(existing.has('custom-'+number))number++;
-  const draft={id:'custom-'+number,code:normalized(code),...(label?{label}: {})};
+  const draft={id:'custom-'+number,code:normalized(code),...(label?{label}: {}),...(origin?{origin}: {})};
   drafts.push(draft);
   return draft;
+}
+// A Fidelity wrapper is not source code for the other converter. Keep the
+// exact plain source snapshot of new conversions, not a mutable draft pointer.
+function fidelityOrigin(){
+  const origin=activeDraft()?.origin;
+  if(!origin||typeof origin.label!=='string'||!validCode(origin.code)||normalized(origin.code).runtime!=='plain')return null;
+  return {label:origin.label.slice(0,160),code:normalized(origin.code)};
+}
+function conversionLabel(label){
+  // Only display names are normalized, never used as proof of source identity.
+  return (label||'Proyecto').replace(/(?: · (?:JS|Lua) (?:legible|convertido))+$/u,'').slice(0,160)||'Proyecto';
+}
+function saveConvertedDraft(code,label,source){
+  // Byte-equivalent generated results need only one slot. An edited draft
+  // differs under sameCode and is never overwritten or automatically deleted.
+  const origin=code.strategy==='fidelity'?{label,code:normalized(source)}:null;
+  const found=drafts.find(d=>d.code.strategy===code.strategy&&sameCode(d.code,code)&&
+    (!origin||!d.origin||validCode(d.origin.code)&&sameCode(d.origin.code,origin.code)));
+  if(found){
+    // Exact regeneration establishes provenance for a formerly legacy copy.
+    if(origin&&!found.origin)found.origin=origin;
+    return found;
+  }
+  return addDraft(code,label+' · '+(code.language==='lua'?'Lua':'JS')+(code.strategy==='readable'?' legible':' convertido'),origin);
 }
 function refreshPicker(){
   if(!draftsGroup){
@@ -274,13 +298,26 @@ function save(){
 function updateProjectControls(){
   languageSelect.value=projectLanguage;
   for(const lang of ['lua','javascript'])document.getElementById('play-tab-'+lang).hidden=lang!==projectLanguage;
-  convertButton.textContent='Convertir a '+(projectLanguage==='lua'?'JavaScript':'Lua');
-  convertButton.disabled=converting||running||importing||projectRuntime!=='plain';
-  strategySelect.disabled=convertButton.disabled;bundleFile.disabled=running||importing||converting;
+  const busy=converting||running||importing;
+  const wrapped=projectRuntime!=='plain',origin=wrapped?fidelityOrigin():null;
+  const targetLanguage=(origin?.code.language??projectLanguage)==='lua'?'JavaScript':'Lua';
+  const disabledReason=busy?'Espera a que termine la operación actual.':wrapped&&!origin?'Esta copia de Fidelidad depende de un adaptador y no conserva una fuente original verificable. Selecciona y carga el proyecto original para elegir otro modo.':'';
+  convertButton.textContent=(wrapped?'Convertir original a ':'Convertir a ')+targetLanguage;
+  if(wrapped&&!origin)convertButton.textContent='Convertir original';
+  convertButton.disabled=!!disabledReason;
+  strategySelect.disabled=!!disabledReason;bundleFile.disabled=busy;
+  // Disabled controls may not receive pointer events, so expose the reason on
+  // their enclosing label/field as well as through the persistent status note.
+  strategySelect.title=disabledReason;
+  strategySelect.parentElement.title=disabledReason;
+  convertButton.title=disabledReason;
+  convertNote.dataset.blocked=String(!!disabledReason);
   const hint=strategySelect.value==='readable'?'Legible: código directo sin adaptador oculto; añade ayudas semánticas visibles al final cuando Lua y JS difieren. Si no se puede convertir, conserva el original.':'Fidelidad: lógica, DOM básico, Canvas 2D y JS→Lua async/timers/fetch limitado, con adaptador. Las APIs no admitidas generan un diagnóstico.';
   const explicitHelpers=projectStrategy==='readable'&&projectLanguage==='javascript'&&fields.javascript.value.includes('// Seis tonos · ayudas semánticas explícitas:');
   const note=explicitHelpers?'Copia legible · programa editable primero; ayudas semánticas explícitas de Lua al final, sin adaptador oculto.':projectRuntime!=='plain'?('Código de fidelidad · necesita '+(projectRuntime==='jsrt-async'?'JSRT Lua async':projectRuntime==='jsrt'?'JSRT Lua':'LuaHost JS')+' (incluido al ejecutar/exportar).'):projectStrategy==='readable'?(strategySelect.value==='readable'?'Copia legible · código directo sin adaptador. Si una reconversión no se puede demostrar, se conserva el original.':'Copia legible · sin adaptador. '+hint):hint;
-  if(convertNote.textContent!==note)convertNote.textContent=note;
+  const explanation=wrapped?(origin?' Esta copia contiene código generado; elige un modo y convierte su fuente original guardada. Los cambios en la copia actual se conservan.':' '+(disabledReason||'Selecciona y carga el proyecto original para elegir otro modo.')):'';
+  const controlsNote=note+explanation+(busy?' Espera a que termine la operación actual.':'');
+  if(convertNote.textContent!==controlsNote)convertNote.textContent=controlsNote;
   if(document.querySelector('.play-tabs [aria-selected="true"][hidden]'))setTab(projectLanguage);
 }
 function setValues(data){
@@ -350,8 +387,11 @@ async function render(execute){
 const run=()=>render(true);
 const loadPreview=()=>render(projectLanguage==='lua'&&projectRuntime==='plain'&&projectStrategy!=='readable'&&projectComparison===null);
 async function convertProject(){
-  if(running||importing||converting||projectRuntime!=='plain')return;
-  save();const source=values(),slot=active,requestedStrategy=strategySelect.value;
+  if(running||importing||converting)return;
+  const origin=projectRuntime!=='plain'?fidelityOrigin():null;
+  if(projectRuntime!=='plain'&&!origin){state.textContent='Selecciona y carga el proyecto original para elegir otro modo. La copia de Fidelidad se conserva.';return;}
+  save();const current=values(),source=origin?.code??current,slot=active,requestedStrategy=strategySelect.value;
+  const sourceLabel=conversionLabel(origin?.label||selection.selectedOptions[0]?.textContent);
   if(source.bundle&&requestedStrategy!=='fidelity'){state.textContent='El módulo y task.wait aún requieren Fidelidad. Original intacto.';return;}
   // Converter translates only the explicit script editor, never hidden HTML scripts.
   if(/<script\b|\bon[a-z]+\s*=/i.test(source.html)){state.textContent='La conversión requiere HTML sin scripts ni atributos de eventos.';return;}
@@ -365,14 +405,14 @@ async function convertProject(){
       worker.postMessage({...(source.bundle?{luaBundle:source.bundle.map(({slot,...entry})=>entry)}:{source:source[source.language]}),from:source.language,strategy:requestedStrategy});
     });
     if(!result?.ok)throw new Error(result?.message||'No se pudo convertir.');
-    if(active!==slot||!sameCode(values(),source))throw new Error('El proyecto cambió durante la conversión; vuelve a intentarlo.');
+    if(active!==slot||!sameCode(values(),current))throw new Error('El proyecto cambió durante la conversión; vuelve a intentarlo.');
     const language=source.language==='lua'?'javascript':'lua';
     const expectedRuntimes=requestedStrategy==='readable'?['plain']:language==='lua'?['seis-js-lua-v1','seis-js-lua-async-v1']:['seis-lua-js-v1'];
     if(result.strategy!==requestedStrategy||result.language!==language||!expectedRuntimes.includes(result.runtime)||typeof result.code!=='string')throw new Error('Respuesta inesperada del conversor; original intacto.');
     const runtime=requestedStrategy==='readable'?'plain':language==='lua'?(result.runtime==='seis-js-lua-async-v1'?'jsrt-async':'jsrt'):'luahost';
     const code={html:singleSlotHtml(source),css:source.css,lua:'',javascript:'',language,runtime,strategy:requestedStrategy,comparison:source.comparison,[language]:result.code};
     if(!validCode(code))throw new Error('Código generado excede el límite del editor.');
-    active=addDraft(code,(selection.selectedOptions[0]?.textContent||'Proyecto')+' · '+(language==='lua'?'Lua':'JS')+(requestedStrategy==='readable'?' legible':' convertido')).id;
+    active=saveConvertedDraft(code,sourceLabel,source).id;
     setValues(code);refreshPicker();save();setTab(language,true);
     converted=true;state.textContent='Copia convertida · pulsa Ejecutar';
   }catch(error){state.textContent=error.message||'Error de conversión';}
