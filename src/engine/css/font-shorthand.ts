@@ -1,4 +1,4 @@
-import { acceptsSizingValue, parseLengthValue, splitTopLevel, splitWhitespaceTopLevel } from './values';
+import { parseLengthValue, splitTopLevel, splitWhitespaceTopLevel } from './values';
 
 export interface ParsedFontShorthand {
   style: string;
@@ -14,6 +14,17 @@ const styles = new Set(['normal', 'italic', 'oblique']);
 const weights = new Set(['normal', 'bold', 'bolder', 'lighter', '100', '200', '300', '400', '500', '600', '700', '800', '900']);
 const stretches = new Set(['ultra-condensed', 'extra-condensed', 'condensed', 'semi-condensed', 'normal', 'semi-expanded', 'expanded', 'extra-expanded', 'ultra-expanded']);
 const caps = new Set(['normal', 'small-caps']);
+const fontSizeKeywords = new Set(['xx-small', 'x-small', 'small', 'medium', 'large', 'x-large', 'xx-large', 'xxx-large', 'smaller', 'larger']);
+
+function validFontSize(value: string): boolean {
+  const normalized = value.trim().toLowerCase();
+  if (fontSizeKeywords.has(normalized)) return true;
+  const parsed = parseLengthValue(normalized);
+  if (!parsed) return false;
+  if (parsed.type === 'length' || parsed.type === 'percent') return parsed.num >= 0;
+  if (parsed.type === 'number') return parsed.num === 0;
+  return parsed.type === 'calc';
+}
 
 function validFamily(source: string): boolean {
   const families = splitTopLevel(source, ',');
@@ -48,7 +59,7 @@ function splitSizeAndLineHeight(token: string): [string, string] | null {
   const pieces = splitTopLevel(token, '/');
   if (pieces.length > 2) return null;
   const size = pieces[0].trim();
-  if (!size || !acceptsSizingValue('font-size', size)) return null;
+  if (!size || !validFontSize(size)) return null;
   if (pieces.length === 1) return [size, 'normal'];
   const lineHeight = pieces[1].trim();
   return lineHeight && validLineHeight(lineHeight) ? [size, lineHeight] : null;
@@ -70,7 +81,7 @@ export function parseFontShorthand(value: string): ParsedFontShorthand | null {
     const token = tokens[index];
     const lower = token.toLowerCase();
     const sizeParts = splitTopLevel(token, '/');
-    const maybeSize = sizeParts.length <= 2 && acceptsSizingValue('font-size', sizeParts[0]?.trim() ?? '');
+    const maybeSize = sizeParts.length <= 2 && validFontSize(sizeParts[0]?.trim() ?? '');
     if (maybeSize) {
       if (sizeParts.length === 2 && !sizeParts[1].trim()) {
         const separateLineHeight = tokens[index + 1];
