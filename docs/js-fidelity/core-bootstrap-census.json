@@ -8630,6 +8630,10 @@
           {
             "id": "js1b.timer.timeout-once-arguments-window-receiver",
             "test": "timeout fires once with arguments and Window receiver",
+            "assertionSource": {
+              "path": "tests/js1b-timer-lifecycle.mjs",
+              "line": 230
+            },
             "candidateSha": "b70e2834de0b671b5bb3a1cfd181370f04f4265f",
             "runId": 52882472340,
             "jobId": 163714314865,
@@ -8639,6 +8643,10 @@
           {
             "id": "js1b.timer.timeout-handle-release",
             "test": "timeout callback arguments are released after delivery",
+            "assertionSource": {
+              "path": "tests/js1b-timer-lifecycle.mjs",
+              "line": 231
+            },
             "candidateSha": "b70e2834de0b671b5bb3a1cfd181370f04f4265f",
             "runId": 52882472340,
             "jobId": 163714314865,
@@ -8741,6 +8749,10 @@
           {
             "id": "js1b.timer.interval-self-cancel",
             "test": "interval self-cancellation releases its registration",
+            "assertionSource": {
+              "path": "tests/js1b-timer-lifecycle.mjs",
+              "line": 234
+            },
             "candidateSha": "b70e2834de0b671b5bb3a1cfd181370f04f4265f",
             "runId": 52882472340,
             "jobId": 163714314865,
@@ -8750,6 +8762,10 @@
           {
             "id": "js1b.timer.timeout-interval-shared-cancel",
             "test": "timeout and interval cancellation share one namespace",
+            "assertionSource": {
+              "path": "tests/js1b-timer-lifecycle.mjs",
+              "line": 232
+            },
             "candidateSha": "b70e2834de0b671b5bb3a1cfd181370f04f4265f",
             "runId": 52882472340,
             "jobId": 163714314865,
@@ -8852,6 +8868,10 @@
           {
             "id": "js1b.timer.cancel-guest-by-id",
             "test": "clearTimeout maps to the guest registration",
+            "assertionSource": {
+              "path": "tests/js1b-timer-lifecycle.mjs",
+              "line": 229
+            },
             "candidateSha": "b70e2834de0b671b5bb3a1cfd181370f04f4265f",
             "runId": 52882472340,
             "jobId": 163714314865,
@@ -8861,6 +8881,10 @@
           {
             "id": "js1b.timer.timeout-interval-shared-cancel",
             "test": "timeout and interval cancellation share one namespace",
+            "assertionSource": {
+              "path": "tests/js1b-timer-lifecycle.mjs",
+              "line": 232
+            },
             "candidateSha": "b70e2834de0b671b5bb3a1cfd181370f04f4265f",
             "runId": 52882472340,
             "jobId": 163714314865,
@@ -8953,6 +8977,10 @@
           {
             "id": "js1b.timer.cancel-guest-by-id",
             "test": "clearTimeout maps to the guest registration",
+            "assertionSource": {
+              "path": "tests/js1b-timer-lifecycle.mjs",
+              "line": 229
+            },
             "candidateSha": "b70e2834de0b671b5bb3a1cfd181370f04f4265f",
             "runId": 52882472340,
             "jobId": 163714314865,
@@ -8962,6 +8990,10 @@
           {
             "id": "js1b.timer.interval-self-cancel",
             "test": "interval self-cancellation releases its registration",
+            "assertionSource": {
+              "path": "tests/js1b-timer-lifecycle.mjs",
+              "line": 234
+            },
             "candidateSha": "b70e2834de0b671b5bb3a1cfd181370f04f4265f",
             "runId": 52882472340,
             "jobId": 163714314865,
@@ -9101,6 +9133,10 @@
           {
             "id": "js1b.raf.host-guest-id-divergence",
             "test": "rAF host and guest IDs diverge",
+            "assertionSource": {
+              "path": "tests/js1b-timer-lifecycle.mjs",
+              "line": 235
+            },
             "candidateSha": "b70e2834de0b671b5bb3a1cfd181370f04f4265f",
             "runId": 52882472340,
             "jobId": 163714314865,
@@ -9110,6 +9146,10 @@
           {
             "id": "js1b.raf.next-frame-order-timestamp",
             "test": "new rAF callbacks run on a later frame with the supplied timestamp",
+            "assertionSource": {
+              "path": "tests/js1b-timer-lifecycle.mjs",
+              "line": 238
+            },
             "candidateSha": "b70e2834de0b671b5bb3a1cfd181370f04f4265f",
             "runId": 52882472340,
             "jobId": 163714314865,
@@ -9208,6 +9248,10 @@
           {
             "id": "js1b.raf.cancel-independent",
             "test": "cancelAnimationFrame maps independently",
+            "assertionSource": {
+              "path": "tests/js1b-timer-lifecycle.mjs",
+              "line": 236
+            },
             "candidateSha": "b70e2834de0b671b5bb3a1cfd181370f04f4265f",
             "runId": 52882472340,
             "jobId": 163714314865,
@@ -9217,6 +9261,10 @@
           {
             "id": "js1b.raf.cancel-during-delivery",
             "test": "cancellation during frame delivery is honored",
+            "assertionSource": {
+              "path": "tests/js1b-timer-lifecycle.mjs",
+              "line": 237
+            },
             "candidateSha": "b70e2834de0b671b5bb3a1cfd181370f04f4265f",
             "runId": 52882472340,
             "jobId": 163714314865,

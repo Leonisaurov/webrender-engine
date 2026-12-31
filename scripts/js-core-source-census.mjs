@@ -722,6 +722,8 @@ export async function extractCoreSourceEvidence() {
   if (!install?.body) throw new Error('Could not locate ScriptRuntime.installGlobals owner');
   const webCallbackRoutes = extractWebCallbackRoutes(webSf, webFile);
   const timerEvidence = JSON.parse(await readFile(path.join(root, 'docs/js-fidelity/js1b-timer-lifecycle-evidence.json'), 'utf8'));
+  const timerAssertionPath = 'tests/js1b-timer-lifecycle.mjs';
+  const timerAssertionText = await sourceText(timerAssertionPath);
   const engineFile = 'src/engine/engine.ts';
   const engineSf = parse(engineFile, await sourceText(engineFile));
   const timerRouteSpecs = {
@@ -765,7 +767,12 @@ export async function extractCoreSourceEvidence() {
       delivery: 'RenderEngine scheduler callback enters ScriptRuntime.deliverGuestTimer, invokes the retained guest callback with extra args or the frame timestamp, and uses the bounded callFunction/microtask task path',
       errorPath: 'guest callback exceptions are reported through ScriptRuntime.onError; scheduling failures release the acquired guest handles and rethrow; callback completion/cancellation/disposal release handles exactly once',
       lifecycle: 'registration is owned by one ScriptRuntime/document generation; cancellation detaches the actual host scheduler registration; disposal prevents stale delivery and releases pending handles',
-      dynamicEvidence: evidence.map(item => ({ id: item.id, test: item.test, candidateSha: item.candidateSha, runId: item.runId, jobId: item.jobId, artifactId: item.artifactId, outcome: item.outcome })),
+      dynamicEvidence: evidence.map(item => {
+        if (item.testPath !== timerAssertionPath) throw new Error(`Timer contract ${route.registration.property} assertion ${item.id} references an unexpected test path`);
+        const assertionOffset = timerAssertionText.indexOf(item.test);
+        if (assertionOffset < 0) throw new Error(`Timer contract ${route.registration.property} cannot locate dynamic assertion ${item.id}`);
+        return { id: item.id, test: item.test, assertionSource: { path: timerAssertionPath, line: timerAssertionText.slice(0, assertionOffset).split(/\r?\n/).length }, candidateSha: item.candidateSha, runId: item.runId, jobId: item.jobId, artifactId: item.artifactId, outcome: item.outcome };
+      }),
     };
   }
   const webCallbacks = webCallbackRoutes.filter(item => item.ownerMethod === 'installGlobals' && item.callbackNameLiteral).map(item => ({

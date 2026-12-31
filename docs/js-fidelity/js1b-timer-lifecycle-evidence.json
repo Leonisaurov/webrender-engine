@@ -165,7 +165,9 @@
       "runId": 52882472340,
       "jobId": 163714314865,
       "artifactId": 18295886191,
-      "outcome": "passed"
+      "outcome": "passed",
+      "testPath": "tests/js1b-timer-lifecycle.mjs",
+      "assertionLine": 230
     },
     {
       "id": "js1b.timer.timeout-handle-release",
@@ -177,7 +179,9 @@
       "runId": 52882472340,
       "jobId": 163714314865,
       "artifactId": 18295886191,
-      "outcome": "passed"
+      "outcome": "passed",
+      "testPath": "tests/js1b-timer-lifecycle.mjs",
+      "assertionLine": 231
     },
     {
       "id": "js1b.timer.cancel-guest-by-id",
@@ -190,7 +194,9 @@
       "runId": 52882472340,
       "jobId": 163714314865,
       "artifactId": 18295886191,
-      "outcome": "passed"
+      "outcome": "passed",
+      "testPath": "tests/js1b-timer-lifecycle.mjs",
+      "assertionLine": 229
     },
     {
       "id": "js1b.timer.timeout-interval-shared-cancel",
@@ -203,7 +209,9 @@
       "runId": 52882472340,
       "jobId": 163714314865,
       "artifactId": 18295886191,
-      "outcome": "passed"
+      "outcome": "passed",
+      "testPath": "tests/js1b-timer-lifecycle.mjs",
+      "assertionLine": 232
     },
     {
       "id": "js1b.timer.interval-self-cancel",
@@ -217,7 +225,9 @@
       "runId": 52882472340,
       "jobId": 163714314865,
       "artifactId": 18295886191,
-      "outcome": "passed"
+      "outcome": "passed",
+      "testPath": "tests/js1b-timer-lifecycle.mjs",
+      "assertionLine": 234
     },
     {
       "id": "js1b.raf.host-guest-id-divergence",
@@ -229,7 +239,9 @@
       "runId": 52882472340,
       "jobId": 163714314865,
       "artifactId": 18295886191,
-      "outcome": "passed"
+      "outcome": "passed",
+      "testPath": "tests/js1b-timer-lifecycle.mjs",
+      "assertionLine": 235
     },
     {
       "id": "js1b.raf.cancel-independent",
@@ -241,7 +253,9 @@
       "runId": 52882472340,
       "jobId": 163714314865,
       "artifactId": 18295886191,
-      "outcome": "passed"
+      "outcome": "passed",
+      "testPath": "tests/js1b-timer-lifecycle.mjs",
+      "assertionLine": 236
     },
     {
       "id": "js1b.raf.cancel-during-delivery",
@@ -253,7 +267,9 @@
       "runId": 52882472340,
       "jobId": 163714314865,
       "artifactId": 18295886191,
-      "outcome": "passed"
+      "outcome": "passed",
+      "testPath": "tests/js1b-timer-lifecycle.mjs",
+      "assertionLine": 237
     },
     {
       "id": "js1b.raf.next-frame-order-timestamp",
@@ -265,7 +281,9 @@
       "runId": 52882472340,
       "jobId": 163714314865,
       "artifactId": 18295886191,
-      "outcome": "passed"
+      "outcome": "passed",
+      "testPath": "tests/js1b-timer-lifecycle.mjs",
+      "assertionLine": 238
     }
   ]
 }
