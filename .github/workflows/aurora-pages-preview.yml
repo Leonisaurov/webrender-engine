@@ -59,8 +59,24 @@ jobs:
           node tests/graphics-damage.mjs
           node tests/css-svg-filters.mjs
           node tests/css-svg-filter-primitive-styles.mjs
+          node tests/svg-clip-path.mjs
+          node tests/css-svg-group-opacity.mjs
+          node tests/svg-markers.mjs
+          node tests/svg-marker-hit-testing.mjs
       - run: node scripts/build-pages-preview.mjs
         id: pages_build
+      - name: Independent compact versus expanded inline SVG path rendering
+        if: ${{ !cancelled() && steps.pages_build.outcome == 'success' }}
+        run: |
+          export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
+          node tests/pages-svg-compact-path-regression.mjs
+      - name: Retain compact SVG path pixel evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: aurora-ddg-svg-path-regression
+          path: artifacts/ddg-svg-path-regression
+          if-no-files-found: warn
       - name: Exact data PNG/SVG pending background baseline and corrected renderer
         if: ${{ !cancelled() && steps.pages_build.outcome == 'success' }}
         run: |

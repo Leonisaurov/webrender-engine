@@ -9,6 +9,7 @@ import { IDENTITY4, Matrix4, GradientImage, colorToCss, matrix4Multiply, matrix4
 import { hasPreserved3DContext } from '../css/preserve-3d';
 import { svgGeometryBounds } from './geometry';
 import { svgPathBounds } from './path-bounds';
+import { tokenizeSvgPathData } from './path-tokens';
 import { parseCssShapeFunction } from '../css/shape-function';
 import { cssReferenceBaseUrl, resolveSvgCssReference } from '../css/svg-reference';
 import { orderImageSetImages, parseImageSet } from '../css/image-set';
@@ -3341,7 +3342,7 @@ interface SvgPathStrokeOptions {
 function pathD(ctx: CanvasRenderingContext2D, d: string, projection?: Matrix4, strokeOptions?: SvgPathStrokeOptions,
   projectedOutput?: Path2D):
   { x: number; y: number; w: number; h: number; strokeContours?: Array<Array<[number, number]>> } | null {
-  const tokens = d.match(/[a-zA-Z]|-?[\d.]+(?:e[-+]?\d+)?/g) ?? [];
+  const tokens = tokenizeSvgPathData(d);
   let i = 0;
   const p: PathBuilder = { x: 0, y: 0, startX: 0, startY: 0, lastCp: null, lastCpType: null };
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
@@ -3411,7 +3412,7 @@ function pathD(ctx: CanvasRenderingContext2D, d: string, projection?: Matrix4, s
   let curCmd = '';
   while (i < tokens.length) {
     const t = tokens[i];
-    if (/[a-zA-Z]/.test(t)) {
+    if (/^[MmZzLlHhVvCcSsQqTtAa]$/.test(t)) {
       curCmd = t;
       i++;
     }
@@ -3809,7 +3810,7 @@ function svgBisectAngle(incoming: number | null, outgoing: number | null): numbe
 
 /** Collects the authored SVG path vertices and endpoint tangents for markers. */
 function svgPathMarkerSubpaths(data: string): SvgMarkerSubpath[] {
-  const tokens = data.match(/[a-zA-Z]|[-+]?(?:\d*\.\d+|\d+\.?\d*)(?:e[-+]?\d+)?/gi) ?? [];
+  const tokens = tokenizeSvgPathData(data);
   const paths: SvgMarkerSubpath[] = [];
   let index = 0, command = '', x = 0, y = 0, startX = 0, startY = 0;
   let cubicControl: [number, number] | null = null, quadraticControl: [number, number] | null = null;
