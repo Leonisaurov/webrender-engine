@@ -375,6 +375,14 @@ export class CanvasRecorder {
 
   private static readonly recorders = new WeakMap<object, CanvasRecorder>();
 
+  /** Host-only alias of a bounded decoded image surface. Never exposed to page code. */
+  static setDecodedImageSurface(image: object, surface: CanvasRecorder | null): void {
+    if (!surface) { this.recorders.delete(image); return; }
+    // Preserve the exact taint boundary of native decoded HTTP(S) raster images.
+    surface.originClean = false;
+    this.recorders.set(image, surface);
+  }
+
   /** Trusted renderer-only raster readback. Reuse the same bounded Java Canvas
    * rasterizer in tiles; never relax the page guest's single-read API limit.
    * Each request remains <=8192 pixels, the assembled image remains <=512 KiB,

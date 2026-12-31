@@ -8,6 +8,7 @@ import { AndroidGuestScriptRuntime, createAndroidGuestRuntime } from './guest-ru
 import { androidHttpOrigin, resolveAndroidResourceUrl } from './http-origin';
 import { installAndroidLuaHostPrimitives, createAndroidLuaStorageBackend } from './lua-platform';
 import { traceSvgPathData } from '../../src/engine/svg/svgrender';
+import { recordStaticSvgImage } from './svg-image';
 import { invalidateTextMetrics } from '../../src/engine/text/metrics';
 
 declare const globalThis: any;
@@ -699,6 +700,7 @@ class AndroidRasterImage {
   onload: AndroidImageListener | null = null;
   onerror: AndroidImageListener | null = null;
   __auroraAndroidImageId: string | null = null;
+  private svgDecoded = false;
   private source = '';
   private requestGeneration = 0;
   private listeners = new Map<string, AndroidImageListener[]>();
@@ -714,11 +716,28 @@ class AndroidRasterImage {
     this.naturalWidth = this.naturalHeight = 0;
     this.width = this.height = 0;
     this.__auroraAndroidImageId = null;
+    this.svgDecoded = false;
+    CanvasRecorder.setDecodedImageSurface(this,null);
     Promise.resolve().then(async () => {
       try {
         if (page !== activeEngine) return;
         const url = page ? resolveAndroidResourceUrl(source, page.currentUrl) : source;
         if (!/^https?:\/\//i.test(url)) throw new Error('Android raster images require an HTTP(S) URL');
+        if (/\.svg(?:[?#]|$)/i.test(url)) {
+          // Use the existing bounded text destination; BitmapFactory does not
+          // accept SVG. Render the vector source with Aurora's own painter.
+          const svgResponse = await networkBackend.request({ url,destination:'svg',method:'GET',initiatorUrl:page?.currentUrl });
+          if (requestGeneration !== this.requestGeneration || page !== activeEngine) return;
+          if (!networkResponseOk(svgResponse)) throw new Error('Android SVG image request failed');
+          const image = recordStaticSvgImage(networkResponseText(svgResponse));
+          CanvasRecorder.setDecodedImageSurface(this,image.recorder);
+          this.svgDecoded = true;
+          this.naturalWidth = this.width = image.width;
+          this.naturalHeight = this.height = image.height;
+          this.complete = true;
+          this.dispatch('load');
+          return;
+        }
         const response = await networkBackend.request({
           url,
           destination: 'image',
@@ -761,7 +780,7 @@ class AndroidRasterImage {
   }
 
   decode(): Promise<void> {
-    if (this.complete) return this.__auroraAndroidImageId ? Promise.resolve() : Promise.reject(new Error('Image decode failed'));
+    if (this.complete) return (this.__auroraAndroidImageId || this.svgDecoded) ? Promise.resolve() : Promise.reject(new Error('Image decode failed'));
     return new Promise((resolve, reject) => {
       const onload = () => { this.removeEventListener('load', onload); this.removeEventListener('error', onerror); resolve(); };
       const onerror = () => { this.removeEventListener('load', onload); this.removeEventListener('error', onerror); reject(new Error('Image decode failed')); };

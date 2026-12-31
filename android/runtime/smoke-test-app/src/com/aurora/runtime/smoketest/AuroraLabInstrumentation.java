@@ -515,6 +515,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                     result.putString("privateImport","AURORA_ANDROID_PRIVATE_HTML_IMPORT_OK (synthetic local file, external picker result intercepted)");
                 } finally { removeMonitor(pickerMonitor); }
             } finally { if(!importFile.delete())importFile.deleteOnExit(); }
+            verifyNativeSvgBackground(screen,address,canvas,result);
             result.putString("local","AURORA_ANDROID_DDG_DEFAULT_AND_LOCAL_OK");
         } catch(Throwable failure) {
             result.putString("failure",android.util.Log.getStackTraceString(failure));
@@ -525,6 +526,55 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             catch(Throwable failure){result.putString("cleanupFailure",android.util.Log.getStackTraceString(failure));code=Activity.RESULT_CANCELED;}
         }
         finish(code,result);
+    }
+
+    private void verifyNativeSvgBackground(Activity screen,EditText address,View canvas,Bundle result) throws Exception {
+        // Deterministic real production HTTP path, without relying on third-party access.
+        final java.net.ServerSocket server=new java.net.ServerSocket(0,4,java.net.InetAddress.getByName("127.0.0.1"));
+        server.setSoTimeout(500);
+        java.util.concurrent.atomic.AtomicInteger svgRequests=new java.util.concurrent.atomic.AtomicInteger();
+        java.util.concurrent.atomic.AtomicBoolean stopped=new java.util.concurrent.atomic.AtomicBoolean();
+        Thread host=new Thread(()->{
+            while(!stopped.get())try(java.net.Socket socket=server.accept()){
+                socket.setSoTimeout(2000);
+                java.io.BufferedReader in=new java.io.BufferedReader(new java.io.InputStreamReader(socket.getInputStream(),java.nio.charset.StandardCharsets.US_ASCII));
+                String line=in.readLine(); if(line==null)continue;
+                String[] parts=line.split(" "); String path=parts.length>=2?parts[1]:"";
+                for(int i=0;i<32;i++){String header=in.readLine();if(header==null||header.isEmpty())break;}
+                boolean svg="/logo.svg".equals(path);
+                String document="<!doctype html><meta name='viewport' content='width=device-width,initial-scale=1'>"
+                    +"<style>body{margin:0;padding:4px;background:#fff}h1{font-size:16px;margin:0}"
+                    +".logo{width:64px;height:64px;background-image:url('/logo.svg');background-size:64px 64px;background-repeat:no-repeat}</style>"
+                    +"<h1>Native SVG background check</h1><div class='logo'></div><img width='64' height='64' src='/logo.svg'>";
+                String image="<svg xmlns='http://www.w3.org/2000/svg' width='64' height='64' viewBox='0 0 64 64'><rect width='64' height='64' fill='#ff00ff'/><circle cx='32' cy='32' r='8' fill='#002244'/></svg>";
+                if(svg)svgRequests.incrementAndGet();
+                byte[] payload=(svg?image:document).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                java.io.OutputStream out=socket.getOutputStream();
+                out.write(("HTTP/1.1 200 OK\r\nContent-Type: "+(svg?"image/svg+xml":"text/html")+"\r\nContent-Length: "+payload.length+"\r\nConnection: close\r\n\r\n").getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+                out.write(payload);out.flush();
+            }catch(java.net.SocketTimeoutException wait){}catch(java.io.IOException failure){if(!stopped.get())android.util.Log.w("AuroraLabSmoke","Local SVG fixture host unavailable",failure);}
+        },"aurora-svg-fixture");
+        host.setDaemon(true);host.start();
+        try {
+            tapView(view(screen,"Comparison mode Aurora",Button.class));
+            onMainBounded(()->address.setText("http://127.0.0.1:"+server.getLocalPort()+"/page.html"));
+            onMainBounded(()->view(screen,"Compare address",Button.class).performClick());
+            waitForSurface(canvas,"Native SVG background check",30);
+            checkDarkAppearance(screen,null,"ddg-svg-native");
+            android.graphics.Bitmap snapshot=getUiAutomation().takeScreenshot();
+            Rect bounds=new Rect();onMainBounded(()->setScreenBounds(canvas,bounds));
+            int magenta=0;
+            for(int y=Math.max(0,bounds.top);y<Math.min(snapshot.getHeight(),bounds.bottom);y++)
+                for(int x=Math.max(0,bounds.left);x<Math.min(snapshot.getWidth(),bounds.right);x++)
+                    if((snapshot.getPixel(x,y)&0xffffff)==0xff00ff)magenta++;
+            snapshot.recycle();
+            // CSS background and <img> occupy two distinct 64px squares; a single
+            // source alone cannot supply ~7,000 visible CSS-pixel color samples.
+            float density=screen.getResources().getDisplayMetrics().density;
+            require(magenta>Math.round(4500*density*density),"Both SVG background and img must reach native Canvas, pixels="+magenta);
+            require(svgRequests.get()>0 && svgRequests.get()<=3,"Bounded raw SVG fetch count");
+            result.putString("nativeSvg","AURORA_ANDROID_NATIVE_STATIC_SVG_OK magentaPixels="+magenta+" svgRequests="+svgRequests.get());
+        } finally {stopped.set(true);server.close();host.join(1500);}
     }
 
     /** A game's continuous animation need not ever reach Looper idle. */
