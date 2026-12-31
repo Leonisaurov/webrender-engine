@@ -282,7 +282,7 @@ int main(int argc,char**argv){
     App a={.bundle=bundle,.evidence=evidence,.smoke=smoke,.w=640,.h=400,.mx=300,.my=200};
     if(a.evidence&&g_mkdir_with_parents(a.evidence,0700)){g_free(bundle);return 2;}
     if(curl_global_init(CURL_GLOBAL_DEFAULT)!=CURLE_OK){g_free(bundle);return 2;}gtk_init();setlocale(LC_NUMERIC,"C");a.queue=g_async_queue_new();a.loop=g_main_loop_new(NULL,FALSE);
-    a.window=gtk_window_new();gtk_window_set_title(GTK_WINDOW(a.window),"Aurora Linux L1");gtk_window_set_default_size(GTK_WINDOW(a.window),640,480);
+    a.window=gtk_window_new();gtk_window_set_title(GTK_WINDOW(a.window),"Aurora Linux L1");gtk_window_set_default_size(GTK_WINDOW(a.window),640,451);
     GtkWidget*root=gtk_box_new(GTK_ORIENTATION_VERTICAL,0),*bar=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,2);
     a.back=button(bar,"Back",G_CALLBACK(back),&a);a.forward=button(bar,"Forward",G_CALLBACK(forward),&a);button(bar,"Home",G_CALLBACK(home),&a);button(bar,"Reload",G_CALLBACK(reload),&a);button(bar,"Stop",G_CALLBACK(stop),&a);
     a.address=gtk_entry_new();gtk_widget_set_hexpand(a.address,TRUE);gtk_editable_set_text(GTK_EDITABLE(a.address),initial);gtk_entry_set_placeholder_text(GTK_ENTRY(a.address),"HTTP(S) URL or ? search");g_signal_connect(a.address,"activate",G_CALLBACK(activate),&a);gtk_box_append(GTK_BOX(bar),a.address);button(bar,"Go",G_CALLBACK(go),&a);

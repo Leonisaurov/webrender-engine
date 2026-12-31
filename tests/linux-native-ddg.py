@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Observational, non-deterministic live compatibility check. Never retry challenges."""
-import hashlib,json,re,subprocess,sys,time
+import hashlib,json,re,subprocess,sys,time,importlib.util
 from pathlib import Path
 from PIL import Image
+spec=importlib.util.spec_from_file_location("live_diff",Path(__file__).with_name("linux-native-live-diff.py"));live_diff=importlib.util.module_from_spec(spec);spec.loader.exec_module(live_diff)
 
 binary,bundle,out=map(Path,sys.argv[1:4]);binary=binary.resolve();bundle=bundle.resolve();out=out.resolve();out.mkdir(parents=True,exist_ok=True)
 report={"homepage":"https://html.duckduckgo.com/html","native":{"outcome":"not-run"},"reference":{"outcome":"not-run"},"query":{"outcome":"not-run"}}
@@ -82,8 +83,11 @@ try:
         if native["challenge"]:
             native["outcome"]="blocked-challenge";report["reference"]["outcome"]="not-retried-after-challenge";report["query"]["outcome"]="not-retried-after-challenge"
         else:
-            subprocess.run(["node","tests/linux-native-ddg-reference.mjs",str(out),str(native["size"][0]),str(native["size"][1])],timeout=45,check=True)
+            matched=evidence(first);report["matchedHomeViewport"]=matched
+            subprocess.run(["node","tests/linux-native-ddg-reference.mjs",str(out),str(matched["size"][0]),str(matched["size"][1])],timeout=45,check=True)
             ref=json.loads((out/"reference.json").read_text());report["reference"]=ref
+            if ref.get("outcome")=="actual-home-observed" and not ref.get("challenge"):
+                report["homeViewportDifference"]=live_diff.compare(out/matched["png"],out/"reference-home.png",out)
             if ref.get("challenge"):
                 report["query"]["outcome"]="not-retried-after-reference-challenge"
             elif ref.get("outcome")=="actual-home-observed" and area:

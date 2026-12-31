@@ -163,13 +163,42 @@ static gboolean path(cairo_t *cr,JsonObject *o) {
         JsonArray *s=json_node_get_array(sn);guint len=json_array_get_length(s);if(!len)return FALSE;
         const char *op=json_array_get_string_element(s,0);if(!op)return FALSE;
         double p[6]={0};if(len>7)return FALSE;
-        for(guint j=1;j<len;j++){p[j-1]=json_array_get_double_element(s,j);if(!isfinite(p[j-1])||fabs(p[j-1])>1000000)return FALSE;}
+        for(guint j=1;j<len;j++){p[j-1]=json_array_get_double_element(s,j);if(!isfinite(p[j-1])||fabs(p[j-1])>1000000){fprintf(stderr,"Path coordinate rejected segment=%u component=%u value=%g\n",i,j,p[j-1]);return FALSE;}}
         if(!strcmp(op,"M")&&len==3)cairo_move_to(cr,p[0],p[1]);
         else if(!strcmp(op,"L")&&len==3)cairo_line_to(cr,p[0],p[1]);
         else if(!strcmp(op,"C")&&len==7)cairo_curve_to(cr,p[0],p[1],p[2],p[3],p[4],p[5]);
         else if(!strcmp(op,"Q")&&len==5){double x,y;cairo_get_current_point(cr,&x,&y);cairo_curve_to(cr,x+2*(p[0]-x)/3,y+2*(p[1]-y)/3,p[2]+2*(p[0]-p[2])/3,p[3]+2*(p[1]-p[3])/3,p[2],p[3]);}
-        else if(!strcmp(op,"Z")&&len==1)cairo_close_path(cr);else return FALSE;
+        else if(!strcmp(op,"Z")&&len==1)cairo_close_path(cr);else {fprintf(stderr,"Path segment unsupported op=%s len=%u\n",op,len);return FALSE;}
     }return TRUE;
+}
+/* Shared painter encodes one-axis overflow clipping as a finite 2,000,000
+ * pixel sentinel rectangle. During scrolling that translated rectangle may
+ * extend just past the generic ±1,000,000 geometry limit. Recognize only that
+ * exact axis-aligned rectangle shape, then intersect with Cairo's existing
+ * viewport clip before submitting any coordinates. No broader path limit. */
+static gboolean axis_clip_sentinel(cairo_t*cr,JsonObject*o){
+    JsonNode*n=json_object_get_member(o,"segments");if(!n||!JSON_NODE_HOLDS_ARRAY(n))return FALSE;
+    JsonArray*a=json_node_get_array(n);if(json_array_get_length(a)!=5)return FALSE;
+    double x[4],y[4],minx=G_MAXDOUBLE,miny=G_MAXDOUBLE,maxx=-G_MAXDOUBLE,maxy=-G_MAXDOUBLE;
+    for(int i=0;i<5;i++){
+        JsonNode*sn=json_array_get_element(a,i);if(!JSON_NODE_HOLDS_ARRAY(sn))return FALSE;
+        JsonArray*s=json_node_get_array(sn);unsigned len=json_array_get_length(s);if(len!=(i==4?1:3))return FALSE;
+        const char*op=json_array_get_string_element(s,0);if(!op||strcmp(op,i==0?"M":i==4?"Z":"L"))return FALSE;
+        if(i<4){x[i]=json_array_get_double_element(s,1);y[i]=json_array_get_double_element(s,2);
+            if(!isfinite(x[i])||!isfinite(y[i])||fabs(x[i])>10000000||fabs(y[i])>10000000)return FALSE;
+            minx=fmin(minx,x[i]);maxx=fmax(maxx,x[i]);miny=fmin(miny,y[i]);maxy=fmax(maxy,y[i]);}
+    }
+    for(int i=0;i<4;i++){int j=(i+1)%4;gboolean samex=x[i]==x[j],samey=y[i]==y[j];if(samex==samey)return FALSE;}
+    double w=maxx-minx,h=maxy-miny;gboolean sentinel_x=fabs(w-2000000)<.001&&h>0&&h<=1000000;
+    gboolean sentinel_y=fabs(h-2000000)<.001&&w>0&&w<=1000000;
+    if(sentinel_x==sentinel_y)return FALSE;
+    double x0,y0,x1,y1;cairo_clip_extents(cr,&x0,&y0,&x1,&y1);
+    x0=fmax(minx,x0);y0=fmax(miny,y0);x1=fmin(maxx,x1);y1=fmin(maxy,y1);
+    if(!isfinite(x0)||!isfinite(y0)||!isfinite(x1)||!isfinite(y1))return FALSE;
+    cairo_new_path(cr);if(x1>x0&&y1>y0)cairo_rectangle(cr,x0,y0,x1-x0,y1-y0);
+    cairo_clip(cr);
+    fprintf(stderr,"Axis clip sentinel intersected axis=%s viewport-bounded\n",sentinel_x?"x":"y");
+    return cairo_status(cr)==CAIRO_STATUS_SUCCESS;
 }
 static gboolean transform(cairo_t*cr,JsonObject*o){
     JsonNode*n=json_object_get_member(o,"transform");if(!n)return TRUE;
@@ -241,7 +270,7 @@ static gboolean replay_level(cairo_t *cr,JsonArray *a,Host *host,unsigned level,
         JsonObject*o=json_node_get_object(n);const char*op=str(o,"op","");
         if(!strcmp(op,"save")){if(++depth>128){fprintf(stderr,"Replay save overflow level=%u index=%u\n",level,i);return FALSE;}cairo_save(cr);continue;}
         if(!strcmp(op,"restore")){if(!depth){fprintf(stderr,"Replay restore underflow level=%u index=%u\n",level,i);return FALSE;}depth--;cairo_restore(cr);continue;}
-        if(!strcmp(op,"clip")){if(!path(cr,o)){fprintf(stderr,"Replay invalid clip level=%u index=%u\n",level,i);return FALSE;}cairo_set_fill_rule(cr,!strcmp(str(o,"fillRule",""),"evenodd")?CAIRO_FILL_RULE_EVEN_ODD:CAIRO_FILL_RULE_WINDING);cairo_clip(cr);continue;}
+        if(!strcmp(op,"clip")){if(axis_clip_sentinel(cr,o))continue;if(!path(cr,o)){fprintf(stderr,"Replay invalid clip level=%u index=%u\n",level,i);return FALSE;}cairo_set_fill_rule(cr,!strcmp(str(o,"fillRule",""),"evenodd")?CAIRO_FILL_RULE_EVEN_ODD:CAIRO_FILL_RULE_WINDING);cairo_clip(cr);continue;}
         cairo_save(cr);gboolean ok=transform(cr,o);
         if(json_object_has_member(o,"canvasFilter")||num(o,"shadowBlur",0)!=0||num(o,"shadowOffsetX",0)!=0||num(o,"shadowOffsetY",0)!=0)ok=FALSE;
         if(strcmp(str(o,"compositeOperation","source-over"),"source-over")&&strcmp(str(o,"compositeOperation","source-over"),""))ok=FALSE;

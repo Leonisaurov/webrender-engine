@@ -146,6 +146,7 @@ jobs:
             artifacts/aurora-linux/x11/svg-clip-comparison.json
             artifacts/aurora-linux/live/*.png
             artifacts/aurora-linux/live/qualification.json
+            artifacts/aurora-linux/live/home-difference.json
             artifacts/aurora-linux/live/reference.json
             artifacts/aurora-linux/live/native.log
             artifacts/aurora-linux/wayland/*.png

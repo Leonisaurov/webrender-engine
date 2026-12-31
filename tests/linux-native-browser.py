@@ -10,16 +10,17 @@ binary,bundle,output=map(Path,sys.argv[1:4]);binary=binary.resolve();bundle=bund
 color=Image.new("RGB",(32,32),(45,220,180));buf=BytesIO();color.save(buf,"PNG");png=buf.getvalue()
 first=b'''<!doctype html><html><head><link rel="stylesheet" href="/styles.css"></head><body>
 <a id="link" href="/second">Open second page</a><input id="q" type="text" value="">
-<img src="/pixel.png" id="image" alt="native PNG"><img src="/vector.svg" id="vector" alt="Aurora SVG"><div id="svg-bg"></div><div id="png-bg"></div><div id="pattern"></div><div id="pattern-x"></div><div id="pattern-y"></div><div id="linear"></div><div id="radial"></div><img id="clip-svg" src="/clip.svg" alt="original SVG clipping contract"><svg id="compact" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 40"><path fill="#f2c14e" d="M5.5.5L25.5.5 25.5 20.5 5.5 20.5Z m28.5.5a8 8 0 0116 0 8 8 0 01-16 0z"/></svg><svg id="spaced" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 40"><path fill="#f2c14e" d="M 5.5 .5 L 25.5 .5 25.5 20.5 5.5 20.5 Z m 28.5 .5 a 8 8 0 0 1 16 0 8 8 0 0 1 -16 0 z"/></svg><div id="below">Scroll target</div>
+<img src="/pixel.png" id="image" alt="native PNG"><img src="/vector.svg" id="vector" alt="Aurora SVG"><div id="svg-bg"></div><div id="png-bg"></div><div id="pattern"></div><div id="pattern-x"></div><div id="pattern-y"></div><div id="linear"></div><div id="radial"></div><img id="clip-svg" src="/clip.svg" alt="original SVG clipping contract"><svg id="compact" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 40"><path fill="#f2c14e" d="M5.5.5L25.5.5 25.5 20.5 5.5 20.5Z m28.5.5a8 8 0 0116 0 8 8 0 01-16 0z"/></svg><svg id="spaced" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 40"><path fill="#f2c14e" d="M 5.5 .5 L 25.5 .5 25.5 20.5 5.5 20.5 Z m 28.5 .5 a 8 8 0 0 1 16 0 8 8 0 0 1 -16 0 z"/></svg><div id="below">Scroll target</div><div id="axisclip"><div></div></div>
 <script>throw new Error("script must not run")</script></body></html>'''
 css=b'''*{box-sizing:border-box}html,body{margin:0;padding:0;background:#14213d;color:#fff;font-family:sans-serif;height:1400px}
 a{display:block;position:absolute;left:8px;top:8px;width:180px;height:36px;color:#fff;background:#0b846d;padding:8px;text-decoration:underline;text-decoration-color:#ff00ff;text-decoration-thickness:2px}
 input{position:absolute;left:8px;top:60px;width:180px;height:32px;border:1px solid #fff;border-radius:0;background:#fff;color:#111;padding:4px}
-img{position:absolute;left:8px;top:110px;width:32px;height:32px}#vector{left:56px}#svg-bg{position:absolute;left:104px;top:110px;width:32px;height:32px;background-image:url(/vector.svg);background-repeat:no-repeat;background-size:32px 32px}#png-bg{position:absolute;left:152px;top:110px;width:32px;height:32px;background:url(/pixel.png) no-repeat 0 0/32px 32px}#pattern,#pattern-x,#pattern-y{position:absolute;top:110px;width:32px;height:32px;background-image:url(/pattern.svg);background-size:8px 8px}#pattern{left:200px;background-position:2px 1px;background-repeat:repeat}#pattern-x{left:240px;background-position:2px 6px;background-repeat:repeat-x}#pattern-y{left:280px;background-position:6px 2px;background-repeat:repeat-y}#linear,#radial{position:absolute;top:110px;width:32px;height:32px;background-repeat:no-repeat}#linear{left:320px;background-image:linear-gradient(to right,#e03040 0%,#e03040 50%,#3040e0 50%,#3040e0 100%)}#radial{left:360px;background-image:radial-gradient(circle at center,#f0a020 0%,#f0a020 40%,#2030f0 40%,#2030f0 100%)}#clip-svg{left:16px;top:180px;width:275px;height:62px}#compact,#spaced{position:absolute;top:270px;width:60px;height:40px;left:16px}#spaced{left:96px}#below{position:absolute;left:0;top:800px;width:100%;height:120px;background:#f2c14e;color:#14213d;padding:8px}'''
+img{position:absolute;left:8px;top:110px;width:32px;height:32px}#vector{left:56px}#svg-bg{position:absolute;left:104px;top:110px;width:32px;height:32px;background-image:url(/vector.svg);background-repeat:no-repeat;background-size:32px 32px}#png-bg{position:absolute;left:152px;top:110px;width:32px;height:32px;background:url(/pixel.png) no-repeat 0 0/32px 32px}#pattern,#pattern-x,#pattern-y{position:absolute;top:110px;width:32px;height:32px;background-image:url(/pattern.svg);background-size:8px 8px}#pattern{left:200px;background-position:2px 1px;background-repeat:repeat}#pattern-x{left:240px;background-position:2px 6px;background-repeat:repeat-x}#pattern-y{left:280px;background-position:6px 2px;background-repeat:repeat-y}#linear,#radial{position:absolute;top:110px;width:32px;height:32px;background-repeat:no-repeat}#linear{left:320px;background-image:linear-gradient(to right,#e03040 0%,#e03040 50%,#3040e0 50%,#3040e0 100%)}#radial{left:360px;background-image:radial-gradient(circle at center,#f0a020 0%,#f0a020 40%,#2030f0 40%,#2030f0 100%)}#clip-svg{left:16px;top:180px;width:275px;height:62px}#compact,#spaced{position:absolute;top:270px;width:60px;height:40px;left:16px}#spaced{left:96px}#below{position:absolute;left:0;top:800px;width:100%;height:120px;background:#f2c14e;color:#14213d;padding:8px}#axisclip{position:absolute;left:350px;top:800px;width:80px;height:60px;overflow-x:clip;overflow-y:visible}#axisclip div{width:140px;height:60px;background:#a0e020}'''
 vector=b'''<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32"><rect width="32" height="32" fill="#522ae8"/></svg>'''
 clip_svg=(Path(__file__).resolve().parents[1]/'linux/native/clip-contract.svg').read_bytes()
 pattern=b'''<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="4" height="8" fill="#d02030"/><rect x="4" width="4" height="8" fill="#3040d0"/></svg>'''
 second=b'''<!doctype html><html><body style="margin:0;background:#bc4b51;color:#fff;font-family:sans-serif"><h1>Second page</h1><a href="/first">Return</a></body></html>'''
+responsive=b'''<!doctype html><style>html,body{margin:0;background:#14213d}#switch{position:absolute;left:4px;top:4px;width:32px;height:32px;background:url(/responsive-mobile.png) no-repeat 0 0/32px 32px}@media(min-height:420px){#switch{background-image:url(/responsive-desktop.svg)}}</style><div id="switch"></div>'''
 slow_started=threading.Event()
 class Server(BaseHTTPRequestHandler):
     def log_message(self,*a): pass
@@ -28,7 +29,7 @@ class Server(BaseHTTPRequestHandler):
         if path=="/redirect": self.send_response(302);self.send_header("Location","/second");self.end_headers();return
         if path=="/unsafe": self.send_response(302);self.send_header("Location","file:///etc/passwd");self.end_headers();return
         if path=="/slow": slow_started.set();time.sleep(5);path="/first"
-        data,mime={"/first":(first,"text/html"),"/second":(second,"text/html"),"/styles.css":(css,"text/css"),"/pixel.png":(png,"image/png"),"/vector.svg":(vector,"image/svg+xml"),"/pattern.svg":(pattern,"image/svg+xml"),"/clip.svg":(clip_svg,"image/svg+xml")}.get(path,(None,None))
+        data,mime={"/first":(first,"text/html"),"/second":(second,"text/html"),"/styles.css":(css,"text/css"),"/pixel.png":(png,"image/png"),"/vector.svg":(vector,"image/svg+xml"),"/pattern.svg":(pattern,"image/svg+xml"),"/clip.svg":(clip_svg,"image/svg+xml"),"/responsive":(responsive,"text/html"),"/responsive-mobile.png":(png,"image/png"),"/responsive-desktop.svg":(vector,"image/svg+xml")}.get(path,(None,None))
         if data is None:self.send_error(404);return
         self.send_response(200);self.send_header("Content-Type",mime);self.send_header("Content-Length",str(len(data)));self.end_headers()
         try:self.wfile.write(data)
@@ -88,7 +89,8 @@ try:
     click(x+45,y+75);xd("type","Aurora")
     typed=wait(lambda:next((f for f in reversed(frames()) if f[1]=="text" and json.loads(f[11]).get("value")=="Aurora"),None),"native typing")
     before=frame_num();xd("mousemove","--window",wid,x+300,y+200,"click","--repeat",7,5)
-    scrolled=wait(lambda:next((f for f in reversed(frames()) if int(f[0])>before and f[1]=="scroll" and (242,193,78) in snap(f).getdata()),None),"native scroll")
+    scrolled=wait(lambda:next((f for f in reversed(frames()) if int(f[0])>before and f[1]=="scroll" and (242,193,78) in snap(f).getdata() and (160,224,32) in snap(f).getdata()),None),"native scroll with axis clip")
+    sc=snap(scrolled);row=next(y for y in range(sc.height) if sc.getpixel((360,y))==(160,224,32));assert sc.getpixel((450,row))==(242,193,78),sc.getpixel((450,row));assert "Axis clip sentinel intersected" in logs(),"axis-only sentinel intersection was not exercised"
     xd("mousemove","--window",wid,x+300,y+200,"click","--repeat",10,4);time.sleep(.4)
     before=frame_num();click(x+40,y+20);second_frame=wait(lambda:latest_action("tap",base+"/second",before),"link click")
     assert second_frame[8:10]==("2","2"),second_frame
@@ -105,6 +107,16 @@ try:
         subprocess.run(["sudo","install","-m","0644",str(output/"tls.crt"),trust_path],check=True);trusted=True
         subprocess.run(["sudo","update-ca-certificates"],check=True,stdout=subprocess.DEVNULL)
         before=frame_num();goto(tls_base+"/second");wait(lambda:latest_action("navigate",tls_base+"/second",before),"system-trusted TLS")
+    # Characterize the separate responsive resource lifecycle: real distinct
+    # media-query-selected URLs, not already cached by the ordinary fixture.
+    before=frame_num();xd("windowsize","--sync",wid,640,451)
+    wait(lambda:next((f for f in reversed(frames()) if int(f[0])>before and f[1]=="resize" and int(f[4])<420),None),"responsive initial size")
+    before=frame_num();goto(base+"/responsive");mobile=wait(lambda:latest_action("navigate",base+"/responsive",before),"responsive mobile image")
+    assert snap(mobile).getpixel((20,20))==(45,220,180),mobile
+    before=frame_num();xd("windowsize","--sync",wid,760,540)
+    desktop=wait(lambda:next((f for f in reversed(frames()) if int(f[0])>before and f[1]=="resize" and f[2]==base+"/responsive" and int(f[4])>=420),None),"responsive media switch")
+    desktop_pixel=snap(desktop).getpixel((20,20))
+    print("RESPONSIVE_ASSET_SWITCH_OBSERVED",json.dumps({"beforeRequests":int(mobile[6]),"afterRequests":int(desktop[6]),"beforeImages":int(mobile[7]),"afterImages":int(desktop[7]),"desktopPixel":desktop_pixel,"desktopAssetLoaded":desktop_pixel==(82,42,232),"note":"characterization not a pass claim"}),flush=True)
     xd("key","ctrl+q");assert process.wait(timeout=15)==0,"graceful GTK shutdown failed"
     print("LINUX_X11_INPUT_NAV_HISTORY_RESIZE_PNG_CSS_TLS_CANCEL_OK",flush=True)
     print("EVIDENCE_INITIAL",first_frame[0],"TYPED",typed[0],"SCROLLED",scrolled[0],"RESIZED",resized[0],flush=True)
