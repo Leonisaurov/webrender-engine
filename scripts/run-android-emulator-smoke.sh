@@ -185,6 +185,7 @@ grep -Fq "AURORA_GRAPHICS_AB_OK" "$output_dir/graphics-ab-instrumentation.log"
 python3 - "$output_dir/graphics-ab-instrumentation.log" "$output_dir/aurora-native-graphics-ab.json" "$output_dir/aurora-native-graphics-ab.csv" "$output_dir/aurora-native-graphics-ab-summary.json" "$output_dir/graphics-ab-run-links.txt" "${GITHUB_SHA:-unknown}" "${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY:-Leonisaurov/webrender-engine}/actions/runs/${GITHUB_RUN_ID:-unknown}" <<'PY'
 import json
 import csv
+import math
 import sys
 from pathlib import Path
 
@@ -247,7 +248,9 @@ report["stageNotes"] = {
  "gpuAndPresentation":"N/A: neither GPU completion nor display presentation is observable at Canvas submission"
 }
 def percentile(values,p):
-    v=sorted(values); return v[min(len(v)-1,int((len(v)-1)*p+0.5))]
+    v=sorted(values)
+    if p==0.5 and len(v)%2==0: return (v[len(v)//2-1]+v[len(v)//2])/2
+    return v[min(len(v)-1,math.ceil(len(v)*p)-1)]
 arms={}
 for arm in ("json","binary"):
     sample=report["arms"][arm]
