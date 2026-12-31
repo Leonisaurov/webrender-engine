@@ -34,7 +34,7 @@
       "guest-host crossings",
       "copies and transferred bytes",
       "retained guest references",
-      "APK and native-library hashes in a downloadable evidence record"
+      "scheduler registration and retained-reference counters"
     ],
     "boundedTraceObserved": [
       "timer request, registration, due, queued dispatch, start, and result",
@@ -77,7 +77,15 @@
       "js1dP50Ms": 8,
       "js1dP95Ms": 10,
       "collectorResult": "passed: JS1D_ANDROID_BENCHMARK_JSON_OK samples=9 p50Ms=8.0 p95Ms=10.0 paired=false",
-      "js1dLifecycleRecords": "passed: canonical wrapper, trusted pointer, mutation/reacquisition, Promise/microtask order, timer, cancellation and replacement lifecycle"
+      "js1dLifecycleRecords": "passed: canonical wrapper, trusted pointer, mutation/reacquisition, Promise/microtask order, timer, cancellation and replacement lifecycle",
+      "runtimeHashesAndEmulatorIdentity": "recorded in artifact 18362374929; artifact payload not downloaded into workspace",
+      "runtimeIdentityFieldsInArtifact": [
+        "browser APK SHA-256",
+        "native library SHA-256",
+        "engine bundle SHA-256",
+        "QuickJS-NG pinned source revision",
+        "ABI, Android API level and emulator build fingerprint"
+      ]
     },
     "duplicatePullRequestRun": {
       "workflowRun": 53047189557,
