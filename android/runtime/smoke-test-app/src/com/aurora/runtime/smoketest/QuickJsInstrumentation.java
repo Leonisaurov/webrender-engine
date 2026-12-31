@@ -448,6 +448,37 @@ public final class QuickJsInstrumentation extends Instrumentation {
             }
             phase("local-storage-complete");
 
+            String renderCompletionHtml = "<!doctype html><html><body><p id=render-result>pending</p><script>"
+                    + "const target=document.createElement('div');target.style.cssText='position:absolute;left:0;top:0;width:10px;height:10px';"
+                    + "document.body.appendChild(target);let stage=0;const deliveries=[];let observer;"
+                    + "observer=new IntersectionObserver(entries=>{const entry=entries[0];deliveries.push(entry.isIntersecting+':'+entry.intersectionRatio);"
+                    + "if(stage===0){stage=1;requestAnimationFrame(()=>{target.style.top='1000px'})}"
+                    + "else if(stage===1&&!entry.isIntersecting){stage=2;setTimeout(()=>{target.style.top='0px'},0)}"
+                    + "else if(stage===2&&entry.isIntersecting){stage=3;observer.disconnect();"
+                    + "document.getElementById('render-result').textContent=deliveries.length===3&&deliveries[0]==='true:1'"
+                    + "&&deliveries[1]==='false:0'&&deliveries[2]==='true:1'"
+                    + "?'JS1D_RENDER_COMPLETION_OK scheduled=frame+timer direct=timer entries='+deliveries.join(',')"
+                    + ":'JS1D_RENDER_COMPLETION_FAIL entries='+deliveries.join(',')}});observer.observe(target);"
+                    + "</script></body></html>";
+            String renderCompletionInitialPage = runtime.evaluateAwaitingPromise(
+                    "AuroraAndroid.load(" + JSONObject.quote(renderCompletionHtml)
+                            + ",320,600,'http://127.0.0.1:4174/render-completion.html')",
+                    "load-render-completion-fixture.js", 20_000);
+            boolean renderCompletionScheduled = driveScheduledCallbacksUntilText(runtime, scheduledFrames,
+                    scheduledTimers, "JS1D_RENDER_COMPLETION_OK", renderCompletionInitialPage);
+            String renderCompletionResult = lastScheduledPageText;
+            if (!renderCompletionScheduled || !renderCompletionResult.contains("JS1D_RENDER_COMPLETION_OK")) {
+                String failure = "Native render completion contract failed: completed=" + renderCompletionScheduled
+                        + "; output=" + renderCompletionResult + "; registrations="
+                        + scheduledCallbackDiagnostics(scheduledFrames, scheduledTimers)
+                        + "; trace=" + scheduledCallbackTrace();
+                deferredFailures.add(failure);
+                result.putString("renderCompletion", "JS1D_RENDER_COMPLETION_FAIL " + failure);
+            } else {
+                result.putString("renderCompletion", renderCompletionResult);
+            }
+            phase("render-completion-contract-complete");
+
             phase("file-reader-start");
             String fileReaderHtml = "<!doctype html><html><body><p id=reader-result>pending</p><script>"
                     + "let apiProbeStage='constructors';try{const reader=new FileReader(),encodedReader=new FileReader(),fallbackReader=new FileReader(),events=[],file=new File(['Aurora 🚀'],'aurora.txt',{type:'text/plain'});"

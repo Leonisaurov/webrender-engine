@@ -46,11 +46,12 @@ globalThis.window = {
 
 let nextHandle = 1;
 const scheduled = new Map();
+const scheduledFrames = new Map();
 let observedNavigationSignal;
 const scheduler = {
   now: () => 100,
-  requestFrame(callback) { const id = nextHandle++; scheduled.set(id, callback); return id; },
-  cancelFrame(id) { scheduled.delete(id); },
+  requestFrame(callback) { const id = nextHandle++; scheduled.set(id, callback); scheduledFrames.set(id, callback); return id; },
+  cancelFrame(id) { scheduled.delete(id); scheduledFrames.delete(id); },
   setTimeout(callback) { const id = nextHandle++; scheduled.set(id, callback); return id; },
   clearTimeout(id) { scheduled.delete(id); },
   setInterval(callback) { const id = nextHandle++; scheduled.set(id, callback); return id; },
@@ -150,6 +151,31 @@ try {
   assert.equal(image.height, 40);
   assert.deepEqual(image.commands.map(command => command.op), ['rect']);
   assert.equal(image.commands[0].color, '#e6007e');
+
+  let paintedNotifications = 0;
+  const unsubscribePainted = engine.on('painted', () => { paintedNotifications++; });
+  const deliverNextFrame = timestamp => {
+    const entry = scheduledFrames.entries().next().value;
+    assert.ok(entry, 'engine has a scheduled positive-control frame');
+    const [id, callback] = entry;
+    scheduledFrames.delete(id);
+    scheduled.delete(id);
+    callback(timestamp);
+  };
+
+  sheetProbe.textContent = 'scheduled positive control';
+  deliverNextFrame(201);
+  assert.equal(paintedNotifications, 1,
+    'the normal scheduled render emits one authoritative painted completion');
+
+  sheetProbe.textContent = 'direct repaint target';
+  engine.renderAndNotify(202);
+  assert.equal(paintedNotifications, 2,
+    'the direct Android render path emits one authoritative painted completion');
+  deliverNextFrame(203);
+  assert.equal(paintedNotifications, 2,
+    'the next clean scheduled frame does not duplicate direct render completion');
+  unsubscribePainted();
   console.log('Android page canvas context and nested paint integration passed');
 } catch (error) {
   console.error(`Android canvas paint integration failed: ${error?.stack ?? error?.message ?? String(error)}`);

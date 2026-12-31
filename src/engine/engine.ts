@@ -2124,6 +2124,17 @@ export class RenderEngine {
     this.dirtyCanvasNodes.clear();
   }
 
+  /** Complete an Android-driven render checkpoint, including host observers. */
+  renderAndNotify(time = this.scheduler.now()) {
+    this.flushLayout();
+    this.paintAndNotify(time);
+  }
+
+  private paintAndNotify(time: number) {
+    this.paint();
+    this.emit('painted', { time, stats: this.paintEngine?.stats });
+  }
+
   flushLayout(
     onPhase?: (phase: 'style' | 'layout') => void,
     onStyleBatch?: (visited: number, computed: number) => void,
@@ -2466,8 +2477,7 @@ export class RenderEngine {
     }
     if (this.dirtyPaint || (animRunning && this.rootBox)) {
       this.computeSticky();
-      this.paint();
-      this.emit('painted', { time: t, stats: this.paintEngine?.stats });
+      this.paintAndNotify(t);
     }
     void hadRaf;
     this.lastFrameTime = t;

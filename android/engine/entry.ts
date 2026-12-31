@@ -785,11 +785,9 @@ function clearActivePage() {
 
 function repaintActivePage(operation: string): string {
   if (!activeEngine || !activeRecorder) throw new Error('No Aurora page is loaded');
-  let phase = `${operation} layout`;
+  let phase = `${operation} render`;
   try {
-    activeEngine.flushLayout();
-    phase = `${operation} paint`;
-    activeEngine.paint();
+    activeEngine.renderAndNotify();
     phase = `${operation} serialization`;
     return activeRecorder.toJSON();
   } catch (error: any) {
@@ -944,7 +942,7 @@ host.AuroraAndroid = Object.freeze({
           }
         });
         loadPhase = 'initial paint';
-        engine.paint();
+        engine.renderAndNotify();
       }
       if (engine.loadError) {
         loadPhase = 'document network request';
