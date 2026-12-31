@@ -174,7 +174,7 @@ jobs:
           test -s css-fidelity/artifacts/differential-matrix.json
           test -s css-fidelity/artifacts/discrepancy-report.json
           test -s css-fidelity/differential-lab.log
-          node -e "const r=require('./css-fidelity/artifacts/differential-results.json'); if(r.execution.status!=='COMPLETED'||r.cases.length!==12||new Set(r.cases.map(c=>c.group)).size!==5||r.cases.some(c=>!c.measurements||!c.artifacts?.auroraVisual||!c.artifacts?.chromiumVisual))process.exit(1)"
+          node -e "const r=require('./css-fidelity/artifacts/differential-results.json'); if(r.execution.status!=='COMPLETED'||r.cases.length!==13||new Set(r.cases.map(c=>c.group)).size!==5||r.cases.some(c=>!c.measurements||!c.artifacts?.auroraVisual||!c.artifacts?.chromiumVisual))process.exit(1)"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
