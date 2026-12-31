@@ -9,7 +9,7 @@ export function assetPath(raw){
  if(!path||path.length>240||/[\\%?#:\x00-\x1f\x7f]/u.test(path)||path.split('/').some(s=>!s||s==='.'||s==='..'||s===ASSET_DIR))throw Error('Ruta de recurso no válida.');
  return path;
 }
-export function assetType(path){return types[path.split('.').pop().toLowerCase()]||null;}
+export function assetType(path){const ext=path.split('.').pop().toLowerCase();return Object.hasOwn(types,ext)?types[ext]:null;}
 export function assetReference(path){return './'+ASSET_DIR+'/'+assetPath(path).split('/').map(encodeURIComponent).join('/');}
 export function validAssets(entries){
  if(!Array.isArray(entries)||entries.length>MAX_COUNT)return false;

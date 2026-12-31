@@ -222,8 +222,8 @@ async function updateAssets(next){
  refreshAssets();
 }
 
-function normalized(data){const runtime=data.runtime??'plain';return {html:data.html,css:data.css,lua:data.lua??'',javascript:data.javascript??'',language:data.language??'lua',runtime,strategy:data.strategy??(runtime==='plain'?'original':'fidelity'),comparison:data.comparison??null,externalScript:data.externalScript??null,bundle:Array.isArray(data.bundle)?cloneBundle(data.bundle):data.bundle??null,assets:validAssets(data.assets??[])?cloneAssets(data.assets??[]):[]};}
-function values(){const bundle=currentBundle();return {...Object.fromEntries(languages.map(k=>[k,fields[k].value])),...(bundle?{[projectLanguage]:bundle[0].source}:{}),language:projectLanguage,runtime:projectRuntime,strategy:projectStrategy,comparison:projectComparison,externalScript:projectExternal,bundle,assets:cloneAssets(projectAssets)};}
+function normalized(data){const runtime=data.runtime??'plain';return {html:data.html,css:data.css,lua:data.lua??'',javascript:data.javascript??'',language:data.language??'lua',runtime,strategy:data.strategy??(runtime==='plain'?'original':'fidelity'),comparison:data.comparison??null,externalScript:data.externalScript??null,bundle:Array.isArray(data.bundle)?cloneBundle(data.bundle):data.bundle??null,...(validAssets(data.assets??[])&&data.assets?.length?{assets:cloneAssets(data.assets)}:{})};}
+function values(){const bundle=currentBundle();return {...Object.fromEntries(languages.map(k=>[k,fields[k].value])),...(bundle?{[projectLanguage]:bundle[0].source}:{}),language:projectLanguage,runtime:projectRuntime,strategy:projectStrategy,comparison:projectComparison,externalScript:projectExternal,bundle,...(projectAssets.length?{assets:cloneAssets(projectAssets)}:{})};}
 const validCode=data=>{if(!data||!validAssets(data.assets??[]))return false;const n=normalized(data);return languages.every(k=>typeof n[k]==='string'&&n[k].length<=(k==='javascript'&&n.runtime==='luahost'&&n.strategy==='fidelity'&&n.language==='javascript'?LUA_FIDELITY_RESULT_LIMIT:100000))&&(n.externalScript===null||((n.externalScript==='graphics-demo.js'&&n.comparison==='target/graphics-demo.html')||(n.externalScript==='app.js'&&n.comparison==='target/index.html'))&&n.language==='javascript'&&n.runtime==='plain'&&n.strategy==='original')&&validBundle(n.bundle)&&(n.bundle===null||n.runtime==='plain'&&n.strategy==='original'&&n[n.language]===n.bundle[0].source&&(n.language==='lua'&&n.comparison==='target/lua-polyglot.html'&&n.javascript===''&&n.bundle[0].kind==='lua-inline'||n.language==='javascript'&&n.comparison==='target/media-test/mse.html'&&n.lua===''&&n.bundle[0].kind==='js-external'))&&(n.comparison===null||typeof n.comparison==='string'&&comparisonPath.test(n.comparison))&&['lua','javascript'].includes(n.language)&&((n.runtime==='plain'&&['original','readable'].includes(n.strategy))||(n.strategy==='fidelity'&&(n.language==='lua'?['jsrt','jsrt-async','jsrt-binary','jsrt-async-binary'].includes(n.runtime):n.runtime==='luahost')));};
 const sameCode=(a,b)=>!!a&&!!b&&[...languages,'language','runtime','strategy','comparison','externalScript'].every(k=>normalized(a)[k]===normalized(b)[k])&&JSON.stringify(normalized(a).bundle)===JSON.stringify(normalized(b).bundle)&&JSON.stringify(normalized(a).assets)===JSON.stringify(normalized(b).assets);
 const ownExample=id=>Object.prototype.hasOwnProperty.call(examples,id);
@@ -413,7 +413,7 @@ function updateProjectControls(){
 }
 function setValues(data){
   const n=normalized(data);
-  switching=true;projectLanguage=n.language;projectRuntime=n.runtime;projectStrategy=n.strategy;projectComparison=n.comparison;projectExternal=n.externalScript;projectBundle=cloneBundle(n.bundle);projectAssets=cloneAssets(n.assets);bundleIndex=0;
+  switching=true;projectLanguage=n.language;projectRuntime=n.runtime;projectStrategy=n.strategy;projectComparison=n.comparison;projectExternal=n.externalScript;projectBundle=cloneBundle(n.bundle);projectAssets=cloneAssets(n.assets??[]);bundleIndex=0;
   try{for(const key of languages)fields[key].value=n[key];if(projectBundle)fields[projectLanguage].value=projectBundle[0].source;refreshBundleFiles();codeEditor?.replaceAll();if(codeEditor)updateProjectControls();}
   finally{switching=false;}
 }
@@ -466,7 +466,7 @@ async function render(execute){
   running=true;runButton.disabled=true;languageSelect.disabled=true;updateProjectControls();
   state.textContent=execute?'Ejecutando…':'Preparando vista sin scripts…';const persisted=save(),code=values();
   try{
-    await bindAssets(code.assets);
+    await bindAssets(code.assets??[]);
     const source=await compose(execute,code);
     const overrides=execute&&code.bundle&&code.language==='lua'?Object.fromEntries(code.bundle.filter(e=>e.path).map(e=>[e.path,e.source])):null;
     const jsOverrides=execute&&code.bundle&&code.language==='javascript'?Object.fromEntries(code.bundle.filter(e=>e.path).map(e=>[e.path,e.source])):execute&&code.externalScript?{[code.externalScript]:code.javascript}:null;

@@ -167,6 +167,7 @@ jobs:
         run: |
           export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
           node tests/pages-comparison-copy-smoke.mjs
+          node tests/pages-assets-unit.mjs
           node tests/pages-assets-smoke.mjs
       - name: Native translated async guests, Worker and JS1B lifecycle
         if: ${{ !cancelled() && steps.pages_build.outcome == 'success' }}
