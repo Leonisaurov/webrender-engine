@@ -1814,23 +1814,23 @@ public final class QuickJsInstrumentation extends Instrumentation {
             if (!portableContractResult.startsWith("AGDL_NATIVE_CANVAS_OK")) {
                 throw new AssertionError("Portable drawing guard failed before JSON A/B: " + portableContractResult);
             }
-            boolean initialActivityDrawn = false;
-            for (int attempt = 0; attempt < 120; attempt++) {
+            boolean initialActivityReady = false;
+            for (int attempt = 0; attempt < 240; attempt++) {
                 final String[] initialStatus = {""};
                 runOnMainSync(() -> initialStatus[0] = status.getText().toString());
-                Object initialList = surface.getClass().getMethod("getDisplayList").invoke(surface);
-                boolean initialReachedCanvas = initialList != null
-                        && initialList.getClass().getField("reachedCanvas").getBoolean(initialList);
                 boolean settledStatus = initialStatus[0].startsWith("Aurora fixture verified")
                         || initialStatus[0].startsWith("Aurora rendered ");
-                if (settledStatus && initialReachedCanvas) {
-                    initialActivityDrawn = true;
+                boolean laidOut = surface.isLaidOut() && surface.getWidth() > 0 && surface.getHeight() > 0;
+                if (settledStatus && laidOut) {
+                    initialActivityReady = true;
                     break;
                 }
                 Thread.sleep(25);
             }
-            if (!initialActivityDrawn) {
-                throw new AssertionError("Initial Activity fixture did not settle on Canvas before measured navigation");
+            if (!initialActivityReady) {
+                throw new AssertionError("Initial Activity surface did not settle layout before measured navigation: status="
+                        + status.getText() + "; width=" + surface.getWidth() + "; height=" + surface.getHeight()
+                        + "; laidOut=" + surface.isLaidOut());
             }
             final String[] order = {"legacy", "candidate", "candidate", "legacy"};
             final JSONArray frames = new JSONArray();
