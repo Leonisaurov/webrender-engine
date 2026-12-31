@@ -31,11 +31,12 @@ static JSValue request(JSContext*c,JSValueConst self,int argc,JSValueConst*argv)
     if(argc<3)return JS_ThrowTypeError(c,"Resource arguments");
     const char*url=JS_ToCString(c,argv[0]),*dest=JS_ToCString(c,argv[1]),*method=JS_ToCString(c,argv[2]);
     JSValue result=JS_UNDEFINED;NetResponse*r=NULL;char*err=NULL,*descriptor=NULL;
-    if(!url||!dest||!method||strcmp(method,"GET")|| (strcmp(dest,"stylesheet")&&strcmp(dest,"image"))){err=g_strdup("Resource kind not supported");goto done;}
+    if(!url||!dest||!method||strcmp(method,"GET")|| (strcmp(dest,"stylesheet")&&strcmp(dest,"image")&&strcmp(dest,"svg"))){err=g_strdup("Resource kind not supported");goto done;}
     r=fetch_url(&p->host,url,FALSE,p->url,&err);if(!r)goto done;
     if(r->body->len>NET_LIMIT_PAGE-p->total_bytes){err=g_strdup("Page byte budget exceeded");goto done;}p->total_bytes+=r->body->len;
     if(!strcmp(dest,"image")){descriptor=png_descriptor(&p->host,r);if(!descriptor){err=g_strdup("Unsupported or oversized raster image");goto done;}}
-    else if(!g_utf8_validate((const char*)r->body->data,r->body->len,NULL)){err=g_strdup("Stylesheet is not UTF-8");goto done;}
+    else if(!g_utf8_validate((const char*)r->body->data,r->body->len,NULL)){err=g_strdup("Text resource is not UTF-8");goto done;}
+    else if(!strcmp(dest,"svg")&&g_ascii_strncasecmp(r->mime,"image/svg+xml",13)){err=g_strdup("SVG resource requires image/svg+xml");goto done;}
     result=JS_NewObject(c);JS_SetPropertyStr(c,result,"status",JS_NewInt32(c,(int)r->status));JS_SetPropertyStr(c,result,"statusText",JS_NewString(c,"OK"));
     JS_SetPropertyStr(c,result,"url",JS_NewString(c,r->url));JS_SetPropertyStr(c,result,"redirected",JS_NewBool(c,r->redirected));JS_SetPropertyStr(c,result,"type",JS_NewString(c,"basic"));
     JSValue headers=JS_NewObject(c);JS_SetPropertyStr(c,headers,"content-type",JS_NewString(c,r->mime));JS_SetPropertyStr(c,result,"headers",headers);
@@ -94,6 +95,7 @@ static Page *page_new(App*a,Command*cmd,const char*url,char**error,char**display
     h->images=g_hash_table_new_full(g_str_hash,g_str_equal,g_free,(GDestroyNotify)cairo_surface_destroy);
     p->width=cmd->w;p->height=cmd->h;
     NetResponse*r=fetch_url(h,url,TRUE,NULL,error);if(!r)goto fail;
+    if(a->evidence){char*body=g_ascii_strdown((const char*)r->body->data,r->body->len);gboolean challenge=strstr(body,"bots use duckduckgo")||strstr(body,"complete the following challenge")||strstr(body,"anomaly-modal");g_print("DOCUMENT_HTTP status=%ld bytes=%u challenge=%d\n",r->status,r->body->len,challenge);fflush(stdout);g_free(body);}
     if(!g_utf8_validate((const char*)r->body->data,r->body->len,NULL)){*error=g_strdup("Document is not valid UTF-8");net_free(r);goto fail;}
     p->total_bytes=r->body->len;p->url=g_strdup(r->url);
     h->rt=JS_NewRuntime();if(!h->rt){*error=g_strdup("Runtime allocation failed");net_free(r);goto fail;}

@@ -10,6 +10,7 @@
 #include <pango/pangocairo.h>
 #include <quickjs.h>
 #include <math.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -144,8 +145,13 @@ static gboolean transform(cairo_t*cr,JsonObject*o){
     double v[6];for(int i=0;i<6;i++){v[i]=json_array_get_double_element(a,i);if(!isfinite(v[i])||fabs(v[i])>1000000)return FALSE;}
     cairo_matrix_t m;cairo_matrix_init(&m,v[0],v[1],v[2],v[3],v[4],v[5]);cairo_transform(cr,&m);return TRUE;
 }
-static gboolean replay(cairo_t *cr,JsonArray *a,Host *host){
-    if(json_array_get_length(a)>MAX_COMMANDS)return FALSE;
+/* Offscreen canvases are emitted as nested display lists by the same shared
+ * CanvasRecorder, including native Aurora's own rasterized SVG. They are
+ * replayed into bounded Cairo surfaces, not decoded by another browser. */
+static gboolean replay_level(cairo_t *cr,JsonArray *a,Host *host,unsigned level,unsigned *commands,uint64_t *pixels){
+    guint ncommands=json_array_get_length(a);
+    if(level>6||ncommands>*commands)return FALSE;
+    *commands-=ncommands;
     unsigned depth=0;
     for(guint i=0;i<json_array_get_length(a);i++){
         JsonNode*n=json_array_get_element(a,i);if(!JSON_NODE_HOLDS_OBJECT(n))return FALSE;
@@ -178,8 +184,22 @@ static gboolean replay(cairo_t *cr,JsonArray *a,Host *host){
             }else if(!strcmp(op,"image")){
                 const char*id=str(o,"imageId","");cairo_surface_t*img=host->images?g_hash_table_lookup(host->images,id):NULL;
                 double x=num(o,"x",0),y=num(o,"y",0),w=num(o,"width",0),h=num(o,"height",0),sx=num(o,"sourceX",0),sy=num(o,"sourceY",0),sw=num(o,"sourceWidth",0),sh=num(o,"sourceHeight",0);
+                cairo_surface_t*owned=NULL;JsonNode*child=json_object_get_member(o,"commands");
+                if(child&&JSON_NODE_HOLDS_ARRAY(child)&&!*id){
+                    double cw=num(o,"canvasWidth",0),ch=num(o,"canvasHeight",0);
+                    uint64_t area=0;
+                    if(cw>=1&&ch>=1&&cw<=2048&&ch<=2048&&floor(cw)==cw&&floor(ch)==ch)area=(uint64_t)cw*(uint64_t)ch;
+                    if(!area||area>*pixels||level>=6)ok=FALSE;
+                    else{*pixels-=area;owned=cairo_image_surface_create(CAIRO_FORMAT_ARGB32,(int)cw,(int)ch);
+                        cairo_t*offscreen=cairo_create(owned);ok=replay_level(offscreen,json_node_get_array(child),host,level+1,commands,pixels)&&cairo_surface_status(owned)==CAIRO_STATUS_SUCCESS;
+                        cairo_destroy(offscreen);if(ok)img=owned;}
+                }else if(child)ok=FALSE;
                 if(!img||w<=0||h<=0||sw<=0||sh<=0)ok=FALSE;
-                else {cairo_rectangle(cr,x,y,w,h);cairo_clip(cr);cairo_translate(cr,x,y);cairo_scale(cr,w/sw,h/sh);cairo_set_source_surface(cr,img,-sx,-sy);cairo_paint_with_alpha(cr,CLAMP(num(o,"alpha",1),0,1));}
+                if(ok){cairo_rectangle(cr,x,y,w,h);cairo_clip(cr);cairo_translate(cr,x,y);cairo_scale(cr,w/sw,h/sh);cairo_set_source_surface(cr,img,-sx,-sy);
+                    cairo_pattern_set_filter(cairo_get_source(cr),json_object_has_member(o,"imageSmoothingEnabled")&&!boolean(o,"imageSmoothingEnabled")?CAIRO_FILTER_NEAREST:CAIRO_FILTER_BILINEAR);
+                    cairo_paint_with_alpha(cr,CLAMP(num(o,"alpha",1),0,1));}
+                if(owned)cairo_surface_destroy(owned);
+                if(!ok)fprintf(stderr,"Image metadata: id=%s nested=%d canvas=%gx%g source=%gx%g target=%gx%g\n",*id?"external":"absent",child!=NULL,num(o,"canvasWidth",0),num(o,"canvasHeight",0),sw,sh,w,h);
             }else ok=FALSE;
         }else ok=FALSE;
         cairo_restore(cr);
@@ -187,6 +207,7 @@ static gboolean replay(cairo_t *cr,JsonArray *a,Host *host){
     }
     return depth==0;
 }
+static gboolean replay(cairo_t *cr,JsonArray *a,Host *host){unsigned commands=MAX_COMMANDS;uint64_t pixels=16u*1024u*1024u;return replay_level(cr,a,host,0,&commands,&pixels);}
 static gboolean read_bounded(const char*name,char**data,gsize*len,gsize max){
     GStatBuf st;if(g_stat(name,&st)||st.st_size<0||(gsize)st.st_size>max||!g_file_get_contents(name,data,len,NULL)||*len>max){fprintf(stderr,"Cannot read bounded input %s\n",name);return FALSE;}return TRUE;
 }

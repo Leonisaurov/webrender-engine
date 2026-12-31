@@ -10,12 +10,13 @@ binary,bundle,output=map(Path,sys.argv[1:4]);binary=binary.resolve();bundle=bund
 color=Image.new("RGB",(32,32),(45,220,180));buf=BytesIO();color.save(buf,"PNG");png=buf.getvalue()
 first=b'''<!doctype html><html><head><link rel="stylesheet" href="/styles.css"></head><body>
 <a id="link" href="/second">Open second page</a><input id="q" type="text" value="">
-<img src="/pixel.png" id="image" alt="native PNG"><div id="below">Scroll target</div>
+<img src="/pixel.png" id="image" alt="native PNG"><img src="/vector.svg" id="vector" alt="Aurora SVG"><div id="below">Scroll target</div>
 <script>throw new Error("script must not run")</script></body></html>'''
 css=b'''*{box-sizing:border-box}html,body{margin:0;padding:0;background:#14213d;color:#fff;font-family:sans-serif;height:1400px}
 a{display:block;position:absolute;left:8px;top:8px;width:180px;height:36px;color:#fff;background:#0b846d;padding:8px;text-decoration:underline;text-decoration-color:#ff00ff;text-decoration-thickness:2px}
 input{position:absolute;left:8px;top:60px;width:180px;height:32px;border:1px solid #fff;border-radius:0;background:#fff;color:#111;padding:4px}
-img{position:absolute;left:8px;top:110px;width:32px;height:32px}#below{position:absolute;left:0;top:800px;width:100%;height:120px;background:#f2c14e;color:#14213d;padding:8px}'''
+img{position:absolute;left:8px;top:110px;width:32px;height:32px}#vector{left:56px}#below{position:absolute;left:0;top:800px;width:100%;height:120px;background:#f2c14e;color:#14213d;padding:8px}'''
+vector=b'''<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32"><rect width="32" height="32" fill="#522ae8"/></svg>'''
 second=b'''<!doctype html><html><body style="margin:0;background:#bc4b51;color:#fff;font-family:sans-serif"><h1>Second page</h1><a href="/first">Return</a></body></html>'''
 slow_started=threading.Event()
 class Server(BaseHTTPRequestHandler):
@@ -25,7 +26,7 @@ class Server(BaseHTTPRequestHandler):
         if path=="/redirect": self.send_response(302);self.send_header("Location","/second");self.end_headers();return
         if path=="/unsafe": self.send_response(302);self.send_header("Location","file:///etc/passwd");self.end_headers();return
         if path=="/slow": slow_started.set();time.sleep(5);path="/first"
-        data,mime={"/first":(first,"text/html"),"/second":(second,"text/html"),"/styles.css":(css,"text/css"),"/pixel.png":(png,"image/png")}.get(path,(None,None))
+        data,mime={"/first":(first,"text/html"),"/second":(second,"text/html"),"/styles.css":(css,"text/css"),"/pixel.png":(png,"image/png"),"/vector.svg":(vector,"image/svg+xml")}.get(path,(None,None))
         if data is None:self.send_error(404);return
         self.send_response(200);self.send_header("Content-Type",mime);self.send_header("Content-Length",str(len(data)));self.end_headers()
         try:self.wfile.write(data)
@@ -70,11 +71,12 @@ try:
     first_frame=wait(lambda:latest_action("navigate",base+"/first"),"first navigation")
     area=wait(lambda:re.search(r"^AREA (\d+) (\d+) (\d+) (\d+)$",logs(),re.M),"native draw bounds")
     x,y,w,h=map(int,area.groups());wid=xd("search","--name","^Aurora Linux L1$").splitlines()[-1];xd("windowfocus","--sync",wid)
-    assert int(first_frame[7])==1 and int(first_frame[6])>=3,first_frame
-    im=snap(first_frame);assert im.getpixel((12,115))==(45,220,180),im.getpixel((12,115));assert im.getpixel((15,12))==(11,132,109),im.getpixel((15,12))
+    assert int(first_frame[7])==1 and int(first_frame[6])>=4,first_frame
+    im=snap(first_frame);assert im.getpixel((12,115))==(45,220,180),im.getpixel((12,115));assert im.getpixel((15,12))==(11,132,109),im.getpixel((15,12));assert im.getpixel((64,118))==(82,42,232),im.getpixel((64,118))
     subprocess.run(["import","-window",wid,str(output/"native-window.png")],check=True,timeout=8)
     commands=json.loads((output/f"frame-{int(first_frame[0]):03}.json").read_text());assert any((c.get("op")=="line" and c.get("y1")==c.get("y2")) or (c.get("op")=="path" and c.get("mode")=="stroke" and len(c.get("segments",[]))==2 and c["segments"][0][0]=="M" and c["segments"][1][0]=="L" and c["segments"][0][2]==c["segments"][1][2]) for c in commands),"missing actual text-decoration line"
     assert any(r>200 and b>200 and g<100 for r,g,b in im.crop((8,8,188,44)).getdata()),"missing native magenta underline"
+    assert any(c.get("op")=="image" and c.get("commands") for c in commands),"missing shared renderer nested SVG display list"
     assert '"scriptEvaluations":0' in logs() and '"moduleEvaluations":0' in logs()
     click(x+45,y+75);xd("type","Aurora")
     typed=wait(lambda:next((f for f in reversed(frames()) if f[1]=="text" and json.loads(f[11]).get("value")=="Aurora"),None),"native typing")

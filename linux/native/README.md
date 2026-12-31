@@ -28,8 +28,8 @@ artifacts/aurora-linux/aurora-browser artifacts/aurora-linux/aurora-engine.js ht
 L1 adds a GTK4 address bar, home/back/forward/reload/stop, native click/wheel/keyboard
 and viewport controls. A dedicated worker owns each QuickJS context. Browser
 controls remain responsive while the bounded HTTP(S) transport executes.
-Only GET HTML (UTF-8), linked CSS and small PNGs are admitted; native
-Pango system fonts provide text metrics. Remote fonts, other images,
+Only GET HTML (UTF-8), linked CSS, small PNGs and bounded SVG text resources are admitted; native
+Pango system fonts provide text metrics. SVG bytes are parsed by Aurora’s existing SVG renderer; nested offscreen display lists are replayed by Cairo with a six-level recursion cap, shared command limit and 16 Mi-pixel cumulative offscreen budget. Remote fonts, other images,
 animations, downloads, clipboard/IME, page JavaScript/Lua, cookies, credentials,
 and complete browser-grade security are not supported. The native renderer's
 existing Android platform bridge is reused without a second page API runtime.

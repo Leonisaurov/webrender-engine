@@ -38,10 +38,10 @@ try:
     first=wait(lambda:next((f for f in frames() if f[1]=="navigate"),None) or ("ERROR" if "ERROR action=navigate" in logs() else None))
     if not first or first=="ERROR":
         errors=re.findall(r"^ERROR action=navigate (.*)$",logs(),re.M)
-        report["native"]={"outcome":"live-load-blocked","error":errors[-1] if errors else "no frame before deadline"}
+        report["native"]={"outcome":"live-load-blocked","error":errors[-1] if errors else "no frame before deadline","documentHTTP":re.findall(r"^DOCUMENT_HTTP (.*)$",logs(),re.M),"paintError":re.findall(r"^Unsupported or malformed paint command.*$",logs(),re.M),"imageMetadata":re.findall(r"^Image metadata:.*$",logs(),re.M)}
         try: full_window("native-home-blocked-window.png")
         except (subprocess.SubprocessError,IndexError):pass
-        if any(re.search(r"HTTP status (403|429)",x) for x in errors):
+        if re.search(r"^DOCUMENT_HTTP .*challenge=1$",logs(),re.M) or any(re.search(r"HTTP status (403|429)",x) for x in errors):
             report["reference"]["outcome"]="not-retried-after-access-challenge";report["query"]["outcome"]="not-retried-after-access-challenge"
         else:
             subprocess.run(["node","tests/linux-native-ddg-reference.mjs",str(out),"640","400"],timeout=45,check=True)
@@ -51,6 +51,8 @@ try:
         current=frames()[-1]
         native=evidence(current);report["native"]=native;native["outcome"]="actual-native-frame-observed"
         full_window("native-home-window.png")
+        native["challenge"]=native["challenge"] or bool(re.search(r"^DOCUMENT_HTTP .*challenge=1$",logs(),re.M))
+        report["native"]["documentHTTP"] = re.findall(r"^DOCUMENT_HTTP (.*)$",logs(),re.M)
         report["native"]["diagnostics"]=[json.loads(x) for x in re.findall(r"^PAGE_DIAGNOSTICS (.*)$",logs(),re.M)]
         if native["challenge"]:
             native["outcome"]="blocked-challenge";report["reference"]["outcome"]="not-retried-after-challenge";report["query"]["outcome"]="not-retried-after-challenge"
@@ -76,7 +78,7 @@ try:
                 if not query or query=="ERROR":
                     report["query"]={"outcome":"query-load-blocked","error":logs().splitlines()[-1] if logs() else "no frame"}
                 else:
-                    q=evidence(query);q["outcome"]="blocked-challenge" if q["challenge"] else "actual-query-frame-observed";report["query"]=q
+                    q=evidence(query);q["challenge"]=q["challenge"] or bool(re.search(r"^DOCUMENT_HTTP .*challenge=1$",logs(),re.M));q["outcome"]="blocked-challenge" if q["challenge"] else "actual-query-frame-observed";report["query"]=q
                     full_window("native-query-window.png")
                     if not q["challenge"]:
                         n=count();xd("mousemove","--window",wid,x+w//2,y+h//2,"click","--repeat",5,5)

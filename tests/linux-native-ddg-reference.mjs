@@ -39,6 +39,6 @@ try {
   if(form)result.form={method:(attrs(form).method??'get').toLowerCase(),action:(attrs(form).action??'').split('?')[0]};
   for(const n of nodes.filter(n=>/logo/i.test((attrs(n).id??'')+' '+(attrs(n).class??'')+' '+(attrs(n).alt??''))).slice(0,8))result.logos.push({tag:n.nodeName,box:await rect(page,n.nodeId)});
   await page.screenshot({path:path.join(out,'reference-home.png')});
-  result.outcome=result.challenge?'blocked-challenge':result.input&&result.form&&result.documents.some(x=>x.status===200)?'actual-home-observed':'home-not-verified';
+  result.outcome=result.challenge?'blocked-challenge':result.input&&result.form&&result.documents.some(x=>x.status>=200&&x.status<300)?'actual-home-observed':'home-not-verified';
 } catch(e){result.outcome='reference-blocked';result.error=String(e?.message??e);}
 finally{if(browser)await browser.close();fs.writeFileSync(path.join(out,'reference.json'),JSON.stringify(result,null,2)+'\n');console.log('DDG_REFERENCE',JSON.stringify(result));}
