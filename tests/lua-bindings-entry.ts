@@ -18,6 +18,7 @@ import {
 
 const interfacesByName = new Map(AURORA_WEB_IDL.map(iface => [iface.name, iface]));
 const knownTypes = new Set<WebIDLTypeName>([
+  'AudioContext','AudioNode','AudioParam','AudioBuffer','AudioBuffer?','AudioAwaitable','AudioPCMBytes',
   'Base64LoopResult','Base64LoopText',
   'MediaSource','SourceBuffer','SourceBuffer?','SourceBufferList','MediaTimeRanges','BinaryMediaString',
   'HTMLMediaElement','MediaError?','TextTrackList','TextTrack?','TextTrackCueList?','TextTrackCue?',
@@ -32,6 +33,7 @@ const knownTypes = new Set<WebIDLTypeName>([
   'sequence<DOMRectReadOnly>', 'sequence<DOMString>', 'sequence<sequence<DOMString>>',
 ]);
 const argumentTypes = new Set<WebIDLTypeName>([
+  'AudioNode','AudioBuffer?','AudioPCMBytes',
   'HostRegexText',
   'Base64LoopText',
   'SourceBuffer','BinaryMediaString',
@@ -41,6 +43,7 @@ const argumentTypes = new Set<WebIDLTypeName>([
   'EventListener?', 'EventListenerOptions?', 'MutationObserverOptions?', 'sequence<Node>', 'sequence<Element>',
 ]);
 const expectedParents: Record<string, string | undefined> = {
+  AudioContext:undefined, AudioNode:undefined, AudioParam:undefined, AudioBuffer:undefined,
   Base64LoopResult:undefined,
   MediaSource:undefined,SourceBuffer:undefined,SourceBufferList:undefined,MediaTimeRanges:undefined,
   HTMLMediaElement:'Element',MediaError:undefined,TextTrackList:undefined,TextTrack:undefined,TextTrackCueList:undefined,TextTrackCue:undefined,

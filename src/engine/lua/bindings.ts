@@ -31,6 +31,7 @@ type DOMRectReadOnlySnapshot = ClientRect & { x?: number; y?: number; top?: numb
 import { innerTextFor } from '../layout/inner-text';
 import { LuaCanvas2DContext, LuaCanvasGradient, LuaCanvasImageData, LuaCanvasPixelData, LuaCanvasMatrix, type LuaCanvas2DState } from './canvas2d';
 import { LuaBase64LoopResult, type Base64LoopProfile } from './base64-loop';
+import { LuaAudioContext,LuaAudioNode,LuaAudioParam,LuaAudioBuffer,type LuaAudioState } from './audio';
 import { LuaMediaSource, LuaSourceBuffer, LuaSourceBufferList, LuaMediaTimeRanges, type LuaMediaStreamState } from './media-streams';
 import { LuaTextTrackList, LuaTextTrack, LuaTextTrackCueList, LuaTextTrackCue, type LuaTextTrackState } from './text-tracks';
 import { CANVAS_METHODS, CANVAS_PROPS } from '../graphics/lua-canvas2d-profile';
@@ -41,6 +42,7 @@ export interface LuaBindingContext {
   canvas2d: LuaCanvas2DState;
   textTracks: LuaTextTrackState;
   mediaStreams: LuaMediaStreamState;
+  audio: LuaAudioState;
   geometryBudget: GeometryBudget;
   windowFacade: LuaWindowFacade;
   hostToLua(value: unknown): LuaValue;
@@ -400,6 +402,10 @@ export function interfaceForHost(value: unknown): WebIDLInterface | undefined {
   if (value instanceof LuaDOMStringMapFacade) return findInterface('DOMStringMap');
   if (value instanceof Element) return findInterface(value.tagName==='canvas'?'HTMLCanvasElement':['audio','video'].includes(value.tagName)?'HTMLMediaElement':'Element');
   if (value instanceof LuaBase64LoopResult) return findInterface('Base64LoopResult');
+  if (value instanceof LuaAudioContext) return findInterface('AudioContext');
+  if (value instanceof LuaAudioNode) return findInterface('AudioNode');
+  if (value instanceof LuaAudioParam) return findInterface('AudioParam');
+  if (value instanceof LuaAudioBuffer) return findInterface('AudioBuffer');
   if (value instanceof LuaMediaSource) return findInterface('MediaSource');
   if (value instanceof LuaSourceBuffer) return findInterface('SourceBuffer');
   if (value instanceof LuaSourceBufferList) return findInterface('SourceBufferList');
@@ -1204,6 +1210,35 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
   'LocalTimeSnapshot.hours': target=>requireLocalTime(target).hours,
   'LocalTimeSnapshot.minutes': target=>requireLocalTime(target).minutes,
   'LocalTimeSnapshot.seconds': target=>requireLocalTime(target).seconds,
+  'Window.isWebAudioAvailable':(_target,_args,context)=>context.audio.available(),
+  'Window.createOfflineAudioContext':(_target,args,context)=>context.audio.createOffline(Number(args[0]),Number(args[1]),Number(args[2])),
+  'Window.createAudioContext':(_target,args,context)=>context.audio.createLive(args[0]===undefined?undefined:Number(args[0])),
+  'Window.createAudioBuffer':(_target,args,context)=>context.audio.createBuffer(Number(args[0]),Number(args[1]),Number(args[2])),
+  'AudioContext.currentTime':target=>(target as LuaAudioContext).currentTime,
+  'AudioContext.sampleRate':target=>(target as LuaAudioContext).sampleRate,
+  'AudioContext.state':target=>(target as LuaAudioContext).stateName,
+  'AudioContext.contextType':target=>(target as LuaAudioContext).contextType,
+  'AudioContext.destination':target=>(target as LuaAudioContext).destination,
+  'AudioContext.createGain':target=>(target as LuaAudioContext).createGain(),
+  'AudioContext.createOscillator':target=>(target as LuaAudioContext).createOscillator(),
+  'AudioContext.createBufferSource':target=>(target as LuaAudioContext).createBufferSource(),
+  'AudioContext.createBuffer':(target,args)=>(target as LuaAudioContext).createBuffer(Number(args[0]),Number(args[1]),Number(args[2])),
+  'AudioContext.startRendering':target=>(target as LuaAudioContext).startRendering(),
+  'AudioContext.decodeAudioData':(target,args)=>(target as LuaAudioContext).decodeAudioData(args[0] as Uint8Array<ArrayBuffer>),
+  ...Object.fromEntries(['resume','suspend','close'].map(name=>['AudioContext.'+name,(target:any)=>target.lifecycle(name as 'resume'|'suspend'|'close')])),
+  ...Object.fromEntries(['context','nodeType','gain','frequency','detune','playbackRate'].map(name=>['AudioNode.'+name,(target:any)=>target[name]])),
+  'AudioNode.type':(target,args)=>args.length?(target.type=String(args[0])):target.type,
+  'AudioNode.buffer':(target,args)=>args.length?(target.buffer=args[0]):target.buffer,
+  'AudioNode.connect':(target,args)=>(target as LuaAudioNode).connect(args[0] as LuaAudioNode,args[1] as number|undefined,args[2] as number|undefined),
+  'AudioNode.disconnect':target=>(target as LuaAudioNode).disconnect(),
+  'AudioNode.start':(target,args)=>(target as LuaAudioNode).start(args[0] as number|undefined,args[1] as number|undefined,args[2] as number|undefined),
+  'AudioNode.stop':(target,args)=>(target as LuaAudioNode).stop(args[0] as number|undefined),
+  'AudioParam.value':(target,args)=>args.length?(target.value=Number(args[0])):target.value,
+  'AudioParam.defaultValue':target=>(target as LuaAudioParam).defaultValue,
+  ...Object.fromEntries(['setValueAtTime','linearRampToValueAtTime','exponentialRampToValueAtTime'].map(name=>['AudioParam.'+name,(target:any,args:unknown[])=>target.schedule(name,Number(args[0]),Number(args[1]))])),
+  ...Object.fromEntries(['length','sampleRate','numberOfChannels','duration'].map(name=>['AudioBuffer.'+name,(target:any)=>target[name]])),
+  'AudioBuffer.getChannelBytes':(target,args)=>(target as LuaAudioBuffer).getChannelBytes(Number(args[0])),
+  'AudioBuffer.copyToChannelBytes':(target,args)=>(target as LuaAudioBuffer).copyToChannelBytes(args[0] as Uint8Array<ArrayBuffer>,Number(args[1]),args[2] as number|undefined),
   'Window.createMediaSource':(_target,_args,context)=>context.mediaStreams.create(),
   'Window.isMediaSourceTypeSupported':(_target,args,context)=>context.mediaStreams.isTypeSupported(String(args[0])),
   'Window.revokeMediaSourceURL':(_target,args,context)=>context.mediaStreams.revoke(String(args[0])),

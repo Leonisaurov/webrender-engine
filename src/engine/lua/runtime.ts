@@ -4,6 +4,7 @@ import { LuaCanvas2DState } from './canvas2d';
 import { LuaTextTrackState, LuaTextTrack } from './text-tracks';
 import {HOST_REGEX_MAX_UTF8_BYTES} from '../scripting/host-regex-profile';
 import { LuaRawMediaBytes,MAX_BASE64_LOOP_UTF8_BYTES } from './base64-loop';
+import { LuaAudioState,LuaAudioAwait } from './audio';
 import { LuaMediaStreamState, LuaMediaStreamEventTarget, MAX_LUA_MEDIA_APPEND_BYTES } from './media-streams';
 import { LUA_CANVAS_MAX_PIXEL_SEQUENCE } from '../graphics/lua-canvas2d-profile';
 import { EngineEvent, EngineHashChangeEvent, EnginePopStateEvent, dispatchEvent as dispatchDomEvent } from '../events/events';
@@ -91,6 +92,7 @@ interface LuaTaskRecord {
   initialArgumentCount: number;
   resumeValue: LuaTaskResume | null;
   awaitingFetchId: number | null;
+  awaitingHostId: number | null;
 }
 
 interface LuaFetchResponse {
@@ -108,7 +110,11 @@ type LuaFetchSettlement =
 
 type LuaTaskResume =
   | { kind: 'wait' }
-  | ({ kind: 'fetch' } & LuaFetchSettlement);
+  | ({ kind: 'fetch' } & LuaFetchSettlement)
+  | ({ kind:'host' } & LuaHostSettlement);
+
+type LuaHostSettlement={fulfilled:true;value:unknown}|{fulfilled:false;error:string};
+interface LuaHostRequest {id:number;ownerThread:number;consumerThread:number|null;settlement:LuaHostSettlement|null;}
 
 interface LuaFetchRequest {
   id: number;
@@ -150,6 +156,7 @@ const MAX_DEFERRED_CALLBACK_QUEUE = 1024;
 const MAX_DEFERRED_CALLBACKS_PER_FLUSH = 64;
 const MAX_DEFERRED_CALLBACK_FLUSH_MS = 25;
 const MAX_FETCH_REQUESTS = 64;
+const MAX_HOST_REQUESTS=16;
 const MAX_FETCH_RESPONSE_BYTES = 1 * 1024 * 1024;
 const FETCH_RESUME_MEMORY_MARGIN = 64 * 1024;
 const MAX_FETCH_JSON_NODES = 32_768;
@@ -393,11 +400,12 @@ task.await = function(promise)
   if is_main or not active_tasks[thread] then
     error("task.await must be called inside task.spawn", 2)
   end
-  local fulfilled, value = guarded_coroutine_yield({
+  local fulfilled, value, result_kind = guarded_coroutine_yield({
     __aurora_task_await = true,
     request = promise,
   })
   if not fulfilled then error(value, 2) end
+  if result_kind == 'host' then return value end
   local function create_response()
     local response
     local used = false
@@ -616,6 +624,7 @@ export class LuaScriptRuntime implements LuaBindingContext {
   readonly canvas2d: LuaCanvas2DState;
   readonly textTracks: LuaTextTrackState;
   readonly mediaStreams: LuaMediaStreamState;
+  readonly audio: LuaAudioState;
   geometryBudget: GeometryBudget = { ...DEFAULT_GEOMETRY_BUDGET };
   readonly windowFacade: LuaWindowFacade;
   readonly locationFacade: LuaLocationFacade;
@@ -646,6 +655,8 @@ export class LuaScriptRuntime implements LuaBindingContext {
   private nextObjectHandle = 1;
   private nextTimerId = 1;
   private nextFetchRequestId = 1;
+  private nextHostRequestId=1;
+  private readonly hostRequests=new Map<number,LuaHostRequest>();
   private taskStarterReference: number | null = null;
   private consoleCompleterReference: number | null = null;
   private running = false;
@@ -660,6 +671,7 @@ export class LuaScriptRuntime implements LuaBindingContext {
     this.canvas2d = new LuaCanvas2DState(engine);
     this.textTracks = new LuaTextTrackState(engine);
     this.mediaStreams = new LuaMediaStreamState(engine);
+    this.audio=new LuaAudioState(engine);
     if (!engine.windowEventTarget) {
       engine.windowEventTarget = Object.freeze({ __auroraLuaWindow: true as const, __auroraWindowTarget: true as const });
     }
@@ -992,6 +1004,8 @@ export class LuaScriptRuntime implements LuaBindingContext {
     this.canvas2d.dispose();
     this.textTracks.dispose();
     this.mediaStreams.dispose();
+    this.audio.dispose();
+    this.hostRequests.clear();
     this.engine.cancelPlatformMicrotasks?.(this);
     for (const record of [...this.pendingMicrotasks]) this.releaseQueuedMicrotask(record);
     let timerCleanupError: unknown;
@@ -1287,6 +1301,7 @@ export class LuaScriptRuntime implements LuaBindingContext {
         const implementation = WEB_API_IMPLEMENTATIONS[operation.implementation];
         if (!implementation) throw new Error(`missing implementation ${operation.implementation}`);
         const result = implementation(receiver, args, this);
+        if(result instanceof LuaAudioAwait){if(operation.returns!=='AudioAwaitable')throw new Error('Unexpected host asynchronous result');return this.dispatchHostAwait(state,result);}
         if (result === undefined || operation.returns === 'void') return 0;
         this.pushHostValue(state, result);
         return 1;
@@ -1736,6 +1751,46 @@ export class LuaScriptRuntime implements LuaBindingContext {
     return 1;
   }
 
+
+  // Audio operations enter the same document-owned, one-use coroutine scheduler
+  // as fetch. Only registered IDL implementations can create a native request.
+  // A closed task drops settlements; navigation/registry disposal owns the
+  // underlying non-cancelable offline rendering operation.
+  private dispatchHostAwait(state:number,operation:LuaAudioAwait):number{
+    if(!this.tasks.has(state))throw new Error('Web Audio asynchronous operations require task.spawn');
+    if(this.hostRequests.size>=MAX_HOST_REQUESTS)throw new Error('Lua host request limit exceeded');
+    const id=this.nextHostRequestId++;if(!Number.isSafeInteger(id))throw new Error('Lua host request ID exhausted');
+    const req:LuaHostRequest={id,ownerThread:state,consumerThread:null,settlement:null};
+    this.hostRequests.set(id,req);
+    const settle=(settlement:LuaHostSettlement)=>{
+      if(this.disposed||this.hostRequests.get(id)!==req)return;
+      req.settlement=settlement;if(req.consumerThread!==null)this.resumeAwaitingHost(req);
+    };
+    try{void operation.start().then(value=>settle({fulfilled:true,value}),error=>settle({fulfilled:false,error:String((error as any)?.name||'Error')+': '+String((error as any)?.message??error)}));}
+    catch(error){settle({fulfilled:false,error:String((error as any)?.name||'Error')+': '+String((error as any)?.message??error)});}
+    const module=this.module!;
+    module._lua_createtable(state,0,1);module._lua_pushinteger(state,BigInt(id));
+    this.withCString('__aurora_host_id',name=>module._lua_setfield(state,-2,name));return 1;
+  }
+
+  private awaitHost(task:LuaTaskRecord,id:number):void{
+    const req=this.hostRequests.get(id);
+    if(!req||req.consumerThread!==null||req.ownerThread!==task.thread){this.failTask(task,new Error('task.await expected an unused document-owned host request'));return;}
+    req.consumerThread=task.thread;task.awaitingHostId=id;
+    if(req.settlement)this.resumeAwaitingHost(req);
+  }
+
+  private resumeAwaitingHost(req:LuaHostRequest):void{
+    const task=req.consumerThread===null?undefined:this.tasks.get(req.consumerThread);
+    if(!task||!req.settlement||this.hostRequests.get(req.id)!==req)return;
+    this.hostRequests.delete(req.id);req.consumerThread=null;task.awaitingHostId=null;
+    task.resumeValue={kind:'host',...req.settlement};
+    try{
+      const queued=this.enqueuePlatformMicrotask(()=>{if(!this.disposed&&this.tasks.get(task.thread)===task)this.runTask(task);},()=>{if(this.tasks.get(task.thread)===task)this.closeTask(task);});
+      if(!queued&&this.tasks.get(task.thread)===task)this.failTask(task,new Error('The Engine microtask queue is disposed'));
+    }catch(error){this.failTask(task,error);}
+  }
+
   private dispatchFetchDecode(state: number): number {
     const body = this.readLuaString(state, 1, MAX_FETCH_RESPONSE_BYTES);
     if (body === null) throw new Error('response text requires a byte string');
@@ -2092,6 +2147,7 @@ export class LuaScriptRuntime implements LuaBindingContext {
         initialArgumentCount: initialArgumentCount + 1,
         resumeValue: null,
         awaitingFetchId: null,
+        awaitingHostId:null,
       };
       task = taskRecord;
       this.tasks.set(createdThread, taskRecord);
@@ -2190,6 +2246,13 @@ export class LuaScriptRuntime implements LuaBindingContext {
           this.withCString('headers', (name) => module._lua_setfield(task.thread, -2, name));
         }
         argumentCount = 2;
+      } else if (resumeValue?.kind==='host') {
+        try{
+          module._lua_pushboolean(task.thread,resumeValue.fulfilled?1:0);
+          if(resumeValue.fulfilled)this.pushHostValue(task.thread,resumeValue.value);
+          else this.pushLuaString(task.thread,resumeValue.error);
+          this.pushLuaString(task.thread,'host');argumentCount=3;
+        }catch(error){module._lua_settop(task.thread,0);this.failTask(task,error);return;}
       }
       const resultCountPointer = module._malloc(4);
       if (!resultCountPointer) {
@@ -2226,6 +2289,7 @@ export class LuaScriptRuntime implements LuaBindingContext {
           catch (error) { this.failTask(task, error); }
         }
         else if (yielded.kind === 'fetch') this.awaitFetch(task, yielded.requestId);
+        else if(yielded.kind==='host')this.awaitHost(task,yielded.requestId);
         else {
           try { this.scheduleTask(task, 0, false); }
           catch (error) { this.failTask(task, error); }
@@ -2243,7 +2307,7 @@ export class LuaScriptRuntime implements LuaBindingContext {
 
   private readTaskYield(thread: number, resultCount: number):
     | { kind: 'wait'; delay: number }
-    | { kind: 'fetch'; requestId: number }
+    | { kind: 'fetch'|'host'; requestId: number }
     | { kind: 'other' } {
     const module = this.module!;
     if (resultCount < 1) return { kind: 'other' };
@@ -2271,21 +2335,22 @@ export class LuaScriptRuntime implements LuaBindingContext {
     this.pushLuaString(thread, 'request');
     module._lua_rawget(thread, firstResult);
     const requestTable = module._lua_gettop(thread);
-    let requestId = 0;
-    if (module._lua_type(thread, requestTable) === LUA_TTABLE) {
-      this.pushLuaString(thread, '__aurora_fetch_id');
-      module._lua_rawget(thread, requestTable);
-      if (module._lua_isinteger(thread, -1)) requestId = Number(module._lua_tointegerx(thread, -1, 0));
+    let requestId=0,hostId=0;
+    if(module._lua_type(thread,requestTable)===LUA_TTABLE){
+      this.pushLuaString(thread,'__aurora_fetch_id');module._lua_rawget(thread,requestTable);
+      if(module._lua_isinteger(thread,-1))requestId=Number(module._lua_tointegerx(thread,-1,0));
+      module._lua_settop(thread,requestTable);
+      this.pushLuaString(thread,'__aurora_host_id');module._lua_rawget(thread,requestTable);
+      if(module._lua_isinteger(thread,-1))hostId=Number(module._lua_tointegerx(thread,-1,0));
     }
-    module._lua_settop(thread, savedTop);
-    return Number.isSafeInteger(requestId) && requestId > 0
-      ? { kind: 'fetch', requestId }
-      : { kind: 'fetch', requestId: 0 };
+    module._lua_settop(thread,savedTop);
+    if(hostId!==0)return {kind:'host',requestId:requestId===0&&Number.isSafeInteger(hostId)&&hostId>0?hostId:0};
+    return {kind:'fetch',requestId:Number.isSafeInteger(requestId)&&requestId>0?requestId:0};
   }
 
   private finishTask(task: LuaTaskRecord): void {
     this.tasks.delete(task.thread);
-    try { this.cancelUnconsumedTaskFetches(task.thread); }
+    try { this.cancelUnconsumedTaskRequests(task.thread); }
     finally {
       try { this.module?._aurora_lua_unref(this.state, task.threadReference); }
       finally { this.releaseFunction(task.callback); }
@@ -2324,7 +2389,8 @@ export class LuaScriptRuntime implements LuaBindingContext {
       task.awaitingFetchId = null;
       attemptCleanup(() => this.cancelFetchRequest(requestId));
     }
-    attemptCleanup(() => this.cancelUnconsumedTaskFetches(task.thread));
+    if(task.awaitingHostId!==null){this.hostRequests.delete(task.awaitingHostId);task.awaitingHostId=null;}
+    attemptCleanup(() => this.cancelUnconsumedTaskRequests(task.thread));
     if (this.module && this.state) {
       attemptCleanup(() => this.module!._aurora_lua_close_thread(task.thread, this.state));
       attemptCleanup(() => this.module!._aurora_lua_unref(this.state, task.threadReference));
@@ -2335,10 +2401,9 @@ export class LuaScriptRuntime implements LuaBindingContext {
     }
   }
 
-  private cancelUnconsumedTaskFetches(thread: number): void {
-    for (const [id, request] of this.fetchRequests) {
-      if (request.ownerThread === thread) this.cancelFetchRequest(id);
-    }
+  private cancelUnconsumedTaskRequests(thread:number):void{
+    for(const [id,request] of this.fetchRequests)if(request.ownerThread===thread)this.cancelFetchRequest(id);
+    for(const [id,request] of this.hostRequests)if(request.ownerThread===thread)this.hostRequests.delete(id);
   }
 
   private convertArguments(state: number, definitions: readonly WebIDLArgument[], firstIndex: number): unknown[] {
@@ -2444,6 +2509,10 @@ export class LuaScriptRuntime implements LuaBindingContext {
       case 'HostRegexText':
         if(luaType!==LUA_TSTRING)throw new Error('Host regex profile requires a string');
         return this.readLuaString(state,index,HOST_REGEX_MAX_UTF8_BYTES,true)??'';
+      case 'AudioPCMBytes':
+        if(luaType!==LUA_TSTRING)throw new Error('Audio operation requires exact raw PCM or encoded byte string');
+        return this.readLuaBinaryString(state,index,MAX_LUA_MEDIA_APPEND_BYTES);
+      case 'AudioNode':case 'AudioBuffer':return this.readHostObject(state,index,type);
       case 'BinaryMediaString':
         if(luaType!==LUA_TSTRING)throw new Error('SourceBuffer append requires an exact raw Lua byte string');
         return this.readLuaBinaryString(state,index,MAX_LUA_MEDIA_APPEND_BYTES);
@@ -2613,7 +2682,7 @@ export class LuaScriptRuntime implements LuaBindingContext {
     const value = this.objectsByHandle.get(handleId);
     if (!value) throw new Error('Aurora userdata handle has expired');
     if(expectedInterface==='LocalTimeSnapshot'&&interfaceForHost(value)?.name!==expectedInterface)throw new Error('expected LocalTimeSnapshot userdata');
-    if(expectedInterface&&['HTMLCanvasElement','CanvasRenderingContext2D','CanvasGradient','CanvasImageData','CanvasPixelData','CanvasMatrix','HTMLMediaElement','TextTrackList','TextTrack','TextTrackCueList','TextTrackCue','MediaSource','SourceBuffer','SourceBufferList','MediaTimeRanges','Base64LoopResult'].includes(expectedInterface)&&interfaceForHost(value)?.name!==expectedInterface)throw new Error('expected '+expectedInterface+' userdata');
+    if(expectedInterface&&['HTMLCanvasElement','CanvasRenderingContext2D','CanvasGradient','CanvasImageData','CanvasPixelData','CanvasMatrix','HTMLMediaElement','TextTrackList','TextTrack','TextTrackCueList','TextTrackCue','MediaSource','SourceBuffer','SourceBufferList','MediaTimeRanges','Base64LoopResult','AudioNode','AudioBuffer','AudioContext','AudioParam'].includes(expectedInterface)&&interfaceForHost(value)?.name!==expectedInterface)throw new Error('expected '+expectedInterface+' userdata');
     if (expectedInterface === 'Node' && !(value instanceof DomNode)) throw new Error('expected Node userdata');
     if (expectedInterface === 'Element' && !(value instanceof Element)) throw new Error('expected Element userdata');
     if (expectedInterface === 'Event' && !(value instanceof EngineEvent)) throw new Error('expected Event userdata');

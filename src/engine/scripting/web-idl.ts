@@ -7,6 +7,7 @@
 import { CANVAS_METHODS, CANVAS_PROPS } from '../graphics/lua-canvas2d-profile';
 
 export type WebIDLTypeName =
+  | 'AudioContext' | 'AudioNode' | 'AudioParam' | 'AudioBuffer' | 'AudioBuffer?' | 'AudioAwaitable' | 'AudioPCMBytes'
   | 'void' | 'any' | 'boolean' | 'byte' | 'unsigned short' | 'unsigned long' | 'long' | 'double' | 'Function'
   | 'DOMString' | 'DOMString?' | 'Node' | 'Node?' | 'NodeOrDOMString' | 'Element' | 'Element?' | 'DocumentFragment'
   | 'Document' | 'Document?' | 'HTMLMediaElement' | 'MediaError?' | 'MediaSource' | 'SourceBuffer' | 'SourceBuffer?' | 'SourceBufferList' | 'MediaTimeRanges' | 'BinaryMediaString' | 'Base64LoopText' | 'Base64LoopResult' | 'TextTrackList' | 'TextTrack?' | 'TextTrackCueList?' | 'TextTrackCue?' | 'HTMLCanvasElement' | 'CanvasRenderingContext2D?' | 'LocalTimeSnapshot' | 'HostRegexText' | 'CanvasStyle' | 'CanvasGradient' | 'CanvasImageData' | 'CanvasPixelData' | 'CanvasMatrix' | 'CanvasPixelSequence' | 'sequence<unsigned long>' | 'DOMRectReadOnly' | 'DOMTokenList' | 'DOMStringMap' | 'CSSStyleDeclaration' | 'Storage' | 'Location' | 'URL' | 'URLSearchParams' | 'FormData' | 'ValidityState' | 'Performance' | 'MediaQueryList'
@@ -504,10 +505,48 @@ export const AURORA_WEB_IDL: readonly WebIDLInterface[] = [
       op('localTime','Window.localTime','LocalTimeSnapshot'),
       op('regexTest','Window.regexTest','boolean',arg('profile','HostRegexText'),arg('input','HostRegexText')),
       op('regexReplace','Window.regexReplace','DOMString',arg('profile','HostRegexText'),arg('input','HostRegexText'),arg('replacement','HostRegexText')),
+      op('isWebAudioAvailable','Window.isWebAudioAvailable','boolean'),
+      op('createOfflineAudioContext','Window.createOfflineAudioContext','AudioContext',arg('channels','unsigned long'),arg('length','unsigned long'),arg('sampleRate','double')),
+      op('createAudioContext','Window.createAudioContext','AudioContext',arg('sampleRate','double',true)),
+      op('createAudioBuffer','Window.createAudioBuffer','AudioBuffer',arg('channels','unsigned long'),arg('length','unsigned long'),arg('sampleRate','double')),
       op('createMediaSource','Window.createMediaSource','MediaSource'),
       op('isMediaSourceTypeSupported','Window.isMediaSourceTypeSupported','boolean',arg('type','DOMString')),
       op('revokeMediaSourceURL','Window.revokeMediaSourceURL','void',arg('url','DOMString')),
       op('decodeBase64Loop','Window.decodeBase64Loop','Base64LoopResult',arg('profile','DOMString'),arg('input','Base64LoopText')),
+    ],
+  },
+  {
+    name:'AudioContext',attributes:[
+      attr('currentTime','double','AudioContext.currentTime'),attr('sampleRate','double','AudioContext.sampleRate'),
+      attr('state','DOMString','AudioContext.state'),attr('contextType','DOMString','AudioContext.contextType'),attr('destination','AudioNode','AudioContext.destination'),
+    ],operations:[
+      op('createGain','AudioContext.createGain','AudioNode'),op('createOscillator','AudioContext.createOscillator','AudioNode'),op('createBufferSource','AudioContext.createBufferSource','AudioNode'),
+      op('createBuffer','AudioContext.createBuffer','AudioBuffer',arg('channels','unsigned long'),arg('length','unsigned long'),arg('sampleRate','double')),
+      op('startRendering','AudioContext.startRendering','AudioAwaitable'),op('decodeAudioData','AudioContext.decodeAudioData','AudioAwaitable',arg('bytes','AudioPCMBytes')),
+      ...['resume','suspend','close'].map(name=>op(name,'AudioContext.'+name,'AudioAwaitable')),
+    ],
+  },
+  {
+    name:'AudioNode',attributes:[
+      attr('context','AudioContext','AudioNode.context'),attr('nodeType','DOMString','AudioNode.nodeType'),
+      attr('type','DOMString','AudioNode.type','AudioNode.type'),attr('gain','AudioParam','AudioNode.gain'),attr('frequency','AudioParam','AudioNode.frequency'),attr('detune','AudioParam','AudioNode.detune'),attr('playbackRate','AudioParam','AudioNode.playbackRate'),
+      attr('buffer','AudioBuffer?','AudioNode.buffer','AudioNode.buffer'),
+    ],operations:[
+      op('connect','AudioNode.connect','AudioNode',arg('destination','AudioNode'),arg('output','unsigned long',true),arg('input','unsigned long',true)),
+      op('disconnect','AudioNode.disconnect','void'),op('start','AudioNode.start','void',arg('when','double',true),arg('offset','double',true),arg('duration','double',true)),
+      op('stop','AudioNode.stop','void',arg('when','double',true)),
+    ],
+  },
+  {
+    name:'AudioParam',attributes:[attr('value','double','AudioParam.value','AudioParam.value'),attr('defaultValue','double','AudioParam.defaultValue')],operations:[
+      ...['setValueAtTime','linearRampToValueAtTime','exponentialRampToValueAtTime'].map(name=>op(name,'AudioParam.'+name,'AudioParam',arg('value','double'),arg('time','double'))),
+    ],
+  },
+  {
+    name:'AudioBuffer',attributes:[attr('length','unsigned long','AudioBuffer.length'),attr('sampleRate','double','AudioBuffer.sampleRate'),attr('numberOfChannels','unsigned long','AudioBuffer.numberOfChannels'),attr('duration','double','AudioBuffer.duration')],operations:[
+      // Explicit little-endian Float32 PCM byte strings (Lua convenience API).
+      op('getChannelBytes','AudioBuffer.getChannelBytes','AudioPCMBytes',arg('channel','unsigned long')),
+      op('copyToChannelBytes','AudioBuffer.copyToChannelBytes','void',arg('bytes','AudioPCMBytes'),arg('channel','unsigned long'),arg('start','unsigned long',true)),
     ],
   },
   {
