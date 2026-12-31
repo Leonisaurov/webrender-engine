@@ -12,26 +12,28 @@ import {CANVAS_METHODS,CANVAS_PROPS} from '../../src/engine/graphics/lua-canvas2
 export type Language='lua'|'javascript';
 export type Strategy='fidelity'|'readable';
 export const SOURCE_LIMIT=48000, RESULT_LIMIT=100000;
-type HostKind='document'|'element'|'context'|'other'|'event';
+type HostKind='document'|'element'|'context'|'other'|'event'|'gradient'|'imageData'|'pixelData'|'matrix';
+const extendedCanvasMethods=new Set(['createLinearGradient','createRadialGradient','drawImage','getImageData','createImageData','putImageData','getTransform']);
+const frameGlobals=new Set(['requestAnimationFrame','cancelAnimationFrame']);
 const mediaEvents=new Set(['loadedmetadata','loadeddata','play','playing','pause','seeking','seeked','ended','volumechange','error']);
 const canvasMethods=new Set(Object.keys(CANVAS_METHODS));
 const canvasProps=new Set(Object.keys(CANVAS_PROPS));
 const canvasDimensions=new Set(['width','height']);
-const domMethods=new Set(['getElementById','querySelector','setAttribute','getAttribute','addEventListener','getContext']);
+const domMethods=new Set(['getElementById','querySelector','setAttribute','getAttribute','addEventListener','getContext','createElement','toDataURL']);
 const domProps=new Set(['textContent','id','className','value']);
 const docMethods=new Set(['getElementById','querySelector']);
 const attrPattern=/^(?:id|class|title|width|height|data-[\w-]+|aria-[\w-]+)$/i;
 const unsupported=new Set(['fetch','XMLHttpRequest','WebSocket','setTimeout','setInterval','clearTimeout','clearInterval','requestAnimationFrame','cancelAnimationFrame','document.createElement','eval','Function','globalThis','window','navigator','location','localStorage','sessionStorage','require','load','loadfile','dofile','os','io','debug','package','coroutine','task','web','_G','_ENV','Promise']);
 const luaGlobals=new Set(['window',...GAME_TIMERS,'pcall','xpcall','document','print','tostring','tonumber','type','assert','error','math','string','table','utf8','pairs','ipairs','next','select']);
 const jsAsyncGlobals=new Set(['Promise','queueMicrotask','fetch','setTimeout','setInterval','clearTimeout','clearInterval']);
-const jsGlobals=new Set(['document','console','Math','JSON','Object','Array','String','Number','Boolean','Map','Set','Error','TypeError','RangeError','ReferenceError','parseInt','parseFloat','isNaN','isFinite','Infinity','NaN',...jsAsyncGlobals]);
+const jsGlobals=new Set(['document','console','Math','JSON','Object','Array','String','Number','Boolean','Map','Set','Error','TypeError','RangeError','ReferenceError','parseInt','parseFloat','isNaN','isFinite','Infinity','NaN',...jsAsyncGlobals,...frameGlobals]);
 class ConversionError extends Error {
   constructor(message:string,line=0){super(message+(line?' (línea '+line+')':''));this.name='ConversionError';}
 }
 function fail(message:string,line=0):never{throw new ConversionError(message,line);}
 function literalLua(e:Expr|undefined){return e?.k==='string'?e.v:null;}
-function hostMethod(kind:HostKind,method:string){return kind==='document'?docMethods.has(method):kind==='element'?domMethods.has(method)&&!docMethods.has(method):kind==='context'?canvasMethods.has(method):false;}
-function hostProperty(kind:HostKind,key:string){return kind==='event'?['type','target'].includes(key):kind==='element'?(domProps.has(key)||canvasDimensions.has(key)):kind==='context'?canvasProps.has(key):false;}
+function hostMethod(kind:HostKind,method:string){return kind==='document'?docMethods.has(method)||method==='createElement':kind==='element'?domMethods.has(method)&&!docMethods.has(method)&&method!=='createElement':kind==='context'?canvasMethods.has(method)||extendedCanvasMethods.has(method):kind==='gradient'?method==='addColorStop':kind==='pixelData'?method==='set':false;}
+function hostProperty(kind:HostKind,key:string){return kind==='matrix'?['a','b','c','d','e','f','is2D'].includes(key):kind==='imageData'?['width','height','data'].includes(key):kind==='pixelData'?key==='length':kind==='event'?['type','target'].includes(key):kind==='element'?(domProps.has(key)||canvasDimensions.has(key)):kind==='context'?canvasProps.has(key):false;}
 function validateHostCall(kind:HostKind,method:string,args:any[],line:number,lua:boolean){
   if(!hostMethod(kind,method)) fail('Método '+kind+' no convertible: '+method,line);
   if(kind==='context'){
@@ -184,7 +186,7 @@ function checkLua(ast:Stat[], modules?:ReadonlySet<string>){
 // JS AST preflight, plus lexically valid names from the actual upstream scope
 // analyzer. DOM aliases are intentionally limited to direct initializers.
 function checkJs(program:JProgram){
-  const declared=new Set<string>(),hostKinds=new Map<string,HostKind>(),loopValues=new Map<string,string[]>(),declarationCounts=new Map<string,number>();
+  const declared=new Set<string>(),hostKinds=new Map<string,HostKind>(),loopValues=new Map<string,string[]>(),declarationCounts=new Map<string,number>(),opened2D=new Set<string>(),incompatibleWebGL=new WeakSet<object>(),canvasAliases=new Set<string>(),gradientOwners=new Map<string,string>();
   const scan=(x:any,visit:(v:any)=>void)=>{
     if(!x||typeof x!=='object')return;
     if(Array.isArray(x)){x.forEach(v=>scan(v,visit));return;}
@@ -195,11 +197,14 @@ function checkJs(program:JProgram){
     if(!e)return 'other';
     if(e.k==='name')return e.name==='document'?'document':hostKinds.get(e.name)||'other';
     if(e.k==='paren')return kindExpr(e.e);
-    if(e.k==='member'&&!e.computed&&e.prop?.v==='target'&&kindExpr(e.obj)==='event')return 'element';
+    if(e.k==='member'&&!e.computed){const recv=kindExpr(e.obj);if(e.prop?.v==='target'&&recv==='event')return 'element';if(e.prop?.v==='data'&&recv==='imageData')return 'pixelData';}
     if(e.k==='call'&&e.callee?.k==='member'){
       const receiver=kindExpr(e.callee.obj),method=e.callee.prop?.v;
-      if(receiver==='document'&&docMethods.has(method))return 'element';
-      if(receiver==='element'&&method==='getContext')return 'context';
+      if(receiver==='document'&&(docMethods.has(method)||method==='createElement'))return 'element';
+      if(receiver==='element'&&method==='getContext')return e.args[0]?.e?.v==='2d'?'context':'other';
+      if(receiver==='context'&&['createLinearGradient','createRadialGradient'].includes(method))return 'gradient';
+      if(receiver==='context'&&['getImageData','createImageData'].includes(method))return 'imageData';
+      if(receiver==='context'&&method==='getTransform')return 'matrix';
     }
     return 'other';
   };
@@ -217,7 +222,7 @@ function checkJs(program:JProgram){
       for(const d of x.decls){
         if(d.id.k!=='name')fail('Desestructuración no incluida en el perfil',x.line);
         const n=d.id.name;if(n==='document'||unsupported.has(n))fail('Nombre reservado en el perfil: '+n,x.line);
-        declared.add(n);declarationCounts.set(n,(declarationCounts.get(n)||0)+1);const kind=kindExpr(d.init);if(kind!=='other'){if(hostKinds.has(n)&&hostKinds.get(n)!==kind)fail('Alias DOM/Canvas ambiguo: '+n,x.line);hostKinds.set(n,kind);}
+        declared.add(n);declarationCounts.set(n,(declarationCounts.get(n)||0)+1);const kind=kindExpr(d.init);if(d.init?.k==='call'&&d.init.callee?.k==='member'){const call=d.init.callee,recv=kindExpr(call.obj),key=call.prop?.v;if(recv==='document'&&key==='createElement'&&d.init.args[0]?.e?.v==='canvas')canvasAliases.add(n);if(recv==='context'&&['createLinearGradient','createRadialGradient'].includes(key)&&call.obj.k==='name')gradientOwners.set(n,call.obj.name);}if(kind!=='other'){if(hostKinds.has(n)&&hostKinds.get(n)!==kind)fail('Alias DOM/Canvas ambiguo: '+n,x.line);hostKinds.set(n,kind);}
       }
     }
     if(x.k==='try'&&x.handler?.param){
@@ -231,12 +236,20 @@ function checkJs(program:JProgram){
       for(const p of f.params||[]){if(p.name==='document'||unsupported.has(p.name))fail('Nombre reservado en el perfil: '+p.name,f.line);declared.add(p.name);}
     }
   });
+  // getContext("webgl") on a canvas already opened as 2D is deterministically
+  // null. Only prove the ordering from unconditional top-level declarations,
+  // never a future call, loop, conditional or unknown receiver.
+  const markIncompatible=(node:any)=>{if(node.k==='call'&&node.callee?.k==='member'&&node.callee.prop?.v==='getContext'&&node.callee.obj?.k==='name'&&node.args[0]?.e?.k==='str'&&node.args[0].e.v==='webgl'&&opened2D.has(node.callee.obj.name))incompatibleWebGL.add(node);};
+  for(const statement of program.body){
+    if(statement.k==='decl'){for(const d of statement.decls){scan(d.init,markIncompatible);const e=d.init;if(e?.k==='call'&&e.callee.k==='member'&&e.callee.prop.k==='str'&&e.callee.prop.v==='getContext'&&e.callee.obj.k==='name'&&e.args[0]?.e.k==='str'&&e.args[0].e.v==='2d'&&declarationCounts.get(e.callee.obj.name)===1){opened2D.add(e.callee.obj.name);canvasAliases.add(e.callee.obj.name);}}}
+    else scan(statement,markIncompatible);
+  }
   for(const n of loopValues.keys())if(declarationCounts.get(n)!==1)fail('Variable de evento ambigua: '+n);
   const allowed=new Set(['decl','expr','block','if','while','dowhile','for','forof','forin','return','break','continue','fn','empty','name','num','str','tmpl','bool','arr','obj','member','call','un','bin','logic','cond','assign','upd','seq','paren','try','throw','new','null','seqTag']);
   scan(program,x=>{
     if(!x.k)return;
     if(!allowed.has(x.k)||x.k==='seqTag'&&x.tag!=='await')fail('Construcción JavaScript fuera del perfil: '+(x.tag||x.k),x.line);
-    if(x.k==='name'&&unsupported.has(x.name)&&!jsAsyncGlobals.has(x.name))fail('API JavaScript no convertible: '+x.name,x.line);
+    if(x.k==='name'&&unsupported.has(x.name)&&!jsAsyncGlobals.has(x.name)&&!frameGlobals.has(x.name))fail('API JavaScript no convertible: '+x.name,x.line);
     if(x.k==='name'&&!declared.has(x.name)&&!jsGlobals.has(x.name))fail('Global JavaScript no convertible: '+x.name,x.line);
     if(x.k==='fn'&&(x.generator||x.usaThis||x.usaArguments))fail('Generadores, this o arguments no incluidos',x.line);
     if(x.k==='str'&&/[\uD800-\uDFFF]/.test(x.v))fail('Cadenas UTF-16 con sustitutos fuera del perfil',x.line);
@@ -253,16 +266,34 @@ function checkJs(program:JProgram){
         const args=x.args.map((a:any)=>a.e);
         const eventValues=args[0]?.k==='str'?[args[0].v]:args[0]?.k==='name'?loopValues.get(args[0].name):undefined;
         const isMedia=kind==='element'&&key==='addEventListener'&&eventValues?.length&&eventValues.every(n=>mediaEvents.has(n));
+        const literal=(a:any)=>a?.k==='str'?a.v:null;
+        const count=(...n:number[])=>{if(!n.includes(args.length))fail('Número de argumentos fuera del perfil: '+key,x.line);};
+        let objectArg=-1;
         if(isMedia){
           const cb=args[1];if(args.length!==2||cb?.k!=='fn'||cb.params.length!==1||cb.params[0].k!=='name'||cb.generator||cb.async||cb.usaThis||cb.usaArguments)fail('Eventos multimedia requieren callback síncrono con un parámetro de evento.',x.line);
-        }else validateHostCall(kind,key,args,x.line,false);
-        if(args.some((arg:any)=>kindExpr(arg)!=='other'))fail('Argumento de objeto DOM/Canvas no incluido',x.line);
+        }else if(kind==='document'&&key==='createElement'){
+          count(1);if(literal(args[0])!=='canvas')fail('Solo createElement("canvas") está incluido en este perfil ampliado.',x.line);
+        }else if(kind==='element'&&key==='toDataURL'){count(0);if(x.callee.obj.k!=='name'||!canvasAliases.has(x.callee.obj.name))fail('toDataURL requiere un canvas reconocido.',x.line);}
+        else if(kind==='element'&&key==='getContext'&&literal(args[0])==='webgl'){
+          count(1);if(!incompatibleWebGL.has(x))fail('WebGL solo se reconoce como consulta incompatible de un canvas 2D ya abierto.',x.line);
+        }else if(kind==='context'&&extendedCanvasMethods.has(key)){
+          if(key==='createLinearGradient'||key==='getImageData')count(4);
+          else if(key==='createRadialGradient')count(6);
+          else if(key==='createImageData')count(2);
+          else if(key==='getTransform')count(0);
+          else if(key==='drawImage'){count(3,5,9);if(kindExpr(args[0])!=='element'||args[0]?.k!=='name'||!canvasAliases.has(args[0].name))fail('drawImage requiere un canvas conocido.',x.line);objectArg=0;}
+          else if(key==='putImageData'){count(3,7);if(kindExpr(args[0])!=='imageData')fail('putImageData requiere ImageData conocido.',x.line);objectArg=0;}
+        }else if(kind==='gradient'&&key==='addColorStop'){count(2);if(literal(args[1])===null)fail('Gradiente requiere color literal.',x.line);}
+        else if(kind==='pixelData'&&key==='set'){count(1,2);if(args[0]?.k!=='arr'||args[0].items.length>4096||args[0].items.some((v:any)=>v.spread||v.hueco))fail('ImageData.set requiere arreglo denso y acotado.',x.line);}
+        else validateHostCall(kind,key,args,x.line,false);
+        if(args.some((arg:any,i:number)=>i!==objectArg&&kindExpr(arg)!=='other'))fail('Argumento de objeto DOM/Canvas no incluido',x.line);
       }
     }
     if(x.k==='assign'||x.k==='upd'){
       const target=x.k==='assign'?x.target:x.e;
+      if(x.k==='assign'&&target?.k==='member'&&kindExpr(target.obj)==='context'&&['fillStyle','strokeStyle'].includes(target.prop?.v)&&kindExpr(x.value)==='gradient'){if(target.obj.k!=='name'||x.value.k!=='name'||gradientOwners.get(x.value.name)!==target.obj.name)fail('Gradiente de otro contexto no incluido.',x.line);}
       if(target?.k==='name'&&(!declared.has(target.name)||hostKinds.has(target.name)||loopValues.has(target.name)))fail('Reasignación global o de nodo DOM no incluida: '+target.name,x.line);
-      if(target?.k==='member'&&kindExpr(target.obj)!=='other'&&(kindExpr(target.obj)==='event'||!hostProperty(kindExpr(target.obj),target.prop?.v)))fail('Propiedad DOM no editable',x.line);
+      if(target?.k==='member'&&kindExpr(target.obj)!=='other'&&(['event','imageData','matrix','pixelData'].includes(kindExpr(target.obj))||!hostProperty(kindExpr(target.obj),target.prop?.v)))fail('Propiedad DOM no editable',x.line);
     }
     if(x.k==='new'&&(x.callee?.k!=='name'||!['Promise','Error','TypeError','RangeError','ReferenceError'].includes(x.callee.name)))fail('Constructor JavaScript no incluido',x.line);
     if(x.k==='this'||x.k==='super')fail('Construcción JavaScript no incluida',x.line);

@@ -5,6 +5,7 @@ do
   local J = J
   local origProp, origWrite, origMet = J.prop, J.escribe, J.met
   local known = setmetatable({}, {__mode='k'})
+  local opened2D = setmetatable({}, {__mode='k'})
   known[nativeDocument]='document'
   local readable={textContent=true,id=true,className=true,value=true}
   -- Replaced during build from the shared native Lua Canvas capability profile.
@@ -30,9 +31,9 @@ do
     if t~='string' and t~='number' and t~='boolean' then error('El perfil solo permite valores DOM escalares.') end
     return J.String(v)
   end
-  local function remember(v)
+  local function remember(v,kind)
     if v==nil then return J.NULO end
-    known[v]='element'; return v
+    known[v]=kind or 'element'; return v
   end
   function J.prop(o,k)
     if type(o)~='userdata' then return origProp(o,k) end
@@ -49,13 +50,29 @@ do
         return target
       end
     end
-    if known[o]=='context' and canvasProps[k] then return o[k] end
+    if known[o]=='imageData' then
+      if k=='width' or k=='height' then return o[k] end
+      if k=='data' then return remember(o.data,'pixelData') end
+    end
+    if known[o]=='pixelData' then
+      if k=='length' then return o.length end
+      if type(k)=='number' and k%1==0 then if k<0 or k>=o.length then return nil end;return o:get(k) end
+    end
+    if known[o]=='matrix' and (k=='a' or k=='b' or k=='c' or k=='d' or k=='e' or k=='f' or k=='is2D') then return o[k] end
+    if known[o]=='context' and canvasProps[k] then
+      local v=o[k]
+      if (k=='fillStyle' or k=='strokeStyle') and type(v)=='userdata' then return remember(v,'gradient') end
+      return v
+    end
     if known[o]=='element' and (readable[k] or isCanvas(o) and (k=='width' or k=='height')) then return o[k] end
     error('Propiedad DOM fuera del perfil de conversión: '..tostring(k))
   end
   function J.escribe(o,k,v)
     if type(o)~='userdata' then return origWrite(o,k,v) end
-    if known[o]=='context' and canvasProps[k] then o[k]=canvasValue(v,canvasProps[k]);return v end
+    if known[o]=='context' and canvasProps[k] then
+      if (k=='fillStyle' or k=='strokeStyle') and known[v]=='gradient' then o[k]=v else o[k]=canvasValue(v,canvasProps[k]) end
+      return v
+    end
     if isCanvas(o) and (k=='width' or k=='height') then o[k]=canvasValue(v,'number');return v end
     if known[o]=='element' and readable[k] then o[k]=stringValue(v);return v end
     error('Propiedad DOM no editable en el perfil: '..tostring(k))
@@ -64,14 +81,49 @@ do
     if type(o)~='userdata' then return origMet(o,k) end
     local kind=known[o]
     if kind=='document' and k=='getElementById' then return function(self,id) return remember(self:getElementById(stringArg(id))) end end
+    if kind=='document' and k=='createElement' then return function(self,tag) if tag~='canvas' then error('Solo canvas está incluido en este perfil.') end;return remember(self:createElement(tag)) end end
     if kind=='document' and k=='querySelector' then return function(self,selector) return remember(self:querySelector(stringArg(selector))) end end
     if kind=='element' and k=='setAttribute' then return function(self,key,value) self:setAttribute(attr(self,key),stringValue(value)) end end
     if kind=='element' and k=='getAttribute' then return function(self,key) return self:getAttribute(attr(self,key)) or J.NULO end end
     if kind=='element' and k=='getContext' and isCanvas(o) then
       return function(self,mode,...)
-        if mode~='2d' or select('#',...)~=0 then error('Solo Canvas 2D está incluido en la conversión.') end
+        if select('#',...)~=0 then error('Opciones de contexto fuera del perfil.') end
+        if mode=='webgl' and opened2D[self] then return J.NULO end
+        if mode~='2d' then error('Solo Canvas 2D está incluido en la conversión.') end
         local c=self:getContext('2d'); if c==nil then return J.NULO end
-        known[c]='context';return c
+        opened2D[self]=true;known[c]='context';return c
+      end
+    end
+    if kind=='element' and k=='toDataURL' and isCanvas(o) then
+      return function(self,...) if select('#',...)~=0 then error('Solo exportación PNG sin opciones.') end;return self:toDataURL() end
+    end
+    if kind=='context' and (k=='createLinearGradient' or k=='createRadialGradient') then
+      return function(self,...) local n=select('#',...);if n~=(k=='createLinearGradient' and 4 or 6) then error('Número de argumentos de gradiente inválido.') end;local args={...};for i=1,n do args[i]=canvasValue(args[i],'number') end;return remember(self[k](self,table.unpack(args,1,n)),'gradient') end
+    end
+    if kind=='gradient' and k=='addColorStop' then
+      return function(self,offset,color) self:addColorStop(canvasValue(offset,'number'),stringArg(color)) end
+    end
+    if kind=='context' and k=='drawImage' then
+      return function(self,source,...) if known[source]~='element' or not isCanvas(source) then error('drawImage requiere canvas conocido.') end;local n=select('#',...);if n~=2 and n~=4 and n~=8 then error('Argumentos drawImage inválidos.') end;local args={...};for i=1,n do args[i]=canvasValue(args[i],'number') end;self:drawImage(source,table.unpack(args,1,n)) end
+    end
+    if kind=='context' and (k=='createImageData' or k=='getImageData') then
+      return function(self,...) local n=select('#',...);if n~=(k=='createImageData' and 2 or 4) then error('Argumentos ImageData inválidos.') end;local args={...};for i=1,n do args[i]=canvasValue(args[i],'number') end;return remember(self[k](self,table.unpack(args,1,n)),'imageData') end
+    end
+    if kind=='context' and k=='putImageData' then
+      return function(self,data,...) if known[data]~='imageData' then error('putImageData requiere ImageData conocido.') end;local n=select('#',...);if n~=2 and n~=6 then error('Argumentos putImageData inválidos.') end;local args={...};for i=1,n do args[i]=canvasValue(args[i],'number') end;self:putImageData(data,table.unpack(args,1,n)) end
+    end
+    if kind=='context' and k=='getTransform' then return function(self,...) if select('#',...)~=0 then error('getTransform no acepta argumentos.') end;return remember(self:getTransform(),'matrix') end end
+    if kind=='pixelData' and k=='set' then
+      return function(self,values,offset)
+        local n=J.prop(values,'length');if type(n)~='number' or n<0 or n>4096 or n%1~=0 then error('Presupuesto de transferencia ImageData excedido.') end
+        local result={}
+        for i=0,n-1 do
+          local v=J.num(J.prop(values,i))
+          if v~=v or v<=0 then v=0 elseif v>=255 then v=255 else local f=math.floor(v);local d=v-f;v=d>0.5 and f+1 or d<0.5 and f or f%2==0 and f or f+1 end
+          result[i+1]=v
+        end
+        local at=offset==nil and 0 or J.num(offset);if at~=math.floor(at) or at<0 then error('Desplazamiento ImageData inválido.') end
+        self:set(result,at)
       end
     end
     if kind=='context' and canvasMethods[k] then

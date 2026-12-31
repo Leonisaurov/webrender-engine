@@ -1,7 +1,7 @@
 name: Aurora Pages preview
 on:
   push:
-    branches: [preview/github-pages, preview/devtools-qualification, preview/converter-qualification, preview/native-lua-canvas-qualification, preview/canvas-converter-qualification, preview/readable-converter-qualification, preview/async-readable-qualification, preview/comparison-scroll-qualification, preview/nebula-filter-qualification, preview/comparison-painter-qualification, preview/readable-methods-qualification, preview/readable-parameters-qualification, preview/readable-signed64-qualification, preview/readable-game-semantics-qualification, preview/game-converter-cumulative-qualification, preview/comparison-project-copy-qualification, preview/comparison-media-event-qualification, preview/comparison-bundle-cumulative-qualification]
+    branches: [preview/github-pages, preview/devtools-qualification, preview/converter-qualification, preview/native-lua-canvas-qualification, preview/canvas-converter-qualification, preview/readable-converter-qualification, preview/async-readable-qualification, preview/comparison-scroll-qualification, preview/nebula-filter-qualification, preview/comparison-painter-qualification, preview/readable-methods-qualification, preview/readable-parameters-qualification, preview/readable-signed64-qualification, preview/readable-game-semantics-qualification, preview/game-converter-cumulative-qualification, preview/comparison-project-copy-qualification, preview/comparison-media-event-qualification, preview/comparison-bundle-cumulative-qualification, preview/comparison-canvas-cumulative-qualification]
   workflow_dispatch:
 permissions:
   contents: read
@@ -88,6 +88,21 @@ jobs:
         with:
           name: aurora-ritual-bundle
           path: artifacts/ritual-bundle
+          if-no-files-found: warn
+      - name: Native Lua Canvas typed objects, pixels, bounds and rAF
+        if: ${{ !cancelled() && steps.pages_build.outcome == 'success' }}
+        run: |
+          export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
+          mkdir -p artifacts/native-lua-canvas-objects
+          set -o pipefail
+          node tests/lua-bindings.mjs 2>&1 | tee artifacts/native-lua-canvas-objects/idl.log
+          node tests/pages-native-lua-canvas-objects-smoke.mjs 2>&1 | tee artifacts/native-lua-canvas-objects/log.txt
+      - name: Retain native Lua Canvas object diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-lua-canvas-objects
+          path: artifacts/native-lua-canvas-objects
           if-no-files-found: warn
       - name: Readable conversion in actual Playground guests
         if: ${{ !cancelled() && steps.pages_build.outcome == 'success' }}

@@ -1,6 +1,7 @@
 // Lua page scripts execute in the official Lua 5.4.9 C VM compiled to Wasm.
 // The vendored Seis Tonos interpreter remains a differential reference only.
 import { LuaCanvas2DState } from './canvas2d';
+import { LUA_CANVAS_MAX_PIXEL_SEQUENCE } from '../graphics/lua-canvas2d-profile';
 import { EngineEvent, EngineHashChangeEvent, EnginePopStateEvent, dispatchEvent as dispatchDomEvent } from '../events/events';
 import { DomNode, Element } from '../dom/nodes';
 import { MAX_DOM_TRAVERSAL_NODES } from '../dom/limits';
@@ -2202,6 +2203,18 @@ export class LuaScriptRuntime implements LuaBindingContext {
           return Number(module._lua_tonumberx(state, index, 0));
         }
         throw new Error('History state supports only null, strings, booleans and finite numbers');
+      case 'CanvasStyle':
+        if(luaType===LUA_TSTRING)return this.readLuaString(state,index,8192)??'';
+        return this.readHostObject(state,index,'CanvasGradient');
+      case 'CanvasPixelSequence': {
+        if(luaType!==LUA_TTABLE)throw new Error('expected dense Lua PixelData sequence');
+        const length=module._lua_rawlen(state,index);if(length>LUA_CANVAS_MAX_PIXEL_SEQUENCE)throw new Error('Lua PixelData sequence exceeds transfer budget');
+        const top=module._lua_gettop(state),values:number[]=[];
+        try{for(let i=1;i<=length;i++){module._lua_rawgeti(state,index,BigInt(i));if(module._lua_type(state,-1)!==LUA_TNUMBER)throw new Error('PixelData sequence requires finite numeric entries');const value=this.readLuaArgument(state,-1,'any');if(typeof value!=='number'||!Number.isFinite(value))throw new Error('PixelData sequence requires finite numeric entries');values.push(value);module._lua_settop(state,top);}}finally{module._lua_settop(state,top);}
+        return values;
+      }
+      case 'HTMLCanvasElement':case 'CanvasImageData':case 'CanvasGradient':
+        return this.readHostObject(state,index,type);
       case 'DOMString':
         return this.formatLuaValue(state, index, maxStringBytes);
       case 'boolean':
@@ -2351,6 +2364,7 @@ export class LuaScriptRuntime implements LuaBindingContext {
     const handleId = module.HEAPU32[pointer >>> 2];
     const value = this.objectsByHandle.get(handleId);
     if (!value) throw new Error('Aurora userdata handle has expired');
+    if(expectedInterface&&['HTMLCanvasElement','CanvasRenderingContext2D','CanvasGradient','CanvasImageData','CanvasPixelData','CanvasMatrix'].includes(expectedInterface)&&interfaceForHost(value)?.name!==expectedInterface)throw new Error('expected '+expectedInterface+' userdata');
     if (expectedInterface === 'Node' && !(value instanceof DomNode)) throw new Error('expected Node userdata');
     if (expectedInterface === 'Element' && !(value instanceof Element)) throw new Error('expected Element userdata');
     if (expectedInterface === 'Event' && !(value instanceof EngineEvent)) throw new Error('expected Event userdata');

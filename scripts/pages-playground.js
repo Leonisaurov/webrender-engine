@@ -13,7 +13,7 @@ const selection=document.getElementById('play-example');
 const legacyStorageKey='aurora-playground-draft-v1';
 const workspaceKey='aurora-playground-workspace-v2';
 let codeEditor=null;
-let projectLanguage='lua',projectRuntime='plain',projectStrategy='original',projectComparison=null,converting=false;
+let projectLanguage='lua',projectRuntime='plain',projectStrategy='original',projectComparison=null,projectExternal=null,converting=false;
 const comparisonPath=/^target\/(?:[\w-]+\/)*[\w.-]+\.html?$/i;
 const comparisonSlot='<!-- AURORA_COMPARISON_SCRIPT_SLOT -->';
 const bundleFile=document.getElementById('play-bundle-file'),bundleWrap=document.getElementById('play-bundle-wrap');
@@ -193,10 +193,10 @@ end
 print("Constelaciones listas")`}
 };
 const languages=Object.keys(fields);
-function normalized(data){const runtime=data.runtime??'plain';return {html:data.html,css:data.css,lua:data.lua??'',javascript:data.javascript??'',language:data.language??'lua',runtime,strategy:data.strategy??(runtime==='plain'?'original':'fidelity'),comparison:data.comparison??null,bundle:Array.isArray(data.bundle)?cloneBundle(data.bundle):data.bundle??null};}
-function values(){const bundle=currentBundle();return {...Object.fromEntries(languages.map(k=>[k,fields[k].value])),...(bundle?{lua:bundle[0].source}:{}),language:projectLanguage,runtime:projectRuntime,strategy:projectStrategy,comparison:projectComparison,bundle};}
-const validCode=data=>{if(!data)return false;const n=normalized(data);return languages.every(k=>typeof n[k]==='string'&&n[k].length<=(k==='javascript'&&n.runtime==='luahost'&&n.strategy==='fidelity'&&n.language==='javascript'?LUA_FIDELITY_RESULT_LIMIT:100000))&&validBundle(n.bundle)&&(n.bundle===null||n.language==='lua'&&n.runtime==='plain'&&n.strategy==='original'&&n.comparison==='target/lua-polyglot.html'&&n.lua===n.bundle[0].source&&n.javascript==='')&&(n.comparison===null||typeof n.comparison==='string'&&comparisonPath.test(n.comparison))&&['lua','javascript'].includes(n.language)&&((n.runtime==='plain'&&['original','readable'].includes(n.strategy))||(n.strategy==='fidelity'&&(n.language==='lua'?['jsrt','jsrt-async'].includes(n.runtime):n.runtime==='luahost')));};
-const sameCode=(a,b)=>!!a&&!!b&&[...languages,'language','runtime','strategy','comparison'].every(k=>normalized(a)[k]===normalized(b)[k])&&JSON.stringify(normalized(a).bundle)===JSON.stringify(normalized(b).bundle);
+function normalized(data){const runtime=data.runtime??'plain';return {html:data.html,css:data.css,lua:data.lua??'',javascript:data.javascript??'',language:data.language??'lua',runtime,strategy:data.strategy??(runtime==='plain'?'original':'fidelity'),comparison:data.comparison??null,externalScript:data.externalScript??null,bundle:Array.isArray(data.bundle)?cloneBundle(data.bundle):data.bundle??null};}
+function values(){const bundle=currentBundle();return {...Object.fromEntries(languages.map(k=>[k,fields[k].value])),...(bundle?{lua:bundle[0].source}:{}),language:projectLanguage,runtime:projectRuntime,strategy:projectStrategy,comparison:projectComparison,externalScript:projectExternal,bundle};}
+const validCode=data=>{if(!data)return false;const n=normalized(data);return languages.every(k=>typeof n[k]==='string'&&n[k].length<=(k==='javascript'&&n.runtime==='luahost'&&n.strategy==='fidelity'&&n.language==='javascript'?LUA_FIDELITY_RESULT_LIMIT:100000))&&(n.externalScript===null||n.externalScript==='graphics-demo.js'&&n.comparison==='target/graphics-demo.html'&&n.language==='javascript'&&n.runtime==='plain'&&n.strategy==='original')&&validBundle(n.bundle)&&(n.bundle===null||n.language==='lua'&&n.runtime==='plain'&&n.strategy==='original'&&n.comparison==='target/lua-polyglot.html'&&n.lua===n.bundle[0].source&&n.javascript==='')&&(n.comparison===null||typeof n.comparison==='string'&&comparisonPath.test(n.comparison))&&['lua','javascript'].includes(n.language)&&((n.runtime==='plain'&&['original','readable'].includes(n.strategy))||(n.strategy==='fidelity'&&(n.language==='lua'?['jsrt','jsrt-async'].includes(n.runtime):n.runtime==='luahost')));};
+const sameCode=(a,b)=>!!a&&!!b&&[...languages,'language','runtime','strategy','comparison','externalScript'].every(k=>normalized(a)[k]===normalized(b)[k])&&JSON.stringify(normalized(a).bundle)===JSON.stringify(normalized(b).bundle);
 const ownExample=id=>Object.prototype.hasOwnProperty.call(examples,id);
 let drafts=[];
 let active='runes';
@@ -285,7 +285,7 @@ function updateProjectControls(){
 }
 function setValues(data){
   const n=normalized(data);
-  switching=true;projectLanguage=n.language;projectRuntime=n.runtime;projectStrategy=n.strategy;projectComparison=n.comparison;projectBundle=cloneBundle(n.bundle);bundleIndex=0;
+  switching=true;projectLanguage=n.language;projectRuntime=n.runtime;projectStrategy=n.strategy;projectComparison=n.comparison;projectExternal=n.externalScript;projectBundle=cloneBundle(n.bundle);bundleIndex=0;
   try{for(const key of languages)fields[key].value=n[key];if(projectBundle)fields.lua.value=projectBundle[0].source;refreshBundleFiles();codeEditor?.replaceAll();if(codeEditor)updateProjectControls();}
   finally{switching=false;}
 }
@@ -312,7 +312,7 @@ async function compose(execute=true,code=values()) {
       prelude=await response.text();
       if(prelude.length>500000||/<\/script\b/i.test(prelude))throw new Error('Adaptador de conversión inválido.');
     }
-    scripts=scriptTag(prelude?prelude+'\n'+script:script);
+    scripts=code.externalScript?'<script src="'+code.externalScript+'"></script>':scriptTag(prelude?prelude+'\n'+script:script);
   }
   if(code.comparison){
     // Source-copy script insertion stays at the exact original script position.
@@ -340,7 +340,8 @@ async function render(execute){
   try{
     const source=await compose(execute,code);
     const overrides=execute&&code.bundle?Object.fromEntries(code.bundle.filter(e=>e.path).map(e=>[e.path,e.source])):null;
-    await window.__auroraRunPlayground(source,execute?code.language:'static',code.comparison,overrides);
+    const jsOverrides=execute&&code.externalScript?{[code.externalScript]:code.javascript}:null;
+    await window.__auroraRunPlayground(source,execute?code.language:'static',code.comparison,overrides,jsOverrides);
     const errors=window.__ENGINE__?.consoleEntries?.filter(entry=>entry.level==='error').length||0;
     state.textContent=errors?'Consulta la consola':!execute?'Vista sin scripts · pulsa Ejecutar':persisted?'Listo · '+(code.language==='lua'?'Lua':'JavaScript'):'Listo · borradores en memoria';
   }catch(error){state.textContent=error.message||'Error';}
@@ -459,7 +460,7 @@ document.getElementById('play-fit').addEventListener('click',()=>{
 });
 document.getElementById('play-export').addEventListener('click',async()=>{
   try {
-    if(projectBundle)throw new Error('El proyecto tiene archivos externos editables. Convierte la copia antes de exportar un único HTML.');
+    if(projectBundle||projectExternal)throw new Error('El proyecto tiene archivos externos editables. Convierte la copia antes de exportar un único HTML.');
     const url=URL.createObjectURL(new Blob([await compose()],{type:'text/html'}));
     const a=document.createElement('a');a.href=url;a.download='aurora-playground.html';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
   }catch(error){state.textContent=error.message;}

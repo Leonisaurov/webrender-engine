@@ -927,7 +927,7 @@ export class RenderEngine {
     return true;
   }
 
-  async loadDocument(html: string, url: string = 'about:blank', options: { signal?: AbortSignal; luaSourceOverrides?: Readonly<Record<string,string>> } = {}): Promise<void> {
+  async loadDocument(html: string, url: string = 'about:blank', options: { signal?: AbortSignal; luaSourceOverrides?: Readonly<Record<string,string>>; javascriptSourceOverrides?: Readonly<Record<string,string>> } = {}): Promise<void> {
     // Host-supplied editable comparison sources only. No guest API can set
     // these overrides, and normal navigation/Android loading uses none.
     const overrides = new Map<string,string>();
@@ -944,6 +944,18 @@ export class RenderEngine {
         bytes+=new TextEncoder().encode(source).byteLength;
         if(bytes>192000)throw new Error('Lua source override size exceeded.');
         overrides.set(resolved.href,source);
+      }
+    }
+    const jsOverrides = new Map<string,string>();
+    if(options.javascriptSourceOverrides){
+      if(!this.pageScripting.javascript||!/^https?:$/.test(new URL(url).protocol))throw new Error('JavaScript source overrides require an explicit native JS document.');
+      const root=new URL('.',url),rows=Object.entries(options.javascriptSourceOverrides);let bytes=0;
+      if(rows.length>16)throw new Error('JavaScript source override count exceeded.');
+      for(const [name,source] of rows){
+        if(!/^[\w-]+\.js$/i.test(name)||typeof source!=='string')throw new Error('Invalid JavaScript source override path.');
+        const resolved=new URL(name,root);if(resolved.origin!==root.origin||!resolved.pathname.startsWith(root.pathname))throw new Error('JavaScript source override escaped the document directory.');
+        bytes+=new TextEncoder().encode(source).byteLength;if(bytes>192000)throw new Error('JavaScript source override size exceeded.');
+        jsOverrides.set(resolved.href,source);
       }
     }
     this.documentGeneration++;
@@ -1086,6 +1098,7 @@ export class RenderEngine {
       if (src) {
         const resolved = this.resources.resolveUrl(src, url);
         try {
+          if (!isLua && type!=='module' && jsOverrides.has(resolved)) {this.runScript(jsOverrides.get(resolved)!,resolved,false,script);continue;}
           if (isLua && overrides.has(resolved)) {
             await this.runLuaScript(overrides.get(resolved)!, resolved);
             continue;

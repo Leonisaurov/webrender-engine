@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {mkdtemp,symlink,rm,mkdir,readFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
+import {PNG} from 'pngjs';
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 import pw from './cdp.mjs';
@@ -15,9 +16,9 @@ try {
  for(let i=0;i<50;i++){try{if((await fetch(base)).ok)break;}catch{}await new Promise(r=>setTimeout(r,100));}
  const manifest=await (await fetch(base+'assets/pages-comparison-projects.json')).json();
  assert.equal(manifest.schema,1);assert.equal(manifest.entries.length,22);
- assert.deepEqual(manifest.entries.filter(x=>x.status==='copy').map(x=>x.path),['target/graphics-damage-combined.html','target/lua-grimorio.html','target/lua-polyglot.html','target/media-test/index.html']);
+ assert.deepEqual(manifest.entries.filter(x=>x.status==='copy').map(x=>x.path),['target/graphics-damage-combined.html','target/graphics-demo.html','target/lua-grimorio.html','target/lua-polyglot.html','target/media-test/index.html']);
  assert.equal(manifest.entries.filter(x=>x.status==='static').length,8);
- assert.equal(manifest.entries.filter(x=>x.status==='blocked').length,10);
+ assert.equal(manifest.entries.filter(x=>x.status==='blocked').length,9);
  for(const row of manifest.entries){
    const source=await (await fetch(base+row.path)).text();assert.equal(sha(source),row.sha256,row.path);
    if(row.status==='copy'){
@@ -33,7 +34,8 @@ try {
        }
      }else{
        assert.equal(row.scripts.length,1);assert.equal(sha(p[p.language]),row.scripts[0].sha256);
-       original=p.html.replace('<!-- AURORA_COMPARISON_SCRIPT_SLOT -->',()=>'<script'+(p.language==='lua'?' type="text/lua"':'')+'>'+p[p.language]+'</script>');
+       if(p.externalScript){const bytes=await(await fetch(new URL(p.externalScript,base+row.path))).text();assert.equal(bytes,p[p.language]);original=p.html.replace('<!-- AURORA_COMPARISON_SCRIPT_SLOT -->',()=>'<script src="'+p.externalScript+'"></script>');}
+       else original=p.html.replace('<!-- AURORA_COMPARISON_SCRIPT_SLOT -->',()=>'<script'+(p.language==='lua'?' type="text/lua"':'')+'>'+p[p.language]+'</script>');
      }
      assert.equal(original,source,'exact source reconstruction '+row.path);
    }else assert.ok(!row.project&&row.note);
@@ -69,7 +71,7 @@ try {
  await page.goto(url,{waitUntil:'domcontentloaded'});await staticReady();let original=await stat();
  const row=manifest.entries.find(x=>x.path===rune);assert.equal(original.html,row.project.html);assert.equal(original.lua,row.project.lua);assert.equal(original.base,base+rune);assert.deepEqual(original.mode,{lua:false,javascript:false});assert.equal(await attr('rune','data-ready'),null);
  const js=await compareRun('javascript');assert.equal(js.html,original.html);assert.equal(js.base,base+rune);assert.notEqual(js.selection,original.selection);
- assert.deepEqual(js.drafts.find(x=>x.id===original.selection).code,{...row.project,bundle:null});
+ assert.deepEqual(js.drafts.find(x=>x.id===original.selection).code,{...row.project,bundle:null,externalScript:null});
  await click('play-run');await ready();assert.equal(await attr('rune','data-ready'),'yes');await guestClick('summon');await wait(()=>window.__ENGINE__.document.getElementById('count').textContent==='Invocaciones: 1');
  assert.equal(await val('rune'),'Luz de la luna');assert.deepEqual((await stat()).errors,[]);
  await page.screenshot({path:proof+'/comparison-grimorio-js.png'});
@@ -127,6 +129,7 @@ try {
  await page.send('Emulation.setDeviceMetricsOverride',{width:1300,height:920,deviceScaleFactor:1,mobile:false});await wait(()=>innerWidth===1300);
  console.log('COMPARISON_RITUAL_NARROW_VISIBLE_FOUR_CONTROLS_OK',JSON.stringify(bundleNarrow));
 
+
  for(let i=0;i<3;i++){await choose('play-bundle-file',String(i));assert.equal((await stat()).lua,ritualRow.project.bundle[i].source);}
  await choose('play-bundle-file','1');
  const edited=ritualRow.project.bundle[1].source.replace('Buen comienzo. Cierra un paso más para preparar tu bloque.','Edición de prueba del módulo local.');
@@ -147,6 +150,32 @@ try {
  assert.match(await val('timer-state'),/Pausa completa/);assert.deepEqual((await stat()).errors,[]);
  await page.screenshot({path:proof+'/comparison-ritual-js.png'});
  console.log('COMPARISON_RITUAL_EDITED_MODULE_NATIVE_LUA_JS_DCL_STORAGE_TIMER_OK');
+ // The actual extended graphics script is copied from its external file,
+ // runs as a classic script with the original URL, then through native Lua.
+ const graphics='target/graphics-demo.html',graphicsUrl=await link(graphics);const graphicsRow=manifest.entries.find(x=>x.path===graphics);
+ await page.goto(graphicsUrl,{waitUntil:'domcontentloaded'});await staticReady();let graphicOriginal=await stat();assert.equal(graphicOriginal.javascript,graphicsRow.project.javascript);assert.equal(graphicOriginal.base,base+graphics);assert.deepEqual(graphicOriginal.mode,{lua:false,javascript:false});
+ await click('play-run');await ready();await wait(()=>window.__ENGINE__.scriptRuntime.evalScript('animFrames')===5);
+ const graphicalBaseline=await page.evaluate(()=>{const e=window.__ENGINE__;return {checks:e.scriptRuntime.evalScript('checks'),png:e.scriptRuntime.evalScript('canvas.toDataURL()')}});
+ assert.deepEqual(graphicalBaseline.checks.read,[233,93,112,255]);assert.deepEqual(graphicalBaseline.checks.pixel,[0,255,0,255]);assert.equal(graphicalBaseline.checks.identity,true);assert.equal(graphicalBaseline.checks.unsupported,true);assert.equal(graphicalBaseline.checks.exported,true);
+ await choose('play-convert-strategy','fidelity');await click('play-convert');await staticReady();const graphicLua=await stat();assert.equal(graphicLua.language,'lua');assert.equal(graphicLua.base,base+graphics);assert.deepEqual(graphicLua.mode,{lua:false,javascript:false});assert.equal(graphicLua.drafts.find(x=>x.id===graphicOriginal.selection).code.javascript,graphicsRow.project.javascript);
+ await click('play-run');await ready();
+ const luaRead=source=>page.evaluate(async source=>{const e=window.__ENGINE__,count=e.consoleEntries.length;await e.evaluateConsole('lua',source);return e.consoleEntries.slice(count).map(x=>x.parts.map(String).join(' ')).join('\n');},source);
+ let frameCount;for(let i=0;i<40;i++){frameCount=await luaRead("print('FRAME',animFrames)");if(/FRAME\s+5/.test(frameCount))break;await new Promise(r=>setTimeout(r,50));}
+ assert.match(frameCount,/FRAME\s+5/);
+ const values=await luaRead('local r=J.prop(checks,"read");local p=J.prop(checks,"pixel");local t=J.prop(checks,"transform");print("CHECK",J.prop(r,0),J.prop(r,1),J.prop(r,2),J.prop(r,3),J.prop(p,0),J.prop(p,1),J.prop(p,2),J.prop(p,3),J.prop(checks,"identity"),J.prop(checks,"unsupported"),J.prop(checks,"exported"),J.prop(t,"a"),J.prop(t,"b"),J.prop(t,"c"),J.prop(t,"d"),J.prop(t,"e"),J.prop(t,"f"))');
+ assert.match(values,/CHECK\s+233\s+93\s+112\s+255\s+0\s+255\s+0\s+255\s+true\s+true\s+true\s+1(?:\.0)?\s+0(?:\.0)?\s+0(?:\.0)?\s+1(?:\.0)?\s+0(?:\.0)?\s+0(?:\.0)?/);
+ const outPNG=await luaRead('print(canvas:toDataURL())');const match=outPNG.match(/data:image\/png;base64,([A-Za-z0-9+/=]+)/);assert.ok(match,'Native Lua PNG export');
+ const first=PNG.sync.read(Buffer.from(graphicalBaseline.png.split(',')[1],'base64')),second=PNG.sync.read(Buffer.from(match[1],'base64'));assert.equal(second.width,first.width);assert.equal(second.height,first.height);assert.deepEqual(second.data,first.data,'native JS/Lua exact Canvas 2D final pixels');
+ assert.deepEqual((await stat()).errors,[]);await page.screenshot({path:proof+'/comparison-graphics-lua.png'});
+ console.log('COMPARISON_GRAPHICS_EXACT_EXTERNAL_SCRIPT_NATIVE_LUA_5_RAF_PIXEL_PARITY_OK',sha(first.data));
+ const deniedGraphics=await page.evaluate(async()=>{const cases=[
+  "var c=document.createElement('canvas');c.getContext('webgl');var g=c.getContext('2d');",
+  "var c=document.createElement('canvas');var g=c.getContext('2d');var d=document.getElementById('img');g.drawImage(d,0,0);",
+  "var a=document.createElement('canvas');var b=document.createElement('canvas');var x=a.getContext('2d');var y=b.getContext('2d');var z=x.createLinearGradient(0,0,1,1);y.fillStyle=z;"
+ ];return Promise.all(cases.map(source=>new Promise(resolve=>{const w=new Worker('assets/pages-converter-worker.js',{type:'module'});w.onmessage=e=>{w.terminate();resolve(e.data);};w.postMessage({from:'javascript',strategy:'fidelity',source});})));});
+ assert.ok(deniedGraphics.every(x=>!x.ok));assert.match(deniedGraphics[0].message,/WebGL/);assert.match(deniedGraphics[1].message,/drawImage/);assert.match(deniedGraphics[2].message,/Gradiente/);
+
+
  const before=(await stat()).drafts.length;
  const blocked=await link('target/graphics-webgl.html');await page.goto(blocked,{waitUntil:'domcontentloaded'});await staticReady();const st=await stat();assert.equal(st.drafts.length,before);assert.match(st.note,/WebGL.*bindings nativos/);assert.deepEqual(st.mode,{lua:false,javascript:false});
  const unknown=base+'playground.html?comparison='+encodeURIComponent('https://example.invalid/foreign.html');await page.goto(unknown,{waitUntil:'domcontentloaded'});await staticReady();assert.match((await stat()).note,/no pertenece al inventario/);assert.equal((await stat()).drafts.length,before);

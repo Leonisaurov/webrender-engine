@@ -28,7 +28,7 @@ import type { LuaValue } from './vendor/seis-tonos/luaValues';
 import { ClientRectGeometry, createGeometryBudgetContext, DEFAULT_GEOMETRY_BUDGET, type ClientRect, type GeometryBudget } from '../layout/client-rects';
 type DOMRectReadOnlySnapshot = ClientRect & { x?: number; y?: number; top?: number; right?: number; bottom?: number; left?: number };
 import { innerTextFor } from '../layout/inner-text';
-import { LuaCanvas2DContext, type LuaCanvas2DState } from './canvas2d';
+import { LuaCanvas2DContext, LuaCanvasGradient, LuaCanvasImageData, LuaCanvasPixelData, LuaCanvasMatrix, type LuaCanvas2DState } from './canvas2d';
 import { CANVAS_METHODS, CANVAS_PROPS } from '../graphics/lua-canvas2d-profile';
 import { notifyDocumentCanvasAttribute } from '../graphics/canvas2d';
 
@@ -380,6 +380,10 @@ export function interfaceForHost(value: unknown): WebIDLInterface | undefined {
   if (value instanceof LuaDOMStringMapFacade) return findInterface('DOMStringMap');
   if (value instanceof Element) return findInterface(value.tagName==='canvas'?'HTMLCanvasElement':'Element');
   if (value instanceof LuaCanvas2DContext) return findInterface('CanvasRenderingContext2D');
+  if (value instanceof LuaCanvasGradient) return findInterface('CanvasGradient');
+  if (value instanceof LuaCanvasImageData) return findInterface('CanvasImageData');
+  if (value instanceof LuaCanvasPixelData) return findInterface('CanvasPixelData');
+  if (value instanceof LuaCanvasMatrix) return findInterface('CanvasMatrix');
   if (value instanceof ClassList) return findInterface('DOMTokenList');
   if (value instanceof InlineStyleDeclaration) return findInterface('CSSStyleDeclaration');
   if (value instanceof StorageArea) return findInterface('Storage');
@@ -448,15 +452,33 @@ function requireCanvasContext(target:unknown): LuaCanvas2DContext {
   return target;
 }
 
+function requireCanvasObject<T>(target:unknown,ctor:new (...args:any[])=>T,name:string):T{if(!(target instanceof ctor))throw new Error('expected '+name+' userdata');return target;}
+
 export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown[], context: LuaBindingContext) => unknown> = {
   'HTMLCanvasElement.width': (target,args,context)=>context.canvas2d.dimension(target,'width',args),
   'HTMLCanvasElement.height': (target,args,context)=>context.canvas2d.dimension(target,'height',args),
   'HTMLCanvasElement.getContext': (target,args,context)=>context.canvas2d.getContext(target,args),
+  'HTMLCanvasElement.toDataURL': (target,args,context)=>context.canvas2d.export(target,args),
   'CanvasRenderingContext2D.canvas': target=>requireCanvasContext(target).canvas,
   ...Object.fromEntries(Object.keys(CANVAS_PROPS).map(name=>['CanvasRenderingContext2D.'+name,
     (target:unknown,args:unknown[]) => requireCanvasContext(target).property(name,args)])),
   ...Object.fromEntries(Object.keys(CANVAS_METHODS).map(name=>['CanvasRenderingContext2D.'+name,
     (target:unknown,args:unknown[]) => requireCanvasContext(target).draw(name,args)])),
+  'CanvasRenderingContext2D.createLinearGradient': (target,args)=>requireCanvasContext(target).gradient('createLinearGradient',args),
+  'CanvasRenderingContext2D.createRadialGradient': (target,args)=>requireCanvasContext(target).gradient('createRadialGradient',args),
+  'CanvasRenderingContext2D.drawImage': (target,args)=>requireCanvasContext(target).drawImage(args[0],args.slice(1)),
+  'CanvasRenderingContext2D.createImageData': (target,args)=>requireCanvasContext(target).createImageData(args),
+  'CanvasRenderingContext2D.getImageData': (target,args)=>requireCanvasContext(target).getImageData(args),
+  'CanvasRenderingContext2D.putImageData': (target,args)=>requireCanvasContext(target).putImageData(args[0],args.slice(1)),
+  'CanvasRenderingContext2D.getTransform': (target,args)=>requireCanvasContext(target).getTransform(args),
+  'CanvasGradient.addColorStop': (target,args)=>requireCanvasObject(target,LuaCanvasGradient,'CanvasGradient').addColorStop(args[0],args[1]),
+  ...Object.fromEntries(['width','height','data'].map(name=>['CanvasImageData.'+name,(target:unknown)=>requireCanvasObject(target,LuaCanvasImageData,'CanvasImageData')[name as 'width'|'height'|'data']])),
+  'CanvasPixelData.length':target=>requireCanvasObject(target,LuaCanvasPixelData,'CanvasPixelData').length,
+  'CanvasPixelData.get':(target,args)=>requireCanvasObject(target,LuaCanvasPixelData,'CanvasPixelData').get(args[0]),
+  'CanvasPixelData.setAt':(target,args)=>requireCanvasObject(target,LuaCanvasPixelData,'CanvasPixelData').setAt(args[0],args[1]),
+  'CanvasPixelData.set':(target,args)=>requireCanvasObject(target,LuaCanvasPixelData,'CanvasPixelData').set(args[0],args[1]),
+  'CanvasPixelData.toArray':(target,args)=>requireCanvasObject(target,LuaCanvasPixelData,'CanvasPixelData').toArray(args[0],args[1]),
+  ...Object.fromEntries(['a','b','c','d','e','f','is2D'].map(name=>['CanvasMatrix.'+name,(target:unknown)=>requireCanvasObject(target,LuaCanvasMatrix,'CanvasMatrix')[name as 'a'|'b'|'c'|'d'|'e'|'f'|'is2D']])),
   'EventTarget.addEventListener': (target, args, context) => {
     context.addEventListener(target, String(args[0] ?? ''), (args[1] ?? null) as LuaValue | null, args[2]);
   },

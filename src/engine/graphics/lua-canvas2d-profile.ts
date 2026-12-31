@@ -1,5 +1,5 @@
 /** Shared bounded Lua/translator Canvas 2D capability profile.
- * No dynamic host access, gradient/image/Path2D objects, WebGL or WebGPU.
+ * Scalar translator profile: no dynamic host access, object/Path2D, WebGL or WebGPU.
  */
 export const CANVAS_METHODS: Readonly<Record<string, { min: number; max: number }>> = Object.freeze({
   fillRect:{min:4,max:4}, clearRect:{min:4,max:4}, strokeRect:{min:4,max:4},
@@ -19,3 +19,9 @@ export const CANVAS_PROPS: Readonly<Record<string,'string'|'number'|'boolean'>> 
   imageSmoothingEnabled:'boolean', imageSmoothingQuality:'string', shadowBlur:'number',
   shadowColor:'string', shadowOffsetX:'number', shadowOffsetY:'number',
 });
+
+// Explicit native typed-object subset. Kept separate from the scalar translator
+// profile so existing conversion adapters cannot accidentally accept objects.
+export const LUA_CANVAS_MAX_IMAGE_PIXELS=16_384;
+export const LUA_CANVAS_MAX_IMAGE_BYTES=2_097_152; // cumulative allocation per document
+export const LUA_CANVAS_MAX_PIXEL_SEQUENCE=4_096; // one dense Lua transfer
