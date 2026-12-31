@@ -1,0 +1,113 @@
+{
+  "schemaVersion": 1,
+  "workstream": "JS-1D.0/1",
+  "qualifiedBaseSha": "8fcc3f17b4af3e30f375fb623f7a76d5a68f193a",
+  "startingSha": "9170dbec0534d3f5959b0bdd0a02389f045c8935",
+  "executableCandidateSha": "a64870dda42041a69d1a72ce9d0893f36fd52d38",
+  "mainSha": "8fcc3f17b4af3e30f375fb623f7a76d5a68f193a",
+  "pullRequest": {
+    "number": 9,
+    "state": "OPEN",
+    "draft": true
+  },
+  "portableAbi": {
+    "workflowRun": 53035835527,
+    "job": 164223694721,
+    "artifact": 18359382689,
+    "conclusion": "success",
+    "quickjs": {
+      "sourceSha": "f1139494d18a2053630c5ed3384a42bb70db3c53",
+      "native": "passed",
+      "wasm": "passed"
+    },
+    "quickjsNg": {
+      "sourceSha": "6ec23107805f2bec02cd06d70eceee037c6095b9",
+      "native": "passed",
+      "wasm": "passed"
+    },
+    "scope": "isolated ABI proof of concept; not linked into production"
+  },
+  "webProduction": {
+    "workflowRun": 53035835527,
+    "job": 164223695032,
+    "artifact": 18360025462,
+    "conclusion": "success",
+    "runtime": "Aurora RenderEngine with production QuickJS WASM",
+    "chromium": "Chrome for Testing 158.0.8127.88 revision 1727472",
+    "workload": "80 DOMTokenList toggles and one getBoundingClientRect per batch; 9 batches per route",
+    "baseline": {
+      "sourceSha": "9170dbec0534d3f5959b0bdd0a02389f045c8935",
+      "p50Ms": 157.2,
+      "p95Ms": 183.9,
+      "samples": 9
+    },
+    "candidate": {
+      "sourceSha": "a64870dda42041a69d1a72ce9d0893f36fd52d38",
+      "p50Ms": 127.0,
+      "p95Ms": 174.6,
+      "samples": 9
+    },
+    "pairedOnSameRunner": true,
+    "result": "shared assertions and trusted input passed; baseline-only runs skip those semantic assertions"
+  },
+  "androidNative": {
+    "workflowRun": 53035843561,
+    "job": 164223162047,
+    "artifact": 18358793009,
+    "conclusion": "failure",
+    "buildAndApkVerification": "passed",
+    "browserRegressions": "passed",
+    "instrumentation": "failed",
+    "observedDiagnostic": "JS-1D native trusted input, shared DOMTokenList, callback exception and job/timer delivery failed: CLASSLIST_READY | JS1D_TIMER_QUEUED",
+    "interpretation": "fixture reached the trusted input handler and queued its timer; native instrumentation did not observe timer completion. Promise/microtask completion and Android benchmark output are unverified.",
+    "pairedAndroidBenchmark": "not-produced"
+  },
+  "focusedChecks": {
+    "inventoryValidationRun": 53035843612,
+    "inventoryValidationJob": 164223162721,
+    "inventoryValidation": "passed",
+    "typecheck": "passed",
+    "domTokenListAssertions": 16,
+    "androidGuestRuntime": "passed",
+    "featureRegressions": "passed",
+    "interactionRegressions": "passed"
+  },
+  "cumulativeRuns": {
+    "core": {
+      "workflowRun": 53035835529,
+      "statusAtRecording": "queued",
+      "completedSuccessfulJobs": 18,
+      "completedFailedJobs": 0,
+      "remainingQueuedJobs": 13
+    },
+    "graphics": {
+      "workflowRun": 53035843562,
+      "conclusion": "success"
+    },
+    "media": {
+      "workflowRun": 53035843569,
+      "conclusion": "success"
+    },
+    "js1c": {
+      "workflowRun": 53035843703,
+      "conclusion": "success"
+    },
+    "test262": {
+      "workflowRun": 53035843598,
+      "conclusion": "failure",
+      "preservedBaseline": "507 passed, 29 failed across 536 variants"
+    },
+    "corePullRequestDuplicate": {
+      "workflowRun": 53035843580,
+      "statusAtRecording": "queued",
+      "knownFailedJob": 164224200415,
+      "disposition": "logs unavailable while workflow is in progress; not counted as a passing Core run"
+    }
+  },
+  "historicalInfrastructureFailure": {
+    "workflowRun": 52894017606,
+    "job": 163752821312,
+    "disposition": "Chromium DevTools startup timeout; retained separately; no targeted retry performed"
+  },
+  "verdict": "incomplete: Android timer/job lifecycle vertical slice did not complete and Android paired benchmark was not produced"
+}
