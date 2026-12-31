@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import pw from './cdp.mjs';
-import {mkdtemp,symlink,rm,mkdir} from 'node:fs/promises';
+import {mkdtemp,symlink,rm,mkdir,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 const root=await mkdtemp(join(tmpdir(),'aurora-readable-'));
@@ -101,9 +101,12 @@ try{
    const point=await page.evaluate(id=>{
      const e=window.__ENGINE__;e.flushLayout();e.paint();
      const n=e.document.getElementById(id),b=n._primaryBox,r=e.canvas.getBoundingClientRect(),d=e.dpr;
-     const docX=b.x+b.width/2,docY=b.y+b.height/2,clientX=docX-e.rootScroll.x,clientY=docY-e.rootScroll.y;
-     if(e.input.hit({docX,docY,clientX,clientY})?.element!==n)return null;
-     return {x:r.left+clientX*r.width*d/e.canvas.width,y:r.top+clientY*r.height*d/e.canvas.height};
+     for(const fy of [.5,.2,.8])for(const fx of [.5,.2,.8]){
+       const docX=b.x+b.width*fx,docY=b.y+b.height*fy,clientX=docX-e.rootScroll.x,clientY=docY-e.rootScroll.y;
+       if(clientX<0||clientY<0||clientX>=e.viewport.width||clientY>=e.viewport.height)continue;
+       if(e.input.hit({docX,docY,clientX,clientY})?.element===n)return {x:r.left+clientX*r.width*d/e.canvas.width,y:r.top+clientY*r.height*d/e.canvas.height};
+     }
+     return null;
    },id);
    assert.ok(point,"Expected visible native Aurora hit region for "+id);
    await page.send('Input.dispatchMouseEvent',{type:'mousePressed',...point,button:'left',clickCount:1});
@@ -167,6 +170,57 @@ end)`});
  const methodsLua=await convert();assert.match(methodsLua.lua,/receiver\(\):setAttribute/);assert.match(methodsLua.lua,/ctx:fillRect/);
  await click('play-run');await ready();await methodsCheck();
  console.log('READABLE_NATIVE_DOM_METHODS_NULL_BINDING_CLICK_CANVAS_PARITY_OK');
+
+ // Entire original Horizons, not a rewritten approximation. Compare all
+ // three frame pixel hashes in source Lua, readable QuickJS, and reverse Lua.
+ const sceneCheck=async()=>{
+   const names=['Amanecer','Montaña','Medianoche'],hashes=[];
+   for(let i=0;i<names.length;i++){
+     await wait(name=>window.__ENGINE__.document.getElementById('scene-name').textContent===name,names[i]);
+     const digest=await page.evaluate(async()=>{
+       const e=window.__ENGINE__;e.flushLayout();e.paint();const b=e.document.getElementById('landscape')._primaryBox;
+       const pixels=e.canvas.getContext('2d').getImageData(Math.floor(b.contentX*e.dpr),Math.floor(b.contentY*e.dpr),Math.round(b.contentW*e.dpr),Math.round(b.contentH*e.dpr)).data;
+       const raw=await crypto.subtle.digest('SHA-256',pixels);
+       return [...new Uint8Array(raw)].map(x=>x.toString(16).padStart(2,'0')).join('');
+     });
+     hashes.push(digest);await guestClick('landscape');
+   }
+   await wait(()=>window.__ENGINE__.document.getElementById('scene-name').textContent==='Amanecer');
+   assert.equal(new Set(hashes).size,3);assert.equal((await state()).errors.length,0);return hashes;
+ };
+ await load('canvasLab');await ready();const horizonsSource=await state();const baselineScenes=await sceneCheck();
+ await choose('play-convert-strategy','readable');const horizonsJS=await convert();
+ assert.match(horizonsJS.javascript,/function\(color, x, y, peak, right\)/);assert.match(horizonsJS.javascript,/Math\.PI/);assert.doesNotMatch(horizonsJS.javascript,/__AuroraConvertedLuaRun|\bH\./);
+ await click('play-run');await ready();assert.deepEqual(await sceneCheck(),baselineScenes);
+ const horizonsLua=await convert();assert.match(horizonsLua.lua,/math\.pi/);assert.doesNotMatch(horizonsLua.lua,/\bJ\./);
+ await click('play-run');await ready();assert.deepEqual(await sceneCheck(),baselineScenes);
+ await page.screenshot({path:'artifacts/readable-converter/horizons-roundtrip.png'});
+ console.log('READABLE_ACTUAL_HORIZONS_THREE_SCENE_HASH_ROUNDTRIP_OK',JSON.stringify(baselineScenes));
+ await load('canvasLab');await ready();assert.equal((await state()).lua,horizonsSource.lua);
+ // Full actual Playground catalogue via production Worker. Report changes to
+ // support as diagnostics, rather than claiming unsuccessful scripts convert.
+ const inventory=[];
+ for(const id of ['clavopolis','pollito','buscaminas','sunnyCluck','canvasLab','runes','counter','grid']){
+   await load(id);await ready();const original=await state();
+   const runWorker=(source,from,strategy)=>page.evaluate(({source,from,strategy})=>new Promise((resolve,reject)=>{
+     const start=performance.now(),worker=new Worker(new URL('pages-converter-worker.js',location.href),{type:'module'});
+     const timer=setTimeout(()=>{worker.terminate();reject(Error('Worker exceeded 5 second compilation budget'));},5000);
+     worker.onmessage=e=>{clearTimeout(timer);worker.terminate();resolve({...e.data,elapsedMs:performance.now()-start});};
+     worker.onerror=e=>{clearTimeout(timer);worker.terminate();reject(Error(e.message));};
+     worker.postMessage({source,from,strategy});
+   }),{source,from,strategy});
+   const readableResult=await runWorker(original.lua,'lua','readable'),fidelityResult=await runWorker(original.lua,'lua','fidelity');
+   const summarize=r=>({ok:r.ok,elapsedMs:r.elapsedMs,...r.ok?{chars:r.code.length}:{message:r.message}});
+   const row={id,sourceChars:original.lua.length,readable:summarize(readableResult),fidelity:summarize(fidelityResult)};
+   if(readableResult.ok){const reverse=await runWorker(readableResult.code,'javascript','readable');row.reverse=summarize(reverse);assert.ok(reverse.ok,JSON.stringify(row));}
+   // Both 37K genuine scripts must now reach real analysis, not a size-only refusal.
+   if(id==='clavopolis'||id==='sunnyCluck'){assert.ok(row.sourceChars>32000&&row.sourceChars<=48000);assert.doesNotMatch(row.readable.message??'',/48\.000 caracteres/);}
+   assert.equal((await state()).selection,id);assert.equal((await state()).lua,original.lua);
+   inventory.push(row);
+ }
+ assert.deepEqual(inventory.filter(x=>x.readable.ok).map(x=>x.id),['canvasLab','grid']);
+ await writeFile('artifacts/readable-converter/project-inventory.json',JSON.stringify(inventory,null,2));
+ console.log('READABLE_PRODUCTION_WORKER_EIGHT_PROJECT_INVENTORY',JSON.stringify(inventory));
  // Refusal must preserve original draft and never fall back automatically.
  await load(original.selection);await ready();
  await setFields({lua:example});assert.equal((await state()).lua,example);

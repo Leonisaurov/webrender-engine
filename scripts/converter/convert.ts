@@ -9,7 +9,7 @@ import {CANVAS_METHODS,CANVAS_PROPS} from '../../src/engine/graphics/lua-canvas2
 
 export type Language='lua'|'javascript';
 export type Strategy='fidelity'|'readable';
-export const SOURCE_LIMIT=32000, RESULT_LIMIT=100000;
+export const SOURCE_LIMIT=48000, RESULT_LIMIT=100000;
 type HostKind='document'|'element'|'context'|'other';
 const canvasMethods=new Set(Object.keys(CANVAS_METHODS));
 const canvasProps=new Set(Object.keys(CANVAS_PROPS));
@@ -223,7 +223,7 @@ function checkJs(program:JProgram){
 }
 export function convert(source:string,from:Language,strategy:Strategy='fidelity'):{code:string,language:Language,runtime:string,strategy:Strategy}{
   if(typeof source!=='string'||!source.trim())fail('Escribe código antes de convertir.');
-  if(source.length>SOURCE_LIMIT)fail('La conversión experimental admite hasta 32.000 caracteres de código.');
+  if(source.length>SOURCE_LIMIT)fail('La conversión experimental admite hasta 48.000 caracteres de código.');
   if(/<\/script\b/i.test(source))fail('No se admiten etiquetas de cierre de script dentro del editor.');
   if(from!=='lua'&&from!=='javascript')fail('Lenguaje no admitido.');
   if(strategy!=='fidelity'&&strategy!=='readable')fail('Modo de conversión no admitido.');
