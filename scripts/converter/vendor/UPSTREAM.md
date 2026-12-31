@@ -42,3 +42,5 @@ independent.
 - Fidelity Lua-to-JS mixed integer/float comparison: upstream `5caa77b71ff5cd215d7a0af2e719c850ccd2ed85` (`src/luaOps.ts`) distinguishes fractional floats from the integer equal to their floor.
 
 - Optional explicitly bounded Aurora module/task wait source: upstream exact `9a115294c73f40f12ac05e0598924442337dc51c` (`src/emit.ts`, `src/emitYield.ts`, `src/luaHost.ts`). Requires explicit native host task adapter and ordered source bundle; default compiler unchanged. No arbitrary module network loading.
+
+- Isolated Nebula candidate typed JS named-function private lexical binding, collision-safe non-Lua identifiers, and explicit finite literal regex contract: upstream candidate `03da47ab4290ad8a4af9f5cc5475b025a5309ffa` (`jsToLua.ts`, `jsScopes.ts`, `jsParser.ts`, `hostRegexProfile.ts`). Default regex support still refuses arbitrary patterns; only two reviewed literal uses with matching native host profile. Exact prefix-runtime pin pending separate upstream qualification before publication.

@@ -1,6 +1,7 @@
 // Lua page scripts execute in the official Lua 5.4.9 C VM compiled to Wasm.
 // The vendored Seis Tonos interpreter remains a differential reference only.
 import { LuaCanvas2DState } from './canvas2d';
+import {HOST_REGEX_MAX_UTF8_BYTES} from '../scripting/host-regex-profile';
 import { LUA_CANVAS_MAX_PIXEL_SEQUENCE } from '../graphics/lua-canvas2d-profile';
 import { EngineEvent, EngineHashChangeEvent, EnginePopStateEvent, dispatchEvent as dispatchDomEvent } from '../events/events';
 import { DomNode, Element } from '../dom/nodes';
@@ -2203,6 +2204,9 @@ export class LuaScriptRuntime implements LuaBindingContext {
           return Number(module._lua_tonumberx(state, index, 0));
         }
         throw new Error('History state supports only null, strings, booleans and finite numbers');
+      case 'HostRegexText':
+        if(luaType!==LUA_TSTRING)throw new Error('Host regex profile requires a string');
+        return this.readLuaString(state,index,HOST_REGEX_MAX_UTF8_BYTES,true)??'';
       case 'CanvasStyle':
         if(luaType===LUA_TSTRING)return this.readLuaString(state,index,8192)??'';
         return this.readHostObject(state,index,'CanvasGradient');
@@ -2364,6 +2368,7 @@ export class LuaScriptRuntime implements LuaBindingContext {
     const handleId = module.HEAPU32[pointer >>> 2];
     const value = this.objectsByHandle.get(handleId);
     if (!value) throw new Error('Aurora userdata handle has expired');
+    if(expectedInterface==='LocalTimeSnapshot'&&interfaceForHost(value)?.name!==expectedInterface)throw new Error('expected LocalTimeSnapshot userdata');
     if(expectedInterface&&['HTMLCanvasElement','CanvasRenderingContext2D','CanvasGradient','CanvasImageData','CanvasPixelData','CanvasMatrix'].includes(expectedInterface)&&interfaceForHost(value)?.name!==expectedInterface)throw new Error('expected '+expectedInterface+' userdata');
     if (expectedInterface === 'Node' && !(value instanceof DomNode)) throw new Error('expected Node userdata');
     if (expectedInterface === 'Element' && !(value instanceof Element)) throw new Error('expected Element userdata');
@@ -2569,7 +2574,7 @@ export class LuaScriptRuntime implements LuaBindingContext {
     }
   }
 
-  private readLuaString(state: number, index: number, maxBytes?: number): string | null {
+  private readLuaString(state: number, index: number, maxBytes?: number, strictUtf8=false): string | null {
     const module = this.module!;
     const lengthPointer = module._malloc(4);
     if (!lengthPointer) throw new Error('Lua string conversion allocation failed');
@@ -2581,7 +2586,7 @@ export class LuaScriptRuntime implements LuaBindingContext {
       if (maxBytes !== undefined && length > maxBytes) {
         throw new Error(`Lua string exceeds the ${maxBytes}-byte conversion limit`);
       }
-      return new TextDecoder().decode(module.HEAPU8.slice(pointer, pointer + length));
+      return (strictUtf8?new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}):new TextDecoder()).decode(module.HEAPU8.slice(pointer, pointer + length));
     } finally {
       module._free(lengthPointer);
     }

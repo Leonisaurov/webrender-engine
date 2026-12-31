@@ -70,14 +70,15 @@ export async function buildComparisonInventory(available,labels,base,dist='dist'
    const entry={path,label:labels[path]||path,sha256:sha(html),scripts,resources:model.resources,status:'blocked',note:notes[path]||'Todavía no se ha calificado este proyecto completo.'};
    if(!scripts.length){entry.status='static';entry.note='Documento estático: no contiene scripts de página que convertir.';}
    else if(scripts.every(s=>s.noop)){entry.status='static';entry.note='Solo contiene un marcador de prueba sin efecto; no hay programa de página que convertir.';}
-   else if(path==='target/graphics-demo.html'){
-     const m=html.match(/<script src="graphics-demo\.js"><\/script>(?=\s*<\/body>\s*<\/html>\s*$)/i);
+   else if(path==='target/graphics-demo.html'||path==='target/index.html'){
+     const graphics=path==='target/graphics-demo.html',script=graphics?'graphics-demo.js':'app.js';
+     const m=html.match(graphics?/<script src="graphics-demo\.js"><\/script>(?=\s*<\/body>\s*<\/html>\s*$)/i:/<script src="app\.js"><\/script>(?=\s*<\/body>\s*<\/html>\s*$)/i);
      const item=model.scripts[0];
-     if(!m||model.scripts.length!==1||model.outside.length||Object.keys(item.attrs).length!==1||item.attrs.src!=='graphics-demo.js'||item.body!==''||html.includes(SCRIPT_SLOT))throw new Error('Graphics source declaration changed.');
-     const ref=staticLocal(item.attrs.src,path,base);if(!ref)throw new Error('Graphics source path invalid.');
+     if(!m||model.scripts.length!==1||model.outside.length||Object.keys(item.attrs).length!==1||item.attrs.src!==script||item.body!==''||html.includes(SCRIPT_SLOT))throw new Error('External classic source declaration changed.');
+     const ref=staticLocal(item.attrs.src,path,base);if(!ref)throw new Error('External source path invalid.');
      const code=await readFile(dist+'/'+ref,'utf8');
-     entry.status='copy';entry.note='Copia editable del script externo original, Canvas 2D ampliado en Fidelidad; WebGL/WebGPU no se convierten.';
-     entry.project={html:html.slice(0,m.index)+SCRIPT_SLOT+html.slice(m.index+m[0].length),css:'',lua:'',javascript:code,language:'javascript',runtime:'plain',strategy:'original',comparison:path,externalScript:'graphics-demo.js'};
+     entry.status='copy';entry.note=graphics?'Copia editable del script externo original, Canvas 2D ampliado en Fidelidad; WebGL/WebGPU no se convierten.':'Copia editable del script externo y sus rutas de recursos originales; Fidelidad incluye las operaciones DOM, temporizadores y patrones literales acotados de esta demostración.';
+     entry.project={html:html.slice(0,m.index)+SCRIPT_SLOT+html.slice(m.index+m[0].length),css:'',lua:'',javascript:code,language:'javascript',runtime:'plain',strategy:'original',comparison:path,externalScript:script};
    }
    else if(path==='target/lua-polyglot.html'){
      const matches=[...html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script\s*>/gi)];

@@ -1557,7 +1557,7 @@ async function boot() {
       const documentUrl = new URL(comparison ?? 'playground.html', root);
       if (documentUrl.origin !== root.origin || !documentUrl.pathname.startsWith(root.pathname)) throw new Error('Origen de comparación inválido.');
       if(luaSources&&(comparison!=='target/lua-polyglot.html'||mode!=='lua'))throw new Error('Fuentes externas no autorizadas para este proyecto.');
-      if(jsSources&&(comparison!=='target/graphics-demo.html'||mode!=='javascript'))throw new Error('Fuentes externas no autorizadas para este proyecto.');
+      if(jsSources&&(!['target/graphics-demo.html','target/index.html'].includes(comparison??'')||mode!=='javascript'))throw new Error('Fuentes externas no autorizadas para este proyecto.');
       engine!.pageScripting = {javascript:mode==='javascript',lua:mode==='lua'};
       engine!.mediaFeatures.scripting = mode==='static'?'none':'enabled';
       consoleLanguage.value=mode==='javascript'?'javascript':'lua';

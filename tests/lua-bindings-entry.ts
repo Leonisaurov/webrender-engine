@@ -18,6 +18,7 @@ import {
 
 const interfacesByName = new Map(AURORA_WEB_IDL.map(iface => [iface.name, iface]));
 const knownTypes = new Set<WebIDLTypeName>([
+  'LocalTimeSnapshot','HostRegexText',
   'HTMLCanvasElement','CanvasRenderingContext2D?','CanvasStyle','CanvasGradient','CanvasImageData','CanvasPixelData','CanvasMatrix','CanvasPixelSequence','sequence<unsigned long>',
   'void', 'any', 'boolean', 'byte', 'unsigned short', 'unsigned long', 'long', 'double', 'Function',
   'DOMString', 'DOMString?', 'Node', 'Node?', 'NodeOrDOMString', 'Element', 'Element?', 'Document', 'Document?', 'DocumentFragment', 'DOMTokenList',
@@ -28,12 +29,14 @@ const knownTypes = new Set<WebIDLTypeName>([
   'sequence<DOMRectReadOnly>', 'sequence<DOMString>', 'sequence<sequence<DOMString>>',
 ]);
 const argumentTypes = new Set<WebIDLTypeName>([
+  'HostRegexText',
   'HTMLCanvasElement','CanvasImageData','CanvasGradient','CanvasStyle','CanvasPixelSequence',
   'any', 'boolean', 'byte', 'unsigned short', 'unsigned long', 'long', 'double', 'Function',
   'DOMString', 'DOMString?', 'Node', 'Node?', 'NodeOrDOMString', 'Element', 'Element?', 'Event', 'Event?',
   'EventListener?', 'EventListenerOptions?', 'MutationObserverOptions?', 'sequence<Node>', 'sequence<Element>',
 ]);
 const expectedParents: Record<string, string | undefined> = {
+  LocalTimeSnapshot:undefined,
   EventTarget: undefined,
   Node: 'EventTarget',
   Document: 'Node',

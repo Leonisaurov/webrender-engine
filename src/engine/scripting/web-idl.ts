@@ -9,7 +9,7 @@ import { CANVAS_METHODS, CANVAS_PROPS } from '../graphics/lua-canvas2d-profile';
 export type WebIDLTypeName =
   | 'void' | 'any' | 'boolean' | 'byte' | 'unsigned short' | 'unsigned long' | 'long' | 'double' | 'Function'
   | 'DOMString' | 'DOMString?' | 'Node' | 'Node?' | 'NodeOrDOMString' | 'Element' | 'Element?' | 'DocumentFragment'
-  | 'Document' | 'Document?' | 'HTMLCanvasElement' | 'CanvasRenderingContext2D?' | 'CanvasStyle' | 'CanvasGradient' | 'CanvasImageData' | 'CanvasPixelData' | 'CanvasMatrix' | 'CanvasPixelSequence' | 'sequence<unsigned long>' | 'DOMRectReadOnly' | 'DOMTokenList' | 'DOMStringMap' | 'CSSStyleDeclaration' | 'Storage' | 'Location' | 'URL' | 'URLSearchParams' | 'FormData' | 'ValidityState' | 'Performance' | 'MediaQueryList'
+  | 'Document' | 'Document?' | 'HTMLCanvasElement' | 'CanvasRenderingContext2D?' | 'LocalTimeSnapshot' | 'HostRegexText' | 'CanvasStyle' | 'CanvasGradient' | 'CanvasImageData' | 'CanvasPixelData' | 'CanvasMatrix' | 'CanvasPixelSequence' | 'sequence<unsigned long>' | 'DOMRectReadOnly' | 'DOMTokenList' | 'DOMStringMap' | 'CSSStyleDeclaration' | 'Storage' | 'Location' | 'URL' | 'URLSearchParams' | 'FormData' | 'ValidityState' | 'Performance' | 'MediaQueryList'
   | 'MediaQueryListEvent' | 'History' | 'Navigator' | 'PopStateEvent' | 'HashChangeEvent'
   | 'EventTarget' | 'EventTarget?' | 'Event' | 'Event?' | 'EventListener?' | 'EventListenerOptions?'
   | 'MutationObserverOptions?' | 'MutationRecord' | 'sequence<Node>' | 'sequence<Element>' | 'sequence<MutationRecord>'
@@ -501,7 +501,13 @@ export const AURORA_WEB_IDL: readonly WebIDLInterface[] = [
       op('scrollTo', 'Window.scrollTo', 'void', arg('x', 'double', true), arg('y', 'double', true)),
       op('scrollBy', 'Window.scrollBy', 'void', arg('x', 'double', true), arg('y', 'double', true)),
       op('matchMedia', 'Window.matchMedia', 'MediaQueryList', arg('query', 'DOMString')),
+      op('localTime','Window.localTime','LocalTimeSnapshot'),
+      op('regexTest','Window.regexTest','boolean',arg('profile','HostRegexText'),arg('input','HostRegexText')),
+      op('regexReplace','Window.regexReplace','DOMString',arg('profile','HostRegexText'),arg('input','HostRegexText'),arg('replacement','HostRegexText')),
     ],
+  },
+  {
+    name:'LocalTimeSnapshot',attributes:[attr('hours','unsigned short','LocalTimeSnapshot.hours'),attr('minutes','unsigned short','LocalTimeSnapshot.minutes'),attr('seconds','unsigned short','LocalTimeSnapshot.seconds')],operations:[],
   },
   {
     name: 'MediaQueryList', inherits: 'EventTarget',
