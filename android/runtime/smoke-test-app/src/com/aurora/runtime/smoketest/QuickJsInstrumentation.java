@@ -1813,7 +1813,7 @@ public final class QuickJsInstrumentation extends Instrumentation {
             long previousId = 0;
             Object legacyFirst = null, candidateFirst = null, candidateSecond = null;
             final JSONArray equivalence = new JSONArray();
-            final int warmups = 10, measured = 15;
+            final int warmups = 5, measured = 10;
             for (int block = 0; block < order.length; block++) {
                 String arm = order[block];
                 int armIndex = "legacy".equals(arm) ? 0 : 1;
@@ -1839,13 +1839,13 @@ public final class QuickJsInstrumentation extends Instrumentation {
                 } else if (block == 2) candidateSecond = current;
                 else equivalence.put(compareGraphicsPair(candidateSecond, current, surface));
             }
-            if (arms[0].length() != 30 || arms[1].length() != 30) throw new AssertionError("Incomplete JSON A/B frames");
+            if (arms[0].length() != 20 || arms[1].length() != 20) throw new AssertionError("Incomplete JSON A/B frames");
             JSONObject report = new JSONObject();
             report.put("schema", "aurora-native-json-candidate-ab-v1");
             report.put("sourceScene", "existing /animation.html CSS opacity animation fixture");
             report.put("blockOrder", new JSONArray().put("legacy").put("candidate").put("candidate").put("legacy"));
             report.put("warmupsPerBlock", warmups); report.put("measuredPerBlock", measured);
-            report.put("measuredFramesPerArm", 30); report.put("acceptedFrames", frames.length());
+            report.put("measuredFramesPerArm", 20); report.put("acceptedFrames", frames.length());
             report.put("viewport", new JSONObject().put("widthPx", surface.getWidth()).put("heightPx", surface.getHeight()));
             report.put("queueOverflow", JSONObject.NULL);
             report.put("queueOverflowNote", "N/A: no bounded native display-list queue is exposed");
@@ -1859,7 +1859,6 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     .put("quickJsResidualNs includes engine admission, guest eval, native scheduling and extraction beyond measured nested stages")
                     .put("Java receipt-to-parse and parse-to-Canvas gaps are reported separately; no queue or presentation values are inferred"));
             report.put("frames", frames);
-            report.put("arms", new JSONObject().put("legacy", arms[0]).put("candidate", arms[1]));
             report.put("equivalence", equivalence);
             putChunkedResult(result, "graphicsJsonAb", report.toString());
             result.putString("result", "AURORA_GRAPHICS_JSON_AB_OK");

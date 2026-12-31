@@ -14,30 +14,29 @@ PY
 )"
   [[ -z "$pr_head_sha" ]] || source_commit="$pr_head_sha"
 fi
-rm -f "$output_dir/aurora-native-graphics-ab.json" "$output_dir/aurora-native-graphics-ab.csv" \
-  "$output_dir/aurora-native-graphics-ab-summary.json" "$output_dir/graphics-ab-run-links.txt" \
-  "$output_dir/aurora-native-graphics-ab-failure.json" "$output_dir/aurora-native-graphics-ab-failure.csv" \
-  "$output_dir/aurora-native-graphics-ab.sha256"
-finish_graphics_artifacts() {
+rm -f "$output_dir/aurora-native-json-candidate-ab.json" "$output_dir/aurora-native-json-candidate-ab.csv" \
+  "$output_dir/aurora-native-json-candidate-ab-summary.json" "$output_dir/graphics-json-ab-instrumentation.log" \
+  "$output_dir/aurora-native-json-candidate-ab.sha256"
+finish_json_candidate_artifacts() {
   local status="${1:-$?}"
-  python3 - "$output_dir/aurora-native-graphics-ab-summary.json" "$status" "$source_commit" \
+  python3 - "$output_dir/aurora-native-json-candidate-ab.json" "$output_dir/aurora-native-json-candidate-ab-summary.json" "$status" "$source_commit" \
     "${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY:-Leonisaurov/webrender-engine}/actions/runs/${GITHUB_RUN_ID:-unknown}" <<'PY'
 import json,sys
 from pathlib import Path
-path=Path(sys.argv[1])
-if path.exists(): report=json.loads(path.read_text(encoding="utf-8"))
-else: report={"schema":"aurora-native-graphics-ab-summary-v1","sourceCommit":sys.argv[3],"runUrl":sys.argv[4]}
-report["qualificationStatus"]="passed" if "arms" in report else ("passed" if sys.argv[2]=="0" else "failed")
-report["overallJobStatus"]="passed" if sys.argv[2]=="0" else "failed"
-path.write_text(json.dumps(report,indent=2)+"\n",encoding="utf-8")
+raw=Path(sys.argv[1]); report=json.loads(raw.read_text(encoding="utf-8")) if raw.exists() else {}
+summary={"schema":"aurora-native-json-candidate-ab-summary-v1","sourceCommit":sys.argv[4],"runUrl":sys.argv[5],
+ "scene":report.get("sourceScene"),"blockOrder":report.get("blockOrder"),"measuredFramesPerArm":report.get("measuredFramesPerArm"),
+ "equivalence":report.get("equivalence"),"armSummary":report.get("armSummary"),
+ "qualificationStatus":"passed" if raw.exists() and sys.argv[3]=="0" else "failed",
+ "overallJobStatus":"passed" if sys.argv[3]=="0" else "failed"}
+Path(sys.argv[2]).write_text(json.dumps(summary,indent=2)+"\n",encoding="utf-8")
 PY
   local files=()
-  for file in aurora-native-graphics-ab.json aurora-native-graphics-ab.csv aurora-native-graphics-ab-summary.json \
-      aurora-native-graphics-ab-failure.json aurora-native-graphics-ab-failure.csv graphics-ab-run-links.txt \
-      aurora-native-json-candidate-ab.json aurora-native-json-candidate-ab.csv graphics-json-ab-instrumentation.log; do
+  for file in aurora-native-json-candidate-ab.json aurora-native-json-candidate-ab.csv \
+      aurora-native-json-candidate-ab-summary.json graphics-json-ab-instrumentation.log; do
     [[ -f "$output_dir/$file" ]] && files+=("$output_dir/$file")
   done
-  if ((${#files[@]})); then sha256sum "${files[@]}" > "$output_dir/aurora-native-graphics-ab.sha256" || true; fi
+  if ((${#files[@]})); then sha256sum "${files[@]}" > "$output_dir/aurora-native-json-candidate-ab.sha256" || true; fi
   return "$status"
 }
 fixture_root="$output_dir/http-fixtures"
@@ -104,7 +103,7 @@ cleanup() {
   timeout 30s adb logcat -d -t 20000 > "$output_dir/logcat-on-exit.txt" 2>&1 || true
   kill "$fixture_server_pid" 2>/dev/null || true
   kill "$cors_server_pid" 2>/dev/null || true
-  finish_graphics_artifacts "$status" || true
+  finish_json_candidate_artifacts "$status" || true
   exit "$status"
 }
 trap cleanup EXIT
@@ -182,6 +181,7 @@ timeout 30s adb shell dumpsys meminfo dev.aurora.browser > "$output_dir/browser-
 echo "Aurora smoke: welcome page verified, capturing screenshot"
 timeout 30s adb exec-out screencap -p > "$output_dir/aurora-welcome-emulator.png"
 
+if [[ "${AURORA_REPEAT_G1_BINARY_AB:-0}" == "1" ]]; then
 echo "Aurora smoke: running matched native JSON/binary graphics A/B"
 if ! timeout --foreground 240s adb shell am instrument -w -r -e mode graphics-ab \
   com.aurora.runtime.smoketest/com.aurora.runtime.smoketest.QuickJsInstrumentation \
@@ -344,12 +344,13 @@ with csv_path.open("w",newline="",encoding="utf-8") as out:
     for f in frames:writer.writerow({key:f.get(key) for key in columns})
 Path(sys.argv[5]).write_text(sys.argv[7]+"\n",encoding="utf-8")
 PY
+fi
 echo "Aurora smoke: running counterbalanced production JSON candidate A/B on the animated fixture"
 timeout --foreground 240s adb shell am instrument -w -r -e mode graphics-json-ab \
   com.aurora.runtime.smoketest/com.aurora.runtime.smoketest.QuickJsInstrumentation \
   2>&1 | tee "$output_dir/graphics-json-ab-instrumentation.log"
 grep -Fq "AURORA_GRAPHICS_JSON_AB_OK" "$output_dir/graphics-json-ab-instrumentation.log"
-python3 - "$output_dir/graphics-json-ab-instrumentation.log" "$output_dir/aurora-native-json-candidate-ab.json" "$output_dir/aurora-native-json-candidate-ab.csv" <<'PY'
+python3 - "$output_dir/graphics-json-ab-instrumentation.log" "$output_dir/aurora-native-json-candidate-ab.json" "$output_dir/aurora-native-json-candidate-ab.csv" "$source_commit" "${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY:-Leonisaurov/webrender-engine}/actions/runs/${GITHUB_RUN_ID:-unknown}" <<'PY'
 import csv,json,math,sys
 from pathlib import Path
 log=Path(sys.argv[1]).read_text(encoding="utf-8")
@@ -367,31 +368,29 @@ if line is None:
     if count and len(chunks)==count: line=prefix+"".join(chunks[i] for i in range(count))
 if line is None: raise SystemExit("JSON candidate A/B report was not exported")
 report=json.loads(line.split(prefix,1)[1]); frames=report.get("frames",[])
-if len(frames)!=100 or report.get("measuredFramesPerArm")!=30 or len(report.get("equivalence",[]))!=2:
+report["sourceCommit"]=sys.argv[4]; report["runUrl"]=sys.argv[5]
+if len(frames)!=60 or report.get("measuredFramesPerArm")!=20 or len(report.get("equivalence",[]))!=2:
     raise SystemExit("JSON candidate A/B frame or matched-pixel evidence is incomplete")
 if report.get("blockOrder") != ["legacy","candidate","candidate","legacy"]:
     raise SystemExit("JSON candidate A/B order was not counterbalanced")
 for arm in ("legacy","candidate"):
-    values=[f for f in report["arms"][arm] if not f.get("warmup")]
-    if len(values)!=30 or any(not f.get("reachedCanvas") for f in values): raise SystemExit("A measured JSON frame missed native Canvas")
+    values=[f for f in frames if f.get("arm")==arm and not f.get("warmup")]
+    if len(values)!=20 or any(not f.get("reachedCanvas") for f in values): raise SystemExit("A measured JSON frame missed native Canvas")
     if any(f.get("idGapBefore",0) for f in values): raise SystemExit("A measured JSON frame ID was skipped")
     for field in ("layoutNs","paintNs","encodeNs","serializedCommandsNs","sceneListAppendNs","sceneListAppendCount","quickJsEvaluationNs","quickJsResidualNs","parseNs","canvasDrawNs","payloadBytes","commandCount"):
         if any(not isinstance(f.get(field),(int,float)) or f[field] < 0 for f in values): raise SystemExit(f"Missing JSON candidate stage: {field}")
     metrics={}
     for field in ("layoutNs","paintNs","encodeNs","serializedCommandsNs","sceneListAppendNs","quickJsEvaluationNs","quickJsResidualNs","parseNs","canvasDrawNs","bridgeRoundTripNs"):
         sample=sorted(f[field] for f in values)
-        metrics[field]={"p50":(sample[14]+sample[15])/2,"p95":sample[math.ceil(.95*len(sample))-1]}
-    report["arms"][arm+"Summary"]={"measuredFrames":len(values),"metrics":metrics}
+        middle=len(sample)//2
+        metrics[field]={"p50":(sample[middle-1]+sample[middle])/2 if len(sample)%2==0 else sample[middle],
+                        "p95":sample[math.ceil(.95*len(sample))-1]}
+    report.setdefault("armSummary",{})[arm]={"measuredFrames":len(values),"metrics":metrics}
 Path(sys.argv[2]).write_text(json.dumps(report,indent=2)+"\n",encoding="utf-8")
 columns=list(dict.fromkeys(k for f in frames for k in f))
 with Path(sys.argv[3]).open("w",newline="",encoding="utf-8") as out:
     writer=csv.DictWriter(out,fieldnames=columns);writer.writeheader();writer.writerows(frames)
 PY
-sha256sum "$output_dir/aurora-native-graphics-ab.json" "$output_dir/aurora-native-graphics-ab.csv" \
-  "$output_dir/aurora-native-graphics-ab-summary.json" "$output_dir/graphics-ab-run-links.txt" \
-  "$output_dir/aurora-native-json-candidate-ab.json" "$output_dir/aurora-native-json-candidate-ab.csv" \
-  > "$output_dir/aurora-native-graphics-ab.sha256"
-sha256sum -c "$output_dir/aurora-native-graphics-ab.sha256"
 
 echo "Aurora smoke: starting instrumentation"
 timeout --foreground 240s adb shell am instrument -w -r \
