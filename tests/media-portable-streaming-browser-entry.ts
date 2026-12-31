@@ -19,6 +19,7 @@ const fetchBytes=async(path:string)=>{const r=await fetch(path);if(!r.ok)throw E
  try{
   const initLow=await fetchBytes('/low-init');const initHigh=await fetchBytes('/high-init');
   const first=await fetchBytes('/segment-0');await player.append(initLow,first);observe('first admitted');
+  let backpressure=false;try{await player.append(new Uint8Array(),new Uint8Array());}catch(e){backpressure=String(e).includes('Streaming backpressure');}if(!backpressure)throw Error('High water rejection missing');observe('backpressure preserved');
   await player.play();await wait(()=>player.status.positionUs>=300000&&player.audioRms()>.01,'early live red');observe('red playing before second request',0);
   // A deliberately late real HTTP response forces underrun; neither source is
   // prefetched. PCM clock must stop and automatically resume at same tick.
@@ -32,6 +33,6 @@ const fetchBytes=async(path:string)=>{const r=await fetch(path);if(!r.ok)throw E
   await wait(()=>player.status.positionUs>=2400000&&player.audioRms()>.01,'blue live');observe('blue playing',2);
   await wait(()=>player.status.state==='ended','end');const ended=observe('ended');
   await new Promise(r=>setTimeout(r,100));observe('ended quiet');
-  const frames=await Promise.all(hashes);await player.dispose();return {events,frames,pcmCount,pcmMaxError,refSamples:ref.byteLength/4,pauseDeltaUs:events.find(e=>e.label==='waiting stable').positionUs-held.positionUs,ended,disposed:player.status,mosaic:mosaic.toDataURL(),userAgent:navigator.userAgent};
+  const frames=await Promise.all(hashes);await player.dispose();return {events,frames,backpressure,pcmCount,pcmMaxError,refSamples:ref.byteLength/4,pauseDeltaUs:events.find(e=>e.label==='waiting stable').positionUs-held.positionUs,ended,disposed:player.status,mosaic:mosaic.toDataURL(),userAgent:navigator.userAgent};
  }finally{await player.dispose();}
 };

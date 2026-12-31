@@ -25,7 +25,7 @@ try{
  const get=label=>r.events.find(e=>e.label===label);
  const color=(label,channel,generation,w)=>{const e=get(label);assert.equal(e.frame.generation,generation,label);assert.equal(e.frame.width,w,label);assert.ok(e.rgba[channel]>180&&e.rgba.every((v,c)=>c===channel||c===3||v<65),label+': '+e.rgba);assert.ok(e.rms>.01,label+' real audio graph');const age=e.positionUs-e.frame.timestampUs;assert.ok(age>=0&&age<=125000,label+' frame age '+age);};
  color('red playing before second request',0,1,160);color('green playing',1,2,320);color('blue playing',2,3,160);
- assert.equal(get('red playing before second request').generations,1);assert.equal(get('red playing before second request').totalVideoFrames,15);
+ assert.equal(r.backpressure,true);assert.equal(get('backpressure preserved').generations,1);assert.equal(get('red playing before second request').generations,1);assert.equal(get('red playing before second request').totalVideoFrames,15);
  const waited=get('waiting first');assert.equal(waited.state,'waiting');assert.equal(r.pauseDeltaUs,0);assert.equal(get('waiting stable').state,'waiting');assert.ok(get('waiting stable').rms<.001);
  assert.equal(get('second admitted').resumes,1);assert.equal(get('second admitted').positionUs,waited.positionUs);
  assert.equal(r.ended.state,'ended');assert.equal(r.ended.positionTick,r.ended.availableTick);assert.equal(r.ended.availableTick,133192);assert.equal(r.ended.totalScheduledTicks,133192,'every playable PCM tick scheduled exactly once');

@@ -56,7 +56,7 @@ export class PortableStreamingPlayback{
     const start=this.decodedTicks,end=start+data.numberOfFrames;
     assert(end<=this.totalAudioPackets*1024,'unexpected decoded audio output');
     const delta=Math.abs(data.timestamp-mediaTimeUs(start,this.rate));assert(delta<=1,'AAC clock mismatch');this.lastDecoderDelta=Math.max(this.lastDecoderDelta,delta);
-    const channels=[];for(let c=0;c<cfg.numberOfChannels;c++){const samples=new Float32Array(data.numberOfFrames);data.copyTo(samples,{planeIndex:c,format:'f32-planar'});channels.push(samples);}
+    const channels:Float32Array[]=[];for(let c=0;c<cfg.numberOfChannels;c++){const samples=new Float32Array(data.numberOfFrames);data.copyTo(samples,{planeIndex:c,format:'f32-planar'});channels.push(samples);}
     assert(this.retainedPcm()+data.numberOfFrames<=this.rate*4,'PCM storage budget');
     this.diagnostics.audio?.(start,channels);this.pcm.push({start,end,channels});this.decodedTicks=end;this.highPcmTicks=Math.max(this.highPcmTicks,this.retainedPcm());
    }catch(error){this.failure=error;}finally{data.close();}
@@ -147,7 +147,7 @@ export class PortableStreamingPlayback{
   */
  async append(init:Uint8Array,bytes:Uint8Array,final=false){
   this.alive();if(this.busy||this.final)throw Error('Streaming append not allowed');this.updatePosition();this.evict();
-  if(this.rate&&this.available-this.position>this.rate*2)throw new RangeError('Streaming backpressure: play buffered data before append');
+  if(this.rate&&this.available-this.position>this.rate*.9)throw new RangeError('Streaming backpressure: play buffered data before append');
   assert(init.byteLength+bytes.byteLength<=MAX_ENCODED_BYTES,'encoded fragment budget');
   this.busy=true;const signal=AbortSignal.any([this.controller.signal,AbortSignal.timeout(20000)]);
   const timeline=new FragmentedMediaTimeline(MAX_ENCODED_BYTES,MAX_PACKETS);const newFrames:Frame[]=[];
