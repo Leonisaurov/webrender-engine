@@ -507,6 +507,7 @@ export const AURORA_WEB_IDL: readonly WebIDLInterface[] = [
       op('regexReplace','Window.regexReplace','DOMString',arg('profile','HostRegexText'),arg('input','HostRegexText'),arg('replacement','HostRegexText')),
       op('isWebAudioAvailable','Window.isWebAudioAvailable','boolean'),
       op('analyzeAudioFloat32','Window.analyzeAudioFloat32','double',arg('bytes','AudioPCMBytes'),arg('start','unsigned long'),arg('end','unsigned long'),arg('mode','DOMString')),
+      op('compareAudioFloat32','Window.compareAudioFloat32','double',arg('copy','AudioPCMBytes'),arg('source','AudioPCMBytes'),arg('start','unsigned long')),
       op('createOfflineAudioContext','Window.createOfflineAudioContext','AudioContext',arg('channels','unsigned long'),arg('length','unsigned long'),arg('sampleRate','double')),
       op('createAudioContext','Window.createAudioContext','AudioContext',arg('sampleRate','double',true)),
       op('createAudioBuffer','Window.createAudioBuffer','AudioBuffer',arg('channels','unsigned long'),arg('length','unsigned long'),arg('sampleRate','double')),

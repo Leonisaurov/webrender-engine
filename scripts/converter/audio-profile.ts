@@ -8,7 +8,7 @@ const metadata=new Set(['line','raw','src','fuente','pos','end']);
 const normalized=(x:any):any=>Array.isArray(x)?x.map(normalized):x&&typeof x==='object'?Object.fromEntries(Object.entries(x).filter(([k])=>!metadata.has(k)).sort(([a],[b])=>a.localeCompare(b)).map(([k,v])=>[k,normalized(v)])):x;
 function walk(x:any,fn:(x:any,parent:any,key:string)=>void,parent:any=null,key=''){if(!x||typeof x!=='object')return;if(Array.isArray(x)){x.forEach(v=>walk(v,fn,parent,key));return;}fn(x,parent,key);for(const[k,v]of Object.entries(x))if(!metadata.has(k))walk(v,fn,x,k);}
 const globals=new Set('document Array String Number Boolean Math JSON Error TypeError RangeError Promise AudioContext OfflineAudioContext AudioBuffer AudioNode AudioParam OscillatorNode GainNode AudioBufferSourceNode AnalyserNode AudioDestinationNode Float32Array Uint8Array ArrayBuffer undefined NaN Infinity'.split(' '));
-const reserved=new Set(['__AuroraAudioFixture','__AuroraDecodeAudioFixture','__AuroraAudioRms','__AuroraAudioCrossings','audioFixture']);
+const reserved=new Set(['__AuroraAudioFixture','__AuroraDecodeAudioFixture','__AuroraAudioRms','__AuroraAudioCrossings','__AuroraAudioCopyError','audioFixture']);
 const keys=new Set('length sqrt floor indexOf buffer slice createOscillator createGain type value frequency setValueAtTime linearRampToValueAtTime exponentialRampToValueAtTime gain connect destination context addEventListener removeEventListener renderedBuffer start stop startRendering getChannelData copyFromChannel sampleRate numberOfChannels from max min map abs state createBufferSource createBuffer fill copyToChannel name decodeAudioData duration quota push createAnalyser fftSize smoothingTimeConstant resume suspend close disconnect textContent getElementById frequencyBinCount getByteFrequencyData getFloatTimeDomainData currentTime catch message then once'.split(' '));
 const nodes=new Set('decl name str call member null arr bool num fn def expr assign un new bin return cond seqTag if block obj paren for upd logic try empty break continue throw'.split(' '));
 const expected=JSON.stringify(normalized(parseJs(decoder).body[0]));
@@ -61,12 +61,24 @@ export function convertAudioBundle(entries:JsBundleEntry[]){
     }
     return s;
   })];
+  const copyError='Math.max(...copied.map((v,i)=>Math.abs(v-pcm[200+i])))';
+  const copyExpr=(s:string)=>(parseJs('var x='+s+';').body[0] as any).decls[0].init;
+  const exactCopy=JSON.stringify(normalized(copyExpr(copyError)));
+  let mapMayBeModified=false;for(const stmt of program.body)if(stmt!==matches[0])walk(stmt,x=>{if(x.k==='assign'||x.k==='upd'){const target=x.target??x.e;if(target?.k==='member'&&(target.computed||target.prop?.v==='map'))mapMayBeModified=true;}});
+  const lowerCopy=(x:any):any=>{
+    if(Array.isArray(x))return x.map(lowerCopy);
+    if(x&&typeof x==='object'){
+      if(!mapMayBeModified&&x.k==='call'&&JSON.stringify(normalized(x))===exactCopy)return copyExpr('(__AuroraAudioCopyError(copied,pcm,200) ?? '+copyError+')');
+      return Object.fromEntries(Object.entries(x).map(([k,v])=>[k,metadata.has(k)?v:lowerCopy(v)]));
+    }return x;
+  };
+  const lowered=lowerCopy(body);
   const saved=[...GLOBALES_JS];
   try{
     GLOBALES_JS.clear();for(const g of [...globals,...reserved])GLOBALES_JS.add(g);
     GLOBALES_JS.delete('audioFixture');
-    for(const [node,mark] of marcarAmbitos(body))if(mark==='noDeclerada')fail('global fuera del perfil '+(node as any).name,(node as any).line);
-    const translated=traducir({...program,body} as JProgram,{hostAsync:true,hostFunctionScope:true});
+    for(const [node,mark] of marcarAmbitos(lowered))if(mark==='noDeclerada')fail('global fuera del perfil '+(node as any).name,(node as any).line);
+    const translated=traducir({...program,body:lowered} as JProgram,{hostAsync:true,hostFunctionScope:true});
     const packed=packAudioFixture(fixture);
     const code='-- Seis tonos: Web Audio nativo y fixture original reconstruido sin pérdida.\nJ.installAuroraAsyncHost()\n'+audioFixturePrelude(packed,fixture.length)+translated.lua;
     if(code.length>100000||/<\/script\b/i.test(code))fail('salida fuera del presupuesto editable.');

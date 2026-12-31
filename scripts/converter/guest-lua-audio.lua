@@ -167,6 +167,10 @@ do
   end
   _G.__AuroraAudioRms=J.sinReceptor(function(a,start,finish)return analyze(a,start,finish,'rms')end)
   _G.__AuroraAudioCrossings=J.sinReceptor(function(a,start,finish)return analyze(a,start,finish,'crossings')end)
+  _G.__AuroraAudioCopyError=J.sinReceptor(function(a,b,start)
+    if not J.instanceOf(a,Float32Array)or not J.instanceOf(b,Float32Array)or type(start)~='number'or start%1~=0 or start<0 or start+J.prop(a,'length')>J.prop(b,'length')then return J.NULO end
+    return nativeWindow:compareAudioFloat32(J.bufferBytes(a),J.bufferBytes(b),start)
+  end)
   _G.__AuroraDecodeAudioFixture=J.sinReceptor(function(input)
     local result=nativeWindow:decodeBase64Loop('pcm-base64-loop-v1',input)
     return J.bufferFromBytes(result.bytes:sub(1,result.length))

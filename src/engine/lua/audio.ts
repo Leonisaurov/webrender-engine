@@ -13,6 +13,8 @@ export class LuaAudioState {
   private readonly document:object;
   private disposed=false;
   private unsubscribe?:()=>void;
+  private readonly analysisCounts={rms:0,crossings:0,copyError:0};
+  get analysisStats(){return {...this.analysisCounts};}
   private readonly contexts=new Map<number,LuaAudioContext>();
   private readonly nodes=new Map<number,LuaAudioNode>();
   private readonly params=new Map<number,LuaAudioParam>();
@@ -36,9 +38,14 @@ export class LuaAudioState {
   analyzeFloat32(bytes:Uint8Array<ArrayBuffer>,start:number,end:number,mode:string){
     this.assertActive();if(bytes.byteLength%4||bytes.byteLength>8*1024*1024||!Number.isInteger(start)||!Number.isInteger(end)||start<0||end<start||end>bytes.byteLength/4)throw new RangeError('Invalid PCM analysis bounds');
     const data=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
-    if(mode==='rms'){let sum=0;for(let i=start;i<end;i++){const v=data.getFloat32(i*4,true);sum+=v*v;}return Math.sqrt(sum/(end-start));}
-    if(mode==='crossings'){let n=0;for(let i=start+1;i<end;i++)if(data.getFloat32((i-1)*4,true)<0&&data.getFloat32(i*4,true)>=0)n++;return n;}
+    if(mode==='rms'){this.analysisCounts.rms++;let sum=0;for(let i=start;i<end;i++){const v=data.getFloat32(i*4,true);sum+=v*v;}return Math.sqrt(sum/(end-start));}
+    if(mode==='crossings'){this.analysisCounts.crossings++;let n=0;for(let i=start+1;i<end;i++)if(data.getFloat32((i-1)*4,true)<0&&data.getFloat32(i*4,true)>=0)n++;return n;}
     throw new Error('Unknown PCM analysis mode');
+  }
+  compareFloat32(a:Uint8Array<ArrayBuffer>,b:Uint8Array<ArrayBuffer>,start:number){
+    this.assertActive();if(a.byteLength%4||b.byteLength%4||a.byteLength>8*1024*1024||b.byteLength>8*1024*1024||!Number.isInteger(start)||start<0||start+a.byteLength/4>b.byteLength/4)throw new RangeError('Invalid PCM comparison bounds');
+    this.analysisCounts.copyError++;const x=new DataView(a.buffer,a.byteOffset,a.byteLength),y=new DataView(b.buffer,b.byteOffset,b.byteLength);let max=-Infinity;
+    for(let i=0;i<a.byteLength/4;i++)max=Math.max(max,Math.fround(Math.abs(x.getFloat32(i*4,true)-y.getFloat32((start+i)*4,true))));return max;
   }
   createOffline(channels:number,length:number,sampleRate:number){
     const id=this.invoke(0,'createContext',[true,{numberOfChannels:channels,length,sampleRate}]) as number;

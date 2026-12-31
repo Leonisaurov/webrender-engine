@@ -359,7 +359,22 @@ do
     end
     J.iterador=function(o,...)
       local s=states[o]
-      if s and s.kind=="typed" then local r=J.arr(); for i=0,s.n-1 do r[i]=read(o,i) end; return r end
+      if s and s.kind=="typed" then
+        -- Small snapshots (Array.from/spread): decode contiguous chunks
+        -- without thousands of host-like property dispatches. The result is
+        -- still an independent ordinary Array, with the original typed values.
+        if s.n<=4096 then
+          local raw=J.bufferBytes(o);local values={};local offset=1
+          for i=0,s.n-1,128 do
+            local count=math.min(128,s.n-i)
+            local part=table.pack(string.unpack("<"..string.rep(s.spec[1],count),raw,offset))
+            for j=1,count do values[i+j]=part[j] end
+            offset=part[count+1]
+          end
+          return J.arrDe(values)
+        end
+        local r=J.arr(); for i=0,s.n-1 do r[i]=read(o,i) end; return r
+      end
       return oldIter(o,...)
     end
     -- The converter uses this separate live-iteration hook only for for-of;
