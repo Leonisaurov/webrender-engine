@@ -28,8 +28,13 @@ try {
     const duplicateImage = make('background-image: linear-gradient(black, white); background: linear-gradient(red, blue) linear-gradient(green, black);');
     const duplicateRepeat = make('background: linear-gradient(red, blue) repeat no-repeat space;');
     const invalidBoxes = make('background: linear-gradient(red, blue) border-box padding-box content-box;');
+    const validVariable = make('--lab-bg: none, linear-gradient(red, blue) no-repeat 10px 20px / 30px 40px; background: var(--lab-bg);');
+    const invalidVariable = make('background-color: rgb(9, 8, 7); background-image: linear-gradient(black, white); --lab-bg: linear-gradient(red, blue) nonsense; background: var(--lab-bg);');
     const cssTextElement = document.createElement('div');
     cssTextElement.style.cssText = 'background-color:red;background-image:linear-gradient(red,blue);background-position:left top;background-size:20px 30px;background-repeat:no-repeat';
+    const shorthandCssom = document.createElement('div');
+    shorthandCssom.style.cssText = 'background:linear-gradient(red,blue) no-repeat left top / 20px 30px';
+    const shorthandReads = Object.fromEntries(['background','background-image','background-position','background-size','background-repeat','background-origin','background-clip'].map(name => [name, shorthandCssom.style.getPropertyValue(name)]));
     const supports = {
       noneMixed: CSS.supports('background-image','none, linear-gradient(red, blue)'),
       imageOnlyNone: CSS.supports('background-image','none'),
@@ -38,7 +43,7 @@ try {
       badToken: CSS.supports('background','linear-gradient(red, blue) nonsense'),
       nonFinalColor: CSS.supports('background','red, linear-gradient(blue, green)'),
     };
-    return {layersNoneFirst,layersNoneLast,twoImages,explicitAuto,repeatPair,prior,unknown,duplicateImage,duplicateRepeat,invalidBoxes,cssText:{specified:cssTextElement.style.cssText,read:cssTextElement.style.background,position:cssTextElement.style.backgroundPosition,size:cssTextElement.style.backgroundSize,repeat:cssTextElement.style.backgroundRepeat},supports};
+    return {layersNoneFirst,layersNoneLast,twoImages,explicitAuto,repeatPair,prior,unknown,duplicateImage,duplicateRepeat,invalidBoxes,validVariable,invalidVariable,cssText:{specified:cssTextElement.style.cssText,read:cssTextElement.style.background,position:cssTextElement.style.backgroundPosition,size:cssTextElement.style.backgroundSize,repeat:cssTextElement.style.backgroundRepeat},shorthandReads,supports};
   })()`;
   const auroraRaw = await page.evaluate(source => {
     const result = window.__ENGINE__.scriptRuntime.evalScript(`JSON.stringify((()=>{try{return (${source})}catch(error){return {__guestError:String(error)}}})())`);
