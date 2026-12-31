@@ -21,9 +21,9 @@
       "id": "value-grammars",
       "area": "Value parsing, resolution, functions, units, colors, images and environment values",
       "auditStatus": "reviewed-primary-entry-points",
-      "files": ["src/engine/css/values.ts", "src/engine/css/font-shorthand.ts", "src/engine/css/background.ts", "src/engine/css/resolved-sizing.ts", "src/engine/css/environment.ts", "src/engine/css/image-functions.ts", "src/engine/css/image-set.ts", "src/engine/css/shape-function.ts", "src/engine/css/clip-path.ts", "src/engine/css/preserve-3d.ts"],
-      "symbols": ["parseLengthValue", "parseCalcExpression", "resolveLength", "resolveCalc", "resolvedSizingCssomValue", "parseFontShorthand", "acceptsFontShorthand", "parseColor", "parseGradient", "parseTransform", "parseTransformProperties", "environmentFunctions", "parseImageSet", "parseCssShapeFunction", "acceptsBackgroundValue", "expandBackgroundShorthand", "hasPreserved3DContext"],
-      "notes": "Grammar families and implementation dispatch entry points are recorded; CSSOM resolved sizing delegates to resolvedSizingCssomValue. Every property-specific grammar branch and every color/image subfunction is not yet exhaustively indexed."
+      "files": ["src/engine/css/values.ts", "src/engine/css/font-shorthand.ts", "src/engine/css/background.ts", "src/engine/css/resolved-sizing.ts", "src/engine/css/resolved-font-values.ts", "src/engine/css/environment.ts", "src/engine/css/image-functions.ts", "src/engine/css/image-set.ts", "src/engine/css/shape-function.ts", "src/engine/css/clip-path.ts", "src/engine/css/preserve-3d.ts"],
+      "symbols": ["parseLengthValue", "parseCalcExpression", "resolveLength", "resolveCalc", "resolvedSizingCssomValue", "resolvedFontCssomValue", "parseFontShorthand", "acceptsFontShorthand", "parseColor", "parseGradient", "parseTransform", "parseTransformProperties", "environmentFunctions", "parseImageSet", "parseCssShapeFunction", "acceptsBackgroundValue", "expandBackgroundShorthand", "hasPreserved3DContext"],
+      "notes": "Grammar families and implementation dispatch entry points are recorded; CSSOM resolved sizing and supported font values delegate to CSS-owned helpers. Every property-specific grammar branch and every color/image subfunction is not yet exhaustively indexed."
     },
     {
       "id": "cssom-registration-exposure",
@@ -31,7 +31,7 @@
       "auditStatus": "reviewed-primary-entry-points",
       "files": ["src/engine/scripting/web-idl.ts", "src/engine/js/runtime.ts", "src/engine/engine.ts", "src/engine/dom/nodes.ts", "android/engine/guest-runtime.ts"],
       "symbols": ["CSSStyleDeclaration", "registerProperty", "getComputedStyle", "computedStyleValue", "computedStyle", "styleEngine", "computeStyle"],
-      "notes": "CSSStyleDeclaration IDL and CSS.registerProperty entry points are indexed. Web and Android computed-style adapters delegate sizing CSSOM resolution to the CSS-owned helper; descriptors, RPC request keys, and raw engine diagnostics remain unchanged. Runtime method wiring and invalidation have additional dynamic dispatch."
+      "notes": "CSSStyleDeclaration IDL and CSS.registerProperty entry points are indexed. Web and Android computed-style adapters delegate sizing and supported font CSSOM resolution to CSS-owned helpers; descriptors, RPC request keys, and raw engine diagnostics remain unchanged. Runtime method wiring and invalidation have additional dynamic dispatch."
     },
     {
       "id": "layout-consumers",

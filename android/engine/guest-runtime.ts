@@ -16,6 +16,7 @@ import { NODE_TRAVERSAL_API_SOURCE } from '../../src/engine/js/traversal';
 import { SELECTION_API_SOURCE } from '../../src/engine/js/selection';
 import { supportsCondition, supportsDeclaration, supportsEngineDeclaration } from '../../src/engine/css/supports';
 import { resolvedSizingCssomValue } from '../../src/engine/css/resolved-sizing';
+import { resolvedFontCssomValue } from '../../src/engine/css/resolved-font-values';
 import { parseStylesheet } from '../../src/engine/css/parser';
 import { HTMLParser } from '../../src/engine/html/parser';
 import { androidHttpOrigin, resolveAndroidResourceUrl } from './http-origin';
@@ -4412,6 +4413,10 @@ export class AndroidGuestScriptRuntime implements EngineScriptRuntime {
       ? resolvedSizingCssomValue(node._computedStyle, property, (node as any)._primaryBox)
       : null;
     if (resolvedSizing !== null) return resolvedSizing;
+    const resolvedFont = node._computedStyle
+      ? resolvedFontCssomValue(node._computedStyle, property)
+      : null;
+    if (resolvedFont !== null) return resolvedFont;
     const reported = info?.computed?.[property] ?? info?.computed?.[key];
     if (reported !== undefined && reported !== null) return String(reported);
     const computed = node._computedStyle;

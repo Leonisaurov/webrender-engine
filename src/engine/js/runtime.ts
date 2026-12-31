@@ -17,6 +17,7 @@ import { EngineEvent, dispatchEvent } from '../events/events';
 import { InlineStyleDeclaration } from '../css/styledecl';
 import { canonicalGapProperty, gapPropertyAliases, gapRuleShorthands, isGapRuleProperty, serializeGapRuleShorthand } from '../css/gap-rules';
 import { resolvedSizingCssomValue } from '../css/resolved-sizing';
+import { resolvedFontCssomValue } from '../css/resolved-font-values';
 import { IDENTITY4, Matrix4, colorToCss, matrix4Multiply, matrix4Translation, parseLengthValue, parseTransformMatrix4, resolveCssPosition, resolveCssTransformOrigin, resolveLength, splitWhitespaceTopLevel } from '../css/values';
 import { applyTextTransform, fontMetrics } from '../text/metrics';
 import {
@@ -3154,6 +3155,8 @@ export class ScriptRuntime {
     property = canonicalGapProperty(property);
     const resolvedSizing = resolvedSizingCssomValue(style, property, element?._primaryBox);
     if (resolvedSizing !== null) return resolvedSizing;
+    const resolvedFont = resolvedFontCssomValue(style, property);
+    if (resolvedFont !== null) return resolvedFont;
     if (property.startsWith('--')) return this.engine.styleEngine.getComputedCustomPropertyValue(style, property);
     if (property === 'gap') {
       const row = style.get('row-gap'), column = style.get('column-gap');

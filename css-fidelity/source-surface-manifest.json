@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "sourceDigest": "3e8cb01830b6269b135ba77ba52ec1fb10db8f83d656476564ec1f9693fc598b",
+  "sourceDigest": "80bf5b78ceeba2ef593bd3b078c9815a748106d082071c986cfa8d83ca2aec13",
   "groups": [
     {
       "id": "property-registry",
@@ -15,8 +15,8 @@
         },
         {
           "path": "src/engine/css/cascade.ts",
-          "sha256": "d07956e3c4d1b1a130a980cca74989db76adb1917820226a948c250e960ade62",
-          "bytes": 155189
+          "sha256": "8adab8dae122fa7fb7df563a62bcc9dedc57979cf1ad4b520b7fa1c45c496cea",
+          "bytes": 155199
         },
         {
           "path": "src/engine/css/font-shorthand.ts",
@@ -49,7 +49,7 @@
           "bytes": 8281
         }
       ],
-      "fingerprint": "a32909f4afdc0aa6d07bd4d859d603746799805954b716f964591f2171ef453d"
+      "fingerprint": "be15a3578cffeb00c74fa5b291b3685a987221e4fc03ca37d99495c6f46ec8c8"
     },
     {
       "id": "tokenization-parsing-selectors",
@@ -104,7 +104,7 @@
       "id": "value-grammars",
       "area": "Value parsing, resolution, functions, units, colors, images and environment values",
       "auditStatus": "reviewed-primary-entry-points",
-      "notes": "Grammar families and implementation dispatch entry points are recorded; CSSOM resolved sizing delegates to resolvedSizingCssomValue. Every property-specific grammar branch and every color/image subfunction is not yet exhaustively indexed.",
+      "notes": "Grammar families and implementation dispatch entry points are recorded; CSSOM resolved sizing and supported font values delegate to CSS-owned helpers. Every property-specific grammar branch and every color/image subfunction is not yet exhaustively indexed.",
       "files": [
         {
           "path": "src/engine/css/background.ts",
@@ -142,6 +142,11 @@
           "bytes": 1117
         },
         {
+          "path": "src/engine/css/resolved-font-values.ts",
+          "sha256": "0acb2cc0f57139322a99fb85657bb888344d30f07ad06368b9d878520b937ced",
+          "bytes": 1284
+        },
+        {
           "path": "src/engine/css/resolved-sizing.ts",
           "sha256": "915a8c8a3066d1925c3cc098e028b6729bf0d5eecd073907b2f967a59dd85769",
           "bytes": 3596
@@ -157,18 +162,18 @@
           "bytes": 131706
         }
       ],
-      "fingerprint": "00a103c21df1793311d7b9e9f55f6dd9592c2e6943a5e55cc545dc0792132afd"
+      "fingerprint": "1c0fadc1a472f60437f6046871eece2e0b1fa5faab870e106ebd1fb62e10b1f5"
     },
     {
       "id": "cssom-registration-exposure",
       "area": "CSSOM exposure, registered custom properties and engine style entry points",
       "auditStatus": "reviewed-primary-entry-points",
-      "notes": "CSSStyleDeclaration IDL and CSS.registerProperty entry points are indexed. Web and Android computed-style adapters delegate sizing CSSOM resolution to the CSS-owned helper; descriptors, RPC request keys, and raw engine diagnostics remain unchanged. Runtime method wiring and invalidation have additional dynamic dispatch.",
+      "notes": "CSSStyleDeclaration IDL and CSS.registerProperty entry points are indexed. Web and Android computed-style adapters delegate sizing and supported font CSSOM resolution to CSS-owned helpers; descriptors, RPC request keys, and raw engine diagnostics remain unchanged. Runtime method wiring and invalidation have additional dynamic dispatch.",
       "files": [
         {
           "path": "android/engine/guest-runtime.ts",
-          "sha256": "e3a9e4cd4f15073d684135939c3201984af14daddfbd78c5da0c6e61aa4a28f7",
-          "bytes": 413108
+          "sha256": "a6af3796b0bfe7016c951a95920dd06d04cce48f5832d8c51f2242092834e598",
+          "bytes": 413365
         },
         {
           "path": "src/engine/dom/nodes.ts",
@@ -182,8 +187,8 @@
         },
         {
           "path": "src/engine/js/runtime.ts",
-          "sha256": "fc88f19165b84b47f66bf224dbcd0a8dd166172fa1f2d5ed0a6cefc9c1db1a33",
-          "bytes": 162976
+          "sha256": "d268e25a009c231f20b9dd1534b12e82422afa3649cd7d5b6b24870dd6fc0043",
+          "bytes": 163164
         },
         {
           "path": "src/engine/scripting/web-idl.ts",
@@ -191,7 +196,7 @@
           "bytes": 29550
         }
       ],
-      "fingerprint": "9da741e66e8ac18c5879f4e2392ddd169be77e5f944a23e2f92582da5fc8993e"
+      "fingerprint": "4c2780bf77130bf4600b7cc73619c2e2611799c10356b1f5b2ca54bc226877c5"
     },
     {
       "id": "layout-consumers",

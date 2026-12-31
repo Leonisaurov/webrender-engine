@@ -152,6 +152,62 @@ try {
       Object.keys(aurora.lineHeight).length !== 8 || Object.keys(chromium.lineHeight).length !== 8) {
     throw new Error('Unexpected font computed-value measurement count');
   }
+  const stretchPercent = {
+    normal: '100%', 'ultra-condensed': '50%', 'extra-condensed': '62.5%', condensed: '75%',
+    'semi-condensed': '87.5%', 'semi-expanded': '112.5%', expanded: '125%',
+    'extra-expanded': '150%', 'ultra-expanded': '200%',
+  };
+  for (const [value, expected] of Object.entries(stretchPercent)) {
+    for (const engine of [aurora, chromium]) {
+      const measured = engine.stretch[value];
+      if (!measured.supports || measured.accessor !== expected || measured.getPropertyValue !== expected) {
+        throw new Error(`font-stretch ${value} must resolve to ${expected}: ${JSON.stringify(measured)}`);
+      }
+    }
+  }
+  const expectedLineHeight = {
+    normal: 'normal', unitless: '30px', absoluteLength: '30px', relativeEm: '40px',
+    relativeRem: '32px', percentage: '30px', numberCalc: '30px', lengthCalc: '20px',
+  };
+  for (const [id, expected] of Object.entries(expectedLineHeight)) {
+    for (const engine of [aurora, chromium]) {
+      const measured = engine.lineHeight[id];
+      if (!measured.supports || measured.accessor !== expected || measured.getPropertyValue !== expected) {
+        throw new Error(`line-height ${id} must resolve to ${expected}: ${JSON.stringify(measured)}`);
+      }
+    }
+  }
+  const expectedInherited = {
+    unitless: ['30px', '15px'], absoluteLength: ['30px', '30px'], relativeEm: ['40px', '40px'],
+    percentage: ['30px', '30px'], numberCalc: ['30px', '15px'], lengthCalc: ['30px', '30px'],
+    normal: ['normal', 'normal'], explicitInherit: ['40px', '40px'], explicitInitial: ['40px', 'normal'],
+  };
+  for (const [id, [parentExpected, childExpected]] of Object.entries(expectedInherited)) {
+    for (const engine of [aurora, chromium]) {
+      for (const [where, expected] of [['parent', parentExpected], ['child', childExpected]]) {
+        const measured = engine.inheritance[id][where];
+        if (measured.accessor !== expected || measured.getPropertyValue !== expected) {
+          throw new Error(`${id} ${where} line-height must resolve to ${expected}: ${JSON.stringify(measured)}`);
+        }
+      }
+    }
+  }
+  for (const [engineName, engine] of [['Aurora', aurora], ['Chromium', chromium]]) {
+    const dynamicUnitless = engine.dynamicUnitless;
+    const dynamicLength = engine.dynamicLength;
+    for (const [sample, expected] of [
+      [dynamicUnitless.before, '15px'], [dynamicUnitless.afterChildFontSizeChange, '18px'],
+      [dynamicUnitless.afterParentFontSizeChange, '18px'], [dynamicLength.before, '40px'],
+      [dynamicLength.afterParentFontSizeChange, '60px'], [dynamicLength.afterChildFontSizeChange, '60px'],
+      [engine.interactions.shorthandThenLonghand.lineHeight, '40px'],
+      [engine.interactions.afterShorthandRewrite.lineHeight, '25px'],
+      [engine.noRenderedBox.lineHeight, '30px'],
+    ]) {
+      if (sample.accessor !== expected || sample.getPropertyValue !== expected) {
+        throw new Error(`${engineName} line-height expected ${expected}: ${JSON.stringify(sample)}`);
+      }
+    }
+  }
   console.log('CSS_FONT_COMPUTED_VALUES=' + JSON.stringify({ aurora, chromium }));
   console.log('MEASURED CSS font computed/resolved values: 18 stretch, 8 line-height, 9 inheritance, dynamic changes, shorthand, no-box');
 } finally {

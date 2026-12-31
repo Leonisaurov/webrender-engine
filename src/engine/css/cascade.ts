@@ -1125,7 +1125,7 @@ export class ComputedStyle {
           viewportW: this.viewportRef?.width ?? 1280, viewportH: this.viewportRef?.height ?? 800,
           containerH: this.fontSizePx,
           ...queryContainerResolveContext(this.queryContainerSizes),
-        });
+        }, 'y');
         if (px !== null) return px;
       }
       return null;
@@ -1815,7 +1815,7 @@ export class StyleEngine {
         if (node.type === 'calc' && calcDimension(node.expr) === 'number') {
           return `${round2(resolveCalc(node.expr, ctx, 'x'))}`;
         }
-        const px = resolveLength(node, { ...ctx, containerH: ctx.fontSize });
+        const px = resolveLength(node, { ...ctx, containerH: ctx.fontSize }, 'y');
         if (px !== null) return `${round2(px)}px`;
       }
     }

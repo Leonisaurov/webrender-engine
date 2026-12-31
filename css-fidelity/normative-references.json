@@ -250,7 +250,7 @@
       "anchors": [
         "#resolved-values"
       ],
-      "usedFor": "Resolved CSSOM values for width, height, inline-size, and block-size; used values apply when the sizing property applies and display is neither none nor contents.",
+      "usedFor": "Resolved CSSOM values for width, height, inline-size, block-size, and line-height; line-height is normal when computed normal and otherwise its used value, including without a rendered box.",
       "execution": "reference-only"
     },
     {
@@ -561,7 +561,8 @@
         "#font-style-prop",
         "#font-weight-prop",
         "#font-stretch-prop",
-        "#font-kerning-prop"
+        "#font-kerning-prop",
+        "#font-width-prop"
       ],
       "usedFor": "Font shorthand grammar, mandatory size/family components, component ordering, reset behavior, and supported constituent properties.",
       "execution": "reference-only"
@@ -600,6 +601,30 @@
       "usedFor": "Adapted in tests/css-font-shorthand.mjs for stylesheet and inline CSSOM shorthand behavior, source order, priority, and constituent removal.",
       "execution": "adapted-execution",
       "adaptation": "Selected stylesheet and inline CSSOM operations run through Aurora guest APIs and a separate Chromium page; WPT harness helpers were not executed.",
+      "license": "WPT 3-Clause BSD; copyright web-platform-tests contributors; attribution and license terms retained in css-fidelity/README.md."
+    },
+    {
+      "id": "wpt-font-width-computed-css1k",
+      "kind": "wpt-reference",
+      "repository": "https://github.com/web-platform-tests/wpt",
+      "revision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "path": "css/css-fonts/parsing/font-width-computed.html",
+      "blob": "4e38a5d5e9a8a529305b082f2ef4d6dc350e11d9",
+      "usedFor": "Adapted in tests/css-font-computed-values.mjs for font-stretch keyword computed values serialized as their mapped percentages.",
+      "execution": "adapted-execution",
+      "adaptation": "A paired production-path Aurora guest and independent Chromium fixture asserts selected computed values; the upstream WPT testharness was not run directly.",
+      "license": "WPT 3-Clause BSD; copyright web-platform-tests contributors; attribution and license terms retained in css-fidelity/README.md."
+    },
+    {
+      "id": "wpt-getcomputedstyle-line-height-css1k",
+      "kind": "wpt-reference",
+      "repository": "https://github.com/web-platform-tests/wpt",
+      "revision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "path": "css/cssom/getComputedStyle-line-height.html",
+      "blob": "089a6d8485106714267da20e0bbc55860c9284a1",
+      "usedFor": "Adapted in tests/css-font-computed-values.mjs for normal, unitless, length, percentage, accessor and getPropertyValue line-height resolved values.",
+      "execution": "adapted-execution",
+      "adaptation": "The Aurora guest and independent Chromium execute selected WPT-style assertions through the existing CSS laboratory; the upstream testharness was not run directly.",
       "license": "WPT 3-Clause BSD; copyright web-platform-tests contributors; attribution and license terms retained in css-fidelity/README.md."
     }
   ]
