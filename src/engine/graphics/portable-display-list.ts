@@ -162,7 +162,7 @@ function decodeVersion(bytes:Uint8Array,generation:number,width:number,height:nu
     const resource=(kind:'paint'|'surface'|'any'|'new')=>{
       const id=u(),gen=u();ref(id,gen,generation);
       if(kind==='new'){if(seen.has(id))fail('duplicate resource');}
-      else{const r=live.get(id);if(!r)fail('released/undefined resource');if(kind!=='any'&&r.kind!==kind)fail('wrong resource kind');}
+      else{const r=live.get(id);if(!r)fail('released/undefined resource');if(kind!=='any'&&r!.kind!==kind)fail('wrong resource kind');}
       return {id,generation:gen};
     };
     const define=(r:{id:number},entry:{kind:'paint'|'surface';width?:number;height?:number})=>{
