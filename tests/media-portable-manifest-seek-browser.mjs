@@ -82,7 +82,8 @@ try{
  assert.equal(r.again.kind,'refetched');assert.equal(r.again.epoch,3);assert.equal(r.again.positionTick,r.againPos.targetTick);
  assert.equal(s3.first,index.segments[r.againPos.first].audioStartTick);assert.ok(s3.checked>1000);assert.equal(s3.maxError,0);
  assert.ok(r.staleRejected);assert.equal(r.staleCallbacks,0);assert.equal(r.again.staleLoads,1);assert.equal(r.again.refetches,2);assert.equal(r.again.retainedSeeks,1);
- assert.equal(r.disposed.audioState,'closed');assert.equal(r.disposed.decoderState,'closed');assert.equal(r.disposed.framesHeld,0);assert.equal(r.disposed.pcmTicksHeld,0);assert.equal(r.disposed.sources,0);
+ // The intentionally corrupted refetch is refused before a new audio/decoder context is allocated.
+ assert.equal(r.disposed.state,'disposed');assert.equal(r.disposed.audioState,'absent');assert.equal(r.disposed.decoderState,'absent');assert.equal(r.disposed.framesHeld,0);assert.equal(r.disposed.pcmTicksHeld,0);assert.equal(r.disposed.sources,0);
  const refs=paths.map((p,i)=>({w:i?320:160,h:i?180:90,bytes:execFileSync('ffmpeg',['-hide_banner','-loglevel','error','-i',dir+p,'-an','-fps_mode','passthrough','-pix_fmt','yuv420p','-f','rawvideo','-'],{maxBuffer:64*1024*1024})}));
  let exactBytes=0;const original=r.frames.filter(f=>f.epoch===1);assert.equal(original.length,frameOrdinal);
  for(const f of r.frames){const idx=frameIndex.get(f.timestamp);assert.ok(idx,'indexed video timestamp');const ref=refs[idx.variant],size=ref.w*ref.h*3/2;assert.equal(f.w,ref.w);assert.equal(f.h,ref.h);assert.equal(f.digest,createHash('sha256').update(ref.bytes.subarray(idx.ordinal*size,(idx.ordinal+1)*size)).digest('hex'));exactBytes+=size;}
