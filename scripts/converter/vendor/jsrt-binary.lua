@@ -42,24 +42,39 @@ do
       if s == nil or (kind and s.kind ~= kind) then typeerr("incompatible binary receiver") end
       return s
     end
+    -- Large binary results (PCM, fetched media) stay in one immutable Lua
+    -- string. Mutable views share the same buffer state and record only
+    -- touched pages. Whole-buffer replacement removes stale overlays.
+    local function pageBytes(s,page)
+      local p=s.pages[page];if p then return p end
+      if not s.base then return ZERO end
+      local first=page*PAGE+1;local raw=s.base:sub(first,first+PAGE-1)
+      if #raw<PAGE then raw=raw..ZERO:sub(1,PAGE-#raw) end
+      return raw
+    end
     local function bytes(s, offset, len)
       if len == 0 then return "" end
+      if s.base and next(s.pages)==nil then return s.base:sub(offset+1,offset+len) end
+      local full=(offset==0 and len==s.n)
       local out = {}
       while len > 0 do
         local page, at = offset // PAGE, offset % PAGE
         local count = math.min(PAGE - at, len)
-        out[#out+1] = (s.pages[page] or ZERO):sub(at+1,at+count)
+        out[#out+1] = pageBytes(s,page):sub(at+1,at+count)
         offset, len = offset+count,len-count
       end
-      return table.concat(out)
+      local result=table.concat(out)
+      if full then s.base=result;s.pages={} end
+      return result
     end
     local function put(s, offset, raw)
       local p, len = 1, #raw
+      if offset==0 and len==s.n then s.base=raw;s.pages={};return end
       while p <= len do
         local page, at = offset // PAGE, offset % PAGE
         local count = math.min(PAGE-at,len-p+1)
-        local old = s.pages[page] or ZERO
-        s.pages[page] = old:sub(1,at)..raw:sub(p,p+count-1)..old:sub(at+count+1)
+        if at==0 and count==PAGE then s.pages[page]=raw:sub(p,p+count-1)
+        else local old=pageBytes(s,page);s.pages[page]=old:sub(1,at)..raw:sub(p,p+count-1)..old:sub(at+count+1) end
         offset,p=offset+count,p+count
       end
     end
@@ -80,9 +95,10 @@ do
       if not x or not y or x.kind~="buffer" or y.kind~="buffer" or math.max(x.n,y.n)>1024*1024 then return J.NULO end
       if x.n~=y.n then return false end
       if a==b then return true end
+      if x.base and y.base and next(x.pages)==nil and next(y.pages)==nil then return x.base==y.base end
       for offset=0,x.n-1,PAGE do
         local p,n=offset//PAGE,math.min(PAGE,x.n-offset)
-        local left,right=x.pages[p] or ZERO,y.pages[p] or ZERO
+        local left,right=pageBytes(x,p),pageBytes(y,p)
         if n==PAGE then if left~=right then return false end
         elseif left:sub(1,n)~=right:sub(1,n) then return false end
       end
@@ -125,8 +141,8 @@ do
       if i<0 or i>=s.n or i%1~=0 then return nil end
       local w=s.spec[2]
       if w==1 then
-        local offset=s.offset+i;local raw=states[s.buffer].pages[offset//PAGE] or ZERO
-        local value=raw:byte(offset%PAGE+1)
+        local offset=s.offset+i;local bufferState=states[s.buffer];local page=offset//PAGE
+        local value;if bufferState.base and bufferState.pages[page]==nil then value=bufferState.base:byte(offset+1) else value=pageBytes(bufferState,page):byte(offset%PAGE+1) end
         if s.name=="Int8Array" and value>=128 then return value-256 end
         return value
       end
