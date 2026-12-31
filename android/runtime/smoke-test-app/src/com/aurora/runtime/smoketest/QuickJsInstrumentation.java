@@ -38,6 +38,7 @@ import java.util.concurrent.ConcurrentSkipListMap;
 
 public final class QuickJsInstrumentation extends Instrumentation {
     private static final String TAG = "AuroraSmoke";
+    private Bundle instrumentationArguments;
 
     private static final class ScheduledTimer {
         final long delayMs;
@@ -54,6 +55,7 @@ public final class QuickJsInstrumentation extends Instrumentation {
     @Override
     public void onCreate(Bundle arguments) {
         super.onCreate(arguments);
+        instrumentationArguments = arguments;
         phase("create");
         start();
     }
@@ -64,8 +66,7 @@ public final class QuickJsInstrumentation extends Instrumentation {
         phase("start");
         Bundle result = new Bundle();
         List<String> deferredFailures = new ArrayList<>();
-        Bundle arguments = getArguments();
-        if (arguments != null && "graphics-only".equals(arguments.getString("mode"))) {
+        if (instrumentationArguments != null && "graphics-only".equals(instrumentationArguments.getString("mode"))) {
             runGraphicsOnly(result);
             return;
         }
