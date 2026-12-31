@@ -1,5 +1,8 @@
 name: Linux native Google homepage observation
 on:
+  push:
+    branches: [preview/google-home-qualification]
+    paths: [.github/workflows/linux-native-google-observation.yml]
   workflow_dispatch:
 permissions:
   contents: read
