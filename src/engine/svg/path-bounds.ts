@@ -1,3 +1,5 @@
+import { tokenizeSvgPathData } from './path-tokens';
+
 export interface SvgPathBounds { x: number; y: number; width: number; height: number }
 export type SvgPathTransform = readonly [number, number, number, number, number, number];
 
@@ -7,7 +9,7 @@ const pathBoundsCache = new Map<string, SvgPathBounds | null>();
 export function svgPathBounds(data: string, transform?: SvgPathTransform): SvgPathBounds | null {
   const cacheable = !transform && data.length <= 32_768;
   if (cacheable && pathBoundsCache.has(data)) return pathBoundsCache.get(data) ?? null;
-  const tokens = data.match(/[a-zA-Z]|[+-]?(?:\d*\.\d+|\d+\.?\d*)(?:e[-+]?\d+)?/gi) ?? [];
+  const tokens = tokenizeSvgPathData(data);
   let index = 0, command = '', previousCommand = '';
   let x = 0, y = 0, startX = 0, startY = 0;
   let cubicControl: [number, number] | null = null;

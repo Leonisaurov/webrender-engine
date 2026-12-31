@@ -682,7 +682,8 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                 String line=in.readLine(); if(line==null)continue;
                 String[] parts=line.split(" "); String path=parts.length>=2?parts[1]:"";
                 for(int i=0;i<32;i++){String header=in.readLine();if(header==null||header.isEmpty())break;}
-                boolean svg="/logo.svg".equals(path), png="/icon.png".equals(path), complex="/complex.svg".equals(path);
+                boolean svg="/logo.svg".equals(path), png="/icon.png".equals(path), complex="/complex.svg".equals(path),
+                    compact="/compact.svg".equals(path), spaced="/spaced.svg".equals(path);
                 String document="<!doctype html><meta name='viewport' content='width=device-width,initial-scale=1'>"
                     +"<style>body{margin:0;padding:4px;background:#fff}h1{font-size:16px;margin:0}"
                     +".logo{width:64px;height:64px;background-image:url('/logo.svg');background-size:64px 64px;background-repeat:no-repeat}</style>"
@@ -690,10 +691,11 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                     +"<input class='logo' type='submit' value='' aria-label='Submit fixture'></form><img width='64' height='64' src='/logo.svg'>";
                 String pngDocument="<!doctype html><meta name='viewport' content='width=device-width,initial-scale=1'>"
                     +"<style>body{margin:0;background:#fff}h1{font-size:16px;margin:0;height:24px}"
-                    +".q{position:absolute;left:12px;top:26px;width:140px;height:40px;box-sizing:border-box}"
-                    +".submit{position:absolute;left:170px;top:26px;width:49px;height:40px;box-sizing:border-box;border:0;background:transparent url('/icon.png') no-repeat 50% 50%;background-size:auto}"
+                    +".search{position:absolute;left:10px;top:26px;width:272px;height:40px;box-sizing:border-box;border:1px solid #aaa;border-radius:4px}"
+                    +".q{position:absolute;left:12px;top:0;width:140px;height:38px;box-sizing:border-box;appearance:none;border:none}"
+                    +".submit{appearance:none;display:block;position:absolute;top:0;bottom:0;right:2px;width:1em;min-width:26px;height:auto;min-height:1.8em;box-sizing:content-box;border:none;font-size:20px;padding:0 .64em;margin:auto;margin-top:-1px;margin-bottom:-1px;margin-right:-3px;border-radius:0 4px 4px 0;background:transparent;background-image:url('/icon.png');background-repeat:no-repeat;background-position:50% 50%;background-size:auto}"
                     +"img{position:absolute;left:20px;top:82px}</style><h1>Native PNG icon check</h1>"
-                    +"<form><input class='q' name='q' placeholder='Search fixture'><input class='submit' type='submit' value=''></form>"
+                    +"<form class='search'><input class='q' name='q' placeholder='Search fixture'><input class='submit' type='submit' value=''></form>"
                     +"<img width='21' height='21' src='/icon.png'>";
                 String complexDocument="<!doctype html><meta name='viewport' content='width=device-width,initial-scale=1'>"
                     +"<style>body{margin:0;background:#14213d;color:white}h1{font-size:16px;margin:0;height:24px}"
@@ -701,12 +703,20 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                     +".small{top:94px;width:220px;height:49.6px}</style><h1>Native clipped SVG check</h1><div class='logo'></div><div class='logo small'></div>";
                 // Original common Linux/Android clip/opacity fixture; no third-party SVG.
                 String complexImage="<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 275 62'><defs><clipPath id='clip'><path clip-rule='evenodd' d='M0 0H275V62H0Z M100 16H175V46H100Z'/></clipPath></defs><g clip-path='url(#clip)'><path fill='#2040d0' fill-rule='evenodd' d='M0 0H275V62H0Z M20 12H70V50H20Z'/><path fill='#f04020' d='M90 8H185V54H90Z'/><g opacity='.8'><path fill='#20d040' d='M185 8H260V50H185Z'/><path fill='#e0c020' d='M205 15H270V55H205Z'/></g></g></svg>";
+                String pathDocument="<!doctype html><meta name='viewport' content='width=device-width,initial-scale=1'>"
+                    +"<style>body{margin:0;background:#14213d;color:white}h1{font-size:16px;margin:0;height:24px}"
+                    +".compact,.spaced{position:absolute;top:26px;width:64px;height:32px;background:no-repeat center/100% url('/compact.svg')}"
+                    +".compact{left:0}.spaced{left:80px;background-image:url('/spaced.svg')}</style>"
+                    +"<h1>Native SVG compact syntax check</h1><div class='compact'></div><div class='spaced'></div>";
+                String compactPath="M5.5.5L25.5.5 25.5 20.5 5.5 20.5Z m28.5.5a8 8 0 0116 0 8 8 0 01-16 0z";
+                String spacedPath="M 5.5 .5 L 25.5 .5 25.5 20.5 5.5 20.5 Z m 28.5 .5 a 8 8 0 0 1 16 0 8 8 0 0 1 -16 0 z";
+                String pathImage="<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 32'><path fill='#ff40aa' d='"+(compact?compactPath:spacedPath)+"'/></svg>";
                 String image="<svg xmlns='http://www.w3.org/2000/svg' width='64' height='64' viewBox='0 0 64 64'><rect width='64' height='64' fill='#ff00ff'/><circle cx='32' cy='32' r='8' fill='#002244'/></svg>";
-                if(svg||complex)svgRequests.incrementAndGet();
+                if(svg||complex||compact||spaced)svgRequests.incrementAndGet();
                 if(png)pngRequests.incrementAndGet();
-                byte[] payload=png?pngPayload:(complex?complexImage:svg?image:("/complex.html".equals(path)?complexDocument:"/png.html".equals(path)?pngDocument:document)).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                byte[] payload=png?pngPayload:(compact||spaced?pathImage:complex?complexImage:svg?image:("/path.html".equals(path)?pathDocument:"/complex.html".equals(path)?complexDocument:"/png.html".equals(path)?pngDocument:document)).getBytes(java.nio.charset.StandardCharsets.UTF_8);
                 java.io.OutputStream out=socket.getOutputStream();
-                out.write(("HTTP/1.1 200 OK\r\nContent-Type: "+(png?"image/png":(svg||complex)?"image/svg+xml":"text/html")+"\r\nContent-Length: "+payload.length+"\r\nConnection: close\r\n\r\n").getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+                out.write(("HTTP/1.1 200 OK\r\nContent-Type: "+(png?"image/png":(svg||complex||compact||spaced)?"image/svg+xml":"text/html")+"\r\nContent-Length: "+payload.length+"\r\nConnection: close\r\n\r\n").getBytes(java.nio.charset.StandardCharsets.US_ASCII));
                 out.write(payload);out.flush();
             }catch(java.net.SocketTimeoutException wait){}catch(java.io.IOException failure){if(!stopped.get())android.util.Log.w("AuroraLabSmoke","Local SVG fixture host unavailable",failure);}
         },"aurora-svg-fixture");
@@ -735,13 +745,15 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             waitForSurface(canvas,"Native PNG icon check",30);
             checkDarkAppearance(screen,null,"ddg-png-native");
             result.putString("pngFixtureCommands",nativeImageTrace(canvas).toString());
+            org.json.JSONObject fixtureFacts=compatibilityFacts(screen);
+            if(fixtureFacts!=null)result.putString("pngFixtureFacts",fixtureFacts.toString());
             android.graphics.Bitmap pngShot=getUiAutomation().takeScreenshot();
             Rect pngBounds=new Rect();onMainBounded(()->setScreenBounds(canvas,pngBounds));
-            int submitPixels=countColorInCssRect(pngShot,pngBounds,density,170,26,49,40,0x00aadd);
+            int submitPixels=countColorInCssRect(pngShot,pngBounds,density,160,24,125,44,0x00aadd);
             int imagePixels=countColorInCssRect(pngShot,pngBounds,density,20,82,21,21,0x00aadd);
             pngShot.recycle();
-            require(submitPixels>20 && imagePixels>20 && pngRequests.get()>0,"Native PNG background/IMG pixels: "+submitPixels+"/"+imagePixels+" requests="+pngRequests.get());
-            result.putString("nativePng","AURORA_ANDROID_NATIVE_PNG_SUBMIT_OK submitPixels="+submitPixels+" imgPixels="+imagePixels+" pngRequests="+pngRequests.get());
+            boolean pngPass=submitPixels>20 && imagePixels>20 && pngRequests.get()>0;
+            result.putString("nativePng",(pngPass?"AURORA_ANDROID_NATIVE_PNG_SUBMIT_OK":"FAILED_PNG_SUBMIT")+" submitPixels="+submitPixels+" imgPixels="+imagePixels+" pngRequests="+pngRequests.get());
             onMainBounded(()->address.setText("http://127.0.0.1:"+server.getLocalPort()+"/complex.html"));
             onMainBounded(()->view(screen,"Compare address",Button.class).performClick());
             waitForSurface(canvas,"Native clipped SVG check",30);
@@ -762,8 +774,24 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             }
             clipShot.recycle();
             result.putString("clippedSvgPixels",nativeSamples.toString());
+            result.putString("nativeComplexSvg",match?"AURORA_ANDROID_NATIVE_CLIPPED_SVG_OK 12 interior pixels at natural/downscaled sizes":"FAILED_CLIPPED_SVG "+nativeSamples.toString());
+            onMainBounded(()->address.setText("http://127.0.0.1:"+server.getLocalPort()+"/path.html"));
+            onMainBounded(()->view(screen,"Compare address",Button.class).performClick());
+            waitForSurface(canvas,"Native SVG compact syntax check",30);
+            checkDarkAppearance(screen,null,"ddg-compact-svg-native");
+            android.graphics.Bitmap pathShot=getUiAutomation().takeScreenshot();
+            Rect pathBounds=new Rect();onMainBounded(()->setScreenBounds(canvas,pathBounds));
+            int diffs=0,colored=0,compared=0;
+            for(int y=0;y<Math.round(32*density);y++)for(int x=0;x<Math.round(64*density);x++){
+                int a=pathShot.getPixel(pathBounds.left+x,pathBounds.top+Math.round(26*density)+y)&0xffffff;
+                int b=pathShot.getPixel(pathBounds.left+Math.round(80*density)+x,pathBounds.top+Math.round(26*density)+y)&0xffffff;
+                compared++;if(a!=b)diffs++;if(a==0xff40aa)colored++;
+            }
+            pathShot.recycle();
+            require(diffs==0 && colored>100,"Compact SVG syntax native pixel equivalence failed: "+diffs+"/"+compared+" colored="+colored);
+            result.putString("nativeCompactSvg","AURORA_ANDROID_NATIVE_COMPACT_SVG_OK exactPixels="+compared+" colored="+colored);
+            require(pngPass,"Native PNG background/IMG pixels: "+submitPixels+"/"+imagePixels+" requests="+pngRequests.get());
             require(match,"Native clipped/viewBox-only opacity/evenodd SVG mismatch: "+nativeSamples.toString());
-            result.putString("nativeComplexSvg","AURORA_ANDROID_NATIVE_CLIPPED_SVG_OK 12 interior pixels at natural/downscaled sizes");
         } finally {stopped.set(true);server.close();host.join(1500);}
     }
 

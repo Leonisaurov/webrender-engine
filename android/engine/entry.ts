@@ -1173,15 +1173,27 @@ host.AuroraAndroid = Object.freeze({
         const background = (style?.backgroundImages ?? []).filter(img => img.type === 'url').map(img => {
           const url = activeEngine!.resources.resolveUrl(img.url,activeEngine!.currentUrl);
           const resource = activeEngine!.resources.getCachedImage(url);
+          const painterUrl = activeEngine!.resources.resolveUrl(img.url,activeEngine!.baseUrl || '/');
+          const painterResource = activeEngine!.resources.getCachedImage(painterUrl);
           return { ready: !!resource?.complete && resource.naturalWidth > 0 && resource.naturalHeight > 0,
-            width: resource?.naturalWidth ?? 0, height: resource?.naturalHeight ?? 0 };
+            width: resource?.naturalWidth ?? 0, height: resource?.naturalHeight ?? 0,
+            sameAsPainterUrl: url === painterUrl,
+            painterReady: !!painterResource?.complete && painterResource.naturalWidth > 0 && painterResource.naturalHeight > 0,
+            nativeRasterId: typeof (resource as any)?.__auroraAndroidImageId === 'string',
+            painterNativeRasterId: typeof (painterResource as any)?.__auroraAndroidImageId === 'string' };
         });
+        const primary = (element as any)._primaryBox;
         return { x: rect.left, y: rect.top, width: rect.width, height: rect.height,
+          primary: primary ? { width: primary.width, height: primary.height, contentWidth: primary.contentW, contentHeight: primary.contentH,
+            borderWidths: (primary.borders ?? []).map((border: any)=>border.width),
+            matchesComputedStyle: primary.style === style, backgroundLayers: primary.style?.backgroundImages?.length ?? 0 } : null,
           visibility: style?.get('visibility') ?? 'visible',
           display: style?.get('display') ?? '', opacity: style?.get('opacity') ?? '',
           backgroundPosition: style?.get('background-position') ?? '',
           backgroundSize: style?.get('background-size') ?? '',
           backgroundRepeat: style?.get('background-repeat') ?? '',
+          backgroundOrigin: style?.get('background-origin') ?? '',
+          backgroundClip: style?.get('background-clip') ?? '',
           appearance: style?.get('appearance') ?? '', background };
       } catch { return null; }
     };
