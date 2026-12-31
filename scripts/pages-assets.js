@@ -6,10 +6,10 @@ const dbName='aurora-playground-assets-v1:'+ROOT.pathname;
 const types={png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',gif:'image/gif',webp:'image/webp',avif:'image/avif',svg:'image/svg+xml',ico:'image/x-icon',mp4:'video/mp4',webm:'video/webm',ogg:'audio/ogg',ogv:'video/ogg',mp3:'audio/mpeg',wav:'audio/wav',m4a:'audio/mp4',aac:'audio/aac',flac:'audio/flac',woff:'font/woff',woff2:'font/woff2',ttf:'font/ttf',otf:'font/otf',css:'text/css',json:'application/json',txt:'text/plain',csv:'text/plain',vtt:'text/vtt',lua:'text/plain',js:'text/plain',mjs:'text/plain',bin:'application/octet-stream',wasm:'application/wasm',m4s:'video/mp4',ts:'application/octet-stream'};
 export function assetPath(raw){
  const path=String(raw).normalize('NFC');
- if(!path||path.length>240||/[\\%?#:\x00-\x1f\x7f]/u.test(path)||path.split('/').some(s=>!s||s==='.'||s==='..'||s===ASSET_DIR))throw Error('Ruta de recurso no válida.');
+ if(!path||path.length>240||/[\ud800-\udfff]/u.test(path)||/[\\%?#:\x00-\x1f\x7f]/u.test(path)||path.split('/').some(s=>!s||s==='.'||s==='..'||s===ASSET_DIR))throw Error('Ruta de recurso no válida.');
  return path;
 }
-export function assetType(path){const ext=path.split('.').pop().toLowerCase();return Object.hasOwn(types,ext)?types[ext]:null;}
+export function assetType(path){const ext=path.split('.').pop().toLowerCase();return Object.prototype.hasOwnProperty.call(types,ext)?types[ext]:null;}
 export function assetReference(path){return './'+ASSET_DIR+'/'+assetPath(path).split('/').map(encodeURIComponent).join('/');}
 export function validAssets(entries){
  if(!Array.isArray(entries)||entries.length>MAX_COUNT)return false;
@@ -30,7 +30,7 @@ function database(){
 export async function addAssets(files,existing,prefix=''){
  const items=Array.from(files);if(!items.length)return existing;
  if(items.length>MAX_COUNT)throw Error('Demasiados recursos.');
- if(prefix)prefix=assetPath(prefix.trim())+'/';
+ prefix=prefix.trim();if(prefix)prefix=assetPath(prefix)+'/';
  const admitted=new Map(existing.map(a=>[a.path,a])),bytes=[];
  for(const file of items){
   const path=assetPath(prefix+(file.webkitRelativePath||file.name)),type=assetType(path);

@@ -61,6 +61,21 @@ jobs:
           node tests/css-svg-filter-primitive-styles.mjs
       - run: node scripts/build-pages-preview.mjs
         id: pages_build
+      - name: Native Playground local asset isolation and media
+        if: ${{ !cancelled() && steps.pages_build.outcome == 'success' }}
+        run: |
+          export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
+          mkdir -p artifacts/playground-assets
+          set -o pipefail
+          node tests/pages-assets-unit.mjs
+          node tests/pages-assets-smoke.mjs 2>&1 | tee artifacts/playground-assets/log.txt
+      - name: Retain Playground asset browser evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playground-local-assets-evidence
+          path: artifacts/playground-assets
+          if-no-files-found: warn
       - name: Exact bounded MP4/WAV decoder and native MediaSource converter
         if: ${{ !cancelled() && steps.pages_build.outcome == 'success' }}
         run: |
@@ -167,8 +182,6 @@ jobs:
         run: |
           export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
           node tests/pages-comparison-copy-smoke.mjs
-          node tests/pages-assets-unit.mjs
-          node tests/pages-assets-smoke.mjs
       - name: Native translated async guests, Worker and JS1B lifecycle
         if: ${{ !cancelled() && steps.pages_build.outcome == 'success' }}
         run: |

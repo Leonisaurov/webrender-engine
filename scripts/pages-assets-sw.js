@@ -11,7 +11,7 @@ function database(){
   open.onsuccess=()=>resolve(open.result);open.onerror=()=>reject(open.error);open.onblocked=()=>reject(Error('DB blocked'));
  })).catch(e=>{dbPromise=null;throw e;});
 }
-function validPath(p){return typeof p==='string'&&p.length>0&&p.length<=240&&!/[\\%?#:\x00-\x1f\x7f]/u.test(p)&&p.split('/').every(s=>s&&s!=='.'&&s!=='..'&&s!==MARKER);}
+function validPath(p){return typeof p==='string'&&p.length>0&&p.length<=240&&!/[\ud800-\udfff]/u.test(p)&&!/[\\%?#:\x00-\x1f\x7f]/u.test(p)&&p.split('/').every(s=>s&&s!=='.'&&s!=='..'&&s!==MARKER);}
 const playground=client=>client?.type==='window'&&new URL(client.url).origin===ROOT.origin&&new URL(client.url).pathname===ROOT.pathname+'playground.html';
 const validEntry=a=>a&&validPath(a.path)&&/^[0-9a-f]{64}$/.test(a.sha)&&Number.isInteger(a.size)&&a.size>=0&&a.size<=32*1024*1024&&typeof a.type==='string'&&/^(?:image\/(?:png|jpeg|gif|webp|avif|svg\+xml|x-icon)|video\/(?:mp4|webm|ogg)|audio\/(?:ogg|mpeg|wav|mp4|aac|flac)|font\/(?:woff2?|ttf|otf)|text\/(?:css|plain|vtt)|application\/(?:json|octet-stream|wasm))$/.test(a.type);
 self.addEventListener('install',event=>event.waitUntil(self.skipWaiting()));
@@ -25,7 +25,7 @@ self.addEventListener('message',event=>{
     if(!Array.isArray(data.entries)||data.entries.length>128||!data.entries.every(validEntry)||new Set(data.entries.map(a=>a.path)).size!==data.entries.length||data.entries.reduce((n,a)=>n+a.size,0)>64*1024*1024)throw Error('Manifiesto de recursos no válido.');
     const tx=db.transaction(['bytes','clients'],'readwrite'),finish=done(tx),store=tx.objectStore('bytes');
     try{
-     for(const a of data.entries){const rec=await request(store.get(a.sha));if(!rec||rec.size!==a.size||rec.blob.size!==a.size)throw Error('Falta el recurso local '+a.path+'. Vuelve a añadirlo.');}
+     for(const a of data.entries){const rec=await request(store.get(a.sha));if(!rec||rec.size!==a.size||rec.blob.size!==a.size)throw Error('Falta el recurso local '+a.path+'. Quítalo del proyecto y vuelve a añadirlo.');}
      tx.objectStore('clients').put(data.entries,event.source.id);await finish;
     }catch(e){try{tx.abort();}catch{}await finish.catch(()=>{});throw e;}
    }else if(data.kind==='collect'){

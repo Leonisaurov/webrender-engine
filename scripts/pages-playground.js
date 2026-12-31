@@ -196,11 +196,12 @@ print("Constelaciones listas")`}
 const languages=Object.keys(fields);
 let projectAssets=[];
 const assetList=document.getElementById('play-asset-list'),assetStatus=document.getElementById('play-asset-status'),assetInput=document.getElementById('play-asset-files'),assetAdd=document.getElementById('play-asset-add'),assetPrefix=document.getElementById('play-asset-prefix'),assetDialog=document.getElementById('play-asset-dialog');
-let pendingAssetRemoval=null;
+let pendingAssetRemoval=null,assetUiSignature='';
 function assetNotice(message){assetStatus.textContent=message||'';}
 function refreshAssets(){
  const busy=running||importing||converting;
  assetAdd.disabled=busy;assetPrefix.disabled=busy;
+ const signature=JSON.stringify([busy,projectAssets]);if(signature===assetUiSignature)return;assetUiSignature=signature;
  assetList.replaceChildren();
  for(const a of projectAssets){
   const row=document.createElement('li'),label=document.createElement('code'),size=document.createElement('small'),copy=document.createElement('button'),remove=document.createElement('button');
@@ -419,6 +420,7 @@ function setValues(data){
 }
 let running=false;
 let importing=false;
+let boundAssetSignature='[]';
 const asset=name=>{const url=new URL(name,import.meta.url);url.search=new URL(import.meta.url).search;return url;};
 async function compose(execute=true,code=values()) {
   const {html,css,language,runtime}=code,script=code[language];
@@ -466,7 +468,11 @@ async function render(execute){
   running=true;runButton.disabled=true;languageSelect.disabled=true;updateProjectControls();
   state.textContent=execute?'Ejecutando…':'Preparando vista sin scripts…';const persisted=save(),code=values();
   try{
-    await bindAssets(code.assets??[]);
+    const signature=JSON.stringify(code.assets??[]);
+    // Retire the preceding guest before binding a different project's bytes.
+    // Otherwise a late fetch callback in the old document could see the new manifest.
+    if(signature!==boundAssetSignature)await window.__auroraRunPlayground('<!doctype html><html><head></head><body></body></html>','static');
+    await bindAssets(code.assets??[]);boundAssetSignature=signature;
     const source=await compose(execute,code);
     const overrides=execute&&code.bundle&&code.language==='lua'?Object.fromEntries(code.bundle.filter(e=>e.path).map(e=>[e.path,e.source])):null;
     const jsOverrides=execute&&code.bundle&&code.language==='javascript'?Object.fromEntries(code.bundle.filter(e=>e.path).map(e=>[e.path,e.source])):execute&&code.externalScript?{[code.externalScript]:code.javascript}:null;

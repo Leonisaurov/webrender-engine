@@ -48,11 +48,15 @@ try{
  const media=await page.evaluate(async()=>{const e=window.__ENGINE__,v=e.document.getElementById('clip')._mediaSession.media;await v.play();return {width:v.videoWidth,height:v.videoHeight,duration:v.duration};});
  assert.deepEqual({width:media.width,height:media.height},{width:160,height:90});assert.ok(media.duration>2);
  await wait(()=>window.__ENGINE__.document.getElementById('clip')._mediaSession.media.currentTime>.12);
- const rendered=await page.evaluate(()=>{const e=window.__ENGINE__,b=e.document.getElementById('photo')._primaryBox,m=e.document.getElementById('target')._primaryBox;e.paint();return {width:m.contentWidth,pixel:[...e.ctx2d.getImageData(Math.round((b.contentX+5-e.rootScroll.x)*e.dpr),Math.round((b.contentY+5-e.rootScroll.y)*e.dpr),1,1).data]};});
+ const rendered=await page.evaluate(()=>{const e=window.__ENGINE__,b=e.document.getElementById('photo')._primaryBox,m=e.document.getElementById('target')._primaryBox;e.paint();return {width:m.width,pixel:[...e.ctx2d.getImageData(Math.round((b.contentX+5-e.rootScroll.x)*e.dpr),Math.round((b.contentY+5-e.rootScroll.y)*e.dpr),1,1).data]};});
  assert.equal(rendered.width,220);assert.ok(rendered.pixel[0]>200&&rendered.pixel[1]<60,JSON.stringify(rendered));
  await mkdir('artifacts/playground-assets',{recursive:true});await page.screenshot({path:'artifacts/playground-assets/lua-local-media.png'});
  const body=await page.evaluate(async route=>{const r=await fetch(route+'data.txt');const bad=await fetch(route+'missing.txt');const ranged=await fetch(route+'clip.webm',{headers:{Range:'bytes=0-3'}});return {text:await r.text(),missing:bad.status,range:ranged.status,bytes:(await ranged.arrayBuffer()).byteLength};},route);
  assert.deepEqual(body,{text:'hello local',missing:404,range:206,bytes:4});
+ // Exercise the same local bytes through the native Lua guest's own task/fetch APIs.
+ await set({lua:'task.spawn(function() local r=task.await(fetch("'+route+'data.txt")); document:getElementById("target"):setAttribute("data-value",r:text()) end)'});
+ await click('play-run');await ready();await wait(()=>window.__ENGINE__.document.getElementById('target').getAttribute('data-value')==='hello local');
+ await set({lua:original.code.lua});
  // Original and converted copies preserve the same content-addressed manifest.
  await choose('play-convert-strategy','readable');await click('play-convert');await staticReady();
  const converted=await state();assert.notEqual(converted.active,original.active);assert.deepEqual(converted.code.assets,original.code.assets);
