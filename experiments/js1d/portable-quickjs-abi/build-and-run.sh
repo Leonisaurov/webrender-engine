@@ -28,8 +28,8 @@ if command -v emcc >/dev/null 2>&1; then
       "$repo_root/experiments/js1d/portable-quickjs-abi/abi-poc.c" \
       "$src/quickjs.c" "$src/dtoa.c" "$src/libregexp.c" "$src/libunicode.c" "${extra[@]/#/$src/}" \
       -lm -sENVIRONMENT=node -sEXIT_RUNTIME=1 -sALLOW_MEMORY_GROWTH=1 \
-      -o "$out/${variant}-wasm.js"
-    node "$out/${variant}-wasm.js" | tee "$out/${variant}-wasm.log"
+      -o "$out/${variant}-wasm.cjs"
+    node "$out/${variant}-wasm.cjs" | tee "$out/${variant}-wasm.log"
   done
 else
   echo 'WASM compile skipped: emcc is not installed' | tee "$out/wasm-not-tested.txt"

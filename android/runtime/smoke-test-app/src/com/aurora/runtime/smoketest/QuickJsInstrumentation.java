@@ -1138,9 +1138,14 @@ public final class QuickJsInstrumentation extends Instrumentation {
             if (!waitForSurfaceText(surface, "CLASSLIST_READY", 20)) {
                 throw new AssertionError("JS-1D DOMTokenList native input fixture did not become ready: " + surfaceTextSummary(surface));
             }
+            float domTokenDensity = surface.getResources().getDisplayMetrics().density;
             long domTokenInputTime = android.os.SystemClock.uptimeMillis();
-            dispatchTouch(surface, domTokenInputTime, domTokenInputTime, MotionEvent.ACTION_DOWN, 40, 25);
-            dispatchTouch(surface, domTokenInputTime, domTokenInputTime + 1, MotionEvent.ACTION_UP, 40, 25);
+            runOnMainSync(() -> {
+                dispatchTouch(surface, domTokenInputTime, domTokenInputTime,
+                        MotionEvent.ACTION_DOWN, 40 * domTokenDensity, 25 * domTokenDensity);
+                dispatchTouch(surface, domTokenInputTime, domTokenInputTime + 1,
+                        MotionEvent.ACTION_UP, 40 * domTokenDensity, 25 * domTokenDensity);
+            });
             String domTokenResult = "JS1D_NATIVE_CLASSLIST:hit:promise,microtask:";
             if (!waitForSurfaceText(surface, domTokenResult, 20)) {
                 throw new AssertionError("JS-1D native trusted input, shared DOMTokenList, callback exception and job/timer delivery failed: " + surfaceTextSummary(surface));

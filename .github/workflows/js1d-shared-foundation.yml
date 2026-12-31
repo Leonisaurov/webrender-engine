@@ -73,7 +73,7 @@ jobs:
           cd "$GITHUB_WORKSPACE"
           mkdir -p artifacts/js-fidelity/js1d
           BASE_URL=http://127.0.0.1:3001 JS1D_SOURCE_SHA=9170dbec0534d3f5959b0bdd0a02389f045c8935 JS1D_WASM_SHA256="$baseline_wasm_sha" \
-            JS1D_SKIP_INTERACTION=1 \
+            JS1D_SKIP_INTERACTION=1 JS1D_SKIP_SHARED_ASSERTIONS=1 \
             JS1D_BENCHMARK_OUTPUT=artifacts/js-fidelity/js1d/web-baseline.json CHROMIUM_PATH="${{ steps.chrome.outputs.chrome-path }}" \
             node tests/js1d-production-web.mjs
       - run: npm run build

@@ -28,9 +28,10 @@ try {
   assert.notEqual(lifecycle, 'pending', 'trusted host input should reach the guest listener and timer');
   assert.deepEqual(JSON.parse(lifecycle), { className: 'trusted-hit', order: ['promise', 'microtask'] });
   }
-  const measured = await page.evaluate(() => {
+  const skipSharedAssertions = process.env.JS1D_SKIP_SHARED_ASSERTIONS === '1';
+  const measured = await page.evaluate((skipAssertions) => {
     const runtime = window.__ENGINE__.scriptRuntime;
-    const semantics = JSON.parse(runtime.evalScript(`(() => {
+    const semantics = skipAssertions ? null : JSON.parse(runtime.evalScript(`(() => {
       const el=document.createElement('div'); document.body.appendChild(el); el.classList.value='seed';
       const list=el.classList, same=list===el.classList; list.add('one','two');
       const before=[list.value,list[1],list.item(2),[...list].join(','),Object.prototype.toString.call(list)];
@@ -49,14 +50,16 @@ try {
     })()`);
     samples.push(...JSON.parse(benchmark));
     return { semantics, samples, engineReady: window.__ENGINE__.ready, wasmPath: '/engine-wasm/quickjs.wasm' };
-  });
+  }, skipSharedAssertions);
   assert.equal(measured.engineReady, true);
-  assert.equal(measured.semantics.same, true);
-  assert.deepEqual(measured.semantics.before, ['seed one two', 'one', 'two', 'seed,one,two', '[object DOMTokenList]']);
-  assert.equal(measured.semantics.seen.every((row) => row[2]), true);
-  assert.equal(measured.semantics.replaced, true);
-  assert.equal(measured.semantics.toggled, false);
-  assert.equal(measured.semantics.live, 'external');
+  if (process.env.JS1D_SKIP_SHARED_ASSERTIONS !== '1') {
+    assert.equal(measured.semantics.same, true);
+    assert.deepEqual(measured.semantics.before, ['seed one two', 'one', 'two', 'seed,one,two', '[object DOMTokenList]']);
+    assert.equal(measured.semantics.seen.every((row) => row[2]), true);
+    assert.equal(measured.semantics.replaced, true);
+    assert.equal(measured.semantics.toggled, false);
+    assert.equal(measured.semantics.live, 'external');
+  }
   const sorted = [...measured.samples].sort((a, b) => a - b);
   const summary = { schemaVersion: 1, sourceSha: process.env.JS1D_SOURCE_SHA ?? 'unrecorded', runtimeLayer: 'production RenderEngine + configured QuickJS WASM page guest',
     wasmSha256: process.env.JS1D_WASM_SHA256 ?? 'unrecorded', viewport: [1024, 768], dpr: 1,
@@ -64,7 +67,7 @@ try {
   const output = process.env.JS1D_BENCHMARK_OUTPUT ?? 'artifacts/js-fidelity/js1d/web-production-benchmark.json';
   mkdirSync(output.slice(0, output.lastIndexOf('/')), { recursive: true });
   writeFileSync(output, JSON.stringify(summary, null, 2) + '\n');
-  console.log(`JS1D_WEB_PRODUCTION_OK vectors=6 trustedInput=1 promiseMicrotaskTimer=1 benchmarkSamples=${measured.samples.length} p50Ms=${summary.p50Ms.toFixed(3)} p95Ms=${summary.p95Ms.toFixed(3)}`);
+  console.log(`JS1D_WEB_PRODUCTION_OK sharedAssertions=${process.env.JS1D_SKIP_SHARED_ASSERTIONS === '1' ? 'skipped-baseline' : 'passed'} trustedInput=${process.env.JS1D_SKIP_INTERACTION === '1' ? 'skipped-baseline' : 'passed'} benchmarkSamples=${measured.samples.length} p50Ms=${summary.p50Ms.toFixed(3)} p95Ms=${summary.p95Ms.toFixed(3)}`);
 } finally {
   await browser.close();
 }
