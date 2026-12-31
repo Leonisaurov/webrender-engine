@@ -1,7 +1,7 @@
 # Aurora CSS source inventory and evidence architecture
 
 Inventory revision: `source-derived-v2`<br>
-Source-input digest: `b0bd76c6ff24fb3ca6470f6cb31f630391e5ef00a26b16746fe4cccf55c4f564`
+Source-input digest: `e377d55f6d71fc9dcb2f1756d8ba3b77b41254496d6007923383ee98334ca999`
 
 ## Counting rules
 
