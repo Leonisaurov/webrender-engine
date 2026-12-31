@@ -666,3 +666,48 @@ Persistent evidence now contains **25 case records and 59 assertion groups** ove
 - On synthetic checkout `ffdf2f1128bcec1f5868604b8f6ac54994f5c97d`, Graphics `53029889933` and Media `53029889886` passed. At this checkpoint Core/Lua `53029889896` was queued and Android `53029889925` was still running; append their actual outcomes if they complete before the evidence revision is finalized. These synthetic results must not be attributed to a different checkout.
 
 CSS-1H is complete for the bounded grammar, layer-alignment, cascade and CSSOM corpus, with the PR synthetic Chromium startup failure retained as an open harness incident. Broader background painting, rasterization, clipping geometry, gradients and image loading remain deferred to their owning phases. No CSS-2 or CSS-4 implementation work was started.
+
+## Phase XVI-CSS-1I — Background token-boundary and existing grammar regression consolidation
+
+### Checkpoint and revision identities
+
+- Common foundation/main remains `8fcc3f17b4af3e30f375fb623f7a76d5a68f193a`.
+- CSS-1H qualified executable candidate: `9326ce9a96e3687d5c7661a8309b412c030d0100`.
+- CSS-1I started from branch head `cf76efca5e3629faf5d5dedd7ea002c25f19e9f8`; PR #7 remained open and draft, targeting `main`.
+- The pre-fix paired fixture revisions were `05508635ffb86d51493a57b6dbca04b16157d313` and `dffbf93c49f5c83170473bf375d69ffcab90412d`, with direct CSS runs `53037176934` and `53037546149`. The latter included the escaped quote URL case.
+- A pre-fix CSSOM-specific measurement was run as workflow `53038594408` on `9d0808d169712ef9856d13a5a9c2d17a3251799d`.
+- CSS-1I executable candidate: `e38000be813c1f133ae27e2590bfe99d2fcaca64`; exact branch CSS run `53039518798`, artifact `18361215215`, Chromium `158.0.8127.0`. This result is for the exact branch checkout, not the later PR integration checkout.
+
+### Measured hypotheses and bounded corrections
+
+The pre-fix Aurora guest measurements established that the four equivalent top-level position/size separators (`center / cover`, `center/cover`, `center /cover`, and `center/ cover`) were not consistently accepted; Chromium accepted all four. The new scanner separates slash and whitespace only at top level and preserves nested function and quoted token contents. All four forms are accepted by Aurora after the correction.
+
+A background size with a whitespace-bearing calculation, `calc(10px + 20px) auto`, was rejected by Aurora before the correction and accepted by Chromium. The parser had split the already structured calculation text again. The corrected path retains the size component boundary. A valid percentage calculation `calc(100% / 2) 30px` remains accepted. `calc(1deg + 2px)` was accepted by Aurora before the correction even though the dimension is invalid for background size; the candidate rejects it through existing calculation-dimension analysis. A malformed later shorthand continues to leave earlier `background-size: 20px 30px` intact.
+
+The supported complete three-component position `top 10px right` was rejected by Aurora before the correction while Chromium accepted it. The candidate parses the complete assembled position grammar; selected three- and four-component cases are accepted. Chromium canonicalizes these positions differently, so the evidence is grammar acceptance and the reported outputs, not byte-identical serialization.
+
+Nested and quoted layer delimiters, mixed `none`/URL lists, and escaped quote URL content were measured independently. An escaped quote URL layer was rejected by Aurora before the correction and accepted by Chromium; the candidate accepts it. A literal `var(` inside quoted URL content was incorrectly treated as active substitution by the previous regex paths. The pre-fix CSSOM run showed a valid quoted URL was accepted but its inline `background-image` read was empty. Candidate `containsBackgroundVarFunction()` uses tokenized function recognition; style attribute, `setProperty()`, CSS.supports, inline image reads and invalid trailing-token recovery now agree with the selected expected behavior. A valid quoted URL containing the text is retained; adding an invalid trailing token is rejected atomically.
+
+The focused hypotheses A–F are thus confirmed where described above. No production change was needed for nested commas and parentheses in the selected valid URL layers; those were already preserved. CSS-wide shorthand serialization was not broadened beyond the existing CSS-1H coverage. No image loading or painting claim is made.
+
+Production changes are bounded to CSS-owned `src/engine/css/background.ts` and the background-specific validation/CSSOM paths in `src/engine/css/styledecl.ts`. Existing tokenization consumers outside these paths, public APIs, properties, units, image functions, math functions and rendering behavior were not expanded. No JavaScript, graphics, Android or guest-binding branch was modified.
+
+### Regression and normative evidence
+
+`tests/css-background-token-boundaries.mjs` exercises the Aurora production guest and an independent Chromium page at viewport 640×480 and DPR 1. Resources are deterministic data URL strings; the fixture does not depend on network fetches. Assertions cover four slash forms, direct longhand equivalence, a whitespace calculation and percentage calculation, invalid calculation dimensions, complete position forms, nested and escaped URL delimiters, mixed image layers, quoted `var(`, CSSOM image reads, CSS.supports, setProperty/style-attribute rejection, and invalid-declaration recovery. Exact typed measurements are stored in `current:run-53039518798:background-token-boundaries`.
+
+The exact candidate run passed the focused fixture, existing focused CSS controls and the separately maintained 13-case differential corpus. The new fixture is a separate production-path fixture; it is not included in the 13-case denominator. Its four persistent assertion groups all executed and passed. The existing 13-case lab outcomes are separately reported by the CI runner; no case count is inferred from this fixture. The focused fixture and differential lab are measurement evidence, not blanket background conformance.
+
+Pinned WPT revision is `542a238f92a317d1c6bb0e4a172f8d75904b3435`. `css/css-backgrounds/parsing/background-size-invalid.html` (blob `01a0322002bc4fecc9c48d2266e39d1c2da3e500`) and `background-position-valid.html` (blob `dac7b1012a009ed9def788bc06951b86de3d86e3`) are recorded as adapted executions. Selected assertions were re-expressed and executed through Aurora and Chromium; upstream WPT testharness files were not directly run. Existing CSS Backgrounds, CSS Values and CSS Syntax references remain pinned in `normative-references.json`. Chromium is a differential oracle, not the normative authority.
+
+### Evidence, scope and validation
+
+The inventory remains frozen at **538 records**: **376 property records**, **162 non-property records**, with **4,842 inventory/dimension rows**. No property or value family was added. The evidence ledger now has **26 case records and 63 assertion groups**. Source regeneration retained prior evidence and marks **222** source-linked subcases stale for review; those stale records are not current passing evidence. The new four assertion groups are `PARTIAL`, because this bounded corpus does not qualify complete background parsing or rendering.
+
+Local checks passed: `npm run inventory:css`, `npm run check:css-inventory`, `npm run derive:css-evidence`, `npm run check:css-evidence`, `npm run test:css-evidence` (17 checks), `npm run test:css-differential-schema` (18 checks), `node --check tests/css-background-token-boundaries.mjs`, and `git diff --check`. Production build, browser execution and candidate qualification ran in GitHub Actions; no heavy local build or emulator was used.
+
+Earlier malformed guest-script attempts in workflows `53035918411` and `53035926129` were fixture harness errors before useful assertions and were corrected before the paired pre-fix runs. They are not product findings. The earlier CSS-1H Chromium startup incident `53029890008` and Android instrumentation history remain preserved in earlier ledger sections.
+
+At the moment of this checkpoint, the automatic PR controls for `e38000be813c1f133ae27e2590bfe99d2fcaca64` were still running: CSS `53039526120`, Android `53039526117`, and Core/Lua `53039526133`; Media `53039526125` and Graphics `53039526127` had passed. These are PR-event controls associated with the candidate head; their synthetic checkout identities and eventual outcomes must be recorded separately from direct branch run `53039518798`. No cumulative pass is claimed while they are pending.
+
+CSS-1I closes only the selected background token-boundary and existing grammar follow-up. It does not claim full background conformance, image decoding/loading, rendering, or CSS-1 completion. The next proposed bounded increment is font shorthand grammar, reset semantics and cascade behavior; it has not started.

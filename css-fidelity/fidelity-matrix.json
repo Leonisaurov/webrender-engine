@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "sourceDigest": "139422dbcd6cbec2826780c71d1e3a3932bcab3bdb90062179d502961a6f78c2",
-  "evidenceCaseCount": 25,
-  "assertionCount": 59,
+  "evidenceCaseCount": 26,
+  "assertionCount": 63,
   "dimensions": [
     "parse-validation",
     "css-supports",
@@ -4242,6 +4242,47 @@
           "limitations": [
             "Does not qualify all supported background longhand grammars."
           ]
+        },
+        {
+          "assertionId": "background-token-boundaries.quoted-var-cssom-supports",
+          "caseId": "current:run-53039518798:background-token-boundaries",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "quotedVarTextIsNotSubstitution": true,
+            "invalidTrailingTokenRejectedAtomically": true,
+            "quotedUrlImageReadableFromInlineCssom": true
+          },
+          "observed": {
+            "aurora": {
+              "quotedUrlValid": {
+                "accepted": true,
+                "image": "url('data:text/plain,var(')"
+              },
+              "quotedUrlPlusInvalidToken": {
+                "accepted": false,
+                "supports": false
+              },
+              "setPropertyInvalid": false,
+              "styleAttributeInvalid": false
+            },
+            "chromium": {
+              "quotedUrlValid": {
+                "accepted": true,
+                "image": "url(\"data:text/plain,var(\")"
+              },
+              "quotedUrlPlusInvalidToken": {
+                "accepted": false,
+                "supports": false
+              },
+              "setPropertyInvalid": false,
+              "styleAttributeInvalid": false
+            }
+          },
+          "limitations": [
+            "Selected quoted URL token-boundary cases; URL fetch/decode and all CSSOM shorthand serialization combinations are outside this fixture."
+          ]
         }
       ],
       "reasons": []
@@ -4326,6 +4367,44 @@
           },
           "limitations": [
             "Bounded existing grammar cases; no claim over the full background image or position grammar."
+          ]
+        },
+        {
+          "assertionId": "background-token-boundaries.slash-and-layer-delimiters",
+          "caseId": "current:run-53039518798:background-token-boundaries",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "slashFormsEquivalent": true,
+            "nestedAndQuotedDelimitersPreserved": true
+          },
+          "observed": {
+            "aurora": {
+              "slashFormsAccepted": [
+                "center / cover",
+                "center/cover",
+                "center /cover",
+                "center/ cover"
+              ],
+              "nestedUrlAccepted": true,
+              "mixedNoneImageAccepted": true,
+              "escapedQuoteLayerAccepted": true
+            },
+            "chromium": {
+              "slashFormsAccepted": [
+                "center / cover",
+                "center/cover",
+                "center /cover",
+                "center/ cover"
+              ],
+              "nestedUrlAccepted": true,
+              "mixedNoneImageAccepted": true,
+              "escapedQuoteLayerAccepted": true
+            }
+          },
+          "limitations": [
+            "Selected existing token forms only; image fetching and painting are not measured."
           ]
         }
       ],
@@ -4773,6 +4852,68 @@
           "limitations": [
             "Bounded existing grammar cases; no claim over the full background image or position grammar."
           ]
+        },
+        {
+          "assertionId": "background-token-boundaries.slash-and-layer-delimiters",
+          "caseId": "current:run-53039518798:background-token-boundaries",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "slashFormsEquivalent": true,
+            "nestedAndQuotedDelimitersPreserved": true
+          },
+          "observed": {
+            "aurora": {
+              "slashFormsAccepted": [
+                "center / cover",
+                "center/cover",
+                "center /cover",
+                "center/ cover"
+              ],
+              "nestedUrlAccepted": true,
+              "mixedNoneImageAccepted": true,
+              "escapedQuoteLayerAccepted": true
+            },
+            "chromium": {
+              "slashFormsAccepted": [
+                "center / cover",
+                "center/cover",
+                "center /cover",
+                "center/ cover"
+              ],
+              "nestedUrlAccepted": true,
+              "mixedNoneImageAccepted": true,
+              "escapedQuoteLayerAccepted": true
+            }
+          },
+          "limitations": [
+            "Selected existing token forms only; image fetching and painting are not measured."
+          ]
+        },
+        {
+          "assertionId": "background-token-boundaries.position-grammar",
+          "caseId": "current:run-53039518798:background-token-boundaries",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "supportedThreeComponentPositionAccepted": true,
+            "supportedFourComponentPositionAccepted": true
+          },
+          "observed": {
+            "aurora": {
+              "three": "top 10px right",
+              "four": "right 10px bottom 20px"
+            },
+            "chromium": {
+              "three": "100% 10px",
+              "four": "calc(100% - 10px) calc(100% - 20px)"
+            }
+          },
+          "limitations": [
+            "Canonical serialization differs; selected complete grammar acceptance is measured, not all position permutations."
+          ]
         }
       ],
       "reasons": []
@@ -5091,6 +5232,36 @@
           "limitations": [
             "Only selected layer/value cases; no generalized paint or image loading conformance."
           ]
+        },
+        {
+          "assertionId": "background-token-boundaries.calculation-size-validation",
+          "caseId": "current:run-53039518798:background-token-boundaries",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "calcSizeAccepted": true,
+            "lengthPercentageCalcAccepted": true,
+            "invalidDimensionRejected": true,
+            "malformedLaterDeclarationPreservesEarlier": "20px 30px"
+          },
+          "observed": {
+            "aurora": {
+              "calcSize": "calc(10px + 20px) auto",
+              "calcPercent": "calc(100% / 2) 30px",
+              "invalidDimension": false,
+              "malformedRecovery": "20px 30px"
+            },
+            "chromium": {
+              "calcSize": "30px auto",
+              "calcPercent": "50% 30px",
+              "invalidDimension": false,
+              "malformedRecovery": "20px 30px"
+            }
+          },
+          "limitations": [
+            "Chromium simplifies calculations more aggressively; this case asserts acceptance and retained calculation structure, not equivalent serialization or premature percentage resolution."
+          ]
         }
       ],
       "reasons": []
@@ -5218,6 +5389,44 @@
           },
           "limitations": [
             "Bounded existing grammar cases; no claim over the full background image or position grammar."
+          ]
+        },
+        {
+          "assertionId": "background-token-boundaries.slash-and-layer-delimiters",
+          "caseId": "current:run-53039518798:background-token-boundaries",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "slashFormsEquivalent": true,
+            "nestedAndQuotedDelimitersPreserved": true
+          },
+          "observed": {
+            "aurora": {
+              "slashFormsAccepted": [
+                "center / cover",
+                "center/cover",
+                "center /cover",
+                "center/ cover"
+              ],
+              "nestedUrlAccepted": true,
+              "mixedNoneImageAccepted": true,
+              "escapedQuoteLayerAccepted": true
+            },
+            "chromium": {
+              "slashFormsAccepted": [
+                "center / cover",
+                "center/cover",
+                "center /cover",
+                "center/ cover"
+              ],
+              "nestedUrlAccepted": true,
+              "mixedNoneImageAccepted": true,
+              "escapedQuoteLayerAccepted": true
+            }
+          },
+          "limitations": [
+            "Selected existing token forms only; image fetching and painting are not measured."
           ]
         }
       ],
@@ -38417,6 +38626,36 @@
           "limitations": [
             "Only selected layer/value cases; no generalized paint or image loading conformance."
           ]
+        },
+        {
+          "assertionId": "background-token-boundaries.calculation-size-validation",
+          "caseId": "current:run-53039518798:background-token-boundaries",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "calcSizeAccepted": true,
+            "lengthPercentageCalcAccepted": true,
+            "invalidDimensionRejected": true,
+            "malformedLaterDeclarationPreservesEarlier": "20px 30px"
+          },
+          "observed": {
+            "aurora": {
+              "calcSize": "calc(10px + 20px) auto",
+              "calcPercent": "calc(100% / 2) 30px",
+              "invalidDimension": false,
+              "malformedRecovery": "20px 30px"
+            },
+            "chromium": {
+              "calcSize": "30px auto",
+              "calcPercent": "50% 30px",
+              "invalidDimension": false,
+              "malformedRecovery": "20px 30px"
+            }
+          },
+          "limitations": [
+            "Chromium simplifies calculations more aggressively; this case asserts acceptance and retained calculation structure, not equivalent serialization or premature percentage resolution."
+          ]
         }
       ],
       "reasons": []
@@ -38459,6 +38698,47 @@
           },
           "limitations": [
             "Does not qualify all supported background longhand grammars."
+          ]
+        },
+        {
+          "assertionId": "background-token-boundaries.quoted-var-cssom-supports",
+          "caseId": "current:run-53039518798:background-token-boundaries",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "quotedVarTextIsNotSubstitution": true,
+            "invalidTrailingTokenRejectedAtomically": true,
+            "quotedUrlImageReadableFromInlineCssom": true
+          },
+          "observed": {
+            "aurora": {
+              "quotedUrlValid": {
+                "accepted": true,
+                "image": "url('data:text/plain,var(')"
+              },
+              "quotedUrlPlusInvalidToken": {
+                "accepted": false,
+                "supports": false
+              },
+              "setPropertyInvalid": false,
+              "styleAttributeInvalid": false
+            },
+            "chromium": {
+              "quotedUrlValid": {
+                "accepted": true,
+                "image": "url(\"data:text/plain,var(\")"
+              },
+              "quotedUrlPlusInvalidToken": {
+                "accepted": false,
+                "supports": false
+              },
+              "setPropertyInvalid": false,
+              "styleAttributeInvalid": false
+            }
+          },
+          "limitations": [
+            "Selected quoted URL token-boundary cases; URL fetch/decode and all CSSOM shorthand serialization combinations are outside this fixture."
           ]
         }
       ],
@@ -38544,6 +38824,68 @@
           },
           "limitations": [
             "Bounded existing grammar cases; no claim over the full background image or position grammar."
+          ]
+        },
+        {
+          "assertionId": "background-token-boundaries.slash-and-layer-delimiters",
+          "caseId": "current:run-53039518798:background-token-boundaries",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "slashFormsEquivalent": true,
+            "nestedAndQuotedDelimitersPreserved": true
+          },
+          "observed": {
+            "aurora": {
+              "slashFormsAccepted": [
+                "center / cover",
+                "center/cover",
+                "center /cover",
+                "center/ cover"
+              ],
+              "nestedUrlAccepted": true,
+              "mixedNoneImageAccepted": true,
+              "escapedQuoteLayerAccepted": true
+            },
+            "chromium": {
+              "slashFormsAccepted": [
+                "center / cover",
+                "center/cover",
+                "center /cover",
+                "center/ cover"
+              ],
+              "nestedUrlAccepted": true,
+              "mixedNoneImageAccepted": true,
+              "escapedQuoteLayerAccepted": true
+            }
+          },
+          "limitations": [
+            "Selected existing token forms only; image fetching and painting are not measured."
+          ]
+        },
+        {
+          "assertionId": "background-token-boundaries.position-grammar",
+          "caseId": "current:run-53039518798:background-token-boundaries",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "supportedThreeComponentPositionAccepted": true,
+            "supportedFourComponentPositionAccepted": true
+          },
+          "observed": {
+            "aurora": {
+              "three": "top 10px right",
+              "four": "right 10px bottom 20px"
+            },
+            "chromium": {
+              "three": "100% 10px",
+              "four": "calc(100% - 10px) calc(100% - 20px)"
+            }
+          },
+          "limitations": [
+            "Canonical serialization differs; selected complete grammar acceptance is measured, not all position permutations."
           ]
         }
       ],

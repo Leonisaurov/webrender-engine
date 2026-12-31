@@ -3171,6 +3171,189 @@
         "value-grammars": "a45c0b32b65cbc03b4c6f4914047df0516d7c7dc6f1f8e0f947c5f4d913dc79e",
         "cssom-registration-exposure": "9da741e66e8ac18c5879f4e2392ddd169be77e5f944a23e2f92582da5fc8993e"
       }
+    },
+    {
+      "caseId": "current:run-53039518798:background-token-boundaries",
+      "fixture": "tests/css-background-token-boundaries.mjs",
+      "fixtureRevision": "e38000be813c1f133ae27e2590bfe99d2fcaca64",
+      "fixtureSha256": "0b1c0146e7305c263ccda4870f8b3f17ceb6e9f0c333b199489d37a2de94bd65",
+      "historical": false,
+      "execution": {
+        "runId": "53039518798",
+        "artifactId": "18361215215",
+        "checkoutSha": "e38000be813c1f133ae27e2590bfe99d2fcaca64",
+        "browser": "Chromium 158.0.8127.0",
+        "outcome": "PASS"
+      },
+      "sourceGroups": [
+        "property-registry",
+        "tokenization-parsing-selectors",
+        "value-grammars",
+        "cssom-registration-exposure"
+      ],
+      "normativeReferences": [
+        "css-backgrounds-3-shorthand-layers",
+        "css-values-4",
+        "wpt-background-size-invalid-css1i",
+        "wpt-background-position-valid-css1i"
+      ],
+      "assertions": [
+        {
+          "id": "background-token-boundaries.slash-and-layer-delimiters",
+          "inventoryIds": [
+            "shorthand:background",
+            "canonical-longhand:background-image",
+            "canonical-longhand:background-position",
+            "canonical-longhand:background-size"
+          ],
+          "dimension": "parse-validation",
+          "status": "PARTIAL",
+          "assertionExecuted": true,
+          "assertionPassed": true,
+          "expected": {
+            "slashFormsEquivalent": true,
+            "nestedAndQuotedDelimitersPreserved": true
+          },
+          "observed": {
+            "aurora": {
+              "slashFormsAccepted": [
+                "center / cover",
+                "center/cover",
+                "center /cover",
+                "center/ cover"
+              ],
+              "nestedUrlAccepted": true,
+              "mixedNoneImageAccepted": true,
+              "escapedQuoteLayerAccepted": true
+            },
+            "chromium": {
+              "slashFormsAccepted": [
+                "center / cover",
+                "center/cover",
+                "center /cover",
+                "center/ cover"
+              ],
+              "nestedUrlAccepted": true,
+              "mixedNoneImageAccepted": true,
+              "escapedQuoteLayerAccepted": true
+            }
+          },
+          "method": "The same declaration inputs were measured in Aurora guest CSSStyleDeclaration/CSS.supports and a separate Chromium 158 page. Fixture viewport 640x480, DPR 1; values were local data URLs, with no external resource dependency.",
+          "limitations": [
+            "Selected existing token forms only; image fetching and painting are not measured."
+          ]
+        },
+        {
+          "id": "background-token-boundaries.calculation-size-validation",
+          "inventoryIds": [
+            "canonical-longhand:background-size",
+            "shorthand:background"
+          ],
+          "dimension": "computed-value",
+          "status": "PARTIAL",
+          "assertionExecuted": true,
+          "assertionPassed": true,
+          "expected": {
+            "calcSizeAccepted": true,
+            "lengthPercentageCalcAccepted": true,
+            "invalidDimensionRejected": true,
+            "malformedLaterDeclarationPreservesEarlier": "20px 30px"
+          },
+          "observed": {
+            "aurora": {
+              "calcSize": "calc(10px + 20px) auto",
+              "calcPercent": "calc(100% / 2) 30px",
+              "invalidDimension": false,
+              "malformedRecovery": "20px 30px"
+            },
+            "chromium": {
+              "calcSize": "30px auto",
+              "calcPercent": "50% 30px",
+              "invalidDimension": false,
+              "malformedRecovery": "20px 30px"
+            }
+          },
+          "method": "Guest specified and computed background-size plus CSS.supports; paired independent Chromium page.",
+          "limitations": [
+            "Chromium simplifies calculations more aggressively; this case asserts acceptance and retained calculation structure, not equivalent serialization or premature percentage resolution."
+          ]
+        },
+        {
+          "id": "background-token-boundaries.position-grammar",
+          "inventoryIds": [
+            "canonical-longhand:background-position",
+            "shorthand:background"
+          ],
+          "dimension": "parse-validation",
+          "status": "PARTIAL",
+          "assertionExecuted": true,
+          "assertionPassed": true,
+          "expected": {
+            "supportedThreeComponentPositionAccepted": true,
+            "supportedFourComponentPositionAccepted": true
+          },
+          "observed": {
+            "aurora": {
+              "three": "top 10px right",
+              "four": "right 10px bottom 20px"
+            },
+            "chromium": {
+              "three": "100% 10px",
+              "four": "calc(100% - 10px) calc(100% - 20px)"
+            }
+          },
+          "method": "Aurora shorthand parsing and computed longhand reads compared with independent Chromium guest CSSOM.",
+          "limitations": [
+            "Canonical serialization differs; selected complete grammar acceptance is measured, not all position permutations."
+          ]
+        },
+        {
+          "id": "background-token-boundaries.quoted-var-cssom-supports",
+          "inventoryIds": [
+            "shorthand:background",
+            "canonical-longhand:background-image"
+          ],
+          "dimension": "css-supports",
+          "status": "PARTIAL",
+          "assertionExecuted": true,
+          "assertionPassed": true,
+          "expected": {
+            "quotedVarTextIsNotSubstitution": true,
+            "invalidTrailingTokenRejectedAtomically": true,
+            "quotedUrlImageReadableFromInlineCssom": true
+          },
+          "observed": {
+            "aurora": {
+              "quotedUrlValid": {
+                "accepted": true,
+                "image": "url('data:text/plain,var(')"
+              },
+              "quotedUrlPlusInvalidToken": {
+                "accepted": false,
+                "supports": false
+              },
+              "setPropertyInvalid": false,
+              "styleAttributeInvalid": false
+            },
+            "chromium": {
+              "quotedUrlValid": {
+                "accepted": true,
+                "image": "url(\"data:text/plain,var(\")"
+              },
+              "quotedUrlPlusInvalidToken": {
+                "accepted": false,
+                "supports": false
+              },
+              "setPropertyInvalid": false,
+              "styleAttributeInvalid": false
+            }
+          },
+          "method": "Production Aurora guest style attribute, setProperty(), getPropertyValue(), and CSS.supports() compared independently with Chromium.",
+          "limitations": [
+            "Selected quoted URL token-boundary cases; URL fetch/decode and all CSSOM shorthand serialization combinations are outside this fixture."
+          ]
+        }
+      ]
     }
   ]
 }
