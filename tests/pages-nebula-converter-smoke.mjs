@@ -21,7 +21,14 @@ try{
  const go=url=>page.goto(url,{waitUntil:'domcontentloaded',timeout:30000});
  const uiClick=id=>page.evaluate(id=>document.getElementById(id).click(),id);
  const choose=(id,value)=>page.evaluate(({id,value})=>{const el=document.getElementById(id);el.value=value;el.dispatchEvent(new Event('change',{bubbles:true}));},{id,value});
- const ready=()=>wait(()=>window.__ENGINE__?.ready&&!document.getElementById('play-run').disabled&&document.getElementById('play-state').textContent.startsWith('Listo'));
+ const ready=async()=>{await wait(()=>window.__ENGINE__?.ready&&!document.getElementById('play-run').disabled);const result=await state();if(!result.status.startsWith('Listo')&&result.language==='lua'){
+  // Diagnostic execution only after testing the authentic conversion failed.
+  // xpcall exposes the J Error object's guest-readable message rather than
+  // Lua host's opaque status 2; the original failure is still asserted.
+  await page.evaluate(code=>{const f=document.getElementById('play-lua');f.value='local __ok,__err=xpcall(function()\n'+code+'\nend,function(err) return tostring(err) end);if not __ok then print("NEBULA_STRUCTURED_ERROR",__err);error(__err,0) end';f.dispatchEvent(new Event('input',{bubbles:true}));document.getElementById('play-run').click();},result.lua);
+  await wait(()=>window.__ENGINE__?.ready&&!document.getElementById('play-run').disabled);
+  console.error('NEBULA_CONVERTER_STRUCTURED_ERROR',JSON.stringify((await state()).errors));
+ }assert.ok(result.status.startsWith('Listo'),JSON.stringify({status:result.status,errors:result.errors}));};
  const staticReady=()=>wait(()=>window.__ENGINE__?.ready&&!document.getElementById('play-run').disabled&&document.getElementById('play-state').textContent.includes('pulsa Ejecutar'));
  const state=()=>page.evaluate(()=>{const e=window.__ENGINE__,el=k=>document.getElementById(k),w=JSON.parse(localStorage.getItem('aurora-playground-workspace-v2')||'{}');return {status:el('play-state').textContent,language:el('play-script-language').value,selection:el('play-example').value,html:el('play-html').value,javascript:el('play-javascript').value,lua:el('play-lua').value,drafts:w.drafts,base:e.baseUrl,mode:e.pageScripting,errors:e.consoleEntries.filter(x=>x.level==='error').map(x=>x.parts.map(String).join(' '))}});
  const click=async selector=>{
