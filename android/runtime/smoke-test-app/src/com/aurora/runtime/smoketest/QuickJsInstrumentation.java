@@ -1094,6 +1094,15 @@ public final class QuickJsInstrumentation extends Instrumentation {
             android.app.Activity browserActivity = startActivitySync(launch);
             phase("activity-launch-complete");
             if (browserActivity == null) throw new AssertionError("Aurora Activity did not start");
+            // The binary drawing pilot is invoked only by this instrumentation APK.
+            // Reflection loads the real renderer from the browser APK, not a host stub.
+            Class<?> portableFixture = Class.forName("dev.aurora.browser.PortableGraphicsFixture", true,
+                    browserActivity.getClassLoader());
+            String portableGraphics = (String) portableFixture.getMethod("run").invoke(null);
+            if (!portableGraphics.startsWith("AGDL_NATIVE_CANVAS_OK")) {
+                throw new AssertionError("Portable graphics comparison failed: " + portableGraphics);
+            }
+            result.putString("portableGraphics", portableGraphics);
             EditText address = findView(browserActivity.getWindow().getDecorView(), "Web address", EditText.class);
             Button load = findView(browserActivity.getWindow().getDecorView(),
                     "Load the HTTP or HTTPS address with Aurora", Button.class);

@@ -422,6 +422,60 @@ public final class DisplayList {
         }
     }
 
+    /**
+     * Experimental test-only AGDL/1 admission. Preflight completes before any native draw
+     * command is constructed. The normal frame bridge remains the JSON implementation.
+     */
+    static DisplayList parsePortableForTest(byte[] bytes, int generation, int width, int height) {
+        List<PortableDisplayListFormat.Record> records =
+                PortableDisplayListFormat.decode(bytes, generation, width, height);
+        List<Command> output = new ArrayList<>();
+        Map<Integer, Integer> colors = new HashMap<>();
+        String[] verbs = {"M", "L", "Q", "C", "Z"};
+        for (PortableDisplayListFormat.Record r : records) {
+            Command command;
+            switch (r.op) {
+                case PortableDisplayListFormat.DEFINE:
+                    colors.put(r.u(0), r.u(2)); continue;
+                case PortableDisplayListFormat.RELEASE:
+                    colors.remove(r.u(0)); continue;
+                case PortableDisplayListFormat.SAVE:
+                case PortableDisplayListFormat.RESTORE:
+                    command = command(r.op == PortableDisplayListFormat.SAVE ? Operation.SAVE : Operation.RESTORE,
+                            0, 0, 0, 0, 0, 0, 1, Color.BLACK, null, 0, null, 400, false, Paint.Align.LEFT, "alphabetic");
+                    break;
+                case PortableDisplayListFormat.CLEAR:
+                case PortableDisplayListFormat.RECT:
+                    boolean clear = r.op == PortableDisplayListFormat.CLEAR;
+                    int at = clear ? 0 : 2;
+                    command = new Command(clear ? Operation.CLEAR : Operation.RECT,
+                            r.f(at), r.f(at+1), r.f(at+2), r.f(at+3), 0, 0, 1,
+                            clear ? Color.TRANSPARENT : colors.get(r.u(0)), null, 0, null, 400, false,
+                            Paint.Align.LEFT, "alphabetic", clear, clear);
+                    command.transform = new float[] {r.f(at+4), r.f(at+5), r.f(at+6), r.f(at+7), r.f(at+8), r.f(at+9)};
+                    break;
+                case PortableDisplayListFormat.FILL:
+                case PortableDisplayListFormat.CLIP:
+                    boolean clip = r.op == PortableDisplayListFormat.CLIP;
+                    int start = clip ? 0 : 2;
+                    List<PathSegment> path = new ArrayList<>();
+                    for (int i = 0; i < r.u(start + 1); i++) {
+                        int p = start + 2 + i * 7;
+                        path.add(new PathSegment(verbs[r.u(p)], r.f(p+1), r.f(p+2), r.f(p+3), r.f(p+4), r.f(p+5), r.f(p+6)));
+                    }
+                    command = new Command(clip ? Operation.CLIP : Operation.PATH, 0, 0, 0, 0, 0, 0, 1,
+                            clip ? Color.BLACK : colors.get(r.u(0)), null, 0, null, 400, false, Paint.Align.LEFT,
+                            "alphabetic", false, false, path, false,
+                            r.u(start) == 1 ? Path.FillType.EVEN_ODD : Path.FillType.WINDING,
+                            Paint.Cap.BUTT, Paint.Join.MITER, null, 0, 0, 0, 0, 0, 0, null);
+                    break;
+                default: throw new AssertionError("validated AGDL opcode");
+            }
+            output.add(command);
+        }
+        return new DisplayList(output);
+    }
+
     /** Parse one JSON array. The bridge should call this once per frame, not per command. */
     public static DisplayList parse(String json) throws JSONException {
         if (json == null || json.length() > MAX_JSON_CHARS) {

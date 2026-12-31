@@ -1,0 +1,45 @@
+name: Portable Graphics G-1 bounded proof
+on:
+  push:
+    branches: [consolidation/portable-graphics-core]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  contract-host-canvas:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify exact workstream SHA
+        run: |
+          actual="$(git rev-parse HEAD)"
+          test "$actual" = "$GITHUB_SHA"
+          echo "CHECKED_OUT_SHA=$actual"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.2.22'
+      - run: bun install --frozen-lockfile
+      - run: npm run typecheck
+      - run: node --experimental-transform-types --test tests/portable-graphics-contract.mjs
+      - run: node --experimental-transform-types tests/portable-graphics-transport-cost.mjs
+      - name: Real host Canvas2D pixel comparison
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/portable-graphics
+          export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
+          "$CHROMIUM_PATH" --version | tee artifacts/portable-graphics/browser.txt
+          sudo unshare --net -- bash -c 'ip link set lo up; exec runuser -u "$1" -- env PATH="$2" HOME="$3" CHROMIUM_PATH="$4" node --experimental-transform-types tests/portable-graphics-browser.mjs' _ "$USER" "$PATH" "$HOME" "$CHROMIUM_PATH"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: portable-graphics-pilot
+          path: artifacts/portable-graphics/
+          if-no-files-found: warn
