@@ -279,7 +279,7 @@ async function compose(execute=true,code=values()) {
   const {html,css,language,runtime}=code,script=code[language];
   if(/<\/style\b/i.test(css)||/<\/script\b/i.test(script))throw new Error('No incluyas etiquetas de cierre </style> o </script> en CSS o scripts.');
   if(html.length+css.length+script.length>250000)throw new Error('El documento excede el límite del laboratorio.');
-  const scriptTag=s=>'<script'+(language==='lua'?' type="text/lua"':'')+'>\n'+s+'\n</script>';
+  const scriptTag=s=>'<script'+(language==='lua'?' type="text/lua"':'')+'>'+s+'\n</script>';
   let scripts='',prelude='';
   if(execute){
     if(runtime!=='plain'){
@@ -288,7 +288,7 @@ async function compose(execute=true,code=values()) {
       prelude=await response.text();
       if(prelude.length>500000||/<\/script\b/i.test(prelude))throw new Error('Adaptador de conversión inválido.');
     }
-    scripts=scriptTag(prelude+'\n'+script);
+    scripts=scriptTag(prelude?prelude+'\n'+script:script);
   }
   if(/^\s*(?:<!doctype\s+html|<html\b)/i.test(html)){
     const headEnd=html.toLowerCase().lastIndexOf('</head>'),bodyEnd=html.toLowerCase().lastIndexOf('</body>');
