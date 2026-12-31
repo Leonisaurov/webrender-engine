@@ -29,3 +29,48 @@ jobs:
         with:
           name: portable-pcm-oracle
           path: artifacts/portable-pcm
+  browser:
+    needs: qualify
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@v2
+      - name: Install frozen dependencies and fixture tooling
+        run: |
+          bun install --frozen-lockfile
+          sudo apt-get update -qq
+          sudo apt-get install -y ffmpeg
+      - name: Generate actual repository fixture and independent fallback audio
+        run: |
+          bash tests/generate-media-fixtures.sh
+          ffmpeg -hide_banner -loglevel error -y -f lavfi -i sine=frequency=440:duration=1 -c:a libvorbis public/target/media-test/portable-fallback.ogg
+      - name: Typecheck and production build
+        run: npm run typecheck && npm run build
+      - name: Actual Web Audio guest and existing media regressions
+        run: |
+          set -euo pipefail
+          export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
+          export BASE_URL=http://127.0.0.1:3000 MEDIA_OUT=tests/media-results
+          node scripts/serve.mjs --port 3000 --dir dist > "$RUNNER_TEMP/aurora-portable-audio-server.log" 2>&1 &
+          ready=0
+          for i in $(seq 1 60); do
+            if curl --fail --silent "$BASE_URL/" >/dev/null; then ready=1; break; fi
+            sleep 1
+          done
+          if [ "$ready" -ne 1 ]; then cat "$RUNNER_TEMP/aurora-portable-audio-server.log"; exit 1; fi
+          node tests/media-audio-portable.mjs
+          for suite in media-audio media-adaptive media-mse media-lifecycle media-captions; do
+            node "tests/$suite.mjs"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: portable-pcm-browser
+          path: |
+            tests/media-results/
+            ${{ runner.temp }}/aurora-portable-audio-server.log
+          if-no-files-found: warn

@@ -1,3 +1,4 @@
+import {decodePcmWave,resamplePcm,PcmWaveError,type PcmAudio} from './pcm-wave';
 // A document-owned, bounded Web Audio backend. Processing and PCM samples
 // come from the native audio graph; the guest owns API objects and identity.
 type Kind='context'|'buffer'|'node'|'param';
@@ -16,6 +17,8 @@ export class AudioRegistry {
   private identity=new WeakMap<object,number>();
   private sequence=0; private generation=0;private reserved=0;private samples=0;
   private sink:((id:number,event:string)=>void)|null=null;
+  private portableWavDecodes=0;private platformDecodes=0;
+  get decodeStats(){return {portableWav:this.portableWavDecodes,platform:this.platformDecodes};}
   get available(){return typeof AudioContext!=='undefined'&&typeof OfflineAudioContext!=='undefined'}
   get stats(){const list=[...this.entries.values()];return {contexts:list.filter(r=>r.kind==='context').length,nodes:list.filter(r=>r.kind==='node').length,buffers:list.filter(r=>r.kind==='buffer').length,params:list.filter(r=>r.kind==='param').length,samples:this.samples,reserved:this.reserved}}
   setSink(s:((id:number,event:string)=>void)|null){this.sink=s}
@@ -156,9 +159,34 @@ export class AudioRegistry {
     }else if(method==='decodeAudioData'){
       if(!bytes)throw new TypeError('Expected ArrayBuffer');
       if(bytes.byteLength>8*1024*1024)quota('Audio decode byte limit');
-      const buffer=await c.decodeAudioData(bytes.buffer);
-      if(generation!==this.generation)throw new DOMException('Document navigated','AbortError');
-      result=this.buffer(buffer);
+      // Bounded, host-independent PCM decoding and sample-rate conversion.
+      // The platform AudioBuffer remains a storage/output adapter; unsupported
+      // encodings and inputs beyond the portable profile retain the existing
+      // native compatibility decoder. A malformed admitted WAV is not retried.
+      let pcm:PcmAudio|null=null;
+      try {
+        pcm=decodePcmWave(bytes);
+        if(pcm){
+          const targetFrames=Math.ceil(pcm.frames*c.sampleRate/pcm.sampleRate);
+          if(this.samples+this.reserved+targetFrames*pcm.channels.length>SAMPLE_LIMIT)quota('AudioBuffer sample budget');
+          pcm=resamplePcm(pcm,c.sampleRate);
+        }
+      }catch(error){
+        if(error instanceof PcmWaveError&&error.code==='quota')pcm=null;
+        else if(error instanceof PcmWaveError)throw new DOMException(error.message,'EncodingError');
+        else throw error;
+      }
+      let buffer:AudioBuffer;
+      if(pcm){
+        buffer=new AudioBuffer({numberOfChannels:pcm.channels.length,length:pcm.frames,sampleRate:pcm.sampleRate});
+        for(let channel=0;channel<pcm.channels.length;channel++)buffer.copyToChannel(pcm.channels[channel] as Float32Array<ArrayBuffer>,channel);
+        if(generation!==this.generation)throw new DOMException('Document navigated','AbortError');
+        result=this.buffer(buffer);this.portableWavDecodes++;
+      }else{
+        buffer=await c.decodeAudioData(bytes.buffer);
+        if(generation!==this.generation)throw new DOMException('Document navigated','AbortError');
+        result=this.buffer(buffer);this.platformDecodes++;
+      }
     }else if(['resume','suspend','close'].includes(method)&&rec.type==='AudioContext')await(c as any)[method]();
     else invalid('Unsupported audio context operation');
     if(generation!==this.generation)throw new DOMException('Document navigated','AbortError');
@@ -175,6 +203,6 @@ export class AudioRegistry {
     for(const rec of this.entries.values())if(rec.kind==='context'&&rec.type==='AudioContext'){
       const c=rec.value as AudioContext;if(c.state!=='closed')void c.close().catch(()=>{});
     }
-    this.entries.clear();this.identity=new WeakMap();this.samples=0;this.reserved=0;this.sink?.(0,'reset');
+    this.entries.clear();this.identity=new WeakMap();this.samples=0;this.reserved=0;this.portableWavDecodes=0;this.platformDecodes=0;this.sink?.(0,'reset');
   }
 }
