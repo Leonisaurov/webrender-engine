@@ -83,7 +83,7 @@
         "#calc-computed-value",
         "#calc-serialize"
       ],
-      "usedFor": "Calculation value syntax, computed-time length absolutization, and percentage preservation in unresolved math expressions.",
+      "usedFor": "Reference for mathematical dimensional analysis, invalid mixed dimensions, and the computed distinction between number-valued and length-valued line-height calculations.",
       "execution": "reference-only"
     },
     {
@@ -573,7 +573,7 @@
       "revision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
       "path": "css/css-fonts/parsing/font-invalid.html",
       "blob": "4262750b0ee5f8fc579731e39ed1b4934ff908e4",
-      "usedFor": "Adapted in tests/css-font-shorthand.mjs for missing and invalid mandatory components, duplicate optional components, malformed slash, and atomic declaration recovery.",
+      "usedFor": "Adapted in tests/css-font-shorthand.mjs for mandatory-component failures, duplicate optional components, malformed slash, negative line-height, invalid calculation dimensions, and atomic declaration recovery.",
       "execution": "adapted-execution",
       "adaptation": "A bounded production-path Aurora guest fixture measures CSSOM, computed values and independent Chromium; upstream testharness was not run.",
       "license": "WPT 3-Clause BSD; copyright web-platform-tests contributors; attribution and license terms retained in css-fidelity/README.md."
@@ -585,7 +585,7 @@
       "revision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
       "path": "css/css-fonts/parsing/font-valid.html",
       "blob": "9b9f360e7bf8d25100b978193ffe8efed6fe7279",
-      "usedFor": "Adapted in tests/css-font-shorthand.mjs for supported component ordering, size/line-height slash boundaries, and family token preservation.",
+      "usedFor": "Adapted in tests/css-font-shorthand.mjs for supported component ordering including normal italic, slash token boundaries, original unitless calculation line-height, length calculation line-height, and family token preservation.",
       "execution": "adapted-execution",
       "adaptation": "A bounded production-path Aurora guest fixture measures selected supported values against independent Chromium; upstream testharness was not run.",
       "license": "WPT 3-Clause BSD; copyright web-platform-tests contributors; attribution and license terms retained in css-fidelity/README.md."

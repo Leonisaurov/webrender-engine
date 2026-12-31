@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
-  "sourceDigest": "8b47b661c14678a14f82750a667e593eb4ab23fb00f7d9293260fd4f08decd27",
-  "evidenceCaseCount": 27,
-  "assertionCount": 69,
+  "sourceDigest": "3e8cb01830b6269b135ba77ba52ec1fb10db8f83d656476564ec1f9693fc598b",
+  "evidenceCaseCount": 28,
+  "assertionCount": 74,
   "dimensions": [
     "parse-validation",
     "css-supports",
@@ -13886,7 +13886,7 @@
       "currentSubcases": [
         {
           "assertionId": "CSS1J-FONT-RESET-003",
-          "caseId": "current:run-53046352288:font-shorthand",
+          "caseId": "current:run-53052125298:font-shorthand",
           "status": "PARTIAL",
           "historical": false,
           "completeDimension": false,
@@ -13912,7 +13912,7 @@
         },
         {
           "assertionId": "CSS1J-FONT-VARIABLES-005",
-          "caseId": "current:run-53046352288:font-shorthand",
+          "caseId": "current:run-53052125298:font-shorthand",
           "status": "PARTIAL",
           "historical": false,
           "completeDimension": false,
@@ -13954,7 +13954,7 @@
       "currentSubcases": [
         {
           "assertionId": "CSS1J-FONT-CSSOM-006",
-          "caseId": "current:run-53046352288:font-shorthand",
+          "caseId": "current:run-53052125298:font-shorthand",
           "status": "PARTIAL",
           "historical": false,
           "completeDimension": false,
@@ -14039,7 +14039,7 @@
       "currentSubcases": [
         {
           "assertionId": "CSS1J-FONT-GRAMMAR-001",
-          "caseId": "current:run-53046352288:font-shorthand",
+          "caseId": "current:run-53052125298:font-shorthand",
           "status": "PARTIAL",
           "historical": false,
           "completeDimension": false,
@@ -14091,7 +14091,7 @@
         },
         {
           "assertionId": "CSS1J-FONT-INVALID-002",
-          "caseId": "current:run-53046352288:font-shorthand",
+          "caseId": "current:run-53052125298:font-shorthand",
           "status": "PARTIAL",
           "historical": false,
           "completeDimension": false,
@@ -14113,6 +14113,56 @@
           },
           "limitations": [
             "The selected invalid set does not cover the complete Fonts grammar or all parser recovery positions."
+          ]
+        },
+        {
+          "assertionId": "CSS1JQ-FONT-ORDER-007",
+          "caseId": "current:run-53052125298:font-shorthand-recovery",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": "normal may serve as an omitted optional component before a later explicit style; normal italic 16px serif is accepted.",
+          "observed": {
+            "aurora": {
+              "supports": true,
+              "style": "italic",
+              "weight": "400",
+              "size": "16px",
+              "family": "serif"
+            },
+            "chromium": {
+              "supports": true,
+              "style": "italic",
+              "weight": "400",
+              "size": "16px",
+              "family": "serif"
+            }
+          },
+          "limitations": [
+            "Only one normal-placeholder ordering is asserted; this does not qualify the full optional-component grammar."
+          ]
+        },
+        {
+          "assertionId": "CSS1JQ-FONT-NEGATIVE-LINEHEIGHT-009",
+          "caseId": "current:run-53052125298:font-shorthand-recovery",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": "Negative number and percentage line-height components are rejected, and a rejected shorthand preserves seeded declarations atomically.",
+          "observed": {
+            "aurora": {
+              "negativeNumberRejected": true,
+              "negativePercentRejected": true,
+              "seedPreserved": true
+            },
+            "chromium": {
+              "negativeNumberRejected": true,
+              "negativePercentRejected": true,
+              "seedPreserved": true
+            }
+          },
+          "limitations": [
+            "Only negative number and percentage cases are asserted; complete line-height grammar is outside this recovery."
           ]
         }
       ],
@@ -14136,7 +14186,7 @@
       "currentSubcases": [
         {
           "assertionId": "CSS1J-FONT-RESET-003",
-          "caseId": "current:run-53046352288:font-shorthand",
+          "caseId": "current:run-53052125298:font-shorthand",
           "status": "PARTIAL",
           "historical": false,
           "completeDimension": false,
@@ -14168,8 +14218,31 @@
     {
       "inventoryId": "canonical-longhand:font-kerning",
       "dimension": "css-supports",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1JQ-FONT-RESET-CSSOM-011",
+          "caseId": "current:run-53052125298:font-shorthand-recovery",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": "Expanded ordinary and CSS-wide font writes reset applicable existing properties; selected source-order, important, stylesheet and constituent-removal operations produce measured values.",
+          "observed": {
+            "aurora": {
+              "resetCases": true,
+              "sourceOrderAndPriority": true,
+              "stylesheetExpansion": true,
+              "constituentRemoval": true
+            },
+            "chromium": {
+              "sameSelectedSemantics": true
+            }
+          },
+          "limitations": [
+            "Only selected existing font targets and cascade/CSSOM routes were covered; revert-layer and all serialization forms remain outside scope."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -14235,7 +14308,7 @@
       "currentSubcases": [
         {
           "assertionId": "CSS1J-FONT-CASCADE-004",
-          "caseId": "current:run-53046352288:font-shorthand",
+          "caseId": "current:run-53052125298:font-shorthand",
           "status": "PARTIAL",
           "historical": false,
           "completeDimension": false,
@@ -14277,7 +14350,7 @@
       "currentSubcases": [
         {
           "assertionId": "CSS1J-FONT-RESET-003",
-          "caseId": "current:run-53046352288:font-shorthand",
+          "caseId": "current:run-53052125298:font-shorthand",
           "status": "PARTIAL",
           "historical": false,
           "completeDimension": false,
@@ -14303,7 +14376,7 @@
         },
         {
           "assertionId": "CSS1J-FONT-VARIABLES-005",
-          "caseId": "current:run-53046352288:font-shorthand",
+          "caseId": "current:run-53052125298:font-shorthand",
           "status": "PARTIAL",
           "historical": false,
           "completeDimension": false,
@@ -14332,6 +14405,29 @@
           "limitations": [
             "Only selected registered/unregistered variable cases and one fallback were measured; variable dependency cycles and registered font-size cycles were not expanded."
           ]
+        },
+        {
+          "assertionId": "CSS1JQ-FONT-CALC-LINEHEIGHT-008",
+          "caseId": "current:run-53052125298:font-shorthand-recovery",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": "A number-valued calculation remains a unitless line-height multiplier; calc(1 + .5) at 16px has semantic line-height 24px.",
+          "observed": {
+            "aurora": {
+              "supports": true,
+              "computedLineHeight": "1.5",
+              "semanticPxAt16px": 24
+            },
+            "chromium": {
+              "supports": true,
+              "computedLineHeight": "24px",
+              "semanticPxAt16px": 24
+            }
+          },
+          "limitations": [
+            "Aurora and Chromium expose different computed CSSOM forms for unitless line-height; this assertion compares their semantic value."
+          ]
         }
       ],
       "historicalSubcases": [],
@@ -14345,7 +14441,7 @@
       "currentSubcases": [
         {
           "assertionId": "CSS1J-FONT-CSSOM-006",
-          "caseId": "current:run-53046352288:font-shorthand",
+          "caseId": "current:run-53052125298:font-shorthand",
           "status": "PARTIAL",
           "historical": false,
           "completeDimension": false,
@@ -14371,6 +14467,28 @@
           "limitations": [
             "Shorthand cssText normalization differs for slash whitespace and partial constituent removal emits a different but equivalent set of existing longhands.",
             "The inline CSSOM stores shorthand-derived longhand reads but does not claim every Chromium shorthand serialization form."
+          ]
+        },
+        {
+          "assertionId": "CSS1JQ-FONT-RESET-CSSOM-011",
+          "caseId": "current:run-53052125298:font-shorthand-recovery",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": "Expanded ordinary and CSS-wide font writes reset applicable existing properties; selected source-order, important, stylesheet and constituent-removal operations produce measured values.",
+          "observed": {
+            "aurora": {
+              "resetCases": true,
+              "sourceOrderAndPriority": true,
+              "stylesheetExpansion": true,
+              "constituentRemoval": true
+            },
+            "chromium": {
+              "sameSelectedSemantics": true
+            }
+          },
+          "limitations": [
+            "Only selected existing font targets and cascade/CSSOM routes were covered; revert-layer and all serialization forms remain outside scope."
           ]
         }
       ],
@@ -14430,7 +14548,7 @@
       "currentSubcases": [
         {
           "assertionId": "CSS1J-FONT-GRAMMAR-001",
-          "caseId": "current:run-53046352288:font-shorthand",
+          "caseId": "current:run-53052125298:font-shorthand",
           "status": "PARTIAL",
           "historical": false,
           "completeDimension": false,
@@ -14482,7 +14600,7 @@
         },
         {
           "assertionId": "CSS1J-FONT-INVALID-002",
-          "caseId": "current:run-53046352288:font-shorthand",
+          "caseId": "current:run-53052125298:font-shorthand",
           "status": "PARTIAL",
           "historical": false,
           "completeDimension": false,
@@ -14504,6 +14622,79 @@
           },
           "limitations": [
             "The selected invalid set does not cover the complete Fonts grammar or all parser recovery positions."
+          ]
+        },
+        {
+          "assertionId": "CSS1JQ-FONT-ORDER-007",
+          "caseId": "current:run-53052125298:font-shorthand-recovery",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": "normal may serve as an omitted optional component before a later explicit style; normal italic 16px serif is accepted.",
+          "observed": {
+            "aurora": {
+              "supports": true,
+              "style": "italic",
+              "weight": "400",
+              "size": "16px",
+              "family": "serif"
+            },
+            "chromium": {
+              "supports": true,
+              "style": "italic",
+              "weight": "400",
+              "size": "16px",
+              "family": "serif"
+            }
+          },
+          "limitations": [
+            "Only one normal-placeholder ordering is asserted; this does not qualify the full optional-component grammar."
+          ]
+        },
+        {
+          "assertionId": "CSS1JQ-FONT-NEGATIVE-LINEHEIGHT-009",
+          "caseId": "current:run-53052125298:font-shorthand-recovery",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": "Negative number and percentage line-height components are rejected, and a rejected shorthand preserves seeded declarations atomically.",
+          "observed": {
+            "aurora": {
+              "negativeNumberRejected": true,
+              "negativePercentRejected": true,
+              "seedPreserved": true
+            },
+            "chromium": {
+              "negativeNumberRejected": true,
+              "negativePercentRejected": true,
+              "seedPreserved": true
+            }
+          },
+          "limitations": [
+            "Only negative number and percentage cases are asserted; complete line-height grammar is outside this recovery."
+          ]
+        },
+        {
+          "assertionId": "CSS1JQ-FONT-CALC-DIMENSION-010",
+          "caseId": "current:run-53052125298:font-shorthand-recovery",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": "Invalid calculation dimensions are rejected in font-size and line-height positions without partial declaration writes.",
+          "observed": {
+            "aurora": {
+              "invalidSizeDimensionRejected": true,
+              "invalidLineHeightDimensionRejected": true,
+              "seedPreserved": true
+            },
+            "chromium": {
+              "invalidSizeDimensionRejected": true,
+              "invalidLineHeightDimensionRejected": true,
+              "seedPreserved": true
+            }
+          },
+          "limitations": [
+            "Uses existing calc dimensional analysis; no new mathematical value family was introduced."
           ]
         }
       ],
@@ -14527,7 +14718,7 @@
       "currentSubcases": [
         {
           "assertionId": "CSS1J-FONT-RESET-003",
-          "caseId": "current:run-53046352288:font-shorthand",
+          "caseId": "current:run-53052125298:font-shorthand",
           "status": "PARTIAL",
           "historical": false,
           "completeDimension": false,
@@ -14617,7 +14808,7 @@
       "currentSubcases": [
         {
           "assertionId": "CSS1J-FONT-GRAMMAR-001",
-          "caseId": "current:run-53046352288:font-shorthand",
+          "caseId": "current:run-53052125298:font-shorthand",
           "status": "PARTIAL",
           "historical": false,
           "completeDimension": false,
@@ -14679,7 +14870,7 @@
       "currentSubcases": [
         {
           "assertionId": "CSS1J-FONT-CASCADE-004",
-          "caseId": "current:run-53046352288:font-shorthand",
+          "caseId": "current:run-53052125298:font-shorthand",
           "status": "PARTIAL",
           "historical": false,
           "completeDimension": false,
@@ -14721,7 +14912,7 @@
       "currentSubcases": [
         {
           "assertionId": "CSS1J-FONT-VARIABLES-005",
-          "caseId": "current:run-53046352288:font-shorthand",
+          "caseId": "current:run-53052125298:font-shorthand",
           "status": "PARTIAL",
           "historical": false,
           "completeDimension": false,
@@ -14763,7 +14954,7 @@
       "currentSubcases": [
         {
           "assertionId": "CSS1J-FONT-CSSOM-006",
-          "caseId": "current:run-53046352288:font-shorthand",
+          "caseId": "current:run-53052125298:font-shorthand",
           "status": "PARTIAL",
           "historical": false,
           "completeDimension": false,
@@ -14848,7 +15039,7 @@
       "currentSubcases": [
         {
           "assertionId": "CSS1J-FONT-GRAMMAR-001",
-          "caseId": "current:run-53046352288:font-shorthand",
+          "caseId": "current:run-53052125298:font-shorthand",
           "status": "PARTIAL",
           "historical": false,
           "completeDimension": false,
@@ -14900,7 +15091,7 @@
         },
         {
           "assertionId": "CSS1J-FONT-INVALID-002",
-          "caseId": "current:run-53046352288:font-shorthand",
+          "caseId": "current:run-53052125298:font-shorthand",
           "status": "PARTIAL",
           "historical": false,
           "completeDimension": false,
@@ -14922,6 +15113,33 @@
           },
           "limitations": [
             "The selected invalid set does not cover the complete Fonts grammar or all parser recovery positions."
+          ]
+        },
+        {
+          "assertionId": "CSS1JQ-FONT-ORDER-007",
+          "caseId": "current:run-53052125298:font-shorthand-recovery",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": "normal may serve as an omitted optional component before a later explicit style; normal italic 16px serif is accepted.",
+          "observed": {
+            "aurora": {
+              "supports": true,
+              "style": "italic",
+              "weight": "400",
+              "size": "16px",
+              "family": "serif"
+            },
+            "chromium": {
+              "supports": true,
+              "style": "italic",
+              "weight": "400",
+              "size": "16px",
+              "family": "serif"
+            }
+          },
+          "limitations": [
+            "Only one normal-placeholder ordering is asserted; this does not qualify the full optional-component grammar."
           ]
         }
       ],
@@ -14945,7 +15163,7 @@
       "currentSubcases": [
         {
           "assertionId": "CSS1J-FONT-RESET-003",
-          "caseId": "current:run-53046352288:font-shorthand",
+          "caseId": "current:run-53052125298:font-shorthand",
           "status": "PARTIAL",
           "historical": false,
           "completeDimension": false,
@@ -14977,8 +15195,31 @@
     {
       "inventoryId": "canonical-longhand:font-variant-caps",
       "dimension": "css-supports",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1JQ-FONT-RESET-CSSOM-011",
+          "caseId": "current:run-53052125298:font-shorthand-recovery",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": "Expanded ordinary and CSS-wide font writes reset applicable existing properties; selected source-order, important, stylesheet and constituent-removal operations produce measured values.",
+          "observed": {
+            "aurora": {
+              "resetCases": true,
+              "sourceOrderAndPriority": true,
+              "stylesheetExpansion": true,
+              "constituentRemoval": true
+            },
+            "chromium": {
+              "sameSelectedSemantics": true
+            }
+          },
+          "limitations": [
+            "Only selected existing font targets and cascade/CSSOM routes were covered; revert-layer and all serialization forms remain outside scope."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -15053,7 +15294,7 @@
       "currentSubcases": [
         {
           "assertionId": "CSS1J-FONT-RESET-003",
-          "caseId": "current:run-53046352288:font-shorthand",
+          "caseId": "current:run-53052125298:font-shorthand",
           "status": "PARTIAL",
           "historical": false,
           "completeDimension": false,
@@ -15079,7 +15320,7 @@
         },
         {
           "assertionId": "CSS1J-FONT-VARIABLES-005",
-          "caseId": "current:run-53046352288:font-shorthand",
+          "caseId": "current:run-53052125298:font-shorthand",
           "status": "PARTIAL",
           "historical": false,
           "completeDimension": false,
@@ -15117,8 +15358,31 @@
     {
       "inventoryId": "canonical-longhand:font-variant-numeric",
       "dimension": "css-supports",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1JQ-FONT-RESET-CSSOM-011",
+          "caseId": "current:run-53052125298:font-shorthand-recovery",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": "Expanded ordinary and CSS-wide font writes reset applicable existing properties; selected source-order, important, stylesheet and constituent-removal operations produce measured values.",
+          "observed": {
+            "aurora": {
+              "resetCases": true,
+              "sourceOrderAndPriority": true,
+              "stylesheetExpansion": true,
+              "constituentRemoval": true
+            },
+            "chromium": {
+              "sameSelectedSemantics": true
+            }
+          },
+          "limitations": [
+            "Only selected existing font targets and cascade/CSSOM routes were covered; revert-layer and all serialization forms remain outside scope."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -15171,8 +15435,32 @@
     {
       "inventoryId": "canonical-longhand:font-variant-numeric",
       "dimension": "parse-validation",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1JQ-FONT-NEGATIVE-LINEHEIGHT-009",
+          "caseId": "current:run-53052125298:font-shorthand-recovery",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": "Negative number and percentage line-height components are rejected, and a rejected shorthand preserves seeded declarations atomically.",
+          "observed": {
+            "aurora": {
+              "negativeNumberRejected": true,
+              "negativePercentRejected": true,
+              "seedPreserved": true
+            },
+            "chromium": {
+              "negativeNumberRejected": true,
+              "negativePercentRejected": true,
+              "seedPreserved": true
+            }
+          },
+          "limitations": [
+            "Only negative number and percentage cases are asserted; complete line-height grammar is outside this recovery."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -15184,7 +15472,7 @@
       "currentSubcases": [
         {
           "assertionId": "CSS1J-FONT-CASCADE-004",
-          "caseId": "current:run-53046352288:font-shorthand",
+          "caseId": "current:run-53052125298:font-shorthand",
           "status": "PARTIAL",
           "historical": false,
           "completeDimension": false,
@@ -15235,7 +15523,7 @@
       "currentSubcases": [
         {
           "assertionId": "CSS1J-FONT-CSSOM-006",
-          "caseId": "current:run-53046352288:font-shorthand",
+          "caseId": "current:run-53052125298:font-shorthand",
           "status": "PARTIAL",
           "historical": false,
           "completeDimension": false,
@@ -15320,7 +15608,7 @@
       "currentSubcases": [
         {
           "assertionId": "CSS1J-FONT-GRAMMAR-001",
-          "caseId": "current:run-53046352288:font-shorthand",
+          "caseId": "current:run-53052125298:font-shorthand",
           "status": "PARTIAL",
           "historical": false,
           "completeDimension": false,
@@ -15372,7 +15660,7 @@
         },
         {
           "assertionId": "CSS1J-FONT-INVALID-002",
-          "caseId": "current:run-53046352288:font-shorthand",
+          "caseId": "current:run-53052125298:font-shorthand",
           "status": "PARTIAL",
           "historical": false,
           "completeDimension": false,
@@ -15394,6 +15682,33 @@
           },
           "limitations": [
             "The selected invalid set does not cover the complete Fonts grammar or all parser recovery positions."
+          ]
+        },
+        {
+          "assertionId": "CSS1JQ-FONT-ORDER-007",
+          "caseId": "current:run-53052125298:font-shorthand-recovery",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": "normal may serve as an omitted optional component before a later explicit style; normal italic 16px serif is accepted.",
+          "observed": {
+            "aurora": {
+              "supports": true,
+              "style": "italic",
+              "weight": "400",
+              "size": "16px",
+              "family": "serif"
+            },
+            "chromium": {
+              "supports": true,
+              "style": "italic",
+              "weight": "400",
+              "size": "16px",
+              "family": "serif"
+            }
+          },
+          "limitations": [
+            "Only one normal-placeholder ordering is asserted; this does not qualify the full optional-component grammar."
           ]
         }
       ],
@@ -17623,7 +17938,7 @@
       "currentSubcases": [
         {
           "assertionId": "CSS1J-FONT-CASCADE-004",
-          "caseId": "current:run-53046352288:font-shorthand",
+          "caseId": "current:run-53052125298:font-shorthand",
           "status": "PARTIAL",
           "historical": false,
           "completeDimension": false,
@@ -17665,7 +17980,7 @@
       "currentSubcases": [
         {
           "assertionId": "CSS1J-FONT-RESET-003",
-          "caseId": "current:run-53046352288:font-shorthand",
+          "caseId": "current:run-53052125298:font-shorthand",
           "status": "PARTIAL",
           "historical": false,
           "completeDimension": false,
@@ -17688,6 +18003,29 @@
             "Computed serialization differs for system initial font-family, font-stretch and line-height; no font selection or glyph output was compared.",
             "No absent font reset property was introduced."
           ]
+        },
+        {
+          "assertionId": "CSS1JQ-FONT-CALC-LINEHEIGHT-008",
+          "caseId": "current:run-53052125298:font-shorthand-recovery",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": "A number-valued calculation remains a unitless line-height multiplier; calc(1 + .5) at 16px has semantic line-height 24px.",
+          "observed": {
+            "aurora": {
+              "supports": true,
+              "computedLineHeight": "1.5",
+              "semanticPxAt16px": 24
+            },
+            "chromium": {
+              "supports": true,
+              "computedLineHeight": "24px",
+              "semanticPxAt16px": 24
+            }
+          },
+          "limitations": [
+            "Aurora and Chromium expose different computed CSSOM forms for unitless line-height; this assertion compares their semantic value."
+          ]
         }
       ],
       "historicalSubcases": [],
@@ -17701,7 +18039,7 @@
       "currentSubcases": [
         {
           "assertionId": "CSS1J-FONT-CSSOM-006",
-          "caseId": "current:run-53046352288:font-shorthand",
+          "caseId": "current:run-53052125298:font-shorthand",
           "status": "PARTIAL",
           "historical": false,
           "completeDimension": false,
@@ -17727,6 +18065,28 @@
           "limitations": [
             "Shorthand cssText normalization differs for slash whitespace and partial constituent removal emits a different but equivalent set of existing longhands.",
             "The inline CSSOM stores shorthand-derived longhand reads but does not claim every Chromium shorthand serialization form."
+          ]
+        },
+        {
+          "assertionId": "CSS1JQ-FONT-RESET-CSSOM-011",
+          "caseId": "current:run-53052125298:font-shorthand-recovery",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": "Expanded ordinary and CSS-wide font writes reset applicable existing properties; selected source-order, important, stylesheet and constituent-removal operations produce measured values.",
+          "observed": {
+            "aurora": {
+              "resetCases": true,
+              "sourceOrderAndPriority": true,
+              "stylesheetExpansion": true,
+              "constituentRemoval": true
+            },
+            "chromium": {
+              "sameSelectedSemantics": true
+            }
+          },
+          "limitations": [
+            "Only selected existing font targets and cascade/CSSOM routes were covered; revert-layer and all serialization forms remain outside scope."
           ]
         }
       ],
@@ -17786,7 +18146,7 @@
       "currentSubcases": [
         {
           "assertionId": "CSS1J-FONT-GRAMMAR-001",
-          "caseId": "current:run-53046352288:font-shorthand",
+          "caseId": "current:run-53052125298:font-shorthand",
           "status": "PARTIAL",
           "historical": false,
           "completeDimension": false,
@@ -17838,7 +18198,7 @@
         },
         {
           "assertionId": "CSS1J-FONT-INVALID-002",
-          "caseId": "current:run-53046352288:font-shorthand",
+          "caseId": "current:run-53052125298:font-shorthand",
           "status": "PARTIAL",
           "historical": false,
           "completeDimension": false,
@@ -17860,6 +18220,52 @@
           },
           "limitations": [
             "The selected invalid set does not cover the complete Fonts grammar or all parser recovery positions."
+          ]
+        },
+        {
+          "assertionId": "CSS1JQ-FONT-NEGATIVE-LINEHEIGHT-009",
+          "caseId": "current:run-53052125298:font-shorthand-recovery",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": "Negative number and percentage line-height components are rejected, and a rejected shorthand preserves seeded declarations atomically.",
+          "observed": {
+            "aurora": {
+              "negativeNumberRejected": true,
+              "negativePercentRejected": true,
+              "seedPreserved": true
+            },
+            "chromium": {
+              "negativeNumberRejected": true,
+              "negativePercentRejected": true,
+              "seedPreserved": true
+            }
+          },
+          "limitations": [
+            "Only negative number and percentage cases are asserted; complete line-height grammar is outside this recovery."
+          ]
+        },
+        {
+          "assertionId": "CSS1JQ-FONT-CALC-DIMENSION-010",
+          "caseId": "current:run-53052125298:font-shorthand-recovery",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": "Invalid calculation dimensions are rejected in font-size and line-height positions without partial declaration writes.",
+          "observed": {
+            "aurora": {
+              "invalidSizeDimensionRejected": true,
+              "invalidLineHeightDimensionRejected": true,
+              "seedPreserved": true
+            },
+            "chromium": {
+              "invalidSizeDimensionRejected": true,
+              "invalidLineHeightDimensionRejected": true,
+              "seedPreserved": true
+            }
+          },
+          "limitations": [
+            "Uses existing calc dimensional analysis; no new mathematical value family was introduced."
           ]
         }
       ],
@@ -31875,7 +32281,7 @@
       "currentSubcases": [
         {
           "assertionId": "CSS1J-FONT-VARIABLES-005",
-          "caseId": "current:run-53046352288:font-shorthand",
+          "caseId": "current:run-53052125298:font-shorthand",
           "status": "PARTIAL",
           "historical": false,
           "completeDimension": false,
@@ -43130,7 +43536,7 @@
       "currentSubcases": [
         {
           "assertionId": "CSS1J-FONT-CASCADE-004",
-          "caseId": "current:run-53046352288:font-shorthand",
+          "caseId": "current:run-53052125298:font-shorthand",
           "status": "PARTIAL",
           "historical": false,
           "completeDimension": false,
@@ -43172,7 +43578,7 @@
       "currentSubcases": [
         {
           "assertionId": "CSS1J-FONT-RESET-003",
-          "caseId": "current:run-53046352288:font-shorthand",
+          "caseId": "current:run-53052125298:font-shorthand",
           "status": "PARTIAL",
           "historical": false,
           "completeDimension": false,
@@ -43198,7 +43604,7 @@
         },
         {
           "assertionId": "CSS1J-FONT-VARIABLES-005",
-          "caseId": "current:run-53046352288:font-shorthand",
+          "caseId": "current:run-53052125298:font-shorthand",
           "status": "PARTIAL",
           "historical": false,
           "completeDimension": false,
@@ -43227,6 +43633,29 @@
           "limitations": [
             "Only selected registered/unregistered variable cases and one fallback were measured; variable dependency cycles and registered font-size cycles were not expanded."
           ]
+        },
+        {
+          "assertionId": "CSS1JQ-FONT-CALC-LINEHEIGHT-008",
+          "caseId": "current:run-53052125298:font-shorthand-recovery",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": "A number-valued calculation remains a unitless line-height multiplier; calc(1 + .5) at 16px has semantic line-height 24px.",
+          "observed": {
+            "aurora": {
+              "supports": true,
+              "computedLineHeight": "1.5",
+              "semanticPxAt16px": 24
+            },
+            "chromium": {
+              "supports": true,
+              "computedLineHeight": "24px",
+              "semanticPxAt16px": 24
+            }
+          },
+          "limitations": [
+            "Aurora and Chromium expose different computed CSSOM forms for unitless line-height; this assertion compares their semantic value."
+          ]
         }
       ],
       "historicalSubcases": [],
@@ -43240,7 +43669,7 @@
       "currentSubcases": [
         {
           "assertionId": "CSS1J-FONT-CSSOM-006",
-          "caseId": "current:run-53046352288:font-shorthand",
+          "caseId": "current:run-53052125298:font-shorthand",
           "status": "PARTIAL",
           "historical": false,
           "completeDimension": false,
@@ -43266,6 +43695,28 @@
           "limitations": [
             "Shorthand cssText normalization differs for slash whitespace and partial constituent removal emits a different but equivalent set of existing longhands.",
             "The inline CSSOM stores shorthand-derived longhand reads but does not claim every Chromium shorthand serialization form."
+          ]
+        },
+        {
+          "assertionId": "CSS1JQ-FONT-RESET-CSSOM-011",
+          "caseId": "current:run-53052125298:font-shorthand-recovery",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": "Expanded ordinary and CSS-wide font writes reset applicable existing properties; selected source-order, important, stylesheet and constituent-removal operations produce measured values.",
+          "observed": {
+            "aurora": {
+              "resetCases": true,
+              "sourceOrderAndPriority": true,
+              "stylesheetExpansion": true,
+              "constituentRemoval": true
+            },
+            "chromium": {
+              "sameSelectedSemantics": true
+            }
+          },
+          "limitations": [
+            "Only selected existing font targets and cascade/CSSOM routes were covered; revert-layer and all serialization forms remain outside scope."
           ]
         }
       ],
@@ -43325,7 +43776,7 @@
       "currentSubcases": [
         {
           "assertionId": "CSS1J-FONT-GRAMMAR-001",
-          "caseId": "current:run-53046352288:font-shorthand",
+          "caseId": "current:run-53052125298:font-shorthand",
           "status": "PARTIAL",
           "historical": false,
           "completeDimension": false,
@@ -43377,7 +43828,7 @@
         },
         {
           "assertionId": "CSS1J-FONT-INVALID-002",
-          "caseId": "current:run-53046352288:font-shorthand",
+          "caseId": "current:run-53052125298:font-shorthand",
           "status": "PARTIAL",
           "historical": false,
           "completeDimension": false,
@@ -43399,6 +43850,79 @@
           },
           "limitations": [
             "The selected invalid set does not cover the complete Fonts grammar or all parser recovery positions."
+          ]
+        },
+        {
+          "assertionId": "CSS1JQ-FONT-ORDER-007",
+          "caseId": "current:run-53052125298:font-shorthand-recovery",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": "normal may serve as an omitted optional component before a later explicit style; normal italic 16px serif is accepted.",
+          "observed": {
+            "aurora": {
+              "supports": true,
+              "style": "italic",
+              "weight": "400",
+              "size": "16px",
+              "family": "serif"
+            },
+            "chromium": {
+              "supports": true,
+              "style": "italic",
+              "weight": "400",
+              "size": "16px",
+              "family": "serif"
+            }
+          },
+          "limitations": [
+            "Only one normal-placeholder ordering is asserted; this does not qualify the full optional-component grammar."
+          ]
+        },
+        {
+          "assertionId": "CSS1JQ-FONT-NEGATIVE-LINEHEIGHT-009",
+          "caseId": "current:run-53052125298:font-shorthand-recovery",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": "Negative number and percentage line-height components are rejected, and a rejected shorthand preserves seeded declarations atomically.",
+          "observed": {
+            "aurora": {
+              "negativeNumberRejected": true,
+              "negativePercentRejected": true,
+              "seedPreserved": true
+            },
+            "chromium": {
+              "negativeNumberRejected": true,
+              "negativePercentRejected": true,
+              "seedPreserved": true
+            }
+          },
+          "limitations": [
+            "Only negative number and percentage cases are asserted; complete line-height grammar is outside this recovery."
+          ]
+        },
+        {
+          "assertionId": "CSS1JQ-FONT-CALC-DIMENSION-010",
+          "caseId": "current:run-53052125298:font-shorthand-recovery",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": "Invalid calculation dimensions are rejected in font-size and line-height positions without partial declaration writes.",
+          "observed": {
+            "aurora": {
+              "invalidSizeDimensionRejected": true,
+              "invalidLineHeightDimensionRejected": true,
+              "seedPreserved": true
+            },
+            "chromium": {
+              "invalidSizeDimensionRejected": true,
+              "invalidLineHeightDimensionRejected": true,
+              "seedPreserved": true
+            }
+          },
+          "limitations": [
+            "Uses existing calc dimensional analysis; no new mathematical value family was introduced."
           ]
         }
       ],

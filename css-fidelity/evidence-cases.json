@@ -3356,15 +3356,15 @@
       ]
     },
     {
-      "caseId": "current:run-53046352288:font-shorthand",
+      "caseId": "current:run-53052125298:font-shorthand",
       "fixture": "tests/css-font-shorthand.mjs",
-      "fixtureRevision": "85abc2515df9ecf47e959730d998b46b907df638",
-      "fixtureSha256": "3bb97a8034a0b40e79763f2424854e0aea8ce9b192d4f104542194a9c7f77eea",
+      "fixtureRevision": "5e6ebd98342381fb428f6479a6ca6741ac2ae795",
+      "fixtureSha256": "4c4f09ea77cc9b35edc649f24282884b3dc66278c9f9b7771dbc674ef9bb1713",
       "historical": false,
       "execution": {
-        "runId": "53046352288",
-        "artifactId": "18363079232",
-        "checkoutSha": "85abc2515df9ecf47e959730d998b46b907df638",
+        "runId": "53052125298",
+        "artifactId": "18366140681",
+        "checkoutSha": "5e6ebd98342381fb428f6479a6ca6741ac2ae795",
         "browser": "Chromium 158.0.8127.0",
         "outcome": "PASS"
       },
@@ -3641,9 +3641,201 @@
         }
       ],
       "sourceFingerprints": {
-        "property-registry": "a3d71a9b9fb93c4aca6c3aae60e09461fb2d283a686de4f64c157343f2a31832",
+        "property-registry": "a32909f4afdc0aa6d07bd4d859d603746799805954b716f964591f2171ef453d",
         "tokenization-parsing-selectors": "4ab3055e51e5538c8d1ab5baa32eb211de30f0ec7ddc88fad9035240779743d1",
-        "value-grammars": "55c39a0db7132ebd20dcf0d8fc66cb0ceddb3a7dc51a26f9b51a5b3bd25f6962",
+        "value-grammars": "00a103c21df1793311d7b9e9f55f6dd9592c2e6943a5e55cc545dc0792132afd",
+        "cssom-registration-exposure": "9da741e66e8ac18c5879f4e2392ddd169be77e5f944a23e2f92582da5fc8993e"
+      }
+    },
+    {
+      "caseId": "current:run-53052125298:font-shorthand-recovery",
+      "fixture": "tests/css-font-shorthand.mjs",
+      "fixtureRevision": "5e6ebd98342381fb428f6479a6ca6741ac2ae795",
+      "fixtureSha256": "4c4f09ea77cc9b35edc649f24282884b3dc66278c9f9b7771dbc674ef9bb1713",
+      "historical": false,
+      "execution": {
+        "runId": "53052125298",
+        "artifactId": "18366140681",
+        "checkoutSha": "5e6ebd98342381fb428f6479a6ca6741ac2ae795",
+        "browser": "Chromium 158.0.8127.0",
+        "outcome": "PASS"
+      },
+      "sourceGroups": [
+        "property-registry",
+        "tokenization-parsing-selectors",
+        "value-grammars",
+        "cssom-registration-exposure"
+      ],
+      "normativeReferences": [
+        "css-fonts-4-font-shorthand-css1j",
+        "css-values-4",
+        "css-cascade-5",
+        "cssom",
+        "wpt-font-invalid-css1j",
+        "wpt-font-valid-css1j",
+        "wpt-style-font-shorthand-css1j"
+      ],
+      "assertions": [
+        {
+          "id": "CSS1JQ-FONT-ORDER-007",
+          "inventoryIds": [
+            "shorthand:font",
+            "canonical-longhand:font-style",
+            "canonical-longhand:font-weight",
+            "canonical-longhand:font-size",
+            "canonical-longhand:font-family"
+          ],
+          "dimension": "parse-validation",
+          "status": "PARTIAL",
+          "assertionExecuted": true,
+          "assertionPassed": true,
+          "expected": "normal may serve as an omitted optional component before a later explicit style; normal italic 16px serif is accepted.",
+          "observed": {
+            "aurora": {
+              "supports": true,
+              "style": "italic",
+              "weight": "400",
+              "size": "16px",
+              "family": "serif"
+            },
+            "chromium": {
+              "supports": true,
+              "style": "italic",
+              "weight": "400",
+              "size": "16px",
+              "family": "serif"
+            }
+          },
+          "method": "CSS.supports, CSSOM declared longhands and computed values were paired in Aurora and Chromium.",
+          "limitations": [
+            "Only one normal-placeholder ordering is asserted; this does not qualify the full optional-component grammar."
+          ]
+        },
+        {
+          "id": "CSS1JQ-FONT-CALC-LINEHEIGHT-008",
+          "inventoryIds": [
+            "shorthand:font",
+            "canonical-longhand:font-size",
+            "canonical-longhand:line-height"
+          ],
+          "dimension": "computed-value",
+          "status": "PARTIAL",
+          "assertionExecuted": true,
+          "assertionPassed": true,
+          "expected": "A number-valued calculation remains a unitless line-height multiplier; calc(1 + .5) at 16px has semantic line-height 24px.",
+          "observed": {
+            "aurora": {
+              "supports": true,
+              "computedLineHeight": "1.5",
+              "semanticPxAt16px": 24
+            },
+            "chromium": {
+              "supports": true,
+              "computedLineHeight": "24px",
+              "semanticPxAt16px": 24
+            }
+          },
+          "method": "The original shorthand input 16px/calc(1 + .5) serif was paired; semantic line-height was compared after applying the computed 16px font size.",
+          "limitations": [
+            "Aurora and Chromium expose different computed CSSOM forms for unitless line-height; this assertion compares their semantic value."
+          ]
+        },
+        {
+          "id": "CSS1JQ-FONT-NEGATIVE-LINEHEIGHT-009",
+          "inventoryIds": [
+            "shorthand:font",
+            "canonical-longhand:font-size",
+            "canonical-longhand:line-height",
+            "canonical-longhand:font-family",
+            "canonical-longhand:font-variant-numeric"
+          ],
+          "dimension": "parse-validation",
+          "status": "PARTIAL",
+          "assertionExecuted": true,
+          "assertionPassed": true,
+          "expected": "Negative number and percentage line-height components are rejected, and a rejected shorthand preserves seeded declarations atomically.",
+          "observed": {
+            "aurora": {
+              "negativeNumberRejected": true,
+              "negativePercentRejected": true,
+              "seedPreserved": true
+            },
+            "chromium": {
+              "negativeNumberRejected": true,
+              "negativePercentRejected": true,
+              "seedPreserved": true
+            }
+          },
+          "method": "CSS.supports, declared and computed seeded longhands were checked after each CSSOM setProperty attempt in both engines.",
+          "limitations": [
+            "Only negative number and percentage cases are asserted; complete line-height grammar is outside this recovery."
+          ]
+        },
+        {
+          "id": "CSS1JQ-FONT-CALC-DIMENSION-010",
+          "inventoryIds": [
+            "shorthand:font",
+            "canonical-longhand:font-size",
+            "canonical-longhand:line-height"
+          ],
+          "dimension": "parse-validation",
+          "status": "PARTIAL",
+          "assertionExecuted": true,
+          "assertionPassed": true,
+          "expected": "Invalid calculation dimensions are rejected in font-size and line-height positions without partial declaration writes.",
+          "observed": {
+            "aurora": {
+              "invalidSizeDimensionRejected": true,
+              "invalidLineHeightDimensionRejected": true,
+              "seedPreserved": true
+            },
+            "chromium": {
+              "invalidSizeDimensionRejected": true,
+              "invalidLineHeightDimensionRejected": true,
+              "seedPreserved": true
+            }
+          },
+          "method": "CSS.supports and CSSOM setProperty atomicity were measured for calc(1px + 1) serif and 16px/calc(1px + 1) serif.",
+          "limitations": [
+            "Uses existing calc dimensional analysis; no new mathematical value family was introduced."
+          ]
+        },
+        {
+          "id": "CSS1JQ-FONT-RESET-CSSOM-011",
+          "inventoryIds": [
+            "shorthand:font",
+            "canonical-longhand:font-kerning",
+            "canonical-longhand:font-variant-caps",
+            "canonical-longhand:font-variant-numeric",
+            "canonical-longhand:font-size",
+            "canonical-longhand:line-height"
+          ],
+          "dimension": "css-supports",
+          "status": "PARTIAL",
+          "assertionExecuted": true,
+          "assertionPassed": true,
+          "expected": "Expanded ordinary and CSS-wide font writes reset applicable existing properties; selected source-order, important, stylesheet and constituent-removal operations produce measured values.",
+          "observed": {
+            "aurora": {
+              "resetCases": true,
+              "sourceOrderAndPriority": true,
+              "stylesheetExpansion": true,
+              "constituentRemoval": true
+            },
+            "chromium": {
+              "sameSelectedSemantics": true
+            }
+          },
+          "method": "The fixture asserted seeded reset-only values, CSS-wide values, stylesheet rules, inline order and priority, getPropertyValue, getPropertyPriority and removeProperty in both engines.",
+          "limitations": [
+            "Only selected existing font targets and cascade/CSSOM routes were covered; revert-layer and all serialization forms remain outside scope."
+          ]
+        }
+      ],
+      "sourceFingerprints": {
+        "property-registry": "a32909f4afdc0aa6d07bd4d859d603746799805954b716f964591f2171ef453d",
+        "tokenization-parsing-selectors": "4ab3055e51e5538c8d1ab5baa32eb211de30f0ec7ddc88fad9035240779743d1",
+        "value-grammars": "00a103c21df1793311d7b9e9f55f6dd9592c2e6943a5e55cc545dc0792132afd",
         "cssom-registration-exposure": "9da741e66e8ac18c5879f4e2392ddd169be77e5f944a23e2f92582da5fc8993e"
       }
     }
