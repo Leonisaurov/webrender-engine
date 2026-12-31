@@ -6,6 +6,12 @@ try {
   const page = await browser.newPage({ viewport: { width: 640, height: 480 }, deviceScaleFactor: 1 });
   await page.goto(`${base}/?vw=640&vh=480`, { waitUntil: 'domcontentloaded', timeout: 60000 });
   await page.waitForFunction(() => window.__ENGINE__?.ready === true, null, { timeout: 60000 });
+  const stylesheetText = '#background-sheet { background-color: rgb(9, 8, 7); background: linear-gradient(red, blue) nonsense; }';
+  await page.evaluate(css => {
+    const sheet = window.__auroraParseCSS(css);
+    window.__ENGINE__.styleSheets.push(sheet);
+  }, stylesheetText);
+  await page.addStyleTag({ content: stylesheetText });
   const measure = `(() => {
     document.body.innerHTML = '';
     const make = css => {
@@ -45,6 +51,11 @@ try {
     const priority = document.createElement('div');
     priority.style.setProperty('background-repeat','no-repeat','important');
     const priorityResult = { value: priority.style.getPropertyValue('background-repeat'), priority: priority.style.getPropertyPriority('background-repeat') };
+    const stylesheetTarget = document.createElement('div');
+    stylesheetTarget.id = 'background-sheet';
+    document.body.appendChild(stylesheetTarget);
+    const stylesheetStyle = getComputedStyle(stylesheetTarget);
+    const stylesheetResult = { cssText: stylesheetTarget.style.cssText, image: stylesheetStyle.backgroundImage, color: stylesheetStyle.backgroundColor };
     const supports = {
       noneMixed: CSS.supports('background-image','none, linear-gradient(red, blue)'),
       imageOnlyNone: CSS.supports('background-image','none'),
@@ -53,7 +64,7 @@ try {
       badToken: CSS.supports('background','linear-gradient(red, blue) nonsense'),
       nonFinalColor: CSS.supports('background','red, linear-gradient(blue, green)'),
     };
-    return {layersNoneFirst,layersNoneLast,twoImages,explicitAuto,repeatPair,prior,unknown,duplicateImage,duplicateRepeat,invalidBoxes,longhandAfter,shorthandAfter,important,validVariable,invalidVariable,cssText:{specified:cssTextElement.style.cssText,read:cssTextElement.style.background,position:cssTextElement.style.backgroundPosition,size:cssTextElement.style.backgroundSize,repeat:cssTextElement.style.backgroundRepeat},shorthandReads,partialRemoval:partialRemovalResult,priority:priorityResult,supports};
+    return {layersNoneFirst,layersNoneLast,twoImages,explicitAuto,repeatPair,prior,unknown,duplicateImage,duplicateRepeat,invalidBoxes,longhandAfter,shorthandAfter,important,validVariable,invalidVariable,stylesheet:stylesheetResult,cssText:{specified:cssTextElement.style.cssText,read:cssTextElement.style.background,position:cssTextElement.style.backgroundPosition,size:cssTextElement.style.backgroundSize,repeat:cssTextElement.style.backgroundRepeat},shorthandReads,partialRemoval:partialRemovalResult,priority:priorityResult,supports};
   })()`;
   const auroraRaw = await page.evaluate(source => {
     const result = window.__ENGINE__.scriptRuntime.evalScript(`JSON.stringify((()=>{try{return (${source})}catch(error){return {__guestError:String(error)}}})())`);
@@ -82,6 +93,7 @@ try {
     if (a.priority.value !== 'no-repeat' || a.priority.priority !== 'important') failures.push('cssom-background-priority');
     if (a.invalidBoxes.origin !== 'padding-box' || a.invalidBoxes.clip !== 'border-box') failures.push('too-many-visual-boxes-invalid-recovery');
     if (a.longhandAfter.color !== 'rgb(4, 5, 6)' || a.shorthandAfter.color !== 'rgba(0, 0, 0, 0)' || a.important.color !== 'rgb(4, 5, 6)') failures.push('background-cascade-and-important-order');
+    if (a.stylesheet.color !== 'rgb(9, 8, 7)' || a.stylesheet.image !== 'none') failures.push('stylesheet-invalid-shorthand-recovery');
     if (a.supports.noneMixed !== true || a.supports.badToken !== false || a.supports.duplicateRepeat !== false || a.supports.nonFinalColor !== false) failures.push('supports-background-consistency');
     if (chromium.layersNoneFirst.image.split(',').length !== 2 || chromium.layersNoneLast.image.split(',').length !== 2 || chromium.explicitAuto.size !== 'auto 40px' || chromium.repeatPair.repeat !== 'space no-repeat' || chromium.supports.noneMixed !== true) failures.push('chromium-background-oracle-controls');
     if (failures.length) { console.error('CSS_BACKGROUND_ASSERTIONS_FAILED=' + JSON.stringify(failures)); process.exitCode = 1; }
