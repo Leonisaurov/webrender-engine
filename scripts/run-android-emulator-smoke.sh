@@ -271,8 +271,9 @@ for key in common:
     j=arms["json"]["metrics"][key]["p50"]; b=arms["binary"]["metrics"][key]["p50"]
     deltas[key]={"binaryMinusJsonP50":b-j,"percentVsJsonP50":None if j==0 else (b-j)*100/j}
 summary={"schema":"aurora-native-graphics-ab-summary-v1","sourceCommit":sys.argv[6],"runUrl":sys.argv[7],
- "device":report["device"],"os":report["os"],"fingerprint":report["fingerprint"],"runtime":report["runtime"],
- "viewport":report["viewport"],"blockOrder":report["blockOrder"],"warmupFramesPerArm":report["warmupFramesPerArm"],
+ "device":report["device"],"os":report["os"],"fingerprint":report["fingerprint"],"abi":report["abi"],
+ "runtime":report["runtime"],"quickJsNgCommit":report["quickJsNgCommit"],"viewport":report["viewport"],
+ "surfacePixels":report["surfacePixels"],"blockOrder":report["blockOrder"],"warmupFramesPerArm":report["warmupFramesPerArm"],
  "measuredFramesPerArm":report["measuredFramesPerArm"],"acceptedFramesPerArm":report["acceptedFramesPerArm"],
  "droppedFrames":report["droppedFrames"],"refusedFrames":report["refusedFrames"],"arms":arms,"binaryMinusJsonP50":deltas,
  "memory":report["memory"],"equivalence":report["equivalence"],"portableMalformedRejected":report["portableMalformedRejected"],

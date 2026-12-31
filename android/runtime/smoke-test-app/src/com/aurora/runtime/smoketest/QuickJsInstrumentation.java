@@ -1709,12 +1709,17 @@ public final class QuickJsInstrumentation extends Instrumentation {
             float density = getTargetContext().getResources().getDisplayMetrics().density;
             JSONObject measurement = new JSONObject();
             measurement.put("schema", "aurora-native-graphics-ab-v1");
-            measurement.put("runtime", "QuickJS-NG/JNI; engine process in dev.aurora.browser");
+            measurement.put("runtime", "QuickJS-NG 6ec23107805f2bec02cd06d70eceee037c6095b9 + Aurora JNI");
+            measurement.put("quickJsNgCommit", "6ec23107805f2bec02cd06d70eceee037c6095b9");
+            measurement.put("abi", android.os.Build.SUPPORTED_ABIS.length == 0 ? "unknown" : android.os.Build.SUPPORTED_ABIS[0]);
             measurement.put("device", android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL);
             measurement.put("os", android.os.Build.VERSION.RELEASE + " (API " + android.os.Build.VERSION.SDK_INT + ")");
             measurement.put("fingerprint", android.os.Build.FINGERPRINT);
             measurement.put("viewport", new JSONObject().put("widthCssPx", surface.getWidth() / density)
                     .put("heightCssPx", surface.getHeight() / density));
+            measurement.put("surfacePixels", new JSONObject().put("widthPx", surface.getWidth())
+                    .put("heightPx", surface.getHeight()).put("density", density)
+                    .put("densityDpi", getTargetContext().getResources().getDisplayMetrics().densityDpi));
             measurement.put("blockOrder", new JSONArray().put("json").put("binary").put("json").put("binary"));
             measurement.put("warmupsPerBlockPerArm", warmupsPerBlock);
             measurement.put("measuredPerBlockPerArm", measuredPerBlock);
