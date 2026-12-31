@@ -2358,6 +2358,248 @@
         "cssom-registration-exposure": "9da741e66e8ac18c5879f4e2392ddd169be77e5f944a23e2f92582da5fc8993e",
         "layout-consumers": "22b868caea92fbe5ebccc58c796deebf9eccbec682e877190ed55208afe5b202"
       }
+    },
+    {
+      "caseId": "current:run-52886749700:physical-box-shorthands",
+      "fixture": "tests/css-box-shorthands.mjs",
+      "fixtureRevision": "406ab02bda61f492eb49f8b61af2b4a58a07f5bb",
+      "fixtureSha256": "1b3833bc483c5e823c6e40edc2396be32218dd3dbad172241429a378332a4b2e",
+      "historical": false,
+      "execution": {
+        "runId": "52886749700",
+        "artifactId": "18297970668",
+        "checkoutSha": "406ab02bda61f492eb49f8b61af2b4a58a07f5bb",
+        "browser": "Chromium 158.0.8127.0; Node v22.23.5; Bun 1.4.5; 640x480 CSS viewport, DPR 1; independent Aurora guest and Chromium CDP pages",
+        "outcome": "PASS"
+      },
+      "sourceGroups": [
+        "property-registry",
+        "tokenization-parsing-selectors",
+        "value-grammars",
+        "cssom-registration-exposure"
+      ],
+      "normativeReferences": [
+        "css-box-3",
+        "css-position-3",
+        "css-syntax-3",
+        "css-cascade-5",
+        "css-variables-1",
+        "cssom",
+        "wpt-margin-invalid",
+        "wpt-padding-invalid",
+        "wpt-inset-invalid"
+      ],
+      "assertions": [
+        {
+          "id": "current.run-52886749700.physical-box-declaration-validation",
+          "inventoryIds": [
+            "shorthand:margin",
+            "shorthand:padding",
+            "shorthand:inset",
+            "canonical-longhand:margin-top",
+            "canonical-longhand:padding-left",
+            "canonical-longhand:top"
+          ],
+          "dimension": "parse-validation",
+          "status": "PARTIAL",
+          "assertionExecuted": true,
+          "assertionPassed": true,
+          "expected": {
+            "validComponentCounts": [
+              1,
+              2,
+              3,
+              4
+            ],
+            "invalidFiveComponentShorthandRejected": true,
+            "negativePaddingRejected": true,
+            "negativeMarginAccepted": true,
+            "supportedCalcAndPercentAccepted": true
+          },
+          "observed": {
+            "aurora": "Focused production guest assertions passed; stylesheet and inline declarations share validation.",
+            "chromium": "The paired differential case measured matching support and recovery values."
+          },
+          "method": "Aurora guest CSSStyleDeclaration and stylesheet parser, paired selected cases against Chromium.",
+          "limitations": [
+            "Selected physical margin, padding, and inset grammar branches only; no blanket shorthand-family qualification."
+          ]
+        },
+        {
+          "id": "current.run-52886749700.physical-box-css-supports",
+          "inventoryIds": [
+            "shorthand:margin",
+            "shorthand:padding",
+            "shorthand:inset",
+            "canonical-longhand:margin-top",
+            "canonical-longhand:padding-left",
+            "canonical-longhand:top"
+          ],
+          "dimension": "css-supports",
+          "status": "PARTIAL",
+          "assertionExecuted": true,
+          "assertionPassed": true,
+          "expected": {
+            "fiveComponentMargin": false,
+            "negativePadding": false,
+            "negativeMargin": true,
+            "validCalcPadding": true
+          },
+          "observed": {
+            "aurora": {
+              "fiveComponentMargin": false,
+              "negativePadding": false,
+              "negativeMargin": true,
+              "validCalcPadding": true
+            },
+            "chromium": {
+              "fiveComponentMargin": false,
+              "negativePadding": false,
+              "negativeMargin": true,
+              "validCalcPadding": true
+            }
+          },
+          "method": "Typed CSS.supports values compared in the controlled Aurora/Chromium case.",
+          "limitations": [
+            "Selected literal grammar cases; deferred substitution is measured separately."
+          ]
+        },
+        {
+          "id": "current.run-52886749700.physical-box-cascade",
+          "inventoryIds": [
+            "shorthand:margin",
+            "shorthand:padding",
+            "shorthand:inset",
+            "canonical-longhand:margin-top",
+            "canonical-longhand:padding-left",
+            "canonical-longhand:top"
+          ],
+          "dimension": "cascade-precedence",
+          "status": "PARTIAL",
+          "assertionExecuted": true,
+          "assertionPassed": true,
+          "expected": {
+            "invalidFiveComponentKeepsPriorMargin": "8px",
+            "laterShorthandWinsOverEarlierLonghand": "3px",
+            "importantLonghandWins": "6px",
+            "shorthandLonghandRemovalRetainsOtherSides": {
+              "top": "",
+              "right": "2px"
+            }
+          },
+          "observed": {
+            "aurora": {
+              "invalidFiveComponentKeepsPriorMargin": "8px",
+              "laterShorthandWinsOverEarlierLonghand": "3px",
+              "importantLonghandWins": "6px",
+              "shorthandLonghandRemovalRetainsOtherSides": {
+                "top": "",
+                "right": "2px"
+              }
+            },
+            "chromium": {
+              "invalidFiveComponentKeepsPriorMargin": "8px",
+              "laterShorthandWinsOverEarlierLonghand": "3px"
+            }
+          },
+          "method": "Inline CSSOM mutation and computed longhand assertions; selected cascade outcomes are also paired in the differential lab.",
+          "limitations": [
+            "The priority and removal assertions are Aurora production-path regressions; the paired differential case covers invalid recovery and source order."
+          ]
+        },
+        {
+          "id": "current.run-52886749700.physical-box-computed-time-invalidation",
+          "inventoryIds": [
+            "shorthand:margin",
+            "shorthand:padding",
+            "shorthand:inset",
+            "canonical-longhand:margin-top",
+            "canonical-longhand:padding-left",
+            "canonical-longhand:top"
+          ],
+          "dimension": "computed-value",
+          "status": "PARTIAL",
+          "assertionExecuted": true,
+          "assertionPassed": true,
+          "expected": {
+            "invalidSubstitutedInset": {
+              "top": "auto",
+              "right": "auto",
+              "left": "auto"
+            },
+            "validSubstitutedMarginRight": "2px"
+          },
+          "observed": {
+            "aurora": {
+              "invalidSubstitutedInset": {
+                "top": "auto",
+                "right": "auto",
+                "left": "auto"
+              },
+              "validSubstitutedMarginRight": "2px"
+            },
+            "chromium": {
+              "invalidSubstitutedInset": {
+                "top": "auto",
+                "right": "auto"
+              }
+            }
+          },
+          "method": "Production guest variable substitution and computed longhand reads; invalid substituted shorthand expands atomically to unset longhands.",
+          "limitations": [
+            "The original pre-fix five-value inset result was predicted by the recorded source path; the pre-fix captured control was margin, whose initial value masks zero fallback."
+          ]
+        },
+        {
+          "id": "current.run-52886749700.physical-box-cssom",
+          "inventoryIds": [
+            "shorthand:margin",
+            "shorthand:padding",
+            "shorthand:inset",
+            "canonical-longhand:margin-top",
+            "canonical-longhand:padding-left",
+            "canonical-longhand:top"
+          ],
+          "dimension": "computed-value",
+          "status": "PARTIAL",
+          "assertionExecuted": true,
+          "assertionPassed": true,
+          "expected": {
+            "shorthandRead": "1px 2px 3px",
+            "synthesizedMarginTop": "1px",
+            "synthesizedMarginRight": "2px",
+            "camelCaseWrite": "4px",
+            "removedComponent": {
+              "returned": "1px",
+              "remainingTop": "",
+              "remainingRight": "2px"
+            }
+          },
+          "observed": {
+            "aurora": {
+              "shorthandRead": "1px 2px 3px",
+              "synthesizedMarginTop": "1px",
+              "synthesizedMarginRight": "2px",
+              "camelCaseWrite": "4px",
+              "removedComponent": {
+                "returned": "1px",
+                "remainingTop": "",
+                "remainingRight": "2px"
+              }
+            }
+          },
+          "method": "Guest CSSStyleDeclaration getters, camelCase assignment, removeProperty(), getPropertyValue(), and computed longhand reads.",
+          "limitations": [
+            "This assertion is Aurora production-path evidence; these individual CSSOM reads are not included in the paired lab result."
+          ]
+        }
+      ],
+      "sourceFingerprints": {
+        "property-registry": "d0f3324df31ce3b14fe9f9274994a03bfdeb90c66c4837c520864bba213b3803",
+        "tokenization-parsing-selectors": "603865efe6c869e9f2978bebb824df58ce4333007f0cc59a54c304cb9687cae3",
+        "value-grammars": "78f2a7369d4bbd7ce34a351dbc965f1313ea2dfb426cc0b64bccc5b0032e7150",
+        "cssom-registration-exposure": "9da741e66e8ac18c5879f4e2392ddd169be77e5f944a23e2f92582da5fc8993e"
+      }
     }
   ]
 }

@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "sourceDigest": "d9f263fc0f5680d738c08abe1575a6fe35e5e16f970057dcd4e84dd68e041da8",
-  "evidenceCaseCount": 22,
-  "assertionCount": 45,
+  "evidenceCaseCount": 23,
+  "assertionCount": 50,
   "dimensions": [
     "parse-validation",
     "css-supports",
@@ -15489,8 +15489,43 @@
     {
       "inventoryId": "canonical-longhand:margin-top",
       "dimension": "cascade-precedence",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52886749700.physical-box-cascade",
+          "caseId": "current:run-52886749700:physical-box-shorthands",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "invalidFiveComponentKeepsPriorMargin": "8px",
+            "laterShorthandWinsOverEarlierLonghand": "3px",
+            "importantLonghandWins": "6px",
+            "shorthandLonghandRemovalRetainsOtherSides": {
+              "top": "",
+              "right": "2px"
+            }
+          },
+          "observed": {
+            "aurora": {
+              "invalidFiveComponentKeepsPriorMargin": "8px",
+              "laterShorthandWinsOverEarlierLonghand": "3px",
+              "importantLonghandWins": "6px",
+              "shorthandLonghandRemovalRetainsOtherSides": {
+                "top": "",
+                "right": "2px"
+              }
+            },
+            "chromium": {
+              "invalidFiveComponentKeepsPriorMargin": "8px",
+              "laterShorthandWinsOverEarlierLonghand": "3px"
+            }
+          },
+          "limitations": [
+            "The priority and removal assertions are Aurora production-path regressions; the paired differential case covers invalid recovery and source order."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -15498,8 +15533,77 @@
     {
       "inventoryId": "canonical-longhand:margin-top",
       "dimension": "computed-value",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52886749700.physical-box-computed-time-invalidation",
+          "caseId": "current:run-52886749700:physical-box-shorthands",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "invalidSubstitutedInset": {
+              "top": "auto",
+              "right": "auto",
+              "left": "auto"
+            },
+            "validSubstitutedMarginRight": "2px"
+          },
+          "observed": {
+            "aurora": {
+              "invalidSubstitutedInset": {
+                "top": "auto",
+                "right": "auto",
+                "left": "auto"
+              },
+              "validSubstitutedMarginRight": "2px"
+            },
+            "chromium": {
+              "invalidSubstitutedInset": {
+                "top": "auto",
+                "right": "auto"
+              }
+            }
+          },
+          "limitations": [
+            "The original pre-fix five-value inset result was predicted by the recorded source path; the pre-fix captured control was margin, whose initial value masks zero fallback."
+          ]
+        },
+        {
+          "assertionId": "current.run-52886749700.physical-box-cssom",
+          "caseId": "current:run-52886749700:physical-box-shorthands",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "shorthandRead": "1px 2px 3px",
+            "synthesizedMarginTop": "1px",
+            "synthesizedMarginRight": "2px",
+            "camelCaseWrite": "4px",
+            "removedComponent": {
+              "returned": "1px",
+              "remainingTop": "",
+              "remainingRight": "2px"
+            }
+          },
+          "observed": {
+            "aurora": {
+              "shorthandRead": "1px 2px 3px",
+              "synthesizedMarginTop": "1px",
+              "synthesizedMarginRight": "2px",
+              "camelCaseWrite": "4px",
+              "removedComponent": {
+                "returned": "1px",
+                "remainingTop": "",
+                "remainingRight": "2px"
+              }
+            }
+          },
+          "limitations": [
+            "This assertion is Aurora production-path evidence; these individual CSSOM reads are not included in the paired lab result."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -15507,8 +15611,39 @@
     {
       "inventoryId": "canonical-longhand:margin-top",
       "dimension": "css-supports",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52886749700.physical-box-css-supports",
+          "caseId": "current:run-52886749700:physical-box-shorthands",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "fiveComponentMargin": false,
+            "negativePadding": false,
+            "negativeMargin": true,
+            "validCalcPadding": true
+          },
+          "observed": {
+            "aurora": {
+              "fiveComponentMargin": false,
+              "negativePadding": false,
+              "negativeMargin": true,
+              "validCalcPadding": true
+            },
+            "chromium": {
+              "fiveComponentMargin": false,
+              "negativePadding": false,
+              "negativeMargin": true,
+              "validCalcPadding": true
+            }
+          },
+          "limitations": [
+            "Selected literal grammar cases; deferred substitution is measured separately."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -15561,8 +15696,35 @@
     {
       "inventoryId": "canonical-longhand:margin-top",
       "dimension": "parse-validation",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52886749700.physical-box-declaration-validation",
+          "caseId": "current:run-52886749700:physical-box-shorthands",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "validComponentCounts": [
+              1,
+              2,
+              3,
+              4
+            ],
+            "invalidFiveComponentShorthandRejected": true,
+            "negativePaddingRejected": true,
+            "negativeMarginAccepted": true,
+            "supportedCalcAndPercentAccepted": true
+          },
+          "observed": {
+            "aurora": "Focused production guest assertions passed; stylesheet and inline declarations share validation.",
+            "chromium": "The paired differential case measured matching support and recovery values."
+          },
+          "limitations": [
+            "Selected physical margin, padding, and inset grammar branches only; no blanket shorthand-family qualification."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -19018,6 +19180,168 @@
     {
       "inventoryId": "canonical-longhand:padding-left",
       "dimension": "cascade-precedence",
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52886749700.physical-box-cascade",
+          "caseId": "current:run-52886749700:physical-box-shorthands",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "invalidFiveComponentKeepsPriorMargin": "8px",
+            "laterShorthandWinsOverEarlierLonghand": "3px",
+            "importantLonghandWins": "6px",
+            "shorthandLonghandRemovalRetainsOtherSides": {
+              "top": "",
+              "right": "2px"
+            }
+          },
+          "observed": {
+            "aurora": {
+              "invalidFiveComponentKeepsPriorMargin": "8px",
+              "laterShorthandWinsOverEarlierLonghand": "3px",
+              "importantLonghandWins": "6px",
+              "shorthandLonghandRemovalRetainsOtherSides": {
+                "top": "",
+                "right": "2px"
+              }
+            },
+            "chromium": {
+              "invalidFiveComponentKeepsPriorMargin": "8px",
+              "laterShorthandWinsOverEarlierLonghand": "3px"
+            }
+          },
+          "limitations": [
+            "The priority and removal assertions are Aurora production-path regressions; the paired differential case covers invalid recovery and source order."
+          ]
+        }
+      ],
+      "historicalSubcases": [],
+      "staleSubcases": [],
+      "reasons": []
+    },
+    {
+      "inventoryId": "canonical-longhand:padding-left",
+      "dimension": "computed-value",
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52886749700.physical-box-computed-time-invalidation",
+          "caseId": "current:run-52886749700:physical-box-shorthands",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "invalidSubstitutedInset": {
+              "top": "auto",
+              "right": "auto",
+              "left": "auto"
+            },
+            "validSubstitutedMarginRight": "2px"
+          },
+          "observed": {
+            "aurora": {
+              "invalidSubstitutedInset": {
+                "top": "auto",
+                "right": "auto",
+                "left": "auto"
+              },
+              "validSubstitutedMarginRight": "2px"
+            },
+            "chromium": {
+              "invalidSubstitutedInset": {
+                "top": "auto",
+                "right": "auto"
+              }
+            }
+          },
+          "limitations": [
+            "The original pre-fix five-value inset result was predicted by the recorded source path; the pre-fix captured control was margin, whose initial value masks zero fallback."
+          ]
+        },
+        {
+          "assertionId": "current.run-52886749700.physical-box-cssom",
+          "caseId": "current:run-52886749700:physical-box-shorthands",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "shorthandRead": "1px 2px 3px",
+            "synthesizedMarginTop": "1px",
+            "synthesizedMarginRight": "2px",
+            "camelCaseWrite": "4px",
+            "removedComponent": {
+              "returned": "1px",
+              "remainingTop": "",
+              "remainingRight": "2px"
+            }
+          },
+          "observed": {
+            "aurora": {
+              "shorthandRead": "1px 2px 3px",
+              "synthesizedMarginTop": "1px",
+              "synthesizedMarginRight": "2px",
+              "camelCaseWrite": "4px",
+              "removedComponent": {
+                "returned": "1px",
+                "remainingTop": "",
+                "remainingRight": "2px"
+              }
+            }
+          },
+          "limitations": [
+            "This assertion is Aurora production-path evidence; these individual CSSOM reads are not included in the paired lab result."
+          ]
+        }
+      ],
+      "historicalSubcases": [],
+      "staleSubcases": [],
+      "reasons": []
+    },
+    {
+      "inventoryId": "canonical-longhand:padding-left",
+      "dimension": "css-supports",
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52886749700.physical-box-css-supports",
+          "caseId": "current:run-52886749700:physical-box-shorthands",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "fiveComponentMargin": false,
+            "negativePadding": false,
+            "negativeMargin": true,
+            "validCalcPadding": true
+          },
+          "observed": {
+            "aurora": {
+              "fiveComponentMargin": false,
+              "negativePadding": false,
+              "negativeMargin": true,
+              "validCalcPadding": true
+            },
+            "chromium": {
+              "fiveComponentMargin": false,
+              "negativePadding": false,
+              "negativeMargin": true,
+              "validCalcPadding": true
+            }
+          },
+          "limitations": [
+            "Selected literal grammar cases; deferred substitution is measured separately."
+          ]
+        }
+      ],
+      "historicalSubcases": [],
+      "staleSubcases": [],
+      "reasons": []
+    },
+    {
+      "inventoryId": "canonical-longhand:padding-left",
+      "dimension": "dynamic-behavior",
       "status": "UNTESTED",
       "currentSubcases": [],
       "historicalSubcases": [],
@@ -19026,33 +19350,6 @@
     },
     {
       "inventoryId": "canonical-longhand:padding-left",
-      "dimension": "computed-value",
-      "status": "UNTESTED",
-      "currentSubcases": [],
-      "historicalSubcases": [],
-      "staleSubcases": [],
-      "reasons": []
-    },
-    {
-      "inventoryId": "canonical-longhand:padding-left",
-      "dimension": "css-supports",
-      "status": "UNTESTED",
-      "currentSubcases": [],
-      "historicalSubcases": [],
-      "staleSubcases": [],
-      "reasons": []
-    },
-    {
-      "inventoryId": "canonical-longhand:padding-left",
-      "dimension": "dynamic-behavior",
-      "status": "UNTESTED",
-      "currentSubcases": [],
-      "historicalSubcases": [],
-      "staleSubcases": [],
-      "reasons": []
-    },
-    {
-      "inventoryId": "canonical-longhand:padding-left",
       "dimension": "inheritance-defaults",
       "status": "UNTESTED",
       "currentSubcases": [],
@@ -19090,8 +19387,35 @@
     {
       "inventoryId": "canonical-longhand:padding-left",
       "dimension": "parse-validation",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52886749700.physical-box-declaration-validation",
+          "caseId": "current:run-52886749700:physical-box-shorthands",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "validComponentCounts": [
+              1,
+              2,
+              3,
+              4
+            ],
+            "invalidFiveComponentShorthandRejected": true,
+            "negativePaddingRejected": true,
+            "negativeMarginAccepted": true,
+            "supportedCalcAndPercentAccepted": true
+          },
+          "observed": {
+            "aurora": "Focused production guest assertions passed; stylesheet and inline declarations share validation.",
+            "chromium": "The paired differential case measured matching support and recovery values."
+          },
+          "limitations": [
+            "Selected physical margin, padding, and inset grammar branches only; no blanket shorthand-family qualification."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -24850,8 +25174,43 @@
     {
       "inventoryId": "canonical-longhand:top",
       "dimension": "cascade-precedence",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52886749700.physical-box-cascade",
+          "caseId": "current:run-52886749700:physical-box-shorthands",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "invalidFiveComponentKeepsPriorMargin": "8px",
+            "laterShorthandWinsOverEarlierLonghand": "3px",
+            "importantLonghandWins": "6px",
+            "shorthandLonghandRemovalRetainsOtherSides": {
+              "top": "",
+              "right": "2px"
+            }
+          },
+          "observed": {
+            "aurora": {
+              "invalidFiveComponentKeepsPriorMargin": "8px",
+              "laterShorthandWinsOverEarlierLonghand": "3px",
+              "importantLonghandWins": "6px",
+              "shorthandLonghandRemovalRetainsOtherSides": {
+                "top": "",
+                "right": "2px"
+              }
+            },
+            "chromium": {
+              "invalidFiveComponentKeepsPriorMargin": "8px",
+              "laterShorthandWinsOverEarlierLonghand": "3px"
+            }
+          },
+          "limitations": [
+            "The priority and removal assertions are Aurora production-path regressions; the paired differential case covers invalid recovery and source order."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -24859,8 +25218,77 @@
     {
       "inventoryId": "canonical-longhand:top",
       "dimension": "computed-value",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52886749700.physical-box-computed-time-invalidation",
+          "caseId": "current:run-52886749700:physical-box-shorthands",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "invalidSubstitutedInset": {
+              "top": "auto",
+              "right": "auto",
+              "left": "auto"
+            },
+            "validSubstitutedMarginRight": "2px"
+          },
+          "observed": {
+            "aurora": {
+              "invalidSubstitutedInset": {
+                "top": "auto",
+                "right": "auto",
+                "left": "auto"
+              },
+              "validSubstitutedMarginRight": "2px"
+            },
+            "chromium": {
+              "invalidSubstitutedInset": {
+                "top": "auto",
+                "right": "auto"
+              }
+            }
+          },
+          "limitations": [
+            "The original pre-fix five-value inset result was predicted by the recorded source path; the pre-fix captured control was margin, whose initial value masks zero fallback."
+          ]
+        },
+        {
+          "assertionId": "current.run-52886749700.physical-box-cssom",
+          "caseId": "current:run-52886749700:physical-box-shorthands",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "shorthandRead": "1px 2px 3px",
+            "synthesizedMarginTop": "1px",
+            "synthesizedMarginRight": "2px",
+            "camelCaseWrite": "4px",
+            "removedComponent": {
+              "returned": "1px",
+              "remainingTop": "",
+              "remainingRight": "2px"
+            }
+          },
+          "observed": {
+            "aurora": {
+              "shorthandRead": "1px 2px 3px",
+              "synthesizedMarginTop": "1px",
+              "synthesizedMarginRight": "2px",
+              "camelCaseWrite": "4px",
+              "removedComponent": {
+                "returned": "1px",
+                "remainingTop": "",
+                "remainingRight": "2px"
+              }
+            }
+          },
+          "limitations": [
+            "This assertion is Aurora production-path evidence; these individual CSSOM reads are not included in the paired lab result."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -24868,8 +25296,39 @@
     {
       "inventoryId": "canonical-longhand:top",
       "dimension": "css-supports",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52886749700.physical-box-css-supports",
+          "caseId": "current:run-52886749700:physical-box-shorthands",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "fiveComponentMargin": false,
+            "negativePadding": false,
+            "negativeMargin": true,
+            "validCalcPadding": true
+          },
+          "observed": {
+            "aurora": {
+              "fiveComponentMargin": false,
+              "negativePadding": false,
+              "negativeMargin": true,
+              "validCalcPadding": true
+            },
+            "chromium": {
+              "fiveComponentMargin": false,
+              "negativePadding": false,
+              "negativeMargin": true,
+              "validCalcPadding": true
+            }
+          },
+          "limitations": [
+            "Selected literal grammar cases; deferred substitution is measured separately."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -24922,8 +25381,35 @@
     {
       "inventoryId": "canonical-longhand:top",
       "dimension": "parse-validation",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52886749700.physical-box-declaration-validation",
+          "caseId": "current:run-52886749700:physical-box-shorthands",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "validComponentCounts": [
+              1,
+              2,
+              3,
+              4
+            ],
+            "invalidFiveComponentShorthandRejected": true,
+            "negativePaddingRejected": true,
+            "negativeMarginAccepted": true,
+            "supportedCalcAndPercentAccepted": true
+          },
+          "observed": {
+            "aurora": "Focused production guest assertions passed; stylesheet and inline declarations share validation.",
+            "chromium": "The paired differential case measured matching support and recovery values."
+          },
+          "limitations": [
+            "Selected physical margin, padding, and inset grammar branches only; no blanket shorthand-family qualification."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -38904,6 +39390,168 @@
     {
       "inventoryId": "shorthand:inset",
       "dimension": "cascade-precedence",
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52886749700.physical-box-cascade",
+          "caseId": "current:run-52886749700:physical-box-shorthands",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "invalidFiveComponentKeepsPriorMargin": "8px",
+            "laterShorthandWinsOverEarlierLonghand": "3px",
+            "importantLonghandWins": "6px",
+            "shorthandLonghandRemovalRetainsOtherSides": {
+              "top": "",
+              "right": "2px"
+            }
+          },
+          "observed": {
+            "aurora": {
+              "invalidFiveComponentKeepsPriorMargin": "8px",
+              "laterShorthandWinsOverEarlierLonghand": "3px",
+              "importantLonghandWins": "6px",
+              "shorthandLonghandRemovalRetainsOtherSides": {
+                "top": "",
+                "right": "2px"
+              }
+            },
+            "chromium": {
+              "invalidFiveComponentKeepsPriorMargin": "8px",
+              "laterShorthandWinsOverEarlierLonghand": "3px"
+            }
+          },
+          "limitations": [
+            "The priority and removal assertions are Aurora production-path regressions; the paired differential case covers invalid recovery and source order."
+          ]
+        }
+      ],
+      "historicalSubcases": [],
+      "staleSubcases": [],
+      "reasons": []
+    },
+    {
+      "inventoryId": "shorthand:inset",
+      "dimension": "computed-value",
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52886749700.physical-box-computed-time-invalidation",
+          "caseId": "current:run-52886749700:physical-box-shorthands",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "invalidSubstitutedInset": {
+              "top": "auto",
+              "right": "auto",
+              "left": "auto"
+            },
+            "validSubstitutedMarginRight": "2px"
+          },
+          "observed": {
+            "aurora": {
+              "invalidSubstitutedInset": {
+                "top": "auto",
+                "right": "auto",
+                "left": "auto"
+              },
+              "validSubstitutedMarginRight": "2px"
+            },
+            "chromium": {
+              "invalidSubstitutedInset": {
+                "top": "auto",
+                "right": "auto"
+              }
+            }
+          },
+          "limitations": [
+            "The original pre-fix five-value inset result was predicted by the recorded source path; the pre-fix captured control was margin, whose initial value masks zero fallback."
+          ]
+        },
+        {
+          "assertionId": "current.run-52886749700.physical-box-cssom",
+          "caseId": "current:run-52886749700:physical-box-shorthands",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "shorthandRead": "1px 2px 3px",
+            "synthesizedMarginTop": "1px",
+            "synthesizedMarginRight": "2px",
+            "camelCaseWrite": "4px",
+            "removedComponent": {
+              "returned": "1px",
+              "remainingTop": "",
+              "remainingRight": "2px"
+            }
+          },
+          "observed": {
+            "aurora": {
+              "shorthandRead": "1px 2px 3px",
+              "synthesizedMarginTop": "1px",
+              "synthesizedMarginRight": "2px",
+              "camelCaseWrite": "4px",
+              "removedComponent": {
+                "returned": "1px",
+                "remainingTop": "",
+                "remainingRight": "2px"
+              }
+            }
+          },
+          "limitations": [
+            "This assertion is Aurora production-path evidence; these individual CSSOM reads are not included in the paired lab result."
+          ]
+        }
+      ],
+      "historicalSubcases": [],
+      "staleSubcases": [],
+      "reasons": []
+    },
+    {
+      "inventoryId": "shorthand:inset",
+      "dimension": "css-supports",
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52886749700.physical-box-css-supports",
+          "caseId": "current:run-52886749700:physical-box-shorthands",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "fiveComponentMargin": false,
+            "negativePadding": false,
+            "negativeMargin": true,
+            "validCalcPadding": true
+          },
+          "observed": {
+            "aurora": {
+              "fiveComponentMargin": false,
+              "negativePadding": false,
+              "negativeMargin": true,
+              "validCalcPadding": true
+            },
+            "chromium": {
+              "fiveComponentMargin": false,
+              "negativePadding": false,
+              "negativeMargin": true,
+              "validCalcPadding": true
+            }
+          },
+          "limitations": [
+            "Selected literal grammar cases; deferred substitution is measured separately."
+          ]
+        }
+      ],
+      "historicalSubcases": [],
+      "staleSubcases": [],
+      "reasons": []
+    },
+    {
+      "inventoryId": "shorthand:inset",
+      "dimension": "dynamic-behavior",
       "status": "UNTESTED",
       "currentSubcases": [],
       "historicalSubcases": [],
@@ -38912,33 +39560,6 @@
     },
     {
       "inventoryId": "shorthand:inset",
-      "dimension": "computed-value",
-      "status": "UNTESTED",
-      "currentSubcases": [],
-      "historicalSubcases": [],
-      "staleSubcases": [],
-      "reasons": []
-    },
-    {
-      "inventoryId": "shorthand:inset",
-      "dimension": "css-supports",
-      "status": "UNTESTED",
-      "currentSubcases": [],
-      "historicalSubcases": [],
-      "staleSubcases": [],
-      "reasons": []
-    },
-    {
-      "inventoryId": "shorthand:inset",
-      "dimension": "dynamic-behavior",
-      "status": "UNTESTED",
-      "currentSubcases": [],
-      "historicalSubcases": [],
-      "staleSubcases": [],
-      "reasons": []
-    },
-    {
-      "inventoryId": "shorthand:inset",
       "dimension": "inheritance-defaults",
       "status": "UNTESTED",
       "currentSubcases": [],
@@ -38976,8 +39597,35 @@
     {
       "inventoryId": "shorthand:inset",
       "dimension": "parse-validation",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52886749700.physical-box-declaration-validation",
+          "caseId": "current:run-52886749700:physical-box-shorthands",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "validComponentCounts": [
+              1,
+              2,
+              3,
+              4
+            ],
+            "invalidFiveComponentShorthandRejected": true,
+            "negativePaddingRejected": true,
+            "negativeMarginAccepted": true,
+            "supportedCalcAndPercentAccepted": true
+          },
+          "observed": {
+            "aurora": "Focused production guest assertions passed; stylesheet and inline declarations share validation.",
+            "chromium": "The paired differential case measured matching support and recovery values."
+          },
+          "limitations": [
+            "Selected physical margin, padding, and inset grammar branches only; no blanket shorthand-family qualification."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -39228,8 +39876,43 @@
     {
       "inventoryId": "shorthand:margin",
       "dimension": "cascade-precedence",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52886749700.physical-box-cascade",
+          "caseId": "current:run-52886749700:physical-box-shorthands",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "invalidFiveComponentKeepsPriorMargin": "8px",
+            "laterShorthandWinsOverEarlierLonghand": "3px",
+            "importantLonghandWins": "6px",
+            "shorthandLonghandRemovalRetainsOtherSides": {
+              "top": "",
+              "right": "2px"
+            }
+          },
+          "observed": {
+            "aurora": {
+              "invalidFiveComponentKeepsPriorMargin": "8px",
+              "laterShorthandWinsOverEarlierLonghand": "3px",
+              "importantLonghandWins": "6px",
+              "shorthandLonghandRemovalRetainsOtherSides": {
+                "top": "",
+                "right": "2px"
+              }
+            },
+            "chromium": {
+              "invalidFiveComponentKeepsPriorMargin": "8px",
+              "laterShorthandWinsOverEarlierLonghand": "3px"
+            }
+          },
+          "limitations": [
+            "The priority and removal assertions are Aurora production-path regressions; the paired differential case covers invalid recovery and source order."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -39237,8 +39920,77 @@
     {
       "inventoryId": "shorthand:margin",
       "dimension": "computed-value",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52886749700.physical-box-computed-time-invalidation",
+          "caseId": "current:run-52886749700:physical-box-shorthands",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "invalidSubstitutedInset": {
+              "top": "auto",
+              "right": "auto",
+              "left": "auto"
+            },
+            "validSubstitutedMarginRight": "2px"
+          },
+          "observed": {
+            "aurora": {
+              "invalidSubstitutedInset": {
+                "top": "auto",
+                "right": "auto",
+                "left": "auto"
+              },
+              "validSubstitutedMarginRight": "2px"
+            },
+            "chromium": {
+              "invalidSubstitutedInset": {
+                "top": "auto",
+                "right": "auto"
+              }
+            }
+          },
+          "limitations": [
+            "The original pre-fix five-value inset result was predicted by the recorded source path; the pre-fix captured control was margin, whose initial value masks zero fallback."
+          ]
+        },
+        {
+          "assertionId": "current.run-52886749700.physical-box-cssom",
+          "caseId": "current:run-52886749700:physical-box-shorthands",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "shorthandRead": "1px 2px 3px",
+            "synthesizedMarginTop": "1px",
+            "synthesizedMarginRight": "2px",
+            "camelCaseWrite": "4px",
+            "removedComponent": {
+              "returned": "1px",
+              "remainingTop": "",
+              "remainingRight": "2px"
+            }
+          },
+          "observed": {
+            "aurora": {
+              "shorthandRead": "1px 2px 3px",
+              "synthesizedMarginTop": "1px",
+              "synthesizedMarginRight": "2px",
+              "camelCaseWrite": "4px",
+              "removedComponent": {
+                "returned": "1px",
+                "remainingTop": "",
+                "remainingRight": "2px"
+              }
+            }
+          },
+          "limitations": [
+            "This assertion is Aurora production-path evidence; these individual CSSOM reads are not included in the paired lab result."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -39246,8 +39998,39 @@
     {
       "inventoryId": "shorthand:margin",
       "dimension": "css-supports",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52886749700.physical-box-css-supports",
+          "caseId": "current:run-52886749700:physical-box-shorthands",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "fiveComponentMargin": false,
+            "negativePadding": false,
+            "negativeMargin": true,
+            "validCalcPadding": true
+          },
+          "observed": {
+            "aurora": {
+              "fiveComponentMargin": false,
+              "negativePadding": false,
+              "negativeMargin": true,
+              "validCalcPadding": true
+            },
+            "chromium": {
+              "fiveComponentMargin": false,
+              "negativePadding": false,
+              "negativeMargin": true,
+              "validCalcPadding": true
+            }
+          },
+          "limitations": [
+            "Selected literal grammar cases; deferred substitution is measured separately."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -39300,8 +40083,35 @@
     {
       "inventoryId": "shorthand:margin",
       "dimension": "parse-validation",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52886749700.physical-box-declaration-validation",
+          "caseId": "current:run-52886749700:physical-box-shorthands",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "validComponentCounts": [
+              1,
+              2,
+              3,
+              4
+            ],
+            "invalidFiveComponentShorthandRejected": true,
+            "negativePaddingRejected": true,
+            "negativeMarginAccepted": true,
+            "supportedCalcAndPercentAccepted": true
+          },
+          "observed": {
+            "aurora": "Focused production guest assertions passed; stylesheet and inline declarations share validation.",
+            "chromium": "The paired differential case measured matching support and recovery values."
+          },
+          "limitations": [
+            "Selected physical margin, padding, and inset grammar branches only; no blanket shorthand-family qualification."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -39795,8 +40605,43 @@
     {
       "inventoryId": "shorthand:padding",
       "dimension": "cascade-precedence",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52886749700.physical-box-cascade",
+          "caseId": "current:run-52886749700:physical-box-shorthands",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "invalidFiveComponentKeepsPriorMargin": "8px",
+            "laterShorthandWinsOverEarlierLonghand": "3px",
+            "importantLonghandWins": "6px",
+            "shorthandLonghandRemovalRetainsOtherSides": {
+              "top": "",
+              "right": "2px"
+            }
+          },
+          "observed": {
+            "aurora": {
+              "invalidFiveComponentKeepsPriorMargin": "8px",
+              "laterShorthandWinsOverEarlierLonghand": "3px",
+              "importantLonghandWins": "6px",
+              "shorthandLonghandRemovalRetainsOtherSides": {
+                "top": "",
+                "right": "2px"
+              }
+            },
+            "chromium": {
+              "invalidFiveComponentKeepsPriorMargin": "8px",
+              "laterShorthandWinsOverEarlierLonghand": "3px"
+            }
+          },
+          "limitations": [
+            "The priority and removal assertions are Aurora production-path regressions; the paired differential case covers invalid recovery and source order."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -39804,8 +40649,77 @@
     {
       "inventoryId": "shorthand:padding",
       "dimension": "computed-value",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52886749700.physical-box-computed-time-invalidation",
+          "caseId": "current:run-52886749700:physical-box-shorthands",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "invalidSubstitutedInset": {
+              "top": "auto",
+              "right": "auto",
+              "left": "auto"
+            },
+            "validSubstitutedMarginRight": "2px"
+          },
+          "observed": {
+            "aurora": {
+              "invalidSubstitutedInset": {
+                "top": "auto",
+                "right": "auto",
+                "left": "auto"
+              },
+              "validSubstitutedMarginRight": "2px"
+            },
+            "chromium": {
+              "invalidSubstitutedInset": {
+                "top": "auto",
+                "right": "auto"
+              }
+            }
+          },
+          "limitations": [
+            "The original pre-fix five-value inset result was predicted by the recorded source path; the pre-fix captured control was margin, whose initial value masks zero fallback."
+          ]
+        },
+        {
+          "assertionId": "current.run-52886749700.physical-box-cssom",
+          "caseId": "current:run-52886749700:physical-box-shorthands",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "shorthandRead": "1px 2px 3px",
+            "synthesizedMarginTop": "1px",
+            "synthesizedMarginRight": "2px",
+            "camelCaseWrite": "4px",
+            "removedComponent": {
+              "returned": "1px",
+              "remainingTop": "",
+              "remainingRight": "2px"
+            }
+          },
+          "observed": {
+            "aurora": {
+              "shorthandRead": "1px 2px 3px",
+              "synthesizedMarginTop": "1px",
+              "synthesizedMarginRight": "2px",
+              "camelCaseWrite": "4px",
+              "removedComponent": {
+                "returned": "1px",
+                "remainingTop": "",
+                "remainingRight": "2px"
+              }
+            }
+          },
+          "limitations": [
+            "This assertion is Aurora production-path evidence; these individual CSSOM reads are not included in the paired lab result."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -39813,8 +40727,39 @@
     {
       "inventoryId": "shorthand:padding",
       "dimension": "css-supports",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52886749700.physical-box-css-supports",
+          "caseId": "current:run-52886749700:physical-box-shorthands",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "fiveComponentMargin": false,
+            "negativePadding": false,
+            "negativeMargin": true,
+            "validCalcPadding": true
+          },
+          "observed": {
+            "aurora": {
+              "fiveComponentMargin": false,
+              "negativePadding": false,
+              "negativeMargin": true,
+              "validCalcPadding": true
+            },
+            "chromium": {
+              "fiveComponentMargin": false,
+              "negativePadding": false,
+              "negativeMargin": true,
+              "validCalcPadding": true
+            }
+          },
+          "limitations": [
+            "Selected literal grammar cases; deferred substitution is measured separately."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -39867,8 +40812,35 @@
     {
       "inventoryId": "shorthand:padding",
       "dimension": "parse-validation",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "current.run-52886749700.physical-box-declaration-validation",
+          "caseId": "current:run-52886749700:physical-box-shorthands",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "validComponentCounts": [
+              1,
+              2,
+              3,
+              4
+            ],
+            "invalidFiveComponentShorthandRejected": true,
+            "negativePaddingRejected": true,
+            "negativeMarginAccepted": true,
+            "supportedCalcAndPercentAccepted": true
+          },
+          "observed": {
+            "aurora": "Focused production guest assertions passed; stylesheet and inline declarations share validation.",
+            "chromium": "The paired differential case measured matching support and recovery values."
+          },
+          "limitations": [
+            "Selected physical margin, padding, and inset grammar branches only; no blanket shorthand-family qualification."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
