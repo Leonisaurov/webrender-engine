@@ -57,6 +57,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             main = startActivitySync(new Intent().setClassName(PACKAGE, PACKAGE + ".MainActivity")
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             phase("main-started");
+            checkDarkAppearance(main,null,"main");
             Class<?> updateFixtures=main.getClassLoader().loadClass(PACKAGE+".AuroraUpdateFixtureTest");
             String updateResult=(String)updateFixtures.getMethod("run",android.content.Context.class,String.class)
                     .invoke(null,main,getContext().getApplicationInfo().sourceDir);
@@ -73,6 +74,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             phase("bubble-main-ok");
             lab = openMenu(main, "Lua Playground", PACKAGE + ".LabActivity");
             phase("lab-opened");
+            checkDarkAppearance(lab,null,"playground");
             require(findType(lab.getWindow().getDecorView(), WebView.class) == null, "Playground must not embed a WebView");
             Spinner examples = view(lab, "Lua examples", Spinner.class);
             View surface = view(lab, "Aurora native renderer", View.class);
@@ -269,6 +271,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             lab = null;
             comparison = openMenu(main, "Comparison", PACKAGE + ".ComparisonActivity");
             phase("comparison-opened");
+            checkDarkAppearance(comparison,null,"comparison");
             View canvas = view(comparison, "Aurora native renderer", View.class);
             require(canvas != null, "Missing native comparison surface");
             if(comparisonOnly)onMainBounded(()->require(canvas.getLayerType()==View.LAYER_TYPE_HARDWARE,"Comparison surface must use hardware Canvas"));
@@ -896,6 +899,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
         bubbleAction(main,"Abrir DevTools","BubbleMain");
         View panel=waitDevTools(main);
         waitForUi("In-app floating panel over native viewport",()->panel.isShown()&&panel.getParent()==frame);
+        checkDarkAppearance(main,panel,"main-floating");
         final int[] before={0};onMainBounded(()->before[0]=panel.getHeight());
         bubbleAction(main,"Expandir","BubbleMain");
         waitForUi("Floating panel expanded",()->panel.getHeight()>before[0]);
@@ -921,6 +925,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
         bubbleAction(owner,"Abrir DevTools",tag);
         View panel=waitDevTools(owner);View frame=viewport(owner);
         waitForUi("Floating panel attached to this Aurora viewport",()->panel.isShown()&&panel.getParent()==frame);
+        checkDarkAppearance(owner,panel,tag+"-floating");
         bubbleAction(owner,"Minimizar",tag);
         waitForUi("This screen minimizes to its bubble",()->!panel.isShown()&&bubble.isShown());
     }
@@ -934,9 +939,32 @@ public final class AuroraLabInstrumentation extends Instrumentation {
         return view(owner,"Aurora native DevTools",View.class);
     }
 
+    private void checkDarkAppearance(Activity owner,View panel,String name) {
+        onMainBounded(()->{
+            require((owner.getWindow().getDecorView().getSystemUiVisibility()&
+                (View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR))==0,"Dark system bar icons");
+            if(panel!=null)require(panel.getBackground() instanceof android.graphics.drawable.ColorDrawable &&
+                ((android.graphics.drawable.ColorDrawable)panel.getBackground()).getColor()==0xff121215,"Dark native DevTools panel");
+        });
+        android.graphics.Bitmap image=getUiAutomation().takeScreenshot();
+        require(image!=null,"Native dark screenshot");
+        int dark=0,accent=0;
+        for(int y=0;y<image.getHeight();y+=4)for(int x=0;x<image.getWidth();x+=4){
+            int rgb=image.getPixel(x,y)&0xffffff;
+            if(rgb==0x0a0a0b||rgb==0x121215||rgb==0x17171b||rgb==0x101018)dark++;
+            if(rgb==0x2dd4bf||rgb==0xa78bfa)accent++;
+        }
+        require(dark>20,"Expected actual dark chrome pixels "+name);
+        try(java.io.FileOutputStream out=new java.io.FileOutputStream(new java.io.File(owner.getCacheDir(),"aurora-dark-"+name+".png"))){
+            require(image.compress(android.graphics.Bitmap.CompressFormat.PNG,100,out),"Write native screenshot");
+        }catch(java.io.IOException error){throw new AssertionError(error);}finally{image.recycle();}
+        phase("dark-theme:"+name+":dark="+dark+":accent="+accent);
+    }
+
     private void checkDevToolsEntry(Activity owner) {
         View panel=waitDevTools(owner);
         require(findType(panel,WebView.class)==null,"DevTools must be native, not WebView");
+        checkDarkAppearance(owner,panel,owner.getClass().getSimpleName()+"-docked");
         tapView(view(owner,"Close Aurora DevTools",Button.class));
         waitForUi("Native DevTools panel closed",()->!panel.isShown());
     }

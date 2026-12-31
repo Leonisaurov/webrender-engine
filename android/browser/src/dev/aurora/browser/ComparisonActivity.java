@@ -29,7 +29,7 @@ import java.util.ArrayList;
 
 /** Four native comparison modes corresponding to the Pages preview. */
 public final class ComparisonActivity extends Activity {
-    private static final int SURFACE = Color.rgb(248, 247, 252);
+    private static final int SURFACE = AuroraTheme.BG;
     private static final String FIXTURE_URL = "https://aurora-comparison.invalid/";
     private static final String FIXTURE_HTML = "<!doctype html><html><head><meta charset=\"utf-8\">"
             + "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
@@ -81,7 +81,7 @@ public final class ComparisonActivity extends Activity {
         getWindow().setStatusBarColor(SURFACE);
         getWindow().setNavigationBarColor(SURFACE);
         getWindow().getDecorView().setSystemUiVisibility(
-                View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+                0);
         LinearLayout root = column(); root.setBackgroundColor(SURFACE);
         root.setPadding(dp(8), dp(4), dp(8), dp(8));
         LinearLayout header = row();
@@ -146,7 +146,7 @@ public final class ComparisonActivity extends Activity {
         modeNote.setTextSize(12); modeNote.setPadding(dp(5), 0, dp(5), dp(3));
         root.addView(modeNote, size(-1, -2));
         scrollStatus=new TextView(this);
-        scrollStatus.setTextSize(11);scrollStatus.setLines(2);scrollStatus.setEllipsize(TextUtils.TruncateAt.END);scrollStatus.setTextColor(Color.DKGRAY);
+        scrollStatus.setTextSize(11);scrollStatus.setLines(2);scrollStatus.setEllipsize(TextUtils.TruncateAt.END);scrollStatus.setTextColor(AuroraTheme.MUTED);
         scrollStatus.setContentDescription("Linked comparison scroll status");
         scrollStatus.setVisibility(View.GONE);
         root.addView(scrollStatus,size(-1,-2));
@@ -242,10 +242,10 @@ public final class ComparisonActivity extends Activity {
         for (int i = 0; i < modeButtons.length; i++) {
             Button b = modeButtons[i];
             b.setSelected(i == next);
-            b.setTextColor(i == next ? Color.WHITE : Color.rgb(45, 38, 65));
+            b.setTextColor(i == next ? AuroraTheme.ON_ACCENT : AuroraTheme.TEXT);
             b.setTypeface(null, i == next ? Typeface.BOLD : Typeface.NORMAL);
             b.setBackgroundTintList(android.content.res.ColorStateList.valueOf(
-                    i == next ? Color.rgb(103, 80, 164) : Color.rgb(229, 225, 240)));
+                    i == next ? AuroraTheme.ACCENT : AuroraTheme.PANEL_2));
         }
         preview.setActive(next != ComparisonStage.REFERENCE);
         if (next == ComparisonStage.AURORA) {

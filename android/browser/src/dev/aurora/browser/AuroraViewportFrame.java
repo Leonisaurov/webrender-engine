@@ -43,7 +43,7 @@ final class AuroraViewportFrame extends FrameLayout implements SharedPreferences
         bubble.setAllCaps(false);
         bubble.setTextSize(14);
         bubble.setTypeface(Typeface.MONOSPACE,Typeface.BOLD);
-        bubble.setTextColor(Color.WHITE);
+        bubble.setTextColor(AuroraTheme.ON_ACCENT);
         bubble.setContentDescription("Floating Aurora DevTools");
         bubble.setMinWidth(0); bubble.setMinimumWidth(0);
         bubble.setMinHeight(0); bubble.setMinimumHeight(0);
@@ -171,8 +171,8 @@ final class AuroraViewportFrame extends FrameLayout implements SharedPreferences
     private void setBubbleColor(boolean open) {
         GradientDrawable background=new GradientDrawable();
         background.setShape(GradientDrawable.OVAL);
-        background.setColor(open?Color.rgb(47,46,75):Color.rgb(103,80,164));
-        background.setStroke(dp(1),Color.WHITE);
+        background.setColor(open?AuroraTheme.VIOLET:AuroraTheme.ACCENT);
+        background.setStroke(dp(1),AuroraTheme.LINE);
         bubble.setBackgroundTintList(null);
         bubble.setBackground(background);
     }

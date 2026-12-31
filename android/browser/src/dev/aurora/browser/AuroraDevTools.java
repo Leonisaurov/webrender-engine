@@ -44,9 +44,9 @@ import java.util.TreeMap;
 /** Interactive native developer tools for the actual Aurora engine, shared by all three screens. */
 final class AuroraDevTools {
     interface VisibilityListener { void onVisibilityChanged(boolean visible); }
-    private static final int ACCENT = Color.rgb(103, 80, 164);
-    private static final int INK = Color.rgb(42, 35, 55);
-    private static final int MUTED = Color.rgb(107, 101, 121);
+    private static final int ACCENT = AuroraTheme.ACCENT;
+    private static final int INK = AuroraTheme.TEXT;
+    private static final int MUTED = AuroraTheme.MUTED;
     private static final int PAGE_SIZE = 64;
     private static final long ROOT_ID = 0L;
 
@@ -113,7 +113,7 @@ final class AuroraDevTools {
     AuroraDevTools(Activity activity, AuroraSurfaceView surface, AuroraNativePageLoader loader) {
         this.activity = activity; this.surface = surface; this.loader = loader;
         view = column();
-        view.setBackgroundColor(Color.rgb(248,245,252));
+        view.setBackgroundColor(AuroraTheme.PANEL);
         view.setPadding(dp(6),dp(4),dp(6),dp(4));
         view.setContentDescription("Aurora native DevTools");
         view.setVisibility(View.GONE);
@@ -307,8 +307,8 @@ final class AuroraDevTools {
         picking = next && visible && !disposed;
         pick.setSelected(picking);
         pick.setText(picking ? "Seleccionando ✓" : "Seleccionar");
-        pick.setBackgroundTintList(ColorStateList.valueOf(picking ? ACCENT : Color.rgb(229,225,240)));
-        pick.setTextColor(picking ? Color.WHITE : INK);
+        pick.setBackgroundTintList(ColorStateList.valueOf(picking ? ACCENT : AuroraTheme.PANEL_2));
+        pick.setTextColor(picking ? AuroraTheme.ON_ACCENT : INK);
         surface.setInspectorTapListener(picking ? (x,y) -> inspectAt(x,y) : null);
         if (picking) {
             if (tab == 2) selectTab(0);
@@ -389,8 +389,8 @@ final class AuroraDevTools {
         tab = next;
         for (int i=0;i<3;i++) {
             tabs[i].setSelected(i==next);
-            tabs[i].setTextColor(i==next?Color.WHITE:INK);
-            tabs[i].setBackgroundTintList(ColorStateList.valueOf(i==next?ACCENT:Color.rgb(229,225,240)));
+            tabs[i].setTextColor(i==next?AuroraTheme.ON_ACCENT:INK);
+            tabs[i].setBackgroundTintList(ColorStateList.valueOf(i==next?ACCENT:AuroraTheme.PANEL_2));
         }
         treeList.setVisibility(next==0?View.VISIBLE:View.GONE);
         stylesScroll.setVisibility(next==1?View.VISIBLE:View.GONE);
@@ -643,7 +643,7 @@ final class AuroraDevTools {
             label.setContentDescription("Inspect "+node.label);
             label.setOnClickListener(v->selectNode(node));
             line.addView(label,new LinearLayout.LayoutParams(0,dp(36),1));
-            if(selected!=null&&node.id==selected.id) { line.setBackgroundColor(Color.rgb(222,232,253)); label.setTypeface(Typeface.MONOSPACE,Typeface.BOLD); }
+            if(selected!=null&&node.id==selected.id) { line.setBackgroundColor(AuroraTheme.SELECTED); label.setTypeface(Typeface.MONOSPACE,Typeface.BOLD); }
             return line;
         }
     }
@@ -666,7 +666,7 @@ final class AuroraDevTools {
             JSONObject rule=matched.optJSONObject(i); if(rule==null)continue;
             LinearLayout card=column();
             GradientDrawable border=new GradientDrawable();
-            border.setColor(Color.WHITE);border.setCornerRadius(dp(7));border.setStroke(dp(1),Color.rgb(211,204,228));
+            border.setColor(AuroraTheme.PANEL_2);border.setCornerRadius(dp(7));border.setStroke(dp(1),AuroraTheme.LINE);
             card.setBackground(border); card.setPadding(dp(8),dp(5),dp(8),dp(7));
             LinearLayout.LayoutParams cardParams=size(-1,-2);
             cardParams.setMargins(dp(2),dp(4),dp(2),dp(4));
@@ -859,7 +859,7 @@ final class AuroraDevTools {
             String level=entry.optString("level","log").toLowerCase(Locale.ROOT);
             if(!severityAllowed(level))continue;
             shown++;
-            int color="error".equals(level)?Color.rgb(163,36,44):("warn".equals(level)||"warning".equals(level))?Color.rgb(141,86,15):ACCENT;
+            int color="error".equals(level)?AuroraTheme.ERROR:("warn".equals(level)||"warning".equals(level))?AuroraTheme.WARNING:ACCENT;
             long time=entry.optLong("time",0);
             String stamp=time>0?new java.text.SimpleDateFormat("HH:mm:ss",Locale.getDefault()).format(new java.util.Date(time))+"  ":"";
             TextView badge=text(stamp+level.toUpperCase(Locale.ROOT)+"  "+entry.optString("source",""),11,color);

@@ -23,10 +23,10 @@ import android.widget.TextView;
 /** Small native browser shell with HTTP(S) navigation through Aurora's renderer. */
 public final class MainActivity extends Activity {
     private static final String LOG_TAG = "AuroraBrowser";
-    private static final int INK = Color.rgb(31, 41, 55);
-    private static final int MUTED = Color.rgb(100, 116, 139);
-    private static final int SURFACE = Color.rgb(248, 247, 252);
-    private static final int ACCENT = Color.rgb(103, 80, 164);
+    private static final int INK = AuroraTheme.TEXT;
+    private static final int MUTED = AuroraTheme.MUTED;
+    private static final int SURFACE = AuroraTheme.BG;
+    private static final int ACCENT = AuroraTheme.ACCENT;
 
     private EditText addressField;
     private ListPopupWindow screenMenu;
@@ -53,7 +53,7 @@ public final class MainActivity extends Activity {
         getWindow().setStatusBarColor(SURFACE);
         getWindow().setNavigationBarColor(SURFACE);
         getWindow().getDecorView().setSystemUiVisibility(
-                View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+                0);
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -78,7 +78,7 @@ public final class MainActivity extends Activity {
         Button loadButton = new Button(this);
         loadButton.setText("Load");
         loadButton.setAllCaps(false);
-        loadButton.setTextColor(Color.WHITE);
+        loadButton.setTextColor(AuroraTheme.ON_ACCENT);
         loadButton.setBackgroundTintList(android.content.res.ColorStateList.valueOf(ACCENT));
         loadButton.setContentDescription("Load the HTTP or HTTPS address with Aurora");
         addressRow.addView(loadButton, new LinearLayout.LayoutParams(dp(88), dp(48)));

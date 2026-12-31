@@ -26,8 +26,8 @@ import java.util.Locale;
 /** Native HTML/CSS/Lua editors; all guest pixels and script execution are Aurora's. */
 public final class LabActivity extends Activity {
     private static final String TAG = "AuroraLab";
-    private static final int ACCENT = Color.rgb(103, 80, 164);
-    private static final int SURFACE = Color.rgb(248, 247, 252);
+    private static final int ACCENT = AuroraTheme.ACCENT;
+    private static final int SURFACE = AuroraTheme.BG;
     private static final String[] LANG = {"HTML", "CSS", "Lua"};
     private final EditText[] editors = new EditText[3];
     private final Button[] tabs = new Button[3];
@@ -53,7 +53,7 @@ public final class LabActivity extends Activity {
         getWindow().setStatusBarColor(SURFACE);
         getWindow().setNavigationBarColor(SURFACE);
         getWindow().getDecorView().setSystemUiVisibility(
-                View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+                0);
         LinearLayout root = column();
         root.setPadding(dp(12), dp(4), dp(12), dp(8));
         root.setBackgroundColor(SURFACE);
@@ -121,6 +121,7 @@ public final class LabActivity extends Activity {
             edit.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE
                     | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
             edit.setTypeface(Typeface.MONOSPACE);
+            edit.setBackgroundColor(AuroraTheme.EDITOR);edit.setTextColor(AuroraTheme.EDITOR_TEXT);
             edit.setTextSize(13); edit.setGravity(Gravity.TOP | Gravity.START);
             edit.setContentDescription(LANG[i] + " editor");
             edit.setFilters(new InputFilter[] {new InputFilter.LengthFilter(LabCatalog.MAX_EDITOR_CHARS)});
@@ -135,13 +136,13 @@ public final class LabActivity extends Activity {
         String shortRevision = catalog.sourceCommit.substring(0, 12);
         TextView revision = new TextView(this);
         revision.setText("Aurora nativo · " + shortRevision);
-        revision.setTextSize(11); revision.setTextColor(Color.DKGRAY);
+        revision.setTextSize(11); revision.setTextColor(AuroraTheme.MUTED);
         actions.addView(revision, new LinearLayout.LayoutParams(0, -2, 1));
         Button tools = button("DevTools", "Open Aurora DevTools");
         tools.setOnClickListener(v -> { if (devTools != null) devTools.toggle(); });
         actions.addView(tools, size(dp(82), dp(48)));
         Button run = button("▶ Ejecutar", "Run Lua example");
-        run.setTextColor(Color.WHITE);
+        run.setTextColor(AuroraTheme.ON_ACCENT);
         run.setBackgroundTintList(android.content.res.ColorStateList.valueOf(ACCENT));
         actions.addView(run, size(dp(120), dp(48)));
         root.addView(actions, size(-1, -2));
@@ -221,7 +222,8 @@ public final class LabActivity extends Activity {
         for (int i = 0; i < LANG.length; i++) {
             editors[i].setVisibility(i == index ? View.VISIBLE : View.GONE);
             tabs[i].setSelected(i == index);
-            tabs[i].setTextColor(i == index ? ACCENT : Color.DKGRAY);
+            tabs[i].setTextColor(i == index ? AuroraTheme.EDITOR_TEXT : AuroraTheme.MUTED);
+            tabs[i].setBackgroundTintList(android.content.res.ColorStateList.valueOf(i==index?AuroraTheme.SELECTED:AuroraTheme.PANEL_2));
             tabs[i].setTypeface(null, i == index ? Typeface.BOLD : Typeface.NORMAL);
         }
     }

@@ -53,6 +53,7 @@ on:
   push:
     branches:
       - main
+      - feat/android-dark-theme-candidate
     paths:
       - ".github/workflows/android-runtime-smoke.yml"
       - ".github/workflows/aurora-core-qualification.yml"
