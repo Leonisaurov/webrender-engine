@@ -165,11 +165,13 @@ final class AuroraNativePageLoader implements AutoCloseable {
                 applyPageVisibility();
                 String pageHtml = bundledFixture ? readAsset("fixtures/hello.html") : html;
                 String htmlArgument = pageHtml == null ? "null" : JSONObject.quote(pageHtml);
-                String expression = "AuroraAndroid.load(" + htmlArgument + ","
-                        + finiteJsNumber(widthCssPx) + "," + finiteJsNumber(heightCssPx) + ","
-                        + JSONObject.quote(url) + ")";
                 boolean graphicsMeasured = url.contains("__aurora_graphics_measure=1");
                 boolean binaryTransport = graphicsMeasured && url.contains("__aurora_graphics_transport=binary");
+                String frameOutputMode = !graphicsMeasured ? "normal" : binaryTransport ? "binary"
+                        : url.contains("__aurora_graphics_json_candidate=1") ? "json-candidate" : "json";
+                String expression = "AuroraAndroid.load(" + htmlArgument + ","
+                        + finiteJsNumber(widthCssPx) + "," + finiteJsNumber(heightCssPx) + ","
+                        + JSONObject.quote(url) + "," + JSONObject.quote(frameOutputMode) + ")";
                 long bridgeStarted = -1;
                 long bridgeEnded = -1;
                 NativeQuickJsRuntime.MeasuredEvaluation evaluation = graphicsMeasured
