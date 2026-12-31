@@ -145,12 +145,23 @@ echo "Aurora smoke: welcome page verified, capturing screenshot"
 timeout 30s adb exec-out screencap -p > "$output_dir/aurora-welcome-emulator.png"
 
 echo "Aurora smoke: starting instrumentation"
+set +e
 timeout --foreground 240s adb shell am instrument -w -r \
   com.aurora.runtime.smoketest/com.aurora.runtime.smoketest.QuickJsInstrumentation \
   2>&1 | tee "$output_dir/instrumentation.log"
+instrumentation_status=${PIPESTATUS[0]}
+set -e
+if grep -Fq "js1dAndroidBenchmark=CLASSLIST_READY | JS1D_NATIVE_CLASSLIST:" "$output_dir/instrumentation.log"; then
+  python3 scripts/collect-js1d-android-benchmark.py \
+    "$output_dir/instrumentation.log" "$output_dir/js1d-android-native-benchmark.json"
+else
+  echo "JS-1D benchmark record missing; no benchmark artifact can be collected"
+fi
+if [[ "$instrumentation_status" -ne 0 ]]; then
+  echo "Android instrumentation exited with status $instrumentation_status"
+  exit "$instrumentation_status"
+fi
 grep -Fq "QUICKJS_INSTRUMENTATION_OK" "$output_dir/instrumentation.log"
-python3 scripts/collect-js1d-android-benchmark.py \
-  "$output_dir/instrumentation.log" "$output_dir/js1d-android-native-benchmark.json"
 grep -Fq "AURORA_HTTP_NAVIGATION_OK" "$output_dir/instrumentation.log"
 grep -Fq "INSTRUMENTATION_STATUS: webFont=AURORA_WEB_FONT_OK CSS and guest/local FontFace, FontFaceSet events" "$output_dir/instrumentation.log"
 grep -Fq "INSTRUMENTATION_STATUS: cssom=AURORA_CSSOM_OK sheet/rule mutation, media and replace" "$output_dir/instrumentation.log"
