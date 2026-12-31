@@ -322,6 +322,26 @@ end)`});
  assert.equal(refused.selection,before.selection);assert.equal(refused.draftCount,before.draftCount);
  assert.equal(refused.lua,before.lua);assert.equal(refused.html,before.html);assert.equal(refused.css,before.css);
  assert.deepEqual(refused.mode,before.mode);assert.match(refused.status,/Fidelidad/);
+ // Draft management: explicit confirmation, no original deletion, and only
+ // byte-identical converted copies removed. Simulate historical duplicates
+ // in the isolated test browser's storage, not production user storage.
+ await page.evaluate(({id})=>{const key='aurora-playground-workspace-v2',saved=JSON.parse(localStorage.getItem(key)),src=saved.drafts.find(d=>d.id===id);if(!src)throw new Error('Missing converted draft fixture');const copy=structuredClone(src),edit=structuredClone(src),one=structuredClone(src);copy.id='custom-99991';copy.label='Duplicate fixture';edit.id='custom-99992';edit.label='Edited fixture';edit.code.javascript+=(edit.code.language==='javascript'?'\n// unique edited copy':'');if(edit.code.language==='lua')edit.code.lua+='\n-- unique edited copy';one.id='custom-99993';one.label='Delete individual fixture';saved.drafts.push(copy,edit,one);localStorage.setItem(key,JSON.stringify(saved));},{id:horizonsJS.selection});
+ await go();await wait(()=>window.__ENGINE__?.ready&&!document.getElementById('play-run').disabled&&!/Preparando|Ejecutando|Convirtiendo/.test(document.getElementById('play-state').textContent));
+ const savedIds=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('aurora-playground-workspace-v2')).drafts.map(d=>d.id));
+ await choose('play-example','runes');assert.equal(await page.evaluate(()=>document.getElementById('play-delete-draft').disabled),true);
+ await choose('play-example','custom-99993');assert.equal(await page.evaluate(()=>document.getElementById('play-delete-draft').disabled),false);
+ await click('play-delete-draft');await wait(()=>document.getElementById('play-draft-dialog').open);
+ await page.evaluate(()=>document.querySelector('#play-draft-dialog button[value="cancel"]').click());
+ await wait(()=>!document.getElementById('play-draft-dialog').open);
+ assert.ok((await savedIds()).includes('custom-99993'),'Cancel keeps selected draft');
+ await click('play-delete-draft');await wait(()=>document.getElementById('play-draft-dialog').open);
+ await click('play-confirm-draft-delete');await wait(()=>document.getElementById('play-draft-status').textContent.includes('eliminó 1'));
+ assert.ok(!(await savedIds()).includes('custom-99993'),'explicit confirmation removes only selected draft');
+ await click('play-clean-drafts');await wait(()=>document.getElementById('play-draft-dialog').open);
+ await click('play-confirm-draft-delete');await wait(()=>!JSON.parse(localStorage.getItem('aurora-playground-workspace-v2')).drafts.some(d=>d.id==='custom-99991'));
+ const remaining=await savedIds();assert.ok(!remaining.includes('custom-99991'),'identical generated duplicate removed');assert.ok(remaining.includes('custom-99992'),'different edited draft preserved');assert.ok(remaining.includes(horizonsJS.selection),'original converted result retained');
+ assert.ok(await page.evaluate(()=>!!document.querySelector('#play-example option[value="runes"]')),'built-in example retained');
+ console.log('DRAFT_MANAGEMENT_CONFIRM_CANCEL_AND_EXACT_DUPLICATE_CLEANUP_OK');
  await page.send('Emulation.setDeviceMetricsOverride',{width:414,height:896,deviceScaleFactor:1,mobile:false});
  await wait(()=>innerWidth===414);
  const narrow=await page.evaluate(()=>{

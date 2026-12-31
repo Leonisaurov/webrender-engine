@@ -202,6 +202,67 @@ let drafts=[];
 let active='runes';
 let switching=false;
 let draftsGroup=null;
+const deleteDraftButton=document.getElementById('play-delete-draft'),cleanDraftsButton=document.getElementById('play-clean-drafts');
+const draftDialog=document.getElementById('play-draft-dialog'),draftMessage=document.getElementById('play-draft-message'),draftStatus=document.getElementById('play-draft-status');
+let pendingDraftRemoval=null;
+function draftNotice(message){draftStatus.hidden=!message;draftStatus.textContent=message||''}
+function duplicateDraftIds(){
+  const groups=new Map();
+  for(const draft of drafts){
+    if(!['readable','fidelity'].includes(draft.code?.strategy))continue;
+    // A known original is part of Fidelity's identity. Do not collapse a
+    // legacy copy into another whose source is different or unverified.
+    if(draft.origin&&(!validCode(draft.origin.code)||normalized(draft.origin.code).runtime!=='plain'))continue;
+    const key=JSON.stringify([normalized(draft.code),draft.origin?normalized(draft.origin.code):null]);
+    if(!groups.has(key))groups.set(key,[]);
+    groups.get(key).push(draft.id);
+  }
+  return [...groups.values()].flatMap(ids=>{
+    const keep=ids.includes(active)?active:ids[0];
+    return ids.filter(id=>id!==keep);
+  });
+}
+function updateDraftActions(){
+  const busy=running||importing||converting;
+  const selected=drafts.find(d=>d.id===selection.value),duplicates=duplicateDraftIds();
+  deleteDraftButton.disabled=busy||!selected;
+  cleanDraftsButton.disabled=busy||!duplicates.length;
+  cleanDraftsButton.textContent='Limpiar duplicados'+(duplicates.length?' ('+duplicates.length+')':'');
+  const deleteReason=busy?'Espera a que termine la operación actual.':!selected?'Selecciona un borrador; los ejemplos originales no se pueden borrar.':'Eliminar únicamente el borrador seleccionado.';
+  const cleanReason=busy?'Espera a que termine la operación actual.':!duplicates.length?'No hay copias convertidas idénticas.':'Conserva una copia de cada resultado idéntico y todas las versiones diferentes.';
+  for(const [button,reason] of [[deleteDraftButton,deleteReason],[cleanDraftsButton,cleanReason]]){
+    button.title=reason;button.parentElement.title=reason;
+  }
+}
+function confirmDraftRemoval(ids,message){
+  if(running||importing||converting||!ids.length)return;
+  // Keep an exact snapshot of the chosen IDs and code, not an index.
+  pendingDraftRemoval=ids.map(id=>({id,code:normalized(drafts.find(d=>d.id===id).code)}));
+  draftMessage.textContent=message;
+  draftDialog.returnValue='';
+  draftDialog.showModal();
+}
+function applyDraftRemoval(request){
+  if(running||importing||converting||!request?.length)return;
+  // Confirm only the entries displayed to the user; abort if data changed.
+  if(!request.every(({id,code})=>drafts.some(d=>d.id===id&&sameCode(d.code,code)))){
+    draftNotice('Los borradores cambiaron; revisa y confirma otra vez.');return;
+  }
+  // Save current edits, then persist deletion as a transaction. If storage is
+  // unavailable, restore the in-memory workspace instead of losing drafts.
+  if(!save()){draftNotice('No se pudo guardar el estado actual. No se eliminó ningún borrador.');return;}
+  const before=drafts,beforeActive=active,beforeCode=values(),remove=new Set(request.map(x=>x.id)),wasActive=remove.has(active);
+  drafts=drafts.filter(d=>!remove.has(d.id));
+  if(wasActive){active='runes';setValues(examples[active]);}
+  refreshPicker();
+  if(!save()){
+    drafts=before;active=beforeActive;setValues(beforeCode);refreshPicker();
+    draftNotice('No se pudo guardar el cambio. Se conservaron los borradores.');return;
+  }
+  draftNotice(remove.size===1?'Se eliminó 1 borrador.':'Se eliminaron '+remove.size+' copias idénticas.');
+  if(wasActive)void render(false);
+}
+
 
 function readStorage(key){
   try{return JSON.parse(localStorage.getItem(key)||'null');}catch{return null;}
@@ -260,7 +321,7 @@ function refreshPicker(){
     option.textContent='Mi código (nuevo)';
     draftsGroup.append(option);
   }
-  selection.value=active;
+  selection.value=active;updateDraftActions();
 }
 function restore(){
   const workspace=readStorage(workspaceKey);
@@ -311,7 +372,7 @@ function updateProjectControls(){
   strategySelect.title=disabledReason;
   strategySelect.parentElement.title=disabledReason;
   convertButton.title=disabledReason;
-  convertNote.dataset.blocked=String(!!disabledReason);
+  convertNote.dataset.blocked=String(!!disabledReason);updateDraftActions();
   const hint=strategySelect.value==='readable'?'Legible: código directo sin adaptador oculto; añade ayudas semánticas visibles al final cuando Lua y JS difieren. Si no se puede convertir, conserva el original.':'Fidelidad: lógica, DOM básico, Canvas 2D y JS→Lua async/timers/fetch limitado, con adaptador. Las APIs no admitidas generan un diagnóstico.';
   const explicitHelpers=projectStrategy==='readable'&&projectLanguage==='javascript'&&fields.javascript.value.includes('// Seis tonos · ayudas semánticas explícitas:');
   const note=explicitHelpers?'Copia legible · programa editable primero; ayudas semánticas explícitas de Lua al final, sin adaptador oculto.':projectRuntime!=='plain'?('Código de fidelidad · necesita '+(projectRuntime==='jsrt-async'?'JSRT Lua async':projectRuntime==='jsrt'?'JSRT Lua':'LuaHost JS')+' (incluido al ejecutar/exportar).'):projectStrategy==='readable'?(strategySelect.value==='readable'?'Copia legible · código directo sin adaptador. Si una reconversión no se puede demostrar, se conserva el original.':'Copia legible · sin adaptador. '+hint):hint;
@@ -444,6 +505,22 @@ const changed=()=>{if(!switching)state.textContent=save()?'Borrador guardado':'B
 for(const [lang,field] of Object.entries(fields))field.addEventListener('input',()=>{codeEditor?.syncField(lang);changed();});
 document.addEventListener('keydown',event=>{if((event.ctrlKey||event.metaKey)&&event.key==='Enter'){event.preventDefault();void run();}});
 runButton.addEventListener('click',run);
+selection.addEventListener('change',updateDraftActions);
+deleteDraftButton.addEventListener('click',()=>{
+  const selected=drafts.find(d=>d.id===selection.value);
+  if(!selected)return;
+  const label=selected.label||('Mi código '+selected.id.slice('custom-'.length));
+  confirmDraftRemoval([selected.id],'¿Eliminar «'+label+'»? Se borrará este borrador local. Los demás proyectos y ejemplos se conservan.');
+});
+cleanDraftsButton.addEventListener('click',()=>{
+  const ids=duplicateDraftIds();
+  confirmDraftRemoval(ids,'¿Eliminar '+ids.length+' copias convertidas idénticas? Se conserva una de cada grupo, el borrador activo y todas las versiones distintas.');
+});
+draftDialog.addEventListener('close',()=>{
+  const accepted=draftDialog.returnValue==='delete',request=pendingDraftRemoval;
+  pendingDraftRemoval=null;draftDialog.returnValue='';
+  if(accepted)applyDraftRemoval(request);
+});
 document.getElementById('play-load-example').addEventListener('click',()=>{
   if(running||importing||converting)return;
   const requested=selection.value;
