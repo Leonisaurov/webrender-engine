@@ -291,7 +291,7 @@ class Traductor {
         }
       }
       if (o.k === "forof" && o.await) throw new TraductorError("`for await`: iteradores asíncronos todavía no soportados", linea);
-      if (o.k === "name" && this.globales.has(o) && typeof o.name === "string" && ["setTimeout", "setInterval", "clearTimeout", "clearInterval", "fetch"].includes(o.name)) {
+      if (o.k === "name" && this.globales.has(o) && typeof o.name === "string" && ["setTimeout", "setInterval", "clearTimeout", "clearInterval", "fetch", "XMLHttpRequest"].includes(o.name)) {
         if (!this.permiteHostAsync) throw new TraductorError(`${o.name}: las operaciones asíncronas de host necesitan un event loop externo`, linea);
         this.usaHostAsync = true;
         this.usaMicrotareas = true;
