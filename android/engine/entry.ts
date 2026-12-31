@@ -7,7 +7,7 @@ import { AndroidGuestScriptRuntime, createAndroidGuestRuntime } from './guest-ru
 import { androidHttpOrigin, resolveAndroidResourceUrl } from './http-origin';
 import { traceSvgPathData } from '../../src/engine/svg/svgrender';
 import { invalidateTextMetrics } from '../../src/engine/text/metrics';
-import { tryEncodeRecorder } from '../../src/engine/graphics/portable-recorder-admission';
+import { negotiatePortableRecorder } from '../../src/engine/graphics/portable-recorder-admission';
 
 declare const globalThis: any;
 
@@ -791,8 +791,9 @@ function measuredDisplayList(layoutNs: number, paintNs: number): string | ArrayB
   const frameId = ++graphicsFrameId;
   if (activeEngine.currentUrl.includes('__aurora_graphics_transport=binary')) {
     const started = performance.now();
-    const admission = tryEncodeRecorder(activeRecorder!.commands, frameId,
-      Math.max(1, Math.round(activeRecorder!.canvas.width)), Math.max(1, Math.round(activeRecorder!.canvas.height)));
+    const admission = negotiatePortableRecorder(activeRecorder!.commands, frameId,
+      Math.max(1, Math.round(activeRecorder!.canvas.width)), Math.max(1, Math.round(activeRecorder!.canvas.height)),
+      {versions:[2],nestedSurfaces:true,linearGradients:true,surfacePatterns:true});
     if (admission.kind !== 'portable') throw new Error('AGDL native pilot rejected frame: ' + admission.reason);
     const output = new Uint8Array(32 + admission.bytes.byteLength);
     const header = new DataView(output.buffer);

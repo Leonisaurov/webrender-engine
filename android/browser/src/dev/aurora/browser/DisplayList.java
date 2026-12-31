@@ -478,7 +478,7 @@ public final class DisplayList {
         return buildPortableList(records, 0, -1, -1, -1, bytes.length);
     }
 
-    /** Query-gated AGBF metadata envelope followed by an unchanged AGDL/1 frame. */
+    /** Query-gated AGBF timing metadata followed by a bounded AGDL/1 or AGDL/2 command frame. */
     static DisplayList parsePortableFrame(byte[] bytes, int expectedWidth, int expectedHeight) {
         if (bytes == null || bytes.length < 64 || bytes.length > 1_048_608) {
             throw new IllegalArgumentException("AGBF: bounded frame size");
@@ -523,7 +523,8 @@ public final class DisplayList {
         for (int index = 0; index < recordCount; index++) {
             int operation = duplicateView.getInt(cursor);
             int payloadWords = duplicateView.getInt(cursor + 4);
-            if (operation == PortableDisplayListFormat.DEFINE && payloadWords == 3) {
+            if ((operation == PortableDisplayListFormat.DEFINE && payloadWords == 3)
+                    || (operation == PortableDisplayListFormat.SURFACE && payloadWords >= 12)) {
                 if (firstResourceId < 0) firstResourceId = duplicateView.getInt(cursor + 8);
                 else {
                     duplicateView.putInt(cursor + 8, firstResourceId);
@@ -552,6 +553,8 @@ public final class DisplayList {
                                                   long layoutNs, long paintNs, long encodeNs, int payloadBytes) {
         List<Command> output = new ArrayList<>();
         Map<Integer, Integer> colors = new HashMap<>();
+        Map<Integer, DisplayList> surfaces = new HashMap<>();
+        Map<Integer, int[]> surfaceDimensions = new HashMap<>();
         String[] verbs = {"M", "L", "Q", "C", "Z"};
         for (PortableDisplayListFormat.Record r : records) {
             Command command;
@@ -559,7 +562,7 @@ public final class DisplayList {
                 case PortableDisplayListFormat.DEFINE:
                     colors.put(r.u(0), r.u(2)); continue;
                 case PortableDisplayListFormat.RELEASE:
-                    colors.remove(r.u(0)); continue;
+                    colors.remove(r.u(0)); surfaces.remove(r.u(0)); surfaceDimensions.remove(r.u(0)); continue;
                 case PortableDisplayListFormat.SAVE:
                 case PortableDisplayListFormat.RESTORE:
                     command = command(r.op == PortableDisplayListFormat.SAVE ? Operation.SAVE : Operation.RESTORE,
@@ -607,6 +610,28 @@ public final class DisplayList {
                             Path.FillType.WINDING, cap, join, null, 0, 0, 0, 0, 0, 0, null, null,
                             dash, r.f(6));
                     command.miterLimit = r.f(5);
+                    break;
+                }
+                case 9: {
+                    DisplayList nested = buildPortableList(r.nested, 0, -1, -1, -1, 0);
+                    surfaces.put(r.u(0), nested);
+                    surfaceDimensions.put(r.u(0), new int[] {r.u(2), r.u(3)});
+                    continue;
+                }
+                case 10: {
+                    DisplayList nested = surfaces.get(r.u(0));
+                    int[] dimensions = surfaceDimensions.get(r.u(0));
+                    if (nested == null || dimensions == null) throw new IllegalArgumentException("AGDL/2 image references a missing surface");
+                    float sourceX = r.f(2), sourceY = r.f(3), sourceWidth = r.f(4), sourceHeight = r.f(5);
+                    float destX = r.f(6), destY = r.f(7), destWidth = r.f(8), destHeight = r.f(9);
+                    float[] transform = new float[] {r.f(10), r.f(11), r.f(12), r.f(13), r.f(14), r.f(15)};
+                    float alpha = r.f(16);
+                    command = new Command(Operation.IMAGE, destX, destY, destWidth, destHeight, 0, 0, alpha,
+                            Color.WHITE, null, 0, null, 400, false, Paint.Align.LEFT, "alphabetic", false, false,
+                            Collections.emptyList(), false, Path.FillType.WINDING, Paint.Cap.BUTT, Paint.Join.MITER,
+                            nested, sourceX, sourceY, sourceWidth, sourceHeight, dimensions[0], dimensions[1], null,
+                            null, new float[0], 0f, 0f, 1f, r.u(17) != 0);
+                    command.transform = transform;
                     break;
                 }
                 default: throw new AssertionError("validated AGDL opcode");

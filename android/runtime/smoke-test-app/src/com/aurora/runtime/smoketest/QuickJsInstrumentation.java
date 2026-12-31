@@ -1728,6 +1728,7 @@ public final class QuickJsInstrumentation extends Instrumentation {
             float density = getTargetContext().getResources().getDisplayMetrics().density;
             JSONObject measurement = new JSONObject();
             measurement.put("schema", "aurora-native-graphics-ab-v1");
+            measurement.put("binaryContract", "AGBF/1 test metadata + AGDL/2 nested-surface command stream");
             measurement.put("runtime", "QuickJS-NG 6ec23107805f2bec02cd06d70eceee037c6095b9 + Aurora JNI");
             measurement.put("quickJsNgCommit", "6ec23107805f2bec02cd06d70eceee037c6095b9");
             measurement.put("abi", android.os.Build.SUPPORTED_ABIS.length == 0 ? "unknown" : android.os.Build.SUPPORTED_ABIS[0]);

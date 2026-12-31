@@ -88,6 +88,14 @@ public final class PortableGraphicsFixture {
             require(near(a.x,b.x) && near(a.y,b.y) && near(a.width,b.width) && near(a.height,b.height)
                     && near(a.alpha,b.alpha), "geometry/alpha at " + index);
             require(Arrays.equals(a.transform,b.transform), "transform at " + index);
+            if (a.operation == DisplayList.Operation.IMAGE) {
+                require(near(a.sourceX,b.sourceX) && near(a.sourceY,b.sourceY)
+                        && near(a.sourceWidth,b.sourceWidth) && near(a.sourceHeight,b.sourceHeight)
+                        && near(a.canvasWidth,b.canvasWidth) && near(a.canvasHeight,b.canvasHeight),
+                        "image source geometry at " + index);
+                require((a.imageCommands == null) == (b.imageCommands == null), "nested image ownership at " + index);
+                if (a.imageCommands != null) compareCommandGeometry(a.imageCommands.commands(), b.imageCommands.commands(), index);
+            }
             require(a.pathSegments.size() == b.pathSegments.size(), "path segment count at " + index);
             for (int segment = 0; segment < a.pathSegments.size(); segment++) {
                 DisplayList.PathSegment p = a.pathSegments.get(segment), q = b.pathSegments.get(segment);
@@ -109,6 +117,20 @@ public final class PortableGraphicsFixture {
             if (binaryBitmap != null) binaryBitmap.recycle();
         }
         return "AGDL_ACTIVITY_AB_EQUIVALENT commands=" + left.size() + " pixels=" + width * height;
+    }
+
+    private static void compareCommandGeometry(List<DisplayList.Command> left, List<DisplayList.Command> right, int parent) {
+        require(left.size() == right.size(), "nested image command count at " + parent);
+        for (int index = 0; index < left.size(); index++) {
+            DisplayList.Command a = left.get(index), b = right.get(index);
+            require(a.operation == b.operation && a.color == b.color && near(a.x,b.x) && near(a.y,b.y)
+                    && near(a.width,b.width) && near(a.height,b.height) && Arrays.equals(a.transform,b.transform),
+                    "nested image geometry/order at " + parent + "/" + index);
+            if (a.imageCommands != null || b.imageCommands != null) {
+                require(a.imageCommands != null && b.imageCommands != null, "nested image ownership at " + parent + "/" + index);
+                compareCommandGeometry(a.imageCommands.commands(), b.imageCommands.commands(), index);
+            }
+        }
     }
 
     private static boolean near(float a, float b) { return Math.abs(a-b) <= 0.00001f; }
