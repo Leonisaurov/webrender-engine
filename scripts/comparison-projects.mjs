@@ -80,6 +80,15 @@ export async function buildComparisonInventory(available,labels,base,dist='dist'
      entry.status='copy';entry.note=graphics?'Copia editable del script externo original, Canvas 2D ampliado en Fidelidad; WebGL/WebGPU no se convierten.':'Copia editable del script externo y sus rutas de recursos originales; Fidelidad incluye las operaciones DOM, temporizadores y patrones literales acotados de esta demostración.';
      entry.project={html:html.slice(0,m.index)+SCRIPT_SLOT+html.slice(m.index+m[0].length),css:'',lua:'',javascript:code,language:'javascript',runtime:'plain',strategy:'original',comparison:path,externalScript:script};
    }
+
+   else if(path==='target/media-test/adaptive-hls.html'||path==='target/media-test/adaptive-dash.html'){
+     const script='adaptive-player.js',m=html.match(/<script src="adaptive-player\.js"><\/script>(?=\s*<\/body>\s*(?:<\/html>\s*)?$)/i),item=model.scripts[0];
+     if(!m||model.scripts.length!==1||model.outside.length||Object.keys(item.attrs).length!==1||item.attrs.src!==script||item.body!==''||html.includes(SCRIPT_SLOT))throw new Error('Adaptive classic source declaration changed.');
+     const ref=staticLocal(item.attrs.src,path,base);if(!ref)throw new Error('Adaptive source path invalid.');
+     const code=await readFile(dist+'/'+ref,'utf8');
+     entry.status='copy';entry.note='Copia editable del reproductor y rutas originales. Fidelidad admite manifiestos HLS/DASH acotados, Fetch y XHR binarios, MediaSource y eventos nativos; Legible todavía no admite este programa.';
+     entry.project={html:html.slice(0,m.index)+SCRIPT_SLOT+html.slice(m.index+m[0].length),css:'',lua:'',javascript:code,language:'javascript',runtime:'plain',strategy:'original',comparison:path,externalScript:script};
+   }
    else if(path==='target/media-test/mse.html'){
      const matches=[...html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script\s*>/gi)];
      if(matches.length!==2||model.scripts.length!==2||model.outside.length||html.includes('<!-- AURORA_COMPARISON_BUNDLE_'))throw new Error('MSE source declaration shape changed.');

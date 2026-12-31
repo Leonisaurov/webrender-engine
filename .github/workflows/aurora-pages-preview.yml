@@ -1,7 +1,7 @@
 name: Aurora Pages preview
 on:
   push:
-    branches: [preview/github-pages, preview/devtools-qualification, preview/converter-qualification, preview/native-lua-canvas-qualification, preview/canvas-converter-qualification, preview/readable-converter-qualification, preview/async-readable-qualification, preview/comparison-scroll-qualification, preview/nebula-filter-qualification, preview/comparison-painter-qualification, preview/readable-methods-qualification, preview/readable-parameters-qualification, preview/readable-signed64-qualification, preview/readable-game-semantics-qualification, preview/game-converter-cumulative-qualification, preview/comparison-project-copy-qualification, preview/comparison-media-event-qualification, preview/comparison-bundle-cumulative-qualification, preview/comparison-canvas-cumulative-qualification, preview/comparison-dom-cumulative-qualification, preview/comparison-mse-cumulative-qualification, preview/fidelity-mode-draft-dedup-qualification]
+    branches: [preview/github-pages, preview/devtools-qualification, preview/converter-qualification, preview/native-lua-canvas-qualification, preview/canvas-converter-qualification, preview/readable-converter-qualification, preview/async-readable-qualification, preview/comparison-scroll-qualification, preview/nebula-filter-qualification, preview/comparison-painter-qualification, preview/readable-methods-qualification, preview/readable-parameters-qualification, preview/readable-signed64-qualification, preview/readable-game-semantics-qualification, preview/game-converter-cumulative-qualification, preview/comparison-project-copy-qualification, preview/comparison-media-event-qualification, preview/comparison-bundle-cumulative-qualification, preview/comparison-canvas-cumulative-qualification, preview/comparison-dom-cumulative-qualification, preview/comparison-mse-cumulative-qualification, preview/fidelity-mode-draft-dedup-qualification, preview/playground-assets-qualification, preview/native-raw-network-qualification]
   workflow_dispatch:
 permissions:
   contents: read
@@ -61,6 +61,21 @@ jobs:
           node tests/css-svg-filter-primitive-styles.mjs
       - run: node scripts/build-pages-preview.mjs
         id: pages_build
+      - name: Native Playground local asset isolation and media
+        if: ${{ !cancelled() && steps.pages_build.outcome == 'success' }}
+        run: |
+          export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
+          mkdir -p artifacts/playground-assets
+          set -o pipefail
+          node tests/pages-assets-unit.mjs
+          node tests/pages-assets-smoke.mjs 2>&1 | tee artifacts/playground-assets/log.txt
+      - name: Retain Playground asset browser evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playground-local-assets-evidence
+          path: artifacts/playground-assets
+          if-no-files-found: warn
       - name: Exact bounded MP4/WAV decoder and native MediaSource converter
         if: ${{ !cancelled() && steps.pages_build.outcome == 'success' }}
         run: |

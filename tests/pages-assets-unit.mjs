@@ -1,0 +1,11 @@
+import assert from 'node:assert/strict';
+import {assetPath,assetReference,assetType,validAssets,cloneAssets,MAX_ASSET,MAX_PROJECT} from '../scripts/pages-assets.js';
+for(const path of ['../secret','a/../b','/absolute','a\\b','a/%2e%2e','a//b','a/.','a?b','a#b','C:/name','__aurora_local_assets__/x'])assert.throws(()=>assetPath(path));
+assert.equal(assetReference('sub/a b.png'),'./__aurora_local_assets__/sub/a%20b.png');
+assert.equal(assetType('x.constructor'),null);assert.equal(assetType('x.mp4'),'video/mp4');assert.equal(assetType('x.html'),null);
+const a={path:'a.png',size:5,type:'image/png',sha:'a'.repeat(64)};
+assert.equal(validAssets([a]),true);assert.equal(validAssets([{...a,type:'text/plain'}]),false);
+assert.equal(validAssets([{...a,size:MAX_ASSET+1}]),false);assert.equal(validAssets([a,a]),false);
+assert.equal(validAssets([0,1,2].map(i=>({...a,path:i+'.png',size:MAX_PROJECT/2}))),false);
+assert.deepEqual(cloneAssets([{...a,path:'z.png'},a]),[a,{...a,path:'z.png'}]);
+console.log('ASSET_PATH_MANIFEST_TESTS_PASS');

@@ -111,3 +111,15 @@ body[data-aurora-playground="true"] .play-source textarea{display:none}
 #play-draft-dialog:modal{overscroll-behavior:contain}
 #play-draft-dialog::backdrop{background:#080c18aa;overflow:hidden;overscroll-behavior:contain}
 @media(pointer:coarse){.play-draft-actions button,#play-draft-dialog button{min-height:48px;font-size:16px}}
+
+#play-asset-dialog{max-width:min(420px,calc(100vw - 32px));padding:20px;background:#202b40;color:#f0f4ff;border:1px solid #64738b;border-radius:12px}
+#play-asset-dialog h1{font-size:18px;margin:0 0 12px}
+#play-asset-dialog p{overflow-wrap:anywhere;line-height:1.5}
+#play-asset-dialog form{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;margin-top:18px}
+#play-asset-dialog button{padding:8px 12px;background:#303c51;border:1px solid #8f9fb8;color:#f0f4ff;border-radius:6px;cursor:pointer}
+#play-asset-dialog button[value="remove"]{background:#a33d4b;border-color:#ffb1b8;color:#fff}
+#play-asset-dialog button:focus-visible,.play-draft-actions button:focus-visible{outline:2px solid #bcb5fc;outline-offset:2px}
+#play-asset-dialog:modal{overscroll-behavior:contain}
+#play-asset-dialog::backdrop{background:#080c18aa;overflow:hidden;overscroll-behavior:contain}
+.play-assets{flex:0 0 auto;border:1px solid #454359;border-radius:8px;padding:6px 8px;font-size:12px;max-width:100%}.play-assets summary{cursor:pointer;color:#cfcbed}.play-assets summary span{float:right;color:#a3a2b7}.play-assets .play-import-note{margin:5px 0}.play-assets-controls{display:flex;flex-wrap:wrap;align-items:center;gap:6px}.play-assets-controls input{width:120px;min-width:0;max-width:100%;padding:5px;color:#eee;background:#222233;border:1px solid #454359;border-radius:6px}.play-assets-controls button{min-height:28px}#play-asset-list{list-style:none;padding:0;margin:4px 0;max-height:128px;overflow:auto;overscroll-behavior:contain}#play-asset-list li{display:flex;align-items:center;flex-wrap:wrap;gap:5px;padding:4px 0;border-bottom:1px solid #454359}#play-asset-list code{flex-basis:100%;word-break:break-all;color:#ddd9ff}#play-asset-list small{margin-right:auto;color:#a3a2b7}#play-asset-list button{font-size:11px;padding:3px 6px}#play-asset-status{overflow-wrap:anywhere}.play-assets button:disabled{opacity:1;color:#858796;background:#1b1c26;border-color:#555563;cursor:not-allowed}
+@media(pointer:coarse){.play-assets-controls button,#play-asset-list button,#play-asset-dialog button{min-height:44px;font-size:14px}}

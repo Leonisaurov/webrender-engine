@@ -16,9 +16,9 @@ try {
  for(let i=0;i<50;i++){try{if((await fetch(base)).ok)break;}catch{}await new Promise(r=>setTimeout(r,100));}
  const manifest=await (await fetch(base+'assets/pages-comparison-projects.json')).json();
  assert.equal(manifest.schema,1);assert.equal(manifest.entries.length,22);
- assert.deepEqual(manifest.entries.filter(x=>x.status==='copy').map(x=>x.path),['target/graphics-damage-combined.html','target/graphics-demo.html','target/index.html','target/lua-grimorio.html','target/lua-polyglot.html','target/media-test/captions.html','target/media-test/index.html','target/media-test/mse.html']);
+ assert.deepEqual(manifest.entries.filter(x=>x.status==='copy').map(x=>x.path),['target/graphics-damage-combined.html','target/graphics-demo.html','target/index.html','target/lua-grimorio.html','target/lua-polyglot.html','target/media-test/adaptive-dash.html','target/media-test/adaptive-hls.html','target/media-test/captions.html','target/media-test/index.html','target/media-test/mse.html']);
  assert.equal(manifest.entries.filter(x=>x.status==='static').length,8);
- assert.equal(manifest.entries.filter(x=>x.status==='blocked').length,6);
+ assert.equal(manifest.entries.filter(x=>x.status==='blocked').length,4);
  for(const row of manifest.entries){
    const source=await (await fetch(base+row.path)).text();assert.equal(sha(source),row.sha256,row.path);
    if(row.status==='copy'){
@@ -175,6 +175,31 @@ try {
  ];return Promise.all(cases.map(source=>new Promise(resolve=>{const w=new Worker('assets/pages-converter-worker.js',{type:'module'});w.onmessage=e=>{w.terminate();resolve(e.data);};w.postMessage({from:'javascript',strategy:'fidelity',source});})));});
  assert.ok(deniedGraphics.every(x=>!x.ok));assert.match(deniedGraphics[0].message,/WebGL/);assert.match(deniedGraphics[1].message,/drawImage/);assert.match(deniedGraphics[2].message,/Gradiente/);
 
+
+
+ // Both original adaptive comparison pages must admit a separate editable
+ // source, run as actual classic scripts, then convert through the real UI.
+ for(const mode of ['dash','hls']){
+    const doc='target/media-test/adaptive-'+mode+'.html',row=manifest.entries.find(x=>x.path===doc);
+    await page.goto(await link(doc),{waitUntil:'domcontentloaded'});await staticReady();
+    const orig=await stat();assert.equal(orig.javascript,row.project.javascript);
+    assert.equal(orig.base,base+doc);assert.deepEqual(orig.mode,{lua:false,javascript:false});
+    assert.equal(await val('adaptive-log'),'Starting');
+    await click('play-run');await ready();
+    await wait(()=>window.__ENGINE__.scriptRuntime.evalScript('adaptiveReady===true'));
+    await choose('play-convert-strategy','fidelity');await click('play-convert');await staticReady();
+    const converted=await stat();assert.equal(converted.language,'lua');assert.notEqual(converted.selection,orig.selection);
+    assert.equal(converted.drafts.find(x=>x.id===orig.selection).code.javascript,row.project.javascript);
+    assert.equal(converted.drafts.find(x=>x.id===converted.selection).code.runtime,'jsrt-async-binary');
+    assert.equal(converted.base,base+doc);assert.deepEqual(converted.mode,{lua:false,javascript:false});
+    assert.equal(await val('adaptive-log'),'Starting');
+    await click('play-run');await ready();
+    await wait(()=>window.__ENGINE__.document.getElementById('adaptive-log').textContent.includes('low ready'));
+    await wait(()=>window.__ENGINE__.document.getElementById('adaptive-video')._mediaSession?.media.videoWidth===160);
+    assert.deepEqual((await stat()).errors,[]);
+    await page.screenshot({path:proof+'/comparison-'+mode+'-lua.png'});
+    console.log('COMPARISON_ADAPTIVE_'+mode.toUpperCase()+'_EXACT_SOURCE_WORKER_RUN_OK');
+ }
 
  const before=(await stat()).drafts.length;
  const blocked=await link('target/graphics-webgl.html');await page.goto(blocked,{waitUntil:'domcontentloaded'});await staticReady();const st=await stat();assert.equal(st.drafts.length,before);assert.match(st.note,/WebGL.*bindings nativos/);assert.deepEqual(st.mode,{lua:false,javascript:false});

@@ -1,6 +1,7 @@
 import {LUA_FIDELITY_RESULT_LIMIT} from './converter/game-host-profile.ts';
 import { setupCodeEditor } from './pages-editor.js';
 import { importPlaygroundFiles } from './pages-import.js';
+import {addAssets,bindAssets,collectAssets,cloneAssets,validAssets,assetReference,withAssetWorkspaceLock} from './pages-assets.js';
 import { clavopolis } from './pages-clavopolis.js';
 import { pollito } from './pages-pollito.js';
 import { buscaminas } from './pages-buscaminas.js';
@@ -193,12 +194,67 @@ end
 print("Constelaciones listas")`}
 };
 const languages=Object.keys(fields);
-function normalized(data){const runtime=data.runtime??'plain';return {html:data.html,css:data.css,lua:data.lua??'',javascript:data.javascript??'',language:data.language??'lua',runtime,strategy:data.strategy??(runtime==='plain'?'original':'fidelity'),comparison:data.comparison??null,externalScript:data.externalScript??null,bundle:Array.isArray(data.bundle)?cloneBundle(data.bundle):data.bundle??null};}
-function values(){const bundle=currentBundle();return {...Object.fromEntries(languages.map(k=>[k,fields[k].value])),...(bundle?{[projectLanguage]:bundle[0].source}:{}),language:projectLanguage,runtime:projectRuntime,strategy:projectStrategy,comparison:projectComparison,externalScript:projectExternal,bundle};}
-const validCode=data=>{if(!data)return false;const n=normalized(data);return languages.every(k=>typeof n[k]==='string'&&n[k].length<=(k==='javascript'&&n.runtime==='luahost'&&n.strategy==='fidelity'&&n.language==='javascript'?LUA_FIDELITY_RESULT_LIMIT:100000))&&(n.externalScript===null||((n.externalScript==='graphics-demo.js'&&n.comparison==='target/graphics-demo.html')||(n.externalScript==='app.js'&&n.comparison==='target/index.html'))&&n.language==='javascript'&&n.runtime==='plain'&&n.strategy==='original')&&validBundle(n.bundle)&&(n.bundle===null||n.runtime==='plain'&&n.strategy==='original'&&n[n.language]===n.bundle[0].source&&(n.language==='lua'&&n.comparison==='target/lua-polyglot.html'&&n.javascript===''&&n.bundle[0].kind==='lua-inline'||n.language==='javascript'&&n.comparison==='target/media-test/mse.html'&&n.lua===''&&n.bundle[0].kind==='js-external'))&&(n.comparison===null||typeof n.comparison==='string'&&comparisonPath.test(n.comparison))&&['lua','javascript'].includes(n.language)&&((n.runtime==='plain'&&['original','readable'].includes(n.strategy))||(n.strategy==='fidelity'&&(n.language==='lua'?['jsrt','jsrt-async','jsrt-binary','jsrt-async-binary'].includes(n.runtime):n.runtime==='luahost')));};
-const sameCode=(a,b)=>!!a&&!!b&&[...languages,'language','runtime','strategy','comparison','externalScript'].every(k=>normalized(a)[k]===normalized(b)[k])&&JSON.stringify(normalized(a).bundle)===JSON.stringify(normalized(b).bundle);
+let projectAssets=[];
+const assetList=document.getElementById('play-asset-list'),assetStatus=document.getElementById('play-asset-status'),assetInput=document.getElementById('play-asset-files'),assetAdd=document.getElementById('play-asset-add'),assetPrefix=document.getElementById('play-asset-prefix'),assetDialog=document.getElementById('play-asset-dialog');
+let pendingAssetRemoval=null,assetUiSignature='';
+function assetNotice(message){assetStatus.textContent=message||'';}
+function refreshAssets(){
+ const busy=running||importing||converting;
+ assetAdd.disabled=busy;assetPrefix.disabled=busy;
+ const signature=JSON.stringify([busy,projectAssets]);if(signature===assetUiSignature)return;assetUiSignature=signature;
+ assetList.replaceChildren();
+ for(const a of projectAssets){
+  const row=document.createElement('li'),label=document.createElement('code'),size=document.createElement('small'),copy=document.createElement('button'),remove=document.createElement('button');
+  const path=assetReference(a.path);label.textContent=path;size.textContent=a.size<1024?a.size+' B':(a.size/1024).toFixed(1)+' KiB';
+  copy.type=remove.type='button';copy.className=remove.className='ghost';copy.textContent='Copiar ruta';copy.setAttribute('aria-label','Copiar ruta de '+a.path);remove.textContent='Quitar';remove.setAttribute('aria-label','Quitar '+a.path);remove.disabled=busy;
+  copy.addEventListener('click',async()=>{try{await navigator.clipboard.writeText(path);assetNotice('Ruta copiada: '+path);}catch{assetNotice('Copia la ruta visible: '+path);}});
+  remove.addEventListener('click',()=>{if(running||importing||converting)return;pendingAssetRemoval={draft:active,path:a.path,sha:a.sha};document.getElementById('play-asset-message').textContent='¿Quitar «'+a.path+'» de este proyecto? Las otras copias conservan sus recursos.';assetDialog.showModal();});
+  row.append(label,size,copy,remove);assetList.append(row);
+ }
+ document.getElementById('play-asset-count').textContent=projectAssets.length+' recurso'+(projectAssets.length===1?'':'s');
+}
+function assetKeys(){
+ // A stale tab must never be the sole authority for deleting immutable bytes.
+ // Include the persisted workspace as well as any in-memory edits. If storage
+ // is unreadable or has changed since this tab's last save, defer collection.
+ try{
+  const raw=localStorage.getItem(workspaceKey);
+  if(raw===null||raw!==workspaceSnapshot)return null;
+  const saved=JSON.parse(raw);
+  if(!Array.isArray(saved?.drafts))return null;
+  const keys=[];
+  for(const d of [...drafts,...saved.drafts])for(const entries of [d?.code?.assets,d?.origin?.code?.assets]){
+   if(entries===undefined)continue;
+   if(!validAssets(entries))return null;
+   for(const entry of entries)keys.push(entry.sha);
+  }
+  return keys;
+ }catch{return null;}
+}
+async function reclaimAssets(){
+ // Without a cross-tab lock, manifests can be removed but physical bytes
+ // must be retained rather than risk deleting a newly admitted resource.
+ if(!navigator.locks?.request)return;
+ try{await withAssetWorkspaceLock(async()=>{const live=assetKeys();if(live!==null)await collectAssets(live);});}
+ catch{/* A transient cleanup failure must not delete any draft. */}
+}
+async function updateAssets(next){
+ if(!save())throw Error('No se pudo guardar el borrador actual; los recursos se conservan.');
+ const previous=projectAssets,before=drafts.map(d=>({...d})),beforeActive=active;
+ projectAssets=cloneAssets(next);
+ if(!save()){projectAssets=previous;drafts=before;active=beforeActive;refreshPicker();refreshAssets();throw Error('No se pudo guardar el manifiesto de recursos.');}
+ refreshAssets();
+}
+
+function normalized(data){const runtime=data.runtime??'plain';return {html:data.html,css:data.css,lua:data.lua??'',javascript:data.javascript??'',language:data.language??'lua',runtime,strategy:data.strategy??(runtime==='plain'?'original':'fidelity'),comparison:data.comparison??null,externalScript:data.externalScript??null,bundle:Array.isArray(data.bundle)?cloneBundle(data.bundle):data.bundle??null,...(validAssets(data.assets??[])&&data.assets?.length?{assets:cloneAssets(data.assets)}:{})};}
+function values(){const bundle=currentBundle();return {...Object.fromEntries(languages.map(k=>[k,fields[k].value])),...(bundle?{[projectLanguage]:bundle[0].source}:{}),language:projectLanguage,runtime:projectRuntime,strategy:projectStrategy,comparison:projectComparison,externalScript:projectExternal,bundle,...(projectAssets.length?{assets:cloneAssets(projectAssets)}:{})};}
+const validCode=data=>{if(!data||!validAssets(data.assets??[]))return false;const n=normalized(data);return languages.every(k=>typeof n[k]==='string'&&n[k].length<=(k==='javascript'&&n.runtime==='luahost'&&n.strategy==='fidelity'&&n.language==='javascript'?LUA_FIDELITY_RESULT_LIMIT:100000))&&(n.externalScript===null||((n.externalScript==='graphics-demo.js'&&n.comparison==='target/graphics-demo.html')||(n.externalScript==='app.js'&&n.comparison==='target/index.html')||(n.externalScript==='adaptive-player.js'&&['target/media-test/adaptive-dash.html','target/media-test/adaptive-hls.html'].includes(n.comparison)))&&n.language==='javascript'&&n.runtime==='plain'&&n.strategy==='original')&&validBundle(n.bundle)&&(n.bundle===null||n.runtime==='plain'&&n.strategy==='original'&&n[n.language]===n.bundle[0].source&&(n.language==='lua'&&n.comparison==='target/lua-polyglot.html'&&n.javascript===''&&n.bundle[0].kind==='lua-inline'||n.language==='javascript'&&n.comparison==='target/media-test/mse.html'&&n.lua===''&&n.bundle[0].kind==='js-external'))&&(n.comparison===null||typeof n.comparison==='string'&&comparisonPath.test(n.comparison))&&['lua','javascript'].includes(n.language)&&((n.runtime==='plain'&&['original','readable'].includes(n.strategy))||(n.strategy==='fidelity'&&(n.language==='lua'?['jsrt','jsrt-async','jsrt-binary','jsrt-async-binary'].includes(n.runtime):n.runtime==='luahost')));};
+const sameCode=(a,b)=>!!a&&!!b&&[...languages,'language','runtime','strategy','comparison','externalScript'].every(k=>normalized(a)[k]===normalized(b)[k])&&JSON.stringify(normalized(a).bundle)===JSON.stringify(normalized(b).bundle)&&JSON.stringify(normalized(a).assets)===JSON.stringify(normalized(b).assets);
 const ownExample=id=>Object.prototype.hasOwnProperty.call(examples,id);
 let drafts=[];
+// Last state observed/committed by this tab. Never overwrite a newer workspace
+// (including one from a Playground tab that has already closed).
+let workspaceSnapshot;
 let active='runes';
 let switching=false;
 let draftsGroup=null;
@@ -260,7 +316,7 @@ function applyDraftRemoval(request){
     draftNotice('No se pudo guardar el cambio. Se conservaron los borradores.');return;
   }
   draftNotice(remove.size===1?'Se eliminó 1 borrador.':'Se eliminaron '+remove.size+' copias idénticas.');
-  if(wasActive)void render(false);
+  if(wasActive)void render(false).then(reclaimAssets);else void reclaimAssets();
 }
 
 
@@ -324,7 +380,8 @@ function refreshPicker(){
   selection.value=active;updateDraftActions();
 }
 function restore(){
-  const workspace=readStorage(workspaceKey);
+  let workspace=null;
+  try{workspaceSnapshot=localStorage.getItem(workspaceKey);workspace=JSON.parse(workspaceSnapshot||'null');}catch{workspaceSnapshot=undefined;}
   if(workspace&&Array.isArray(workspace.drafts)){
     const ids=new Set();
     drafts=workspace.drafts.filter(d=>{
@@ -353,8 +410,10 @@ function save(){
     active=addDraft(code).id;
     refreshPicker();
   }
-  try{localStorage.setItem(workspaceKey,JSON.stringify({active,drafts}));return true;}
-  catch{return false;}
+  try{
+    if(localStorage.getItem(workspaceKey)!==workspaceSnapshot){draftNotice('El espacio de borradores cambió en otra pestaña. Recarga para conservar esos cambios; tus ediciones actuales siguen en memoria.');return false;}
+    const next=JSON.stringify({active,drafts});localStorage.setItem(workspaceKey,next);workspaceSnapshot=next;return true;
+  }catch{return false;}
 }
 function updateProjectControls(){
   languageSelect.value=projectLanguage;
@@ -377,18 +436,20 @@ function updateProjectControls(){
   const explicitHelpers=projectStrategy==='readable'&&projectLanguage==='javascript'&&fields.javascript.value.includes('// Seis tonos · ayudas semánticas explícitas:');
   const note=explicitHelpers?'Copia legible · programa editable primero; ayudas semánticas explícitas de Lua al final, sin adaptador oculto.':projectRuntime!=='plain'?('Código de fidelidad · necesita '+(projectRuntime==='jsrt-async-binary'?'JSRT Lua async/binario':projectRuntime==='jsrt-binary'?'JSRT Lua binario':projectRuntime==='jsrt-async'?'JSRT Lua async':projectRuntime==='jsrt'?'JSRT Lua':'LuaHost JS')+' (incluido al ejecutar/exportar).'):projectStrategy==='readable'?(strategySelect.value==='readable'?'Copia legible · código directo sin adaptador. Si una reconversión no se puede demostrar, se conserva el original.':'Copia legible · sin adaptador. '+hint):hint;
   const explanation=wrapped?(origin?' Esta copia contiene código generado; elige un modo y convierte su fuente original guardada. Los cambios en la copia actual se conservan.':' '+(disabledReason||'Selecciona y carga el proyecto original para elegir otro modo.')):'';
+  refreshAssets();
   const controlsNote=note+explanation+(busy?' Espera a que termine la operación actual.':'');
   if(convertNote.textContent!==controlsNote)convertNote.textContent=controlsNote;
   if(document.querySelector('.play-tabs [aria-selected="true"][hidden]'))setTab(projectLanguage);
 }
 function setValues(data){
   const n=normalized(data);
-  switching=true;projectLanguage=n.language;projectRuntime=n.runtime;projectStrategy=n.strategy;projectComparison=n.comparison;projectExternal=n.externalScript;projectBundle=cloneBundle(n.bundle);bundleIndex=0;
+  switching=true;projectLanguage=n.language;projectRuntime=n.runtime;projectStrategy=n.strategy;projectComparison=n.comparison;projectExternal=n.externalScript;projectBundle=cloneBundle(n.bundle);projectAssets=cloneAssets(n.assets??[]);bundleIndex=0;
   try{for(const key of languages)fields[key].value=n[key];if(projectBundle)fields[projectLanguage].value=projectBundle[0].source;refreshBundleFiles();codeEditor?.replaceAll();if(codeEditor)updateProjectControls();}
   finally{switching=false;}
 }
 let running=false;
 let importing=false;
+let boundAssetSignature='[]';
 const asset=name=>{const url=new URL(name,import.meta.url);url.search=new URL(import.meta.url).search;return url;};
 async function compose(execute=true,code=values()) {
   const {html,css,language,runtime}=code,script=code[language];
@@ -436,6 +497,11 @@ async function render(execute){
   running=true;runButton.disabled=true;languageSelect.disabled=true;updateProjectControls();
   state.textContent=execute?'Ejecutando…':'Preparando vista sin scripts…';const persisted=save(),code=values();
   try{
+    const signature=JSON.stringify(code.assets??[]);
+    // Retire the preceding guest before binding a different project's bytes.
+    // Otherwise a late fetch callback in the old document could see the new manifest.
+    if(signature!==boundAssetSignature)await window.__auroraRunPlayground('<!doctype html><html><head></head><body></body></html>','static');
+    await bindAssets(code.assets??[]);boundAssetSignature=signature;
     const source=await compose(execute,code);
     const overrides=execute&&code.bundle&&code.language==='lua'?Object.fromEntries(code.bundle.filter(e=>e.path).map(e=>[e.path,e.source])):null;
     const jsOverrides=execute&&code.bundle&&code.language==='javascript'?Object.fromEntries(code.bundle.filter(e=>e.path).map(e=>[e.path,e.source])):execute&&code.externalScript?{[code.externalScript]:code.javascript}:null;
@@ -446,12 +512,12 @@ async function render(execute){
   finally{running=false;runButton.disabled=false;languageSelect.disabled=false;updateProjectControls();}
 }
 const run=()=>render(true);
-const loadPreview=()=>render(projectLanguage==='lua'&&projectRuntime==='plain'&&projectStrategy!=='readable'&&projectComparison===null);
+const loadPreview=()=>render(!projectAssets.length&&projectLanguage==='lua'&&projectRuntime==='plain'&&projectStrategy!=='readable'&&projectComparison===null);
 async function convertProject(){
   if(running||importing||converting)return;
   const origin=projectRuntime!=='plain'?fidelityOrigin():null;
   if(projectRuntime!=='plain'&&!origin){state.textContent='Selecciona y carga el proyecto original para elegir otro modo. La copia de Fidelidad se conserva.';return;}
-  save();const current=values(),source=origin?.code??current,slot=active,requestedStrategy=strategySelect.value;
+  save();const current=values(),source=origin?{...origin.code,assets:current.assets}:current,slot=active,requestedStrategy=strategySelect.value;
   const sourceLabel=conversionLabel(origin?.label||selection.selectedOptions[0]?.textContent);
   if(source.bundle&&requestedStrategy!=='fidelity'){state.textContent=source.language==='javascript'?'Los objetos multimedia y bytes exactos aún requieren Fidelidad. Original intacto.':'El módulo y task.wait aún requieren Fidelidad. Original intacto.';return;}
   // Converter translates only the explicit script editor, never hidden HTML scripts.
@@ -468,10 +534,10 @@ async function convertProject(){
     if(!result?.ok)throw new Error(result?.message||'No se pudo convertir.');
     if(active!==slot||!sameCode(values(),current))throw new Error('El proyecto cambió durante la conversión; vuelve a intentarlo.');
     const language=source.language==='lua'?'javascript':'lua';
-    const expectedRuntimes=requestedStrategy==='readable'?['plain']:language==='lua'?(source.bundle&&source.language==='javascript'?['seis-js-lua-binary-v1','seis-js-lua-async-binary-v1']:['seis-js-lua-v1','seis-js-lua-async-v1']):['seis-lua-js-v1'];
+    const expectedRuntimes=requestedStrategy==='readable'?['plain']:language==='lua'?(source.bundle&&source.language==='javascript'?['seis-js-lua-binary-v1','seis-js-lua-async-binary-v1']:['seis-js-lua-v1','seis-js-lua-async-v1','seis-js-lua-binary-v1','seis-js-lua-async-binary-v1']):['seis-lua-js-v1'];
     if(result.strategy!==requestedStrategy||result.language!==language||!expectedRuntimes.includes(result.runtime)||typeof result.code!=='string')throw new Error('Respuesta inesperada del conversor; original intacto.');
     const runtime=requestedStrategy==='readable'?'plain':language==='lua'?(result.runtime==='seis-js-lua-async-binary-v1'?'jsrt-async-binary':result.runtime==='seis-js-lua-binary-v1'?'jsrt-binary':result.runtime==='seis-js-lua-async-v1'?'jsrt-async':'jsrt'):'luahost';
-    const code={html:singleSlotHtml(source),css:source.css,lua:'',javascript:'',language,runtime,strategy:requestedStrategy,comparison:source.comparison,[language]:result.code};
+    const code={html:singleSlotHtml(source),css:source.css,lua:'',javascript:'',language,runtime,strategy:requestedStrategy,comparison:source.comparison,assets:source.assets,[language]:result.code};
     if(!validCode(code))throw new Error('Código generado excede el límite del editor.');
     active=saveConvertedDraft(code,sourceLabel,source).id;
     setValues(code);refreshPicker();save();setTab(language,true);
@@ -483,7 +549,7 @@ languageSelect.addEventListener('change',()=>{
   if(running||importing||converting){languageSelect.value=projectLanguage;return;}
   const target=languageSelect.value;if(target===projectLanguage)return;
   save();const old=values();let nextHtml;try{nextHtml=singleSlotHtml(old);}catch(error){languageSelect.value=projectLanguage;state.textContent=error.message;return;}
-  active=addDraft({html:nextHtml,css:old.css,lua:'',javascript:'',language:target,runtime:'plain',comparison:old.comparison},'Proyecto '+(target==='lua'?'Lua':'JavaScript')).id;
+  active=addDraft({html:nextHtml,css:old.css,lua:'',javascript:'',language:target,runtime:'plain',comparison:old.comparison,assets:old.assets},'Proyecto '+(target==='lua'?'Lua':'JavaScript')).id;
   setValues(activeDraft().code);refreshPicker();save();setTab(target,true);void render(false);
 });
 bundleFile.addEventListener('change',()=>{if(!projectBundle||running||importing||converting){bundleFile.value=String(bundleIndex);return;}const next=Number(bundleFile.value);if(!Number.isInteger(next)||!projectBundle[next])return;projectBundle[bundleIndex].source=fields[projectLanguage].value;bundleIndex=next;fields[projectLanguage].value=projectBundle[next].source;codeEditor?.replaceAll();setTab(projectLanguage,true);save();});
@@ -530,6 +596,7 @@ draftDialog.addEventListener('cancel',()=>{pendingDraftRemoval=null;});
 draftDialog.addEventListener('close',()=>{
   if(!draftDialog.open){pendingDraftRemoval=null;draftDialog.returnValue='';}
 });
+window.addEventListener('storage',event=>{if(event.storageArea===localStorage&&(event.key===workspaceKey||event.key===null)&&event.newValue!==workspaceSnapshot)draftNotice('El espacio de borradores cambió en otra pestaña. Recarga antes de guardar; tus ediciones actuales siguen en memoria.');});
 document.getElementById('play-load-example').addEventListener('click',()=>{
   if(running||importing||converting)return;
   const requested=selection.value;
@@ -565,6 +632,26 @@ async function importFiles(files){
   }catch(error){state.textContent=error.message||'No se pudo importar el proyecto';document.getElementById('play-import-note').textContent=state.textContent;}
   finally{importing=false;importButton.disabled=false;runButton.disabled=false;importInput.value='';languageSelect.disabled=false;updateProjectControls();}
 }
+assetAdd.addEventListener('click',()=>assetInput.click());
+assetInput.addEventListener('change',async()=>{
+ if(running||importing||converting)return;
+ importing=true;runButton.disabled=true;state.textContent='Guardando recursos…';updateProjectControls();assetNotice('Guardando recursos…');
+ try{await withAssetWorkspaceLock(async()=>{if(!save())throw Error('No se pudo guardar el borrador actual; los recursos se conservan.');const next=await addAssets(assetInput.files,projectAssets,assetPrefix.value);await updateAssets(next);});assetNotice('Recursos añadidos. Usa la ruta en HTML, CSS o scripts. Pulsa Ejecutar para activar los scripts.');}
+ catch(e){assetNotice(e.message||'No se pudieron guardar los recursos.');}
+ finally{assetInput.value='';importing=false;runButton.disabled=false;updateProjectControls();}
+ await render(false);await reclaimAssets();
+});
+assetDialog.querySelector('form').addEventListener('submit',async e=>{
+ e.preventDefault();const request=pendingAssetRemoval;pendingAssetRemoval=null;assetDialog.close();
+ if(e.submitter?.value!=='remove'||!request||running||importing||converting)return;
+ if(active!==request.draft||!projectAssets.some(a=>a.path===request.path&&a.sha===request.sha)){assetNotice('El proyecto cambió; confirma otra vez.');return;}
+ importing=true;runButton.disabled=true;state.textContent='Quitando recurso…';updateProjectControls();
+ try{await withAssetWorkspaceLock(()=>updateAssets(projectAssets.filter(a=>a.path!==request.path)));assetNotice('Recurso quitado del borrador.');}
+ catch(e){assetNotice(e.message);}
+ finally{importing=false;runButton.disabled=false;updateProjectControls();}
+ await render(false);await reclaimAssets();
+});
+assetDialog.addEventListener('cancel',()=>{pendingAssetRemoval=null;});
 importButton.addEventListener('click',()=>importInput.click());
 importInput.addEventListener('change',()=>void importFiles(importInput.files));
 const hasFiles=event=>Array.from(event.dataTransfer?.types||[]).includes('Files');
@@ -586,6 +673,7 @@ document.getElementById('play-fit').addEventListener('click',()=>{
 });
 document.getElementById('play-export').addEventListener('click',async()=>{
   try {
+    if(projectAssets.length)throw new Error('Este proyecto tiene recursos locales: exportar solo el HTML perdería sus archivos.');
     if(projectBundle||projectExternal)throw new Error('El proyecto tiene archivos externos editables. Convierte la copia antes de exportar un único HTML.');
     const url=URL.createObjectURL(new Blob([await compose()],{type:'text/html'}));
     const a=document.createElement('a');a.href=url;a.download='aurora-playground.html';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
