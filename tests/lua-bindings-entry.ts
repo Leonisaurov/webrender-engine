@@ -20,7 +20,7 @@ const interfacesByName = new Map(AURORA_WEB_IDL.map(iface => [iface.name, iface]
 const knownTypes = new Set<WebIDLTypeName>([
   'Base64LoopResult','Base64LoopText',
   'MediaSource','SourceBuffer','SourceBuffer?','SourceBufferList','MediaTimeRanges','BinaryMediaString',
-  'HTMLMediaElement','TextTrackList','TextTrack?','TextTrackCueList?','TextTrackCue?',
+  'HTMLMediaElement','MediaError?','TextTrackList','TextTrack?','TextTrackCueList?','TextTrackCue?',
   'LocalTimeSnapshot','HostRegexText',
   'HTMLCanvasElement','CanvasRenderingContext2D?','CanvasStyle','CanvasGradient','CanvasImageData','CanvasPixelData','CanvasMatrix','CanvasPixelSequence','sequence<unsigned long>',
   'void', 'any', 'boolean', 'byte', 'unsigned short', 'unsigned long', 'long', 'double', 'Function',
@@ -43,7 +43,7 @@ const argumentTypes = new Set<WebIDLTypeName>([
 const expectedParents: Record<string, string | undefined> = {
   Base64LoopResult:undefined,
   MediaSource:undefined,SourceBuffer:undefined,SourceBufferList:undefined,MediaTimeRanges:undefined,
-  HTMLMediaElement:'Element',TextTrackList:undefined,TextTrack:undefined,TextTrackCueList:undefined,TextTrackCue:undefined,
+  HTMLMediaElement:'Element',MediaError:undefined,TextTrackList:undefined,TextTrack:undefined,TextTrackCueList:undefined,TextTrackCue:undefined,
   LocalTimeSnapshot:undefined,
   EventTarget: undefined,
   Node: 'EventTarget',
@@ -323,6 +323,16 @@ engine.input = {
 };
 
 const runtime = await LuaScriptRuntime.create(engine);
+const mediaErrorVideo=document.createElement('video');mediaErrorVideo.setAttribute('id','media-error-fixture');body.appendChild(mediaErrorVideo);
+const mediaErrorSession:{error:{code:number;message:string}|null}={error:null};
+engine.media={get:(target:unknown)=>target===mediaErrorVideo?mediaErrorSession:null};
+assert.equal(await runtime.execute(`local v=document:getElementById('media-error-fixture');assert(v.error==nil)`,'lua-media-error-null.lua'),true,errors.map(String).join('\n'));
+mediaErrorSession.error={code:4,message:'No supported media source'};
+assert.equal(await runtime.execute(`local v=document:getElementById('media-error-fixture');assert(v.error==v.error and v.error.code==4 and v.error.message=='No supported media source')`,'lua-media-error-identity.lua'),true,errors.map(String).join('\n'));
+mediaErrorSession.error=null;
+assert.equal(await runtime.execute(`assert(document:getElementById('media-error-fixture').error==nil)`,'lua-media-error-reset.lua'),true,errors.map(String).join('\n'));
+body.removeChild(mediaErrorVideo);delete engine.media;
+
 const formDataEntryLimit = new LuaFormDataFacade(Array.from({ length: 1365 }, (_, index): [string, string] => [`k${index}`, 'v']));
 const runtimeInternals = runtime as any;
 runtimeInternals.setGlobal('formDataEntryLimit', formDataEntryLimit);

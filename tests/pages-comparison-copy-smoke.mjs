@@ -197,6 +197,8 @@ try {
     await wait(()=>window.__ENGINE__.document.getElementById('adaptive-log').textContent.includes('low ready'));
     await wait(()=>window.__ENGINE__.document.getElementById('adaptive-video')._mediaSession?.media.videoWidth===160);
     assert.deepEqual((await stat()).errors,[]);
+    const denied=await page.evaluate(async ({doc,html})=>{try{await window.__auroraRunPlayground(html,'javascript',doc,null,{'other.js':'void 0'});return '';}catch(e){return e.message;}},{doc,html:orig.html});
+    assert.match(denied,/Script adaptativo local no autorizado/);
     await page.screenshot({path:proof+'/comparison-'+mode+'-lua.png'});
     console.log('COMPARISON_ADAPTIVE_'+mode.toUpperCase()+'_EXACT_SOURCE_WORKER_RUN_OK');
  }
