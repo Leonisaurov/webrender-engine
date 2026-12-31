@@ -1,4 +1,4 @@
-import { AGDL, encode, identity, type Cmd, type Matrix, type Rect, type Segment } from './portable-display-list.ts';
+import { AGDL, AGDL2, encode, encodeV2, identity, type Cmd, type CmdV2, type FrameV2, type Matrix, type Rect, type Segment } from './portable-display-list.ts';
 
 export type Admission = { kind: 'portable'; bytes: Uint8Array } | { kind: 'legacy'; reason: string };
 const unsupported = (reason: string): never => { throw new RangeError(reason); };
@@ -83,4 +83,113 @@ export function tryEncodeRecorder(
     if (!(error instanceof RangeError)) throw error;
     return { kind: 'legacy', reason: error.message };
   }
+}
+
+/** Explicit negotiation; a V1 reader is never sent V2 bytes. No retry as V1
+ * on a V2 rejection, because that could hide a missing resource/effect. */
+export type PortableCapabilities = { versions: readonly (1|2)[]; nestedSurfaces?: boolean; linearGradients?: boolean };
+export type NegotiatedAdmission = {kind:'portable';version:1|2;bytes:Uint8Array}|{kind:'legacy';reason:string};
+export function negotiatePortableRecorder(
+  source:readonly Record<string,unknown>[],generation:number,width:number,height:number,
+  capabilities:PortableCapabilities,scratch?:Uint8Array,
+):NegotiatedAdmission {
+  if(capabilities.versions.includes(2)&&capabilities.nestedSurfaces===true&&capabilities.linearGradients===true){
+    const result=tryEncodeRecorderV2(source,generation,width,height,scratch);
+    return result.kind==='portable'?{...result,version:2}:result;
+  }
+  if(capabilities.versions.includes(1)){
+    const result=tryEncodeRecorder(source,generation,width,height,scratch);
+    return result.kind==='portable'?{...result,version:1}:result;
+  }
+  return {kind:'legacy',reason:'no compatible AGDL version and resource capabilities'};
+}
+type Snapshot = {width:number;height:number;originClean:boolean;commands:readonly Record<string,unknown>[]};
+/** The existing recorder snapshots contain normalized surface-space paths and
+ * linear-gradient endpoints. V2 carries them without lossy float32 rounding.
+ * This is bounded internal admission, not a public Canvas API implementation. */
+function tryEncodeRecorderV2(
+  source:readonly Record<string,unknown>[],generation:number,width:number,height:number,scratch?:Uint8Array,
+):Admission {
+  let totalSourceRecords=0,totalPixels=0,totalSurfaces=0;
+  const active=new Set<object>();
+  const allow=(c:Record<string,unknown>,keys:string[])=>{
+    for(const key of Object.keys(c))if(c[key]!==undefined&&!keys.includes(key))unsupported('unrepresented field: '+key);
+  };
+  const matrix=(c:Record<string,unknown>)=>c.transform===undefined?identity:c.transform as Matrix;
+  const rect=(c:Record<string,unknown>):Rect=>[c.x,c.y,c.width,c.height] as Rect;
+  const rule=(c:Record<string,unknown>):'nonzero'|'evenodd'=>{
+    if(c.fillRule===undefined||c.fillRule==='nonzero')return 'nonzero';
+    if(c.fillRule==='evenodd')return 'evenodd';
+    return unsupported('fill rule');
+  };
+  const drawing=(c:Record<string,unknown>)=>{
+    if((c.alpha!==undefined&&c.alpha!==1)||(c.compositeOperation!==undefined&&c.compositeOperation!=='source-over'))unsupported('unsupported paint state');
+  };
+  const snapshot=(c:Record<string,unknown>):Snapshot=>{
+    const s=c.__sourceSnapshot as Snapshot;
+    if(!s||typeof s!=='object'||!Array.isArray(s.commands)||s.originClean!==true)unsupported('unsupported image source or unclean snapshot');
+    if(!Number.isInteger(s.width)||!Number.isInteger(s.height)||s.width<1||s.height<1||s.width>AGDL.maxDimension||s.height>AGDL.maxDimension||s.width!==c.canvasWidth||s.height!==c.canvasHeight)unsupported('surface dimensions mismatch');
+    return s;
+  };
+  const compile=(list:readonly Record<string,unknown>[],w:number,h:number,depth:number):FrameV2=>{
+    totalSourceRecords+=list.length;totalPixels+=w*h;totalSurfaces++;
+    if(totalSourceRecords>AGDL.maxRecords||totalPixels>AGDL2.maxSurfacePixels||totalSurfaces>AGDL2.maxTotalSurfaces||depth>AGDL2.maxSurfaceDepth)unsupported('aggregate recorder surface budget');
+    if(active.has(list))unsupported('cyclic snapshot');active.add(list);
+    const commands:CmdV2[]=[],paintIds=new Map<string,number>(),surfaceIds=new Map<Snapshot,number>(),remaining=new Map<Snapshot,number>();
+    let nextId=1;
+    const id=()=>{if(nextId>AGDL.maxResources)unsupported('resource ID budget');return nextId++;};
+    for(const c of list)if(c.op==='image'){
+      const s=snapshot(c);remaining.set(s,(remaining.get(s)??0)+1);
+    }
+    const paintRef=(c:Record<string,unknown>)=>{
+      if(c.gradient!==undefined){
+        const g=c.gradient as Record<string,unknown>;
+        if(!g||typeof g!=='object')unsupported('invalid gradient');
+        allow(g,['type','args','stops']);
+        if(g.type!=='linear'||!Array.isArray(g.args)||g.args.length!==4||!Array.isArray(g.stops)||g.stops.length<1||g.stops.length>AGDL2.maxStops)unsupported('unsupported gradient geometry');
+        const args=g.args as [number,number,number,number];
+        const stops=(g.stops as Record<string,unknown>[]).map(stop=>{allow(stop,['offset','color']);return {offset:stop.offset as number,argb:opaqueColor(stop.color)};});
+        if(args.some(n=>typeof n!=='number'||!Number.isFinite(n))||stops.some(s=>!Number.isFinite(s.offset)))unsupported('gradient numbers');
+        const key='gradient:'+JSON.stringify([args,stops]);
+        let found=paintIds.get(key);if(found===undefined){found=id();paintIds.set(key,found);commands.push({op:'gradient',id:found,generation,args,stops});}
+        return {id:found,generation};
+      }
+      const argb=opaqueColor(c.color),key='color:'+argb;let found=paintIds.get(key);
+      if(found===undefined){found=id();paintIds.set(key,found);commands.push({op:'define',id:found,generation,argb});}
+      return {id:found,generation};
+    };
+    for(const c of list){
+      switch(c.op){
+        case 'save':case 'restore':allow(c,['op']);commands.push({op:c.op});break;
+        case 'clear':
+          allow(c,['op','x','y','width','height','color','transform','mode']);
+          if(c.color!=='transparent'||(c.mode!==undefined&&c.mode!=='clear'))unsupported('unsupported clear');
+          commands.push({op:'clear',rect:rect(c),matrix:matrix(c)});break;
+        case 'rect':
+          allow(c,['op','x','y','width','height','color','gradient','transform','alpha','compositeOperation']);drawing(c);
+          commands.push({op:'rect',...paintRef(c),rect:rect(c),matrix:matrix(c)});break;
+        case 'path':
+          allow(c,['op','mode','segments','fillRule','color','gradient','alpha','compositeOperation']);drawing(c);
+          if(c.mode!=='fill')unsupported('only filled paths admitted');commands.push({op:'fill',...paintRef(c),rule:rule(c),segments:c.segments as Segment[]});break;
+        case 'clip':allow(c,['op','segments','fillRule']);commands.push({op:'clip',rule:rule(c),segments:c.segments as Segment[]});break;
+        case 'image':{
+          allow(c,['op','x','y','width','height','sourceX','sourceY','sourceWidth','sourceHeight','canvasWidth','canvasHeight','alpha','transform','compositeOperation','imageSmoothingEnabled','imageSmoothingQuality','__sourceSnapshot']);
+          if(c.compositeOperation!==undefined&&c.compositeOperation!=='source-over')unsupported('unsupported image blend');
+          const s=snapshot(c);let found=surfaceIds.get(s);
+          if(found===undefined){found=id();surfaceIds.set(s,found);commands.push({op:'surface',id:found,generation,frame:compile(s.commands,s.width,s.height,depth+1)});}
+          const alpha=c.alpha===undefined?1:c.alpha as number,smooth=c.imageSmoothingEnabled===undefined?true:c.imageSmoothingEnabled;
+          const quality=c.imageSmoothingQuality===undefined?'low':c.imageSmoothingQuality;
+          if(typeof alpha!=='number'||typeof smooth!=='boolean'||!['low','medium','high'].includes(quality as string))unsupported('unsupported image paint state');
+          commands.push({op:'image',id:found,generation,source:[c.sourceX,c.sourceY,c.sourceWidth,c.sourceHeight] as Rect,dest:rect(c),matrix:matrix(c),alpha,smooth:smooth as boolean,quality:quality as 'low'|'medium'|'high'});
+          const left=remaining.get(s)!-1;remaining.set(s,left);if(left===0)commands.push({op:'release',id:found,generation});break;
+        }
+        default:unsupported('unrepresented operation: '+String(c.op));
+      }
+    }
+    for(const resourceId of paintIds.values())commands.push({op:'release',id:resourceId,generation});
+    active.delete(list);
+    return {generation,width:w,height:h,commands};
+  };
+  try{return {kind:'portable',bytes:encodeV2(compile(source,width,height,0),scratch)};}
+  catch(error){if(!(error instanceof RangeError))throw error;return {kind:'legacy',reason:error.message};}
 }
