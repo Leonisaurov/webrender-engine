@@ -5,7 +5,7 @@ const [phase,bin,bundle,outArg]=process.argv.slice(2),out=path.resolve(outArg);
 fs.mkdirSync(out,{recursive:true});
 const expectedHidden=phase==='candidate';
 const styles='<style>html,body{margin:0;background:white}form{margin:16px;width:320px}input{display:block;box-sizing:border-box;height:32px;width:120px;padding:0;border:0;margin:0;background:#d02030}#visible{background:#20b060}.override{display:block!important; background:#d02030!important}#sentinel{display:block;width:60px;height:20px;background:#2040c0}</style>';
-const visible='<input id="visible" type="text" name="q" value=""><div id="sentinel"></div>';
+const visible='<input id="visible" type="text" name="q" value=""><div id="sentinel"></div><p>Visible fixture</p>';
 const hidden='<input id="h1" type="hidden" name="metadata" value="first"><input id="h2" type="HIDDEN" name="locale" value="second"><input id="h3" type="HiDdEn" name="mode" value="third" class="override">';
 const html=extra=>'<!doctype html><meta charset="utf-8">'+styles+'<form id="f">'+extra+visible+'</form>';
 const withHidden=html(hidden),control=html('');
