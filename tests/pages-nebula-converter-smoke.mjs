@@ -25,7 +25,7 @@ try{
   // Diagnostic execution only after testing the authentic conversion failed.
   // xpcall exposes the J Error object's guest-readable message rather than
   // Lua host's opaque status 2; the original failure is still asserted.
-  await page.evaluate(code=>{const f=document.getElementById('play-lua');f.value='local __ok,__err=xpcall(function()\n'+code+'\nend,function(err) return tostring(err) end);if not __ok then print("NEBULA_STRUCTURED_ERROR",__err);error(__err,0) end';f.dispatchEvent(new Event('input',{bubbles:true}));document.getElementById('play-run').click();},result.lua);
+  await page.evaluate(code=>{const f=document.getElementById('play-lua');f.value='local __ok,__err=xpcall(function()\n'+code+'\nend,function(err) if type(err)=="table" then local n=rawget(err,string.char(1).."nom") or rawget(err,"name");local m=rawget(err,string.char(1).."msg") or rawget(err,"message");local tags={};for k,v in pairs(err) do if type(k)=="string" and type(v)=="string" and #tags<12 then tags[#tags+1]=k.."="..string.sub(v,1,500) end end;return tostring(n)..":"..tostring(m).." RAW "..table.concat(tags,"|") end;return tostring(err) end);if not __ok then print("NEBULA_STRUCTURED_ERROR",__err);error(__err,0) end';f.dispatchEvent(new Event('input',{bubbles:true}));document.getElementById('play-run').click();},result.lua);
   await wait(()=>window.__ENGINE__?.ready&&!document.getElementById('play-run').disabled);
   console.error('NEBULA_CONVERTER_STRUCTURED_ERROR',JSON.stringify((await state()).errors));
  }assert.ok(result.status.startsWith('Listo'),JSON.stringify({status:result.status,errors:result.errors}));};

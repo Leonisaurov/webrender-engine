@@ -354,7 +354,7 @@ function checkJs(program:JProgram){
     for(const [node,mark] of marks){
       if(mark==='noDeclerada')fail('Global JavaScript no convertible: '+(node as any).name,(node as any).line);
     }
-    return traducir(program,{hostAsync:true,...(requiresRegexProfile?{hostRegexProfile:"aurora-nebula-v1" as const}:{})});
+    return traducir(program,{hostAsync:true,hostFunctionScope:true,...(requiresRegexProfile?{hostRegexProfile:"aurora-nebula-v1" as const}:{})});
   }finally{GLOBALES_JS.clear();saved.forEach(n=>GLOBALES_JS.add(n));}
 }
 export function convert(source:string,from:Language,strategy:Strategy='fidelity'):{code:string,language:Language,runtime:string,strategy:Strategy,helpers?:string[]}{

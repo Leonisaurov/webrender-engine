@@ -2506,6 +2506,21 @@ function J._propFn(f, k)
   return propFunc(f, k)
 end
 
+-- Object literal prototype: bounded own-property method on J.obj. Internal
+-- bookkeeping keys are never guest-visible; undefined still counts as an own
+-- property, and an own method (including undefined) shadows the inherited one.
+function J._plainHasOwnProperty(o, k)
+  if type(o) ~= "table" or getmetatable(o) ~= OBJETO_MT then
+    return J._lanzaTypeError("hasOwnProperty requires a plain object in this profile")
+  end
+  k = J.clave(k)
+  if string.byte(k, 1) == 1 or string.byte(k, 1) == 2 then return false end
+  return rawget(o, k) ~= nil or esPresente(o, k)
+end
+function J._plainInheritedOwnMethod(o, k)
+  return getmetatable(o) == OBJETO_MT and k == "hasOwnProperty" and rawget(o,k) == nil and not esPresente(o,k)
+end
+
 --- Lectura de propiedad. `nil` lanza el TypeError de JavaScript.
 function J.prop(o, k)
   if o == nil then
@@ -2531,6 +2546,7 @@ function J.prop(o, k)
     return propFunc(o, k)
   end
   local m = getmetatable(o)
+  if J._plainInheritedOwnMethod(o,k) then return J._plainHasOwnProperty end
   if m == ARRA then
     if k == "length" then return largo(o) end
     if esIndiceNum(k) then return rawget(o, indiceNum(k)) end
@@ -3732,6 +3748,7 @@ function J.met(o, nombre)
     return v
   end
   local m = getmetatable(o)
+  if J._plainInheritedOwnMethod(o,nombre) then return J._plainHasOwnProperty end
   if m == ARRA then
     if nombre == "length" then return largo(o) end
     local f = MET_ARR[nombre]

@@ -94,6 +94,8 @@ export interface OpcionesTraduccion {
   hostAsync?: boolean;
   /** Only the two exact literal data operations of this explicit host profile. */
   hostRegexProfile?: HostRegexProfile;
+  /** Opt-in host profile: all function-local var bindings and direct function declarations are hoisted. */
+  hostFunctionScope?: boolean;
 }
 
 export interface Resultado {
@@ -109,6 +111,7 @@ export function traducir(programa: JProgram, opciones: OpcionesTraduccion = {}):
   const t = new Traductor();
   t.permiteHostAsync = opciones.hostAsync === true;
   t.hostRegexProfile=opciones.hostRegexProfile;
+  t.functionScopedHost=opciones.hostFunctionScope===true;
   t.registrarMarcas(marcarAmbitos(programa.body, t.globales,t.namedReferences,t.unboundWrites));
   t.prohibidoPrimeraPasada(programa.body);
   t.registrarNombres(programa.body);
@@ -131,6 +134,7 @@ class Traductor {
   usaHostAsync = false;
   permiteHostAsync = false;
   hostRegexProfile?:HostRegexProfile;
+  functionScopedHost=false;
   usaHostRegex=false;
   globales = new Set<object>();
   namedReferences=new Map<object,NamedFunctionReference>();
@@ -332,16 +336,22 @@ class Traductor {
 
   // Var bindings requiring a mapped name must remain function-local. Do not
   // accidentally create a renamed Lua global even in nested blocks.
-  hoistMappedVars(stats:JStat[],params:Set<string>=new Set()):Set<string>{
+  hoistMappedVars(stats:JStat[],params:Set<string>=new Set(),allFunctionLocal=false):Set<string>{
     const names=new Set<string>();const walk=(value:unknown):void=>{if(Array.isArray(value)){value.forEach(walk);return;}if(!value||typeof value!=="object")return;const node=value as Record<string,unknown>;
       if(node.k==="fn"||node.k==="class")return;
-      if(node.k==="decl"&&node.kind==="var")for(const d of node.decls as Array<{id:JPat}>){const found=new Set<string>();this.nombresDe(d.id,found);for(const n of found)if(this.needsNameMapping(n)){if(d.id.k!=="name")throw new TraductorError("var desestructurado con nombre mapeado no incluido",(node.line as number)??0);names.add(n);}}
+      if(node.k==="decl"&&node.kind==="var")for(const d of node.decls as Array<{id:JPat}>){const found=new Set<string>();this.nombresDe(d.id,found);for(const n of found)if(allFunctionLocal||this.needsNameMapping(n)){if(d.id.k!=="name")throw new TraductorError("var desestructurado con ámbito de función no incluido",(node.line as number)??0);names.add(n);}}
       for(const v of Object.values(node))walk(v);
-    };walk(stats);const local=[...names].filter(n=>!params.has(n));if(local.length)this.linea(`local ${local.map(n=>this.nombreDe(n)).join(", ")};`);return new Set([...names,...params]);
+    };walk(stats);const local=[...names].filter(n=>!params.has(n));if(allFunctionLocal)for(const n of [...names,...params])this.pistaVars.delete(n);if(local.length)this.linea(`local ${local.map(n=>this.nombreDe(n)).join(", ")};`);return new Set([...names,...params]);
   }
-  sentencias(stats: JStat[],already:Set<string>=new Set()): void {
-    const declarations=stats.flatMap((s,index)=>s.k==="fn"&&this.needsNameMapping(s.name)?[{s,index}]:[]);
+  sentencias(stats: JStat[],already:Set<string>=new Set(),allFunctionLocal=false): void {
+    const declarations=stats.flatMap((s,index)=>s.k==="fn"&&(allFunctionLocal||this.needsNameMapping(s.name))?[{s,index}]:[]);
     const direct=new Set(declarations.map(x=>x.s.fn)),names=new Set(declarations.map(x=>x.s.name));
+    if(allFunctionLocal){
+      const directStatements=new Set(declarations.map(x=>x.s));
+      const walk=(v:unknown):void=>{if(Array.isArray(v)){v.forEach(walk);return;}if(!v||typeof v!=="object")return;const n=v as Record<string,unknown>;
+        if(n.k==="fn"){if("fn" in n&&!directStatements.has(v as Extract<JStat,{k:"fn"}>))throw new TraductorError("declaración de función dentro de bloque no incluida en el perfil",Number(n.line)||0);return;}
+        if(n.k==="class")return;for(const x of Object.values(n))walk(x);};walk(stats);for(const n of names)this.pistaVars.delete(n);
+    }
     if(names.size!==declarations.length)throw new TraductorError("declaración de función mapeada duplicada no incluida",declarations[0].s.line);
     // Lift the common safe mapped declarations (including $/$all) before
     // direct uses. Lua lexical locals do not exist before their declarations;
@@ -723,7 +733,10 @@ class Traductor {
       this.linea(`if not (${k} < J.largo(${arr})) then break; end;`);
       const item = `${arr}[${k}]`;
       if (s.left.k === "decl") {
-        this.desarma(s.left.decls[0].id, item, "local", false, null);
+        if(this.functionScopedHost&&s.left.kind==="var"){
+          const id=s.left.decls[0].id;if(id.k!=="name")throw new TraductorError("var desestructurado de bucle no incluido",s.line);
+          this.pistaVars.delete(id.name);this.linea(`${this.nombreDe(id.name)} = ${item};`);
+        }else this.desarma(s.left.decls[0].id, item, "local", false, null);
       } else {
         // `for (o of [1])` reescribe `o` con un elemento del arreglo, y su tipo
         // deja de ser el que tenía: si se quedaba en `obj`, un `o.p12` después
@@ -750,7 +763,10 @@ class Traductor {
     this.nivel++;
     const item = `${coleccion}[${i}]`;
     if (s.left.k === "decl") {
-      this.desarma(s.left.decls[0].id, item, "local", false, null);
+      if(this.functionScopedHost&&s.left.kind==="var"){
+          const id=s.left.decls[0].id;if(id.k!=="name")throw new TraductorError("var desestructurado de bucle no incluido",s.line);
+          this.pistaVars.delete(id.name);this.linea(`${this.nombreDe(id.name)} = ${item};`);
+        }else this.desarma(s.left.decls[0].id, item, "local", false, null);
     } else {
       const destino = (s.left as Extract<JStat, { k: "expr" }>).e;
       this.olvidaPista(destino);
@@ -996,7 +1012,7 @@ class Traductor {
       if (esVar && d.id.k === "name") {
         // `var` es de función: se declaró arriba, aquí sólo se asigna.
         const nombre = this.nombreDe(d.id.name);
-        if(!d.init&&this.needsNameMapping(d.id.name))continue;
+        if(!d.init&&(this.functionScopedHost||this.needsNameMapping(d.id.name)))continue;
         const valor = d.init ? this.conNombre(d.init, d.id.name) : "nil";
         this.linea(`${nombre} = ${valor};`);
         if (d.init) this.apuntaPista(d.id.name, d.init);
@@ -1201,7 +1217,7 @@ class Traductor {
     for (const t of binds) this.desarma(t.pat, t.tmp, "local", false, null);
     if (fn.body instanceof Array) {
       const paramNames=new Set<string>();for(const p of fn.params)this.nombresDe(p,paramNames);
-      this.sentencias(fn.body,this.hoistMappedVars(fn.body,paramNames));
+      this.sentencias(fn.body,this.hoistMappedVars(fn.body,paramNames,this.functionScopedHost),this.functionScopedHost);
       // Una función de JavaScript SIEMPRE devuelve un valor: `undefined` si el
       // cuerpo termina sin `return`. En Lua un cuerpo que termina sin `return`
       // devuelve CERO valores, así que `console.log(f())` imprimía una línea
