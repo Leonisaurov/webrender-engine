@@ -1131,6 +1131,45 @@ public final class QuickJsInstrumentation extends Instrumentation {
             View surface = findView(browserActivity.getWindow().getDecorView(),
                     "Native Android Canvas surface", View.class);
             if (surface == null) throw new AssertionError("Aurora Canvas surface is missing");
+            String domTokenListUrl = "http://127.0.0.1:4174/js1d-dom-token-list.html";
+            runOnMainSync(() -> { address.setText(domTokenListUrl); load.performClick(); });
+            activityStatus = waitForStatus(status, "Aurora rendered " + domTokenListUrl, 120);
+            assertEquals("Aurora rendered " + domTokenListUrl, activityStatus);
+            if (!waitForSurfaceText(surface, "CLASSLIST_READY", 20)) {
+                throw new AssertionError("JS-1D DOMTokenList native input fixture did not become ready: " + surfaceTextSummary(surface));
+            }
+            long domTokenInputTime = android.os.SystemClock.uptimeMillis();
+            dispatchTouch(surface, domTokenInputTime, domTokenInputTime, MotionEvent.ACTION_DOWN, 40, 25);
+            dispatchTouch(surface, domTokenInputTime, domTokenInputTime + 1, MotionEvent.ACTION_UP, 40, 25);
+            String domTokenResult = "JS1D_NATIVE_CLASSLIST:hit:promise,microtask:";
+            if (!waitForSurfaceText(surface, domTokenResult, 20)) {
+                throw new AssertionError("JS-1D native trusted input, shared DOMTokenList, callback exception and job/timer delivery failed: " + surfaceTextSummary(surface));
+            }
+            result.putString("js1dDomTokenList", "JS1D_NATIVE_DOM_TOKEN_LIST_OK trusted-input class-mutation callback-exception promise-microtask timer");
+            result.putString("js1dAndroidBenchmark", surfaceTextSummary(surface));
+            phase("js1d-dom-token-list-complete");
+            String staleSourceUrl = "http://127.0.0.1:4174/js1d-stale-source.html";
+            String replacementUrl = "http://127.0.0.1:4174/js1d-replacement.html";
+            runOnMainSync(() -> { address.setText(staleSourceUrl); load.performClick(); });
+            activityStatus = waitForStatus(status, "Aurora rendered " + staleSourceUrl, 120);
+            assertEquals("Aurora rendered " + staleSourceUrl, activityStatus);
+            if (!waitForSurfaceText(surface, "JS1D_STALE_SOURCE_READY", 20)) {
+                throw new AssertionError("JS-1D stale-source lifecycle fixture did not become ready: " + surfaceTextSummary(surface));
+            }
+            runOnMainSync(() -> { address.setText(replacementUrl); load.performClick(); });
+            activityStatus = waitForStatus(status, "Aurora rendered " + replacementUrl, 120);
+            assertEquals("Aurora rendered " + replacementUrl, activityStatus);
+            if (!waitForSurfaceText(surface, "JS1D_NEW_CALLBACK_OK", 20)) {
+                throw new AssertionError("JS-1D replacement guest callback did not run: " + surfaceTextSummary(surface));
+            }
+            SystemClock.sleep(1_650);
+            String replacementSummary = surfaceTextSummary(surface);
+            if (!replacementSummary.contains("JS1D_NEW_CALLBACK_OK") || replacementSummary.contains("JS1D_STALE_CALLBACK_RAN")) {
+                throw new AssertionError("A stale document callback crossed into the replacement page: " + replacementSummary);
+            }
+            result.putString("js1dAndroidLifecycle", "JS1D_DOCUMENT_REPLACEMENT_OK new-guest-callback-ran stale-timeout-suppressed");
+            result.putString("js1dAndroidReplacementEvidence", replacementSummary);
+            phase("js1d-document-replacement-complete");
             phase("activity-visibility-start");
             runOnMainSync(() -> callActivityOnPause(browserActivity));
             boolean activityHidden = waitForSurfaceText(surface,

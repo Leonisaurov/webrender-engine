@@ -1,0 +1,68 @@
+import assert from 'node:assert/strict';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import pw from './cdp.mjs';
+
+const base = process.env.BASE_URL || 'http://127.0.0.1:3000';
+const browser = await pw.chromium.launch({ args: ['--no-sandbox'] });
+const page = await browser.newPage({ viewport: { width: 1024, height: 768 }, deviceScaleFactor: 1 });
+try {
+  await page.goto(`${base}/?vw=1024&vh=768`, { waitUntil: 'domcontentloaded', timeout: 60000 });
+  await page.waitForFunction(() => window.__ENGINE__?.ready === true, null, { timeout: 60000 });
+  await page.evaluate(() => window.__ENGINE__.scriptRuntime.evalScript(`(() => {
+    const button=document.createElement('button'); button.textContent='JS1D_INPUT_READY';
+    button.style.cssText='position:fixed;left:10px;top:10px;width:120px;height:40px;z-index:9999';
+    document.body.appendChild(button); globalThis.__js1dOrder=[]; globalThis.__js1dResult='pending';
+    button.addEventListener('click',()=>{button.classList.add('trusted-hit'); Promise.resolve().then(()=>__js1dOrder.push('promise'));
+      queueMicrotask(()=>__js1dOrder.push('microtask')); setTimeout(()=>{__js1dResult=JSON.stringify({className:button.className,order:__js1dOrder});},0);
+      throw new Error('JS1D expected callback diagnostic');},{once:true});
+  })()`));
+  const point = await page.evaluate(() => { const e=window.__ENGINE__,rect=e.canvas.getBoundingClientRect(); return {x:rect.left+30*rect.width/e.viewport.width,y:rect.top+25*rect.height/e.viewport.height}; });
+  await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...point, button: 'left', clickCount: 1 });
+  await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...point, button: 'left', clickCount: 1 });
+  let lifecycle = 'pending';
+  for (let attempt = 0; attempt < 40 && lifecycle === 'pending'; attempt++) {
+    await page.waitForTimeout(25);
+    lifecycle = await page.evaluate(() => window.__ENGINE__.scriptRuntime.evalScript('globalThis.__js1dResult'));
+  }
+  assert.notEqual(lifecycle, 'pending', 'trusted host input should reach the guest listener and timer');
+  assert.deepEqual(JSON.parse(lifecycle), { className: 'trusted-hit', order: ['promise', 'microtask'] });
+  const measured = await page.evaluate(() => {
+    const runtime = window.__ENGINE__.scriptRuntime;
+    const semantics = JSON.parse(runtime.evalScript(`(() => {
+      const el=document.createElement('div'); document.body.appendChild(el); el.classList.value='seed';
+      const list=el.classList, same=list===el.classList; list.add('one','two');
+      const before=[list.value,list[1],list.item(2),[...list].join(','),Object.prototype.toString.call(list)];
+      const seen=[]; list.forEach((token,index,owner)=>seen.push([token,index,owner===list]));
+      const replaced=list.replace('two','three'), toggled=list.toggle('one',false);
+      el.setAttribute('class','external'); const live=list.value; el.remove();
+      JSON.stringify({same,before,seen,replaced,toggled,live});
+    })()`));
+    const samples=[];
+    const benchmark=runtime.evalScript(`(() => {
+      const el=document.createElement('div'); document.body.appendChild(el); const list=el.classList;
+      const samples=[]; for(let batch=0;batch<9;batch++){const start=performance.now();
+        for(let i=0;i<80;i++){list.toggle('js1d-bench',Boolean(i&1)); el.getBoundingClientRect();}
+        samples.push(performance.now()-start);
+      } el.remove(); return JSON.stringify(samples);
+    })()`);
+    samples.push(...JSON.parse(benchmark));
+    return { semantics, samples, engineReady: window.__ENGINE__.ready, wasmPath: '/engine-wasm/quickjs.wasm' };
+  });
+  assert.equal(measured.engineReady, true);
+  assert.equal(measured.semantics.same, true);
+  assert.deepEqual(measured.semantics.before, ['seed one two', 'one', 'two', 'seed,one,two', '[object DOMTokenList]']);
+  assert.equal(measured.semantics.seen.every((row) => row[2]), true);
+  assert.equal(measured.semantics.replaced, true);
+  assert.equal(measured.semantics.toggled, false);
+  assert.equal(measured.semantics.live, 'external');
+  const sorted = [...measured.samples].sort((a, b) => a - b);
+  const summary = { schemaVersion: 1, sourceSha: process.env.JS1D_SOURCE_SHA ?? 'unrecorded', runtimeLayer: 'production RenderEngine + configured QuickJS WASM page guest',
+    wasmSha256: process.env.JS1D_WASM_SHA256 ?? 'unrecorded', viewport: [1024, 768], dpr: 1,
+    iterationsPerSample: 80, samples: measured.samples, p50Ms: sorted[4], p95Ms: sorted[8], coldSampleMs: measured.samples[0] };
+  const output = process.env.JS1D_BENCHMARK_OUTPUT ?? 'artifacts/js-fidelity/js1d/web-production-benchmark.json';
+  mkdirSync(output.slice(0, output.lastIndexOf('/')), { recursive: true });
+  writeFileSync(output, JSON.stringify(summary, null, 2) + '\n');
+  console.log(`JS1D_WEB_PRODUCTION_OK vectors=6 trustedInput=1 promiseMicrotaskTimer=1 benchmarkSamples=${measured.samples.length} p50Ms=${summary.p50Ms.toFixed(3)} p95Ms=${summary.p95Ms.toFixed(3)}`);
+} finally {
+  await browser.close();
+}

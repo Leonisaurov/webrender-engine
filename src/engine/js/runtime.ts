@@ -23,6 +23,7 @@ import {
   observeMutations, MutationRecordSnapshot, takeMutationRecords,
 } from '../dom/mutation';
 import { SELECTION_API_SOURCE } from './selection';
+import { dispatchDomTokenList, DOM_TOKEN_LIST_GUEST_FACADE_SOURCE } from './shared/dom-token-list';
 import { NODE_TRAVERSAL_API_SOURCE } from './traversal';
 import { DOM_MATRIX_API_SOURCE } from './geometry';
 import { ClientRectGeometry, DEFAULT_GEOMETRY_BUDGET, createGeometryBudgetContext, type GeometryBudget } from '../layout/client-rects';
@@ -959,12 +960,12 @@ export class ScriptRuntime {
       // must be immediately visible through this already-held object.
       const classListTarget = ctx.newObject();
       ctx.defineProp(classListTarget, 'value', {
-        get: () => ctx.newString(node.classList.value),
-        set: (v) => { node.classList.value = ctx.getString(v); return undefined; },
+        get: () => ctx.newString(dispatchDomTokenList(node, { kind: 'get', key: 'value' }) as string),
+        set: (v) => { dispatchDomTokenList(node, { kind: 'set', key: 'value', value: ctx.getString(v) }); return undefined; },
         enumerable: true, configurable: true,
       });
       ctx.defineProp(classListTarget, 'length', {
-        get: () => ctx.newNumber(node.classList.length),
+        get: () => ctx.newNumber(dispatchDomTokenList(node, { kind: 'get', key: 'length' }) as number),
         set: undefined, enumerable: true, configurable: true,
       });
       const clMethod = (name: string, fn: (...args: QuickJSHandle[]) => any) => {
@@ -980,23 +981,23 @@ export class ScriptRuntime {
         h.dispose();
       };
       clMethod('add', (...args) => {
-        node.classList.add(...args.map(a => ctx.getString(a)));
+        dispatchDomTokenList(node, { kind: 'call', method: 'add', args: args.map(a => ctx.getString(a)) });
         return ctx.undefined;
       });
       clMethod('remove', (...args) => {
-        node.classList.remove(...args.map(a => ctx.getString(a)));
+        dispatchDomTokenList(node, { kind: 'call', method: 'remove', args: args.map(a => ctx.getString(a)) });
         return ctx.undefined;
       });
       clMethod('toggle', (...args) => {
         const token = ctx.getString(args[0]);
         const force = args.length > 1 && args[1] !== undefined && ctx.typeof(args[1]) !== 'undefined'
           ? this.toBoolean(args[1]) : undefined;
-        return node.classList.toggle(token, force as any) ? ctx.true : ctx.false;
+        return dispatchDomTokenList(node, { kind: 'call', method: 'toggle', args: [token, force] }) ? ctx.true : ctx.false;
       });
-      clMethod('contains', (...args) => node.classList.contains(ctx.getString(args[0])) ? ctx.true : ctx.false);
-      clMethod('replace', (...args) => node.classList.replace(ctx.getString(args[0]), ctx.getString(args[1])) ? ctx.true : ctx.false);
+      clMethod('contains', (...args) => dispatchDomTokenList(node, { kind: 'call', method: 'contains', args: [ctx.getString(args[0])] }) ? ctx.true : ctx.false);
+      clMethod('replace', (...args) => dispatchDomTokenList(node, { kind: 'call', method: 'replace', args: [ctx.getString(args[0]), ctx.getString(args[1])] }) ? ctx.true : ctx.false);
       clMethod('item', (...args) => {
-        const t = node.classList.item(ctx.getNumber(args[0]));
+        const t = dispatchDomTokenList(node, { kind: 'call', method: 'item', args: [ctx.getNumber(args[0])] }) as string | null;
         return t === null ? ctx.null : ctx.newString(t);
       });
       clMethod('forEach', (...args) => {
@@ -1006,9 +1007,9 @@ export class ScriptRuntime {
         const owner = this.wrapNode(node);
         const target = ctx.getProp(owner, 'classList');
         owner.dispose();
-        const length = node.classList.length;
+        const length = dispatchDomTokenList(node, { kind: 'get', key: 'length' }) as number;
         for (let i = 0; i < length; i++) {
-          const value = ctx.newString(node.classList.item(i) ?? '');
+          const value = ctx.newString((dispatchDomTokenList(node, { kind: 'call', method: 'item', args: [i] }) as string | null) ?? '');
           const index = ctx.newNumber(i);
           this.callFunction(callback, thisArg, [value, index, target]);
           value.dispose(); index.dispose();
@@ -1016,7 +1017,7 @@ export class ScriptRuntime {
         target.dispose();
         return ctx.undefined;
       });
-      clMethod('toString', () => ctx.newString(node.classList.value));
+      clMethod('toString', () => ctx.newString(dispatchDomTokenList(node, { kind: 'get', key: 'value' }) as string));
       if (this.domProxyFactories) {
         const factory = ctx.getProp(this.domProxyFactories, 'classList');
         const proxy = ctx.unwrapResult(ctx.callFunction(factory, ctx.undefined, [classListTarget]));
@@ -1741,7 +1742,7 @@ export class ScriptRuntime {
     // Guest-side Proxy traps keep DOMStringMap and DOMTokenList properties
     // live while delegating reads and writes to the engine's node wrappers.
     this.taskStartTime = performance.now();
-    const factories = ctx.evalCode(`({
+    const factories = ctx.evalCode(`${DOM_TOKEN_LIST_GUEST_FACADE_SOURCE}\n({
       dataset(el) {
         const toAttr = key => 'data-' + String(key).replace(/[A-Z]/g, c => '-' + c.toLowerCase());
         const toKey = attr => attr.slice(5).replace(/-([a-z])/g, (_m, c) => c.toUpperCase());
@@ -1776,47 +1777,11 @@ export class ScriptRuntime {
         });
       },
       classList(list) {
-        let proxy;
-        proxy = new Proxy(list, {
-          get(target, key) {
-            if (key === Symbol.toStringTag) return 'DOMTokenList';
-            if (key === Symbol.iterator) return function* () {
-              for (let i = 0; i < target.length; i++) yield target.item(i);
-            };
-            if (key === 'entries') return function* () {
-              for (let i = 0; i < target.length; i++) yield [i, target.item(i)];
-            };
-            if (key === 'keys') return function* () {
-              for (let i = 0; i < target.length; i++) yield i;
-            };
-            if (key === 'values') return function* () {
-              for (let i = 0; i < target.length; i++) yield target.item(i);
-            };
-            if (key === 'forEach') return (callback, thisArg) => {
-              for (let i = 0; i < target.length; i++) callback.call(thisArg, target.item(i), i, proxy);
-            };
-            if (typeof key === 'string' && /^(0|[1-9]\\d*)$/.test(key)) {
-              const index = Number(key);
-              return index < target.length ? target.item(index) : undefined;
-            }
-            return Reflect.get(target, key, target);
-          },
-          has(target, key) {
-            if (typeof key === 'string' && /^(0|[1-9]\\d*)$/.test(key)) return Number(key) < target.length;
-            return Reflect.has(target, key);
-          },
-          ownKeys(target) {
-            return [...Array.from({ length: target.length }, (_v, i) => String(i)), ...Reflect.ownKeys(target)];
-          },
-          getOwnPropertyDescriptor(target, key) {
-            if (typeof key === 'string' && /^(0|[1-9]\\d*)$/.test(key)) {
-              const index = Number(key);
-              if (index < target.length) return { configurable: true, enumerable: true, value: target.item(index), writable: false };
-            }
-            return Reflect.getOwnPropertyDescriptor(target, key);
-          }
-        });
-        return proxy;
+        return createAuroraDomTokenList(list, {
+          get: key => Reflect.get(list, key, list),
+          set: value => Reflect.set(list, 'value', value, list),
+          call: (method, args) => Reflect.get(list, method, list)(...args),
+        }, { iterableHelpers: true, reflectTarget: true });
       }
     })`, '<aurora-live-dom-collections>');
     this.domProxyFactories = ctx.unwrapResult(factories);

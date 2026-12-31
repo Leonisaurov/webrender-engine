@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Aurora JS-1D paired runtime benchmark record",
+  "type": "object",
+  "required": ["schemaVersion", "sourceSha", "runtime", "platform", "route", "workload", "samples", "resourceCounts", "qualification"],
+  "properties": {
+    "schemaVersion": {"const": 1},
+    "sourceSha": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+    "runtime": {"type": "object", "required": ["enginePin", "artifactSha256"], "properties": {"enginePin": {"type": "string"}, "artifactSha256": {"type": "string"}}},
+    "platform": {"enum": ["web-wasm", "android-native"]},
+    "route": {"enum": ["legacy", "shared"]},
+    "workload": {"type": "object", "required": ["name", "iterations", "inputFixtureSha256"]},
+    "samples": {"type": "object", "required": ["coldMs", "warmMs", "p50Ms", "p95Ms", "rawMs"]},
+    "resourceCounts": {"type": "object", "required": ["liveGuestReferencesBefore", "liveGuestReferencesAfter", "liveSchedulerRegistrationsBefore", "liveSchedulerRegistrationsAfter"]},
+    "qualification": {"type": "object", "required": ["verified", "notes"], "properties": {"verified": {"type": "boolean"}, "notes": {"type": "array", "items": {"type": "string"}}}}
+  }
+}

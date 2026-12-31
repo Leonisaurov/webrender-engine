@@ -1,0 +1,125 @@
+name: JS-1D shared bindings and portable ABI
+
+on:
+  push:
+    branches: [consolidation/js-fidelity]
+    paths:
+      - '.github/workflows/js1d-shared-foundation.yml'
+      - 'src/engine/js/shared/**'
+      - 'src/engine/js/runtime.ts'
+      - 'android/engine/guest-runtime.ts'
+      - 'experiments/js1d/**'
+      - 'tests/js1d-dom-token-list.mjs'
+      - 'package.json'
+      - 'bun.lock'
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/js1d-shared-foundation.yml'
+      - 'src/engine/js/shared/**'
+      - 'src/engine/js/runtime.ts'
+      - 'android/engine/guest-runtime.ts'
+      - 'experiments/js1d/**'
+      - 'tests/js1d-dom-token-list.mjs'
+      - 'package.json'
+      - 'bun.lock'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: js1d-shared-foundation-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  contracts-and-web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: browser-actions/setup-chrome@v2
+        id: chrome
+        with:
+          chrome-version: 158.0.8127.88
+      - run: bun install --frozen-lockfile
+      - run: node scripts/validate-js-fidelity-inventory.mjs
+      - run: npm run typecheck
+      - run: npm run test:js1d-dom-token-list
+      - run: npm run test:android-guest-runtime
+      - name: Build and measure the qualified legacy WASM baseline
+        run: |
+          git fetch origin 9170dbec0534d3f5959b0bdd0a02389f045c8935
+          git worktree add --detach "$RUNNER_TEMP/js1d-baseline" 9170dbec0534d3f5959b0bdd0a02389f045c8935
+          cd "$RUNNER_TEMP/js1d-baseline"
+          bun install --frozen-lockfile
+          npm run build
+          baseline_wasm_sha=$(sha256sum dist/engine-wasm/quickjs.wasm | cut -d' ' -f1)
+          node scripts/serve.mjs --port 3001 --dir dist > "$RUNNER_TEMP/js1d-baseline-server.log" 2>&1 &
+          for attempt in $(seq 1 30); do curl -fsS http://127.0.0.1:3001/ >/dev/null && break; sleep 1; done
+          cd "$GITHUB_WORKSPACE"
+          mkdir -p artifacts/js-fidelity/js1d
+          BASE_URL=http://127.0.0.1:3001 JS1D_SOURCE_SHA=9170dbec0534d3f5959b0bdd0a02389f045c8935 JS1D_WASM_SHA256="$baseline_wasm_sha" \
+            JS1D_BENCHMARK_OUTPUT=artifacts/js-fidelity/js1d/web-baseline.json CHROMIUM_PATH="${{ steps.chrome.outputs.chrome-path }}" \
+            node tests/js1d-production-web.mjs
+      - run: npm run build
+      - name: Measure the shared WASM candidate
+        run: |
+          candidate_wasm_sha=$(sha256sum dist/engine-wasm/quickjs.wasm | cut -d' ' -f1)
+          node scripts/serve.mjs --port 3000 --dir dist > "$RUNNER_TEMP/js1d-candidate-server.log" 2>&1 &
+          for attempt in $(seq 1 30); do curl -fsS http://127.0.0.1:3000/ >/dev/null && break; sleep 1; done
+          JS1D_SOURCE_SHA="$GITHUB_SHA" JS1D_WASM_SHA256="$candidate_wasm_sha" \
+            JS1D_BENCHMARK_OUTPUT=artifacts/js-fidelity/js1d/web-candidate.json CHROMIUM_PATH="${{ steps.chrome.outputs.chrome-path }}" \
+            node tests/js1d-production-web.mjs
+          node --input-type=module -e 'import{readFileSync,writeFileSync}from"node:fs";const baseline=JSON.parse(readFileSync("artifacts/js-fidelity/js1d/web-baseline.json")),candidate=JSON.parse(readFileSync("artifacts/js-fidelity/js1d/web-candidate.json"));const ratio=(a,b)=>b/a-1;const report={schemaVersion:1,baselineSha:baseline.sourceSha,candidateSha:candidate.sourceSha,chromium:"Chrome for Testing 158.0.8127.88 revision 1727472",workload:"80 DOMTokenList toggle + getBoundingClientRect operations per batch",baseline:{p50Ms:baseline.p50Ms,p95Ms:baseline.p95Ms,raw:baseline.samples,wasmSha256:baseline.wasmSha256},candidate:{p50Ms:candidate.p50Ms,p95Ms:candidate.p95Ms,raw:candidate.samples,wasmSha256:candidate.wasmSha256},delta:{p50:ratio(baseline.p50Ms,candidate.p50Ms),p95:ratio(baseline.p95Ms,candidate.p95Ms)},pairedOnSameRunner:true};writeFileSync("artifacts/js-fidelity/js1d/web-paired-benchmark.json",JSON.stringify(report,null,2)+"\n")'
+      - run: npm run test:features
+        env:
+          CHROMIUM_PATH: ${{ steps.chrome.outputs.chrome-path }}
+      - run: npm run test:interactions
+        env:
+          CHROMIUM_PATH: ${{ steps.chrome.outputs.chrome-path }}
+      - name: Record candidate and artifact identities
+        run: |
+          mkdir -p artifacts/js-fidelity/js1d
+          node --input-type=module -e 'import{createHash}from"node:crypto";import{readFileSync,writeFileSync}from"node:fs";const p="dist/engine-wasm/quickjs.wasm",b=readFileSync(p);writeFileSync("artifacts/js-fidelity/js1d/web-candidate.json",JSON.stringify({schemaVersion:1,checkedOutSha:process.env.GITHUB_SHA,wasmPath:p,wasmBytes:b.length,wasmSha256:createHash("sha256").update(b).digest("hex"),node:process.version,platform:process.platform,arch:process.arch},null,2)+"\n")'
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: js1d-web-${{ github.sha }}
+          path: artifacts/js-fidelity/js1d/
+          if-no-files-found: warn
+
+  portable-abi:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: 4.0.10
+      - name: Fetch exact engine sources
+        run: |
+          git clone --filter=blob:none https://github.com/bellard/quickjs.git "$RUNNER_TEMP/quickjs"
+          git -C "$RUNNER_TEMP/quickjs" fetch --depth=1 origin f1139494d18a2053630c5ed3384a42bb70db3c53
+          git -C "$RUNNER_TEMP/quickjs" checkout --detach f1139494d18a2053630c5ed3384a42bb70db3c53
+          git clone --filter=blob:none https://github.com/quickjs-ng/quickjs.git "$RUNNER_TEMP/quickjs-ng"
+          git -C "$RUNNER_TEMP/quickjs-ng" fetch --depth=1 origin 6ec23107805f2bec02cd06d70eceee037c6095b9
+          git -C "$RUNNER_TEMP/quickjs-ng" checkout --detach 6ec23107805f2bec02cd06d70eceee037c6095b9
+      - name: Compile and execute native and WebAssembly prototypes
+        run: |
+          mkdir -p artifacts/js-fidelity/js1d/portable-abi
+          QJS_SOURCE_DIR="$RUNNER_TEMP/quickjs" QJS_NG_SOURCE_DIR="$RUNNER_TEMP/quickjs-ng" \
+            experiments/js1d/portable-quickjs-abi/build-and-run.sh artifacts/js-fidelity/js1d/portable-abi
+          cc --version > artifacts/js-fidelity/js1d/portable-abi/native-compiler.txt
+          emcc --version > artifacts/js-fidelity/js1d/portable-abi/wasm-compiler.txt
+          printf '{"schemaVersion":1,"candidateSha":"%s","quickjs":"f1139494d18a2053630c5ed3384a42bb70db3c53","quickjsNg":"6ec23107805f2bec02cd06d70eceee037c6095b9","nativeQuickjs":"passed","nativeQuickjsNg":"passed","wasmQuickjs":"passed","wasmQuickjsNg":"passed"}\n' "$GITHUB_SHA" > artifacts/js-fidelity/js1d/portable-abi/results.json
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: js1d-portable-abi-${{ github.sha }}
+          path: artifacts/js-fidelity/js1d/portable-abi/
+          if-no-files-found: error
