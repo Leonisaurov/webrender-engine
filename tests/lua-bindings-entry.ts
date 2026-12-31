@@ -34,7 +34,7 @@ const knownTypes = new Set<WebIDLTypeName>([
   'sequence<DOMRectReadOnly>', 'sequence<DOMString>', 'sequence<sequence<DOMString>>',
 ]);
 const argumentTypes = new Set<WebIDLTypeName>([
-  'WebGLArgument',
+  'WebGLArgument','WebGPUResource',
   'AudioNode','AudioBuffer?','AudioPCMBytes',
   'HostRegexText',
   'Base64LoopText',
