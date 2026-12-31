@@ -1,3 +1,4 @@
+import {convertAudioBundle} from './audio-profile.ts';
 import {hasAdaptiveManifestProfile,translateAdaptiveManifest} from './adaptive-profile.ts';
 import {parseMediaBundle,type JsBundleEntry} from './media-bundle.ts';
 // Browser-side compilation only; no dynamic eval or page execution.
@@ -445,6 +446,7 @@ export function convertLuaBundle(entries:LuaBundleEntry[]):{code:string,language
 }
 
 export function convertJsBundle(entries:JsBundleEntry[]){
+  if(entries?.[0]?.path==='audio-fixture.js')return convertAudioBundle(entries);
   const program=parseMediaBundle(entries),result=checkJs(program,true);
   const code='-- Seis tonos: paquete MSE original; el bucle Base64 demostrado usa un decodificador nativo de bytes exactos.\n'+(result.requiereAsync?'J.installAuroraAsyncHost()\n':'')+result.lua;
   if(code.length>RESULT_LIMIT||/<\/script\b/i.test(code))fail('Salida MSE excede límite.');

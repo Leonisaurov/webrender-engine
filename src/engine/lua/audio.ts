@@ -29,8 +29,8 @@ export class LuaAudioState {
     });
     return r;
   }
-  invoke(id:number,method:string,args:unknown[]=[],bytes?:Uint8Array<ArrayBuffer>){return this.registry().invoke(id,method,args,bytes);}
-  array(id:number,method:string,args:unknown[]=[]){return this.registry().array(id,method,args);}
+  invoke(id:number,method:string,args:unknown[]=[],bytes?:Uint8Array<ArrayBuffer>){try{return this.registry().invoke(id,method,args,bytes);}catch(error){const e=error as Error;if(e?.name&&e.name!=='Error')throw new Error(e.name+': '+e.message);throw error;}}
+  array(id:number,method:string,args:unknown[]=[]){try{return this.registry().array(id,method,args);}catch(error){const e=error as Error;if(e?.name&&e.name!=='Error')throw new Error(e.name+': '+e.message);throw error;}}
   asyncInvoke(id:number,method:string,args:unknown[]=[],bytes?:Uint8Array<ArrayBuffer>){return this.registry().asyncInvoke(id,method,args,bytes);}
   available(){this.assertActive();return !!this.engine.media?.audio?.available;}
   createOffline(channels:number,length:number,sampleRate:number){

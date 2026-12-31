@@ -53,6 +53,8 @@ jobs:
           set -o pipefail
           node tests/lua-bindings.mjs 2>&1 | tee artifacts/native-lua-audio/idl.log
           node tests/pages-native-lua-audio-smoke.mjs 2>&1 | tee artifacts/native-lua-audio/log.txt
+          node tests/pages-audio-converter-smoke.mjs 2>&1 | tee artifacts/native-lua-audio/converter.log
+          node tests/pages-comparison-copy-smoke.mjs
           node tests/pages-native-lua-mediastreams-smoke.mjs
           node tests/pages-native-lua-texttracks-smoke.mjs
       - if: always()

@@ -89,21 +89,22 @@ export async function buildComparisonInventory(available,labels,base,dist='dist'
      entry.status='copy';entry.note='Copia editable del reproductor y rutas originales. Fidelidad admite manifiestos HLS/DASH acotados, Fetch y XHR binarios, MediaSource y eventos nativos; Legible todavía no admite este programa.';
      entry.project={html:html.slice(0,m.index)+SCRIPT_SLOT+html.slice(m.index+m[0].length),css:'',lua:'',javascript:code,language:'javascript',runtime:'plain',strategy:'original',comparison:path,externalScript:script};
    }
-   else if(path==='target/media-test/mse.html'){
+   else if(path==='target/media-test/mse.html'||path==='target/media-test/audio.html'){
+     const audio=path==='target/media-test/audio.html',fixturePath=audio?'audio-fixture.js':'mse-fixture.js';
      const matches=[...html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script\s*>/gi)];
      if(matches.length!==2||model.scripts.length!==2||model.outside.length||html.includes('<!-- AURORA_COMPARISON_BUNDLE_'))throw new Error('MSE source declaration shape changed.');
      const external=model.scripts[0],inline=model.scripts[1];
-     if(Object.keys(external.attrs).length!==1||external.attrs.src!=='mse-fixture.js'||external.body!==''||Object.keys(inline.attrs).length||matches[1][1]!==inline.body)throw new Error('MSE script declaration changed.');
-     const ref=staticLocal('mse-fixture.js',path,base);if(!ref)throw new Error('MSE fixture source path invalid.');
+     if(Object.keys(external.attrs).length!==1||external.attrs.src!==fixturePath||external.body!==''||Object.keys(inline.attrs).length||matches[1][1]!==inline.body)throw new Error('MSE script declaration changed.');
+     const ref=staticLocal(fixturePath,path,base);if(!ref)throw new Error('MSE fixture source path invalid.');
      const fixture=await readFile(dist+'/'+ref,'utf8'),bundle=[
-       {kind:'js-external',path:'mse-fixture.js',source:fixture,slot:'<!-- AURORA_COMPARISON_BUNDLE_0 -->'},
+       {kind:'js-external',path:fixturePath,source:fixture,slot:'<!-- AURORA_COMPARISON_BUNDLE_0 -->'},
        {kind:'js-inline',source:inline.body,slot:'<!-- AURORA_COMPARISON_BUNDLE_1 -->'}
      ];
      let result='',offset=0;
      for(let i=0;i<2;i++){result+=html.slice(offset,matches[i].index)+bundle[i].slot;offset=matches[i].index+matches[i][0].length;}
      result+=html.slice(offset);
-     entry.status='copy';entry.note='Copia editable de fixture binario y script MSE, conserva su orden. Fidelidad usa MediaSource real y bytes exactos; Legible todavía no admite estos objetos.';
-     entry.project={html:result,css:'',lua:'',javascript:fixture,language:'javascript',runtime:'plain',strategy:'original',comparison:path,bundle};
+     entry.status='copy';entry.note=audio?'Código Web Audio editable; fixture de datos original de solo lectura. Fidelidad conserva los bytes y usa audio nativo; Legible aún no admite estos objetos.':'Copia editable de fixture binario y script MSE, conserva su orden. Fidelidad usa MediaSource real y bytes exactos; Legible todavía no admite estos objetos.';
+     entry.project={html:result,css:'',lua:'',javascript:audio?inline.body:fixture,language:'javascript',runtime:'plain',strategy:'original',comparison:path,bundle};
    }
    else if(path==='target/lua-polyglot.html'){
      const matches=[...html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script\s*>/gi)];
