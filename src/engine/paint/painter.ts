@@ -2651,7 +2651,12 @@ export class PaintEngine {
         continue;
       }
       if (!img || img.type === 'url') {
-        fp += '|url:' + ((img && img.url) || '');
+        // URL background layers can be painted before their image finishes loading.
+        // Do not reuse a transparent pending raster after ResourceLoader settles.
+        const resource = img?.url ? this.imageResolver(img.url) : null;
+        const ready = !!resource?.complete && resource.naturalWidth > 0 && resource.naturalHeight > 0;
+        fp += '|url:' + ((img && img.url) || '') +
+          (ready ? `|ready:${resource!.naturalWidth}x${resource!.naturalHeight}` : '|pending');
         continue;
       }
       const stops = (img.stops ?? []).map((s: any) => `${colorToCss(s.color)}@${s.pos ?? ''}:${s.length ?? ''}${s.lengthUnit ?? ''}`).join(',');

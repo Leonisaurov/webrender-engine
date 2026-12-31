@@ -61,6 +61,18 @@ jobs:
           node tests/css-svg-filter-primitive-styles.mjs
       - run: node scripts/build-pages-preview.mjs
         id: pages_build
+      - name: Exact data PNG/SVG pending background baseline and corrected renderer
+        if: ${{ !cancelled() && steps.pages_build.outcome == 'success' }}
+        run: |
+          export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
+          node tests/pages-data-background-regression.mjs
+      - name: Retain data background regression visual evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: aurora-ddg-data-background-regression
+          path: artifacts/ddg-background-regression
+          if-no-files-found: warn
       - name: DuckDuckGo HTML compatibility fallback default and visual modes
         if: ${{ !cancelled() && steps.pages_build.outcome == 'success' }}
         run: |
