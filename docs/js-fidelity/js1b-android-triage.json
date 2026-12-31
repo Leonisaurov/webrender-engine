@@ -43,12 +43,15 @@
   ],
   "boundedComparison": {
     "reason": "JS-1B changes shared RenderEngine scheduler ownership and teardown, so Android execution was required.",
-    "runId": 52881150275,
-    "jobId": 163709915823,
-    "artifactId": 18295561596,
-    "checkedOutCandidate": "bc03d67560e2288f777890a4e35c535e2176556c",
-    "status": "failed; exact instrumentation cause unresolved",
-    "evidence": "https://github.com/Leonisaurov/webrender-engine/actions/runs/52881150275",
-    "observed": "APK builds, archive/signature verification, browser regressions, Android fixture-server checks and earlier frame/timer and isolated guest boundary checks passed. Instrumentation later exited with INSTRUMENTATION_CODE -1; adb surfaced exit code 1. The collected log does not identify a specific failing assertion or timer/rAF exception. Results include broad API probe records and memory diagnostics, so this is not classified as infrastructure-only or as a confirmed JS-1B semantic regression."
-  }
+    "runId": 52882476408,
+    "jobId": 163714327803,
+    "artifactId": 18296336394,
+    "checkedOutMergeSha": "6d7a922f407555a543843438fe5fed458a60de02",
+    "prHeadSha": "b70e2834de0b671b5bb3a1cfd181370f04f4265f",
+    "baseSha": "8fcc3f17b4af3e30f375fb623f7a76d5a68f193a",
+    "status": "passed",
+    "evidence": "https://github.com/Leonisaurov/webrender-engine/actions/runs/52882476408",
+    "observed": "APK build, archive/signature verification, browser regressions and Android instrumentation passed. The native output reported Android frame/timer scheduler lifecycle checks and isolated guest DOM/event/timer/navigation/RPC boundary checks passed. The prior page-probe budget exhaustion and subsequent timer/rAF TypeErrors were not observed."
+  },
+  "historicalFailureDisposition": "The earlier failure remains preserved with unresolved internal causality, but it did not reproduce on the JS-1B candidate integration checkout. This candidate comparison provides no evidence that JS-1B introduced the earlier failure."
 }

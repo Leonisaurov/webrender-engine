@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "phase": "JS-1B",
-  "status": "focused production execution evidence; cumulative exact-candidate qualification pending",
+  "status": "qualified focused lifecycle baseline; cumulative qualification completed on executable candidate b70e2834de0b671b5bb3a1cfd181370f04f4265f",
   "runtime": {
     "engine": "Aurora RenderEngine with production ScriptRuntime and QuickJS WASM guest",
     "chromium": "Chrome for Testing 158.0.8127.88",
@@ -40,6 +40,17 @@
       "passed": 16,
       "failed": 0,
       "evidence": "https://github.com/Leonisaurov/webrender-engine/actions/runs/52881474993"
+    },
+    {
+      "candidateSha": "b70e2834de0b671b5bb3a1cfd181370f04f4265f",
+      "runId": 52882472340,
+      "jobId": 163714314865,
+      "artifactId": 18295886191,
+      "passed": 19,
+      "failed": 0,
+      "checkedOutSha": "b70e2834de0b671b5bb3a1cfd181370f04f4265f",
+      "artifactSha256": "5e200e18e932ff776c43e302a92b6a996f3d71333676e44f28c45af217d08aef",
+      "evidence": "https://github.com/Leonisaurov/webrender-engine/actions/runs/52882472340"
     }
   ],
   "focusedCases": [
@@ -67,5 +78,71 @@
     "pinnedChromiumOracle": true,
     "test262OrWptCorpusExpanded": false,
     "rssUsedAsLeakProof": false
+  },
+  "cumulativeQualification": {
+    "candidateSha": "b70e2834de0b671b5bb3a1cfd181370f04f4265f",
+    "inventory": {
+      "runId": 52882472479,
+      "conclusion": "success"
+    },
+    "differential": {
+      "runId": 52882472276,
+      "jobId": 163714315123,
+      "artifactId": 18295593765,
+      "conclusion": "conformance-failure-preserved",
+      "cases": 35,
+      "measuredCases": 34,
+      "selectedAssertions": 120,
+      "measuredAssertions": 119,
+      "auroraPassed": 101,
+      "auroraFailed": 18,
+      "chromiumNormativePassed": 119,
+      "unsupportedPrerequisites": 1,
+      "executionFailures": 0,
+      "timeouts": 0,
+      "omissions": 0
+    },
+    "test262": {
+      "runId": 52882472399,
+      "jobId": 163714315214,
+      "artifactId": 18294349756,
+      "conclusion": "conformance-failure-preserved",
+      "sourceFiles": 272,
+      "variants": 536,
+      "passed": 507,
+      "failed": 29,
+      "harnessIntegrity": "15/15",
+      "js1aPageIntegration": "14/14",
+      "js0bPageIntegration": "7/7"
+    },
+    "coreLua": {
+      "runId": 52882472366,
+      "conclusion": "success-after-single-bounded-failed-job-rerun",
+      "expectedJobs": 30,
+      "successfulJobs": 30,
+      "npmJobId": 163716581147,
+      "npm": "152/152",
+      "retriedGeometryParityJobId": 163716582386
+    },
+    "graphics": {
+      "runId": 52882472223,
+      "conclusion": "success"
+    },
+    "media": {
+      "runId": 52882472100,
+      "conclusion": "success"
+    },
+    "android": {
+      "runId": 52882476408,
+      "jobId": 163714327803,
+      "artifactId": 18296336394,
+      "mergeCheckoutSha": "6d7a922f407555a543843438fe5fed458a60de02",
+      "prHeadSha": "b70e2834de0b671b5bb3a1cfd181370f04f4265f",
+      "conclusion": "success",
+      "timerAndFrameLifecycle": "passed",
+      "executionBudgetFailure": "not observed",
+      "timerOrRafTypeErrors": "not observed"
+    },
+    "androidArtifactUrl": "https://github.com/Leonisaurov/webrender-engine/actions/runs/52882476408/artifacts/18296336394"
   }
 }
