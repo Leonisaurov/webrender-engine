@@ -18,6 +18,7 @@ import {
 
 const interfacesByName = new Map(AURORA_WEB_IDL.map(iface => [iface.name, iface]));
 const knownTypes = new Set<WebIDLTypeName>([
+  'Base64LoopResult','Base64LoopText',
   'MediaSource','SourceBuffer','SourceBuffer?','SourceBufferList','MediaTimeRanges','BinaryMediaString',
   'HTMLMediaElement','TextTrackList','TextTrack?','TextTrackCueList?','TextTrackCue?',
   'HTMLCanvasElement','CanvasRenderingContext2D?','CanvasStyle','CanvasGradient','CanvasImageData','CanvasPixelData','CanvasMatrix','CanvasPixelSequence','sequence<unsigned long>',
@@ -30,6 +31,7 @@ const knownTypes = new Set<WebIDLTypeName>([
   'sequence<DOMRectReadOnly>', 'sequence<DOMString>', 'sequence<sequence<DOMString>>',
 ]);
 const argumentTypes = new Set<WebIDLTypeName>([
+  'Base64LoopText',
   'SourceBuffer','BinaryMediaString',
   'HTMLCanvasElement','CanvasImageData','CanvasGradient','CanvasStyle','CanvasPixelSequence',
   'any', 'boolean', 'byte', 'unsigned short', 'unsigned long', 'long', 'double', 'Function',
@@ -37,6 +39,7 @@ const argumentTypes = new Set<WebIDLTypeName>([
   'EventListener?', 'EventListenerOptions?', 'MutationObserverOptions?', 'sequence<Node>', 'sequence<Element>',
 ]);
 const expectedParents: Record<string, string | undefined> = {
+  Base64LoopResult:undefined,
   MediaSource:undefined,SourceBuffer:undefined,SourceBufferList:undefined,MediaTimeRanges:undefined,
   HTMLMediaElement:'Element',TextTrackList:undefined,TextTrack:undefined,TextTrackCueList:undefined,TextTrackCue:undefined,
   EventTarget: undefined,

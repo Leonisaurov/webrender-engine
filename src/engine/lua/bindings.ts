@@ -29,6 +29,7 @@ import { ClientRectGeometry, createGeometryBudgetContext, DEFAULT_GEOMETRY_BUDGE
 type DOMRectReadOnlySnapshot = ClientRect & { x?: number; y?: number; top?: number; right?: number; bottom?: number; left?: number };
 import { innerTextFor } from '../layout/inner-text';
 import { LuaCanvas2DContext, LuaCanvasGradient, LuaCanvasImageData, LuaCanvasPixelData, LuaCanvasMatrix, type LuaCanvas2DState } from './canvas2d';
+import { LuaBase64LoopResult, type Base64LoopProfile } from './base64-loop';
 import { LuaMediaSource, LuaSourceBuffer, LuaSourceBufferList, LuaMediaTimeRanges, type LuaMediaStreamState } from './media-streams';
 import { LuaTextTrackList, LuaTextTrack, LuaTextTrackCueList, LuaTextTrackCue, type LuaTextTrackState } from './text-tracks';
 import { CANVAS_METHODS, CANVAS_PROPS } from '../graphics/lua-canvas2d-profile';
@@ -383,6 +384,7 @@ export function interfaceForHost(value: unknown): WebIDLInterface | undefined {
   if (value instanceof DocumentFragment) return findInterface('DocumentFragment');
   if (value instanceof LuaDOMStringMapFacade) return findInterface('DOMStringMap');
   if (value instanceof Element) return findInterface(value.tagName==='canvas'?'HTMLCanvasElement':['audio','video'].includes(value.tagName)?'HTMLMediaElement':'Element');
+  if (value instanceof LuaBase64LoopResult) return findInterface('Base64LoopResult');
   if (value instanceof LuaMediaSource) return findInterface('MediaSource');
   if (value instanceof LuaSourceBuffer) return findInterface('SourceBuffer');
   if (value instanceof LuaSourceBufferList) return findInterface('SourceBufferList');
@@ -471,6 +473,9 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
   'HTMLCanvasElement.height': (target,args,context)=>context.canvas2d.dimension(target,'height',args),
   'HTMLCanvasElement.getContext': (target,args,context)=>context.canvas2d.getContext(target,args),
   'HTMLCanvasElement.toDataURL': (target,args,context)=>context.canvas2d.export(target,args),
+  'Base64LoopResult.bytes':target=>(target as LuaBase64LoopResult).bytes,
+  'Base64LoopResult.length':target=>(target as LuaBase64LoopResult).length,
+  'Base64LoopResult.capacity':target=>(target as LuaBase64LoopResult).capacity,
   'MediaSource.readyState':target=>(target as LuaMediaSource).readyState,
   'MediaSource.duration':target=>(target as LuaMediaSource).duration,
   'MediaSource.sourceBuffers':target=>(target as LuaMediaSource).sourceBuffers,
@@ -1177,6 +1182,7 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
   'Window.createMediaSource':(_target,_args,context)=>context.mediaStreams.create(),
   'Window.isMediaSourceTypeSupported':(_target,args,context)=>context.mediaStreams.isTypeSupported(String(args[0])),
   'Window.revokeMediaSourceURL':(_target,args,context)=>context.mediaStreams.revoke(String(args[0])),
+  'Window.decodeBase64Loop':(_target,args,context)=>context.mediaStreams.decodeBase64(String(args[0]) as Base64LoopProfile,args[1] as string),
   'Window.setTimeout': (_target, args, context) => context.scheduleTimeout(args[0] as LuaValue, Number(args[1] ?? 0)),
   'Window.setInterval': (_target, args, context) => context.scheduleInterval(args[0] as LuaValue, Number(args[1] ?? 0)),
   'Window.queueMicrotask': (_target, args, context) => context.scheduleMicrotask(args[0] as LuaValue),

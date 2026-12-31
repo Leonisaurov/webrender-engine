@@ -2,20 +2,22 @@
 // exact binary bytes, bounded allocations, and real source/buffer events only.
 import { EngineEvent } from '../events/events';
 import type { MediaStreamRegistry } from '../media/streams';
+import {decodeBase64Loop,MAX_BASE64_LOOP_DOCUMENT_BYTES,MAX_BASE64_LOOP_UNITS,type Base64LoopProfile} from './base64-loop';
 export const MAX_LUA_MEDIA_APPEND_BYTES=8*1024*1024;
 export class LuaMediaStreamState {
  private readonly document:object;
  private readonly sources=new Map<number,LuaMediaSource>();private readonly buffers=new Map<number,LuaSourceBuffer>();
- private disposed=false;private unsubscribe?:()=>void;
+ private disposed=false;private decodedBytes=0;private unsubscribe?:()=>void;
  constructor(private readonly engine:any){this.document=engine.document;}
  assertActive(){if(this.disposed||this.engine.document!==this.document)throw new Error('MediaSource belongs to an inactive Lua document');}
  private registry():MediaStreamRegistry{this.assertActive();const r=this.engine.media?.streams;if(!r)throw new Error('MediaSource is unavailable on this host');return r;}
  invoke(id:number,method:string,args:unknown[]=[],bytes?:Uint8Array<ArrayBuffer>){return this.registry().invoke(id,method,args,bytes);}
  create(){const r=this.registry();this.unsubscribe??=r.subscribe((id,event)=>{if(this.disposed||this.engine.document!==this.document)return;if(event==='reset'){this.sources.clear();this.buffers.clear();return;}const target=this.sources.get(id)||this.buffers.get(id);if(target&&target.eventNames.has(event))target.emit(event);});const id=this.invoke(0,'create') as number;const source=new LuaMediaSource(this,id);this.sources.set(id,source);return source;}
+ decodeBase64(profile:Base64LoopProfile,input:string){this.assertActive();if(typeof input!=="string"||input.length>MAX_BASE64_LOOP_UNITS)throw new Error('Base64 loop input exceeds its text budget');const capacity=Math.floor(input.length*3/4);if(this.decodedBytes+capacity>MAX_BASE64_LOOP_DOCUMENT_BYTES)throw new Error('Base64 loop document allocation budget exceeded');const result=decodeBase64Loop(profile,input);this.decodedBytes+=capacity;return result;}
  isTypeSupported(type:string){return this.invoke(0,'isTypeSupported',[type]) as boolean;}
  buffer(id:number){let target=this.buffers.get(id);if(!target){target=new LuaSourceBuffer(this,id);this.buffers.set(id,target)}return target;}
  revoke(url:string){if(!url.startsWith('blob:aurora-media/'))throw new Error('Only document-owned MediaSource URLs may be revoked');this.invoke(0,'revokeURL',[url]);}
- dispose(){this.disposed=true;this.unsubscribe?.();this.unsubscribe=undefined;this.sources.clear();this.buffers.clear();}
+ dispose(){this.disposed=true;this.decodedBytes=0;this.unsubscribe?.();this.unsubscribe=undefined;this.sources.clear();this.buffers.clear();}
 }
 export class LuaMediaStreamEventTarget {
  private readonly listeners=new Map<string,Set<(event:EngineEvent)=>void>>();
