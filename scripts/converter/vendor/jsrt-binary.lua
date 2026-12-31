@@ -377,6 +377,14 @@ do
       end
       return oldIter(o,...)
     end
+    -- Array.from is emitted directly for this builtin by the compiler. Route
+    -- its mapper-free typed view case through the same independent snapshot.
+    local oldArrayFrom=J.Array.from
+    J.Array.from=function(v,fn,esto)
+      local state=states[v]
+      if state and state.kind=='typed' and fn==nil then return J.iterador(v) end
+      return oldArrayFrom(v,fn,esto)
+    end
     -- The converter uses this separate live-iteration hook only for for-of;
     -- spread, Array.from and argument expansion still need a snapshot.
     J.put=J.escribe; J.delete=J.borra; J.inOp=J.pertenece; J.keys=J.claves; J.instanceof=J.instanceOf

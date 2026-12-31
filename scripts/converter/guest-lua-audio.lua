@@ -171,6 +171,13 @@ do
     if not J.instanceOf(a,Float32Array)or not J.instanceOf(b,Float32Array)or type(start)~='number'or start%1~=0 or start<0 or start+J.prop(a,'length')>J.prop(b,'length')then return J.NULO end
     return nativeWindow:compareAudioFloat32(J.bufferBytes(a),J.bufferBytes(b),start)
   end)
+  _G.__AuroraAudioPeak=J.sinReceptor(function(a)
+    if not J.instanceOf(a,Uint8Array)then return J.NULO end
+    local raw=J.bufferBytes(a);if #raw==0 or #raw>32768 then return J.NULO end
+    local peak,value=1,raw:byte(1)
+    for i=2,#raw do local n=raw:byte(i);if n>value then peak,value=i,n end end
+    return peak-1
+  end)
   _G.__AuroraDecodeAudioFixture=J.sinReceptor(function(input)
     local result=nativeWindow:decodeBase64Loop('pcm-base64-loop-v1',input)
     return J.bufferFromBytes(result.bytes:sub(1,result.length))

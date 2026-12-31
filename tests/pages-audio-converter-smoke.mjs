@@ -23,7 +23,16 @@ try{
  const lua=source=>page.evaluate(source=>window.__ENGINE__.luaRuntime.execute(source,'audio-converter-acceptance.lua'),source);
  const luaRead=async expression=>{const n=await page.evaluate(()=>window.__ENGINE__.consoleEntries.length);assert.equal(await lua('print("AUDIO_RESULT",J.aplica(J.met(JSON,"stringify"),JSON,'+expression+'))'),true);const line=await page.evaluate(n=>window.__ENGINE__.consoleEntries.slice(n).map(x=>x.parts.map(String).join(' ')).find(s=>s.startsWith('AUDIO_RESULT ')),n);return JSON.parse(line.slice('AUDIO_RESULT '.length));};
  const sourceState=async()=>JSON.parse(await js('JSON.stringify({offline:offlineResult,buffer:bufferResult,decoded:decodedResult,analysis:analyse(),fault:audioFault,ready:liveReady})'));
- const targetState=async()=>luaRead('J.obj("offline",offlineResult,"buffer",bufferResult,"decoded",decodedResult,"analysis",analyse(),"fault",audioFault,"ready",liveReady)');
+ const targetState=async()=>{
+   // Keep individual console readbacks bounded without dropping any PCM
+   // samples from the equality assertion against the original document.
+   const keys=['identity','complete','length','rate','channels','rmsLow','rmsHigh','frequency','copyError','stable','state'];
+   const fields=keys.map(k=>'"'+k+'",J.prop(offlineResult,"'+k+'")').join(',');
+   const result=await luaRead('J.obj("offline",J.obj('+fields+'),"buffer",bufferResult,"decoded",decodedResult,"analysis",analyse(),"fault",audioFault,"ready",liveReady)');
+   const samples=[];
+   for(let i=0;i<1024;i+=64)samples.push(...await luaRead('J.aplica(J.met(J.prop(offlineResult,"samples"),"slice"),J.prop(offlineResult,"samples"),'+i+','+Math.min(i+64,1024)+')'));
+   result.offline.samples=samples;return result;
+ };
  const assertAudio=result=>{assert.equal(result.fault,'');assert.equal(result.ready,true);assert.equal(result.offline.identity,true);assert.equal(result.offline.complete,1);assert.equal(result.offline.length,48000);assert.equal(result.offline.rate,48000);assert.equal(result.offline.channels,1);assert.equal(result.offline.stable,true);assert.equal(result.offline.copyError,0);assert.equal(result.offline.state,'closed');assert.equal(result.buffer.identity,true);assert.equal(result.buffer.length,4800);assert.equal(result.buffer.ended,1);assert.equal(result.buffer.crossContext,'InvalidAccessError');assert.ok(Math.abs(result.buffer.first-.125)<.0001);assert.ok(Math.abs(result.buffer.second+.125)<.0001);assert.ok(Math.abs(result.buffer.patched-.2)<.0001);assert.equal(result.decoded.length,144000);assert.equal(result.decoded.rate,48000);assert.equal(result.decoded.quota,'QuotaExceededError');assert.ok(result.analysis.peakHz>840&&result.analysis.peakHz<940);assert.equal(result.analysis.state,'running');};
  await page.goto(base+'playground.html?comparison='+encodeURIComponent(doc),{waitUntil:'domcontentloaded'});await staticReady();
  const original=await state();assert.equal(original.javascript,row.project.bundle[1].source);assert.equal(original.base,base+doc);assert.deepEqual(original.mode,{lua:false,javascript:false});

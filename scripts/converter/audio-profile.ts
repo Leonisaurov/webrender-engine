@@ -8,7 +8,7 @@ const metadata=new Set(['line','raw','src','fuente','pos','end']);
 const normalized=(x:any):any=>Array.isArray(x)?x.map(normalized):x&&typeof x==='object'?Object.fromEntries(Object.entries(x).filter(([k])=>!metadata.has(k)).sort(([a],[b])=>a.localeCompare(b)).map(([k,v])=>[k,normalized(v)])):x;
 function walk(x:any,fn:(x:any,parent:any,key:string)=>void,parent:any=null,key=''){if(!x||typeof x!=='object')return;if(Array.isArray(x)){x.forEach(v=>walk(v,fn,parent,key));return;}fn(x,parent,key);for(const[k,v]of Object.entries(x))if(!metadata.has(k))walk(v,fn,x,k);}
 const globals=new Set('document Array String Number Boolean Math JSON Error TypeError RangeError Promise AudioContext OfflineAudioContext AudioBuffer AudioNode AudioParam OscillatorNode GainNode AudioBufferSourceNode AnalyserNode AudioDestinationNode Float32Array Uint8Array ArrayBuffer undefined NaN Infinity'.split(' '));
-const reserved=new Set(['__AuroraAudioFixture','__AuroraDecodeAudioFixture','__AuroraAudioRms','__AuroraAudioCrossings','__AuroraAudioCopyError','audioFixture']);
+const reserved=new Set(['__AuroraAudioFixture','__AuroraDecodeAudioFixture','__AuroraAudioRms','__AuroraAudioCrossings','__AuroraAudioCopyError','__AuroraAudioPeak','audioFixture']);
 const keys=new Set('length sqrt floor indexOf buffer slice createOscillator createGain type value frequency setValueAtTime linearRampToValueAtTime exponentialRampToValueAtTime gain connect destination context addEventListener removeEventListener renderedBuffer start stop startRendering getChannelData copyFromChannel sampleRate numberOfChannels from max min map abs state createBufferSource createBuffer fill copyToChannel name decodeAudioData duration quota push createAnalyser fftSize smoothingTimeConstant resume suspend close disconnect textContent getElementById frequencyBinCount getByteFrequencyData getFloatTimeDomainData currentTime catch message then once'.split(' '));
 const nodes=new Set('decl name str call member null arr bool num fn def expr assign un new bin return cond seqTag if block obj paren for upd logic try empty break continue throw'.split(' '));
 const expected=JSON.stringify(normalized(parseJs(decoder).body[0]));
@@ -72,7 +72,17 @@ export function convertAudioBundle(entries:JsBundleEntry[]){
       return Object.fromEntries(Object.entries(x).map(([k,v])=>[k,metadata.has(k)?v:lowerCopy(v)]));
     }return x;
   };
+  const peakLoop='for(var i=1;i<f.length;i++)if(f[i]>f[peak])peak=i;';
+  const exactPeak=JSON.stringify(normalized(parseJs(peakLoop).body[0]));
   const lowered=lowerCopy(body);
+  walk(lowered,x=>{
+    if(x.k!=='fn'||x.name!=='analyse'||!Array.isArray(x.body))return;
+    const idx=x.body.findIndex((s:any)=>JSON.stringify(normalized(s))===exactPeak);
+    if(idx<=0)return;
+    const init=x.body[idx-1];
+    if(init?.k!=='decl'||init.decls.length!==1||init.decls[0]?.id?.name!=='peak'||init.decls[0].init?.k!=='num'||init.decls[0].init.v!==0)return;
+    x.body.splice(idx,1,...parseJs('var __auroraFastPeak=__AuroraAudioPeak(f);if(__auroraFastPeak!==null)peak=__auroraFastPeak;else '+peakLoop).body);
+  });
   const saved=[...GLOBALES_JS];
   try{
     GLOBALES_JS.clear();for(const g of [...globals,...reserved])GLOBALES_JS.add(g);
