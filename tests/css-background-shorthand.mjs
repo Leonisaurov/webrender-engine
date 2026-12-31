@@ -84,7 +84,7 @@ try {
     const a = auroraRaw;
     if (!a.layersNoneFirst.image.startsWith('none,')) failures.push('none-layer-image-alignment');
     if (a.layersNoneFirst.position.split(',').length !== 2 || a.layersNoneFirst.size.split(',').length !== 2) failures.push('none-layer-component-alignment');
-    if (a.layersNoneLast.image.split(',').length !== 2 || !a.layersNoneLast.image.endsWith('none')) failures.push('trailing-none-image-layer');
+    if (!a.layersNoneLast.image.startsWith('linear-gradient(') || !a.layersNoneLast.image.endsWith(', none')) failures.push('trailing-none-image-layer');
     if (a.explicitAuto.size !== 'auto 40px') failures.push('explicit-auto-size-component');
     if (a.repeatPair.repeat !== 'space no-repeat') failures.push('two-axis-repeat-component');
     if (a.prior.color !== 'rgb(9, 8, 7)') failures.push('non-final-layer-color-invalid-recovery');
