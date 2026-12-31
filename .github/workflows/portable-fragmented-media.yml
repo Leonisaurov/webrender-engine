@@ -1,0 +1,75 @@
+name: Portable fragmented media demux qualification
+on:
+  push:
+    branches: [preview/portable-fmp4-qualification, preview/portable-media-demo-integration]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  demux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.5'
+      - run: bun install --frozen-lockfile
+      - run: bun run typecheck
+      - run: |
+          if ! command -v ffmpeg >/dev/null; then
+            sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+          bash tests/generate-media-fixtures.sh
+          node tests/media-fragmented-iso-bmff.mjs
+          node tests/media-fragmented-timeline.mjs
+          node tests/media-fragmented-avc-decode.mjs
+          node tests/media-portable-playback-clock.mjs
+          node tests/media-portable-index.mjs
+          node tests/media-portable-manifest.mjs
+      - name: Decode adaptive AVC and AAC through WebCodecs without MediaSource
+        run: |
+          set -euo pipefail
+          export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
+          test -n "$CHROMIUM_PATH"
+          node tests/media-portable-avc-browser.mjs
+      - name: Qualify real time playback through Aurora-owned sample clock
+        run: |
+          set -euo pipefail
+          export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
+          node tests/media-portable-player-browser.mjs
+      - name: Qualify forward-only real HTTP incremental A/V streaming
+        run: |
+          set -euo pipefail
+          export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
+          node tests/media-portable-streaming-browser.mjs
+      - name: Qualify 12-second adaptive HTTP stream and indexed retained/evicted seeks
+        run: |
+          set -euo pipefail
+          export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
+          bash tests/generate-portable-long-stream-fixtures.sh
+          node tests/media-portable-long-browser.mjs
+      - name: Qualify actual HLS and DASH manifest-driven forward playback
+        run: |
+          set -euo pipefail
+          export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
+          node tests/media-portable-manifest-browser.mjs
+      - name: Qualify lazy exact indexed seeks from actual long HLS and DASH manifests
+        run: |
+          set -euo pipefail
+          export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
+          node tests/media-portable-manifest-seek-browser.mjs
+      - name: Qualify actual opt-in portable media demo controls
+        run: |
+          set -euo pipefail
+          export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
+          node tests/media-portable-demo-ui.mjs
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: portable-fmp4-proof
+          path: artifacts/portable-fmp4
+          if-no-files-found: warn
