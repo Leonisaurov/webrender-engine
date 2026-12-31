@@ -101,7 +101,10 @@ public final class AuroraSurfaceView extends View {
     /** Replacing the whole list is the bridge boundary. Individual commands stay on the UI side. */
     public void setDisplayList(DisplayList next) {
         if (next == null) throw new IllegalArgumentException("Display list cannot be null");
-        if (next.frameId > 0) Log.i("AURORA_SURFACE_FRAME_TRACE", "set frameId=" + next.frameId
+        StackTraceElement[] trace = Thread.currentThread().getStackTrace();
+        String caller = trace.length > 2 ? trace[2].toString() : "unknown";
+        Log.i("AURORA_SURFACE_FRAME_TRACE", "set frameId=" + next.frameId
+                + " view=" + System.identityHashCode(this) + " caller=" + caller
                 + " width=" + getWidth() + " height=" + getHeight());
         DisplayList previous = displayList;
         displayList = next;
@@ -473,6 +476,7 @@ public final class AuroraSurfaceView extends View {
             frame.drawNs = frame.drawEndMonotonicNs - canvasStarted;
             frame.reachedCanvas = true;
             Log.i("AURORA_SURFACE_FRAME_TRACE", "draw frameId=" + frame.frameId
+                    + " view=" + System.identityHashCode(this)
                     + " width=" + getWidth() + " height=" + getHeight());
         }
     }

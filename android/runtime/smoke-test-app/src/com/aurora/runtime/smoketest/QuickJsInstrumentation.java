@@ -1865,6 +1865,7 @@ public final class QuickJsInstrumentation extends Instrumentation {
                         boolean observedDraw = current != null && current.getClass().getField("reachedCanvas").getBoolean(current);
                         throw new AssertionError("JSON A/B frame admission failed: status=" + pageStatus
                                 + "; frameId=" + observedId + "; reachedCanvas=" + observedDraw
+                                + "; surfaceIdentity=" + System.identityHashCode(surface)
                                 + "; attached=" + surface.isAttachedToWindow() + "; shown=" + surface.isShown()
                                 + "; visibility=" + surface.getVisibility(), frameFailure);
                     }
