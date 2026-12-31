@@ -5,6 +5,8 @@
 import { Element } from '../dom/nodes';
 import { acceptsBackgroundValue, containsBackgroundVarFunction, expandBackgroundShorthand, serializeBackgroundShorthand, type BackgroundLonghand } from './background';
 import { environmentSyntax } from './environment';
+import { acceptsFontShorthand } from './font-shorthand';
+import { parseFontShorthand } from './font-shorthand';
 import { acceptsGapRuleValue, canonicalGapProperty, expandGapRuleShorthand, gapRuleShorthands,
   isGapRuleProperty, parseGap, serializeGapRuleShorthand } from './gap-rules';
 import { acceptsPhysicalBorderValue, acceptsPhysicalBoxValue, acceptsSizingValue, expandPhysicalBorderValue, isCssPosition, isCssTransformOrigin, isPhysicalBorderProperty, isSizingProperty, isValidVarSubstitutionSyntax, splitTopLevel, splitWhitespaceTopLevel } from './values';
@@ -39,6 +41,20 @@ const physicalDeclarationProperties = new Set([...physicalBoxProperties, ...[
 ]]);
 const backgroundDeclarationProperties = new Set(['background', 'background-color', 'background-image', 'background-position',
   'background-size', 'background-repeat', 'background-attachment', 'background-origin', 'background-clip']);
+const fontLonghands = ['font-style', 'font-weight', 'font-stretch', 'font-kerning', 'font-variant-caps',
+  'font-variant-numeric', 'font-size', 'line-height', 'font-family'] as const;
+
+function fontComponents(source: string): Map<string, string> | null {
+  const value = source.replace(importantSuffix, '').trim();
+  if (cssWide.test(value)) return new Map(fontLonghands.map(property => [property, value.toLowerCase()]));
+  const parsed = parseFontShorthand(value);
+  if (!parsed) return null;
+  return new Map([
+    ['font-style', parsed.style], ['font-weight', parsed.weight], ['font-stretch', parsed.stretch],
+    ['font-kerning', 'auto'], ['font-variant-caps', parsed.variantCaps], ['font-variant-numeric', 'normal'],
+    ['font-size', parsed.size], ['line-height', parsed.lineHeight], ['font-family', parsed.family],
+  ]);
+}
 
 export function isValidDeclarationValue(property: string, value: string): boolean {
   const environment = environmentSyntax(value);
@@ -46,6 +62,11 @@ export function isValidDeclarationValue(property: string, value: string): boolea
   if (backgroundDeclarationProperties.has(property)) {
     if (environment === 'valid' || containsBackgroundVarFunction(value)) return isValidVarSubstitutionSyntax(value);
     return acceptsBackgroundValue(property, value);
+  }
+  if (property === 'font') {
+    if (cssWide.test(value.trim())) return true;
+    if (environment === 'valid' || /\bvar\(/i.test(value)) return isValidVarSubstitutionSyntax(value);
+    return acceptsFontShorthand(value);
   }
   if (isGapRuleProperty(property)) {
     return environment === 'valid' || /\bvar\(/i.test(value) || cssWide.test(value.trim()) || acceptsGapRuleValue(property, value);
@@ -94,7 +115,7 @@ export class InlineStyleDeclaration {
       if (idx > 0) {
         const name = normalizePropertyName(decl.slice(0, idx));
         const value = decl.slice(idx + 1).trim();
-        const grammarValue = isSizingProperty(name) || physicalDeclarationProperties.has(name) || name === 'overflow-anchor' || isGapRuleProperty(name) ||
+        const grammarValue = name === 'font' || isSizingProperty(name) || physicalDeclarationProperties.has(name) || name === 'overflow-anchor' || isGapRuleProperty(name) ||
           name === 'gap' || name === 'row-gap' || name === 'column-gap'
           ? value.replace(importantSuffix, '') : value;
         if (name && (value || name.startsWith('--')) && isValidDeclarationValue(name, grammarValue)) {
@@ -123,7 +144,7 @@ export class InlineStyleDeclaration {
     const norm = normalizePropertyName(name);
     if (value === null || value === undefined || value === '') this._deleteProperty(norm);
     else if (priority.trim() && priority.trim().toLowerCase() !== 'important' ||
-             !isValidDeclarationValue(norm, isSizingProperty(norm) || backgroundDeclarationProperties.has(norm)
+             !isValidDeclarationValue(norm, norm === 'font' || isSizingProperty(norm) || backgroundDeclarationProperties.has(norm)
                ? String(value).replace(importantSuffix, '') : String(value))) return;
     else this._writeProperty(norm, `${String(value).replace(/\s*!important\s*$/i, '')}${priority.trim() ? ' !important' : ''}`);
     this._invalidate(previous);
@@ -136,6 +157,19 @@ export class InlineStyleDeclaration {
         ? (this._props.get(key) ?? '').replace(importantSuffix, '')
         : this.getPropertyValue(key);
     const previous = this.cssText;
+    if (!this._props.has(key) && (fontLonghands as readonly string[]).includes(key)) {
+      const rawFont = this._props.get('font');
+      const components = rawFont === undefined ? null : fontComponents(rawFont);
+      if (rawFont !== undefined && components) {
+        const important = importantSuffix.test(rawFont);
+        this._props.delete('font');
+        for (const [property, value] of components) {
+          if (property !== key) this._writeProperty(property, `${value}${important ? ' !important' : ''}`);
+        }
+        this._invalidate(previous);
+        return components.get(key) ?? '';
+      }
+    }
     this._deleteProperty(key);
     this._invalidate(previous);
     return prev;
@@ -165,6 +199,18 @@ export class InlineStyleDeclaration {
 
   private _rawProperty(name: string): string | undefined {
     name = canonicalGapProperty(name);
+    if ((fontLonghands as readonly string[]).includes(name) && !this._props.has(name)) {
+      let winner: { value: string; important: boolean } | undefined;
+      for (const [property, source] of this._props) {
+        if (property !== 'font') continue;
+        const components = fontComponents(source);
+        const value = components?.get(name);
+        if (value === undefined) continue;
+        const important = importantSuffix.test(source);
+        if (!winner || important && !winner.important || important === winner.important) winner = { value, important };
+      }
+      if (winner) return winner.value + (winner.important ? ' !important' : '');
+    }
     if (name === 'background' && this._props.has('background')) {
       const directComponents = [...this._props.keys()].some(property => backgroundDeclarationProperties.has(property) && property !== 'background');
       if (directComponents) {

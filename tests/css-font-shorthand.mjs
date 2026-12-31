@@ -124,6 +124,38 @@ try {
   }
   console.log('CSS_FONT_SHORTHAND_BASELINE=' + JSON.stringify({ aurora, chromium }));
   console.log(`MEASURED CSS font shorthand: ${keys.length} paired cases`);
+  if (process.env.CSS_FONT_ASSERT === '1') {
+    const failures = [];
+    for (const id of ['permuted', 'stretchWeightStyle']) {
+      if (aurora[id].computed['font-style'] !== 'italic' || aurora[id].computed['font-weight'] !== '700' ||
+          aurora[id].computed['font-family'] !== 'serif' || aurora[id].computed['font-size'] !== '16px') {
+        failures.push(`component-order:${id}`);
+      }
+    }
+    for (const id of ['slashTight', 'slashSpaced', 'slashLeft', 'slashRight']) {
+      if (aurora[id].computed['font-family'] !== 'serif' || aurora[id].computed['font-size'] !== '16px' ||
+          aurora[id].computed['line-height'] === 'normal') failures.push(`slash-boundary:${id}`);
+    }
+    if (aurora.calcSize.computed['font-size'] !== '16px' || aurora.calcSize.computed['font-family'] !== 'serif') failures.push('calc-size-boundary');
+    if (aurora.calcLineHeight.computed['font-family'] !== 'serif' || aurora.calcLineHeight.computed['line-height'] === 'normal') failures.push('calc-line-height-boundary');
+    for (const id of ['missingFamily', 'missingSize', 'duplicateStyle', 'duplicateWeight', 'unknownBeforeSize', 'invalidSize', 'malformedSlash', 'mixedWide']) {
+      if (aurora[id].supports || aurora[id].declared.font) failures.push(`atomic-invalid:${id}`);
+    }
+    for (const id of ['basic', 'ordered', 'permuted', 'stretchWeightStyle', 'slashTight', 'quotedFamily']) {
+      if (aurora[id].computed['font-kerning'] !== 'auto' || aurora[id].computed['font-variant-caps'] !== 'normal' ||
+          aurora[id].computed['font-variant-numeric'] !== 'normal') failures.push(`font-reset:${id}`);
+    }
+    if (aurora.cascade.longhandAfter.fontSize !== '22px' || aurora.cascade.shorthandAfter.fontSize !== '18px' ||
+        aurora.cascade.important.fontSize !== '18px') failures.push('cascade-order-priority');
+    if (aurora.cssom.removedSize !== '18px' || !aurora.cssom.afterSizeRemoval.includes('font-style: italic') ||
+        aurora.cssom.afterSizeRemoval.includes('font:')) failures.push('cssom-constituent-removal');
+    if (failures.length) {
+      console.error('CSS_FONT_ASSERTIONS_FAILED=' + JSON.stringify(failures));
+      process.exitCode = 1;
+    } else {
+      console.log('PASS CSS font shorthand production-path assertions');
+    }
+  }
 } finally {
   await browser.close();
 }

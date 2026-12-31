@@ -15,6 +15,7 @@ import { CrossFadeInput, parseBorderImageCrossFade } from './image-functions';
 import { tokenizeCss } from './tokenizer';
 import { expandBackgroundShorthand } from './background';
 import { environmentFunctions } from './environment';
+import { parseFontShorthand } from './font-shorthand';
 import { acceptsGapRuleValue, expandGapRuleShorthand, gapRuleShorthands, isGapRuleProperty, parseGap, parseGapRuleLonghand, serializeGapRuleList } from './gap-rules';
 import { StyleRule, StyleSheet, Declaration, MediaCondition, ContainerCondition, ScopeCondition, PropertyRule, parseMediaCondition } from './parser';
 import {
@@ -490,39 +491,11 @@ export function expandShorthand(prop: string, value: string): Array<[string, str
       break;
     }
     case 'font': {
-      // font: [style]? [weight]? size[/line-height] family
-      const tokens = s.split(/\s+/);
-      let fontStyle = 'normal', fontWeight = '400', size = '', lineHeight = 'normal';
-      let fontStretch = 'normal';
-      let famIdx = 0;
-      if (/^(italic|oblique)$/.test(tokens[0])) { fontStyle = tokens[0]; famIdx = 1; }
-      else if (/^normal$/.test(tokens[0])) { famIdx = 1; }
-      if (tokens[famIdx] && /^(ultra-condensed|extra-condensed|condensed|semi-condensed|normal|semi-expanded|expanded|extra-expanded|ultra-expanded|(?:\d+(?:\.\d+)?|\.\d+)%$)/i.test(tokens[famIdx])) {
-        fontStretch = tokens[famIdx++];
-      }
-      if (tokens[famIdx] && (/^normal$|^bold$|^[1-9]00$|^bolder$|^lighter$/.test(tokens[famIdx]))) {
-        fontWeight = tokens[famIdx] === 'bold' ? '700' : tokens[famIdx] === 'normal' ? '400' : tokens[famIdx];
-        famIdx++;
-      }
-      if (fontStretch === 'normal' && tokens[famIdx] && /^(ultra-condensed|extra-condensed|condensed|semi-condensed|semi-expanded|expanded|extra-expanded|ultra-expanded|(?:\d+(?:\.\d+)?|\.\d+)%$)/i.test(tokens[famIdx])) {
-        fontStretch = tokens[famIdx++];
-      }
-      if (tokens[famIdx]) {
-        if (tokens[famIdx].includes('/')) {
-          const [sz, lh] = tokens[famIdx].split('/');
-          size = sz; lineHeight = lh;
-        } else {
-          size = tokens[famIdx];
-        }
-        famIdx++;
-      }
-      const family = tokens.slice(famIdx).join(' ');
-      if (size) {
-        out.push(['font-style', fontStyle], ['font-weight', fontWeight], ['font-kerning', 'auto'],
-          ['font-stretch', fontStretch], ['font-variant-caps', 'normal'],
-          ['font-size', size], ['line-height', lineHeight],
-          ['font-family', family || 'inherit']);
-      }
+      const parsed = parseFontShorthand(s);
+      if (!parsed) return [];
+      out.push(['font-style', parsed.style], ['font-weight', parsed.weight], ['font-stretch', parsed.stretch],
+        ['font-kerning', 'auto'], ['font-variant-caps', parsed.variantCaps], ['font-variant-numeric', 'normal'],
+        ['font-size', parsed.size], ['line-height', parsed.lineHeight], ['font-family', parsed.family]);
       break;
     }
     case 'background': {
@@ -868,7 +841,8 @@ function expandWideDeclaration(prop: string, value: string, flow: LogicalFlow = 
     'place-content': ['align-content', 'justify-content'],
     'place-self': ['align-self', 'justify-self'],
     'text-decoration': ['text-decoration-line', 'text-decoration-color', 'text-decoration-style', 'text-decoration-thickness'],
-    font: ['font-style', 'font-weight', 'font-size', 'line-height', 'font-family'],
+    font: ['font-style', 'font-weight', 'font-stretch', 'font-kerning', 'font-variant-caps', 'font-variant-numeric',
+      'font-size', 'line-height', 'font-family'],
     background: ['background-color', 'background-image', 'background-repeat', 'background-position', 'background-size', 'background-attachment', 'background-origin', 'background-clip'],
     transition: ['transition-property', 'transition-duration', 'transition-timing-function', 'transition-delay', 'transition-behavior'],
     animation: ['animation-name', 'animation-duration', 'animation-timing-function', 'animation-delay', 'animation-iteration-count', 'animation-direction', 'animation-fill-mode', 'animation-play-state'],

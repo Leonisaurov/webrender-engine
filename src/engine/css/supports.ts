@@ -7,6 +7,7 @@ import { parseCssShapeFunction } from './shape-function';
 import { acceptsPhysicalBorderValue, acceptsSizingValue, isCssPosition, isCssTransformOrigin, isPhysicalBorderProperty, isSizingProperty, isValidVarSubstitutionSyntax, normalizeAppearance, normalizeColorScheme, parseColor, parseGradient, parseLengthValue, parseTransform, parseTransformMatrix4, resolveLength, splitTopLevel, splitWhitespaceTopLevel } from './values';
 import { tokenizeCss } from './tokenizer';
 import { environmentSyntax } from './environment';
+import { acceptsFontShorthand } from './font-shorthand';
 import { isValidDeclarationValue } from './styledecl';
 import { canonicalGapProperty, isGapRuleProperty } from './gap-rules';
 import { acceptsBackgroundValue } from './background';
@@ -596,6 +597,9 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
   if (/^(inherit|initial|unset)$/.test(value)) return true;
   if (/^(revert|revert-layer)$/.test(value)) return true;
   if (isSizingProperty(property)) return acceptsSizingValue(property, value);
+  if (property === 'font') return /\bvar\(/i.test(rawValue)
+    ? isValidVarSubstitutionSyntax(rawValue)
+    : acceptsFontShorthand(rawValue);
 
   switch (property) {
     case 'aspect-ratio': return acceptsAspectRatio(value);
