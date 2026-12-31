@@ -236,6 +236,11 @@ export class PaintEngine {
   private resolveExternalSvgFilterDocument: ((url: string, baseUrl: string) => Element | null) | null;
   private requestExternalSvgFilterDocument: ((url: string, baseUrl: string) => void) | null;
   private isolationCanvasPool: HTMLCanvasElement[] = [];
+  // Mutating a source that still has deferred consumers may force a
+  // synchronous copy; avoid repeatedly resizing these same-frame sources. Keep a small bounded set of dimension-matched cropped
+  // sources; this is scratch, not a pixel/content cache.
+  private readonly croppedIsolationSurfaces: Array<{canvas: HTMLCanvasElement; used: boolean}> = [];
+  readonly croppedIsolationStats = { hits: 0, allocations: 0, resizes: 0, retainedPixels: 0 };
   private clipPathCanvasPool: HTMLCanvasElement[] = [];
   private isolationDepth = 0;
   /** Overflow clip geometry is shared by bounds rebuilding and painting within one frame. */
@@ -458,6 +463,8 @@ export class PaintEngine {
 
   private paintFrame(root: Box, opts: PaintOptions) {
     this.isolatedBlurStats.croppedGroups = this.isolatedBlurStats.sourcePixels = this.isolatedBlurStats.fullPixels = 0;
+    for (const slot of this.croppedIsolationSurfaces) slot.used = false;
+    this.croppedIsolationStats.hits = this.croppedIsolationStats.allocations = this.croppedIsolationStats.resizes = 0;
     const start = performance.now();
     const ctx = this.ctx;
     const dpr = opts.dpr;
@@ -766,6 +773,38 @@ export class PaintEngine {
     return {left,top,width,height};
   }
 
+  private croppedIsolationSurface(width: number, height: number): HTMLCanvasElement | null {
+    const slots = this.croppedIsolationSurfaces;
+    // Four surfaces, at most 4 Mi physical pixels (16 MiB nominal RGBA).
+    // Prefer same dimensions and never recycle a source consumed earlier
+    // this frame. Large or heavily nested cases keep the legacy depth pool.
+    const maxPixels = 4 * 1024 * 1024, maxSlots = 4;
+    const pixels = width * height;
+    if (pixels > maxPixels) return null;
+    let slot = slots.find(s => !s.used && s.canvas.width === width && s.canvas.height === height);
+    if (slot) {
+      slot.used = true;
+      this.croppedIsolationStats.hits++;
+      return slot.canvas;
+    }
+    const retained = () => slots.reduce((sum, s) => sum + s.canvas.width * s.canvas.height, 0);
+    if (slots.length < maxSlots && retained() + pixels <= maxPixels) {
+      const canvas = document.createElement('canvas');
+      canvas.width = width; canvas.height = height;
+      slots.push({canvas, used: true});
+      this.croppedIsolationStats.allocations++;
+      this.croppedIsolationStats.retainedPixels = retained();
+      return canvas;
+    }
+    // A previous-frame slot is reusable, but never enlarge beyond the cap.
+    slot = slots.find(s => !s.used && retained() - s.canvas.width * s.canvas.height + pixels <= maxPixels);
+    if (!slot) return null;
+    slot.canvas.width = width; slot.canvas.height = height; slot.used = true;
+    this.croppedIsolationStats.resizes++;
+    this.croppedIsolationStats.retainedPixels = retained();
+    return slot.canvas;
+  }
+
   private paintIsolatedGroup(
     box: Box, pctx: PaintCtx, isRoot: boolean, maskAlreadyApplied: boolean, mixBlendMode: string,
     parentPerspective: Matrix4 | null, transform3DAlreadyApplied: boolean, filterRaw = 'none',
@@ -777,13 +816,16 @@ export class PaintEngine {
     const left = crop?.left ?? 0, top = crop?.top ?? 0;
     const width = crop?.width ?? fullWidth, height = crop?.height ?? fullHeight;
     if (crop) { this.isolatedBlurStats.croppedGroups++; this.isolatedBlurStats.sourcePixels += width*height; this.isolatedBlurStats.fullPixels += fullWidth*fullHeight; }
-    let layer = this.isolationCanvasPool[this.isolationDepth];
+    let layer = crop ? this.croppedIsolationSurface(width,height) : null;
     if (!layer) {
-      layer = document.createElement('canvas');
-      this.isolationCanvasPool[this.isolationDepth] = layer;
+      layer = this.isolationCanvasPool[this.isolationDepth];
+      if (!layer) {
+        layer = document.createElement('canvas');
+        this.isolationCanvasPool[this.isolationDepth] = layer;
+      }
+      if (layer.width !== width) layer.width = width;
+      if (layer.height !== height) layer.height = height;
     }
-    if (layer.width !== width) layer.width = width;
-    if (layer.height !== height) layer.height = height;
     const layerCtx = layer.getContext('2d');
     if (!layerCtx) return false;
     const transform = original.getTransform();
