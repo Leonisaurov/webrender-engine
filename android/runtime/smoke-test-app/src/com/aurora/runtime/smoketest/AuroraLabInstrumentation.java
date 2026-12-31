@@ -153,8 +153,12 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             onMainBounded(()->{consoleCommand.setText("answer+1");executeConsole.performClick();});
             waitForUi("Guest JS persistent console expression",()->uiTextContains(console,"JS ← 42"));
             onMainBounded(()->{consoleCommand.setText("document.getElementById('summon').textContent = 'DevTools OK'");executeConsole.performClick();});
+            waitForUi("JS document edit completed",executeConsole::isEnabled);
+            revealInspectorText(labActivity,surface,"DevTools OK");
             waitForSurface(surface,"DevTools OK",15);
             onMainBounded(()->{consoleCommand.setText("document.getElementById('summon').textContent = 'Invocar runa'");executeConsole.performClick();});
+            waitForUi("JS document edit restored",executeConsole::isEnabled);
+            revealInspectorText(labActivity,surface,"Invocar");
             waitForSurface(surface,"Invocar",15);
             tapView(view(lab,"DevTools Elements",Button.class));
             tapView(view(lab,"Inspect element visually",Button.class)); // restore normal user input
@@ -852,16 +856,22 @@ public final class AuroraLabInstrumentation extends Instrumentation {
     }
 
     private void ensureVisibleRuneForPick(Activity owner,View surface) {
-        float[] hit=awaitRenderedText(surface,"Invocar",3);
+        revealInspectorText(owner,surface,"Invocar");
+    }
+    private void revealInspectorText(Activity owner,View surface,String marker) {
+        float[] hit=awaitRenderedText(surface,marker,3);
         if(Float.isFinite(hit[0])&&Float.isFinite(hit[1]))return;
-        // Turn off picking without expanding the docked panel; scrolling remains
-        // normal native touch. Reenable picking only once the rune is visible.
+        // Safe system insets can reduce the real native viewport. Reveal the
+        // actual rendered marker with physical scrolling; never substitute a
+        // DOM-only assertion for the visual mutation check.
         Button pick=view(owner,"Inspect element visually",Button.class);
-        tapView(pick);
-        waitForUi("Inspect temporarily disabled for scrolling",()->!pick.isSelected());
-        revealRenderedText(surface,"Invocar");
-        tapView(pick);
-        waitForUi("Inspect restored after scrolling",pick::isSelected);
+        boolean wasPicking=pick.isSelected();
+        if(wasPicking){
+            tapView(pick);
+            waitForUi("Inspect temporarily disabled for scrolling",()->!pick.isSelected());
+        }
+        try{revealRenderedText(surface,marker);}
+        finally{if(wasPicking){tapView(pick);waitForUi("Inspect restored after scrolling",pick::isSelected);}}
     }
 
     private void tapRenderedText(View surface,String marker) {
