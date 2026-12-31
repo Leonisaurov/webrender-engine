@@ -89,6 +89,21 @@ function measureFont() {
     removedSize: removal.style.removeProperty('font-size'),
     afterSizeRemoval: removal.style.cssText,
   };
+  const sheet = document.createElement('style');
+  sheet.textContent = '.font-sheet-case { font: 700 italic 16px serif; font-size: 22px; }';
+  document.head.appendChild(sheet);
+  const sheetElement = document.createElement('div');
+  sheetElement.className = 'font-sheet-case';
+  document.body.appendChild(sheetElement);
+  const sheetComputed = getComputedStyle(sheetElement);
+  result.stylesheet = {
+    fontSize: sheetComputed.fontSize,
+    fontStyle: sheetComputed.fontStyle,
+    fontWeight: sheetComputed.fontWeight,
+    fontFamily: sheetComputed.fontFamily,
+  };
+  sheet.remove();
+  sheetElement.remove();
   return result;
 }
 
@@ -150,6 +165,8 @@ try {
     if (aurora.invalidVariable.computed['font-size'] !== '24px' ||
         aurora.invalidVariable.computed['font-family'] !== 'monospace' ||
         aurora.invalidVariable.computed['font-variant-numeric'] !== 'normal') failures.push('invalid-variable-unset');
+    if (aurora.stylesheet.fontSize !== '22px' || aurora.stylesheet.fontStyle !== 'italic' ||
+        aurora.stylesheet.fontWeight !== '700' || aurora.stylesheet.fontFamily !== 'serif') failures.push('stylesheet-expansion');
     if (aurora.cssom.removedSize !== '18px' || !aurora.cssom.afterSizeRemoval.includes('font-style: italic') ||
         aurora.cssom.afterSizeRemoval.includes('font:')) failures.push('cssom-constituent-removal');
     if (failures.length) {
