@@ -28,3 +28,5 @@ project execution, or external script injection. Fidelity output uses its
 matching adapter in runs/exports; readable copies retain explicit Run consent
 and can be edited/reconverted when supported. Original source projects remain
 independent.
+
+- Optional Aurora-specific readable method/profile source: upstream `c19959a5eac8692c7d4197ec5e264944cd516b29` (`src/readable.ts`), preserving existing async/fidelity pins.

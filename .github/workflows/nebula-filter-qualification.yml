@@ -1,7 +1,7 @@
 name: Nebula isolated blur pixel parity and browser A/B
 on:
   push:
-    branches: [preview/nebula-filter-qualification, preview/comparison-painter-qualification]
+    branches: [preview/nebula-filter-qualification, preview/comparison-painter-qualification, preview/readable-methods-qualification]
   workflow_dispatch:
 permissions:
   contents: read

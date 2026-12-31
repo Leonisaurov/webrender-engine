@@ -228,7 +228,7 @@ export function convert(source:string,from:Language,strategy:Strategy='fidelity'
   if(from!=='lua'&&from!=='javascript')fail('Lenguaje no admitido.');
   if(strategy!=='fidelity'&&strategy!=='readable')fail('Modo de conversión no admitido.');
   if(strategy==='readable'){
-    const result=translateReadable(source,from);
+    const result=translateReadable(source,from,{profile:"aurora"});
     if(!result.ok){
       const first=result.diagnostics[0];
       fail('Modo legible: '+first.message+' Original intacto; puedes elegir Fidelidad.',first.line);

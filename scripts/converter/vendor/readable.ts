@@ -14,17 +14,22 @@ export type ReadableResult =
   | { ok: true; code: string; strategy: "readable"; diagnostics: [] }
   | { ok: false; code: null; strategy: "readable"; diagnostics: { code: string; line: number; message: string }[] };
 
+export type ReadableOptions = { profile?: "portable" | "aurora" };
+type HostKind="document"|"element"|"context"|"tokens"|"style";
+type Host={k:"host";kind:HostKind;nullable:boolean};
 type Int = { k: "int"; lo: number; hi: number };
 type Fact = Int | { k: "bool" } | { k: "str"; ascii: boolean }
   | { k: "array"; items: Fact[] } | { k: "record"; fields: Map<string, Fact> }
-  | { k: "fn"; result: Fact };
+  | { k: "fn"; result: Fact } | Host | {k:"null"} | {k:"maybe-str"} | {k:"void"} | {k:"callback"};
 type Val = { code: string; fact: Fact };
 type Binding = { fact: Fact; constant: boolean };
 const INT = (n: number): Int => range(n, n);
 const BOOL: Fact = { k: "bool" };
+const STR: Fact={k:"str",ascii:false}, NULL:Fact={k:"null"}, VOID:Fact={k:"void"};
+const host=(kind:HostKind,nullable=false):Host=>({k:"host",kind,nullable});
 const jsReserved = new Set(("await break case catch class const continue debugger default delete do else enum export extends false finally for function if implements import in instanceof interface let new null package private protected public return static super switch this throw true try typeof var void while with yield eval arguments").split(" "));
 const luaReserved = new Set(("and break do else elseif end false for function goto if in local nil not or repeat return then true until while _ENV").split(" "));
-const reserved = new Set([...jsReserved, ...luaReserved, "print", "console", "Math", "io", "tostring", "undefined", "NaN", "Infinity"]);
+const reserved = new Set([...jsReserved, ...luaReserved, "print", "console", "Math", "Object", "pairs", "ipairs", "io", "tostring", "undefined", "NaN", "Infinity"]);
 const protoKeys = new Set(["__proto__", "prototype", "constructor", "__index", "__newindex", "__len", "__metatable"]);
 const ident = /^[A-Za-z_][A-Za-z0-9_]*$/;
 class Refusal extends Error {
@@ -110,8 +115,9 @@ class Emitter {
   private loopDepth = 0;
   private functionReturns: Fact | null = null;
   private returnAllowed = false;
-  constructor(target: ReadableLanguage, comments: SourceComment[], positions?: WeakMap<Stat, number>) {
-    this.target = target; this.comments = comments; this.positions = positions;
+  private aurora:boolean;
+  constructor(target: ReadableLanguage, comments: SourceComment[], positions?: WeakMap<Stat, number>, options:ReadableOptions={}) {
+    this.target = target; this.comments = comments; this.positions = positions; this.aurora=options.profile==="aurora";
   }
   private get js() { return this.target === "javascript"; }
   private put(line: string) { this.lines.push("  ".repeat(this.scopes.length - 1) + line); }
@@ -138,7 +144,7 @@ class Emitter {
     return this.error("unknown-global", `Unknown or host-specific name "${name}"; use fidelity mode for APIs.`);
   }
   private name(name: string) {
-    if (!ident.test(name) || reserved.has(name)) this.error("binding-name", `Binding "${name}" would shadow a helper or is not valid in both languages.`);
+    if (!ident.test(name) || reserved.has(name) || this.aurora && name==="document") this.error("binding-name", `Binding "${name}" would shadow a helper or is not valid in both languages.`);
     if (this.scopes.some(scope => scope.has(name))) this.error("shadowing", `Shadowing/redeclaration of "${name}" needs the fidelity scope model.`);
   }
   private bind(name: string, fact: Fact, constant: boolean) {
@@ -155,10 +161,12 @@ class Emitter {
   private val(code: string, fact: Fact): Val { return { code, fact }; }
   private str(text: string): Val { return this.val(this.js ? JSON.stringify(text) : luaString(text), validString(text)); }
   private scalar(v: Val) {
+    if (["void","callback","null"].includes(v.fact.k)) this.error("host-value","Void, callback or standalone nil/null values require fidelity.");
     if (v.fact.k === "fn") this.error("escaping-function", "Function values may only be called directly in readable mode.");
     return v;
   }
   private unary(op: string, v: Val): Val {
+    if(this.aurora&&v.fact.k==="host"&&(this.js?op==="not":op==="!"))return this.val(`(${v.code} ${this.js?"=== null":"== nil"})`,BOOL);
     if (op === "not" || op === "!") {
       asBool(v.fact);
       return this.val(this.js ? `(!${v.code})` : `(not ${v.code})`, BOOL);
@@ -172,6 +180,10 @@ class Emitter {
     return this.error("unary", "Unary operator is not in the proven common domain.");
   }
   private binary(op: string, a: Val, b: Val): Val {
+    if(this.aurora&&((a.fact.k==="null"&&["host","maybe-str"].includes(b.fact.k))||(b.fact.k==="null"&&["host","maybe-str"].includes(a.fact.k)))){
+      if(!(this.js?["==","~="]:["===","!=="]).includes(op))this.error("nullable-comparison","Use explicit Lua nil or JavaScript strict null equality.");
+      return this.val(`(${a.code} ${this.js?(op==="=="?"===":"!=="):(op==="==="?"==":"~=")} ${b.code})`,BOOL);
+    }
     if (op === "and" || op === "or" || op === "&&" || op === "||") {
       asBool(a.fact); asBool(b.fact);
       const and = op === "and" || op === "&&";
@@ -189,6 +201,7 @@ class Emitter {
     return this.error("operator", `Operator "${op}" requires fidelity mode.`);
   }
   private collection(items: Val[], fields?: [string, Val][]): Val {
+    if(this.aurora&&[...items,...(fields??[]).map(x=>x[1])].some(v=>["host","maybe-str","null","void","callback"].includes(v.fact.k)))this.error("host-collection","Host values and potentially missing values in collections require fidelity.");
     if (fields) {
       const map = new Map<string,Fact>();
       const code = fields.map(([k, v]) => {
@@ -202,6 +215,7 @@ class Emitter {
     return this.val(this.js ? `[${items.map(v=>this.scalar(v).code).join(", ")}]` : `{ ${items.map(v=>this.scalar(v).code).join(", ")} }`,{k:"array",items:items.map(v=>v.fact)});
   }
   private access(obj: Val, prop: Val, key?: string): Val {
+    if(obj.fact.k==="host"){if(key===undefined)this.error("host-property","Dynamic host property access requires fidelity.");return this.hostProperty(obj,key,false);}
     if (obj.fact.k === "array") {
       if (!this.js && key === "length") return this.val(`#(${obj.code})`,INT(obj.fact.items.length));
       const i = asInt(prop.fact), offset = this.js ? 1 : 0;
@@ -222,6 +236,100 @@ class Emitter {
     }
     return this.error("table-index","Only dense arrays and statically known data-record fields are directly portable.");
   }
+
+  private receiver(obj:Val){return /^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*$/.test(obj.code)||obj.code.endsWith(")")?obj.code:`(${obj.code})`;}
+  private member(obj:Val,key:string){return `${this.receiver(obj)}.${key}`;}
+  private hostProperty(obj:Val,key:string,write:boolean):Val{
+    if(obj.fact.k!=="host")this.error("host-receiver","Host property requires a proven DOM/Canvas receiver.");
+    const kind=obj.fact.kind;let fact:Fact|undefined;
+    if(kind==="element"){
+      if(["textContent","id","className"].includes(key)||!write&&["tagName","localName"].includes(key))fact=STR;
+      if(!write&&key==="classList")fact=host("tokens");
+      if(!write&&key==="style")fact=host("style");
+    }
+    if(kind==="context"){
+      if(["fillStyle","strokeStyle","font","textAlign","textBaseline","direction","lineCap","lineJoin","globalCompositeOperation","imageSmoothingQuality","shadowColor"].includes(key))fact=STR;
+      if(["lineWidth","miterLimit","lineDashOffset","globalAlpha","shadowBlur","shadowOffsetX","shadowOffsetY"].includes(key)&&write)fact=range(Number.MIN_SAFE_INTEGER,Number.MAX_SAFE_INTEGER);
+      if(key==="imageSmoothingEnabled")fact=BOOL;
+    }
+    if(kind==="style"&&key==="cssText")fact=STR;
+    if(!fact)this.error("host-property",`Property ${kind}.${key} is outside the proven readable Aurora profile.`);
+    return this.val(this.member(obj,key),fact);
+  }
+  private hostWrite(obj:Val,key:string,value:Val){
+    const target=this.hostProperty(obj,key,true);
+    if(target.fact.k!==value.fact.k)this.error("host-value",`Property ${key} requires a ${target.fact.k} value; coercion is not guessed.`);
+    this.put(`${!this.js&&target.code.startsWith("(")?";":""}${target.code} = ${value.code}${this.js?";":""}`);
+  }
+  private hostCall(obj:Val,key:string,args:Val[]):Val{
+    if(obj.fact.k!=="host")return this.error("method-receiver",`Method ${key} does not have a proven Aurora receiver; arbitrary self/this binding requires fidelity.`);
+    const kind=obj.fact.kind;
+    const match=(types:string[])=>args.length===types.length&&args.every((a,i)=>a.fact.k===types[i]);
+    const literal=(a:Val|undefined)=>a?.fact.k==="str"&&a.code.startsWith('"') ? (()=>{try{return JSON.parse(a.code)}catch{return null}})():null;
+    const attribute=()=>{const k=literal(args[0]);return typeof k==="string"&&/^(?:id|class|title|data-[\w-]+|aria-[\w-]+)$/.test(k);};
+    let result:Fact|undefined;
+    if(kind==="document"){
+      if((key==="getElementById"||key==="querySelector")&&match(["str"]))result=host("element",true);
+      if(key==="createElement"&&match(["str"])&&/^(?:div|span|p|h[1-6]|button|section|article|ul|ol|li|canvas|label|strong|em)$/.test(literal(args[0])??""))result=host("element");
+    }
+    if(kind==="element"){
+      if(key==="setAttribute"&&attribute()&&match(["str","str"]))result=VOID;
+      if(key==="getAttribute"&&attribute()&&match(["str"]))result={k:"maybe-str"};
+      if(key==="hasAttribute"&&attribute()&&match(["str"]))result=BOOL;
+      if(key==="removeAttribute"&&attribute()&&match(["str"]))result=VOID;
+      if(key==="getContext"&&literal(args[0])==="2d"&&args.length===1)result=host("context",true);
+      if(key==="addEventListener"&&args.length===2&&literal(args[0])==="click"&&args[1].fact.k==="callback")result=VOID;
+      if(key==="appendChild"&&args.length===1&&args[0].fact.k==="host"&&args[0].fact.kind==="element"&&!args[0].fact.nullable)result=args[0].fact;
+      if(key==="remove"&&!args.length)result=VOID;
+    }
+    if(kind==="tokens"){
+      if((key==="add"||key==="remove")&&args.length>0&&args.every(a=>a.fact.k==="str"))result=VOID;
+      if(key==="contains"&&match(["str"]))result=BOOL;
+      if(key==="toggle"&&(match(["str"])||match(["str","bool"])))result=BOOL;
+      if(key==="replace"&&match(["str","str"]))result=BOOL;
+    }
+    if(kind==="style"){
+      if(key==="setProperty"&&(match(["str","str"])||match(["str","str","str"])))result=VOID;
+      if((key==="getPropertyValue"||key==="removeProperty")&&match(["str"]))result=STR;
+    }
+    const canvas:Record<string,[number,number]>={fillRect:[4,4],clearRect:[4,4],strokeRect:[4,4],beginPath:[0,0],closePath:[0,0],moveTo:[2,2],lineTo:[2,2],rect:[4,4],arc:[5,6],ellipse:[7,8],arcTo:[5,5],quadraticCurveTo:[4,4],bezierCurveTo:[6,6],fill:[0,1],stroke:[0,0],clip:[0,1],fillText:[3,4],strokeText:[3,4],save:[0,0],restore:[0,0],translate:[2,2],scale:[2,2],rotate:[1,1],transform:[6,6],setTransform:[6,6],resetTransform:[0,0]};
+    if(kind==="context"&&Object.hasOwn(canvas,key)){
+      const [min,max]=canvas[key];
+      if(args.length>=min&&args.length<=max&&args.every((a,i)=>{
+        if(key==="fill"||key==="clip")return ["nonzero","evenodd"].includes(literal(a));
+        if((key==="fillText"||key==="strokeText")&&i===0)return a.fact.k==="str";
+        if(key==="arc"&&i===5||key==="ellipse"&&i===7)return a.fact.k==="bool";
+        return a.fact.k==="int";
+      }))result=VOID;
+    }
+    if(!result)this.error("host-method",`Unsupported Aurora method or argument shape: ${kind}.${key}. Use fidelity for this operation.`);
+    return this.val(`${this.receiver(obj)}${this.js?".":":"}${key}(${args.map(a=>a.code).join(", ")})`,result);
+  }
+  private callback(body:()=>void):Val{
+    if(this.captureDepth!==null)this.error("callback-shape","Nested callbacks require fidelity.");
+    const oldDepth=this.captureDepth,oldAllowed=this.returnAllowed,oldReturn=this.functionReturns,oldLoop=this.loopDepth;
+    const depth=this.scopes.length-1,start=this.lines.length;
+    this.captureDepth=this.scopes.length;this.returnAllowed=false;this.functionReturns=null;this.loopDepth=0;
+    this.block(body);
+    const lines=this.lines.splice(start);
+    this.captureDepth=oldDepth;this.returnAllowed=oldAllowed;this.functionReturns=oldReturn;this.loopDepth=oldLoop;
+    return this.val((this.js?"function() {":"function()")+"\n"+lines.join("\n")+"\n"+"  ".repeat(depth)+(this.js?"}":"end"),{k:"callback"});
+  }
+  private luaArg(e:Expr,allow:boolean):Val{
+    if(allow&&e.k==="func"){
+      if(e.params.length||e.vararg)this.error("callback-parameters","Use a zero-argument synchronous click callback in readable mode.");
+      return this.callback(()=>e.body.forEach(x=>this.luaStat(x)));
+    }
+    return this.luaExpr(e);
+  }
+  private jsArg(e:JExpr,allow:boolean):Val{
+    if(allow&&e.k==="fn"){
+      if(e.params.length||e.async||e.generator||e.usaThis||e.usaArguments||e.name||e.method||!Array.isArray(e.body))this.error("callback-parameters","Use an anonymous zero-argument synchronous click callback with a block body.");
+      const b=e.body;return this.callback(()=>b.forEach(x=>this.jsStat(x)));
+    }
+    return this.jsExpr(e);
+  }
+
   private directCall(name: string, args: Val[]): Val {
     const f = this.lookup(name).fact;
     if (f.k !== "fn" || args.length) this.error("unknown-call","Only locally proven zero-argument single-return functions can be called directly.");
@@ -252,7 +360,9 @@ class Emitter {
         return this.str(s);
       }
       case "true": case "false": return this.val(e.k,BOOL);
-      case "var": return this.val(e.name,this.lookup(e.name).fact);
+      case "var": return this.val(e.name,this.aurora&&e.name==="document"?host("document"):this.lookup(e.name).fact);
+      case "nil": if(this.aurora)return this.val("null",NULL);break;
+      case "method": if(this.aurora)return this.hostCall(this.luaExpr(e.obj),e.name,e.args.map((v,i)=>this.luaArg(v,e.name==="addEventListener"&&i===1)));break;
       case "paren": { const v = this.luaExpr(e.e); return this.val(`(${v.code})`,v.fact); }
       case "un": return this.unary(e.op,this.luaExpr(e.e));
       case "bin": return this.binary(e.op,this.luaExpr(e.l),this.luaExpr(e.r));
@@ -266,15 +376,17 @@ class Emitter {
       case "call":
         if (e.fn.k === "var") return this.directCall(e.fn.name,e.args.map(v=>this.luaExpr(v)));
         return this.error("unknown-call","Dynamic and host function calls require fidelity.");
-      default: return this.error("lua-expression",`Lua expression "${e.k}" needs fidelity (nil, varargs, multiple returns, methods and functions are not guessed).`);
+      default: break;
     }
+    return this.error("lua-expression",`Lua expression "${e.k}" needs fidelity (nil, varargs, multiple returns, methods and functions are not guessed).`);
   }
   private jsExpr(e: JExpr): Val {
     switch (e.k) {
       case "num": return this.val(String(e.v),INT(e.v));
       case "str": return this.str(e.v);
       case "bool": return this.val(String(e.v),BOOL);
-      case "name": return this.val(e.name,this.lookup(e.name).fact);
+      case "name": return this.val(e.name,this.aurora&&e.name==="document"?host("document"):this.lookup(e.name).fact);
+      case "null": if(this.aurora)return this.val("nil",NULL);break;
       case "paren": { const v = this.jsExpr(e.e); return this.val(`(${v.code})`,v.fact); }
       case "un": return this.unary(e.op,this.jsExpr(e.e));
       case "bin": case "logic": return this.binary(e.op,this.jsExpr(e.l),this.jsExpr(e.r));
@@ -293,13 +405,16 @@ class Emitter {
         if (e.optional) this.error("optional-chain","Optional chaining needs fidelity.");
         return this.access(this.jsExpr(e.obj),e.computed ? this.jsExpr(e.prop) : this.str(e.prop.k === "str" ? e.prop.v : ""),e.prop.k === "str" ? e.prop.v : undefined);
       case "call":
+        if(this.aurora&&!e.optional&&!e.args.some(x=>x.spread)&&e.callee.k==="member"&&!e.callee.optional&&!e.callee.computed&&e.callee.prop.k==="str"){const key=e.callee.prop.v;return this.hostCall(this.jsExpr(e.callee.obj),key,e.args.map((v,i)=>this.jsArg(v.e,key==="addEventListener"&&i===1)));}
         if (!e.optional && e.callee.k === "name" && !e.args.some(x=>x.spread)) return this.directCall(e.callee.name,e.args.map(x=>this.jsExpr(x.e)));
         return this.error("unknown-call","Host calls, receivers, callbacks and async require fidelity.");
-      default: return this.error("js-expression",`JS expression "${e.k}" needs fidelity (null/undefined, BigInt, coercion, async and APIs are not guessed).`);
+      default: break;
     }
+    return this.error("js-expression",`JS expression "${e.k}" needs fidelity (null/undefined, BigInt, coercion, async and APIs are not guessed).`);
   }
   private snapshot() { return this.scopes.map(scope=>new Map([...scope].map(([k,b])=>[k,{...b}]))); }
   private branch(condition: Val, consequent: () => void, alternate: (() => void) | null) {
+    if(this.aurora&&condition.fact.k==="host")condition=this.val(`(${condition.code} ${this.js?"!== null":"~= nil"})`,BOOL);
     asBool(condition.fact);
     const before = this.snapshot();
     this.put(this.js ? `if (${condition.code}) {` : `if ${condition.code} then`);
@@ -314,13 +429,13 @@ class Emitter {
   private write(names: string[], values: Val[]) {
     if (names.length!==values.length || new Set(names).size!==names.length) this.error("multi-assignment","Unequal or repeated assignment targets need fidelity.");
     const binds=names.map(n=>this.writable(n));
-    values.forEach((v,i)=>binds[i].fact=this.scalar(v).fact);
+    values.forEach((v,i)=>{if(this.aurora&&["host","maybe-str"].includes(v.fact.k))this.error("host-binding","Bind host receivers in an immutable local declaration.");binds[i].fact=this.scalar(v).fact;});
     this.put(this.js ? names.length===1 ? `${names[0]} = ${values[0].code};` : `[${names.join(", ")}] = [${values.map(v=>v.code).join(", ")}];` :
       `${names.join(", ")} = ${values.map(v=>v.code).join(", ")}`);
   }
   private decl(names: string[], values: Val[], constants: boolean[]) {
     if (names.length!==values.length || new Set(names).size!==names.length) this.error("multi-return","Missing values or multiple-return expansion needs fidelity.");
-    names.forEach((n,i)=>this.bind(n,this.scalar(values[i]).fact,constants[i]));
+    names.forEach((n,i)=>this.bind(n,this.scalar(values[i]).fact,constants[i]||values[i].fact.k==="host"||values[i].fact.k==="maybe-str"));
     if (this.js) {
       // Destructuring keeps simultaneous evaluation, not sequential JS binding init.
       if (constants.some(c=>c !== constants[0])) this.error("mixed-const","Mixed const/mutable declaration requires fidelity.");
@@ -343,6 +458,24 @@ class Emitter {
     this.loopDepth--;
     this.put(this.js?"}":"end");
   }
+  private recordLoop(key:string,value:string,obj:Val,body:()=>void){
+    if(obj.fact.k!=="record"||!ident.test(obj.code)||!obj.fact.fields.size)this.error("record-loop","Readable pairs/Object.entries requires a nonempty local plain record.");
+    const entries=[...obj.fact.fields];
+    if(entries.some(([k])=>!ident.test(k)))this.error("record-loop","Readable record iteration requires nonnumeric identifier keys.");
+    let fact=entries[0][1];for(const [,v] of entries.slice(1))fact=merge(fact,v);
+    this.name(key);this.name(value);
+    if(this.js)this.put(`for (const [${key}, ${value}] of Object.entries(${obj.code})) {`);
+    else {
+      // JS enumeration order is specified for nonnumeric keys; preserve the
+      // exact source record insertion order rather than substituting pairs().
+      let skip="__seisIndex";while(this.scopes.some(s=>s.has(skip))||skip===key||skip===value)skip+="_";
+      this.put(`for ${skip}, ${key} in ipairs({ ${entries.map(([k])=>this.str(k).code).join(", ")} }) do`);
+    }
+    this.loopDepth++;
+    this.block(()=>{this.bind(key,{k:"str",ascii:true},true);this.bind(value,fact,true);if(!this.js)this.put(`local ${value} = ${obj.code}[${key}]`);body();});
+    this.loopDepth--;
+    this.put(this.js?"}":"end");
+  }
   private luaStat(s: Stat) {
     this.at(this.positions?.get(s) ?? ("line" in s ? s.line : undefined));
     switch (s.k) {
@@ -354,6 +487,7 @@ class Emitter {
         }
         this.decl(s.names,s.exprs.map(e=>this.luaExpr(e)),s.attribs.map(a=>a==="const")); return;
       case "assign":
+        if(this.aurora&&s.targets.length===1&&s.exprs.length===1&&s.targets[0].k==="index"&&s.targets[0].key.k==="string"){const t=s.targets[0];this.hostWrite(this.luaExpr(t.obj),fromBytes((t.key as Extract<Expr,{k:"string"}>).v),this.luaExpr(s.exprs[0]));return;}
         if (s.targets.some(e=>e.k!=="var")) this.error("mutation","Indexed/table mutation needs alias analysis.");
         this.write(s.targets.map(e=>(e as Extract<Expr,{k:"var"}>).name),s.exprs.map(e=>this.luaExpr(e))); return;
       case "call":
@@ -362,6 +496,16 @@ class Emitter {
       case "do": this.put("{"); this.block(()=>s.body.forEach(e=>this.luaStat(e))); this.put("}"); return;
       case "if": {
         const visit=(i:number):void=>{const b=s.branches[i];this.branch(this.luaExpr(b.cond),()=>b.body.forEach(x=>this.luaStat(x)),i+1<s.branches.length?()=>visit(i+1):s.orelse?()=>s.orelse!.forEach(x=>this.luaStat(x)):null);}; visit(0);return;
+      }
+      case "forin": {
+        if(this.aurora&&s.names.length===2&&s.exprs.length===1&&s.exprs[0].k==="call"&&s.exprs[0].fn.k==="var"&&s.exprs[0].fn.name==="pairs"&&s.exprs[0].args.length===1){const stat=s.body.length===1?s.body[0]:null;
+          const effect=stat?.k==="call"?stat.e:null;
+          // Lua pairs order is unspecified; only this bounded shape is proven
+          // independent of iteration order: distinct IDs, one listener each.
+          if(effect?.k!=="method"||effect.name!=="addEventListener"||effect.obj.k!=="method"||effect.obj.name!=="getElementById"||effect.obj.obj.k!=="var"||effect.obj.obj.name!=="document"||effect.obj.args.length!==1||effect.obj.args[0].k!=="var"||effect.obj.args[0].name!==s.names[0])
+            this.error("record-loop-order","Lua pairs order cannot be ported for arbitrary effects. Only distinct-node listener registration is direct.");
+          this.recordLoop(s.names[0],s.names[1],this.luaExpr(s.exprs[0].args[0]),()=>s.body.forEach(x=>this.luaStat(x)));return;}
+        return this.error("lua-statement","Generic iteration outside plain record pairs requires fidelity.");
       }
       case "fornum": {
         const literal=(e:Expr)=>e.k==="number"||(e.k==="un"&&e.op==="-"&&e.e.k==="number");
@@ -422,6 +566,7 @@ class Emitter {
       }
       case "expr": {
         const e=s.e;
+        if(this.aurora&&e.k==="assign"&&e.op==="="&&e.target.k==="member"&&!e.target.optional&&!e.target.computed&&e.target.prop.k==="str"){this.hostWrite(this.jsExpr(e.target.obj),e.target.prop.v,this.jsExpr(e.value));return;}
         if(e.k==="assign"&&e.target.k==="name"&&e.op==="="){this.write([e.target.name],[this.jsExpr(e.value)]);return;}
         if(e.k==="assign"&&e.target.k==="name"&&["+=","-=","*=","%="].includes(e.op)) {this.write([e.target.name],[this.binary(e.op[0],this.jsExpr(e.target),this.jsExpr(e.value))]);return;}
         if(e.k==="upd"&&e.e.k==="name"){this.write([e.e.name],[this.binary(e.op==="++"?"+":"-",this.jsExpr(e.e),this.val("1",INT(1)))]);return;}
@@ -429,10 +574,18 @@ class Emitter {
           this.put(this.print(e.args.map(x=>this.jsExpr(x.e))));return;
         }
         if(e.k!=="call")this.error("expression-statement","Only assignment and known calls can be direct statements.");
-        this.put(this.jsExpr(e).code);return;
+        const call=this.jsExpr(e).code;this.put(call.startsWith("(")?";"+call:call);return;
       }
       case "block": this.put("do");this.block(()=>s.body.forEach(x=>this.jsStat(x)));this.put("end");return;
       case "if": this.branch(this.jsExpr(s.c),()=>this.jsBody(s.then),s.alt?()=>this.jsBody(s.alt!):null);return;
+      case "forof": {
+        const d=s.left,r=s.right;
+        if(this.aurora&&!s.await&&d.k==="decl"&&d.kind==="const"&&d.decls.length===1&&d.decls[0].id.k==="arr"&&d.decls[0].id.items.length===2&&d.decls[0].id.items.every(x=>x?.k==="name")&&r.k==="call"&&!r.optional&&r.callee.k==="member"&&!r.callee.optional&&!r.callee.computed&&r.callee.obj.k==="name"&&r.callee.obj.name==="Object"&&r.callee.prop.k==="str"&&r.callee.prop.v==="entries"&&r.args.length===1&&!r.args[0].spread){
+          const [a,b]=d.decls[0].id.items as {k:"name";name:string}[];
+          this.recordLoop(a.name,b.name,this.jsExpr(r.args[0].e),()=>this.jsBody(s.body));return;
+        }
+        return this.error("js-statement","Generic iteration outside plain record Object.entries requires fidelity.");
+      }
       case "for": {
         const d=s.init,t=s.test,u=s.update;
         if(d?.k!=="decl"||d.kind!=="let"||d.decls.length!==1||d.decls[0].id.k!=="name"||!d.decls[0].init||t?.k!=="bin"||t.l.k!=="name"||u?.k!=="upd"||u.e.k!=="name")this.error("loop-shape","Only bounded canonical for loops are direct.");
@@ -465,7 +618,7 @@ class Emitter {
 }
 
 /** No evaluation of source; callers may offer fidelity as an explicit fallback. */
-export function translateReadable(source:string, from:ReadableLanguage):ReadableResult {
+export function translateReadable(source:string, from:ReadableLanguage,options:ReadableOptions={}):ReadableResult {
   const comments:SourceComment[]=[];
   let emitter:Emitter|undefined;
   try {
@@ -477,11 +630,11 @@ export function translateReadable(source:string, from:ReadableLanguage):Readable
       if(/\\(?:x[0-9a-fA-F]|[0-9])/.test(source)||source.includes("\r"))refuse("string-encoding","Lua byte escapes and CR normalization require fidelity.");
       tokenize(source,comments);
       const positions=new WeakMap<Stat,number>();
-      emitter=new Emitter("javascript",comments,positions);
+      emitter=new Emitter("javascript",comments,positions,options);
       return {ok:true,code:emitter.runLua(new Parser(source,positions).parseChunk()),strategy:"readable",diagnostics:[]};
     }
     tokenizeJs(source,comments);
-    emitter=new Emitter("lua",comments);
+    emitter=new Emitter("lua",comments,undefined,options);
     return {ok:true,code:emitter.runJS(parseJs(source).body),strategy:"readable",diagnostics:[]};
   }catch(e) {
     try{emitter?.diagnose(e);}catch(x){e=x;}

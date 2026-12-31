@@ -94,10 +94,83 @@ try{
  assert.equal((st.console.match(/index evaluated/g)||[]).length,1);
  assert.match(st.console,/index evaluated[\s\S]*9/);assert.equal(st.errors.length,0);
  console.log('READABLE_UI_INDEX_EVALUATION_ONCE_BOTH_GUESTS_OK');
+
+ // Complete original Constelaciones example: real click geometry, all four
+ // independent loop captures, explicit Run and round-trip readable conversion.
+ const guestClick=async id=>{
+   const point=await page.evaluate(id=>{
+     const e=window.__ENGINE__;e.flushLayout();e.paint();
+     const n=e.document.getElementById(id),b=n._primaryBox,r=e.canvas.getBoundingClientRect(),d=e.dpr;
+     const docX=b.x+b.width/2,docY=b.y+b.height/2,clientX=docX-e.rootScroll.x,clientY=docY-e.rootScroll.y;
+     if(e.input.hit({docX,docY,clientX,clientY})?.element!==n)return null;
+     return {x:r.left+clientX*r.width*d/e.canvas.width,y:r.top+clientY*r.height*d/e.canvas.height};
+   },id);
+   assert.ok(point,"Expected visible native Aurora hit region for "+id);
+   await page.send('Input.dispatchMouseEvent',{type:'mousePressed',...point,button:'left',clickCount:1});
+   await page.send('Input.dispatchMouseEvent',{type:'mouseReleased',...point,button:'left',clickCount:1});
+ };
+ const gridCheck=async()=>{
+   for(const [id,name] of [['a','Estrella polar'],['b','Luna creciente'],['c','Estrella de cristal'],['d','Sol']]){
+     await guestClick(id);await wait(name=>window.__ENGINE__.document.getElementById('message').textContent===name,name);
+   }
+   assert.equal((await state()).errors.length,0);
+ };
+ await load('grid');await ready();const gridSource=await state();await gridCheck();
+ await choose('play-convert-strategy','readable');const gridJS=await convert();
+ assert.match(gridJS.javascript,/Object\.entries\(names\)/);assert.match(gridJS.javascript,/\.addEventListener\("click"/);
+ assert.doesNotMatch(gridJS.javascript,/__AuroraConvertedLuaRun|\bH\./);assert.equal(gridJS.preludes,0);
+ await click('play-run');await ready();await gridCheck();
+ const gridLua=await convert();assert.match(gridLua.lua,/ipairs\(/);assert.match(gridLua.lua,/:addEventListener\("click"/);
+ await click('play-run');await ready();await gridCheck();await page.screenshot({path:'artifacts/readable-converter/grid-roundtrip.png'});
+ console.log('READABLE_ACTUAL_GRID_ROUNDTRIP_FOUR_CLICKS_OK');
+ await load('grid');await ready();assert.equal((await state()).lua,gridSource.lua);
+ // Native methods: receiver evaluation once, explicit null/nil and real
+ // property/attribute/class/style writes, then Canvas pixel equality.
+ await setFields({html:'<main><button id="run">Run</button><p id="result">Ready</p><canvas id="art" width="48" height="32"></canvas></main>',
+ css:'body{margin:0;padding:12px;background:#eee}canvas{display:block;width:48px;height:32px}',
+ lua:`local function receiver()
+  print("RECEIVER_ONCE")
+  return document:getElementById("result")
+end
+receiver():setAttribute("data-ready","yes")
+local node=document:getElementById("result")
+local missing=document:getElementById("not-present")
+if missing==nil and node~=nil then
+  node.textContent="Nullable OK"
+  node.classList:add("marked")
+  node.style:setProperty("color","green")
+end
+local art=document:getElementById("art")
+local ctx=art:getContext("2d")
+ctx.fillStyle="#224466"
+ctx:fillRect(0,0,48,32)
+document:getElementById("run"):addEventListener("click",function()
+  node.textContent="CLICK_OK"
+  ctx.fillStyle="#ee4422"
+  ctx:fillRect(8,8,20,16)
+end)`});
+ const methodsCheck=async()=>{
+   await wait(()=>window.__ENGINE__.document.getElementById('result').textContent==='Nullable OK');
+   assert.equal((await state()).errors.length,0);
+   const attr=await page.evaluate(()=>{const n=window.__ENGINE__.document.getElementById('result');return {ready:n.getAttribute('data-ready'),marked:n.classList.contains('marked'),color:n.style.getPropertyValue('color')};});
+   assert.deepEqual(attr,{ready:'yes',marked:true,color:'green'});
+   assert.equal(((await state()).console.match(/RECEIVER_ONCE/g)||[]).length,1);
+   const pixel=()=>page.evaluate(()=>{const e=window.__ENGINE__;e.flushLayout();e.paint();const b=e.document.getElementById('art')._primaryBox;return [...e.canvas.getContext('2d').getImageData(Math.floor((b.contentX+12)*e.dpr),Math.floor((b.contentY+12)*e.dpr),1,1).data];});
+   assert.deepEqual(await pixel(),[34,68,102,255]);
+   await guestClick('run');await wait(()=>window.__ENGINE__.document.getElementById('result').textContent==='CLICK_OK');
+   assert.deepEqual(await pixel(),[238,68,34,255]);assert.equal((await state()).errors.length,0);
+ };
+ await click('play-run');await ready();await methodsCheck();
+ await choose('play-convert-strategy','readable');const methodsJS=await convert();
+ assert.match(methodsJS.javascript,/receiver\(\)\.setAttribute/);assert.match(methodsJS.javascript,/ctx\.fillRect/);
+ await click('play-run');await ready();await methodsCheck();
+ const methodsLua=await convert();assert.match(methodsLua.lua,/receiver\(\):setAttribute/);assert.match(methodsLua.lua,/ctx:fillRect/);
+ await click('play-run');await ready();await methodsCheck();
+ console.log('READABLE_NATIVE_DOM_METHODS_NULL_BINDING_CLICK_CANVAS_PARITY_OK');
  // Refusal must preserve original draft and never fall back automatically.
  await load(original.selection);await ready();
  await setFields({lua:example});assert.equal((await state()).lua,example);
- await setFields({lua:'local node = document:getElementById("unknown")'});
+ await setFields({lua:'local node = document:getElementById("unknown"); node:unsupportedMethod()'});
  await choose('play-convert-strategy','readable');const before=await state();
  await click('play-convert');
  await wait(()=>!document.getElementById('play-convert').disabled&&document.getElementById('play-state').textContent.includes('Original intacto'));
