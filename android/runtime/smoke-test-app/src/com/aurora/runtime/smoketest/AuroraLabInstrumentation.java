@@ -154,12 +154,18 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             waitForUi("Guest JS persistent console expression",()->uiTextContains(console,"JS ← 42"));
             onMainBounded(()->{consoleCommand.setText("document.getElementById('summon').textContent = 'DevTools OK'");executeConsole.performClick();});
             waitForUi("JS document edit completed",executeConsole::isEnabled);
+            // The small safe-area viewport can be shorter than the authored
+            // button while console is docked. Use the real public compact toggle.
+            tapView(view(lab,"Collapse DevTools details",Button.class));
             revealInspectorText(labActivity,surface,"DevTools OK");
             waitForSurface(surface,"DevTools OK",15);
+            tapView(view(lab,"Expand DevTools details",Button.class));
             onMainBounded(()->{consoleCommand.setText("document.getElementById('summon').textContent = 'Invocar runa'");executeConsole.performClick();});
             waitForUi("JS document edit restored",executeConsole::isEnabled);
+            tapView(view(lab,"Collapse DevTools details",Button.class));
             revealInspectorText(labActivity,surface,"Invocar");
             waitForSurface(surface,"Invocar",15);
+            tapView(view(lab,"Expand DevTools details",Button.class));
             tapView(view(lab,"DevTools Elements",Button.class));
             tapView(view(lab,"Inspect element visually",Button.class)); // restore normal user input
             tapView(view(lab,"Close Aurora DevTools",Button.class));
