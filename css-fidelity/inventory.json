@@ -2,11 +2,11 @@
   "schemaVersion": 2,
   "title": "Aurora CSS source inventory",
   "inventoryRevision": "source-derived-v2",
-  "sourceDigest": "1d879bf45356f29bd5763d95ecb56cd9b15011831c56b7140c3b3382ae599a6a",
+  "sourceDigest": "46154e257bd0418a952b47b4d4659171608f606cd023b99e7fae6cd5d6deaf6e",
   "sourceGroups": [
     {
       "id": "property-registry",
-      "fingerprint": "01ccf345fe06929c74139a96259915d6941e2b3bd64481d02023ad3f0f686820"
+      "fingerprint": "49246525c0f6b03274f544ba10d0dd195bda02c613cad3c2b20ca45f1432b6d8"
     },
     {
       "id": "tokenization-parsing-selectors",
