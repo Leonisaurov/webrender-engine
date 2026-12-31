@@ -29,11 +29,6 @@ cleanup() {
   timeout 10s adb logcat -d -t 5000 > "${artifact_prefix}-logcat-final.txt" 2>&1 || true
   timeout 10s adb shell dumpsys meminfo dev.aurora.browser > "${artifact_prefix}-meminfo-final.txt" 2>&1 || true
   timeout 10s adb exec-out screencap -p > "${artifact_prefix}-final-window.png" 2>/dev/null || true
-  # Native test-captured screenshots preserve the exact inspected Activity/panel.
-  for name in main playground comparison MainActivity-docked ComparisonActivity-docked main-floating BubbleLab-floating BubbleComparison-floating; do
-    target="${artifact_prefix}-dark-${name}.png"
-    timeout 10s adb exec-out run-as dev.aurora.browser cat "cache/aurora-dark-${name}.png" > "$target" 2>/dev/null || rm -f "$target"
-  done
   [[ -s "${artifact_prefix}-final-window.png" ]] || rm -f "${artifact_prefix}-final-window.png"
   find "$output_dir" -maxdepth 1 -name "${prefix}-popup-*.png" -size 0 -delete
   { date -u; free -m; ps -eo pid,pcpu,stat,rss,comm | grep -E 'qemu-system|emulator|adb' || true; } \
@@ -132,6 +127,14 @@ timeout --foreground 300s adb shell am instrument -w -r -e suite "$suite" \
 # Require the final native result code and every independent behavioral marker;
 # partial phase status or a killed emulator is never sufficient.
 grep -Fxq 'INSTRUMENTATION_CODE: -1' "${artifact_prefix}-instrumentation.log"
+if [[ "$suite" == regular || "$suite" == comparison ]]; then
+  for name in main playground comparison MainActivity-docked ComparisonActivity-docked LabActivity-docked main-floating BubbleLab-floating BubbleComparison-floating; do
+    target="${artifact_prefix}-dark-${name}.png"
+    timeout 15s adb pull "/data/local/tmp/aurora-dark-${name}.png" "$target"
+    python3 scripts/verify-android-theme-png.py "$target"
+    timeout 10s adb shell rm "/data/local/tmp/aurora-dark-${name}.png"
+  done
+fi
 if [[ "$suite" == sunny ]]; then
   grep -Fq AURORA_ANDROID_SUNNY_HARDWARE_LAYER "${artifact_prefix}-instrumentation.log"
   grep -Fq AURORA_ANDROID_SUNNY_CLUCK_OK "${artifact_prefix}-instrumentation.log"

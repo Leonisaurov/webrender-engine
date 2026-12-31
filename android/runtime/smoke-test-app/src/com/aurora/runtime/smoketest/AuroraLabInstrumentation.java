@@ -96,6 +96,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             tapView(view(lab,"Open Aurora DevTools",Button.class));
             final Activity labActivity=lab;
             View toolsPanel = waitDevTools(labActivity);
+            checkDarkAppearance(labActivity,toolsPanel,"LabActivity-docked");
             tapView(view(lab,"Inspect element visually",Button.class));
             // The renderer can either cull offscreen text or preserve its command.
             // Do not require a culled marker before physically revealing it.
@@ -946,6 +947,8 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             if(panel!=null)require(panel.getBackground() instanceof android.graphics.drawable.ColorDrawable &&
                 ((android.graphics.drawable.ColorDrawable)panel.getBackground()).getColor()==0xff121215,"Dark native DevTools panel");
         });
+        waitForUi("Dark capture activity owns window focus",()->owner.getWindow().getDecorView().hasWindowFocus());
+        SystemClock.sleep(150); // let SurfaceFlinger present the already-asserted Activity
         android.graphics.Bitmap image=getUiAutomation().takeScreenshot();
         require(image!=null,"Native dark screenshot");
         int dark=0,accent=0;
@@ -955,8 +958,21 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             if(rgb==0x2dd4bf||rgb==0xa78bfa)accent++;
         }
         require(dark>20,"Expected actual dark chrome pixels "+name);
-        try(java.io.FileOutputStream out=new java.io.FileOutputStream(new java.io.File(owner.getCacheDir(),"aurora-dark-"+name+".png"))){
-            require(image.compress(android.graphics.Bitmap.CompressFormat.PNG,100,out),"Write native screenshot");
+        // UiAutomation's shell pipe writes to a shell-owned temporary file.
+        // Do not require run-as, root, storage permission or debuggable app.
+        require(name.matches("[A-Za-z0-9-]+"),"Fixed screenshot identifier");
+        if(android.os.Build.VERSION.SDK_INT<31)throw new AssertionError("Theme evidence shell pipe requires API 31");
+        android.os.ParcelFileDescriptor[] pipes=getUiAutomation().executeShellCommandRw(
+            "cat > /data/local/tmp/aurora-dark-"+name+".png && printf ok");
+        try{
+            try(java.io.OutputStream out=new android.os.ParcelFileDescriptor.AutoCloseOutputStream(pipes[1])){
+                require(image.compress(android.graphics.Bitmap.CompressFormat.PNG,100,out),"Write native screenshot");
+            }
+            try(java.io.InputStream in=new android.os.ParcelFileDescriptor.AutoCloseInputStream(pipes[0])){
+                java.io.ByteArrayOutputStream reply=new java.io.ByteArrayOutputStream();
+                for(int b;(b=in.read())!=-1;)reply.write(b);
+                require("ok".equals(reply.toString("UTF-8")),"Shell screenshot transfer acknowledged");
+            }
         }catch(java.io.IOException error){throw new AssertionError(error);}finally{image.recycle();}
         phase("dark-theme:"+name+":dark="+dark+":accent="+accent);
     }
