@@ -28,7 +28,7 @@ try{
   await page.send('Input.dispatchMouseEvent',{type:'mouseReleased',x:b.x,y:b.y,button:'left',clickCount:1});
  };
  const key=async(page,key,code,modifiers=0)=>{await page.send('Input.dispatchKeyEvent',{type:'keyDown',key,code,modifiers});await page.send('Input.dispatchKeyEvent',{type:'keyUp',key,code,modifiers});};
- const enterTime=async(page,value)=>{await click(page,'#seektime');await key(page,'a','KeyA',2);await page.send('Input.insertText',{text:String(value)});await click(page,'#seek');};
+ const enterTime=async(page,value)=>{await click(page,'#seektime');await key(page,'a','KeyA',2);await page.send('Input.insertText',{text:String(value)});assert.equal(await page.evaluate(()=>document.querySelector('#seektime').valueAsNumber),value,'numeric seek control receives trusted input');await click(page,'#seek');};
  const state=page=>page.evaluate(()=>{const s=document.querySelector('#status'),canvas=document.querySelector('#screen'),p=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data;let nonzero=0;for(let i=0;i<p.length;i+=64)if(p[i]||p[i+1]||p[i+2])nonzero++;return {state:s.dataset.state,pos:Number(s.dataset.positionUs),text:s.textContent,detail:document.querySelector('#detail').textContent,error:document.querySelector('#error').hidden?'':document.querySelector('#error').textContent,nonzero,mediaElements:document.querySelectorAll('video,audio').length,mediaSourceAttempts:window.mediaSourceAttempts??0};});
  const wait=async(page,st,min=0)=>{const limit=Date.now()+8000;while(Date.now()<limit){const s=await state(page);if(s.state===st&&s.pos>=min)return s;if(s.state==='error')throw Error(JSON.stringify(s));await sleep(40);}throw Error('Timeout '+st+' '+JSON.stringify(await state(page)));};
  const page=await browser.newPage();
@@ -42,7 +42,7 @@ try{
  await click(page,'#seek');const forward=await wait(page,'paused',8400000);assert.equal(forward.pos,8400000);assert.ok(forward.nonzero>0);
  await page.screenshot({path:join(out,'portable-media-demo-hls.png')});
  await click(page,'#play');await wait(page,'playing',8600000);await click(page,'#pause');await wait(page,'paused');
- await enterTime(page,4.4);const back=await wait(page,'paused');assert.equal(back.pos,4400000);assert.ok(back.nonzero>0);
+ await enterTime(page,4.4);await page.waitForFunction(()=>document.querySelector('#status').dataset.state==='paused'&&Number(document.querySelector('#status').dataset.positionUs)===4400000);const back=await state(page);assert.equal(back.pos,4400000);assert.ok(back.nonzero>0);
  delayed=true;await enterTime(page,10.4);await wait(page,'seeking');await page.waitForFunction(()=>document.querySelector('#status').dataset.state==='seeking');await sleep(100);
  await click(page,'#stop');await wait(page,'idle');await sleep(100);
  assert.ok(requests.some(r=>r.path==='/fixtures/low-10.m4s'&&r.aborted),'actual pending seek canceled');
