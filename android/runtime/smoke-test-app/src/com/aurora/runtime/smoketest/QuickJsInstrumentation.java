@@ -1882,11 +1882,21 @@ public final class QuickJsInstrumentation extends Instrumentation {
             JSONObject report = new JSONObject();
             report.put("schema", "aurora-native-json-candidate-ab-v1");
             report.put("sourceScene", "existing /graphics-measure.html real-Activity scene with deterministic paused CSS bar animation");
+            report.put("runtime", "QuickJS-NG 6ec23107805f2bec02cd06d70eceee037c6095b9 + Aurora JNI");
+            report.put("quickJsNgCommit", "6ec23107805f2bec02cd06d70eceee037c6095b9");
+            report.put("abi", android.os.Build.SUPPORTED_ABIS.length == 0 ? "unknown" : android.os.Build.SUPPORTED_ABIS[0]);
+            report.put("device", android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL);
+            report.put("os", android.os.Build.VERSION.RELEASE + " (API " + android.os.Build.VERSION.SDK_INT + ")");
+            report.put("fingerprint", android.os.Build.FINGERPRINT);
             report.put("portableContractResult", portableContractResult);
             report.put("blockOrder", new JSONArray().put("legacy").put("candidate").put("candidate").put("legacy"));
             report.put("warmupsPerBlock", warmups); report.put("measuredPerBlock", measured);
             report.put("measuredFramesPerArm", 20); report.put("acceptedFrames", frames.length());
             report.put("viewport", new JSONObject().put("widthPx", surface.getWidth()).put("heightPx", surface.getHeight()));
+            float density = getTargetContext().getResources().getDisplayMetrics().density;
+            report.put("surfacePixels", new JSONObject().put("widthPx", surface.getWidth())
+                    .put("heightPx", surface.getHeight()).put("density", density)
+                    .put("densityDpi", getTargetContext().getResources().getDisplayMetrics().densityDpi));
             report.put("queueOverflow", JSONObject.NULL);
             report.put("queueOverflowNote", "N/A: no bounded native display-list queue is exposed");
             report.put("presentation", JSONObject.NULL);
