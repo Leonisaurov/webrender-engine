@@ -3,6 +3,7 @@
 // y provoca invalidación del render en el motor.
 
 import { Element } from '../dom/nodes';
+import { acceptsBackgroundValue, expandBackgroundShorthand, serializeBackgroundShorthand, type BackgroundLonghand } from './background';
 import { environmentSyntax } from './environment';
 import { acceptsGapRuleValue, canonicalGapProperty, expandGapRuleShorthand, gapRuleShorthands,
   isGapRuleProperty, parseGap, serializeGapRuleShorthand } from './gap-rules';
@@ -33,11 +34,19 @@ const physicalDeclarationProperties = new Set([...physicalBoxProperties, ...[
   'border-top-width', 'border-right-width', 'border-bottom-width', 'border-left-width',
   'border-top-style', 'border-right-style', 'border-bottom-style', 'border-left-style',
   'border-top-color', 'border-right-color', 'border-bottom-color', 'border-left-color',
+  'background', 'background-color', 'background-image', 'background-position', 'background-size', 'background-repeat',
+  'background-attachment', 'background-origin', 'background-clip',
 ]]);
+const backgroundDeclarationProperties = new Set(['background', 'background-color', 'background-image', 'background-position',
+  'background-size', 'background-repeat', 'background-attachment', 'background-origin', 'background-clip']);
 
 export function isValidDeclarationValue(property: string, value: string): boolean {
   const environment = environmentSyntax(value);
   if (environment === 'invalid') return false;
+  if (backgroundDeclarationProperties.has(property)) {
+    if (environment === 'valid' || /\bvar\s*\(/i.test(value)) return isValidVarSubstitutionSyntax(value);
+    return acceptsBackgroundValue(property, value);
+  }
   if (isGapRuleProperty(property)) {
     return environment === 'valid' || /\bvar\(/i.test(value) || cssWide.test(value.trim()) || acceptsGapRuleValue(property, value);
   }
@@ -114,7 +123,8 @@ export class InlineStyleDeclaration {
     const norm = normalizePropertyName(name);
     if (value === null || value === undefined || value === '') this._deleteProperty(norm);
     else if (priority.trim() && priority.trim().toLowerCase() !== 'important' ||
-             !isValidDeclarationValue(norm, isSizingProperty(norm) ? String(value).replace(importantSuffix, '') : String(value))) return;
+             !isValidDeclarationValue(norm, isSizingProperty(norm) || backgroundDeclarationProperties.has(norm)
+               ? String(value).replace(importantSuffix, '') : String(value))) return;
     else this._writeProperty(norm, `${String(value).replace(/\s*!important\s*$/i, '')}${priority.trim() ? ' !important' : ''}`);
     this._invalidate(previous);
   }
@@ -152,6 +162,39 @@ export class InlineStyleDeclaration {
 
   private _rawProperty(name: string): string | undefined {
     name = canonicalGapProperty(name);
+    if (name === 'background' && this._props.has('background')) {
+      const directComponents = [...this._props.keys()].some(property => backgroundDeclarationProperties.has(property) && property !== 'background');
+      if (directComponents) {
+        const values = new Map<BackgroundLonghand, { value: string; important: boolean }>();
+        for (const [property, source] of this._props) {
+          const important = importantSuffix.test(source);
+          const raw = source.replace(importantSuffix, '').trim();
+          const declarations: Array<[BackgroundLonghand, string]> = property === 'background'
+            ? expandBackgroundShorthand(raw) ?? []
+            : backgroundDeclarationProperties.has(property) && property !== 'background' ? [[property as BackgroundLonghand, raw]] : [];
+          for (const [longhand, value] of declarations) {
+            const current = values.get(longhand);
+            if (!current || important && !current.important || important === current.important) values.set(longhand, { value, important });
+          }
+        }
+        if (values.size !== 8 || new Set([...values.values()].map(item => item.important)).size !== 1) return undefined;
+        const serialized = serializeBackgroundShorthand(Object.fromEntries([...values.entries()].map(([key, item]) => [key, item.value])) as Record<BackgroundLonghand, string>);
+        return serialized === null ? undefined : serialized + (values.values().next().value?.important ? ' !important' : '');
+      }
+    }
+    if (backgroundDeclarationProperties.has(name) && !this._props.has(name) && name !== 'background') {
+      let winner: { value: string; important: boolean } | undefined;
+      for (const [property, source] of this._props) {
+        if (property !== 'background') continue;
+        const important = importantSuffix.test(source);
+        const raw = source.replace(importantSuffix, '').trim();
+        if (/\bvar\s*\(/i.test(raw)) continue;
+        const component = expandBackgroundShorthand(raw)?.find(([longhand]) => longhand === name)?.[1];
+        if (component === undefined) continue;
+        if (!winner || important && !winner.important || important === winner.important) winner = { value: component, important };
+      }
+      if (winner) return winner.value + (winner.important ? ' !important' : '');
+    }
     if (isPhysicalBorderProperty(name) && !this._props.has(name)) {
       const directLonghand = /^(border-(top|right|bottom|left)-(width|style|color))$/.test(name);
       if (directLonghand) return this._borderLonghandValue(name);
@@ -277,7 +320,7 @@ export class InlineStyleDeclaration {
 
   private _writeProperty(name: string, value: string, fromCssText = false): void {
     const important = /!\s*important\s*$/i.test(value);
-    if (fromCssText && (isSizingProperty(name) || physicalDeclarationProperties.has(name)) && this.getPropertyPriority(name) && !important) return;
+    if (fromCssText && (isSizingProperty(name) || physicalDeclarationProperties.has(name) || backgroundDeclarationProperties.has(name)) && this.getPropertyPriority(name) && !important) return;
     const boxLonghands: Record<string, string[]> = {
       margin: ['margin-top','margin-right','margin-bottom','margin-left'],
       padding: ['padding-top','padding-right','padding-bottom','padding-left'],
@@ -290,6 +333,21 @@ export class InlineStyleDeclaration {
         if (previous === undefined) continue;
         const previousImportant = importantSuffix.test(previous);
         if (important || !previousImportant) this._props.delete(longhand);
+      }
+    }
+    const backgroundLonghands = ['background-color', 'background-image', 'background-position', 'background-size',
+      'background-repeat', 'background-attachment', 'background-origin', 'background-clip'];
+    if (name === 'background') {
+      if (fromCssText && !important && backgroundLonghands.some(longhand => importantSuffix.test(this._props.get(longhand) ?? ''))) {
+        for (const longhand of backgroundLonghands) {
+          const old = this._props.get(longhand);
+          if (old !== undefined && !importantSuffix.test(old)) this._props.delete(longhand);
+        }
+      } else {
+        for (const longhand of backgroundLonghands) {
+          const old = this._props.get(longhand);
+          if (old !== undefined && (important || !importantSuffix.test(old))) this._props.delete(longhand);
+        }
       }
     }
     if (name === 'gap') {
@@ -335,6 +393,34 @@ export class InlineStyleDeclaration {
   }
 
   private _deleteProperty(name: string): void {
+    const backgroundLonghands = ['background-color', 'background-image', 'background-position', 'background-size',
+      'background-repeat', 'background-attachment', 'background-origin', 'background-clip'];
+    if (backgroundDeclarationProperties.has(name)) {
+      if (name === 'background') {
+        this._props.delete(name);
+        for (const longhand of backgroundLonghands) this._props.delete(longhand);
+        return;
+      }
+      const prior = [...this._props.entries()];
+      const next: Array<[string, string]> = [];
+      for (const [property, source] of prior) {
+        if (property === name) continue;
+        const raw = source.replace(importantSuffix, '').trim();
+        if (property !== 'background' || /\bvar\s*\(/i.test(raw)) {
+          next.push([property, source]);
+          continue;
+        }
+        const expanded = expandBackgroundShorthand(raw);
+        if (!expanded?.some(([longhand]) => longhand === name)) {
+          next.push([property, source]);
+          continue;
+        }
+        const priority = importantSuffix.test(source) ? ' !important' : '';
+        for (const [longhand, value] of expanded) if (longhand !== name) next.push([longhand, value + priority]);
+      }
+      this._props = new Map(next);
+      return;
+    }
     if (isPhysicalBorderProperty(name)) {
       if (name === 'border') {
         this._props.delete(name);

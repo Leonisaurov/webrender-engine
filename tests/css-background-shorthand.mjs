@@ -19,7 +19,7 @@ try {
       e.style.cssText = 'display:block;position:absolute;width:80px;height:40px;background-color:rgb(1, 2, 3);' + css;
       document.body.appendChild(e);
       const s = getComputedStyle(e);
-      return { specified: e.style.cssText, image: s.backgroundImage, color: s.backgroundColor,
+      return { specified: e.style.cssText, image: s.backgroundImage, color: s.backgroundColor, backgroundBlendMode: s.backgroundBlendMode,
         position: s.backgroundPosition, size: s.backgroundSize, repeat: s.backgroundRepeat,
         attachment: s.backgroundAttachment, origin: s.backgroundOrigin, clip: s.backgroundClip,
         shorthandRead: e.style.getPropertyValue('background'), rect: [e.getBoundingClientRect().width,e.getBoundingClientRect().height] };
@@ -39,6 +39,9 @@ try {
     const important = make('background-color: rgb(4, 5, 6) !important;background: linear-gradient(red, blue);');
     const validVariable = make('--lab-bg: none, linear-gradient(red, blue) no-repeat 10px 20px / 30px 40px; background: var(--lab-bg);');
     const invalidVariable = make('background-color: rgb(9, 8, 7); background-image: linear-gradient(black, white); --lab-bg: linear-gradient(red, blue) nonsense; background: var(--lab-bg);');
+    const fallbackVariable = make('background: var(--missing-background, linear-gradient(red, blue) no-repeat);');
+    const wide = make('background-color:red;background:initial;');
+    const unrelated = make('background-blend-mode:multiply;background:linear-gradient(red,blue);');
     const cssTextElement = document.createElement('div');
     cssTextElement.style.cssText = 'background-color:red;background-image:linear-gradient(red,blue);background-position:left top;background-size:20px 30px;background-repeat:no-repeat';
     const shorthandCssom = document.createElement('div');
@@ -64,7 +67,7 @@ try {
       badToken: CSS.supports('background','linear-gradient(red, blue) nonsense'),
       nonFinalColor: CSS.supports('background','red, linear-gradient(blue, green)'),
     };
-    return {layersNoneFirst,layersNoneLast,twoImages,explicitAuto,repeatPair,prior,unknown,duplicateImage,duplicateRepeat,invalidBoxes,longhandAfter,shorthandAfter,important,validVariable,invalidVariable,stylesheet:stylesheetResult,cssText:{specified:cssTextElement.style.cssText,read:cssTextElement.style.background,position:cssTextElement.style.backgroundPosition,size:cssTextElement.style.backgroundSize,repeat:cssTextElement.style.backgroundRepeat},shorthandReads,partialRemoval:partialRemovalResult,priority:priorityResult,supports};
+    return {layersNoneFirst,layersNoneLast,twoImages,explicitAuto,repeatPair,prior,unknown,duplicateImage,duplicateRepeat,invalidBoxes,longhandAfter,shorthandAfter,important,validVariable,invalidVariable,fallbackVariable,wide,unrelated,stylesheet:stylesheetResult,cssText:{specified:cssTextElement.style.cssText,read:cssTextElement.style.background,position:cssTextElement.style.backgroundPosition,size:cssTextElement.style.backgroundSize,repeat:cssTextElement.style.backgroundRepeat},shorthandReads,partialRemoval:partialRemovalResult,priority:priorityResult,supports};
   })()`;
   const auroraRaw = await page.evaluate(source => {
     const result = window.__ENGINE__.scriptRuntime.evalScript(`JSON.stringify((()=>{try{return (${source})}catch(error){return {__guestError:String(error)}}})())`);
@@ -88,9 +91,11 @@ try {
     if (a.duplicateImage.image !== 'linear-gradient(black, white)') failures.push('duplicate-image-invalid-recovery');
     if (a.duplicateRepeat.repeat !== 'repeat') failures.push('duplicate-repeat-invalid-recovery');
     if (!a.validVariable.image.startsWith('none,') || a.invalidVariable.image !== 'none' || a.invalidVariable.color !== 'rgba(0, 0, 0, 0)') failures.push('variable-substitution-background-atomicity');
+    if (!a.fallbackVariable.image.includes('linear-gradient') || a.wide.image !== 'none' || a.wide.color !== 'rgba(0, 0, 0, 0)' || a.unrelated.backgroundBlendMode !== 'multiply') failures.push('background-fallback-wide-and-unrelated-reset');
     if (a.shorthandReads['background-image'] !== 'linear-gradient(red,blue)' || a.shorthandReads['background-position'] !== 'left top' || a.shorthandReads['background-size'] !== '20px 30px') failures.push('cssom-background-longhand-reads');
     if (a.partialRemoval.removedPosition !== 'left top' || a.partialRemoval.image !== 'linear-gradient(red,blue)' || a.partialRemoval.position !== '') failures.push('cssom-background-longhand-removal');
     if (a.priority.value !== 'no-repeat' || a.priority.priority !== 'important') failures.push('cssom-background-priority');
+    if (a.longhandAfter.shorthandRead !== 'linear-gradient(red, blue) rgb(4, 5, 6)' || a.important.shorthandRead !== '') failures.push('cssom-background-shorthand-serialization-compatibility');
     if (a.invalidBoxes.origin !== 'padding-box' || a.invalidBoxes.clip !== 'border-box') failures.push('too-many-visual-boxes-invalid-recovery');
     if (a.longhandAfter.color !== 'rgb(4, 5, 6)' || a.shorthandAfter.color !== 'rgba(0, 0, 0, 0)' || a.important.color !== 'rgb(4, 5, 6)') failures.push('background-cascade-and-important-order');
     if (a.stylesheet.color !== 'rgb(9, 8, 7)' || a.stylesheet.image !== 'none') failures.push('stylesheet-invalid-shorthand-recovery');

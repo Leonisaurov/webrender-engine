@@ -5,8 +5,8 @@
       "id": "property-registry",
       "area": "Property declarations, defaults, shorthands, CSS.supports and gap aliases",
       "auditStatus": "reviewed-source-paths",
-      "files": ["src/engine/css/cascade.ts", "src/engine/css/supports.ts", "src/engine/css/styledecl.ts", "src/engine/css/gap-rules.ts", "src/engine/css/uasheet.ts", "src/engine/css/unicode-bidi.ts"],
-      "symbols": ["INITIAL_VALUES", "SHORTHANDS", "expandShorthand", "expandWideDeclaration", "hasSupportedProperty", "supportsDeclaration", "supportsEngineDeclaration", "canonicalGapProperty", "gapRuleShorthands", "UA_STYLESHEET_CSS", "strongBidiDirection"],
+      "files": ["src/engine/css/cascade.ts", "src/engine/css/supports.ts", "src/engine/css/styledecl.ts", "src/engine/css/background.ts", "src/engine/css/gap-rules.ts", "src/engine/css/uasheet.ts", "src/engine/css/unicode-bidi.ts"],
+      "symbols": ["INITIAL_VALUES", "SHORTHANDS", "expandShorthand", "expandWideDeclaration", "hasSupportedProperty", "supportsDeclaration", "supportsEngineDeclaration", "acceptsBackgroundValue", "expandBackgroundShorthand", "canonicalGapProperty", "gapRuleShorthands", "UA_STYLESHEET_CSS", "strongBidiDirection"],
       "notes": "Name, shorthand, UA stylesheet and bidi support paths are fingerprinted. Property-specific grammar dispatch remains distributed through supports.ts and styledecl.ts."
     },
     {
@@ -21,8 +21,8 @@
       "id": "value-grammars",
       "area": "Value parsing, resolution, functions, units, colors, images and environment values",
       "auditStatus": "reviewed-primary-entry-points",
-      "files": ["src/engine/css/values.ts", "src/engine/css/resolved-sizing.ts", "src/engine/css/environment.ts", "src/engine/css/image-functions.ts", "src/engine/css/image-set.ts", "src/engine/css/shape-function.ts", "src/engine/css/clip-path.ts", "src/engine/css/preserve-3d.ts"],
-      "symbols": ["parseLengthValue", "parseCalcExpression", "resolveLength", "resolveCalc", "resolvedSizingCssomValue", "parseColor", "parseGradient", "parseTransform", "parseTransformProperties", "environmentFunctions", "parseImageSet", "parseCssShapeFunction", "hasPreserved3DContext"],
+      "files": ["src/engine/css/values.ts", "src/engine/css/background.ts", "src/engine/css/resolved-sizing.ts", "src/engine/css/environment.ts", "src/engine/css/image-functions.ts", "src/engine/css/image-set.ts", "src/engine/css/shape-function.ts", "src/engine/css/clip-path.ts", "src/engine/css/preserve-3d.ts"],
+      "symbols": ["parseLengthValue", "parseCalcExpression", "resolveLength", "resolveCalc", "resolvedSizingCssomValue", "parseColor", "parseGradient", "parseTransform", "parseTransformProperties", "environmentFunctions", "parseImageSet", "parseCssShapeFunction", "acceptsBackgroundValue", "expandBackgroundShorthand", "hasPreserved3DContext"],
       "notes": "Grammar families and implementation dispatch entry points are recorded; CSSOM resolved sizing delegates to resolvedSizingCssomValue. Every property-specific grammar branch and every color/image subfunction is not yet exhaustively indexed."
     },
     {

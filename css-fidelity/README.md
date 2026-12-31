@@ -1,7 +1,7 @@
 # Aurora CSS source inventory and evidence architecture
 
 Inventory revision: `source-derived-v2`<br>
-Source-input digest: `e377d55f6d71fc9dcb2f1756d8ba3b77b41254496d6007923383ee98334ca999`
+Source-input digest: `6583177185a3ba68c09f5a5c00802e9718261ad1027994c7ea564d3c4ffcd3dd`
 
 ## Counting rules
 
@@ -43,13 +43,13 @@ Property totals: 297 canonical longhands, 2 draft properties, 73 shorthands, 3 a
 
 ## Differential laboratory
 
-Run `npm run css:differential` after the production build and fixture server are running. `lab-cases.json` pins ten cases across five execution groups, including sizing declaration recovery, block, Flexbox, Grid, and multicolumn geometry. The runner uses the existing CDP helper, gives each case fresh Aurora and Chromium pages so guest state, styles, and custom-property registrations cannot leak between cases, and records typed expected/Aurora/Chromium values, browser and runtime identity, viewport/DPR, media preferences, resolved sans-serif font path and hash, fixture hashes, source-group fingerprints, and screenshots. It uses no remote fixture resources. The text/SVG record-only case captures results without asserting font-dependent numeric equality. Exact assertions retain zero tolerance. A completed mismatch is reported as a measured failure; browser or report failures are separate harness failures.
+Run `npm run css:differential` after the production build and fixture server are running. `lab-cases.json` pins thirteen cases across five execution groups, including sizing declaration recovery, block, Flexbox, Grid, and multicolumn geometry. The runner uses the existing CDP helper, gives each case fresh Aurora and Chromium pages so guest state, styles, and custom-property registrations cannot leak between cases, and records typed expected/Aurora/Chromium values, browser and runtime identity, viewport/DPR, media preferences, resolved sans-serif font path and hash, fixture hashes, source-group fingerprints, and screenshots. It uses no remote fixture resources. The text/SVG record-only case captures results without asserting font-dependent numeric equality. Exact assertions retain zero tolerance. A completed mismatch is reported as a measured failure; browser or report failures are separate harness failures.
 
 `tests/css-differential-schema.mjs` injects missing measurement, mismatch, stale fixture, missing reference, and harness-failure inputs, and checks legitimate `false`, `0`, empty-string, `null`, and empty-array values. The lab report validator checks the case corpus and runner fingerprints, actual source-file contents, lockfile, fixture bytes, reference IDs, adaptation attribution, screenshot hashes, and required case selection.
 
 ## Normative sources and WPT attribution
 
-Pinned source revisions and normative references are in `normative-references.json`. The previous five Aurora fixtures remain historical regression evidence; their prior passing runs are not promoted to broad conformance claims. The current corpus contains adapted WPT cases pinned to WPT commit `542a238f92a317d1c6bb0e4a172f8d75904b3435`: initial-value checks from `css/css-properties-values-api/register-property-syntax-parsing.html`, invalid width declaration cases from `css/css-sizing/parsing/width-invalid.html`, and registered length, percentage, and length-percentage computation cases from `css/css-properties-values-api/registered-property-initial.html`. These are Aurora guest-visible adaptations; WPT helper scripts and full upstream files are not imported or claimed as directly executed. Other listed WPT paths remain references only. Chromium is an oracle, not an automatic normative authority.
+Pinned source revisions and normative references are in `normative-references.json`. The previous Aurora fixtures remain scoped regression evidence; their prior passing runs are not promoted to broad conformance claims. Adapted WPT cases pinned to commit `542a238f92a317d1c6bb0e4a172f8d75904b3435` include initial-value checks from `css/css-properties-values-api/register-property-syntax-parsing.html`, invalid width declaration cases from `css/css-sizing/parsing/width-invalid.html`, registered length, percentage, and length-percentage computation cases from `css/css-properties-values-api/registered-property-initial.html`, and the CSS-1H background shorthand cases `css/css-backgrounds/parsing/background-invalid.html`, `background-shorthand.html`, `background-shorthand-serialization.html`, and `css/cssom/style-background-shorthand-overwrite.html`. These are Aurora guest-visible adaptations; WPT helper scripts and full upstream files are not imported or claimed as directly executed. Other listed WPT paths remain references only. Chromium is an oracle, not an automatic normative authority.
 
 The adapted case is based on Web Platform Tests contributors’ work and is subject to the WPT 3-Clause BSD License (license text at the pinned WPT revision’s `LICENSE.md`):
 

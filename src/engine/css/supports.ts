@@ -9,6 +9,7 @@ import { tokenizeCss } from './tokenizer';
 import { environmentSyntax } from './environment';
 import { isValidDeclarationValue } from './styledecl';
 import { canonicalGapProperty, isGapRuleProperty } from './gap-rules';
+import { acceptsBackgroundValue } from './background';
 import { isValidLanguageRange, parseCssLanguageRanges } from './language';
 
 // CSS.supports() describes what Aurora can parse and render. The host browser
@@ -1015,6 +1016,11 @@ export function supportsDeclaration(property: string, rawValue: string): boolean
   if (name.startsWith('--')) return balancedValue(value);
   if (!hasSupportedProperty(name) && !isShorthand(name)) return false;
   if (env === 'valid') return balancedValue(value);
+  if (name === 'background' || name.startsWith('background-') &&
+      ['background-color', 'background-image', 'background-position', 'background-size', 'background-repeat',
+        'background-attachment', 'background-origin', 'background-clip'].includes(name)) {
+    return acceptsBackgroundValue(name, value);
+  }
   if (isPhysicalBorderProperty(name)) return balancedValue(value) && acceptsPhysicalBorderValue(name, value);
   if (['margin','padding','inset','margin-top','margin-right','margin-bottom','margin-left','padding-top','padding-right','padding-bottom','padding-left','top','right','bottom','left'].includes(name)) {
     return isValidDeclarationValue(name, value);
@@ -1060,6 +1066,11 @@ export function supportsEngineDeclaration(property: string, rawValue: string): b
   if (name.startsWith('--')) return balancedValue(value);
   if (!hasSupportedProperty(name) && !isShorthand(name)) return false;
   if (env === 'valid') return balancedValue(value);
+  if (name === 'background' || name.startsWith('background-') &&
+      ['background-color', 'background-image', 'background-position', 'background-size', 'background-repeat',
+        'background-attachment', 'background-origin', 'background-clip'].includes(name)) {
+    return acceptsBackgroundValue(name, value);
+  }
   if (isPhysicalBorderProperty(name)) return balancedValue(value) && acceptsPhysicalBorderValue(name, value);
   if (['margin','padding','inset','margin-top','margin-right','margin-bottom','margin-left','padding-top','padding-right','padding-bottom','padding-left','top','right','bottom','left'].includes(name)) {
     return isValidDeclarationValue(name, value);

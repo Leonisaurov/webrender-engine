@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "sourceDigest": "e377d55f6d71fc9dcb2f1756d8ba3b77b41254496d6007923383ee98334ca999",
+  "sourceDigest": "6583177185a3ba68c09f5a5c00802e9718261ad1027994c7ea564d3c4ffcd3dd",
   "groups": [
     {
       "id": "property-registry",
@@ -9,9 +9,14 @@
       "notes": "Name, shorthand, UA stylesheet and bidi support paths are fingerprinted. Property-specific grammar dispatch remains distributed through supports.ts and styledecl.ts.",
       "files": [
         {
+          "path": "src/engine/css/background.ts",
+          "sha256": "1a0b45136d8a7618995503e9f16eb644221219e1c1647766d86e4cd7d571de85",
+          "bytes": 10646
+        },
+        {
           "path": "src/engine/css/cascade.ts",
-          "sha256": "e864f90c6a27fee48cc2b712a037498794729cf2594b30e6bc33548003f3e614",
-          "bytes": 159274
+          "sha256": "e758cad7c5f1c444a413528b5f8b6103367b91952f98818c14c33bb85946c636",
+          "bytes": 155836
         },
         {
           "path": "src/engine/css/gap-rules.ts",
@@ -20,13 +25,13 @@
         },
         {
           "path": "src/engine/css/styledecl.ts",
-          "sha256": "58e2a4a62b7cde7e93faded0c9916ad8858aefef73f4e51ff0fda548c85a9b09",
-          "bytes": 22447
+          "sha256": "f7b0d5cadb27b817b12ae52d51b5825259c44531596f7ae2a77015bb7ca4c28b",
+          "bytes": 27758
         },
         {
           "path": "src/engine/css/supports.ts",
-          "sha256": "a4536970e573eb0301a3e75873cfa0720aad5b527e3bbfb0abea7c4bb200219c",
-          "bytes": 62714
+          "sha256": "9c27ef075815d205843b3e3bfe8617066b2a3585ca43e7dd7c54c862290121e2",
+          "bytes": 63405
         },
         {
           "path": "src/engine/css/uasheet.ts",
@@ -39,7 +44,7 @@
           "bytes": 8281
         }
       ],
-      "fingerprint": "85fdea0e29feddcf186889f82ba08923c511299a3bee64b210cf0876164e4197"
+      "fingerprint": "3dac28c787af534b8e1d14195012daba031007581af7686f2cdad3de9ed1cf81"
     },
     {
       "id": "tokenization-parsing-selectors",
@@ -79,8 +84,8 @@
         },
         {
           "path": "src/engine/css/supports.ts",
-          "sha256": "a4536970e573eb0301a3e75873cfa0720aad5b527e3bbfb0abea7c4bb200219c",
-          "bytes": 62714
+          "sha256": "9c27ef075815d205843b3e3bfe8617066b2a3585ca43e7dd7c54c862290121e2",
+          "bytes": 63405
         },
         {
           "path": "src/engine/css/tokenizer.ts",
@@ -88,7 +93,7 @@
           "bytes": 5514
         }
       ],
-      "fingerprint": "57549d7a011ba58b1f1edcd5c1763a9e66826fc66e403c3b42ebaabd5ad03c79"
+      "fingerprint": "87a3b09ac546051e09b9799e082c79e0595a8810ebe5bd54d50e5aa4f35ce2ab"
     },
     {
       "id": "value-grammars",
@@ -96,6 +101,11 @@
       "auditStatus": "reviewed-primary-entry-points",
       "notes": "Grammar families and implementation dispatch entry points are recorded; CSSOM resolved sizing delegates to resolvedSizingCssomValue. Every property-specific grammar branch and every color/image subfunction is not yet exhaustively indexed.",
       "files": [
+        {
+          "path": "src/engine/css/background.ts",
+          "sha256": "1a0b45136d8a7618995503e9f16eb644221219e1c1647766d86e4cd7d571de85",
+          "bytes": 10646
+        },
         {
           "path": "src/engine/css/clip-path.ts",
           "sha256": "35d705bd1ffc8310d6da4d0760cdfcb9b3c791446697944d2959eecfe0a4d0c6",
@@ -137,7 +147,7 @@
           "bytes": 131706
         }
       ],
-      "fingerprint": "8c78f2c7fbc8f2b2b3f4527b2e17ef0bebf4f7277edfaaee8b49723b2ccfe5d5"
+      "fingerprint": "a45c0b32b65cbc03b4c6f4914047df0516d7c7dc6f1f8e0f947c5f4d913dc79e"
     },
     {
       "id": "cssom-registration-exposure",
