@@ -1850,6 +1850,9 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     if (index >= warmups && gap != 0) throw new AssertionError("JSON A/B measured frame gap in " + arm);
                     previousId = frameId;
                     frame.put("arm", arm); frame.put("block", block); frame.put("warmup", index < warmups);
+                    frame.put("repetition", block == 0 || block == 1 ? 0 : 1);
+                    frame.put("actionIndex", index);
+                    frame.put("action", "reload-frozen-animated-scene");
                     frame.put("idGapBefore", gap); frames.put(frame);
                     if (index >= warmups) arms[armIndex].put(frame);
                 }
@@ -1864,7 +1867,7 @@ public final class QuickJsInstrumentation extends Instrumentation {
             if (arms[0].length() != 20 || arms[1].length() != 20) throw new AssertionError("Incomplete JSON A/B frames");
             JSONObject report = new JSONObject();
             report.put("schema", "aurora-native-json-candidate-ab-v1");
-            report.put("sourceScene", "existing /graphics-measure.html real-Activity geometry fixture");
+            report.put("sourceScene", "existing /graphics-measure.html real-Activity scene with deterministic paused CSS bar animation");
             report.put("portableContractResult", portableContractResult);
             report.put("blockOrder", new JSONArray().put("legacy").put("candidate").put("candidate").put("legacy"));
             report.put("warmupsPerBlock", warmups); report.put("measuredPerBlock", measured);
@@ -1883,6 +1886,7 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     .put("Java receipt-to-parse and parse-to-Canvas gaps are reported separately; no queue or presentation values are inferred"));
             report.put("frames", frames);
             report.put("equivalence", equivalence);
+            report.put("actionSequence", "Each block performs 5 warmup then 10 measured Activity reloads of the same frozen animated fixture at the same viewport; actionIndex correlates legacy/candidate reloads, while frameId is the native accepted frame identity.");
             putChunkedResult(result, "graphicsJsonAb", report.toString());
             result.putString("result", "AURORA_GRAPHICS_JSON_AB_OK");
             finish(Activity.RESULT_OK, result);

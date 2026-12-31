@@ -386,6 +386,24 @@ for arm in ("legacy","candidate"):
         metrics[field]={"p50":(sample[middle-1]+sample[middle])/2 if len(sample)%2==0 else sample[middle],
                         "p95":sample[math.ceil(.95*len(sample))-1]}
     report.setdefault("armSummary",{})[arm]={"measuredFrames":len(values),"metrics":metrics}
+paired={}
+for field in ("layoutNs","paintNs","sceneListAppendNs","serializedCommandsNs","encodeNs",
+              "quickJsEvaluationNs","quickJsResidualNs","bridgeRoundTripNs","parseNs","canvasDrawNs"):
+    repetitions=[]
+    for repetition,legacy_block,candidate_block in ((0,0,1),(1,3,2)):
+        legacy={f["actionIndex"]:f[field] for f in frames if f.get("block")==legacy_block and not f.get("warmup")}
+        candidate={f["actionIndex"]:f[field] for f in frames if f.get("block")==candidate_block and not f.get("warmup")}
+        if legacy.keys()!=candidate.keys() or len(legacy)!=10:
+            raise SystemExit(f"Unmatched deterministic actions in paired repetition {repetition}")
+        deltas=[candidate[index]-legacy[index] for index in sorted(legacy)]
+        ordered=sorted(deltas)
+        repetitions.append({"repetition":repetition,"pairedActions":len(deltas),
+            "candidateMinusLegacyNs":deltas,
+            "medianDeltaNs":(ordered[4]+ordered[5])/2,
+            "p05DeltaNs":ordered[0],"p95DeltaNs":ordered[-1]})
+    paired[field]={"repetitions":repetitions}
+report["pairedDeltasNs"]=paired
+report["pairedMeasurementMethod"]="Two counterbalanced repetitions: L→C and C→L blocks; pair the same actionIndex reload within each adjacent pair; deltas are candidate minus legacy. Native frame IDs remain unique and are retained individually."
 Path(sys.argv[2]).write_text(json.dumps(report,indent=2)+"\n",encoding="utf-8")
 columns=list(dict.fromkeys(k for f in frames for k in f))
 with Path(sys.argv[3]).open("w",newline="",encoding="utf-8") as out:
