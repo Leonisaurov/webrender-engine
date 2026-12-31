@@ -1,0 +1,57 @@
+name: Nebula differential browser performance (diagnostic only)
+on:
+  push:
+    branches: [diagnostic/nebula-browser-performance]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: nebula-perf-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  browser-matrix:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.5'
+      - uses: actions/checkout@v4
+        with:
+          ref: 374898a385f777b7b6048ac8a68c89a6a66a7e4d
+          path: revisions/374898a
+      - uses: actions/checkout@v4
+        with:
+          ref: 3ebc44a170db037a2ab0595d0bfb919e57649e3b
+          path: revisions/3ebc44a
+      - uses: actions/checkout@v4
+        with:
+          ref: f7553c832263096fe742885a9057a91ed639462a
+          path: revisions/f7553c8
+      - name: Build each exact public revision, same Pages configuration
+        run: |
+          for revision in 374898a 3ebc44a f7553c8; do
+            cd "$GITHUB_WORKSPACE/revisions/$revision"
+            test "$(git rev-parse --short=7 HEAD)" = "$revision"
+            bun install --frozen-lockfile
+            node scripts/build-pages-preview.mjs
+          done
+      - name: Install pinned browser automation and both real browser engines
+        run: |
+          npm install --prefix "$RUNNER_TEMP/aurora-playwright" --no-package-lock --no-save playwright@1.58.2
+          "$RUNNER_TEMP/aurora-playwright/node_modules/.bin/playwright" install --with-deps chromium firefox
+      - name: Compare matched cold contexts and in-page renderer profiling
+        env:
+          PW_DIR: ${{ runner.temp }}/aurora-playwright/node_modules/playwright
+        run: node scripts/diagnose-nebula-perf.mjs
+      - name: Retain diagnostic metrics and screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nebula-browser-performance
+          path: artifacts/nebula-browser-performance
+          if-no-files-found: warn
