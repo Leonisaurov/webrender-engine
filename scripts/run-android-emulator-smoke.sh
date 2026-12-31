@@ -6,7 +6,26 @@ mkdir -p "$output_dir"
 rm -f "$output_dir/aurora-native-graphics-ab.json" "$output_dir/aurora-native-graphics-ab.csv" \
   "$output_dir/aurora-native-graphics-ab-summary.json" "$output_dir/graphics-ab-run-links.txt" \
   "$output_dir/aurora-native-graphics-ab.sha256"
-trap 'files=(); for file in aurora-native-graphics-ab.json aurora-native-graphics-ab.csv aurora-native-graphics-ab-summary.json graphics-ab-run-links.txt; do [[ -f "$output_dir/$file" ]] && files+=("$output_dir/$file"); done; if ((${#files[@]})); then sha256sum "${files[@]}" > "$output_dir/aurora-native-graphics-ab.sha256" || true; fi' EXIT
+finish_graphics_artifacts() {
+  local status=$?
+  python3 - "$output_dir/aurora-native-graphics-ab-summary.json" "$status" "${GITHUB_SHA:-unknown}" \
+    "${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY:-Leonisaurov/webrender-engine}/actions/runs/${GITHUB_RUN_ID:-unknown}" <<'PY'
+import json,sys
+from pathlib import Path
+path=Path(sys.argv[1])
+if path.exists(): report=json.loads(path.read_text(encoding="utf-8"))
+else: report={"schema":"aurora-native-graphics-ab-summary-v1","sourceCommit":sys.argv[3],"runUrl":sys.argv[4]}
+report["qualificationStatus"]="passed" if sys.argv[2]=="0" else "failed"
+path.write_text(json.dumps(report,indent=2)+"\n",encoding="utf-8")
+PY
+  local files=()
+  for file in aurora-native-graphics-ab.json aurora-native-graphics-ab.csv aurora-native-graphics-ab-summary.json graphics-ab-run-links.txt; do
+    [[ -f "$output_dir/$file" ]] && files+=("$output_dir/$file")
+  done
+  if ((${#files[@]})); then sha256sum "${files[@]}" > "$output_dir/aurora-native-graphics-ab.sha256" || true; fi
+  return "$status"
+}
+trap finish_graphics_artifacts EXIT
 fixture_root="$output_dir/http-fixtures"
 rm -rf "$fixture_root"
 mkdir -p "$fixture_root"
