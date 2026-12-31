@@ -218,6 +218,22 @@ export class PaintEngine {
   private paintVersion = 0;
   /** fondos estáticos (color + gradientes) rasterizados una vez */
   private backgroundCache = new Map<string, HTMLCanvasElement>();
+  /** Disabled by default; bounded diagnostics for explicitly opted-in submit-control compatibility probes. */
+  backgroundSubmitTrace: Array<Record<string, unknown>> | null = null;
+
+  private traceSubmitBackground(box: Box, stage: string, data: Record<string, unknown> = {}): void {
+    const trace = this.backgroundSubmitTrace;
+    if (!trace || box.element?.tagName !== 'input' || String(box.element.type).toLowerCase() !== 'submit') return;
+    if (trace.length >= 24) trace.shift();
+    trace.push({ stage, uid: box.element.uid, paintVersion: this.paintVersion,
+      styleVersion: (box.element as any)?._styleVersion ?? 0, ...data });
+  }
+
+  private backgroundTraceKey(key: string): string {
+    let hash = 2166136261;
+    for (let i=0;i<key.length;i++) hash = Math.imul(hash ^ key.charCodeAt(i),16777619);
+    return (hash >>> 0).toString(16);
+  }
   /** Imágenes CSS generadas rasterizadas por tamaño, estilo y DPR. */
   private generatedImageCache = new Map<string, {
     canvas: HTMLCanvasElement; width: number; height: number; scaleX: number; scaleY: number;
@@ -2272,6 +2288,11 @@ export class PaintEngine {
       const bgKey = canCache ? this.backgroundCacheKey(box, cs, bgArea, bgRadii, images, sizes, repeats, positions, origins, layerAttachments, pctx.opts) : '';
       if (bgKey) {
         let off = this.backgroundCache.get(bgKey);
+        if (this.backgroundSubmitTrace) this.traceSubmitBackground(box,'cache',{ hit: !!off,
+          key: this.backgroundTraceKey(bgKey), readyKey: bgKey.includes('|ready:'), pendingKey: bgKey.includes('|pending'),
+          layers: images.map(img=>({type:img.type,url:img.type==='url'?img.url.split(/[?#]/,1)[0].slice(0,180):''})),
+          clip:[bgArea.clipX,bgArea.clipY,bgArea.clipW,bgArea.clipH],
+          origin: origins, sizes, repeats, positions });
         if (!off) {
           off = document.createElement('canvas');
           const dpr = pctx.opts.dpr;
@@ -2615,12 +2636,20 @@ export class PaintEngine {
     sizeRaw: string, repeatRaw: string, positionRaw: string, ctx: CanvasRenderingContext2D,
     dpr = window.devicePixelRatio || 1) {
     const originW = Math.max(0, area.originW), originH = Math.max(0, area.originH);
-    if (originW <= 0 || originH <= 0 || area.clipW <= 0 || area.clipH <= 0) return;
+    if (this.backgroundSubmitTrace) this.traceSubmitBackground(box,'layer',{type:image.type,
+      url:image.type==='url'?image.url.split(/[?#]/,1)[0].slice(0,180):'',
+      origin:[area.originX,area.originY,originW,originH],clip:[area.clipX,area.clipY,area.clipW,area.clipH],
+      sizeRaw,repeatRaw,positionRaw});
+    if (originW <= 0 || originH <= 0 || area.clipW <= 0 || area.clipH <= 0) {
+      this.traceSubmitBackground(box,'reject-geometry'); return;
+    }
     let imageElement: CanvasImageSource | null = null;
     let intrinsicW = originW, intrinsicH = originH;
     let imageSetGradient: GradientImage | null = null;
     if (image.type === 'url') {
       const loaded = this.imageResolver(image.url);
+      if (this.backgroundSubmitTrace) this.traceSubmitBackground(box,'resolve-url',{present:!!loaded,
+        ready:!!loaded?.complete, width:loaded?.naturalWidth ?? 0,height:loaded?.naturalHeight ?? 0});
       if (loaded?.complete && loaded.naturalWidth > 0 && loaded.naturalHeight > 0) {
         imageElement = loaded;
         intrinsicW = loaded.naturalWidth;
@@ -2754,7 +2783,9 @@ export class PaintEngine {
       if (autoH && !autoW) tileH = isRasterImage ? tileW / ratio : originH;
       if (!size.length || (autoW && autoH)) { tileW = intrinsicW; tileH = intrinsicH; }
     }
-    if (!(tileW > 0 && tileH > 0 && Number.isFinite(tileW) && Number.isFinite(tileH))) return;
+    if (!(tileW > 0 && tileH > 0 && Number.isFinite(tileW) && Number.isFinite(tileH))) {
+      this.traceSubmitBackground(box,'reject-tile',{tileW,tileH}); return;
+    }
 
     const repeatTokens = splitWhitespaceTopLevel((repeatRaw || 'repeat').toLowerCase());
     let repeatX = repeatTokens[0] || 'repeat';
@@ -2804,6 +2835,7 @@ export class PaintEngine {
         const g = this.createConicGradient(ox, gradientImage, x0, y0, w, h);
         if (g) { ox.fillStyle = g; ox.fillRect(x0, y0, w, h); }
       } else {
+        if (this.backgroundSubmitTrace) this.traceSubmitBackground(box,'tile',{hasImage:!!imageElement,x:x0,y:y0,w,h});
         if (imageElement) {
           const previousSmoothing = ox.imageSmoothingEnabled;
           ox.imageSmoothingEnabled = !/^(?:pixelated|crisp-edges)$/.test(box.style.get('image-rendering'));
