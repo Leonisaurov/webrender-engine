@@ -1864,7 +1864,15 @@ public final class QuickJsInstrumentation extends Instrumentation {
                 long frameId = type.getField("frameId").getLong(displayList);
                 boolean reachedCanvas = type.getField("reachedCanvas").getBoolean(displayList);
                 long drawNs = type.getField("drawNs").getLong(displayList);
-                if (frameId > previousFrameId && reachedCanvas && drawNs > 0) {
+                long bridgeNs = type.getField("bridgeNs").getLong(displayList);
+                long parseNs = type.getField("parseNs").getLong(displayList);
+                long bridgeStartNs = type.getField("bridgeStartMonotonicNs").getLong(displayList);
+                long bridgeEndNs = type.getField("bridgeEndMonotonicNs").getLong(displayList);
+                long parseStartNs = type.getField("parseStartMonotonicNs").getLong(displayList);
+                long parseEndNs = type.getField("parseEndMonotonicNs").getLong(displayList);
+                if (frameId > previousFrameId && reachedCanvas && drawNs > 0
+                        && bridgeNs > 0 && parseNs > 0 && bridgeStartNs > 0 && bridgeEndNs > bridgeStartNs
+                        && parseStartNs > 0 && parseEndNs > parseStartNs) {
                     JSONObject frame = new JSONObject();
                     frame.put("frameId", frameId);
                     frame.put("layoutNs", type.getField("layoutNs").getLong(displayList));
