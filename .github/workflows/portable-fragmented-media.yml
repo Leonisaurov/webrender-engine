@@ -27,12 +27,18 @@ jobs:
           node tests/media-fragmented-iso-bmff.mjs
           node tests/media-fragmented-timeline.mjs
           node tests/media-fragmented-avc-decode.mjs
+          node tests/media-portable-playback-clock.mjs
       - name: Decode adaptive AVC and AAC through WebCodecs without MediaSource
         run: |
           set -euo pipefail
           export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
           test -n "$CHROMIUM_PATH"
           node tests/media-portable-avc-browser.mjs
+      - name: Qualify real time playback through Aurora-owned sample clock
+        run: |
+          set -euo pipefail
+          export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
+          node tests/media-portable-player-browser.mjs
       - if: always()
         uses: actions/upload-artifact@v4
         with:
