@@ -7,7 +7,7 @@ import { replayPortableCanvas2DV2 } from '../src/engine/graphics/portable-canvas
 
 // Test-only, same production layout Box tree for direct and recorded paints.
 // No binary mode is installed on RenderEngine, no native/JNI/presentation claim.
-const W=640,H=480,caps={versions:[2] as const,nestedSurfaces:true,linearGradients:true};
+const W=640,H=480,caps={versions:[2] as const,nestedSurfaces:true,linearGradients:true,surfacePatterns:true};
 const fixture=(count:number,kind:string)=>{
   const shapes=Array.from({length:count},(_,i)=>`<div class="shape" style="left:${(i%10)*57+12}px;top:${Math.floor(i/10)*36+12}px;background:${['#204080','#de7940','#48785a','#5b3e81'][i%4]};${kind==='rounded'?'border-radius:5px;':''}"></div>`).join('');
   return `<!doctype html><html><head><style>*{box-sizing:border-box}html,body{margin:0;padding:0;background:#f8fafc}body{position:relative;width:640px;height:720px}.shape{position:absolute;width:48px;height:28px}#marker{position:absolute;width:36px;height:24px;left:8px;top:380px;background:#17844d}${kind==='gradient'?'#marker{background:linear-gradient(90deg,#000,#fff)}':kind==='unsupported'?'#marker{background:radial-gradient(circle,#000,#fff)}':''}</style></head><body>${shapes}<div id="marker"></div></body></html>`;

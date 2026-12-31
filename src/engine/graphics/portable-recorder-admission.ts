@@ -87,14 +87,14 @@ export function tryEncodeRecorder(
 
 /** Explicit negotiation; a V1 reader is never sent V2 bytes. No retry as V1
  * on a V2 rejection, because that could hide a missing resource/effect. */
-export type PortableCapabilities = { versions: readonly (1|2)[]; nestedSurfaces?: boolean; linearGradients?: boolean };
+export type PortableCapabilities = { versions: readonly (1|2)[]; nestedSurfaces?: boolean; linearGradients?: boolean; surfacePatterns?: boolean };
 export type NegotiatedAdmission = {kind:'portable';version:1|2;bytes:Uint8Array}|{kind:'legacy';reason:string};
 export function negotiatePortableRecorder(
   source:readonly Record<string,unknown>[],generation:number,width:number,height:number,
   capabilities:PortableCapabilities,scratch?:Uint8Array,
 ):NegotiatedAdmission {
   if(capabilities.versions.includes(2)&&capabilities.nestedSurfaces===true&&capabilities.linearGradients===true){
-    const result=tryEncodeRecorderV2(source,generation,width,height,scratch);
+    const result=tryEncodeRecorderV2(source,generation,width,height,capabilities.surfacePatterns===true,scratch);
     return result.kind==='portable'?{...result,version:2}:result;
   }
   if(capabilities.versions.includes(1)){
@@ -108,7 +108,7 @@ type Snapshot = {width:number;height:number;originClean:boolean;commands:readonl
  * linear-gradient endpoints. V2 carries them without lossy float32 rounding.
  * This is bounded internal admission, not a public Canvas API implementation. */
 function tryEncodeRecorderV2(
-  source:readonly Record<string,unknown>[],generation:number,width:number,height:number,scratch?:Uint8Array,
+  source:readonly Record<string,unknown>[],generation:number,width:number,height:number,patternsAllowed:boolean,scratch?:Uint8Array,
 ):Admission {
   let totalSourceRecords=0,totalPixels=0,totalSurfaces=0;
   const active=new Set<object>();
@@ -125,23 +125,44 @@ function tryEncodeRecorderV2(
   const drawing=(c:Record<string,unknown>)=>{
     if((c.alpha!==undefined&&c.alpha!==1)||(c.compositeOperation!==undefined&&c.compositeOperation!=='source-over'))unsupported('unsupported paint state');
   };
-  const snapshot=(c:Record<string,unknown>):Snapshot=>{
+  const snapshot=(c:Record<string,unknown>,expectedWidth:unknown=c.canvasWidth,expectedHeight:unknown=c.canvasHeight):Snapshot=>{
     const s=c.__sourceSnapshot as Snapshot;
     if(!s||typeof s!=='object'||!Array.isArray(s.commands)||s.originClean!==true)unsupported('unsupported image source or unclean snapshot');
-    if(!Number.isInteger(s.width)||!Number.isInteger(s.height)||s.width<1||s.height<1||s.width>AGDL.maxDimension||s.height>AGDL.maxDimension||s.width!==c.canvasWidth||s.height!==c.canvasHeight)unsupported('surface dimensions mismatch');
+    if(!Number.isInteger(s.width)||!Number.isInteger(s.height)||s.width<1||s.height<1||s.width>AGDL.maxDimension||s.height>AGDL.maxDimension||s.width!==expectedWidth||s.height!==expectedHeight)unsupported('surface dimensions mismatch');
     return s;
   };
   const compile=(list:readonly Record<string,unknown>[],w:number,h:number,depth:number):FrameV2=>{
     totalSourceRecords+=list.length;totalPixels+=w*h;totalSurfaces++;
     if(totalSourceRecords>AGDL.maxRecords||totalPixels>AGDL2.maxSurfacePixels||totalSurfaces>AGDL2.maxTotalSurfaces||depth>AGDL2.maxSurfaceDepth)unsupported('aggregate recorder surface budget');
     if(active.has(list))unsupported('cyclic snapshot');active.add(list);
-    const commands:CmdV2[]=[],paintIds=new Map<string,number>(),surfaceIds=new Map<Snapshot,number>(),remaining=new Map<Snapshot,number>();
+    const commands:CmdV2[]=[],paintIds=new Map<string,number>(),surfaceIds=new Map<Snapshot,number>(),remaining=new Map<Snapshot,number>(),patternSources=new Set<Snapshot>();
     let nextId=1;
     const id=()=>{if(nextId>AGDL.maxResources)unsupported('resource ID budget');return nextId++;};
-    for(const c of list)if(c.op==='image'){
-      const s=snapshot(c);remaining.set(s,(remaining.get(s)??0)+1);
+    const patternSnapshot=(value:unknown)=>{
+      if(!patternsAllowed)unsupported('surface pattern capability not negotiated');
+      const p=value as Record<string,unknown>;if(!p||typeof p!=='object')unsupported('invalid surface pattern');
+      allow(p,['width','height','repetition','transform','__sourceSnapshot','imageId']);
+      if(p.imageId!==undefined||!['repeat','repeat-x','repeat-y','no-repeat'].includes(p.repetition as string)||!Array.isArray(p.transform)||p.transform.length!==6)unsupported('unsupported pattern geometry/source');
+      return {s:snapshot(p,p.width,p.height),repetition:p.repetition as 'repeat'|'repeat-x'|'repeat-y'|'no-repeat',matrix:p.transform as unknown as Matrix};
+    };
+    // Pin any snapshot referenced by a pattern until all pattern resources
+    // are released, including a direct image consumed earlier in this frame.
+    for(const c of list){
+      if(c.op==='image'){const s=snapshot(c);remaining.set(s,(remaining.get(s)??0)+1);}
+      if((c.op==='rect'||c.op==='path')&&c.pattern!==undefined)patternSources.add(patternSnapshot(c.pattern).s);
     }
+    const surfaceRef=(s:Snapshot)=>{
+      let found=surfaceIds.get(s);
+      if(found===undefined){found=id();surfaceIds.set(s,found);commands.push({op:'surface',id:found,generation,frame:compile(s.commands,s.width,s.height,depth+1)});}
+      return found;
+    };
     const paintRef=(c:Record<string,unknown>)=>{
+      if(c.pattern!==undefined){
+        if(c.gradient!==undefined)unsupported('ambiguous paint source');
+        const {s,repetition,matrix:m}=patternSnapshot(c.pattern),sourceId=surfaceRef(s),key='pattern:'+JSON.stringify([sourceId,repetition,m]);
+        let found=paintIds.get(key);if(found===undefined){found=id();paintIds.set(key,found);commands.push({op:'pattern',id:found,generation,sourceId,sourceGeneration:generation,repetition,matrix:m});}
+        return {id:found,generation};
+      }
       if(c.gradient!==undefined){
         const g=c.gradient as Record<string,unknown>;
         if(!g||typeof g!=='object')unsupported('invalid gradient');
@@ -166,27 +187,27 @@ function tryEncodeRecorderV2(
           if(c.color!=='transparent'||(c.mode!==undefined&&c.mode!=='clear'))unsupported('unsupported clear');
           commands.push({op:'clear',rect:rect(c),matrix:matrix(c)});break;
         case 'rect':
-          allow(c,['op','x','y','width','height','color','gradient','transform','alpha','compositeOperation']);drawing(c);
+          allow(c,['op','x','y','width','height','color','gradient','pattern','transform','alpha','compositeOperation']);drawing(c);
           commands.push({op:'rect',...paintRef(c),rect:rect(c),matrix:matrix(c)});break;
         case 'path':
-          allow(c,['op','mode','segments','fillRule','color','gradient','alpha','compositeOperation']);drawing(c);
+          allow(c,['op','mode','segments','fillRule','color','gradient','pattern','alpha','compositeOperation']);drawing(c);
           if(c.mode!=='fill')unsupported('only filled paths admitted');commands.push({op:'fill',...paintRef(c),rule:rule(c),segments:c.segments as Segment[]});break;
         case 'clip':allow(c,['op','segments','fillRule']);commands.push({op:'clip',rule:rule(c),segments:c.segments as Segment[]});break;
         case 'image':{
           allow(c,['op','x','y','width','height','sourceX','sourceY','sourceWidth','sourceHeight','canvasWidth','canvasHeight','alpha','transform','compositeOperation','imageSmoothingEnabled','imageSmoothingQuality','__sourceSnapshot']);
           if(c.compositeOperation!==undefined&&c.compositeOperation!=='source-over')unsupported('unsupported image blend');
-          const s=snapshot(c);let found=surfaceIds.get(s);
-          if(found===undefined){found=id();surfaceIds.set(s,found);commands.push({op:'surface',id:found,generation,frame:compile(s.commands,s.width,s.height,depth+1)});}
+          const s=snapshot(c),found=surfaceRef(s);
           const alpha=c.alpha===undefined?1:c.alpha as number,smooth=c.imageSmoothingEnabled===undefined?true:c.imageSmoothingEnabled;
           const quality=c.imageSmoothingQuality===undefined?'low':c.imageSmoothingQuality;
           if(typeof alpha!=='number'||typeof smooth!=='boolean'||!['low','medium','high'].includes(quality as string))unsupported('unsupported image paint state');
           commands.push({op:'image',id:found,generation,source:[c.sourceX,c.sourceY,c.sourceWidth,c.sourceHeight] as Rect,dest:rect(c),matrix:matrix(c),alpha,smooth:smooth as boolean,quality:quality as 'low'|'medium'|'high'});
-          const left=remaining.get(s)!-1;remaining.set(s,left);if(left===0)commands.push({op:'release',id:found,generation});break;
+          const left=remaining.get(s)!-1;remaining.set(s,left);if(left===0&&!patternSources.has(s))commands.push({op:'release',id:found,generation});break;
         }
         default:unsupported('unrepresented operation: '+String(c.op));
       }
     }
     for(const resourceId of paintIds.values())commands.push({op:'release',id:resourceId,generation});
+    for(const s of patternSources){const resourceId=surfaceIds.get(s);if(resourceId!==undefined)commands.push({op:'release',id:resourceId,generation});}
     active.delete(list);
     return {generation,width:w,height:h,commands};
   };

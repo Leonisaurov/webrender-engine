@@ -10,7 +10,7 @@ export function replayPortableCanvas2D(ctx: CanvasRenderingContext2D, bytes: Uin
 export function replayPortableCanvas2DV2(ctx: CanvasRenderingContext2D,bytes:Uint8Array,generation:number):void {
   replayFrame(ctx,decodeV2(bytes,generation,ctx.canvas.width,ctx.canvas.height));
 }
-type Resource = {kind:'paint';value:string|CanvasGradient}|{kind:'surface';canvas:HTMLCanvasElement};
+type Resource = {kind:'paint';value:string|CanvasGradient|CanvasPattern}|{kind:'surface';canvas:HTMLCanvasElement};
 function replayFrame(ctx:CanvasRenderingContext2D,frame:FrameV2):void {
   const resources=new Map<number,Resource>();
   const paint=(id:number)=>{
@@ -54,6 +54,12 @@ function replayFrame(ctx:CanvasRenderingContext2D,frame:FrameV2):void {
           resources.set(c.id,{kind:'surface',canvas});
           const surface=canvas.getContext('2d');if(!surface)throw new Error('AGDL: backend surface allocation failed');
           replayFrame(surface,c.frame);break;
+        }
+        case 'pattern':{
+          const source=resources.get(c.sourceId);if(source?.kind!=='surface')throw new RangeError('AGDL: invalid pattern source');
+          const pattern=ctx.createPattern(source.canvas,c.repetition);if(!pattern)throw new Error('AGDL: backend pattern allocation failed');
+          const [a,b,cc,d,e,f]=c.matrix;pattern.setTransform({a,b,c:cc,d,e,f});
+          resources.set(c.id,{kind:'paint',value:pattern});break;
         }
         case 'release':release(c.id);break;
         case 'save':ctx.save();++depth;break;

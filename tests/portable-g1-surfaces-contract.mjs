@@ -4,7 +4,7 @@ import { CanvasRecorder } from '../android/engine/canvas-recorder.ts';
 import { AGDL,AGDL2,decode,decodeV2,encodeV2,identity } from '../src/engine/graphics/portable-display-list.ts';
 import { negotiatePortableRecorder } from '../src/engine/graphics/portable-recorder-admission.ts';
 import { replayPortableCanvas2DV2 } from '../src/engine/graphics/portable-canvas2d.ts';
-const g=7,w=96,h=64,caps={versions:[2],nestedSurfaces:true,linearGradients:true};
+const g=7,w=96,h=64,caps={versions:[2],nestedSurfaces:true,linearGradients:true,surfacePatterns:true};
 const encode=r=>negotiatePortableRecorder(r.commands,g,r.canvas.width,r.canvas.height,caps);
 const bytes=r=>{const result=encode(r);assert.equal(result.kind,'portable',result.reason);assert.equal(result.version,2);return result.bytes;};
 const color=(id=1)=>({op:'define',id,generation:g,argb:0xff123456});
@@ -66,4 +66,20 @@ test('malformed nested bytes preflight rejects before any canvas operation',()=>
  }
  assert.throws(()=>replayPortableCanvas2DV2(ctx,good,g+1),RangeError);
  const scratch=new Uint8Array(AGDL.maxBytes),owned=encodeV2(frame([surface(),image(),release(1)]),scratch);scratch.fill(0);assert.deepEqual(owned,good);
+});
+
+test('pattern pins immutable source until ordered release, capability is required',()=>{
+ const source=new CanvasRecorder(8,8);source.context.fillStyle='#123456';source.context.fillRect(0,0,8,8);
+ const root=new CanvasRecorder(w,h);root.context.drawImage(source.canvas,0,0);
+ const pattern=root.context.createPattern(source.canvas,'repeat-x');pattern.setTransform({a:1,d:1,e:.25,f:.75});
+ root.context.fillStyle=pattern;root.context.fillRect(0,10,25,8);root.context.drawImage(source.canvas,20,0);
+ assert.equal(negotiatePortableRecorder(root.commands,g,w,h,{versions:[2],nestedSurfaces:true,linearGradients:true}).kind,'legacy');
+ const f=decodeV2(bytes(root),g,w,h),surfaceDefs=f.commands.filter(c=>c.op==='surface'),patterns=f.commands.filter(c=>c.op==='pattern');
+ assert.equal(surfaceDefs.length,1);assert.equal(patterns.length,1);assert.equal(patterns[0].sourceId,surfaceDefs[0].id);
+ const p=patterns[0],s=surfaceDefs[0];assert.deepEqual(p.matrix,[1,0,0,1,.25,.75]);
+ const pr=f.commands.findIndex(c=>c.op==='release'&&c.id===p.id),sr=f.commands.findIndex(c=>c.op==='release'&&c.id===s.id);
+ assert.ok(pr<sr);
+ assert.throws(()=>encodeV2({...f,commands:f.commands.map((c,i)=>i===pr?release(s.id):i===sr?release(p.id):c)}),/dependent pattern/);
+ const outside=new CanvasRecorder(w,h),external=outside.context.createPattern({__auroraAndroidImageId:'external',width:8,height:8});
+ outside.context.fillStyle=external;outside.context.fillRect(0,0,16,16);assert.equal(encode(outside).kind,'legacy');
 });

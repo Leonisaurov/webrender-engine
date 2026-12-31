@@ -8,7 +8,7 @@ export const AGDL = Object.freeze({
   maxSegments: 4096, maxTotalSegments: 16_384, maxDimension: 4096,
   maxPixels: 8_388_608, coordinate: 1_000_000,
 });
-export const Op = Object.freeze({ Define: 1, Release: 2, Clear: 3, Rect: 4, Fill: 5, Clip: 6, Save: 7, Restore: 8, Surface: 9, Image: 10, LinearGradient: 11 });
+export const Op = Object.freeze({ Define: 1, Release: 2, Clear: 3, Rect: 4, Fill: 5, Clip: 6, Save: 7, Restore: 8, Surface: 9, Image: 10, LinearGradient: 11, SurfacePattern: 12 });
 /** V2 is opt-in. V1 bytes and decoder remain unchanged. All coordinates in
  * V2 are binary64; resource scopes are local to each frame. */
 export const AGDL2 = Object.freeze({ version: 2, maxSurfaceDepth: 8, maxTotalSurfaces: 256,
@@ -32,6 +32,7 @@ export type Frame = { generation: number; width: number; height: number; command
 export type CmdV2 = Cmd
   | { op: 'surface'; id: number; generation: number; frame: FrameV2 }
   | { op: 'gradient'; id: number; generation: number; args: readonly [number,number,number,number]; stops: readonly { offset: number; argb: number }[] }
+  | { op: 'pattern'; id:number; generation:number; sourceId:number; sourceGeneration:number; repetition:'repeat'|'repeat-x'|'repeat-y'|'no-repeat'; matrix:Matrix }
   | { op: 'image'; id: number; generation: number; source: Rect; dest: Rect; matrix: Matrix; alpha: number; smooth: boolean; quality: 'low'|'medium'|'high' };
 export type FrameV2 = { generation: number; width: number; height: number; commands: readonly CmdV2[] };
 const fail = (message: string): never => { throw new RangeError('AGDL: ' + message); };
@@ -114,6 +115,10 @@ function encodeVersion(frame:FrameV2,version:1|2,scratch?:Uint8Array):Uint8Array
           u(Op.LinearGradient);u(0);u(c.id);u(c.generation);
           if(c.args.length!==4)fail('linear gradient arity');for(const n of c.args)f(n);
           integer(c.stops.length,1,AGDL2.maxStops);u(c.stops.length);for(const stop of c.stops){f(stop.offset);u(stop.argb);}resources++;break;
+        case 'pattern':
+          if(version!==2)fail('pattern requires version 2');u(Op.SurfacePattern);u(0);u(c.id);u(c.generation);u(c.sourceId);u(c.sourceGeneration);
+          {const q=['repeat','repeat-x','repeat-y','no-repeat'].indexOf(c.repetition);if(q<0)fail('pattern repetition');u(q);}
+          if(c.matrix.length!==6)fail('pattern matrix arity');for(const n of c.matrix)f(n);resources++;break;
         case 'image':
           if(version!==2)fail('image requires version 2');
           u(Op.Image);u(0);u(c.id);u(c.generation);
@@ -156,7 +161,7 @@ function decodeVersion(bytes:Uint8Array,generation:number,width:number,height:nu
     const count=integer(at(start+3),0,AGDL.maxRecords);totalRecords+=count;totalSurfaces++;totalPixels+=width*height;
     if(version===2&&(totalRecords>AGDL.maxRecords||totalSurfaces>AGDL2.maxTotalSurfaces||totalPixels>AGDL2.maxSurfacePixels||surfaceDepth>AGDL2.maxSurfaceDepth))fail('aggregate surface budget');
     let cursor=start+AGDL.headerWords,limit=finish,depth=0;
-    const commands:CmdV2[]=[],live=new Map<number,{kind:'paint'|'surface';width?:number;height?:number}>(),seen=new Set<number>();
+    const commands:CmdV2[]=[],live=new Map<number,{kind:'paint'|'surface';width?:number;height?:number;sourceId?:number}>(),seen=new Set<number>(),patternRefs=new Map<number,number>();
     const u=()=>{if(cursor>=limit)fail('truncated record');return at(cursor++);};
     const f=()=>{const words=version===1?1:2;if(cursor+words>limit)fail('truncated geometry');const n=version===1?v.getFloat32(cursor*4,true):v.getFloat64(cursor*4,true);cursor+=words;return geometry(n,version);};
     const resource=(kind:'paint'|'surface'|'any'|'new')=>{
@@ -165,7 +170,7 @@ function decodeVersion(bytes:Uint8Array,generation:number,width:number,height:nu
       else{const r=live.get(id);if(!r)fail('released/undefined resource');if(kind!=='any'&&r!.kind!==kind)fail('wrong resource kind');}
       return {id,generation:gen};
     };
-    const define=(r:{id:number},entry:{kind:'paint'|'surface';width?:number;height?:number})=>{
+    const define=(r:{id:number},entry:{kind:'paint'|'surface';width?:number;height?:number;sourceId?:number})=>{
       if(version===2&&++totalResources>AGDL2.maxTotalResources)fail('aggregate resource budget');
       seen.add(r.id);live.set(r.id,entry);
     };
@@ -187,7 +192,7 @@ function decodeVersion(bytes:Uint8Array,generation:number,width:number,height:nu
       limit=finish;const op=u(),length=u();if(length>finish-cursor)fail('record length exceeds frame');limit=cursor+length;
       switch(op){
         case Op.Define:{const r=resource('new'),argb=u();if((argb>>>24)!==255)fail('non-opaque color');define(r,{kind:'paint'});commands.push({op:'define',...r,argb});break;}
-        case Op.Release:{const r=resource('any');live.delete(r.id);commands.push({op:'release',...r});break;}
+        case Op.Release:{const r=resource('any');if(version===2&&(patternRefs.get(r.id)??0)>0)fail('surface release before dependent pattern');const dependency=live.get(r.id)?.sourceId;if(dependency!==undefined){const n=(patternRefs.get(dependency)??0)-1;if(n<=0)patternRefs.delete(dependency);else patternRefs.set(dependency,n);}live.delete(r.id);commands.push({op:'release',...r});break;}
         case Op.Clear:case Op.Rect:{const r=op===Op.Rect?resource('paint'):null;
           const rect:Rect=[f(),f(),f(),f()],matrix:Matrix=[f(),f(),f(),f(),f(),f()];rectBounds(rect,matrix,version);
           commands.push(r?{op:'rect',...r,rect,matrix}:{op:'clear',rect,matrix});break;}
@@ -204,6 +209,10 @@ function decodeVersion(bytes:Uint8Array,generation:number,width:number,height:nu
           const stops:{offset:number;argb:number}[]=[];let prior=-1;
           for(let j=0;j<n;j++){const offset=f(),argb=u();if(offset<0||offset>1||offset<prior||(argb>>>24)!==255)fail('invalid gradient stop');stops.push({offset,argb});prior=offset;}
           define(r,{kind:'paint'});commands.push({op:'gradient',...r,args,stops});break;}
+        case Op.SurfacePattern:{
+          if(version!==2)fail('unknown opcode');const r=resource('new'),source=resource('surface');
+          const repetition=(['repeat','repeat-x','repeat-y','no-repeat'] as const)[integer(u(),0,3)],matrix:Matrix=[f(),f(),f(),f(),f(),f()];
+          define(r,{kind:'paint',sourceId:source.id});patternRefs.set(source.id,(patternRefs.get(source.id)??0)+1);commands.push({op:'pattern',...r,sourceId:source.id,sourceGeneration:source.generation,repetition,matrix});break;}
         case Op.Image:{
           if(version!==2)fail('unknown opcode');const r=resource('surface'),s=live.get(r.id)!;
           const source:Rect=[f(),f(),f(),f()],dest:Rect=[f(),f(),f(),f()],matrix:Matrix=[f(),f(),f(),f(),f(),f()];
