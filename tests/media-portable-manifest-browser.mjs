@@ -24,7 +24,7 @@ try{
  browser=await pw.chromium.launch({args:['--no-proxy-server','--autoplay-policy=no-user-gesture-required']});
  for(const kind of ['hls','dash']){requestLog.length=0;
  const page=await browser.newPage();await page.goto('http://127.0.0.1:'+server.address().port+'/');await page.waitForFunction(()=>typeof window.runManifestPortableStreaming==='function');
- const r=await page.evaluate(()=>window.runPortableStreaming());
+ const r=await page.evaluate(kind=>window.runManifestPortableStreaming(kind),kind);
  writeFileSync(out+'/portable-manifest-'+kind+'-mosaic.png',Buffer.from(r.mosaic.split(',')[1],'base64'));delete r.mosaic;
  r.requestLog=requestLog;writeFileSync(out+'/portable-manifest-'+kind+'.json',JSON.stringify(r,null,2));
  const get=label=>r.events.find(e=>e.label===label);
