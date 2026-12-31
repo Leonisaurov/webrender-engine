@@ -12,8 +12,8 @@ try {
   await page.evaluate(() => window.__ENGINE__.scriptRuntime.evalScript(`(() => {
     const button=document.createElement('button'); button.textContent='JS1D_INPUT_READY';
     button.style.cssText='position:fixed;left:10px;top:10px;width:120px;height:40px;z-index:9999';
-    document.body.appendChild(button); globalThis.__js1dOrder=[]; globalThis.__js1dResult='pending';
-    button.addEventListener('pointerdown',()=>{button.classList.add('trusted-hit'); Promise.resolve().then(()=>__js1dOrder.push('promise'));
+    document.body.appendChild(button); globalThis.__js1dButton=button;globalThis.__js1dOrder=[]; globalThis.__js1dResult='pending';
+    button.addEventListener('pointerdown',()=>{globalThis.__js1dPointerSeen=true;button.classList.add('trusted-hit');globalThis.__js1dClassMutationSeen=button.classList.contains('trusted-hit'); Promise.resolve().then(()=>__js1dOrder.push('promise'));
       queueMicrotask(()=>__js1dOrder.push('microtask')); setTimeout(()=>{__js1dResult=JSON.stringify({className:button.className,order:__js1dOrder});},0);
       throw new Error('JS1D expected callback diagnostic');},{once:true});
   })()`));
@@ -27,7 +27,8 @@ try {
     await page.waitForTimeout(25);
     lifecycle = await page.evaluate(() => window.__ENGINE__.scriptRuntime.evalScript('globalThis.__js1dResult'));
   }
-  assert.notEqual(lifecycle, 'pending', 'trusted host input should reach the guest listener and timer');
+  const inputDiagnostic = await page.evaluate(() => JSON.stringify({ seen: window.__ENGINE__.scriptRuntime.evalScript('globalThis.__js1dPointerSeen===true'), classMutation: window.__ENGINE__.scriptRuntime.evalScript('globalThis.__js1dClassMutationSeen===true'), className: window.__ENGINE__.scriptRuntime.evalScript('globalThis.__js1dButton?.className ?? null') }));
+  assert.notEqual(lifecycle, 'pending', `trusted host input should reach the guest listener and timer; input=${inputDiagnostic}`);
   assert.deepEqual(JSON.parse(lifecycle), { className: 'trusted-hit', order: ['promise', 'microtask'] });
   }
   const skipSharedAssertions = process.env.JS1D_SKIP_SHARED_ASSERTIONS === '1';

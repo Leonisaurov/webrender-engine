@@ -37,7 +37,7 @@ class AuroraFixtureHandler(SimpleHTTPRequestHandler):
                 b'<!doctype html><html><body><button id="run" style="position:absolute;left:0;top:0;width:220px;height:70px">CLASSLIST_READY</button>'
                 b'<div id="out" style="position:absolute;left:0;top:90px">idle</div>'
                 b'<script>(function(){const button=document.getElementById("run"),out=document.getElementById("out"),tokens=button.classList,order=[];'
-                b'button.addEventListener("pointerdown",function(){tokens.add("hit");Promise.resolve().then(()=>order.push("promise"));queueMicrotask(()=>order.push("microtask"));'
+                b'button.addEventListener("pointerdown",function(){out.textContent="JS1D_HANDLER_ENTERED";tokens.add("hit");Promise.resolve().then(()=>order.push("promise"));queueMicrotask(()=>order.push("microtask"));'
                 b'setTimeout(function(){const samples=[];for(let batch=0;batch<9;batch++){const start=performance.now();'
                 b'for(let i=0;i<80;i++)tokens.toggle("js1d-bench",Boolean(i&1));button.getBoundingClientRect();samples.push(performance.now()-start);}'
                 b'out.textContent="JS1D_NATIVE_CLASSLIST:"+tokens.value+":"+order.join(",")+":"+JSON.stringify(samples);},0);'
