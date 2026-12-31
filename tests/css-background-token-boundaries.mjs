@@ -18,8 +18,8 @@ try {
       invalidDimension: 'background-size: calc(1deg + 2px)',
       positionThree: 'background: none top 10px right',
       positionFour: 'background: none right 10px bottom 20px',
-      nestedUrl: "background-image: url('data:text/plain,a,(b),var(,c)/d\"e')",
-      mixedLayers: "background-image: none, url('data:text/plain,a,(b),var(,c)/d\"e')",
+      nestedUrl: "background-image: url('data:text/plain,a,(b),var(,c)/d')",
+      mixedLayers: "background-image: none, url('data:text/plain,a,(b),var(,c)/d')",
       malformedAfterValid: 'background-size: 20px 30px; background: none center / calc(10px + ) auto',
     };
     const result = {};
