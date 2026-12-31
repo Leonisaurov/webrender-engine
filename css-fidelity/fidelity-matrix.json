@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
-  "sourceDigest": "3e8cb01830b6269b135ba77ba52ec1fb10db8f83d656476564ec1f9693fc598b",
-  "evidenceCaseCount": 28,
-  "assertionCount": 74,
+  "sourceDigest": "80bf5b78ceeba2ef593bd3b078c9815a748106d082071c986cfa8d83ca2aec13",
+  "evidenceCaseCount": 29,
+  "assertionCount": 78,
   "dimensions": [
     "parse-validation",
     "css-supports",
@@ -14416,7 +14416,7 @@
           "observed": {
             "aurora": {
               "supports": true,
-              "computedLineHeight": "1.5",
+              "computedLineHeight": "24px",
               "semanticPxAt16px": 24
             },
             "chromium": {
@@ -14427,6 +14427,49 @@
           },
           "limitations": [
             "Aurora and Chromium expose different computed CSSOM forms for unitless line-height; this assertion compares their semantic value."
+          ]
+        },
+        {
+          "assertionId": "CSS1K-LINE-HEIGHT-002",
+          "caseId": "current:run-53057107900:font-computed-values",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "normal": "normal",
+            "unitlessAt20px": "30px",
+            "absoluteLength": "30px",
+            "relativeEm": "40px",
+            "relativeRem": "32px",
+            "percentage150At20px": "30px",
+            "numberCalcAt20px": "30px",
+            "lengthCalc": "20px"
+          },
+          "observed": {
+            "aurora": {
+              "normal": "normal",
+              "unitless": "30px",
+              "absoluteLength": "30px",
+              "relativeEm": "40px",
+              "relativeRem": "32px",
+              "percentage": "30px",
+              "numberCalc": "30px",
+              "lengthCalc": "20px"
+            },
+            "chromium": {
+              "normal": "normal",
+              "unitless": "30px",
+              "absoluteLength": "30px",
+              "relativeEm": "40px",
+              "relativeRem": "32px",
+              "percentage": "30px",
+              "numberCalc": "30px",
+              "lengthCalc": "20px"
+            },
+            "accessorEqualsGetPropertyValue": true
+          },
+          "limitations": [
+            "Selected supported math forms only; no new mathematical dimension or general text layout capability is added."
           ]
         }
       ],
@@ -14499,8 +14542,70 @@
     {
       "inventoryId": "canonical-longhand:font-size",
       "dimension": "dynamic-behavior",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1K-LINE-HEIGHT-DYNAMIC-004",
+          "caseId": "current:run-53057107900:font-computed-values",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "unitlessChildAt10Then12ThenParent30": [
+              "15px",
+              "18px",
+              "18px"
+            ],
+            "inherited2emParent20Then30Child10Then12": [
+              "40px",
+              "60px",
+              "60px"
+            ],
+            "shorthandLonghandLineHeights": [
+              "40px",
+              "25px"
+            ],
+            "displayNoneUnitlessAt20": "30px"
+          },
+          "observed": {
+            "aurora": {
+              "unitlessChild": [
+                "15px",
+                "18px",
+                "18px"
+              ],
+              "lengthChild": [
+                "40px",
+                "60px",
+                "60px"
+              ],
+              "shorthandThenLonghand": "40px",
+              "shorthandRewrite": "25px",
+              "displayNone": "30px"
+            },
+            "chromium": {
+              "unitlessChild": [
+                "15px",
+                "18px",
+                "18px"
+              ],
+              "lengthChild": [
+                "40px",
+                "60px",
+                "60px"
+              ],
+              "shorthandThenLonghand": "40px",
+              "shorthandRewrite": "25px",
+              "displayNone": "30px"
+            },
+            "accessorEqualsGetPropertyValue": true,
+            "unitlessAndLengthGeometryRecorded": true
+          },
+          "limitations": [
+            "No-box line-height is checked as a CSSOM resolved value; pixel text metrics are not compared."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -14508,8 +14613,70 @@
     {
       "inventoryId": "canonical-longhand:font-size",
       "dimension": "inheritance-defaults",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1K-LINE-HEIGHT-INHERITANCE-003",
+          "caseId": "current:run-53057107900:font-computed-values",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "parent20pxUnitless15": "30px",
+            "child10pxInheritsMultiplier": "15px",
+            "parent20px150Percent": "30px",
+            "child10pxInheritsComputedLength": "30px",
+            "absoluteAndRelativeLengthsInheritComputedLength": true,
+            "explicitInherit": "40px",
+            "explicitInitial": "normal"
+          },
+          "observed": {
+            "aurora": {
+              "unitlessParentChild": [
+                "30px",
+                "15px"
+              ],
+              "percentageParentChild": [
+                "30px",
+                "30px"
+              ],
+              "absoluteLengthParentChild": [
+                "30px",
+                "30px"
+              ],
+              "relativeEmParentChild": [
+                "40px",
+                "40px"
+              ],
+              "numberCalcParentChild": [
+                "30px",
+                "15px"
+              ],
+              "lengthCalcParentChild": [
+                "30px",
+                "30px"
+              ],
+              "normalParentChild": [
+                "normal",
+                "normal"
+              ],
+              "explicitInheritParentChild": [
+                "40px",
+                "40px"
+              ],
+              "explicitInitialParentChild": [
+                "40px",
+                "normal"
+              ]
+            },
+            "chromium": "Same values for all nine inheritance pairs.",
+            "accessorEqualsGetPropertyValue": true
+          },
+          "limitations": [
+            "The fixture checks selected inheritance and used line-height cases, not font metrics or general inline layout."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -14740,6 +14907,35 @@
           "limitations": [
             "Computed serialization differs for system initial font-family, font-stretch and line-height; no font selection or glyph output was compared.",
             "No absent font reset property was introduced."
+          ]
+        },
+        {
+          "assertionId": "CSS1K-FONT-STRETCH-001",
+          "caseId": "current:run-53057107900:font-computed-values",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "keywordComputedPercentages": {
+              "ultra-condensed": "50%",
+              "extra-condensed": "62.5%",
+              "condensed": "75%",
+              "semi-condensed": "87.5%",
+              "normal": "100%",
+              "semi-expanded": "112.5%",
+              "expanded": "125%",
+              "extra-expanded": "150%",
+              "ultra-expanded": "200%"
+            },
+            "numericPercentagesPreserved": true
+          },
+          "observed": {
+            "aurora": "All 9 keyword mappings and all 9 numeric percentages match the expected CSSOM percentage values.",
+            "chromium": "All 9 keyword mappings and all 9 numeric percentages match the expected CSSOM percentage values.",
+            "accessorEqualsGetPropertyValue": true
+          },
+          "limitations": [
+            "Selected keywords and percentage values only; no font selection, variable font axis, glyph appearance or full font conformance is qualified."
           ]
         }
       ],
@@ -18014,7 +18210,7 @@
           "observed": {
             "aurora": {
               "supports": true,
-              "computedLineHeight": "1.5",
+              "computedLineHeight": "24px",
               "semanticPxAt16px": 24
             },
             "chromium": {
@@ -18025,6 +18221,49 @@
           },
           "limitations": [
             "Aurora and Chromium expose different computed CSSOM forms for unitless line-height; this assertion compares their semantic value."
+          ]
+        },
+        {
+          "assertionId": "CSS1K-LINE-HEIGHT-002",
+          "caseId": "current:run-53057107900:font-computed-values",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "normal": "normal",
+            "unitlessAt20px": "30px",
+            "absoluteLength": "30px",
+            "relativeEm": "40px",
+            "relativeRem": "32px",
+            "percentage150At20px": "30px",
+            "numberCalcAt20px": "30px",
+            "lengthCalc": "20px"
+          },
+          "observed": {
+            "aurora": {
+              "normal": "normal",
+              "unitless": "30px",
+              "absoluteLength": "30px",
+              "relativeEm": "40px",
+              "relativeRem": "32px",
+              "percentage": "30px",
+              "numberCalc": "30px",
+              "lengthCalc": "20px"
+            },
+            "chromium": {
+              "normal": "normal",
+              "unitless": "30px",
+              "absoluteLength": "30px",
+              "relativeEm": "40px",
+              "relativeRem": "32px",
+              "percentage": "30px",
+              "numberCalc": "30px",
+              "lengthCalc": "20px"
+            },
+            "accessorEqualsGetPropertyValue": true
+          },
+          "limitations": [
+            "Selected supported math forms only; no new mathematical dimension or general text layout capability is added."
           ]
         }
       ],
@@ -18097,8 +18336,70 @@
     {
       "inventoryId": "canonical-longhand:line-height",
       "dimension": "dynamic-behavior",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1K-LINE-HEIGHT-DYNAMIC-004",
+          "caseId": "current:run-53057107900:font-computed-values",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "unitlessChildAt10Then12ThenParent30": [
+              "15px",
+              "18px",
+              "18px"
+            ],
+            "inherited2emParent20Then30Child10Then12": [
+              "40px",
+              "60px",
+              "60px"
+            ],
+            "shorthandLonghandLineHeights": [
+              "40px",
+              "25px"
+            ],
+            "displayNoneUnitlessAt20": "30px"
+          },
+          "observed": {
+            "aurora": {
+              "unitlessChild": [
+                "15px",
+                "18px",
+                "18px"
+              ],
+              "lengthChild": [
+                "40px",
+                "60px",
+                "60px"
+              ],
+              "shorthandThenLonghand": "40px",
+              "shorthandRewrite": "25px",
+              "displayNone": "30px"
+            },
+            "chromium": {
+              "unitlessChild": [
+                "15px",
+                "18px",
+                "18px"
+              ],
+              "lengthChild": [
+                "40px",
+                "60px",
+                "60px"
+              ],
+              "shorthandThenLonghand": "40px",
+              "shorthandRewrite": "25px",
+              "displayNone": "30px"
+            },
+            "accessorEqualsGetPropertyValue": true,
+            "unitlessAndLengthGeometryRecorded": true
+          },
+          "limitations": [
+            "No-box line-height is checked as a CSSOM resolved value; pixel text metrics are not compared."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -18106,8 +18407,70 @@
     {
       "inventoryId": "canonical-longhand:line-height",
       "dimension": "inheritance-defaults",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1K-LINE-HEIGHT-INHERITANCE-003",
+          "caseId": "current:run-53057107900:font-computed-values",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "parent20pxUnitless15": "30px",
+            "child10pxInheritsMultiplier": "15px",
+            "parent20px150Percent": "30px",
+            "child10pxInheritsComputedLength": "30px",
+            "absoluteAndRelativeLengthsInheritComputedLength": true,
+            "explicitInherit": "40px",
+            "explicitInitial": "normal"
+          },
+          "observed": {
+            "aurora": {
+              "unitlessParentChild": [
+                "30px",
+                "15px"
+              ],
+              "percentageParentChild": [
+                "30px",
+                "30px"
+              ],
+              "absoluteLengthParentChild": [
+                "30px",
+                "30px"
+              ],
+              "relativeEmParentChild": [
+                "40px",
+                "40px"
+              ],
+              "numberCalcParentChild": [
+                "30px",
+                "15px"
+              ],
+              "lengthCalcParentChild": [
+                "30px",
+                "30px"
+              ],
+              "normalParentChild": [
+                "normal",
+                "normal"
+              ],
+              "explicitInheritParentChild": [
+                "40px",
+                "40px"
+              ],
+              "explicitInitialParentChild": [
+                "40px",
+                "normal"
+              ]
+            },
+            "chromium": "Same values for all nine inheritance pairs.",
+            "accessorEqualsGetPropertyValue": true
+          },
+          "limitations": [
+            "The fixture checks selected inheritance and used line-height cases, not font metrics or general inline layout."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -43644,7 +44007,7 @@
           "observed": {
             "aurora": {
               "supports": true,
-              "computedLineHeight": "1.5",
+              "computedLineHeight": "24px",
               "semanticPxAt16px": 24
             },
             "chromium": {
@@ -43727,8 +44090,70 @@
     {
       "inventoryId": "shorthand:font",
       "dimension": "dynamic-behavior",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1K-LINE-HEIGHT-DYNAMIC-004",
+          "caseId": "current:run-53057107900:font-computed-values",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "unitlessChildAt10Then12ThenParent30": [
+              "15px",
+              "18px",
+              "18px"
+            ],
+            "inherited2emParent20Then30Child10Then12": [
+              "40px",
+              "60px",
+              "60px"
+            ],
+            "shorthandLonghandLineHeights": [
+              "40px",
+              "25px"
+            ],
+            "displayNoneUnitlessAt20": "30px"
+          },
+          "observed": {
+            "aurora": {
+              "unitlessChild": [
+                "15px",
+                "18px",
+                "18px"
+              ],
+              "lengthChild": [
+                "40px",
+                "60px",
+                "60px"
+              ],
+              "shorthandThenLonghand": "40px",
+              "shorthandRewrite": "25px",
+              "displayNone": "30px"
+            },
+            "chromium": {
+              "unitlessChild": [
+                "15px",
+                "18px",
+                "18px"
+              ],
+              "lengthChild": [
+                "40px",
+                "60px",
+                "60px"
+              ],
+              "shorthandThenLonghand": "40px",
+              "shorthandRewrite": "25px",
+              "displayNone": "30px"
+            },
+            "accessorEqualsGetPropertyValue": true,
+            "unitlessAndLengthGeometryRecorded": true
+          },
+          "limitations": [
+            "No-box line-height is checked as a CSSOM resolved value; pixel text metrics are not compared."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []

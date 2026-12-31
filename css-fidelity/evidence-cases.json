@@ -3362,9 +3362,9 @@
       "fixtureSha256": "4c4f09ea77cc9b35edc649f24282884b3dc66278c9f9b7771dbc674ef9bb1713",
       "historical": false,
       "execution": {
-        "runId": "53052125298",
-        "artifactId": "18366140681",
-        "checkoutSha": "5e6ebd98342381fb428f6479a6ca6741ac2ae795",
+        "runId": "53057107900",
+        "artifactId": "18367603306",
+        "checkoutSha": "a827d0224a83fa7036a09e925d46a2766a2d3b63",
         "browser": "Chromium 158.0.8127.0",
         "outcome": "PASS"
       },
@@ -3641,10 +3641,10 @@
         }
       ],
       "sourceFingerprints": {
-        "property-registry": "a32909f4afdc0aa6d07bd4d859d603746799805954b716f964591f2171ef453d",
+        "property-registry": "be15a3578cffeb00c74fa5b291b3685a987221e4fc03ca37d99495c6f46ec8c8",
         "tokenization-parsing-selectors": "4ab3055e51e5538c8d1ab5baa32eb211de30f0ec7ddc88fad9035240779743d1",
-        "value-grammars": "00a103c21df1793311d7b9e9f55f6dd9592c2e6943a5e55cc545dc0792132afd",
-        "cssom-registration-exposure": "9da741e66e8ac18c5879f4e2392ddd169be77e5f944a23e2f92582da5fc8993e"
+        "value-grammars": "1c0fadc1a472f60437f6046871eece2e0b1fa5faab870e106ebd1fb62e10b1f5",
+        "cssom-registration-exposure": "4c2780bf77130bf4600b7cc73619c2e2611799c10356b1f5b2ca54bc226877c5"
       }
     },
     {
@@ -3654,9 +3654,9 @@
       "fixtureSha256": "4c4f09ea77cc9b35edc649f24282884b3dc66278c9f9b7771dbc674ef9bb1713",
       "historical": false,
       "execution": {
-        "runId": "53052125298",
-        "artifactId": "18366140681",
-        "checkoutSha": "5e6ebd98342381fb428f6479a6ca6741ac2ae795",
+        "runId": "53057107900",
+        "artifactId": "18367603306",
+        "checkoutSha": "a827d0224a83fa7036a09e925d46a2766a2d3b63",
         "browser": "Chromium 158.0.8127.0",
         "outcome": "PASS"
       },
@@ -3726,7 +3726,7 @@
           "observed": {
             "aurora": {
               "supports": true,
-              "computedLineHeight": "1.5",
+              "computedLineHeight": "24px",
               "semanticPxAt16px": 24
             },
             "chromium": {
@@ -3833,11 +3833,261 @@
         }
       ],
       "sourceFingerprints": {
-        "property-registry": "a32909f4afdc0aa6d07bd4d859d603746799805954b716f964591f2171ef453d",
+        "property-registry": "be15a3578cffeb00c74fa5b291b3685a987221e4fc03ca37d99495c6f46ec8c8",
         "tokenization-parsing-selectors": "4ab3055e51e5538c8d1ab5baa32eb211de30f0ec7ddc88fad9035240779743d1",
-        "value-grammars": "00a103c21df1793311d7b9e9f55f6dd9592c2e6943a5e55cc545dc0792132afd",
-        "cssom-registration-exposure": "9da741e66e8ac18c5879f4e2392ddd169be77e5f944a23e2f92582da5fc8993e"
+        "value-grammars": "1c0fadc1a472f60437f6046871eece2e0b1fa5faab870e106ebd1fb62e10b1f5",
+        "cssom-registration-exposure": "4c2780bf77130bf4600b7cc73619c2e2611799c10356b1f5b2ca54bc226877c5"
       }
+    },
+    {
+      "caseId": "current:run-53057107900:font-computed-values",
+      "fixture": "tests/css-font-computed-values.mjs",
+      "fixtureRevision": "a827d0224a83fa7036a09e925d46a2766a2d3b63",
+      "fixtureSha256": "94fa2e30f92e8cb2c4fbb9790612ffdea10072976944833f736e422e99ada572",
+      "historical": false,
+      "execution": {
+        "runId": "53057107900",
+        "artifactId": "18367603306",
+        "checkoutSha": "a827d0224a83fa7036a09e925d46a2766a2d3b63",
+        "browser": "Chromium 158.0.8127.0; Node v22.23.5; Bun 1.4.5; 640x480 CSS viewport, DPR 1; Aurora guest and independent Chromium CDP page",
+        "outcome": "PASS"
+      },
+      "sourceGroups": [
+        "property-registry",
+        "value-grammars",
+        "cssom-registration-exposure",
+        "layout-consumers"
+      ],
+      "sourceFingerprints": {
+        "property-registry": "be15a3578cffeb00c74fa5b291b3685a987221e4fc03ca37d99495c6f46ec8c8",
+        "value-grammars": "1c0fadc1a472f60437f6046871eece2e0b1fa5faab870e106ebd1fb62e10b1f5",
+        "cssom-registration-exposure": "4c2780bf77130bf4600b7cc73619c2e2611799c10356b1f5b2ca54bc226877c5",
+        "layout-consumers": "22b868caea92fbe5ebccc58c796deebf9eccbec682e877190ed55208afe5b202"
+      },
+      "normativeReferences": [
+        "css-fonts-4-font-shorthand-css1j",
+        "css-values-4",
+        "css-cascade-5",
+        "cssom-resolved-values",
+        "wpt-font-width-computed-css1k",
+        "wpt-getcomputedstyle-line-height-css1k"
+      ],
+      "assertions": [
+        {
+          "id": "CSS1K-FONT-STRETCH-001",
+          "inventoryIds": [
+            "canonical-longhand:font-stretch"
+          ],
+          "dimension": "computed-value",
+          "status": "PARTIAL",
+          "assertionExecuted": true,
+          "assertionPassed": true,
+          "expected": {
+            "keywordComputedPercentages": {
+              "ultra-condensed": "50%",
+              "extra-condensed": "62.5%",
+              "condensed": "75%",
+              "semi-condensed": "87.5%",
+              "normal": "100%",
+              "semi-expanded": "112.5%",
+              "expanded": "125%",
+              "extra-expanded": "150%",
+              "ultra-expanded": "200%"
+            },
+            "numericPercentagesPreserved": true
+          },
+          "observed": {
+            "aurora": "All 9 keyword mappings and all 9 numeric percentages match the expected CSSOM percentage values.",
+            "chromium": "All 9 keyword mappings and all 9 numeric percentages match the expected CSSOM percentage values.",
+            "accessorEqualsGetPropertyValue": true
+          },
+          "method": "CSS.supports, inline declaration reads, computed style property accessor, and getPropertyValue paired through Aurora QuickJS and Chromium.",
+          "limitations": [
+            "Selected keywords and percentage values only; no font selection, variable font axis, glyph appearance or full font conformance is qualified."
+          ]
+        },
+        {
+          "id": "CSS1K-LINE-HEIGHT-002",
+          "inventoryIds": [
+            "canonical-longhand:line-height",
+            "canonical-longhand:font-size"
+          ],
+          "dimension": "computed-value",
+          "status": "PARTIAL",
+          "assertionExecuted": true,
+          "assertionPassed": true,
+          "expected": {
+            "normal": "normal",
+            "unitlessAt20px": "30px",
+            "absoluteLength": "30px",
+            "relativeEm": "40px",
+            "relativeRem": "32px",
+            "percentage150At20px": "30px",
+            "numberCalcAt20px": "30px",
+            "lengthCalc": "20px"
+          },
+          "observed": {
+            "aurora": {
+              "normal": "normal",
+              "unitless": "30px",
+              "absoluteLength": "30px",
+              "relativeEm": "40px",
+              "relativeRem": "32px",
+              "percentage": "30px",
+              "numberCalc": "30px",
+              "lengthCalc": "20px"
+            },
+            "chromium": {
+              "normal": "normal",
+              "unitless": "30px",
+              "absoluteLength": "30px",
+              "relativeEm": "40px",
+              "relativeRem": "32px",
+              "percentage": "30px",
+              "numberCalc": "30px",
+              "lengthCalc": "20px"
+            },
+            "accessorEqualsGetPropertyValue": true
+          },
+          "method": "Eight supported line-height forms were measured at 20px font size through both computed style access paths in Aurora QuickJS and independent Chromium.",
+          "limitations": [
+            "Selected supported math forms only; no new mathematical dimension or general text layout capability is added."
+          ]
+        },
+        {
+          "id": "CSS1K-LINE-HEIGHT-INHERITANCE-003",
+          "inventoryIds": [
+            "canonical-longhand:line-height",
+            "canonical-longhand:font-size"
+          ],
+          "dimension": "inheritance-defaults",
+          "status": "PARTIAL",
+          "assertionExecuted": true,
+          "assertionPassed": true,
+          "expected": {
+            "parent20pxUnitless15": "30px",
+            "child10pxInheritsMultiplier": "15px",
+            "parent20px150Percent": "30px",
+            "child10pxInheritsComputedLength": "30px",
+            "absoluteAndRelativeLengthsInheritComputedLength": true,
+            "explicitInherit": "40px",
+            "explicitInitial": "normal"
+          },
+          "observed": {
+            "aurora": {
+              "unitlessParentChild": [
+                "30px",
+                "15px"
+              ],
+              "percentageParentChild": [
+                "30px",
+                "30px"
+              ],
+              "absoluteLengthParentChild": [
+                "30px",
+                "30px"
+              ],
+              "relativeEmParentChild": [
+                "40px",
+                "40px"
+              ],
+              "numberCalcParentChild": [
+                "30px",
+                "15px"
+              ],
+              "lengthCalcParentChild": [
+                "30px",
+                "30px"
+              ],
+              "normalParentChild": [
+                "normal",
+                "normal"
+              ],
+              "explicitInheritParentChild": [
+                "40px",
+                "40px"
+              ],
+              "explicitInitialParentChild": [
+                "40px",
+                "normal"
+              ]
+            },
+            "chromium": "Same values for all nine inheritance pairs.",
+            "accessorEqualsGetPropertyValue": true
+          },
+          "method": "Parent at 20px and child at 10px measured in both engines; used geometry recorded with the CSSOM values.",
+          "limitations": [
+            "The fixture checks selected inheritance and used line-height cases, not font metrics or general inline layout."
+          ]
+        },
+        {
+          "id": "CSS1K-LINE-HEIGHT-DYNAMIC-004",
+          "inventoryIds": [
+            "canonical-longhand:line-height",
+            "canonical-longhand:font-size",
+            "shorthand:font"
+          ],
+          "dimension": "dynamic-behavior",
+          "status": "PARTIAL",
+          "assertionExecuted": true,
+          "assertionPassed": true,
+          "expected": {
+            "unitlessChildAt10Then12ThenParent30": [
+              "15px",
+              "18px",
+              "18px"
+            ],
+            "inherited2emParent20Then30Child10Then12": [
+              "40px",
+              "60px",
+              "60px"
+            ],
+            "shorthandLonghandLineHeights": [
+              "40px",
+              "25px"
+            ],
+            "displayNoneUnitlessAt20": "30px"
+          },
+          "observed": {
+            "aurora": {
+              "unitlessChild": [
+                "15px",
+                "18px",
+                "18px"
+              ],
+              "lengthChild": [
+                "40px",
+                "60px",
+                "60px"
+              ],
+              "shorthandThenLonghand": "40px",
+              "shorthandRewrite": "25px",
+              "displayNone": "30px"
+            },
+            "chromium": {
+              "unitlessChild": [
+                "15px",
+                "18px",
+                "18px"
+              ],
+              "lengthChild": [
+                "40px",
+                "60px",
+                "60px"
+              ],
+              "shorthandThenLonghand": "40px",
+              "shorthandRewrite": "25px",
+              "displayNone": "30px"
+            },
+            "accessorEqualsGetPropertyValue": true,
+            "unitlessAndLengthGeometryRecorded": true
+          },
+          "method": "Dynamic parent and child font-size changes, shorthand interactions and a display:none element were paired through Aurora QuickJS and independent Chromium.",
+          "limitations": [
+            "No-box line-height is checked as a CSSOM resolved value; pixel text metrics are not compared."
+          ]
+        }
+      ]
     }
   ]
 }
