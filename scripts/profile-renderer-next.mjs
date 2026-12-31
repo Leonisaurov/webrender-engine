@@ -76,25 +76,31 @@ async function filterCapabilities(page){
 const cases=[{name:'nebula',path:'index.html?doc=/webrender-engine/target/index.html&vw=1024&vh=768',wheel:true},{name:'wikipedia',path:'index.html?doc=/webrender-engine/target-sites/wiki-raw.html&vw=1024&vh=768',wheel:true},{name:'clavopolis',path:'playground.html',example:'clavopolis',ready:'commission-title'},{name:'sunnyCluck',path:'playground.html',example:'sunnyCluck',ready:'stage',start:true}];
 for(const [name,type] of [['chromium',chromium],['firefox',firefox]]) {
  const browser=await type.launch({headless:true});const s=await startServer('candidate');
- try{for(const fixture of cases){
+ try{for(const fixture of [...cases,...cases.map(f=>({...f,forceCpu:true}))]){
  const context=await browser.newContext({viewport:{width:1366,height:900},deviceScaleFactor:1,reducedMotion:'no-preference',locale:'en-US',timezoneId:'UTC'});
- const page=await context.newPage();const result={browser:name,browserVersion:browser.version(),fixture:fixture.name,revision:s.build.commit,segments:[],pageErrors:[]};page.on('pageerror',e=>result.pageErrors.push(e.message));
+ if(fixture.forceCpu)await context.addInitScript(()=>{const old=HTMLCanvasElement.prototype.getContext;HTMLCanvasElement.prototype.getContext=function(type,options){if(type==='2d'&&this.id==='document-canvas')return old.call(this,type,{...options,willReadFrequently:true});return old.apply(this,arguments);};});
+ const page=await context.newPage();const result={forceCpu:!!fixture.forceCpu,browser:name,browserVersion:browser.version(),fixture:fixture.name,revision:s.build.commit,segments:[],pageErrors:[]};page.on('pageerror',e=>result.pageErrors.push(e.message));
  try {
  await page.goto(rootUrl+fixture.path,{waitUntil:'domcontentloaded',timeout:60000});
  await page.waitForFunction(()=>window.__ENGINE__?.ready&&window.__ENGINE__?.document?.readyState==='complete',null,{timeout:60000});
  if(fixture.example){
     await page.evaluate(example=>{window.confirm=()=>true;document.getElementById('play-example').value=example;document.getElementById('play-load-example').click();},fixture.example);
     await page.waitForFunction(id=>window.__ENGINE__?.ready && !!window.__ENGINE__.document.getElementById(id) && !document.getElementById('play-run').disabled,fixture.ready,{timeout:30000});
-    await page.evaluate(()=>window.__ENGINE__.setViewport(1024,768));
+    await page.evaluate(example=>window.__ENGINE__.setViewport(example==='sunnyCluck'?820:1024,example==='sunnyCluck'?600:768),fixture.example);
     if(fixture.start){
-      const p=await page.evaluate(()=>{const e=window.__ENGINE__,b=e.document.getElementById('overlay-primary')._primaryBox,r=e.canvas.getBoundingClientRect(),d=e.dpr||1;return {x:r.left+(b.x+b.width/2-e.rootScroll.x)*r.width*d/e.canvas.width,y:r.top+(b.y+b.height/2-e.rootScroll.y)*r.height*d/e.canvas.height};});await page.mouse.click(p.x,p.y);
+      await page.waitForFunction(()=>window.__ENGINE__.document.getElementById('stage').getAttribute('style')==='transform:scale(1.0000)',null,{timeout:10000});
+      await page.evaluate(()=>{const e=window.__ENGINE__,b=e.document.getElementById('overlay-primary')._primaryBox,r=e.canvas.getBoundingClientRect(),d=e.dpr||1;const x=r.left+(b.x+b.width/2)*r.width*d/e.canvas.width,y=r.top+(b.y+b.height/2)*r.height*d/e.canvas.height;for(const [type,buttons] of [['mousedown',1],['mouseup',0]])e.canvas.dispatchEvent(new MouseEvent(type,{clientX:x,clientY:y,button:0,buttons,bubbles:true}));});
       await page.waitForFunction(()=>window.__ENGINE__.document.getElementById('stage').getAttribute('data-state')==='playing',null,{timeout:10000});
     }
  }
- await delay(1000);await installProbe(page);
+ await delay(1000);result.contextAttributes=await page.evaluate(()=>window.__ENGINE__.canvas.getContext('2d').getContextAttributes?.());await installProbe(page);
  result.segments.push(await measure(page,'steady'));
+ if(fixture.example==='clavopolis'){
+ await page.evaluate(()=>{window.__ENGINE__.scrollElementIntoView(window.__ENGINE__.document.getElementById('strike'),{block:'center',inline:'nearest',behavior:'instant'});});
+ result.segments.push(await measure(page,'active-hammer',async()=>{for(let i=0;i<3;i++){await page.evaluate(()=>{const e=window.__ENGINE__,b=e.document.getElementById('strike')._primaryBox,r=e.canvas.getBoundingClientRect(),d=e.dpr||1;const x=r.left+(b.x+b.width/2-e.rootScroll.x)*r.width*d/e.canvas.width,y=r.top+(b.y+Math.min(b.height/2,18)-e.rootScroll.y)*r.height*d/e.canvas.height;for(const [type,buttons] of [['mousedown',1],['mouseup',0]])e.canvas.dispatchEvent(new MouseEvent(type,{clientX:x,clientY:y,button:0,buttons,bubbles:true}));});await delay(800);}}));
+ }
  if(fixture.wheel){result.segments.push(await measure(page,'wheel',async()=>{const r=await page.locator('#document-canvas').boundingBox();await page.mouse.move(r.x+r.width*.55,r.y+r.height*.45);await page.mouse.wheel(0,640);}));}
- await page.screenshot({path:join(out,name+'-'+fixture.name+'.png')});
+ await page.screenshot({path:join(out,name+'-'+fixture.name+(fixture.forceCpu?'-cpu':'-auto')+'.png')});
  }catch(e){result.failure=String(e.stack??e);failures++;}
  finally{results.push(result);console.log('RENDERER_PROFILE_CASE',JSON.stringify(result));await persist();await context.close();}
  }}finally{await stopServer(s);await browser.close();}
