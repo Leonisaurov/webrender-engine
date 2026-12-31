@@ -112,6 +112,20 @@ draw();`;
  console.log('CANVAS_CONVERSION_REFUSAL_SOURCE_AND_RUNTIME_POLICY_OK');
  await choose('play-example','canvasLab');await click('play-load-example');await wait(()=>window.__ENGINE__?.document?.getElementById('scene-name')?.textContent==='Amanecer'&&document.getElementById('play-state').textContent.startsWith('Listo'));
  await convert('javascript');await wait(()=>window.__ENGINE__?.document?.getElementById('scene-name')?.textContent==='Amanecer');
- await page.evaluate(()=>{const e=window.__ENGINE__,b=e.document.getElementById('landscape')._primaryBox,r=e.canvas.getBoundingClientRect(),d=window.devicePixelRatio||1;const clientX=r.left+(b.x+b.width/2)*r.width*d/e.canvas.width,clientY=r.top+(b.y+b.height/2)*r.height*d/e.canvas.height;for(const [type,buttons] of [['mousedown',1],['mouseup',0]])e.canvas.dispatchEvent(new MouseEvent(type,{bubbles:true,clientX,clientY,button:0,buttons}));});
- await wait(()=>window.__ENGINE__?.document?.getElementById('scene-name')?.textContent==='Montaña');assert.equal((await state()).errors.length,0);await page.screenshot({path:join(evidence,'horizontes-converted.png')});console.log('CANVAS_CONVERSION_HORIZONTES_DEMO_INTERACTION_OK');
+ const found=await page.evaluate(()=>{
+   const e=window.__ENGINE__,el=e.document.getElementById('landscape'),b=el._primaryBox,r=e.canvas.getBoundingClientRect(),d=e.dpr,scroll=e.rootScroll;
+   e.flushLayout();e.paint();
+   const probes=[];let point=null;
+   for(const fy of [.2,.5,.8])for(const fx of [.2,.5,.8]){
+     const docX=b.contentX+b.contentW*fx,docY=b.contentY+b.contentH*fy,clientX=docX-scroll.x,clientY=docY-scroll.y;
+     if(clientX<0||clientX>=e.viewport.width||clientY<0||clientY>=e.viewport.height)continue;
+     const hit=e.input.hit({clientX,clientY,docX,docY});
+     probes.push({clientX,clientY,id:hit?.element?.id,tag:hit?.element?.tagName});
+     if(!point&&hit?.element===el)point={x:r.left+clientX*r.width*d/e.canvas.width,y:r.top+clientY*r.height*d/e.canvas.height};
+   }
+   return {point,probes,box:[b.contentX,b.contentY,b.contentW,b.contentH],scroll,viewport:e.viewport};
+ });
+ console.log('CANVAS_DEMO_CLICK_GEOMETRY',JSON.stringify(found));await page.screenshot({path:join(evidence,'horizontes-before-click.png')});assert.ok(found.point,'Horizontes canvas must have a real visible hit region');
+ await page.send('Input.dispatchMouseEvent',{type:'mousePressed',...found.point,button:'left',clickCount:1});await page.send('Input.dispatchMouseEvent',{type:'mouseReleased',...found.point,button:'left',clickCount:1});
+ try{await wait(()=>window.__ENGINE__?.document?.getElementById('scene-name')?.textContent==='Montaña');}catch(error){console.log('CANVAS_DEMO_CLICK_FAILED',JSON.stringify(await state()),await page.evaluate(()=>window.__ENGINE__?.document?.getElementById('scene-name')?.textContent));await page.screenshot({path:join(evidence,'horizontes-click-failure.png')});throw error;}assert.equal((await state()).errors.length,0);await page.screenshot({path:join(evidence,'horizontes-converted.png')});console.log('CANVAS_CONVERSION_HORIZONTES_DEMO_INTERACTION_OK');
 }finally{await browser?.close();server.kill();await rm(root,{recursive:true,force:true});}
