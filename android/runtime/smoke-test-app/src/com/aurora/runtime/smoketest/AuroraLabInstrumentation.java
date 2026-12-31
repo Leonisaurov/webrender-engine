@@ -479,6 +479,11 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             waitForSurface(canvas,"Aurora vs WebView",25);
             waitForUi("Original comparison reference enabled",()->view(screen,"Android WebView reference",WebView.class)!=null &&
                 view(screen,"Android WebView reference",WebView.class).getSettings().getJavaScriptEnabled());
+            onMainBounded(()->examples.setSelection(3));
+            waitForSurface(canvas,"Búsqueda sin JavaScript",30);
+            WebView shared=view(screen,"Android WebView reference",WebView.class);
+            onMainBounded(()->require(!shared.getSettings().getJavaScriptEnabled(),"Shared fixture scripts disabled"));
+            checkDarkAppearance(screen,null,"ddg-shared-fixture");
             result.putString("local","AURORA_ANDROID_DDG_DEFAULT_AND_LOCAL_OK");
         } catch(Throwable failure) {
             result.putString("failure",android.util.Log.getStackTraceString(failure));

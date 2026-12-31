@@ -30,6 +30,13 @@ import java.util.ArrayList;
 /** Four native comparison modes corresponding to the Pages preview. */
 public final class ComparisonActivity extends Activity {
     private static final int SURFACE = AuroraTheme.BG;
+    private static final int IMPORT_HTML_REQUEST = 4117;
+    private static final int MAX_SNAPSHOT_BYTES = 2 * 1024 * 1024;
+    private String importedSnapshot;
+    private String sharedFixture;
+    private long navigationEpoch;
+    private boolean ignoredImportReset;
+    private int lastPickerPosition;
     private static final String FIXTURE_URL = "https://aurora-comparison.invalid/";
     private static final String FIXTURE_HTML = "<!doctype html><html><head><meta charset=\"utf-8\">"
             + "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
@@ -108,7 +115,9 @@ public final class ComparisonActivity extends Activity {
         final ArrayList<LabCatalog.Demo> demos = new ArrayList<>();
         demos.add(new LabCatalog.Demo("DuckDuckGo HTML · sin JavaScript", AuroraCompatibility.HOME_URL));
         demos.add(new LabCatalog.Demo("Ejemplo local (sin conexión)", ""));
-        demos.add(new LabCatalog.Demo("Prueba HTML sin scripts · local", AuroraCompatibility.OFFLINE_URL));
+        demos.add(new LabCatalog.Demo("Prueba HTML sin scripts · desplazamiento", AuroraCompatibility.OFFLINE_URL));
+        demos.add(new LabCatalog.Demo("Prueba de búsqueda HTML · local", AuroraCompatibility.SHARED_URL));
+        demos.add(new LabCatalog.Demo("Importar instantánea HTML · privada", AuroraCompatibility.SNAPSHOT_URL));
         try { demos.addAll(LabCatalog.read(this).demos); }
         catch (Exception error) { catalogWarning = " · Catálogo no disponible: " + error.getMessage(); }
         picker = new Spinner(this);
@@ -211,19 +220,25 @@ public final class ComparisonActivity extends Activity {
 
         String oldUrl = state == null ? (getIntent().getBooleanExtra(AuroraCompatibility.EXTRA_LOCAL_FIXTURE, false)
                 ? FIXTURE_URL : AuroraCompatibility.HOME_URL) : state.getString("url", AuroraCompatibility.HOME_URL);
+        if (AuroraCompatibility.SNAPSHOT_URL.equals(oldUrl)) oldUrl=AuroraCompatibility.HOME_URL;
         restoringPicker = true;
         int initialPosition = 0;
         for (int i = 0; i < demos.size(); i++) {
             if (demoUrl(demos.get(i).path).equals(oldUrl)) initialPosition = i;
         }
         final int restoredPosition = initialPosition;
+        lastPickerPosition=restoredPosition;
         picker.setSelection(restoredPosition);
         picker.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             @Override public void onNothingSelected(AdapterView<?> parent) {}
             @Override public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
                 if (restoringPicker) { restoringPicker = false; if (position == restoredPosition) return; }
+                if (ignoredImportReset && position==lastPickerPosition) { ignoredImportReset=false; return; }
+                ignoredImportReset=false;
                 String path = demos.get(position).path;
-                loadTarget(demoUrl(path));
+                if (AuroraCompatibility.SNAPSHOT_URL.equals(path)) {
+                    ignoredImportReset=true; picker.setSelection(lastPickerPosition); chooseSnapshot();
+                } else { lastPickerPosition=position; loadTarget(demoUrl(path)); }
             }
         });
         load.setOnClickListener(v -> requestNavigation());
@@ -233,7 +248,7 @@ public final class ComparisonActivity extends Activity {
         });
         int initialMode = state == null ? ComparisonStage.AURORA : state.getInt("mode", ComparisonStage.AURORA);
         setMode(initialMode);
-        loadTarget(safeAddress(oldUrl) ? oldUrl : AuroraCompatibility.HOME_URL);
+        loadTarget(safeAddress(oldUrl) && !AuroraCompatibility.SNAPSHOT_URL.equals(oldUrl) ? oldUrl : AuroraCompatibility.HOME_URL);
     }
     private void setMode(int next) {
         if (next < ComparisonStage.AURORA || next > ComparisonStage.WIPE) next = ComparisonStage.AURORA;
@@ -280,7 +295,9 @@ public final class ComparisonActivity extends Activity {
             message += "\nLa referencia convencional no ejecuta scripts Lua.";
         }
         if (AuroraCompatibility.scriptsDisabled(loadedUrl)) message += "\nJavaScript y Lua desactivados.";
-        if (AuroraCompatibility.OFFLINE_URL.equals(loadedUrl)) message += " Prueba local, no DuckDuckGo.";
+        if (AuroraCompatibility.OFFLINE_URL.equals(loadedUrl) || AuroraCompatibility.SHARED_URL.equals(loadedUrl))
+            message += " Prueba local, no DuckDuckGo.";
+        if (AuroraCompatibility.SNAPSHOT_URL.equals(loadedUrl)) message += " Instantánea importada, no sitio en vivo." ;
         modeNote.setText(message + catalogWarning);
     }
 
@@ -367,6 +384,10 @@ public final class ComparisonActivity extends Activity {
             reference.loadDataWithBaseURL(loadedUrl, FIXTURE_HTML, "text/html", "UTF-8", loadedUrl);
         else if (AuroraCompatibility.OFFLINE_URL.equals(loadedUrl))
             reference.loadDataWithBaseURL(loadedUrl, AuroraCompatibility.offlineHtml(), "text/html", "UTF-8", loadedUrl);
+        else if (AuroraCompatibility.SHARED_URL.equals(loadedUrl) && sharedFixture != null)
+            reference.loadDataWithBaseURL(loadedUrl, sharedFixture, "text/html", "UTF-8", loadedUrl);
+        else if (AuroraCompatibility.SNAPSHOT_URL.equals(loadedUrl) && importedSnapshot != null)
+            reference.loadDataWithBaseURL(loadedUrl, importedSnapshot, "text/html", "UTF-8", loadedUrl);
         else reference.loadUrl(loadedUrl);
     }
 
@@ -401,6 +422,7 @@ public final class ComparisonActivity extends Activity {
         updateScrollStatus(null);
     }
     private void resetScrollForNavigation() {
+        navigationEpoch++;
         lastRootScroll=null;latestRequested=latestApplied=referenceSerial;
         expectedRefX=expectedRefY=Integer.MIN_VALUE;referenceReady=false;
         referenceReflowing=true;
@@ -488,7 +510,8 @@ public final class ComparisonActivity extends Activity {
     }
     private static String demoUrl(String path) {
         if (path.isEmpty()) return FIXTURE_URL;
-        if (AuroraCompatibility.HOME_URL.equals(path) || AuroraCompatibility.OFFLINE_URL.equals(path)) return path;
+        if (AuroraCompatibility.HOME_URL.equals(path) || AuroraCompatibility.OFFLINE_URL.equals(path) ||
+                AuroraCompatibility.SHARED_URL.equals(path) || AuroraCompatibility.SNAPSHOT_URL.equals(path)) return path;
         return LabCatalog.PAGES_BASE + path;
     }
     private void loadTarget(String url) {
@@ -498,7 +521,51 @@ public final class ComparisonActivity extends Activity {
             AuroraErrorDetails.status(auroraStatus,"Aurora · Cargando…");
             preview.loadHtml(AuroraCompatibility.offlineHtml(), loadedUrl, false);
             loadCurrentReference(); updateModeNote();
-        } else loadAddress(url);
+        } else if (AuroraCompatibility.SHARED_URL.equals(url)) {
+            try (java.io.InputStream stream=getAssets().open("fixtures/search-compatibility.html")) {
+                sharedFixture=readHtml(stream);
+                loadLocalHtml(sharedFixture,url);
+            } catch (Exception error) { AuroraErrorDetails.error(this,auroraStatus,"Aurora · Error","No se pudo leer la prueba HTML local."); }
+        } else if (AuroraCompatibility.SNAPSHOT_URL.equals(url)) chooseSnapshot();
+        else loadAddress(url);
+    }
+    private void loadLocalHtml(String html,String url) {
+        loadedUrl=url; resetScrollForNavigation(); address.setText("");
+        AuroraErrorDetails.status(auroraStatus,"Aurora · Cargando…");
+        preview.loadHtml(html,url,false); loadCurrentReference(); updateModeNote();
+    }
+    private static String readHtml(java.io.InputStream stream) throws java.io.IOException {
+        if (stream == null) throw new java.io.IOException("Missing HTML");
+        java.io.ByteArrayOutputStream output=new java.io.ByteArrayOutputStream();
+        byte[] buffer=new byte[8192]; int n,total=0;
+        while ((n=stream.read(buffer))!=-1) {
+            total+=n; if(total>MAX_SNAPSHOT_BYTES)throw new java.io.IOException("HTML exceeds limit");
+            output.write(buffer,0,n);
+        }
+        if(total==0)throw new java.io.IOException("Empty HTML");
+        return new String(output.toByteArray(),java.nio.charset.StandardCharsets.UTF_8);
+    }
+    private void chooseSnapshot() {
+        android.content.Intent pick=new android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT);
+        pick.addCategory(android.content.Intent.CATEGORY_OPENABLE);
+        pick.setType("text/html");
+        try { startActivityForResult(pick,IMPORT_HTML_REQUEST); }
+        catch(android.content.ActivityNotFoundException error) { AuroraErrorDetails.error(this,auroraStatus,"Aurora · Error","No hay selector de archivos HTML."); }
+    }
+    @Override protected void onActivityResult(int request,int result,android.content.Intent data) {
+        super.onActivityResult(request,result,data);
+        if(request!=IMPORT_HTML_REQUEST||result!=RESULT_OK||data==null||data.getData()==null)return;
+        // Read the explicitly selected file only. No upload, no persistence, no scripts.
+        final Uri uri=data.getData();
+        final long importEpoch=navigationEpoch;
+        new Thread(()->{
+            try(java.io.InputStream stream=getContentResolver().openInputStream(uri)) {
+                String html=readHtml(stream);
+                runOnUiThread(()->{if(!closed && navigationEpoch==importEpoch){importedSnapshot=html;loadLocalHtml(html,AuroraCompatibility.SNAPSHOT_URL);}});
+            } catch(Exception error) {
+                runOnUiThread(()->{if(!closed && navigationEpoch==importEpoch)AuroraErrorDetails.error(this,auroraStatus,"Aurora · Error","No se pudo importar el HTML (límite 2 MiB).");});
+            }
+        },"aurora-private-html-import").start();
     }
     private void loadFixture() {
         loadedUrl = FIXTURE_URL;

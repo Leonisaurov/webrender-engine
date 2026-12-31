@@ -104,3 +104,7 @@ The size example must be replaced by the actual byte count. The consumer refuses
 size/digest mismatches, wrong package/version, and a signing certificate different from the installed APK.
 The feed and APK must be publicly readable for a signed-out device; an ephemeral CI signer must never be advertised.
 Future releases increment the manifest versionCode before publishing and retain the same testing certificate.
+
+## Scriptless compatibility target
+
+The launcher home and Comparison default to the official https://html.duckduckgo.com/html non-JavaScript endpoint. Aurora's native renderer disables guest JavaScript and Lua for that target; only the Reference mode uses Android WebView, also with JavaScript disabled. External site availability and challenge responses are not a compatibility success. The original comparison and additional offline search fixtures are separately labelled; the shared search fixture is byte-for-byte sourced from `public/target-sites/search-compatibility.html` at `365fcb52d19e92a16f74fab44961a1b60a0bc478` and is not DuckDuckGo. Its Android asset is local, without external requests. The private HTML import picker accepts an explicitly selected self-contained UTF-8 HTML file up to 2 MiB; the document is held only for the Activity session with a synthetic local base, with guest scripting disabled in both panes. It does not upload or publish the imported content. Imported content is not a live comparison; embed assets and styles in the file for offline rendering. No stable APK distribution is authorized by this test branch.

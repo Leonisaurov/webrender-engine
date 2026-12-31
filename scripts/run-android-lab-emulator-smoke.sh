@@ -148,7 +148,7 @@ if [[ "$suite" == regular || "$suite" == comparison ]]; then
 fi
 if [[ "$suite" == ddg ]]; then
   grep -Fq AURORA_ANDROID_DDG_DEFAULT_AND_LOCAL_OK "${artifact_prefix}-instrumentation.log"
-  for name in ddg-native-home ddg-live-side ddg-offline-side ddg-offline-slider; do
+  for name in ddg-native-home ddg-live-side ddg-offline-side ddg-offline-slider ddg-shared-fixture; do
     target="${artifact_prefix}-dark-${name}.png"
     timeout 15s adb pull "/data/local/tmp/aurora-dark-${name}.png" "$target"
     python3 scripts/verify-android-theme-png.py "$target"

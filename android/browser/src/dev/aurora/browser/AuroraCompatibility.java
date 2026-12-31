@@ -5,11 +5,13 @@ import android.net.Uri;
 /** Explicit no-script compatibility targets, separate from general browsing. */
 final class AuroraCompatibility {
     static final String HOME_URL = "https://html.duckduckgo.com/html";
+    static final String SHARED_URL = "https://aurora-search-fixture.invalid/search-compatibility.html";
+    static final String SNAPSHOT_URL = "https://aurora-imported-snapshot.invalid/";
     static final String OFFLINE_URL = "https://aurora-scriptless.invalid/";
     static final String EXTRA_LOCAL_FIXTURE = "aurora.localFixture";
     private AuroraCompatibility() {}
     static boolean scriptsDisabled(String address) {
-        if (OFFLINE_URL.equals(address)) return true;
+        if (OFFLINE_URL.equals(address) || SHARED_URL.equals(address) || SNAPSHOT_URL.equals(address)) return true;
         if (address == null) return false;
         Uri uri = Uri.parse(address);
         String path = uri.getPath();
