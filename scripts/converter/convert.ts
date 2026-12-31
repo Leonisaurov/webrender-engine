@@ -176,10 +176,10 @@ function checkJs(program:JProgram){
       for(const p of f.params||[]){if(p.name==='document'||unsupported.has(p.name))fail('Nombre reservado en el perfil: '+p.name,f.line);declared.add(p.name);}
     }
   });
-  const allowed=new Set(['decl','expr','block','if','while','dowhile','for','forof','forin','return','break','continue','fn','empty','name','num','str','tmpl','bool','arr','obj','member','call','un','bin','logic','cond','assign','upd','seq','paren','try','throw','new','null']);
+  const allowed=new Set(['decl','expr','block','if','while','dowhile','for','forof','forin','return','break','continue','fn','empty','name','num','str','tmpl','bool','arr','obj','member','call','un','bin','logic','cond','assign','upd','seq','paren','try','throw','new','null','seqTag']);
   scan(program,x=>{
     if(!x.k)return;
-    if(!allowed.has(x.k))fail('Construcción JavaScript fuera del perfil: '+x.k,x.line);
+    if(!allowed.has(x.k)||x.k==='seqTag'&&x.tag!=='await')fail('Construcción JavaScript fuera del perfil: '+(x.tag||x.k),x.line);
     if(x.k==='name'&&unsupported.has(x.name)&&!jsAsyncGlobals.has(x.name))fail('API JavaScript no convertible: '+x.name,x.line);
     if(x.k==='name'&&!declared.has(x.name)&&!jsGlobals.has(x.name))fail('Global JavaScript no convertible: '+x.name,x.line);
     if(x.k==='fn'&&(x.generator||x.usaThis||x.usaArguments))fail('Generadores, this o arguments no incluidos',x.line);
