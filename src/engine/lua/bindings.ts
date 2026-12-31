@@ -30,6 +30,7 @@ import { ClientRectGeometry, createGeometryBudgetContext, DEFAULT_GEOMETRY_BUDGE
 type DOMRectReadOnlySnapshot = ClientRect & { x?: number; y?: number; top?: number; right?: number; bottom?: number; left?: number };
 import { innerTextFor } from '../layout/inner-text';
 import {LuaGLContext,LuaGLResource,type LuaGLArg} from './webgl';
+import {LuaGPUHandle} from './webgpu';
 import { LuaCanvas2DContext, LuaCanvasGradient, LuaCanvasImageData, LuaCanvasPixelData, LuaCanvasMatrix, type LuaCanvas2DState } from './canvas2d';
 import { LuaBase64LoopResult, type Base64LoopProfile } from './base64-loop';
 import { LuaAudioContext,LuaAudioNode,LuaAudioParam,LuaAudioBuffer,LuaAudioCompletionEvent,type LuaAudioState } from './audio';
@@ -416,6 +417,7 @@ export function interfaceForHost(value: unknown): WebIDLInterface | undefined {
   if (value instanceof LuaTextTrack) return findInterface('TextTrack');
   if (value instanceof LuaTextTrackCueList) return findInterface('TextTrackCueList');
   if (value instanceof LuaTextTrackCue) return findInterface('TextTrackCue');
+  if (value instanceof LuaGPUHandle) return findInterface('WebGPUResource');
   if (value instanceof LuaGLContext) return findInterface('WebGLContext');
   if (value instanceof LuaGLResource) return findInterface('WebGLResource');
   if (value instanceof LuaCanvas2DContext) return findInterface('CanvasRenderingContext2D');
@@ -506,6 +508,11 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
   'WebGLContext.hasMethod':(target,args)=>target.hasMethod(String(args[0])),
   'WebGLContext.invoke':(target,args)=>target.invoke(String(args[0]),args.slice(1) as LuaGLArg[]),
   'WebGLResource.kind':target=>target.kind,
+  'WebGPUResource.kind':target=>target.kind,
+  'WebGPUResource.available':target=>target.available,
+  'WebGPUResource.invoke':(target,args)=>target.invoke(String(args[0]),String(args[1]),args.slice(2) as LuaGPUHandle[]),
+  'WebGPUResource.invokeAsync':(target,args)=>target.invokeAsync(String(args[0]),String(args[1]),args.slice(2) as LuaGPUHandle[]),
+  'WebGPUResource.writeBuffer':(target,args)=>target.writeBuffer(args[0],Number(args[1]),args[2]),
   'HTMLCanvasElement.toDataURL': (target,args,context)=>context.canvas2d.export(target,args),
   'Base64LoopResult.bytes':target=>(target as LuaBase64LoopResult).bytes,
   'Base64LoopResult.length':target=>(target as LuaBase64LoopResult).length,
@@ -1222,6 +1229,7 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
   'LocalTimeSnapshot.hours': target=>requireLocalTime(target).hours,
   'LocalTimeSnapshot.minutes': target=>requireLocalTime(target).minutes,
   'LocalTimeSnapshot.seconds': target=>requireLocalTime(target).seconds,
+  'Window.getWebGPU':(_target,_args,context)=>context.canvas2d.gpu().root,
   'Window.isWebAudioAvailable':(_target,_args,context)=>context.audio.available(),
   'Window.analyzeAudioFloat32':(_target,args,context)=>context.audio.analyzeFloat32(args[0] as Uint8Array<ArrayBuffer>,Number(args[1]),Number(args[2]),String(args[3])),
   'Window.compareAudioFloat32':(_target,args,context)=>context.audio.compareFloat32(args[0] as Uint8Array<ArrayBuffer>,args[1] as Uint8Array<ArrayBuffer>,Number(args[2])),

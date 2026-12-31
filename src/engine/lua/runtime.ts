@@ -1758,7 +1758,7 @@ export class LuaScriptRuntime implements LuaBindingContext {
   // A closed task drops settlements; navigation/registry disposal owns the
   // underlying non-cancelable offline rendering operation.
   private dispatchHostAwait(state:number,operation:LuaAudioAwait):number{
-    if(!this.tasks.has(state))throw new Error('Web Audio asynchronous operations require task.spawn');
+    if(!this.tasks.has(state))throw new Error('Asynchronous host operations require task.spawn');
     if(this.hostRequests.size>=MAX_HOST_REQUESTS)throw new Error('Lua host request limit exceeded');
     const id=this.nextHostRequestId++;if(!Number.isSafeInteger(id))throw new Error('Lua host request ID exhausted');
     const req:LuaHostRequest={id,ownerThread:state,consumerThread:null,settlement:null};
@@ -2536,7 +2536,7 @@ export class LuaScriptRuntime implements LuaBindingContext {
       case 'AudioPCMBytes':
         if(luaType!==LUA_TSTRING)throw new Error('Audio operation requires exact raw PCM or encoded byte string');
         return this.readLuaBinaryString(state,index,MAX_LUA_MEDIA_APPEND_BYTES);
-      case 'AudioNode':case 'AudioBuffer':return this.readHostObject(state,index,type);
+      case 'AudioNode':case 'AudioBuffer':case 'WebGPUResource':return this.readHostObject(state,index,type);
       case 'BinaryMediaString':
         if(luaType!==LUA_TSTRING)throw new Error('SourceBuffer append requires an exact raw Lua byte string');
         return this.readLuaBinaryString(state,index,MAX_LUA_MEDIA_APPEND_BYTES);
@@ -2706,7 +2706,7 @@ export class LuaScriptRuntime implements LuaBindingContext {
     const value = this.objectsByHandle.get(handleId);
     if (!value) throw new Error('Aurora userdata handle has expired');
     if(expectedInterface==='LocalTimeSnapshot'&&interfaceForHost(value)?.name!==expectedInterface)throw new Error('expected LocalTimeSnapshot userdata');
-    if(expectedInterface&&['HTMLCanvasElement','CanvasRenderingContext2D','CanvasGradient','CanvasImageData','CanvasPixelData','CanvasMatrix','HTMLMediaElement','TextTrackList','TextTrack','TextTrackCueList','TextTrackCue','MediaSource','SourceBuffer','SourceBufferList','MediaTimeRanges','Base64LoopResult','AudioNode','AudioBuffer','AudioContext','AudioParam','WebGLResource','WebGLContext'].includes(expectedInterface)&&interfaceForHost(value)?.name!==expectedInterface)throw new Error('expected '+expectedInterface+' userdata');
+    if(expectedInterface&&['HTMLCanvasElement','CanvasRenderingContext2D','CanvasGradient','CanvasImageData','CanvasPixelData','CanvasMatrix','HTMLMediaElement','TextTrackList','TextTrack','TextTrackCueList','TextTrackCue','MediaSource','SourceBuffer','SourceBufferList','MediaTimeRanges','Base64LoopResult','AudioNode','AudioBuffer','AudioContext','AudioParam','WebGLResource','WebGLContext','WebGPUResource'].includes(expectedInterface)&&interfaceForHost(value)?.name!==expectedInterface)throw new Error('expected '+expectedInterface+' userdata');
     if (expectedInterface === 'Node' && !(value instanceof DomNode)) throw new Error('expected Node userdata');
     if (expectedInterface === 'Element' && !(value instanceof Element)) throw new Error('expected Element userdata');
     if (expectedInterface === 'Event' && !(value instanceof EngineEvent)) throw new Error('expected Event userdata');

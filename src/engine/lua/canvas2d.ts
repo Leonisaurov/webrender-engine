@@ -1,6 +1,7 @@
 // Bounded official Lua 5.4 host bindings; delegate drawing only to Aurora's
 // existing CanvasRegistry RPC backend. Actual VM sees only typed userdata.
 import {LuaGLContext,type GLDescription} from './webgl';
+import {LuaGPUState} from './webgpu';
 import { Element } from '../dom/nodes';
 import { acquireDocumentCanvasRegistry, type CanvasRegistry } from '../graphics/canvas2d';
 import { CANVAS_METHODS, CANVAS_PROPS, LUA_CANVAS_MAX_IMAGE_PIXELS, LUA_CANVAS_MAX_IMAGE_BYTES, LUA_CANVAS_MAX_PIXEL_SEQUENCE } from '../graphics/lua-canvas2d-profile';
@@ -18,10 +19,11 @@ export class LuaCanvas2DState {
   private lease?: { registry: CanvasRegistry; release():void };
   private readonly contexts = new WeakMap<Element, LuaCanvas2DContext>();
   private readonly glContexts=new WeakMap<Element,LuaGLContext>();
+  private gpuState?:LuaGPUState;
   private disposed = false;
   private imageBytes=0;
   constructor(private readonly engine:any) { this.document = engine.document; }
-  dispose() { this.disposed = true; this.lease?.release(); this.lease = undefined; this.imageBytes=0; }
+  dispose() { this.disposed = true; this.lease?.release(); this.lease = undefined; this.gpuState=undefined; this.imageBytes=0; }
   assertActive(node?:Element) {
     if(this.disposed||this.engine.document!==this.document||node&&(node.ownerDocument!==this.document||node.tagName!=='canvas'))throw new Error('Canvas receiver is not an active canvas in this document');
   }
@@ -35,6 +37,7 @@ export class LuaCanvas2DState {
     if (reply.error) throw new Error(reply.error + ': ' + reply.message);
     return reply.value;
   }
+  gpu(){this.assertActive();this.lease??=acquireDocumentCanvasRegistry(this.document);this.gpuState??=new LuaGPUState(this.lease.registry.gpu,()=>this.assertActive());return this.gpuState;}
   getContext(node:Element, args:unknown[]) {
     if(typeof args[0]!=='string')throw new Error('getContext requires a context mode');
     const mode=args[0]==='experimental-webgl'?'webgl':args[0];
@@ -45,6 +48,7 @@ export class LuaCanvas2DState {
       if(!desc)return null;let gl=this.glContexts.get(node);if(!gl){gl=new LuaGLContext(this,node,desc);this.glContexts.set(node,gl);}return gl;
     }
     if (args.length !== 1) throw new Error('getContext requires exactly one string for non-WebGL modes');
+    if(mode==='webgpu'){if(typeof document==='undefined'||typeof document.createElement!=='function')return null;const id=this.rpc(node,{op:'gpuOpen'}) as number|null;return id?this.gpu().wrap('canvas',id):null;}
     if (mode !== '2d') return null;
     if (!this.rpc(node,{op:'open'})) return null;
     let ctx = this.contexts.get(node);

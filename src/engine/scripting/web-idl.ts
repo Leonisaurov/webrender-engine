@@ -8,7 +8,7 @@ import { CANVAS_METHODS, CANVAS_PROPS } from '../graphics/lua-canvas2d-profile';
 
 export type WebIDLTypeName =
   | 'AudioContext' | 'AudioNode' | 'AudioParam' | 'AudioBuffer' | 'AudioBuffer?' | 'AudioAwaitable' | 'AudioPCMBytes'
-  | 'CanvasContext?' | 'WebGLContext' | 'WebGLResource' | 'WebGLArgument'
+  | 'CanvasContext?' | 'WebGLContext' | 'WebGLResource' | 'WebGLArgument' | 'WebGPUResource'
   | 'void' | 'any' | 'boolean' | 'byte' | 'unsigned short' | 'unsigned long' | 'long' | 'double' | 'Function'
   | 'DOMString' | 'DOMString?' | 'Node' | 'Node?' | 'NodeOrDOMString' | 'Element' | 'Element?' | 'DocumentFragment'
   | 'Document' | 'Document?' | 'HTMLMediaElement' | 'MediaError?' | 'MediaSource' | 'SourceBuffer' | 'SourceBuffer?' | 'SourceBufferList' | 'MediaTimeRanges' | 'BinaryMediaString' | 'Base64LoopText' | 'Base64LoopResult' | 'TextTrackList' | 'TextTrack?' | 'TextTrackCueList?' | 'TextTrackCue?' | 'HTMLCanvasElement' | 'CanvasRenderingContext2D?' | 'LocalTimeSnapshot' | 'HostRegexText' | 'CanvasStyle' | 'CanvasGradient' | 'CanvasImageData' | 'CanvasPixelData' | 'CanvasMatrix' | 'CanvasPixelSequence' | 'sequence<unsigned long>' | 'DOMRectReadOnly' | 'DOMTokenList' | 'DOMStringMap' | 'CSSStyleDeclaration' | 'Storage' | 'Location' | 'URL' | 'URLSearchParams' | 'FormData' | 'ValidityState' | 'Performance' | 'MediaQueryList'
@@ -506,6 +506,7 @@ export const AURORA_WEB_IDL: readonly WebIDLInterface[] = [
       op('localTime','Window.localTime','LocalTimeSnapshot'),
       op('regexTest','Window.regexTest','boolean',arg('profile','HostRegexText'),arg('input','HostRegexText')),
       op('regexReplace','Window.regexReplace','DOMString',arg('profile','HostRegexText'),arg('input','HostRegexText'),arg('replacement','HostRegexText')),
+      op('getWebGPU','Window.getWebGPU','WebGPUResource'),
       op('isWebAudioAvailable','Window.isWebAudioAvailable','boolean'),
       op('analyzeAudioFloat32','Window.analyzeAudioFloat32','double',arg('bytes','AudioPCMBytes'),arg('start','unsigned long'),arg('end','unsigned long'),arg('mode','DOMString')),
       op('compareAudioFloat32','Window.compareAudioFloat32','double',arg('copy','AudioPCMBytes'),arg('source','AudioPCMBytes'),arg('start','unsigned long')),
@@ -652,7 +653,7 @@ export const AURORA_WEB_IDL: readonly WebIDLInterface[] = [
   },
   {
     name:'WebGLContext',attributes:[attr('canvas','HTMLCanvasElement','WebGLContext.canvas'),attr('mode','DOMString','WebGLContext.mode'),attr('drawingBufferWidth','unsigned long','WebGLContext.drawingBufferWidth'),attr('drawingBufferHeight','unsigned long','WebGLContext.drawingBufferHeight')],operations:[op('getConstant','WebGLContext.getConstant','any',arg('name','DOMString')),op('hasMethod','WebGLContext.hasMethod','boolean',arg('name','DOMString')),op('invoke','WebGLContext.invoke','any',arg('method','DOMString'),arg('args','WebGLArgument',false,true))],
-  },{name:'WebGLResource',attributes:[attr('kind','DOMString','WebGLResource.kind')],operations:[]},{
+  },{name:'WebGLResource',attributes:[attr('kind','DOMString','WebGLResource.kind')],operations:[]},{name:'WebGPUResource',attributes:[attr('kind','DOMString','WebGPUResource.kind'),attr('available','boolean','WebGPUResource.available')],operations:[op('invoke','WebGPUResource.invoke','any',arg('operation','DOMString'),arg('descriptor','DOMString'),arg('refs','WebGPUResource',false,true)),op('invokeAsync','WebGPUResource.invokeAsync','AudioAwaitable',arg('operation','DOMString'),arg('descriptor','DOMString'),arg('refs','WebGPUResource',false,true)),op('writeBuffer','WebGPUResource.writeBuffer','void',arg('buffer','WebGPUResource'),arg('offset','unsigned long'),arg('bytes','AudioPCMBytes'))]},{
     name: 'CanvasRenderingContext2D',
     attributes: [
       attr('canvas','HTMLCanvasElement','CanvasRenderingContext2D.canvas'),
