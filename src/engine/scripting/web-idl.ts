@@ -9,7 +9,7 @@ import { CANVAS_METHODS, CANVAS_PROPS } from '../graphics/lua-canvas2d-profile';
 export type WebIDLTypeName =
   | 'void' | 'any' | 'boolean' | 'byte' | 'unsigned short' | 'unsigned long' | 'long' | 'double' | 'Function'
   | 'DOMString' | 'DOMString?' | 'Node' | 'Node?' | 'NodeOrDOMString' | 'Element' | 'Element?' | 'DocumentFragment'
-  | 'Document' | 'Document?' | 'HTMLCanvasElement' | 'CanvasRenderingContext2D?' | 'CanvasStyle' | 'CanvasGradient' | 'CanvasImageData' | 'CanvasPixelData' | 'CanvasMatrix' | 'CanvasPixelSequence' | 'sequence<unsigned long>' | 'DOMRectReadOnly' | 'DOMTokenList' | 'DOMStringMap' | 'CSSStyleDeclaration' | 'Storage' | 'Location' | 'URL' | 'URLSearchParams' | 'FormData' | 'ValidityState' | 'Performance' | 'MediaQueryList'
+  | 'Document' | 'Document?' | 'HTMLMediaElement' | 'TextTrackList' | 'TextTrack?' | 'TextTrackCueList?' | 'TextTrackCue?' | 'HTMLCanvasElement' | 'CanvasRenderingContext2D?' | 'CanvasStyle' | 'CanvasGradient' | 'CanvasImageData' | 'CanvasPixelData' | 'CanvasMatrix' | 'CanvasPixelSequence' | 'sequence<unsigned long>' | 'DOMRectReadOnly' | 'DOMTokenList' | 'DOMStringMap' | 'CSSStyleDeclaration' | 'Storage' | 'Location' | 'URL' | 'URLSearchParams' | 'FormData' | 'ValidityState' | 'Performance' | 'MediaQueryList'
   | 'MediaQueryListEvent' | 'History' | 'Navigator' | 'PopStateEvent' | 'HashChangeEvent'
   | 'EventTarget' | 'EventTarget?' | 'Event' | 'Event?' | 'EventListener?' | 'EventListenerOptions?'
   | 'MutationObserverOptions?' | 'MutationRecord' | 'sequence<Node>' | 'sequence<Element>' | 'sequence<MutationRecord>'
@@ -530,6 +530,28 @@ export const AURORA_WEB_IDL: readonly WebIDLInterface[] = [
       op('warn', 'Console.warn', 'void', arg('values', 'any', false, true)),
       op('error', 'Console.error', 'void', arg('values', 'any', false, true)),
     ],
+  },
+  {
+    name:'HTMLMediaElement',inherits:'Element',attributes:[attr('textTracks','TextTrackList','HTMLMediaElement.textTracks')],operations:[],
+  },
+  {
+    name:'TextTrackList',attributes:[attr('length','unsigned long','TextTrackList.length')],operations:[op('item','TextTrackList.item','TextTrack?',arg('index','unsigned long'))],
+  },
+  {
+    name:'TextTrack',attributes:[
+      ...['id','kind','label','language'].map(name=>attr(name,'DOMString','TextTrack.'+name)),
+      attr('mode','DOMString','TextTrack.mode','TextTrack.mode'),
+      attr('cues','TextTrackCueList?','TextTrack.cues'),attr('activeCues','TextTrackCueList?','TextTrack.activeCues'),
+    ],operations:[
+      op('addEventListener','TextTrack.addEventListener','void',arg('type','DOMString'),arg('callback','EventListener?'),arg('options','EventListenerOptions?',true)),
+      op('removeEventListener','TextTrack.removeEventListener','void',arg('type','DOMString'),arg('callback','EventListener?'),arg('options','EventListenerOptions?',true)),
+    ],
+  },
+  {
+    name:'TextTrackCueList',attributes:[attr('length','unsigned long','TextTrackCueList.length')],operations:[op('item','TextTrackCueList.item','TextTrackCue?',arg('index','unsigned long'))],
+  },
+  {
+    name:'TextTrackCue',attributes:[attr('id','DOMString','TextTrackCue.id'),attr('startTime','double','TextTrackCue.startTime'),attr('endTime','double','TextTrackCue.endTime'),attr('text','DOMString','TextTrackCue.text')],operations:[],
   },
   {
     name: 'HTMLCanvasElement', inherits: 'Element',
