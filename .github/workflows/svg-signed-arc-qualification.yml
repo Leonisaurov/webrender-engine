@@ -1,0 +1,28 @@
+name: Signed SVG arc geometry and web Canvas qualification
+on:
+  push:
+    branches: [preview/ddg-arc-control-qualification]
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.5'
+      - run: bun install --frozen-lockfile
+      - name: Original synthetic before and after signed arc controls
+        run: |
+          export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
+          node tests/pages-svg-signed-arc.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: svg-signed-arc-evidence
+          path: artifacts/svg-signed-arc
+          if-no-files-found: warn

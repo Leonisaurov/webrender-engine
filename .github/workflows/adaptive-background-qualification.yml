@@ -1,7 +1,7 @@
 name: Adaptive CSS image lifecycle qualification
 on:
   push:
-    branches: [preview/ddg-adaptive-background-baseline, preview/ddg-adaptive-background-qualification, preview/ddg-integrated-adaptive-origin-qualification]
+    branches: [preview/ddg-adaptive-background-baseline, preview/ddg-adaptive-background-qualification, preview/ddg-integrated-adaptive-origin-qualification, preview/ddg-arc-control-qualification]
 permissions:
   contents: read
 jobs:
