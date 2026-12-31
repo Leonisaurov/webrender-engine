@@ -1149,12 +1149,18 @@ public final class QuickJsInstrumentation extends Instrumentation {
                 dispatchTouch(surface, domTokenInputTime, domTokenInputTime + 1,
                         MotionEvent.ACTION_UP, 40 * domTokenDensity, 25 * domTokenDensity);
             });
-            String domTokenResult = "JS1D_NATIVE_CLASSLIST:hit:promise,microtask:";
+            String domTokenResult = "JS1D_NATIVE_CLASSLIST:";
             if (!waitForSurfaceText(surface, domTokenResult, 20)) {
                 throw new AssertionError("JS-1D native trusted input, shared DOMTokenList, callback exception and job/timer delivery failed: " + surfaceTextSummary(surface));
             }
+            String domTokenSummary = surfaceTextSummary(surface);
+            if (!domTokenSummary.contains("JS1D_NATIVE_CLASSLIST:hit")
+                    || !domTokenSummary.contains("promise,microtask:")
+                    || !domTokenSummary.contains("js1d-bench")) {
+                throw new AssertionError("JS-1D native classList mutation, Promise/queueMicrotask order or benchmark evidence was missing: " + domTokenSummary);
+            }
             result.putString("js1dDomTokenList", "JS1D_NATIVE_DOM_TOKEN_LIST_OK trusted-input class-mutation callback-exception promise-microtask timer");
-            result.putString("js1dAndroidBenchmark", surfaceTextSummary(surface));
+            result.putString("js1dAndroidBenchmark", domTokenSummary);
             phase("js1d-dom-token-list-complete");
             String staleSourceUrl = "http://127.0.0.1:4174/js1d-stale-source.html";
             String replacementUrl = "http://127.0.0.1:4174/js1d-replacement.html";

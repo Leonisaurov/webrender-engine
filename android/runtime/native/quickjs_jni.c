@@ -2050,28 +2050,32 @@ Java_com_aurora_runtime_NativeQuickJsRuntime_nativeEvaluate(JNIEnv *env, jclass 
     state->text_measure_calls = 0;
     state->canvas_read_calls = 0;
     JSValue result = JS_Eval(state->context, source_utf8, source_length, filename_utf8, JS_EVAL_TYPE_GLOBAL);
+    const int evaluation_failed = JS_IsException(result);
+    JSValue evaluation_exception = JS_UNDEFINED;
+    if (evaluation_failed) {
+        evaluation_exception = JS_GetException(state->context);
+        result = JS_UNDEFINED;
+    }
     int jobs = 0;
     JSContext *failed_job_context = NULL;
-    if (!JS_IsException(result)) {
-        while (JS_IsJobPending(state->runtime) && jobs < AURORA_MAX_HOST_JOBS_PER_EVALUATION &&
-               (!await_promise || !JS_IsPromise(result) ||
-                JS_PromiseState(state->context, result) == JS_PROMISE_PENDING)) {
-            JSContext *job_context = NULL;
-            if (JS_ExecutePendingJob(state->runtime, &job_context) < 0) {
-                failed_job_context = job_context;
-                break;
-            }
-            jobs++;
+    while (JS_IsJobPending(state->runtime) && jobs < AURORA_MAX_HOST_JOBS_PER_EVALUATION &&
+           (evaluation_failed || !await_promise || !JS_IsPromise(result) ||
+            JS_PromiseState(state->context, result) == JS_PROMISE_PENDING)) {
+        JSContext *job_context = NULL;
+        if (JS_ExecutePendingJob(state->runtime, &job_context) < 0) {
+            failed_job_context = job_context;
+            break;
         }
-        while (failed_job_context == NULL && JS_IsJobPending(state->runtime) &&
-               jobs < AURORA_MAX_HOST_JOBS_PER_EVALUATION) {
-            JSContext *job_context = NULL;
-            if (JS_ExecutePendingJob(state->runtime, &job_context) < 0) {
-                failed_job_context = job_context;
-                break;
-            }
-            jobs++;
+        jobs++;
+    }
+    while (failed_job_context == NULL && JS_IsJobPending(state->runtime) &&
+           jobs < AURORA_MAX_HOST_JOBS_PER_EVALUATION) {
+        JSContext *job_context = NULL;
+        if (JS_ExecutePendingJob(state->runtime, &job_context) < 0) {
+            failed_job_context = job_context;
+            break;
         }
+        jobs++;
     }
     if (failed_job_context != NULL) {
         state->interrupt_enabled = 0;
@@ -2086,6 +2090,7 @@ Java_com_aurora_runtime_NativeQuickJsRuntime_nativeEvaluate(JNIEnv *env, jclass 
             throw_native_state(env, "QuickJS promise job failed");
         }
         JS_FreeValue(state->context, result);
+        if (evaluation_failed) JS_FreeValue(state->context, evaluation_exception);
         return NULL;
     }
     if (JS_IsJobPending(state->runtime) && jobs >= AURORA_MAX_HOST_JOBS_PER_EVALUATION) {
@@ -2095,8 +2100,10 @@ Java_com_aurora_runtime_NativeQuickJsRuntime_nativeEvaluate(JNIEnv *env, jclass 
         free(source_utf8);
         throw_native_state(env, "QuickJS promise job limit exceeded");
         JS_FreeValue(state->context, result);
+        if (evaluation_failed) JS_FreeValue(state->context, evaluation_exception);
         return NULL;
     }
+    if (evaluation_failed) result = JS_Throw(state->context, evaluation_exception);
     state->interrupt_enabled = 0;
     state->current_env = NULL;
     free(filename_utf8);
