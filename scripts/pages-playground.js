@@ -13,7 +13,9 @@ const selection=document.getElementById('play-example');
 const legacyStorageKey='aurora-playground-draft-v1';
 const workspaceKey='aurora-playground-workspace-v2';
 let codeEditor=null;
-let projectLanguage='lua',projectRuntime='plain',projectStrategy='original',converting=false;
+let projectLanguage='lua',projectRuntime='plain',projectStrategy='original',projectComparison=null,converting=false;
+const comparisonPath=/^target\/(?:[\w-]+\/)*[\w.-]+\.html?$/i;
+const comparisonSlot='<!-- AURORA_COMPARISON_SCRIPT_SLOT -->';
 const strategySelect=document.getElementById('play-convert-strategy');
 const languageSelect=document.getElementById('play-script-language'),convertButton=document.getElementById('play-convert'),convertNote=document.getElementById('play-convert-note');
 const examples={
@@ -183,10 +185,10 @@ end
 print("Constelaciones listas")`}
 };
 const languages=Object.keys(fields);
-function normalized(data){const runtime=data.runtime??'plain';return {html:data.html,css:data.css,lua:data.lua??'',javascript:data.javascript??'',language:data.language??'lua',runtime,strategy:data.strategy??(runtime==='plain'?'original':'fidelity')};}
-function values(){return {...Object.fromEntries(languages.map(k=>[k,fields[k].value])),language:projectLanguage,runtime:projectRuntime,strategy:projectStrategy};}
-const validCode=data=>{if(!data)return false;const n=normalized(data);return languages.every(k=>typeof n[k]==='string'&&n[k].length<=(k==='javascript'&&n.runtime==='luahost'&&n.strategy==='fidelity'&&n.language==='javascript'?LUA_FIDELITY_RESULT_LIMIT:100000))&&['lua','javascript'].includes(n.language)&&((n.runtime==='plain'&&['original','readable'].includes(n.strategy))||(n.strategy==='fidelity'&&(n.language==='lua'?['jsrt','jsrt-async'].includes(n.runtime):n.runtime==='luahost')));};
-const sameCode=(a,b)=>!!a&&!!b&&[...languages,'language','runtime','strategy'].every(k=>normalized(a)[k]===normalized(b)[k]);
+function normalized(data){const runtime=data.runtime??'plain';return {html:data.html,css:data.css,lua:data.lua??'',javascript:data.javascript??'',language:data.language??'lua',runtime,strategy:data.strategy??(runtime==='plain'?'original':'fidelity'),comparison:data.comparison??null};}
+function values(){return {...Object.fromEntries(languages.map(k=>[k,fields[k].value])),language:projectLanguage,runtime:projectRuntime,strategy:projectStrategy,comparison:projectComparison};}
+const validCode=data=>{if(!data)return false;const n=normalized(data);return languages.every(k=>typeof n[k]==='string'&&n[k].length<=(k==='javascript'&&n.runtime==='luahost'&&n.strategy==='fidelity'&&n.language==='javascript'?LUA_FIDELITY_RESULT_LIMIT:100000))&&(n.comparison===null||typeof n.comparison==='string'&&comparisonPath.test(n.comparison))&&['lua','javascript'].includes(n.language)&&((n.runtime==='plain'&&['original','readable'].includes(n.strategy))||(n.strategy==='fidelity'&&(n.language==='lua'?['jsrt','jsrt-async'].includes(n.runtime):n.runtime==='luahost')));};
+const sameCode=(a,b)=>!!a&&!!b&&[...languages,'language','runtime','strategy','comparison'].every(k=>normalized(a)[k]===normalized(b)[k]);
 const ownExample=id=>Object.prototype.hasOwnProperty.call(examples,id);
 let drafts=[];
 let active='runes';
@@ -275,7 +277,7 @@ function updateProjectControls(){
 }
 function setValues(data){
   const n=normalized(data);
-  switching=true;projectLanguage=n.language;projectRuntime=n.runtime;projectStrategy=n.strategy;
+  switching=true;projectLanguage=n.language;projectRuntime=n.runtime;projectStrategy=n.strategy;projectComparison=n.comparison;
   try{for(const key of languages)fields[key].value=n[key];codeEditor?.replaceAll();if(codeEditor)updateProjectControls();}
   finally{switching=false;}
 }
@@ -297,6 +299,18 @@ async function compose(execute=true,code=values()) {
     }
     scripts=scriptTag(prelude?prelude+'\n'+script:script);
   }
+  if(code.comparison){
+    // Source-copy script insertion stays at the exact original script position.
+    if(!comparisonPath.test(code.comparison)||html.split(comparisonSlot).length!==2||/<script\b|\bon[a-z]+\s*=/i.test(html))throw new Error('La copia requiere la única posición del script original y HTML sin otros scripts ni eventos inline.');
+    let result=html;
+    if(css.trim()){
+      const headEnd=result.toLowerCase().indexOf('</head>'),bodyStart=result.toLowerCase().indexOf('<body');
+      const insert=headEnd>=0?headEnd:bodyStart;
+      if(insert<0)throw new Error('No se encontró head ni body para añadir CSS.');
+      result=result.slice(0,insert)+'<style>\n'+css+'\n</style>'+result.slice(insert);
+    }
+    return result.replace(comparisonSlot,()=>scripts);
+  }
   if(/^\s*(?:<!doctype\s+html|<html\b)/i.test(html)){
     const headEnd=html.toLowerCase().lastIndexOf('</head>'),bodyEnd=html.toLowerCase().lastIndexOf('</body>');
     if(headEnd<0||bodyEnd<headEnd)throw new Error('El documento HTML completo debe incluir head y body.');
@@ -310,14 +324,14 @@ async function render(execute){
   state.textContent=execute?'Ejecutando…':'Preparando vista sin scripts…';const persisted=save(),code=values();
   try{
     const source=await compose(execute,code);
-    await window.__auroraRunPlayground(source,execute?code.language:'static');
+    await window.__auroraRunPlayground(source,execute?code.language:'static',code.comparison);
     const errors=window.__ENGINE__?.consoleEntries?.filter(entry=>entry.level==='error').length||0;
     state.textContent=errors?'Consulta la consola':!execute?'Vista sin scripts · pulsa Ejecutar':persisted?'Listo · '+(code.language==='lua'?'Lua':'JavaScript'):'Listo · borradores en memoria';
   }catch(error){state.textContent=error.message||'Error';}
   finally{running=false;runButton.disabled=false;languageSelect.disabled=false;updateProjectControls();}
 }
 const run=()=>render(true);
-const loadPreview=()=>render(projectLanguage==='lua'&&projectRuntime==='plain'&&projectStrategy!=='readable');
+const loadPreview=()=>render(projectLanguage==='lua'&&projectRuntime==='plain'&&projectStrategy!=='readable'&&projectComparison===null);
 async function convertProject(){
   if(running||importing||converting||projectRuntime!=='plain')return;
   save();const source=values(),slot=active,requestedStrategy=strategySelect.value;
@@ -338,7 +352,7 @@ async function convertProject(){
     const expectedRuntimes=requestedStrategy==='readable'?['plain']:language==='lua'?['seis-js-lua-v1','seis-js-lua-async-v1']:['seis-lua-js-v1'];
     if(result.strategy!==requestedStrategy||result.language!==language||!expectedRuntimes.includes(result.runtime)||typeof result.code!=='string')throw new Error('Respuesta inesperada del conversor; original intacto.');
     const runtime=requestedStrategy==='readable'?'plain':language==='lua'?(result.runtime==='seis-js-lua-async-v1'?'jsrt-async':'jsrt'):'luahost';
-    const code={html:source.html,css:source.css,lua:'',javascript:'',language,runtime,strategy:requestedStrategy,[language]:result.code};
+    const code={html:source.html,css:source.css,lua:'',javascript:'',language,runtime,strategy:requestedStrategy,comparison:source.comparison,[language]:result.code};
     if(!validCode(code))throw new Error('Código generado excede el límite del editor.');
     active=addDraft(code,(selection.selectedOptions[0]?.textContent||'Proyecto')+' · '+(language==='lua'?'Lua':'JS')+(requestedStrategy==='readable'?' legible':' convertido')).id;
     setValues(code);refreshPicker();save();setTab(language,true);
@@ -350,7 +364,7 @@ languageSelect.addEventListener('change',()=>{
   if(running||importing||converting){languageSelect.value=projectLanguage;return;}
   const target=languageSelect.value;if(target===projectLanguage)return;
   save();const old=values();
-  active=addDraft({html:old.html,css:old.css,lua:'',javascript:'',language:target,runtime:'plain'},'Proyecto '+(target==='lua'?'Lua':'JavaScript')).id;
+  active=addDraft({html:old.html,css:old.css,lua:'',javascript:'',language:target,runtime:'plain',comparison:old.comparison},'Proyecto '+(target==='lua'?'Lua':'JavaScript')).id;
   setValues(activeDraft().code);refreshPicker();save();setTab(target,true);void render(false);
 });
 strategySelect.addEventListener('change',updateProjectControls);
@@ -437,6 +451,35 @@ save();
 codeEditor=setupCodeEditor({mount:document.getElementById('play-code-editor'),fields,onChange:changed,onRun:()=>void run()});
 updateProjectControls();setTab('html');
 window.__auroraFocusLuaLine=line=>{setTab('lua',true);codeEditor?.gotoLine(line);};
-const start=()=>void loadPreview();
+async function start(){
+  const requested=new URL(location.href).searchParams.get('comparison');
+  if(requested===null){await loadPreview();return;}
+  // The query only selects an exact manifest entry. It never supplies a URL
+  // to fetch source from. All source bytes came from the current build.
+  const note=document.getElementById('play-comparison-note');
+  note.hidden=false;note.textContent='Consultando el inventario de la página de comparación…';
+  if(requested.length>200){note.textContent='Página de comparación no encontrada.';await render(false);return;}
+  try{
+    const response=await fetch(asset('pages-comparison-projects.json'),{credentials:'same-origin'});
+    if(!response.ok)throw Error('No se pudo leer el inventario de las páginas.');
+    const manifest=await response.json();
+    if(manifest.schema!==1||!Array.isArray(manifest.entries))throw Error('Inventario inválido.');
+    const entry=manifest.entries.find(row=>row.path===requested);
+    if(!entry)throw Error('La página no pertenece al inventario de esta versión.');
+    const detail=entry.scripts.map(item=>item.kind+(item.src?' · '+item.src:' · inline')).join('; ');
+    note.textContent=entry.label+' · '+entry.note+(detail?' Scripts: '+detail:'');
+    if(entry.status!=='copy'||!entry.project){await render(false);return;}
+    const code=entry.project;
+    if(code.comparison!==entry.path||!validCode(code)||code.html.split(comparisonSlot).length!==2)throw Error('El origen de la copia no pudo validarse.');
+    // Reopen an existing unmodified imported source rather than creating a
+    // duplicate on reload. Copies with local edits stay independent.
+    save();
+    const old=drafts.find(d=>sameCode(d.code,code));
+    active=(old||addDraft(code,entry.label+' · Comparación original')).id;
+    setValues(activeDraft().code);refreshPicker();save();setTab(code.language);
+    const current=new URL(location.href);current.searchParams.delete('comparison');history.replaceState(null,'',current);
+    await render(false);
+  }catch(error){note.textContent=error.message||'No se pudo abrir la página.';await render(false);}
+}
 if(typeof window.__auroraRunPlayground==='function')start();
 else window.addEventListener('aurora-playground-ready',start,{once:true});

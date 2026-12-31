@@ -1,7 +1,7 @@
 name: Native translated async guest qualification
 on:
   push:
-    branches: [preview/seis-async-converter-qualification, preview/async-readable-qualification, preview/comparison-painter-qualification, preview/readable-methods-qualification, preview/readable-parameters-qualification, preview/readable-signed64-qualification, preview/readable-game-semantics-qualification, preview/game-converter-cumulative-qualification]
+    branches: [preview/seis-async-converter-qualification, preview/async-readable-qualification, preview/comparison-painter-qualification, preview/readable-methods-qualification, preview/readable-parameters-qualification, preview/readable-signed64-qualification, preview/readable-game-semantics-qualification, preview/game-converter-cumulative-qualification, preview/comparison-project-copy-qualification]
   workflow_dispatch:
 permissions:
   contents: read

@@ -1,0 +1,87 @@
+// Build-time inventory of the exact owned comparison documents. Never execute
+// or fetch page scripts while inspecting them, and do not parse in the host DOM.
+import {readFile} from 'node:fs/promises';
+import {createHash} from 'node:crypto';
+import {build} from 'esbuild';
+export const SCRIPT_SLOT='<!-- AURORA_COMPARISON_SCRIPT_SLOT -->';
+const sourceCandidates=new Set(['target/lua-grimorio.html','target/graphics-damage-combined.html']);
+const sha=s=>createHash('sha256').update(s).digest('hex');
+const pagePath=/^target(?:-sites)?\/(?:[\w-]+\/)*[\w.-]+\.html?$/i;
+const nativeLanguages=new Map([['','javascript'],['text/javascript','javascript'],['application/javascript','javascript'],['text/lua','lua']]);
+const notes={
+ 'target/index.html':'Nebula: todavía faltan operaciones DOM y objetos de JavaScript (incluidos document.documentElement y colecciones).',
+ 'target/lua-polyglot.html':'Ritual: requiere preservar el módulo Lua precargado, require, metatables, DOMContentLoaded y task.wait.',
+ 'target/graphics-compositor-lab.html':'Laboratorio del motor anfitrión: no es un script de página invitada.',
+ 'target/graphics-demo.html':'Canvas 2D extendido: faltan gradientes, imágenes, ImageData, matrices y requestAnimationFrame en los perfiles de conversión.',
+ 'target/graphics-webgl.html':'WebGL: faltan bindings nativos equivalentes para el destino Lua.',
+ 'target/graphics-webgpu.html':'WebGPU: faltan bindings nativos equivalentes para el destino Lua.',
+ 'target/media-test/index.html':'Multimedia: las API y eventos del reproductor todavía no están incluidos en el perfil.',
+ 'target/media-test/audio.html':'Audio: el script y el fixture binario requieren una representación y bindings multimedia equivalentes.',
+ 'target/media-test/captions.html':'Subtítulos: faltan las API equivalentes de TextTrack y multimedia.',
+ 'target/media-test/mse.html':'MSE: los fixtures y MediaSource necesitan bindings Lua y preservación del orden de scripts.',
+ 'target/media-test/adaptive-hls.html':'HLS: requieres Fetch binario, XHR, MediaSource, URL y otras API todavía no incluidas.',
+ 'target/media-test/adaptive-dash.html':'DASH: requieres Fetch binario, XHR, MediaSource, URL y otras API todavía no incluidas.',
+};
+function inventoryTokens(source,HTMLTokenizer){
+ const lexer=new HTMLTokenizer(source),scripts=[],resources=[],outside=[];
+ let script=null;
+ for(let token;(token=lexer.next());){
+   if(script){
+     if(token.type==='text')script.body+=token.data||'';
+     else if(token.type==='end'&&token.name==='script'){scripts.push(script);script=null;}
+     else throw new Error('Unexpected nested script token');
+     continue;
+   }
+   if(token.type!=='start')continue;
+   const attrs=Object.fromEntries(token.attrs||[]);
+   if(Object.keys(attrs).some(k=>/^on[a-z]/i.test(k)))outside.push('inline-event');
+   if(token.name==='base')outside.push('base');
+   if(token.name==='script'){script={attrs,body:''};continue;}
+   if(['link','img','source','video','audio','track','iframe'].includes(token.name)){
+     const url=attrs.src||attrs.href||attrs.poster;
+     if(url)resources.push(url.length<=2048?{tag:token.name,url}:{tag:token.name,bytes:Buffer.byteLength(url),sha256:sha(url),kind:'large-relative-or-data-url'});
+   }
+ }
+ if(script)outside.push('unclosed-script');
+ return {scripts,resources,outside};
+}
+function staticLocal(src,path,base){
+ const root=new URL('https://aurora.invalid'+base),u=new URL(src,new URL(path,root));
+ if(u.origin!==root.origin||u.username||u.password||u.search||u.hash||!u.pathname.startsWith(root.pathname+'target/'))return null;
+ const relative=u.pathname.slice(root.pathname.length);
+ if(!/^target\/(?:[\w-]+\/)*[\w.-]+\.(?:js|lua)$/i.test(relative))return null;
+ return relative;
+}
+export async function buildComparisonInventory(available,labels,base,dist='dist'){
+ const src=(await build({entryPoints:['src/engine/html/tokenizer.ts'],bundle:true,format:'esm',platform:'node',write:false})).outputFiles[0].text;
+ const {HTMLTokenizer}=await import('data:text/javascript;base64,'+Buffer.from(src).toString('base64'));
+ const entries=[];
+ for(const path of available){
+   if(!pagePath.test(path))throw new Error('Unsupported comparison path '+path);
+   const html=await readFile(dist+'/'+path,'utf8'),model=inventoryTokens(html,HTMLTokenizer);
+   const scripts=[];
+   for(const item of model.scripts){
+     const attrs=item.attrs,type=(attrs.type||'').toLowerCase().trim(),kind=nativeLanguages.get(type)||type||'javascript';
+     const ref=attrs.src?staticLocal(attrs.src,path,base):null;
+     let content=attrs.src?null:item.body;
+     if(ref)try{content=await readFile(dist+'/'+ref,'utf8');}catch{}
+     scripts.push({kind,src:attrs.src||null,path:ref,async:'async'in attrs,defer:'defer'in attrs,bytes:content===null?null:Buffer.byteLength(content),sha256:content===null?null:sha(content),noop:content!==null&&/^\s*(?:void 0;?)?\s*$/.test(content)});
+   }
+   const entry={path,label:labels[path]||path,sha256:sha(html),scripts,resources:model.resources,status:'blocked',note:notes[path]||'Todavía no se ha calificado este proyecto completo.'};
+   if(!scripts.length){entry.status='static';entry.note='Documento estático: no contiene scripts de página que convertir.';}
+   else if(scripts.every(s=>s.noop)){entry.status='static';entry.note='Solo contiene un marcador de prueba sin efecto; no hay programa de página que convertir.';}
+   else if(sourceCandidates.has(path)){
+     // Restrict exact byte extraction to a single verified inline tail script.
+     // The actual HTML tokenizer independently checks the regex's one match,
+     // language, text, attribute shape and lack of other executable handlers.
+     const matches=[...html.matchAll(/<script(?:\s+type=["']text\/lua["'])?\s*>([\s\S]*?)<\/script\s*>(?=\s*<\/body\s*>\s*<\/html\s*>)/gi)];
+     const item=model.scripts[0],m=matches[0],kind=item&&nativeLanguages.get((item.attrs.type||'').toLowerCase().trim());
+     if(!kind||model.scripts.length!==1||matches.length!==1||model.outside.length||Object.keys(item.attrs).some(key=>key!=='type')||m[1]!==item.body||html.includes(SCRIPT_SLOT))throw new Error('Comparison source-copy structure changed: '+path);
+     const source=html.slice(0,m.index)+SCRIPT_SLOT+html.slice(m.index+m[0].length);
+     entry.status='copy';entry.note='Copia editable; conserva el HTML y la posición del script original. Pulsa Ejecutar explícitamente.';
+     entry.project={html:source,css:'',lua:kind==='lua'?item.body:'',javascript:kind==='javascript'?item.body:'',language:kind,runtime:'plain',strategy:'original',comparison:path};
+   }
+   entries.push(entry);
+ }
+ return {schema:1,entries};
+}

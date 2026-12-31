@@ -1,7 +1,7 @@
 name: Aurora Pages preview
 on:
   push:
-    branches: [preview/github-pages, preview/devtools-qualification, preview/converter-qualification, preview/native-lua-canvas-qualification, preview/canvas-converter-qualification, preview/readable-converter-qualification, preview/async-readable-qualification, preview/comparison-scroll-qualification, preview/nebula-filter-qualification, preview/comparison-painter-qualification, preview/readable-methods-qualification, preview/readable-parameters-qualification, preview/readable-signed64-qualification, preview/readable-game-semantics-qualification, preview/game-converter-cumulative-qualification]
+    branches: [preview/github-pages, preview/devtools-qualification, preview/converter-qualification, preview/native-lua-canvas-qualification, preview/canvas-converter-qualification, preview/readable-converter-qualification, preview/async-readable-qualification, preview/comparison-scroll-qualification, preview/nebula-filter-qualification, preview/comparison-painter-qualification, preview/readable-methods-qualification, preview/readable-parameters-qualification, preview/readable-signed64-qualification, preview/readable-game-semantics-qualification, preview/game-converter-cumulative-qualification, preview/comparison-project-copy-qualification]
   workflow_dispatch:
 permissions:
   contents: read
@@ -81,6 +81,11 @@ jobs:
           export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
           node tests/pages-readable-converter-smoke.mjs
           node tests/pages-readable-games-smoke.mjs
+      - name: Exact comparison source-copy and native roundtrips
+        if: ${{ !cancelled() && steps.pages_build.outcome == 'success' }}
+        run: |
+          export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
+          node tests/pages-comparison-copy-smoke.mjs
       - name: Native translated async guests, Worker and JS1B lifecycle
         if: ${{ !cancelled() && steps.pages_build.outcome == 'success' }}
         run: |
@@ -111,6 +116,7 @@ jobs:
           path: |
             artifacts/readable-converter
             artifacts/readable-games
+            artifacts/comparison-copy
           if-no-files-found: warn
       - if: github.ref == 'refs/heads/preview/github-pages'
         uses: actions/upload-pages-artifact@v3

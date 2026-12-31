@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { build } from 'esbuild';
+import { buildComparisonInventory } from './comparison-projects.mjs';
 const commit = execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim();
 const version = commit.slice(0,12);
 
@@ -73,7 +74,7 @@ const options = groups.map(group => {
     '<option value="' + escapeHtml(base + p) + '"' + (p === 'target/index.html' ? ' selected' : '') + '>'
     + escapeHtml(labels[p] || p) + '</option>').join('') + '</optgroup>';
 }).join('');
-html = html.replace(anchor, anchor + '\n        <select id="demo-picker" class="ghost" aria-label="Elegir demostración" title="Elegir demostración" style="max-width:220px;min-width:135px;cursor:pointer"><option value="">Elegir demo…</option>' + options + '</select>\n        <a class="ghost" href="playground.html" title="Laboratorio de HTML, CSS y Lua">Laboratorio Lua ↗</a>');
+html = html.replace(anchor, anchor + '\n        <select id="demo-picker" class="ghost" aria-label="Elegir demostración" title="Elegir demostración" style="max-width:220px;min-width:135px;cursor:pointer"><option value="">Elegir demo…</option>' + options + '</select>\n        <a class="ghost" href="playground.html" title="Laboratorio de HTML, CSS y Lua">Laboratorio Lua ↗</a><a id="comparison-copy-link" class="ghost" href="playground.html" hidden>Convertir página ↗</a>');
 const bootScript = '<script type="module" src="assets/app.js"></script>';
 if (!html.includes(bootScript)) throw new Error('Preview app boot script missing');
 html = html.replace(bootScript, bootScript + '\n    <script type="module" src="assets/demo-picker.js"></script>');
@@ -83,11 +84,13 @@ const input = document.getElementById('document-url');
 const form = document.getElementById('load-form');
 const reference = document.getElementById('reference-link');
 const choices = new Set(Array.from(picker.options, option => option.value));
+const copyLink = document.getElementById('comparison-copy-link');
 function syncPicker(value) {
   try {
     const url = new URL(value, location.href);
     picker.value = url.origin === location.origin && choices.has(url.pathname) ? url.pathname : '';
-  } catch { picker.value = ''; }
+    if(copyLink){const root=new URL('.',location.href),path=picker.value.startsWith(root.pathname)?picker.value.slice(root.pathname.length):'';copyLink.hidden=!path;const next=new URL('playground.html',root);if(path)next.searchParams.set('comparison',path);copyLink.href=next.href;}
+  } catch { picker.value = '';if(copyLink)copyLink.hidden=true; }
 }
 syncPicker(new URL(location.href).searchParams.get('doc') || input.value);
 picker.addEventListener('change', () => {
@@ -166,6 +169,9 @@ async function rewrite(dir) {
 }
 await rewrite('dist/target');
 await rewrite('dist/target-sites');
+const comparisonInventory=await buildComparisonInventory(available,labels,base);
+await writeFile('dist/assets/pages-comparison-projects.json',JSON.stringify(comparisonInventory));
+console.log('COMPARISON_SOURCE_INVENTORY',JSON.stringify(comparisonInventory.entries.map(({project,...entry})=>entry)));
 // The original fixtures remain untouched. Static reference copies are script-disabled by the iframe sandbox.
 await mkdir('dist/reference', { recursive: true });
 await cp('dist/target-sites', 'dist/reference/target-sites', { recursive: true });
