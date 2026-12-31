@@ -7,9 +7,15 @@ do
   local known = setmetatable({}, {__mode='k'})
   known[nativeDocument]='document'
   local readable={textContent=true,id=true,className=true,value=true}
+  -- Replaced during build from the shared native Lua Canvas capability profile.
+  local canvasMethods=__AURORA_CANVAS_METHODS
+  local canvasProps=__AURORA_CANVAS_PROPS
+  local function isCanvas(o) return known[o]=='element' and tostring(o.tagName):lower()=='canvas' end
+  local function scalar(v) local t=type(v); if t=='string' or t=='boolean' or t=='number' and v==v and v~=math.huge and v~=-math.huge then return v end; error('Canvas requiere argumentos escalares finitos.') end
+  local function canvasValue(v,expected) local n=scalar(v); if type(n)~=expected then error('Tipo de propiedad Canvas incompatible: '..expected) end; return n end
   local listeners=0
-  local function attr(k)
-    if type(k)~='string' or not(k=='id' or k=='class' or k=='title' or k:match('^data%-[%w_-]+$') or k:match('^aria%-[%w_-]+$')) then
+  local function attr(o,k)
+    if type(k)~='string' or not(k=='id' or k=='class' or k=='title' or ((k=='width' or k=='height') and isCanvas(o)) or k:match('^data%-[%w_-]+$') or k:match('^aria%-[%w_-]+$')) then
       error('Atributo DOM fuera del perfil de conversión: '..tostring(k))
     end
     return k
@@ -29,11 +35,14 @@ do
   end
   function J.prop(o,k)
     if type(o)~='userdata' then return origProp(o,k) end
-    if known[o]=='element' and readable[k] then return o[k] end
+    if known[o]=='context' and canvasProps[k] then return o[k] end
+    if known[o]=='element' and (readable[k] or isCanvas(o) and (k=='width' or k=='height')) then return o[k] end
     error('Propiedad DOM fuera del perfil de conversión: '..tostring(k))
   end
   function J.escribe(o,k,v)
     if type(o)~='userdata' then return origWrite(o,k,v) end
+    if known[o]=='context' and canvasProps[k] then o[k]=canvasValue(v,canvasProps[k]);return v end
+    if isCanvas(o) and (k=='width' or k=='height') then o[k]=canvasValue(v,'number');return v end
     if known[o]=='element' and readable[k] then o[k]=stringValue(v);return v end
     error('Propiedad DOM no editable en el perfil: '..tostring(k))
   end
@@ -42,8 +51,25 @@ do
     local kind=known[o]
     if kind=='document' and k=='getElementById' then return function(self,id) return remember(self:getElementById(stringArg(id))) end end
     if kind=='document' and k=='querySelector' then return function(self,selector) return remember(self:querySelector(stringArg(selector))) end end
-    if kind=='element' and k=='setAttribute' then return function(self,key,value) self:setAttribute(attr(key),stringValue(value)) end end
-    if kind=='element' and k=='getAttribute' then return function(self,key) return self:getAttribute(attr(key)) or J.NULO end end
+    if kind=='element' and k=='setAttribute' then return function(self,key,value) self:setAttribute(attr(self,key),stringValue(value)) end end
+    if kind=='element' and k=='getAttribute' then return function(self,key) return self:getAttribute(attr(self,key)) or J.NULO end end
+    if kind=='element' and k=='getContext' and isCanvas(o) then
+      return function(self,mode,...)
+        if mode~='2d' or select('#',...)~=0 then error('Solo Canvas 2D está incluido en la conversión.') end
+        local c=self:getContext('2d'); if c==nil then return J.NULO end
+        known[c]='context';return c
+      end
+    end
+    if kind=='context' and canvasMethods[k] then
+      local spec=canvasMethods[k]
+      return function(self,...)
+        if known[self]~='context' then error('Receptor Canvas inválido.') end
+        local n=select('#',...)
+        if n<spec.min or n>spec.max then error('Número de argumentos Canvas inválido: '..k) end
+        local args={...};for i=1,n do args[i]=scalar(args[i]) end
+        return self[k](self,table.unpack(args,1,n))
+      end
+    end
     if kind=='element' and k=='addEventListener' then
       return function(self, name, callback, ...)
         if name~='click' or select('#',...)>0 then error('Perfil de conversión: solo click sin opciones.') end

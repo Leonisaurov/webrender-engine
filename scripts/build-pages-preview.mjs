@@ -145,7 +145,12 @@ await build({entryPoints:['scripts/converter/worker.ts'],outfile:'dist/assets/pa
 await build({entryPoints:['scripts/converter/guest-js-runtime.ts'],outfile:'dist/assets/pages-converter-guest.js',bundle:true,format:'iife',platform:'browser',target:'es2020',minify:true,legalComments:'none'});
 const converterLicense=await readFile('scripts/converter/vendor/LICENSE','utf8');
 for(const file of ['pages-converter-worker.js','pages-converter-guest.js'])await writeFile('dist/assets/'+file,'/*\n'+converterLicense+'\n*/\n'+await readFile('dist/assets/'+file,'utf8'));
-await writeFile('dist/assets/pages-converter-guest.lua','--[[\n'+converterLicense+'\n]]\n'+(await readFile('scripts/converter/vendor/jsrt.lua','utf8'))+'\n'+(await readFile('scripts/converter/guest-lua-adapter.lua','utf8')));
+const canvasProfileJs=(await build({entryPoints:['src/engine/graphics/lua-canvas2d-profile.ts'],bundle:true,write:false,format:'esm',platform:'node',target:'node22'})).outputFiles[0].text;
+const canvasProfile=await import('data:text/javascript;base64,'+Buffer.from(canvasProfileJs).toString('base64'));
+const luaMethods='{'+Object.entries(canvasProfile.CANVAS_METHODS).map(([name,spec])=>'['+JSON.stringify(name)+']={min='+spec.min+',max='+spec.max+'}').join(',')+'}';
+const luaProps='{'+Object.entries(canvasProfile.CANVAS_PROPS).map(([name,type])=>'['+JSON.stringify(name)+']='+JSON.stringify(type)).join(',')+'}';
+const luaAdapter=(await readFile('scripts/converter/guest-lua-adapter.lua','utf8')).replace('__AURORA_CANVAS_METHODS',luaMethods).replace('__AURORA_CANVAS_PROPS',luaProps);
+await writeFile('dist/assets/pages-converter-guest.lua','--[[\n'+converterLicense+'\n]]\n'+(await readFile('scripts/converter/vendor/jsrt.lua','utf8'))+'\n'+luaAdapter);
 await cp('scripts/converter/vendor/LICENSE','dist/assets/seis-tonos-converter-LICENSE.txt');
 async function rewrite(dir) {
   for (const entry of await readdir(dir, { withFileTypes: true })) {

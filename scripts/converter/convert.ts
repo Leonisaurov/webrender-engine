@@ -4,14 +4,19 @@ import {parse, type Expr, type Stat} from './vendor/parser.ts';
 import {parseJs, type JProgram} from './vendor/jsParser.ts';
 import {traducir} from './vendor/jsToLua.ts';
 import {GLOBALES_JS, marcarAmbitos} from './vendor/jsScopes.ts';
+import {CANVAS_METHODS,CANVAS_PROPS} from '../../src/engine/graphics/lua-canvas2d-profile.ts';
 
 export type Language='lua'|'javascript';
 export const SOURCE_LIMIT=32000, RESULT_LIMIT=100000;
-const domMethods=new Set(['getElementById','querySelector','setAttribute','getAttribute','addEventListener']);
+type HostKind='document'|'element'|'context'|'other';
+const canvasMethods=new Set(Object.keys(CANVAS_METHODS));
+const canvasProps=new Set(Object.keys(CANVAS_PROPS));
+const canvasDimensions=new Set(['width','height']);
+const domMethods=new Set(['getElementById','querySelector','setAttribute','getAttribute','addEventListener','getContext']);
 const domProps=new Set(['textContent','id','className','value']);
 const docMethods=new Set(['getElementById','querySelector']);
-const attrPattern=/^(?:id|class|title|data-[\w-]+|aria-[\w-]+)$/i;
-const unsupported=new Set(['fetch','XMLHttpRequest','WebSocket','setTimeout','setInterval','clearTimeout','clearInterval','requestAnimationFrame','cancelAnimationFrame','document.createElement','canvas','getContext','eval','Function','globalThis','window','navigator','location','localStorage','sessionStorage','require','load','loadfile','dofile','os','io','debug','package','coroutine','task','web','_G','_ENV','Promise']);
+const attrPattern=/^(?:id|class|title|width|height|data-[\w-]+|aria-[\w-]+)$/i;
+const unsupported=new Set(['fetch','XMLHttpRequest','WebSocket','setTimeout','setInterval','clearTimeout','clearInterval','requestAnimationFrame','cancelAnimationFrame','document.createElement','eval','Function','globalThis','window','navigator','location','localStorage','sessionStorage','require','load','loadfile','dofile','os','io','debug','package','coroutine','task','web','_G','_ENV','Promise']);
 const luaGlobals=new Set(['document','print','tostring','tonumber','type','assert','error','math','string','table','utf8','pairs','ipairs','next','select']);
 const jsGlobals=new Set(['document','console','Math','JSON','Object','Array','String','Number','Boolean','Map','Set','Error','TypeError','RangeError','ReferenceError','parseInt','parseFloat','isNaN','isFinite','Infinity','NaN']);
 class ConversionError extends Error {
@@ -19,7 +24,23 @@ class ConversionError extends Error {
 }
 function fail(message:string,line=0):never{throw new ConversionError(message,line);}
 function literalLua(e:Expr|undefined){return e?.k==='string'?e.v:null;}
-function validateEvent(method:string,args:any[],line:number,lua:boolean){
+function hostMethod(kind:HostKind,method:string){return kind==='document'?docMethods.has(method):kind==='element'?domMethods.has(method)&&!docMethods.has(method):kind==='context'?canvasMethods.has(method):false;}
+function hostProperty(kind:HostKind,key:string){return kind==='element'?(domProps.has(key)||canvasDimensions.has(key)):kind==='context'?canvasProps.has(key):false;}
+function validateHostCall(kind:HostKind,method:string,args:any[],line:number,lua:boolean){
+  if(!hostMethod(kind,method)) fail('Método '+kind+' no convertible: '+method,line);
+  if(kind==='context'){
+    const spec=CANVAS_METHODS[method];if(args.length<spec.min||args.length>spec.max)fail('Canvas '+method+' requiere '+spec.min+(spec.min===spec.max?'':'–'+spec.max)+' argumentos',line);
+    for(let i=0;i<args.length;i++){
+      const x=args[i],literal=x?.k;
+      const actual=(lua?literal==='string':literal==='str')?'string':(lua?literal==='number':literal==='num')?'number':(lua?literal==='true'||literal==='false':literal==='bool')?'boolean':undefined;
+      const typed=method==='fill'||method==='clip'?'string':(method==='fillText'||method==='strokeText')&&i===0?'string':(method==='arc'&&i===5)||(method==='ellipse'&&i===7)?'boolean':'number';
+      if(actual&&actual!==typed)fail('Canvas '+method+': argumento '+(i+1)+' debe ser '+typed,line);
+      if(actual==='string'&&(method==='fill'||method==='clip')&&!['nonzero','evenodd'].includes(x.v))fail('Regla de relleno Canvas no incluida',line);
+    }
+    return;
+  }
+  if(method==='getContext'){const mode=lua?literalLua(args[0]):args[0]?.k==='str'?args[0].v:null;if(mode!=='2d'||args.length!==1)fail('Solo Canvas getContext("2d"), sin opciones, está incluido en la conversión',line);return;}
+
   if(method==='addEventListener'){
     const name=lua?literalLua(args[0]):args[0]?.k==='str'?args[0].v:null;
     const fn=args[1];
@@ -28,7 +49,7 @@ function validateEvent(method:string,args:any[],line:number,lua:boolean){
   }
   if(method==='getAttribute'||method==='setAttribute'){
     const attr=lua?literalLua(args[0]):args[0]?.k==='str'?args[0].v:null;
-    if(typeof attr!=='string'||!attrPattern.test(attr))fail('Atributos convertibles: id, class, title, data-* y aria-*',line);
+    if(typeof attr!=='string'||!attrPattern.test(attr))fail('Atributos convertibles: id, class, title, width/height de canvas, data-* y aria-*',line);
     if(args.length!==(method==='setAttribute'?2:1))fail('Número incorrecto de argumentos DOM',line);
   }
   if(docMethods.has(method)&&args.length!==1)fail('La consulta DOM requiere un único argumento',line);
@@ -37,7 +58,7 @@ function validateEvent(method:string,args:any[],line:number,lua:boolean){
 // Conservative lexical scope checker for Lua. No dynamic imports, global writes,
 // host capability names, or non-profile language constructions.
 function checkLua(ast:Stat[]){
-  type Kind='document'|'element'|'other';
+  type Kind=HostKind;
   const stack:Map<string,Kind>[]=[new Map([['document','document']])];
   const lookup=(name:string):Kind|undefined=>{
     for(let i=stack.length-1;i>=0;i--){const v=stack[i].get(name);if(v)return v;}
@@ -58,18 +79,16 @@ function checkLua(ast:Stat[]){
       case 'table':for(const v of e.items){if(v.key)expr(v.key,line);if(expr(v.value,line)!=='other')fail('No se guardan nodos DOM en tablas en este perfil',line);}return 'other';
       case 'index':{
         const k=expr(e.obj,line),key=literalLua(e.key);expr(e.key,line);
-        if(k==='document'||k==='element'&&(!key||!domProps.has(key)))fail('Propiedad DOM fuera del perfil: '+(key||'dinámica'),line);
+        if(k!=='other'&&(!key||!hostProperty(k,key)))fail('Propiedad DOM fuera del perfil: '+(key||'dinámica'),line);
         return 'other';
       }
       case 'method':{
         const k=expr(e.obj,line);
-        if(k==='document'||k==='element'){
-          if(k==='document'&&!docMethods.has(e.name)||k==='element'&&(!domMethods.has(e.name)||docMethods.has(e.name)))
-            fail('Método DOM no convertible: '+e.name,line);
-          validateEvent(e.name,e.args,line,true);
-        }else if(unsupported.has(e.name)||domMethods.has(e.name))fail('Receptor DOM no reconocido para '+e.name,line);
-        e.args.forEach(a=>expr(a,line));
-        return k==='document'?'element':'other';
+        if(k!=='other'){
+          validateHostCall(k,e.name,e.args,line,true);
+        }else if(unsupported.has(e.name)||domMethods.has(e.name)||canvasMethods.has(e.name))fail('Receptor DOM/Canvas no reconocido para '+e.name,line);
+        e.args.forEach(a=>{if(expr(a,line)!=='other')fail('Argumento de objeto DOM/Canvas no incluido',line);});
+        return k==='document'?'element':k==='element'&&e.name==='getContext'?'context':'other';
       }
       case 'call':{
         if(expr(e.fn,line)!=='other')fail('No se puede llamar a un nodo DOM',line);
@@ -119,23 +138,30 @@ function checkLua(ast:Stat[]){
 // JS AST preflight, plus lexically valid names from the actual upstream scope
 // analyzer. DOM aliases are intentionally limited to direct initializers.
 function checkJs(program:JProgram){
-  const declared=new Set<string>(),dom=new Set<string>();
+  const declared=new Set<string>(),hostKinds=new Map<string,HostKind>();
   const scan=(x:any,visit:(v:any)=>void)=>{
     if(!x||typeof x!=='object')return;
     if(Array.isArray(x)){x.forEach(v=>scan(v,visit));return;}
     visit(x);
     for(const [k,v] of Object.entries(x)){if(k!=='src'&&k!=='fuente')scan(v,visit);}
   };
-  const domExpr=(e:any):boolean=>!!e&&(
-    e.k==='name'&&(e.name==='document'||dom.has(e.name))||
-    e.k==='call'&&e.callee?.k==='member'&&e.callee.obj?.k==='name'&&e.callee.obj.name==='document'&&docMethods.has(e.callee.prop?.v)
-  );
+  const kindExpr=(e:any):HostKind=>{
+    if(!e)return 'other';
+    if(e.k==='name')return e.name==='document'?'document':hostKinds.get(e.name)||'other';
+    if(e.k==='paren')return kindExpr(e.e);
+    if(e.k==='call'&&e.callee?.k==='member'){
+      const receiver=kindExpr(e.callee.obj),method=e.callee.prop?.v;
+      if(receiver==='document'&&docMethods.has(method))return 'element';
+      if(receiver==='element'&&method==='getContext')return 'context';
+    }
+    return 'other';
+  };
   scan(program,x=>{
     if(x.k==='decl'){
       for(const d of x.decls){
         if(d.id.k!=='name')fail('Desestructuración no incluida en el perfil',x.line);
         const n=d.id.name;if(n==='document'||unsupported.has(n))fail('Nombre reservado en el perfil: '+n,x.line);
-        declared.add(n);if(domExpr(d.init)&&d.init.k==='call')dom.add(n);
+        declared.add(n);const kind=kindExpr(d.init);if(kind!=='other'){if(hostKinds.has(n)&&hostKinds.get(n)!==kind)fail('Alias DOM/Canvas ambiguo: '+n,x.line);hostKinds.set(n,kind);}
       }
     }
     if(x.k==='fn'){
@@ -154,20 +180,24 @@ function checkJs(program:JProgram){
     if(x.k==='fn'&&(x.async||x.generator||x.usaThis||x.usaArguments))fail('Funciones async, generadores, this o arguments no incluidos',x.line);
     if(x.k==='str'&&/[\uD800-\uDFFF]/.test(x.v))fail('Cadenas UTF-16 con sustitutos fuera del perfil',x.line);
     if(x.k==='tmpl'&&x.parts?.some((p:any)=>typeof p.s==='string'&&/[\uD800-\uDFFF]/.test(p.s)))fail('Plantillas UTF-16 con sustitutos fuera del perfil',x.line);
-    if(x.k==='member'&&domExpr(x.obj)){
-      const key=x.prop?.v;
-      if(x.computed||x.optional||typeof key!=='string')fail('Acceso DOM dinámico u opcional fuera del perfil',x.line);
-      const isDoc=x.obj.k==='name'&&x.obj.name==='document';
-      if(isDoc?!docMethods.has(key):!(domMethods.has(key)&&!docMethods.has(key)||domProps.has(key)))fail('Propiedad DOM no convertible: '+key,x.line);
+    if(x.k==='member'&&kindExpr(x.obj)!=='other'){
+      const key=x.prop?.v,kind=kindExpr(x.obj);
+      if(x.computed||x.optional||typeof key!=='string')fail('Acceso DOM/Canvas dinámico u opcional fuera del perfil',x.line);
+      if(!hostMethod(kind,key)&&!hostProperty(kind,key))fail('Propiedad DOM/Canvas no convertible: '+key,x.line);
     }
-    if(x.k==='call'&&x.callee?.k==='member'&&domMethods.has(x.callee.prop?.v)){
-      if(!domExpr(x.callee.obj)||x.optional||x.args.some((a:any)=>a.spread))fail('Llamada DOM no reconocida o con argumentos dinámicos',x.line);
-      validateEvent(x.callee.prop.v,x.args.map((a:any)=>a.e),x.line,false);
+    if(x.k==='call'&&x.callee?.k==='member'){
+      const kind=kindExpr(x.callee.obj),key=x.callee.prop?.v;
+      if(kind!=='other'||domMethods.has(key)||canvasMethods.has(key)){
+        if(kind==='other'||x.optional||x.args.some((a:any)=>a.spread))fail('Llamada DOM/Canvas no reconocida o con argumentos dinámicos',x.line);
+        const args=x.args.map((a:any)=>a.e);
+        validateHostCall(kind,key,args,x.line,false);
+        if(args.some((arg:any)=>kindExpr(arg)!=='other'))fail('Argumento de objeto DOM/Canvas no incluido',x.line);
+      }
     }
     if(x.k==='assign'||x.k==='upd'){
       const target=x.k==='assign'?x.target:x.e;
-      if(target?.k==='name'&&(!declared.has(target.name)||dom.has(target.name)))fail('Reasignación global o de nodo DOM no incluida: '+target.name,x.line);
-      if(target?.k==='member'&&domExpr(target.obj)&&(!domProps.has(target.prop?.v)||target.obj?.name==='document'))fail('Propiedad DOM no editable',x.line);
+      if(target?.k==='name'&&(!declared.has(target.name)||hostKinds.has(target.name)))fail('Reasignación global o de nodo DOM no incluida: '+target.name,x.line);
+      if(target?.k==='member'&&kindExpr(target.obj)!=='other'&&!hostProperty(kindExpr(target.obj),target.prop?.v))fail('Propiedad DOM no editable',x.line);
     }
     if(x.k==='new'||x.k==='this'||x.k==='super')fail('Construcción JavaScript no incluida',x.line);
   });
