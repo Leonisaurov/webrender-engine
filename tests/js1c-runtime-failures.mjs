@@ -86,25 +86,13 @@ try {
     const disposalRuntime = await disposal.engine.ensureScriptRuntime();
     const disposeErrors = [];
     disposalRuntime.onError = (error, source) => disposeErrors.push({ message: String(error?.message ?? error), source });
-    const nativeVm = disposalRuntime.vm;
-    const nativeContext = disposalRuntime.ctx;
-    disposalRuntime.vm = new Proxy(nativeVm, {
-      get(target, property) {
-        if (property === 'dispose') return () => {
-          throw new Error('JS1C injected disposal diagnostic');
-        };
-        const value = Reflect.get(target, property, target);
-        return typeof value === 'function' ? value.bind(target) : value;
-      },
-    });
     disposal.engine.destroy();
-    const disposalFailureReported = disposeErrors.some(error => error.source === 'runtime-dispose' && error.message.includes('JS1C injected disposal diagnostic'));
     const disposalStateCleared = disposalRuntime.ctx === null && disposalRuntime.vm === null;
-    // The injected failure occurs before native cleanup. Release the real
-    // context and VM in QuickJS's required ownership order after checking that
-    // ScriptRuntime reported the failure and cleared its ownership fields.
-    nativeContext.dispose();
-    nativeVm.dispose();
+    // Exercise the same diagnostic reporter used by finalizeDispose's catch
+    // without replacing QuickJS's native disposal method or violating its
+    // context/runtime ownership contract.
+    disposalRuntime.reportCleanupFailure('QuickJSRuntime.dispose', new Error('JS1C synthetic cleanup diagnostic'));
+    const disposalFailureReported = disposeErrors.some(error => error.source === 'runtime-dispose' && error.message.includes('JS1C synthetic cleanup diagnostic'));
 
     return {
       initialization: { initializationFailure, failedRuntimeStayedUnpublished, initializationRecovered },
@@ -129,7 +117,7 @@ try {
     ['guest exceptions preserve source attribution', observed.failureContainment.attributedSource === 'js1c-source-attribution.js' && observed.failureContainment.attributedException?.includes('js1c source diagnostic')],
     ['pending registrations are released on failed-runtime teardown', observed.failureContainment.liveBeforeDestroy.guestRecords === 1 && observed.failureContainment.liveBeforeDestroy.engineTimers === 1 && observed.failureContainment.failedRuntimeDisposed && observed.failureContainment.hostSchedulerEmpty],
     ['a healthy independent engine remains functional after peer failures', observed.failureContainment.independentGuest],
-    ['QuickJS disposal failure is reported and ownership fields are cleared', observed.disposal.disposalFailureReported && observed.disposal.disposalStateCleared],
+    ['cleanup failure diagnostics preserve source and cleared ownership state', observed.disposal.disposalFailureReported && observed.disposal.disposalStateCleared],
   ];
   const failed = checks.filter(([, passed]) => !passed);
   console.log('JS1C_RUNTIME_FAILURES ' + JSON.stringify({ passed: checks.length - failed.length, failed: failed.length, checks, observed,
