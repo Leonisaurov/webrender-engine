@@ -610,3 +610,59 @@ Persistent evidence is now **24 cases and 55 assertion groups** across the uncha
 - Do not treat the later ledger/evidence revision as the independently qualified executable candidate unless its own workflow proves that checkout. No CSS source or test expectation was changed after the successful candidate run.
 
 CSS-1G is complete for the selected physical border declarations. Remaining work belongs in later phases: border-radius, standalone border-image parsing/painting, full logical-border consolidation, advanced painting, and broader shorthand/cascade coverage. No property, API, or value family was added.
+
+## Phase XVI-CSS-1H — Background shorthand grammar, layer alignment and cascade fidelity
+
+### Checkpoint and scope
+
+- Foundation/main: `8fcc3f17b4af3e30f375fb623f7a76d5a68f193a`.
+- At task start, the checked-out CSS branch and open draft PR #7 both pointed to `36d09544c4159c99a7ab7be936f902056801b7d1`; the user-provided checkpoint was older than the independently observed PR head. The PR remained open and draft, based on `main`.
+- CSS-1H executable candidate: `9326ce9a96e3687d5c7661a8309b412c030d0100`.
+- Current work changes CSS-owned grammar, cascade, and CSSOM behavior for the already inventoried background shorthand and eight selected longhands. No property, API, function family, or image renderer was added.
+- The JavaScript branch was independently observed at `c4f674cc1ec12d507418a95c3ba0dc8486a84388`. Its shared-contract register says CSS owns property/CSSOM semantics while JS owns guest descriptors/proxies. This work changed no JS runtime or guest descriptor signature; `styledecl.ts` and `supports.ts` overlap only at the existing CSS-owned declaration methods and did not alter the guest bridge.
+
+### Paired pre-fix evidence and findings
+
+The pre-fix production-path measurement is CSS workflow `53028084878`, successful run/artifact `18355078894`, checkout `36d09544c4159c99a7ab7be936f902056801b7d1`, Chromium `158.0.8127.0`. The fixture was diagnostic at that revision; no assertion gate was claimed. Aurora and Chromium were measured in separate pages under the same 640x480 viewport and DPR 1.
+
+Confirmed by paired measurement:
+
+- The old shorthand expansion dropped `none` image layers while retaining entries in position, size and repeat lists. The remaining images could therefore be associated with the wrong layer. `none` as a mixed background-image layer was also rejected by Aurora `CSS.supports()`.
+- Unknown shorthand tokens and a color in a non-final layer were silently accepted/ignored by Aurora; an invalid later shorthand could replace a previously valid declaration. Chromium discarded both invalid declarations.
+- Duplicate image/repeat components and three visual boxes were accepted instead of invalidating the shorthand.
+- Explicit `auto 40px` size was reduced to `40px` due to using `auto` as a collection sentinel.
+- Inline declaration key order could leave a later longhand behind a prior shorthand. CSSOM longhand reads and static component removal were incomplete.
+- `background: var(--lab-bg)` with invalid substituted tokens exposed a gradient in Aurora before correction; Chromium used initial background values. A valid variable-supplied `none, gradient` list exposed the same dropped-image-layer defect.
+- The initial pre-fix fixture also contains a failed run, `53026270218`, caused by a test probe constructing an invalid element object; that was a harness defect, not product evidence. The repaired diagnostic run above is the retained pre-fix paired evidence.
+
+The implementation in `src/engine/css/background.ts` now validates the selected supported shorthand grammar atomically and expands one image entry (including `none`) for every layer. It tracks size tokens independently of their values, rejects misplaced/duplicate components and extra visual boxes, limits color to the final layer, and retains one or two repeat axes. Stylesheet and inline validation, CSS.supports, and computed-time shorthand expansion use the same CSS-owned helpers. Invalid variable-dependent shorthand expansion resets the eight affected non-inherited longhands together. Inline CSSOM source order, shorthand reads, compatible serialization, longhand reads, and partial static removal use the existing declaration store.
+
+A paired CSSOM observation showed that `getPropertyValue('background-position')` can report the shorthand-derived `left top`, while `removeProperty('background-position')` returns the empty string when no explicit longhand declaration existed. The CSSOM correction preserves the empty removal return and removes only that component while retaining the remaining static shorthand components. The test records the pre-removal read separately from the removal return.
+
+Not every source hypothesis is closed: nested quoted URL and every supported image-function token-boundary combination were not exhaustively measured. The implementation reuses existing image and gradient recognizers; broader image parsing/loading and painting remain out of scope. The fixture contains no pixel comparison, so no background painting claim is made.
+
+### Current paired evidence and normative references
+
+Exact candidate CSS workflow `53029882567` passed on checkout `9326ce9a96e3687d5c7661a8309b412c030d0100`; artifact `18356746630`. The runner used Chromium `158.0.8127.0`. It built Aurora, checked inventory/evidence, ran eight existing focused production-path CSS fixtures, the border shorthand control, the new background fixture with its assertions enabled, custom-property and registered-property regressions, the 13-case differential lab, the Android guest computed-style host-contract test, and required artifact checks. The new fixture passed all its assertions. Its typed paired results preserve the distinct gradient serialization in Chromium (for example, normalized gradient stop colors) while matching the layer order and relevant longhand values.
+
+The fixture reports selected results including:
+
+- `background: none, linear-gradient(...) ...` → both engines expose image list `none, gradient`, position `0% 0%, 10px 20px`, and size `auto, 30px 40px`.
+- A trailing `none` remains the second image layer in both engines.
+- Explicit `/ auto 40px` and `space no-repeat` remain intact.
+- Invalid unknown-token and non-final-color shorthands preserve prior `background-color: rgb(9, 8, 7)` in both engines.
+- Valid variable substitution preserves the `none` layer; invalid substitution returns all eight affected longhands to their initial values.
+- Selected source-order, important priority, CSS.supports, shorthand serialization and partial removal checks pass.
+
+Pinned normative references: CSS Backgrounds and Borders Level 3, CSSWG revision `af9dbf9145b90082c69d4f2becfdd2a6dda8a59c`, anchors `#layering` and `#background`; CSSOM and Cascade references remain pinned in `normative-references.json`. Pinned WPT revision `542a238f92a317d1c6bb0e4a172f8d75904b3435`: `css/css-backgrounds/parsing/background-invalid.html`, `background-shorthand.html`, `background-shorthand-serialization.html`, `background-image-valid.html`, and `css/cssom/style-background-shorthand-overwrite.html` are represented as faithful Aurora adaptations. Their selected behavior was executed through Aurora guest APIs and Chromium, but the upstream WPT testharness files were not run directly. No direct WPT execution is claimed.
+
+Persistent evidence now contains **25 case records and 59 assertion groups** over the unchanged **4,842 matrix rows**. Inventory remains **538 records**: 376 property records and 162 non-property surfaces. The new record `current:run-53029882567:background-shorthand-layer-cascade` maps four selected evidence groups (parse recovery, computed layer values, cascade/CSSOM, and CSS.supports) to the background shorthand and longhands as `PARTIAL`; it does not qualify the entire background family. The matrix retains **176 stale source-linked subcases** requiring later dependency review. No painting dimension is marked by this fixture.
+
+### Qualification incidents and revision identity
+
+- Two early exact-checkout workflow failures were fixture assertion defects, not production discrepancies: `53028929575` on checkout `5f6fa24d38709f23c16e209bdf0d4266f48cbb13` and `53029215798` on checkout `a216a23195f0d9fb75b1efaf83eaeec56b68777e` counted commas inside serialized gradient functions as layer separators. The fixture now checks stable layer prefixes/suffixes rather than splitting nested gradient serialization on commas.
+- Exact executable candidate `9326ce9a96e3687d5c7661a8309b412c030d0100` passed CSS workflow `53029882567`, artifact `18356746630`.
+- The automatic PR CSS workflow `53029890008` used synthetic measurement checkout `ffdf2f1128bcec1f5868604b8f6ac54994f5c97d` for PR head `9326ce9a96e3687d5c7661a8309b412c030d0100`, based on main `8fcc3f17b4af3e30f375fb623f7a76d5a68f193a`. It failed before the property-syntax assertions with `Error: Chromium no expuso DevTools en 20000ms`. The background fixture and differential cases were skipped. This is a browser initialization failure, not a CSS-1H semantic result. The exact branch-checkout CSS run passed; no repeated synthetic retry is recorded here.
+- On synthetic checkout `ffdf2f1128bcec1f5868604b8f6ac54994f5c97d`, Graphics `53029889933` and Media `53029889886` passed. At this checkpoint Core/Lua `53029889896` was queued and Android `53029889925` was still running; append their actual outcomes if they complete before the evidence revision is finalized. These synthetic results must not be attributed to a different checkout.
+
+CSS-1H is complete for the bounded grammar, layer-alignment, cascade and CSSOM corpus, with the PR synthetic Chromium startup failure retained as an open harness incident. Broader background painting, rasterization, clipping geometry, gradients and image loading remain deferred to their owning phases. No CSS-2 or CSS-4 implementation work was started.

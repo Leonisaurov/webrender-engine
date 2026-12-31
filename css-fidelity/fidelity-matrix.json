@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "sourceDigest": "00f3ba53238492b98aecfff15b5b03bec7e45f95bdf02c45412eac56a7b0cc81",
-  "evidenceCaseCount": 24,
-  "assertionCount": 55,
+  "evidenceCaseCount": 25,
+  "assertionCount": 59,
   "dimensions": [
     "parse-validation",
     "css-supports",
@@ -3361,8 +3361,42 @@
     {
       "inventoryId": "canonical-longhand:background-attachment",
       "dimension": "cascade-precedence",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "background-shorthand.cascade-cssom",
+          "caseId": "current:run-53029882567:background-shorthand-layer-cascade",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "laterLonghandColor": "rgb(4, 5, 6)",
+            "laterShorthandColor": "rgba(0, 0, 0, 0)",
+            "importantColor": "rgb(4, 5, 6)",
+            "removeDerivedPositionReturn": "",
+            "remainingPosition": ""
+          },
+          "observed": {
+            "aurora": {
+              "laterLonghandColor": "rgb(4, 5, 6)",
+              "laterShorthandColor": "rgba(0, 0, 0, 0)",
+              "importantColor": "rgb(4, 5, 6)",
+              "removeDerivedPositionReturn": "",
+              "remainingPosition": ""
+            },
+            "chromium": {
+              "laterLonghandColor": "rgb(4, 5, 6)",
+              "laterShorthandColor": "rgba(0, 0, 0, 0)",
+              "importantColor": "rgb(4, 5, 6)",
+              "removeDerivedPositionReturn": "",
+              "remainingPosition": ""
+            }
+          },
+          "limitations": [
+            "Static shorthand removal only; deferred-var shorthand serialization remains unsynthesized."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -3370,8 +3404,51 @@
     {
       "inventoryId": "canonical-longhand:background-attachment",
       "dimension": "computed-value",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "background-shorthand.layer-values",
+          "caseId": "current:run-53029882567:background-shorthand-layer-cascade",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "noneGradient": {
+              "image": "none, linear-gradient(red, blue)",
+              "position": "0% 0%, 10px 20px",
+              "size": "auto, 30px 40px"
+            },
+            "explicitAutoSize": "auto 40px",
+            "validVarKeepsNoneLayer": true,
+            "invalidVarInitializesAllBackgroundLonghands": true
+          },
+          "observed": {
+            "aurora": {
+              "noneGradient": {
+                "image": "none, linear-gradient(red, blue)",
+                "position": "0% 0%, 10px 20px",
+                "size": "auto, 30px 40px"
+              },
+              "explicitAutoSize": "auto 40px",
+              "validVarKeepsNoneLayer": true,
+              "invalidVarInitializesAllBackgroundLonghands": true
+            },
+            "chromium": {
+              "noneGradient": {
+                "image": "none, linear-gradient(rgb(255, 0, 0), rgb(0, 0, 255))",
+                "position": "0% 0%, 10px 20px",
+                "size": "auto, 30px 40px"
+              },
+              "explicitAutoSize": "auto 40px",
+              "validVarKeepsNoneLayer": true,
+              "invalidVarInitializesAllBackgroundLonghands": true
+            }
+          },
+          "limitations": [
+            "Only selected layer/value cases; no generalized paint or image loading conformance."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -3379,8 +3456,42 @@
     {
       "inventoryId": "canonical-longhand:background-attachment",
       "dimension": "css-supports",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "background-shorthand.css-supports",
+          "caseId": "current:run-53029882567:background-shorthand-layer-cascade",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "mixedNoneImage": true,
+            "validTwoAxisRepeat": true,
+            "duplicateRepeat": false,
+            "unknownToken": false,
+            "nonFinalColor": false
+          },
+          "observed": {
+            "aurora": {
+              "mixedNoneImage": true,
+              "validTwoAxisRepeat": true,
+              "duplicateRepeat": false,
+              "unknownToken": false,
+              "nonFinalColor": false
+            },
+            "chromium": {
+              "mixedNoneImage": true,
+              "validTwoAxisRepeat": true,
+              "duplicateRepeat": false,
+              "unknownToken": false,
+              "nonFinalColor": false
+            }
+          },
+          "limitations": [
+            "Does not qualify all supported background longhand grammars."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -3433,8 +3544,39 @@
     {
       "inventoryId": "canonical-longhand:background-attachment",
       "dimension": "parse-validation",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "background-shorthand.parse-recovery",
+          "caseId": "current:run-53029882567:background-shorthand-layer-cascade",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "rejectInvalid": [
+              "unknown token",
+              "duplicate image",
+              "duplicate repeat",
+              "third visual box",
+              "non-final color"
+            ],
+            "preservePrior": "background-color: rgb(9, 8, 7)"
+          },
+          "observed": {
+            "aurora": {
+              "invalidCasesRejected": true,
+              "priorColor": "rgb(9, 8, 7)"
+            },
+            "chromium": {
+              "invalidCasesRejected": true,
+              "priorColor": "rgb(9, 8, 7)"
+            }
+          },
+          "limitations": [
+            "Bounded existing grammar cases; no claim over the full background image or position grammar."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -3523,8 +3665,42 @@
     {
       "inventoryId": "canonical-longhand:background-clip",
       "dimension": "cascade-precedence",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "background-shorthand.cascade-cssom",
+          "caseId": "current:run-53029882567:background-shorthand-layer-cascade",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "laterLonghandColor": "rgb(4, 5, 6)",
+            "laterShorthandColor": "rgba(0, 0, 0, 0)",
+            "importantColor": "rgb(4, 5, 6)",
+            "removeDerivedPositionReturn": "",
+            "remainingPosition": ""
+          },
+          "observed": {
+            "aurora": {
+              "laterLonghandColor": "rgb(4, 5, 6)",
+              "laterShorthandColor": "rgba(0, 0, 0, 0)",
+              "importantColor": "rgb(4, 5, 6)",
+              "removeDerivedPositionReturn": "",
+              "remainingPosition": ""
+            },
+            "chromium": {
+              "laterLonghandColor": "rgb(4, 5, 6)",
+              "laterShorthandColor": "rgba(0, 0, 0, 0)",
+              "importantColor": "rgb(4, 5, 6)",
+              "removeDerivedPositionReturn": "",
+              "remainingPosition": ""
+            }
+          },
+          "limitations": [
+            "Static shorthand removal only; deferred-var shorthand serialization remains unsynthesized."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -3532,8 +3708,51 @@
     {
       "inventoryId": "canonical-longhand:background-clip",
       "dimension": "computed-value",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "background-shorthand.layer-values",
+          "caseId": "current:run-53029882567:background-shorthand-layer-cascade",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "noneGradient": {
+              "image": "none, linear-gradient(red, blue)",
+              "position": "0% 0%, 10px 20px",
+              "size": "auto, 30px 40px"
+            },
+            "explicitAutoSize": "auto 40px",
+            "validVarKeepsNoneLayer": true,
+            "invalidVarInitializesAllBackgroundLonghands": true
+          },
+          "observed": {
+            "aurora": {
+              "noneGradient": {
+                "image": "none, linear-gradient(red, blue)",
+                "position": "0% 0%, 10px 20px",
+                "size": "auto, 30px 40px"
+              },
+              "explicitAutoSize": "auto 40px",
+              "validVarKeepsNoneLayer": true,
+              "invalidVarInitializesAllBackgroundLonghands": true
+            },
+            "chromium": {
+              "noneGradient": {
+                "image": "none, linear-gradient(rgb(255, 0, 0), rgb(0, 0, 255))",
+                "position": "0% 0%, 10px 20px",
+                "size": "auto, 30px 40px"
+              },
+              "explicitAutoSize": "auto 40px",
+              "validVarKeepsNoneLayer": true,
+              "invalidVarInitializesAllBackgroundLonghands": true
+            }
+          },
+          "limitations": [
+            "Only selected layer/value cases; no generalized paint or image loading conformance."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -3541,8 +3760,42 @@
     {
       "inventoryId": "canonical-longhand:background-clip",
       "dimension": "css-supports",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "background-shorthand.css-supports",
+          "caseId": "current:run-53029882567:background-shorthand-layer-cascade",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "mixedNoneImage": true,
+            "validTwoAxisRepeat": true,
+            "duplicateRepeat": false,
+            "unknownToken": false,
+            "nonFinalColor": false
+          },
+          "observed": {
+            "aurora": {
+              "mixedNoneImage": true,
+              "validTwoAxisRepeat": true,
+              "duplicateRepeat": false,
+              "unknownToken": false,
+              "nonFinalColor": false
+            },
+            "chromium": {
+              "mixedNoneImage": true,
+              "validTwoAxisRepeat": true,
+              "duplicateRepeat": false,
+              "unknownToken": false,
+              "nonFinalColor": false
+            }
+          },
+          "limitations": [
+            "Does not qualify all supported background longhand grammars."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -3595,8 +3848,39 @@
     {
       "inventoryId": "canonical-longhand:background-clip",
       "dimension": "parse-validation",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "background-shorthand.parse-recovery",
+          "caseId": "current:run-53029882567:background-shorthand-layer-cascade",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "rejectInvalid": [
+              "unknown token",
+              "duplicate image",
+              "duplicate repeat",
+              "third visual box",
+              "non-final color"
+            ],
+            "preservePrior": "background-color: rgb(9, 8, 7)"
+          },
+          "observed": {
+            "aurora": {
+              "invalidCasesRejected": true,
+              "priorColor": "rgb(9, 8, 7)"
+            },
+            "chromium": {
+              "invalidCasesRejected": true,
+              "priorColor": "rgb(9, 8, 7)"
+            }
+          },
+          "limitations": [
+            "Bounded existing grammar cases; no claim over the full background image or position grammar."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -3604,8 +3888,42 @@
     {
       "inventoryId": "canonical-longhand:background-color",
       "dimension": "cascade-precedence",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "background-shorthand.cascade-cssom",
+          "caseId": "current:run-53029882567:background-shorthand-layer-cascade",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "laterLonghandColor": "rgb(4, 5, 6)",
+            "laterShorthandColor": "rgba(0, 0, 0, 0)",
+            "importantColor": "rgb(4, 5, 6)",
+            "removeDerivedPositionReturn": "",
+            "remainingPosition": ""
+          },
+          "observed": {
+            "aurora": {
+              "laterLonghandColor": "rgb(4, 5, 6)",
+              "laterShorthandColor": "rgba(0, 0, 0, 0)",
+              "importantColor": "rgb(4, 5, 6)",
+              "removeDerivedPositionReturn": "",
+              "remainingPosition": ""
+            },
+            "chromium": {
+              "laterLonghandColor": "rgb(4, 5, 6)",
+              "laterShorthandColor": "rgba(0, 0, 0, 0)",
+              "importantColor": "rgb(4, 5, 6)",
+              "removeDerivedPositionReturn": "",
+              "remainingPosition": ""
+            }
+          },
+          "limitations": [
+            "Static shorthand removal only; deferred-var shorthand serialization remains unsynthesized."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -3613,8 +3931,51 @@
     {
       "inventoryId": "canonical-longhand:background-color",
       "dimension": "computed-value",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "background-shorthand.layer-values",
+          "caseId": "current:run-53029882567:background-shorthand-layer-cascade",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "noneGradient": {
+              "image": "none, linear-gradient(red, blue)",
+              "position": "0% 0%, 10px 20px",
+              "size": "auto, 30px 40px"
+            },
+            "explicitAutoSize": "auto 40px",
+            "validVarKeepsNoneLayer": true,
+            "invalidVarInitializesAllBackgroundLonghands": true
+          },
+          "observed": {
+            "aurora": {
+              "noneGradient": {
+                "image": "none, linear-gradient(red, blue)",
+                "position": "0% 0%, 10px 20px",
+                "size": "auto, 30px 40px"
+              },
+              "explicitAutoSize": "auto 40px",
+              "validVarKeepsNoneLayer": true,
+              "invalidVarInitializesAllBackgroundLonghands": true
+            },
+            "chromium": {
+              "noneGradient": {
+                "image": "none, linear-gradient(rgb(255, 0, 0), rgb(0, 0, 255))",
+                "position": "0% 0%, 10px 20px",
+                "size": "auto, 30px 40px"
+              },
+              "explicitAutoSize": "auto 40px",
+              "validVarKeepsNoneLayer": true,
+              "invalidVarInitializesAllBackgroundLonghands": true
+            }
+          },
+          "limitations": [
+            "Only selected layer/value cases; no generalized paint or image loading conformance."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -3622,8 +3983,42 @@
     {
       "inventoryId": "canonical-longhand:background-color",
       "dimension": "css-supports",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "background-shorthand.css-supports",
+          "caseId": "current:run-53029882567:background-shorthand-layer-cascade",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "mixedNoneImage": true,
+            "validTwoAxisRepeat": true,
+            "duplicateRepeat": false,
+            "unknownToken": false,
+            "nonFinalColor": false
+          },
+          "observed": {
+            "aurora": {
+              "mixedNoneImage": true,
+              "validTwoAxisRepeat": true,
+              "duplicateRepeat": false,
+              "unknownToken": false,
+              "nonFinalColor": false
+            },
+            "chromium": {
+              "mixedNoneImage": true,
+              "validTwoAxisRepeat": true,
+              "duplicateRepeat": false,
+              "unknownToken": false,
+              "nonFinalColor": false
+            }
+          },
+          "limitations": [
+            "Does not qualify all supported background longhand grammars."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -3676,8 +4071,39 @@
     {
       "inventoryId": "canonical-longhand:background-color",
       "dimension": "parse-validation",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "background-shorthand.parse-recovery",
+          "caseId": "current:run-53029882567:background-shorthand-layer-cascade",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "rejectInvalid": [
+              "unknown token",
+              "duplicate image",
+              "duplicate repeat",
+              "third visual box",
+              "non-final color"
+            ],
+            "preservePrior": "background-color: rgb(9, 8, 7)"
+          },
+          "observed": {
+            "aurora": {
+              "invalidCasesRejected": true,
+              "priorColor": "rgb(9, 8, 7)"
+            },
+            "chromium": {
+              "invalidCasesRejected": true,
+              "priorColor": "rgb(9, 8, 7)"
+            }
+          },
+          "limitations": [
+            "Bounded existing grammar cases; no claim over the full background image or position grammar."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -3685,8 +4111,42 @@
     {
       "inventoryId": "canonical-longhand:background-image",
       "dimension": "cascade-precedence",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "background-shorthand.cascade-cssom",
+          "caseId": "current:run-53029882567:background-shorthand-layer-cascade",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "laterLonghandColor": "rgb(4, 5, 6)",
+            "laterShorthandColor": "rgba(0, 0, 0, 0)",
+            "importantColor": "rgb(4, 5, 6)",
+            "removeDerivedPositionReturn": "",
+            "remainingPosition": ""
+          },
+          "observed": {
+            "aurora": {
+              "laterLonghandColor": "rgb(4, 5, 6)",
+              "laterShorthandColor": "rgba(0, 0, 0, 0)",
+              "importantColor": "rgb(4, 5, 6)",
+              "removeDerivedPositionReturn": "",
+              "remainingPosition": ""
+            },
+            "chromium": {
+              "laterLonghandColor": "rgb(4, 5, 6)",
+              "laterShorthandColor": "rgba(0, 0, 0, 0)",
+              "importantColor": "rgb(4, 5, 6)",
+              "removeDerivedPositionReturn": "",
+              "remainingPosition": ""
+            }
+          },
+          "limitations": [
+            "Static shorthand removal only; deferred-var shorthand serialization remains unsynthesized."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -3694,8 +4154,51 @@
     {
       "inventoryId": "canonical-longhand:background-image",
       "dimension": "computed-value",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "background-shorthand.layer-values",
+          "caseId": "current:run-53029882567:background-shorthand-layer-cascade",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "noneGradient": {
+              "image": "none, linear-gradient(red, blue)",
+              "position": "0% 0%, 10px 20px",
+              "size": "auto, 30px 40px"
+            },
+            "explicitAutoSize": "auto 40px",
+            "validVarKeepsNoneLayer": true,
+            "invalidVarInitializesAllBackgroundLonghands": true
+          },
+          "observed": {
+            "aurora": {
+              "noneGradient": {
+                "image": "none, linear-gradient(red, blue)",
+                "position": "0% 0%, 10px 20px",
+                "size": "auto, 30px 40px"
+              },
+              "explicitAutoSize": "auto 40px",
+              "validVarKeepsNoneLayer": true,
+              "invalidVarInitializesAllBackgroundLonghands": true
+            },
+            "chromium": {
+              "noneGradient": {
+                "image": "none, linear-gradient(rgb(255, 0, 0), rgb(0, 0, 255))",
+                "position": "0% 0%, 10px 20px",
+                "size": "auto, 30px 40px"
+              },
+              "explicitAutoSize": "auto 40px",
+              "validVarKeepsNoneLayer": true,
+              "invalidVarInitializesAllBackgroundLonghands": true
+            }
+          },
+          "limitations": [
+            "Only selected layer/value cases; no generalized paint or image loading conformance."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -3703,8 +4206,42 @@
     {
       "inventoryId": "canonical-longhand:background-image",
       "dimension": "css-supports",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "background-shorthand.css-supports",
+          "caseId": "current:run-53029882567:background-shorthand-layer-cascade",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "mixedNoneImage": true,
+            "validTwoAxisRepeat": true,
+            "duplicateRepeat": false,
+            "unknownToken": false,
+            "nonFinalColor": false
+          },
+          "observed": {
+            "aurora": {
+              "mixedNoneImage": true,
+              "validTwoAxisRepeat": true,
+              "duplicateRepeat": false,
+              "unknownToken": false,
+              "nonFinalColor": false
+            },
+            "chromium": {
+              "mixedNoneImage": true,
+              "validTwoAxisRepeat": true,
+              "duplicateRepeat": false,
+              "unknownToken": false,
+              "nonFinalColor": false
+            }
+          },
+          "limitations": [
+            "Does not qualify all supported background longhand grammars."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -3757,8 +4294,39 @@
     {
       "inventoryId": "canonical-longhand:background-image",
       "dimension": "parse-validation",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "background-shorthand.parse-recovery",
+          "caseId": "current:run-53029882567:background-shorthand-layer-cascade",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "rejectInvalid": [
+              "unknown token",
+              "duplicate image",
+              "duplicate repeat",
+              "third visual box",
+              "non-final color"
+            ],
+            "preservePrior": "background-color: rgb(9, 8, 7)"
+          },
+          "observed": {
+            "aurora": {
+              "invalidCasesRejected": true,
+              "priorColor": "rgb(9, 8, 7)"
+            },
+            "chromium": {
+              "invalidCasesRejected": true,
+              "priorColor": "rgb(9, 8, 7)"
+            }
+          },
+          "limitations": [
+            "Bounded existing grammar cases; no claim over the full background image or position grammar."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -3766,8 +4334,42 @@
     {
       "inventoryId": "canonical-longhand:background-origin",
       "dimension": "cascade-precedence",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "background-shorthand.cascade-cssom",
+          "caseId": "current:run-53029882567:background-shorthand-layer-cascade",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "laterLonghandColor": "rgb(4, 5, 6)",
+            "laterShorthandColor": "rgba(0, 0, 0, 0)",
+            "importantColor": "rgb(4, 5, 6)",
+            "removeDerivedPositionReturn": "",
+            "remainingPosition": ""
+          },
+          "observed": {
+            "aurora": {
+              "laterLonghandColor": "rgb(4, 5, 6)",
+              "laterShorthandColor": "rgba(0, 0, 0, 0)",
+              "importantColor": "rgb(4, 5, 6)",
+              "removeDerivedPositionReturn": "",
+              "remainingPosition": ""
+            },
+            "chromium": {
+              "laterLonghandColor": "rgb(4, 5, 6)",
+              "laterShorthandColor": "rgba(0, 0, 0, 0)",
+              "importantColor": "rgb(4, 5, 6)",
+              "removeDerivedPositionReturn": "",
+              "remainingPosition": ""
+            }
+          },
+          "limitations": [
+            "Static shorthand removal only; deferred-var shorthand serialization remains unsynthesized."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -3775,8 +4377,51 @@
     {
       "inventoryId": "canonical-longhand:background-origin",
       "dimension": "computed-value",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "background-shorthand.layer-values",
+          "caseId": "current:run-53029882567:background-shorthand-layer-cascade",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "noneGradient": {
+              "image": "none, linear-gradient(red, blue)",
+              "position": "0% 0%, 10px 20px",
+              "size": "auto, 30px 40px"
+            },
+            "explicitAutoSize": "auto 40px",
+            "validVarKeepsNoneLayer": true,
+            "invalidVarInitializesAllBackgroundLonghands": true
+          },
+          "observed": {
+            "aurora": {
+              "noneGradient": {
+                "image": "none, linear-gradient(red, blue)",
+                "position": "0% 0%, 10px 20px",
+                "size": "auto, 30px 40px"
+              },
+              "explicitAutoSize": "auto 40px",
+              "validVarKeepsNoneLayer": true,
+              "invalidVarInitializesAllBackgroundLonghands": true
+            },
+            "chromium": {
+              "noneGradient": {
+                "image": "none, linear-gradient(rgb(255, 0, 0), rgb(0, 0, 255))",
+                "position": "0% 0%, 10px 20px",
+                "size": "auto, 30px 40px"
+              },
+              "explicitAutoSize": "auto 40px",
+              "validVarKeepsNoneLayer": true,
+              "invalidVarInitializesAllBackgroundLonghands": true
+            }
+          },
+          "limitations": [
+            "Only selected layer/value cases; no generalized paint or image loading conformance."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -3784,8 +4429,42 @@
     {
       "inventoryId": "canonical-longhand:background-origin",
       "dimension": "css-supports",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "background-shorthand.css-supports",
+          "caseId": "current:run-53029882567:background-shorthand-layer-cascade",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "mixedNoneImage": true,
+            "validTwoAxisRepeat": true,
+            "duplicateRepeat": false,
+            "unknownToken": false,
+            "nonFinalColor": false
+          },
+          "observed": {
+            "aurora": {
+              "mixedNoneImage": true,
+              "validTwoAxisRepeat": true,
+              "duplicateRepeat": false,
+              "unknownToken": false,
+              "nonFinalColor": false
+            },
+            "chromium": {
+              "mixedNoneImage": true,
+              "validTwoAxisRepeat": true,
+              "duplicateRepeat": false,
+              "unknownToken": false,
+              "nonFinalColor": false
+            }
+          },
+          "limitations": [
+            "Does not qualify all supported background longhand grammars."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -3838,8 +4517,39 @@
     {
       "inventoryId": "canonical-longhand:background-origin",
       "dimension": "parse-validation",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "background-shorthand.parse-recovery",
+          "caseId": "current:run-53029882567:background-shorthand-layer-cascade",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "rejectInvalid": [
+              "unknown token",
+              "duplicate image",
+              "duplicate repeat",
+              "third visual box",
+              "non-final color"
+            ],
+            "preservePrior": "background-color: rgb(9, 8, 7)"
+          },
+          "observed": {
+            "aurora": {
+              "invalidCasesRejected": true,
+              "priorColor": "rgb(9, 8, 7)"
+            },
+            "chromium": {
+              "invalidCasesRejected": true,
+              "priorColor": "rgb(9, 8, 7)"
+            }
+          },
+          "limitations": [
+            "Bounded existing grammar cases; no claim over the full background image or position grammar."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -3847,8 +4557,42 @@
     {
       "inventoryId": "canonical-longhand:background-position",
       "dimension": "cascade-precedence",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "background-shorthand.cascade-cssom",
+          "caseId": "current:run-53029882567:background-shorthand-layer-cascade",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "laterLonghandColor": "rgb(4, 5, 6)",
+            "laterShorthandColor": "rgba(0, 0, 0, 0)",
+            "importantColor": "rgb(4, 5, 6)",
+            "removeDerivedPositionReturn": "",
+            "remainingPosition": ""
+          },
+          "observed": {
+            "aurora": {
+              "laterLonghandColor": "rgb(4, 5, 6)",
+              "laterShorthandColor": "rgba(0, 0, 0, 0)",
+              "importantColor": "rgb(4, 5, 6)",
+              "removeDerivedPositionReturn": "",
+              "remainingPosition": ""
+            },
+            "chromium": {
+              "laterLonghandColor": "rgb(4, 5, 6)",
+              "laterShorthandColor": "rgba(0, 0, 0, 0)",
+              "importantColor": "rgb(4, 5, 6)",
+              "removeDerivedPositionReturn": "",
+              "remainingPosition": ""
+            }
+          },
+          "limitations": [
+            "Static shorthand removal only; deferred-var shorthand serialization remains unsynthesized."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -3856,8 +4600,51 @@
     {
       "inventoryId": "canonical-longhand:background-position",
       "dimension": "computed-value",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "background-shorthand.layer-values",
+          "caseId": "current:run-53029882567:background-shorthand-layer-cascade",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "noneGradient": {
+              "image": "none, linear-gradient(red, blue)",
+              "position": "0% 0%, 10px 20px",
+              "size": "auto, 30px 40px"
+            },
+            "explicitAutoSize": "auto 40px",
+            "validVarKeepsNoneLayer": true,
+            "invalidVarInitializesAllBackgroundLonghands": true
+          },
+          "observed": {
+            "aurora": {
+              "noneGradient": {
+                "image": "none, linear-gradient(red, blue)",
+                "position": "0% 0%, 10px 20px",
+                "size": "auto, 30px 40px"
+              },
+              "explicitAutoSize": "auto 40px",
+              "validVarKeepsNoneLayer": true,
+              "invalidVarInitializesAllBackgroundLonghands": true
+            },
+            "chromium": {
+              "noneGradient": {
+                "image": "none, linear-gradient(rgb(255, 0, 0), rgb(0, 0, 255))",
+                "position": "0% 0%, 10px 20px",
+                "size": "auto, 30px 40px"
+              },
+              "explicitAutoSize": "auto 40px",
+              "validVarKeepsNoneLayer": true,
+              "invalidVarInitializesAllBackgroundLonghands": true
+            }
+          },
+          "limitations": [
+            "Only selected layer/value cases; no generalized paint or image loading conformance."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -3865,8 +4652,42 @@
     {
       "inventoryId": "canonical-longhand:background-position",
       "dimension": "css-supports",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "background-shorthand.css-supports",
+          "caseId": "current:run-53029882567:background-shorthand-layer-cascade",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "mixedNoneImage": true,
+            "validTwoAxisRepeat": true,
+            "duplicateRepeat": false,
+            "unknownToken": false,
+            "nonFinalColor": false
+          },
+          "observed": {
+            "aurora": {
+              "mixedNoneImage": true,
+              "validTwoAxisRepeat": true,
+              "duplicateRepeat": false,
+              "unknownToken": false,
+              "nonFinalColor": false
+            },
+            "chromium": {
+              "mixedNoneImage": true,
+              "validTwoAxisRepeat": true,
+              "duplicateRepeat": false,
+              "unknownToken": false,
+              "nonFinalColor": false
+            }
+          },
+          "limitations": [
+            "Does not qualify all supported background longhand grammars."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -3919,8 +4740,39 @@
     {
       "inventoryId": "canonical-longhand:background-position",
       "dimension": "parse-validation",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "background-shorthand.parse-recovery",
+          "caseId": "current:run-53029882567:background-shorthand-layer-cascade",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "rejectInvalid": [
+              "unknown token",
+              "duplicate image",
+              "duplicate repeat",
+              "third visual box",
+              "non-final color"
+            ],
+            "preservePrior": "background-color: rgb(9, 8, 7)"
+          },
+          "observed": {
+            "aurora": {
+              "invalidCasesRejected": true,
+              "priorColor": "rgb(9, 8, 7)"
+            },
+            "chromium": {
+              "invalidCasesRejected": true,
+              "priorColor": "rgb(9, 8, 7)"
+            }
+          },
+          "limitations": [
+            "Bounded existing grammar cases; no claim over the full background image or position grammar."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -3928,8 +4780,42 @@
     {
       "inventoryId": "canonical-longhand:background-repeat",
       "dimension": "cascade-precedence",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "background-shorthand.cascade-cssom",
+          "caseId": "current:run-53029882567:background-shorthand-layer-cascade",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "laterLonghandColor": "rgb(4, 5, 6)",
+            "laterShorthandColor": "rgba(0, 0, 0, 0)",
+            "importantColor": "rgb(4, 5, 6)",
+            "removeDerivedPositionReturn": "",
+            "remainingPosition": ""
+          },
+          "observed": {
+            "aurora": {
+              "laterLonghandColor": "rgb(4, 5, 6)",
+              "laterShorthandColor": "rgba(0, 0, 0, 0)",
+              "importantColor": "rgb(4, 5, 6)",
+              "removeDerivedPositionReturn": "",
+              "remainingPosition": ""
+            },
+            "chromium": {
+              "laterLonghandColor": "rgb(4, 5, 6)",
+              "laterShorthandColor": "rgba(0, 0, 0, 0)",
+              "importantColor": "rgb(4, 5, 6)",
+              "removeDerivedPositionReturn": "",
+              "remainingPosition": ""
+            }
+          },
+          "limitations": [
+            "Static shorthand removal only; deferred-var shorthand serialization remains unsynthesized."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -3937,8 +4823,51 @@
     {
       "inventoryId": "canonical-longhand:background-repeat",
       "dimension": "computed-value",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "background-shorthand.layer-values",
+          "caseId": "current:run-53029882567:background-shorthand-layer-cascade",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "noneGradient": {
+              "image": "none, linear-gradient(red, blue)",
+              "position": "0% 0%, 10px 20px",
+              "size": "auto, 30px 40px"
+            },
+            "explicitAutoSize": "auto 40px",
+            "validVarKeepsNoneLayer": true,
+            "invalidVarInitializesAllBackgroundLonghands": true
+          },
+          "observed": {
+            "aurora": {
+              "noneGradient": {
+                "image": "none, linear-gradient(red, blue)",
+                "position": "0% 0%, 10px 20px",
+                "size": "auto, 30px 40px"
+              },
+              "explicitAutoSize": "auto 40px",
+              "validVarKeepsNoneLayer": true,
+              "invalidVarInitializesAllBackgroundLonghands": true
+            },
+            "chromium": {
+              "noneGradient": {
+                "image": "none, linear-gradient(rgb(255, 0, 0), rgb(0, 0, 255))",
+                "position": "0% 0%, 10px 20px",
+                "size": "auto, 30px 40px"
+              },
+              "explicitAutoSize": "auto 40px",
+              "validVarKeepsNoneLayer": true,
+              "invalidVarInitializesAllBackgroundLonghands": true
+            }
+          },
+          "limitations": [
+            "Only selected layer/value cases; no generalized paint or image loading conformance."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -3946,8 +4875,42 @@
     {
       "inventoryId": "canonical-longhand:background-repeat",
       "dimension": "css-supports",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "background-shorthand.css-supports",
+          "caseId": "current:run-53029882567:background-shorthand-layer-cascade",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "mixedNoneImage": true,
+            "validTwoAxisRepeat": true,
+            "duplicateRepeat": false,
+            "unknownToken": false,
+            "nonFinalColor": false
+          },
+          "observed": {
+            "aurora": {
+              "mixedNoneImage": true,
+              "validTwoAxisRepeat": true,
+              "duplicateRepeat": false,
+              "unknownToken": false,
+              "nonFinalColor": false
+            },
+            "chromium": {
+              "mixedNoneImage": true,
+              "validTwoAxisRepeat": true,
+              "duplicateRepeat": false,
+              "unknownToken": false,
+              "nonFinalColor": false
+            }
+          },
+          "limitations": [
+            "Does not qualify all supported background longhand grammars."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -4000,8 +4963,39 @@
     {
       "inventoryId": "canonical-longhand:background-repeat",
       "dimension": "parse-validation",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "background-shorthand.parse-recovery",
+          "caseId": "current:run-53029882567:background-shorthand-layer-cascade",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "rejectInvalid": [
+              "unknown token",
+              "duplicate image",
+              "duplicate repeat",
+              "third visual box",
+              "non-final color"
+            ],
+            "preservePrior": "background-color: rgb(9, 8, 7)"
+          },
+          "observed": {
+            "aurora": {
+              "invalidCasesRejected": true,
+              "priorColor": "rgb(9, 8, 7)"
+            },
+            "chromium": {
+              "invalidCasesRejected": true,
+              "priorColor": "rgb(9, 8, 7)"
+            }
+          },
+          "limitations": [
+            "Bounded existing grammar cases; no claim over the full background image or position grammar."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -4009,8 +5003,42 @@
     {
       "inventoryId": "canonical-longhand:background-size",
       "dimension": "cascade-precedence",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "background-shorthand.cascade-cssom",
+          "caseId": "current:run-53029882567:background-shorthand-layer-cascade",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "laterLonghandColor": "rgb(4, 5, 6)",
+            "laterShorthandColor": "rgba(0, 0, 0, 0)",
+            "importantColor": "rgb(4, 5, 6)",
+            "removeDerivedPositionReturn": "",
+            "remainingPosition": ""
+          },
+          "observed": {
+            "aurora": {
+              "laterLonghandColor": "rgb(4, 5, 6)",
+              "laterShorthandColor": "rgba(0, 0, 0, 0)",
+              "importantColor": "rgb(4, 5, 6)",
+              "removeDerivedPositionReturn": "",
+              "remainingPosition": ""
+            },
+            "chromium": {
+              "laterLonghandColor": "rgb(4, 5, 6)",
+              "laterShorthandColor": "rgba(0, 0, 0, 0)",
+              "importantColor": "rgb(4, 5, 6)",
+              "removeDerivedPositionReturn": "",
+              "remainingPosition": ""
+            }
+          },
+          "limitations": [
+            "Static shorthand removal only; deferred-var shorthand serialization remains unsynthesized."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -4018,8 +5046,51 @@
     {
       "inventoryId": "canonical-longhand:background-size",
       "dimension": "computed-value",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "background-shorthand.layer-values",
+          "caseId": "current:run-53029882567:background-shorthand-layer-cascade",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "noneGradient": {
+              "image": "none, linear-gradient(red, blue)",
+              "position": "0% 0%, 10px 20px",
+              "size": "auto, 30px 40px"
+            },
+            "explicitAutoSize": "auto 40px",
+            "validVarKeepsNoneLayer": true,
+            "invalidVarInitializesAllBackgroundLonghands": true
+          },
+          "observed": {
+            "aurora": {
+              "noneGradient": {
+                "image": "none, linear-gradient(red, blue)",
+                "position": "0% 0%, 10px 20px",
+                "size": "auto, 30px 40px"
+              },
+              "explicitAutoSize": "auto 40px",
+              "validVarKeepsNoneLayer": true,
+              "invalidVarInitializesAllBackgroundLonghands": true
+            },
+            "chromium": {
+              "noneGradient": {
+                "image": "none, linear-gradient(rgb(255, 0, 0), rgb(0, 0, 255))",
+                "position": "0% 0%, 10px 20px",
+                "size": "auto, 30px 40px"
+              },
+              "explicitAutoSize": "auto 40px",
+              "validVarKeepsNoneLayer": true,
+              "invalidVarInitializesAllBackgroundLonghands": true
+            }
+          },
+          "limitations": [
+            "Only selected layer/value cases; no generalized paint or image loading conformance."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -4027,8 +5098,42 @@
     {
       "inventoryId": "canonical-longhand:background-size",
       "dimension": "css-supports",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "background-shorthand.css-supports",
+          "caseId": "current:run-53029882567:background-shorthand-layer-cascade",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "mixedNoneImage": true,
+            "validTwoAxisRepeat": true,
+            "duplicateRepeat": false,
+            "unknownToken": false,
+            "nonFinalColor": false
+          },
+          "observed": {
+            "aurora": {
+              "mixedNoneImage": true,
+              "validTwoAxisRepeat": true,
+              "duplicateRepeat": false,
+              "unknownToken": false,
+              "nonFinalColor": false
+            },
+            "chromium": {
+              "mixedNoneImage": true,
+              "validTwoAxisRepeat": true,
+              "duplicateRepeat": false,
+              "unknownToken": false,
+              "nonFinalColor": false
+            }
+          },
+          "limitations": [
+            "Does not qualify all supported background longhand grammars."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -4081,8 +5186,39 @@
     {
       "inventoryId": "canonical-longhand:background-size",
       "dimension": "parse-validation",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "background-shorthand.parse-recovery",
+          "caseId": "current:run-53029882567:background-shorthand-layer-cascade",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "rejectInvalid": [
+              "unknown token",
+              "duplicate image",
+              "duplicate repeat",
+              "third visual box",
+              "non-final color"
+            ],
+            "preservePrior": "background-color: rgb(9, 8, 7)"
+          },
+          "observed": {
+            "aurora": {
+              "invalidCasesRejected": true,
+              "priorColor": "rgb(9, 8, 7)"
+            },
+            "chromium": {
+              "invalidCasesRejected": true,
+              "priorColor": "rgb(9, 8, 7)"
+            }
+          },
+          "limitations": [
+            "Bounded existing grammar cases; no claim over the full background image or position grammar."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -37193,8 +38329,42 @@
     {
       "inventoryId": "shorthand:background",
       "dimension": "cascade-precedence",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "background-shorthand.cascade-cssom",
+          "caseId": "current:run-53029882567:background-shorthand-layer-cascade",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "laterLonghandColor": "rgb(4, 5, 6)",
+            "laterShorthandColor": "rgba(0, 0, 0, 0)",
+            "importantColor": "rgb(4, 5, 6)",
+            "removeDerivedPositionReturn": "",
+            "remainingPosition": ""
+          },
+          "observed": {
+            "aurora": {
+              "laterLonghandColor": "rgb(4, 5, 6)",
+              "laterShorthandColor": "rgba(0, 0, 0, 0)",
+              "importantColor": "rgb(4, 5, 6)",
+              "removeDerivedPositionReturn": "",
+              "remainingPosition": ""
+            },
+            "chromium": {
+              "laterLonghandColor": "rgb(4, 5, 6)",
+              "laterShorthandColor": "rgba(0, 0, 0, 0)",
+              "importantColor": "rgb(4, 5, 6)",
+              "removeDerivedPositionReturn": "",
+              "remainingPosition": ""
+            }
+          },
+          "limitations": [
+            "Static shorthand removal only; deferred-var shorthand serialization remains unsynthesized."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -37202,8 +38372,51 @@
     {
       "inventoryId": "shorthand:background",
       "dimension": "computed-value",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "background-shorthand.layer-values",
+          "caseId": "current:run-53029882567:background-shorthand-layer-cascade",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "noneGradient": {
+              "image": "none, linear-gradient(red, blue)",
+              "position": "0% 0%, 10px 20px",
+              "size": "auto, 30px 40px"
+            },
+            "explicitAutoSize": "auto 40px",
+            "validVarKeepsNoneLayer": true,
+            "invalidVarInitializesAllBackgroundLonghands": true
+          },
+          "observed": {
+            "aurora": {
+              "noneGradient": {
+                "image": "none, linear-gradient(red, blue)",
+                "position": "0% 0%, 10px 20px",
+                "size": "auto, 30px 40px"
+              },
+              "explicitAutoSize": "auto 40px",
+              "validVarKeepsNoneLayer": true,
+              "invalidVarInitializesAllBackgroundLonghands": true
+            },
+            "chromium": {
+              "noneGradient": {
+                "image": "none, linear-gradient(rgb(255, 0, 0), rgb(0, 0, 255))",
+                "position": "0% 0%, 10px 20px",
+                "size": "auto, 30px 40px"
+              },
+              "explicitAutoSize": "auto 40px",
+              "validVarKeepsNoneLayer": true,
+              "invalidVarInitializesAllBackgroundLonghands": true
+            }
+          },
+          "limitations": [
+            "Only selected layer/value cases; no generalized paint or image loading conformance."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -37211,8 +38424,42 @@
     {
       "inventoryId": "shorthand:background",
       "dimension": "css-supports",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "background-shorthand.css-supports",
+          "caseId": "current:run-53029882567:background-shorthand-layer-cascade",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "mixedNoneImage": true,
+            "validTwoAxisRepeat": true,
+            "duplicateRepeat": false,
+            "unknownToken": false,
+            "nonFinalColor": false
+          },
+          "observed": {
+            "aurora": {
+              "mixedNoneImage": true,
+              "validTwoAxisRepeat": true,
+              "duplicateRepeat": false,
+              "unknownToken": false,
+              "nonFinalColor": false
+            },
+            "chromium": {
+              "mixedNoneImage": true,
+              "validTwoAxisRepeat": true,
+              "duplicateRepeat": false,
+              "unknownToken": false,
+              "nonFinalColor": false
+            }
+          },
+          "limitations": [
+            "Does not qualify all supported background longhand grammars."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -37265,8 +38512,39 @@
     {
       "inventoryId": "shorthand:background",
       "dimension": "parse-validation",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "background-shorthand.parse-recovery",
+          "caseId": "current:run-53029882567:background-shorthand-layer-cascade",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "rejectInvalid": [
+              "unknown token",
+              "duplicate image",
+              "duplicate repeat",
+              "third visual box",
+              "non-final color"
+            ],
+            "preservePrior": "background-color: rgb(9, 8, 7)"
+          },
+          "observed": {
+            "aurora": {
+              "invalidCasesRejected": true,
+              "priorColor": "rgb(9, 8, 7)"
+            },
+            "chromium": {
+              "invalidCasesRejected": true,
+              "priorColor": "rgb(9, 8, 7)"
+            }
+          },
+          "limitations": [
+            "Bounded existing grammar cases; no claim over the full background image or position grammar."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []

@@ -2947,6 +2947,230 @@
         "cssom-registration-exposure": "9da741e66e8ac18c5879f4e2392ddd169be77e5f944a23e2f92582da5fc8993e",
         "layout-consumers": "22b868caea92fbe5ebccc58c796deebf9eccbec682e877190ed55208afe5b202"
       }
+    },
+    {
+      "caseId": "current:run-53029882567:background-shorthand-layer-cascade",
+      "fixture": "tests/css-background-shorthand.mjs",
+      "fixtureRevision": "9326ce9a96e3687d5c7661a8309b412c030d0100",
+      "fixtureSha256": "eb6ba477950f39f03d1c9adc67a7d9103447de4ac6c7426d5a70bbd71e6db641",
+      "historical": false,
+      "execution": {
+        "runId": "53029882567",
+        "artifactId": "18356746630",
+        "checkoutSha": "9326ce9a96e3687d5c7661a8309b412c030d0100",
+        "browser": "Chromium 158.0.8127.0",
+        "outcome": "PASS"
+      },
+      "sourceGroups": [
+        "property-registry",
+        "tokenization-parsing-selectors",
+        "value-grammars",
+        "cssom-registration-exposure"
+      ],
+      "normativeReferences": [
+        "css-backgrounds-3-shorthand-layers",
+        "cssom",
+        "css-cascade-5",
+        "wpt-background-invalid",
+        "wpt-background-shorthand",
+        "wpt-background-shorthand-serialization",
+        "wpt-background-image-valid",
+        "wpt-style-background-shorthand-overwrite"
+      ],
+      "assertions": [
+        {
+          "id": "background-shorthand.parse-recovery",
+          "inventoryIds": [
+            "shorthand:background",
+            "canonical-longhand:background-color",
+            "canonical-longhand:background-image",
+            "canonical-longhand:background-position",
+            "canonical-longhand:background-size",
+            "canonical-longhand:background-repeat",
+            "canonical-longhand:background-attachment",
+            "canonical-longhand:background-origin",
+            "canonical-longhand:background-clip"
+          ],
+          "dimension": "parse-validation",
+          "status": "PARTIAL",
+          "assertionExecuted": true,
+          "assertionPassed": true,
+          "expected": {
+            "rejectInvalid": [
+              "unknown token",
+              "duplicate image",
+              "duplicate repeat",
+              "third visual box",
+              "non-final color"
+            ],
+            "preservePrior": "background-color: rgb(9, 8, 7)"
+          },
+          "observed": {
+            "aurora": {
+              "invalidCasesRejected": true,
+              "priorColor": "rgb(9, 8, 7)"
+            },
+            "chromium": {
+              "invalidCasesRejected": true,
+              "priorColor": "rgb(9, 8, 7)"
+            }
+          },
+          "method": "CSSStyleDeclaration.cssText, stylesheet parsing, and guest-visible computed longhands; paired independent Chromium page.",
+          "limitations": [
+            "Bounded existing grammar cases; no claim over the full background image or position grammar."
+          ]
+        },
+        {
+          "id": "background-shorthand.layer-values",
+          "inventoryIds": [
+            "shorthand:background",
+            "canonical-longhand:background-color",
+            "canonical-longhand:background-image",
+            "canonical-longhand:background-position",
+            "canonical-longhand:background-size",
+            "canonical-longhand:background-repeat",
+            "canonical-longhand:background-attachment",
+            "canonical-longhand:background-origin",
+            "canonical-longhand:background-clip"
+          ],
+          "dimension": "computed-value",
+          "status": "PARTIAL",
+          "assertionExecuted": true,
+          "assertionPassed": true,
+          "expected": {
+            "noneGradient": {
+              "image": "none, linear-gradient(red, blue)",
+              "position": "0% 0%, 10px 20px",
+              "size": "auto, 30px 40px"
+            },
+            "explicitAutoSize": "auto 40px",
+            "validVarKeepsNoneLayer": true,
+            "invalidVarInitializesAllBackgroundLonghands": true
+          },
+          "observed": {
+            "aurora": {
+              "noneGradient": {
+                "image": "none, linear-gradient(red, blue)",
+                "position": "0% 0%, 10px 20px",
+                "size": "auto, 30px 40px"
+              },
+              "explicitAutoSize": "auto 40px",
+              "validVarKeepsNoneLayer": true,
+              "invalidVarInitializesAllBackgroundLonghands": true
+            },
+            "chromium": {
+              "noneGradient": {
+                "image": "none, linear-gradient(rgb(255, 0, 0), rgb(0, 0, 255))",
+                "position": "0% 0%, 10px 20px",
+                "size": "auto, 30px 40px"
+              },
+              "explicitAutoSize": "auto 40px",
+              "validVarKeepsNoneLayer": true,
+              "invalidVarInitializesAllBackgroundLonghands": true
+            }
+          },
+          "method": "Production guest computed style for layer lists and variable substitution; Chromium queried independently.",
+          "limitations": [
+            "Only selected layer/value cases; no generalized paint or image loading conformance."
+          ]
+        },
+        {
+          "id": "background-shorthand.cascade-cssom",
+          "inventoryIds": [
+            "shorthand:background",
+            "canonical-longhand:background-color",
+            "canonical-longhand:background-image",
+            "canonical-longhand:background-position",
+            "canonical-longhand:background-size",
+            "canonical-longhand:background-repeat",
+            "canonical-longhand:background-attachment",
+            "canonical-longhand:background-origin",
+            "canonical-longhand:background-clip"
+          ],
+          "dimension": "cascade-precedence",
+          "status": "PARTIAL",
+          "assertionExecuted": true,
+          "assertionPassed": true,
+          "expected": {
+            "laterLonghandColor": "rgb(4, 5, 6)",
+            "laterShorthandColor": "rgba(0, 0, 0, 0)",
+            "importantColor": "rgb(4, 5, 6)",
+            "removeDerivedPositionReturn": "",
+            "remainingPosition": ""
+          },
+          "observed": {
+            "aurora": {
+              "laterLonghandColor": "rgb(4, 5, 6)",
+              "laterShorthandColor": "rgba(0, 0, 0, 0)",
+              "importantColor": "rgb(4, 5, 6)",
+              "removeDerivedPositionReturn": "",
+              "remainingPosition": ""
+            },
+            "chromium": {
+              "laterLonghandColor": "rgb(4, 5, 6)",
+              "laterShorthandColor": "rgba(0, 0, 0, 0)",
+              "importantColor": "rgb(4, 5, 6)",
+              "removeDerivedPositionReturn": "",
+              "remainingPosition": ""
+            }
+          },
+          "method": "Guest inline CSSOM mutation, read, priority, shorthand serialization and partial removal; paired Chromium controls.",
+          "limitations": [
+            "Static shorthand removal only; deferred-var shorthand serialization remains unsynthesized."
+          ]
+        },
+        {
+          "id": "background-shorthand.css-supports",
+          "inventoryIds": [
+            "shorthand:background",
+            "canonical-longhand:background-color",
+            "canonical-longhand:background-image",
+            "canonical-longhand:background-position",
+            "canonical-longhand:background-size",
+            "canonical-longhand:background-repeat",
+            "canonical-longhand:background-attachment",
+            "canonical-longhand:background-origin",
+            "canonical-longhand:background-clip"
+          ],
+          "dimension": "css-supports",
+          "status": "PARTIAL",
+          "assertionExecuted": true,
+          "assertionPassed": true,
+          "expected": {
+            "mixedNoneImage": true,
+            "validTwoAxisRepeat": true,
+            "duplicateRepeat": false,
+            "unknownToken": false,
+            "nonFinalColor": false
+          },
+          "observed": {
+            "aurora": {
+              "mixedNoneImage": true,
+              "validTwoAxisRepeat": true,
+              "duplicateRepeat": false,
+              "unknownToken": false,
+              "nonFinalColor": false
+            },
+            "chromium": {
+              "mixedNoneImage": true,
+              "validTwoAxisRepeat": true,
+              "duplicateRepeat": false,
+              "unknownToken": false,
+              "nonFinalColor": false
+            }
+          },
+          "method": "CSS.supports through Aurora guest and independent Chromium implementation.",
+          "limitations": [
+            "Does not qualify all supported background longhand grammars."
+          ]
+        }
+      ],
+      "sourceFingerprints": {
+        "property-registry": "21ab94d9a357f4af57b9633facc2bc1e0bf9fe384edf6820eba9ad71fabcdcb2",
+        "tokenization-parsing-selectors": "87a3b09ac546051e09b9799e082c79e0595a8810ebe5bd54d50e5aa4f35ce2ab",
+        "value-grammars": "a45c0b32b65cbc03b4c6f4914047df0516d7c7dc6f1f8e0f947c5f4d913dc79e",
+        "cssom-registration-exposure": "9da741e66e8ac18c5879f4e2392ddd169be77e5f944a23e2f92582da5fc8993e"
+      }
     }
   ]
 }
