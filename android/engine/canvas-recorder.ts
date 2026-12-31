@@ -375,16 +375,6 @@ export class CanvasRecorder {
 
   private static readonly recorders = new WeakMap<object, CanvasRecorder>();
 
-  /** Host-only bounded trace; null outside explicitly selected compatibility tests. */
-  static nativeSmallImageTrace: Array<Record<string, unknown>> | null = null;
-  private static traceSmallImage(stage: string, source: any, args: number[], extra: Record<string, unknown> = {}): void {
-    const trace = this.nativeSmallImageTrace;
-    if (!trace || Number(source?.naturalWidth || source?.width) !== 21 ||
-        Number(source?.naturalHeight || source?.height) !== 21) return;
-    if (trace.length >= 20) trace.shift();
-    trace.push({stage,args:args.slice(0,8),id:typeof source?.__auroraAndroidImageId==='string',...extra});
-  }
-
   /** Host-only alias of a bounded decoded image surface. Never exposed to page code. */
   static setDecodedImageSurface(image: object, surface: CanvasRecorder | null): void {
     if (!surface) { this.recorders.delete(image); return; }
@@ -1091,8 +1081,7 @@ export class CanvasRecorder {
           ? CanvasRecorder.recorders.get(source) : undefined;
         const imageId = source && typeof source.__auroraAndroidImageId === 'string'
           ? source.__auroraAndroidImageId : null;
-        CanvasRecorder.traceSmallImage('attempt',source,args,{ recorder:!!sourceRecorder, raster:!!imageId });
-        if (!sourceRecorder && !imageId) { CanvasRecorder.traceSmallImage('reject-source',source,args); return; }
+        if (!sourceRecorder && !imageId) return;
         if (sourceRecorder === recorder) throw new Error('Android Canvas cannot draw itself as an offscreen image');
         if (imageId || sourceRecorder?.originClean === false) recorder.originClean = false;
         const swidth = Number(source.naturalWidth || source.width), sheight = Number(source.naturalHeight || source.height);
@@ -1107,9 +1096,7 @@ export class CanvasRecorder {
         } else {
           throw new TypeError('Android Canvas drawImage supports 3, 5, or 9 arguments including the source');
         }
-        if (![sx, sy, sw, sh, dx, dy, dw, dh].every(Number.isFinite) || sw === 0 || sh === 0 || dw === 0 || dh === 0) {
-          CanvasRecorder.traceSmallImage('reject-dimensions',source,args); return;
-        }
+        if (![sx, sy, sw, sh, dx, dy, dw, dh].every(Number.isFinite) || sw === 0 || sh === 0 || dw === 0 || dh === 0) return;
         if (sw < 0) { sx += sw; sw = -sw; }
         if (sh < 0) { sy += sh; sh = -sh; }
         if (dw < 0) { dx += dw; dw = -dw; }
@@ -1123,7 +1110,6 @@ export class CanvasRecorder {
           imageSmoothingQuality: recorder.state.imageSmoothingQuality };
         if (sourceRecorder) recorder.append({ ...command, __sourceSnapshot: sourceRecorder.snapshotForImage() });
         else recorder.append({ ...command, imageId });
-        CanvasRecorder.traceSmallImage('emitted',source,args,{ dx,dy,dw,dh });
       },
       getImageData(rawX: number, rawY: number, rawWidth: number, rawHeight: number) {
         let x = Math.trunc(Number(rawX)), y = Math.trunc(Number(rawY));

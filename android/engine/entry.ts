@@ -981,10 +981,6 @@ host.AuroraAndroid = Object.freeze({
       showScrollbars: false,
       mediaFeatures: { pointer: 'coarse', anyPointer: ['coarse'], hover: 'none', anyHover: 'none', scripting: !scriptless && (typeof nativeLuaModuleFactory === 'function' || (!luaOnly && typeof nativeGuestEval === 'function' && typeof nativeGuestDispose === 'function')) ? 'enabled' : 'none', displayMode: 'standalone' },
     });
-    const traceCompatibilityPaint = /^https:\/\/(?:html\.)?duckduckgo\.com\/html(?:[/?#]|$)/i.test(url) ||
-      /^http:\/\/127\.0\.0\.1:[0-9]+\//i.test(url);
-    if (engine.paintEngine) engine.paintEngine.backgroundSubmitTrace = traceCompatibilityPaint ? [] : null;
-    CanvasRecorder.nativeSmallImageTrace = traceCompatibilityPaint ? [] : null;
     lastNativeTapTarget = null;
     activeRecorder = recorder;
     activeEngine = engine;
@@ -1219,8 +1215,6 @@ host.AuroraAndroid = Object.freeze({
       resultLinkCount: links.filter(link => (link.getAttribute('class') ?? '').split(/\s+/).includes('result__a')).length,
       scriptEvaluations: activeEngine?.scriptEvaluations ?? 0,
       moduleEvaluations: activeEngine?.moduleScriptEvaluations ?? 0,
-      submitPaintTrace: activeEngine?.paintEngine?.backgroundSubmitTrace ?? [],
-      smallImageDrawTrace: CanvasRecorder.nativeSmallImageTrace ?? [],
     };
   },
   getModuleDiagnostics(): { scriptTags: number; moduleTags: number; externalModuleTags: number; moduleRequests: number; scriptEvaluations: number; moduleEvaluations: number } {
