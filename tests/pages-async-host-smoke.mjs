@@ -186,6 +186,46 @@ try{
  assert.equal(binaryGets,4,'each native guest makes one XHR request');
  console.log('NATIVE_TRANSLATED_XHR_BINARY_CALLBACK_IDENTITY_OK',xhrExpected.length,binaryGets);
 
+ // Exercise the manifest regex operations on the actual shipped DASH/HLS
+ // manifests in both guest VMs, without host RegExp execution in Lua.
+ const [mpd,master,low]=await Promise.all(['adaptive.mpd','master.m3u8','low.m3u8'].map(name=>readFile('dist/target/media-test/'+name,'utf8')));
+ const manifestSource='var mpd='+JSON.stringify(mpd)+'; var master='+JSON.stringify(master)+'; var media='+JSON.stringify(low)+';'+String.raw`
+ function attr(text,name){var m=text.match(new RegExp('(?:^|\\s)'+name+'="([^"]+)"'));return m?m[1]:''}
+ var codec=attr(mpd.match(/<AdaptationSet([^>]*)>/)[1],'codecs'),out=[];
+ for(var m of mpd.matchAll(/<Representation([^>]*)>([\s\S]*?)<\/Representation>/g)){
+   var init=attr(m[2].match(/<Initialization([^>]*)\/>/)[1],'sourceURL');
+   var segments=Array.from(m[2].matchAll(/<SegmentURL([^>]*)\/>/g),x=>attr(x[1],'media'));
+   out.push([attr(m[1],'id'),Number(attr(m[1],'width')),init,segments]);
+ }
+ var lines=master.trim().split(/\r?\n/),variant=[];
+ for(var i=0;i<lines.length;i++)if(lines[i].startsWith('#EXT-X-STREAM-INF:')){
+   var tag=lines[i],uri=lines[++i];
+   variant.push([tag.match(/CODECS="([^"]+)"/)[1],Number(tag.match(/RESOLUTION=(\d+)x/)[1]),uri]);
+ }
+ var mediaLines=media.trim().split(/\r?\n/);
+ var map=mediaLines.find(l=>l.startsWith('#EXT-X-MAP:')).match(/URI="([^"]+)"/)[1];
+ var boundaries=[attr('xid="bad" id="good"','id'),attr('id="" id="ok"','id'),attr('id="start"','id'),attr('missing','id'),'a\r\nb\n'.split(/\r?\n/).join('|')];
+ console.log("MANIFEST:"+JSON.stringify([codec,out,variant,map,boundaries]));
+ `;
+ const translatedManifest=traducir(parseJs(manifestSource),{hostAsync:true,hostRegexProfile:'aurora-manifest-v1'});
+ assert.equal(translatedManifest.requiereHostRegex,true);
+ let manifestOracle;
+ for(const language of ['javascript','lua']){
+   await load(language==='lua'?binaryGuestPrelude+'\n'+translatedManifest.lua:manifestSource,language);
+   try{await page.waitForFunction(()=>window.__ENGINE__.consoleEntries.some(e=>e.parts.map(String).join(' ').includes('MANIFEST:')),null,{timeout:30000});}
+   catch(error){console.error(language,await logs());throw error;}
+   const marker=(await logs()).find(e=>e.message.includes('MANIFEST:')).message.split('MANIFEST:')[1];
+   const observed=JSON.parse(marker);
+   assert.equal(observed[1].length,2);assert.equal(observed[2].length,2);
+   assert.ok(observed[1].every(rep=>rep[3].length===3));assert.deepEqual(observed[4],['good','ok','start','','a|b|']);
+   if(language==='javascript')manifestOracle=observed;else assert.deepEqual(observed,manifestOracle);
+   assert.deepEqual((await logs()).filter(x=>x.level==='error'),[],language+' manifest regex errors');
+ }
+ console.log('NATIVE_TRANSLATED_ACTUAL_DASH_HLS_MANIFEST_REGEX_OK',JSON.stringify(manifestOracle));
+
+
+
+
 
  // Reproduce the slow-clock race deterministically in actual guest VMs.
  // Taking >8ms for a slice is not permission to let an earlier timer overtake

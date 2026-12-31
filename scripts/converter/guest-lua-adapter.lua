@@ -44,9 +44,94 @@ do
     local o={};known[o]='list';for i=1,#items do o[i]=remember(items[i]) end;return o
   end
   local regexKinds=setmetatable({}, {__mode='k'})
+  local manifestAttrs=setmetatable({}, {__mode='k'})
+  local manifestRegex={['manifest-adaptation']=true,['manifest-representation']=true,
+    ['manifest-initialization']=true,['manifest-segment-url']=true,['manifest-newline']=true,
+    ['manifest-codecs']=true,['manifest-resolution']=true,['manifest-map-uri']=true,['manifest-attribute']=true}
+  local RegExpToken=function() error('RegExp requiere new.') end
   function J.regexLiteral(id)
-    if id~='nebula-email-v1' and id~='nebula-group-thousands-v1' then error('Patrón literal fuera del perfil.') end
+    if id~='nebula-email-v1' and id~='nebula-group-thousands-v1' and (not manifestRegex[id] or id=='manifest-attribute') then error('Patrón literal fuera del perfil.') end
     local value=J.obj();regexKinds[value]=id;return value
+  end
+  local function manifestInput(input)
+    if type(input)~='string' or #input>65536 then return J._lanzaTypeError('Manifest regex requiere texto de hasta 64 KiB') end
+    return input
+  end
+  local whitespace={}
+  for _,cp in ipairs({9,10,11,12,13,32,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288,65279}) do whitespace[#whitespace+1]=utf8.char(cp) end
+  local function beforeWhitespace(input,i)
+    if i==1 then return 1 end
+    for _,ws in ipairs(whitespace) do
+      if i>#ws and input:sub(i-#ws,i-1)==ws then return i-#ws end
+    end
+  end
+  local function manifestFind(input,id,attr,from)
+    local prefix,closing,selfClosing
+    if id=='manifest-adaptation' then prefix='<AdaptationSet'
+    elseif id=='manifest-representation' then prefix='<Representation';closing='</Representation>'
+    elseif id=='manifest-initialization' then prefix='<Initialization';selfClosing=true
+    elseif id=='manifest-segment-url' then prefix='<SegmentURL';selfClosing=true end
+    if prefix then
+      local cursor=from
+      while cursor<=#input do
+        local start,last=input:find(prefix,cursor,true);if not start then return end
+        local bound=input:find('>',last+1,true);if not bound then return end
+        if not selfClosing or input:sub(bound-1,bound-1)=='/' then
+          local attributes=input:sub(last+1,bound-(selfClosing and 2 or 1))
+          if closing then
+            local closeStart,closeEnd=input:find(closing,bound+1,true);if not closeStart then return end
+            return start,closeEnd,attributes,input:sub(bound+1,closeStart-1)
+          end
+          return start,bound,attributes
+        end
+        cursor=bound+1
+      end
+      return
+    end
+    if id=='manifest-resolution' then return input:find('RESOLUTION=([0-9]+)x',from) end
+    local name=id=='manifest-codecs' and 'CODECS' or id=='manifest-map-uri' and 'URI' or attr
+    if not name then return end
+    local cursor=from
+    while cursor<=#input do
+      local start,last=input:find(name..'="',cursor,true);if not start then return end
+      local matchStart=start;if id=='manifest-attribute' then matchStart=beforeWhitespace(input,start) end
+      local close=input:find('"',last+1,true);if not close then return end
+      if matchStart and close>last+1 then return matchStart,close,input:sub(last+1,close-1) end
+      cursor=start+1
+    end
+  end
+  local function manifestMatch(input,pattern,all)
+    input=manifestInput(input)
+    local id,attr=regexKinds[pattern],manifestAttrs[pattern]
+    if id=='manifest-newline' then return J._lanzaTypeError('Patrón de salto de línea requiere split') end
+    local global=id=='manifest-representation' or id=='manifest-segment-url'
+    if all and not global then return J._lanzaTypeError('matchAll requiere literal global') end
+    local matches=J.arr();local cursor,count=1,0
+    repeat
+      local start,finish,a,b=manifestFind(input,id,attr,cursor)
+      if not start then break end
+      local full=input:sub(start,finish)
+      local row=b~=nil and J.arr(full,a,b) or J.arr(full,a)
+      J.escribe(row,'index',J.prop(input:sub(1,start-1),'length'));J.escribe(row,'input',input)
+      if not all and not global then return row end
+      count=count+1;if count>512 then return J._lanzaTypeError('Límite de resultados de manifest regex') end
+      J.escribe(matches,count-1,all and row or full);cursor=finish+1
+    until cursor>#input
+    if all then return matches end
+    return count==0 and J.NULO or matches
+  end
+  local function manifestSplit(input,pattern)
+    input=manifestInput(input)
+    if regexKinds[pattern]~='manifest-newline' then return J._lanzaTypeError('Perfil split no admitido') end
+    local parts=J.arr();local cursor,count=1,0
+    while true do
+      local i=input:find('\n',cursor,true)
+      local stop=i and i-1 or #input
+      if i and stop>=cursor and input:sub(stop,stop)=='\r' then stop=stop-1 end
+      if count>=512 then return J._lanzaTypeError('Límite de líneas de manifest') end
+      J.escribe(parts,count,input:sub(cursor,stop));count=count+1
+      if not i then return parts end;cursor=i+1
+    end
   end
   local DateToken={}
   _G.Date=DateToken
@@ -69,7 +154,7 @@ do
   local function resetXHR(state) state.rawResponse=nil;state.buffer=nil end
   if binaryMedia and type(NativeXHR)=='table' and type(NativeXHR.new)=='function' then _G.XMLHttpRequest=XHRToken end
   if binaryMedia then
-    _G.MediaSource=MediaSourceToken;_G.URL=URLToken
+    _G.MediaSource=MediaSourceToken;_G.URL=URLToken;_G.RegExp=RegExpToken
     _G.__AuroraDecodeBase64=J.sinReceptor(function(input,profile)
       if profile~='mp4-base64-loop-v1' or type(input)~='string' then error('Perfil de decodificación MSE inválido.') end
       local ok,result=pcall(function() return nativeWindow:decodeBase64Loop(profile,input) end)
@@ -84,6 +169,15 @@ do
   end
   local origNew=J.nuevo
   function J.nuevo(C,...)
+    if binaryMedia and C==RegExpToken then
+      local pattern,flags=...
+      if type(pattern)~='string' or flags~=nil and flags~='' or select('#',...)>2 then return J._lanzaTypeError('RegExp fuera del perfil de manifest') end
+      local prefix=[=[(?:^|\s)]=];local suffix=[=[="([^"]+)"]=]
+      if pattern:sub(1,#prefix)~=prefix or pattern:sub(-#suffix)~=suffix then return J._lanzaTypeError('RegExp dinámico fuera del perfil de atributos') end
+      local name=pattern:sub(#prefix+1,#pattern-#suffix)
+      if #name>64 or not name:match('^[A-Za-z_][A-Za-z0-9_%-]*$') then return J._lanzaTypeError('Nombre de atributo fuera del perfil') end
+      local value=J.obj();regexKinds[value]='manifest-attribute';manifestAttrs[value]=name;return value
+    end
     if binaryMedia and C==XHRToken then
       if select('#',...)~=0 then return J._lanzaTypeError('XMLHttpRequest no acepta argumentos') end
       local wrapper=J.obj()
@@ -228,6 +322,17 @@ do
     if regexKinds[o] then
       if k=='test' and regexKinds[o]=='nebula-email-v1' then return function(self,input) return nativeWindow:regexTest(regexKinds[self],J.String(input)) end end
       error('Operación RegExp fuera del perfil.')
+    end
+    if type(o)=='string' and (k=='match' or k=='matchAll' or k=='split') then
+      local original=origMet(o,k)
+      return function(self,pattern,...)
+        if manifestRegex[regexKinds[pattern]] then
+          if select('#',...)~=0 then return J._lanzaTypeError('Argumentos adicionales de manifest regex no admitidos') end
+          if k=='split' then return manifestSplit(self,pattern) end
+          return manifestMatch(self,pattern,k=='matchAll')
+        end
+        return J.aplica(original,self,pattern,...)
+      end
     end
     if type(o)=='string' and k=='replace' then
       local original=origMet(o,k)

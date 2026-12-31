@@ -1,16 +1,29 @@
-/** Explicit finite host data profile. No dynamic RegExp construction, source
- * execution, or regex engine is exposed; the algorithms are linear in text.
- * These two exact ECMAScript non-Unicode literals are the only accepted forms.
+/** Explicit finite data profiles. Only proven ECMAScript literals are lowered;
+ * manifest matching uses bounded, portable Lua operations, not source eval.
  */
-export type HostRegexProfile='aurora-nebula-v1';
-export type HostRegexId='nebula-email-v1'|'nebula-group-thousands-v1';
+export type HostRegexProfile='aurora-nebula-v1'|'aurora-manifest-v1';
+export type HostRegexId='nebula-email-v1'|'nebula-group-thousands-v1'|'manifest-adaptation'|'manifest-representation'|'manifest-initialization'|'manifest-segment-url'|'manifest-newline'|'manifest-codecs'|'manifest-resolution'|'manifest-map-uri';
 export const HOST_REGEX_MAX_CODE_UNITS=4096;
 export const HOST_REGEX_MAX_UTF8_BYTES=16384;
 const EMAIL=String.raw`^[^\s@]+@[^\s@]+\.[^\s@]{2,}$`;
 const GROUP=String.raw`\B(?=(\d{3})+(?!\d))`;
 export function resolveHostRegexLiteral(profile:unknown,source:unknown,flags:unknown):HostRegexId|null{
-  if(profile!=='aurora-nebula-v1'||typeof source!=='string'||typeof flags!=='string')return null;
-  return source===EMAIL&&flags===''?'nebula-email-v1':source===GROUP&&flags==='g'?'nebula-group-thousands-v1':null;
+  if(typeof source!=='string'||typeof flags!=='string')return null;
+  if(profile==='aurora-nebula-v1')return source===EMAIL&&flags===''?'nebula-email-v1':source===GROUP&&flags==='g'?'nebula-group-thousands-v1':null;
+  if(profile!=='aurora-manifest-v1')return null;
+  // The following exact literals map to bounded portable algorithms in the
+  // Lua guest. No host RegExp compilation or source eval.
+  const forms:readonly [string,string,HostRegexId][]=[
+    ['<AdaptationSet([^>]*)>','','manifest-adaptation'],
+    [String.raw`<Representation([^>]*)>([\s\S]*?)<\/Representation>`,'g','manifest-representation'],
+    [String.raw`<Initialization([^>]*)\/>`,'','manifest-initialization'],
+    [String.raw`<SegmentURL([^>]*)\/>`,'g','manifest-segment-url'],
+    [String.raw`\r?\n`,'','manifest-newline'],
+    ['CODECS="([^"]+)"','','manifest-codecs'],
+    [String.raw`RESOLUTION=(\d+)x`,'','manifest-resolution'],
+    ['URI="([^"]+)"','','manifest-map-uri'],
+  ];
+  return forms.find(([pattern,flag])=>pattern===source&&flag===flags)?.[2]??null;
 }
 function text(input:unknown):string {if(typeof input!=='string'||input.length>HOST_REGEX_MAX_CODE_UNITS)throw new RangeError('Host regex profile requires a string of at most 4096 UTF-16 code units');return input;}
 export function testHostRegex(id:unknown,input:unknown):boolean{
