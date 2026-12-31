@@ -364,7 +364,6 @@ button { cursor: pointer; }
 .decl input[aria-invalid=true] { border-color:var(--error); }
 .style-edit-status { color:var(--warn); font-size:11px; overflow-wrap:anywhere; }
 body[data-aurora-playground=true] #tab-console:not([hidden]) { overflow:hidden; }
-#console-js-opt-in-label { grid-column:1 / -1; font-size:11px; }
 
 /* Inspector markup retains one row per text-only element and explicit end tags. */
 .tree-closing { color:var(--muted); pointer-events:none; }
@@ -415,3 +414,53 @@ body[data-aurora-playground=true] #tab-console:not([hidden]) { overflow:hidden; 
 #computed-styles summary { cursor:pointer; color:var(--text); font-weight:600; min-block-size:24px; }
 #computed-styles[open] summary { margin-bottom:6px; }
 body[data-aurora-playground="true"] { --bg:#101018; --panel:#14141d; --panel-2:#1c1b29; --line:#353347; --muted:#a5a2bb; --text:#e3def9; --accent:#a9a6fa; --accent-strong:#9d96f5; }
+
+/* Compact, caret-tethered DevTools controls. The list is an overlay, never a
+   transcript row, and is repositioned on scroll/resize (including mobile). */
+#tab-console .panel-toolbar { display:flex; flex-wrap:wrap; justify-content:flex-start; align-items:center; gap:6px 10px; }
+#console-count { margin-right:auto; }
+#console-runtime-note { font-size:10px; line-height:1.35; }
+.console-command-form { grid-template-columns:auto minmax(0,1fr) auto; align-items:start; }
+.console-actions { display:flex; align-items:center; gap:4px; }
+.console-actions button,.console-actions select { min-height:24px; }
+#console-completions:not([hidden]) { position:fixed; z-index:50; margin:0; padding:3px; width:180px; max-width:calc(100vw - 8px); max-height:194px; overflow:auto; overscroll-behavior:contain; background:var(--panel-2); box-shadow:0 8px 24px #0008; border-color:var(--muted); font:11px/1.4 var(--mono); }
+#console-completions [role=option] { padding:3px 7px; min-height:22px; line-height:16px; border-radius:3px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+#console-completions [aria-selected=true] { background:var(--accent); color:var(--bg); font-weight:600; }
+
+/* Inspector editing should resemble the token it replaces. */
+.tree-row.editing { white-space:normal; overflow:visible; overflow-wrap:anywhere; }
+.tree-edit-token { white-space:pre-wrap; overflow-wrap:anywhere; }
+.tree-inline-editor { display:inline-block; box-sizing:border-box; field-sizing:content; width:auto; min-width:2ch; max-width:100%; min-height:1.6em; max-height:180px; margin:0; padding:0 1px; vertical-align:top; border:1px solid var(--accent); border-radius:2px; background:var(--panel); color:inherit; font:inherit; line-height:inherit; resize:none; overflow:auto; }
+.tree-inline-editor:focus-visible { outline:1px solid var(--accent); outline-offset:0; }
+textarea.tree-inline-editor { white-space:pre-wrap; overflow-wrap:anywhere; }
+@supports not (field-sizing:content) { .tree-inline-editor { width:var(--text-ch,2ch); } }
+
+/* Rule headers keep their source outside declarations and only reveal the
+   add form after explicit activation. */
+.rule-head { display:flex; flex-wrap:nowrap; justify-content:flex-start; align-items:center; gap:6px; min-width:0; }
+.rule-selector-group { min-width:0; flex:1 1 auto; overflow-wrap:anywhere; }
+.rule-sheet { color:var(--muted); margin:0; min-width:0; max-width:45%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; text-align:right; font:10px/1.4 var(--mono); flex:0 1 auto; }
+.rule-specificity { flex:none; }
+.inline-rule .rule-head h4 { margin:0; flex:1 1 auto; min-width:0; }
+.rule-add-toggle { flex:none; inline-size:24px; block-size:24px; line-height:1; border:1px solid transparent; border-radius:4px; color:var(--muted); background:transparent; font:15px var(--mono); padding:0; cursor:pointer; }
+.rule-add-toggle:hover,.rule-add-toggle:focus-visible,.rule-add-toggle[aria-expanded=true] { color:var(--accent); border-color:var(--line); background:var(--panel); }
+.decl-add[hidden] { display:none!important; }
+.decl-add:not([hidden]) { margin-left:10px; flex-wrap:nowrap; }
+.decl-add:not([hidden]) input { border-color:var(--line); background:var(--panel); }
+.rule .decl:not(.decl-add),.inline-rule .decl:not(.decl-add) { padding-inline-start:10px; gap:3px; justify-content:flex-start; }
+.decl .decl-edit { field-sizing:content; width:auto; max-width:100%; min-width:2ch; flex:0 1 auto; }
+.decl .decl-prop.decl-property-edit { flex:0 1 auto; max-width:46%; }
+.decl .decl-value.decl-edit { max-width:100%; }
+@supports not (field-sizing:content) { .decl .decl-edit { width:var(--text-ch,12ch); } }
+@media (pointer:coarse) {
+  .rule-add-toggle,.console-actions button,.console-actions select { min-inline-size:32px; min-block-size:32px; }
+  #console-completions [role=option] { min-height:32px; padding-block:8px; }
+}
+
+.console-consent-dialog { background:var(--panel-2); border:1px solid var(--line); border-radius:9px; color:var(--text); width:min(420px,calc(100vw - 24px)); padding:18px; }
+.console-consent-dialog::backdrop { background:#0008; }
+.console-consent-dialog h3 { margin:0 0 10px; font:600 15px/1.4 system-ui; }
+.console-consent-dialog p { margin:0 0 18px; color:var(--muted); }
+
+body[data-aurora-playground=true] #tab-styles .rule-head,
+body[data-aurora-playground=true] #tab-styles .decl-add:not([hidden]) { flex-wrap:nowrap; }

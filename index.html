@@ -68,13 +68,8 @@
           <div class="tab-body" id="tab-console" role="tabpanel">
             <div class="panel-toolbar">
               <span id="console-count" class="muted">0 mensajes</span>
-              <label class="sr-only" for="console-language">Lenguaje de la consola</label>
-              <select id="console-language"><option value="javascript">JS</option><option value="lua">Lua</option></select>
+              <span id="console-runtime-note" class="muted" title="La consola se ejecuta dentro de Aurora, no en el navegador anfitrión.">Consola de Aurora</span>
               <button id="clear-console" class="link">limpiar</button>
-            </div>
-            <div class="console-policy">
-              <label id="console-js-opt-in-label" class="muted" hidden><input id="console-js-opt-in" type="checkbox"> Habilitar JS manualmente (solo en consola)</label>
-              <div id="console-runtime-note" class="muted">Se ejecuta en el documento Aurora, no en el navegador anfitrión.</div>
             </div>
             <div id="console-output" class="console-output">
               <div id="console-lines" role="log" aria-label="Historial de consola"><div class="empty">Sin mensajes todavía.</div></div>
@@ -84,9 +79,23 @@
                   <textarea id="console-command" rows="1" spellcheck="false" autocapitalize="none" role="combobox" aria-label="Comando de consola" aria-autocomplete="list" aria-controls="console-completions" aria-expanded="false" placeholder="Escribe un comando…"></textarea>
                   <div id="console-completions" role="listbox" aria-label="Sugerencias de comandos" hidden></div>
                 </div>
-                <button id="console-execute" type="submit" class="ghost">Ejecutar</button>
+                <div class="console-actions">
+                  <label class="sr-only" for="console-language">Lenguaje de la consola</label>
+                  <select id="console-language" aria-describedby="console-runtime-note"><option value="javascript">JS</option><option value="lua">Lua</option></select>
+                  <button id="console-execute" type="submit" class="ghost">Ejecutar</button>
+                </div>
               </form>
             </div>
+            <dialog id="console-js-confirm" class="console-consent-dialog" aria-labelledby="console-consent-title" aria-describedby="console-consent-description">
+              <form method="dialog">
+                <h3 id="console-consent-title">¿Habilitar JavaScript solo en la consola?</h3>
+                <p id="console-consent-description">Los scripts de la página no se ejecutarán.</p>
+                <div class="tree-dialog-controls">
+                  <button class="ghost" value="cancel">Cancelar</button>
+                  <button class="primary" value="allow" autofocus>Habilitar</button>
+                </div>
+              </form>
+            </dialog>
           </div>
 
           <div class="tab-body" id="tab-elements" role="tabpanel" hidden>

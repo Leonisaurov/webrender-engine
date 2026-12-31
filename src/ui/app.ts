@@ -175,7 +175,9 @@ const consoleForm = $<HTMLFormElement>('#console-command-form');
 const consoleLanguage = $<HTMLSelectElement>('#console-language');
 const consoleCommand = $<HTMLTextAreaElement>('#console-command');
 const consoleRun = $<HTMLButtonElement>('#console-execute');
-const consoleJsOptIn = $<HTMLInputElement>('#console-js-opt-in');
+const consoleConsent = $<HTMLDialogElement>('#console-js-confirm');
+let manualJsDocument: unknown = null;
+const hasManualJs = () => !!engine?.document && manualJsDocument === engine.document;
 const consoleHistory: Record<'javascript' | 'lua', string[]> = { javascript: [], lua: [] };
 let historyPosition = 0;
 let historyDraft = '';
@@ -217,6 +219,52 @@ function resizePrompt() {
   consoleCommand.style.height = 'auto';
   consoleCommand.style.height = Math.min(consoleCommand.scrollHeight,160) + 'px';
 }
+// Caret geometry mirrors only the host textarea's own text, not the guest DOM.
+function positionSuggestions() {
+  if (completions.hidden || !suggestionItems.length) return;
+  const field = consoleCommand.getBoundingClientRect();
+  const scroll = consoleOutput.getBoundingClientRect();
+  if (field.bottom <= scroll.top || field.top >= scroll.bottom || !field.width) {
+    closeSuggestions(); return;
+  }
+  const css = getComputedStyle(consoleCommand);
+  const mirror = document.createElement('div');
+  Object.assign(mirror.style, {
+    position:'fixed', visibility:'hidden', pointerEvents:'none', left:'0', top:'0',
+    boxSizing:'border-box', width:field.width+'px', font:css.font, letterSpacing:css.letterSpacing,
+    tabSize:css.tabSize, whiteSpace:'pre-wrap', overflowWrap:'break-word',
+    padding:css.padding, border:css.border, lineHeight:css.lineHeight
+  });
+  const mark=document.createElement('span');
+  mark.textContent='\u200b';
+  // Anchor to the beginning of the identifier, like desktop DevTools.
+  mirror.append(document.createTextNode(consoleCommand.value.slice(0,suggestionRange.start)),mark,
+    document.createTextNode(consoleCommand.value.slice(suggestionRange.start)));
+  document.body.append(mirror);
+  const origin=mirror.getBoundingClientRect(), token=mark.getBoundingClientRect();
+  const left=field.left+token.left-origin.left-consoleCommand.scrollLeft;
+  const top=field.top+token.top-origin.top-consoleCommand.scrollTop;
+  const bottom=top+Math.max(15,token.height);
+  mirror.remove();
+  const viewport=window.visualViewport;
+  const vw=viewport?.width??window.innerWidth, vh=viewport?.height??window.innerHeight;
+  const vx=viewport?.offsetLeft??0, vy=viewport?.offsetTop??0;
+  const gap=4, availableWidth=Math.max(80,vw-2*gap);
+  const desiredWidth=Math.max(126,Math.min(300,Math.max(...suggestionItems.map(i=>i.length))*7.1+28));
+  completions.style.width=Math.min(availableWidth,desiredWidth)+'px';
+  const above=top-vy-gap, below=vy+vh-bottom-gap;
+  const desiredHeight=Math.min(194,suggestionItems.length*22+8);
+  const upward=below<desiredHeight && above>below;
+  completions.style.maxHeight=Math.max(24,Math.min(desiredHeight,upward?above:below))+'px';
+  const box=completions.getBoundingClientRect();
+  completions.style.left=Math.max(vx+gap,Math.min(left,vx+vw-box.width-gap))+'px';
+  completions.style.top=Math.max(vy+gap,Math.min(upward?top-box.height-gap:bottom+gap,vy+vh-box.height-gap))+'px';
+}
+document.addEventListener('scroll',event=>{if(event.target!==completions)positionSuggestions();},{capture:true,passive:true});
+window.addEventListener('resize',positionSuggestions);
+window.visualViewport?.addEventListener('resize',positionSuggestions);
+window.visualViewport?.addEventListener('scroll',positionSuggestions);
+
 function requestSuggestions(immediate = false) {
   closeSuggestions();
   if (!engine || !consoleLanguage.value || consoleRun.disabled || consoleCommand.selectionStart !== consoleCommand.selectionEnd) return;
@@ -231,11 +279,12 @@ function requestSuggestions(immediate = false) {
   const tail = consoleCommand.value.slice(consoleCommand.selectionStart).match(/^[\w$]*/)?.[0] ?? '';
   const end = consoleCommand.selectionStart + tail.length;
   const language = consoleLanguage.value as 'javascript' | 'lua';
-  const owner = engine, value = consoleCommand.value, request = ++suggestionRequest;
+  if(language==='javascript' && !engine.pageScripting.javascript && !hasManualJs())return;
+  const owner = engine, value = consoleCommand.value, caret=consoleCommand.selectionStart, request = ++suggestionRequest;
   const run = async () => {
     try {
-      const items = await owner.completeConsole(language,path,prefix,isPlayground && consoleJsOptIn.checked);
-      if (request !== suggestionRequest || owner !== engine || value !== consoleCommand.value || language !== consoleLanguage.value || document.activeElement !== consoleCommand) return;
+      const items = await owner.completeConsole(language,path,prefix,isPlayground && hasManualJs());
+      if (request !== suggestionRequest || owner !== engine || value !== consoleCommand.value || caret!==consoleCommand.selectionStart || caret!==consoleCommand.selectionEnd || language !== consoleLanguage.value || document.activeElement !== consoleCommand) return;
       suggestionItems = items.filter(item => item !== prefix).slice(0,40);
       suggestionRange = {start,end};
       if (!suggestionItems.length) return;
@@ -245,42 +294,63 @@ function requestSuggestions(immediate = false) {
         option.setAttribute('role','option');
         option.textContent = item;
         option.addEventListener('pointerdown',event => event.preventDefault());
+        option.addEventListener('pointermove',() => selectSuggestion(index));
         option.addEventListener('click',() => acceptSuggestion(index));
         completions.append(option);
       }
       completions.hidden = false;
       consoleCommand.setAttribute('aria-expanded','true');
+      positionSuggestions();
       selectSuggestion(0);
-      if (consoleOutput.scrollHeight-consoleOutput.scrollTop-consoleOutput.clientHeight < 180) consoleOutput.scrollTop=consoleOutput.scrollHeight;
     } catch { /* Completion never emits errors or evaluates a command. */ }
   };
   if (immediate) void run();
   else suggestionTimer = window.setTimeout(run,100);
 }
-consoleCommand.addEventListener('input',() => { resizePrompt(); historyPosition=activeHistory()?.length ?? 0; requestSuggestions(); });
+consoleCommand.addEventListener('input',event => { resizePrompt(); historyPosition=activeHistory()?.length ?? 0; if(!(event as InputEvent).isComposing)requestSuggestions(); });
+consoleCommand.addEventListener('compositionend',()=>requestSuggestions());
+consoleCommand.addEventListener('click',()=>requestSuggestions());
+consoleCommand.addEventListener('keyup',event=>{if(['ArrowLeft','ArrowRight','Home','End'].includes(event.key)&&!event.isComposing)requestSuggestions();});
 consoleCommand.addEventListener('blur',closeSuggestions);
-consoleLanguage.addEventListener('change',() => { closeSuggestions(); historyPosition=activeHistory()?.length ?? 0; historyDraft=''; });
+consoleLanguage.addEventListener('change',() => { closeSuggestions(); historyPosition=activeHistory()?.length ?? 0; historyDraft='';updateConsolePolicy(); });
 
 function updateConsolePolicy() {
   if (!engine) return;
-  $('#console-js-opt-in-label').hidden = !isPlayground || engine.pageScripting.javascript;
   for (const option of consoleLanguage.options) {
-    option.disabled = !engine.pageScripting[option.value as 'javascript' | 'lua'] && !(option.value === 'javascript' && isPlayground && consoleJsOptIn.checked);
+    option.disabled = !engine.pageScripting[option.value as 'javascript'|'lua'] && !(option.value==='javascript'&&isPlayground);
   }
   if (consoleLanguage.selectedOptions[0]?.disabled) {
     consoleLanguage.value = [...consoleLanguage.options].find(option => !option.disabled)?.value ?? '';
   }
   $('#console-runtime-note').textContent = isPlayground && !engine.pageScripting.javascript
-    ? (consoleJsOptIn.checked ? 'JS manual en el documento Aurora; los scripts de página siguen desactivados.' : 'Laboratorio Lua: JavaScript de página desactivado.')
-    : 'Se ejecuta en el documento Aurora, no en el navegador anfitrión.';
+    ? (hasManualJs() ? 'JS en consola · scripts de página desactivados'
+      : consoleLanguage.value==='javascript' ? 'JS: se habilita al ejecutar' : 'Scripts JS de página desactivados')
+    : 'Consola de Aurora (no del navegador anfitrión).';
 }
-consoleJsOptIn.addEventListener('change', updateConsolePolicy);
+async function confirmManualJs():Promise<boolean>{
+  if(!engine||!isPlayground)return false;
+  if(engine.pageScripting.javascript||hasManualJs())return true;
+  const documentAtRequest=engine.document;
+  consoleConsent.returnValue='cancel';
+  return new Promise(resolve=>{
+    consoleConsent.addEventListener('close',()=>{
+      const allowed=consoleConsent.returnValue==='allow'&&engine?.document===documentAtRequest;
+      if(allowed)manualJsDocument=documentAtRequest;
+      updateConsolePolicy();resolve(allowed);
+    },{once:true});
+    consoleConsent.showModal();
+  });
+}
 consoleForm.addEventListener('submit', async event => {
   event.preventDefault();
   const source = consoleCommand.value;
   if (!source.trim() || !engine || !consoleLanguage.value || consoleRun.disabled) return;
   const language = consoleLanguage.value as 'javascript' | 'lua';
   consoleRun.disabled = true;
+  if(language==='javascript'&&!engine.pageScripting.javascript&&!hasManualJs()){
+    closeSuggestions();
+    if(!await confirmManualJs()) {consoleRun.disabled=false;consoleCommand.focus();return;}
+  }
   appendConsole({level:'info', parts:[language === 'lua' ? 'Lua >' : 'JS >', source], source:'engine', time:Date.now()});
   consoleOutput.scrollTop = consoleOutput.scrollHeight;
   closeSuggestions();
@@ -292,7 +362,7 @@ consoleForm.addEventListener('submit', async event => {
   consoleCommand.value = '';
   resizePrompt();
   try {
-    await engine.evaluateConsole(language, source, isPlayground && consoleJsOptIn.checked);
+    await engine.evaluateConsole(language, source, isPlayground && hasManualJs());
     if (selectedUid !== null && currentTab === 'styles') {
       const element = findElementByUid(selectedUid);
       if (element) renderStyles(element);
@@ -400,27 +470,58 @@ function applyAttribute(el:any,name:string,value:string) {
 function inlineTreeEdit(span:HTMLElement, initial:string, label:string, apply:(value:string)=>void) {
   if(domTreeEl.querySelector('.tree-inline-editor')) return;
   const row=span.closest<HTMLElement>('.tree-row')!;
-  const input=document.createElement('input');input.className='tree-inline-editor';
+  const attribute=span.dataset.attribute;
+  const input=attribute ? document.createElement('input') : document.createElement('textarea');
+  input.className='tree-inline-editor '+span.className;
   input.value=initial;input.spellcheck=false;input.setAttribute('aria-label',label);
+  input.maxLength=100000;input.autocomplete='off';
+  if(input instanceof HTMLTextAreaElement){input.rows=1;input.setAttribute('wrap','soft');}
+  const wrapper=document.createElement('span');
+  wrapper.className='tree-edit-token '+span.className;
+  if(attribute)wrapper.append(document.createTextNode(' '+attribute+'="'));
+  wrapper.append(input);
+  if(attribute)wrapper.append(document.createTextNode('"'));
   row.classList.add('editing');row.removeAttribute('role');row.removeAttribute('tabindex');
-  span.replaceWith(input);
+  span.replaceWith(wrapper);
+  const size=()=>{
+    const rowBox=row.getBoundingClientRect(), start=wrapper.getBoundingClientRect().left;
+    // Preserve the existing syntax outside the edited value, including </tag>.
+    let suffix=0;
+    for(let next=wrapper.nextElementSibling; next; next=next.nextElementSibling) {
+      if(!next.classList.contains('tree-box'))suffix+=next.getBoundingClientRect().width;
+    }
+    const cap=Math.max(24,rowBox.right-start-suffix-(attribute?(attribute.length+4)*7.1:0)-10);
+    let longest=1;
+    for(const line of input.value.split('\n'))longest=Math.max(longest,line.length);
+    input.style.maxWidth=cap+'px';
+    input.style.setProperty('--text-ch',Math.min(longest+1,10000)+'ch');
+    if(input instanceof HTMLTextAreaElement){
+      input.style.height='auto';
+      if(!CSS.supports('field-sizing','content'))input.style.height=Math.min(input.scrollHeight+2,180)+'px';
+    }
+  };
+  const observer=new ResizeObserver(size);observer.observe(domTreeEl);
   let done=false;
   const finish=(save:boolean)=>{
-    if(done)return;done=true;
+    if(done)return;done=true;observer.disconnect();
     try {if(save && input.value!==initial) apply(input.value);treeStatus.textContent='';}
     catch(e:any){treeStatus.textContent=e?.message??String(e);}
-    input.replaceWith(span);row.classList.remove('editing');row.setAttribute('role','button');row.tabIndex=0;
+    wrapper.replaceWith(span);row.classList.remove('editing');row.setAttribute('role','button');row.tabIndex=0;
     buildTree();
     if(selectedUid!==null){const selected=findElementByUid(selectedUid);if(selected)renderStyles(selected);}
   };
   input.addEventListener('click',event=>event.stopPropagation());
   input.addEventListener('dblclick',event=>event.stopPropagation());
-  input.addEventListener('keydown',event=>{
+  input.addEventListener('input',size);
+  input.addEventListener('keydown',raw=>{
+    const event=raw as KeyboardEvent;
     if(event.isComposing)return;
-    if(event.key==='Enter'||event.key==='Escape'){event.preventDefault();event.stopPropagation();finish(event.key==='Enter');}
+    if((event.key==='Enter'&&!event.shiftKey)||event.key==='Escape'){
+      event.preventDefault();event.stopPropagation();finish(event.key==='Enter');
+    }
   });
   input.addEventListener('blur',()=>finish(true));
-  input.focus();input.select();
+  size();input.focus();input.select();
 }
 function editTreeText(span:HTMLElement,node:any) {
   inlineTreeEdit(span,String(node.textContent),'Editar contenido de texto',value=>{
@@ -542,7 +643,7 @@ function showTreeMenu(el:any,x:number,y:number,attribute?:string) {
   action('Desplazar hasta el nodo',()=>{engine!.flushLayout();engine!.scrollElementIntoView(el,{block:'center',inline:'nearest',behavior:'instant'});});
   action('Usar en consola',async()=>{
     const language=consoleLanguage.value as 'javascript'|'lua';
-    if(!await engine!.storeConsoleSelection(language,el,isPlayground&&consoleJsOptIn.checked))throw Error('Selecciona un runtime disponible en la consola.');
+    if(!await engine!.storeConsoleSelection(language,el,isPlayground&&hasManualJs()))throw Error('Selecciona un runtime disponible en la consola.');
     setTab('console');consoleCommand.value=language==='lua'?'selectedElement':'$0';resizePrompt();consoleCommand.focus();
     consoleOutput.scrollTop=consoleOutput.scrollHeight;
   });
@@ -761,9 +862,12 @@ function renderStyles(el: any) {
   // values remain read-only because they are outputs of the cascade.
   const inlineCard = document.createElement('div');
   inlineCard.className = 'style-card';
+  const inlineHead = document.createElement('div');
+  inlineHead.className='rule-head';
   const inlineTitle = document.createElement('h4');
   inlineTitle.textContent = 'element.style {';
-  inlineCard.appendChild(inlineTitle);
+  inlineHead.append(inlineTitle);
+  inlineCard.appendChild(inlineHead);
   const editStatus = document.createElement('div');
   editStatus.className = 'style-edit-status';
   editStatus.setAttribute('role', 'status');
@@ -810,6 +914,8 @@ function renderStyles(el: any) {
       }
     };
     for (const input of [property,value]) {
+      const fit=()=>input.style.setProperty('--text-ch',Math.max(2,Math.min(input.value.length+1,80))+'ch');
+      fit();input.addEventListener('input',fit);
       input.addEventListener('change', commit);
       input.addEventListener('keydown', event => {
         if (event.key === 'Enter') { event.preventDefault(); input.blur(); }
@@ -837,10 +943,15 @@ function renderStyles(el: any) {
       return true;
     }));
   }
-  const addDeclaration = (selector: string, save: (property:string,value:string)=>boolean) => {
+  let addFormSerial=0;
+  const addDeclaration = (selector: string, save: (property:string,value:string)=>boolean, header: HTMLElement) => {
     const add = document.createElement('form');
     add.className = 'decl decl-add';
     add.setAttribute('aria-label','Añadir CSS a ' + selector);
+    add.id='decl-add-'+(++addFormSerial);add.hidden=true;
+    const toggle=document.createElement('button');toggle.type='button';toggle.className='rule-add-toggle';
+    toggle.textContent='+';toggle.title='Añadir propiedad';toggle.setAttribute('aria-label','Añadir propiedad a '+selector);
+    toggle.setAttribute('aria-controls',add.id);toggle.setAttribute('aria-expanded','false');header.append(toggle);
     const newName = document.createElement('input');
     const suffix = selector === 'element.style' ? '' : ' en ' + selector;
     newName.placeholder = 'propiedad';
@@ -866,12 +977,21 @@ function renderStyles(el: any) {
         editStatus.textContent = 'Escribe una propiedad y un valor CSS válidos.';
       }
     });
+    const setOpen=(open:boolean)=>{
+      add.hidden=!open;toggle.setAttribute('aria-expanded',String(open));
+      if(open)newName.focus();
+      else {newName.value='';newValue.value='';newValue.removeAttribute('aria-invalid');toggle.focus();}
+    };
+    toggle.addEventListener('click',()=>setOpen(add.hidden));
+    add.addEventListener('keydown',event=>{
+      if(event.key==='Escape'&&!event.isComposing){event.preventDefault();setOpen(false);}
+    });
     newValue.addEventListener('input',()=>newValue.removeAttribute('aria-invalid'));
     return add;
   };
   const closingBrace=()=>{const brace=document.createElement('span');brace.className='rule-brace';brace.textContent='}';return brace;};
   inlineCard.classList.add('inline-rule');
-  inlineCard.append(addDeclaration('element.style',saveInline),closingBrace());
+  inlineCard.append(addDeclaration('element.style',saveInline,inlineHead),closingBrace());
   stylesOutput.append(inlineCard,editStatus);
 
   const rulesCard = document.createElement('div');
@@ -897,13 +1017,19 @@ function renderStyles(el: any) {
     specificity.className = 'rule-specificity';
     specificity.textContent = rule.specificity.join(',');
     const brace=document.createElement('span');brace.className='rule-brace';brace.textContent='{';
-    ruleHead.append(selector,brace,specificity);
-    block.appendChild(ruleHead);
-    const sheet = document.createElement('div');
+    const selectorGroup=document.createElement('span');selectorGroup.className='rule-selector-group';
+    selectorGroup.append(selector,document.createTextNode(' '),brace);
+    const sheet = document.createElement('span');
     sheet.className = 'rule-sheet';
     block.dataset.origin = rule.origin;
-    sheet.textContent = rule.origin === 'ua' ? 'Hoja predeterminada de Aurora · edición temporal' : rule.sheetUrl || 'Estilo del documento';
-    block.appendChild(sheet);
+    const source=rule.origin === 'ua' ? 'Hoja predeterminada de Aurora · edición temporal' : rule.sheetUrl || 'Estilo del documento';
+    sheet.title=source;
+    if(rule.origin==='ua')sheet.textContent='Aurora · predeterminada';
+    else if(rule.sheetUrl){try {const url=new URL(rule.sheetUrl,location.href);sheet.textContent=url.pathname.split('/').filter(Boolean).pop()||url.hostname;}catch{sheet.textContent=rule.sheetUrl;}}
+    else sheet.textContent=source;
+    specificity.title='Especificidad: '+specificity.textContent;
+    ruleHead.append(selectorGroup,sheet,specificity);
+    block.appendChild(ruleHead);
     for (const [declIndex, decl] of rule.declarations.entries()) {
       if (rule.editable) {
         block.appendChild(editField(decl.prop, decl.value + (decl.important ? ' !important' : ''), decl.status,
@@ -923,7 +1049,7 @@ function renderStyles(el: any) {
       block.appendChild(line);
     }
     if(rule.editable) block.append(addDeclaration(rule.selectorText,(property,value)=>
-      findElementByUid(el.uid) === el && engine!.editInspectorRule(el,rule.ruleIndex,rule.declarations.length,value,property,rule.identity,true)));
+      findElementByUid(el.uid) === el && engine!.editInspectorRule(el,rule.ruleIndex,rule.declarations.length,value,property,rule.identity,true),ruleHead));
     block.append(closingBrace());
     rulesCard.appendChild(block);
   }
@@ -1196,7 +1322,8 @@ async function boot() {
   engine.on('console', (entry: ConsoleEntry) => appendConsole(entry));
   engine.on('status-changed', (s: string) => setStatus(s));
   engine.on('ready', () => {
-    consoleJsOptIn.checked = false;
+    manualJsDocument = null;
+    if(consoleConsent.open)consoleConsent.close('cancel');
     domTreeEl.replaceChildren();
     closeTreeMenu(false);
     closeSuggestions();
@@ -1230,6 +1357,7 @@ async function boot() {
   renderPresetOptions(initialWidth, initialHeight);
   applyViewport(initialWidth, initialHeight);
   updateConsoleCount();
+  if(isPlayground)consoleLanguage.value='lua';
   updateConsolePolicy();
   updateConsoleLoop();
   if (isPlayground) {

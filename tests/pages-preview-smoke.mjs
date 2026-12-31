@@ -340,6 +340,10 @@ try{
   });
   assert.equal(await page.evaluate(()=>[...document.querySelectorAll('.rule input')].find(node=>node.getAttribute('aria-label')==='Editar width').value),'160px');
   await page.evaluate(()=>{
+    if(document.querySelectorAll('form.decl-add:not([hidden])').length)throw Error('Obtrusive add forms were not hidden');
+    document.querySelector('[aria-label="Añadir propiedad a element.style"]').click();
+    const form=document.querySelector('.inline-rule .decl-add');
+    if(form.hidden||document.activeElement!==form.querySelector('input'))throw Error('Rule add disclosure failed');
     document.querySelector('[aria-label="Nueva propiedad CSS"]').value='padding-left';
     document.querySelector('[aria-label="Nuevo valor CSS"]').value='12px';
     document.querySelector('[aria-label="Añadir declaración"]').click();
@@ -361,13 +365,31 @@ try{
   await command('lua','error("devtools-lua-error")');
   await page.waitForFunction(()=>[...document.querySelectorAll('#console-output .console-line.error')].some(line=>line.textContent.includes('devtools-lua-error')),null,{timeout:10000});
   assert.equal(await page.evaluate(()=>!!window.__ENGINE__.scriptRuntime),false);
+  const firstJs='document.getElementById("lab-result").textContent = "JS manual"; document.getElementById("console-output") === null';
   await page.evaluate(()=>{
-    const opt=document.getElementById('console-js-opt-in');opt.checked=true;opt.dispatchEvent(new Event('change',{bubbles:true}));
+    const lang=document.getElementById('console-language');lang.value='javascript';lang.dispatchEvent(new Event('change'));
+    const field=document.getElementById('console-command');field.focus();field.value='console.lo';field.setSelectionRange(field.value.length,field.value.length);field.dispatchEvent(new Event('input',{bubbles:true}));
   });
-  await command('javascript','document.getElementById("lab-result").textContent = "JS manual"; document.getElementById("console-output") === null');
+  await new Promise(r=>setTimeout(r,250));
+  assert.deepEqual(await page.evaluate(()=>({runtime:!!window.__ENGINE__.scriptRuntime,hidden:document.getElementById('console-completions').hidden,languageByRun:document.getElementById('console-language').parentElement.contains(document.getElementById('console-execute'))})),{runtime:false,hidden:true,languageByRun:true});
+  const submitFirstJs=()=>page.evaluate(source=>{
+    document.getElementById('console-command').value=source;
+    document.getElementById('console-command-form').requestSubmit();
+  },firstJs);
+  await submitFirstJs();
+  await page.waitForFunction(()=>document.getElementById('console-js-confirm').open,null,{timeout:5000});
+  assert.equal(await page.evaluate(()=>!!window.__ENGINE__.scriptRuntime),false);
+  await page.evaluate(()=>document.querySelector('#console-js-confirm button[value="cancel"]').click());
+  await page.waitForFunction(()=>!document.getElementById('console-execute').disabled,null,{timeout:5000});
+  assert.equal(await page.evaluate(()=>document.getElementById('console-command').value),firstJs);
+  assert.equal(await page.evaluate(()=>!!window.__ENGINE__.scriptRuntime),false);
+  await submitFirstJs();
+  await page.waitForFunction(()=>document.getElementById('console-js-confirm').open,null,{timeout:5000});
+  await page.evaluate(()=>document.querySelector('#console-js-confirm button[value="allow"]').click());
   await page.waitForFunction(()=>window.__ENGINE__.document.getElementById('lab-result').textContent==='JS manual'&&document.getElementById('console-output').textContent.includes('true'),null,{timeout:10000});
   assert.equal(await page.evaluate(()=>window.__ENGINE__.pageScripting.javascript),false);
   assert.equal(await page.evaluate(()=>window.__ENGINE__.document.getElementById('lab-result').style.getPropertyValue('padding-left')),'12px');
+  console.log('PLAYGROUND_MANUAL_JS_CONSENT_OK');
   console.log('PLAYGROUND_INTERACTIVE_DEVTOOLS_OK');
   // User-facing REPL prompt is a real sibling of outputs in the common scroller.
   assert.equal(await page.evaluate(()=>{
@@ -390,6 +412,28 @@ try{
     },expected);
     assert.ok((await page.evaluate(()=>document.getElementById('console-command').value)).endsWith(expected));
   }
+  // Popup must be viewport-bounded, non-flowing, anchored near the prompt.
+  await page.evaluate(()=>{
+    const lang=document.getElementById('console-language');lang.value='lua';lang.dispatchEvent(new Event('change'));
+    const field=document.getElementById('console-command');field.focus();field.value='math.';field.setSelectionRange(field.value.length,field.value.length);field.dispatchEvent(new Event('input',{bubbles:true}));
+    window.__popupBefore=document.getElementById('console-command-form').getBoundingClientRect().height;
+  });
+  await page.waitForFunction(()=>document.querySelectorAll('#console-completions [role=option]').length>2,null,{timeout:6000});
+  const popup=await page.evaluate(()=>{
+    const list=document.getElementById('console-completions'),field=document.getElementById('console-command'),r=list.getBoundingClientRect(),f=field.getBoundingClientRect();
+    const selected=list.querySelector('[aria-selected="true"]');
+    field.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true}));
+    const second=list.querySelector('[aria-selected="true"]');
+    const changed=selected!==second && field.getAttribute('aria-activedescendant')===second.id;
+    const fixed=getComputedStyle(list).position==='fixed';
+    const unchanged=Math.abs(document.getElementById('console-command-form').getBoundingClientRect().height-window.__popupBefore)<1;
+    const bounded=r.left>=0&&r.top>=0&&r.right<=innerWidth+1&&r.bottom<=innerHeight+1;
+    const anchored=Math.min(Math.abs(r.bottom-f.top),Math.abs(r.top-f.bottom))<34;
+    field.dispatchEvent(new KeyboardEvent('keydown',{key:'Tab',bubbles:true}));
+    return {fixed,unchanged,bounded,anchored,changed,accepted:list.hidden&&field.value==='math.'+second.textContent};
+  });
+  assert.deepEqual(popup,{fixed:true,unchanged:true,bounded:true,anchored:true,changed:true,accepted:true});
+  console.log('PLAYGROUND_REPL_POPUP_LAYOUT_OK');
   await suggest('lua','console_fi','console_fixture');
   await suggest('lua','math.ab','abs');
   await suggest('lua','document:getElementBy','getElementById');
@@ -431,14 +475,22 @@ try{
   await page.evaluate(()=>{
     const uid=window.__ENGINE__.document.getElementById('lab-result').uid,row=document.querySelector('#dom-tree [data-uid="'+uid+'"]');
     row.querySelector('.tree-text').dispatchEvent(new MouseEvent('dblclick',{bubbles:true}));
-    const field=row.querySelector('.tree-inline-editor');field.value='Edición viva';field.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
+    const field=row.querySelector('.tree-inline-editor');
+    field.value='a';field.dispatchEvent(new Event('input',{bubbles:true}));
+    const small=field.getBoundingClientRect().width;
+    field.value='Un texto de prueba que crece y se ajusta a la fila. '.repeat(12);field.dispatchEvent(new Event('input',{bubbles:true}));
+    const large=field.getBoundingClientRect(),closing=[...row.querySelectorAll('.tree-tag')].at(-1).getBoundingClientRect();
+    if(large.width<=small||large.height<=20||closing.right>row.getBoundingClientRect().right+1)throw Error('Text editor failed to grow within markup row '+JSON.stringify({small,large:large.toJSON(),closing:closing.toJSON()}));
+    field.value='Edición viva';field.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
   });
   assert.equal(await page.evaluate(()=>window.__ENGINE__.document.getElementById('lab-result').textContent),'Edición viva');
   assert.match(await h1row(),/Edición viva/);
   await page.evaluate(()=>{
     const uid=window.__ENGINE__.document.getElementById('lab-result').uid,row=document.querySelector('#dom-tree [data-uid="'+uid+'"]');
     row.querySelector('[data-attribute="id"]').dispatchEvent(new MouseEvent('dblclick',{bubbles:true}));
-    const field=row.querySelector('.tree-inline-editor');field.value='renamed-title';field.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
+    const field=row.querySelector('.tree-inline-editor');const token=field.parentElement;
+    if(field.getBoundingClientRect().width>180||!token.textContent.includes('id="'))throw Error('Attribute edit is not token-sized');
+    field.value='renamed-title';field.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
   });
   assert.equal(await page.evaluate(()=>window.__ENGINE__.document.getElementById('renamed-title').textContent),'Edición viva');
   await page.evaluate(()=>{
@@ -451,6 +503,9 @@ try{
   await page.evaluate(()=>{
     document.querySelector('#computed-styles summary').click();
     const form=[...document.querySelectorAll('form.decl-add')].find(e=>e.getAttribute('aria-label')==='Añadir CSS a #lab-result');
+    if(!form.hidden||!form.closest('.rule').querySelector('.rule-head .rule-sheet[title]'))throw Error('Rule source or compact add missing');
+    form.closest('.rule').querySelector('.rule-add-toggle').click();
+    if(form.hidden)throw Error('Rule add did not expand');
     form.querySelector('input[aria-label^="Nueva propiedad"]').value='padding-right';form.querySelector('input[aria-label^="Nuevo valor"]').value='8px';
     form.requestSubmit();
   });
@@ -459,6 +514,7 @@ try{
   assert.equal(await page.evaluate(()=>document.getElementById('computed-styles').open),true);
   await page.evaluate(()=>{
     const form=document.querySelector('.rule[data-origin="ua"] form.decl-add');
+    form.closest('.rule').querySelector('.rule-add-toggle').click();
     form.querySelector('input[aria-label^="Nueva propiedad"]').value='font-style';form.querySelector('input[aria-label^="Nuevo valor"]').value='italic';form.requestSubmit();
   });
   assert.equal(await page.evaluate(()=>window.__ENGINE__.document.getElementById('lab-result')._computedStyle.get('font-style')),'italic');
@@ -528,6 +584,16 @@ try{
   });
   await page.waitForFunction(()=>window.__ENGINE__?.ready && window.__ENGINE__.document?.getElementById('value')?.textContent==='0' && !document.getElementById('play-run').disabled,null,{timeout:30000});
   assert.ok(await page.evaluate(()=>['html','css','lua'].every(lang=>document.getElementById('play-'+lang).value.split('\n').length>5)));
+  assert.equal(await page.evaluate(()=>!!window.__ENGINE__.scriptRuntime),false);
+  await page.evaluate(()=>{
+    const l=document.getElementById('console-language');l.value='javascript';l.dispatchEvent(new Event('change'));
+    document.getElementById('console-command').value='1+1';document.getElementById('console-command-form').requestSubmit();
+  });
+  await page.waitForFunction(()=>document.getElementById('console-js-confirm').open,null,{timeout:5000});
+  await page.evaluate(()=>document.querySelector('#console-js-confirm button[value="cancel"]').click());
+  await page.waitForFunction(()=>!document.getElementById('console-execute').disabled,null,{timeout:5000});
+  assert.equal(await page.evaluate(()=>!!window.__ENGINE__.scriptRuntime),false);
+  console.log('PLAYGROUND_JS_CONSENT_RESET_OK');
   console.log('PLAYGROUND_MULTILINE_EXAMPLES_OK');
   await page.evaluate(()=>{
     const field=document.getElementById('play-lua');field.value='error("prueba-error-lua")';field.dispatchEvent(new Event('input',{bubbles:true}));document.getElementById('play-run').click();
