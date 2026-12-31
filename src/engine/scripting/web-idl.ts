@@ -9,7 +9,7 @@ import { CANVAS_METHODS, CANVAS_PROPS } from '../graphics/lua-canvas2d-profile';
 export type WebIDLTypeName =
   | 'void' | 'any' | 'boolean' | 'byte' | 'unsigned short' | 'unsigned long' | 'long' | 'double' | 'Function'
   | 'DOMString' | 'DOMString?' | 'Node' | 'Node?' | 'NodeOrDOMString' | 'Element' | 'Element?' | 'DocumentFragment'
-  | 'Document' | 'Document?' | 'HTMLMediaElement' | 'TextTrackList' | 'TextTrack?' | 'TextTrackCueList?' | 'TextTrackCue?' | 'HTMLCanvasElement' | 'CanvasRenderingContext2D?' | 'LocalTimeSnapshot' | 'HostRegexText' | 'CanvasStyle' | 'CanvasGradient' | 'CanvasImageData' | 'CanvasPixelData' | 'CanvasMatrix' | 'CanvasPixelSequence' | 'sequence<unsigned long>' | 'DOMRectReadOnly' | 'DOMTokenList' | 'DOMStringMap' | 'CSSStyleDeclaration' | 'Storage' | 'Location' | 'URL' | 'URLSearchParams' | 'FormData' | 'ValidityState' | 'Performance' | 'MediaQueryList'
+  | 'Document' | 'Document?' | 'HTMLMediaElement' | 'MediaSource' | 'SourceBuffer' | 'SourceBuffer?' | 'SourceBufferList' | 'MediaTimeRanges' | 'BinaryMediaString' | 'Base64LoopText' | 'Base64LoopResult' | 'TextTrackList' | 'TextTrack?' | 'TextTrackCueList?' | 'TextTrackCue?' | 'HTMLCanvasElement' | 'CanvasRenderingContext2D?' | 'LocalTimeSnapshot' | 'HostRegexText' | 'CanvasStyle' | 'CanvasGradient' | 'CanvasImageData' | 'CanvasPixelData' | 'CanvasMatrix' | 'CanvasPixelSequence' | 'sequence<unsigned long>' | 'DOMRectReadOnly' | 'DOMTokenList' | 'DOMStringMap' | 'CSSStyleDeclaration' | 'Storage' | 'Location' | 'URL' | 'URLSearchParams' | 'FormData' | 'ValidityState' | 'Performance' | 'MediaQueryList'
   | 'MediaQueryListEvent' | 'History' | 'Navigator' | 'PopStateEvent' | 'HashChangeEvent'
   | 'EventTarget' | 'EventTarget?' | 'Event' | 'Event?' | 'EventListener?' | 'EventListenerOptions?'
   | 'MutationObserverOptions?' | 'MutationRecord' | 'sequence<Node>' | 'sequence<Element>' | 'sequence<MutationRecord>'
@@ -504,6 +504,10 @@ export const AURORA_WEB_IDL: readonly WebIDLInterface[] = [
       op('localTime','Window.localTime','LocalTimeSnapshot'),
       op('regexTest','Window.regexTest','boolean',arg('profile','HostRegexText'),arg('input','HostRegexText')),
       op('regexReplace','Window.regexReplace','DOMString',arg('profile','HostRegexText'),arg('input','HostRegexText'),arg('replacement','HostRegexText')),
+      op('createMediaSource','Window.createMediaSource','MediaSource'),
+      op('isMediaSourceTypeSupported','Window.isMediaSourceTypeSupported','boolean',arg('type','DOMString')),
+      op('revokeMediaSourceURL','Window.revokeMediaSourceURL','void',arg('url','DOMString')),
+      op('decodeBase64Loop','Window.decodeBase64Loop','Base64LoopResult',arg('profile','DOMString'),arg('input','Base64LoopText')),
     ],
   },
   {
@@ -536,6 +540,30 @@ export const AURORA_WEB_IDL: readonly WebIDLInterface[] = [
       op('warn', 'Console.warn', 'void', arg('values', 'any', false, true)),
       op('error', 'Console.error', 'void', arg('values', 'any', false, true)),
     ],
+  },
+  {name:'Base64LoopResult',attributes:[attr('bytes','BinaryMediaString','Base64LoopResult.bytes'),attr('length','unsigned long','Base64LoopResult.length'),attr('capacity','unsigned long','Base64LoopResult.capacity')],operations:[]},
+  {
+    name:'MediaSource',attributes:[attr('readyState','DOMString','MediaSource.readyState'),attr('duration','double','MediaSource.duration'),attr('sourceBuffers','SourceBufferList','MediaSource.sourceBuffers'),attr('activeSourceBuffers','SourceBufferList','MediaSource.activeSourceBuffers')],operations:[
+      op('createObjectURL','MediaSource.createObjectURL','DOMString'),op('addSourceBuffer','MediaSource.addSourceBuffer','SourceBuffer',arg('codec','DOMString')),
+      op('removeSourceBuffer','MediaSource.removeSourceBuffer','void',arg('buffer','SourceBuffer')),
+      op('endOfStream','MediaSource.endOfStream','void',arg('error','DOMString?',true)),
+      op('addEventListener','MediaSource.addEventListener','void',arg('type','DOMString'),arg('callback','EventListener?'),arg('options','EventListenerOptions?',true)),
+      op('removeEventListener','MediaSource.removeEventListener','void',arg('type','DOMString'),arg('callback','EventListener?'),arg('options','EventListenerOptions?',true)),
+    ],
+  },
+  {
+    name:'SourceBuffer',attributes:[attr('updating','boolean','SourceBuffer.updating'),attr('buffered','MediaTimeRanges','SourceBuffer.buffered')],operations:[
+      op('appendBufferBytes','SourceBuffer.appendBufferBytes','void',arg('bytes','BinaryMediaString')),
+      op('remove','SourceBuffer.remove','void',arg('start','double'),arg('end','double')),op('abort','SourceBuffer.abort','void'),
+      op('addEventListener','SourceBuffer.addEventListener','void',arg('type','DOMString'),arg('callback','EventListener?'),arg('options','EventListenerOptions?',true)),
+      op('removeEventListener','SourceBuffer.removeEventListener','void',arg('type','DOMString'),arg('callback','EventListener?'),arg('options','EventListenerOptions?',true)),
+    ],
+  },
+  {
+    name:'SourceBufferList',attributes:[attr('length','unsigned long','SourceBufferList.length')],operations:[op('item','SourceBufferList.item','SourceBuffer?',arg('index','unsigned long'))],
+  },
+  {
+    name:'MediaTimeRanges',attributes:[attr('length','unsigned long','MediaTimeRanges.length')],operations:[op('start','MediaTimeRanges.start','double',arg('index','unsigned long')),op('end','MediaTimeRanges.end','double',arg('index','unsigned long'))],
   },
   {
     name:'HTMLMediaElement',inherits:'Element',attributes:[attr('textTracks','TextTrackList','HTMLMediaElement.textTracks')],operations:[],

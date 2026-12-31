@@ -16,13 +16,16 @@ export class MediaStreamRegistry {
   private sequence = 0;
   private nonce = Math.random().toString(36).slice(2);
   private sink: ((id:number,type:string)=>void) | null = null;
+  private readonly subscribers=new Set<(id:number,type:string)=>void>();
   get available() { return typeof MediaSource !== 'undefined'; }
   get stats() { return {sources:this.sources.size,buffers:this.buffers.size,urls:this.urls.size,appendedBytes:[...this.sources.values()].reduce((s,r)=>s+r.bytes,0)}; }
   setSink(sink: ((id:number,type:string)=>void) | null) { this.sink=sink; }
+  subscribe(s:(id:number,type:string)=>void){this.subscribers.add(s);return ()=>{this.subscribers.delete(s);}}
+  private deliver(id:number,type:string){try{this.sink?.(id,type);}finally{for(const s of [...this.subscribers])if(this.subscribers.has(s))s(id,type);}}
   resolve(token: string): string | null { return this.urls.get(token)?.native ?? null; }
   private listen(target: EventTarget, types: string[], id: number, cleanup: (()=>void)[], prefix='') {
     for(const type of types) {
-      const handler=()=>{ if(this.sources.has(id)||this.buffers.has(id))this.sink?.(id,prefix+type); };
+      const handler=()=>{ if(this.sources.has(id)||this.buffers.has(id))this.deliver(id,prefix+type); };
       target.addEventListener(type,handler);
       cleanup.push(()=>target.removeEventListener(type,handler));
     }
@@ -126,6 +129,6 @@ export class MediaStreamRegistry {
     }
     for(const token of [...this.urls.keys()])this.revoke(token);
     this.sources.clear();this.buffers.clear();
-    this.sink?.(0,'reset');
+    this.deliver(0,'reset');
   }
 }

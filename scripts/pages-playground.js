@@ -20,10 +20,10 @@ const bundleFile=document.getElementById('play-bundle-file'),bundleWrap=document
 let projectBundle=null,bundleIndex=0;
 const sourceName=/^[\w-]+\.lua$/i;
 function cloneBundle(entries){return entries==null?null:entries.map(e=>({...e}));}
-function validBundle(entries){return entries===null||Array.isArray(entries)&&entries.length>0&&entries.length<=16&&entries.reduce((size,e)=>size+(typeof e?.source==='string'?e.source.length:50000),0)<=48000&&entries.every((e,i)=>e&&['lua-inline','lua-module','lua-defer'].includes(e.kind)&&typeof e.source==='string'&&e.slot==='<!-- AURORA_COMPARISON_BUNDLE_'+i+' -->'&&(e.kind==='lua-inline'?!e.path:sourceName.test(e.path??''))&&(e.kind==='lua-module'?e.moduleName==='./'+e.path.replace(/\.lua$/,''):!e.moduleName))&&new Set(entries.filter(e=>e.path).map(e=>e.path)).size===entries.filter(e=>e.path).length;}
-function currentBundle(){const entries=cloneBundle(projectBundle);if(entries)entries[bundleIndex].source=fields.lua.value;return entries;}
-function refreshBundleFiles(){bundleWrap.hidden=!projectBundle;bundleFile.replaceChildren();if(projectBundle)projectBundle.forEach((e,i)=>{const option=document.createElement('option');option.value=String(i);option.textContent=e.path||'Script inline '+(i+1);bundleFile.append(option);});bundleFile.value=String(bundleIndex);}
-function singleSlotHtml(code){if(!code.bundle)return code.html;let html=code.html;for(const e of code.bundle){if(html.split(e.slot).length!==2)throw new Error('Falta una posición original de script.');html=html.replace(e.slot,'');}const end=html.toLowerCase().lastIndexOf('</body>');if(end<0)throw new Error('La página de varios scripts requiere body.');return html.slice(0,end)+comparisonSlot+html.slice(end);}
+function validBundle(entries){if(Array.isArray(entries)&&entries.length===2&&entries[0]?.kind==='js-external'&&entries[1]?.kind==='js-inline'){return entries[0].path==='mse-fixture.js'&&!entries[1].path&&entries.every((e,i)=>typeof e.source==='string'&&!e.moduleName&&e.slot==='<!-- AURORA_COMPARISON_BUNDLE_'+i+' -->')&&entries.reduce((n,e)=>n+e.source.length,0)<=48000;}return entries===null||Array.isArray(entries)&&entries.length>0&&entries.length<=16&&entries.reduce((size,e)=>size+(typeof e?.source==='string'?e.source.length:50000),0)<=48000&&entries.every((e,i)=>e&&['lua-inline','lua-module','lua-defer'].includes(e.kind)&&typeof e.source==='string'&&e.slot==='<!-- AURORA_COMPARISON_BUNDLE_'+i+' -->'&&(e.kind==='lua-inline'?!e.path:sourceName.test(e.path??''))&&(e.kind==='lua-module'?e.moduleName==='./'+e.path.replace(/\.lua$/,''):!e.moduleName))&&new Set(entries.filter(e=>e.path).map(e=>e.path)).size===entries.filter(e=>e.path).length;}
+function currentBundle(){const entries=cloneBundle(projectBundle);if(entries)entries[bundleIndex].source=fields[projectLanguage].value;return entries;}
+function refreshBundleFiles(){bundleWrap.hidden=!projectBundle;bundleFile.setAttribute('aria-label',projectLanguage==='javascript'?'Archivo JavaScript':'Archivo Lua');bundleFile.replaceChildren();if(projectBundle)projectBundle.forEach((e,i)=>{const option=document.createElement('option');option.value=String(i);option.textContent=e.path||'Script inline '+(i+1);bundleFile.append(option);});bundleFile.value=String(bundleIndex);}
+function singleSlotHtml(code){if(!code.bundle)return code.html;let html=code.html;if(code.language==='javascript'){for(let i=0;i<code.bundle.length;i++){const e=code.bundle[i];if(html.split(e.slot).length!==2)throw new Error('Falta una posición original de script.');html=html.replace(e.slot,i===code.bundle.length-1?comparisonSlot:'');}return html;}for(const e of code.bundle){if(html.split(e.slot).length!==2)throw new Error('Falta una posición original de script.');html=html.replace(e.slot,'');}const end=html.toLowerCase().lastIndexOf('</body>');if(end<0)throw new Error('La página de varios scripts requiere body.');return html.slice(0,end)+comparisonSlot+html.slice(end);}
 const strategySelect=document.getElementById('play-convert-strategy');
 const languageSelect=document.getElementById('play-script-language'),convertButton=document.getElementById('play-convert'),convertNote=document.getElementById('play-convert-note');
 const examples={
@@ -194,8 +194,8 @@ print("Constelaciones listas")`}
 };
 const languages=Object.keys(fields);
 function normalized(data){const runtime=data.runtime??'plain';return {html:data.html,css:data.css,lua:data.lua??'',javascript:data.javascript??'',language:data.language??'lua',runtime,strategy:data.strategy??(runtime==='plain'?'original':'fidelity'),comparison:data.comparison??null,externalScript:data.externalScript??null,bundle:Array.isArray(data.bundle)?cloneBundle(data.bundle):data.bundle??null};}
-function values(){const bundle=currentBundle();return {...Object.fromEntries(languages.map(k=>[k,fields[k].value])),...(bundle?{lua:bundle[0].source}:{}),language:projectLanguage,runtime:projectRuntime,strategy:projectStrategy,comparison:projectComparison,externalScript:projectExternal,bundle};}
-const validCode=data=>{if(!data)return false;const n=normalized(data);return languages.every(k=>typeof n[k]==='string'&&n[k].length<=(k==='javascript'&&n.runtime==='luahost'&&n.strategy==='fidelity'&&n.language==='javascript'?LUA_FIDELITY_RESULT_LIMIT:100000))&&(n.externalScript===null||((n.externalScript==='graphics-demo.js'&&n.comparison==='target/graphics-demo.html')||(n.externalScript==='app.js'&&n.comparison==='target/index.html'))&&n.language==='javascript'&&n.runtime==='plain'&&n.strategy==='original')&&validBundle(n.bundle)&&(n.bundle===null||n.language==='lua'&&n.runtime==='plain'&&n.strategy==='original'&&n.comparison==='target/lua-polyglot.html'&&n.lua===n.bundle[0].source&&n.javascript==='')&&(n.comparison===null||typeof n.comparison==='string'&&comparisonPath.test(n.comparison))&&['lua','javascript'].includes(n.language)&&((n.runtime==='plain'&&['original','readable'].includes(n.strategy))||(n.strategy==='fidelity'&&(n.language==='lua'?['jsrt','jsrt-async'].includes(n.runtime):n.runtime==='luahost')));};
+function values(){const bundle=currentBundle();return {...Object.fromEntries(languages.map(k=>[k,fields[k].value])),...(bundle?{[projectLanguage]:bundle[0].source}:{}),language:projectLanguage,runtime:projectRuntime,strategy:projectStrategy,comparison:projectComparison,externalScript:projectExternal,bundle};}
+const validCode=data=>{if(!data)return false;const n=normalized(data);return languages.every(k=>typeof n[k]==='string'&&n[k].length<=(k==='javascript'&&n.runtime==='luahost'&&n.strategy==='fidelity'&&n.language==='javascript'?LUA_FIDELITY_RESULT_LIMIT:100000))&&(n.externalScript===null||((n.externalScript==='graphics-demo.js'&&n.comparison==='target/graphics-demo.html')||(n.externalScript==='app.js'&&n.comparison==='target/index.html'))&&n.language==='javascript'&&n.runtime==='plain'&&n.strategy==='original')&&validBundle(n.bundle)&&(n.bundle===null||n.runtime==='plain'&&n.strategy==='original'&&n[n.language]===n.bundle[0].source&&(n.language==='lua'&&n.comparison==='target/lua-polyglot.html'&&n.javascript===''&&n.bundle[0].kind==='lua-inline'||n.language==='javascript'&&n.comparison==='target/media-test/mse.html'&&n.lua===''&&n.bundle[0].kind==='js-external'))&&(n.comparison===null||typeof n.comparison==='string'&&comparisonPath.test(n.comparison))&&['lua','javascript'].includes(n.language)&&((n.runtime==='plain'&&['original','readable'].includes(n.strategy))||(n.strategy==='fidelity'&&(n.language==='lua'?['jsrt','jsrt-async','jsrt-binary','jsrt-async-binary'].includes(n.runtime):n.runtime==='luahost')));};
 const sameCode=(a,b)=>!!a&&!!b&&[...languages,'language','runtime','strategy','comparison','externalScript'].every(k=>normalized(a)[k]===normalized(b)[k])&&JSON.stringify(normalized(a).bundle)===JSON.stringify(normalized(b).bundle);
 const ownExample=id=>Object.prototype.hasOwnProperty.call(examples,id);
 let drafts=[];
@@ -279,14 +279,14 @@ function updateProjectControls(){
   strategySelect.disabled=convertButton.disabled;bundleFile.disabled=running||importing||converting;
   const hint=strategySelect.value==='readable'?'Legible: código directo sin adaptador oculto; añade ayudas semánticas visibles al final cuando Lua y JS difieren. Si no se puede convertir, conserva el original.':'Fidelidad: lógica, DOM básico, Canvas 2D y JS→Lua async/timers/fetch limitado, con adaptador. Las APIs no admitidas generan un diagnóstico.';
   const explicitHelpers=projectStrategy==='readable'&&projectLanguage==='javascript'&&fields.javascript.value.includes('// Seis tonos · ayudas semánticas explícitas:');
-  const note=explicitHelpers?'Copia legible · programa editable primero; ayudas semánticas explícitas de Lua al final, sin adaptador oculto.':projectRuntime!=='plain'?('Código de fidelidad · necesita '+(projectRuntime==='jsrt-async'?'JSRT Lua async':projectRuntime==='jsrt'?'JSRT Lua':'LuaHost JS')+' (incluido al ejecutar/exportar).'):projectStrategy==='readable'?(strategySelect.value==='readable'?'Copia legible · código directo sin adaptador. Si una reconversión no se puede demostrar, se conserva el original.':'Copia legible · sin adaptador. '+hint):hint;
+  const note=explicitHelpers?'Copia legible · programa editable primero; ayudas semánticas explícitas de Lua al final, sin adaptador oculto.':projectRuntime!=='plain'?('Código de fidelidad · necesita '+(projectRuntime==='jsrt-async-binary'?'JSRT Lua async/binario':projectRuntime==='jsrt-binary'?'JSRT Lua binario':projectRuntime==='jsrt-async'?'JSRT Lua async':projectRuntime==='jsrt'?'JSRT Lua':'LuaHost JS')+' (incluido al ejecutar/exportar).'):projectStrategy==='readable'?(strategySelect.value==='readable'?'Copia legible · código directo sin adaptador. Si una reconversión no se puede demostrar, se conserva el original.':'Copia legible · sin adaptador. '+hint):hint;
   if(convertNote.textContent!==note)convertNote.textContent=note;
   if(document.querySelector('.play-tabs [aria-selected="true"][hidden]'))setTab(projectLanguage);
 }
 function setValues(data){
   const n=normalized(data);
   switching=true;projectLanguage=n.language;projectRuntime=n.runtime;projectStrategy=n.strategy;projectComparison=n.comparison;projectExternal=n.externalScript;projectBundle=cloneBundle(n.bundle);bundleIndex=0;
-  try{for(const key of languages)fields[key].value=n[key];if(projectBundle)fields.lua.value=projectBundle[0].source;refreshBundleFiles();codeEditor?.replaceAll();if(codeEditor)updateProjectControls();}
+  try{for(const key of languages)fields[key].value=n[key];if(projectBundle)fields[projectLanguage].value=projectBundle[0].source;refreshBundleFiles();codeEditor?.replaceAll();if(codeEditor)updateProjectControls();}
   finally{switching=false;}
 }
 let running=false;
@@ -301,13 +301,13 @@ async function compose(execute=true,code=values()) {
   if(code.bundle){
     if(!validBundle(code.bundle)||/<script\b|\bon[a-z]+\s*=/i.test(html)||code.bundle.some(e=>/<\/script\b/i.test(e.source)))throw new Error('Fuentes del proyecto de varios scripts inválidas.');
     let result=html;
-    if(css.trim()){const end=result.toLowerCase().indexOf('</head>');if(end<0)throw new Error('Falta head para añadir CSS.');result=result.slice(0,end)+'<style>\n'+css+'\n</style>'+result.slice(end);}
-    for(const e of code.bundle){if(result.split(e.slot).length!==2)throw new Error('Falta una posición original de script.');const tag=e.kind==='lua-inline'?'<script type="text/lua">'+e.source+'</script>':e.kind==='lua-module'?'<script type="text/lua-module" src="'+e.path+'"></script>':'<script type="text/lua" src="'+e.path+'" defer></script>';result=result.replace(e.slot,()=>execute?tag:'');}
+    if(css.trim()){const head=result.toLowerCase().indexOf('</head>'),end=head>=0?head:result.indexOf(code.bundle[0].slot);if(end<0)throw new Error('Falta posición para añadir CSS.');result=result.slice(0,end)+'<style>\n'+css+'\n</style>'+result.slice(end);}
+    for(const e of code.bundle){if(result.split(e.slot).length!==2)throw new Error('Falta una posición original de script.');const tag=e.kind==='js-external'?'<script src="'+e.path+'"></script>':e.kind==='js-inline'?'<script>'+e.source+'</script>':e.kind==='lua-inline'?'<script type="text/lua">'+e.source+'</script>':e.kind==='lua-module'?'<script type="text/lua-module" src="'+e.path+'"></script>':'<script type="text/lua" src="'+e.path+'" defer></script>';result=result.replace(e.slot,()=>execute?tag:'');}
     return result;
   }
   if(execute){
     if(runtime!=='plain'){
-      const response=await fetch(asset('pages-converter-guest.'+(runtime==='jsrt-async'?'async.lua':runtime==='jsrt'?'lua':'js')));
+      const response=await fetch(asset('pages-converter-guest.'+(runtime==='jsrt-async-binary'?'async-binary.lua':runtime==='jsrt-binary'?'binary.lua':runtime==='jsrt-async'?'async.lua':runtime==='jsrt'?'lua':'js')));
       if(!response.ok)throw new Error('No se pudo cargar el adaptador de conversión.');
       prelude=await response.text();
       if(prelude.length>500000||/<\/script\b/i.test(prelude))throw new Error('Adaptador de conversión inválido.');
@@ -339,8 +339,8 @@ async function render(execute){
   state.textContent=execute?'Ejecutando…':'Preparando vista sin scripts…';const persisted=save(),code=values();
   try{
     const source=await compose(execute,code);
-    const overrides=execute&&code.bundle?Object.fromEntries(code.bundle.filter(e=>e.path).map(e=>[e.path,e.source])):null;
-    const jsOverrides=execute&&code.externalScript?{[code.externalScript]:code.javascript}:null;
+    const overrides=execute&&code.bundle&&code.language==='lua'?Object.fromEntries(code.bundle.filter(e=>e.path).map(e=>[e.path,e.source])):null;
+    const jsOverrides=execute&&code.bundle&&code.language==='javascript'?Object.fromEntries(code.bundle.filter(e=>e.path).map(e=>[e.path,e.source])):execute&&code.externalScript?{[code.externalScript]:code.javascript}:null;
     await window.__auroraRunPlayground(source,execute?code.language:'static',code.comparison,overrides,jsOverrides);
     const errors=window.__ENGINE__?.consoleEntries?.filter(entry=>entry.level==='error').length||0;
     state.textContent=errors?'Consulta la consola':!execute?'Vista sin scripts · pulsa Ejecutar':persisted?'Listo · '+(code.language==='lua'?'Lua':'JavaScript'):'Listo · borradores en memoria';
@@ -352,7 +352,7 @@ const loadPreview=()=>render(projectLanguage==='lua'&&projectRuntime==='plain'&&
 async function convertProject(){
   if(running||importing||converting||projectRuntime!=='plain')return;
   save();const source=values(),slot=active,requestedStrategy=strategySelect.value;
-  if(source.bundle&&requestedStrategy!=='fidelity'){state.textContent='El módulo y task.wait aún requieren Fidelidad. Original intacto.';return;}
+  if(source.bundle&&requestedStrategy!=='fidelity'){state.textContent=source.language==='javascript'?'Los objetos multimedia y bytes exactos aún requieren Fidelidad. Original intacto.':'El módulo y task.wait aún requieren Fidelidad. Original intacto.';return;}
   // Converter translates only the explicit script editor, never hidden HTML scripts.
   if(/<script\b|\bon[a-z]+\s*=/i.test(source.html)){state.textContent='La conversión requiere HTML sin scripts ni atributos de eventos.';return;}
   converting=true;runButton.disabled=true;languageSelect.disabled=true;updateProjectControls();state.textContent='Convirtiendo…';
@@ -362,14 +362,14 @@ async function convertProject(){
       worker=new Worker(asset('pages-converter-worker.js'),{type:'module'});
       timer=setTimeout(()=>reject(new Error('Tiempo de conversión agotado.')),5000);
       worker.onmessage=event=>resolve(event.data);worker.onerror=()=>reject(new Error('No se pudo iniciar el conversor.'));
-      worker.postMessage({...(source.bundle?{luaBundle:source.bundle.map(({slot,...entry})=>entry)}:{source:source[source.language]}),from:source.language,strategy:requestedStrategy});
+      worker.postMessage({...(source.bundle?{[source.language==='javascript'?'jsBundle':'luaBundle']:source.bundle.map(({slot,...entry})=>entry)}:{source:source[source.language]}),from:source.language,strategy:requestedStrategy});
     });
     if(!result?.ok)throw new Error(result?.message||'No se pudo convertir.');
     if(active!==slot||!sameCode(values(),source))throw new Error('El proyecto cambió durante la conversión; vuelve a intentarlo.');
     const language=source.language==='lua'?'javascript':'lua';
-    const expectedRuntimes=requestedStrategy==='readable'?['plain']:language==='lua'?['seis-js-lua-v1','seis-js-lua-async-v1']:['seis-lua-js-v1'];
+    const expectedRuntimes=requestedStrategy==='readable'?['plain']:language==='lua'?(source.bundle&&source.language==='javascript'?['seis-js-lua-binary-v1','seis-js-lua-async-binary-v1']:['seis-js-lua-v1','seis-js-lua-async-v1']):['seis-lua-js-v1'];
     if(result.strategy!==requestedStrategy||result.language!==language||!expectedRuntimes.includes(result.runtime)||typeof result.code!=='string')throw new Error('Respuesta inesperada del conversor; original intacto.');
-    const runtime=requestedStrategy==='readable'?'plain':language==='lua'?(result.runtime==='seis-js-lua-async-v1'?'jsrt-async':'jsrt'):'luahost';
+    const runtime=requestedStrategy==='readable'?'plain':language==='lua'?(result.runtime==='seis-js-lua-async-binary-v1'?'jsrt-async-binary':result.runtime==='seis-js-lua-binary-v1'?'jsrt-binary':result.runtime==='seis-js-lua-async-v1'?'jsrt-async':'jsrt'):'luahost';
     const code={html:singleSlotHtml(source),css:source.css,lua:'',javascript:'',language,runtime,strategy:requestedStrategy,comparison:source.comparison,[language]:result.code};
     if(!validCode(code))throw new Error('Código generado excede el límite del editor.');
     active=addDraft(code,(selection.selectedOptions[0]?.textContent||'Proyecto')+' · '+(language==='lua'?'Lua':'JS')+(requestedStrategy==='readable'?' legible':' convertido')).id;
@@ -385,7 +385,7 @@ languageSelect.addEventListener('change',()=>{
   active=addDraft({html:nextHtml,css:old.css,lua:'',javascript:'',language:target,runtime:'plain',comparison:old.comparison},'Proyecto '+(target==='lua'?'Lua':'JavaScript')).id;
   setValues(activeDraft().code);refreshPicker();save();setTab(target,true);void render(false);
 });
-bundleFile.addEventListener('change',()=>{if(!projectBundle||running||importing||converting){bundleFile.value=String(bundleIndex);return;}const next=Number(bundleFile.value);if(!Number.isInteger(next)||!projectBundle[next])return;projectBundle[bundleIndex].source=fields.lua.value;bundleIndex=next;fields.lua.value=projectBundle[next].source;codeEditor?.replaceAll();setTab('lua',true);save();});
+bundleFile.addEventListener('change',()=>{if(!projectBundle||running||importing||converting){bundleFile.value=String(bundleIndex);return;}const next=Number(bundleFile.value);if(!Number.isInteger(next)||!projectBundle[next])return;projectBundle[bundleIndex].source=fields[projectLanguage].value;bundleIndex=next;fields[projectLanguage].value=projectBundle[next].source;codeEditor?.replaceAll();setTab(projectLanguage,true);save();});
 strategySelect.addEventListener('change',updateProjectControls);
 convertButton.addEventListener('click',convertProject);
 function setTab(lang,focus=false){
