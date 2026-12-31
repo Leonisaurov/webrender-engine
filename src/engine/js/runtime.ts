@@ -2105,15 +2105,30 @@ export class ScriptRuntime {
       if (h) { h.dispose(); this.timerHandles.delete(Number(id)); }
       return ctx.undefined;
     }));
-    ctx.setProp(global, 'queueMicrotask', ctx.newFunction('queueMicrotask', (...args) => {
-      const fn = args[0];
-      const stored = fn.dup();
-      Promise.resolve().then(() => {
-        this.callFunction(stored, ctx.undefined, []);
-        stored.dispose();
-      });
+    const reportMicrotaskError = ctx.newFunction('__auroraReportQueueMicrotaskError', error => {
+      this.onError(ctx.dump(error), 'queueMicrotask');
       return ctx.undefined;
-    }));
+    });
+    ctx.setProp(global, '__auroraReportQueueMicrotaskError', reportMicrotaskError);
+    reportMicrotaskError.dispose();
+    const queueMicrotaskInstall = ctx.evalCode(`(() => {
+      const reportError = globalThis.__auroraReportQueueMicrotaskError;
+      delete globalThis.__auroraReportQueueMicrotaskError;
+      globalThis.queueMicrotask = (...args) => {
+        const callback = args[0];
+        if (typeof callback !== 'function') throw new TypeError('queueMicrotask callback must be a function');
+        Promise.resolve().then(() => {
+          try { callback(); }
+          catch (error) { reportError(error); }
+        });
+      };
+    })()`, '<aurora-queueMicrotask-bootstrap>');
+    if (queueMicrotaskInstall.error) {
+      const diagnostic = ctx.dump(queueMicrotaskInstall.error);
+      queueMicrotaskInstall.dispose();
+      throw new Error(`Could not install guest queueMicrotask: ${String(diagnostic)}`);
+    }
+    queueMicrotaskInstall.dispose();
     ctx.setProp(global, 'requestAnimationFrame', ctx.newFunction('requestAnimationFrame', (...args) => {
       const fn = args[0];
       const id = this.timerSeq++;

@@ -12,8 +12,9 @@ async function main() {
   console.log("ASYNC:start");
   let cancelled=setTimeout(()=>console.log("ASYNC:BAD cancelled"),10);
   clearTimeout(cancelled);
+  setTimeout(()=>console.log("ASYNC:zero timer"),0);
+  queueMicrotask(()=>{console.log("ASYNC:micro");Promise.resolve().then(()=>console.log("ASYNC:nested promise"))});
   Promise.resolve().then(()=>{console.log("ASYNC:promise");queueMicrotask(()=>console.log("ASYNC:nested"))});
-  queueMicrotask(()=>console.log("ASYNC:micro"));
   await new Promise(r=>setTimeout(r,20));
   console.log("ASYNC:timer");
   let id; let n=0;
@@ -33,7 +34,7 @@ main();
 console.log("ASYNC:sync end");
 `;
 const expected = [
-  'ASYNC:start','ASYNC:sync end','ASYNC:promise','ASYNC:micro','ASYNC:nested',
+  'ASYNC:start','ASYNC:sync end','ASYNC:micro','ASYNC:promise','ASYNC:nested promise','ASYNC:nested','ASYNC:zero timer',
   'ASYNC:timer','ASYNC:tick1','ASYNC:tick2','ASYNC:interval complete',
   'ASYNC:http:200:true:false','ASYNC:json:42:true','ASYNC:consumed',
   'ASYNC:missing:404:false:missing','ASYNC:policy rejection','ASYNC:done'
@@ -81,14 +82,14 @@ try{
   await page.evaluate(({content,language})=>window.__auroraRunPlayground(content,language),{content:html(script,language),language});
  }
  async function logs(){
-  return page.evaluate(()=>window.__ENGINE__.consoleEntries.map(e=>({message:String(e.message),level:e.level})));
+  return page.evaluate(()=>window.__ENGINE__.consoleEntries.map(e=>({message:e.parts.map(String).join(' '),level:e.level})));
  }
  async function markers(){
   return (await logs()).map(e=>e.message).filter(x=>x.includes('ASYNC:')).map(x=>x.slice(x.indexOf('ASYNC:')));
  }
  for(const language of ['javascript','lua']){
    await load(language==='lua'?translate(source):source,language);
-   try{await page.waitForFunction(()=>window.__ENGINE__.consoleEntries.some(e=>String(e.message).includes('ASYNC:done')),null,{timeout:30000});}
+   try{await page.waitForFunction(()=>window.__ENGINE__.consoleEntries.some(e=>e.parts.map(String).join(' ').includes('ASYNC:done')),null,{timeout:30000});}
    catch(error){console.error(language,await logs());throw error;}
    assert.deepEqual(await markers(),expected,language+' guest trace');
    assert.deepEqual((await logs()).filter(x=>x.level==='error'),[],language+' errors');

@@ -36,7 +36,7 @@ type StylesheetReplacementOptions = {
 };
 import { isFocusable } from './events/events';
 import { measureText, TextBackend } from './text/metrics';
-import { SchedulerBackend, webSchedulerBackend } from './scheduler';
+import { SchedulerBackend, webSchedulerBackend, PlatformMicrotaskQueue } from './scheduler';
 import { NetworkBackend, browserFetchNetworkBackend, networkResponseOk, networkResponseText } from './network';
 import { MediaController } from './media/controller';
 import type { MediaBackendFactory } from './media/backend';
@@ -536,6 +536,7 @@ export class RenderEngine {
   scriptRuntime: EngineScriptRuntime | null = null;
   private scriptRuntimeInitialization: Promise<EngineScriptRuntime | null> | null = null;
   private documentGeneration = 0;
+  private readonly platformMicrotasks = new PlatformMicrotaskQueue();
   /** Classic script currently being evaluated, exposed to guest DOM bindings. */
   currentScript: Element | null = null;
   private reportingError = false;
@@ -928,6 +929,7 @@ export class RenderEngine {
 
   async loadDocument(html: string, url: string = 'about:blank', options: { signal?: AbortSignal } = {}): Promise<void> {
     this.documentGeneration++;
+    this.platformMicrotasks.advanceGeneration();
     this.scriptRuntimeInitialization = null;
     // Restore only UA declarations edited in the prior document's DevTools.
     for (const [rule, original] of this.inspectorUaOriginals) rule.declarations.splice(0, rule.declarations.length, ...original);
@@ -3136,6 +3138,12 @@ export class RenderEngine {
   // -----------------------------------------------------------------------
   // Timers / rAF (API para el runtime JS)
   // -----------------------------------------------------------------------
+  enqueuePlatformMicrotask(callback: () => void, owner?: object, onDiscard?: () => void): boolean {
+    return this.platformMicrotasks.enqueue(callback, { owner, onDiscard });
+  }
+  cancelPlatformMicrotasks(owner: object): void {
+    this.platformMicrotasks.cancelOwner(owner);
+  }
   scheduleTimeout(fn: () => void, ms: number): number {
     const id = this.timerSeq++;
     const handle = this.scheduler.setTimeout(() => {
@@ -3365,6 +3373,7 @@ export class RenderEngine {
 
   destroy() {
     this.documentGeneration++;
+    this.platformMicrotasks.dispose();
     this.scriptRuntimeInitialization = null;
     this.media.clear();
     this.running = false;
