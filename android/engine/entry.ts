@@ -761,6 +761,8 @@ let activeRecorder: CanvasRecorder | null = null;
 let lastNativeTapTarget: { tag: string; id: string } | null = null;
 let pendingNavigation: string | null = null;
 let disposingActivePage = false;
+let activeMeasuredFrameOutput = false;
+let activeJsonCandidateOutput = false;
 
 function invalidateAndroidTextMeasurements(reflow: boolean): void {
   invalidateActiveTextBackend();
@@ -780,6 +782,8 @@ function clearActivePage() {
     androidScheduler.dispose();
     activeEngine = null;
     activeRecorder = null;
+    activeMeasuredFrameOutput = false;
+    activeJsonCandidateOutput = false;
     pendingNavigation = null;
   }
 }
@@ -787,7 +791,7 @@ function clearActivePage() {
 let graphicsFrameId = 0;
 const GRAPHICS_BINARY_MAGIC = 0x46424741; // AGBF, followed by an AGDL/1 command frame.
 function measuredDisplayList(layoutNs: number, paintNs: number): string | ArrayBuffer {
-  if (!activeEngine!.currentUrl.includes('__aurora_graphics_measure=1')) return activeRecorder!.toJSON();
+  if (!activeMeasuredFrameOutput) return activeRecorder!.toJSON();
   const frameId = ++graphicsFrameId;
   if (activeEngine.currentUrl.includes('__aurora_graphics_transport=binary')) {
     const started = performance.now();
@@ -814,7 +818,7 @@ function measuredDisplayList(layoutNs: number, paintNs: number): string | ArrayB
   const serializedCommandsNs = Math.max(1, Math.round((performance.now() - started) * 1000000));
   const metadata = `{"__auroraGraphicsFrame":{"id":${frameId},"layoutNs":${layoutNs},"paintNs":${paintNs},"encodeNs":1,"serializedCommandsNs":${serializedCommandsNs},"sceneListAppendNs":${activeRecorder!.appendTimingNs},"sceneListAppendCount":${activeRecorder!.appendTimingCount}},"commands":`;
   let output: string;
-  if (activeEngine!.currentUrl.includes('__aurora_graphics_json_candidate=1')) {
+  if (activeJsonCandidateOutput) {
     // The command array is already valid JSON. Avoid rebuilding its object graph
     // only to serialize it again inside the measured frame envelope.
     output = metadata + commands + '}';
@@ -830,7 +834,7 @@ function measuredDisplayList(layoutNs: number, paintNs: number): string | ArrayB
 }
 function repaintActivePage(operation: string): string | ArrayBuffer {
   if (!activeEngine || !activeRecorder) throw new Error('No Aurora page is loaded');
-  activeRecorder.measureAppendTiming = activeEngine.currentUrl.includes('__aurora_graphics_measure=1');
+  activeRecorder.measureAppendTiming = activeMeasuredFrameOutput;
   activeRecorder.appendTimingNs = 0;
   activeRecorder.appendTimingCount = 0;
   let phase = operation + ' layout';
@@ -921,6 +925,8 @@ host.AuroraAndroid = Object.freeze({
     let styleGcReclaimedBytes = 0;
     let styleGcLastDiagnostic = '';
     clearActivePage();
+    activeMeasuredFrameOutput = url.includes('__aurora_graphics_measure=1');
+    activeJsonCandidateOutput = activeMeasuredFrameOutput && url.includes('__aurora_graphics_json_candidate=1');
     moduleScriptRequests = 0;
     const recorder = new CanvasRecorder(Math.max(1, Math.ceil(width)), Math.max(1, Math.ceil(height)), nativeCanvasRead?.bind(host));
     const textBackend = createAndroidTextBackend(nativeTextMeasure);
@@ -990,7 +996,7 @@ host.AuroraAndroid = Object.freeze({
         });
         const layoutNs = Math.round((performance.now() - layoutStarted) * 1000000);
         loadPhase = 'initial paint';
-        recorder.measureAppendTiming = url.includes('__aurora_graphics_measure=1');
+        recorder.measureAppendTiming = activeMeasuredFrameOutput;
         recorder.appendTimingNs = 0;
         recorder.appendTimingCount = 0;
         const paintStarted = performance.now();
