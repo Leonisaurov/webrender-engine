@@ -1,0 +1,95 @@
+{
+  "schemaVersion": 1,
+  "scope": "JS-1D.1c Android qualification recovery and paired runtime benchmarks",
+  "executableCandidateSha": "60277ec5985dec0e535cbc32af3e2ff0f936f057",
+  "qualifiedCommonFoundation": "8fcc3f17b4af3e30f375fb623f7a76d5a68f193a",
+  "pullRequest": {
+    "number": 9,
+    "state": "open",
+    "draft": true,
+    "baseSha": "8fcc3f17b4af3e30f375fb623f7a76d5a68f193a",
+    "headSha": "60277ec5985dec0e535cbc32af3e2ff0f936f057"
+  },
+  "integrationCheckout": {
+    "sha": "2bc1ad0f545944f53d3d251b59afbab1518dae9b",
+    "workflowRun": 53051328113,
+    "job": 164274187244,
+    "eventSha": "2bc1ad0f545944f53d3d251b59afbab1518dae9b"
+  },
+  "android": {
+    "workflowRun": 53051328113,
+    "job": 164274187244,
+    "artifact": 18366200444,
+    "conclusion": "failure: aggregate standalone File API probes",
+    "visibilityFixtureRecovery": {
+      "priorObservation": "hidden=false; visible=false; surface=JS1D_NEW_CALLBACK_OK",
+      "rootCause": "The replacement-document fixture remained active when the test delivered Activity pause/resume, while assertions expected handlers in the original network fixture.",
+      "change": "Navigate back to the original network fixture, verify its initial visible marker, then retain the existing pause/resume assertions.",
+      "result": "passed: AURORA_ACTIVITY_VISIBILITY_OK pause/resume state, event and repaint"
+    },
+    "js1dLifecycle": {
+      "canonicalWrapperIdentity": "passed",
+      "trustedInput": "passed",
+      "mutationAndReacquisition": "passed",
+      "promiseAndQueueMicrotaskAfterCallbackException": "passed: promise,microtask",
+      "timerAndRepaint": "passed",
+      "cancellation": "passed in the replacement scenario: the 1500 ms stale-source timer did not mutate the new document; the new document's zero-delay callback delivered JS1D_NEW_CALLBACK_OK, then the old timer's due time was exceeded by the 1650 ms observation",
+      "documentReplacement": "passed",
+      "disposalAndRegistrationOwnership": "not measured",
+      "ordinaryExceptionRecoveryWithExecutionBudget": "not measured"
+    },
+    "standaloneFileApiProbe": {
+      "expectedMarkers": 16,
+      "markersEmitted": 0,
+      "markerOutput": "pending",
+      "reportedHarnessRegistrations": {
+        "timers": 0,
+        "frames": 1,
+        "ownershipAndRegistrationIds": "not emitted"
+      },
+      "pageErrors": [],
+      "imageResourceEvidence": "two native-request starts and three poll responses with HTTP 200 were recorded; image decode completion and final fixture completion were not recorded",
+      "diagnosticLimit": "The fixture gates its result behind one completion function and does not expose per-operation done flags. Individual async operation completion cannot be distinguished from this run's output.",
+      "disposition": "unresolved; do not count the 16 missing markers as 16 independent implementation defects or classify them as unrelated"
+    },
+    "candidateOnlySamples": {
+      "rawMs": [12, 6, 10, 10, 10, 15, 15, 9, 10],
+      "p50Ms": 10,
+      "p95Ms": 15,
+      "paired": false,
+      "coldMs": 0,
+      "coldMeasurementDisposition": "not evidence of zero-cost wrapper acquisition"
+    }
+  },
+  "web": {
+    "workflowRun": 53051328129,
+    "job": 164274187329,
+    "artifact": 18365072715,
+    "conclusion": "success",
+    "runtime": "production RenderEngine with pinned shipped QuickJS WASM",
+    "chromium": "Chrome for Testing 158.0.8127.88 revision 1727472",
+    "workload": "80 classList toggles and one getBoundingClientRect per batch; nine baseline and nine candidate batches; same runner",
+    "baseline": {"sourceSha": "9170dbec0534d3f5959b0bdd0a02389f045c8935", "p50Ms": 160.9, "p95Ms": 193.4, "sampleCount": 9},
+    "candidate": {"sourceSha": "60277ec5985dec0e535cbc32af3e2ff0f936f057", "p50Ms": 137.9, "p95Ms": 171.1, "sampleCount": 9},
+    "sharedAssertions": "passed",
+    "trustedInput": "passed",
+    "paired": true,
+    "missingMeasurements": ["CPU", "memory", "transport crossings", "JNI crossings", "copies", "transferred bytes", "reference ownership", "dispersion beyond p50/p95"]
+  },
+  "cumulative": {
+    "js1dWorkflow": {"run": 53051328129, "contractsAndWeb": "passed", "portableAbi": "passed: four existing experimental combinations only"},
+    "inventory": {"run": 53051328149, "job": 164274187216, "conclusion": "success"},
+    "coreLua": {"run": 53051328140, "jobs": 30, "passed": 29, "failed": 1, "failure": "interactions: modal Escape did not close; 12/13 interaction assertions passed"},
+    "js1c": {"run": 53051328132, "job": 164274187294, "conclusion": "success"},
+    "test262": {"run": 53051328125, "job": 164274187155, "variants": 536, "passed": 507, "failed": 29, "timeouts": 0, "omissions": 0},
+    "webApiDifferential": "retained prior frozen result: 101 passed, 18 failed across 119 measured assertions; no new run-specific result recorded"
+  },
+  "remaining": [
+    "Per-operation completion and registration ownership evidence for the standalone File API fixture.",
+    "Paired native legacy/shared Android measurements on the same emulator.",
+    "Native host wall time, CPU, crossings separated into guest-host and JNI, copies/bytes, memory/PSS, and live reference/scheduler counters.",
+    "Expanded web paired measurements for CPU, memory, transport, copies/bytes, and reference ownership.",
+    "Final cumulative gate disposition including the existing Core interactions failure."
+  ],
+  "verdict": "incomplete: the Activity visibility sequencing defect is corrected and confirmed in the production Activity path; JS-1D lifecycle assertions pass. Aggregate standalone File API completion remains unresolved, and required paired native and resource measurements are absent."
+}
