@@ -191,6 +191,17 @@ from pathlib import Path
 log=Path(sys.argv[1]).read_text(encoding='utf-8')
 failure=next((line.split('INSTRUMENTATION_RESULT: failure=',1)[1] for line in log.splitlines() if 'INSTRUMENTATION_RESULT: failure=' in line),'graphics A/B instrumentation failed before exporting a result')
 partial_line=next((line.split('INSTRUMENTATION_RESULT: graphicsAbPartial=',1)[1] for line in log.splitlines() if 'INSTRUMENTATION_RESULT: graphicsAbPartial=' in line),None)
+if partial_line is None:
+    chunk_count=next((int(line.split('INSTRUMENTATION_RESULT: graphicsAbPartialChunkCount=',1)[1]) for line in log.splitlines() if 'INSTRUMENTATION_RESULT: graphicsAbPartialChunkCount=' in line),0)
+    chunks={}
+    for line in log.splitlines():
+        marker='INSTRUMENTATION_RESULT: graphicsAbPartialChunk'
+        if line.startswith(marker) and '=' in line:
+            key,value=line[len('INSTRUMENTATION_RESULT: '):].split('=',1)
+            if key != 'graphicsAbPartialChunkCount' and key[len('graphicsAbPartialChunk'):].isdigit():
+                chunks[int(key[len('graphicsAbPartialChunk'):])]=value
+    if chunk_count and len(chunks)==chunk_count:
+        partial_line=''.join(chunks[index] for index in range(chunk_count))
 partial=json.loads(partial_line) if partial_line else None
 Path(sys.argv[2]).write_text(json.dumps({'schema':'aurora-native-graphics-ab-failure-v1','sourceCommit':sys.argv[3],
  'failure':failure,'activityStatus':next((line.split('INSTRUMENTATION_RESULT: activityStatus=',1)[1] for line in log.splitlines() if 'INSTRUMENTATION_RESULT: activityStatus=' in line),None),
@@ -213,6 +224,18 @@ from pathlib import Path
 log = Path(sys.argv[1]).read_text(encoding="utf-8")
 prefix = "INSTRUMENTATION_RESULT: graphicsAb="
 line = next((line for line in log.splitlines() if prefix in line), None)
+if line is None:
+    chunk_count=next((int(line.split("INSTRUMENTATION_RESULT: graphicsAbChunkCount=",1)[1]) for line in log.splitlines()
+                      if "INSTRUMENTATION_RESULT: graphicsAbChunkCount=" in line),0)
+    chunks={}
+    for line in log.splitlines():
+        marker="INSTRUMENTATION_RESULT: graphicsAbChunk"
+        if line.startswith(marker) and "=" in line:
+            key,value=line[len("INSTRUMENTATION_RESULT: "):].split("=",1)
+            suffix=key[len("graphicsAbChunk"):]
+            if suffix.isdigit(): chunks[int(suffix)]=value
+    if chunk_count and len(chunks)==chunk_count:
+        line=prefix+"".join(chunks[index] for index in range(chunk_count))
 if line is None:
     raise SystemExit("graphics A/B instrumentation did not export its measurement")
 report = json.loads(line.split(prefix,1)[1])

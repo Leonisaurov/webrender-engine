@@ -1767,7 +1767,7 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     .put("perFrameAttributionAvailable", false));
             measurement.put("arms", new JSONObject().put("json", armFrames[0]).put("binary", armFrames[1]));
             measurement.put("frames", allFrames);
-            result.putString("graphicsAb", measurement.toString());
+            putChunkedResult(result, "graphicsAb", measurement.toString());
             result.putString("result", "AURORA_GRAPHICS_AB_OK");
             finish(Activity.RESULT_OK, result);
         } catch (Throwable failure) {
@@ -1779,7 +1779,7 @@ public final class QuickJsInstrumentation extends Instrumentation {
                         .put("binaryAcceptedFrames", armFrames[1].length()).put("failedArm", currentArm)
                         .put("failedBlock", currentBlock).put("failedIndex", currentIndex)
                         .put("requestedFrameReachedCanvas", false).put("failure", failure.toString());
-                result.putString("graphicsAbPartial", partial.toString());
+                putChunkedResult(result, "graphicsAbPartial", partial.toString());
                 if (activityStatus != null) {
                     final String[] visibleStatus = {"unavailable"};
                     final TextView observedStatus = activityStatus;
@@ -1787,9 +1787,22 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     result.putString("activityStatus", visibleStatus[0]);
                 }
             } catch (Throwable ignored) {
-                result.putString("graphicsAbPartial", "{\"frames\":" + allFrames.toString() + "}");
+                putChunkedResult(result, "graphicsAbPartial", "{\"frames\":" + allFrames.toString() + "}");
             }
             finish(Activity.RESULT_CANCELED, result);
+        }
+    }
+
+    // Instrumentation result lines are truncated by some emulator/runner combinations near 32 KiB.
+    // Keep each Bundle string comfortably below that limit and let the host exporter reassemble it.
+    private static void putChunkedResult(Bundle result, String key, String value) {
+        final int chunkSize = 6000;
+        int count = Math.max(1, (value.length() + chunkSize - 1) / chunkSize);
+        result.putInt(key + "ChunkCount", count);
+        for (int i = 0; i < count; i++) {
+            int start = i * chunkSize;
+            result.putString(key + "Chunk" + String.format(java.util.Locale.ROOT, "%03d", i),
+                    value.substring(start, Math.min(value.length(), start + chunkSize)));
         }
     }
 
