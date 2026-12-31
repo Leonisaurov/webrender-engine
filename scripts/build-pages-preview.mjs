@@ -142,6 +142,7 @@ let playground = playgroundBase
   .replace('src="assets/app.js"', 'src="assets/app.js?v=' + version + '"')
   .replace('</body>', '<script type="module" src="assets/pages-playground.js?v=' + version + '"></script></body>');
 await writeFile('dist/playground.html',playground);
+await writeFile('dist/pages-assets-sw.js',await readFile('scripts/pages-assets-sw.js'));
 await writeFile('dist/assets/pages-playground.css',await readFile('scripts/pages-playground.css'));
 await build({entryPoints:['scripts/pages-playground.js'],outfile:'dist/assets/pages-playground.js',bundle:true,format:'esm',platform:'browser',target:'es2020',minify:true,legalComments:'linked'});
 await build({entryPoints:['scripts/converter/worker.ts'],outfile:'dist/assets/pages-converter-worker.js',bundle:true,format:'esm',platform:'browser',target:'es2020',minify:true,legalComments:'none'});
