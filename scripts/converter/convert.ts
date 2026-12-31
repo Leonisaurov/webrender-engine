@@ -5,11 +5,12 @@ import {parse, type Expr, type Stat} from './vendor/parser.ts';
 import {parseJs, type JProgram} from './vendor/jsParser.ts';
 import {traducir} from './vendor/jsToLua.ts';
 import {GLOBALES_JS, marcarAmbitos} from './vendor/jsScopes.ts';
+import {GAME_EVENTS,GAME_EVENT_FIELDS,GAME_ATTR,GAME_TIMERS,LUA_FIDELITY_RESULT_LIMIT} from './game-host-profile.ts';
 import {CANVAS_METHODS,CANVAS_PROPS} from '../../src/engine/graphics/lua-canvas2d-profile.ts';
 
 export type Language='lua'|'javascript';
 export type Strategy='fidelity'|'readable';
-export const SOURCE_LIMIT=32000, RESULT_LIMIT=100000;
+export const SOURCE_LIMIT=48000, RESULT_LIMIT=100000;
 type HostKind='document'|'element'|'context'|'other';
 const canvasMethods=new Set(Object.keys(CANVAS_METHODS));
 const canvasProps=new Set(Object.keys(CANVAS_PROPS));
@@ -19,7 +20,7 @@ const domProps=new Set(['textContent','id','className','value']);
 const docMethods=new Set(['getElementById','querySelector']);
 const attrPattern=/^(?:id|class|title|width|height|data-[\w-]+|aria-[\w-]+)$/i;
 const unsupported=new Set(['fetch','XMLHttpRequest','WebSocket','setTimeout','setInterval','clearTimeout','clearInterval','requestAnimationFrame','cancelAnimationFrame','document.createElement','eval','Function','globalThis','window','navigator','location','localStorage','sessionStorage','require','load','loadfile','dofile','os','io','debug','package','coroutine','task','web','_G','_ENV','Promise']);
-const luaGlobals=new Set(['document','print','tostring','tonumber','type','assert','error','math','string','table','utf8','pairs','ipairs','next','select']);
+const luaGlobals=new Set(['window',...GAME_TIMERS,'pcall','xpcall','document','print','tostring','tonumber','type','assert','error','math','string','table','utf8','pairs','ipairs','next','select']);
 const jsAsyncGlobals=new Set(['Promise','queueMicrotask','fetch','setTimeout','setInterval','clearTimeout','clearInterval']);
 const jsGlobals=new Set(['document','console','Math','JSON','Object','Array','String','Number','Boolean','Map','Set','Error','TypeError','RangeError','ReferenceError','parseInt','parseFloat','isNaN','isFinite','Infinity','NaN',...jsAsyncGlobals]);
 class ConversionError extends Error {
@@ -61,17 +62,29 @@ function validateHostCall(kind:HostKind,method:string,args:any[],line:number,lua
 // Conservative lexical scope checker for Lua. No dynamic imports, global writes,
 // host capability names, or non-profile language constructions.
 function checkLua(ast:Stat[]){
-  type Kind=HostKind;
-  const stack:Map<string,Kind>[]=[new Map([['document','document']])];
+  type Kind=HostKind|'window'|'storage'|'rect';
+  const reserved=new Set(['document','window',...GAME_TIMERS]);
+  const scopes:Map<string,Kind>[]=[new Map([['document','document'],['window','window']])];
   const lookup=(name:string):Kind|undefined=>{
-    for(let i=stack.length-1;i>=0;i--){const v=stack[i].get(name);if(v)return v;}
+    for(let i=scopes.length-1;i>=0;i--){const kind=scopes[i].get(name);if(kind)return kind;}
     return luaGlobals.has(name)?'other':undefined;
   };
-  const scope=<T>(fn:()=>T)=>{stack.push(new Map());try{return fn();}finally{stack.pop();}};
+  const scope=<T>(fn:()=>T)=>{scopes.push(new Map());try{return fn();}finally{scopes.pop();}};
   const declare=(name:string,kind:Kind,line:number)=>{
-    if(name==='document'||unsupported.has(name))fail('Nombre reservado en el perfil: '+name,line);
-    stack[stack.length-1].set(name,kind);
+    if(reserved.has(name)||unsupported.has(name))fail('Nombre reservado en el perfil: '+name,line);
+    scopes[scopes.length-1].set(name,kind);
   };
+  const allowMethod=(kind:Kind,name:string)=>kind==='other'||(
+    kind==='document'?(docMethods.has(name)||name==='addEventListener'):
+    kind==='window'?name==='addEventListener':
+    kind==='storage'?['getItem','setItem'].includes(name):
+    kind==='element'?['getAttribute','setAttribute','addEventListener','getContext','getBoundingClientRect'].includes(name):
+    kind==='context'?canvasMethods.has(name):false);
+  const allowProp=(kind:Kind,key:string)=>kind==='other'||(
+    kind==='window'?['localStorage','innerWidth','innerHeight'].includes(key):
+    kind==='rect'?['x','y','width','height','top','right','bottom','left'].includes(key):
+    kind==='element'?hostProperty(kind,key):
+    kind==='context'?hostProperty(kind,key):false);
   const expr=(e:Expr,line=0):Kind=>{
     switch(e.k){
       case 'var':{const k=lookup(e.name);if(!k)fail('Global Lua no convertible: '+e.name,line);return k;}
@@ -79,23 +92,35 @@ function checkLua(ast:Stat[]){
       case 'paren':return expr(e.e,line);
       case 'un':expr(e.e,line);return 'other';
       case 'bin':case 'and':case 'or':expr(e.l,line);expr(e.r,line);return 'other';
-      case 'table':for(const v of e.items){if(v.key)expr(v.key,line);if(expr(v.value,line)!=='other')fail('No se guardan nodos DOM en tablas en este perfil',line);}return 'other';
+      // Userdata never unwraps to host JS: aliases, returns and caches are safe.
+      // Once lexical inference becomes uncertain, the exact runtime metatable
+      // still authorizes methods/properties on the actual registered receiver.
+      case 'table':for(const v of e.items){if(v.key)expr(v.key,line);expr(v.value,line);}return 'other';
       case 'index':{
-        const k=expr(e.obj,line),key=literalLua(e.key);expr(e.key,line);
-        if(k!=='other'&&(!key||!hostProperty(k,key)))fail('Propiedad DOM fuera del perfil: '+(key||'dinámica'),line);
-        return 'other';
+        const kind=expr(e.obj,line),key=literalLua(e.key);expr(e.key,line);
+        if(kind!=='other'&&(!key||!allowProp(kind,key)))fail('Propiedad DOM fuera del perfil: '+(key||'dinámica'),line);
+        return kind==='window'&&key==='localStorage'?'storage':'other';
       }
       case 'method':{
-        const k=expr(e.obj,line);
-        if(k!=='other'){
-          validateHostCall(k,e.name,e.args,line,true);
-        }else if(unsupported.has(e.name)||domMethods.has(e.name)||canvasMethods.has(e.name))fail('Receptor DOM/Canvas no reconocido para '+e.name,line);
-        e.args.forEach(a=>{if(expr(a,line)!=='other')fail('Argumento de objeto DOM/Canvas no incluido',line);});
-        return k==='document'?'element':k==='element'&&e.name==='getContext'?'context':'other';
+        const kind=expr(e.obj,line);
+        if(!allowMethod(kind,e.name)||unsupported.has(e.name))fail('Método DOM fuera del perfil: '+e.name,line);
+        if(kind==='context')validateHostCall(kind,e.name,e.args,line,true);
+        if(e.name==='getContext'&&kind!=='other')validateHostCall('element',e.name,e.args,line,true);
+        if(e.name==='addEventListener'&&kind!=='other'){
+          const name=literalLua(e.args[0]);
+          if(e.args.length!==2||name!==null&&!GAME_EVENTS.has(name))fail('Evento no convertible: '+name,line);
+        }
+        if((e.name==='getAttribute'||e.name==='setAttribute')&&kind!=='other'){
+          const key=literalLua(e.args[0]);
+          if(key!==null&&!GAME_ATTR.test(key))fail('Atributo DOM fuera del perfil: '+key,line);
+          if(e.args.length!==(e.name==='setAttribute'?2:1))fail('Número incorrecto de argumentos DOM',line);
+        }
+        for(const a of e.args)expr(a,line);
+        return kind==='document'&&docMethods.has(e.name)?'element':kind==='element'&&e.name==='getContext'?'context':kind==='element'&&e.name==='getBoundingClientRect'?'rect':'other';
       }
       case 'call':{
         if(expr(e.fn,line)!=='other')fail('No se puede llamar a un nodo DOM',line);
-        e.args.forEach(a=>{if(expr(a,line)!=='other')fail('No se pasan nodos DOM a funciones en este perfil',line);});
+        for(const a of e.args)expr(a,line);
         return 'other';
       }
       case 'func':
@@ -109,16 +134,20 @@ function checkLua(ast:Stat[]){
       const line='line'in s?s.line:0;
       switch(s.k){
         case 'local':{
-          // Lua recursive local functions are recognized by the upstream parser/emitter.
           if(s.names.length===1&&s.exprs[0]?.k==='func')declare(s.names[0],'other',line);
           const vals=s.exprs.map(e=>expr(e,line));
           if(s.attribs.some(a=>a==='close'))fail('Variables <close> no incluidas en el perfil',line);
           s.names.forEach((n,i)=>declare(n,vals[i]??'other',line));break;
         }
         case 'assign':
-          s.exprs.forEach(e=>{if(expr(e,line)!=='other')fail('Reasignación de nodos DOM no incluida en el perfil',line);});
+          s.exprs.forEach(e=>expr(e,line));
           s.targets.forEach(t=>{
-            if(t.k==='var'&&(lookup(t.name)!=='other'||!stack.some(s=>s.has(t.name))))fail('Escritura global o de nodo no incluida: '+t.name,line);
+            if(t.k==='var'){
+              const binding=[...scopes].reverse().find(x=>x.has(t.name));
+              if(!binding||reserved.has(t.name))fail('Escritura global no incluida: '+t.name,line);
+              // Control-flow reassignment loses static receiver precision.
+              binding.set(t.name,'other');
+            }
             if(t.k==='index')expr(t,line);
           });break;
         case 'call':expr(s.e,line);break;
@@ -128,7 +157,7 @@ function checkLua(ast:Stat[]){
         case 'if':s.branches.forEach(b=>{expr(b.cond,line);block(b.body);});if(s.orelse)block(s.orelse);break;
         case 'fornum':expr(s.from,line);expr(s.to,line);if(s.step)expr(s.step,line);scope(()=>{declare(s.name,'other',line);block(s.body,false);});break;
         case 'forin':s.exprs.forEach(e=>expr(e,line));scope(()=>{s.names.forEach(n=>declare(n,'other',line));block(s.body,false);});break;
-        case 'return':s.exprs.forEach(e=>{if(expr(e,line)!=='other')fail('No se devuelven nodos DOM en el perfil',line);});break;
+        case 'return':s.exprs.forEach(e=>expr(e,line));break;
         case 'break':break;
         default:fail('Sentencia Lua no incluida en el perfil: '+s.k,line);
       }
@@ -223,7 +252,7 @@ function checkJs(program:JProgram){
 }
 export function convert(source:string,from:Language,strategy:Strategy='fidelity'):{code:string,language:Language,runtime:string,strategy:Strategy}{
   if(typeof source!=='string'||!source.trim())fail('Escribe código antes de convertir.');
-  if(source.length>SOURCE_LIMIT)fail('La conversión experimental admite hasta 32.000 caracteres de código.');
+  if(source.length>SOURCE_LIMIT)fail('La conversión experimental admite hasta 48.000 caracteres de código.');
   if(/<\/script\b/i.test(source))fail('No se admiten etiquetas de cierre de script dentro del editor.');
   if(from!=='lua'&&from!=='javascript')fail('Lenguaje no admitido.');
   if(strategy!=='fidelity'&&strategy!=='readable')fail('Modo de conversión no admitido.');
@@ -249,6 +278,6 @@ export function convert(source:string,from:Language,strategy:Strategy='fidelity'
     code='-- Generado por Seis tonos · necesita el prelude J de Aurora.\n'+(result.requiereAsync?'J.installAuroraAsyncHost()\n':'')+result.lua;
     language='lua';runtime=result.requiereAsync?'seis-js-lua-async-v1':'seis-js-lua-v1';
   }else fail('Lenguaje no admitido.');
-  if(code.length>RESULT_LIMIT||/<\/script\b/i.test(code))fail('La salida no cabe en un script seguro de la vista.');
+  if(code.length>(from==='lua'?LUA_FIDELITY_RESULT_LIMIT:RESULT_LIMIT)||/<\/script\b/i.test(code))fail('La salida no cabe en un script seguro de la vista.');
   return {code,language,runtime,strategy};
 }
