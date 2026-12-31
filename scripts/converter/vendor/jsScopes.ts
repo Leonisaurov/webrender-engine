@@ -28,7 +28,7 @@ export type Marca = "noDeclerada" | "tdz";
 export const GLOBALES_JS = new Set([
   "console", "Math", "JSON", "Object", "Array", "Number", "String", "Boolean",
   "Map", "Set", "WeakMap", "WeakSet", "Date", "RegExp", "Function", "Symbol",
-  "Promise", "BigInt", "Intl", "Error", "TypeError", "RangeError",
+  "Promise", "queueMicrotask", "setTimeout", "setInterval", "clearTimeout", "clearInterval", "fetch", "BigInt", "Intl", "Error", "TypeError", "RangeError",
   "SyntaxError", "ReferenceError", "EvalError", "URIError", "AggregateError",
   "parseInt", "parseFloat", "isNaN", "isFinite", "encodeURI", "decodeURI",
   "encodeURIComponent", "decodeURIComponent", "structuredClone", "globalThis",
@@ -46,7 +46,7 @@ interface Ambito {
 }
 
 /** Asigna la marca a cada nodo de nombre que la merece. */
-export function marcarAmbitos(cuerpo: JStat[]): Map<object, Marca> {
+export function marcarAmbitos(cuerpo: JStat[], globales?: Set<object>): Map<object, Marca> {
   const marcas = new Map<object, Marca>();
   const asignados = new Set<string>();
   recolectarAsignados(cuerpo, asignados);
@@ -74,7 +74,8 @@ export function marcarAmbitos(cuerpo: JStat[]): Map<object, Marca> {
       if (donde.ambito.tdz.has(nombre) && donde.indice >= indiceFuncion) marcas.set(nodo, "tdz");
       return;
     }
-    if (GLOBALES_JS.has(nombre) || asignados.has(nombre)) return;
+    if (GLOBALES_JS.has(nombre)) { globales?.add(nodo); return; }
+    if (asignados.has(nombre)) return;
     // `typeof xyz` con `xyz` inexistente da "undefined" y NO lanza.
     if (esTypeof) return;
     marcas.set(nodo, "noDeclerada");

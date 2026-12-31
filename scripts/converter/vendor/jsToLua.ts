@@ -22,7 +22,8 @@
  *
  * ## Lo que se rechaza, con línea
  *
- * `import`/`export`, `async`/`await`/promesas, `function*`/`yield`, expresiones
+ * `import`/`export`, `await` de nivel superior, `for await`, generadores `async`,
+ * `function*`/`yield`, expresiones
  * regulares, `this` fuera de un método, `arguments`, `with`, `eval`, plantillas
  * etiquetadas, accesores `get`/`set`, `debugger`, y `break`/`continue` dentro
  * de un bloque `try` (no hay dónde apoyarlos: el `try` se traduce con `pcall`,
@@ -86,29 +87,44 @@ interface MarcoBucle {
 export interface OpcionesTraduccion {
   /** Incluir el prelude al principio del Lua generado. */
   prelude?: string | null;
+  /** Extensión lua/jsrt-async.lua, necesaria sólo cuando el resultado usa promesas. */
+  preludeAsync?: string | null;
+  /** Permit the explicitly installed async host adapter for timers and buffered fetch. */
+  hostAsync?: boolean;
 }
 
 export interface Resultado {
   lua: string;
   renombrados: Array<{ de: string; a: string }>;
   lineas: number;
+  requiereAsync: boolean;
+  requiereHostAsync: boolean;
 }
 
 export function traducir(programa: JProgram, opciones: OpcionesTraduccion = {}): Resultado {
   const t = new Traductor();
+  t.permiteHostAsync = opciones.hostAsync === true;
+  t.registrarMarcas(marcarAmbitos(programa.body, t.globales));
   t.prohibidoPrimeraPasada(programa.body);
   t.registrarNombres(programa.body);
-  t.registrarMarcas(marcarAmbitos(programa.body));
+  if (t.usaMicrotareas) t.linea('if type(J) ~= "table" or type(J.asincrona) ~= "function" then error("este programa requiere lua/jsrt.lua y lua/jsrt-async.lua", 0) end;');
+  if (t.usaHostAsync) t.linea('if not J.asyncHostInstalled() then error("este programa requiere instalar un host async", 0) end;');
   t.sentencias(programa.body);
+  if (t.usaMicrotareas) t.linea("J.drainMicrotasks();");
   const cuerpo = t.lineas.join("\n").replace(/\n{3,}/g, "\n\n") + "\n";
-  const lua = opciones.prelude ? opciones.prelude + "\n\n" + cuerpo : cuerpo;
-  return { lua, renombrados: t.renombrados, lineas: lua.split("\n").length };
+  const prefijos = [opciones.prelude, t.usaMicrotareas ? opciones.preludeAsync : null].filter((p): p is string => !!p);
+  const lua = [...prefijos, cuerpo].join("\n\n");
+  return { lua, renombrados: t.renombrados, lineas: lua.split("\n").length, requiereAsync: t.usaMicrotareas, requiereHostAsync: t.usaHostAsync };
 }
 
 class Traductor {
   lineas: string[] = [];
   nivel = 0;
   renombrados: Array<{ de: string; a: string }> = [];
+  usaMicrotareas = false;
+  usaHostAsync = false;
+  permiteHostAsync = false;
+  globales = new Set<object>();
   private renombre = new Map<string, string>();
   /**
    * Nombres que se resuelven a otra variable de Lua mientras dura un tramo de
@@ -222,28 +238,49 @@ class Traductor {
   }
 
   prohibidoPrimeraPasada(body: JStat[]): void {
-    const ver = (n: unknown, raiz: boolean): void => {
+    const ver = (n: unknown, raiz: boolean, asinc = false): void => {
       if (!n || typeof n !== "object") return;
       const o = n as Record<string, unknown>;
       const linea = (o.line as number) ?? 0;
       if (o.k === "seqTag") {
         const nombres: Record<string, string> = {
-          await: "`await`: no hay promesas en Lua (reestructura con coroutine si hace falta)",
+          await: asinc ? "" : "`await` fuera de una función async (incluido nivel superior)",
           yield: "`yield`: en Lua son coroutine.create / coroutine.yield",
           yield0: "`yield` sin valor",
           tagged: "una plantilla etiquetada",
           newtarget: "`new.target`",
 
         };
+        if (o.tag === "await") this.usaMicrotareas = true;
         const q = nombres[o.tag as string];
         if (q) throw new TraductorError(`no se puede traducir ${q}`, linea);
       }
       if (o.k === "regex") throw new TraductorError("una expresión regular: los patrones de Lua no son los de JavaScript", linea);
       if (o.k === "fn") {
-        if (o.generator) throw new TraductorError("`function*`: usa coroutine en Lua", linea);
-        if (o.async) throw new TraductorError("una función `async`: no hay promesas en Lua", linea);
+        if (o.generator) throw new TraductorError(o.async ? "generadores async y `yield`: todavía no soportados" : "`function*`: usa coroutine en Lua", linea);
+        if (o.async) this.usaMicrotareas = true;
         if (o.usaArguments) throw new TraductorError("`arguments`: usa `...` (varargs) en Lua", linea);
       }
+      if (o.k === "member") {
+        const obj = o.obj as JExpr, prop = o.prop as JExpr;
+        if (obj.k === "name" && obj.name === "Promise" && this.globales.has(obj) && prop.k === "str" &&
+            ["all", "allSettled", "race", "any", "withResolvers", "try"].includes(prop.v)) {
+          throw new TraductorError(`Promise.${prop.v}: todavía no soportado`, linea);
+        }
+      }
+      if (o.k === "call") {
+        const c = o.callee as JExpr;
+        if (c.k === "name" && this.marcasAmbito.get(c) === "noDeclerada" && ["setImmediate", "requestAnimationFrame"].includes(c.name)) {
+          throw new TraductorError(`${c.name}: las operaciones asíncronas de host necesitan un event loop externo`, linea);
+        }
+      }
+      if (o.k === "forof" && o.await) throw new TraductorError("`for await`: iteradores asíncronos todavía no soportados", linea);
+      if (o.k === "name" && this.globales.has(o) && typeof o.name === "string" && ["setTimeout", "setInterval", "clearTimeout", "clearInterval", "fetch"].includes(o.name)) {
+        if (!this.permiteHostAsync) throw new TraductorError(`${o.name}: las operaciones asíncronas de host necesitan un event loop externo`, linea);
+        this.usaHostAsync = true;
+        this.usaMicrotareas = true;
+      }
+      if (o.k === "name" && this.globales.has(o) && (o.name === "Promise" || o.name === "queueMicrotask")) this.usaMicrotareas = true;
       if (o.k === "obj") {
         for (const pr of o.props as Array<{ kind: string; modo?: string }>) {
           if (pr.kind === "fn" && pr.modo !== "method") {
@@ -263,8 +300,11 @@ class Traductor {
       for (const kk of Object.keys(o)) {
         if (kk === "k" || kk === "line" || kk === "col") continue;
         const v = o[kk];
-        if (Array.isArray(v)) for (const x of v) ver(x, false);
-        else if (v && typeof v === "object") ver(v, false);
+        // Una declaración `fn` contiene otro nodo `fn` real; sólo éste
+        // establece el contexto de await. Los parámetros nunca pueden ceder.
+        const contexto = o.k === "fn" && "params" in o ? kk === "body" && o.async === true : asinc;
+        if (Array.isArray(v)) for (const x of v) ver(x, false, contexto);
+        else if (v && typeof v === "object") ver(v, false, contexto);
       }
     };
     for (const s of body) {
@@ -513,6 +553,8 @@ class Traductor {
         : `${e.name} is not defined`;
       return `J.referencia(${this.cadenaLua(msg)})`;
     }
+    if (this.globales.has(e) && e.name === "queueMicrotask") return "J.queueMicrotask";
+        if (this.globales.has(e) && ["setTimeout", "setInterval", "clearTimeout", "clearInterval", "fetch"].includes(e.name)) return `J.host.${e.name}`;
     return this.nombreDe(e.name);
   }
 
@@ -927,7 +969,21 @@ class Traductor {
         const nombre = this.nombreDe(d.id.name);
         this.usados.add(nombre);
         const valor = d.init ? this.conNombre(d.init, d.id.name) : "nil";
-        this.linea(`local ${nombre}${s.kind === "const" ? " <const>" : ""} = ${valor};`);
+        if (this.usaHostAsync && s.kind === "const" && d.init) {
+          const contiene = (x: unknown): boolean => {
+            if (!x || typeof x !== "object") return false;
+            const node = x as Record<string, unknown>;
+            if (node.k === "name" && node.name === (d.id as { name: string }).name) return true;
+            return Object.values(node).some(contiene);
+          };
+          if (contiene(d.init)) throw new TraductorError("captura de const en su inicializador: declare el handle con let", d.init.line ?? 0);
+        }
+        // Lua does not put a local in scope until its initializer ends. Host callbacks can
+        // capture their own timer handle; a JS let binding already exists at that point.
+        if (this.usaHostAsync && s.kind === "let" && d.init) {
+          this.linea(`local ${nombre};`);
+          this.linea(`${nombre} = ${valor};`);
+        } else this.linea(`local ${nombre}${s.kind === "const" ? " <const>" : ""} = ${valor};`);
         if (d.init) this.apuntaPista(d.id.name, d.init);
         continue;
       }
@@ -1147,8 +1203,10 @@ class Traductor {
     // Una expresión de función CON nombre (`const b = function named () {}`)
     // se llama así: `b.name === "named"`. El nombre vive en su propio ámbito,
     // pero para `name`/`console.log` se apunta igual que el de una declaración.
-    let salida = texto;
-    if (fn.src !== undefined) salida = `J.fuenteFn(${texto}, ${this.cadenaLua(fn.src)})`;
+    const primerOpcional = fn.params.findIndex(p => p.k === "def" || p.k === "rest");
+    const aridadAsync = primerOpcional < 0 ? fn.params.length : primerOpcional;
+    let salida = fn.async ? `J.asincrona(${texto}, ${aridadAsync})` : texto;
+    if (fn.src !== undefined) salida = `J.fuenteFn(${salida}, ${this.cadenaLua(fn.src)})`;
     if (fn.name !== null && fn.name !== undefined && !fn.arrow) {
       salida = `J.nombraFn(${salida}, ${this.cadenaLua(fn.name)})`;
     }
@@ -1314,6 +1372,8 @@ class Traductor {
         }
         if (e.name === "NaN") return "(0 / 0)";
         if (e.name === "Infinity") return "math.huge";
+        if (this.globales.has(e) && e.name === "queueMicrotask") return "J.queueMicrotask";
+        if (this.globales.has(e) && ["setTimeout", "setInterval", "clearTimeout", "clearInterval", "fetch"].includes(e.name)) return `J.host.${e.name}`;
         return this.nombreDe(e.name);
       }
       case "this":
@@ -1399,6 +1459,7 @@ class Traductor {
       case "spread":
         throw new TraductorError("`...` fuera de una llamada, un arreglo o un patrón", e.line);
       case "seqTag": {
+        if (e.tag === "await") return `J.espera(${this.expr(e.e)})`;
         if (e.tag === "supercall") {
           const inner = e.e as Extract<JExpr, { k: "call" }>;
           return `J.SUPER(${this.invoc(inner.args)})`;

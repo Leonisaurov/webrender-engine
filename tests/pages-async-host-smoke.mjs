@@ -1,0 +1,111 @@
+/** Real Aurora guest differential: native QuickJS versus native Lua+translated host bridge. */
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { resolve, extname } from 'node:path';
+import pw from './cdp.mjs';
+import { parseJs } from '../scripts/converter/vendor/jsParser.ts';
+import { traducir } from '../scripts/converter/vendor/jsToLua.ts';
+
+const source = `
+async function main() {
+  console.log("ASYNC:start");
+  let cancelled=setTimeout(()=>console.log("ASYNC:BAD cancelled"),10);
+  clearTimeout(cancelled);
+  Promise.resolve().then(()=>{console.log("ASYNC:promise");queueMicrotask(()=>console.log("ASYNC:nested"))});
+  queueMicrotask(()=>console.log("ASYNC:micro"));
+  await new Promise(r=>setTimeout(r,20));
+  console.log("ASYNC:timer");
+  let id; let n=0;
+  await new Promise(done=>{id=setInterval(()=>{n++;console.log("ASYNC:tick"+n);if(n===2){clearInterval(id);done()}},10)});
+  console.log("ASYNC:interval complete");
+  const response=await fetch("async-fixture/json",{method:"POST",body:"payload",headers:{"x-test":"ok"}});
+  console.log("ASYNC:http:"+response.status+":"+response.ok+":"+response.bodyUsed);
+  const body=await response.json();
+  console.log("ASYNC:json:"+body.answer+":"+response.bodyUsed);
+  try{await response.text()}catch(e){console.log("ASYNC:consumed")}
+  const missing=await fetch("async-fixture/missing");
+  console.log("ASYNC:missing:"+missing.status+":"+missing.ok+":"+await missing.text());
+  try{await fetch("file:///forbidden")}catch(e){console.log("ASYNC:policy rejection")}
+  console.log("ASYNC:done");
+}
+main();
+console.log("ASYNC:sync end");
+`;
+const expected = [
+  'ASYNC:start','ASYNC:sync end','ASYNC:promise','ASYNC:micro','ASYNC:nested',
+  'ASYNC:timer','ASYNC:tick1','ASYNC:tick2','ASYNC:interval complete',
+  'ASYNC:http:200:true:false','ASYNC:json:42:true','ASYNC:consumed',
+  'ASYNC:missing:404:false:missing','ASYNC:policy rejection','ASYNC:done'
+];
+const root=resolve('dist');
+const mime={'.html':'text/html','.js':'text/javascript','.css':'text/css','.wasm':'application/wasm','.json':'application/json','.svg':'image/svg+xml','.lua':'text/plain','.woff2':'font/woff2','.png':'image/png'};
+let posts=0, slowStarted=0, slowClosed=0;
+const route='/webrender-engine/';
+const server=createServer(async(req,res)=>{
+  try{
+    const pathname=new URL(req.url,'http://localhost').pathname;
+    if(pathname===route+'async-fixture/json'){
+      let body='';for await(const chunk of req)body+=chunk;
+      assert.equal(req.method,'POST');assert.equal(req.headers['x-test'],'ok');assert.equal(body,'payload');posts++;
+      res.writeHead(200,{'Content-Type':'application/json'});res.end('{"answer":42}');return;
+    }
+    if(pathname===route+'async-fixture/missing'){res.writeHead(404,{'Content-Type':'text/plain'});res.end('missing');return;}
+    if(pathname===route+'async-fixture/slow'){
+      slowStarted++; const timer=setTimeout(()=>{res.writeHead(200,{'Content-Type':'text/plain'});res.end('late');},1500);
+      res.on('close',()=>{clearTimeout(timer);if(!res.writableEnded)slowClosed++;});return;
+    }
+    if(!pathname.startsWith(route)){res.writeHead(404);res.end();return;}
+    const target=resolve(root,decodeURIComponent(pathname.slice(route.length))||'index.html');
+    if(!target.startsWith(root+'/')){res.writeHead(403);res.end();return;}
+    const file=await readFile(target);res.writeHead(200,{'Content-Type':mime[extname(target)]||'application/octet-stream','Cache-Control':'no-store'});res.end(file);
+  }catch(error){res.writeHead(404);res.end('not found');}
+});
+await new Promise(r=>server.listen(0,'127.0.0.1',r));
+const base='http://127.0.0.1:'+server.address().port+route;
+const vendor='scripts/converter/vendor/';
+const prelude=await Promise.all(['jsrt.lua','jsrt-async.lua','jsrt-aurora-host.lua'].map(x=>readFile(vendor+x,'utf8')));
+const translate=js=>{
+ const t=traducir(parseJs(js),{hostAsync:true});
+ assert.equal(t.requiereHostAsync,true);
+ return prelude.join('\n')+'\nJ.installAuroraAsyncHost()\n'+t.lua;
+};
+const html=(script,lang)=>'<!doctype html><html><head><meta charset="utf-8"></head><body><p id="probe">async probe</p><script'+(lang==='lua'?' type="text/lua"':'')+'>'+script+'\n</script></body></html>';
+let browser;
+try{
+ browser=await pw.chromium.launch();
+ const page=await browser.newPage({viewport:{width:1100,height:800}});
+ await page.goto(base+'playground.html',{waitUntil:'domcontentloaded',timeout:30000});
+ await page.waitForFunction(()=>typeof window.__auroraRunPlayground==='function'&&window.__ENGINE__?.ready,null,{timeout:30000});
+ async function load(script,language){
+  await page.evaluate(({content,language})=>window.__auroraRunPlayground(content,language),{content:html(script,language),language});
+ }
+ async function logs(){
+  return page.evaluate(()=>window.__ENGINE__.consoleEntries.map(e=>({message:String(e.message),level:e.level})));
+ }
+ async function markers(){
+  return (await logs()).map(e=>e.message).filter(x=>x.includes('ASYNC:')).map(x=>x.slice(x.indexOf('ASYNC:')));
+ }
+ for(const language of ['javascript','lua']){
+   await load(language==='lua'?translate(source):source,language);
+   try{await page.waitForFunction(()=>window.__ENGINE__.consoleEntries.some(e=>String(e.message).includes('ASYNC:done')),null,{timeout:30000});}
+   catch(error){console.error(language,await logs());throw error;}
+   assert.deepEqual(await markers(),expected,language+' guest trace');
+   assert.deepEqual((await logs()).filter(x=>x.level==='error'),[],language+' errors');
+   console.log('NATIVE_ASYNC_HOST_'+language.toUpperCase()+'_OK',expected.length,'markers');
+ }
+ assert.equal(posts,2,'both real native guests made actual POST through Aurora policy');
+ const slow='fetch("async-fixture/slow").then(()=>console.log("ASYNC:BAD late network"));setTimeout(()=>console.log("ASYNC:BAD late timer"),1500);';
+ await load(translate(slow),'lua');
+ for(let i=0;i<50&&slowStarted===0;i++) await new Promise(r=>setTimeout(r,50));
+ assert.equal(slowStarted,1,'real host request started before teardown');
+ await page.evaluate(()=>window.__auroraRunPlayground('<p id="new">new document</p>','static'));
+ for(let i=0;i<30&&slowClosed===0;i++) await new Promise(r=>setTimeout(r,50));
+ assert.equal(slowClosed,1,'document replacement aborted pending native fetch');
+ await new Promise(r=>setTimeout(r,1600));
+ assert.equal((await markers()).some(x=>x.includes('BAD')),false,'no late callbacks after replacement');
+ console.log('NATIVE_ASYNC_HOST_TEARDOWN_OK');
+}finally{
+ await browser?.close();
+ await new Promise(r=>server.close(r));
+}

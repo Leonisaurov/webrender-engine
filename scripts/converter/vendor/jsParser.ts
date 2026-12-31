@@ -321,7 +321,7 @@ class Parser {
         case "async": {
           if (this.kw("function", 1)) {
             this.i++;
-            return this.declFunc(true);
+            return this.declFunc(true, t);
           }
           break;
         }
@@ -640,14 +640,14 @@ class Parser {
     return e;
   }
 
-  declFunc(async: boolean): JStat {
+  declFunc(async: boolean, desde?: Tok): JStat {
     const t = this.come("function");
     const generator = this.es("*");
     if (generator) this.i++;
     const nombre = this.peek();
     if (nombre.k !== "name" && nombre.k !== "keyword") this.err("nombre de función esperado", nombre);
     this.i++;
-    const fn = this.cuerpoFunc({ async, generator, method: false, nombre: nombre.raw }, t);
+    const fn = this.cuerpoFunc({ async, generator, method: false, nombre: nombre.raw }, desde ?? t);
     return { k: "fn", name: nombre.raw, fn, line: t.line };
   }
 
@@ -856,12 +856,12 @@ class Parser {
       this.i += 2;
       return this.flechaCuerpo([{ k: "name", name: nombre }], false, t);
     }
-    if (this.kw("async") && this.peek(1).k === "name" && this.es("=>", 2)) {
+    if (this.kw("async") && this.peek(1).k === "name" && !this.peek(1).nl && this.es("=>", 2) && !this.peek(2).nl) {
       const nombre = this.peek(1).raw;
-      this.i += 2;
+      this.i += 3;
       return this.flechaCuerpo([{ k: "name", name: nombre }], true, t);
     }
-    if (this.kw("async") && this.es("(", 1)) {
+    if (this.kw("async") && this.es("(", 1) && !this.peek(1).nl) {
       // `async (a) => b`: hay que mirar más allá del paréntesis.
       let prof = 0;
       let j = this.i + 1;
