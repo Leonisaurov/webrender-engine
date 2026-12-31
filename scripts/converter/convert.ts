@@ -61,13 +61,14 @@ function validateHostCall(kind:HostKind,method:string,args:any[],line:number,lua
 
 // Conservative lexical scope checker for Lua. No dynamic imports, global writes,
 // host capability names, or non-profile language constructions.
-function checkLua(ast:Stat[]){
-  type Kind=HostKind|'window'|'storage'|'rect';
-  const reserved=new Set(['document','window',...GAME_TIMERS]);
+function checkLua(ast:Stat[], modules?:ReadonlySet<string>){
+  const dependencies=new Set<string>();
+  type Kind=HostKind|'window'|'storage'|'rect'|'classlist'|'style'|'task';
+  const reserved=new Set(['document','window','task','require','setmetatable',...GAME_TIMERS]);
   const scopes:Map<string,Kind>[]=[new Map([['document','document'],['window','window']])];
   const lookup=(name:string):Kind|undefined=>{
     for(let i=scopes.length-1;i>=0;i--){const kind=scopes[i].get(name);if(kind)return kind;}
-    return luaGlobals.has(name)?'other':undefined;
+    return modules&&name==='task'?'task':luaGlobals.has(name)||modules&&name==='setmetatable'?'other':undefined;
   };
   const scope=<T>(fn:()=>T)=>{scopes.push(new Map());try{return fn();}finally{scopes.pop();}};
   const declare=(name:string,kind:Kind,line:number)=>{
@@ -77,13 +78,15 @@ function checkLua(ast:Stat[]){
   const allowMethod=(kind:Kind,name:string)=>kind==='other'||(
     kind==='document'?(docMethods.has(name)||name==='addEventListener'):
     kind==='window'?name==='addEventListener':
-    kind==='storage'?['getItem','setItem'].includes(name):
+    kind==='storage'?['getItem','setItem','removeItem'].includes(name):
+    kind==='classlist'?name==='toggle':kind==='style'?name==='setProperty':
     kind==='element'?['getAttribute','setAttribute','addEventListener','getContext','getBoundingClientRect'].includes(name):
     kind==='context'?canvasMethods.has(name):false);
   const allowProp=(kind:Kind,key:string)=>kind==='other'||(
     kind==='window'?['localStorage','innerWidth','innerHeight'].includes(key):
     kind==='rect'?['x','y','width','height','top','right','bottom','left'].includes(key):
-    kind==='element'?hostProperty(kind,key):
+    kind==='element'?(hostProperty(kind,key)||modules&&['classList','style','disabled'].includes(key)):
+    kind==='task'?['spawn','wait'].includes(key):
     kind==='context'?hostProperty(kind,key):false);
   const expr=(e:Expr,line=0):Kind=>{
     switch(e.k){
@@ -99,7 +102,7 @@ function checkLua(ast:Stat[]){
       case 'index':{
         const kind=expr(e.obj,line),key=literalLua(e.key);expr(e.key,line);
         if(kind!=='other'&&(!key||!allowProp(kind,key)))fail('Propiedad DOM fuera del perfil: '+(key||'dinámica'),line);
-        return kind==='window'&&key==='localStorage'?'storage':'other';
+        return kind==='window'&&key==='localStorage'?'storage':kind==='element'&&key==='classList'?'classlist':kind==='element'&&key==='style'?'style':'other';
       }
       case 'method':{
         const kind=expr(e.obj,line);
@@ -119,6 +122,9 @@ function checkLua(ast:Stat[]){
         return kind==='document'&&docMethods.has(e.name)?'element':kind==='element'&&e.name==='getContext'?'context':kind==='element'&&e.name==='getBoundingClientRect'?'rect':'other';
       }
       case 'call':{
+        if(e.fn.k==='var'&&e.fn.name==='require'){
+          const name=literalLua(e.args[0]);if(!modules||e.args.length!==1||!name||!modules.has(name))fail('require necesita un módulo local declarado con nombre literal: '+name,line);dependencies.add(name);return 'other';
+        }
         if(expr(e.fn,line)!=='other')fail('No se puede llamar a un nodo DOM',line);
         for(const a of e.args)expr(a,line);
         return 'other';
@@ -150,6 +156,12 @@ function checkLua(ast:Stat[]){
             }
             if(t.k==='index')expr(t,line);
           });break;
+        case 'funcdecl':{
+          if(!modules)fail('Declaración de método fuera del perfil',line);
+          if(s.target.k==='var'){if(!lookup(s.target.name)||!scopes.some(x=>x.has((s.target as {name:string}).name))||reserved.has(s.target.name))fail('Declaración global no incluida',line);}
+          else if(s.target.k==='index'){if(expr(s.target.obj,line)!=='other')fail('No se puede declarar un método DOM',line);expr(s.target.key,line);}
+          else fail('Destino de método no convertible',line);expr(s.func,line);break;
+        }
         case 'call':expr(s.e,line);break;
         case 'do':block(s.body);break;
         case 'while':expr(s.cond,line);block(s.body);break;
@@ -164,7 +176,7 @@ function checkLua(ast:Stat[]){
     }};
     if(own)scope(run);else run();
   };
-  block(ast);
+  block(ast);return dependencies;
 }
 
 // JS AST preflight, plus lexically valid names from the actual upstream scope
@@ -280,4 +292,37 @@ export function convert(source:string,from:Language,strategy:Strategy='fidelity'
   }else fail('Lenguaje no admitido.');
   if(code.length>(from==='lua'?LUA_FIDELITY_RESULT_LIMIT:RESULT_LIMIT)||/<\/script\b/i.test(code))fail('La salida no cabe en un script seguro de la vista.');
   return {code,language,runtime,strategy};
+}
+
+// Ordered source-copy Lua bundle. Module identities are explicit same-directory
+// local literals; no resolution, network, host filesystem or dynamic loading.
+export type LuaBundleEntry={kind:'lua-inline'|'lua-module'|'lua-defer',source:string,path?:string,moduleName?:string};
+export function convertLuaBundle(entries:LuaBundleEntry[]):{code:string,language:'javascript',runtime:'seis-lua-js-v1',strategy:'fidelity'} {
+  if(!Array.isArray(entries)||!entries.length||entries.length>16)fail('Paquete Lua: se requieren entre 1 y 16 scripts locales.');
+  const modules=new Set<string>();let total=0,scriptCount=0,root:string|undefined;
+  for(const e of entries){
+    if(!e||!['lua-inline','lua-module','lua-defer'].includes(e.kind)||typeof e.source!=='string'||!e.source.trim()||/<\/script\b/i.test(e.source))fail('Entrada Lua inválida.');
+    total+=e.source.length;if(total>SOURCE_LIMIT)fail('Paquete Lua fuera del límite de 48.000 caracteres totales.');
+    if(e.path!==undefined&&(typeof e.path!=='string'||!/^([A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+\.lua$/.test(e.path)||e.path.length>128))fail('Ruta Lua local no válida.');
+    if(e.path){const dir=e.path.slice(0,e.path.lastIndexOf('/')+1);if(root===undefined)root=dir;else if(root!==dir)fail('Solo módulos Lua del mismo directorio están incluidos.');}
+    if(e.kind==='lua-module'){
+      const name=e.moduleName;if(!e.path||!name||name!=='./'+e.path.split('/').at(-1)!.slice(0,-4)||modules.has(name))fail('Identidad de módulo Lua inválida o duplicada.');modules.add(name);
+    }else{if(e.moduleName!==undefined)fail('Nombre de módulo fuera de entrada módulo.');scriptCount++;}
+  }
+  if(!scriptCount)fail('Paquete Lua sin script ejecutable.');
+  const edges=new Map<string,Set<string>>();
+  const chunks=entries.map((e,i)=>{
+    try{const ast=parse(e.source);const dependencies=checkLua(ast,modules);if(e.kind==='lua-module'){const last=ast.at(-1);if(last?.k!=='return'||last.exprs.length!==1||last.exprs[0].k!=='table')fail('El módulo local debe finalizar devolviendo una tabla literal.');if(ast.slice(0,-1).some(s=>s.k==='return'))fail('Retorno de módulo local alternativo no incluido.');edges.set(e.moduleName!,dependencies);}
+      const emitted=transpile(e.source,{chunkName:'='+String(e.path||'inline-'+i),dynamicCompile:false,hostTaskWait:true});
+      if(!emitted.includes('export function main('))fail('Contrato de salida no reconocido.');
+      return emitted.replace('export function main(','function chunk'+i+'(');
+    }catch(err){fail((e.path||'inline-'+i)+': '+String((err as Error).message));}
+  });
+  const seen=new Set<string>(),active=new Set<string>();function visit(name:string){if(active.has(name))fail('Ciclo de módulos Lua no incluido: '+name);if(seen.has(name))return;active.add(name);for(const target of edges.get(name)||[])visit(target);active.delete(name);seen.add(name);}for(const name of modules)visit(name);
+  const moduleDefs=entries.flatMap((e,i)=>e.kind==='lua-module'?[`[${JSON.stringify(e.moduleName)},chunk${i}]`]:[]);
+  // Inline chunks execute in document order, then defer chunks in document order.
+  const scriptDefs=[...entries.flatMap((e,i)=>e.kind==='lua-inline'?['chunk'+i]:[]),...entries.flatMap((e,i)=>e.kind==='lua-defer'?['chunk'+i]:[])];
+  const code='// Paquete Lua convertido, módulos locales y scripts explícitos.\n(()=>{\n'+chunks.join('\n')+'\n__AuroraConvertedLuaRunBundle(['+moduleDefs.join(',')+'],['+scriptDefs.join(',')+']);\n})();\n';
+  if(code.length>LUA_FIDELITY_RESULT_LIMIT||/<\/script\b/i.test(code))fail('El paquete convertido no cabe en un script seguro.');
+  return {code,language:'javascript',runtime:'seis-lua-js-v1',strategy:'fidelity'};
 }

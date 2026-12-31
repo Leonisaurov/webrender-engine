@@ -34,3 +34,5 @@ independent.
 - Fidelity Lua-to-JS emitter and math library: upstream `1b762ea011a42ad28e8362fe89da1c10207f430e` (`src/emit.ts` and `src/luaLibs.ts`): mutable parameter/loop-local bindings, native integer/float `math.abs` channels. Other pinned sources are unchanged.
 
 - Fidelity Lua-to-JS mixed integer/float comparison: upstream `5caa77b71ff5cd215d7a0af2e719c850ccd2ed85` (`src/luaOps.ts`) distinguishes fractional floats from the integer equal to their floor.
+
+- Aurora-specific optional local bundle host extension (not part of the upstream source pin): `emit.ts`/`emitYield.ts` hostTaskWait option; `luaHost.ts` canAwaitTask guard. Default compilation and standalone semantics unchanged.

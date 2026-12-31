@@ -439,6 +439,9 @@ export class LuaHost {
     return null;
   }
 
+  /** Check before allocating a guest-specific future, so rejected waits create no timer. */
+  canAwaitTask(): boolean { return this.managedTasks.get(this.current)?.s === "running"; }
+
   *awaitFuture(future: LuaValue): Gen<LuaValue[]> {
     const task = this.managedTasks.get(this.current);
     if (!task || task.s !== "running") {

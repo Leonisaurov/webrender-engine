@@ -35,7 +35,8 @@ function outputScalar(value: unknown): LuaValue {
   if (typeof value === 'number' && Number.isFinite(value)) return Number.isSafeInteger(value) ? BigInt(value) : value;
   throw new Error('Tipo DOM fuera del perfil de conversión.');
 }
-function start(main: (H:LuaHost,args:LuaValue[])=>unknown) {
+type Chunk=(H:LuaHost,args:LuaValue[])=>unknown;
+function start(main:Chunk, bundle?:ReadonlyArray<readonly [string,Chunk]>) {
   if (typeof main !== 'function') throw new TypeError('Programa convertido inválido.');
   let messages = 0, bytes = 0, listeners = 0;
   const H = new LuaHost({web:false, console:{write(text,stream){
@@ -47,7 +48,7 @@ function start(main: (H:LuaHost,args:LuaValue[])=>unknown) {
   H.maxSteps=500000; H.maxMillis=250;
   function begin(){H.steps=0;H.beginRun(250);}
   const cache = new WeakMap<object, LuaValue>();
-  function wrap(o:any, kind:'document'|'element'|'context'|'window'|'storage'|'event'|'rect'='element'):LuaValue {
+  function wrap(o:any, kind:'document'|'element'|'context'|'window'|'storage'|'event'|'rect'|'classlist'|'style'='element'):LuaValue {
     if(o==null)return null;
     const existing=cache.get(o);if(existing)return existing;
     const u=H.newUserdata(o,0),mt=H.newTable();cache.set(o,u);u.meta=mt;
@@ -69,6 +70,11 @@ function start(main: (H:LuaHost,args:LuaValue[])=>unknown) {
         if(a.length!==2)throw new Error('setItem requiere clave y valor.');
         o.setItem(stringArg(a[0]),stringArg(a[1]));return [];
       });
+      methods.removeItem=fn('removeItem',a=>{if(a.length!==1)throw new Error('removeItem requiere una clave.');o.removeItem(stringArg(a[0]));return [];});
+    }else if(kind==='classlist'&&bundle){
+      methods.toggle=fn('toggle',a=>{if(a.length<1||a.length>2||a.length===2&&typeof a[1]!=='boolean')throw new Error('classList.toggle requiere token y booleano opcional.');const token=stringArg(a[0]);if(!token||token.length>128||/\s/.test(token))throw new Error('Token de clase inválido.');return [!!(a.length===1?o.toggle(token):o.toggle(token,a[1]))];});
+    }else if(kind==='style'&&bundle){
+      methods.setProperty=fn('setProperty',a=>{if(a.length!==2)throw new Error('style.setProperty requiere nombre y valor.');const key=stringArg(a[0]);if(!['width','height','opacity','transform','display','color','margin','padding'].includes(key))throw new Error('Propiedad de estilo fuera del perfil: '+key);o.setProperty(key,styleValue(stringArg(a[1])));return [];});
     }else if(kind==='event'){
       methods.preventDefault=fn('preventDefault',a=>{
         if(a.length)throw new Error('preventDefault no acepta argumentos.');
@@ -126,6 +132,9 @@ function start(main: (H:LuaHost,args:LuaValue[])=>unknown) {
       if(kind==='event'&&GAME_EVENT_FIELDS.has(key))return [outputScalar(o[key])];
       if(kind==='rect'&&rectFields.has(key))return [outputScalar(o[key])];
       if(kind==='context'&&Object.prototype.hasOwnProperty.call(CANVAS_PROPS,key))return [outputScalar(o[key])];
+      if(kind==='element'&&bundle&&key==='classList')return [wrap(o.classList,'classlist')];
+      if(kind==='element'&&bundle&&key==='style')return [wrap(o.style,'style')];
+      if(kind==='element'&&bundle&&key==='disabled')return [outputScalar(o.disabled)];
       if(kind==='element'&&(readable.has(key)||isCanvas&&['width','height'].includes(key)))return [outputScalar(o[key])];
       throw new Error('Propiedad DOM fuera del perfil: '+key);
     });
@@ -133,6 +142,7 @@ function start(main: (H:LuaHost,args:LuaValue[])=>unknown) {
       const key=stringArg(a[1]);
       if(kind==='context'&&Object.prototype.hasOwnProperty.call(CANVAS_PROPS,key)){o[key]=canvasValue(a[2],CANVAS_PROPS[key]);return [];}
       if(isCanvas&&['width','height'].includes(key)){o[key]=canvasValue(a[2],'number');return [];}
+      if(kind==='element'&&bundle&&key==='disabled'){if(typeof a[2]!=='boolean')throw new Error('disabled requiere booleano.');o.disabled=a[2];return [];}
       if(kind!=='element'||!readable.has(key))throw new Error('Propiedad DOM no editable en el perfil: '+key);
       o[key]=stringArg(a[2]);return [];
     });
@@ -169,6 +179,33 @@ function start(main: (H:LuaHost,args:LuaValue[])=>unknown) {
     return [];
   }
   H.expose('clearTimeout',clear);H.expose('clearInterval',clear);
+  if(bundle){
+    const chunks=new Map<string,Chunk>(),cache=new Map<string,LuaValue>(),loading=new Set<string>();
+    if(bundle.length>16)throw new Error('Demasiados módulos Lua locales.');
+    for(const entry of bundle){const [name,chunk]=entry;if(typeof name!=='string'||!/^\.\/[A-Za-z0-9_-]{1,100}$/.test(name)||typeof chunk!=='function'||chunks.has(name))throw new Error('Identidad de módulo Lua local inválida.');chunks.set(name,chunk);}
+    H.expose('require',args=>{
+      if(args.length!==1)throw new Error('require necesita un módulo local.');const name=stringArg(args[0]),chunk=chunks.get(name);
+      if(!chunk)throw new Error('Módulo Lua local no declarado: '+name);
+      if(cache.has(name))return [cache.get(name)!];if(loading.has(name))throw new Error('Ciclo de módulos Lua no incluido: '+name);
+      loading.add(name);try{const result=chunk(H,[]);if(!Array.isArray(result)||result.length!==1||H.typeName(result[0])!=='table')throw new Error('El módulo Lua local debe devolver una tabla: '+name);cache.set(name,result[0]);return [result[0]];}finally{loading.delete(name);}
+    });
+    let activeTasks=0;const task=H.newTable();
+    H.setNative(task,'spawn',args=>{
+      if(args.length!==1||H.typeName(args[0])!=='function'||activeTasks>=32)throw new Error('task.spawn requiere un callback y capacidad disponible.');
+      activeTasks++;return [H.spawnTask(args[0],[],250,e=>console.error('task.spawn: '+(typeof e==='string'?fromBytes(e):H.typeName(e))),()=>{activeTasks--;})];
+    });
+    H.setNative(task,'wait',function*(args){
+      if(!H.canAwaitTask())throw new Error('task.wait debe ejecutarse dentro de task.spawn.');
+      // Native Aurora: tonumber(delay) or 0, clamped to 0–60,000 milliseconds.
+      const value=H.callValue(H.getGlobal('tonumber'),[args[0]??null])[0];const number=typeof value==='number'||typeof value==='bigint'?Number(value):0;const delay=Math.max(0,Math.min(60000,number||0));
+      if(timers.size>=MAX_GAME_TIMERS)throw new Error('Límite de temporizadores durante task.wait.');let id:number;
+      const future=H.createFuture(new Promise<LuaValue[]>(resolve=>{id=Number(globalThis.setTimeout(()=>{timers.delete(id);begin();resolve([]);},delay));timers.set(id,'timeout');}),()=>{timers.delete(id);globalThis.clearTimeout(id);});
+      return yield* H.awaitFuture(future);
+    });
+    H.setGlobal('task',task);
+  }
   begin();main(H,[]);
 }
 Object.defineProperty(globalThis,'__AuroraConvertedLuaRun',{value:start,configurable:false,writable:false});
+
+Object.defineProperty(globalThis,'__AuroraConvertedLuaRunBundle',{value:(modules:ReadonlyArray<readonly [string,Chunk]>,scripts:ReadonlyArray<Chunk>)=>{if(!Array.isArray(modules)||!Array.isArray(scripts)||!scripts.length||modules.length+scripts.length>16||scripts.some(f=>typeof f!=='function'))throw new Error('Paquete Lua convertido inválido.');start((H)=>{for(const script of scripts){H.steps=0;H.beginRun(250);script(H,[]);}},modules);},configurable:false,writable:false});

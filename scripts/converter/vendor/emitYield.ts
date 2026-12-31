@@ -172,6 +172,8 @@ function textoDe(e: Expr): string {
 }
 
 class Buscador {
+  private readonly hostTaskWait: boolean;
+  constructor(hostTaskWait = false) { this.hostTaskWait = hostTaskWait; }
   /** Ámbitos de Lua en curso: nombre local → ficha. */
   private pila: Map<string, Ficha>[] = [];
   /** Globales a las que el chunk asigna algo. */
@@ -297,7 +299,7 @@ class Buscador {
           return clave === null ? INC : NAT;
         }
         if (base.clase === "tasklib") {
-          if (clave === "await") {
+          if (clave === "await" || (clave === "wait" && this.hostTaskWait)) {
             this.hayTareas = true;
             return AWAIT;
           }
@@ -651,8 +653,8 @@ class Buscador {
  *
  * @throws CesionRechazo si una función que cede puede acabar en un metamétodo.
  */
-export function analizarCesiones(stats: Stat[]): Cesiones {
-  const b = new Buscador();
+export function analizarCesiones(stats: Stat[], hostTaskWait = false): Cesiones {
+  const b = new Buscador(hostTaskWait);
   b.raiz(stats);
   if (!b.hayCorutinas && !b.hayTareas) {
     return { generadoras: new Set(), taskables: new Set(), ceden: new Set(), hayCorutinas: false, hayTareas: false };
