@@ -17,7 +17,10 @@ export function dispatchDomTokenList(element: Element, operation: DomTokenListOp
     case 'add': list.add(...args.map(String)); return undefined;
     case 'remove': list.remove(...args.map(String)); return undefined;
     case 'contains': return list.contains(String(args[0]));
-    case 'toggle': return list.toggle(String(args[0]), args.length > 1 ? Boolean(args[1]) : undefined);
+    case 'toggle':
+      return args.length > 1 && args[1] !== undefined
+        ? list.toggle(String(args[0]), Boolean(args[1]))
+        : list.toggle(String(args[0]));
     case 'item': return list.item(Number(args[0]));
     case 'replace': return list.replace(String(args[0]), String(args[1]));
   }

@@ -64,6 +64,12 @@ try {
   expect(actual.after, 'seed gamma', 'remove through forced toggle synchronizes the class attribute');
   expect([actual.has0, actual.has2, actual.tag], [true, false, '[object DOMTokenList]'], 'indexed and tag exposure are stable');
   expect(elementA.getAttribute('class'), 'seed gamma', 'class attribute is authoritative');
+  expect(dispatchDomTokenList(elementA, { kind: 'call', method: 'toggle', args: ['unforced'] }), true,
+    'toggle without a force argument adds a missing token');
+  expect(dispatchDomTokenList(elementA, { kind: 'call', method: 'toggle', args: ['undefined-force', undefined] }), true,
+    'an undefined optional force is treated as omitted');
+  expect(dispatchDomTokenList(elementA, { kind: 'call', method: 'toggle', args: ['unforced', undefined] }), false,
+    'toggle with undefined optional force removes a present token');
   expect(dispatchDomTokenList(elementB, { kind: 'get', key: 'value' }), '', 'independent documents remain isolated');
   dispatchDomTokenList(elementA, { kind: 'set', key: 'value', value: 'atomic' });
   expect(elementA.classList.value, 'atomic', 'value assignment and direct DOM access agree');
