@@ -39,6 +39,12 @@ public final class MainActivity extends Activity {
     private volatile float lastInputTapY;
     private volatile String lastTextInputState = "";
 
+    /** Bounded native scheduler trace for the JS-1D instrumentation fixture. */
+    public String js1dSchedulerDiagnostics() {
+        return pageLoader == null ? "{\"schemaVersion\":1,\"unavailable\":true}"
+                : pageLoader.schedulerDiagnostics();
+    }
+
     @Override
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);

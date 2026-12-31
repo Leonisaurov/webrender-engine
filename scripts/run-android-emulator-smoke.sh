@@ -149,6 +149,8 @@ timeout --foreground 240s adb shell am instrument -w -r \
   com.aurora.runtime.smoketest/com.aurora.runtime.smoketest.QuickJsInstrumentation \
   2>&1 | tee "$output_dir/instrumentation.log"
 grep -Fq "QUICKJS_INSTRUMENTATION_OK" "$output_dir/instrumentation.log"
+python3 scripts/collect-js1d-android-benchmark.py \
+  "$output_dir/instrumentation.log" "$output_dir/js1d-android-native-benchmark.json"
 grep -Fq "AURORA_HTTP_NAVIGATION_OK" "$output_dir/instrumentation.log"
 grep -Fq "INSTRUMENTATION_STATUS: webFont=AURORA_WEB_FONT_OK CSS and guest/local FontFace, FontFaceSet events" "$output_dir/instrumentation.log"
 grep -Fq "INSTRUMENTATION_STATUS: cssom=AURORA_CSSOM_OK sheet/rule mutation, media and replace" "$output_dir/instrumentation.log"

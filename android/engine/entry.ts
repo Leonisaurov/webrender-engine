@@ -1150,8 +1150,7 @@ host.AuroraAndroid = Object.freeze({
       if (!androidScheduler.dispatchFrame(Number(id), Number(timestamp))) {
         return 'null';
       }
-      const displayList = activeRecorder.toJSON();
-      return displayList === '[]' ? 'null' : displayList;
+      return repaintActivePage('animation frame');
     } catch (error) {
       throw scheduledCallbackFailure(error);
     }
@@ -1161,8 +1160,7 @@ host.AuroraAndroid = Object.freeze({
     activeRecorder.resetCommands();
     try {
       if (!androidScheduler.dispatchTimer(Number(id))) return 'null';
-      const displayList = activeRecorder.toJSON();
-      return displayList === '[]' ? 'null' : displayList;
+      return repaintActivePage('timer');
     } catch (error) {
       throw scheduledCallbackFailure(error);
     }

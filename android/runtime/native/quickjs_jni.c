@@ -1523,24 +1523,32 @@ static JSValue native_guest_eval(JSContext *context, JSValueConst this_value,
         JS_FreeValue(guest->context, guest_exception);
     }
     int jobs = 0;
-    while (!failed && JS_IsJobPending(guest->runtime) && jobs++ < AURORA_MAX_GUEST_JOBS_PER_EVALUATION) {
+    int job_limit_exceeded = 0;
+    /* A script exception does not cancel Promise jobs queued by that script.
+       Drain this task's jobs under the same deadline, while preserving the
+       original exception as the reported failure. */
+    while (JS_IsJobPending(guest->runtime) && jobs < AURORA_MAX_GUEST_JOBS_PER_EVALUATION) {
         if (monotonic_now_ns() >= guest->deadline_ns) {
             guest->interrupted = 1;
             failed = 1;
             break;
         }
+        jobs++;
         JSContext *job_context = NULL;
         if (JS_ExecutePendingJob(guest->runtime, &job_context) < 0) {
+            failed = 1;
             if (job_context != NULL) {
                 JSValue exception = JS_GetException(job_context);
-                guest_error_category = safe_guest_error_category(job_context, exception,
-                                                                 &guest_missing_global);
+                if (guest_error_category == NULL) {
+                    guest_error_category = safe_guest_error_category(job_context, exception,
+                                                                     &guest_missing_global);
+                }
                 JS_FreeValue(job_context, exception);
             }
-            failed = 1;
         }
     }
-    if (!failed && JS_IsJobPending(guest->runtime)) failed = 1;
+    job_limit_exceeded = JS_IsJobPending(guest->runtime);
+    if (job_limit_exceeded) failed = 1;
     guest->interrupt_enabled = 0;
     guest->eval_active = 0;
     host->guest_eval_active = 0;
@@ -1552,8 +1560,7 @@ static JSValue native_guest_eval(JSContext *context, JSValueConst this_value,
     const int interrupted = guest->interrupted;
     const int host_interrupted = guest->host_interrupted;
     const int disposed = guest->dispose_requested;
-    if (disposed || interrupted || host_interrupted ||
-        jobs > AURORA_MAX_GUEST_JOBS_PER_EVALUATION) {
+    if (disposed || interrupted || host_interrupted || job_limit_exceeded) {
         destroy_guest_runtime(host);
     }
     if (failed) {
@@ -1564,7 +1571,7 @@ static JSValue native_guest_eval(JSContext *context, JSValueConst this_value,
             return guest_eval_error_result(context, "Android guest script exceeded its execution budget");
         }
         if (disposed) return guest_eval_error_result(context, "Android guest runtime was disposed");
-        if (jobs > AURORA_MAX_GUEST_JOBS_PER_EVALUATION) {
+        if (job_limit_exceeded) {
             return guest_eval_error_result(context, "Android guest script exceeded its job limit");
         }
         if (guest_error_category != NULL) {

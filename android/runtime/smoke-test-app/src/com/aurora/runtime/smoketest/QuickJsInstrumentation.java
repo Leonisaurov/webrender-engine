@@ -21,6 +21,7 @@ import android.widget.EditText;
 import android.widget.TextView;
 
 import com.aurora.runtime.NativeQuickJsRuntime;
+import dev.aurora.browser.MainActivity;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -132,6 +133,17 @@ public final class QuickJsInstrumentation extends Instrumentation {
             if (!guestException.contains("Android guest script threw an exception")
                     || guestException.contains("guest-private-marker")) {
                 throw new AssertionError("Guest exception result was not masked at the host boundary: " + guestException);
+            }
+            String guestJobsAfterThrow = runtime.evaluate(
+                    "globalThis.__js1dJobsAfterThrow=false;"
+                            + "(()=>{const outcome=__auroraNativeGuestEval("
+                            + JSONObject.quote("Promise.resolve().then(()=>{globalThis.__js1dJobsAfterThrow=true});throw new Error('expected')")
+                            + ",'guest-throw-with-jobs.js');return outcome&&outcome.__auroraGuestError})()"
+                            + "+'|'+globalThis.__js1dJobsAfterThrow",
+                    "guest-throw-with-jobs-host.js", 2_000);
+            if (!guestJobsAfterThrow.contains("Android guest script threw an exception|true")) {
+                throw new AssertionError("Pending guest Promise job did not run after a throwing guest script: "
+                        + guestJobsAfterThrow);
             }
             String guestTypeException = runtime.evaluate(
                     "(()=>{const outcome=__auroraNativeGuestEval("
@@ -1138,7 +1150,7 @@ public final class QuickJsInstrumentation extends Instrumentation {
             if (!waitForSurfaceText(surface, "CLASSLIST_READY", 20)) {
                 throw new AssertionError("JS-1D DOMTokenList native input fixture did not become ready: " + surfaceTextSummary(surface));
             }
-            if (!surfaceTextSummary(surface).contains("CLASSLIST_READY | idle")) {
+            if (!surfaceTextSummary(surface).contains("CLASSLIST_READY | JS1D_CLASSLIST_IDENTITY_OK")) {
                 throw new AssertionError("JS-1D negative input control fired before MotionEvent: " + surfaceTextSummary(surface));
             }
             float domTokenDensity = surface.getResources().getDisplayMetrics().density;
@@ -1151,16 +1163,22 @@ public final class QuickJsInstrumentation extends Instrumentation {
             });
             String domTokenResult = "JS1D_NATIVE_CLASSLIST:";
             if (!waitForSurfaceText(surface, domTokenResult, 20)) {
-                throw new AssertionError("JS-1D native trusted input, shared DOMTokenList, callback exception and job/timer delivery failed: " + surfaceTextSummary(surface));
+                String scheduler = browserActivity instanceof MainActivity
+                        ? ((MainActivity) browserActivity).js1dSchedulerDiagnostics() : "unavailable";
+                throw new AssertionError("JS-1D native trusted input, shared DOMTokenList, callback exception and job/timer delivery failed: "
+                        + surfaceTextSummary(surface) + " | status=" + status.getText() + " | scheduler=" + scheduler);
             }
             String domTokenSummary = surfaceTextSummary(surface);
             if (!domTokenSummary.contains("JS1D_NATIVE_CLASSLIST:hit")
                     || !domTokenSummary.contains("promise,microtask:")
-                    || !domTokenSummary.contains("js1d-bench")) {
+                    || !domTokenSummary.contains("js1d-bench")
+                    || !domTokenSummary.contains("CANCELLED_TIMER_RAN=false")) {
                 throw new AssertionError("JS-1D native classList mutation, Promise/queueMicrotask order or benchmark evidence was missing: " + domTokenSummary);
             }
             result.putString("js1dDomTokenList", "JS1D_NATIVE_DOM_TOKEN_LIST_OK trusted-input class-mutation callback-exception promise-microtask timer");
+            result.putString("js1dClassListIdentity", "JS1D_CLASSLIST_IDENTITY_OK");
             result.putString("js1dAndroidBenchmark", domTokenSummary);
+            result.putString("js1dSchedulerDiagnostics", ((MainActivity) browserActivity).js1dSchedulerDiagnostics());
             phase("js1d-dom-token-list-complete");
             String staleSourceUrl = "http://127.0.0.1:4174/js1d-stale-source.html";
             String replacementUrl = "http://127.0.0.1:4174/js1d-replacement.html";
