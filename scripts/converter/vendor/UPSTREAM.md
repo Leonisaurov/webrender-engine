@@ -45,3 +45,5 @@ independent.
 - Optional explicitly bounded Aurora module/task wait source: upstream exact `9a115294c73f40f12ac05e0598924442337dc51c` (`src/emit.ts`, `src/emitYield.ts`, `src/luaHost.ts`). Requires explicit native host task adapter and ordered source bundle; default compiler unchanged. No arbitrary module network loading.
 
 - Fidelity JS-to-Lua runtime bounded `startsWith` prefix walk: upstream exact `883dc37039603d0437544c2f36bf4e9e06d9da6b` (`lua/jsrt.lua`, byte-identical blob `f23c7054921fde7deb6c74fb71163281cab5020a`). The existing codepoint/malformed-byte contract is preserved; the native instruction and memory limits are unchanged. The actual Canvas 2D comparison PNG prefix query no longer scans the whole image string.
+
+- Candidate optional-chain semantic correction (not public until exact qualification): upstream `13e56379103622bd60e0ce53232122e61930caf6` (`src/jsToLua.ts`, `jsScopes.ts`, `jsParser.ts`, `hostRegexProfile.ts`, `lua/jsrt.lua`). Exact caption expression preserves nullish short circuit, zero-based typed cue access and real cue IDs. Regex host profile is not enabled here merely by vendoring the parser/emitter.

@@ -27,12 +27,14 @@ export function parseWebVTT(input:string):Omit<Cue,'key'>[]{
 }
 function plain(s:string){return s.replace(/<[^>\n]*>/g,'').replace(/&(amp|lt|gt|nbsp|lrm|rlm);/g,(_,x)=>({amp:'&',lt:'<',gt:'>',nbsp:' ',lrm:'\u200e',rlm:'\u200f'}[x as string]||''))}
 export class TextTrackRegistry {
- private seq=0;private tracks=new Map<number,Track>();private owners=new Map<number,Element>();private byNode=new Map<Element,Track>();private sink:((id:number,event:string)=>void)|null=null;
+ private seq=0;private tracks=new Map<number,Track>();private owners=new Map<number,Element>();private byNode=new Map<Element,Track>();private sink:((id:number,event:string)=>void)|null=null;private readonly subscribers=new Set<(id:number,event:string)=>void>();
  constructor(private engine:RenderEngine){}
  get size(){return this.tracks.size}
  setSink(s:typeof this.sink){this.sink=s}
+ subscribe(s:(id:number,event:string)=>void){this.subscribers.add(s);return ()=>{this.subscribers.delete(s)}}
+ private deliver(id:number,event:string){this.sink?.(id,event);for(const subscriber of [...this.subscribers]){if(this.subscribers.has(subscriber))subscriber(id,event)}}
  private valid(n:Element){return n.isConnected&&n.ownerDocument===this.engine.document&&['audio','video'].includes(n.tagName)}
- private notify(id:number,event:string){queueMicrotask(()=>{if(this.tracks.has(id)||this.owners.has(id))this.sink?.(id,event)})}
+ private notify(id:number,event:string){queueMicrotask(()=>{if(this.tracks.has(id)||this.owners.has(id))this.deliver(id,event)})}
  private make(owner:Element,node:Element|null,kind:string,label:string,language:string):Track{
   if([...this.tracks.values()].filter(t=>t.owner===owner).length>=8||this.tracks.size>=64)throw new DOMException('Text track limit','QuotaExceededError');
   const t:Track={id:++this.seq+1000000000,owner,node,src:node?.getAttribute('src')||'',kind:kinds.includes(kind)?kind:'subtitles',label:label.slice(0,256),language:language.slice(0,64),mode:node?.hasAttribute('default')?'showing':'disabled',readyState:node?0:2,cues:[],active:[],abort:null};
@@ -97,5 +99,5 @@ export class TextTrackRegistry {
    default:throw new TypeError('Unknown text track operation');
   }
  }
- clear(){for(const t of this.tracks.values())t.abort?.abort();this.tracks.clear();this.byNode.clear();this.owners.clear();this.sink?.(0,'reset')}
+ clear(){for(const t of this.tracks.values())t.abort?.abort();this.tracks.clear();this.byNode.clear();this.owners.clear();this.deliver(0,'reset')}
 }

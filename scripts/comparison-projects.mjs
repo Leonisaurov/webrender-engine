@@ -4,7 +4,7 @@ import {readFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import {build} from 'esbuild';
 export const SCRIPT_SLOT='<!-- AURORA_COMPARISON_SCRIPT_SLOT -->';
-const sourceCandidates=new Set(['target/lua-grimorio.html','target/graphics-damage-combined.html','target/media-test/index.html']);
+const sourceCandidates=new Set(['target/lua-grimorio.html','target/graphics-damage-combined.html','target/media-test/index.html','target/media-test/captions.html']);
 const sha=s=>createHash('sha256').update(s).digest('hex');
 const pagePath=/^target(?:-sites)?\/(?:[\w-]+\/)*[\w.-]+\.html?$/i;
 const nativeLanguages=new Map([['','javascript'],['text/javascript','javascript'],['application/javascript','javascript'],['text/lua','lua']]);
@@ -106,7 +106,7 @@ export async function buildComparisonInventory(available,labels,base,dist='dist'
      const item=model.scripts[0],m=matches[0],kind=item&&nativeLanguages.get((item.attrs.type||'').toLowerCase().trim());
      if(!kind||model.scripts.length!==1||matches.length!==1||model.outside.length||Object.keys(item.attrs).some(key=>key!=='type')||m[1]!==item.body||html.includes(SCRIPT_SLOT))throw new Error('Comparison source-copy structure changed: '+path);
      const source=html.slice(0,m.index)+SCRIPT_SLOT+html.slice(m.index+m[0].length);
-     entry.status='copy';entry.note='Copia editable; conserva el HTML y la posición del script original. Pulsa Ejecutar explícitamente.'+(path==='target/media-test/index.html'?' Conversión Fidelidad calificada para los eventos de reproducción; Legible todavía no admite este programa.':'');
+     entry.status='copy';entry.note='Copia editable; conserva el HTML y la posición del script original. Pulsa Ejecutar explícitamente.'+(path==='target/media-test/index.html'?' Conversión Fidelidad calificada para los eventos de reproducción; Legible todavía no admite este programa.':path==='target/media-test/captions.html'?' Fidelidad convierte la lectura de subtítulos y los eventos cuechange; Legible todavía no admite este programa.':'');
      entry.project={html:source,css:'',lua:kind==='lua'?item.body:'',javascript:kind==='javascript'?item.body:'',language:kind,runtime:'plain',strategy:'original',comparison:path};
    }
    entries.push(entry);

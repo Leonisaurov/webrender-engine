@@ -68,7 +68,7 @@ export interface JClsMember {
 export type JExpr =
   | { k: "num"; v: number; line: number }
   | { k: "bigint"; v: string; line: number }
-  | { k: "str"; v: string; line: number }
+  | { k: "str"; v: string; raw?:string; line: number }
   | { k: "tmpl"; parts: Array<{ s: string } | { e: JExpr }>; line: number }
   | { k: "bool"; v: boolean; line: number }
   | { k: "null"; line: number }
@@ -1117,7 +1117,7 @@ class Parser {
     }
     if (t.k === "str") {
       this.i++;
-      return { k: "str", v: t.s!, line: t.line };
+      return { k: "str", v: t.s!, raw:t.raw, line: t.line };
     }
     if (t.k === "tmpl") {
       this.i++;

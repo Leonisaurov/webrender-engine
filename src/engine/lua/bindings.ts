@@ -29,12 +29,14 @@ import { ClientRectGeometry, createGeometryBudgetContext, DEFAULT_GEOMETRY_BUDGE
 type DOMRectReadOnlySnapshot = ClientRect & { x?: number; y?: number; top?: number; right?: number; bottom?: number; left?: number };
 import { innerTextFor } from '../layout/inner-text';
 import { LuaCanvas2DContext, LuaCanvasGradient, LuaCanvasImageData, LuaCanvasPixelData, LuaCanvasMatrix, type LuaCanvas2DState } from './canvas2d';
+import { LuaTextTrackList, LuaTextTrack, LuaTextTrackCueList, LuaTextTrackCue, type LuaTextTrackState } from './text-tracks';
 import { CANVAS_METHODS, CANVAS_PROPS } from '../graphics/lua-canvas2d-profile';
 import { notifyDocumentCanvasAttribute } from '../graphics/canvas2d';
 
 export interface LuaBindingContext {
   engine: any;
   canvas2d: LuaCanvas2DState;
+  textTracks: LuaTextTrackState;
   geometryBudget: GeometryBudget;
   windowFacade: LuaWindowFacade;
   hostToLua(value: unknown): LuaValue;
@@ -378,7 +380,11 @@ export function interfaceForHost(value: unknown): WebIDLInterface | undefined {
   if (value instanceof Document) return findInterface('Document');
   if (value instanceof DocumentFragment) return findInterface('DocumentFragment');
   if (value instanceof LuaDOMStringMapFacade) return findInterface('DOMStringMap');
-  if (value instanceof Element) return findInterface(value.tagName==='canvas'?'HTMLCanvasElement':'Element');
+  if (value instanceof Element) return findInterface(value.tagName==='canvas'?'HTMLCanvasElement':['audio','video'].includes(value.tagName)?'HTMLMediaElement':'Element');
+  if (value instanceof LuaTextTrackList) return findInterface('TextTrackList');
+  if (value instanceof LuaTextTrack) return findInterface('TextTrack');
+  if (value instanceof LuaTextTrackCueList) return findInterface('TextTrackCueList');
+  if (value instanceof LuaTextTrackCue) return findInterface('TextTrackCue');
   if (value instanceof LuaCanvas2DContext) return findInterface('CanvasRenderingContext2D');
   if (value instanceof LuaCanvasGradient) return findInterface('CanvasGradient');
   if (value instanceof LuaCanvasImageData) return findInterface('CanvasImageData');
@@ -459,6 +465,18 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
   'HTMLCanvasElement.height': (target,args,context)=>context.canvas2d.dimension(target,'height',args),
   'HTMLCanvasElement.getContext': (target,args,context)=>context.canvas2d.getContext(target,args),
   'HTMLCanvasElement.toDataURL': (target,args,context)=>context.canvas2d.export(target,args),
+  'HTMLMediaElement.textTracks':(target,args,context)=>context.textTracks.list(target),
+  'TextTrackList.length':target=>(target as LuaTextTrackList).length,
+  'TextTrackList.item':(target,args)=>(target as LuaTextTrackList).item(args[0] as number),
+  ...Object.fromEntries(['id','kind','label','language'].map(name=>['TextTrack.'+name,(target:unknown)=>(target as LuaTextTrack).info()[name as 'id'|'kind'|'label'|'language']])),
+  'TextTrack.mode':(target,args)=>args.length?(target as LuaTextTrack).setMode(String(args[0])):(target as LuaTextTrack).info().mode,
+  'TextTrack.cues':target=>(target as LuaTextTrack).cues(false),
+  'TextTrack.activeCues':target=>(target as LuaTextTrack).cues(true),
+  'TextTrack.addEventListener':(target,args,context)=>context.addEventListener(target,String(args[0]),(args[1]??null) as LuaValue|null,args[2]),
+  'TextTrack.removeEventListener':(target,args,context)=>context.removeEventListener(target,String(args[0]),(args[1]??null) as LuaValue|null,args[2]),
+  'TextTrackCueList.length':target=>(target as LuaTextTrackCueList).length,
+  'TextTrackCueList.item':(target,args)=>(target as LuaTextTrackCueList).item(args[0] as number),
+  ...Object.fromEntries(['id','startTime','endTime','text'].map(name=>['TextTrackCue.'+name,(target:unknown)=>(target as LuaTextTrackCue)[name as 'id'|'startTime'|'endTime'|'text']])),
   'CanvasRenderingContext2D.canvas': target=>requireCanvasContext(target).canvas,
   ...Object.fromEntries(Object.keys(CANVAS_PROPS).map(name=>['CanvasRenderingContext2D.'+name,
     (target:unknown,args:unknown[]) => requireCanvasContext(target).property(name,args)])),

@@ -12,7 +12,7 @@ import {CANVAS_METHODS,CANVAS_PROPS} from '../../src/engine/graphics/lua-canvas2
 export type Language='lua'|'javascript';
 export type Strategy='fidelity'|'readable';
 export const SOURCE_LIMIT=48000, RESULT_LIMIT=100000;
-type HostKind='document'|'element'|'context'|'other'|'event'|'gradient'|'imageData'|'pixelData'|'matrix';
+type HostKind='document'|'element'|'context'|'other'|'event'|'gradient'|'imageData'|'pixelData'|'matrix'|'trackList'|'track'|'cueList'|'cue';
 const extendedCanvasMethods=new Set(['createLinearGradient','createRadialGradient','drawImage','getImageData','createImageData','putImageData','getTransform']);
 const frameGlobals=new Set(['requestAnimationFrame','cancelAnimationFrame']);
 const mediaEvents=new Set(['loadedmetadata','loadeddata','play','playing','pause','seeking','seeked','ended','volumechange','error']);
@@ -197,7 +197,7 @@ function checkJs(program:JProgram){
     if(!e)return 'other';
     if(e.k==='name')return e.name==='document'?'document':hostKinds.get(e.name)||'other';
     if(e.k==='paren')return kindExpr(e.e);
-    if(e.k==='member'&&!e.computed){const recv=kindExpr(e.obj);if(e.prop?.v==='target'&&recv==='event')return 'element';if(e.prop?.v==='data'&&recv==='imageData')return 'pixelData';}
+    if(e.k==='member'){const recv=kindExpr(e.obj);if(e.computed){if(recv==='trackList')return 'track';if(recv==='cueList')return 'cue';}else{if(e.prop?.v==='target'&&recv==='event')return 'element';if(e.prop?.v==='data'&&recv==='imageData')return 'pixelData';if(e.prop?.v==='textTracks'&&recv==='element')return 'trackList';if(['activeCues','cues'].includes(e.prop?.v)&&recv==='track')return 'cueList';}}
     if(e.k==='call'&&e.callee?.k==='member'){
       const receiver=kindExpr(e.callee.obj),method=e.callee.prop?.v;
       if(receiver==='document'&&(docMethods.has(method)||method==='createElement'))return 'element';
@@ -256,8 +256,10 @@ function checkJs(program:JProgram){
     if(x.k==='tmpl'&&x.parts?.some((p:any)=>typeof p.s==='string'&&/[\uD800-\uDFFF]/.test(p.s)))fail('Plantillas UTF-16 con sustitutos fuera del perfil',x.line);
     if(x.k==='member'&&kindExpr(x.obj)!=='other'){
       const key=x.prop?.v,kind=kindExpr(x.obj);
-      if(x.computed||x.optional||typeof key!=='string')fail('Acceso DOM/Canvas dinámico u opcional fuera del perfil',x.line);
-      if(!hostMethod(kind,key)&&!hostProperty(kind,key))fail('Propiedad DOM/Canvas no convertible: '+key,x.line);
+      const indexedTrack=(kind==='trackList'||kind==='cueList')&&x.computed&&x.prop?.k==='num'&&Number.isInteger(key)&&key>=0&&key<=512;
+      const trackRead=!x.computed&&(kind==='element'&&key==='textTracks'||kind==='track'&&['id','kind','label','language','mode','cues','activeCues','addEventListener'].includes(key)||(kind==='trackList'||kind==='cueList')&&key==='length'||kind==='cue'&&['id','startTime','endTime','text'].includes(key));
+      if(x.computed&&!indexedTrack||x.optional&&!(kind==='cueList'&&indexedTrack||kind==='cue'&&trackRead)||!x.computed&&typeof key!=='string')fail('Acceso DOM/Canvas dinámico u opcional fuera del perfil',x.line);
+      if(!indexedTrack&&!trackRead&&!hostMethod(kind,key)&&!hostProperty(kind,key))fail('Propiedad DOM/Canvas no convertible: '+key,x.line);
     }
     if(x.k==='call'&&x.callee?.k==='member'){
       const kind=kindExpr(x.callee.obj),key=x.callee.prop?.v;
@@ -269,7 +271,8 @@ function checkJs(program:JProgram){
         const literal=(a:any)=>a?.k==='str'?a.v:null;
         const count=(...n:number[])=>{if(!n.includes(args.length))fail('Número de argumentos fuera del perfil: '+key,x.line);};
         let objectArg=-1;
-        if(isMedia){
+        if(kind==='track'&&key==='addEventListener'){const cb=args[1];count(2);if(literal(args[0])!=='cuechange'||cb?.k!=='fn'||cb.params.length||cb.generator||cb.async||cb.usaThis||cb.usaArguments)fail('TextTrack requiere callback cuechange síncrono sin argumentos.',x.line);}
+        else if(isMedia){
           const cb=args[1];if(args.length!==2||cb?.k!=='fn'||cb.params.length!==1||cb.params[0].k!=='name'||cb.generator||cb.async||cb.usaThis||cb.usaArguments)fail('Eventos multimedia requieren callback síncrono con un parámetro de evento.',x.line);
         }else if(kind==='document'&&key==='createElement'){
           count(1);if(literal(args[0])!=='canvas')fail('Solo createElement("canvas") está incluido en este perfil ampliado.',x.line);
@@ -293,7 +296,7 @@ function checkJs(program:JProgram){
       const target=x.k==='assign'?x.target:x.e;
       if(x.k==='assign'&&target?.k==='member'&&kindExpr(target.obj)==='context'&&['fillStyle','strokeStyle'].includes(target.prop?.v)&&kindExpr(x.value)==='gradient'){if(target.obj.k!=='name'||x.value.k!=='name'||gradientOwners.get(x.value.name)!==target.obj.name)fail('Gradiente de otro contexto no incluido.',x.line);}
       if(target?.k==='name'&&(!declared.has(target.name)||hostKinds.has(target.name)||loopValues.has(target.name)))fail('Reasignación global o de nodo DOM no incluida: '+target.name,x.line);
-      if(target?.k==='member'&&kindExpr(target.obj)!=='other'&&(['event','imageData','matrix','pixelData'].includes(kindExpr(target.obj))||!hostProperty(kindExpr(target.obj),target.prop?.v)))fail('Propiedad DOM no editable',x.line);
+      if(target?.k==='member'&&kindExpr(target.obj)!=='other'&&(['event','imageData','matrix','pixelData','trackList','track','cueList','cue'].includes(kindExpr(target.obj))||!hostProperty(kindExpr(target.obj),target.prop?.v)))fail('Propiedad DOM no editable',x.line);
     }
     if(x.k==='new'&&(x.callee?.k!=='name'||!['Promise','Error','TypeError','RangeError','ReferenceError'].includes(x.callee.name)))fail('Constructor JavaScript no incluido',x.line);
     if(x.k==='this'||x.k==='super')fail('Construcción JavaScript no incluida',x.line);

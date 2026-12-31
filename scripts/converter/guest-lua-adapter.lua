@@ -37,6 +37,20 @@ do
   end
   function J.prop(o,k)
     if type(o)~='userdata' then return origProp(o,k) end
+    local kind=known[o]
+    if kind=='element' and k=='textTracks' then
+      local tag=tostring(o.tagName):lower();if tag~='video' and tag~='audio' then error('textTracks requiere elemento multimedia conocido.') end
+      return remember(o.textTracks,'trackList')
+    end
+    if kind=='trackList' or kind=='cueList' then
+      if k=='length' then return o.length end
+      if type(k)=='number' and k%1==0 and k>=0 and k<=512 then local item=o:item(k);if item==nil then return nil end;return remember(item,kind=='trackList' and 'track' or 'cue') end
+    end
+    if kind=='track' then
+      if k=='cues' or k=='activeCues' then return remember(o[k],'cueList') end
+      if k=='id' or k=='kind' or k=='label' or k=='language' or k=='mode' then return o[k] end
+    end
+    if kind=='cue' and (k=='id' or k=='startTime' or k=='endTime' or k=='text') then return o[k] end
     if known[o]=='event' then
       if k=='type' then return o.type end
       if k=='target' then
@@ -134,6 +148,13 @@ do
         if n<spec.min or n>spec.max then error('Número de argumentos Canvas inválido: '..k) end
         local args={...};for i=1,n do args[i]=scalar(args[i]) end
         return self[k](self,table.unpack(args,1,n))
+      end
+    end
+    if kind=='track' and k=='addEventListener' then
+      return function(self,name,callback,...)
+        if name~='cuechange' or type(callback)~='function' or select('#',...)~=0 then error('Evento TextTrack fuera del perfil.') end
+        listeners=listeners+1;if listeners>32 then error('Límite de eventos de la conversión.') end
+        self:addEventListener(name,function() J.aplica(callback,self) end)
       end
     end
     if kind=='element' and k=='addEventListener' then

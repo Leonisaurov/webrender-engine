@@ -1,0 +1,79 @@
+name: Native Lua TextTrack qualification
+on:
+  push:
+    branches: [preview/native-lua-texttracks-qualification, preview/comparison-captions-qualification]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: native-lua-texttracks-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.5'
+      - run: bun install --frozen-lockfile
+      - name: Restore source-matched Lua WebAssembly runtime
+        id: lua-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/aurora-lua-runtime
+          key: lua-wasm-4.0.23-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src/engine/lua/wasm/**', 'scripts/build-lua-wasm.sh', 'scripts/lua-wasm-smoke.c', 'scripts/patch-lua-string-budget.mjs', 'tests/lua-wasm-smoke.mjs') }}
+      - name: Build official Lua adapter with native traceback support
+        if: steps.lua-cache.outputs.cache-hit != 'true'
+        run: |
+          git clone --depth 1 --branch 4.0.23 https://github.com/emscripten-core/emsdk.git "$RUNNER_TEMP/emsdk"
+          test "$(git -C "$RUNNER_TEMP/emsdk" rev-parse HEAD)" = c0bb220cb6e6f4e0fabb6f6db9efd53390ef5e56
+          "$RUNNER_TEMP/emsdk/emsdk" install 4.0.23
+          "$RUNNER_TEMP/emsdk/emsdk" activate 4.0.23
+          source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
+          RUNTIME_OUT_DIR="$RUNNER_TEMP/aurora-lua-runtime" bash scripts/build-lua-wasm.sh
+      - name: Use the adapter built from this source
+        run: cp "$RUNNER_TEMP/aurora-lua-runtime/"* public/lua-wasm/
+      - name: Generate synthetic multimedia fixtures for public demos
+        run: |
+          if ! command -v ffmpeg >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install --no-install-recommends -y ffmpeg
+          fi
+          bash tests/generate-media-fixtures.sh
+      - run: bun run typecheck
+      - name: Existing JavaScript media/caption registry qualification
+        run: |
+          node scripts/build.mjs --minify
+          export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)" BASE_URL=http://127.0.0.1:18417 MEDIA_OUT=artifacts/native-texttracks/legacy-js
+          python3 -m http.server 18417 --bind 127.0.0.1 --directory dist > "$RUNNER_TEMP/media-server.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" || true' EXIT
+          for i in $(seq 1 40); do curl -fsS "$BASE_URL/" >/dev/null 2>&1 && break; sleep 0.2; done
+          node tests/media-captions.mjs
+      - name: Native guest shared real caption clock and lifecycle
+        run: |
+          node scripts/build-pages-preview.mjs
+          export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
+          mkdir -p artifacts/native-texttracks
+          set -o pipefail
+          node tests/lua-bindings.mjs 2>&1 | tee artifacts/native-texttracks/idl.log
+          node tests/pages-native-lua-texttracks-smoke.mjs 2>&1 | tee artifacts/native-texttracks/log.txt
+      - name: Exact captions comparison real playback in both native guests
+        if: github.ref == 'refs/heads/preview/comparison-captions-qualification'
+        run: |
+          export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
+          mkdir -p artifacts/caption-converter
+          set -o pipefail
+          node tests/pages-caption-converter-smoke.mjs 2>&1 | tee artifacts/caption-converter/log.txt
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-texttracks-evidence
+          path: |
+            artifacts/native-texttracks
+            artifacts/caption-converter
+          if-no-files-found: warn

@@ -3769,6 +3769,17 @@ function J.met(o, nombre)
   return o[nombre]
 end
 
+--- Resolve a single optional-chain method reference. Pure JS tables use the
+--- same property lookup (including numeric-string keys and own overrides).
+--- Primitive and external typed guest objects keep the existing J.met adapter.
+function J.chainMethod(o,k)
+  local m = getmetatable(o)
+  if m == ARRA or m == MAPA or m == SETA or m == OBJETO_MT or m == DESPL or CLASE[m] ~= nil or CLASE[o] ~= nil then
+    return J.prop(o,k)
+  end
+  return J.met(o,k)
+end
+
 -- ================================================================================
 -- CADENAS (índices y longitudes en puntos de código)
 -- ================================================================================
