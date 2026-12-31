@@ -97,7 +97,7 @@ static Page *page_new(App*a,Command*cmd,const char*url,char**error,char**display
     h->rt=JS_NewRuntime();if(!h->rt){*error=g_strdup("Runtime allocation failed");net_free(r);goto fail;}
     JS_SetMemoryLimit(h->rt,192u*1024u*1024u);JS_SetMaxStackSize(h->rt,2u*1024u*1024u);JS_SetInterruptHandler(h->rt,interrupted,h);
     h->ctx=JS_NewContext(h->rt);if(!h->ctx){*error=g_strdup("Context allocation failed");net_free(r);goto fail;}JSContext*c=h->ctx;
-    JS_SetContextOpaque(c,h);JSValue global=JS_GetGlobalObject(c);
+    JS_SetContextOpaque(c,h);JSValue global=JS_GetGlobalObject(c);renderer_host_fallbacks(c,global);
     struct { const char*name;JSCFunction*func;int count; } funcs[]={
       {"__auroraNativeResourceRequest",request,3},{"__auroraNativeResourceStart",start_request,4},{"__auroraNativeResourcePoll",completed_request,1},{"__auroraNativeResourceCancel",cancel_request,1},
       {"__auroraNativeScheduleTimer",schedule_timer,3},{"__auroraNativeCancelTimer",cancel_timer,1},{"__auroraNativeTextMeasure",measure,1}};
@@ -227,7 +227,7 @@ int main(int argc,char**argv){
     char*bundle=NULL;gsize len;if(!read_bounded(argv[1],&bundle,&len,AURORA_MAX_INPUT))return 2;
     App a={.bundle=bundle,.evidence=argc>=4?argv[3]:NULL,.smoke=argc==5&&!strcmp(argv[4],"--smoke"),.w=640,.h=400,.mx=300,.my=200};
     if(a.evidence&&g_mkdir_with_parents(a.evidence,0700)){g_free(bundle);return 2;}
-    if(curl_global_init(CURL_GLOBAL_DEFAULT)!=CURLE_OK){g_free(bundle);return 2;}gtk_init();a.queue=g_async_queue_new();a.loop=g_main_loop_new(NULL,FALSE);
+    if(curl_global_init(CURL_GLOBAL_DEFAULT)!=CURLE_OK){g_free(bundle);return 2;}gtk_init();setlocale(LC_NUMERIC,"C");a.queue=g_async_queue_new();a.loop=g_main_loop_new(NULL,FALSE);
     a.window=gtk_window_new();gtk_window_set_title(GTK_WINDOW(a.window),"Aurora Linux L1");gtk_window_set_default_size(GTK_WINDOW(a.window),640,480);
     GtkWidget*root=gtk_box_new(GTK_ORIENTATION_VERTICAL,0),*bar=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,2);
     a.back=button(bar,"Back",G_CALLBACK(back),&a);a.forward=button(bar,"Forward",G_CALLBACK(forward),&a);button(bar,"Reload",G_CALLBACK(reload),&a);button(bar,"Stop",G_CALLBACK(stop),&a);

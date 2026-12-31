@@ -5,6 +5,7 @@
  */
 #include <gtk/gtk.h>
 #include <glib/gstdio.h>
+#include <locale.h>
 #include <json-glib/json-glib.h>
 #include <pango/pangocairo.h>
 #include <quickjs.h>
@@ -25,6 +26,14 @@ typedef struct {
 
 static int interrupted(JSContext *ctx, void *opaque) {
     (void)ctx; Host*h=opaque;return g_get_monotonic_time()>h->deadline || (h->cancel_epoch&&g_atomic_int_get(h->cancel_epoch)!=h->epoch);
+}
+/* The shared renderer already falls back when Intl.Segmenter is missing.
+ * QuickJS-NG has no Intl object at all; provide only an empty host sentinel.
+ * Page JavaScript environments are never initialized in this Linux prototype. */
+static void renderer_host_fallbacks(JSContext*ctx,JSValueConst global){
+    JSValue intl=JS_GetPropertyStr(ctx,global,"Intl");
+    if(JS_IsUndefined(intl))JS_SetPropertyStr(ctx,global,"Intl",JS_NewObject(ctx));
+    JS_FreeValue(ctx,intl);
 }
 static void exception(JSContext *ctx) {
     JSValue ex=JS_GetException(ctx);

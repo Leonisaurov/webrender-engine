@@ -9,7 +9,7 @@ int main(int argc,char**argv){
     h.rt=JS_NewRuntime();if(!h.rt)goto done;
     JS_SetMemoryLimit(h.rt,192u*1024u*1024u);JS_SetMaxStackSize(h.rt,2u*1024u*1024u);
     h.deadline=g_get_monotonic_time()+20000000;JS_SetInterruptHandler(h.rt,interrupted,&h);h.ctx=JS_NewContext(h.rt);if(!h.ctx)goto done;
-    JS_SetContextOpaque(h.ctx,&h);global=JS_GetGlobalObject(h.ctx);
+    JS_SetContextOpaque(h.ctx,&h);global=JS_GetGlobalObject(h.ctx);renderer_host_fallbacks(h.ctx,global);
     const char*names[]={"__auroraNativeResourceRequest","__auroraNativeResourceStart","__auroraNativeResourcePoll","__auroraNativeResourceCancel"};
     for(size_t i=0;i<G_N_ELEMENTS(names);i++)JS_SetPropertyStr(h.ctx,global,names[i],JS_NewCFunction(h.ctx,blocked,names[i],4));
     JS_SetPropertyStr(h.ctx,global,"__auroraNativeTextMeasure",JS_NewCFunction(h.ctx,measure,"measure",1));
@@ -37,7 +37,7 @@ int main(int argc,char**argv){
     JS_FreeCString(h.ctx,display);
     if(!parsed||!JSON_NODE_HOLDS_ARRAY(json_parser_get_root(parser))||h.requested){fprintf(stderr,"Display list invalid or external resource requested\n");goto done;}
     JsonArray*a=json_node_get_array(json_parser_get_root(parser));if(!json_array_get_length(a)||!h.calls)goto done;
-    if(window)gtk_init();
+    if(window){gtk_init();setlocale(LC_NUMERIC,"C");}
     h.surface=cairo_image_surface_create(CAIRO_FORMAT_ARGB32,w,height);cairo_t*cr=cairo_create(h.surface);
     gboolean painted=replay(cr,a,&h);cairo_destroy(cr);
     if(!painted||cairo_surface_write_to_png(h.surface,argv[5])!=CAIRO_STATUS_SUCCESS)goto done;
