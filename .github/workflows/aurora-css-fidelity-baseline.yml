@@ -126,6 +126,15 @@ jobs:
           echo 'CASE=tests/css-border-shorthands.mjs' | tee -a css-fidelity/case-results.log
           node tests/css-border-shorthands.mjs 2>&1 | tee -a css-fidelity/case-results.log
           echo 'OUTCOME=PASS CASE=tests/css-border-shorthands.mjs' | tee -a css-fidelity/case-results.log
+      - name: Record background shorthand pre-fix measurements
+        shell: bash
+        env:
+          BASE_URL: http://127.0.0.1:3000
+        run: |
+          set -euo pipefail
+          echo 'CASE=tests/css-background-shorthand.mjs' | tee -a css-fidelity/case-results.log
+          node tests/css-background-shorthand.mjs 2>&1 | tee -a css-fidelity/case-results.log
+          echo 'OUTCOME=MEASURED CASE=tests/css-background-shorthand.mjs' | tee -a css-fidelity/case-results.log
       - name: Run custom-property production-path regressions
         env:
           BASE_URL: http://127.0.0.1:3000
