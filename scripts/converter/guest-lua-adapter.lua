@@ -1,12 +1,13 @@
 -- Narrow Aurora native Lua WebIDL bridge for Seis Tonos's J prelude.
 -- Must run in the same official Lua guest, after the verified upstream jsrt.lua.
 do
-  local nativeDocument = document
+  local nativeDocument, nativeWindow = document, window
   local J = J
   local origProp, origWrite, origMet = J.prop, J.escribe, J.met
   local known = setmetatable({}, {__mode='k'})
   local opened2D = setmetatable({}, {__mode='k'})
   known[nativeDocument]='document'
+  if nativeWindow~=nil then known[nativeWindow]='window';local nativeLocation=nativeWindow.location;if nativeLocation~=nil then known[nativeLocation]='location';_G.location=nativeLocation end end
   local readable={textContent=true,id=true,className=true,value=true}
   -- Replaced during build from the shared native Lua Canvas capability profile.
   local canvasMethods=__AURORA_CANVAS_METHODS
@@ -15,9 +16,11 @@ do
   local function scalar(v) local t=type(v); if t=='string' or t=='boolean' or t=='number' and v==v and v~=math.huge and v~=-math.huge then return v end; error('Canvas requiere argumentos escalares finitos.') end
   local function canvasValue(v,expected) local n=scalar(v); if type(n)~=expected then error('Tipo de propiedad Canvas incompatible: '..expected) end; return n end
   local listeners=0
+  local registrations=setmetatable({}, {__mode='k'})
   local mediaEvents={loadedmetadata=true,loadeddata=true,play=true,playing=true,pause=true,seeking=true,seeked=true,ended=true,volumechange=true,error=true}
-  local function attr(o,k)
-    if type(k)~='string' or not(k=='id' or k=='class' or k=='title' or ((k=='width' or k=='height') and isCanvas(o)) or k:match('^data%-[%w_-]+$') or k:match('^aria%-[%w_-]+$')) then
+  local domEvents={click=true,keydown=true,submit=true,input=true,scroll=true,resize=true,DOMContentLoaded=true};for event in pairs(mediaEvents) do domEvents[event]=true end
+  local function attr(o,k,write)
+    if type(k)~='string' or not(k=='id' or k=='class' or k=='title' or (not write and k=='href') or ((k=='width' or k=='height') and isCanvas(o)) or k:match('^data%-[%w_-]+$') or k:match('^aria%-[%w_-]+$')) then
       error('Atributo DOM fuera del perfil de conversión: '..tostring(k))
     end
     return k
@@ -33,16 +36,66 @@ do
   end
   local function remember(v,kind)
     if v==nil then return J.NULO end
+    if known[v] and known[v]~=(kind or 'element') then error('Objeto DOM con identidad incompatible.') end
     known[v]=kind or 'element'; return v
   end
+  local function rememberList(items)
+    if type(items)~='table' or #items>512 then error('Colección DOM fuera del presupuesto de conversión.') end
+    local o={};known[o]='list';for i=1,#items do o[i]=remember(items[i]) end;return o
+  end
+  local regexKinds=setmetatable({}, {__mode='k'})
+  function J.regexLiteral(id)
+    if id~='nebula-email-v1' and id~='nebula-group-thousands-v1' then error('Patrón literal fuera del perfil.') end
+    local value=J.obj();regexKinds[value]=id;return value
+  end
+  local DateToken={}
+  _G.Date=DateToken
+  local origNew=J.nuevo
+  function J.nuevo(C,...)
+    if C~=DateToken then return origNew(C,...) end
+    if select('#',...)~=0 then error('Solo new Date() sin argumentos está incluido.') end
+    local now=nativeWindow:localTime()
+    local hours,minutes,seconds=now.hours,now.minutes,now.seconds
+    return J.obj('getHours',J.sinReceptor(function() return hours end),'getMinutes',J.sinReceptor(function() return minutes end),'getSeconds',J.sinReceptor(function() return seconds end))
+  end
   function J.prop(o,k)
+    local kind=known[o]
+    if kind=='list' then
+      if k=='length' then return #o end
+      if type(k)=='number' and k%1==0 then return o[k+1] end
+      error('Propiedad NodeList fuera del perfil: '..tostring(k))
+    end
     if type(o)~='userdata' then return origProp(o,k) end
+    if kind=='element' and k=='textTracks' then
+      local tag=tostring(o.tagName):lower();if tag~='video' and tag~='audio' then error('textTracks requiere elemento multimedia conocido.') end
+      return remember(o.textTracks,'trackList')
+    end
+    if kind=='trackList' or kind=='cueList' then
+      if k=='length' then return o.length end
+      if type(k)=='number' and k%1==0 and k>=0 and k<=512 then local item=o:item(k);if item==nil then return nil end;return remember(item,kind=='trackList' and 'track' or 'cue') end
+    end
+    if kind=='track' then
+      if k=='cues' or k=='activeCues' then return remember(o[k],'cueList') end
+      if k=='id' or k=='kind' or k=='label' or k=='language' or k=='mode' then return o[k] end
+    end
+    if kind=='cue' and (k=='id' or k=='startTime' or k=='endTime' or k=='text') then return o[k] end
+    if kind=='document' and (k=='documentElement' or k=='body' or k=='activeElement') then return remember(o[k]) end
+    if kind=='window' and (k=='innerHeight' or k=='innerWidth' or k=='scrollY') then return o[k] end
+    if kind=='window' and k=='location' then return remember(o.location,'location') end
+    if kind=='location' and k=='search' then return o.search end
+    if kind=='element' and k=='parentElement' then return remember(o.parentElement) end
+    if kind=='element' and k=='classList' then return remember(o.classList,'classlist') end
+    if kind=='element' and k=='style' then return remember(o.style,'style') end
+    if kind=='element' and (k=='hidden' or k=='disabled' or k=='checked' or k=='type' or k=='scrollHeight') then return o[k] end
+    if kind=='style' and k=='width' then return o:getPropertyValue('width') end
+    if kind=='rect' and (k=='x' or k=='y' or k=='width' or k=='height' or k=='left' or k=='top' or k=='right' or k=='bottom') then return o[k] end
     if known[o]=='event' then
       if k=='type' then return o.type end
+      if k=='key' then return o.key or '' end
       if k=='target' then
         local target=o.target
         if target==nil then return J.NULO end
-        if known[target]~='element' then
+        if not known[target] then
           local ok,tag=pcall(function() return target.tagName end)
           if not ok or type(tag)~='string' or tag=='' then error('Destino de evento fuera del perfil.') end
           known[target]='element'
@@ -68,7 +121,10 @@ do
     error('Propiedad DOM fuera del perfil de conversión: '..tostring(k))
   end
   function J.escribe(o,k,v)
+    if known[o]=='list' then error('NodeList no editable.') end
     if type(o)~='userdata' then return origWrite(o,k,v) end
+    if known[o]=='element' and (k=='hidden' or k=='disabled' or k=='checked') then o[k]=J.t(v);return v end
+    if known[o]=='style' and k=='width' then o:setProperty('width',stringValue(v));return v end
     if known[o]=='context' and canvasProps[k] then
       if (k=='fillStyle' or k=='strokeStyle') and known[v]=='gradient' then o[k]=v else o[k]=canvasValue(v,canvasProps[k]) end
       return v
@@ -78,13 +134,37 @@ do
     error('Propiedad DOM no editable en el perfil: '..tostring(k))
   end
   function J.met(o,k)
+    if regexKinds[o] then
+      if k=='test' and regexKinds[o]=='nebula-email-v1' then return function(self,input) return nativeWindow:regexTest(regexKinds[self],J.String(input)) end end
+      error('Operación RegExp fuera del perfil.')
+    end
+    if type(o)=='string' and k=='replace' then
+      local original=origMet(o,k)
+      return function(self,pattern,replacement,...)
+        if regexKinds[pattern] then
+          if regexKinds[pattern]~='nebula-group-thousands-v1' or J.String(replacement)~='.' or select('#',...)~=0 then error('Sustitución RegExp fuera del perfil.') end
+          return nativeWindow:regexReplace(regexKinds[pattern],self,'.')
+        end
+        return J.aplica(original,self,pattern,replacement,...)
+      end
+    end
+    if known[o]=='list' then error('Método NodeList fuera del perfil.') end
     if type(o)~='userdata' then return origMet(o,k) end
     local kind=known[o]
     if kind=='document' and k=='getElementById' then return function(self,id) return remember(self:getElementById(stringArg(id))) end end
     if kind=='document' and k=='createElement' then return function(self,tag) if tag~='canvas' then error('Solo canvas está incluido en este perfil.') end;return remember(self:createElement(tag)) end end
-    if kind=='document' and k=='querySelector' then return function(self,selector) return remember(self:querySelector(stringArg(selector))) end end
-    if kind=='element' and k=='setAttribute' then return function(self,key,value) self:setAttribute(attr(self,key),stringValue(value)) end end
-    if kind=='element' and k=='getAttribute' then return function(self,key) return self:getAttribute(attr(self,key)) or J.NULO end end
+    if (kind=='document' or kind=='element') and k=='querySelectorAll' then return function(self,selector) return rememberList(self:querySelectorAll(stringArg(selector))) end end
+    if (kind=='document' or kind=='element') and k=='querySelector' then return function(self,selector) return remember(self:querySelector(stringArg(selector))) end end
+    if kind=='element' and k=='setAttribute' then return function(self,key,value) self:setAttribute(attr(self,key,true),stringValue(value)) end end
+    if kind=='element' and k=='getAttribute' then return function(self,key) return self:getAttribute(attr(self,key,false)) or J.NULO end end
+    if kind=='element' and k=='contains' then return function(self,child) if child==nil or child==J.NULO then return false end;if known[child]~='element' and known[child]~='document' then error('contains requiere receptor DOM conocido.') end;return self:contains(child) end end
+    if kind=='element' and (k=='focus' or k=='reset') then return function(self,...) if select('#',...)~=0 then error('Método de formulario sin opciones.') end;return self[k](self) end end
+    if kind=='element' and k=='getBoundingClientRect' then return function(self,...) if select('#',...)~=0 then error('Geometría sin opciones.') end;return remember(self:getBoundingClientRect(),'rect') end end
+    if kind=='event' and (k=='preventDefault' or k=='stopPropagation') then return function(self,...) if select('#',...)~=0 then error('Método de evento sin argumentos.') end;return self[k](self) end end
+    if kind=='window' and k=='scrollTo' then return function(self,x,y) return self:scrollTo(canvasValue(x,'number'),canvasValue(y,'number')) end end
+    if kind=='classlist' and (k=='add' or k=='remove') then return function(self,...) local n=select('#',...);if n>32 then error('DOMTokenList fuera del presupuesto.') end;local args={...};for i=1,n do args[i]=stringValue(args[i]) end;return self[k](self,table.unpack(args,1,n)) end end
+    if kind=='classlist' and k=='contains' then return function(self,value) return self:contains(stringValue(value)) end end
+    if kind=='classlist' and k=='toggle' then return function(self,value,force) if force==nil then return self:toggle(stringValue(value)) end;return self:toggle(stringValue(value),J.t(force)) end end
     if kind=='element' and k=='getContext' and isCanvas(o) then
       return function(self,mode,...)
         if select('#',...)~=0 then error('Opciones de contexto fuera del perfil.') end
@@ -136,18 +216,25 @@ do
         return self[k](self,table.unpack(args,1,n))
       end
     end
-    if kind=='element' and k=='addEventListener' then
-      return function(self, name, callback, ...)
-        if name~='click' and not mediaEvents[name] or select('#',...)>0 then error('Evento fuera del perfil de conversión.') end
+    if kind=='track' and k=='addEventListener' then
+      return function(self,name,callback,...)
+        if name~='cuechange' or type(callback)~='function' or select('#',...)~=0 then error('Evento TextTrack fuera del perfil.') end
+        listeners=listeners+1;if listeners>512 then error('Límite de eventos de la conversión.') end
+        self:addEventListener(name,function() J.aplica(callback,self) end)
+      end
+    end
+    if (kind=='element' or kind=='document' or kind=='window') and (k=='addEventListener' or k=='removeEventListener') then
+      return function(self,name,callback,...)
+        if not domEvents[name] or select('#',...)>0 then error('Evento fuera del perfil de conversión.') end
         if type(callback)~='function' then error('Callback JavaScript convertido inválido.') end
-        listeners=listeners+1; if listeners>32 then error('Límite de eventos de la conversión.') end
-        if name=='click' then self:addEventListener('click',function() callback() end)
-        else
-          self:addEventListener(name,function(event)
-            known[event]='event'
-            callback(event)
-          end)
-        end
+        local byName=registrations[self];if not byName then byName={};registrations[self]=byName end
+        local callbacks=byName[name];if not callbacks then callbacks={};byName[name]=callbacks end
+        local previous=callbacks[callback]
+        if k=='removeEventListener' then if previous then self:removeEventListener(name,previous);callbacks[callback]=nil;listeners=listeners-1 end;return end
+        if previous then return end
+        if listeners>=512 then error('Límite de eventos de la conversión.') end
+        local wrapper=function(event) known[event]='event';J.aplica(callback,self,event) end
+        self:addEventListener(name,wrapper);callbacks[callback]=wrapper;listeners=listeners+1
       end
     end
     error('Método DOM fuera del perfil de conversión: '..tostring(k))

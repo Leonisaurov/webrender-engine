@@ -23,18 +23,21 @@ import {
   type MutationOptions,
   type MutationRecordSnapshot,
 } from '../dom/mutation';
+import {testHostRegex,replaceHostRegex} from '../scripting/host-regex-profile';
 import { AURORA_WEB_IDL, type WebIDLInterface } from '../scripting/web-idl';
 import type { LuaValue } from './vendor/seis-tonos/luaValues';
 import { ClientRectGeometry, createGeometryBudgetContext, DEFAULT_GEOMETRY_BUDGET, type ClientRect, type GeometryBudget } from '../layout/client-rects';
 type DOMRectReadOnlySnapshot = ClientRect & { x?: number; y?: number; top?: number; right?: number; bottom?: number; left?: number };
 import { innerTextFor } from '../layout/inner-text';
 import { LuaCanvas2DContext, LuaCanvasGradient, LuaCanvasImageData, LuaCanvasPixelData, LuaCanvasMatrix, type LuaCanvas2DState } from './canvas2d';
+import { LuaTextTrackList, LuaTextTrack, LuaTextTrackCueList, LuaTextTrackCue, type LuaTextTrackState } from './text-tracks';
 import { CANVAS_METHODS, CANVAS_PROPS } from '../graphics/lua-canvas2d-profile';
 import { notifyDocumentCanvasAttribute } from '../graphics/canvas2d';
 
 export interface LuaBindingContext {
   engine: any;
   canvas2d: LuaCanvas2DState;
+  textTracks: LuaTextTrackState;
   geometryBudget: GeometryBudget;
   windowFacade: LuaWindowFacade;
   hostToLua(value: unknown): LuaValue;
@@ -374,11 +377,24 @@ export class LuaDOMRectJSONSnapshot {
   }
 }
 
+// One browser-local Date snapshot, no parser, setter, arbitrary time source,
+// or platform object exported to Lua.
+export class LuaLocalTimeSnapshot {
+  readonly hours:number;readonly minutes:number;readonly seconds:number;
+  constructor(){const now=new Date();this.hours=now.getHours();this.minutes=now.getMinutes();this.seconds=now.getSeconds();Object.freeze(this);}
+}
+function requireLocalTime(target:unknown):LuaLocalTimeSnapshot{if(!(target instanceof LuaLocalTimeSnapshot))throw new Error('expected LocalTimeSnapshot userdata');return target;}
+function requireWindowDataProfile(target:unknown){if(!target||typeof target!=='object'||!('__auroraLuaWindow'in target))throw new Error('expected Window userdata');}
 export function interfaceForHost(value: unknown): WebIDLInterface | undefined {
+  if(value instanceof LuaLocalTimeSnapshot)return findInterface('LocalTimeSnapshot');
   if (value instanceof Document) return findInterface('Document');
   if (value instanceof DocumentFragment) return findInterface('DocumentFragment');
   if (value instanceof LuaDOMStringMapFacade) return findInterface('DOMStringMap');
-  if (value instanceof Element) return findInterface(value.tagName==='canvas'?'HTMLCanvasElement':'Element');
+  if (value instanceof Element) return findInterface(value.tagName==='canvas'?'HTMLCanvasElement':['audio','video'].includes(value.tagName)?'HTMLMediaElement':'Element');
+  if (value instanceof LuaTextTrackList) return findInterface('TextTrackList');
+  if (value instanceof LuaTextTrack) return findInterface('TextTrack');
+  if (value instanceof LuaTextTrackCueList) return findInterface('TextTrackCueList');
+  if (value instanceof LuaTextTrackCue) return findInterface('TextTrackCue');
   if (value instanceof LuaCanvas2DContext) return findInterface('CanvasRenderingContext2D');
   if (value instanceof LuaCanvasGradient) return findInterface('CanvasGradient');
   if (value instanceof LuaCanvasImageData) return findInterface('CanvasImageData');
@@ -459,6 +475,18 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
   'HTMLCanvasElement.height': (target,args,context)=>context.canvas2d.dimension(target,'height',args),
   'HTMLCanvasElement.getContext': (target,args,context)=>context.canvas2d.getContext(target,args),
   'HTMLCanvasElement.toDataURL': (target,args,context)=>context.canvas2d.export(target,args),
+  'HTMLMediaElement.textTracks':(target,args,context)=>context.textTracks.list(target),
+  'TextTrackList.length':target=>(target as LuaTextTrackList).length,
+  'TextTrackList.item':(target,args)=>(target as LuaTextTrackList).item(args[0] as number),
+  ...Object.fromEntries(['id','kind','label','language'].map(name=>['TextTrack.'+name,(target:unknown)=>(target as LuaTextTrack).info()[name as 'id'|'kind'|'label'|'language']])),
+  'TextTrack.mode':(target,args)=>args.length?(target as LuaTextTrack).setMode(String(args[0])):(target as LuaTextTrack).info().mode,
+  'TextTrack.cues':target=>(target as LuaTextTrack).cues(false),
+  'TextTrack.activeCues':target=>(target as LuaTextTrack).cues(true),
+  'TextTrack.addEventListener':(target,args,context)=>context.addEventListener(target,String(args[0]),(args[1]??null) as LuaValue|null,args[2]),
+  'TextTrack.removeEventListener':(target,args,context)=>context.removeEventListener(target,String(args[0]),(args[1]??null) as LuaValue|null,args[2]),
+  'TextTrackCueList.length':target=>(target as LuaTextTrackCueList).length,
+  'TextTrackCueList.item':(target,args)=>(target as LuaTextTrackCueList).item(args[0] as number),
+  ...Object.fromEntries(['id','startTime','endTime','text'].map(name=>['TextTrackCue.'+name,(target:unknown)=>(target as LuaTextTrackCue)[name as 'id'|'startTime'|'endTime'|'text']])),
   'CanvasRenderingContext2D.canvas': target=>requireCanvasContext(target).canvas,
   ...Object.fromEntries(Object.keys(CANVAS_PROPS).map(name=>['CanvasRenderingContext2D.'+name,
     (target:unknown,args:unknown[]) => requireCanvasContext(target).property(name,args)])),
@@ -1128,6 +1156,12 @@ export const WEB_API_IMPLEMENTATIONS: Record<string, (target: any, args: unknown
   'Window.history': (_target, _args, context) => context.engine.sessionHistory,
   'Window.navigator': (_target, _args, context) => context.engine.navigator,
   'Window.performance': (_target, _args, context) => context.performanceFacade,
+  'Window.localTime': target=>{requireWindowDataProfile(target);return new LuaLocalTimeSnapshot();},
+  'Window.regexTest': (target,args)=>{requireWindowDataProfile(target);return testHostRegex(args[0],args[1]);},
+  'Window.regexReplace': (target,args)=>{requireWindowDataProfile(target);return replaceHostRegex(args[0],args[1],args[2]);},
+  'LocalTimeSnapshot.hours': target=>requireLocalTime(target).hours,
+  'LocalTimeSnapshot.minutes': target=>requireLocalTime(target).minutes,
+  'LocalTimeSnapshot.seconds': target=>requireLocalTime(target).seconds,
   'Window.setTimeout': (_target, args, context) => context.scheduleTimeout(args[0] as LuaValue, Number(args[1] ?? 0)),
   'Window.setInterval': (_target, args, context) => context.scheduleInterval(args[0] as LuaValue, Number(args[1] ?? 0)),
   'Window.queueMicrotask': (_target, args, context) => context.scheduleMicrotask(args[0] as LuaValue),

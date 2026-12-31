@@ -194,6 +194,18 @@ end)`});
  await click('play-run');await ready();assert.deepEqual(await sceneCheck(),baselineScenes);
  const horizonsLua=await convert();assert.match(horizonsLua.lua,/math\.pi/);assert.doesNotMatch(horizonsLua.lua,/\bJ\./);
  await click('play-run');await ready();assert.deepEqual(await sceneCheck(),baselineScenes);
+ // The older writer produced #((palettes)) and redundant nested parentheses.
+ // Existing persisted drafts must be able to convert, not only fresh ones.
+ const oldDraft=horizonsLua.lua.replace(/#\(palettes\)/,'#((palettes))');
+ assert.notEqual(oldDraft,horizonsLua.lua,'old generated nested parentheses fixture');
+ await setFields({lua:oldDraft});
+ const horizonsJS2=await convert();assert.equal(horizonsJS2.javascript,horizonsJS.javascript);
+ await click('play-run');await ready();assert.deepEqual(await sceneCheck(),baselineScenes);
+ const horizonsLua2=await convert();assert.equal(horizonsLua2.lua,horizonsLua.lua);
+ await click('play-run');await ready();assert.deepEqual(await sceneCheck(),baselineScenes);
+ const horizonsJS3=await convert();assert.equal(horizonsJS3.javascript,horizonsJS.javascript);
+ await click('play-run');await ready();assert.deepEqual(await sceneCheck(),baselineScenes);
+ console.log('READABLE_ACTUAL_HORIZONS_REPEATED_ROUNDTRIP_SAME_SCENES_NO_GROWTH');
  await page.screenshot({path:'artifacts/readable-converter/horizons-roundtrip.png'});
  console.log('READABLE_ACTUAL_HORIZONS_THREE_SCENE_HASH_ROUNDTRIP_OK',JSON.stringify(baselineScenes));
  await load('canvasLab');await ready();assert.equal((await state()).lua,horizonsSource.lua);

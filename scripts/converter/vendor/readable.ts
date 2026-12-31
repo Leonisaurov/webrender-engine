@@ -437,7 +437,10 @@ class Emitter {
       case "var": return this.val(e.name,this.aurora&&e.name==="document"?host("document"):this.lookup(e.name).fact);
       case "nil": if(this.aurora)return this.val("null",NULL);break;
       case "method": if(this.aurora)return this.hostCall(this.luaExpr(e.obj),e.name,e.args.map((v,i)=>this.luaArg(v,e.name==="addEventListener"&&i===1)));break;
-      case "paren": { const v = this.luaExpr(e.e); return {...v,code:`(${v.code})`}; }
+      // Every accepted expression has one proven value, and the emitter itself
+      // groups compound operators and wraps member receivers as needed. Keeping
+      // source-only parentheses here makes generated code grow on each round.
+      case "paren": return this.luaExpr(e.e);
       case "un": return this.unary(e.op,this.luaExpr(e.e));
       case "bin": return this.binary(e.op,this.luaExpr(e.l),this.luaExpr(e.r));
       case "and": case "or": return this.binary(e.k,this.luaExpr(e.l),this.luaExpr(e.r));
@@ -488,7 +491,8 @@ class Emitter {
       case "bool": return this.val(String(e.v),BOOL);
       case "name": return this.val(e.name,this.aurora&&e.name==="document"?host("document"):this.lookup(e.name).fact);
       case "null": if(this.aurora)return this.val("nil",NULL);break;
-      case "paren": { const v = this.jsExpr(e.e); return {...v,code:`(${v.code})`}; }
+      // Source grouping is encoded in the AST; target operator grouping is emitted.
+      case "paren": return this.jsExpr(e.e);
       case "un": if(this.aurora&&e.op==="-"&&e.e.k==="bigint"){const n=-BigInt(e.e.v);if(n<-(1n<<63n)||n>(1n<<63n)-1n)this.error("wide-integer","BigInt literal exceeds signed Lua integer range.");return this.val(n===-(1n<<63n)?"(-9223372036854775807 - 1)":String(n),I64);}
         return this.unary(e.op,this.jsExpr(e.e));
       case "bin": case "logic": return this.binary(e.op,this.jsExpr(e.l),this.jsExpr(e.r));
@@ -793,7 +797,7 @@ class Emitter {
       if(x?.k!=="bin"||x.op!=="+"||l?.k!=="bin"||l.op!=="%"||!["var","name"].includes(own?.k)||own.name!==name||!["number","num"].includes(r?.k))return;
       const base=Number(r.v);
       if(!Number.isSafeInteger(base)||base<0)return;
-      const arr=den?.k==="un"&&den.op==="#"&&den.e?.k==="var"?den.e.name:
+      const arr=den?.k==="un"&&den.op==="#"&&unwrap(den.e)?.k==="var"?unwrap(den.e).name:
         den?.k==="member"&&!den.optional&&!den.computed&&unwrap(den.obj)?.k==="name"&&den.prop?.k==="str"&&den.prop.v==="length"?unwrap(den.obj).name:null;
       if(!arr||this.writes.has(arr))return;
       const b=this.scopes.flatMap(s=>[s.get(arr)]).find(Boolean);

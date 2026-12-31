@@ -16,9 +16,9 @@ try {
  for(let i=0;i<50;i++){try{if((await fetch(base)).ok)break;}catch{}await new Promise(r=>setTimeout(r,100));}
  const manifest=await (await fetch(base+'assets/pages-comparison-projects.json')).json();
  assert.equal(manifest.schema,1);assert.equal(manifest.entries.length,22);
- assert.deepEqual(manifest.entries.filter(x=>x.status==='copy').map(x=>x.path),['target/graphics-damage-combined.html','target/graphics-demo.html','target/lua-grimorio.html','target/lua-polyglot.html','target/media-test/index.html']);
+ assert.deepEqual(manifest.entries.filter(x=>x.status==='copy').map(x=>x.path),['target/graphics-damage-combined.html','target/graphics-demo.html','target/index.html','target/lua-grimorio.html','target/lua-polyglot.html','target/media-test/captions.html','target/media-test/index.html']);
  assert.equal(manifest.entries.filter(x=>x.status==='static').length,8);
- assert.equal(manifest.entries.filter(x=>x.status==='blocked').length,9);
+ assert.equal(manifest.entries.filter(x=>x.status==='blocked').length,7);
  for(const row of manifest.entries){
    const source=await (await fetch(base+row.path)).text();assert.equal(sha(source),row.sha256,row.path);
    if(row.status==='copy'){

@@ -16,7 +16,7 @@
  * programas que hoy funcionan, y eso es peor que no marcar.
  */
 
-import type { JExpr, JPat, JStat } from "./jsParser.ts";
+import type { JExpr, JFn, JPat, JStat } from "./jsParser.ts";
 
 export type Marca = "noDeclerada" | "tdz";
 
@@ -43,16 +43,21 @@ interface Ambito {
   lex: Set<string>;
   /** De los de `lex`, los que aún no se han inicializado (zona muerta). */
   tdz: Set<string>;
+  privateFunction?:JFn;
 }
 
+/** Private environment of a named function expression, not a declaration. */
+export interface NamedFunctionReference { fn:JFn; strict:boolean }
+function hasStrictDirective(body:JStat[]){for(const s of body){if(s.k!=="expr"||s.e.k!=="str")break;if(s.e.raw==='"use strict"'||s.e.raw==="'use strict'")return true;}return false;}
 /** Asigna la marca a cada nodo de nombre que la merece. */
-export function marcarAmbitos(cuerpo: JStat[], globales?: Set<object>): Map<object, Marca> {
+export function marcarAmbitos(cuerpo: JStat[], globales?: Set<object>, named?:Map<object,NamedFunctionReference>,unboundWrites?:Set<object>): Map<object, Marca> {
   const marcas = new Map<object, Marca>();
   const asignados = new Set<string>();
   recolectarAsignados(cuerpo, asignados);
 
   const pila: Ambito[] = [{ tipo: "funcion", vars: new Set(), lex: new Set(), tdz: new Set() }];
-  let indiceFuncion = 0;
+  let indiceFuncion = 0;let strict=hasStrictDirective(cuerpo);
+  const privateWrites=new Set<string>(),globalWrites=new Set<string>(),skippedReads:Array<{name:string,node:object,typeof:boolean}>=[];
 
   const actual = (): Ambito => pila[pila.length - 1];
 
@@ -71,16 +76,18 @@ export function marcarAmbitos(cuerpo: JStat[], globales?: Set<object>): Map<obje
       // Una lectura en TDZ sólo se señala dentro de la MISMA función: si el
       // nombre lo declara un ámbito de fuera, la función puede llamarse cuando
       // ya esté inicializado, y marcarlo daría errores que Node no da.
+      if(donde.ambito.privateFunction)named?.set(nodo,{fn:donde.ambito.privateFunction,strict});
       if (donde.ambito.tdz.has(nombre) && donde.indice >= indiceFuncion) marcas.set(nodo, "tdz");
       return;
     }
     if (GLOBALES_JS.has(nombre)) { globales?.add(nodo); return; }
-    if (asignados.has(nombre)) return;
+    if (asignados.has(nombre)){skippedReads.push({name:nombre,node:nodo,typeof:esTypeof});return;}
     // `typeof xyz` con `xyz` inexistente da "undefined" y NO lanza.
     if (esTypeof) return;
     marcas.set(nodo, "noDeclerada");
   };
 
+  const escribir=(nombre:string,nodo:object)=>{const where=nombreEn(nombre);if(where?.ambito.privateFunction){privateWrites.add(nombre);named?.set(nodo,{fn:where.ambito.privateFunction,strict});}else if(!where){globalWrites.add(nombre);unboundWrites?.add(nodo);}};
   const nombresDePat = (pat: JPat, out: Set<string>): void => {
     switch (pat.k) {
       case "name":
@@ -195,20 +202,20 @@ export function marcarAmbitos(cuerpo: JStat[], globales?: Set<object>): Map<obje
     pila.pop();
   };
 
-  const conFuncion = (fn: { params: JPat[]; body: JStat[] | JExpr }): void => {
-    const antes = indiceFuncion;
+  const conFuncion = (fn:JFn, expression=false, forcedStrict=false): void => {
+    const antes=indiceFuncion,strictAntes=strict;
+    strict=strict||forcedStrict||(Array.isArray(fn.body)&&hasStrictDirective(fn.body));
+    const privateName=expression&&!fn.arrow&&!fn.method&&fn.name;
+    if(privateName)pila.push({tipo:"bloque",vars:new Set(),lex:new Set([privateName]),tdz:new Set(),privateFunction:fn});
     const a: Ambito = { tipo: "funcion", vars: new Set(), lex: new Set(), tdz: new Set() };
     for (const p of fn.params) nombresDePat(p, a.vars);
-    if (Array.isArray(fn.body)) {
-      hoisted(fn.body, a.vars);
-      preScanLex(fn.body, a);
-    }
-    pila.push(a);
-    indiceFuncion = pila.length - 1;
-    if (Array.isArray(fn.body)) sentencias(fn.body);
-    else expresion(fn.body);
-    pila.pop();
-    indiceFuncion = antes;
+    pila.push(a);indiceFuncion=pila.length-1;
+    // The private binding is visible to default expressions before body-local
+    // var/lexical declarations. Parameters can shadow the private name.
+    const defaults=(pat:JPat):void=>{switch(pat.k){case "def":expresion(pat.def);defaults(pat.pat);break;case "rest":defaults(pat.pat);break;case "arr":pat.items.forEach(p=>{if(p)defaults(p)});break;case "obj":pat.props.forEach(p=>{if(p.computed)expresion(p.key);defaults(p.pat)});break;}};
+    if(privateName)fn.params.forEach(defaults);
+    if (Array.isArray(fn.body)) {hoisted(fn.body,a.vars);preScanLex(fn.body,a);sentencias(fn.body);}else expresion(fn.body);
+    pila.pop();if(privateName)pila.pop();indiceFuncion=antes;strict=strictAntes;
   };
 
   const sentencias = (stats: JStat[]): void => {
@@ -292,6 +299,7 @@ export function marcarAmbitos(cuerpo: JStat[], globales?: Set<object>): Map<obje
           } else if (s.left.k === "decl") {
             for (const d of s.left.decls) if (d.init) expresion(d.init);
           } else if (s.left.k === "expr") {
+            if(s.left.e.k==="name")escribir(s.left.e.name,s.left.e);
             expresion(s.left.e);
           }
           // El lado derecho ya se evaluó: la binding queda inicializada en cada
@@ -385,7 +393,7 @@ export function marcarAmbitos(cuerpo: JStat[], globales?: Set<object>): Map<obje
         actual().tdz.delete(s.name);
         for (const m of s.cls.members) {
           if (m.computed) expresion(m.key);
-          if (m.fn) conFuncion(m.fn);
+          if (m.fn) conFuncion(m.fn,false,true);
           else if (m.value) expresion(m.value);
         }
         return;
@@ -435,13 +443,13 @@ export function marcarAmbitos(cuerpo: JStat[], globales?: Set<object>): Map<obje
         }
         return;
       case "fn":
-        conFuncion(e);
+        conFuncion(e,true);
         return;
       case "class":
         if (e.cls.superClass) expresion(e.cls.superClass);
         for (const m of e.cls.members) {
           if (m.computed) expresion(m.key);
-          if (m.fn) conFuncion(m.fn);
+          if (m.fn) conFuncion(m.fn,false,true);
           else if (m.value) expresion(m.value);
         }
         return;
@@ -473,6 +481,7 @@ export function marcarAmbitos(cuerpo: JStat[], globales?: Set<object>): Map<obje
         expresion(e.b);
         return;
       case "assign":
+        if(e.target.k==="name")escribir(e.target.name,e.target);
         // El objetivo de `=` es una ESCRITURA: asignar a un nombre inexistente
         // crea una global (modo no estricto), no lanza. Con `+=` y compañía sí
         // se lee primero, y ahí el error de JavaScript es el mismo.
@@ -489,7 +498,7 @@ export function marcarAmbitos(cuerpo: JStat[], globales?: Set<object>): Map<obje
         expresion(e.value);
         return;
       case "upd":
-        if (e.e.k === "name") leer(e.e.name, e.e, false);
+        if (e.e.k === "name") {escribir(e.e.name,e.e);leer(e.e.name,e.e,false);}
         else if (e.e.k === "member") {
           expresion(e.e.obj);
           if (e.e.computed) expresion(e.e.prop);
@@ -518,6 +527,7 @@ export function marcarAmbitos(cuerpo: JStat[], globales?: Set<object>): Map<obje
   hoisted(cuerpo, pila[0].vars);
   preScanLex(cuerpo, pila[0]);
   sentencias(cuerpo);
+  for(const skipped of skippedReads)if(privateWrites.has(skipped.name)&&!globalWrites.has(skipped.name)&&!skipped.typeof)marcas.set(skipped.node,"noDeclerada");
   return marcas;
 }
 

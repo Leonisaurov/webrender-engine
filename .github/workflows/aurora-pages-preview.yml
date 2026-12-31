@@ -1,7 +1,7 @@
 name: Aurora Pages preview
 on:
   push:
-    branches: [preview/github-pages, preview/devtools-qualification, preview/converter-qualification, preview/native-lua-canvas-qualification, preview/canvas-converter-qualification, preview/readable-converter-qualification, preview/async-readable-qualification, preview/comparison-scroll-qualification, preview/nebula-filter-qualification, preview/comparison-painter-qualification, preview/readable-methods-qualification, preview/readable-parameters-qualification, preview/readable-signed64-qualification, preview/readable-game-semantics-qualification, preview/game-converter-cumulative-qualification, preview/comparison-project-copy-qualification, preview/comparison-media-event-qualification, preview/comparison-bundle-cumulative-qualification, preview/comparison-canvas-cumulative-qualification]
+    branches: [preview/github-pages, preview/devtools-qualification, preview/converter-qualification, preview/native-lua-canvas-qualification, preview/canvas-converter-qualification, preview/readable-converter-qualification, preview/async-readable-qualification, preview/comparison-scroll-qualification, preview/nebula-filter-qualification, preview/comparison-painter-qualification, preview/readable-methods-qualification, preview/readable-parameters-qualification, preview/readable-signed64-qualification, preview/readable-game-semantics-qualification, preview/game-converter-cumulative-qualification, preview/comparison-project-copy-qualification, preview/comparison-media-event-qualification, preview/comparison-bundle-cumulative-qualification, preview/comparison-canvas-cumulative-qualification, preview/comparison-dom-cumulative-qualification]
   workflow_dispatch:
 permissions:
   contents: read
@@ -110,6 +110,38 @@ jobs:
           export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
           node tests/pages-readable-converter-smoke.mjs
           node tests/pages-readable-games-smoke.mjs
+      - name: Native Lua typed data and TextTrack shared registry gates
+        if: ${{ !cancelled() && steps.pages_build.outcome == 'success' }}
+        run: |
+          export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)" TZ=America/Mexico_City
+          mkdir -p artifacts/nebula-converter artifacts/native-texttracks
+          set -o pipefail
+          node tests/pages-native-lua-nebula-data-smoke.mjs 2>&1 | tee artifacts/nebula-converter/data.log
+          node tests/pages-native-lua-texttracks-smoke.mjs 2>&1 | tee artifacts/native-texttracks/log.txt
+      - name: Actual full comparison Nebula interactions in both native guests
+        if: ${{ !cancelled() && steps.pages_build.outcome == 'success' }}
+        run: |
+          export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)" TZ=America/Mexico_City
+          mkdir -p artifacts/nebula-converter
+          set -o pipefail
+          node tests/pages-nebula-converter-smoke.mjs 2>&1 | tee artifacts/nebula-converter/log.txt
+      - name: Actual caption copy converted native Lua playback and cue IDs
+        if: ${{ !cancelled() && steps.pages_build.outcome == 'success' }}
+        run: |
+          export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
+          mkdir -p artifacts/caption-converter
+          set -o pipefail
+          node tests/pages-caption-converter-smoke.mjs 2>&1 | tee artifacts/caption-converter/log.txt
+      - name: Retain native DOM comparison evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: aurora-native-dom-comparison-evidence
+          path: |
+            artifacts/nebula-converter
+            artifacts/native-texttracks
+            artifacts/caption-converter
+          if-no-files-found: warn
       - name: Exact comparison source-copy and native roundtrips
         if: ${{ !cancelled() && steps.pages_build.outcome == 'success' }}
         run: |

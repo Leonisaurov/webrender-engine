@@ -4,7 +4,7 @@ import {readFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import {build} from 'esbuild';
 export const SCRIPT_SLOT='<!-- AURORA_COMPARISON_SCRIPT_SLOT -->';
-const sourceCandidates=new Set(['target/lua-grimorio.html','target/graphics-damage-combined.html','target/media-test/index.html']);
+const sourceCandidates=new Set(['target/lua-grimorio.html','target/graphics-damage-combined.html','target/media-test/index.html','target/media-test/captions.html']);
 const sha=s=>createHash('sha256').update(s).digest('hex');
 const pagePath=/^target(?:-sites)?\/(?:[\w-]+\/)*[\w.-]+\.html?$/i;
 const nativeLanguages=new Map([['','javascript'],['text/javascript','javascript'],['application/javascript','javascript'],['text/lua','lua']]);
@@ -70,14 +70,15 @@ export async function buildComparisonInventory(available,labels,base,dist='dist'
    const entry={path,label:labels[path]||path,sha256:sha(html),scripts,resources:model.resources,status:'blocked',note:notes[path]||'Todavía no se ha calificado este proyecto completo.'};
    if(!scripts.length){entry.status='static';entry.note='Documento estático: no contiene scripts de página que convertir.';}
    else if(scripts.every(s=>s.noop)){entry.status='static';entry.note='Solo contiene un marcador de prueba sin efecto; no hay programa de página que convertir.';}
-   else if(path==='target/graphics-demo.html'){
-     const m=html.match(/<script src="graphics-demo\.js"><\/script>(?=\s*<\/body>\s*<\/html>\s*$)/i);
+   else if(path==='target/graphics-demo.html'||path==='target/index.html'){
+     const graphics=path==='target/graphics-demo.html',script=graphics?'graphics-demo.js':'app.js';
+     const m=html.match(graphics?/<script src="graphics-demo\.js"><\/script>(?=\s*<\/body>\s*<\/html>\s*$)/i:/<script src="app\.js"><\/script>(?=\s*<\/body>\s*<\/html>\s*$)/i);
      const item=model.scripts[0];
-     if(!m||model.scripts.length!==1||model.outside.length||Object.keys(item.attrs).length!==1||item.attrs.src!=='graphics-demo.js'||item.body!==''||html.includes(SCRIPT_SLOT))throw new Error('Graphics source declaration changed.');
-     const ref=staticLocal(item.attrs.src,path,base);if(!ref)throw new Error('Graphics source path invalid.');
+     if(!m||model.scripts.length!==1||model.outside.length||Object.keys(item.attrs).length!==1||item.attrs.src!==script||item.body!==''||html.includes(SCRIPT_SLOT))throw new Error('External classic source declaration changed.');
+     const ref=staticLocal(item.attrs.src,path,base);if(!ref)throw new Error('External source path invalid.');
      const code=await readFile(dist+'/'+ref,'utf8');
-     entry.status='copy';entry.note='Copia editable del script externo original, Canvas 2D ampliado en Fidelidad; WebGL/WebGPU no se convierten.';
-     entry.project={html:html.slice(0,m.index)+SCRIPT_SLOT+html.slice(m.index+m[0].length),css:'',lua:'',javascript:code,language:'javascript',runtime:'plain',strategy:'original',comparison:path,externalScript:'graphics-demo.js'};
+     entry.status='copy';entry.note=graphics?'Copia editable del script externo original, Canvas 2D ampliado en Fidelidad; WebGL/WebGPU no se convierten.':'Copia editable del script externo y sus rutas de recursos originales; Fidelidad incluye las operaciones DOM, temporizadores y patrones literales acotados de esta demostración.';
+     entry.project={html:html.slice(0,m.index)+SCRIPT_SLOT+html.slice(m.index+m[0].length),css:'',lua:'',javascript:code,language:'javascript',runtime:'plain',strategy:'original',comparison:path,externalScript:script};
    }
    else if(path==='target/lua-polyglot.html'){
      const matches=[...html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script\s*>/gi)];
@@ -106,7 +107,7 @@ export async function buildComparisonInventory(available,labels,base,dist='dist'
      const item=model.scripts[0],m=matches[0],kind=item&&nativeLanguages.get((item.attrs.type||'').toLowerCase().trim());
      if(!kind||model.scripts.length!==1||matches.length!==1||model.outside.length||Object.keys(item.attrs).some(key=>key!=='type')||m[1]!==item.body||html.includes(SCRIPT_SLOT))throw new Error('Comparison source-copy structure changed: '+path);
      const source=html.slice(0,m.index)+SCRIPT_SLOT+html.slice(m.index+m[0].length);
-     entry.status='copy';entry.note='Copia editable; conserva el HTML y la posición del script original. Pulsa Ejecutar explícitamente.'+(path==='target/media-test/index.html'?' Conversión Fidelidad calificada para los eventos de reproducción; Legible todavía no admite este programa.':'');
+     entry.status='copy';entry.note='Copia editable; conserva el HTML y la posición del script original. Pulsa Ejecutar explícitamente.'+(path==='target/media-test/index.html'?' Conversión Fidelidad calificada para los eventos de reproducción; Legible todavía no admite este programa.':path==='target/media-test/captions.html'?' Fidelidad convierte la lectura de subtítulos y los eventos cuechange; Legible todavía no admite este programa.':'');
      entry.project={html:source,css:'',lua:kind==='lua'?item.body:'',javascript:kind==='javascript'?item.body:'',language:kind,runtime:'plain',strategy:'original',comparison:path};
    }
    entries.push(entry);
