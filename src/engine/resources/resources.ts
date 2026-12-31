@@ -187,6 +187,9 @@ export class ResourceLoader {
       if (!rule.sourceUrl && !/\blocal\s*\(/i.test(rule.src)) continue;
       try {
         if(this.networkBackend.imageViaNetwork) {
+          if(this.networkBackend.imageViaNetwork(rule.sourceBaseUrl??baseUrl)){
+            onLog?.('Fuente remota omitida por WISP experimental');continue;
+          }
           const urls=[...rule.src.matchAll(/url\(\s*(?:(['"])(.*?)\1|([^)]*?))\s*\)/gi)];
           if(urls.some(match=>this.networkBackend.imageViaNetwork?.(this.resolveUrl((match[2]??match[3]??'').trim(),rule.sourceBaseUrl??baseUrl)))) {
             onLog?.('Fuente remota omitida por WISP experimental');continue;

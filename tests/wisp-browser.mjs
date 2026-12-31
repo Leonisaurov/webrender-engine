@@ -64,6 +64,9 @@ try{
   const cross=await deny(()=>req('/denied-redirect'));
   const blocked=await deny(()=>backend.request({url:'https://not-authorized.example/path',destination:'document'}));
   const local=await deny(()=>backend.request({url:'https://127.0.0.1/private',destination:'document'}));
+  const unsupported=await deny(()=>backend.request({url:'https://origin-aurora.example/status',destination:'other'}));
+  const font=await deny(()=>backend.request({url:'https://origin-aurora.example/status',destination:'font'}));
+  const unsupportedMode=await deny(()=>backend.request({url:'https://origin-aurora.example/status',destination:'document',mode:'cors'}));
   const wrong=await deny(()=>backend.request({url:'https://wrong-aurora.example/status',destination:'document'}));
   const oversized=await deny(()=>req('/large'));
   const headers=await deny(()=>req('/status',{headers:{authorization:'test-not-a-secret'}}));
@@ -76,11 +79,11 @@ try{
   finally{globalThis.fetch=saved;}
   return {post:[post.status,new TextDecoder().decode(post.body),post.headers['x-fixture']],
    status:[status.status,status.headers['retry-after']],manual:[manual.status,manual.redirected],
-   cross,blocked,local,wrong,oversized,headers,bodyLimit,guest,directCalls};
+   cross,blocked,local,wrong,oversized,headers,bodyLimit,unsupported,font,unsupportedMode,guest,directCalls};
  });
  assert.deepEqual(httpResult.post,[201,'name=aurora','post']);
  assert.deepEqual(httpResult.status,[429,'30']);assert.deepEqual(httpResult.manual,[302,false]);
- for(const key of ['cross','blocked','local','wrong','oversized','headers','bodyLimit'])assert.notEqual(httpResult[key],'unexpected-success',key);
+ for(const key of ['cross','blocked','local','wrong','oversized','headers','bodyLimit','unsupported','font','unsupportedMode'])assert.notEqual(httpResult[key],'unexpected-success',key);
  assert.match(httpResult.wrong,/certificate|handshake/i);
  assert.equal(httpResult.directCalls,1);assert.match(httpResult.guest,/direct fixture refusal/);
  logs=await events();
@@ -99,6 +102,9 @@ try{
  const aborted=await page.evaluate(async()=>{window.__wispAbort.abort();return await window.__wispDone;});
  assert.equal(aborted.result,'AbortError');assert.ok(Date.now()-now<2500,'actual abort latency');
  await waitFor(async()=>(await events()).filter(x=>x.event==='wss-close').length>beforeClosed);
+ await page.evaluate(()=>{document.querySelector('#wisp-settings').click();document.querySelector('#wisp-disable').click();});
+ await page.waitForFunction(()=>document.querySelector('#wisp-settings')?.textContent==='Red WISP…'&&window.__ENGINE__?.ready===true,null,{timeout:30000});
+ assert.equal(await page.evaluate(()=>sessionStorage.getItem('aurora/experimental-wisp-session-v1')),null,'disable clears session');
  await writeFile(dir+'/measurement.json',JSON.stringify({render,httpResult,aborted,events:await events()},null,2));
  console.log('WISP_TLS_ACTUAL_UI_OK',JSON.stringify({render,httpResult,aborted}));
 }catch(e){console.error(await events());throw e;}

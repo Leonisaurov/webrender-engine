@@ -106,8 +106,10 @@ export class WispNetworkBackend implements NetworkBackend {
       this.navigation?.abort();
       this.navigation=new AbortController();
     }
-    if(!this.external(request.url)||!allowedDestinations.has(request.destination)||request.mode!==undefined)
-      return browserFetchNetworkBackend.request(request);
+    const guestDestination=request.destination==='fetch'||request.destination==='script'||request.destination==='module';
+    if(!this.external(request.url)||guestDestination)return browserFetchNetworkBackend.request(request);
+    if(!allowedDestinations.has(request.destination)||request.mode!==undefined)
+      throw new Error('WISP: tipo de recurso o modo de petición no admitido');
     let url=this.admitted(new URL(request.url,location.href));
     const originalUrl=url.href;
     let method=(request.method??'GET').toUpperCase();

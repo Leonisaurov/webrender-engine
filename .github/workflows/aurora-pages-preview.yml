@@ -19,6 +19,10 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: '1.4.5'
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.0'
+          cache: false
       - run: bun install --frozen-lockfile
       - name: Restore source-matched Lua WebAssembly runtime
         id: lua-cache
@@ -61,6 +65,14 @@ jobs:
           node tests/css-svg-filter-primitive-styles.mjs
       - run: node scripts/build-pages-preview.mjs
         id: pages_build
+        env:
+          AURORA_WISP_BUILD: '1'
+      - name: Verify opt-in WISP module in actual Pages distribution
+        run: |
+          test -s dist/assets/wisp.wasm
+          test -s dist/assets/wisp-wasm-exec.js
+          test -s dist/assets/wisp-worker.js
+          sha256sum dist/assets/wisp.wasm dist/assets/wisp-wasm-exec.js dist/assets/wisp-worker.js
       - name: DuckDuckGo HTML compatibility fallback default and visual modes
         if: ${{ !cancelled() && steps.pages_build.outcome == 'success' }}
         run: |
