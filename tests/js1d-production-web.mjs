@@ -30,9 +30,10 @@ try {
     for(const type of ['pointerdown','pointerup','mousedown','mouseup']) e.canvas.addEventListener(type,event=>globalThis.__js1dHostInputEvents.push({type,isTrusted:event.isTrusted,x:event.clientX,y:event.clientY}),{once:true});
     const target=e.document.getElementById('js1d-input-button'),box=target?._primaryBox;
     if(!box) throw new Error('JS1D input target has no production layout box');
-    const x=box.contentX+box.contentWidth/2,y=box.contentY+box.contentHeight/2,scroll=e.rootScroll;
-    const hit=e.input.hit({clientX:x,clientY:y,docX:x+scroll.x,docY:y+scroll.y});
-    return {point:{x:rect.left+x*rect.width/e.viewport.width,y:rect.top+y*rect.height/e.viewport.height},enginePoint:{x,y},targetBox:{contentX:box.contentX,contentY:box.contentY,contentWidth:box.contentWidth,contentHeight:box.contentHeight},canvas:{left:rect.left,top:rect.top,width:rect.width,height:rect.height,backingWidth:e.canvas.width,backingHeight:e.canvas.height},viewport:e.viewport,hit:hit?.element?.id??null};
+    const scroll=e.rootScroll,docX=box.x+box.width/2,docY=box.y+Math.min(box.height/2,20);
+    const clientX=docX-scroll.x,clientY=docY-scroll.y;
+    const hit=e.input.hit({clientX,clientY,docX,docY});
+    return {point:{x:rect.left+clientX*rect.width/e.viewport.width,y:rect.top+clientY*rect.height/e.viewport.height},enginePoint:{clientX,clientY,docX,docY},targetBox:{x:box.x,y:box.y,width:box.width,height:box.height},canvas:{left:rect.left,top:rect.top,width:rect.width,height:rect.height,backingWidth:e.canvas.width,backingHeight:e.canvas.height},viewport:e.viewport,hit:hit?.element?.id??null};
   });
   const point = inputContext.point;
   await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...point, button: 'left', clickCount: 1 });
