@@ -21,7 +21,6 @@ import android.widget.EditText;
 import android.widget.TextView;
 
 import com.aurora.runtime.NativeQuickJsRuntime;
-import dev.aurora.browser.MainActivity;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -39,6 +38,14 @@ import java.util.concurrent.ConcurrentSkipListMap;
 
 public final class QuickJsInstrumentation extends Instrumentation {
     private static final String TAG = "AuroraSmoke";
+
+    private static String js1dSchedulerDiagnostics(Activity activity) {
+        try {
+            return String.valueOf(activity.getClass().getMethod("js1dSchedulerDiagnostics").invoke(activity));
+        } catch (ReflectiveOperationException | SecurityException unavailable) {
+            return "{\"schemaVersion\":1,\"unavailable\":true,\"reason\":\"diagnostic method unavailable\"}";
+        }
+    }
 
     private static final class ScheduledTimer {
         final long delayMs;
@@ -1163,8 +1170,7 @@ public final class QuickJsInstrumentation extends Instrumentation {
             });
             String domTokenResult = "JS1D_NATIVE_CLASSLIST:";
             if (!waitForSurfaceText(surface, domTokenResult, 20)) {
-                String scheduler = browserActivity instanceof MainActivity
-                        ? ((MainActivity) browserActivity).js1dSchedulerDiagnostics() : "unavailable";
+                String scheduler = js1dSchedulerDiagnostics(browserActivity);
                 throw new AssertionError("JS-1D native trusted input, shared DOMTokenList, callback exception and job/timer delivery failed: "
                         + surfaceTextSummary(surface) + " | status=" + status.getText() + " | scheduler=" + scheduler);
             }
@@ -1178,7 +1184,7 @@ public final class QuickJsInstrumentation extends Instrumentation {
             result.putString("js1dDomTokenList", "JS1D_NATIVE_DOM_TOKEN_LIST_OK trusted-input class-mutation callback-exception promise-microtask timer");
             result.putString("js1dClassListIdentity", "JS1D_CLASSLIST_IDENTITY_OK");
             result.putString("js1dAndroidBenchmark", domTokenSummary);
-            result.putString("js1dSchedulerDiagnostics", ((MainActivity) browserActivity).js1dSchedulerDiagnostics());
+            result.putString("js1dSchedulerDiagnostics", js1dSchedulerDiagnostics(browserActivity));
             phase("js1d-dom-token-list-complete");
             String staleSourceUrl = "http://127.0.0.1:4174/js1d-stale-source.html";
             String replacementUrl = "http://127.0.0.1:4174/js1d-replacement.html";
