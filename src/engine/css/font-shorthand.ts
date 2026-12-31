@@ -19,6 +19,7 @@ const fontSizeKeywords = new Set(['xx-small', 'x-small', 'small', 'medium', 'lar
 function validFontSize(value: string): boolean {
   const normalized = value.trim().toLowerCase();
   if (fontSizeKeywords.has(normalized)) return true;
+  if (/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(normalized)) return Number(normalized) === 0;
   const parsed = parseLengthValue(normalized);
   if (!parsed) return false;
   if (parsed.type === 'length' || parsed.type === 'percent') return parsed.num >= 0;
@@ -56,7 +57,7 @@ function validLineHeight(value: string): boolean {
 }
 
 function splitSizeAndLineHeight(token: string): [string, string] | null {
-  const pieces = splitTopLevel(token, '/');
+  const pieces = splitTopLevel(token, '/', true);
   if (pieces.length > 2) return null;
   const size = pieces[0].trim();
   if (!size || !validFontSize(size)) return null;
@@ -80,7 +81,7 @@ export function parseFontShorthand(value: string): ParsedFontShorthand | null {
   for (let index = 0; index < tokens.length; index++) {
     const token = tokens[index];
     const lower = token.toLowerCase();
-    const sizeParts = splitTopLevel(token, '/');
+    const sizeParts = splitTopLevel(token, '/', true);
     const maybeSize = sizeParts.length <= 2 && validFontSize(sizeParts[0]?.trim() ?? '');
     if (maybeSize) {
       if (sizeParts.length === 2 && !sizeParts[1].trim()) {

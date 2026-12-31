@@ -19,7 +19,7 @@ function measureFont() {
     slashLeft: '16px /1.5 serif',
     slashRight: '16px/ 1.5 serif',
     calcSize: 'calc(10px + 6px)/1.5 serif',
-    calcLineHeight: '16px/calc(1 + .5) serif',
+    calcLineHeight: '16px/calc(10px + 6px) serif',
     quotedFamily: '16px "Example Font", serif',
     quotedComma: '16px "Example, Font", monospace',
     missingFamily: '16px',
