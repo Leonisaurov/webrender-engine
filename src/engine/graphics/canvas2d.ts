@@ -45,6 +45,27 @@ export function pageCanvasSurface(node: object): HTMLCanvasElement | undefined {
     nativeSurface.height === dimension(nativeNode, 'height') ? nativeSurface : undefined;
 }
 
+// One registry across the page's guest runtimes, including the optional JS
+// console in a Lua document. The last runtime releases all document surfaces.
+interface RegistryOwner { registry: CanvasRegistry; leases: number }
+const documentRegistries = new WeakMap<object, RegistryOwner>();
+export function acquireDocumentCanvasRegistry(document: object): { registry: CanvasRegistry; release(): void } {
+  if (!document || typeof document !== 'object') throw new TypeError('Canvas requires an active document');
+  let owner = documentRegistries.get(document);
+  if (!owner) { owner = { registry: new CanvasRegistry(), leases: 0 }; documentRegistries.set(document, owner); }
+  owner.leases++;
+  const registered = owner;
+  let released = false;
+  return { registry: registered.registry, release() {
+    if (released) return;
+    released = true;
+    if (--registered.leases === 0) { registered.registry.clear(); documentRegistries.delete(document); }
+  } };
+}
+export function notifyDocumentCanvasAttribute(node: Node, name: string) {
+  if (node.tagName === 'canvas' && node.ownerDocument) documentRegistries.get(node.ownerDocument)?.registry.attributesChanged(node, name);
+}
+
 export class CanvasRegistry {
   readonly gpu = new GPURegistry();
   private gpuEntries = new Map<number, NonNullable<ReturnType<GPURegistry['openCanvas']>>>();
