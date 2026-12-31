@@ -958,7 +958,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                 TextView heading=view(owner,"DevTools heading",TextView.class);
                 require(heading!=null&&heading.isShown()&&heading.getLineCount()==1,"Single-line DevTools title");
                 Button bubble=view(owner,"Floating Aurora DevTools",Button.class);
-                if(panel.getParent()==viewport(owner)&&bubble!=null&&bubble.isShown()){
+                if(panel.getParent()!=null&&panel.getParent().getClass().getName().equals(PACKAGE+".AuroraViewportFrame")&&bubble!=null&&bubble.isShown()){
                     Rect panelBounds=new Rect(),bubbleBounds=new Rect();setScreenBounds(panel,panelBounds);setScreenBounds(bubble,bubbleBounds);
                     require(!Rect.intersects(panelBounds,bubbleBounds),"Floating bubble must not obscure DevTools toolbar or controls");
                 }
