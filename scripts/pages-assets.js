@@ -3,6 +3,9 @@ export const ASSET_DIR='__aurora_local_assets__';
 export const MAX_ASSET=32*1024*1024, MAX_PROJECT=64*1024*1024, MAX_STORE=128*1024*1024, MAX_COUNT=128;
 const ROOT=new URL('../',import.meta.url);
 const dbName='aurora-playground-assets-v1:'+ROOT.pathname;
+// Serialize byte admission/manifest publication with reclamation across tabs.
+// Browser implementations without Web Locks still use the optimistic localStorage guard.
+export function withAssetWorkspaceLock(callback){return navigator.locks?.request? navigator.locks.request(dbName,callback):callback();}
 const types={png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',gif:'image/gif',webp:'image/webp',avif:'image/avif',svg:'image/svg+xml',ico:'image/x-icon',mp4:'video/mp4',webm:'video/webm',ogg:'audio/ogg',ogv:'video/ogg',mp3:'audio/mpeg',wav:'audio/wav',m4a:'audio/mp4',aac:'audio/aac',flac:'audio/flac',woff:'font/woff',woff2:'font/woff2',ttf:'font/ttf',otf:'font/otf',css:'text/css',json:'application/json',txt:'text/plain',csv:'text/plain',vtt:'text/vtt',lua:'text/plain',js:'text/plain',mjs:'text/plain',bin:'application/octet-stream',wasm:'application/wasm',m4s:'video/mp4',ts:'application/octet-stream'};
 export function assetPath(raw){
  const path=String(raw).normalize('NFC');

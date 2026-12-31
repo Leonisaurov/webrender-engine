@@ -1,7 +1,7 @@
 import {LUA_FIDELITY_RESULT_LIMIT} from './converter/game-host-profile.ts';
 import { setupCodeEditor } from './pages-editor.js';
 import { importPlaygroundFiles } from './pages-import.js';
-import {addAssets,bindAssets,collectAssets,cloneAssets,validAssets,assetReference} from './pages-assets.js';
+import {addAssets,bindAssets,collectAssets,cloneAssets,validAssets,assetReference,withAssetWorkspaceLock} from './pages-assets.js';
 import { clavopolis } from './pages-clavopolis.js';
 import { pollito } from './pages-pollito.js';
 import { buscaminas } from './pages-buscaminas.js';
@@ -213,8 +213,31 @@ function refreshAssets(){
  }
  document.getElementById('play-asset-count').textContent=projectAssets.length+' recurso'+(projectAssets.length===1?'':'s');
 }
-function assetKeys(){return drafts.flatMap(d=>[...(d.code.assets||[]),...(d.origin?.code?.assets||[])]).map(a=>a.sha);}
-async function reclaimAssets(){try{await collectAssets(assetKeys());}catch{/* A transient cleanup failure must not delete any draft. */}}
+function assetKeys(){
+ // A stale tab must never be the sole authority for deleting immutable bytes.
+ // Include the persisted workspace as well as any in-memory edits. If storage
+ // is unreadable or has changed since this tab's last save, defer collection.
+ try{
+  const raw=localStorage.getItem(workspaceKey);
+  if(raw===null||raw!==workspaceSnapshot)return null;
+  const saved=JSON.parse(raw);
+  if(!Array.isArray(saved?.drafts))return null;
+  const keys=[];
+  for(const d of [...drafts,...saved.drafts])for(const entries of [d?.code?.assets,d?.origin?.code?.assets]){
+   if(entries===undefined)continue;
+   if(!validAssets(entries))return null;
+   for(const entry of entries)keys.push(entry.sha);
+  }
+  return keys;
+ }catch{return null;}
+}
+async function reclaimAssets(){
+ // Without a cross-tab lock, manifests can be removed but physical bytes
+ // must be retained rather than risk deleting a newly admitted resource.
+ if(!navigator.locks?.request)return;
+ try{await withAssetWorkspaceLock(async()=>{const live=assetKeys();if(live!==null)await collectAssets(live);});}
+ catch{/* A transient cleanup failure must not delete any draft. */}
+}
 async function updateAssets(next){
  if(!save())throw Error('No se pudo guardar el borrador actual; los recursos se conservan.');
  const previous=projectAssets,before=drafts.map(d=>({...d})),beforeActive=active;
@@ -229,6 +252,9 @@ const validCode=data=>{if(!data||!validAssets(data.assets??[]))return false;cons
 const sameCode=(a,b)=>!!a&&!!b&&[...languages,'language','runtime','strategy','comparison','externalScript'].every(k=>normalized(a)[k]===normalized(b)[k])&&JSON.stringify(normalized(a).bundle)===JSON.stringify(normalized(b).bundle)&&JSON.stringify(normalized(a).assets)===JSON.stringify(normalized(b).assets);
 const ownExample=id=>Object.prototype.hasOwnProperty.call(examples,id);
 let drafts=[];
+// Last state observed/committed by this tab. Never overwrite a newer workspace
+// (including one from a Playground tab that has already closed).
+let workspaceSnapshot;
 let active='runes';
 let switching=false;
 let draftsGroup=null;
@@ -354,7 +380,8 @@ function refreshPicker(){
   selection.value=active;updateDraftActions();
 }
 function restore(){
-  const workspace=readStorage(workspaceKey);
+  let workspace=null;
+  try{workspaceSnapshot=localStorage.getItem(workspaceKey);workspace=JSON.parse(workspaceSnapshot||'null');}catch{workspaceSnapshot=undefined;}
   if(workspace&&Array.isArray(workspace.drafts)){
     const ids=new Set();
     drafts=workspace.drafts.filter(d=>{
@@ -383,8 +410,10 @@ function save(){
     active=addDraft(code).id;
     refreshPicker();
   }
-  try{localStorage.setItem(workspaceKey,JSON.stringify({active,drafts}));return true;}
-  catch{return false;}
+  try{
+    if(localStorage.getItem(workspaceKey)!==workspaceSnapshot){draftNotice('El espacio de borradores cambió en otra pestaña. Recarga para conservar esos cambios; tus ediciones actuales siguen en memoria.');return false;}
+    const next=JSON.stringify({active,drafts});localStorage.setItem(workspaceKey,next);workspaceSnapshot=next;return true;
+  }catch{return false;}
 }
 function updateProjectControls(){
   languageSelect.value=projectLanguage;
@@ -567,6 +596,7 @@ draftDialog.addEventListener('cancel',()=>{pendingDraftRemoval=null;});
 draftDialog.addEventListener('close',()=>{
   if(!draftDialog.open){pendingDraftRemoval=null;draftDialog.returnValue='';}
 });
+window.addEventListener('storage',event=>{if(event.storageArea===localStorage&&(event.key===workspaceKey||event.key===null)&&event.newValue!==workspaceSnapshot)draftNotice('El espacio de borradores cambió en otra pestaña. Recarga antes de guardar; tus ediciones actuales siguen en memoria.');});
 document.getElementById('play-load-example').addEventListener('click',()=>{
   if(running||importing||converting)return;
   const requested=selection.value;
@@ -606,7 +636,7 @@ assetAdd.addEventListener('click',()=>assetInput.click());
 assetInput.addEventListener('change',async()=>{
  if(running||importing||converting)return;
  importing=true;runButton.disabled=true;state.textContent='Guardando recursos…';updateProjectControls();assetNotice('Guardando recursos…');
- try{const next=await addAssets(assetInput.files,projectAssets,assetPrefix.value);await updateAssets(next);assetNotice('Recursos añadidos. Usa la ruta en HTML, CSS o scripts. Pulsa Ejecutar para activar los scripts.');}
+ try{await withAssetWorkspaceLock(async()=>{if(!save())throw Error('No se pudo guardar el borrador actual; los recursos se conservan.');const next=await addAssets(assetInput.files,projectAssets,assetPrefix.value);await updateAssets(next);});assetNotice('Recursos añadidos. Usa la ruta en HTML, CSS o scripts. Pulsa Ejecutar para activar los scripts.');}
  catch(e){assetNotice(e.message||'No se pudieron guardar los recursos.');}
  finally{assetInput.value='';importing=false;runButton.disabled=false;updateProjectControls();}
  await render(false);await reclaimAssets();
@@ -616,7 +646,7 @@ assetDialog.querySelector('form').addEventListener('submit',async e=>{
  if(e.submitter?.value!=='remove'||!request||running||importing||converting)return;
  if(active!==request.draft||!projectAssets.some(a=>a.path===request.path&&a.sha===request.sha)){assetNotice('El proyecto cambió; confirma otra vez.');return;}
  importing=true;runButton.disabled=true;state.textContent='Quitando recurso…';updateProjectControls();
- try{await updateAssets(projectAssets.filter(a=>a.path!==request.path));assetNotice('Recurso quitado del borrador.');}
+ try{await withAssetWorkspaceLock(()=>updateAssets(projectAssets.filter(a=>a.path!==request.path)));assetNotice('Recurso quitado del borrador.');}
  catch(e){assetNotice(e.message);}
  finally{importing=false;runButton.disabled=false;updateProjectControls();}
  await render(false);await reclaimAssets();

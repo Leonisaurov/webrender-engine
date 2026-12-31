@@ -77,6 +77,21 @@ try{
  // The hosted application never receives a user-uploaded script as executable content.
  const denied=await page.evaluate(async route=>{let executed=false;try{await import(route+'unsafe.js');executed=true;}catch{}return {executed,global:!!globalThis.LOCAL_ASSET_WRONGLY_RAN};},route);
  assert.deepEqual(denied,{executed:false,global:false});
+ // A stale tab must not overwrite or reclaim assets persisted by another
+ // tab which has since closed. The active client count is now only one.
+ const stale=page;
+ const fresh=await browser.newPage({viewport:{width:1280,height:900}});page=fresh;
+ await go();await staticReady();await add([{name:'tab-b.txt',text:'preserved after tab closes'}]);await staticReady();
+ const freshState=await state(),freshRaw=await page.evaluate(()=>localStorage.getItem('aurora-playground-workspace-v2'));
+ assert.equal(freshState.code.assets.length,7);assert.equal(await page.evaluate(async route=>await(await fetch(route+'tab-b.txt')).text(),route),'preserved after tab closes');
+ await fresh.close();page=stale;
+ await remove('data.txt');
+ await wait(()=>document.getElementById('play-draft-status').textContent.includes('otra pestaña'));
+ assert.equal(await page.evaluate(()=>localStorage.getItem('aurora-playground-workspace-v2')),freshRaw,'stale tab cannot overwrite persisted workspace');
+ await go();await staticReady();assert.deepEqual((await state()).code.assets,freshState.code.assets);
+ assert.equal(await page.evaluate(async route=>await(await fetch(route+'tab-b.txt')).text(),route),'preserved after tab closes');
+ await remove('tab-b.txt');assert.equal(await page.evaluate(async route=>(await fetch(route+'tab-b.txt')).status,route),404);
+ console.log('PLAYGROUND_ASSETS_STALE_TAB_GC_AND_DRAFT_WRITE_ISOLATION_OK');
  console.log('PLAYGROUND_LOCAL_ASSETS_REAL_LUA_JS_MEDIA_IMAGE_CSS_RELOAD_CONVERSION_ISOLATION_OK',JSON.stringify({media,rendered,body,assets:original.code.assets.length}));
 }catch(error){if(page)console.error('PLAYGROUND_ASSETS_FAILURE',await page.evaluate(()=>({status:document.getElementById('play-state')?.textContent,assets:document.getElementById('play-asset-status')?.textContent,logs:window.__ENGINE__?.consoleEntries?.slice(-20)})).catch(()=>null));throw error;}
 finally{await browser?.close();server.kill();await rm(root,{recursive:true,force:true});}
