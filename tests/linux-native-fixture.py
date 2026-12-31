@@ -4,7 +4,7 @@ from pathlib import Path
 p=Path(sys.argv[1])
 im=Image.open(p).convert("RGBA")
 assert im.size==(420,300),im.size
-pixels={(10,10):(35,57,91),(25,95):(11,132,109),(200,95):(188,75,81),(390,290):(20,33,61),(30,230):(242,193,78)}
+pixels={(10,10):(35,57,91),(25,95):(11,132,109),(200,95):(188,75,81),(390,290):(20,33,61),(25,240):(242,193,78)}
 for xy, rgb in pixels.items():
     actual=im.getpixel(xy)
     assert all(abs(actual[i]-rgb[i])<=1 for i in range(3)) and actual[3]==255,(xy,actual,rgb)

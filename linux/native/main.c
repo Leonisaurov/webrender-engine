@@ -12,7 +12,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#define MAX_INPUT (8u*1024u*1024u)
+#define AURORA_MAX_INPUT (8u*1024u*1024u)
 #define MAX_DISPLAY (1024u*1024u)
 #define MAX_COMMANDS 10000u
 
@@ -22,8 +22,8 @@ typedef struct {
     GMainLoop *loop; gboolean drawn;
 } Host;
 
-static int interrupted(JSRuntime *rt, void *opaque) {
-    (void)rt; return g_get_monotonic_time() > ((Host *)opaque)->deadline;
+static int interrupted(JSContext *ctx, void *opaque) {
+    (void)ctx; return g_get_monotonic_time() > ((Host *)opaque)->deadline;
 }
 static void exception(JSContext *ctx) {
     JSValue ex=JS_GetException(ctx);
@@ -129,7 +129,8 @@ static gboolean path(cairo_t *cr,JsonObject *o) {
 }
 static gboolean transform(cairo_t*cr,JsonObject*o){
     JsonNode*n=json_object_get_member(o,"transform");if(!n)return TRUE;
-    if(!JSON_NODE_HOLDS_ARRAY(n))return FALSE;JsonArray*a=json_node_get_array(n);if(json_array_get_length(a)!=6)return FALSE;
+    if(!JSON_NODE_HOLDS_ARRAY(n))return FALSE;
+    JsonArray*a=json_node_get_array(n);if(json_array_get_length(a)!=6)return FALSE;
     double v[6];for(int i=0;i<6;i++){v[i]=json_array_get_double_element(a,i);if(!isfinite(v[i])||fabs(v[i])>1000000)return FALSE;}
     cairo_matrix_t m;cairo_matrix_init(&m,v[0],v[1],v[2],v[3],v[4],v[5]);cairo_transform(cr,&m);return TRUE;
 }
@@ -144,7 +145,7 @@ static gboolean replay(cairo_t *cr,JsonArray *a){
         if(!strcmp(op,"clip")){if(!path(cr,o))return FALSE;cairo_set_fill_rule(cr,!strcmp(str(o,"fillRule",""),"evenodd")?CAIRO_FILL_RULE_EVEN_ODD:CAIRO_FILL_RULE_WINDING);cairo_clip(cr);continue;}
         cairo_save(cr);gboolean ok=transform(cr,o);
         if(json_object_has_member(o,"canvasFilter")||num(o,"shadowBlur",0)!=0||num(o,"shadowOffsetX",0)!=0||num(o,"shadowOffsetY",0)!=0)ok=FALSE;
-        if(strcmp(str(o,"composite","source-over"),"source-over")&&strcmp(str(o,"composite","source-over"),""))ok=FALSE;
+        if(strcmp(str(o,"compositeOperation","source-over"),"source-over")&&strcmp(str(o,"compositeOperation","source-over"),""))ok=FALSE;
         if(ok&&!strcmp(op,"clear")){
             cairo_set_operator(cr,CAIRO_OPERATOR_CLEAR);rectangle(cr,o);cairo_fill(cr);
         }else if(ok&&color(cr,o)){
@@ -186,7 +187,7 @@ int main(int argc,char**argv){
     gboolean window=strcmp(argv[6],"--headless")!=0,smoke=!strcmp(argv[6],"--window-smoke");
     if(window&&!smoke&&strcmp(argv[6],"--window"))return 2;
     Host h={0};char *bundle=NULL,*html=NULL;gsize bs=0,hs=0;int rc=1;JsonParser*parser=NULL;JSValue engine=JS_UNDEFINED,global=JS_UNDEFINED,result=JS_UNDEFINED;
-    if(!read_bounded(argv[1],&bundle,&bs,MAX_INPUT)||!read_bounded(argv[2],&html,&hs,256*1024))goto done;
+    if(!read_bounded(argv[1],&bundle,&bs,AURORA_MAX_INPUT)||!read_bounded(argv[2],&html,&hs,256*1024))goto done;
     h.rt=JS_NewRuntime();if(!h.rt)goto done;
     JS_SetMemoryLimit(h.rt,192u*1024u*1024u);JS_SetMaxStackSize(h.rt,2u*1024u*1024u);
     h.deadline=g_get_monotonic_time()+20000000;JS_SetInterruptHandler(h.rt,interrupted,&h);h.ctx=JS_NewContext(h.rt);if(!h.ctx)goto done;
@@ -242,5 +243,8 @@ int main(int argc,char**argv){
     rc=0;
 done:
     if(h.ctx){JS_FreeValue(h.ctx,result);JS_FreeValue(h.ctx,engine);JS_FreeValue(h.ctx,global);JS_FreeContext(h.ctx);}
-    if(h.rt)JS_FreeRuntime(h.rt);if(h.surface)cairo_surface_destroy(h.surface);if(parser)g_object_unref(parser);g_free(bundle);g_free(html);return rc;
+    if(h.rt)JS_FreeRuntime(h.rt);
+    if(h.surface)cairo_surface_destroy(h.surface);
+    if(parser)g_object_unref(parser);
+    g_free(bundle);g_free(html);return rc;
 }
