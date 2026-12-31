@@ -72,6 +72,16 @@ try {
     result.crossCancelBothWays = { callbackFired: reverseCrossCallbackFired,
       value: runtime.evalScript('__js1bReverseCross'), retainedTimerRecords: runtime.timerHandles.size };
 
+    runtime.evalScript('globalThis.__js1bCancelOther=[]; globalThis.__js1bOtherId=0; globalThis.__js1bFirstId=setTimeout(()=>{__js1bCancelOther.push("first");clearTimeout(__js1bOtherId)},0); __js1bOtherId=setTimeout(()=>__js1bCancelOther.push("other"),0)');
+    const firstGuestTimer = runtime.evalScript('__js1bFirstId');
+    const otherGuestTimer = runtime.evalScript('__js1bOtherId');
+    const otherRecord = runtime.timerHandles.get(otherGuestTimer);
+    const otherHostRecord = engine.timers.get(otherRecord?.schedulerId);
+    const staleOtherCallback = scheduler.timers.get(otherHostRecord?.handle);
+    fireTimerFor(engine, scheduler, firstGuestTimer);
+    staleOtherCallback?.();
+    result.cancelOtherPending = JSON.parse(runtime.evalScript('JSON.stringify(__js1bCancelOther)'));
+
     // clearTimeout and clearInterval share the timer namespace; interval can clear itself.
     runtime.evalScript('globalThis.__js1bCross=[]; globalThis.__js1bInterval=setInterval(function(){__js1bCross.push("tick");clearTimeout(__js1bInterval)},10)');
     const intervalId = runtime.evalScript('__js1bInterval');
@@ -185,11 +195,33 @@ try {
       pendingHostTimers: navigationScheduler.timers.size + navigationScheduler.intervals.size };
     navigating.destroy();
 
+    const pendingDestroy = await makeEngine();
+    pendingDestroy.runtime.evalScript('globalThis.__js1bDestroyTimer=setTimeout(()=>{},60000);globalThis.__js1bDestroyFrame=requestAnimationFrame(()=>{})');
+    const destroyTimerRecord = pendingDestroy.runtime.timerHandles.get(pendingDestroy.runtime.evalScript('__js1bDestroyTimer'));
+    const destroyFrameRecord = pendingDestroy.runtime.timerHandles.get(pendingDestroy.runtime.evalScript('__js1bDestroyFrame'));
+    const destroyTimerHost = pendingDestroy.engine.timers.get(destroyTimerRecord?.schedulerId);
+    const staleDestroyTimeout = pendingDestroy.scheduler.timers.get(destroyTimerHost?.handle);
+    const staleDestroyFrame = pendingDestroy.engine.rafCallbacks.get(destroyFrameRecord?.schedulerId);
+    pendingDestroy.engine.destroy(); pendingDestroy.engine.destroy();
+    staleDestroyTimeout?.(); staleDestroyFrame?.(500);
+    result.destroyPendingWork = { guestRecords: pendingDestroy.runtime.timerHandles.size,
+      engineTimers: pendingDestroy.engine.timers.size, engineFrames: pendingDestroy.engine.rafCallbacks.size,
+      hostTimers: pendingDestroy.scheduler.timers.size + pendingDestroy.scheduler.intervals.size,
+      hostFrames: pendingDestroy.scheduler.frames.size, runtimeDisposed: pendingDestroy.runtime.ctx === null };
+
     engine.destroy();
     engine.destroy();
     return { result, diagnostics: { hostTimerMaps: scheduler.timers.size + scheduler.intervals.size, hostFrameMap: scheduler.frames.size,
       engineTimers: engine.timers.size, engineFrames: engine.rafCallbacks.size, oldTimerHandleType: typeof oldTimerHandle,
       retainedTimerRecords: runtime.timerHandles?.size ?? runtime.timers?.size ?? null, throwId } };
+  });
+
+  const chromiumOracle = await page.evaluate(async () => {
+    const timer = await new Promise(resolve => {
+      window.setTimeout(function (argument) { resolve({ argument, receiverIsWindow: this === window }); }, 0, 'chromium-argument');
+    });
+    const frame = await new Promise(resolve => window.requestAnimationFrame(timestamp => resolve({ finiteTimestamp: Number.isFinite(timestamp), timestamp })));
+    return { timer, frame };
   });
 
   const checks = [
@@ -198,6 +230,7 @@ try {
     ['timeout fires once with arguments and Window receiver', observed.result.timeoutOnce.timeoutDidFire && JSON.stringify(observed.result.timeoutOnce.calls) === '[["alpha",7,true]]'],
     ['timeout callback arguments are released after delivery', observed.result.timeoutOnce.retainedExtraArgsBeforeDelivery === 2 && observed.result.timeoutOnce.retainedTimerRecordsAfterDelivery === 0],
     ['timeout and interval cancellation share one namespace', !observed.result.crossCancelBothWays.callbackFired && observed.result.crossCancelBothWays.value === 0 && observed.result.crossCancelBothWays.retainedTimerRecords === 0],
+    ['a callback can cancel another pending timeout', JSON.stringify(observed.result.cancelOtherPending) === '["first"]'],
     ['interval self-cancellation releases its registration', observed.result.intervalSelfCancel.sequence.length === 1 && !observed.result.intervalSelfCancel.stillRegistered && !observed.result.intervalSelfCancel.schedulerStillRegistered],
     ['rAF host and guest IDs diverge', observed.result.rafIdsDiverged],
     ['cancelAnimationFrame maps independently', observed.result.rafCancelByGuestId.hostFrame === 1 && observed.result.rafCancelByGuestId.guest.length === 0],
@@ -209,9 +242,11 @@ try {
     ['multiple engines keep callback delivery isolated', observed.result.multipleEngines.local === 1 && observed.result.multipleEngines.peer === 1 && observed.result.multipleEngines.separateSchedulers],
     ['real host scheduler delivers into the QuickJS guest', observed.result.realScheduler === 'delivered'],
     ['navigation initiated from a timer callback tears down its old realm', observed.result.navigationFromCallback.replaced && observed.result.navigationFromCallback.oldRuntimeDisposed && observed.result.navigationFromCallback.oldTimerRecords === 0 && observed.result.navigationFromCallback.replacementExecuted && observed.result.navigationFromCallback.pendingHostTimers === 0],
+    ['destroy is idempotent and clears pending guest registrations', observed.result.destroyPendingWork.guestRecords === 0 && observed.result.destroyPendingWork.engineTimers === 0 && observed.result.destroyPendingWork.engineFrames === 0 && observed.result.destroyPendingWork.hostTimers === 0 && observed.result.destroyPendingWork.hostFrames === 0 && observed.result.destroyPendingWork.runtimeDisposed],
+    ['pinned Chromium oracle delivers timer arguments, receiver, and frame timestamp', chromiumOracle.timer.argument === 'chromium-argument' && chromiumOracle.timer.receiverIsWindow && chromiumOracle.frame.finiteTimestamp],
   ];
   const failed = checks.filter(([, ok]) => !ok);
-  console.log('JS1B_TIMER_LIFECYCLE ' + JSON.stringify({ passed: checks.length - failed.length, failed: failed.length, checks, observed }));
+  console.log('JS1B_TIMER_LIFECYCLE ' + JSON.stringify({ passed: checks.length - failed.length, failed: failed.length, checks, observed, chromiumOracle }));
   assert.equal(failed.length, 0, `${failed.length}/${checks.length} JS-1B lifecycle checks failed`);
 } finally {
   await browser.close();

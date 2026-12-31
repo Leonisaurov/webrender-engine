@@ -1,0 +1,71 @@
+{
+  "schemaVersion": 1,
+  "phase": "JS-1B",
+  "status": "focused production execution evidence; cumulative exact-candidate qualification pending",
+  "runtime": {
+    "engine": "Aurora RenderEngine with production ScriptRuntime and QuickJS WASM guest",
+    "chromium": "Chrome for Testing 158.0.8127.88",
+    "chromiumRevision": "1727472",
+    "chromiumArchiveSha256": "59e3b43f8b3aaa292238fbdcfb36a93127debd53e212510dcdc2cc8812b4b57e",
+    "productionLimitsPreserved": {
+      "memoryBytes": 268435456,
+      "stackBytes": 1048576,
+      "interruptBudgetMs": 2000
+    }
+  },
+  "beforeFix": {
+    "candidateSha": "bcb35fc3bd2e795aec8c18117a911b9f19dc5d51",
+    "runId": 52880499828,
+    "jobId": 163707753335,
+    "artifactId": 18294562422,
+    "result": "failed",
+    "observed": "QuickJSUseAfterFree: Lifetime not alive while the production guest timer sequence exercised an interval cancelling itself. The uncorrected runtime disposed the callback handle during its active guest invocation.",
+    "evidence": "https://github.com/Leonisaurov/webrender-engine/actions/runs/52880499828"
+  },
+  "afterFixRuns": [
+    {
+      "candidateSha": "bc03d67560e2288f777890a4e35c535e2176556c",
+      "runId": 52881143960,
+      "jobId": 163709894331,
+      "artifactId": 18294732379,
+      "passed": 10,
+      "failed": 0,
+      "evidence": "https://github.com/Leonisaurov/webrender-engine/actions/runs/52881143960"
+    },
+    {
+      "candidateSha": "ae359480741106d08601601f0cad149b07342991",
+      "runId": 52881474993,
+      "jobId": 163711010196,
+      "artifactId": 18294598728,
+      "passed": 16,
+      "failed": 0,
+      "evidence": "https://github.com/Leonisaurov/webrender-engine/actions/runs/52881474993"
+    }
+  ],
+  "focusedCases": [
+    "host and guest timer identifiers diverge without misdirecting cancellation",
+    "timeout callback executes exactly once with extra arguments and Window receiver",
+    "timeout and interval IDs share cancellation semantics in both directions",
+    "interval self-cancellation defers QuickJS handle release until return",
+    "a callback cancels another pending timeout",
+    "animation-frame IDs remain independent from timer IDs",
+    "animation-frame cancellation during frame delivery suppresses a later callback",
+    "a callback-scheduled animation frame runs on the next frame and receives its timestamp",
+    "a throwing timer callback still reaches its guest microtask checkpoint",
+    "document replacement removes pending old-document timers and frames",
+    "128 repeated timeout, interval and frame registrations/cancellations return all measured ownership counts to zero",
+    "two RenderEngine instances retain separate callback ownership",
+    "the real browser scheduler delivers a callback into the QuickJS guest",
+    "reload initiated from a guest timer callback disposes the old realm and pending work",
+    "idempotent engine destruction clears pending timers and frames",
+    "pinned Chromium native timer receiver, extra argument and frame timestamp oracle"
+  ],
+  "dynamicBoundaries": {
+    "actualQuickJsGuest": true,
+    "realScheduler": true,
+    "deterministicScheduler": true,
+    "pinnedChromiumOracle": true,
+    "test262OrWptCorpusExpanded": false,
+    "rssUsedAsLeakProof": false
+  }
+}
