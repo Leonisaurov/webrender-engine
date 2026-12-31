@@ -12,6 +12,27 @@ function refuse(reason:string,line=0):never{throw new Error('Perfil WebGL nativo
 export function hasWebGLProfile(program:JProgram):boolean{
  let context=false,operation=false;walk(program,x=>{if(x.k==='call'&&x.callee?.k==='member'&&!x.callee.computed){if(x.callee.prop?.v==='getContext'&&['webgl','webgl2','experimental-webgl'].includes(x.args[0]?.e?.v))context=true;if(glMethods.has(x.callee.prop?.v))operation=true;}});return context&&operation;
 }
+// A block function may be lowered only when its binding has no observables
+// outside that block, is never assigned, and has no uses before declaration.
+// Keep a separate lexical declaration for recursive capture. The original
+// source remains unchanged in the editor; this is an AST lowering.
+function lowerBlockFunctions(program:JProgram){
+ const candidates:{body:any[],index:number,stat:any}[]=[];
+ walk(program,node=>{if(node.k==='block'&&Array.isArray(node.body))node.body.forEach((stat:any,index:number)=>{if(stat.k==='fn')candidates.push({body:node.body,index,stat});});});
+ for(const candidate of candidates){
+  const {body,stat}=candidate,name=stat.name,index=body.indexOf(stat);if(index<0)refuse('Función de bloque no localizada.');
+  const permitted=new Set<object>();
+  for(const statement of body.slice(index))walk(statement,n=>permitted.add(n));
+  walk(program,n=>{
+   if(n.k==='name'&&n.name===name&&!permitted.has(n))refuse('Uso de función de bloque fuera de su alcance probado: '+name,n.line);
+   if(n.k==='fn'&&n.name===name&&n!==stat&&n!==stat.fn)refuse('Enlace de función de bloque ambiguo: '+name,n.line);
+   if(n.k==='decl')for(const d of n.decls)walk(d.id,p=>{if(p.k==='name'&&p.name===name)refuse('Declaración de función de bloque ambigua: '+name,n.line);});
+   if(n.k==='assign'&&n.target?.k==='name'&&n.target.name===name||n.k==='upd'&&n.e?.k==='name'&&n.e.name===name)refuse('Reasignación de función de bloque no admitida.',n.line);
+   if(n.k==='fn')for(const param of n.params??[])walk(param,p=>{if(p.k==='name'&&p.name===name)refuse('Parámetro de función de bloque ambiguo.',n.line);});
+  });
+  body.splice(index,1,{k:'decl',kind:'let',decls:[{id:{k:'name',name},init:null}],line:stat.line},{k:'expr',e:{k:'assign',op:'=',target:{k:'name',name,line:stat.line},value:stat.fn,line:stat.line},line:stat.line});
+ }
+}
 export function translateWebGL(program:JProgram){
  const binding=(p:any)=>{if(p?.k==='name'){if(globals.has(p.name)||p.name.startsWith('__Aurora')||p.name==='J')refuse('Nombre reservado: '+p.name);return;}if(p?.k==='arr'&&p.items.every((v:any)=>v?.k==='name')){p.items.forEach(binding);return;}refuse('Patrón de declaración fuera del perfil.');};
  walk(program,x=>{
@@ -33,6 +54,7 @@ export function translateWebGL(program:JProgram){
     if(x.callee?.k==='member'&&x.callee.prop?.v==='createElement'&&x.args[0]?.e?.v!=='canvas')refuse('Solo creación de canvas incluida.',x.line);
   }
  });
+ lowerBlockFunctions(program);
  const old=[...GLOBALES_JS],writes=new Set<object>();
  try{
    GLOBALES_JS.clear();globals.forEach(n=>GLOBALES_JS.add(n));

@@ -61,6 +61,8 @@ const RESERVADAS = new Set([
   "and", "break", "do", "else", "elseif", "end", "false", "for", "function", "goto",
   "if", "in", "local", "nil", "not", "or", "repeat", "return", "then", "true",
   "until", "while", "self",
+  // Lua primitives emitted by this compiler must not be shadowed by guest names.
+  "type", "error", "pcall", "table", "select",
 ]);
 
 /** Propiedades que en JavaScript son método y no deben leerse como valor. */
