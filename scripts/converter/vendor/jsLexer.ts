@@ -89,14 +89,18 @@ const isIdStart = (c: string) => /^[$_\p{ID_Start}]$/u.test(c);
 const isIdPart = (c: string) => /^[$_\u200c\u200d\p{ID_Continue}]$/u.test(c);
 const isDigit = (c: string) => c >= "0" && c <= "9";
 
+import type { SourceComment } from "./lexer.ts";
+
 class Lector {
   src: string;
   i = 0;
   line = 1;
   col = 1;
 
-  constructor(src: string) {
+  comments?: SourceComment[];
+  constructor(src: string, comments?: SourceComment[]) {
     this.src = src;
+    this.comments = comments;
   }
 
   peek(off = 0): string {
@@ -142,16 +146,22 @@ class Lector {
       }
       if (c === "/" && this.peek(1) === "/") {
         sep = true;
+        const line = this.line;
+        const start = this.i + 2;
         while (
           this.i < this.src.length && !esTerminadorLinea(this.peek())
         ) this.avanza();
+        this.comments?.push({ line, text: this.src.slice(start, this.i) });
         continue;
       }
       if (c === "/" && this.peek(1) === "*") {
         sep = true;
+        const line = this.line;
         this.avanza(2);
+        const start = this.i;
         for (;;) {
           if (this.peek() === "*" && this.peek(1) === "/") {
+            this.comments?.push({ line, text: this.src.slice(start, this.i) });
             this.avanza(2);
             break;
           }
@@ -451,8 +461,8 @@ function terminaOperando(t: Tok | null): boolean {
 }
 
 /** Tokeniza un fuente completo. El último token siempre es `eof`. */
-export function tokenizeJs(src: string): Tok[] {
-  const r = new Lector(src);
+export function tokenizeJs(src: string, comments?: SourceComment[]): Tok[] {
+  const r = new Lector(src, comments);
   const toks: Tok[] = [];
   let prev: Tok | null = null;
   for (;;) {

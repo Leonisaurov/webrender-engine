@@ -1,7 +1,7 @@
 name: Aurora Pages preview
 on:
   push:
-    branches: [preview/github-pages, preview/devtools-qualification, preview/converter-qualification, preview/native-lua-canvas-qualification, preview/canvas-converter-qualification]
+    branches: [preview/github-pages, preview/devtools-qualification, preview/converter-qualification, preview/native-lua-canvas-qualification, preview/canvas-converter-qualification, preview/readable-converter-qualification]
   workflow_dispatch:
 permissions:
   contents: read
@@ -66,12 +66,20 @@ jobs:
           node tests/pages-sunny-cluck-polish-smoke.mjs
           node tests/pages-converter-smoke.mjs
           node tests/pages-canvas-converter-smoke.mjs
+          node tests/pages-readable-converter-smoke.mjs
       - name: Retain exact Canvas conversion pixel evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: aurora-canvas-converter-evidence
           path: artifacts/canvas-converter
+          if-no-files-found: warn
+      - name: Retain readable conversion UI evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: aurora-readable-converter-evidence
+          path: artifacts/readable-converter
           if-no-files-found: warn
       - if: github.ref == 'refs/heads/preview/github-pages'
         uses: actions/upload-pages-artifact@v3

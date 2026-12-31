@@ -1,5 +1,6 @@
 // Browser-side compilation only; no dynamic eval or page execution.
 import {transpile} from './vendor/emit.ts';
+import {translateReadable} from './vendor/readable.ts';
 import {parse, type Expr, type Stat} from './vendor/parser.ts';
 import {parseJs, type JProgram} from './vendor/jsParser.ts';
 import {traducir} from './vendor/jsToLua.ts';
@@ -7,6 +8,7 @@ import {GLOBALES_JS, marcarAmbitos} from './vendor/jsScopes.ts';
 import {CANVAS_METHODS,CANVAS_PROPS} from '../../src/engine/graphics/lua-canvas2d-profile.ts';
 
 export type Language='lua'|'javascript';
+export type Strategy='fidelity'|'readable';
 export const SOURCE_LIMIT=32000, RESULT_LIMIT=100000;
 type HostKind='document'|'element'|'context'|'other';
 const canvasMethods=new Set(Object.keys(CANVAS_METHODS));
@@ -213,10 +215,21 @@ function checkJs(program:JProgram){
     return traducir(program).lua;
   }finally{GLOBALES_JS.clear();saved.forEach(n=>GLOBALES_JS.add(n));}
 }
-export function convert(source:string,from:Language):{code:string,language:Language,runtime:string}{
+export function convert(source:string,from:Language,strategy:Strategy='fidelity'):{code:string,language:Language,runtime:string,strategy:Strategy}{
   if(typeof source!=='string'||!source.trim())fail('Escribe código antes de convertir.');
   if(source.length>SOURCE_LIMIT)fail('La conversión experimental admite hasta 32.000 caracteres de código.');
   if(/<\/script\b/i.test(source))fail('No se admiten etiquetas de cierre de script dentro del editor.');
+  if(from!=='lua'&&from!=='javascript')fail('Lenguaje no admitido.');
+  if(strategy!=='fidelity'&&strategy!=='readable')fail('Modo de conversión no admitido.');
+  if(strategy==='readable'){
+    const result=translateReadable(source,from);
+    if(!result.ok){
+      const first=result.diagnostics[0];
+      fail('Modo legible: '+first.message+' Original intacto; puedes elegir Fidelidad.',first.line);
+    }
+    if(result.code.length>RESULT_LIMIT||/<\/script\b/i.test(result.code))fail('La salida no cabe en un script seguro de la vista.');
+    return {code:result.code,language:from==='lua'?'javascript':'lua',runtime:'plain',strategy};
+  }
   let code:string,language:Language,runtime:string;
   if(from==='lua'){
     checkLua(parse(source));
@@ -230,5 +243,5 @@ export function convert(source:string,from:Language):{code:string,language:Langu
     language='lua';runtime='seis-js-lua-v1';
   }else fail('Lenguaje no admitido.');
   if(code.length>RESULT_LIMIT||/<\/script\b/i.test(code))fail('La salida no cabe en un script seguro de la vista.');
-  return {code,language,runtime};
+  return {code,language,runtime,strategy};
 }

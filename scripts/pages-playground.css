@@ -73,3 +73,9 @@ body[data-aurora-playground="true"] .play-source textarea{display:none}
 #play-import{white-space:nowrap;flex-shrink:0}
 
 .play-converter{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:12px}.play-converter select{min-width:80px;padding:6px;border:1px solid #454359;border-radius:6px;color:#eee;background:#222233}.play-converter button{min-height:28px}.play-tabs button[hidden]{display:none}#play-convert-note{margin:0;line-height:1.25}
+
+/* Keep paired labels and native controls together even when the toolbar wraps. */
+.play-converter-field{display:inline-flex;align-items:center;gap:6px;min-width:0}
+.play-converter-field select{max-width:100%;color-scheme:dark}
+.play-converter select:focus-visible,.play-converter button:focus-visible{outline:2px solid #bcb5fc;outline-offset:2px}
+@media(pointer:coarse){.play-converter select,.play-converter button{min-height:48px;font-size:16px}}

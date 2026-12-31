@@ -82,9 +82,11 @@ const UNARY_PREC = 12;
 export class Parser {
   private tokens: Token[];
   private pos = 0;
+  private positions?: WeakMap<Stat, number>;
 
-  constructor(src: string) {
+  constructor(src: string, positions?: WeakMap<Stat, number>) {
     this.tokens = tokenize(src);
+    this.positions = positions;
   }
 
   private peek(offset = 0): Token {
@@ -152,12 +154,18 @@ export class Parser {
     const stats: Stat[] = [];
     for (;;) {
       if (this.isBlockEnd()) return stats;
+      const line = this.peek().line;
       if (this.check("return")) {
-        stats.push(this.parseReturn());
+        const stat = this.parseReturn();
+        this.positions?.set(stat, line);
+        stats.push(stat);
         return stats;
       }
       const stat = this.parseStatement();
-      if (stat) stats.push(stat);
+      if (stat) {
+        this.positions?.set(stat, line);
+        stats.push(stat);
+      }
     }
   }
 
