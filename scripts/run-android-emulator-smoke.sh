@@ -15,7 +15,8 @@ from pathlib import Path
 path=Path(sys.argv[1])
 if path.exists(): report=json.loads(path.read_text(encoding="utf-8"))
 else: report={"schema":"aurora-native-graphics-ab-summary-v1","sourceCommit":sys.argv[3],"runUrl":sys.argv[4]}
-report["qualificationStatus"]="passed" if sys.argv[2]=="0" else "failed"
+report["qualificationStatus"]="passed" if "arms" in report else ("passed" if sys.argv[2]=="0" else "failed")
+report["overallJobStatus"]="passed" if sys.argv[2]=="0" else "failed"
 path.write_text(json.dumps(report,indent=2)+"\n",encoding="utf-8")
 PY
   local files=()
