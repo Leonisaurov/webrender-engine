@@ -334,8 +334,11 @@ end)`});
  await page.evaluate(()=>document.querySelector('#play-draft-dialog button[value="cancel"]').click());
  await wait(()=>!document.getElementById('play-draft-dialog').open);
  assert.ok((await savedIds()).includes('custom-99993'),'Cancel keeps selected draft');
+ // Cancel, reopen and confirm within one task, before the old native close
+ // event is delivered. Only the explicitly confirmed request may be applied.
  await click('play-delete-draft');await wait(()=>document.getElementById('play-draft-dialog').open);
- await click('play-confirm-draft-delete');await wait(()=>document.getElementById('play-draft-status').textContent.includes('eliminó 1'));
+ await page.evaluate(()=>{const dialog=document.getElementById('play-draft-dialog');dialog.querySelector('button[value="cancel"]').click();if(dialog.open)throw new Error('Cancel did not close');document.getElementById('play-delete-draft').click();if(!dialog.open)throw new Error('Immediate reopen failed');document.getElementById('play-confirm-draft-delete').click();});
+ await wait(()=>document.getElementById('play-draft-status').textContent.includes('eliminó 1'));
  assert.ok(!(await savedIds()).includes('custom-99993'),'explicit confirmation removes only selected draft');
  await click('play-clean-drafts');await wait(()=>document.getElementById('play-draft-dialog').open);
  await click('play-confirm-draft-delete');await wait(()=>!JSON.parse(localStorage.getItem('aurora-playground-workspace-v2')).drafts.some(d=>d.id==='custom-99991'));

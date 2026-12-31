@@ -235,7 +235,7 @@ function updateDraftActions(){
   }
 }
 function confirmDraftRemoval(ids,message){
-  if(running||importing||converting||!ids.length)return;
+  if(running||importing||converting||draftDialog.open||!ids.length)return;
   // Keep an exact snapshot of the chosen IDs and code, not an index.
   pendingDraftRemoval=ids.map(id=>({id,code:normalized(drafts.find(d=>d.id===id).code)}));
   draftMessage.textContent=message;
@@ -516,10 +516,19 @@ cleanDraftsButton.addEventListener('click',()=>{
   const ids=duplicateDraftIds();
   confirmDraftRemoval(ids,'¿Eliminar '+ids.length+' copias convertidas idénticas? Se conserva una de cada grupo, el borrador activo y todas las versiones distintas.');
 });
-draftDialog.addEventListener('close',()=>{
-  const accepted=draftDialog.returnValue==='delete',request=pendingDraftRemoval;
-  pendingDraftRemoval=null;draftDialog.returnValue='';
+// Native dialog close events are queued. Capture the submitter and its
+// request synchronously so an earlier Cancel cannot consume a reopened dialog.
+draftDialog.querySelector('form').addEventListener('submit',event=>{
+  event.preventDefault();
+  if(!draftDialog.open)return;
+  const accepted=event.submitter?.value==='delete',request=pendingDraftRemoval;
+  pendingDraftRemoval=null;
+  draftDialog.close(accepted?'delete':'cancel');
   if(accepted)applyDraftRemoval(request);
+});
+draftDialog.addEventListener('cancel',()=>{pendingDraftRemoval=null;});
+draftDialog.addEventListener('close',()=>{
+  if(!draftDialog.open){pendingDraftRemoval=null;draftDialog.returnValue='';}
 });
 document.getElementById('play-load-example').addEventListener('click',()=>{
   if(running||importing||converting)return;
