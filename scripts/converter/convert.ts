@@ -18,7 +18,8 @@ const docMethods=new Set(['getElementById','querySelector']);
 const attrPattern=/^(?:id|class|title|width|height|data-[\w-]+|aria-[\w-]+)$/i;
 const unsupported=new Set(['fetch','XMLHttpRequest','WebSocket','setTimeout','setInterval','clearTimeout','clearInterval','requestAnimationFrame','cancelAnimationFrame','document.createElement','eval','Function','globalThis','window','navigator','location','localStorage','sessionStorage','require','load','loadfile','dofile','os','io','debug','package','coroutine','task','web','_G','_ENV','Promise']);
 const luaGlobals=new Set(['document','print','tostring','tonumber','type','assert','error','math','string','table','utf8','pairs','ipairs','next','select']);
-const jsGlobals=new Set(['document','console','Math','JSON','Object','Array','String','Number','Boolean','Map','Set','Error','TypeError','RangeError','ReferenceError','parseInt','parseFloat','isNaN','isFinite','Infinity','NaN']);
+const jsAsyncGlobals=new Set(['Promise','queueMicrotask','fetch','setTimeout','setInterval','clearTimeout','clearInterval']);
+const jsGlobals=new Set(['document','console','Math','JSON','Object','Array','String','Number','Boolean','Map','Set','Error','TypeError','RangeError','ReferenceError','parseInt','parseFloat','isNaN','isFinite','Infinity','NaN',...jsAsyncGlobals]);
 class ConversionError extends Error {
   constructor(message:string,line=0){super(message+(line?' (línea '+line+')':''));this.name='ConversionError';}
 }
@@ -44,7 +45,7 @@ function validateHostCall(kind:HostKind,method:string,args:any[],line:number,lua
   if(method==='addEventListener'){
     const name=lua?literalLua(args[0]):args[0]?.k==='str'?args[0].v:null;
     const fn=args[1];
-    if(args.length!==2||name!=='click'||fn?.k!==(lua?'func':'fn')||fn.params.length||(!lua&&(fn.async||fn.generator||fn.usaThis||fn.usaArguments))||(lua&&fn.vararg))
+    if(args.length!==2||name!=='click'||fn?.k!==(lua?'func':'fn')||fn.params.length||(!lua&&(fn.generator||fn.usaThis||fn.usaArguments))||(lua&&fn.vararg))
       fail('Solo se convierte addEventListener("click", función sin parámetros), sin opciones',line);
   }
   if(method==='getAttribute'||method==='setAttribute'){
@@ -164,6 +165,10 @@ function checkJs(program:JProgram){
         declared.add(n);const kind=kindExpr(d.init);if(kind!=='other'){if(hostKinds.has(n)&&hostKinds.get(n)!==kind)fail('Alias DOM/Canvas ambiguo: '+n,x.line);hostKinds.set(n,kind);}
       }
     }
+    if(x.k==='try'&&x.handler?.param){
+      if(x.handler.param.k!=='name'||unsupported.has(x.handler.param.name))fail('Parámetro catch no incluido en el perfil',x.line);
+      declared.add(x.handler.param.name);
+    }
     if(x.k==='fn'){
       const f=x.fn||x;
       if(f.name){if(unsupported.has(f.name))fail('Nombre reservado en el perfil: '+f.name,f.line);declared.add(f.name);}
@@ -171,13 +176,13 @@ function checkJs(program:JProgram){
       for(const p of f.params||[]){if(p.name==='document'||unsupported.has(p.name))fail('Nombre reservado en el perfil: '+p.name,f.line);declared.add(p.name);}
     }
   });
-  const allowed=new Set(['decl','expr','block','if','while','dowhile','for','forof','forin','return','break','continue','fn','empty','name','num','str','tmpl','bool','arr','obj','member','call','un','bin','logic','cond','assign','upd','seq','paren']);
+  const allowed=new Set(['decl','expr','block','if','while','dowhile','for','forof','forin','return','break','continue','fn','empty','name','num','str','tmpl','bool','arr','obj','member','call','un','bin','logic','cond','assign','upd','seq','paren','try','throw','new','null']);
   scan(program,x=>{
     if(!x.k)return;
     if(!allowed.has(x.k))fail('Construcción JavaScript fuera del perfil: '+x.k,x.line);
-    if(x.k==='name'&&unsupported.has(x.name))fail('API JavaScript no convertible: '+x.name,x.line);
+    if(x.k==='name'&&unsupported.has(x.name)&&!jsAsyncGlobals.has(x.name))fail('API JavaScript no convertible: '+x.name,x.line);
     if(x.k==='name'&&!declared.has(x.name)&&!jsGlobals.has(x.name))fail('Global JavaScript no convertible: '+x.name,x.line);
-    if(x.k==='fn'&&(x.async||x.generator||x.usaThis||x.usaArguments))fail('Funciones async, generadores, this o arguments no incluidos',x.line);
+    if(x.k==='fn'&&(x.generator||x.usaThis||x.usaArguments))fail('Generadores, this o arguments no incluidos',x.line);
     if(x.k==='str'&&/[\uD800-\uDFFF]/.test(x.v))fail('Cadenas UTF-16 con sustitutos fuera del perfil',x.line);
     if(x.k==='tmpl'&&x.parts?.some((p:any)=>typeof p.s==='string'&&/[\uD800-\uDFFF]/.test(p.s)))fail('Plantillas UTF-16 con sustitutos fuera del perfil',x.line);
     if(x.k==='member'&&kindExpr(x.obj)!=='other'){
@@ -199,7 +204,8 @@ function checkJs(program:JProgram){
       if(target?.k==='name'&&(!declared.has(target.name)||hostKinds.has(target.name)))fail('Reasignación global o de nodo DOM no incluida: '+target.name,x.line);
       if(target?.k==='member'&&kindExpr(target.obj)!=='other'&&!hostProperty(kindExpr(target.obj),target.prop?.v))fail('Propiedad DOM no editable',x.line);
     }
-    if(x.k==='new'||x.k==='this'||x.k==='super')fail('Construcción JavaScript no incluida',x.line);
+    if(x.k==='new'&&(x.callee?.k!=='name'||!['Promise','Error','TypeError','RangeError','ReferenceError'].includes(x.callee.name)))fail('Constructor JavaScript no incluido',x.line);
+    if(x.k==='this'||x.k==='super')fail('Construcción JavaScript no incluida',x.line);
   });
   // A Worker owns this one conversion, so the restricted global set cannot leak
   // to a different document or the original transpiler. Restore nevertheless.
@@ -210,7 +216,7 @@ function checkJs(program:JProgram){
     for(const [node,mark] of marks){
       if(mark==='noDeclerada')fail('Global JavaScript no convertible: '+(node as any).name,(node as any).line);
     }
-    return traducir(program).lua;
+    return traducir(program,{hostAsync:true});
   }finally{GLOBALES_JS.clear();saved.forEach(n=>GLOBALES_JS.add(n));}
 }
 export function convert(source:string,from:Language):{code:string,language:Language,runtime:string}{
@@ -226,8 +232,9 @@ export function convert(source:string,from:Language):{code:string,language:Langu
     code='// Generado por Seis tonos · necesita el runtime LuaHost de Aurora.\n(()=>{\n'+output.replace(signature,'function main(')+'\n__AuroraConvertedLuaRun(main);\n})();\n';
     language='javascript';runtime='seis-lua-js-v1';
   }else if(from==='javascript'){
-    code='-- Generado por Seis tonos · necesita el prelude J de Aurora.\n'+checkJs(parseJs(source));
-    language='lua';runtime='seis-js-lua-v1';
+    const result=checkJs(parseJs(source));
+    code='-- Generado por Seis tonos · necesita el prelude J de Aurora.\n'+(result.requiereAsync?'J.installAuroraAsyncHost()\n':'')+result.lua;
+    language='lua';runtime=result.requiereAsync?'seis-js-lua-async-v1':'seis-js-lua-v1';
   }else fail('Lenguaje no admitido.');
   if(code.length>RESULT_LIMIT||/<\/script\b/i.test(code))fail('La salida no cabe en un script seguro de la vista.');
   return {code,language,runtime};

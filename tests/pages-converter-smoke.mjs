@@ -45,6 +45,16 @@ try{
  await guestClick('run');await wait(()=>window.__ENGINE__?.document?.getElementById('count')?.textContent==='count:1');await guestClick('run');await wait(()=>window.__ENGINE__?.document?.getElementById('count')?.textContent==='count:2');
  assert.equal((await state()).errors.length,0);assert.match((await state()).console,/20\s+42/);console.log('CONVERTER_JS_TO_NATIVE_LUA_DOM_OK');
  await choose('play-example',jsOriginal.selection);await click('play-load-example');await wait(()=>document.getElementById('play-state').textContent.includes('pulsa Ejecutar'));assert.equal((await state()).javascript,jsOriginal.javascript);
- await setFields({javascript:'async function f(){await 1;}'});const before=await state();await click('play-convert');await wait(()=>!document.getElementById('play-convert').disabled&&document.getElementById('play-state').textContent!=='Convirtiendo…');const after=await state();assert.equal(after.selection,before.selection);assert.equal(after.javascript,before.javascript);assert.equal(after.language,'javascript');assert.deepEqual(after.mode,{lua:false,javascript:false});
+ // New qualified single-direction capability: JS async becomes native Lua with real host scheduling.
+ await setFields({html:'<button id="async-go">Go</button><p id="async-out">pending</p>',css:'button{padding:15px}',javascript:'document.getElementById("async-go").addEventListener("click",async function(){await new Promise(resolve=>setTimeout(resolve,20));document.getElementById("async-out").textContent="resolved";});'});
+ const asyncSource=await state();await click('play-convert');
+ await wait(()=>!document.getElementById('play-run').disabled&&document.getElementById('play-state').textContent.includes('pulsa Ejecutar'));
+ const asyncConverted=await state();assert.equal(asyncConverted.language,'lua');assert.notEqual(asyncConverted.selection,asyncSource.selection);
+ assert.deepEqual(asyncConverted.mode,{lua:false,javascript:false});assert.match(asyncConverted.lua,/J.installAuroraAsyncHost/);
+ await click('play-run');await wait(()=>window.__ENGINE__?.luaRuntime&&document.getElementById('play-state').textContent.startsWith('Listo'));await guestClick('async-go');await wait(()=>window.__ENGINE__?.document?.getElementById('async-out')?.textContent==='resolved');
+ assert.equal((await state()).errors.length,0);console.log('CONVERTER_JS_ASYNC_TO_NATIVE_LUA_OK');
+ await choose('play-example',asyncSource.selection);await click('play-load-example');await wait(()=>document.getElementById('play-state').textContent.includes('pulsa Ejecutar'));
+ assert.equal((await state()).javascript,asyncSource.javascript);
+ await setFields({javascript:'async function* f(){yield 1;}'});const before=await state();await click('play-convert');await wait(()=>!document.getElementById('play-convert').disabled&&document.getElementById('play-state').textContent!=='Convirtiendo…');const after=await state();assert.equal(after.selection,before.selection);assert.equal(after.javascript,before.javascript);assert.equal(after.language,'javascript');assert.deepEqual(after.mode,{lua:false,javascript:false});
  await choose('play-example','runes');await click('play-load-example');await wait(()=>window.__ENGINE__?.document?.getElementById('rune')?.getAttribute('data-ready')==='yes');assert.deepEqual((await state()).mode,{lua:true,javascript:false});console.log('CONVERTER_SOURCE_PRESERVATION_REFUSAL_AND_POLICY_OK');
 }finally{await browser?.close();server.kill();await rm(root,{recursive:true,force:true});}

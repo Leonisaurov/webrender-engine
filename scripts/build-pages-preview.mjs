@@ -151,6 +151,7 @@ const luaMethods='{'+Object.entries(canvasProfile.CANVAS_METHODS).map(([name,spe
 const luaProps='{'+Object.entries(canvasProfile.CANVAS_PROPS).map(([name,type])=>'['+JSON.stringify(name)+']='+JSON.stringify(type)).join(',')+'}';
 const luaAdapter=(await readFile('scripts/converter/guest-lua-adapter.lua','utf8')).replace('__AURORA_CANVAS_METHODS',luaMethods).replace('__AURORA_CANVAS_PROPS',luaProps);
 await writeFile('dist/assets/pages-converter-guest.lua','--[[\n'+converterLicense+'\n]]\n'+(await readFile('scripts/converter/vendor/jsrt.lua','utf8'))+'\n'+luaAdapter);
+await writeFile('dist/assets/pages-converter-guest.async.lua','--[[\n'+converterLicense+'\n]]\n'+(await readFile('scripts/converter/vendor/jsrt.lua','utf8'))+'\n'+(await readFile('scripts/converter/vendor/jsrt-async.lua','utf8'))+'\n'+(await readFile('scripts/converter/vendor/jsrt-aurora-host.lua','utf8'))+'\n'+luaAdapter);
 await cp('scripts/converter/vendor/LICENSE','dist/assets/seis-tonos-converter-LICENSE.txt');
 async function rewrite(dir) {
   for (const entry of await readdir(dir, { withFileTypes: true })) {

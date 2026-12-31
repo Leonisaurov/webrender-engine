@@ -36,7 +36,7 @@ type StylesheetReplacementOptions = {
 };
 import { isFocusable } from './events/events';
 import { measureText, TextBackend } from './text/metrics';
-import { SchedulerBackend, webSchedulerBackend } from './scheduler';
+import { SchedulerBackend, webSchedulerBackend, PlatformMicrotaskQueue } from './scheduler';
 import { NetworkBackend, browserFetchNetworkBackend, networkResponseOk, networkResponseText } from './network';
 import { MediaController } from './media/controller';
 import type { MediaBackendFactory } from './media/backend';
@@ -536,6 +536,7 @@ export class RenderEngine {
   scriptRuntime: EngineScriptRuntime | null = null;
   private scriptRuntimeInitialization: Promise<EngineScriptRuntime | null> | null = null;
   private documentGeneration = 0;
+  private readonly platformMicrotasks = new PlatformMicrotaskQueue();
   /** Classic script currently being evaluated, exposed to guest DOM bindings. */
   currentScript: Element | null = null;
   private reportingError = false;
@@ -589,7 +590,7 @@ export class RenderEngine {
   private lastScrollStateQuerySignature: string | null = null;
   private rafCallbacks = new Map<number, (t: number) => void>();
   private rafSeq = 1;
-  private timers = new Map<number, any>();
+  private timers = new Map<number, { kind: 'timeout' | 'interval'; handle: unknown }>();
   private timerSeq = 1;
   private smoothScroll: { fromY: number; toY: number; fromX: number; toX: number; start: number; duration: number } | null = null;
   private smoothElementScrolls = new Map<Element, { fromY: number; toY: number; fromX: number; toX: number; start: number; duration: number }>();
@@ -928,6 +929,7 @@ export class RenderEngine {
 
   async loadDocument(html: string, url: string = 'about:blank', options: { signal?: AbortSignal } = {}): Promise<void> {
     this.documentGeneration++;
+    this.platformMicrotasks.advanceGeneration();
     this.scriptRuntimeInitialization = null;
     // Restore only UA declarations edited in the prior document's DevTools.
     for (const [rule, original] of this.inspectorUaOriginals) rule.declarations.splice(0, rule.declarations.length, ...original);
@@ -2413,9 +2415,14 @@ export class RenderEngine {
     const hadRaf = this.rafCallbacks.size > 0;
     if (hadRaf) this.backdropRevision++;
     // callbacks rAF
-    const rafs = [...this.rafCallbacks.entries()];
-    this.rafCallbacks.clear();
-    for (const [, fn] of rafs) {
+    const rafIds = [...this.rafCallbacks.keys()];
+    for (const id of rafIds) {
+      const fn = this.rafCallbacks.get(id);
+      if (!fn) continue;
+      // Re-check the live registry before each invocation so an earlier
+      // callback can cancel later work in this same frame. New callbacks are
+      // absent from this frame's ID snapshot and run on the next tick.
+      this.rafCallbacks.delete(id);
       try { fn(t); } catch (err: any) { this.reportError(err, 'rAF'); }
     }
 
@@ -3136,6 +3143,12 @@ export class RenderEngine {
   // -----------------------------------------------------------------------
   // Timers / rAF (API para el runtime JS)
   // -----------------------------------------------------------------------
+  enqueuePlatformMicrotask(callback: () => void, owner?: object, onDiscard?: () => void): boolean {
+    return this.platformMicrotasks.enqueue(callback, { owner, onDiscard });
+  }
+  cancelPlatformMicrotasks(owner: object): void {
+    this.platformMicrotasks.cancelOwner(owner);
+  }
   scheduleTimeout(fn: () => void, ms: number): number {
     const id = this.timerSeq++;
     const handle = this.scheduler.setTimeout(() => {
@@ -3143,7 +3156,7 @@ export class RenderEngine {
       this.timers.delete(id);
       fn();
     }, ms);
-    this.timers.set(id, handle);
+    this.timers.set(id, { kind: 'timeout', handle });
     return id;
   }
   scheduleInterval(fn: () => void, ms: number): number {
@@ -3151,14 +3164,14 @@ export class RenderEngine {
     const handle = this.scheduler.setInterval(() => {
       if (this.timers.has(id)) fn();
     }, ms);
-    this.timers.set(id, handle);
+    this.timers.set(id, { kind: 'interval', handle });
     return id;
   }
   clearTimer(id: number) {
-    const handle = this.timers.get(id);
-    if (handle !== undefined) {
-      this.scheduler.clearTimeout(handle);
-      this.scheduler.clearInterval(handle);
+    const record = this.timers.get(id);
+    if (record) {
+      if (record.kind === 'timeout') this.scheduler.clearTimeout(record.handle);
+      else this.scheduler.clearInterval(record.handle);
       this.timers.delete(id);
     }
   }
@@ -3365,6 +3378,7 @@ export class RenderEngine {
 
   destroy() {
     this.documentGeneration++;
+    this.platformMicrotasks.dispose();
     this.scriptRuntimeInitialization = null;
     this.media.clear();
     this.running = false;
@@ -3372,9 +3386,9 @@ export class RenderEngine {
       this.scheduler.cancelFrame(this.frameHandle);
       this.frameHandle = null;
     }
-    for (const handle of this.timers.values()) {
-      this.scheduler.clearTimeout(handle);
-      this.scheduler.clearInterval(handle);
+    for (const record of this.timers.values()) {
+      if (record.kind === 'timeout') this.scheduler.clearTimeout(record.handle);
+      else this.scheduler.clearInterval(record.handle);
     }
     this.timers.clear();
     this.rafCallbacks.clear();

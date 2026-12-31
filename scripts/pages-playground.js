@@ -183,7 +183,7 @@ print("Constelaciones listas")`}
 const languages=Object.keys(fields);
 function normalized(data){return {html:data.html,css:data.css,lua:data.lua??'',javascript:data.javascript??'',language:data.language??'lua',runtime:data.runtime??'plain'};}
 function values(){return {...Object.fromEntries(languages.map(k=>[k,fields[k].value])),language:projectLanguage,runtime:projectRuntime};}
-const validCode=data=>{if(!data)return false;const n=normalized(data);return languages.every(k=>typeof n[k]==='string'&&n[k].length<=100000)&&['lua','javascript'].includes(n.language)&&(n.runtime==='plain'||n.runtime===(n.language==='lua'?'jsrt':'luahost'));};
+const validCode=data=>{if(!data)return false;const n=normalized(data);return languages.every(k=>typeof n[k]==='string'&&n[k].length<=100000)&&['lua','javascript'].includes(n.language)&&(n.runtime==='plain'||(n.language==='lua'?['jsrt','jsrt-async'].includes(n.runtime):n.runtime==='luahost'));};
 const sameCode=(a,b)=>!!a&&!!b&&[...languages,'language','runtime'].every(k=>normalized(a)[k]===normalized(b)[k]);
 const ownExample=id=>Object.prototype.hasOwnProperty.call(examples,id);
 let drafts=[];
@@ -264,7 +264,7 @@ function updateProjectControls(){
   for(const lang of ['lua','javascript'])document.getElementById('play-tab-'+lang).hidden=lang!==projectLanguage;
   convertButton.textContent='Convertir a '+(projectLanguage==='lua'?'JavaScript':'Lua');
   convertButton.disabled=converting||running||importing||projectRuntime!=='plain';
-  convertNote.textContent=projectRuntime==='plain'?'Conversión experimental: lógica, DOM básico y Canvas 2D (dibujo escalar). APIs no admitidas generan diagnóstico.':('Código generado · necesita '+(projectRuntime==='jsrt'?'JSRT Lua':'LuaHost JS')+' (incluido al ejecutar/exportar).');
+  convertNote.textContent=projectRuntime==='plain'?'Conversión experimental: lógica, DOM básico, Canvas 2D y JS→Lua async/timers/fetch (limitado). API no admitida: diagnóstico.':('Código generado · necesita '+(projectRuntime==='jsrt-async'?'JSRT Lua async':projectRuntime==='jsrt'?'JSRT Lua':'LuaHost JS')+' (incluido al ejecutar/exportar).');
   if(document.querySelector('.play-tabs [aria-selected="true"][hidden]'))setTab(projectLanguage);
 }
 function setValues(data){
@@ -284,7 +284,7 @@ async function compose(execute=true,code=values()) {
   let scripts='',prelude='';
   if(execute){
     if(runtime!=='plain'){
-      const response=await fetch(asset('pages-converter-guest.'+(runtime==='jsrt'?'lua':'js')));
+      const response=await fetch(asset('pages-converter-guest.'+(runtime==='jsrt-async'?'async.lua':runtime==='jsrt'?'lua':'js')));
       if(!response.ok)throw new Error('No se pudo cargar el adaptador de conversión.');
       prelude=await response.text();
       if(prelude.length>500000||/<\/script\b/i.test(prelude))throw new Error('Adaptador de conversión inválido.');
@@ -329,7 +329,7 @@ async function convertProject(){
     if(!result?.ok)throw new Error(result?.message||'No se pudo convertir.');
     if(active!==slot||!sameCode(values(),source))throw new Error('El proyecto cambió durante la conversión; vuelve a intentarlo.');
     const language=source.language==='lua'?'javascript':'lua';
-    const code={html:source.html,css:source.css,lua:'',javascript:'',language,runtime:language==='lua'?'jsrt':'luahost',[language]:result.code};
+    const code={html:source.html,css:source.css,lua:'',javascript:'',language,runtime:language==='lua'?(result.runtime==='seis-js-lua-async-v1'?'jsrt-async':'jsrt'):'luahost',[language]:result.code};
     if(!validCode(code))throw new Error('Código generado excede el límite del editor.');
     active=addDraft(code,(selection.selectedOptions[0]?.textContent||'Proyecto')+' · '+(language==='lua'?'Lua':'JS')+' convertido').id;
     setValues(code);refreshPicker();save();setTab(language,true);
