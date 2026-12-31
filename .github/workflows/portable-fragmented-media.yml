@@ -26,6 +26,13 @@ jobs:
           bash tests/generate-media-fixtures.sh
           node tests/media-fragmented-iso-bmff.mjs
           node tests/media-fragmented-timeline.mjs
+          node tests/media-fragmented-avc-decode.mjs
+      - name: Decode adaptive AVC through WebCodecs without MediaSource
+        run: |
+          set -euo pipefail
+          export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
+          test -n "$CHROMIUM_PATH"
+          node tests/media-portable-avc-browser.mjs
       - if: always()
         uses: actions/upload-artifact@v4
         with:
