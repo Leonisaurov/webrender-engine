@@ -180,6 +180,12 @@ final class AuroraNativePageLoader implements AutoCloseable {
                 String json = evaluation == null
                         ? runtime.evaluateAwaitingPromise(expression, "load.html.js", EVALUATION_BUDGET_MS)
                         : binaryTransport ? null : (String) evaluation.value;
+                if (graphicsMeasured && !binaryTransport
+                        && (json == null || !json.trim().startsWith("{\"__auroraGraphicsFrame\""))) {
+                    String prefix = json == null ? "null" : json.substring(0, Math.min(96, json.length()));
+                    throw new IllegalStateException("Measured JSON mode " + frameOutputMode
+                            + " returned no correlated frame envelope; payloadPrefix=" + prefix);
+                }
                 if (evaluation != null) {
                     bridgeStarted = evaluation.javaCallStartNs;
                     bridgeEnded = evaluation.javaReceiptNs;
