@@ -4,6 +4,8 @@ const canvas = document.getElementById('document-canvas');
 const frame = document.getElementById('reference-frame');
 const divider = document.getElementById('comparison-divider');
 const toolbar = document.getElementById('comparison-toolbar');
+const stage = document.getElementById('stage');
+const caption = stage.querySelector('.stage-caption');
 const note = document.getElementById('comparison-note');
 const status = document.getElementById('comparison-scroll-status');
 const build = status?.dataset.build || '';
@@ -49,6 +51,34 @@ function wheelDelta(event, height) {
   const factor=event.deltaMode===1 ? 33 : event.deltaMode===2 ? height : 1;
   return [event.deltaX*factor,event.deltaY*factor];
 }
+// The renderer owns panning only on its display surface. A single finger
+// becomes a pan after a small movement threshold, preserving taps and
+// honoring cancelled guest gestures/resize interactions. Multi-touch is
+// intentionally left alone; trusted reference-only iframes retain native input.
+function bindTouchPan(target, allow, move, blocked=()=>false) {
+  let touch=null;
+  const start=event=>{
+    touch=null;
+    if(!allow(event)||event.defaultPrevented||blocked()||event.touches.length!==1)return;
+    const t=event.touches[0];touch={id:t.identifier,x:t.clientX,y:t.clientY,moved:false};
+  };
+  const pan=event=>{
+    if(!touch)return;
+    if(event.defaultPrevented||blocked()||event.touches.length!==1){touch=null;return;}
+    const t=event.touches[0];if(t.identifier!==touch.id){touch=null;return;}
+    const dx=touch.x-t.clientX,dy=touch.y-t.clientY;
+    if(!touch.moved&&Math.hypot(dx,dy)<5)return;
+    touch.moved=true;touch.x=t.clientX;touch.y=t.clientY;
+    if(event.cancelable)event.preventDefault();
+    move(dx,dy,t);
+  };
+  const end=()=>{touch=null;};
+  target.addEventListener('touchstart',start,{passive:true});
+  target.addEventListener('touchmove',pan,{passive:false});
+  target.addEventListener('touchend',end,{passive:true});
+  target.addEventListener('touchcancel',end,{passive:true});
+  return ()=>{target.removeEventListener('touchstart',start);target.removeEventListener('touchmove',pan);target.removeEventListener('touchend',end);target.removeEventListener('touchcancel',end);};
+}
 function bindNativeFrame() {
   unbindNativeFrame?.();unbindNativeFrame=null;nativeBound=false;
   if (!trusted && !staticSnapshot) return;
@@ -71,20 +101,41 @@ function bindNativeFrame() {
     // Snapshots never run child scripts. In comparison mode the parent receives
     // wheel input over their visible region and controls the document directly.
     if (!staticSnapshot) win.addEventListener('wheel',wheel,{passive:false,capture:true});
+    const unbindTouch=staticSnapshot?()=>{}:bindTouchPan(win,()=>linked(),(dx,dy)=>applyDelta(dx,dy,'Referencia'));
     win.addEventListener('scroll',scroll,{passive:true});
     nativeBound=true;referenceY=win.scrollY;
-    unbindNativeFrame=()=>{try{win.removeEventListener('wheel',wheel,true);win.removeEventListener('scroll',scroll);}catch{}};
+    unbindNativeFrame=()=>{try{win.removeEventListener('wheel',wheel,true);win.removeEventListener('scroll',scroll);unbindTouch();}catch{}};
   }catch{}
 }
 
+// Fit the two *presentations*, not the document viewports. The iframe retains
+// the same CSS viewport as Aurora; both surfaces receive one identical scale.
+// The stage's toolbar/caption are reserved before the height is calculated.
 function resizeReference() {
-  const width = parseFloat(canvas.style.width) || canvas.getBoundingClientRect().width;
-  const height = parseFloat(canvas.style.height) || canvas.getBoundingClientRect().height;
-  frame.style.width = width + 'px';
-  frame.style.height = height + 'px';
-  wrap.style.setProperty('--reference-width', width + 'px');
+  const viewport=engine?.viewport;
+  if(!viewport || viewport.width<=0 || viewport.height<=0) return;
+  const {width,height}=viewport;
+  const cs=getComputedStyle(stage);
+  const outerHeight=el=>{
+    if(!el)return 0;
+    const style=getComputedStyle(el);
+    return el.getBoundingClientRect().height+(parseFloat(style.marginTop)||0)+(parseFloat(style.marginBottom)||0);
+  };
+  const availableWidth=Math.max(1,stage.clientWidth-(parseFloat(cs.paddingLeft)||0)-(parseFloat(cs.paddingRight)||0)-1);
+  const availableHeight=Math.max(1,stage.clientHeight-(parseFloat(cs.paddingTop)||0)-(parseFloat(cs.paddingBottom)||0)-outerHeight(toolbar)-outerHeight(caption)-1);
+  const columns=mode==='side'?2:1;
+  const gap=columns===2?Math.min(16,availableWidth/10):0;
+  const scale=Math.min(1,(availableWidth-gap)/(columns*width),availableHeight/height);
+  const displayedWidth=width*scale,displayedHeight=height*scale;
+  const set=(element,name,value)=>{if(element.style.getPropertyValue(name)!==value)element.style.setProperty(name,value);};
+  set(canvas,'width',width+'px');set(canvas,'height',height+'px');
+  set(frame,'width',width+'px');set(frame,'height',height+'px');
+  set(wrap,'width',(columns*displayedWidth+gap)+'px');set(wrap,'height',displayedHeight+'px');
+  set(wrap,'--comparison-scale',String(scale));
+  set(wrap,'--comparison-frame-left',(displayedWidth+gap)+'px');
 }
-new ResizeObserver(resizeReference).observe(canvas);
+const geometryObserver=new ResizeObserver(resizeReference);
+for (const el of [stage,toolbar,caption,canvas]) if(el)geometryObserver.observe(el);
 function setPosition(value) {
   position = Math.max(0, Math.min(100, Math.round(value)));
   wrap.style.setProperty('--comparison-position', position + '%');
@@ -197,6 +248,21 @@ wrap.addEventListener('wheel', event => {
   }
   applyDelta(...wheelDelta(event,engine.viewport.height),source);
 }, { passive: false, capture: true });
+let guestTouchCancelled=false;
+wrap.addEventListener('pointerdown',event=>{if(event.pointerType==='touch'&&event.isPrimary)guestTouchCancelled=event.defaultPrevented;});
+wrap.addEventListener('pointermove',event=>{if(event.pointerType==='touch'&&event.defaultPrevented)guestTouchCancelled=true;});
+bindTouchPan(wrap,event=>!!engine && mode!=='reference' && !event.target.closest?.('#comparison-divider'),
+  (dx,dy,touch)=>{
+    const rect=canvas.getBoundingClientRect();
+    if(rect.width<=0||rect.height<=0)return;
+    const kx=engine.viewport.width/rect.width,ky=engine.viewport.height/rect.height;
+    if(linked()){
+      const r=frame.getBoundingClientRect();
+      const onReference=staticSnapshot&&frameReady&&touch.clientX>=r.left&&touch.clientX<r.right&&
+        touch.clientY>=r.top&&touch.clientY<r.bottom&&(mode==='side'||touch.clientX>=r.left+r.width*position/100);
+      applyDelta(dx*kx,dy*ky,onReference?'Referencia':'Aurora');
+    }else if(mode==='aurora') engine.scrollAt((touch.clientX-rect.left)*kx,(touch.clientY-rect.top)*ky,dx*kx,dy*ky);
+  },()=>guestTouchCancelled);
 divider.addEventListener('keydown', event => {
   const step=event.shiftKey?10:2;
   if(event.key==='ArrowLeft')setPosition(position-step);
@@ -210,7 +276,8 @@ let tries=0;
 function bindEngine() {
   engine=window.__ENGINE__;
   if (!engine) { if (++tries < 300) requestAnimationFrame(bindEngine); return; }
-  engine.on('ready', () => { if (mode!=='aurora') syncDocument(); });
+  resizeReference();
+  engine.on('ready', () => { resizeReference(); if (mode!=='aurora') syncDocument(); });
   engine.on('painted', () => { if (mode!=='aurora') syncScroll(); });
   if(mode!=='aurora') syncDocument();
 }
