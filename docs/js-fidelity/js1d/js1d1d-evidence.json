@@ -11,7 +11,7 @@
   },
   "revisions": {
     "executableCandidate": "eb6be7e6514ee61b053595b3e02de617cec94d05",
-    "documentarySuccessor": "b1cc9be6",
+    "documentarySuccessor": "b1cc9be6560fd2e049597f8c3aa32ecbddaede16",
     "pullRequest": {
       "number": 9,
       "state": "open",
