@@ -49,8 +49,9 @@ try {
     const shorthandReads = Object.fromEntries(['background','background-image','background-position','background-size','background-repeat','background-origin','background-clip'].map(name => [name, shorthandCssom.style.getPropertyValue(name)]));
     const partialRemoval = document.createElement('div');
     partialRemoval.style.cssText = 'background:linear-gradient(red,blue) no-repeat left top / 20px 30px';
+    const beforeRemovedPosition = partialRemoval.style.getPropertyValue('background-position');
     const removedPosition = partialRemoval.style.removeProperty('background-position');
-    const partialRemovalResult = { removedPosition, image: partialRemoval.style.getPropertyValue('background-image'), position: partialRemoval.style.getPropertyValue('background-position'), cssText: partialRemoval.style.cssText };
+    const partialRemovalResult = { beforeRemovedPosition, removedPosition, image: partialRemoval.style.getPropertyValue('background-image'), position: partialRemoval.style.getPropertyValue('background-position'), cssText: partialRemoval.style.cssText };
     const priority = document.createElement('div');
     priority.style.setProperty('background-repeat','no-repeat','important');
     const priorityResult = { value: priority.style.getPropertyValue('background-repeat'), priority: priority.style.getPropertyPriority('background-repeat') };
@@ -93,14 +94,14 @@ try {
     if (!a.validVariable.image.startsWith('none,') || a.invalidVariable.image !== 'none' || a.invalidVariable.color !== 'rgba(0, 0, 0, 0)') failures.push('variable-substitution-background-atomicity');
     if (!a.fallbackVariable.image.includes('linear-gradient') || a.wide.image !== 'none' || a.wide.color !== 'rgba(0, 0, 0, 0)' || a.unrelated.backgroundBlendMode !== 'multiply') failures.push('background-fallback-wide-and-unrelated-reset');
     if (a.shorthandReads['background-image'] !== 'linear-gradient(red,blue)' || a.shorthandReads['background-position'] !== 'left top' || a.shorthandReads['background-size'] !== '20px 30px') failures.push('cssom-background-longhand-reads');
-    if (a.partialRemoval.removedPosition !== 'left top' || a.partialRemoval.image !== 'linear-gradient(red,blue)' || a.partialRemoval.position !== '') failures.push('cssom-background-longhand-removal');
+    if (a.partialRemoval.beforeRemovedPosition !== 'left top' || a.partialRemoval.removedPosition !== a.partialRemoval.beforeRemovedPosition || a.partialRemoval.image !== 'linear-gradient(red,blue)' || a.partialRemoval.position !== '') failures.push('cssom-background-longhand-removal');
     if (a.priority.value !== 'no-repeat' || a.priority.priority !== 'important') failures.push('cssom-background-priority');
     if (a.longhandAfter.shorthandRead !== 'linear-gradient(red, blue) rgb(4, 5, 6)' || a.important.shorthandRead !== '') failures.push('cssom-background-shorthand-serialization-compatibility');
     if (a.invalidBoxes.origin !== 'padding-box' || a.invalidBoxes.clip !== 'border-box') failures.push('too-many-visual-boxes-invalid-recovery');
     if (a.longhandAfter.color !== 'rgb(4, 5, 6)' || a.shorthandAfter.color !== 'rgba(0, 0, 0, 0)' || a.important.color !== 'rgb(4, 5, 6)') failures.push('background-cascade-and-important-order');
     if (a.stylesheet.color !== 'rgb(9, 8, 7)' || a.stylesheet.image !== 'none') failures.push('stylesheet-invalid-shorthand-recovery');
     if (a.supports.noneMixed !== true || a.supports.badToken !== false || a.supports.duplicateRepeat !== false || a.supports.nonFinalColor !== false) failures.push('supports-background-consistency');
-    if (chromium.layersNoneFirst.image.split(',').length !== 2 || chromium.layersNoneLast.image.split(',').length !== 2 || chromium.explicitAuto.size !== 'auto 40px' || chromium.repeatPair.repeat !== 'space no-repeat' || chromium.supports.noneMixed !== true) failures.push('chromium-background-oracle-controls');
+    if (!chromium.layersNoneFirst.image.startsWith('none, linear-gradient(') || !chromium.layersNoneLast.image.endsWith(', none') || chromium.explicitAuto.size !== 'auto 40px' || chromium.repeatPair.repeat !== 'space no-repeat' || chromium.supports.noneMixed !== true) failures.push('chromium-background-oracle-controls');
     if (failures.length) { console.error('CSS_BACKGROUND_ASSERTIONS_FAILED=' + JSON.stringify(failures)); process.exitCode = 1; }
     else console.log('PASS CSS background shorthand production-path assertions');
   }
