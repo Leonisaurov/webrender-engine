@@ -45,6 +45,8 @@ export interface NetworkResponse {
 /** Network operation supplied by the embedding platform. */
 export interface NetworkBackend {
   request(request: NetworkRequest): Promise<NetworkResponse>;
+  /** Optional host-only binary image path; true also for remote refusals to prevent silent direct retries. */
+  imageViaNetwork?(url: string): boolean;
   /** Optional platform URL resolution for hosts without the browser URL global. */
   resolveUrl?(url: string, baseUrl: string): string;
 }

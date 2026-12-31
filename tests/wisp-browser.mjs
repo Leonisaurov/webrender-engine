@@ -1,0 +1,111 @@
+/** Real Canary/CDP: explicit UI consent, WSS relay, authenticated inner TLS,
+ * original Aurora layout/image pixels, failures and bounded HTTP semantics. */
+import assert from 'node:assert/strict';
+import {readFile,mkdir,writeFile} from 'node:fs/promises';
+import pw from './cdp.mjs';
+const base=process.env.BASE_URL;
+const relay=process.env.WISP_FIXTURE_RELAY;
+const eventsFile=process.env.WISP_FIXTURE_EVENTS;
+if(!base||!relay||!eventsFile)throw Error('WISP fixture configuration required');
+const dir='artifacts/wisp';
+await mkdir(dir,{recursive:true});
+async function events(){
+ try{return (await readFile(eventsFile,'utf8')).trim().split('\n').filter(Boolean).map(x=>JSON.parse(x));}
+ catch(e){if(e.code==='ENOENT')return [];throw e;}
+}
+async function waitFor(test,ms=12000){
+ const start=Date.now();while(Date.now()-start<ms){if(await test())return;await new Promise(r=>setTimeout(r,100));}
+ throw Error('fixture event timeout');
+}
+const browser=await pw.chromium.launch();
+try{
+ const page=await browser.newPage({viewport:{width:1100,height:800},deviceScaleFactor:1});
+ await page.goto(base,{waitUntil:'domcontentloaded',timeout:30000});
+ await page.waitForFunction(()=>window.__ENGINE__?.ready===true,null,{timeout:30000});
+ assert.equal((await events()).filter(x=>x.event==='wss-open').length,0,'default must be offline');
+ await page.evaluate((relay)=>{
+  document.querySelector('#wisp-settings').click();
+  document.querySelector('#wisp-relay').value=relay;
+  document.querySelector('#wisp-hosts').value='origin-aurora.example,wrong-aurora.example';
+  document.querySelector('#wisp-consent').checked=true;
+  document.querySelector('#wisp-enable').click();
+ },relay);
+ await page.waitForFunction(()=>document.querySelector('#wisp-settings')?.textContent.includes('activa')&&window.__ENGINE__?.ready===true,null,{timeout:30000});
+ assert.equal((await events()).filter(x=>x.event==='wss-open').length,0,'consent alone must not open a socket');
+ await page.evaluate(()=>{
+  document.querySelector('#document-url').value='https://origin-aurora.example/start';
+  document.querySelector('#load-form').requestSubmit();
+ });
+ await page.waitForFunction(()=>window.__ENGINE__?.ready&&window.__ENGINE__.currentUrl==='https://origin-aurora.example/actual/index.html'&&window.__ENGINE__.resources.getCachedImage('https://origin-aurora.example/actual/patch.png'),null,{timeout:120000});
+ const render=await page.evaluate(()=>{
+  const e=window.__ENGINE__,c=document.querySelector('#document-canvas'),ctx=c.getContext('2d');
+  const colors=ctx.getImageData(0,0,c.width,c.height).data;
+  let green=0;
+  for(let i=0;i<colors.length;i+=4){if(colors[i]===6&&colors[i+1]===194&&colors[i+2]===80&&colors[i+3]===255)green++;}
+  return {body:e.document.body.textContent,color:e.document.getElementById('verified')._computedStyle.get('color'),
+   green,scripting:e.pageScripting,image:e.resources.getCachedImage('https://origin-aurora.example/actual/patch.png')?.naturalWidth,url:e.currentUrl};
+ });
+ assert.ok(render.body.includes('WISP TLS target'));
+ assert.equal(render.scripting.javascript,false);assert.equal(render.scripting.lua,false);
+ assert.match(render.color,/23.*40.*81|#172851/i);
+ assert.equal(render.image,40);assert.ok(render.green>=1400,'actual canvas image pixels: '+render.green);
+ await page.screenshot({path:dir+'/aurora-real-wisp.png'});
+ let logs=await events();
+ assert.deepEqual(logs.filter(x=>x.event==='target').map(x=>x.path).sort(),['/actual/index.html','/actual/patch.png','/actual/styles.css','/start']);
+ assert.ok(logs.filter(x=>x.event==='target').every(x=>x.authorization===null&&x.cookie===null));
+ assert.ok(logs.filter(x=>x.event==='connect').every(x=>x.port===443&&x.host==='origin-aurora.example'));
+ const httpResult=await page.evaluate(async()=>{
+  const backend=window.__ENGINE__.networkBackend;
+  const req=(path,extra={})=>backend.request({url:'https://origin-aurora.example'+path,destination:'document',...extra});
+  const deny=async(fn)=>{try{await fn();return 'unexpected-success';}catch(e){return String(e.message??e);}};
+  const post=await req('/post',{method:'POST',body:'name=aurora'});
+  const status=await req('/status');
+  const manual=await req('/start',{redirect:'manual'});
+  const cross=await deny(()=>req('/denied-redirect'));
+  const blocked=await deny(()=>backend.request({url:'https://not-authorized.example/path',destination:'document'}));
+  const local=await deny(()=>backend.request({url:'https://127.0.0.1/private',destination:'document'}));
+  const unsupported=await deny(()=>backend.request({url:'https://origin-aurora.example/status',destination:'other'}));
+  const font=await deny(()=>backend.request({url:'https://origin-aurora.example/status',destination:'font'}));
+  const unsupportedMode=await deny(()=>backend.request({url:'https://origin-aurora.example/status',destination:'document',mode:'cors'}));
+  const wrong=await deny(()=>backend.request({url:'https://wrong-aurora.example/status',destination:'document'}));
+  const oversized=await deny(()=>req('/large'));
+  const headers=await deny(()=>req('/status',{headers:{authorization:'test-not-a-secret'}}));
+  const bodyLimit=await deny(()=>req('/post',{method:'POST',body:'x'.repeat(65537)}));
+  // A guest request retains the existing browser adapter, not WISP. Stub the
+  // host Fetch here only to ensure the test never contacts an external domain.
+  const saved=globalThis.fetch;let directCalls=0;globalThis.fetch=async()=>{directCalls++;throw new Error('direct fixture refusal');};
+  let guest;
+  try{guest=await deny(()=>backend.request({url:'https://origin-aurora.example/status',destination:'fetch',mode:'cors'}));}
+  finally{globalThis.fetch=saved;}
+  return {post:[post.status,new TextDecoder().decode(post.body),post.headers['x-fixture']],
+   status:[status.status,status.headers['retry-after']],manual:[manual.status,manual.redirected],
+   cross,blocked,local,wrong,oversized,headers,bodyLimit,unsupported,font,unsupportedMode,guest,directCalls};
+ });
+ assert.deepEqual(httpResult.post,[201,'name=aurora','post']);
+ assert.deepEqual(httpResult.status,[429,'30']);assert.deepEqual(httpResult.manual,[302,false]);
+ for(const key of ['cross','blocked','local','wrong','oversized','headers','bodyLimit','unsupported','font','unsupportedMode'])assert.notEqual(httpResult[key],'unexpected-success',key);
+ assert.match(httpResult.wrong,/certificate|handshake/i);
+ assert.equal(httpResult.directCalls,1);assert.match(httpResult.guest,/direct fixture refusal/);
+ logs=await events();
+ assert.equal(logs.filter(x=>x.event==='target'&&x.path==='/status').length,1,'429 not retried');
+ assert.equal(logs.filter(x=>x.event==='target'&&x.method==='POST').length,1);
+ assert.equal(logs.filter(x=>x.event==='connect'&&x.host==='wrong-aurora.example').length,1);
+ assert.ok(logs.every(x=>x.event!=='connect'||['origin-aurora.example','wrong-aurora.example'].includes(x.host)));
+ const beforeClosed=logs.filter(x=>x.event==='wss-close').length;
+ await page.evaluate(()=>{
+  const controller=new AbortController();window.__wispAbort=controller;
+  window.__wispDone=window.__ENGINE__.networkBackend.request({url:'https://origin-aurora.example/slow',destination:'document',signal:controller.signal})
+   .then(()=>({result:'unexpected-success'}),e=>({result:e.name,error:e.message}));
+ });
+ await waitFor(async()=>(await events()).some(x=>x.event==='target'&&x.path==='/slow'));
+ const now=Date.now();
+ const aborted=await page.evaluate(async()=>{window.__wispAbort.abort();return await window.__wispDone;});
+ assert.equal(aborted.result,'AbortError');assert.ok(Date.now()-now<2500,'actual abort latency');
+ await waitFor(async()=>(await events()).filter(x=>x.event==='wss-close').length>beforeClosed);
+ await page.evaluate(()=>{document.querySelector('#wisp-settings').click();document.querySelector('#wisp-disable').click();});
+ await page.waitForFunction(()=>document.querySelector('#wisp-settings')?.textContent==='Red WISP…'&&window.__ENGINE__?.ready===true,null,{timeout:30000});
+ assert.equal(await page.evaluate(()=>sessionStorage.getItem('aurora/experimental-wisp-session-v1')),null,'disable clears session');
+ await writeFile(dir+'/measurement.json',JSON.stringify({render,httpResult,aborted,events:await events()},null,2));
+ console.log('WISP_TLS_ACTUAL_UI_OK',JSON.stringify({render,httpResult,aborted}));
+}catch(e){console.error(await events());throw e;}
+finally{await browser.close();}

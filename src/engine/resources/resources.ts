@@ -71,6 +71,22 @@ export class ResourceLoader {
         resolve(img);
       };
       const img = new ImageConstructor();
+      if(this.networkBackend.imageViaNetwork?.(url)) {
+        // A host-admitted anonymous WISP image uses the exact response bytes.
+        // No direct network fallback: a denied target stays denied.
+        void this.networkBackend.request({url,destination:'image'}).then(response=>{
+          const type=(response.headers['content-type']??'').split(';')[0].trim().toLowerCase();
+          if(!networkResponseOk(response)||typeof response.body==='string'||
+             !/^image\/(?:png|jpeg|gif|webp|avif|svg\+xml|x-icon|vnd\.microsoft\.icon)$/.test(type)){
+            finish(null);return;
+          }
+          const objectUrl=URL.createObjectURL(new Blob([new Uint8Array(response.body)],{type}));
+          img.onload=()=>{URL.revokeObjectURL(objectUrl);this.imageCache.set(url,img);finish(img);};
+          img.onerror=()=>{URL.revokeObjectURL(objectUrl);finish(null);};
+          img.src=objectUrl;
+        }).catch(()=>finish(null));
+        return;
+      }
       img.onload = () => {
         this.imageCache.set(url, img);
         finish(img);
@@ -170,6 +186,15 @@ export class ResourceLoader {
     for (const rule of rules) {
       if (!rule.sourceUrl && !/\blocal\s*\(/i.test(rule.src)) continue;
       try {
+        if(this.networkBackend.imageViaNetwork) {
+          if(this.networkBackend.imageViaNetwork(rule.sourceBaseUrl??baseUrl)){
+            onLog?.('Fuente remota omitida por WISP experimental');continue;
+          }
+          const urls=[...rule.src.matchAll(/url\(\s*(?:(['"])(.*?)\1|([^)]*?))\s*\)/gi)];
+          if(urls.some(match=>this.networkBackend.imageViaNetwork?.(this.resolveUrl((match[2]??match[3]??'').trim(),rule.sourceBaseUrl??baseUrl)))) {
+            onLog?.('Fuente remota omitida por WISP experimental');continue;
+          }
+        }
         const src = rule.src.replace(/url\(\s*(?:(['"])(.*?)\1|([^)]*?))\s*\)/gi,
           (_match, quote: string | undefined, quoted: string | undefined, unquoted: string | undefined) => {
             const rawUrl = (quoted ?? unquoted ?? '').trim();

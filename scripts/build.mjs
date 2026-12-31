@@ -1,6 +1,7 @@
 // Build del sitio estático: bundle del motor y la UI con esbuild + copia de
 // assets. No hay framework: index.html + assets/app.js + archivos estáticos.
 import { build } from 'esbuild';
+import { execFileSync } from 'node:child_process';
 import { cp, mkdir, rm, readFile, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { buildOptions } from './build-config.mjs';
@@ -39,5 +40,7 @@ if (existsSync(emscriptenWasm)) await cp(emscriptenWasm, `${outDir}/assets/emscr
 // favicon / robots
 if (existsSync('public/favicon.svg')) await cp('public/favicon.svg', `${outDir}/favicon.svg`);
 else if (existsSync('public/logo.svg')) await cp('public/logo.svg', `${outDir}/favicon.svg`);
+
+if (process.env.AURORA_WISP_BUILD === '1') execFileSync('bash',['scripts/build-wisp.sh'],{stdio:'inherit'});
 
 console.log('\n✅ Sitio estático generado en dist/');
