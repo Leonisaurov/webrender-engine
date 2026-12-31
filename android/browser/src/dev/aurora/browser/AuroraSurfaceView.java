@@ -20,6 +20,7 @@ import android.text.SpannableStringBuilder;
 import android.view.KeyEvent;
 import android.util.AttributeSet;
 import android.util.Base64;
+import android.util.Log;
 import android.view.MotionEvent;
 import android.view.ViewConfiguration;
 import android.view.View;
@@ -100,6 +101,8 @@ public final class AuroraSurfaceView extends View {
     /** Replacing the whole list is the bridge boundary. Individual commands stay on the UI side. */
     public void setDisplayList(DisplayList next) {
         if (next == null) throw new IllegalArgumentException("Display list cannot be null");
+        if (next.frameId > 0) Log.i("AURORA_SURFACE_FRAME_TRACE", "set frameId=" + next.frameId
+                + " width=" + getWidth() + " height=" + getHeight());
         DisplayList previous = displayList;
         displayList = next;
         if (previous != next) previous.recycleTransientResources();
@@ -469,6 +472,8 @@ public final class AuroraSurfaceView extends View {
             frame.drawEndMonotonicNs = System.nanoTime();
             frame.drawNs = frame.drawEndMonotonicNs - canvasStarted;
             frame.reachedCanvas = true;
+            Log.i("AURORA_SURFACE_FRAME_TRACE", "draw frameId=" + frame.frameId
+                    + " width=" + getWidth() + " height=" + getHeight());
         }
     }
 
