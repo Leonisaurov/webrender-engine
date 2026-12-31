@@ -149,36 +149,77 @@ try {
   console.log(`MEASURED CSS font shorthand: ${keys.length} paired cases`);
   if (process.env.CSS_FONT_ASSERT === '1') {
     const failures = [];
+    const semanticLineHeight = row => {
+      const value = row.computed['line-height'].trim();
+      if (/^[+-]?(?:\d*\.\d+|\d+\.?\d*)$/.test(value)) {
+        return Number(value) * Number.parseFloat(row.computed['font-size']);
+      }
+      if (/^[+-]?(?:\d*\.\d+|\d+\.?\d*)px$/.test(value)) return Number.parseFloat(value);
+      return Number.NaN;
+    };
+    const preservesSeed = row => row.declared.font === '' && row.declared['font-size'] === '20px' &&
+      row.declared['font-family'] === 'serif' && row.computed['font-size'] === '20px' &&
+      row.computed['font-family'] === 'serif' && row.computed['font-variant-numeric'] === 'tabular-nums';
     for (const id of ['permuted', 'stretchWeightStyle']) {
-      if (aurora[id].computed['font-style'] !== 'italic' || aurora[id].computed['font-weight'] !== '700' ||
-          aurora[id].computed['font-family'] !== 'serif' || aurora[id].computed['font-size'] !== '16px') {
-        failures.push(`component-order:${id}`);
+      for (const side of [aurora, chromium]) {
+        if (side[id].computed['font-style'] !== 'italic' || side[id].computed['font-weight'] !== '700' ||
+            side[id].computed['font-family'] !== 'serif' || side[id].computed['font-size'] !== '16px') {
+          failures.push(`component-order:${id}`);
+        }
+      }
+    }
+    for (const side of [aurora, chromium]) {
+      if (side.normalItalic.supports !== true || side.normalItalic.computed['font-style'] !== 'italic' ||
+          side.normalItalic.computed['font-size'] !== '16px' || side.normalItalic.computed['font-family'] !== 'serif') {
+        failures.push('normal-italic-order');
       }
     }
     for (const id of ['slashTight', 'slashSpaced', 'slashLeft', 'slashRight']) {
-      if (aurora[id].computed['font-family'] !== 'serif' || aurora[id].computed['font-size'] !== '16px' ||
-          aurora[id].computed['line-height'] === 'normal') failures.push(`slash-boundary:${id}`);
+      for (const side of [aurora, chromium]) {
+        if (side[id].computed['font-family'] !== 'serif' || side[id].computed['font-size'] !== '16px' ||
+            Math.abs(semanticLineHeight(side[id]) - 24) > 1e-7) failures.push(`slash-boundary:${id}`);
+      }
     }
-    if (aurora.calcSize.computed['font-size'] !== '16px' || aurora.calcSize.computed['font-family'] !== 'serif') failures.push('calc-size-boundary');
-    if (aurora.calcLineHeight.computed['font-family'] !== 'serif' || aurora.calcLineHeight.computed['line-height'] === 'normal') failures.push('calc-line-height-boundary');
-    for (const id of ['missingFamily', 'missingSize', 'duplicateStyle', 'duplicateWeight', 'unknownBeforeSize', 'invalidSize', 'malformedSlash', 'mixedWide']) {
-      if (aurora[id].supports || aurora[id].declared.font) failures.push(`atomic-invalid:${id}`);
+    for (const side of [aurora, chromium]) {
+      if (side.calcSize.computed['font-size'] !== '16px' || side.calcSize.computed['font-family'] !== 'serif') failures.push('calc-size-boundary');
+      if (side.calcLineHeight.computed['font-family'] !== 'serif' || Math.abs(semanticLineHeight(side.calcLineHeight) - 16) > 1e-7) failures.push('calc-line-height-boundary');
+      if (side.calcLineHeightUnitless.supports !== true || Math.abs(semanticLineHeight(side.calcLineHeightUnitless) - 24) > 1e-7) {
+        failures.push('unitless-calc-line-height');
+      }
+    }
+    for (const id of ['missingFamily', 'missingSize', 'duplicateStyle', 'duplicateWeight', 'unknownBeforeSize', 'invalidSize', 'malformedSlash', 'mixedWide',
+      'negativeLineHeight', 'negativePercentLineHeight', 'invalidCalcSizeDimension', 'invalidCalcLineHeightDimension']) {
+      for (const side of [aurora, chromium]) {
+        if (side[id].supports !== false || !preservesSeed(side[id])) failures.push(`atomic-invalid:${id}`);
+      }
     }
     for (const id of ['basic', 'ordered', 'permuted', 'stretchWeightStyle', 'slashTight', 'quotedFamily']) {
-      if (aurora[id].computed['font-kerning'] !== 'auto' || aurora[id].computed['font-variant-caps'] !== 'normal' ||
-          aurora[id].computed['font-variant-numeric'] !== 'normal') failures.push(`font-reset:${id}`);
+      for (const side of [aurora, chromium]) {
+        if (side[id].computed['font-kerning'] !== 'auto' || side[id].computed['font-variant-caps'] !== 'normal' ||
+            side[id].computed['font-variant-numeric'] !== 'normal') failures.push(`font-reset:${id}`);
+      }
     }
-    if (aurora.quotedFamily.declared['font-family'] !== '"Example Font", serif' ||
-        aurora.quotedFamily.declared['font-size'] !== '16px') failures.push('cssom-shorthand-longhand-reads');
-    if (aurora.cascade.longhandAfter.fontSize !== '22px' || aurora.cascade.shorthandAfter.fontSize !== '18px' ||
-        aurora.cascade.important.fontSize !== '18px') failures.push('cascade-order-priority');
-    if (aurora.invalidVariable.computed['font-size'] !== '24px' ||
-        aurora.invalidVariable.computed['font-family'] !== 'monospace' ||
-        aurora.invalidVariable.computed['font-variant-numeric'] !== 'normal') failures.push('invalid-variable-unset');
-    if (aurora.stylesheet.fontSize !== '22px' || aurora.stylesheet.fontStyle !== 'italic' ||
-        aurora.stylesheet.fontWeight !== '700' || aurora.stylesheet.fontFamily !== 'serif') failures.push('stylesheet-expansion');
-    if (aurora.cssom.removedSize !== '18px' || !aurora.cssom.afterSizeRemoval.includes('font-style: italic') ||
-        aurora.cssom.afterSizeRemoval.includes('font:')) failures.push('cssom-constituent-removal');
+    for (const side of [aurora, chromium]) {
+      if (side.quotedFamily.declared['font-family'] !== '"Example Font", serif' ||
+          side.quotedFamily.declared['font-size'] !== '16px') failures.push('cssom-shorthand-longhand-reads');
+      if (side.cascade.longhandAfter.fontSize !== '22px' || side.cascade.shorthandAfter.fontSize !== '18px' ||
+          side.cascade.important.fontSize !== '18px' || side.cascade.important.priority !== 'important') failures.push('cascade-order-priority');
+      if (side.stylesheet.fontSize !== '22px' || side.stylesheet.fontStyle !== 'italic' ||
+          side.stylesheet.fontWeight !== '700' || side.stylesheet.fontFamily !== 'serif') failures.push('stylesheet-expansion');
+      if (side.cssom.removedSize !== '18px' || !side.cssom.afterSizeRemoval.includes('font-style: italic') ||
+          side.cssom.afterSizeRemoval.includes('font:')) failures.push('cssom-constituent-removal');
+      for (const id of ['initial', 'inherit', 'unset']) {
+        if (side[id].computed['font-kerning'] !== 'auto' || side[id].computed['font-variant-caps'] !== 'normal' ||
+            side[id].computed['font-variant-numeric'] !== 'normal') failures.push(`font-wide-reset:${id}`);
+      }
+      for (const id of ['validVariable', 'missingVariableWithFallback']) {
+        if (side[id].supports !== true || side[id].computed['font-style'] !== 'italic' ||
+            side[id].computed['font-size'] !== '16px' || side[id].computed['font-family'] !== 'serif') failures.push(`font-variable-valid:${id}`);
+      }
+      if (side.invalidVariable.supports !== true || side.invalidVariable.computed['font-size'] !== '24px' ||
+          side.invalidVariable.computed['font-family'] !== 'monospace' ||
+          side.invalidVariable.computed['font-variant-numeric'] !== 'normal') failures.push('invalid-variable-unset');
+    }
     if (failures.length) {
       console.error('CSS_FONT_ASSERTIONS_FAILED=' + JSON.stringify(failures));
       process.exitCode = 1;

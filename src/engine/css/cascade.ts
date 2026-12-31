@@ -19,7 +19,7 @@ import { parseFontShorthand } from './font-shorthand';
 import { acceptsGapRuleValue, expandGapRuleShorthand, gapRuleShorthands, isGapRuleProperty, parseGap, parseGapRuleLonghand, serializeGapRuleList } from './gap-rules';
 import { StyleRule, StyleSheet, Declaration, MediaCondition, ContainerCondition, ScopeCondition, PropertyRule, parseMediaCondition } from './parser';
 import {
-  parseLengthValue, acceptsPhysicalBoxValue, expandPhysicalBorderValue, isPhysicalBorderProperty,
+  calcDimension, parseLengthValue, acceptsPhysicalBoxValue, expandPhysicalBorderValue, isPhysicalBorderProperty,
   containsContainerQueryUnit, QueryContainerSizes, LengthNode, CalcNode, parseCalcExpression,
   parseColor, colorToCss, normalizeColorScheme, normalizeAppearance, Color, parseTransform, parseTransformProperties, parseTransformProperties4D,
   Matrix2D, Matrix4, parseGradient, GradientImage, IDENTITY,
@@ -1812,6 +1812,9 @@ export class StyleEngine {
     if (prop === 'line-height' && value !== 'normal' && !/^[+-]?(?:\d*\.\d+|\d+\.?\d*)$/.test(value.trim())) {
       const node = parseLengthValue(value);
       if (node) {
+        if (node.type === 'calc' && calcDimension(node.expr) === 'number') {
+          return `${round2(resolveCalc(node.expr, ctx, 'x'))}`;
+        }
         const px = resolveLength(node, { ...ctx, containerH: ctx.fontSize });
         if (px !== null) return `${round2(px)}px`;
       }

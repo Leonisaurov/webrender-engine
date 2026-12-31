@@ -1,4 +1,4 @@
-import { parseLengthValue, splitTopLevel, splitWhitespaceTopLevel } from './values';
+import { calcDimension, parseLengthValue, splitTopLevel, splitWhitespaceTopLevel } from './values';
 
 export interface ParsedFontShorthand {
   style: string;
@@ -24,7 +24,7 @@ function validFontSize(value: string): boolean {
   if (!parsed) return false;
   if (parsed.type === 'length' || parsed.type === 'percent') return parsed.num >= 0;
   if (parsed.type === 'number') return parsed.num === 0;
-  return parsed.type === 'calc';
+  return parsed.type === 'calc' && ['length', 'percentage', 'length-percentage'].includes(calcDimension(parsed.expr));
 }
 
 function validFamily(source: string): boolean {
@@ -52,8 +52,9 @@ function validFamily(source: string): boolean {
 function validLineHeight(value: string): boolean {
   if (value.toLowerCase() === 'normal') return true;
   const parsed = parseLengthValue(value);
-  return !!parsed && (parsed.type === 'calc' || parsed.type === 'length' || parsed.type === 'percent' ||
-    parsed.type === 'number' && parsed.num >= 0);
+  if (!parsed) return false;
+  if (parsed.type === 'length' || parsed.type === 'percent' || parsed.type === 'number') return parsed.num >= 0;
+  return parsed.type === 'calc' && ['number', 'length', 'percentage', 'length-percentage'].includes(calcDimension(parsed.expr));
 }
 
 function splitSizeAndLineHeight(token: string): [string, string] | null {
@@ -115,25 +116,25 @@ export function parseFontShorthand(value: string): ParsedFontShorthand | null {
     if (token === '/') return null;
 
     if (styles.has(lower) && lower !== 'normal') {
-      if (style !== null) return null;
+      if (style !== null && style !== 'normal') return null;
       style = lower;
     } else if (weights.has(lower) && lower !== 'normal') {
-      if (weight !== null) return null;
+      if (weight !== null && weight !== 'normal') return null;
       weight = lower === 'bold' ? '700' : lower;
     } else if (stretches.has(lower) && lower !== 'normal') {
-      if (stretch !== null) return null;
+      if (stretch !== null && stretch !== 'normal') return null;
       stretch = lower;
     } else if (/^(?:\d+(?:\.\d+)?|\.\d+)%$/.test(lower)) {
-      if (stretch !== null) return null;
+      if (stretch !== null && stretch !== 'normal') return null;
       const amount = Number.parseFloat(lower);
       if (amount < 50 || amount > 200) return null;
       stretch = lower;
     } else if (caps.has(lower) && lower !== 'normal') {
-      if (variantCaps !== null) return null;
+      if (variantCaps !== null && variantCaps !== 'normal') return null;
       variantCaps = lower;
     } else if (lower === 'normal') {
       if (style === null) style = 'normal';
-      else if (weight === null) weight = '400';
+      else if (weight === null) weight = 'normal';
       else if (stretch === null) stretch = 'normal';
       else if (variantCaps === null) variantCaps = 'normal';
       else return null;
@@ -147,7 +148,7 @@ export function parseFontShorthand(value: string): ParsedFontShorthand | null {
   if (!validFamily(family)) return null;
   return {
     style: style ?? 'normal',
-    weight: weight ?? '400',
+    weight: weight === null || weight === 'normal' ? '400' : weight,
     stretch: stretch ?? 'normal',
     variantCaps: variantCaps ?? 'normal',
     size,
