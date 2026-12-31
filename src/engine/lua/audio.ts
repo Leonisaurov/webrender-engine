@@ -66,7 +66,7 @@ export class LuaAudioContext extends LuaAudioObject {
 export class LuaAudioNode extends LuaAudioObject {
   get context(){return this.state.context(this.call('context') as number)}
   get nodeType(){return this.call('nodeType')}
-  get type(){return this.call('type')}
+  get type():string{return this.call('type') as string}
   set type(v:string){this.call('set:type',[v])}
   get gain(){return this.state.param(this.call('gain') as number)}
   get frequency(){return this.state.param(this.call('frequency') as number)}
@@ -87,7 +87,7 @@ export class LuaAudioNode extends LuaAudioObject {
   stop(when?:number){this.call('stop',when===undefined?[]:[when])}
 }
 export class LuaAudioParam extends LuaAudioObject {
-  get value(){return this.call('value')}
+  get value():number{return this.call('value') as number}
   set value(value:number){this.call('setValue',[value])}
   get defaultValue(){return this.call('defaultValue')}
   schedule(method:string,value:number,time:number){this.call(method,[value,time]);return this;}
