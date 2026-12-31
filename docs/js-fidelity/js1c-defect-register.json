@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "phase": "JS-1C",
-  "candidateUnderReview": "69ca8b65721c3fc37070384542ee112424429c90",
+  "candidateUnderReview": "b717da4c7645c20dcb26b33c4bb9424c6e736ca2",
   "defects": [
     {
       "id": "JS1C-DOC-STALE-SCRIPT-REALM",
@@ -16,7 +16,19 @@
       ],
       "severity": "high",
       "remediationPhase": "JS-1C",
-      "status": "candidate-fix-awaiting-exact-SHA-CI"
+      "status": "fixed-and-qualified-on-exact-candidate",
+      "verification": {
+        "candidateSha": "b717da4c7645c20dcb26b33c4bb9424c6e736ca2",
+        "pushRun": "52890894774",
+        "pushJob": "163742855647",
+        "artifactId": "18299238601",
+        "checks": [
+          "13/13 document/script isolation checks",
+          "11/11 runtime failure containment checks",
+          "19/19 JS-1B lifecycle checks",
+          "7/7 JS-0B page integration checks"
+        ]
+      }
     },
     {
       "id": "JS1C-DOC-LATE-NAVIGATION-REPLACEMENT",
@@ -30,7 +42,19 @@
       ],
       "severity": "high",
       "remediationPhase": "JS-1C",
-      "status": "candidate-fix-awaiting-exact-SHA-CI"
+      "status": "fixed-and-qualified-on-exact-candidate",
+      "verification": {
+        "candidateSha": "b717da4c7645c20dcb26b33c4bb9424c6e736ca2",
+        "pushRun": "52890894774",
+        "pushJob": "163742855647",
+        "artifactId": "18299238601",
+        "checks": [
+          "13/13 document/script isolation checks",
+          "11/11 runtime failure containment checks",
+          "19/19 JS-1B lifecycle checks",
+          "7/7 JS-0B page integration checks"
+        ]
+      }
     },
     {
       "id": "JS1C-DOC-STALE-IMAGE-COMPLETION",
@@ -44,7 +68,19 @@
       ],
       "severity": "medium",
       "remediationPhase": "JS-1C",
-      "status": "candidate-fix-awaiting-exact-SHA-CI"
+      "status": "fixed-and-qualified-on-exact-candidate",
+      "verification": {
+        "candidateSha": "b717da4c7645c20dcb26b33c4bb9424c6e736ca2",
+        "pushRun": "52890894774",
+        "pushJob": "163742855647",
+        "artifactId": "18299238601",
+        "checks": [
+          "13/13 document/script isolation checks",
+          "11/11 runtime failure containment checks",
+          "19/19 JS-1B lifecycle checks",
+          "7/7 JS-0B page integration checks"
+        ]
+      }
     },
     {
       "id": "JS1C-RUNTIME-PARTIAL-INITIALIZATION-CLEANUP",
@@ -55,7 +91,19 @@
       "proposedFix": "Attempt runtime disposal on the initialization failure path and rethrow the original failure.",
       "severity": "medium",
       "remediationPhase": "JS-1C",
-      "status": "candidate-fix-awaiting-exact-SHA-CI"
+      "status": "fixed-and-qualified-on-exact-candidate",
+      "verification": {
+        "candidateSha": "b717da4c7645c20dcb26b33c4bb9424c6e736ca2",
+        "pushRun": "52890894774",
+        "pushJob": "163742855647",
+        "artifactId": "18299238601",
+        "checks": [
+          "13/13 document/script isolation checks",
+          "11/11 runtime failure containment checks",
+          "19/19 JS-1B lifecycle checks",
+          "7/7 JS-0B page integration checks"
+        ]
+      }
     },
     {
       "id": "JS1C-RUNTIME-DISPOSAL-DIAGNOSTIC",
@@ -66,7 +114,20 @@
       "proposedFix": "Report cleanup failure as runtime-dispose and clear context/runtime references.",
       "severity": "low",
       "remediationPhase": "JS-1C",
-      "status": "candidate-fix-awaiting-exact-SHA-CI"
+      "status": "fixed-and-qualified-on-exact-candidate",
+      "verification": {
+        "candidateSha": "b717da4c7645c20dcb26b33c4bb9424c6e736ca2",
+        "pushRun": "52890894774",
+        "pushJob": "163742855647",
+        "artifactId": "18299238601",
+        "checks": [
+          "13/13 document/script isolation checks",
+          "11/11 runtime failure containment checks",
+          "19/19 JS-1B lifecycle checks",
+          "7/7 JS-0B page integration checks"
+        ],
+        "note": "Normal QuickJS teardown and cleared ownership fields were exercised; the production cleanup diagnostic reporter was directly exercised. A thrown native QuickJSRuntime.dispose fault was not injected because bypassing native context/runtime ownership caused QuickJS assertions in the test harness."
+      }
     }
   ],
   "languageScopeDecisions": [
