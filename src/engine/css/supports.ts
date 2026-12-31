@@ -1015,6 +1015,9 @@ export function supportsDeclaration(property: string, rawValue: string): boolean
   if (name.startsWith('--')) return balancedValue(value);
   if (!hasSupportedProperty(name) && !isShorthand(name)) return false;
   if (env === 'valid') return balancedValue(value);
+  if (['margin','padding','inset','margin-top','margin-right','margin-bottom','margin-left','padding-top','padding-right','padding-bottom','padding-left','top','right','bottom','left'].includes(name)) {
+    return isValidDeclarationValue(name, value);
+  }
   // A well-balanced var() value is deferred until computed-value time; do not
   // send it through a concrete length parser or the host browser's grammar.
   if (isSizingProperty(name) && /\bvar\(/i.test(value)) return isValidVarSubstitutionSyntax(value);
@@ -1056,6 +1059,9 @@ export function supportsEngineDeclaration(property: string, rawValue: string): b
   if (name.startsWith('--')) return balancedValue(value);
   if (!hasSupportedProperty(name) && !isShorthand(name)) return false;
   if (env === 'valid') return balancedValue(value);
+  if (['margin','padding','inset','margin-top','margin-right','margin-bottom','margin-left','padding-top','padding-right','padding-bottom','padding-left','top','right','bottom','left'].includes(name)) {
+    return isValidDeclarationValue(name, value);
+  }
   if (isSizingProperty(name) && /\bvar\(/i.test(value)) return isValidVarSubstitutionSyntax(value);
   return engineAcceptsValue(name, value);
 }

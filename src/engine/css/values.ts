@@ -137,6 +137,41 @@ export function acceptsSizingValue(property: string, source: string): boolean {
   return value === 'auto' || intrinsic || nonNegativeLengthPercentage;
 }
 
+const physicalBoxLonghands = new Set([
+  'margin-top', 'margin-right', 'margin-bottom', 'margin-left',
+  'padding-top', 'padding-right', 'padding-bottom', 'padding-left',
+  'top', 'right', 'bottom', 'left',
+]);
+
+/** Validate the existing physical margin, padding, and inset grammars. */
+export function acceptsPhysicalBoxValue(property: string, source: string): boolean {
+  const name = property.trim().toLowerCase();
+  if (name !== 'margin' && name !== 'padding' && name !== 'inset' && !physicalBoxLonghands.has(name)) return false;
+  const value = source.trim();
+  if (!value) return false;
+  if (/^(inherit|initial|unset|revert|revert-layer)$/i.test(value)) return true;
+  if (/\bvar\s*\(/i.test(value)) return isValidVarSubstitutionSyntax(value);
+  const shorthand = name === 'margin' || name === 'padding' || name === 'inset';
+  const parts = splitWhitespaceTopLevel(value);
+  if (parts.length < 1 || parts.length > (shorthand ? 4 : 1)) return false;
+  const kind = name.startsWith('margin') || name === 'margin' ? 'margin'
+    : name.startsWith('padding') || name === 'padding' ? 'padding' : 'inset';
+  return parts.every(part => {
+    const token = part.trim();
+    if ((kind === 'margin' || kind === 'inset') && /^auto$/i.test(token)) return true;
+    if (/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(token) && Number(token) !== 0) return false;
+    const parsed = parseLengthValue(token);
+    if (!parsed) return false;
+    if (parsed.type === 'keyword') return false;
+    if (parsed.type === 'number') return parsed.num === 0;
+    if (parsed.type === 'calc') {
+      const dimension = calcDimension(parsed.expr);
+      return dimension === 'length' || dimension === 'percentage' || dimension === 'length-percentage';
+    }
+    return kind !== 'padding' || parsed.num >= 0;
+  });
+}
+
 function parseLengthValueUncached(raw: string): LengthNode | null {
   const s = raw.trim();
   if (s === '') return null;

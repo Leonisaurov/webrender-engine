@@ -44,6 +44,7 @@
     "test:css-lang-dir": "node tests/css-lang-dir.mjs",
     "test:property-syntax": "node tests/property-syntax.mjs",
     "test:css-resolved-sizing": "node tests/css-resolved-sizing.mjs",
+    "test:css-box-shorthands": "node tests/css-box-shorthands.mjs",
     "test:scroll-snap": "node tests/scroll-snap.mjs",
     "test:css-scroll-anchoring": "node tests/css-scroll-anchoring.mjs",
     "test:css-scroll-snap-fragment": "node tests/css-scroll-snap-fragment.mjs",

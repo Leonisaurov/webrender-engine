@@ -17,7 +17,7 @@ import { environmentFunctions } from './environment';
 import { acceptsGapRuleValue, expandGapRuleShorthand, gapRuleShorthands, isGapRuleProperty, parseGap, parseGapRuleLonghand, serializeGapRuleList } from './gap-rules';
 import { StyleRule, StyleSheet, Declaration, MediaCondition, ContainerCondition, ScopeCondition, PropertyRule, parseMediaCondition } from './parser';
 import {
-  parseLengthValue, containsContainerQueryUnit, QueryContainerSizes, LengthNode, CalcNode, parseCalcExpression,
+  parseLengthValue, acceptsPhysicalBoxValue, containsContainerQueryUnit, QueryContainerSizes, LengthNode, CalcNode, parseCalcExpression,
   parseColor, colorToCss, normalizeColorScheme, normalizeAppearance, Color, parseTransform, parseTransformProperties, parseTransformProperties4D,
   Matrix2D, Matrix4, parseGradient, GradientImage, IDENTITY,
   resolveLength, resolveCalc, ResolveContext,
@@ -202,6 +202,19 @@ const BOX_SIDES = ['top', 'right', 'bottom', 'left'] as const;
 export function expandShorthand(prop: string, value: string): Array<[string, string]> {
   const out: Array<[string, string]> = [];
   const s = value.trim();
+  if (prop === 'margin' || prop === 'padding' || prop === 'inset') {
+    const names = prop === 'margin' ? ['margin-top', 'margin-right', 'margin-bottom', 'margin-left']
+      : prop === 'padding' ? ['padding-top', 'padding-right', 'padding-bottom', 'padding-left']
+      : ['top', 'right', 'bottom', 'left'];
+    const parts = splitWhitespaceTopLevel(s);
+    if (!acceptsPhysicalBoxValue(prop, s)) return names.map((name): [string, string] => [name, 'unset']);
+    const expanded = parts.length === 1 ? [parts[0], parts[0], parts[0], parts[0]]
+      : parts.length === 2 ? [parts[0], parts[1], parts[0], parts[1]]
+      : parts.length === 3 ? [parts[0], parts[1], parts[2], parts[1]] : parts;
+    return names.map((name, index): [string, string] => [name, expanded[index] ?? expanded[0]]);
+  }
+  if (['margin-top','margin-right','margin-bottom','margin-left','padding-top','padding-right','padding-bottom','padding-left','top','right','bottom','left'].includes(prop) &&
+      !acceptsPhysicalBoxValue(prop, s)) return [[prop, 'unset']];
   if (gapRuleShorthands.has(prop)) return expandGapRuleShorthand(prop, s) ?? expandGapRuleShorthand(prop, 'initial')!;
   const logicalBorder = SHORTHANDS.has(prop)
     ? prop.match(/^border-(block|inline)(?:-(start|end))?(?:-(width|style|color))?$/)

@@ -6,7 +6,7 @@ import { Element } from '../dom/nodes';
 import { environmentSyntax } from './environment';
 import { acceptsGapRuleValue, canonicalGapProperty, expandGapRuleShorthand, gapRuleShorthands,
   isGapRuleProperty, parseGap, serializeGapRuleShorthand } from './gap-rules';
-import { acceptsSizingValue, isCssPosition, isCssTransformOrigin, isSizingProperty, isValidVarSubstitutionSyntax, splitTopLevel } from './values';
+import { acceptsPhysicalBoxValue, acceptsSizingValue, isCssPosition, isCssTransformOrigin, isSizingProperty, isValidVarSubstitutionSyntax, splitTopLevel, splitWhitespaceTopLevel } from './values';
 
 function camelToKebab(name: string): string {
   if (name.startsWith('--')) return name;
@@ -23,6 +23,10 @@ function normalizePropertyName(name: string): string {
 const gapLonghands = ['row-gap', 'column-gap'] as const;
 const cssWide = /^(inherit|initial|unset|revert|revert-layer)$/i;
 const importantSuffix = /\s*!\s*important\s*$/i;
+const physicalBoxProperties = new Set([
+  'margin', 'padding', 'inset', 'margin-top', 'margin-right', 'margin-bottom', 'margin-left',
+  'padding-top', 'padding-right', 'padding-bottom', 'padding-left', 'top', 'right', 'bottom', 'left',
+]);
 
 export function isValidDeclarationValue(property: string, value: string): boolean {
   const environment = environmentSyntax(value);
@@ -35,6 +39,7 @@ export function isValidDeclarationValue(property: string, value: string): boolea
     const gaps = parseGap(value);
     return gaps !== null && (property === 'gap' || gaps.length === 1);
   }
+  if (physicalBoxProperties.has(property)) return environment === 'valid' || acceptsPhysicalBoxValue(property, value);
   if (isSizingProperty(property) && /\bvar\(/i.test(value)) return isValidVarSubstitutionSyntax(value);
   const substituted = environment === 'valid' || /\bvar\(/i.test(value) ||
     /^(inherit|initial|unset|revert|revert-layer)$/i.test(value.trim());
@@ -72,7 +77,7 @@ export class InlineStyleDeclaration {
       if (idx > 0) {
         const name = normalizePropertyName(decl.slice(0, idx));
         const value = decl.slice(idx + 1).trim();
-        const grammarValue = isSizingProperty(name) || name === 'overflow-anchor' || isGapRuleProperty(name) ||
+        const grammarValue = isSizingProperty(name) || physicalBoxProperties.has(name) || name === 'overflow-anchor' || isGapRuleProperty(name) ||
           name === 'gap' || name === 'row-gap' || name === 'column-gap'
           ? value.replace(importantSuffix, '') : value;
         if (name && (value || name.startsWith('--')) && isValidDeclarationValue(name, grammarValue)) {
@@ -138,6 +143,36 @@ export class InlineStyleDeclaration {
 
   private _rawProperty(name: string): string | undefined {
     name = canonicalGapProperty(name);
+    const boxGroups: Record<string, { shorthand: string; longhands: string[] }> = {
+      'margin-top': { shorthand: 'margin', longhands: ['margin-top','margin-right','margin-bottom','margin-left'] },
+      'margin-right': { shorthand: 'margin', longhands: ['margin-top','margin-right','margin-bottom','margin-left'] },
+      'margin-bottom': { shorthand: 'margin', longhands: ['margin-top','margin-right','margin-bottom','margin-left'] },
+      'margin-left': { shorthand: 'margin', longhands: ['margin-top','margin-right','margin-bottom','margin-left'] },
+      'padding-top': { shorthand: 'padding', longhands: ['padding-top','padding-right','padding-bottom','padding-left'] },
+      'padding-right': { shorthand: 'padding', longhands: ['padding-top','padding-right','padding-bottom','padding-left'] },
+      'padding-bottom': { shorthand: 'padding', longhands: ['padding-top','padding-right','padding-bottom','padding-left'] },
+      'padding-left': { shorthand: 'padding', longhands: ['padding-top','padding-right','padding-bottom','padding-left'] },
+      top: { shorthand: 'inset', longhands: ['top','right','bottom','left'] },
+      right: { shorthand: 'inset', longhands: ['top','right','bottom','left'] },
+      bottom: { shorthand: 'inset', longhands: ['top','right','bottom','left'] },
+      left: { shorthand: 'inset', longhands: ['top','right','bottom','left'] },
+    };
+    if (boxGroups[name] && !this._props.has(name)) return this._boxLonghandValue(name, boxGroups[name]);
+    if ((name === 'margin' || name === 'padding' || name === 'inset') && !this._props.has(name)) {
+      const longhands = name === 'margin' ? ['margin-top','margin-right','margin-bottom','margin-left']
+        : name === 'padding' ? ['padding-top','padding-right','padding-bottom','padding-left'] : ['top','right','bottom','left'];
+      const values = longhands.map(longhand => this._boxLonghandValue(longhand, { shorthand: name, longhands }));
+      if (values.every(value => value !== undefined)) {
+        const important = values.map(value => importantSuffix.test(value!));
+        if (important.every(value => value === important[0])) {
+          const raw = values.map(value => value!.replace(importantSuffix, ''));
+          const compact = raw[0] === raw[2] && raw[1] === raw[3]
+            ? raw[0] === raw[1] ? [raw[0]] : [raw[0], raw[1]]
+            : raw[1] === raw[3] ? [raw[0], raw[1], raw[2]] : raw;
+          return compact.join(' ') + (important[0] ? ' !important' : '');
+        }
+      }
+    }
     if (name === 'gap' && !this._props.has(name)) {
       const row = this._props.get('row-gap'), column = this._props.get('column-gap');
       if (!row || !column) return undefined;
@@ -160,9 +195,48 @@ export class InlineStyleDeclaration {
     return shorthand ? shorthand + (priority ? ' !important' : '') : undefined;
   }
 
+  private _boxLonghandValue(name: string, group: { shorthand: string; longhands: string[] }): string | undefined {
+    let winner: { value: string; important: boolean } | undefined;
+    for (const [property, source] of this._props) {
+      const important = importantSuffix.test(source);
+      let component: string | undefined;
+      if (property === name) component = source.replace(importantSuffix, '').trim();
+      else if (property === group.shorthand && !/\bvar\s*\(/i.test(source)) {
+        const raw = source.replace(importantSuffix, '').trim();
+        if (cssWide.test(raw)) component = raw;
+        else {
+          const parts = splitWhitespaceTopLevel(raw);
+          if (parts.length >= 1 && parts.length <= 4) {
+            const expanded = parts.length === 1 ? [parts[0],parts[0],parts[0],parts[0]]
+              : parts.length === 2 ? [parts[0],parts[1],parts[0],parts[1]]
+              : parts.length === 3 ? [parts[0],parts[1],parts[2],parts[1]] : parts;
+            component = expanded[group.longhands.indexOf(name)];
+          }
+        }
+      }
+      if (component === undefined) continue;
+      if (!winner || important && !winner.important || important === winner.important) winner = { value: component, important };
+    }
+    return winner ? winner.value + (winner.important ? ' !important' : '') : undefined;
+  }
+
   private _writeProperty(name: string, value: string, fromCssText = false): void {
     const important = /!\s*important\s*$/i.test(value);
-    if (fromCssText && isSizingProperty(name) && this.getPropertyPriority(name) && !important) return;
+    if (fromCssText && (isSizingProperty(name) || physicalBoxProperties.has(name)) && this.getPropertyPriority(name) && !important) return;
+    const boxLonghands: Record<string, string[]> = {
+      margin: ['margin-top','margin-right','margin-bottom','margin-left'],
+      padding: ['padding-top','padding-right','padding-bottom','padding-left'],
+      inset: ['top','right','bottom','left'],
+    };
+    const affected = boxLonghands[name];
+    if (affected) {
+      for (const longhand of affected) {
+        const previous = this._props.get(longhand);
+        if (previous === undefined) continue;
+        const previousImportant = importantSuffix.test(previous);
+        if (important || !previousImportant) this._props.delete(longhand);
+      }
+    }
     if (name === 'gap') {
       if (fromCssText && !important && /!\s*important\s*$/i.test(this._props.get('gap') ?? '')) return;
       const raw = value.replace(/\s*!\s*important\s*$/i, '').trim();
@@ -199,10 +273,38 @@ export class InlineStyleDeclaration {
       if (!value.includes('(')) value = value.toLowerCase();
       this._props.delete(name);
     }
+    // A later box shorthand must move after declarations whose physical
+    // longhands it can override (Map.set alone retains the old insertion spot).
+    if (physicalBoxProperties.has(name)) this._props.delete(name);
     this._props.set(name, value);
   }
 
   private _deleteProperty(name: string): void {
+    const boxLonghands: Record<string, string[]> = {
+      margin: ['margin-top','margin-right','margin-bottom','margin-left'],
+      padding: ['padding-top','padding-right','padding-bottom','padding-left'],
+      inset: ['top','right','bottom','left'],
+    };
+    if (boxLonghands[name]) {
+      this._props.delete(name);
+      for (const longhand of boxLonghands[name]) this._props.delete(longhand);
+      return;
+    }
+    const group = boxLonghands.margin.includes(name) ? { shorthand: 'margin', longhands: boxLonghands.margin }
+      : boxLonghands.padding.includes(name) ? { shorthand: 'padding', longhands: boxLonghands.padding }
+      : boxLonghands.inset.includes(name) ? { shorthand: 'inset', longhands: boxLonghands.inset } : undefined;
+    if (group && !/\bvar\s*\(/i.test(this._props.get(group.shorthand) ?? '')) {
+      const values = group.longhands.map(longhand => this._boxLonghandValue(longhand, group));
+      if (values.some(value => value !== undefined)) {
+        this._props.delete(group.shorthand);
+        for (const longhand of group.longhands) this._props.delete(longhand);
+        for (let index = 0; index < group.longhands.length; index++) {
+          if (group.longhands[index] === name || values[index] === undefined) continue;
+          this._props.set(group.longhands[index], values[index]!);
+        }
+        return;
+      }
+    }
     this._props.delete(name);
     const longhands = name === 'gap' ? gapLonghands : gapRuleShorthands.get(name);
     if (longhands) for (const longhand of longhands) this._props.delete(longhand);

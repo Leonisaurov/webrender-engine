@@ -103,6 +103,7 @@ jobs:
         shell: bash
         env:
           BASE_URL: http://127.0.0.1:3000
+          CSS_BOX_ASSERT: '1'
         run: |
           set -euo pipefail
           for test_file in tests/property-syntax.mjs tests/css-sizing-validation.mjs tests/css-resolved-sizing.mjs tests/css-box-shorthands.mjs tests/css-flex-gap-decorations.mjs tests/css-grid-gap-decorations.mjs tests/multicol-breaks.mjs tests/css-writing-mode-blocks.mjs; do
@@ -163,7 +164,7 @@ jobs:
           test -s css-fidelity/artifacts/differential-matrix.json
           test -s css-fidelity/artifacts/discrepancy-report.json
           test -s css-fidelity/differential-lab.log
-          node -e "const r=require('./css-fidelity/artifacts/differential-results.json'); if(r.execution.status!=='COMPLETED'||r.cases.length!==11||new Set(r.cases.map(c=>c.group)).size!==5||r.cases.some(c=>!c.measurements||!c.artifacts?.auroraVisual||!c.artifacts?.chromiumVisual))process.exit(1)"
+          node -e "const r=require('./css-fidelity/artifacts/differential-results.json'); if(r.execution.status!=='COMPLETED'||r.cases.length!==12||new Set(r.cases.map(c=>c.group)).size!==5||r.cases.some(c=>!c.measurements||!c.artifacts?.auroraVisual||!c.artifacts?.chromiumVisual))process.exit(1)"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
