@@ -1,0 +1,168 @@
+{
+  "schemaVersion": 1,
+  "scope": "JS-1D.1d render completion contract recovery and paired production qualification",
+  "status": "incomplete",
+  "startingCheckpoint": {
+    "remoteHead": "8633a096edebcfddb91291ce162376f55d1f89b5",
+    "qualifiedCommonFoundation": "8fcc3f17b4af3e30f375fb623f7a76d5a68f193a",
+    "previousExecutableCandidate": "0d6424a39f282f4f5f4476f78b818fc8d5d1919c",
+    "previousDocumentaryHead": "8633a096edebcfddb91291ce162376f55d1f89b5",
+    "previousIntegrationCheckout": "3decf230dde4785f60ed39419b28b94b41038d91"
+  },
+  "revisions": {
+    "executableCandidate": "eb6be7e6514ee61b053595b3e02de617cec94d05",
+    "documentarySuccessor": "b1cc9be6",
+    "pullRequest": {
+      "number": 9,
+      "state": "open",
+      "draft": true,
+      "baseSha": "8fcc3f17b4af3e30f375fb623f7a76d5a68f193a",
+      "headSha": "b1cc9be6560fd2e049597f8c3aa32ecbddaede16"
+    },
+    "integrationCheckoutSha": "pending Actions checkout evidence"
+  },
+  "rootCauseInvestigation": {
+    "historicalFailure": {
+      "workflowRun": 53052758327,
+      "job": 164278833202,
+      "artifact": 18367315254,
+      "observed": "11 asynchronous groups completed with true results; viewport, root and clipped IntersectionObserver groups remained incomplete while the standalone driver reported timers=0 and frames=1.",
+      "historicalDetails": "Preserved without relabelling: docs/js-fidelity/js1d/js1d1c-evidence.json"
+    },
+    "sourceHypothesis": "Android direct repaint called flushLayout() and paint(), clearing dirty paint without emitting the authoritative painted event consumed by guest observer delivery. This remains a hypothesis until the exact-candidate native fixture passes and the before/after traces distinguish it from standalone harness behavior.",
+    "productionChange": {
+      "files": [
+        "src/engine/engine.ts",
+        "android/engine/entry.ts",
+        "android/runtime/smoke-test-app/src/com/aurora/runtime/smoketest/QuickJsInstrumentation.java",
+        "tests/android-canvas-element.mjs",
+        "docs/js-fidelity/shared-contracts.md"
+      ],
+      "contract": "Scheduled and Android-driven render checkpoints share paintAndNotify(); direct Android rendering flushes layout then emits one painted completion. A clean next scheduled frame does not emit a duplicate.",
+      "focusedNativeFixture": "Actual native QuickJS guest and Android engine adapter: initial visible IntersectionObserver entry, frame callback moves target out of view, timer callback restores it, and the fixture requires visible → not visible → visible entries before disconnect and success marker.",
+      "result": "pending exact-candidate Android instrumentation"
+    },
+    "beforeAfter": {
+      "before": "JS-1C Android run 52890900902 / job 163742373389 passed the grouped File API and Activity visibility checks. The later 1.1c exact-candidate run above reproduced the observer pending state.",
+      "after": "Focused candidate test is present in the native instrumentation path; exact-candidate Actions result is pending.",
+      "causality": "not yet established"
+    },
+    "ownershipTrace": {
+      "registrationOwner": "pending native instrumentation evidence",
+      "paintInvalidationAndDirtyTransitions": "source hypothesis traced; runtime transitions pending",
+      "layoutAndPaint": "source hypothesis traced; runtime transitions pending",
+      "frameAndTimerDispatch": "fixture requests both; runtime transitions pending",
+      "authoritativePaintedNotifications": "production source now emits once per completed direct or scheduled render checkpoint; runtime trace pending",
+      "guestDeliveryAndEntryCreation": "pending native instrumentation evidence",
+      "callbackScheduleAndExecution": "pending native instrumentation evidence",
+      "replacementDisconnectDisposal": "historical lifecycle evidence retained; render fixture disposal trace pending"
+    }
+  },
+  "localValidation": {
+    "candidateSha": "eb6be7e6514ee61b053595b3e02de617cec94d05",
+    "nodeCheckAndroidCanvasElement": "passed",
+    "typecheck": "passed",
+    "androidCanvasElementTest": "passed",
+    "androidGuestRuntimeTest": "passed",
+    "inventoryValidator": "passed",
+    "inventoryIntegrityTests": {
+      "passed": 37,
+      "failed": 0
+    },
+    "androidNativeInstrumentation": "not yet completed"
+  },
+  "qualification": {
+    "candidateActions": [
+      {
+        "run": 53056720773,
+        "workflow": "Android native runtime smoke",
+        "statusAtCapture": "in progress",
+        "integrationCheckoutSha": "pending run completion evidence"
+      },
+      {
+        "run": 53056720689,
+        "workflow": "JS-1D shared bindings and portable ABI",
+        "statusAtCapture": "pending"
+      },
+      {
+        "run": 53056720669,
+        "workflow": "Aurora integration core qualification",
+        "statusAtCapture": "queued"
+      },
+      {
+        "run": 53056720701,
+        "workflow": "JS fidelity inventory validation",
+        "statusAtCapture": "queued"
+      },
+      {
+        "run": 53056720657,
+        "workflow": "JS-1C script isolation and runtime failures",
+        "statusAtCapture": "pending"
+      },
+      {
+        "run": 53056720659,
+        "workflow": "Aurora Graphics Phase X-A/X-B/X-C/X-D",
+        "statusAtCapture": "in progress"
+      },
+      {
+        "run": 53056720766,
+        "workflow": "Aurora Media Phase XI",
+        "statusAtCapture": "queued"
+      }
+    ],
+    "priorInventoryFailure": {
+      "run": 53056469358,
+      "job": 164290856374,
+      "reason": "Initial integration checkout reported stale callback-route and source-range census metadata. The census was regenerated; local validator and 37/37 integrity tests pass. Rerun 53056720701 is pending."
+    },
+    "denominators": {
+      "npmHistorical": "152/152",
+      "coreLuaHistorical": "31/31 distinct jobs; preserve pagination-correct count",
+      "test262Historical": "507 pass, 29 fail / 536 variants; zero timeouts or omissions",
+      "webApiDifferentialHistorical": "101 pass, 18 fail / 119 measured assertions; no execution failures or omissions",
+      "frozenWpt": "existing frozen denominator and raw results retained in prior evidence; exact-candidate execution pending"
+    }
+  },
+  "benchmarks": {
+    "android": {
+      "status": "not paired",
+      "historicalCandidateOnly": {
+        "workflowRun": 53052758327,
+        "artifact": 18367315254,
+        "rawMs": [21, 11, 12, 10, 10, 10, 10, 9, 9],
+        "p50Ms": 10,
+        "p95Ms": 21,
+        "coldMs": 0,
+        "paired": false
+      },
+      "requiredDimensions": {
+        "guestExecution": "candidate-only historical guest timing exists; matched pair absent",
+        "endToEndWall": "not measured",
+        "cpu": "not measured",
+        "guestHostCrossings": "not measured",
+        "jniCrossings": "not measured",
+        "copiesAndBytes": "not measured",
+        "memory": "not measured at matched workload boundary",
+        "referenceOwnership": "not measured as matched before/after counts",
+        "schedulerOwnership": "not measured as matched before/after counts"
+      }
+    },
+    "wasm": {
+      "status": "historical timing-only pair; requested resource qualification incomplete",
+      "historicalRun": 53052758325,
+      "historicalArtifact": 18367130001,
+      "baselineSha": "9170dbec0534d3f5959b0bdd0a02389f045c8935",
+      "candidateSha": "0d6424a39f282f4f5f4476f78b818fc8d5d1919c",
+      "baselineP50P95Ms": [99.9, 115.6],
+      "candidateP50P95Ms": [86.6, 119.3],
+      "runtimeHashAndResourceCounters": "historical artifact retained; full paired protocol and resource counters pending"
+    }
+  },
+  "remainingBlocker": "Exact-candidate native instrumentation must confirm the render-completion causal path and restore all original observer and aggregate API assertions. The actual paired Android and WASM resource benchmarks have not been produced.",
+  "closure": {
+    "js1d1dProposed": false,
+    "js1dClosed": false,
+    "js2Started": false,
+    "pr9State": "open draft"
+  }
+}
