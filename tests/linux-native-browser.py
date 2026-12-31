@@ -100,6 +100,16 @@ try:
     subprocess.run(["import","-window",wid,str(output/"native-window.png")],check=True,timeout=8)
     ui=Image.open(output/"native-window.png").convert("RGB")
     assert sum(1 for p in ui.crop((0,0,ui.width,y)).getdata() if p==(23,35,55))>500,"dark toolbar palette missing"
+    icons=re.findall(r"^CHROME_ICON (\w+) (\d+) (\d+) (\d+) (\d+)$",logs(),re.M)
+    assert [i[0] for i in icons]==["Back","Forward","Home","Reload","Stop","Go","Search"],icons
+    crops=[]
+    for name,ix,iy,iw,ih in icons:
+        ix,iy,iw,ih=map(int,(ix,iy,iw,ih));assert iw>=18 and ih>=18 and iy+ih<=y,(name,ix,iy,iw,ih)
+        crop=ui.crop((ix,iy,ix+iw,iy+ih));expected=(104,124,150) if name in ("Back","Forward","Stop") else (220,231,246)
+        assert sum(1 for p in crop.getdata() if max(abs(a-b) for a,b in zip(p,expected))<=12)>=4,(name,expected)
+        crops.append(crop.tobytes())
+    assert len(set(crops))==7,"chrome icon shapes are not distinct"
+    print("SEVEN_NATIVE_VECTOR_ICONS_VISIBLE_WITH_DISABLED_STATES",flush=True)
     assert ui.getpixel((10,y+115))==im.getpixel((10,115)),"native page paint changed"
     xd("key","ctrl+k");wait(lambda:"SEARCH_EDIT_READY ? " in logs(),"explicit search shortcut")
     xd("type","not submitted");subprocess.run(["import","-window",wid,str(output/"native-search-mode.png")],check=True,timeout=8)

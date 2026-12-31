@@ -8,13 +8,15 @@ typedef struct { int id; gint64 due; } Timer;
 typedef struct { int id; JSValue value; } Pending;
 typedef struct { Host host; JSValue engine,svg_decoder; GArray *timers,*pending; char *url,*title; unsigned next_request,total_bytes; int width,height; } Page;
 typedef enum { NAV,BACK,FORWARD,RELOAD,TAP,SCROLL,KEY,TEXT,RESIZE,QUIT } Kind;
+typedef enum { ICON_BACK,ICON_FORWARD,ICON_HOME,ICON_RELOAD,ICON_STOP,ICON_GO,ICON_SEARCH,ICON_COUNT } ChromeIcon;
+static const char*icon_names[]={"Back","Forward","Home","Reload","Stop","Go","Search"};
 typedef struct { Kind type; gint epoch; guint64 document_id; int w,h; double x,y,dx,dy; char *text; } Command;
 typedef struct App App;
 typedef struct {
     App*app; gint epoch; guint64 document_id; gboolean navigated,noop,loading; Kind action; cairo_surface_t *surface; char *url,*title,*error,*input,*display,*diagnostics; int history_index,history_count,w,h; unsigned commands,requests,images; gint64 elapsed_ms;
 } Result;
 struct App {
-    GtkWidget *window,*area,*address,*status,*back,*forward,*stop,*spinner,*page_title;
+    GtkWidget *window,*area,*address,*status,*back,*forward,*stop,*spinner,*page_title,*icons[ICON_COUNT];
     GMainLoop *loop; GAsyncQueue *queue; GThread *worker; cairo_surface_t *surface;
     const char *bundle; const char *evidence; char *committed_url; gboolean busy;
     gint epoch; guint64 document_id; int w,h; double mx,my; gboolean closing,smoke,drawn; unsigned frames; int result_code;
@@ -305,6 +307,8 @@ static void resize(GtkDrawingArea*area,int w,int h,gpointer opaque){(void)area;A
 static void draw_browser(GtkDrawingArea*area,cairo_t*cr,int w,int h,gpointer opaque){App*a=opaque;
     if(a->surface){cairo_set_source_surface(cr,a->surface,0,0);cairo_paint(cr);if(!a->drawn){a->drawn=TRUE;graphene_rect_t bounds;
     if(gtk_widget_compute_bounds(GTK_WIDGET(area),a->window,&bounds))g_print("AREA %d %d %d %d\n",(int)bounds.origin.x,(int)bounds.origin.y,w,h);
+    if(a->evidence)for(int i=0;i<ICON_COUNT;i++)if(a->icons[i]&&gtk_widget_compute_bounds(a->icons[i],a->window,&bounds))
+        g_print("CHROME_ICON %s %d %d %d %d\n",icon_names[i],(int)bounds.origin.x,(int)bounds.origin.y,(int)bounds.size.width,(int)bounds.size.height);
     g_print("GTK_NATIVE_DRAW backend=%s\n",G_OBJECT_TYPE_NAME(gdk_display_get_default()));fflush(stdout);}}
 }
 static gboolean close_app(GtkWindow*w,gpointer opaque){(void)w;App*a=opaque;a->closing=TRUE;g_atomic_int_inc(&a->epoch);g_main_loop_quit(a->loop);return TRUE;}
@@ -326,9 +330,34 @@ static gboolean capture_chrome(App*a){
 static gboolean smoke_done(gpointer opaque){App*a=opaque;if(a->drawn){if(!capture_chrome(a))a->result_code=1;close_app(GTK_WINDOW(a->window),a);return G_SOURCE_REMOVE;}return G_SOURCE_CONTINUE;}
 static gboolean smoke_deadline(gpointer opaque){App*a=opaque;if(!a->drawn)a->result_code=1;close_app(GTK_WINDOW(a->window),a);return G_SOURCE_REMOVE;}
 static void label_accessible(GtkWidget*w,const char*label){gtk_accessible_update_property(GTK_ACCESSIBLE(w),GTK_ACCESSIBLE_PROPERTY_LABEL,label,-1);}
-static GtkWidget*button(GtkWidget*box,const char*icon,const char*label,const char*tip,GCallback fn,App*a){
-    GtkWidget*b=gtk_button_new_from_icon_name(icon);label_accessible(b,label);gtk_widget_set_tooltip_text(b,tip);
-    g_signal_connect(b,"clicked",fn,a);gtk_box_append(GTK_BOX(box),b);return b;
+/* Native vectors avoid missing symbolic-icon assets on minimal GTK installs. */
+static void draw_chrome_icon(GtkDrawingArea*area,cairo_t*cr,int w,int h,gpointer opaque){
+    ChromeIcon icon=(ChromeIcon)GPOINTER_TO_INT(opaque);GtkWidget*parent=gtk_widget_get_parent(GTK_WIDGET(area));
+    gboolean enabled=parent&&gtk_widget_is_sensitive(parent);
+    cairo_set_source_rgb(cr,enabled?220/255.0:104/255.0,enabled?231/255.0:124/255.0,enabled?246/255.0:150/255.0);
+    double scale=MIN(w,h)/18.0;cairo_translate(cr,(w-18*scale)/2,(h-18*scale)/2);cairo_scale(cr,scale,scale);
+    cairo_set_line_width(cr,1.8);cairo_set_line_cap(cr,CAIRO_LINE_CAP_ROUND);cairo_set_line_join(cr,CAIRO_LINE_JOIN_ROUND);
+    switch(icon){
+    case ICON_BACK:cairo_move_to(cr,11.5,3.5);cairo_line_to(cr,5.5,9);cairo_line_to(cr,11.5,14.5);break;
+    case ICON_FORWARD:cairo_move_to(cr,6.5,3.5);cairo_line_to(cr,12.5,9);cairo_line_to(cr,6.5,14.5);break;
+    case ICON_HOME:cairo_move_to(cr,2.5,8);cairo_line_to(cr,9,2.5);cairo_line_to(cr,15.5,8);
+        cairo_move_to(cr,4.5,7);cairo_line_to(cr,4.5,15);cairo_line_to(cr,7.5,15);cairo_line_to(cr,7.5,10.5);
+        cairo_line_to(cr,10.5,10.5);cairo_line_to(cr,10.5,15);cairo_line_to(cr,13.5,15);cairo_line_to(cr,13.5,7);break;
+    case ICON_RELOAD:cairo_arc(cr,9,9,5.6,0.25,5.65);cairo_move_to(cr,14.8,3.3);cairo_line_to(cr,14.8,7);cairo_line_to(cr,11.1,7);break;
+    case ICON_STOP:cairo_rectangle(cr,4,4,10,10);cairo_fill(cr);return;
+    case ICON_GO:cairo_move_to(cr,3,9);cairo_line_to(cr,14.5,9);cairo_move_to(cr,10,4.5);cairo_line_to(cr,14.5,9);cairo_line_to(cr,10,13.5);break;
+    case ICON_SEARCH:cairo_arc(cr,7.5,7.5,4.6,0,2*G_PI);cairo_move_to(cr,11,11);cairo_line_to(cr,15.5,15.5);break;
+    default:return;
+    }
+    cairo_stroke(cr);
+}
+static void icon_sensitivity(GObject*button,GParamSpec*spec,gpointer area){(void)button;(void)spec;gtk_widget_queue_draw(GTK_WIDGET(area));}
+static GtkWidget*button(GtkWidget*box,ChromeIcon icon,const char*label,const char*tip,GCallback fn,App*a){
+    GtkWidget*b=gtk_button_new(),*drawing=gtk_drawing_area_new();a->icons[icon]=drawing;
+    gtk_drawing_area_set_content_width(GTK_DRAWING_AREA(drawing),18);gtk_drawing_area_set_content_height(GTK_DRAWING_AREA(drawing),18);
+    gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(drawing),draw_chrome_icon,GINT_TO_POINTER(icon),NULL);
+    gtk_button_set_child(GTK_BUTTON(b),drawing);label_accessible(b,label);gtk_widget_set_tooltip_text(b,tip);
+    g_signal_connect(b,"notify::sensitive",G_CALLBACK(icon_sensitivity),drawing);g_signal_connect(b,"clicked",fn,a);gtk_box_append(GTK_BOX(box),b);return b;
 }
 static void style_chrome(void){
     GtkSettings*settings=gtk_settings_get_default();if(settings)g_object_set(settings,"gtk-application-prefer-dark-theme",TRUE,NULL);
@@ -367,16 +396,16 @@ int main(int argc,char**argv){
     if(curl_global_init(CURL_GLOBAL_DEFAULT)!=CURLE_OK){g_free(bundle);return 2;}gtk_init();setlocale(LC_NUMERIC,"C");a.queue=g_async_queue_new();a.loop=g_main_loop_new(NULL,FALSE);
     style_chrome();a.window=gtk_window_new();gtk_widget_add_css_class(a.window,"aurora-window");gtk_window_set_title(GTK_WINDOW(a.window),"Aurora — Loading");
     GtkWidget*root=gtk_box_new(GTK_ORIENTATION_VERTICAL,0),*bar=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,1);gtk_widget_set_name(bar,"aurora-toolbar");
-    a.back=button(bar,"go-previous-symbolic","Back","Back (Alt+Left)",G_CALLBACK(back),&a);
-    a.forward=button(bar,"go-next-symbolic","Forward","Forward (Alt+Right)",G_CALLBACK(forward),&a);
-    button(bar,"go-home-symbolic","Home","Home (Alt+Home)",G_CALLBACK(home),&a);
-    button(bar,"view-refresh-symbolic","Reload","Reload (Ctrl+R)",G_CALLBACK(reload),&a);
-    a.stop=button(bar,"process-stop-symbolic","Stop loading","Stop loading (Esc)",G_CALLBACK(stop),&a);
+    a.back=button(bar,ICON_BACK,"Back","Back (Alt+Left)",G_CALLBACK(back),&a);
+    a.forward=button(bar,ICON_FORWARD,"Forward","Forward (Alt+Right)",G_CALLBACK(forward),&a);
+    button(bar,ICON_HOME,"Home","Home (Alt+Home)",G_CALLBACK(home),&a);
+    button(bar,ICON_RELOAD,"Reload","Reload (Ctrl+R)",G_CALLBACK(reload),&a);
+    a.stop=button(bar,ICON_STOP,"Stop loading","Stop loading (Esc)",G_CALLBACK(stop),&a);
     a.address=gtk_entry_new();gtk_widget_set_hexpand(a.address,TRUE);gtk_editable_set_width_chars(GTK_EDITABLE(a.address),8);label_accessible(a.address,"Address or search");
     gtk_editable_set_text(GTK_EDITABLE(a.address),initial);gtk_entry_set_placeholder_text(GTK_ENTRY(a.address),"Address or ? search");gtk_widget_set_tooltip_text(a.address,"HTTP(S) address, or ? followed by a search");
     g_signal_connect(a.address,"activate",G_CALLBACK(activate),&a);gtk_box_append(GTK_BOX(bar),a.address);
-    button(bar,"go-jump-symbolic","Go","Open address or explicit search (Enter)",G_CALLBACK(go),&a);
-    button(bar,"edit-find-symbolic","Search","Search DuckDuckGo HTML (Ctrl+K)",G_CALLBACK(search_mode),&a);
+    button(bar,ICON_GO,"Go","Open address or explicit search (Enter)",G_CALLBACK(go),&a);
+    button(bar,ICON_SEARCH,"Search","Search DuckDuckGo HTML (Ctrl+K)",G_CALLBACK(search_mode),&a);
     gtk_box_append(GTK_BOX(root),bar);a.area=gtk_drawing_area_new();gtk_widget_set_hexpand(a.area,TRUE);gtk_widget_set_vexpand(a.area,TRUE);gtk_widget_set_focusable(a.area,TRUE);
     gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(a.area),draw_browser,&a,NULL);g_signal_connect(a.area,"resize",G_CALLBACK(resize),&a);
     GtkGesture*gesture=gtk_gesture_click_new();g_signal_connect(gesture,"released",G_CALLBACK(click),&a);gtk_widget_add_controller(a.area,GTK_EVENT_CONTROLLER(gesture));
