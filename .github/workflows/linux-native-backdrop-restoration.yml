@@ -1,7 +1,7 @@
 name: Native backdrop exception state restoration and full original Nébula
 on:
   push:
-    branches: [diagnostic/linux-native-backdrop-restoration]
+    branches: [diagnostic/linux-native-backdrop-restoration, preview/linux-native-graphics-qualification]
 permissions:
   contents: read
 jobs:
@@ -42,6 +42,10 @@ jobs:
           oldtree="$RUNNER_TEMP/aurora-l12";priortree="$RUNNER_TEMP/aurora-l13"
           git worktree add --detach "$oldtree" "$old"
           git worktree add --detach "$priortree" "$prior"
+          tile=3d421ebcc956511c82b4dbd934f62d18f5070df6
+          if ! git cat-file -e "$tile^{commit}"; then git fetch --no-tags --depth=1 origin "$tile"; fi
+          tiletree="$RUNNER_TEMP/aurora-tiled-no-memo"
+          git worktree add --detach "$tiletree" "$tile"
           ln -s "$PWD/node_modules" "$priortree/node_modules"
           test "$(git diff --name-only "$prior" -- src/engine android/engine public/target)" = "src/engine/paint/painter.ts"
           out="$PWD/artifacts/native-backdrop-restore";mkdir -p "$out"
@@ -50,10 +54,11 @@ jobs:
           "$out/prior/aurora-browser" --version | grep "source=$prior$"
           "$out/candidate/aurora-browser" --version | grep "source=$GITHUB_SHA$"
           if cmp -s "$out/prior/aurora-engine.js" "$out/candidate/aurora-engine.js"; then echo "expected painter bundle delta"; exit 1; fi
-          for mode in base prior candidate forced; do
+          for mode in base prior candidate forced no-memo; do
             header="$PWD/linux/native/render_host.h";flags=()
             if [ "$mode" = base ]; then header="$oldtree/linux/native/render_host.h"; fi
             if [ "$mode" = prior ]; then header="$priortree/linux/native/render_host.h"; fi
+            if [ "$mode" = no-memo ]; then header="$tiletree/linux/native/render_host.h"; fi
             if [ "$mode" = candidate ]; then flags=(-DAURORA_MEMO_FRAME_RESET_TEST=1); fi
             if [ "$mode" = forced ]; then flags=(-DAURORA_BLUR_TEST_TILE_EDGE=128); fi
             cc -std=c11 -O2 -I"$PWD/quickjs-source" $(pkg-config --cflags gtk4 gdk-pixbuf-2.0 json-glib-1.0 pangocairo) "-DAURORA_RENDER_HOST=\"$header\"" "${flags[@]}" tests/linux-native-blur-replay.c "$out/candidate/build/quickjs/libqjs.a" $(pkg-config --libs gtk4 gdk-pixbuf-2.0 json-glib-1.0 pangocairo) -lm -ldl -pthread -o "$out/replay-$mode"
@@ -64,6 +69,11 @@ jobs:
           out="$PWD/artifacts/native-backdrop-restore"
           GDK_BACKEND=x11 GSK_RENDERER=cairo xvfb-run -a -s '-screen 0 1280x1000x24' node tests/linux-native-prefix-proof.mjs "$out/replay-prior" "$out/replay-candidate" "$out/reference" | tee "$out/reference.log"
           AURORA_NATIVE_REPLAY_DIAGNOSTICS=1 GDK_BACKEND=x11 GSK_RENDERER=cairo xvfb-run -a "$out/replay-candidate" --frame-reset | tee "$out/frame-reset.log"
+      - name: Retain exact immutable raster memo and hard guard contract
+        run: |
+          set -euxo pipefail
+          out="$PWD/artifacts/native-backdrop-restore"
+          GDK_BACKEND=x11 GSK_RENDERER=cairo xvfb-run -a -s '-screen 0 1280x1000x24' node tests/linux-native-raster-memo.mjs "$out/replay-no-memo" "$out/replay-candidate" "$out/memo-reference" | tee "$out/memo-reference.log"
       - name: Actual shared painter injected draw and restore failure, native before-after
         run: |
           set -euxo pipefail
@@ -92,6 +102,7 @@ jobs:
           path: |
             artifacts/native-backdrop-restore/*.log
             artifacts/native-backdrop-restore/stack
+            artifacts/native-backdrop-restore/memo-reference
             artifacts/native-backdrop-restore/reference
             artifacts/native-backdrop-restore/mask-reference
             artifacts/native-backdrop-restore/nebula

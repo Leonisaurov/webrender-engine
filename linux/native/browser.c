@@ -7,12 +7,12 @@
 
 typedef struct { int id; gint64 due; } Timer;
 typedef struct { int id; JSValue value; } Pending;
-typedef struct { Host host; JSValue engine,svg_decoder,host_action; cairo_surface_t*last_surface; int32_t caret_timer; GArray *timers,*pending,*frames; GHashTable*terminal_images; GPtrArray*icon_urls; gboolean settle_queued; gint settle_epoch; unsigned settle_rounds; char *url,*title; gboolean response_post; unsigned next_request,total_bytes; int width,height; } Page;
+typedef struct { Host host; JSValue engine,svg_decoder,host_action; cairo_surface_t*last_surface; int32_t caret_timer; GArray *timers,*pending,*frames; GHashTable*terminal_images; GPtrArray*icon_urls; gboolean settle_queued; gint settle_epoch; unsigned settle_rounds; char *url,*title; gboolean response_post; unsigned next_request,total_bytes; int width,height,color_dark; } Page;
 typedef struct { char*url; gboolean requires_repost; } HistoryEntry;
 static void history_free(gpointer opaque){HistoryEntry*e=opaque;g_free(e->url);g_free(e);}
 static HistoryEntry* history_entry(Page*p){HistoryEntry*e=g_new0(HistoryEntry,1);e->url=g_strdup(p->url);e->requires_repost=p->response_post;return e;}
 static char* history_target(GPtrArray*history,int at,char**err){HistoryEntry*e=g_ptr_array_index(history,at);if(e->requires_repost){*err=g_strdup("Form result cannot be reloaded or restored without a new explicit submission");return NULL;}return g_strdup(e->url);}
-typedef enum { NAV,BACK,FORWARD,RELOAD,HARD_RELOAD,TAP,SCROLL,KEY,TEXT,RESIZE,SETTLE,TIMER,FOCUS,BLUR,SELECT_ALL,COPY_SELECTION,CUT_QUERY,CUT_COMMIT,PASTE_TEXT,ICON_DECODE,QUIT } Kind;
+typedef enum { NAV,BACK,FORWARD,RELOAD,HARD_RELOAD,TAP,SCROLL,KEY,TEXT,RESIZE,SETTLE,TIMER,FOCUS,BLUR,SELECT_ALL,COPY_SELECTION,CUT_QUERY,CUT_COMMIT,PASTE_TEXT,ICON_DECODE,COLOR_SCHEME,QUIT } Kind;
 typedef enum { ICON_BACK,ICON_FORWARD,ICON_HOME,ICON_RELOAD,ICON_STOP,ICON_GO,ICON_SEARCH,ICON_COUNT } ChromeIcon;
 static const char*icon_names[]={"Back","Forward","Home","Reload","Stop","Go","Search"};
 typedef struct { Kind type; gint epoch; guint64 document_id,focus_serial; int w,h; double x,y,dx,dy; char *text; NetResponse*icon_response; guint icon_index; } Command;
@@ -29,14 +29,17 @@ struct App {
     GMutex resize_lock; Command *queued_resize;
     const char *bundle; const char *evidence; char *committed_url; gboolean busy;
     Shell*shell; GtkWidget*root,*bar,*bar_box,*footer,*toast,*tab_row,*tab_label,*tab_open,*tab_icon,*suggestion_popup,*suggestion_list,*suggestion_scroll; GPtrArray*suggestion_urls; guint suggestion_source,suggestion_probe_source,suggestion_probe_attempts; gboolean blank,suppress_suggestions; char*evidence_owned; guint tab_id; gint refs; gint64 started_us;
-    gint epoch; guint64 document_id,focus_serial; GCancellable*clipboard_cancel; int w,h; double mx,my; gboolean closing,smoke,drawn,smoke_chrome,smoke_reveal_sent,smoke_expect_icon; guint64 icon_loaded_doc; gint64 smoke_reveal_due; unsigned frames; int result_code;
+    gint epoch,color_dark,scheme_queued; guint64 document_id,focus_serial; GCancellable*clipboard_cancel; int w,h; double mx,my; gboolean closing,smoke,drawn,smoke_chrome,smoke_reveal_sent,smoke_expect_icon; guint64 icon_loaded_doc; gint64 smoke_reveal_due; unsigned frames; int result_code;
 };
 struct Shell {
     GtkWidget*window,*overlay,*stack,*sidebar,*tab_list,*side_button;
     GMainLoop*loop; GPtrArray*tabs; App*active; LinuxUpdater updater; GThreadPool*icon_pool; GdkTexture*brand_icon; GPtrArray*local_history;
+    GtkWidget*theme_options[3],*theme_status; GSettings*desktop_settings; GDBusConnection*portal_bus; guint portal_subscription; int theme_mode,portal_scheme,effective_dark;
     const char*bundle,*evidence; guint next_tab,sidebar_probe_source,chrome_probe_source,chrome_hide_source,sidebar_hide_source,chrome_probe_attempts,sidebar_probe_attempts; gboolean closing,sidebar_pinned,sidebar_right,immersive,chrome_revealed;
 };
 #define MAX_OPEN_TABS 8
+enum { THEME_AUTO, THEME_LIGHT, THEME_DARK };
+static const char*theme_values[]={"auto","light","dark"};
 static App*app_ref(App*a){g_atomic_int_inc(&a->refs);return a;}
 static void app_unref(App*a){if(g_atomic_int_dec_and_test(&a->refs)){g_free(a->committed_url);g_free(a->evidence_owned);if(a->footer)g_object_unref(a->footer);if(a->suggestion_urls)g_ptr_array_unref(a->suggestion_urls);g_mutex_clear(&a->resize_lock);g_free(a);}}
 static void suggestions_hide(App*a);
@@ -48,7 +51,7 @@ static void shell_title(App*a){
     if(a->tab_label){gtk_label_set_text(GTK_LABEL(a->tab_label),title);gtk_widget_set_tooltip_text(a->tab_label,a->committed_url?a->committed_url:title);}
     if(a->shell->active==a){char*name=g_strdup_printf("Aurora — %s",title);gtk_window_set_title(GTK_WINDOW(a->window),name);g_free(name);}
 }
-static const char *kind_name(Kind type){static const char*names[]={"navigate","back","forward","reload","hard-reload","tap","scroll","key","text","resize","settle","timer","focus","blur","select-all","copy","cut-query","cut-commit","paste","icon-decode","quit"};return names[type];}
+static const char *kind_name(Kind type){static const char*names[]={"navigate","back","forward","reload","hard-reload","tap","scroll","key","text","resize","settle","timer","focus","blur","select-all","copy","cut-query","cut-commit","paste","icon-decode","color-scheme","quit"};return names[type];}
 static char *js_error(JSContext*ctx){JSValue e=JS_GetException(ctx);const char*s=JS_ToCString(ctx,e);char*r=g_strdup(s?s:"Engine failure");if(s)JS_FreeCString(ctx,s);JS_FreeValue(ctx,e);return r;}
 static JSValue invoke(Page*p,const char *method,int argc,JSValue *args){
     JSContext*c=p->host.ctx;JSValue fn=JS_GetPropertyStr(c,p->engine,method);JSValue v=JS_Call(c,fn,p->engine,argc,args);
@@ -193,6 +196,9 @@ static Page *page_new(App*a,Command*cmd,const char*url,const char*post_body,cons
     JSValue eval=JS_Eval(c,a->bundle,strlen(a->bundle),"aurora-engine.js",JS_EVAL_TYPE_GLOBAL);
     if(JS_IsException(eval)){*error=js_error(c);JS_FreeValue(c,global);net_free(r);goto fail;}JS_FreeValue(c,eval);
     p->engine=JS_GetPropertyStr(c,global,"AuroraAndroid");p->host_action=JS_GetPropertyStr(c,global,"__auroraLinuxHostAction");JSAtom host_atom=JS_NewAtom(c,"__auroraLinuxHostAction");JS_DeleteProperty(c,global,host_atom,0);JS_FreeAtom(c,host_atom);p->svg_decoder=JS_GetPropertyStr(c,global,"__auroraLinuxDecodeSvg");JSAtom svg_atom=JS_NewAtom(c,"__auroraLinuxDecodeSvg");JS_DeleteProperty(c,global,svg_atom,0);JS_FreeAtom(c,svg_atom);JS_FreeValue(c,global);
+    p->color_dark=g_atomic_int_get(&a->color_dark);
+    char*scheme=linux_action(p,"color-scheme",p->color_dark?"dark":"light",error);
+    if(!scheme||strcmp(scheme,"{\"ok\":true,\"paint\":false}")){g_free(scheme);if(!*error)*error=g_strdup("Native color-scheme initialization failed");net_free(r);goto fail;}g_free(scheme);
     JSValue args[]={JS_NewStringLen(c,html,html_len),JS_NewInt32(c,p->width),JS_NewInt32(c,p->height),JS_NewString(c,p->url)};
     net_free(r);g_clear_pointer(&html,g_free);JSValue v=await_value(p,invoke(p,"load",4,args),error);if(JS_IsException(v))goto fail;
     *display=js_string(c,v);JS_FreeValue(c,v);if(!*display){*error=g_strdup("Invalid display list");goto fail;}
@@ -539,6 +545,7 @@ static gpointer worker(gpointer data){
          * command fields. GTK may still be updating a pending resize. */
         g_mutex_lock(&a->resize_lock);if(a->queued_resize==c)a->queued_resize=NULL;g_mutex_unlock(&a->resize_lock);
         if(c->type==QUIT){free_command(c);break;}
+        if(c->type==COLOR_SCHEME)g_atomic_int_set(&a->scheme_queued,0);
         if(c->epoch!=g_atomic_int_get(&a->epoch)){if(c->type==SETTLE&&p&&c->document_id==document_id&&p->settle_epoch==c->epoch)p->settle_queued=FALSE;free_command(c);continue;}
         if(c->type==ICON_DECODE){
             if(p&&c->document_id==document_id){
@@ -562,6 +569,14 @@ static gpointer worker(gpointer data){
         else if(c->type==FORWARD&&at+1<(int)history->len){new_history=at+1;target=history_target(history,new_history,&r->error);}
         else if((c->type==RELOAD||c->type==HARD_RELOAD)&&at>=0)target=history_target(history,at,&r->error);
         else if(c->type==BACK||c->type==FORWARD||c->type==RELOAD||c->type==HARD_RELOAD)r->noop=TRUE;
+        else if(p&&c->type==COLOR_SCHEME){
+            int desired=g_atomic_int_get(&a->color_dark);
+            if(p->color_dark!=desired){Host*h=&p->host;h->epoch=c->epoch;h->deadline=g_get_monotonic_time()+5000000;h->calls=0;
+                char*response=linux_action(p,"color-scheme",desired?"dark":"light",&r->error);
+                if(response&&!strcmp(response,"{\"ok\":true,\"paint\":true}")){p->color_dark=desired;display=native_frame(p,&r->error);}
+                else if(!r->error)r->error=g_strdup("Native color-scheme update failed");g_free(response);
+            }
+        }
         else if(p&&c->type==SETTLE){p->settle_queued=FALSE;p->settle_rounds++;display=settle_page(p,c->epoch,a->evidence!=NULL,&r->error);}
         else if(p&&c->type==TIMER)display=native_timers(p,c->epoch,&r->error);
         else if(p&&(c->type==FOCUS||c->type==BLUR||c->type==SELECT_ALL||c->type==COPY_SELECTION||c->type==CUT_QUERY||c->type==CUT_COMMIT||c->type==PASTE_TEXT))display=native_control(p,c,r);
@@ -868,6 +883,8 @@ static gboolean shell_probe_sidebar(gpointer opaque){
             g_print("TAB_OPEN_BOUNDS id=%u %d %d %d %d\n",a->tab_id,(int)r.origin.x,(int)r.origin.y,(int)r.size.width,(int)r.size.height);}
     if(gtk_widget_get_mapped(s->side_button)&&gtk_widget_compute_bounds(s->side_button,s->window,&r))
         g_print("TAB_SIDE_BOUNDS %d %d %d %d\n",(int)r.origin.x,(int)r.origin.y,(int)r.size.width,(int)r.size.height);
+    for(int i=0;i<3;i++)if(gtk_widget_get_mapped(s->theme_options[i])&&gtk_widget_compute_bounds(s->theme_options[i],s->window,&r))
+        g_print("GUEST_THEME_BOUNDS mode=%s %d %d %d %d\n",theme_values[i],(int)r.origin.x,(int)r.origin.y,(int)r.size.width,(int)r.size.height);
     fflush(stdout);return G_SOURCE_REMOVE;
 }
 static void shell_show_sidebar(Shell*s,gboolean show){
@@ -987,7 +1004,7 @@ static void shell_close_window(GtkButton*b,gpointer opaque){(void)b;Shell*s=opaq
 static void shell_new_tab(Shell*s,const char*initial){
     if(s->closing)return;
     if(s->tabs->len>=MAX_OPEN_TABS){if(s->active)chrome_status(s->active,"error","Maximum 8 open tabs; close one first",NULL);return;}
-    App*a=g_new0(App,1);a->refs=1;a->shell=s;a->window=s->window;a->loop=s->loop;a->bundle=s->bundle;a->tab_id=++s->next_tab;a->w=s->active?s->active->w:640;a->h=s->active?s->active->h:400;a->mx=300;a->my=200;a->started_us=g_get_monotonic_time();
+    App*a=g_new0(App,1);a->refs=1;a->color_dark=s->effective_dark;a->shell=s;a->window=s->window;a->loop=s->loop;a->bundle=s->bundle;a->tab_id=++s->next_tab;a->w=s->active?s->active->w:640;a->h=s->active?s->active->h:400;a->mx=300;a->my=200;a->started_us=g_get_monotonic_time();
     if(s->evidence){if(a->tab_id==1)a->evidence=s->evidence;else{a->evidence_owned=g_strdup_printf("%s/tab-%u",s->evidence,a->tab_id);if(!g_mkdir_with_parents(a->evidence_owned,0700))a->evidence=a->evidence_owned;}}
     a->blank=initial==NULL;g_mutex_init(&a->resize_lock);a->queue=g_async_queue_new_full((GDestroyNotify)free_command);
     GtkWidget*root=a->root=gtk_overlay_new(),*bar=a->bar_box=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,1);gtk_widget_set_name(bar,"aurora-toolbar");
@@ -1036,6 +1053,70 @@ static void shell_new_tab(Shell*s,const char*initial){
     if(s->evidence){g_print("TAB_CREATED id=%u count=%u\n",a->tab_id,s->tabs->len);fflush(stdout);}
     if(initial)enqueue(a,NAV,initial,0,0,0,0);else{chrome_status(a,"ready","Ready · enter an address",NULL);if(s->tabs->len>1)shell_show_sidebar(s,TRUE);}
 }
+/* Browser chrome has its own palette. This preference exclusively controls
+ * the guest CSS media environment, not the host display or a website toggle. */
+static char*theme_file(void){return g_build_filename(g_get_user_config_dir(),"aurora-linux","color-scheme",NULL);}
+static void theme_load(Shell*s){
+    char*path=theme_file(),*data=NULL;gsize length=0;s->theme_mode=THEME_AUTO;
+    if(g_file_test(path,G_FILE_TEST_IS_REGULAR)&&read_bounded(path,&data,&length,16)){
+        if(length==4&&!memcmp(data,"dark",4))s->theme_mode=THEME_DARK;
+        else if(length==5&&!memcmp(data,"light",5))s->theme_mode=THEME_LIGHT;
+    }
+    g_free(data);g_free(path);
+}
+static gboolean theme_save(int mode){
+    char*path=theme_file(),*dir=g_path_get_dirname(path);GError*error=NULL;
+    gboolean ok=!g_mkdir_with_parents(dir,0700)&&g_file_set_contents_full(path,theme_values[mode],-1,G_FILE_SET_CONTENTS_CONSISTENT|G_FILE_SET_CONTENTS_DURABLE,0600,&error);
+    if(error)g_clear_error(&error);g_free(dir);g_free(path);return ok;
+}
+static void theme_apply(Shell*s){
+    gboolean dark=FALSE;const char*source="default-light";
+    if(s->theme_mode!=THEME_AUTO){dark=s->theme_mode==THEME_DARK;source="explicit";}
+    else if(s->portal_scheme==1||s->portal_scheme==2){dark=s->portal_scheme==1;source="portal";}
+    else if(s->desktop_settings){char*value=g_settings_get_string(s->desktop_settings,"color-scheme");dark=!strcmp(value,"prefer-dark");source="desktop";g_free(value);}
+    if(s->theme_status){char*detail=g_strdup_printf("%s · %s",dark?"Oscuro":"Claro",source);gtk_label_set_text(GTK_LABEL(s->theme_status),detail);g_free(detail);}
+    if(s->evidence){g_print("GUEST_THEME mode=%s effective=%s source=%s\n",theme_values[s->theme_mode],dark?"dark":"light",source);fflush(stdout);}
+    if(s->effective_dark==dark)return;s->effective_dark=dark;
+    /* Coalesce global preference changes per tab, independent of page input.
+     * A navigation reads the latest value before load, and an already-running
+     * navigation receives the queued preference update after it commits. */
+    for(guint i=0;s->tabs&&i<s->tabs->len;i++){
+        App*a=g_ptr_array_index(s->tabs,i);g_atomic_int_set(&a->color_dark,dark);
+        if(a->closing||!g_atomic_int_compare_and_exchange(&a->scheme_queued,0,1))continue;
+        Command*c=g_new0(Command,1);c->type=COLOR_SCHEME;c->epoch=g_atomic_int_get(&a->epoch);
+        g_mutex_lock(&a->resize_lock);a->queued_resize=NULL;g_async_queue_push(a->queue,c);g_mutex_unlock(&a->resize_lock);
+    }
+}
+static void theme_desktop_changed(GSettings*settings,gchar*key,gpointer opaque){(void)settings;(void)key;Shell*s=opaque;if(!s->closing)theme_apply(s);}
+static int theme_portal_value(GVariant*value){
+    GVariant*v=g_variant_ref(value);while(g_variant_is_of_type(v,G_VARIANT_TYPE_VARIANT)){GVariant*child=g_variant_get_variant(v);g_variant_unref(v);v=child;}
+    guint32 result=g_variant_is_of_type(v,G_VARIANT_TYPE_UINT32)?g_variant_get_uint32(v):0;g_variant_unref(v);return result<=2?(int)result:0;
+}
+static void theme_portal_changed(GDBusConnection*bus,const gchar*sender,const gchar*path,const gchar*interface,const gchar*signal,GVariant*params,gpointer opaque){
+    (void)bus;(void)sender;(void)path;(void)interface;(void)signal;Shell*s=opaque;
+    if(s->closing||!g_variant_is_of_type(params,G_VARIANT_TYPE("(ssv)")))return;
+    const char*group,*key;GVariant*v;g_variant_get(params,"(&s&sv)",&group,&key,&v);
+    if(!strcmp(group,"org.freedesktop.appearance")&&!strcmp(key,"color-scheme")){s->portal_scheme=theme_portal_value(v);theme_apply(s);}g_variant_unref(v);
+}
+static void theme_init(Shell*s){
+    theme_load(s);GSettingsSchemaSource*schemas=g_settings_schema_source_get_default();GSettingsSchema*schema=schemas?g_settings_schema_source_lookup(schemas,"org.gnome.desktop.interface",TRUE):NULL;
+    if(schema){if(g_settings_schema_has_key(schema,"color-scheme")){s->desktop_settings=g_settings_new_full(schema,NULL,NULL);g_signal_connect(s->desktop_settings,"changed::color-scheme",G_CALLBACK(theme_desktop_changed),s);}g_settings_schema_unref(schema);}
+    s->portal_bus=g_bus_get_sync(G_BUS_TYPE_SESSION,NULL,NULL);
+    if(s->portal_bus){
+        s->portal_subscription=g_dbus_connection_signal_subscribe(s->portal_bus,"org.freedesktop.portal.Desktop","org.freedesktop.portal.Settings","SettingChanged","/org/freedesktop/portal/desktop",NULL,G_DBUS_SIGNAL_FLAGS_NONE,theme_portal_changed,s,NULL);
+        GVariant*r=g_dbus_connection_call_sync(s->portal_bus,"org.freedesktop.portal.Desktop","/org/freedesktop/portal/desktop","org.freedesktop.portal.Settings","Read",g_variant_new("(ss)","org.freedesktop.appearance","color-scheme"),G_VARIANT_TYPE("(v)"),G_DBUS_CALL_FLAGS_NO_AUTO_START,500,NULL,NULL);
+        if(r){GVariant*v=g_variant_get_child_value(r,0);s->portal_scheme=theme_portal_value(v);g_variant_unref(v);g_variant_unref(r);}
+    }
+    theme_apply(s);
+}
+static void theme_changed(GtkCheckButton*button,gpointer opaque){
+    Shell*s=opaque;if(!gtk_check_button_get_active(button)||s->closing)return;
+    for(int i=0;i<3;i++)if(s->theme_options[i]==GTK_WIDGET(button)&&s->theme_mode!=i){
+        s->theme_mode=i;gboolean saved=theme_save(i);theme_apply(s);
+        if(!saved)gtk_label_set_text(GTK_LABEL(s->theme_status),"No se pudo guardar");
+        return;
+    }
+}
 static void shell_construct(Shell*s){
     s->tabs=g_ptr_array_new();s->local_history=g_ptr_array_new_with_free_func(local_suggestion_free);GError*icon_error=NULL;s->icon_pool=g_thread_pool_new(icon_network_job,NULL,2,FALSE,&icon_error);if(icon_error){g_printerr("Favicon worker unavailable\n");g_clear_error(&icon_error);}
     /* Trusted Aurora chrome asset only; site SVG uses Aurora's own decoder. */
@@ -1050,6 +1131,10 @@ static void shell_construct(Shell*s){
     GtkWidget*add=gtk_button_new_with_label("+");label_accessible(add,"New tab");gtk_widget_set_tooltip_text(add,"New tab (Ctrl+T)");g_signal_connect(add,"clicked",G_CALLBACK(shell_add_clicked),s);gtk_box_append(GTK_BOX(head),add);
     s->side_button=gtk_button_new_with_label("Right");label_accessible(s->side_button,"Move tab sidebar");g_signal_connect(s->side_button,"clicked",G_CALLBACK(shell_side),s);gtk_box_append(GTK_BOX(head),s->side_button);
     GtkWidget*hide=gtk_button_new_with_label("‹");label_accessible(hide,"Hide tabs");g_signal_connect(hide,"clicked",G_CALLBACK(hide_sidebar),s);gtk_box_append(GTK_BOX(head),hide);gtk_box_append(GTK_BOX(panel),head);
+    GtkWidget*theme_label=gtk_label_new("Tema de páginas"),*theme_row=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,4);gtk_label_set_xalign(GTK_LABEL(theme_label),0);gtk_box_append(GTK_BOX(panel),theme_label);
+    const char*theme_labels[]={"Auto","Claro","Oscuro"};
+    for(int i=0;i<3;i++){GtkWidget*b=s->theme_options[i]=gtk_check_button_new_with_label(theme_labels[i]);if(i)gtk_check_button_set_group(GTK_CHECK_BUTTON(b),GTK_CHECK_BUTTON(s->theme_options[0]));gtk_box_append(GTK_BOX(theme_row),b);gtk_check_button_set_active(GTK_CHECK_BUTTON(b),i==s->theme_mode);g_signal_connect(b,"toggled",G_CALLBACK(theme_changed),s);}
+    gtk_box_append(GTK_BOX(panel),theme_row);s->theme_status=gtk_label_new("");gtk_label_set_xalign(GTK_LABEL(s->theme_status),0);gtk_box_append(GTK_BOX(panel),s->theme_status);theme_apply(s);
     GtkWidget*scroll=gtk_scrolled_window_new();gtk_widget_set_vexpand(scroll,TRUE);gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroll),GTK_POLICY_NEVER,GTK_POLICY_AUTOMATIC);
     s->tab_list=gtk_box_new(GTK_ORIENTATION_VERTICAL,3);gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scroll),s->tab_list);gtk_box_append(GTK_BOX(panel),scroll);
     gtk_revealer_set_child(GTK_REVEALER(s->sidebar),panel);gtk_overlay_add_overlay(GTK_OVERLAY(s->overlay),s->sidebar);gtk_overlay_set_measure_overlay(GTK_OVERLAY(s->overlay),s->sidebar,FALSE);shell_show_sidebar(s,FALSE);
@@ -1089,7 +1174,7 @@ int main(int argc,char**argv){
     if(s.evidence&&g_mkdir_with_parents(s.evidence,0700)){g_free(bundle);return 2;}
     if(curl_global_init(CURL_GLOBAL_DEFAULT)!=CURLE_OK){g_free(bundle);return 2;}g_set_prgname(DESKTOP_ID);g_set_application_name("Aurora");gtk_init();setlocale(LC_NUMERIC,"C");s.loop=g_main_loop_new(NULL,FALSE);
     style_chrome();s.window=gtk_window_new();gtk_window_set_icon_name(GTK_WINDOW(s.window),DESKTOP_ICON_NAME);gtk_widget_add_css_class(s.window,"aurora-window");gtk_window_set_title(GTK_WINDOW(s.window),"Aurora — Loading");gtk_window_set_decorated(GTK_WINDOW(s.window),FALSE);
-    shell_construct(&s);shell_new_tab(&s,initial);App*a=app_ref(s.active);a->smoke=smoke;a->started_us=started_us;
+    theme_init(&s);shell_construct(&s);shell_new_tab(&s,initial);App*a=app_ref(s.active);a->smoke=smoke;a->started_us=started_us;
 #ifdef AURORA_UPDATE_TESTING
     a->smoke_chrome=test_chrome;a->smoke_expect_icon=test_icon;
 #endif
@@ -1106,7 +1191,7 @@ int main(int argc,char**argv){
     guint smoke_id=0,deadline_id=0;if(a->smoke){smoke_id=g_timeout_add(100,smoke_done,a);deadline_id=g_timeout_add_seconds(25,smoke_deadline,a);}
     g_main_loop_run(s.loop);
     if(smoke_id&&g_main_context_find_source_by_id(NULL,smoke_id))g_source_remove(smoke_id);if(deadline_id&&g_main_context_find_source_by_id(NULL,deadline_id))g_source_remove(deadline_id);
-    s.closing=TRUE;if(s.sidebar_probe_source)g_source_remove(s.sidebar_probe_source);if(s.chrome_probe_source)g_source_remove(s.chrome_probe_source);if(s.chrome_hide_source)g_source_remove(s.chrome_hide_source);if(s.sidebar_hide_source)g_source_remove(s.sidebar_hide_source);int result_code=smoke?a->result_code:0;for(guint i=0;i<s.tabs->len;i++)app_stop(g_ptr_array_index(s.tabs,i));
+    s.closing=TRUE;if(s.portal_subscription)g_dbus_connection_signal_unsubscribe(s.portal_bus,s.portal_subscription);g_clear_object(&s.portal_bus);g_clear_object(&s.desktop_settings);if(s.sidebar_probe_source)g_source_remove(s.sidebar_probe_source);if(s.chrome_probe_source)g_source_remove(s.chrome_probe_source);if(s.chrome_hide_source)g_source_remove(s.chrome_hide_source);if(s.sidebar_hide_source)g_source_remove(s.sidebar_hide_source);int result_code=smoke?a->result_code:0;for(guint i=0;i<s.tabs->len;i++)app_stop(g_ptr_array_index(s.tabs,i));
     if(s.icon_pool){g_thread_pool_free(s.icon_pool,FALSE,TRUE);s.icon_pool=NULL;}
     update_shutdown(&s.updater);while(g_main_context_pending(NULL))g_main_context_iteration(NULL,FALSE);
     gtk_window_destroy(GTK_WINDOW(s.window));for(guint i=0;i<s.tabs->len;i++)app_unref(g_ptr_array_index(s.tabs,i));g_ptr_array_unref(s.tabs);g_ptr_array_unref(s.local_history);app_unref(a);g_clear_object(&s.brand_icon);

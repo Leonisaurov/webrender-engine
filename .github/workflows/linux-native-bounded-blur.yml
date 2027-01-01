@@ -38,7 +38,11 @@ jobs:
           oldtree="$RUNNER_TEMP/aurora-l12"
           git worktree add --detach "$oldtree" "$old"
           ln -s "$PWD/node_modules" "$oldtree/node_modules"
-          test "$(git diff --name-only "$old" -- src/engine android/engine public/target)" = android/engine/canvas-recorder.ts
+          held=009aa5590a7bb6ac5985a67ceeb7b8bcd184e557
+          if ! git cat-file -e "$held^{commit}"; then git fetch --no-tags --depth=1 origin "$held"; fi
+          heldtree="$RUNNER_TEMP/aurora-held-l13"
+          git worktree add --detach "$heldtree" "$held"
+          test "$(git diff --name-only "$old" -- src/engine android/engine public/target)" = "$(printf '%s\n' android/engine/canvas-recorder.ts src/engine/paint/painter.ts)"
           test "$(git hash-object android/engine/canvas-recorder.ts)" = 494c21c97f7d86e5593191b25c111372b6324167
           out="$PWD/artifacts/native-blur"
           mkdir -p "$out"
@@ -47,16 +51,18 @@ jobs:
           "$out/baseline/aurora-browser" --version | grep "source=$old$"
           "$out/candidate/aurora-browser" --version | grep "source=$GITHUB_SHA$"
           sha256sum "$out/"{baseline,candidate}/aurora-engine.js | tee "$out/engine-identities.log"
-          for mode in base candidate; do
-            header="$PWD/linux/native/render_host.h"
-            test "$mode" = candidate || header="$oldtree/linux/native/render_host.h"
-            cc -std=c11 -O2 -I"$PWD/quickjs-source" $(pkg-config --cflags gtk4 gdk-pixbuf-2.0 json-glib-1.0 pangocairo) "-DAURORA_RENDER_HOST=\"$header\"" tests/linux-native-blur-replay.c "$out/baseline/build/quickjs/libqjs.a" $(pkg-config --libs gtk4 gdk-pixbuf-2.0 json-glib-1.0 pangocairo) -lm -ldl -pthread -o "$out/replay-$mode"
+          for mode in base prior candidate forced; do
+            header="$PWD/linux/native/render_host.h";flags=()
+            if [ "$mode" = base ]; then header="$oldtree/linux/native/render_host.h"; fi
+            if [ "$mode" = prior ]; then header="$heldtree/linux/native/render_host.h"; fi
+            if [ "$mode" = forced ]; then flags=(-DAURORA_BLUR_TEST_TILE_EDGE=128); fi
+            cc -std=c11 -O2 -I"$PWD/quickjs-source" $(pkg-config --cflags gtk4 gdk-pixbuf-2.0 json-glib-1.0 pangocairo) "-DAURORA_RENDER_HOST=\"$header\"" "${flags[@]}" tests/linux-native-blur-replay.c "$out/baseline/build/quickjs/libqjs.a" $(pkg-config --libs gtk4 gdk-pixbuf-2.0 json-glib-1.0 pangocairo) -lm -ldl -pthread -o "$out/replay-$mode"
           done
       - name: Actual GTK Cairo blur and independent Chromium Canvas pixels
         run: |
           set -euxo pipefail
           out="$PWD/artifacts/native-blur"
-          GDK_BACKEND=x11 GSK_RENDERER=cairo xvfb-run -a -s '-screen 0 1280x900x24' node tests/linux-native-bounded-blur.mjs "$out/replay-base" "$out/replay-candidate" "$out/reference" | tee "$out/reference.log"
+          GDK_BACKEND=x11 GSK_RENDERER=cairo xvfb-run -a -s '-screen 0 1280x900x24' node tests/linux-native-bounded-blur.mjs "$out/replay-base" "$out/replay-candidate" "$out/reference" "$out/replay-prior" "$out/replay-forced" | tee "$out/reference.log"
       - name: Actual native GTK destination-in image mask against Chromium
         run: |
           set -euxo pipefail

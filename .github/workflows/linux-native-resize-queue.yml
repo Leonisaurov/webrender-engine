@@ -40,7 +40,7 @@ jobs:
           AURORA_LINUX_OUT="$out/baseline" QUICKJS_NG_SOURCE_DIR="$PWD/quickjs-source" bash "$RUNNER_TEMP/aurora-old/scripts/build-linux-native.sh"
           "$out/candidate/aurora-browser" --version | grep "source=$GITHUB_SHA$"
           "$out/baseline/aurora-browser" --version | grep "source=$old$"
-          test "$(git diff --name-only "$old" -- src/engine android/engine)" = android/engine/canvas-recorder.ts
+          test "$(git diff --name-only "$old" -- src/engine android/engine)" = "$(printf '%s\n' android/engine/canvas-recorder.ts src/engine/paint/painter.ts)"
           test "$(git hash-object android/engine/canvas-recorder.ts)" = 494c21c97f7d86e5593191b25c111372b6324167
           sha256sum "$out/"{baseline,candidate}/aurora-browser "$out/"{baseline,candidate}/aurora-engine.js | tee "$out/identities.txt"
       - name: Actual X11 resize storm against exact L11, final pixels and ordered input

@@ -172,23 +172,49 @@ Final 910x570 pixels matched the independent single-resize L11 control exactly;
 an actual resize/tap/resize ordering and real Wayland resource-window parity
 also passed. This is resize stress evidence, not general page-loading speed.
 
-### L13: bounded native image filters, masks and immutable snapshots
+### L13: bounded graphical replay, stable backdrop fallback and guest color scheme
 
-Native replay admits only single blur(0–60px) on full nested source canvases,
-integer unit translation/source-over, with premultiplied transparent padding
-and bounded scratch allocation. The 60px approximation is independently
-compared with Chromium (controlled max two channel LSB in the large scene);
-zero is exact. Arbitrary filter chains, URL filters, crop, scale, external
-image filters and unsupported effects still fail closed. Natural ceil-sized
-fractional destination-in nested masks correctly clear destination outside
-transparent mask coverage inside the existing clip, including zero/global
-alpha cases and fractional pixel centers. The pre-existing outer source-over
-fractional edge rounding remains separate. No other compositing admission.
+Native replay admits only single blur(0–60px) on full nested source canvases
+with integer unit translation/source-over. The renderer uses bounded visible
+tiles and correct overlapping transparent premultiplied halos, preserving
+exact earlier admitted native pixels and exact forced-tile seams. The
+large Gaussian approximation is compared independently with Chromium.
+Arbitrary filter chains, URL filters, transform/crop/scale of filtered
+images and unsupported operators still fail closed. Natural ceil-sized
+fractional destination-in nested masks preserve the existing clip and
+transparent-source semantics. The pre-existing outer source-over fractional
+edge rounding remains separate.
 
-The shared recorder's immutable snapshot copy validates its actual live save
-stack and closes only that copied prefix; it never changes the source canvas
-state, admits malformed/root-unbalanced lists or relaxes the native replay
-budget. Synthetic restores count toward command and byte limits. Actual
-original local Nébula at 640×400 now reaches native GTK with no unsupported
-command and no guest script evaluations, but whole-page Chromium pixel parity
-or general performance is not claimed. AOT experimentation is not included.
+Immutable recorder snapshots validate the actual live save stack and close
+only the copy; synthetic restores count toward byte and command limits.
+A bounded frame-local exact parsed raster memo retains at most 4 Mi source
+pixels / 16 surfaces, charges all logical nested commands/depth on hits, and
+never crosses frames. For a narrowly validated current-root backdrop prefix
+only, the host can copy an independent origin-zero source strip plus one
+sampling row from already-painted Cairo pixels. This requires exact
+structural equality, only validated state-only intervening root commands,
+correct synthetic terminal restores, a full transparent initial clear and
+same ARGB32 target dimensions/identity. A mismatch falls back to strict
+normal replay. The 16 Mi pixel raster and blur-work limits, command/depth
+and 1 MiB serialized display-list limits remain unchanged.
+
+The shared painter now restores canvas state even if backdrop draw fails.
+A failed restore itself remains an error. Existing translucent background
+fallback when a backdrop filter cannot be recorded is retained and bounded
+per-paint count/reason is available in paint statistics. Nébula's original
+local page has complete physical top/middle/bottom/return scroll acceptance
+at 640×400 and 1100×700 in light and dark diagnostic variants. Eight desktop
+scroll frames in the dedicated diagnostic exceeded the unchanged 1 MiB
+serialization limit and used one backdrop fallback per frame. There is no
+claim of complete Chromium visual or site-script interaction parity; page
+JavaScript and Lua remain disabled. The rejected broad crop, descendant
+dominance, compact format and AOT experiments are not included.
+
+The immersive sidebar now has native Auto/Claro/Oscuro guest color-scheme
+controls. Auto follows the desktop setting; explicit modes persist per-user
+and apply to active and inactive tabs without navigation. The shared guest
+`prefers-color-scheme` media query and associated recascade are updated, not
+a forced page stylesheet or site-specific JavaScript toggle. Hosted X11
+acceptance exercises real controls, desktop changes, reload and restart;
+headless Weston verifies persisted first-frame Wayland mode, not physical
+Wayland input. The guest theme is independent from Aurora's chrome.
