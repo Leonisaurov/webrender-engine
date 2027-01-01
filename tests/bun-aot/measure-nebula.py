@@ -44,6 +44,7 @@ def aot_type_overlay():
   # All replacements are erasable TypeScript annotations, not runtime logic.
   replacements={
     'android/engine/canvas-recorder.ts':[
+      ("return value?.stops?.[0]?.color ?? (value?.kind === 'gradient' || value?.kind === 'pattern' ? 'transparent' : '#000000');","return (value as { stops?: { color: string }[] })?.stops?.[0]?.color ?? ((value as { kind?: string })?.kind === 'gradient' || (value as { kind?: string })?.kind === 'pattern' ? 'transparent' : '#000000');"),
       ('const x = segment[index], y = segment[index + 1];','const x = segment[index] as number, y = segment[index + 1] as number;'),
       ('current = [segment[segment.length - 2], segment[segment.length - 1]];','current = [segment[segment.length - 2] as number, segment[segment.length - 1] as number];')],
     'android/engine/text-backend.ts':[
