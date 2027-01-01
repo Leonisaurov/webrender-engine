@@ -17,7 +17,7 @@ host.__auroraMediaProbeEnsure=()=>{
  if(!node)throw Error('actual video element missing');
  const result=activeEngine!.media.get(node);
  if(!result)throw Error('actual MediaSession missing');
- for(const name of ['loadstart','loadedmetadata','canplay','play','playing','pause','seeking','seeked','waiting','ended']){
+ for(const name of ['loadstart','loadedmetadata','canplay','play','playing','pause','seeking','seeked','waiting','ended','error']){
   node.addEventListener(name,()=>{if(probeDomEvents.length<128)probeDomEvents.push(name);});
  }
  return JSON.stringify({tag:node.tagName,controls:node.hasAttribute('controls'),sessions:activeEngine!.media.size});

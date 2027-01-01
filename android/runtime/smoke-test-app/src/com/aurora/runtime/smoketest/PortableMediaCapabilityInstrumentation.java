@@ -64,7 +64,7 @@ public final class PortableMediaCapabilityInstrumentation extends Instrumentatio
         await(()->surface.getWidth()>0&&surface.getHeight()>0,"diagnostic native surface layout",3000);
     }
     private float density(){return activity.getResources().getDisplayMetrics().density;}
-    private void tapVideo(float x,float y)throws Exception{pointer(surface,x*density(),y*density());float[] at=taps.poll(3,TimeUnit.SECONDS);require(at!=null&&Math.abs(at[0]-x)<=3&&Math.abs(at[1]-y)<=3,"physical AuroraSurfaceView tap callback");eval("__auroraMediaProbe.gesture(()=>AuroraAndroid.tapAt("+at[0]+","+at[1]+"))");}
+    private void tapVideo(float x,float y)throws Exception{pointer(surface,x*density(),y*density());float[] at=taps.poll(3,TimeUnit.SECONDS);require(at!=null&&Math.abs(at[0]-x)<=3&&Math.abs(at[1]-y)<=3,"physical AuroraSurfaceView tap callback");eval("__auroraMediaProbe.gesture(()=>AuroraAndroid.tapAt("+at[0]+","+at[1]+"))");Log.i(TAG,"TAP actual="+at[0]+","+at[1]+" input="+eval("AuroraAndroid.textInputState()")+" probe="+state()+" dom="+eval("__auroraMediaProbeDomEvents()"));}
     private void show(String json)throws Exception{lastList=json;ui(()->{surfaceClass.getMethod("setDisplayListJson",String.class).invoke(surface,json);return null;});}
     private void paint()throws Exception{show(eval("__auroraMediaProbePaint()"));}
     private void open(long target)throws Exception{
@@ -121,7 +121,7 @@ public final class PortableMediaCapabilityInstrumentation extends Instrumentatio
             int width=Math.round(surface.getWidth()/density()),height=Math.round(surface.getHeight()/density());require(width>=280&&height>=200,"diagnostic viewport CSS");
             show(eval("AuroraAndroid.load("+JSONObject.quote(HTML)+","+width+","+height+","+JSONObject.quote(PAGE)+",true)"));
             JSONObject real=new JSONObject(eval("__auroraMediaProbeEnsure()"));require(real.getString("tag").equals("video")&&real.getBoolean("controls")&&real.getInt("sessions")==1,"actual HTML MediaSession");
-            require("blocked".equals(eval("__auroraMediaProbe.syntheticPlay()"))&&new JSONArray(eval("__auroraMediaProbe.pull()")).length()==0,"non-gesture backend play blocked before HTTP");
+            Log.i(TAG,"URL_PROBE "+eval("JSON.stringify({URL:typeof URL,origin:(()=>{try{return new URL(\'http://127.0.0.1:4187/media/index.json\').origin}catch(e){return String(e)}})(),state:JSON.parse(__auroraMediaProbe.state())})"));require("blocked".equals(eval("__auroraMediaProbe.syntheticPlay()"))&&new JSONArray(eval("__auroraMediaProbe.pull()")).length()==0,"non-gesture backend play blocked before HTTP");
             tapVideo(16,148);until(()->player!=null&&player.positionUs()>=250000&&framesPublished>0,"actual HTML controls play/audio/frame",10000);
             JSONObject image=imageCommand(lastList);int color=renderedPixel(image),expectedColor=frameColor;require(colorDiff(color,expectedColor)<=16,"actual native image command pixels "+Integer.toHexString(color)+" expected "+Integer.toHexString(frameColor));require(metric("resolved")>0&&metric("peak")<=3,"capability native resolution");
             result.putString("mediaCapabilityScreenshot",screenshot());
@@ -143,7 +143,7 @@ public final class PortableMediaCapabilityInstrumentation extends Instrumentatio
             JSONArray reports=new JSONArray();for(PortableRollingMediaInstrumentation.Oracle o:oracles)reports.put(o.report());
             JSONObject evidence=new JSONObject().put("htmlTag",real.getString("tag")).put("domEvents",dom).put("nativePixel",Integer.toHexString(color)).put("frameOracleColor",Integer.toHexString(expectedColor)).put("framesPublished",framesPublished).put("draws",draws).put("registryPeak",metric("peak")).put("nativeResolved",metric("resolved")).put("nativeRejected",metric("rejected")).put("registryHeldAfterClose",metric("held")).put("decoderGenerations",generations).put("staleSeekRejected",true).put("staleDocumentRejected",true).put("foreignViewRejected",foreign).put("physicalGesture",true).put("syntheticGestureBlocked",true).put("tabClosed",true).put("oracles",reports);
             result.putString("mediaCapability",evidence.toString());Log.i(TAG,"AURORA_NATIVE_MEDIA_CAPABILITY_OK "+evidence);finish(Activity.RESULT_OK,result);
-        }catch(Throwable e){Log.e(TAG,"native media capability diagnostic failure",e);result.putString("failure",e.toString());finish(Activity.RESULT_CANCELED,result);}
+        }catch(Throwable e){Log.e(TAG,"native media capability diagnostic failure",e);try{Log.i(TAG,"FINAL_STATE "+state()+" DOM "+eval("__auroraMediaProbeDomEvents()")+" PAGE_ERRORS "+eval("JSON.stringify(AuroraAndroid.getPageErrors())")+" CONSOLE "+eval("JSON.stringify(AuroraAndroid.getPageConsole())"));}catch(Exception ignored){}result.putString("failure",e.toString());finish(Activity.RESULT_CANCELED,result);}
         finally{try{closePlayer();if(http!=null)http.close();if(render!=null)render.close();if(demux!=null)demux.close();if(registry!=null)ui(()->{registryClass.getMethod("close").invoke(registry);if(viewport!=null&&surface!=null)viewport.removeView(surface);return null;});if(activity!=null)runOnMainSync(()->activity.finish());}catch(Exception ignored){}}
     }
 }
