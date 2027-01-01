@@ -5301,8 +5301,8 @@ const check = (name, ok, info = '') => {
   check('font-stretch, font-variant-caps y text-rendering llegan a Canvas, heredan y se validan',
     result.support === '[true,true,true,true,true,true,false,true,true,false]' &&
       Math.abs(result.widths[0] - result.widths[1]) > 1 && result.diffPixels > 0 &&
-      JSON.stringify(result.inherited) === JSON.stringify(['condensed', 'small-caps', 'geometricPrecision']) &&
-      JSON.stringify(result.reset) === JSON.stringify(['condensed', 'normal']),
+      JSON.stringify(result.inherited) === JSON.stringify(['75%', 'small-caps', 'geometricPrecision']) &&
+      JSON.stringify(result.reset) === JSON.stringify(['75%', 'normal']),
     JSON.stringify(result));
 }
 

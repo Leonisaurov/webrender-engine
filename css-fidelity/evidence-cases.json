@@ -3358,14 +3358,14 @@
     {
       "caseId": "current:run-53052125298:font-shorthand",
       "fixture": "tests/css-font-shorthand.mjs",
-      "fixtureRevision": "5e6ebd98342381fb428f6479a6ca6741ac2ae795",
+      "fixtureRevision": "007646739d30536da8fa4b1cccf06723d408ff4a",
       "fixtureSha256": "4c4f09ea77cc9b35edc649f24282884b3dc66278c9f9b7771dbc674ef9bb1713",
       "historical": false,
       "execution": {
-        "runId": "53057107900",
-        "artifactId": "18367603306",
-        "checkoutSha": "a827d0224a83fa7036a09e925d46a2766a2d3b63",
-        "browser": "Chromium 158.0.8127.0",
+        "runId": "53067082900",
+        "artifactId": "18372460900",
+        "checkoutSha": "007646739d30536da8fa4b1cccf06723d408ff4a",
+        "browser": "Chromium 158.0.8127.0; Node v22.23.5; Bun 1.4.5; 640x480 CSS viewport, DPR 1; Aurora QuickJS guest and independent Chromium CDP page",
         "outcome": "PASS"
       },
       "sourceGroups": [
@@ -3641,23 +3641,23 @@
         }
       ],
       "sourceFingerprints": {
-        "property-registry": "be15a3578cffeb00c74fa5b291b3685a987221e4fc03ca37d99495c6f46ec8c8",
-        "tokenization-parsing-selectors": "4ab3055e51e5538c8d1ab5baa32eb211de30f0ec7ddc88fad9035240779743d1",
-        "value-grammars": "1c0fadc1a472f60437f6046871eece2e0b1fa5faab870e106ebd1fb62e10b1f5",
+        "property-registry": "0775f7778a37460018f973579c773b1241c1824856139eee4c6d1b1979749349",
+        "tokenization-parsing-selectors": "8aaac896f909bde47ec8d88ad1c5fb12499de1bd99e7339d846ab3bcaa775513",
+        "value-grammars": "8b9ee6ecf708b13bc3579b56b0a516850ac6157eb4a7cd38998da8f0ba997b0a",
         "cssom-registration-exposure": "4c2780bf77130bf4600b7cc73619c2e2611799c10356b1f5b2ca54bc226877c5"
       }
     },
     {
       "caseId": "current:run-53052125298:font-shorthand-recovery",
       "fixture": "tests/css-font-shorthand.mjs",
-      "fixtureRevision": "5e6ebd98342381fb428f6479a6ca6741ac2ae795",
+      "fixtureRevision": "007646739d30536da8fa4b1cccf06723d408ff4a",
       "fixtureSha256": "4c4f09ea77cc9b35edc649f24282884b3dc66278c9f9b7771dbc674ef9bb1713",
       "historical": false,
       "execution": {
-        "runId": "53057107900",
-        "artifactId": "18367603306",
-        "checkoutSha": "a827d0224a83fa7036a09e925d46a2766a2d3b63",
-        "browser": "Chromium 158.0.8127.0",
+        "runId": "53067082900",
+        "artifactId": "18372460900",
+        "checkoutSha": "007646739d30536da8fa4b1cccf06723d408ff4a",
+        "browser": "Chromium 158.0.8127.0; Node v22.23.5; Bun 1.4.5; 640x480 CSS viewport, DPR 1; Aurora QuickJS guest and independent Chromium CDP page",
         "outcome": "PASS"
       },
       "sourceGroups": [
@@ -3833,23 +3833,23 @@
         }
       ],
       "sourceFingerprints": {
-        "property-registry": "be15a3578cffeb00c74fa5b291b3685a987221e4fc03ca37d99495c6f46ec8c8",
-        "tokenization-parsing-selectors": "4ab3055e51e5538c8d1ab5baa32eb211de30f0ec7ddc88fad9035240779743d1",
-        "value-grammars": "1c0fadc1a472f60437f6046871eece2e0b1fa5faab870e106ebd1fb62e10b1f5",
+        "property-registry": "0775f7778a37460018f973579c773b1241c1824856139eee4c6d1b1979749349",
+        "tokenization-parsing-selectors": "8aaac896f909bde47ec8d88ad1c5fb12499de1bd99e7339d846ab3bcaa775513",
+        "value-grammars": "8b9ee6ecf708b13bc3579b56b0a516850ac6157eb4a7cd38998da8f0ba997b0a",
         "cssom-registration-exposure": "4c2780bf77130bf4600b7cc73619c2e2611799c10356b1f5b2ca54bc226877c5"
       }
     },
     {
       "caseId": "current:run-53057107900:font-computed-values",
       "fixture": "tests/css-font-computed-values.mjs",
-      "fixtureRevision": "a827d0224a83fa7036a09e925d46a2766a2d3b63",
-      "fixtureSha256": "94fa2e30f92e8cb2c4fbb9790612ffdea10072976944833f736e422e99ada572",
+      "fixtureRevision": "007646739d30536da8fa4b1cccf06723d408ff4a",
+      "fixtureSha256": "d5ff8b1afecd0862bd14a65bf905cd00630838885c95dd356a081288346ba6ae",
       "historical": false,
       "execution": {
-        "runId": "53057107900",
-        "artifactId": "18367603306",
-        "checkoutSha": "a827d0224a83fa7036a09e925d46a2766a2d3b63",
-        "browser": "Chromium 158.0.8127.0; Node v22.23.5; Bun 1.4.5; 640x480 CSS viewport, DPR 1; Aurora guest and independent Chromium CDP page",
+        "runId": "53067082900",
+        "artifactId": "18372460900",
+        "checkoutSha": "007646739d30536da8fa4b1cccf06723d408ff4a",
+        "browser": "Chromium 158.0.8127.0; Node v22.23.5; Bun 1.4.5; 640x480 CSS viewport, DPR 1; Aurora QuickJS guest and independent Chromium CDP page",
         "outcome": "PASS"
       },
       "sourceGroups": [
@@ -3859,8 +3859,8 @@
         "layout-consumers"
       ],
       "sourceFingerprints": {
-        "property-registry": "be15a3578cffeb00c74fa5b291b3685a987221e4fc03ca37d99495c6f46ec8c8",
-        "value-grammars": "1c0fadc1a472f60437f6046871eece2e0b1fa5faab870e106ebd1fb62e10b1f5",
+        "property-registry": "0775f7778a37460018f973579c773b1241c1824856139eee4c6d1b1979749349",
+        "value-grammars": "8b9ee6ecf708b13bc3579b56b0a516850ac6157eb4a7cd38998da8f0ba997b0a",
         "cssom-registration-exposure": "4c2780bf77130bf4600b7cc73619c2e2611799c10356b1f5b2ca54bc226877c5",
         "layout-consumers": "22b868caea92fbe5ebccc58c796deebf9eccbec682e877190ed55208afe5b202"
       },
@@ -4085,6 +4085,170 @@
           "method": "Dynamic parent and child font-size changes, shorthand interactions and a display:none element were paired through Aurora QuickJS and independent Chromium.",
           "limitations": [
             "No-box line-height is checked as a CSSOM resolved value; pixel text metrics are not compared."
+          ]
+        }
+      ]
+    },
+    {
+      "caseId": "current:run-53067082900:font-stretch-calculations",
+      "fixture": "tests/css-font-stretch-calculations.mjs",
+      "fixtureRevision": "007646739d30536da8fa4b1cccf06723d408ff4a",
+      "fixtureSha256": "10989db11cb049f1e86a07fe574f38d98de8121608c8e250250940536b82e3de",
+      "historical": false,
+      "execution": {
+        "runId": "53067082900",
+        "artifactId": "18372460900",
+        "checkoutSha": "007646739d30536da8fa4b1cccf06723d408ff4a",
+        "browser": "Chromium 158.0.8127.0; Node v22.23.5; Bun 1.4.5; 640x480 CSS viewport, DPR 1; Aurora QuickJS guest and independent Chromium CDP page",
+        "outcome": "PASS"
+      },
+      "sourceGroups": [
+        "property-registry",
+        "tokenization-parsing-selectors",
+        "value-grammars",
+        "cssom-registration-exposure"
+      ],
+      "sourceFingerprints": {
+        "property-registry": "0775f7778a37460018f973579c773b1241c1824856139eee4c6d1b1979749349",
+        "tokenization-parsing-selectors": "8aaac896f909bde47ec8d88ad1c5fb12499de1bd99e7339d846ab3bcaa775513",
+        "value-grammars": "8b9ee6ecf708b13bc3579b56b0a516850ac6157eb4a7cd38998da8f0ba997b0a",
+        "cssom-registration-exposure": "4c2780bf77130bf4600b7cc73619c2e2611799c10356b1f5b2ca54bc226877c5"
+      },
+      "normativeReferences": [
+        "css-fonts-4-font-shorthand-css1j",
+        "css-values-4",
+        "css-cascade-5",
+        "css-syntax-3",
+        "css-variables-1",
+        "cssom",
+        "wpt-font-width-valid-css1l",
+        "wpt-font-width-invalid-css1l"
+      ],
+      "assertions": [
+        {
+          "id": "CSS1L-FONT-STRETCH-RANGE-001",
+          "inventoryIds": [
+            "canonical-longhand:font-stretch"
+          ],
+          "dimension": "parse-validation",
+          "status": "PARTIAL",
+          "assertionExecuted": true,
+          "assertionPassed": true,
+          "expected": {
+            "nonnegativeLiteralPercentagesAndValuesAbove200AreValid": true,
+            "negativeLiteralRejected": true,
+            "calcRequiresPercentageDimension": true
+          },
+          "observed": {
+            "aurora": {
+              "accepts": [
+                "0%",
+                "49.9%",
+                "50%",
+                "100%",
+                "200%",
+                "200.1%",
+                "300%"
+              ],
+              "rejects": [
+                "-0.1%",
+                "calc(50% / 50%)",
+                "calc(1px + 1px)",
+                "calc(100% + 1px)"
+              ]
+            },
+            "chromium": "Same selected acceptance and rejection results."
+          },
+          "method": "Paired CSS.supports, setProperty, cssText and stylesheet declaration tests through Aurora guest and independent Chromium.",
+          "limitations": [
+            "The direct percentage computed-value comparison retains two Chromium serialization observations as non-normative differences; see CSS1L-FONT-STRETCH-COMPUTED-002."
+          ]
+        },
+        {
+          "id": "CSS1L-FONT-STRETCH-COMPUTED-002",
+          "inventoryIds": [
+            "canonical-longhand:font-stretch"
+          ],
+          "dimension": "computed-value",
+          "status": "PARTIAL",
+          "assertionExecuted": true,
+          "assertionPassed": true,
+          "expected": {
+            "percentageCalculationsResolveToComputedPercentages": true,
+            "calculatedNegativeClampsToZero": true,
+            "calculatedValuesAbove200RemainUncapped": true
+          },
+          "observed": {
+            "aurora": {
+              "sum": "87.5%",
+              "product": "75%",
+              "quotient": "50%",
+              "calculatedZero": "0%",
+              "calculatedLarge": "250%",
+              "calculatedNegative": "0%",
+              "accessorEqualsGetPropertyValue": true
+            },
+            "chromium": "Matched the asserted calculated values. Direct 49.9% serialized as 49.75% and 200.1% as 200%; these two values are retained as observations and not treated as normative."
+          },
+          "method": "Paired computed-style property accessor and getPropertyValue reads for direct and calculated values. CSS Fonts 4 requires percentage computed values; CSS Values 4 requires calculation range clamping at computed-value time.",
+          "limitations": [
+            "calc(100% / 0) was measured but deliberately left unasserted because Aurora and Chromium produced different numeric outcomes and the existing resolver does not model infinity."
+          ]
+        },
+        {
+          "id": "CSS1L-FONT-STRETCH-CSSOM-CASCADE-003",
+          "inventoryIds": [
+            "canonical-longhand:font-stretch",
+            "shorthand:font"
+          ],
+          "dimension": "css-supports",
+          "status": "PARTIAL",
+          "assertionExecuted": true,
+          "assertionPassed": true,
+          "expected": {
+            "invalidInlineAndStylesheetWritesPreservePriorValue": true,
+            "validAndFallbackVariablesResolve": true,
+            "invalidSubstitutionUsesInheritedValue": true,
+            "shorthandAndNoBoxResolve": true
+          },
+          "observed": {
+            "aurora": {
+              "cssTextAndSetPropertyRecovery": "75%",
+              "stylesheetValid": "87.5%",
+              "stylesheetInvalidRecovery": "75%",
+              "variable": "75%",
+              "fallback": "50%",
+              "invalidVariableInherited": "125%",
+              "shorthandLonghand": "87.5%",
+              "shorthandReset": "125%",
+              "displayNone": "75%"
+            },
+            "chromium": "Same selected values and recovery results."
+          },
+          "method": "Executed inline CSSOM writes, stylesheet declaration recovery, variable substitution/fallback, invalid-at-computed-value substitution, shorthand interaction and display:none reads in the paired production fixture.",
+          "limitations": [
+            "Selected routes only; this does not qualify all CSSOM serialization or all custom-property invalidity paths."
+          ]
+        },
+        {
+          "id": "CSS1L-FONT-STRETCH-ANDROID-ADAPTER-004",
+          "inventoryIds": [
+            "canonical-longhand:font-stretch"
+          ],
+          "dimension": "computed-value",
+          "status": "PARTIAL",
+          "assertionExecuted": true,
+          "assertionPassed": true,
+          "expected": {
+            "sharedResolvedFontHelperExposedByAndroidGuest": "87.5%"
+          },
+          "observed": {
+            "accessor": "87.5%",
+            "getPropertyValue": "87.5%"
+          },
+          "method": "The existing Node-based Android guest adapter test used a computed style containing calc(75% + 12.5%) and verified both CSSOM access paths delegate to the shared CSS-owned helper.",
+          "limitations": [
+            "This is a lightweight guest adapter regression check, not native Android instrumentation qualification."
           ]
         }
       ]
