@@ -1,0 +1,60 @@
+name: Raw guest HTTP socket admission qualification
+on:
+  push:
+    branches: [preview/css-compatibility-http-timing-probe]
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.5'
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.0'
+          cache: false
+      - run: bun install --frozen-lockfile
+      - name: Restore source-matched Lua WebAssembly runtime
+        id: lua-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/aurora-lua-runtime
+          key: lua-wasm-4.0.23-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src/engine/lua/wasm/**', 'scripts/build-lua-wasm.sh', 'scripts/lua-wasm-smoke.c', 'scripts/patch-lua-string-budget.mjs', 'tests/lua-wasm-smoke.mjs') }}
+      - name: Build official Lua adapter if required
+        if: steps.lua-cache.outputs.cache-hit != 'true'
+        run: |
+          git clone --depth 1 --branch 4.0.23 https://github.com/emscripten-core/emsdk.git "$RUNNER_TEMP/emsdk"
+          test "$(git -C "$RUNNER_TEMP/emsdk" rev-parse HEAD)" = c0bb220cb6e6f4e0fabb6f6db9efd53390ef5e56
+          "$RUNNER_TEMP/emsdk/emsdk" install 4.0.23
+          "$RUNNER_TEMP/emsdk/emsdk" activate 4.0.23
+          source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
+          RUNTIME_OUT_DIR="$RUNNER_TEMP/aurora-lua-runtime" bash scripts/build-lua-wasm.sh
+      - run: cp "$RUNNER_TEMP/aurora-lua-runtime/"* public/lua-wasm/
+      - run: |
+          if ! command -v ffmpeg >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install --no-install-recommends -y ffmpeg
+          fi
+          bash tests/generate-media-fixtures.sh
+          node --check tests/pages-native-raw-network.mjs
+      - run: node scripts/build-pages-preview.mjs
+        env:
+          AURORA_WISP_BUILD: '1'
+      - name: Actual native guest HTTP methods, caps, timeout, abort and replacement
+        run: |
+          set -euo pipefail
+          export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
+          mkdir -p artifacts/raw-http-admission
+          node tests/pages-native-raw-network.mjs 2>&1 | tee artifacts/raw-http-admission/network.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: raw-http-admission-evidence
+          path: artifacts/raw-http-admission
+          if-no-files-found: warn

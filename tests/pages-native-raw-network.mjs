@@ -47,7 +47,7 @@ const server=createServer(async(req,res)=>{
     }
     if(pathname===route+'async-fixture/missing'){res.writeHead(404,{'Content-Type':'text/plain'});res.end('missing');return;}
     if(pathname===route+'async-fixture/slow'){
-      slowStarted++; const timer=setTimeout(()=>{res.writeHead(200,{'Content-Type':'text/plain'});res.end('late');},1500);
+      slowStarted++; const timer=setTimeout(()=>{res.writeHead(200,{'Content-Type':'text/plain'});res.end('late');},10000);
       res.on('close',()=>{clearTimeout(timer);if(!res.writableEnded)slowClosed++;});return;
     }
     if(!pathname.startsWith(route)){res.writeHead(404);res.end();return;}
@@ -179,6 +179,7 @@ end)`,'lua');
  assert.equal(denied,0,'redirect never reaches denied endpoint');
  assert.deepEqual((await logs()).filter(x=>x.level==='error'),[]);
  console.log('RAW_FETCH_CAP_AND_POLICY_OK');
+ const timeoutStartedAt=Date.now();
  await load(`local n=0
  local x=XMLHttpRequest.new()
  x:addEventListener("readystatechange",function() n=n+1;print("RAW:once:"..x.readyState) end,{once=true})
@@ -187,18 +188,26 @@ end)`,'lua');
  x.onload=function() error("aborted XHR loaded") end
  x.onloadend=function() print("RAW:abort end") end
  x:send()
- setTimeout(function() x:abort();assert(x.readyState==0 and n==1) end,300)
+ function __rawAbortNow() x:abort();assert(x.readyState==0 and n==1) end
  local fast=XMLHttpRequest.new();fast:open("GET","raw-fixture/bytes")
  fast.onload=function() print("RAW:fast") end;fast:send()
- local timed=XMLHttpRequest.new();timed:open("GET","async-fixture/slow");timed.timeout=300
+ local timed=XMLHttpRequest.new();timed:open("GET","async-fixture/slow");timed.timeout=5000
  timed.ontimeout=function() assert(timed.readyState==4 and timed.status==0);print("RAW:timeout") end
  timed.onload=function() error("timed out XHR loaded") end
  timed.onloadend=function() print("RAW:timeout end") end;timed:send()
 `,'lua');
+ // Do not race an explicit abort against browser/CI transport admission.
+ // Require both host sockets and a completed fast request before abort.
+ for(let i=0;i<150&&slowStarted<2;i++)await new Promise(r=>setTimeout(r,20));
+ assert.equal(slowStarted,2,'both actual slow sockets admitted before guest abort');
+ await until('RAW:fast');
+ assert.equal(await page.evaluate(()=>window.__ENGINE__.luaRuntime.execute('__rawAbortNow()', '<raw-abort-test>')),true);
  await until('RAW:abort end');await until('RAW:timeout end');
+ assert.ok(Date.now()-timeoutStartedAt>=4500,'actual configured Lua XHR timeout did not fire prematurely');
  assert.deepEqual((await markers()).sort(),['RAW:once:1','RAW:fast','RAW:abort','RAW:abort end','RAW:timeout','RAW:timeout end'].sort());
  assert.ok((await markers()).indexOf('RAW:fast')<(await markers()).indexOf('RAW:abort'),'fast response beats aborted slow');
- await new Promise(r=>setTimeout(r,100));assert.equal(slowStarted,2);assert.equal(slowClosed,2,'both actual host HTTP sockets aborted');
+ for(let i=0;i<100&&slowClosed<2;i++)await new Promise(r=>setTimeout(r,20));
+ assert.equal(slowStarted,2);assert.equal(slowClosed,2,'both actual host HTTP sockets aborted');
  console.log('RAW_XHR_ONCE_TIMEOUT_ABORT_CONCURRENT_OK');
  await load(`local x=XMLHttpRequest.new();x:open("GET","async-fixture/slow");x.onload=function() print("RAW:BAD stale") end;x:send()
  print("RAW:replacement started")`,'lua');
