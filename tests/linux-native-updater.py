@@ -141,9 +141,9 @@ try:
     # auto check disabled, no update request until the user's manual action.
     set_mode('same');base=Run('baseline',disabled=True);runs.append(base);report['baselineDrawMs']=base.draw()
     assert not update_hits and 'UPDATE_STARTED' not in base.text()
-    offset=len(base.text());base.click_from('CHROME_UPDATE_BUTTON')
+    offset=len(base.text());xd('mousemove','--window',base.wid,320,1);base.click_from('CHROME_UPDATE_BUTTON',offset)
     base.rootshot('manual-panel-open-window.png')
-    base.wait(lambda:'UPDATE_POPOVER_MAPPED' in base.text()[offset:],'actual footer popover map')
+    base.wait(lambda:'UPDATE_POPOVER_MAPPED' in base.text()[offset:],'actual floating Configuración/Versiones popover map')
     report['states'].append(base.result('current',offset));assert len(update_hits)==1 and 'UPDATE_STARTED mode=manual' in base.text()[offset:]
     # Recheck is also a genuine pointer action on the visible panel.
     offset=len(base.text());base.click_from('UPDATE_CHECK_BOUNDS')

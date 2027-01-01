@@ -224,7 +224,25 @@ jobs:
           grep -q 'GTK_NATIVE_DRAW backend=GdkWaylandDisplay' "$out/wayland-results.log"
           grep -q 'images=4' "$out/wayland-results.log"
           grep -q 'GTK_WIDGET_CAPTURE backend=GdkWaylandDisplay' "$out/wayland-results.log"
-          /usr/bin/python3 -c 'from PIL import Image; import sys; im=Image.open(sys.argv[1]).convert("RGB"); assert im.width==640 and im.height>400 and (23,35,55) in im.getdata(), im.size; print("WAYLAND_GTK_CHROME_PIXELS_OK",im.size)' "$out/wayland/gtk-widget.png"
+          mkdir -p "$out/wayland-compact"
+          GDK_BACKEND=wayland GSK_RENDERER=cairo WAYLAND_DISPLAY=aurora-test "$out/aurora-browser-update-test" "$out/aurora-engine.js" "$address" "$out/wayland-compact" --smoke-chrome | tee "$out/wayland-compact-results.log"
+          grep -q 'GTK_WIDGET_CAPTURE backend=GdkWaylandDisplay' "$out/wayland-compact-results.log"
+          grep -q 'CHROME_VIEWPORT id=1 size=640x400' "$out/wayland-compact-results.log"
+          /usr/bin/python3 - "$out" <<'PY'
+          from PIL import Image
+          from pathlib import Path
+          import sys
+          p=Path(sys.argv[1])
+          hidden=Image.open(p/'wayland/gtk-widget.png').convert('RGB')
+          page=Image.open(p/'wayland/frame-001.png').convert('RGB')
+          visible=Image.open(p/'wayland-compact/gtk-widget.png').convert('RGB')
+          assert hidden.size==page.size==visible.size==(640,400), (hidden.size,page.size,visible.size)
+          for xy in ((500,4),(500,390),(10,395),(320,115)): assert hidden.getpixel(xy)==page.getpixel(xy),(xy,hidden.getpixel(xy),page.getpixel(xy))
+          assert sum(1 for px in visible.crop((0,0,640,60)).getdata() if px==(23,35,55))>500
+          assert sum(1 for px in visible.getdata() if px==(36,88,77))>100
+          assert visible.getpixel((500,390))==hidden.getpixel((500,390))
+          print('WAYLAND_REAL_GTK_COMPACT_OVERLAY_PIXELS_OK',hidden.size)
+          PY
       - name: Observe actual DuckDuckGo HTML (external, separate from deterministic qualification)
         if: success() && github.event_name == 'push' && contains(github.event.head_commit.message, '[observe-ddg-home]')
         timeout-minutes: 4
@@ -395,6 +413,8 @@ jobs:
             artifacts/aurora-linux/live/reference.json
             artifacts/aurora-linux/live/native.log
             artifacts/aurora-linux/wayland/*.png
+            artifacts/aurora-linux/wayland-compact/*.png
+            artifacts/aurora-linux/wayland-compact-results.log
             artifacts/aurora-linux/aurora-engine.js
             artifacts/aurora-linux/SOURCE_SHA
             artifacts/aurora-linux/SHA256SUMS

@@ -97,20 +97,32 @@ try:
     assert im.getpixel((324,118))==(224,48,64),im.getpixel((324,118));assert im.getpixel((348,118))==(48,64,224),im.getpixel((348,118))
     assert im.getpixel((376,126))==(240,160,32),im.getpixel((376,126));assert im.getpixel((362,112))==(32,48,240),im.getpixel((362,112))
     compact=im.crop((16,270,76,310));spaced=im.crop((96,270,156,310));assert compact.tobytes()==spaced.tobytes(),"native compact path pixels differ";assert (242,193,78) in compact.getdata(),"compact SVG path did not draw"
+    assert (x,y,w,h)==(0,0,640,400),"page must own entire client surface"
     subprocess.run(["import","-window",wid,str(output/"native-window.png")],check=True,timeout=8)
-    ui=Image.open(output/"native-window.png").convert("RGB")
-    assert sum(1 for p in ui.crop((0,0,ui.width,y)).getdata() if p==(23,35,55))>500,"dark toolbar palette missing"
+    hidden=Image.open(output/"native-window.png").convert("RGB")
+    assert hidden.size==im.size==(640,400),hidden.size
+    for pt in ((10,8),(10,115),(500,10),(500,390),(20,395)):
+        assert hidden.getpixel(pt)==im.getpixel(pt),(pt,hidden.getpixel(pt),im.getpixel(pt))
+    before=frame_num();xd("mousemove","--window",wid,320,1)
+    wait(lambda:"CHROME_REVEALED 1" in logs(),"actual top edge reveal")
+    wait(lambda:"CHROME_VIEWPORT id=1 size=640x400" in logs(),"stable floating viewport")
+    subprocess.run(["import","-window",wid,str(output/"native-floating-controls.png")],check=True,timeout=8)
+    ui=Image.open(output/"native-floating-controls.png").convert("RGB")
+    assert ui.size==(640,400) and sum(1 for p in ui.crop((0,0,ui.width,60)).getdata() if p==(23,35,55))>500,"floating toolbar palette missing"
     icons=re.findall(r"^CHROME_ICON (\w+) (\d+) (\d+) (\d+) (\d+)$",logs(),re.M)
     assert [i[0] for i in icons]==["Back","Forward","Home","Reload","Stop","Go","Search"],icons
     crops=[]
     for name,ix,iy,iw,ih in icons:
-        ix,iy,iw,ih=map(int,(ix,iy,iw,ih));assert iw>=18 and ih>=18 and iy+ih<=y,(name,ix,iy,iw,ih)
+        ix,iy,iw,ih=map(int,(ix,iy,iw,ih));assert iw>=18 and ih>=18 and iy+ih<=60,(name,ix,iy,iw,ih)
         crop=ui.crop((ix,iy,ix+iw,iy+ih));expected=(104,124,150) if name in ("Back","Forward","Stop") else (220,231,246)
         assert sum(1 for p in crop.getdata() if max(abs(a-b) for a,b in zip(p,expected))<=12)>=4,(name,expected)
         crops.append(crop.tobytes())
     assert len(set(crops))==7,"chrome icon shapes are not distinct"
-    print("SEVEN_NATIVE_VECTOR_ICONS_VISIBLE_WITH_DISABLED_STATES",flush=True)
-    assert ui.getpixel((10,y+115))==im.getpixel((10,115)),"native page paint changed"
+    assert ui.getpixel((10,115))==im.getpixel((10,115)) and ui.getpixel((500,390))==im.getpixel((500,390)),"floating controls changed page or added bottom strip"
+    assert not any(int(f[0])>before and f[1]=="resize" for f in frames()),"revealing chrome resized page"
+    xd("mousemove","--window",wid,330,200);wait(lambda:"CHROME_REVEALED 0" in logs(),"edge leave hides controls");time.sleep(.23)
+    assert not any(int(f[0])>before and f[1]=="resize" for f in frames()),"hiding chrome resized page"
+    print("SEVEN_NATIVE_VECTOR_ICONS_VISIBLE_WITH_DISABLED_STATES_AND_STABLE_FULL_VIEWPORT",flush=True)
     xd("key","ctrl+k");wait(lambda:"SEARCH_EDIT_READY ? " in logs(),"explicit search shortcut")
     xd("type","not submitted");subprocess.run(["import","-window",wid,str(output/"native-search-mode.png")],check=True,timeout=8)
     xd("key","Escape");assert not any("not submitted" in f[2] for f in frames()),"draft unexpectedly navigated"
@@ -177,7 +189,11 @@ try:
     subprocess.run(["import","-window",wid,str(output/"native-narrow-window.png")],check=True,timeout=8)
     small=Image.open(output/"native-narrow-window.png").convert("RGB")
     assert small.size==(420,340),small.size
-    assert sum(1 for p in small.crop((0,0,420,y)).getdata() if p==(23,35,55))>300,"narrow dark toolbar missing"
+    assert (int(narrow[3]),int(narrow[4]))==(420,340),"narrow viewport has reserved chrome"
+    before_chrome=frame_num();xd("mousemove","--window",wid,210,1);wait(lambda:"CHROME_VIEWPORT id=1 size=420x340" in logs(),"narrow floating toolbar");
+    subprocess.run(["import","-window",wid,str(output/"native-narrow-floating.png")],check=True,timeout=8)
+    small_controls=Image.open(output/"native-narrow-floating.png").convert("RGB");assert small_controls.size==(420,340) and sum(1 for p in small_controls.crop((0,0,420,60)).getdata() if p==(23,35,55))>300,"narrow floating controls missing"
+    assert not any(int(f[0])>before_chrome and f[1]=="resize" for f in frames()),"narrow chrome resized content"
     # The same native address remains reachable and usable after narrowing.
     before=frame_num();goto(base+"/second");wait(lambda:latest_action("navigate",base+"/second",before),"narrow address navigation")
     assert xd("getwindowname",wid)=="Aurora — Second page"
@@ -189,7 +205,7 @@ try:
     before=frame_num();xd("windowsize","--sync",wid,760,540);wait(lambda:next((f for f in reversed(frames()) if int(f[0])>before and f[1]=="resize" and int(f[3])==760),None),"restore wide window")
     # Characterize the separate responsive resource lifecycle: real distinct
     # media-query-selected URLs, not already cached by the ordinary fixture.
-    before=frame_num();xd("windowsize","--sync",wid,640,451)
+    before=frame_num();xd("windowsize","--sync",wid,640,400)
     wait(lambda:next((f for f in reversed(frames()) if int(f[0])>before and f[1]=="resize" and int(f[4])<420),None),"responsive initial size")
     before=frame_num();goto(base+"/responsive");mobile=wait(lambda:latest_action("navigate",base+"/responsive",before),"responsive mobile image")
     assert snap(mobile).getpixel((20,20))==(45,220,180),mobile

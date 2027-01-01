@@ -88,7 +88,7 @@ try:
     assert pic(m).getpixel((20,20))==(45,220,180)
     before=count();resize(760,540);wide=wait(lambda:next((f for f in reversed(frames()) if int(f[0])>before and f[2]==base+'/media' and int(f[4])>=420 and pic(f).getpixel((20,20))==(82,42,232)),None),'compact media actual image')
     assert seen.count('/wide.png')==1 and '/decoy.png' not in seen,seen
-    before=count();resize(640,453);narrow=wait(lambda:next((f for f in reversed(frames()) if int(f[0])>before and f[2]==base+'/media' and int(f[4])<420 and pic(f).getpixel((20,20))==(45,220,180)),None),'reverse media')
+    before=count();resize(640,400);narrow=wait(lambda:next((f for f in reversed(frames()) if int(f[0])>before and f[2]==base+'/media' and int(f[4])<420 and pic(f).getpixel((20,20))==(45,220,180)),None),'reverse media')
     assert seen.count('/narrow.png')==1 and seen.count('/wide.png')==1,seen
     before=navigate('/stale');wait(lambda:frame('navigate','/stale',before),'stale page')
     before=count();click(100,60);wait(lambda:frame('tap','/stale',before),'stale click')

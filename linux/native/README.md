@@ -113,18 +113,27 @@ After exact hosted CI has verified the artifact, `scripts/prepare-linux-update.p
 
 Publish only the verified archive and manifest to the existing Pages `linux/` directory (archive first, then manifest); keep old archive URLs immutable and separate from the Android update feed. This branch's workflow only prepares them, not publishes. Until the independent feed exists, startup checks fail gracefully and ordinary navigation is unaffected.
 
-### L10: native tab shell
+### L10: native tab shell and default compact browsing
 
-A single GTK window owns the application updater and compact integrated window
-controls. Up to eight tabs each own their existing Aurora Page/runtime, navigation
-history, viewport, form state and worker. Selecting a tab does not navigate or
-reload; a background network response remains associated with its original tab.
-Closing cancels that tab's outstanding generation and releases the worker/page.
-Closing the final tab leaves an empty new tab instead of replaying a request.
-Ctrl+T creates an empty tab, Ctrl+W closes, Ctrl+Tab / Ctrl+Shift+Tab cycle,
-Ctrl+L focuses the address, Ctrl+B pins or hides the vertical tab panel.
-Hover at the configured panel edge to reveal it; the panel's Left/Right control
-chooses a side for the running session. F11 enters native fullscreen with hidden
-chrome; top edge or Ctrl+L reveals controls, Escape restores the normal window.
-Page scripts remain disabled. Site favicon tab labels, session persistence and
-address suggestions are not claimed as implemented here.
+One GTK window owns the application updater. Up to eight tabs each own an
+independent existing Aurora Page/runtime, navigation history, viewport, form
+state and worker. Switching tabs does not navigate or reload; a background
+network response remains associated with its original tab. Closing cancels that
+tab's outstanding generation and releases the worker/page; closing the final
+tab leaves an empty new tab rather than replaying requests.
+
+The normal window's client area belongs entirely to the page. Native floating
+top controls appear at the top edge or Ctrl+L and hide after pointer departure.
+The side panel appears at its configured left/right edge or Ctrl+B. Both are
+actual GTK overlays, never reserved page padding or a second scrollbar. The
+gear opens Configuración / Versiones with existing verified update, install,
+restart and rollback actions; Ctrl+Shift+U remains available. Errors and loading
+are transient floating feedback, not a footer strip. F11 enters OS fullscreen;
+the same edge controls work without changing viewport dimensions, and Escape
+leaves fullscreen or dismisses chrome. The panel's Left/Right control changes
+side for the running session. Ctrl+T creates an empty tab; Ctrl+W closes;
+Ctrl+Tab / Ctrl+Shift+Tab cycle.
+
+Page scripts remain disabled. Tab labels have actual document titles and a
+generic local placeholder; site-specific tab favicon metadata, persistent
+sessions, saved bookmarks and address suggestions are separate follow-ups.

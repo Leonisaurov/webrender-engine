@@ -17,7 +17,8 @@ typedef struct {
     GtkWidget *button,*popover,*summary,*details,*digest,*link,*check,*cancel,*manage,*install,*restart,*rollback,*progress,*managed_label,*desktop_button;
     DesktopIntegration*desktop;
     GThread *worker;
-    guint auto_source,popup_source,progress_source;
+    guint auto_source,popup_source,progress_source,reveal_source;
+    void (*reveal)(gpointer); gpointer reveal_data;
     gint cancelled,progress_value;
     gboolean busy,closing,evidence,automatic,restart_pending;
     char *origin,*feed,*ca,*bundle,*root,*initial,*evidence_path;
@@ -208,14 +209,14 @@ static void update_render(LinuxUpdater*u){
     const char*summary="Comprobar si hay una versión nueva.";
     char*detail=NULL,*caption=NULL;
     gtk_widget_remove_css_class(u->button,"update-available");
-    gtk_menu_button_set_label(GTK_MENU_BUTTON(u->button),"Versiones");
+    gtk_menu_button_set_label(GTK_MENU_BUTTON(u->button),"⚙");
     gtk_widget_set_visible(u->link,FALSE);gtk_widget_set_visible(u->digest,FALSE);
     gtk_link_button_set_uri(GTK_LINK_BUTTON(u->link),"https://leonisaurov.github.io/");
     switch(u->state){
     case UPDATE_CHECKING:summary="Buscando actualizaciones…";break;
     case UPDATE_NEW:
         summary="Nueva versión de Aurora para Linux";
-        caption=g_strdup_printf("Nueva %s",u->manifest->name);gtk_menu_button_set_label(GTK_MENU_BUTTON(u->button),caption);
+        caption=g_strdup_printf("Nueva %s",u->manifest->name);
         gtk_widget_add_css_class(u->button,"update-available");
         detail=g_strdup_printf("Disponible: %s (código %"G_GINT64_FORMAT") · %.2f MiB\nFuente: %s\n%s\n\nInstala solo con tu autorización. El cambio se usa cuando reinicies Aurora.",
             u->manifest->name,u->manifest->code,u->manifest->size/(1024.0*1024.0),u->manifest->source,u->manifest->notes);
@@ -234,13 +235,18 @@ static void update_render(LinuxUpdater*u){
     default:if(!u->automatic)summary="Comprobación automática desactivada. Puedes buscar manualmente.";break;
     }
     gtk_label_set_text(GTK_LABEL(u->summary),summary);
-    gtk_widget_set_tooltip_text(u->button,summary);
-    gtk_accessible_update_property(GTK_ACCESSIBLE(u->button),GTK_ACCESSIBLE_PROPERTY_LABEL,summary,-1);
+    char*settings_caption=g_strdup_printf("Configuración · Versiones · %s",caption?caption:summary);gtk_widget_set_tooltip_text(u->button,settings_caption);
+    gtk_accessible_update_property(GTK_ACCESSIBLE(u->button),GTK_ACCESSIBLE_PROPERTY_LABEL,settings_caption,-1);g_free(settings_caption);
     gtk_label_set_text(GTK_LABEL(u->details),detail?detail:"");
     gtk_widget_set_visible(u->details,detail!=NULL);
     gtk_widget_set_sensitive(u->check,!u->busy&&!pending);gtk_widget_set_sensitive(u->cancel,u->busy);
     g_free(detail);g_free(caption);
     if(u->evidence&&gtk_widget_get_mapped(u->popover)){if(u->popup_source)g_source_remove(u->popup_source);u->popup_source=g_timeout_add(100,update_popup_bounds,u);}
+}
+static gboolean update_reveal_popup(gpointer opaque){LinuxUpdater*u=opaque;u->reveal_source=0;if(!u->closing)gtk_menu_button_popup(GTK_MENU_BUTTON(u->button));return G_SOURCE_REMOVE;}
+static void update_show_popup(LinuxUpdater*u){
+    if(u->closing)return;if(u->reveal){u->reveal(u->reveal_data);if(u->reveal_source)g_source_remove(u->reveal_source);u->reveal_source=g_timeout_add(220,update_reveal_popup,u);}
+    else gtk_menu_button_popup(GTK_MENU_BUTTON(u->button));
 }
 static gboolean update_publish(gpointer opaque){
     UpdateResult*r=opaque;LinuxUpdater*u=r->updater;
@@ -255,7 +261,7 @@ static gboolean update_publish(gpointer opaque){
         gtk_widget_get_visible(u->link),u->manifest?u->manifest->source:"-");
         if(u->state==UPDATE_NEW)g_print("UPDATE_LINK uri=%s sha256=%s size=%"G_GINT64_FORMAT"\n",gtk_link_button_get_uri(GTK_LINK_BUTTON(u->link)),u->manifest->sha256,u->manifest->size);
         fflush(stdout);}
-    if(u->state==UPDATE_NEW)gtk_menu_button_popup(GTK_MENU_BUTTON(u->button)); /* non-modal; no link activation */
+    if(u->state==UPDATE_NEW)update_show_popup(u); /* non-modal; no link activation */
     return G_SOURCE_REMOVE;
 }
 static gpointer update_worker(gpointer opaque){
@@ -274,12 +280,12 @@ static gpointer update_worker(gpointer opaque){
 }
 static void update_start(LinuxUpdater*u,gboolean manual){
     if(u->closing||u->restart_pending)return;
-    if(u->busy){if(manual&&!gtk_widget_get_mapped(u->popover))gtk_menu_button_popup(GTK_MENU_BUTTON(u->button));return;}
+    if(u->busy){if(manual&&!gtk_widget_get_mapped(u->popover))update_show_popup(u);return;}
     if(u->auto_source){g_source_remove(u->auto_source);u->auto_source=0;}
     u->busy=TRUE;u->state=UPDATE_CHECKING;g_atomic_int_set(&u->cancelled,0);
     update_manifest_free(u->manifest);u->manifest=NULL;g_clear_pointer(&u->reason,g_free);
     update_render(u);
-    if(manual&&!gtk_widget_get_mapped(u->popover))gtk_menu_button_popup(GTK_MENU_BUTTON(u->button));
+    if(manual&&!gtk_widget_get_mapped(u->popover))update_show_popup(u);
     if(u->evidence){g_print("UPDATE_STARTED mode=%s installed=%d\n",manual?"manual":"automatic",AURORA_LINUX_VERSION_CODE);fflush(stdout);}
     UpdateResult*r=g_new0(UpdateResult,1);r->updater=u;r->manual=manual;
     GError*thread_error=NULL;u->worker=g_thread_try_new("aurora-update-check",update_worker,r,&thread_error);
@@ -368,12 +374,13 @@ static void update_popup_mapped(GtkWidget*w,gpointer opaque){(void)w;LinuxUpdate
 static void update_init(LinuxUpdater*u,GtkWidget*footer,gboolean automatic,gboolean evidence,const char*origin,const char*feed,const char*ca,const char*bundle,const char*initial,const char*evidence_path){
     u->automatic=automatic;u->evidence=evidence;u->origin=g_strdup(origin);u->feed=g_strdup(feed);u->ca=g_strdup(ca);u->bundle=g_strdup(bundle);u->initial=g_strdup(initial);u->evidence_path=g_strdup(evidence_path);u->root=g_build_filename(g_get_user_data_dir(),"aurora-linux",NULL);
     u->button=gtk_menu_button_new();gtk_widget_set_name(u->button,"aurora-updates");gtk_menu_button_set_always_show_arrow(GTK_MENU_BUTTON(u->button),FALSE);
-    u->popover=gtk_popover_new();gtk_popover_set_position(GTK_POPOVER(u->popover),GTK_POS_TOP);gtk_popover_set_autohide(GTK_POPOVER(u->popover),FALSE);
+    u->popover=gtk_popover_new();gtk_popover_set_position(GTK_POPOVER(u->popover),GTK_POS_BOTTOM);gtk_popover_set_autohide(GTK_POPOVER(u->popover),FALSE);
     gtk_menu_button_set_popover(GTK_MENU_BUTTON(u->button),u->popover);
     GtkWidget*outer=gtk_box_new(GTK_ORIENTATION_VERTICAL,4);GtkWidget*scroll=gtk_scrolled_window_new();gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroll),GTK_POLICY_NEVER,GTK_POLICY_AUTOMATIC);gtk_widget_set_size_request(scroll,320,290);gtk_box_append(GTK_BOX(outer),scroll);
     GtkWidget*box=gtk_box_new(GTK_ORIENTATION_VERTICAL,7);gtk_widget_set_size_request(box,280,-1);gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scroll),box);
     gtk_widget_set_margin_top(box,8);gtk_widget_set_margin_bottom(box,8);gtk_widget_set_margin_start(box,10);gtk_widget_set_margin_end(box,10);
-    char*installed=g_strdup_printf("Aurora Linux %s · código %d",AURORA_LINUX_VERSION_NAME,AURORA_LINUX_VERSION_CODE);
+    GtkWidget*settings=gtk_label_new("Configuración");gtk_widget_add_css_class(settings,"title-3");gtk_label_set_xalign(GTK_LABEL(settings),0);gtk_box_append(GTK_BOX(box),settings);
+    char*installed=g_strdup_printf("Versiones · Aurora Linux %s · código %d",AURORA_LINUX_VERSION_NAME,AURORA_LINUX_VERSION_CODE);
     GtkWidget*heading=gtk_label_new(installed);g_free(installed);gtk_label_set_xalign(GTK_LABEL(heading),0);gtk_box_append(GTK_BOX(box),heading);
     u->summary=gtk_label_new("");u->details=gtk_label_new("");u->digest=gtk_label_new("");
     GtkWidget*labels[]={u->summary,u->details,u->digest};
@@ -406,6 +413,7 @@ static void update_shutdown(LinuxUpdater*u){
     u->closing=TRUE;g_atomic_int_set(&u->cancelled,1);if(u->desktop){desktop_shutdown(u->desktop);g_free(u->desktop);u->desktop=NULL;}
     if(u->auto_source){g_source_remove(u->auto_source);u->auto_source=0;}
     if(u->popup_source){g_source_remove(u->popup_source);u->popup_source=0;}
+    if(u->reveal_source){g_source_remove(u->reveal_source);u->reveal_source=0;}
     if(u->worker){g_thread_join(u->worker);u->worker=NULL;}
     update_manifest_free(u->manifest);u->manifest=NULL;
     if(u->progress_source)g_source_remove(u->progress_source);

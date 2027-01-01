@@ -128,6 +128,7 @@ try:
     area=wait(lambda:re.search(r'^AREA (\d+) (\d+) (\d+) (\d+)$',logs(),re.M),'viewport')
     x,y,w,h=map(int,area.groups());wid=xd('search','--name','^Aurora — ').splitlines()[-1];xd('windowfocus','--sync',wid)
     navs_before=len([f for f in frames() if f[1]=='navigate'])
+    xd('mousemove','--window',wid,320,1)
     icon=wait(lambda:re.search(r'^CHROME_ICON Search (\d+) (\d+) (\d+) (\d+)$',logs(),re.M),'native search icon')
     ix,iy,iw,ih=map(int,icon.groups());click(ix+iw//2,iy+ih//2)
     wait(lambda:'SEARCH_EDIT_READY ? ' in logs(),'search icon opens explicit draft');xd('key','Escape')
