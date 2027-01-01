@@ -2,11 +2,11 @@
   "schema": 1,
   "platform": "linux",
   "arch": "x86_64",
-  "versionCode": 9,
-  "versionName": "0.1.9",
-  "sourceRevision": "e67a040f9f5a32115b4e96f1f0c8edc3fac6bedb",
-  "size": 1293421,
-  "sha256": "8236ecbb75ff0fbab041eda15304621576a1013f7f66073ee7c1092725606734",
-  "url": "https://leonisaurov.github.io/webrender-engine/linux/aurora-linux-x86_64-9.tar.gz",
-  "notes": "Cursor y selección de texto, portapapeles nativo, recarga y formatos de iconos mejorados. Conserva las correcciones de navegación, formularios y renderizado L4."
+  "versionCode": 10,
+  "versionName": "0.1.10",
+  "sourceRevision": "006c7a5dd8154c7ff2a162000528deba66490c6a",
+  "size": 1300665,
+  "sha256": "31ef648c6611e9ebb72e27b0d589fb1af684aa2bdd9c6561e16a0768a1a64260",
+  "url": "https://leonisaurov.github.io/webrender-engine/linux/aurora-linux-x86_64-10.tar.gz",
+  "notes": "Pestañas independientes y modo compacto predeterminado: toda la página ocupa la ventana, controles flotantes superiores y panel vertical por los bordes. Conserva las mejoras de cursor, portapapeles e iconos."
 }
