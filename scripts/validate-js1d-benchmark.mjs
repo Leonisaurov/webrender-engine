@@ -1,6 +1,8 @@
 import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 
-const ownershipStages = ['before-document', 'initialized', 'after-workload', 'after-cancel-disconnect', 'after-replacement', 'after-disposal'];
+const ownershipStages = ['before-document', 'initialized', 'after-uninstrumented-workload', 'after-workload',
+  'after-cancel-disconnect', 'stale-callback-armed', 'after-replacement', 'after-disposal'];
 const requiredCounters = ['guestExecutionNs', 'hostWallNs', 'cpuNs', 'guestHostCrossings', 'jniCrossings', 'requestBytes', 'responseBytes', 'bridgeCopyOperations', 'bridgeCopiedBytes', 'guestMemoryBytes', 'engineMemoryBytes', 'processMemoryBytes', 'ownedReferences', 'schedulerRegistrations'];
 
 export function validateBenchmark(record) {
@@ -48,6 +50,58 @@ export function validateBenchmark(record) {
           fail(`${routeName} resource ${key} is unavailable or invalid`);
         }
         if (counter?.status === 'unavailable' && Object.hasOwn(counter, 'value')) fail(`${routeName} unavailable ${key} must not carry a fabricated value`);
+      }
+    }
+    if (record.platform === 'android-native') {
+      const legacyState = routes?.legacy?.workload?.observedFinalState;
+      const sharedState = routes?.shared?.workload?.observedFinalState;
+      if (typeof legacyState !== 'string' || !legacyState || legacyState !== sharedState) {
+        fail('Android legacy/shared routes must report the same observed final DOM state');
+      } else {
+        const stateHash = createHash('sha256').update(legacyState, 'utf8').digest('hex');
+        if (record.workload?.observedFinalState !== legacyState || record.workload?.finalStateSha256 !== stateHash) {
+          fail('Android workload final-state hash does not match the observed DOM state');
+        }
+      }
+      const raw = record.measurement?.rawSamples ?? [];
+      for (const routeName of ['legacy', 'shared']) {
+        const instrumented = raw.filter(sample => sample.route === routeName && sample.diagnosticsEnabled === true).length;
+        const uninstrumented = raw.filter(sample => sample.route === routeName && sample.diagnosticsEnabled === false).length;
+        if (instrumented !== 42 || uninstrumented !== 42) fail(`${routeName} Android paired denominator must be 42 instrumented and 42 uninstrumented samples`);
+      }
+      if (record.measurement?.sampleCount !== raw.length || raw.length !== 168) fail('Android paired sample count must equal 168 raw warm samples');
+      for (const block of record.blocks ?? []) {
+        const snapshots = new Map((block.ownershipSnapshots ?? []).map(snapshot => [snapshot.stage, snapshot]));
+        const stageGuest = stage => snapshots.get(stage)?.engineOwnership?.guestOwnership;
+        const workloadGuest = stageGuest('after-workload');
+        const workloadScheduler = snapshots.get('after-workload')?.engineOwnership?.schedulerOwnership;
+        const postDueId = block.postDueQualificationTimerId;
+        if (!Number.isInteger(postDueId) || !workloadGuest || !workloadScheduler) {
+          fail(`${block.blockId ?? 'Android block'} is missing measured post-due timer ownership`);
+        } else if (workloadGuest.guestTimers === 1 && !(workloadScheduler.timerIds ?? []).includes(postDueId)) {
+          fail(`${block.blockId ?? 'Android block'} post-due timer is not the sole measured guest timer`);
+        } else if (workloadGuest.guestTimers !== 0 && workloadGuest.guestTimers !== 1) {
+          fail(`${block.blockId ?? 'Android block'} has unintended timers after workload`);
+        }
+        if (block.postDueObservationCompleted !== true || block.cancelledTimerStillSuppressedAfterDue !== true) {
+          fail(`${block.blockId ?? 'Android block'} did not complete its beyond-due cancellation observation`);
+        }
+        if (stageGuest('after-cancel-disconnect')?.guestTimers !== 0
+            || (snapshots.get('after-cancel-disconnect')?.engineOwnership?.schedulerOwnership?.timerIds ?? []).length !== 0) {
+          fail(`${block.blockId ?? 'Android block'} retained guest timers after cancellation observation`);
+        }
+        const armedGuest = stageGuest('stale-callback-armed');
+        const armedIds = snapshots.get('stale-callback-armed')?.engineOwnership?.schedulerOwnership?.timerIds ?? [];
+        const replacementIds = snapshots.get('after-replacement')?.engineOwnership?.schedulerOwnership?.timerIds ?? [];
+        if (armedGuest?.guestTimers !== 1 || !Number.isInteger(block.staleTimerId)
+            || !armedIds.includes(block.staleTimerId) || replacementIds.includes(block.staleTimerId)
+            || block.staleSourceGeneration === block.replacementGeneration) {
+          fail(`${block.blockId ?? 'Android block'} lacks armed stale timer and replacement-generation evidence`);
+        }
+        const disposed = snapshots.get('after-disposal');
+        if (disposed?.closed !== true || disposed?.pendingTimerCount !== 0 || disposed?.pendingFrameCount !== 0) {
+          fail(`${block.blockId ?? 'Android block'} disposal ownership snapshot is incomplete`);
+        }
       }
     }
   }

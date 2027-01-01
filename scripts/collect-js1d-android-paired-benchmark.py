@@ -12,7 +12,8 @@ import zipfile
 from pathlib import Path
 
 ORDER = ["shared", "legacy", "legacy", "shared"]
-STAGES = ["before-document", "initialized", "after-workload", "after-cancel-disconnect", "after-replacement", "after-disposal"]
+STAGES = ["before-document", "initialized", "after-uninstrumented-workload", "after-workload",
+          "after-cancel-disconnect", "stale-callback-armed", "after-replacement", "after-disposal"]
 
 
 def sha256(data: bytes) -> str:
@@ -36,14 +37,18 @@ def read_apk(path: Path) -> dict:
 
 
 def parse_log(path: Path) -> dict:
+    if not path.exists():
+        return {"status": "unexecuted", "reason": "block log was not created", "logSha256": None}
     log = path.read_text(encoding="utf-8", errors="replace")
     matches = re.findall(r"^JS1D_PAIRED_NATIVE_RESULT (\{.*\})$", log, re.MULTILINE)
-    if len(matches) != 1:
-        raise ValueError(f"{path} must contain one native result line, found {len(matches)}")
-    result = json.loads(matches[0])
-    if result.get("result") == "JS1D_PAIRED_NATIVE_FAILED":
-        raise ValueError(f"instrumentation failed in {path}: {result.get('failure')}")
-    return result
+    failures = re.findall(r"^JS1D_PAIRED_NATIVE_FAILURE (\{.*\})$", log, re.MULTILINE)
+    digest = sha256(log.encode())
+    if len(matches) == 1 and not failures:
+        return {"status": "passed", "record": json.loads(matches[0]), "logSha256": digest}
+    if not matches and len(failures) == 1:
+        return {"status": "failed", "failure": json.loads(failures[0]), "logSha256": digest}
+    return {"status": "unexecuted-or-ambiguous", "resultLines": len(matches),
+            "failureLines": len(failures), "logSha256": digest}
 
 
 def percentile(values: list[float], fraction: float) -> float:
@@ -72,17 +77,37 @@ def main() -> int:
         return 2
     output_dir = Path(sys.argv[1])
     fixture_url = sys.argv[2]
-    records = []
+    blocks = []
     for block in range(4):
-        record = parse_log(output_dir / f"js1d-pair-{block + 1}.log")
-        if record.get("route") != ORDER[block] or record.get("blockId") != f"block-{block + 1}":
-            raise ValueError(f"counterbalanced order mismatch at block {block + 1}")
-        if (len(record.get("rawGuestMs", [])) != 21 or len(record.get("rawUninstrumentedGuestMs", [])) != 21
-                or record.get("warmupCount") != 3 or record.get("operationsPerBatch") != 81):
-            raise ValueError(f"incomplete workload denominator in block {block + 1}")
-        if not record.get("trustedPointerDelivered") or not record.get("geometryReadPassed"):
-            raise ValueError(f"trusted-input or geometry assertion failed in block {block + 1}")
-        records.append(record)
+        item = parse_log(output_dir / f"js1d-pair-{block + 1}.log")
+        if item["status"] == "passed":
+            record = item["record"]
+            if record.get("route") != ORDER[block] or record.get("blockId") != f"block-{block + 1}":
+                item = {"status": "failed-validation", "reason": f"counterbalanced order mismatch at block {block + 1}",
+                        "record": record, "logSha256": item["logSha256"]}
+            elif (len(record.get("rawGuestMs", [])) != 21 or len(record.get("rawUninstrumentedGuestMs", [])) != 21
+                    or record.get("warmupCount") != 3 or record.get("operationsPerBatch") != 81):
+                item = {"status": "failed-validation", "reason": f"incomplete workload denominator in block {block + 1}",
+                        "record": record, "logSha256": item["logSha256"]}
+            elif record.get("classListFinalState") != record.get("uninstrumentedClassListFinalState"):
+                item = {"status": "failed-validation", "reason": f"measurement modes ended in different DOM state in block {block + 1}",
+                        "record": record, "logSha256": item["logSha256"]}
+            elif not record.get("trustedPointerDelivered") or not record.get("geometryReadPassed"):
+                item = {"status": "failed-validation", "reason": f"trusted-input or geometry assertion failed in block {block + 1}",
+                        "record": record, "logSha256": item["logSha256"]}
+        blocks.append(item)
+    if any(item["status"] != "passed" for item in blocks):
+        partial = {"schemaVersion": 2, "level": "paired-timing", "platform": "android-native",
+                   "workload": {"name": "trusted MotionEvent DOMTokenList toggle and geometry", "operations": 81},
+                   "expectedOrder": ORDER, "blocks": blocks,
+                   "qualification": {"verified": False, "complete": False,
+                                     "notes": ["Per-block logs are retained beside this partial manifest.",
+                                               "At least one route block failed, was missing, or had invalid provenance."]}}
+        output_path = output_dir / "js1d-android-paired-benchmark.json"
+        output_path.write_text(json.dumps(partial, indent=2) + "\n", encoding="utf-8")
+        print(f"JS1D_ANDROID_PAIRED_INCOMPLETE artifact={output_path}", file=sys.stderr)
+        return 1
+    records = [item["record"] for item in blocks]
 
     route_apks = {
         "legacy": read_apk(output_dir / "aurora-browser-legacy.apk"),
@@ -115,6 +140,9 @@ def main() -> int:
             raise ValueError(f"{route_name} route has invalid raw sample")
         if any(not math.isfinite(sample) or sample < 0 for sample in uninstrumented_guest_ms):
             raise ValueError(f"{route_name} route has invalid uninstrumented raw sample")
+        if any(record["classListFinalState"] != record.get("uninstrumentedClassListFinalState")
+               for record in blocks):
+            raise ValueError(f"{route_name} measurement modes have different observed final DOM state")
         mean = sum(guest_ms) / len(guest_ms)
         stddev = (sum((sample - mean) ** 2 for sample in guest_ms) / len(guest_ms)) ** 0.5
         app_native = route_apks[route_name]
@@ -155,7 +183,9 @@ def main() -> int:
             "artifactHashes": {"apkSha256": app_native["apk"], "nativeLibrarySha256": app_native["native"],
                                "engineBundleSha256": app_native["bundle"], "fixtureSha256": fixture_hash},
             "workload": {"name": "trusted MotionEvent DOMTokenList toggle and geometry", "operations": 81,
-                         "fixtureSha256": fixture_hash, "finalStateSha256": sha256(b"hit js1d-bench; nonempty geometry")},
+                         "fixtureSha256": fixture_hash,
+                         "observedFinalState": blocks[0]["classListFinalState"],
+                         "finalStateSha256": sha256(blocks[0]["classListFinalState"].encode())},
             "timing": {"coldClassListAcquisitionMs": [r["coldClassListAcquisitionMs"] for r in blocks],
                        "coldClassListAcquisitionInterpretation": "Guest performance.now() samples are retained verbatim; a zero sample is below the clock's effective resolution and is not evidence of zero-cost acquisition.",
                        "coldLifecycleInitializationNs": [r["pageInitializationNs"] for r in blocks],
@@ -183,7 +213,9 @@ def main() -> int:
     output = {
         "schemaVersion": 2, "level": "paired-resource", "platform": "android-native",
         "workload": {"name": "trusted MotionEvent DOMTokenList toggle and geometry", "operations": 81,
-                     "fixtureSha256": fixture_hash, "finalStateSha256": sha256(b"hit js1d-bench; nonempty geometry")},
+                     "fixtureSha256": fixture_hash,
+                     "observedFinalState": records[0]["classListFinalState"],
+                     "finalStateSha256": sha256(records[0]["classListFinalState"].encode())},
         "routes": route_records,
         "measurement": {"clock": "guest performance.now() monotonic; host SystemClock.elapsedRealtimeNanos(); native CLOCK_MONOTONIC",
                         "order": ORDER, "warmupCount": 3, "sampleCount": len(all_samples), "rawSamples": all_samples,
@@ -205,4 +237,14 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    try:
+        raise SystemExit(main())
+    except Exception as error:
+        if len(sys.argv) > 1:
+            output_path = Path(sys.argv[1]) / "js1d-android-paired-benchmark.json"
+            output_path.write_text(json.dumps({"schemaVersion": 2, "level": "paired-timing",
+                                               "platform": "android-native",
+                                               "qualification": {"verified": False, "complete": False,
+                                               "failure": f"{type(error).__name__}: {error}"}}, indent=2) + "\n",
+                                    encoding="utf-8")
+        raise

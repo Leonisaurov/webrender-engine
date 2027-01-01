@@ -637,6 +637,28 @@ final class AuroraNativePageLoader implements AutoCloseable {
         return snapshot.toString();
     }
 
+    String qualificationRuntimeDiagnostics() throws Exception {
+        FutureTask<String> task = new FutureTask<>(() -> {
+            JSONObject snapshot = new JSONObject();
+            snapshot.put("pageGeneration", pageGeneration.get());
+            snapshot.put("closed", closed.get());
+            snapshot.put("scheduler", new JSONObject(schedulerDiagnostics()));
+            if (runtime == null) {
+                snapshot.put("pendingQuickJsJobs", JSONObject.NULL);
+                snapshot.put("pageErrors", JSONObject.NULL);
+            } else {
+                snapshot.put("pendingQuickJsJobs", new JSONObject(runtime.pendingJobDiagnostics()));
+                String errors = runtime.evaluate("JSON.stringify(AuroraAndroid.getPageErrors())",
+                        "js1d-page-errors-diagnostic.js", 2_000);
+                snapshot.put("pageErrors", errors == null || errors.length() > 4096
+                        ? "unavailable-or-over-limit" : new JSONArray(errors));
+            }
+            return snapshot.toString();
+        });
+        runtimeThread.execute(task);
+        return task.get(10, TimeUnit.SECONDS);
+    }
+
     String qualificationBegin() throws Exception {
         FutureTask<String> task = new FutureTask<>(() -> {
             if (runtime == null || !pageLoaded) throw new IllegalStateException("No loaded page for qualification measurement");

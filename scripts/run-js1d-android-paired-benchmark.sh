@@ -10,6 +10,7 @@ for file in "$shared_apk" "$legacy_apk" "$test_apk"; do
 done
 
 routes=(shared legacy legacy shared)
+block_failures=0
 for index in "${!routes[@]}"; do
   block=$((index + 1))
   route="${routes[$index]}"
@@ -28,10 +29,22 @@ for index in "${!routes[@]}"; do
   set -e
   if [[ "$run_status" -ne 0 ]] || ! grep -Fq 'JS1D_PAIRED_NATIVE_RESULT ' "$log"; then
     echo "Native paired block $block ($route) failed with status $run_status" >&2
-    exit 1
+    block_failures=$((block_failures + 1))
   fi
 done
 
+set +e
 python3 scripts/collect-js1d-android-paired-benchmark.py "$output_dir" \
   http://127.0.0.1:4174/js1d-dom-token-list.html
-node scripts/validate-js1d-benchmark.mjs "$output_dir/js1d-android-paired-benchmark.json"
+collector_status=$?
+if [[ "$collector_status" -eq 0 ]]; then
+  node scripts/validate-js1d-benchmark.mjs "$output_dir/js1d-android-paired-benchmark.json"
+  validator_status=$?
+else
+  validator_status=1
+fi
+set -e
+if [[ "$block_failures" -ne 0 || "$collector_status" -ne 0 || "$validator_status" -ne 0 ]]; then
+  echo "Native paired qualification incomplete: failedBlocks=$block_failures collector=$collector_status validator=$validator_status" >&2
+  exit 1
+fi

@@ -1,11 +1,30 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { validateBenchmark } from '../scripts/validate-js1d-benchmark.mjs';
 
 const sha = 'a'.repeat(40);
-const stages = ['before-document', 'initialized', 'after-workload', 'after-cancel-disconnect', 'after-replacement', 'after-disposal'];
+const stages = ['before-document', 'initialized', 'after-uninstrumented-workload', 'after-workload',
+  'after-cancel-disconnect', 'stale-callback-armed', 'after-replacement', 'after-disposal'];
+const finalState = 'hit js1d-bench';
+const finalStateSha256 = createHash('sha256').update(finalState).digest('hex');
 const counters = Object.fromEntries(['guestExecutionNs', 'hostWallNs', 'cpuNs', 'guestHostCrossings', 'jniCrossings', 'requestBytes', 'responseBytes', 'bridgeCopyOperations', 'bridgeCopiedBytes', 'guestMemoryBytes', 'engineMemoryBytes', 'processMemoryBytes', 'ownedReferences', 'schedulerRegistrations'].map(key => [key, { status: 'measured', value: 1 }]));
-const route = name => ({ route: name, sourceSha: sha, runtime: { identity: 'quickjs-pin+toolchain+abi' }, artifactHashes: { bundle: sha }, workload: { name: 'classlist-80-plus-geometry', operations: 81, fixtureSha256: sha, finalStateSha256: sha }, timing: { p50Ms: 1, p95Ms: 2 }, resources: structuredClone(counters), ownershipSnapshots: stages.map(stage => ({ stage })) });
-const sample = () => ({ schemaVersion: 2, level: 'paired-resource', platform: 'android-native', workload: { name: 'classlist-80-plus-geometry', operations: 81, fixtureSha256: sha, finalStateSha256: sha }, routes: { legacy: route('legacy'), shared: route('shared') }, measurement: { clock: 'monotonic', order: ['legacy', 'shared'], warmupCount: 1, sampleCount: 4, rawSamples: [{ route: 'legacy', ms: 1 }, { route: 'shared', ms: 1 }, { route: 'shared', ms: 1 }, { route: 'legacy', ms: 1 }] }, qualification: { verified: true, notes: [] } });
+const route = name => ({ route: name, sourceSha: sha, runtime: { identity: 'quickjs-pin+toolchain+abi' }, artifactHashes: { bundle: sha }, workload: { name: 'classlist-80-plus-geometry', operations: 81, fixtureSha256: sha, finalStateSha256, observedFinalState: finalState }, timing: { p50Ms: 1, p95Ms: 2 }, resources: structuredClone(counters), ownershipSnapshots: stages.map(stage => ({ stage })) });
+const block = blockId => {
+  const snap = (stage, guestTimers = 0, timerIds = []) => ({ stage, closed: stage === 'after-disposal',
+    pendingTimerCount: stage === 'after-disposal' ? 0 : undefined,
+    pendingFrameCount: stage === 'after-disposal' ? 0 : undefined,
+    documentGeneration: stage === 'after-replacement' ? 5 : stage === 'stale-callback-armed' ? 4 : 3,
+    engineOwnership: { guestOwnership: { guestTimers }, schedulerOwnership: { timerIds } } });
+  return { blockId, classListFinalState: finalState, uninstrumentedClassListFinalState: finalState,
+    postDueQualificationTimerId: 7, postDueObservationCompleted: true, cancelledTimerStillSuppressedAfterDue: true,
+    staleTimerId: 8, staleSourceGeneration: 4, replacementGeneration: 5,
+    ownershipSnapshots: stages.map(stage => snap(stage,
+      stage === 'after-workload' ? 1 : stage === 'stale-callback-armed' ? 1 : 0,
+      stage === 'after-workload' ? [7] : stage === 'stale-callback-armed' ? [8] : [])) };
+};
+const rawSamples = ['legacy', 'shared'].flatMap(routeName => [true, false].flatMap(diagnosticsEnabled =>
+  Array.from({ length: 42 }, (_, sampleIndex) => ({ route: routeName, diagnosticsEnabled, sampleIndex, guestMs: 1 }))));
+const sample = () => ({ schemaVersion: 2, level: 'paired-resource', platform: 'android-native', workload: { name: 'classlist-80-plus-geometry', operations: 81, fixtureSha256: sha, finalStateSha256, observedFinalState: finalState }, routes: { legacy: route('legacy'), shared: route('shared') }, measurement: { clock: 'monotonic', order: ['legacy', 'shared'], warmupCount: 3, sampleCount: 168, rawSamples }, blocks: Array.from({ length: 4 }, (_, index) => block(`block-${index + 1}`)), qualification: { verified: true, notes: [] } });
 
 assert.deepEqual(validateBenchmark(sample()), []);
 const diagnostic = sample();
@@ -23,5 +42,8 @@ rejects(record => { record.routes.shared.workload.operations++; }, 'route worklo
 rejects(record => { record.routes.shared.runtime.identity = 'other-runtime'; }, 'runtime identities differ');
 rejects(record => { record.routes.shared.resources.processMemoryBytes = { status: 'unavailable', value: 0 }; }, 'unavailable or invalid');
 rejects(record => { record.routes.shared.ownershipSnapshots = []; }, 'ownership snapshot missing');
-rejects(record => { delete record.measurement.rawSamples[1]; }, 'shared route has fewer than two');
+rejects(record => { record.measurement.rawSamples = record.measurement.rawSamples.filter(sample => sample.route === 'legacy'); }, 'shared route has fewer than two');
+rejects(record => { record.routes.shared.workload.observedFinalState = 'hit'; }, 'same observed final DOM state');
+rejects(record => { record.blocks[0].ownershipSnapshots.find(snapshot => snapshot.stage === 'after-workload').engineOwnership.schedulerOwnership.timerIds = []; }, 'post-due timer is not the sole measured guest timer');
+rejects(record => { record.measurement.rawSamples.pop(); record.measurement.sampleCount--; }, 'sample count must equal 168');
 console.log('JS-1D benchmark validator regressions passed');

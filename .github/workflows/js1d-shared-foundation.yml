@@ -66,6 +66,7 @@ jobs:
       - run: npm run typecheck
       - run: npm run test:js1d-dom-token-list
       - run: npm run test:js1d-benchmark-validator
+      - run: npm run test:js1d-android-paired-collector
       - run: npm run test:android-guest-runtime
       - name: Build and measure the qualified legacy WASM baseline
         run: |

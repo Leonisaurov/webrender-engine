@@ -1852,6 +1852,21 @@ Java_com_aurora_runtime_NativeQuickJsRuntime_nativeMemoryUsage(JNIEnv *env, jcla
     return (*env)->NewStringUTF(env, summary);
 }
 
+JNIEXPORT jstring JNICALL
+Java_com_aurora_runtime_NativeQuickJsRuntime_nativePendingJobDiagnostics(JNIEnv *env, jclass type, jlong handle) {
+    (void)type;
+    AuroraRuntime *state = runtime_for_owner_thread(env, handle);
+    if (state == NULL) return NULL;
+    const int engine_pending = JS_IsJobPending(state->runtime);
+    const int guest_pending = state->guest != NULL && state->guest->runtime != NULL
+        ? JS_IsJobPending(state->guest->runtime) : 0;
+    char summary[128];
+    (void)snprintf(summary, sizeof(summary),
+                   "{\"enginePending\":%s,\"pageGuestPending\":%s}",
+                   engine_pending ? "true" : "false", guest_pending ? "true" : "false");
+    return (*env)->NewStringUTF(env, summary);
+}
+
 JNIEXPORT void JNICALL
 Java_com_aurora_runtime_NativeQuickJsRuntime_nativeBeginQualification(JNIEnv *env, jclass type,
                                                                        jlong handle, jlong generation) {

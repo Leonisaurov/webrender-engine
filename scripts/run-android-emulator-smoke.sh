@@ -157,10 +157,14 @@ if grep -Fq "js1dAndroidBenchmark=CLASSLIST_READY | JS1D_NATIVE_CLASSLIST:" "$ou
 else
   echo "JS-1D benchmark record missing; no benchmark artifact can be collected"
 fi
-if [[ "$instrumentation_status" -ne 0 ]]; then
-  echo "Android instrumentation exited with status $instrumentation_status"
-  exit "$instrumentation_status"
+aggregate_status=$instrumentation_status
+if [[ "$aggregate_status" -eq 0 ]] && ! grep -Fq "QUICKJS_INSTRUMENTATION_OK" "$output_dir/instrumentation.log"; then
+  aggregate_status=1
 fi
+if [[ "$aggregate_status" -ne 0 ]]; then
+  echo "Android aggregate instrumentation did not pass (process status $instrumentation_status); retaining its failure and continuing to independent paired evidence"
+fi
+if [[ "$aggregate_status" -eq 0 ]]; then
 grep -Fq "QUICKJS_INSTRUMENTATION_OK" "$output_dir/instrumentation.log"
 grep -Fq "AURORA_HTTP_NAVIGATION_OK" "$output_dir/instrumentation.log"
 grep -Fq "INSTRUMENTATION_STATUS: webFont=AURORA_WEB_FONT_OK CSS and guest/local FontFace, FontFaceSet events" "$output_dir/instrumentation.log"
@@ -191,6 +195,16 @@ grep -Fq "AURORA_PHASE complete" "$output_dir/logcat.txt"
 grep -Fq "Aurora fixture verified" "$output_dir/activity-window.xml"
 grep -Fq "Canvas fixture, paths and curves, immediate transforms, clip, offscreen, gradient, pattern, pixel writeback and readback, filters, shadows, composite, image smoothing, line dash, text metrics, stroke text and maxWidth tests passed" \
   "$output_dir/activity-window.xml"
+fi
 
 echo "Aurora smoke: running counterbalanced same-emulator legacy/shared JS-1D pair"
+set +e
 bash scripts/run-js1d-android-paired-benchmark.sh "$output_dir"
+paired_status=$?
+set -e
+if [[ "$aggregate_status" -ne 0 ]]; then
+  exit "$aggregate_status"
+fi
+if [[ "$paired_status" -ne 0 ]]; then
+  exit "$paired_status"
+fi

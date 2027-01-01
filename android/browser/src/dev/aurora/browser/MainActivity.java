@@ -45,6 +45,11 @@ public final class MainActivity extends Activity {
                 : pageLoader.schedulerDiagnostics();
     }
 
+    public String js1dRuntimeDiagnostics() throws Exception {
+        if (pageLoader == null) return "{\"unavailable\":true}";
+        return pageLoader.qualificationRuntimeDiagnostics();
+    }
+
     public String js1dQualificationSnapshot(String stage) throws Exception {
         if (pageLoader == null) throw new IllegalStateException("Aurora page loader is unavailable");
         return pageLoader.qualificationSnapshot(stage);
