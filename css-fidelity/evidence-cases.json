@@ -168,7 +168,7 @@
           "observed": "Fixture reported multiple PASS comparisons, including reported zero differing pixels in selected comparisons.",
           "method": "Aurora geometry assertions and screenshot pixelmatch against Chromium.",
           "limitations": [
-            "Success output does not include exact geometry values for every passing subcase; evidence is scoped to the fixture’s selected cases."
+            "Success output does not include exact geometry values for every passing subcase; evidence is scoped to the fixture\u2019s selected cases."
           ]
         }
       ],
@@ -208,7 +208,7 @@
           "status": "PARTIAL",
           "assertionExecuted": true,
           "assertionPassed": true,
-          "expected": "Nine selected vertical-writing block progression cases agree with Chromium within the fixture’s 1px bounds.",
+          "expected": "Nine selected vertical-writing block progression cases agree with Chromium within the fixture\u2019s 1px bounds.",
           "observed": "Fixture reported PASS and emitted Aurora and Chromium rectangles; lineMetrics are calculated but not compared.",
           "method": "Paired rectangle geometry comparison against Chromium.",
           "limitations": [
@@ -388,7 +388,7 @@
           "observed": "Exact branch run emitted three selected Chromium comparisons with 0 differing pixels, plus the selected float/break geometry fixture PASS.",
           "method": "Aurora geometry assertions and screenshot pixelmatch against Chromium.",
           "limitations": [
-            "Success output does not include exact geometry values for every passing subcase; evidence is scoped to the fixture’s selected cases."
+            "Success output does not include exact geometry values for every passing subcase; evidence is scoped to the fixture\u2019s selected cases."
           ]
         }
       ],
@@ -428,7 +428,7 @@
           "status": "PARTIAL",
           "assertionExecuted": true,
           "assertionPassed": true,
-          "expected": "Nine selected vertical-writing block progression cases agree with Chromium within the fixture’s 1px bounds.",
+          "expected": "Nine selected vertical-writing block progression cases agree with Chromium within the fixture\u2019s 1px bounds.",
           "observed": "Exact branch run emitted PASS for vertical writing block progression against Chromium.",
           "method": "Paired rectangle geometry comparison against Chromium.",
           "limitations": [
@@ -2088,7 +2088,7 @@
               }
             }
           },
-          "method": "Thirty-seven independent typed field assertions exercised registered initial values and declarations through the Aurora production guest and a separate Chromium page. The adapted WPT initial-value checks verify 1in→96px, calc(10% + 20%)→30%, and calc(1in + 10% + 4px)→calc(10% + 100px).",
+          "method": "Thirty-seven independent typed field assertions exercised registered initial values and declarations through the Aurora production guest and a separate Chromium page. The adapted WPT initial-value checks verify 1in\u219296px, calc(10% + 20%)\u219230%, and calc(1in + 10% + 4px)\u2192calc(10% + 100px).",
           "limitations": [
             "Selected length, percentage, and length-percentage cases only; other typed syntax families and unsupported math-function serialization remain unqualified."
           ]
@@ -4249,6 +4249,258 @@
           "method": "The existing Node-based Android guest adapter test used a computed style containing calc(75% + 12.5%) and verified both CSSOM access paths delegate to the shared CSS-owned helper.",
           "limitations": [
             "This is a lightweight guest adapter regression check, not native Android instrumentation qualification."
+          ]
+        }
+      ]
+    },
+    {
+      "caseId": "current:run-53081341175:text-indent-values",
+      "fixture": "tests/css-text-indent-values.mjs",
+      "fixtureRevision": "bea2a83c20bc5a6c7dae846c8ce1bbd79f03d842",
+      "fixtureSha256": "28ae8de890dd7ce3a711a339f58d966a3684780651b2a11f8a02c05062c3c820",
+      "historical": false,
+      "execution": {
+        "runId": "53081341175",
+        "artifactId": "18378311243",
+        "checkoutSha": "bea2a83c20bc5a6c7dae846c8ce1bbd79f03d842",
+        "browser": "Chromium 158.0.8127.0; Node v22.23.5; Bun 1.4.5; 640x480 CSS viewport, DPR 1; Aurora QuickJS guest and independent Chromium CDP page",
+        "outcome": "PASS"
+      },
+      "sourceGroups": [
+        "property-registry",
+        "tokenization-parsing-selectors",
+        "value-grammars",
+        "cssom-registration-exposure",
+        "layout-consumers"
+      ],
+      "sourceFingerprints": {
+        "property-registry": "919985cc9903ed1d10bac00b353076650589e248aa007f4d623362dd87db8bd3",
+        "tokenization-parsing-selectors": "02e2d7d5a84020f147a3ba3b1d4a127f58d158c36434a4c5b8ed7577af0b462a",
+        "value-grammars": "969a06900fd2f7beee4fe33d9da66ab94e5f4fed2560b2b2e080a6badbc33716",
+        "cssom-registration-exposure": "4c2780bf77130bf4600b7cc73619c2e2611799c10356b1f5b2ca54bc226877c5",
+        "layout-consumers": "22b868caea92fbe5ebccc58c796deebf9eccbec682e877190ed55208afe5b202"
+      },
+      "normativeReferences": [
+        "css-text-3",
+        "css-values-4",
+        "css-cascade-5",
+        "css-variables-1",
+        "cssom",
+        "wpt-text-indent-valid-css1m",
+        "wpt-text-indent-invalid-css1m",
+        "wpt-text-indent-computed-css1m"
+      ],
+      "assertions": [
+        {
+          "id": "CSS1M-TEXT-INDENT-GRAMMAR-001",
+          "inventoryIds": [
+            "canonical-longhand:text-indent"
+          ],
+          "dimension": "parse-validation",
+          "status": "PARTIAL",
+          "assertionExecuted": true,
+          "assertionPassed": true,
+          "expected": {
+            "supportedLengthPercentageAndFlagsAccepted": true,
+            "flagOrderCanonicalized": true,
+            "invalidDimensionsFlagsAndTokenSequencesRejectedAtomically": true
+          },
+          "observed": {
+            "pairedValues": 29,
+            "validExamples": [
+              "0px",
+              "12px",
+              "-12px",
+              "10%",
+              "1em",
+              "1.5rem",
+              "2vw",
+              "12px hanging each-line",
+              "each-line 12px hanging"
+            ],
+            "invalidExamples": [
+              "calc(2 + 3)",
+              "calc(1px + 1)",
+              "calc(10% * 2%)",
+              "hanging",
+              "12px hanging hanging",
+              "12px 2em"
+            ],
+            "seededInlineAndStylesheetValuesPreserved": true
+          },
+          "method": "Paired CSS.supports, inline setProperty/cssText and stylesheet declarations through Aurora QuickJS and independent Chromium; invalid writes checked against earlier valid declarations.",
+          "limitations": [
+            "Selected grammar forms only; this does not qualify all CSS Text syntax or layout behavior."
+          ]
+        },
+        {
+          "id": "CSS1M-TEXT-INDENT-COMPUTED-002",
+          "inventoryIds": [
+            "canonical-longhand:text-indent"
+          ],
+          "dimension": "computed-value",
+          "status": "PARTIAL",
+          "assertionExecuted": true,
+          "assertionPassed": true,
+          "expected": {
+            "zeroSerializesAsZeroPx": true,
+            "relativeLengthsResolveAtComputedValueTime": true,
+            "percentagesAndLengthPercentageCalculationsRemainRepresented": true,
+            "flagsSerializeInCanonicalOrder": true
+          },
+          "observed": {
+            "aurora": {
+              "zero": "0px",
+              "emAt10px": "10px",
+              "remAt16px": "24px",
+              "2vwAt640px": "12.8px",
+              "calcRelativeAt10px": "8px",
+              "percentage": "10%",
+              "calcLengthPercentage": "calc(10% + 2px)",
+              "flags": "12px hanging each-line"
+            },
+            "chromium": "Same selected computed representations."
+          },
+          "method": "Paired computed-style property accessor and getPropertyValue for 29 inputs, including supported values, calculations and flags.",
+          "limitations": [
+            "Percentage and mixed length-percentage computed values were recorded, not converted to used indentation."
+          ]
+        },
+        {
+          "id": "CSS1M-TEXT-INDENT-INHERITANCE-003",
+          "inventoryIds": [
+            "canonical-longhand:text-indent"
+          ],
+          "dimension": "inheritance-defaults",
+          "status": "PARTIAL",
+          "assertionExecuted": true,
+          "assertionPassed": true,
+          "expected": {
+            "relativeLengthComputedBeforeInheritance": true,
+            "percentagePreservedThroughInheritance": true,
+            "initialUsesZeroAndUnsetInherits": true
+          },
+          "observed": {
+            "aurora": {
+              "parent1emAt20px": "20px hanging",
+              "child10pxInherit": "20px hanging",
+              "parentPercentage": "10% each-line",
+              "childPercentageInherit": "10% each-line",
+              "initial": "0px",
+              "unset": "10% each-line"
+            },
+            "chromium": "Same inherited relative length, percentage, and unset values; Chromium retained each-line on the initial child (0px each-line), recorded as a differential observation."
+          },
+          "method": "Parent-child computed-style reads at differing font sizes through both engines.",
+          "limitations": [
+            "Chromium initial-child flag serialization is retained as an observation and is not treated as normative authority."
+          ]
+        },
+        {
+          "id": "CSS1M-TEXT-INDENT-VARIABLES-004",
+          "inventoryIds": [
+            "canonical-longhand:text-indent",
+            "custom-property-namespace"
+          ],
+          "dimension": "computed-value",
+          "status": "PARTIAL",
+          "assertionExecuted": true,
+          "assertionPassed": true,
+          "expected": {
+            "validAndFallbackSubstitutionsCompute": true,
+            "invalidAtComputedValueTimeUsesInheritedValue": true,
+            "supportsAcceptsBalancedVarSyntax": true
+          },
+          "observed": {
+            "valid": "calc(10% + 2px)",
+            "fallback": "20%",
+            "invalidAurora": "12px inherited parent value",
+            "invalidChromium": "12px inherited parent value",
+            "supportsInput": true
+          },
+          "method": "Paired registered/unregistered variable-free text-indent custom-property substitution and CSS.supports checks through production guest paths.",
+          "limitations": [
+            "Only selected valid, fallback and invalid substituted declarations were measured."
+          ]
+        },
+        {
+          "id": "CSS1M-TEXT-INDENT-CSSOM-005",
+          "inventoryIds": [
+            "canonical-longhand:text-indent"
+          ],
+          "dimension": "cascade-precedence",
+          "status": "PARTIAL",
+          "assertionExecuted": true,
+          "assertionPassed": true,
+          "expected": {
+            "declaredAndComputedValuesDistinct": true,
+            "priorityRemovalAndStylesheetRecoveryBehaveCorrectly": true,
+            "accessorEqualsGetPropertyValue": true
+          },
+          "observed": {
+            "important2em": "declared 2em, computed 32px, priority important",
+            "removeProperty": "returns 2em; computed initial 0px",
+            "stylesheetValid": "calc(10% + 2px) hanging",
+            "stylesheetInvalidRecovery": "18px"
+          },
+          "method": "Selected inline CSSOM priority, getPropertyValue, property accessor, removeProperty and stylesheet declaration reads in both engines.",
+          "limitations": [
+            "Only the fixture\u2019s selected CSSOM operations and cascade combinations were asserted."
+          ]
+        }
+      ]
+    },
+    {
+      "caseId": "current:run-53081341175:font-stretch-var-supports-followup",
+      "fixture": "tests/css-supports-font-vars.ts",
+      "fixtureRevision": "bea2a83c20bc5a6c7dae846c8ce1bbd79f03d842",
+      "fixtureSha256": "3b32414b014f8c8f9c6bcc3a8b961da4fee5eda533c32fac0b7c0f2ff3db3d2e",
+      "historical": false,
+      "execution": {
+        "runId": "53081341175",
+        "artifactId": "18378311243",
+        "checkoutSha": "bea2a83c20bc5a6c7dae846c8ce1bbd79f03d842",
+        "browser": "Chromium 158.0.8127.0; Node v22.23.5; Bun 1.4.5; 640x480 CSS viewport, DPR 1; Aurora QuickJS guest and independent Chromium CDP page",
+        "outcome": "PASS"
+      },
+      "sourceGroups": [
+        "property-registry",
+        "value-grammars"
+      ],
+      "sourceFingerprints": {
+        "property-registry": "919985cc9903ed1d10bac00b353076650589e248aa007f4d623362dd87db8bd3",
+        "value-grammars": "969a06900fd2f7beee4fe33d9da66ab94e5f4fed2560b2b2e080a6badbc33716"
+      },
+      "normativeReferences": [
+        "css-fonts-4-font-shorthand-css1j",
+        "css-values-4",
+        "css-variables-1",
+        "wpt-font-width-valid-css1l",
+        "wpt-font-width-invalid-css1l"
+      ],
+      "assertions": [
+        {
+          "id": "CSS1L-FONT-STRETCH-VAR-SUPPORTS-005",
+          "inventoryIds": [
+            "canonical-longhand:font-stretch"
+          ],
+          "dimension": "parse-validation",
+          "status": "PARTIAL",
+          "assertionExecuted": true,
+          "assertionPassed": true,
+          "expected": {
+            "balancedVarSyntaxAcceptedByWebAndEngineSupports": true,
+            "malformedVarRejected": true,
+            "declarationValidatorAgrees": true
+          },
+          "observed": {
+            "fontStretchVar": "web true, engine true, declaration true",
+            "fontStretchFallbackVar": "web true, engine true, declaration true",
+            "malformedVar": "web false, engine false, declaration false"
+          },
+          "method": "Targeted assertions on supportsDeclaration, supportsEngineDeclaration and isValidDeclarationValue; the CSS-1L paired fixture also checked original-input and stored-declaration support separately.",
+          "limitations": [
+            "This is limited to font-stretch var() support and balanced syntax; no generalized variable handling was added."
           ]
         }
       ]

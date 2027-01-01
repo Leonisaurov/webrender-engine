@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "sourceDigest": "ad2a395eccf4e5efe84ba2d02a7f06b8f3b151db2e20a361b236c971cfc278b4",
-  "evidenceCaseCount": 30,
-  "assertionCount": 82,
+  "evidenceCaseCount": 32,
+  "assertionCount": 88,
   "dimensions": [
     "parse-validation",
     "css-supports",
@@ -15075,8 +15075,29 @@
     {
       "inventoryId": "canonical-longhand:font-stretch",
       "dimension": "parse-validation",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1L-FONT-STRETCH-VAR-SUPPORTS-005",
+          "caseId": "current:run-53081341175:font-stretch-var-supports-followup",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "balancedVarSyntaxAcceptedByWebAndEngineSupports": true,
+            "malformedVarRejected": true,
+            "declarationValidatorAgrees": true
+          },
+          "observed": {
+            "fontStretchVar": "web true, engine true, declaration true",
+            "fontStretchFallbackVar": "web true, engine true, declaration true",
+            "malformedVar": "web false, engine false, declaration false"
+          },
+          "limitations": [
+            "This is limited to font-stretch var() support and balanced syntax; no generalized variable handling was added."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [
         {
@@ -28434,8 +28455,30 @@
     {
       "inventoryId": "canonical-longhand:text-indent",
       "dimension": "cascade-precedence",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1M-TEXT-INDENT-CSSOM-005",
+          "caseId": "current:run-53081341175:text-indent-values",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "declaredAndComputedValuesDistinct": true,
+            "priorityRemovalAndStylesheetRecoveryBehaveCorrectly": true,
+            "accessorEqualsGetPropertyValue": true
+          },
+          "observed": {
+            "important2em": "declared 2em, computed 32px, priority important",
+            "removeProperty": "returns 2em; computed initial 0px",
+            "stylesheetValid": "calc(10% + 2px) hanging",
+            "stylesheetInvalidRecovery": "18px"
+          },
+          "limitations": [
+            "Only the fixture’s selected CSSOM operations and cascade combinations were asserted."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -28443,8 +28486,60 @@
     {
       "inventoryId": "canonical-longhand:text-indent",
       "dimension": "computed-value",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1M-TEXT-INDENT-COMPUTED-002",
+          "caseId": "current:run-53081341175:text-indent-values",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "zeroSerializesAsZeroPx": true,
+            "relativeLengthsResolveAtComputedValueTime": true,
+            "percentagesAndLengthPercentageCalculationsRemainRepresented": true,
+            "flagsSerializeInCanonicalOrder": true
+          },
+          "observed": {
+            "aurora": {
+              "zero": "0px",
+              "emAt10px": "10px",
+              "remAt16px": "24px",
+              "2vwAt640px": "12.8px",
+              "calcRelativeAt10px": "8px",
+              "percentage": "10%",
+              "calcLengthPercentage": "calc(10% + 2px)",
+              "flags": "12px hanging each-line"
+            },
+            "chromium": "Same selected computed representations."
+          },
+          "limitations": [
+            "Percentage and mixed length-percentage computed values were recorded, not converted to used indentation."
+          ]
+        },
+        {
+          "assertionId": "CSS1M-TEXT-INDENT-VARIABLES-004",
+          "caseId": "current:run-53081341175:text-indent-values",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "validAndFallbackSubstitutionsCompute": true,
+            "invalidAtComputedValueTimeUsesInheritedValue": true,
+            "supportsAcceptsBalancedVarSyntax": true
+          },
+          "observed": {
+            "valid": "calc(10% + 2px)",
+            "fallback": "20%",
+            "invalidAurora": "12px inherited parent value",
+            "invalidChromium": "12px inherited parent value",
+            "supportsInput": true
+          },
+          "limitations": [
+            "Only selected valid, fallback and invalid substituted declarations were measured."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -28470,8 +28565,35 @@
     {
       "inventoryId": "canonical-longhand:text-indent",
       "dimension": "inheritance-defaults",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1M-TEXT-INDENT-INHERITANCE-003",
+          "caseId": "current:run-53081341175:text-indent-values",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "relativeLengthComputedBeforeInheritance": true,
+            "percentagePreservedThroughInheritance": true,
+            "initialUsesZeroAndUnsetInherits": true
+          },
+          "observed": {
+            "aurora": {
+              "parent1emAt20px": "20px hanging",
+              "child10pxInherit": "20px hanging",
+              "parentPercentage": "10% each-line",
+              "childPercentageInherit": "10% each-line",
+              "initial": "0px",
+              "unset": "10% each-line"
+            },
+            "chromium": "Same inherited relative length, percentage, and unset values; Chromium retained each-line on the initial child (0px each-line), recorded as a differential observation."
+          },
+          "limitations": [
+            "Chromium initial-child flag serialization is retained as an observation and is not treated as normative authority."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -28506,8 +28628,47 @@
     {
       "inventoryId": "canonical-longhand:text-indent",
       "dimension": "parse-validation",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1M-TEXT-INDENT-GRAMMAR-001",
+          "caseId": "current:run-53081341175:text-indent-values",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "supportedLengthPercentageAndFlagsAccepted": true,
+            "flagOrderCanonicalized": true,
+            "invalidDimensionsFlagsAndTokenSequencesRejectedAtomically": true
+          },
+          "observed": {
+            "pairedValues": 29,
+            "validExamples": [
+              "0px",
+              "12px",
+              "-12px",
+              "10%",
+              "1em",
+              "1.5rem",
+              "2vw",
+              "12px hanging each-line",
+              "each-line 12px hanging"
+            ],
+            "invalidExamples": [
+              "calc(2 + 3)",
+              "calc(1px + 1)",
+              "calc(10% * 2%)",
+              "hanging",
+              "12px hanging hanging",
+              "12px 2em"
+            ],
+            "seededInlineAndStylesheetValuesPreserved": true
+          },
+          "limitations": [
+            "Selected grammar forms only; this does not qualify all CSS Text syntax or layout behavior."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [],
       "reasons": []
@@ -32750,8 +32911,31 @@
     {
       "inventoryId": "custom-property-namespace",
       "dimension": "computed-value",
-      "status": "UNTESTED",
-      "currentSubcases": [],
+      "status": "PARTIAL",
+      "currentSubcases": [
+        {
+          "assertionId": "CSS1M-TEXT-INDENT-VARIABLES-004",
+          "caseId": "current:run-53081341175:text-indent-values",
+          "status": "PARTIAL",
+          "historical": false,
+          "completeDimension": false,
+          "expected": {
+            "validAndFallbackSubstitutionsCompute": true,
+            "invalidAtComputedValueTimeUsesInheritedValue": true,
+            "supportsAcceptsBalancedVarSyntax": true
+          },
+          "observed": {
+            "valid": "calc(10% + 2px)",
+            "fallback": "20%",
+            "invalidAurora": "12px inherited parent value",
+            "invalidChromium": "12px inherited parent value",
+            "supportsInput": true
+          },
+          "limitations": [
+            "Only selected valid, fallback and invalid substituted declarations were measured."
+          ]
+        }
+      ],
       "historicalSubcases": [],
       "staleSubcases": [
         {
