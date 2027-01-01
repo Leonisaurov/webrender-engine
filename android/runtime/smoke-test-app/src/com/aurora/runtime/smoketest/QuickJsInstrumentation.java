@@ -1881,7 +1881,12 @@ public final class QuickJsInstrumentation extends Instrumentation {
             sendStatus(Activity.RESULT_OK, result);
             finish(Activity.RESULT_OK, result);
         } catch (Throwable failure) {
-            String progress = diagnosticSurface == null ? "surface=unavailable" : surfaceTextSummary(diagnosticSurface);
+            String progress = "surface=unavailable";
+            try {
+                if (diagnosticSurface != null) progress = surfaceTextSummary(diagnosticSurface);
+            } catch (Throwable diagnosticFailure) {
+                progress = "surface-diagnostic-failed=" + diagnosticFailure;
+            }
             String runtime = diagnosticActivity == null ? "runtime=unavailable" : js1dRuntimeDiagnostics(diagnosticActivity);
             result.putString("result", "JS1D_PAIRED_NATIVE_FAILED");
             result.putString("failure", failure + " | progress=" + progress + " | runtime=" + runtime);
