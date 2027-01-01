@@ -40,7 +40,7 @@ for marker in ['CHECKED_OUT_SHA='+source['sourceSha'],full['failure'],'INSTRUMEN
 for candidate in [1,2]:
     for action in ['CLICK','HASH','REDIRECT','TIMER','MICROTASK','OVERWRITE','CANCEL']:
         assert f'NAVIGATION_HINT_UI_OK:candidate-{candidate}:{action}' in fl
-for marker in ['PRODUCT_SHA='+source['sourceSha'],'PRODUCT_TREE='+source['sourceTree'],'TEST_ONLY_SHA='+retry['headSha'],'Android trusted Inspector: hit, ancestor path, viewport bounds, pagination, styles, stale generation, teardown passed','Android relative URL resolution passed without a host URL global']:
+for marker in ['PRODUCT_SHA='+source['sourceSha'],'test "$(git rev-parse HEAD^^^{tree})" = "'+source['sourceTree']+'"','TEST_ONLY_SHA='+retry['headSha'],'Android trusted Inspector: hit, ancestor path, viewport bounds, pagination, styles, stale generation, teardown passed','Android relative URL resolution passed without a host URL global']:
     assert marker in rl,marker
 print('ORIGINAL_BROWSER_ASSERTION_FAILURE_PRESERVED; ALL REQUIRED NATIVE STEPS PASSED')
 print('UNCHANGED_PRODUCT_TEST_ONLY_FULL_BROWSER_GATE_OK',retry['run'])

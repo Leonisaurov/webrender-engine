@@ -6,6 +6,8 @@ on:
       - qualification/android/aurora-6.apk
       - qualification/android/update-v2-v6.json
       - qualification/android/source-v6.json
+      - qualification/android/verify-v6-source.py
+      - .github/workflows/android-signed-v6-update.yml
   workflow_dispatch:
 permissions:
   contents: read
@@ -54,6 +56,13 @@ jobs:
           ref: ${{ steps.provenance.outputs.source_sha }}
           path: qualified-source
           persist-credentials: false
+      - name: Checkout exact browser contract test-only successor
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 1edf79bda908be175e5c6ca123845be92bdc26d7
+          fetch-depth: 3
+          path: browser-contract-evidence
+          persist-credentials: false
       - name: Verify candidate commit/tree and manifest version
         env:
           SOURCE: ${{ steps.provenance.outputs.source_sha }}
@@ -63,6 +72,11 @@ jobs:
           set -euo pipefail
           test "$(git -C qualified-source rev-parse HEAD)" = "$SOURCE"
           test "$(git -C qualified-source rev-parse HEAD^{tree})" = "$TREE"
+          test "$(git -C browser-contract-evidence rev-parse HEAD^^)" = "$SOURCE"
+          test "$(git -C browser-contract-evidence rev-parse \"$SOURCE^{tree}\")" = "$TREE"
+          printf '%s\n' .github/workflows/android-v6-browser-contract.yml tests/android-engine-input.mjs tests/android-guest-runtime.mjs > "$RUNNER_TEMP/expected-test-only-paths"
+          git -C browser-contract-evidence diff --name-only "$SOURCE" HEAD | diff - "$RUNNER_TEMP/expected-test-only-paths"
+          echo "ACTUAL_TEST_ONLY_ANCESTRY_TREE_AND_DIFF_OK $SOURCE $TREE" | tee qualification-evidence/browser-test-only-tree.txt
           python3 - <<'PY'
           import xml.etree.ElementTree as ET
           m=ET.parse('qualified-source/android/browser/AndroidManifest.xml').getroot()
