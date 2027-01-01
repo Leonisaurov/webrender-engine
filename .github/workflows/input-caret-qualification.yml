@@ -1,0 +1,35 @@
+name: Single-line input caret lifecycle and geometry
+on:
+  push:
+    branches: [preview/input-caret-qualification]
+permissions:
+  contents: read
+jobs:
+  caret:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.5'
+      - run: bun install --frozen-lockfile
+      - run: bun run typecheck
+      - name: Actual before/after browser input, blink and geometry
+        run: |
+          mkdir -p "$RUNNER_TEMP/caret-base"
+          git archive 28212822a57f4818ba885716159438251758f4e7 src | tar -x -C "$RUNNER_TEMP/caret-base"
+          ln -s "$GITHUB_WORKSPACE/node_modules" "$RUNNER_TEMP/caret-base/node_modules"
+          export CARET_BASELINE_SOURCE="$RUNNER_TEMP/caret-base"
+          export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
+          node tests/input-caret-lifecycle.mjs artifacts/caret
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: single-line-caret-evidence
+          path: artifacts/caret

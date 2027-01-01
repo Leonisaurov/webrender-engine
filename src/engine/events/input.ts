@@ -5,6 +5,7 @@
 import { Element, ELEMENT_NODE } from '../dom/nodes';
 import { EngineEvent, dispatchEvent, hitTest, hitTestAll, isFocusable, HitResult } from './events';
 import { Box, ResizeControlGeometry, resizeControlGeometry } from '../layout/box';
+import { caretUsable, caretAtPoint, caretIndex, stepCaret, caretBoundaries } from '../text/control-caret';
 
 // Only standard cursor keywords cross the virtual-document/host boundary.
 const CURSOR_KEYWORDS = new Set([
@@ -99,6 +100,7 @@ export class InputController {
       data: text, inputType, isComposing: inputType === 'insertCompositionText',
       bubbles: true, cancelable: false,
     }));
+    this.engine.resetCaretBlink?.();
     this.engine.requestPaint();
     return from + text.length;
   }
@@ -113,6 +115,8 @@ export class InputController {
     (target as any)._selectionEnd = Math.max(from, to);
     (target as any)._caret = to;
     this.composition = null;
+    this.engine.resetCaretBlink?.();
+    this.engine.requestPaint();
   }
 
   setComposingText(text: string): void {
@@ -121,7 +125,7 @@ export class InputController {
     const value = String(target.value ?? '');
     const selectionStart = Number((target as any)._selectionStart);
     const selectionEnd = Number((target as any)._selectionEnd);
-    const caret = Math.max(0, Math.min(value.length, Number((target as any)._caret) || 0));
+    const caret = caretIndex(target,value);
     const start = this.composition?.target === target ? this.composition.start
       : Number.isFinite(selectionStart) && Number.isFinite(selectionEnd) ? Math.min(selectionStart, selectionEnd) : caret;
     const end = this.composition?.target === target ? this.composition.end
@@ -141,7 +145,7 @@ export class InputController {
     const value = String(target.value ?? '');
     const selectionStart = Number((target as any)._selectionStart);
     const selectionEnd = Number((target as any)._selectionEnd);
-    const caret = Math.max(0, Math.min(value.length, Number((target as any)._caret) || 0));
+    const caret = caretIndex(target,value);
     const start = this.composition?.target === target ? this.composition.start
       : Number.isFinite(selectionStart) && Number.isFinite(selectionEnd) ? Math.min(selectionStart, selectionEnd) : caret;
     const end = this.composition?.target === target ? this.composition.end
@@ -154,7 +158,7 @@ export class InputController {
     const target = this.editableTarget();
     if (!target) return;
     const value = String(target.value ?? '');
-    const caret = Math.max(0, Math.min(value.length, Number((target as any)._caret) || 0));
+    const caret = caretIndex(target,value);
     const before = Math.max(0, Math.min(65_536, Math.floor(Number(beforeLength) || 0)));
     const after = Math.max(0, Math.min(65_536, Math.floor(Number(afterLength) || 0)));
     this.replaceEditableRange(target, Math.max(0, caret - before), Math.min(value.length, caret + after), '', 'deleteContent');
@@ -351,6 +355,11 @@ export class InputController {
         this.setActiveChain(target, true);
         // foco
         if (isFocusable(target)) {
+          const box=(target as any)._primaryBox as Box|undefined;
+          if(caretUsable(target)&&box&&!resizeHit){
+            (target as any)._caret=caretAtPoint(box,String(target.value??''),p.docX,this.engine.textBackend);
+            (target as any)._selectionStart=undefined;(target as any)._selectionEnd=undefined;
+          }
           this.engine.requestFocus(target);
         } else {
           this.engine.requestFocus(null);
@@ -531,6 +540,8 @@ export class InputController {
     // mantener foco en el canvas para recibir teclado
     canvas.tabIndex = 0;
     canvas.style.outline = 'none';
+    this.on(canvas,'blur',()=>this.engine.stopCaretBlink?.());
+    this.on(canvas,'focus',()=>this.engine.resetCaretBlink?.());
     this.on(canvas, 'mousedown', () => {
       this.engine.scheduleTimeout(() => canvas.focus(), 0);
     });
@@ -540,22 +551,23 @@ export class InputController {
     void keyNotPrevented;
     const isMultiline = input.tagName === 'textarea';
     let value = input.value ?? '';
-    let caret = (input as any)._caret ?? value.length;
-    let changed = false;
+    let caret = caretIndex(input,value);
+    let changed = false, handled=true;
 
     const moveCaret = (delta: number) => {
-      caret = Math.max(0, Math.min(value.length, caret + delta));
+      caret = stepCaret(value,caret,delta);
     };
 
     if (e.key === 'Backspace') {
       if (caret > 0) {
-        value = value.slice(0, caret - 1) + value.slice(caret);
-        caret--;
+        const previous=stepCaret(value,caret,-1);
+        value = value.slice(0, previous) + value.slice(caret);
+        caret=previous;
         changed = true;
       }
     } else if (e.key === 'Delete') {
       if (caret < value.length) {
-        value = value.slice(0, caret) + value.slice(caret + 1);
+        value = value.slice(0, caret) + value.slice(stepCaret(value,caret,1));
         changed = true;
       }
     } else if (e.key === 'ArrowLeft') {
@@ -583,18 +595,21 @@ export class InputController {
           }
         }
       }
-    } else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    } else if (e.key.length>0 && caretBoundaries(e.key).length===2 && !e.ctrlKey && !e.metaKey && !e.altKey) {
       value = value.slice(0, caret) + e.key + value.slice(caret);
-      caret++;
+      caret+=e.key.length;
       changed = true;
-    }
+    } else handled=false;
 
+    if(!handled)return;
+    (input as any)._selectionStart=undefined;(input as any)._selectionEnd=undefined;
     (input as any)._caret = caret;
     if (changed) {
       input._setValueFromUserInput(value);
       const inputEv = new EngineEvent('input', { data: e.key, inputType: 'insertText', bubbles: true, cancelable: false });
       dispatchEvent(input, inputEv);
     }
+    this.engine.resetCaretBlink?.();
     this.engine.requestPaint();
   }
 
