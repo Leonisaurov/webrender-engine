@@ -586,7 +586,11 @@ assert.equal(vm.runInContext('computedStyleApiResult', context),
   'true|display|display|||rgb(1, 2, 3)|rgb(1, 2, 3)|true|[object CSSStyleDeclaration]|rgb(1, 2, 3)',
   'getComputedStyle exposes Aurora property enumeration, indexed names, priority reads and read-only computed values');
 card._computedStyle = {
-  get(property) { return property === 'width' ? 'calc(40px + 60px)' : ''; },
+  get(property) {
+    if (property === 'width') return 'calc(40px + 60px)';
+    if (property === 'font-stretch') return 'calc(75% + 12.5%)';
+    return '';
+  },
   boxSizing: 'content-box', fontSizePx: 16, rootFontSizeRef: 16,
   viewportRef: { width: 320, height: 600 }, queryContainerSizes: null,
 };
@@ -602,6 +606,10 @@ runtime.evalScript(`globalThis.androidResolvedSizingResult = [getComputedStyle(c
   getComputedStyle(card).getPropertyValue('width')].join('|');`);
 assert.equal(vm.runInContext('androidResolvedSizingResult', context), '100px|100px',
   'Android guest computedStyle.get delegates sizing resolution to the CSS-owned boundary');
+runtime.evalScript(`globalThis.androidResolvedFontStretch = [getComputedStyle(card).fontStretch,
+  getComputedStyle(card).getPropertyValue('font-stretch')].join('|');`);
+assert.equal(vm.runInContext('androidResolvedFontStretch', context), '87.5%|87.5%',
+  'Android guest computedStyle delegates font-stretch calculation resolution to the shared CSS helper');
 engine.getComputedStyleInfo = originalComputedInfoForSizing;
 const originalStyleEngineForCustomProperty = engine.styleEngine;
 engine.styleEngine = {

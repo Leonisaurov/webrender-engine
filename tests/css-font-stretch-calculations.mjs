@@ -33,6 +33,7 @@ function measureFontStretchCalculations() {
   }
 
   const cssTextElement = document.createElement('div');
+  document.body.appendChild(cssTextElement);
   cssTextElement.style.cssText = 'font-stretch:75%;font-stretch:calc(50% + 25%)';
   const cssTextValid = read(cssTextElement);
   cssTextElement.style.cssText = 'font-stretch:75%';
@@ -41,6 +42,7 @@ function measureFontStretchCalculations() {
   cssTextElement.style.cssText = 'font-stretch:75%';
   cssTextElement.style.setProperty('font-stretch', 'calc(1px + 1px)');
   const setPropertyInvalidLength = read(cssTextElement);
+  cssTextElement.remove();
 
   const validSheetElement = document.createElement('div');
   validSheetElement.className = 'stretch-valid-sheet';
@@ -127,8 +129,40 @@ try {
       }
     }
   }
-  console.log('CSS_FONT_STRETCH_CALC_BASELINE=' + JSON.stringify({ aurora, chromium }));
-  console.log(`MEASURED CSS font-stretch calculations: ${keys.length} direct values plus CSSOM, stylesheet, variable and shorthand cases`);
+  const expectedDirect = {
+    zero: ['true', '0%'], belowLegacyMinimum: ['true', '49.9%'], legacyMinimum: ['true', '50%'],
+    normal: ['true', '100%'], legacyMaximum: ['true', '200%'], aboveLegacyMaximum: ['true', '200.1%'],
+    larger: ['true', '300%'], negative: ['false', '100%'], sum: ['true', '87.5%'],
+    product: ['true', '75%'], quotient: ['true', '50%'], calculatedZero: ['true', '0%'],
+    calculatedLarge: ['true', '250%'], calculatedNegative: ['true', '0%'],
+    numberDimension: ['false', '100%'], lengthDimension: ['false', '100%'],
+    mixedDimension: ['false', '100%'],
+  };
+  for (const [engineName, engine] of [['Aurora', aurora], ['Chromium', chromium]]) {
+    for (const [id, [supports, computed]] of Object.entries(expectedDirect)) {
+      const row = engine.direct[id];
+      if (String(row.supports) !== supports || row.accessor !== computed || row.getPropertyValue !== computed) {
+        throw new Error(`${engineName} font-stretch ${id} expected supports=${supports}, computed=${computed}: ${JSON.stringify(row)}`);
+      }
+    }
+    for (const key of ['cssTextValid', 'setPropertyInvalidLength']) {
+      const row = engine[key];
+      if (row.accessor !== '75%' || row.getPropertyValue !== '75%') {
+        throw new Error(`${engineName} ${key} must preserve the valid declaration: ${JSON.stringify(row)}`);
+      }
+    }
+    if (engine.cssTextInvalidNumber.accessor !== '75%' ||
+        engine.stylesheet.validCalc.accessor !== '87.5%' ||
+        engine.stylesheet.invalidLengthRecovery.accessor !== '75%' ||
+        engine.variables.valid.accessor !== '75%' || engine.variables.fallback.accessor !== '50%' ||
+        engine.variables.invalidDimension.accessor !== '125%' ||
+        engine.shorthandInteraction.accessor !== '87.5%' || engine.shorthandReset.accessor !== '125%' ||
+        engine.noRenderedBox.accessor !== '75%') {
+      throw new Error(`${engineName} font-stretch CSSOM/cascade recovery mismatch: ${JSON.stringify(engine)}`);
+    }
+  }
+  console.log('CSS_FONT_STRETCH_CALC_ASSERTIONS=' + JSON.stringify({ aurora, chromium }));
+  console.log(`PASS CSS font-stretch calculations: ${keys.length} direct values plus CSSOM, stylesheet, variable and shorthand cases`);
 } finally {
   await browser.close();
 }

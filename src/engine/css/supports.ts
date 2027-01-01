@@ -4,7 +4,7 @@ import { BUILTIN_COUNTER_STYLES, isCustomCounterStyleName } from './counter-styl
 import { parseImageSet } from './image-set';
 import { parseBorderImageCrossFade } from './image-functions';
 import { parseCssShapeFunction } from './shape-function';
-import { acceptsPhysicalBorderValue, acceptsSizingValue, isCssPosition, isCssTransformOrigin, isPhysicalBorderProperty, isSizingProperty, isValidVarSubstitutionSyntax, normalizeAppearance, normalizeColorScheme, parseColor, parseGradient, parseLengthValue, parseTransform, parseTransformMatrix4, resolveLength, splitTopLevel, splitWhitespaceTopLevel } from './values';
+import { acceptsPhysicalBorderValue, acceptsSizingValue, calcDimension, isCssPosition, isCssTransformOrigin, isPhysicalBorderProperty, isSizingProperty, isValidVarSubstitutionSyntax, normalizeAppearance, normalizeColorScheme, parseColor, parseGradient, parseLengthValue, parseTransform, parseTransformMatrix4, resolveLength, splitTopLevel, splitWhitespaceTopLevel } from './values';
 import { tokenizeCss } from './tokenizer';
 import { environmentSyntax } from './environment';
 import { acceptsFontShorthand } from './font-shorthand';
@@ -674,7 +674,8 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
     case 'font-stretch': {
       if (/^(ultra-condensed|extra-condensed|condensed|semi-condensed|normal|semi-expanded|expanded|extra-expanded|ultra-expanded)$/.test(value)) return true;
       const stretch = parseLengthValue(value);
-      return !!stretch && (stretch.type === 'calc' || stretch.type === 'percent' && stretch.num >= 50 && stretch.num <= 200);
+      return !!stretch && (stretch.type === 'percent' && stretch.num >= 0 ||
+        stretch.type === 'calc' && calcDimension(stretch.expr) === 'percentage');
     }
     case 'font-variant-caps':
       return /^(normal|small-caps|all-small-caps|petite-caps|all-petite-caps|unicase|titling-caps)$/.test(value);

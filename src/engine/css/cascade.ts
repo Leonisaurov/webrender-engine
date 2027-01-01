@@ -16,6 +16,7 @@ import { tokenizeCss } from './tokenizer';
 import { expandBackgroundShorthand } from './background';
 import { environmentFunctions } from './environment';
 import { parseFontShorthand } from './font-shorthand';
+import { computedFontStretchValue } from './resolved-font-values';
 import { acceptsGapRuleValue, expandGapRuleShorthand, gapRuleShorthands, isGapRuleProperty, parseGap, parseGapRuleLonghand, serializeGapRuleList } from './gap-rules';
 import { StyleRule, StyleSheet, Declaration, MediaCondition, ContainerCondition, ScopeCondition, PropertyRule, parseMediaCondition } from './parser';
 import {
@@ -1637,7 +1638,11 @@ export class StyleEngine {
       } else if (value === 'unset') {
         value = INHERITED.has(prop) ? (parentStyle?.get(prop) ?? INITIAL_VALUES[prop] ?? '') : (INITIAL_VALUES[prop] ?? '');
       } else if (!CSS_WIDE_KEYWORDS.has(value)) {
-        value = this.computeValue(prop, value, resolveCtx, computed, parentStyle);
+        if (prop === 'font-stretch' && item.hasVariableReference && computedFontStretchValue(value) === null) {
+          value = parentStyle?.get(prop) ?? INITIAL_VALUES[prop] ?? 'normal';
+        } else {
+          value = this.computeValue(prop, value, resolveCtx, computed, parentStyle);
+        }
         if (item.hasVariableReference &&
             (prop === 'color' || prop.endsWith('color')) &&
             parseColor(value, undefined, computed.get('color-scheme') ?? 'normal', prop) === null) {
@@ -1780,6 +1785,7 @@ export class StyleEngine {
   /** Calcula un valor de propiedad a su valor computado. */
   private computeValue(prop: string, value: string, ctx: ResolveContext, computed: Map<string, string>,
     parentStyle: ComputedStyle | null, gapListEntry = false): string {
+    if (prop === 'font-stretch') return computedFontStretchValue(value) ?? value;
     if (prop === 'overflow-anchor') return value.toLowerCase() === 'none' ? 'none' : 'auto';
     if (!gapListEntry && isGapRuleProperty(prop)) {
       if (prop.endsWith('-break') || prop.endsWith('-visibility-items') || prop === 'rule-overlap') {

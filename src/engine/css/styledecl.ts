@@ -8,7 +8,7 @@ import { environmentSyntax } from './environment';
 import { acceptsFontShorthand, parseFontShorthand } from './font-shorthand';
 import { acceptsGapRuleValue, canonicalGapProperty, expandGapRuleShorthand, gapRuleShorthands,
   isGapRuleProperty, parseGap, serializeGapRuleShorthand } from './gap-rules';
-import { acceptsPhysicalBorderValue, acceptsPhysicalBoxValue, acceptsSizingValue, expandPhysicalBorderValue, isCssPosition, isCssTransformOrigin, isPhysicalBorderProperty, isSizingProperty, isValidVarSubstitutionSyntax, splitTopLevel, splitWhitespaceTopLevel } from './values';
+import { acceptsPhysicalBorderValue, acceptsPhysicalBoxValue, acceptsSizingValue, calcDimension, expandPhysicalBorderValue, isCssPosition, isCssTransformOrigin, isPhysicalBorderProperty, isSizingProperty, isValidVarSubstitutionSyntax, parseLengthValue, splitTopLevel, splitWhitespaceTopLevel } from './values';
 
 function camelToKebab(name: string): string {
   if (name.startsWith('--')) return name;
@@ -66,6 +66,14 @@ export function isValidDeclarationValue(property: string, value: string): boolea
     if (cssWide.test(value.trim())) return true;
     if (environment === 'valid' || /\bvar\(/i.test(value)) return isValidVarSubstitutionSyntax(value);
     return acceptsFontShorthand(value);
+  }
+  if (property === 'font-stretch') {
+    if (cssWide.test(value.trim())) return true;
+    if (environment === 'valid' || /\bvar\(/i.test(value)) return isValidVarSubstitutionSyntax(value);
+    if (/^(ultra-condensed|extra-condensed|condensed|semi-condensed|normal|semi-expanded|expanded|extra-expanded|ultra-expanded)$/i.test(value.trim())) return true;
+    const parsed = parseLengthValue(value);
+    return parsed?.type === 'percent' && parsed.num >= 0 ||
+      parsed?.type === 'calc' && calcDimension(parsed.expr) === 'percentage';
   }
   if (isGapRuleProperty(property)) {
     return environment === 'valid' || /\bvar\(/i.test(value) || cssWide.test(value.trim()) || acceptsGapRuleValue(property, value);

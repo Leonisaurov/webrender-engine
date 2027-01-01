@@ -1,3 +1,5 @@
+import { calcDimension, parseLengthValue, resolveLength } from './values';
+
 /** CSSOM resolved values for the supported font property subset. */
 interface FontValueStyle {
   get(property: string): string;
@@ -17,6 +19,22 @@ const FONT_STRETCH_PERCENT: Record<string, number> = {
   'ultra-expanded': 200,
 };
 
+/** Resolve the supported font-stretch grammar to its computed percentage. */
+export function computedFontStretchValue(value: string): string | null {
+  const normalized = value.trim().toLowerCase();
+  const keyword = FONT_STRETCH_PERCENT[normalized];
+  if (keyword !== undefined) return `${keyword}%`;
+  const parsed = parseLengthValue(normalized);
+  if (parsed?.type === 'percent') return parsed.num < 0 ? null : `${parsed.num}%`;
+  if (parsed?.type !== 'calc' || calcDimension(parsed.expr) !== 'percentage') return null;
+  const percentage = resolveLength(parsed, {
+    fontSize: 16, rootFontSize: 16, viewportW: 0, viewportH: 0, containerW: 100,
+  }, 'x');
+  return percentage === null || !Number.isFinite(percentage)
+    ? null
+    : `${Math.max(0, percentage)}%`;
+}
+
 /**
  * CSSOM serializes the computed font stretch as a percentage. For line-height,
  * CSSOM exposes `normal` or the used value; the ComputedStyle getter retains
@@ -25,9 +43,8 @@ const FONT_STRETCH_PERCENT: Record<string, number> = {
 export function resolvedFontCssomValue(style: FontValueStyle, property: string): string | null {
   const name = property.trim().toLowerCase();
   if (name === 'font-stretch') {
-    const value = style.get(name).trim().toLowerCase();
-    const keyword = FONT_STRETCH_PERCENT[value];
-    return keyword === undefined ? value : `${keyword}%`;
+    const value = style.get(name);
+    return computedFontStretchValue(value) ?? value;
   }
   if (name === 'line-height') {
     const used = style.lineHeight;

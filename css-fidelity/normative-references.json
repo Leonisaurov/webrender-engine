@@ -626,6 +626,30 @@
       "execution": "adapted-execution",
       "adaptation": "The Aurora guest and independent Chromium execute selected WPT-style assertions through the existing CSS laboratory; the upstream testharness was not run directly.",
       "license": "WPT 3-Clause BSD; copyright web-platform-tests contributors; attribution and license terms retained in css-fidelity/README.md."
+    },
+    {
+      "id": "wpt-font-width-valid-css1l",
+      "kind": "wpt-reference",
+      "repository": "https://github.com/web-platform-tests/wpt",
+      "revision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "path": "css/css-fonts/parsing/font-width-valid.html",
+      "blob": "44cbb37fd601f0cb3e04dd09b57ec10458683f6d",
+      "usedFor": "Adapted in tests/css-font-stretch-calculations.mjs for nonnegative percentages, percentage calculations, and computed percentage serialization, including calculated negative values clamped at computed-value time.",
+      "execution": "adapted-execution",
+      "adaptation": "Selected declarations and computed CSSOM values run through Aurora's production QuickJS guest and independent Chromium in the existing CSS laboratory; upstream WPT harness execution is not claimed.",
+      "license": "WPT 3-Clause BSD; copyright web-platform-tests contributors; attribution and license terms retained in css-fidelity/README.md."
+    },
+    {
+      "id": "wpt-font-width-invalid-css1l",
+      "kind": "wpt-reference",
+      "repository": "https://github.com/web-platform-tests/wpt",
+      "revision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "path": "css/css-fonts/parsing/font-width-invalid.html",
+      "blob": "7f30eab3e5b6b4934bae8d92f0e88ebd09a63114",
+      "usedFor": "Adapted in tests/css-font-stretch-calculations.mjs for rejection of negative literal percentages and calculation values with number, length, or incompatible dimensions.",
+      "execution": "adapted-execution",
+      "adaptation": "Selected invalid values and atomic declaration recovery run through Aurora's production QuickJS guest and independent Chromium in the existing CSS laboratory; upstream WPT harness execution is not claimed.",
+      "license": "WPT 3-Clause BSD; copyright web-platform-tests contributors; attribution and license terms retained in css-fidelity/README.md."
     }
   ]
 }
