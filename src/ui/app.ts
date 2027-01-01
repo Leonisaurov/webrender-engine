@@ -4,6 +4,7 @@
 
 import { RenderEngine } from '../engine/engine';
 import type { NativeFormPostRequest } from '../engine/events/input';
+import { installWispScriptConsent } from './wisp-script-consent';
 import { readWispSettings, installWispSettings, makeWispBackend } from './wisp-settings';
 import { parseStylesheet } from '../engine/css/parser';
 import { isValidDeclarationValue } from '../engine/css/styledecl';
@@ -1547,6 +1548,7 @@ async function boot() {
     pageScripting: isPlayground ? { javascript: false, lua: true } : comparisonScriptPolicy(docUrl),
   });
   (window as any).__ENGINE__ = engine;
+  if(wispBackend)installWispScriptConsent(engine,wispBackend);
 
   const parserModule = await import('../engine/html/parser');
   (window as any).__auroraParse = (html: string) => parserModule.HTMLParser.parseDocument(html).getDocument();

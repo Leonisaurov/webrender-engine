@@ -143,7 +143,15 @@ export class WispNetworkBackend implements NetworkBackend {
     if(request.body.length>maxPost||!/^(?:[a-z0-9*_.+&=\-]|%[0-9a-f]{2})*$/i.test(request.body))throw new Error('WISP: formulario URL-encoded máximo 64 KiB');
     return this.requestInternal({url:target.href,destination:'document',method:'POST',body:request.body,signal:request.signal},source.origin);
   }
-  private async requestInternal(request:NetworkRequest,formOrigin=''):Promise<NetworkResponse>{
+  /** Privileged one-shot experimental loader: same-origin classic script only.
+   * Guest fetch/module/script requests never receive this authorization path. */
+  requestExperimentalClassicScript(url:string,documentUrl:string,signal?:AbortSignal):Promise<NetworkResponse>{
+    const source=this.admitted(new URL(documentUrl));
+    const target=this.admitted(new URL(url,source));
+    if(source.origin!==target.origin||source.origin===location.origin)throw new Error('WISP JS: script de otro origen no admitido');
+    return this.requestInternal({url:target.href,destination:'script',method:'GET',signal},'',source.origin);
+  }
+  private async requestInternal(request:NetworkRequest,formOrigin='',scriptOrigin=''):Promise<NetworkResponse>{
     // Requests explicitly marked as guest Fetch/CORS never take this path.
     // Their existing browser adapter and virtual origin policy are unmodified.
     if(request.destination==='document'&&request.mode===undefined){
@@ -151,13 +159,14 @@ export class WispNetworkBackend implements NetworkBackend {
       this.navigation=new AbortController();
     }
     const guestDestination=request.destination==='fetch'||request.destination==='script'||request.destination==='module';
-    if(guestDestination)return browserFetchNetworkBackend.request(request);
+    if(guestDestination&&!scriptOrigin)return browserFetchNetworkBackend.request(request);
     const target=new URL(request.url,location.href);
     if(!['http:','https:','data:','blob:'].includes(target.protocol))throw new Error('WISP: destino HTTPS no autorizado');
     if(!this.external(request.url))return browserFetchNetworkBackend.request(request);
-    if(!allowedDestinations.has(request.destination)||request.mode!==undefined)
+    if((!allowedDestinations.has(request.destination)&&!(scriptOrigin&&request.destination==='script'))||request.mode!==undefined)
       throw new Error('WISP: tipo de recurso o modo de petición no admitido');
     let url=this.admitted(new URL(request.url,location.href));
+    if(scriptOrigin&&url.origin!==scriptOrigin)throw new Error('WISP JS: script de otro origen no admitido');
     const originalUrl=url.href;
     let method=(request.method??'GET').toUpperCase();
     if(method==='POST'&&!formOrigin)throw new Error('WISP: POST requiere envío explícito de formulario');
@@ -182,6 +191,7 @@ export class WispNetworkBackend implements NetworkBackend {
         }
         if(request.redirect==='error'||i===5)throw new Error('WISP: redirección rechazada');
         url=this.admitted(new URL(response.headers.location,url));
+        if(scriptOrigin&&url.origin!==scriptOrigin)throw new Error('WISP JS: redirección de script a otro origen no admitida');
         if((response.status===303&&method!=='HEAD')||((response.status===301||response.status===302)&&method==='POST')) {
           method='GET';body=new Uint8Array();
         } else if(method==='POST' && url.origin!==new URL(originalUrl).origin){
