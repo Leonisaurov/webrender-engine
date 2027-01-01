@@ -1,0 +1,47 @@
+name: Android signed v5 HTML DuckDuckGo diagnostic
+on:
+  push:
+    branches: [diagnostic/android-public-html-ddg]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  observe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify exact published APK
+        run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          mkdir -p artifacts/android-public-html-ddg
+          curl --fail --max-time 30 --proto '=https' --output "$RUNNER_TEMP/aurora-5.apk" https://leonisaurov.github.io/webrender-engine/android/aurora-5.apk
+          test "$(stat --format=%s "$RUNNER_TEMP/aurora-5.apk")" = 4786428
+          printf '%s  %s\n' 6958fd96b03bb45c3a59d2d49511367f4ad1f77234c1e07508eacb3bd60a25b8 "$RUNNER_TEMP/aurora-5.apk" | sha256sum -c
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          test -e /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          avd-name: aurora-html-ddg-observation
+          force-avd-creation: true
+          emulator-options: -no-window -wipe-data -no-snapshot -gpu swangle -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: |
+            set -euxo pipefail
+            adb install "$RUNNER_TEMP/aurora-5.apk"
+            adb shell dumpsys package dev.aurora.browser | grep -E 'versionCode=5 |versionName=0.1.4'
+            adb shell input keyevent 82
+            timeout --foreground 180s python3 tests/android-public-html-ddg-observe.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: exact-signed-v5-html-ddg-observation
+          path: artifacts/android-public-html-ddg
