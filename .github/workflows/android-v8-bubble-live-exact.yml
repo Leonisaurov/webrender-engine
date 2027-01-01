@@ -1,0 +1,159 @@
+name: Android v8 exact original APK cold bubble and focused live qualification
+on:
+  push:
+    branches: [test/android-v8-bubble-live-exact]
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  native-exact:
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [cold-bubble, focused-search-live]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout immutable original product source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 5902139103b4622c46996988feab89a173dfe72e
+          persist-credentials: false
+      - name: Verify exact original product tree
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "5902139103b4622c46996988feab89a173dfe72e"
+          test "$(git rev-parse HEAD^{tree})" = "f2e66eccbf70501a9c4e1d36d68012144eb9b633"
+          echo "PRODUCT_SHA=$(git rev-parse HEAD)"
+          echo "PRODUCT_TREE=$(git rev-parse HEAD^{tree})"
+          echo "EVENT_SHA=$GITHUB_SHA"
+
+      - name: Select an isolated Android SDK root
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "ANDROID_HOME=$RUNNER_TEMP/android-sdk" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$RUNNER_TEMP/android-sdk" >> "$GITHUB_ENV"
+
+      - name: Set up JDK
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up pinned Android SDK packages
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          cmdline-tools-version: "15859902"
+          packages: "platform-tools emulator build-tools;36.1.0 platforms;android-36 system-images;android-35;google_apis;x86_64"
+
+      - name: Verify and extract exact APKs from original native run
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          metadata="$(gh api "/repos/$GITHUB_REPOSITORY/actions/artifacts/18423041975")"
+          python3 - "$metadata" <<'PY'
+          import json,sys
+          x=json.loads(sys.argv[1]); assert x['workflow_run']['id']==53191171525
+          assert x['workflow_run']['head_sha']=='5902139103b4622c46996988feab89a173dfe72e'
+          assert x['digest']=='sha256:348dac43704b7a4f61462b559f49859845fd6d5063e14be50338f31f1d2d8f9b'
+          PY
+          gh api "/repos/$GITHUB_REPOSITORY/actions/artifacts/18423041975/zip" > "$RUNNER_TEMP/original.zip"
+          echo "348dac43704b7a4f61462b559f49859845fd6d5063e14be50338f31f1d2d8f9b  $RUNNER_TEMP/original.zip" | sha256sum --check
+          mkdir -p android/runtime/build/runtime-smoke
+          python3 - "$RUNNER_TEMP/original.zip" <<'PY'
+          import hashlib,sys,zipfile,pathlib
+          out=pathlib.Path('android/runtime/build/runtime-smoke')
+          with zipfile.ZipFile(sys.argv[1]) as archive:
+              for name,expected in {
+                  'aurora-browser-smoke.apk':'45c5327e8ae3046dc03c7d597b8cf01c5b56f229aa85cc7b94637063c31d428b',
+                  'aurora-runtime-smoke-test.apk':'f69888f370ec53f01bba9bb432c4d4e20b598b052797c13e4462a38f31f31da8',
+              }.items():
+                  data=archive.read(name)
+                  actual=hashlib.sha256(data).hexdigest()
+                  assert actual==expected,name
+                  (out/name).write_bytes(data)
+                  print(name,len(data),actual)
+          PY
+          browser_apk=android/runtime/build/runtime-smoke/aurora-browser-smoke.apk
+          "$ANDROID_SDK_ROOT/build-tools/36.1.0/aapt2" dump badging "$browser_apk" | grep -F "package: name='dev.aurora.browser' versionCode='8' versionName='0.1.7'"
+          for apk in android/runtime/build/runtime-smoke/*.apk; do
+            "$ANDROID_SDK_ROOT/build-tools/36.1.0/apksigner" verify --verbose "$apk"
+          done
+
+      - name: Enable KVM access
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          test -e /dev/kvm
+
+      - name: Verify the immutable published historical v5 baseline
+        if: matrix.suite == 'cold-bubble'
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --proto '=https' https://leonisaurov.github.io/webrender-engine/android/aurora-5.apk -o "$RUNNER_TEMP/aurora-public-v5.apk"
+          echo "6958fd96b03bb45c3a59d2d49511367f4ad1f77234c1e07508eacb3bd60a25b8  $RUNNER_TEMP/aurora-public-v5.apk" | sha256sum --check
+          test "$(wc -c < "$RUNNER_TEMP/aurora-public-v5.apk")" = 4786428
+          "$ANDROID_SDK_ROOT/build-tools/36.1.0/apksigner" verify --verbose --print-certs "$RUNNER_TEMP/aurora-public-v5.apk" > android/runtime/build/runtime-smoke/baseline-public-cert.txt
+          grep -Fxq "Signer #1 certificate SHA-256 digest: 58057dfb6f3c0e882a83175a8e1debf30eed1fad5dd4db2a3cd8abf42153f8df" android/runtime/build/runtime-smoke/baseline-public-cert.txt
+
+      - name: Cold historical baseline and exact v8 fixed bubble
+        if: matrix.suite == 'cold-bubble'
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          avd-name: aurora-v8-exact-cold-bubble
+          emulator-port: 5554
+          force-avd-creation: true
+          emulator-options: -no-window -wipe-data -no-snapshot -gpu swangle -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: timeout --foreground 600s bash -o pipefail -c 'bash qualification/android/bubble-cold-restore.sh android/runtime/build/runtime-smoke/bubble-cold "$RUNNER_TEMP/aurora-public-v5.apk" android/runtime/build/runtime-smoke/aurora-browser-smoke.apk 2>&1 | tee android/runtime/build/runtime-smoke/bubble-cold.log'
+
+      - name: First ordinary live HTML DuckDuckGo observation; no submission
+        if: matrix.suite == 'focused-search-live'
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          avd-name: aurora-v8-exact-live-focus
+          emulator-port: 5554
+          force-avd-creation: true
+          emulator-options: -no-window -wipe-data -no-snapshot -gpu swangle -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: timeout --foreground 480s bash scripts/run-android-lab-emulator-smoke.sh focused-search-live
+
+      - name: Require exact original native marker
+        shell: bash
+        run: |
+          set -euo pipefail
+          out=android/runtime/build/runtime-smoke
+          if [[ "${{ matrix.suite }}" == cold-bubble ]]; then
+            for marker in PUBLIC_V5_BUBBLE_COLD_DEFECT_REPRODUCED FIXED_BUBBLE_COLD_RESTORATION_AND_IMMERSIVE_OK FIXED_BUBBLE_FRESH_TAB_AND_REATTACH_OK FIXED_BUBBLE_DISABLE_PERSISTENCE_OK; do
+              grep -Fq "$marker" "$out/bubble-cold.log"
+            done
+          else
+            grep -Fq AURORA_FOCUSED_SEARCH_LIVE_OK "$out/focused-search-live-instrumentation.log"
+            grep -Fq 'INSTRUMENTATION_CODE: -1' "$out/focused-search-live-instrumentation.log"
+          fi
+          echo "EXACT_V8_ORIGINAL_APKS_${{ matrix.suite }}_OK"
+
+      - name: Upload exact original APK native evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: aurora-v8-original-apks-evidence-${{ matrix.suite }}
+          path: android/runtime/build/runtime-smoke/
+          if-no-files-found: warn
+          retention-days: 30
