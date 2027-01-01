@@ -33,13 +33,23 @@ try{
     stageWidth:q('#stage').clientWidth,mapWidth:d.getBoundingClientRect().width};
  });
  const clickMode=m=>page.evaluate(m=>document.querySelector('[data-compare-mode="'+m+'"]').click(),m);
+ const applyViewport=async(w,h)=>{
+   await page.evaluate(({w,h})=>{
+     const x=document.getElementById('viewport-width'),y=document.getElementById('viewport-height');
+     x.value=String(w);x.dispatchEvent(new Event('change'));
+     y.value=String(h);y.dispatchEvent(new Event('change'));
+     const e=window.__ENGINE__;e.flushLayout();e.paint();
+   },{w,h});
+   await page.waitForFunction(({w,h})=>{const e=window.__ENGINE__,c=document.getElementById('document-canvas');return e.viewport.width===w&&e.viewport.height===h&&c.width===w*e.dpr&&c.height===h*e.dpr;},{w,h},{timeout:10000});
+ };
  // A supported live local iframe is not a raster source, so the button cannot
  // fabricate an image by serializing the same DOM or drawing the iframe.
  const noCapture=await state();assert.equal(noCapture.disabled,true);assert.match(noCapture.hint,/No se pueden leer los píxeles/);
  await clickMode('wipe');await page.waitForFunction(()=>document.querySelector('.canvas-wrap').dataset.referenceLinked==='true',null,{timeout:20000});
  assert.equal((await state()).disabled,true);
- await page.evaluate(async url=>{const e=window.__ENGINE__;e.setViewport(320,240);await e.loadDocument(await(await fetch(url)).text(),url);e.flushLayout();e.paint();},url);
+ await page.evaluate(async url=>{const e=window.__ENGINE__;await e.loadDocument(await(await fetch(url)).text(),url);e.flushLayout();e.paint();},url);
  await page.waitForFunction(()=>window.__ENGINE__?.ready&&window.__ENGINE__.currentUrl=== 'http://127.0.0.1:18425/fixture'&&document.querySelector('.canvas-wrap').dataset.comparisonMode==='aurora',null,{timeout:20000});
+ await applyViewport(320,240);
  const before=await state();assert.equal(before.dpr,2);assert.deepEqual(before.canvasSize,[640,480]);assert.equal(before.frame,null);assert.equal(before.disabled,true);
  const native=await browser.newPage({viewport:{width:320,height:240},deviceScaleFactor:2});await native.goto(url,{waitUntil:'domcontentloaded'});
  const nativeShot=await native.screenshot({path:out+'/native-viewport-dpr2.png'});
@@ -89,10 +99,10 @@ try{
  await page.evaluate(()=>{const e=window.__ENGINE__;e.setRootScroll(0,0,{behavior:'instant'});e.paint();});
  await page.waitForFunction(()=>!document.querySelector('[data-compare-mode="diff"]').disabled,null,{timeout:10000});
  await compare('returned-scroll');
- await page.evaluate(()=>{const e=window.__ENGINE__;e.setViewport(360,240);e.flushLayout();e.paint();});
+ await applyViewport(360,240);
  await page.waitForFunction(()=>document.querySelector('[data-compare-mode="diff"]').disabled&&document.getElementById('comparison-diff-canvas').hidden,null,{timeout:10000});
  const resized=await state();assert.match(resized.hint,/720 × 480|viewport/);
- await page.evaluate(()=>{const e=window.__ENGINE__;e.setViewport(320,240);e.flushLayout();e.paint();});
+ await applyViewport(320,240);
  await page.waitForFunction(()=>!document.querySelector('[data-compare-mode="diff"]').disabled,null,{timeout:10000});
  await compare('returned-size');
  // Prove a genuinely tainted canvas fails closed; this is exclusively a local

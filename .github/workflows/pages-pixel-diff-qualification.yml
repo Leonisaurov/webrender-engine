@@ -19,6 +19,7 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun run typecheck
       - name: Build real preview without external target traffic
+        id: preview
         run: |
           if ! command -v ffmpeg >/dev/null; then
             sudo apt-get update
@@ -31,6 +32,7 @@ jobs:
           export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
           node tests/pages-pixel-diff.mjs
       - name: Existing static reference import, comparison and cancellation regressions
+        if: ${{ !cancelled() && steps.preview.outcome == 'success' }}
         run: |
           export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
           node tests/pages-reference-fallback.mjs
