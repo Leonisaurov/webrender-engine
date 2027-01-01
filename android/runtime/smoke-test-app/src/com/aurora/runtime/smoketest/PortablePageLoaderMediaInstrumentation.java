@@ -59,7 +59,7 @@ public final class PortablePageLoaderMediaInstrumentation extends Instrumentatio
             Class<?> cls=getTargetContext().getClassLoader().loadClass("dev.aurora.browser.DiagnosticPageMediaOwner");cls.getField("ENABLED").setBoolean(null,true);
             Intent intent=new Intent(Intent.ACTION_MAIN);intent.setClassName(getTargetContext(),"dev.aurora.browser.MainActivity");intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);activity=startActivitySync(intent);
             navigate(PAGE);Object firstTab=tab(),first=owner(firstTab);View firstSurface=surface(firstTab);
-            await(()->first!=null&&status(first).getBoolean("everActivated"),"initial visible document media activation",5000);Log.i(TAG,"INITIAL_PAGELOADER enabled="+cls.getField("ENABLED").getBoolean(null)+" owner="+(first==null?"null":status(first))+" visible="+ui(()->field(field(firstTab,"pageLoader"),"pageVisible"))+" activeTab="+ui(()->field(firstTab,"address")));require(first!=null&&status(first).getBoolean("guestPrivate")&&status(first).getInt("decoderGenerations")==0,"normal PageLoader private bridge and no preload activation");
+            await(()->first!=null&&status(first).getBoolean("activatedReady"),"initial visible document media activation",5000);Log.i(TAG,"INITIAL_PAGELOADER enabled="+cls.getField("ENABLED").getBoolean(null)+" owner="+(first==null?"null":status(first))+" visible="+ui(()->field(field(firstTab,"pageLoader"),"pageVisible"))+" activeTab="+ui(()->field(firstTab,"address")));require(first!=null&&status(first).getBoolean("guestPrivate")&&status(first).getInt("decoderGenerations")==0,"normal PageLoader private bridge and no preload activation");
             videoTap(firstSurface,16,148);await(()->status(first).getLong("positionUs")>=250000&&status(first).getInt("nativeResolved")>0,"actual BrowserTab video playback",12000);
             videoTap(firstSurface,16,148);await(()->status(first).getString("state").equals("paused"),"actual BrowserTab pause",5000);long held=status(first).getLong("positionUs");SystemClock.sleep(180);require(status(first).getLong("positionUs")==held,"paused native source clock");
             await(()->token(mediaCommand(display(firstSurface))).equals(status(first).getString("frameId")),"actual native display list capability",3000);
@@ -78,7 +78,7 @@ public final class PortablePageLoaderMediaInstrumentation extends Instrumentatio
             JSONObject navReleased=status(first);
             // Real new load in same browser tab; a partial transfer is pending
             // when a physical New Tab action deactivates this owner.
-            navigate(PAGE);await(()->status(first).getString("state").equals("idle")&&!status(first).getBoolean("released"),"new PageLoader media owner",5000);
+            navigate(PAGE);await(()->status(first).getBoolean("activatedReady")&&status(first).getString("state").equals("idle")&&!status(first).getBoolean("released"),"new PageLoader media owner",5000);
             videoTap(firstSurface,16,148);await(()->status(first).getLong("positionUs")>=250000&&status(first).getBoolean("partialPending"),"actual pending partial segment",12000);
             Object foreignDisplay=display(firstSurface),foreignCmd=mediaCommand(foreignDisplay);require(foreignCmd!=null,"old tab actual native frame");int foreignExpected=pixel(firstSurface,foreignCmd);long firstId=((Number)field(firstTab,"id")).longValue();
             controls();touch("Open browser tabs");touch("New browser tab");Object secondTab=tab();require(secondTab!=firstTab,"actual tab switch");

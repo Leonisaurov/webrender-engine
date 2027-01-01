@@ -34,7 +34,7 @@ public final class DiagnosticPageMediaOwner {
     private String frameHandle;private long framePts;
     private volatile long positionUs;
     private volatile int framesPublished,registryPeak,nativeResolved,nativeRejected,held,decoderGenerations,canceled,peakFrames,peakPcm;
-    private volatile boolean released=true,staleRejected,guestPrivate,gestureCommand,everActivated,partialPending;
+    private volatile boolean released=true,staleRejected,guestPrivate,gestureCommand,everActivated,partialPending,activatedReady;
     private volatile int frameColor;
     private volatile String error="",domEvents="[]",state="idle",closedReason="",frameId="";
     DiagnosticPageMediaOwner(Context context,AuroraSurfaceView view,Runnable tickRequest){this.context=context;this.view=view;this.tickRequest=tickRequest;}
@@ -42,7 +42,7 @@ public final class DiagnosticPageMediaOwner {
     boolean owns(long generation){return ENABLED&&active==generation;}
     private void alive(long generation){if(!owns(generation))throw new java.util.concurrent.CancellationException("stale PageLoader media generation");}
     void invalidate(String why){
-        active=-1;partialPending=false;closedReason=why;NativeIndexedMediaHttp h=http;if(h!=null){h.cancelGeneration();canceled=h.canceled;}
+        active=-1;activatedReady=false;partialPending=false;closedReason=why;NativeIndexedMediaHttp h=http;if(h!=null){h.cancelGeneration();canceled=h.canceled;}
         main.removeCallbacks(tickRequest);DiagnosticMediaFrameRegistry r=registry;registry=null;
         if(r!=null){Runnable close=()->{nativeResolved=Math.max(nativeResolved,r.resolved());nativeRejected=Math.max(nativeRejected,r.rejected());registryPeak=Math.max(registryPeak,r.peak());r.close();held=0;if(registry==null)view.setDiagnosticMediaRegistry(null);};if(Looper.myLooper()==Looper.getMainLooper())close.run();else main.post(close);}
     }
@@ -60,7 +60,7 @@ public final class DiagnosticPageMediaOwner {
     }
     private static String evaluate(NativeQuickJsRuntime r,String source)throws Exception{return r.evaluateAwaitingPromise(source,"page-loader-media-probe.js",3000);}
     void activate(NativeQuickJsRuntime render,long generation,String url)throws Exception{
-        if(!ENABLED||!PAGE.equals(url))return;active=generation;everActivated=true;released=false;seek=1;state="idle";closedReason="";error="";
+        if(!ENABLED||!PAGE.equals(url))return;active=generation;everActivated=true;activatedReady=false;released=false;seek=1;state="idle";closedReason="";error="";
         JSONObject info=new JSONObject(evaluate(render,"__auroraMediaProbeEnsure()"));require(info.getString("tag").equals("video")&&info.getInt("sessions")==1,"normal PageLoader actual video");
         doc=new JSONObject(evaluate(render,"__auroraMediaProbe.state()")).getLong("document");
         String console=evaluate(render,"JSON.stringify(AuroraAndroid.getPageConsole())");
@@ -71,7 +71,7 @@ public final class DiagnosticPageMediaOwner {
         // Negative synthetic play request from private diagnostic control, not
         // a trusted gesture; it must not produce native transport.
         require("blocked".equals(evaluate(render,"__auroraMediaProbe.syntheticPlay()"))&&new JSONArray(evaluate(render,"__auroraMediaProbe.pull()")).length()==0,"untrusted activation denied");
-        schedule(generation);
+        activatedReady=true;schedule(generation);
     }
     void schedule(long generation){if(owns(generation))main.postDelayed(tickRequest,40);}
     private void open(long generation,long target)throws Exception{
@@ -123,6 +123,6 @@ public final class DiagnosticPageMediaOwner {
     void failed(Throwable t){if(t instanceof java.util.concurrent.CancellationException){staleRejected=true;return;}error=t.toString();invalidate("media failure");cleanup();}
     public JSONObject diagnostics()throws Exception{
         DiagnosticMediaFrameRegistry r=registry;if(r!=null&&Looper.myLooper()==Looper.getMainLooper()){nativeResolved=Math.max(nativeResolved,r.resolved());nativeRejected=Math.max(nativeRejected,r.rejected());registryPeak=Math.max(registryPeak,r.peak());held=r.held();}
-        return new JSONObject().put("active",active).put("positionUs",positionUs).put("state",state).put("error",error).put("released",released).put("everActivated",everActivated).put("guestPrivate",guestPrivate).put("physicalLoadCommand",gestureCommand).put("framesPublished",framesPublished).put("registryPeak",registryPeak).put("nativeResolved",nativeResolved).put("nativeRejected",nativeRejected).put("held",held).put("decoderGenerations",decoderGenerations).put("canceled",canceled).put("peakFrames",peakFrames).put("peakPcm",peakPcm).put("domEvents",new JSONArray(domEvents)).put("closedReason",closedReason).put("staleRejected",staleRejected).put("frameId",frameId).put("frameColor",frameColor).put("partialPending",partialPending);
+        return new JSONObject().put("active",active).put("positionUs",positionUs).put("state",state).put("error",error).put("released",released).put("everActivated",everActivated).put("activatedReady",activatedReady).put("guestPrivate",guestPrivate).put("physicalLoadCommand",gestureCommand).put("framesPublished",framesPublished).put("registryPeak",registryPeak).put("nativeResolved",nativeResolved).put("nativeRejected",nativeRejected).put("held",held).put("decoderGenerations",decoderGenerations).put("canceled",canceled).put("peakFrames",peakFrames).put("peakPcm",peakPcm).put("domEvents",new JSONArray(domEvents)).put("closedReason",closedReason).put("staleRejected",staleRejected).put("frameId",frameId).put("frameColor",frameColor).put("partialPending",partialPending);
     }
 }
