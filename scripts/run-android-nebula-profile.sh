@@ -52,9 +52,13 @@ timeout 5s adb shell wm dismiss-keyguard || true
 adb reverse tcp:4174 tcp:4174
 adb install "$out/aurora-browser-smoke.apk"
 adb install "$out/aurora-runtime-smoke-test.apk"
-timeout 90s adb shell am instrument -w -r -e suite navigation-hint com.aurora.runtime.smoketest/com.aurora.runtime.smoketest.QuickJsInstrumentation | tee "$out/nebula-native-hint-runtime.log"
+timeout 150s adb shell am instrument -w -r -e suite navigation-hint com.aurora.runtime.smoketest/com.aurora.runtime.smoketest.QuickJsInstrumentation | tee "$out/nebula-native-hint-runtime.log"
 grep -Fq AURORA_NATIVE_HINT_RUNTIME_OK "$out/nebula-native-hint-runtime.log"
 grep -Fq 'INSTRUMENTATION_CODE: -1' "$out/nebula-native-hint-runtime.log"
+timeout 180s adb shell am instrument -w -r -e suite navhint com.aurora.runtime.smoketest/com.aurora.runtime.smoketest.AuroraLabInstrumentation | tee "$out/nebula-native-hint-ui.log"
+grep -Fq AURORA_NATIVE_HINT_UI_OK "$out/nebula-native-hint-ui.log"
+grep -Fq 'INSTRUMENTATION_CODE: -1' "$out/nebula-native-hint-ui.log"
+for nav_mode in baseline fast;do for action in CLICK HASH REDIRECT TIMER MICROTASK OVERWRITE CANCEL;do grep -Fq "NAVIGATION_HINT_UI_OK:$nav_mode:$action" "$out/nebula-native-hint-ui.log";done;done
 adb logcat -G 8M || true
 adb logcat -c
 timeout 600s adb shell am instrument -w -r -e suite nebula com.aurora.runtime.smoketest/com.aurora.runtime.smoketest.AuroraLabInstrumentation | tee "$out/nebula-instrumentation.log"
@@ -67,7 +71,6 @@ adb logcat -d -v brief -s AuroraNebulaProbe:I > "$out/nebula-frames.log"
 for fixture_id in 1 2;do for repeat in 0 1 2;do for mode in 0 1;do adb pull "/data/local/tmp/aurora-dark-text-profile-$fixture_id-$repeat-$mode.png" "$out/nebula-text-profile-$fixture_id-$repeat-$mode.png";done;done;done
 grep -Fq 'INSTRUMENTATION_CODE: -1' "$out/nebula-instrumentation.log"
 grep -Fq 'AURORA_TEXT_PROFILE_OK' "$out/nebula-instrumentation.log"
-for nav_mode in baseline fast;do for action in CLICK HASH REDIRECT TIMER MICROTASK OVERWRITE CANCEL;do grep -Fq "NAVIGATION_HINT_UI_OK:$nav_mode:$action" "$out/nebula-instrumentation.log";done;done
 for fixture_id in 1 2;do for repeat in 0 1 2;do for mode in 0 1;do python3 scripts/verify-android-theme-png.py "$out/nebula-text-profile-$fixture_id-$repeat-$mode.png";done;done;done
 python3 - "$out" <<'PY'
 import json,sys,re,statistics,pathlib
@@ -149,13 +152,25 @@ for fixture in (1,2):
     rows=[r for r in finals.values() if r['textFixture']==fixture and r['navigationFast']==mode]
     assert len(rows)==3
     hostsummary[str(fixture)+'/'+str(mode)]={k:stats([r[k] for r in rows]) for k in rows[0] if (k.startswith('hostEval') and k!='hostEvalSerial') or k.startswith('navigationHint')}
-    wall=[];pss=[]
-    for m in re.finditer(r'text-profile-done:(\d+):(\d+):(\d+):wallNs=(\d+):pssKb=(\d+)',(root/'nebula-instrumentation.log').read_text()):
-        if int(m[1])==fixture and int(m[3])==mode:wall.append(int(m[4]));pss.append(int(m[5]))
+    wall=[];pss=[];checkpoints=[];advances=[]
+    for m in re.finditer(r'text-profile-done:(\d+):(\d+):(\d+):wallNs=(\d+):pssKb=(\d+):rootAdvances=(\d+):rootCheckpoints=([\d,]+)',(root/'nebula-instrumentation.log').read_text()):
+        if int(m[1])==fixture and int(m[3])==mode:wall.append(int(m[4]));pss.append(int(m[5]));advances.append(int(m[6]));checkpoints.append(m[7])
     # Instrumentation records each status once in the captured stream.
     assert len(wall)==3,(fixture,mode,wall)
     hostsummary[str(fixture)+'/'+str(mode)]['physicalWallNs']=stats(wall)
     hostsummary[str(fixture)+'/'+str(mode)]['processPssKb']=stats(pss)
+    hostsummary[str(fixture)+'/'+str(mode)]['achievedRootAdvances']=advances
+    hostsummary[str(fixture)+'/'+str(mode)]['achievedRootCheckpointsHundredths']=checkpoints
+raw_static=re.search(r'INSTRUMENTATION_RESULT: staticAB=(\[.*\])',(root/'nebula-native-hint-runtime.log').read_text())
+assert raw_static
+static_ab=json.loads(raw_static.group(1));assert len(static_ab)==6 and len({r['digest'] for r in static_ab})==1 and all(r['frames']==120 for r in static_ab)
+for mode in (0,1):
+    rows=[r for r in static_ab if r['mode']==mode];assert len(rows)==3
+    summary_static={k:stats([r[k] for r in rows]) for k in ['frames','skipped','consumed','hintNs','wallNs','pssKb']}
+    for key in ['hostEvalFrameTotalNs','hostEvalFramePrepareNs','hostEvalFrameGc','hostEvalNavigationTotalNs','hostEvalNavigationPrepareNs','hostEvalNavigationGc']:
+        summary_static[key]=stats([r['profile'][key] for r in rows])
+    print('MATCHED_STATIC_HINT',mode,json.dumps(summary_static))
+data['staticAB']=static_ab
 data['completeHostEvalProfiles']=list(finals.values())
 data['hostEvalSummary']=hostsummary
 print('HOST_EVAL_PROFILE_OK',json.dumps(hostsummary))
