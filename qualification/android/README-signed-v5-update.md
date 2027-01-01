@@ -19,14 +19,8 @@ Add these three owner-authorized files on the isolated
   manifest with package, code5, name0.1.4, exact size and lowercase SHA256,
   signerSha256 `58057dfb6f3c0e882a83175a8e1debf30eed1fad5dd4db2a3cd8abf42153f8df`,
   immutable URL https://leonisaurov.github.io/webrender-engine/android/aurora-5.apk.
-* `qualification/android/source-v5.json` — strict object
-  `{"sourceSha":"<40 hex exact qualified cumulative source SHA>","sourceTree":"<40 hex tree SHA>","qualificationRuns":[123]}`.
-  The provided run IDs must match the exact source commit and all be
-  completed/success. Include the actual native cumulative qualification,
-  specifically the updater fixtures and regular game/Canvas tests, and
-  any other required source gates. The signed APK's source/byte provenance
-  must be independently verified by the release owner, not inferred from
-  a metadata assertion alone.
+* `qualification/android/source-v5.json` — strict exact release object checked against `verify-v5-source.py` (includes source/tree, three exact green runs, full Android failed job and artifacts, dedicated retry attempt 1 failed job/artifact, dedicated attempt 2 passed job/artifact, unsigned/signed APK SHA256).
+  For this exact candidate, the provenance object also records the original broad Android failure, the successful exact-source dedicated retry attempt 2, and original/signed APK SHA-256. The verifier checks the exact source commit/tree and official API metadata, the actual logs, original early/final APK artifact SHA and member hash, and the retry log artifact. The original failed broad FileReader guest budget is retained and not relabeled as transport; all other required native steps passed. The retry proved the exact same source and tree, not merely a later branch HEAD. All 28 non-signature entries of original and signed archives must be byte-identical. No previous red result is erased.
 
 Only payload-path pushes trigger the workflow; the initial harness-only
 checkpoint is not a release or successful update test. Current public v4

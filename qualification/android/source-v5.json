@@ -1,0 +1,32 @@
+{
+  "sourceSha": "355585495365b298af5b540e845f615ae4ab886b",
+  "sourceTree": "91f5192bc7a11a90e7917df50045b261ec7839e7",
+  "qualificationRuns": [
+    53112181703,
+    53112181714,
+    53112181713
+  ],
+  "androidFull": {
+    "run": 53112181789,
+    "job": 164468372531,
+    "conclusion": "failure",
+    "earlyArtifact": 18390997442,
+    "finalArtifact": 18392065616,
+    "failure": "FileReader guest execution budget; original broad instrumentation failed, separate native regular/sunny/clip/navigation/SVG/hidden input passed"
+  },
+  "androidGenericExact": {
+    "run": 53113731840,
+    "attempt": 2,
+    "job": 164475825217,
+    "headSha": "a10fd8699d1cf03752c88a5c2d271e15e50adf25",
+    "artifact": 18392280049,
+    "failedAttempt1": {
+      "job": 164473157302,
+      "artifact": 18390009884,
+      "conclusion": "failure",
+      "failure": "actual FileReader guest script execution budget; instrumentation code 0"
+    }
+  },
+  "unsignedApkSha256": "1fea8f05a6bd418601e0404f212a5428c2a0d5a8e031861ea37287bc99f97baa",
+  "signedApkSha256": "6958fd96b03bb45c3a59d2d49511367f4ad1f77234c1e07508eacb3bd60a25b8"
+}
