@@ -2,11 +2,11 @@
   "schema": 1,
   "platform": "linux",
   "arch": "x86_64",
-  "versionCode": 15,
-  "versionName": "0.1.15",
-  "sourceRevision": "68520820abfbd13fc087c76e3254273ccc270bd3",
-  "size": 2276994,
-  "sha256": "d2cbc4e14a1581f59c4196c6bd28c910d9a5e7e16b665c6af23defc39ca22225",
-  "url": "https://leonisaurov.github.io/webrender-engine/linux/aurora-linux-x86_64-15.tar.gz",
-  "notes": "DevTools nativo: elementos, estilos de solo lectura y consola de diagnósticos; errores ampliables con etapa y causa. Conserva el arranque optimizado y contextos aislados; JavaScript de página continúa deshabilitado."
+  "versionCode": 16,
+  "versionName": "0.1.16",
+  "sourceRevision": "0ed9e2a033feb1314a746ff7feaf729071f4d96b",
+  "size": 2280329,
+  "sha256": "2381d7d89bfdb470290a2850db6f5be7e93617165e777967f897fc46ebafb7a1",
+  "url": "https://leonisaurov.github.io/webrender-engine/linux/aurora-linux-x86_64-16.tar.gz",
+  "notes": "Selector CSS optimizado: menos trabajo repetido al localizar hermanos y calcular posiciones estructurales. Mejoras medidas en pruebas controladas, sin cambiar límites ni semántica. Corrige el cursor nativo (mano para enlaces y botones, texto y estados de CSS). Mantiene DevTools, diagnósticos y bytecode local; el sitio GitHub.com todavía puede superar el plazo del motor."
 }
