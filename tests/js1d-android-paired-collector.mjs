@@ -32,6 +32,22 @@ try {
   rmSync(failureDir, { recursive: true, force: true });
 }
 
+const instrumentationFailureDir = makeDir();
+try {
+  writeFileSync(join(instrumentationFailureDir, 'js1d-pair-1.log'),
+    'INSTRUMENTATION_STATUS: failure=java.lang.AssertionError: warm-up state mismatch\n' +
+    'INSTRUMENTATION_RESULT: failure=java.lang.AssertionError: warm-up state mismatch\n' +
+    'INSTRUMENTATION_RESULT: result=JS1D_PAIRED_NATIVE_FAILED\n');
+  const result = collect(instrumentationFailureDir);
+  assert.equal(result.status, 1);
+  assert.equal(result.evidence.blocks[0].status, 'failed');
+  assert.match(result.evidence.blocks[0].failure.failure, /warm-up state mismatch/);
+  assert.equal(result.evidence.blocks[0].failure.source,
+    'Android InstrumentationResult failure line; structured native failure marker unavailable');
+} finally {
+  rmSync(instrumentationFailureDir, { recursive: true, force: true });
+}
+
 const stateMismatchDir = makeDir();
 try {
   for (let index = 0; index < 4; index++) {

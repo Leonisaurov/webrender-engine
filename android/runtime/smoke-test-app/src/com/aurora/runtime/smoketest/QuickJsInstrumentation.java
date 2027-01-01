@@ -1729,8 +1729,9 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     .matcher(uninstrumentedSummary);
             if (!uninstrumented.find()) throw new AssertionError("Uninstrumented samples did not match schema: " + uninstrumentedSummary);
             JSONArray rawUninstrumented = new JSONArray(uninstrumented.group(1));
+            String uninstrumentedFinalState = android.net.Uri.decode(uninstrumented.group(5));
             if (rawUninstrumented.length() != 21 || !"3".equals(uninstrumented.group(3))
-                    || !"true".equals(uninstrumented.group(4)) || !uninstrumented.group(5).contains("js1d-bench"))
+                    || !"true".equals(uninstrumented.group(4)) || !uninstrumentedFinalState.contains("js1d-bench"))
                 throw new AssertionError("Uninstrumented warm-up/count/state/geometry assertions failed: " + uninstrumentedSummary);
             JSONObject afterUninstrumented = new JSONObject((String) callQualification(browserActivity,
                     "js1dQualificationSnapshot", "after-uninstrumented-workload"));
@@ -1775,6 +1776,7 @@ public final class QuickJsInstrumentation extends Instrumentation {
                     .matcher(workloadSummary);
             if (!marker.find()) throw new AssertionError("Workload progress marker omitted qualification timer identity: " + workloadSummary);
             int expectedPostDueTimerId = Integer.parseInt(marker.group(10));
+            String instrumentedFinalState = android.net.Uri.decode(marker.group(9));
             JSONObject workloadEngine = afterWorkload.getJSONObject("engineOwnership");
             JSONArray schedulerTimerIds = workloadEngine.getJSONObject("schedulerOwnership").getJSONArray("timerIds");
             boolean expectedTimerOwned = false;
@@ -1866,8 +1868,8 @@ public final class QuickJsInstrumentation extends Instrumentation {
             record.put("nativeCounters", nativeCounters);
             record.put("ownershipAfterUninstrumented", afterUninstrumented);
             record.put("ownershipSnapshots", snapshots);
-            record.put("classListFinalState", marker.group(9));
-            record.put("uninstrumentedClassListFinalState", uninstrumented.group(5));
+            record.put("classListFinalState", instrumentedFinalState);
+            record.put("uninstrumentedClassListFinalState", uninstrumentedFinalState);
             record.put("postDueQualificationTimerId", expectedPostDueTimerId);
             record.put("staleSourceGeneration", armedStale.getLong("documentGeneration"));
             record.put("replacementGeneration", afterReplacement.getLong("documentGeneration"));

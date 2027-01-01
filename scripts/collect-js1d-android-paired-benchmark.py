@@ -47,6 +47,13 @@ def parse_log(path: Path) -> dict:
         return {"status": "passed", "record": json.loads(matches[0]), "logSha256": digest}
     if not matches and len(failures) == 1:
         return {"status": "failed", "failure": json.loads(failures[0]), "logSha256": digest}
+    instrumentation_failures = re.findall(
+        r"^(?:INSTRUMENTATION_RESULT|INSTRUMENTATION_STATUS): failure=(.+)$", log, re.MULTILINE)
+    if not matches and not failures and instrumentation_failures:
+        return {"status": "failed", "failure": {
+            "failure": instrumentation_failures[-1],
+            "source": "Android InstrumentationResult failure line; structured native failure marker unavailable",
+        }, "logSha256": digest}
     return {"status": "unexecuted-or-ambiguous", "resultLines": len(matches),
             "failureLines": len(failures), "logSha256": digest}
 
