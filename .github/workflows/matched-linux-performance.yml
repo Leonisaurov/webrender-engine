@@ -1,0 +1,45 @@
+name: Matched standalone Linux browser performance
+on:
+  push:
+    branches: [preview/matched-linux-performance]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  measure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - name: Verify exact immutable published native package
+        run: |
+          git diff --exit-code b8aa9180275dd070adc9eeeaf9e19aa67d265347 HEAD -- src public scripts
+          file=public/linux/aurora-linux-x86_64-7.tar.gz
+          test "$(stat -c %s "$file")" = 1279598
+          echo "ed4ee0d25af641c9a90e32640e03f5724ebfd5cc00875af6c21faf1164a8d0fe  $file" | sha256sum -c
+          mkdir -p "$RUNNER_TEMP/aurora-l7"
+          tar -xzf "$file" -C "$RUNNER_TEMP/aurora-l7"
+          cd "$RUNNER_TEMP/aurora-l7/aurora-linux-x86_64-7"
+          sha256sum -c SHA256SUMS
+          test "$(cat SOURCE_SHA)" = 6d2e60d1d034c2198858fa71a8d454d134476fe4
+      - name: Install same hosted native runtime and X11 measurement software
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libgtk-4-1 libarchive13t64 libjson-glib-1.0-0 libpango-1.0-0 libcurl4t64 xvfb xauth xdotool python3-pil python3-xlib fonts-dejavu-core
+          /usr/bin/python3 -m py_compile tests/matched-linux-performance.py
+      - name: Measure actual standalone visible page and process-tree PSS
+        run: |
+          out="$RUNNER_TEMP/aurora-l7/aurora-linux-x86_64-7"
+          export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
+          export GDK_BACKEND=x11
+          "$out/aurora-browser" --version
+          "$CHROMIUM_PATH" --version
+          xvfb-run -a -s '-screen 0 1024x768x24' /usr/bin/python3 tests/matched-linux-performance.py "$out/aurora-browser" "$out/aurora-engine.js" artifacts/matched-linux-performance
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: matched-linux-performance
+          path: artifacts/matched-linux-performance
+          if-no-files-found: warn
