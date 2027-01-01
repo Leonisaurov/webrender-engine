@@ -71,6 +71,12 @@ export function validateBenchmark(record) {
       }
       if (record.measurement?.sampleCount !== raw.length || raw.length !== 168) fail('Android paired sample count must equal 168 raw warm samples');
       for (const block of record.blocks ?? []) {
+        if (block.expectedCallbackExceptionObserved !== true
+            || block.pendingQuickJsJobsAfterWorkload?.enginePending !== false
+            || block.pendingQuickJsJobsAfterWorkload?.pageGuestPending !== false
+            || !Array.isArray(block.pageErrorsAfterWorkload)) {
+          fail(`${block.blockId ?? 'Android block'} is missing actual callback-exception or pending-job evidence`);
+        }
         const snapshots = new Map((block.ownershipSnapshots ?? []).map(snapshot => [snapshot.stage, snapshot]));
         const stageGuest = stage => snapshots.get(stage)?.engineOwnership?.guestOwnership;
         const workloadGuest = stageGuest('after-workload');

@@ -17,6 +17,8 @@ const block = blockId => {
     engineOwnership: { guestOwnership: { guestTimers }, schedulerOwnership: { timerIds } } });
   return { blockId, classListFinalState: finalState, uninstrumentedClassListFinalState: finalState,
     postDueQualificationTimerId: 7, postDueObservationCompleted: true, cancelledTimerStillSuppressedAfterDue: true,
+    expectedCallbackExceptionObserved: true, pendingQuickJsJobsAfterWorkload: { enginePending: false, pageGuestPending: false },
+    pageErrorsAfterWorkload: ['expected callback diagnostic'],
     staleTimerId: 8, staleSourceGeneration: 4, replacementGeneration: 5,
     ownershipSnapshots: stages.map(stage => snap(stage,
       stage === 'after-workload' ? 1 : stage === 'stale-callback-armed' ? 1 : 0,

@@ -56,6 +56,13 @@ def percentile(values: list[float], fraction: float) -> float:
     return ordered[max(0, math.ceil(fraction * len(ordered)) - 1)]
 
 
+def summary(values: list[float]) -> dict:
+    mean = sum(values) / len(values)
+    return {"sampleCount": len(values), "p50": percentile(values, 0.50),
+            "p95": percentile(values, 0.95),
+            "populationStddev": (sum((value - mean) ** 2 for value in values) / len(values)) ** 0.5}
+
+
 def measured(value: float, scope: str) -> dict:
     if not math.isfinite(value) or value < 0:
         raise ValueError(f"invalid measured counter {scope}: {value}")
@@ -91,6 +98,12 @@ def main() -> int:
                         "record": record, "logSha256": item["logSha256"]}
             elif record.get("classListFinalState") != record.get("uninstrumentedClassListFinalState"):
                 item = {"status": "failed-validation", "reason": f"measurement modes ended in different DOM state in block {block + 1}",
+                        "record": record, "logSha256": item["logSha256"]}
+            elif (record.get("expectedCallbackExceptionObserved") is not True
+                    or record.get("pendingQuickJsJobsAfterWorkload", {}).get("enginePending") is not False
+                    or record.get("pendingQuickJsJobsAfterWorkload", {}).get("pageGuestPending") is not False
+                    or not isinstance(record.get("pageErrorsAfterWorkload"), list)):
+                item = {"status": "failed-validation", "reason": f"callback exception or pending-job evidence is incomplete in block {block + 1}",
                         "record": record, "logSha256": item["logSha256"]}
             elif not record.get("trustedPointerDelivered") or not record.get("geometryReadPassed"):
                 item = {"status": "failed-validation", "reason": f"trusted-input or geometry assertion failed in block {block + 1}",
@@ -132,6 +145,9 @@ def main() -> int:
         blocks = [record for record in records if record["route"] == route_name]
         guest_ms = [float(sample) for record in blocks for sample in record["rawGuestMs"]]
         uninstrumented_guest_ms = [float(sample) for record in blocks for sample in record["rawUninstrumentedGuestMs"]]
+        host_wall_ns = [int(record["endToEndTrustedInputWallNs"]) for record in blocks]
+        process_cpu_ms = [int(record["androidProcessCpuMs"]) for record in blocks]
+        lifecycle_initialization_ns = [int(record["pageInitializationNs"]) for record in blocks]
         if len(guest_ms) != 42:
             raise ValueError(f"{route_name} route has {len(guest_ms)} raw samples, expected 42")
         if len(uninstrumented_guest_ms) != 42:
@@ -143,8 +159,8 @@ def main() -> int:
         if any(record["classListFinalState"] != record.get("uninstrumentedClassListFinalState")
                for record in blocks):
             raise ValueError(f"{route_name} measurement modes have different observed final DOM state")
-        mean = sum(guest_ms) / len(guest_ms)
-        stddev = (sum((sample - mean) ** 2 for sample in guest_ms) / len(guest_ms)) ** 0.5
+        guest_summary = summary(guest_ms)
+        uninstrumented_summary = summary(uninstrumented_guest_ms)
         app_native = route_apks[route_name]
         native_counters = [record["nativeCounters"] for record in blocks]
         snapshots = []
@@ -188,9 +204,11 @@ def main() -> int:
                          "finalStateSha256": sha256(blocks[0]["classListFinalState"].encode())},
             "timing": {"coldClassListAcquisitionMs": [r["coldClassListAcquisitionMs"] for r in blocks],
                        "coldClassListAcquisitionInterpretation": "Guest performance.now() samples are retained verbatim; a zero sample is below the clock's effective resolution and is not evidence of zero-cost acquisition.",
-                       "coldLifecycleInitializationNs": [r["pageInitializationNs"] for r in blocks],
-                       "p50GuestMs": percentile(guest_ms, 0.50), "p95GuestMs": percentile(guest_ms, 0.95),
-                       "populationStddevGuestMs": stddev, "rawGuestMs": guest_ms,
+                       "coldLifecycleInitializationNs": lifecycle_initialization_ns,
+                       "coldLifecycleInitializationStatsNs": summary(lifecycle_initialization_ns),
+                       "p50GuestMs": guest_summary["p50"], "p95GuestMs": guest_summary["p95"],
+                       "populationStddevGuestMs": guest_summary["populationStddev"], "rawGuestMs": guest_ms,
+                       "uninstrumentedGuestStatsMs": uninstrumented_summary,
                        "diagnosticOverheadControl": {
                            "instrumented": {"sampleCount": len(guest_ms), "rawGuestMs": guest_ms,
                                             "p50GuestMs": percentile(guest_ms, 0.50),
@@ -199,8 +217,8 @@ def main() -> int:
                                               "p50GuestMs": percentile(uninstrumented_guest_ms, 0.50),
                                               "p95GuestMs": percentile(uninstrumented_guest_ms, 0.95)},
                        },
-                       "hostWallNs": [r["endToEndTrustedInputWallNs"] for r in blocks],
-                       "processCpuMs": [r["androidProcessCpuMs"] for r in blocks]},
+                       "hostWallNs": host_wall_ns, "hostWallStatsNs": summary(host_wall_ns),
+                       "processCpuMs": process_cpu_ms, "processCpuStatsMs": summary(process_cpu_ms)},
             "resources": resources, "ownershipSnapshots": snapshots,
         }
         all_samples.extend({"route": route_name, "blockId": record["blockId"], "sampleIndex": index,

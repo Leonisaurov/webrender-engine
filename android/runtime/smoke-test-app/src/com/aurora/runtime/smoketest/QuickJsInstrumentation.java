@@ -1757,6 +1757,12 @@ public final class QuickJsInstrumentation extends Instrumentation {
             if (pendingJobsAfterWorkload.optBoolean("enginePending", true)
                     || pendingJobsAfterWorkload.optBoolean("pageGuestPending", true))
                 throw new AssertionError("QuickJS jobs remained pending after workload completion: " + pendingJobsAfterWorkload);
+            boolean expectedCallbackExceptionObserved = false;
+            for (int index = 0; index < pageErrorsAfterWorkload.length(); index++)
+                if (pageErrorsAfterWorkload.optString(index).contains("expected callback diagnostic"))
+                    expectedCallbackExceptionObserved = true;
+            if (!expectedCallbackExceptionObserved)
+                throw new AssertionError("Expected ordinary callback exception was not reported: " + pageErrorsAfterWorkload);
             JSONObject workloadGuest = afterWorkload.getJSONObject("engineOwnership").getJSONObject("guestOwnership");
             java.util.regex.Matcher marker = java.util.regex.Pattern.compile(
                     "JS1D_NATIVE_CLASSLIST:([^:]+):([^:]*):(\\[[^\\]]*\\]):COLD_MS=([0-9.eE+-]+):REACQUIRED_CLASSLIST_OK=(true|false):CANCELLED_TIMER_RAN=(true|false):WARMUP=(\\d+):GEOMETRY_OK=(true|false):FINAL_STATE=([^:]+):POST_DUE_TIMER_ID=(\\d+)(?::POST_DUE_CANCELLED_TIMER_RAN=(true|false))?")
@@ -1862,6 +1868,7 @@ public final class QuickJsInstrumentation extends Instrumentation {
             record.put("staleTimerId", staleTimerId);
             record.put("pendingQuickJsJobsAfterWorkload", pendingJobsAfterWorkload);
             record.put("pageErrorsAfterWorkload", pageErrorsAfterWorkload);
+            record.put("expectedCallbackExceptionObserved", expectedCallbackExceptionObserved);
             record.put("geometryReadPassed", true);
             record.put("cancelledTimerStillSuppressedAfterDue", true);
             record.put("postDueObservationCompleted", true);
