@@ -7,6 +7,7 @@ import { createFlexLayout } from '../../src/engine/layout/flexbox';
 import { createGridLayout } from '../../src/engine/layout/grid';
 import { createTableLayout } from '../../src/engine/layout/table';
 import { installReplacedLayout } from '../../src/engine/layout/replaced';
+import type { Box } from '../../src/engine/layout/box';
 import type { Element } from '../../src/engine/dom/nodes';
 import type { FontStyle, TextBackend } from '../../src/engine/text/metrics';
 
@@ -45,19 +46,20 @@ function run(f: typeof fixtures[number]) {
   installReplacedLayout(layout);
   const result=layout.layoutDocument(doc);
   const t3=performance.now();
-  const boxes=[];
+  const boxes: (number|string)[][]=[];
   for(let i=0;i<24;i++){
     const el=doc.getElementById('item'+i);
-    const b=el?._primaryBox;
+    const b=(el as (Element & {_primaryBox?:Box}) | null)?._primaryBox;
     if(!b || !(b.width>0 && b.height>0) || !Number.isFinite(b.x+b.y+b.width+b.height)) throw new Error('invalid box '+i);
     boxes.push([b.x,b.y,b.width,b.height,b.contentW,b.contentH,el!._computedStyle!.display]);
   }
   if(computed<90 || boxes.length!==24 || !(result.documentWidth>0&&result.documentHeight>0)) throw new Error('nontrivial layout missing');
   return {parse:t1-t0,cascade:t2-t1,layout:t3-t2,total:t3-t0,geometry:{computed, width:result.documentWidth,height:result.documentHeight,boxes}};
 }
-const results=[];
+type Timings={parse:number;cascade:number;layout:number;total:number};
+const results: {name:string;geometry:ReturnType<typeof run>['geometry'];times:Timings[]}[]=[];
 for(const f of fixtures){
-  const times=[];
+  const times:Timings[]=[];
   const reference=run(f).geometry;
   for(let i=0;i<2;i++) run(f);
   for(let i=0;i<8;i++){
