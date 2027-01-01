@@ -54,7 +54,7 @@ try:
     assert 'deshabilitado' in console or 'no se pudo cargar' in console,console[:200]
     assert 'must not execute' not in console
     # Closing inspector and navigating must not retain the old document.
-    xd('windowclose',dt);time.sleep(.25);xd('windowactivate','--sync',wid);key('ctrl+l');xd('type','--clearmodifiers',origin+'/second');key('Return');wait(r'^PAGE_TITLE Second page$')
+    key('alt+F4');time.sleep(.25);xd('windowactivate','--sync',wid);key('ctrl+l');xd('type','--clearmodifiers',origin+'/second');key('Return');wait(r'^PAGE_TITLE Second page$')
     off=len(read());key('ctrl+shift+i');wait(r'^DEVTOOLS_VIEW tab=1 document=2 ',off);dt2=xd('search','--name','^Aurora DevTools$').splitlines()[-1];shot(dt2,'reopened')
     (out/'report.json').write_text(json.dumps({'physicalSelection':True,'nativeStylesClipboard':True,'nativeConsoleClipboard':True,'documentGenerationChanged':True,'guestScriptNotEvaluated':True},indent=2)+'\n')
     print('LINUX_DEVTOOLS_NATIVE_OK')

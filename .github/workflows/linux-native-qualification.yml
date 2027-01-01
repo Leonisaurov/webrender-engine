@@ -1,7 +1,7 @@
 name: Linux native Aurora prototype
 on:
   push:
-    branches: [preview/linux-native-prototype, preview/linux-native-resize-qualification, preview/linux-native-graphics-qualification]
+    branches: [preview/linux-native-prototype, preview/linux-native-resize-qualification, preview/linux-native-graphics-qualification, preview/linux-native-devtools]
   workflow_dispatch:
 permissions:
   contents: read
@@ -73,6 +73,13 @@ jobs:
           printf '%s\n' "$GITHUB_SHA" > "$out/SOURCE_SHA"
           "$out/aurora-browser" --version | tee "$out/browser-version.txt"
           grep -q "source=$GITHUB_SHA$" "$out/browser-version.txt"
+      - name: Native DevTools physical interaction 
+        if: github.ref == 'refs/heads/preview/linux-native-devtools'
+        run: |
+          set -euxo pipefail
+          out=artifacts/aurora-linux
+          GDK_BACKEND=x11 xvfb-run -a -s '-screen 0 1024x768x24' /usr/bin/python3 tests/linux-native-devtools.py "$out/aurora-browser" "$out/aurora-engine.js" "$out/devtools" | tee "$out/devtools.log"
+          test -s "$out/devtools/report.json"
       - name: Qualify actual Linux updater GTK startup and trusted manifest boundary
         run: |
           set -euxo pipefail
@@ -375,6 +382,9 @@ jobs:
         with:
           name: aurora-linux-native
           path: |
+            artifacts/aurora-linux/devtools/*.png
+            artifacts/aurora-linux/devtools/*.log
+            artifacts/aurora-linux/devtools/report.json
             artifacts/aurora-linux/aurora-linux
             artifacts/aurora-linux/aurora-browser
             artifacts/aurora-linux/browser-version.txt
