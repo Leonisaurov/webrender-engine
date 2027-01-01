@@ -953,6 +953,40 @@ public final class AuroraLabInstrumentation extends Instrumentation {
         }finally{service.flags=old;automation.setServiceInfo(service);}
     }
 
+    private int focusedCaretX(View surface,float density,boolean requireBlink){
+        long deadline=SystemClock.uptimeMillis()+3200;
+        boolean absent=false;int found=-1;
+        while(SystemClock.uptimeMillis()<deadline){
+            Rect rect=new Rect();onMainBounded(()->setScreenBounds(surface,rect));
+            android.graphics.Bitmap snap=getUiAutomation().takeScreenshot();
+            if(snap!=null){
+                int n=0,sum=0;
+                for(int y=rect.top+Math.round(47*density);y<rect.top+Math.round(80*density);y++)
+                    for(int x=rect.left+Math.round(18*density);x<rect.left+Math.round(198*density);x++){
+                        if(x<0||y<0||x>=snap.getWidth()||y>=snap.getHeight())continue;
+                        int rgb=snap.getPixel(x,y)&0xffffff,r=rgb>>16,g=rgb>>8&255,b=rgb&255;
+                        if(r>140&&g<80&&b<100&&r>g+90){n++;sum+=x-rect.left;}
+                    }
+                snap.recycle();
+                if(n>=4)found=sum/n;else absent=true;
+                if(found>=0&&(!requireBlink||absent))return found;
+            }
+            SystemClock.sleep(70);
+        }
+        throw new AssertionError("Actual authored red caret did not "+(requireBlink?"blink":"appear")+"; found="+found+" absent="+absent);
+    }
+    private int focusedGlyphPixels(View surface,float density,int expected){
+        Rect b=new Rect();onMainBounded(()->setScreenBounds(surface,b));
+        android.graphics.Bitmap shot=getUiAutomation().takeScreenshot();require(shot!=null,"Actual native image screenshot");
+        int count=0;
+        for(int y=b.top+Math.round(44*density);y<b.top+Math.round(86*density);y++)
+            for(int x=b.left+Math.round(215*density);x<b.left+Math.round(286*density);x++){
+                if(x<0||y<0||x>=shot.getWidth()||y>=shot.getHeight())continue;
+                if((shot.getPixel(x,y)&0xffffff)==expected)count++;
+            }
+        shot.recycle();return count;
+    }
+
     /** Real native search: open keyboard, authored outline suppression and newly applicable icon. */
     private void runFocusedSearchSuite(boolean baseline){
         Bundle result=new Bundle();Activity owner=null;int resultCode=Activity.RESULT_CANCELED;
@@ -965,8 +999,8 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                 +"html,body{margin:0;background:#f4f4f4;color:#222;font:16px sans-serif}"
                 +"form{position:absolute;left:10px;top:44px;width:272px;height:40px;border:1px solid #aaa;background:#fff}"
                 +"input{appearance:none;box-sizing:border-box;position:absolute;left:8px;top:0;width:180px;height:38px;background:#fff;border:0;padding:4px;color:#111;caret-color:#d01020}"
-                +"input:focus{outline:none}button{position:absolute;right:0;top:0;width:48px;height:38px;border:0;background:#fff url('/gray.png') center/21px 21px no-repeat}"
-                +"form:focus-within button{background:#5b9e4d url('/active.png') center/21px 21px no-repeat}</style>"
+                +"input:focus{outline:none}button{position:absolute;right:0;top:0;width:48px;height:38px;border:0;background:#fff;background-image:url('/gray.png');background-position:center;background-size:auto;background-repeat:no-repeat}"
+                +"form:focus-within button{background-color:#5b9e4d;background-image:url('/active.png')}</style>"
                 +"<h1 style='font-size:16px;margin:4px'>Focused native search</h1><form><input name='q' type='search' aria-label='Search'><button type='submit' aria-label='Search'></button></form><p style='position:absolute;top:95px'>Blur target</p>";
             Thread host=localFixtureHost(server,stopped,path->{
                 if("/page.html".equals(path))return new LocalReply("text/html",page);
@@ -983,6 +1017,8 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                 Button close=view(owner,"Close browser controls",Button.class);if(close!=null&&close.isShown())tapView(close);
                 float density=activity.getResources().getDisplayMetrics().density;Rect before=new Rect();onMainBounded(()->setScreenBounds(surface,before));
                 require(normal.get()==1&&focused.get()==0,"Only normal asset loaded initially");
+                int normalPixels=focusedGlyphPixels(surface,density,0x00aadd);
+                require(normalPixels>30,"Full neutral magnifier observed before focus: "+normalPixels);
                 checkDarkAppearance(owner,null,"search-unfocused");
                 touchScreen(before.left+70*density,before.top+63*density);
                 waitForUi("Native search editable",()->String.valueOf(reflectedField(activity,"lastTextInputState")).contains("\"editable\":true"));
@@ -998,15 +1034,24 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                     if(rgb==0xff00ff)magenta++;if(rgb==0x5b9e4d)green++;
                 }shot.recycle();
                 phase("FOCUSED_SEARCH_NATIVE baseline="+baseline+" authoredRingBlue="+blue+" focusedGlyph="+magenta+" focusedGreen="+green+" requests="+normal.get()+"/"+focused.get());
+                checkDarkAppearance(owner,null,"search-focused-empty");
                 require(green>100,"Focused authored button color");
                 if(baseline){require(blue>20&&magenta==0&&focused.get()==0,"Reproduce baseline unconditional blue overlay and absent focused icon");}
-                else{require(blue==0&&magenta==67&&focused.get()==1,"No forced outline; exactly painted focused icon");}
-                checkDarkAppearance(owner,null,"search-focused-empty");
+                else{
+                    int actual=focusedGlyphPixels(surface,density,0xff00ff);
+                    phase("FOCUSED_GLYPH_PAIR normal="+normalPixels+" active="+actual);
+                    require(blue==0&&actual==normalPixels&&focused.get()==1,"No forced outline; full same-shape focused icon");
+                }
+                int emptyCaret=baseline?-1:focusedCaretX(surface,density,true);
                 onMainBounded(()->{android.view.inputmethod.InputConnection input=surface.onCreateInputConnection(new android.view.inputmethod.EditorInfo());require(input!=null&&input.commitText("hola",1),"Native IME commit");});
                 waitForSurface(surface,"hola",8);
                 checkDarkAppearance(owner,null,"search-focused-typed");
                 if(!baseline){
+                    int endCaret=focusedCaretX(surface,density,false);
                     onMainBounded(()->{android.view.inputmethod.InputConnection input=surface.onCreateInputConnection(new android.view.inputmethod.EditorInfo());require(input!=null&&input.setSelection(2,2),"Native caret middle");});
+                    int middleCaret=focusedCaretX(surface,density,false);
+                    phase("FOCUSED_CARET_NATIVE empty="+emptyCaret+" middle="+middleCaret+" end="+endCaret);
+                    require(emptyCaret<middleCaret&&middleCaret<endCaret,"Native caret position matches empty, middle and end");
                     checkDarkAppearance(owner,null,"search-focused-middle");
                 }
                 touchScreen(b.left+38*density,b.top+109*density);

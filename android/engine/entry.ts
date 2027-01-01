@@ -994,6 +994,9 @@ host.AuroraAndroid = Object.freeze({
     });
     registerLuaCanvasBackend(engine,document=>androidLuaCanvasBackend(engine,document,nativeCanvasRead?.bind(host)));
     lastNativeTapTarget = null;
+    // Each native display list replaces the previous list; a canvas damage
+    // fragment would otherwise erase content outside the clipped repaint.
+    engine.partialCanvasPaint = false;
     activeRecorder = recorder;
     activeEngine = engine;
     engine.navigate = (target: string) => {

@@ -107,7 +107,7 @@ jobs:
           set -euxo pipefail
           base=758806603cc9826ff6cc9a7eb9253fdc39f866b5
           git fetch --no-tags --depth=1 origin "$base"
-          for p in src/engine/engine.ts src/engine/events/input.ts src/engine/paint/painter.ts src/engine/resources/resources.ts src/engine/css/uasheet.ts; do
+          for p in android/engine/entry.ts src/engine/engine.ts src/engine/events/input.ts src/engine/paint/painter.ts src/engine/resources/resources.ts src/engine/css/uasheet.ts; do
             git show "$base:$p" > "$p"
             test "$(git hash-object "$p")" = "$(git rev-parse "$base:$p")"
           done
