@@ -49,12 +49,15 @@ public final class BundledMediaLabInstrumentation extends Instrumentation {
         int target="http-hls".equals(format)?8:"http-dash".equals(format)?9:"hls".equals(format)?6:"dash".equals(format)?7:5;require(target<list.getAdapter().getCount(),"selected native loopback format present");
         // Scroll the real popup if its last entry is clipped; only a physical
         // pointer on the actual menu row executes the native selection.
-        if(target>list.getLastVisiblePosition())ui(()->{list.setSelection(target);return null;});
+        ui(()->{list.setSelectionFromTop(target,0);return null;});waitForIdleSync();
         await(()->target>=list.getFirstVisiblePosition()&&target<=list.getLastVisiblePosition(),"actual media menu row visible",3000);
         View row=(View)ui(()->list.getChildAt(target-list.getFirstVisiblePosition()));String label=remote()?"Media Lab "+format.substring(5).toUpperCase(java.util.Locale.ROOT)+" (loopback experiment)":"indexed".equals(format)?"Media Lab (experimental)":"Media Lab "+format.toUpperCase(java.util.Locale.ROOT)+" (experimental)";
         require(row instanceof android.widget.TextView&&((android.widget.TextView)row).getText().toString().equals(label),"explicit native experimental format menu");
-        pointer(row,row.getWidth()/2f,row.getHeight()/2f);
-        await(()->"Aurora experimental Media Lab".equals(ui(()->field(field(activity,"activeTab"),"status"))),"actual bundled lab rendered",12000);
+        android.graphics.Rect clipped=(android.graphics.Rect)ui(()->{android.graphics.Rect r=new android.graphics.Rect();require(row.getLocalVisibleRect(r)&&r.width()>0&&r.height()>0,"actual menu row visible bounds");return r;});
+        Log.i(TAG,"PHYSICAL_MEDIA_MENU format="+format+" target="+target+" local="+clipped+" first="+list.getFirstVisiblePosition()+" last="+list.getLastVisiblePosition());
+        pointer(row,clipped.exactCenterX(),clipped.exactCenterY());
+        try{await(()->"Aurora experimental Media Lab".equals(ui(()->field(field(activity,"activeTab"),"status"))),"actual bundled lab rendered",12000);}
+        catch(AssertionError timeout){Object t=tab(),own=owner(t);Object raw=own==null?"null":ui(()->own.getClass().getMethod("diagnostics").invoke(own));throw new AssertionError("native media menu result format="+format+" status="+ui(()->field(t,"status"))+" popup="+ui(()->field(activity,"screenMenu"))+" owner="+raw,timeout);}
     }
     private byte[] readAsset(boolean target,String name)throws Exception{
         try(java.io.InputStream in=(target?getTargetContext():getContext()).getAssets().open(name);ByteArrayOutputStream out=new ByteArrayOutputStream()){

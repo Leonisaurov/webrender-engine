@@ -10,7 +10,7 @@ serverMode=--lab-test
 case "$mode" in http-*) serverMode=--manifest-http-lab;; esac
 python3 tests/serve-android-http-media.py "$serverMode" > "$out/bundled-media-lab-$mode-server.log" 2>&1 &
 pid=$!
-trap 'adb logcat -d -s AuroraBundledMediaLab:I AndroidRuntime:E MediaCodec:I AudioTrack:V | tee "$out/bundled-media-lab-$mode-logcat.txt" || true; adb reverse --remove tcp:4187 || true; kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; tail -n 30 "$out/http-requests.jsonl" || true' EXIT
+trap 'adb logcat -d -s AuroraBundledMediaLab:I AuroraBrowser:D AndroidRuntime:E MediaCodec:I AudioTrack:V | tee "$out/bundled-media-lab-$mode-logcat.txt" || true; adb reverse --remove tcp:4187 || true; kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; tail -n 30 "$out/http-requests.jsonl" || true' EXIT
 for n in $(seq 1 30); do if (echo >/dev/tcp/127.0.0.1/4187) 2>/dev/null; then break; fi; sleep .1; done
 adb reverse tcp:4187 tcp:4187
 adb logcat -c
