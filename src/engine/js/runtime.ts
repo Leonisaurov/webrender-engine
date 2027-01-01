@@ -33,7 +33,7 @@ import { installAudioBindings } from '../media/audio-bindings';
 import { installTrackBindings } from '../media/track-bindings';
 import { installMediaCapabilities } from '../media/capabilities';
 import { readBoundedBody } from '../media/transport';
-import { browserFetchNetworkBackend } from '../network';
+import { browserFetchNetworkBackend, validateGuestHttpRequest } from '../network';
 import RELEASE_SYNC from '@jitl/quickjs-wasmfile-release-sync';
 
 type MediaQueryListRecord = {
@@ -2825,17 +2825,30 @@ export class ScriptRuntime {
         deferred.settled.then(() => this.pumpJobs());
         return deferred.handle;
       }
+      let method: string;
+      const headers = Array.isArray(init.headers) ? init.headers : [];
+      const body = init.body == null ? undefined : String(init.body);
+      try {
+        method = validateGuestHttpRequest(init.method ?? 'GET', headers, body);
+        if (init.redirect != null && !['follow', 'manual', 'error'].includes(init.redirect)) throw new TypeError('Invalid redirect mode');
+      } catch (failure: any) {
+        const error = ctx.newError(failure.message);
+        this.setPropD(error, 'name', ctx.newString('TypeError'));
+        deferred.reject(error); error.dispose();
+        deferred.settled.then(() => this.pumpJobs());
+        return deferred.handle;
+      }
       const controller = new AbortController();
       this.fetchAbortControllers.add(controller);
       const requestInit: RequestInit = {
-        method: String(init.method || 'GET').toUpperCase(),
-        headers: Array.isArray(init.headers) ? init.headers : undefined,
-        body: init.body == null ? undefined : String(init.body),
+        method,
+        headers,
+        body,
         mode: 'cors',
         // El origen del canvas no es el origen de la página emulada; no filtrar
         // las cookies de la aplicación dentro del documento ejecutado.
         credentials: 'omit',
-        redirect: init.redirect === 'manual' ? 'manual' : 'follow',
+        redirect: init.redirect === 'manual' || init.redirect === 'error' ? init.redirect : 'follow',
         cache: init.cache === 'no-store' ? 'no-store' : 'default',
         signal: AbortSignal.any([controller.signal, AbortSignal.timeout(20000)]),
       };
@@ -2847,11 +2860,11 @@ export class ScriptRuntime {
             destination: 'fetch',
             initiatorUrl: ownerDocument === this.engine.document ? this.engine.currentUrl : undefined,
             method: requestInit.method,
-            headers: Object.fromEntries(Array.isArray(init.headers) ? init.headers : []),
+            headers: Object.fromEntries(headers),
             body: requestInit.body == null ? null : String(requestInit.body),
             mode: 'cors',
             credentials: 'omit',
-            redirect: init.redirect === 'manual' ? 'manual' : 'follow',
+            redirect: init.redirect === 'manual' || init.redirect === 'error' ? init.redirect : 'follow',
             cache: init.cache === 'no-store' ? 'no-store' : 'default',
             signal: requestInit.signal,
           });
@@ -2927,7 +2940,9 @@ export class ScriptRuntime {
             const source = input instanceof Request ? input : null;
             const inputUrl = String(input);
             this.url = source ? source.url : (/^[a-z][a-z\d+.-]*:/i.test(inputUrl) ? new URL(inputUrl).href : new URL(inputUrl, location.href).href);
-            this.method = String(init.method ?? source?.method ?? 'GET').toUpperCase();
+            const rawMethod = String(init.method ?? source?.method ?? 'GET'), upperMethod = rawMethod.toUpperCase();
+            if (!rawMethod || rawMethod.length > 64 || !/^[!#$%&'*+.^_\x60|~0-9A-Za-z-]+$/.test(rawMethod) || ['CONNECT','TRACE','TRACK'].includes(upperMethod)) throw new TypeError('Invalid or forbidden HTTP method');
+            this.method = ['GET','HEAD','POST','PUT','DELETE','OPTIONS'].includes(upperMethod) ? upperMethod : rawMethod;
             this.headers = new Headers(init.headers ?? source?.headers);
             this.body = init.body !== undefined ? init.body : (source ? source.body : null);
             this.mode = init.mode ?? source?.mode ?? 'cors';
@@ -3030,7 +3045,9 @@ export class ScriptRuntime {
           }
           open(method, url, async) {
             if (this._sendFlag) throw new Error('No se puede llamar open() durante una solicitud activa');
-            this._method = String(method || 'GET').toUpperCase();
+            const rawMethod = String(method), upperMethod = rawMethod.toUpperCase();
+            if (!rawMethod || rawMethod.length > 64 || !/^[!#$%&'*+.^_\\x60|~0-9A-Za-z-]+$/.test(rawMethod) || ['CONNECT','TRACE','TRACK'].includes(upperMethod)) throw new TypeError('Invalid or forbidden HTTP method');
+            this._method = ['GET','HEAD','POST','PUT','DELETE','OPTIONS'].includes(upperMethod) ? upperMethod : rawMethod;
             const rawUrl = String(url);
             this._url = /^[a-z][a-z\d+.-]*:/i.test(rawUrl)
               ? new URL(rawUrl).href : new URL(rawUrl, location.href).href;
@@ -3082,7 +3099,7 @@ export class ScriptRuntime {
               }, Number(this.timeout));
             }
             const init = { method: this._method, headers: Object.fromEntries(this._requestHeaders),
-              body: body == null ? null : String(body) };
+              body: this._method === 'GET' || this._method === 'HEAD' || body == null ? null : String(body) };
             fetch(this._url, init).then(async response => {
               if (generation !== this._generation) return;
               this.status = response.status;

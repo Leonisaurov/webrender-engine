@@ -6,6 +6,7 @@ import { RenderEngine } from '../engine/engine';
 import { installGuestColorScheme } from './guest-color-scheme';
 import type { NativeFormPostRequest } from '../engine/events/input';
 import { installWispScriptConsent } from './wisp-script-consent';
+import { installWispTrustedRequest } from './wisp-trusted-request';
 import { readWispSettings, installWispSettings, makeWispBackend } from './wisp-settings';
 import { parseStylesheet } from '../engine/css/parser';
 import { isValidDeclarationValue } from '../engine/css/styledecl';
@@ -1549,7 +1550,7 @@ async function boot() {
     pageScripting: isPlayground ? { javascript: false, lua: true } : comparisonScriptPolicy(docUrl),
   });
   (window as any).__ENGINE__ = engine;
-  if(wispBackend)installWispScriptConsent(engine,wispBackend);
+  if(wispBackend){installWispScriptConsent(engine,wispBackend);installWispTrustedRequest(wispBackend);}
 
   installGuestColorScheme(engine);
   const parserModule = await import('../engine/html/parser');

@@ -1,4 +1,4 @@
-import { browserFetchNetworkBackend, type NetworkBackend, type NetworkRequest, type NetworkResponse } from './network';
+import { validateGuestHttpRequest, browserFetchNetworkBackend, type NetworkBackend, type NetworkRequest, type NetworkResponse } from './network';
 
 export type WispHostMode = 'exact' | 'public';
 export type WispUserAgent = 'aurora' | 'firefox-compatible';
@@ -55,7 +55,7 @@ export function validateWispSettings(raw:{relay:string;hosts:string[];mode?:Wisp
 }
 
 interface WorkerReply {status:number;statusText:string;headers:Record<string,string>;body:Uint8Array;url:string;}
-function transfer(settings:WispSettings, url:URL, method:string, body:Uint8Array, signal?:AbortSignal,formOrigin=''):Promise<WorkerReply> {
+function transfer(settings:WispSettings, url:URL, method:string, body:Uint8Array, signal?:AbortSignal,formOrigin='',trusted=false,contentType='',bodyPresent=method==='POST'):Promise<WorkerReply> {
   return new Promise((resolve,reject)=>{
     if(signal?.aborted){reject(new DOMException('Carga cancelada','AbortError'));return;}
     // A worker isolates the Go bridge, callbacks, socket, certificate store and
@@ -86,7 +86,7 @@ function transfer(settings:WispSettings, url:URL, method:string, body:Uint8Array
       }
       settle(undefined,result);
     };
-    worker.postMessage({relay:settings.relay,url:url.href,method,body,mode:settings.mode,hosts:settings.hosts,userAgent:settings.userAgent,formOrigin});
+    worker.postMessage({relay:settings.relay,url:url.href,method,body,mode:settings.mode,hosts:settings.hosts,userAgent:settings.userAgent,formOrigin,trusted,contentType,bodyPresent});
   });
 }
 
@@ -142,6 +142,24 @@ export class WispNetworkBackend implements NetworkBackend {
     if(source.origin!==target.origin||source.origin===location.origin)throw new Error('WISP: POST solo al origen HTTPS del documento');
     if(request.body.length>maxPost||!/^(?:[a-z0-9*_.+&=\-]|%[0-9a-f]{2})*$/i.test(request.body))throw new Error('WISP: formulario URL-encoded máximo 64 KiB');
     return this.requestInternal({url:target.href,destination:'document',method:'POST',body:request.body,signal:request.signal},source.origin);
+  }
+  /** Host-only developer requests, separate from document navigation and guest
+   * Fetch/XHR. One explicit call, manual redirects, no ambient credentials. */
+  async requestTrustedHttp(request:{url:string;method:string;body?:string|Uint8Array|null;contentType?:string;signal?:AbortSignal}):Promise<NetworkResponse>{
+    const body=request.body??null;
+    const contentType=request.contentType??'';
+    const method=validateGuestHttpRequest(request.method,contentType?[['Content-Type',contentType]]:[],body);
+    if(!['GET','HEAD','OPTIONS','POST','PUT','PATCH','DELETE'].includes(method))throw new Error('WISP: método de prueba no admitido');
+    if(contentType&&(body===null || !['text/plain; charset=utf-8','application/json','application/x-www-form-urlencoded'].includes(contentType)))
+      throw new Error('WISP: tipo de contenido de prueba no admitido');
+    const url=this.admitted(new URL(request.url));
+    if(!this.external(url.href))throw new Error('WISP: la solicitud de prueba no puede dirigirse al anfitrión');
+    const bytes=typeof body==='string'?new TextEncoder().encode(body):body??new Uint8Array();
+    if(bytes.byteLength>maxPost)throw new Error('WISP: cuerpo de prueba máximo 64 KiB');
+    const response=await this.slot(request.signal,()=>transfer(this.settings,url,method,bytes,request.signal,'',true,contentType,body!==null));
+    // Never automatically follow a redirect or resend a potentially admitted
+    // mutation; the user must inspect the status and submit a new request.
+    return {...response,redirected:false,type:'basic',responsePost:false};
   }
   /** Privileged one-shot experimental loader: same-origin classic script only.
    * Guest fetch/module/script requests never receive this authorization path. */
