@@ -10,7 +10,7 @@ int main(int argc,char **argv){
     JSContext*c=JS_NewContext(rt);if(!c)return 2;
     JSValue v=JS_Eval(c,source,n,"aurora-engine.js",JS_EVAL_TYPE_GLOBAL|JS_EVAL_FLAG_COMPILE_ONLY);
     if(JS_IsException(v)){JSValue e=JS_GetException(c);const char*s=JS_ToCString(c,e);fprintf(stderr,"compile: %s\n",s?s:"unknown");return 1;}
-    size_t bytes=0;uint8_t *data=JS_WriteObject(c,&bytes,v,JS_WRITE_OBJ_BYTECODE);
+    size_t bytes=0;uint8_t *data=JS_WriteObject(c,&bytes,v,JS_WRITE_OBJ_BYTECODE | JS_WRITE_OBJ_STRIP_SOURCE);
     if(!data||!bytes||bytes>16u*1024u*1024u)return 2;
     char *src_hash=g_compute_checksum_for_data(G_CHECKSUM_SHA256,(const guchar*)source,n);
     char *byte_hash=g_compute_checksum_for_data(G_CHECKSUM_SHA256,data,bytes);
