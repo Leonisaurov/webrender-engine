@@ -89,9 +89,9 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             tapOverflow(main,"DevTools",PACKAGE+".DevTools");
             checkDevToolsEntry(main);
             phase("devtools-main-ok");
+            verifyNativeTabs(main);
             verifyBubbleMain(main);
             phase("bubble-main-ok");
-            verifyNativeTabs(main);
             lab = openMenu(main, "Lua Playground", PACKAGE + ".LabActivity");
             phase("lab-opened");
             checkDarkAppearance(lab,null,"playground");
@@ -549,7 +549,10 @@ public final class AuroraLabInstrumentation extends Instrumentation {
         waitForSurface(first,"Local HTML fixture",15);
         int w=first.getWidth(),h=first.getHeight();
         tapOverflow(owner,"DevTools",PACKAGE+".DevTools");
+        waitDevTools(owner);
+        waitForUi("Tab console actual control laid out",()->{Button v=view(owner,"DevTools Console",Button.class);return v!=null&&v.isShown()&&v.getWidth()>0&&v.getHeight()>0;});
         tapView(view(owner,"DevTools Console",Button.class));
+        waitForUi("Tab native console editor visible",()->{EditText v=view(owner,"Console command",EditText.class);return v!=null&&v.isShown()&&v.getWidth()>0&&v.getHeight()>0;});
         EditText command=view(owner,"Console command",EditText.class);
         Button execute=view(owner,"Execute console command",Button.class);
         android.widget.Spinner lang=view(owner,"Console language",android.widget.Spinner.class);
