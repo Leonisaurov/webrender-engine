@@ -43,6 +43,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
     }
 
     @Override public void onStart() {
+        if("clip-boundary-baseline".equals(suite)||"clip-boundary".equals(suite)){runClipBoundarySuite("clip-boundary-baseline".equals(suite));return;}
         if("navigation-baseline".equals(suite)||"navigation".equals(suite)){runNavigationSuite("navigation-baseline".equals(suite));return;}
         if("sunny".equals(suite)||"sunny-software".equals(suite)||"sunny-alt-hardware".equals(suite)){runSunnySuite();return;}
         final boolean comparisonOnly="comparison".equals(suite);
@@ -631,7 +632,9 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                     html="<!doctype html><h1>Native search results</h1><a href='?q=aurora&page=2'>Next</a>";
                 }else if("/html/search/entry?q=aurora&page=2".equals(path)){html="<!doctype html><h1>Native next results</h1>";}
                 else if("/double//route".equals(path)){html="<!doctype html><h1>Exact double slash route</h1>";}
-                else if("/blocked".equals(path)){status=403;html="<h1>Server denied</h1>";}
+                else if("/clip-boundary".equals(path)){
+                    html="<!doctype html><html><head><style>html,body{margin:0;background:#fff}h1{position:absolute;left:8px;top:0;font:16px sans-serif;margin:0}#cx,#cy{position:absolute}#cx{left:20px;top:40px;width:60px;height:30px;overflow-x:clip;overflow-y:visible;transform:translate(7px,9px)}#cx div{position:absolute;left:-10px;top:0;width:90px;height:60px;background:#d02040}#cy{left:20px;top:130px;width:40px;height:45px;overflow-y:clip;overflow-x:visible;transform:translate(11px,8px)}#cy div{position:absolute;left:-10px;top:0;width:90px;height:70px;background:#20a040}.ellipsis{position:absolute;left:20px;top:225px;width:90px;height:24px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transform:translateY(9px)}</style></head><body><h1>Clip boundary fixture</h1><div id=\"cx\"><div></div></div><div id=\"cy\"><div></div></div><div class=\"ellipsis\">Native text overflows this constrained row</div></body></html>";
+                }else if("/blocked".equals(path)){status=403;html="<h1>Server denied</h1>";}
                 else if("/limited".equals(path)){status=429;html="<h1>Server limited</h1>";}
                 else {status=404;html="<h1>Wrong server route</h1>";}
                 body="/html/green.png".equals(path)?raster:html.getBytes(java.nio.charset.StandardCharsets.ISO_8859_1);
@@ -645,6 +648,49 @@ public final class AuroraLabInstrumentation extends Instrumentation {
         int count(String path){java.util.concurrent.atomic.AtomicInteger n=paths.get(path);return n==null?0:n.get();}
         @Override public void close()throws Exception{closed=true;server.close();thread.join(3500);}
     }
+    private void runClipBoundarySuite(boolean baseline){
+        Bundle result=new Bundle();Activity owner=null;int resultCode=Activity.RESULT_CANCELED;
+        try(NavigationLoopback fixture=new NavigationLoopback()){
+            owner=startActivitySync(new Intent().setClassName(PACKAGE,PACKAGE+".MainActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            final Activity activity=owner;View surface=view(owner,"Native Android Canvas surface",View.class);
+            require(surface!=null&&findType(owner.getWindow().getDecorView(),WebView.class)==null,"Actual native browser");
+            waitForSurface(surface,"Local HTML fixture",15);
+            submitNativeAddress(owner,fixture.url("/clip-boundary"));
+            if(baseline){
+                waitForUi("Original native out-of-range path failure",()->{
+                    Object tab=reflectedField(activity,"activeTab");
+                    return tab!=null&&String.valueOf(reflectedField(tab,"status")).contains("Path coordinate is out of range");
+                });
+                phase("AURORA_NATIVE_CLIP_BOUNDARY_BASELINE_EXACT_PATH_COORDINATE_FAILURE");
+                checkDarkAppearance(owner,null,"clip-boundary-baseline");
+            }else{
+                waitForSurface(surface,"Clip boundary fixture",15);
+                SystemClock.sleep(200);
+                android.graphics.Bitmap actual=getUiAutomation().takeScreenshot();require(actual!=null,"Actual native screenshot");
+                final int[] loc=new int[2];onMainBounded(()->surface.getLocationOnScreen(loc));
+                float density=owner.getResources().getDisplayMetrics().density;
+                // Each probe sits strictly inside or outside authored edges, not on antialias boundaries.
+                int[][] probes={{35,60,0xd02040},{35,99,0xd02040},{22,65,0xffffff},{92,65,0xffffff},
+                    {30,150,0x20a040},{75,150,0x20a040},{30,190,0xffffff},{10,150,0xffffff}};
+                for(int[] p:probes){
+                    int x=loc[0]+Math.round(p[0]*density),y=loc[1]+Math.round(p[1]*density);
+                    require(x>=0&&x<actual.getWidth()&&y>=0&&y<actual.getHeight(),"Actual probe visible");
+                    int rgb=actual.getPixel(x,y)&0xffffff;
+                    require(rgb==p[2],"Native clip probe "+p[0]+","+p[1]+" expected "+Integer.toHexString(p[2])+" got "+Integer.toHexString(rgb));
+                }
+                actual.recycle();
+                phase("AURORA_NATIVE_CLIP_BOUNDARY_FIXED_OK 8 exact native visible pixels");
+                checkDarkAppearance(owner,null,"clip-boundary-fixed");
+            }
+            resultCode=Activity.RESULT_OK;
+        }catch(Throwable error){
+            phase("clip-boundary-failure:"+error.getMessage());result.putString("failure",android.util.Log.getStackTraceString(error));
+        }finally{
+            if(owner!=null){final Activity finishOwner=owner;onMainBounded(finishOwner::finish);}
+            finish(resultCode,result);
+        }
+    }
+
     private void submitNativeAddress(Activity owner,String url){
         openBrowserControls(owner);
         EditText address=view(owner,"Web address",EditText.class);
