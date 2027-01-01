@@ -63,7 +63,7 @@ try{
   const actual=await page.evaluate(({samples})=>{
     const e=window.schemeEngine;e.flushLayout();e.paint();
     const c=window.schemeCanvas.getContext('2d');
-    return {colors:Object.fromEntries(Object.entries(samples).map(([key,[x,y]])=>[key,Array.from(c.getImageData(x,y,1,1).data)])),rootColor:e.document.documentElement._computedStyle.get('color'),scheme:e.document.documentElement._computedStyle.get('color-scheme'),media:e.evaluateMediaQuery('(prefers-color-scheme:dark)'),events:e.scriptRuntime?.evalScript('JSON.stringify(globalThis.themeEvents||[])')??null,guest:e.scriptRuntime?.evalScript('globalThis.themeQuery.matches')??null};
+    return {colors:Object.fromEntries(Object.entries(samples).map(([key,[x,y]])=>[key,Array.from(c.getImageData(x,y,1,1).data)])),metaHeadPointer:!!e.document.head,metaHeadInTree:!!e.document.documentElement.querySelector('head'),metaInTree:e.document.documentElement.querySelector('head')?.querySelectorAll('meta').map(m=>m.getAttribute('content'))??[],rootColor:e.document.documentElement._computedStyle.get('color'),scheme:e.document.documentElement._computedStyle.get('color-scheme'),media:e.evaluateMediaQuery('(prefers-color-scheme:dark)'),events:e.scriptRuntime?.evalScript('JSON.stringify(globalThis.themeEvents||[])')??null,guest:e.scriptRuntime?.evalScript('globalThis.themeQuery.matches')??null};
   },{samples});
   await page.screenshot({path:out+'/'+label+'-aurora.png'});
   const expected=Object.fromEntries(Object.entries(samples).map(([key,[x,y]])=>[key,rgba(reference,x,y)]));
@@ -92,7 +92,7 @@ try{
   // An explicit preference is not an author CSS override; normal and
   // light-only pages remain light, while still observing dark media queries.
   await page.evaluate(()=>window.schemeEngine.setColorSchemePreference('dark'));
-  for(const [label,source] of [['light-only',html('color-scheme:only light')],['normal',html('color-scheme:normal')],['meta-opt-in',html('','<meta name="color-scheme" content="light dark">')],['author-over-meta',html('color-scheme:light','<meta name="color-scheme" content="dark">')]]){
+  for(const [label,source] of [['light-only',html('color-scheme:only light')],['normal',html('color-scheme:normal')],['meta-opt-in',html('','<meta name="color-scheme" content="light dark">')],['author-over-meta',html('color-scheme:light','<meta name="color-scheme" content="dark">')],['fixed-root',html('color-scheme:light dark;background:rgb(20,32,88)')]]){
     await page.evaluate(async({source,url})=>window.schemeEngine.loadDocument(source,url),{source,url:base+'/'+label+'.html'});
     await render(label,'dark',source);
   }

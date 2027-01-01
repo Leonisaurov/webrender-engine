@@ -2215,7 +2215,10 @@ export class StyleEngine {
     // HTML's color-scheme meta participates below author CSS on the root only.
     // It is a hint, not a forced dark mode, and does not mutate the document.
     if (!startingStyleOnly && pseudo === null && el === el.ownerDocument?.documentElement) {
-      const meta = el.ownerDocument?.head?.querySelectorAll('meta').find(candidate =>
+      // An explicit head can be retained in the parsed tree even when the
+      // Document.head pointer has not been populated by the HTML parser.
+      const head = el.ownerDocument?.head ?? el.querySelector('head');
+      const meta = head?.querySelectorAll('meta').find(candidate =>
         candidate.getAttribute('name')?.trim().toLowerCase() === 'color-scheme');
       const value = normalizeColorScheme(meta?.getAttribute('content') ?? '');
       if (value) out.push({
