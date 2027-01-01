@@ -38,6 +38,7 @@ import java.util.concurrent.ConcurrentSkipListMap;
 
 public final class QuickJsInstrumentation extends Instrumentation {
     private static final String TAG = "AuroraSmoke";
+    private Bundle instrumentationArguments;
 
     private static String js1dSchedulerDiagnostics(Activity activity) {
         try {
@@ -62,6 +63,7 @@ public final class QuickJsInstrumentation extends Instrumentation {
     @Override
     public void onCreate(Bundle arguments) {
         super.onCreate(arguments);
+        instrumentationArguments = arguments == null ? new Bundle() : new Bundle(arguments);
         phase("create");
         start();
     }
@@ -70,7 +72,7 @@ public final class QuickJsInstrumentation extends Instrumentation {
     public void onStart() {
         super.onStart();
         phase("start");
-        if (getArguments() != null && getArguments().getBoolean("js1dBenchmarkOnly", false)) {
+        if (instrumentationArguments.getBoolean("js1dBenchmarkOnly", false)) {
             runJs1dPairedNativeBenchmark();
             return;
         }
@@ -1629,8 +1631,8 @@ public final class QuickJsInstrumentation extends Instrumentation {
     private void runJs1dPairedNativeBenchmark() {
         Bundle result = new Bundle();
         try {
-            String requestedRoute = getArguments().getString("js1dRoute", "");
-            String blockId = getArguments().getString("js1dBlock", "");
+            String requestedRoute = instrumentationArguments.getString("js1dRoute", "");
+            String blockId = instrumentationArguments.getString("js1dBlock", "");
             if (!("legacy".equals(requestedRoute) || "shared".equals(requestedRoute)))
                 throw new AssertionError("Missing trusted legacy/shared route argument");
             Intent launch = new Intent();
