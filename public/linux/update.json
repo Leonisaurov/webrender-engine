@@ -2,11 +2,11 @@
   "schema": 1,
   "platform": "linux",
   "arch": "x86_64",
-  "versionCode": 14,
-  "versionName": "0.1.14",
-  "sourceRevision": "c41be2d52c647e1109c171d109e0822251f208a5",
-  "size": 2266644,
-  "sha256": "7ace69d1838d74f35d09f0700c2ced25c8bf02ddf022c5dadf1dc01564c866c0",
-  "url": "https://leonisaurov.github.io/webrender-engine/linux/aurora-linux-x86_64-14.tar.gz",
-  "notes": "Arranque nativo optimizado: bytecode QuickJS precompilado del motor local, con validación SHA-256 y evaluación de fuente alternativa. Conserva contextos separados por página; JavaScript de página continúa deshabilitado."
+  "versionCode": 15,
+  "versionName": "0.1.15",
+  "sourceRevision": "68520820abfbd13fc087c76e3254273ccc270bd3",
+  "size": 2276994,
+  "sha256": "d2cbc4e14a1581f59c4196c6bd28c910d9a5e7e16b665c6af23defc39ca22225",
+  "url": "https://leonisaurov.github.io/webrender-engine/linux/aurora-linux-x86_64-15.tar.gz",
+  "notes": "DevTools nativo: elementos, estilos de solo lectura y consola de diagnósticos; errores ampliables con etapa y causa. Conserva el arranque optimizado y contextos aislados; JavaScript de página continúa deshabilitado."
 }
