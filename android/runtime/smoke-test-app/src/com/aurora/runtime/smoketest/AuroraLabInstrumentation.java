@@ -36,6 +36,37 @@ public final class AuroraLabInstrumentation extends Instrumentation {
         phase("create:"+suite);
         start();
     }
+    private void runNavigationHintUiOnly(){
+        Bundle result=new Bundle();Activity comparison=null;int code=Activity.RESULT_CANCELED;
+        try{
+            comparison=startActivitySync(new Intent().setClassName(PACKAGE,PACKAGE+"."+"ComparisonActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            View canvas=view(comparison,"Aurora native renderer",View.class);
+            EditText address=view(comparison,"Comparison web address",EditText.class);
+            Button load=view(comparison,"Compare address",Button.class);
+            require(canvas!=null&&address!=null&&load!=null,"Missing native comparison controls");
+            final Activity profileOwner=comparison;
+            waitForSurface(canvas,"Aurora vs WebView",30);
+            for(String navMode:new String[]{"candidate-1","candidate-2"}){
+                final String index="http://127.0.0.1:4174/nav/index.html?mode="+navMode;
+                for(String action:new String[]{"CLICK","HASH","REDIRECT","TIMER","MICROTASK","OVERWRITE","CANCEL"}){
+                    onMainBounded(()->address.setText(index));
+                    waitForUi("Navigation test Activity focused",()->profileOwner.getWindow().getDecorView().hasWindowFocus()&&load.isShown());
+                    tapView(load);waitForSurface(canvas,"NAV_INDEX_READY",30);
+                    tapRenderedText(canvas,"NAV_"+action);
+                    if("CANCEL".equals(action)){
+                        onMainBounded(()->address.setText("http://127.0.0.1:4174/reset.html"));
+                        tapView(load);waitForSurface(canvas,"PROFILE_RESET_READY",30);
+                        SystemClock.sleep(2500);waitForSurface(canvas,"PROFILE_RESET_READY",5);
+                    }else waitForSurface(canvas,"NAV_"+action+"_OK",30);
+                    phase("NAVIGATION_HINT_UI_OK:"+navMode+":"+action);
+                }
+            }
+
+            result.putString("result","AURORA_NATIVE_HINT_UI_OK");code=Activity.RESULT_OK;
+        }catch(Throwable failure){result.putString("failure",android.util.Log.getStackTraceString(failure));}
+        finally{if(comparison!=null){Activity owner=comparison;onMainBounded(owner::finish);}finish(code,result);}
+    }
+
     private void phase(String name) {
         String marker = "AURORA_ANDROID_LAB_PHASE " + name;
         android.util.Log.i("AuroraLabSmoke", marker);
@@ -43,6 +74,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
     }
 
     @Override public void onStart() {
+        if("navhint-clean".equals(suite)){runNavigationHintUiOnly();return;}
         if("svg-arcs".equals(suite)){runSvgArcsSuite();return;}
         if("hidden-input-baseline".equals(suite)||"hidden-input".equals(suite)){runHiddenInputSuite("hidden-input-baseline".equals(suite));return;}
         if("clip-boundary-baseline".equals(suite)||"clip-boundary".equals(suite)){runClipBoundarySuite("clip-boundary-baseline".equals(suite));return;}
