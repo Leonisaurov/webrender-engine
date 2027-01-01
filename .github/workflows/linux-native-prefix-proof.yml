@@ -50,7 +50,8 @@ jobs:
           git diff > "$out/diagnostic-only.patch"
           AURORA_LINUX_OUT="$out/candidate" QUICKJS_NG_SOURCE_DIR="$PWD/quickjs-source" bash scripts/build-linux-native.sh
           "$out/prior/aurora-browser" --version | grep "source=$prior$"
-          "$out/candidate/aurora-browser" --version | grep "source=$GITHUB_SHA$"
+          "$out/candidate/aurora-browser" --version | grep "source=unversioned$"
+          sha256sum "$out/diagnostic-only.patch"
           cmp "$out/prior/aurora-engine.js" "$out/candidate/aurora-engine.js"
           for mode in base prior candidate forced; do
             header="$PWD/linux/native/render_host.h";flags=()
