@@ -111,3 +111,64 @@ outside this isolated assignment's safe scope. After that prerequisite is
 coordinated, the compact reference can be implemented in a fresh diagnostic
 branch and qualified without changing CSS PR #7, JS PR #9, graphics PR #10,
 Android candidates or release artifacts.
+
+## Follow-up: independent test-only recorder proof
+
+The branch follow-up does not change the stop condition for production or the
+native host. It adds `tests/backdrop-snapshot-reference.mjs`, a test-only
+adapter that calls actual `CanvasRecorder` contexts and observes the source
+object in the same `drawImage` call before the recorder captures its snapshot.
+The adapter assigns frame-local source identity and reset/resize generation,
+and only emits a reference when the actual source prefix exactly equals the
+already-emitted root prefix. The reference carries version, frame/source IDs,
+generation, dimensions, last prior index/exclusive prefix count, prefix digest,
+state-only suffix digest, and active save normalization. The receiver gets the
+trusted object-identity map out of band, validates capability/version and all
+metadata/budgets, then expands the reference for parity. It does not accept a
+reference reconstructed from JSON without that trusted map.
+
+Run locally with:
+
+```sh
+node --experimental-transform-types tests/backdrop-snapshot-reference.mjs /workspace/backdrop-snapshot-reference-report.json
+```
+
+The positive fixture uses the real recorder API for two 32×24 canvases: 476
+colored `fillRect` calls, six open saves, a root-only `save`/`clip` suffix,
+then canvas-to-canvas `drawImage`. It reproduces the supplied structural
+shape at root command 484: 482 recursively identical source-prefix commands,
+488 nested commands after six snapshot-closing restores, and an exact source
+object observed before snapshot capture. The receiver's expanded output
+exactly equals actual legacy `CanvasRecorder.toJSON()` including crop, alpha,
+transform, smoothing, clip and stack commands.
+
+Local Node v24.22.3 run passed. This is a controlled recorder fixture, not the
+original Nébula recording or a native pixel benchmark.
+
+| Measurement | Expanded legacy | Reference proof |
+|---|---:|---:|
+| UTF-8 display bytes including reference metadata | 131,467 | 66,497 |
+| Logical commands | 980 | 980 |
+| Median time, 60 samples after 12 warmups per arm | 2.908 ms for existing `toJSON()` | 8.780 ms for test adapter projection plus strict receiver validation/expansion |
+| Isolated child-process peak RSS | 84,040 KiB | 85,328 KiB |
+
+The payload is 64,970 bytes (49.42%) smaller in this fixture. The measured
+adapter is slower and its peak RSS is 1,288 KiB higher; it provides no
+performance win. These Node timings and RSS include different work (legacy
+serialization versus compact projection plus full validation/expansion), so
+they are diagnostic costs, not a native or production comparison. The report
+also records one-shot producer/receiver values and current process memory.
+
+Negative gates passed for missing/wrong owner, wrong dimensions, stale
+generation, resize invalidation, forward/self and cycle-like references,
+wrong prefix digest, save normalization mismatch, over-depth normalization,
+logical-command overflow, nesting overflow, and byte overflow. Missing host
+negotiation and nonmatching recorder prefixes kept the exact expanded JSON
+fallback.
+
+Native GTK pixel validation was not run: this workspace has no GTK4,
+json-glib, Pango development packages or `xvfb-run`. No native build was
+attempted, and the existing host has no reference receiver. The no-public-
+branch-update constraint also prevents triggering a new hosted native job.
+Accordingly this is a source-backed producer/receiver projection proof only;
+actual Nébula pixels, native crop copying, and native performance remain open.
