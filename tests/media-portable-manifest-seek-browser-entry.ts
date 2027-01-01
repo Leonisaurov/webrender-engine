@@ -138,3 +138,27 @@ const sleep=(ms:number)=>new Promise(r=>setTimeout(r,ms));
  }
  return {valid,errors};
 };
+
+(globalThis as any).runPortableRetryRefusals=async()=>{
+ const errors:Record<string,string>={};
+ for(const k of ['exhausted','retry-after','not-found']){
+  try{await fetchBoundedStreamResource('/retry-proof-'+k,AbortSignal.timeout(5000));}
+  catch(e){errors[k]=String(e);}
+ }
+ // Delegate to real Fetch, and abort once the server's response has actually
+ // arrived; this targets the retry delay, not initial socket admission.
+ const ctl=new AbortController(),original=globalThis.fetch;
+ let responses=0;
+ globalThis.fetch=async(...args:Parameters<typeof fetch>)=>{
+  const r=await original(...args);
+  if(new URL(String(args[0]),location.href).pathname==='/retry-proof-abort'){
+   responses++;setTimeout(()=>ctl.abort(new DOMException('User stopped','AbortError')),20);
+  }
+  return r;
+ };
+ try{await fetchBoundedStreamResource('/retry-proof-abort',ctl.signal);}
+ catch(e){errors.abort=(e as Error).name;}
+ finally{globalThis.fetch=original;}
+ await sleep(800);
+ return {errors,responses};
+};

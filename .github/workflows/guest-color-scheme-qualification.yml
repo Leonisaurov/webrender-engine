@@ -1,7 +1,7 @@
 name: Guest color-scheme preference qualification
 on:
   push:
-    branches: [preview/guest-color-scheme-baseline, preview/guest-color-scheme-qualification, preview/guest-color-scheme-probe, preview/guest-theme-focus-probe, preview/guest-theme-focus-wisp-cumulative, preview/linux-release-feed-qualification, preview/css-compatibility-cumulative, preview/wisp-observatory-password-cumulative, preview/wisp-hosted-pages-cumulative, preview/converter-responsiveness-cumulative, preview/wisp-owned-observatory-qualification]
+    branches: [preview/guest-color-scheme-baseline, preview/guest-color-scheme-qualification, preview/guest-color-scheme-probe, preview/guest-theme-focus-probe, preview/guest-theme-focus-wisp-cumulative, preview/linux-release-feed-qualification, preview/css-compatibility-cumulative, preview/wisp-observatory-password-cumulative, preview/wisp-hosted-pages-cumulative, preview/converter-responsiveness-cumulative, preview/wisp-owned-observatory-qualification, preview/portable-http-recovery-cumulative]
 permissions:
   contents: read
 jobs:
