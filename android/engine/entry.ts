@@ -841,6 +841,7 @@ function probeResult(recorder: CanvasRecorder, kind: string, stages: Record<stri
   if (!nebulaProbe || (kind !== 'load' && commands === '[]')) return commands;
   stages.encodeMs = performance.now() - start;
   if(textMeasurementProfile){Object.assign(stages,textMeasurementProfile);stages.textFixture=textFixture;}
+  stages.measuredRootScrollY=activeEngine?.rootScroll.y??0;
   return JSON.stringify({probe:{id:++nebulaFrameId,kind,...stages},commands});
 }
 function repaintActivePage(operation: string): string {
