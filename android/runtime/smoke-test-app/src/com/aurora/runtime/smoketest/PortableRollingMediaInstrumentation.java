@@ -96,6 +96,8 @@ public final class PortableRollingMediaInstrumentation extends Instrumentation {
                 long deadline=SystemClock.elapsedRealtime()+8000;while(!player.ended()&&SystemClock.elapsedRealtime()<deadline){player.pump();render(player);SystemClock.sleep(10);}
                 require(player.ended()&&player.admissions==program.offsets.size()&&player.waits>=2&&player.resumes>=2&&player.evictedFrames>=times.length()-2,"rolling EOS, rebuffer and eviction");
                 require(oracle.frames==times.length()&&oracle.comparedPcm==pcm.length/2,"all forward decoded frames and samples");
+                long expectedEnd=NativePortableMediaSession.us((long)Math.floor(duration*RATE/1e6));
+                require(Math.abs(player.positionUs()-expectedEnd)<=1,"audio-clock end mismatch "+player.positionUs()+" expected "+expectedEnd);
                 forward=status(player).put("oracle",oracle.report());player.close();require(player.released(),"first generation release");boolean refused=false;try{player.admit(first,false);}catch(IllegalStateException e){refused=true;}require(refused,"stale post-navigation admission rejected");
             }
             // New session generation refetches the independent preceding fragment

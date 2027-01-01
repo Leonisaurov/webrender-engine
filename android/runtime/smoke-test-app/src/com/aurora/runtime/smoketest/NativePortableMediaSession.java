@@ -150,7 +150,15 @@ final class NativePortableMediaSession implements AutoCloseable {
                 track.pause();positionUs=clock("pause",head(),0).getLong("positionUs");playing=false;waiting=true;waits++;
             }
         }
-        if(wanted&&!playing&&writtenTicks-h>=4096){if(waiting)resumes++;waiting=false;clock("play",head(),0);track.play();playing=true;}
+        if(wanted&&!playing&&writtenTicks-h>=4096){
+            if(waiting)resumes++;waiting=false;
+            // AudioTrack may advance by a device burst after pause. Re-anchor
+            // at the actual absolute rendered sample, never discard that
+            // advancement when restarting the shared clock.
+            long startHead=head();
+            positionUs=clock("seek",startHead,us(targetTick+startHead)).getLong("positionUs");
+            clock("play",startHead,0);track.play();playing=true;
+        }
         Map.Entry<Long,byte[]> current=frames.floorEntry(positionUs);
         if(current!=null){while(frames.firstKey()<current.getKey()){frames.pollFirstEntry();evictedFrames++;}}
         bound();
