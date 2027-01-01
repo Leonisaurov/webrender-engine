@@ -164,6 +164,15 @@ grep -Fq "INSTRUMENTATION_STATUS: touchEvents=AURORA_TOUCH_EVENTS_OK single-cont
 grep -Fq "AURORA_ANDROID_IME_OK" "$output_dir/instrumentation.log"
 grep -Fq "AURORA_ANDROID_IMAGE_OK" "$output_dir/instrumentation.log"
 grep -Fq "AURORA_CSS_ANIMATION_OK" "$output_dir/instrumentation.log"
+grep -Fq "INSTRUMENTATION_STATUS: pageHttpMethods=AURORA_HTTP_METHODS_OK" "$output_dir/instrumentation.log"
+grep -Fq "INSTRUMENTATION_STATUS: pageHttpPreflight=AURORA_HTTP_PREFLIGHT_OK" "$output_dir/instrumentation.log"
+grep -Fq "method-probe OPTIONS /http-method/deny  PATCH" "$output_dir/local-fixture-server.log"
+! grep -Fq "method-probe PATCH /http-method/deny" "$output_dir/local-fixture-server.log"
+grep -Fq "method-probe OPTIONS /http-method/allow  PATCH" "$output_dir/local-fixture-server.log"
+grep -Fq "method-probe PATCH /http-method/allow yes -" "$output_dir/local-fixture-server.log"
+! grep -Fq "method-probe GET /http-method/echo" "$output_dir/cors-fixture-server.log"
+test "$(grep -Fc 'method-probe POST /http-method/redirect once -' "$output_dir/local-fixture-server.log")" -eq 1
+
 grep -Fq "INSTRUMENTATION_STATUS: pageFetch=AURORA_PAGE_FETCH_OK, POST_OK:fetch-body, AURORA_BINARY_FETCH_OK, AURORA_BINARY_REQUEST_OK, AURORA_FORMDATA_OK, and AURORA_MANUAL_REDIRECT_OK" "$output_dir/instrumentation.log"
 grep -Fq "INSTRUMENTATION_STATUS: pageXhr=AURORA_XHR_OK" "$output_dir/instrumentation.log"
 grep -Fq "INSTRUMENTATION_STATUS: pageXhrArrayBuffer=AURORA_XHR_ARRAYBUFFER_OK" "$output_dir/instrumentation.log"

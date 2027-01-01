@@ -1045,6 +1045,44 @@ public final class QuickJsInstrumentation extends Instrumentation {
             } else {
                 result.putString("pageCors", "AURORA_CORS_OK");
             }
+            phase("page-http-method-start");
+            String methodsHtml = "<!doctype html><html><body><p id=method-result>pending</p><script>"
+                    + "async function run(){const checks=[];for(const m of ['GET','HEAD','POST','PUT','PATCH','DELETE','OPTIONS']){"
+                    + "const r=await fetch('/http-method/echo',{method:m,...(m==='GET'||m==='HEAD'?{}:{body:'p-'+m})});"
+                    + "checks.push(r.status===202&&r.headers.get('x-method')===m&&await r.text()===(m==='HEAD'?'':m+':'+(m==='GET'?'':'p-'+m)));}"
+                    + "let r=await fetch('/http-method/redirect',{method:'HEAD'});checks.push(r.headers.get('x-method')==='HEAD'&&await r.text()==='');"
+                    + "r=await fetch('/http-method/redirect',{method:'POST',body:'redirect'});checks.push(await r.text()==='GET:');"
+                    + "r=await fetch('/http-method/preserve',{method:'PUT',body:'keep'});checks.push(await r.text()==='PUT:keep');"
+                    + "for(const [path,opts] of [['/http-method/redirect',{method:'POST',body:'once',redirect:'error'}],"
+                    + "['/http-method/cross-redirect',{method:'PUT',body:'no',mode:'same-origin'}],"
+                    + "['/http-method/echo',{method:'TRACE'}],['/http-method/echo',{method:'GET',body:''}]]){try{await fetch(path,opts);checks.push(false)}catch(e){checks.push(true)}}"
+                    + "const x=await new Promise((resolve,reject)=>{const q=new XMLHttpRequest();q.open('PATCH','/http-method/echo');q.onload=()=>resolve(q.status===202&&q.responseText==='PATCH:xhr');q.onerror=reject;q.send('xhr')});checks.push(x);"
+                    + "document.getElementById('method-result').textContent=checks.every(Boolean)?'AURORA_HTTP_METHODS_OK':'AURORA_HTTP_METHODS_FAIL:'+checks.join(',');}"
+                    + "run().catch(e=>document.getElementById('method-result').textContent='METHOD_ERROR:'+e.message);</script></body></html>";
+            String methodsPage = runtime.evaluateAwaitingPromise("AuroraAndroid.load(" + JSONObject.quote(methodsHtml)
+                            + ",320,600,'http://127.0.0.1:4174/network.html')", "load-http-methods.js", 20_000);
+            driveScheduledCallbacksUntilText(runtime, scheduledFrames, scheduledTimers, "AURORA_HTTP_METHODS_OK", methodsPage);
+            if (!lastScheduledPageText.contains("AURORA_HTTP_METHODS_OK")) {
+                String failure = guestPageFailureDetails(runtime, "Real seven HTTP method, redirects and XHR transport failed",
+                        "read-page-http-methods", lastScheduledPageText);
+                deferredFailures.add(failure);
+                result.putString("pageHttpMethods", failure);
+            } else result.putString("pageHttpMethods", "AURORA_HTTP_METHODS_OK");
+
+            String methodCorsHtml = "<!doctype html><html><body><p id=method-cors>pending</p><script>"
+                    + "async function run(){let denied=false;try{await fetch('http://127.0.0.1:4174/http-method/deny',{method:'PATCH',body:'forbidden'})}catch(e){denied=true}"
+                    + "const r=await fetch('http://127.0.0.1:4174/http-method/allow',{method:'PATCH',body:'yes'});"
+                    + "document.getElementById('method-cors').textContent=denied&&r.status===202&&r.headers.get('x-method')==='PATCH'&&await r.text()==='PATCH:yes'?'AURORA_HTTP_PREFLIGHT_OK':'AURORA_HTTP_PREFLIGHT_FAIL';}"
+                    + "run().catch(e=>document.getElementById('method-cors').textContent='METHOD_CORS_ERROR:'+e.message);</script></body></html>";
+            String methodCorsPage = runtime.evaluateAwaitingPromise("AuroraAndroid.load(" + JSONObject.quote(methodCorsHtml)
+                            + ",320,600,'http://127.0.0.1:4175/network.html')", "load-http-method-cors.js", 20_000);
+            driveScheduledCallbacksUntilText(runtime, scheduledFrames, scheduledTimers, "AURORA_HTTP_PREFLIGHT_OK", methodCorsPage);
+            if (!lastScheduledPageText.contains("AURORA_HTTP_PREFLIGHT_OK")) {
+                String failure = guestPageFailureDetails(runtime, "HTTP PATCH preflight allow/refuse failed",
+                        "read-page-http-method-cors", lastScheduledPageText);
+                deferredFailures.add(failure);
+                result.putString("pageHttpPreflight", failure);
+            } else result.putString("pageHttpPreflight", "AURORA_HTTP_PREFLIGHT_OK");
             phase("page-network-complete");
             runtime.evaluate("AuroraAndroid.close()", "close-network-page.js", 2_000);
 

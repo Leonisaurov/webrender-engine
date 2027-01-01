@@ -1046,6 +1046,14 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
     private static String requestResourceWithBodyBytes(String rawUrl, String destination, String method,
                                           Map<String, String> requestHeaders, byte[] requestBodyBytes,
                                           String requestOrigin, boolean manualRedirect, int totalTimeoutMs) throws Exception {
+        return requestResourceWithBodyBytes(rawUrl, destination, method, requestHeaders, requestBodyBytes,
+                requestOrigin, manualRedirect ? "manual" : "follow", "cors", totalTimeoutMs);
+    }
+
+    private static String requestResourceWithBodyBytes(String rawUrl, String destination, String method,
+                                          Map<String, String> requestHeaders, byte[] requestBodyBytes,
+                                          String requestOrigin, String redirectMode, String fetchMode, int totalTimeoutMs) throws Exception {
+        boolean manualRedirect = "manual".equals(redirectMode);
         if (destination != null && destination.startsWith("image-data|")) {
             return decodeBlobImage(rawUrl, destination, method, requestBodyBytes);
         }
@@ -1083,7 +1091,7 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
             throw new IOException("Android resource bridge supports GET only");
         }
         if (!("GET".equals(initialMethod) || "HEAD".equals(initialMethod) || "POST".equals(initialMethod) ||
-                "PUT".equals(initialMethod) || "DELETE".equals(initialMethod) || "OPTIONS".equals(initialMethod))) {
+                "PUT".equals(initialMethod) || "PATCH".equals(initialMethod) || "DELETE".equals(initialMethod) || "OPTIONS".equals(initialMethod))) {
             throw new IOException("Unsupported Android page fetch method");
         }
         if (requestBodyBytes != null && ("GET".equals(initialMethod) || "HEAD".equals(initialMethod))) {
@@ -1106,6 +1114,12 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
             String category = invalidUri.getMessage();
             throw new IOException("Android " + requestDestination + " resource URI rejected"
                     + (category == null ? "" : ": " + category));
+        }
+        if ("fetch".equals(requestDestination) && requestOrigin != null) {
+            if ("same-origin".equals(fetchMode) && !requestOrigin.equals(originOf(initialUri)))
+                throw new IOException("Fetch mode same-origin blocked a cross-origin request");
+            if (requestOrigin.startsWith("https:") && "http".equalsIgnoreCase(initialUri.getScheme()))
+                throw new IOException("HTTPS page fetch cannot load cleartext HTTP");
         }
         if ("image".equals(requestDestination)) {
             String cached = cachedImageDescriptor(initialUri.toASCIIString());
@@ -1177,6 +1191,10 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
             }
 
             if (isRedirect(status)) {
+                if ("fetch".equals(requestDestination) && "error".equals(redirectMode)) {
+                    connection.disconnect();
+                    throw new IOException("Fetch redirect was refused");
+                }
                 if (manualRedirect && "fetch".equals(requestDestination)) {
                     JSONObject response = new JSONObject();
                     response.put("status", 0);
@@ -1212,11 +1230,24 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
                         connection.disconnect();
                         throw new IOException("Cross-origin Android module redirects are blocked");
                     }
+                    if ("fetch".equals(requestDestination) && requestOrigin != null) {
+                        if ("same-origin".equals(fetchMode) && !requestOrigin.equals(originOf(nextUri))) {
+                            connection.disconnect();
+                            throw new IOException("Fetch mode same-origin blocked a cross-origin redirect");
+                        }
+                        if ("cors".equals(fetchMode) && !requestOrigin.equals(originOf(currentUri))) {
+                            String allowedOrigin = connection.getHeaderField("Access-Control-Allow-Origin");
+                            if (!"*".equals(allowedOrigin) && !requestOrigin.equals(allowedOrigin)) {
+                                connection.disconnect();
+                                throw new IOException("Fetch failed its cross-origin redirect check");
+                            }
+                        }
+                    }
                     if (originChanged) {
                         currentHeaders.remove("authorization");
                         currentHeaders.remove("proxy-authorization");
                     }
-                    if (status == HttpURLConnection.HTTP_SEE_OTHER ||
+                    if ((status == HttpURLConnection.HTTP_SEE_OTHER && !"HEAD".equals(currentMethod)) ||
                             ((status == HttpURLConnection.HTTP_MOVED_PERM || status == HttpURLConnection.HTTP_MOVED_TEMP)
                                     && "POST".equals(currentMethod))) {
                         currentMethod = "GET";
@@ -1224,6 +1255,8 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
                         currentHeaders.remove("content-type");
                     }
                     if (originChanged && requestOrigin != null && requiresCorsPreflight(currentMethod, currentHeaders)) {
+                        connection.disconnect();
+                        if ("no-cors".equals(fetchMode)) throw new IOException("Non-safelisted no-cors redirect refused");
                         performCorsPreflight(nextUri, requestOrigin, currentMethod, currentHeaders, deadlineNanos);
                     }
                     currentUri = nextUri;
@@ -1422,7 +1455,10 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
                         value.indexOf('\r') >= 0 || value.indexOf('\n') >= 0 || value.indexOf('\0') >= 0 ||
                         "cookie".equals(name) || "cookie2".equals(name) || "host".equals(name) || "origin".equals(name) ||
                         "content-length".equals(name) || "connection".equals(name) || "transfer-encoding".equals(name) ||
-                        "accept-encoding".equals(name) || name.startsWith("proxy-")) {
+                        "accept-encoding".equals(name) || name.startsWith("proxy-") || name.startsWith("sec-") ||
+                        "access-control-request-method".equals(name) || "access-control-request-headers".equals(name) ||
+                        "referer".equals(name) || "keep-alive".equals(name) || "upgrade".equals(name) ||
+                        "te".equals(name) || "trailer".equals(name) || "expect".equals(name) || "via".equals(name)) {
                     throw new IOException("Android page fetch contains an invalid or privileged request header");
                 }
                 headers.put(name, value);
@@ -1454,13 +1490,19 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
             if (bodyBase64 != null) throw new IOException("Android page fetch body metadata is inconsistent");
             requestBodyBytes = null;
         }
-        final boolean manualRedirect = "manual".equals(options.optString("redirect", "follow"));
+        final String redirectMode = options.optString("redirect", "follow");
+        if (!("follow".equals(redirectMode) || "manual".equals(redirectMode) || "error".equals(redirectMode)))
+            throw new IOException("Unsupported Android page fetch redirect mode");
+        final boolean manualRedirect = "manual".equals(redirectMode);
+        final String fetchMode = options.optString("mode", "cors");
+        if (!("cors".equals(fetchMode) || "no-cors".equals(fetchMode) || "same-origin".equals(fetchMode)))
+            throw new IOException("Unsupported Android page fetch mode");
         String providedOrigin = options.optString("origin", "");
         final String requestOrigin = !providedOrigin.isEmpty() && !"null".equals(providedOrigin)
                 ? originOf(providedOrigin) : null;
         final String requestMethod = method == null ? "GET" : method.toUpperCase(Locale.ROOT);
         if (!("GET".equals(requestMethod) || "HEAD".equals(requestMethod) || "POST".equals(requestMethod) ||
-                "PUT".equals(requestMethod) || "DELETE".equals(requestMethod) || "OPTIONS".equals(requestMethod))) {
+                "PUT".equals(requestMethod) || "PATCH".equals(requestMethod) || "DELETE".equals(requestMethod) || "OPTIONS".equals(requestMethod))) {
             throw new IOException("Unsupported Android page fetch method");
         }
         if (fontRequest && (!"GET".equals(requestMethod) || hasRequestBody || !headers.isEmpty() || manualRedirect)) {
@@ -1508,7 +1550,7 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
             request.future = PAGE_RESOURCE_EXECUTOR.submit(() -> {
                 try {
                     request.resultJson = requestResourceWithBodyBytes(request.url, destination, requestMethod,
-                            headers, requestBodyBytes, fontRequest ? null : requestOrigin, manualRedirect);
+                            headers, requestBodyBytes, fontRequest ? null : requestOrigin, redirectMode, fetchMode, NETWORK_TOTAL_TIMEOUT_MS);
                 } catch (Exception error) {
                     JSONObject failure = new JSONObject();
                     try {

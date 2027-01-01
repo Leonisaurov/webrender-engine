@@ -10,7 +10,67 @@ from time import sleep
 class AuroraFixtureHandler(SimpleHTTPRequestHandler):
     server_version = "AuroraFixture/1.0"
 
+    def http_method_probe(self):
+        route = self.path.split("?", 1)[0]
+        if not route.startswith("/http-method/"):
+            return False
+        length = int(self.headers.get("Content-Length", "0"))
+        if length < 0 or length > 512 * 1024:
+            self.send_error(413)
+            return True
+        body = self.rfile.read(length)
+        print("method-probe", self.command, route, body.decode("ascii", errors="replace"),
+              self.headers.get("Access-Control-Request-Method", "-"), flush=True)
+        if route.endswith("/deny"):
+            self.send_error(403)
+            return True
+        if route.endswith("/cross-redirect"):
+            self.send_response(303)
+            self.send_header("Location", "http://127.0.0.1:4175/http-method/echo")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return True
+        if route.endswith("/redirect") or route.endswith("/preserve"):
+            self.send_response(303 if route.endswith("/redirect") else 307)
+            self.send_header("Location", "/http-method/echo")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return True
+        preflight = self.command == "OPTIONS" and self.headers.get("Access-Control-Request-Method")
+        payload = self.command.encode() + b":" + body
+        self.send_response(204 if preflight else 202)
+        self.send_header("X-Method", self.command)
+        self.send_header("Content-Type", "text/plain")
+        if route.endswith("/allow"):
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("Access-Control-Allow-Methods", "PATCH")
+            self.send_header("Access-Control-Allow-Headers", "content-type")
+            self.send_header("Access-Control-Expose-Headers", "X-Method")
+        self.send_header("Content-Length", str(0 if preflight else len(payload)))
+        self.end_headers()
+        if not preflight and self.command != "HEAD":
+            self.wfile.write(payload)
+        return True
+
+    def do_HEAD(self):
+        if not self.http_method_probe():
+            super().do_HEAD()
+
+    def do_PUT(self):
+        if not self.http_method_probe():
+            self.send_error(404)
+
+    def do_PATCH(self):
+        if not self.http_method_probe():
+            self.send_error(404)
+
+    def do_DELETE(self):
+        if not self.http_method_probe():
+            self.send_error(404)
+
     def do_GET(self):
+        if self.http_method_probe():
+            return
         route = self.path.split("?", 1)[0]
         if route == "/script-navigation.html":
             payload = (
@@ -86,6 +146,8 @@ class AuroraFixtureHandler(SimpleHTTPRequestHandler):
         super().do_GET()
 
     def do_OPTIONS(self):
+        if self.http_method_probe():
+            return
         if self.path.split("?", 1)[0] != "/cors-echo":
             self.send_error(404)
             return
@@ -98,6 +160,8 @@ class AuroraFixtureHandler(SimpleHTTPRequestHandler):
         self.end_headers()
 
     def do_POST(self):
+        if self.http_method_probe():
+            return
         route = self.path.split("?", 1)[0]
         if route not in ("/echo", "/cors-echo", "/binary-echo"):
             self.send_error(404)
