@@ -84,6 +84,24 @@ jobs:
           out=artifacts/aurora-linux
           GDK_BACKEND=x11 xvfb-run -a /usr/bin/python3 tests/linux-native-transport.py "$out/aurora-browser" "$out/aurora-engine.js" "$out/transport" | tee "$out/transport-results.log"
           test -s "$out/transport/transport-results.json"
+      - name: Qualify native deferred focus and compact media image settlement
+        run: |
+          set -euxo pipefail
+          out=artifacts/aurora-linux
+          GDK_BACKEND=x11 xvfb-run -a /usr/bin/python3 tests/linux-native-adaptive.py "$out/aurora-browser" "$out/aurora-engine.js" "$out/adaptive" | tee "$out/adaptive-results.log"
+          test -s "$out/adaptive/adaptive-results.json"
+      - name: Qualify mandatory line-break intrinsic widths with matched original fixtures
+        run: |
+          set -euxo pipefail
+          out=artifacts/aurora-linux
+          trap 'git restore -- src/engine/layout/layout.ts' EXIT
+          ref=4946e17ba2aed5db401e41c5540f0b70c9577714
+          if ! git cat-file -e "$ref:src/engine/layout/layout.ts"; then git fetch --no-tags --depth=1 origin "$ref"; fi
+          git show "$ref:src/engine/layout/layout.ts" > src/engine/layout/layout.ts
+          node scripts/build-linux-engine.mjs /tmp/aurora-break-baseline.js
+          GDK_BACKEND=x11 xvfb-run -a node tests/linux-native-google-form-fixture.mjs "$out/aurora-linux" /tmp/aurora-break-baseline.js "$out/break-baseline" baseline
+          git restore -- src/engine/layout/layout.ts
+          GDK_BACKEND=x11 xvfb-run -a node tests/linux-native-google-form-fixture.mjs "$out/aurora-linux" "$out/aurora-engine.js" "$out/break-candidate" candidate
       - name: Qualify native derived-style URL provenance, same-build negative and positive
         run: |
           set -euxo pipefail
@@ -154,6 +172,9 @@ jobs:
           }
           run_background candidate
           npm run test:svg-markers
+          for suite in table-layout-fixed intrinsic-inline-size css-white-space-collapse css-white-space-trim multicol-breaks multicol-wrap-fragmentation multicol-wrap-spanners; do
+            npm run "test:$suite" | tee "$out/$suite.log"
+          done
           # Matched before-hunk baseline: the only shared source delta is this
           # URL cache-key correction. Run exact old painter with same assets,
           # Chromium, runner and configuration; restore candidate on exit.
@@ -209,6 +230,13 @@ jobs:
             artifacts/aurora-linux/origin-candidate/*.png
             artifacts/aurora-linux/origin-candidate/*.json
             artifacts/aurora-linux/origin-candidate/*.log
+            artifacts/aurora-linux/break-baseline/*.png
+            artifacts/aurora-linux/break-baseline/report.json
+            artifacts/aurora-linux/break-candidate/*.png
+            artifacts/aurora-linux/break-candidate/report.json
+            artifacts/aurora-linux/adaptive/*.png
+            artifacts/aurora-linux/adaptive/browser.log
+            artifacts/aurora-linux/adaptive/adaptive-results.json
             artifacts/aurora-linux/transport/*.png
             artifacts/aurora-linux/transport/browser.log
             artifacts/aurora-linux/transport/transport-results.json

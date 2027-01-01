@@ -22,6 +22,7 @@ import { canvasDamageRects, simpleDamageTree } from './graphics/damage';
 import { InputController } from './events/input';
 import { EngineEvent, dispatchEvent } from './events/events';
 import { ResourceLoader } from './resources/resources';
+import { collectAdaptiveBackgroundUrls, reconcileAdaptiveBackgrounds } from './resources/adaptive-backgrounds';
 import { AnimationEngine } from './animation/animation';
 import { ScriptRuntime } from './js/runtime';
 import { LuaScriptRuntime } from './lua/runtime';
@@ -1230,6 +1231,7 @@ export class RenderEngine {
   computeAllStyles(onStyleBatch?: (visited: number, computed: number) => void) {
     const doc = this.document;
     if (!doc?.documentElement) return;
+    const adaptiveBackgrounds = this.ready ? new Set<string>() : null;
     this.styleElementsVisited = 0;
     this.styleElementsComputed = 0;
     this.styleVersion++;
@@ -1301,6 +1303,7 @@ export class RenderEngine {
       } else {
         selfCs = cs;
       }
+      if (adaptiveBackgrounds) collectAdaptiveBackgroundUrls(selfCs, adaptiveBackgrounds);
       for (const child of el.children) {
         computeWalk(child, selfCs, changedForChildren);
       }
@@ -1317,6 +1320,7 @@ export class RenderEngine {
     (htmlEl as any)._styleVersion = this.styleVersion;
     (htmlEl as any)._cascadeDirty = false;
     this.applyPseudoElements(htmlEl, htmlCs);
+    if (adaptiveBackgrounds) collectAdaptiveBackgroundUrls(htmlCs, adaptiveBackgrounds);
     if (this.styleElementsComputed % 16 === 0) {
       onStyleBatch?.(this.styleElementsVisited, this.styleElementsComputed);
     }
@@ -1354,6 +1358,12 @@ export class RenderEngine {
     }
     this.animationEngine.setKeyframes(kfLookup);
     (htmlEl as any)._styleVersion = this.styleVersion;
+    if (adaptiveBackgrounds) {
+      const generation = this.documentGeneration;
+      reconcileAdaptiveBackgrounds(this.resources, doc, generation, this.baseUrl || this.currentUrl,
+        adaptiveBackgrounds, () => this.ready && this.document === doc && this.documentGeneration === generation,
+        () => this.invalidate('paint'));
+    }
     void INITIAL_VALUES;
   }
 

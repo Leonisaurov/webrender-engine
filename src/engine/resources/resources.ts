@@ -18,6 +18,7 @@ const hostUrlConstructor = globalThis.URL;
 export class ResourceLoader {
   private imageCache = new Map<string, HTMLImageElement>();
   private pendingImages = new Map<string, Promise<HTMLImageElement | null>>();
+  private imageSettlementNotifications = new Set<string>();
   private svgDocumentCache = new Map<string, Element>();
   private pendingSvgDocuments = new Map<string, Promise<Element | null>>();
   private failedSvgDocuments = new Set<string>();
@@ -54,20 +55,28 @@ export class ResourceLoader {
   onImageSettled: (() => void) | null = null;
 
   /** Carga una imagen; resuelve al terminar (o null si falla). */
-  loadImage(url: string): Promise<HTMLImageElement | null> {
+  loadImage(url: string, notifySettlement = true): Promise<HTMLImageElement | null> {
     if (this.imageCache.has(url)) {
       return Promise.resolve(this.imageCache.get(url)!);
     }
     if (this.pendingImages.has(url)) {
+      // A normal consumer may join an adaptive-only pending request. Keep
+      // the original global settlement notification for any normal consumer.
+      if (notifySettlement) this.imageSettlementNotifications.add(url);
       return this.pendingImages.get(url)!;
     }
     const ImageConstructor = (globalThis as typeof globalThis & { Image?: typeof Image }).Image;
     if (typeof ImageConstructor !== 'function') return Promise.resolve(null);
+    if (notifySettlement) this.imageSettlementNotifications.add(url);
     const promise = new Promise<HTMLImageElement | null>((resolve) => {
       const finish = (img: HTMLImageElement | null) => {
         this.pendingImages.delete(url);
-        // el tamaño intrínseco ya está: el documento debe re-layoutarse
-        try { this.onImageSettled?.(); } catch { /* noop */ }
+        // Normal resource consumers retain the original global invalidation.
+        // Adaptive CSS-only consumers instead guard their own settlement by
+        // document generation and current style URL membership.
+        if (this.imageSettlementNotifications.delete(url)) {
+          try { this.onImageSettled?.(); } catch { /* noop */ }
+        }
         resolve(img);
       };
       const img = new ImageConstructor();

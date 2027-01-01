@@ -380,6 +380,11 @@ function parseNamespaceStatement(statement: string, baseUrl: string | null): { p
 
 function splitMediaTop(source: string, separator: string): string[] {
   const out: string[] = [];
+  // ')' already terminates a CSS token, so a following logical keyword
+  // does not require leading whitespace. Its trailing whitespace is still
+  // required here: "and(" is a function token, not an operator followed by
+  // a media-in-parens, and adjacent identifier letters must not be split.
+  const compactKeyword = separator === ' and ' || separator === ' or ' ? separator.slice(1) : '';
   let depth = 0, quote = '', start = 0;
   for (let index = 0; index < source.length; index++) {
     const character = source[index];
@@ -388,9 +393,12 @@ function splitMediaTop(source: string, separator: string): string[] {
     if (character === '"' || character === "'") { quote = character; continue; }
     if (character === '(') depth++;
     else if (character === ')') depth--;
-    if (depth === 0 && source.startsWith(separator, index)) {
+    const matchLength = depth !== 0 ? 0 : source.startsWith(separator, index) ? separator.length
+      : compactKeyword && source[index - 1] === ')' && source.startsWith(compactKeyword, index)
+        ? compactKeyword.length : 0;
+    if (matchLength) {
       out.push(source.slice(start, index).trim());
-      index += separator.length - 1;
+      index += matchLength - 1;
       start = index + 1;
     }
   }

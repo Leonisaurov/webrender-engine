@@ -127,10 +127,11 @@ try:
     wait(lambda:frame('navigate','/start',0),'initial document')
     area=wait(lambda:re.search(r'^AREA (\d+) (\d+) (\d+) (\d+)$',logs(),re.M),'viewport')
     x,y,w,h=map(int,area.groups());wid=xd('search','--name','^Aurora — ').splitlines()[-1];xd('windowfocus','--sync',wid)
+    navs_before=len([f for f in frames() if f[1]=='navigate'])
     icon=wait(lambda:re.search(r'^CHROME_ICON Search (\d+) (\d+) (\d+) (\d+)$',logs(),re.M),'native search icon')
     ix,iy,iw,ih=map(int,icon.groups());click(ix+iw//2,iy+ih//2)
     wait(lambda:'SEARCH_EDIT_READY ? ' in logs(),'search icon opens explicit draft');xd('key','Escape')
-    assert count()==1,'search icon submitted page URL without a query'
+    assert len([f for f in frames() if f[1]=='navigate'])==navs_before,'search icon submitted page URL without a query'
     for path,title in [('/enc/header','Header Café €'),('/enc/bom','BOM café'),('/enc/meta','Meta Résumé €'),('/enc/pragma','Pragma Café €'),('/enc/utf16','UTF16 café'),('/enc/utf8','UTF8 naïve 日本')]:
         visit(path);assert xd('getwindowname',wid)=='Aurora — '+title,(path,xd('getwindowname',wid))
     screenshot('decoded-utf8-window.png')

@@ -6,12 +6,12 @@
 
 typedef struct { int id; gint64 due; } Timer;
 typedef struct { int id; JSValue value; } Pending;
-typedef struct { Host host; JSValue engine,svg_decoder; GArray *timers,*pending; char *url,*title; gboolean response_post; unsigned next_request,total_bytes; int width,height; } Page;
+typedef struct { Host host; JSValue engine,svg_decoder; GArray *timers,*pending,*frames; gboolean settle_queued; gint settle_epoch; unsigned settle_rounds; char *url,*title; gboolean response_post; unsigned next_request,total_bytes; int width,height; } Page;
 typedef struct { char*url; gboolean requires_repost; } HistoryEntry;
 static void history_free(gpointer opaque){HistoryEntry*e=opaque;g_free(e->url);g_free(e);}
 static HistoryEntry* history_entry(Page*p){HistoryEntry*e=g_new0(HistoryEntry,1);e->url=g_strdup(p->url);e->requires_repost=p->response_post;return e;}
 static char* history_target(GPtrArray*history,int at,char**err){HistoryEntry*e=g_ptr_array_index(history,at);if(e->requires_repost){*err=g_strdup("Form result cannot be reloaded or restored without a new explicit submission");return NULL;}return g_strdup(e->url);}
-typedef enum { NAV,BACK,FORWARD,RELOAD,TAP,SCROLL,KEY,TEXT,RESIZE,QUIT } Kind;
+typedef enum { NAV,BACK,FORWARD,RELOAD,TAP,SCROLL,KEY,TEXT,RESIZE,SETTLE,QUIT } Kind;
 typedef enum { ICON_BACK,ICON_FORWARD,ICON_HOME,ICON_RELOAD,ICON_STOP,ICON_GO,ICON_SEARCH,ICON_COUNT } ChromeIcon;
 static const char*icon_names[]={"Back","Forward","Home","Reload","Stop","Go","Search"};
 typedef struct { Kind type; gint epoch; guint64 document_id; int w,h; double x,y,dx,dy; char *text; } Command;
@@ -25,7 +25,7 @@ struct App {
     const char *bundle; const char *evidence; char *committed_url; gboolean busy;
     gint epoch; guint64 document_id; int w,h; double mx,my; gboolean closing,smoke,drawn; unsigned frames; int result_code;
 };
-static const char *kind_name(Kind type){static const char*names[]={"navigate","back","forward","reload","tap","scroll","key","text","resize","quit"};return names[type];}
+static const char *kind_name(Kind type){static const char*names[]={"navigate","back","forward","reload","tap","scroll","key","text","resize","settle","quit"};return names[type];}
 static char *js_error(JSContext*ctx){JSValue e=JS_GetException(ctx);const char*s=JS_ToCString(ctx,e);char*r=g_strdup(s?s:"Engine failure");if(s)JS_FreeCString(ctx,s);JS_FreeValue(ctx,e);return r;}
 static JSValue invoke(Page*p,const char *method,int argc,JSValue *args){
     JSContext*c=p->host.ctx;JSValue fn=JS_GetPropertyStr(c,p->engine,method);JSValue v=JS_Call(c,fn,p->engine,argc,args);
@@ -84,6 +84,19 @@ static JSValue completed_request(JSContext*c,JSValueConst self,int argc,JSValueC
     for(guint i=0;i<p->pending->len;i++){Pending row=g_array_index(p->pending,Pending,i);if(row.id==id){g_array_remove_index(p->pending,i);return row.value;}}return JS_NULL;
 }
 static JSValue cancel_request(JSContext*c,JSValueConst self,int argc,JSValueConst*argv){JSValue v=completed_request(c,self,argc,argv);if(JS_IsException(v))return v;JS_FreeValue(c,v);return JS_UNDEFINED;}
+/* Use the actual existing Android scheduler contract, but service a frame
+ * only after bounded resource-job settlement, not a perpetual 60fps loop. */
+static JSValue request_frame(JSContext*c,JSValueConst self,int argc,JSValueConst*argv){
+    (void)self;Page*p=((Host*)JS_GetContextOpaque(c))->browser;int32_t id;
+    if(argc!=1||JS_ToInt32(c,&id,argv[0])||id<=0||p->frames->len>=128)return JS_ThrowRangeError(c,"Native frame budget");
+    g_array_append_val(p->frames,id);return JS_UNDEFINED;
+}
+static JSValue cancel_frame(JSContext*c,JSValueConst self,int argc,JSValueConst*argv){
+    (void)self;Page*p=((Host*)JS_GetContextOpaque(c))->browser;int32_t id;
+    if(argc!=1||JS_ToInt32(c,&id,argv[0]))return JS_ThrowTypeError(c,"Native frame ID");
+    for(guint i=0;i<p->frames->len;i++)if(g_array_index(p->frames,int32_t,i)==id){g_array_remove_index(p->frames,i);break;}
+    return JS_UNDEFINED;
+}
 static JSValue schedule_timer(JSContext*c,JSValueConst self,int argc,JSValueConst*argv){
     (void)self;Page*p=((Host*)JS_GetContextOpaque(c))->browser;int32_t id,delay;
     if(argc<2||JS_ToInt32(c,&id,argv[0])||JS_ToInt32(c,&delay,argv[1])||p->timers->len>=256)return JS_ThrowRangeError(c,"Timer budget");
@@ -115,11 +128,11 @@ static JSValue await_value(Page*p,JSValue v,char**error){
 static void page_free(Page*p){
     if(!p)return;Host*h=&p->host;
     if(h->ctx){for(guint i=0;i<p->pending->len;i++)JS_FreeValue(h->ctx,g_array_index(p->pending,Pending,i).value);JS_FreeValue(h->ctx,p->engine);JS_FreeValue(h->ctx,p->svg_decoder);JS_FreeContext(h->ctx);}
-    if(h->rt)JS_FreeRuntime(h->rt);if(h->images)g_hash_table_unref(h->images);g_array_unref(p->pending);g_array_unref(p->timers);g_free(p->url);g_free(p->title);g_free(p);
+    if(h->rt)JS_FreeRuntime(h->rt);if(h->images)g_hash_table_unref(h->images);g_array_unref(p->pending);g_array_unref(p->timers);g_array_unref(p->frames);g_free(p->url);g_free(p->title);g_free(p);
 }
 static Page *page_new(App*a,Command*cmd,const char*url,const char*post_body,const char*origin,char**error,char**display){
     char*html=NULL;gsize html_len=0;
-    Page*p=g_new0(Page,1);Host*h=&p->host;p->engine=JS_UNDEFINED;p->svg_decoder=JS_UNDEFINED;p->timers=g_array_new(FALSE,FALSE,sizeof(Timer));p->pending=g_array_new(FALSE,FALSE,sizeof(Pending));
+    Page*p=g_new0(Page,1);Host*h=&p->host;p->engine=JS_UNDEFINED;p->svg_decoder=JS_UNDEFINED;p->timers=g_array_new(FALSE,FALSE,sizeof(Timer));p->pending=g_array_new(FALSE,FALSE,sizeof(Pending));p->frames=g_array_new(FALSE,FALSE,sizeof(int32_t));
     h->browser=p;h->cancel_epoch=&a->epoch;h->epoch=cmd->epoch;h->deadline=g_get_monotonic_time()+18000000;
     h->images=g_hash_table_new_full(g_str_hash,g_str_equal,g_free,(GDestroyNotify)cairo_surface_destroy);
     p->width=cmd->w;p->height=cmd->h;
@@ -137,7 +150,7 @@ static Page *page_new(App*a,Command*cmd,const char*url,const char*post_body,cons
     JS_SetContextOpaque(c,h);JSValue global=JS_GetGlobalObject(c);renderer_host_fallbacks(c,global);
     struct { const char*name;JSCFunction*func;int count; } funcs[]={
       {"__auroraNativeResourceRequest",request,3},{"__auroraNativeResourceStart",start_request,4},{"__auroraNativeResourcePoll",completed_request,1},{"__auroraNativeResourceCancel",cancel_request,1},
-      {"__auroraNativeScheduleTimer",schedule_timer,3},{"__auroraNativeCancelTimer",cancel_timer,1},{"__auroraNativeTextMeasure",measure,1}};
+      {"__auroraNativeRequestFrame",request_frame,1},{"__auroraNativeCancelFrame",cancel_frame,1},{"__auroraNativeScheduleTimer",schedule_timer,3},{"__auroraNativeCancelTimer",cancel_timer,1},{"__auroraNativeTextMeasure",measure,1}};
     for(gsize i=0;i<G_N_ELEMENTS(funcs);i++)JS_SetPropertyStr(c,global,funcs[i].name,JS_NewCFunction(c,funcs[i].func,funcs[i].name,funcs[i].count));
     JSValue eval=JS_Eval(c,a->bundle,strlen(a->bundle),"aurora-engine.js",JS_EVAL_TYPE_GLOBAL);
     if(JS_IsException(eval)){*error=js_error(c);JS_FreeValue(c,global);net_free(r);goto fail;}JS_FreeValue(c,eval);
@@ -226,12 +239,35 @@ static gboolean take_form_post(Page*p,char**target,char**body,char**error){
     }
     if(!ok&&!*error)*error=g_strdup("Native POST carrier refused");g_object_unref(parser);g_free(raw);return ok;
 }
+static char* settle_page(Page*p,gint epoch,gboolean evidence,char**error){
+    Host*h=&p->host;JSRuntime*rt=h->rt;JSContext*c=h->ctx;
+    h->epoch=epoch;h->deadline=g_get_monotonic_time()+5000000;h->calls=0;
+    unsigned jobs=0;
+    while(JS_IsJobPending(rt)){
+        if(jobs>=2048||cancelled(h)){*error=g_strdup("Native resource settlement cancelled or budget exceeded");return NULL;}
+        JSContext*ctx=NULL;int n=JS_ExecutePendingJob(rt,&ctx);
+        if(n<0){*error=js_error(ctx?ctx:c);return NULL;}
+        if(!n)break;jobs++;
+    }
+    if(cancelled(h)){*error=g_strdup("Native resource settlement cancelled");return NULL;}
+    char*display=NULL;
+    if(jobs&&p->frames->len){
+        int32_t id=g_array_index(p->frames,int32_t,0);g_array_remove_index(p->frames,0);
+        JSValue args[]={JS_NewInt32(c,id),JS_NewFloat64(c,g_get_real_time()/1000.0)};
+        JSValue frame=await_value(p,invoke(p,"runScheduledFrame",2,args),error);
+        if(!JS_IsException(frame)){display=js_string(c,frame);JS_FreeValue(c,frame);if(display&&!strcmp(display,"null"))g_clear_pointer(&display,g_free);}
+    }
+    if(evidence&&jobs){g_print("RESOURCE_SETTLEMENT jobs=%u repaint=%d requests=%u images=%u\n",jobs,display!=NULL,h->requested,g_hash_table_size(h->images));fflush(stdout);}
+    return display;
+}
 static gpointer worker(gpointer data){
     App*a=data;Page*p=NULL;GPtrArray*history=g_ptr_array_new_with_free_func(history_free);int at=-1;guint64 document_id=0;
     while(TRUE){
         Command*c=g_async_queue_pop(a->queue);if(c->type==QUIT){free_command(c);break;}
-        if(c->epoch!=g_atomic_int_get(&a->epoch)){free_command(c);continue;}
+        if(c->epoch!=g_atomic_int_get(&a->epoch)){if(c->type==SETTLE&&p&&c->document_id==document_id&&p->settle_epoch==c->epoch)p->settle_queued=FALSE;free_command(c);continue;}
         gboolean page_input=c->type==TAP||c->type==SCROLL||c->type==KEY||c->type==TEXT;
+        if(c->type==SETTLE&&(!p||c->document_id!=document_id)){free_command(c);continue;}
+        if(p&&c->type!=SETTLE)p->settle_rounds=0;
         if(page_input&&(!p||c->document_id!=document_id)){if(a->evidence){g_print("STALE_INPUT_DISCARDED action=%s\n",kind_name(c->type));fflush(stdout);}free_command(c);continue;}
         Result*r=g_new0(Result,1);r->app=a;r->epoch=c->epoch;r->action=c->type;gint64 start=g_get_monotonic_time();
         char*display=NULL,*target=NULL,*post_body=NULL;gboolean changed_page=FALSE;int new_history=at;
@@ -240,6 +276,7 @@ static gpointer worker(gpointer data){
         else if(c->type==FORWARD&&at+1<(int)history->len){new_history=at+1;target=history_target(history,new_history,&r->error);}
         else if(c->type==RELOAD&&at>=0)target=history_target(history,at,&r->error);
         else if(c->type==BACK||c->type==FORWARD||c->type==RELOAD)r->noop=TRUE;
+        else if(p&&c->type==SETTLE){p->settle_queued=FALSE;p->settle_rounds++;display=settle_page(p,c->epoch,a->evidence!=NULL,&r->error);}
         else if(p&&(c->type==TAP||c->type==SCROLL||c->type==KEY||c->type==TEXT||c->type==RESIZE)){
             Host*h=&p->host;JSContext*ctx=h->ctx;h->epoch=c->epoch;h->deadline=g_get_monotonic_time()+5000000;h->calls=0;
             JSValue args[4];const char*method=NULL;int n=0;
@@ -279,7 +316,13 @@ static gpointer worker(gpointer data){
                 JSValue v=JS_JSONStringify(ctx,diag,JS_UNDEFINED,JS_UNDEFINED);if(!JS_IsException(v))r->diagnostics=js_string(ctx,v);JS_FreeValue(ctx,v);JS_FreeValue(ctx,diag);
             }}
         r->document_id=document_id;r->history_index=at;r->history_count=(int)history->len;r->elapsed_ms=(g_get_monotonic_time()-start)/1000;
-        if(r->surface||r->error||r->noop)send_result(r);else free_result(r);g_free(display);g_free(target);g_free(post_body);free_command(c);
+        gboolean may_settle=p&&!r->error&&c->epoch==g_atomic_int_get(&a->epoch)&&JS_IsJobPending(p->host.rt);
+        if(r->surface||r->error||r->noop)send_result(r);else free_result(r);
+        if(may_settle&&!p->settle_queued&&p->settle_rounds<4){
+            Command*settle=g_new0(Command,1);settle->type=SETTLE;settle->epoch=c->epoch;settle->document_id=document_id;settle->w=p->width;settle->h=p->height;
+            p->settle_queued=TRUE;p->settle_epoch=c->epoch;g_async_queue_push(a->queue,settle);
+        }
+        g_free(display);g_free(target);g_free(post_body);free_command(c);
     }
     page_free(p);g_ptr_array_unref(history);return NULL;
 }

@@ -195,8 +195,10 @@ try:
     assert snap(mobile).getpixel((20,20))==(45,220,180),mobile
     before=frame_num();xd("windowsize","--sync",wid,760,540)
     desktop=wait(lambda:next((f for f in reversed(frames()) if int(f[0])>before and f[1]=="resize" and f[2]==base+"/responsive" and int(f[4])>=420),None),"responsive media switch")
+    desktop=wait(lambda:next((f for f in reversed(frames()) if int(f[0])>before and f[2]==base+"/responsive" and int(f[4])>=420 and snap(f).getpixel((20,20))==(82,42,232)),None),"responsive asset idle repaint")
     desktop_pixel=snap(desktop).getpixel((20,20))
-    print("RESPONSIVE_ASSET_SWITCH_OBSERVED",json.dumps({"beforeRequests":int(mobile[6]),"afterRequests":int(desktop[6]),"beforeImages":int(mobile[7]),"afterImages":int(desktop[7]),"desktopPixel":desktop_pixel,"desktopAssetLoaded":desktop_pixel==(82,42,232),"note":"characterization not a pass claim"}),flush=True)
+    assert int(desktop[6])==int(mobile[6])+1 and int(desktop[7])==int(mobile[7])+1,desktop
+    print("RESPONSIVE_ASSET_SWITCH_QUALIFIED",json.dumps({"beforeRequests":int(mobile[6]),"afterRequests":int(desktop[6]),"beforeImages":int(mobile[7]),"afterImages":int(desktop[7]),"desktopPixel":desktop_pixel,"desktopAssetLoaded":True}),flush=True)
     xd("key","ctrl+q");assert process.wait(timeout=15)==0,"graceful GTK shutdown failed"
     print("LINUX_X11_INPUT_NAV_HISTORY_RESIZE_PNG_CSS_TLS_CANCEL_OK",flush=True)
     print("EVIDENCE_INITIAL",first_frame[0],"TYPED",typed[0],"SCROLLED",scrolled[0],"RESIZED",resized[0],flush=True)
