@@ -10,6 +10,7 @@ import { AndroidGuestScriptRuntime, createAndroidGuestRuntime } from './guest-ru
 import { androidHttpOrigin, resolveAndroidResourceUrl } from './http-origin';
 import { installAndroidLuaHostPrimitives, createAndroidLuaStorageBackend } from './lua-platform';
 import { traceSvgPathData } from '../../src/engine/svg/svgrender';
+import { recordStaticSvgImage, validateStaticSvgSource } from './svg-image';
 import { invalidateTextMetrics } from '../../src/engine/text/metrics';
 
 declare const globalThis: any;
@@ -68,6 +69,8 @@ delete host.__auroraNativeResourceRequest;
 delete host.__auroraNativeResourceStart;
 delete host.__auroraNativeResourcePoll;
 delete host.__auroraNativeResourceCancel;
+const nativeNavigationHint=host.__auroraNativeNavigationHint;
+if(typeof nativeNavigationHint==='function')delete host.__auroraNativeNavigationHint;
 const nativeTextMeasure = host.__auroraNativeTextMeasure;
 if (typeof nativeTextMeasure === 'function') delete host.__auroraNativeTextMeasure;
 const nativeStyleGcBoundary = host.__auroraNativeStyleGcBoundary;
@@ -681,11 +684,18 @@ const networkBackend: NetworkBackend = {
         /^https:/i.test(request.initiatorUrl || page?.currentUrl || '') && /^http:/i.test(url)) {
       throw new Error('HTTPS pages cannot load cleartext HTTP subresources');
     }
-    return nativeResourceRequest(
-      url,
-      request.destination,
-      request.method ?? 'GET',
-    ) as NetworkResponse;
+    // The privileged Android host can return a typed SVG source without
+    // passing it through BitmapFactory. Linux's separate native host and
+    // isolated guest Image/Blob requests retain their original contracts.
+    const engineImageHost = typeof nativeGuestEval === 'function' && typeof nativeGuestDispose === 'function';
+    const destination = engineImageHost && request.destination === 'image' ? 'engine-image' : request.destination;
+    const response = nativeResourceRequest(url,destination,request.method ?? 'GET') as NetworkResponse;
+    if (engineImageHost && request.destination === 'svg' && networkResponseOk(response)) {
+      const type = String(response.headers?.['content-type'] ?? '').split(';',1)[0].trim().toLowerCase();
+      if (type !== 'image/svg+xml') throw new TypeError('Invalid native SVG image MIME type');
+      validateStaticSvgSource(networkResponseText(response));
+    }
+    return response;
   },
 };
 
@@ -701,6 +711,7 @@ class AndroidRasterImage {
   onload: AndroidImageListener | null = null;
   onerror: AndroidImageListener | null = null;
   __auroraAndroidImageId: string | null = null;
+  private svgDecoded = false;
   private source = '';
   private requestGeneration = 0;
   private listeners = new Map<string, AndroidImageListener[]>();
@@ -716,6 +727,8 @@ class AndroidRasterImage {
     this.naturalWidth = this.naturalHeight = 0;
     this.width = this.height = 0;
     this.__auroraAndroidImageId = null;
+    this.svgDecoded = false;
+    CanvasRecorder.setDecodedImageSurface(this,null);
     Promise.resolve().then(async () => {
       try {
         if (page !== activeEngine) return;
@@ -729,6 +742,16 @@ class AndroidRasterImage {
         });
         if (requestGeneration !== this.requestGeneration || page !== activeEngine) return;
         if (response.status < 200 || response.status >= 300) throw new Error('Android raster image request failed');
+        if (response.headers?.['content-type'] === 'application/x-aurora-svg-source') {
+          const decoded = recordStaticSvgImage(networkResponseText(response));
+          CanvasRecorder.setDecodedImageSurface(this,decoded.recorder);
+          this.svgDecoded = true;
+          this.naturalWidth = this.width = decoded.width;
+          this.naturalHeight = this.height = decoded.height;
+          this.complete = true;
+          this.dispatch('load');
+          return;
+        }
         const descriptor = JSON.parse(response.body ?? 'null');
         if (!descriptor || typeof descriptor.id !== 'string' || !/^[0-9a-f]{64}$/.test(descriptor.id)
             || !Number.isFinite(descriptor.width) || !Number.isFinite(descriptor.height)
@@ -763,7 +786,7 @@ class AndroidRasterImage {
   }
 
   decode(): Promise<void> {
-    if (this.complete) return this.__auroraAndroidImageId ? Promise.resolve() : Promise.reject(new Error('Image decode failed'));
+    if (this.complete) return (this.__auroraAndroidImageId || this.svgDecoded) ? Promise.resolve() : Promise.reject(new Error('Image decode failed'));
     return new Promise((resolve, reject) => {
       const onload = () => { this.removeEventListener('load', onload); this.removeEventListener('error', onerror); resolve(); };
       const onerror = () => { this.removeEventListener('load', onload); this.removeEventListener('error', onerror); reject(new Error('Image decode failed')); };
@@ -797,6 +820,12 @@ const inspector = new AndroidInspector(() => activeEngine);
 let activeRecorder: CanvasRecorder | null = null;
 let lastNativeTapTarget: { tag: string; id: string } | null = null;
 let pendingNavigation: string | null = null;
+function setPendingNavigation(address:string|null):void{
+  pendingNavigation=address;
+  if(typeof nativeNavigationHint==='function'){
+    try{nativeNavigationHint(Boolean(address));}catch{/* actual consume remains available */}
+  }
+}
 let disposingActivePage = false;
 
 function invalidateAndroidTextMeasurements(reflow: boolean): void {
@@ -820,7 +849,7 @@ function clearActivePage() {
     activeEngine = null;
     activeRecorder = null;
     invalidateActiveTextBackend = () => {};
-    pendingNavigation = null;
+    setPendingNavigation(null);
   }
 }
 
@@ -979,7 +1008,7 @@ host.AuroraAndroid = Object.freeze({
           return;
         }
       }
-      pendingNavigation = resolved;
+      setPendingNavigation(resolved);
     };
     try {
       loadPhase = 'document request and parse';
@@ -1214,7 +1243,7 @@ host.AuroraAndroid = Object.freeze({
   tapAt(x: number, y: number): string {
     if (!activeRecorder) throw new Error('No Aurora page is loaded');
     activeRecorder.resetCommands();
-    pendingNavigation = null;
+    setPendingNavigation(null);
     activeRecorder.dispatchHostEvent('mousedown', {
       clientX: x, clientY: y, button: 0, buttons: 1, cancelable: true,
     });
@@ -1222,13 +1251,13 @@ host.AuroraAndroid = Object.freeze({
       clientX: x, clientY: y, button: 0, buttons: 0, cancelable: true,
     });
     const navigation = pendingNavigation;
-    pendingNavigation = null;
+    setPendingNavigation(null);
     if (navigation) return `${JSON.stringify(navigation)}\n`;
     return `null\n${repaintActivePage('tap')}`;
   },
   consumeNavigation(): string {
     const address = pendingNavigation;
-    pendingNavigation = null;
+    setPendingNavigation(null);
     return address ?? '';
   },
   textInputState(): string {

@@ -453,6 +453,14 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
                 + ",executorQueued=" + PAGE_RESOURCE_EXECUTOR.getQueue().size();
     }
 
+    /** Owner-only hint: -1 unknown, 0 definitely empty, 1 pending.
+     * An older JNI library or unsettled host jobs must retain actual consumption. */
+    public int navigationHintState(){
+        requireOwnerAndOpen();
+        try{return nativeNavigationHintState(handle);}
+        catch(LinkageError unavailable){return -1;}
+    }
+
     /** Bounded process cache counts used to distinguish retained host resources from QuickJS memory. */
     public static synchronized String platformCacheDiagnostics() {
         return "images=" + IMAGES_BY_ID.size() + "/" + imageCacheBytes + "/" + MAX_IMAGE_CACHE_BYTES
@@ -1107,7 +1115,8 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
             throw new IOException("Android " + requestDestination + " resource URI rejected"
                     + (category == null ? "" : ": " + category));
         }
-        if ("image".equals(requestDestination)) {
+        final boolean engineImage = "engine-image".equals(requestDestination);
+        if ("image".equals(requestDestination) || engineImage) {
             String cached = cachedImageDescriptor(initialUri.toASCIIString());
             if (cached != null) {
                 JSONObject response = new JSONObject();
@@ -1259,6 +1268,31 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
                     } else {
                         response.put("body", fontRequest == null ? Base64.encodeToString(body, Base64.NO_WRAP) : "");
                     }
+                } else if (engineImage) {
+                    // Only the trusted engine image loader uses this destination.
+                    // Return a private, typed SVG text carrier after MIME/size
+                    // checks, never rasterize untrusted vector content in Java.
+                    // Resource rejection remains an ordinary image failure.
+                    String value = "";
+                    String kind = "application/x-aurora-image-rejected";
+                    if (status >= 200 && status < 300) {
+                        String mime = contentType == null ? "" : contentType.split(";",2)[0].trim().toLowerCase(Locale.ROOT);
+                        if ("image/svg+xml".equals(mime)) {
+                            if (body.length <= 2 * 1024 * 1024) {
+                                value = decodeBody(body, contentType);
+                                kind = "application/x-aurora-svg-source";
+                            }
+                        } else {
+                            try {
+                                value = storeRasterImage(initialUri.toASCIIString(), body, contentType);
+                                kind = "application/x-aurora-image-reference";
+                            } catch (IOException invalidImage) {
+                                // Match a failed image load, not a failed document.
+                            }
+                        }
+                    }
+                    headers.put("content-type", kind);
+                    response.put("body", value);
                 } else {
                     String responseBody = "image".equals(requestDestination) && status >= 200 && status < 300
                             ? storeRasterImage(initialUri.toASCIIString(), body, contentType)
@@ -1659,6 +1693,7 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
                 || "stylesheet".equals(destination)
                 || "svg".equals(destination)
                 || "image".equals(destination)
+                || "engine-image".equals(destination)
                 || "fetch".equals(destination)
                 || "font".equals(destination)
                 || "other".equals(destination);
@@ -1858,5 +1893,6 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
                                            long guestTimeBudgetMs);
     private static native String nativeEvaluate(long handle, String source, String filename, long timeBudgetMs, boolean awaitPromise);
     private static native String nativeMemoryUsage(long handle);
+    private static native int nativeNavigationHintState(long handle);
     private static native void nativeDestroy(long handle);
 }

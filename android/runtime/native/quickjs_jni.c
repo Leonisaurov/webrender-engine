@@ -81,6 +81,8 @@ struct AuroraRuntime {
     jmethodID schedule_timer_method;
     jmethodID cancel_timer_method;
     unsigned int text_measure_calls;
+    int navigation_hint_known;
+    int navigation_hint_pending;
     unsigned int canvas_read_calls;
     pthread_t owner_thread;
     int64_t deadline_ns;
@@ -546,6 +548,20 @@ static JSValue native_text_measure(JSContext *context, JSValueConst this_value,
     JSValue result = JS_NewStringLen(context, response, response_length);
     free(response);
     return result;
+}
+
+/* Private renderer sideband: the address stays in the privileged JS closure.
+   Unknown or invalid signals always retain the original consume evaluation. */
+static JSValue native_navigation_hint(JSContext *context,JSValueConst this_value,int argc,JSValueConst *argv){
+    (void)this_value;
+    AuroraRuntime *state=(AuroraRuntime *)JS_GetContextOpaque(context);
+    if(state==NULL)return JS_ThrowInternalError(context,"navigation hint unavailable");
+    state->navigation_hint_known=0;
+    if(state->context!=context||state->current_env==NULL||!pthread_equal(state->owner_thread,pthread_self())||argc!=1||!JS_IsBool(argv[0]))
+        return JS_ThrowTypeError(context,"invalid host navigation hint");
+    state->navigation_hint_pending=JS_ToBool(context,argv[0])?1:0;
+    state->navigation_hint_known=1;
+    return JS_UNDEFINED;
 }
 
 /* Secure random bytes are supplied only by Android's SecureRandom provider. */
@@ -1756,6 +1772,16 @@ static JSValue native_runtime_style_gc_boundary(JSContext *context, JSValueConst
         ? (size_t)length : sizeof(summary) - 1);
 }
 
+JNIEXPORT jint JNICALL
+Java_com_aurora_runtime_NativeQuickJsRuntime_nativeNavigationHintState(JNIEnv *env,jclass type,jlong handle){
+    (void)type;
+    AuroraRuntime *state=runtime_for_owner_thread(env,handle);
+    /* Preserve the old evaluation if any pending host job could still
+       update the navigation closure after the previous return conversion. */
+    if(state==NULL||!state->navigation_hint_known||JS_IsJobPending(state->runtime))return -1;
+    return state->navigation_hint_pending?1:0;
+}
+
 JNIEXPORT jstring JNICALL
 Java_com_aurora_runtime_NativeQuickJsRuntime_nativeMemoryUsage(JNIEnv *env, jclass type, jlong handle) {
     (void)type;
@@ -1919,6 +1945,7 @@ Java_com_aurora_runtime_NativeQuickJsRuntime_nativeCreate(JNIEnv *env, jclass ty
                                                        "__auroraNativeResourceCancel", 1);
     JSValue text_measure_function = JS_NewCFunction(state->context, native_text_measure,
                                                      "__auroraNativeTextMeasure", 1);
+    JSValue navigation_hint_function=JS_NewCFunction(state->context,native_navigation_hint,"__auroraNativeNavigationHint",1);
     JSValue style_gc_boundary_function = JS_NewCFunction(state->context, native_runtime_style_gc_boundary,
                                                           "__auroraNativeStyleGcBoundary", 0);
     JSValue crypto_random_function = JS_NewCFunction(state->context, native_crypto_random,
@@ -1956,6 +1983,8 @@ Java_com_aurora_runtime_NativeQuickJsRuntime_nativeCreate(JNIEnv *env, jclass ty
         JS_IsException(text_measure_function) ||
         JS_DefinePropertyValueStr(state->context, global, "__auroraNativeTextMeasure",
                                   text_measure_function, JS_PROP_CONFIGURABLE | JS_PROP_WRITABLE) < 0 ||
+        JS_IsException(navigation_hint_function) ||
+        JS_DefinePropertyValueStr(state->context,global,"__auroraNativeNavigationHint",navigation_hint_function,JS_PROP_CONFIGURABLE|JS_PROP_WRITABLE)<0 ||
         JS_IsException(style_gc_boundary_function) ||
         JS_DefinePropertyValueStr(state->context, global, "__auroraNativeStyleGcBoundary",
                                   style_gc_boundary_function, JS_PROP_CONFIGURABLE | JS_PROP_WRITABLE) < 0 ||
@@ -2046,8 +2075,7 @@ Java_com_aurora_runtime_NativeQuickJsRuntime_nativeCreate(JNIEnv *env, jclass ty
     return (jlong)(intptr_t)state;
 }
 
-JNIEXPORT jstring JNICALL
-Java_com_aurora_runtime_NativeQuickJsRuntime_nativeEvaluate(JNIEnv *env, jclass type, jlong handle,
+static jstring native_evaluate_impl(JNIEnv *env, jclass type, jlong handle,
                                                              jstring source, jstring filename,
                                                              jlong time_budget_ms,
                                                              jboolean await_promise) {
@@ -2187,6 +2215,16 @@ Java_com_aurora_runtime_NativeQuickJsRuntime_nativeEvaluate(JNIEnv *env, jclass 
         throw_java(env, "java/lang/OutOfMemoryError", "Unable to convert QuickJS result");
     }
     return output;
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_aurora_runtime_NativeQuickJsRuntime_nativeEvaluate(JNIEnv *env,jclass type,jlong handle,
+    jstring source,jstring filename,jlong time_budget_ms,jboolean await_promise){
+    AuroraRuntime *state=runtime_for_owner_thread(env,handle);
+    if(state==NULL)return NULL;
+    jstring result=native_evaluate_impl(env,type,handle,source,filename,time_budget_ms,await_promise);
+    if(result==NULL||(*env)->ExceptionCheck(env))state->navigation_hint_known=0;
+    return result;
 }
 
 JNIEXPORT void JNICALL

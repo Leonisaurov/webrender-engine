@@ -8,6 +8,7 @@ on:
     branches:
       - main
       - preview/android-v5-cumulative-qualification
+      - preview/android-v6-cumulative-qualification
   workflow_dispatch:
 
 permissions:

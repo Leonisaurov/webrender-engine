@@ -802,6 +802,9 @@ final class AuroraNativePageLoader implements AutoCloseable {
 
     private boolean dispatchPendingNavigation(Callback callback) {
         if (runtime == null || callback == null) return false;
+        // Skip only a proven-empty host closure with no pending host jobs.
+        // Present/unknown hints use the unchanged address-consuming operation.
+        if(runtime.navigationHintState()==0)return false;
         String address = runtime.evaluate("AuroraAndroid.consumeNavigation()",
                 "android-consume-navigation.js", EVALUATION_BUDGET_MS);
         if (address == null || address.isEmpty() || "null".equals(address)) return false;
