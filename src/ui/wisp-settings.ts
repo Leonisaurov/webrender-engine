@@ -17,11 +17,18 @@ export function installWispSettings(active:WispSettings|null):void {
   toggle.textContent=active?'Red WISP (activa)':'Red WISP…';
   toggle.title='Transporte experimental para navegación estática';
   header.append(toggle);
+  // Present only on Pages builds that actually ship the separate opaque-frame lab.
+  if(document.body.dataset.auroraHostedWisp){
+    const lab=document.createElement('a');lab.className='ghost';lab.id='wisp-hosted-link';
+    lab.href=new URL(document.body.dataset.auroraHostedWisp,location.href).href;
+    lab.target='_blank';lab.rel='noopener noreferrer';lab.textContent='JS/Lua WISP aislado ↗';
+    lab.title='Laboratorio experimental separado; requiere autorización después de cargar la página';header.append(lab);
+  }
   const dialog=document.createElement('dialog');
   dialog.setAttribute('aria-labelledby','wisp-heading');
   dialog.id='wisp-settings-dialog';
   const heading=document.createElement('h2');heading.id='wisp-heading';heading.textContent='Transporte WISP experimental';
-  const explain=document.createElement('p');explain.textContent='Solo un relay propio autorizado; WSS y TLS del destino se verifican por separado. Aurora no envía cookies ni contraseñas; los scripts de todas las páginas y las fuentes remotas se desconectan durante esta sesión. Las referencias del navegador anfitrión conservan sus restricciones.';
+  const explain=document.createElement('p');explain.textContent='Solo un relay propio autorizado; WSS y TLS del destino se verifican por separado. Aurora no envía cookies ni contraseñas; esta vista conserva el modo estático y el experimento clásico limitado; el laboratorio separado permite autorizar JS/Lua en un marco aislado. Las fuentes remotas se desconectan durante esta sesión. Las referencias del navegador anfitrión conservan sus restricciones.';
   const form=document.createElement('form');form.method='dialog';
   const label=document.createElement('label');label.textContent='Relay WSS autorizado ';
   const relay=document.createElement('input');relay.id='wisp-relay';relay.type='url';relay.required=true;relay.placeholder='wss://relay.example/wisp-general/';relay.value=active?.relay??DEFAULT_RELAY;

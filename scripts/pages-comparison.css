@@ -49,3 +49,11 @@
 #reference-image-status{color:var(--muted);font-size:11px;max-width:100%;overflow-wrap:anywhere}
 #comparison-open-reference[hidden],#reference-image-clear[hidden],#reference-image[hidden]{display:none!important}
 #comparison-toolbar button:disabled{opacity:.45;cursor:not-allowed}
+
+/* Exact raster difference view. Only a validated local reference capture is
+   eligible; CSS scaling below is presentation-only and never used by the map. */
+#comparison-diff-hint{flex-basis:100%;text-align:center;color:var(--muted);font:11px/1.4 system-ui;overflow-wrap:anywhere;min-width:0}
+#comparison-diff-canvas{position:absolute;inset:0 auto auto 0;transform:scale(var(--comparison-scale));transform-origin:top left;border:0;display:block;background:#fff;z-index:2;pointer-events:none}
+#comparison-diff-canvas[hidden]{display:none!important}
+.canvas-wrap[data-comparison-mode="diff"] #document-canvas{visibility:hidden}
+@media(max-width:600px){#comparison-diff-hint{text-align:left}}

@@ -8,12 +8,15 @@ import { build } from 'esbuild';
 import { buildComparisonInventory } from './comparison-projects.mjs';
 import { buildCssCompatibilityLab } from './build-css-compatibility-lab.mjs';
 import { copyLinuxReleaseAssets } from './linux-pages-release.mjs';
+import { buildHostedWispSurface } from './build-wisp-hosted-pages.mjs';
 const commit = execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim();
 const version = commit.slice(0,12);
 
 const base = process.env.AURORA_PAGES_BASE || '/webrender-engine/';
 if (!/^\/[A-Za-z0-9._-]+\/$/.test(base)) throw new Error('Expected a project Pages base path');
 execFileSync(process.execPath, ['scripts/build.mjs', '--minify'], { stdio: 'inherit' });
+const hostedWisp=existsSync('dist/assets/wisp.wasm');
+if(hostedWisp)await buildHostedWispSurface('dist',base,process.env.AURORA_HOSTED_ORIGIN||'https://leonisaurov.github.io');
 // Standalone opt-in media lab; not a comparison document and never uses the production MSE path.
 const temporaryPortableFixtures=!process.env.PORTABLE_LONG_FIXTURE_DIR;
 const portableFixtureDir=process.env.PORTABLE_LONG_FIXTURE_DIR||await mkdtemp(join(tmpdir(),'aurora-portable-fixtures-'));
@@ -43,7 +46,7 @@ const localFixtureDigest = createHash('sha256').update(await readFile('dist/' + 
 // The authentic capture is a separately delivered private file, never an asset in Pages.
 // Only byte-exact reviewed offline documents (including the original local fixture) can enter this import path.
 const privateCaptureDigest = '1ac8e417890ab9c01e7bdd9a1f4d3a92311569e3df13378d529283ac747d9288';
-html = html.replace('<body>', '<body data-aurora-comparison-default="' + base + searchFixture + '" data-aurora-local-fixture-sha256="' + localFixtureDigest + '" data-aurora-private-capture-sha256="' + privateCaptureDigest + '">');
+html = html.replace('<body>', '<body'+(hostedWisp?' data-aurora-hosted-wisp="wisp-hosted.html"':'')+' data-aurora-comparison-default="' + base + searchFixture + '" data-aurora-local-fixture-sha256="' + localFixtureDigest + '" data-aurora-private-capture-sha256="' + privateCaptureDigest + '">');
 const anchor = 'Referencia ↗\n        </a>';
 if (!html.includes(anchor)) throw new Error('Preview links anchor missing');
 const cssLab = await buildCssCompatibilityLab('dist');
@@ -140,11 +143,13 @@ html = html.replace(wrapMarkup, `<div id="comparison-toolbar" aria-label="Modo d
             <button type="button" class="ghost" data-compare-mode="reference" aria-pressed="false">Referencia</button>
             <button type="button" class="ghost" data-compare-mode="side" aria-pressed="false">Lado a lado</button>
             <button type="button" class="ghost" data-compare-mode="wipe" aria-pressed="false">Deslizador</button>
+            <button type="button" class="ghost" data-compare-mode="diff" aria-pressed="false" aria-describedby="comparison-diff-hint" disabled>Diferencias</button>
             <a id="comparison-open-reference" class="ghost" target="_blank" rel="noopener noreferrer" hidden>Abrir referencia ↗</a>
             <label for="reference-image-input" class="ghost">Captura de referencia (PNG, JPEG, WebP · ≤ 8 MB)</label>
             <input type="file" id="reference-image-input" accept="image/png,image/jpeg,image/webp" aria-describedby="reference-image-status">
             <button id="reference-image-clear" type="button" class="ghost" hidden>Quitar captura</button>
             <span id="reference-image-status" role="status"></span>
+            <span id="comparison-diff-hint" class="muted"></span>
             <span id="comparison-note" role="status"></span>
             <output id="comparison-scroll-status" data-build="${version}" hidden></output>
           </div>
@@ -152,6 +157,7 @@ html = html.replace(wrapMarkup, `<div id="comparison-toolbar" aria-label="Modo d
             <canvas id="document-canvas"></canvas>
             <iframe id="reference-frame" title="Referencia del navegador anfitrión" referrerpolicy="no-referrer" sandbox="allow-scripts" hidden></iframe>
             <img id="reference-image" alt="Captura estática local de referencia" hidden>
+            <canvas id="comparison-diff-canvas" role="img" aria-label="Mapa estático de diferencias: blanco coincide, rojo distinto" aria-describedby="comparison-note" hidden></canvas>
             <span class="compare-badge aurora">Aurora</span>
             <span class="compare-badge reference">Referencia</span>
             <div id="comparison-divider" tabindex="0" role="slider" aria-label="Separación Aurora y referencia" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50" aria-orientation="horizontal" hidden><span>↔</span></div>

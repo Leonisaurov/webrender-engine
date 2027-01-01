@@ -7,6 +7,11 @@ const imageInput = document.getElementById('reference-image-input');
 const imageClear = document.getElementById('reference-image-clear');
 const openReference = document.getElementById('comparison-open-reference');
 const imageStatus = document.getElementById('reference-image-status');
+const diffCanvas = document.getElementById('comparison-diff-canvas');
+const diffButton = document.querySelector('[data-compare-mode="diff"]');
+const diffHint = document.getElementById('comparison-diff-hint');
+const maxDiffPixels=8*1024*1024;
+let diffResult=null,diffError='';
 let screenshot = null, imageGeneration = 0;
 const maxImageBytes=8*1024*1024, maxImageSide=4096, maxImagePixels=16*1024*1024;
 const divider = document.getElementById('comparison-divider');
@@ -37,6 +42,79 @@ function embedAllowed(url){
       (available.has(url.pathname) && /\/target-sites\//.test(url.pathname)));
 }
 function imageActive(){return screenshot && screenshot.urlKey===engine?.currentUrl && screenshot.document===engine?.document;}
+function captureCoordinates(){
+  const v=engine?.viewport,r=engine?.rootScroll;
+  return {viewportWidth:v?.width,viewportHeight:v?.height,pixelWidth:canvas.width,pixelHeight:canvas.height,
+     dpr:engine?.dpr,scrollX:r?.x,scrollY:r?.y};
+}
+function diffUnavailableReason(){
+  const c=captureCoordinates();
+  const required=c.pixelWidth+' × '+c.pixelHeight+' px';
+  if(!imageActive())return 'Diferencias: carga una captura real de referencia recortada al viewport ('+required+'). No se pueden leer los píxeles de un iframe.';
+  if(!engine?.ready)return 'Esperando el fotograma de Aurora.';
+  if(!c.pixelWidth||!c.pixelHeight||c.pixelWidth*c.pixelHeight>maxDiffPixels)return 'El mapa admite hasta 8.388.608 píxeles; reduce el viewport o DPR.';
+  if(screenshot.width!==c.pixelWidth||screenshot.height!==c.pixelHeight)return 'La captura no coincide con los píxeles físicos de Aurora: se necesita '+required+' sin escalar (DPR '+c.dpr+').';
+  const at=screenshot.coordinates;
+  if(!at||at.viewportWidth!==c.viewportWidth||at.viewportHeight!==c.viewportHeight||
+    at.pixelWidth!==c.pixelWidth||at.pixelHeight!==c.pixelHeight||at.dpr!==c.dpr)
+    return 'Cambió el viewport o el DPR. Vuelve al tamaño original o carga otra captura.';
+  if(at.scrollX!==c.scrollX||at.scrollY!==c.scrollY)
+    return 'Vuelve a la posición de la captura: X '+at.scrollX+', Y '+at.scrollY+' px.';
+  return '';
+}
+function updateDiffControl(){
+  const reason=diffUnavailableReason();
+  diffButton.disabled=!!reason;
+  const message=reason||diffError||'Usa una captura de la referencia en la misma posición y estado de la página. Rojo: píxel distinto; blanco: igual.';
+  if(diffButton.title!==message)diffButton.title=message;
+  if(diffHint.textContent!==message)diffHint.textContent=message;
+  if(reason&&mode==='diff')setMode(imageActive()?'side':'aurora');
+}
+function discardDiff(){
+  if(diffResult||!diffCanvas.hidden||diffCanvas.width!==1||diffCanvas.height!==1){diffCanvas.hidden=true;diffCanvas.width=1;diffCanvas.height=1;}
+  diffResult=null;delete diffCanvas.dataset.different;delete diffCanvas.dataset.over16;
+}
+function drawDiff(){
+  const {pixelWidth:w,pixelHeight:h}=captureCoordinates();
+  const src=canvas.getContext('2d');
+  if(!src)throw Error('La superficie de Aurora no permite leer sus píxeles.');
+  // A static image is the only real raster reference available through
+  // standard browser APIs. Compare consecutive strips synchronously from the
+  // same frame (no resampling, no iframe capture or DOM approximation).
+  const scratch=document.createElement('canvas');
+  const rows=Math.min(64,h);scratch.width=w;scratch.height=rows;
+  const ref=scratch.getContext('2d',{willReadFrequently:true});
+  if(!ref)throw Error('No se pudo leer la captura local.');
+  diffCanvas.width=w;diffCanvas.height=h;
+  const dest=diffCanvas.getContext('2d');
+  if(!dest)throw Error('No se pudo crear el mapa de diferencias.');
+  ref.imageSmoothingEnabled=false;
+  const white=(channel,alpha)=>alpha===255?channel:Math.round((channel*alpha+255*(255-alpha))/255);
+  let different=0,over16=0;
+  for(let y=0;y<h;y+=rows){
+    const n=Math.min(rows,h-y);
+    const a=src.getImageData(0,y,w,n).data;
+    ref.clearRect(0,0,w,rows);ref.drawImage(screenshot.decoded,0,y,w,n,0,0,w,n);
+    const b=ref.getImageData(0,0,w,n).data;
+    const pixels=dest.createImageData(w,n),out=pixels.data;
+    for(let i=0;i<a.length;i+=4){
+      const d=Math.max(Math.abs(white(a[i],a[i+3])-white(b[i],b[i+3])),
+        Math.abs(white(a[i+1],a[i+3])-white(b[i+1],b[i+3])),
+        Math.abs(white(a[i+2],a[i+3])-white(b[i+2],b[i+3])));
+      if(d)different++;if(d>16)over16++;
+      out[i]=255;out[i+1]=out[i+2]=d?0:255;out[i+3]=255;
+    }
+    dest.putImageData(pixels,0,y);
+  }
+  diffResult={w,h,different,over16,coordinates:captureCoordinates()};
+  diffCanvas.dataset.different=String(different);diffCanvas.dataset.over16=String(over16);
+}
+function diffExplanation(){
+  if(!diffResult)return 'Sin comparación de píxeles.';
+  const {w,h,different,over16}=diffResult,n=w*h;
+  return 'Mapa estático · '+w+' × '+h+' px · '+different.toLocaleString('es')+' / '+n.toLocaleString('es')+' píxeles distintos ('+
+    (different/n*100).toFixed(2)+' %) · '+over16.toLocaleString('es')+' con diferencia >16 RGB. Blanco = igual; rojo = distinto. Pulsa Diferencias para recalcular.';
+}
 function imageExplanation(){
   const size=engine?.viewport;
   const matched=size && screenshot.width===size.width && screenshot.height===size.height;
@@ -54,15 +132,18 @@ function updateReferenceControls(){
   imageClear.hidden=!imageActive();
   document.querySelector('.compare-badge.reference').textContent=imageActive()?'Captura local':'Referencia';
   for(const button of toolbar.querySelectorAll('[data-compare-mode]')){
+    if(button.dataset.compareMode==='diff')continue;
     button.disabled=button.dataset.compareMode!=='aurora'&&!availableReference;
     if(button.disabled)button.title='Referencia no disponible incrustada; abre el sitio o carga una captura local.';
     else button.removeAttribute('title');
   }
   if(!availableReference&&mode!=='aurora')setMode('aurora');
+  updateDiffControl();
   return availableReference;
 }
 function disposeImage(){
   imageGeneration++;
+  discardDiff();diffError='';
   if(screenshot)URL.revokeObjectURL(screenshot.url);
   screenshot=null;image.hidden=true;image.removeAttribute('src');imageClear.hidden=true;
   wrap.dataset.referenceImage='false';
@@ -192,10 +273,12 @@ function resizeReference() {
   set(canvas,'width',width+'px');set(canvas,'height',height+'px');
   set(frame,'width',width+'px');set(frame,'height',height+'px');
   set(image,'width',width+'px');set(image,'height',height+'px');
-  if(imageActive()&&mode!=='aurora'){note.textContent=imageExplanation();updateStatus();}
+  set(diffCanvas,'width',width+'px');set(diffCanvas,'height',height+'px');
+  if(imageActive()&&mode!=='aurora'&&mode!=='diff'){note.textContent=imageExplanation();updateStatus();}
   set(wrap,'width',(columns*displayedWidth+gap)+'px');set(wrap,'height',displayedHeight+'px');
   set(wrap,'--comparison-scale',String(scale));
   set(wrap,'--comparison-frame-left',(displayedWidth+gap)+'px');
+  updateDiffControl();
 }
 const geometryObserver=new ResizeObserver(resizeReference);
 for (const el of [stage,toolbar,caption,canvas]) if(el)geometryObserver.observe(el);
@@ -249,6 +332,7 @@ function syncScroll() {
 }
 function syncDocument() {
   if (mode === 'aurora') return;
+  if (mode === 'diff') {updateDiffControl();if(mode==='diff')note.textContent=diffExplanation();return;}
   const value = engine?.currentUrl;
   if(imageActive()){
     resetFrame();trusted=false;staticSnapshot=false;
@@ -306,7 +390,18 @@ frame.addEventListener('load', () => {
   frameReady=true;lastX=NaN;lastY=NaN;bindNativeFrame();updateFrameLink();syncScroll();
 });
 function setMode(next) {
-  if (!['aurora','reference','side','wipe'].includes(next)) return;
+  if (!['aurora','reference','side','wipe','diff'].includes(next)) return;
+  if(next==='diff'){
+    const reason=diffUnavailableReason();if(reason){updateDiffControl();return;}
+    diffError='';
+    try{drawDiff();}
+    catch(error){
+      discardDiff();
+      diffError=error?.name==='SecurityError'?'No se pueden leer los píxeles de Aurora por recursos de otro origen.':'Mapa no calculado: '+(error?.message||'lectura no disponible');
+      if(mode==='diff')setMode('side');
+      updateDiffControl();imageStatus.textContent=diffError;return;
+    }
+  }else discardDiff();
   if(next!=='aurora'&&!imageActive()&&!(privateCapture&&engine?.currentUrl===captureUrl)&&!embedAllowed(currentReferenceUrl()))return;
   mode=next;
   wrap.dataset.comparisonMode=next;
@@ -315,6 +410,11 @@ function setMode(next) {
   }
   divider.hidden=next!=='wipe';
   resizeReference();
+  if(mode!==next)return;
+  if(next==='diff'){
+    resetFrame();image.hidden=true;wrap.dataset.referenceImage='false';
+    diffCanvas.hidden=false;note.textContent=diffExplanation();updateFrameLink();return;
+  }
   if (next==='aurora') {
     resetFrame();image.hidden=true;wrap.dataset.referenceImage='false';updateFrameLink();
     note.textContent=auroraOnlyNote();
@@ -393,7 +493,7 @@ function bindEngine() {
   if (!engine) { if (++tries < 300) requestAnimationFrame(bindEngine); return; }
   resizeReference();
   engine.on('ready', () => { resizeReference(); switchReferenceState(); });
-  engine.on('painted', () => { if (mode!=='aurora') syncScroll(); });
+  engine.on('painted', () => { updateDiffControl();if (mode!=='aurora') syncScroll(); });
   switchReferenceState();
 }
 document.getElementById('reload-button').addEventListener('click', () => { disposeImage();imageStatus.textContent='';updateReferenceControls();if(mode!=='aurora'){loadedUrl='';frameReady=false;} });
@@ -404,7 +504,7 @@ imageInput.addEventListener('change',async()=>{
   const file=imageInput.files?.[0];
   imageInput.value='';
   if(!file||!engine?.currentUrl)return;
-  const generation=++imageGeneration,documentUrl=engine.currentUrl,document=engine.document;
+  const generation=++imageGeneration,documentUrl=engine.currentUrl,document=engine.document,coordinates=captureCoordinates();
   let objectUrl='';
   try{
     if(!file.size||file.size>maxImageBytes)throw Error('Usa un archivo de hasta 8 MB.');
@@ -452,8 +552,9 @@ imageInput.addEventListener('change',async()=>{
     const width=decoded.naturalWidth,height=decoded.naturalHeight;
     if(!width||!height||width>maxImageSide||height>maxImageSide||width*height>maxImagePixels)throw Error('La captura excede 4096 × 4096 píxeles.');
     if(generation!==imageGeneration||documentUrl!==engine.currentUrl||document!==engine.document)return;
+    discardDiff();diffError='';
     if(screenshot)URL.revokeObjectURL(screenshot.url);
-    screenshot={url:objectUrl,width,height,urlKey:documentUrl,document};objectUrl='';
+    screenshot={url:objectUrl,width,height,urlKey:documentUrl,document,coordinates,decoded};objectUrl='';
     imageInput.removeAttribute('aria-invalid');imageStatus.textContent='Captura cargada solo en esta pestaña.';
     updateReferenceControls();setMode('side');
   }catch(error){if(generation===imageGeneration){imageInput.setAttribute('aria-invalid','true');imageStatus.textContent='Captura no cargada: '+error.message;}}

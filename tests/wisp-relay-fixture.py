@@ -79,6 +79,25 @@ class Page(http.server.BaseHTTPRequestHandler):
             self.respond(302,extra={'Location':'https://127.0.0.1/blocked'});return
         if self.path=='/denied-redirect':
             self.respond(302,extra={'Location':'https://not-authorized.example.net/private'});return
+        if self.path=='/hosted-lab':
+            self.respond(200,b'''<!doctype html><html><head><link rel="stylesheet" href="/actual/styles.css"></head><body><h1 id="marker">static</h1><p id="timer">pending</p><p id="boundary">pending</p><p id="external">pending</p><p id="blocked">pending</p><p id="event">pending</p><button id="go">Click</button><a id="next" href="/lab-next" style="display:block;width:160px;height:32px">Next</a>
+<script>
+document.getElementById('marker').textContent='QuickJS real';
+const checks={localEmpty:localStorage.getItem('host-canary')===null,sessionEmpty:sessionStorage.getItem('host-canary')===null,parentVirtual:window.parent===window,hostDomAbsent:document.getElementById('host-secret')===null,parentDomAbsent:window.parent.document.getElementById('host-secret')===null};
+localStorage.setItem('host-canary','child-only');sessionStorage.setItem('host-canary','child-session');
+document.getElementById('boundary').textContent=JSON.stringify(checks);
+document.getElementById('go').addEventListener('click',()=>document.getElementById('event').textContent='event fired');
+setTimeout(()=>document.getElementById('timer').textContent='timer fired',80);
+fetch('https://127.0.0.1:8801/config.json').then(()=>document.getElementById('blocked').textContent='BAD').catch(()=>document.getElementById('blocked').textContent='guest network denied');
+</script><script src="/lab-code.js"></script><script type="text/lua">print("HOSTED_LUA_REAL")</script><script src="https://secondary-aurora.example.net/lab-cross.js"></script></body></html>''','text/html');return
+        if self.path=='/hosted-switch':
+            n=getattr(Page,'hosted_switch_count',0);Page.hosted_switch_count=n+1
+            if n>0:self.respond(302,extra={'Location':'/lab-next'});return
+            self.respond(200,b'<html><body><h1 id="marker">switch static</h1></body></html>','text/html');return
+        if self.path=='/lab-code.js':
+            self.respond(200,b"document.getElementById('external').textContent='same origin script';",'text/javascript');return
+        if self.path=='/lab-next':
+            self.respond(200,b'<html><body><h1 id="marker">next static</h1><script>document.getElementById("marker").textContent="BAD"</script><script type="text/lua">print("BAD_NEXT")</script></body></html>','text/html');return
         if self.path=='/script-page':
             html=b'''<!doctype html><html><body><h1>Limited JS fixture</h1><p id="marker">static</p><p id="boundary">untested</p><p id="external">not loaded</p><p id="deferred">not run</p><p id="module">not run</p>
 <script>document.getElementById('marker').textContent='inline executed';
