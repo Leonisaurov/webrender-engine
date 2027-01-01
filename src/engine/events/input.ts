@@ -5,7 +5,7 @@
 import { Element, ELEMENT_NODE } from '../dom/nodes';
 import { EngineEvent, dispatchEvent, hitTest, hitTestAll, isFocusable, HitResult } from './events';
 import { Box, ResizeControlGeometry, resizeControlGeometry } from '../layout/box';
-import { caretUsable, caretAtPoint, caretIndex, stepCaret, caretBoundaries } from '../text/control-caret';
+import { caretUsable, caretAtPoint, caretIndex, stepCaret, caretBoundaries, singleLineTextControl, controlSelection } from '../text/control-caret';
 
 // Only standard cursor keywords cross the virtual-document/host boundary.
 const CURSOR_KEYWORDS = new Set([
@@ -106,8 +106,8 @@ export class InputController {
   }
 
   setSelection(start: number, end: number): void {
-    const target = this.editableTarget();
-    if (!target) return;
+    const target:Element|null=this.engine.focusedElement;
+    if (!target||target.disabled||(target.tagName!=='input'&&target.tagName!=='textarea')) return;
     const length = String(target.value ?? '').length;
     const from = Math.max(0, Math.min(length, Math.floor(Number(start) || 0)));
     const to = Math.max(0, Math.min(length, Math.floor(Number(end) || 0)));
@@ -550,34 +550,46 @@ export class InputController {
   private handleTextInput(input: Element, e: KeyboardEvent, keyNotPrevented: boolean) {
     void keyNotPrevented;
     const isMultiline = input.tagName === 'textarea';
+    const singleLine=singleLineTextControl(input);
     let value = input.value ?? '';
     let caret = caretIndex(input,value);
-    let changed = false, handled=true;
+    const selected=singleLine?controlSelection(input,value):null;
+    const anchor=selected?(caret===selected.start?selected.end:selected.start):caret;
+    if(singleLine&&(e.ctrlKey||e.metaKey)&&!e.altKey&&e.key.toLowerCase()==='a'){
+      if(keyNotPrevented)this.setSelection(0,value.length);
+      return;
+    }
+    let changed = false, handled=true, motion=false;
+    const removeSelection=()=>{
+      if(!selected)return false;
+      value=value.slice(0,selected.start)+value.slice(selected.end);
+      caret=selected.start;changed=true;return true;
+    };
 
     const moveCaret = (delta: number) => {
       caret = stepCaret(value,caret,delta);
     };
 
     if (e.key === 'Backspace') {
-      if (caret > 0) {
+      if (!removeSelection()&&caret > 0) {
         const previous=stepCaret(value,caret,-1);
         value = value.slice(0, previous) + value.slice(caret);
         caret=previous;
         changed = true;
       }
     } else if (e.key === 'Delete') {
-      if (caret < value.length) {
+      if (!removeSelection()&&caret < value.length) {
         value = value.slice(0, caret) + value.slice(stepCaret(value,caret,1));
         changed = true;
       }
     } else if (e.key === 'ArrowLeft') {
-      moveCaret(-1);
+      motion=true;if(selected&&!e.shiftKey)caret=selected.start;else moveCaret(-1);
     } else if (e.key === 'ArrowRight') {
-      moveCaret(1);
+      motion=true;if(selected&&!e.shiftKey)caret=selected.end;else moveCaret(1);
     } else if (e.key === 'Home') {
-      caret = 0;
+      motion=true;caret = 0;
     } else if (e.key === 'End') {
-      caret = value.length;
+      motion=true;caret = value.length;
     } else if (e.key === 'Enter') {
       if (isMultiline) {
         value = value.slice(0, caret) + '\n' + value.slice(caret);
@@ -596,13 +608,18 @@ export class InputController {
         }
       }
     } else if (e.key.length>0 && caretBoundaries(e.key).length===2 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      removeSelection();
       value = value.slice(0, caret) + e.key + value.slice(caret);
       caret+=e.key.length;
       changed = true;
     } else handled=false;
 
     if(!handled)return;
-    (input as any)._selectionStart=undefined;(input as any)._selectionEnd=undefined;
+    if(singleLine&&motion&&e.shiftKey&&anchor!==caret){
+      (input as any)._selectionStart=Math.min(anchor,caret);(input as any)._selectionEnd=Math.max(anchor,caret);
+    }else{
+      (input as any)._selectionStart=undefined;(input as any)._selectionEnd=undefined;
+    }
     (input as any)._caret = caret;
     if (changed) {
       input._setValueFromUserInput(value);
