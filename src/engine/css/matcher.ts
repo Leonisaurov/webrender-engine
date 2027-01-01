@@ -181,36 +181,27 @@ function isTarget(el: Element): boolean {
   return hasMatchingName && doc?.getElementsByTagName('a').find(anchor => anchor.getAttribute('name') === fragment) === el;
 }
 
-function childIndex(el: Element): number {
-  let idx = 1;
-  let n = el.previousElementSibling;
-  while (n) { idx++; n = n.previousElementSibling; }
-  return idx;
-}
-function childIndexReverse(el: Element): number {
-  let idx = 1;
-  let n = el.nextElementSibling;
-  while (n) { idx++; n = n.nextElementSibling; }
-  return idx;
-}
-function typeIndex(el: Element): number {
-  let idx = 1;
-  let n = el.previousElementSibling;
-  while (n) {
-    if (n.tagName === el.tagName) idx++;
-    n = n.previousElementSibling;
+// Structural selectors previously followed previous/nextElementSibling. Each
+// step looked up the current node in its parent's array again. One direct
+// walk preserves the same element ordering and ignores text/comment nodes.
+function siblingOrdinal(el: Element, reverse: boolean, sameType: boolean): number {
+  const siblings = el.parentNode?.childNodes;
+  if (!siblings) return 1;
+  const at = siblings.indexOf(el);
+  if (at < 0) return 1;
+  let ordinal = 1;
+  const step = reverse ? 1 : -1;
+  for (let i=at+step;i>=0 && i<siblings.length;i+=step) {
+    const node = siblings[i];
+    if (node.nodeType === 1 && (!sameType || (node as Element).tagName === el.tagName)) ordinal++;
   }
-  return idx;
+  return ordinal;
 }
-function typeIndexReverse(el: Element): number {
-  let idx = 1;
-  let n = el.nextElementSibling;
-  while (n) {
-    if (n.tagName === el.tagName) idx++;
-    n = n.nextElementSibling;
-  }
-  return idx;
-}
+function childIndex(el: Element): number { return siblingOrdinal(el, false, false); }
+function childIndexReverse(el: Element): number { return siblingOrdinal(el, true, false); }
+function typeIndex(el: Element): number { return siblingOrdinal(el, false, true); }
+function typeIndexReverse(el: Element): number { return siblingOrdinal(el, true, true); }
+
 function typeCount(el: Element): number {
   let count = 0;
   for (const c of el.parentElement?.children ?? []) {
@@ -620,19 +611,20 @@ export function matchForStyle(
   // false = no coincide; null = coincide sin pseudoelemento; 'before'/'after' = pseudoelemento
   const last = complex.compounds[complex.compounds.length - 1];
   let peSimple: Extract<SimpleSelector, { kind: 'pseudoElement' }> | undefined;
-  const compoundSimples: SimpleSelector[] = [];
+  let nonPseudoCount = 0;
   for (const simple of last.simples) {
     chargeSelectorMatchBudget(matchBudget);
     if (simple.kind === 'pseudoElement') peSimple = simple;
-    else compoundSimples.push(simple);
+    else nonPseudoCount++;
   }
-  const compoundWithoutPe = { simples: compoundSimples };
+  const compoundWithoutPe = nonPseudoCount === last.simples.length
+    ? last : { simples: last.simples.filter(simple => simple.kind !== 'pseudoElement') };
   if (compoundWithoutPe.simples.length === 0 && complex.compounds.length === 1) {
     // Solo pseudoelemento, p.ej. ::before
     return peSimple?.name ?? null;
   }
   if (!matchesCompound(el, compoundWithoutPe, scopeRoot, namespaces, matchBudget)) return false;
-  if (!matchRest(el, complex.compounds.map(c => c === last ? compoundWithoutPe : c), complex.combinators,
+  if (!matchRest(el, complex.compounds, complex.combinators,
     complex.compounds.length - 2, scopeRoot, enforceScopeBoundary, namespaces, matchBudget)) {
     return false;
   }
