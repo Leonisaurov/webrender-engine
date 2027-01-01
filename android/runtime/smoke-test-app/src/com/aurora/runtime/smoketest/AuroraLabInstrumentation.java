@@ -1081,6 +1081,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
         final Thread thread;
         final byte[] raster=ZenLoopback.png(0xff33bb66);
         final java.util.concurrent.ConcurrentHashMap<String,java.util.concurrent.atomic.AtomicInteger> paths=new java.util.concurrent.ConcurrentHashMap<>();
+        final java.util.concurrent.ConcurrentHashMap<String,String> posts=new java.util.concurrent.ConcurrentHashMap<>();
         volatile boolean closed;
         NavigationLoopback()throws Exception{
             server=new java.net.ServerSocket(0,8,java.net.InetAddress.getByName("127.0.0.1"));
@@ -1088,8 +1089,16 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                 socket.setSoTimeout(3000);
                 java.io.BufferedReader reader=new java.io.BufferedReader(new java.io.InputStreamReader(socket.getInputStream(),java.nio.charset.StandardCharsets.US_ASCII));
                 String request=reader.readLine();if(request==null)continue;
-                String line;int headers=0;while((line=reader.readLine())!=null&&!line.isEmpty()&&++headers<64){}
-                String path=request.split(" ")[1];
+                String line;int headers=0,length=0;String contentType="";
+                while((line=reader.readLine())!=null&&!line.isEmpty()&&++headers<64){
+                    if(line.toLowerCase(java.util.Locale.ROOT).startsWith("content-length:")) length=Integer.parseInt(line.substring(15).trim());
+                    if(line.toLowerCase(java.util.Locale.ROOT).startsWith("content-type:")) contentType=line.substring(13).trim();
+                }
+                if(length<0||length>65536)throw new java.io.IOException("Fixture body limit");
+                StringBuilder received=new StringBuilder();
+                for(int i=0;i<length;i++){int c=reader.read();if(c<0)throw new java.io.IOException("Truncated fixture body");received.append((char)c);}
+                String method=request.split(" ")[0],path=request.split(" ")[1];
+                if("POST".equals(method))posts.put(path,method+" "+contentType+" "+received);
                 paths.computeIfAbsent(path,key->new java.util.concurrent.atomic.AtomicInteger()).incrementAndGet();
                 byte[] body;String type="text/html; charset=ISO-8859-1",extra="";int status=200;
                 String html="";
@@ -1106,7 +1115,14 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                 else if("/double//route".equals(path)){html="<!doctype html><h1>Exact double slash route</h1>";}
                 else if("/hidden-canary".equals(path)){
                     html="<!doctype html><html><head><style>html,body{margin:8px;background:#fff;color:#14213d}input,button{display:block;width:200px;height:35px;font:16px sans-serif}</style></head><body><h1>Hidden input fixture</h1><form action='/hidden-result' method='get'><input type='hidden' name='source' value='HiddenValueOne' style='display:block!important'><input type='HIDDEN' name='channel' value='HiddenValueTwo'><input type='text' name='q' value='VisibleValue'><button type='submit'>Submit</button></form></body></html>";
-                }else if("/hidden-result?source=HiddenValueOne&channel=HiddenValueTwo&q=VisibleValue".equals(path)){html="<!doctype html><h1>Hidden form retained correct fields</h1>";}
+                }else if("/post-form".equals(path)){
+                    html="<!doctype html><html><head><style>html,body{margin:8px;background:#fff;color:#14213d}input,button{display:block;width:180px;height:38px;font:16px sans-serif}</style></head><body><h1>Native POST search</h1><form action='/wrong' method='get'><input type='hidden' name='source' value='web search'><input name='q' type='search' value='seed'><button type='submit' name='go' value='yes' formaction='/post-search' formmethod='post'>SearchPost</button></form></body></html>";
+                }else if("/post-search".equals(path)&&"POST".equals(method)){status=303;extra="Location: /post-results\r\n";}
+                else if("/post-results".equals(path)&&"GET".equals(method)){
+                    html="<!doctype html><h1>Native POST results</h1><form action='/post-next' method='post'><input type='hidden' name='page' value='2'><button type='submit'>NextPost</button></form>";
+                }else if("/post-next".equals(path)&&"POST".equals(method)){status=307;extra="Location: /post-next-final\r\n";}
+                else if("/post-next-final".equals(path)&&"POST".equals(method)){html="<!doctype html><h1>Native POST next results</h1>";}
+                else if("/hidden-result?source=HiddenValueOne&channel=HiddenValueTwo&q=VisibleValue".equals(path)){html="<!doctype html><h1>Hidden form retained correct fields</h1>";}
                 else if("/clip-boundary".equals(path)){
                     html="<!doctype html><html><head><style>html,body{margin:0;background:#fff}h1{position:absolute;left:8px;top:0;font:16px sans-serif;margin:0}#cx,#cy{position:absolute}#cx{left:20px;top:40px;width:60px;height:30px;overflow-x:clip;overflow-y:visible;transform:translate(7px,9px)}#cx div{position:absolute;left:-10px;top:0;width:90px;height:60px;background:#d02040}#cy{left:20px;top:130px;width:40px;height:45px;overflow-y:clip;overflow-x:visible;transform:translate(11px,8px)}#cy div{position:absolute;left:-10px;top:0;width:90px;height:70px;background:#20a040}.ellipsis{position:absolute;left:20px;top:225px;width:90px;height:24px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transform:translateY(9px)}</style></head><body><h1>Clip boundary fixture</h1><div id=\"cx\"><div></div></div><div id=\"cy\"><div></div></div><div class=\"ellipsis\">Native text overflows this constrained row</div></body></html>";
                 }else if("/engine-svg".equals(path)){
@@ -1315,6 +1331,37 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                 waitForSurface(surface,"Native next results",15);
                 require(fixture.count("/html/search/entry?q=aurora&page=2")==1,"Actual next link retains path");
                 checkDarkAppearance(owner,null,"navigation-next");
+                navigateNative(owner,fixture.url("/post-form"),"Native POST search");
+                tapRenderedText(surface,"seed");
+                waitForUi("Native POST input focused",()->String.valueOf(reflectedField(activity,"lastTextInputState")).contains("\"editable\":true"));
+                onMainBounded(()->{
+                    android.view.inputmethod.InputConnection input=surface.onCreateInputConnection(new android.view.inputmethod.EditorInfo());
+                    require(input!=null&&input.setSelection(0,4)&&input.commitText("a b+c",1),"Native POST input edit");
+                });
+                waitForSurface(surface,"a b+c",8);
+                tapRenderedText(surface,"SearchPost"); // keyboard intentionally left open
+                waitForSurface(surface,"Native POST results",15);
+                require("POST application/x-www-form-urlencoded source=web+search&q=a+b%2Bc&go=yes".equals(fixture.posts.get("/post-search")),"Physical focus/POST body "+fixture.posts);
+                require(fixture.count("/wrong")==0&&fixture.count("/post-results")==1&&fixture.posts.get("/post-results")==null,"303 redirect became GET");
+                tapRenderedText(surface,"NextPost");
+                waitForSurface(surface,"Native POST next results",15);
+                require("POST application/x-www-form-urlencoded page=2".equals(fixture.posts.get("/post-next"))&&fixture.posts.get("/post-next").equals(fixture.posts.get("/post-next-final")),"307 keeps exact body");
+                navigateNative(owner,fixture.url("/post-form"),"Native POST search");
+                tapRenderedText(surface,"seed");
+                waitForUi("Native POST input focused again",()->String.valueOf(reflectedField(activity,"lastTextInputState")).contains("\"editable\":true"));
+                onMainBounded(()->{
+                    android.view.inputmethod.InputConnection input=surface.onCreateInputConnection(new android.view.inputmethod.EditorInfo());
+                    require(input!=null&&input.setSelection(0,4)&&input.commitText("second",1),"Native POST input second edit");
+                });
+                waitForSurface(surface,"second",8);
+                String postEnterPath=tapNativeImeDone()?"physical-ime-key":"native-editor-action";
+                if("native-editor-action".equals(postEnterPath))onMainBounded(()->{
+                    android.view.inputmethod.InputConnection input=surface.onCreateInputConnection(new android.view.inputmethod.EditorInfo());
+                    require(input!=null&&input.performEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_DONE),"Native POST editor action");
+                });
+                waitForSurface(surface,"Native POST results",15);
+                require("POST application/x-www-form-urlencoded source=web+search&q=second&go=yes".equals(fixture.posts.get("/post-search"))&&fixture.count("/post-search")==2,"Native POST Enter body");
+                phase("NATIVE_POST_FORM_OK physical focused tap, override/hidden encoding, 303/307, Next, "+postEnterPath);
             }
             submitNativeAddress(owner,fixture.url("/double//route"));
             if(baseline){

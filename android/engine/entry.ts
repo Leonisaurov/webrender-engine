@@ -819,8 +819,9 @@ let nativeDocumentGeneration = 0;
 const inspector = new AndroidInspector(() => activeEngine);
 let activeRecorder: CanvasRecorder | null = null;
 let lastNativeTapTarget: { tag: string; id: string } | null = null;
-let pendingNavigation: string | null = null;
-function setPendingNavigation(address:string|null):void{
+type NativePostNavigation = { method: 'POST'; url: string; body: string; initiator: string };
+let pendingNavigation: string | NativePostNavigation | null = null;
+function setPendingNavigation(address:string|NativePostNavigation|null):void{
   pendingNavigation=address;
   if(typeof nativeNavigationHint==='function'){
     try{nativeNavigationHint(Boolean(address));}catch{/* actual consume remains available */}
@@ -1018,6 +1019,12 @@ host.AuroraAndroid = Object.freeze({
         loadPhase = 'document network request or initial rendering';
         throw new Error(engine.loadError);
       }
+      if (engine.input) engine.input.nativeFormPost = request => {
+      if (activeEngine !== engine || disposingActivePage) return;
+      const url = resolveAndroidResourceUrl(request.url, engine.currentUrl);
+      if (!/^https?:\/\//i.test(url) || !/^https?:\/\//i.test(engine.currentUrl)) return;
+      setPendingNavigation({ method: 'POST', url, body: request.body, initiator: engine.currentUrl });
+    };
       engine.document?.addEventListener('mousedown', (event: any) => {
         const target = event?.target;
         lastNativeTapTarget = {
@@ -1258,7 +1265,7 @@ host.AuroraAndroid = Object.freeze({
   consumeNavigation(): string {
     const address = pendingNavigation;
     setPendingNavigation(null);
-    return address ?? '';
+    return typeof address === 'string' ? address : address === null ? '' : JSON.stringify(address);
   },
   textInputState(): string {
     return getTextInputState();

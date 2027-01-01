@@ -12,7 +12,10 @@ type ActiveTouchPoint = {
   radiusX: number; radiusY: number; rotationAngle: number; force: number;
 };
 
+export interface NativeFormPostRequest { url: string; body: string; }
+
 export class InputController {
+  nativeFormPost: ((request: NativeFormPostRequest) => void) | null = null;
   private static readonly MAX_GET_FORM_ENTRIES = 1024;
   private static readonly MAX_GET_FORM_URL_LENGTH = 65536;
   canvas: HTMLCanvasElement;
@@ -360,7 +363,7 @@ export class InputController {
             });
             const notPrevented = dispatchEvent(clickTarget, clickEv);
             if (notPrevented) {
-              this.defaultClickAction(clickTarget, p);
+              this.defaultClickAction(clickTarget, p, true);
             }
           }
         }
@@ -477,7 +480,7 @@ export class InputController {
         if (e.key === ' ' && focused && (focused.tagName === 'button' || (focused.tagName === 'input' && ['button', 'submit', 'reset'].includes(focused.type)))) {
           const clickEv = new EngineEvent('click', {});
           const ok = dispatchEvent(focused, clickEv);
-          if (ok) this.defaultClickAction(focused, { clientX: 0, clientY: 0, docX: 0, docY: 0 });
+          if (ok) this.defaultClickAction(focused, { clientX: 0, clientY: 0, docX: 0, docY: 0 }, true);
           e.preventDefault();
         }
       }
@@ -544,7 +547,7 @@ export class InputController {
           if (submitBtn) {
             const clickEv = new EngineEvent('click', {});
             const ok = dispatchEvent(submitBtn, clickEv);
-            if (ok) this.defaultClickAction(submitBtn, { clientX: 0, clientY: 0, docX: 0, docY: 0 });
+            if (ok) this.defaultClickAction(submitBtn, { clientX: 0, clientY: 0, docX: 0, docY: 0 }, true);
           }
         }
       }
@@ -578,7 +581,7 @@ export class InputController {
   }
 
   /** Acciones por defecto tras un click no prevenido. */
-  defaultClickAction(el: Element, p: { clientX: number; clientY: number; docX: number; docY: number }) {
+  defaultClickAction(el: Element, p: { clientX: number; clientY: number; docX: number; docY: number }, userInitiated = false) {
     const tag = el.tagName;
     if ((tag === 'video' || tag === 'audio') && el.hasAttribute('controls')) {
       const hit = this.hit(p);
@@ -638,7 +641,7 @@ export class InputController {
     if (tag === 'button' || (tag === 'input' && ['button', 'submit', 'reset'].includes(el.type))) {
       // submit/reset implícitos
       if (el.type === 'submit' || (tag === 'button' && (!el.getAttribute('type') || el.getAttribute('type') === 'submit'))) {
-        this.submitFormOf(el, el);
+        this.submitFormOf(el, el, { userInitiated });
       } else if (el.type === 'reset' || (tag === 'button' && el.getAttribute('type') === 'reset')) {
         const form = this.closestForm(el);
         if (form) {
@@ -717,7 +720,7 @@ export class InputController {
   private submitFormOf(
     el: Element,
     submitter: Element | null = null,
-    options: { dispatchSubmit?: boolean; validate?: boolean } = {},
+    options: { dispatchSubmit?: boolean; validate?: boolean; userInitiated?: boolean } = {},
   ) {
     const form = el.tagName === 'form' ? el : this.closestForm(el);
     if (!form) return;
@@ -742,11 +745,31 @@ export class InputController {
       if (!dispatchEvent(form, ev)) return;
     }
     const rawMethod = submitter?.hasAttribute('formmethod') ? submitter.getAttribute('formmethod') : form.getAttribute('method');
-    if ((rawMethod ?? 'get').trim().toLowerCase() !== 'get') return;
+    const method = (rawMethod ?? 'get').trim().toLowerCase();
+    if (method !== 'get' && (method !== 'post' || !options.userInitiated || !this.nativeFormPost)) return;
     const rawAction = submitter?.hasAttribute('formaction') ? submitter.getAttribute('formaction') : form.getAttribute('action');
     const action = rawAction ? this.engine.resources.resolveUrl(rawAction, this.engine.currentUrl) : this.engine.currentUrl;
+    if (method === 'post') {
+      const rawEnctype = submitter?.hasAttribute('formenctype') ? submitter.getAttribute('formenctype') : form.getAttribute('enctype');
+      const enctype = (rawEnctype || 'application/x-www-form-urlencoded').trim().toLowerCase();
+      if (enctype !== 'application/x-www-form-urlencoded') throw new Error('Native POST supports URL-encoded forms only');
+      const rawTarget = submitter?.hasAttribute('formtarget') ? submitter.getAttribute('formtarget') : form.getAttribute('target');
+      if (rawTarget && !['_self', '_top', '_parent'].includes(rawTarget.trim().toLowerCase())) throw new Error('Native POST does not open other browsing contexts');
+      if (this.formControls(form, 'input').some(control => control.type.toLowerCase() === 'file' && !this.isDisabledFormControl(control))) {
+        throw new Error('Native POST file controls are unsupported');
+      }
+    }
     const entries = this.formEntries(form, submitter);
-    if (!entries) return;
+    if (!entries) {
+      if (method === 'post') throw new Error('Native POST form entry budget exceeded');
+      return;
+    }
+    if (method === 'post') {
+      const body = this.encodeFormBody(entries, InputController.MAX_GET_FORM_URL_LENGTH);
+      if (body === null) throw new Error('Native POST body budget exceeded');
+      this.nativeFormPost!({ url: action || this.engine.currentUrl || '', body });
+      return;
+    }
     const target = this.appendFormQuery(action || this.engine.currentUrl || '', entries);
     if (target) this.engine.navigate(target);
   }
@@ -814,7 +837,12 @@ export class InputController {
     const queryAt = head.indexOf('?');
     const existing = queryAt < 0 ? '' : head.slice(queryAt + 1);
     const prefix = queryAt < 0 ? `${head}?` : `${head}${existing && !existing.endsWith('&') ? '&' : ''}`;
-    let totalLength = prefix.length + fragment.length;
+    const body = this.encodeFormBody(entries, InputController.MAX_GET_FORM_URL_LENGTH - prefix.length - fragment.length);
+    return body === null ? '' : `${prefix}${body}${fragment}`;
+  }
+
+  private encodeFormBody(entries: Array<[string, string]>, limit: number): string | null {
+    let totalLength = 0;
     const parts: string[] = [];
     for (const [name, value] of entries) {
       const encode = (input: string) => {
@@ -826,10 +854,10 @@ export class InputController {
       };
       const part = `${encode(name)}=${encode(value)}`;
       totalLength += part.length + (parts.length ? 1 : 0);
-      if (totalLength > InputController.MAX_GET_FORM_URL_LENGTH) return '';
+      if (totalLength > limit) return null;
       parts.push(part);
     }
-    return entries.length ? `${prefix}${parts.join('&')}${fragment}` : action;
+    return parts.join('&');
   }
 
   private resetForm(form: Element) {

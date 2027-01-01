@@ -31,6 +31,10 @@ final class AuroraNativePageLoader implements AutoCloseable {
         void onDisplayList(DisplayList displayList);
         void onError(String message);
         default void onNavigationRequested(String address) {}
+        default void onFormPostRequested(String address, String body, String initiator, long generation) {
+            onError("POST form navigation is unavailable in this view");
+        }
+        default void onFormResponseAddress(String address, long generation) {}
         default void onTextInputState(String json) {}
         default void onPageErrors(String json) {}
     }
@@ -92,6 +96,8 @@ final class AuroraNativePageLoader implements AutoCloseable {
             }, new ThreadPoolExecutor.AbortPolicy());
     private final AtomicBoolean closed = new AtomicBoolean(false);
     private final AtomicLong pageGeneration = new AtomicLong();
+    private long admittedPostGeneration = -1;
+    boolean isCurrentPage(long generation) {return !closed.get() && pageVisible && pageGeneration.get() == generation;}
     private final AtomicLong scrollFrameCount = new AtomicLong();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final Map<Integer, Choreographer.FrameCallback> pendingFrameCallbacks = new HashMap<>();
@@ -180,6 +186,14 @@ final class AuroraNativePageLoader implements AutoCloseable {
         loadPage(null, widthCssPx, heightCssPx, address, false, false, callback);
     }
 
+    void loadFormPost(String address, String body, String initiator, float width, float height, Callback callback) {
+        if (!isSafeHttpAddress(address) || !isSafeHttpAddress(initiator) || body == null || body.length() > 65536) {
+            callback.onError("Invalid browser form navigation");
+            return;
+        }
+        loadPage(null, width, height, address, false, false, callback, body, initiator);
+    }
+
     /** Local document text is rendered natively; luaOnly disables the page's JavaScript. */
     void loadHtml(String html, float widthCssPx, float heightCssPx, String url,
                   boolean luaOnly, Callback callback) {
@@ -192,6 +206,11 @@ final class AuroraNativePageLoader implements AutoCloseable {
 
     private void loadPage(String html, float widthCssPx, float heightCssPx, String url,
                           boolean bundledFixture, boolean luaOnly, Callback callback) {
+        loadPage(html, widthCssPx, heightCssPx, url, bundledFixture, luaOnly, callback, null, null);
+    }
+
+    private void loadPage(String html, float widthCssPx, float heightCssPx, String url,
+                          boolean bundledFixture, boolean luaOnly, Callback callback, String postBody, String initiator) {
         if (closed.get()) {
             callback.onError("Aurora bridge is closed");
             return;
@@ -222,10 +241,21 @@ final class AuroraNativePageLoader implements AutoCloseable {
                 ensureRuntimeLoaded();
                 applyPageVisibility();
                 String pageHtml = bundledFixture ? readAsset("fixtures/hello.html") : html;
+                String documentUrl = url;
+                if(postBody != null) {
+                    JSONObject response = new JSONObject(NativeQuickJsRuntime.requestBrowserForm(url, postBody, initiator));
+                    if (closed.get() || generation != pageGeneration.get()) return;
+                    int status = response.getInt("status");
+                    if (status < 200 || status >= 300) throw new IOException("HTTP " + status + " al cargar formulario");
+                    documentUrl = response.getString("url");
+                    pageHtml = response.getString("body");
+                    if (!isSafeHttpAddress(documentUrl)) throw new IOException("Invalid browser form response URL");
+                    callback.onFormResponseAddress(documentUrl, generation);
+                }
                 String htmlArgument = pageHtml == null ? "null" : JSONObject.quote(pageHtml);
                 String expression = "AuroraAndroid.load(" + htmlArgument + ","
                         + finiteJsNumber(widthCssPx) + "," + finiteJsNumber(heightCssPx) + ","
-                        + JSONObject.quote(url) + "," + luaOnly + ")";
+                        + JSONObject.quote(documentUrl) + "," + luaOnly + ")";
                 String json = runtime.evaluateAwaitingPromise(expression, "load.html.js", EVALUATION_BUDGET_MS);
                 if (dispatchPendingNavigation(callback)) return;
                 if (json == null || !json.trim().startsWith("[")) {
@@ -763,10 +793,7 @@ final class AuroraNativePageLoader implements AutoCloseable {
                     int separator = result == null ? -1 : result.indexOf('\n');
                     if (separator < 0) throw new IllegalStateException("Aurora tap returned an invalid response");
                     Object navigation = new org.json.JSONTokener(result.substring(0, separator)).nextValue();
-                    if (navigation instanceof String && !((String) navigation).isEmpty()) {
-                        callback.onNavigationRequested((String) navigation);
-                        return;
-                    }
+                    if (dispatchNavigation(navigation, callback, generation)) return;
                     String commands = result.substring(separator + 1);
                     if (!commands.trim().startsWith("[")) {
                         throw new IllegalStateException("Aurora tap returned no display-list array");
@@ -808,7 +835,30 @@ final class AuroraNativePageLoader implements AutoCloseable {
         String address = runtime.evaluate("AuroraAndroid.consumeNavigation()",
                 "android-consume-navigation.js", EVALUATION_BUDGET_MS);
         if (address == null || address.isEmpty() || "null".equals(address)) return false;
-        callback.onNavigationRequested(address);
+        Object navigation;
+        try {navigation = address.startsWith("{") ? new JSONObject(address) : address;}
+        catch (org.json.JSONException invalid) {callback.onError("Malformed browser navigation");return true;}
+        return dispatchNavigation(navigation, callback, pageGeneration.get());
+    }
+
+    private boolean dispatchNavigation(Object navigation, Callback callback, long generation) {
+        if (navigation instanceof String && !((String) navigation).isEmpty()) {
+            if (!closed.get() && generation == pageGeneration.get()) callback.onNavigationRequested((String) navigation);
+            return true;
+        }
+        if (!(navigation instanceof JSONObject)) return false;
+        JSONObject request = (JSONObject) navigation;
+        String address = request.optString("url", ""), initiator = request.optString("initiator", "");
+        Object body = request.opt("body");
+        if (!"POST".equals(request.optString("method")) || request.length() != 4 ||
+                !(body instanceof String) || ((String)body).length() > 65536 ||
+                !isSafeHttpAddress(address) || !isSafeHttpAddress(initiator)) {
+            callback.onError("Invalid structured browser form navigation");
+            return true;
+        }
+        if (!isCurrentPage(generation) || admittedPostGeneration == generation) return true;
+        admittedPostGeneration = generation;
+        callback.onFormPostRequested(address, (String)body, initiator, generation);
         return true;
     }
 
