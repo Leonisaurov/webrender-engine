@@ -1,0 +1,29 @@
+name: Original viewport-section geometry probe
+on:
+  push:
+    branches: [preview/modern-home-shape-probe]
+permissions:
+  contents: read
+jobs:
+  synthetic:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.5'
+      - run: bun install --frozen-lockfile
+      - run: |
+          set -eu
+          export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          node tests/pages-original-section-geometry.mjs artifacts/original-section
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: original-section-geometry
+          path: artifacts/original-section
