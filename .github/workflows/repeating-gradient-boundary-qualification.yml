@@ -1,7 +1,7 @@
 name: Repeating CSS gradient boundary qualification
 on:
   push:
-    branches: [preview/repeating-gradient-boundary-qualification, preview/css-compatibility-cumulative]
+    branches: [preview/repeating-gradient-boundary-qualification, preview/css-compatibility-cumulative, preview/linux-release-feed-qualification]
 permissions:
   contents: read
 jobs:
