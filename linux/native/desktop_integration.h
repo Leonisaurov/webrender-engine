@@ -1,11 +1,18 @@
 /* Optional user-owned desktop integration. The archive remains L6-compatible:
  * icon and desktop-entry generation are built into the native executable. */
-#define DESKTOP_ID "dev.aurora.Linux"
+#define DESKTOP_ID "io.github.leonisaurov.Aurora"
 #define DESKTOP_FILE DESKTOP_ID ".desktop"
-#define DESKTOP_ICON DESKTOP_ID ".svg"
+#define DESKTOP_ICON_NAME DESKTOP_ID "-web-v1"
+#define DESKTOP_ICON DESKTOP_ICON_NAME ".svg"
+#define DESKTOP_LEGACY_ID "dev.aurora.Linux"
+#define DESKTOP_LEGACY_FILE DESKTOP_LEGACY_ID ".desktop"
+#define DESKTOP_LEGACY_ICON DESKTOP_LEGACY_ID ".svg"
 #define DESKTOP_STATE "desktop-integration.ini"
-static const char desktop_logo[]=
+static const char desktop_legacy_logo[]=
 "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<svg version=\"1.1\" xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" x=\"0px\" y=\"0px\"\n\t viewBox=\"0 0 30 30\" style=\"enable-background:new 0 0 30 30;\" xml:space=\"preserve\">\n<defs>\n  <style type=\"text/css\">\n    .st194{fill:#2D2D2D;stroke:#FFFFFF;stroke-width:0.6317;stroke-miterlimit:10;}\n    .st23{fill:#FFFFFF;}\n\n    .z-breathe {\n      animation: breathe 2.5s ease-in-out infinite;\n    }\n\n    @keyframes breathe {\n      0%, 100% { opacity: 0.7; }\n      50% { opacity: 1; }\n    }\n  </style>\n</defs>\n\n<g>\n  <path class=\"st194\" d=\"M24.51,28.51H5.49c-2.21,0-4-1.79-4-4V5.49c0-2.21,1.79-4,4-4h19.03c2.21,0,4,1.79,4,4v19.03\n    C28.51,26.72,26.72,28.51,24.51,28.51z\"/>\n  <g class=\"z-breathe\">\n    <path class=\"st23\" d=\"M15.47,7.1l-1.3,1.85c-0.2,0.29-0.54,0.47-0.9,0.47h-7.1V7.09C6.16,7.1,15.47,7.1,15.47,7.1z\"/>\n    <polygon class=\"st23\" points=\"24.3,7.1 13.14,22.91 5.7,22.91 16.86,7.1\"/>\n    <path class=\"st23\" d=\"M14.53,22.91l1.31-1.86c0.2-0.29,0.54-0.47,0.9-0.47h7.09v2.33H14.53z\"/>\n  </g>\n</g>\n</svg>\n";
+/* Exact current Pages favicon, public/favicon.svg at 28212822. Verified
+ * against deployed index rel=icon and bytes in hosted qualification. */
+static const char desktop_logo[]="<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\" role=\"img\" aria-label=\"Aurora\">\n  <defs><linearGradient id=\"aurora\" x1=\"0\" y1=\"1\" x2=\"1\" y2=\"0\" gradientUnits=\"objectBoundingBox\"><stop stop-color=\"#63f4c6\"/><stop offset=\"0.55\" stop-color=\"#60baff\"/><stop offset=\"1\" stop-color=\"#b49bff\"/></linearGradient></defs>\n  <rect width=\"64\" height=\"64\" rx=\"13\" fill=\"#101527\"/>\n  <path d=\"M12 49 30 13c.9-1.8 3.1-1.8 4 0l18 36h-8l-5.5-11.5H25.5L20 49zm17-19h6l-3-6.5z\" fill=\"url(#aurora)\"/>\n  <path d=\"M22 49c10-9 20-10 29-5\" fill=\"none\" stroke=\"#d6ffd9\" stroke-width=\"2.6\" stroke-linecap=\"round\"/>\n</svg>\n";
 typedef struct DesktopIntegration {
     GtkWidget *window,*owner,*status,*path,*open_button,*install,*terminal,*remove,*skip;
     char *root,*bundle;
@@ -13,7 +20,7 @@ typedef struct DesktopIntegration {
     gboolean closing,evidence;
     guint bounds_source;
 } DesktopIntegration;
-typedef struct { gboolean decided,desktop; char*terminal; } DesktopState;
+typedef struct { gboolean decided,desktop,legacy_owned; gint desktop_revision; char*terminal; } DesktopState;
 static void desktop_state_clear(DesktopState*s){g_free(s->terminal);memset(s,0,sizeof(*s));}
 static gboolean desktop_owner_dir(int fd){
     struct stat s;return fd>=0&&!fstat(fd,&s)&&S_ISDIR(s.st_mode)&&s.st_uid==geteuid()&&!(s.st_mode&022);
@@ -34,11 +41,20 @@ static gboolean desktop_state_load(ManagedTxn*t,DesktopState*s,char**error){
     if(ok){s->decided=g_key_file_get_boolean(k,"Integration","decided",&e);ok=!e;}
     if(ok){s->desktop=g_key_file_get_boolean(k,"Integration","desktop",&e);ok=!e;}
     if(ok){s->terminal=g_key_file_get_string(k,"Integration","terminal",&e);ok=!e&&s->terminal&&strlen(s->terminal)<=4096&&(!*s->terminal||g_path_is_absolute(s->terminal));}
+    if(ok){
+        s->desktop_revision=s->desktop?1:0;s->legacy_owned=s->desktop;
+        if(g_key_file_has_key(k,"Integration","desktopRevision",NULL)){
+            s->desktop_revision=g_key_file_get_integer(k,"Integration","desktopRevision",&e);
+            ok=!e&&s->desktop_revision>=0&&s->desktop_revision<=2&&((s->desktop_revision>0)==s->desktop);
+        }
+        if(ok&&g_key_file_has_key(k,"Integration","legacyOwned",NULL)){s->legacy_owned=g_key_file_get_boolean(k,"Integration","legacyOwned",&e);ok=!e;}
+        if(ok&&s->desktop_revision==1&&!s->legacy_owned)ok=FALSE;
+    }
     g_key_file_unref(k);g_bytes_unref(b);g_clear_error(&e);
     if(!ok){desktop_state_clear(s);return managed_fail(error,"Configuración de integración inválida; no se modificó.");}return TRUE;
 }
 static gboolean desktop_state_save(ManagedTxn*t,const DesktopState*s,char**error){
-    GKeyFile*k=g_key_file_new();g_key_file_set_boolean(k,"Integration","decided",s->decided);g_key_file_set_boolean(k,"Integration","desktop",s->desktop);g_key_file_set_string(k,"Integration","terminal",s->terminal?s->terminal:"");
+    GKeyFile*k=g_key_file_new();g_key_file_set_boolean(k,"Integration","decided",s->decided);g_key_file_set_boolean(k,"Integration","desktop",s->desktop);g_key_file_set_string(k,"Integration","terminal",s->terminal?s->terminal:"");g_key_file_set_integer(k,"Integration","desktopRevision",s->desktop_revision);g_key_file_set_boolean(k,"Integration","legacyOwned",s->legacy_owned);
     gsize n;char*data=g_key_file_to_data(k,&n,NULL);g_key_file_unref(k);
     char*uuid=g_uuid_string_random(),*tmp=g_strdup_printf(".desktop-state-%s",uuid);g_free(uuid);
     gboolean ok=managed_write_file(t->root,tmp,(const guint8*)data,n,0600,error)&&!renameat(t->root,tmp,t->root,DESKTOP_STATE);
@@ -46,7 +62,7 @@ static gboolean desktop_state_save(ManagedTxn*t,const DesktopState*s,char**error
     else {unlinkat(t->root,tmp,0);managed_fail(error,"No se pudo guardar el estado de integración.");}
     g_free(tmp);g_free(data);return ok;
 }
-static char*desktop_entry(const char*root){
+static char*desktop_entry(const char*root,gboolean legacy){
     char*launcher=g_build_filename(root,"run.sh",NULL);
     GString*exec=g_string_new("\"");
     for(const char*p=launcher;*p;p++){
@@ -56,8 +72,10 @@ static char*desktop_entry(const char*root){
     g_string_append_c(exec,'"');g_free(launcher);
     GKeyFile*k=g_key_file_new();g_key_file_set_string(k,"Desktop Entry","Type","Application");g_key_file_set_string(k,"Desktop Entry","Name","Aurora");
     g_key_file_set_string(k,"Desktop Entry","GenericName","Web Browser");g_key_file_set_string(k,"Desktop Entry","Comment","Aurora native browser");
-    g_key_file_set_string(k,"Desktop Entry","Exec",exec->str);g_key_file_set_string(k,"Desktop Entry","Icon",DESKTOP_ID);
-    g_key_file_set_boolean(k,"Desktop Entry","Terminal",FALSE);g_key_file_set_boolean(k,"Desktop Entry","StartupNotify",FALSE);g_key_file_set_string(k,"Desktop Entry","StartupWMClass",DESKTOP_ID);
+    g_key_file_set_string(k,"Desktop Entry","Exec",exec->str);
+    char*data_dir=g_path_get_dirname(root),*icon=g_build_filename(data_dir,"icons","hicolor","scalable","apps",DESKTOP_ICON,NULL);g_free(data_dir);
+    g_key_file_set_string(k,"Desktop Entry","Icon",legacy?DESKTOP_LEGACY_ID:icon);g_free(icon);
+    g_key_file_set_boolean(k,"Desktop Entry","Terminal",FALSE);g_key_file_set_boolean(k,"Desktop Entry","StartupNotify",FALSE);g_key_file_set_string(k,"Desktop Entry","StartupWMClass",legacy?DESKTOP_LEGACY_ID:DESKTOP_ID);
     const char*categories[]={"Network","WebBrowser"};g_key_file_set_string_list(k,"Desktop Entry","Categories",categories,2);
     char*data=g_key_file_to_data(k,NULL,NULL);g_key_file_unref(k);g_string_free(exec,TRUE);return data;
 }
@@ -82,34 +100,62 @@ static gboolean desktop_dirs(const char*root,gboolean create,DesktopDirs*d,char*
     d->apps_path=g_build_filename(data,"applications",NULL);d->icon_path=g_build_filename(data,"icons","hicolor",NULL);g_free(data);
     if(d->apps<0||d->icons<0){desktop_dirs_close(d);return managed_fail(error,"No se pudieron abrir los directorios XDG propios.");}return TRUE;
 }
+static void desktop_cache_done(GPid pid,gint status,gpointer opaque){
+    char*program=opaque;GError*e=NULL;gboolean ok=g_spawn_check_wait_status(status,&e);
+    if(program){g_print("DESKTOP_CACHE_FINISHED program=%s ok=%d\n",program,ok);fflush(stdout);}
+    g_clear_error(&e);g_free(program);g_spawn_close_pid(pid);
+}
 static void desktop_cache(const DesktopDirs*d,gboolean evidence){
     const char*programs[]={"/usr/bin/update-desktop-database","/usr/bin/gtk-update-icon-cache"};
     for(int i=0;i<2;i++){
         struct stat s;if(stat(programs[i],&s)||!S_ISREG(s.st_mode)||s.st_uid||s.st_mode&022||!(s.st_mode&0111))continue;
         char*args0[]={(char*)programs[i],d->apps_path,NULL};
         char*args1[]={(char*)programs[i],"-f","-t",d->icon_path,NULL};
-        GError*e=NULL;gboolean ok=g_spawn_async(NULL,i?args1:args0,NULL,G_SPAWN_STDOUT_TO_DEV_NULL|G_SPAWN_STDERR_TO_DEV_NULL,NULL,NULL,NULL,&e);
+        GError*e=NULL;GPid pid=0;gboolean ok=g_spawn_async(NULL,i?args1:args0,NULL,G_SPAWN_DO_NOT_REAP_CHILD|G_SPAWN_STDOUT_TO_DEV_NULL|G_SPAWN_STDERR_TO_DEV_NULL,NULL,NULL,&pid,&e);
+        if(ok)g_child_watch_add(pid,desktop_cache_done,evidence?g_strdup(programs[i]):NULL);
         if(evidence){g_print("DESKTOP_CACHE program=%s invoked=%d\n",programs[i],ok);fflush(stdout);}g_clear_error(&e);
     }
 }
+static void desktop_refresh_window_icon(DesktopIntegration*u){
+    GtkRoot*root=gtk_widget_get_root(u->owner);
+    if(GTK_IS_WINDOW(root))gtk_window_set_icon_name(GTK_WINDOW(root),DESKTOP_ICON_NAME);
+    GtkIconTheme*theme=gtk_icon_theme_get_for_display(gtk_widget_get_display(u->owner));
+    if(theme){char*data=g_path_get_dirname(u->root),*icons=g_build_filename(data,"icons",NULL);gtk_icon_theme_add_search_path(theme,icons);g_free(icons);g_free(data);
+        if(u->evidence){g_print("DESKTOP_ICON_THEME name=%s available=%d\n",DESKTOP_ICON_NAME,gtk_icon_theme_has_icon(theme,DESKTOP_ICON_NAME));fflush(stdout);}}
+}
 static gboolean desktop_install(DesktopIntegration*u,char**error){
     ManagedTxn t;if(!managed_txn_open(&t,u->root,FALSE,error))return FALSE;
-    DesktopState s;gboolean ok=FALSE;DesktopDirs d;char*entry=NULL;
+    DesktopState s;gboolean ok=FALSE;DesktopDirs d;char*entry=NULL,*legacy=NULL;
     if(!desktop_state_load(&t,&s,error))goto done;
     if(!managed_launcher_ready(&t,error)||!desktop_dirs(u->root,TRUE,&d,error))goto clear;
-    entry=desktop_entry(u->root);
-    int icon=desktop_file_state(d.icons,DESKTOP_ICON,desktop_logo,s.desktop),app=desktop_file_state(d.apps,DESKTOP_FILE,entry,s.desktop);
-    gboolean new_icon=FALSE,new_app=FALSE;
+    entry=desktop_entry(u->root,FALSE);legacy=desktop_entry(u->root,TRUE);
+    gboolean new_owned=s.desktop&&s.desktop_revision==2;
+    int icon=desktop_file_state(d.icons,DESKTOP_ICON,desktop_logo,new_owned),app=desktop_file_state(d.apps,DESKTOP_FILE,entry,new_owned);
+    int old_icon=0,old_app=0;gboolean new_icon=FALSE,new_app=FALSE;
+    if(s.legacy_owned){
+        old_icon=desktop_file_state(d.icons,DESKTOP_LEGACY_ICON,desktop_legacy_logo,TRUE);
+        old_app=desktop_file_state(d.apps,DESKTOP_LEGACY_FILE,legacy,TRUE);
+        if(old_icon<0||old_app<0){managed_fail(error,"La integración anterior cambió; se conservó sin modificar.");goto dirs;}
+    }
     if(icon<0||app<0){managed_fail(error,"Ya existe un archivo de escritorio o icono ajeno. No se sobrescribió.");goto dirs;}
     if(!icon){new_icon=managed_write_file(d.icons,DESKTOP_ICON,(const guint8*)desktop_logo,strlen(desktop_logo),0644,error);if(!new_icon)goto dirs;}
     if(!app){new_app=managed_write_file(d.apps,DESKTOP_FILE,(const guint8*)entry,strlen(entry),0644,error);if(!new_app)goto rollback;}
-    s.desktop=TRUE;s.decided=TRUE;
+    s.desktop=TRUE;s.decided=TRUE;s.desktop_revision=2;
+    /* Record both owners before removing old exact files. If interrupted,
+     * the next explicit repair or startup resumes only verified cleanup. */
     if(!desktop_state_save(&t,&s,error))goto rollback;
-    fsync(d.icons);fsync(d.apps);desktop_cache(&d,u->evidence);ok=TRUE;goto dirs;
+    if(s.legacy_owned){
+        if((old_app==1&&(desktop_file_state(d.apps,DESKTOP_LEGACY_FILE,legacy,TRUE)!=1||unlinkat(d.apps,DESKTOP_LEGACY_FILE,0)))||
+           (old_icon==1&&(desktop_file_state(d.icons,DESKTOP_LEGACY_ICON,desktop_legacy_logo,TRUE)!=1||unlinkat(d.icons,DESKTOP_LEGACY_ICON,0)))){
+            managed_fail(error,"La nueva integración es válida; no se retiraron todos los archivos anteriores.");goto dirs;
+        }
+        s.legacy_owned=FALSE;if(!desktop_state_save(&t,&s,error))goto dirs;
+    }
+    fsync(d.icons);fsync(d.apps);desktop_cache(&d,u->evidence);desktop_refresh_window_icon(u);ok=TRUE;goto dirs;
 rollback:
     if(new_app&&desktop_file_state(d.apps,DESKTOP_FILE,entry,TRUE)==1)unlinkat(d.apps,DESKTOP_FILE,0);
     if(new_icon&&desktop_file_state(d.icons,DESKTOP_ICON,desktop_logo,TRUE)==1)unlinkat(d.icons,DESKTOP_ICON,0);
-dirs:desktop_dirs_close(&d);g_free(entry);
+dirs:desktop_dirs_close(&d);g_free(entry);g_free(legacy);
 clear:desktop_state_clear(&s);
 done:managed_txn_close(&t);return ok;
 }
@@ -162,23 +208,25 @@ static gboolean desktop_remove(DesktopIntegration*u,char**error){
     ManagedTxn t;if(!managed_txn_open(&t,u->root,FALSE,error))return FALSE;
     DesktopState s;gboolean ok=FALSE;
     if(!desktop_state_load(&t,&s,error))goto done;
-    /* Check all recorded files first; refuse changed content, never unlink it. */
-    DesktopDirs d={.apps=-1,.icons=-1};char*entry=NULL,*canonical=NULL,*target=NULL;int bin=-1,app=0,icon=0,link=0;
-    if(s.desktop){
+    DesktopDirs d={.apps=-1,.icons=-1};char*entry=NULL,*legacy=NULL,*canonical=NULL,*target=NULL;int bin=-1,app=0,icon=0,old_app=0,old_icon=0,link=0;
+    if(s.desktop||s.legacy_owned){
         if(!desktop_dirs(u->root,FALSE,&d,error))goto cleanup;
-        entry=desktop_entry(u->root);app=desktop_file_state(d.apps,DESKTOP_FILE,entry,TRUE);icon=desktop_file_state(d.icons,DESKTOP_ICON,desktop_logo,TRUE);
-        if(app<0||icon<0){managed_fail(error,"Un archivo registrado cambió; se conservó.");goto cleanup;}
+        if(s.desktop_revision==2){entry=desktop_entry(u->root,FALSE);app=desktop_file_state(d.apps,DESKTOP_FILE,entry,TRUE);icon=desktop_file_state(d.icons,DESKTOP_ICON,desktop_logo,TRUE);}
+        if(s.legacy_owned){legacy=desktop_entry(u->root,TRUE);old_app=desktop_file_state(d.apps,DESKTOP_LEGACY_FILE,legacy,TRUE);old_icon=desktop_file_state(d.icons,DESKTOP_LEGACY_ICON,desktop_legacy_logo,TRUE);}
+        if(app<0||icon<0||old_app<0||old_icon<0){managed_fail(error,"Un archivo registrado cambió; se conservó.");goto cleanup;}
     }
     if(s.terminal&&*s.terminal){
         bin=desktop_bin(s.terminal,FALSE,&canonical,error);if(bin<0||strcmp(canonical,s.terminal))goto cleanup;
         target=g_build_filename(u->root,"run.sh",NULL);link=desktop_link_state(bin,target,TRUE);
         if(link<0){managed_fail(error,"El enlace registrado cambió; se conservó.");goto cleanup;}
     }
-    if((app==1&&unlinkat(d.apps,DESKTOP_FILE,0))||(icon==1&&unlinkat(d.icons,DESKTOP_ICON,0))||(link==1&&unlinkat(bin,"aurora",0))){managed_fail(error,"No se pudieron quitar todos los archivos registrados.");goto cleanup;}
-    if(s.desktop)desktop_cache(&d,u->evidence);
-    s.desktop=FALSE;s.decided=TRUE;g_clear_pointer(&s.terminal,g_free);
+    if((app==1&&unlinkat(d.apps,DESKTOP_FILE,0))||(icon==1&&unlinkat(d.icons,DESKTOP_ICON,0))||
+       (old_app==1&&unlinkat(d.apps,DESKTOP_LEGACY_FILE,0))||(old_icon==1&&unlinkat(d.icons,DESKTOP_LEGACY_ICON,0))||
+       (link==1&&unlinkat(bin,"aurora",0))){managed_fail(error,"No se pudieron quitar todos los archivos registrados.");goto cleanup;}
+    if(s.desktop||s.legacy_owned)desktop_cache(&d,u->evidence);
+    s.desktop=FALSE;s.desktop_revision=0;s.legacy_owned=FALSE;s.decided=TRUE;g_clear_pointer(&s.terminal,g_free);
     ok=desktop_state_save(&t,&s,error);
-cleanup:if(bin>=0)close(bin);if(d.apps>=0||d.icons>=0)desktop_dirs_close(&d);g_free(entry);g_free(canonical);g_free(target);desktop_state_clear(&s);
+cleanup:if(bin>=0)close(bin);if(d.apps>=0||d.icons>=0)desktop_dirs_close(&d);g_free(entry);g_free(legacy);g_free(canonical);g_free(target);desktop_state_clear(&s);
 done:managed_txn_close(&t);return ok;
 }
 static gboolean desktop_skip(DesktopIntegration*u,char**error){
@@ -204,9 +252,16 @@ static gboolean desktop_bounds(gpointer opaque){
 static void desktop_open(DesktopIntegration*u,gboolean automatic){
     gint64 current=managed_active(u->root,NULL);
     if(current!=AURORA_LINUX_VERSION_CODE||!managed_running_path(u->root,u->bundle,current))return;
+    char*migration_error=NULL;
     if(automatic){
         ManagedTxn t;char*e=NULL;if(!managed_txn_open(&t,u->root,FALSE,&e)){g_free(e);return;}
-        DesktopState s;gboolean ok=desktop_state_load(&t,&s,&e),decided=ok&&s.decided;if(ok)desktop_state_clear(&s);managed_txn_close(&t);g_free(e);if(!ok||decided)return;
+        DesktopState s;gboolean ok=desktop_state_load(&t,&s,&e),decided=ok&&s.decided,needs_migration=ok&&s.desktop&&(s.desktop_revision==1||s.legacy_owned);
+        if(ok)desktop_state_clear(&s);managed_txn_close(&t);g_free(e);if(!ok)return;
+        if(needs_migration){
+            gboolean migrated=desktop_install(u,&migration_error);
+            if(u->evidence){g_print("DESKTOP_MIGRATION ok=%d detail=%s\n",migrated,migration_error?migration_error:"-");fflush(stdout);}
+            if(migrated){g_free(migration_error);return;}
+        }else if(decided)return;
     }
     if(!u->window){
         u->window=gtk_window_new();gtk_window_set_title(GTK_WINDOW(u->window),"Aurora — Integración de escritorio");gtk_window_set_default_size(GTK_WINDOW(u->window),460,320);
@@ -222,6 +277,7 @@ static void desktop_open(DesktopIntegration*u,gboolean automatic){
         GtkWidget*skip=u->skip=gtk_button_new_with_label("Omitir / cerrar");gtk_box_append(GTK_BOX(box),skip);g_signal_connect(skip,"clicked",G_CALLBACK(desktop_skip_clicked),u);
         gtk_window_set_child(GTK_WINDOW(u->window),box);g_signal_connect(u->window,"close-request",G_CALLBACK(desktop_close),u);
     }
+    if(migration_error){gtk_label_set_text(GTK_LABEL(u->status),migration_error);g_free(migration_error);}
     gtk_window_present(GTK_WINDOW(u->window));if(u->evidence){g_print("DESKTOP_PROMPT mode=%s\n",automatic?"automatic":"manual");fflush(stdout);if(u->bounds_source)g_source_remove(u->bounds_source);u->bounds_source=g_timeout_add(150,desktop_bounds,u);}
 }
 static void desktop_open_clicked(GtkButton*b,gpointer opaque){(void)b;desktop_open(opaque,FALSE);}

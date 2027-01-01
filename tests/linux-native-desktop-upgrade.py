@@ -4,7 +4,7 @@ The local TLS endpoint never contacts public servers or installs system files.""
 import os,sys,ssl,subprocess,time,re,json,threading,tarfile,io,gzip,hashlib,shutil,fcntl,signal
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
-old,oldbundle,nextbin,bundle,out=map(lambda p:Path(p).resolve(),sys.argv[1:6]);oldsource,source=sys.argv[6:8]
+old,oldbundle,nextbin,bundle,out=map(lambda p:Path(p).resolve(),sys.argv[1:6]);oldsource,source=sys.argv[6:8];favicon=Path(sys.argv[8]).resolve()
 out.mkdir(parents=True,exist_ok=True)
 def sha(b):return hashlib.sha256(b).hexdigest()
 def version(p):
@@ -12,7 +12,7 @@ def version(p):
     m=re.fullmatch(r'Aurora Linux ([\d.]+) versionCode=(\d+) arch=x86_64 source=([a-f0-9]{40})',s)
     assert m,s
     return int(m[2]),m[1],m[3]
-code,name,actualold=version(old);new,newname,actualnew=version(nextbin);assert code==6 and new==7 and oldsource!=source and actualold==oldsource and actualnew==source
+code,name,actualold=version(old);new,newname,actualnew=version(nextbin);assert code==7 and new==8 and oldsource!=source and actualold==oldsource and actualnew==source
 def package(binary):
     files={'aurora-browser':binary.read_bytes(),'aurora-engine.js':(oldbundle if binary==old else bundle).read_bytes(),'SOURCE_SHA':(version(binary)[2]+'\n').encode(),'README.txt':b'Local managed fixture\n','run.sh':b'#!/bin/sh\nexit 99\n'}
     files['SHA256SUMS']=''.join(f'{sha(v)}  {k}\n' for k,v in sorted(files.items())).encode()
@@ -100,70 +100,84 @@ def launch(managed=False):
     processes.append(p);return p
 def shot(n):subprocess.run(['import','-window','root',str(out/(n+'.png'))],check=True,timeout=10)
 report={}
-try:
-    p=launch();draw(code);result('new');assert not any(x['path']==archive_path for x in hits)
-    click('UPDATE_MANAGE_BOUNDS');result('installed');current(code);assert not any(x['path']==archive_path for x in hits)
-    assert all((loose/k).read_bytes()==v for k,v in oldfiles.items())
-    shot('managed-bootstrap');off=len(read());click('UPDATE_RESTART_BOUNDS');wait('MANAGED_RESTART_LAUNCHED',off);draw(code,off);result('new',off);p.wait(timeout=10)
-    mode='corrupt';off=len(read());click('UPDATE_CHECK_BOUNDS');result('new',off);off=len(read());click('UPDATE_INSTALL_BOUNDS');result('managed-error',off);current(code);report['crossSourceCorrupt']='rejected'
-    mode='valid';off=len(read());click('UPDATE_CHECK_BOUNDS');result('new',off);off=len(read());click('UPDATE_INSTALL_BOUNDS');result('installed',off);current(new)
-    assert os.readlink(root/'previous')==f'releases/{code}';assert 'confirmed=1' in (root/f'releases/{code}/release.meta').read_text()
-    assert not re.search(r'BROWSER_IDENTITY AURORA-LINUX-ID-V1\|'+str(new)+r'\|',read())
-    shot('installed-restart-pending');off=len(read());click('UPDATE_RESTART_BOUNDS');wait('MANAGED_RESTART_LAUNCHED',off);draw(new,off);result('current',off);shot('updated-window')
-    wait('DESKTOP_PROMPT mode=automatic',off)
-    desktopfile=data/'applications'/'dev.aurora.Linux.desktop';icon=data/'icons'/'hicolor'/'scalable'/'apps'/'dev.aurora.Linux.svg';default_bin=home/'.local'/'bin'
-    assert not desktopfile.exists() and not icon.exists() and not default_bin.exists()
-    def dw():return xd('search','--onlyvisible','--name','^Aurora — Integración de escritorio$').splitlines()[-1]
-    def dc(tag):
-        wait(tag+r' (-?\d+) (-?\d+) (\d+) (\d+)');time.sleep(.15)
-        m=list(re.finditer(tag+r' (-?\d+) (-?\d+) (\d+) (\d+)',read()))[-1];x,y,w,h=map(int,m.groups());wid=dw()
-        xd('mousemove','--window',wid,x+w//2,y+h//2,'click',1)
-    def action(tag,kind,ok):
-        offset=len(read());dc(tag);return wait(r'DESKTOP_RESULT action='+kind+r' ok='+str(int(ok))+r' message=([^\n]+)',offset)
-    shot('desktop-first-consent')
-    action('DESKTOP_SKIP_BOUNDS','skip',True);assert not desktopfile.exists()
+def dw():return xd('search','--onlyvisible','--name','^Aurora — Integración de escritorio$').splitlines()[-1]
+def dc(tag):
+    wait(tag+r' (-?\d+) (-?\d+) (\d+) (\d+)');time.sleep(.15)
+    m=list(re.finditer(tag+r' (-?\d+) (-?\d+) (\d+) (\d+)',read()))[-1];x,y,w,h=map(int,m.groups());wid=dw()
+    xd('mousemove','--window',wid,x+w//2,y+h//2,'click',1)
+def action(tag,kind,ok):
+    offset=len(read());dc(tag);return wait(r'DESKTOP_RESULT action='+kind+r' ok='+str(int(ok))+r' message=([^\n]+)',offset)
+def close_browser():
     xd('windowfocus','--sync',window());xd('key','ctrl+q');time.sleep(.5)
-    off=len(read());p=launch(managed=True);draw(new,off);result('current',off);time.sleep(1.3)
-    assert 'DESKTOP_PROMPT mode=automatic' not in read()[off:],'prompt repeated after skip'
-    # Explicit Settings/Versiones entry opens the optional dialog again.
-    off=len(read());open_panel();result('current',off);click('UPDATE_DESKTOP_BOUNDS');wait('DESKTOP_PROMPT mode=manual',off)
-    desktopfile.parent.mkdir(parents=True,exist_ok=True);desktopfile.write_text('Unrelated fixture\n')
-    action('DESKTOP_INSTALL_BOUNDS','desktop',False);assert desktopfile.read_text()=='Unrelated fixture\n';desktopfile.unlink()
-    action('DESKTOP_INSTALL_BOUNDS','desktop',True);assert desktopfile.is_file() and icon.is_file()
-    assert icon.read_bytes()==Path('public/logo.svg').read_bytes()
-    subprocess.run(['desktop-file-validate',str(desktopfile)],check=True)
+def check_entry(path,icon,expected_id):
     import configparser,shlex
-    cfg=configparser.ConfigParser(interpolation=None);cfg.read(desktopfile);entry=cfg['Desktop Entry']
-    assert entry['Name']=='Aurora' and entry['Icon']=='dev.aurora.Linux' and entry['Terminal']=='false' and entry['Categories']=='Network;WebBrowser;'
-    # Gtk's canonical key-file parser escapes backslashes before Exec parsing.
-    cmd=shlex.split(entry['Exec'].replace('\\\\','\\').replace('%%','%'))
-    assert cmd==[str(root/'run.sh')],cmd
+    subprocess.run(['desktop-file-validate',str(path)],check=True)
+    cfg=configparser.ConfigParser(interpolation=None);cfg.read(path);entry=cfg['Desktop Entry']
+    assert entry['Name']=='Aurora' and entry['Icon']==str(icon) and entry['Terminal']=='false' and entry['Categories']=='Network;WebBrowser;'
+    assert entry['StartupWMClass']==expected_id
+    cmd=shlex.split(entry['Exec'].replace('\\\\','\\').replace('%%','%'));assert cmd==[str(root/'run.sh')],cmd
     assert version(Path(cmd[0]))==(new,newname,source)
-    original=desktopfile.read_bytes();action('DESKTOP_INSTALL_BOUNDS','desktop',True);assert desktopfile.read_bytes()==original
-    desktopfile.unlink();action('DESKTOP_INSTALL_BOUNDS','desktop',True);assert desktopfile.read_bytes()==original
-    # Actual terminal link points at stable launch script and works as command.
-    m=action('DESKTOP_TERMINAL_BOUNDS','terminal',True)
-    assert os.readlink(default_bin/'aurora')==str(root/'run.sh') and version(default_bin/'aurora')==(new,newname,source)
-    assert 'PATH' in m[1]
-    shot('desktop-installed')
-    action('DESKTOP_REMOVE_BOUNDS','remove',True);assert not desktopfile.exists() and not icon.exists() and not (default_bin/'aurora').exists();current(new)
-    custom=out/'custom prefix'/'bin';custom.mkdir(parents=True)
-    dc('DESKTOP_PATH_BOUNDS');xd('key','ctrl+a');xd('type',str(custom))
-    (custom/'aurora').write_text('unrelated command')
-    action('DESKTOP_TERMINAL_BOUNDS','terminal',False);assert (custom/'aurora').read_text()=='unrelated command';(custom/'aurora').unlink()
-    action('DESKTOP_TERMINAL_BOUNDS','terminal',True);assert os.readlink(custom/'aurora')==str(root/'run.sh');assert version(custom/'aurora')==(new,newname,source)
-    action('DESKTOP_TERMINAL_BOUNDS','terminal',True)
-    (custom/'aurora').unlink();(custom/'aurora').symlink_to('/usr/bin/false')
-    action('DESKTOP_REMOVE_BOUNDS','remove',False);assert os.readlink(custom/'aurora')=='/usr/bin/false'
-    (custom/'aurora').unlink();(custom/'aurora').symlink_to(root/'run.sh')
-    action('DESKTOP_REMOVE_BOUNDS','remove',True);assert not (custom/'aurora').exists()
+    return cmd
+def scenario(label,collision=False):
+    global data,root,env,ev,mode
+    data=out/(label+' data space %');root=data/'aurora-linux';env=dict(os.environ,XDG_DATA_HOME=str(data),HOME=str(home));ev=out/('evidence-'+label);ev.mkdir()
+    mode='valid';off=len(read()) if log.exists() else 0
+    p=launch();draw(code,off);result('new',off);before=len(hits)
+    click('UPDATE_MANAGE_BOUNDS');result('installed',off);current(code)
+    assert not any(x['path']==archive_path for x in hits[before:])
+    assert all((loose/k).read_bytes()==v for k,v in oldfiles.items())
+    off=len(read());click('UPDATE_RESTART_BOUNDS');wait('MANAGED_RESTART_LAUNCHED',off);draw(code,off);result('new',off);p.wait(timeout=10)
+    wait('DESKTOP_PROMPT mode=automatic',off)
+    oldfile=data/'applications'/'dev.aurora.Linux.desktop';oldicon=data/'icons'/'hicolor'/'scalable'/'apps'/'dev.aurora.Linux.svg'
+    newfile=data/'applications'/'io.github.leonisaurov.Aurora.desktop';newicon=data/'icons'/'hicolor'/'scalable'/'apps'/'io.github.leonisaurov.Aurora-web-v1.svg'
+    assert not oldfile.exists() and not newfile.exists()
+    action('DESKTOP_INSTALL_BOUNDS','desktop',True);legacy_file=oldfile.read_bytes();legacy_icon=oldicon.read_bytes()
+    assert legacy_icon==Path('public/logo.svg').read_bytes() and legacy_icon!=favicon.read_bytes()
+    shot(label+'-actual-l7-desktop')
+    custom=out/(label+' custom prefix')/'bin';custom.mkdir(parents=True)
+    dc('DESKTOP_PATH_BOUNDS');xd('key','ctrl+a');xd('type',str(custom));action('DESKTOP_TERMINAL_BOUNDS','terminal',True)
+    assert version(custom/'aurora')==(code,name,oldsource);target=os.readlink(custom/'aurora')
     action('DESKTOP_SKIP_BOUNDS','skip',True)
-    report.update(desktop='validated',desktopExec=cmd[0],iconSha256=sha(Path('public/logo.svg').read_bytes()),desktopCollision='preserved',terminalCollision='preserved',changedLink='preserved',promptSkip='not-repeated',defaultLink='launched',customLink='launched',repair='verified',oldSource=oldsource)
-    xd('windowfocus','--sync',window());xd('key','ctrl+q');time.sleep(.5)
-    subprocess.run([str(root/'run.sh'),'--rollback'],check=True);current(code);report['rollback']='verified'
+    zetafile=data/'applications'/'Zetacode.desktop';zetaicon=oldicon.parent/'zetacode.svg'
+    zetafile.write_text('Unrelated Zetacode launcher fixture\n');zetaicon.write_text('Unrelated Zetacode icon fixture\n')
+    if collision:newfile.write_text('Unrelated new-ID collision fixture\n')
+    if collision:
+        mode='corrupt';off=len(read());open_panel();result('new',off);off=len(read());click('UPDATE_INSTALL_BOUNDS');result('managed-error',off);current(code);report['crossRevisionCorruption']='rejected'
+    mode='valid';off=len(read());open_panel();result('new',off);off=len(read());click('UPDATE_INSTALL_BOUNDS');result('installed',off);current(new)
+    assert os.readlink(root/'previous')==f'releases/{code}'
+    assert not re.search(r'BROWSER_IDENTITY AURORA-LINUX-ID-V1\|'+str(new)+r'\|',read()[off:]),'new browser booted before restart'
+    off=len(read());click('UPDATE_RESTART_BOUNDS');wait('MANAGED_RESTART_LAUNCHED',off);draw(new,off);result('current',off)
+    if collision:
+        wait('DESKTOP_MIGRATION ok=0',off);wait('DESKTOP_PROMPT mode=automatic',off)
+        assert newfile.read_text()=='Unrelated new-ID collision fixture\n' and oldfile.read_bytes()==legacy_file and oldicon.read_bytes()==legacy_icon
+        shot(label+'-collision-preserved');newfile.unlink()
+        action('DESKTOP_INSTALL_BOUNDS','desktop',True);action('DESKTOP_SKIP_BOUNDS','skip',True);report['collision']='preserved and explicitly repaired'
+    else:
+        wait('DESKTOP_MIGRATION ok=1',off)
+        assert 'DESKTOP_PROMPT mode=automatic' not in read()[off:],'already-consented migration prompted again'
+        report['automaticMigration']='verified'
+    assert newfile.is_file() and newicon.read_bytes()==favicon.read_bytes()
+    assert not oldfile.exists() and not oldicon.exists()
+    assert zetafile.read_text()=='Unrelated Zetacode launcher fixture\n' and zetaicon.read_text()=='Unrelated Zetacode icon fixture\n'
+    assert os.readlink(custom/'aurora')==target and version(custom/'aurora')==(new,newname,source)
+    cmd=check_entry(newfile,newicon,'io.github.leonisaurov.Aurora')
+    identity=subprocess.check_output(['xprop','-id',window(),'WM_CLASS'],text=True);assert 'io.github.leonisaurov.Aurora'.lower() in identity.lower(),identity
+    (out/(label+'-wm-class.txt')).write_text(identity)
+    wait('DESKTOP_ICON_THEME name=io.github.leonisaurov.Aurora-web-v1 available=1',off)
+    wait(r'DESKTOP_CACHE_FINISHED program=/usr/bin/update-desktop-database ok=1',off)
+    wait(r'DESKTOP_CACHE_FINISHED program=/usr/bin/gtk-update-icon-cache ok=1',off)
+    subprocess.run(['rsvg-convert','-w','128','-h','128','-o',str(out/(label+'-installed-icon.png')),str(newicon)],check=True)
+    shot(label+'-actual-l8-window')
+    state=(root/'desktop-integration.ini').read_text();assert 'desktopRevision=2' in state and 'legacyOwned=false' in state and str(custom) in state
+    report[label]={'oldIconSha256':sha(legacy_icon),'newIconSha256':sha(newicon.read_bytes()),'desktopExec':cmd[0],'wmClass':identity.strip(),'terminalPreserved':True,'foreignPreserved':True,'cacheCommandsCompleted':True}
+    close_browser();subprocess.run([str(root/'run.sh'),'--rollback'],check=True);current(code)
+    assert version(custom/'aurora')==(code,name,oldsource) and newicon.read_bytes()==favicon.read_bytes()
+try:
+    scenario('normal')
+    scenario('collision',True)
     assert all(x['cookie'] is None and x['authorization'] is None for x in hits)
-    report.update(old=code,new=new,source=source,archiveSha256=sha(valid),archiveBytes=len(valid),hits=hits)
-    (out/'managed-results.json').write_text(json.dumps(report,indent=2)+'\n');print('L6_TO_L7_DESKTOP_UPGRADE_PASS',json.dumps(report),flush=True)
+    report.update(old=code,new=new,oldSource=oldsource,source=source,webFaviconSha256=sha(favicon.read_bytes()),archiveSha256=sha(valid),archiveBytes=len(valid),hits=hits,rollback='verified')
+    (out/'managed-results.json').write_text(json.dumps(report,indent=2)+'\n');print('L7_TO_L8_WEB_FAVICON_MIGRATION_PASS',json.dumps(report),flush=True)
 finally:
     release.set()
     for p in processes:

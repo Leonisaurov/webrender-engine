@@ -502,8 +502,8 @@ int main(int argc,char**argv){
     App a={.bundle=bundle,.evidence=evidence,.smoke=smoke,.w=640,.h=400,.mx=300,.my=200,.started_us=started_us};
     if(a.evidence)g_print("BROWSER_IDENTITY %s\n",AURORA_BINARY_IDENTITY);
     if(a.evidence&&g_mkdir_with_parents(a.evidence,0700)){g_free(bundle);return 2;}
-    if(curl_global_init(CURL_GLOBAL_DEFAULT)!=CURLE_OK){g_free(bundle);return 2;}g_set_prgname(DESKTOP_ID);gtk_init();setlocale(LC_NUMERIC,"C");a.queue=g_async_queue_new();a.loop=g_main_loop_new(NULL,FALSE);
-    style_chrome();a.window=gtk_window_new();gtk_window_set_icon_name(GTK_WINDOW(a.window),DESKTOP_ID);gtk_widget_add_css_class(a.window,"aurora-window");gtk_window_set_title(GTK_WINDOW(a.window),"Aurora — Loading");
+    if(curl_global_init(CURL_GLOBAL_DEFAULT)!=CURLE_OK){g_free(bundle);return 2;}g_set_prgname(DESKTOP_ID);g_set_application_name("Aurora");gtk_init();setlocale(LC_NUMERIC,"C");a.queue=g_async_queue_new();a.loop=g_main_loop_new(NULL,FALSE);
+    style_chrome();a.window=gtk_window_new();gtk_window_set_icon_name(GTK_WINDOW(a.window),DESKTOP_ICON_NAME);gtk_widget_add_css_class(a.window,"aurora-window");gtk_window_set_title(GTK_WINDOW(a.window),"Aurora — Loading");
     GtkWidget*root=gtk_box_new(GTK_ORIENTATION_VERTICAL,0),*bar=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,1);gtk_widget_set_name(bar,"aurora-toolbar");
     a.back=button(bar,ICON_BACK,"Back","Back (Alt+Left)",G_CALLBACK(back),&a);
     a.forward=button(bar,ICON_FORWARD,"Forward","Forward (Alt+Right)",G_CALLBACK(forward),&a);
