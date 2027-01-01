@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Observatorio nocturno · Aurora Lua</title>
+<link rel="stylesheet" href="observatorio.css">
+</head>
+<body>
+<main id="observatory" data-runtime="static" data-completed="0" data-exposure="ready">
+<header class="hero">
+  <p class="eyebrow">AURORA / LABORATORIO 07</p>
+  <h1>Observatorio nocturno</h1>
+  <p class="subtitle">Explora tres objetivos del cielo y completa tu bitácora de esta noche.</p>
+  <p id="runtime" class="badge" role="status">Vista estática · requiere Aurora Lua para interactuar</p>
+</header>
+<div class="stats">
+  <article><small>BITÁCORA</small><strong id="progress-count">0 / 3</strong><span>objetivos registrados</span></article>
+  <article><small>ESTADO</small><strong id="exposure-status">Listo</strong><span id="status-detail" aria-live="polite">Selecciona un objetivo.</span></article>
+</div>
+<section class="panel" aria-labelledby="targets-heading">
+  <div class="panel-title"><h2 id="targets-heading">Objetivos de la noche</h2><button id="filter" type="button" class="secondary" aria-pressed="false" disabled>Ver pendientes</button></div>
+  <div class="targets">
+    <button id="target-luna" class="target selected" type="button" aria-pressed="true" disabled><span class="orb moon" aria-hidden="true"></span><span class="target-name">Luna</span><span class="target-meta">Satélite · relieve</span><span id="state-luna" class="target-state">Pendiente</span></button>
+    <button id="target-jupiter" class="target" type="button" aria-pressed="false" disabled><span class="orb planet" aria-hidden="true"></span><span class="target-name">Júpiter</span><span class="target-meta">Planeta · bandas</span><span id="state-jupiter" class="target-state">Pendiente</span></button>
+    <button id="target-orion" class="target" type="button" aria-pressed="false" disabled><span class="orb nebula" aria-hidden="true"></span><span class="target-name">Nebulosa de Orión</span><span class="target-meta">Cielo profundo · gas</span><span id="state-orion" class="target-state">Pendiente</span></button>
+  </div>
+</section>
+<section class="panel observation">
+  <div class="observation-copy"><small>OBJETIVO SELECCIONADO</small><h2 id="selection">Luna</h2><p id="description">Busca contrastes entre las regiones claras y oscuras del relieve lunar.</p><div class="progress-track" role="progressbar" aria-label="Objetivos registrados" aria-valuemin="0" aria-valuemax="3" aria-valuenow="0" id="progress"><div id="progress-fill"></div></div></div>
+  <div class="controls"><button id="expose" class="primary" type="button" disabled>Exposición · 3 s</button><button id="reset" class="secondary" type="button" disabled>Reiniciar bitácora</button></div>
+</section>
+<footer>Demostración educativa y simulada · HTML + CSS + <code>text/lua</code>. Sin JavaScript de página, red de datos ni bibliotecas externas.</footer>
+</main>
+<script type="text/lua">
+local objects = {
+  { id = "luna", name = "Luna", description = "Busca contrastes entre las regiones claras y oscuras del relieve lunar." },
+  { id = "jupiter", name = "Júpiter", description = "Observa las bandas de nubes y registra el gigante gaseoso." },
+  { id = "orion", name = "Nebulosa de Orión", description = "Explora una región de gas y polvo donde nacen nuevas estrellas." }
+}
+local function el(id) return document:getElementById(id) end
+local app, selection, description = el("observatory"), el("selection"), el("description")
+local expose, reset, filter = el("expose"), el("reset"), el("filter")
+local selected, pendingOnly, completed, generation, running = 1, false, 0, 0, false
+local observed = {}
+
+local function render()
+  for i, target in ipairs(objects) do
+    local button = el("target-" .. target.id)
+    local registered = observed[target.id] == true
+    button:setAttribute("aria-pressed", i == selected and "true" or "false")
+    button:setAttribute("class", "target" .. (i == selected and " selected" or "") .. (registered and " completed" or ""))
+    button.disabled = running
+    if pendingOnly and registered then button:setAttribute("hidden", "") else button:removeAttribute("hidden") end
+    el("state-" .. target.id).textContent = registered and "Registrado" or "Pendiente"
+  end
+  local target = objects[selected]
+  selection.textContent = target.name
+  description.textContent = target.description
+  expose.disabled = running or observed[target.id] == true
+  filter.disabled = running
+  filter.textContent = pendingOnly and "Ver todos" or "Ver pendientes"
+  filter:setAttribute("aria-pressed", pendingOnly and "true" or "false")
+  el("progress-count").textContent = completed .. " / " .. #objects
+  el("progress"):setAttribute("aria-valuenow", tostring(completed))
+  el("progress-fill"):setAttribute("style", "width:" .. math.floor(completed * 100 / #objects) .. "%")
+  app:setAttribute("data-completed", tostring(completed))
+  app:setAttribute("data-selected", target.id)
+end
+
+local function choosePending()
+  if pendingOnly and observed[objects[selected].id] then
+    for i, target in ipairs(objects) do
+      if not observed[target.id] then selected = i; return end
+    end
+  end
+end
+
+for i, target in ipairs(objects) do
+  local index = i
+  el("target-" .. target.id):addEventListener("click", function()
+    if running then return end
+    selected = index
+    el("status-detail").textContent = "Objetivo seleccionado."
+    render()
+  end)
+end
+filter:addEventListener("click", function()
+  if running then return end
+  pendingOnly = not pendingOnly
+  choosePending()
+  render()
+end)
+
+expose:addEventListener("click", function()
+  local target = objects[selected]
+  if running or observed[target.id] then return end
+  generation = generation + 1
+  local thisRun = generation
+  running = true
+  app:setAttribute("data-exposure", "running")
+  render()
+  task.spawn(function()
+    for seconds = 3, 1, -1 do
+      if generation ~= thisRun then return end
+      el("exposure-status").textContent = seconds .. " s"
+      el("status-detail").textContent = "Capturando " .. target.name .. "…"
+      task.wait(1000)
+    end
+    if generation ~= thisRun then return end
+    observed[target.id] = true
+    completed = completed + 1
+    running = false
+    app:setAttribute("data-exposure", "complete")
+    el("exposure-status").textContent = "Registrado"
+    el("status-detail").textContent = completed == #objects and "¡Bitácora completa!" or target.name .. " añadido a la bitácora."
+    choosePending()
+    render()
+  end)
+end)
+reset:addEventListener("click", function()
+  generation = generation + 1
+  observed, completed, selected, pendingOnly, running = {}, 0, 1, false, false
+  app:setAttribute("data-exposure", "ready")
+  el("exposure-status").textContent = "Listo"
+  el("status-detail").textContent = "Bitácora reiniciada."
+  render()
+end)
+
+reset.disabled = false
+app:setAttribute("data-runtime", "lua-only")
+el("runtime").textContent = "Lua nativo activo · sin JavaScript de página"
+render()
+print("OBSERVATORIO_LUA_READY")
+</script>
+</body>
+</html>

@@ -82,7 +82,9 @@ async function htmlDocuments(dir) {
   }
   return paths.sort();
 }
-const available = [...await htmlDocuments('dist/target'), ...await htmlDocuments('dist/target-sites')];
+// The standalone Lua/WISP observatory is a direct public URL, not a converter-corpus entry.
+const available = [...await htmlDocuments('dist/target'), ...await htmlDocuments('dist/target-sites')]
+  .filter(path => !path.startsWith('target/lua-observatory/'));
 const escapeHtml = text => String(text).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const groupFor = path => path === searchFixture ? 'Compatibilidad por defecto' : path.startsWith('target/css-compatibility/') ? 'Laboratorio CSS' : path.startsWith('target-sites/') ? 'Sitios de referencia'
   : path.startsWith('target/media-test/') ? 'Multimedia'
