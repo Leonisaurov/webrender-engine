@@ -8,14 +8,14 @@ const address=$<HTMLInputElement>('address'),transport=$<HTMLInputElement>('tran
 const run=$<HTMLButtonElement>('authorize'),status=$<HTMLElement>('status'),container=$<HTMLElement>('frame-container');
 const localDemo=new URL('target/lua-observatory/index.html',location.href).href,localCss=new URL('target/lua-observatory/observatorio.css',location.href).href;
 const MAX_DOCUMENT=2*1024*1024,MAX_RESOURCE=8*1024*1024,MAX_TOTAL=16*1024*1024,MAX_REQUESTS=48;
-type Lease={controller:AbortController;backend:WispNetworkBackend|null;local:boolean;frame:HTMLIFrameElement|null;port:MessagePort|null;nonce:string;url:string;execute:boolean;requests:number;bytes:number;ids:Set<number>;initialized:boolean;loads:number;ready:boolean};
-let active:Lease|null=null,loadedUrl='',loadedLocal=false;
+type Lease={controller:AbortController;backend:WispNetworkBackend|null;local:boolean;ownedRelay:boolean;ownedCss:NetworkResponse|null;frame:HTMLIFrameElement|null;port:MessagePort|null;nonce:string;url:string;execute:boolean;requests:number;bytes:number;ids:Set<number>;initialized:boolean;loads:number;ready:boolean};
+let active:Lease|null=null,loadedUrl='',loadedLocal=false,loadedOwnedRelay=false;
 const say=(message:string)=>{status.textContent=message;};
-function revoke(){const old=active;active=null;loadedUrl='';loadedLocal=false;scriptConsent.checked=false;run.disabled=true;if(old){old.controller.abort();old.port?.close();old.frame?.remove();}}
+function revoke(){const old=active;active=null;loadedUrl='';loadedLocal=false;loadedOwnedRelay=false;scriptConsent.checked=false;run.disabled=true;if(old){old.controller.abort();old.port?.close();old.frame?.remove();}}
 function remote(value:string):URL{
  if(typeof value!=='string'||value.length>4096)throw Error('URL inválida o demasiado larga.');
  const u=new URL(value);
- if(u.origin===location.origin)throw Error('Este es el origen anfitrión. Usa Cargar observatorio local para esa demostración, sin WISP.');
+ if(u.origin===location.origin)throw Error('Este es el origen anfitrión. Usa una de las dos pruebas explícitas del observatorio (local o vía WISP).');
  if(u.protocol!=='https:'||u.username||u.password||u.port)throw Error('Solo destinos HTTPS públicos remotos sin credenciales.');
  u.hash='';return u;
 }
@@ -44,8 +44,8 @@ async function handle(lease:Lease,data:unknown){
  if(active!==lease||lease.controller.signal.aborted||!lease.port||!data||typeof data!=='object')return;
  const d=data as Record<string,unknown>;
  if(d.kind==='ready'){
-  if(lease.ready)return;lease.ready=true;loadedUrl=lease.url;loadedLocal=lease.local;address.value=lease.url;run.disabled=false;
-  say(lease.local?(lease.execute?'LOCAL · Lua aislado, sin WISP.':'LOCAL · vista estática, sin WISP. Puedes autorizar Lua.'):(lease.execute?'EXPERIMENTAL: documento aislado con runtimes existentes.':'Modo estático: autoriza esta URL exacta para habilitar los scripts.'));
+  if(lease.ready)return;lease.ready=true;loadedUrl=lease.url;loadedLocal=lease.local;loadedOwnedRelay=lease.ownedRelay;address.value=lease.url;run.disabled=false;
+  say(lease.ownedRelay?(lease.execute?'WISP · Observatorio Lua aislado; HTML y CSS verificados por SHA-256.':'WISP · observatorio estático verificado por relay. Puedes autorizar Lua.'):lease.local?(lease.execute?'LOCAL · Lua aislado, sin WISP.':'LOCAL · vista estática, sin WISP. Puedes autorizar Lua.'):(lease.execute?'EXPERIMENTAL: documento aislado con runtimes existentes.':'Modo estático: autoriza esta URL exacta para habilitar los scripts.'));
   return;
  }
  if(d.kind==='navigate'){
@@ -65,14 +65,15 @@ async function handle(lease:Lease,data:unknown){
   if(Object.keys(d).some(k=>!['kind','id','url','destination'].includes(k)))throw Error('Metadatos de petición inválidos.');
   if(typeof d.url!=='string'||typeof d.destination!=='string'||!['stylesheet','svg','image','script'].includes(d.destination))throw Error('Recurso no admitido.');
   const dest=d.destination;
-  const target=lease.local?new URL(d.url):remote(d.url);
+  const target=lease.local||lease.ownedRelay?new URL(d.url):remote(d.url);
   // The parent is the authorized WISP host. Child has no arbitrary network,
   // methods, headers, cookies, credentials or access to any host resource.
   const signal=lease.controller.signal;
   let response:NetworkResponse;
-  if(lease.local){
+  if(lease.local||lease.ownedRelay){
    if(dest!=='stylesheet'||target.href!==localCss)throw Error('Solo la hoja CSS de la demostración local.');
-   response=await localResource(target.href,signal);
+   if(lease.ownedRelay){if(!lease.ownedCss)throw Error('Hoja CSS exacta no verificada.');response=lease.ownedCss;}
+   else response=await localResource(target.href,signal);
   }else if(dest==='script'){
    if(!lease.execute||target.origin!==new URL(lease.url).origin)throw Error('Script no autorizado.');
    response=await lease.backend!.requestExperimentalClassicScript(target.href,lease.url,signal);
@@ -103,26 +104,30 @@ window.addEventListener('message',event=>{
  if(!payload){fail(lease,'Autorización de documento vencida.');return;}
  channel.port1.postMessage({kind:'mount',...payload});
 });
-const mountPayload=new WeakMap<Lease,{html:string;url:string;execute:boolean;local:boolean}>();
-async function navigate(value:string,approveScripts:boolean,local=false){
+const mountPayload=new WeakMap<Lease,{html:string;url:string;execute:boolean;local:boolean;ownedRelay:boolean}>();
+async function navigate(value:string,approveScripts:boolean,local=false,ownedRelay=false){
  const allowed=approveScripts&&loadedUrl===value&&scriptConsent.checked;revoke();
  if(!local&&!transport.checked){say('Autoriza primero el transporte.');return;}
  try{
-  if(local&&value!==localDemo)throw Error('Solo se permite el observatorio local conocido.');
-  const requested=local?new URL(localDemo):remote(value);
+  if((local||ownedRelay)&&value!==localDemo)throw Error('Solo se permite el observatorio público conocido.');
+  if(ownedRelay&&(location.origin!=='https://leonisaurov.github.io'||publicHosts.checked))throw Error('Prueba WISP: usa el Pages oficial y hosts exactos; añade leonisaurov.github.io.');
+  const requested=local||ownedRelay?new URL(localDemo):remote(value);
   const backend=local?null:new WispNetworkBackend(validateWispSettings({relay:relayInput.value,hosts:hosts.value.split(',').map(x=>x.trim()).filter(Boolean),mode:publicHosts.checked?'public':'exact'}));
-  const lease:Lease={controller:new AbortController(),backend,local,frame:null,port:null,nonce:Array.from(crypto.getRandomValues(new Uint8Array(24)),x=>x.toString(16).padStart(2,'0')).join(''),url:requested.href,execute:false,requests:0,bytes:0,ids:new Set(),initialized:false,loads:0,ready:false};
-  active=lease;say(local?'Cargando observatorio local, sin WISP…':'Cargando documento por WISP…');
+  const lease:Lease={controller:new AbortController(),backend,local,ownedRelay,ownedCss:null,frame:null,port:null,nonce:Array.from(crypto.getRandomValues(new Uint8Array(24)),x=>x.toString(16).padStart(2,'0')).join(''),url:requested.href,execute:false,requests:0,bytes:0,ids:new Set(),initialized:false,loads:0,ready:false};
+  active=lease;say(ownedRelay?'Cargando los objetos públicos exactos por WISP…':local?'Cargando observatorio local, sin WISP…':'Cargando documento por WISP…');
   try{
-   const response=local?await localResource(localDemo,lease.controller.signal):await backend!.request({url:requested.href,destination:'document',signal:lease.controller.signal,redirect:allowed?'error':'follow'});
+   const response=ownedRelay?await backend!.requestOwnedObservatoryFixture('document',lease.controller.signal):local?await localResource(localDemo,lease.controller.signal):await backend!.request({url:requested.href,destination:'document',signal:lease.controller.signal,redirect:allowed?'error':'follow'});
    if(active!==lease||lease.controller.signal.aborted)return;
    if(!networkResponseOk(response))throw Error('HTTP '+response.status);
    const html=networkResponseText(response);lease.bytes=size(html);
    if(lease.bytes>MAX_DOCUMENT)throw Error('Documento demasiado grande (2 MiB).');
-   lease.url=local?localDemo:remote(response.url).href;
+   // Verify both immutable relay objects before the frame can execute anything.
+   // The child later receives only the already-verified stylesheet bytes.
+   if(ownedRelay){lease.ownedCss=await backend!.requestOwnedObservatoryFixture('stylesheet',lease.controller.signal);if(active!==lease||lease.controller.signal.aborted)return;}
+   lease.url=local||ownedRelay?localDemo:remote(response.url).href;
    lease.execute=allowed&&scriptAllowed(response,html,requested.href);
    if(allowed&&!lease.execute)say('Documento incompatible: se mantiene estático.');
-   mountPayload.set(lease,{html,url:lease.url,execute:lease.execute,local:lease.local});
+   mountPayload.set(lease,{html,url:lease.url,execute:lease.execute,local:lease.local||lease.ownedRelay,ownedRelay:lease.ownedRelay});
    const frame=document.createElement('iframe');lease.frame=frame;
    frame.title='Documento aislado de Aurora';frame.setAttribute('sandbox','allow-scripts');frame.referrerPolicy='no-referrer';
    frame.addEventListener('load',()=>{if(active===lease&&++lease.loads>1)fail(lease,'Marco reemplazado; permiso revocado.');});
@@ -133,9 +138,10 @@ async function navigate(value:string,approveScripts:boolean,local=false){
  }catch(error){say(String((error as Error).message??error));}
 }
 $<HTMLFormElement>('navigation').addEventListener('submit',event=>{event.preventDefault();void navigate(address.value,false);});
-run.addEventListener('click',()=>{if(loadedUrl&&address.value===loadedUrl&&scriptConsent.checked)void navigate(loadedUrl,true,loadedLocal);else say('Autoriza explícitamente la URL cargada.');});
-$<HTMLButtonElement>('disable').addEventListener('click',()=>{if(loadedUrl)void navigate(loadedUrl,false,loadedLocal);else revoke();});
+run.addEventListener('click',()=>{if(loadedUrl&&address.value===loadedUrl&&scriptConsent.checked)void navigate(loadedUrl,true,loadedLocal,loadedOwnedRelay);else say('Autoriza explícitamente la URL cargada.');});
+$<HTMLButtonElement>('disable').addEventListener('click',()=>{if(loadedUrl)void navigate(loadedUrl,false,loadedLocal,loadedOwnedRelay);else revoke();});
 $<HTMLButtonElement>('load-local').addEventListener('click',()=>void navigate(localDemo,false,true));
+$<HTMLButtonElement>('load-owned-relay').addEventListener('click',()=>void navigate(localDemo,false,false,true));
 transport.addEventListener('change',()=>{if(!transport.checked){revoke();say('Transporte desactivado.');}});
 publicHosts.addEventListener('change',()=>{hosts.disabled=publicHosts.checked;});
 window.addEventListener('pagehide',revoke);

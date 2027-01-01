@@ -161,6 +161,32 @@ export class WispNetworkBackend implements NetworkBackend {
     // mutation; the user must inspect the status and submit a new request.
     return {...response,redirected:false,type:'basic',responsePost:false};
   }
+  /**
+   * Host-only demonstration for the explicitly owner-published immutable
+   * observatory. No URL, method, custom headers or body are supplied by callers.
+   * This narrowly proves relay transport for these two public fixture objects;
+   * all general same-origin WISP refusals remain unchanged.
+   */
+  async requestOwnedObservatoryFixture(kind:'document'|'stylesheet',signal?:AbortSignal):Promise<NetworkResponse>{
+    const host='leonisaurov.github.io',origin='https://'+host;
+    if(location.origin!==origin||this.settings.mode!=='exact'||!this.settings.hosts.includes(host))
+      throw new Error('WISP observatorio: se requiere el origen oficial y una autorización de host exacto.');
+    if(kind!=='document'&&kind!=='stylesheet')throw new Error('WISP observatorio: recurso no admitido.');
+    const file=kind==='document'?'index.html':'observatorio.css';
+    const expected=kind==='document'?'e428e7e0324bfe9515af816285a57838d1fc40357dc426686ee9afeac9120a3b':'f522f2f8bedba5828ba035fcc7c92854e309330162cb5d54f12c5483ad28ea49';
+    const mime=kind==='document'?'text/html':'text/css';
+    const url=this.admitted(new URL(origin+'/webrender-engine/target/lua-observatory/'+file));
+    // Deliberately no normal browser fallback or automatic redirect. Existing
+    // WSS/inner TLS and authorized relay DNS/IP checks still apply.
+    const reply=await this.slot(signal,()=>transfer(this.settings,url,'GET',new Uint8Array(),signal));
+    if(reply.status!==200||reply.url!==url.href||reply.headers.location||
+      (reply.headers['content-type']??'').split(';')[0].trim().toLowerCase()!==mime||
+      reply.body.byteLength>64*1024)throw new Error('WISP observatorio: respuesta exacta no admitida.');
+    const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new Uint8Array(reply.body).buffer)),b=>b.toString(16).padStart(2,'0')).join('');
+    signal?.throwIfAborted();
+    if(digest!==expected)throw new Error('WISP observatorio: SHA-256 no coincide; contenido rechazado.');
+    return {...reply,redirected:false,type:'basic',responsePost:false};
+  }
   /** Privileged one-shot experimental loader: same-origin classic script only.
    * Guest fetch/module/script requests never receive this authorization path. */
   requestExperimentalClassicScript(url:string,documentUrl:string,signal?:AbortSignal):Promise<NetworkResponse>{

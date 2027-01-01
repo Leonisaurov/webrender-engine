@@ -1,7 +1,7 @@
 name: Aurora opt-in WISP transport qualification
 on:
   push:
-    branches: [preview/wisp-transport, preview/aurora-wisp-media-integration, preview/ddg-integrated-adaptive-origin-qualification, preview/ddg-arc-control-qualification, preview/wisp-default-relay-qualification, preview/portable-byte-range-integration, preview/wisp-input-contrast-qualification, preview/ddg-media-boundary-qualification, preview/wisp-media-ddg-cumulative-qualification, preview/google-web-intrinsic-break, preview/css-background-integration, preview/js1c-web-generation-qualification, preview/css-js1c-cumulative-qualification, preview/wisp-public-host-mode-qualification, preview/wisp-ua-profile-qualification, preview/wisp-form-post-qualification, preview/guest-color-scheme-qualification, preview/guest-theme-focus-wisp-cumulative, preview/linux-release-feed-qualification, preview/wisp-script-experiment-qualification, preview/wisp-classic-cumulative-qualification, preview/css-compatibility-cumulative, preview/wisp-trusted-http-qualification, preview/wisp-observatory-password-cumulative, preview/wisp-hosted-pages-cumulative, preview/converter-responsiveness-cumulative]
+    branches: [preview/wisp-transport, preview/aurora-wisp-media-integration, preview/ddg-integrated-adaptive-origin-qualification, preview/ddg-arc-control-qualification, preview/wisp-default-relay-qualification, preview/portable-byte-range-integration, preview/wisp-input-contrast-qualification, preview/ddg-media-boundary-qualification, preview/wisp-media-ddg-cumulative-qualification, preview/google-web-intrinsic-break, preview/css-background-integration, preview/js1c-web-generation-qualification, preview/css-js1c-cumulative-qualification, preview/wisp-public-host-mode-qualification, preview/wisp-ua-profile-qualification, preview/wisp-form-post-qualification, preview/guest-color-scheme-qualification, preview/guest-theme-focus-wisp-cumulative, preview/linux-release-feed-qualification, preview/wisp-script-experiment-qualification, preview/wisp-classic-cumulative-qualification, preview/css-compatibility-cumulative, preview/wisp-trusted-http-qualification, preview/wisp-observatory-password-cumulative, preview/wisp-hosted-pages-cumulative, preview/converter-responsiveness-cumulative, preview/wisp-owned-observatory-qualification]
   workflow_dispatch:
 permissions:
   contents: read
@@ -93,10 +93,11 @@ jobs:
           mkdir -p "$tmp" artifacts/wisp
           openssl req -x509 -newkey rsa:2048 -nodes -keyout "$tmp/ca.key" -out "$tmp/ca.pem" -days 2 -subj /CN=AuroraTestCA -addext basicConstraints=critical,CA:TRUE -addext keyUsage=critical,keyCertSign,cRLSign
           openssl req -new -newkey rsa:2048 -nodes -keyout "$tmp/site.key" -out "$tmp/site.csr" -subj /CN=origin-aurora.example.net
-          printf 'basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\nsubjectAltName=DNS:localhost,DNS:origin-aurora.example.net,DNS:secondary-aurora.example.net\n' > "$tmp/site.ext"
+          printf 'basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\nsubjectAltName=DNS:localhost,DNS:origin-aurora.example.net,DNS:secondary-aurora.example.net,DNS:leonisaurov.github.io\n' > "$tmp/site.ext"
           openssl x509 -req -in "$tmp/site.csr" -CA "$tmp/ca.pem" -CAkey "$tmp/ca.key" -CAcreateserial -out "$tmp/site.pem" -days 2 -extfile "$tmp/site.ext"
           openssl verify -CAfile "$tmp/ca.pem" -verify_hostname origin-aurora.example.net "$tmp/site.pem"
           openssl verify -CAfile "$tmp/ca.pem" -verify_hostname secondary-aurora.example.net "$tmp/site.pem"
+          openssl verify -CAfile "$tmp/ca.pem" -verify_hostname leonisaurov.github.io "$tmp/site.pem"
           if openssl verify -CAfile "$tmp/ca.pem" -verify_hostname wrong-aurora.example.net "$tmp/site.pem"; then exit 1; fi
           cp -a transport/wisp "$tmp/wisp-source"
           cp "$tmp/ca.pem" "$tmp/wisp-source/ca-bundle.pem"
@@ -140,6 +141,27 @@ jobs:
           http_pid=$!
           for i in $(seq 1 100); do curl -fsS "${BASE_URL}wisp-hosted.html" >/dev/null 2>&1 && break; sleep 0.2; done
           node tests/wisp-hosted-proof.mjs
+          # Canonical owner HTTPS origin is mapped exclusively to a loopback
+          # static server (which denies direct fixture paths). Separate WSS
+          # fixture admits only the owner DNS name, with the test TLS root.
+          kill "$http_pid" "$relay_pid"; wait "$http_pid" "$relay_pid" || true
+          cp "$tmp/relay.log" artifacts/wisp/relay.log
+          cp "$tmp/http.log" artifacts/wisp/http.log
+          node --input-type=module -e "import {buildHostedWispSurface} from './scripts/build-wisp-hosted-pages.mjs'; await buildHostedWispSurface('dist','/webrender-engine/','https://leonisaurov.github.io')"
+          mkdir -p artifacts/wisp-owned-observatory
+          export WISP_FIXTURE_EVENTS="$PWD/artifacts/wisp-owned-observatory/relay-events.jsonl"
+          export WISP_OWNER_DIRECT_EVENTS="$PWD/artifacts/wisp-owned-observatory/direct-events.jsonl"
+          : > "$WISP_OWNER_DIRECT_EVENTS"
+          python3 tests/wisp-relay-fixture.py --owner-observatory --cert "$tmp/site.pem" --key "$tmp/site.key" --origin https://leonisaurov.github.io --record "$WISP_FIXTURE_EVENTS" --ready "$tmp/owned-relay-ready" > "$tmp/owned-relay.log" 2>&1 &
+          owned_relay_pid=$!
+          for i in $(seq 1 100); do test -s "$tmp/owned-relay-ready" && break; sleep 0.2; done
+          export WISP_FIXTURE_RELAY="wss://localhost:$(cat "$tmp/owned-relay-ready")/wisp-general/"
+          sudo -n python3 tests/serve-owned-observatory-host.py --root "$PWD/dist" --cert "$tmp/site.pem" --key "$tmp/site.key" --record "$WISP_OWNER_DIRECT_EVENTS" --ready "$tmp/owned-host-ready" > "$tmp/owned-host.log" 2>&1 &
+          owned_host_process=$!
+          trap 'kill "$owned_relay_pid" || true; if test -s "$tmp/owned-host-ready"; then sudo -n kill "$(cat "$tmp/owned-host-ready")" || true; fi; kill "$owned_host_process" || true; cp "$tmp/owned-relay.log" artifacts/wisp-owned-observatory/relay.log; cp "$tmp/owned-host.log" artifacts/wisp-owned-observatory/host.log' EXIT
+          for i in $(seq 1 100); do test -s "$tmp/owned-host-ready" && curl --noproxy '*' --resolve leonisaurov.github.io:443:127.0.0.1 --cacert "$tmp/ca.pem" -fsS https://leonisaurov.github.io/webrender-engine/wisp-hosted.html >/dev/null 2>&1 && break; sleep 0.2; done
+          test -s "$tmp/owned-host-ready"
+          node tests/wisp-owned-observatory.mjs
       - name: Retain actual browser evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -148,4 +170,5 @@ jobs:
           path: |
             artifacts/wisp/
             artifacts/wisp-hosted-proof/
+            artifacts/wisp-owned-observatory/
           if-no-files-found: warn

@@ -13,6 +13,7 @@ args.add_argument('--key', required=True)
 args.add_argument('--origin', required=True)
 args.add_argument('--record', required=True)
 args.add_argument('--ready', required=True)
+args.add_argument('--owner-observatory', action='store_true') # controlled same-origin proof only
 args=args.parse_args()
 log_lock=threading.Lock()
 def log(event, **fields):
@@ -37,6 +38,7 @@ class Page(http.server.BaseHTTPRequestHandler):
         if self.command!='HEAD':self.wfile.write(body)
         self.close_connection=True
     def method_reply(self):
+        if args.owner_observatory:self.respond(405);return
         n=int(self.headers.get('Content-Length','0'))
         body=self.rfile.read(n) if n else b''
         log('method-test',method=self.command,path=self.path,body=body.decode('utf8'),content_type=self.headers.get('Content-Type'),origin=self.headers.get('Origin'),authorization=self.headers.get('Authorization'),cookie=self.headers.get('Cookie'))
@@ -63,6 +65,20 @@ class Page(http.server.BaseHTTPRequestHandler):
         if self.path.startswith('/method-test/'):
             self.method_reply();return
         log('target',method='GET',path=self.path,host=self.headers.get('Host'),authorization=self.headers.get('Authorization'),cookie=self.headers.get('Cookie'),origin=self.headers.get('Origin'))
+        if args.owner_observatory:
+            prefix='/webrender-engine/target/lua-observatory/'
+            if self.headers.get('Host')!='leonisaurov.github.io' or self.path not in (prefix+'index.html',prefix+'observatorio.css'):
+                self.respond(403);return
+            name=self.path[len(prefix):]
+            body=(Path(__file__).resolve().parent.parent/'public'/'target'/'lua-observatory'/name).read_bytes()
+            if name=='index.html':
+                count=getattr(Page,'owned_documents',0)+1;Page.owned_documents=count
+                if count==3:body+=b'<!-- deliberate HTML mutation -->'
+                if count==5:self.respond(302,extra={'Location':prefix+'index.html?redirected'});return
+            else:
+                count=getattr(Page,'owned_styles',0)+1;Page.owned_styles=count
+                if count==3:body+=b'/* deliberate CSS mutation */'
+            self.respond(200,body,'text/html' if name=='index.html' else 'text/css');return
         if self.path=='/start':
             self.respond(302,extra={'Location':'/actual/index.html'});return
         if self.path=='/actual/index.html':
@@ -159,6 +175,7 @@ document.getElementById('boundary').textContent=JSON.stringify(checks);console.l
             self.respond(200,b'X'*(8*1024*1024+1),'application/octet-stream');return
         self.respond(404,b'not found')
     def do_POST(self):
+        if args.owner_observatory:self.respond(405);return
         if self.path.startswith('/method-test/'):
             self.method_reply();return
         n=int(self.headers.get('Content-Length','0'))
@@ -247,7 +264,8 @@ class Relay(socketserver.BaseRequestHandler):
                     if len(body)<4:return
                     host=body[3:].decode('ascii');port=struct.unpack_from('<H',body,1)[0]
                     log('connect',host=host,port=port,scheme='TCP')
-                    if body[0]!=1 or port!=443 or host not in ('origin-aurora.example.net','secondary-aurora.example.net','wrong-aurora.example.net') or streams:
+                    allowed_hosts=('leonisaurov.github.io',) if args.owner_observatory else ('origin-aurora.example.net','secondary-aurora.example.net','wrong-aurora.example.net')
+                    if body[0]!=1 or port!=443 or host not in allowed_hosts or streams:
                         packet(4,id,b'\x48');continue
                     peer=socket.create_connection(('127.0.0.1',target.server_address[1]),timeout=20)
                     streams[id]=peer

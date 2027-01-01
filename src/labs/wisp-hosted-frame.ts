@@ -21,9 +21,9 @@ window.addEventListener('message',event=>{
  port.onmessageerror=()=>{label.textContent='Canal aislado inválido.';engine?.destroy();};
 });
 parent.postMessage({kind:'aurora-mount',nonce},origin);
-async function mount(d:{html:string;url:string;execute:boolean;local:boolean}){
+async function mount(d:{html:string;url:string;execute:boolean;local:boolean;ownedRelay:boolean}){
  try{
-  if(typeof d.html!=='string'||typeof d.url!=='string'||typeof d.execute!=='boolean'||typeof d.local!=='boolean'||d.html.length>2*1024*1024)throw Error('Invalid mount');
+  if(typeof d.html!=='string'||typeof d.url!=='string'||typeof d.execute!=='boolean'||typeof d.local!=='boolean'||typeof d.ownedRelay!=='boolean'||(d.ownedRelay&&!d.local)||d.html.length>2*1024*1024)throw Error('Invalid mount');
   const url=new URL(d.url);
   if(d.local?url.href!==localDemo:(url.protocol!=='https:'||url.username||url.password||url.port||url.origin===origin))throw Error('Invalid document');
   const network:NetworkBackend={
@@ -50,7 +50,7 @@ async function mount(d:{html:string;url:string;execute:boolean;local:boolean}){
   engine.loadUrl=async url=>{port?.postMessage({kind:'navigate',url});};
   (window as any).__AURORA_HOSTED_ENGINE__=engine;
   await engine.loadDocument(d.html,url.href);
-  label.textContent=d.local?'Observatorio local aislado · sin WISP':d.execute?'Documento experimental aislado':'Documento estático aislado';
+  label.textContent=d.ownedRelay?'Observatorio aislado · WISP verificado':d.local?'Observatorio local aislado · sin WISP':d.execute?'Documento experimental aislado':'Documento estático aislado';
   port?.postMessage({kind:'ready'});
  }catch{label.textContent='No se pudo cargar el documento.';port?.postMessage({kind:'error'});}
 }

@@ -1,7 +1,7 @@
 name: Compare exact local reference pixel differences
 on:
   push:
-    branches: [preview/comparison-pixel-diff-qualification, preview/wisp-hosted-pages-cumulative, preview/converter-responsiveness-cumulative, preview/linux-release-feed-qualification]
+    branches: [preview/comparison-pixel-diff-qualification, preview/wisp-hosted-pages-cumulative, preview/converter-responsiveness-cumulative, preview/linux-release-feed-qualification, preview/wisp-owned-observatory-qualification]
 permissions:
   contents: read
 jobs:
