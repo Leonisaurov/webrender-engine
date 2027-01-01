@@ -35,7 +35,7 @@ public final class PortablePageLoaderMediaInstrumentation extends Instrumentatio
             android.os.Handler main=new android.os.Handler(android.os.Looper.getMainLooper());
             for(int i=0;i<16;i++){
                 long start=SystemClock.elapsedRealtimeNanos();java.util.concurrent.CountDownLatch done=new java.util.concurrent.CountDownLatch(1);
-                main.post(()->{try{probe.uiMs.put((SystemClock.elapsedRealtimeNanos()-start)/1e6);ping.invoke(loader,(Runnable)()->{probe.ownerMs.put((SystemClock.elapsedRealtimeNanos()-start)/1e6);done.countDown();});}catch(Throwable e){probe.failure=e;done.countDown();}});
+                main.post(()->{try{probe.uiMs.put((SystemClock.elapsedRealtimeNanos()-start)/1e6);ping.invoke(loader,(Runnable)()->{try{probe.ownerMs.put((SystemClock.elapsedRealtimeNanos()-start)/1e6);}catch(Throwable e){probe.failure=e;}finally{done.countDown();}});}catch(Throwable e){probe.failure=e;done.countDown();}});
                 if(!done.await(8,java.util.concurrent.TimeUnit.SECONDS))throw new AssertionError("owner ping deadline");
                 if(probe.failure!=null)throw new IllegalStateException(probe.failure);
                 SystemClock.sleep(25);
