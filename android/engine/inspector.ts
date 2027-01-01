@@ -89,7 +89,13 @@ export class AndroidInspector {
     const engine = this.engine(), doc = engine?.document;
     if (!engine || !doc) return null;
     const icons: string[] = [];
-    const head = doc.head ?? doc.documentElement?.childNodes.find(node => node.nodeType === 1 && (node as Element).tagName.toLowerCase() === 'head') as Element | undefined;
+    const isHead = (node: DomNode): boolean => node.nodeType === 1 && (node as Element).tagName.toLowerCase() === 'head';
+    // Current parser's HEAD_ELEMENTS excludes explicit "head": its authored
+    // element can be a direct child of the implicit body. Read that actual
+    // parsed element as a bounded compatibility fallback, not synthesized HTML.
+    const head = doc.head ??
+      doc.documentElement?.childNodes.slice(0,128).find(isHead) as Element | undefined ??
+      doc.body?.childNodes.slice(0,128).find(isHead) as Element | undefined;
     let title = '';
     let linkCount = 0;
     let base = engine.baseUrl || engine.currentUrl;
