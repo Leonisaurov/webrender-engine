@@ -36,5 +36,12 @@ if(process.env.AURORA_NATIVE_MEDIA_HTTP_LAB==='1'){
  writeFileSync(join(out,'page-http-hls.html'),page.replace('/media-lab/index.json','/media-lab/http-master.m3u8').replace('Experimental native AVC/AAC playback. Bundled original sample. No network','Experimental controlled loopback HLS AVC/AAC. Original local-server sample'));
  writeFileSync(join(out,'page-http-dash.html'),page.replace('/media-lab/index.json','/media-lab/http-manifest.mpd').replace('Experimental native AVC/AAC playback. Bundled original sample. No network','Experimental controlled loopback DASH AVC/AAC. Original local-server sample'));
 }
+if(process.env.AURORA_NATIVE_MEDIA_ADAPTIVE_LAB==='1'){
+ assert.equal(process.env.AURORA_NATIVE_MEDIA_HTTP_LAB,'1');
+ copyFileSync('android/runtime/smoke-test-app/assets/native-media/adaptive/identity.json',join(out,'adaptive-identity.json'));
+ for(const [kind,source] of [['hls','adaptive-master.m3u8'],['dash','adaptive.mpd']]){
+  writeFileSync(join(out,'page-http-adaptive-'+kind+'.html'),page.replace('/media-lab/index.json','/media-lab/'+source).replace('Experimental native AVC/AAC playback. Bundled original sample. No network','Controlled adaptive '+kind.toUpperCase()+' loopback CI experiment. Original sample only'));
+ }
+}
 await build({entryPoints:['android/engine/native-media-lab-demux.ts'],bundle:true,format:'iife',platform:'neutral',target:'es2020',outfile:join(out,'demux.js')});
 console.log('AURORA_BUNDLED_MEDIA_ASSETS',JSON.stringify({segments:segments.length,endTick:streamEndTick(index),bytes:bytes.length}));

@@ -41,17 +41,18 @@ public final class BundledMediaLabInstrumentation extends Instrumentation {
     private View surface(Object tab)throws Exception{return (View)ui(()->field(tab,"surfaceView"));}
     private JSONObject status(Object owner)throws Exception{JSONObject value=(JSONObject)ui(()->owner.getClass().getMethod("diagnostics").invoke(owner));require(value.getString("error").isEmpty(),"PageLoader media failure "+value);return value;}
     private void navigate(String url)throws Exception{controls();EditText e=(EditText)lookup("Web address");require(e!=null,"actual address control");runOnMainSync(()->e.setText(url));touch("Load the HTTP or HTTPS address with Aurora");await(()->("Aurora rendered "+url).equals(ui(()->field(field(activity,"activeTab"),"status"))),"actual PageLoader rendered "+url,15000);}
+    private boolean adaptive(){return format.startsWith("http-adaptive-");}
     private boolean remote(){return format.startsWith("http-");}
     private void openLab()throws Exception{
         controls();touch("Aurora screens");
         android.widget.ListView list=(android.widget.ListView)ui(()->((android.widget.ListPopupWindow)field(activity,"screenMenu")).getListView());
-        require(list!=null&&(list.getAdapter().getCount()==8||list.getAdapter().getCount()==10),"actual native screens popup");
-        int target="http-hls".equals(format)?8:"http-dash".equals(format)?9:"hls".equals(format)?6:"dash".equals(format)?7:5;require(target<list.getAdapter().getCount(),"selected native loopback format present");
+        require(list!=null&&(list.getAdapter().getCount()==8||list.getAdapter().getCount()==10||list.getAdapter().getCount()==12),"actual native screens popup");
+        int target="http-adaptive-hls".equals(format)?10:"http-adaptive-dash".equals(format)?11:"http-hls".equals(format)?8:"http-dash".equals(format)?9:"hls".equals(format)?6:"dash".equals(format)?7:5;require(target<list.getAdapter().getCount(),"selected native loopback format present");
         // Scroll the real popup if its last entry is clipped; only a physical
         // pointer on the actual menu row executes the native selection.
         ui(()->{list.setSelectionFromTop(target,0);return null;});waitForIdleSync();
         await(()->target>=list.getFirstVisiblePosition()&&target<=list.getLastVisiblePosition(),"actual media menu row visible",3000);
-        View row=(View)ui(()->list.getChildAt(target-list.getFirstVisiblePosition()));String label=remote()?"Media Lab "+format.substring(5).toUpperCase(java.util.Locale.ROOT)+" (loopback experiment)":"indexed".equals(format)?"Media Lab (experimental)":"Media Lab "+format.toUpperCase(java.util.Locale.ROOT)+" (experimental)";
+        View row=(View)ui(()->list.getChildAt(target-list.getFirstVisiblePosition()));String label=adaptive()?"Media Lab adaptive "+(format.endsWith("hls")?"HLS":"DASH")+" (CI experiment)":remote()?"Media Lab "+format.substring(5).toUpperCase(java.util.Locale.ROOT)+" (loopback experiment)":"indexed".equals(format)?"Media Lab (experimental)":"Media Lab "+format.toUpperCase(java.util.Locale.ROOT)+" (experimental)";
         require(row instanceof android.widget.TextView&&((android.widget.TextView)row).getText().toString().equals(label),"explicit native experimental format menu");
         android.graphics.Rect clipped=(android.graphics.Rect)ui(()->{android.graphics.Rect r=new android.graphics.Rect();require(row.getLocalVisibleRect(r)&&r.width()>0&&r.height()>0,"actual menu row visible bounds");return r;});
         Log.i(TAG,"PHYSICAL_MEDIA_MENU format="+format+" target="+target+" local="+clipped+" first="+list.getFirstVisiblePosition()+" last="+list.getLastVisiblePosition());
@@ -154,12 +155,59 @@ public final class BundledMediaLabInstrumentation extends Instrumentation {
     private static int colorDiff(int a,int b){return Math.max(Math.abs((a&255)-(b&255)),Math.max(Math.abs((a>>8&255)-(b>>8&255)),Math.abs((a>>16&255)-(b>>16&255))));}
     private String screenshot()throws Exception{Bitmap shot=getUiAutomation().takeScreenshot();require(shot!=null,"actual browser screenshot");try{Bitmap tiny=Bitmap.createScaledBitmap(shot,320,Math.max(1,(int)(shot.getHeight()*320.0/shot.getWidth())),false);try(ByteArrayOutputStream out=new ByteArrayOutputStream()){require(tiny.compress(Bitmap.CompressFormat.PNG,100,out),"screenshot PNG");return Base64.encodeToString(out.toByteArray(),Base64.NO_WRAP);}finally{if(tiny!=shot)tiny.recycle();}}finally{shot.recycle();}}
     private static boolean order(JSONArray a,String... names)throws Exception{int i=0;for(int n=0;n<a.length();n++)if(i<names.length&&a.getString(n).equals(names[i]))i++;return i==names.length;}
+    private static final class Oracle implements NativePortableMediaSession.Observer {
+        final byte[][] yuv;final byte[] pcm;final java.util.Map<Long,Integer>[] index;final java.util.Set<Long> seen=new java.util.HashSet<>();
+        int[] byRendition={0,0};int frames,pcmCount,maxPixel;long yuvBytes,audioEnd;double squared,maxAudio,dot,aa,bb;
+        @SuppressWarnings("unchecked") Oracle(byte[][] yuv,byte[] pcm,JSONArray[] times)throws Exception{this.yuv=yuv;this.pcm=pcm;index=new java.util.Map[]{new java.util.HashMap<Long,Integer>(),new java.util.HashMap<Long,Integer>()};for(int r=0;r<2;r++)for(int n=0;n<times[r].length();n++)index[r].put(Math.round(Double.parseDouble(times[r].getJSONObject(n).getString("best_effort_timestamp_time"))*1e6),n);}
+        public void video(long pts,byte[] data){Integer lowIndex=index[0].get(pts);if(lowIndex==null)lowIndex=index[0].get(pts-1);if(lowIndex==null)lowIndex=index[0].get(pts+1);require(lowIndex!=null,"exact low timestamps");Integer r=lowIndex>=15&&lowIndex<30?1:0;require(r!=null&&seen.add(pts),"unexpected/duplicate adaptive video timestamp "+pts);Integer n=index[r].get(pts);if(n==null)n=index[r].get(pts-1);if(n==null)n=index[r].get(pts+1);require(n!=null,"FFprobe frame timestamp "+pts);for(int j=0;j<data.length;j++)maxPixel=Math.max(maxPixel,Math.abs((data[j]&255)-(yuv[r][n*data.length+j]&255)));frames++;byRendition[r]++;yuvBytes+=data.length;}
+        public void audio(long start,byte[] data){require(start==audioEnd,"AAC sample cursor reset or gap");java.nio.ByteBuffer a=java.nio.ByteBuffer.wrap(data).order(java.nio.ByteOrder.LITTLE_ENDIAN),b=java.nio.ByteBuffer.wrap(pcm).order(java.nio.ByteOrder.LITTLE_ENDIAN);for(int j=0;j<data.length/2;j++){long n=start+j;require(n<pcm.length/2,"adaptive PCM overflow");double v=a.getShort()/32768.0,w=b.getShort((int)n*2)/32768.0,e=v-w;squared+=e*e;dot+=v*w;aa+=v*v;bb+=w*w;maxAudio=Math.max(maxAudio,Math.abs(e));pcmCount++;}audioEnd=start+data.length/2;}
+        JSONObject report()throws Exception{double rms=Math.sqrt(squared/pcmCount),corr=dot/Math.sqrt(aa*bb);require(frames==90&&seen.size()==90&&maxPixel==0&&byRendition[0]>0&&byRendition[1]>0&&pcmCount==pcm.length/2&&rms<.002&&maxAudio<.03&&corr>.995,"adaptive independent oracle");return new JSONObject().put("frames",frames).put("lowFrames",byRendition[0]).put("highFrames",byRendition[1]).put("yuvBytes",yuvBytes).put("maxPixelDifference",maxPixel).put("pcmSamples",pcmCount).put("pcmRmsError",rms).put("pcmMaxError",maxAudio).put("pcmCorrelation",corr).put("audioCursor",audioEnd);}
+    }
+
+    private void runAdaptiveBrowser(Bundle result)throws Exception{
+        navigate(PAGE);Object firstTab=tab(),first=owner(firstTab);View firstSurface=surface(firstTab);
+        require(first!=null&&!status(first).getBoolean("everActivated")&&noMediaThreads(),"typed URL cannot opt in");
+        openLab();await(()->status(first).getBoolean("activatedReady"),"adaptive native menu",5000);
+        require(status(first).getBoolean("guestPrivate")&&status(first).getInt("decoderGenerations")==0&&noMediaThreads(),"no autoplay");
+        ClassLoader loader=getTargetContext().getClassLoader();
+        Class<?> factory=loader.loadClass("dev.aurora.browser.NativeMediaLabOwner$QualificationObserver"),observer=loader.loadClass("dev.aurora.browser.NativePortableMediaSession$Observer");
+        JSONArray[] times={new JSONObject(new String(readAsset(false,"native-media/adaptive/low.json"),java.nio.charset.StandardCharsets.UTF_8)).getJSONArray("frames"),new JSONObject(new String(readAsset(false,"native-media/adaptive/high.json"),java.nio.charset.StandardCharsets.UTF_8)).getJSONArray("frames")};
+        Oracle oracle=new Oracle(new byte[][]{readAsset(false,"native-media/adaptive/low.yuv"),readAsset(false,"native-media/adaptive/high.yuv")},readAsset(false,"native-media/adaptive/audio.pcm"),times);
+        Object f=java.lang.reflect.Proxy.newProxyInstance(loader,new Class<?>[]{factory},(proxy,method,args)->{
+            if(((Number)args[0]).longValue()!=0) return null;
+            return java.lang.reflect.Proxy.newProxyInstance(loader,new Class<?>[]{observer},(p,m,a)->{if("video".equals(m.getName()))oracle.video(((Number)a[0]).longValue(),(byte[])a[1]);else oracle.audio(((Number)a[0]).longValue(),(byte[])a[1]);return null;});
+        });
+        java.lang.reflect.Method setter=first.getClass().getDeclaredMethod("setQualificationObserver",factory);setter.setAccessible(true);setter.invoke(first,f);
+        videoTap(firstSurface,16,148);
+        await(()->status(first).getLong("positionUs")>=250000&&status(first).getInt("nativeResolved")>0,"actual adaptive browser playback",14000);
+        JSONObject opened=status(first);require(opened.getInt("knownAtFirstPlay")==1&&opened.getInt("preflightFragments")==0,"startup before preflight");
+        result.putString("pageLoaderScreenshot",screenshot());
+        await(()->status(first).getString("state").equals("ended"),"adaptive exact end",25000);
+        JSONObject ended=status(first);JSONArray choices=ended.getJSONArray("adaptiveDecisions");
+        require(ended.getLong("positionUs")==6023220&&ended.getBoolean("exactEnd")&&ended.getInt("videoRollovers")==2&&ended.getInt("videoEpochs")==3&&ended.getInt("decoderGenerations")==1,"real decoder epochs");
+        require(choices.length()==6,"one decision per segment");for(int i=0;i<6;i++)require(choices.getJSONObject(i).getString("rendition").equals(i==1?"high":"low"),"measured low high low");
+        JSONObject exact=oracle.report();
+        navigate(PAGE);await(()->status(first).getBoolean("released")&&noMediaThreads(),"navigation adaptive release",6000);
+        // Fresh document, real seek within the same original program; old
+        // decoder and in-flight read cannot continue into the new seek epoch.
+        setter.invoke(first,new Object[]{null});openLab();await(()->status(first).getBoolean("activatedReady"),"fresh adaptive owner",5000);
+        videoTap(firstSurface,16,148);await(()->status(first).getLong("positionUs")>=250000,"adaptive second playback",14000);
+        videoTap(firstSurface,16,148);await(()->status(first).getString("state").equals("paused"),"adaptive pause",5000);
+        videoTap(firstSurface,140.193f,148);await(()->status(first).getInt("decoderGenerations")==2&&status(first).getLong("positionUs")>4300000&&status(first).getLong("positionUs")<4500000,"adaptive seek",14000);
+        videoTap(firstSurface,16,148);await(()->status(first).getLong("positionUs")>=4580000,"adaptive resume",10000);
+        controls();touch("Open browser tabs");touch("New browser tab");await(()->status(first).getBoolean("released")&&noMediaThreads(),"adaptive tab hide cleanup",6000);
+        Object second=owner(tab());openLab();await(()->status(second).getBoolean("activatedReady"),"adaptive second tab",5000);View surface=surface(tab());videoTap(surface,16,148);await(()->status(second).getBoolean("partialPending")&&status(second).getLong("positionUs")>0,"adaptive partial read",14000);
+        long id=((Number)field(tab(),"id")).longValue();controls();touch("Open browser tabs");touch("Close browser tab "+id);await(()->status(second).getBoolean("released")&&noMediaThreads(),"adaptive active tab close cleanup",6000);
+        require(status(second).getInt("canceled")>=1,"adaptive close cancels partial read");
+        result.putString("adaptiveBrowser",new JSONObject().put("format",format).put("opened",opened).put("ended",ended).put("oracle",exact).put("hidden",status(first)).put("closed",status(second)).toString());
+    }
     @Override public void onCreate(Bundle args){super.onCreate(args);disabled="true".equals(args.getString("disabled"));format=args.getString("format","indexed");start();}
     @Override public void onStart(){
         Bundle result=new Bundle();
         try{
             Intent intent=new Intent(Intent.ACTION_MAIN);intent.setClassName(getTargetContext(),"dev.aurora.browser.MainActivity");intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);activity=startActivitySync(intent);
             if(disabled){navigate(PAGE);require(owner(tab())==null&&noMediaThreads(),"default build has no media capability");controls();touch("Aurora screens");android.widget.ListView list=(android.widget.ListView)ui(()->((android.widget.ListPopupWindow)field(activity,"screenMenu")).getListView());require(list.getAdapter().getCount()==5,"default build has no media menu");result.putString("defaultMediaLabDisabled","true");finish(Activity.RESULT_OK,result);return;}
+            if(adaptive()){runAdaptiveBrowser(result);finish(Activity.RESULT_OK,result);return;}
             int manifestRefusals=manifestRefusals(),httpRefusals=httpTransportRefusals();
             navigate(PAGE);Object firstTab=tab(),first=owner(firstTab);View firstSurface=surface(firstTab);
             require(first!=null&&!status(first).getBoolean("everActivated")&&noMediaThreads(),"typed reserved URL cannot enable lab");

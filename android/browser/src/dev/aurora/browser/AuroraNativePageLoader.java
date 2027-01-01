@@ -242,7 +242,7 @@ final class AuroraNativePageLoader implements AutoCloseable {
                 if(nativeMediaLab!=null)nativeMediaLab.cleanup();
                 ensureRuntimeLoaded();
                 applyPageVisibility();
-                String pageHtml = mediaLab ? readAsset("fixtures/media-lab/"+("http-hls".equals(mediaLabFormat)?"page-http-hls.html":"http-dash".equals(mediaLabFormat)?"page-http-dash.html":"hls".equals(mediaLabFormat)?"page-hls.html":"dash".equals(mediaLabFormat)?"page-dash.html":"page.html")) : bundledFixture ? readAsset("fixtures/hello.html") : html;
+                String pageHtml = mediaLab ? readAsset("fixtures/media-lab/"+("http-adaptive-hls".equals(mediaLabFormat)?"page-http-adaptive-hls.html":"http-adaptive-dash".equals(mediaLabFormat)?"page-http-adaptive-dash.html":"http-hls".equals(mediaLabFormat)?"page-http-hls.html":"http-dash".equals(mediaLabFormat)?"page-http-dash.html":"hls".equals(mediaLabFormat)?"page-hls.html":"dash".equals(mediaLabFormat)?"page-dash.html":"page.html")) : bundledFixture ? readAsset("fixtures/hello.html") : html;
                 String htmlArgument = pageHtml == null ? "null" : JSONObject.quote(pageHtml);
                 String expression = "AuroraAndroid.load(" + htmlArgument + ","
                         + finiteJsNumber(widthCssPx) + "," + finiteJsNumber(heightCssPx) + ","

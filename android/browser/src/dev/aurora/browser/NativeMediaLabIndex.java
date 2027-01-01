@@ -17,8 +17,23 @@ final class NativeMediaLabIndex {
     final Map<Integer,JSONObject> known=new HashMap<>();
     final long[] declaredEnds;
     boolean exactEnd;
+    private final NativeMediaLabAdaptive adaptive;
+    boolean adaptive(){return adaptive!=null;}
+    JSONArray adaptiveDecisions(){return adaptive==null?new JSONArray():adaptive.decisions;}
     NativeMediaLabIndex(NativeQuickJsRuntime rt,NativeMediaLabTransport transport,String format)throws Exception{
+        this(rt,transport,format,null);
+    }
+    NativeMediaLabIndex(NativeQuickJsRuntime rt,NativeMediaLabTransport transport,String format,String identity)throws Exception{
         this.rt=rt;this.transport=transport;this.format=format;remote=format.startsWith("http-");
+        if(format.startsWith("http-adaptive-")){
+            adaptive=new NativeMediaLabAdaptive(rt,transport,format,identity);
+            manifestReads=adaptive.manifestReads;raw=null;index=null;manifestRaw=null;init=null;
+            segments=adaptive.renditions.getJSONObject(0).getJSONArray("segments");durationUs=adaptive.durationUs;
+            endTick=(long)Math.floor(durationUs*RATE/1e6);declaredEnds=new long[segments.length()];
+            long sum=0;for(int i=0;i<declaredEnds.length;i++){sum+=segments.getJSONObject(i).getLong("durationUs");declaredEnds[i]=sum;}
+            require(sum==durationUs,"adaptive manifest duration");return;
+        }
+        adaptive=null;
         byte[] firstInit=null;String actualRaw=null,parsedManifest=null;JSONArray declared=null;
         if("indexed".equals(format))actualRaw=new String(transport.get("/media/index.json",null,256*1024),StandardCharsets.UTF_8);
         else{
@@ -51,7 +66,7 @@ final class NativeMediaLabIndex {
     }
     private static String sha(byte[] b)throws Exception{return hex(MessageDigest.getInstance("SHA-256").digest(b));}
     private JSONObject observe(String manifest,int i,byte[] initialization,byte[] b)throws Exception{return eval(rt,"nativeManifestObserve("+JSONObject.quote(manifest)+","+i+","+JSONObject.quote(hex(initialization))+","+JSONObject.quote(hex(b))+")");}
-    NativeMediaLabTransport.Ticket start(int i)throws Exception{JSONObject s=segments.getJSONObject(i);return transport.begin(s.getString("uri"),s.getJSONObject("range"),MAX_BYTES/2);}
+    NativeMediaLabTransport.Ticket start(int i)throws Exception{if(adaptive!=null)return adaptive.start(i);JSONObject s=segments.getJSONObject(i);return transport.begin(s.getString("uri"),s.getJSONObject("range"),MAX_BYTES/2);}
     private JSONObject verifyRemote(int i,byte[] b)throws Exception{
         JSONObject s=observe(manifestRaw,i,init,b),old=known.get(i),prev=known.get(i-1),next=known.get(i+1);
         if(i==0)require(s.getLong("videoStartUs")==0&&s.getLong("audioStartTick")==0,"nonzero remote origin");
@@ -64,6 +79,7 @@ final class NativeMediaLabIndex {
         return s;
     }
     JSONObject plan(int i,NativeMediaLabTransport.Ticket ticket)throws Exception{
+        if(adaptive!=null){JSONObject p=adaptive.plan(i,ticket);JSONObject observed=adaptive.low.getJSONArray("fragments").getJSONObject(i);known.put(i,observed);if(i==segments.length()-1)exactEnd=true;return p;}
         byte[] b=transport.finish(ticket);String hash=sha(b);String prev=verifiedHashes.get(i);require(prev==null||prev.equals(hash),"changed immutable segment bytes");
         JSONObject s=remote?verifyRemote(i,b):segments.getJSONObject(i);
         rt.evaluate("nativeMediaInit("+JSONObject.quote(hex(init))+")","media-init.js",3000);

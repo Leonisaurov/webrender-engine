@@ -89,7 +89,7 @@ class ProbeBackend implements MediaBackend {
   queue('dispose',this.document,this.seekEpoch);
  }
 }
-export function probeDocument(url:string,admitted=false,kind='indexed'){documentEpoch++;owned=admitted&&url===PAGE&&['indexed','hls','dash','http-hls','http-dash'].includes(kind);ownedSource=kind==='http-hls'?'https://aurora.local/media-lab/http-master.m3u8':kind==='http-dash'?'https://aurora.local/media-lab/http-manifest.mpd':kind==='hls'?'https://aurora.local/media-lab/master.m3u8':kind==='dash'?'https://aurora.local/media-lab/manifest.mpd':INDEX;session=undefined;commands.length=0;events.length=0;return documentEpoch;}
+export function probeDocument(url:string,admitted=false,kind='indexed'){documentEpoch++;owned=admitted&&url===PAGE&&['indexed','hls','dash','http-hls','http-dash','http-adaptive-hls','http-adaptive-dash'].includes(kind);ownedSource=kind==='http-adaptive-hls'?'https://aurora.local/media-lab/adaptive-master.m3u8':kind==='http-adaptive-dash'?'https://aurora.local/media-lab/adaptive.mpd':kind==='http-hls'?'https://aurora.local/media-lab/http-master.m3u8':kind==='http-dash'?'https://aurora.local/media-lab/http-manifest.mpd':kind==='hls'?'https://aurora.local/media-lab/master.m3u8':kind==='dash'?'https://aurora.local/media-lab/manifest.mpd':INDEX;session=undefined;commands.length=0;events.length=0;return documentEpoch;}
 export const probeFactory:MediaBackendFactory=kind=>{check(owned&&kind==='video'&&!session,'only one owned video');return session=new ProbeBackend(documentEpoch);};
 export const probeChannel=Object.freeze({
  document:probeDocument,

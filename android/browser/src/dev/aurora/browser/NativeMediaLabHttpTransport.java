@@ -17,14 +17,17 @@ import java.util.regex.Pattern;
 final class NativeMediaLabHttpTransport extends NativeMediaLabTransport {
     private static final int MAX_RESOURCE=1024*1024;
     static final String ROOT="http://127.0.0.1:4187/media/";
-    private final boolean qualification;
+    private final boolean qualification,adaptive;
     private final ExecutorService executor=Executors.newSingleThreadExecutor(r->new Thread(r,"AuroraMediaLabHttpReader"));
-    private long generation=1,rangeTotal=-1;private boolean closed;private Ticket active;
-    NativeMediaLabHttpTransport(boolean qualification){this.qualification=qualification;}
+    private final java.util.Map<String,Long> rangeTotals=new java.util.HashMap<>();
+    private long generation=1;private boolean closed;private Ticket active;
+    NativeMediaLabHttpTransport(boolean qualification){this(qualification,false);}
+    NativeMediaLabHttpTransport(boolean qualification,boolean adaptive){this.qualification=qualification;this.adaptive=adaptive;}
     private URI admitted(String raw){
         URI uri=URI.create(raw);
         if(!"http".equals(uri.getScheme())||!"127.0.0.1".equals(uri.getHost())||uri.getPort()!=4187||uri.getUserInfo()!=null||uri.getRawQuery()!=null||uri.getRawFragment()!=null)throw new IllegalArgumentException("unadmitted fixed loopback origin");
         String path=uri.getRawPath();
+        if(adaptive&&java.util.Arrays.asList("/media/adaptive-master.m3u8","/media/adaptive-low.m3u8","/media/adaptive-high.m3u8","/media/adaptive.mpd","/media/adaptive-low.mp4","/media/adaptive-high.mp4").contains(path))return uri;
         if(java.util.Arrays.asList("/media/master.m3u8","/media/master-alt.m3u8","/media/media.m3u8","/media/manifest.mpd","/media/manifest-alt.mpd","/media/program.mp4","/media/program-alt.mp4").contains(path))return uri;
         if(qualification&&java.util.Arrays.asList("/media/probe-404","/media/probe-truncated","/media/probe-foreign","/media/probe-loop","/media/probe-loop-alt","/media/probe-partial").contains(path))return uri;
         throw new IllegalArgumentException("unadmitted fixed loopback media path");
@@ -70,7 +73,7 @@ final class NativeMediaLabHttpTransport extends NativeMediaLabTransport {
                     Matcher m=Pattern.compile("^bytes ([0-9]+)-([0-9]+)/([0-9]+)$").matcher(java.util.Objects.toString(c.getHeaderField("Content-Range"),""));
                     if(!m.matches()||Long.parseLong(m.group(1))!=start||Long.parseLong(m.group(2))!=end)throw new IllegalArgumentException("invalid Content-Range");
                     long total=Long.parseLong(m.group(3));if(total<=end||total>MAX_RESOURCE)throw new IllegalArgumentException("invalid resource total");
-                    synchronized(this){verify(t);if(rangeTotal>=0&&rangeTotal!=total)throw new IllegalArgumentException("changed resource total");rangeTotal=total;}
+                    synchronized(this){verify(t);Long previous=rangeTotals.putIfAbsent(initial.getRawPath(),total);if(previous!=null&&previous!=total)throw new IllegalArgumentException("changed resource total");}
                 }
                 String length=c.getHeaderField("Content-Length");if(length==null||!length.matches("[0-9]+"))throw new IllegalArgumentException("required Content-Length");
                 long n=Long.parseLong(length);if(n>cap||expected>=0&&n!=expected)throw new IllegalArgumentException("media length mismatch or cap");if(expected<0)expected=n;

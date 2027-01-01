@@ -270,7 +270,7 @@ public final class MainActivity extends Activity {
         menu.setModal(true);
         menu.setInputMethodMode(ListPopupWindow.INPUT_METHOD_NOT_NEEDED);
         menu.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_list_item_1,
-                NativeMediaLabOwner.httpAvailable(this)?new String[]{"Comparison", "Lua Playground", "DevTools", viewportFrame.bubbleOption(), "Versiones","Media Lab (experimental)","Media Lab HLS (experimental)","Media Lab DASH (experimental)","Media Lab HLS (loopback experiment)","Media Lab DASH (loopback experiment)"}:NativeMediaLabOwner.available(this)?new String[]{"Comparison", "Lua Playground", "DevTools", viewportFrame.bubbleOption(), "Versiones","Media Lab (experimental)","Media Lab HLS (experimental)","Media Lab DASH (experimental)"}:new String[]{"Comparison", "Lua Playground", "DevTools", viewportFrame.bubbleOption(), "Versiones"}));
+                NativeMediaLabOwner.adaptiveAvailable(this)?new String[]{"Comparison","Lua Playground","DevTools",viewportFrame.bubbleOption(),"Versiones","Media Lab (experimental)","Media Lab HLS (experimental)","Media Lab DASH (experimental)","Media Lab HLS (loopback experiment)","Media Lab DASH (loopback experiment)","Media Lab adaptive HLS (CI experiment)","Media Lab adaptive DASH (CI experiment)"}:NativeMediaLabOwner.httpAvailable(this)?new String[]{"Comparison", "Lua Playground", "DevTools", viewportFrame.bubbleOption(), "Versiones","Media Lab (experimental)","Media Lab HLS (experimental)","Media Lab DASH (experimental)","Media Lab HLS (loopback experiment)","Media Lab DASH (loopback experiment)"}:NativeMediaLabOwner.available(this)?new String[]{"Comparison", "Lua Playground", "DevTools", viewportFrame.bubbleOption(), "Versiones","Media Lab (experimental)","Media Lab HLS (experimental)","Media Lab DASH (experimental)"}:new String[]{"Comparison", "Lua Playground", "DevTools", viewportFrame.bubbleOption(), "Versiones"}));
         menu.setOnDismissListener(() -> {
             Log.d(LOG_TAG, "AURORA_SCREEN_MENU_DISMISSED");
             if (screenMenu == menu) screenMenu = null;
@@ -283,6 +283,7 @@ public final class MainActivity extends Activity {
             else if (position == 1) {setChromeVisible(false); startActivity(new Intent(this, LabActivity.class));}
             else if (position == 2 && devTools != null) {setChromeVisible(false);devTools.toggle();}
             else if (position == 3 && viewportFrame != null) {viewportFrame.toggleBubbleEnabled();setChromeVisible(false);}
+            else if(position>=10&&position<=11&&activeTab!=null&&NativeMediaLabOwner.adaptiveAvailable(this)){setChromeVisible(false);activeTab.openMediaLab(position==10?"http-adaptive-hls":"http-adaptive-dash");}
             else if(position>=5&&position<=9&&activeTab!=null&&NativeMediaLabOwner.available(this)&&(position<8||NativeMediaLabOwner.httpAvailable(this))){setChromeVisible(false);activeTab.openMediaLab(position==8?"http-hls":position==9?"http-dash":position==6?"hls":position==7?"dash":"indexed");}
             else if (position == 4 && updates != null) {
                 String version="Aurora";
