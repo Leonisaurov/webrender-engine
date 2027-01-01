@@ -5,6 +5,7 @@ baseline="${2:?baseline APK}"
 candidate="${3:?candidate APK}"
 mkdir -p "$out"
 pkg=dev.aurora.browser
+update_dialog_counter=0
 trap 'rc=$?; if [ "$rc" != 0 ]; then adb exec-out screencap -p > "$out/failure-screen.png" || true; adb logcat -d -t 250 > "$out/failure-logcat.txt" || true; fi; exit "$rc"' EXIT
 test "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" = 1
 adb shell wm size 320x640
@@ -12,6 +13,7 @@ adb shell wm density 160
 start() {
   adb shell am force-stop "$pkg"
   adb shell am start -W -n "$pkg/.MainActivity"
+  settle_startup
 }
 cold_restart() {
   adb shell input keyevent KEYCODE_HOME
@@ -28,6 +30,30 @@ find_node() {
     sleep 1
   done
   echo "Missing physical node: $attr=$value" >&2; return 1
+}
+# Published old builds can legitimately offer the current update during a
+# cold startup. The historical control must remain the old APK. Observe the
+# exact app-owned dialog and physically choose "MÁS TARDE", never install.
+# Wait for three consecutive actual immersive UI observations before testing.
+settle_startup() {
+  local ready=0
+  for _ in $(seq 1 12); do
+    if find_node text "Actualización disponible" 1 >/dev/null 2>&1; then
+      update_dialog_counter=$((update_dialog_counter+1))
+      capture "startup-update-dialog-$update_dialog_counter"
+      tap_node text "MÁS TARDE" 2
+      echo "STARTUP_UPDATE_DISMISSED_PHYSICALLY_WITHOUT_INSTALL"
+      ready=0
+    elif find_node content-desc "Open browser controls" 1 >/dev/null 2>&1; then
+      ready=$((ready+1))
+      if [ "$ready" -ge 3 ]; then return 0; fi
+    else
+      ready=0
+    fi
+    sleep 1
+  done
+  echo "Actual immersive browser startup did not stabilize" >&2
+  return 1
 }
 tap_node() {
   local coords x y
@@ -92,6 +118,7 @@ assert_visible baseline-enabled
 cold_restart
 assert_absent baseline-cold-launch
 pref_enabled baseline-persisted
+adb shell dumpsys package "$pkg" | grep -E "versionCode=5([[:space:]]|$)" >/dev/null
 echo "PUBLIC_V5_BUBBLE_COLD_DEFECT_REPRODUCED"
 # Verify toggling on an already measured frame restores the control.
 menu
@@ -154,5 +181,6 @@ assert_absent candidate-disabled-other-tab
 cold_restart
 assert_absent candidate-disabled-cold-launch
 pref_disabled candidate-disabled-persisted
+adb shell dumpsys package "$pkg" | grep -E "versionCode=8([[:space:]]|$)" >/dev/null
 echo "FIXED_BUBBLE_DISABLE_PERSISTENCE_OK"
 adb uninstall "$pkg"

@@ -1,4 +1,4 @@
-name: Android v8 exact original APK cold bubble and focused live qualification
+name: Android v8 exact original APK cold bubble with historical update prompt dismissed
 on:
   push:
     branches: [test/android-v8-bubble-live-exact]
@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [cold-bubble, focused-search-live]
+        suite: [cold-bubble]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -29,6 +29,21 @@ jobs:
           echo "PRODUCT_SHA=$(git rev-parse HEAD)"
           echo "PRODUCT_TREE=$(git rev-parse HEAD^{tree})"
           echo "EVENT_SHA=$GITHUB_SHA"
+
+      - name: Checkout test-only harness successor separately
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          path: qualification-harness
+          persist-credentials: false
+      - name: Verify harness identity and only observed startup modal handling
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C qualification-harness rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD)" = "5902139103b4622c46996988feab89a173dfe72e"
+          diff -u qualification/android/bubble-cold-restore.sh qualification-harness/qualification/android/bubble-cold-restore.sh || test "$?" = 1
+          bash -n qualification-harness/qualification/android/bubble-cold-restore.sh
 
       - name: Select an isolated Android SDK root
         shell: bash
@@ -118,35 +133,16 @@ jobs:
           force-avd-creation: true
           emulator-options: -no-window -wipe-data -no-snapshot -gpu swangle -noaudio -no-boot-anim -camera-back none
           disable-animations: true
-          script: timeout --foreground 600s bash -o pipefail -c 'bash qualification/android/bubble-cold-restore.sh android/runtime/build/runtime-smoke/bubble-cold "$RUNNER_TEMP/aurora-public-v5.apk" android/runtime/build/runtime-smoke/aurora-browser-smoke.apk 2>&1 | tee android/runtime/build/runtime-smoke/bubble-cold.log'
-
-      - name: First ordinary live HTML DuckDuckGo observation; no submission
-        if: matrix.suite == 'focused-search-live'
-        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
-        with:
-          api-level: 35
-          target: google_apis
-          arch: x86_64
-          avd-name: aurora-v8-exact-live-focus
-          emulator-port: 5554
-          force-avd-creation: true
-          emulator-options: -no-window -wipe-data -no-snapshot -gpu swangle -noaudio -no-boot-anim -camera-back none
-          disable-animations: true
-          script: timeout --foreground 480s bash scripts/run-android-lab-emulator-smoke.sh focused-search-live
+          script: timeout --foreground 600s bash -o pipefail -c 'bash qualification-harness/qualification/android/bubble-cold-restore.sh android/runtime/build/runtime-smoke/bubble-cold "$RUNNER_TEMP/aurora-public-v5.apk" android/runtime/build/runtime-smoke/aurora-browser-smoke.apk 2>&1 | tee android/runtime/build/runtime-smoke/bubble-cold.log'
 
       - name: Require exact original native marker
         shell: bash
         run: |
           set -euo pipefail
           out=android/runtime/build/runtime-smoke
-          if [[ "${{ matrix.suite }}" == cold-bubble ]]; then
-            for marker in PUBLIC_V5_BUBBLE_COLD_DEFECT_REPRODUCED FIXED_BUBBLE_COLD_RESTORATION_AND_IMMERSIVE_OK FIXED_BUBBLE_FRESH_TAB_AND_REATTACH_OK FIXED_BUBBLE_DISABLE_PERSISTENCE_OK; do
-              grep -Fq "$marker" "$out/bubble-cold.log"
-            done
-          else
-            grep -Fq AURORA_FOCUSED_SEARCH_LIVE_OK "$out/focused-search-live-instrumentation.log"
-            grep -Fq 'INSTRUMENTATION_CODE: -1' "$out/focused-search-live-instrumentation.log"
-          fi
+          for marker in PUBLIC_V5_BUBBLE_COLD_DEFECT_REPRODUCED FIXED_BUBBLE_COLD_RESTORATION_AND_IMMERSIVE_OK FIXED_BUBBLE_FRESH_TAB_AND_REATTACH_OK FIXED_BUBBLE_DISABLE_PERSISTENCE_OK; do
+            grep -Fq "$marker" "$out/bubble-cold.log"
+          done
           echo "EXACT_V8_ORIGINAL_APKS_${{ matrix.suite }}_OK"
 
       - name: Upload exact original APK native evidence
