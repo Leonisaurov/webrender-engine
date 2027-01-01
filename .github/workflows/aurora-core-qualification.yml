@@ -7,6 +7,7 @@ on:
   push:
     branches:
       - main
+      - preview/android-v5-cumulative-qualification
   workflow_dispatch:
 
 permissions:

@@ -152,11 +152,11 @@ public final class LabActivity extends Activity {
 
         preview = new AuroraPreview(this, new AuroraPreview.Listener() {
             @Override public void onRendered() {
-                AuroraErrorDetails.status(status,"Listo · HTML, CSS y Lua en Aurora");
+                AuroraErrorDetails.status(status,active!=null&&!active.notice.isEmpty()?active.notice:"Listo · HTML, CSS y Lua en Aurora");
                 android.util.Log.i(TAG, "AURORA_LAB_RENDERED " + active.id);
             }
             @Override public void onError(String message) {
-                AuroraErrorDetails.error(LabActivity.this,status,"Aurora · Error",message);
+                AuroraErrorDetails.error(LabActivity.this,status,active!=null&&!active.notice.isEmpty()?"API pendiente · "+active.notice:"Aurora · Error",message);
                 if(devTools!=null)devTools.recordPageError(message);
             }
             @Override public void onNavigation(String url) {

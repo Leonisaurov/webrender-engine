@@ -18,6 +18,7 @@ import java.util.regex.Pattern;
 final class AuroraErrorDetails {
     private static final int MAX_CHARS=12000;
     private static final Pattern URL=Pattern.compile("(?i)https?://[^\\s<>\"']+");
+    private static final Pattern DOCUMENT_HTTP_STATUS=Pattern.compile("No se pudo cargar el documento: HTTP ([1-5][0-9]{2}) al cargar");
     private static final Pattern SECRET=Pattern.compile("(?i)(\\b(?:authorization|password|passwd|token|api[_-]?key|secret|cookie)\\s*[:=]\\s*(?:bearer\\s+)?)[^\\s,;]+");
     private AuroraErrorDetails() {}
 
@@ -62,7 +63,11 @@ final class AuroraErrorDetails {
         final String diagnostic=sanitize(message);
         String summary=diagnostic.replace('\n',' ').replace('\r',' ');
         if(summary.length()>160)summary=summary.substring(0,160)+"…";
-        target.setText(prefix+" · toca para detalles: "+summary);
+        // The nested QuickJS phase/GC prefix can exceed the compact summary.
+        // Preserve an authoritative document HTTP status before that truncation.
+        Matcher httpStatus=DOCUMENT_HTTP_STATUS.matcher(diagnostic);
+        String category=httpStatus.find()?" HTTP "+httpStatus.group(1):"";
+        target.setText(prefix+category+" · toca para detalles: "+summary);
         target.setClickable(true);
         target.setOnClickListener(v->show(owner,prefix,diagnostic));
     }

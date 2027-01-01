@@ -4,10 +4,12 @@
  * This describes only APIs present in Aurora's shared core. It is not a copy
  * of a full WHATWG IDL corpus and its Lua extensions are not web standards.
  */
+import { CANVAS_METHODS, CANVAS_PROPS } from '../graphics/lua-canvas2d-profile';
+
 export type WebIDLTypeName =
   | 'void' | 'any' | 'boolean' | 'byte' | 'unsigned short' | 'unsigned long' | 'long' | 'double' | 'Function'
   | 'DOMString' | 'DOMString?' | 'Node' | 'Node?' | 'NodeOrDOMString' | 'Element' | 'Element?' | 'DocumentFragment'
-  | 'Document' | 'Document?' | 'DOMRectReadOnly' | 'DOMTokenList' | 'DOMStringMap' | 'CSSStyleDeclaration' | 'Storage' | 'Location' | 'URL' | 'URLSearchParams' | 'FormData' | 'ValidityState' | 'Performance' | 'MediaQueryList'
+  | 'Document' | 'Document?' | 'HTMLCanvasElement' | 'CanvasRenderingContext2D?' | 'DOMRectReadOnly' | 'DOMTokenList' | 'DOMStringMap' | 'CSSStyleDeclaration' | 'Storage' | 'Location' | 'URL' | 'URLSearchParams' | 'FormData' | 'ValidityState' | 'Performance' | 'MediaQueryList'
   | 'MediaQueryListEvent' | 'History' | 'Navigator' | 'PopStateEvent' | 'HashChangeEvent'
   | 'EventTarget' | 'EventTarget?' | 'Event' | 'Event?' | 'EventListener?' | 'EventListenerOptions?'
   | 'MutationObserverOptions?' | 'MutationRecord' | 'sequence<Node>' | 'sequence<Element>' | 'sequence<MutationRecord>'
@@ -528,6 +530,25 @@ export const AURORA_WEB_IDL: readonly WebIDLInterface[] = [
       op('warn', 'Console.warn', 'void', arg('values', 'any', false, true)),
       op('error', 'Console.error', 'void', arg('values', 'any', false, true)),
     ],
+  },
+  {
+    name: 'HTMLCanvasElement', inherits: 'Element',
+    attributes: [
+      attr('width','any','HTMLCanvasElement.width','HTMLCanvasElement.width'),
+      attr('height','any','HTMLCanvasElement.height','HTMLCanvasElement.height'),
+    ],
+    operations: [
+      op('getContext','HTMLCanvasElement.getContext','CanvasRenderingContext2D?',arg('args','any',false,true)),
+    ],
+  },
+  {
+    name: 'CanvasRenderingContext2D',
+    attributes: [
+      attr('canvas','HTMLCanvasElement','CanvasRenderingContext2D.canvas'),
+      ...Object.keys(CANVAS_PROPS).map(name => attr(name,'any','CanvasRenderingContext2D.'+name,'CanvasRenderingContext2D.'+name)),
+    ],
+    operations: Object.keys(CANVAS_METHODS).map(name =>
+      op(name,'CanvasRenderingContext2D.'+name,'void',arg('args','any',false,true))),
   },
 ];
 

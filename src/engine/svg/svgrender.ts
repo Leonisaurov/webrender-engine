@@ -9,6 +9,7 @@ import { IDENTITY4, Matrix4, GradientImage, colorToCss, matrix4Multiply, matrix4
 import { hasPreserved3DContext } from '../css/preserve-3d';
 import { svgGeometryBounds } from './geometry';
 import { svgPathBounds } from './path-bounds';
+import { tokenizeSvgPathData } from './path-tokens';
 import { parseCssShapeFunction } from '../css/shape-function';
 import { cssReferenceBaseUrl, resolveSvgCssReference } from '../css/svg-reference';
 import { orderImageSetImages, parseImageSet } from '../css/image-set';
@@ -3341,7 +3342,7 @@ interface SvgPathStrokeOptions {
 function pathD(ctx: CanvasRenderingContext2D, d: string, projection?: Matrix4, strokeOptions?: SvgPathStrokeOptions,
   projectedOutput?: Path2D):
   { x: number; y: number; w: number; h: number; strokeContours?: Array<Array<[number, number]>> } | null {
-  const tokens = d.match(/[a-zA-Z]|-?[\d.]+(?:e[-+]?\d+)?/g) ?? [];
+  const tokens = tokenizeSvgPathData(d);
   let i = 0;
   const p: PathBuilder = { x: 0, y: 0, startX: 0, startY: 0, lastCp: null, lastCpType: null };
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
@@ -3411,7 +3412,7 @@ function pathD(ctx: CanvasRenderingContext2D, d: string, projection?: Matrix4, s
   let curCmd = '';
   while (i < tokens.length) {
     const t = tokens[i];
-    if (/[a-zA-Z]/.test(t)) {
+    if (/^[MmZzLlHhVvCcSsQqTtAa]$/.test(t)) {
       curCmd = t;
       i++;
     }
@@ -3626,7 +3627,7 @@ function drawArc(ctx: CanvasRenderingContext2D, x1: number, y1: number, rx: numb
   let sign = largeArc !== sweep ? 1 : -1;
   let numerator = rx * rx * ry * ry - rx * rx * y1p * y1p - ry * ry * x1p * x1p;
   let denom = rx * rx * y1p * y1p + ry * ry * x1p * x1p;
-  let co = Math.sqrt(Math.max(0, sign * numerator / denom));
+  const co = denom > 0 ? sign * Math.sqrt(Math.max(0, numerator / denom)) : 0;
   const cxp = (co * rx * y1p) / ry;
   const cyp = (-co * ry * x1p) / rx;
   const cx = cosPhi * cxp - sinPhi * cyp + (x1 + x2) / 2;
@@ -3657,7 +3658,7 @@ function svgArcPoints(x1: number, y1: number, rx: number, ry: number, angleDeg: 
   const sign = largeArc !== sweep ? 1 : -1;
   const numerator = rx * rx * ry * ry - rx * rx * y1p * y1p - ry * ry * x1p * x1p;
   const denominator = rx * rx * y1p * y1p + ry * ry * x1p * x1p;
-  const coefficient = Math.sqrt(Math.max(0, sign * numerator / denominator));
+  const coefficient = denominator > 0 ? sign * Math.sqrt(Math.max(0, numerator / denominator)) : 0;
   const cxp = coefficient * rx * y1p / ry, cyp = -coefficient * ry * x1p / rx;
   const cx = cosPhi * cxp - sinPhi * cyp + (x1 + x2) / 2;
   const cy = sinPhi * cxp + cosPhi * cyp + (y1 + y2) / 2;
@@ -3784,7 +3785,7 @@ function svgArcEndpointTangents(x1: number, y1: number, rx: number, ry: number, 
   const sign = largeArc !== sweep ? 1 : -1;
   const numerator = rx * rx * ry * ry - rx * rx * yp * yp - ry * ry * xp * xp;
   const denominator = rx * rx * yp * yp + ry * ry * xp * xp;
-  const coefficient = denominator > 0 ? Math.sqrt(Math.max(0, sign * numerator / denominator)) : 0;
+  const coefficient = denominator > 0 ? sign * Math.sqrt(Math.max(0, numerator / denominator)) : 0;
   const cxp = coefficient * rx * yp / ry, cyp = -coefficient * ry * xp / rx;
   const cx = cos * cxp - sin * cyp + (x1 + x2) / 2, cy = sin * cxp + cos * cyp + (y1 + y2) / 2;
   const theta1 = Math.atan2((yp - cyp) / ry, (xp - cxp) / rx);
@@ -3809,7 +3810,7 @@ function svgBisectAngle(incoming: number | null, outgoing: number | null): numbe
 
 /** Collects the authored SVG path vertices and endpoint tangents for markers. */
 function svgPathMarkerSubpaths(data: string): SvgMarkerSubpath[] {
-  const tokens = data.match(/[a-zA-Z]|[-+]?(?:\d*\.\d+|\d+\.?\d*)(?:e[-+]?\d+)?/gi) ?? [];
+  const tokens = tokenizeSvgPathData(data);
   const paths: SvgMarkerSubpath[] = [];
   let index = 0, command = '', x = 0, y = 0, startX = 0, startY = 0;
   let cubicControl: [number, number] | null = null, quadraticControl: [number, number] | null = null;

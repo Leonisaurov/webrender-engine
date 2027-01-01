@@ -6,6 +6,7 @@ suite="${1:-regular}"
 case "$suite" in
   regular) prefix="lab" ;;
   comparison) prefix="comparison" ;;
+  navigation|navigation-baseline|clip-boundary|clip-boundary-baseline|svg-arcs) prefix="$suite" ;;
   sunny) prefix="sunny" ;;
   sunny-software) prefix="sunny-software" ;;
   sunny-alt-hardware) prefix="sunny-alt-hardware" ;;
@@ -145,7 +146,28 @@ if [[ "$suite" == regular || "$suite" == comparison ]]; then
     timeout 10s adb shell rm "/data/local/tmp/aurora-dark-${name}.png"
   done
 fi
-if [[ "$suite" == sunny ]]; then
+if [[ "$suite" == svg-arcs ]]; then
+  grep -Fq AURORA_ANDROID_NATIVE_SIGNED_ARCS_OK "${artifact_prefix}-instrumentation.log"
+  for name in flags-native flags-reference opacity-native opacity-reference; do
+    target="${artifact_prefix}-${name}.png"
+    timeout 15s adb pull "/data/local/tmp/aurora-dark-ddg-arc-${name}.png" "$target"
+    python3 scripts/verify-android-theme-png.py "$target"
+  done
+elif [[ "$suite" == clip-boundary || "$suite" == clip-boundary-baseline ]]; then
+  if [[ "$suite" == clip-boundary ]]; then marker=AURORA_NATIVE_CLIP_BOUNDARY_FIXED_OK; name=clip-boundary-fixed; else marker=AURORA_NATIVE_CLIP_BOUNDARY_BASELINE_EXACT_PATH_COORDINATE_FAILURE; name=clip-boundary-baseline; fi
+  grep -Fq "$marker" "${artifact_prefix}-instrumentation.log"
+  target="${artifact_prefix}-native.png"
+  timeout 15s adb pull "/data/local/tmp/aurora-dark-${name}.png" "$target"
+  python3 scripts/verify-android-theme-png.py "$target"
+elif [[ "$suite" == navigation || "$suite" == navigation-baseline ]]; then
+  if [[ "$suite" == navigation ]]; then marker=AURORA_ANDROID_NAVIGATION_FIXED_OK; names="home results next 403 429"; else marker=AURORA_ANDROID_NAVIGATION_BASELINE_OK; names="home 403 429"; fi
+  grep -Fq "$marker" "${artifact_prefix}-instrumentation.log"
+  for name in $names; do
+    target="${artifact_prefix}-${name}.png"
+    timeout 15s adb pull "/data/local/tmp/aurora-dark-navigation-${name}.png" "$target"
+    python3 scripts/verify-android-theme-png.py "$target"
+  done
+elif [[ "$suite" == sunny ]]; then
   grep -Fq AURORA_ANDROID_SUNNY_HARDWARE_LAYER "${artifact_prefix}-instrumentation.log"
   grep -Fq AURORA_ANDROID_SUNNY_CLUCK_OK "${artifact_prefix}-instrumentation.log"
 elif [[ "$suite" == sunny-alt-hardware ]]; then
@@ -168,6 +190,9 @@ else
     echo "Independent hardware Canvas comparison/diagnostics passed; regular hardware catalog remains separately required."
   else
     grep -Fq AURORA_ANDROID_CATALOG_RENDER_OK "${artifact_prefix}-instrumentation.log"
+    grep -Fq AURORA_ANDROID_HORIZONTES_CATALOG_OK "${artifact_prefix}-instrumentation.log"
+    grep -Fq AURORA_ANDROID_NATIVE_LUA_CANVAS_OK "${artifact_prefix}-instrumentation.log"
+    grep -Fq AURORA_ANDROID_HORIZONTES_ORIGINAL_OK "${artifact_prefix}-instrumentation.log"
     grep -Fq AURORA_ANDROID_LAB_INSTRUMENTATION_OK "${artifact_prefix}-instrumentation.log"
   fi
 fi

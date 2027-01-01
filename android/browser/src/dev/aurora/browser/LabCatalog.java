@@ -23,15 +23,19 @@ final class LabCatalog {
     final List<Demo> demos;
 
     static final class Example {
-        final String id, label, html, css, lua;
+        final String id, label, html, css, lua, notice;
         Example(String id, String label, String html, String css, String lua) {
-            this.id = id; this.label = label; this.html = html; this.css = css; this.lua = lua;
+            this(id,label,html,css,lua,"");
         }
-        @Override public String toString() { return label; }
+        Example(String id, String label, String html, String css, String lua, String notice) {
+            this.id = id; this.label = label; this.html = html; this.css = css; this.lua = lua; this.notice = notice;
+        }
+        @Override public String toString() { return notice.isEmpty()?label:label+" (API pendiente)"; }
     }
     static final class Demo {
-        final String label, path;
-        Demo(String label, String path) { this.label = label; this.path = path; }
+        final String label, path, notice;
+        Demo(String label, String path) { this(label,path,""); }
+        Demo(String label, String path, String notice) { this.label = label; this.path = path; this.notice = notice; }
         @Override public String toString() { return label; }
     }
 
@@ -66,7 +70,9 @@ final class LabCatalog {
             for (Example old : examples) if (old.id.equals(id)) throw new IOException("Duplicate example ID");
             String html = item.getString("html"), css = item.getString("css"), lua = item.getString("lua");
             validateSize(html, css, lua);
-            examples.add(new Example(id, item.getString("label"), html, css, lua));
+            String notice = item.optString("notice","");
+            if (notice.length() > 240) throw new IOException("Invalid example notice");
+            examples.add(new Example(id, item.getString("label"), html, css, lua, notice));
         }
         if (examples.isEmpty()) throw new IOException("No Lua examples in catalog");
         ArrayList<Demo> demos = new ArrayList<>();
@@ -76,7 +82,10 @@ final class LabCatalog {
             String path = item.getString("path");
             if (!path.matches("target(?:-sites)?/[A-Za-z0-9._/-]+\\.html?") || path.contains(".."))
                 throw new IOException("Invalid comparison demo path");
-            demos.add(new Demo(item.getString("label"), path));
+            for (Demo old : demos) if (old.path.equals(path)) throw new IOException("Duplicate comparison path");
+            String notice = item.optString("notice", "");
+            if (notice.length() > 240) throw new IOException("Invalid comparison notice");
+            demos.add(new Demo(item.getString("label"), path, notice));
         }
         if (demos.isEmpty()) throw new IOException("No comparison examples in catalog");
         return new LabCatalog(commit, examples, demos);

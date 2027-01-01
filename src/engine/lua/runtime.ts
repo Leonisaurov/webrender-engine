@@ -1,5 +1,6 @@
 // Lua page scripts execute in the official Lua 5.4.9 C VM (Wasm or native).
 // The vendored Seis Tonos interpreter remains a differential reference only.
+import { LuaCanvas2DState } from './canvas2d';
 import { EngineEvent, EngineHashChangeEvent, EnginePopStateEvent, dispatchEvent as dispatchDomEvent } from '../events/events';
 import { DomNode, Element } from '../dom/nodes';
 import { MAX_DOM_TRAVERSAL_NODES } from '../dom/limits';
@@ -432,6 +433,7 @@ end
  */
 export class LuaScriptRuntime implements LuaBindingContext {
   readonly engine: any;
+  readonly canvas2d: LuaCanvas2DState;
   geometryBudget: GeometryBudget = { ...DEFAULT_GEOMETRY_BUDGET };
   readonly windowFacade: LuaWindowFacade;
   readonly locationFacade: LuaLocationFacade;
@@ -472,6 +474,7 @@ export class LuaScriptRuntime implements LuaBindingContext {
 
   private constructor(engine: any) {
     this.engine = engine;
+    this.canvas2d = new LuaCanvas2DState(engine);
     if (!engine.windowEventTarget) {
       engine.windowEventTarget = Object.freeze({ __auroraLuaWindow: true as const, __auroraWindowTarget: true as const });
     }
@@ -805,6 +808,7 @@ export class LuaScriptRuntime implements LuaBindingContext {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.canvas2d.dispose();
     this.engine.cancelPlatformMicrotasks?.(this);
     for (const record of [...this.pendingMicrotasks]) this.releaseQueuedMicrotask(record);
     let timerCleanupError: unknown;

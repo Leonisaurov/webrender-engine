@@ -6,7 +6,7 @@ import ts from 'typescript';
 
 // The Pages branch carries the live catalog. Pin its exact revision so APKs
 // are reproducible and do not rely on whichever commit happens to be latest.
-export const SOURCE_COMMIT = 'd48641be98935725603a132e066e42366db29ed5';
+export const SOURCE_COMMIT = 'cc973f15517fd8142350bc81ff9ea72fb8d9356f';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const maxSource = 100_000;
 const canonical = /^(?:https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)Leonisaurov\/webrender-engine(?:\.git)?$/i;
@@ -43,11 +43,17 @@ function declaration(source, file, variable) {
   if (found.length !== 1 || !found[0]) throw new Error('Expected one static declaration ' + variable + ' in ' + file);
   return found[0];
 }
-function literal(node, shorthand = Object.create(null)) {
+function literal(node, shorthand = Object.create(null), knownSpread = null) {
   if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) return node.text;
   if (!ts.isObjectLiteralExpression(node)) throw new Error('Nonliteral catalog expression: ' + node.getText().slice(0, 120));
   const value = Object.create(null);
   for (const prop of node.properties) {
+    if (knownSpread && ts.isSpreadAssignment(prop) && prop.expression.getText() === knownSpread.expression) {
+      if (Object.keys(value).length || knownSpread.used) throw new Error('Unexpected catalog spread order');
+      knownSpread.used = true;
+      Object.assign(value, knownSpread.labels);
+      continue;
+    }
     let key, next;
     if (ts.isShorthandPropertyAssignment(prop) && !prop.objectAssignmentInitializer &&
         Object.hasOwn(shorthand, prop.name.text)) {
@@ -91,21 +97,52 @@ export function buildCatalog(read, listPaths, sourceCommit = SOURCE_COMMIT) {
     if (sourceKeys !== 'css,html,lua' || ['html','css','lua'].some(k => typeof item[k] !== 'string' || item[k].length > maxSource) ||
         item.html.length + item.css.length + item.lua.length > 250_000) throw new Error('Invalid example code ' + id);
     if (!label.trim()) throw new Error('Missing example label ' + id);
-    return { id, label, html: item.html, css: item.css, lua: item.lua };
+    return { id, label, html: item.html, css: item.css, lua: item.lua,
+      notice: '' };
   });
   if (seen.size !== Object.keys(examplesById).length || examples.length < 7) throw new Error('Incomplete catalog');
 
   const comparison = 'scripts/build-pages-preview.mjs';
-  const demoNames = literal(declaration(read(comparison), comparison, 'labels'));
+  // The public CSS lab emits bounded inventory/evidence HTML at build time.
+  // Derive only its documented filenames from pinned data, never run host JS.
+  const cssFile = 'scripts/build-css-compatibility-lab.mjs';
+  const cssLabels = literal(declaration(read(cssFile), cssFile, 'labels'));
+  const manifest = JSON.parse(read('public/target/css-compatibility/manifest.json'));
+  if (!Array.isArray(manifest.items) || !Array.isArray(manifest.evidence)) throw new Error('Missing CSS lab inventory');
+  const generated = Object.assign(Object.create(null), {
+    'target/css-compatibility/index.html': 'CSS · Laboratorio de compatibilidad',
+    'target/css-compatibility/visual.html': 'CSS · Casos visuales',
+    'target/css-compatibility/observations.html': 'CSS · Valores medidos',
+  });
+  const counts = Object.create(null);
+  for (const item of manifest.items) {
+    if (typeof item.c !== 'string' || !Object.hasOwn(cssLabels, item.c)) throw new Error('Unknown CSS lab category');
+    counts[item.c] = (counts[item.c] ?? 0) + 1;
+  }
+  for (const [category, count] of Object.entries(counts)) for (let i = 1; i <= Math.ceil(count / 36); i++)
+    generated['target/css-compatibility/inventory-' + category + '-' + i + '.html'] = 'CSS · ' + cssLabels[category] + ' ' + i;
+  for (let i = 1; i <= Math.ceil(manifest.evidence.length / 5); i++)
+    generated['target/css-compatibility/evidence-' + i + '.html'] = 'CSS · Evidencia ' + i;
+  if (Object.keys(generated).length > 49) throw new Error('CSS lab catalog exceeds generation bound');
+  const spread = { expression: 'cssLab.labels', labels: generated, used: false };
+  const demoNames = literal(declaration(read(comparison), comparison, 'labels'), Object.create(null), spread);
+  if (!spread.used) throw new Error('Expected pinned CSS catalog spread');
   const available = listPaths()
     .filter(path => /^public\/target(?:-sites)?\/[A-Za-z0-9._/-]+\.html?$/i.test(path) && !path.includes('..'))
     .map(path => path.slice('public/'.length))
-    .sort();
-  const category = path => path.startsWith('target-sites/') ? 4 :
+    .filter(path => !path.startsWith('target/lua-observatory/'));
+  available.push(...Object.keys(generated).filter(path => !available.includes(path)));
+  available.sort();
+  const category = path => path === 'target-sites/search-compatibility.html' ? -1 :
+    path.startsWith('target/css-compatibility/') ? 5 : path.startsWith('target-sites/') ? 4 :
     path.startsWith('target/media-test/') ? 3 : path.startsWith('target/graphics-') ? 2 :
     path.startsWith('target/lua-') ? 1 : 0;
   const demos = available.sort((a, b) => category(a) - category(b))
-    .map(path => ({ path, label: demoNames[path] || path }));
+    .map(path => ({ path, label: demoNames[path] || path,
+      notice: /^target\/graphics-web(?:gl|gpu)\.html$/.test(path) ? 'WebGL/WebGPU no disponibles en Android; Aurora solo admite Canvas 2D de JavaScript.' :
+        path.startsWith('target/media-test/') ? 'Reproducción multimedia nativa aún no disponible; Android no tiene backend de decodificación/adaptativo.' :
+        path.startsWith('target/css-compatibility/') ? 'Evidencia web: los resultados publicados no certifican Android.' :
+        '' }));
   if (demos.length === 0 || !demos.some(d => d.path === 'target/index.html')) throw new Error('Missing comparison corpus');
   if (!/^[0-9a-f]{40}$/.test(sourceCommit)) throw new Error('Invalid catalog provenance');
   return { schema: 1, sourceCommit, examples, demos };

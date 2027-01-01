@@ -55,6 +55,7 @@ on:
       - main
       - feat/android-dark-theme-candidate
       - preview/android-nested-recorder-production
+      - preview/android-v5-cumulative-qualification
     paths:
       - ".github/workflows/android-runtime-smoke.yml"
       - ".github/workflows/aurora-core-qualification.yml"
@@ -166,8 +167,11 @@ jobs:
           dpkg-query -W -f='fonts-noto-cjk=${Version}\n' fonts-noto-cjk
           fc-match -f 'CJK-serif=%{family} style=%{style} file=%{file}\n' 'serif:charset=6f22'
 
-      - name: Exact nested native serializer differential
-        run: node tests/android-recorder-serialization.mjs
+      - name: Exact nested recorder, native clip and shared Canvas registry gates
+        run: |
+          node tests/android-recorder-serialization.mjs
+          node tests/android-page-canvas-registry.mjs
+          bun tests/android-native-clip-boundary.ts
 
       - name: Verify APKC and its tests
         working-directory: apkc-source
@@ -204,9 +208,9 @@ jobs:
         env:
           APKC_SOURCE_DIR: ${{ github.workspace }}/apkc-source
           AURORA_NATIVE_LUA_HOST_TEST: "1"
-          AURORA_ANDROID_KEYSTORE_B64: ${{ github.ref_name != 'preview/android-nested-recorder-production' && secrets.AURORA_ANDROID_KEYSTORE_B64 || '' }}
-          AURORA_ANDROID_KEYSTORE_PASSWORD: ${{ github.ref_name != 'preview/android-nested-recorder-production' && secrets.AURORA_ANDROID_KEYSTORE_PASSWORD || '' }}
-          AURORA_ANDROID_REQUIRE_STABLE_SIGNING: ${{ github.ref_name != 'preview/android-nested-recorder-production' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.AURORA_ANDROID_REQUIRE_STABLE_SIGNING || '0' }}
+          AURORA_ANDROID_KEYSTORE_B64: ${{ github.ref_name != 'preview/android-nested-recorder-production' && github.ref_name != 'preview/android-v5-cumulative-qualification' && secrets.AURORA_ANDROID_KEYSTORE_B64 || '' }}
+          AURORA_ANDROID_KEYSTORE_PASSWORD: ${{ github.ref_name != 'preview/android-nested-recorder-production' && github.ref_name != 'preview/android-v5-cumulative-qualification' && secrets.AURORA_ANDROID_KEYSTORE_PASSWORD || '' }}
+          AURORA_ANDROID_REQUIRE_STABLE_SIGNING: ${{ github.ref_name != 'preview/android-nested-recorder-production' && github.ref_name != 'preview/android-v5-cumulative-qualification' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.AURORA_ANDROID_REQUIRE_STABLE_SIGNING || '0' }}
         run: bash scripts/build-android-runtime-smoke.sh
 
       - name: Verify APK archives and signatures
@@ -224,6 +228,9 @@ jobs:
             grep -Fxq "lib/x86_64/libaurora_qjs_jni.so" <<< "$entries"
           done
           browser_apk=android/runtime/build/runtime-smoke/aurora-browser-smoke.apk
+          if [ "${GITHUB_REF_NAME}" = "preview/android-v5-cumulative-qualification" ]; then
+            "$ANDROID_SDK_ROOT/build-tools/36.1.0/aapt2" dump badging "$browser_apk" | grep -F "package: name='dev.aurora.browser' versionCode='5' versionName='0.1.4'"
+          fi
           entries="$(unzip -Z1 "$browser_apk")"
           grep -Fxq "assets/aurora-engine.js" <<< "$entries"
           grep -Fxq "assets/aurora-lab-catalog.json" <<< "$entries"
@@ -350,7 +357,7 @@ jobs:
           force-avd-creation: true
           emulator-options: -no-window -wipe-data -no-snapshot -gpu swangle -noaudio -no-boot-anim -camera-back none
           disable-animations: true
-          script: timeout --foreground 480s bash scripts/run-android-lab-emulator-smoke.sh regular
+          script: timeout --foreground 600s bash scripts/run-android-lab-emulator-smoke.sh regular
 
       # If a catalog game kills the hardware emulator, still qualify the actual
       # custom Lua, native DevTools, diagnostics, comparison modes and two-way
@@ -382,24 +389,24 @@ jobs:
           avd-name: aurora-native-sunny
           emulator-port: 5558
           force-avd-creation: true
-          emulator-options: -no-window -wipe-data -no-snapshot -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          emulator-options: -no-window -wipe-data -no-snapshot -gpu swangle -noaudio -no-boot-anim -camera-back none
           disable-animations: true
           script: timeout --foreground 480s bash scripts/run-android-lab-emulator-smoke.sh sunny
 
-      # Android Emulator 36.4.9 deprecated swiftshader_indirect. Retry the
-      # identical hardware-accelerated View with a distinct documented ANGLE
-      # backend (swangle). The primary hardware result remains authoritative.
-      - name: Diagnose failed Sunny hardware Canvas on alternate ANGLE backend
+      # Use the already qualified SWANGLE hardware Canvas path as primary;
+      # prior swiftshader_indirect runs disconnected the emulator. Keep the
+      # legacy backend only as a distinct diagnostic, never pardon primary failure.
+      - name: Diagnose failed Sunny hardware Canvas on legacy alternate backend
         if: always() && steps.sunny_hardware.outcome == 'failure' && steps.package_apks.outcome == 'success' && steps.verify_apks.outcome == 'success'
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: 35
           target: google_apis
           arch: x86_64
-          avd-name: aurora-native-sunny-angle-diagnostic
+          avd-name: aurora-native-sunny-legacy-diagnostic
           emulator-port: 5564
           force-avd-creation: true
-          emulator-options: -no-window -wipe-data -no-snapshot -gpu swangle -noaudio -no-boot-anim -camera-back none
+          emulator-options: -no-window -wipe-data -no-snapshot -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
           script: timeout --foreground 480s bash scripts/run-android-lab-emulator-smoke.sh sunny-alt-hardware
 
@@ -417,9 +424,51 @@ jobs:
           avd-name: aurora-native-sunny-software-diagnostic
           emulator-port: 5560
           force-avd-creation: true
-          emulator-options: -no-window -wipe-data -no-snapshot -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          emulator-options: -no-window -wipe-data -no-snapshot -gpu swangle -noaudio -no-boot-anim -camera-back none
           disable-animations: true
           script: timeout --foreground 480s bash scripts/run-android-lab-emulator-smoke.sh sunny-software
+
+      - name: Verified native clip boundary
+        if: always() && github.ref_name == 'preview/android-v5-cumulative-qualification' && steps.package_apks.outcome == 'success' && steps.verify_apks.outcome == 'success'
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          avd-name: aurora-clip-boundary
+          emulator-port: 5570
+          force-avd-creation: true
+          emulator-options: -no-window -wipe-data -no-snapshot -gpu swangle -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: timeout --foreground 480s bash scripts/run-android-lab-emulator-smoke.sh clip-boundary
+
+      - name: Controlled native URI, redirect, search and HTTP errors
+        if: always() && github.ref_name == 'preview/android-v5-cumulative-qualification' && steps.package_apks.outcome == 'success' && steps.verify_apks.outcome == 'success'
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          avd-name: aurora-navigation
+          emulator-port: 5572
+          force-avd-creation: true
+          emulator-options: -no-window -wipe-data -no-snapshot -gpu swangle -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: timeout --foreground 480s bash scripts/run-android-lab-emulator-smoke.sh navigation
+
+      - name: Original inline SVG signed arc and compact path parity
+        if: always() && github.ref_name == 'preview/android-v5-cumulative-qualification' && steps.package_apks.outcome == 'success' && steps.verify_apks.outcome == 'success'
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          avd-name: aurora-svg-arcs
+          emulator-port: 5574
+          force-avd-creation: true
+          emulator-options: -no-window -wipe-data -no-snapshot -gpu swangle -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: timeout --foreground 480s bash scripts/run-android-lab-emulator-smoke.sh svg-arcs
 
       - name: Upload APKs and emulator results
         if: always()

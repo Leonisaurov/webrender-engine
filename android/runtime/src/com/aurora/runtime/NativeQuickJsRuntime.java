@@ -1197,7 +1197,7 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
                     }
                     URI nextUri;
                     try {
-                        nextUri = normalizeHttpUri(currentUri.resolve(new URI(location.trim())).toString());
+                        nextUri = resolveHttpRedirect(currentUri, location.trim());
                     } catch (Exception error) {
                         connection.disconnect();
                         throw new IOException("Android resource request received an invalid redirect", error);
@@ -1676,7 +1676,7 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
         if (rawUrl == null || rawUrl.trim().isEmpty()) {
             throw new IOException("Android resource request URL is empty");
         }
-        URI uri = new URI(rawUrl.trim()).normalize();
+        URI uri = new URI(rawUrl.trim());
         String scheme = uri.getScheme();
         if (!uri.isAbsolute() || scheme == null
                 || !("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme))
@@ -1688,10 +1688,55 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
                     + ", host=" + (uri.getHost() == null ? "missing" : "present")
                     + ", userInfo=" + (uri.getRawUserInfo() == null ? "none" : "present") + "]");
         }
-        String normalized = uri.toASCIIString();
+        // URI.normalize() merges empty path segments, which are significant
+        // to HTTP servers. Resolve literal dot segments without merging the
+        // other segments or decoding percent-escaped path/query bytes.
+        String rawPath = uri.getRawPath();
+        String path = removeHttpDotSegments(rawPath == null ? "" : rawPath);
+        URI pathPreserved = new URI(uri.getScheme()+"://"+uri.getRawAuthority()+path+
+                (uri.getRawQuery()==null?"":"?"+uri.getRawQuery()));
+        String normalized = pathPreserved.toASCIIString();
         int fragmentStart = normalized.indexOf('#');
         if (fragmentStart >= 0) normalized = normalized.substring(0, fragmentStart);
         return new URI(normalized);
+    }
+
+    /** RFC 3986 path resolution, preserving empty segments and escaped octets. */
+    private static String removeHttpDotSegments(String path) {
+        if (path.isEmpty()) return path;
+        String[] parts=path.split("/",-1);
+        java.util.ArrayList<String> segments=new java.util.ArrayList<>();
+        for (int i=0;i<parts.length;i++) {
+            String part=parts[i];
+            if (".".equals(part)) {
+                if(i==parts.length-1)segments.add("");
+            } else if ("..".equals(part)) {
+                if(segments.size()>1)segments.remove(segments.size()-1);
+                if(i==parts.length-1)segments.add("");
+            } else segments.add(part);
+        }
+        String result=String.join("/",segments);
+        return result.isEmpty()&&path.startsWith("/")?"/":result;
+    }
+
+    private static URI resolveHttpRedirect(URI base,String location) throws Exception {
+        URI ref=new URI(location);
+        if(ref.isAbsolute())return normalizeHttpUri(ref.toString());
+        if(ref.getRawAuthority()!=null)return normalizeHttpUri(base.getScheme()+":"+ref.toString());
+        String basePath=base.getRawPath();
+        if(basePath==null||basePath.isEmpty())basePath="/";
+        String path=ref.getRawPath();
+        String query=ref.getRawQuery();
+        if(path==null||path.isEmpty()){
+            // Java URI.resolve("?q=...") incorrectly drops the last segment.
+            // An empty-path reference retains it; only its supplied query changes.
+            path=basePath;
+            if(query==null)query=base.getRawQuery();
+        }else if(!path.startsWith("/")){
+            path=basePath.substring(0,basePath.lastIndexOf('/')+1)+path;
+        }
+        return normalizeHttpUri(base.getScheme()+"://"+base.getRawAuthority()+path+
+                (query==null?"":"?"+query));
     }
 
     private static int remainingTimeoutMillis(long deadlineNanos) throws IOException {

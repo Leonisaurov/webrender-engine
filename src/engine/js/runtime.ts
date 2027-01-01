@@ -26,7 +26,7 @@ import { SELECTION_API_SOURCE } from './selection';
 import { NODE_TRAVERSAL_API_SOURCE } from './traversal';
 import { DOM_MATRIX_API_SOURCE } from './geometry';
 import { ClientRectGeometry, DEFAULT_GEOMETRY_BUDGET, createGeometryBudgetContext, type GeometryBudget } from '../layout/client-rects';
-import { CanvasRegistry, bindPageCanvas, installCanvasGlobals } from '../graphics/canvas2d';
+import { type CanvasRegistry, acquireDocumentCanvasRegistry, bindPageCanvas, installCanvasGlobals } from '../graphics/canvas2d';
 import { installWebGPU } from '../graphics/webgpu.ts';
 import { installStreamBindings } from '../media/stream-bindings';
 import { installAudioBindings } from '../media/audio-bindings';
@@ -83,7 +83,8 @@ export class ScriptRuntime {
   ctx: QuickJSContext | null = null;
   engine: any;
   geometryBudget: GeometryBudget = { ...DEFAULT_GEOMETRY_BUDGET };
-  private graphics = new CanvasRegistry();
+  private graphics!: CanvasRegistry;
+  private releaseGraphics: (() => void) | null = null;
   private gpuBridge: ReturnType<typeof installWebGPU> = null;
   get graphicsStats() { return this.graphics.stats; }
   get webgpuStats() { return this.graphics.gpu.stats; }
@@ -114,7 +115,11 @@ export class ScriptRuntime {
   static async create(engine: any): Promise<ScriptRuntime> {
     const rt = new ScriptRuntime();
     rt.engine = engine;
+    const pageDocument = engine.document;
     const Module = await getQuickJSModule();
+    const graphics = acquireDocumentCanvasRegistry(pageDocument);
+    rt.graphics = graphics.registry;
+    rt.releaseGraphics = graphics.release;
     console.log('[aurora-js] runtime creado');
     const vm = Module.newRuntime();
     rt.vm = vm;
@@ -133,6 +138,7 @@ export class ScriptRuntime {
       rt.installGlobals();
       console.log('[aurora-js] globals instalados');
     } catch (err: any) {
+      rt.releaseGraphics?.(); rt.releaseGraphics = null;
       console.error('[aurora-js] fallo installGlobals:', err?.stack ?? err);
       throw err;
     }
@@ -148,7 +154,7 @@ export class ScriptRuntime {
     this.gpuBridge?.dispose();
     // Detached surfaces remain usable for the lifetime of this document realm.
     // Release every guest-owned bitmap when its runtime is disposed.
-    this.graphics.clear();
+    this.releaseGraphics?.(); this.releaseGraphics = null;
     for (const id of [...this.listenerHandles.keys()]) this.releaseListener(id);
     for (const [id, handles] of this.mutationObserverHandles) {
       destroyMutationObserver(id);

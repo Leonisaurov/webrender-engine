@@ -43,6 +43,9 @@ public final class AuroraLabInstrumentation extends Instrumentation {
     }
 
     @Override public void onStart() {
+        if("svg-arcs".equals(suite)){runSvgArcsSuite();return;}
+        if("clip-boundary-baseline".equals(suite)||"clip-boundary".equals(suite)){runClipBoundarySuite("clip-boundary-baseline".equals(suite));return;}
+        if("navigation-baseline".equals(suite)||"navigation".equals(suite)){runNavigationSuite("navigation-baseline".equals(suite));return;}
         if("sunny".equals(suite)||"sunny-software".equals(suite)||"sunny-alt-hardware".equals(suite)){runSunnySuite();return;}
         final boolean comparisonOnly="comparison".equals(suite);
         if(!"regular".equals(suite)&&!comparisonOnly){
@@ -101,7 +104,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             View surface = view(lab, "Aurora native renderer", View.class);
             require(surface != null && surface.getClass().getName().equals(PACKAGE + ".AuroraSurfaceView"), "Missing native surface");
             if(comparisonOnly)onMainBounded(()->require(surface.getLayerType()==View.LAYER_TYPE_HARDWARE,"Comparison diagnostic must use hardware Canvas"));
-            require(examples != null && examples.getCount() >= 8, "Missing shared examples or custom slot");
+            require(examples != null && examples.getCount() >= 9, "Missing shared examples or custom slot");
             Button initialExpand = view(lab, "Expand preview", Button.class);
             require(initialExpand != null, "Missing full preview toggle");
             onMainBounded(initialExpand::performClick);
@@ -209,6 +212,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                 for (String[] pair : new String[][] {
                         {"Contador interactivo", "Contador Lua"},
                         {"Tarjetas CSS Grid", "Constelaciones"},
+
                         {"Clavópolis", "Clavópolis"},
                         {"Pollito al rescate", "Pollito al rescate"},
                         {"Buscaminas", "Buscaminas"},
@@ -219,7 +223,14 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                     waitForSurface(surface, pair[1], 40);
                     memoryPhase("catalog-rendered:" + pair[0]);
                 }
-                result.putString("catalog", "AURORA_ANDROID_CATALOG_RENDER_OK 6 regular native examples; Sunny separately required");
+                choose(examples,"Horizontes");
+                waitForSurface(surface,"Horizontes",40);
+                // The original selected catalog source must paint and respond to actual physical input.
+                originalCanvasTap(labActivity,surface,0xf2a77d);
+                waitForSurface(surface,"Montaña",15);
+                assertVisibleCanvasColor(surface,0x8cc7e8);
+                phase("AURORA_ANDROID_HORIZONTES_CATALOG_OK");
+                result.putString("catalog", "AURORA_ANDROID_CATALOG_RENDER_OK 7 regular native examples including actual Horizons Canvas; Sunny separately required");
             }else{
                 // Independent cold hardware qualification of the remaining UI.
                 // The full catalog remains required in the regular suite.
@@ -278,6 +289,10 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             waitForSurface(surface, "LUA_RESTORED", 20);
             phase("custom-storage-ok");
             result.putString("lua", "AURORA_ANDROID_LAB_LUA_OK native touch, DOM, timer, storage reload, JavaScript disabled");
+            if(!comparisonOnly){
+                verifyLuaCanvas(labActivity,surface,html,css,lua,execute);
+                result.putString("luaCanvas","AURORA_ANDROID_NATIVE_LUA_CANVAS_OK actual pixels, pointer, shared JS readback, resize, reload");
+            }
             phase("diagnostic-dialog-test");
             Button editAgain=view(lab,"Show editor",Button.class);
             require(editAgain!=null,"Cannot reopen native editor for diagnostic probe");
@@ -307,6 +322,12 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             lab = null;
             comparison = openMenu(main, "Comparison", PACKAGE + ".ComparisonActivity");
             phase("comparison-opened");
+            Spinner comparisonExamples = view(comparison, "Comparison examples", Spinner.class);
+            require(comparisonExamples != null, "Comparison catalog missing");
+            for(String expected : new String[]{"Búsqueda HTML", "CSS · Laboratorio", "HLS adaptativo", "DASH adaptativo", "WebGPU"}) {
+                boolean found=false; for(int i=0;i<comparisonExamples.getCount();i++) if(comparisonExamples.getItemAtPosition(i).toString().startsWith(expected)) found=true;
+                require(found,"Missing comparison catalog entry "+expected);
+            }
             checkDarkAppearance(comparison,null,"comparison");
             View canvas = view(comparison, "Aurora native renderer", View.class);
             require(canvas != null, "Missing native comparison surface");
@@ -460,6 +481,146 @@ public final class AuroraLabInstrumentation extends Instrumentation {
     }
 
     /** Standalone real native game startup and interaction on a fresh AVD. */
+
+    private void verifyLuaCanvas(Activity lab,View surface,EditText html,EditText css,EditText lua,Button execute)throws Exception {
+        Button editor=view(lab,"Show editor",Button.class);
+        require(editor!=null,"Canvas fixture native editor");
+        onMainBounded(editor::performClick);
+        String script="local c=document:getElementById('scene');local ready=document:getElementById('state');assert(c.width==96 and c.height==64);assert(c:getContext('webgl')==nil);local g=c:getContext('2d');assert(g==c:getContext('2d') and g.canvas==c);assert(not pcall(function() c.width=999999 end));assert(c.width==96);assert(not pcall(function()g:fillRect(1,2,3)end));assert(not pcall(function()g.fillStyle=7 end));assert(not pcall(function()g:drawImage(c,0,0)end));g.fillStyle='#ff0000';g:fillRect(0,0,96,64);g:save();g:translate(12,12);g.fillStyle='#00ff00';g:beginPath();g:rect(0,0,12,12);g:fill();g:restore();assert(g.fillStyle=='#ff0000');g:beginPath();g:arc(30,28,4,0,6.283185307179586,false);g.fillStyle='#ff00ff';g:fill();c:addEventListener('click',function()g.fillStyle='#0000ff';g:fillRect(40,10,12,12);ready.textContent='CANVAS_CLICK' end);document:getElementById('resize'):addEventListener('click',function()c.width=96;assert(g==c:getContext('2d') and g.fillStyle=='#000000');ready.textContent='CANVAS_RESIZED' end);ready.textContent='CANVAS_READY'";
+        onMainBounded(()->{
+            html.setText("<canvas id='scene' width='96' height='64'></canvas><button id='resize'>Resize</button><p id='state'>PENDING</p>");
+            css.setText("html,body{margin:0;padding:0;background:#ffffff;color:#111}canvas{position:absolute;left:0;top:0;width:96px;height:64px}button{position:absolute;left:0;top:66px;width:96px;height:36px}#state{position:absolute;top:110px;left:0;margin:0}");
+            lua.setText(script);execute.performClick();
+        });
+        waitForSurface(surface,"CANVAS_READY",25);
+        Button full=view(lab,"Expand preview",Button.class);
+        onMainBounded(full::performClick);
+        waitForUi("Native canvas full viewport ready",()->surface.getWidth()>100&&surface.getHeight()>160);
+        awaitCanvasPixel(surface,4,4,0xff0000);awaitCanvasPixel(surface,18,18,0x00ff00);awaitCanvasPixel(surface,30,28,0xff00ff);
+        phase("AURORA_ANDROID_LUA_CANVAS_PIXELS_OK");
+        tapCanvasPoint(surface,45,15);
+        waitForSurface(surface,"CANVAS_CLICK",15);
+        awaitCanvasPixel(surface,45,15,0x0000ff);
+        phase("AURORA_ANDROID_LUA_CANVAS_POINTER_OK");
+        tapView(view(lab,"Open Aurora DevTools",Button.class));
+        View panel=waitDevTools(lab);
+        tapView(view(lab,"DevTools Console",Button.class));
+        waitForUi("Shared Canvas console editor ready",()->{EditText v=view(lab,"Console command",EditText.class);return v!=null&&v.isShown()&&v.getWidth()>0;});
+        EditText command=view(lab,"Console command",EditText.class);
+        Button run=view(lab,"Execute console command",Button.class);
+        Spinner lang=view(lab,"Console language",Spinner.class);View entries=view(lab,"Console entries",View.class);
+        onMainBounded(()->{lang.setSelection(0);command.setText("var g=document.getElementById('scene').getContext('2d');var p=g.getImageData(45,15,1,1).data; if(p[0]!==0||p[1]!==0||p[2]!==255||p[3]!==255)throw Error('Shared Canvas blue pixel missing');g.fillStyle='#ffff00';g.fillRect(60,4,8,8);8317");run.performClick();});
+        waitForUi("Real QuickJS reads Lua pixel and paints yellow",()->run.isEnabled()&&uiTextContains(entries,"JS ← 8317"));
+        tapView(view(lab,"Close Aurora DevTools",Button.class));
+        waitForUi("Canvas inspector closed",()->!panel.isShown());
+        awaitCanvasPixel(surface,63,7,0xffff00);
+        awaitCanvasPixel(surface,45,15,0x0000ff);
+        tapCanvasPoint(surface,40,83);
+        waitForSurface(surface,"CANVAS_RESIZED",15);
+        awaitCanvasPixel(surface,4,4,0xffffff);awaitCanvasPixel(surface,63,7,0xffffff);
+        phase("AURORA_ANDROID_LUA_CANVAS_SHARED_RESIZE_OK");
+        // Replacing the page creates a new document and new pixel surface.
+        onMainBounded(execute::performClick);
+        waitForSurface(surface,"CANVAS_READY",25);
+        awaitCanvasPixel(surface,4,4,0xff0000);awaitCanvasPixel(surface,45,15,0xff0000);
+        phase("AURORA_ANDROID_LUA_CANVAS_RELOAD_OK");
+        // Exact original public canvasLab literal, copied without alterations from cc973f15517fd8142350bc81ff9ea72fb8d9356f.
+        final int fullBefore=surface.getHeight();
+        onMainBounded(view(lab,"Show editor",Button.class)::performClick);
+        waitForUi("Original editor reduced the native viewport",()->surface.getHeight()<fullBefore-80);
+        final int editorHeight=surface.getHeight();
+        onMainBounded(()->{html.setText("<main class=\"studio\">\n  <small>AURORA · CANVAS 2D</small>\n  <h1>Horizontes</h1>\n  <p>Haz clic en el cielo o cambia de escena.</p>\n  <canvas id=\"landscape\" width=\"320\" height=\"180\"></canvas>\n  <button id=\"next-scene\">Cambiar paisaje</button>\n  <span id=\"scene-name\">Amanecer</span>\n</main>");
+            css.setText("* { box-sizing: border-box; }\nbody { margin: 0; padding: 24px; color: #f0f4ff; background: #151d2d; font: 16px system-ui; }\n.studio { max-width: 420px; margin:auto; padding: 20px; border: 1px solid #46536b; border-radius: 16px; background: #202b40; }\nsmall { color: #b6c5e8; letter-spacing:2px; }\nh1 { margin: 6px 0; font-size: 28px; }\np { color: #c2cadc; }\ncanvas { display:block; width:320px; height:180px; max-width:100%; background:#283a55; border-radius:10px; cursor:pointer; margin:18px 0; }\nbutton { background:#c1d9ff; color:#18263c; border:0; border-radius:8px; padding:10px 14px; font:inherit; cursor:pointer; }\nspan { margin-left:10px; color:#d5e4ff; }");
+            lua.setText("local canvas = document:getElementById(\"landscape\")\nlocal ctx = canvas:getContext(\"2d\")\nlocal label = document:getElementById(\"scene-name\")\nlocal palettes = {\n  {\"Amanecer\", \"#F2A77D\", \"#FFD899\", \"#624D78\", \"#293F5C\", \"#F7E2BF\"},\n  {\"Montaña\", \"#8CC7E8\", \"#F8E9B6\", \"#658E9B\", \"#355A59\", \"#DBF4E6\"},\n  {\"Medianoche\", \"#202D57\", \"#CFD9FF\", \"#4B5185\", \"#15293A\", \"#A9C5F4\"}\n}\nlocal scene = 1\nlocal function mountain(color, x, y, peak, right)\n  ctx.fillStyle = color\n  ctx:beginPath()\n  ctx:moveTo(x, 145)\n  ctx:lineTo(peak, y)\n  ctx:lineTo(right, 145)\n  ctx:closePath()\n  ctx:fill()\nend\nlocal function draw()\n  local p = palettes[scene]\n  ctx:clearRect(0, 0, canvas.width, canvas.height)\n  ctx.fillStyle = p[2]\n  ctx:fillRect(0, 0, canvas.width, canvas.height)\n  ctx.fillStyle = p[3]\n  ctx:beginPath()\n  ctx:arc(238, 48, 24, 0, math.pi * 2)\n  ctx:fill()\n  mountain(p[4], -30, 42, 86, 220)\n  mountain(p[4], 154, 63, 268, 370)\n  mountain(p[5], -38, 82, 49, 168)\n  mountain(p[5], 96, 75, 174, 316)\n  ctx.fillStyle = p[5]\n  ctx:fillRect(0, 145, canvas.width, 35)\n  ctx.strokeStyle = p[6]\n  ctx.lineWidth = 2\n  for i = 1, 5 do\n    ctx:beginPath()\n    ctx:moveTo(42 + i * 38, 150 + i)\n    ctx:lineTo(64 + i * 38, 150 + i)\n    ctx:stroke()\n  end\n  ctx.fillStyle = p[6]\n  ctx.font = \"13px sans-serif\"\n  ctx:fillText(p[1], 10, 171)\n  label.textContent = p[1]\nend\nlocal function advance()\n  scene = scene % #palettes + 1\n  draw()\nend\ncanvas:addEventListener(\"click\", function() advance() end)\ndocument:getElementById(\"next-scene\"):addEventListener(\"click\", function() advance() end)\ndraw()");
+            view(lab,"Expand preview",Button.class).performClick();});
+        waitForUi("Original full preview measured before loading",()->surface.getHeight()>editorHeight+80);
+        onMainBounded(execute::performClick);
+        waitForSurface(surface,"Horizontes",25);
+        originalCanvasTap(lab,surface,0xf2a77d);
+        waitForSurface(surface,"Montaña",15);
+        originalCanvasTap(lab,surface,0x8cc7e8);
+        waitForSurface(surface,"Medianoche",15);
+        originalCanvasTap(lab,surface,0x202d57);
+        waitForSurface(surface,"Amanecer",15);
+        assertVisibleCanvasColor(surface,0xf2a77d);
+        phase("AURORA_ANDROID_HORIZONTES_ORIGINAL_OK");
+    }
+    private void originalCanvasTap(Activity lab,View surface,int expected)throws Exception {
+        // Geometry is obtained from the actual native guest's DOM and actual
+        // hit testing, without opening DevTools or changing the viewport.
+        Object preview=reflectedField(lab,"preview");
+        java.lang.reflect.Method loaderMethod=preview.getClass().getDeclaredMethod("getLoader");loaderMethod.setAccessible(true);
+        Object loader=loaderMethod.invoke(preview);
+        Class<?> callback=Class.forName(PACKAGE+".AuroraNativePageLoader$InspectorCallback",false,loader.getClass().getClassLoader());
+        java.lang.reflect.Method evaluate=loader.getClass().getDeclaredMethod("evaluateInspector",String.class,String.class,callback);
+        evaluate.setAccessible(true);
+        java.util.concurrent.CountDownLatch finished=new java.util.concurrent.CountDownLatch(1);
+        String[] response={null};
+        Object listener=java.lang.reflect.Proxy.newProxyInstance(callback.getClassLoader(),new Class<?>[]{callback},(proxy,method,args)->{
+            if("onResult".equals(method.getName())||"onError".equals(method.getName())){response[0]=method.getName()+":"+args[0];finished.countDown();}
+            return null;
+        });
+        String probe="var c=document.getElementById('landscape');c.scrollIntoView({block:'center',behavior:'instant'});var r=c.getBoundingClientRect(), x=Math.ceil(r.left+r.width*.15), y=Math.ceil(r.top+r.height*.10), hit=document.elementFromPoint(x,y);JSON.stringify({probe:'canvas-geometry',x,y,rect:[r.left,r.top,r.width,r.height],viewport:[innerWidth,innerHeight],scroll:scrollY,hit:hit&&hit.id,sky:Array.from(c.getContext('2d').getImageData(48,18,1,1).data)})";
+        evaluate.invoke(loader,"js",probe,listener);
+        require(finished.await(15,java.util.concurrent.TimeUnit.SECONDS),"Original Horizontes geometry callback");
+        require(response[0]!=null&&response[0].startsWith("onResult:"),"Actual native Canvas geometry failed: "+response[0]);
+        org.json.JSONObject reply=new org.json.JSONObject(response[0].substring("onResult:".length()));
+        require(reply.optBoolean("success"),"Native Canvas geometry command failed: "+reply);
+        org.json.JSONArray entries=reply.getJSONArray("entries");org.json.JSONObject geometry=null;
+        for(int i=entries.length()-1;i>=0;i--){String msg=entries.getJSONObject(i).optString("message");
+            if(msg.startsWith("JS ←")&&msg.contains("canvas-geometry")){String raw=msg.substring("JS ←".length()).trim();if(raw.startsWith("\""))raw=(String)new org.json.JSONTokener(raw).nextValue();geometry=new org.json.JSONObject(raw);break;}}
+        require(geometry!=null,"Missing genuine Canvas DOM geometry: "+reply);
+        phase("original-Horizontes-native-geometry:"+geometry);
+        final float[] physicalCss=new float[2];
+        onMainBounded(()->{float density=surface.getResources().getDisplayMetrics().density;physicalCss[0]=surface.getWidth()/density;physicalCss[1]=surface.getHeight()/density;});
+        org.json.JSONArray viewport=geometry.getJSONArray("viewport");
+        phase("original-Horizontes-physical-viewport:"+physicalCss[0]+"x"+physicalCss[1]);
+        require(Math.abs(viewport.getDouble(0)-physicalCss[0])<2&&Math.abs(viewport.getDouble(1)-physicalCss[1])<2,"Actual guest viewport differs from measured native surface: "+geometry);
+        org.json.JSONArray sky=geometry.getJSONArray("sky");
+        require((sky.getInt(0)<<16|sky.getInt(1)<<8|sky.getInt(2))==expected&&sky.getInt(3)==255,"Original native Canvas actual pixel readback");
+        int x=geometry.getInt("x"),y=geometry.getInt("y");
+        require("landscape".equals(geometry.optString("hit")),"Original canvas native elementFromPoint not canvas: "+geometry);
+        awaitCanvasPixel(surface,x,y,expected);
+        tapCanvasPoint(surface,x,y);
+    }
+    private void assertVisibleCanvasColor(View surface,int expected) {
+        long deadline=SystemClock.uptimeMillis()+15000;
+        while(SystemClock.uptimeMillis()<deadline) {
+            Rect bounds=new Rect();onMainBounded(()->setScreenBounds(surface,bounds));
+            android.graphics.Bitmap screenshot=getUiAutomation().takeScreenshot();
+            if(screenshot!=null){
+                int count=0;
+                for(int y=Math.max(0,bounds.top+4);y<Math.min(bounds.bottom-4,screenshot.getHeight()-4);y+=3)
+                    for(int x=Math.max(0,bounds.left+4);x<Math.min(bounds.right-4,screenshot.getWidth()-4);x+=3)
+                        if((screenshot.getPixel(x,y)&0xffffff)==expected)count++;
+                screenshot.recycle();
+                if(count>30){phase("original-Horizontes-sky:#"+Integer.toHexString(expected)+":pixels="+count);return;}
+            }
+            SystemClock.sleep(150);
+        }
+        throw new AssertionError("Actual original Horizontes sky color absent: #"+Integer.toHexString(expected));
+    }
+    private void tapCanvasPoint(View surface,int x,int y) {
+        float[] point=new float[2];
+        onMainBounded(()->{int[] where=new int[2];surface.getLocationOnScreen(where);float density=surface.getResources().getDisplayMetrics().density;point[0]=where[0]+x*density;point[1]=where[1]+y*density;});
+        touchScreen(point[0],point[1]);
+    }
+    private void awaitCanvasPixel(View surface,int x,int y,int expected) {
+        long deadline=SystemClock.uptimeMillis()+15000;int actual=-1;
+        while(SystemClock.uptimeMillis()<deadline){
+            int[] location=new int[2];
+            onMainBounded(()->{int[] where=new int[2];surface.getLocationOnScreen(where);float density=surface.getResources().getDisplayMetrics().density;location[0]=where[0]+Math.round(x*density);location[1]=where[1]+Math.round(y*density);});
+            android.graphics.Bitmap screenshot=getUiAutomation().takeScreenshot();
+            if(screenshot!=null){
+                if(location[0]>=0&&location[0]<screenshot.getWidth()&&location[1]>=0&&location[1]<screenshot.getHeight())actual=screenshot.getPixel(location[0],location[1])&0xffffff;
+                screenshot.recycle();
+                if(actual==expected){phase("canvas-pixel:"+x+","+y+"=#"+Integer.toHexString(actual));return;}
+            }
+            SystemClock.sleep(150);
+        }
+        throw new AssertionError("Actual native Canvas pixel "+x+","+y+" expected #"+Integer.toHexString(expected)+" got #"+Integer.toHexString(actual));
+    }
+
     private void runSunnySuite() {
         Bundle result=new Bundle();Activity main=null,lab=null;int code=Activity.RESULT_OK;
         try {
@@ -601,6 +762,306 @@ public final class AuroraLabInstrumentation extends Instrumentation {
         memoryPhase("native-tabs-retained-and-closed");
         phase("AURORA_ANDROID_ZEN_TABS_OK independent native DOM, attached surface identity, close");
     }
+    private void runSvgArcsSuite(){
+        Bundle result=new Bundle();Activity screen=null;int resultCode=Activity.RESULT_CANCELED;
+        try{
+            screen=startActivitySync(new Intent().setClassName(PACKAGE,PACKAGE+".ComparisonActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            View canvas=view(screen,"Aurora native renderer",View.class);
+            EditText address=view(screen,"Comparison web address",EditText.class);
+            require(canvas!=null&&address!=null,"Actual native comparison controls");
+            waitForSurface(canvas,"Aurora vs WebView",30);
+            final Activity owner=screen;
+            waitForUi("Signed arc comparison has focus",()->owner.getWindow().getDecorView().hasWindowFocus());
+            verifySignedSvgArcs(screen,address,canvas,result);
+            resultCode=Activity.RESULT_OK;
+        }catch(Throwable error){result.putString("failure",android.util.Log.getStackTraceString(error));}
+        finally{if(screen!=null){Activity owner=screen;onMainBounded(owner::finish);}finish(resultCode,result);}
+    }
+
+    private void verifySignedSvgArcs(Activity screen,EditText address,View canvas,Bundle result)throws Exception {
+        // Exact original Linux synthetic controls, never actual DuckDuckGo artwork.
+        final String flags="<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 240 120\"><defs><marker id=\"arrow\" markerWidth=\"8\" markerHeight=\"8\" refX=\"7\" refY=\"4\" orient=\"auto\" markerUnits=\"userSpaceOnUse\"><path d=\"M0 0L8 4 0 8Z\" fill=\"#e03040\"/></marker></defs>\n<g fill=\"#3040d0\"><path d=\"M30 20 A18 18 0 0 0 12 38Z\"/></g><g transform=\"translate(55 0)\" fill=\"#45dcb4\"><path d=\"M30 20 A18 18 0 0 1 12 38Z\"/></g><g transform=\"translate(110 0)\" fill=\"#e03040\"><path d=\"M30 20 A18 18 0 1 0 12 38Z\"/></g><g transform=\"translate(165 0)\" fill=\"#f2c14e\"><path d=\"M30 20 A18 18 0 1 1 12 38Z\"/></g>\n<path d=\"M20 82 A22 12 35 0 0 66 85\" fill=\"none\" stroke=\"#3040d0\" stroke-width=\"4\" marker-end=\"url(#arrow)\"/>\n<path d=\"M86 82 A22 12 -35 0 1 132 85\" fill=\"none\" stroke=\"#45dcb4\" stroke-width=\"4\" marker-end=\"url(#arrow)\"/>\n<path d=\"M108 110 A0 10 0 0 1 152 110\" fill=\"none\" stroke=\"#3040d0\" stroke-width=\"3\"/><path d=\"M150 70 A12 10 0 1 1 150 70\" fill=\"none\" stroke=\"#e03040\" stroke-width=\"3\"/>\n<path d=\"M170 82 A8 5 35 0 1 224 90L224 106 170 106Z\" fill=\"#a0e020\"/>\n</svg>";
+        final String opacity="<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 240 120\"><defs><clipPath id=\"window\"><path clip-rule=\"evenodd\" d=\"M0 0H240V120H0Z M102 48H138V72H102Z\"/></clipPath></defs><g clip-path=\"url(#window)\"><path fill=\"#f2c14e\" fill-rule=\"evenodd\" d=\"M15 8 C40 4 46 50 74 25 S105 12 110 35 Q95 62 65 52 T15 45 Z M25 20 C38 12 44 30 33 36 Z\"/><path fill=\"#45dcb4\" d=\"M140 12 a22 12 30 0 1 42 20 22 12 30 0 1 -42 -20Z M165 10a12 18 -25 1 0 24 0 12 18 -25 1 0 -24 0Z\"/><g opacity=\".8\"><path fill=\"#3040d0\" d=\"M15 75C45 58 72 70 90 105L15 112Z\"/><path fill=\"#e03040\" d=\"M42 75a28 10 15 1 1 52 12a28 10 15 1 1 -52 -12Z\"/></g><path fill=\"#fff\" d=\"M145 65a18 18 0 1 0 36 0 18 18 0 1 0 -36 0Z\"/><path fill=\"#14213d\" d=\"M149 65a14 14 0 1 0 28 0 14 14 0 1 0 -28 0Z\"/><path fill=\"#a0e020\" d=\"M194.5 76.5c12.3.4 26.5-5.2 30.5.5s-3.5 16.5-15.5 23.5l-16.5 6.5z m5.2-.6a4.5 4.5 0 014.5 4.5 4.5 4.5 0 01-4.5-4.5z\"/></g></svg>";
+        java.net.ServerSocket hostSocket=new java.net.ServerSocket(0,4,java.net.InetAddress.getByName("127.0.0.1"));
+        java.util.concurrent.atomic.AtomicBoolean stopped=new java.util.concurrent.atomic.AtomicBoolean();
+        Thread host=localFixtureHost(hostSocket,stopped,path->{
+            if("/flags.html".equals(path)||"/opacity.html".equals(path)){
+                String fixture=path.startsWith("/flags")?"flags":"opacity";
+                String inline=fixture.equals("flags")?flags:opacity;
+                return new LocalReply("text/html","<!doctype html><meta name='viewport' content='width=device-width,initial-scale=1'>"
+                    +"<style>body{margin:0;background:white}h1{font-size:16px;margin:0;height:24px}"
+                    +".arc{position:absolute;left:16px;top:32px;width:240px;height:120px;background:#fff}.arc svg{display:block;width:240px;height:120px}</style>"
+                    +"<h1>Native signed arc "+fixture+"</h1><div class='arc'>"+inline+"</div>");
+            }
+            return null;
+        });
+        try{
+            float density=screen.getResources().getDisplayMetrics().density;
+            int width=Math.round(240*density),height=Math.round(120*density);
+            org.json.JSONArray reports=new org.json.JSONArray();
+            for(String fixture:new String[]{"flags","opacity"}){
+                tapView(view(screen,"Comparison mode Aurora",Button.class));
+                onMainBounded(()->address.setText("http://127.0.0.1:"+hostSocket.getLocalPort()+"/"+fixture+".html"));
+                onMainBounded(()->view(screen,"Compare address",Button.class).performClick());
+                waitForSurface(canvas,"Native signed arc "+fixture,30);
+                checkDarkAppearance(screen,null,"ddg-arc-"+fixture+"-native");
+                int[] actual=arcCrop(screen,canvas,density);
+                tapView(view(screen,"Comparison mode Reference",Button.class));
+                long deadline=SystemClock.uptimeMillis()+20000;
+                while(SystemClock.uptimeMillis()<deadline&&!comparisonStatus(screen,"referenceStatus").contains("Listo"))SystemClock.sleep(150);
+                require(comparisonStatus(screen,"referenceStatus").contains("Listo"),"Signed arc WebView oracle unavailable");
+                WebView reference=view(screen,"Android WebView reference",WebView.class);
+                checkDarkAppearance(screen,null,"ddg-arc-"+fixture+"-reference");
+                int[] expected=arcCrop(screen,reference,density);
+                int severe=0,interior=0,interiorErrors=0,actualColored=0,expectedColored=0;
+                for(int y=0;y<height;y++)for(int x=0;x<width;x++){
+                    int at=y*width+x,delta=colorDelta(actual[at],expected[at]);
+                    if(delta>64)severe++;
+                    if(colorDelta(actual[at],0xffffffff)>64)actualColored++;
+                    if(colorDelta(expected[at],0xffffffff)>64)expectedColored++;
+                    if(x<2||y<2||x+2>=width||y+2>=height)continue;
+                    boolean flat=true;
+                    for(int dy=-2;dy<=2&&flat;dy++)for(int dx=-2;dx<=2;dx++)
+                        if(colorDelta(expected[at],expected[(y+dy)*width+x+dx])>8){flat=false;break;}
+                    if(flat){interior++;if(delta>16)interiorErrors++;}
+                }
+                org.json.JSONObject metric=new org.json.JSONObject();
+                metric.put("fixture",fixture);metric.put("pixels",actual.length);metric.put("severeGt64",severe);
+                metric.put("flatInterior",interior);metric.put("interiorGt16",interiorErrors);
+                metric.put("actualColored",actualColored);metric.put("referenceColored",expectedColored);reports.put(metric);
+                result.putString("nativeArcReport",reports.toString());
+                require(actualColored>2000&&expectedColored>2000&&interior>10000,"Signed arc fixture must contain real geometry and independent oracle");
+                require(interiorErrors<=2 && severe<300,"Native signed arc differs from independent SVG oracle: "+metric);
+            }
+            result.putString("nativeSignedArcs","AURORA_ANDROID_NATIVE_SIGNED_ARCS_OK "+reports);
+        }finally{stopped.set(true);hostSocket.close();host.join(1500);}
+    }
+
+
+    private static final class LocalReply {
+        final String mime;final byte[] bytes;
+        LocalReply(String mime,byte[] bytes){this.mime=mime;this.bytes=bytes;}
+        LocalReply(String mime,String text){this(mime,text.getBytes(java.nio.charset.StandardCharsets.UTF_8));}
+    }
+
+    private static Thread localFixtureHost(java.net.ServerSocket server,java.util.concurrent.atomic.AtomicBoolean stopped,
+            java.util.function.Function<String,LocalReply> responder) throws Exception {
+        server.setSoTimeout(500);
+        Thread host=new Thread(()->{
+            while(!stopped.get())try(java.net.Socket socket=server.accept()){
+                socket.setSoTimeout(2000);
+                java.io.BufferedReader in=new java.io.BufferedReader(new java.io.InputStreamReader(socket.getInputStream(),java.nio.charset.StandardCharsets.US_ASCII));
+                String line=in.readLine();if(line==null)continue;
+                String[] fields=line.split(" ");String path=fields.length>=2?fields[1]:"";
+                for(int i=0;i<32;i++){String header=in.readLine();if(header==null||header.isEmpty())break;}
+                LocalReply reply=responder.apply(path);
+                String status=reply==null?"404 Not Found":"200 OK";
+                if(reply==null)reply=new LocalReply("text/plain","");
+                java.io.OutputStream out=socket.getOutputStream();
+                out.write(("HTTP/1.1 "+status+"\r\nContent-Type: "+reply.mime+"\r\nContent-Length: "+reply.bytes.length+
+                    "\r\nConnection: close\r\n\r\n").getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+                out.write(reply.bytes);out.flush();
+            }catch(java.net.SocketTimeoutException wait){}catch(java.io.IOException failure){if(!stopped.get())android.util.Log.w("AuroraLabSmoke","Local stylesheet-origin fixture host unavailable",failure);}
+        },"aurora-stylesheet-origin-host");
+        host.setDaemon(true);host.start();return host;
+    }
+
+    private String comparisonStatus(Activity owner, String field) throws Exception {
+        java.lang.reflect.Field f=owner.getClass().getDeclaredField(field); f.setAccessible(true);
+        TextView status=(TextView)f.get(owner); final String[] value={""};
+        onMainBounded(()->value[0]=status.getText().toString());
+        return value[0];
+    }
+
+    private int[] arcCrop(Activity owner,View surface, float density) throws Exception {
+        Rect bounds=new Rect();onMainBounded(()->setScreenBounds(surface,bounds));
+        int width=Math.round(240*density),height=Math.round(120*density);
+        int x=bounds.left+Math.round(16*density),y=bounds.top+Math.round(32*density);
+        android.graphics.Bitmap shot=getUiAutomation().takeScreenshot();
+        require(x>=0&&y>=0&&x+width<=shot.getWidth()&&y+height<=shot.getHeight()
+            &&x+width<=bounds.right&&y+height<=bounds.bottom,"SVG oracle crop must fit actual viewport");
+        int[] pixels=new int[width*height];shot.getPixels(pixels,0,width,x,y,width,height);shot.recycle();return pixels;
+    }
+
+    private static int colorDelta(int a,int b) {
+        return Math.max(Math.abs((a>>>16&255)-(b>>>16&255)),Math.max(Math.abs((a>>>8&255)-(b>>>8&255)),Math.abs((a&255)-(b&255))));
+    }
+
+    /** Loopback original scriptless search site. No external traffic or challenge bypass. */
+    private static final class NavigationLoopback implements AutoCloseable {
+        final java.net.ServerSocket server;
+        final Thread thread;
+        final byte[] raster=ZenLoopback.png(0xff33bb66);
+        final java.util.concurrent.ConcurrentHashMap<String,java.util.concurrent.atomic.AtomicInteger> paths=new java.util.concurrent.ConcurrentHashMap<>();
+        volatile boolean closed;
+        NavigationLoopback()throws Exception{
+            server=new java.net.ServerSocket(0,8,java.net.InetAddress.getByName("127.0.0.1"));
+            thread=new Thread(()->{while(!closed){try(java.net.Socket socket=server.accept()){
+                socket.setSoTimeout(3000);
+                java.io.BufferedReader reader=new java.io.BufferedReader(new java.io.InputStreamReader(socket.getInputStream(),java.nio.charset.StandardCharsets.US_ASCII));
+                String request=reader.readLine();if(request==null)continue;
+                String line;int headers=0;while((line=reader.readLine())!=null&&!line.isEmpty()&&++headers<64){}
+                String path=request.split(" ")[1];
+                paths.computeIfAbsent(path,key->new java.util.concurrent.atomic.AtomicInteger()).incrementAndGet();
+                byte[] body;String type="text/html; charset=ISO-8859-1",extra="";int status=200;
+                String html="";
+                if("/start".equals(path)){status=302;extra="Location: /html/\r\n";}
+                else if("/html/".equals(path)){
+                    status=202;
+                    html="<!doctype html><html><head><title>Native Search</title><link rel='stylesheet' href='site.css'></head><body><h1>HTTP 202 SEARCH CAFÉ</h1><img src='green.png' width='32' height='32'><form action='search/entry' method='get'><input id='query' aria-label='Query' type='search' name='q' value='seed'><button type='submit'>Submit</button></form></body></html>";
+                }else if("/html/site.css".equals(path)){type="text/css";html="html,body{margin:8px;background:#fff;color:#16304f}h1{font:20px sans-serif}input,button{display:block;width:180px;height:38px;font:16px sans-serif}";}
+                else if("/html/green.png".equals(path)){type="image/png";}
+                else if("/html/search/entry?q=aurora".equals(path)){status=302;extra="Location: ?q=aurora&next=1\r\n";}
+                else if("/html/search/entry?q=aurora&next=1".equals(path)){
+                    html="<!doctype html><h1>Native search results</h1><a href='?q=aurora&page=2'>Next</a>";
+                }else if("/html/search/entry?q=aurora&page=2".equals(path)){html="<!doctype html><h1>Native next results</h1>";}
+                else if("/double//route".equals(path)){html="<!doctype html><h1>Exact double slash route</h1>";}
+                else if("/clip-boundary".equals(path)){
+                    html="<!doctype html><html><head><style>html,body{margin:0;background:#fff}h1{position:absolute;left:8px;top:0;font:16px sans-serif;margin:0}#cx,#cy{position:absolute}#cx{left:20px;top:40px;width:60px;height:30px;overflow-x:clip;overflow-y:visible;transform:translate(7px,9px)}#cx div{position:absolute;left:-10px;top:0;width:90px;height:60px;background:#d02040}#cy{left:20px;top:130px;width:40px;height:45px;overflow-y:clip;overflow-x:visible;transform:translate(11px,8px)}#cy div{position:absolute;left:-10px;top:0;width:90px;height:70px;background:#20a040}.ellipsis{position:absolute;left:20px;top:225px;width:90px;height:24px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transform:translateY(9px)}</style></head><body><h1>Clip boundary fixture</h1><div id=\"cx\"><div></div></div><div id=\"cy\"><div></div></div><div class=\"ellipsis\">Native text overflows this constrained row</div></body></html>";
+                }else if("/blocked".equals(path)){status=403;html="<h1>Server denied</h1>";}
+                else if("/limited".equals(path)){status=429;html="<h1>Server limited</h1>";}
+                else {status=404;html="<h1>Wrong server route</h1>";}
+                body="/html/green.png".equals(path)?raster:html.getBytes(java.nio.charset.StandardCharsets.ISO_8859_1);
+                java.io.OutputStream out=socket.getOutputStream();
+                out.write(("HTTP/1.1 "+status+" Fixture\r\n"+extra+"Content-Type: "+type+"\r\nContent-Length: "+body.length+"\r\nConnection: close\r\n\r\n").getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+                out.write(body);out.flush();
+            }catch(Exception error){if(!closed)android.util.Log.w("AuroraLabSmoke","Native navigation fixture",error);}}},"aurora-navigation-loopback");
+            thread.setDaemon(true);thread.start();
+        }
+        String url(String path){return "http://127.0.0.1:"+server.getLocalPort()+path;}
+        int count(String path){java.util.concurrent.atomic.AtomicInteger n=paths.get(path);return n==null?0:n.get();}
+        @Override public void close()throws Exception{closed=true;server.close();thread.join(3500);}
+    }
+    private void runClipBoundarySuite(boolean baseline){
+        Bundle result=new Bundle();Activity owner=null;int resultCode=Activity.RESULT_CANCELED;
+        try(NavigationLoopback fixture=new NavigationLoopback()){
+            owner=startActivitySync(new Intent().setClassName(PACKAGE,PACKAGE+".MainActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            final Activity activity=owner;View surface=view(owner,"Native Android Canvas surface",View.class);
+            require(surface!=null&&findType(owner.getWindow().getDecorView(),WebView.class)==null,"Actual native browser");
+            waitForSurface(surface,"Local HTML fixture",15);
+            submitNativeAddress(owner,fixture.url("/clip-boundary"));
+            if(baseline){
+                waitForUi("Original native out-of-range path failure",()->{
+                    Object tab=reflectedField(activity,"activeTab");
+                    return tab!=null&&String.valueOf(reflectedField(tab,"status")).contains("Path coordinate is out of range");
+                });
+                phase("AURORA_NATIVE_CLIP_BOUNDARY_BASELINE_EXACT_PATH_COORDINATE_FAILURE");
+                checkDarkAppearance(owner,null,"clip-boundary-baseline");
+            }else{
+                waitForSurface(surface,"Clip boundary fixture",15);
+                SystemClock.sleep(200);
+                android.graphics.Bitmap actual=getUiAutomation().takeScreenshot();require(actual!=null,"Actual native screenshot");
+                final int[] loc=new int[2];onMainBounded(()->surface.getLocationOnScreen(loc));
+                float density=owner.getResources().getDisplayMetrics().density;
+                // Each probe sits strictly inside or outside authored edges, not on antialias boundaries.
+                int[][] probes={{35,60,0xd02040},{35,99,0xd02040},{22,65,0xffffff},{92,65,0xffffff},
+                    {30,150,0x20a040},{75,150,0x20a040},{30,190,0xffffff},{10,150,0xffffff}};
+                for(int[] p:probes){
+                    int x=loc[0]+Math.round(p[0]*density),y=loc[1]+Math.round(p[1]*density);
+                    require(x>=0&&x<actual.getWidth()&&y>=0&&y<actual.getHeight(),"Actual probe visible");
+                    int rgb=actual.getPixel(x,y)&0xffffff;
+                    require(rgb==p[2],"Native clip probe "+p[0]+","+p[1]+" expected "+Integer.toHexString(p[2])+" got "+Integer.toHexString(rgb));
+                }
+                actual.recycle();
+                phase("AURORA_NATIVE_CLIP_BOUNDARY_FIXED_OK 8 exact native visible pixels");
+                checkDarkAppearance(owner,null,"clip-boundary-fixed");
+            }
+            resultCode=Activity.RESULT_OK;
+        }catch(Throwable error){
+            phase("clip-boundary-failure:"+error.getMessage());result.putString("failure",android.util.Log.getStackTraceString(error));
+        }finally{
+            if(owner!=null){final Activity finishOwner=owner;onMainBounded(finishOwner::finish);}
+            finish(resultCode,result);
+        }
+    }
+
+    private void submitNativeAddress(Activity owner,String url){
+        openBrowserControls(owner);
+        EditText address=view(owner,"Web address",EditText.class);
+        onMainBounded(()->address.setText(url));
+        tapView(view(owner,"Load the HTTP or HTTPS address with Aurora",Button.class));
+    }
+    private void requireNativeHttpError(Activity owner,int status){
+        waitForUi("Native visible HTTP "+status,()->{
+            TextView v=view(owner,"Aurora status",TextView.class);
+            Object tab=reflectedField(owner,"activeTab");
+            String diagnostic=tab==null?"":String.valueOf(reflectedField(tab,"status"));
+            // Old summary truncation is characterized separately. The new
+            // candidate must keep the authoritative HTTP code visible.
+            return v!=null&&v.isShown()&&v.isClickable()&&diagnostic.contains("HTTP "+status+" al cargar")
+                    &&("navigation-baseline".equals(suite)||v.getText().toString().contains("HTTP "+status));
+        });
+        final String[] report={""};
+        onMainBounded(()->report[0]="compact="+view(owner,"Aurora status",TextView.class).getText()+" full="+reflectedField(reflectedField(owner,"activeTab"),"status"));
+        phase("NAVIGATION_HTTP_ERROR_"+status+" "+report[0].substring(0,Math.min(1200,report[0].length())));
+    }
+    private void runNavigationSuite(boolean baseline){
+        Bundle result=new Bundle();Activity owner=null;int resultCode=Activity.RESULT_CANCELED;
+        try(NavigationLoopback fixture=new NavigationLoopback()){
+            owner=startActivitySync(new Intent().setClassName(PACKAGE,PACKAGE+".MainActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            final Activity activity=owner;
+            View surface=view(owner,"Native Android Canvas surface",View.class);
+            require(surface!=null&&findType(owner.getWindow().getDecorView(),WebView.class)==null,"Actual native browser surface only");
+            waitForSurface(surface,"Local HTML fixture",15);
+            navigateNative(owner,fixture.url("/start"),"HTTP 202 SEARCH CAFÉ");
+            require(fixture.count("/start")==1&&fixture.count("/html/")==1,"Actual redirect to HTTP 202 directory document");
+            waitForUi("Relative stylesheet and PNG fetched from final document location",()->fixture.count("/html/site.css")>0&&fixture.count("/html/green.png")>0);
+            checkDarkAppearance(owner,null,"navigation-home");
+            // Use actual engine input and actual native IME connection; no guest script or synthetic DOM mutation.
+            tapRenderedText(surface,"seed");
+            waitForUi("Actual native text input focused",()->{
+                Object state=reflectedField(activity,"lastTextInputState");
+                return state instanceof String&&((String)state).contains("\"editable\":true");
+            });
+            onMainBounded(()->{
+                android.view.inputmethod.InputConnection input=surface.onCreateInputConnection(new android.view.inputmethod.EditorInfo());
+                require(input!=null,"Native Aurora InputConnection");
+                require(input.setSelection(0,4),"Select existing search text");
+                require(input.commitText("aurora",1),"Native commitText");
+            });
+            waitForSurface(surface,"aurora",8);
+            // Explicitly hide IME rather than Android Back, which can traverse history.
+            onMainBounded(()->((android.view.inputmethod.InputMethodManager)activity.getSystemService(android.content.Context.INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(surface.getWindowToken(),0));
+            waitForSurface(surface,"Submit",8);
+            tapRenderedText(surface,"Submit");
+            if(baseline){
+                requireNativeHttpError(owner,404);
+                require(fixture.count("/html/search/entry?q=aurora")==1&&fixture.count("/html/search/?q=aurora&next=1")==1&&fixture.count("/html/search/entry?q=aurora&next=1")==0,"Exact Java query-only redirect negative control "+fixture.paths);
+                phase("NAVIGATION_QUERY_REDIRECT_BASELINE_WRONG_PATH");
+            }else{
+                waitForSurface(surface,"Native search results",15);
+                require(fixture.count("/html/search/entry?q=aurora")==1&&fixture.count("/html/search/entry?q=aurora&next=1")==1&&fixture.count("/html/search/?q=aurora&next=1")==0,"GET query and redirect preserve path "+fixture.paths);
+                checkDarkAppearance(owner,null,"navigation-results");
+                tapRenderedText(surface,"Next");
+                waitForSurface(surface,"Native next results",15);
+                require(fixture.count("/html/search/entry?q=aurora&page=2")==1,"Actual next link retains path");
+                checkDarkAppearance(owner,null,"navigation-next");
+            }
+            submitNativeAddress(owner,fixture.url("/double//route"));
+            if(baseline){
+                requireNativeHttpError(owner,404);
+                require(fixture.count("/double/route")==1&&fixture.count("/double//route")==0,"Exact Java normalization negative control "+fixture.paths);
+                phase("NAVIGATION_DOUBLE_SLASH_BASELINE_WRONG_PATH");
+            }else{
+                waitForSurface(surface,"Exact double slash route",15);
+                require(fixture.count("/double//route")==1&&fixture.count("/double/route")==0,"Server-significant repeated slash retained");
+            }
+            submitNativeAddress(owner,fixture.url("/blocked"));requireNativeHttpError(owner,403);
+            checkDarkAppearance(owner,null,"navigation-403");
+            submitNativeAddress(owner,fixture.url("/limited"));requireNativeHttpError(owner,429);
+            checkDarkAppearance(owner,null,"navigation-429");
+            phase("AURORA_ANDROID_NAVIGATION_"+(baseline?"BASELINE":"FIXED")+"_OK "+fixture.paths.toString());
+            result.putString("navigation","Actual native 202, ISO-8859-1, relative CSS+PNG, physical form and redirect, error classification");
+            resultCode=Activity.RESULT_OK;
+        }catch(Throwable error){
+            phase("navigation-failure:"+error.getMessage());
+            result.putString("failure",android.util.Log.getStackTraceString(error));
+        }finally{
+            if(owner!=null){final Activity finishOwner=owner;onMainBounded(finishOwner::finish);}
+            finish(resultCode,result);
+        }
+    }
+
     private static final class ZenLoopback implements AutoCloseable {
         final java.net.ServerSocket server;
         final Thread thread;
