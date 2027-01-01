@@ -53,6 +53,12 @@ try{
  const local=await state();assert.equal(local.imageHidden,false);assert.equal(local.linked,'false');assert.equal(local.frame,null);assert.equal(local.width,viewport.width);assert.match(local.note,/sin sincronización de scroll/);assert.doesNotMatch(local.note,/No coincide/);assert.equal(local.disabled,false);
  await mode('wipe');const wipe=await state();assert.equal(wipe.divider,false);assert.equal(wipe.mode,'wipe');assert.equal(wipe.linked,'false');
  await page.screenshot({path:out+'/static-wipe.png'});
+ await mode('side');
+ const referencePoint=await page.evaluate(()=>{const b=document.getElementById('reference-image').getBoundingClientRect();return{x:b.left+b.width/2,y:b.top+b.height/2};});
+ const beforeWheel=(await state()).scroll;
+ await page.send('Input.dispatchMouseEvent',{type:'mouseWheel',x:referencePoint.x,y:referencePoint.y,deltaX:0,deltaY:150});
+ await new Promise(r=>setTimeout(r,300));
+ assert.equal((await state()).scroll,beforeWheel,'static image wheel must not move Aurora');
  await page.evaluate(()=>document.getElementById('reference-image-input').dispatchEvent(new Event('cancel')));
  assert.equal((await state()).image,local.image);
  await upload(invalid);await page.waitForFunction(()=>document.getElementById('reference-image-status').textContent.includes('Solo se aceptan'),null,{timeout:10000});
@@ -72,6 +78,13 @@ try{
  const navigated=await state();assert.ok(navigated.revoked.includes(beforeNav.image));
  await mode('wipe');await page.waitForFunction(()=>document.querySelector('.canvas-wrap').dataset.referenceLinked==='true',null,{timeout:30000});
  assert.equal((await state()).disabled,false);
+ await page.evaluate(()=>window.__ENGINE__.setRootScroll(0,120,{behavior:'instant',userInitiated:true}));
+ await page.waitForFunction(()=>{const e=window.__ENGINE__,f=document.getElementById('reference-frame');return e.rootScroll.y>0&&Math.abs(f.contentWindow.scrollY-e.rootScroll.y)<2;},null,{timeout:10000});
+ await upload(png);await page.waitForFunction(()=>document.getElementById('reference-image').naturalWidth>0,null,{timeout:10000});
+ const sameUrlOld=await state();
+ await page.evaluate(()=>window.__ENGINE__.reloadDocument());
+ await page.waitForFunction(()=>window.__ENGINE__?.ready&&document.getElementById('reference-image').getAttribute('src')===null,null,{timeout:30000});
+ assert.ok((await state()).revoked.includes(sameUrlOld.image),'same-URL new document must clear screenshot');
  await upload(png);await page.waitForFunction(()=>document.getElementById('reference-image').naturalWidth>0,null,{timeout:10000});
  const beforeReload=await state();
  await page.evaluate(()=>document.getElementById('reload-button').click());

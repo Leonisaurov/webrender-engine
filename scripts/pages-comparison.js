@@ -36,7 +36,7 @@ function embedAllowed(url){
   return !!url && url.origin===location.origin && (owned.has(url.pathname) ||
       (available.has(url.pathname) && /\/target-sites\//.test(url.pathname)));
 }
-function imageActive(){return screenshot && screenshot.document===engine?.currentUrl;}
+function imageActive(){return screenshot && screenshot.urlKey===engine?.currentUrl && screenshot.document===engine?.document;}
 function imageExplanation(){
   const size=engine?.viewport;
   const matched=size && screenshot.width===size.width && screenshot.height===size.height;
@@ -404,7 +404,7 @@ imageInput.addEventListener('change',async()=>{
   const file=imageInput.files?.[0];
   imageInput.value='';
   if(!file||!engine?.currentUrl)return;
-  const generation=++imageGeneration,documentUrl=engine.currentUrl;
+  const generation=++imageGeneration,documentUrl=engine.currentUrl,document=engine.document;
   let objectUrl='';
   try{
     if(!file.size||file.size>maxImageBytes)throw Error('Usa un archivo de hasta 8 MB.');
@@ -451,9 +451,9 @@ imageInput.addEventListener('change',async()=>{
     decoded.src=objectUrl;await decoded.decode();
     const width=decoded.naturalWidth,height=decoded.naturalHeight;
     if(!width||!height||width>maxImageSide||height>maxImageSide||width*height>maxImagePixels)throw Error('La captura excede 4096 × 4096 píxeles.');
-    if(generation!==imageGeneration||documentUrl!==engine.currentUrl)return;
+    if(generation!==imageGeneration||documentUrl!==engine.currentUrl||document!==engine.document)return;
     if(screenshot)URL.revokeObjectURL(screenshot.url);
-    screenshot={url:objectUrl,width,height,document:documentUrl};objectUrl='';
+    screenshot={url:objectUrl,width,height,urlKey:documentUrl,document};objectUrl='';
     imageInput.removeAttribute('aria-invalid');imageStatus.textContent='Captura cargada solo en esta pestaña.';
     updateReferenceControls();setMode('side');
   }catch(error){if(generation===imageGeneration){imageInput.setAttribute('aria-invalid','true');imageStatus.textContent='Captura no cargada: '+error.message;}}
