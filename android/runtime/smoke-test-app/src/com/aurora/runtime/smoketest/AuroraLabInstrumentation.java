@@ -514,17 +514,47 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             lua.setText("local canvas = document:getElementById(\"landscape\")\nlocal ctx = canvas:getContext(\"2d\")\nlocal label = document:getElementById(\"scene-name\")\nlocal palettes = {\n  {\"Amanecer\", \"#F2A77D\", \"#FFD899\", \"#624D78\", \"#293F5C\", \"#F7E2BF\"},\n  {\"Montaña\", \"#8CC7E8\", \"#F8E9B6\", \"#658E9B\", \"#355A59\", \"#DBF4E6\"},\n  {\"Medianoche\", \"#202D57\", \"#CFD9FF\", \"#4B5185\", \"#15293A\", \"#A9C5F4\"}\n}\nlocal scene = 1\nlocal function mountain(color, x, y, peak, right)\n  ctx.fillStyle = color\n  ctx:beginPath()\n  ctx:moveTo(x, 145)\n  ctx:lineTo(peak, y)\n  ctx:lineTo(right, 145)\n  ctx:closePath()\n  ctx:fill()\nend\nlocal function draw()\n  local p = palettes[scene]\n  ctx:clearRect(0, 0, canvas.width, canvas.height)\n  ctx.fillStyle = p[2]\n  ctx:fillRect(0, 0, canvas.width, canvas.height)\n  ctx.fillStyle = p[3]\n  ctx:beginPath()\n  ctx:arc(238, 48, 24, 0, math.pi * 2)\n  ctx:fill()\n  mountain(p[4], -30, 42, 86, 220)\n  mountain(p[4], 154, 63, 268, 370)\n  mountain(p[5], -38, 82, 49, 168)\n  mountain(p[5], 96, 75, 174, 316)\n  ctx.fillStyle = p[5]\n  ctx:fillRect(0, 145, canvas.width, 35)\n  ctx.strokeStyle = p[6]\n  ctx.lineWidth = 2\n  for i = 1, 5 do\n    ctx:beginPath()\n    ctx:moveTo(42 + i * 38, 150 + i)\n    ctx:lineTo(64 + i * 38, 150 + i)\n    ctx:stroke()\n  end\n  ctx.fillStyle = p[6]\n  ctx.font = \"13px sans-serif\"\n  ctx:fillText(p[1], 10, 171)\n  label.textContent = p[1]\nend\nlocal function advance()\n  scene = scene % #palettes + 1\n  draw()\nend\ncanvas:addEventListener(\"click\", function() advance() end)\ndocument:getElementById(\"next-scene\"):addEventListener(\"click\", function() advance() end)\ndraw()");execute.performClick();});
         waitForSurface(surface,"Horizontes",25);
         onMainBounded(view(lab,"Expand preview",Button.class)::performClick);
-        assertVisibleCanvasColor(surface,0xf2a77d);
-        revealRenderedText(surface,"Cambiar paisaje");tapRenderedText(surface,"Cambiar paisaje");
+        originalCanvasTap(lab,surface,0xf2a77d);
         waitForSurface(surface,"Montaña",15);
-        assertVisibleCanvasColor(surface,0x8cc7e8);
-        revealRenderedText(surface,"Cambiar paisaje");tapRenderedText(surface,"Cambiar paisaje");
+        originalCanvasTap(lab,surface,0x8cc7e8);
         waitForSurface(surface,"Medianoche",15);
-        assertVisibleCanvasColor(surface,0x202d57);
-        revealRenderedText(surface,"Cambiar paisaje");tapRenderedText(surface,"Cambiar paisaje");
+        originalCanvasTap(lab,surface,0x202d57);
         waitForSurface(surface,"Amanecer",15);
         assertVisibleCanvasColor(surface,0xf2a77d);
         phase("AURORA_ANDROID_HORIZONTES_ORIGINAL_OK");
+    }
+    private void originalCanvasTap(Activity lab,View surface,int expected)throws Exception {
+        // Geometry is obtained from the actual native guest's DOM and actual
+        // hit testing, without opening DevTools or changing the viewport.
+        Object preview=reflectedField(lab,"preview");
+        java.lang.reflect.Method loaderMethod=preview.getClass().getDeclaredMethod("getLoader");loaderMethod.setAccessible(true);
+        Object loader=loaderMethod.invoke(preview);
+        Class<?> callback=Class.forName(PACKAGE+".AuroraNativePageLoader$InspectorCallback",false,loader.getClass().getClassLoader());
+        java.lang.reflect.Method evaluate=loader.getClass().getDeclaredMethod("evaluateInspector",String.class,String.class,callback);
+        evaluate.setAccessible(true);
+        java.util.concurrent.CountDownLatch finished=new java.util.concurrent.CountDownLatch(1);
+        String[] response={null};
+        Object listener=java.lang.reflect.Proxy.newProxyInstance(callback.getClassLoader(),new Class<?>[]{callback},(proxy,method,args)->{
+            if("onResult".equals(method.getName())||"onError".equals(method.getName())){response[0]=method.getName()+":"+args[0];finished.countDown();}
+            return null;
+        });
+        String probe="var c=document.getElementById('landscape');c.scrollIntoView({block:'center',behavior:'instant'});var r=c.getBoundingClientRect(), x=Math.ceil(r.left+r.width*.15), y=Math.ceil(r.top+r.height*.10), hit=document.elementFromPoint(x,y);JSON.stringify({probe:'canvas-geometry',x,y,rect:[r.left,r.top,r.width,r.height],viewport:[innerWidth,innerHeight],scroll:scrollY,hit:hit&&hit.id,sky:Array.from(c.getContext('2d').getImageData(48,18,1,1).data)})";
+        evaluate.invoke(loader,"js",probe,listener);
+        require(finished.await(15,java.util.concurrent.TimeUnit.SECONDS),"Original Horizontes geometry callback");
+        require(response[0]!=null&&response[0].startsWith("onResult:"),"Actual native Canvas geometry failed: "+response[0]);
+        org.json.JSONObject reply=new org.json.JSONObject(response[0].substring("onResult:".length()));
+        require(reply.optBoolean("success"),"Native Canvas geometry command failed: "+reply);
+        org.json.JSONArray entries=reply.getJSONArray("entries");org.json.JSONObject geometry=null;
+        for(int i=entries.length()-1;i>=0;i--){String msg=entries.getJSONObject(i).optString("message");
+            if(msg.startsWith("JS ←")&&msg.contains("canvas-geometry")){String raw=msg.substring("JS ←".length()).trim();if(raw.startsWith("\""))raw=(String)new org.json.JSONTokener(raw).nextValue();geometry=new org.json.JSONObject(raw);break;}}
+        require(geometry!=null,"Missing genuine Canvas DOM geometry: "+reply);
+        phase("original-Horizontes-native-geometry:"+geometry);
+        org.json.JSONArray sky=geometry.getJSONArray("sky");
+        require((sky.getInt(0)<<16|sky.getInt(1)<<8|sky.getInt(2))==expected&&sky.getInt(3)==255,"Original native Canvas actual pixel readback");
+        int x=geometry.getInt("x"),y=geometry.getInt("y");
+        require("landscape".equals(geometry.optString("hit")),"Original canvas native elementFromPoint not canvas: "+geometry);
+        awaitCanvasPixel(surface,x,y,expected);
+        tapCanvasPoint(surface,x,y);
     }
     private void assertVisibleCanvasColor(View surface,int expected) {
         long deadline=SystemClock.uptimeMillis()+15000;
