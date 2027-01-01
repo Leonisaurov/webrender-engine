@@ -1,0 +1,48 @@
+name: Original Nébula full native visual and interaction laboratory
+on:
+  push:
+    branches: [diagnostic/linux-native-nebula-full]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 10
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: quickjs-ng/quickjs
+          ref: 6ec23107805f2bec02cd06d70eceee037c6095b9
+          path: quickjs-source
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: '1.4.5'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build exact L13 production source and preserve unchanged original assets
+        run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git diff --quiet 009aa5590a7bb6ac5985a67ceeb7b8bcd184e557 HEAD -- src/engine android/engine linux/native public/target scripts/build-linux-native.sh
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends cmake build-essential pkg-config libgtk-4-dev libgdk-pixbuf-2.0-dev libarchive-dev libjson-glib-dev libpango1.0-dev xvfb xauth xdotool imagemagick python3-pil fonts-dejavu-core libcurl4-openssl-dev
+          bun install --frozen-lockfile
+          AURORA_LINUX_OUT="$PWD/artifacts/native-nebula-build" QUICKJS_NG_SOURCE_DIR="$PWD/quickjs-source" bash scripts/build-linux-native.sh
+      - name: Actual native X11 scroll and independent matched Chromium states
+        run: |
+          set -euxo pipefail
+          out="$PWD/artifacts/native-nebula-full"
+          mkdir -p "$out"
+          GDK_BACKEND=x11 GSK_RENDERER=cairo xvfb-run -a -s '-screen 0 1360x960x24' /usr/bin/python3 tests/linux-native-nebula-full.py "$PWD/artifacts/native-nebula-build/aurora-browser" "$PWD/artifacts/native-nebula-build/aurora-engine.js" "$out" | tee "$out/run.log"
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: native-original-nebula-full-evidence
+          path: artifacts/native-nebula-full/
+          if-no-files-found: warn
