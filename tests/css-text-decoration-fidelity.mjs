@@ -35,6 +35,7 @@ function measureTextDecoration() {
   for (const [id, input] of Object.entries(inputs)) {
     const element = document.createElement('span');
     element.style.cssText = 'text-decoration-line:overline;text-decoration-style:dotted;text-decoration-color:green;text-decoration-thickness:4px;text-underline-offset:7px';
+    document.body.appendChild(element);
     const before = read(element);
     const accepted = element.style.setProperty('text-decoration', input);
     direct[id] = { input, accepted, supportsInput: CSS.supports('text-decoration', input), before, after: read(element) };
@@ -63,6 +64,7 @@ function measureTextDecoration() {
   const child = document.createElement('span');
   child.style.cssText = 'text-decoration:overline wavy currentColor 1em';
   parent.appendChild(child);
+  document.body.appendChild(parent);
   const inherited = read(child);
   const reset = document.createElement('span');
   reset.style.cssText = 'text-decoration:overline double blue 3px;text-underline-offset:12px;text-decoration:initial';
@@ -84,6 +86,7 @@ function measureTextDecoration() {
   const visual = document.createElement('a');
   visual.textContent = 'Decorated link';
   visual.style.cssText = 'display:inline-block;color:rgb(4, 5, 6);text-decoration:underline wavy currentColor 2px';
+  document.body.appendChild(visual);
   const linkControl = { computed: read(visual), rect: (() => { const r = visual.getBoundingClientRect(); return { width: r.width, height: r.height }; })() };
   visual.remove();
   return { inputs, direct, order: { longhandAfter, shorthandAfter }, priority, inherited, resetValues, variableResult, stylesheet, linkControl };
