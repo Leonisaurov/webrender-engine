@@ -9,10 +9,10 @@ html=b'''<!doctype html><title>Scroll title clip probe</title><style>
 html,body{margin:0;background:#fff;color:#222;font:16px "DejaVu Sans",sans-serif}
 .spacer{height:330px} article{background:#eee;border-top:1px solid #aaa;border-bottom:1px solid #aaa;padding:16px 30px 22px 75px;height:220px;box-sizing:border-box}
 .marker{background:#00d0ae;width:30px;height:4px}
-h2{margin:10px 0 8px;font-size:20px;line-height:24px;overflow:hidden;color:#b00000}
+h2{margin:10px 0 8px;font-size:20px;line-height:24px;overflow:hidden;color:#b00000} .compact{position:absolute;top:31px;left:260px;margin:0;font-size:18px;line-height:1.1;width:150px}.tight{position:absolute;top:31px;left:445px;margin:0;font-size:18px;line-height:1;width:150px}article{position:relative}
 p{margin:0;line-height:21px}
 .footer{height:750px}
-</style><div class="spacer"></div><article><div class="marker"></div><h2 id="title">Example title</h2><p>This is an original sample of a description in a search result information card. It is deliberately long enough for several lines of text. The card contains no scripting, assets, or external dependencies.</p></article><div class="footer"></div>'''
+</style><div class="spacer"></div><article><div class="marker"></div><h2 id="title">Example title</h2><h2 id="compact" class="compact">Example title</h2><h2 id="tight" class="tight">Example title</h2><p>This is an original sample of a description in a search result information card. It is deliberately long enough for several lines of text. The card contains no scripting, assets, or external dependencies.</p></article><div class="footer"></div>'''
 class Server(BaseHTTPRequestHandler):
  def log_message(self,*_):pass
  def do_GET(self):
@@ -40,8 +40,14 @@ def observe(f,name):
    if (r,g,b)==(0,208,174):markers.append((x,y))
    if r>120 and g<70 and b<70:coords.append((x,y))
  marker=min((y for x,y in markers),default=None)
+ coords=[(x,y) for x,y in coords if marker is not None and marker+14<=y<marker+38 and x<240]
  box=[min(x for x,y in coords),min(y for x,y in coords),max(x for x,y in coords),max(y for x,y in coords)] if coords else None
- row={'frame':name,'marker':marker,'scrollY':347-marker if marker is not None else None,'titlePixels':len(coords),'titleBounds':box,'size':list(im.size)}
+ variants=[]
+ if marker is not None:
+  for left,right in [(260,420),(445,610)]:
+   pts=[(x,y) for y in range(max(0,marker+10),min(im.height,marker+40)) for x in range(left,right) if (lambda c:c[0]>100 and c[0]>c[1]+45 and c[0]>c[2]+45)(im.getpixel((x,y)))]
+   variants.append({'x':left,'pixels':len(pts),'relativeTop':min((y-marker for x,y in pts),default=None),'relativeBottom':max((y-marker for x,y in pts),default=None)})
+ row={'frame':name,'marker':marker,'scrollY':347-marker if marker is not None else None,'titlePixels':len(coords),'titleBounds':box,'compactVariants':variants,'size':list(im.size)}
  report.append(row);return row
 try:
  first=wait(lambda:next((f for f in frames() if f[1]=='navigate'),None),'navigation')
