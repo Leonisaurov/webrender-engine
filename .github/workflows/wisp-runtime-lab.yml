@@ -1,7 +1,7 @@
 name: Isolated Aurora WISP runtime lab
 on:
   push:
-    branches: [preview/wisp-runtime-lab]
+    branches: [preview/wisp-runtime-lab, preview/lua-observatory-lab-qualification]
   workflow_dispatch:
 permissions:
   contents: read
@@ -67,6 +67,7 @@ jobs:
           trap 'kill "$relay_pid" "$server_pid" || true; cp "$tmp/relay.log" artifacts/wisp-runtime-lab/relay.log; cp "$tmp/http.log" artifacts/wisp-runtime-lab/http.log' EXIT
           for i in $(seq 1 100); do curl -fsS "$BASE_URL" >/dev/null 2>&1 && break; sleep 0.2; done
           node tests/wisp-runtime-lab.mjs
+          node tests/wisp-lua-observatory.mjs
       - uses: actions/upload-artifact@v4
         with:
           name: aurora-wisp-runtime-lab

@@ -79,6 +79,11 @@ class Page(http.server.BaseHTTPRequestHandler):
             self.respond(302,extra={'Location':'https://127.0.0.1/blocked'});return
         if self.path=='/denied-redirect':
             self.respond(302,extra={'Location':'https://not-authorized.example.net/private'});return
+        if self.path in ('/webrender-engine/target/lua-observatory/','/webrender-engine/target/lua-observatory/index.html','/webrender-engine/target/lua-observatory/observatorio.css'):
+            # Exact same source files that the Pages build copies, not a mock UI.
+            directory=Path(__file__).resolve().parent.parent/'public'/'target'/'lua-observatory'
+            name='observatorio.css' if self.path.endswith('.css') else 'index.html'
+            self.respond(200,(directory/name).read_bytes(),'text/css' if name.endswith('.css') else 'text/html');return
         if self.path=='/lab-run':
             self.respond(200,b'''<!doctype html><html><body><h1 id="marker">static</h1><p id="timer">pending</p><p id="external">pending</p><p id="blocked">pending</p><button id="go">Click me</button><p id="event">pending</p><a id="next" href="/lab-next" style="display:block;width:160px;height:32px">Next</a>
 <script>
