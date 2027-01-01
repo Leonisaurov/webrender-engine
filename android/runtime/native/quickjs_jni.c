@@ -41,6 +41,37 @@ int aurora_install_native_lua(JSContext *ctx, JSValueConst global);
 
 typedef struct AuroraRuntime AuroraRuntime;
 
+/* Test-only grouped FileReader timing; no request contents are retained. */
+enum { PROBE_DOM, PROBE_CANVAS, PROBE_HTML, PROBE_FETCH, PROBE_TEXT, PROBE_OTHER, PROBE_GROUPS };
+typedef struct {
+    uint64_t count[PROBE_GROUPS], rpc_ns[PROBE_GROUPS], dispatch_ns[PROBE_GROUPS];
+    uint64_t request_bytes[PROBE_GROUPS], response_bytes[PROBE_GROUPS];
+    uint64_t gc_boundaries, gc_collections, gc_ns;
+} FileReaderProbe;
+static int probe_rpc_group(const char *request) {
+    if (strncmp(request, "{\"op\":\"", 7) != 0) return PROBE_OTHER;
+    const char *op = request + 7;
+    if (!strncmp(op,"canvas.",7) || (!strncmp(op,"node.call\"",10) && strstr(op,"\"method\":\"getContext\""))) return PROBE_CANVAS;
+    if (!strncmp(op,"node.",5) || !strncmp(op,"style.",6) || !strncmp(op,"document.",9)) return PROBE_DOM;
+    if (!strncmp(op,"html.",5)) return PROBE_HTML;
+    if (!strncmp(op,"fetch.",6) || !strncmp(op,"image.",6) || !strncmp(op,"network.",8)) return PROBE_FETCH;
+    if (!strncmp(op,"text.",5)) return PROBE_TEXT;
+    return PROBE_OTHER;
+}
+static int64_t probe_cpu_ns(void) {
+    struct timespec now;
+    if (clock_gettime(CLOCK_THREAD_CPUTIME_ID, &now) != 0) return 0;
+    return ((int64_t)now.tv_sec * 1000000000LL) + now.tv_nsec;
+}
+static void probe_log(const char *message) {
+    typedef int (*LogPrint)(int,const char*,const char*,...);
+    void *lib = dlopen("liblog.so",RTLD_NOW|RTLD_LOCAL);
+    if (!lib) return;
+    LogPrint print = (LogPrint)dlsym(lib,"__android_log_print");
+    if (print) print(4,"AuroraFileReaderProbe","%s",message);
+    dlclose(lib);
+}
+
 typedef struct {
     JSRuntime *runtime;
     JSContext *context;
@@ -56,6 +87,7 @@ typedef struct {
     unsigned int module_count;
     size_t module_source_bytes;
     uint64_t module_network_time_ns;
+    FileReaderProbe *file_reader_probe;
 } AuroraGuestRuntime;
 
 struct AuroraRuntime {
@@ -94,6 +126,7 @@ struct AuroraRuntime {
     size_t last_gc_unaccounted_bytes;
     AuroraGuestRuntime *guest;
     int guest_eval_active;
+    int file_reader_host_probe;
 };
 
 static int64_t monotonic_now_ns(void) {
@@ -986,6 +1019,9 @@ static JSValue native_guest_rpc(JSContext *context, JSValueConst this_value,
         return JS_ThrowRangeError(context, "Aurora guest RPC request exceeds its size limit");
     }
 
+    FileReaderProbe *probe = guest->file_reader_probe;
+    const int probe_group = probe ? probe_rpc_group(request) : PROBE_OTHER;
+    if (probe) { probe->count[probe_group]++; probe->request_bytes[probe_group] += request_length; }
     JSContext *host_context = guest->host->context;
     JSValue host_global = JS_GetGlobalObject(host_context);
     JSValue android = JS_IsException(host_global) ? JS_EXCEPTION
@@ -1027,11 +1063,13 @@ static JSValue native_guest_rpc(JSContext *context, JSValueConst this_value,
         return JS_ThrowInternalError(context, "Aurora guest RPC was rejected by the host");
     }
     const int64_t now_ns = monotonic_now_ns();
+    if (probe) probe->dispatch_ns[probe_group] += now_ns - call_started_ns;
     if (guest->dispose_requested || now_ns >= guest->deadline_ns ||
         now_ns >= guest->host->deadline_ns) {
         if (now_ns >= guest->deadline_ns) guest->interrupted = 1;
         if (now_ns >= guest->host->deadline_ns) guest->host_interrupted = 1;
         JS_FreeValue(host_context, response);
+        if (probe) probe->rpc_ns[probe_group] += now_ns - call_started_ns;
         return JS_ThrowInternalError(context, "Aurora guest execution budget was exceeded");
     }
     if (!JS_IsString(response)) {
@@ -1053,6 +1091,10 @@ static JSValue native_guest_rpc(JSContext *context, JSValueConst this_value,
     }
     JSValue guest_response = JS_NewStringLen(context, response_utf8, response_length);
     JS_FreeCString(host_context, response_utf8);
+    if (probe) {
+        probe->response_bytes[probe_group] += response_length;
+        probe->rpc_ns[probe_group] += monotonic_now_ns() - call_started_ns;
+    }
     if (JS_IsException(guest_response)) return JS_EXCEPTION;
     return guest_response;
 }
@@ -1500,7 +1542,13 @@ static JSValue native_guest_eval(JSContext *context, JSValueConst this_value,
     if (bootstrap_mode && guest_time_budget_ms < AURORA_GUEST_BOOTSTRAP_TIME_BUDGET_MS) {
         guest_time_budget_ms = AURORA_GUEST_BOOTSTRAP_TIME_BUDGET_MS;
     }
+    const int profile_main = !module_mode && strstr(filename,"http://127.0.0.1:4174/file-reader.html") != NULL;
+    const int profile = profile_main || host->file_reader_host_probe;
+    FileReaderProbe observation = {0};
+    guest->file_reader_probe = profile ? &observation : NULL;
+    const int64_t cpu_start = profile ? probe_cpu_ns() : 0;
     guest->deadline_ns = monotonic_now_ns() + guest_time_budget_ms * 1000000LL;
+    const int64_t wall_start = guest->deadline_ns - guest_time_budget_ms * 1000000LL;
     guest->interrupt_enabled = 1;
     JSValue result;
     if (module_mode) {
@@ -1517,6 +1565,8 @@ static JSValue native_guest_eval(JSContext *context, JSValueConst this_value,
     } else {
         result = JS_Eval(guest->context, source, source_length, filename, JS_EVAL_TYPE_GLOBAL);
     }
+    const int64_t eval_end = profile ? monotonic_now_ns() : 0;
+    const int64_t eval_cpu_end = profile ? probe_cpu_ns() : 0;
     int failed = JS_IsException(result);
     const char *guest_error_category = NULL;
     const char *guest_missing_global = NULL;
@@ -1545,6 +1595,8 @@ static JSValue native_guest_eval(JSContext *context, JSValueConst this_value,
         }
     }
     if (!failed && JS_IsJobPending(guest->runtime)) failed = 1;
+    const int64_t jobs_end = profile ? monotonic_now_ns() : 0;
+    const int64_t jobs_cpu_end = profile ? probe_cpu_ns() : 0;
     JSValue console_result = JS_UNDEFINED;
     if (console_mode && !failed) {
         if (JS_IsString(result) || JS_IsNumber(result) || JS_IsBool(result) ||
@@ -1575,6 +1627,24 @@ static JSValue native_guest_eval(JSContext *context, JSValueConst this_value,
     const int interrupted = guest->interrupted;
     const int host_interrupted = guest->host_interrupted;
     const int disposed = guest->dispose_requested;
+    guest->file_reader_probe = NULL;
+    if (profile) {
+        char message[1900];
+        const char *groups[PROBE_GROUPS] = {"dom","canvas","html","fetch","text","other"};
+        int used = snprintf(message,sizeof(message),
+            "kind=%s bytes=%zu budget_ms=%lld eval_ns=%lld jobs_ns=%lld eval_cpu_ns=%lld jobs_cpu_ns=%lld jobs=%d failed=%d guest_timeout=%d host_timeout=%d gc_boundaries=%llu gc_collections=%llu gc_ns=%llu",
+            bootstrap_mode?"bootstrap":profile_main?"grouped":"host-associated",source_length,
+            (long long)guest_time_budget_ms,(long long)(eval_end-wall_start),(long long)(jobs_end-eval_end),
+            (long long)(eval_cpu_end-cpu_start),(long long)(jobs_cpu_end-eval_cpu_end),jobs,failed,interrupted,host_interrupted,
+            (unsigned long long)observation.gc_boundaries,(unsigned long long)observation.gc_collections,(unsigned long long)observation.gc_ns);
+        for (int i=0;i<PROBE_GROUPS && used>0 && (size_t)used<sizeof(message);i++) {
+            used += snprintf(message+used,sizeof(message)-(size_t)used,
+                " %s=%llu/%llu/%llu/%llu/%llu",groups[i],
+                (unsigned long long)observation.count[i],(unsigned long long)observation.dispatch_ns[i],
+                (unsigned long long)observation.rpc_ns[i],(unsigned long long)observation.request_bytes[i],(unsigned long long)observation.response_bytes[i]);
+        }
+        probe_log(message);
+    }
     if (disposed || interrupted || host_interrupted ||
         jobs > AURORA_MAX_GUEST_JOBS_PER_EVALUATION) {
         destroy_guest_runtime(host);
@@ -1726,9 +1796,12 @@ static JSValue native_runtime_style_gc_boundary(JSContext *context, JSValueConst
         return JS_ThrowInternalError(context, "Android style GC boundary is unavailable");
     }
 
+    FileReaderProbe *probe = state->guest ? state->guest->file_reader_probe : NULL;
+    const int64_t gc_start = probe ? monotonic_now_ns() : 0;
+    if (probe) probe->gc_boundaries++;
     JSMemoryUsage before;
     JS_ComputeMemoryUsage(state->runtime, &before);
-    if (before.malloc_limit <= 0) return JS_NULL;
+    if (before.malloc_limit <= 0) { if (probe) probe->gc_ns += monotonic_now_ns()-gc_start; return JS_NULL; }
     const size_t limit = (size_t)before.malloc_limit;
     const size_t threshold = (limit * 3) / 5;
     int collected = 0;
@@ -1738,7 +1811,8 @@ static JSValue native_runtime_style_gc_boundary(JSContext *context, JSValueConst
         collected = 1;
     }
     JS_SetGCThreshold(state->runtime, threshold);
-    if (!collected) return JS_NULL;
+    if (probe && collected) probe->gc_collections++;
+    if (!collected) { if (probe) probe->gc_ns += monotonic_now_ns()-gc_start; return JS_NULL; }
 
     JSMemoryUsage after;
     JS_ComputeMemoryUsage(state->runtime, &after);
@@ -1746,6 +1820,7 @@ static JSValue native_runtime_style_gc_boundary(JSContext *context, JSValueConst
     const size_t after_used = after.memory_used_size > 0 ? (size_t)after.memory_used_size : 0;
     state->last_gc_unaccounted_bytes = state->last_gc_malloc_size > after_used
         ? state->last_gc_malloc_size - after_used : 0;
+    if (probe) probe->gc_ns += monotonic_now_ns()-gc_start;
     char summary[112];
     const int length = snprintf(summary, sizeof(summary), "%lld>%lld/%lld",
                                 (long long)before.malloc_size,
@@ -2082,7 +2157,12 @@ Java_com_aurora_runtime_NativeQuickJsRuntime_nativeEvaluate(JNIEnv *env, jclass 
 
     int64_t budget = time_budget_ms <= 0 ? 50 : (int64_t)time_budget_ms;
     if (budget > 60000) budget = 60000;
+    const int profile_host = !strcmp(filename_utf8,"load-file-reader-fixture.js");
+    state->file_reader_host_probe = profile_host;
+    const int64_t host_start = profile_host ? monotonic_now_ns() : 0;
+    const int64_t host_cpu_start = profile_host ? probe_cpu_ns() : 0;
     prepare_runtime_evaluation(state);
+    const int64_t host_prep_end = profile_host ? monotonic_now_ns() : 0;
     state->deadline_ns = monotonic_now_ns() + (budget * 1000000LL);
     state->interrupt_enabled = 1;
     state->current_env = env;
@@ -2111,6 +2191,16 @@ Java_com_aurora_runtime_NativeQuickJsRuntime_nativeEvaluate(JNIEnv *env, jclass 
             }
             jobs++;
         }
+    }
+    state->file_reader_host_probe = 0;
+    if (profile_host) {
+        const int64_t end = monotonic_now_ns();
+        const int64_t cpu_end = probe_cpu_ns();
+        char message[256];
+        snprintf(message,sizeof(message),"kind=host-load prep_ns=%lld total_ns=%lld cpu_ns=%lld host_jobs=%d failed=%d",
+            (long long)(host_prep_end-host_start),(long long)(end-host_start),(long long)(cpu_end-host_cpu_start),jobs,
+            JS_IsException(result)||failed_job_context!=NULL);
+        probe_log(message);
     }
     if (failed_job_context != NULL) {
         state->interrupt_enabled = 0;

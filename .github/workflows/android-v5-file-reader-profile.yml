@@ -1,0 +1,280 @@
+name: Android v5 FileReader execution-budget profiling (test-only)
+on:
+  push:
+    branches: [test/android-v5-file-reader-profile]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  quickjs-native:
+    name: Build and instrument QuickJS-NG APKs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout isolated profile-only source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Verify immutable production parent and profile-only delta
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = "355585495365b298af5b540e845f615ae4ab886b"
+          test "$(git rev-parse HEAD^^{tree})" = "91f5192bc7a11a90e7917df50045b261ec7839e7"
+          printf '%s\n' .github/workflows/android-v5-file-reader-profile.yml android/runtime/native/quickjs_jni.c > "$RUNNER_TEMP/expected-profile-paths"
+          git diff --name-only HEAD^ HEAD | diff - "$RUNNER_TEMP/expected-profile-paths"
+          echo "PROFILE_SHA=$(git rev-parse HEAD)"
+          echo "PRODUCTION_PARENT=$(git rev-parse HEAD^)"
+          echo "PRODUCTION_TREE=$(git rev-parse HEAD^^{tree})"
+
+      - name: Checkout pinned APKC
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: Leonisaurov/apkc
+          ref: e7bfd01bdd76f829fe6a714dabb0749298efb629
+          path: apkc-source
+          persist-credentials: false
+
+      - name: Select an isolated Android SDK root
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "ANDROID_HOME=$RUNNER_TEMP/android-sdk" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$RUNNER_TEMP/android-sdk" >> "$GITHUB_ENV"
+
+      - name: Set up Go for APKC
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.24.0"
+          cache-dependency-path: apkc-source/go.sum
+
+      - name: Set up Bun for Aurora engine build
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: "1.4.5"
+
+      - name: Install pinned Aurora JavaScript dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Install explicit CJK font fallback for text conformance
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y fonts-noto-cjk
+          sudo fc-cache -f
+          dpkg-query -W -f='fonts-noto-cjk=${Version}\n' fonts-noto-cjk
+          fc-match -f 'CJK-serif=%{family} style=%{style} file=%{file}\n' 'serif:charset=6f22'
+
+      - name: Verify APKC and its tests
+        working-directory: apkc-source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "e7bfd01bdd76f829fe6a714dabb0749298efb629"
+          test -z "$(gofmt -l .)"
+          go vet ./...
+          go test ./...
+
+      - name: Set up JDK
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up pinned Android SDK packages
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          cmdline-tools-version: "15859902"
+          packages: "platform-tools emulator build-tools;36.1.0 platforms;android-36 ndk;28.2.13676358 cmake;3.31.6 system-images;android-35;google_apis;x86_64"
+
+      - name: Select pinned NDK and CMake
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/28.2.13676358" >> "$GITHUB_ENV"
+          echo "$ANDROID_SDK_ROOT/cmake/3.31.6/bin" >> "$GITHUB_PATH"
+
+      - name: Build QuickJS-NG and package both APKs with APKC
+        id: package_apks
+        shell: bash
+        env:
+          APKC_SOURCE_DIR: ${{ github.workspace }}/apkc-source
+          AURORA_NATIVE_LUA_HOST_TEST: "1"
+          AURORA_ANDROID_REQUIRE_STABLE_SIGNING: "0"
+        run: bash scripts/build-android-runtime-smoke.sh
+
+      - name: Verify APK archives and signatures
+        id: verify_apks
+        shell: bash
+        run: |
+          set -euo pipefail
+          for apk in \
+            android/runtime/build/runtime-smoke/aurora-browser-smoke.apk \
+            android/runtime/build/runtime-smoke/aurora-runtime-smoke-test.apk; do
+            unzip -t "$apk"
+            "$ANDROID_SDK_ROOT/build-tools/36.1.0/apksigner" verify --verbose "$apk"
+            entries="$(unzip -Z1 "$apk")"
+            grep -Fxq "lib/arm64-v8a/libaurora_qjs_jni.so" <<< "$entries"
+            grep -Fxq "lib/x86_64/libaurora_qjs_jni.so" <<< "$entries"
+          done
+          browser_apk=android/runtime/build/runtime-smoke/aurora-browser-smoke.apk
+          "$ANDROID_SDK_ROOT/build-tools/36.1.0/aapt2" dump badging "$browser_apk" | grep -F "package: name='dev.aurora.browser' versionCode='5' versionName='0.1.4'"
+          entries="$(unzip -Z1 "$browser_apk")"
+          grep -Fxq "assets/aurora-engine.js" <<< "$entries"
+          grep -Fxq "assets/aurora-lab-catalog.json" <<< "$entries"
+          grep -Fxq "assets/fixtures/hello.html" <<< "$entries"
+          grep -Fxq "assets/fixtures/network.html" <<< "$entries"
+          grep -Fxq "assets/fixtures/network.css" <<< "$entries"
+          grep -Fxq "assets/fixtures/input.html" <<< "$entries"
+          grep -Fxq "assets/fixtures/image.html" <<< "$entries"
+          grep -Fxq "assets/fixtures/animation.html" <<< "$entries"
+          grep -Fxq "assets/fixtures/pixel.png" <<< "$entries"
+          grep -Fxq "assets/fixtures/fetch.json" <<< "$entries"
+
+      - name: Retrieve and verify exact stock APKs
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/file-reader-apks/stock" "$RUNNER_TEMP/file-reader-apks/profile" "$RUNNER_TEMP/file-reader-evidence"
+          gh api "/repos/$GITHUB_REPOSITORY/actions/artifacts/18392065616/zip" > "$RUNNER_TEMP/stock.zip"
+          echo "f49424c8eea074daa7be04b003aa94b69fd5e88e13ae1782480186719e57d527  $RUNNER_TEMP/stock.zip" | sha256sum -c -
+          python3 - "$RUNNER_TEMP" <<'PY'
+          import hashlib,sys,zipfile,pathlib
+          root=pathlib.Path(sys.argv[1])
+          with zipfile.ZipFile(root/'stock.zip') as archive:
+              for name,expected in {
+                  'aurora-browser-smoke.apk':'1fea8f05a6bd418601e0404f212a5428c2a0d5a8e031861ea37287bc99f97baa',
+                  'aurora-runtime-smoke-test.apk':'fa2abdc6c78f3e55c9a5f4d5822c961799e0d73bc8f96b3e5baf1ee40da4b80a',
+              }.items():
+                  data=archive.read(name)
+                  assert hashlib.sha256(data).hexdigest()==expected,name
+                  (root/'file-reader-apks/stock'/name).write_bytes(data)
+          PY
+          cp android/runtime/build/runtime-smoke/aurora-browser-smoke.apk android/runtime/build/runtime-smoke/aurora-runtime-smoke-test.apk "$RUNNER_TEMP/file-reader-apks/profile/"
+          sha256sum "$RUNNER_TEMP"/file-reader-apks/{stock,profile}/*.apk > "$RUNNER_TEMP/file-reader-evidence/apk-sha256.txt"
+          cat "$RUNNER_TEMP/file-reader-evidence/apk-sha256.txt"
+
+      - name: Enable KVM access
+        if: always() && steps.package_apks.outcome == 'success' && steps.verify_apks.outcome == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          test -e /dev/kvm
+
+      - name: Write fixed sample harness
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/file-reader-run.sh" <<'SH'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          variant="$1"
+          sample="$2"
+          dir=android/runtime/build/runtime-smoke
+          evidence="$RUNNER_TEMP/file-reader-evidence/$sample"
+          mkdir -p "$evidence"
+          # Each emulator runner step uses a fresh wiped AVD, and the original smoke script is unchanged.
+          rm -rf "$dir"
+          mkdir -p "$dir"
+          cp "$RUNNER_TEMP/file-reader-apks/$variant/"*.apk "$dir/"
+          adb shell getprop ro.build.fingerprint > "$evidence/device-fingerprint.txt"
+          adb shell getprop ro.product.cpu.abi > "$evidence/device-abi.txt"
+          adb shell wm size > "$evidence/device-size.txt"
+          adb logcat -c
+          set +e
+          timeout --foreground 480s bash scripts/run-android-emulator-smoke.sh
+          status=$?
+          set -e
+          printf '%s\n' "$status" > "$evidence/exit-code.txt"
+          adb logcat -d -v threadtime -s AuroraFileReaderProbe:I '*:S' > "$evidence/profile.log" 2>&1 || true
+          cp -a "$dir/." "$evidence/"
+          echo "$sample original smoke exit=$status"
+          grep -E 'INSTRUMENTATION_RESULT: (fileApiProbes|fileReader|result|failure)|INSTRUMENTATION_CODE' "$evidence/instrumentation.log" | cut -c 1-500 || true
+          cat "$evidence/profile.log"
+          # Continue fixed ABBA sample sequence; aggregate gate below preserves every failure.
+          SH
+          chmod +x "$RUNNER_TEMP/file-reader-run.sh"
+
+      - name: Fixed sample 1 (stock, cold SWANGLE)
+        if: always() && steps.package_apks.outcome == 'success' && steps.verify_apks.outcome == 'success'
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          emulator-options: -no-window -wipe-data -no-snapshot -gpu swangle -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: bash "$RUNNER_TEMP/file-reader-run.sh" stock 1-stock
+
+      - name: Fixed sample 2 (profile, cold SWANGLE)
+        if: always() && steps.package_apks.outcome == 'success' && steps.verify_apks.outcome == 'success'
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          emulator-options: -no-window -wipe-data -no-snapshot -gpu swangle -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: bash "$RUNNER_TEMP/file-reader-run.sh" profile 2-profile
+
+      - name: Fixed sample 3 (profile, cold SWANGLE)
+        if: always() && steps.package_apks.outcome == 'success' && steps.verify_apks.outcome == 'success'
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          emulator-options: -no-window -wipe-data -no-snapshot -gpu swangle -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: bash "$RUNNER_TEMP/file-reader-run.sh" profile 3-profile
+
+      - name: Fixed sample 4 (stock, cold SWANGLE)
+        if: always() && steps.package_apks.outcome == 'success' && steps.verify_apks.outcome == 'success'
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          emulator-options: -no-window -wipe-data -no-snapshot -gpu swangle -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: bash "$RUNNER_TEMP/file-reader-run.sh" stock 4-stock
+
+      - name: Aggregate all predeclared samples without retry
+        if: always()
+        shell: bash
+        run: |
+          python3 - "$RUNNER_TEMP/file-reader-evidence" <<'PY'
+          import json,pathlib,re,sys
+          root=pathlib.Path(sys.argv[1])
+          result=[]
+          for sample in ['1-stock','2-profile','3-profile','4-stock']:
+              d=root/sample
+              def read(name): return (d/name).read_text(errors='replace') if (d/name).exists() else ''
+              log=read('instrumentation.log')
+              profiles=[line.split('AuroraFileReaderProbe:',1)[1].strip() for line in read('profile.log').splitlines() if 'AuroraFileReaderProbe:' in line]
+              result.append({'sample':sample,'shell_exit':read('exit-code.txt').strip(),'instrumentation_success':'INSTRUMENTATION_RESULT: result=QUICKJS_INSTRUMENTATION_OK' in log,'file_reader_success':'INSTRUMENTATION_RESULT: fileReader=AURORA_FILE_READER_OK' in log,'group_success':'INSTRUMENTATION_RESULT: fileApiProbes=AURORA_FILE_API_PROBES_OK' in log,'guest_budget_failure':'Android guest script exceeded its execution budget' in log,'profile_records':profiles})
+          print(json.dumps(result,indent=2))
+          (root/'summary.json').write_text(json.dumps(result,indent=2)+'\n')
+          assert all(r['shell_exit']=='0' and r['instrumentation_success'] and r['file_reader_success'] and r['group_success'] and ('profile' not in r['sample'] or any('kind=grouped' in p for p in r['profile_records'])) for r in result), 'One or more predefined runs failed; all actual results retained'
+          PY
+
+      - name: Upload all stock/profile evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: aurora-v5-file-reader-profile-abba
+          path: ${{ runner.temp }}/file-reader-evidence/
+          if-no-files-found: error
+          retention-days: 30
