@@ -657,7 +657,10 @@
       "repository": "https://github.com/w3c/csswg-drafts",
       "revision": "af9dbf9145b90082c69d4f2becfdd2a6dda8a59c",
       "path": "selectors-4/Overview.bs",
-      "anchors": ["#zero-matches", "#specificity-rules"],
+      "anchors": [
+        "#zero-matches",
+        "#specificity-rules"
+      ],
       "usedFor": "Selectors Level 4 requires the :where() pseudo-class and its arguments to contribute zero specificity.",
       "execution": "reference-only"
     },
@@ -671,6 +674,43 @@
       "usedFor": "Adapted in tests/css-selector-specificity.mjs for the :where(.foo.bar.qux) zero-specificity cascade interaction with .foo.bar.",
       "execution": "adapted-execution",
       "adaptation": "The upstream specificity relation is reduced to a small production-path CSS fixture and paired with independent Chromium; the WPT testharness is not run directly.",
+      "license": "WPT 3-Clause BSD; copyright web-platform-tests contributors; attribution and license terms retained in css-fidelity/README.md."
+    },
+    {
+      "id": "css2-anonymous-table-objects",
+      "kind": "specification",
+      "repository": "https://github.com/w3c/csswg-drafts",
+      "revision": "af9dbf9145b90082c69d4f2becfdd2a6dda8a59c",
+      "path": "css2/Overview.bs",
+      "anchors": [
+        "#anonymous-boxes",
+        "#auto-table-layout"
+      ],
+      "usedFor": "CSS 2.2 Sections 17.2.1 and 17.5.2.2: grouping consecutive improper table children into anonymous rows and cells, and intrinsic sizing of automatic tables.",
+      "execution": "reference-only"
+    },
+    {
+      "id": "css-display-3-table-internal-boxes",
+      "kind": "specification",
+      "repository": "https://github.com/w3c/csswg-drafts",
+      "revision": "af9dbf9145b90082c69d4f2becfdd2a6dda8a59c",
+      "path": "css-display-3/Overview.bs",
+      "anchors": [
+        "#layout-internal"
+      ],
+      "usedFor": "CSS Display 3 layout-internal table boxes require appropriate parent boxes and anonymous wrappers; anonymous wrappers inherit inherited properties.",
+      "execution": "reference-only"
+    },
+    {
+      "id": "wpt-css2-table-anonymous-objects-214",
+      "kind": "wpt-reference",
+      "repository": "https://github.com/web-platform-tests/wpt",
+      "revision": "542a238f92a317d1c6bb0e4a172f8d75904b3435",
+      "path": "css/CSS2/tables/table-anonymous-objects-214.html",
+      "blob": "1ba5780010a1fa2d35ddbfae171a92cf68e1d528",
+      "usedFor": "Adapted in tests/css-float-table-intrinsic.mjs for improper direct table children, anonymous grouping, and preservation of explicit table-cell children through Aurora's production QuickJS guest.",
+      "execution": "adapted-execution",
+      "adaptation": "The upstream anonymous-table-box relation is reduced to deterministic paired production-path assertions. The WPT testharness and reftest are not executed directly; Chromium is a differential reference.",
       "license": "WPT 3-Clause BSD; copyright web-platform-tests contributors; attribution and license terms retained in css-fidelity/README.md."
     }
   ]

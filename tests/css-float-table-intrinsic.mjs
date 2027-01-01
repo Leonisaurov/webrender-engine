@@ -28,11 +28,16 @@ const css = `
   table.control { border-collapse:collapse; margin:0; }
   table.control td, table.control th { border:1px solid #444; padding:3px; }
   .marker { background:#eee; }
+  #anonymous-groups { display:table; width:auto; border-spacing:2px; border:1px solid #a33; }
+  #anonymous-groups .styled-cell { display:table-cell; border:1px solid #36a; padding:2px; }
+  #anonymous-groups .styled-row { display:table-row; }
+  #anonymous-groups .gone { display:none; }
 `;
 const markup = `
 <main id="fixture">
   <section class="case" id="wide-block"><span class="label">720px ordinary block image</span><div class="box normal-block" id="ordinary-block"><img id="img-block" src="${image}"></div></section>
   <section class="case" id="wide-table"><span class="label">720px nonfloating table image and text</span><div class="box normal-table" id="ordinary-table"><img id="img-table" src="${image}"><span> second anonymous table child</span></div></section>
+  <section class="case" id="anonymous-case"><span class="label">Anonymous table grouping and explicit roles</span><div id="anonymous-groups"><img id="img-anonymous" src="${image}"><span id="anon-text-a">first anonymous run</span><span id="anon-text-b">second anonymous run</span><div class="gone">hidden content</div><div class="styled-row" id="authored-row"><span>row content for anonymous cell</span><span class="styled-cell" id="authored-cell">explicit cell</span></div><span class="styled-cell" id="styled-cell-a">first direct cell</span><span class="styled-cell" id="styled-cell-b">second direct cell</span></div></section>
   <section class="case" id="wide-float-block"><span class="label">720px floating block and wrapping text</span><div class="flow"><div class="box float-block" id="block-float"><img id="img-block-float" src="${image}"></div>Float-adjacent text repeats around the image to expose line wrapping and the float exclusion area. Float-adjacent text repeats around the image to expose line wrapping and the float exclusion area. Float-adjacent text continues after the image.</div></section>
   <section class="case" id="wide-float-table"><span class="label">720px auto floating table with image and caption</span><div class="flow"><figure class="box float-table" id="auto-float"><img id="img-auto" src="${image}"><figcaption class="caption" id="caption-auto">A caption with enough words to contribute intrinsic width</figcaption></figure>Float-adjacent text repeats around this table figure to expose line wrapping and the float exclusion area. Float-adjacent text repeats around the table figure and continues below it.</div></section>
   <section class="case" id="wide-explicit"><span class="label">720px explicit-width floating table</span><div class="flow"><figure class="box float-table explicit" id="explicit-float"><img id="img-explicit" src="${image}"><figcaption class="caption" id="caption-explicit">Explicit width figure caption</figcaption></figure>Text beside an explicit-width floating table checks that fixed width remains stable and surrounding text wraps correctly. More words continue below the float.</div></section>
@@ -61,17 +66,17 @@ try {
       if (!b) return null;
       return { x:b.x, y:b.y, width:b.width, height:b.height, contentWidth:b.contentWidth, contentHeight:b.contentHeight };
     };
-    const ids = ['ordinary-block','ordinary-table','block-float','auto-float','caption-auto','explicit-float','caption-explicit','narrow-auto','caption-narrow','ordinary-control','img-block','img-table','img-block-float','img-auto','img-explicit','img-narrow'];
+    const ids = ['ordinary-block','ordinary-table','anonymous-groups','block-float','auto-float','caption-auto','explicit-float','caption-explicit','narrow-auto','caption-narrow','ordinary-control','img-block','img-table','img-anonymous','img-block-float','img-auto','img-explicit','img-narrow'];
     const imageState = id => {
       const el = doc.getElementById(id), b = el?._primaryBox;
-      return { present:!!el, box:rect(id), src:el?.getAttribute('src') ?? null, imageResource:!!el?._loadedImage, naturalWidth:el?._loadedImage?.naturalWidth ?? 0, naturalHeight:el?._loadedImage?.naturalHeight ?? 0, boxChildren:b?.children?.length ?? null };
+      return { id, present:!!el, box:rect(id), src:el?.getAttribute('src') ?? null, imageResource:!!el?._loadedImage, naturalWidth:el?._loadedImage?.naturalWidth ?? 0, naturalHeight:el?._loadedImage?.naturalHeight ?? 0, boxChildren:b?.children?.length ?? null };
     };
     const tree = id => {
       const root = doc.getElementById(id)?._primaryBox;
       const result = [];
-      const visit = box => {
-        result.push({tag:box.element?.tagName ?? null,id:box.element?.id ?? null,x:box.x,y:box.y,width:box.width,height:box.height,display:box.display});
-        for (const child of box.children ?? []) visit(child);
+      const visit = (box,depth=0) => {
+        result.push({tag:box.element?.tagName ?? null,id:box.element?.id ?? null,x:box.x,y:box.y,width:box.width,height:box.height,display:box.display,anonymous:!!box.isAnonymous,depth});
+        for (const child of box.children ?? []) visit(child,depth+1);
       };
       if(root) visit(root);
       return result;
@@ -87,7 +92,12 @@ try {
       const el=doc.getElementById(id); return { id, display:el?._computedStyle?.display, width:el?._computedStyle?.get('width'), intrinsicWidth:el?engine.layoutEngine.measureIntrinsicWidth(el):null, float:el?._computedStyle?.get('float') };
     });
     const resources = [...(engine.resources?.imageCache?.keys?.() ?? [])];
-    return { rects:Object.fromEntries(ids.map(id=>[id,rect(id)])), images:ids.filter(id=>id.startsWith('img-')).map(imageState), tableTrees:['ordinary-table','auto-float','explicit-float','narrow-auto'].map(id=>({id,boxes:tree(id)})), text, computed, document:{width:engine.documentWidth,height:engine.documentHeight,viewportWidth:engine.viewport.width,viewportHeight:engine.viewport.height}, imageCacheKeys:resources };
+    const guestGeometry = JSON.parse(engine.scriptRuntime.evalScript(`JSON.stringify({rects:['anonymous-groups','ordinary-table','auto-float','explicit-float','narrow-auto','img-anonymous','img-auto'].map(id=>{const r=document.getElementById(id).getBoundingClientRect();return{id,x:r.x,y:r.y,width:r.width,height:r.height}}),images:['img-anonymous','img-auto'].map(id=>{const image=document.getElementById(id);return{id,naturalWidth:image.naturalWidth,naturalHeight:image.naturalHeight,complete:image.complete}})})`));
+    const beforeRepeat={childCount:doc.getElementById('anonymous-groups').childNodes.length,boxes:['ordinary-table','anonymous-groups','auto-float'].map(id=>tree(id))};
+    engine.invalidate('style'); engine.computeAllStyles(); engine.flushLayout(); engine.paint();
+    engine.invalidate('style'); engine.computeAllStyles(); engine.flushLayout(); engine.paint();
+    const afterRepeat={childCount:doc.getElementById('anonymous-groups').childNodes.length,boxes:['ordinary-table','anonymous-groups','auto-float'].map(id=>tree(id))};
+    return { rects:Object.fromEntries(ids.map(id=>[id,rect(id)])), guestGeometry, repeated:{before:beforeRepeat,after:afterRepeat}, images:ids.filter(id=>id.startsWith('img-')).map(imageState), tableTrees:['ordinary-table','anonymous-groups','auto-float','explicit-float','narrow-auto'].map(id=>({id,boxes:tree(id)})), text, computed, document:{width:engine.documentWidth,height:engine.documentHeight,viewportWidth:engine.viewport.width,viewportHeight:engine.viewport.height}, imageCacheKeys:resources };
   }, { markup, css });
 
   const referencePage = await browser.newPage({ viewport: { width, height } });
@@ -100,12 +110,50 @@ try {
   await referencePage.waitForFunction(() => [...document.images].every(image => image.complete));
   const chromium = await referencePage.evaluate(() => {
     const rect = id => { const el=document.getElementById(id); if(!el) return null; const r=el.getBoundingClientRect(); return { x:r.x,y:r.y,width:r.width,height:r.height,contentWidth:el.clientWidth,contentHeight:el.clientHeight }; };
-    const ids = ['ordinary-block','ordinary-table','block-float','auto-float','caption-auto','explicit-float','caption-explicit','narrow-auto','caption-narrow','ordinary-control','img-block','img-table','img-block-float','img-auto','img-explicit','img-narrow'];
+    const ids = ['ordinary-block','ordinary-table','anonymous-groups','block-float','auto-float','caption-auto','explicit-float','caption-explicit','narrow-auto','caption-narrow','ordinary-control','img-block','img-table','img-anonymous','img-block-float','img-auto','img-explicit','img-narrow'];
     const images=ids.filter(id=>id.startsWith('img-')).map(id=>{const el=document.getElementById(id); return {present:!!el,box:rect(id),naturalWidth:el?.naturalWidth ?? null,naturalHeight:el?.naturalHeight ?? null,complete:el?.complete ?? null};});
     const text=['wide-float-block','wide-float-table','wide-explicit','narrow-float'].map(id=>{const el=document.getElementById(id); const range=document.createRange(); range.selectNodeContents(el); return {id,box:rect(id),lineRects:[...range.getClientRects()].map(r=>({x:r.x,y:r.y,width:r.width,height:r.height}))};});
     const computed=['ordinary-table','block-float','auto-float','explicit-float','narrow-auto'].map(id=>{const el=document.getElementById(id),clone=el.cloneNode(true);clone.style.setProperty('position','absolute');clone.style.setProperty('float','none');clone.style.setProperty('width','max-content','important');clone.style.setProperty('left','-10000px');document.body.appendChild(clone);const intrinsicWidth=clone.getBoundingClientRect().width;clone.remove();const s=getComputedStyle(el);return{id,display:s.display,width:s.width,intrinsicWidth,float:s.float};});
     return {rects:Object.fromEntries(ids.map(id=>[id,rect(id)])),images,text,computed,document:{width:document.documentElement.scrollWidth,height:document.documentElement.scrollHeight,bodyWidth:document.body.scrollWidth}};
   });
+  if (process.env.FLOAT_TABLE_ASSERT === '1') {
+    const close = (actual, expected, label, tolerance=1.1) => assert.ok(actual !== null && Math.abs(actual-expected)<=tolerance, `${label}: expected ${expected}±${tolerance}, got ${actual}`);
+    for (const id of ['img-table','img-anonymous','img-auto','img-explicit','img-narrow']) {
+      const observed=engine.images.find(item=>item.id===id);
+      assert.ok(observed?.present && observed.box, `${id} must have a production layout box`);
+      assert.equal(observed.naturalWidth,250,`${id} natural width`);
+      assert.equal(observed.naturalHeight,163,`${id} natural height`);
+      close(observed.box.width,250,`${id} used width`);
+      close(observed.box.height,163,`${id} used height`);
+    }
+    assert.ok(engine.rects['anonymous-groups'], 'anonymous table root must have a layout box');
+    const grouped=engine.tableTrees.find(item=>item.id==='anonymous-groups').boxes;
+    const anonymousRows=grouped.filter(box=>box.anonymous && box.display==='table-row');
+    const anonymousCells=grouped.filter(box=>box.anonymous && box.display==='table-cell');
+    assert.equal(anonymousRows.length,2,'consecutive table-inappropriate children form two anonymous row runs');
+    assert.equal(anonymousCells.length,2,'ordinary children form anonymous cells within each applicable row');
+    assert.ok(grouped.some(box=>box.id==='authored-row' && box.display==='table-row' && !box.anonymous),'authored row remains a real row');
+    assert.ok(grouped.some(box=>box.id==='authored-cell' && box.display==='table-cell' && !box.anonymous),'authored cell remains a real cell');
+    assert.ok(grouped.some(box=>box.id==='styled-cell-a' && !box.anonymous) && grouped.some(box=>box.id==='styled-cell-b' && !box.anonymous),'adjacent styled cells remain distinct cells');
+    for (const id of ['auto-float','explicit-float']) {
+      close(engine.rects[id].width,chromium.rects[id].width,`${id} outer float width`);
+      close(engine.rects[id].height,chromium.rects[id].height,`${id} outer float height`);
+    }
+    close(engine.rects['narrow-auto'].width,chromium.rects['narrow-auto'].width,'narrow auto float width');
+    assert.ok(engine.rects['ordinary-control'] && chromium.rects['ordinary-control'],'ordinary HTML table control remains laid out');
+    assert.ok(engine.text.find(item=>item.id==='wide-float-table').fragments.some(fragment=>fragment.text.includes('Float-adjacent')),'text remains visible beside the floating table');
+    assert.ok(engine.text.find(item=>item.id==='wide-float-table').fragments.some(fragment=>fragment.x < engine.rects['auto-float'].x),'text wraps to the left of the float');
+    for (const item of engine.guestGeometry.rects) {
+      const internal=engine.rects[item.id];
+      assert.ok(internal, `${item.id} getBoundingClientRect() must return a layout box`);
+      close(item.width,internal.width,`${item.id} production DOM geometry width`);
+    }
+    assert.equal(engine.guestGeometry.images.find(item=>item.id==='img-anonymous').naturalWidth,250,'guest naturalWidth is available');
+    assert.equal(engine.guestGeometry.images.find(item=>item.id==='img-anonymous').naturalHeight,163,'guest naturalHeight is available');
+    assert.ok(engine.document.width <= width,'document has no horizontal overflow');
+    assert.equal(engine.repeated.before.childCount,engine.repeated.after.childCount,'repeated style/layout does not mutate author DOM child count');
+    assert.deepEqual(engine.repeated.before.boxes,engine.repeated.after.boxes,'repeated style/layout does not duplicate, lose, or move table boxes');
+  }
   const resourceResponse = await referencePage.evaluate(async url => { const r=await fetch(url, {cache:'no-store'}); const bytes=new Uint8Array(await r.arrayBuffer()); let h=2166136261; for(const b of bytes) h=Math.imul(h^b,16777619); return {status:r.status,bytes:bytes.length,fnv1a32:(h>>>0).toString(16)}; }, image);
   assert.equal(resourceResponse.status, 200, 'shared local image resource must be available');
   assert.equal(resourceResponse.bytes > 0, true, 'shared local image must not be empty');
@@ -119,6 +167,16 @@ try {
     await writeFile(path.join(out,'chromium-full-page.png'), await referencePage.screenshot({ fullPage:true }));
     const auroraViewport=PNG.sync.read(await enginePage.screenshot({clip:{x:canvasRect.x,y:canvasRect.y,width,height}}));
     const chromiumViewport=PNG.sync.read(await referencePage.screenshot());
+    const visibleRendering=[];
+    for (const id of ['img-table','img-anonymous','img-auto','img-explicit','img-narrow']) {
+      const r=engine.rects[id]; let paintedPixels=0;
+      if(r) for(let y=Math.max(0,Math.floor(r.y));y<Math.min(height,Math.ceil(r.y+r.height));y++) for(let x=Math.max(0,Math.floor(r.x));x<Math.min(width,Math.ceil(r.x+r.width));x++) {
+        const offset=(y*width+x)*4;
+        if(auroraViewport.data[offset]<245 || auroraViewport.data[offset+1]<245 || auroraViewport.data[offset+2]<245) paintedPixels++;
+      }
+      visibleRendering.push({id,paintedPixels});
+      if(process.env.FLOAT_TABLE_ASSERT==='1') assert.ok(paintedPixels>20,`${id} must paint visible image pixels, got ${paintedPixels}`);
+    }
     await writeFile(path.join(out,'chromium-viewport.png'), PNG.sync.write(chromiumViewport));
     assert.equal(auroraViewport.width,chromiumViewport.width,'viewport screenshot widths must match');
     assert.equal(auroraViewport.height,chromiumViewport.height,'viewport screenshot heights must match');
@@ -136,7 +194,7 @@ try {
       return {name,x:0,y:top,width,height:regionHeight,differingPixels:pixelmatch(a.data,c.data,d.data,width,regionHeight,{threshold:0.1})};
     });
     visual={method:'same-size viewport pixel comparison at the same document offset; full-page images retained separately without cropping',differingPixels,regionDifferences};
-    await writeFile(path.join(out,'measurements.json'), JSON.stringify({viewport:{width,height,deviceScaleFactor:1},image,resource:resourceResponse,aurora:engine,chromium,visual},null,2));
+    await writeFile(path.join(out,'measurements.json'), JSON.stringify({viewport:{width,height,deviceScaleFactor:1},image,resource:resourceResponse,aurora:engine,chromium,visual,visibleRendering},null,2));
   }
-  console.log(JSON.stringify({fixture:'float-table-intrinsic-v1',viewport:{width,height,deviceScaleFactor:1},resource:resourceResponse,aurora:engine,chromium,visual},null,2));
+  console.log(JSON.stringify({fixture:'float-table-intrinsic-v2',viewport:{width,height,deviceScaleFactor:1},resource:resourceResponse,aurora:engine,chromium,visual},null,2));
 } finally { await browser.close(); }
