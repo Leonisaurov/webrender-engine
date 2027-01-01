@@ -80,11 +80,19 @@ function measureTextDecoration() {
 
   const sheetHost = document.createElement('div');
   sheetHost.className = 'deco-sheet'; document.body.appendChild(sheetHost);
-  const style = document.createElement('style');
-  style.textContent = '.deco-sheet { text-decoration: underline solid red 2px; text-decoration: underline -2px; }';
-  document.head.appendChild(style);
+  const sheetText = '.deco-sheet { text-decoration: underline solid red 2px; text-decoration: underline -2px; }';
+  let style = null;
+  if (window.__ENGINE__) {
+    window.__ENGINE__.styleSheets.push(window.__auroraParseCSS(sheetText));
+    window.__ENGINE__.invalidate('style');
+    window.__ENGINE__.computeAllStyles();
+  } else {
+    style = document.createElement('style');
+    style.textContent = sheetText;
+    document.head.appendChild(style);
+  }
   const stylesheet = read(sheetHost);
-  style.remove(); sheetHost.remove();
+  if (style) style.remove(); sheetHost.remove();
 
   const visual = document.createElement('a');
   visual.textContent = 'Decorated link';
