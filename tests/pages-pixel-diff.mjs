@@ -96,10 +96,11 @@ try{
  await page.evaluate(()=>{const e=window.__ENGINE__,el=e.document.getElementById('target');el.setAttribute('style','background:#e03040');e.invalidate('style');e.flushLayout();e.paint();});
  assert.equal((await state()).different,String(equal.count),'still measurement must not become a mixed-frame calculation');
  const changed=await compare('changed-rectangle');assert.equal(changed.count-equal.count,64*48*4);assert.equal(changed.over16-equal.over16,64*48*4);
- await page.evaluate(()=>{const e=window.__ENGINE__;e.setRootScroll(0,60,{behavior:'instant'});e.paint();});
+ const scrollResult=await page.evaluate(()=>{const e=window.__ENGINE__;e.setRootScroll(0,60,{behavior:'instant',userInitiated:true});return {position:e.rootScroll.y,documentHeight:e.documentHeight};});
+ assert.equal(scrollResult.position,60,JSON.stringify(scrollResult));
  await page.waitForFunction(()=>document.querySelector('[data-compare-mode="diff"]').disabled&&document.querySelector('.canvas-wrap').dataset.comparisonMode!=='diff',null,{timeout:10000});
  const scrolled=await state();assert.match(scrolled.hint,/posición de la captura/);assert.equal(scrolled.diffHidden,true);
- await page.evaluate(()=>{const e=window.__ENGINE__;e.setRootScroll(0,0,{behavior:'instant'});e.paint();});
+ const returned=await page.evaluate(()=>{const e=window.__ENGINE__;e.setRootScroll(0,0,{behavior:'instant',userInitiated:true});return e.rootScroll.y;});assert.equal(returned,0);
  await page.waitForFunction(()=>!document.querySelector('[data-compare-mode="diff"]').disabled,null,{timeout:10000});
  await compare('returned-scroll');
  await applyViewport(360,240);
