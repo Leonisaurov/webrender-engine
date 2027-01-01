@@ -48,6 +48,7 @@ function measureTextIndent() {
     duplicateFlag: '10px hanging hanging', multipleLengths: '10px 20px', unknown: '10px invalid-flag',
   })) {
     const element = document.createElement('div');
+    document.body.appendChild(element);
     element.style.setProperty('text-indent', '7px');
     element.style.setProperty('text-indent', input);
     recovery[id] = { input, supportsInput: CSS.supports('text-indent', input), ...read(element) };
@@ -57,6 +58,7 @@ function measureTextIndent() {
   }
 
   const removal = document.createElement('div');
+  document.body.appendChild(removal);
   removal.style.setProperty('text-indent', '2em', 'important');
   const beforeRemove = read(removal);
   const removed = removal.style.removeProperty('text-indent');
@@ -171,6 +173,68 @@ try {
       }
     }
   }
+  const failures = [];
+  const expectedDirect = {
+    zero: ['0px', '0px'], zeroLength: ['0px', '0px'], positiveLength: ['12px', '12px'],
+    negativeLength: ['-12px', '-12px'], positivePercentage: ['10%', '10%'], negativePercentage: ['-10%', '-10%'],
+    em: ['1em', '10px'], rem: ['1.5rem', '24px'], viewport: ['2vw', '12.8px'],
+    calcLengthPercentage: ['calc(10% + 2px)', 'calc(10% + 2px)'], calcRelativeLength: ['calc(1em - 2px)', '8px'],
+    hanging: ['12px hanging', '12px hanging'], eachLine: ['12px each-line', '12px each-line'],
+    both: ['12px hanging each-line', '12px hanging each-line'],
+    reorderedBoth: ['12px hanging each-line', '12px hanging each-line'],
+    relativeWithFlags: ['1em hanging each-line', '10px hanging each-line'],
+  };
+  const invalidDirect = ['calcNumber', 'calcLengthNumber', 'calcIncompatible', 'duplicateHanging',
+    'duplicateEachLine', 'flagsOnly', 'multipleLengths', 'unknownFlag'];
+  for (const [sideName, side] of [['Aurora', aurora], ['Chromium', chromium]]) {
+    for (const [id, [declared, computed]] of Object.entries(expectedDirect)) {
+      const row = side.direct[id];
+      if (!row.supportsInput || row.declared !== declared || row.accessor !== computed || row.getPropertyValue !== computed) {
+        failures.push(`${sideName}:${id}:${JSON.stringify(row)}`);
+      }
+    }
+    for (const id of invalidDirect) {
+      const row = side.direct[id];
+      if (row.supportsInput || row.declared !== '7px' || row.accessor !== '7px' || row.getPropertyValue !== '7px') {
+        failures.push(`${sideName}:atomic:${id}:${JSON.stringify(row)}`);
+      }
+    }
+    for (const id of ['initial', 'inherit', 'unset', 'revert', 'revertLayer']) {
+      const expected = id === 'initial' ? '0px' : '30px';
+      const row = side.direct[id];
+      if (!row.supportsInput || row.accessor !== expected || row.getPropertyValue !== expected) {
+        failures.push(`${sideName}:wide:${id}:${JSON.stringify(row)}`);
+      }
+    }
+    for (const row of Object.values(side.recovery)) {
+      if (row.supportsInput || row.declared !== '7px' || row.cssTextRecovery.declared !== '18px' ||
+          row.accessor !== '7px' || row.cssTextRecovery.accessor !== '18px') {
+        failures.push(`${sideName}:recovery:${JSON.stringify(row)}`);
+      }
+    }
+    if (side.inheritance.relativeParent.accessor !== '20px hanging' ||
+        side.inheritance.relativeChild.accessor !== '20px hanging' ||
+        side.inheritance.percentageParent.accessor !== '10% each-line' ||
+        side.inheritance.percentageChild.accessor !== '10% each-line' ||
+        side.inheritance.initialChild.accessor !== '0px' ||
+        side.inheritance.unsetChild.accessor !== '10% each-line') {
+      failures.push(`${sideName}:inheritance:${JSON.stringify(side.inheritance)}`);
+    }
+    if (side.variables.valid.supportsInput !== true || side.variables.valid.accessor !== 'calc(10% + 2px)' ||
+        side.variables.fallback.supportsInput !== true || side.variables.fallback.accessor !== '20%' ||
+        side.variables.invalidAtComputedValue.supportsInput !== true || side.variables.invalidAtComputedValue.accessor !== '12px') {
+      failures.push(`${sideName}:variables:${JSON.stringify(side.variables)}`);
+    }
+    if (side.stylesheet.valid.accessor !== 'calc(10% + 2px) hanging' ||
+        side.stylesheet.invalidRecovery.accessor !== '18px' ||
+        side.cssom.beforeRemove.accessor !== '32px' || side.cssom.beforeRemove.priority !== 'important' ||
+        side.cssom.removed !== '2em' || side.cssom.afterRemove.accessor !== '0px' ||
+        side.priority.accessor !== '32px' || side.priority.priority !== 'important') {
+      failures.push(`${sideName}:cssom:${JSON.stringify({ stylesheet: side.stylesheet, cssom: side.cssom, priority: side.priority })}`);
+    }
+  }
+  if (failures.length) throw new Error(`CSS text-indent assertion failures: ${failures.join('\n')}`);
+  console.log('CSS_TEXT_INDENT_ASSERTIONS=PASS');
   console.log('CSS_TEXT_INDENT_BASELINE=' + JSON.stringify({ aurora, chromium }));
   console.log(`MEASURED CSS text-indent: ${ids.length} paired values plus recovery, inheritance, variables, stylesheet and CSSOM`);
 } finally {

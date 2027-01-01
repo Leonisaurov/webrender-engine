@@ -10,6 +10,7 @@ import { acceptsGapRuleValue, canonicalGapProperty, expandGapRuleShorthand, gapR
   isGapRuleProperty, parseGap, serializeGapRuleShorthand } from './gap-rules';
 import { acceptsPhysicalBorderValue, acceptsPhysicalBoxValue, acceptsSizingValue, expandPhysicalBorderValue, isCssPosition, isCssTransformOrigin, isPhysicalBorderProperty, isSizingProperty, isValidVarSubstitutionSyntax, splitTopLevel, splitWhitespaceTopLevel } from './values';
 import { acceptsFontStretchValue } from './resolved-font-values';
+import { acceptsTextIndentValue, canonicalTextIndentValue } from './text-indent';
 
 function camelToKebab(name: string): string {
   if (name.startsWith('--')) return name;
@@ -73,6 +74,11 @@ export function isValidDeclarationValue(property: string, value: string): boolea
     if (environment === 'valid' || /\bvar\(/i.test(value)) return isValidVarSubstitutionSyntax(value);
     return acceptsFontStretchValue(value);
   }
+  if (property === 'text-indent') {
+    if (cssWide.test(value.trim())) return true;
+    if (environment === 'valid' || /\bvar\(/i.test(value)) return isValidVarSubstitutionSyntax(value);
+    return acceptsTextIndentValue(value);
+  }
   if (isGapRuleProperty(property)) {
     return environment === 'valid' || /\bvar\(/i.test(value) || cssWide.test(value.trim()) || acceptsGapRuleValue(property, value);
   }
@@ -120,7 +126,7 @@ export class InlineStyleDeclaration {
       if (idx > 0) {
         const name = normalizePropertyName(decl.slice(0, idx));
         const value = decl.slice(idx + 1).trim();
-        const grammarValue = name === 'font' || isSizingProperty(name) || physicalDeclarationProperties.has(name) || name === 'overflow-anchor' || isGapRuleProperty(name) ||
+        const grammarValue = name === 'font' || name === 'text-indent' || isSizingProperty(name) || physicalDeclarationProperties.has(name) || name === 'overflow-anchor' || isGapRuleProperty(name) ||
           name === 'gap' || name === 'row-gap' || name === 'column-gap'
           ? value.replace(importantSuffix, '') : value;
         if (name && (value || name.startsWith('--')) && isValidDeclarationValue(name, grammarValue)) {
@@ -374,6 +380,11 @@ export class InlineStyleDeclaration {
 
   private _writeProperty(name: string, value: string, fromCssText = false): void {
     const important = /!\s*important\s*$/i.test(value);
+    if (name === 'text-indent') {
+      const raw = value.replace(importantSuffix, '').trim();
+      const canonical = canonicalTextIndentValue(raw);
+      if (canonical !== null) value = `${canonical}${important ? ' !important' : ''}`;
+    }
     if (fromCssText && (isSizingProperty(name) || physicalDeclarationProperties.has(name) || backgroundDeclarationProperties.has(name)) && this.getPropertyPriority(name) && !important) return;
     const boxLonghands: Record<string, string[]> = {
       margin: ['margin-top','margin-right','margin-bottom','margin-left'],

@@ -17,6 +17,7 @@ import { expandBackgroundShorthand } from './background';
 import { environmentFunctions } from './environment';
 import { parseFontShorthand } from './font-shorthand';
 import { computedFontStretchValue } from './resolved-font-values';
+import { parseTextIndentValue, serializeTextIndentValue } from './text-indent';
 import { acceptsGapRuleValue, expandGapRuleShorthand, gapRuleShorthands, isGapRuleProperty, parseGap, parseGapRuleLonghand, serializeGapRuleList } from './gap-rules';
 import { StyleRule, StyleSheet, Declaration, MediaCondition, ContainerCondition, ScopeCondition, PropertyRule, parseMediaCondition } from './parser';
 import {
@@ -1640,6 +1641,8 @@ export class StyleEngine {
       } else if (!CSS_WIDE_KEYWORDS.has(value)) {
         if (prop === 'font-stretch' && item.hasVariableReference && computedFontStretchValue(value) === null) {
           value = parentStyle?.get(prop) ?? INITIAL_VALUES[prop] ?? 'normal';
+        } else if (prop === 'text-indent' && item.hasVariableReference && parseTextIndentValue(value) === null) {
+          value = parentStyle?.get(prop) ?? INITIAL_VALUES[prop] ?? '0px';
         } else {
           value = this.computeValue(prop, value, resolveCtx, computed, parentStyle);
         }
@@ -1810,6 +1813,22 @@ export class StyleEngine {
     if (prop === 'appearance') return normalizeAppearance(value) ?? computed.get(prop) ?? 'auto';
     if (prop === 'text-align' && value.toLowerCase() === 'match-parent') {
       return parentStyle?.get('direction') === 'rtl' ? 'right' : 'left';
+    }
+    if (prop === 'text-indent') {
+      const parsed = parseTextIndentValue(value);
+      if (!parsed) return value;
+      const node = parseLengthValue(parsed.length);
+      if (!node) return value;
+      let length = parsed.length;
+      if (node.type === 'number' && node.num === 0) {
+        length = '0px';
+      } else if (node.type === 'length' && node.unit !== 'px') {
+        const px = resolveLength(node, ctx);
+        if (px !== null) length = `${round2(px)}px`;
+      } else if (node.type === 'calc') {
+        length = normalizeCalc(node.expr, ctx);
+      }
+      return serializeTextIndentValue(parsed, length);
     }
     // A length-valued line-height inherits its computed length. Leaving `em`
     // (or %) unevaluated here makes a larger-font descendant resolve it again

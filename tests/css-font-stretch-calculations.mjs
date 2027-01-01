@@ -66,7 +66,9 @@ function measureFontStretchCalculations() {
   parent.append(validVariable, fallbackVariable, invalidVariable);
   document.body.appendChild(parent);
   const variables = {
-    valid: read(validVariable), fallback: read(fallbackVariable), invalidDimension: read(invalidVariable),
+    valid: { supportsInput: CSS.supports('font-stretch', 'var(--stretch)'), ...read(validVariable) },
+    fallback: { supportsInput: CSS.supports('font-stretch', 'var(--missing, calc(25% * 2))'), ...read(fallbackVariable) },
+    invalidDimension: { supportsInput: CSS.supports('font-stretch', 'var(--stretch)'), ...read(invalidVariable) },
   };
   parent.remove();
 
@@ -172,6 +174,11 @@ try {
         engine.shorthandInteraction.accessor !== '87.5%' || engine.shorthandReset.accessor !== '125%' ||
         engine.noRenderedBox.accessor !== '75%') {
       throw new Error(`${engineName} font-stretch CSSOM/cascade recovery mismatch: ${JSON.stringify(engine)}`);
+    }
+    for (const key of ['valid', 'fallback', 'invalidDimension']) {
+      if (engine.variables[key].supportsInput !== true || engine.variables[key].supportsStored !== true) {
+        throw new Error(`${engineName} font-stretch ${key} var() support should be deferred to computed-value time: ${JSON.stringify(engine.variables[key])}`);
+      }
     }
   }
   for (const [engineName, engine] of [['Aurora', aurora], ['Chromium', chromium]]) {

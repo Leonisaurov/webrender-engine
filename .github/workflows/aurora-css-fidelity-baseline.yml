@@ -132,15 +132,16 @@ jobs:
           node tests/css-font-stretch-calculations.mjs 2>&1 | tee -a css-fidelity/case-results.log
           grep -F 'CSS_FONT_STRETCH_CALC_ASSERTIONS=' css-fidelity/case-results.log
           echo 'OUTCOME=PASS CASE=tests/css-font-stretch-calculations.mjs' | tee -a css-fidelity/case-results.log
-      - name: Measure font-stretch supports variable entry points
+      - name: Validate targeted var supports entry points
         shell: bash
         run: |
           set -euo pipefail
           echo 'CASE=tests/css-supports-font-vars.ts' | tee -a css-fidelity/case-results.log
           bun tests/css-supports-font-vars.ts 2>&1 | tee -a css-fidelity/case-results.log
           grep -F 'CSS_FONT_STRETCH_SUPPORTS_VAR_PROBE=' css-fidelity/case-results.log
-          echo 'OUTCOME=MEASURED CASE=tests/css-supports-font-vars.ts' | tee -a css-fidelity/case-results.log
-      - name: Measure text-indent declaration and computed values
+          grep -F 'CSS_SUPPORTS_VAR_ASSERTIONS=PASS' css-fidelity/case-results.log
+          echo 'OUTCOME=PASS CASE=tests/css-supports-font-vars.ts' | tee -a css-fidelity/case-results.log
+      - name: Qualify text-indent declaration and computed values
         shell: bash
         env:
           BASE_URL: http://127.0.0.1:3000
@@ -148,8 +149,9 @@ jobs:
           set -euo pipefail
           echo 'CASE=tests/css-text-indent-values.mjs' | tee -a css-fidelity/case-results.log
           node tests/css-text-indent-values.mjs 2>&1 | tee -a css-fidelity/case-results.log
+          grep -F 'CSS_TEXT_INDENT_ASSERTIONS=PASS' css-fidelity/case-results.log
           grep -F 'CSS_TEXT_INDENT_BASELINE=' css-fidelity/case-results.log
-          echo 'OUTCOME=MEASURED CASE=tests/css-text-indent-values.mjs' | tee -a css-fidelity/case-results.log
+          echo 'OUTCOME=PASS CASE=tests/css-text-indent-values.mjs' | tee -a css-fidelity/case-results.log
       - name: Run existing production-path CSS evidence
         shell: bash
         env:

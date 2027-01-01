@@ -13,6 +13,7 @@ import { canonicalGapProperty, isGapRuleProperty } from './gap-rules';
 import { acceptsBackgroundValue } from './background';
 import { isValidLanguageRange, parseCssLanguageRanges } from './language';
 import { acceptsFontStretchValue } from './resolved-font-values';
+import { acceptsTextIndentValue } from './text-indent';
 
 // CSS.supports() describes what Aurora can parse and render. The host browser
 // is used only as a CSS grammar validator; its broader feature set is never
@@ -823,10 +824,7 @@ function engineAcceptsValue(property: string, rawValue: string): boolean {
     case 'line-break': return /^(auto|loose|normal|strict|anywhere|keep-all)$/.test(value);
     case 'text-justify': return /^(auto|none|inter-word|inter-character)$/.test(value);
     case 'text-indent': {
-      const tokens = splitWhitespaceTopLevel(value);
-      const lengths = tokens.filter(token => isLengthOrPercentage(token));
-      const flags = tokens.filter(token => /^(hanging|each-line)$/.test(token));
-      return tokens.length > 0 && lengths.length === 1 && flags.length === tokens.length - 1 && new Set(flags).size === flags.length;
+      return acceptsTextIndentValue(rawValue);
     }
     case 'writing-mode': return /^(horizontal-tb|vertical-rl|vertical-lr|sideways-rl|sideways-lr)$/.test(value);
     case 'text-orientation': return /^(mixed|upright|sideways)$/.test(value);
@@ -1031,6 +1029,9 @@ export function supportsDeclaration(property: string, rawValue: string): boolean
   // A well-balanced var() value is deferred until computed-value time; do not
   // send it through a concrete length parser or the host browser's grammar.
   if (isSizingProperty(name) && /\bvar\(/i.test(value)) return isValidVarSubstitutionSyntax(value);
+  if ((name === 'font-stretch' || name === 'text-indent') && /\bvar\(/i.test(value)) {
+    return isValidVarSubstitutionSyntax(value);
+  }
   // Keep engine-implemented grammars independent of the host browser's feature
   // version; these values are validated and rendered by this engine.
   const scrollSnapValue = name.startsWith('scroll-snap-') || name.startsWith('scroll-padding') || name.startsWith('scroll-margin');
@@ -1079,6 +1080,9 @@ export function supportsEngineDeclaration(property: string, rawValue: string): b
     return isValidDeclarationValue(name, value);
   }
   if (isSizingProperty(name) && /\bvar\(/i.test(value)) return isValidVarSubstitutionSyntax(value);
+  if ((name === 'font-stretch' || name === 'text-indent') && /\bvar\(/i.test(value)) {
+    return isValidVarSubstitutionSyntax(value);
+  }
   return engineAcceptsValue(name, value);
 }
 

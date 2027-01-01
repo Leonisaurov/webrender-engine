@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "sourceDigest": "f105478e74a519842651511b06b6013dab3ac8d8ef7f3a371e953efbdc75ebb0",
+  "sourceDigest": "f0c59ea160bd1317976f7a870f3f58b940e1e7cf114adf140ed8e42257df978d",
   "groups": [
     {
       "id": "property-registry",
@@ -15,8 +15,8 @@
         },
         {
           "path": "src/engine/css/cascade.ts",
-          "sha256": "e1482241d782d96a4249b8586dc082dd035067d527dd99fafaaf1dd64ec0c36b",
-          "bytes": 155567
+          "sha256": "df8d4222972f24a13d283a4a488efa9ea93bf44393b291b4861790da2ba17bd2",
+          "bytes": 156469
         },
         {
           "path": "src/engine/css/font-shorthand.ts",
@@ -30,13 +30,18 @@
         },
         {
           "path": "src/engine/css/styledecl.ts",
-          "sha256": "5e6f9e9f293ba3efc0f0b6efc1b49061b9846b46cca5eed2d5e21c75d6f802f0",
-          "bytes": 31328
+          "sha256": "9e28c73044583b821d0747a0377fe6ea4828eab1b3c01a722ae42fc0c9e1ca64",
+          "bytes": 31913
         },
         {
           "path": "src/engine/css/supports.ts",
-          "sha256": "2fd217272ff818af9095e68ddcb1d509f4bc8b8da6c9c1ba69fb12ca79cf72aa",
-          "bytes": 63384
+          "sha256": "fc8a1c73950ffd81c899798d63207353e0372b683885b93938941c8b0abc2862",
+          "bytes": 63422
+        },
+        {
+          "path": "src/engine/css/text-indent.ts",
+          "sha256": "9486d80830085eac089f2f0a6769817d6e48d4302a941f3f93884a5387368d1f",
+          "bytes": 2172
         },
         {
           "path": "src/engine/css/uasheet.ts",
@@ -49,7 +54,7 @@
           "bytes": 8281
         }
       ],
-      "fingerprint": "0775f7778a37460018f973579c773b1241c1824856139eee4c6d1b1979749349"
+      "fingerprint": "279643588519b831ec90d2669ae630edc13b3d874827d64af7b1a82a74760805"
     },
     {
       "id": "tokenization-parsing-selectors",
@@ -89,8 +94,8 @@
         },
         {
           "path": "src/engine/css/supports.ts",
-          "sha256": "2fd217272ff818af9095e68ddcb1d509f4bc8b8da6c9c1ba69fb12ca79cf72aa",
-          "bytes": 63384
+          "sha256": "fc8a1c73950ffd81c899798d63207353e0372b683885b93938941c8b0abc2862",
+          "bytes": 63422
         },
         {
           "path": "src/engine/css/tokenizer.ts",
@@ -98,7 +103,7 @@
           "bytes": 5514
         }
       ],
-      "fingerprint": "8aaac896f909bde47ec8d88ad1c5fb12499de1bd99e7339d846ab3bcaa775513"
+      "fingerprint": "02e2d7d5a84020f147a3ba3b1d4a127f58d158c36434a4c5b8ed7577af0b462a"
     },
     {
       "id": "value-grammars",
@@ -157,12 +162,17 @@
           "bytes": 10069
         },
         {
+          "path": "src/engine/css/text-indent.ts",
+          "sha256": "9486d80830085eac089f2f0a6769817d6e48d4302a941f3f93884a5387368d1f",
+          "bytes": 2172
+        },
+        {
           "path": "src/engine/css/values.ts",
           "sha256": "0078296a59060ad62aaad69514279abe6d9910b24a165fd7eadccb8325628f4b",
           "bytes": 131706
         }
       ],
-      "fingerprint": "8b9ee6ecf708b13bc3579b56b0a516850ac6157eb4a7cd38998da8f0ba997b0a"
+      "fingerprint": "ea9aad04067698b589dd3c71a2a92b59e24441a2308ae1997e2a59e4b632faf8"
     },
     {
       "id": "cssom-registration-exposure",
