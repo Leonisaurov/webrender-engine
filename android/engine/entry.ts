@@ -822,14 +822,27 @@ function clearActivePage() {
   }
 }
 
+let nebulaProbe = false;
+let nebulaFrameId = 0;
+function probeResult(recorder: CanvasRecorder, kind: string, stages: Record<string, number>): string {
+  const start = performance.now();
+  const commands = recorder.toJSON();
+  if (!nebulaProbe || (kind !== 'load' && commands === '[]')) return commands;
+  stages.encodeMs = performance.now() - start;
+  return JSON.stringify({probe:{id:++nebulaFrameId,kind,...stages},commands});
+}
 function repaintActivePage(operation: string): string {
   if (!activeEngine || !activeRecorder) throw new Error('No Aurora page is loaded');
   let phase = `${operation} layout`;
   try {
+    const start = nebulaProbe ? performance.now() : 0;
     activeEngine.flushLayout();
+    const layout = nebulaProbe ? performance.now()-start : 0;
     phase = `${operation} paint`;
+    const paintStart = nebulaProbe ? performance.now() : 0;
     activeEngine.paint();
     phase = `${operation} serialization`;
+    if (nebulaProbe && operation === 'scroll') return probeResult(activeRecorder, 'scroll', {layoutMs:layout,paintMs:performance.now()-paintStart});
     return activeRecorder.toJSON();
   } catch (error: any) {
     throw new Error(`Android ${phase} failed: ${error?.message ?? String(error)}`);
@@ -911,6 +924,9 @@ function dispatchPointerInputs(type: string, pointerEvents: unknown, repaint = t
 
 host.AuroraAndroid = Object.freeze({
   async load(html: string | null, width: number, height: number, url: string, luaOnly = false): Promise<string> {
+    nebulaProbe = url === 'http://127.0.0.1:4174/nebula/index.html?__aurora_nebula_measure=1';
+    const loadStages: Record<string,number> = {};
+    let probeStart = 0;
     let loadPhase = 'page reset';
     let styleGcCollections = 0;
     let styleGcReclaimedBytes = 0;
@@ -980,8 +996,10 @@ host.AuroraAndroid = Object.freeze({
     };
     try {
       loadPhase = 'document request and parse';
+      if (nebulaProbe) probeStart = performance.now();
       if (html === null) await engine.loadUrl(url);
       else await engine.loadDocument(html, url);
+      if (nebulaProbe) loadStages.documentRequestParseMs = performance.now()-probeStart;
       if (engine.loadError) {
         loadPhase = 'document network request or initial rendering';
         throw new Error(engine.loadError);
@@ -995,17 +1013,23 @@ host.AuroraAndroid = Object.freeze({
       });
       if (engine.document) {
         loadPhase = 'document image loading';
+        if (nebulaProbe) probeStart = performance.now();
         await engine.resources.loadDocumentImages(engine.document, engine.currentUrl);
+        if (nebulaProbe) loadStages.imagesMs = performance.now()-probeStart;
         recorder.resetCommands();
         loadPhase = 'initial layout';
+        if (nebulaProbe) probeStart = performance.now();
         engine.flushLayout(phase => {
           loadPhase = phase === 'style' ? 'initial style computation' : 'initial layout';
         }, collectStyleGc);
+        if (nebulaProbe) loadStages.layoutMs = performance.now()-probeStart;
         loadPhase = 'initial paint';
+        if (nebulaProbe) probeStart = performance.now();
         engine.paint();
+        if (nebulaProbe) loadStages.paintMs = performance.now()-probeStart;
       }
       loadPhase = 'display-list serialization';
-      return recorder.toJSON();
+      return nebulaProbe ? probeResult(recorder,'load',loadStages) : recorder.toJSON();
     } catch (error: any) {
       if (activeEngine === engine) {
         try { clearActivePage(); } catch { /* Preserve the original load failure. */ }
@@ -1278,10 +1302,11 @@ host.AuroraAndroid = Object.freeze({
     if (!activeEngine || !activeRecorder) return 'null';
     activeRecorder.resetCommands();
     try {
+      const start = nebulaProbe ? performance.now() : 0;
       if (!androidScheduler.dispatchFrame(Number(id), Number(timestamp))) {
         return 'null';
       }
-      const displayList = activeRecorder.toJSON();
+      const displayList = nebulaProbe ? probeResult(activeRecorder,'frame',{callbackMs:performance.now()-start}) : activeRecorder.toJSON();
       return displayList === '[]' ? 'null' : displayList;
     } catch (error) {
       throw scheduledCallbackFailure(error);
@@ -1291,8 +1316,9 @@ host.AuroraAndroid = Object.freeze({
     if (!activeEngine || !activeRecorder) return 'null';
     activeRecorder.resetCommands();
     try {
+      const start = nebulaProbe ? performance.now() : 0;
       if (!androidScheduler.dispatchTimer(Number(id))) return 'null';
-      const displayList = activeRecorder.toJSON();
+      const displayList = nebulaProbe ? probeResult(activeRecorder,'timer',{callbackMs:performance.now()-start}) : activeRecorder.toJSON();
       return displayList === '[]' ? 'null' : displayList;
     } catch (error) {
       throw scheduledCallbackFailure(error);

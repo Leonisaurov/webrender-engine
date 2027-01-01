@@ -33,6 +33,8 @@ import android.os.Build;
 
 /** Immutable, versioned draw commands that a native surface can consume as one frame. */
 public final class DisplayList {
+    // Test-only metadata on the exact local profiling path; never from guest pages.
+    JSONObject probe;
     private static final int MAX_JSON_CHARS = 1_048_576;
     private static final int MAX_COMMANDS = 10_000;
     private static final int MAX_NESTED_DEPTH = 12;

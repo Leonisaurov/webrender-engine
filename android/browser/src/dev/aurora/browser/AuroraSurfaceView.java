@@ -514,7 +514,13 @@ public final class AuroraSurfaceView extends View {
         super.onDraw(canvas);
         int save = canvas.save();
         canvas.scale(density, density);
-        drawCommands(canvas, displayList, paint);
+        DisplayList frame = displayList;
+        long probeStart=frame.probe == null ? 0 : System.nanoTime();
+        drawCommands(canvas, frame, paint);
+        if(frame.probe!=null && !frame.probe.optBoolean("reachedCanvas")){
+            try {frame.probe.put("drawNs",System.nanoTime()-probeStart);frame.probe.put("reachedCanvas",true);
+                android.util.Log.i("AuroraNebulaProbe",frame.probe.toString());} catch(org.json.JSONException ignored){}
+        }
         RectF highlight = inspectorBounds;
         if (highlight != null && !highlight.isEmpty()) {
             inspectorPaint.setStyle(Paint.Style.FILL);

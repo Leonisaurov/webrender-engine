@@ -66,6 +66,22 @@ final class AuroraNativePageLoader implements AutoCloseable {
     private volatile long rootListenerEpoch;
     private RootScrollPosition lastRootScrollPosition;
     private long lastRootReadMs;
+    private boolean nebulaMeasurement;
+    private boolean isProbe(String json) {return nebulaMeasurement && json != null && json.startsWith("{\"probe\":");}
+    private DisplayList parseMeasured(String json,long started) throws org.json.JSONException {
+        if(!isProbe(json))return DisplayList.parse(json);
+        long returned=System.nanoTime();
+        org.json.JSONObject payload=new org.json.JSONObject(json);
+        org.json.JSONObject probe=payload.getJSONObject("probe");
+        String commands=payload.getString("commands");
+        DisplayList list=DisplayList.parse(commands);
+        probe.put("bridgeNs",returned-started);probe.put("parseNs",System.nanoTime()-returned);
+        probe.put("payloadBytes",commands.getBytes(java.nio.charset.StandardCharsets.UTF_8).length);
+        probe.put("commands",list.commands().size());probe.put("reachedCanvas",false);
+        list.probe=probe;
+        android.util.Log.i("AuroraNebulaProbe",probe.toString());
+        return list;
+    }
     private final Object rootScrollLock=new Object();
     private RootScrollRequest pendingRootScroll;
     private long rootDrainGeneration=-1,rootDrainEpoch=-1;
@@ -220,18 +236,20 @@ final class AuroraNativePageLoader implements AutoCloseable {
             if (closed.get() || generation != pageGeneration.get()) return;
             try {
                 ensureRuntimeLoaded();
+                nebulaMeasurement="http://127.0.0.1:4174/nebula/index.html?__aurora_nebula_measure=1".equals(url);
                 applyPageVisibility();
                 String pageHtml = bundledFixture ? readAsset("fixtures/hello.html") : html;
                 String htmlArgument = pageHtml == null ? "null" : JSONObject.quote(pageHtml);
                 String expression = "AuroraAndroid.load(" + htmlArgument + ","
                         + finiteJsNumber(widthCssPx) + "," + finiteJsNumber(heightCssPx) + ","
                         + JSONObject.quote(url) + "," + luaOnly + ")";
+                long probeStart=System.nanoTime();
                 String json = runtime.evaluateAwaitingPromise(expression, "load.html.js", EVALUATION_BUDGET_MS);
                 if (dispatchPendingNavigation(callback)) return;
-                if (json == null || !json.trim().startsWith("[")) {
+                if (json == null || (!json.trim().startsWith("[") && !isProbe(json))) {
                     throw new IllegalStateException("Aurora returned no JSON display-list array");
                 }
-                DisplayList displayList = DisplayList.parse(json);
+                DisplayList displayList = parseMeasured(json,probeStart);
                 pageLoaded = true;
                 if (generation == pageGeneration.get()) {
                     callback.onDisplayList(displayList);
@@ -609,9 +627,10 @@ final class AuroraNativePageLoader implements AutoCloseable {
                 }
                 if(rootScrollListener!=null&&input.dispatchWheel)
                     android.util.Log.d("AuroraComparison","Aurora input CSS x="+input.x+" y="+input.y+" dx="+input.deltaX+" dy="+input.deltaY);
+                long probeStart=System.nanoTime();
                 String result = runtime.evaluate(expression.toString(), "android-scroll.js", EVALUATION_BUDGET_MS);
                 if (dispatchPendingNavigation(input.callback)) return;
-                DisplayList displayList = DisplayList.parse(result);
+                DisplayList displayList = parseMeasured(result,probeStart);
                 input.callback.onDisplayList(displayList);
                 reportRootScroll(true,0);
                 if (input.dispatchWheel) scrollFrameCount.incrementAndGet();
@@ -902,11 +921,12 @@ final class AuroraNativePageLoader implements AutoCloseable {
         Callback callback = currentPageCallback;
         if (callback == null) return;
         try {
+            long probeStart=System.nanoTime();
             String result = runtime.evaluate("AuroraAndroid.runScheduledFrame(" + id + "," + timestamp + ")",
                     "android-animation-frame.js", EVALUATION_BUDGET_MS);
             if (dispatchPendingNavigation(callback)) return;
-            if (result != null && result.trim().startsWith("[")) {
-                callback.onDisplayList(DisplayList.parse(result));
+            if (result != null && (result.trim().startsWith("[") || isProbe(result))) {
+                callback.onDisplayList(parseMeasured(result,probeStart));
                 reportRootScroll(false,0);
             }
         } catch (Exception | LinkageError error) {
@@ -946,12 +966,13 @@ final class AuroraNativePageLoader implements AutoCloseable {
     private void dispatchScheduledTimer(ScheduledTimer timer) {
         if (closed.get() || timer.cancelled || timer.generation != pageGeneration.get() || runtime == null) return;
         try {
+            long probeStart=System.nanoTime();
             String result = runtime.evaluate("AuroraAndroid.runScheduledTimer(" + timer.id + ")",
                     "android-page-timer.js", EVALUATION_BUDGET_MS);
             Callback callback = currentPageCallback;
             if (callback != null && dispatchPendingNavigation(callback)) return;
-            if (callback != null && result != null && result.trim().startsWith("[")) {
-                callback.onDisplayList(DisplayList.parse(result));
+            if (callback != null && result != null && (result.trim().startsWith("[") || isProbe(result))) {
+                callback.onDisplayList(parseMeasured(result,probeStart));
                 reportRootScroll(false,0);
             }
         } catch (Exception | LinkageError error) {

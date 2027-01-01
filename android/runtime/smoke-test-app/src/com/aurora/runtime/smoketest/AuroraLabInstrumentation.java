@@ -36,6 +36,46 @@ public final class AuroraLabInstrumentation extends Instrumentation {
         phase("create:"+suite);
         start();
     }
+    private void runNebulaProfile() {
+        Bundle result=new Bundle();
+        Activity comparison=null;
+        int code=Activity.RESULT_CANCELED;
+        try {
+            comparison=startActivitySync(new Intent().setClassName(PACKAGE,PACKAGE+".ComparisonActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            View canvas=view(comparison,"Aurora native renderer",View.class);
+            EditText address=view(comparison,"Comparison web address",EditText.class);
+            Button load=view(comparison,"Compare address",Button.class);
+            require(canvas!=null&&address!=null&&load!=null,"Missing actual native comparison controls");
+            waitForSurface(canvas,"Aurora vs WebView",30);
+            waitForUi("Native canvas visible",()->canvas.isHardwareAccelerated()&&canvas.getWidth()>0&&canvas.getHeight()>0);
+            long pssBefore=Debug.getPss();
+            for(int repeat=0;repeat<3;repeat++){
+                phase("nebula-repeat:"+repeat);
+                onMainBounded(()->address.setText("http://127.0.0.1:4174/nebula/index.html?__aurora_nebula_measure=1"));
+                tapView(load);
+                waitForSurface(canvas,"Nebula",75);
+                SystemClock.sleep(1800);
+                long before=geometryHash(canvas);
+                boolean changed=false;
+                for(int swipe=0;swipe<6;swipe++){
+                    swipeViewport(canvas,0.55f,swipe%2==0?0.8f:0.25f,swipe%2==0?0.25f:0.8f);
+                    SystemClock.sleep(900);
+                    if(geometryHash(canvas)!=before)changed=true;
+                }
+                require(before!=0&&geometryHash(canvas)!=0&&changed,"Physical scrolling never changed actual display geometry");
+                checkDarkAppearance(comparison,null,"nebula-profile-"+repeat);
+                phase("nebula-repeat-done:"+repeat);
+            }
+            float d=comparison.getResources().getDisplayMetrics().density;
+            result.putString("profileMetadata",new org.json.JSONObject().put("device",android.os.Build.FINGERPRINT)
+                .put("widthCssPx",canvas.getWidth()/d).put("heightCssPx",canvas.getHeight()/d)
+                .put("pssBeforeKb",pssBefore).put("pssAfterKb",Debug.getPss()).toString());
+            result.putString("result","AURORA_NEBULA_PROFILE_OK");
+            code=Activity.RESULT_OK;
+        }catch(Throwable failure){result.putString("failure",android.util.Log.getStackTraceString(failure));}
+        finally{if(comparison!=null){Activity owner=comparison;onMainBounded(owner::finish);}finish(code,result);}
+    }
+
     private void phase(String name) {
         String marker = "AURORA_ANDROID_LAB_PHASE " + name;
         android.util.Log.i("AuroraLabSmoke", marker);
@@ -43,6 +83,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
     }
 
     @Override public void onStart() {
+        if("nebula".equals(suite)){runNebulaProfile();return;}
         if("sunny".equals(suite)||"sunny-software".equals(suite)||"sunny-alt-hardware".equals(suite)){runSunnySuite();return;}
         final boolean comparisonOnly="comparison".equals(suite);
         if(!"regular".equals(suite)&&!comparisonOnly){
