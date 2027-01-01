@@ -1,7 +1,7 @@
 name: CSS compatibility laboratory measurements
 on:
   push:
-    branches: [preview/css-compatibility-measurement, preview/css-compatibility-lab, preview/css-compatibility-ui-probe, preview/css-compatibility-cumulative, preview/linux-release-feed-qualification, preview/wisp-observatory-password-cumulative, preview/wisp-hosted-pages-cumulative]
+    branches: [preview/css-compatibility-measurement, preview/css-compatibility-lab, preview/css-compatibility-ui-probe, preview/css-compatibility-cumulative, preview/linux-release-feed-qualification, preview/wisp-observatory-password-cumulative, preview/wisp-hosted-pages-cumulative, preview/converter-responsiveness-cumulative]
 permissions:
   contents: read
 jobs:
