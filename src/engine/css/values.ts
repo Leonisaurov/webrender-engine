@@ -474,6 +474,16 @@ const CSS_SYSTEM_COLOR_FALLBACKS: Record<string, [string, string]> = {
 const cssSystemColorCache = new Map<string, Color>();
 let cssSystemColorPreferenceListenerInstalled = false;
 
+/** Resolve an element's used scheme against its guest environment, not host state.
+ * A normal/unknown scheme has no dark opt-in; a single supported scheme is fixed.
+ * Order of supported schemes is immaterial when the preferred scheme is allowed.
+ */
+export function resolveUsedColorScheme(raw: string, preferred: 'light' | 'dark' = 'light'): 'light' | 'dark' {
+  const names = raw.trim().toLowerCase().split(/\s+/);
+  const light = names.includes('light'), dark = names.includes('dark');
+  return dark && (!light || preferred === 'dark') ? 'dark' : 'light';
+}
+
 export function isDarkColorScheme(colorScheme: string): boolean {
   const scheme = colorScheme.trim().toLowerCase();
   const names = scheme.split(/\s+/);

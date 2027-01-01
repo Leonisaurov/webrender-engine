@@ -3,6 +3,7 @@
 // superficie de pintura; los paneles son vistas del estado del motor.
 
 import { RenderEngine } from '../engine/engine';
+import { installGuestColorScheme } from './guest-color-scheme';
 import { readWispSettings, installWispSettings, makeWispBackend } from './wisp-settings';
 import { parseStylesheet } from '../engine/css/parser';
 import { isValidDeclarationValue } from '../engine/css/styledecl';
@@ -1525,6 +1526,7 @@ async function boot() {
   });
   (window as any).__ENGINE__ = engine;
 
+  installGuestColorScheme(engine);
   const parserModule = await import('../engine/html/parser');
   (window as any).__auroraParse = (html: string) => parserModule.HTMLParser.parseDocument(html).getDocument();
   (window as any).__auroraParseCSS = parseStylesheet;

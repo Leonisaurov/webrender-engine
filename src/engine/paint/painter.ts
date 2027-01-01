@@ -487,7 +487,7 @@ export class PaintEngine {
       ctx.restore();
     } else {
       ctx.save();
-      ctx.fillStyle = '#ffffff';
+      ctx.fillStyle = colorToCss(parseColor('Canvas', undefined, htmlStyle.usedColorScheme, 'background-color') ?? { r: 255, g: 255, b: 255, a: 1 });
       ctx.fillRect(0, 0, opts.viewportWidth, opts.viewportHeight);
       ctx.restore();
     }
@@ -1300,7 +1300,7 @@ export class PaintEngine {
       const maskImages = splitTopLevel(maskRaw, ',').map(raw => {
         const value = raw.trim();
         if (value === 'none') return null;
-        const gradient = parseGradient(value, box.style.color, box.style.get('color-scheme'), 'mask-image');
+        const gradient = parseGradient(value, box.style.color, box.style.usedColorScheme, 'mask-image');
         if (gradient) return gradient;
         const imageSet = parseImageSet(value);
         if (imageSet) return { type: 'image-set' as const, candidates: imageSet };
@@ -3095,7 +3095,7 @@ export class PaintEngine {
     const url = cssImageUrl(source);
     const imageSet = url ? null : parseImageSet(source);
     const crossFade = url || imageSet ? null : parseBorderImageCrossFade(source);
-    const gradient = url || imageSet || crossFade ? null : parseGradient(source, box.style.color, box.style.get('color-scheme'), 'border-image-source');
+    const gradient = url || imageSet || crossFade ? null : parseGradient(source, box.style.color, box.style.usedColorScheme, 'border-image-source');
     if (!url && !imageSet && !gradient && !crossFade) return false;
     let image: CanvasImageSource | null = null;
     let imageWidth = 0, imageHeight = 0, sourceScaleX = 1, sourceScaleY = 1;
@@ -3685,7 +3685,7 @@ export class PaintEngine {
     const displayed = value || placeholder;
     if (displayed) {
       const defaultTextColor = (name: string) =>
-        colorToCss(parseColor(name, undefined, cs.get('color-scheme'), 'color') ?? cs.color);
+        colorToCss(parseColor(name, undefined, cs.usedColorScheme, 'color') ?? cs.color);
       if (value) {
         ctx.fillStyle = el.disabled ? defaultTextColor('GrayText') : colorToCss(cs.color);
       } else {
@@ -3708,7 +3708,7 @@ export class PaintEngine {
     }
     // borde de focus
     if (hasFocus) {
-      ctx.strokeStyle = colorToCss(parseColor('Highlight', undefined, cs.get('color-scheme'), 'outline-color') ?? cs.color);
+      ctx.strokeStyle = colorToCss(parseColor('Highlight', undefined, cs.usedColorScheme, 'outline-color') ?? cs.color);
       ctx.lineWidth = 2;
       ctx.strokeRect(box.x + 1, box.y + 1, box.width - 2, box.height - 2);
     }
@@ -3772,7 +3772,7 @@ export class PaintEngine {
     if (!(size > 3)) return; // control sin tamaño aún
     const cx = box.x + size / 2;
     const cy = box.y + size / 2;
-    const colorScheme = box.style.get('color-scheme');
+    const colorScheme = box.style.usedColorScheme;
     const accentValue = box.style.get('accent-color');
     const prefersDark = isDarkColorScheme(colorScheme);
     const autoAccent = prefersDark ? 'color-mix(in srgb, AccentColor 40%, CanvasText)' : 'AccentColor';

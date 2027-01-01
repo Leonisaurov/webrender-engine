@@ -46,6 +46,13 @@
         <input id="viewport-width" type="number" min="200" step="1" aria-label="Ancho" />
         <span class="muted">×</span>
         <input id="viewport-height" type="number" min="200" step="1" aria-label="Alto" />
+        <label for="guest-color-scheme" class="muted">Tema de página</label>
+        <select id="guest-color-scheme" aria-describedby="guest-color-scheme-hint" title="Preferencia de color de páginas compatibles, no cambia los ajustes del sitio">
+          <option value="auto">Automático</option>
+          <option value="light">Claro</option>
+          <option value="dark">Oscuro</option>
+        </select>
+        <span id="guest-color-scheme-hint" class="sr-only">Preferencia para páginas que admiten estos temas; no cambia las preferencias guardadas del sitio.</span>
         <span id="status" class="status">iniciando</span>
       </div>
 

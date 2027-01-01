@@ -19,7 +19,7 @@ import { acceptsGapRuleValue, expandGapRuleShorthand, gapRuleShorthands, isGapRu
 import { StyleRule, StyleSheet, Declaration, MediaCondition, ContainerCondition, ScopeCondition, PropertyRule, parseMediaCondition } from './parser';
 import {
   parseLengthValue, containsContainerQueryUnit, QueryContainerSizes, LengthNode, CalcNode, parseCalcExpression,
-  parseColor, normalizeColorScheme, normalizeAppearance, Color, parseTransform, parseTransformProperties, parseTransformProperties4D,
+  parseColor, resolveUsedColorScheme, normalizeColorScheme, normalizeAppearance, Color, parseTransform, parseTransformProperties, parseTransformProperties4D,
   Matrix2D, Matrix4, parseGradient, GradientImage, IDENTITY,
   resolveLength, resolveCalc, ResolveContext,
   splitWhitespaceTopLevel as splitCssWhitespaceTopLevel, splitTopLevel,
@@ -1119,6 +1119,12 @@ export class ComputedStyle {
     }
     return this.longhands.get(prop) ?? INITIAL_VALUES[prop] ?? '';
   }
+  /** Keep the declared/computed color-scheme list observable; resolve its used
+   * scheme for painting using the owning document's current guest preference. */
+  get usedColorScheme(): 'light' | 'dark' {
+    const preferred = this.element.ownerDocument?._engine?.mediaFeatures?.colorScheme;
+    return resolveUsedColorScheme(this.get('color-scheme'), preferred === 'dark' ? 'dark' : 'light');
+  }
   /** Used border width after Chromium's CSS-pixel quantization. */
   borderWidthPx(side: 'top' | 'right' | 'bottom' | 'left'): number {
     const style = this.get(`border-${side}-style`);
@@ -1327,7 +1333,7 @@ export class ComputedStyle {
         items.map(item => item.kind === 'url' ? { ...item, url: resolveImageUrl(item.url) } : item);
       const out: Array<GradientImage | { type: 'url'; url: string } | { type: 'image-set'; candidates: ImageSetCandidate[] } | { type: 'cross-fade'; source: string; inputs: CrossFadeInput[] }> = [];
       for (const part of splitImageList(raw)) {
-        const grad = parseGradient(part, this.color, this.get('color-scheme'), 'background-image');
+        const grad = parseGradient(part, this.color, this.usedColorScheme, 'background-image');
         if (grad) { out.push(grad); continue; }
         const imageSet = parseImageSet(part);
         if (imageSet) { out.push({ type: 'image-set', candidates: resolveCandidates(imageSet) }); continue; }
@@ -1389,7 +1395,7 @@ export class ComputedStyle {
         viewportH: this.viewportRef?.height ?? 800,
         ...queryContainerResolveContext(this.queryContainerSizes),
       };
-      const colorScheme = this.get('color-scheme');
+      const colorScheme = this.usedColorScheme;
       const currentColor = parseColor(this.get('color'), undefined, colorScheme) ?? parseColor('#000000')!;
       for (const shadowStr of splitTopLevelSafe(raw)) {
         const inset = /(^|\s)inset(\s|$)/.test(shadowStr);
@@ -1428,7 +1434,7 @@ export class ComputedStyle {
         viewportH: this.viewportRef?.height ?? 800,
         ...queryContainerResolveContext(this.queryContainerSizes),
       };
-      const colorScheme = this.get('color-scheme');
+      const colorScheme = this.usedColorScheme;
       const currentColor = parseColor(this.get('color'), undefined, colorScheme) ?? parseColor('#000000')!;
       for (const shadowStr of splitTopLevelSafe(raw)) {
         let color = currentColor;
@@ -1897,7 +1903,7 @@ export class StyleEngine {
       if (value === 'currentColor' && !gapListEntry) return computed.get('color') ?? parentStyle?.get('color') ?? '#000000';
       if (value === 'transparent') return 'rgba(0, 0, 0, 0)';
       // memorización: los mismos pocos colores se repiten cientos de veces
-      const colorScheme = computed.get('color-scheme') ?? parentStyle?.get('color-scheme') ?? 'normal';
+      const colorScheme = resolveUsedColorScheme(computed.get('color-scheme') ?? parentStyle?.get('color-scheme') ?? 'normal', this.ctx.colorSchemeDark ? 'dark' : 'light');
       const hasContextualColor = /\b(?:currentcolor|accentcolor|accentcolortext|activetext|buttonborder|buttonface|buttontext|canvas|canvastext|field|fieldtext|graytext|highlight|highlighttext|linktext|mark|marktext|selecteditem|selecteditemtext|visitedtext|light-dark)\b/i.test(value);
       const memo = hasContextualColor ? undefined : COLOR_MEMO.get(value);
       if (memo !== undefined) return memo;
@@ -2204,6 +2210,17 @@ export class StyleEngine {
       out.push({
         prop: 'margin-bottom', value: '1em', important: false, origin: 'ua',
         specificity: [0, 0, 1], order: Number.MAX_SAFE_INTEGER, inlineOrder: 0, layerIndex: null, pseudo: null,
+      });
+    }
+    // HTML's color-scheme meta participates below author CSS on the root only.
+    // It is a hint, not a forced dark mode, and does not mutate the document.
+    if (!startingStyleOnly && pseudo === null && el === el.ownerDocument?.documentElement) {
+      const meta = el.ownerDocument?.head?.querySelectorAll('meta').find(candidate =>
+        candidate.getAttribute('name')?.trim().toLowerCase() === 'color-scheme');
+      const value = normalizeColorScheme(meta?.getAttribute('content') ?? '');
+      if (value) out.push({
+        prop: 'color-scheme', value, important: false, origin: 'presentational',
+        specificity: [0, 0, 0], order: -1001, inlineOrder: 0, layerIndex: null, pseudo: null,
       });
     }
     // Pistas de presentación del HTML (width/height en <img>, bgcolor, align…).

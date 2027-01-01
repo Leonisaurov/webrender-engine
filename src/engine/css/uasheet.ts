@@ -2,7 +2,7 @@
 // Chrome para maximizar la fidelidad con un navegador de referencia.
 
 export const UA_STYLESHEET_CSS = `
-html { display: block; }
+html { display: block; color: CanvasText; }
 body { display: block; margin: 8px; }
 div { display: block; }
 span { display: inline; }
