@@ -114,15 +114,17 @@ def attempt(name):
   rec['status']='pass' if all(len(results.get(k,[]))==7 for k in ['run','jit','overlay-jit','aot']) else 'fail'
   (out/'summary.json').write_text(json.dumps(report,indent=2))
   return rec['status']=='pass'
-if report['version']!='1.5.0':raise RuntimeError('exact pinned version not installed')
-try:
-  success=attempt('nebula')
-except Exception as e:
-  report['fatal']=str(e);print('FATAL',repr(e),flush=True);success=False
-finally:
-  (out/'summary.json').write_text(json.dumps(report,indent=2))
-  print('BUN_AOT_VERDICT',json.dumps({k:v['status'] for k,v in report['workloads'].items()}),flush=True)
-# retain measurement and failure logs, not large executable artifacts
-for p in out.iterdir():
-  if p.name in ['nebula-jit','nebula-overlay-jit','nebula-aot','nebula-hardened']:p.unlink()
-raise SystemExit(0 if success else 1)
+if __name__ == '__main__':
+  if report['version']!='1.5.0':raise RuntimeError('exact pinned version not installed')
+  try:
+    success=attempt('nebula')
+  except Exception as e:
+    report['fatal']=str(e);print('FATAL',repr(e),flush=True);success=False
+  finally:
+    (out/'summary.json').write_text(json.dumps(report,indent=2))
+    print('BUN_AOT_VERDICT',json.dumps({k:v['status'] for k,v in report['workloads'].items()}),flush=True)
+  # retain measurement and failure logs, not large executable artifacts
+  for p in out.iterdir():
+    if p.name in ['nebula-jit','nebula-overlay-jit','nebula-aot','nebula-hardened']:p.unlink()
+  raise SystemExit(0 if success else 1)
+  
