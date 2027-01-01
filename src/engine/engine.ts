@@ -19,7 +19,7 @@ import { Box, findBox } from './layout/box';
 import { findScrollAnchor, scrollAnchorDelta } from './layout/scroll-anchoring';
 import { PaintEngine } from './paint/painter';
 import { canvasDamageRects, simpleDamageTree } from './graphics/damage';
-import { InputController } from './events/input';
+import { InputController, type NativeFormPostRequest } from './events/input';
 import { EngineEvent, dispatchEvent } from './events/events';
 import { ResourceLoader } from './resources/resources';
 import { collectAdaptiveBackgroundUrls, reconcileAdaptiveBackgrounds } from './resources/adaptive-backgrounds';
@@ -38,7 +38,7 @@ type StylesheetReplacementOptions = {
 import { isFocusable } from './events/events';
 import { measureText, TextBackend } from './text/metrics';
 import { SchedulerBackend, webSchedulerBackend, PlatformMicrotaskQueue } from './scheduler';
-import { NetworkBackend, browserFetchNetworkBackend, networkResponseOk, networkResponseText } from './network';
+import { NetworkBackend, type NetworkResponse, browserFetchNetworkBackend, networkResponseOk, networkResponseText } from './network';
 import { MediaController } from './media/controller';
 import type { MediaBackendFactory } from './media/backend';
 
@@ -414,6 +414,8 @@ export interface EngineOptions {
   textBackend?: TextBackend;
   /** Creates a page guest isolated from the privileged engine host. */
   scriptRuntimeFactory?: (engine: RenderEngine) => Promise<EngineScriptRuntime>;
+  /** Privileged embedding host's real-user form POST sink, absent by default. */
+  nativeFormPost?: (request: NativeFormPostRequest) => void;
   dpr?: number;
   showScrollbars?: boolean;
   mediaFeatures?: Partial<MediaFeatures>;
@@ -494,6 +496,8 @@ export class RenderEngine {
   private readonly scheduler: SchedulerBackend;
   readonly networkBackend: NetworkBackend;
   private readonly scriptRuntimeFactory?: EngineOptions['scriptRuntimeFactory'];
+  private readonly nativeFormPost?: EngineOptions['nativeFormPost'];
+  documentRequiresRepost = false;
   canvas: HTMLCanvasElement;
   ctx2d: CanvasRenderingContext2D;
   dpr: number;
@@ -622,6 +626,7 @@ export class RenderEngine {
     this.scheduler = opts.scheduler ?? webSchedulerBackend;
     this.networkBackend = opts.networkBackend ?? browserFetchNetworkBackend;
     this.scriptRuntimeFactory = opts.scriptRuntimeFactory;
+    this.nativeFormPost = opts.nativeFormPost;
     this.canvas = opts.canvas;
     this.viewport = { ...opts.viewport };
     for (const [name, value] of Object.entries(opts.environmentVariables ?? {})) {
@@ -753,20 +758,24 @@ export class RenderEngine {
     this.invalidate('style');
   }
 
-  async loadUrl(url: string, options: { signal?: AbortSignal } = {}): Promise<void> {
+  async loadUrl(url: string, options: { signal?: AbortSignal; documentRequest?: () => Promise<NetworkResponse>; onDocumentLoaded?: (response:NetworkResponse, document:Document, isCurrent:()=>boolean)=>void|Promise<void> } = {}): Promise<void> {
     const navigationGeneration = ++this.navigationGeneration;
     try {
-      const res = await this.networkBackend.request({
+      const res = await (options.documentRequest ? options.documentRequest() : this.networkBackend.request({
         url,
         destination: 'document',
         signal: options.signal,
-      });
+      }));
       // A host may resolve a request even after it has been aborted. Never
       // replace the current document with bytes from that stale navigation.
       if (options.signal?.aborted || navigationGeneration !== this.navigationGeneration) return;
       if (!networkResponseOk(res)) throw new Error(`HTTP ${res.status} al cargar ${url}`);
       const text = networkResponseText(res);
-      await this.loadDocument(text, res.url || url, { signal: options.signal, navigationGeneration });
+      await this.loadDocument(text, res.url || url, { signal: options.signal, navigationGeneration, responsePost: res.responsePost === true });
+      const document = this.document;
+      const generation = this.documentGeneration;
+      const isCurrent = () => !options.signal?.aborted && navigationGeneration === this.navigationGeneration && generation === this.documentGeneration && document === this.document;
+      if (document && this.ready && isCurrent()) await options.onDocumentLoaded?.(res, document, isCurrent);
     } catch (err: any) {
       if (options.signal?.aborted || navigationGeneration !== this.navigationGeneration) return;
       this.loadError = `No se pudo cargar el documento: ${err.message}`;
@@ -933,7 +942,7 @@ export class RenderEngine {
     return true;
   }
 
-  async loadDocument(html: string, url: string = 'about:blank', options: { signal?: AbortSignal; luaSourceOverrides?: Readonly<Record<string,string>>; javascriptSourceOverrides?: Readonly<Record<string,string>>; navigationGeneration?: number } = {}): Promise<void> {
+  async loadDocument(html: string, url: string = 'about:blank', options: { signal?: AbortSignal; luaSourceOverrides?: Readonly<Record<string,string>>; javascriptSourceOverrides?: Readonly<Record<string,string>>; navigationGeneration?: number; responsePost?: boolean } = {}): Promise<void> {
     // Host-supplied editable comparison sources only. No guest API can set
     // these overrides, and normal navigation/Android loading uses none.
     const overrides = new Map<string,string>();
@@ -989,6 +998,7 @@ export class RenderEngine {
     this.ready = false;
     this.storageManager.beginDocument(url, this.currentUrl);
     this.currentUrl = url;
+    this.documentRequiresRepost = options.responsePost === true;
     this.baseUrl = url;
     this.rootScroll = { x: 0, y: 0 };
     this.scrolledElements.clear();
@@ -1174,6 +1184,7 @@ export class RenderEngine {
     this.emit('dom-changed', null);
     this.ensureLoop();
     this.input = this.input ?? new InputController(this.canvas, this);
+    if(this.nativeFormPost)this.input.nativeFormPost=this.nativeFormPost;
     this.events = this.input;
   }
 
@@ -1373,6 +1384,7 @@ export class RenderEngine {
   }
 
   reloadDocument() {
+    if(this.documentRequiresRepost){this.log('Resultado POST: usa el formulario original para un nuevo envío explícito.','warn','engine');return;}
     if (this.currentUrl && this.currentUrl !== 'about:blank') {
       this.loadUrl(this.currentUrl);
     }

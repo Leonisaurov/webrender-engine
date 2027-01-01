@@ -22,9 +22,14 @@ type ActiveTouchPoint = {
   radiusX: number; radiusY: number; rotationAngle: number; force: number;
 };
 
+export interface NativeFormPostRequest { url: string; body: string; }
+
 export class InputController {
   private static readonly MAX_GET_FORM_ENTRIES = 1024;
   private static readonly MAX_GET_FORM_URL_LENGTH = 65536;
+  /** Optional host-only submission sink. Guest synthetic clicks/requestSubmit cannot use it. */
+  nativeFormPost: ((request: NativeFormPostRequest) => void) | null = null;
+  private trustedDown = false;
   canvas: HTMLCanvasElement;
   engine: any;
   hoverElement: Element | null = null;
@@ -339,6 +344,7 @@ export class InputController {
       const hit = resizeHit ? { element: resizeHit.element } : this.hit(p);
       const target = hit?.element ?? this.engine.document?.documentElement ?? null;
       this.downElement = target;
+      this.trustedDown = e.isTrusted === true && e.button === 0;
       this.downPoint = { x: p.clientX, y: p.clientY };
       if (target) {
         // :active
@@ -388,11 +394,12 @@ export class InputController {
             });
             const notPrevented = dispatchEvent(clickTarget, clickEv);
             if (notPrevented) {
-              this.defaultClickAction(clickTarget, p);
+              this.defaultClickAction(clickTarget, p, this.trustedDown && e.isTrusted === true && e.button === 0);
             }
           }
         }
         this.downElement = null;
+        this.trustedDown = false;
         this.engine.requestPaint();
       }
       this.updatePointerCursor(p, hit);
@@ -502,10 +509,10 @@ export class InputController {
       // tecla /: foco a búsqueda (la página puede manejarla)
       if (notPrevented) {
         // acciones de teclado por defecto: espacio activa botón enfocado
-        if (e.key === ' ' && focused && (focused.tagName === 'button' || (focused.tagName === 'input' && ['button', 'submit', 'reset'].includes(focused.type)))) {
+        if ((e.key === ' ' || (this.nativeFormPost && e.key === 'Enter')) && focused && (focused.tagName === 'button' || (focused.tagName === 'input' && ['button', 'submit', 'reset'].includes(focused.type)))) {
           const clickEv = new EngineEvent('click', {});
           const ok = dispatchEvent(focused, clickEv);
-          if (ok) this.defaultClickAction(focused, { clientX: 0, clientY: 0, docX: 0, docY: 0 });
+          if (ok) this.defaultClickAction(focused, { clientX: 0, clientY: 0, docX: 0, docY: 0 }, e.isTrusted === true && !e.repeat);
           e.preventDefault();
         }
       }
@@ -568,11 +575,11 @@ export class InputController {
         // envío implícito del formulario
         const form = input.form;
         if (form) {
-          const submitBtn = form.querySelector('button[type=submit], input[type=submit]');
+          const submitBtn = this.nativeFormPost ? this.formControls(form,'button, input').find(control => !this.isDisabledFormControl(control) && ((control.tagName==='button' && (!control.getAttribute('type') || control.type==='submit')) || (control.tagName==='input' && control.type==='submit'))) ?? null : form.querySelector('button[type=submit], input[type=submit]');
           if (submitBtn) {
             const clickEv = new EngineEvent('click', {});
             const ok = dispatchEvent(submitBtn, clickEv);
-            if (ok) this.defaultClickAction(submitBtn, { clientX: 0, clientY: 0, docX: 0, docY: 0 });
+            if (ok) this.defaultClickAction(submitBtn, { clientX: 0, clientY: 0, docX: 0, docY: 0 }, e.isTrusted === true && keyNotPrevented && !e.repeat);
           }
         }
       }
@@ -606,7 +613,14 @@ export class InputController {
   }
 
   /** Acciones por defecto tras un click no prevenido. */
-  defaultClickAction(el: Element, p: { clientX: number; clientY: number; docX: number; docY: number }) {
+  defaultClickAction(el: Element, p: { clientX: number; clientY: number; docX: number; docY: number }, userInitiated = false) {
+    // A real click on a nested icon/text inside a submit button activates it.
+    if (this.nativeFormPost && userInitiated) {
+      let parent:Element|null=el;
+      while(parent && parent.tagName!=='button') parent=parent.parentElement;
+      if(parent)el=parent;
+      if (this.isDisabledFormControl(el)) return;
+    }
     const tag = el.tagName;
     if ((tag === 'video' || tag === 'audio') && el.hasAttribute('controls')) {
       const hit = this.hit(p);
@@ -666,7 +680,7 @@ export class InputController {
     if (tag === 'button' || (tag === 'input' && ['button', 'submit', 'reset'].includes(el.type))) {
       // submit/reset implícitos
       if (el.type === 'submit' || (tag === 'button' && (!el.getAttribute('type') || el.getAttribute('type') === 'submit'))) {
-        this.submitFormOf(el, el);
+        this.submitFormOf(el, el, { userInitiated });
       } else if (el.type === 'reset' || (tag === 'button' && el.getAttribute('type') === 'reset')) {
         const form = this.closestForm(el);
         if (form) {
@@ -745,7 +759,7 @@ export class InputController {
   private submitFormOf(
     el: Element,
     submitter: Element | null = null,
-    options: { dispatchSubmit?: boolean; validate?: boolean } = {},
+    options: { dispatchSubmit?: boolean; validate?: boolean; userInitiated?: boolean } = {},
   ) {
     const form = el.tagName === 'form' ? el : this.closestForm(el);
     if (!form) return;
@@ -770,11 +784,29 @@ export class InputController {
       if (!dispatchEvent(form, ev)) return;
     }
     const rawMethod = submitter?.hasAttribute('formmethod') ? submitter.getAttribute('formmethod') : form.getAttribute('method');
-    if ((rawMethod ?? 'get').trim().toLowerCase() !== 'get') return;
+    const method=(rawMethod ?? 'get').trim().toLowerCase();
+    if(method!=='get'&&(method!=='post'||!options.userInitiated||!this.nativeFormPost))return;
     const rawAction = submitter?.hasAttribute('formaction') ? submitter.getAttribute('formaction') : form.getAttribute('action');
     const action = rawAction ? this.engine.resources.resolveUrl(rawAction, this.engine.currentUrl) : this.engine.currentUrl;
+    const rejectPost=(message:string)=>this.engine.log?.(message,'warn','engine');
+    if(method==='post'){
+      const rawEnctype=submitter?.hasAttribute('formenctype')?submitter.getAttribute('formenctype'):form.getAttribute('enctype');
+      if((rawEnctype||'application/x-www-form-urlencoded').trim().toLowerCase()!=='application/x-www-form-urlencoded'){
+        rejectPost('WISP: solo formularios URL-encoded');return;
+      }
+      const rawTarget=submitter?.hasAttribute('formtarget')?submitter.getAttribute('formtarget'):form.getAttribute('target');
+      if(rawTarget&&!['_self','_top','_parent'].includes(rawTarget.trim().toLowerCase())){rejectPost('WISP: no se abren otros contextos');return;}
+      if(this.formControls(form,'input').some(c=>['file','password'].includes(c.type.toLowerCase())&&!this.isDisabledFormControl(c))){
+        rejectPost('WISP: formularios con archivos o contraseñas no admitidos');return;
+      }
+    }
     const entries = this.formEntries(form, submitter);
-    if (!entries) return;
+    if (!entries) {if(method==='post')rejectPost('WISP: límite de entradas del formulario');return;}
+    if(method==='post'){
+      const body=this.encodeFormBody(entries,InputController.MAX_GET_FORM_URL_LENGTH);
+      if(body===null){rejectPost('WISP: límite de cuerpo del formulario (64 KiB)');return;}
+      this.nativeFormPost!({url:action||this.engine.currentUrl||'',body});return;
+    }
     const target = this.appendFormQuery(action || this.engine.currentUrl || '', entries);
     if (target) this.engine.navigate(target);
   }
@@ -842,7 +874,12 @@ export class InputController {
     const queryAt = head.indexOf('?');
     const existing = queryAt < 0 ? '' : head.slice(queryAt + 1);
     const prefix = queryAt < 0 ? `${head}?` : `${head}${existing && !existing.endsWith('&') ? '&' : ''}`;
-    let totalLength = prefix.length + fragment.length;
+    const body = this.encodeFormBody(entries, InputController.MAX_GET_FORM_URL_LENGTH - prefix.length - fragment.length);
+    return body === null ? '' : `${prefix}${body}${fragment}`;
+  }
+
+  private encodeFormBody(entries: Array<[string, string]>, limit: number): string | null {
+    let totalLength = 0;
     const parts: string[] = [];
     for (const [name, value] of entries) {
       const encode = (input: string) => {
@@ -854,10 +891,10 @@ export class InputController {
       };
       const part = `${encode(name)}=${encode(value)}`;
       totalLength += part.length + (parts.length ? 1 : 0);
-      if (totalLength > InputController.MAX_GET_FORM_URL_LENGTH) return '';
+      if (totalLength > limit) return null;
       parts.push(part);
     }
-    return entries.length ? `${prefix}${parts.join('&')}${fragment}` : action;
+    return parts.join('&');
   }
 
   private resetForm(form: Element) {
@@ -952,6 +989,7 @@ export class InputController {
     // SIN hit-test de por medio (el hit-test solo aplica a clicks de puntero)
     const x = 0, y = 0;
     this.downElement = el;
+    this.trustedDown = false;
     this.downPoint = { x, y };
     this.setActiveChain(el, true);
     if (isFocusable(el)) this.engine.requestFocus(el);

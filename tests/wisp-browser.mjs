@@ -165,7 +165,7 @@ try{
   const backend=window.__ENGINE__.networkBackend;
   const req=(path,extra={})=>backend.request({url:'https://origin-aurora.example.net'+path,destination:'document',...extra});
   const deny=async(fn)=>{try{await fn();return 'unexpected-success';}catch(e){return String(e.message??e);}};
-  const post=await req('/post',{method:'POST',body:'name=aurora'});
+  const post=await backend.requestFormPost({url:'https://origin-aurora.example.net/post',sourceUrl:'https://origin-aurora.example.net/actual/index.html',body:'name=aurora'});
   const status=await req('/status');
   const manual=await req('/start',{redirect:'manual'});
   const cross=await deny(()=>req('/denied-redirect'));
@@ -177,7 +177,8 @@ try{
   const wrong=await deny(()=>backend.request({url:'https://wrong-aurora.example.net/status',destination:'document'}));
   const oversized=await deny(()=>req('/large'));
   const headers=await deny(()=>req('/status',{headers:{authorization:'test-not-a-secret'}}));
-  const bodyLimit=await deny(()=>req('/post',{method:'POST',body:'x'.repeat(65537)}));
+  const bodyLimit=await deny(()=>backend.requestFormPost({url:'https://origin-aurora.example.net/post',sourceUrl:'https://origin-aurora.example.net/actual/index.html',body:'x'.repeat(65537)}));
+  const unsolicitedPost=await deny(()=>req('/post',{method:'POST',body:'name=aurora'}));
   // A guest request retains the existing browser adapter, not WISP. Stub the
   // host Fetch here only to ensure the test never contacts an external domain.
   const saved=globalThis.fetch;let directCalls=0;globalThis.fetch=async()=>{directCalls++;throw new Error('direct fixture refusal');};
@@ -186,11 +187,11 @@ try{
   finally{globalThis.fetch=saved;}
   return {post:[post.status,new TextDecoder().decode(post.body),post.headers['x-fixture']],
    status:[status.status,status.headers['retry-after']],manual:[manual.status,manual.redirected],
-   cross,blocked,local,wrong,oversized,headers,bodyLimit,unsupported,font,unsupportedMode,guest,directCalls};
+   cross,blocked,local,wrong,oversized,headers,bodyLimit,unsolicitedPost,unsupported,font,unsupportedMode,guest,directCalls};
  });
  assert.deepEqual(httpResult.post,[201,'name=aurora','post']);
  assert.deepEqual(httpResult.status,[429,'30']);assert.deepEqual(httpResult.manual,[302,false]);
- for(const key of ['cross','blocked','local','wrong','oversized','headers','bodyLimit','unsupported','font','unsupportedMode'])assert.notEqual(httpResult[key],'unexpected-success',key);
+ for(const key of ['cross','blocked','local','wrong','oversized','headers','bodyLimit','unsolicitedPost','unsupported','font','unsupportedMode'])assert.notEqual(httpResult[key],'unexpected-success',key);
  assert.match(httpResult.wrong,/certificate|handshake/i);
  assert.equal(httpResult.directCalls,1);assert.match(httpResult.guest,/direct fixture refusal/);
  logs=await events();
@@ -283,7 +284,7 @@ try{
    const timeout=setTimeout(()=>{worker.terminate();reject(new Error('bridge timeout'));},10000);
    worker.onmessage=({data})=>{clearTimeout(timeout);worker.terminate();resolve(data.error??'unexpected-success');};
    worker.onerror=()=>{clearTimeout(timeout);worker.terminate();reject(new Error('bridge error'));};
-   worker.postMessage({relay,url:'https://origin-aurora.example.net/status',method:'GET',body:new Uint8Array(),hosts:[],mode:'public',userAgent:'aurora',...request});
+   worker.postMessage({relay,url:'https://origin-aurora.example.net/status',method:'GET',body:new Uint8Array(),hosts:[],mode:'public',userAgent:'aurora',formOrigin:'',...request});
   });
   const workerErrors=[];
   for(const request of [{url:'https://127.0.0.1/'},{url:'https://a.local/'},{url:'http://origin-aurora.example.net/'},{url:'https://origin-aurora.example.net:444/'},{mode:'exact',hosts:['wrong-aurora.example.net']},{mode:'bogus'},{hosts:['a.test']},{userAgent:'arbitrary-header'}])workerErrors.push(await bridge(request));

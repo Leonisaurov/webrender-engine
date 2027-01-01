@@ -37,6 +37,8 @@ export interface NetworkResponse {
   statusText: string;
   url: string;
   redirected: boolean;
+  /** True only when the final document response was reached by explicit POST. */
+  responsePost?: boolean;
   type: string;
   headers: Readonly<Record<string, string>>;
   body: string | Uint8Array;

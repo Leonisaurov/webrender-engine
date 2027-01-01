@@ -3,6 +3,7 @@
 // superficie de pintura; los paneles son vistas del estado del motor.
 
 import { RenderEngine } from '../engine/engine';
+import type { NativeFormPostRequest } from '../engine/events/input';
 import { readWispSettings, installWispSettings, makeWispBackend } from './wisp-settings';
 import { parseStylesheet } from '../engine/css/parser';
 import { isValidDeclarationValue } from '../engine/css/styledecl';
@@ -34,6 +35,8 @@ const $ = <T extends HTMLElement = HTMLElement>(selector: string): T =>
 const canvas = $<HTMLCanvasElement>('#document-canvas');
 const isPlayground = document.body.dataset.auroraPlayground === 'true';
 const wispSettings = isPlayground ? null : readWispSettings();
+const wispBackend = makeWispBackend(wispSettings);
+let wispPostPending=false;
 let wispNavigation: AbortController | null = null;
 const statusEl = $('#status');
 const consoleOutput = $('#console-output');
@@ -1395,6 +1398,24 @@ function comparisonScriptPolicy(value: string): { javascript: boolean; lua: bool
     return { javascript: !noScripts, lua: !noScripts };
   } catch { return undefined; }
 }
+function submitWispForm(request:NativeFormPostRequest):void {
+  const current=engine,backend=wispBackend;
+  if(!current?.ready||!backend||wispPostPending||current.pageScripting.javascript||current.pageScripting.lua)return;
+  const sourceUrl=current.currentUrl;
+  // Only a real input gesture reaches this sink; no guest requestSubmit,
+  // synthetic Element.click, automatic resend, password or file transfer.
+  wispPostPending=true;
+  wispNavigation?.abort();const controller=new AbortController();wispNavigation=controller;
+  setLoading(true,'Enviando formulario…');
+  void current.loadUrl(request.url,{
+    signal:controller.signal,
+    documentRequest:()=>backend.requestFormPost({url:request.url,body:request.body,sourceUrl,signal:controller.signal}),
+    onDocumentLoaded:()=>{
+      documentUrl.value=current.currentUrl;
+      announce('Resultado del formulario cargado.');
+    },
+  }).finally(()=>{wispPostPending=false;if(wispNavigation===controller)setLoading(false);});
+}
 function loadUrl() {
   if (!engine) return;
   entries.length = 0;
@@ -1423,6 +1444,7 @@ $<HTMLFormElement>('#load-form').addEventListener('submit', (event) => {
 
 $('#reload-button').addEventListener('click', () => {
   if (!engine) return;
+  if(engine.documentRequiresRepost){engine.log('Resultado POST: usa el formulario original para un nuevo envío explícito.','warn','engine');announce('No se reenvía un formulario al recargar.');return;}
   entries.length = 0;
   consoleLines.replaceChildren();
   updateConsoleCount();
@@ -1518,7 +1540,8 @@ async function boot() {
   if(!isPlayground) installWispSettings(wispSettings);
   engine = new RenderEngine({
     canvas,
-    networkBackend: makeWispBackend(wispSettings),
+    networkBackend: wispBackend,
+    nativeFormPost: wispBackend ? submitWispForm : undefined,
     viewport: { width: initialWidth, height: initialHeight },
     dpr,
     pageScripting: isPlayground ? { javascript: false, lua: true } : comparisonScriptPolicy(docUrl),
