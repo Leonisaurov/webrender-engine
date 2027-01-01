@@ -1,0 +1,95 @@
+name: Exact Android legacy navigation-hint baseline candidate comparison
+on:
+  push:
+    branches: [diagnostic/android-navigation-legacy-ab]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  legacy:
+    name: Legacy browser smoke ${{ matrix.variant }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - variant: baseline
+            source: 355585495365b298af5b540e845f615ae4ab886b
+            artifact: 18392065616
+            digest: f49424c8eea074daa7be04b003aa94b69fd5e88e13ae1782480186719e57d527
+          - variant: candidate
+            source: 9933c3cea6739a52424f874553f5cc7daca83d29
+            artifact: 18392809636
+            digest: 5f3cd7490bab6b75a62e22910eb3f417aa58e346879b90068163b644171343d0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Download exact already-qualified-build artifacts (no rebuild or signing)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ matrix.artifact }}
+          ZIP_SHA256: ${{ matrix.digest }}
+          SOURCE_SHA: ${{ matrix.source }}
+        run: |
+          set -euo pipefail
+          mkdir -p android/runtime/build/runtime-smoke
+          out=android/runtime/build/runtime-smoke
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID" > "$out/legacy-artifact-metadata.json"
+          python3 - "$out/legacy-artifact-metadata.json" "$SOURCE_SHA" "$ZIP_SHA256" <<'PY'
+          import json,sys
+          a=json.load(open(sys.argv[1]))
+          assert a['workflow_run']['head_sha']==sys.argv[2],a
+          assert a['digest']=='sha256:'+sys.argv[3],a
+          PY
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip" > "$RUNNER_TEMP/legacy.zip"
+          printf '%s  %s\n' "$ZIP_SHA256" "$RUNNER_TEMP/legacy.zip" | sha256sum -c -
+          unzip -Z1 "$RUNNER_TEMP/legacy.zip" | grep -E '(^|/)aurora-(browser-smoke|runtime-smoke-test)[.]apk$'
+          for apk in aurora-browser-smoke.apk aurora-runtime-smoke-test.apk;do
+            test "$(unzip -Z1 "$RUNNER_TEMP/legacy.zip" | grep -Ec "(^|/)$apk$")" = 1
+            unzip -j "$RUNNER_TEMP/legacy.zip" "*$apk" -d "$out"
+            unzip -t "$out/$apk" >/dev/null
+          done
+          sha256sum "$out/"*.apk | tee "$out/legacy-apk-sha256.txt"
+      - name: Isolated SDK
+        run: |
+          echo "ANDROID_HOME=$RUNNER_TEMP/android-sdk" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$RUNNER_TEMP/android-sdk" >> "$GITHUB_ENV"
+      - name: Pinned emulator SDK
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          cmdline-tools-version: "15859902"
+          packages: "platform-tools emulator system-images;android-35;google_apis;x86_64"
+      - name: Enable KVM
+        run: |
+          set -euo pipefail
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          test -e /dev/kvm
+      - name: Unchanged complete legacy smoke on fresh identical emulator
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          avd-name: aurora-legacy-matched
+          emulator-port: 5556
+          force-avd-creation: true
+          emulator-options: -no-window -wipe-data -no-snapshot -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: timeout --foreground 480s bash scripts/run-android-emulator-smoke.sh
+      - name: Preserve actual pointer and scheduler diagnostics
+        if: always()
+        run: |
+          grep -E 'pointer-capture|pointerCapture|android-pointer[.]js|Aurora input failed|Aurora is busy|Android pointer event dispatch failed|CAPTURE_PENDING|execution budget|touch-stress|AURORA_POINTER_CAPTURE_OK' android/runtime/build/runtime-smoke/{instrumentation.log,logcat-on-exit.txt} | tail -n 120 || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: legacy-matched-${{ matrix.variant }}
+          path: |
+            android/runtime/build/runtime-smoke/*.log
+            android/runtime/build/runtime-smoke/*.txt
+            android/runtime/build/runtime-smoke/*.xml
+            android/runtime/build/runtime-smoke/*.json
+            android/runtime/build/runtime-smoke/*.png
+          if-no-files-found: warn
