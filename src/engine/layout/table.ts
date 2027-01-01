@@ -134,20 +134,32 @@ export function createTableLayout(engine: LayoutEngine) {
     const collapse = cs.get('border-collapse') === 'collapse';
     const spacingRaw = cs.get('border-spacing');
     const spacing = collapse ? 0 : (parseFloat(spacingRaw) || 0);
-    const flattenContents = (container: Element): DomNode[] => {
+    const flattenContents = (container: Element,
+      parentStyle: ComputedStyle = container._computedStyle as ComputedStyle | undefined ?? cs): DomNode[] => {
       const nodes: DomNode[] = [];
       for (const child of container.childNodes) {
         // Whitespace-only text nodes do not generate table boxes. HTML table
         // markup commonly places them between row/group elements.
         if (child.nodeType === TEXT_NODE) {
-          if ((child as any).data.trim() !== '') nodes.push(child);
+          if ((child as any).data.trim() !== '') {
+            // Preserve the inherited values of the actual text parent (which
+            // may be display:contents) without moving or wrapping its DOM node.
+            const textOwner = new Element('span');
+            textOwner.ownerDocument = el.ownerDocument;
+            textOwner._engine = engine;
+            textOwner.parentNode = container;
+            textOwner.childNodes = [child];
+            textOwner._elChildren = null;
+            textOwner._computedStyle = anonymousStyle(textOwner, parentStyle, 'inline');
+            nodes.push(textOwner);
+          }
           continue;
         }
         if (child.nodeType !== ELEMENT_NODE) continue;
         const childElement = child as Element;
         const childStyle = childElement._computedStyle as ComputedStyle | undefined;
         if (!childStyle || childStyle.display === 'none') continue;
-        if (childStyle.display === 'contents') nodes.push(...flattenContents(childElement));
+        if (childStyle.display === 'contents') nodes.push(...flattenContents(childElement, childStyle));
         else nodes.push(childElement);
       }
       return nodes;
