@@ -104,7 +104,13 @@ def dw():return xd('search','--onlyvisible','--name','^Aurora — Integración d
 def dc(tag):
     wait(tag+r' (-?\d+) (-?\d+) (\d+) (\d+)');time.sleep(.15)
     m=list(re.finditer(tag+r' (-?\d+) (-?\d+) (\d+) (\d+)',read()))[-1];x,y,w,h=map(int,m.groups());wid=dw()
-    xd('mousemove','--window',wid,x+w//2,y+h//2,'click',1)
+    # Historical L7 emitted bounds only on initial map. A long status line
+    # enlarges its dialog; the close/skip action stays fixed above the live
+    # bottom margin, so use actual window geometry for that specific control.
+    if tag=='DESKTOP_SKIP_BOUNDS':
+        geom=xd('getwindowgeometry','--shell',wid);ww=int(re.search(r'WIDTH=(\d+)',geom)[1]);hh=int(re.search(r'HEIGHT=(\d+)',geom)[1])
+        xd('mousemove','--window',wid,ww//2,hh-33,'click',1)
+    else:xd('mousemove','--window',wid,x+w//2,y+h//2,'click',1)
 def action(tag,kind,ok):
     offset=len(read());dc(tag);return wait(r'DESKTOP_RESULT action='+kind+r' ok='+str(int(ok))+r' message=([^\n]+)',offset)
 def close_browser():
