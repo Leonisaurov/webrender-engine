@@ -2,11 +2,11 @@
   "schema": 1,
   "platform": "linux",
   "arch": "x86_64",
-  "versionCode": 10,
-  "versionName": "0.1.10",
-  "sourceRevision": "006c7a5dd8154c7ff2a162000528deba66490c6a",
-  "size": 1300665,
-  "sha256": "31ef648c6611e9ebb72e27b0d589fb1af684aa2bdd9c6561e16a0768a1a64260",
-  "url": "https://leonisaurov.github.io/webrender-engine/linux/aurora-linux-x86_64-10.tar.gz",
-  "notes": "Pestañas independientes y modo compacto predeterminado: toda la página ocupa la ventana, controles flotantes superiores y panel vertical por los bordes. Conserva las mejoras de cursor, portapapeles e iconos."
+  "versionCode": 11,
+  "versionName": "0.1.11",
+  "sourceRevision": "9af888c3b3e2ada1d3121799cd1a55ea4ee53e1b",
+  "size": 1310850,
+  "sha256": "374e6a3f311af13a2701a5c887878ef00380af4da06c2619f95e2b319892c1e3",
+  "url": "https://leonisaurov.github.io/webrender-engine/linux/aurora-linux-x86_64-11.tar.gz",
+  "notes": "Iconos de pestaña declarados y sugerencias locales de direcciones e historial de sesión. Mantiene el modo compacto, las pestañas independientes y las correcciones anteriores."
 }

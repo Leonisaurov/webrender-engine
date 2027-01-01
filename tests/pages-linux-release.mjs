@@ -17,6 +17,7 @@ const historical=[
   {code:8,bytes:1281949,sha:'b82b82ba2032b0aff2ed8cd5300f4c354d7b79ae18445e4b4efa811e930d76a3'},
   {code:9,bytes:1293421,sha:'8236ecbb75ff0fbab041eda15304621576a1013f7f66073ee7c1092725606734'},
   {code:10,bytes:1300665,sha:'31ef648c6611e9ebb72e27b0d589fb1af684aa2bdd9c6561e16a0768a1a64260'},
+  {code:11,bytes:1310850,sha:'374e6a3f311af13a2701a5c887878ef00380af4da06c2619f95e2b319892c1e3'},
 ].filter(x=>x.code<=source.m.versionCode);
 for(const item of historical){
   const name='aurora-linux-x86_64-'+item.code+'.tar.gz';
@@ -77,6 +78,10 @@ try{
   if(source.m.versionCode>9){
     const name='aurora-linux-x86_64-9.tar.gz';await writeFile(join(tmp,name),source.archives.find(([n])=>n===name)[1]);
     await test('downgrade-to-9-with-newer-archive',{versionCode:9,versionName:'0.1.9',sourceRevision:'e67a040f9f5a32115b4e96f1f0c8edc3fac6bedb',size:1293421,sha256:'8236ecbb75ff0fbab041eda15304621576a1013f7f66073ee7c1092725606734',url:'https://leonisaurov.github.io/webrender-engine/linux/'+name});await rm(join(tmp,name));
+  }
+  if(source.m.versionCode>10){
+    const name='aurora-linux-x86_64-10.tar.gz';await writeFile(join(tmp,name),source.archives.find(([n])=>n===name)[1]);
+    await test('downgrade-to-10-with-newer-archive',{versionCode:10,versionName:'0.1.10',sourceRevision:'006c7a5dd8154c7ff2a162000528deba66490c6a',size:1300665,sha256:'31ef648c6611e9ebb72e27b0d589fb1af684aa2bdd9c6561e16a0768a1a64260',url:'https://leonisaurov.github.io/webrender-engine/linux/'+name});await rm(join(tmp,name));
   }
   await writeFile(join(tmp,'update.json'),source.manifestBytes.toString().replace('"schema": 1,','"schema": 1,\n  "schema": 1,'));
   await assert.rejects(validateLinuxReleaseAssets(tmp));console.log('LINUX_FEED_REJECTED duplicate');
