@@ -1,0 +1,10 @@
+{
+  "schema": 2,
+  "package": "dev.aurora.browser",
+  "versionCode": 4,
+  "versionName": "0.1.3",
+  "size": 4757756,
+  "sha256": "b59e693188cdfa5c9b23a6dd094a6ec58eb4d1dcd7224bd0680e23205a2ea930",
+  "signerSha256": "58057dfb6f3c0e882a83175a8e1debf30eed1fad5dd4db2a3cd8abf42153f8df",
+  "apk": "https://leonisaurov.github.io/webrender-engine/android/aurora-4.apk"
+}

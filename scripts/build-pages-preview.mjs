@@ -8,6 +8,7 @@ import { build } from 'esbuild';
 import { buildComparisonInventory } from './comparison-projects.mjs';
 import { buildCssCompatibilityLab } from './build-css-compatibility-lab.mjs';
 import { copyLinuxReleaseAssets } from './linux-pages-release.mjs';
+import { copyAndroidReleaseAssets } from './android-pages-release.mjs';
 import { buildHostedWispSurface } from './build-wisp-hosted-pages.mjs';
 const commit = execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim();
 const version = commit.slice(0,12);
@@ -104,6 +105,7 @@ html = html.replace(anchor, anchor + '\n        <select id="demo-picker" class="
 const portableAnchor='Laboratorio Lua ↗</a>';
 if(!html.includes(portableAnchor))throw new Error('Portable media navigation anchor missing');
 html=html.replace(portableAnchor,portableAnchor+'<a id="portable-media-link" class="ghost" href="portable-media-demo/" title="Reproductor experimental de Aurora sin MediaSource">Multimedia portátil ↗</a>');
+if(existsSync('public/android/index.html'))html=html.replace(portableAnchor,portableAnchor+'<a id="android-download-link" class="ghost" href="android/" title="Descargar Aurora Android experimental y consultar la migración de firma">Android ↗</a>');
 const bootScript = '<script type="module" src="assets/app.js"></script>';
 if (!html.includes(bootScript)) throw new Error('Preview app boot script missing');
 html = html.replace(bootScript, bootScript + '\n    <script type="module" src="assets/demo-picker.js"></script>');
@@ -221,25 +223,7 @@ await mkdir('dist/reference', { recursive: true });
 await cp('dist/target-sites', 'dist/reference/target-sites', { recursive: true });
 // Android update feed and immutable owner-qualified APKs are copied as binary
 // assets, without text rewriting or adding a generated release when absent.
-if (existsSync('public/android')) {
-  await cp('public/android', 'dist/android', { recursive: true });
-  const feed = JSON.parse(await readFile('dist/android/update.json','utf8'));
-  const apkUrl = new URL(feed.apk);
-  const expectedPath = '/webrender-engine/android/aurora-' + feed.versionCode + '.apk';
-  if (feed.schema !== 1 || feed.package !== 'dev.aurora.browser' ||
-      !Number.isSafeInteger(feed.versionCode) || feed.versionCode < 1 ||
-      typeof feed.versionName !== 'string' || !feed.versionName ||
-      !Number.isSafeInteger(feed.size) || feed.size < 1 || feed.size > 32 * 1024 * 1024 ||
-      !/^[0-9a-f]{64}$/.test(feed.sha256) || apkUrl.protocol !== 'https:' ||
-      apkUrl.host !== 'leonisaurov.github.io' || apkUrl.pathname !== expectedPath ||
-      apkUrl.search || apkUrl.hash || apkUrl.username || apkUrl.password) {
-    throw new Error('Android update feed failed schema, size or immutable URL validation');
-  }
-  const apk = await readFile('dist/android/aurora-' + feed.versionCode + '.apk');
-  const sha = createHash('sha256').update(apk).digest('hex');
-  if (apk.length !== feed.size || sha !== feed.sha256) throw new Error('Android APK byte count or SHA-256 mismatch');
-  console.log('ANDROID_UPDATE_ASSET_BYTES_OK', feed.versionCode, apk.length, sha);
-}
+if (existsSync('public/android')) await copyAndroidReleaseAssets('public/android','dist/android');
 // Native Linux updater assets are validated and copied independently; Android remains unchanged.
 if (existsSync('public/linux')) await copyLinuxReleaseAssets('public/linux','dist/linux');
 await writeFile('dist/.nojekyll', '');
