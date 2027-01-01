@@ -149,8 +149,8 @@ public final class MainActivity extends Activity {
         shell.addView(chromePanel,panelParams);
         chromeToggle=chromeButton("☰","Open browser controls",v->setChromeVisible(chromePanel.getVisibility()!=View.VISIBLE));
         chromeToggle.setElevation(dp(18));
-        FrameLayout.LayoutParams toggleParams=new FrameLayout.LayoutParams(dp(52),dp(52),Gravity.TOP|Gravity.START);
-        toggleParams.leftMargin=dp(8);toggleParams.topMargin=dp(8);
+        FrameLayout.LayoutParams toggleParams=new FrameLayout.LayoutParams(dp(52),dp(52),Gravity.TOP|Gravity.CENTER_HORIZONTAL);
+        toggleParams.topMargin=dp(8);
         shell.addView(chromeToggle,toggleParams);
         setChromeVisible(false);
         AuroraTheme.installSafeInsets(this,shell);
