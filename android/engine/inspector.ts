@@ -89,9 +89,14 @@ export class AndroidInspector {
     const engine = this.engine(), doc = engine?.document;
     if (!engine || !doc) return null;
     const icons: string[] = [];
-    const head = doc.head;
+    const head = doc.head ?? doc.documentElement?.childNodes.find(node => node.nodeType === 1 && (node as Element).tagName.toLowerCase() === 'head') as Element | undefined;
+    let title = '';
+    let linkCount = 0;
     let base = engine.baseUrl || engine.currentUrl;
     if (head) {
+      for (const node of head.childNodes.slice(0,128)) {
+        if (node.nodeType === 1 && (node as Element).tagName.toLowerCase() === 'title') { title = cut((node as Element).textContent,100).trim(); break; }
+      }
       for (const child of head.childNodes.slice(0, 128)) {
         if (child.nodeType !== 1 || (child as Element).tagName.toLowerCase() !== 'base') continue;
         const href = (child as Element).getAttribute('href');
@@ -102,6 +107,7 @@ export class AndroidInspector {
         if (child.nodeType !== 1) continue;
         const link = child as Element;
         if (link.tagName.toLowerCase() !== 'link' || !(link.getAttribute('rel') || '').toLowerCase().split(/\s+/).includes('icon')) continue;
+        linkCount++;
         const href = link.getAttribute('href');
         if (!href || href.length > 2048) continue;
         try {
@@ -113,7 +119,7 @@ export class AndroidInspector {
         } catch {}
       }
     }
-    return { title: cut(doc.title, 100).trim(), icons };
+    return { title: title || cut(doc._title,100).trim(), icons, headFound: !!head, linkCount };
   }
 
   at(x: number, y: number) {

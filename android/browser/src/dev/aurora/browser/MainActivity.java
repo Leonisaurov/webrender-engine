@@ -516,6 +516,7 @@ public final class MainActivity extends Activity {
                     try{
                         org.json.JSONObject json=new org.json.JSONObject(raw);
                         pageTitle=json.optString("title","");updateTabButton();
+                        Log.d(LOG_TAG,"TAB_METADATA titleLength="+pageTitle.length()+" head="+json.optBoolean("headFound")+" linkCount="+json.optInt("linkCount")+" candidateCount="+(json.optJSONArray("icons")==null?0:json.optJSONArray("icons").length()));
                         org.json.JSONArray icons=json.optJSONArray("icons");
                         ArrayList<String> candidates=new ArrayList<>();
                         if(icons!=null)for(int i=0;i<Math.min(2,icons.length());i++){
@@ -536,9 +537,9 @@ public final class MainActivity extends Activity {
                                 if(tabIcon!=null)tabIcon.recycle();tabIcon=decoded;iconAddress=source;updateTabButton();
                             });
                         });
-                    }catch(org.json.JSONException|RejectedExecutionException ignored){}
+                    }catch(org.json.JSONException|RejectedExecutionException error){Log.d(LOG_TAG,"TAB_METADATA_INVALID "+error.getClass().getSimpleName());}
                 }
-                @Override public void onError(String message){if(serial==metadataSerial)metadataPending=false;}
+                @Override public void onError(String message){if(serial==metadataSerial){metadataPending=false;Log.d(LOG_TAG,"TAB_METADATA_ERROR "+AuroraErrorDetails.sanitize(message));}}
             });
         }
         void setStatus(String value){status=value;if(activeTab==this)AuroraErrorDetails.status(statusView,value);}

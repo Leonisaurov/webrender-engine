@@ -679,9 +679,28 @@ public final class AuroraLabInstrumentation extends Instrumentation {
         tapView(view(owner,"Close Aurora DevTools",Button.class));
         waitForUi("Browser DevTools closed",()->!panel.isShown());
     }
+    private void probeNativeMetadata(Activity owner)throws Exception{
+        Object loader=reflectedField(owner,"pageLoader");
+        require(loader!=null,"Active native page loader");
+        Class<?> callback=Class.forName(PACKAGE+".AuroraNativePageLoader$InspectorCallback",false,loader.getClass().getClassLoader());
+        java.lang.reflect.Method read=loader.getClass().getDeclaredMethod("inspectMetadata",callback);read.setAccessible(true);
+        java.util.concurrent.CountDownLatch finished=new java.util.concurrent.CountDownLatch(1);
+        String[] response={null};
+        Object listener=java.lang.reflect.Proxy.newProxyInstance(callback.getClassLoader(),new Class<?>[]{callback},(proxy,method,args)->{
+            if("onResult".equals(method.getName())||"onError".equals(method.getName())){
+                response[0]=method.getName()+":"+args[0];finished.countDown();
+            }
+            return null;
+        });
+        read.invoke(loader,listener);
+        require(finished.await(10,java.util.concurrent.TimeUnit.SECONDS),"Native metadata callback did not settle");
+        phase("native-tab-metadata-probe:"+response[0]);
+        require(response[0]!=null&&response[0].startsWith("onResult:"),"Native metadata bridge error: "+response[0]);
+    }
     private void verifyTabFavicons(Activity owner)throws Exception{
         try(ZenLoopback fixture=new ZenLoopback()){
             navigateNative(owner,fixture.url("/one"),"Zen One");
+            probeNativeMetadata(owner);
             evalBrowserState(owner,"(function(){document.getElementById(\'kept\').value=\'retained\';window.scrollTo(0,250);return \'before:\'+document.getElementById(\'kept\').value+\':\'+window.scrollY;})()","before:retained:250");
             openTabs(owner);
             try{waitForUi("Real declared red PNG and actual document title",()->fixture.redCount.get()>0&&faviconMatches(view(owner,"Select browser tab 1",Button.class),"Zen One",0xffff3333));}
