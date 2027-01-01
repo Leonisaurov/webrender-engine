@@ -43,6 +43,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
     }
 
     @Override public void onStart() {
+        if("frame-pump".equals(suite)){runFramePump();return;}
         if("svg-arcs".equals(suite)){runSvgArcsSuite();return;}
         if("hidden-input-baseline".equals(suite)||"hidden-input".equals(suite)){runHiddenInputSuite("hidden-input-baseline".equals(suite));return;}
         if("clip-boundary-baseline".equals(suite)||"clip-boundary".equals(suite)){runClipBoundarySuite("clip-boundary-baseline".equals(suite));return;}
@@ -1022,6 +1023,97 @@ public final class AuroraLabInstrumentation extends Instrumentation {
         onMainBounded(()->report[0]="compact="+view(owner,"Aurora status",TextView.class).getText()+" full="+reflectedField(reflectedField(owner,"activeTab"),"status"));
         phase("NAVIGATION_HTTP_ERROR_"+status+" "+report[0].substring(0,Math.min(1200,report[0].length())));
     }
+
+    // Diagnostic only: installed Activity, no fixture execution in the Android WebView.
+    private static final String[] FRAME_KEYS={"probeFrameWake","probeFrameEval","probeFrameEmpty","probeFrameList","probeFrameError","probeFrameWallNs","probeFrameCpuNs","probeTimerEval","probeNativeDraws","probeDisplayLists"};
+    private long[] framePumpSnapshot(Object loader,View surface){
+        long[] row=new long[FRAME_KEYS.length];
+        for(int i=0;i<row.length;i++) row[i]=((java.util.concurrent.atomic.AtomicLong)reflectedField(i<8?loader:surface,FRAME_KEYS[i])).get();
+        return row;
+    }
+    private org.json.JSONObject framePumpWindow(Object loader,View surface,String name,int ms)throws Exception{
+        long[] before=framePumpSnapshot(loader,surface);
+        long pssBefore=Debug.getPss(),cpuBefore=android.os.Process.getElapsedCpuTime();
+        long start=SystemClock.elapsedRealtime();
+        SystemClock.sleep(ms);
+        long elapsed=SystemClock.elapsedRealtime()-start,cpu=android.os.Process.getElapsedCpuTime()-cpuBefore;
+        long[] after=framePumpSnapshot(loader,surface);
+        org.json.JSONObject row=new org.json.JSONObject().put("name",name).put("elapsedMs",elapsed).put("processCpuMs",cpu)
+            .put("pssStartKb",pssBefore).put("pssEndKb",Debug.getPss()).put("width",surface.getWidth()).put("height",surface.getHeight());
+        for(int i=0;i<after.length;i++)row.put(FRAME_KEYS[i],after[i]-before[i]);
+        phase("FRAME_PUMP_ROW "+row);
+        require(row.getLong("probeFrameError")==0,"Scheduled frame error "+row);
+        return row;
+    }
+    private void runFramePump(){
+        Bundle result=new Bundle();Activity owner=null;java.net.ServerSocket server=null;Thread host=null;
+        java.util.concurrent.atomic.AtomicBoolean stopped=new java.util.concurrent.atomic.AtomicBoolean();
+        org.json.JSONArray rows=new org.json.JSONArray();int rc=Activity.RESULT_CANCELED;
+        try{
+            final String staticHtml="<!doctype html><html><head><meta charset='utf-8'><style>body{margin:8px;background:#fff;color:#123;font:16px sans-serif}h1{font-size:20px}p{height:100px;margin:2px;background:#eee}</style></head><body><h1>FRAME_STATIC_READY</h1><p>Static block 0</p><p>Static block 1</p><p>Static block 2</p><p>Static block 3</p><p>Static block 4</p><p>Static block 5</p><p>Static block 6</p><p>Static block 7</p><p>Static block 8</p><p>Static block 9</p><p>Static block 10</p><p>Static block 11</p></body></html>";
+            final String dynamicHtml="<!doctype html><html><head><style>body{margin:8px;background:#fff;color:#123;font:16px sans-serif}h1{font-size:18px;margin:0}button{display:block;width:210px;height:36px;margin:3px 0}#marker{height:32px}#moving{height:24px;width:24px;background:#19c}#padding{height:800px}</style></head><body><h1>FRAME_DYNAMIC_READY</h1><button id=\"start\">Start frames</button><button id=\"stop\">Stop frames</button><button id=\"timer\">Wake timer</button><button id=\"cancel\">Cancel callbacks</button><div id=\"marker\">FRAME_WAITING</div><div id=\"moving\"></div><div id=\"padding\"></div><script>\nlet running=false,id=0,phase=0;\nconst marker=document.getElementById('marker'),moving=document.getElementById('moving');\nfunction frame(){if(!running)return;phase++;moving.style.transform='translateX('+((phase%8)*9)+'px)';marker.textContent='FRAME_ACTIVE '+phase;id=requestAnimationFrame(frame);}\ndocument.getElementById('start').onclick=()=>{if(!running){running=true;id=requestAnimationFrame(frame);}};\ndocument.getElementById('stop').onclick=()=>{running=false;cancelAnimationFrame(id);marker.textContent='FRAME_STOPPED';};\ndocument.getElementById('timer').onclick=()=>{marker.textContent='FRAME_TIMER_PENDING';setTimeout(()=>{marker.textContent='FRAME_TIMER_OK';},600);};\ndocument.getElementById('cancel').onclick=()=>{const r=requestAnimationFrame(()=>{marker.textContent='FRAME_RAF_BAD';});cancelAnimationFrame(r);const t=setTimeout(()=>{marker.textContent='FRAME_TIMER_BAD';},500);clearTimeout(t);marker.textContent='FRAME_CANCEL_OK';};\n</script></body></html>";
+            server=new java.net.ServerSocket(0,8,java.net.InetAddress.getByName("127.0.0.1"));
+            host=localFixtureHost(server,stopped,path->"/static".equals(path)?new LocalReply("text/html; charset=utf-8",staticHtml):"/dynamic".equals(path)?new LocalReply("text/html; charset=utf-8",dynamicHtml):null);
+            String base="http://127.0.0.1:"+server.getLocalPort();
+            owner=startActivitySync(new Intent().setClassName(PACKAGE,PACKAGE+".MainActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            final Activity activity=owner;
+            View surface=view(owner,"Native Android Canvas surface",View.class);
+            require(surface!=null&&findType(owner.getWindow().getDecorView(),WebView.class)==null,"Actual native surface only");
+            waitForSurface(surface,"Local HTML fixture",25);
+            navigateNative(owner,base+"/static","FRAME_STATIC_READY");
+            Object loader=reflectedField(owner,"pageLoader");
+            SystemClock.sleep(1700);
+            for(int i=0;i<3;i++){
+                org.json.JSONObject row=framePumpWindow(loader,surface,"static-"+i,4000);rows.put(row);
+                require(row.getLong("probeFrameEval")>10&&row.getLong("probeFrameEmpty")>10,"Real static owner polling expected on existing baseline "+row);
+                require(row.getLong("probeTimerEval")==0,"Static fixture unexpected timer "+row);
+            }
+            long beforeDraw=((java.util.concurrent.atomic.AtomicLong)reflectedField(surface,"probeDisplayLists")).get();
+            swipeViewport(surface,.55f,.8f,.2f);
+            waitForUi("Physical scroll rendered actual list",()->((java.util.concurrent.atomic.AtomicLong)reflectedField(surface,"probeDisplayLists")).get()>beforeDraw);
+            SystemClock.sleep(1000);
+            rows.put(framePumpWindow(loader,surface,"post-scroll",3000));
+            navigateNative(owner,base+"/dynamic","FRAME_DYNAMIC_READY");
+            waitForSurface(surface,"FRAME_WAITING",15);
+            tapRenderedText(surface,"Start frames");
+            waitForSurface(surface,"FRAME_ACTIVE",15);
+            SystemClock.sleep(300);
+            for(int i=0;i<3;i++){
+                org.json.JSONObject row=framePumpWindow(loader,surface,"active-"+i,4000);rows.put(row);
+                require(row.getLong("probeFrameList")>0&&row.getLong("probeNativeDraws")>0,"Active animation must repaint actual Canvas "+row);
+            }
+            tapRenderedText(surface,"Stop frames");
+            waitForSurface(surface,"FRAME_STOPPED",15);SystemClock.sleep(500);
+            rows.put(framePumpWindow(loader,surface,"stopped",4000));
+            tapRenderedText(surface,"Wake timer");
+            waitForSurface(surface,"FRAME_TIMER_OK",15);
+            tapRenderedText(surface,"Cancel callbacks");
+            waitForSurface(surface,"FRAME_CANCEL_OK",15);
+            SystemClock.sleep(1000);
+            require(surfaceText(surface).contains("FRAME_CANCEL_OK")&&!surfaceText(surface).contains("FRAME_RAF_BAD")&&!surfaceText(surface).contains("FRAME_TIMER_BAD"),"Cancelled callback visibly ran");
+            openTabs(owner);tapView(view(owner,"New browser tab",Button.class));
+            waitForUi("Fresh independent tab",()->view(activity,"Native Android Canvas surface",View.class)!=surface);
+            waitForSurface(view(owner,"Native Android Canvas surface",View.class),"Local HTML fixture",25);
+            SystemClock.sleep(800);
+            org.json.JSONObject hidden=framePumpWindow(loader,surface,"hidden-old-tab",3000);rows.put(hidden);
+            require(hidden.getLong("probeFrameEval")==0,"Hidden tab owner continued frame evaluation "+hidden);
+            openTabs(owner);tapView(view(owner,"Select browser tab 1",Button.class));
+            waitForUi("Previous surface reattached",()->view(activity,"Native Android Canvas surface",View.class)==surface);
+            waitForSurface(surface,"FRAME_CANCEL_OK",15);
+            SystemClock.sleep(500);
+            rows.put(framePumpWindow(loader,surface,"visible-again",3000));
+            tapRenderedText(surface,"Start frames");waitForSurface(surface,"FRAME_ACTIVE",15);
+            tapRenderedText(surface,"Stop frames");waitForSurface(surface,"FRAME_STOPPED",15);
+            result.putString("result","AURORA_FRAME_PUMP_PROFILE_OK");rc=Activity.RESULT_OK;
+        }catch(Throwable failure){result.putString("failure",android.util.Log.getStackTraceString(failure));}
+        finally{
+            result.putString("framePumpRows",rows.toString());
+            if(owner!=null){final Activity finishOwner=owner;onMainBounded(finishOwner::finish);}
+            stopped.set(true);try{if(server!=null)server.close();if(host!=null)host.join(2500);}catch(Exception ignored){}
+            finish(rc,result);
+        }
+    }
+
     private void runNavigationSuite(boolean baseline){
         Bundle result=new Bundle();Activity owner=null;int resultCode=Activity.RESULT_CANCELED;
         try(NavigationLoopback fixture=new NavigationLoopback()){
