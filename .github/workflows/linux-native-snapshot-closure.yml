@@ -23,6 +23,7 @@ jobs:
         run: |
           set -euxo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          if ! git cat-file -e "3962d2e33a3388c3f6a80bceb3cb4523ad14cdee^{commit}"; then git fetch --no-tags --depth=1 origin 3962d2e33a3388c3f6a80bceb3cb4523ad14cdee; fi
           test "$(git diff --name-only 3962d2e33a3388c3f6a80bceb3cb4523ad14cdee HEAD -- src/engine android/engine linux/native)" = "$(printf '%s\n' android/engine/canvas-recorder.ts linux/native/README.md linux/native/browser.c linux/native/engine-entry.ts linux/native/image_blur.h linux/native/image_memo.h linux/native/image_prefix_snapshot.h linux/native/render_host.h linux/native/version.h src/engine/paint/painter.ts)"
           test "$(git hash-object android/engine/canvas-recorder.ts)" = 494c21c97f7d86e5593191b25c111372b6324167
           mkdir -p artifacts/native-snapshot-prefix
