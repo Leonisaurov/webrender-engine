@@ -13,6 +13,7 @@
         "src/engine/css/styledecl.ts",
         "src/engine/css/supports.ts",
         "src/engine/css/text-alignment.ts",
+        "src/engine/css/text-decoration.ts",
         "src/engine/css/text-indent.ts",
         "src/engine/css/uasheet.ts",
         "src/engine/css/unicode-bidi.ts"
@@ -24,6 +25,11 @@
         "acceptsBackgroundValue",
         "acceptsFontShorthand",
         "acceptsTextAlignment",
+        "acceptsTextDecorationColor",
+        "acceptsTextDecorationLine",
+        "acceptsTextDecorationShorthand",
+        "acceptsTextDecorationStyle",
+        "acceptsTextDecorationThickness",
         "acceptsTextIndentValue",
         "canonicalGapProperty",
         "canonicalTextIndentValue",
@@ -33,8 +39,10 @@
         "gapRuleShorthands",
         "hasSupportedProperty",
         "parseFontShorthand",
+        "parseTextDecorationShorthand",
         "parseTextIndentValue",
         "resolveMatchParentAlignment",
+        "serializeTextDecoration",
         "strongBidiDirection",
         "supportsDeclaration",
         "supportsEngineDeclaration"
@@ -56,16 +64,17 @@
         "src/engine/css/language.ts"
       ],
       "symbols": [
-        "tokenizeCss",
-        "parseStylesheet",
-        "parseCounterStyleRule",
-        "parseSelectorList",
-        "parseComplex",
+        "LANGUAGE_PREFERRED_VALUES",
         "matchForStyle",
+        "parseComplex",
+        "parseCounterStyleRule",
+        "parseCssLanguageRanges",
+        "parseSelectorList",
+        "parseStylesheet",
         "selectorPseudoClasses",
         "selectorPseudoElements",
-        "parseCssLanguageRanges",
-        "LANGUAGE_PREFERRED_VALUES"
+        "selectorSpecificity",
+        "tokenizeCss"
       ],
       "notes": "Conditional/nested rule and language-range paths are fingerprinted. Attribute and functional selector grammar has further nested dispatch and is not exhaustively enumerated here."
     },
@@ -85,6 +94,7 @@
         "src/engine/css/resolved-sizing.ts",
         "src/engine/css/shape-function.ts",
         "src/engine/css/text-alignment.ts",
+        "src/engine/css/text-decoration.ts",
         "src/engine/css/text-indent.ts",
         "src/engine/css/values.ts"
       ],
@@ -92,6 +102,11 @@
         "acceptsBackgroundValue",
         "acceptsFontShorthand",
         "acceptsTextAlignment",
+        "acceptsTextDecorationColor",
+        "acceptsTextDecorationLine",
+        "acceptsTextDecorationShorthand",
+        "acceptsTextDecorationStyle",
+        "acceptsTextDecorationThickness",
         "acceptsTextIndentValue",
         "canonicalTextIndentValue",
         "environmentFunctions",
@@ -104,6 +119,7 @@
         "parseGradient",
         "parseImageSet",
         "parseLengthValue",
+        "parseTextDecorationShorthand",
         "parseTextIndentValue",
         "parseTransform",
         "parseTransformProperties",
@@ -111,7 +127,8 @@
         "resolveLength",
         "resolveMatchParentAlignment",
         "resolvedFontCssomValue",
-        "resolvedSizingCssomValue"
+        "resolvedSizingCssomValue",
+        "serializeTextDecoration"
       ],
       "notes": "Grammar families and implementation dispatch entry points are recorded; CSSOM resolved sizing and supported font values delegate to CSS-owned helpers. Every property-specific grammar branch and every color/image subfunction is not yet exhaustively indexed."
     },

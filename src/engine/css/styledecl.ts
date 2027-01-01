@@ -12,6 +12,8 @@ import { acceptsPhysicalBorderValue, acceptsPhysicalBoxValue, acceptsSizingValue
 import { acceptsFontStretchValue } from './resolved-font-values';
 import { acceptsTextIndentValue, canonicalTextIndentValue } from './text-indent';
 import { acceptsTextAlignment } from './text-alignment';
+import { acceptsTextDecorationColor, acceptsTextDecorationLine, acceptsTextDecorationShorthand,
+  acceptsTextDecorationStyle, acceptsTextDecorationThickness, parseTextDecorationShorthand } from './text-decoration';
 
 function camelToKebab(name: string): string {
   if (name.startsWith('--')) return name;
@@ -45,6 +47,17 @@ const backgroundDeclarationProperties = new Set(['background', 'background-color
   'background-size', 'background-repeat', 'background-attachment', 'background-origin', 'background-clip']);
 const fontLonghands = ['font-style', 'font-weight', 'font-stretch', 'font-kerning', 'font-variant-caps',
   'font-variant-numeric', 'font-size', 'line-height', 'font-family'] as const;
+const textDecorationLonghands = ['text-decoration-line', 'text-decoration-style', 'text-decoration-color', 'text-decoration-thickness'] as const;
+
+function textDecorationComponents(source: string): Map<string, string> | null {
+  const value = source.replace(importantSuffix, '').trim();
+  if (cssWide.test(value)) return new Map(textDecorationLonghands.map(property => [property, value.toLowerCase()]));
+  const parsed = parseTextDecorationShorthand(value);
+  return parsed ? new Map([
+    ['text-decoration-line', parsed.line], ['text-decoration-style', parsed.style],
+    ['text-decoration-color', parsed.color], ['text-decoration-thickness', parsed.thickness],
+  ]) : null;
+}
 
 function fontComponents(source: string): Map<string, string> | null {
   const value = source.replace(importantSuffix, '').trim();
@@ -84,6 +97,19 @@ export function isValidDeclarationValue(property: string, value: string): boolea
     if (cssWide.test(value.trim())) return true;
     if (environment === 'valid' || /\bvar\(/i.test(value)) return isValidVarSubstitutionSyntax(value);
     return acceptsTextAlignment(property, value);
+  }
+  if (property === 'text-decoration') {
+    if (cssWide.test(value.trim())) return true;
+    if (environment === 'valid' || /\bvar\(/i.test(value)) return isValidVarSubstitutionSyntax(value);
+    return acceptsTextDecorationShorthand(value);
+  }
+  if (property === 'text-decoration-line' || property === 'text-decoration-style' ||
+      property === 'text-decoration-color' || property === 'text-decoration-thickness') {
+    if (environment === 'valid' || /\bvar\(/i.test(value) || cssWide.test(value.trim())) return isValidVarSubstitutionSyntax(value);
+    if (property === 'text-decoration-line') return acceptsTextDecorationLine(value);
+    if (property === 'text-decoration-style') return acceptsTextDecorationStyle(value);
+    if (property === 'text-decoration-color') return acceptsTextDecorationColor(value);
+    return acceptsTextDecorationThickness(value);
   }
   if (isGapRuleProperty(property)) {
     return environment === 'valid' || /\bvar\(/i.test(value) || cssWide.test(value.trim()) || acceptsGapRuleValue(property, value);
@@ -132,7 +158,7 @@ export class InlineStyleDeclaration {
       if (idx > 0) {
         const name = normalizePropertyName(decl.slice(0, idx));
         const value = decl.slice(idx + 1).trim();
-        const grammarValue = name === 'font' || name === 'text-indent' || name === 'text-align' || name === 'text-align-last' || isSizingProperty(name) || physicalDeclarationProperties.has(name) || name === 'overflow-anchor' || isGapRuleProperty(name) ||
+        const grammarValue = name === 'font' || name === 'text-decoration' || name === 'text-indent' || name === 'text-align' || name === 'text-align-last' || isSizingProperty(name) || physicalDeclarationProperties.has(name) || name === 'overflow-anchor' || isGapRuleProperty(name) ||
           name === 'gap' || name === 'row-gap' || name === 'column-gap'
           ? value.replace(importantSuffix, '') : value;
         if (name && (value || name.startsWith('--')) && isValidDeclarationValue(name, grammarValue)) {
@@ -174,6 +200,19 @@ export class InlineStyleDeclaration {
         ? (this._props.get(key) ?? '').replace(importantSuffix, '')
         : this.getPropertyValue(key);
     const previous = this.cssText;
+    if ((textDecorationLonghands as readonly string[]).includes(key) && !this._props.has(key)) {
+      const rawDecoration = this._props.get('text-decoration');
+      const components = rawDecoration === undefined ? null : textDecorationComponents(rawDecoration);
+      if (rawDecoration !== undefined && components) {
+        const important = importantSuffix.test(rawDecoration);
+        this._props.delete('text-decoration');
+        for (const [property, value] of components) {
+          if (property !== key) this._writeProperty(property, `${value}${important ? ' !important' : ''}`);
+        }
+        this._invalidate(previous);
+        return components.get(key) ?? '';
+      }
+    }
     if (!this._props.has(key) && (fontLonghands as readonly string[]).includes(key)) {
       const rawFont = this._props.get('font');
       const components = rawFont === undefined ? null : fontComponents(rawFont);
@@ -216,6 +255,17 @@ export class InlineStyleDeclaration {
 
   private _rawProperty(name: string): string | undefined {
     name = canonicalGapProperty(name);
+    if ((textDecorationLonghands as readonly string[]).includes(name) && !this._props.has(name)) {
+      let winner: { value: string; important: boolean } | undefined;
+      for (const [property, source] of this._props) {
+        if (property !== 'text-decoration') continue;
+        const value = textDecorationComponents(source)?.get(name);
+        if (value === undefined) continue;
+        const important = importantSuffix.test(source);
+        if (!winner || important && !winner.important || important === winner.important) winner = { value, important };
+      }
+      if (winner) return winner.value + (winner.important ? ' !important' : '');
+    }
     if ((fontLonghands as readonly string[]).includes(name) && !this._props.has(name)) {
       let winner: { value: string; important: boolean } | undefined;
       for (const [property, source] of this._props) {
@@ -429,6 +479,20 @@ export class InlineStyleDeclaration {
         }
       } else {
         for (const longhand of fontLonghands) {
+          const old = this._props.get(longhand);
+          if (old !== undefined && (important || !importantSuffix.test(old))) this._props.delete(longhand);
+        }
+      }
+    }
+    if (name === 'text-decoration') {
+      if (fromCssText && !important && importantSuffix.test(this._props.get(name) ?? '')) return;
+      if (fromCssText && !important && textDecorationLonghands.some(longhand => importantSuffix.test(this._props.get(longhand) ?? ''))) {
+        for (const longhand of textDecorationLonghands) {
+          const old = this._props.get(longhand);
+          if (old !== undefined && !importantSuffix.test(old)) this._props.delete(longhand);
+        }
+      } else {
+        for (const longhand of textDecorationLonghands) {
           const old = this._props.get(longhand);
           if (old !== undefined && (important || !importantSuffix.test(old))) this._props.delete(longhand);
         }

@@ -1018,6 +1018,10 @@ export function supportsDeclaration(property: string, rawValue: string): boolean
   if (name.startsWith('--')) return balancedValue(value);
   if (!hasSupportedProperty(name) && !isShorthand(name)) return false;
   if (env === 'valid') return balancedValue(value);
+  if (name === 'text-decoration' || name === 'text-decoration-line' || name === 'text-decoration-style' ||
+      name === 'text-decoration-color' || name === 'text-decoration-thickness') {
+    return isValidDeclarationValue(name, value);
+  }
   if (name === 'background' || name.startsWith('background-') &&
       ['background-color', 'background-image', 'background-position', 'background-size', 'background-repeat',
         'background-attachment', 'background-origin', 'background-clip'].includes(name)) {
@@ -1071,6 +1075,10 @@ export function supportsEngineDeclaration(property: string, rawValue: string): b
   if (name.startsWith('--')) return balancedValue(value);
   if (!hasSupportedProperty(name) && !isShorthand(name)) return false;
   if (env === 'valid') return balancedValue(value);
+  if (name === 'text-decoration' || name === 'text-decoration-line' || name === 'text-decoration-style' ||
+      name === 'text-decoration-color' || name === 'text-decoration-thickness') {
+    return isValidDeclarationValue(name, value);
+  }
   if (name === 'background' || name.startsWith('background-') &&
       ['background-color', 'background-image', 'background-position', 'background-size', 'background-repeat',
         'background-attachment', 'background-origin', 'background-clip'].includes(name)) {

@@ -19,6 +19,7 @@ import { parseFontShorthand } from './font-shorthand';
 import { computedFontStretchValue } from './resolved-font-values';
 import { parseTextIndentValue, serializeTextIndentValue } from './text-indent';
 import { acceptsTextAlignment, resolveMatchParentAlignment } from './text-alignment';
+import { parseTextDecorationShorthand, serializeTextDecoration } from './text-decoration';
 import { acceptsGapRuleValue, expandGapRuleShorthand, gapRuleShorthands, isGapRuleProperty, parseGap, parseGapRuleLonghand, serializeGapRuleList } from './gap-rules';
 import { StyleRule, StyleSheet, Declaration, MediaCondition, ContainerCondition, ScopeCondition, PropertyRule, parseMediaCondition } from './parser';
 import {
@@ -476,21 +477,11 @@ export function expandShorthand(prop: string, value: string): Array<[string, str
       break;
     }
     case 'text-decoration': {
-      const toks = splitCssWhitespaceTopLevel(s);
-      const lines: string[] = [];
-      let color = 'currentColor', styleT = 'solid', thickness = 'auto';
-      for (const t of toks) {
-        if (/^(none|underline|overline|line-through)$/.test(t)) {
-          if (t === 'none') lines.splice(0, lines.length, 'none');
-          else if (!lines.includes('none') && !lines.includes(t)) lines.push(t);
-        } else if (/^(solid|double|dotted|dashed|wavy)$/.test(t)) styleT = t;
-        else if (/^(auto|from-font)$/.test(t) || parseLengthValue(t)?.type === 'length' || parseLengthValue(t)?.type === 'percent' || parseLengthValue(t)?.type === 'calc') thickness = t;
-        else color = t;
-      }
-      out.push(['text-decoration-line', lines.filter(line => line !== 'none').join(' ') || 'none']);
-      out.push(['text-decoration-color', color]);
-      out.push(['text-decoration-style', styleT]);
-      out.push(['text-decoration-thickness', thickness]);
+      const parsed = parseTextDecorationShorthand(s);
+      if (!parsed) return ['text-decoration-line', 'text-decoration-style', 'text-decoration-color', 'text-decoration-thickness']
+        .map(property => [property, 'unset']);
+      out.push(['text-decoration-line', parsed.line], ['text-decoration-style', parsed.style],
+        ['text-decoration-color', parsed.color], ['text-decoration-thickness', parsed.thickness]);
       break;
     }
     case 'font': {
@@ -1015,6 +1006,23 @@ export class ComputedStyle {
   }
 
   get(prop: string): string {
+    if (prop === 'text-decoration') {
+      return serializeTextDecoration(this.get('text-decoration-line'), this.get('text-decoration-style'),
+        this.get('text-decoration-color'), this.get('text-decoration-thickness'), this.get('color'));
+    }
+    if (prop === 'text-decoration-thickness') {
+      const raw = this.longhands.get(prop) ?? INITIAL_VALUES[prop] ?? 'auto';
+      const node = parseLengthValue(raw);
+      const context = { fontSize: this.fontSizePx, rootFontSize: this.rootFontSizeRef ?? 16,
+        viewportW: this.viewportRef?.width ?? 1280, viewportH: this.viewportRef?.height ?? 800,
+        ...queryContainerResolveContext(this.queryContainerSizes) };
+      if (node?.type === 'length' || node?.type === 'number' && node.num === 0 ||
+          node?.type === 'calc' && calcDimension(node.expr) === 'length') {
+        const px = node.type === 'calc' ? resolveCalc(node.expr, context, 'x') : resolveLength(node, context, 'x');
+        if (px !== null) return `${round2(px)}px`;
+      }
+      return raw;
+    }
     if (prop === 'white-space-trim') {
       const trim = this.longhands.get(prop) ?? 'none';
       if (trim === 'none') return trim;
