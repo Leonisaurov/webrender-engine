@@ -3,7 +3,7 @@ import pw from './cdp.mjs';
 const base = process.env.BASE_URL || 'http://127.0.0.1:3000';
 const browser = await pw.chromium.launch({ args: ['--no-sandbox'] });
 
-function measureTextDecoration(hasPreseededStylesheet = false) {
+function measureTextDecoration() {
   const inputs = {
     reordered: 'wavy 3px rebeccapurple underline overline',
     combinedLines: 'underline overline line-through',
@@ -78,19 +78,8 @@ function measureTextDecoration(hasPreseededStylesheet = false) {
   variableResult.invalidAtComputedTime = read(variable);
   variable.remove();
 
-  let sheetHost = null;
-  let style = null;
-  if (hasPreseededStylesheet) {
-    sheetHost = document.querySelector('.deco-sheet');
-  } else {
-    sheetHost = document.createElement('div');
-    sheetHost.className = 'deco-sheet'; document.body.appendChild(sheetHost);
-    style = document.createElement('style');
-    style.textContent = '.deco-sheet { text-decoration: underline solid red 2px; text-decoration: underline -2px; }';
-    document.head.appendChild(style);
-  }
+  const sheetHost = document.querySelector('.deco-sheet');
   const stylesheet = read(sheetHost);
-  if (style) style.remove(); sheetHost.remove();
 
   const visual = document.createElement('a');
   visual.textContent = 'Decorated link';
@@ -115,13 +104,21 @@ try {
     engine.computeAllStyles();
   });
   const aurora = await auroraPage.evaluate(script => {
-    const result = window.__ENGINE__.scriptRuntime.evalScript(`JSON.stringify((()=>{try{return (${script.replace('})()', '})(true)')})()}catch(error){return {__guestError:String(error)}}})())`);
+    const result = window.__ENGINE__.scriptRuntime.evalScript(`JSON.stringify((()=>{try{return (${script})}catch(error){return {__guestError:String(error)}}})())`);
     if (typeof result !== 'string') throw new Error('Aurora guest returned no JSON');
     return JSON.parse(result);
   }, source);
   if (aurora?.__guestError) throw new Error(`Aurora guest failed: ${aurora.__guestError}`);
   const chromiumPage = await browser.newPage({ viewport: { width: 640, height: 480 }, deviceScaleFactor: 1 });
   await chromiumPage.goto('about:blank');
+  await chromiumPage.evaluate(() => {
+    const target = document.createElement('div');
+    target.className = 'deco-sheet';
+    document.body.appendChild(target);
+    const style = document.createElement('style');
+    style.textContent = '.deco-sheet { text-decoration: underline solid red 2px; text-decoration: underline -2px; }';
+    document.head.appendChild(style);
+  });
   const chromium = await chromiumPage.evaluate(source);
   if (Object.keys(aurora.direct ?? {}).length !== Object.keys(chromium.direct ?? {}).length) throw new Error('Incomplete paired text-decoration measurements');
   console.log('CSS_TEXT_DECORATION_MEASUREMENT=' + JSON.stringify({ aurora, chromium }));
