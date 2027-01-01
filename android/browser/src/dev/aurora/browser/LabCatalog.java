@@ -30,8 +30,9 @@ final class LabCatalog {
         @Override public String toString() { return label; }
     }
     static final class Demo {
-        final String label, path;
-        Demo(String label, String path) { this.label = label; this.path = path; }
+        final String label, path, notice;
+        Demo(String label, String path) { this(label,path,""); }
+        Demo(String label, String path, String notice) { this.label = label; this.path = path; this.notice = notice; }
         @Override public String toString() { return label; }
     }
 
@@ -76,7 +77,10 @@ final class LabCatalog {
             String path = item.getString("path");
             if (!path.matches("target(?:-sites)?/[A-Za-z0-9._/-]+\\.html?") || path.contains(".."))
                 throw new IOException("Invalid comparison demo path");
-            demos.add(new Demo(item.getString("label"), path));
+            for (Demo old : demos) if (old.path.equals(path)) throw new IOException("Duplicate comparison path");
+            String notice = item.optString("notice", "");
+            if (notice.length() > 240) throw new IOException("Invalid comparison notice");
+            demos.add(new Demo(item.getString("label"), path, notice));
         }
         if (demos.isEmpty()) throw new IOException("No comparison examples in catalog");
         return new LabCatalog(commit, examples, demos);

@@ -101,7 +101,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             View surface = view(lab, "Aurora native renderer", View.class);
             require(surface != null && surface.getClass().getName().equals(PACKAGE + ".AuroraSurfaceView"), "Missing native surface");
             if(comparisonOnly)onMainBounded(()->require(surface.getLayerType()==View.LAYER_TYPE_HARDWARE,"Comparison diagnostic must use hardware Canvas"));
-            require(examples != null && examples.getCount() >= 8, "Missing shared examples or custom slot");
+            require(examples != null && examples.getCount() >= 9, "Missing shared examples or custom slot");
             Button initialExpand = view(lab, "Expand preview", Button.class);
             require(initialExpand != null, "Missing full preview toggle");
             onMainBounded(initialExpand::performClick);
@@ -209,6 +209,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                 for (String[] pair : new String[][] {
                         {"Contador interactivo", "Contador Lua"},
                         {"Tarjetas CSS Grid", "Constelaciones"},
+                        {"Horizontes", "Horizontes"},
                         {"Clavópolis", "Clavópolis"},
                         {"Pollito al rescate", "Pollito al rescate"},
                         {"Buscaminas", "Buscaminas"},
@@ -219,7 +220,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                     waitForSurface(surface, pair[1], 40);
                     memoryPhase("catalog-rendered:" + pair[0]);
                 }
-                result.putString("catalog", "AURORA_ANDROID_CATALOG_RENDER_OK 6 regular native examples; Sunny separately required");
+                result.putString("catalog", "AURORA_ANDROID_CATALOG_RENDER_OK 7 regular native examples; Sunny separately required");
             }else{
                 // Independent cold hardware qualification of the remaining UI.
                 // The full catalog remains required in the regular suite.
@@ -307,6 +308,12 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             lab = null;
             comparison = openMenu(main, "Comparison", PACKAGE + ".ComparisonActivity");
             phase("comparison-opened");
+            Spinner comparisonExamples = view(comparison, "Comparison examples", Spinner.class);
+            require(comparisonExamples != null, "Comparison catalog missing");
+            for(String expected : new String[]{"Búsqueda HTML", "CSS · Laboratorio", "HLS adaptativo", "DASH adaptativo", "WebGPU"}) {
+                boolean found=false; for(int i=0;i<comparisonExamples.getCount();i++) if(comparisonExamples.getItemAtPosition(i).toString().startsWith(expected)) found=true;
+                require(found,"Missing comparison catalog entry "+expected);
+            }
             checkDarkAppearance(comparison,null,"comparison");
             View canvas = view(comparison, "Aurora native renderer", View.class);
             require(canvas != null, "Missing native comparison surface");

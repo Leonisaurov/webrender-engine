@@ -69,6 +69,7 @@ public final class ComparisonActivity extends Activity {
     private TextView modeNote;
     private int mode = ComparisonStage.AURORA;
     private String catalogWarning = "";
+    private final java.util.Map<String,String> catalogNotices = new java.util.HashMap<>();
     private TextView auroraStatus, referenceStatus;
     private EditText address;
     private Spinner picker;
@@ -107,7 +108,12 @@ public final class ComparisonActivity extends Activity {
 
         final ArrayList<LabCatalog.Demo> demos = new ArrayList<>();
         demos.add(new LabCatalog.Demo("Ejemplo local (sin conexión)", ""));
-        try { demos.addAll(LabCatalog.read(this).demos); }
+        try {
+            LabCatalog catalog = LabCatalog.read(this);
+            demos.addAll(catalog.demos);
+            for (LabCatalog.Demo demo : catalog.demos) catalogNotices.put(LabCatalog.PAGES_BASE + demo.path, demo.notice);
+            catalogWarning = " · Catálogo " + catalog.sourceCommit.substring(0,12) + " (páginas remotas)";
+        }
         catch (Exception error) { catalogWarning = " · Catálogo no disponible: " + error.getMessage(); }
         picker = new Spinner(this);
         picker.setContentDescription("Comparison examples");
@@ -276,6 +282,8 @@ public final class ComparisonActivity extends Activity {
         if (mode != ComparisonStage.AURORA && loadedUrl.contains("/lua-")) {
             message += "\nLa referencia convencional no ejecuta scripts Lua.";
         }
+        String notice = catalogNotices.get(loadedUrl);
+        if (notice != null && !notice.isEmpty()) message += "\n" + notice;
         modeNote.setText(message + catalogWarning);
     }
 
