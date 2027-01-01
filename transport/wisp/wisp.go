@@ -97,6 +97,9 @@ const (
 	// para inundar el socket: el tope son 1024 paquetes, los mismos 16 MiB que
 	// la cola de un flujo.
 	creditoMaximoWISP = 1024
+	// También se acotan las cabeceras de slices y asignaciones pequeñas.
+	topeTrozosFlujoWISP  = 4096
+	topeTrozosGlobalWISP = 16384
 )
 
 // ErrColaDesbordada marca el cierre de un flujo porque su cola superó el tope de
@@ -283,7 +286,7 @@ func (d direccionWISP) String() string  { return string(d) }
 type ClienteWISP struct {
 	transporte TransporteWISP
 
-	envioMu sync.Mutex
+	envioPuerta chan struct{}
 
 	mu           sync.Mutex
 	flujos       map[uint32]*flujoWISP
@@ -311,6 +314,7 @@ type ClienteWISP struct {
 func NuevoClienteWISP(transporte TransporteWISP) *ClienteWISP {
 	c := &ClienteWISP{
 		transporte:  transporte,
+		envioPuerta: make(chan struct{}, 1),
 		flujos:      map[uint32]*flujoWISP{},
 		siguienteID: 1,
 		topeFlujo:   topeBytesFlujoWISP,
@@ -463,22 +467,73 @@ func (c *ClienteWISP) abrirTCPCrudo(host string, puerto uint16) (net.Conn, error
 // host/puerto contra la allowlist de la configuración antes de mandar el CONNECT.
 // Un destino que no esté autorizado se rechaza sin tocar el relay.
 func (c *ClienteWISP) AbrirTCPAutorizado(cfg ConfigWISP, host string, puerto uint16) (net.Conn, error) {
+	if err := cfg.Validar(); err != nil {
+		return nil, err
+	}
 	if err := cfg.ValidarDestino(host, puerto); err != nil {
 		return nil, err
 	}
 	return c.abrirTCPCrudo(host, puerto)
 }
 
-// enviar serializa los mensajes del WebSocket: un WS no admite dos escrituras a
-// la vez desde la misma conexión.
+// adquirirEnvio serializa los mensajes sin encadenar el plazo de un flujo
+// a la espera del anterior. El cambio de SetWriteDeadline y el cierre propio
+// despiertan incluso una escritura que todavía no ha entrado al transporte.
+func (c *ClienteWISP) adquirirEnvio(f *flujoWISP) error {
+	if f == nil {
+		select {
+		case <-c.cerrado:
+			return c.Err()
+		case c.envioPuerta <- struct{}{}:
+			return nil
+		}
+	}
+	for {
+		if err := f.comprobarAbierta(); err != nil {
+			return err
+		}
+		hasta, cambio := f.plazos.instantanea(false)
+		var reloj <-chan time.Time
+		var temporizador *time.Timer
+		if !hasta.IsZero() {
+			restante := time.Until(hasta)
+			if restante <= 0 {
+				return os.ErrDeadlineExceeded
+			}
+			temporizador = time.NewTimer(restante)
+			reloj = temporizador.C
+		}
+		var adquirido bool
+		var err error
+		select {
+		case <-c.cerrado:
+			err = c.Err()
+		case <-f.cerrada:
+			err = f.comprobarAbierta()
+		case c.envioPuerta <- struct{}{}:
+			adquirido = true
+		case <-cambio:
+		case <-reloj:
+			err = os.ErrDeadlineExceeded
+		}
+		if temporizador != nil {
+			temporizador.Stop()
+		}
+		if adquirido {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+	}
+}
+func (c *ClienteWISP) liberarEnvio() { <-c.envioPuerta }
+
 func (c *ClienteWISP) enviar(b []byte) error {
-	select {
-	case <-c.cerrado:
-		return c.Err()
-	default:
+	if err := c.adquirirEnvio(nil); err != nil {
+		return err
 	}
-	c.envioMu.Lock()
-	defer c.envioMu.Unlock()
+	defer c.liberarEnvio()
 	select {
 	case <-c.cerrado:
 		return c.Err()
@@ -487,55 +542,68 @@ func (c *ClienteWISP) enviar(b []byte) error {
 	return c.transporte.Enviar(b)
 }
 
-// transporteConPlazoWISP lo implementa el transporte que sabe esperar a que su
-// búfer drene (el WebSocket del navegador). El de memoria no lo implementa y el
-// plazo se ignora allí, donde `Enviar` no acumula.
-type transporteConPlazoWISP interface {
-	EnviarConPlazo(b []byte, hasta time.Time) error
+// transporteConEstadoWISP vuelve a comprobar el estado del flujo mientras
+// espera drenaje y justo antes de send. El booleano distingue un error previo
+// a send de una entrega potencialmente ambigua.
+type transporteConEstadoWISP interface {
+	enviarComprobado(b []byte, comprobar func() error) (sinEnviar bool, err error)
 }
 
-// enviarConPlazo es `enviar` con el plazo de escritura del flujo. El envío sigue
-// serializado: el drenaje del WebSocket no admite dos escrituras a la vez.
-func (c *ClienteWISP) enviarConPlazo(b []byte, hasta time.Time) error {
+// enviarConPlazo retorna además si es seguro devolver el crédito (la trama
+// no llegó al transporte). Otros errores pueden tener entrega ambigua.
+func (c *ClienteWISP) enviarConPlazo(f *flujoWISP, b []byte) (sinEnviar bool, err error) {
+	if err := c.adquirirEnvio(f); err != nil {
+		return true, err
+	}
+	defer c.liberarEnvio()
 	select {
 	case <-c.cerrado:
-		return c.Err()
+		return true, c.Err()
 	default:
 	}
-	c.envioMu.Lock()
-	defer c.envioMu.Unlock()
-	select {
-	case <-c.cerrado:
-		return c.Err()
-	default:
+	comprobar := func() error {
+		if err := f.comprobarAbierta(); err != nil {
+			return err
+		}
+		hasta, _ := f.plazos.instantanea(false)
+		if !hasta.IsZero() && !time.Now().Before(hasta) {
+			return os.ErrDeadlineExceeded
+		}
+		return nil
 	}
-	if tp, ok := c.transporte.(transporteConPlazoWISP); ok {
-		return tp.EnviarConPlazo(b, hasta)
+	if err := comprobar(); err != nil {
+		return true, err
 	}
-	return c.transporte.Enviar(b)
+	if tp, ok := c.transporte.(transporteConEstadoWISP); ok {
+		return tp.enviarComprobado(b, comprobar)
+	}
+	return false, c.transporte.Enviar(b)
 }
 
-// avisarSinBloquear encola un mensaje de control (el CLOSE de un flujo que se
-// desborda) sin esperar al transporte. La cola tiene tope: si está llena el
-// aviso se descarta, porque el flujo ya está cerrado en este lado y los DATA que
-// lleguen para él se desechan. El bucle de lectura nunca se queda esperando al
-// socket por un CLOSE.
+// avisarSinBloquear encola CLOSE sin bloquear el lector ni otro flujo.
+// Si se llena esa cola, se termina la sesión: dejar un CLOSE perdido podría
+// retener sockets del otro lado indefinidamente.
 func (c *ClienteWISP) avisarSinBloquear(b []byte) {
 	select {
+	case <-c.cerrado:
 	case c.avisos <- b:
 	default:
+		c.fallar(errors.New("wisp: cola de control agotada; sesión cerrada"))
 	}
 }
 
-// bombeoAvisos manda los avisos de control en su propia gorutina para que el
-// reparto de paquetes siga. Termina cuando se cierra el cliente.
+// bombeoAvisos transmite los cierres de control, sin retener el bucle de
+// lectura. Un aviso cuya entrega falló obliga a cerrar la sesión.
 func (c *ClienteWISP) bombeoAvisos() {
 	for {
 		select {
 		case <-c.cerrado:
 			return
 		case b := <-c.avisos:
-			_ = c.enviar(b)
+			if err := c.enviar(b); err != nil {
+				c.fallar(err)
+				return
+			}
 		}
 	}
 }
@@ -545,11 +613,22 @@ func (c *ClienteWISP) bombeoAvisos() {
 // deadline corto podía esperar 10 s por cada paquete. `reloj` y `dormir` se
 // inyectan para probarlo sin navegador.
 func esperarDrenajeWISP(pendiente func() (int, bool), umbral int, hasta time.Time, reloj func() time.Time, dormir func(time.Duration)) error {
+	return esperarDrenajeComprobadoWISP(pendiente, umbral, func() error {
+		if !hasta.IsZero() && !reloj().Before(hasta) {
+			return os.ErrDeadlineExceeded
+		}
+		return nil
+	}, reloj, dormir)
+}
+
+// El límite del transporte es fijo, pero la decisión del flujo no: un
+// SetWriteDeadline puede acortar, extender o retirar el deadline en curso.
+func esperarDrenajeComprobadoWISP(pendiente func() (int, bool), umbral int, comprobar func() error, reloj func() time.Time, dormir func(time.Duration)) error {
 	limite := reloj().Add(plazoDrenajeWISP)
-	if !hasta.IsZero() && hasta.Before(limite) {
-		limite = hasta
-	}
 	for {
+		if err := comprobar(); err != nil {
+			return err
+		}
 		enCola, ok := pendiente()
 		if !ok || enCola <= umbral {
 			return nil
@@ -619,9 +698,11 @@ func (c *ClienteWISP) fallar(err error) {
 // topeBytes es un contador de bytes con límite. Se comparte entre las colas para
 // acotar el total que el cliente retiene en memoria.
 type topeBytes struct {
-	mu     sync.Mutex
-	usado  int
-	limite int
+	mu        sync.Mutex
+	usado     int // bytes pendientes de lectura
+	reservado int // capacidad de los arrays todavía vivos
+	trozos    int
+	limite    int
 }
 
 func nuevoTopeBytes(limite int) *topeBytes {
@@ -632,19 +713,20 @@ func nuevoTopeBytes(limite int) *topeBytes {
 func (t *topeBytes) reservar(n int) bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if t.usado+n > t.limite {
+	if n > t.limite-t.reservado || t.trozos >= topeTrozosGlobalWISP {
 		return false
 	}
 	t.usado += n
+	t.reservado += n
+	t.trozos++
 	return true
 }
 
-func (t *topeBytes) liberar(n int) {
+func (t *topeBytes) liberar(leidos, asignados, trozos int) {
 	t.mu.Lock()
-	t.usado -= n
-	if t.usado < 0 {
-		t.usado = 0
-	}
+	t.usado -= leidos
+	t.reservado -= asignados
+	t.trozos -= trozos
 	t.mu.Unlock()
 }
 
@@ -666,10 +748,16 @@ func (t *topeBytes) capacidad() int {
 // otros flujos y todo el multiplexado se detendría. A cambio, la cola está
 // acotada por flujo y en conjunto, y cuando el tope se agota el flujo se cierra
 // con un CLOSE en vez de crecer.
+type trozoColaWISP struct {
+	datos     []byte
+	asignados int
+}
+
 type colaBytes struct {
-	mu     sync.Mutex
-	trozos [][]byte
-	usado  int
+	mu        sync.Mutex
+	trozos    []trozoColaWISP
+	usado     int
+	reservado int
 
 	topeFlujo  int
 	topeGlobal *topeBytes
@@ -705,9 +793,9 @@ func (q *colaBytes) poner(b []byte) error {
 		return nil
 	default:
 	}
-	if q.usado+n > q.topeFlujo {
-		desborde := q.usado + n
-		enCola := q.usado
+	if n > q.topeFlujo-q.reservado || len(q.trozos) >= topeTrozosFlujoWISP {
+		desborde := q.reservado + n
+		enCola := q.reservado
 		tope := q.topeFlujo
 		q.mu.Unlock()
 		return fmt.Errorf("%w: %d bytes pedidos con %d ya en cola y %d de tope",
@@ -724,9 +812,10 @@ func (q *colaBytes) poner(b []byte) error {
 	// para que nadie vea bytes contados que aún no están en la cola; el máximo
 	// que puede copiarse de una vez es el tope del flujo.
 	q.usado += n
+	q.reservado += n
 	copia := make([]byte, n)
 	copy(copia, b)
-	q.trozos = append(q.trozos, copia)
+	q.trozos = append(q.trozos, trozoColaWISP{datos: copia, asignados: n})
 	q.mu.Unlock()
 	q.despertar()
 	return nil
@@ -755,18 +844,24 @@ func (q *colaBytes) leer(b []byte) (int, error) {
 			return 0, nil
 		}
 	}
-	trozo := q.trozos[0]
-	n := copy(b, trozo)
+	trozo := &q.trozos[0]
+	n := copy(b, trozo.datos)
 	q.usado -= n
-	if q.topeGlobal != nil {
-		q.topeGlobal.liberar(n)
-	}
-	if n == len(trozo) {
-		// Soltar el búfer del array que se recorta, para que no quede retenido.
-		q.trozos[0] = nil
+	asignados, trozos := 0, 0
+	if n == len(trozo.datos) {
+		// La memoria solo se libera cuando sale el array entero.
+		asignados, trozos = trozo.asignados, 1
+		q.reservado -= asignados
+		q.trozos[0] = trozoColaWISP{}
 		q.trozos = q.trozos[1:]
+		if len(q.trozos) == 0 {
+			q.trozos = nil
+		}
 	} else {
-		q.trozos[0] = trozo[n:]
+		trozo.datos = trozo.datos[n:]
+	}
+	if q.topeGlobal != nil {
+		q.topeGlobal.liberar(n, asignados, trozos)
 	}
 	return n, nil
 }
@@ -801,11 +896,12 @@ func (q *colaBytes) cerrar(err error) {
 // usa cuando el flujo se abandona sin drenar (por ejemplo, un Close propio).
 func (q *colaBytes) soltar() {
 	q.mu.Lock()
-	q.trozos = nil
 	if q.topeGlobal != nil {
-		q.topeGlobal.liberar(q.usado)
+		q.topeGlobal.liberar(q.usado, q.reservado, len(q.trozos))
 	}
+	q.trozos = nil
 	q.usado = 0
+	q.reservado = 0
 	q.mu.Unlock()
 }
 
@@ -820,11 +916,12 @@ type flujoWISP struct {
 	lecturaMu sync.Mutex
 	plazos    *plazosWISP
 
-	mu           sync.Mutex
-	credito      int64
-	avisoCredito chan struct{}
-	cerradoFlag  bool
-	errCierre    error
+	mu                sync.Mutex
+	credito           int64
+	generacionCredito uint64
+	avisoCredito      chan struct{}
+	cerradoFlag       bool
+	errCierre         error
 
 	cerrada chan struct{}
 }
@@ -855,6 +952,10 @@ func (f *flujoWISP) Read(b []byte) (int, error) {
 	f.lecturaMu.Lock()
 	defer f.lecturaMu.Unlock()
 	for {
+		hasta, _ := f.plazos.instantanea(true)
+		if !hasta.IsZero() && !time.Now().Before(hasta) {
+			return 0, os.ErrDeadlineExceeded
+		}
 		n, err := f.cola.leer(b)
 		if n > 0 || err != nil {
 			return n, err
@@ -877,11 +978,21 @@ func (f *flujoWISP) Write(b []byte) (int, error) {
 		if n > tamMaxDatosWISP {
 			n = tamMaxDatosWISP
 		}
-		if err := f.tomarCredito(); err != nil {
+		generacion, err := f.tomarCredito()
+		if err != nil {
 			return total, err
 		}
-		hasta, _ := f.plazos.instantanea(false)
-		if err := f.cliente.enviarConPlazo(paqueteData(f.id, b[:n]), hasta); err != nil {
+		sinEnviar, err := f.cliente.enviarConPlazo(f, paqueteData(f.id, b[:n]))
+		if err != nil {
+			if sinEnviar {
+				f.devolverCredito(generacion)
+			} else {
+				// Una entrega ambigua no permite recuperar crédito ni
+				// reintentar datos en el mismo TCP virtual.
+				if f.cerrarCon(err) {
+					f.cliente.avisarSinBloquear(paqueteClose(f.id, motivoCierreGenerico))
+				}
+			}
 			return total, err
 		}
 		total += n
@@ -891,27 +1002,45 @@ func (f *flujoWISP) Write(b []byte) (int, error) {
 }
 
 // tomarCredito espera a que el relay anuncie capacidad y consume una unidad.
-func (f *flujoWISP) tomarCredito() error {
+func (f *flujoWISP) tomarCredito() (uint64, error) {
 	for {
+		hasta, _ := f.plazos.instantanea(false)
+		if !hasta.IsZero() && !time.Now().Before(hasta) {
+			return 0, os.ErrDeadlineExceeded
+		}
 		f.mu.Lock()
 		if f.cerradoFlag {
 			err := f.errCierre
 			f.mu.Unlock()
 			if err != nil {
-				return err
+				return 0, err
 			}
-			return net.ErrClosed
+			return 0, net.ErrClosed
 		}
 		if f.credito > 0 {
 			f.credito--
+			generacion := f.generacionCredito
 			f.mu.Unlock()
-			return nil
+			return generacion, nil
 		}
 		f.mu.Unlock()
-
 		if err := f.esperarBloqueo(false, f.avisoCredito, f.cerrada); err != nil {
-			return err
+			return 0, err
 		}
+	}
+}
+
+// Devolver solo si la ventana absoluta sigue siendo la misma. Un CONTINUE
+// intermedio ya cuenta capacidad del servidor y no debe sobreconcederse.
+func (f *flujoWISP) devolverCredito(generacion uint64) {
+	f.mu.Lock()
+	if !f.cerradoFlag && f.generacionCredito == generacion && f.credito < creditoMaximoWISP {
+		f.credito++
+	}
+	f.mu.Unlock()
+	select {
+	case f.avisoCredito <- struct{}{}:
+	default:
 	}
 }
 
@@ -919,8 +1048,8 @@ func (f *flujoWISP) tomarCredito() error {
 // la cola o del crédito, el cierre o un cambio de plazo. Sin el canal de plazo,
 // un SetReadDeadline sobre una lectura ya bloqueada no la despertaría, que es
 // justo lo que exige net.Conn. La espera que cubre es la del crédito (y la de
-// la cola); el envío ya al transporte no es interrumpible, pero en wasm está
-// acotado por el plazo de drenaje de `bufferedAmount`.
+// la cola); el navegador vuelve a comprobar el cierre y plazo durante el
+// drenaje. Una llamada que ya entregó bytes a send no es reversible.
 func (f *flujoWISP) esperarBloqueo(lectura bool, aviso, cierre <-chan struct{}) error {
 	hasta, cambioPlazo := f.plazos.instantanea(lectura)
 	if !hasta.IsZero() {
@@ -963,6 +1092,7 @@ func (f *flujoWISP) fijarCredito(restantes int64) {
 	}
 	f.mu.Lock()
 	if !f.cerradoFlag {
+		f.generacionCredito++
 		f.credito = restantes
 	}
 	f.mu.Unlock()
@@ -978,11 +1108,11 @@ func (f *flujoWISP) entregar(b []byte) error {
 	return f.cola.poner(b)
 }
 
-func (f *flujoWISP) cerrarCon(err error) {
+func (f *flujoWISP) cerrarCon(err error) bool {
 	f.mu.Lock()
 	if f.cerradoFlag {
 		f.mu.Unlock()
-		return
+		return false
 	}
 	f.cerradoFlag = true
 	f.errCierre = err
@@ -995,6 +1125,7 @@ func (f *flujoWISP) cerrarCon(err error) {
 	case f.avisoCredito <- struct{}{}:
 	default:
 	}
+	return true
 }
 
 // comprobarAbierta devuelve el motivo del cierre sin esperar crédito. Así un
@@ -1013,18 +1144,14 @@ func (f *flujoWISP) comprobarAbierta() error {
 
 // Close manda el CLOSE voluntario (0x02) y da por terminado el flujo.
 func (f *flujoWISP) Close() error {
-	f.mu.Lock()
-	yaCerrado := f.cerradoFlag
-	f.mu.Unlock()
-	if yaCerrado {
-		return nil
-	}
-	_ = f.cliente.enviar(paqueteClose(f.id, motivoCierreVoluntario))
-	f.cerrarCon(net.ErrClosed)
-	// Un Close propio abandona lo que quedara sin leer: se descarta y se
-	// devuelve su hueco al tope global, que si no quedaría retenido por un flujo
-	// que ya nadie va a drenar.
+	primero := f.cerrarCon(net.ErrClosed)
+	// Siempre abandonar lo pendiente, incluso si el relay ya cerró. Cerrar
+	// la cola antes de soltarla impide reponerla si se competía con DATA.
+	f.cola.cerrar(net.ErrClosed)
 	f.cola.soltar()
+	if primero {
+		f.cliente.avisarSinBloquear(paqueteClose(f.id, motivoCierreVoluntario))
+	}
 	return nil
 }
 

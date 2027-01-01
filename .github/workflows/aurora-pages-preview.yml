@@ -1,7 +1,7 @@
 name: Aurora Pages preview
 on:
   push:
-    branches: [preview/github-pages, preview/devtools-qualification, preview/converter-qualification, preview/native-lua-canvas-qualification, preview/canvas-converter-qualification, preview/readable-converter-qualification, preview/async-readable-qualification, preview/comparison-scroll-qualification, preview/nebula-filter-qualification, preview/comparison-painter-qualification, preview/readable-methods-qualification, preview/readable-parameters-qualification, preview/readable-signed64-qualification, preview/readable-game-semantics-qualification, preview/game-converter-cumulative-qualification, preview/comparison-project-copy-qualification, preview/comparison-media-event-qualification, preview/comparison-bundle-cumulative-qualification, preview/comparison-canvas-cumulative-qualification, preview/comparison-dom-cumulative-qualification, preview/comparison-mse-cumulative-qualification, preview/fidelity-mode-draft-dedup-qualification, preview/playground-assets-qualification, preview/native-raw-network-qualification, preview/portable-audio-qualification, preview/native-lua-audio-qualification, preview/native-lua-webgl-qualification, preview/native-lua-webgpu-qualification, preview/ddg-web-comparison, preview/ddg-private-capture-qualification, preview/portable-media-demo-integration, preview/portable-media-demo-integration-v2, preview/wisp-transport, preview/aurora-wisp-media-integration, preview/ddg-integrated-adaptive-origin-qualification, preview/ddg-arc-control-qualification, preview/wisp-default-relay-qualification, preview/portable-byte-range-integration, preview/wisp-input-contrast-qualification, preview/ddg-media-boundary-qualification, preview/wisp-media-ddg-cumulative-qualification, preview/google-web-intrinsic-break, preview/css-background-integration, preview/js1c-web-generation-qualification, preview/css-js1c-cumulative-qualification, preview/wisp-public-host-mode-qualification, preview/wisp-form-post-qualification, preview/guest-color-scheme-qualification, preview/guest-theme-focus-wisp-cumulative, preview/linux-release-feed-qualification, preview/wisp-script-experiment-qualification, preview/wisp-classic-cumulative-qualification, preview/css-compatibility-cumulative, preview/http-method-contract-qualification, preview/wisp-trusted-http-qualification, preview/reference-image-fallback-qualification, preview/input-caret-cumulative-qualification]
+    branches: [preview/github-pages, preview/devtools-qualification, preview/converter-qualification, preview/native-lua-canvas-qualification, preview/canvas-converter-qualification, preview/readable-converter-qualification, preview/async-readable-qualification, preview/comparison-scroll-qualification, preview/nebula-filter-qualification, preview/comparison-painter-qualification, preview/readable-methods-qualification, preview/readable-parameters-qualification, preview/readable-signed64-qualification, preview/readable-game-semantics-qualification, preview/game-converter-cumulative-qualification, preview/comparison-project-copy-qualification, preview/comparison-media-event-qualification, preview/comparison-bundle-cumulative-qualification, preview/comparison-canvas-cumulative-qualification, preview/comparison-dom-cumulative-qualification, preview/comparison-mse-cumulative-qualification, preview/fidelity-mode-draft-dedup-qualification, preview/playground-assets-qualification, preview/native-raw-network-qualification, preview/portable-audio-qualification, preview/native-lua-audio-qualification, preview/native-lua-webgl-qualification, preview/native-lua-webgpu-qualification, preview/ddg-web-comparison, preview/ddg-private-capture-qualification, preview/portable-media-demo-integration, preview/portable-media-demo-integration-v2, preview/wisp-transport, preview/aurora-wisp-media-integration, preview/ddg-integrated-adaptive-origin-qualification, preview/ddg-arc-control-qualification, preview/wisp-default-relay-qualification, preview/portable-byte-range-integration, preview/wisp-input-contrast-qualification, preview/ddg-media-boundary-qualification, preview/wisp-media-ddg-cumulative-qualification, preview/google-web-intrinsic-break, preview/css-background-integration, preview/js1c-web-generation-qualification, preview/css-js1c-cumulative-qualification, preview/wisp-public-host-mode-qualification, preview/wisp-form-post-qualification, preview/guest-color-scheme-qualification, preview/guest-theme-focus-wisp-cumulative, preview/linux-release-feed-qualification, preview/wisp-script-experiment-qualification, preview/wisp-classic-cumulative-qualification, preview/css-compatibility-cumulative, preview/http-method-contract-qualification, preview/wisp-trusted-http-qualification, preview/reference-image-fallback-qualification, preview/input-caret-cumulative-qualification, preview/wisp-observatory-password-cumulative]
   workflow_dispatch:
 permissions:
   contents: read
@@ -11,6 +11,8 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-24.04
+    env:
+      GOTOOLCHAIN: local
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -21,7 +23,7 @@ jobs:
           bun-version: '1.4.5'
       - uses: actions/setup-go@v5
         with:
-          go-version: '1.24.0'
+          go-version: '1.27.5'
           cache: false
       - run: bun install --frozen-lockfile
       - name: Restore source-matched Lua WebAssembly runtime
@@ -67,6 +69,21 @@ jobs:
           name: single-line-caret-evidence
           path: artifacts/caret
           if-no-files-found: warn
+      - name: Actual password paint masking and selected-range edit contract
+        run: |
+          git fetch --no-tags --depth=1 origin 6ba8b9ac2339bb6f2c718ba5fb5e5285a37ada32
+          mkdir -p "$RUNNER_TEMP/mask-base"
+          git archive 6ba8b9ac2339bb6f2c718ba5fb5e5285a37ada32 src | tar -x -C "$RUNNER_TEMP/mask-base"
+          ln -s "$GITHUB_WORKSPACE/node_modules" "$RUNNER_TEMP/mask-base/node_modules"
+          export MASK_BASELINE_SOURCE="$RUNNER_TEMP/mask-base"
+          export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
+          node tests/input-password-mask.mjs artifacts/password-mask
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: password-mask-evidence
+          path: artifacts/password-mask
+          if-no-files-found: warn
       - name: Verify existing Canvas 2D unit and browser lifecycle
         run: |
           node --test tests/graphics-canvas2d-unit.mjs
@@ -102,6 +119,12 @@ jobs:
         id: pages_build
         env:
           AURORA_WISP_BUILD: '1'
+      - name: Verify standalone Lua observatory exact public bytes
+        run: |
+          cmp public/target/lua-observatory/index.html dist/target/lua-observatory/index.html
+          cmp public/target/lua-observatory/observatorio.css dist/target/lua-observatory/observatorio.css
+          sha256sum dist/target/lua-observatory/index.html dist/target/lua-observatory/observatorio.css
+          node -e 'const m=require("./dist/assets/pages-comparison-projects.json"); if(m.entries.length!==23)throw Error("unexpected comparison inventory");'
       - name: Real guest Fetch XHR HTTP methods, redirect and preflight
         run: |
           set -o pipefail

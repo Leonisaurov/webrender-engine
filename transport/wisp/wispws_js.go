@@ -33,18 +33,27 @@ const plazoAperturaWISP = 30 * time.Second
 // lo acote. 1 MiB son 64 mensajes del tamaño máximo de DATA.
 const umbralBufferWISP = 1 << 20
 
+// Las tramas del navegador esperan antes de entrar a las colas de cada flujo.
+// Acotar tanto carga como número de mensajes también limita sus metadatos.
+const (
+	topeColaTransporteWISP    = 16 << 20 // Aurora keeps its stricter aggregate receive budget.
+	topeEventosTransporteWISP = 4096
+)
+
+type eventoTransporteWISP struct {
+	mensaje []byte
+	err     error
+}
+
 type transporteWebSocket struct {
-	ws js.Value
+	ws          js.Value
+	manejadores []js.Func
 
 	envioMu sync.Mutex
 
-	colaMu sync.Mutex
-	cola   [][]byte
-	colaBytes int
-
-	// fallos lleva los errores de un solo flujo (trama demasiado grande) al
-	// bucle de lectura sin cerrar el WebSocket.
-	fallos chan error
+	colaMu    sync.Mutex
+	cola      []eventoTransporteWISP
+	bytesCola int
 
 	mu      sync.Mutex
 	err     error
@@ -69,9 +78,9 @@ func AbrirWebSocketWISP(cfg ConfigWISP) (TransporteWISP, error) {
 		return nil, err
 	}
 	t := &transporteWebSocket{
+		ws:      ws,
 		cerrada: make(chan struct{}),
 		aviso:   make(chan struct{}, 1),
-		fallos:  make(chan error, 8),
 	}
 	abierto := make(chan error, 1)
 
@@ -97,12 +106,14 @@ func AbrirWebSocketWISP(cfg ConfigWISP) (TransporteWISP, error) {
 		}
 		datos := args[0].Get("data")
 		if datos.Type() != js.TypeObject || datos.Get("byteLength").Type() != js.TypeNumber {
-			t.cerrarCon(errors.New("wisp: nonbinary relay frame"))
+			t.cerrarCon(errors.New("wisp: mensaje WebSocket no binario"))
 			return nil
 		}
 		// El tamaño se mira sobre el ArrayBuffer, antes de crear el Uint8Array:
 		// una trama de N bytes no puede costar N bytes para ser rechazada.
-		if err := comprobarMensajeWISP(datos.Get("byteLength").Int()); err != nil {
+		largo := datos.Get("byteLength").Float()
+		if largo > topeMensajeWISP {
+			err := fmt.Errorf("%w: trama de %.0f bytes", ErrColaDesbordada, largo)
 			cabecera := t.cabeceraDe(datos)
 			if flujo, ok := flujoDeTramaGrandeWISP(cabecera); ok {
 				t.entregarFallo(&errorFlujoWISP{flujo: flujo, err: err})
@@ -122,16 +133,15 @@ func AbrirWebSocketWISP(cfg ConfigWISP) (TransporteWISP, error) {
 		return nil
 	})
 
+	t.manejadores = []js.Func{onAbrir, onMensaje, onCerrar, onError}
 	ws.Set("binaryType", "arraybuffer")
 	ws.Set("onopen", onAbrir)
 	ws.Set("onmessage", onMensaje)
 	ws.Set("onclose", onCerrar)
 	ws.Set("onerror", onError)
-	t.ws = ws
 
-	// Los `js.Func` no se liberan: viven mientras dure la conexión, y liberar el
-	// de `close` desde dentro del propio evento no es seguro. Es una conexión por
-	// sesión de descargas, no una por artefacto.
+	// cerrarCon retira los cuatro manejadores antes de liberar sus js.Func.
+	// Release admite que el manejador actual todavía esté ejecutándose.
 	select {
 	case err := <-abierto:
 		if err != nil {
@@ -165,8 +175,13 @@ func abrirWebSocketJS(direccion string) (ws js.Value, err error) {
 
 func (t *transporteWebSocket) encolar(mensaje []byte) {
 	if len(mensaje) == 0 {
+		t.cerrarCon(errors.New("wisp: mensaje WebSocket vacío"))
 		return
 	}
+	t.encolarEvento(eventoTransporteWISP{mensaje: mensaje})
+}
+
+func (t *transporteWebSocket) encolarEvento(evento eventoTransporteWISP) {
 	t.colaMu.Lock()
 	select {
 	case <-t.cerrada:
@@ -174,13 +189,13 @@ func (t *transporteWebSocket) encolar(mensaje []byte) {
 		return
 	default:
 	}
-	if t.colaBytes + len(mensaje) > 16<<20 {
+	if len(t.cola) >= topeEventosTransporteWISP || len(evento.mensaje) > topeColaTransporteWISP-t.bytesCola {
 		t.colaMu.Unlock()
-		t.cerrarCon(errors.New("wisp: relay queue limit exceeded"))
+		t.cerrarCon(fmt.Errorf("%w: cola de eventos WebSocket", ErrColaDesbordada))
 		return
 	}
-	t.cola = append(t.cola, mensaje)
-	t.colaBytes += len(mensaje)
+	t.cola = append(t.cola, evento)
+	t.bytesCola += len(evento.mensaje)
 	t.colaMu.Unlock()
 	select {
 	case t.aviso <- struct{}{}:
@@ -189,41 +204,42 @@ func (t *transporteWebSocket) encolar(mensaje []byte) {
 }
 
 func (t *transporteWebSocket) Enviar(b []byte) error {
-	return t.EnviarConPlazo(b, time.Time{})
+	_, err := t.enviarComprobado(b, func() error { return nil })
+	return err
 }
 
-// EnviarConPlazo manda un mensaje esperando a que `bufferedAmount` drene. `hasta`
-// es el plazo de escritura del flujo y manda sobre `plazoDrenajeWISP`: un Write
-// con deadline corto no puede quedarse 10 s esperando por paquete.
-func (t *transporteWebSocket) EnviarConPlazo(b []byte, hasta time.Time) error {
-	select {
-	case <-t.cerrada:
-		return t.error()
-	default:
-	}
+// enviarComprobado comprueba el cierre y los plazos incluso cuando un Write
+// ya entró al transporte pero todavía está esperando bufferedAmount. Una
+// vez llamado send no se presume que sea seguro devolver crédito.
+func (t *transporteWebSocket) enviarComprobado(b []byte, comprobar func() error) (bool, error) {
 	t.envioMu.Lock()
 	defer t.envioMu.Unlock()
-	if t.ws.IsUndefined() || t.ws.IsNull() {
-		return net.ErrClosed
+	estado := func() error {
+		select {
+		case <-t.cerrada:
+			return t.error()
+		default:
+		}
+		if t.ws.IsUndefined() || t.ws.IsNull() || t.ws.Get("readyState").Int() != 1 {
+			return net.ErrClosed
+		}
+		return comprobar()
 	}
-	if t.ws.Get("readyState").Int() != 1 {
-		return net.ErrClosed
-	}
-	if err := t.esperarDrenaje(hasta); err != nil {
-		return err
+	if err := t.esperarDrenaje(estado); err != nil {
+		return true, err
 	}
 	arreglo := js.Global().Get("Uint8Array").New(len(b))
 	js.CopyBytesToJS(arreglo, b)
-	return t.enviarSeguro(arreglo)
+	if err := estado(); err != nil {
+		return true, err
+	}
+	return false, t.enviarSeguro(arreglo)
 }
 
 // cabeceraDe copia solo los primeros bytes del ArrayBuffer, para saber de qué
 // flujo era una trama que se descarta sin convertirla entera.
 func (t *transporteWebSocket) cabeceraDe(datos js.Value) []byte {
-	largo := datos.Get("byteLength").Int()
-	if largo > 1024 {
-		largo = 1024
-	}
+	largo := int(min(datos.Get("byteLength").Float(), 1024))
 	arreglo := js.Global().Get("Uint8Array").New(datos.Call("slice", 0, largo))
 	copia := make([]byte, largo)
 	js.CopyBytesToGo(copia, arreglo)
@@ -233,16 +249,15 @@ func (t *transporteWebSocket) cabeceraDe(datos js.Value) []byte {
 // entregarFallo pasa al bucle de lectura el error de un flujo concreto sin
 // cerrar el WebSocket.
 func (t *transporteWebSocket) entregarFallo(err error) {
-	select {
-	case t.fallos <- err:
-	default:
-	}
+	// Un fallo ocupa su posición cronológica; no puede adelantarse ni
+	// perderse ante DATA o CLOSE de mensajes posteriores.
+	t.encolarEvento(eventoTransporteWISP{err: err})
 }
 
 // esperarDrenaje espera a que `bufferedAmount` baje del umbral. En wasm,
 // `time.Sleep` devuelve el control al bucle de eventos de JavaScript, que es
 // quien vacía el búfer del socket; no es una espera activa.
-func (t *transporteWebSocket) esperarDrenaje(hasta time.Time) error {
+func (t *transporteWebSocket) esperarDrenaje(comprobar func() error) error {
 	pendiente := func() (int, bool) {
 		valor := t.ws.Get("bufferedAmount")
 		if valor.IsUndefined() || valor.IsNull() {
@@ -250,7 +265,7 @@ func (t *transporteWebSocket) esperarDrenaje(hasta time.Time) error {
 		}
 		return int(valor.Float()), true
 	}
-	return esperarDrenajeWISP(pendiente, umbralBufferWISP, hasta, time.Now, time.Sleep)
+	return esperarDrenajeComprobadoWISP(pendiente, umbralBufferWISP, comprobar, time.Now, time.Sleep)
 }
 
 // enviarSeguro convierte en error la excepción de JavaScript que lanza `send`
@@ -269,20 +284,28 @@ func (t *transporteWebSocket) Recibir() ([]byte, error) {
 	for {
 		t.colaMu.Lock()
 		if len(t.cola) > 0 {
-			mensaje := t.cola[0]
-			t.cola[0] = nil
+			evento := t.cola[0]
+			t.cola[0] = eventoTransporteWISP{}
 			t.cola = t.cola[1:]
-			t.colaBytes -= len(mensaje)
+			t.bytesCola -= len(evento.mensaje)
+			if len(t.cola) == 0 {
+				t.cola = nil
+			}
 			t.colaMu.Unlock()
-			return mensaje, nil
+			return evento.mensaje, evento.err
 		}
 		t.colaMu.Unlock()
 		select {
 		case <-t.aviso:
-		case err := <-t.fallos:
-			return nil, err
 		case <-t.cerrada:
-			return nil, t.error()
+			// La última trama puede llegar entre el vistazo a la cola y
+			// el cierre. El cierre no adelanta los eventos ya encolados.
+			t.colaMu.Lock()
+			pendientes := len(t.cola) > 0
+			t.colaMu.Unlock()
+			if !pendientes {
+				return nil, t.error()
+			}
 		}
 	}
 }
@@ -297,10 +320,19 @@ func (t *transporteWebSocket) cerrarCon(err error) {
 		t.mu.Lock()
 		t.err = err
 		t.mu.Unlock()
+		t.colaMu.Lock()
 		close(t.cerrada)
+		t.colaMu.Unlock()
 		if !t.ws.IsUndefined() && !t.ws.IsNull() {
 			func() {
 				defer func() { _ = recover() }()
+				for _, nombre := range []string{"onopen", "onmessage", "onclose", "onerror"} {
+					t.ws.Set(nombre, js.Null())
+				}
+				for _, m := range t.manejadores {
+					m.Release()
+				}
+				t.manejadores = nil
 				t.ws.Call("close")
 			}()
 		}

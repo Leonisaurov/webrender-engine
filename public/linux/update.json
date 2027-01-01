@@ -2,11 +2,11 @@
   "schema": 1,
   "platform": "linux",
   "arch": "x86_64",
-  "versionCode": 8,
-  "versionName": "0.1.8",
-  "sourceRevision": "e2bbc636915ae1607c594157855c43df7b7f3286",
-  "size": 1281949,
-  "sha256": "b82b82ba2032b0aff2ed8cd5300f4c354d7b79ae18445e4b4efa811e930d76a3",
-  "url": "https://leonisaurov.github.io/webrender-engine/linux/aurora-linux-x86_64-8.tar.gz",
-  "notes": "Icono de Aurora actualizado al favicon web y migración segura de la integración de escritorio. Conserva las correcciones de navegación, formularios y renderizado L4."
+  "versionCode": 9,
+  "versionName": "0.1.9",
+  "sourceRevision": "e67a040f9f5a32115b4e96f1f0c8edc3fac6bedb",
+  "size": 1293421,
+  "sha256": "8236ecbb75ff0fbab041eda15304621576a1013f7f66073ee7c1092725606734",
+  "url": "https://leonisaurov.github.io/webrender-engine/linux/aurora-linux-x86_64-9.tar.gz",
+  "notes": "Cursor y selección de texto, portapapeles nativo, recarga y formatos de iconos mejorados. Conserva las correcciones de navegación, formularios y renderizado L4."
 }

@@ -1,7 +1,7 @@
 name: Aurora opt-in WISP transport qualification
 on:
   push:
-    branches: [preview/wisp-transport, preview/aurora-wisp-media-integration, preview/ddg-integrated-adaptive-origin-qualification, preview/ddg-arc-control-qualification, preview/wisp-default-relay-qualification, preview/portable-byte-range-integration, preview/wisp-input-contrast-qualification, preview/ddg-media-boundary-qualification, preview/wisp-media-ddg-cumulative-qualification, preview/google-web-intrinsic-break, preview/css-background-integration, preview/js1c-web-generation-qualification, preview/css-js1c-cumulative-qualification, preview/wisp-public-host-mode-qualification, preview/wisp-ua-profile-qualification, preview/wisp-form-post-qualification, preview/guest-color-scheme-qualification, preview/guest-theme-focus-wisp-cumulative, preview/linux-release-feed-qualification, preview/wisp-script-experiment-qualification, preview/wisp-classic-cumulative-qualification, preview/css-compatibility-cumulative, preview/wisp-trusted-http-qualification]
+    branches: [preview/wisp-transport, preview/aurora-wisp-media-integration, preview/ddg-integrated-adaptive-origin-qualification, preview/ddg-arc-control-qualification, preview/wisp-default-relay-qualification, preview/portable-byte-range-integration, preview/wisp-input-contrast-qualification, preview/ddg-media-boundary-qualification, preview/wisp-media-ddg-cumulative-qualification, preview/google-web-intrinsic-break, preview/css-background-integration, preview/js1c-web-generation-qualification, preview/css-js1c-cumulative-qualification, preview/wisp-public-host-mode-qualification, preview/wisp-ua-profile-qualification, preview/wisp-form-post-qualification, preview/guest-color-scheme-qualification, preview/guest-theme-focus-wisp-cumulative, preview/linux-release-feed-qualification, preview/wisp-script-experiment-qualification, preview/wisp-classic-cumulative-qualification, preview/css-compatibility-cumulative, preview/wisp-trusted-http-qualification, preview/wisp-observatory-password-cumulative]
   workflow_dispatch:
 permissions:
   contents: read
@@ -11,6 +11,8 @@ concurrency:
 jobs:
   wisp:
     runs-on: ubuntu-24.04
+    env:
+      GOTOOLCHAIN: local
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -21,10 +23,38 @@ jobs:
           bun-version: '1.4.5'
       - uses: actions/setup-go@v5
         with:
-          go-version: '1.24.0'
+          go-version: '1.27.5'
           cache: false
       - run: bun install --frozen-lockfile
       - run: bun run typecheck
+      - name: Exact maintained toolchain and WISP guard falsification
+        run: |
+          set -euo pipefail
+          test "$(go env GOVERSION)" = go1.27.5
+          mkdir -p artifacts/wisp
+          go version | tee artifacts/wisp/go-version.txt
+          # Verify the old allocation-accounting defect against actual old source
+          # with the same maintained Go (no change to the build environment).
+          baseline="$RUNNER_TEMP/wisp-old"
+          mkdir -p "$baseline"
+          git fetch --no-tags --depth=1 origin b8aa9180275dd070adc9eeeaf9e19aa67d265347
+          git archive b8aa9180275dd070adc9eeeaf9e19aa67d265347 transport/wisp | tar -x -C "$baseline"
+          cp transport/wisp/wisp_retained_memory_test.go "$baseline/transport/wisp/"
+          (cd "$baseline/transport/wisp"; GOOS=js GOARCH=wasm CGO_ENABLED=0 go test -c -o "$RUNNER_TEMP/wisp-old.test.wasm" .)
+          set +e
+          GOMAXPROCS=1 node --liftoff-only --stack-size=8192 "$(go env GOROOT)/lib/wasm/wasm_exec_node.js" "$RUNNER_TEMP/wisp-old.test.wasm" -test.run '^TestWISPCola' -test.v -test.count=1 > artifacts/wisp/retained-baseline.log 2>&1
+          rc=$?
+          set -e
+          test "$rc" != 0
+          grep -F 'presupuesto subcontabilizado' artifacts/wisp/retained-baseline.log
+          grep -F 'sin tope de metadatos' artifacts/wisp/retained-baseline.log
+          (cd transport/wisp; GOOS=js GOARCH=wasm CGO_ENABLED=0 go test -c -o "$RUNNER_TEMP/wisp-current.test.wasm" .)
+          GOMAXPROCS=1 node --liftoff-only --stack-size=8192 "$(go env GOROOT)/lib/wasm/wasm_exec_node.js" "$RUNNER_TEMP/wisp-current.test.wasm" -test.v -test.count=1 | tee artifacts/wisp/transport-guards.log
+      - name: Scan exact WISP WASM client standard-library reachability
+        run: |
+          set -euo pipefail
+          GOBIN="$RUNNER_TEMP/wisp-tools" go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
+          (cd transport/wisp; GOOS=js GOARCH=wasm CGO_ENABLED=0 "$RUNNER_TEMP/wisp-tools/govulncheck" .) | tee artifacts/wisp/govulncheck.log
       - name: Build production sources with original verified CA bundle
         run: |
           echo '69d60370b6d680784c6be5dfbf5065e794d9333042a8af5099712536938b350b  transport/wisp/ca-bundle.pem' | sha256sum -c -

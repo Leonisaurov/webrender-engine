@@ -1,12 +1,14 @@
 name: Raw guest HTTP socket admission qualification
 on:
   push:
-    branches: [preview/css-compatibility-http-timing-probe, preview/linux-release-feed-qualification]
+    branches: [preview/css-compatibility-http-timing-probe, preview/linux-release-feed-qualification, preview/wisp-observatory-password-cumulative]
 permissions:
   contents: read
 jobs:
   qualify:
     runs-on: ubuntu-24.04
+    env:
+      GOTOOLCHAIN: local
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -17,7 +19,7 @@ jobs:
           bun-version: '1.4.5'
       - uses: actions/setup-go@v5
         with:
-          go-version: '1.24.0'
+          go-version: '1.27.5'
           cache: false
       - run: bun install --frozen-lockfile
       - name: Restore source-matched Lua WebAssembly runtime

@@ -14,7 +14,7 @@ import { GradientImage, GradientStop, Matrix2D, Matrix4, IDENTITY4, matrix4Multi
 import { renderSvgElement, renderSvgMaskElement, renderSvgClipPathElement, svgNaturalSize } from '../svg/svgrender';
 import { roundRectPath } from '../svg/svgrender';
 import { applyCanvasFontProperties, applyTextTransform, measureText, fontMetrics, layoutLines, segmentText, tabularDigitAdvance, FontStyle, TextBackend } from '../text/metrics';
-import { singleLineTextControl, caretUsable, collapsedCaret, singleLineCaretGeometry, controlFontStyle } from '../text/control-caret';
+import { singleLineTextControl, caretUsable, collapsedCaret, singleLineCaretGeometry, controlFontStyle, controlSelection } from '../text/control-caret';
 import { applyBasicClipPath } from '../css/clip-path';
 import { cssReferenceBaseUrl, resolveSvgCssReference } from '../css/svg-reference';
 import { pageCanvasSurface } from '../graphics/canvas2d';
@@ -3694,8 +3694,23 @@ export class PaintEngine {
       if('direction' in ctx)ctx.direction=cs.get('direction')==='rtl'?'rtl':'ltr';
       const geometry=singleLineCaretGeometry(box,value,this.textBackend);
       (el as any)._caretScrollX=geometry.scroll;
+      const selection=hasFocus&&value?controlSelection(el,value):null;
+      const showCaret=hasFocus&&caretUsable(el)&&collapsedCaret(el)&&(el as any)._caretVisible===true;
+      let top=0,bottom=0;
+      if(selection||showCaret){
+        const metrics=fontMetrics(controlFontStyle(cs),this.textBackend);
+        const caretBaseline=box.contentY+cs.fontSizePx*1.05+(box.contentH-cs.fontSizePx*1.2)/2-1;
+        top=Math.max(box.contentY,caretBaseline-metrics.ascent);
+        bottom=Math.min(box.contentY+box.contentH,caretBaseline+metrics.descent);
+      }
+      let selectionRect:{left:number;right:number}|null=null;
+      if(selection&&bottom>top){
+        const a=geometry.xAt(selection.start),b=geometry.xAt(selection.end);
+        const left=Math.max(geometry.left,Math.min(a,b)),right=Math.min(geometry.right,Math.max(a,b));
+        if(right>left){selectionRect={left,right};ctx.fillStyle=colorToCss(parseColor('Highlight',undefined,cs.usedColorScheme,'color')??cs.color);ctx.fillRect(left,top,right-left,bottom-top);}
+      }
       if(displayed){
-        const text=value||applyTextTransform(displayed,textStyle.textTransform);
+        const text=value?geometry.display:applyTextTransform(displayed,textStyle.textTransform);
         const textGeometry=value?geometry:singleLineCaretGeometry(box,text,this.textBackend,textStyle,true);
         ctx.save();
         const defaultTextColor=(name:string)=>colorToCss(parseColor(name,undefined,cs.usedColorScheme,'color')??cs.color);
@@ -3707,14 +3722,11 @@ export class PaintEngine {
         }
         ctx.fillText(text,textGeometry.textX,textY);
         ctx.restore();
+        if(selectionRect){ctx.save();ctx.beginPath();ctx.rect(selectionRect.left,top,selectionRect.right-selectionRect.left,bottom-top);ctx.clip();ctx.fillStyle=colorToCss(parseColor('HighlightText',undefined,cs.usedColorScheme,'color')??cs.color);ctx.fillText(text,textGeometry.textX,textY);ctx.restore();}
       }
-      if(hasFocus&&caretUsable(el)&&collapsedCaret(el)&&(el as any)._caretVisible===true){
+      if(showCaret){
         const raw=cs.get('caret-color');
         const color=!raw||raw==='auto'||raw==='currentcolor'?cs.color:parseColor(raw,cs.color,cs.usedColorScheme,'color')??cs.color;
-        const metrics=fontMetrics(controlFontStyle(cs),this.textBackend);
-        const caretBaseline=box.contentY+cs.fontSizePx*1.05+(box.contentH-cs.fontSizePx*1.2)/2-1;
-        const top=Math.max(box.contentY,caretBaseline-metrics.ascent);
-        const bottom=Math.min(box.contentY+box.contentH,caretBaseline+metrics.descent);
         ctx.fillStyle=colorToCss(color);
         if(bottom>top)ctx.fillRect(geometry.caretX,top,1,bottom-top);
       }

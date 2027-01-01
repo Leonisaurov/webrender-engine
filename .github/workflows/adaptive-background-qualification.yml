@@ -1,7 +1,7 @@
 name: Adaptive CSS image lifecycle qualification
 on:
   push:
-    branches: [preview/ddg-adaptive-background-baseline, preview/ddg-adaptive-background-qualification, preview/ddg-integrated-adaptive-origin-qualification, preview/ddg-arc-control-qualification, preview/ddg-media-boundary-qualification, preview/wisp-media-ddg-cumulative-qualification, preview/google-web-intrinsic-break, preview/css-background-integration, preview/css-js1c-cumulative-qualification, preview/guest-color-scheme-qualification, preview/guest-theme-focus-wisp-cumulative, preview/linux-release-feed-qualification, preview/css-compatibility-cumulative]
+    branches: [preview/ddg-adaptive-background-baseline, preview/ddg-adaptive-background-qualification, preview/ddg-integrated-adaptive-origin-qualification, preview/ddg-arc-control-qualification, preview/ddg-media-boundary-qualification, preview/wisp-media-ddg-cumulative-qualification, preview/google-web-intrinsic-break, preview/css-background-integration, preview/css-js1c-cumulative-qualification, preview/guest-color-scheme-qualification, preview/guest-theme-focus-wisp-cumulative, preview/linux-release-feed-qualification, preview/css-compatibility-cumulative, preview/wisp-observatory-password-cumulative]
 permissions:
   contents: read
 jobs:
