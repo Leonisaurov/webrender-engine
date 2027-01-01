@@ -10,9 +10,10 @@
 #define NATIVE_MEMO_RETAIN_COUNT 16u
 #define NATIVE_MEMO_METADATA_LIMIT 512u
 typedef struct { int w,h; JsonNode*source; guint hash; } RasterMemoKey;
-typedef struct {RasterMemoKey key;unsigned uses,remaining,commands,relative_depth;guint64 stamp,work;cairo_surface_t*surface;} RasterMemoEntry;
+typedef struct {RasterMemoKey key;unsigned uses,remaining,commands,relative_depth;guint64 stamp,work;gboolean seen;cairo_surface_t*surface;} RasterMemoEntry;
+typedef struct {RasterMemoEntry*entry;JsonNode*node;unsigned end;} RasterMemoOccurrence;
 struct ReplayMemo {
-    GHashTable*entries;guint64 retained,peak,stamp,saved_pixels;unsigned retained_count,hits,evictions,logical_charged;
+    GHashTable*entries;GArray*events;unsigned cursor,active_end,dominated;gboolean disabled;guint64 retained,peak,stamp,saved_pixels;unsigned retained_count,hits,evictions,logical_charged;
 };
 /* No content copies, no cross-frame key lifetime, and no hash-only match.
  * The caller owns every node until the entire replay returns.
@@ -40,12 +41,12 @@ static gboolean memo_json_bounded(JsonNode*n,unsigned depth,unsigned*remaining){
     }
     return TRUE;
 }
-static gboolean memo_record(ReplayMemo*m,JsonNode*child,int w,int h,unsigned commands,unsigned deepest,uint64_t work){
+static gboolean memo_record(ReplayMemo*m,JsonNode*child,int w,int h,unsigned commands,unsigned deepest,uint64_t work,RasterMemoEntry**out){
     RasterMemoKey key=memo_key(child,w,h);RasterMemoEntry*e=g_hash_table_lookup(m->entries,&key);
-    if(e){if(e->commands!=commands||e->relative_depth!=deepest||e->work!=work)return FALSE;e->remaining++;e->uses++;return TRUE;}
+    if(e){if(e->commands!=commands||e->relative_depth!=deepest||e->work!=work)return FALSE;e->remaining++;e->uses++;*out=e;return TRUE;}
     if(g_hash_table_size(m->entries)>=NATIVE_MEMO_METADATA_LIMIT)return FALSE;
     e=g_new0(RasterMemoEntry,1);e->key=key;e->uses=e->remaining=1;e->commands=commands;e->relative_depth=deepest;e->work=work;
-    g_hash_table_insert(m->entries,&e->key,e);return TRUE;
+    g_hash_table_insert(m->entries,&e->key,e);*out=e;return TRUE;
 }
 /* Traverse the same admitted nested image/pattern edges that replay uses.
  * If preflight cannot establish a bounded exact shape, disable memo entirely
@@ -66,11 +67,18 @@ static gboolean memo_collect(ReplayMemo*m,JsonArray*a,unsigned level,unsigned*lo
         if(!JSON_NODE_HOLDS_ARRAY(child)||level>=6||*str(owner,"imageId",""))return FALSE;
         double w=num(owner,eligible?"canvasWidth":"width",0),h=num(owner,eligible?"canvasHeight":"height",0);
         if(w<1||h<1||w>2048||h>2048||floor(w)!=w||floor(h)!=h)return FALSE;
+        unsigned at=m->events->len;
+        if(eligible){if(at>=MAX_COMMANDS)return FALSE;RasterMemoOccurrence pending={NULL,child,0};g_array_append_val(m->events,pending);}
         unsigned before=*logical,child_depth=level+1;uint64_t child_work=0,area=(uint64_t)w*(uint64_t)h;
         if(!memo_collect(m,json_node_get_array(child),level+1,logical,&child_depth,&child_work))return FALSE;
         *work+=area+child_work;
         *deepest=MAX(*deepest,child_depth);
-        if(eligible&&!memo_record(m,child,(int)w,(int)h,*logical-before,child_depth-(level+1),area+child_work))return FALSE;
+        if(eligible){
+            RasterMemoEntry*entry=NULL;
+            if(!memo_record(m,child,(int)w,(int)h,*logical-before,child_depth-(level+1),area+child_work,&entry))return FALSE;
+            RasterMemoOccurrence*event=&g_array_index(m->events,RasterMemoOccurrence,at);
+            event->entry=entry;event->end=m->events->len;
+        }
     }
     return TRUE;
 }
@@ -85,22 +93,51 @@ static void memo_prepare(ReplayMemo*m,JsonArray*root){
     if(!candidate)return;
     unsigned nodes=250000,commands=0,depth=0;uint64_t work=0;
     for(guint i=0;i<json_array_get_length(root);i++)if(!memo_json_bounded(json_array_get_element(root,i),0,&nodes))return;
-    m->entries=g_hash_table_new_full(memo_key_hash,memo_key_equal,NULL,memo_entry_free);
-    if(!memo_collect(m,root,0,&commands,&depth,&work)){g_hash_table_unref(m->entries);m->entries=NULL;return;}
+    m->entries=g_hash_table_new_full(memo_key_hash,memo_key_equal,NULL,memo_entry_free);m->events=g_array_new(FALSE,FALSE,sizeof(RasterMemoOccurrence));
+    if(!memo_collect(m,root,0,&commands,&depth,&work)){g_array_unref(m->events);m->events=NULL;g_hash_table_unref(m->entries);m->entries=NULL;return;}
     GHashTableIter it;gpointer key,value;gboolean repeated=FALSE;g_hash_table_iter_init(&it,m->entries);
     while(g_hash_table_iter_next(&it,&key,&value)){RasterMemoEntry*e=value;if(e->uses>1){repeated=TRUE;break;}}
-    if(!repeated){g_hash_table_unref(m->entries);m->entries=NULL;}
+    if(!repeated){g_array_unref(m->events);m->events=NULL;g_hash_table_unref(m->entries);m->entries=NULL;}
 }
 static RasterMemoEntry* memo_source(ReplayMemo*m,JsonNode*n,int w,int h){
-    if(!m||!m->entries)return NULL;RasterMemoKey key=memo_key(n,w,h);RasterMemoEntry*e=g_hash_table_lookup(m->entries,&key);
-    if(!e||e->uses<2||!e->remaining)return NULL;e->remaining--;return e;
+    if(!m||!m->entries||m->disabled)return NULL;
+    if(m->cursor>=m->events->len){m->disabled=TRUE;return NULL;}
+    RasterMemoOccurrence*v=&g_array_index(m->events,RasterMemoOccurrence,m->cursor);
+    RasterMemoEntry*e=v->entry;
+    /* The prepass and replay share the same immutable parsed node tree.
+     * Pointer identity verifies this exact occurrence, while the prepass
+     * grouped different occurrence nodes using structural equality. */
+    if(v->node!=n||e->key.w!=w||e->key.h!=h||!e->remaining){m->disabled=TRUE;return NULL;}
+    m->cursor++;m->active_end=v->end;e->remaining--;
+    return e->uses>1?e:NULL;
+}
+/* Simulate the *remaining* eligible occurrence traversal with current
+ * retained parent surfaces. A parent hit skips precisely its child
+ * occurrence interval. Any retained source whose future occurrences are
+ * all inside such an interval is redundant; drop it now. If a parent is
+ * later evicted, replay of its subtree uses the ordinary unmodified
+ * allocation/command/depth rules, never an assumed retained descendant.
+ */
+static void memo_prune_dominated(ReplayMemo*m){
+    if(!m->events||m->disabled)return;
+    GHashTableIter it;gpointer k,v;g_hash_table_iter_init(&it,m->entries);
+    while(g_hash_table_iter_next(&it,&k,&v))((RasterMemoEntry*)v)->seen=FALSE;
+    for(unsigned i=m->cursor;i<m->events->len;){
+        RasterMemoOccurrence*occ=&g_array_index(m->events,RasterMemoOccurrence,i);
+        RasterMemoEntry*e=occ->entry;e->seen=TRUE;
+        i=e->surface?occ->end:i+1;
+    }
+    g_hash_table_iter_init(&it,m->entries);
+    while(g_hash_table_iter_next(&it,&k,&v)){RasterMemoEntry*e=v;
+        if(e->surface&&!e->seen){memo_drop(m,e);m->dominated++;}}
 }
 /* A repeated parent can avoid every deep raster it contains. Keep the
  * greatest prospective avoided raw raster allocation, not the most
  * recently created cheap child. No accounting refund on eviction. */
 static uint64_t memo_value(const RasterMemoEntry*e){return e->work*e->remaining;}
 static void memo_store(ReplayMemo*m,RasterMemoEntry*e,cairo_surface_t*s){
-    if(!m||!e||!e->remaining||e->surface)return;
+    if(!m||!e||m->disabled||!e->remaining||e->surface)return;
+    memo_prune_dominated(m);
     uint64_t area=memo_entry_area(e);if(area>NATIVE_MEMO_RETAIN_PIXELS)return;
     uint64_t score=memo_value(e),removable=0;unsigned removable_count=0;
     GHashTableIter it;gpointer key,value;g_hash_table_iter_init(&it,m->entries);
@@ -115,11 +152,21 @@ static void memo_store(ReplayMemo*m,RasterMemoEntry*e,cairo_surface_t*s){
     }
     e->surface=cairo_surface_reference(s);e->stamp=++m->stamp;
     m->retained+=area;m->retained_count++;m->peak=MAX(m->peak,m->retained);
+    memo_prune_dominated(m);
 }
 static cairo_surface_t* memo_take(ReplayMemo*m,RasterMemoEntry*e,unsigned level,unsigned*commands,gboolean*valid){
-    if(!e||!e->surface)return NULL;
+    if(!e||!e->surface||m->disabled)return NULL;
     if(e->commands>*commands||level>=6||level+1+e->relative_depth>6){*valid=FALSE;return NULL;}
     *commands-=e->commands;m->logical_charged+=e->commands;m->hits++;m->saved_pixels+=memo_entry_area(e);e->stamp=++m->stamp;
-    cairo_surface_t*s=cairo_surface_reference(e->surface);if(!e->remaining)memo_drop(m,e);return s;
+    cairo_surface_t*s=cairo_surface_reference(e->surface);if(!e->remaining)memo_drop(m,e);
+    /* A raster hit still charges the complete logical subtree above.
+     * Advance over precisely the actual skipped occurrence interval so
+     * future consumer counts and last-use cleanup remain exact. */
+    while(m->cursor<m->active_end){
+        RasterMemoEntry*q=g_array_index(m->events,RasterMemoOccurrence,m->cursor).entry;m->cursor++;
+        if(q->remaining)q->remaining--;
+        if(!q->remaining)memo_drop(m,q);
+    }
+    return s;
 }
 #endif

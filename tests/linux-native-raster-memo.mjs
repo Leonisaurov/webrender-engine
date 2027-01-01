@@ -24,6 +24,10 @@ let old=run(prior,'repeat-prior',repeat),next=run(candidate,'repeat-candidate',r
 const variants=Array.from({length:6},(_,i)=>image(896,896,paint(896,896,'#'+(0xa12110+i).toString(16)),0,0,128,128));let ev=agree('cache-eviction',[...variants,...variants.slice().reverse()]);assert(ev.stats.evictions>0);
 const expensive=image(896,896,[image(640,640,paint(640,640,'#f13220'),0,0,896,896),image(640,640,paint(640,640,'#2468ab'),0,0,896,896),image(640,640,paint(640,640,'#32dd7e'),0,0,896,896)],0,0,128,128);
 const priority=agree('parent-priority',[expensive,...variants,expensive,...variants.slice().reverse()]);assert(priority.stats.logicalCharged>=6,'expensive nested parent should survive cheap cache pressure');
+const leaf=image(640,640,paint(640,640,'#3388aa'),0,0,896,896);
+const domParent=image(896,896,[leaf],0,0,128,128);
+let dom=agree('dominated-child',[domParent,domParent]);assert(dom.stats.dominated>=1);assert.equal(dom.stats.hits,1);assert.equal(dom.stats.logicalCharged,2);
+let independent=agree('independent-child',[domParent,domParent,leaf]);assert.equal(independent.stats.dominated,0);assert.equal(independent.stats.hits,2);assert.equal(independent.stats.logicalCharged,3);
 const many=Array.from({length:17},(_,i)=>image(1024,1024,paint(1024,1024,'#'+(0xbba100+i).toString(16)),0,0,128,128));
 const overcommands=Array.from({length:11},()=>image(4,4,Array.from({length:1000},(_,i)=>({op:i%2?'restore':'save'})),0,0,4,4));
 const underflow=[image(8,8,[{op:'restore'}]),image(8,8,[{op:'restore'}])];

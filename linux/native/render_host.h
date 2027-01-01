@@ -349,8 +349,8 @@ static gboolean replay(cairo_t *cr,JsonArray *a,Host *host){
     unsigned commands=MAX_COMMANDS;uint64_t pixels=16u*1024u*1024u;host->blur_work_remaining=16u*1024u*1024u;
     ReplayMemo memo={0};memo_prepare(&memo,a);host->replay_memo=&memo;
     gboolean ok=replay_level(cr,a,host,0,&commands,&pixels);host->replay_memo=NULL;
-    if(g_getenv("AURORA_NATIVE_REPLAY_DIAGNOSTICS"))fprintf(stderr,"NATIVE_REPLAY_MEMO hits=%u savedPixels=%llu peakRetainedPixels=%llu evictions=%u logicalCharged=%u pixelsRemaining=%llu blurWorkRemaining=%llu success=%d\n",memo.hits,(unsigned long long)memo.saved_pixels,(unsigned long long)memo.peak,memo.evictions,memo.logical_charged,(unsigned long long)pixels,(unsigned long long)host->blur_work_remaining,ok);
-    if(memo.entries)g_hash_table_unref(memo.entries);return ok;
+    if(g_getenv("AURORA_NATIVE_REPLAY_DIAGNOSTICS"))fprintf(stderr,"NATIVE_REPLAY_MEMO hits=%u savedPixels=%llu peakRetainedPixels=%llu evictions=%u dominated=%u logicalCharged=%u pixelsRemaining=%llu blurWorkRemaining=%llu success=%d\n",memo.hits,(unsigned long long)memo.saved_pixels,(unsigned long long)memo.peak,memo.evictions,memo.dominated,memo.logical_charged,(unsigned long long)pixels,(unsigned long long)host->blur_work_remaining,ok);
+    if(memo.events)g_array_unref(memo.events);if(memo.entries)g_hash_table_unref(memo.entries);return ok;
 }
 static gboolean read_bounded(const char*name,char**data,gsize*len,gsize max){
     GStatBuf st;if(g_stat(name,&st)||st.st_size<0||(gsize)st.st_size>max||!g_file_get_contents(name,data,len,NULL)||*len>max){fprintf(stderr,"Cannot read bounded input %s\n",name);return FALSE;}return TRUE;
