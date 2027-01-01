@@ -654,8 +654,16 @@ public final class AuroraLabInstrumentation extends Instrumentation {
     private void requireNativeHttpError(Activity owner,int status){
         waitForUi("Native visible HTTP "+status,()->{
             TextView v=view(owner,"Aurora status",TextView.class);
-            return v!=null&&v.isShown()&&v.getText().toString().contains("HTTP "+status);
+            Object tab=reflectedField(owner,"activeTab");
+            String diagnostic=tab==null?"":String.valueOf(reflectedField(tab,"status"));
+            // Old summary truncation is characterized separately. The new
+            // candidate must keep the authoritative HTTP code visible.
+            return v!=null&&v.isShown()&&v.isClickable()&&diagnostic.contains("HTTP "+status+" al cargar")
+                    &&("navigation-baseline".equals(suite)||v.getText().toString().contains("HTTP "+status));
         });
+        final String[] report={""};
+        onMainBounded(()->report[0]="compact="+view(owner,"Aurora status",TextView.class).getText()+" full="+reflectedField(reflectedField(owner,"activeTab"),"status"));
+        phase("NAVIGATION_HTTP_ERROR_"+status+" "+report[0].substring(0,Math.min(1200,report[0].length())));
     }
     private void runNavigationSuite(boolean baseline){
         Bundle result=new Bundle();Activity owner=null;int resultCode=Activity.RESULT_CANCELED;
@@ -726,6 +734,9 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                     if(liveStatus.startsWith("Aurora rendered")||liveStatus.startsWith("Navigation failed:"))break;
                     SystemClock.sleep(250);
                 }
+                final String[] liveDiagnostic={""};
+                onMainBounded(()->liveDiagnostic[0]=String.valueOf(reflectedField(reflectedField(activity,"activeTab"),"status")));
+                phase("MODERN_DDG_SINGLE_DIAGNOSTIC "+liveDiagnostic[0].substring(0,Math.min(1500,liveDiagnostic[0].length())));
                 String liveText=surfaceText(surface);
                 phase("MODERN_DDG_SINGLE_VISIT status="+liveStatus.substring(0,Math.min(1000,liveStatus.length()))+" visibleDisplayText="+liveText.substring(0,Math.min(350,liveText.length())));
                 checkDarkAppearance(owner,null,"navigation-modern-ddg");
