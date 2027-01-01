@@ -1,7 +1,7 @@
 name: Linux native Aurora prototype
 on:
   push:
-    branches: [preview/linux-native-prototype, preview/linux-native-resize-qualification, preview/linux-native-graphics-qualification, diagnostic/linux-buildtime-quickjs-full, preview/linux-v14-bytecode-qualification]
+    branches: [preview/linux-native-prototype, preview/linux-native-resize-qualification, preview/linux-native-graphics-qualification, diagnostic/linux-buildtime-quickjs-full, preview/linux-v14-bytecode-qualification, preview/linux-v15-devtools-qualification]
   workflow_dispatch:
 permissions:
   contents: read
@@ -10,7 +10,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
-      AURORA_NATIVE_BUNDLE_MODE: ${{ github.ref_name == 'diagnostic/linux-buildtime-quickjs-full' && 'bytecode' || (github.ref_name == 'preview/linux-v14-bytecode-qualification' && 'auto' || 'source') }}
+      AURORA_NATIVE_BUNDLE_MODE: ${{ github.ref_name == 'diagnostic/linux-buildtime-quickjs-full' && 'bytecode' || ((github.ref_name == 'preview/linux-v14-bytecode-qualification' || github.ref_name == 'preview/linux-v15-devtools-qualification') && 'auto' || 'source') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -58,7 +58,7 @@ jobs:
           test "$arc_rc" != 0
           grep -m1 "signed arc center flags" /tmp/aurora-arc-baseline.log
       - run: |
-          AURORA_LINUX_EMBED_BUNDLE="${{ (github.ref_name == 'diagnostic/linux-buildtime-quickjs-full' || github.ref_name == 'preview/linux-v14-bytecode-qualification') && '1' || '0' }}" AURORA_LINUX_UPDATE_TEST=1 QUICKJS_NG_SOURCE_DIR="$PWD/quickjs-source" bash scripts/build-linux-native.sh
+          AURORA_LINUX_EMBED_BUNDLE="${{ (github.ref_name == 'diagnostic/linux-buildtime-quickjs-full' || github.ref_name == 'preview/linux-v14-bytecode-qualification' || github.ref_name == 'preview/linux-v15-devtools-qualification') && '1' || '0' }}" AURORA_LINUX_UPDATE_TEST=1 QUICKJS_NG_SOURCE_DIR="$PWD/quickjs-source" bash scripts/build-linux-native.sh
       - run: |
           set -euxo pipefail
           out=artifacts/aurora-linux
@@ -75,6 +75,17 @@ jobs:
           printf '%s\n' "$GITHUB_SHA" > "$out/SOURCE_SHA"
           "$out/aurora-browser" --version | tee "$out/browser-version.txt"
           grep -q "source=$GITHUB_SHA$" "$out/browser-version.txt"
+      - name: Qualify native DevTools and failed-page console
+        if: github.ref_name == 'preview/linux-v15-devtools-qualification'
+        run: |
+          set -euxo pipefail
+          out=artifacts/aurora-linux
+          GDK_BACKEND=x11 xvfb-run -a -s '-screen 0 1024x768x24' /usr/bin/python3 tests/linux-native-devtools.py "$out/aurora-browser" "$out/aurora-engine.js" "$out/devtools"
+          test -s "$out/devtools/report.json"
+          GDK_BACKEND=x11 xvfb-run -a -s '-screen 0 1024x768x24' /usr/bin/python3 tests/linux-github-errors.py "$out/aurora-browser" "$out/aurora-engine.js" "$out/github-errors"
+          grep -q 'DEVTOOLS_NO_DOCUMENT browser_diagnostic=1' "$out/github-errors/fixture.log"
+          grep -q 'DEVTOOLS_NO_DOCUMENT browser_diagnostic=1' "$out/github-errors/renderer.log"
+          ! grep -q DO_NOT_LEAK_TEST_TOKEN "$out/github-errors/renderer.log"
       - name: Qualify actual Linux updater GTK startup and trusted manifest boundary
         run: |
           set -euxo pipefail
@@ -94,20 +105,20 @@ jobs:
           out=artifacts/aurora-linux
           GDK_BACKEND=x11 xvfb-run -a -s '-screen 0 1024x768x24' /usr/bin/python3 tests/linux-native-tab-metadata.py "$out/aurora-browser" "$out/aurora-engine.js" "$out/tab-metadata-tests" | tee "$out/tab-metadata-results.log"
           test -s "$out/tab-metadata-tests/tab-metadata-results.json"
-      - name: Qualify actual managed download install restart rollback from exact L13
+      - name: Qualify actual managed download install restart rollback from exact L14
         run: |
           set -euxo pipefail
           out="$PWD/artifacts/aurora-linux"
-          old=6d4f211f08fbd4fe6be56576951de24225e1f506
+          old=c41be2d52c647e1109c171d109e0822251f208a5
           if ! git cat-file -e "$old^{commit}"; then git fetch --no-tags --depth=1 origin "$old"; fi
-          oldtree="$RUNNER_TEMP/aurora-l13-source"
+          oldtree="$RUNNER_TEMP/aurora-l14-source"
           git worktree add --detach "$oldtree" "$old"
           ln -s "$PWD/node_modules" "$oldtree/node_modules"
-          AURORA_LINUX_OUT="$out/l13-reference" AURORA_LINUX_UPDATE_TEST=1 QUICKJS_NG_SOURCE_DIR="$PWD/quickjs-source" bash "$oldtree/scripts/build-linux-native.sh"
-          "$out/l13-reference/aurora-browser-update-test" --version | grep "versionCode=13.*source=$old"
-          GDK_BACKEND=x11 xvfb-run -a /usr/bin/python3 tests/linux-native-managed-update.py "$out/l13-reference/aurora-browser-update-test" "$out/l13-reference/aurora-engine.js" "$out/aurora-browser-update-test" "$out/aurora-engine.js" "$out/managed-tests" "$old" "$GITHUB_SHA" | tee "$out/managed-results.log"
+          AURORA_LINUX_OUT="$out/l14-reference" AURORA_LINUX_EMBED_BUNDLE=1 AURORA_LINUX_UPDATE_TEST=1 QUICKJS_NG_SOURCE_DIR="$PWD/quickjs-source" bash "$oldtree/scripts/build-linux-native.sh"
+          "$out/l14-reference/aurora-browser-update-test" --version | grep "versionCode=14.*source=$old"
+          GDK_BACKEND=x11 xvfb-run -a /usr/bin/python3 tests/linux-native-managed-update.py "$out/l14-reference/aurora-browser-update-test" "$out/l14-reference/aurora-engine.js" "$out/aurora-browser-update-test" "$out/aurora-engine.js" "$out/managed-tests" "$old" "$GITHUB_SHA" | tee "$out/managed-results.log"
           test -s "$out/managed-tests/managed-results.json"
-      - name: Qualify direct managed L8 to L14 upgrade and rollback (skip L9–L13)
+      - name: Qualify direct managed L8 to L15 upgrade and rollback (skip L9–L14)
         run: |
           set -euxo pipefail
           out="$PWD/artifacts/aurora-linux"
@@ -118,7 +129,7 @@ jobs:
           ln -s "$PWD/node_modules" "$oldtree/node_modules"
           AURORA_LINUX_OUT="$out/l8-direct-reference" AURORA_LINUX_UPDATE_TEST=1 QUICKJS_NG_SOURCE_DIR="$PWD/quickjs-source" bash "$oldtree/scripts/build-linux-native.sh"
           "$out/l8-direct-reference/aurora-browser-update-test" --version | grep "versionCode=8.*source=$old"
-          GDK_BACKEND=x11 xvfb-run -a /usr/bin/python3 tests/linux-native-managed-update.py "$out/l8-direct-reference/aurora-browser-update-test" "$out/l8-direct-reference/aurora-engine.js" "$out/aurora-browser-update-test" "$out/aurora-engine.js" "$out/managed-direct-tests" "$old" "$GITHUB_SHA" --l8-direct-to-l14 | tee "$out/managed-direct-results.log"
+          GDK_BACKEND=x11 xvfb-run -a /usr/bin/python3 tests/linux-native-managed-update.py "$out/l8-direct-reference/aurora-browser-update-test" "$out/l8-direct-reference/aurora-engine.js" "$out/aurora-browser-update-test" "$out/aurora-engine.js" "$out/managed-direct-tests" "$old" "$GITHUB_SHA" --l8-direct-to-l15 | tee "$out/managed-direct-results.log"
           test -s "$out/managed-direct-tests/managed-results.json"
       - name: Verify live Pages favicon and qualify authentic L7 to L8 desktop migration
         run: |
@@ -361,7 +372,7 @@ jobs:
           package="$(find "$RUNNER_TEMP/aurora-linux-extracted" -mindepth 1 -maxdepth 1 -type d -print)"
           (cd "$package" && sha256sum -c SHA256SUMS && ./run.sh --version) | tee "$out/packaged-version.log"
           grep -q "source=$GITHUB_SHA$" "$out/packaged-version.log"
-          if [ "$GITHUB_REF_NAME" = preview/linux-v14-bytecode-qualification ]; then
+          if [ "$GITHUB_REF_NAME" = preview/linux-v14-bytecode-qualification ] || [ "$GITHUB_REF_NAME" = preview/linux-v15-devtools-qualification ]; then
             python3 -m http.server 8766 --bind 127.0.0.1 --directory linux/native >"$out/packaged-http.log" 2>&1 &
             server=$!; trap 'kill "$server" 2>/dev/null || true' EXIT
             for i in $(seq 1 50); do curl -fsS http://127.0.0.1:8766/fixture.html >/dev/null && break; sleep .1; done
@@ -390,6 +401,11 @@ jobs:
         with:
           name: aurora-linux-native
           path: |
+            artifacts/aurora-linux/devtools/*.png
+            artifacts/aurora-linux/devtools/browser.log
+            artifacts/aurora-linux/devtools/report.json
+            artifacts/aurora-linux/github-errors/*.png
+            artifacts/aurora-linux/github-errors/*.log
             artifacts/aurora-linux/aurora-linux
             artifacts/aurora-linux/aurora-browser
             artifacts/aurora-linux/browser-version.txt
