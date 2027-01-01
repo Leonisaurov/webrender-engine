@@ -21,4 +21,7 @@
     <instrumentation
         android:name="com.aurora.runtime.smoketest.PortableHttpMediaInstrumentation"
         android:targetPackage="dev.aurora.browser" />
+    <instrumentation
+        android:name="com.aurora.runtime.smoketest.PortableBrowserMediaInstrumentation"
+        android:targetPackage="dev.aurora.browser" />
 </manifest>

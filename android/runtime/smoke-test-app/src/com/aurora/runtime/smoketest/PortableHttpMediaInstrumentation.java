@@ -28,7 +28,7 @@ public final class PortableHttpMediaInstrumentation extends Instrumentation {
         }
     }
     private static JSONObject eval(NativeQuickJsRuntime rt,String s)throws Exception{return new JSONObject(rt.evaluate(s,"native-http-media.js",3000));}
-    private static final class Indexed {
+    static final class Indexed {
         final NativeQuickJsRuntime rt;final NativeIndexedMediaHttp transport;final JSONObject index;final JSONArray segments;final String raw;
         final long endTick,durationUs;final byte[] init;
         final Map<Integer,String> verifiedHashes=new HashMap<>();
