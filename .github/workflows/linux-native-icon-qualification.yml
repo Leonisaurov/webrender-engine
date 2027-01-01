@@ -1,0 +1,92 @@
+name: Native Linux icon formats and bounded surface cache
+on:
+  push:
+    branches: [preview/linux-native-icon-qualification, preview/linux-native-prototype]
+permissions:
+  contents: read
+jobs:
+  icons:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: quickjs-ng/quickjs
+          ref: 6ec23107805f2bec02cd06d70eceee037c6095b9
+          path: quickjs-source
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: "1.4.5"
+      - name: Build exact L7 baseline and scoped candidate
+        id: build
+        run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends cmake build-essential pkg-config libgtk-4-dev libgdk-pixbuf-2.0-dev libarchive-dev libjson-glib-dev libpango1.0-dev xvfb xauth python3-pil fonts-dejavu-core libcurl4-openssl-dev xdotool weston openssl imagemagick desktop-file-utils gtk-update-icon-cache
+          bun install --frozen-lockfile
+          npm run typecheck
+          out="$PWD/artifacts/native-icons"
+          old=6d2e60d1d034c2198858fa71a8d454d134476fe4
+          oldtree="$RUNNER_TEMP/aurora-l7-icon-baseline"
+          git worktree add --detach "$oldtree" "$old"
+          test "$(git -C "$oldtree" rev-parse HEAD)" = "$old"
+          ln -s "$PWD/node_modules" "$oldtree/node_modules"
+          AURORA_LINUX_OUT="$out/old-bin" QUICKJS_NG_SOURCE_DIR="$PWD/quickjs-source" bash "$oldtree/scripts/build-linux-native.sh"
+          AURORA_LINUX_OUT="$out/candidate-bin" QUICKJS_NG_SOURCE_DIR="$PWD/quickjs-source" bash scripts/build-linux-native.sh
+          "$out/old-bin/aurora-browser" --version | grep "source=$old"
+          "$out/candidate-bin/aurora-browser" --version | grep "source=$GITHUB_SHA"
+      - name: Actual native X11 old and new loopback icon tests
+        run: |
+          set -euxo pipefail
+          out=artifacts/native-icons
+          GDK_BACKEND=x11 xvfb-run -a /usr/bin/python3 tests/linux-native-favicons.py "$out/old-bin/aurora-browser" "$out/old-bin/aurora-engine.js" "$out/baseline" baseline
+          export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
+          GDK_BACKEND=x11 xvfb-run -a /usr/bin/python3 tests/linux-native-favicons.py "$out/candidate-bin/aurora-browser" "$out/candidate-bin/aurora-engine.js" "$out/candidate" candidate --reference
+      - name: Actual native loopback GTK Wayland icon regressions
+        run: |
+          set -euxo pipefail
+          out=artifacts/native-icons
+          mkdir -p "$RUNNER_TEMP/aurora-icon-wayland"
+          chmod 700 "$RUNNER_TEMP/aurora-icon-wayland"
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP/aurora-icon-wayland"
+          mkdir -p "$out/wayland"
+          weston --backend=headless-backend.so --socket=aurora-icon-test --idle-time=0 --log="$PWD/$out/wayland/weston.log" &
+          compositor=$!
+          trap 'kill "$compositor" 2>/dev/null || true' EXIT
+          for i in $(seq 1 100); do test -S "$XDG_RUNTIME_DIR/aurora-icon-test" && break; sleep .1; done
+          test -S "$XDG_RUNTIME_DIR/aurora-icon-test"
+          # Use GTK's real CPU Cairo renderer in hosted headless Wayland;
+          # auto Vulkan/Zink may lack a driver and fail widget capture.
+          GSK_RENDERER=cairo LIBGL_ALWAYS_SOFTWARE=1 GDK_BACKEND=wayland WAYLAND_DISPLAY=aurora-icon-test /usr/bin/python3 tests/linux-native-favicons.py "$out/candidate-bin/aurora-browser" "$out/candidate-bin/aurora-engine.js" "$out/wayland" candidate
+      - name: Requalify existing native paint, input, transport and adaptive lifecycle
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          set -euxo pipefail
+          out=artifacts/native-icons
+          "$out/candidate-bin/aurora-linux" "$out/candidate-bin/aurora-engine.js" linux/native/fixture.html 420 300 "$out/l0.png" --headless
+          /usr/bin/python3 tests/linux-native-fixture.py "$out/l0.png"
+          GDK_BACKEND=x11 xvfb-run -a /usr/bin/python3 tests/linux-native-browser.py "$out/candidate-bin/aurora-browser" "$out/candidate-bin/aurora-engine.js" "$out/regular"
+          GDK_BACKEND=x11 xvfb-run -a /usr/bin/python3 tests/linux-native-transport.py "$out/candidate-bin/aurora-browser" "$out/candidate-bin/aurora-engine.js" "$out/transport"
+          GDK_BACKEND=x11 xvfb-run -a /usr/bin/python3 tests/linux-native-adaptive.py "$out/candidate-bin/aurora-browser" "$out/candidate-bin/aurora-engine.js" "$out/adaptive"
+          ldd "$out/candidate-bin/aurora-browser" | tee "$out/dependencies.txt"
+          ! grep -Ei 'webkit|chromium|jvm|electron|gecko' "$out/dependencies.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-linux-icon-qualification
+          path: |
+            artifacts/native-icons/baseline
+            artifacts/native-icons/candidate
+            artifacts/native-icons/wayland
+            artifacts/native-icons/regular
+            artifacts/native-icons/transport
+            artifacts/native-icons/adaptive
+            artifacts/native-icons/l0.png
+            artifacts/native-icons/dependencies.txt
+          if-no-files-found: warn

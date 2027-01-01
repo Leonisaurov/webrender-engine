@@ -27,7 +27,7 @@ def main():
     p=argparse.ArgumentParser()
     p.add_argument('artifact_dir',type=Path)
     p.add_argument('output_dir',type=Path)
-    p.add_argument('--notes',default='Icono de Aurora actualizado al favicon web y migración segura de la integración de escritorio. Conserva las correcciones de navegación, formularios y renderizado L4.')
+    p.add_argument('--notes',default='Cursor y selección de texto, portapapeles nativo, recarga y formatos de iconos mejorados. Conserva las correcciones de navegación, formularios y renderizado L4.')
     p.add_argument('--previous-manifest',type=Path)
     a=p.parse_args()
     if not (1<=CODE<=2147483647 and re.fullmatch(r'\d+\.\d+\.\d+',NAME)):raise SystemExit('Invalid version header')

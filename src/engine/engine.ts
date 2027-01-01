@@ -20,6 +20,7 @@ import { findScrollAnchor, scrollAnchorDelta } from './layout/scroll-anchoring';
 import { PaintEngine } from './paint/painter';
 import { canvasDamageRects, simpleDamageTree } from './graphics/damage';
 import { InputController } from './events/input';
+import { caretUsable, collapsedCaret } from './text/control-caret';
 import { EngineEvent, dispatchEvent } from './events/events';
 import { ResourceLoader } from './resources/resources';
 import { collectAdaptiveBackgroundUrls, reconcileAdaptiveBackgrounds } from './resources/adaptive-backgrounds';
@@ -534,6 +535,8 @@ export class RenderEngine {
   input: InputController | null = null;
   events: InputController | null = null;
   focusedElement: Element | null = null;
+  private caretBlinkTimer: number | null = null;
+  private caretBlinkTarget: Element | null = null;
   inspectMode = false;
   highlightElement: Element | null = null;
   currentUrl = 'about:blank';
@@ -941,6 +944,7 @@ export class RenderEngine {
     this.rootLastScrollDirection = 'none';
     this.lastScrollStateQuerySignature = null;
     this.consoleEntries = [];
+    this.stopCaretBlink();
     this.focusedElement = null;
     this.selectionPaintRange = null;
     this.animationEngine.clearAll();
@@ -3038,7 +3042,8 @@ export class RenderEngine {
   // Foco
   // -----------------------------------------------------------------------
   requestFocus(el: Element | null) {
-    if (this.focusedElement === el) return;
+    if (this.focusedElement === el) {this.resetCaretBlink();return;}
+    this.stopCaretBlink();
     const old = this.focusedElement;
     if (old) {
       old._state.focus = false;
@@ -3073,6 +3078,40 @@ export class RenderEngine {
     this.dirtyLayout = true;
     this.ensureLoop();
     this.requestPaint();
+    this.resetCaretBlink();
+  }
+
+  /** Paint only the clipped control content at the blink cadence where damage
+   * clipping is safe. Existing complex scenes retain their full-paint fallback. */
+  stopCaretBlink() {
+    if(this.caretBlinkTimer!==null)this.clearTimer(this.caretBlinkTimer);
+    this.caretBlinkTimer=null;
+    const target=this.caretBlinkTarget;
+    this.caretBlinkTarget=null;
+    if(target&&(target as any)._caretVisible){
+      (target as any)._caretVisible=false;
+      if(target.ownerDocument===this.document&&target.isConnected)this.requestCanvasPaint(target);
+    }
+  }
+  resetCaretBlink() {
+    this.stopCaretBlink();
+    const target=this.focusedElement;
+    if(!caretUsable(target)||!collapsedCaret(target)||!target.isConnected||target.ownerDocument!==this.document)return;
+    const generation=this.documentGeneration;
+    this.caretBlinkTarget=target;
+    (target as any)._caretVisible=true;
+    this.requestCanvasPaint(target);
+    const blink=()=>{
+      this.caretBlinkTimer=null;
+      if(this.caretBlinkTarget!==target||generation!==this.documentGeneration||this.focusedElement!==target||
+        !caretUsable(target)||!collapsedCaret(target)||!target.isConnected||target.ownerDocument!==this.document){
+        this.stopCaretBlink();return;
+      }
+      (target as any)._caretVisible=!(target as any)._caretVisible;
+      this.requestCanvasPaint(target);
+      this.caretBlinkTimer=this.scheduleTimeout(blink,500);
+    };
+    this.caretBlinkTimer=this.scheduleTimeout(blink,500);
   }
 
   // -----------------------------------------------------------------------
@@ -3259,6 +3298,7 @@ export class RenderEngine {
   }
 
   destroy() {
+    this.stopCaretBlink();
     this.documentGeneration++;
     this.scriptRuntimeInitialization = null;
     this.media.clear();

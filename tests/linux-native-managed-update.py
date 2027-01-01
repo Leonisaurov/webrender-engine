@@ -4,17 +4,17 @@ The local TLS endpoint never contacts public servers or installs system files.""
 import os,sys,ssl,subprocess,time,re,json,threading,tarfile,io,gzip,hashlib,shutil,fcntl,signal
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
-old,nextbin,bundle,out=map(lambda p:Path(p).resolve(),sys.argv[1:5]);source=sys.argv[5]
+old,oldbundle,nextbin,bundle,out=map(lambda p:Path(p).resolve(),sys.argv[1:6]);oldsource,source=sys.argv[6:8]
 out.mkdir(parents=True,exist_ok=True)
 def sha(b):return hashlib.sha256(b).hexdigest()
 def version(p):
     s=subprocess.check_output([str(p),'--version'],text=True).strip()
     m=re.fullmatch(r'Aurora Linux ([\d.]+) versionCode=(\d+) arch=x86_64 source=([a-f0-9]{40})',s)
-    assert m and m[3]==source,s
-    return int(m[2]),m[1]
-code,name=version(old);new,newname=version(nextbin);assert new==code+1
+    assert m,s
+    return int(m[2]),m[1],m[3]
+code,name,actualold=version(old);new,newname,actualnew=version(nextbin);assert new==code+1 and actualold==oldsource and actualnew==source and oldsource!=source
 def package(binary):
-    files={'aurora-browser':binary.read_bytes(),'aurora-engine.js':bundle.read_bytes(),'SOURCE_SHA':(source+'\n').encode(),'README.txt':b'Local managed fixture\n','run.sh':b'#!/bin/sh\nexit 99\n'}
+    files={'aurora-browser':binary.read_bytes(),'aurora-engine.js':(oldbundle if binary==old else bundle).read_bytes(),'SOURCE_SHA':(version(binary)[2]+'\n').encode(),'README.txt':b'Local managed fixture\n','run.sh':b'#!/bin/sh\nexit 99\n'}
     files['SHA256SUMS']=''.join(f'{sha(v)}  {k}\n' for k,v in sorted(files.items())).encode()
     return files
 files=package(nextbin)
@@ -89,7 +89,7 @@ def open_panel(offset=0):
     xd('windowfocus','--sync',window());xd('key','ctrl+shift+u')
 def current(n):
     assert os.readlink(root/'current')==f'releases/{n}'
-    assert version(root/'run.sh')[0]==n
+    assert version(root/'run.sh')==(code,name,oldsource) if n==code else version(root/'run.sh')==(new,newname,source)
 def result(s,offset=0):return wait(r'UPDATE_RESULT state='+s+r' ',offset,70)
 def draw(n,offset=0):
     wait(r'BROWSER_IDENTITY AURORA-LINUX-ID-V1\|'+str(n)+r'\|',offset)
@@ -121,7 +121,7 @@ try:
     xd('windowfocus','--sync',window());xd('key','ctrl+q');time.sleep(.5)
     subprocess.run([str(root/'run.sh'),'--rollback'],check=True);current(code);report['rollback']='verified'
     assert all(x['cookie'] is None and x['authorization'] is None for x in hits)
-    report.update(old=code,new=new,source=source,archiveSha256=sha(valid),archiveBytes=len(valid),hits=hits)
+    report.update(old=code,new=new,oldSource=oldsource,source=source,archiveSha256=sha(valid),archiveBytes=len(valid),hits=hits)
     (out/'managed-results.json').write_text(json.dumps(report,indent=2)+'\n');print('Managed update PASS',json.dumps(report),flush=True)
 finally:
     release.set()

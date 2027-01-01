@@ -37,10 +37,14 @@ import { RenderEngine } from '../../src/engine/engine';
 import type { NativeFormPostRequest } from '../../src/engine/events/input';
 let pendingNativePost: NativeFormPostRequest | null = null;
 let pageTitle = '';
+let activeLinuxEngine: RenderEngine|null=null;
+let pendingCut:{token:string,target:Element,value:string,start:number,end:number}|null=null;
+let cutSequence=0;
 const loadDocument = RenderEngine.prototype.loadDocument;
 RenderEngine.prototype.loadDocument = async function (this: RenderEngine, ...args: Parameters<RenderEngine['loadDocument']>) {
-  pendingNativePost = null;
+  pendingNativePost = null;pendingCut=null;activeLinuxEngine=null;
   await loadDocument.apply(this, args);
+  activeLinuxEngine=this;
   // The carrier exists only in this script-disabled Linux host. It is drained
   // by C after a real native TAP or KEY action; no guest storage or API.
   if (this.input) this.input.nativeFormPost = request => {
@@ -63,3 +67,49 @@ Object.defineProperty(globalThis, '__auroraLinuxTakeFormPost', {value: () => {
   pendingNativePost = null;
   return request ? JSON.stringify(request) : '';
 }, configurable: true});
+
+/* Privileged native host input bridge; captured by C and removed from global
+ * scope. Page JavaScript remains disabled. No Clipboard API is exposed. */
+const hostAction=(action:string,payload=''):string=>{
+  const engine=activeLinuxEngine;
+  if(!engine)return JSON.stringify({ok:false});
+  if(action==='partial')return engine.paintEngine?.stats.partial===true?'1':'0';
+  if(action==='caret')return (engine as any).caretBlinkTimer!==null?'1':'0';
+  if(action==='blur'){pendingCut=null;engine.stopCaretBlink();return '1';}
+  if(action==='focus'){engine.resetCaretBlink();return '1';}
+  const input=engine.input;
+  const target=engine.focusedElement;
+  const supported=!!target&&!target.disabled&&(target.tagName==='textarea'||target.tagName==='input'&&['text','search','url','tel','email','number','password'].includes(target.type));
+  if(action==='is-password')return supported&&target!.tagName==='input'&&target!.type==='password'?'1':'0';
+  if(!supported||!target||!input)return JSON.stringify({ok:false});
+  const value=String(target.value??'');
+  const password=target.tagName==='input'&&target.type==='password';
+  const caret=Math.max(0,Math.min(value.length,Number.isFinite((target as any)._caret)?(target as any)._caret:value.length));
+  const a=(target as any)._selectionStart,z=(target as any)._selectionEnd;
+  const start=Number.isFinite(a)&&Number.isFinite(z)?Math.max(0,Math.min(value.length,Math.min(a,z))):caret;
+  const end=Number.isFinite(a)&&Number.isFinite(z)?Math.max(start,Math.min(value.length,Math.max(a,z))):caret;
+  if(action==='state')return JSON.stringify({editable:!target.readOnly,multiline:target.tagName==='textarea',inputType:target.type,value:password?'':value.slice(0,65536),selectionStart:start,selectionEnd:end,focusedTag:target.tagName,focusedId:target.id||null});
+  if(action==='select'){
+    pendingCut=null;input.setSelection(0,value.length);engine.requestPaint();return JSON.stringify({ok:true,paint:true});
+  }
+  if(action==='copy'||action==='cut-query'){
+    pendingCut=null;
+    if(password||start===end||(action==='cut-query'&&target.readOnly)||end-start>4096)return JSON.stringify({ok:false});
+    const text=value.slice(start,end);
+    if(action==='cut-query'){
+      const token=String(++cutSequence);pendingCut={token,target,value,start,end};return JSON.stringify({ok:true,text,token});
+    }
+    return JSON.stringify({ok:true,text});
+  }
+  if(action==='cut-commit'){
+    const pending=pendingCut;pendingCut=null;
+    if(!pending||payload!==pending.token||target!==pending.target||value!==pending.value||start!==pending.start||end!==pending.end||password||target.readOnly)return JSON.stringify({ok:false});
+    const ok=input.applyHostClipboardEdit('',true);return JSON.stringify({ok,paint:ok});
+  }
+  if(action==='paste'){
+    pendingCut=null;if(target.readOnly||payload.length>4096)return JSON.stringify({ok:false});
+    const ok=input.applyHostClipboardEdit(payload,false);return JSON.stringify({ok,paint:ok});
+  }
+  return JSON.stringify({ok:false});
+};
+Object.defineProperty(globalThis,'__auroraLinuxHostAction',{value:hostAction,configurable:true});

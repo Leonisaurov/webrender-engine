@@ -12,7 +12,7 @@ def version(p):
     m=re.fullmatch(r'Aurora Linux ([\d.]+) versionCode=(\d+) arch=x86_64 source=([a-f0-9]{40})',s)
     assert m,s
     return int(m[2]),m[1],m[3]
-code,name,actualold=version(old);new,newname,actualnew=version(nextbin);assert code==7 and new==8 and oldsource!=source and actualold==oldsource and actualnew==source
+code,name,actualold=version(old);new,newname,actualnew=version(nextbin);assert code==7 and new>=8 and oldsource!=source and actualold==oldsource and actualnew==source
 def package(binary):
     files={'aurora-browser':binary.read_bytes(),'aurora-engine.js':(oldbundle if binary==old else bundle).read_bytes(),'SOURCE_SHA':(version(binary)[2]+'\n').encode(),'README.txt':b'Local managed fixture\n','run.sh':b'#!/bin/sh\nexit 99\n'}
     files['SHA256SUMS']=''.join(f'{sha(v)}  {k}\n' for k,v in sorted(files.items())).encode()

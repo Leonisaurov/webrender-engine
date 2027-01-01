@@ -28,11 +28,12 @@ artifacts/aurora-linux/aurora-browser artifacts/aurora-linux/aurora-engine.js ht
 L1 adds a GTK4 address bar, home/back/forward/reload/stop, native click/wheel/keyboard
 and viewport controls. A dedicated worker owns each QuickJS context. Browser
 controls remain responsive while the bounded HTTP(S) transport executes.
-Only GET HTML (UTF-8), linked CSS, small PNGs and bounded SVG text resources are admitted; native
+Only GET HTML (UTF-8), linked CSS, small PNGs, bounded ICO icons and bounded SVG text resources are admitted; native
 Pango system fonts provide text metrics. SVG bytes are parsed by Aurora’s existing SVG renderer, including CSS background resources through a privileged bounded native image decoder (active SVG and external references refused). Nested offscreen display lists are replayed by Cairo with a six-level recursion cap, shared command limit and 16 Mi-pixel cumulative offscreen budget. Remote fonts, other images,
 animations, downloads, clipboard/IME, page JavaScript/Lua, cookies, credentials,
 and complete browser-grade security are not supported. The native renderer's
 existing Android platform bridge is reused without a second page API runtime.
+ICO image resources (not OS desktop icons) accept validated directory frames with bounded PNG payloads or uncompressed Windows BITMAPINFOHEADER 1/4/8/24/32-bit indexed/RGB DIB payloads. Frame selection uses largest supported area then depth; GdkPixbuf is a platform ICO codec for the bounded 4/8/24/32-bit DIB subset, while PNG and validated one-bit palette/AND mask output use Cairo. No browser engine, site-specific favicon service, or script execution is introduced. Cache admission retains the former 4,194,304 decoded-pixel ceiling across PNG/ICO/SVG, with up to 32 distinct surfaces rather than the previous unconditional four-image limit. Existing HTTP(S) request/byte limits remain unchanged. Unsupported compressed/other ICO DIB variants, standalone JPEG/GIF/WebP/BMP and data: URLs are not claimed. Loopback-native icon fixtures compare original PNG/ICO/SVG colors, transparent masks and budget refusal with independent Chromium reference probes, plus malformed and redirect-policy controls. This is a generic image compatibility fix, not proof that any particular remote site's icon responses are reachable.
 HTTP/HTTPS redirects reject non-web schemes and HTTPS downgrade, and TLS uses
 libcurl system trust. Do not consider this a hardened general-purpose browser.
 A diagnostic directory is optional (fixture testing only; it records page input

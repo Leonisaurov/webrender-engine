@@ -21,7 +21,7 @@
 typedef struct {
     JSRuntime *rt; JSContext *ctx; gint64 deadline; unsigned calls, requested;
     cairo_surface_t *surface;
-    GMainLoop *loop; gboolean drawn;
+    GMainLoop *loop; gboolean drawn,hard_refresh;
     GHashTable *images; gpointer browser; gint *cancel_epoch; gint epoch;
 } Host;
 
