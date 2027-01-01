@@ -312,6 +312,27 @@ export class CanvasRecorder {
   }
 
   toJSON(): string {
+    // Flat lists already contain self-contained command snapshots. Serialize
+    // each command just once while retaining the exact incremental byte and
+    // count limits. Any nested source or pattern uses the unchanged recursive
+    // validation/projection path below.
+    if (this.commands.every(command => !Object.prototype.hasOwnProperty.call(command, '__sourceRecorder')
+        && !Object.prototype.hasOwnProperty.call(command, '__sourceSnapshot') && !command.pattern)) {
+      if (this.commands.length > CanvasRecorder.MAX_COMMANDS) {
+        throw new Error(`Android display list exceeds ${CanvasRecorder.MAX_COMMANDS} commands across layers`);
+      }
+      const parts: string[] = [];
+      let bytes = 2;
+      for (const command of this.commands) {
+        const json = JSON.stringify(command);
+        bytes += (parts.length ? 1 : 0) + CanvasRecorder.utf8ByteLength(json);
+        if (bytes > CanvasRecorder.MAX_SERIALIZED_BYTES) {
+          throw new Error('Android display list exceeds the 1 MiB serialization limit across layers');
+        }
+        parts.push(json);
+      }
+      return '[' + parts.join(',') + ']';
+    }
     this.validateNestedLimits();
     const project = (commands: Array<Record<string, unknown>>): Array<Record<string, unknown>> =>
       commands.map((command) => {
