@@ -7,13 +7,16 @@ plugins:[{name:'scripts-disabled',setup(b){b.onResolve({filter:/^\.\/js\/runtime
 const browser=await pw.chromium.launch();const report={phase,aurora:{},reference:{}};
 const decode=png=>PNG.sync.read(Buffer.from(png.split(',')[1],'base64'));
 const rgba=(p,x,y)=>Array.from(p.data.subarray((y*p.width+x)*4,(y*p.width+x)*4+4));
-const ring=(a,b,top)=>{let exact=0,blue=0,red=0;const row=[];
+const ring=(a,b,top)=>{let exact=0,blue=0,red=0,contentChangedPixels=0;const row=[];
  for(let y=top-7;y<top+43;y++)for(let x=33;x<207;x++){
-  if(x>=48&&x<192&&y>=top+8&&y<top+28)continue;const before=rgba(a,x,y),after=rgba(b,x,y);if(before.some((v,i)=>v!==after[i]))exact++;
+  const before=rgba(a,x,y),after=rgba(b,x,y);
+  // The actual content box (border 1px + padding 2px) contains the new caret,
+  // not the focus ring. Keep every border, padding and exterior pixel.
+  if(x>=43&&x<197&&y>=top+3&&y<top+33){if(before.some((v,i)=>v!==after[i]))contentChangedPixels++;continue;}if(before.some((v,i)=>v!==after[i]))exact++;
   const [r,g,bl]=after;if(bl>r+40&&bl>g+15)blue++;if(r>g+50&&r>bl+50)red++;
  }
  for(let x=35;x<205;x++){const [r,g,bl]=rgba(b,x,top-4);row.push(r>g+50&&r>bl+50)}
- return {changedRingPixels:exact,blue,red,dashedTopTransitions:row.slice(1).filter((v,i)=>v!==row[i]).length};
+ return {changedRingPixels:exact,contentChangedPixels,blue,red,dashedTopTransitions:row.slice(1).filter((v,i)=>v!==row[i]).length};
 };
 async function click(page,x,y){await page.send('Input.dispatchMouseEvent',{type:'mousePressed',x,y,button:'left',clickCount:1});await page.send('Input.dispatchMouseEvent',{type:'mouseReleased',x,y,button:'left',clickCount:1});}
 try{
@@ -25,6 +28,11 @@ try{
   await click(aurora,85,top+15);
   await aurora.waitForFunction(id=>window.focusEngine?.focusedElement?.id===id,id,{timeout:10000});
   let actual=await snap(id);
+  if(phase==='candidate'&&(id==='suppress'||id==='zero')){
+    await aurora.waitForFunction(()=>window.focusEngine.focusedElement?._caretVisible===true,null,{timeout:3000});
+    const visible=await aurora.evaluate(()=>{window.focusEngine.flushLayout();window.focusEngine.paint();return window.focusCanvas.toDataURL('image/png')});
+    fs.writeFileSync(path.join(out,'aurora-'+id+'-visible-caret.png'),Buffer.from(visible.split(',')[1],'base64'));actual=decode(visible);
+  }
   const style=await aurora.evaluate(id=>{let e=window.focusEngine.document.getElementById(id),s=e._computedStyle;return {id,focused:window.focusEngine.focusedElement===e,outlineStyle:s.get('outline-style'),outlineWidth:s.get('outline-width'),outlineColor:s.get('outline-color'),outlineOffset:s.get('outline-offset'),box:[e._primaryBox.x,e._primaryBox.y,e._primaryBox.width,e._primaryBox.height]}},id);
   report.aurora[id]={...ring(before,actual,top),...style,defaultAfterBlur:ring(before,actual,105).blue};
   if(id==='default'){
@@ -47,6 +55,6 @@ try{
  assert.ok(a.default.blue>20&&a.defaultKeyboard.blue>20);assert.equal(a.defaultKeyboard.value,'x');assert.equal(a.author.defaultAfterBlur,0);
  assert.ok(a.author.red>20&&a.author.dashedTopTransitions>=2);
  if(phase==='baseline'){assert.ok(a.suppress.changedRingPixels>20&&a.zero.changedRingPixels>20,'baseline must reproduce unconditional ring');}
- else{assert.equal(a.suppress.changedRingPixels,0);assert.equal(a.zero.changedRingPixels,0);assert.equal(a.author.blue,0);assert.equal(a.suppress.outlineStyle,'none');assert.equal(Number.parseFloat(a.zero.outlineWidth),0);assert.equal(a.author.outlineStyle,'dashed');assert.equal(a.author.outlineWidth,'3px');}
+ else{assert.equal(a.suppress.changedRingPixels,0);assert.equal(a.zero.changedRingPixels,0);assert.ok(a.suppress.contentChangedPixels>0&&a.zero.contentChangedPixels>0,'visible empty caret belongs to content, not the outline');assert.equal(a.author.blue,0);assert.equal(a.suppress.outlineStyle,'none');assert.equal(Number.parseFloat(a.zero.outlineWidth),0);assert.equal(a.author.outlineStyle,'dashed');assert.equal(a.author.outlineWidth,'3px');}
  console.log('WEB_FOCUS_PHASE_PASS',phase);
 }finally{await browser.close();server.closeAllConnections?.();await new Promise(r=>server.close(r));fs.writeFileSync(path.join(out,'report.json'),JSON.stringify(report,null,2)+'\n')}
