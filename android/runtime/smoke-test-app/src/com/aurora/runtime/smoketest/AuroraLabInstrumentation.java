@@ -514,26 +514,30 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             lua.setText("local canvas = document:getElementById(\"landscape\")\nlocal ctx = canvas:getContext(\"2d\")\nlocal label = document:getElementById(\"scene-name\")\nlocal palettes = {\n  {\"Amanecer\", \"#F2A77D\", \"#FFD899\", \"#624D78\", \"#293F5C\", \"#F7E2BF\"},\n  {\"Montaña\", \"#8CC7E8\", \"#F8E9B6\", \"#658E9B\", \"#355A59\", \"#DBF4E6\"},\n  {\"Medianoche\", \"#202D57\", \"#CFD9FF\", \"#4B5185\", \"#15293A\", \"#A9C5F4\"}\n}\nlocal scene = 1\nlocal function mountain(color, x, y, peak, right)\n  ctx.fillStyle = color\n  ctx:beginPath()\n  ctx:moveTo(x, 145)\n  ctx:lineTo(peak, y)\n  ctx:lineTo(right, 145)\n  ctx:closePath()\n  ctx:fill()\nend\nlocal function draw()\n  local p = palettes[scene]\n  ctx:clearRect(0, 0, canvas.width, canvas.height)\n  ctx.fillStyle = p[2]\n  ctx:fillRect(0, 0, canvas.width, canvas.height)\n  ctx.fillStyle = p[3]\n  ctx:beginPath()\n  ctx:arc(238, 48, 24, 0, math.pi * 2)\n  ctx:fill()\n  mountain(p[4], -30, 42, 86, 220)\n  mountain(p[4], 154, 63, 268, 370)\n  mountain(p[5], -38, 82, 49, 168)\n  mountain(p[5], 96, 75, 174, 316)\n  ctx.fillStyle = p[5]\n  ctx:fillRect(0, 145, canvas.width, 35)\n  ctx.strokeStyle = p[6]\n  ctx.lineWidth = 2\n  for i = 1, 5 do\n    ctx:beginPath()\n    ctx:moveTo(42 + i * 38, 150 + i)\n    ctx:lineTo(64 + i * 38, 150 + i)\n    ctx:stroke()\n  end\n  ctx.fillStyle = p[6]\n  ctx.font = \"13px sans-serif\"\n  ctx:fillText(p[1], 10, 171)\n  label.textContent = p[1]\nend\nlocal function advance()\n  scene = scene % #palettes + 1\n  draw()\nend\ncanvas:addEventListener(\"click\", function() advance() end)\ndocument:getElementById(\"next-scene\"):addEventListener(\"click\", function() advance() end)\ndraw()");execute.performClick();});
         waitForSurface(surface,"Horizontes",25);
         onMainBounded(view(lab,"Expand preview",Button.class)::performClick);
-        tapVisibleCanvasColor(surface,0xf2a77d);
+        assertVisibleCanvasColor(surface,0xf2a77d);
+        revealRenderedText(surface,"Cambiar paisaje");tapRenderedText(surface,"Cambiar paisaje");
         waitForSurface(surface,"Montaña",15);
-        tapVisibleCanvasColor(surface,0x8cc7e8);
+        assertVisibleCanvasColor(surface,0x8cc7e8);
+        revealRenderedText(surface,"Cambiar paisaje");tapRenderedText(surface,"Cambiar paisaje");
         waitForSurface(surface,"Medianoche",15);
-        tapVisibleCanvasColor(surface,0x202d57);
+        assertVisibleCanvasColor(surface,0x202d57);
+        revealRenderedText(surface,"Cambiar paisaje");tapRenderedText(surface,"Cambiar paisaje");
         waitForSurface(surface,"Amanecer",15);
+        assertVisibleCanvasColor(surface,0xf2a77d);
         phase("AURORA_ANDROID_HORIZONTES_ORIGINAL_OK");
     }
-    private void tapVisibleCanvasColor(View surface,int expected) {
+    private void assertVisibleCanvasColor(View surface,int expected) {
         long deadline=SystemClock.uptimeMillis()+15000;
         while(SystemClock.uptimeMillis()<deadline) {
             Rect bounds=new Rect();onMainBounded(()->setScreenBounds(surface,bounds));
             android.graphics.Bitmap screenshot=getUiAutomation().takeScreenshot();
             if(screenshot!=null){
-                int px=-1,py=-1,count=0;
+                int count=0;
                 for(int y=Math.max(0,bounds.top+4);y<Math.min(bounds.bottom-4,screenshot.getHeight()-4);y+=3)
                     for(int x=Math.max(0,bounds.left+4);x<Math.min(bounds.right-4,screenshot.getWidth()-4);x+=3)
-                        if((screenshot.getPixel(x,y)&0xffffff)==expected){count++;px=x;py=y;}
+                        if((screenshot.getPixel(x,y)&0xffffff)==expected)count++;
                 screenshot.recycle();
-                if(count>30){phase("original-Horizontes-sky:#"+Integer.toHexString(expected)+":pixels="+count);touchScreen(px,py);return;}
+                if(count>30){phase("original-Horizontes-sky:#"+Integer.toHexString(expected)+":pixels="+count);return;}
             }
             SystemClock.sleep(150);
         }
