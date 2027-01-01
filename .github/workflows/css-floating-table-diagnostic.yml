@@ -1,0 +1,120 @@
+name: CSS floating table diagnostic
+
+on:
+  push:
+    branches: [consolidation/css-fidelity-parallel-visual]
+    paths:
+      - '.github/workflows/css-floating-table-diagnostic.yml'
+      - '.github/workflows/css-parallel-visual.yml'
+      - 'tests/css-float-table-intrinsic.mjs'
+      - 'src/engine/layout/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  paired-measurement:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.5'
+      - name: Prepare artifact directory and record identities
+        run: |
+          set -euo pipefail
+          mkdir -p css-float-table-artifacts/pre-fix css-float-table-artifacts/candidate
+          {
+            echo "EVENT_SHA=$GITHUB_SHA"
+            echo "CHECKED_OUT_SHA=$(git rev-parse HEAD)"
+            echo "BRANCH=$GITHUB_REF_NAME"
+            echo "COMMON_FOUNDATION=8fcc3f17b4af3e30f375fb623f7a76d5a68f193a"
+            echo "PRE_FIX_SOURCE=5f5c554678efb74f04c23cd6d4b2a3bcebe83cca"
+            echo "CANDIDATE_SOURCE=$(git rev-parse HEAD)"
+            echo "RUNNER_IMAGE=ubuntu-24.04"
+            echo "NODE_VERSION=$(node --version)"
+            echo "BUN_VERSION=$(bun --version)"
+          } | tee css-float-table-artifacts/workflow-identity.txt
+      - run: bun install --frozen-lockfile
+      - name: Record Chromium identity
+        run: |
+          set -euo pipefail
+          chrome="${CHROMIUM_PATH:-}"
+          if [ -z "$chrome" ]; then
+            for candidate in /usr/bin/chromium-headless-shell /usr/bin/chromium /usr/bin/chromium-browser /usr/bin/google-chrome; do
+              if [ -x "$candidate" ]; then chrome="$candidate"; break; fi
+            done
+          fi
+          test -n "$chrome"
+          "$chrome" --version | tee css-float-table-artifacts/chromium-version.txt
+      - name: Build pinned pre-fix source
+        run: |
+          set -euo pipefail
+          baseline="$RUNNER_TEMP/css-floating-table-baseline"
+          git worktree add --detach "$baseline" 5f5c554678efb74f04c23cd6d4b2a3bcebe83cca
+          ln -s "$GITHUB_WORKSPACE/node_modules" "$baseline/node_modules"
+          npm --prefix "$baseline" run build
+          (
+            cd "$baseline"
+            node scripts/serve.mjs --port 3001 --dir dist > "$GITHUB_WORKSPACE/css-float-table-artifacts/pre-fix/server.log" 2>&1
+          ) &
+          echo "$!" > "$RUNNER_TEMP/css-floating-table-baseline.pid"
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:3001/ >/dev/null; then break; fi
+            sleep 1
+          done
+          curl --fail --silent http://127.0.0.1:3001/ >/dev/null
+      - name: Capture actual selector regression failure on pinned pre-fix source
+        run: |
+          set -euo pipefail
+          set +e
+          BASE_URL=http://127.0.0.1:3001 node tests/css-selector-specificity.mjs 2>&1 | tee css-float-table-artifacts/pre-fix/selector-regression.log
+          status=${PIPESTATUS[0]}
+          set -e
+          echo "PRE_FIX_SELECTOR_EXIT=$status" | tee -a css-float-table-artifacts/pre-fix/selector-regression.log
+          test "$status" -ne 0
+          grep -F "fontSize: '48px'" css-float-table-artifacts/pre-fix/selector-regression.log
+          grep -F "color: 'rgb(255, 0, 0)'" css-float-table-artifacts/pre-fix/selector-regression.log
+      - name: Measure pinned pre-fix floating table behavior
+        run: |
+          set -euo pipefail
+          BASE_URL=http://127.0.0.1:3001 FLOAT_TABLE_OUT=css-float-table-artifacts/pre-fix node tests/css-float-table-intrinsic.mjs | tee css-float-table-artifacts/pre-fix/measurements.log
+          kill "$(cat "$RUNNER_TEMP/css-floating-table-baseline.pid")"
+      - name: Build candidate and start local fixture server
+        run: |
+          set -euo pipefail
+          npm run build
+          node scripts/serve.mjs --port 3000 --dir dist > css-float-table-artifacts/candidate/server.log 2>&1 &
+          echo "$!" > "$RUNNER_TEMP/css-floating-table-candidate.pid"
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:3000/ >/dev/null; then exit 0; fi
+            sleep 1
+          done
+          cat css-float-table-artifacts/candidate/server.log
+          exit 1
+      - name: Verify selector correction and existing layout controls
+        run: |
+          set -euo pipefail
+          BASE_URL=http://127.0.0.1:3000 node tests/css-selector-specificity.mjs | tee css-float-table-artifacts/candidate/selector-regression.log
+          BASE_URL=http://127.0.0.1:3000 npm run test:css-float-layout | tee css-float-table-artifacts/candidate/css-float-layout.log
+          BASE_URL=http://127.0.0.1:3000 npm run test:table-layout-fixed | tee css-float-table-artifacts/candidate/table-layout-fixed.log
+          BASE_URL=http://127.0.0.1:3000 npm run test:intrinsic-inline-size | tee css-float-table-artifacts/candidate/intrinsic-inline-size.log
+          BASE_URL=http://127.0.0.1:3000 npm run test:css-image-color | tee css-float-table-artifacts/candidate/css-image-color.log
+      - name: Measure candidate floating table behavior
+        run: |
+          set -euo pipefail
+          BASE_URL=http://127.0.0.1:3000 FLOAT_TABLE_OUT=css-float-table-artifacts/candidate node tests/css-float-table-intrinsic.mjs | tee css-float-table-artifacts/candidate/measurements.log
+          kill "$(cat "$RUNNER_TEMP/css-floating-table-candidate.pid")"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: css-floating-table-${{ github.sha }}
+          path: css-float-table-artifacts/
+          if-no-files-found: error
+          retention-days: 30
