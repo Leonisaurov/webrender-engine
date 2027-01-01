@@ -1,7 +1,7 @@
 name: Android normal PageLoader media capability qualification
 on:
   push:
-    branches: [preview/android-normal-pageloader-media-qualification]
+    branches: [preview/android-normal-pageloader-media-qualification, preview/android-pageloader-media-worker-qualification]
   workflow_dispatch:
 permissions:
   contents: read
@@ -114,7 +114,7 @@ jobs:
           arch: x86_64
           emulator-options: -no-window -gpu swangle -no-boot-anim -camera-back none
           disable-animations: true
-          script: timeout --foreground 120s bash tests/run-android-portable-media.sh && timeout --foreground 180s bash tests/run-android-rolling-media.sh && timeout --foreground 180s bash tests/run-android-http-media.sh && timeout --foreground 180s bash tests/run-android-browser-media-host.sh && timeout --foreground 180s bash tests/run-android-media-capability.sh && timeout --foreground 180s bash tests/run-android-pageloader-media.sh
+          script: timeout --foreground 120s bash tests/run-android-portable-media.sh && timeout --foreground 180s bash tests/run-android-rolling-media.sh && timeout --foreground 180s bash tests/run-android-http-media.sh && timeout --foreground 180s bash tests/run-android-browser-media-host.sh && timeout --foreground 180s bash tests/run-android-media-capability.sh && timeout --foreground 180s bash tests/run-android-pageloader-media.sh baseline && timeout --foreground 180s bash tests/run-android-pageloader-media.sh worker
       - name: Publish test evidence only (no APKs or keys)
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

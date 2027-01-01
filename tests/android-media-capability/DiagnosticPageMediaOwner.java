@@ -22,6 +22,14 @@ import java.util.concurrent.atomic.AtomicReference;
  * PageLoader generation changes. */
 public final class DiagnosticPageMediaOwner {
     public static volatile boolean ENABLED=false;
+    public static volatile boolean WORKER=false;
+    private volatile java.util.concurrent.ThreadPoolExecutor worker;
+    private volatile Thread mediaThread;
+    private volatile boolean workerBusy,workerStopping;
+    private volatile Batch completed;
+    private volatile int batches,queuePeak,replyPeak,workerStarts,workerStops;
+    private volatile long workerMaxMs;
+    private static final class Batch {final long generation;final java.util.ArrayList<JSONObject> replies=new java.util.ArrayList<>();Throwable failure;boolean dispose;Batch(long g){generation=g;}void add(JSONObject s){if(replies.size()>=17)throw new IllegalStateException("worker reply budget");replies.add(s);}}
     public static final String PAGE="http://127.0.0.1:4187/media/browser-player.html";
     private final Context context;private final AuroraSurfaceView view;private final Runnable tickRequest;
     private final Handler main=new Handler(Looper.getMainLooper());
@@ -42,11 +50,19 @@ public final class DiagnosticPageMediaOwner {
     boolean owns(long generation){return ENABLED&&active==generation;}
     private void alive(long generation){if(!owns(generation))throw new java.util.concurrent.CancellationException("stale PageLoader media generation");}
     void invalidate(String why){
-        active=-1;activatedReady=false;partialPending=false;closedReason=why;NativeIndexedMediaHttp h=http;if(h!=null){h.cancelGeneration();canceled=h.canceled;}
+        active=-1;activatedReady=false;partialPending=false;closedReason=why;NativeIndexedMediaHttp h=http;if(h!=null){h.close();canceled=h.canceled;}
         main.removeCallbacks(tickRequest);DiagnosticMediaFrameRegistry r=registry;registry=null;
         if(r!=null){Runnable close=()->{nativeResolved=Math.max(nativeResolved,r.resolved());nativeRejected=Math.max(nativeRejected,r.rejected());registryPeak=Math.max(registryPeak,r.peak());r.close();held=0;if(registry==null)view.setDiagnosticMediaRegistry(null);};if(Looper.myLooper()==Looper.getMainLooper())close.run();else main.post(close);}
     }
     void cleanup(){
+        java.util.concurrent.ThreadPoolExecutor w=worker;
+        if(w==null){cleanupMedia();return;}
+        if(workerStopping)return;
+        workerStopping=true;completed=null;
+        w.execute(()->{try{cleanupMedia();}catch(Throwable e){error=e.toString();}finally{workerBusy=false;completed=null;workerStops++;}});
+        queuePeak=Math.max(queuePeak,w.getQueue().size());w.shutdown();
+    }
+    private void cleanupMedia(){
         if(player!=null){player.close();require(player.released(),"PageLoader native decoder/audio cleanup");player=null;}
         if(http!=null){canceled=Math.max(canceled,http.canceled);http.close();http=null;}
         if(demux!=null){demux.close();demux=null;}index=null;ticket=null;wanted=false;frameHandle=null;released=true;state="disposed";
@@ -60,7 +76,11 @@ public final class DiagnosticPageMediaOwner {
     }
     private static String evaluate(NativeQuickJsRuntime r,String source)throws Exception{return r.evaluateAwaitingPromise(source,"page-loader-media-probe.js",3000);}
     void activate(NativeQuickJsRuntime render,long generation,String url)throws Exception{
-        if(!ENABLED||!PAGE.equals(url))return;active=generation;everActivated=true;activatedReady=false;released=false;seek=1;state="idle";closedReason="";error="";
+        if(!ENABLED||!PAGE.equals(url))return;
+        if(worker!=null){require(worker.isTerminated(),"prior document worker is still retiring");worker=null;}
+        workerStopping=false;workerBusy=false;completed=null;
+        if(WORKER){worker=new java.util.concurrent.ThreadPoolExecutor(1,1,0,TimeUnit.MILLISECONDS,new java.util.concurrent.ArrayBlockingQueue<>(1),r->{Thread t=new Thread(r,"AuroraMediaDocumentWorker");mediaThread=t;workerStarts++;return t;});}
+        active=generation;everActivated=true;activatedReady=false;released=false;seek=1;state="idle";closedReason="";error="";
         JSONObject info=new JSONObject(evaluate(render,"__auroraMediaProbeEnsure()"));require(info.getString("tag").equals("video")&&info.getInt("sessions")==1,"normal PageLoader actual video");
         doc=new JSONObject(evaluate(render,"__auroraMediaProbe.state()")).getLong("document");
         String console=evaluate(render,"JSON.stringify(AuroraAndroid.getPageConsole())");
@@ -95,19 +115,51 @@ public final class DiagnosticPageMediaOwner {
         alive(generation);require("true".equals(evaluate(r,"__auroraMediaProbe.apply("+JSONObject.quote(s.toString())+")")),"PageLoader snapshot rejected");domEvents=evaluate(r,"__auroraMediaProbeDomEvents()");
     }
     String tick(NativeQuickJsRuntime render,long generation)throws Exception{
-        alive(generation);JSONArray commands=new JSONArray(evaluate(render,"__auroraMediaProbe.pull()"));boolean changed=false;
+        alive(generation);
+        if(!WORKER){
+            Batch b=process(render,generation,new JSONArray(evaluate(render,"__auroraMediaProbe.pull()")));
+            if(b.dispose){invalidate("DOM dispose");cleanup();return null;}
+            return b.replies.isEmpty()?null:evaluate(render,"__auroraMediaProbePaint()");
+        }
+        Batch done=completed;boolean changed=false;
+        if(done!=null){
+            completed=null;workerBusy=false;
+            require(done.generation==generation,"foreign worker reply");
+            if(done.failure!=null){if(done.failure instanceof Exception)throw (Exception)done.failure;throw new IllegalStateException(done.failure);}
+            if(done.dispose){invalidate("DOM dispose");cleanup();return null;}
+            for(JSONObject s:done.replies){apply(render,generation,s);changed=true;}
+        }
+        if(!workerBusy&&!workerStopping){
+            JSONArray commands=new JSONArray(evaluate(render,"__auroraMediaProbe.pull()"));
+            require(commands.length()<=16,"worker command budget");
+            if(commands.length()>0||player!=null){
+                workerBusy=true;java.util.concurrent.ThreadPoolExecutor w=worker;
+                w.execute(()->{long start=SystemClock.elapsedRealtime();Batch b;
+                    try{b=process(null,generation,commands);}catch(Throwable e){b=new Batch(generation);b.failure=e;}
+                    workerMaxMs=Math.max(workerMaxMs,SystemClock.elapsedRealtime()-start);batches++;replyPeak=Math.max(replyPeak,b.replies.size());
+                    if(owns(generation)&&!workerStopping)completed=b;
+                });queuePeak=Math.max(queuePeak,w.getQueue().size());
+            }
+        }
+        return changed?evaluate(render,"__auroraMediaProbePaint()"):null;
+    }
+    private void emit(NativeQuickJsRuntime render,long generation,Batch b,JSONObject s)throws Exception{if(render!=null)apply(render,generation,s);b.add(s);}
+
+    private Batch process(NativeQuickJsRuntime render,long generation,JSONArray commands)throws Exception{
+        require(!WORKER||Thread.currentThread()==mediaThread,"codec owner thread");
+        alive(generation);Batch batch=new Batch(generation);require(commands.length()<=16,"bounded command batch");
         for(int i=0;i<commands.length();i++){
             alive(generation);JSONObject c=commands.getJSONObject(i);long id=c.getLong("id");String op=c.getString("op");
             require(c.getLong("document")==doc,"foreign PageLoader media command");
             if(op.equals("load")){
                 require(index==null&&c.getLong("seek")==seek&&"http://127.0.0.1:4187/media/index.json".equals(c.getString("url")),"controlled PageLoader load");
-                gestureCommand=true;state="opening";http=new NativeIndexedMediaHttp(4187);demux=new NativeQuickJsRuntime();demux.evaluate(asset("demux.js"),"document-media-demux.js",3000);index=new DiagnosticMediaIndex(demux,http);open(generation,0);apply(render,generation,snapshot(generation,id,"loadedmetadata","canplay"));state="ready";
-            }else if(op.equals("play")){require(c.getLong("seek")==seek&&player!=null,"play owner");wanted=true;player.play();state="playing";apply(render,generation,snapshot(generation,id,"play","playing"));}
-            else if(op.equals("pause")){require(c.getLong("seek")==seek&&player!=null,"pause owner");wanted=false;player.pause();state="paused";apply(render,generation,snapshot(generation,id,"pause"));}
+                gestureCommand=true;state="opening";http=new NativeIndexedMediaHttp(4187);alive(generation);demux=new NativeQuickJsRuntime();demux.evaluate(asset("demux.js"),"document-media-demux.js",3000);index=new DiagnosticMediaIndex(demux,http);open(generation,0);emit(render,generation,batch,snapshot(generation,id,"loadedmetadata","canplay"));state="ready";
+            }else if(op.equals("play")){require(c.getLong("seek")==seek&&player!=null,"play owner");wanted=true;player.play();state="playing";emit(render,generation,batch,snapshot(generation,id,"play","playing"));}
+            else if(op.equals("pause")){require(c.getLong("seek")==seek&&player!=null,"pause owner");wanted=false;player.pause();state="paused";emit(render,generation,batch,snapshot(generation,id,"pause"));}
             else if(op.equals("seek")){
                 require(c.getLong("seek")==seek+1,"PageLoader seek epoch");state="seeking";http.cancelGeneration();canceled=http.canceled;ticket=null;player.close();require(player.released(),"seek old owner release");player=null;seek++;
-                ui(generation,()->{registry.epoch(doc,seek);held=0;return null;});open(generation,c.getLong("target"));if(wanted)player.play();state=wanted?"playing":"paused";apply(render,generation,snapshot(generation,id,wanted?new String[]{"seeked","playing"}:new String[]{"seeked"}));
-            }else if(op.equals("dispose")){invalidate("DOM dispose");cleanup();return null;}else throw new AssertionError("unexpected media operation");changed=true;
+                ui(generation,()->{registry.epoch(doc,seek);held=0;return null;});open(generation,c.getLong("target"));if(wanted)player.play();state=wanted?"playing":"paused";emit(render,generation,batch,snapshot(generation,id,wanted?new String[]{"seeked","playing"}:new String[]{"seeked"}));
+            }else if(op.equals("dispose")){batch.dispose=true;return batch;}else throw new AssertionError("unexpected media operation");
         }
         if(player!=null){
             alive(generation);player.pump();
@@ -116,13 +168,13 @@ public final class DiagnosticPageMediaOwner {
             if(wanted&&ticket==null&&next<index.segments.length()&&player.canAdmit())ticket=index.start(next);
             boolean w=player.waiting();if(w!=lastWaiting)state=w?"waiting":wanted?"playing":"paused";String[] ev=w!=lastWaiting?new String[]{w?"waiting":"playing"}:new String[0];lastWaiting=w;
             if(player.ended()&&!state.equals("ended")){state="ended";wanted=false;ev=new String[]{"ended"};}
-            apply(render,generation,snapshot(generation,0,ev));changed=true;
+            emit(render,generation,batch,snapshot(generation,0,ev));
         }
-        alive(generation);return changed?evaluate(render,"__auroraMediaProbePaint()"):null;
+        alive(generation);return batch;
     }
     void failed(Throwable t){if(t instanceof java.util.concurrent.CancellationException){staleRejected=true;return;}error=t.toString();invalidate("media failure");cleanup();}
     public JSONObject diagnostics()throws Exception{
         DiagnosticMediaFrameRegistry r=registry;if(r!=null&&Looper.myLooper()==Looper.getMainLooper()){nativeResolved=Math.max(nativeResolved,r.resolved());nativeRejected=Math.max(nativeRejected,r.rejected());registryPeak=Math.max(registryPeak,r.peak());held=r.held();}
-        return new JSONObject().put("active",active).put("positionUs",positionUs).put("state",state).put("error",error).put("released",released).put("everActivated",everActivated).put("activatedReady",activatedReady).put("guestPrivate",guestPrivate).put("physicalLoadCommand",gestureCommand).put("framesPublished",framesPublished).put("registryPeak",registryPeak).put("nativeResolved",nativeResolved).put("nativeRejected",nativeRejected).put("held",held).put("decoderGenerations",decoderGenerations).put("canceled",canceled).put("peakFrames",peakFrames).put("peakPcm",peakPcm).put("domEvents",new JSONArray(domEvents)).put("closedReason",closedReason).put("staleRejected",staleRejected).put("frameId",frameId).put("frameColor",frameColor).put("partialPending",partialPending);
+        return new JSONObject().put("workerMode",WORKER).put("workerAlive",mediaThread!=null&&mediaThread.isAlive()).put("workerBusy",workerBusy).put("workerStarts",workerStarts).put("workerStops",workerStops).put("workerBatches",batches).put("workerQueuePeak",queuePeak).put("workerReplyPeak",replyPeak).put("workerMaxMs",workerMaxMs).put("active",active).put("positionUs",positionUs).put("state",state).put("error",error).put("released",released).put("everActivated",everActivated).put("activatedReady",activatedReady).put("guestPrivate",guestPrivate).put("physicalLoadCommand",gestureCommand).put("framesPublished",framesPublished).put("registryPeak",registryPeak).put("nativeResolved",nativeResolved).put("nativeRejected",nativeRejected).put("held",held).put("decoderGenerations",decoderGenerations).put("canceled",canceled).put("peakFrames",peakFrames).put("peakPcm",peakPcm).put("domEvents",new JSONArray(domEvents)).put("closedReason",closedReason).put("staleRejected",staleRejected).put("frameId",frameId).put("frameColor",frameColor).put("partialPending",partialPending);
     }
 }
