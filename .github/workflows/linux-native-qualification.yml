@@ -1,7 +1,7 @@
 name: Linux native Aurora prototype
 on:
   push:
-    branches: [preview/linux-native-prototype]
+    branches: [preview/linux-native-prototype, preview/linux-http-method-qualification]
   workflow_dispatch:
 permissions:
   contents: read
@@ -92,6 +92,13 @@ jobs:
           GDK_BACKEND=x11 xvfb-run -a /usr/bin/python3 tests/linux-native-browser.py "$out/aurora-browser" "$out/aurora-engine.js" "$out/x11" | tee "$out/x11-results.log"
           ldd "$out/aurora-browser" | tee "$out/browser-dependencies.txt"
           ! grep -Ei 'webkit|chromium|jvm|electron|gecko' "$out/browser-dependencies.txt"
+      - name: Qualify host-only explicit HTTP transport through real libcurl
+        run: |
+          set -euxo pipefail
+          out=artifacts/aurora-linux
+          cc -std=gnu11 -O2 tests/linux-native-http-methods.c -o "$RUNNER_TEMP/aurora-http-method-test" $(pkg-config --cflags --libs glib-2.0 cairo libcurl)
+          /usr/bin/python3 tests/linux-native-http-methods.py "$RUNNER_TEMP/aurora-http-method-test" "$out/http-methods.json" | tee "$out/http-method-results.log"
+          test -s "$out/http-methods.json"
       - name: Qualify native charset and explicit form POST transport
         run: |
           set -euxo pipefail
