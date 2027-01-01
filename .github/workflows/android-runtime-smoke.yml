@@ -321,6 +321,37 @@ jobs:
           sudo udevadm trigger --name-match=kvm
           test -e /dev/kvm
 
+      - name: Adapt only old startup harness to genuine Zen controls
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path("scripts/run-android-emulator-smoke.sh")
+          src=p.read_text()
+          anchor='  | tee "$output_dir/activity-start.log"\n'
+          assert src.count(anchor)==1
+          reveal='''# Zen deliberately hides status by default. Physically reveal its existing
+          # accessible button before the unchanged initial fixture assertions.
+          revealed=0
+          for attempt in $(seq 1 20); do
+            timeout 10s adb shell uiautomator dump /sdcard/aurora-window.xml >/dev/null 2>&1 || true
+            timeout 10s adb shell cat /sdcard/aurora-window.xml > "$output_dir/zen-startup-window.xml" 2>/dev/null || true
+            if read -r x y < <(python3 -c 'import sys,re,xml.etree.ElementTree as ET; root=ET.parse(sys.argv[1]); n=next((n for n in root.iter("node") if n.attrib.get("content-desc")=="Open browser controls"),None); assert n is not None; a=list(map(int,re.findall(r"[0-9]+",n.attrib["bounds"]))); print((a[0]+a[2])//2,(a[1]+a[3])//2)' "$output_dir/zen-startup-window.xml" 2>/dev/null); then
+              timeout 10s adb shell input tap "$x" "$y"
+              revealed=1
+              break
+            fi
+            sleep 1
+          done
+          test "$revealed" -eq 1
+          echo "AURORA_ZEN_STARTUP_CHROME_REVEALED"
+          '''
+          p.write_text(src.replace(anchor,anchor+reveal))
+          PY
+          git diff --check
+          test "$(git diff --name-only)" = "scripts/run-android-emulator-smoke.sh"
+          git diff --stat
+
       - name: Launch smoke app and run Android instrumentation
         if: always() && steps.package_apks.outcome == 'success' && steps.verify_apks.outcome == 'success'
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
