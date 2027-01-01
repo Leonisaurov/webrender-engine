@@ -2,11 +2,11 @@
   "schema": 1,
   "platform": "linux",
   "arch": "x86_64",
-  "versionCode": 13,
-  "versionName": "0.1.13",
-  "sourceRevision": "6d4f211f08fbd4fe6be56576951de24225e1f506",
-  "size": 1333570,
-  "sha256": "36df837c70f2e62a16776d789f5332e9eb9cc08a383268cd960dfb778096fa5b",
-  "url": "https://leonisaurov.github.io/webrender-engine/linux/aurora-linux-x86_64-13.tar.gz",
-  "notes": "Compatibilidad gráfica nativa: desenfoque por mosaicos, máscaras y capturas de fondo verificadas; Nébula ya permite desplazarse de principio a fin. Tema de páginas Auto/Claro/Oscuro persistente. Si una capa backdrop excede el límite de serialización, conserva el fondo translúcido y el estado correcto. JavaScript de página sigue deshabilitado."
+  "versionCode": 14,
+  "versionName": "0.1.14",
+  "sourceRevision": "c41be2d52c647e1109c171d109e0822251f208a5",
+  "size": 2266644,
+  "sha256": "7ace69d1838d74f35d09f0700c2ced25c8bf02ddf022c5dadf1dc01564c866c0",
+  "url": "https://leonisaurov.github.io/webrender-engine/linux/aurora-linux-x86_64-14.tar.gz",
+  "notes": "Arranque nativo optimizado: bytecode QuickJS precompilado del motor local, con validación SHA-256 y evaluación de fuente alternativa. Conserva contextos separados por página; JavaScript de página continúa deshabilitado."
 }
