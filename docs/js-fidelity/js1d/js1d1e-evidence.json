@@ -14,7 +14,6 @@
   },
   "changes": {
     "executableCandidate": "d49916a77fc5d5df8939180f0e39a7c55dc14632",
-    "documentaryHead": "1ae6973486c748201abff397c328b65e1b158fd6",
     "qualificationBuildRoute": {
       "control": "AURORA_JS1D_QUALIFICATION_BUILD=1 plus AURORA_JS1D_QUALIFICATION_ROUTE=legacy|shared",
       "productionDefault": "shared",
@@ -45,7 +44,16 @@
         "Android PSS/native heap and generation-scoped scheduler/guest ownership snapshots"
       ],
       "scope": "trusted host-only qualification begin/end methods; existing limits, owner-thread checks, guest API and production shared default retained"
-    }
+    },
+    "continuationCheckpoint": {
+      "remoteHeadBeforeRecovery": "1ae6973486c748201abff397c328b65e1b158fd6",
+      "previousExecutableCandidateAtUserCheckpoint": "1706152393303ff9329a2da5cbf8a8660dbd0e99",
+      "preservedAndQualifiedExecutableCandidate": "d49916a77fc5d5df8939180f0e39a7c55dc14632",
+      "latestPrIntegrationMerge": "3c70e0c949995d102cd156ed6012e6302063e386",
+      "latestPrIntegrationRuntimePathsMatchExecutableCandidate": true,
+      "remoteHeadBeforeFinalDocumentationUpdate": "4467859e379953ac76580e2f7a03b72bbc557d3f"
+    },
+    "documentaryPredecessor": "4467859e379953ac76580e2f7a03b72bbc557d3f"
   },
   "localBuildEvidence": {
     "sourceTreeBaseSha": "e4d04c842acfad9e47821edd58ccbabf457d4bf3",
@@ -264,7 +272,71 @@
         "workloadFinalState": "hit js1d-bench",
         "finalStateSha256": "0b203d15e121b5082a707bd020304ec534247a553e5ddbf2a5d0c5aba6a0e25f",
         "qualificationComplete": false,
-        "ownershipCaveat": "post-disposal guest ownership map unavailable after QuickJS context destruction; host disposal and scheduler zero counts are measured, not substituted for guest ownership"
+        "ownershipCaveat": "post-disposal guest ownership map unavailable after QuickJS context destruction; host disposal and scheduler zero counts are measured, not substituted for guest ownership",
+        "routeTimingMs": {
+          "legacy": {
+            "instrumented": {
+              "sampleCount": 42,
+              "p50": 16.0,
+              "p95": 18.0,
+              "populationStddev": 1.7736097682346375
+            },
+            "uninstrumented": {
+              "sampleCount": 42,
+              "p50": 14.0,
+              "p95": 18.0,
+              "populationStddev": 1.5045283121885313
+            }
+          },
+          "shared": {
+            "instrumented": {
+              "sampleCount": 42,
+              "p50": 14.0,
+              "p95": 16.0,
+              "populationStddev": 0.9467093024795734
+            },
+            "uninstrumented": {
+              "sampleCount": 42,
+              "p50": 14.0,
+              "p95": 17.0,
+              "populationStddev": 2.494438257849294
+            }
+          }
+        },
+        "resourceCounters": {
+          "legacy": {
+            "guestExecutionNs": 870306465,
+            "hostWallNs": 2920476008,
+            "cpuNs": 2728447337,
+            "guestHostCrossings": 4112,
+            "jniCrossings": 421,
+            "requestBytes": 315912,
+            "responseBytes": 22890,
+            "bridgeCopyOperations": 16448,
+            "bridgeCopiedBytes": 677604,
+            "guestMemoryBytes": 1330787,
+            "engineMemoryBytes": 8970658,
+            "processMemoryBytes": 81550336,
+            "ownedReferencesMaxMeasured": 6,
+            "schedulerRegistrationsMax": 2
+          },
+          "shared": {
+            "guestExecutionNs": 810303078,
+            "hostWallNs": 2755776947,
+            "cpuNs": 2564668957,
+            "guestHostCrossings": 4112,
+            "jniCrossings": 412,
+            "requestBytes": 315912,
+            "responseBytes": 22888,
+            "bridgeCopyOperations": 16448,
+            "bridgeCopiedBytes": 677600,
+            "guestMemoryBytes": 1339733,
+            "engineMemoryBytes": 8969827,
+            "processMemoryBytes": 81334272,
+            "ownedReferencesMaxMeasured": 6,
+            "schedulerRegistrationsMax": 2
+          }
+        }
       }
     },
     "productionWasm": {
@@ -476,7 +548,12 @@
       "intersectionObserver": "passed",
       "visibility": "passed",
       "renderCompletion": "passed",
-      "pairedNative": "passed"
+      "pairedNative": "passed",
+      "retry": {
+        "job": "164778140872",
+        "status": "in_progress-at-documentation-update",
+        "run": "53208780053"
+      }
     },
     "historicalPssFailure": {
       "run": "53199418804",
@@ -501,5 +578,5 @@
       "note": "same executable candidate and runtime implementation; latest later run is documentation/collector-only successor and exposed independent multi-touch aggregate failure"
     }
   },
-  "smallestRemainingBlocker": "The latest 1ae documentation successor produced a complete paired Android resource artifact, but its aggregate job failed the independent multi-touch assertion; an exact job retry is in progress. Production WASM resource instrumentation and paired execution remain outstanding. Post-disposal guest ownership is technically unavailable after context destruction and needs coordinator disposition. The prior executable candidate d49916a77fc5d5df8939180f0e39a7c55dc14632 has a passing exact-candidate Android aggregate run."
+  "smallestRemainingBlocker": "Native paired Android resource qualification is complete for all 168 warm samples and has a retained artifact. The enclosing latest Android aggregate run failed on AURORA_MULTI_TOUCH_PENDING; a same-job retry (53208780053 / 164778140872) is in progress. Production WASM resource instrumentation and paired execution remain outstanding. Post-disposal guest ownership is unavailable after context destruction and needs coordinator disposition."
 }
