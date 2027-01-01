@@ -1,0 +1,67 @@
+name: CSS parallel Wikipedia visual measurement
+
+on:
+  push:
+    branches: [consolidation/css-fidelity-parallel-visual]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  wiki-visual:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.5'
+      - name: Record revision and runner identity
+        run: |
+          mkdir -p css-fidelity/parallel-visual
+          {
+            echo "EVENT_SHA=$GITHUB_SHA"
+            echo "CHECKED_OUT_SHA=$(git rev-parse HEAD)"
+            echo "FOUNDATION_SHA=8fcc3f17b4af3e30f375fb623f7a76d5a68f193a"
+            echo "STARTING_CSS_CHECKPOINT=5f5c554678efb74f04c23cd6d4b2a3bcebe83cca"
+            echo "RUNNER_IMAGE=ubuntu-24.04"
+            echo "NODE_VERSION=$(node --version)"
+            echo "BUN_VERSION=$(bun --version)"
+          } | tee css-fidelity/parallel-visual/workflow-identity.txt
+      - run: bun install --frozen-lockfile
+      - name: Build production renderer
+        run: npm run build
+      - name: Record Chromium identity
+        run: |
+          chrome="${CHROMIUM_PATH:-}"
+          if [ -z "$chrome" ]; then
+            for candidate in /usr/bin/chromium-headless-shell /usr/bin/chromium /usr/bin/chromium-browser /usr/bin/google-chrome; do
+              if [ -x "$candidate" ]; then chrome="$candidate"; break; fi
+            done
+          fi
+          test -n "$chrome"
+          "$chrome" --version | tee css-fidelity/parallel-visual/chromium-version.txt
+      - name: Start fixture server
+        run: |
+          node scripts/serve.mjs --port 3000 --dir dist > css-fidelity/parallel-visual/server.log 2>&1 &
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:3000/ >/dev/null; then exit 0; fi
+            sleep 1
+          done
+          cat css-fidelity/parallel-visual/server.log
+          exit 1
+      - name: Compare checked-in Wikipedia snapshot
+        env:
+          BASE_URL: http://127.0.0.1:3000
+          WIKI_VISUAL_OUT: css-fidelity/parallel-visual
+        run: node tests/wiki-visual-fidelity.mjs | tee css-fidelity/parallel-visual/measurements.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: css-parallel-wikipedia-${{ github.sha }}
+          path: css-fidelity/parallel-visual/
+          if-no-files-found: error
+          retention-days: 30
