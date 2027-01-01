@@ -1779,7 +1779,7 @@ export class ScriptRuntime {
           }
         });
       },
-      classList: ${route === 'shared' ? `(list) {
+      classList: ${route === 'shared' ? `(list) => {
         return createAuroraDomTokenList(list, {
           get: key => Reflect.get(list, key, list),
           set: value => Reflect.set(list, 'value', value, list),
