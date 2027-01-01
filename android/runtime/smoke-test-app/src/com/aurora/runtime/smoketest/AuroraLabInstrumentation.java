@@ -46,35 +46,41 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             EditText address=view(comparison,"Comparison web address",EditText.class);
             Button load=view(comparison,"Compare address",Button.class);
             require(canvas!=null&&address!=null&&load!=null,"Missing actual native comparison controls");
+            final Activity profileOwner=comparison;
             waitForSurface(canvas,"Aurora vs WebView",30);
+            waitForUi("Native profile Activity owns focused window",()->profileOwner.getWindow().getDecorView().hasWindowFocus()&&load.isShown());
             waitForUi("Native canvas visible",()->canvas.isHardwareAccelerated()&&canvas.getWidth()>0&&canvas.getHeight()>0);
             long pssBefore=Debug.getPss();
-            for(int repeat=0;repeat<3;repeat++){
-                phase("nebula-repeat:"+repeat);
-                if(repeat>0){
+            for(int fixture=1;fixture<=2;fixture++)for(int repeat=0;repeat<3;repeat++){
+                final int measuredFixture=fixture;
+                phase("text-profile:"+fixture+":"+repeat);
+                if(repeat>0||fixture>1){
                     onMainBounded(()->address.setText("http://127.0.0.1:4174/reset.html"));
+                    waitForUi("Reset button has target window",()->profileOwner.getWindow().getDecorView().hasWindowFocus()&&load.isShown());
                     tapView(load);waitForSurface(canvas,"PROFILE_RESET_READY",30);
                 }
-                onMainBounded(()->address.setText("http://127.0.0.1:4174/nebula/index.html?__aurora_nebula_measure=1"));
+                onMainBounded(()->address.setText(measuredFixture==1?"http://127.0.0.1:4174/nebula/index.html?__aurora_nebula_measure=1":"http://127.0.0.1:4174/font-rich.html?__aurora_nebula_measure=1"));
+                waitForUi("Load button has target window",()->profileOwner.getWindow().getDecorView().hasWindowFocus()&&load.isShown());
                 tapView(load);
-                waitForSurface(canvas,"Nebula",75);
+                waitForSurface(canvas,fixture==1?"Nebula":"TEXT_PROFILE_READY",75);
                 SystemClock.sleep(1800);
                 long before=geometryHash(canvas);
                 boolean changed=false;
-                for(int swipe=0;swipe<6;swipe++){
+                for(int swipe=0;swipe<4;swipe++){
+                    waitForUi("Scroll targets active native Activity",()->profileOwner.getWindow().getDecorView().hasWindowFocus()&&canvas.isShown());
                     swipeViewport(canvas,0.55f,swipe%2==0?0.8f:0.25f,swipe%2==0?0.25f:0.8f);
                     SystemClock.sleep(900);
                     if(geometryHash(canvas)!=before)changed=true;
                 }
                 require(before!=0&&geometryHash(canvas)!=0&&changed,"Physical scrolling never changed actual display geometry");
-                checkDarkAppearance(comparison,null,"nebula-profile-"+repeat);
-                phase("nebula-repeat-done:"+repeat);
+                checkDarkAppearance(comparison,null,"text-profile-"+fixture+"-"+repeat);
+                phase("text-profile-done:"+fixture+":"+repeat);
             }
             float d=comparison.getResources().getDisplayMetrics().density;
             result.putString("profileMetadata",new org.json.JSONObject().put("device",android.os.Build.FINGERPRINT)
                 .put("widthCssPx",canvas.getWidth()/d).put("heightCssPx",canvas.getHeight()/d)
                 .put("pssBeforeKb",pssBefore).put("pssAfterKb",Debug.getPss()).toString());
-            result.putString("result","AURORA_NEBULA_PROFILE_OK");
+            result.putString("result","AURORA_TEXT_PROFILE_OK");
             code=Activity.RESULT_OK;
         }catch(Throwable failure){result.putString("failure",android.util.Log.getStackTraceString(failure));}
         finally{if(comparison!=null){Activity owner=comparison;onMainBounded(owner::finish);}finish(code,result);}
