@@ -91,7 +91,7 @@ class Handler(BaseHTTPRequestHandler):
 
 server=ThreadingHTTPServer(('127.0.0.1',0),Handler)
 threading.Thread(target=server.serve_forever,daemon=True).start();base=f'http://127.0.0.1:{server.server_port}'
-log=out/'browser.log';process=subprocess.Popen([str(binary),str(bundle),base+'/start',str(out)],stdout=log.open('w'),stderr=subprocess.STDOUT)
+log=out/'browser.log';process=subprocess.Popen([str(binary),str(bundle),base+'/start',str(out),"--no-update-check"],stdout=log.open('w'),stderr=subprocess.STDOUT)
 def logs():return log.read_text(errors='replace')
 def wait(fn,label,timeout=25):
     end=time.monotonic()+timeout

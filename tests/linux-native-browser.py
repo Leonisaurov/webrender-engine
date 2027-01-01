@@ -62,7 +62,7 @@ if len(sys.argv)>4 and sys.argv[4]=="--serve":
 
 subprocess.run(["openssl","req","-x509","-nodes","-newkey","rsa:2048","-days","1","-keyout",str(output/"tls.key"),"-out",str(output/"tls.crt"),"-subj","/CN=Aurora-L1-CI","-addext","subjectAltName=IP:127.0.0.1","-addext","basicConstraints=critical,CA:TRUE"],check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
 tls,tls_base=start_server(True)
-log=output/"browser.log";process=subprocess.Popen([str(binary),str(bundle),base+"/first",str(output)],stdout=log.open("w"),stderr=subprocess.STDOUT)
+log=output/"browser.log";process=subprocess.Popen([str(binary),str(bundle),base+"/first",str(output),"--no-update-check"],stdout=log.open("w"),stderr=subprocess.STDOUT)
 def logs():return log.read_text(errors="replace")
 def wait(predicate,label,timeout=25):
     end=time.monotonic()+timeout

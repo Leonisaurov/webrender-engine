@@ -31,7 +31,7 @@ class Server(BaseHTTPRequestHandler):
         else:self.send_error(404);return
         self.send_response(200);self.send_header('Content-Type',mt);self.send_header('Content-Length',str(len(body)));self.end_headers();self.wfile.write(body)
 server=ThreadingHTTPServer(('127.0.0.1',0),Server);threading.Thread(target=server.serve_forever,daemon=True).start();url=f'http://127.0.0.1:{server.server_port}/'
-log=out/'native.log';proc=subprocess.Popen([str(binary),str(bundle),url,str(out)],stdout=log.open('w'),stderr=subprocess.STDOUT)
+log=out/'native.log';proc=subprocess.Popen([str(binary),str(bundle),url,str(out),"--no-update-check"],stdout=log.open('w'),stderr=subprocess.STDOUT)
 def logs():return log.read_text(errors='replace')
 def frames():return re.findall(r'^FRAME (\d+) action=(\w+) url=(\S+) size=(\d+)x(\d+) commands=(\d+) requests=(\d+) images=(\d+) history=(\d+)/(\d+) ms=(\d+) input=(.*)$',logs(),re.M)
 def wait(pred,label,timeout=25):

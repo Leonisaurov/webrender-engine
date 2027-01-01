@@ -6,9 +6,15 @@ test "$(git -C "$source_dir" rev-parse HEAD)" = 6ec23107805f2bec02cd06d70eceee03
 out="${AURORA_LINUX_OUT:-$PWD/artifacts/aurora-linux}"
 mkdir -p "$out"
 node scripts/build-linux-engine.mjs "$out/aurora-engine.js"
-cmake -S linux/native -B "$out/build" -DCMAKE_BUILD_TYPE=Release -DQUICKJS_NG_SOURCE_DIR="$source_dir"
-cmake --build "$out/build" --target aurora-linux aurora-browser --parallel 2
+source_sha="$(git rev-parse HEAD)"
+if ! git diff --quiet || ! git diff --cached --quiet; then source_sha=unversioned; fi
+test_update=OFF
+targets=(aurora-linux aurora-browser)
+if [ "${AURORA_LINUX_UPDATE_TEST:-0}" = 1 ]; then test_update=ON;targets+=(aurora-browser-update-test);fi
+cmake -S linux/native -B "$out/build" -DCMAKE_BUILD_TYPE=Release -DQUICKJS_NG_SOURCE_DIR="$source_dir" -DAURORA_SOURCE_SHA="$source_sha" -DAURORA_BUILD_UPDATE_TEST="$test_update"
+cmake --build "$out/build" --target "${targets[@]}" --parallel 2
 cp "$out/build/aurora-linux" "$out/aurora-linux"
 cp "$out/build/aurora-browser" "$out/aurora-browser"
+if [ "$test_update" = ON ]; then cp "$out/build/aurora-browser-update-test" "$out/aurora-browser-update-test";fi
 cd "$out"
 sha256sum aurora-linux aurora-browser aurora-engine.js > SHA256SUMS

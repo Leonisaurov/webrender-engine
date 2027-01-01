@@ -8,7 +8,7 @@ spec=importlib.util.spec_from_file_location("live_diff",Path(__file__).with_name
 binary,bundle,out=map(Path,sys.argv[1:4]);binary=binary.resolve();bundle=bundle.resolve();out=out.resolve();out.mkdir(parents=True,exist_ok=True)
 report={"homepage":"https://html.duckduckgo.com/html","native":{"outcome":"not-run"},"reference":{"outcome":"not-run"},"query":{"outcome":"not-run"}}
 log=out/"native.log"
-process=subprocess.Popen([str(binary),str(bundle),"--evidence-dir",str(out)],stdout=log.open("w"),stderr=subprocess.STDOUT)
+process=subprocess.Popen([str(binary),str(bundle),"--evidence-dir",str(out),"--no-update-check"],stdout=log.open("w"),stderr=subprocess.STDOUT)
 def logs():return log.read_text(errors="replace")
 def frames():return re.findall(r"^FRAME (\d+) action=(\w+) url=(\S+) size=(\d+)x(\d+) commands=(\d+) requests=(\d+) images=(\d+) history=(\d+)/(\d+) ms=(\d+) input=(.*)$",logs(),re.M)
 def wait(fn,timeout=25):

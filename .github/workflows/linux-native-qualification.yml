@@ -56,7 +56,7 @@ jobs:
           test "$arc_rc" != 0
           grep -m1 "signed arc center flags" /tmp/aurora-arc-baseline.log
       - run: |
-          QUICKJS_NG_SOURCE_DIR="$PWD/quickjs-source" bash scripts/build-linux-native.sh
+          AURORA_LINUX_UPDATE_TEST=1 QUICKJS_NG_SOURCE_DIR="$PWD/quickjs-source" bash scripts/build-linux-native.sh
       - run: |
           set -euxo pipefail
           out=artifacts/aurora-linux
@@ -71,6 +71,14 @@ jobs:
           ! grep -Ei 'webkit|chromium|jvm|electron|gecko' "$out/dependencies.txt"
           (cd "$out" && sha256sum -c SHA256SUMS)
           printf '%s\n' "$GITHUB_SHA" > "$out/SOURCE_SHA"
+          "$out/aurora-browser" --version | tee "$out/browser-version.txt"
+          grep -q "source=$GITHUB_SHA$" "$out/browser-version.txt"
+      - name: Qualify actual Linux updater GTK startup and trusted manifest boundary
+        run: |
+          set -euxo pipefail
+          out=artifacts/aurora-linux
+          GDK_BACKEND=x11 xvfb-run -a /usr/bin/python3 tests/linux-native-updater.py "$out/aurora-browser" "$out/aurora-browser-update-test" "$out/aurora-engine.js" "$out/update-tests" "$GITHUB_SHA" | tee "$out/update-results.log"
+          test -s "$out/update-tests/update-results.json"
       - name: Qualify real X11 browser input and network
         run: |
           set -euxo pipefail
@@ -157,7 +165,7 @@ jobs:
           grep -q 'GTK_WIDGET_CAPTURE backend=GdkWaylandDisplay' "$out/wayland-results.log"
           /usr/bin/python3 -c 'from PIL import Image; import sys; im=Image.open(sys.argv[1]).convert("RGB"); assert im.width==640 and im.height>400 and (23,35,55) in im.getdata(), im.size; print("WAYLAND_GTK_CHROME_PIXELS_OK",im.size)' "$out/wayland/gtk-widget.png"
       - name: Observe actual DuckDuckGo HTML (external, separate from deterministic qualification)
-        if: success()
+        if: success() && github.event_name == 'push' && contains(github.event.head_commit.message, '[observe-ddg-home]')
         timeout-minutes: 4
         run: |
           set -euxo pipefail
@@ -230,6 +238,33 @@ jobs:
           (p/'qualification.json').write_text(json.dumps(report,indent=2)+'\n')
           print('GOOGLE_CHARSET_OBSERVATION',json.dumps(report))
           PY
+      - name: Prepare immutable exact Linux release archive and update feed (no publication)
+        run: |
+          set -euxo pipefail
+          out=artifacts/aurora-linux
+          /usr/bin/python3 scripts/prepare-linux-update.py "$out" "$out/distribution"
+          /usr/bin/python3 scripts/prepare-linux-update.py "$out" "$RUNNER_TEMP/aurora-linux-repeat" --previous-manifest "$out/distribution/update.json"
+          cmp "$out/distribution/update.json" "$RUNNER_TEMP/aurora-linux-repeat/update.json"
+          archive="$(find "$out/distribution" -maxdepth 1 -name '*.tar.gz' -print)"
+          test -n "$archive"
+          cmp "$archive" "$RUNNER_TEMP/aurora-linux-repeat/$(basename "$archive")"
+          mkdir -p "$RUNNER_TEMP/aurora-linux-extracted"
+          tar -xzf "$archive" -C "$RUNNER_TEMP/aurora-linux-extracted"
+          package="$(find "$RUNNER_TEMP/aurora-linux-extracted" -mindepth 1 -maxdepth 1 -type d -print)"
+          (cd "$package" && sha256sum -c SHA256SUMS && ./run.sh --version) | tee "$out/packaged-version.log"
+          grep -q "source=$GITHUB_SHA$" "$out/packaged-version.log"
+          /usr/bin/python3 - "$out/distribution/update.json" "$archive" "$RUNNER_TEMP/previous-newer.json" <<'PY'
+          import hashlib,json,sys
+          from pathlib import Path
+          p,a,old=map(Path,sys.argv[1:]);m=json.loads(p.read_text())
+          assert m['size']==a.stat().st_size and m['sha256']==hashlib.sha256(a.read_bytes()).hexdigest()
+          m['versionCode']+=1;old.write_text(json.dumps(m))
+          PY
+          if /usr/bin/python3 scripts/prepare-linux-update.py "$out" "$RUNNER_TEMP/refused-downgrade" --previous-manifest "$RUNNER_TEMP/previous-newer.json"; then
+            echo 'Downgrade packager unexpectedly succeeded'; exit 1
+          fi
+          test ! -e "$RUNNER_TEMP/refused-downgrade/update.json"
+          echo LINUX_UPDATE_PACKAGE_VERIFIED_DETERMINISTIC
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -237,6 +272,11 @@ jobs:
           path: |
             artifacts/aurora-linux/aurora-linux
             artifacts/aurora-linux/aurora-browser
+            artifacts/aurora-linux/browser-version.txt
+            artifacts/aurora-linux/distribution/*
+            artifacts/aurora-linux/update-tests/*.png
+            artifacts/aurora-linux/update-tests/*/browser.log
+            artifacts/aurora-linux/update-tests/update-results.json
             artifacts/aurora-linux/arc-baseline/*.png
             artifacts/aurora-linux/arc-baseline/*.json
             artifacts/aurora-linux/arc-baseline/*.log

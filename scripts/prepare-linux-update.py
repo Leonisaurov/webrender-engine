@@ -1,0 +1,96 @@
+#!/usr/bin/env python3
+"""Prepare an immutable native Linux archive + its strict Pages feed.
+No deployment, signature, or installation. Use only the qualified CI output.
+"""
+import argparse
+import gzip
+import hashlib
+import io
+import json
+import re
+import struct
+import tarfile
+from pathlib import Path
+
+ROOT=Path(__file__).resolve().parents[1]
+HEADER=(ROOT/'linux/native/version.h').read_text()
+def define(name):
+    match=re.search(r'^#define '+name+r'\s+(.+)$',HEADER,re.M)
+    if not match:raise SystemExit('Missing version header field '+name)
+    return match.group(1).strip().strip('"')
+CODE=int(define('AURORA_LINUX_VERSION_CODE'))
+NAME=define('AURORA_LINUX_VERSION_NAME')
+ORIGIN=define('AURORA_LINUX_UPDATE_ORIGIN')
+PREFIX=define('AURORA_LINUX_ARCHIVE_PREFIX')
+def sha(data):return hashlib.sha256(data).hexdigest()
+def main():
+    p=argparse.ArgumentParser()
+    p.add_argument('artifact_dir',type=Path)
+    p.add_argument('output_dir',type=Path)
+    p.add_argument('--notes',default='Comprobación de nuevas versiones para Linux. Conserva las correcciones de navegación, formularios y renderizado L4.')
+    p.add_argument('--previous-manifest',type=Path)
+    a=p.parse_args()
+    if not (1<=CODE<=2147483647 and re.fullmatch(r'\d+\.\d+\.\d+',NAME)):raise SystemExit('Invalid version header')
+    if len(a.notes.encode())>768 or any(ord(c)<32 and c not in '\n\t' or 0x7f<=ord(c)<=0x9f or 0x202a<=ord(c)<=0x202e or 0x2066<=ord(c)<=0x2069 for c in a.notes):
+        raise SystemExit('Release notes outside manifest bounds')
+    source=(a.artifact_dir/'SOURCE_SHA').read_text().strip()
+    if not re.fullmatch('[a-f0-9]{40}',source) or source=='0'*40:raise SystemExit('Missing exact source SHA')
+    version=(a.artifact_dir/'browser-version.txt').read_text().strip()
+    expected=f'Aurora Linux {NAME} versionCode={CODE} arch=x86_64 source={source}'
+    if version!=expected:raise SystemExit('Executable version identity does not match the archive')
+    actual={}
+    for line in (a.artifact_dir/'SHA256SUMS').read_text().splitlines():
+        m=re.fullmatch(r'([0-9a-f]{64})  ([a-zA-Z0-9_.-]+)',line)
+        if not m or m.group(2) in actual:raise SystemExit('Invalid or duplicate CI checksum')
+        actual[m.group(2)]=m.group(1)
+    if set(actual)!={'aurora-linux','aurora-browser','aurora-engine.js'}:raise SystemExit('Unexpected CI files')
+    verified={}
+    for filename,digest in actual.items():
+        source_file=a.artifact_dir/filename
+        if not source_file.is_file() or source_file.is_symlink():raise SystemExit('Missing/unsafe CI file '+filename)
+        data=source_file.read_bytes()
+        if sha(data)!=digest:raise SystemExit('CI checksum mismatch '+filename)
+        verified[filename]=data
+    browser=verified['aurora-browser']
+    if len(browser)<64 or browser[:6]!=b'\x7fELF\x02\x01' or struct.unpack_from('<H',browser,18)[0]!=62:
+        raise SystemExit('Browser is not little-endian ELF64 x86_64')
+    root=f'aurora-linux-x86_64-{CODE}'
+    launcher=b'#!/bin/sh\nset -eu\nhere=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)\nexec "$here/aurora-browser" "$here/aurora-engine.js" "$@"\n'
+    readme=(f'Aurora Linux {NAME} (versionCode={CODE})\nSource: {source}\nArchitecture: x86_64, glibc Linux\n'
+        'Extract this archive, verify sha256sum -c SHA256SUMS inside the directory, then run ./run.sh.\n'
+        'Requires system GTK4, Cairo/Pango, JSON-GLib, libcurl and glibc; no Chromium/WebView/JVM.\n'
+        'Use ./run.sh --no-update-check to disable the automatic version check for this launch.\n'
+        'Updates are notified in the native interface. Aurora does not install or execute update downloads.\n'
+        'The public feed includes the archive SHA-256. No separate release signature is claimed.\n').encode()
+    files={'aurora-browser':(browser,0o755),'aurora-engine.js':(verified['aurora-engine.js'],0o644),
+           'SOURCE_SHA':((source+'\n').encode(),0o644),'run.sh':(launcher,0o755),'README.txt':(readme,0o644)}
+    sums=''.join(f'{sha(files[n][0])}  {n}\n' for n in sorted(files)).encode()
+    files['SHA256SUMS']=(sums,0o644)
+    buffer=io.BytesIO()
+    with gzip.GzipFile(filename='',mode='wb',fileobj=buffer,mtime=0) as gz:
+        with tarfile.open(fileobj=gz,mode='w',format=tarfile.USTAR_FORMAT) as tf:
+            directory=tarfile.TarInfo(root+'/');directory.type=tarfile.DIRTYPE;directory.mode=0o755;tf.addfile(directory)
+            for n,(data,mode) in sorted(files.items()):
+                info=tarfile.TarInfo(root+'/'+n);info.size=len(data);info.mode=mode;tf.addfile(info,io.BytesIO(data))
+    archive=buffer.getvalue()
+    if not 0<len(archive)<=50*1024*1024:raise SystemExit('Archive size exceeds feed bound')
+    manifest={'schema':1,'platform':'linux','arch':'x86_64','versionCode':CODE,'versionName':NAME,
+              'sourceRevision':source,'size':len(archive),'sha256':sha(archive),
+              'url':ORIGIN+PREFIX+str(CODE)+'.tar.gz','notes':a.notes}
+    if a.previous_manifest:
+        old=json.loads(a.previous_manifest.read_text())
+        if old.get('schema')!=1 or old.get('platform')!='linux' or old.get('arch')!='x86_64' or type(old.get('versionCode')) is not int:
+            raise SystemExit('Previous manifest is not a valid Linux release reference')
+        if old['versionCode']>CODE or old['versionCode']==CODE and (old.get('sourceRevision'),old.get('sha256'),old.get('url'))!=(source,manifest['sha256'],manifest['url']):
+            raise SystemExit('Refusing version downgrade or mutation of an immutable version')
+    a.output_dir.mkdir(parents=True,exist_ok=True)
+    archive_path=a.output_dir/(root+'.tar.gz')
+    manifest_path=a.output_dir/'update.json'
+    encoded=(json.dumps(manifest,ensure_ascii=False,indent=2)+'\n').encode()
+    for target,data in [(archive_path,archive),(manifest_path,encoded)]:
+        if target.exists() and target.read_bytes()!=data:raise SystemExit('Refusing overwrite of existing output '+str(target))
+        if not target.exists():
+            with target.open('xb') as fp:fp.write(data)
+    print('LINUX_UPDATE_ARCHIVE',archive_path,manifest['size'],manifest['sha256'])
+    print('LINUX_UPDATE_MANIFEST',json.dumps(manifest,ensure_ascii=False))
+if __name__=='__main__':main()

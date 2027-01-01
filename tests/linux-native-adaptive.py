@@ -42,7 +42,7 @@ class Server(BaseHTTPRequestHandler):
         except (BrokenPipeError,ConnectionResetError):pass
 server=ThreadingHTTPServer(('127.0.0.1',0),Server);threading.Thread(target=server.serve_forever,daemon=True).start()
 base=f'http://127.0.0.1:{server.server_port}'
-log=out/'browser.log';p=subprocess.Popen([str(binary),str(bundle),base+'/focus',str(out)],stdout=log.open('w'),stderr=subprocess.STDOUT)
+log=out/'browser.log';p=subprocess.Popen([str(binary),str(bundle),base+'/focus',str(out),"--no-update-check"],stdout=log.open('w'),stderr=subprocess.STDOUT)
 def logs():return log.read_text(errors='replace')
 def wait(fn,label,timeout=20):
     end=time.monotonic()+timeout

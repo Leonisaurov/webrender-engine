@@ -1,0 +1,320 @@
+/* Privileged Linux update check. No guest JS, cookies, proxy environment,
+ * redirect handling, installation or executable download in this module. */
+#include "version.h"
+#define UPDATE_MANIFEST_LIMIT (32u*1024u)
+#define UPDATE_ARCHIVE_LIMIT (50LL*1024*1024)
+#define UPDATE_NOTES_LIMIT 768u
+
+typedef enum { UPDATE_UNCHECKED, UPDATE_CHECKING, UPDATE_NEW, UPDATE_CURRENT,
+    UPDATE_OLDER, UPDATE_INVALID, UPDATE_OFFLINE, UPDATE_CANCELLED } UpdateDisposition;
+typedef struct {
+    gint64 code,size;
+    char *name,*url,*sha256,*source,*notes;
+} UpdateManifest;
+typedef struct {
+    GtkWidget *button,*popover,*summary,*details,*digest,*link,*check,*cancel;
+    GThread *worker;
+    guint auto_source;
+    gint cancelled;
+    gboolean busy,closing,evidence,automatic;
+    char *origin,*feed,*ca;
+    UpdateDisposition state;
+    UpdateManifest *manifest;
+    char *reason;
+} LinuxUpdater;
+typedef struct {
+    LinuxUpdater *updater;
+    UpdateDisposition disposition;
+    UpdateManifest *manifest;
+    char *reason;
+    gboolean manual;
+    gint64 elapsed_ms;
+} UpdateResult;
+typedef struct { LinuxUpdater *owner; GByteArray *body; gboolean too_large; } UpdateTransfer;
+
+static void update_manifest_free(UpdateManifest*m){
+    if(!m)return;
+    g_free(m->name);g_free(m->url);g_free(m->sha256);g_free(m->source);g_free(m->notes);g_free(m);
+}
+static void update_result_free(gpointer opaque){
+    UpdateResult*r=opaque;update_manifest_free(r->manifest);g_free(r->reason);g_free(r);
+}
+static const char* update_state_name(UpdateDisposition s){
+    static const char* names[]={"unchecked","checking","new","current","older","invalid","offline","cancelled"};
+    return names[s];
+}
+static gboolean update_hex(const char*s,gsize len){
+    if(!s||strlen(s)!=len)return FALSE;
+    gboolean nonzero=FALSE;for(gsize i=0;i<len;i++){if(!g_ascii_isdigit(s[i])&&(s[i]<'a'||s[i]>'f'))return FALSE;if(s[i]!='0')nonzero=TRUE;}
+    return nonzero;
+}
+static gboolean update_safe_notes(const char*s){
+    if(!s||strlen(s)>UPDATE_NOTES_LIMIT||!g_utf8_validate(s,-1,NULL))return FALSE;
+    for(const char*p=s;*p;p=g_utf8_next_char(p)){
+        gunichar c=g_utf8_get_char(p);
+        if((g_unichar_iscntrl(c)&&c!='\n'&&c!='\t')||(c>=0x202a&&c<=0x202e)||(c>=0x2066&&c<=0x2069))return FALSE;
+    }
+    return TRUE;
+}
+static gboolean update_version_name(const char*s){
+    if(!s||!*s||strlen(s)>32)return FALSE;
+    unsigned dots=0;gboolean digit=FALSE;
+    for(const char*p=s;*p;p++){
+        if(g_ascii_isdigit(*p)){digit=TRUE;continue;}
+        if(*p!='.'||!digit||dots>=2)return FALSE;
+        dots++;digit=FALSE;
+    }
+    return digit&&dots==2;
+}
+/* Strict, flat schema lexical gate. Older JSON-GLib versions accept comments
+ * or duplicate keys; scan this deliberately tiny format before asking the
+ * established JSON parser to decode its scalar values. No nested allocation,
+ * non-JSON escapes, escaped field names, comments or trailing data. */
+static void update_skip(const guint8**p,const guint8*end){
+    while(*p<end&&(**p==' '||**p=='\t'||**p=='\r'||**p=='\n'))(*p)++;
+}
+static gboolean update_string_token(const guint8**p,const guint8*end,gboolean key){
+    if(*p>=end||*(*p)++!='"')return FALSE;
+    while(*p<end){
+        guint8 c=*(*p)++;
+        if(c=='"')return TRUE;if(c<0x20)return FALSE;
+        if(c=='\\'){
+            if(key||*p>=end)return FALSE;c=*(*p)++;
+            if(c=='u'){
+                if((gsize)(end-*p)<4)return FALSE;
+                unsigned v=0;for(int i=0;i<4;i++){int n=g_ascii_xdigit_value((*p)[i]);if(n<0)return FALSE;v=v*16+(unsigned)n;}
+                if(!v)return FALSE;*p+=4; /* Embedded NUL must never truncate a URL or hash. */
+            }else if(!strchr("\"\\/bfnrt",c))return FALSE;
+        }
+    }
+    return FALSE;
+}
+static gboolean update_flat_json(const guint8*data,gsize n){
+    if(!data||!n||n>UPDATE_MANIFEST_LIMIT||!g_utf8_validate((const char*)data,n,NULL))return FALSE;
+    const guint8*p=data,*end=data+n;GHashTable*seen=g_hash_table_new_full(g_str_hash,g_str_equal,g_free,NULL);
+    gboolean valid=FALSE;unsigned count=0;
+    update_skip(&p,end);if(p==end||*p++!='{')goto done;
+    while(TRUE){
+        update_skip(&p,end);if(p==end||*p!='"'||count>=10)goto done;
+        const guint8*start=p+1;
+        if(!update_string_token(&p,end,TRUE))goto done;
+        char*key=g_strndup((const char*)start,p-start-1);
+        if(g_hash_table_contains(seen,key)){g_free(key);goto done;}g_hash_table_add(seen,key);count++;
+        update_skip(&p,end);if(p==end||*p++!=':')goto done;update_skip(&p,end);if(p==end)goto done;
+        if(*p=='"'){if(!update_string_token(&p,end,FALSE))goto done;}
+        else{
+            if(!g_ascii_isdigit(*p))goto done;
+            if(*p=='0'){p++;if(p<end&&g_ascii_isdigit(*p))goto done;}
+            else {unsigned digits=0;do{p++;if(++digits>10)goto done;}while(p<end&&g_ascii_isdigit(*p));}
+        }
+        update_skip(&p,end);if(p==end)goto done;
+        if(*p=='}'){p++;update_skip(&p,end);valid=count==10&&p==end;goto done;}
+        if(*p++!=',')goto done;
+    }
+done:g_hash_table_unref(seen);return valid;
+}
+static const char* update_json_string(JsonObject*o,const char*key){
+    JsonNode*n=json_object_get_member(o,key);
+    return n&&JSON_NODE_HOLDS_VALUE(n)&&json_node_get_value_type(n)==G_TYPE_STRING?json_node_get_string(n):NULL;
+}
+static gboolean update_json_integer(JsonObject*o,const char*key,gint64*out){
+    JsonNode*n=json_object_get_member(o,key);
+    if(!n||!JSON_NODE_HOLDS_VALUE(n)||json_node_get_value_type(n)!=G_TYPE_INT64)return FALSE;
+    *out=json_node_get_int(n);return TRUE;
+}
+static UpdateManifest* update_parse_manifest(const guint8*data,gsize len,const char*origin){
+    if(!update_flat_json(data,len))return NULL;
+    JsonParser*parser=json_parser_new();UpdateManifest*m=NULL;
+    if(!json_parser_load_from_data(parser,(const char*)data,len,NULL)||!JSON_NODE_HOLDS_OBJECT(json_parser_get_root(parser)))goto done;
+    JsonObject*o=json_node_get_object(json_parser_get_root(parser));
+    gint64 schema=0,code=0,size=0;
+    if(json_object_get_size(o)!=10||!update_json_integer(o,"schema",&schema)||schema!=1||
+        !update_json_integer(o,"versionCode",&code)||code<1||code>G_MAXINT32||
+        !update_json_integer(o,"size",&size)||size<1||size>UPDATE_ARCHIVE_LIMIT)goto done;
+    const char*platform=update_json_string(o,"platform"),*arch=update_json_string(o,"arch"),
+        *name=update_json_string(o,"versionName"),*sha=update_json_string(o,"sha256"),
+        *source=update_json_string(o,"sourceRevision"),*url=update_json_string(o,"url"),*notes=update_json_string(o,"notes");
+    if(g_strcmp0(platform,"linux")||g_strcmp0(arch,AURORA_LINUX_ARCH)||!update_version_name(name)||
+       !update_hex(sha,64)||!update_hex(source,40)||!url||!update_safe_notes(notes))goto done;
+    char*expected=g_strdup_printf("%s%s%"G_GINT64_FORMAT".tar.gz",origin,AURORA_LINUX_ARCHIVE_PREFIX,code);
+    gboolean trusted=!strcmp(url,expected);g_free(expected);if(!trusted)goto done;
+    m=g_new0(UpdateManifest,1);m->code=code;m->size=size;m->name=g_strdup(name);m->sha256=g_strdup(sha);
+    m->source=g_strdup(source);m->url=g_strdup(url);m->notes=g_strdup(notes);
+done:g_object_unref(parser);return m;
+}
+static size_t update_write(char*p,size_t size,size_t members,void*opaque){
+    UpdateTransfer*t=opaque;if(size&&members>G_MAXSIZE/size)return 0;gsize n=size*members;
+    if(n>UPDATE_MANIFEST_LIMIT-t->body->len){t->too_large=TRUE;return 0;}
+    if(g_atomic_int_get(&t->owner->cancelled))return 0;
+    g_byte_array_append(t->body,(const guint8*)p,(guint)n);return n;
+}
+static int update_progress(void*opaque,curl_off_t a,curl_off_t b,curl_off_t c,curl_off_t d){
+    (void)a;(void)b;(void)c;(void)d;
+    return g_atomic_int_get(&((LinuxUpdater*)opaque)->cancelled)!=0;
+}
+static void update_fetch(UpdateResult*r){
+    LinuxUpdater*u=r->updater;
+    if(strcmp(AURORA_LINUX_ARCH,"x86_64")){r->disposition=UPDATE_INVALID;r->reason=g_strdup("Arquitectura no admitida por el actualizador.");return;}
+    CURL*c=curl_easy_init();if(!c){r->disposition=UPDATE_OFFLINE;r->reason=g_strdup("No se pudo iniciar la conexión.");return;}
+    UpdateTransfer t={u,g_byte_array_new(),FALSE};
+    curl_easy_setopt(c,CURLOPT_URL,u->feed);curl_easy_setopt(c,CURLOPT_PROTOCOLS_STR,"https");
+    curl_easy_setopt(c,CURLOPT_FOLLOWLOCATION,0L);curl_easy_setopt(c,CURLOPT_SSL_VERIFYPEER,1L);curl_easy_setopt(c,CURLOPT_SSL_VERIFYHOST,2L);
+    curl_easy_setopt(c,CURLOPT_PROXY,"");curl_easy_setopt(c,CURLOPT_NOSIGNAL,1L);curl_easy_setopt(c,CURLOPT_NETRC,CURL_NETRC_IGNORED);
+    curl_easy_setopt(c,CURLOPT_CONNECTTIMEOUT_MS,2000L);curl_easy_setopt(c,CURLOPT_TIMEOUT_MS,5000L);
+    curl_easy_setopt(c,CURLOPT_MAXFILESIZE_LARGE,(curl_off_t)UPDATE_MANIFEST_LIMIT);
+    curl_easy_setopt(c,CURLOPT_USERAGENT,"Aurora-Linux-Updater");
+    curl_easy_setopt(c,CURLOPT_ACCEPT_ENCODING,"");curl_easy_setopt(c,CURLOPT_WRITEFUNCTION,update_write);curl_easy_setopt(c,CURLOPT_WRITEDATA,&t);
+    curl_easy_setopt(c,CURLOPT_NOPROGRESS,0L);curl_easy_setopt(c,CURLOPT_XFERINFOFUNCTION,update_progress);curl_easy_setopt(c,CURLOPT_XFERINFODATA,u);
+#ifdef AURORA_UPDATE_TESTING
+    if(u->ca)curl_easy_setopt(c,CURLOPT_CAINFO,u->ca);
+#endif
+    CURLcode code=curl_easy_perform(c);long status=0;char*mime=NULL;
+    curl_easy_getinfo(c,CURLINFO_RESPONSE_CODE,&status);curl_easy_getinfo(c,CURLINFO_CONTENT_TYPE,&mime);
+    if(g_atomic_int_get(&u->cancelled)){r->disposition=UPDATE_CANCELLED;r->reason=g_strdup("Comprobación cancelada.");}
+    else if(t.too_large||code==CURLE_FILESIZE_EXCEEDED){r->disposition=UPDATE_INVALID;r->reason=g_strdup("Manifiesto demasiado grande.");}
+    else if(code!=CURLE_OK){r->disposition=UPDATE_OFFLINE;r->reason=g_strdup_printf("No se pudo conectar de forma segura (%s).",curl_easy_strerror(code));}
+    else if(status>=300&&status<400){r->disposition=UPDATE_INVALID;r->reason=g_strdup("Redirección del manifiesto rechazada.");}
+    else if(status!=200){r->disposition=UPDATE_OFFLINE;r->reason=g_strdup_printf("El servidor de versiones no está disponible (HTTP %ld).",status);}
+    else if(!mime_type_is(mime,"application/json")){r->disposition=UPDATE_INVALID;r->reason=g_strdup("Tipo de manifiesto incorrecto.");}
+    else{
+        r->manifest=update_parse_manifest(t.body->data,t.body->len,u->origin);
+        if(!r->manifest){r->disposition=UPDATE_INVALID;r->reason=g_strdup("Manifiesto de actualización inválido.");}
+        else if(r->manifest->code>AURORA_LINUX_VERSION_CODE)r->disposition=UPDATE_NEW;
+        else if(r->manifest->code==AURORA_LINUX_VERSION_CODE)r->disposition=UPDATE_CURRENT;
+        else r->disposition=UPDATE_OLDER;
+    }
+    curl_easy_cleanup(c);g_byte_array_unref(t.body);
+}
+static void update_render(LinuxUpdater*u){
+    const char*summary="Comprobar si hay una versión nueva.";
+    char*detail=NULL,*caption=NULL;
+    gtk_widget_remove_css_class(u->button,"update-available");
+    gtk_menu_button_set_label(GTK_MENU_BUTTON(u->button),"Versiones");
+    gtk_widget_set_visible(u->link,FALSE);gtk_widget_set_visible(u->digest,FALSE);
+    gtk_link_button_set_uri(GTK_LINK_BUTTON(u->link),"https://leonisaurov.github.io/");
+    switch(u->state){
+    case UPDATE_CHECKING:summary="Buscando actualizaciones…";break;
+    case UPDATE_NEW:
+        summary="Nueva versión de Aurora para Linux";
+        caption=g_strdup_printf("Nueva %s",u->manifest->name);gtk_menu_button_set_label(GTK_MENU_BUTTON(u->button),caption);
+        gtk_widget_add_css_class(u->button,"update-available");
+        detail=g_strdup_printf("Disponible: %s (código %"G_GINT64_FORMAT") · %.2f MiB\nFuente: %s\n%s\n\nDescarga manual; no se instala ni se ejecuta automáticamente.",
+            u->manifest->name,u->manifest->code,u->manifest->size/(1024.0*1024.0),u->manifest->source,u->manifest->notes);
+        char*hash=g_strdup_printf("SHA-256 publicado (verifica el archivo antes de usarlo):\n%s",u->manifest->sha256);
+        gtk_label_set_text(GTK_LABEL(u->digest),hash);g_free(hash);gtk_widget_set_visible(u->digest,TRUE);
+        gtk_link_button_set_uri(GTK_LINK_BUTTON(u->link),u->manifest->url);gtk_widget_set_visible(u->link,TRUE);break;
+    case UPDATE_CURRENT:summary="No hay una versión más reciente.";break;
+    case UPDATE_OLDER:summary="El canal ofrece una versión anterior. No se permite bajar de versión.";break;
+    case UPDATE_INVALID:summary=u->reason?u->reason:"Manifiesto de actualización inválido.";break;
+    case UPDATE_OFFLINE:summary=u->reason?u->reason:"No se pudo comprobar la versión.";break;
+    case UPDATE_CANCELLED:summary="Comprobación cancelada.";break;
+    default:if(!u->automatic)summary="Comprobación automática desactivada. Puedes buscar manualmente.";break;
+    }
+    gtk_label_set_text(GTK_LABEL(u->summary),summary);
+    gtk_widget_set_tooltip_text(u->button,summary);
+    gtk_accessible_update_property(GTK_ACCESSIBLE(u->button),GTK_ACCESSIBLE_PROPERTY_LABEL,summary,-1);
+    gtk_label_set_text(GTK_LABEL(u->details),detail?detail:"");
+    gtk_widget_set_visible(u->details,detail!=NULL);
+    gtk_widget_set_sensitive(u->check,!u->busy);gtk_widget_set_sensitive(u->cancel,u->busy);
+    g_free(detail);g_free(caption);
+}
+static gboolean update_publish(gpointer opaque){
+    UpdateResult*r=opaque;LinuxUpdater*u=r->updater;
+    if(u->closing)return G_SOURCE_REMOVE;
+    if(u->worker){g_thread_join(u->worker);u->worker=NULL;}
+    u->busy=FALSE;
+    if(g_atomic_int_get(&u->cancelled)){r->disposition=UPDATE_CANCELLED;g_clear_pointer(&r->manifest,update_manifest_free);}
+    update_manifest_free(u->manifest);u->manifest=g_steal_pointer(&r->manifest);g_free(u->reason);u->reason=g_steal_pointer(&r->reason);
+    u->state=r->disposition;update_render(u);
+    if(u->evidence){g_print("UPDATE_RESULT state=%s code=%"G_GINT64_FORMAT" elapsed=%lld link=%d source=%s\n",
+        update_state_name(u->state),u->manifest?u->manifest->code:0,(long long)r->elapsed_ms,
+        gtk_widget_get_visible(u->link),u->manifest?u->manifest->source:"-");
+        if(u->state==UPDATE_NEW)g_print("UPDATE_LINK uri=%s sha256=%s size=%"G_GINT64_FORMAT"\n",gtk_link_button_get_uri(GTK_LINK_BUTTON(u->link)),u->manifest->sha256,u->manifest->size);
+        fflush(stdout);}
+    if(u->state==UPDATE_NEW)gtk_menu_button_popup(GTK_MENU_BUTTON(u->button)); /* non-modal; no link activation */
+    return G_SOURCE_REMOVE;
+}
+static gpointer update_worker(gpointer opaque){
+    UpdateResult*r=opaque;gint64 start=g_get_monotonic_time();update_fetch(r);
+    r->elapsed_ms=(g_get_monotonic_time()-start)/1000;
+    g_idle_add_full(G_PRIORITY_DEFAULT,update_publish,r,update_result_free);
+    return NULL;
+}
+static void update_start(LinuxUpdater*u,gboolean manual){
+    if(u->closing)return;
+    if(manual)gtk_menu_button_popup(GTK_MENU_BUTTON(u->button));
+    if(u->busy)return;
+    if(u->auto_source){g_source_remove(u->auto_source);u->auto_source=0;}
+    u->busy=TRUE;u->state=UPDATE_CHECKING;g_atomic_int_set(&u->cancelled,0);
+    update_manifest_free(u->manifest);u->manifest=NULL;g_clear_pointer(&u->reason,g_free);
+    update_render(u);
+    if(u->evidence){g_print("UPDATE_STARTED mode=%s installed=%d\n",manual?"manual":"automatic",AURORA_LINUX_VERSION_CODE);fflush(stdout);}
+    UpdateResult*r=g_new0(UpdateResult,1);r->updater=u;r->manual=manual;
+    GError*thread_error=NULL;u->worker=g_thread_try_new("aurora-update-check",update_worker,r,&thread_error);
+    if(!u->worker){update_result_free(r);g_clear_error(&thread_error);u->busy=FALSE;u->state=UPDATE_OFFLINE;u->reason=g_strdup("No se pudo iniciar la comprobación.");update_render(u);}
+
+}
+static void update_check_clicked(GtkButton*b,gpointer opaque){(void)b;update_start(opaque,TRUE);}
+static void update_cancel(LinuxUpdater*u){
+    if(!u->busy)return;
+    g_atomic_int_set(&u->cancelled,1);gtk_widget_set_sensitive(u->cancel,FALSE);
+    gtk_label_set_text(GTK_LABEL(u->summary),"Cancelando…");
+    if(u->evidence){g_print("UPDATE_CANCEL_REQUESTED\n");fflush(stdout);}
+}
+static void update_cancel_clicked(GtkButton*b,gpointer opaque){(void)b;update_cancel(opaque);}
+static void update_close_clicked(GtkButton*b,gpointer opaque){(void)b;LinuxUpdater*u=opaque;gtk_menu_button_popdown(GTK_MENU_BUTTON(u->button));}
+static gboolean update_auto(gpointer opaque){LinuxUpdater*u=opaque;u->auto_source=0;update_start(u,FALSE);return G_SOURCE_REMOVE;}
+static gboolean update_popup_bounds(gpointer opaque){
+    LinuxUpdater*u=opaque;if(u->closing||!u->evidence||!gtk_widget_get_mapped(u->popover))return G_SOURCE_REMOVE;
+    GtkRoot*root=gtk_widget_get_root(u->button);graphene_rect_t bounds;
+    if(root&&gtk_widget_compute_bounds(u->check,GTK_WIDGET(root),&bounds))
+        g_print("UPDATE_CHECK_BOUNDS %d %d %d %d\n",(int)bounds.origin.x,(int)bounds.origin.y,(int)bounds.size.width,(int)bounds.size.height);
+    if(root&&gtk_widget_compute_bounds(u->cancel,GTK_WIDGET(root),&bounds))
+        g_print("UPDATE_CANCEL_BOUNDS %d %d %d %d\n",(int)bounds.origin.x,(int)bounds.origin.y,(int)bounds.size.width,(int)bounds.size.height);
+    fflush(stdout);return G_SOURCE_REMOVE;
+}
+static void update_popup_mapped(GtkWidget*w,gpointer opaque){(void)w;LinuxUpdater*u=opaque;if(u->evidence)g_idle_add(update_popup_bounds,u);}
+static void update_init(LinuxUpdater*u,GtkWidget*footer,gboolean automatic,gboolean evidence,const char*origin,const char*feed,const char*ca){
+    u->automatic=automatic;u->evidence=evidence;u->origin=g_strdup(origin);u->feed=g_strdup(feed);u->ca=g_strdup(ca);
+    u->button=gtk_menu_button_new();gtk_widget_set_name(u->button,"aurora-updates");gtk_menu_button_set_always_show_arrow(GTK_MENU_BUTTON(u->button),FALSE);
+    u->popover=gtk_popover_new();gtk_popover_set_position(GTK_POPOVER(u->popover),GTK_POS_TOP);gtk_popover_set_autohide(GTK_POPOVER(u->popover),FALSE);
+    gtk_menu_button_set_popover(GTK_MENU_BUTTON(u->button),u->popover);
+    GtkWidget*box=gtk_box_new(GTK_ORIENTATION_VERTICAL,7);gtk_widget_set_size_request(box,280,-1);
+    gtk_widget_set_margin_top(box,8);gtk_widget_set_margin_bottom(box,8);gtk_widget_set_margin_start(box,10);gtk_widget_set_margin_end(box,10);
+    char*installed=g_strdup_printf("Aurora Linux %s · código %d",AURORA_LINUX_VERSION_NAME,AURORA_LINUX_VERSION_CODE);
+    GtkWidget*heading=gtk_label_new(installed);g_free(installed);gtk_label_set_xalign(GTK_LABEL(heading),0);gtk_box_append(GTK_BOX(box),heading);
+    u->summary=gtk_label_new("");u->details=gtk_label_new("");u->digest=gtk_label_new("");
+    GtkWidget*labels[]={u->summary,u->details,u->digest};
+    for(gsize i=0;i<G_N_ELEMENTS(labels);i++){
+        gtk_label_set_wrap(GTK_LABEL(labels[i]),TRUE);gtk_label_set_wrap_mode(GTK_LABEL(labels[i]),PANGO_WRAP_WORD_CHAR);
+        gtk_label_set_max_width_chars(GTK_LABEL(labels[i]),42);gtk_label_set_xalign(GTK_LABEL(labels[i]),0);
+        gtk_box_append(GTK_BOX(box),labels[i]);
+    }
+    gtk_label_set_selectable(GTK_LABEL(u->details),TRUE);gtk_label_set_selectable(GTK_LABEL(u->digest),TRUE);
+    u->link=gtk_link_button_new_with_label("https://leonisaurov.github.io/","Ver descarga (.tar.gz)");gtk_widget_set_tooltip_text(u->link,"Abre el archivo en tu navegador externo. Aurora no lo instala ni verifica sus bytes.");
+    gtk_box_append(GTK_BOX(box),u->link);
+    GtkWidget*actions=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,4);
+    u->check=gtk_button_new_with_label("Buscar ahora");u->cancel=gtk_button_new_with_label("Cancelar");GtkWidget*close=gtk_button_new_with_label("Cerrar");
+    g_signal_connect(u->check,"clicked",G_CALLBACK(update_check_clicked),u);g_signal_connect(u->cancel,"clicked",G_CALLBACK(update_cancel_clicked),u);g_signal_connect(close,"clicked",G_CALLBACK(update_close_clicked),u);
+    gtk_box_append(GTK_BOX(actions),u->check);gtk_box_append(GTK_BOX(actions),u->cancel);gtk_box_append(GTK_BOX(actions),close);gtk_box_append(GTK_BOX(box),actions);
+    gtk_popover_set_child(GTK_POPOVER(u->popover),box);g_signal_connect(u->popover,"map",G_CALLBACK(update_popup_mapped),u);gtk_box_append(GTK_BOX(footer),u->button);
+    update_render(u);
+    if(automatic)u->auto_source=g_timeout_add(350,update_auto,u);
+}
+static void update_shutdown(LinuxUpdater*u){
+    u->closing=TRUE;g_atomic_int_set(&u->cancelled,1);
+    if(u->auto_source){g_source_remove(u->auto_source);u->auto_source=0;}
+    if(u->worker){g_thread_join(u->worker);u->worker=NULL;}
+    update_manifest_free(u->manifest);u->manifest=NULL;
+    g_free(u->reason);g_free(u->origin);g_free(u->feed);g_free(u->ca);
+}
+#ifdef AURORA_UPDATE_TESTING
+/* Compiled only into the separately named test executable. */
+static char* update_test_origin(const char*feed){
+    GUri*u=g_uri_parse(feed,G_URI_FLAGS_NONE,NULL);if(!u)return NULL;
+    const char*scheme=g_uri_get_scheme(u),*host=g_uri_get_host(u),*path=g_uri_get_path(u);int port=g_uri_get_port(u);
+    gboolean ok=scheme&&!strcmp(scheme,"https")&&host&&!strcmp(host,"127.0.0.1")&&port>0&&port<=65535&&
+        path&&!strcmp(path,AURORA_LINUX_UPDATE_PATH)&&!g_uri_get_userinfo(u)&&!g_uri_get_query(u)&&!g_uri_get_fragment(u);
+    char*origin=ok?g_strdup_printf("https://127.0.0.1:%d",port):NULL;g_uri_unref(u);return origin;
+}
+#endif
