@@ -73,7 +73,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             icon.recycle();
             phase("AURORA_ANDROID_ZEN_ICON_OK");
             final Activity zenOwner=main;
-            final View zenSurface=view(main,"Aurora native renderer",View.class);
+            final View zenSurface=view(main,"Native Android Canvas surface",View.class);
             require(zenSurface!=null,"Missing native browser viewport");
             final int zenWidth=zenSurface.getWidth(),zenHeight=zenSurface.getHeight();
             require(zenWidth>0&&zenHeight>0,"Full browser viewport measured");
@@ -545,7 +545,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
     }
 
     private void verifyNativeTabs(Activity owner)throws Exception{
-        View first=view(owner,"Aurora native renderer",View.class);
+        View first=view(owner,"Native Android Canvas surface",View.class);
         waitForSurface(first,"Local HTML fixture",15);
         int w=first.getWidth(),h=first.getHeight();
         tapOverflow(owner,"DevTools",PACKAGE+".DevTools");
@@ -567,21 +567,21 @@ public final class AuroraLabInstrumentation extends Instrumentation {
         tapView(view(owner,"Open browser controls",Button.class));
         tapView(view(owner,"Open browser tabs",Button.class));
         tapView(view(owner,"New browser tab",Button.class));
-        View second=view(owner,"Aurora native renderer",View.class);
+        View second=view(owner,"Native Android Canvas surface",View.class);
         require(first!=second,"Tab reused first surface");
         waitForSurface(second,"Local HTML fixture",15);
         require(!surfaceText(second).contains("Tab one retained"),"Tab state leaked into fresh document");
         tapView(view(owner,"Open browser controls",Button.class));
         tapView(view(owner,"Open browser tabs",Button.class));
         tapView(view(owner,"Select browser tab 1",Button.class));
-        require(view(owner,"Aurora native renderer",View.class)==first,"Tab did not restore same native surface");
+        require(view(owner,"Native Android Canvas surface",View.class)==first,"Tab did not restore same native surface");
         waitForSurface(first,"Tab one retained",10);
         tapView(view(owner,"Open browser controls",Button.class));
         tapView(view(owner,"Open browser tabs",Button.class));
         tapView(view(owner,"Close browser tab 2",Button.class));
         require(view(owner,"Close browser tab 2",Button.class)==null,"Closed tab still displayed");
         tapView(view(owner,"Close browser tabs",Button.class));
-        require(view(owner,"Aurora native renderer",View.class)==first,"Closing background tab replaced active view");
+        require(view(owner,"Native Android Canvas surface",View.class)==first,"Closing background tab replaced active view");
         memoryPhase("native-tabs-retained-and-closed");
         phase("AURORA_ANDROID_ZEN_TABS_OK independent native DOM, attached surface identity, close");
     }
