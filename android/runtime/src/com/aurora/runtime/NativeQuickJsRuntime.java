@@ -1036,9 +1036,26 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
         if (state != null) Arrays.fill(state.pending, (byte) 0);
     }
 
+    /** Only the native browser navigation owner calls this trusted form path. */
+    public static String requestBrowserForm(String url, String body, String initiator) throws Exception {
+        if (body == null || body.length() > 65536 || !body.matches("[A-Za-z0-9._*+%=&~\\-]*")) {
+            throw new IOException("Invalid or oversized URL-encoded browser form");
+        }
+        URI source = normalizeHttpUri(initiator);
+        URI target = normalizeHttpUri(url);
+        if ("https".equalsIgnoreCase(source.getScheme()) && "http".equalsIgnoreCase(target.getScheme())) {
+            throw new IOException("HTTPS form cannot submit to cleartext HTTP");
+        }
+        Map<String,String> headers = new HashMap<>();
+        headers.put("content-type", "application/x-www-form-urlencoded");
+        return requestResourceWithBodyBytes(target.toASCIIString(), "browser-form", "POST", headers,
+                body.getBytes(StandardCharsets.US_ASCII), originOf(source), false);
+    }
+
     private static String requestResource(String rawUrl, String destination, String method,
                                           Map<String, String> requestHeaders, String requestBody,
                                           String requestOrigin, boolean manualRedirect) throws Exception {
+        if ("browser-form".equals(destination)) throw new IOException("Browser form requires native navigation admission");
         byte[] requestBodyBytes = requestBody == null ? null : requestBody.getBytes(StandardCharsets.UTF_8);
         return requestResourceWithBodyBytes(rawUrl, destination, method, requestHeaders,
                 requestBodyBytes, requestOrigin, manualRedirect);
@@ -1087,7 +1104,7 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
         }
         String requestDestination = fontRequest == null ? destination : "font";
         String initialMethod = method == null ? "GET" : method.toUpperCase(Locale.ROOT);
-        if (!"fetch".equals(requestDestination) && !"GET".equals(initialMethod)) {
+        if (!"fetch".equals(requestDestination) && !"browser-form".equals(requestDestination) && !"GET".equals(initialMethod)) {
             throw new IOException("Android resource bridge supports GET only");
         }
         if (!("GET".equals(initialMethod) || "HEAD".equals(initialMethod) || "POST".equals(initialMethod) ||
@@ -1100,7 +1117,7 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
         if (requestBodyBytes != null && requestBodyBytes.length > MAX_PAGE_FETCH_BODY_BYTES) {
             throw new IOException("Android page fetch request body exceeds the 512 KiB limit");
         }
-        if (!isSupportedDestination(requestDestination)) {
+        if (!isSupportedDestination(requestDestination) && !"browser-form".equals(requestDestination)) {
             throw new IOException("Unsupported Android resource destination");
         }
         if (CookieHandler.getDefault() != null) {
@@ -1232,7 +1249,11 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
                         currentBody = null;
                         currentHeaders.remove("content-type");
                     }
-                    if (originChanged && requestOrigin != null && requiresCorsPreflight(currentMethod, currentHeaders)) {
+                    if (originChanged && "browser-form".equals(requestDestination) && currentBody != null) {
+                        connection.disconnect();
+                        throw new IOException("Cross-origin body-preserving form redirects are blocked");
+                    }
+                    if (originChanged && "fetch".equals(requestDestination) && requestOrigin != null && requiresCorsPreflight(currentMethod, currentHeaders)) {
                         performCorsPreflight(nextUri, requestOrigin, currentMethod, currentHeaders, deadlineNanos);
                     }
                     currentUri = nextUri;

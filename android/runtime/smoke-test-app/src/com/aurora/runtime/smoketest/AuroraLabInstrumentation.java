@@ -75,6 +75,8 @@ public final class AuroraLabInstrumentation extends Instrumentation {
 
     @Override public void onStart() {
         if("navhint-clean".equals(suite)){runNavigationHintUiOnly();return;}
+        if("focused-search-live".equals(suite)){runFocusedSearchLive();return;}
+        if("focused-search".equals(suite)||"focused-search-baseline".equals(suite)){runFocusedSearchSuite("focused-search-baseline".equals(suite));return;}
         if("magnifier-origin".equals(suite)||"magnifier-origin-baseline".equals(suite)){runMagnifierOriginSuite("magnifier-origin-baseline".equals(suite));return;}
         if("svg-image".equals(suite)||"svg-image-baseline".equals(suite)){runSvgImageSuite("svg-image-baseline".equals(suite));return;}
         if("svg-arcs".equals(suite)){runSvgArcsSuite();return;}
@@ -952,6 +954,146 @@ public final class AuroraLabInstrumentation extends Instrumentation {
         }finally{service.flags=old;automation.setServiceInfo(service);}
     }
 
+    private int focusedCaretX(View surface,float density,boolean requireBlink){
+        long deadline=SystemClock.uptimeMillis()+3200;
+        boolean absent=false;int found=-1;
+        while(SystemClock.uptimeMillis()<deadline){
+            Rect rect=new Rect();onMainBounded(()->setScreenBounds(surface,rect));
+            android.graphics.Bitmap snap=getUiAutomation().takeScreenshot();
+            if(snap!=null){
+                int n=0,sum=0;
+                for(int y=rect.top+Math.round(47*density);y<rect.top+Math.round(80*density);y++)
+                    for(int x=rect.left+Math.round(18*density);x<rect.left+Math.round(198*density);x++){
+                        if(x<0||y<0||x>=snap.getWidth()||y>=snap.getHeight())continue;
+                        int rgb=snap.getPixel(x,y)&0xffffff,r=rgb>>16,g=rgb>>8&255,b=rgb&255;
+                        if(r>140&&g<80&&b<100&&r>g+90){n++;sum+=x-rect.left;}
+                    }
+                snap.recycle();
+                if(n>=4)found=sum/n;else absent=true;
+                if(found>=0&&(!requireBlink||absent))return found;
+            }
+            SystemClock.sleep(70);
+        }
+        throw new AssertionError("Actual authored red caret did not "+(requireBlink?"blink":"appear")+"; found="+found+" absent="+absent);
+    }
+    private int focusedGlyphPixels(View surface,float density,int expected){
+        Rect b=new Rect();onMainBounded(()->setScreenBounds(surface,b));
+        android.graphics.Bitmap shot=getUiAutomation().takeScreenshot();require(shot!=null,"Actual native image screenshot");
+        int count=0;
+        for(int y=b.top+Math.round(44*density);y<b.top+Math.round(86*density);y++)
+            for(int x=b.left+Math.round(215*density);x<b.left+Math.round(286*density);x++){
+                if(x<0||y<0||x>=shot.getWidth()||y>=shot.getHeight())continue;
+                if((shot.getPixel(x,y)&0xffffff)==expected)count++;
+            }
+        shot.recycle();return count;
+    }
+
+    private int waitFocusedGlyphPixels(View surface,float density,int color){
+        long deadline=SystemClock.uptimeMillis()+5000;
+        int n=0;while(SystemClock.uptimeMillis()<deadline){n=focusedGlyphPixels(surface,density,color);if(n>30)return n;SystemClock.sleep(100);}
+        return n;
+    }
+    private int displayListReplacements(View surface,long duration){
+        Object previous=null;int changes=0;long deadline=SystemClock.uptimeMillis()+duration;
+        while(SystemClock.uptimeMillis()<deadline){
+            final Object[] value={null};
+            onMainBounded(()->{try{value[0]=surface.getClass().getMethod("getDisplayList").invoke(surface);}catch(Exception x){throw new RuntimeException(x);}});
+            if(previous!=null&&value[0]!=previous)changes++;
+            previous=value[0];SystemClock.sleep(80);
+        }
+        return changes;
+    }
+    /** Real native search: open keyboard, authored outline suppression and newly applicable icon. */
+    private void runFocusedSearchSuite(boolean baseline){
+        Bundle result=new Bundle();Activity owner=null;int resultCode=Activity.RESULT_CANCELED;
+        java.util.concurrent.atomic.AtomicBoolean stopped=new java.util.concurrent.atomic.AtomicBoolean();
+        try(java.net.ServerSocket server=new java.net.ServerSocket(0,4,java.net.InetAddress.getByName("127.0.0.1"))){
+            java.util.concurrent.atomic.AtomicInteger normal=new java.util.concurrent.atomic.AtomicInteger(),focused=new java.util.concurrent.atomic.AtomicInteger();
+            byte[] ordinary=magnifierPng(0xff00aadd),active=magnifierPng(0xffff00ff);
+            String root="http://127.0.0.1:"+server.getLocalPort();
+            String page="<!doctype html><meta name='viewport' content='width=device-width,initial-scale=1'><style>"
+                +"html,body{margin:0;background:#f4f4f4;color:#222;font:16px sans-serif}"
+                +"form{position:absolute;left:10px;top:44px;width:272px;height:40px;border:1px solid #aaa;background:#fff}"
+                +"input{appearance:none;box-sizing:border-box;position:absolute;left:8px;top:0;width:180px;height:38px;background:#fff;border:0;padding:4px;color:#111;caret-color:#d01020}"
+                +"input:focus{outline:none}button{position:absolute;right:0;top:0;width:48px;height:38px;border:0;background:#fff;background-image:url('/gray.png');background-position:center;background-size:auto;background-repeat:no-repeat}"
+                +"form:focus-within button{background-color:#5b9e4d;background-image:url('/active.png')}</style>"
+                +"<h1 style='font-size:16px;margin:4px'>Focused native search</h1><form><input name='q' type='search' aria-label='Search'><button type='submit' aria-label='Search'></button></form><p style='position:absolute;top:95px'>Blur target</p>";
+            Thread host=localFixtureHost(server,stopped,path->{
+                if("/page.html".equals(path))return new LocalReply("text/html",page);
+                if("/gray.png".equals(path)){normal.incrementAndGet();return new LocalReply("image/png",ordinary);}
+                if("/active.png".equals(path)){focused.incrementAndGet();return new LocalReply("image/png",active);}
+                return null;
+            });
+            try{
+                owner=startActivitySync(new Intent().setClassName(PACKAGE,PACKAGE+".MainActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                final Activity activity=owner;View surface=view(owner,"Native Android Canvas surface",View.class);
+                require(surface!=null&&findType(owner.getWindow().getDecorView(),WebView.class)==null,"Actual native browser only");
+                waitForSurface(surface,"Local HTML fixture",15);
+                navigateNative(owner,root+"/page.html","Focused native search");
+                Button close=view(owner,"Close browser controls",Button.class);if(close!=null&&close.isShown())tapView(close);
+                float density=activity.getResources().getDisplayMetrics().density;Rect before=new Rect();onMainBounded(()->setScreenBounds(surface,before));
+                require(normal.get()==1&&focused.get()==0,"Only normal asset loaded initially");
+                int normalPixels=waitFocusedGlyphPixels(surface,density,0x00aadd);
+                require(normalPixels>30,"Full neutral magnifier observed before focus: "+normalPixels);
+                checkDarkAppearance(owner,null,"search-unfocused");
+                touchScreen(before.left+70*density,before.top+63*density);
+                waitForUi("Native search editable",()->String.valueOf(reflectedField(activity,"lastTextInputState")).contains("\"editable\":true"));
+                waitForUi("Real keyboard visible",()->{android.view.WindowInsets insets=activity.getWindow().getDecorView().getRootWindowInsets();return insets!=null&&insets.isVisible(android.view.WindowInsets.Type.ime());});
+                if(!baseline)waitForUi("Adaptive focused image fetched",()->focused.get()==1);
+                SystemClock.sleep(800);
+                Rect b=new Rect();onMainBounded(()->setScreenBounds(surface,b));android.graphics.Bitmap shot=getUiAutomation().takeScreenshot();require(shot!=null,"Native focused screenshot");
+                int blue=0,magenta=0,green=0;
+                for(int y=b.top+Math.round(44*density);y<b.top+Math.round(84*density);y++)for(int x=b.left+Math.round(10*density);x<b.left+Math.round(282*density);x++){
+                    if(x<0||y<0||x>=shot.getWidth()||y>=shot.getHeight())continue;
+                    int rgb=shot.getPixel(x,y)&0xffffff,r=rgb>>16,g=rgb>>8&255,bl=rgb&255;
+                    if(x<b.left+200*density&&bl>r+40&&bl>g+15)blue++;
+                    if(rgb==0xff00ff)magenta++;if(rgb==0x5b9e4d)green++;
+                }shot.recycle();
+                phase("FOCUSED_SEARCH_NATIVE baseline="+baseline+" authoredRingBlue="+blue+" focusedGlyph="+magenta+" focusedGreen="+green+" requests="+normal.get()+"/"+focused.get());
+                checkDarkAppearance(owner,null,"search-focused-empty");
+                require(green>100,"Focused authored button color");
+                if(baseline){require(blue>20&&magenta==0&&focused.get()==0,"Reproduce baseline unconditional blue overlay and absent focused icon");}
+                else{
+                    int actual=waitFocusedGlyphPixels(surface,density,0xff00ff);
+                    phase("FOCUSED_GLYPH_PAIR normal="+normalPixels+" active="+actual);
+                    require(blue==0&&actual==normalPixels&&focused.get()==1,"No forced outline; full same-shape focused icon");
+                }
+                int emptyCaret=baseline?-1:focusedCaretX(surface,density,true);
+                onMainBounded(()->{android.view.inputmethod.InputConnection input=surface.onCreateInputConnection(new android.view.inputmethod.EditorInfo());require(input!=null&&input.commitText("hola",1),"Native IME commit");});
+                waitForSurface(surface,"hola",8);
+                checkDarkAppearance(owner,null,"search-focused-typed");
+                if(!baseline){
+                    int endCaret=focusedCaretX(surface,density,false);
+                    onMainBounded(()->{android.view.inputmethod.InputConnection input=surface.onCreateInputConnection(new android.view.inputmethod.EditorInfo());require(input!=null&&input.setSelection(2,2),"Native caret middle");});
+                    waitForUi("Native selection confirmed by engine callback",()->{
+                        String state=String.valueOf(reflectedField(activity,"lastTextInputState"));
+                        return state.contains("\"selectionStart\":2")&&state.contains("\"selectionEnd\":2");
+                    });
+                    SystemClock.sleep(180); // compositor publication after confirmed input callback
+                    int middleCaret=focusedCaretX(surface,density,false);
+                    phase("FOCUSED_CARET_NATIVE empty="+emptyCaret+" middle="+middleCaret+" end="+endCaret);
+                    require(emptyCaret<middleCaret&&middleCaret<endCaret,"Native caret position matches empty, middle and end");
+                    checkDarkAppearance(owner,null,"search-focused-middle");
+                    int focusedReplacements=displayListReplacements(surface,2200);
+                    phase("FOCUSED_CARET_ACTIVE_REPLACEMENTS "+focusedReplacements);
+                    require(focusedReplacements>=2&&focusedReplacements<=8,"Caret replacement lists bounded to blink cadence");
+                }
+                touchScreen(b.left+38*density,b.top+109*density);
+                waitForUi("Search blurred",()->!String.valueOf(reflectedField(activity,"lastTextInputState")).contains("\"editable\":true"));
+                checkDarkAppearance(owner,null,"search-blurred");
+                if(!baseline){
+                    SystemClock.sleep(600);
+                    int idleReplacements=displayListReplacements(surface,2200);
+                    phase("FOCUSED_CARET_IDLE_REPLACEMENTS "+idleReplacements);
+                    require(idleReplacements==0,"Blur cancels caret-driven list replacements");
+                }
+                phase(baseline?"AURORA_FOCUSED_SEARCH_BASELINE_REPRODUCED":"AURORA_FOCUSED_SEARCH_FIXED");
+                resultCode=Activity.RESULT_OK;
+            }finally{stopped.set(true);host.join(800);}
+        }catch(Throwable error){phase("focused-search-failure:"+error.getMessage());result.putString("failure",android.util.Log.getStackTraceString(error));}
+        finally{if(owner!=null){final Activity finishOwner=owner;onMainBounded(finishOwner::finish);}finish(resultCode,result);}
+    }
+
     private void runMagnifierOriginSuite(boolean baseline){
         Bundle result=new Bundle();Activity owner=null;int resultCode=Activity.RESULT_CANCELED;
         java.util.concurrent.atomic.AtomicBoolean stopped=new java.util.concurrent.atomic.AtomicBoolean();
@@ -1081,6 +1223,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
         final Thread thread;
         final byte[] raster=ZenLoopback.png(0xff33bb66);
         final java.util.concurrent.ConcurrentHashMap<String,java.util.concurrent.atomic.AtomicInteger> paths=new java.util.concurrent.ConcurrentHashMap<>();
+        final java.util.concurrent.ConcurrentHashMap<String,String> posts=new java.util.concurrent.ConcurrentHashMap<>();
         volatile boolean closed;
         NavigationLoopback()throws Exception{
             server=new java.net.ServerSocket(0,8,java.net.InetAddress.getByName("127.0.0.1"));
@@ -1088,8 +1231,16 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                 socket.setSoTimeout(3000);
                 java.io.BufferedReader reader=new java.io.BufferedReader(new java.io.InputStreamReader(socket.getInputStream(),java.nio.charset.StandardCharsets.US_ASCII));
                 String request=reader.readLine();if(request==null)continue;
-                String line;int headers=0;while((line=reader.readLine())!=null&&!line.isEmpty()&&++headers<64){}
-                String path=request.split(" ")[1];
+                String line;int headers=0,length=0;String contentType="";
+                while((line=reader.readLine())!=null&&!line.isEmpty()&&++headers<64){
+                    if(line.toLowerCase(java.util.Locale.ROOT).startsWith("content-length:")) length=Integer.parseInt(line.substring(15).trim());
+                    if(line.toLowerCase(java.util.Locale.ROOT).startsWith("content-type:")) contentType=line.substring(13).trim();
+                }
+                if(length<0||length>65536)throw new java.io.IOException("Fixture body limit");
+                StringBuilder received=new StringBuilder();
+                for(int i=0;i<length;i++){int c=reader.read();if(c<0)throw new java.io.IOException("Truncated fixture body");received.append((char)c);}
+                String method=request.split(" ")[0],path=request.split(" ")[1];
+                if("POST".equals(method))posts.put(path,method+" "+contentType+" "+received);
                 paths.computeIfAbsent(path,key->new java.util.concurrent.atomic.AtomicInteger()).incrementAndGet();
                 byte[] body;String type="text/html; charset=ISO-8859-1",extra="";int status=200;
                 String html="";
@@ -1106,7 +1257,14 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                 else if("/double//route".equals(path)){html="<!doctype html><h1>Exact double slash route</h1>";}
                 else if("/hidden-canary".equals(path)){
                     html="<!doctype html><html><head><style>html,body{margin:8px;background:#fff;color:#14213d}input,button{display:block;width:200px;height:35px;font:16px sans-serif}</style></head><body><h1>Hidden input fixture</h1><form action='/hidden-result' method='get'><input type='hidden' name='source' value='HiddenValueOne' style='display:block!important'><input type='HIDDEN' name='channel' value='HiddenValueTwo'><input type='text' name='q' value='VisibleValue'><button type='submit'>Submit</button></form></body></html>";
-                }else if("/hidden-result?source=HiddenValueOne&channel=HiddenValueTwo&q=VisibleValue".equals(path)){html="<!doctype html><h1>Hidden form retained correct fields</h1>";}
+                }else if("/post-form".equals(path)){
+                    html="<!doctype html><html><head><style>html,body{margin:8px;background:#fff;color:#14213d}input,button{display:block;width:180px;height:38px;font:16px sans-serif}</style></head><body><h1>Native POST search</h1><form action='/wrong' method='get'><input type='hidden' name='source' value='web search'><input name='q' type='search' value='seed'><button type='submit' name='go' value='yes' formaction='/post-search' formmethod='post'>SearchPost</button></form></body></html>";
+                }else if("/post-search".equals(path)&&"POST".equals(method)){status=303;extra="Location: /post-results\r\n";}
+                else if("/post-results".equals(path)&&"GET".equals(method)){
+                    html="<!doctype html><h1>Native POST results</h1><form action='/post-next' method='post'><input type='hidden' name='page' value='2'><button type='submit'>NextPost</button></form>";
+                }else if("/post-next".equals(path)&&"POST".equals(method)){status=307;extra="Location: /post-next-final\r\n";}
+                else if("/post-next-final".equals(path)&&"POST".equals(method)){html="<!doctype html><h1>Native POST next results</h1>";}
+                else if("/hidden-result?source=HiddenValueOne&channel=HiddenValueTwo&q=VisibleValue".equals(path)){html="<!doctype html><h1>Hidden form retained correct fields</h1>";}
                 else if("/clip-boundary".equals(path)){
                     html="<!doctype html><html><head><style>html,body{margin:0;background:#fff}h1{position:absolute;left:8px;top:0;font:16px sans-serif;margin:0}#cx,#cy{position:absolute}#cx{left:20px;top:40px;width:60px;height:30px;overflow-x:clip;overflow-y:visible;transform:translate(7px,9px)}#cx div{position:absolute;left:-10px;top:0;width:90px;height:60px;background:#d02040}#cy{left:20px;top:130px;width:40px;height:45px;overflow-y:clip;overflow-x:visible;transform:translate(11px,8px)}#cy div{position:absolute;left:-10px;top:0;width:90px;height:70px;background:#20a040}.ellipsis{position:absolute;left:20px;top:225px;width:90px;height:24px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transform:translateY(9px)}</style></head><body><h1>Clip boundary fixture</h1><div id=\"cx\"><div></div></div><div id=\"cy\"><div></div></div><div class=\"ellipsis\">Native text overflows this constrained row</div></body></html>";
                 }else if("/engine-svg".equals(path)){
@@ -1138,6 +1296,97 @@ public final class AuroraLabInstrumentation extends Instrumentation {
         int count(String path){java.util.concurrent.atomic.AtomicInteger n=paths.get(path);return n==null?0:n.get();}
         @Override public void close()throws Exception{closed=true;server.close();thread.join(3500);}
     }
+    /** One live HTML-only root navigation, no submitted query or response-body capture. */
+    private org.json.JSONObject liveSearchProbe(Activity owner)throws Exception{
+        final Object[] loader={null};onMainBounded(()->loader[0]=reflectedField(reflectedField(owner,"activeTab"),"pageLoader"));
+        java.util.concurrent.Executor thread=(java.util.concurrent.Executor)reflectedField(loader[0],"runtimeThread");
+        java.util.concurrent.FutureTask<String> task=new java.util.concurrent.FutureTask<>(()->{
+            Object runtime=reflectedField(loader[0],"runtime");
+            String query="(()=>{let input=null,button=null;const root=AuroraAndroid.inspectTree();if(root){const q=[...root.nodes];for(let i=0;i<q.length&&i<512;i++){const n=q[i];if(n.tag==='input'){if(!input&&(n.label.includes('search__input')||n.label.includes('search_form_input')))input=AuroraAndroid.inspectSelect(root.generation,n.id);if(!button&&n.label.includes('search__button'))button=AuroraAndroid.inspectSelect(root.generation,n.id)}if(n.hasChildren){const p=AuroraAndroid.inspectTree(root.generation,n.id,0);if(p)q.push(...p.nodes.slice(0,64))}}}return JSON.stringify({input:input?.bounds??null,button:button?.bounds??null,computed:(button?.computed??[]).filter(d=>['background-image','background-color'].includes(d.name)),resources:AuroraAndroid.getResourceDiagnostics()})})()";
+            return (String)runtime.getClass().getMethod("evaluate",String.class,String.class,long.class).invoke(runtime,query,"native-live-focus-observation.js",4000L);
+        });thread.execute(task);return new org.json.JSONObject(task.get(7,java.util.concurrent.TimeUnit.SECONDS));
+    }
+    private void runFocusedSearchLive(){
+        Bundle result=new Bundle();Activity owner=null;int code=Activity.RESULT_CANCELED;
+        try{
+            owner=startActivitySync(new Intent().setClassName(PACKAGE,PACKAGE+".MainActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            final Activity activity=owner;View surface=view(owner,"Native Android Canvas surface",View.class);
+            require(surface!=null&&findType(owner.getWindow().getDecorView(),WebView.class)==null,"Live native browser, no WebView");
+            waitForSurface(surface,"Local HTML fixture",15);
+            submitNativeAddress(owner,"https://html.duckduckgo.com/");
+            final String[] status={""};long deadline=SystemClock.uptimeMillis()+50000;
+            while(SystemClock.uptimeMillis()<deadline){
+                onMainBounded(()->status[0]=String.valueOf(reflectedField(reflectedField(activity,"activeTab"),"status")));
+                if(status[0].startsWith("Aurora rendered")||status[0].startsWith("Navigation failed:"))break;
+                SystemClock.sleep(250);
+            }
+            require(status[0].startsWith("Aurora rendered"),"Live page did not render; no retry");
+            Button close=view(owner,"Close browser controls",Button.class);if(close!=null&&close.isShown())tapView(close);
+            SystemClock.sleep(350);
+            String visible=surfaceText(surface).toLowerCase(java.util.Locale.ROOT);
+            require(!(visible.contains("bots use")||visible.contains("verify you are human")||visible.contains("select all squares")||visible.contains("challenge")),"Live access challenge; no retry");
+            org.json.JSONObject prior=liveSearchProbe(owner),input=prior.optJSONObject("input");
+            require(input!=null&&prior.optJSONObject("button")!=null,"Live input and submit geometry");
+            org.json.JSONArray history=prior.getJSONArray("resources");
+            int statusCode=0;
+            for(int i=0;i<history.length();i++){org.json.JSONObject item=history.getJSONObject(i);if("document".equals(item.optString("destination")))statusCode=item.optInt("status");}
+            require(statusCode>=200&&statusCode<300,"Live document HTTP success");
+            checkDarkAppearance(owner,null,"live-search-unfocused");
+            Rect before=new Rect();onMainBounded(()->setScreenBounds(surface,before));
+            float density=activity.getResources().getDisplayMetrics().density;
+            touchScreen((float)(before.left+(input.getDouble("x")+Math.min(28,input.getDouble("width")/3))*density),(float)(before.top+(input.getDouble("y")+input.getDouble("height")/2)*density));
+            waitForUi("Native live editable input",()->String.valueOf(reflectedField(activity,"lastTextInputState")).contains("\"editable\":true"));
+            waitForUi("Native live keyboard",()->{android.view.WindowInsets insets=activity.getWindow().getDecorView().getRootWindowInsets();return insets!=null&&insets.isVisible(android.view.WindowInsets.Type.ime());});
+            String iconUrl="",iconId="";int iconStatus=0;org.json.JSONObject after=null;
+            long finish=SystemClock.uptimeMillis()+12000;
+            while(SystemClock.uptimeMillis()<finish){
+                after=liveSearchProbe(owner);org.json.JSONArray props=after.getJSONArray("computed");String background="";
+                for(int i=0;i<props.length();i++){org.json.JSONObject item=props.getJSONObject(i);if("background-image".equals(item.optString("name")))background=item.optString("value");}
+                org.json.JSONArray values=after.getJSONArray("resources");
+                for(int i=0;i<values.length();i++){
+                    org.json.JSONObject item=values.getJSONObject(i);String url=item.optString("url"),lower=url.toLowerCase(java.util.Locale.ROOT);int response=item.optInt("status");
+                    if("engine-image".equals(item.optString("destination"))&&response>=200&&response<300&&(lower.contains("loupe")||lower.contains("magnif"))&&background.contains(url)){iconUrl=url;iconStatus=response;}
+                }
+                if(!iconUrl.isEmpty()){byte[] hash=java.security.MessageDigest.getInstance("SHA-256").digest(iconUrl.getBytes(java.nio.charset.StandardCharsets.UTF_8));StringBuilder hex=new StringBuilder();for(byte b:hash)hex.append(String.format(java.util.Locale.ROOT,"%02x",b&255));iconId=hex.toString();break;}
+                SystemClock.sleep(200);
+            }
+            checkDarkAppearance(owner,null,"live-search-focused");
+            require(!iconId.isEmpty()&&iconStatus>=200&&iconStatus<300,"Actual authored focused magnifier response");
+            final String expected=iconId;final int[] paint={0,0};final StringBuilder geometry=new StringBuilder();
+            onMainBounded(()->{try{Object list=surface.getClass().getMethod("getDisplayList").invoke(surface);scanMagnifierImages(list,expected,0,paint,geometry);}catch(Exception failure){throw new RuntimeException(failure);}});
+            require(paint[0]>0,"Focused image referenced by actual Canvas display list");
+            org.json.JSONObject box=after.optJSONObject("button");require(box!=null,"Live focus button bounds");
+            Rect b=new Rect();onMainBounded(()->setScreenBounds(surface,b));
+            android.graphics.Bitmap shot=getUiAutomation().takeScreenshot();require(shot!=null,"Actual focused screenshot");
+            int bright=0,green=0;
+            int left=b.left+(int)Math.ceil((box.getDouble("x")+2)*density),top=b.top+(int)Math.ceil((box.getDouble("y")+2)*density);
+            int right=b.left+(int)Math.floor((box.getDouble("x")+box.getDouble("width")-2)*density),bottom=b.top+(int)Math.floor((box.getDouble("y")+box.getDouble("height")-2)*density);
+            for(int y=top;y<bottom;y++)for(int x=left;x<right;x++){
+                if(x<0||y<0||x>=shot.getWidth()||y>=shot.getHeight())continue;
+                int rgb=shot.getPixel(x,y)&0xffffff,r=rgb>>16,g=rgb>>8&255,bl=rgb&255;
+                if(Math.min(r,Math.min(g,bl))>=225)bright++;if(g>r+20&&g>bl+20)green++;
+            }shot.recycle();
+            phase("LIVE_FOCUSED_SEARCH status="+statusCode+" iconStatus="+iconStatus+" paint="+paint[0]+" bright="+bright+" green="+green+" keyboard=true icon="+iconUrl.split("[?#]",2)[0]+" geometry="+geometry);
+            require(bright>=10&&green>100,"Visible white focused magnifier on green authored button");
+            phase("AURORA_FOCUSED_SEARCH_LIVE_OK");code=Activity.RESULT_OK;
+        }catch(Throwable error){phase("focused-search-live-failure:"+error.getMessage());result.putString("failure",android.util.Log.getStackTraceString(error));}
+        finally{if(owner!=null){final Activity finishOwner=owner;onMainBounded(finishOwner::finish);}finish(code,result);}
+    }
+
+    private void scanMagnifierImages(Object list,String imageId,int depth,int[] counts,StringBuilder geometry)throws Exception{
+        if(list==null||depth>8||counts[1]>=12000)return;
+        for(Object cmd:(Iterable<?>)list.getClass().getMethod("commands").invoke(list)){
+            if(++counts[1]>12000)return;Class<?> c=cmd.getClass();
+            Object id=c.getField("imageId").get(cmd);
+            if(imageId.equals(id)){
+                counts[0]++;
+                if(geometry.length()<200)geometry.append("d").append(depth).append(":").append(c.getField("x").get(cmd)).append(",").append(c.getField("y").get(cmd)).append(",").append(c.getField("width").get(cmd)).append("x").append(c.getField("height").get(cmd)).append(";");
+            }
+            scanMagnifierImages(c.getField("imageCommands").get(cmd),imageId,depth+1,counts,geometry);
+        }
+    }
+
+
     private void runSvgImageSuite(boolean baseline){
         Bundle result=new Bundle();Activity owner=null;int resultCode=Activity.RESULT_CANCELED;
         try(NavigationLoopback fixture=new NavigationLoopback()){
@@ -1315,6 +1564,37 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                 waitForSurface(surface,"Native next results",15);
                 require(fixture.count("/html/search/entry?q=aurora&page=2")==1,"Actual next link retains path");
                 checkDarkAppearance(owner,null,"navigation-next");
+                navigateNative(owner,fixture.url("/post-form"),"Native POST search");
+                tapRenderedText(surface,"seed");
+                waitForUi("Native POST input focused",()->String.valueOf(reflectedField(activity,"lastTextInputState")).contains("\"editable\":true"));
+                onMainBounded(()->{
+                    android.view.inputmethod.InputConnection input=surface.onCreateInputConnection(new android.view.inputmethod.EditorInfo());
+                    require(input!=null&&input.setSelection(0,4)&&input.commitText("a b+c",1),"Native POST input edit");
+                });
+                waitForSurface(surface,"a b+c",8);
+                tapRenderedText(surface,"SearchPost"); // keyboard intentionally left open
+                waitForSurface(surface,"Native POST results",15);
+                require("POST application/x-www-form-urlencoded source=web+search&q=a+b%2Bc&go=yes".equals(fixture.posts.get("/post-search")),"Physical focus/POST body "+fixture.posts);
+                require(fixture.count("/wrong")==0&&fixture.count("/post-results")==1&&fixture.posts.get("/post-results")==null,"303 redirect became GET");
+                tapRenderedText(surface,"NextPost");
+                waitForSurface(surface,"Native POST next results",15);
+                require("POST application/x-www-form-urlencoded page=2".equals(fixture.posts.get("/post-next"))&&fixture.posts.get("/post-next").equals(fixture.posts.get("/post-next-final")),"307 keeps exact body");
+                navigateNative(owner,fixture.url("/post-form"),"Native POST search");
+                tapRenderedText(surface,"seed");
+                waitForUi("Native POST input focused again",()->String.valueOf(reflectedField(activity,"lastTextInputState")).contains("\"editable\":true"));
+                onMainBounded(()->{
+                    android.view.inputmethod.InputConnection input=surface.onCreateInputConnection(new android.view.inputmethod.EditorInfo());
+                    require(input!=null&&input.setSelection(0,4)&&input.commitText("second",1),"Native POST input second edit");
+                });
+                waitForSurface(surface,"second",8);
+                String postEnterPath=tapNativeImeDone()?"physical-ime-key":"native-editor-action";
+                if("native-editor-action".equals(postEnterPath))onMainBounded(()->{
+                    android.view.inputmethod.InputConnection input=surface.onCreateInputConnection(new android.view.inputmethod.EditorInfo());
+                    require(input!=null&&input.performEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_DONE),"Native POST editor action");
+                });
+                waitForSurface(surface,"Native POST results",15);
+                require("POST application/x-www-form-urlencoded source=web+search&q=second&go=yes".equals(fixture.posts.get("/post-search"))&&fixture.count("/post-search")==2,"Native POST Enter body");
+                phase("NATIVE_POST_FORM_OK physical focused tap, override/hidden encoding, 303/307, Next, "+postEnterPath);
             }
             submitNativeAddress(owner,fixture.url("/double//route"));
             if(baseline){

@@ -228,8 +228,10 @@ assert.equal(parseTapResult(globalThis.AuroraAndroid.tapAt(24, 24)).navigation, 
 
 const postFormHtml = '<!doctype html><html><body><form method="post" action="/result"><input name="q" value="hello"><button id="post-submit" style="position:absolute;left:12px;top:12px;width:120px;height:40px">Send</button></form></body></html>';
 await globalThis.AuroraAndroid.load(postFormHtml, 320, 480, 'https://aurora.test/forms');
-assert.equal(parseTapResult(globalThis.AuroraAndroid.tapAt(24, 24)).navigation, null,
-  'unsupported POST forms do not navigate or imply a GET request');
+assert.deepEqual(parseTapResult(globalThis.AuroraAndroid.tapAt(24, 24)).navigation, {
+  method: 'POST', url: 'https://aurora.test/result', body: 'q=hello', initiator: 'https://aurora.test/forms',
+}, 'physical host input emits the exact structured native POST, never a GET');
+assert.equal(globalThis.AuroraAndroid.consumeNavigation(), '', 'tap consumes the POST once');
 
 const oversizedFormHtml = `<!doctype html><html><body><form action="/result">
   <input style="display:none" name="large" value="${'x'.repeat(65_537)}">

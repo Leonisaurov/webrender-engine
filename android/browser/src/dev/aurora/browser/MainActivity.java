@@ -398,6 +398,7 @@ public final class MainActivity extends Activity {
         private AuroraDevTools devTools;
         private AuroraViewportFrame viewportFrame;
         private final ArrayList<String> history=new ArrayList<>();
+        private final ArrayList<Boolean> historyPost=new ArrayList<>();
         private int historyIndex=-1;
         private boolean historyTraversal,closed,showKeyboardAfterTap;
         private String address="",status="Loading Aurora",caption="",pageTitle="";
@@ -545,16 +546,17 @@ public final class MainActivity extends Activity {
         void setStatus(String value){status=value;if(activeTab==this)AuroraErrorDetails.status(statusView,value);}
         void setCaption(String value){caption=value;if(activeTab==this)surfaceCaption.setText(value);}
         void traverseHistory(int delta){int target=historyIndex+delta;if(target<0||target>=history.size())return;
+            if(historyPost.get(target)){setStatus("This history entry was submitted by POST. Return to the form to submit again.");return;}
             historyIndex=target;historyTraversal=true;String dest=history.get(target);
             if(dest.isEmpty()){historyTraversal=false;loadBundledAuroraFixture();}else loadAddress(dest);
             if(activeTab==this)refreshHistoryControls();}
-        void reloadPage(){if(historyIndex<0||address.isEmpty())loadBundledAuroraFixture();else {historyTraversal=true;loadAddress(address);}}
+        void reloadPage(){if(historyIndex<0||address.isEmpty())loadBundledAuroraFixture();else if(historyPost.get(historyIndex)){setStatus("POST response cannot be reloaded automatically. Return to the form to submit again.");}else {historyTraversal=true;loadAddress(address);}}
         void dispose(){if(closed)return;closed=true;clearMetadata();devTools.dispose();pageLoader.close();}
     private void loadBundledAuroraFixture() {
         if (closed) return;
         clearMetadata();
         address="";if(activeTab==this)addressField.setText("");
-        if(historyIndex<0){history.add("");historyIndex=0;}
+        if(historyIndex<0){history.add("");historyPost.add(false);historyIndex=0;}
         if(activeTab==this)refreshHistoryControls();
         float width = surfaceView.getCssViewportWidth();
         float height = surfaceView.getCssViewportHeight();
@@ -623,16 +625,18 @@ public final class MainActivity extends Activity {
         loadAddress(uri.normalizeScheme().toString());
     }
 
-    private void loadAddress(String normalized) {
+    private void loadAddress(String normalized) {loadAddress(normalized, null, null);}
+
+    private void loadAddress(String normalized, String postBody, String initiator) {
         if (closed) {
             setStatus("Aurora navigation is not ready yet.");
             return;
         }
         if(!historyTraversal){
-            while(history.size()>historyIndex+1)history.remove(history.size()-1);
-            if(historyIndex<0||!normalized.equals(history.get(historyIndex))){
-                history.add(normalized);historyIndex=history.size()-1;
-                if(history.size()>64){history.remove(0);historyIndex--;}
+            while(history.size()>historyIndex+1){history.remove(history.size()-1);historyPost.remove(historyPost.size()-1);}
+            if(historyIndex<0||postBody!=null||historyPost.get(historyIndex)||!normalized.equals(history.get(historyIndex))){
+                history.add(normalized);historyPost.add(postBody!=null);historyIndex=history.size()-1;
+                if(history.size()>64){history.remove(0);historyPost.remove(0);historyIndex--;}
             }
         }
         historyTraversal=false;if(activeTab==this)refreshHistoryControls();
@@ -648,8 +652,20 @@ public final class MainActivity extends Activity {
         clearMetadata();
         address=normalized;if(activeTab==this)addressField.setText(normalized);
         setStatus("Loading " + normalized + " with Aurora…");
-        pageLoader.loadAddress(normalized, surfaceView.getCssViewportWidth(),
+        if(postBody==null) pageLoader.loadAddress(normalized, surfaceView.getCssViewportWidth(),
                 surfaceView.getCssViewportHeight(), navigationCallback(normalized));
+        else pageLoader.loadFormPost(normalized, postBody, initiator, surfaceView.getCssViewportWidth(),
+                surfaceView.getCssViewportHeight(), navigationCallback(normalized));
+    }
+
+    private void acceptFormPost(String address, String body, String initiator, long generation) {
+        runOnUiThread(() -> {
+            if (closed || activeTab != this || isFinishing() || isDestroyed() || !pageLoader.isCurrentPage(generation)) return;
+            Uri target=Uri.parse(address);
+            if(!isSafeHttpAddress(address)){setStatus("Invalid form destination");return;}
+            lastInputNavigationRequest=address;
+            loadAddress(target.normalizeScheme().toString(), body, initiator);
+        });
     }
 
     private AuroraNativePageLoader.Callback navigationCallback(String address) {
@@ -659,7 +675,7 @@ public final class MainActivity extends Activity {
                         runOnUiThread(() -> {
                             if (closed || isFinishing() || isDestroyed()) return;
                             surfaceView.setDisplayList(displayList);
-                            setStatus("Aurora rendered " + address);
+                            setStatus("Aurora rendered " + BrowserTab.this.address);
                             if(pageTitle.isEmpty())refreshMetadata();
                             setCaption("Page pixels from Aurora commands on native Android Canvas");
                         });
@@ -670,6 +686,18 @@ public final class MainActivity extends Activity {
                         runOnUiThread(() -> {
                             if (closed || isFinishing() || isDestroyed()) return;
                             showStatusError("Navigation failed:",message);
+                        });
+                    }
+                    @Override public void onFormPostRequested(String target, String body, String initiator, long generation) {
+                        acceptFormPost(target, body, initiator, generation);
+                    }
+                    @Override public void onFormResponseAddress(String finalAddress, long generation) {
+                        runOnUiThread(() -> {
+                            if(closed || isDestroyed() || !pageLoader.isCurrentPage(generation) || !BrowserTab.this.address.equals(address) ||
+                                    historyIndex<0 || !historyPost.get(historyIndex)) return;
+                            BrowserTab.this.address=finalAddress;
+                            history.set(historyIndex, finalAddress);
+                            if(activeTab==BrowserTab.this) addressField.setText(finalAddress);
                         });
                     }
                     @Override
@@ -719,6 +747,9 @@ public final class MainActivity extends Activity {
                 });
             }
 
+            @Override public void onFormPostRequested(String target, String body, String initiator, long generation) {
+                acceptFormPost(target, body, initiator, generation);
+            }
             @Override
             public void onNavigationRequested(String address) {
                 if(activeTab==BrowserTab.this)lastInputNavigationRequest = address;

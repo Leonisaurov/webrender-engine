@@ -5,6 +5,7 @@
 import { Element, ELEMENT_NODE } from '../dom/nodes';
 import { EngineEvent, dispatchEvent, hitTest, hitTestAll, isFocusable, HitResult } from './events';
 import { Box, ResizeControlGeometry, resizeControlGeometry } from '../layout/box';
+import { caretUsable, caretAtPoint, caretIndex, stepCaret, caretBoundaries, singleLineTextControl, controlSelection } from '../text/control-caret';
 
 type ActiveTouchPoint = {
   identifier: number; target: Element; screenX: number; screenY: number;
@@ -12,7 +13,10 @@ type ActiveTouchPoint = {
   radiusX: number; radiusY: number; rotationAngle: number; force: number;
 };
 
+export interface NativeFormPostRequest { url: string; body: string; }
+
 export class InputController {
+  nativeFormPost: ((request: NativeFormPostRequest) => void) | null = null;
   private static readonly MAX_GET_FORM_ENTRIES = 1024;
   private static readonly MAX_GET_FORM_URL_LENGTH = 65536;
   canvas: HTMLCanvasElement;
@@ -73,13 +77,14 @@ export class InputController {
       data: text, inputType, isComposing: inputType === 'insertCompositionText',
       bubbles: true, cancelable: false,
     }));
+    this.engine.resetCaretBlink?.();
     this.engine.requestPaint();
     return from + text.length;
   }
 
   setSelection(start: number, end: number): void {
-    const target = this.editableTarget();
-    if (!target) return;
+    const target:Element|null=this.engine.focusedElement;
+    if (!target||target.disabled||(target.tagName!=='input'&&target.tagName!=='textarea')) return;
     const length = String(target.value ?? '').length;
     const from = Math.max(0, Math.min(length, Math.floor(Number(start) || 0)));
     const to = Math.max(0, Math.min(length, Math.floor(Number(end) || 0)));
@@ -87,6 +92,8 @@ export class InputController {
     (target as any)._selectionEnd = Math.max(from, to);
     (target as any)._caret = to;
     this.composition = null;
+    this.engine.resetCaretBlink?.();
+    this.engine.requestPaint();
   }
 
   setComposingText(text: string): void {
@@ -95,7 +102,7 @@ export class InputController {
     const value = String(target.value ?? '');
     const selectionStart = Number((target as any)._selectionStart);
     const selectionEnd = Number((target as any)._selectionEnd);
-    const caret = Math.max(0, Math.min(value.length, Number((target as any)._caret) || 0));
+    const caret = caretIndex(target,value);
     const start = this.composition?.target === target ? this.composition.start
       : Number.isFinite(selectionStart) && Number.isFinite(selectionEnd) ? Math.min(selectionStart, selectionEnd) : caret;
     const end = this.composition?.target === target ? this.composition.end
@@ -115,7 +122,7 @@ export class InputController {
     const value = String(target.value ?? '');
     const selectionStart = Number((target as any)._selectionStart);
     const selectionEnd = Number((target as any)._selectionEnd);
-    const caret = Math.max(0, Math.min(value.length, Number((target as any)._caret) || 0));
+    const caret = caretIndex(target,value);
     const start = this.composition?.target === target ? this.composition.start
       : Number.isFinite(selectionStart) && Number.isFinite(selectionEnd) ? Math.min(selectionStart, selectionEnd) : caret;
     const end = this.composition?.target === target ? this.composition.end
@@ -128,7 +135,7 @@ export class InputController {
     const target = this.editableTarget();
     if (!target) return;
     const value = String(target.value ?? '');
-    const caret = Math.max(0, Math.min(value.length, Number((target as any)._caret) || 0));
+    const caret = caretIndex(target,value);
     const before = Math.max(0, Math.min(65_536, Math.floor(Number(beforeLength) || 0)));
     const after = Math.max(0, Math.min(65_536, Math.floor(Number(afterLength) || 0)));
     this.replaceEditableRange(target, Math.max(0, caret - before), Math.min(value.length, caret + after), '', 'deleteContent');
@@ -317,6 +324,11 @@ export class InputController {
         this.setActiveChain(target, true);
         // foco
         if (isFocusable(target)) {
+          const box=(target as any)._primaryBox as Box|undefined;
+          if(caretUsable(target)&&box&&!resizeHit){
+            (target as any)._caret=caretAtPoint(box,String(target.value??''),p.docX,this.engine.textBackend);
+            (target as any)._selectionStart=undefined;(target as any)._selectionEnd=undefined;
+          }
           this.engine.requestFocus(target);
         } else {
           this.engine.requestFocus(null);
@@ -360,7 +372,7 @@ export class InputController {
             });
             const notPrevented = dispatchEvent(clickTarget, clickEv);
             if (notPrevented) {
-              this.defaultClickAction(clickTarget, p);
+              this.defaultClickAction(clickTarget, p, true);
             }
           }
         }
@@ -477,7 +489,7 @@ export class InputController {
         if (e.key === ' ' && focused && (focused.tagName === 'button' || (focused.tagName === 'input' && ['button', 'submit', 'reset'].includes(focused.type)))) {
           const clickEv = new EngineEvent('click', {});
           const ok = dispatchEvent(focused, clickEv);
-          if (ok) this.defaultClickAction(focused, { clientX: 0, clientY: 0, docX: 0, docY: 0 });
+          if (ok) this.defaultClickAction(focused, { clientX: 0, clientY: 0, docX: 0, docY: 0 }, true);
           e.preventDefault();
         }
       }
@@ -496,6 +508,8 @@ export class InputController {
     // mantener foco en el canvas para recibir teclado
     canvas.tabIndex = 0;
     canvas.style.outline = 'none';
+    this.on(canvas,'blur',()=>this.engine.stopCaretBlink?.());
+    this.on(canvas,'focus',()=>this.engine.resetCaretBlink?.());
     this.on(canvas, 'mousedown', () => {
       this.engine.scheduleTimeout(() => canvas.focus(), 0);
     });
@@ -504,33 +518,46 @@ export class InputController {
   private handleTextInput(input: Element, e: KeyboardEvent, keyNotPrevented: boolean) {
     void keyNotPrevented;
     const isMultiline = input.tagName === 'textarea';
+    const singleLine=singleLineTextControl(input);
     let value = input.value ?? '';
-    let caret = (input as any)._caret ?? value.length;
-    let changed = false;
+    let caret = caretIndex(input,value);
+    const selected=singleLine?controlSelection(input,value):null;
+    const anchor=selected?(caret===selected.start?selected.end:selected.start):caret;
+    if(singleLine&&(e.ctrlKey||e.metaKey)&&!e.altKey&&e.key.toLowerCase()==='a'){
+      if(keyNotPrevented)this.setSelection(0,value.length);
+      return;
+    }
+    let changed = false, handled=true, motion=false;
+    const removeSelection=()=>{
+      if(!selected)return false;
+      value=value.slice(0,selected.start)+value.slice(selected.end);
+      caret=selected.start;changed=true;return true;
+    };
 
     const moveCaret = (delta: number) => {
-      caret = Math.max(0, Math.min(value.length, caret + delta));
+      caret = stepCaret(value,caret,delta);
     };
 
     if (e.key === 'Backspace') {
-      if (caret > 0) {
-        value = value.slice(0, caret - 1) + value.slice(caret);
-        caret--;
+      if (!removeSelection()&&caret > 0) {
+        const previous=stepCaret(value,caret,-1);
+        value = value.slice(0, previous) + value.slice(caret);
+        caret=previous;
         changed = true;
       }
     } else if (e.key === 'Delete') {
-      if (caret < value.length) {
-        value = value.slice(0, caret) + value.slice(caret + 1);
+      if (!removeSelection()&&caret < value.length) {
+        value = value.slice(0, caret) + value.slice(stepCaret(value,caret,1));
         changed = true;
       }
     } else if (e.key === 'ArrowLeft') {
-      moveCaret(-1);
+      motion=true;if(selected&&!e.shiftKey)caret=selected.start;else moveCaret(-1);
     } else if (e.key === 'ArrowRight') {
-      moveCaret(1);
+      motion=true;if(selected&&!e.shiftKey)caret=selected.end;else moveCaret(1);
     } else if (e.key === 'Home') {
-      caret = 0;
+      motion=true;caret = 0;
     } else if (e.key === 'End') {
-      caret = value.length;
+      motion=true;caret = value.length;
     } else if (e.key === 'Enter') {
       if (isMultiline) {
         value = value.slice(0, caret) + '\n' + value.slice(caret);
@@ -544,22 +571,30 @@ export class InputController {
           if (submitBtn) {
             const clickEv = new EngineEvent('click', {});
             const ok = dispatchEvent(submitBtn, clickEv);
-            if (ok) this.defaultClickAction(submitBtn, { clientX: 0, clientY: 0, docX: 0, docY: 0 });
+            if (ok) this.defaultClickAction(submitBtn, { clientX: 0, clientY: 0, docX: 0, docY: 0 }, true);
           }
         }
       }
-    } else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    } else if (e.key.length>0 && caretBoundaries(e.key).length===2 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      removeSelection();
       value = value.slice(0, caret) + e.key + value.slice(caret);
-      caret++;
+      caret+=e.key.length;
       changed = true;
-    }
+    } else handled=false;
 
+    if(!handled)return;
+    if(singleLine&&motion&&e.shiftKey&&anchor!==caret){
+      (input as any)._selectionStart=Math.min(anchor,caret);(input as any)._selectionEnd=Math.max(anchor,caret);
+    }else{
+      (input as any)._selectionStart=undefined;(input as any)._selectionEnd=undefined;
+    }
     (input as any)._caret = caret;
     if (changed) {
       input._setValueFromUserInput(value);
       const inputEv = new EngineEvent('input', { data: e.key, inputType: 'insertText', bubbles: true, cancelable: false });
       dispatchEvent(input, inputEv);
     }
+    this.engine.resetCaretBlink?.();
     this.engine.requestPaint();
   }
 
@@ -578,7 +613,7 @@ export class InputController {
   }
 
   /** Acciones por defecto tras un click no prevenido. */
-  defaultClickAction(el: Element, p: { clientX: number; clientY: number; docX: number; docY: number }) {
+  defaultClickAction(el: Element, p: { clientX: number; clientY: number; docX: number; docY: number }, userInitiated = false) {
     const tag = el.tagName;
     if ((tag === 'video' || tag === 'audio') && el.hasAttribute('controls')) {
       const hit = this.hit(p);
@@ -638,7 +673,7 @@ export class InputController {
     if (tag === 'button' || (tag === 'input' && ['button', 'submit', 'reset'].includes(el.type))) {
       // submit/reset implícitos
       if (el.type === 'submit' || (tag === 'button' && (!el.getAttribute('type') || el.getAttribute('type') === 'submit'))) {
-        this.submitFormOf(el, el);
+        this.submitFormOf(el, el, { userInitiated });
       } else if (el.type === 'reset' || (tag === 'button' && el.getAttribute('type') === 'reset')) {
         const form = this.closestForm(el);
         if (form) {
@@ -717,7 +752,7 @@ export class InputController {
   private submitFormOf(
     el: Element,
     submitter: Element | null = null,
-    options: { dispatchSubmit?: boolean; validate?: boolean } = {},
+    options: { dispatchSubmit?: boolean; validate?: boolean; userInitiated?: boolean } = {},
   ) {
     const form = el.tagName === 'form' ? el : this.closestForm(el);
     if (!form) return;
@@ -742,11 +777,31 @@ export class InputController {
       if (!dispatchEvent(form, ev)) return;
     }
     const rawMethod = submitter?.hasAttribute('formmethod') ? submitter.getAttribute('formmethod') : form.getAttribute('method');
-    if ((rawMethod ?? 'get').trim().toLowerCase() !== 'get') return;
+    const method = (rawMethod ?? 'get').trim().toLowerCase();
+    if (method !== 'get' && (method !== 'post' || !options.userInitiated || !this.nativeFormPost)) return;
     const rawAction = submitter?.hasAttribute('formaction') ? submitter.getAttribute('formaction') : form.getAttribute('action');
     const action = rawAction ? this.engine.resources.resolveUrl(rawAction, this.engine.currentUrl) : this.engine.currentUrl;
+    if (method === 'post') {
+      const rawEnctype = submitter?.hasAttribute('formenctype') ? submitter.getAttribute('formenctype') : form.getAttribute('enctype');
+      const enctype = (rawEnctype || 'application/x-www-form-urlencoded').trim().toLowerCase();
+      if (enctype !== 'application/x-www-form-urlencoded') throw new Error('Native POST supports URL-encoded forms only');
+      const rawTarget = submitter?.hasAttribute('formtarget') ? submitter.getAttribute('formtarget') : form.getAttribute('target');
+      if (rawTarget && !['_self', '_top', '_parent'].includes(rawTarget.trim().toLowerCase())) throw new Error('Native POST does not open other browsing contexts');
+      if (this.formControls(form, 'input').some(control => control.type.toLowerCase() === 'file' && !this.isDisabledFormControl(control))) {
+        throw new Error('Native POST file controls are unsupported');
+      }
+    }
     const entries = this.formEntries(form, submitter);
-    if (!entries) return;
+    if (!entries) {
+      if (method === 'post') throw new Error('Native POST form entry budget exceeded');
+      return;
+    }
+    if (method === 'post') {
+      const body = this.encodeFormBody(entries, InputController.MAX_GET_FORM_URL_LENGTH);
+      if (body === null) throw new Error('Native POST body budget exceeded');
+      this.nativeFormPost!({ url: action || this.engine.currentUrl || '', body });
+      return;
+    }
     const target = this.appendFormQuery(action || this.engine.currentUrl || '', entries);
     if (target) this.engine.navigate(target);
   }
@@ -814,7 +869,12 @@ export class InputController {
     const queryAt = head.indexOf('?');
     const existing = queryAt < 0 ? '' : head.slice(queryAt + 1);
     const prefix = queryAt < 0 ? `${head}?` : `${head}${existing && !existing.endsWith('&') ? '&' : ''}`;
-    let totalLength = prefix.length + fragment.length;
+    const body = this.encodeFormBody(entries, InputController.MAX_GET_FORM_URL_LENGTH - prefix.length - fragment.length);
+    return body === null ? '' : `${prefix}${body}${fragment}`;
+  }
+
+  private encodeFormBody(entries: Array<[string, string]>, limit: number): string | null {
+    let totalLength = 0;
     const parts: string[] = [];
     for (const [name, value] of entries) {
       const encode = (input: string) => {
@@ -826,10 +886,10 @@ export class InputController {
       };
       const part = `${encode(name)}=${encode(value)}`;
       totalLength += part.length + (parts.length ? 1 : 0);
-      if (totalLength > InputController.MAX_GET_FORM_URL_LENGTH) return '';
+      if (totalLength > limit) return null;
       parts.push(part);
     }
-    return entries.length ? `${prefix}${parts.join('&')}${fragment}` : action;
+    return parts.join('&');
   }
 
   private resetForm(form: Element) {

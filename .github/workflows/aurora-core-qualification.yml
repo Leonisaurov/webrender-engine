@@ -10,6 +10,7 @@ on:
       - preview/android-v5-cumulative-qualification
       - preview/android-v6-cumulative-qualification
       - preview/android-v7-cumulative-qualification
+      - preview/android-v8-search-qualification
   workflow_dispatch:
 
 permissions:
