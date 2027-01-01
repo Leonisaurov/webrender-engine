@@ -79,6 +79,12 @@ jobs:
           out=artifacts/aurora-linux
           GDK_BACKEND=x11 xvfb-run -a /usr/bin/python3 tests/linux-native-updater.py "$out/aurora-browser" "$out/aurora-browser-update-test" "$out/aurora-engine.js" "$out/update-tests" "$GITHUB_SHA" | tee "$out/update-results.log"
           test -s "$out/update-tests/update-results.json"
+      - name: Qualify actual managed download install restart rollback
+        run: |
+          set -euxo pipefail
+          out=artifacts/aurora-linux
+          GDK_BACKEND=x11 xvfb-run -a /usr/bin/python3 tests/linux-native-managed-update.py "$out/aurora-browser-update-test" "$out/aurora-browser-update-test-next" "$out/aurora-engine.js" "$out/managed-tests" "$GITHUB_SHA" | tee "$out/managed-results.log"
+          test -s "$out/managed-tests/managed-results.json"
       - name: Qualify real X11 browser input and network
         run: |
           set -euxo pipefail
@@ -277,6 +283,9 @@ jobs:
             artifacts/aurora-linux/update-tests/*.png
             artifacts/aurora-linux/update-tests/*/browser.log
             artifacts/aurora-linux/update-tests/update-results.json
+            artifacts/aurora-linux/managed-tests/*.png
+            artifacts/aurora-linux/managed-tests/browser.log
+            artifacts/aurora-linux/managed-tests/managed-results.json
             artifacts/aurora-linux/arc-baseline/*.png
             artifacts/aurora-linux/arc-baseline/*.json
             artifacts/aurora-linux/arc-baseline/*.log
