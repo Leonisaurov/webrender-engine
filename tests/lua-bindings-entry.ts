@@ -5,6 +5,8 @@ import {
 } from '../src/engine/dom/nodes';
 import '../src/engine/html/parser';
 import { LuaScriptRuntime } from '../src/engine/lua/runtime';
+import { registerLuaCanvasBackend } from '../src/engine/lua/canvas2d';
+import { androidLuaCanvasBackend } from '../android/engine/page-canvas-registry';
 import { EngineStorage } from '../src/engine/scripting/storage';
 import { EngineSessionHistory } from '../src/engine/scripting/history';
 import { EngineNavigator } from '../src/engine/scripting/navigator';
@@ -20,7 +22,7 @@ const interfacesByName = new Map(AURORA_WEB_IDL.map(iface => [iface.name, iface]
 const knownTypes = new Set<WebIDLTypeName>([
   'void', 'any', 'boolean', 'byte', 'unsigned short', 'unsigned long', 'long', 'double', 'Function',
   'DOMString', 'DOMString?', 'Node', 'Node?', 'NodeOrDOMString', 'Element', 'Element?', 'Document', 'Document?', 'DocumentFragment', 'DOMTokenList',
-  'DOMRectReadOnly', 'DOMStringMap',
+  'DOMRectReadOnly', 'DOMStringMap', 'HTMLCanvasElement', 'CanvasRenderingContext2D?',
   'CSSStyleDeclaration', 'Storage', 'Location', 'URL', 'URLSearchParams', 'FormData', 'ValidityState', 'Performance', 'MediaQueryList', 'MediaQueryListEvent', 'EventTarget', 'EventTarget?', 'Event', 'Event?', 'EventListener?', 'EventListenerOptions?',
   'History', 'Navigator', 'PopStateEvent', 'HashChangeEvent',
   'MutationObserverOptions?', 'MutationRecord', 'sequence<EventTarget>', 'sequence<Node>', 'sequence<Element>', 'sequence<MutationRecord>',
@@ -59,7 +61,29 @@ const expectedParents: Record<string, string | undefined> = {
   MediaQueryList: 'EventTarget',
   MediaQueryListEvent: 'Event',
   Console: undefined,
+  HTMLCanvasElement: 'Element',
+  CanvasRenderingContext2D: undefined,
 };
+
+const canvasElement = interfacesByName.get('HTMLCanvasElement')!;
+const canvasContext = interfacesByName.get('CanvasRenderingContext2D')!;
+assert.deepEqual(canvasElement.attributes.map(a => [a.name,a.type,a.readonly]), [
+  ['width','any',false], ['height','any',false],
+]);
+assert.deepEqual(canvasElement.operations.map(o => [o.name,o.returns,o.arguments.map(a => [a.name,a.type,a.optional,a.variadic])]), [
+  ['getContext','CanvasRenderingContext2D?',[['args','any',false,true]]],
+]);
+assert.deepEqual(canvasContext.attributes.map(a => [a.name,a.type,a.readonly]), [
+  ['canvas','HTMLCanvasElement',true],
+  ...['fillStyle','strokeStyle','font','textAlign','textBaseline','direction','lineWidth','lineCap','lineJoin','miterLimit',
+      'lineDashOffset','globalAlpha','globalCompositeOperation','imageSmoothingEnabled','imageSmoothingQuality','shadowBlur',
+      'shadowColor','shadowOffsetX','shadowOffsetY'].map(name => [name,'any',false]),
+]);
+assert.deepEqual(canvasContext.operations.map(o => [o.name,o.returns,o.arguments.map(a => [a.name,a.type,a.optional,a.variadic])]), [
+  'fillRect','clearRect','strokeRect','beginPath','closePath','moveTo','lineTo','rect','arc','ellipse','arcTo',
+  'quadraticCurveTo','bezierCurveTo','fill','stroke','clip','fillText','strokeText','save','restore','translate',
+  'scale','rotate','transform','setTransform','resetTransform',
+].map(name => [name,'void',[['args','any',false,true]]]));
 const declaredImplementations = new Set<string>();
 assert.equal(interfacesByName.size, AURORA_WEB_IDL.length, 'interface names are unique');
 assert.deepEqual([...interfacesByName.keys()].sort(), Object.keys(expectedParents).sort(),
@@ -1599,6 +1623,47 @@ assert.equal(await runtime.execute(mutationAssertions, 'lua-mutation-observer-de
 assert.equal(errors.length, 0, errors.map(String).join('\n'));
 assert.equal(await runtime.execute('observer:disconnect()', 'lua-mutation-observer-disconnect.lua'), true, errors.map(String).join('\n'));
 assert.equal(errors.length, 0, errors.map(String).join('\n'));
+
+// Exercise the actual official Lua VM through the bounded production
+  // Android recorder adapter (not a dummy canvas handle); native pixel
+  // rendering and pointer input are separately exercised by Android CI.
+  registerLuaCanvasBackend(engine, doc => androidLuaCanvasBackend(engine, doc));
+  const canvasFixture = document.createElement('canvas');
+  canvasFixture.setAttribute('width','96');
+  canvasFixture.setAttribute('height','64');
+  runtimeWithTestGlobals.setGlobal('canvasFixture',canvasFixture);
+  assert.equal(await runtime.execute(`
+    assert(type(canvasFixture)=="userdata" and canvasFixture.tagName=="canvas")
+    assert(canvasFixture.width==96 and canvasFixture.height==64)
+    assert(canvasFixture:getContext("webgl")==nil)
+    canvasCtx=canvasFixture:getContext("2d")
+    assert(type(canvasCtx)=="userdata" and canvasCtx.canvas==canvasFixture)
+    assert(canvasCtx==canvasFixture:getContext("2d"))
+    assert(not pcall(function() canvasCtx.canvas=document.body end))
+    assert(not pcall(function() canvasFixture.width=999999 end))
+    assert(canvasFixture.width==96)
+    assert(not pcall(function() canvasCtx.fillStyle=7 end))
+    assert(not pcall(function() canvasCtx:fillRect(0,0,96) end))
+    assert(not pcall(function() canvasCtx:drawImage(canvasFixture,0,0) end))
+    canvasCtx.fillStyle="#ff0000"
+    canvasCtx:fillRect(0,0,96,64)
+    assert(canvasCtx.fillStyle=="#ff0000")
+  `,'lua-canvas-bindings.lua'),true,errors.map(String).join('\n'));
+  assert.equal(errors.length,0,errors.map(String).join('\n'));
+  const canvasRecorder= (canvasFixture as any)._androidCanvasRecorder;
+  assert.ok(canvasRecorder,'actual Android Canvas recorder linked to DOM node');
+  assert.ok(JSON.parse(canvasRecorder.toJSON()).some((command:any) => command.op==='rect'&&command.color==='#ff0000'&&command.width===96&&command.height===64),
+    'Lua drawing is recorded in the genuine native display list');
+  assert.equal(await runtime.execute(`
+    canvasFixture.width=96
+    assert(canvasCtx==canvasFixture:getContext("2d") and canvasCtx.fillStyle=="#000000")
+    canvasFixture:setAttribute("height","32")
+    assert(canvasFixture.height==32 and canvasCtx.canvas==canvasFixture)
+  `,'lua-canvas-reset.lua'),true,errors.map(String).join('\n'));
+  assert.equal(errors.length,0,errors.map(String).join('\n'));
+  assert.equal(canvasRecorder.canvas.height,32);
+  assert.equal(JSON.parse(canvasRecorder.toJSON()).some((command:any)=>command.color==='#ff0000'),false,
+    'setting a canvas dimension resets its recorded pixels and state');
 assert.equal(await runtime.execute(`
   disposedDialogFixture:show()
   disposedDialogFixture:close()
@@ -1607,6 +1672,9 @@ const disposedCloseEventTimer = lastScheduledTimeout;
 const disposedCloseEventCallback = timers.get(disposedCloseEventTimer);
 assert.ok(disposedCloseEventCallback, 'dialog close queues an Engine task before runtime disposal');
 runtime.dispose();
+assert.equal((canvasFixture as any)._androidCanvasRecorder,null,'last Lua lease releases native surface');
+assert.equal(canvasRecorder.canvas.width,0);
+assert.equal(canvasRecorder.canvas.height,0);
 assert.equal(timers.has(disposedCloseEventTimer), false, 'runtime disposal cancels queued dialog close tasks');
 disposedCloseEventCallback();
 assert.equal(disposedDialogCloseEvents, 0, 'disposed runtime does not dispatch its queued close event');
