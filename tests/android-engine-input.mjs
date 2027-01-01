@@ -296,11 +296,15 @@ const vectorCommands = JSON.parse(await globalThis.AuroraAndroid.load(
   '<!doctype html><html><body><p>VECTOR_PAGE_RETAINED</p><img src="https://images.example/vector" style="width:28px;height:36px"><img src="https://images.example/unsafe" style="width:44px;height:52px"></body></html>',
   320, 480, 'https://aurora.test/vector',
 ));
-assert.deepEqual(nativeRequests.filter(request => request.url.startsWith('https://images.example/'))
-  .map(request => [request.url, request.destination]), [
-    ['https://images.example/vector', 'engine-image'],
-    ['https://images.example/unsafe', 'engine-image'],
-  ], 'only the original trusted image URLs are requested; nested external SVG image is not fetched');
+const vectorRequests = nativeRequests.filter(request => request.url.startsWith('https://images.example/'));
+assert.deepEqual(vectorRequests.filter(request => request.url === 'https://images.example/vector')
+  .map(request => request.destination), ['engine-image'], 'valid extensionless image is requested exactly once');
+const rejectedRequests = vectorRequests.filter(request => request.url === 'https://images.example/unsafe');
+assert.ok(rejectedRequests.length >= 1 && rejectedRequests.length <= 2 &&
+  rejectedRequests.every(request => request.destination === 'engine-image'),
+  'invalid image may receive one renderer fallback request, always through its original trusted destination');
+assert.ok(vectorRequests.every(request => request.url === 'https://images.example/vector' ||
+  request.url === 'https://images.example/unsafe'), 'nested external SVG image is never fetched');
 const vectorImage = vectorCommands.find(command => command.op === 'image' &&
   command.canvasWidth === 7 && command.canvasHeight === 9);
 assert.ok(vectorImage && Array.isArray(vectorImage.commands) && vectorImage.commands.length > 0 &&

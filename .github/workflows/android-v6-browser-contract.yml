@@ -14,17 +14,17 @@ jobs:
       - name: Checkout test-only successor
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          fetch-depth: 2
+          fetch-depth: 3
           persist-credentials: false
       - name: Prove exact unchanged v6 product source
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD^)" = "24f4256b18a001dbc33132473a5de23d3473fa65"
-          test "$(git rev-parse HEAD^^{tree})" = "566417c37792346fa46c4fb31723c280da4787ea"
+          test "$(git rev-parse HEAD^^)" = "24f4256b18a001dbc33132473a5de23d3473fa65"
+          test "$(git rev-parse HEAD^^^{tree})" = "566417c37792346fa46c4fb31723c280da4787ea"
           printf '%s\n' .github/workflows/android-v6-browser-contract.yml tests/android-engine-input.mjs tests/android-guest-runtime.mjs > "$RUNNER_TEMP/expected-test-paths"
-          git diff --name-only HEAD^ HEAD | diff - "$RUNNER_TEMP/expected-test-paths"
-          echo "PRODUCT_SHA=$(git rev-parse HEAD^)"
+          git diff --name-only HEAD^^ HEAD | diff - "$RUNNER_TEMP/expected-test-paths"
+          echo "PRODUCT_SHA=$(git rev-parse HEAD^^)"
           echo "PRODUCT_TREE=$(git rev-parse HEAD^^{tree})"
           echo "TEST_ONLY_SHA=$(git rev-parse HEAD)"
 
