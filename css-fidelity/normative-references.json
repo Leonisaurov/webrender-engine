@@ -761,6 +761,20 @@
       "execution": "adapted-execution",
       "adaptation": "Selected values, declaration recovery, inherited computed values, and CSSOM reads run through Aurora production QuickJS and independent Chromium in the existing CSS workflow. The upstream WPT testharness was not run directly.",
       "license": "WPT 3-Clause BSD; copyright web-platform-tests contributors; attribution and license terms retained in css-fidelity/README.md."
+    },
+    {
+      "id": "css-images-3",
+      "kind": "specification",
+      "repository": "https://github.com/w3c/csswg-drafts",
+      "revision": "af9dbf9145b90082c69d4f2becfdd2a6dda8a59c",
+      "path": "css-images-3/Overview.bs",
+      "anchors": [
+        "#gradients",
+        "#linear-gradients",
+        "#repeating-gradients"
+      ],
+      "usedFor": "Linear and repeating gradient color-stop processing, endpoint normalization, and gradient image rendering.",
+      "execution": "reference-only"
     }
   ]
 }

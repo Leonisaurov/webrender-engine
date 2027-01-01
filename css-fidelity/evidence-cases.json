@@ -168,7 +168,7 @@
           "observed": "Fixture reported multiple PASS comparisons, including reported zero differing pixels in selected comparisons.",
           "method": "Aurora geometry assertions and screenshot pixelmatch against Chromium.",
           "limitations": [
-            "Success output does not include exact geometry values for every passing subcase; evidence is scoped to the fixture\u2019s selected cases."
+            "Success output does not include exact geometry values for every passing subcase; evidence is scoped to the fixture’s selected cases."
           ]
         }
       ],
@@ -208,7 +208,7 @@
           "status": "PARTIAL",
           "assertionExecuted": true,
           "assertionPassed": true,
-          "expected": "Nine selected vertical-writing block progression cases agree with Chromium within the fixture\u2019s 1px bounds.",
+          "expected": "Nine selected vertical-writing block progression cases agree with Chromium within the fixture’s 1px bounds.",
           "observed": "Fixture reported PASS and emitted Aurora and Chromium rectangles; lineMetrics are calculated but not compared.",
           "method": "Paired rectangle geometry comparison against Chromium.",
           "limitations": [
@@ -388,7 +388,7 @@
           "observed": "Exact branch run emitted three selected Chromium comparisons with 0 differing pixels, plus the selected float/break geometry fixture PASS.",
           "method": "Aurora geometry assertions and screenshot pixelmatch against Chromium.",
           "limitations": [
-            "Success output does not include exact geometry values for every passing subcase; evidence is scoped to the fixture\u2019s selected cases."
+            "Success output does not include exact geometry values for every passing subcase; evidence is scoped to the fixture’s selected cases."
           ]
         }
       ],
@@ -428,7 +428,7 @@
           "status": "PARTIAL",
           "assertionExecuted": true,
           "assertionPassed": true,
-          "expected": "Nine selected vertical-writing block progression cases agree with Chromium within the fixture\u2019s 1px bounds.",
+          "expected": "Nine selected vertical-writing block progression cases agree with Chromium within the fixture’s 1px bounds.",
           "observed": "Exact branch run emitted PASS for vertical writing block progression against Chromium.",
           "method": "Paired rectangle geometry comparison against Chromium.",
           "limitations": [
@@ -2088,7 +2088,7 @@
               }
             }
           },
-          "method": "Thirty-seven independent typed field assertions exercised registered initial values and declarations through the Aurora production guest and a separate Chromium page. The adapted WPT initial-value checks verify 1in\u219296px, calc(10% + 20%)\u219230%, and calc(1in + 10% + 4px)\u2192calc(10% + 100px).",
+          "method": "Thirty-seven independent typed field assertions exercised registered initial values and declarations through the Aurora production guest and a separate Chromium page. The adapted WPT initial-value checks verify 1in→96px, calc(10% + 20%)→30%, and calc(1in + 10% + 4px)→calc(10% + 100px).",
           "limitations": [
             "Selected length, percentage, and length-percentage cases only; other typed syntax families and unsupported math-function serialization remain unqualified."
           ]
@@ -3358,14 +3358,14 @@
     {
       "caseId": "current:run-53052125298:font-shorthand",
       "fixture": "tests/css-font-shorthand.mjs",
-      "fixtureRevision": "007646739d30536da8fa4b1cccf06723d408ff4a",
+      "fixtureRevision": "1af0dd08cae9a87cb5b5cb5a59cf9e6703cb1aaa",
       "fixtureSha256": "4c4f09ea77cc9b35edc649f24282884b3dc66278c9f9b7771dbc674ef9bb1713",
       "historical": false,
       "execution": {
-        "runId": "53067082900",
-        "artifactId": "18372460900",
-        "checkoutSha": "007646739d30536da8fa4b1cccf06723d408ff4a",
-        "browser": "Chromium 158.0.8127.0; Node v22.23.5; Bun 1.4.5; 640x480 CSS viewport, DPR 1; Aurora QuickJS guest and independent Chromium CDP page",
+        "runId": "53199960449",
+        "artifactId": "18424324765",
+        "checkoutSha": "1af0dd08cae9a87cb5b5cb5a59cf9e6703cb1aaa",
+        "browser": "Chromium 158.0.8127.0; Node v22.23.5; Bun 1.4.5; 640x480 CSS viewport, DPR 1; Aurora production QuickJS guest and independent Chromium CDP page",
         "outcome": "PASS"
       },
       "sourceGroups": [
@@ -3641,23 +3641,23 @@
         }
       ],
       "sourceFingerprints": {
-        "property-registry": "0775f7778a37460018f973579c773b1241c1824856139eee4c6d1b1979749349",
-        "tokenization-parsing-selectors": "8aaac896f909bde47ec8d88ad1c5fb12499de1bd99e7339d846ab3bcaa775513",
-        "value-grammars": "8b9ee6ecf708b13bc3579b56b0a516850ac6157eb4a7cd38998da8f0ba997b0a",
+        "property-registry": "12912d4c742a564e14ca5b306e219f363760d716ace2ff79b45e43f1ea5e63f9",
+        "tokenization-parsing-selectors": "28daaa544569cc9097e3635b6b1278c163ff138e4e603974c77eb23454280e55",
+        "value-grammars": "e61a96fb96f861184a6e4aa0835414ffde3e6c7ea2223106e33b509795034cde",
         "cssom-registration-exposure": "4c2780bf77130bf4600b7cc73619c2e2611799c10356b1f5b2ca54bc226877c5"
       }
     },
     {
       "caseId": "current:run-53052125298:font-shorthand-recovery",
       "fixture": "tests/css-font-shorthand.mjs",
-      "fixtureRevision": "007646739d30536da8fa4b1cccf06723d408ff4a",
+      "fixtureRevision": "1af0dd08cae9a87cb5b5cb5a59cf9e6703cb1aaa",
       "fixtureSha256": "4c4f09ea77cc9b35edc649f24282884b3dc66278c9f9b7771dbc674ef9bb1713",
       "historical": false,
       "execution": {
-        "runId": "53067082900",
-        "artifactId": "18372460900",
-        "checkoutSha": "007646739d30536da8fa4b1cccf06723d408ff4a",
-        "browser": "Chromium 158.0.8127.0; Node v22.23.5; Bun 1.4.5; 640x480 CSS viewport, DPR 1; Aurora QuickJS guest and independent Chromium CDP page",
+        "runId": "53199960449",
+        "artifactId": "18424324765",
+        "checkoutSha": "1af0dd08cae9a87cb5b5cb5a59cf9e6703cb1aaa",
+        "browser": "Chromium 158.0.8127.0; Node v22.23.5; Bun 1.4.5; 640x480 CSS viewport, DPR 1; Aurora production QuickJS guest and independent Chromium CDP page",
         "outcome": "PASS"
       },
       "sourceGroups": [
@@ -3833,23 +3833,23 @@
         }
       ],
       "sourceFingerprints": {
-        "property-registry": "0775f7778a37460018f973579c773b1241c1824856139eee4c6d1b1979749349",
-        "tokenization-parsing-selectors": "8aaac896f909bde47ec8d88ad1c5fb12499de1bd99e7339d846ab3bcaa775513",
-        "value-grammars": "8b9ee6ecf708b13bc3579b56b0a516850ac6157eb4a7cd38998da8f0ba997b0a",
+        "property-registry": "12912d4c742a564e14ca5b306e219f363760d716ace2ff79b45e43f1ea5e63f9",
+        "tokenization-parsing-selectors": "28daaa544569cc9097e3635b6b1278c163ff138e4e603974c77eb23454280e55",
+        "value-grammars": "e61a96fb96f861184a6e4aa0835414ffde3e6c7ea2223106e33b509795034cde",
         "cssom-registration-exposure": "4c2780bf77130bf4600b7cc73619c2e2611799c10356b1f5b2ca54bc226877c5"
       }
     },
     {
       "caseId": "current:run-53057107900:font-computed-values",
       "fixture": "tests/css-font-computed-values.mjs",
-      "fixtureRevision": "007646739d30536da8fa4b1cccf06723d408ff4a",
+      "fixtureRevision": "1af0dd08cae9a87cb5b5cb5a59cf9e6703cb1aaa",
       "fixtureSha256": "d5ff8b1afecd0862bd14a65bf905cd00630838885c95dd356a081288346ba6ae",
       "historical": false,
       "execution": {
-        "runId": "53067082900",
-        "artifactId": "18372460900",
-        "checkoutSha": "007646739d30536da8fa4b1cccf06723d408ff4a",
-        "browser": "Chromium 158.0.8127.0; Node v22.23.5; Bun 1.4.5; 640x480 CSS viewport, DPR 1; Aurora QuickJS guest and independent Chromium CDP page",
+        "runId": "53199960449",
+        "artifactId": "18424324765",
+        "checkoutSha": "1af0dd08cae9a87cb5b5cb5a59cf9e6703cb1aaa",
+        "browser": "Chromium 158.0.8127.0; Node v22.23.5; Bun 1.4.5; 640x480 CSS viewport, DPR 1; Aurora production QuickJS guest and independent Chromium CDP page",
         "outcome": "PASS"
       },
       "sourceGroups": [
@@ -3859,8 +3859,8 @@
         "layout-consumers"
       ],
       "sourceFingerprints": {
-        "property-registry": "0775f7778a37460018f973579c773b1241c1824856139eee4c6d1b1979749349",
-        "value-grammars": "8b9ee6ecf708b13bc3579b56b0a516850ac6157eb4a7cd38998da8f0ba997b0a",
+        "property-registry": "12912d4c742a564e14ca5b306e219f363760d716ace2ff79b45e43f1ea5e63f9",
+        "value-grammars": "e61a96fb96f861184a6e4aa0835414ffde3e6c7ea2223106e33b509795034cde",
         "cssom-registration-exposure": "4c2780bf77130bf4600b7cc73619c2e2611799c10356b1f5b2ca54bc226877c5",
         "layout-consumers": "22b868caea92fbe5ebccc58c796deebf9eccbec682e877190ed55208afe5b202"
       },
@@ -4092,14 +4092,14 @@
     {
       "caseId": "current:run-53067082900:font-stretch-calculations",
       "fixture": "tests/css-font-stretch-calculations.mjs",
-      "fixtureRevision": "007646739d30536da8fa4b1cccf06723d408ff4a",
-      "fixtureSha256": "10989db11cb049f1e86a07fe574f38d98de8121608c8e250250940536b82e3de",
+      "fixtureRevision": "1af0dd08cae9a87cb5b5cb5a59cf9e6703cb1aaa",
+      "fixtureSha256": "cbbf92d1651e13a456f84606e425ae9d68d32b9a47b0580cc33c114324a0845e",
       "historical": false,
       "execution": {
-        "runId": "53067082900",
-        "artifactId": "18372460900",
-        "checkoutSha": "007646739d30536da8fa4b1cccf06723d408ff4a",
-        "browser": "Chromium 158.0.8127.0; Node v22.23.5; Bun 1.4.5; 640x480 CSS viewport, DPR 1; Aurora QuickJS guest and independent Chromium CDP page",
+        "runId": "53199960449",
+        "artifactId": "18424324765",
+        "checkoutSha": "1af0dd08cae9a87cb5b5cb5a59cf9e6703cb1aaa",
+        "browser": "Chromium 158.0.8127.0; Node v22.23.5; Bun 1.4.5; 640x480 CSS viewport, DPR 1; Aurora production QuickJS guest and independent Chromium CDP page",
         "outcome": "PASS"
       },
       "sourceGroups": [
@@ -4109,9 +4109,9 @@
         "cssom-registration-exposure"
       ],
       "sourceFingerprints": {
-        "property-registry": "0775f7778a37460018f973579c773b1241c1824856139eee4c6d1b1979749349",
-        "tokenization-parsing-selectors": "8aaac896f909bde47ec8d88ad1c5fb12499de1bd99e7339d846ab3bcaa775513",
-        "value-grammars": "8b9ee6ecf708b13bc3579b56b0a516850ac6157eb4a7cd38998da8f0ba997b0a",
+        "property-registry": "12912d4c742a564e14ca5b306e219f363760d716ace2ff79b45e43f1ea5e63f9",
+        "tokenization-parsing-selectors": "28daaa544569cc9097e3635b6b1278c163ff138e4e603974c77eb23454280e55",
+        "value-grammars": "e61a96fb96f861184a6e4aa0835414ffde3e6c7ea2223106e33b509795034cde",
         "cssom-registration-exposure": "4c2780bf77130bf4600b7cc73619c2e2611799c10356b1f5b2ca54bc226877c5"
       },
       "normativeReferences": [
@@ -4445,7 +4445,7 @@
           },
           "method": "Selected inline CSSOM priority, getPropertyValue, property accessor, removeProperty and stylesheet declaration reads in both engines.",
           "limitations": [
-            "Only the fixture\u2019s selected CSSOM operations and cascade combinations were asserted."
+            "Only the fixture’s selected CSSOM operations and cascade combinations were asserted."
           ]
         }
       ]
@@ -4453,14 +4453,14 @@
     {
       "caseId": "current:run-53081341175:font-stretch-var-supports-followup",
       "fixture": "tests/css-supports-font-vars.ts",
-      "fixtureRevision": "bea2a83c20bc5a6c7dae846c8ce1bbd79f03d842",
+      "fixtureRevision": "1af0dd08cae9a87cb5b5cb5a59cf9e6703cb1aaa",
       "fixtureSha256": "3b32414b014f8c8f9c6bcc3a8b961da4fee5eda533c32fac0b7c0f2ff3db3d2e",
       "historical": false,
       "execution": {
-        "runId": "53081341175",
-        "artifactId": "18378311243",
-        "checkoutSha": "bea2a83c20bc5a6c7dae846c8ce1bbd79f03d842",
-        "browser": "Chromium 158.0.8127.0; Node v22.23.5; Bun 1.4.5; 640x480 CSS viewport, DPR 1; Aurora QuickJS guest and independent Chromium CDP page",
+        "runId": "53199960449",
+        "artifactId": "18424324765",
+        "checkoutSha": "1af0dd08cae9a87cb5b5cb5a59cf9e6703cb1aaa",
+        "browser": "Chromium 158.0.8127.0; Node v22.23.5; Bun 1.4.5; 640x480 CSS viewport, DPR 1; Aurora production QuickJS guest and independent Chromium CDP page",
         "outcome": "PASS"
       },
       "sourceGroups": [
@@ -4468,8 +4468,8 @@
         "value-grammars"
       ],
       "sourceFingerprints": {
-        "property-registry": "919985cc9903ed1d10bac00b353076650589e248aa007f4d623362dd87db8bd3",
-        "value-grammars": "969a06900fd2f7beee4fe33d9da66ab94e5f4fed2560b2b2e080a6badbc33716"
+        "property-registry": "12912d4c742a564e14ca5b306e219f363760d716ace2ff79b45e43f1ea5e63f9",
+        "value-grammars": "e61a96fb96f861184a6e4aa0835414ffde3e6c7ea2223106e33b509795034cde"
       },
       "normativeReferences": [
         "css-fonts-4-font-shorthand-css1j",
@@ -4501,6 +4501,279 @@
           "method": "Targeted assertions on supportsDeclaration, supportsEngineDeclaration and isValidDeclarationValue; the CSS-1L paired fixture also checked original-input and stored-declaration support separately.",
           "limitations": [
             "This is limited to font-stretch var() support and balanced syntax; no generalized variable handling was added."
+          ]
+        }
+      ]
+    },
+    {
+      "caseId": "current:run-53199960449:repeating-gradient-boundaries",
+      "fixture": "tests/pages-repeating-gradient-boundary.mjs",
+      "fixtureRevision": "1af0dd08cae9a87cb5b5cb5a59cf9e6703cb1aaa",
+      "fixtureSha256": "d3df118502efbcc804c02d4740e010768ccee688741ec545239b8bb1cd7a8da4",
+      "historical": false,
+      "execution": {
+        "runId": "53199960449",
+        "artifactId": "18424324765",
+        "checkoutSha": "1af0dd08cae9a87cb5b5cb5a59cf9e6703cb1aaa",
+        "browser": "Chromium 158.0.8127.0; Node v22.23.5; Bun 1.4.5; 640x480 CSS viewport, DPR 1; Aurora production QuickJS guest and independent Chromium CDP page",
+        "outcome": "PASS"
+      },
+      "sourceGroups": [
+        "value-grammars",
+        "layout-consumers",
+        "painting-svg-consumers"
+      ],
+      "sourceFingerprints": {
+        "value-grammars": "e61a96fb96f861184a6e4aa0835414ffde3e6c7ea2223106e33b509795034cde",
+        "layout-consumers": "22b868caea92fbe5ebccc58c796deebf9eccbec682e877190ed55208afe5b202",
+        "painting-svg-consumers": "f0fc472428c4c8d1e3034cfdedf4ac0ead37d9b7894c22258113414a8318104e"
+      },
+      "normativeReferences": [
+        "css-images-3",
+        "css-values-4"
+      ],
+      "assertions": [
+        {
+          "id": "CSS1O-GRADIENT-ZERO-STOP-001",
+          "inventoryIds": [
+            "value-family:image"
+          ],
+          "dimension": "parse-validation",
+          "status": "PARTIAL",
+          "assertionExecuted": true,
+          "assertionPassed": true,
+          "expected": {
+            "supportedUnitlessZeroLinearAndRadialColorStopsPreserved": true,
+            "nonzeroUnitlessStopsNotIntroduced": true,
+            "conicGrammarUnaffected": true
+          },
+          "observed": {
+            "zeroForms": [
+              "0",
+              "-0",
+              "+0",
+              ".0",
+              "0.00",
+              "00"
+            ],
+            "validLinearAndRadialStopsRetained": 4,
+            "nonzeroControls": "1 and -1 remain outside the established accepted grammar"
+          },
+          "method": "Executed direct parseGradient probes from the CSS workflow bundled against the current production values.ts.",
+          "limitations": [
+            "Existing grammar only; no new gradient function or position family was added."
+          ]
+        },
+        {
+          "id": "CSS1O-GRADIENT-ENDPOINTS-002",
+          "inventoryIds": [
+            "value-family:image"
+          ],
+          "dimension": "painting",
+          "status": "PARTIAL",
+          "assertionExecuted": true,
+          "assertionPassed": true,
+          "expected": {
+            "repeatingEndpointsCanonicalizedWithinRange": true,
+            "noCanvasIndexSizeErrors": true,
+            "unitlessZeroPaintMatchesExplicitZero": true
+          },
+          "observed": {
+            "originalCases": 18,
+            "preFixIndexSizeErrors": 9,
+            "candidateIndexSizeErrors": 0,
+            "candidatePixelIdenticalToNativeChromium": 14,
+            "remainingFractionalEdgeDiscrepancies": 4,
+            "all18CandidateHashesMatchCurrentExplicitZeroControls": true
+          },
+          "method": "Executed Aurora RenderEngine paint and native Chromium comparisons at matched 160x130 viewport and DPR 1; asserted finite ordered stops, no exceptions, and exact guest/reference hashes against equivalent explicit-0px controls.",
+          "limitations": [
+            "Four pre-existing fractional-edge raster differences remain and match the explicit-zero controls. Cain’s separate preview result is supporting evidence, not this candidate’s qualification."
+          ]
+        }
+      ]
+    },
+    {
+      "caseId": "current:run-53199960449:text-alignment",
+      "fixture": "tests/css-text-align-fidelity.mjs",
+      "fixtureRevision": "1af0dd08cae9a87cb5b5cb5a59cf9e6703cb1aaa",
+      "fixtureSha256": "775da815c81958621b6a6c021c4669432fa7e7f7ec0cdd189feb2704e699860b",
+      "historical": false,
+      "execution": {
+        "runId": "53199960449",
+        "artifactId": "18424324765",
+        "checkoutSha": "1af0dd08cae9a87cb5b5cb5a59cf9e6703cb1aaa",
+        "browser": "Chromium 158.0.8127.0; Node v22.23.5; Bun 1.4.5; 640x480 CSS viewport, DPR 1; Aurora production QuickJS guest and independent Chromium CDP page",
+        "outcome": "PASS"
+      },
+      "sourceGroups": [
+        "property-registry",
+        "tokenization-parsing-selectors",
+        "value-grammars",
+        "cssom-registration-exposure"
+      ],
+      "sourceFingerprints": {
+        "property-registry": "12912d4c742a564e14ca5b306e219f363760d716ace2ff79b45e43f1ea5e63f9",
+        "tokenization-parsing-selectors": "28daaa544569cc9097e3635b6b1278c163ff138e4e603974c77eb23454280e55",
+        "value-grammars": "e61a96fb96f861184a6e4aa0835414ffde3e6c7ea2223106e33b509795034cde",
+        "cssom-registration-exposure": "4c2780bf77130bf4600b7cc73619c2e2611799c10356b1f5b2ca54bc226877c5"
+      },
+      "normativeReferences": [
+        "css-text-3",
+        "css-cascade-5",
+        "css-values-4",
+        "css-variables-1",
+        "cssom",
+        "wpt-text-align-valid-css1o",
+        "wpt-text-align-invalid-css1o",
+        "wpt-text-align-computed-css1o",
+        "wpt-text-align-last-valid-css1o",
+        "wpt-text-align-last-invalid-css1o",
+        "wpt-text-align-last-computed-css1o"
+      ],
+      "assertions": [
+        {
+          "id": "CSS1O-TEXT-ALIGN-MATCH-PARENT-001",
+          "inventoryIds": [
+            "shorthand:text-align",
+            "canonical-longhand:text-align-last"
+          ],
+          "dimension": "computed-value",
+          "status": "PARTIAL",
+          "assertionExecuted": true,
+          "assertionPassed": true,
+          "expected": {
+            "matchParentUsesParentComputedAlignment": true,
+            "startEndConvertAgainstParentDirection": true,
+            "rootMatchParentComputesStart": true
+          },
+          "observed": {
+            "pairedParentChildCases": 24,
+            "aurora": {
+              "rtlCenterChild": "center",
+              "rtlStartChild": "right",
+              "ltrCenterChild": "center",
+              "rootAlign": "start",
+              "rootLast": "start"
+            },
+            "chromium": {
+              "rtlCenterChild": "center",
+              "rtlStartChild": "start"
+            },
+            "knownReferenceDifference": "Chromium retained start for rtl parent; CSS Text requires conversion to right."
+          },
+          "method": "Executed 24 Aurora/Chromium parent alignment pairs across LTR/RTL parent and child directions, covering parent center, left, right, justify, start and end for both properties.",
+          "limitations": [
+            "Selected computed-value cases only; no broad bidi or visual text-layout conformance is claimed."
+          ]
+        },
+        {
+          "id": "CSS1O-TEXT-ALIGN-SHORTHAND-002",
+          "inventoryIds": [
+            "shorthand:text-align",
+            "canonical-longhand:text-align-last"
+          ],
+          "dimension": "cascade-precedence",
+          "status": "PARTIAL",
+          "assertionExecuted": true,
+          "assertionPassed": true,
+          "expected": {
+            "matchParentSetsBothProperties": true,
+            "ordinaryValueResetsLastToAuto": true,
+            "justifyAllSetsLastJustify": true,
+            "importantAndLonghandOrderRetained": true
+          },
+          "observed": {
+            "matchParentLast": "auto",
+            "ordinaryResetLast": "auto",
+            "justifyAllLast": "justify",
+            "importantPriority": "important"
+          },
+          "method": "Asserted shorthand expansions, last-property resets, longhand overrides and important priority in the production guest.",
+          "limitations": [
+            "Existing internal representation remains text-align plus text-align-last; no public text-align-all property was added."
+          ]
+        },
+        {
+          "id": "CSS1O-TEXT-ALIGN-DECLARATION-003",
+          "inventoryIds": [
+            "shorthand:text-align",
+            "canonical-longhand:text-align-last"
+          ],
+          "dimension": "parse-validation",
+          "status": "PARTIAL",
+          "assertionExecuted": true,
+          "assertionPassed": true,
+          "expected": {
+            "unsupportedTokensRejectedBySupportsAndInlineCSSOM": true,
+            "invalidWritesPreserveEarlierDeclarations": true,
+            "stylesheetInvalidWritesRecoverAtomically": true
+          },
+          "observed": {
+            "inlineInvalidForms": 4,
+            "cssTextRecoveryCases": 4,
+            "stylesheetRecovery": "text-align left and text-align-last right preserved"
+          },
+          "method": "Asserted CSS.supports, setProperty, cssText and stylesheet recovery for unknown and multi-token values.",
+          "limitations": [
+            "The selected invalid-token set is representative, not exhaustive."
+          ]
+        },
+        {
+          "id": "CSS1O-TEXT-ALIGN-VARIABLES-004",
+          "inventoryIds": [
+            "shorthand:text-align",
+            "canonical-longhand:text-align-last"
+          ],
+          "dimension": "computed-value",
+          "status": "PARTIAL",
+          "assertionExecuted": true,
+          "assertionPassed": true,
+          "expected": {
+            "validAndFallbackVariablesResolve": true,
+            "invalidSubstitutionInheritsAtComputedValueTime": true,
+            "balancedVarSyntaxAcceptedBySupports": true
+          },
+          "observed": {
+            "validAlign": "justify",
+            "fallbackAlign": "end",
+            "invalidAlignInherited": "center",
+            "invalidLastInherited": "right",
+            "supportsBothProperties": true
+          },
+          "method": "Executed var() support, valid substitution, fallback and invalid-at-computed-value-time inheritance in the Aurora guest.",
+          "limitations": [
+            "Variable behavior is scoped to these two properties."
+          ]
+        },
+        {
+          "id": "CSS1O-TEXT-ALIGN-CSSOM-005",
+          "inventoryIds": [
+            "shorthand:text-align",
+            "canonical-longhand:text-align-last",
+            "api:CSSStyleDeclaration"
+          ],
+          "dimension": "cascade-precedence",
+          "status": "PARTIAL",
+          "assertionExecuted": true,
+          "assertionPassed": true,
+          "expected": {
+            "computedAccessorMatchesPropertyRead": true,
+            "priorityAndRemovalObservable": true
+          },
+          "observed": {
+            "readPaths": [
+              "computed.textAlign",
+              "getPropertyValue(text-align)",
+              "getPropertyValue(text-align-last)"
+            ],
+            "removedValue": "right",
+            "postRemovalDeclaredAlign": "",
+            "stylesheetImportantAndInlinePriority": "center"
+          },
+          "method": "Executed computed property accessor and getPropertyValue reads, getPropertyPriority, removeProperty and stylesheet/inline precedence.",
+          "limitations": [
+            "CSSOM serialization is qualified only for the recorded values and operations."
           ]
         }
       ]
