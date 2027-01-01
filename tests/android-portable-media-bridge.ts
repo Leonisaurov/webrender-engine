@@ -34,3 +34,7 @@ let clock:PortablePlaybackClock|undefined,now=0;
  if(operation==='play')s=clock!.play();else if(operation==='pause')s=clock!.pause();else if(operation==='seek')s=clock!.seek(target);else if(operation==='dispose'){clock!.dispose();s=clock!.snapshot();}else s=clock!.snapshot();
  return JSON.stringify({...s,index:presentationIndex(timestamps,s.positionUs)});
 };
+
+import {validatePortableStreamIndex,streamEndTick,locatePortableSeek} from '../src/engine/media/portable-stream-index.ts';
+(globalThis as any).nativeIndexValidate=(raw:string)=>{const index=validatePortableStreamIndex(JSON.parse(raw));return JSON.stringify({index,endTick:streamEndTick(index)});};
+(globalThis as any).nativeIndexSeek=(raw:string,target:number)=>JSON.stringify(locatePortableSeek(validatePortableStreamIndex(JSON.parse(raw)),target));

@@ -45,7 +45,7 @@ public final class PortableRollingMediaInstrumentation extends Instrumentation {
             return eval(rt,"nativeMediaPlan()");
         }
     }
-    private static final class Oracle implements NativePortableMediaSession.Observer {
+    static final class Oracle implements NativePortableMediaSession.Observer {
         final byte[] video,pcm;final Map<Long,Integer> frameIndices=new HashMap<>();final long targetTick;
         int frames,comparedPcm,maxPixel;long yuvBytes;double squared,maxAudio,dot,aa,bb;
         Oracle(byte[] v,byte[] a,JSONArray times,long target)throws Exception{
