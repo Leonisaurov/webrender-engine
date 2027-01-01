@@ -930,7 +930,7 @@ host.AuroraAndroid = Object.freeze({
     };
     nativeResourceDiagnostics.length = 0;
     clearActivePage();
-    const mediaLabAdmitted = nativeMediaLab === true && url === "https://aurora.local/media-lab.html" && typeof html === "string" && ["indexed","hls","dash"].includes(nativeMediaLabKind);
+    const mediaLabAdmitted = nativeMediaLab === true && url === "https://aurora.local/media-lab.html" && typeof html === "string" && ["indexed","hls","dash","http-hls","http-dash"].includes(nativeMediaLabKind);
     nativeMediaLabChannel.document(url, mediaLabAdmitted, nativeMediaLabKind);
     nativeMediaLabEvents.length=0;
     if(mediaLabAdmitted){host.location=Object.freeze({href:url,origin:"https://aurora.local",protocol:"https:"});}

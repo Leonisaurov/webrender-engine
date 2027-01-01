@@ -41,16 +41,17 @@ public final class BundledMediaLabInstrumentation extends Instrumentation {
     private View surface(Object tab)throws Exception{return (View)ui(()->field(tab,"surfaceView"));}
     private JSONObject status(Object owner)throws Exception{JSONObject value=(JSONObject)ui(()->owner.getClass().getMethod("diagnostics").invoke(owner));require(value.getString("error").isEmpty(),"PageLoader media failure "+value);return value;}
     private void navigate(String url)throws Exception{controls();EditText e=(EditText)lookup("Web address");require(e!=null,"actual address control");runOnMainSync(()->e.setText(url));touch("Load the HTTP or HTTPS address with Aurora");await(()->("Aurora rendered "+url).equals(ui(()->field(field(activity,"activeTab"),"status"))),"actual PageLoader rendered "+url,15000);}
+    private boolean remote(){return format.startsWith("http-");}
     private void openLab()throws Exception{
         controls();touch("Aurora screens");
         android.widget.ListView list=(android.widget.ListView)ui(()->((android.widget.ListPopupWindow)field(activity,"screenMenu")).getListView());
-        require(list!=null&&list.getAdapter().getCount()==8,"actual native screens popup");
-        int target="hls".equals(format)?6:"dash".equals(format)?7:5;
+        require(list!=null&&(list.getAdapter().getCount()==8||list.getAdapter().getCount()==10),"actual native screens popup");
+        int target="http-hls".equals(format)?8:"http-dash".equals(format)?9:"hls".equals(format)?6:"dash".equals(format)?7:5;require(target<list.getAdapter().getCount(),"selected native loopback format present");
         // Scroll the real popup if its last entry is clipped; only a physical
         // pointer on the actual menu row executes the native selection.
         if(target>list.getLastVisiblePosition())ui(()->{list.setSelection(target);return null;});
         await(()->target>=list.getFirstVisiblePosition()&&target<=list.getLastVisiblePosition(),"actual media menu row visible",3000);
-        View row=(View)ui(()->list.getChildAt(target-list.getFirstVisiblePosition()));String label="indexed".equals(format)?"Media Lab (experimental)":"Media Lab "+format.toUpperCase(java.util.Locale.ROOT)+" (experimental)";
+        View row=(View)ui(()->list.getChildAt(target-list.getFirstVisiblePosition()));String label=remote()?"Media Lab "+format.substring(5).toUpperCase(java.util.Locale.ROOT)+" (loopback experiment)":"indexed".equals(format)?"Media Lab (experimental)":"Media Lab "+format.toUpperCase(java.util.Locale.ROOT)+" (experimental)";
         require(row instanceof android.widget.TextView&&((android.widget.TextView)row).getText().toString().equals(label),"explicit native experimental format menu");
         pointer(row,row.getWidth()/2f,row.getHeight()/2f);
         await(()->"Aurora experimental Media Lab".equals(ui(()->field(field(activity,"activeTab"),"status"))),"actual bundled lab rendered",12000);
@@ -100,8 +101,24 @@ public final class BundledMediaLabInstrumentation extends Instrumentation {
         for(String path:new String[]{"https://example.invalid/program.mp4","/media/other.mp4","https://aurora.local/media-lab/program.mp4?x=1","https://aurora.local/media-lab/../program.mp4"}){boolean bad=false;try{map.invoke(null,path);}catch(java.lang.reflect.InvocationTargetException e){bad=e.getCause() instanceof IllegalArgumentException;}require(bad,"foreign asset mapping refused");refused++;}
         return refused;
     }
+    private int httpTransportRefusals()throws Exception{
+        if(!remote())return 0;
+        Class<?> cls=getTargetContext().getClassLoader().loadClass("dev.aurora.browser.NativeMediaLabHttpTransport"),base=cls.getSuperclass(),ticketClass=getTargetContext().getClassLoader().loadClass("dev.aurora.browser.NativeMediaLabTransport$Ticket");
+        java.lang.reflect.Constructor<?> ctor=cls.getDeclaredConstructor(boolean.class);ctor.setAccessible(true);Object t=ctor.newInstance(true);
+        java.lang.reflect.Method get=base.getDeclaredMethod("get",String.class,JSONObject.class,int.class),begin=cls.getDeclaredMethod("begin",String.class,JSONObject.class,int.class),finish=cls.getDeclaredMethod("finish",ticketClass),cancel=cls.getDeclaredMethod("cancelGeneration"),close=cls.getMethod("close"),await=cls.getDeclaredMethod("awaitTermination");
+        for(java.lang.reflect.Method m:new java.lang.reflect.Method[]{get,begin,finish,cancel,close,await})m.setAccessible(true);
+        int refused=0;String origin="http://127.0.0.1:4187/media/";
+        try{
+            for(String path:new String[]{"probe-404","probe-truncated","probe-foreign","probe-loop"}){boolean failed=false;try{get.invoke(t,origin+path,null,1024);}catch(java.lang.reflect.InvocationTargetException e){failed=e.getCause() instanceof Exception;}require(failed,"actual controlled HTTP failure "+path);refused++;}
+            for(String path:new String[]{"http://192.0.2.1/foreign","http://127.0.0.1:4187/media/foreign","http://127.0.0.1:4187/media/program.mp4?query=1"}){boolean failed=false;try{get.invoke(t,path,null,1024);}catch(java.lang.reflect.InvocationTargetException e){failed=e.getCause() instanceof IllegalArgumentException;}require(failed,"unadmitted HTTP path");refused++;}
+            Object ticket=begin.invoke(t,origin+"probe-partial",null,1024);java.lang.reflect.Field byteField=ticketClass.getDeclaredField("firstByte");byteField.setAccessible(true);
+            require(((java.util.concurrent.CountDownLatch)byteField.get(ticket)).await(3,java.util.concurrent.TimeUnit.SECONDS),"actual partial response received");cancel.invoke(t);
+            boolean failed=false;try{finish.invoke(t,ticket);}catch(java.lang.reflect.InvocationTargetException e){failed=e.getCause() instanceof java.util.concurrent.CancellationException;}require(failed,"canceled real read cannot complete");refused++;
+        }finally{close.invoke(t);require(Boolean.TRUE.equals(await.invoke(t)),"qualification HTTP reader termination");}
+        return refused;
+    }
     private static int threadCount(String name){int n=0;for(Thread t:Thread.getAllStackTraces().keySet())if(t.isAlive()&&name.equals(t.getName()))n++;return n;}
-    private static boolean noMediaThreads(){return threadCount("AuroraMediaDocumentWorker")==0&&threadCount("AuroraMediaLabAssetReader")==0;}
+    private static boolean noMediaThreads(){return threadCount("AuroraMediaDocumentWorker")==0&&threadCount("AuroraMediaLabAssetReader")==0&&threadCount("AuroraMediaLabHttpReader")==0;}
     private void assertOrdinaryImage(View v)throws Exception{
         Object list=display(v);Object command=null;
         for(Object c:(List<?>)list.getClass().getMethod("commands").invoke(list)){String id=(String)c.getClass().getField("imageId").get(c);if(id!=null&&id.startsWith("f00d"))command=c;}
@@ -140,7 +157,7 @@ public final class BundledMediaLabInstrumentation extends Instrumentation {
         try{
             Intent intent=new Intent(Intent.ACTION_MAIN);intent.setClassName(getTargetContext(),"dev.aurora.browser.MainActivity");intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);activity=startActivitySync(intent);
             if(disabled){navigate(PAGE);require(owner(tab())==null&&noMediaThreads(),"default build has no media capability");controls();touch("Aurora screens");android.widget.ListView list=(android.widget.ListView)ui(()->((android.widget.ListPopupWindow)field(activity,"screenMenu")).getListView());require(list.getAdapter().getCount()==5,"default build has no media menu");result.putString("defaultMediaLabDisabled","true");finish(Activity.RESULT_OK,result);return;}
-            int manifestRefusals=manifestRefusals();
+            int manifestRefusals=manifestRefusals(),httpRefusals=httpTransportRefusals();
             navigate(PAGE);Object firstTab=tab(),first=owner(firstTab);View firstSurface=surface(firstTab);
             require(first!=null&&!status(first).getBoolean("everActivated")&&noMediaThreads(),"typed reserved URL cannot enable lab");
             assertTagParser(firstSurface);
@@ -151,7 +168,16 @@ public final class BundledMediaLabInstrumentation extends Instrumentation {
             require(status(first).getBoolean("guestPrivate")&&status(first).getInt("decoderGenerations")==0&&noMediaThreads(),"no autoplay / guest private");
             attachOracle(first);long startupStart=SystemClock.elapsedRealtime();
             videoTap(firstSurface,16,148);await(()->status(first).getLong("positionUs")>=250000&&status(first).getInt("nativeResolved")>0,"actual BrowserTab video playback",12000);
-            long startupMs=SystemClock.elapsedRealtime()-startupStart;require(threadCount("AuroraMediaDocumentWorker")==1&&threadCount("AuroraMediaLabAssetReader")==1,"actual two isolated media owners");
+            long startupMs=SystemClock.elapsedRealtime()-startupStart;require(threadCount("AuroraMediaDocumentWorker")==1&&threadCount(remote()?"AuroraMediaLabHttpReader":"AuroraMediaLabAssetReader")==1,"actual two isolated media owners");
+            JSONObject firstPlayback=status(first);
+            if(remote()){
+                require(firstPlayback.getInt("firstPlaybackReads")==("http-hls".equals(format)?4:3)&&firstPlayback.getInt("knownAtFirstPlay")==1&&firstPlayback.getInt("preflightFragments")==0&&firstPlayback.getInt("transportRedirects")>=2,"incremental manifest admission before remaining downloads "+firstPlayback);
+                for(int n=1;n<=2;n++){final int target=n;
+                    await(()->status(first).getInt("waits")>=target&&status(first).getString("state").equals("waiting")&&order(status(first).getJSONArray("domEvents"),"waiting"),"real remote underrun "+n,10000);
+                    long heldWaiting=status(first).getLong("positionUs");SystemClock.sleep(180);require(status(first).getLong("positionUs")==heldWaiting,"remote waiting clock must stop");
+                    await(()->status(first).getInt("resumes")>=target&&status(first).getString("state").equals("playing"),"real remote resume "+n,10000);
+                }
+            }
             videoTap(firstSurface,16,148);await(()->status(first).getString("state").equals("paused"),"actual BrowserTab pause",5000);long held=status(first).getLong("positionUs");SystemClock.sleep(180);require(status(first).getLong("positionUs")==held,"paused native source clock");
             await(()->token(mediaCommand(display(firstSurface))).equals(status(first).getString("frameId")),"actual native display list capability",3000);
             Object oldDisplay=display(firstSurface),oldCmd=mediaCommand(oldDisplay);int actualPixel=pixel(firstSurface,oldCmd),expected=status(first).getInt("frameColor");require(colorDiff(actualPixel,expected)<=16,"normal PageLoader actual native pixel");
@@ -163,6 +189,7 @@ public final class BundledMediaLabInstrumentation extends Instrumentation {
             Object newDisplay=display(firstSurface);int refused=status(first).getInt("nativeRejected");setDisplay(firstSurface,oldDisplay);pixel(firstSurface,oldCmd);require(status(first).getInt("nativeRejected")>refused,"stale seek display capability refused");setDisplay(firstSurface,newDisplay);
             videoTap(firstSurface,16,148);await(()->status(first).getLong("positionUs")>=4580000,"actual BrowserTab resumed seek",5000);
             JSONObject beforeNav=status(first);require(order(beforeNav.getJSONArray("domEvents"),"loadstart","loadedmetadata","canplay","play","playing","pause","seeking","seeked","play","playing"),"real HTML DOM event order "+beforeNav);
+            JSONObject remoteEnd=new JSONObject();if(remote()){await(()->status(first).getString("state").equals("ended")&&order(status(first).getJSONArray("domEvents"),"ended"),"actual final remote audio clock",12000);remoteEnd=status(first);require(remoteEnd.getBoolean("exactEnd")&&remoteEnd.getLong("positionUs")==6023220,"actual common final sample clock "+remoteEnd);}
             Object staleDoc=display(firstSurface);Object staleCmd=mediaCommand(staleDoc);int staleExpected=pixel(firstSurface,staleCmd);
             navigate(PAGE);await(()->status(first).getBoolean("released")&&status(first).getBoolean("assetReaderTerminated")&&status(first).getInt("held")==0&&noMediaThreads(),"typed reserved URL disposes owned lab",5000);
             int oldFrames=status(first).getInt("framesPublished");SystemClock.sleep(180);require(status(first).getInt("framesPublished")==oldFrames,"no old-generation callbacks");
@@ -172,25 +199,25 @@ public final class BundledMediaLabInstrumentation extends Instrumentation {
             // when a physical New Tab action deactivates this owner.
             openLab();await(()->status(first).getBoolean("activatedReady")&&status(first).getString("state").equals("idle")&&!status(first).getBoolean("released"),"new PageLoader media owner",5000);
             JSONObject fresh=status(first);require(fresh.getLong("positionUs")==0&&fresh.getString("frameId").isEmpty()&&fresh.getInt("decodedVideoFrames")==0&&fresh.getLong("decodedAudioSamples")==0&&fresh.getInt("nativeResolved")==0&&fresh.getInt("held")==0&&fresh.getInt("decoderGenerations")==0,"fresh document must not inherit old media metrics");
-            videoTap(firstSurface,16,148);await(()->status(first).getLong("positionUs")>=250000&&status(first).getInt("decodedAudioSamples")>0&&!token(mediaCommand(display(firstSurface))).isEmpty(),"actual bundled decoder playback and current visible tagged frame",12000);
+            videoTap(firstSurface,16,148);await(()->status(first).getLong("positionUs")>=250000&&status(first).getInt("decodedAudioSamples")>0&&!token(mediaCommand(display(firstSurface))).isEmpty()&&(!remote()||status(first).getBoolean("partialPending")),"actual decoder playback and current visible tagged frame",12000);
             Object foreignDisplay=display(firstSurface),foreignCmd=mediaCommand(foreignDisplay);require(foreignCmd!=null,"old tab actual native frame");int foreignExpected=pixel(firstSurface,foreignCmd);long firstId=((Number)field(firstTab,"id")).longValue();
             controls();touch("Open browser tabs");touch("New browser tab");Object secondTab=tab();require(secondTab!=firstTab,"actual tab switch");
             await(()->status(first).getBoolean("released")&&status(first).getBoolean("assetReaderTerminated")&&status(first).getInt("held")==0&&noMediaThreads(),"tab-hidden asset reader and decoder release",6000);
             View foreignSurface=surface(secondTab);Object foreignOriginal=display(foreignSurface);setDisplay(foreignSurface,foreignDisplay);int foreignPixel=pixel(foreignSurface,foreignCmd);require(colorDiff(foreignPixel,foreignExpected)>16,"foreign actual tab cannot draw old native handle");setDisplay(foreignSurface,foreignOriginal);
-            JSONObject hidden=status(first);int hFrames=hidden.getInt("framesPublished");controls();touch("Open browser tabs");touch("Select browser tab "+firstId);SystemClock.sleep(250);require(status(first).getBoolean("released")&&status(first).getInt("framesPublished")==hFrames,"returning hidden tab does not autoplay/restart");
+            JSONObject hidden=status(first);if(remote())require(hidden.getInt("canceled")>=1,"tab hide canceled actual partial remote transfer");int hFrames=hidden.getInt("framesPublished");controls();touch("Open browser tabs");touch("Select browser tab "+firstId);SystemClock.sleep(250);require(status(first).getBoolean("released")&&status(first).getInt("framesPublished")==hFrames,"returning hidden tab does not autoplay/restart");
             controls();touch("Open browser tabs");touch("Close browser tab "+firstId);await(()->Boolean.TRUE.equals(ui(()->field(firstTab,"closed"))),"actual browser tab close",5000);require(status(first).getBoolean("released"),"tab closed native resources");
             Object secondOwner=owner(secondTab);navigate(AWAY);require(!status(secondOwner).getBoolean("everActivated"),"non-owned document cannot activate native media factory");
             openLab();await(()->status(secondOwner).getBoolean("activatedReady"),"third owned lab",5000);
-            attachOracle(secondOwner);View secondSurface=surface(secondTab);videoTap(secondSurface,16,148);await(()->status(secondOwner).getLong("positionUs")>=250000&&status(secondOwner).getInt("nativeResolved")>0&&!token(mediaCommand(display(secondSurface))).isEmpty(),"third active lab",12000);
+            attachOracle(secondOwner);View secondSurface=surface(secondTab);videoTap(secondSurface,16,148);await(()->status(secondOwner).getLong("positionUs")>=250000&&status(secondOwner).getInt("nativeResolved")>0&&!token(mediaCommand(display(secondSurface))).isEmpty()&&(!remote()||status(secondOwner).getBoolean("partialPending")),"third active lab",12000);
             long secondId=((Number)field(secondTab,"id")).longValue();controls();touch("Open browser tabs");touch("Close browser tab "+secondId);
             await(()->Boolean.TRUE.equals(ui(()->field(secondTab,"closed")))&&status(secondOwner).getBoolean("released")&&status(secondOwner).getBoolean("assetReaderTerminated")&&noMediaThreads(),"active tab close releases both media owners",6000);
-            JSONObject closed=status(secondOwner);
+            JSONObject closed=status(secondOwner);if(remote())require(closed.getInt("canceled")>=1,"active close canceled actual partial remote transfer");
             require(hidden.getInt("workerStarts")==2&&hidden.getInt("workerStops")==2&&hidden.getInt("workerQueuePeak")<=1&&hidden.getInt("workerReplyPeak")<=17&&hidden.getInt("registryPeak")<=3&&beforeNav.getInt("decodedVideoFrames")>0&&beforeNav.getLong("decodedAudioSamples")>0,"actual bounded media owners");
             JSONArray exactOracles=new JSONArray();if(!"indexed".equals(format)){
                 require(oracles.size()==4,"actual manifest native decoder epoch count "+oracles.size());for(PortableRollingMediaInstrumentation.Oracle oracle:oracles)exactOracles.put(oracle.report());
-                require(beforeNav.getString("manifestFormat").equals(format)&&beforeNav.getInt("manifestReads")==("hls".equals(format)?2:1)&&beforeNav.getInt("preflightFragments")==6&&beforeNav.getInt("preflightBytes")>0&&manifestRefusals==15,"manifest mapping/preflight and refusals");
+                require(beforeNav.getString("manifestFormat").equals(format)&&beforeNav.getInt("manifestReads")== (format.endsWith("hls")?2:1)&&beforeNav.getInt("preflightFragments")== (remote()?0:6)&&(remote()?beforeNav.getInt("preflightBytes")==0:beforeNav.getInt("preflightBytes")>0)&&manifestRefusals==15,"manifest mapping/preflight and refusals");
             }
-            JSONObject evidence=new JSONObject().put("format",format).put("manifestRefusals",manifestRefusals).put("exactOracles",exactOracles).put("beforeNavigation",beforeNav).put("navigationRelease",navReleased).put("tabHidden",hidden).put("activeTabClosed",closed).put("startupMs",startupMs).put("seekMs",seekMs).put("nativePixel",Integer.toHexString(actualPixel)).put("oraclePixel",Integer.toHexString(expected)).put("staleDocumentDrawRefused",true).put("foreignTabDrawRefused",true).put("staleSeekDrawRefused",true).put("guestPrivate",true).put("typedUrlRefused",true).put("ordinaryF00dImagePreserved",true).put("malformedTaggedIdsRefused",true).put("nonOwnedDocumentRefused",true).put("normalPageLoaderPath",true).put("assetAndWorkerThreadsAfter",noMediaThreads()?0:1);
+            JSONObject evidence=new JSONObject().put("format",format).put("manifestRefusals",manifestRefusals).put("httpRefusals",httpRefusals).put("firstPlayback",firstPlayback).put("remoteEnd",remoteEnd).put("exactOracles",exactOracles).put("beforeNavigation",beforeNav).put("navigationRelease",navReleased).put("tabHidden",hidden).put("activeTabClosed",closed).put("startupMs",startupMs).put("seekMs",seekMs).put("nativePixel",Integer.toHexString(actualPixel)).put("oraclePixel",Integer.toHexString(expected)).put("staleDocumentDrawRefused",true).put("foreignTabDrawRefused",true).put("staleSeekDrawRefused",true).put("guestPrivate",true).put("typedUrlRefused",true).put("ordinaryF00dImagePreserved",true).put("malformedTaggedIdsRefused",true).put("nonOwnedDocumentRefused",true).put("normalPageLoaderPath",true).put("assetAndWorkerThreadsAfter",noMediaThreads()?0:1);
             result.putString("mediaLab",evidence.toString());Log.i(TAG,"AURORA_BUNDLED_MEDIA_LAB_OK "+evidence);finish(Activity.RESULT_OK,result);
         }catch(Throwable e){Log.e(TAG,"bundled media lab failure",e);result.putString("failure",e.toString());finish(Activity.RESULT_CANCELED,result);}
         finally{if(activity!=null)runOnMainSync(()->activity.finish());}

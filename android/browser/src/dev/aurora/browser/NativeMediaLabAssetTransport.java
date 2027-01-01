@@ -9,17 +9,11 @@ import org.json.JSONObject;
 
 /** Fixed APK asset range reader. No URL, HTTP, URI resolver, filesystem path,
  * permission or guest entry; exactly two admitted package assets. */
-final class NativeMediaLabAssetTransport implements AutoCloseable {
+final class NativeMediaLabAssetTransport extends NativeMediaLabTransport {
     private static final int MAX_RESOURCE=1024*1024;
     private final AssetManager assets;
     private final ExecutorService executor=Executors.newSingleThreadExecutor(r->new Thread(r,"AuroraMediaLabAssetReader"));
     private boolean closed;private long generation=1;private Ticket active;
-    volatile int canceled,completed;
-    static final class Ticket{
-        final long generation;final CountDownLatch firstByte=new CountDownLatch(1);
-        volatile Future<byte[]> future;volatile InputStream input;
-        Ticket(long g){generation=g;}
-    }
     NativeMediaLabAssetTransport(Context context){assets=context.getAssets();}
     private static String asset(String path){
         if("/media/index.json".equals(path))return "fixtures/media-lab/index.json";
@@ -54,7 +48,6 @@ final class NativeMediaLabAssetTransport implements AutoCloseable {
         catch(ExecutionException e){Throwable cause=e.getCause();if(cause instanceof Exception)throw (Exception)cause;throw new IllegalStateException(cause);}
         finally{synchronized(this){if(active==t)active=null;}}
     }
-    byte[] get(String path,JSONObject range,int cap)throws Exception{return finish(begin(path,range,cap));}
     void cancelGeneration(){Ticket old;synchronized(this){generation++;old=active;active=null;if(old!=null)canceled++;}if(old!=null){old.future.cancel(true);InputStream in=old.input;if(in!=null)try{in.close();}catch(java.io.IOException ignored){}}}
     @Override public void close(){synchronized(this){if(closed)return;closed=true;}cancelGeneration();executor.shutdownNow();}
     boolean awaitTermination()throws InterruptedException{return executor.awaitTermination(2,TimeUnit.SECONDS);}

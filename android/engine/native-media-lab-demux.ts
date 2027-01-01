@@ -35,26 +35,28 @@ import {validatePortableStreamIndex,streamEndTick,locatePortableSeek} from '../.
 import {parseHlsMaster,parseHlsMedia,parseDashManifest,validateManifestAlignment,type ManifestRendition} from '../../src/engine/media/portable-adaptive-manifest.ts';
 import {parseFragmentedInit,parseFragmentedMedia} from '../../src/engine/media/fragmented-iso-bmff.ts';
 import {avcCodecString} from '../../src/engine/media/fragmented-avc-decode.ts';
-const labOrigin='https://aurora.local',labDir=labOrigin+'/media-lab/';
+const labOrigin='https://aurora.local',labDir=labOrigin+'/media-lab/',loopOrigin='http://127.0.0.1:4187',loopDir=loopOrigin+'/media/';
 const labNames=new Set(['master.m3u8','media.m3u8','manifest.mpd','program.mp4']);
 class LabManifestURL {
- readonly origin=labOrigin;readonly protocol='https:';readonly username='';readonly password='';readonly hash='';readonly href:string;
+ readonly origin:string;readonly protocol:string;readonly username='';readonly password='';readonly hash='';readonly href:string;
  constructor(input:string,base?:LabManifestURL){
-  const name=base===undefined?(input.startsWith(labDir)?input.slice(labDir.length):''):input;
-  if((base!==undefined&&(!(base instanceof LabManifestURL)||base.origin!==labOrigin))||!labNames.has(name))throw Error('Unadmitted bundled manifest URL');
-  this.href=labDir+name;
+  const dir=base===undefined?(input.startsWith(labDir)?labDir:input.startsWith(loopDir)?loopDir:''):base instanceof LabManifestURL?(base.origin===labOrigin?labDir:base.origin===loopOrigin?loopDir:''):'';
+  const name=base===undefined?input.slice(dir.length):input;
+  if(!dir||!labNames.has(name))throw Error('Unadmitted fixed media lab URL');
+  this.origin=dir===labDir?labOrigin:loopOrigin;this.protocol=dir===labDir?'https:':'http:';this.href=dir+name;
  }
 }
 (globalThis as any).URL=LabManifestURL;
 const check=(ok:unknown,why:string)=>{if(!ok)throw Error('Native manifest: '+why);};
 function onlyLab(r:ManifestRendition[]){
  check(r.length===1,'single bundled rendition only');const x=r[0];
- check(x.width===160&&x.height===96&&x.segments.length===6&&x.init===labDir+'program.mp4'&&!!x.initRange&&x.segments.every(s=>s.uri===labDir+'program.mp4'&&!!s.range),'fixed bundled topology/ranges');
+ check(x.width===160&&x.height===96&&x.segments.length===6&&(x.init===labDir+'program.mp4'||x.init===loopDir+'program.mp4')&&!!x.initRange&&x.segments.every(s=>s.uri===x.init&&!!s.range),'fixed lab topology/ranges');
  return x;
 }
 (globalThis as any).nativeManifestRoot=(kind:string,raw:string)=>{
- if(kind==='hls'){const m=parseHlsMaster(raw,labDir+'master.m3u8');check(m.length===1&&m[0].playlist===labDir+'media.m3u8','single bundled playlist');return JSON.stringify(m[0]);}
- if(kind==='dash')return JSON.stringify(onlyLab(parseDashManifest(raw,labDir+'manifest.mpd')));
+ const dir=kind.startsWith('http-')?loopDir:labDir;
+ if(kind==='hls'||kind==='http-hls'){const m=parseHlsMaster(raw,dir+'master.m3u8');check(m.length===1&&m[0].playlist===dir+'media.m3u8','single lab playlist');return JSON.stringify(m[0]);}
+ if(kind==='dash'||kind==='http-dash')return JSON.stringify(onlyLab(parseDashManifest(raw,dir+'manifest.mpd')));
  throw Error('Unsupported bundled manifest kind');
 };
 (globalThis as any).nativeManifestMedia=(raw:string,master:string)=>JSON.stringify(onlyLab(validateManifestAlignment([parseHlsMedia(raw,JSON.parse(master))])));

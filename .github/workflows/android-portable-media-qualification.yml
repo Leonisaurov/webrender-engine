@@ -1,7 +1,7 @@
-name: Android bundled indexed/HLS/DASH Media Lab qualification
+name: Android fixed loopback manifest streaming lab qualification
 on:
   push:
-    branches: [preview/android-bundled-manifest-media-lab]
+    branches: [preview/android-loopback-manifest-media-lab]
   workflow_dispatch:
 permissions:
   contents: read
@@ -106,11 +106,17 @@ jobs:
           cp android/runtime/build/runtime-smoke/aurora-{browser-smoke,runtime-smoke-test}.apk "$default/"
           unzip -Z1 "$default/aurora-browser-smoke.apk" > "$default/entries.txt"
           if grep -Fq 'assets/fixtures/media-lab/' "$default/entries.txt"; then exit 1; fi
-          AURORA_NATIVE_MEDIA_LAB=1 bash scripts/build-android-runtime-smoke.sh
-          for name in page.html index.json program.mp4 demux.js page-hls.html page-dash.html master.m3u8 media.m3u8 manifest.mpd; do
+          AURORA_NATIVE_MEDIA_LAB=1 AURORA_NATIVE_MEDIA_HTTP_LAB=1 bash scripts/build-android-runtime-smoke.sh
+          for name in page.html index.json program.mp4 demux.js page-hls.html page-dash.html master.m3u8 media.m3u8 manifest.mpd http-enabled page-http-hls.html page-http-dash.html; do
             unzip -Z1 android/runtime/build/runtime-smoke/aurora-browser-smoke.apk | grep -Fx "assets/fixtures/media-lab/$name"
           done
           unzip -p android/runtime/build/runtime-smoke/aurora-browser-smoke.apk assets/fixtures/media-lab/program.mp4 | cmp - android/runtime/smoke-test-app/assets/native-media/rolling.mp4
+          fixtures="$RUNNER_TEMP/native-http-manifest-fixtures"
+          mkdir -p "$fixtures"
+          for name in master.m3u8 media.m3u8 manifest.mpd; do
+            unzip -p android/runtime/build/runtime-smoke/aurora-browser-smoke.apk "assets/fixtures/media-lab/$name" > "$fixtures/$name"
+          done
+          echo "AURORA_MEDIA_MANIFEST_DIR=$fixtures" >> "$GITHUB_ENV"
           grep -Fxq mode=ephemeral android/runtime/build/runtime-smoke/signing-identity.txt
           unzip -Z1 android/runtime/build/runtime-smoke/aurora-runtime-smoke-test.apk | grep -Fx assets/native-media/demux.js
       - name: Enable ephemeral runner KVM
@@ -135,7 +141,7 @@ jobs:
             grep -Fq 'defaultMediaLabDisabled=true' artifacts/android-portable-media/default-disabled-instrumentation.txt
             adb uninstall com.aurora.runtime.smoketest
             adb uninstall dev.aurora.browser
-            timeout --foreground 120s bash tests/run-android-portable-media.sh && timeout --foreground 180s bash tests/run-android-rolling-media.sh && timeout --foreground 180s bash tests/run-android-http-media.sh && timeout --foreground 180s bash tests/run-android-browser-media-host.sh && timeout --foreground 180s bash tests/run-android-bundled-media-lab.sh indexed && timeout --foreground 180s bash tests/run-android-bundled-media-lab.sh hls && timeout --foreground 180s bash tests/run-android-bundled-media-lab.sh dash
+            timeout --foreground 120s bash tests/run-android-portable-media.sh && timeout --foreground 180s bash tests/run-android-rolling-media.sh && timeout --foreground 180s bash tests/run-android-http-media.sh && timeout --foreground 180s bash tests/run-android-browser-media-host.sh && timeout --foreground 180s bash tests/run-android-bundled-media-lab.sh indexed && timeout --foreground 180s bash tests/run-android-bundled-media-lab.sh hls && timeout --foreground 180s bash tests/run-android-bundled-media-lab.sh dash && timeout --foreground 180s bash tests/run-android-bundled-media-lab.sh http-hls && timeout --foreground 180s bash tests/run-android-bundled-media-lab.sh http-dash
       - name: Publish test evidence only (no APKs or keys)
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

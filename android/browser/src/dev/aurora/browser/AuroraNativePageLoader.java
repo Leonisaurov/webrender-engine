@@ -135,7 +135,7 @@ final class AuroraNativePageLoader implements AutoCloseable {
     /** Native menu only; not the ordinary address or arbitrary HTML path. */
     void loadMediaLab(float width,float height,String format,Callback callback){
         if(nativeMediaLab==null){callback.onError("Experimental native media lab is not packaged");return;}
-        if(!java.util.Arrays.asList("indexed","hls","dash").contains(format)){callback.onError("Unsupported bundled format");return;}loadPage(null,width,height,NativeMediaLabOwner.PAGE,false,false,true,format,callback);
+        if(!NativeMediaLabOwner.admittedFormat(appContext,format)){callback.onError("Unsupported bundled format");return;}loadPage(null,width,height,NativeMediaLabOwner.PAGE,false,false,true,format,callback);
     }
     private volatile boolean pageLoaded;
 
@@ -242,7 +242,7 @@ final class AuroraNativePageLoader implements AutoCloseable {
                 if(nativeMediaLab!=null)nativeMediaLab.cleanup();
                 ensureRuntimeLoaded();
                 applyPageVisibility();
-                String pageHtml = mediaLab ? readAsset("fixtures/media-lab/"+("hls".equals(mediaLabFormat)?"page-hls.html":"dash".equals(mediaLabFormat)?"page-dash.html":"page.html")) : bundledFixture ? readAsset("fixtures/hello.html") : html;
+                String pageHtml = mediaLab ? readAsset("fixtures/media-lab/"+("http-hls".equals(mediaLabFormat)?"page-http-hls.html":"http-dash".equals(mediaLabFormat)?"page-http-dash.html":"hls".equals(mediaLabFormat)?"page-hls.html":"dash".equals(mediaLabFormat)?"page-dash.html":"page.html")) : bundledFixture ? readAsset("fixtures/hello.html") : html;
                 String htmlArgument = pageHtml == null ? "null" : JSONObject.quote(pageHtml);
                 String expression = "AuroraAndroid.load(" + htmlArgument + ","
                         + finiteJsNumber(widthCssPx) + "," + finiteJsNumber(heightCssPx) + ","

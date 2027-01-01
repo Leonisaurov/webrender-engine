@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Owned loopback fixture, exact fMP4 byte-range responses and partial cancellation."""
-import http.server, json, pathlib, re, threading, time, select, socket, sys, hashlib, struct, zlib
+import http.server, json, pathlib, re, threading, time, select, socket, sys, hashlib, struct, zlib, os
 page_mode='--pageloader' in sys.argv
-lab_mode='--lab-test' in sys.argv
+remote_mode='--manifest-http-lab' in sys.argv
+lab_mode='--lab-test' in sys.argv or remote_mode
+manifest_dir=pathlib.Path(os.environ['AURORA_MEDIA_MANIFEST_DIR']) if remote_mode else None
 browser_mode='--browser' in sys.argv or page_mode or lab_mode
 root=pathlib.Path("android/runtime/smoke-test-app/assets/native-media")
 out=pathlib.Path("artifacts/android-portable-media")
@@ -42,7 +44,32 @@ class Handler(http.server.BaseHTTPRequestHandler):
             log({**row,"kind":"ordinary-image-page","status":200});self.send(200,body,{"Content-Type":"text/html; charset=utf-8"});return
         if lab_mode and self.path==ordinary_image:
             log({**row,"kind":"ordinary-f00d-image","status":200});self.send(200,solid_png(),{"Content-Type":"image/png"});return
-        if lab_mode and self.path!="/media/navigation.html":
+        if remote_mode and self.path in ("/media/master.m3u8","/media/manifest.mpd"):
+            location="/media/master-alt.m3u8" if self.path.endswith(".m3u8") else "/media/manifest-alt.mpd"
+            log({**row,"kind":"manifest-redirect","status":302,"location":location});self.send(302,b"",{"Location":location});return
+        if remote_mode and self.path in ("/media/master-alt.m3u8","/media/media.m3u8","/media/manifest-alt.mpd"):
+            name={"/media/master-alt.m3u8":"master.m3u8","/media/media.m3u8":"media.m3u8","/media/manifest-alt.mpd":"manifest.mpd"}[self.path]
+            body=(manifest_dir/name).read_bytes();log({**row,"kind":"actual-manifest","status":200,"bytes":len(body)});self.send(200,body,{"Content-Type":"application/dash+xml" if name.endswith(".mpd") else "application/vnd.apple.mpegurl"});return
+        if remote_mode and self.path=="/media/program.mp4" and ranges.get(requested)=="init":
+            log({**row,"kind":"range-redirect","status":307,"location":"/media/program-alt.mp4"});self.send(307,b"",{"Location":"/media/program-alt.mp4"});return
+        if remote_mode and self.path.startswith("/media/probe-"):
+            name=self.path.removeprefix("/media/probe-")
+            if name=="404":log({**row,"kind":"probe","status":404});self.send(404,b"not admitted");return
+            if name=="foreign":log({**row,"kind":"probe","status":302});self.send(302,b"",{"Location":"http://192.0.2.1/foreign"});return
+            if name in ("loop","loop-alt"):
+                log({**row,"kind":"probe","status":302});self.send(302,b"",{"Location":"/media/probe-loop-alt" if name=="loop" else "/media/probe-loop"});return
+            if name in ("truncated","partial"):
+                log({**row,"kind":"probe","status":200});self.send_response(200);self.send_header("Content-Length","64");self.send_header("Connection","close");self.end_headers();self.wfile.write(b"x");self.wfile.flush()
+                if name=="partial":
+                    until=time.monotonic()+5
+                    while time.monotonic()<until:
+                        readable,_,_=select.select([self.connection],[],[],.05)
+                        if readable:
+                            try:
+                                if self.connection.recv(1,socket.MSG_PEEK)==b"":log({"event":"probe-client-closed"});break
+                            except (ConnectionResetError,OSError):log({"event":"probe-client-closed"});break
+                self.close_connection=True;return
+        if lab_mode and self.path!="/media/navigation.html" and not (remote_mode and self.path in ("/media/program.mp4","/media/program-alt.mp4")):
             log({**row,"kind":"unexpected-lab-network","status":404});self.send(404,b"media lab must be local");return
         if browser_mode and self.path in ("/media/browser-player.html","/media/navigation.html"):
             name="Controlled native media host pilot" if self.path.endswith("browser-player.html") else "Navigation disposal fixture"
@@ -61,12 +88,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if name=="encoding":headers["Content-Encoding"]="gzip"
             body=b"12345" if name=="length" else b"1234"
             log({**row,"kind":"refusal","status":status});self.send(status,body,headers);return
-        if self.path!="/media/program.mp4" or requested not in ranges:
+        if self.path not in (("/media/program.mp4","/media/program-alt.mp4") if remote_mode else ("/media/program.mp4",)) or requested not in ranges:
             log({**row,"kind":"unexpected","status":404});self.send(404,b"not admitted");return
         kind=ranges[requested];a,b=map(int,re.fullmatch(r"bytes=(\d+)-(\d+)",requested).groups());payload=data[a:b+1]
         with lock:
             ordinal=counts.get(kind,0)+1;counts[kind]=ordinal
-        delayed=(not browser_mode and kind in ("1","4") and ordinal==1);cancel=(kind=="1" and (page_mode or ordinal in ((1,3) if browser_mode else (2,))))
+        delayed=(remote_mode and kind in ("1","2") and ordinal==1) or (not browser_mode and kind in ("1","4") and ordinal==1);cancel=(kind=="1" and (ordinal>=2 if remote_mode else (page_mode or ordinal in ((1,3) if browser_mode else (2,)))))
         log({**row,"kind":kind,"ordinal":ordinal,"status":206,"delayed":delayed,"cancelProbe":cancel,"bytes":len(payload)})
         self.send_response(206);self.send_header("Content-Range",f"bytes {a}-{b}/{len(data)}");self.send_header("Content-Length",str(len(payload)));self.send_header("Cache-Control","no-store");self.send_header("Connection","close");self.end_headers()
         try:
@@ -84,7 +111,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                             except (ConnectionResetError,OSError):
                                 log({"event":"client-closed","kind":kind,"ordinal":ordinal});self.close_connection=True;return
                     log({"event":"cancel-not-observed","kind":kind,"ordinal":ordinal})
-                else:time.sleep(1.6)
+                else:time.sleep(1.8 if remote_mode else 1.6)
                 self.wfile.write(payload[1:])
             else:self.wfile.write(payload)
             self.wfile.flush();log({"event":"complete","kind":kind,"ordinal":ordinal})
