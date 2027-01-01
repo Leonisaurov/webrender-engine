@@ -3706,12 +3706,6 @@ export class PaintEngine {
         }
       }
     }
-    // borde de focus
-    if (hasFocus) {
-      ctx.strokeStyle = colorToCss(parseColor('Highlight', undefined, cs.usedColorScheme, 'outline-color') ?? cs.color);
-      ctx.lineWidth = 2;
-      ctx.strokeRect(box.x + 1, box.y + 1, box.width - 2, box.height - 2);
-    }
     ctx.restore();
     this.stats.runs++;
   }

@@ -83,6 +83,9 @@ input[type=checkbox i] { width: 13px; height: 13px; }
 input[type=radio i] { width: 13px; height: 13px; border-radius: 50%; border: 1px solid ButtonBorder; background-color: Field; }
 input[type=checkbox i] { border: 1px solid ButtonBorder; background-color: Field; }
 input::placeholder, textarea::placeholder { color: GrayText; opacity: 1; }
+/* Focus visibility is a UA default, not an overlay painted above author CSS. */
+input:not([type=checkbox i]):not([type=radio i]):focus:focus-visible,
+textarea:focus:focus-visible { outline: 2px solid Highlight; outline-offset: -2px; }
 
 button, input[type=button i], input[type=submit i], input[type=reset i] {
   display: inline-block;

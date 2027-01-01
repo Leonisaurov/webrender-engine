@@ -1,0 +1,56 @@
+name: Web authored focus-outline qualification
+on:
+  push:
+    branches: [preview/web-focus-outline-qualification, preview/guest-theme-focus-probe]
+permissions:
+  contents: read
+jobs:
+  focus:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 4
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.5'
+      - run: bun install --frozen-lockfile
+      - name: Exact baseline and candidate real browser-host focus
+        run: |
+          set -euxo pipefail
+          export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          trap 'git restore -- src/engine/paint/painter.ts src/engine/css/uasheet.ts' EXIT
+          for p in src/engine/paint/painter.ts src/engine/css/uasheet.ts; do git show "cb35c8d5d6053580833c58ef69ee72b463097d75:$p" > "$p"; done
+          node tests/pages-focus-outline.mjs artifacts/web-focus-baseline baseline
+          git restore -- src/engine/paint/painter.ts src/engine/css/uasheet.ts
+          node tests/pages-focus-outline.mjs artifacts/web-focus-candidate candidate
+      - name: Existing hidden controls and actual form/input contract
+        run: |
+          set -euxo pipefail
+          export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
+          npm run typecheck
+          node tests/pages-hidden-input-ua.mjs
+          npm run test:android-engine-input
+          npm run test:android-canvas-input
+          npm run build
+          node scripts/serve.mjs --port 3000 --dir dist > /tmp/aurora-focus-server.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for i in $(seq 1 100); do curl --fail --silent http://127.0.0.1:3000/ > /dev/null && break; sleep .1; done
+          npm run test:form-submission
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-focus-outline-evidence
+          path: |
+            artifacts/web-focus-baseline/*.png
+            artifacts/web-focus-baseline/report.json
+            artifacts/web-focus-candidate/*.png
+            artifacts/web-focus-candidate/report.json
+            artifacts/hidden-input-ua
