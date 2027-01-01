@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Actual native GTK/Cairo rendering of original icon fixtures; loopback only."""
-import io,json,re,struct,subprocess,sys,threading
+import io,json,os,re,struct,subprocess,sys,threading
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from pathlib import Path
 from PIL import Image
@@ -98,7 +98,14 @@ def run(path,items):
     (dest/'browser.log').write_text(proc.stdout);assert proc.returncode==0,proc.stdout
     frames=re.findall(r'^FRAME (\d+) action=(\w+) url=(\S+) size=(\d+)x(\d+) commands=(\d+) requests=(\d+) images=(\d+) history=(\d+)/(\d+) ms=(\d+) input=(.*)$',proc.stdout,re.M)
     assert frames,proc.stdout;f=frames[-1];im=Image.open(dest/('frame-%03d.png'%int(f[0]))).convert('RGB')
-    assert im.size==(640,400),im.size
+    # Wayland may negotiate a smaller content viewport than X11; use the
+    # actual reported native canvas geometry, not an assumed outer-window size.
+    assert im.size==(int(f[3]),int(f[4])) and im.width>=400 and im.height>=120,(f,im.size)
+    backend=os.environ.get('GDK_BACKEND')
+    if backend=='x11':assert im.size==(640,400),im.size
+    if backend in ('x11','wayland'):
+        name='GdkX11Display' if backend=='x11' else 'GdkWaylandDisplay'
+        assert 'GTK_NATIVE_DRAW backend='+name in proc.stdout and 'GTK_WIDGET_CAPTURE backend='+name in proc.stdout,proc.stdout
     probes={}
     for i,(name,url,color,is_background) in enumerate(items):
         x=8+(i%9)*44;y=8+(i//9)*44
@@ -122,7 +129,10 @@ try:
     initial=run('/icons',icons);pr=initial['probes']
     if mode=='candidate' and '--reference' in sys.argv[5:]:
         subprocess.run(['node',str(Path(__file__).with_name('linux-native-favicon-reference.mjs')),base+'/icons',str(out/'reference')],check=True,timeout=45)
-        independent=json.loads((out/'reference'/'chromium-reference.json').read_text());assert tuple(independent['probes']['dib1']['center'])==pr['dib1']['center'],independent
+        independent=json.loads((out/'reference'/'chromium-reference.json').read_text())
+        assert len(independent['probes'])==13,independent
+        for name,probe in independent['probes'].items():
+            assert tuple(probe['center'])==pr[name]['center'] and tuple(probe['corner'])==pr[name]['corner'],(name,probe,pr[name])
     assert ['cdn','/embedded'] in list(map(list,initial['requests'])) and ['cdn','/dib32.ico'] in list(map(list,initial['requests'])),initial
     assert ('cdn','/forbidden.png') not in initial['requests'],initial
     if mode=='baseline':
