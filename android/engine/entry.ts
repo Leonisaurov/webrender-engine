@@ -825,6 +825,7 @@ function clearActivePage() {
 let nebulaProbe = false;
 let nebulaFrameId = 0;
 function probeResult(recorder: CanvasRecorder, kind: string, stages: Record<string, number>): string {
+  if (nebulaProbe) stages.flatList = recorder.commands.every(command=>!Object.prototype.hasOwnProperty.call(command,'__sourceRecorder')&&!Object.prototype.hasOwnProperty.call(command,'__sourceSnapshot')&&!command.pattern) ? 1 : 0;
   const start = performance.now();
   const commands = recorder.toJSON();
   if (!nebulaProbe || (kind !== 'load' && commands === '[]')) return commands;
@@ -997,9 +998,34 @@ host.AuroraAndroid = Object.freeze({
     try {
       loadPhase = 'document request and parse';
       if (nebulaProbe) probeStart = performance.now();
-      if (html === null) await engine.loadUrl(url);
-      else await engine.loadDocument(html, url);
-      if (nebulaProbe) loadStages.documentRequestParseMs = performance.now()-probeStart;
+      const originalLog = host.console.log;
+      const stageMap: Record<string,string> = {
+        '[aurora] fase: parse':'documentNetworkMs',
+        '[aurora] parse ok, scripts:':'domParseMs',
+        '[aurora] fase: stylesheets':'postParseMs',
+        '[aurora] stylesheets ok:':'stylesheetsMs',
+        '[aurora] fuentes ok':'fontsMs',
+        '[aurora] estilos ok':'initialStyleMs',
+        '[aurora] layout ok, docH=':'initialLayoutMs',
+        '[aurora] fase: scripts':'postLayoutMs',
+      };
+      let lastPhase = probeStart;
+      if (nebulaProbe) host.console.log = (...args:any[]) => {
+        if (typeof args[0] === 'string' && stageMap[args[0]]) {
+          let now = performance.now(); loadStages[stageMap[args[0]]] = now-lastPhase; lastPhase=now;
+        }
+        return originalLog.apply(host.console,args);
+      };
+      try {
+        if (html === null) await engine.loadUrl(url);
+        else await engine.loadDocument(html, url);
+      } finally {
+        if (nebulaProbe) host.console.log=originalLog;
+      }
+      if (nebulaProbe) {
+        loadStages.documentRequestParseMs=performance.now()-probeStart;
+        loadStages.scriptExecutionAndReadyMs=performance.now()-lastPhase;
+      }
       if (engine.loadError) {
         loadPhase = 'document network request or initial rendering';
         throw new Error(engine.loadError);

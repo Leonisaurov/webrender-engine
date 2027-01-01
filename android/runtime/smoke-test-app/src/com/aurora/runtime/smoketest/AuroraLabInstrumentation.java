@@ -51,6 +51,10 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             long pssBefore=Debug.getPss();
             for(int repeat=0;repeat<3;repeat++){
                 phase("nebula-repeat:"+repeat);
+                if(repeat>0){
+                    onMainBounded(()->address.setText("http://127.0.0.1:4174/reset.html"));
+                    tapView(load);waitForSurface(canvas,"PROFILE_RESET_READY",30);
+                }
                 onMainBounded(()->address.setText("http://127.0.0.1:4174/nebula/index.html?__aurora_nebula_measure=1"));
                 tapView(load);
                 waitForSurface(canvas,"Nebula",75);

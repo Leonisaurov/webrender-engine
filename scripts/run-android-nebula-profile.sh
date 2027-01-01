@@ -9,6 +9,7 @@ git fetch --no-tags --depth=1 origin "$source"
 test "$(git rev-parse "$source^{commit}")" = "$source"
 git archive "$source" public/target | tar -x -C "$fixture"
 mv "$fixture/public/target" "$fixture/nebula"
+printf '%s\n' '<!doctype html><html><body>PROFILE_RESET_READY</body></html>' > "$fixture/reset.html"
 (cd "$fixture";find nebula -type f -print0 | sort -z | xargs -0 sha256sum) > "$out/nebula-fixture-sha256.txt"
 python3 -m http.server 4174 --bind 127.0.0.1 --directory "$fixture" > "$out/nebula-server.log" 2>&1 &
 server=$!
@@ -19,9 +20,10 @@ adb install "$out/aurora-runtime-smoke-test.apk"
 adb logcat -c
 timeout 240s adb shell am instrument -w -r -e suite nebula com.aurora.runtime.smoketest/com.aurora.runtime.smoketest.AuroraLabInstrumentation | tee "$out/nebula-instrumentation.log"
 adb logcat -d -v brief -s AuroraNebulaProbe:I > "$out/nebula-frames.log"
+for repeat in 0 1 2;do adb pull "/data/local/tmp/aurora-dark-nebula-profile-$repeat.png" "$out/nebula-profile-$repeat.png" || true;done
 grep -Fq 'INSTRUMENTATION_CODE: -1' "$out/nebula-instrumentation.log"
 grep -Fq 'AURORA_NEBULA_PROFILE_OK' "$out/nebula-instrumentation.log"
-for repeat in 0 1 2;do adb pull "/data/local/tmp/aurora-dark-nebula-profile-$repeat.png" "$out/nebula-profile-$repeat.png";python3 scripts/verify-android-theme-png.py "$out/nebula-profile-$repeat.png";done
+for repeat in 0 1 2;do python3 scripts/verify-android-theme-png.py "$out/nebula-profile-$repeat.png";done
 python3 - "$out" <<'PY'
 import json,sys,re,statistics,pathlib
 root=pathlib.Path(sys.argv[1]);samples={};rendered={};groups={}
@@ -39,7 +41,7 @@ assert len(groups.get('load',[]))==3 and len(groups.get('scroll',[]))>=12, {k:le
 summary={}
 for kind,rows in groups.items():
     summ={'count':len(rows)}
-    for name in ('documentRequestParseMs','imagesMs','layoutMs','paintMs','callbackMs','encodeMs','bridgeNs','parseNs','drawNs','payloadBytes','commands'):
+    for name in ('documentRequestParseMs','documentNetworkMs','domParseMs','postParseMs','stylesheetsMs','fontsMs','initialStyleMs','initialLayoutMs','postLayoutMs','scriptExecutionAndReadyMs','imagesMs','layoutMs','paintMs','callbackMs','encodeMs','bridgeNs','parseNs','drawNs','payloadBytes','commands','flatList'):
         values=sorted(r[name] for r in rows if name in r)
         if values:summ[name]={'p50':statistics.median(values),'p95':values[max(0,int(.95*len(values)+.999)-1)]}
     summary[kind]=summ

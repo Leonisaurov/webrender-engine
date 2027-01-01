@@ -68,6 +68,13 @@ jobs:
           dpkg-query -W -f='fonts-noto-cjk=${Version}\n' fonts-noto-cjk
           fc-match -f 'CJK-serif=%{family} style=%{style} file=%{file}\n' 'serif:charset=6f22'
 
+      - name: Exact Android recording and admission regression
+        run: |
+          node tests/android-recorder-serialization.mjs
+          node tests/android-canvas-path.mjs
+          node tests/android-canvas-input.mjs
+          node tests/android-canvas-element.mjs
+
       - name: Verify APKC and its tests
         working-directory: apkc-source
         shell: bash
