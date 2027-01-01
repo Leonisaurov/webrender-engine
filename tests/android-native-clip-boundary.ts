@@ -8,7 +8,7 @@ function inside(p,x,y){let hit=false;for(let i=0,j=p.length-1;i<p.length;j=i++){
 const cases=[
  ['translated x-axis sentinel',ctx=>{ctx.translate(7,9);ctx.beginPath();ctx.rect(20,-1e6,60,2e6);}],
  ['translated y-axis sentinel',ctx=>{ctx.translate(11,8);ctx.beginPath();ctx.rect(-1e6,130,2e6,45);}],
- ['rotated strip',ctx=>{ctx.translate(160,225);ctx.rotate(.43);ctx.beginPath();ctx.rect(-1e6,-30,2e6,60);}],
+ ['rotated strip',ctx=>{ctx.translate(160,225);ctx.rotate(.43);ctx.beginPath();ctx.rect(-2e6,-30,4e6,60);}],
  ['reversed winding',ctx=>{ctx.translate(5,-17);ctx.beginPath();ctx.rect(100,1e6,-55,-2e6);}],
  ['entirely outside',ctx=>{ctx.beginPath();ctx.rect(1e6+10,20,100,60);}],
  ['degenerate zero area',ctx=>{ctx.translate(0,5);ctx.beginPath();ctx.rect(40,-1e6,0,2e6);}],
