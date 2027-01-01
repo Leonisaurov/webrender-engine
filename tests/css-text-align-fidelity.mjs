@@ -112,8 +112,8 @@ function measureTextAlignment() {
   stylesheet.inlineImportant = sheetInlineImportant ? read(sheetInlineImportant) : null;
   const root = document.documentElement;
   const originalRootStyle = root.getAttribute('style');
-  root.style.textAlign = 'match-parent';
-  root.style.textAlignLast = 'match-parent';
+  root.style.setProperty('text-align', 'match-parent');
+  root.style.setProperty('text-align-last', 'match-parent');
   const rootMatchParent = read(root);
   if (originalRootStyle === null) root.removeAttribute('style');
   else root.setAttribute('style', originalRootStyle);
@@ -142,14 +142,14 @@ try {
     '.align-sheet-inline-important { text-align: center !important; }',
   ].join('\n');
   await auroraPage.evaluate(css => window.__ENGINE__.styleSheets.push(window.__auroraParseCSS(css)), stylesheet);
-  await auroraPage.evaluate(() => {
+  await auroraPage.evaluate(() => window.__ENGINE__.scriptRuntime.evalScript(`(()=>{
     for (const name of ['valid', 'invalidRecovery', 'important', 'inline-important']) {
       const element = document.createElement('div');
-      element.className = `align-sheet-${name}`;
+      element.className = 'align-sheet-' + name;
       document.body.appendChild(element);
-      if (name === 'inline-important') element.style.textAlign = 'right';
+      if (name === 'inline-important') element.style.setProperty('text-align', 'right');
     }
-  });
+  })()`));
   const aurora = await auroraPage.evaluate(source => {
     const result = window.__ENGINE__.scriptRuntime.evalScript(
       `JSON.stringify((()=>{try{return (${source})}catch(error){return {__guestError:String(error)}}})())`,
@@ -167,7 +167,7 @@ try {
       const element = document.createElement('div');
       element.className = `align-sheet-${name}`;
       document.body.appendChild(element);
-      if (name === 'inline-important') element.style.textAlign = 'right';
+      if (name === 'inline-important') element.style.setProperty('text-align', 'right');
     }
   });
   const chromium = await chromiumPage.evaluate(measurement);
