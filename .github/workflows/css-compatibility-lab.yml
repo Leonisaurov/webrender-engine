@@ -1,7 +1,7 @@
 name: CSS compatibility laboratory measurements
 on:
   push:
-    branches: [preview/css-compatibility-measurement, preview/css-compatibility-lab, preview/css-compatibility-ui-probe, preview/css-compatibility-cumulative]
+    branches: [preview/css-compatibility-measurement, preview/css-compatibility-lab, preview/css-compatibility-ui-probe, preview/css-compatibility-cumulative, preview/linux-release-feed-qualification]
 permissions:
   contents: read
 jobs:

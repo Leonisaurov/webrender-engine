@@ -1,7 +1,7 @@
 name: Raw guest HTTP socket admission qualification
 on:
   push:
-    branches: [preview/css-compatibility-http-timing-probe]
+    branches: [preview/css-compatibility-http-timing-probe, preview/linux-release-feed-qualification]
 permissions:
   contents: read
 jobs:

@@ -2,11 +2,11 @@
   "schema": 1,
   "platform": "linux",
   "arch": "x86_64",
-  "versionCode": 7,
-  "versionName": "0.1.7",
-  "sourceRevision": "6d2e60d1d034c2198858fa71a8d454d134476fe4",
-  "size": 1279598,
-  "sha256": "ed4ee0d25af641c9a90e32640e03f5724ebfd5cc00875af6c21faf1164a8d0fe",
-  "url": "https://leonisaurov.github.io/webrender-engine/linux/aurora-linux-x86_64-7.tar.gz",
-  "notes": "Integración opcional de escritorio y terminal de Aurora Linux. Conserva las correcciones de navegación, formularios y renderizado L4."
+  "versionCode": 8,
+  "versionName": "0.1.8",
+  "sourceRevision": "e2bbc636915ae1607c594157855c43df7b7f3286",
+  "size": 1281949,
+  "sha256": "b82b82ba2032b0aff2ed8cd5300f4c354d7b79ae18445e4b4efa811e930d76a3",
+  "url": "https://leonisaurov.github.io/webrender-engine/linux/aurora-linux-x86_64-8.tar.gz",
+  "notes": "Icono de Aurora actualizado al favicon web y migración segura de la integración de escritorio. Conserva las correcciones de navegación, formularios y renderizado L4."
 }
