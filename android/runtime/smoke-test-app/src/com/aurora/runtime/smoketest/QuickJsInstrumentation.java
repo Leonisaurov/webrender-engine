@@ -38,6 +38,59 @@ import java.util.concurrent.ConcurrentSkipListMap;
 
 public final class QuickJsInstrumentation extends Instrumentation {
     private static final String TAG = "AuroraSmoke";
+    private boolean navigationHintSuite;
+
+    private void hint(NativeQuickJsRuntime runtime,int expected,String stage){
+        int actual=runtime.navigationHintStateForTesting();
+        if(actual!=expected)throw new AssertionError(stage+" hint="+actual+" expected="+expected);
+    }
+    private String hintLoad(NativeQuickJsRuntime runtime,String html)throws Exception{
+        return runtime.evaluateAwaitingPromise("AuroraAndroid.load("+JSONObject.quote(html)+",320,480,'http://127.0.0.1:4174/nav/direct.html')","native-hint-load.js",20_000);
+    }
+    private void runNavigationHintRuntime(){
+        Bundle result=new Bundle();int status=Activity.RESULT_CANCELED;
+        NativeQuickJsRuntime.setLocalStorageContext(getTargetContext());
+        java.util.Set<Integer> timers=new java.util.TreeSet<>();
+        try(NativeQuickJsRuntime runtime=new NativeQuickJsRuntime()){
+            hint(runtime,-1,"uninitialized");
+            runtime.setHostScheduler(new NativeQuickJsRuntime.HostScheduler(){
+              public void requestFrame(int id){}
+              public void cancelFrame(int id){}
+              public void scheduleTimer(int id,long delay,boolean repeat){timers.add(id);}
+              public void cancelTimer(int id){timers.remove(id);}
+            });
+            runtime.evaluate(readAsset(getTargetContext(),"aurora-engine.js"),"engine-hint.js",20_000);
+            assertEquals("undefined",runtime.evaluate("typeof __auroraNativeNavigationHint","hint-private-host.js",2000));
+            String page=hintLoad(runtime,"<!doctype html><html><body><p id='priv'>PENDING</p><script>document.getElementById('priv').textContent=typeof __auroraNativeNavigationHint==='undefined'?'HINT_PRIVATE':'HINT_EXPOSED';setTimeout(()=>Promise.resolve().then(()=>{location.assign('/nav/first.html');location.assign('/nav/overwrite.html')}),1000)</script></body></html>");
+            if(!page.contains("HINT_PRIVATE")||page.contains("HINT_EXPOSED"))throw new AssertionError("guest hint exposed");
+            hint(runtime,0,"loaded");if(timers.size()!=1)throw new AssertionError("expected scheduled guest timer "+timers);
+            int timer=timers.iterator().next();
+            runtime.evaluate("AuroraAndroid.runScheduledTimer("+timer+")","hint-timer.js",20_000);
+            hint(runtime,1,"timer microtask overwrite");
+            assertEquals("http://127.0.0.1:4174/nav/overwrite.html",runtime.evaluate("AuroraAndroid.consumeNavigation()","hint-consume.js",2000));
+            hint(runtime,0,"consumed");
+            assertEquals("",runtime.evaluate("AuroraAndroid.consumeNavigation()","hint-second-consume.js",2000));
+            try{runtime.evaluate("throw new Error('hint-failure')","hint-exception.js",2000);throw new AssertionError("exception not thrown");}
+            catch(IllegalStateException expected){}
+            hint(runtime,-1,"failed evaluation");
+            assertEquals("",runtime.evaluate("AuroraAndroid.consumeNavigation()","hint-fallback.js",2000));
+            hint(runtime,0,"fallback restored");
+            timers.clear();
+            hintLoad(runtime,"<!doctype html><html><body><script>setTimeout(()=>location.assign('/nav/cancel.html'),1000)</script><p>TIMER_PENDING</p></body></html>");
+            if(timers.size()!=1)throw new AssertionError("expected old timer "+timers);
+            int stale=timers.iterator().next();
+            hintLoad(runtime,"<!doctype html><html><body><p>NEW_DOCUMENT</p></body></html>");
+            if(timers.contains(stale))throw new AssertionError("stale timer not cancelled");
+            hint(runtime,0,"new document");
+            runtime.evaluate("AuroraAndroid.runScheduledTimer("+stale+")","hint-stale-timer.js",2000);
+            hint(runtime,0,"stale timer ignored");
+            assertEquals("",runtime.evaluate("AuroraAndroid.consumeNavigation()","hint-consume-final.js",2000));
+            runtime.evaluate("AuroraAndroid.close()","hint-close.js",2000);
+            hint(runtime,0,"closed page");
+            result.putString("result","AURORA_NATIVE_HINT_RUNTIME_OK");status=Activity.RESULT_OK;
+        }catch(Throwable error){result.putString("failure",Log.getStackTraceString(error));}
+        finish(status,result);
+    }
 
     private static final class ScheduledTimer {
         final long delayMs;
@@ -54,6 +107,7 @@ public final class QuickJsInstrumentation extends Instrumentation {
     @Override
     public void onCreate(Bundle arguments) {
         super.onCreate(arguments);
+        navigationHintSuite=arguments!=null&&"navigation-hint".equals(arguments.getString("suite"));
         phase("create");
         start();
     }
@@ -61,6 +115,7 @@ public final class QuickJsInstrumentation extends Instrumentation {
     @Override
     public void onStart() {
         super.onStart();
+        if(navigationHintSuite){runNavigationHintRuntime();return;}
         phase("start");
         Bundle result = new Bundle();
         List<String> deferredFailures = new ArrayList<>();
