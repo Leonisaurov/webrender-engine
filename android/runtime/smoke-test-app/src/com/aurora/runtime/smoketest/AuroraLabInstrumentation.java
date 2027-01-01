@@ -43,6 +43,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
     }
 
     @Override public void onStart() {
+        if("svg-image".equals(suite)||"svg-image-baseline".equals(suite)){runSvgImageSuite("svg-image-baseline".equals(suite));return;}
         if("svg-arcs".equals(suite)){runSvgArcsSuite();return;}
         if("hidden-input-baseline".equals(suite)||"hidden-input".equals(suite)){runHiddenInputSuite("hidden-input-baseline".equals(suite));return;}
         if("clip-boundary-baseline".equals(suite)||"clip-boundary".equals(suite)){runClipBoundarySuite("clip-boundary-baseline".equals(suite));return;}
@@ -922,6 +923,21 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                 }else if("/hidden-result?source=HiddenValueOne&channel=HiddenValueTwo&q=VisibleValue".equals(path)){html="<!doctype html><h1>Hidden form retained correct fields</h1>";}
                 else if("/clip-boundary".equals(path)){
                     html="<!doctype html><html><head><style>html,body{margin:0;background:#fff}h1{position:absolute;left:8px;top:0;font:16px sans-serif;margin:0}#cx,#cy{position:absolute}#cx{left:20px;top:40px;width:60px;height:30px;overflow-x:clip;overflow-y:visible;transform:translate(7px,9px)}#cx div{position:absolute;left:-10px;top:0;width:90px;height:60px;background:#d02040}#cy{left:20px;top:130px;width:40px;height:45px;overflow-y:clip;overflow-x:visible;transform:translate(11px,8px)}#cy div{position:absolute;left:-10px;top:0;width:90px;height:70px;background:#20a040}.ellipsis{position:absolute;left:20px;top:225px;width:90px;height:24px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transform:translateY(9px)}</style></head><body><h1>Clip boundary fixture</h1><div id=\"cx\"><div></div></div><div id=\"cy\"><div></div></div><div class=\"ellipsis\">Native text overflows this constrained row</div></body></html>";
+                }else if("/engine-svg".equals(path)){
+                    html="<!doctype html><html><head><style>html,body{margin:0;background:#fff}h1{font:16px sans-serif;margin:0}.box{position:absolute;width:40px;height:40px;background-size:40px 40px;background-repeat:no-repeat}#one{left:20px;top:65px;background-image:url('/red.svg')}#two{left:80px;top:65px;background-image:url('/purple')}#three{left:140px;top:65px}#four{left:200px;top:65px}#five{left:20px;top:125px;background-image:url('/html/green.png')}</style></head><body><h1>Native SVG route</h1><div class='box' id='one'></div><div class='box' id='two'></div><img class='box' id='three' src='/blue.svg'><img class='box' id='four' src='/cyan'><div class='box' id='five'></div></body></html>";
+                }else if("/engine-invalid".equals(path)){
+                    html="<!doctype html><html><head><style>html,body{margin:0;background:#fff}h1{font:16px sans-serif;margin:0}.box{position:absolute;width:40px;height:40px;background:#eee;background-size:40px 40px}#a{left:20px;top:65px;background-image:url('/fake-html')}#b{left:80px;top:65px;background-image:url('/active')}#c{left:140px;top:65px;background-image:url('/external')}#d{left:200px;top:65px;background-image:url('/malformed')}#e{left:20px;top:125px;background-image:url('/wrong-mime')}</style></head><body><h1>Invalid images are not documents</h1><div class='box' id='a'></div><div class='box' id='b'></div><div class='box' id='c'></div><div class='box' id='d'></div><div class='box' id='e'></div></body></html>";
+                }else if(java.util.Arrays.asList("/red.svg","/purple","/blue.svg","/cyan","/fake-html","/active","/external","/malformed","/wrong-mime").contains(path)){
+                    type="image/svg+xml; charset=UTF-8";
+                    if("/fake-html".equals(path))html="<html><svg width='40' height='40'><rect width='40' height='40' fill='#ff0000'/></svg></html>";
+                    else if("/active".equals(path))html="<svg width='40' height='40'><script>throw Error('must not execute')</script><rect width='40' height='40' fill='#ff0000'/></svg>";
+                    else if("/external".equals(path))html="<svg width='40' height='40'><image href='/must-not-load' width='40' height='40'/><rect width='40' height='40' fill='#ff0000'/></svg>";
+                    else if("/malformed".equals(path))html="<svg width='40' height='40'><rect width='40' height='40' fill='#ff0000'/>";
+                    else if("/wrong-mime".equals(path)){type="text/html";html="<svg width='40' height='40'><rect width='40' height='40' fill='#ff0000'/></svg>";}
+                    else {
+                        String colour="/red.svg".equals(path)?"#cc2040":"/purple".equals(path)?"#8030c0":"/blue.svg".equals(path)?"#2455cc":"#16baca";
+                        html="<?xml version='1.0' encoding='UTF-8'?>\n<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40' width='40' height='40'><rect width='40' height='40' fill='"+colour+"'/></svg>";
+                    }
                 }else if("/blocked".equals(path)){status=403;html="<h1>Server denied</h1>";}
                 else if("/limited".equals(path)){status=429;html="<h1>Server limited</h1>";}
                 else {status=404;html="<h1>Wrong server route</h1>";}
@@ -936,6 +952,56 @@ public final class AuroraLabInstrumentation extends Instrumentation {
         int count(String path){java.util.concurrent.atomic.AtomicInteger n=paths.get(path);return n==null?0:n.get();}
         @Override public void close()throws Exception{closed=true;server.close();thread.join(3500);}
     }
+    private void runSvgImageSuite(boolean baseline){
+        Bundle result=new Bundle();Activity owner=null;int resultCode=Activity.RESULT_CANCELED;
+        try(NavigationLoopback fixture=new NavigationLoopback()){
+            owner=startActivitySync(new Intent().setClassName(PACKAGE,PACKAGE+".MainActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            final Activity activity=owner;View surface=view(owner,"Native Android Canvas surface",View.class);
+            require(surface!=null&&findType(owner.getWindow().getDecorView(),WebView.class)==null,"Actual native browser");
+            waitForSurface(surface,"Local HTML fixture",15);
+            submitNativeAddress(owner,fixture.url("/engine-svg"));
+            if(baseline){
+                waitForUi("Original raster SVG delivery failure",()->{
+                    Object tab=reflectedField(activity,"activeTab");
+                    return tab!=null&&String.valueOf(reflectedField(tab,"status")).contains("Raster image decoder does not accept SVG documents");
+                });
+                phase("AURORA_NATIVE_SVG_IMAGE_BASELINE_EXACT_RASTER_SVG_FAILURE");
+                checkDarkAppearance(owner,null,"svg-image-baseline");
+            }else{
+                waitForSurface(surface,"Native SVG route",15);
+                Button close=view(owner,"Close browser controls",Button.class);if(close!=null&&close.isShown())tapView(close);
+                SystemClock.sleep(200);
+                assertSvgImageProbes(owner,surface,new int[][]{{40,85,0xcc2040},{100,85,0x8030c0},{160,85,0x2455cc},{220,85,0x16baca},{40,145,0x33bb66}});
+                for(String path:new String[]{"/red.svg","/purple","/blue.svg","/cyan","/html/green.png"})
+                    require(fixture.count(path)==1,"Expected one request per valid resource: "+path+" count="+fixture.count(path));
+                checkDarkAppearance(owner,null,"svg-image-fixed");
+                submitNativeAddress(owner,fixture.url("/engine-invalid"));
+                waitForSurface(surface,"Invalid images are not documents",15);
+                close=view(owner,"Close browser controls",Button.class);if(close!=null&&close.isShown())tapView(close);
+                SystemClock.sleep(200);
+                assertSvgImageProbes(owner,surface,new int[][]{{40,85,0xeeeeee},{100,85,0xeeeeee},{160,85,0xeeeeee},{220,85,0xeeeeee},{40,145,0xeeeeee}});
+                require(fixture.count("/must-not-load")==0,"External SVG resource must never be requested");
+                checkDarkAppearance(owner,null,"svg-image-rejected");
+                phase("AURORA_NATIVE_SVG_IMAGE_FIXED_OK five valid exact native pixels; five refused; no external SVG resource and no duplicate valid downloads");
+            }
+            resultCode=Activity.RESULT_OK;
+        }catch(Throwable error){phase("svg-image-failure:"+error.getMessage());result.putString("failure",android.util.Log.getStackTraceString(error));}
+        finally{if(owner!=null){final Activity finishOwner=owner;onMainBounded(finishOwner::finish);}finish(resultCode,result);}
+    }
+
+    private void assertSvgImageProbes(Activity owner,View surface,int[][] probes) throws Exception{
+        android.graphics.Bitmap actual=getUiAutomation().takeScreenshot();require(actual!=null,"Actual native screenshot");
+        final int[] loc=new int[2];onMainBounded(()->surface.getLocationOnScreen(loc));
+        float density=owner.getResources().getDisplayMetrics().density;
+        for(int[] p:probes){
+            int x=loc[0]+Math.round(p[0]*density),y=loc[1]+Math.round(p[1]*density);
+            require(x>=0&&x<actual.getWidth()&&y>=0&&y<actual.getHeight(),"Actual probe visible");
+            int rgb=actual.getPixel(x,y)&0xffffff;
+            require(rgb==p[2],"SVG image probe "+p[0]+","+p[1]+" expected "+Integer.toHexString(p[2])+" got "+Integer.toHexString(rgb));
+        }
+        actual.recycle();
+    }
+
     private void runHiddenInputSuite(boolean baseline){
         Bundle result=new Bundle();Activity owner=null;int resultCode=Activity.RESULT_CANCELED;
         try(NavigationLoopback fixture=new NavigationLoopback()){
