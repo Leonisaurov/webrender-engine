@@ -487,6 +487,8 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
         if (enabled) TEXT_PROFILE.set(new long[6]); else TEXT_PROFILE.remove();
         nativeSetTextProfile(handle,enabled);
     }
+    /** -1 unknown means preserve the actual consume evaluation. */
+    public int navigationHintStateForTesting(){requireOwnerAndOpen();return nativeNavigationHintState(handle);}
     public String textMeasurementProfileForTesting() throws org.json.JSONException {
         requireOwnerAndOpen();
         long[] row=TEXT_PROFILE.get();
@@ -1862,5 +1864,6 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
     private static native void nativeSetTextProfile(long handle,boolean enabled);
     private static native long[] nativeReadTextProfile(long handle);
     private static native long[] nativeReadHostEvalProfile(long handle);
+    private static native int nativeNavigationHintState(long handle);
     private static native void nativeDestroy(long handle);
 }
