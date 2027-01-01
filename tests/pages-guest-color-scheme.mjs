@@ -27,7 +27,7 @@ const evidence={baseline,checks:[]};
 try{
  const page=await browser.newPage({viewport:{width:800,height:600},deviceScaleFactor:1});
  const ref=await browser.newPage({viewport:{width:120,height:80},deviceScaleFactor:1});
- const media=async(p,value)=>{await p.send('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'},{name:'prefers-color-scheme',value}]});};
+ const media=async(p,value)=>{await p.send('Page.bringToFront');await p.send('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'},{name:'prefers-color-scheme',value}]});};
  await media(page,'light');
  await page.goto(base+'/',{waitUntil:'domcontentloaded',timeout:60000});
  await page.waitForFunction(()=>window.__ENGINE__?.ready===true,null,{timeout:60000});
@@ -39,8 +39,8 @@ try{
   const choose=async(choice)=>{await page.evaluate(choice=>{const s=document.querySelector('#guest-color-scheme');s.value=choice;s.dispatchEvent(new Event('change',{bubbles:true}));},choice);};
   await choose('dark');
   assert.deepEqual(await page.evaluate(()=>[window.__ENGINE__.mediaFeatures.colorScheme,localStorage.getItem('aurora-guest-color-scheme')]),['dark','dark']);
-  await media(page,'dark');await page.waitForFunction(()=>document.querySelector('#guest-color-scheme option').text.includes('oscuro'));
-  await media(page,'light');await page.waitForFunction(()=>document.querySelector('#guest-color-scheme option').text.includes('claro'));
+  await media(page,'dark');await page.waitForFunction(()=>matchMedia('(prefers-color-scheme:dark)').matches);await page.waitForFunction(()=>document.querySelector('#guest-color-scheme option').text.includes('oscuro'));
+  await media(page,'light');await page.waitForFunction(()=>!matchMedia('(prefers-color-scheme:dark)').matches);await page.waitForFunction(()=>document.querySelector('#guest-color-scheme option').text.includes('claro'));
   assert.equal(await page.evaluate(()=>window.__ENGINE__.mediaFeatures.colorScheme),'dark','explicit choice survives host change');
   await choose('auto');assert.deepEqual(await page.evaluate(()=>[window.__ENGINE__.mediaFeatures.colorScheme,localStorage.getItem('aurora-guest-color-scheme')]),['light',null]);
   await media(page,'dark');await page.waitForFunction(()=>window.__ENGINE__.mediaFeatures.colorScheme==='dark');
@@ -59,6 +59,7 @@ try{
   const reference=PNG.sync.read(await ref.screenshot({path:out+'/'+label+'-reference.png'}));
   const refDark=await ref.evaluate(()=>matchMedia('(prefers-color-scheme:dark)').matches);assert.equal(refDark,preferred==='dark');
   const nativeColor=await ref.evaluate(()=>getComputedStyle(document.documentElement).color);
+  await page.send('Page.bringToFront');
   const actual=await page.evaluate(({samples})=>{
     const e=window.schemeEngine;e.flushLayout();e.paint();
     const c=window.schemeCanvas.getContext('2d');
