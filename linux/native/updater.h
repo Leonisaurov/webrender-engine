@@ -282,7 +282,7 @@ static void update_start(LinuxUpdater*u,gboolean manual){
     if(!u->worker){update_result_free(r);g_clear_error(&thread_error);u->busy=FALSE;u->state=UPDATE_OFFLINE;u->reason=g_strdup("No se pudo iniciar la comprobación.");update_render(u);}
 
 }
-static gboolean update_progress(gpointer opaque){
+static gboolean update_managed_progress_tick(gpointer opaque){
     LinuxUpdater*u=opaque;if(u->closing||!u->busy){u->progress_source=0;return G_SOURCE_REMOVE;}
     gtk_progress_bar_set_fraction(GTK_PROGRESS_BAR(u->progress),g_atomic_int_get(&u->progress_value)/100.0);return G_SOURCE_CONTINUE;
 }
@@ -294,7 +294,7 @@ static void update_operation(LinuxUpdater*u,UpdateOperation op){
     if(u->auto_source){g_source_remove(u->auto_source);u->auto_source=0;}
     UpdateResult*r=g_new0(UpdateResult,1);r->updater=u;r->operation=op;r->manifest=op==OP_INSTALL?update_copy_manifest(u->manifest):NULL;
     u->busy=TRUE;u->state=op==OP_INSTALL?UPDATE_INSTALLING:UPDATE_MANAGING;g_atomic_int_set(&u->cancelled,0);g_atomic_int_set(&u->progress_value,0);
-    g_clear_pointer(&u->reason,g_free);update_render(u);u->progress_source=g_timeout_add(100,update_progress,u);
+    g_clear_pointer(&u->reason,g_free);update_render(u);u->progress_source=g_timeout_add(100,update_managed_progress_tick,u);
     GError*err=NULL;u->worker=g_thread_try_new("aurora-managed-update",update_worker,r,&err);
     if(!u->worker){update_result_free(r);g_clear_error(&err);u->busy=FALSE;u->state=UPDATE_MANAGED_ERROR;u->reason=g_strdup("No se pudo iniciar la operación.");update_render(u);}
 }
