@@ -82,6 +82,10 @@ def xd(*a):return subprocess.check_output(['xdotool',*map(str,a)],text=True).str
 def window():
     return xd('search','--onlyvisible','--name','^Aurora — Managed updater fixture$').splitlines()[-1]
 def click(tag,offset=0):
+    # Managed restart appends a new process to this log. Never click a popup
+    # coordinate emitted by the previous process, particularly with delayed
+    # compact-chrome reveal; require an actual fresh widget mapping.
+    offset=max(offset,read().rfind('BROWSER_IDENTITY '))
     wait(tag+r' (-?\d+) (-?\d+) (\d+) (\d+)',offset);time.sleep(.15)
     m=list(re.finditer(tag+r' (-?\d+) (-?\d+) (\d+) (\d+)',read()[offset:]))[-1]
     x,y,w,h=map(int,m.groups());wid=window();xd('mousemove','--window',wid,x+w//2,y+h//2,'click',1)
@@ -104,9 +108,9 @@ try:
     p=launch();draw(code);result('new');assert not any(x['path']==archive_path for x in hits)
     click('UPDATE_MANAGE_BOUNDS');result('installed');current(code);assert not any(x['path']==archive_path for x in hits)
     assert all((loose/k).read_bytes()==v for k,v in oldfiles.items())
-    shot('managed-bootstrap');off=len(read());click('UPDATE_RESTART_BOUNDS');wait('MANAGED_RESTART_LAUNCHED',off);draw(code,off);result('new',off);p.wait(timeout=10)
+    shot('managed-bootstrap');off=len(read());click('UPDATE_RESTART_BOUNDS');wait('MANAGED_RESTART_LAUNCHED',off);draw(code,off);result('new',off);wait('UPDATE_POPOVER_MAPPED',off);p.wait(timeout=10)
     for m in ['corrupt','redirect','traversal','absolute','symlink','hardlink','duplicate','oversize','badidentity']:
-        mode=m;off=len(read());click('UPDATE_CHECK_BOUNDS');result('new',off);off=len(read());click('UPDATE_INSTALL_BOUNDS',0);result('managed-error',off);current(code);report[m]='rejected'
+        mode=m;check_off=len(read());click('UPDATE_CHECK_BOUNDS');result('new',check_off);off=len(read());click('UPDATE_INSTALL_BOUNDS',check_off);result('managed-error',off);current(code);report[m]='rejected'
     mode='valid';off=len(read());click('UPDATE_CHECK_BOUNDS');result('new',off)
     with (root/'.lock').open('r+') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB);off=len(read());click('UPDATE_INSTALL_BOUNDS');result('managed-error',off);current(code)
@@ -114,7 +118,7 @@ try:
     mode='slow';started.clear();release.clear();off=len(read());click('UPDATE_CHECK_BOUNDS');result('new',off);off=len(read());click('UPDATE_INSTALL_BOUNDS');assert started.wait(10);click('UPDATE_CANCEL_BOUNDS',off);release.set();result('cancelled',off);current(code);report['cancel']='preserved'
     mode='slow';started.clear();release.clear();off=len(read());click('UPDATE_CHECK_BOUNDS');result('new',off);click('UPDATE_INSTALL_BOUNDS');assert started.wait(10)
     pid=int(xd('getwindowpid',window()));os.kill(pid,signal.SIGKILL);release.set();time.sleep(.4);current(code);report['interruption']='preserved'
-    mode='valid';off=len(read());p=launch(managed=True);draw(code,off);result('new',off);off=len(read());click('UPDATE_INSTALL_BOUNDS');result('installed',off);current(new)
+    mode='valid';boot_off=len(read());p=launch(managed=True);draw(code,boot_off);result('new',boot_off);wait('UPDATE_POPOVER_MAPPED',boot_off);off=len(read());click('UPDATE_INSTALL_BOUNDS',boot_off);result('installed',off);current(new)
     assert os.readlink(root/'previous')==f'releases/{code}';assert 'confirmed=1' in (root/f'releases/{code}/release.meta').read_text()
     assert not re.search(r'BROWSER_IDENTITY AURORA-LINUX-ID-V1\|'+str(new)+r'\|',read())
     shot('installed-restart-pending');off=len(read());click('UPDATE_RESTART_BOUNDS');wait('MANAGED_RESTART_LAUNCHED',off);draw(new,off);result('current',off);shot('updated-window')
