@@ -38,6 +38,7 @@ for (const C of constructors){
   const cycle={commands:[]};cycle.commands.push({op:'image',__sourceSnapshot:cycle});r.commands.push({op:'image',__sourceSnapshot:cycle});assert.throws(()=>r.toJSON(),/cyclic/);
   r.resetCommands();let deep={commands:[]};for(let i=0;i<14;i++)deep={commands:[{op:'image',__sourceSnapshot:deep}]};r.commands.push({op:'image',__sourceSnapshot:deep});assert.throws(()=>r.toJSON(),/nesting exceeds/);
   r.resetCommands();const nested={commands:[{op:'text',text:'界'.repeat(175000)}]};r.commands.push({op:'image',__sourceSnapshot:nested},{op:'image',__sourceSnapshot:nested});assert.throws(()=>r.toJSON(),/serialization limit/);
+  r.resetCommands();const proto=JSON.parse('{"op":"clear","__proto__":{"trap":1}}');r.commands.push(proto);assert.deepEqual(JSON.parse(r.toJSON()),[{op:'clear'}]);
   r.resetCommands();const odd={op:'image',commands:['overwritten'],__sourceSnapshot:{commands:[{op:'clear'}]}};r.commands.push(odd);assert.deepEqual(JSON.parse(r.toJSON()),[{op:'image',commands:[{op:'clear'}]}]);
 }
 console.log('ANDROID_RECORDER_EXACT_BYTES_OK flat path/text Unicode/gradient, nested snapshot, pattern, reset & strict count/UTF8 bounds');

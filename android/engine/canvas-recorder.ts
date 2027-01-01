@@ -311,8 +311,10 @@ export class CanvasRecorder {
     this.context.canvas = this.canvas;
   }
 
+  lastSerializationCombined = false; // profile-only, not part of transferable source
   toJSON(): string {
     const combined = this.serializeValidatedList();
+    this.lastSerializationCombined = combined !== null;
     if (combined !== null) return combined;
     // Preserve the legacy projection for nonstandard command shapes.
     this.validateNestedLimits();
@@ -347,7 +349,7 @@ export class CanvasRecorder {
     const path = new Set<object>();
     let totalCommands = 0;
     const owns = (object: object, key: string) => Object.prototype.hasOwnProperty.call(object, key);
-    const ordinary = (object: object) => Object.getPrototypeOf(object) === Object.prototype && !owns(object,'toJSON');
+    const ordinary = (object: object) => Object.getPrototypeOf(object) === Object.prototype && !owns(object,'toJSON') && !owns(object,'__proto__');
     const appendCommands = (base: string, children: string) => base.slice(0,-1) + (base.length===2?'':',') + '"commands":' + children + '}';
     const edgeBytes = CanvasRecorder.utf8ByteLength(',"commands":');
     const serialize = (node: { commands: Array<Record<string, unknown>> }, depth: number): { json: string; bytes: number } | null => {

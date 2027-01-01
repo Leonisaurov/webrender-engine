@@ -829,6 +829,7 @@ function probeResult(recorder: CanvasRecorder, kind: string, stages: Record<stri
   const start = performance.now();
   const commands = recorder.toJSON();
   if (!nebulaProbe || (kind !== 'load' && commands === '[]')) return commands;
+  stages.combinedSerialization=recorder.lastSerializationCombined?1:0;
   stages.encodeMs = performance.now() - start;
   return JSON.stringify({probe:{id:++nebulaFrameId,kind,...stages},commands});
 }
@@ -934,7 +935,12 @@ host.AuroraAndroid = Object.freeze({
     let styleGcLastDiagnostic = '';
     const collectStyleGc = () => {
       if (typeof nativeStyleGcBoundary !== 'function') return;
+      const gcStarted = nebulaProbe ? performance.now() : 0;
       const collected = nativeStyleGcBoundary();
+      if(nebulaProbe){
+        loadStages.gcBoundaryCalls=(loadStages.gcBoundaryCalls??0)+1;
+        loadStages.gcBoundaryMs=(loadStages.gcBoundaryMs??0)+performance.now()-gcStarted;
+      }
       if (typeof collected === 'string') {
         const memory = /^(\d+)>(\d+)\/(\d+)$/.exec(collected);
         if (memory) {
@@ -1055,6 +1061,7 @@ host.AuroraAndroid = Object.freeze({
         if (nebulaProbe) loadStages.paintMs = performance.now()-probeStart;
       }
       loadPhase = 'display-list serialization';
+      if(nebulaProbe){loadStages.gcCollections=styleGcCollections;loadStages.gcReclaimedBytes=styleGcReclaimedBytes;loadStages.styleVisited=engine.styleElementsVisited;loadStages.styleComputed=engine.styleElementsComputed;}
       return nebulaProbe ? probeResult(recorder,'load',loadStages) : recorder.toJSON();
     } catch (error: any) {
       if (activeEngine === engine) {
