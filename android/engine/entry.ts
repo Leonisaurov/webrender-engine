@@ -911,7 +911,7 @@ function dispatchPointerInputs(type: string, pointerEvents: unknown, repaint = t
 }
 
 host.AuroraAndroid = Object.freeze({
-  async load(html: string | null, width: number, height: number, url: string, luaOnly = false, nativeMediaLab = false): Promise<string> {
+  async load(html: string | null, width: number, height: number, url: string, luaOnly = false, nativeMediaLab = false, nativeMediaLabKind = 'indexed'): Promise<string> {
     let loadPhase = 'page reset';
     let styleGcCollections = 0;
     let styleGcReclaimedBytes = 0;
@@ -930,8 +930,8 @@ host.AuroraAndroid = Object.freeze({
     };
     nativeResourceDiagnostics.length = 0;
     clearActivePage();
-    const mediaLabAdmitted = nativeMediaLab === true && url === "https://aurora.local/media-lab.html" && typeof html === "string";
-    nativeMediaLabChannel.document(url, mediaLabAdmitted);
+    const mediaLabAdmitted = nativeMediaLab === true && url === "https://aurora.local/media-lab.html" && typeof html === "string" && ["indexed","hls","dash"].includes(nativeMediaLabKind);
+    nativeMediaLabChannel.document(url, mediaLabAdmitted, nativeMediaLabKind);
     nativeMediaLabEvents.length=0;
     if(mediaLabAdmitted){host.location=Object.freeze({href:url,origin:"https://aurora.local",protocol:"https:"});}
     else if (host.location?.href === "https://aurora.local/media-lab.html") delete host.location;

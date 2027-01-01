@@ -28,3 +28,44 @@ let clock:PortablePlaybackClock|undefined,now=0;
 import {validatePortableStreamIndex,streamEndTick,locatePortableSeek} from '../../src/engine/media/portable-stream-index.ts';
 (globalThis as any).nativeIndexValidate=(raw:string)=>{const index=validatePortableStreamIndex(JSON.parse(raw));return JSON.stringify({index,endTick:streamEndTick(index)});};
 (globalThis as any).nativeIndexSeek=(raw:string,target:number)=>JSON.stringify(locatePortableSeek(validatePortableStreamIndex(JSON.parse(raw)),target));
+
+/* Existing shared manifest parser; URL resolution is intentionally narrowed
+ * to the four immutable lab assets in this separate native demux runtime.
+ * No browser/HTTP request API exists here. */
+import {parseHlsMaster,parseHlsMedia,parseDashManifest,validateManifestAlignment,type ManifestRendition} from '../../src/engine/media/portable-adaptive-manifest.ts';
+import {parseFragmentedInit,parseFragmentedMedia} from '../../src/engine/media/fragmented-iso-bmff.ts';
+import {avcCodecString} from '../../src/engine/media/fragmented-avc-decode.ts';
+const labOrigin='https://aurora.local',labDir=labOrigin+'/media-lab/';
+const labNames=new Set(['master.m3u8','media.m3u8','manifest.mpd','program.mp4']);
+class LabManifestURL {
+ readonly origin=labOrigin;readonly protocol='https:';readonly username='';readonly password='';readonly hash='';readonly href:string;
+ constructor(input:string,base?:LabManifestURL){
+  const name=base===undefined?(input.startsWith(labDir)?input.slice(labDir.length):''):input;
+  if((base!==undefined&&(!(base instanceof LabManifestURL)||base.origin!==labOrigin))||!labNames.has(name))throw Error('Unadmitted bundled manifest URL');
+  this.href=labDir+name;
+ }
+}
+(globalThis as any).URL=LabManifestURL;
+const check=(ok:unknown,why:string)=>{if(!ok)throw Error('Native manifest: '+why);};
+function onlyLab(r:ManifestRendition[]){
+ check(r.length===1,'single bundled rendition only');const x=r[0];
+ check(x.width===160&&x.height===96&&x.segments.length===6&&x.init===labDir+'program.mp4'&&!!x.initRange&&x.segments.every(s=>s.uri===labDir+'program.mp4'&&!!s.range),'fixed bundled topology/ranges');
+ return x;
+}
+(globalThis as any).nativeManifestRoot=(kind:string,raw:string)=>{
+ if(kind==='hls'){const m=parseHlsMaster(raw,labDir+'master.m3u8');check(m.length===1&&m[0].playlist===labDir+'media.m3u8','single bundled playlist');return JSON.stringify(m[0]);}
+ if(kind==='dash')return JSON.stringify(onlyLab(parseDashManifest(raw,labDir+'manifest.mpd')));
+ throw Error('Unsupported bundled manifest kind');
+};
+(globalThis as any).nativeManifestMedia=(raw:string,master:string)=>JSON.stringify(onlyLab(validateManifestAlignment([parseHlsMedia(raw,JSON.parse(master))])));
+(globalThis as any).nativeManifestObserve=(raw:string,i:number,initHex:string,fragmentHex:string)=>{
+ const r=onlyLab([JSON.parse(raw)]),entry=r.segments[i];check(!!entry,'segment index');
+ const info=parseFragmentedInit(bytes(initHex)),v=info.tracks.get(1),a=info.tracks.get(2);
+ if(info.tracks.size!==2||v?.handler!=='vide'||a?.handler!=='soun'||!v.configuration||!a.configuration||avcCodecString(v.configuration)!==r.codec||a.configuration[0]>>3!==2||a.timescale!==44100)throw Error('Advertised AVC/AAC-LC codec mismatch');
+ const samples=parseFragmentedMedia(bytes(fragmentHex),info),vs=samples.filter(s=>s.trackId===1),audios=samples.filter(s=>s.trackId===2);
+ check(vs.length>0&&vs.length<=20&&audios.length>0&&audios.length<=50&&vs[0].keyframe,'bounded independent muxed segment');
+ const videoStartUs=Math.min(...vs.map(s=>mediaTimeUs(s.pts,v.timescale))),videoEndUs=Math.max(...vs.map(s=>mediaTimeUs(s.pts+s.duration,v.timescale))),audioStartTick=audios[0].dts,audioEndTick=audios.at(-1)!.dts+audios.at(-1)!.duration;
+ const begin=r.segments.slice(0,i).reduce((n,s)=>n+s.durationUs,0),end=begin+entry.durationUs;
+ check(Math.abs(videoStartUs-begin)<=100000&&Math.abs(videoEndUs-end)<=100000&&Math.abs(mediaTimeUs(audioStartTick,a.timescale)-begin)<=100000&&Math.abs(mediaTimeUs(audioEndTick,a.timescale)-end)<=100000,'advertised/actual timeline mismatch');
+ return JSON.stringify({init:r.init,uri:entry.uri,initRange:r.initRange,range:entry.range,videoStartUs,videoEndUs,audioStartTick,audioEndTick});
+};

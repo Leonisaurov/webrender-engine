@@ -270,7 +270,7 @@ public final class MainActivity extends Activity {
         menu.setModal(true);
         menu.setInputMethodMode(ListPopupWindow.INPUT_METHOD_NOT_NEEDED);
         menu.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_list_item_1,
-                NativeMediaLabOwner.available(this)?new String[]{"Comparison", "Lua Playground", "DevTools", viewportFrame.bubbleOption(), "Versiones","Media Lab (experimental)"}:new String[]{"Comparison", "Lua Playground", "DevTools", viewportFrame.bubbleOption(), "Versiones"}));
+                NativeMediaLabOwner.available(this)?new String[]{"Comparison", "Lua Playground", "DevTools", viewportFrame.bubbleOption(), "Versiones","Media Lab (experimental)","Media Lab HLS (experimental)","Media Lab DASH (experimental)"}:new String[]{"Comparison", "Lua Playground", "DevTools", viewportFrame.bubbleOption(), "Versiones"}));
         menu.setOnDismissListener(() -> {
             Log.d(LOG_TAG, "AURORA_SCREEN_MENU_DISMISSED");
             if (screenMenu == menu) screenMenu = null;
@@ -283,7 +283,7 @@ public final class MainActivity extends Activity {
             else if (position == 1) {setChromeVisible(false); startActivity(new Intent(this, LabActivity.class));}
             else if (position == 2 && devTools != null) {setChromeVisible(false);devTools.toggle();}
             else if (position == 3 && viewportFrame != null) {viewportFrame.toggleBubbleEnabled();setChromeVisible(false);}
-            else if(position==5&&activeTab!=null&&NativeMediaLabOwner.available(this)){setChromeVisible(false);activeTab.openMediaLab();}
+            else if(position>=5&&position<=7&&activeTab!=null&&NativeMediaLabOwner.available(this)){setChromeVisible(false);activeTab.openMediaLab(position==6?"hls":position==7?"dash":"indexed");}
             else if (position == 4 && updates != null) {
                 String version="Aurora";
                 try {version+=" "+getPackageManager().getPackageInfo(getPackageName(),0).versionName;}catch(android.content.pm.PackageManager.NameNotFoundException ignored){}
@@ -552,11 +552,11 @@ public final class MainActivity extends Activity {
             if(activeTab==this)refreshHistoryControls();}
         void reloadPage(){if(historyIndex<0||address.isEmpty())loadBundledAuroraFixture();else {historyTraversal=true;loadAddress(address);}}
         void dispose(){if(closed)return;closed=true;clearMetadata();devTools.dispose();pageLoader.close();}
-    private void openMediaLab(){
+    private void openMediaLab(String format){
         if(closed)return;
         clearMetadata();address=NativeMediaLabOwner.PAGE;if(activeTab==this)addressField.setText(address);
         setStatus("Opening experimental bundled Media Lab");
-        pageLoader.loadMediaLab(surfaceView.getCssViewportWidth(),surfaceView.getCssViewportHeight(),new AuroraNativePageLoader.Callback(){
+        pageLoader.loadMediaLab(surfaceView.getCssViewportWidth(),surfaceView.getCssViewportHeight(),format,new AuroraNativePageLoader.Callback(){
             @Override public void onDisplayList(DisplayList list){runOnUiThread(()->{if(closed||isFinishing()||isDestroyed())return;surfaceView.setDisplayList(list);setStatus("Aurora experimental Media Lab");setCaption("Bundled local AVC/AAC · native decoder · experimental");});}
             @Override public void onError(String message){runOnUiThread(()->{if(!closed)showStatusError("Media Lab:",message);});}
             @Override public void onTextInputState(String json){updateTextInputState(json);}

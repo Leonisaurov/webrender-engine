@@ -24,7 +24,8 @@ import java.util.concurrent.atomic.AtomicReference;
  * normal BrowserTab's own surface paints actual HTML video media frame. */
 public final class BundledMediaLabInstrumentation extends Instrumentation {
     private static final String TAG="AuroraBundledMediaLab",PAGE="https://aurora.local/media-lab.html",AWAY="http://127.0.0.1:4187/media/navigation.html";
-    private Activity activity;private boolean disabled;
+    private Activity activity;private boolean disabled;private String format="indexed";
+    private final java.util.List<PortableRollingMediaInstrumentation.Oracle> oracles=java.util.Collections.synchronizedList(new java.util.ArrayList<>());
     private interface UiCall{Object run()throws Exception;}
     private Object ui(UiCall c)throws Exception{AtomicReference<Object> value=new AtomicReference<>();AtomicReference<Throwable> failure=new AtomicReference<>();runOnMainSync(()->{try{value.set(c.run());}catch(Throwable e){failure.set(e);}});if(failure.get() instanceof Error)throw (Error)failure.get();if(failure.get()!=null)throw new Exception(failure.get());return value.get();}
     private static Object field(Object o,String n)throws Exception{return NativeBrowserMediaHost.field(o,n);}
@@ -43,11 +44,61 @@ public final class BundledMediaLabInstrumentation extends Instrumentation {
     private void openLab()throws Exception{
         controls();touch("Aurora screens");
         android.widget.ListView list=(android.widget.ListView)ui(()->((android.widget.ListPopupWindow)field(activity,"screenMenu")).getListView());
-        require(list!=null,"actual native screens popup");
-        await(()->((Integer)ui(()->list.getChildCount()))>=6,"native lab menu item",3000);
-        View row=(View)ui(()->list.getChildAt(5));require(row instanceof android.widget.TextView&&((android.widget.TextView)row).getText().toString().equals("Media Lab (experimental)"),"explicit native experimental lab menu");
+        require(list!=null&&list.getAdapter().getCount()==8,"actual native screens popup");
+        int target="hls".equals(format)?6:"dash".equals(format)?7:5;
+        // Scroll the real popup if its last entry is clipped; only a physical
+        // pointer on the actual menu row executes the native selection.
+        if(target>list.getLastVisiblePosition())ui(()->{list.setSelection(target);return null;});
+        await(()->target>=list.getFirstVisiblePosition()&&target<=list.getLastVisiblePosition(),"actual media menu row visible",3000);
+        View row=(View)ui(()->list.getChildAt(target-list.getFirstVisiblePosition()));String label="indexed".equals(format)?"Media Lab (experimental)":"Media Lab "+format.toUpperCase(java.util.Locale.ROOT)+" (experimental)";
+        require(row instanceof android.widget.TextView&&((android.widget.TextView)row).getText().toString().equals(label),"explicit native experimental format menu");
         pointer(row,row.getWidth()/2f,row.getHeight()/2f);
         await(()->"Aurora experimental Media Lab".equals(ui(()->field(field(activity,"activeTab"),"status"))),"actual bundled lab rendered",12000);
+    }
+    private byte[] readAsset(boolean target,String name)throws Exception{
+        try(java.io.InputStream in=(target?getTargetContext():getContext()).getAssets().open(name);ByteArrayOutputStream out=new ByteArrayOutputStream()){
+            byte[] b=new byte[8192];for(int n;(n=in.read(b))!=-1;){out.write(b,0,n);require(out.size()<=16*1024*1024,"bounded independent oracle asset");}return out.toByteArray();
+        }
+    }
+    private void attachOracle(Object owner)throws Exception{
+        if("indexed".equals(format))return;
+        ClassLoader loader=getTargetContext().getClassLoader();
+        Class<?> factory=loader.loadClass("dev.aurora.browser.NativeMediaLabOwner$QualificationObserver"),observer=loader.loadClass("dev.aurora.browser.NativePortableMediaSession$Observer");
+        byte[] yuv=readAsset(false,"native-media/rolling-reference.yuv"),pcm=readAsset(false,"native-media/rolling-reference.pcm");
+        JSONArray times=new JSONObject(new String(readAsset(false,"native-media/rolling-reference.json"),java.nio.charset.StandardCharsets.UTF_8)).getJSONArray("frames");
+        Object f=java.lang.reflect.Proxy.newProxyInstance(loader,new Class<?>[]{factory},(proxy,method,args)->{
+            require("session".equals(method.getName()),"qualification factory method");long tick=((Number)args[0]).longValue();
+            PortableRollingMediaInstrumentation.Oracle oracle=new PortableRollingMediaInstrumentation.Oracle(yuv,pcm,times,tick);oracles.add(oracle);
+            return java.lang.reflect.Proxy.newProxyInstance(loader,new Class<?>[]{observer},(p,m,a)->{
+                if("video".equals(m.getName()))oracle.video(((Number)a[0]).longValue(),(byte[])a[1]);else if("audio".equals(m.getName()))oracle.audio(((Number)a[0]).longValue(),(byte[])a[1]);else throw new AssertionError("unexpected qualification observer");return null;
+            });
+        });
+        java.lang.reflect.Method setter=owner.getClass().getDeclaredMethod("setQualificationObserver",factory);setter.setAccessible(true);setter.invoke(owner,f);
+    }
+    private static void rejectNative(com.aurora.runtime.NativeQuickJsRuntime rt,String expression)throws Exception{
+        boolean rejected=false;try{rt.evaluate(expression,"manifest-negative.js",3000);}catch(Exception e){rejected=true;}require(rejected,"malformed/foreign manifest must be refused");
+    }
+    private int manifestRefusals()throws Exception{
+        if("indexed".equals(format))return 0;
+        String root="fixtures/media-lab/";int refused=0;
+        try(com.aurora.runtime.NativeQuickJsRuntime rt=new com.aurora.runtime.NativeQuickJsRuntime()){
+            rt.evaluate(new String(readAsset(true,root+"demux.js"),java.nio.charset.StandardCharsets.UTF_8),"manifest-negative-init.js",3000);
+            String master=new String(readAsset(true,root+"master.m3u8"),java.nio.charset.StandardCharsets.UTF_8),media=new String(readAsset(true,root+"media.m3u8"),java.nio.charset.StandardCharsets.UTF_8),dash=new String(readAsset(true,root+"manifest.mpd"),java.nio.charset.StandardCharsets.UTF_8);
+            String m=rt.evaluate("nativeManifestRoot(\"hls\","+JSONObject.quote(master)+")","manifest-good.js",3000);
+            String good=rt.evaluate("nativeManifestMedia("+JSONObject.quote(media)+","+JSONObject.quote(m)+")","manifest-good.js",3000);
+            require(new JSONObject(good).getJSONArray("segments").length()==6&&new JSONObject(rt.evaluate("nativeManifestRoot(\"dash\","+JSONObject.quote(dash)+")","manifest-good.js",3000)).getJSONArray("segments").length()==6,"both actual standalone manifests parse");
+            for(String bad:new String[]{master.replace("media.m3u8","https://example.invalid/media.m3u8"),master.replace("media.m3u8","../media.m3u8"),master.replace("media.m3u8","foreign.m3u8")}){rejectNative(rt,"nativeManifestRoot(\"hls\","+JSONObject.quote(bad)+")");refused++;}
+            for(String bad:new String[]{media.replace("#EXT-X-ENDLIST","#EXT-X-KEY:METHOD=AES-128,URI=program.mp4\n#EXT-X-ENDLIST"),media.replaceFirst("#EXT-X-BYTERANGE:[0-9]+@[0-9]+","#EXT-X-BYTERANGE:1@0"),media.replace("program.mp4","other.mp4")}){rejectNative(rt,"nativeManifestMedia("+JSONObject.quote(bad)+","+JSONObject.quote(m)+")");refused++;}
+            for(String bad:new String[]{"<!DOCTYPE MPD>"+dash,dash.replace("<Representation","<ContentProtection/><Representation"),dash.replace("program.mp4","https://example.invalid/program.mp4")}){rejectNative(rt,"nativeManifestRoot(\"dash\","+JSONObject.quote(bad)+")");refused++;}
+            JSONObject rendition=new JSONObject(good),initRange=rendition.getJSONObject("initRange"),range=rendition.getJSONArray("segments").getJSONObject(0).getJSONObject("range");byte[] program=readAsset(true,root+"program.mp4");
+            String init=hex(java.util.Arrays.copyOfRange(program,initRange.getInt("start"),initRange.getInt("end")+1)),seg=hex(java.util.Arrays.copyOfRange(program,range.getInt("start"),range.getInt("end")+1));
+            String goodObserve="nativeManifestObserve("+JSONObject.quote(good)+",0,"+JSONObject.quote(init)+","+JSONObject.quote(seg)+")";require(new JSONObject(rt.evaluate(goodObserve,"manifest-good.js",3000)).getLong("videoEndUs")>0,"actual observed clocks");
+            JSONObject badCodec=new JSONObject(good).put("codec","avc1.abcdef");rejectNative(rt,"nativeManifestObserve("+JSONObject.quote(badCodec.toString())+",0,"+JSONObject.quote(init)+","+JSONObject.quote(seg)+")");refused++;
+            JSONObject badTime=new JSONObject(good);JSONObject first=badTime.getJSONArray("segments").getJSONObject(0);first.put("durationUs",first.getLong("durationUs")+200000);rejectNative(rt,"nativeManifestObserve("+JSONObject.quote(badTime.toString())+",0,"+JSONObject.quote(init)+","+JSONObject.quote(seg)+")");refused++;
+        }
+        Class<?> cls=getTargetContext().getClassLoader().loadClass("dev.aurora.browser.NativeMediaLabAssetTransport");java.lang.reflect.Method map=cls.getDeclaredMethod("asset",String.class);map.setAccessible(true);
+        for(String path:new String[]{"https://example.invalid/program.mp4","/media/other.mp4","https://aurora.local/media-lab/program.mp4?x=1","https://aurora.local/media-lab/../program.mp4"}){boolean bad=false;try{map.invoke(null,path);}catch(java.lang.reflect.InvocationTargetException e){bad=e.getCause() instanceof IllegalArgumentException;}require(bad,"foreign asset mapping refused");refused++;}
+        return refused;
     }
     private static int threadCount(String name){int n=0;for(Thread t:Thread.getAllStackTraces().keySet())if(t.isAlive()&&name.equals(t.getName()))n++;return n;}
     private static boolean noMediaThreads(){return threadCount("AuroraMediaDocumentWorker")==0&&threadCount("AuroraMediaLabAssetReader")==0;}
@@ -83,12 +134,13 @@ public final class BundledMediaLabInstrumentation extends Instrumentation {
     private static int colorDiff(int a,int b){return Math.max(Math.abs((a&255)-(b&255)),Math.max(Math.abs((a>>8&255)-(b>>8&255)),Math.abs((a>>16&255)-(b>>16&255))));}
     private String screenshot()throws Exception{Bitmap shot=getUiAutomation().takeScreenshot();require(shot!=null,"actual browser screenshot");try{Bitmap tiny=Bitmap.createScaledBitmap(shot,320,Math.max(1,(int)(shot.getHeight()*320.0/shot.getWidth())),false);try(ByteArrayOutputStream out=new ByteArrayOutputStream()){require(tiny.compress(Bitmap.CompressFormat.PNG,100,out),"screenshot PNG");return Base64.encodeToString(out.toByteArray(),Base64.NO_WRAP);}finally{if(tiny!=shot)tiny.recycle();}}finally{shot.recycle();}}
     private static boolean order(JSONArray a,String... names)throws Exception{int i=0;for(int n=0;n<a.length();n++)if(i<names.length&&a.getString(n).equals(names[i]))i++;return i==names.length;}
-    @Override public void onCreate(Bundle args){super.onCreate(args);disabled="true".equals(args.getString("disabled"));start();}
+    @Override public void onCreate(Bundle args){super.onCreate(args);disabled="true".equals(args.getString("disabled"));format=args.getString("format","indexed");start();}
     @Override public void onStart(){
         Bundle result=new Bundle();
         try{
             Intent intent=new Intent(Intent.ACTION_MAIN);intent.setClassName(getTargetContext(),"dev.aurora.browser.MainActivity");intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);activity=startActivitySync(intent);
             if(disabled){navigate(PAGE);require(owner(tab())==null&&noMediaThreads(),"default build has no media capability");controls();touch("Aurora screens");android.widget.ListView list=(android.widget.ListView)ui(()->((android.widget.ListPopupWindow)field(activity,"screenMenu")).getListView());require(list.getAdapter().getCount()==5,"default build has no media menu");result.putString("defaultMediaLabDisabled","true");finish(Activity.RESULT_OK,result);return;}
+            int manifestRefusals=manifestRefusals();
             navigate(PAGE);Object firstTab=tab(),first=owner(firstTab);View firstSurface=surface(firstTab);
             require(first!=null&&!status(first).getBoolean("everActivated")&&noMediaThreads(),"typed reserved URL cannot enable lab");
             assertTagParser(firstSurface);
@@ -97,7 +149,7 @@ public final class BundledMediaLabInstrumentation extends Instrumentation {
             require(!status(first).getBoolean("everActivated"),"ordinary image document factory disabled");
             openLab();await(()->status(first).getBoolean("activatedReady"),"owned native menu activates bundled document",5000);
             require(status(first).getBoolean("guestPrivate")&&status(first).getInt("decoderGenerations")==0&&noMediaThreads(),"no autoplay / guest private");
-            long startupStart=SystemClock.elapsedRealtime();
+            attachOracle(first);long startupStart=SystemClock.elapsedRealtime();
             videoTap(firstSurface,16,148);await(()->status(first).getLong("positionUs")>=250000&&status(first).getInt("nativeResolved")>0,"actual BrowserTab video playback",12000);
             long startupMs=SystemClock.elapsedRealtime()-startupStart;require(threadCount("AuroraMediaDocumentWorker")==1&&threadCount("AuroraMediaLabAssetReader")==1,"actual two isolated media owners");
             videoTap(firstSurface,16,148);await(()->status(first).getString("state").equals("paused"),"actual BrowserTab pause",5000);long held=status(first).getLong("positionUs");SystemClock.sleep(180);require(status(first).getLong("positionUs")==held,"paused native source clock");
@@ -129,12 +181,16 @@ public final class BundledMediaLabInstrumentation extends Instrumentation {
             controls();touch("Open browser tabs");touch("Close browser tab "+firstId);await(()->Boolean.TRUE.equals(ui(()->field(firstTab,"closed"))),"actual browser tab close",5000);require(status(first).getBoolean("released"),"tab closed native resources");
             Object secondOwner=owner(secondTab);navigate(AWAY);require(!status(secondOwner).getBoolean("everActivated"),"non-owned document cannot activate native media factory");
             openLab();await(()->status(secondOwner).getBoolean("activatedReady"),"third owned lab",5000);
-            View secondSurface=surface(secondTab);videoTap(secondSurface,16,148);await(()->status(secondOwner).getLong("positionUs")>=250000&&status(secondOwner).getInt("nativeResolved")>0&&!token(mediaCommand(display(secondSurface))).isEmpty(),"third active lab",12000);
+            attachOracle(secondOwner);View secondSurface=surface(secondTab);videoTap(secondSurface,16,148);await(()->status(secondOwner).getLong("positionUs")>=250000&&status(secondOwner).getInt("nativeResolved")>0&&!token(mediaCommand(display(secondSurface))).isEmpty(),"third active lab",12000);
             long secondId=((Number)field(secondTab,"id")).longValue();controls();touch("Open browser tabs");touch("Close browser tab "+secondId);
             await(()->Boolean.TRUE.equals(ui(()->field(secondTab,"closed")))&&status(secondOwner).getBoolean("released")&&status(secondOwner).getBoolean("assetReaderTerminated")&&noMediaThreads(),"active tab close releases both media owners",6000);
             JSONObject closed=status(secondOwner);
             require(hidden.getInt("workerStarts")==2&&hidden.getInt("workerStops")==2&&hidden.getInt("workerQueuePeak")<=1&&hidden.getInt("workerReplyPeak")<=17&&hidden.getInt("registryPeak")<=3&&beforeNav.getInt("decodedVideoFrames")>0&&beforeNav.getLong("decodedAudioSamples")>0,"actual bounded media owners");
-            JSONObject evidence=new JSONObject().put("beforeNavigation",beforeNav).put("navigationRelease",navReleased).put("tabHidden",hidden).put("activeTabClosed",closed).put("startupMs",startupMs).put("seekMs",seekMs).put("nativePixel",Integer.toHexString(actualPixel)).put("oraclePixel",Integer.toHexString(expected)).put("staleDocumentDrawRefused",true).put("foreignTabDrawRefused",true).put("staleSeekDrawRefused",true).put("guestPrivate",true).put("typedUrlRefused",true).put("ordinaryF00dImagePreserved",true).put("malformedTaggedIdsRefused",true).put("nonOwnedDocumentRefused",true).put("normalPageLoaderPath",true).put("assetAndWorkerThreadsAfter",noMediaThreads()?0:1);
+            JSONArray exactOracles=new JSONArray();if(!"indexed".equals(format)){
+                require(oracles.size()==4,"actual manifest native decoder epoch count "+oracles.size());for(PortableRollingMediaInstrumentation.Oracle oracle:oracles)exactOracles.put(oracle.report());
+                require(beforeNav.getString("manifestFormat").equals(format)&&beforeNav.getInt("manifestReads")==("hls".equals(format)?2:1)&&beforeNav.getInt("preflightFragments")==6&&beforeNav.getInt("preflightBytes")>0&&manifestRefusals==15,"manifest mapping/preflight and refusals");
+            }
+            JSONObject evidence=new JSONObject().put("format",format).put("manifestRefusals",manifestRefusals).put("exactOracles",exactOracles).put("beforeNavigation",beforeNav).put("navigationRelease",navReleased).put("tabHidden",hidden).put("activeTabClosed",closed).put("startupMs",startupMs).put("seekMs",seekMs).put("nativePixel",Integer.toHexString(actualPixel)).put("oraclePixel",Integer.toHexString(expected)).put("staleDocumentDrawRefused",true).put("foreignTabDrawRefused",true).put("staleSeekDrawRefused",true).put("guestPrivate",true).put("typedUrlRefused",true).put("ordinaryF00dImagePreserved",true).put("malformedTaggedIdsRefused",true).put("nonOwnedDocumentRefused",true).put("normalPageLoaderPath",true).put("assetAndWorkerThreadsAfter",noMediaThreads()?0:1);
             result.putString("mediaLab",evidence.toString());Log.i(TAG,"AURORA_BUNDLED_MEDIA_LAB_OK "+evidence);finish(Activity.RESULT_OK,result);
         }catch(Throwable e){Log.e(TAG,"bundled media lab failure",e);result.putString("failure",e.toString());finish(Activity.RESULT_CANCELED,result);}
         finally{if(activity!=null)runOnMainSync(()->activity.finish());}

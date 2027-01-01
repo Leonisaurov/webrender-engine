@@ -23,7 +23,10 @@ final class NativeMediaLabAssetTransport implements AutoCloseable {
     NativeMediaLabAssetTransport(Context context){assets=context.getAssets();}
     private static String asset(String path){
         if("/media/index.json".equals(path))return "fixtures/media-lab/index.json";
-        if("/media/program.mp4".equals(path))return "fixtures/media-lab/program.mp4";
+        if("/media/program.mp4".equals(path)||"https://aurora.local/media-lab/program.mp4".equals(path))return "fixtures/media-lab/program.mp4";
+        if("https://aurora.local/media-lab/master.m3u8".equals(path))return "fixtures/media-lab/master.m3u8";
+        if("https://aurora.local/media-lab/media.m3u8".equals(path))return "fixtures/media-lab/media.m3u8";
+        if("https://aurora.local/media-lab/manifest.mpd".equals(path))return "fixtures/media-lab/manifest.mpd";
         throw new IllegalArgumentException("unadmitted bundled media resource");
     }
     private synchronized void verify(Ticket t){if(closed||t.generation!=generation||Thread.currentThread().isInterrupted())throw new CancellationException("stale bundled media read");}
@@ -32,7 +35,7 @@ final class NativeMediaLabAssetTransport implements AutoCloseable {
         String name=asset(path);if(cap<=0||cap>MAX_RESOURCE)throw new IllegalArgumentException("asset cap");
         long start=range==null?0:range.getLong("start"),end=range==null?-1:range.getLong("end");
         if(range!=null&&(start<0||end<start||end>=MAX_RESOURCE||end-start+1>cap))throw new IllegalArgumentException("asset range");
-        if(path.endsWith(".mp4")&&range==null||path.endsWith(".json")&&range!=null)throw new IllegalArgumentException("asset read type");
+        if(path.endsWith(".mp4")&&range==null||!path.endsWith(".mp4")&&range!=null)throw new IllegalArgumentException("asset read type");
         Ticket t=new Ticket(generation);active=t;t.future=executor.submit(()->read(t,name,start,end,cap));return t;
     }
     private byte[] read(Ticket t,String name,long start,long end,int cap)throws Exception{

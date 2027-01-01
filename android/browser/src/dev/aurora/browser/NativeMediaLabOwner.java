@@ -29,6 +29,12 @@ public final class NativeMediaLabOwner {
     private volatile int batches,queuePeak,replyPeak,workerStarts,workerStops;
     private volatile long workerMaxMs;private volatile boolean assetReaderTerminated=true;
     private volatile int supersededSnapshots;
+    private volatile String manifestFormat="indexed";private volatile int manifestReads,preflightFragments,preflightBytes;
+    /** Package-private instrumentation observer seam. Production never installs
+     * it; no guest RPC or raw output archive. One observer per decoder epoch. */
+    interface QualificationObserver { NativePortableMediaSession.Observer session(long targetTick)throws Exception; }
+    private volatile QualificationObserver qualificationObserver;
+    void setQualificationObserver(QualificationObserver observer){if(player!=null||workerBusy)throw new IllegalStateException("media session already started");qualificationObserver=observer;}
     private static final class Batch {final long generation;final java.util.ArrayList<JSONObject> replies=new java.util.ArrayList<>();Throwable failure;boolean dispose;Batch(long g){generation=g;}void add(JSONObject s){if(replies.size()>=17)throw new IllegalStateException("worker reply budget");replies.add(s);}}
     public static final String PAGE="https://aurora.local/media-lab.html";
     private final Context context;private final AuroraSurfaceView view;private final Runnable tickRequest;
@@ -48,7 +54,7 @@ public final class NativeMediaLabOwner {
     private volatile String error="",domEvents="[]",state="idle",closedReason="",frameId="";
     NativeMediaLabOwner(Context context,AuroraSurfaceView view,Runnable tickRequest){this.context=context;this.view=view;this.tickRequest=tickRequest;}
     private String asset(String name)throws Exception{try(InputStream in=context.getAssets().open("fixtures/media-lab/"+name);ByteArrayOutputStream out=new ByteArrayOutputStream()){byte[] b=new byte[8192];for(int n;(n=in.read(b))!=-1;){out.write(b,0,n);require(out.size()<=4*1024*1024,"diagnostic asset cap");}return new String(out.toByteArray(),StandardCharsets.UTF_8);}}
-    static boolean available(Context c){for(String name:new String[]{"page.html","index.json","program.mp4","demux.js"}){try(InputStream in=c.getAssets().open("fixtures/media-lab/"+name)){if(in.read()<0)return false;}catch(java.io.IOException e){return false;}}return true;}
+    static boolean available(Context c){for(String name:new String[]{"page.html","index.json","program.mp4","demux.js","page-hls.html","page-dash.html","master.m3u8","media.m3u8","manifest.mpd"}){try(InputStream in=c.getAssets().open("fixtures/media-lab/"+name)){if(in.read()<0)return false;}catch(java.io.IOException e){return false;}}return true;}
     boolean owns(long generation){return active==generation;}
     private void alive(long generation){if(!owns(generation))throw new java.util.concurrent.CancellationException("stale PageLoader media generation");}
     void invalidate(String why){
@@ -77,8 +83,8 @@ public final class NativeMediaLabOwner {
         if(failure.get() instanceof Exception)throw (Exception)failure.get();if(failure.get()!=null)throw new IllegalStateException(failure.get());alive(generation);return value.get();
     }
     private static String evaluate(NativeQuickJsRuntime r,String source)throws Exception{return r.evaluateAwaitingPromise(source,"page-loader-media-probe.js",3000);}
-    void activate(NativeQuickJsRuntime render,long generation,String url)throws Exception{
-        if(!PAGE.equals(url))return;
+    void activate(NativeQuickJsRuntime render,long generation,String url,String format)throws Exception{
+        if(!PAGE.equals(url))return;require(java.util.Arrays.asList("indexed","hls","dash").contains(format),"admitted bundled format");manifestFormat=format;manifestReads=0;preflightFragments=0;preflightBytes=0;
         if(worker!=null){require(worker.isTerminated(),"prior document worker is still retiring");worker=null;}
         workerStopping=false;workerBusy=false;completed=null;
         if(WORKER){worker=new java.util.concurrent.ThreadPoolExecutor(1,1,0,TimeUnit.MILLISECONDS,new java.util.concurrent.ArrayBlockingQueue<>(1),r->{Thread t=new Thread(r,"AuroraMediaDocumentWorker");mediaThread=t;workerStarts++;return t;});}
@@ -99,9 +105,10 @@ public final class NativeMediaLabOwner {
     void schedule(long generation){if(owns(generation))main.postDelayed(tickRequest,40);}
     private void open(long generation,long target)throws Exception{
         alive(generation);JSONObject pos=index.locate(target);int first=pos.getInt("first"),last=pos.getInt("last");long tick=pos.getLong("targetTick");JSONObject p=index.get(first);alive(generation);
+        QualificationObserver q=qualificationObserver;NativePortableMediaSession.Observer observer=q==null?null:q.session(tick);
         player=new NativePortableMediaSession(demux,p,tick,index.durationUs,new NativePortableMediaSession.Observer(){
-            public void video(long pts,byte[] yuv){require(yuv.length==160*96*3/2,"actual decoder YUV shape");decodedVideoFrames++;}
-            public void audio(long start,byte[] pcm){require(pcm.length>0&&pcm.length%2==0,"actual decoded PCM shape");decodedAudioSamples+=pcm.length/2;}
+            public void video(long pts,byte[] yuv)throws Exception{require(yuv.length==160*96*3/2,"actual decoder YUV shape");decodedVideoFrames++;if(observer!=null)observer.video(pts,yuv);}
+            public void audio(long start,byte[] pcm)throws Exception{require(pcm.length>0&&pcm.length%2==0,"actual decoded PCM shape");decodedAudioSamples+=pcm.length/2;if(observer!=null)observer.audio(start,pcm);}
         });decoderGenerations++;
         player.admit(p,first==index.segments.length()-1);for(int i=first+1;i<=last;i++){alive(generation);player.admit(index.get(i),i==index.segments.length()-1);}
         next=last+1;lastWaiting=false;frameHandle=null;positionUs=player.positionUs();
@@ -161,8 +168,8 @@ public final class NativeMediaLabOwner {
             alive(generation);JSONObject c=commands.getJSONObject(i);long id=c.getLong("id");String op=c.getString("op");
             require(c.getLong("document")==doc,"foreign PageLoader media command");
             if(op.equals("load")){
-                require(index==null&&c.getLong("seek")==seek&&"https://aurora.local/media-lab/index.json".equals(c.getString("url")),"controlled PageLoader load");
-                gestureCommand=true;state="opening";http=new NativeMediaLabAssetTransport(context);assetReaderTerminated=false;alive(generation);demux=new NativeQuickJsRuntime();demux.evaluate(asset("demux.js"),"document-media-demux.js",3000);index=new NativeMediaLabIndex(demux,http);open(generation,0);emit(render,generation,batch,snapshot(generation,id,"loadedmetadata","canplay"));state="ready";
+                require(index==null&&c.getLong("seek")==seek&&"https://aurora.local/media-lab/".concat("hls".equals(manifestFormat)?"master.m3u8":"dash".equals(manifestFormat)?"manifest.mpd":"index.json").equals(c.getString("url")),"controlled PageLoader load");
+                gestureCommand=true;state="opening";http=new NativeMediaLabAssetTransport(context);assetReaderTerminated=false;alive(generation);demux=new NativeQuickJsRuntime();demux.evaluate(asset("demux.js"),"document-media-demux.js",3000);index=new NativeMediaLabIndex(demux,http,manifestFormat);manifestReads=index.manifestReads;preflightFragments=index.preflightFragments;preflightBytes=index.preflightBytes;open(generation,0);emit(render,generation,batch,snapshot(generation,id,"loadedmetadata","canplay"));state="ready";
             }else if(op.equals("play")){require(c.getLong("seek")==seek&&player!=null,"play owner");wanted=true;player.play();state="playing";emit(render,generation,batch,snapshot(generation,id,"play","playing"));}
             else if(op.equals("pause")){require(c.getLong("seek")==seek&&player!=null,"pause owner");wanted=false;player.pause();state="paused";emit(render,generation,batch,snapshot(generation,id,"pause"));}
             else if(op.equals("seek")){
@@ -184,6 +191,6 @@ public final class NativeMediaLabOwner {
     void failed(Throwable t){if(t instanceof java.util.concurrent.CancellationException){staleRejected=true;return;}error=t.toString();invalidate("media failure");cleanup();}
     public JSONObject diagnostics()throws Exception{
         NativeMediaLabFrameRegistry r=registry;if(r!=null&&Looper.myLooper()==Looper.getMainLooper()){nativeResolved=Math.max(nativeResolved,r.resolved());nativeRejected=Math.max(nativeRejected,r.rejected());registryPeak=Math.max(registryPeak,r.peak());held=r.held();}
-        return new JSONObject().put("workerMode",WORKER).put("workerAlive",mediaThread!=null&&mediaThread.isAlive()).put("workerBusy",workerBusy).put("workerStarts",workerStarts).put("workerStops",workerStops).put("workerBatches",batches).put("workerQueuePeak",queuePeak).put("workerReplyPeak",replyPeak).put("workerMaxMs",workerMaxMs).put("assetReaderTerminated",assetReaderTerminated).put("supersededSnapshots",supersededSnapshots).put("active",active).put("positionUs",positionUs).put("state",state).put("error",error).put("released",released).put("everActivated",everActivated).put("activatedReady",activatedReady).put("guestPrivate",guestPrivate).put("physicalLoadCommand",gestureCommand).put("framesPublished",framesPublished).put("registryPeak",registryPeak).put("nativeResolved",nativeResolved).put("nativeRejected",nativeRejected).put("held",held).put("decoderGenerations",decoderGenerations).put("canceled",canceled).put("peakFrames",peakFrames).put("peakPcm",peakPcm).put("domEvents",new JSONArray(domEvents)).put("closedReason",closedReason).put("staleRejected",staleRejected).put("frameId",frameId).put("framePtsUs",framePts).put("selectedFrameAgeUs",frameAgeUs).put("maxSelectedFrameAgeUs",maxFrameAgeUs).put("decodedVideoFrames",decodedVideoFrames).put("decodedAudioSamples",decodedAudioSamples).put("frameColor",frameColor).put("partialPending",partialPending);
+        return new JSONObject().put("manifestFormat",manifestFormat).put("manifestReads",manifestReads).put("preflightFragments",preflightFragments).put("preflightBytes",preflightBytes).put("workerMode",WORKER).put("workerAlive",mediaThread!=null&&mediaThread.isAlive()).put("workerBusy",workerBusy).put("workerStarts",workerStarts).put("workerStops",workerStops).put("workerBatches",batches).put("workerQueuePeak",queuePeak).put("workerReplyPeak",replyPeak).put("workerMaxMs",workerMaxMs).put("assetReaderTerminated",assetReaderTerminated).put("supersededSnapshots",supersededSnapshots).put("active",active).put("positionUs",positionUs).put("state",state).put("error",error).put("released",released).put("everActivated",everActivated).put("activatedReady",activatedReady).put("guestPrivate",guestPrivate).put("physicalLoadCommand",gestureCommand).put("framesPublished",framesPublished).put("registryPeak",registryPeak).put("nativeResolved",nativeResolved).put("nativeRejected",nativeRejected).put("held",held).put("decoderGenerations",decoderGenerations).put("canceled",canceled).put("peakFrames",peakFrames).put("peakPcm",peakPcm).put("domEvents",new JSONArray(domEvents)).put("closedReason",closedReason).put("staleRejected",staleRejected).put("frameId",frameId).put("framePtsUs",framePts).put("selectedFrameAgeUs",frameAgeUs).put("maxSelectedFrameAgeUs",maxFrameAgeUs).put("decodedVideoFrames",decodedVideoFrames).put("decodedAudioSamples",decodedAudioSamples).put("frameColor",frameColor).put("partialPending",partialPending);
     }
 }

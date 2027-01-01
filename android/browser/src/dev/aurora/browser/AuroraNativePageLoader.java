@@ -120,12 +120,12 @@ final class AuroraNativePageLoader implements AutoCloseable {
     private boolean viewportDrainQueued;
     private NativeQuickJsRuntime runtime;
     private NativeMediaLabOwner nativeMediaLab;
-    private long mediaLabReadyGeneration=-1,mediaLabActivatedGeneration=-1;
+    private long mediaLabReadyGeneration=-1,mediaLabActivatedGeneration=-1;private String mediaLabReadyFormat="indexed";
     void attachMediaLabSurface(AuroraSurfaceView surface){if(NativeMediaLabOwner.available(appContext))nativeMediaLab=new NativeMediaLabOwner(appContext,surface,this::mediaLabTick);}
     private void maybeActivateMediaLab(){
         if(nativeMediaLab==null||!pageVisible||!pageLoaded||mediaLabReadyGeneration!=pageGeneration.get()||mediaLabActivatedGeneration==mediaLabReadyGeneration)return;
         mediaLabActivatedGeneration=mediaLabReadyGeneration;
-        try{nativeMediaLab.activate(runtime,mediaLabReadyGeneration,NativeMediaLabOwner.PAGE);}catch(Throwable error){nativeMediaLab.failed(error);throw new IllegalStateException("Native media lab activation",error);}
+        try{nativeMediaLab.activate(runtime,mediaLabReadyGeneration,NativeMediaLabOwner.PAGE,mediaLabReadyFormat);}catch(Throwable error){nativeMediaLab.failed(error);throw new IllegalStateException("Native media lab activation",error);}
     }
     private void mediaLabTick(){
         NativeMediaLabOwner owner=nativeMediaLab;long generation=pageGeneration.get();
@@ -133,9 +133,9 @@ final class AuroraNativePageLoader implements AutoCloseable {
         try{runtimeThread.execute(()->{try{if(closed.get()||!pageLoaded||!owner.owns(generation)||runtime==null)return;String json=owner.tick(runtime,generation);if(json!=null&&owner.owns(generation)){DisplayList display=DisplayList.parse(json);Callback callback=currentPageCallback;mainHandler.post(()->{if(!closed.get()&&pageGeneration.get()==generation&&owner.owns(generation)&&callback==currentPageCallback&&callback!=null)callback.onDisplayList(display);});}}catch(Throwable error){owner.failed(error);}finally{owner.schedule(generation);}});}catch(RejectedExecutionException ignored){}
     }
     /** Native menu only; not the ordinary address or arbitrary HTML path. */
-    void loadMediaLab(float width,float height,Callback callback){
+    void loadMediaLab(float width,float height,String format,Callback callback){
         if(nativeMediaLab==null){callback.onError("Experimental native media lab is not packaged");return;}
-        loadPage(null,width,height,NativeMediaLabOwner.PAGE,false,false,true,callback);
+        if(!java.util.Arrays.asList("indexed","hls","dash").contains(format)){callback.onError("Unsupported bundled format");return;}loadPage(null,width,height,NativeMediaLabOwner.PAGE,false,false,true,format,callback);
     }
     private volatile boolean pageLoaded;
 
@@ -187,7 +187,7 @@ final class AuroraNativePageLoader implements AutoCloseable {
     }
 
     void loadBundledFixture(float widthCssPx, float heightCssPx, Callback callback) {
-        loadPage(null, widthCssPx, heightCssPx, "https://aurora.local/", true, false, false, callback);
+        loadPage(null, widthCssPx, heightCssPx, "https://aurora.local/", true, false, false, "indexed", callback);
     }
 
     void loadAddress(String address, float widthCssPx, float heightCssPx, Callback callback) {
@@ -195,8 +195,8 @@ final class AuroraNativePageLoader implements AutoCloseable {
             callback.onError("Only valid HTTP or HTTPS addresses without user-info are supported.");
             return;
         }
-        if(NativeMediaLabOwner.PAGE.equals(address)){loadPage("<html><body><p>Open the bundled Media Lab from Aurora screens.</p></body></html>",widthCssPx,heightCssPx,address,false,false,false,callback);return;}
-        loadPage(null, widthCssPx, heightCssPx, address, false, false, false, callback);
+        if(NativeMediaLabOwner.PAGE.equals(address)){loadPage("<html><body><p>Open the bundled Media Lab from Aurora screens.</p></body></html>",widthCssPx,heightCssPx,address,false,false,false,"indexed",callback);return;}
+        loadPage(null, widthCssPx, heightCssPx, address, false, false, false, "indexed", callback);
     }
 
     /** Local document text is rendered natively; luaOnly disables the page's JavaScript. */
@@ -206,11 +206,11 @@ final class AuroraNativePageLoader implements AutoCloseable {
             callback.onError("Invalid or oversized local document");
             return;
         }
-        loadPage(html, widthCssPx, heightCssPx, url, false, luaOnly, false, callback);
+        loadPage(html, widthCssPx, heightCssPx, url, false, luaOnly, false, "indexed", callback);
     }
 
     private void loadPage(String html, float widthCssPx, float heightCssPx, String url,
-                          boolean bundledFixture, boolean luaOnly, boolean mediaLab, Callback callback) {
+                          boolean bundledFixture, boolean luaOnly, boolean mediaLab,String mediaLabFormat, Callback callback) {
         if (closed.get()) {
             callback.onError("Aurora bridge is closed");
             return;
@@ -242,11 +242,11 @@ final class AuroraNativePageLoader implements AutoCloseable {
                 if(nativeMediaLab!=null)nativeMediaLab.cleanup();
                 ensureRuntimeLoaded();
                 applyPageVisibility();
-                String pageHtml = mediaLab ? readAsset("fixtures/media-lab/page.html") : bundledFixture ? readAsset("fixtures/hello.html") : html;
+                String pageHtml = mediaLab ? readAsset("fixtures/media-lab/"+("hls".equals(mediaLabFormat)?"page-hls.html":"dash".equals(mediaLabFormat)?"page-dash.html":"page.html")) : bundledFixture ? readAsset("fixtures/hello.html") : html;
                 String htmlArgument = pageHtml == null ? "null" : JSONObject.quote(pageHtml);
                 String expression = "AuroraAndroid.load(" + htmlArgument + ","
                         + finiteJsNumber(widthCssPx) + "," + finiteJsNumber(heightCssPx) + ","
-                        + JSONObject.quote(url) + "," + luaOnly + "," + mediaLab + ")";
+                        + JSONObject.quote(url) + "," + luaOnly + "," + mediaLab + "," + JSONObject.quote(mediaLabFormat) + ")";
                 String json = runtime.evaluateAwaitingPromise(expression, "load.html.js", EVALUATION_BUDGET_MS);
                 if (dispatchPendingNavigation(callback)) return;
                 if (json == null || !json.trim().startsWith("[")) {
@@ -255,7 +255,7 @@ final class AuroraNativePageLoader implements AutoCloseable {
                 DisplayList displayList = DisplayList.parse(json);
                 pageLoaded = true;
                 if (generation == pageGeneration.get()) {
-                    mediaLabReadyGeneration=mediaLab?generation:-1;maybeActivateMediaLab();
+                    mediaLabReadyGeneration=mediaLab?generation:-1;mediaLabReadyFormat=mediaLabFormat;maybeActivateMediaLab();
                     callback.onDisplayList(displayList);
                     callback.onTextInputState(runtime.evaluate(
                             "AuroraAndroid.textInputState()", "android-text-input-state.js", EVALUATION_BUDGET_MS));

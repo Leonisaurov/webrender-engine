@@ -6,7 +6,7 @@ type Op='load'|'play'|'pause'|'seek'|'dispose';
 type Command={id:number;document:number;seek:number;op:Op;url?:string;target?:number};
 type Frame={handle:string;width:number;height:number;document:number;seek:number;ptsUs:number};
 type State={id?:number;document:number;seek:number;position:number;duration:number;paused:boolean;ended:boolean;ready:boolean;frame?:Frame;events?:string[]};
-let documentEpoch=0,serial=0,owned=false,activation=false,session:ProbeBackend|undefined;
+let documentEpoch=0,serial=0,owned=false,activation=false,session:ProbeBackend|undefined,ownedSource=INDEX;
 const commands:Command[]=[];
 const events:string[]=[];
 const emptyRanges={length:0,start(_i:number){throw new RangeError('empty TimeRanges');},end(_i:number){throw new RangeError('empty TimeRanges');}} as TimeRanges;
@@ -43,7 +43,7 @@ class ProbeBackend implements MediaBackend {
  }
  private emit(name:string){if(this.disposed)return;if(events.length>=128)events.shift();events.push(name);for(const fn of this.listeners.get(name)??[])fn({type:name} as Event);}
  async load(url:string,signal:AbortSignal){
-  this.alive();check(url===INDEX&&!signal.aborted,'unadmitted source');this.source=url;
+  this.alive();check(url===ownedSource&&!signal.aborted,'unadmitted source');this.source=url;
   this.loadGrant=activation;this.emit('loadstart');
   const abort=()=>this.dispose();signal.addEventListener('abort',abort,{once:true});
   try{await this.send('load',{url});}finally{signal.removeEventListener('abort',abort);}
@@ -89,7 +89,7 @@ class ProbeBackend implements MediaBackend {
   queue('dispose',this.document,this.seekEpoch);
  }
 }
-export function probeDocument(url:string,admitted=false){documentEpoch++;owned=admitted&&url===PAGE;session=undefined;commands.length=0;events.length=0;return documentEpoch;}
+export function probeDocument(url:string,admitted=false,kind='indexed'){documentEpoch++;owned=admitted&&url===PAGE&&['indexed','hls','dash'].includes(kind);ownedSource=kind==='hls'?'https://aurora.local/media-lab/master.m3u8':kind==='dash'?'https://aurora.local/media-lab/manifest.mpd':INDEX;session=undefined;commands.length=0;events.length=0;return documentEpoch;}
 export const probeFactory:MediaBackendFactory=kind=>{check(owned&&kind==='video'&&!session,'only one owned video');return session=new ProbeBackend(documentEpoch);};
 export const probeChannel=Object.freeze({
  document:probeDocument,
