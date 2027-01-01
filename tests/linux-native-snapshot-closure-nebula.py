@@ -36,9 +36,14 @@ try:
   errors=re.findall(r'^ERROR action=navigate (.*)$',contents,re.M)
   unsupported=re.findall(r'^Unsupported or malformed paint command (.*)$',contents,re.M)
   report[label]={'exit':p.returncode,'frames':rows,'errors':errors,'unsupported':unsupported,'hits':hits[offset:]}
-  assert rows or (errors and unsupported),'uncharacterized original fixture failure '+contents[-5000:]
-  if rows:
-   assert any('GTK_NATIVE_DRAW' in line for line in contents.splitlines()),'no actual native window draw'
+  assert rows and p.returncode==0 and not errors and not unsupported,'original fixture failed actual native render '+contents[-5000:]
+  assert any('GTK_NATIVE_DRAW' in line for line in contents.splitlines()),'no actual native window draw'
+  assert 'GTK_WIDGET_CAPTURE' in contents and (d/'gtk-widget.png').is_file(),'no actual GTK capture'
+  assert rows[0][1]=='640x400' and (d/'frame-001.png').is_file()
+  diag=re.search(r'^PAGE_DIAGNOSTICS (.*)$',contents,re.M);assert diag,'missing actual page diagnostics'
+  module=json.loads(diag[1])['getModuleDiagnostics'];assert module['scriptEvaluations']==module['moduleEvaluations']==0
+  assert all(h in assets for h in hits[offset:]),'fixture unexpectedly requested unallowlisted path'
+  report[label]['scriptEvaluations']=module['scriptEvaluations'];report[label]['moduleEvaluations']=module['moduleEvaluations']
   print('NATIVE_ORIGINAL_NEBULA',label,json.dumps(report[label]),flush=True)
 finally:
  server.shutdown();(out/'report.json').write_text(json.dumps(report,indent=2)+'\n')

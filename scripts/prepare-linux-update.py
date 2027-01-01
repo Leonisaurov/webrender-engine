@@ -27,7 +27,7 @@ def main():
     p=argparse.ArgumentParser()
     p.add_argument('artifact_dir',type=Path)
     p.add_argument('output_dir',type=Path)
-    p.add_argument('--notes',default='Redimensionado de ventana más fluido: consolida tamaños consecutivos pendientes sin alterar el orden de navegación ni del teclado. Conserva el último tamaño incluso con la cola ocupada.')
+    p.add_argument('--notes',default='Compatibilidad gráfica nativa: desenfoque gaussiano acotado, máscaras de imagen y capturas inmutables; la página local original de Nébula ya se renderiza sin omitir operaciones. Conserva el redimensionado fluido y las mejoras anteriores.')
     p.add_argument('--previous-manifest',type=Path)
     a=p.parse_args()
     if not (1<=CODE<=2147483647 and re.fullmatch(r'\d+\.\d+\.\d+',NAME)):raise SystemExit('Invalid version header')

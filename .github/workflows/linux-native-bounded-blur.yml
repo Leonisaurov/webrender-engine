@@ -1,7 +1,7 @@
 name: Native Linux bounded image blur and mask qualification
 on:
   push:
-    branches: [diagnostic/linux-native-bounded-blur]
+    branches: [diagnostic/linux-native-bounded-blur, preview/linux-native-graphics-qualification]
 permissions:
   contents: read
 jobs:
@@ -38,14 +38,15 @@ jobs:
           oldtree="$RUNNER_TEMP/aurora-l12"
           git worktree add --detach "$oldtree" "$old"
           ln -s "$PWD/node_modules" "$oldtree/node_modules"
-          test -z "$(git diff "$old" -- src/engine android/engine public/target)"
+          test "$(git diff --name-only "$old" -- src/engine android/engine public/target)" = android/engine/canvas-recorder.ts
+          test "$(git hash-object android/engine/canvas-recorder.ts)" = 494c21c97f7d86e5593191b25c111372b6324167
           out="$PWD/artifacts/native-blur"
           mkdir -p "$out"
           AURORA_LINUX_OUT="$out/baseline" QUICKJS_NG_SOURCE_DIR="$PWD/quickjs-source" bash "$oldtree/scripts/build-linux-native.sh"
           AURORA_LINUX_OUT="$out/candidate" QUICKJS_NG_SOURCE_DIR="$PWD/quickjs-source" bash scripts/build-linux-native.sh
           "$out/baseline/aurora-browser" --version | grep "source=$old$"
           "$out/candidate/aurora-browser" --version | grep "source=$GITHUB_SHA$"
-          cmp "$out/baseline/aurora-engine.js" "$out/candidate/aurora-engine.js"
+          sha256sum "$out/"{baseline,candidate}/aurora-engine.js" | tee "$out/engine-identities.log"
           for mode in base candidate; do
             header="$PWD/linux/native/render_host.h"
             test "$mode" = candidate || header="$oldtree/linux/native/render_host.h"

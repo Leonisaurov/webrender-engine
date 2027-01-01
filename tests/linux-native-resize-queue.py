@@ -4,6 +4,7 @@ from pathlib import Path
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from PIL import Image,ImageChops
 base,candidate,bundle,out=map(lambda p:Path(p).resolve(),sys.argv[1:5]);out.mkdir(parents=True,exist_ok=True)
+basebundle=Path(sys.argv[5]).resolve() if len(sys.argv)>5 else bundle
 html=('<!doctype html><html><head><title>Resize stress fixture</title><style>body{margin:0;background:#172337;color:white;font-family:sans-serif}p{margin:2px 8px}input{position:fixed;right:14px;bottom:12px;width:94px;height:29px;background:white;color:black;border:1px solid black;padding:2px;box-sizing:border-box}</style></head><body>'+''.join(f'<p style="font-size:{10+i%12}px">Document line {i:03d}: native viewport across the resize storm</p>' for i in range(88))+'<input id="target" value="edit"></body></html>').encode()
 class H(BaseHTTPRequestHandler):
     def do_GET(self):
@@ -18,7 +19,7 @@ def xd(*args):return subprocess.check_output(['xdotool',*map(str,args)],text=Tru
 def frame_rows(log):return [(int(x[1]),x[2],x[3]) for x in re.finditer(r'^FRAME (\d+) action=(\S+) .*? size=(\d+x\d+) ',log,re.M)]
 def run(binary,label,storm,barrier=False):
     d=out/label;d.mkdir();lp=d/'browser.log'
-    p=subprocess.Popen([str(binary),str(bundle),url,str(d),'--no-update-check'],stdout=lp.open('w'),stderr=subprocess.STDOUT,env=env)
+    p=subprocess.Popen([str(binary),str(basebundle if binary==base else bundle),url,str(d),'--no-update-check'],stdout=lp.open('w'),stderr=subprocess.STDOUT,env=env)
     def log():return lp.read_text(errors='replace')
     def wait(pattern,off=0,timeout=20):
         until=time.monotonic()+timeout

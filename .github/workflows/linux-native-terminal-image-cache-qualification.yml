@@ -1,7 +1,7 @@
 name: Native terminal image retry cache qualification
 on:
   push:
-    branches: [preview/linux-native-terminal-image-cache-qualification, preview/linux-native-prototype, preview/linux-native-resize-qualification]
+    branches: [preview/linux-native-terminal-image-cache-qualification, preview/linux-native-prototype, preview/linux-native-resize-qualification, preview/linux-native-graphics-qualification]
 permissions:
   contents: read
 jobs:

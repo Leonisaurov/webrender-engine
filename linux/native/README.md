@@ -171,3 +171,24 @@ observation was included in 14.25s and 4.41s drain measurements respectively.
 Final 910x570 pixels matched the independent single-resize L11 control exactly;
 an actual resize/tap/resize ordering and real Wayland resource-window parity
 also passed. This is resize stress evidence, not general page-loading speed.
+
+### L13: bounded native image filters, masks and immutable snapshots
+
+Native replay admits only single blur(0–60px) on full nested source canvases,
+integer unit translation/source-over, with premultiplied transparent padding
+and bounded scratch allocation. The 60px approximation is independently
+compared with Chromium (controlled max two channel LSB in the large scene);
+zero is exact. Arbitrary filter chains, URL filters, crop, scale, external
+image filters and unsupported effects still fail closed. Natural ceil-sized
+fractional destination-in nested masks correctly clear destination outside
+transparent mask coverage inside the existing clip, including zero/global
+alpha cases and fractional pixel centers. The pre-existing outer source-over
+fractional edge rounding remains separate. No other compositing admission.
+
+The shared recorder's immutable snapshot copy validates its actual live save
+stack and closes only that copied prefix; it never changes the source canvas
+state, admits malformed/root-unbalanced lists or relaxes the native replay
+budget. Synthetic restores count toward command and byte limits. Actual
+original local Nébula at 640×400 now reaches native GTK with no unsupported
+command and no guest script evaluations, but whole-page Chromium pixel parity
+or general performance is not claimed. AOT experimentation is not included.

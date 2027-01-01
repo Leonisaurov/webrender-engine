@@ -1,7 +1,7 @@
 name: Native Linux bounded resize queue qualification
 on:
   push:
-    branches: [preview/linux-native-resize-qualification]
+    branches: [preview/linux-native-resize-qualification, preview/linux-native-graphics-qualification]
   workflow_dispatch:
 permissions:
   contents: read
@@ -40,13 +40,14 @@ jobs:
           AURORA_LINUX_OUT="$out/baseline" QUICKJS_NG_SOURCE_DIR="$PWD/quickjs-source" bash "$RUNNER_TEMP/aurora-old/scripts/build-linux-native.sh"
           "$out/candidate/aurora-browser" --version | grep "source=$GITHUB_SHA$"
           "$out/baseline/aurora-browser" --version | grep "source=$old$"
-          cmp "$out/baseline/aurora-engine.js" "$out/candidate/aurora-engine.js"
-          sha256sum "$out/"{baseline,candidate}/aurora-browser "$out/candidate/aurora-engine.js" | tee "$out/identities.txt"
+          test "$(git diff --name-only "$old" -- src/engine android/engine)" = android/engine/canvas-recorder.ts
+          test "$(git hash-object android/engine/canvas-recorder.ts)" = 494c21c97f7d86e5593191b25c111372b6324167
+          sha256sum "$out/"{baseline,candidate}/aurora-browser "$out/"{baseline,candidate}/aurora-engine.js" | tee "$out/identities.txt"
       - name: Actual X11 resize storm against exact L11, final pixels and ordered input
         run: |
           set -euxo pipefail
           out="$PWD/artifacts/linux-resize"
-          GDK_BACKEND=x11 xvfb-run -a -s '-screen 0 1280x900x24' /usr/bin/python3 tests/linux-native-resize-queue.py "$out/baseline/aurora-browser" "$out/candidate/aurora-browser" "$out/candidate/aurora-engine.js" "$out/x11" | tee "$out/x11.log"
+          GDK_BACKEND=x11 xvfb-run -a -s '-screen 0 1280x900x24' /usr/bin/python3 tests/linux-native-resize-queue.py "$out/baseline/aurora-browser" "$out/candidate/aurora-browser" "$out/candidate/aurora-engine.js" "$out/x11" "$out/baseline/aurora-engine.js" | tee "$out/x11.log"
       - name: Matched actual GTK Wayland surface and original resource fixture
         run: |
           set -euxo pipefail
@@ -65,7 +66,7 @@ jobs:
           for mode in baseline candidate; do
             evidence="$out/wayland-candidate"
             test "$mode" = candidate || evidence="$out/wayland-base"
-            GDK_BACKEND=wayland GSK_RENDERER=cairo WAYLAND_DISPLAY=aurora-test "$out/$mode/aurora-browser" "$out/candidate/aurora-engine.js" "$address" "$evidence" --smoke | tee "$out/$mode-wayland.log"
+            GDK_BACKEND=wayland GSK_RENDERER=cairo WAYLAND_DISPLAY=aurora-test "$out/$mode/aurora-browser" "$out/$mode/aurora-engine.js" "$address" "$evidence" --smoke | tee "$out/$mode-wayland.log"
             grep -q 'GTK_NATIVE_DRAW backend=GdkWaylandDisplay' "$out/$mode-wayland.log"
             grep -q 'GTK_WIDGET_CAPTURE backend=GdkWaylandDisplay' "$out/$mode-wayland.log"
             grep -q 'images=4' "$out/$mode-wayland.log"
