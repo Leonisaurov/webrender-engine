@@ -80,7 +80,7 @@ class Page(http.server.BaseHTTPRequestHandler):
         if self.path=='/denied-redirect':
             self.respond(302,extra={'Location':'https://not-authorized.example.net/private'});return
         if self.path=='/lab-run':
-            self.respond(200,b'''<!doctype html><html><body><h1 id="marker">static</h1><p id="timer">pending</p><p id="external">pending</p><p id="blocked">pending</p><button id="go">Click me</button><p id="event">pending</p><a id="next" href="/lab-next">Next</a>
+            self.respond(200,b'''<!doctype html><html><body><h1 id="marker">static</h1><p id="timer">pending</p><p id="external">pending</p><p id="blocked">pending</p><button id="go">Click me</button><p id="event">pending</p><a id="next" href="/lab-next" style="display:block;width:160px;height:32px">Next</a>
 <script>
 document.getElementById('marker').textContent='QuickJS real';
 document.getElementById('go').addEventListener('click',()=>document.getElementById('event').textContent='event fired');
