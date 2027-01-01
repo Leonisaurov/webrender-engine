@@ -2,11 +2,11 @@
   "schema": 1,
   "platform": "linux",
   "arch": "x86_64",
-  "versionCode": 6,
-  "versionName": "0.1.6",
-  "sourceRevision": "e71659ef60fbc67dba1a34b02854c5310336083a",
-  "size": 1270063,
-  "sha256": "b8688516c04e19c739d0c1175df167c92d3904c274d19c267a4af1762bd72739",
-  "url": "https://leonisaurov.github.io/webrender-engine/linux/aurora-linux-x86_64-6.tar.gz",
-  "notes": "Actualizaciones administradas de Aurora Linux. Conserva las correcciones de navegación, formularios y renderizado L4."
+  "versionCode": 7,
+  "versionName": "0.1.7",
+  "sourceRevision": "6d2e60d1d034c2198858fa71a8d454d134476fe4",
+  "size": 1279598,
+  "sha256": "ed4ee0d25af641c9a90e32640e03f5724ebfd5cc00875af6c21faf1164a8d0fe",
+  "url": "https://leonisaurov.github.io/webrender-engine/linux/aurora-linux-x86_64-7.tar.gz",
+  "notes": "Integración opcional de escritorio y terminal de Aurora Linux. Conserva las correcciones de navegación, formularios y renderizado L4."
 }
