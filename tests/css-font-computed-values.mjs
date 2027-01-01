@@ -165,6 +165,14 @@ try {
       }
     }
   }
+  for (const value of ['50%', '62.5%', '75%', '87.5%', '100%', '112.5%', '125%', '150%', '200%']) {
+    for (const engine of [aurora, chromium]) {
+      const measured = engine.stretch[value];
+      if (!measured.supports || measured.accessor !== value || measured.getPropertyValue !== value) {
+        throw new Error(`numeric font-stretch ${value} must stay ${value}: ${JSON.stringify(measured)}`);
+      }
+    }
+  }
   const expectedLineHeight = {
     normal: 'normal', unitless: '30px', absoluteLength: '30px', relativeEm: '40px',
     relativeRem: '32px', percentage: '30px', numberCalc: '30px', lengthCalc: '20px',
@@ -195,6 +203,15 @@ try {
   for (const [engineName, engine] of [['Aurora', aurora], ['Chromium', chromium]]) {
     const dynamicUnitless = engine.dynamicUnitless;
     const dynamicLength = engine.dynamicLength;
+    for (const [sample, expected] of [
+      [engine.interactions.shorthandThenLonghand.stretch, '75%'],
+      [engine.interactions.afterShorthandRewrite.stretch, '125%'],
+      [engine.noRenderedBox.stretch, '75%'],
+    ]) {
+      if (sample.accessor !== expected || sample.getPropertyValue !== expected) {
+        throw new Error(`${engineName} font-stretch expected ${expected}: ${JSON.stringify(sample)}`);
+      }
+    }
     for (const [sample, expected] of [
       [dynamicUnitless.before, '15px'], [dynamicUnitless.afterChildFontSizeChange, '18px'],
       [dynamicUnitless.afterParentFontSizeChange, '18px'], [dynamicLength.before, '40px'],
