@@ -99,6 +99,22 @@ jobs:
             sleep 1
           done
           if [ "$ready" -ne 1 ]; then cat css-fidelity/server.log; exit 1; fi
+      - name: Measure text alignment and repeating gradient production paths
+        shell: bash
+        env:
+          BASE_URL: http://127.0.0.1:3000
+          GRADIENT_OUT: css-fidelity/artifacts/repeating-gradient-boundary
+          GRADIENT_MODE: baseline
+        run: |
+          set -euo pipefail
+          echo 'CASE=tests/css-text-align-fidelity.mjs' | tee -a css-fidelity/case-results.log
+          node tests/css-text-align-fidelity.mjs 2>&1 | tee -a css-fidelity/case-results.log
+          grep -F 'CSS_TEXT_ALIGN_MEASUREMENT=' css-fidelity/case-results.log
+          echo 'OUTCOME=MEASURED CASE=tests/css-text-align-fidelity.mjs' | tee -a css-fidelity/case-results.log
+          echo 'CASE=tests/pages-repeating-gradient-boundary.mjs GRADIENT_MODE=baseline' | tee -a css-fidelity/case-results.log
+          node tests/pages-repeating-gradient-boundary.mjs 2>&1 | tee -a css-fidelity/case-results.log
+          grep -F 'REPEATING_GRADIENT_BOUNDARY' css-fidelity/case-results.log
+          echo 'OUTCOME=MEASURED CASE=tests/pages-repeating-gradient-boundary.mjs GRADIENT_MODE=baseline' | tee -a css-fidelity/case-results.log
       - name: Measure font shorthand production paths
         shell: bash
         env:
@@ -159,7 +175,7 @@ jobs:
           CSS_BOX_ASSERT: '1'
         run: |
           set -euo pipefail
-          for test_file in tests/property-syntax.mjs tests/css-sizing-validation.mjs tests/css-resolved-sizing.mjs tests/css-box-shorthands.mjs tests/css-flex-gap-decorations.mjs tests/css-grid-gap-decorations.mjs tests/multicol-breaks.mjs tests/css-writing-mode-blocks.mjs tests/css-text-indent.mjs; do
+          for test_file in tests/property-syntax.mjs tests/css-sizing-validation.mjs tests/css-resolved-sizing.mjs tests/css-box-shorthands.mjs tests/css-flex-gap-decorations.mjs tests/css-grid-gap-decorations.mjs tests/multicol-breaks.mjs tests/css-writing-mode-blocks.mjs tests/css-text-indent.mjs tests/css-text-align-values.mjs; do
             echo "CASE=$test_file" | tee -a css-fidelity/case-results.log
             if node "$test_file" 2>&1 | tee -a css-fidelity/case-results.log; then
               echo "OUTCOME=PASS CASE=$test_file" | tee -a css-fidelity/case-results.log
