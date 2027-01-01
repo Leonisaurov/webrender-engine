@@ -47,9 +47,34 @@ int main(int argc,char **argv){
  close(to[0]);close(from[1]);
  uint8_t *a=malloc(CAP),*b=malloc(CAP);if(!a||!b)die("malloc");
  if(argc==3){
+  if(!strcmp(argv[2],"eof")){
+   if(transact(to[1],from[0],1,1,a)!=0)fail("nonempty ping");
+   close(to[1]);if(read_exact(from[0],a,1)!=0)fail("unexpected EOF response");
+   int status;if(waitpid(child,&status,0)<0)die("wait");child=-1;close(from[0]);
+   if(!WIFEXITED(status)||WEXITSTATUS(status))fail("normal EOF teardown failed");
+   puts("TEARDOWN_PASS eof");return 0;
+  }
+  if(!strcmp(argv[2],"cancel")){
+   if(transact(to[1],from[0],1,1,a)!=0)fail("nonempty ping");
+   send_request(to[1],2,2,0);
+   struct timespec delay={.tv_sec=0,.tv_nsec=20000000};
+   nanosleep(&delay,NULL);
+   uint64_t start=micros();
+   if(kill(child,SIGTERM))die("cancel SIGTERM");
+   int status;if(waitpid(child,&status,0)<0)die("cancel wait");child=-1;
+   close(to[1]);close(from[0]);
+   if(!WIFSIGNALED(status)&&(!WIFEXITED(status)||WEXITSTATUS(status)==0))fail("cancel did not terminate");
+   printf("TEARDOWN_PASS cancel %llu us\\n",(unsigned long long)(micros()-start));return 0;
+  }
   if(!strcmp(argv[2],"oversize"))send_request(to[1],1,2,CAP+1);
   else if(!strcmp(argv[2],"unknown"))send_request(to[1],1,99,0);
   else if(!strcmp(argv[2],"replay-first"))send_request(to[1],1,3,0);
+  else if(!strcmp(argv[2],"duplicate")){
+   if(transact(to[1],from[0],1,1,a)!=0)fail("nonempty ping");
+   send_request(to[1],1,1,0);
+  }else if(!strcmp(argv[2],"truncated")){
+   uint8_t partial[4];put(partial,MAGIC);write_exact(to[1],partial,sizeof(partial));
+  }
   else fail("invalid negative test");
   close(to[1]);if(read_exact(from[0],a,1)!=0)fail("negative request produced response");
   int status;if(waitpid(child,&status,0)<0)die("wait");child=-1;close(from[0]);
