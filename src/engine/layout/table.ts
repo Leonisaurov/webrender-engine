@@ -137,7 +137,12 @@ export function createTableLayout(engine: LayoutEngine) {
     const flattenContents = (container: Element): DomNode[] => {
       const nodes: DomNode[] = [];
       for (const child of container.childNodes) {
-        if (child.nodeType === TEXT_NODE) { nodes.push(child); continue; }
+        // Whitespace-only text nodes do not generate table boxes. HTML table
+        // markup commonly places them between row/group elements.
+        if (child.nodeType === TEXT_NODE) {
+          if ((child as any).data.trim() !== '') nodes.push(child);
+          continue;
+        }
         if (child.nodeType !== ELEMENT_NODE) continue;
         const childElement = child as Element;
         const childStyle = childElement._computedStyle as ComputedStyle | undefined;
