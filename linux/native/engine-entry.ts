@@ -34,10 +34,19 @@ Object.defineProperty(globalThis,'__auroraLinuxDecodeSvg',{value:decodeSvg,confi
 // Capture title from the document already parsed by the shared RenderEngine.
 // This is a privileged Linux-only host hook; no guest API or second parse.
 import { RenderEngine } from '../../src/engine/engine';
+import type { NativeFormPostRequest } from '../../src/engine/events/input';
+let pendingNativePost: NativeFormPostRequest | null = null;
 let pageTitle = '';
 const loadDocument = RenderEngine.prototype.loadDocument;
 RenderEngine.prototype.loadDocument = async function (this: RenderEngine, ...args: Parameters<RenderEngine['loadDocument']>) {
+  pendingNativePost = null;
   await loadDocument.apply(this, args);
+  // The carrier exists only in this script-disabled Linux host. It is drained
+  // by C after a real native TAP or KEY action; no guest storage or API.
+  if (this.input) this.input.nativeFormPost = request => {
+    if (pendingNativePost) throw new Error('Native POST already pending');
+    pendingNativePost = request;
+  };
   // The current parser may not assign doc.head for an explicit head tag.
   // Read the corresponding HTML title in the already-parsed tree instead;
   // do not use arbitrary body or SVG title elements.
@@ -48,3 +57,9 @@ RenderEngine.prototype.loadDocument = async function (this: RenderEngine, ...arg
   pageTitle = documentTitle.replace(/[\s\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]+/gu, ' ').trim().slice(0, 160);
 };
 Object.defineProperty(globalThis, '__auroraLinuxPageTitle', {value: () => pageTitle, configurable: true});
+
+Object.defineProperty(globalThis, '__auroraLinuxTakeFormPost', {value: () => {
+  const request = pendingNativePost;
+  pendingNativePost = null;
+  return request ? JSON.stringify(request) : '';
+}, configurable: true});

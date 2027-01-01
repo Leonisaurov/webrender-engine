@@ -6,7 +6,11 @@
 
 typedef struct { int id; gint64 due; } Timer;
 typedef struct { int id; JSValue value; } Pending;
-typedef struct { Host host; JSValue engine,svg_decoder; GArray *timers,*pending; char *url,*title; unsigned next_request,total_bytes; int width,height; } Page;
+typedef struct { Host host; JSValue engine,svg_decoder; GArray *timers,*pending; char *url,*title; gboolean response_post; unsigned next_request,total_bytes; int width,height; } Page;
+typedef struct { char*url; gboolean requires_repost; } HistoryEntry;
+static void history_free(gpointer opaque){HistoryEntry*e=opaque;g_free(e->url);g_free(e);}
+static HistoryEntry* history_entry(Page*p){HistoryEntry*e=g_new0(HistoryEntry,1);e->url=g_strdup(p->url);e->requires_repost=p->response_post;return e;}
+static char* history_target(GPtrArray*history,int at,char**err){HistoryEntry*e=g_ptr_array_index(history,at);if(e->requires_repost){*err=g_strdup("Form result cannot be reloaded or restored without a new explicit submission");return NULL;}return g_strdup(e->url);}
 typedef enum { NAV,BACK,FORWARD,RELOAD,TAP,SCROLL,KEY,TEXT,RESIZE,QUIT } Kind;
 typedef enum { ICON_BACK,ICON_FORWARD,ICON_HOME,ICON_RELOAD,ICON_STOP,ICON_GO,ICON_SEARCH,ICON_COUNT } ChromeIcon;
 static const char*icon_names[]={"Back","Forward","Home","Reload","Stop","Go","Search"};
@@ -54,19 +58,19 @@ static JSValue request(JSContext*c,JSValueConst self,int argc,JSValueConst*argv)
     (void)self;Page*p=((Host*)JS_GetContextOpaque(c))->browser;
     if(argc<3)return JS_ThrowTypeError(c,"Resource arguments");
     const char*url=JS_ToCString(c,argv[0]),*dest=JS_ToCString(c,argv[1]),*method=JS_ToCString(c,argv[2]);
-    JSValue result=JS_UNDEFINED;NetResponse*r=NULL;char*err=NULL,*descriptor=NULL;
+    JSValue result=JS_UNDEFINED;NetResponse*r=NULL;char*err=NULL,*descriptor=NULL,*decoded=NULL;gsize decoded_len=0;
     if(!url||!dest||!method||strcmp(method,"GET")|| (strcmp(dest,"stylesheet")&&strcmp(dest,"image")&&strcmp(dest,"svg"))){err=g_strdup("Resource kind not supported");goto done;}
-    r=fetch_url(&p->host,url,FALSE,p->url,&err);if(!r)goto done;
+    r=fetch_url(&p->host,url,FALSE,p->url,NULL,&err);if(!r)goto done;
     if(r->body->len>NET_LIMIT_PAGE-p->total_bytes){err=g_strdup("Page byte budget exceeded");goto done;}p->total_bytes+=r->body->len;
-    if(!strcmp(dest,"image")){descriptor=!g_ascii_strncasecmp(r->mime,"image/svg+xml",13)?svg_descriptor(p,r):png_descriptor(&p->host,r);if(!descriptor){err=g_strdup("Unsupported or oversized image");goto done;}}
-    else if(!g_utf8_validate((const char*)r->body->data,r->body->len,NULL)){err=g_strdup("Text resource is not UTF-8");goto done;}
-    else if(!strcmp(dest,"svg")&&g_ascii_strncasecmp(r->mime,"image/svg+xml",13)){err=g_strdup("SVG resource requires image/svg+xml");goto done;}
+    if(!strcmp(dest,"image")){descriptor=mime_type_is(r->mime,"image/svg+xml")?svg_descriptor(p,r):png_descriptor(&p->host,r);if(!descriptor){err=g_strdup("Unsupported or oversized image");goto done;}}
+    else if(!strcmp(dest,"stylesheet")){decoded=decode_text(r->body->data,r->body->len,r->mime,FALSE,&decoded_len,&err);if(!decoded)goto done;}
+    else if(!mime_type_is(r->mime,"image/svg+xml")||!g_utf8_validate((const char*)r->body->data,r->body->len,NULL)){err=g_strdup("SVG resource requires UTF-8 image/svg+xml");goto done;}
     result=JS_NewObject(c);JS_SetPropertyStr(c,result,"status",JS_NewInt32(c,(int)r->status));JS_SetPropertyStr(c,result,"statusText",JS_NewString(c,"OK"));
     JS_SetPropertyStr(c,result,"url",JS_NewString(c,r->url));JS_SetPropertyStr(c,result,"redirected",JS_NewBool(c,r->redirected));JS_SetPropertyStr(c,result,"type",JS_NewString(c,"basic"));
     JSValue headers=JS_NewObject(c);JS_SetPropertyStr(c,headers,"content-type",JS_NewString(c,r->mime));JS_SetPropertyStr(c,result,"headers",headers);
-    JS_SetPropertyStr(c,result,"body",descriptor?JS_NewString(c,descriptor):JS_NewStringLen(c,(const char*)r->body->data,r->body->len));
+    JS_SetPropertyStr(c,result,"body",descriptor?JS_NewString(c,descriptor):JS_NewStringLen(c,decoded?decoded:(const char*)r->body->data,decoded?decoded_len:r->body->len));
 done:
-    if(url)JS_FreeCString(c,url);if(dest)JS_FreeCString(c,dest);if(method)JS_FreeCString(c,method);net_free(r);g_free(descriptor);
+    if(url)JS_FreeCString(c,url);if(dest)JS_FreeCString(c,dest);if(method)JS_FreeCString(c,method);net_free(r);g_free(descriptor);g_free(decoded);
     if(err){JSValue e=JS_ThrowTypeError(c,"%s",err);g_free(err);return e;}return result;
 }
 static JSValue start_request(JSContext*c,JSValueConst self,int argc,JSValueConst*argv){
@@ -113,15 +117,20 @@ static void page_free(Page*p){
     if(h->ctx){for(guint i=0;i<p->pending->len;i++)JS_FreeValue(h->ctx,g_array_index(p->pending,Pending,i).value);JS_FreeValue(h->ctx,p->engine);JS_FreeValue(h->ctx,p->svg_decoder);JS_FreeContext(h->ctx);}
     if(h->rt)JS_FreeRuntime(h->rt);if(h->images)g_hash_table_unref(h->images);g_array_unref(p->pending);g_array_unref(p->timers);g_free(p->url);g_free(p->title);g_free(p);
 }
-static Page *page_new(App*a,Command*cmd,const char*url,char**error,char**display){
+static Page *page_new(App*a,Command*cmd,const char*url,const char*post_body,const char*origin,char**error,char**display){
+    char*html=NULL;gsize html_len=0;
     Page*p=g_new0(Page,1);Host*h=&p->host;p->engine=JS_UNDEFINED;p->svg_decoder=JS_UNDEFINED;p->timers=g_array_new(FALSE,FALSE,sizeof(Timer));p->pending=g_array_new(FALSE,FALSE,sizeof(Pending));
     h->browser=p;h->cancel_epoch=&a->epoch;h->epoch=cmd->epoch;h->deadline=g_get_monotonic_time()+18000000;
     h->images=g_hash_table_new_full(g_str_hash,g_str_equal,g_free,(GDestroyNotify)cairo_surface_destroy);
     p->width=cmd->w;p->height=cmd->h;
-    NetResponse*r=fetch_url(h,url,TRUE,NULL,error);if(!r)goto fail;
-    if(a->evidence){char*body=g_ascii_strdown((const char*)r->body->data,r->body->len);gboolean challenge=strstr(body,"bots use duckduckgo")||strstr(body,"complete the following challenge")||strstr(body,"anomaly-modal");g_print("DOCUMENT_HTTP status=%ld bytes=%u challenge=%d\n",r->status,r->body->len,challenge);fflush(stdout);g_free(body);}
-    if(!g_utf8_validate((const char*)r->body->data,r->body->len,NULL)){*error=g_strdup("Document is not valid UTF-8");net_free(r);goto fail;}
-    p->total_bytes=r->body->len;p->url=g_strdup(r->url);
+    NetResponse*r=fetch_url(h,url,TRUE,origin,post_body,error);if(!r)goto fail;
+    if(a->evidence){char*mime=g_strescape(r->mime,NULL);g_print("DOCUMENT_RESPONSE status=%ld mime=%.200s bytes=%u\n",r->status,mime,r->body->len);g_free(mime);fflush(stdout);}
+    html=decode_text(r->body->data,r->body->len,r->mime,TRUE,&html_len,error);
+    if(!html){net_free(r);goto fail;}
+    if(a->evidence){char*body=g_ascii_strdown(html,html_len);gboolean challenge=strstr(body,"bots use duckduckgo")||strstr(body,"complete the following challenge")||strstr(body,"anomaly-modal")||strstr(body,"our systems have detected unusual traffic")||strstr(body,"verify you are human");
+        char*mime=g_strescape(r->mime,NULL);g_print("DOCUMENT_HTTP status=%ld bytes=%u challenge=%d\n",r->status,r->body->len,challenge);
+        g_print("DOCUMENT_ENCODING mime=%.200s decoded=%zu method=%s\n",mime,html_len,r->response_post?"POST":"GET");g_free(mime);fflush(stdout);g_free(body);}
+    p->total_bytes=r->body->len;p->url=g_strdup(r->url);p->response_post=r->response_post;
     h->rt=JS_NewRuntime();if(!h->rt){*error=g_strdup("Runtime allocation failed");net_free(r);goto fail;}
     JS_SetMemoryLimit(h->rt,192u*1024u*1024u);JS_SetMaxStackSize(h->rt,2u*1024u*1024u);JS_SetInterruptHandler(h->rt,interrupted,h);
     h->ctx=JS_NewContext(h->rt);if(!h->ctx){*error=g_strdup("Context allocation failed");net_free(r);goto fail;}JSContext*c=h->ctx;
@@ -133,8 +142,8 @@ static Page *page_new(App*a,Command*cmd,const char*url,char**error,char**display
     JSValue eval=JS_Eval(c,a->bundle,strlen(a->bundle),"aurora-engine.js",JS_EVAL_TYPE_GLOBAL);
     if(JS_IsException(eval)){*error=js_error(c);JS_FreeValue(c,global);net_free(r);goto fail;}JS_FreeValue(c,eval);
     p->engine=JS_GetPropertyStr(c,global,"AuroraAndroid");p->svg_decoder=JS_GetPropertyStr(c,global,"__auroraLinuxDecodeSvg");JSAtom svg_atom=JS_NewAtom(c,"__auroraLinuxDecodeSvg");JS_DeleteProperty(c,global,svg_atom,0);JS_FreeAtom(c,svg_atom);JS_FreeValue(c,global);
-    JSValue args[]={JS_NewStringLen(c,(const char*)r->body->data,r->body->len),JS_NewInt32(c,p->width),JS_NewInt32(c,p->height),JS_NewString(c,p->url)};
-    net_free(r);JSValue v=await_value(p,invoke(p,"load",4,args),error);if(JS_IsException(v))goto fail;
+    JSValue args[]={JS_NewStringLen(c,html,html_len),JS_NewInt32(c,p->width),JS_NewInt32(c,p->height),JS_NewString(c,p->url)};
+    net_free(r);g_clear_pointer(&html,g_free);JSValue v=await_value(p,invoke(p,"load",4,args),error);if(JS_IsException(v))goto fail;
     *display=js_string(c,v);JS_FreeValue(c,v);if(!*display){*error=g_strdup("Invalid display list");goto fail;}
     JSValue d=invoke(p,"getModuleDiagnostics",0,NULL);
     JSValue e=JS_GetPropertyStr(c,d,"scriptEvaluations"),m=JS_GetPropertyStr(c,d,"moduleEvaluations");int32_t ev=-1,me=-1;JS_ToInt32(c,&ev,e);JS_ToInt32(c,&me,m);JS_FreeValue(c,e);JS_FreeValue(c,m);JS_FreeValue(c,d);
@@ -143,7 +152,7 @@ static Page *page_new(App*a,Command*cmd,const char*url,char**error,char**display
     JS_FreeValue(c,titleValue);JS_FreeValue(c,titleFn);JS_FreeValue(c,metaGlobal);
     if(ev||me){*error=g_strdup("Page scripting is not disabled");g_clear_pointer(display,g_free);goto fail;}
     return p;
-fail:page_free(p);return NULL;
+fail:g_free(html);page_free(p);return NULL;
 }
 static cairo_surface_t *raster(Page*p,const char*display,unsigned*commands){
     JsonParser*parser=json_parser_new();cairo_surface_t*image=NULL;
@@ -198,19 +207,38 @@ static char* navigation_target(char*display){
     char*nl=strchr(display,'\n');if(!nl||!strncmp(display,"null\n",5))return NULL;
     JsonParser*p=json_parser_new();char*target=NULL;if(json_parser_load_from_data(p,display,nl-display,NULL)){JsonNode*n=json_parser_get_root(p);if(JSON_NODE_HOLDS_VALUE(n)&&json_node_get_value_type(n)==G_TYPE_STRING)target=g_strdup(json_node_get_string(n));}g_object_unref(p);return target;
 }
+/* Drain exactly once after real TAP/KEY; never expose the body in evidence
+ * or history. The JS carrier is privileged and still independently checked. */
+static gboolean take_form_post(Page*p,char**target,char**body,char**error){
+    JSContext*c=p->host.ctx;JSValue global=JS_GetGlobalObject(c),fn=JS_GetPropertyStr(c,global,"__auroraLinuxTakeFormPost"),v=JS_Call(c,fn,JS_UNDEFINED,0,NULL);
+    JS_FreeValue(c,fn);JS_FreeValue(c,global);
+    if(JS_IsException(v)){char*msg=js_error(c);JS_FreeValue(c,v);if(!*error)*error=msg;else g_free(msg);return FALSE;}
+    char*raw=js_string(c,v);JS_FreeValue(c,v);
+    if(!raw){if(!*error)*error=g_strdup("Native form carrier invalid");return FALSE;}
+    if(!*raw){g_free(raw);return FALSE;}
+    JsonParser*parser=json_parser_new();gboolean ok=FALSE;
+    if(strlen(raw)<=POST_BODY_LIMIT+8192&&json_parser_load_from_data(parser,raw,-1,NULL)&&JSON_NODE_HOLDS_OBJECT(json_parser_get_root(parser))){
+        JsonObject*o=json_node_get_object(json_parser_get_root(parser));JsonNode*u=json_object_get_member(o,"url"),*b=json_object_get_member(o,"body");
+        if(json_object_get_size(o)==2&&u&&b&&JSON_NODE_HOLDS_VALUE(u)&&JSON_NODE_HOLDS_VALUE(b)&&json_node_get_value_type(u)==G_TYPE_STRING&&json_node_get_value_type(b)==G_TYPE_STRING){
+            const char*url=json_node_get_string(u),*data=json_node_get_string(b);
+            if(network_url(url)&&post_body_valid(data)){*target=g_strdup(url);*body=g_strdup(data);ok=TRUE;}
+        }
+    }
+    if(!ok&&!*error)*error=g_strdup("Native POST carrier refused");g_object_unref(parser);g_free(raw);return ok;
+}
 static gpointer worker(gpointer data){
-    App*a=data;Page*p=NULL;GPtrArray*history=g_ptr_array_new_with_free_func(g_free);int at=-1;guint64 document_id=0;
+    App*a=data;Page*p=NULL;GPtrArray*history=g_ptr_array_new_with_free_func(history_free);int at=-1;guint64 document_id=0;
     while(TRUE){
         Command*c=g_async_queue_pop(a->queue);if(c->type==QUIT){free_command(c);break;}
         if(c->epoch!=g_atomic_int_get(&a->epoch)){free_command(c);continue;}
         gboolean page_input=c->type==TAP||c->type==SCROLL||c->type==KEY||c->type==TEXT;
         if(page_input&&(!p||c->document_id!=document_id)){if(a->evidence){g_print("STALE_INPUT_DISCARDED action=%s\n",kind_name(c->type));fflush(stdout);}free_command(c);continue;}
         Result*r=g_new0(Result,1);r->app=a;r->epoch=c->epoch;r->action=c->type;gint64 start=g_get_monotonic_time();
-        char*display=NULL,*target=NULL;gboolean changed_page=FALSE;int new_history=at;
+        char*display=NULL,*target=NULL,*post_body=NULL;gboolean changed_page=FALSE;int new_history=at;
         if(c->type==NAV)target=g_strdup(c->text);
-        else if(c->type==BACK&&at>0){new_history=at-1;target=g_strdup(g_ptr_array_index(history,new_history));}
-        else if(c->type==FORWARD&&at+1<(int)history->len){new_history=at+1;target=g_strdup(g_ptr_array_index(history,new_history));}
-        else if(c->type==RELOAD&&at>=0)target=g_strdup(g_ptr_array_index(history,at));
+        else if(c->type==BACK&&at>0){new_history=at-1;target=history_target(history,new_history,&r->error);}
+        else if(c->type==FORWARD&&at+1<(int)history->len){new_history=at+1;target=history_target(history,new_history,&r->error);}
+        else if(c->type==RELOAD&&at>=0)target=history_target(history,at,&r->error);
         else if(c->type==BACK||c->type==FORWARD||c->type==RELOAD)r->noop=TRUE;
         else if(p&&(c->type==TAP||c->type==SCROLL||c->type==KEY||c->type==TEXT||c->type==RESIZE)){
             Host*h=&p->host;JSContext*ctx=h->ctx;h->epoch=c->epoch;h->deadline=g_get_monotonic_time()+5000000;h->calls=0;
@@ -224,15 +252,22 @@ static gpointer worker(gpointer data){
                 else if(g_str_has_prefix(display,"null\n")){char*tail=g_strdup(display+5);g_free(display);display=tail;}}
             else if(c->type==KEY&&display){JSValue nav=invoke(p,"consumeNavigation",0,NULL);if(!JS_IsException(nav)){char*address=js_string(ctx,nav);if(address&&*address){target=address;changed_page=TRUE;g_clear_pointer(&display,g_free);}else g_free(address);JS_FreeValue(ctx,nav);}}
 
+            if(c->type==TAP||c->type==KEY){
+                char*post_target=NULL;
+                if(take_form_post(p,&post_target,&post_body,&r->error)){
+                    if(target||r->error){if(!r->error)r->error=g_strdup("Conflicting navigation carrier");g_free(post_target);g_clear_pointer(&target,g_free);g_clear_pointer(&post_body,g_free);}
+                    else {target=post_target;changed_page=TRUE;g_clear_pointer(&display,g_free);}
+                }
+            }
         }
-        if(target){
+        if(target&&!r->error){
             if(c->type==TAP||c->type==KEY){Result*loading=g_new0(Result,1);loading->app=a;loading->epoch=c->epoch;loading->loading=TRUE;send_result(loading);}
-            Page*next=page_new(a,c,target,&r->error,&display);
+            Page*next=page_new(a,c,target,post_body,post_body&&p?p->url:NULL,&r->error,&display);
             if(next){r->surface=raster(next,display,&r->commands);if(!r->surface){g_clear_pointer(&r->error,g_free);r->error=g_strdup("Unsupported paint list");page_free(next);}
                 else if(c->epoch!=g_atomic_int_get(&a->epoch)){page_free(next);g_clear_pointer(&r->error,g_free);r->error=g_strdup("Cancelled");cairo_surface_destroy(r->surface);r->surface=NULL;}
                 else {page_free(p);p=next;document_id++;r->navigated=TRUE;
-                    if(c->type==NAV||changed_page){while((int)history->len>at+1)g_ptr_array_remove_index(history,history->len-1);g_ptr_array_add(history,g_strdup(p->url));at++;if(history->len>64){g_ptr_array_remove_index(history,0);at--;}}
-                    else {at=new_history;g_free(g_ptr_array_index(history,at));g_ptr_array_index(history,at)=g_strdup(p->url);}
+                    if(c->type==NAV||changed_page){while((int)history->len>at+1)g_ptr_array_remove_index(history,history->len-1);g_ptr_array_add(history,history_entry(p));at++;if(history->len>64){g_ptr_array_remove_index(history,0);at--;}}
+                    else {at=new_history;history_free(g_ptr_array_index(history,at));g_ptr_array_index(history,at)=history_entry(p);}
                 }}
         }else if(display&&p){r->surface=raster(p,display,&r->commands);if(!r->surface&&!r->error)r->error=g_strdup("Unsupported paint list");}
         if(p){r->url=g_strdup(p->url);r->title=g_strdup(p->title);r->requests=p->host.requested;r->images=g_hash_table_size(p->host.images);r->w=p->width;r->h=p->height;
@@ -244,7 +279,7 @@ static gpointer worker(gpointer data){
                 JSValue v=JS_JSONStringify(ctx,diag,JS_UNDEFINED,JS_UNDEFINED);if(!JS_IsException(v))r->diagnostics=js_string(ctx,v);JS_FreeValue(ctx,v);JS_FreeValue(ctx,diag);
             }}
         r->document_id=document_id;r->history_index=at;r->history_count=(int)history->len;r->elapsed_ms=(g_get_monotonic_time()-start)/1000;
-        if(r->surface||r->error||r->noop)send_result(r);else free_result(r);g_free(display);g_free(target);free_command(c);
+        if(r->surface||r->error||r->noop)send_result(r);else free_result(r);g_free(display);g_free(target);g_free(post_body);free_command(c);
     }
     page_free(p);g_ptr_array_unref(history);return NULL;
 }
@@ -276,6 +311,13 @@ static void activate(GtkEntry*entry,gpointer opaque){App*a=opaque;char*value=g_s
 static void search_mode(GtkButton*b,gpointer opaque){(void)b;App*a=opaque;
     gtk_editable_set_text(GTK_EDITABLE(a->address),"? ");gtk_widget_grab_focus(a->address);gtk_editable_set_position(GTK_EDITABLE(a->address),-1);
     if(a->evidence){g_print("SEARCH_EDIT_READY %s\n",gtk_editable_get_text(GTK_EDITABLE(a->address)));fflush(stdout);}
+}
+/* Clicking the magnifier submits an already explicit draft; otherwise it
+ * enters search mode without sending the displayed page URL anywhere. */
+static void search_button(GtkButton*b,gpointer opaque){App*a=opaque;const char*value=gtk_editable_get_text(GTK_EDITABLE(a->address));
+    if(value[0]=='?'&&value[1]==' '){char*q=g_strdup(value+2);g_strstrip(q);gboolean has_query=*q!=0;g_free(q);
+        if(has_query){activate(GTK_ENTRY(a->address),a);return;}}
+    search_mode(b,a);
 }
 static void home(GtkButton*b,gpointer opaque){(void)b;enqueue(opaque,NAV,AURORA_HOME,0,0,0,0);}
 static void go(GtkButton*b,gpointer opaque){(void)b;App*a=opaque;activate(GTK_ENTRY(a->address),a);}
@@ -405,7 +447,7 @@ int main(int argc,char**argv){
     gtk_editable_set_text(GTK_EDITABLE(a.address),initial);gtk_entry_set_placeholder_text(GTK_ENTRY(a.address),"Address or ? search");gtk_widget_set_tooltip_text(a.address,"HTTP(S) address, or ? followed by a search");
     g_signal_connect(a.address,"activate",G_CALLBACK(activate),&a);gtk_box_append(GTK_BOX(bar),a.address);
     button(bar,ICON_GO,"Go","Open address or explicit search (Enter)",G_CALLBACK(go),&a);
-    button(bar,ICON_SEARCH,"Search","Search DuckDuckGo HTML (Ctrl+K)",G_CALLBACK(search_mode),&a);
+    button(bar,ICON_SEARCH,"Search","Start search or submit ? query (Ctrl+K opens draft)",G_CALLBACK(search_button),&a);
     gtk_box_append(GTK_BOX(root),bar);a.area=gtk_drawing_area_new();gtk_widget_set_hexpand(a.area,TRUE);gtk_widget_set_vexpand(a.area,TRUE);gtk_widget_set_focusable(a.area,TRUE);
     gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(a.area),draw_browser,&a,NULL);g_signal_connect(a.area,"resize",G_CALLBACK(resize),&a);
     GtkGesture*gesture=gtk_gesture_click_new();g_signal_connect(gesture,"released",G_CALLBACK(click),&a);gtk_widget_add_controller(a.area,GTK_EVENT_CONTROLLER(gesture));

@@ -1,12 +1,14 @@
-/* Bounded HTTP(S) GET transport used only by the native renderer host.
+/* Bounded HTTP(S) GET and explicit same-origin URL-encoded POST transport.
  * Manual redirects preserve protocol policy across every hop. No cookies,
  * credentials, proxy environment, scripting, or arbitrary file resources.
  */
 #include <curl/curl.h>
+#include "text_decode.h"
 #define NET_LIMIT (2u*1024u*1024u)
 #define NET_MAX_REQUESTS 32u
 #define NET_LIMIT_PAGE (8u*1024u*1024u)
-typedef struct { GByteArray *body; char *url,*mime; long status; gboolean redirected; } NetResponse;
+#define POST_BODY_LIMIT 65536u
+typedef struct { GByteArray *body; char *url,*mime; long status; gboolean redirected,response_post; } NetResponse;
 typedef struct { Host *host; GByteArray *body; gboolean too_large; } Transfer;
 static void net_free(NetResponse *r){if(!r)return;if(r->body)g_byte_array_unref(r->body);g_free(r->url);g_free(r->mime);g_free(r);}
 static gboolean cancelled(Host*h){return g_get_monotonic_time()>h->deadline || (h->cancel_epoch&&g_atomic_int_get(h->cancel_epoch)!=h->epoch);}
@@ -25,8 +27,29 @@ static gboolean network_url(const char *url){
     g_uri_unref(u);return ok;
 }
 static gboolean secure_url(const char*url){return !g_ascii_strncasecmp(url,"https:",6);}
-static NetResponse *fetch_url(Host*h,const char*input,gboolean document,const char*origin,char **err){
+static gboolean same_origin(const char*a,const char*b){
+    if(!network_url(a)||!network_url(b))return FALSE;
+    GUri*ua=g_uri_parse(a,G_URI_FLAGS_ENCODED,NULL),*ub=g_uri_parse(b,G_URI_FLAGS_ENCODED,NULL);
+    if(!ua||!ub){if(ua)g_uri_unref(ua);if(ub)g_uri_unref(ub);return FALSE;}
+    const char*sa=g_uri_get_scheme(ua),*sb=g_uri_get_scheme(ub);int pa=g_uri_get_port(ua),pb=g_uri_get_port(ub);
+    if(pa<0)pa=!g_ascii_strcasecmp(sa,"https")?443:80;if(pb<0)pb=!g_ascii_strcasecmp(sb,"https")?443:80;
+    gboolean ok=!g_ascii_strcasecmp(sa,sb)&&!g_ascii_strcasecmp(g_uri_get_host(ua),g_uri_get_host(ub))&&pa==pb;
+    g_uri_unref(ua);g_uri_unref(ub);return ok;
+}
+static gboolean post_body_valid(const char*body){
+    if(!body||strlen(body)>POST_BODY_LIMIT)return FALSE;
+    for(gsize i=0;body[i];i++){
+        unsigned char c=body[i];if(c=='%'){if(!body[i+1]||!body[i+2]||!g_ascii_isxdigit(body[i+1])||!g_ascii_isxdigit(body[i+2]))return FALSE;i+=2;}
+        else if(!g_ascii_isalnum(c)&&!strchr("-._~*+&=",c))return FALSE;
+    }
+    return TRUE;
+}
+static NetResponse *fetch_url(Host*h,const char*input,gboolean document,const char*origin,const char*post_body,char **err){
     if(!network_url(input)){*err=g_strdup("URL scheme or credentials rejected");return NULL;}
+    gboolean posting=post_body!=NULL;
+    if(posting&&(!document||!post_body_valid(post_body)||!origin||!same_origin(origin,input))){
+        *err=g_strdup("Native POST requires a bounded URL-encoded body and same-origin action");return NULL;
+    }
     if(origin&&secure_url(origin)&&!secure_url(input)){*err=g_strdup("Mixed content rejected");return NULL;}
     char *url=g_strdup(input);gboolean redirected=FALSE;
     for(int hop=0;hop<=5;hop++){
@@ -43,17 +66,23 @@ static NetResponse *fetch_url(Host*h,const char*input,gboolean document,const ch
         curl_easy_setopt(c,CURLOPT_WRITEFUNCTION,net_write);curl_easy_setopt(c,CURLOPT_WRITEDATA,&t);
         curl_easy_setopt(c,CURLOPT_NOPROGRESS,0L);curl_easy_setopt(c,CURLOPT_XFERINFOFUNCTION,net_progress);curl_easy_setopt(c,CURLOPT_XFERINFODATA,h);
         curl_easy_setopt(c,CURLOPT_USERAGENT,"Aurora-Linux-L1");curl_easy_setopt(c,CURLOPT_ACCEPT_ENCODING,"");
+        if(posting){
+            curl_easy_setopt(c,CURLOPT_POST,1L);curl_easy_setopt(c,CURLOPT_POSTFIELDS,post_body);
+            curl_easy_setopt(c,CURLOPT_POSTFIELDSIZE_LARGE,(curl_off_t)strlen(post_body));
+        }
         CURLcode code=curl_easy_perform(c);long status=0;char *effective=NULL,*redirect=NULL,*mime=NULL;
         curl_easy_getinfo(c,CURLINFO_RESPONSE_CODE,&status);curl_easy_getinfo(c,CURLINFO_EFFECTIVE_URL,&effective);curl_easy_getinfo(c,CURLINFO_REDIRECT_URL,&redirect);curl_easy_getinfo(c,CURLINFO_CONTENT_TYPE,&mime);
         if(code!=CURLE_OK||cancelled(h)){*err=g_strdup(cancelled(h)?"Request cancelled or deadline reached":t.too_large?"Response exceeds byte budget":curl_easy_strerror(code));curl_easy_cleanup(c);g_byte_array_unref(t.body);break;}
-        if(hop<5&&status>=300&&status<400&&redirect){
+        if(hop<5&&(status==301||status==302||status==303||status==307||status==308)&&redirect){
             char*next=g_strdup(redirect);gboolean allowed=network_url(next)&&(!secure_url(url)||secure_url(next))&&(!origin||!secure_url(origin)||secure_url(next));
             curl_easy_cleanup(c);g_byte_array_unref(t.body);if(!allowed){g_free(next);*err=g_strdup("Redirect violates scheme or TLS policy");break;}
+            if(posting&&(status==307||status==308)&&!same_origin(url,next)){g_free(next);*err=g_strdup("Cross-origin POST-preserving redirect refused");break;}
+            if(posting&&(status==301||status==302||status==303))posting=FALSE;
             g_free(url);url=next;redirected=TRUE;continue;
         }
         if(status<200||status>=300){*err=g_strdup_printf("HTTP status %ld",status);curl_easy_cleanup(c);g_byte_array_unref(t.body);break;}
-        if(document&&(!mime||g_ascii_strncasecmp(mime,"text/html",9))){*err=g_strdup("Navigation requires text/html");curl_easy_cleanup(c);g_byte_array_unref(t.body);break;}
-        NetResponse*r=g_new0(NetResponse,1);r->body=t.body;r->url=g_strdup(effective?effective:url);r->mime=g_strdup(mime?mime:"");r->status=status;r->redirected=redirected;curl_easy_cleanup(c);g_free(url);return r;
+        if(document&&!mime_type_is(mime,"text/html")){*err=g_strdup("Navigation requires text/html");curl_easy_cleanup(c);g_byte_array_unref(t.body);break;}
+        NetResponse*r=g_new0(NetResponse,1);r->body=t.body;r->url=g_strdup(effective?effective:url);r->mime=g_strdup(mime?mime:"");r->status=status;r->redirected=redirected;r->response_post=posting;curl_easy_cleanup(c);g_free(url);return r;
     }
     g_free(url);return NULL;
 }

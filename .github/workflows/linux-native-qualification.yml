@@ -78,6 +78,12 @@ jobs:
           GDK_BACKEND=x11 xvfb-run -a /usr/bin/python3 tests/linux-native-browser.py "$out/aurora-browser" "$out/aurora-engine.js" "$out/x11" | tee "$out/x11-results.log"
           ldd "$out/aurora-browser" | tee "$out/browser-dependencies.txt"
           ! grep -Ei 'webkit|chromium|jvm|electron|gecko' "$out/browser-dependencies.txt"
+      - name: Qualify native charset and explicit form POST transport
+        run: |
+          set -euxo pipefail
+          out=artifacts/aurora-linux
+          GDK_BACKEND=x11 xvfb-run -a /usr/bin/python3 tests/linux-native-transport.py "$out/aurora-browser" "$out/aurora-engine.js" "$out/transport" | tee "$out/transport-results.log"
+          test -s "$out/transport/transport-results.json"
       - name: Qualify native derived-style URL provenance, same-build negative and positive
         run: |
           set -euxo pipefail
@@ -168,6 +174,25 @@ jobs:
       - name: Compare original viewBox/clip/opacity SVG in actual native and reference renderer
         run: |
           node tests/linux-native-svg-clip-reference.mjs artifacts/aurora-linux/x11/frame-001.png
+      - name: Observe ordinary Google HTML once for character encoding
+        if: success() && github.event_name == 'push' && contains(github.event.head_commit.message, '[observe-google-charset]')
+        timeout-minutes: 2
+        run: |
+          set -euxo pipefail
+          out=artifacts/aurora-linux
+          mkdir -p "$out/google"
+          set +e
+          GDK_BACKEND=x11 xvfb-run -a timeout 40s "$out/aurora-browser" "$out/aurora-engine.js" https://google.com/ "$out/google" --smoke > "$out/google/native.log" 2>&1
+          rc=$?
+          set -e
+          /usr/bin/python3 - "$out/google" "$rc" <<'PY'
+          import json, re, sys
+          from pathlib import Path
+          p=Path(sys.argv[1]); log=(p/'native.log').read_text(errors='replace')
+          report={'url':'https://google.com/','exit':int(sys.argv[2]),'response':re.findall(r'^DOCUMENT_RESPONSE (.*)$',log,re.M),'encoding':re.findall(r'^DOCUMENT_ENCODING (.*)$',log,re.M),'http':re.findall(r'^DOCUMENT_HTTP (.*)$',log,re.M),'error':re.findall(r'^ERROR action=navigate (.*)$',log,re.M),'frames':re.findall(r'^FRAME (\d+) action=navigate url=(\S+) size=(\d+x\d+)',log,re.M),'note':'Single ordinary homepage observation; no retry or challenge interaction; deterministic gate independent'}
+          (p/'qualification.json').write_text(json.dumps(report,indent=2)+'\n')
+          print('GOOGLE_CHARSET_OBSERVATION',json.dumps(report))
+          PY
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -184,6 +209,12 @@ jobs:
             artifacts/aurora-linux/origin-candidate/*.png
             artifacts/aurora-linux/origin-candidate/*.json
             artifacts/aurora-linux/origin-candidate/*.log
+            artifacts/aurora-linux/transport/*.png
+            artifacts/aurora-linux/transport/browser.log
+            artifacts/aurora-linux/transport/transport-results.json
+            artifacts/aurora-linux/google/*.png
+            artifacts/aurora-linux/google/native.log
+            artifacts/aurora-linux/google/qualification.json
             artifacts/aurora-linux/x11/*.png
             artifacts/aurora-linux/x11/browser.log
             artifacts/aurora-linux/x11/frame-001.json
