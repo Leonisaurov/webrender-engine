@@ -453,6 +453,14 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
                 + ",executorQueued=" + PAGE_RESOURCE_EXECUTOR.getQueue().size();
     }
 
+    /** Owner-only hint: -1 unknown, 0 definitely empty, 1 pending.
+     * An older JNI library or unsettled host jobs must retain actual consumption. */
+    public int navigationHintState(){
+        requireOwnerAndOpen();
+        try{return nativeNavigationHintState(handle);}
+        catch(LinkageError unavailable){return -1;}
+    }
+
     /** Bounded process cache counts used to distinguish retained host resources from QuickJS memory. */
     public static synchronized String platformCacheDiagnostics() {
         return "images=" + IMAGES_BY_ID.size() + "/" + imageCacheBytes + "/" + MAX_IMAGE_CACHE_BYTES
@@ -1858,5 +1866,6 @@ public final class NativeQuickJsRuntime implements AutoCloseable {
                                            long guestTimeBudgetMs);
     private static native String nativeEvaluate(long handle, String source, String filename, long timeBudgetMs, boolean awaitPromise);
     private static native String nativeMemoryUsage(long handle);
+    private static native int nativeNavigationHintState(long handle);
     private static native void nativeDestroy(long handle);
 }
