@@ -1,0 +1,29 @@
+name: Offline Wikipedia-style stylesheet origin control
+on:
+  push:
+    branches: [preview/wiki-css-origin-characterization]
+permissions:
+  contents: read
+jobs:
+  diagnose:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.5'
+      - run: bun install --frozen-lockfile
+      - name: Original two-origin fixture without/with CORS, no external traffic
+        run: |
+          export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
+          node tests/pages-wiki-css-origin-control.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: offline-wikipedia-css-origin-control
+          path: artifacts/wiki-css-origin-control
+          if-no-files-found: warn
