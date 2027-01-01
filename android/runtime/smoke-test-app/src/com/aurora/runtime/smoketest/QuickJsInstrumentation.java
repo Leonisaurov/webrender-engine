@@ -7,6 +7,7 @@ import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.os.Bundle;
+import android.os.Debug;
 import android.os.SystemClock;
 import android.os.ParcelFileDescriptor;
 import android.util.Log;
@@ -89,7 +90,62 @@ public final class QuickJsInstrumentation extends Instrumentation {
             hint(runtime,0,"closed page");
             result.putString("result","AURORA_NATIVE_HINT_RUNTIME_OK");status=Activity.RESULT_OK;
         }catch(Throwable error){result.putString("failure",Log.getStackTraceString(error));}
+        if(status==Activity.RESULT_OK){try{result.putString("staticAB",matchedStaticHint());}catch(Throwable error){status=Activity.RESULT_CANCELED;result.putString("failure",Log.getStackTraceString(error));}}
         finish(status,result);
+    }
+
+    private JSONObject measureMatchedStatic(String engine,boolean fast)throws Exception{
+        final java.util.TreeSet<Integer> frames=new java.util.TreeSet<>();
+        int skipped=0,consumed=0;long hintNs=0;
+        try(NativeQuickJsRuntime runtime=new NativeQuickJsRuntime(64L*1024*1024,512L*1024)){
+            runtime.setHostScheduler(new NativeQuickJsRuntime.HostScheduler(){
+                public void requestFrame(int id){frames.add(id);}
+                public void cancelFrame(int id){frames.remove(id);}
+                public void scheduleTimer(int id,long delay,boolean repeat){}
+                public void cancelTimer(int id){}
+            });
+            runtime.evaluate(engine,"engine-static-match.js",20_000);
+            runtime.setTextMeasurementProfileForTesting(true);
+            String list=runtime.evaluateAwaitingPromise("AuroraAndroid.load(null,304,349,'http://127.0.0.1:4174/font-rich.html')","load.html.js",40_000);
+            if(!list.contains("TEXT_PROFILE_READY"))throw new AssertionError("static fixture load did not produce marker");
+            java.security.MessageDigest digest=java.security.MessageDigest.getInstance("SHA-256");
+            digest.update(list.getBytes(StandardCharsets.UTF_8));
+            // Same exact count of real owner runtime frame evaluations, deterministic
+            // timestamps, and native sideband/consume operations in each mode.
+            long started=SystemClock.elapsedRealtimeNanos();
+            for(int i=0;i<120;i++){
+                if(frames.isEmpty())throw new AssertionError("static engine did not schedule expected frame "+i);
+                int id=frames.pollFirst();
+                String frame=runtime.evaluate("AuroraAndroid.runScheduledFrame("+id+","+((i+1)*16)+")","android-animation-frame.js",40_000);
+                byte[] bytes=frame.getBytes(StandardCharsets.UTF_8);
+                digest.update(java.nio.ByteBuffer.allocate(4).putInt(bytes.length).array());digest.update(bytes);
+                boolean check=true;
+                if(fast){
+                    long hintStart=System.nanoTime();int value=runtime.navigationHintStateForTesting();hintNs+=System.nanoTime()-hintStart;
+                    if(value==0){skipped++;check=false;}
+                }
+                if(check){consumed++;assertEquals("",runtime.evaluate("AuroraAndroid.consumeNavigation()","android-consume-navigation.js",2000));}
+            }
+            long wall=SystemClock.elapsedRealtimeNanos()-started;
+            if(fast&&skipped!=120||!fast&&consumed!=120)throw new AssertionError("unexpected static control count");
+            StringBuilder hash=new StringBuilder();for(byte b:digest.digest())hash.append(String.format(java.util.Locale.ROOT,"%02x",b&255));
+            JSONObject profile=new JSONObject(runtime.textMeasurementProfileForTesting());
+            if(profile.getLong("hostEvalFrameCalls")!=120||profile.getLong("hostEvalNavigationCalls")!=consumed)
+                throw new AssertionError("static frame/eval counters differ "+profile);
+            runtime.evaluate("AuroraAndroid.close()","static-hint-teardown.js",2000);
+            return new JSONObject().put("mode",fast?1:0).put("frames",120).put("skipped",skipped).put("consumed",consumed).put("hintNs",hintNs)
+                .put("wallNs",wall).put("pssKb",Debug.getPss()).put("digest",hash.toString()).put("profile",profile);
+        }
+    }
+    private String matchedStaticHint()throws Exception{
+        String engine=readAsset(getTargetContext(),"aurora-engine.js");JSONArray rows=new JSONArray();String reference=null;
+        for(int i=0;i<3;i++)for(int pass=0;pass<2;pass++){
+            JSONObject row=measureMatchedStatic(engine,(i+pass)%2==1);
+            if(reference==null)reference=row.getString("digest");
+            if(!reference.equals(row.getString("digest")))throw new AssertionError("matched static frame digest differs");
+            rows.put(row);
+        }
+        return rows.toString();
     }
 
     private static final class ScheduledTimer {
