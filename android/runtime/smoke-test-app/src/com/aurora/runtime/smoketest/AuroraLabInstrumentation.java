@@ -1051,7 +1051,7 @@ public final class AuroraLabInstrumentation extends Instrumentation {
         org.json.JSONArray rows=new org.json.JSONArray();int rc=Activity.RESULT_CANCELED;
         try{
             final String staticHtml="<!doctype html><html><head><meta charset='utf-8'><style>body{margin:8px;background:#fff;color:#123;font:16px sans-serif}h1{font-size:20px}p{height:100px;margin:2px;background:#eee}</style></head><body><h1>FRAME_STATIC_READY</h1><p>Static block 0</p><p>Static block 1</p><p>Static block 2</p><p>Static block 3</p><p>Static block 4</p><p>Static block 5</p><p>Static block 6</p><p>Static block 7</p><p>Static block 8</p><p>Static block 9</p><p>Static block 10</p><p>Static block 11</p></body></html>";
-            final String dynamicHtml="<!doctype html><html><head><style>body{margin:8px;background:#fff;color:#123;font:16px sans-serif}h1{font-size:18px;margin:0}button{display:block;width:210px;height:36px;margin:3px 0}#marker{height:32px}#moving{height:24px;width:24px;background:#19c}#padding{height:800px}</style></head><body><h1>FRAME_DYNAMIC_READY</h1><button id=\"start\">Start frames</button><button id=\"stop\">Stop frames</button><button id=\"timer\">Wake timer</button><button id=\"cancel\">Cancel callbacks</button><div id=\"marker\">FRAME_WAITING</div><div id=\"moving\"></div><div id=\"padding\"></div><script>\nlet running=false,id=0,phase=0;\nconst marker=document.getElementById('marker'),moving=document.getElementById('moving');\nfunction frame(){if(!running)return;phase++;moving.style.transform='translateX('+((phase%8)*9)+'px)';marker.textContent='FRAME_ACTIVE '+phase;id=requestAnimationFrame(frame);}\ndocument.getElementById('start').onclick=()=>{if(!running){running=true;id=requestAnimationFrame(frame);}};\ndocument.getElementById('stop').onclick=()=>{running=false;cancelAnimationFrame(id);marker.textContent='FRAME_STOPPED';};\ndocument.getElementById('timer').onclick=()=>{marker.textContent='FRAME_TIMER_PENDING';setTimeout(()=>{marker.textContent='FRAME_TIMER_OK';},600);};\ndocument.getElementById('cancel').onclick=()=>{const r=requestAnimationFrame(()=>{marker.textContent='FRAME_RAF_BAD';});cancelAnimationFrame(r);const t=setTimeout(()=>{marker.textContent='FRAME_TIMER_BAD';},500);clearTimeout(t);marker.textContent='FRAME_CANCEL_OK';};\n</script></body></html>";
+            final String dynamicHtml="<!doctype html><html><head><style>body{margin:8px;background:#fff;color:#123;font:16px sans-serif}h1{font-size:18px;margin:0}button{display:block;width:210px;height:36px;margin:3px 0}#marker{height:32px}#moving{height:24px;width:24px;background:#19c}#padding{height:800px}</style></head><body><h1>FRAME_DYNAMIC_READY</h1><button id=\"start\">STARTFRAME</button><button id=\"stop\">STOPFRAME</button><button id=\"timer\">WAKETIMER</button><button id=\"cancel\">CANCELCALLBACK</button><div id=\"marker\">FRAME_WAITING</div><div id=\"moving\"></div><div id=\"padding\"></div><script>\nlet running=false,id=0,phase=0;\nconst marker=document.getElementById('marker'),moving=document.getElementById('moving');\nfunction frame(){if(!running)return;phase++;moving.style.transform='translateX('+((phase%8)*9)+'px)';marker.textContent='FRAME_ACTIVE '+phase;id=requestAnimationFrame(frame);}\ndocument.getElementById('start').onclick=()=>{if(!running){running=true;id=requestAnimationFrame(frame);}};\ndocument.getElementById('stop').onclick=()=>{running=false;cancelAnimationFrame(id);marker.textContent='FRAME_STOPPED';};\ndocument.getElementById('timer').onclick=()=>{marker.textContent='FRAME_TIMER_PENDING';setTimeout(()=>{marker.textContent='FRAME_TIMER_OK';},600);};\ndocument.getElementById('cancel').onclick=()=>{const r=requestAnimationFrame(()=>{marker.textContent='FRAME_RAF_BAD';});cancelAnimationFrame(r);const t=setTimeout(()=>{marker.textContent='FRAME_TIMER_BAD';},500);clearTimeout(t);marker.textContent='FRAME_CANCEL_OK';};\n</script></body></html>";
             server=new java.net.ServerSocket(0,8,java.net.InetAddress.getByName("127.0.0.1"));
             host=localFixtureHost(server,stopped,path->"/static".equals(path)?new LocalReply("text/html; charset=utf-8",staticHtml):"/dynamic".equals(path)?new LocalReply("text/html; charset=utf-8",dynamicHtml):null);
             String base="http://127.0.0.1:"+server.getLocalPort();
@@ -1075,19 +1075,19 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             rows.put(framePumpWindow(loader,surface,"post-scroll",3000));
             navigateNative(owner,base+"/dynamic","FRAME_DYNAMIC_READY");
             waitForSurface(surface,"FRAME_WAITING",15);
-            tapRenderedText(surface,"Start frames");
+            tapRenderedText(surface,"STARTFRAME");
             waitForSurface(surface,"FRAME_ACTIVE",15);
             SystemClock.sleep(300);
             for(int i=0;i<3;i++){
                 org.json.JSONObject row=framePumpWindow(loader,surface,"active-"+i,4000);rows.put(row);
                 require(row.getLong("probeFrameList")>0&&row.getLong("probeNativeDraws")>0,"Active animation must repaint actual Canvas "+row);
             }
-            tapRenderedText(surface,"Stop frames");
+            tapRenderedText(surface,"STOPFRAME");
             waitForSurface(surface,"FRAME_STOPPED",15);SystemClock.sleep(500);
             rows.put(framePumpWindow(loader,surface,"stopped",4000));
-            tapRenderedText(surface,"Wake timer");
+            tapRenderedText(surface,"WAKETIMER");
             waitForSurface(surface,"FRAME_TIMER_OK",15);
-            tapRenderedText(surface,"Cancel callbacks");
+            tapRenderedText(surface,"CANCELCALLBACK");
             waitForSurface(surface,"FRAME_CANCEL_OK",15);
             SystemClock.sleep(1000);
             require(surfaceText(surface).contains("FRAME_CANCEL_OK")&&!surfaceText(surface).contains("FRAME_RAF_BAD")&&!surfaceText(surface).contains("FRAME_TIMER_BAD"),"Cancelled callback visibly ran");
@@ -1102,8 +1102,8 @@ public final class AuroraLabInstrumentation extends Instrumentation {
             waitForSurface(surface,"FRAME_CANCEL_OK",15);
             SystemClock.sleep(500);
             rows.put(framePumpWindow(loader,surface,"visible-again",3000));
-            tapRenderedText(surface,"Start frames");waitForSurface(surface,"FRAME_ACTIVE",15);
-            tapRenderedText(surface,"Stop frames");waitForSurface(surface,"FRAME_STOPPED",15);
+            tapRenderedText(surface,"STARTFRAME");waitForSurface(surface,"FRAME_ACTIVE",15);
+            tapRenderedText(surface,"STOPFRAME");waitForSurface(surface,"FRAME_STOPPED",15);
             result.putString("result","AURORA_FRAME_PUMP_PROFILE_OK");rc=Activity.RESULT_OK;
         }catch(Throwable failure){result.putString("failure",android.util.Log.getStackTraceString(failure));}
         finally{
