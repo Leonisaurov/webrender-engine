@@ -1,7 +1,7 @@
 name: Native structural selector profile
 on:
   push:
-    branches: [diagnostic/linux-v14-selector-ordinal]
+    branches: [diagnostic/linux-v14-selector-ordinal-broad]
 permissions:
   contents: read
 jobs:

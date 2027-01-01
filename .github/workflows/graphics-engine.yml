@@ -3,7 +3,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [main, diagnostic/linux-v14-selector-index]
+    branches: [main, diagnostic/linux-v14-selector-ordinal-broad]
   workflow_dispatch:
 permissions:
   contents: read
