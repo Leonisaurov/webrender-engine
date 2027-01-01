@@ -32,8 +32,6 @@ jobs:
             echo "BUN_VERSION=$(bun --version)"
           } | tee css-fidelity/parallel-visual/workflow-identity.txt
       - run: bun install --frozen-lockfile
-      - name: Build production renderer
-        run: npm run build
       - name: Record Chromium identity
         run: |
           chrome="${CHROMIUM_PATH:-}"
@@ -44,15 +42,41 @@ jobs:
           fi
           test -n "$chrome"
           "$chrome" --version | tee css-fidelity/parallel-visual/chromium-version.txt
-      - name: Start fixture server
+      - name: Build and measure qualified pre-fix renderer
         run: |
-          node scripts/serve.mjs --port 3000 --dir dist > css-fidelity/parallel-visual/server.log 2>&1 &
+          set -euo pipefail
+          baseline="$RUNNER_TEMP/css-parallel-visual-baseline"
+          git worktree add --detach "$baseline" 5f5c554678efb74f04c23cd6d4b2a3bcebe83cca
+          ln -s "$GITHUB_WORKSPACE/node_modules" "$baseline/node_modules"
+          npm --prefix "$baseline" run build
+          (
+            cd "$baseline"
+            node scripts/serve.mjs --port 3001 --dir dist > "$GITHUB_WORKSPACE/css-fidelity/parallel-visual/baseline-server.log" 2>&1
+          ) &
+          server_pid=$!
+          echo "BASELINE_RENDERER_SHA=5f5c554678efb74f04c23cd6d4b2a3bcebe83cca" | tee -a css-fidelity/parallel-visual/workflow-identity.txt
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:3001/ >/dev/null; then break; fi
+            sleep 1
+          done
+          curl --fail --silent http://127.0.0.1:3001/ >/dev/null
+          BASE_URL=http://127.0.0.1:3001 WIKI_VISUAL_OUT=css-fidelity/parallel-visual/baseline node tests/wiki-visual-fidelity.mjs | tee css-fidelity/parallel-visual/baseline-measurements.log
+          kill "$server_pid"
+      - name: Build candidate renderer
+        run: npm run build
+      - name: Start candidate fixture server
+        run: |
+          node scripts/serve.mjs --port 3000 --dir dist > css-fidelity/parallel-visual/candidate-server.log 2>&1 &
           for attempt in $(seq 1 60); do
             if curl --fail --silent http://127.0.0.1:3000/ >/dev/null; then exit 0; fi
             sleep 1
           done
-          cat css-fidelity/parallel-visual/server.log
+          cat css-fidelity/parallel-visual/candidate-server.log
           exit 1
+      - name: Run selector specificity regression
+        env:
+          BASE_URL: http://127.0.0.1:3000
+        run: node tests/css-selector-specificity.mjs | tee css-fidelity/parallel-visual/selector-specificity.log
       - name: Compare checked-in Wikipedia snapshot
         env:
           BASE_URL: http://127.0.0.1:3000
