@@ -96,7 +96,12 @@ try {
 
     await engine.loadDocument('<form id="post-form" method="post" action="/must-not-open"><input name="q" value="x"><button id="post" type="submit">Send</button></form>',
       'https://forms.test/current');
+    const nativePosts = [];
+    engine.input.nativeFormPost = request => nativePosts.push(request);
     engine.input.synthesizeClick(engine.document.getElementById('post'));
+    engine.input.requestSubmit(engine.document.getElementById('post-form'), engine.document.getElementById('post'));
+    engine.input.submit(engine.document.getElementById('post-form'));
+    const blockedNativePosts = nativePosts.length;
     const postNavigation = navigations.length;
 
     await engine.loadDocument('<form id="override-form" method="post"><input name="q" value="x"><button id="override" type="submit" formmethod="get" formaction="/override?old=1#frag" name="send" value="yes">Send</button></form>',
@@ -155,7 +160,7 @@ try {
     engine.destroy();
     return {
       getNavigation, submitEvent, canceledSubmitSeen, canceledNavigation,
-      invalidEventCount, invalidSubmitEventCount, invalidNavigation, postNavigation, overrideNavigation,
+      invalidEventCount, invalidSubmitEventCount, invalidNavigation, postNavigation, blockedNativePosts, overrideNavigation,
       requestSubmitEvents, requestSubmitNavigation, invalidSubmitterName, requestSubmitWithoutButton,
       directSubmitEventCount, directInvalidEventCount, directSubmitNavigation,
       externalFormOwners, externalReset, associatedNavigation,
@@ -172,6 +177,7 @@ try {
   assert.equal(result.invalidSubmitEventCount, 0, 'invalid forms do not dispatch submit before validation');
   assert.equal(result.invalidNavigation, 1, 'invalid controls block form navigation');
   assert.equal(result.postNavigation, 1, 'POST is rejected without pretending to send GET');
+  assert.equal(result.blockedNativePosts, 0, 'synthetic click/requestSubmit/submit cannot initiate native POST even when host is installed');
   assert.equal(result.overrideNavigation, 'https://forms.test/override?old=1&q=x&send=yes#frag',
     'submitter formaction/formmethod override the form defaults while preserving query and fragment');
   assert.deepEqual(result.requestSubmitEvents, [

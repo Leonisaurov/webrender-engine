@@ -788,7 +788,8 @@ final class AuroraNativePageLoader implements AutoCloseable {
             try {
                 if (runtime == null) throw new IllegalStateException("No Aurora page is loaded");
                 String result = runtime.evaluate(expression, filename, EVALUATION_BUDGET_MS);
-                if (!includesNavigation && dispatchPendingNavigation(callback)) return;
+                if (closed.get() || generation != pageGeneration.get()) return;
+                if (!includesNavigation && dispatchPendingNavigation(callback, generation, true)) return;
                 if (includesNavigation) {
                     int separator = result == null ? -1 : result.indexOf('\n');
                     if (separator < 0) throw new IllegalStateException("Aurora tap returned an invalid response");
@@ -828,7 +829,11 @@ final class AuroraNativePageLoader implements AutoCloseable {
     }
 
     private boolean dispatchPendingNavigation(Callback callback) {
-        if (runtime == null || callback == null) return false;
+        return dispatchPendingNavigation(callback, pageGeneration.get(), false);
+    }
+
+    private boolean dispatchPendingNavigation(Callback callback, long generation, boolean nativeInput) {
+        if (runtime == null || callback == null || closed.get() || generation != pageGeneration.get()) return false;
         // Skip only a proven-empty host closure with no pending host jobs.
         // Present/unknown hints use the unchanged address-consuming operation.
         if(runtime.navigationHintState()==0)return false;
@@ -838,7 +843,11 @@ final class AuroraNativePageLoader implements AutoCloseable {
         Object navigation;
         try {navigation = address.startsWith("{") ? new JSONObject(address) : address;}
         catch (org.json.JSONException invalid) {callback.onError("Malformed browser navigation");return true;}
-        return dispatchNavigation(navigation, callback, pageGeneration.get());
+        if (navigation instanceof JSONObject && !nativeInput) {
+            callback.onError("POST form was not admitted by native input");
+            return true;
+        }
+        return dispatchNavigation(navigation, callback, generation);
     }
 
     private boolean dispatchNavigation(Object navigation, Callback callback, long generation) {
