@@ -73,6 +73,8 @@ public final class AuroraSurfaceView extends View {
         postInvalidateOnAnimation();
     }
 
+    final java.util.concurrent.atomic.AtomicLong probeNativeDraws=new java.util.concurrent.atomic.AtomicLong();
+    final java.util.concurrent.atomic.AtomicLong probeDisplayLists=new java.util.concurrent.atomic.AtomicLong();
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
     private final float density;
     private final int touchSlop;
@@ -117,6 +119,7 @@ public final class AuroraSurfaceView extends View {
     /** Replacing the whole list is the bridge boundary. Individual commands stay on the UI side. */
     public void setDisplayList(DisplayList next) {
         if (next == null) throw new IllegalArgumentException("Display list cannot be null");
+        probeDisplayLists.incrementAndGet();
         DisplayList previous = displayList;
         displayList = next;
         if (previous != next) previous.recycleTransientResources();
@@ -511,6 +514,7 @@ public final class AuroraSurfaceView extends View {
 
     @Override
     protected void onDraw(Canvas canvas) {
+        probeNativeDraws.incrementAndGet();
         super.onDraw(canvas);
         int save = canvas.save();
         canvas.scale(density, density);
