@@ -68,7 +68,9 @@ public final class AuroraLabInstrumentation extends Instrumentation {
                 boolean changed=false;
                 for(int swipe=0;swipe<4;swipe++){
                     waitForUi("Scroll targets active native Activity",()->profileOwner.getWindow().getDecorView().hasWindowFocus()&&canvas.isShown());
+                    final long priorFrameHash=geometryHash(canvas);
                     swipeViewport(canvas,0.55f,swipe%2==0?0.8f:0.25f,swipe%2==0?0.25f:0.8f);
+                    waitForUi("Physical scroll reached changed native display geometry before reversing",()->geometryHash(canvas)!=0&&geometryHash(canvas)!=priorFrameHash);
                     SystemClock.sleep(900);
                     if(geometryHash(canvas)!=before)changed=true;
                 }
