@@ -1,0 +1,29 @@
+name: Offline Wikipedia float characterization
+on:
+  push:
+    branches: [preview/wiki-float-diagnosis]
+permissions:
+  contents: read
+jobs:
+  diagnose:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.5'
+      - run: bun install --frozen-lockfile
+      - name: Exact stored Wikipedia fixture and isolated author-float comparison, offline
+        run: |
+          export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
+          node tests/pages-wikipedia-float-diagnosis.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: offline-wikipedia-float-evidence
+          path: artifacts/wiki-float-diagnosis
+          if-no-files-found: warn
