@@ -112,3 +112,19 @@ The actual native startup and UI are tested with a separately named executable b
 After exact hosted CI has verified the artifact, `scripts/prepare-linux-update.py <qualified-artifact-directory> <output-directory>` creates the immutable `aurora-linux-x86_64-5.tar.gz` and `update.json`. It checks the binary/engine hashes, source SHA and executable-reported version, verifies ELF64 x86_64, preserves executable permission bits and builds deterministic archive bytes. For future releases increment versionCode before requalifying; pass `--previous-manifest` from the currently published Linux feed to reject downgrade or reuse of a version with different content. The CI workflow checks repeated archive bytes and launches the unpacked product with `--version` on the hosted runner.
 
 Publish only the verified archive and manifest to the existing Pages `linux/` directory (archive first, then manifest); keep old archive URLs immutable and separate from the Android update feed. This branch's workflow only prepares them, not publishes. Until the independent feed exists, startup checks fail gracefully and ordinary navigation is unaffected.
+
+### L10: native tab shell
+
+A single GTK window owns the application updater and compact integrated window
+controls. Up to eight tabs each own their existing Aurora Page/runtime, navigation
+history, viewport, form state and worker. Selecting a tab does not navigate or
+reload; a background network response remains associated with its original tab.
+Closing cancels that tab's outstanding generation and releases the worker/page.
+Closing the final tab leaves an empty new tab instead of replaying a request.
+Ctrl+T creates an empty tab, Ctrl+W closes, Ctrl+Tab / Ctrl+Shift+Tab cycle,
+Ctrl+L focuses the address, Ctrl+B pins or hides the vertical tab panel.
+Hover at the configured panel edge to reveal it; the panel's Left/Right control
+chooses a side for the running session. F11 enters native fullscreen with hidden
+chrome; top edge or Ctrl+L reveals controls, Escape restores the normal window.
+Page scripts remain disabled. Site favicon tab labels, session persistence and
+address suggestions are not claimed as implemented here.

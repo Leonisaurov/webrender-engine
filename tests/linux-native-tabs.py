@@ -1,0 +1,102 @@
+#!/usr/bin/env python3
+"""Actual GTK X11 independent tab owners, sidebar and immersive chrome.
+Original loopback pages only; no guest JS, real window manager, no external search."""
+import os,re,sys,json,time,subprocess,threading
+from pathlib import Path
+from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
+from PIL import Image
+binary,bundle,out=map(lambda p:Path(p).resolve(),sys.argv[1:4]);out.mkdir(parents=True,exist_ok=True)
+hits=[]
+def document(title,colour,body):
+    return (f'<!doctype html><html><head><title>{title}</title><style>html,body{{margin:0;background:{colour};color:white}} input{{position:absolute;left:260px;top:50px;width:250px;height:34px;background:white;color:black;outline:none}} a{{position:absolute;left:260px;top:120px;color:white}}</style></head><body><h1>{title}</h1>{body}</body></html>').encode()
+pages={'/alpha':document('Alpha tab','#243951','<input id="a" value="alpha"><a href="/beta">Go to Beta</a>'),
+       '/beta':document('Beta tab','#3d254e','<p>History target</p>'),
+       '/gamma':document('Gamma tab','#12614f','<input id="g" value="gamma">'),
+       '/slow':document('Slow tab','#505b25','<p>Delayed independent navigation</p>')}
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self,*a):pass
+    def do_GET(self):
+        hits.append(self.path)
+        if self.path not in pages:self.send_error(404);return
+        if self.path=='/slow':time.sleep(.7)
+        body=pages[self.path];self.send_response(200);self.send_header('Content-Type','text/html; charset=utf-8');self.send_header('Content-Length',str(len(body)));self.end_headers()
+        try:self.wfile.write(body)
+        except BrokenPipeError:pass
+server=ThreadingHTTPServer(('127.0.0.1',0),Handler);threading.Thread(target=server.serve_forever,daemon=True).start()
+origin=f'http://127.0.0.1:{server.server_port}';log=out/'browser.log'
+env=dict(os.environ,XDG_DATA_HOME=str(out/'data'),XDG_CONFIG_HOME=str(out/'config'))
+wm=subprocess.Popen(['openbox','--sm-disable'],stdout=(out/'window-manager.log').open('w'),stderr=subprocess.STDOUT,env=env)
+time.sleep(.5)
+proc=subprocess.Popen([str(binary),str(bundle),origin+'/alpha',str(out),'--no-update-check'],stdout=log.open('w'),stderr=subprocess.STDOUT,env=env)
+def read():return log.read_text(errors='replace')
+def wait(pattern,offset=0,timeout=12):
+    until=time.monotonic()+timeout
+    while time.monotonic()<until:
+        m=re.search(pattern,read()[offset:],re.M)
+        if m:return m
+        if proc.poll() is not None:raise AssertionError('browser exited '+read()[-4000:])
+        time.sleep(.045)
+    raise AssertionError('Timeout '+pattern+'\n'+read()[-5000:])
+def xd(*a):return subprocess.check_output(['xdotool',*map(str,a)],text=True).strip()
+def key(*keys):xd('key',*keys)
+def frame(tab,action,offset=0,timeout=12):
+    m=wait(r'^TAB_FRAME id='+str(tab)+r' frame=(\d+) action='+action+r' url=([^ ]*) history=(\d+)/(\d+) input=(\{[^\n]*\})$',offset,timeout)
+    return {'frame':int(m[1]),'url':m[2],'history':[int(m[3]),int(m[4])],'input':json.loads(m[5])}
+def click(x,y):xd('mousemove','--window',wid,area[0]+x,area[1]+y,'click',1)
+def nav(path):
+    key('ctrl+l');xd('type','--clearmodifiers',origin+path);key('Return')
+def shot(name):subprocess.run(['import','-window',wid,str(out/(name+'.png'))],check=True,timeout=10)
+def title():return xd('getwindowname',wid)
+report={}
+try:
+    assert frame(1,'navigate')['history']==[1,1]
+    m=wait(r'^AREA (\d+) (\d+) (\d+) (\d+)$');area=list(map(int,m.groups()))
+    wid=xd('search','--name','^Aurora — Alpha tab$').splitlines()[-1];xd('windowactivate','--sync',wid);shot('initial-integrated-chrome')
+    off=len(read());click(285,129);assert frame(1,'tap',off)['url']==origin+'/beta'
+    off=len(read());key('alt+Left');assert frame(1,'back',off)['history']==[1,2]
+    off=len(read());click(390,64);state=frame(1,'tap',off)['input'];assert state['focusedId']=='a',state
+    off=len(read());key('End');xd('type','--delay','25','--clearmodifiers',' retained');state=frame(1,'text',off)['input']
+    # Wait for all typed characters, not a partial input callback.
+    wait(r'^TAB_FRAME id=1 .* input=\{[^\n]*"value":"alpha retained"[^\n]*\}$',off)
+    off=len(read());key('ctrl+t');wait(r'^TAB_CREATED id=2 count=2$',off);assert title()=='Aurora — New tab'
+    off=len(read());nav('/gamma');assert frame(2,'navigate',off)['history']==[1,1]
+    wait(r'^PAGE_TITLE Gamma tab$',off);assert title()=='Aurora — Gamma tab'
+    # Moving inside the content away from the auto-revealed edge hides unpinned sidebar.
+    xd('mousemove','--window',wid,400,230);time.sleep(.3)
+    before=list(hits);off=len(read());key('ctrl+Tab');wait(r'^TAB_ACTIVATED id=1 count=2 url='+re.escape(origin+'/alpha'),off)
+    assert title()=='Aurora — Alpha tab';time.sleep(.15);assert hits==before,'switch unexpectedly reloaded a document'
+    off=len(read());click(390,64);state=frame(1,'tap',off)['input'];assert state['value']=='alpha retained',state
+    off=len(read());key('alt+Right');assert frame(1,'forward',off)['url']==origin+'/beta'
+    off=len(read());key('ctrl+Tab');wait(r'^TAB_ACTIVATED id=2 count=2 url='+re.escape(origin+'/gamma'),off)
+    assert title()=='Aurora — Gamma tab'
+    off=len(read());nav('/slow');wait(r'^TAB_STATUS id=2 state=loading$',off)
+    key('ctrl+Tab');wait(r'^TAB_ACTIVATED id=1 count=2 url='+re.escape(origin+'/beta'),off)
+    assert frame(2,'navigate',off)['url']==origin+'/slow';assert title()=='Aurora — Beta tab','background page changed active title'
+    # Native sidebar visible, independent labels; real click chooses a different tab.
+    off=len(read());key('ctrl+b');wait(r'^TAB_SIDEBAR_VISIBLE 1$',off);time.sleep(.25);shot('vertical-tabs-left')
+    # The sidebar begins below integrated toolbar. Its first row is Beta, second Slow.
+    xd('mousemove','--window',wid,75,area[1]+90,'click',1);wait(r'^TAB_ACTIVATED id=2 count=2 url='+re.escape(origin+'/slow'),off);assert title()=='Aurora — Slow tab'
+    # Use the existing sidebar native control to move the panel right.
+    off=len(read());xd('mousemove','--window',wid,158,area[1]+25,'click',1);wait(r'^TAB_SIDEBAR side=right$',off);time.sleep(.3);shot('vertical-tabs-right')
+    off=len(read());key('ctrl+b');wait(r'^TAB_SIDEBAR_VISIBLE 0$',off)
+    # Native window manager acknowledges full screen; edge reveal restores actual address.
+    off=len(read());key('F11');wait(r'^IMMERSIVE mode=1$',off);time.sleep(.35)
+    xprop=subprocess.check_output(['xprop','-id',wid,'_NET_WM_STATE'],text=True);assert '_NET_WM_STATE_FULLSCREEN' in xprop,xprop
+    shot('immersive-fullscreen')
+    off=len(read());xd('mousemove','--window',wid,400,1);wait(r'^CHROME_REVEALED 1$',off);time.sleep(.25);shot('immersive-top-edge')
+    off=len(read());key('Escape');wait(r'^IMMERSIVE mode=0$',off);time.sleep(.25)
+    assert '_NET_WM_STATE_FULLSCREEN' not in subprocess.check_output(['xprop','-id',wid,'_NET_WM_STATE'],text=True)
+    # Closing active tab selects previous without navigation; close last creates blank.
+    off=len(read());key('ctrl+w');wait(r'^TAB_CLOSED id=2 count=1$',off);assert title()=='Aurora — Beta tab'
+    before=list(hits);off=len(read());key('ctrl+w');wait(r'^TAB_CLOSED id=1 count=1$',off);assert title()=='Aurora — New tab';assert hits==before
+    off=len(read());nav('/gamma');assert frame(3,'navigate',off)['history']==[1,1];shot('reopened-new-tab')
+    report={'tab1HistoryRetained':True,'tab1FormRetained':'alpha retained','tab2IndependentHistory':True,'backgroundNavigatePreservedActiveTitle':True,'tabSwitchNetworkRequests':0,'sidebarLeftRight':True,'windowManagerFullscreen':True,'edgeChromeReveal':True,'lastTabBlankSafe':True,'serverHits':hits,'viewport':area}
+    (out/'tabs-results.json').write_text(json.dumps(report,indent=2)+'\n');print('NATIVE_TABS_IMMERSIVE_PASS',json.dumps(report),flush=True)
+finally:
+    if proc.poll() is None:proc.terminate()
+    try:proc.wait(timeout=5)
+    except subprocess.TimeoutExpired:proc.kill();proc.wait()
+    wm.terminate()
+    try:wm.wait(timeout=3)
+    except subprocess.TimeoutExpired:wm.kill();wm.wait()
+    server.shutdown();server.server_close()
