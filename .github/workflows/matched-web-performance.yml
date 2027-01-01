@@ -12,7 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 3
+          fetch-depth: 4
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -31,6 +31,7 @@ jobs:
           AURORA_WISP_BUILD: '1'
         run: |
           git diff --exit-code b8aa9180275dd070adc9eeeaf9e19aa67d265347 HEAD -- src public scripts
+          bash tests/generate-media-fixtures.sh
           node scripts/build-pages-preview.mjs
       - name: Repeat same static guest workloads against bare Chromium
         run: |
