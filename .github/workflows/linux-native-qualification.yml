@@ -96,7 +96,7 @@ jobs:
           test "$(git -C "$oldtree" rev-parse HEAD)" = "$old"
           ln -s "$PWD/node_modules" "$oldtree/node_modules"
           AURORA_LINUX_OUT="$out/l7-reference" AURORA_LINUX_UPDATE_TEST=1 QUICKJS_NG_SOURCE_DIR="$PWD/quickjs-source" bash "$oldtree/scripts/build-linux-native.sh"
-          "$out/l6-reference/aurora-browser-update-test" --version | grep "versionCode=7.*source=$old"
+          "$out/l7-reference/aurora-browser-update-test" --version | grep "versionCode=7.*source=$old"
           public=28212822a57f4818ba885716159438251758f4e7
           if ! git cat-file -e "$public:public/favicon.svg"; then git fetch --no-tags --depth=1 origin "$public"; fi
           git show "$public:public/favicon.svg" > "$out/expected-web-favicon.svg"
@@ -105,7 +105,7 @@ jobs:
           curl --proto '=https' --fail --silent --show-error --max-time 20 'https://leonisaurov.github.io/webrender-engine/favicon.svg' > "$out/actual-web-favicon.svg"
           cmp "$out/expected-web-favicon.svg" "$out/actual-web-favicon.svg"
           sha256sum "$out/actual-web-favicon.svg"
-          GDK_BACKEND=x11 xvfb-run -a /usr/bin/python3 tests/linux-native-desktop-upgrade.py "$out/l6-reference/aurora-browser-update-test" "$out/l6-reference/aurora-engine.js" "$out/aurora-browser-update-test" "$out/aurora-engine.js" "$out/desktop-tests" "$old" "$GITHUB_SHA" "$out/actual-web-favicon.svg" | tee "$out/desktop-results.log"
+          GDK_BACKEND=x11 xvfb-run -a /usr/bin/python3 tests/linux-native-desktop-upgrade.py "$out/l7-reference/aurora-browser-update-test" "$out/l7-reference/aurora-engine.js" "$out/aurora-browser-update-test" "$out/aurora-engine.js" "$out/desktop-tests" "$old" "$GITHUB_SHA" "$out/actual-web-favicon.svg" | tee "$out/desktop-results.log"
           test -s "$out/desktop-tests/managed-results.json"
       - name: Qualify real X11 browser input and network
         run: |
