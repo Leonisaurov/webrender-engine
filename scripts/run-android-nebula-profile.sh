@@ -41,7 +41,7 @@ assert len(groups.get('load',[]))==3 and len(groups.get('scroll',[]))>=12, {k:le
 summary={}
 for kind,rows in groups.items():
     summ={'count':len(rows)}
-    for name in ('documentRequestParseMs','documentNetworkMs','domParseMs','postParseMs','stylesheetsMs','fontsMs','initialStyleMs','initialLayoutMs','postLayoutMs','scriptExecutionAndReadyMs','imagesMs','layoutMs','paintMs','callbackMs','encodeMs','bridgeNs','parseNs','drawNs','payloadBytes','commands','flatList'):
+    for name in ('documentRequestParseMs','documentNetworkMs','domParseMs','postParseMs','stylesheetsMs','fontsMs','initialStyleMs','initialLayoutMs','postLayoutMs','scriptExecutionAndReadyMs','imagesMs','layoutMs','paintMs','callbackMs','encodeMs','bridgeNs','parseNs','drawNs','payloadBytes','commands','flatList','gcBoundaryCalls','gcBoundaryMs','gcCollections','gcReclaimedBytes','styleVisited','styleComputed'):
         values=sorted(r[name] for r in rows if name in r)
         if values:summ[name]={'p50':statistics.median(values),'p95':values[max(0,int(.95*len(values)+.999)-1)]}
     summary[kind]=summ
