@@ -1,0 +1,83 @@
+import subprocess, time, os, pathlib, json, resource, statistics
+out=pathlib.Path('artifacts/bun-aot'); out.mkdir(parents=True,exist_ok=True)
+report={'source':subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip(),'version':subprocess.check_output(['bun','--version'],text=True).strip(),'platform':subprocess.check_output(['uname','-a'],text=True).strip(),'workloads':{}}
+def pct(v,p): return sorted(v)[min(len(v)-1, int((len(v)-1)*p+0.999999))]
+def summary(v): return {'p50':statistics.median(v),'p95':pct(v,0.95),'n':len(v)}
+def compile_(cmd,name):
+  print('COMMAND',cmd,flush=True)
+  start=time.monotonic()
+  p=subprocess.run(cmd,capture_output=True,text=True,timeout=240)
+  elapsed=time.monotonic()-start
+  (out/(name+'.log')).write_text(p.stdout+'\n'+p.stderr)
+  print(name, 'exit=',p.returncode, 'seconds=',elapsed, (p.stdout+'\n'+p.stderr)[-6000:],flush=True)
+  return {'exit':p.returncode,'seconds':elapsed,'command':cmd}
+def execute(cmd,name):
+  start=time.monotonic()
+  before=resource.getrusage(resource.RUSAGE_CHILDREN)
+  with open(out/(name+'.stdout'),'w+') as f, open(out/(name+'.stderr'),'w+') as err:
+    p=subprocess.Popen(cmd,stdout=f,stderr=err)
+    peak=0; samples=0
+    while p.poll() is None:
+      try:
+        for line in pathlib.Path('/proc/'+str(p.pid)+'/smaps_rollup').read_text().splitlines():
+          if line.startswith('Pss:'):
+            peak=max(peak,int(line.split()[1]));samples+=1;break
+      except (FileNotFoundError,ProcessLookupError,PermissionError,OSError): pass
+      if time.monotonic()-start>60: p.kill();p.wait();raise RuntimeError('timeout '+name)
+      time.sleep(.005)
+    f.seek(0); value=f.read();err.seek(0); errors=err.read()
+  after=resource.getrusage(resource.RUSAGE_CHILDREN)
+  if p.returncode: raise RuntimeError(name+' exit '+str(p.returncode)+' '+errors[-5000:])
+  return {'wall_ms':(time.monotonic()-start)*1000,'cpu_ms':(after.ru_utime+after.ru_stime-before.ru_utime-before.ru_stime)*1000,'peak_sampled_pss_kib':peak,'pss_samples':samples,'results':json.loads(value)}
+def attempt(name):
+  source='tests/bun-aot/'+name+'.ts'
+  rec={'compile':{},'execution':{},'status':'incomplete'}
+  report['workloads'][name]=rec
+  # Fail closed if the explicit AOT compilation is not supported. No JIT substitution.
+  for mode,flag in [('jit','--no-aot'),('aot','--aot')]:
+    dst=str(out/(name+'-'+mode))
+    cmd=['bun','build','--compile',flag,source,'--outfile',dst]
+    rec['compile'][mode]=compile_(cmd,name+'-'+mode)
+    if rec['compile'][mode]['exit']==0:
+      rec['compile'][mode]['bytes']=os.path.getsize(dst)
+      rec['compile'][mode]['file']=subprocess.check_output(['file',dst],text=True).strip()
+  variants={'run':['bun','run',source]}
+  for mode in ['jit','aot']:
+    if rec['compile'][mode]['exit']==0: variants[mode]=[str(out/(name+'-'+mode))]
+  results={k:[] for k in variants}
+  refs=None
+  for n in range(9):
+    modes=list(variants)
+    modes=modes[n%len(modes):]+modes[:n%len(modes)]
+    if n%2:modes.reverse()
+    for mode in modes:
+      try:
+        r=execute(variants[mode],name+'-'+mode+'-'+str(n))
+        actual=[(x['name'],x['geometry']) for x in r['results']]
+        if refs is None:refs=actual
+        if actual!=refs:raise RuntimeError('cross-runtime geometry differs')
+        results[mode].append(r)
+      except Exception as e:
+        rec['execution'][mode]={'error':str(e)}
+        print('execution failure',name,mode,str(e),flush=True)
+    if any('error' in rec['execution'].get(k,{}) for k in variants):break
+  for mode,rs in results.items():
+    if len(rs)!=9:continue
+    rec['execution'][mode]={'raw':rs,'process':{k:summary([r[k] for r in rs]) for k in ['wall_ms','cpu_ms','peak_sampled_pss_kib']},'stages':{x['name']:{k:summary([t[k] for r in rs for z in r['results'] if z['name']==x['name'] for t in z['times']]) for k in ['parse','cascade','layout','total']} for x in rs[0]['results']}}
+    print('RESULT',name,mode,json.dumps({'process':rec['execution'][mode]['process'],'stages':rec['execution'][mode]['stages']}),flush=True)
+  rec['status']='pass' if all(len(results.get(k,[]))==9 for k in ['run','jit','aot']) else 'fail'
+  (out/'summary.json').write_text(json.dumps(report,indent=2))
+  return rec['status']=='pass'
+if report['version']!='1.5.0':raise RuntimeError('exact pinned version not installed')
+try:
+  success=attempt('renderer')
+  if not success:success=attempt('css')
+except Exception as e:
+  report['fatal']=str(e);success=False
+finally:
+  (out/'summary.json').write_text(json.dumps(report,indent=2))
+  print('BUN_AOT_VERDICT',json.dumps({k:v['status'] for k,v in report['workloads'].items()}),flush=True)
+# retain measurement and failure logs, not large executable artifacts
+for p in out.iterdir():
+  if p.name in ['renderer-jit','renderer-aot','css-jit','css-aot']:p.unlink()
+raise SystemExit(0 if success else 1)
