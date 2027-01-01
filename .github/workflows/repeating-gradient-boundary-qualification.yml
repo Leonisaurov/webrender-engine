@@ -7,7 +7,7 @@ permissions:
 jobs:
   boundary:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
@@ -26,7 +26,10 @@ jobs:
           export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)"
           git show b47becb6421ab5e8b94b60e9522a49cd3558f9d5:src/engine/css/values.ts > src/engine/css/values.ts
           git hash-object src/engine/css/values.ts
-          GRADIENT_EXPECT_BASELINE=1 node tests/pages-repeating-gradient-boundary.mjs
+          GRADIENT_MODE=baseline node tests/pages-repeating-gradient-boundary.mjs
+          git show 81ade5721d3442d743cd74c8cc6ec2f223e54e82:src/engine/css/values.ts > src/engine/css/values.ts
+          git hash-object src/engine/css/values.ts
+          GRADIENT_MODE=endpoint-only node tests/pages-repeating-gradient-boundary.mjs
           git checkout HEAD -- src/engine/css/values.ts
           git hash-object src/engine/css/values.ts
           node tests/pages-repeating-gradient-boundary.mjs

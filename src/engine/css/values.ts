@@ -1536,10 +1536,13 @@ export function parseGradient(raw: string, currentColor?: Color, colorScheme = '
   for (let i = startIdx; i < parts.length; i++) {
     const p = parts[i].trim();
     const colorMatch = p.match(/^(.*?)(?:\s+([-+]?(?:\d*\.)?\d+(?:%|(?:px|em|rem|vw|vh|vmin|vmax|cqw|cqh|cqi|cqb|cqmin|cqmax|pt|pc|in|cm|mm|q)|deg|rad|turn|grad)))?$/);
-    const color = parseColor(colorMatch![1] || p, currentColor, colorScheme, colorProperty);
+    // A CSS length-percentage may use unitless zero. Keep the existing
+    // conic angle grammar (and all nonzero unitless numbers) unchanged.
+    const zeroStop = kind === 'conic' ? null : p.match(/^(.*?)\s+[-+]?(?:0+|0*\.0+)$/);
+    const color = parseColor((zeroStop?.[1] ?? colorMatch![1]) || p, currentColor, colorScheme, colorProperty);
     if (!color) continue;
     const posRaw = colorMatch![2];
-    let pos: number | null = null;
+    let pos: number | null = zeroStop ? 0 : null;
     let length: number | undefined;
     let lengthUnit: string | undefined;
     if (posRaw) {

@@ -5,7 +5,7 @@ import { build } from 'esbuild';
 import { PNG } from 'pngjs';
 import pw from './cdp.mjs';
 
-const mode=process.env.GRADIENT_EXPECT_BASELINE==='1'?'baseline':'candidate';
+const mode=process.env.GRADIENT_MODE??'candidate';
 const out='artifacts/repeating-gradient-boundary';
 await mkdir(out,{recursive:true});
 const size={width:160,height:130};
@@ -13,6 +13,7 @@ const original='repeating-linear-gradient(0deg,#fff 0,#fff 29px,#cbd5e1 29px,#cb
 const cases=[];
 for(const height of [21,23.25,90,31,13.5,100])for(const top of [0,8,17.6])cases.push({name:'original',height,top,gradient:original});
 for(const [name,gradient] of [
+ ['explicit-shifted-boundary','repeating-linear-gradient(0deg,#fff 29px,#cbd5e1 29px,#cbd5e1 30px)'],
  ['negative','repeating-linear-gradient(0deg,#e02020 -10px,#e02020 0px,#2040e0 0px,#2040e0 10px)'],
  ['positive','repeating-linear-gradient(0deg,#e02020 10px,#e02020 20px,#2040e0 20px,#2040e0 30px)'],
  ['more-than-one','repeating-linear-gradient(0deg,#e02020 140%,#e02020 150%,#2040e0 150%,#2040e0 160%)'],
@@ -35,9 +36,13 @@ try {
  const stopRows=cases.map(c=>{
   const grad=parseGradient(c.gradient);assert.ok(grad&&grad.repeating,JSON.stringify(c));
   const stops=normalizedGradientStops(grad.stops,c.height,undefined,true);
-  return {...c,positions:stops.map(s=>s.pos),inRange:stops.every(s=>Number.isFinite(s.pos)&&s.pos>=0&&s.pos<=1),ordered:stops.every((s,i)=>!i||s.pos>=stops[i-1].pos)};
+  return {...c,parsedStops:grad.stops.map(s=>({pos:s.pos,length:s.length,color:[s.color.r,s.color.g,s.color.b]})),positions:stops.map(s=>s.pos),inRange:stops.every(s=>Number.isFinite(s.pos)&&s.pos>=0&&s.pos<=1),ordered:stops.every((s,i)=>!i||s.pos>=stops[i-1].pos)};
  });
  // Colors at a cycle seam must retain previous cycle's terminal color first.
+ const grammar=['0','-0','+0','.0','0.00','00','0px','1','-1'].map(value=>{
+  const grad=parseGradient('linear-gradient(0deg,white '+value+',white 29px,#cbd5e1 29px,#cbd5e1 30px)');
+  return {value,stops:grad?.stops.map(s=>({pos:s.pos,length:s.length,color:[s.color.r,s.color.g,s.color.b]}))};
+ });
  const seam=normalizedGradientStops(parseGradient('repeating-linear-gradient(0deg,red 0px,red 10px,blue 10px,blue 20px)').stops,100,undefined,true);
  const seamZero=seam.filter(s=>s.pos===0).map(s=>[s.color.r,s.color.g,s.color.b]);
  const seamOne=seam.filter(s=>s.pos===1).map(s=>[s.color.r,s.color.g,s.color.b]);
@@ -72,13 +77,22 @@ try {
   if(index===0||index===6||index===18||failure)await writeFile(out+'/'+mode+'-'+index+'.png',shot);
   console.log('REPEATING_GRADIENT_BOUNDARY',JSON.stringify(row));
  }
- await writeFile(out+'/'+mode+'.json',JSON.stringify({mode,stopRows,seamZero,seamOne,results},null,2)+'\n');
+ await writeFile(out+'/'+mode+'.json',JSON.stringify({mode,stopRows,grammar,seamZero,seamOne,results},null,2)+'\n');
  const originals=results.filter(c=>c.name==='original');
+ const originalStops=stopRows.filter(c=>c.name==='original');
  if(mode==='baseline'){
   assert.equal(originals.filter(c=>c.failure?.includes('IndexSizeError')).length,9,'original reproducer must fail exactly 9/18');
   assert.ok(stopRows.some(row=>!row.inRange),'must independently observe invalid normalized stop');
+  assert.ok(originalStops.every(row=>row.parsedStops.length===3),'unitless zero was omitted before')
+ }else if(mode==='endpoint-only'){
+  assert.ok(stopRows.every(row=>row.inRange&&row.ordered),'endpoint-only boundary range/order');
+  assert.ok(results.every(row=>!row.failure),'endpoint-only must remove crash');
+  assert.ok(originalStops.every(row=>row.parsedStops.length===3),'endpoint-only does not repair parser');
+  assert.ok(originals.some(row=>row.stableOver2>0),'endpoint-only still differs on original visual');
  }else{
   assert.ok(stopRows.every(row=>row.inRange&&row.ordered),JSON.stringify(stopRows.filter(row=>!row.inRange||!row.ordered)));
+  assert.ok(originalStops.every(row=>row.parsedStops.length===4&&row.parsedStops[0].pos===0),'unitless zero explicitly preserved');
+  for(const row of grammar){const valid=row.value!=='1'&&row.value!=='-1';assert.equal(row.stops.length,valid?4:3,JSON.stringify(row));if(valid&&row.value!=='0px')assert.equal(row.stops[0].pos,0);}
   assert.equal(seamZero.length,2);assert.equal(seamOne.length,2);assert.notDeepEqual(seamZero[0],seamZero[1]);assert.deepEqual(seamZero,seamOne);
   assert.ok(results.every(row=>!row.failure),JSON.stringify(results.filter(row=>row.failure)));
   assert.ok(results.every(row=>row.pixels>0&&row.stable>0&&row.stableOver2===0),JSON.stringify(results.filter(row=>row.stableOver2!==0)));
