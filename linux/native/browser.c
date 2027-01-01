@@ -70,6 +70,10 @@ static char* safe_engine_error(JSContext*ctx,JSValueConst e){
         else if(strstr(s,"text budget"))reason="Native text measurement budget exceeded";
         else if(strstr(s,"text request size"))reason="Native text measurement request size exceeded";
         else if(strstr(s,"unsupported"))reason="Unsupported engine operation";
+        /* These are exact, fixed policy strings from the trusted form
+         * dispatcher. Do not expose arbitrary suffixes or page-supplied data. */
+        const char*form_policy[]={"Native POST supports URL-encoded forms only","Native POST does not open other browsing contexts","Native POST file controls are unsupported","Native POST form entry budget exceeded","Native POST body budget exceeded"};
+        if(g_str_has_prefix(s,"Error: "))for(gsize i=0;i<G_N_ELEMENTS(form_policy);i++)if(!strcmp(s+7,form_policy[i])){reason=form_policy[i];break;}
         JS_FreeCString(ctx,s);}
     GString*out=g_string_new(name);g_string_append_printf(out,": %s",reason);
     if(JS_IsObject(e)){JSValue v=JS_GetPropertyStr(ctx,e,"stack");if(!JS_IsException(v)){const char*stack=JS_ToCString(ctx,v);if(stack){const char*p=stack;for(int i=0;i<6&&(p=strstr(p,"aurora-engine.js:"));i++){p+=strlen("aurora-engine.js:");gsize len=strspn(p,"0123456789:");if(len&&len<=24)g_string_append_printf(out,"\n  aurora-engine.js:%.*s",(int)len,p);p+=len;}JS_FreeCString(ctx,stack);}}else{JSValue ex=JS_GetException(ctx);JS_FreeValue(ctx,ex);}JS_FreeValue(ctx,v);}
