@@ -4,7 +4,7 @@ import {build} from 'esbuild';import {PNG} from 'pngjs';import pw from './cdp.mj
 const out=path.resolve(process.argv[2]??'artifacts/caret');fs.mkdirSync(out,{recursive:true});
 const baseline=process.env.CARET_BASELINE_SOURCE;
 const width=640,height=460;
-const html=`<!doctype html><meta charset=utf-8><style>body{margin:0;background:#fff}input{position:absolute;box-sizing:border-box;height:50px;padding:5px 8px;border:1px solid #aaa;background:#fff;color:#111;caret-color:#ff0080;font:30px Arial,sans-serif;outline:none}#a{left:30px;top:20px;width:280px}#b{left:30px;top:90px;width:250px;text-align:right;letter-spacing:2px}#b:focus{outline:2px solid #00aa33}#c{left:30px;top:160px;width:250px;text-align:center}#d{left:30px;top:230px;width:110px}#r{left:30px;top:300px;width:250px}</style><input id=a placeholder="Search"><input id=b value="WiOla"><input id=c value="hola"><input id=d value="WWWiiiiWWWWWooooWWW"><input id=r value="readonly" readonly>`;
+const html=`<!doctype html><meta charset=utf-8><style>body{margin:0;background:#fff}input{position:absolute;box-sizing:border-box;height:50px;padding:5px 8px;border:1px solid #aaa;background:#fff;color:#111;caret-color:#ff0080;font:30px Arial,sans-serif;outline:none}#a{left:30px;top:20px;width:280px}#b{left:30px;top:90px;width:250px;text-align:right;letter-spacing:2px}#b:focus{outline:2px solid #00aa33;outline-offset:2px}#c{left:30px;top:160px;width:250px;text-align:center}#d{left:30px;top:230px;width:110px}#r{left:30px;top:300px;width:250px}</style><input id=a placeholder="Search"><input id=b value="WiOla"><input id=c value="hola"><input id=d value="WWWiiiiWWWWWooooWWW"><input id=r value="readonly" readonly>`;
 const bundle=async entry=>(await build({entryPoints:[entry],bundle:true,platform:'browser',format:'iife',globalName:'CaretProbe',target:'es2020',write:false,logLevel:'silent',plugins:[{name:'no-page-script',setup(b){b.onResolve({filter:/^\.\/js\/runtime$/},a=>({path:a.path,namespace:'no-runtime'}));b.onLoad({filter:/.*/,namespace:'no-runtime'},()=>({contents:"export class ScriptRuntime { static async create() { throw new Error('disabled by probe'); } }",loader:'js'}));}}]})).outputFiles[0].text;
 const browser=await pw.chromium.launch();const report={baseline:null,steps:[],reference:[],idlePaints:null};
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
@@ -58,12 +58,15 @@ try{
  // Right aligned letter-spaced text and centered text, compared to reference ranges.
  for(const [id,y] of [['b',115],['c',185]]){
    await click(page,120,y);await key(page,'End');const a=await visible(page,id,id==='b'?5:4);
+   if(id==='b'){
+     const outline=await page.evaluate(()=>{const c=document.getElementById('surface'),el=e.document.getElementById('b'),b=el._primaryBox,s=el._computedStyle,ctx=c.getContext('2d');const x0=Math.floor(b.x)-6,y0=Math.floor(b.y)-6,w=Math.ceil(b.width)+12,h=Math.ceil(b.height)+12,d=ctx.getImageData(x0,y0,w,h).data;let count=0;for(let y=0;y<h;y++)for(let x=0;x<w;x++){if(x>=6&&x<w-6&&y>=6&&y<h-6)continue;const j=(y*w+x)*4;if(d[j]<80&&d[j+1]>110&&d[j+2]<100)count++;}return {count,style:s.get('outline-style'),width:s.get('outline-width'),color:s.get('outline-color'),offset:s.get('outline-offset')};});
+     report.outline=outline;await page.screenshot({path:path.join(out,'candidate-author-outline.png')});
+     assert.equal(outline.style,'solid');assert.equal(parseFloat(outline.width),2);assert.ok(outline.count>5,'authored focus outline pixels missing '+JSON.stringify(outline));
+   }
    await ref.send('Page.bringToFront');await click(ref,120,y);await key(ref,'End');const r=await nativeGeometry(ref,id);
    assert.ok(Math.abs(a.x-r.expectedX)<=2,'aligned caret differs '+JSON.stringify({a,r}));report.steps.push(a);report.reference.push(r);
    await page.send('Page.bringToFront');
    if(id==='b'){
-     const outlinePixels=await page.evaluate(()=>{const c=document.getElementById('surface'),b=e.document.getElementById('b')._primaryBox,ctx=c.getContext('2d');const d=ctx.getImageData(Math.floor(b.x)-2,Math.floor(b.y),2,Math.floor(b.height)).data;let n=0;for(let i=0;i<d.length;i+=4)if(d[i]<80&&d[i+1]>110&&d[i+2]<100)n++;return n;});
-     assert.ok(outlinePixels>5,'authored green focus outline lost');report.outlinePixels=outlinePixels;
      await key(page,'ArrowLeft');await key(page,'ArrowLeft');const inner=await visible(page,'b',3);
      await ref.send('Page.bringToFront');await key(ref,'ArrowLeft');await key(ref,'ArrowLeft');const rr=await nativeGeometry(ref,'b');assert.equal(rr.index,3);assert.ok(Math.abs(inner.x-rr.expectedX)<=2,'letter-spaced middle caret differs');rr.pixels=await nativeCaretPixels(ref,'native-spaced-middle.png',inner.x,90);report.steps.push(inner);report.reference.push(rr);
      await page.send('Page.bringToFront');
