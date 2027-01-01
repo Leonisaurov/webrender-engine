@@ -1,0 +1,26 @@
+{
+  "sourceSha": "758806603cc9826ff6cc9a7eb9253fdc39f866b5",
+  "sourceTree": "f8f978c1ded8dc143dbb27a02f151c47d4c9f762",
+  "qualificationRuns": [
+    53129409486,
+    53129409560,
+    53129409664
+  ],
+  "android": {
+    "run": 53129409508,
+    "job": 164522255782,
+    "conclusion": "failure",
+    "failure": "Emulator port is outside of the supported port range [5554, 5584], was 5586",
+    "earlyArtifact": 18398070357,
+    "finalArtifact": 18398022755
+  },
+  "magnifierExact": {
+    "run": 53132135269,
+    "job": 164530868723,
+    "headSha": "ff5c30f5078544777356a78c01452ce09d2bb5e1",
+    "artifact": 18397764355
+  },
+  "unsignedApkSha256": "553281e8803e8fa67464776a5a82ec4094b259ce7a103e81b2750a4842347682",
+  "signedApkSha256": "c0355efe828bd27daf4e8c2f12aa9fc97f28aa91604047c68fb6979094a78f4e",
+  "signedApkSize": 4790524
+}

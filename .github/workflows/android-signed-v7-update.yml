@@ -46,6 +46,14 @@ jobs:
               *) exit 1 ;;
             esac
           done < "$evidence/request-list.txt"
+          for rid in 53129409486 53129409664; do
+            get "runs/$rid/attempts/1/jobs?per_page=100" "$evidence/first-attempt-$rid.json"
+            python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["total_count"]==len(d["jobs"]); print("\n".join(str(j["id"]) for j in d["jobs"] if j["conclusion"]=="failure"))' "$evidence/first-attempt-$rid.json" > "$evidence/first-failed-$rid.txt"
+            test -s "$evidence/first-failed-$rid.txt"
+            while read -r jid; do
+              get "jobs/$jid/logs" "$evidence/job-$jid.log"
+            done < "$evidence/first-failed-$rid.txt"
+          done
           python3 qualification/android/verify-v7-source.py "$evidence" | tee qualification-evidence/source-verification.txt
           cp qualification/android/source-v7.json qualification-evidence/
       - name: Checkout exact qualified source read-only
