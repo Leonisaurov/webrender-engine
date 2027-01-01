@@ -18,12 +18,13 @@
 #define MAX_DISPLAY (1024u*1024u)
 #define MAX_COMMANDS 10000u
 
+typedef struct ReplayMemo ReplayMemo;
 typedef struct {
     JSRuntime *rt; JSContext *ctx; gint64 deadline; unsigned calls, requested;
     cairo_surface_t *surface;
     GMainLoop *loop; gboolean drawn,hard_refresh;
     GHashTable *images; gpointer browser; gint *cancel_epoch; gint epoch;
-    uint64_t blur_work_remaining;
+    uint64_t blur_work_remaining; ReplayMemo *replay_memo;
 } Host;
 
 static int interrupted(JSContext *ctx, void *opaque) {
@@ -216,6 +217,7 @@ static gboolean transform(cairo_t*cr,JsonObject*o){
  * and repeat axes; no fallback that silently omits the image. */
 #include "image_blur.h"
 #include "image_mask.h"
+#include "image_memo.h"
 static gboolean replay_level(cairo_t*,JsonArray*,Host*,unsigned,unsigned*,uint64_t*);
 static gboolean matrix_field(JsonObject*o,const char*name,cairo_matrix_t*m){
     JsonNode*n=json_object_get_member(o,name);if(!n||!JSON_NODE_HOLDS_ARRAY(n))return FALSE;
@@ -312,12 +314,19 @@ static gboolean replay_level(cairo_t *cr,JsonArray *a,Host *host,unsigned level,
                     double cw=num(o,"canvasWidth",0),ch=num(o,"canvasHeight",0);
                     uint64_t area=0;
                     if(cw>=1&&ch>=1&&cw<=2048&&ch<=2048&&floor(cw)==cw&&floor(ch)==ch)area=(uint64_t)cw*(uint64_t)ch;
-                    if(!area||area>*pixels||level>=6){
-                        fprintf(stderr,"Native nested image admission refused level=%u area=%llu pixelsRemaining=%llu depthBudget=%d\n",level,(unsigned long long)area,(unsigned long long)*pixels,level>=6);ok=FALSE;
+                    if(!area||level>=6)ok=FALSE;
+                    else{
+                        ReplayMemo*m=host->replay_memo;RasterMemoEntry*e=memo_source(m,child,(int)cw,(int)ch);
+                        owned=memo_take(m,e,level,commands,&ok);
+                        if(owned)img=owned;
+                        else if(ok&&area<=*pixels){
+                            *pixels-=area;unsigned before=*commands;
+                            owned=cairo_image_surface_create(CAIRO_FORMAT_ARGB32,(int)cw,(int)ch);
+                            cairo_t*offscreen=cairo_create(owned);ok=replay_level(offscreen,json_node_get_array(child),host,level+1,commands,pixels)&&cairo_surface_status(owned)==CAIRO_STATUS_SUCCESS;
+                            cairo_destroy(offscreen);if(ok){img=owned;if(e&&before-*commands==e->commands)memo_store(m,e,owned);}
+                        }else ok=FALSE;
                     }
-                    else{*pixels-=area;owned=cairo_image_surface_create(CAIRO_FORMAT_ARGB32,(int)cw,(int)ch);
-                        cairo_t*offscreen=cairo_create(owned);ok=replay_level(offscreen,json_node_get_array(child),host,level+1,commands,pixels)&&cairo_surface_status(owned)==CAIRO_STATUS_SUCCESS;
-                        cairo_destroy(offscreen);if(ok)img=owned;}
+                    if(!ok)fprintf(stderr,"Native nested image admission refused level=%u area=%llu pixelsRemaining=%llu depthBudget=%d\n",level,(unsigned long long)area,(unsigned long long)*pixels,level>=6);
                 }else if(child)ok=FALSE;
                 if(!img||w<=0||h<=0||sw<=0||sh<=0)ok=FALSE;
                 if(ok&&destination_in){ok=draw_destination_in(cr,o,img,pixels);}
@@ -336,7 +345,13 @@ static gboolean replay_level(cairo_t *cr,JsonArray *a,Host *host,unsigned level,
     if(depth)fprintf(stderr,"Replay unbalanced save depth level=%u depth=%u\n",level,depth);
     return depth==0;
 }
-static gboolean replay(cairo_t *cr,JsonArray *a,Host *host){unsigned commands=MAX_COMMANDS;uint64_t pixels=16u*1024u*1024u;host->blur_work_remaining=16u*1024u*1024u;return replay_level(cr,a,host,0,&commands,&pixels);}
+static gboolean replay(cairo_t *cr,JsonArray *a,Host *host){
+    unsigned commands=MAX_COMMANDS;uint64_t pixels=16u*1024u*1024u;host->blur_work_remaining=16u*1024u*1024u;
+    ReplayMemo memo={0};memo_prepare(&memo,a);host->replay_memo=&memo;
+    gboolean ok=replay_level(cr,a,host,0,&commands,&pixels);host->replay_memo=NULL;
+    if(g_getenv("AURORA_NATIVE_REPLAY_DIAGNOSTICS"))fprintf(stderr,"NATIVE_REPLAY_MEMO hits=%u savedPixels=%llu peakRetainedPixels=%llu evictions=%u logicalCharged=%u pixelsRemaining=%llu blurWorkRemaining=%llu success=%d\n",memo.hits,(unsigned long long)memo.saved_pixels,(unsigned long long)memo.peak,memo.evictions,memo.logical_charged,(unsigned long long)pixels,(unsigned long long)host->blur_work_remaining,ok);
+    if(memo.entries)g_hash_table_unref(memo.entries);return ok;
+}
 static gboolean read_bounded(const char*name,char**data,gsize*len,gsize max){
     GStatBuf st;if(g_stat(name,&st)||st.st_size<0||(gsize)st.st_size>max||!g_file_get_contents(name,data,len,NULL)||*len>max){fprintf(stderr,"Cannot read bounded input %s\n",name);return FALSE;}return TRUE;
 }

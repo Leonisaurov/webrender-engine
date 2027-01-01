@@ -29,7 +29,7 @@ const failures=[
  ['non-image',{...rect(0,0,80,40,'#fff'),canvasFilter:'blur(1px)'}],
  ['shadow',{...img(0,0,80,40,1,[]),shadowBlur:4}],
  ['composite',{...img(0,0,80,40,1,[]),compositeOperation:'destination-out'}],
- ['aggregate-surface-cap',Array.from({length:17},()=>img(0,0,1024,1024,60,[rect(0,0,1024,1024,'#ffffff')]))],
+ ['aggregate-surface-cap',Array.from({length:17},(_,i)=>img(0,0,1024,1024,60,[rect(0,0,1024,1024,'#ffffff'),rect(i,0,1,1,'#ff0000')]))],
 ];
 const invoke=async(bin,fixture,png,w,h)=>{
  let stdout='',stderr='',peakPssKiB=0,samples=0;
