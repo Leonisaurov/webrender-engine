@@ -32,12 +32,13 @@ const css = `
   #anonymous-groups .styled-cell { display:table-cell; border:1px solid #36a; padding:2px; }
   #anonymous-groups .styled-row { display:table-row; }
   #anonymous-groups .gone { display:none; }
+  #contents-parent { display:contents; color:#c00; font-size:20px; line-height:22px; }
 `;
 const markup = `
 <main id="fixture">
   <section class="case" id="wide-block"><span class="label">720px ordinary block image</span><div class="box normal-block" id="ordinary-block"><img id="img-block" src="${image}"></div></section>
   <section class="case" id="wide-table"><span class="label">720px nonfloating table image and text</span><div class="box normal-table" id="ordinary-table"><img id="img-table" src="${image}"><span> second anonymous table child</span></div></section>
-  <section class="case" id="anonymous-case"><span class="label">Anonymous table grouping and explicit roles</span><div id="anonymous-groups"><img id="img-anonymous" src="${image}"><span id="anon-text-a">first anonymous run</span><span id="anon-text-b">second anonymous run</span><div class="gone">hidden content</div><div class="styled-row" id="authored-row"><span>row content for anonymous cell</span><span class="styled-cell" id="authored-cell">explicit cell</span></div><span class="styled-cell" id="styled-cell-a">first direct cell</span><span class="styled-cell" id="styled-cell-b">second direct cell</span></div></section>
+  <section class="case" id="anonymous-case"><span class="label">Anonymous table grouping and explicit roles</span><div id="anonymous-groups"><img id="img-anonymous" src="${image}"><span id="anon-text-a">first anonymous run</span><span id="anon-text-b">second anonymous run</span><span id="contents-parent">text inherited through display contents</span><div class="gone">hidden content</div><div class="styled-row" id="authored-row"><span>row content for anonymous cell</span><span class="styled-cell" id="authored-cell">explicit cell</span></div><span class="styled-cell" id="styled-cell-a">first direct cell</span><span class="styled-cell" id="styled-cell-b">second direct cell</span></div></section>
   <section class="case" id="wide-float-block"><span class="label">720px floating block and wrapping text</span><div class="flow"><div class="box float-block" id="block-float"><img id="img-block-float" src="${image}"></div>Float-adjacent text repeats around the image to expose line wrapping and the float exclusion area. Float-adjacent text repeats around the image to expose line wrapping and the float exclusion area. Float-adjacent text continues after the image.</div></section>
   <section class="case" id="wide-float-table"><span class="label">720px auto floating table with image and caption</span><div class="flow"><figure class="box float-table" id="auto-float"><img id="img-auto" src="${image}"><figcaption class="caption" id="caption-auto">A caption with enough words to contribute intrinsic width</figcaption></figure>Float-adjacent text repeats around this table figure to expose line wrapping and the float exclusion area. Float-adjacent text repeats around the table figure and continues below it.</div></section>
   <section class="case" id="wide-explicit"><span class="label">720px explicit-width floating table</span><div class="flow"><figure class="box float-table explicit" id="explicit-float"><img id="img-explicit" src="${image}"><figcaption class="caption" id="caption-explicit">Explicit width figure caption</figcaption></figure>Text beside an explicit-width floating table checks that fixed width remains stable and surrounding text wraps correctly. More words continue below the float.</div></section>
@@ -81,7 +82,7 @@ try {
       if(root) visit(root);
       return result;
     };
-    const text = ['wide-float-block','wide-float-table','wide-explicit','narrow-float'].map(id => {
+    const text = ['anonymous-groups','wide-float-block','wide-float-table','wide-explicit','narrow-float'].map(id => {
       const box = doc.getElementById(id)?._primaryBox;
       const fragments=[];
       const visit=b=>{ for(const f of b.fragments ?? []) if(f.text) fragments.push({x:f.x,y:f.y,width:f.width,height:f.height,text:f.text}); for(const child of b.children ?? []) visit(child); };
@@ -135,6 +136,9 @@ try {
     assert.ok(grouped.some(box=>box.id==='authored-row' && box.display==='table-row' && !box.anonymous),'authored row remains a real row');
     assert.ok(grouped.some(box=>box.id==='authored-cell' && box.display==='table-cell' && !box.anonymous),'authored cell remains a real cell');
     assert.ok(grouped.some(box=>box.id==='styled-cell-a' && !box.anonymous) && grouped.some(box=>box.id==='styled-cell-b' && !box.anonymous),'adjacent styled cells remain distinct cells');
+    const contentsFragments=engine.text.find(item=>item.id==='anonymous-groups').fragments;
+    assert.ok(contentsFragments.some(fragment=>fragment.text==='text' && fragment.width>30),'display:contents text remains visible with its inherited 20px font in the anonymous cell');
+    assert.ok(contentsFragments.map(fragment=>fragment.text).join(' ').includes('text inherited through display contents'),'display:contents text remains in order');
     for (const id of ['auto-float','explicit-float']) {
       close(engine.rects[id].width,chromium.rects[id].width,`${id} outer float width`);
       close(engine.rects[id].height,chromium.rects[id].height,`${id} outer float height`);
